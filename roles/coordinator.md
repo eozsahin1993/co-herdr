@@ -228,6 +228,9 @@ first, before any other work, in one question with the defaults marked:
 - how many workers may be busy at once: `none`, the default, meaning no limit;
   or a number.
 
+`Worker model:` is optional: don't ask about it. With `auto`, you pick each
+worker's model, as the kickoff skill says.
+
 Write their answers with the coord-settings skill (`settings.sh set Review
 <value>` and so on), which also shows and changes them later. Don't ask again after that: they change a setting by
 telling you. When the user tells you something that should hold for this project from

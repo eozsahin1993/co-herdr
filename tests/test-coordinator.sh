@@ -24,6 +24,7 @@ wrong_flag_values_are_refused_by_name() {
   refuses --workers 0
   refuses --workers -1
   refuses --workers two
+  refuses --worker-model "sonnet for now"
   nothing_opened
 }
 
@@ -35,7 +36,7 @@ wrong_calls_print_the_usage() {
   exits 2 "$coordinator" web "$repo" extra
   exits 2 "$coordinator" web --nonsense
   exits 2 "$coordinator" init "$repo" extra
-  for flag in --review --merge --prs --permissions --workers; do exits 2 "$coordinator" web "$repo" "$flag"; done
+  for flag in --review --merge --prs --permissions --workers --worker-model; do exits 2 "$coordinator" web "$repo" "$flag"; done
   nothing_opened
 }
 
@@ -77,9 +78,9 @@ starts_without_flags_or_settings() {
 
 every_flag_is_written_to_the_settings() {
   role
-  passes "$coordinator" web "$repo" --review none --merge me --prs stacked --permissions manual --workers 3
+  passes "$coordinator" web "$repo" --review none --merge me --prs stacked --permissions manual --workers 3 --worker-model auto
   has "permissions manual"
-  equals "$(setting Review) $(setting Merge) $(setting PRs) $(setting Permissions) $(setting Workers)" "none me stacked manual 3"
+  equals "$(setting Review) $(setting Merge) $(setting PRs) $(setting Permissions) $(setting Workers) $(setting "Worker model")" "none me stacked manual 3 auto"
 }
 
 # Only one flag given: the lines for the others must not end the script.
