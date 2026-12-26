@@ -1,6 +1,6 @@
 ---
-name: coordinator
-description: "Start this project's coordinator, or bring it back, from any Claude session in herdr. Only the user starts it, by typing /coordinator."
+name: coord
+description: "Start this project's coordinator, or bring it back, from any Claude session in herdr. Only the user starts it, by typing /coord."
 disable-model-invocation: true
 allowed-tools: Bash("${CLAUDE_SKILL_DIR}/start.sh")
 ---

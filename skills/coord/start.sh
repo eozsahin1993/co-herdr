@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What /coordinator runs: starts the coordinator of the project in this folder, or
+# What /coord runs: starts the coordinator of the project in this folder, or
 # brings it back, and says where it is. The `coordinator` command does the work;
 # this only picks between:
 #   - its workspace is open in herdr:       coordinator resume, which leaves a complete one alone
@@ -13,7 +13,7 @@ die() { echo "$*" >&2; exit 1; }
 # The command of the same checkout as this skill, also when that isn't on PATH.
 coordinator="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/coordinator"
 [[ -x $coordinator ]] || die "Can't find the coordinator command beside this skill: run herdr-coord's install.sh again."
-[[ ${HERDR_ENV:-} == 1 ]] || die "Nothing was started: this session isn't in herdr. Open the project in herdr, start claude in a pane there, and type /coordinator again."
+[[ ${HERDR_ENV:-} == 1 ]] || die "Nothing was started: this session isn't in herdr. Open the project in herdr, start claude in a pane there, and type /coord again."
 
 dir=$(pwd -P) common=""
 if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then dir=$(cd "$(dirname "$common")" && pwd -P); fi
@@ -46,9 +46,9 @@ while IFS='|' read -r ws label path; do
 done <<<"$open"
 if $found; then exit "$left"; fi
 
-[[ -n $common ]] || die "Nothing was started: $dir isn't a git repository. For a code project, make it one (git init, and a first commit), then type /coordinator again. For a folder without code, such as notes: coordinator --no-repo <name> $(printf %q "$dir")"
+[[ -n $common ]] || die "Nothing was started: $dir isn't a git repository. For a code project, make it one (git init, and a first commit), then type /coord again. For a folder without code, such as notes: coordinator --no-repo <name> $(printf %q "$dir")"
 git -C "$dir" rev-parse --quiet --verify 'HEAD^{commit}' >/dev/null \
-  || die "Nothing was started: the repository in $dir has no commit yet, and the coordinator's worktree needs one. Commit something, then type /coordinator again."
+  || die "Nothing was started: the repository in $dir has no commit yet, and the coordinator's worktree needs one. Commit something, then type /coord again."
 
 # Its worktree, when only its workspace was closed.
 closed=() path=""

@@ -98,18 +98,18 @@ resume_orders_even_what_it_leaves_alone() {
   sidebar o1 g c a
 }
 
-slash_coordinator_orders_too() {
+slash_coord_orders_too() {
   role; herdr_moves
   ours a; other o1
-  passes "$root/skills/coordinator/start.sh"
+  passes "$root/skills/coord/start.sh"
   sidebar w-general w-coordinator a o1
 }
 
-slash_coordinator_orders_one_it_opens_again() {
+slash_coord_orders_one_it_opens_again() {
   role; herdr_moves
   other o1; ours g general; ours a
   worktree app-coord
-  passes "$root/skills/coordinator/start.sh"
+  passes "$root/skills/coord/start.sh"
   called "worktree open "
   sidebar o1 g w-coordinator a
 }
@@ -174,8 +174,8 @@ check a_named_coordinator_goes_after_general
 check without_a_repository_general_is_first_too
 check a_new_topic_goes_after_them
 check resume_orders_even_what_it_leaves_alone
-check slash_coordinator_orders_too
-check slash_coordinator_orders_one_it_opens_again
+check slash_coord_orders_too
+check slash_coord_orders_one_it_opens_again
 check what_is_in_order_is_not_moved
 check only_two_out_of_order_stay_where_they_are
 check a_topic_named_general_is_a_topic

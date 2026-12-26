@@ -36,6 +36,12 @@ link() {
 link "$here/bin/coordinator" "$HOME/.local/bin/coordinator"
 link "$here/roles/coordinator.md" "$HOME/.claude/herdr-coord/coordinator.md"
 link "$here/dashboard" "$HOME/.claude/herdr-coord/dashboard"
+# A skill renamed or removed here leaves its old link behind: take away those into this repo.
+for old in "$HOME"/.claude/skills/*; do
+  [[ -L $old && ! -e $old && $(readlink "$old") == "$here"/skills/* ]] || continue
+  if $dry; then echo "would remove $old, as its skill is gone"
+  else rm "$old"; echo "removed  $old, as its skill is gone"; fi
+done
 for skill in "$here"/skills/*/; do
   skill=${skill%/}
   link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
