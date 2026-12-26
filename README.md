@@ -118,7 +118,7 @@ sweep.sh --remove w4D w4E      # remove those still "done": worktree, worker, br
 | verdict | meaning |
 |---|---|
 | `done` | everything is in the default branch, or in its merged pull request |
-| `keep` | an open pull request, a working worker, a background job, or uncommitted files |
+| `keep` | an open pull request, a working worker, a background job, uncommitted files, or a branch with nothing committed yet |
 | `ask` | commits in no merged pull request, so only you can say they're abandoned |
 
 The coordinator sweeps after every merge, when a worker finishes, and at each
