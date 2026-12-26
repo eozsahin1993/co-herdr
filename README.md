@@ -54,7 +54,7 @@ git clone https://github.com/eozsahin1993/herdr-coord ~/herdr-coord
 Then, from any herdr pane:
 
 ```bash
-coordinator web ~/code/website      # a coordinator for a repo, in its own worktree
+coordinator web ~/code/website      # a coordinator for a repo, in its own worktree: web-coord in herdr, web on your phone
 coordinator api ~/code/api --review thorough --merge me
 coordinator work ~/code/app --review none --merge you --prs stacked
 coordinator --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
@@ -209,3 +209,7 @@ Workers get no Remote Control, so they report to their coordinator and never
 to your phone. Keep `remoteControlAtStartup` set to `false` in
 `~/.claude/settings.json`. The `coordinator` command turns Remote Control on
 for coordinators only.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

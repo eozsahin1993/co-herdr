@@ -10,7 +10,8 @@
 #   sweep.sh                          list
 #   sweep.sh --remove <workspace>...  remove: worktree, its worker, local and remote branch
 #
-# The main checkout and the worktree you run it from are never listed. Whether
+# The main checkout, the worktree you run it from and any coordinator's (a
+# workspace labelled <name>-coord) are never listed. Whether
 # something still waits on the user (a question, a design to look at) is for
 # you to judge before naming a worktree to --remove.
 set -euo pipefail
@@ -30,7 +31,7 @@ git fetch --quiet --prune origin
 worktrees() {
   herdr workspace list | jq -r --arg common "$common" --arg here "$here" '
     .result.workspaces[]
-    | select(.worktree.is_linked_worktree == true and .worktree.repo_key == $common and .worktree.checkout_path != $here)
+    | select(.worktree.is_linked_worktree == true and .worktree.repo_key == $common and .worktree.checkout_path != $here and ((.label // "") | endswith("-coord") | not))
     | [.workspace_id, (.agent_status // "none"), .worktree.checkout_path, .label] | @tsv'
 }
 
