@@ -29,8 +29,12 @@ created() {
     jq -nc --arg id "$ws" --arg path "$1" --arg label "$2" --arg key "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)" \
       '{workspace_id: $id, label: $label} + if $key == "" then {} else {worktree: {is_linked_worktree: ($key != $path + "/.git"), repo_key: $key, checkout_path: $path}} end' >>"$FAKE/workspaces"
   fi
+  # Its tab, with herdr's default name. Each new one is the same pane and tab here.
+  jq -nc --arg ws "$ws" --argjson old "$(list tabs)" '($old[] | select(.tab_id != "wNew:t1")),
+    {workspace_id: $ws, tab_id: "wNew:t1", number: 1, label: "1"}' >"$FAKE/tabs.new"
+  mv "$FAKE/tabs.new" "$FAKE/tabs"
   if [[ $(panes | jq 'any(.[]; .pane_id == "pNew")') == false ]]; then
-    add_pane --arg id pNew --arg ws wNew --arg tab wNew:t1 --arg cwd "$1" --argjson rect '{"x":0,"y":0,"width":300,"height":80}'
+    add_pane --arg id pNew --arg ws "$ws" --arg tab wNew:t1 --arg cwd "$1" --argjson rect '{"x":0,"y":0,"width":300,"height":80}'
   fi
   jq -n --arg path "$1" --arg ws "$ws" '{result: {root_pane: {pane_id: "pNew"}, tab: {tab_id: "tNew"}, workspace: {workspace_id: $ws, worktree: {checkout_path: $path}}}}'; }
 
@@ -83,8 +87,19 @@ case "${1:-} ${2:-}" in
     path=${path:-$FAKE/worktrees/$branch}
     git -C "${cwd:-$PWD}" worktree add -q -b "$branch" "$path" "$(option --base "$@")" >&2
     created "$path" "$(option --label "$@")" ;;
+  "worktree open")
+    path=$(git -C "$(option --cwd "$@")" worktree list --porcelain | awk -v branch="branch refs/heads/$(option --branch "$@")" '/^worktree /{path=substr($0, 10)} $0 == branch {print path}')
+    [[ -n $path ]] || exit 1
+    touch "$FAKE/lists-new"  # resume has to find it
+    created "$path" "$(option --label "$@")" ;;
   "tab create") created "$(option --cwd "$@")" ;;
-  "tab rename") echo '{}' ;;
+  "tab rename")
+    [[ ! -e $FAKE/tab-rename-fails ]] || exit 1
+    if [[ -e $FAKE/tabs ]]; then
+      jq -c --arg id "$3" --arg label "$4" 'if .tab_id == $id then .label = $label else . end' "$FAKE/tabs" >"$FAKE/tabs.new"
+      mv "$FAKE/tabs.new" "$FAKE/tabs"
+    fi
+    echo '{}' ;;
   # The config it was asked about is kept in $FAKE/checked. $FAKE/config-problem is what it finds wrong.
   "config check")
     cp "$HERDR_CONFIG_PATH" "$FAKE/checked"

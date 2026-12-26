@@ -99,6 +99,38 @@ a_complete_one_is_left_alone() {
   untouched
 }
 
+# tab <workspace> <name>: the tab its panes are in, its first.
+tab() {
+  jq -nc --arg ws "$1" --arg label "$2" '{workspace_id: $ws, tab_id: ("t-" + $ws), number: 1, label: $label}' >>"$FAKE/tabs"
+  jq -c --arg ws "$1" 'if .workspace_id == $ws then .tab_id = "t-" + $ws else . end' "$FAKE/panes" >"$T/panes"
+  mv "$T/panes" "$FAKE/panes"
+}
+tab_names() { equals "$(jq -r .label "$FAKE/tabs" | xargs)" "$*"; }
+
+tabs_without_a_name_get_one() {
+  plain; tab w1 1
+  worktree web-general
+  workspace w2 "$path" general
+  pane p2 w2 "$path" c2
+  runs_claude p2 idle --remote-control web-general --append-system-prompt text
+  tab w2 1
+  resume
+  has "web-coord: back"
+  has "web-general: already complete"
+  tab_names coordinator general
+}
+
+a_tab_the_user_named_keeps_its_name() {
+  plain; tab w1 mine
+  resume
+  has "web-coord: back"
+  tab_names mine
+  runs_claude p1 idle --remote-control web --append-system-prompt-file role --resume c1
+  resume
+  tab_names mine
+  not_called "tab rename"
+}
+
 a_busy_one_is_left_alone() {
   local now
   plain
@@ -245,6 +277,8 @@ wrong_calls_are_refused() {
 check a_plain_one_is_ended_and_continued
 check its_options_are_those_of_a_new_start
 check a_complete_one_is_left_alone
+check tabs_without_a_name_get_one
+check a_tab_the_user_named_keeps_its_name
 check a_busy_one_is_left_alone
 check with_claude_gone_the_conversation_is_found
 check two_shells_are_not_guessed_between
