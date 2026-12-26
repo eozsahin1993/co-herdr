@@ -153,8 +153,14 @@ another repo's worktrees.
 
 Project specifics come from the repo's CLAUDE.md and AGENTS.md files, and from
 the user's own settings for the project in `~/.claude/coordinator/projects/<repo>.md`.
-Read that file at each start, if it exists; what it says beats the defaults
-here. When the user tells you something that should hold for this project from
+Read that file at each start; what it says beats the defaults here. If it
+doesn't exist yet, or has no `Review:` or `Merge:` line, ask the user first,
+before any other work, in one question with the defaults marked: how much
+review (`skim`, the default; `thorough`; or `none`, they review it themselves),
+and who merges (`you`, the default, meaning the user; or `me`, the
+coordinator). Write their answers as `- Review: <value>` and
+`- Merge: <value>`. Don't ask again after that: they change a setting by
+telling you. When the user tells you something that should hold for this project from
 now on, like the review, who merges, how many workers at once, or how a new
 worktree is set up, add it there as one short line and tell them in one sentence what you
 added. Keep it short enough to read in a minute. Rules for the whole team go

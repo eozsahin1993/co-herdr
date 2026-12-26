@@ -129,7 +129,9 @@ anything that waits on you.
 
 ## Your settings, per project
 
-Two you can set when you start a coordinator:
+The first time a coordinator starts in a project, it asks you two things,
+with the defaults marked. Or set them with flags when you start it, and it
+won't ask:
 
 | flag | values | default |
 |---|---|---|
