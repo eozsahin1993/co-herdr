@@ -1,0 +1,162 @@
+# herdr-coord
+
+**Run a team of coding agents from your phone.** You talk to one coordinator per
+project. It briefs workers in their own git worktrees, waits for them, has
+their work reviewed, watches CI, and brings you only what needs you.
+
+Built on [herdr](https://herdr.dev) and
+[Claude Code](https://claude.com/claude-code).
+
+```mermaid
+flowchart LR
+    you(["📱 You"]) -- "Remote Control" --> coord["Coordinator<br/><sub>one per project</sub>"]
+    coord -- "kickoff" --> w1["Worker<br/><sub>fix/login-timeout</sub>"]
+    coord -- "kickoff" --> w2["Worker<br/><sub>feat/export-csv</sub>"]
+    coord -- "kickoff" --> w3["Worker<br/><sub>test/token-refresh</sub>"]
+    w1 & w2 & w3 -- "branch + PR" --> gh[("GitHub")]
+    coord -. "review · watch · cleanup" .-> gh
+    coord -- "done · blocked · failed" --> you
+```
+
+## What it feels like
+
+- **You say what you want,** in your own words, from anywhere. Typos and
+  dictation are fine.
+- **The coordinator never writes code.** It starts a worker per task, each in
+  its own worktree and branch, so they never trip over each other.
+- **Nothing reaches you unchecked.** Every branch gets a fresh reviewer's skim,
+  the coordinator's own look at the diff, and green CI first.
+- **You hear about three things only:** done (with the pull request), blocked
+  (a decision that's yours) and failed.
+- **It tidies up after itself.** Finished worktrees and branches go away on
+  their own.
+
+## Quick start
+
+```bash
+git clone https://github.com/eozsahin1993/herdr-coord ~/herdr-coord
+~/herdr-coord/install.sh            # links the command, the role and the skills
+```
+
+Then, from any herdr pane:
+
+```bash
+coordinator web ~/code/website      # a coordinator for a repo, in its own worktree
+coordinator --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
+```
+
+Open the Claude app on your phone. The coordinator is in your Remote Control
+sessions under the name you gave it. Tell it what you want.
+
+`install.sh --dry-run` shows what it would link. It keeps anything already in
+the way as `<name>.before-herdr-coord`. Because everything is a link, a
+`git pull` in the clone updates the role and skills on that machine.
+
+## The skills
+
+Each skill is a folder with a `SKILL.md`, plus scripts for the parts that must
+be exact. Claude Code loads the skill when the task calls for it. The
+coordinator role tells it when.
+
+| Skill | What it's for | The exact part |
+|---|---|---|
+| [**kickoff**](skills/kickoff/SKILL.md) | Start a worker on one task, and brief it well | `start-worker.sh`, `brief.md` |
+| [**watch**](skills/watch/SKILL.md) | Wait for a worker or a CI run, without polling | `wait-worker.sh`, `watch-ci.sh` |
+| [**review**](skills/review/SKILL.md) | A fresh, unanchored skim of every diff | the reviewer brief |
+| [**cleanup**](skills/cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh` |
+
+### kickoff
+
+```bash
+start-worker.sh fix/login-timeout --setup 'npm ci'
+herdr agent prompt fix-login-timeout "$(cat brief.md)"
+```
+
+`start-worker.sh` does four things:
+1. Fetches the repo.
+2. Creates a worktree on `fix/login-timeout` from the latest default branch.
+3. Runs your setup in it. A new worktree has no `node_modules`, `.venv` or
+   `.env`.
+4. Starts a Claude worker named `fix-login-timeout`.
+
+`brief.md` is the template for the brief. It quotes you word for word, says
+what's known, what done looks like, and the rules.
+
+For large steps that can run at the same time, the skill explains when to
+give each step its own tab in one worktree, and when to give each its own
+worktree.
+
+### watch
+
+```bash
+wait-worker.sh fix-login-timeout            # returns: blocked, or settled
+wait-worker.sh fix-login-timeout --commit   # ...and it has committed, with a clean tree
+watch-ci.sh fix/login-timeout               # returns: fix/login-timeout 3f2a1c9 success 812345
+```
+
+Both run in the background, and the coordinator acts when they return.
+`wait-worker.sh` also waits out a worker's own background jobs, so "I'll let
+you know when the run ends" doesn't count as finished. `watch-ci.sh` goes
+through `gh run list`, which works even with tokens that can't read
+`gh pr checks`.
+
+### review
+
+Before a branch goes up, a reviewer subagent skims the diff. It hasn't seen the
+coordinator's reasoning, so it isn't anchored on it. It reports only major
+flaws, security problems, private data leaking into the repo, and docs that
+contradict the code, in under 150 words. The skill holds the brief, and how to
+act on what comes back.
+
+### cleanup
+
+```bash
+sweep.sh                       # every worker worktree of this repo, with a verdict
+sweep.sh --remove w4D w4E      # remove those still "done": worktree, worker, branches
+```
+
+| verdict | meaning |
+|---|---|
+| `done` | everything is in the default branch, or in its merged pull request |
+| `keep` | an open pull request, a working worker, a background job, or uncommitted files |
+| `ask` | commits in no merged pull request, so only you can say they're abandoned |
+
+The coordinator sweeps after every merge, when a worker finishes, and at each
+start. A worktree stays only while something in it is open, including
+anything that waits on you.
+
+## Your settings, per project
+
+Tell the coordinator once, and it holds for that project from then on:
+"merge it yourself after CI", "two workers at most", "run `make setup` in new
+worktrees". It writes each one as a line in
+`~/.claude/coordinator/projects/<repo>.md` and tells you what it added.
+
+You can read the file in a minute. Keep it in your own dotfiles if you like,
+so every machine gets it. Rules for your whole team belong in the repo's
+`CLAUDE.md` instead.
+
+## What's in here
+
+```
+bin/coordinator          starts a coordinator: Remote Control, the role, its own worktree
+roles/coordinator.md     the coordinator's role, loaded as its system prompt
+skills/kickoff/          start and brief a worker
+skills/watch/            wait for workers and CI
+skills/review/           a fresh skim of every diff
+skills/cleanup/          remove finished worktrees
+install.sh               links it all into ~/.local/bin and ~/.claude
+```
+
+## Requirements
+
+- [herdr](https://herdr.dev), with the coordinators
+  started from inside a herdr pane
+- [Claude Code](https://claude.com/claude-code), with Remote Control for the
+  phone
+- `git`, the GitHub CLI `gh` (logged in), and `jq`
+
+Workers get no Remote Control, so they report to their coordinator and never
+to your phone. Keep `remoteControlAtStartup` set to `false` in
+`~/.claude/settings.json`. The `coordinator` command turns Remote Control on
+for coordinators only.
