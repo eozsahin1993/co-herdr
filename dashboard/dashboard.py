@@ -318,7 +318,7 @@ class Report:
             out.append([s('  nothing open' if self.common else '  no workers here, and no repository to report on', DIM)])
         # Full cards while they fit, else one line each, and a count of what's left out.
         tall = 3 if self.common else 2
-        small = len(topics) * tall - 1 > rows - 1 - len(out) or cols < 66
+        small = len(topics) * tall - 1 > rows - 1 - len(out) or cols < 72
         if small and len(topics) > rows - 1 - len(out):
             out = out[:1]  # no empty line under the title
         space = rows - 1 - len(out)
@@ -369,7 +369,8 @@ class Report:
     @staticmethod
     def line(stages, busy, cols, tick):
         """The stages spelled out. Light runs along the piece a working topic is on."""
-        out, length = [], max(4, min(16, (cols - 44) // 4))
+        words = sum(len(name) for name, _ in stages)
+        out, length = [], max(4, min(16, (cols - words - 22) // 4))
         for i, (name, state) in enumerate(stages):
             color = RED if state == BAD else mix(BLUE, PINK, i / 4) if state else OFF
             blink = state == NOW and (busy or name != 'work') and tick % 8 >= 4

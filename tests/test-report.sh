@@ -95,6 +95,16 @@ many_topics_get_a_line_each_and_none_vanishes() {
   in_order "10 open" "+10 more, 1 waiting on you"
 }
 
+the_stages_fit_the_width() {
+  topic w1 feat/x working
+  github open feat/x 12345 x
+  local width
+  for width in 72 80 100 140; do
+    report "$width" 22
+    in_order "PR #12345" "CI unknown" "○ merged"
+  done
+}
+
 a_narrow_pane_is_cut_to_its_width() {
   topic w1 feat/x blocked
   github merged feat/old 11 "$(printf 'é%.0s' {1..200})"
@@ -154,6 +164,7 @@ check blocked_topics_come_first_then_working_ones
 check the_first_tabs_agent_leads_and_the_others_are_a_count
 check only_this_repos_topics_are_listed
 check many_topics_get_a_line_each_and_none_vanishes
+check the_stages_fit_the_width
 check a_narrow_pane_is_cut_to_its_width
 check titles_cannot_send_escape_codes
 check github_out_of_reach_still_shows_the_topics
