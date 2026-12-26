@@ -34,6 +34,20 @@ keep_a_detached_head() {
   verdict keep "(detached)" "detached HEAD: look at it yourself"
 }
 
+# The other reasons to keep it come before the detached HEAD's own.
+a_detached_worktree_shows_every_reason_in_its_column() {
+  worker working; git -C "$path" checkout -q --detach
+  verdict keep "(detached)" "its worker is working"
+  rm "$FAKE/workspaces"; workspace w1 "$path" feat-x idle
+  screen w1 "1 shell still running"
+  verdict keep "(detached)" "its worker has a background job running"
+  rm "$FAKE/screen-w1"; touch "$path/new"
+  verdict keep "(detached)" "uncommitted files"
+  passes "$sweep" --remove w1
+  has "w1 feat-x: keep (uncommitted files), left alone"
+  not_called "gh pr list"
+}
+
 done_when_all_in_the_default_branch() { worker; merged_by_hand; verdict "done" feat/x "all in main"; }
 
 # A squash merge: the branch's commits aren't in main.
@@ -105,6 +119,7 @@ check keep_uncommitted_files
 check keep_an_open_pull_request
 check keep_a_branch_with_nothing_committed
 check keep_a_detached_head
+check a_detached_worktree_shows_every_reason_in_its_column
 check done_when_all_in_the_default_branch
 check done_when_its_pull_request_is_merged
 check ask_when_commits_came_after_the_merge
