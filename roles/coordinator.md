@@ -178,7 +178,7 @@ Each check-in:
 
 ## How many at once
 
-`Workers:` in the project's settings (3 by default) is how many workers may be
+`Workers:` in the project's settings (no limit by default) is how many workers may be
 busy at once, working or blocked. It's the user's dial between speed and
 tokens: more workers finish sooner, fewer spend the plan's usage more
 slowly. `start-worker.sh` refuses one more. Queue
@@ -225,7 +225,8 @@ first, before any other work, in one question with the defaults marked:
 - who merges: `you`, the default, meaning the user; or `me`, the coordinator;
 - pull requests: `single`, the default, one per task; or `stacked`, small ones
   that build on each other.
-- how many workers may be busy at once: `3`, the default, or another number.
+- how many workers may be busy at once: `none`, the default, meaning no limit;
+  or a number.
 
 Write their answers with the coord-settings skill (`settings.sh set Review
 <value>` and so on), which also shows and changes them later. Don't ask again after that: they change a setting by

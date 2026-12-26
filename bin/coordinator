@@ -31,7 +31,7 @@ dir=${args[1]:-$PWD}
 [[ -z $merge || $merge =~ ^(you|me)$ ]] || die "--merge is you (you merge) or me (the coordinator merges)"
 [[ -z $prs || $prs =~ ^(single|stacked)$ ]] || die "--prs is single (one per task) or stacked (small ones, each on the last)"
 [[ -z $permissions || $permissions =~ ^(auto|manual|acceptEdits)$ ]] || die "--permissions is auto, manual or acceptEdits; skipping the checks is left out on purpose"
-[[ -z $workers || $workers =~ ^[1-9][0-9]*$ ]] || die "--workers is how many workers may be busy at once: a number, 1 or more"
+[[ -z $workers || $workers =~ ^([1-9][0-9]*|none)$ ]] || die "--workers is how many workers may be busy at once: a number, 1 or more, or none for no limit"
 prompt_file="$HOME/.claude/herdr-coord/coordinator.md"
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
