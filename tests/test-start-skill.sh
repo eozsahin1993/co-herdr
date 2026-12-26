@@ -133,6 +133,7 @@ a_closed_workspace_is_opened_again() {
   passes "$start"
   called "worktree open --cwd $repo --branch app-coord --label coordinator --no-focus"
   called "--resume c1"
+  called "tab rename wNew:t1 coordinator"
   has "app-coord runs in herdr workspace coordinator (w-coordinator)"
   not_called " create "
 }

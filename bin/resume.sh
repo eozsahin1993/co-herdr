@@ -92,6 +92,9 @@ start_claude() {
   return 1
 }
 
+# name_its_tab <pane>
+name_its_tab() { if [[ $who == *-general ]]; then name_tab "$1" general; else name_tab "$1" coordinator; fi; }
+
 # bring_back <checkout path of its worktree, or nothing>: 1 if it still needs something.
 bring_back() {
   local place=$1 panes pane="" id="" now claude="" pid="" file="" name status dir other options=() base=""
@@ -101,7 +104,7 @@ bring_back() {
   while IFS= read -r other; do
     now=$(info "$other") || continue
     claude=$(claude_in "$now")
-    if [[ -n $claude ]] && is_complete "$claude"; then say "already complete, left alone"; return 0; fi
+    if [[ -n $claude ]] && is_complete "$claude"; then name_its_tab "$other"; say "already complete, left alone"; return 0; fi
   done < <(jq -r '.[] | select(.agent == "claude") | .pane_id' <<<"$panes")
 
   # Its pane: the one with its name, or with a conversation of ours.
@@ -131,7 +134,7 @@ bring_back() {
     if [[ $other == first ]]; then sleep 2; fi
   done
   if [[ -n $claude ]]; then
-    if is_complete "$claude"; then say "already complete, left alone"; return 0; fi
+    if is_complete "$claude"; then name_its_tab "$pane"; say "already complete, left alone"; return 0; fi
     pid=$(jq -r .pid <<<"$claude")
   fi
   # Run from inside that Claude, ending it would end this too.
@@ -185,6 +188,7 @@ bring_back() {
     say "Claude didn't come up ready in pane $pane. If it asks something there, answer it; if there's only a shell, run this again"
     return 1
   fi
+  name_its_tab "$pane"
   if [[ -n $file ]]; then say "back, with its conversation, as $name on the phone"
   else say "started with a new conversation, as $name on the phone"; fi
 

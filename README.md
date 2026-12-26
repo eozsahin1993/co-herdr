@@ -98,7 +98,9 @@ channels:
 
 In herdr, each has its own worktree under the project, labelled `coordinator`
 and `general`. In a folder with no repository, both run in the folder itself,
-labelled `website-coord` and `website-general`.
+labelled `website-coord` and `website-general`. Their tabs are named `coordinator` and
+`general`. In sessions already open, `coordinator resume` names the tabs that still have
+herdr's number for a name, and never one you named.
 
 The coordinator gets to work without waiting for you: it asks for any settings
 it's missing, starts the hourly cleanup, and picks up any workers already there.

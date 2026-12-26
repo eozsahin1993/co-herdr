@@ -22,6 +22,18 @@ settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
 # in_order <workspace>: general, coordinator, workers, in herdr's sidebar. Never stops a start.
 in_order() { "$(dirname "$self")/../skills/kickoff/order.sh" "$1" || true; }
 
+# name_tab <pane> <name>: names the tab of that pane, if it still has herdr's default
+# name, its number. One the user named stays. Never stops a start.
+name_tab() {
+  local tabs tab
+  tabs=$(herdr tab list 2>/dev/null) || return 0
+  tab=$(herdr pane list 2>/dev/null | jq -r --arg pane "$1" --argjson tabs "$tabs" '
+    (.result.panes[] | select(.pane_id == $pane) | .tab_id) as $id
+    | $tabs.result.tabs[] | select(.tab_id == $id and .label == (.number | tostring)) | .tab_id' 2>/dev/null) || return 0
+  [[ -n $tab ]] || return 0
+  herdr tab rename "$tab" "$2" >/dev/null 2>&1 || echo "coordinator: couldn't name the tab $2" >&2
+}
+
 # project_of <folder>: the project's name, for its settings.
 project_of() {
   if $no_repo; then basename "$(cd "$1" && pwd)"
@@ -213,6 +225,7 @@ fi
 pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herdr reply: $created"
 workspace=$(jq -r '.result.workspace.workspace_id' <<<"$created")
 in_order "$workspace"
+name_tab "$pane" coordinator
 
 # The project's settings, which the role reads at each start. --review,
 # --merge and --prs set a line each; the rest of the file is kept as it is.
@@ -264,6 +277,7 @@ if $general; then
   gpane=$(jq -er '.result.root_pane.pane_id' <<<"$gcreated") || die "unexpected herdr reply: $gcreated"
   gworkspace=$(jq -r '.result.workspace.workspace_id' <<<"$gcreated")
   in_order "$gworkspace"
+  name_tab "$gpane" general
   herdr agent start "$gname" --kind claude --pane "$gpane" --timeout 60000 -- "${claude_args[@]}" >/dev/null \
     || die "the general session didn't come up ready in pane $gpane; check it with: herdr agent read $gname"
   echo "general $gname: workspace $gworkspace, pane $gpane, $gwhere"

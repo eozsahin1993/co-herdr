@@ -199,6 +199,34 @@ a_new_coordinator_opens_with_the_dashboard() {
   layout "$FAKE/worktrees/web-coord"
 }
 
+# tab_names: the names given to tabs, in order.
+tab_names() { sed -n 's/^herdr tab rename wNew:t1 //p' "$FAKE/calls" | xargs; }
+
+the_first_tabs_are_named() {
+  role
+  passes "$coordinator" web "$repo"
+  equals "$(tab_names)" coordinator
+  : >"$FAKE/calls"
+  passes "$coordinator" init "$repo"
+  equals "$(tab_names)" "coordinator general"
+  mkdir "$T/desk"
+  : >"$FAKE/calls"
+  passes "$coordinator" --no-repo web "$T/desk"
+  equals "$(tab_names)" coordinator
+  : >"$FAKE/calls"
+  passes "$coordinator" init "$T/desk"
+  equals "$(tab_names)" "coordinator general"
+}
+
+a_tab_that_cant_be_named_stops_nothing() {
+  role
+  touch "$FAKE/tab-rename-fails"
+  passes "$coordinator" init "$repo"
+  has "couldn't name the tab general"
+  called "agent prompt app-coord"
+  called "agent start app-general"
+}
+
 the_dashboard_opens_before_the_first_prompt() {
   role; dashboard_installed
   passes "$coordinator" web "$repo"
@@ -303,6 +331,8 @@ check init_cuts_a_long_folder_name
 check init_refuses_a_folder_name_without_letters
 check init_in_a_worktree_takes_the_repos_name
 check a_new_coordinator_opens_with_the_dashboard
+check the_first_tabs_are_named
+check a_tab_that_cant_be_named_stops_nothing
 check the_dashboard_opens_before_the_first_prompt
 check layout_takes_nothing_and_needs_the_dashboard
 check it_compacts_at_what_the_project_says
