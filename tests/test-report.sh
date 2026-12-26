@@ -209,8 +209,8 @@ once_writes_nothing() {
 
 minutes_are_kept_over_a_restart() {
   topic w1 feat/x idle
-  passes live report
   local file="$HOME/.claude/herdr-coord/state/app.report.json"
+  passes live report "$file"
   jq 'map_values(. - 4500)' "$file" >"$T/earlier"; cp "$T/earlier" "$file"
   report 113 22
   [[ $(row feat-x) == *"IDLE "*"  1h 15m" ]] || fail "$out"

@@ -85,6 +85,18 @@ the_users_own_line_shows_without_limits_too() {
   equals "$out" mine
 }
 
+# The input is larger than a pipe holds, so writing it to one that nobody reads
+# always fails.
+a_line_that_reads_none_of_its_input_shows_too() {
+  jq -nc --arg dir "$repo" '{cwd: $dir, more: ("x" * 1000000)}' >"$T/input"
+  status_line "$HOME/.claude/settings.json" '{"type":"command","command":"echo mine"}'
+  passes "$root/dashboard/status-line.sh" <"$T/input"
+  equals "$out" mine
+  status_line "$HOME/.claude/settings.json" '{"type":"command","command":"echo mine; exit 3"}'
+  exits 3 "$root/dashboard/status-line.sh" <"$T/input"
+  equals "$out" mine
+}
+
 a_failing_line_still_fails() {
   status_line "$HOME/.claude/settings.json" '{"type":"command","command":"exit 3"}'
   echo '{}' >"$T/input"
@@ -123,6 +135,7 @@ check after_an_hour_lower_numbers_count
 check a_broken_file_is_replaced
 check the_users_own_line_gets_the_input_and_shows
 check the_users_own_line_shows_without_limits_too
+check a_line_that_reads_none_of_its_input_shows_too
 check a_failing_line_still_fails
 check the_projects_line_comes_before_the_users
 check this_script_as_the_users_own_does_not_loop
