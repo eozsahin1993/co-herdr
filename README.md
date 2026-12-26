@@ -57,7 +57,7 @@ leads, so its chat stays short.
 | [Claude Code](https://claude.com/claude-code) | the coordinator and the workers, and Remote Control for your phone | see its docs |
 | GitHub CLI, logged in | pull requests, CI runs, merges | `brew install gh`, then `gh auth login` |
 | `gh stack`, optional | GitHub's own stacked pull requests, for `--prs stacked` | `gh extension install github/gh-stack` |
-| `python3`, 3.8 or later | the report and usage panes beside a coordinator | `brew install python`, if `python3` isn't there |
+| `python3`, 3.8 or later | the report and usage panes beside a coordinator, and the order in herdr's sidebar | `brew install python`, if `python3` isn't there |
 | `git` and `jq` | worktrees, and reading herdr's JSON | `brew install git jq` |
 
 Start coordinators from inside a herdr pane, so they can reach herdr.

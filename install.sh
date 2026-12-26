@@ -69,7 +69,7 @@ fi
 for tool in herdr claude git gh jq; do
   command -v "$tool" >/dev/null || echo "missing  $tool: the coordinator and its skills need it"
 done
-command -v python3 >/dev/null || echo "missing  python3: the report and usage panes beside a coordinator need it"
+command -v python3 >/dev/null || echo "missing  python3: the report and usage panes beside a coordinator, and the order in herdr's sidebar, need it"
 # Not grep -q: it stops reading at the match, and gh then fails on the closed pipe.
 if command -v gh >/dev/null && ! gh extension list 2>/dev/null | grep "github/gh-stack" >/dev/null; then
   echo "optional gh stack isn't installed: stacked pull requests then stay a plain chain. gh extension install github/gh-stack"

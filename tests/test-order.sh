@@ -124,6 +124,17 @@ a_topic_named_general_is_a_worker() {
   sidebar c a d
 }
 
+# As in herdr-coord itself: the main checkout's label ends like a coordinator's.
+a_repo_named_coord_keeps_its_main_checkout_in_place() {
+  herdr_moves
+  jq -nc --arg path "$repo" '{workspace_id: "main", label: "herdr-coord",
+    worktree: {is_linked_worktree: false, repo_key: ($path + "/.git"), checkout_path: $path}}' >>"$FAKE/workspaces"
+  other o1; ours a; ours c coordinator; ours g general
+  passes "$order" a
+  sidebar main o1 g c a
+  equals "$(jq -c .params.workspace_ids "$FAKE/told")" '["g","c"]'
+}
+
 a_start_goes_on_without_the_order() {
   role
   touch "$FAKE/lists-new"
@@ -150,5 +161,6 @@ check resume_orders_even_what_it_leaves_alone
 check what_is_in_order_is_not_moved
 check only_two_out_of_order_stay_where_they_are
 check a_topic_named_general_is_a_worker
+check a_repo_named_coord_keeps_its_main_checkout_in_place
 check a_start_goes_on_without_the_order
 finish
