@@ -20,7 +20,7 @@ flowchart TB
         l1["<b>Lead</b><br/>tab: lead"]
     end
     subgraph t2["worktree feat/export-csv"]
-        l2["<b>Lead</b><br/>tab: lead"] --> w1["<b>Worker</b><br/>tab: research"] & w2["<b>Worker</b><br/>tab: tests"]
+        l2["<b>Lead</b><br/>tab: lead"] --> w1["<b>Worker</b><br/>tab: exporter<br/><i>implements a part</i>"] & w2["<b>Worker</b><br/>tab: tests"] & w4["<b>Worker</b><br/>tab: research"]
     end
     subgraph t3["worktree feat/dark-mode"]
         l3["<b>Lead</b><br/>tab: lead"] --> w3["<b>Worker</b><br/>tab: review"]
@@ -37,8 +37,8 @@ Three roles, one meaning each:
   comes back, and merges or hands over. It talks only to leads, so its chat stays short.
 - **A lead** owns one topic, in a worktree of its own, from plan to reviewed, green pull
   request. It's the agent in the worktree's first tab.
-- **A worker** does one part of a lead's topic, such as research, tests or a review, in
-  a tab named after it. Parts that share no files run side by side, each with its own
+- **A worker** does one part of a lead's topic, in a tab named after it: it implements a
+  module, writes tests, does research, a review, or whatever else the topic needs. Parts that share no files run side by side, each with its own
   worker. The lead briefs them, checks their work and closes their tabs. What would
   touch the same files, it does itself.
 
@@ -289,7 +289,7 @@ what's decided and what done looks like. `lead.md` holds what's the same for eve
 lead, which each one reads itself, so the coordinator doesn't write it out each time.
 
 A lead opens a worker the same way, in a tab of its own worktree. It counts toward
-the `Workers:` limit, as leads do, and can't open more:
+the `Workers:` limit, as leads do, and can't open more. It can implement its part, and commits only its own files:
 
 ```bash
 start-worker.sh tests          # tab "tests", worker fix-login-timeout-tests

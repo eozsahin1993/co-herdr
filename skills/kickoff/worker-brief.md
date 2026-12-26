@@ -16,9 +16,11 @@ AGENTS.md of every folder you touch, first.
 
 ## Rules
 
-- <You change no files. / Your files are <paths>: change only those, and commit
-  only those, with `git add <paths>`, never `git add -A` or `git commit -a`.> Others
-  work in this same folder, so run tests only on your own files.
+- <You change no files. / Your files are <paths>, tests included: change only those.
+  Commit them yourself on this branch, with a conventional commit message and only your
+  paths: `git add <paths> && git commit -m '<message>' -- <paths>`, never `git add -A`
+  or `git commit -a`. If you need a change in another file, ask the lead.> Others work
+  in this same folder, so run tests only on your own files.
 - Never push, merge, switch branches, or touch the pull request: the lead does.
 - Don't start workers of your own, or message anyone.
 - Never put secrets, keys or private data into commits, logs or messages.

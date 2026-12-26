@@ -6,7 +6,7 @@
 #   start-worker.sh <tab name> [--model <model>]
 #
 # Run it as a topic's lead, from its own pane. The tab gets that name, such as
-# tests, research or review, and the worker is <lead>-<tab name>. It counts toward
+# exporter, tests or research, and the worker is <lead>-<tab name>. It counts toward
 # the project's `Workers:` limit, and gets its permission mode and worker model.
 # It sends no notifications and can't ask the user anything: it asks its lead.
 # It can't start workers.

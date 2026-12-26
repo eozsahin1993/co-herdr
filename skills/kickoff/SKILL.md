@@ -94,13 +94,14 @@ as its last message.
 ## Workers
 
 For a lead. Where the topic has parts that share no files and can run at the same
-time, give each its own worker in its own tab, named after its task: research, a long
-test run to dig into, a module of its own. That's the normal way, not the exception.
+time, give each its own worker in its own tab, named after its task: implementing a
+module, writing tests, research, a long test run to dig into. These are examples, not
+roles: a worker can do any such part. That's the normal way, not the exception.
 Parts that would touch the same files stay with you, and a subagent does for anything
 short.
 
 ```bash
-<skill dir>/start-worker.sh <tab name> [--model <model>]     # tests, research, review
+<skill dir>/start-worker.sh <tab name> [--model <model>]     # exporter, tests, research
 herdr agent prompt <lead>-<tab name> "$(cat <filled worker-brief.md>)"
 ~/.claude/skills/watch/wait-agent.sh <lead>-<tab name>      # with run_in_background
 ```
@@ -112,7 +113,8 @@ project's permission mode and `Worker model:`. It refuses when the project's
 Workers send no notifications, can't ask the user, and can't start workers.
 
 - **Fill in `worker-brief.md`** from this skill's folder. Give it a part, with the
-  files that are its own, or none.
+  files that are its own, or none. One that implements commits its own files on your
+  branch; you review them, and push.
 - **Always have a wait running** in the background for each busy worker. It wakes
   you when the worker is done, and until then it keeps your own turn from looking
   finished to the coordinator.

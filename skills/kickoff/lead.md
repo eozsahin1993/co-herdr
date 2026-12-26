@@ -22,8 +22,8 @@ piece of work: `herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$PWD"
 tokens.
 
 A worker is a Claude session of its own in a tab. When you plan, look for parts that
-share no files and can run at the same time, such as research, tests or a separate
-module. Give each its own worker in its own tab, named after its task:
+share no files and can run at the same time: implementing a module, tests, research,
+or anything else. Give each its own worker in its own tab, named after its task:
 `~/.claude/skills/kickoff/start-worker.sh <tab name>`. That's the normal way, not the
 exception. Parts that would touch the same files stay with you, and a subagent does
 for something short: a worker costs tokens like you do. The kickoff skill's
