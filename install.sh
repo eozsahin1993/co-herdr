@@ -53,4 +53,7 @@ fi
 for tool in herdr claude git gh jq; do
   command -v "$tool" >/dev/null || echo "missing  $tool: the coordinator and its skills need it"
 done
+if command -v gh >/dev/null && ! gh auth status >/dev/null 2>&1; then
+  echo "note     gh isn't logged in: run gh auth login, as pull requests and CI go through it"
+fi
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "note     ~/.local/bin isn't on your PATH" ;; esac

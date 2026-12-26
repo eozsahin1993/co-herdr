@@ -31,6 +31,18 @@ flowchart LR
 - **It tidies up after itself.** Finished worktrees and branches go away on
   their own.
 
+## Before you start
+
+| You need | Why | Get it |
+|---|---|---|
+| [herdr](https://herdr.dev) | the workspaces, worktrees and agents | `brew install herdr` |
+| herdr's skill | teaches agents the herdr CLI | `install.sh` adds it, from `herdr --skill` |
+| [Claude Code](https://claude.com/claude-code) | the coordinator and the workers, and Remote Control for your phone | see its docs |
+| GitHub CLI, logged in | pull requests, CI runs, merges | `brew install gh`, then `gh auth login` |
+| `git` and `jq` | worktrees, and reading herdr's JSON | `brew install git jq` |
+
+Start coordinators from inside a herdr pane, so they can reach herdr.
+
 ## Quick start
 
 ```bash
@@ -148,15 +160,7 @@ skills/cleanup/          remove finished worktrees
 install.sh               links it all into ~/.local/bin and ~/.claude
 ```
 
-## Requirements
-
-- [herdr](https://herdr.dev), with the coordinators started from inside a
-  herdr pane, and its own **herdr skill**, which teaches agents the herdr CLI.
-  `install.sh` installs the skill if it's missing, with `herdr --skill`. By
-  hand: `npx skills add herdrdev/herdr --skill herdr -g`.
-- [Claude Code](https://claude.com/claude-code), with Remote Control for the
-  phone
-- `git`, the GitHub CLI `gh` (logged in), and `jq`
+## Remote Control
 
 Workers get no Remote Control, so they report to their coordinator and never
 to your phone. Keep `remoteControlAtStartup` set to `false` in
