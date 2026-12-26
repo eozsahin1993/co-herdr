@@ -76,7 +76,7 @@ coordinator role tells it when.
 | Skill | What it's for | The exact part |
 |---|---|---|
 | [**kickoff**](skills/kickoff/SKILL.md) | Start a worker on one task, and brief it well | `start-worker.sh`, `brief.md` |
-| [**watch**](skills/watch/SKILL.md) | Wait for a worker or a CI run, without polling | `wait-worker.sh`, `watch-ci.sh` |
+| [**watch**](skills/watch/SKILL.md) | Wait for a worker or a CI run without polling, and spot quiet workers | `wait-worker.sh`, `watch-ci.sh`, `quiet.sh` |
 | [**review**](skills/review/SKILL.md) | Review every diff, as much as you set: a skim, a full review, or none | the reviewer brief |
 | [**cleanup**](skills/cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh` |
 | [**coord-settings**](skills/coord-settings/SKILL.md) | See and change how the coordinator works in a project | `settings.sh` |
@@ -108,6 +108,7 @@ worktree.
 wait-worker.sh fix-login-timeout            # returns: blocked, or settled
 wait-worker.sh fix-login-timeout --commit   # ...and it has committed, with a clean tree
 watch-ci.sh fix/login-timeout               # returns: fix/login-timeout 3f2a1c9 success 812345
+quiet.sh                                    # workers idle an hour or more, and blocked ones
 ```
 
 Both run in the background, and the coordinator acts when they return.
@@ -115,6 +116,11 @@ Both run in the background, and the coordinator acts when they return.
 you know when the run ends" doesn't count as finished. `watch-ci.sh` goes
 through `gh run list`, which works even with tokens that can't read
 `gh pr checks`.
+
+Once an hour, the coordinator checks in on its own: it sweeps finished
+worktrees and runs `quiet.sh`. It moves along a worker that stopped without
+reporting, and passes on any question that waits on you. It speaks up only
+when you have something to decide.
 
 ### review
 
@@ -144,7 +150,7 @@ anything that waits on you.
 
 ## Your settings, per project
 
-The first time a coordinator starts in a project, it asks you three things,
+The first time a coordinator starts in a project, it asks you four things,
 with the defaults marked. Or set them with flags when you start it, and it
 won't ask:
 
@@ -154,6 +160,7 @@ won't ask:
 | `--merge` | `you`: you review and merge on GitHub · `me`: the coordinator merges once review and CI pass | `you` |
 | `--prs` | `single`: one pull request per task · `stacked`: small ones, each built on the last, for teams that review actively. A GitHub stack where the repo allows it, else a plain chain of bases | `single` |
 | `--permissions` | `auto`: ordinary steps run, risky ones are checked · `manual`: you approve each step · `acceptEdits`: edits run, commands ask. The coordinator and its workers both get it | `auto` |
+| `--workers` | how many workers may be busy at once; the coordinator queues the rest. Your dial between speed and tokens: lower it when you're near your usage limit | `3` |
 
 Change any of them later: type `/coord-settings` to see them and pick new
 values, tell the coordinator, start it again with a flag, or edit the file. Everything else, tell the coordinator once,
