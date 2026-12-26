@@ -144,6 +144,15 @@ a_worker_model_of_several_words_is_refused() {
   nothing_started
 }
 
+workers_get_the_status_line_when_it_is_installed() {
+  passes "$start" fix/x
+  not_called "--settings"
+  mkdir -p "$HOME/.claude/herdr-coord"
+  ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashboard"
+  passes "$start" fix/y
+  called '--permission-mode auto --settings {"statusLine":{"type":"command","command":"~/.claude/herdr-coord/dashboard/status-line.sh"}}'
+}
+
 settings_that_cant_be_read_stop_it() {
   rm "$HOME/.claude/skills/coord-settings"; mkdir "$HOME/.claude/skills/coord-settings"
   printf '#!/bin/sh\nexit 1\n' >"$HOME/.claude/skills/coord-settings/settings.sh"
@@ -188,6 +197,7 @@ check auto_without_a_model_starts_on_the_default_and_says_so
 check auto_with_a_model_uses_it
 check a_model_for_one_task_beats_the_setting
 check a_worker_model_of_several_words_is_refused
+check workers_get_the_status_line_when_it_is_installed
 check settings_that_cant_be_read_stop_it
 check wrong_calls_are_refused
 finish

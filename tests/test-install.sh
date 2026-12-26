@@ -25,6 +25,7 @@ an_empty_home_is_reported_and_left_empty() {
   dry_run
   has "would link $HOME/.local/bin/coordinator -> $root/bin/coordinator"
   has "would link $HOME/.claude/herdr-coord/coordinator.md -> $root/roles/coordinator.md"
+  has "would link $HOME/.claude/herdr-coord/dashboard -> $root/dashboard"
   local skill
   for skill in "$root"/skills/*/; do
     skill=$(basename "$skill")

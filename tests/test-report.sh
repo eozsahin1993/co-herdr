@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+# dashboard/pane.sh report
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+# shellcheck source=tests/screen.sh
+source "$(dirname "$0")/screen.sh"
+
+# report <columns> <rows> [<flag>]: one frame, without colors.
+report() { COLUMNS=$1 LINES=$2 passes "$pane" report --once ${3:+"$3"}; }
+
+# in_tab <workspace> <tab number> <name> <status>: an agent in that tab.
+in_tab() {
+  jq -nc --arg ws "$1" --argjson n "$2" '{workspace_id: $ws, tab_id: "\($ws):t\($n)", number: $n}' >>"$FAKE/tabs"
+  jq -nc --arg ws "$1" --arg n "$2" --arg name "$3" --arg status "$4" \
+    '{workspace_id: $ws, tab_id: "\($ws):t\($n)", pane_id: "\($ws):p\($n)", name: $name, agent_status: $status, state_change_seq: 1}' >>"$FAKE/agents"
+}
+# topic <workspace> <branch> <status>
+topic() { worktree "$2"; workspace "$1" "$path" "${2//\//-}"; in_tab "$1" 1 "${2//\//-}" "$3"; }
+# github <open|merged> <branch> <number> <title> [<more fields>]
+github() {
+  local more=${5:-}
+  jq -nc --arg state "$1" --arg branch "$2" --argjson number "$3" --arg title "$4" --argjson more "${more:-"{}"}" \
+    '{state: $state, branch: $branch, headRefName: $branch, number: $number, title: $title} + $more' >>"$FAKE/pulls"
+}
+checks() { echo "{\"statusCheckRollup\":[{\"conclusion\":\"SUCCESS\"},{\"conclusion\":\"$1\"}]}"; }
+
+merge_is() { "$root/skills/coord-settings/settings.sh" --project app set Merge "$1" >/dev/null; }
+
+each_topic_is_one_row_under_the_stage_names() {
+  merge_is me
+  topic w1 feat/x working; topic w2 fix/y "done"
+  github open fix/y 12 "fix: y" "$(checks SUCCESS)"
+  github merged feat/old 11 "feat: old"
+  report 113 22
+  has "2 open · 1 recently merged"
+  equals "$(grep -c "work    PR      CI      review  merged" <<<"$out")" 1
+  equals "$(row feat-x)" "▌ ⠏ feat-x        WORKING      ◉━━━━━━━○───────○───────○───────○  0m"
+  equals "$(row fix-y)" "▌ ✓ fix-y         DONE         ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  0m  #12"
+  in_order "work    PR" feat-x fix-y merged "#11" "feat: old"
+}
+
+ci_and_review_show_as_they_are() {
+  topic w1 feat/a idle; topic w2 feat/b idle; topic w3 feat/c idle; topic w4 feat/d idle; topic w5 feat/e idle
+  github open feat/a 1 a "$(checks FAILURE)"
+  github open feat/b 2 b "$(checks "")"
+  github open feat/c 3 c "$(checks SUCCESS | jq -c '.reviewDecision = "CHANGES_REQUESTED"')"
+  github open feat/d 4 d
+  github merged feat/e 5 e
+  report 80 22
+  [[ $(row feat-a) == *"●━●━✗─○─○  0m  #1" ]] || fail "$out"
+  [[ $(row feat-b) == *"●━●━◉─○─○  0m  #2" ]] || fail "$out"
+  [[ $(row feat-c) == *"●━●━●━✗─○  0m  #3" ]] || fail "$out"
+  [[ $(row feat-d) == *"●━●─?─○─○  0m  #4" ]] || fail "$out"
+  [[ $(row feat-e) == *"●━●━●━●━●  0m  #5" ]] || fail "$out"
+}
+
+a_forks_branch_of_the_same_name_is_not_the_topics() {
+  topic w1 feat/x working
+  github open feat/x 9 theirs '{"isCrossRepository": true}'
+  report 113 22
+  lacks "#9"
+}
+
+blocked_topics_come_first_then_working_ones() {
+  topic w1 feat/a idle; topic w2 feat/b working; topic w3 feat/c blocked
+  report 113 22
+  has "1 NEEDS YOU"
+  in_order feat-c "NEEDS YOU" feat-b WORKING feat-a IDLE
+}
+
+the_first_tabs_agent_leads_and_the_others_are_a_count() {
+  worktree feat/x; workspace w1 "$path" feat-x
+  in_tab w1 10 feat-x-docs blocked; in_tab w1 2 feat-x working; in_tab w1 3 feat-x-tests idle
+  report 113 22
+  [[ $(row feat-x) == *"WORKING "*"  0m  +2" ]] || fail "$out"
+  lacks feat-x-docs
+}
+
+only_this_repos_topics_are_listed() {
+  not_workers blocked
+  workspace w1 "$T/elsewhere" theirs idle "$T/code/other/.git"; in_tab w1 1 theirs blocked
+  echo '{"workspace_id": "w2", "label": "plain"}' >>"$FAKE/workspaces"
+  echo '{"workspace_id": "w1", "tab_id": "w1:t1", "number": 1}' >>"$FAKE/tabs"
+  report 113 22
+  has "0 open"; has "nothing open"
+  lacks theirs; lacks plain; lacks "NEEDS YOU"
+}
+
+topics_that_do_not_fit_are_counted() {
+  local n
+  for n in 1 2 3 4 5 6 7 8; do topic "w$n" "feat/t$n" idle; done
+  topic w9 feat/busy working; topic w10 feat/stuck blocked
+  report 100 22
+  in_order feat-stuck feat-busy feat-t1 feat-t8
+  lacks more
+  report 100 9
+  in_order "10 open" "work    PR" feat-stuck feat-busy feat-t1 "+5 more"
+  equals "$(wc -l <<<"$out" | tr -d ' ')" 8
+  report 100 3
+  in_order "10 open" "+10 more, 1 waiting on you"
+}
+
+the_merged_list_goes_by_merge_time() {
+  topic w1 feat/x idle
+  github merged feat/x 3 "second life" '{"mergedAt": "2026-03-09T00:00:00Z"}'
+  github merged feat/new 9 "opened last" '{"mergedAt": "2026-03-01T00:00:00Z"}'
+  github merged feat/x 5 "first life" '{"mergedAt": "2026-02-01T00:00:00Z"}'
+  report 113 22
+  [[ $(row feat-x) == *"●━━━━━━━●  0m  #3" ]] || fail "$out"
+  in_order merged "#3 " "#9 " "#5 "
+  called "--search sort:updated-desc"
+}
+
+the_last_ten_merged_show_as_far_as_there_is_room() {
+  topic w1 feat/x working
+  local n
+  for n in 10 11 12 13 14 15 16 17 18 19 20 21; do github merged "feat/m$n" "$n" "merge $n" "{\"mergedAt\": \"2026-03-${n}T00:00:00Z\"}"; done
+  report 113 40
+  in_order feat-x merged "#21 " "#12 "
+  lacks "#11 "
+  report 113 10
+  in_order feat-x merged "#21 " "#19 "
+  lacks "#18 "
+}
+
+reviews_for_the_user_come_after_blocked_and_before_working() {
+  merge_is me
+  topic w1 feat/a idle; topic w2 feat/b working; topic w3 feat/z idle; topic w4 feat/y blocked
+  github open feat/z 1 z "$(checks SUCCESS)"
+  git config branch.feat/z.coordReview you
+  report 113 22
+  in_order feat-y "NEEDS YOU" feat-z "YOUR REVIEW" feat-b WORKING feat-a IDLE
+  report 113 3
+  has "+4 more, 2 waiting on you"
+}
+
+the_users_own_review_has_a_label() {
+  merge_is me
+  topic w1 feat/a idle; topic w2 feat/b idle; topic w3 feat/c "done"; topic w4 feat/d idle
+  topic w5 feat/e working; topic w6 feat/f blocked; topic w7 feat/g idle; topic w8 feat/h idle
+  local branch
+  for branch in a c d e f g h; do git config "branch.feat/$branch.coordReview" you; done
+  github open feat/a 1 a "$(checks SUCCESS)"
+  github open feat/b 2 b "$(checks SUCCESS)"   # not marked as the user's
+  github open feat/c 3 c "$(checks "")"        # checks still running
+  github open feat/d 4 d "$(checks FAILURE)"
+  github open feat/e 5 e "$(checks SUCCESS)"
+  github open feat/f 6 f "$(checks SUCCESS)"
+  github open feat/g 7 g "$(checks SUCCESS | jq -c '.reviewDecision = "APPROVED"')"
+  report 113 40                                # feat/h has no pull request
+  [[ $(row feat-a) == *" YOUR REVIEW  ●"* && $(row feat-c) == *" YOUR REVIEW  ●"* ]] || fail "$out"
+  equals "$(grep -c "YOUR REVIEW" <<<"$out")" 2
+}
+
+with_merge_you_every_open_pull_request_is_the_users() {
+  topic w1 feat/a idle
+  github open feat/a 1 a "$(checks SUCCESS)"
+  report 113 22; has "YOUR REVIEW"   # not set: you is the default
+  merge_is you
+  report 113 22; has "YOUR REVIEW"
+  merge_is me
+  report 113 22; lacks "YOUR REVIEW"; has IDLE
+}
+
+a_long_name_is_cut_and_the_rest_stays() {
+  topic w1 feat/a-name-as-long-as-herdr-takes working
+  github open feat/a-name-as-long-as-herdr-takes 12345 x "$(checks SUCCESS)"
+  report 113 22
+  in_order "feat-a-name-as-long-as-herd… " "◉━━━━━━━○  0m  #12345"
+  report 60 22
+  in_order "feat-a-name-as-… " "●━●━●━" "0m  #12345"
+}
+
+a_narrow_pane_is_cut_to_its_width() {
+  topic w1 feat/x blocked
+  github merged feat/old 11 "$(printf 'é%.0s' {1..200})"
+  report 40 22
+  in_order "NEEDS YOU" feat-x
+  python3 -I -c 'import sys; sys.exit(max(len(l.rstrip("\n")) for l in open(sys.argv[1], encoding="utf-8")) > 40)' <(echo "$out") || fail "too wide: $out"
+}
+
+titles_cannot_send_escape_codes() {
+  github merged feat/old 11 $'red \033[31m title'
+  report 113 22
+  has "red [31m title"
+}
+
+github_out_of_reach_still_shows_the_topics() {
+  topic w1 feat/x working
+  touch "$FAKE/gh-down"
+  report 113 22
+  has "gh can't read GitHub"; has feat-x
+}
+
+without_a_repository_its_workers_are_listed() {
+  mkdir "$T/desk"; cd "$T/desk" || exit 1
+  in_tab wD 1 desk-coord working; in_tab wD 2 trip-ideas blocked; in_tab wX 1 other working
+  HERDR_WORKSPACE_ID=wD report 113 22 --no-repo
+  in_order "1 open" trip-ideas "NEEDS YOU"
+  lacks desk-coord; lacks other; lacks merged; lacks "PR"
+  not_called "gh "
+}
+
+once_writes_nothing() {
+  topic w1 feat/x working
+  report 113 22
+  [[ ! -e $HOME/.claude/herdr-coord ]] || fail "it wrote $(find "$HOME/.claude/herdr-coord")"
+}
+
+minutes_are_kept_over_a_restart() {
+  topic w1 feat/x idle
+  passes live report
+  local file="$HOME/.claude/herdr-coord/state/app.report.json"
+  jq 'map_values(. - 4500)' "$file" >"$T/earlier"; cp "$T/earlier" "$file"
+  report 113 22
+  [[ $(row feat-x) == *"IDLE "*"  1h 15m" ]] || fail "$out"
+}
+
+it_gives_the_terminal_back() {
+  topic w1 feat/x working
+  passes live report
+  [[ $out == $'\033[?1049h\033[?25l'* ]] || fail "it didn't take the screen"
+  [[ $out == *$'\033[?25h\033[?1049l' ]] || fail "it didn't give the screen back"
+}
+
+check each_topic_is_one_row_under_the_stage_names
+check ci_and_review_show_as_they_are
+check a_forks_branch_of_the_same_name_is_not_the_topics
+check blocked_topics_come_first_then_working_ones
+check the_first_tabs_agent_leads_and_the_others_are_a_count
+check only_this_repos_topics_are_listed
+check topics_that_do_not_fit_are_counted
+check the_merged_list_goes_by_merge_time
+check the_last_ten_merged_show_as_far_as_there_is_room
+check reviews_for_the_user_come_after_blocked_and_before_working
+check the_users_own_review_has_a_label
+check with_merge_you_every_open_pull_request_is_the_users
+check a_long_name_is_cut_and_the_rest_stays
+check a_narrow_pane_is_cut_to_its_width
+check titles_cannot_send_escape_codes
+check github_out_of_reach_still_shows_the_topics
+check without_a_repository_its_workers_are_listed
+check once_writes_nothing
+check minutes_are_kept_over_a_restart
+check it_gives_the_terminal_back
+finish

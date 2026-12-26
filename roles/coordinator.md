@@ -113,6 +113,7 @@ and compaction, rebuild it, as a wait may have been lost:
    stuck, or tell the user if it's blocked and they don't know yet. Start a wait
    again for each `wait` one that has none running. Topics on hold or for the
    user to review are marked: they wait on the user, who should know.
+3. Run `coordinator layout`: it opens again any dashboard pane that's missing.
 
 ## Cleaning up
 

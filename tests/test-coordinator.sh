@@ -130,6 +130,85 @@ init_refuses_a_folder_name_without_letters() {
   nothing_opened
 }
 
+dashboard_installed() { ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashboard"; }
+# layout <folder> [<flag>]: exactly the calls that open the dashboard there, in order.
+layout() {
+  # shellcheck disable=SC2088  # typed as it is: the pane's shell expands it
+  local pane="~/.claude/herdr-coord/dashboard/pane.sh"
+  equals "$(grep -E '^herdr pane (split|rename|run|swap|close)' "$FAKE/calls")" "herdr pane split pNew --direction right --ratio 0.65 --cwd $1 --no-focus
+herdr pane rename p1 terminal
+herdr pane split p1 --direction down --ratio 0.35 --cwd $1 --no-focus
+herdr pane rename p2 report
+herdr pane run p2 $pane report${2:+ $2}
+herdr pane split p2 --direction down --ratio 0.62 --cwd $1 --no-focus
+herdr pane rename p3 usage
+herdr pane run p3 $pane usage${2:+ $2}"
+}
+
+a_new_coordinator_opens_with_the_dashboard() {
+  role; dashboard_installed
+  passes "$coordinator" web "$repo"
+  layout "$FAKE/worktrees/web-coord"
+}
+
+the_dashboard_opens_before_the_first_prompt() {
+  role; dashboard_installed
+  passes "$coordinator" web "$repo"
+  [[ $(grep -nE 'pane run|agent prompt' "$FAKE/calls" | tail -1) == *"agent prompt"* ]] || fail "$(cat "$FAKE/calls")"
+}
+
+layout_takes_nothing_and_needs_the_dashboard() {
+  exits 2 "$coordinator" layout web
+  exits 1 "$coordinator" layout
+  has "run herdr-coord's install.sh again"
+  HERDR_ENV="" exits 1 "$coordinator" layout
+  has "from inside a herdr pane"
+}
+
+init_opens_one_dashboard_and_none_for_general() {
+  role; dashboard_installed
+  passes "$coordinator" init "$repo"
+  called "agent start app-general"
+  layout "$FAKE/worktrees/app-coord"
+}
+
+without_a_repository_the_dashboard_knows_it() {
+  role; dashboard_installed
+  mkdir "$T/desk"
+  passes "$coordinator" --no-repo desk "$T/desk"
+  layout "$T/desk" --no-repo
+}
+
+a_failed_split_still_starts_the_coordinator() {
+  role; dashboard_installed
+  local n
+  for n in 1 2 3; do
+    : >"$FAKE/calls"
+    rm -f "$FAKE/panes"
+    echo "$n" >"$FAKE/split-fails"
+    passes "$coordinator" "web$n" "$repo"
+    has "its dashboard didn't open completely"
+    has "coordinator web$n "
+    called "agent prompt web$n-coord"
+    equals "$(grep -c '^herdr pane split' "$FAKE/calls")" "$n"
+  done
+}
+
+without_the_dashboard_installed_it_says_so_and_starts() {
+  role
+  passes "$coordinator" web "$repo"
+  has "run herdr-coord's install.sh again"
+  not_called "pane split"
+  not_called "--settings"
+}
+
+the_coordinator_gets_the_status_line_and_general_does_not() {
+  role; dashboard_installed
+  passes "$coordinator" init "$repo"
+  equals "$(grep -c -- '--settings {"statusLine":{"type":"command","command":"~/.claude/herdr-coord/dashboard/status-line.sh"}}' "$FAKE/calls")" 1
+  [[ $(grep 'agent start app-general' "$FAKE/calls") != *--settings* ]] || fail "general got it too"
+}
+
 init_in_a_worktree_takes_the_repos_name() {
   role
   worktree feat/x
@@ -150,4 +229,12 @@ check init_turns_the_folder_name_into_a_herdr_name
 check init_cuts_a_long_folder_name
 check init_refuses_a_folder_name_without_letters
 check init_in_a_worktree_takes_the_repos_name
+check a_new_coordinator_opens_with_the_dashboard
+check the_dashboard_opens_before_the_first_prompt
+check layout_takes_nothing_and_needs_the_dashboard
+check init_opens_one_dashboard_and_none_for_general
+check without_a_repository_the_dashboard_knows_it
+check a_failed_split_still_starts_the_coordinator
+check without_the_dashboard_installed_it_says_so_and_starts
+check the_coordinator_gets_the_status_line_and_general_does_not
 finish

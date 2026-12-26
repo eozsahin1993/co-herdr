@@ -58,15 +58,19 @@ choose_model() {
 
 # start_claude <name> <pane> [<settings JSON>...]: starts Claude there, on $model
 # and in the project's permission mode, auto by default, which it puts in $mode.
-# The settings are for that session only, and go into one --settings.
+# The settings are for that session only, and go into one --settings, with a status
+# line that saves the plan limits for the usage pane beside the coordinator.
 start_claude() {
-  local name=$1 pane=$2 settings
+  local name=$1 pane=$2 settings status_line="" status_line_sh="$HOME/.claude/herdr-coord/dashboard/status-line.sh"
   shift 2
   mode=$(setting Permissions)
   mode=${mode:-auto}
   local args=(--permission-mode "$mode")
   [[ -z $model ]] || args+=(--model "$model")
-  settings=$(printf '%s\n' "$@" | jq -cs 'reduce .[] as $more ({}; . * $more)')
+  if [[ -x $status_line_sh ]]; then  # a lead's new worktree is $path, and a helper shares its lead's
+    status_line=$("$status_line_sh" --settings "${path:-$here}") || status_line=""
+  fi
+  settings=$(printf '%s\n' "$status_line" "$@" | jq -cs 'reduce .[] as $more ({}; . * $more)')
   [[ $settings == '{}' ]] || args+=(--settings "$settings")
   herdr agent start "$name" --kind claude --pane "$pane" -- "${args[@]}" >/dev/null \
     || die "Claude didn't come up ready in pane $pane (a trust prompt?); check it with: herdr agent read $name"

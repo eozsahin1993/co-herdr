@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # A stand-in for herdr. It answers from the files in $FAKE (see tests/lib.sh),
 # writes every call to $FAKE/calls, and fails on a command it doesn't know.
+# shellcheck disable=SC2016  # the $names in single quotes are jq's
+
 set -euo pipefail
 : "${FAKE:?the fake herdr only runs inside the tests}"
 echo "herdr $*" >>"$FAKE/calls"
@@ -13,9 +15,48 @@ option() {
   while [[ $# -gt 1 ]]; do [[ $1 == "$flag" ]] && { echo "$2"; return; }; shift; done
 }
 
-created() { jq -n --arg path "$1" '{result: {root_pane: {pane_id: "pNew"}, tab: {tab_id: "tNew"}, workspace: {workspace_id: "wNew", worktree: {checkout_path: $path}}}}'; }
+# The panes, in $FAKE/panes: name, folder, place, and what runs in it ("" is a shell at its prompt).
+panes() { list panes; }
+change() { jq -c "$@" "$FAKE/panes" >"$FAKE/panes.new"; mv "$FAKE/panes.new" "$FAKE/panes"; }
+add_pane() { jq -nc "$@" '{pane_id: $id, workspace_id: $ws, tab_id: $tab, label: null, cwd: $cwd, runs: "", rect: $rect}' >>"$FAKE/panes"; }
+
+created() {
+  if [[ $(panes | jq 'any(.[]; .pane_id == "pNew")') == false ]]; then
+    add_pane --arg id pNew --arg ws wNew --arg tab wNew:t1 --arg cwd "$1" --argjson rect '{"x":0,"y":0,"width":300,"height":80}'
+  fi
+  jq -n --arg path "$1" '{result: {root_pane: {pane_id: "pNew"}, tab: {tab_id: "tNew"}, workspace: {workspace_id: "wNew", worktree: {checkout_path: $path}}}}'; }
 
 case "${1:-} ${2:-}" in
+  "tab list") list tabs | jq '{result: {tabs: .}}' ;;
+  # The panes it opens are p1, p2 and so on. The split numbered in $FAKE/split-fails fails.
+  "pane split")
+    n=$(grep -c '^herdr pane split' "$FAKE/calls")
+    if [[ -e $FAKE/split-fails && $(cat "$FAKE/split-fails") == "$n" ]]; then echo "no room" >&2; exit 1; fi
+    while [[ $(panes | jq --arg id "p$n" 'any(.[]; .pane_id == $id)') == true ]]; do n=$((n + 1)); done
+    old=$(panes | jq -ec --arg id "$3" '.[] | select(.pane_id == $id)')
+    halves=$(jq -c --arg way "$(option --direction "$@")" --argjson ratio "$(option --ratio "$@")" '.rect
+      | if $way == "down" then (.height * $ratio | floor) as $h | [.height = $h, (.y += $h | .height -= $h)]
+        else (.width * $ratio | floor) as $w | [.width = $w, (.x += $w | .width -= $w)] end' <<<"$old")
+    change --arg id "$3" --argjson rect "$(jq -c '.[0]' <<<"$halves")" 'if .pane_id == $id then .rect = $rect else . end'
+    add_pane --arg id "p$n" --arg ws "$(jq -r .workspace_id <<<"$old")" --arg tab "$(jq -r .tab_id <<<"$old")" \
+      --arg cwd "$(option --cwd "$@")" --argjson rect "$(jq -c '.[1]' <<<"$halves")"
+    jq -n --arg id "p$n" '{result: {pane: {pane_id: $id}}}' ;;
+  "pane rename")
+    [[ ! -e $FAKE/rename-fails ]] || exit 1
+    change --arg id "$3" --arg label "$4" 'if .pane_id == $id then .label = $label else . end' ;;
+  "pane run") change --arg id "$3" --arg runs "$4" 'if .pane_id == $id then .runs = $runs else . end' ;;
+  "pane close") change --arg id "$3" 'select(.pane_id != $id)' ;;
+  "pane swap")
+    a=$(option --source-pane "$@"); b=$(option --target-pane "$@")
+    change --arg a "$a" --arg b "$b" --argjson all "$(panes)" '($all | map({(.pane_id): .rect}) | add) as $at
+      | if .pane_id == $a then .rect = $at[$b] elif .pane_id == $b then .rect = $at[$a] else . end' ;;
+  "pane layout")
+    panes | jq --arg id "$(option --pane "$@")" --argjson zoomed "$([[ -e $FAKE/zoomed ]] && echo true || echo false)" \
+      '(.[] | select(.pane_id == $id) | .tab_id) as $tab | {result: {layout: {zoomed: $zoomed, panes: map(select(.tab_id == $tab))}}}' ;;
+  "pane process-info")
+    panes | jq --arg id "$(option --pane "$@")" '.[] | select(.pane_id == $id)
+      | {result: {process_info: {shell_pid: 100, foreground_process_group_id: (if .runs == "" then 100 else 200 end),
+          foreground_processes: [if .runs == "" then {pid: 100, name: "zsh", cmdline: "-zsh", cwd} else {pid: 200, name: "Python", cmdline: .runs, cwd} end]}}}' ;;
   "workspace list") list workspaces | jq '{result: {workspaces: .}}' ;;
   "workspace create") created "$(option --cwd "$@")" ;;
   "worktree list") echo '{"result": {"worktrees": [{"is_linked_worktree": false, "open_workspace_id": "wMain"}]}}' ;;
@@ -62,7 +103,12 @@ case "${1:-} ${2:-}" in
     fi
     jq -c --arg name "$3" 'if .name == $name then .agent_status = "idle" else . end' "$FAKE/agents" >"$FAKE/agents.new"
     mv "$FAKE/agents.new" "$FAKE/agents" ;;
-  "pane list") jq -n --arg ws "$(option --workspace "$@")" '{result: {panes: [{pane_id: $ws}]}}' ;;
+  "pane list")
+    if [[ -e $FAKE/panes ]]; then
+      panes | jq --arg ws "$(option --workspace "$@")" '{result: {panes: map(select($ws == "" or .workspace_id == $ws))}}'
+      exit
+    fi
+    jq -n --arg ws "$(option --workspace "$@")" '{result: {panes: [{pane_id: $ws}]}}' ;;
   "pane read") if [[ -e $FAKE/screen-$3 ]]; then cat "$FAKE/screen-$3"; fi ;;
   *) echo "herdr $*" >>"$FAKE/unknown"; exit 64 ;;
 esac

@@ -35,6 +35,16 @@ a_helper_notifies_nobody_and_asks_only_its_lead() {
   [[ ! -e $HOME/.claude/settings.json ]] || fail "it wrote the user's settings"
 }
 
+a_helper_gets_the_status_line_too() {
+  mkdir -p "$HOME/.claude/herdr-coord"
+  ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashboard"
+  lead
+  passes "$start" tests
+  local settings; settings=$(sed -n 's/^herdr agent start .* --settings //p' "$FAKE/calls")
+  equals "$(jq -c '[.statusLine.command, .preferredNotifChannel, .permissions.deny]' <<<"$settings")" \
+    '["~/.claude/herdr-coord/dashboard/status-line.sh","notifications_disabled",["AskUserQuestion"]]'
+}
+
 every_set_of_settings_goes_into_one_flag() {
   lead
   # shellcheck disable=SC2016  # for the script it runs, not this one
@@ -100,6 +110,7 @@ wrong_calls_are_refused() {
 
 check starts_a_helper_in_a_named_tab
 check a_helper_notifies_nobody_and_asks_only_its_lead
+check a_helper_gets_the_status_line_too
 check every_set_of_settings_goes_into_one_flag
 check a_helper_starts_no_helpers
 check only_a_lead_starts_helpers
