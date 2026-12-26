@@ -41,7 +41,7 @@ file. What it prints is kept only if it fails, in a file the script names.
 ### Which model
 
 The project's `Worker model:` setting decides, for leads and their workers alike:
-- **Not set:** leave `--model` out. The lead gets Claude Code's default.
+- **Not set:** leave `--model` out. The lead gets the agent's own default.
 - **A model, such as `sonnet`:** leave `--model` out too. The script passes it on.
 - **`auto`:** you pick for each task, with `--model`. Use `sonnet` for clear,
   mechanical work, and `opus` for design, debugging or unclear scope. Say

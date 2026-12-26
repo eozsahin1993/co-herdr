@@ -9,7 +9,7 @@ default_agent=claude
 # What coordinators and general sessions run on. Not a setting: see README.md.
 coordinator_agent=claude
 
-has_agent() { [[ $1 =~ ^[a-z][a-z0-9-]*$ && -r $agents_dir/$1.sh ]]; }
+has_agent() { [[ $1 =~ ^[a-z][a-z0-9-]*$ && $1 != load && -r $agents_dir/$1.sh ]]; }
 
 # use_agent <kind>: from here on, the agent_ functions and variables are that kind's.
 # Fails if there is no file for it, and says which there are.

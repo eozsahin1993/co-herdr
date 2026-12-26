@@ -6,22 +6,26 @@
 #
 # Needs bash, git, jq, python3 and shellcheck. The tests use a fake herdr and gh, a temp
 # HOME and temp git repos, so they touch nothing real and need no network.
-# The scripts ShellCheck reads and the test files run side by side, as many at once as half the
+# ShellCheck and the test files run side by side, as many at once as half the
 # cores; the output keeps their order.
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 
 lint() {
-  local script=$1 args=(-x)
+  local script failures=0 args
   if ! command -v shellcheck >/dev/null; then
     echo "FAIL  shellcheck: not installed (brew install shellcheck, or apt install shellcheck)"
     return 1
   fi
-  # Functions run by name, through `check` or `start`: ShellCheck can't see that.
-  [[ $script == tests/*.sh ]] && args+=("--exclude=SC2317,SC2329")
-  if shellcheck "${args[@]}" "$script"; then echo "ok    shellcheck: $script"
-  else echo "FAIL  shellcheck: $script"; return 1; fi
+  for script in bin/coh bin/*.sh agents/*.sh install.sh dashboard/*.sh skills/co*/*.sh tests/*.sh tests/fakes/*; do
+    args=(-x)
+    # Functions run by name, through `check` or `start`: ShellCheck can't see that.
+    [[ $script == tests/*.sh ]] && args+=("--exclude=SC2317,SC2329")
+    if shellcheck "${args[@]}" "$script"; then echo "ok    shellcheck: $script"
+    else echo "FAIL  shellcheck: $script"; failures=1; fi
+  done
+  return "$failures"
 }
 
 results=$(mktemp -d) && [[ -n $results && -d $results ]] || { echo "FAIL  run.sh: mktemp -d gave no folder"; exit 1; }
@@ -40,9 +44,7 @@ start() {
 }
 
 if [[ $# -eq 0 ]]; then
-  for script in bin/coh bin/*.sh agents/*.sh install.sh dashboard/*.sh skills/co*/*.sh tests/*.sh tests/fakes/*; do
-    start "shellcheck $script" lint "$script"
-  done
+  start shellcheck lint
   for file in tests/test-*.sh; do start "$file" bash "$file"; done
 else
   for name in "$@"; do start "tests/test-$name.sh" bash "tests/test-$name.sh"; done

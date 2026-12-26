@@ -21,7 +21,7 @@ piece of work: `herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$PWD"
 --label <name> --no-focus`. Tabs for terminals, logs and dev servers cost no
 tokens.
 
-Do a simple topic alone, without workers. A worker is a Claude session of its own in a
+Do a simple topic alone, without workers. A worker is a session of its own in a
 tab, and costs tokens like you do. Open workers only when the topic has separate parts
 that share no files and are worth running side by side: implementing a module, tests,
 research, or anything else. Then give each part its own worker in its own tab, named
