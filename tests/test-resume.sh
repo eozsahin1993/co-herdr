@@ -248,7 +248,7 @@ another_folder_ends_nothing() {
 from_its_own_pane_it_ends_nothing() {
   plain
   HERDR_PANE_ID=p1 leaves
-  has "this is its own pane: run this from another one"
+  has "this is its own pane: run coordinator resume from another one"
   untouched
   HERDR_PANE_ID=p2 resume
   ended
@@ -271,7 +271,18 @@ wrong_calls_are_refused() {
   leaves nobody
   has "no coordinator or general session named nobody"
   HERDR_ENV="" leaves
-  has "from inside a herdr pane"
+  has "in a terminal inside herdr"
+}
+
+no_dashboard_pane_is_taken_for_claudes() {
+  plain
+  jq -c 'del(.agent, .agent_session, .pid, .argv)' "$FAKE/panes" >"$T/panes"; mv "$T/panes" "$FAKE/panes"
+  local name
+  # shellcheck source=dashboard/workspace.sh
+  source "$root/dashboard/workspace.sh"
+  for name in $beside_it; do pane "at-$name" w1 "$path" "" "$name"; done
+  resume
+  called "agent start web-coord --kind claude --pane p1 "
 }
 
 check a_plain_one_is_ended_and_continued
@@ -292,4 +303,5 @@ check another_folder_ends_nothing
 check from_its_own_pane_it_ends_nothing
 check topics_are_not_looked_at
 check wrong_calls_are_refused
+check no_dashboard_pane_is_taken_for_claudes
 finish

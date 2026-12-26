@@ -61,7 +61,7 @@ done
 herdr_skill="$HOME/.claude/skills/herdr/SKILL.md"
 if [[ ! -e $herdr_skill ]]; then
   if ! command -v herdr >/dev/null; then
-    echo "missing  herdr, so its skill too: install herdr (https://herdr.dev), then run this again"
+    echo "missing  herdr, so its skill too: install herdr (https://herdr.dev), then run install.sh again in a terminal"
   elif $dry; then
     echo "would install herdr's skill at $herdr_skill, from herdr --skill"
   else
@@ -78,10 +78,10 @@ done
 command -v python3 >/dev/null || echo "missing  python3: the report and usage panes beside a coordinator, and the order in herdr's sidebar, need it"
 # Not grep -q: it stops reading at the match, and gh then fails on the closed pipe.
 if command -v gh >/dev/null && ! gh extension list 2>/dev/null | grep "github/gh-stack" >/dev/null; then
-  echo "optional gh stack isn't installed: stacked pull requests then stay a plain chain. gh extension install github/gh-stack"
+  echo "optional gh stack isn't installed: stacked pull requests then stay a plain chain. To install it, in a terminal: gh extension install github/gh-stack"
 fi
 if command -v gh >/dev/null && ! gh auth status >/dev/null 2>&1; then
-  echo "note     gh isn't logged in: run gh auth login, as pull requests and CI go through it"
+  echo "note     gh isn't logged in: run gh auth login in a terminal, as pull requests and CI go through it"
 fi
 settings="$HOME/.claude/settings.json"
 if [[ -r $settings ]] && [[ $(jq -r '.remoteControlAtStartup // false' "$settings" 2>/dev/null) == true ]]; then

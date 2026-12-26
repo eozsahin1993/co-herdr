@@ -1,10 +1,11 @@
 """The live panes beside a coordinator, drawn from local data only: no Claude, no tokens.
 
-    dashboard.py report [--no-repo] [--once]   this repo's topics, from herdr and gh
-    dashboard.py usage [--no-repo] [--once]    the plan limits, and tokens today per topic
+    dashboard.py report [--no-repo] [--once|--chat]   this repo's topics, from herdr and gh
+    dashboard.py usage [--no-repo] [--once|--chat]    the plan limits, and tokens today per topic
 
 Run it through pane.sh, from inside the project's folder. --no-repo is for a
 coordinator without a code repository. --once prints one frame and ends.
+--chat prints the same as a short Markdown list, to post in a chat and read on a phone.
 Standard library only.
 """
 import datetime
@@ -192,6 +193,10 @@ FAILED = ('FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STAR
 # A stage of a topic is finished, under way, not reached, failed, or can't be read.
 STAGES = ('work', 'PR', 'CI', 'review', 'merged')
 FINISHED, NOW, LATER, BAD, UNKNOWN = 2, 1, 0, -1, None
+CI = {FINISHED: 'CI passed', NOW: 'CI running', LATER: 'no CI yet', BAD: 'CI failed', UNKNOWN: "CI can't be read"}
+REVIEW = {FINISHED: ', approved', BAD: ', changes requested'}
+SETTINGS = os.path.join(HOME, '.claude/skills/coord-settings/settings.sh')
+AFTER = 'After merge:'  # how an item on "Next up" starts that the user has to do after a merge
 DOT = {FINISHED: '●', NOW: '◉', LATER: '○', BAD: '✗', UNKNOWN: '?'}
 
 
@@ -240,8 +245,7 @@ class Report:
             return
         agents = agents['result']['agents']
         if self.common:
-            settings = os.path.join(HOME, '.claude/skills/coord-settings/settings.sh')
-            merge = run(settings, '--project', self.project, 'get', 'Merge')
+            merge = run(SETTINGS, '--project', self.project, 'get', 'Merge')
             self.user_merges = merge is not None and merge.strip() in ('you', '')  # you is the default
             order = {tab['tab_id']: tab['number'] for tab in tabs['result']['tabs']}
             topics = [self.topic(space, agents, order) for space in spaces['result']['workspaces'] if self.ours(space)]
@@ -317,15 +321,58 @@ class Report:
         yours = self.common and self.stages(topic)[2]
         return 0 if topic['status'] == 'blocked' else 1 if yours else 2 if topic['status'] == 'working' else 3
 
+    def content(self):
+        """The topics in their order, and the last merged pull requests."""
+        return sorted(self.topics, key=lambda t: (self.order(t), t['name'])), self.merged[:10]
+
+    def problems(self):
+        return ((" · herdr isn't answering" if self.herdr_ok is False else '')
+                + (" · gh can't read GitHub" if self.github_ok is False else ''))
+
+    @staticmethod
+    def look(topic, yours):
+        """The color and the word for a topic's status."""
+        return (YELLOW, 'YOUR REVIEW') if yours else LOOK.get(topic['status']) or (DIM, clean(topic['status']).upper())
+
+    def chat(self):
+        topics, recent = self.content()
+        need = sum(t['status'] == 'blocked' for t in topics)
+        out = [f'**{self.project}** · {len(topics)} open' + (f' · {need} need{"s" if need == 1 else ""} you' if need else '')
+               + self.problems(), '']
+        out += [self.item(t) for t in topics]
+        if not topics and self.herdr_ok:
+            out.append('Nothing open.' if self.common else 'No other agents here, and no repository to report on.')
+        if recent:
+            out += ['', '**Merged**', *(f'- #{p["number"]} {clean(p["title"])}' for p in recent)]
+        # The list is "1. item" and so on, or a line that says there is none.
+        listed = (run(SETTINGS, '--project', self.project, 'next') or '').splitlines()
+        items = [clean(line.split('. ', 1)[1]) for line in listed if re.match(r'\d+\. ', line)]
+        for title, some in (('For you, after a merge', [i[len(AFTER):].strip() for i in items if i.startswith(AFTER)]),
+                            ('Next up', [i for i in items if not i.startswith(AFTER)])):
+            if some:
+                out += ['', f'**{title}**', *(f'- {i}' for i in some)]
+        return out
+
+    def item(self, topic):
+        """A topic as one item of the list: what its row in the pane says, in words."""
+        pull, stages, yours = self.stages(topic) if self.common else (None, [], False)
+        age = time.time() - topic['since']
+        parts = [self.look(topic, yours)[1] + (f' for {span(age)}' if age >= 60 else '')]  # a new one has no time yet
+        if pull:
+            parts.append(f'#{pull} ' + ('merged' if stages[-1] == FINISHED else CI[stages[2]] + REVIEW.get(stages[3], '')))
+        elif self.common:
+            parts.append('no pull request yet' if self.github_read else 'pull request unknown')
+        if topic['workers']:
+            parts.append(f'+{topic["workers"]} worker{"" if topic["workers"] == 1 else "s"}')
+        return f'- **{topic["name"]}**: ' + ' · '.join(parts)
+
     def frame(self, cols, rows, tick):
         beat = tick % 8 < 4
-        topics = sorted(self.topics, key=lambda t: (self.order(t), t['name']))
-        recent = self.merged[:10]
+        topics, recent = self.content()
         need = sum(t['status'] == 'blocked' for t in topics)
         note = f' {time.strftime("%H:%M:%S")} · {len(topics)} open'
         note += f' · {len(recent)} recently merged' if recent else ''
-        note += " · herdr isn't answering" if self.herdr_ok is False else ''
-        note += " · gh can't read GitHub" if self.github_ok is False else ''
+        note += self.problems()
         head = [s(self.project, bold=True)]
         # What needs the user stays in sight in a narrow pane too.
         alarm = [s('  '), pill(mix(RED, WHITE, 0.35 if beat else 0), f'{need} NEED{"S" if need == 1 else ""} YOU')] if need else []
@@ -368,7 +415,7 @@ class Report:
         """Mark, name, label, stages, time, pull request and workers, on one line."""
         pull, stages, yours = self.stages(topic) if self.common else (None, [], False)
         status, name = topic['status'], topic['name']
-        color, word = (YELLOW, 'YOUR REVIEW') if yours else LOOK.get(status) or (DIM, clean(status).upper())
+        color, word = self.look(topic, yours)
         edge = mix(color, WHITE, 0.5) if status == 'blocked' and tick % 8 < 4 else color
         mark = SPIN[tick % 10] if status == 'working' else MARK.get(status, '·')
         name = name if len(name) <= name_width else name[:name_width - 1] + '…'
@@ -625,6 +672,32 @@ class Usage:
         total = sum(row[1] + row[2] for row in self.tokens.totals or [])
         return (limits + [[s('tokens today', bold=True), s(f' {short(total)}, all topics together', DIM)]])[:max(1, space)]
 
+    def windows(self, now):
+        """Each plan limit: its key and name, the percentage used, or None and why, and when it resets."""
+        windows = self.limits.get('rate_limits')
+        windows = windows if isinstance(windows, dict) else {}
+        for key, name in (('five_hour', '5 hours'), ('seven_day', 'week')):
+            window = windows.get(key)
+            window = window if isinstance(window, dict) else {}
+            used, resets = number(window.get('used_percentage')), number(window.get('resets_at'))
+            why = None
+            if used is None or (resets and resets <= now):
+                why = f'reset {span(now - resets)} ago, and no new number since' if used is not None else 'not reported by Claude Code'
+                used = None
+            yield key, name, None if used is None else max(0, min(100, used)), why, resets
+
+    def chat(self):
+        now, at = time.time(), number(self.limits.get('at'))
+        out = ['**Claude limits** · ' + (f'updated {span(now - at)} ago' if at else 'no numbers yet'), '']
+        for _, name, used, why, resets in self.windows(now) if at else ():
+            out.append(f'- {name}: ' + (why or f'{used:.0f}%' + (f', resets in {span(resets - now)}' if resets else '')))
+        if not at:
+            out.append("They come with a session's first reply, on a Claude subscription. An API key has no plan limits.")
+        totals = [(clean(topic), again + new) for topic, again, new, _ in self.tokens.totals or []]
+        out += ['', '**Tokens today**' + ('' if totals else ': none yet')]
+        show = totals if len(totals) <= 10 else totals[:9] + [(f'{len(totals) - 9} others', sum(n for _, n in totals[9:]))]
+        return out + [f'- {topic}: {short(count)}' for topic, count in show]
+
     def limit_lines(self, cols, tick):
         now, at = time.time(), number(self.limits.get('at'))
         note = f' · updated {span(now - at)} ago' if at else ' · waiting for the first numbers'
@@ -632,20 +705,14 @@ class Usage:
         if not at:
             return out + [[s(' They come with the first reply of a session started by the coordinator', DIM)],
                           [s(' or kickoff, on a Claude subscription. An API key has no plan limits.', DIM)], []]
-        windows = self.limits.get('rate_limits')
-        windows = windows if isinstance(windows, dict) else {}
         width = max(6, cols - 36)
-        for key, name in (('five_hour', '5 hours'), ('seven_day', 'week')):
-            window = windows.get(key)
-            window = window if isinstance(window, dict) else {}
-            used, resets = number(window.get('used_percentage')), number(window.get('resets_at'))
+        for key, name, used, why, resets in self.windows(now):
             label = s(f' {name:8}', bold=True)
-            if used is None or (resets and resets <= now):
+            if why:
                 self.shown.pop(key, None)
-                why = f'reset {span(now - resets)} ago, and no new number since' if used is not None else 'not reported by Claude Code'
                 out += [[label, s(why, DIM)], []]
                 continue
-            value = self.ease(key, max(0, min(100, used)))
+            value = self.ease(key, used)
             color = GREEN if value < 60 else YELLOW if value < 85 else RED
             full, part = divmod(int(value / 100 * width * 8), 8)
             glow = (tick * 0.7) % (width + 20)
@@ -690,8 +757,8 @@ class Usage:
 
 def main(args):
     options = {a for a in args if a.startswith('--')}
-    if [a for a in args if a not in options] not in (['report'], ['usage']) or options - {'--no-repo', '--once'}:
-        sys.exit('usage: dashboard.py report|usage [--no-repo] [--once]')
+    if [a for a in args if a not in options] not in (['report'], ['usage']) or options - {'--no-repo', '--once', '--chat'}:
+        sys.exit('usage: dashboard.py report|usage [--no-repo] [--once|--chat]')
     sys.stdout.reconfigure(encoding='utf-8')
     common = None
     folder = os.getcwd()
@@ -707,7 +774,10 @@ def main(args):
         screen = Usage(Tokens(os.path.join(HOME, '.herdr/worktrees', project), worktrees=True))
     else:
         screen = Usage(Tokens(folder, worktrees=False))
-    if '--once' in options:
+    if '--chat' in options:
+        screen.once()
+        print('\n'.join(screen.chat()))
+    elif '--once' in options:
         cols, rows = shutil.get_terminal_size()
         screen.once()
         for tick in range(60):  # enough for the bars to reach their length

@@ -6,14 +6,23 @@
 #   - its worktree is there, but not open:  opens it, then coordinator resume --fresh
 #   - neither, in a git repository:         coordinator init
 # Coordinators with a name of their own count too, and those started with --no-repo here.
+# With report, usage or terminal, as in /coord report, it starts nothing: it opens that
+# pane of the dashboard if it was closed, and prints what it shows as a list for the chat.
 set -euo pipefail
 
 die() { echo "$*" >&2; exit 1; }
 
 # The command of the same checkout as this skill, also when that isn't on PATH.
 coordinator="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/coordinator"
-[[ -x $coordinator ]] || die "Can't find the coordinator command beside this skill: run herdr-coord's install.sh again."
-[[ ${HERDR_ENV:-} == 1 ]] || die "Nothing was started: this session isn't in herdr. Open the project in herdr, start claude in a pane there, and type /coord again."
+[[ -x $coordinator ]] || die "Can't find the coordinator command beside this skill: in a terminal, run herdr-coord's install.sh again."
+if [[ $# -gt 0 ]]; then
+  # shellcheck source=dashboard/workspace.sh
+  source "$(dirname "$coordinator")/../dashboard/workspace.sh"
+  if [[ $# -eq 1 ]] && is_tile "$1"; then exec "$coordinator" "$1" --chat; fi
+  [[ $* != terminal ]] || exec "$coordinator" layout terminal
+  die "Nothing was started: in Claude, type /coord to start the coordinator, or /coord report, /coord usage or /coord terminal for a pane of its dashboard."
+fi
+[[ ${HERDR_ENV:-} == 1 ]] || die "Nothing was started: this session isn't in herdr. Open the project in herdr, start claude in a pane there, and type /coord in Claude."
 
 dir=$(pwd -P) common=""
 if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then dir=$(cd "$(dirname "$common")" && pwd -P); fi
@@ -46,9 +55,9 @@ while IFS='|' read -r ws label path; do
 done <<<"$open"
 if $found; then exit "$left"; fi
 
-[[ -n $common ]] || die "Nothing was started: $dir isn't a git repository. For a code project, make it one (git init, and a first commit), then type /coord again. For a folder without code, such as notes: coordinator --no-repo <name> $(printf %q "$dir")"
+[[ -n $common ]] || die "Nothing was started: $dir isn't a git repository. For a code project, make it one in a terminal (git init, and a first commit), then type /coord in Claude again. For a folder without code, such as notes, run in a terminal: coordinator --no-repo <name> $(printf %q "$dir")"
 git -C "$dir" rev-parse --quiet --verify 'HEAD^{commit}' >/dev/null \
-  || die "Nothing was started: the repository in $dir has no commit yet, and the coordinator's worktree needs one. Commit something, then type /coord again."
+  || die "Nothing was started: the repository in $dir has no commit yet, and the coordinator's worktree needs one. Commit something, then type /coord in Claude again."
 
 # Its worktree, when only its workspace was closed.
 closed=() path=""
@@ -61,7 +70,7 @@ while IFS= read -r line; do
   esac
 done < <(git -C "$dir" worktree list --porcelain)
 if [[ ${#closed[@]} -gt 1 ]]; then
-  echo "Nothing was started: this project has more than one coordinator, and none is open in herdr. Open the one you want:" >&2
+  echo "Nothing was started: this project has more than one coordinator, and none is open in herdr. Open the one you want, in a terminal:" >&2
   for who in "${closed[@]}"; do
     echo "  herdr worktree open --cwd $(printf %q "$dir") --branch $who --label $who --no-focus && coordinator resume $who --fresh" >&2
   done

@@ -51,7 +51,7 @@ decision, with no restart needed; `Permissions` waits for the next start
 of the coordinator, or of each lead or worker, `Compact at` for the next start of the
 coordinator, and `Worker model` for the next lead or worker.
 
-The same settings can be given when starting a coordinator:
+The same settings can be given when the user starts a coordinator in a terminal:
 `coordinator <name> [dir] --review … --merge … --prs … --permissions … --workers … --worker-model … --compact-at …`.
 
 ## Next up
@@ -66,3 +66,10 @@ the chat. One short line each:
 ```
 
 The numbers move up after each removal, so list again before the next one.
+
+What the user still has to do after a merge goes here too, starting with `After merge:`.
+The report for the chat (`coordinator report --chat`) lists those apart, as theirs:
+
+```bash
+<skill dir>/settings.sh next add 'After merge: in a terminal, git pull in ~/code/app and run ./install.sh (#42)'
+```

@@ -62,7 +62,7 @@ wrong_names_and_places_are_refused() {
   exits 1 "$coordinator" web "$HOME"
   has "is not a git repository"
   HERDR_ENV="" exits 1 "$coordinator" web "$repo"
-  has "from inside a herdr pane"
+  has "in a terminal inside herdr"
   nothing_opened
 }
 
@@ -182,7 +182,7 @@ dashboard_installed() { ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashb
 # layout <folder> [<flag>]: exactly the calls that open the dashboard there, in order.
 layout() {
   # shellcheck disable=SC2088  # typed as it is: the pane's shell expands it
-  local pane="~/.claude/herdr-coord/dashboard/pane.sh"
+  local pane="~/.local/bin/coordinator"
   equals "$(grep -E '^herdr pane (split|rename|run|swap|close)' "$FAKE/calls")" "herdr pane split pNew --direction right --ratio 0.65 --cwd $1 --no-focus
 herdr pane rename p1 terminal
 herdr pane split p1 --direction down --ratio 0.35 --cwd $1 --no-focus
@@ -233,12 +233,12 @@ the_dashboard_opens_before_the_first_prompt() {
   [[ $(grep -nE 'pane run|agent prompt' "$FAKE/calls" | tail -1) == *"agent prompt"* ]] || fail "$(cat "$FAKE/calls")"
 }
 
-layout_takes_nothing_and_needs_the_dashboard() {
+layout_takes_a_panes_name_and_needs_the_dashboard() {
   exits 2 "$coordinator" layout web
   exits 1 "$coordinator" layout
   has "run herdr-coord's install.sh again"
   HERDR_ENV="" exits 1 "$coordinator" layout
-  has "from inside a herdr pane"
+  has "in a terminal inside herdr"
 }
 
 init_opens_one_dashboard_and_none_for_general() {
@@ -334,7 +334,7 @@ check a_new_coordinator_opens_with_the_dashboard
 check the_first_tabs_are_named
 check a_tab_that_cant_be_named_stops_nothing
 check the_dashboard_opens_before_the_first_prompt
-check layout_takes_nothing_and_needs_the_dashboard
+check layout_takes_a_panes_name_and_needs_the_dashboard
 check it_compacts_at_what_the_project_says
 check a_wrong_size_in_the_settings_file_falls_back
 check only_the_coordinator_compacts_early

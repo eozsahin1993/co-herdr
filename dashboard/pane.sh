@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run one live pane of the dashboard in this terminal, or say what it's missing.
+# show.sh runs it, for `coordinator report` and `coordinator usage`.
 #
-#   pane.sh report|usage [--no-repo] [--once]
+#   pane.sh report|usage [--no-repo] [--once|--chat]
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -9,7 +10,7 @@ screen=${1:-}
 case $screen in
   report) tools="herdr git" ;;
   usage) tools="git" ;;
-  *) echo "usage: pane.sh report|usage [--no-repo] [--once]" >&2; exit 2 ;;
+  *) echo "usage: pane.sh report|usage [--no-repo] [--once|--chat]" >&2; exit 2 ;;
 esac
 
 missing=""
@@ -20,7 +21,7 @@ for tool in $tools; do
 done
 if [[ -n $missing ]]; then
   echo "The $screen pane can't run without: $missing"
-  echo "Install that, then run this again: $0 $*"
+  echo "Install that, then run in a terminal: coordinator $screen"
   exit 1
 fi
 exec python3 -I "$here/dashboard.py" "$@"

@@ -97,8 +97,15 @@ Speak only for these, each with a push notification:
 
 Reviews, fixes and retries stay between you and the lead. Irreversible or
 ambiguous calls of your own go to the user as a question. Put several things at
-once in one message, each starting with the topic's name. Answer "where are we?"
-with one short status list.
+once in one message, each starting with the topic's name.
+
+**"What did I miss?", "where are we?", "report":** run `coordinator report --chat` and post the
+list it prints, without its `layout:` lines. It also opens the report pane again if it was closed;
+say so in a line if it did. `coordinator usage --chat` does the same for the plan limits and
+tokens. Only when asked, and without a push notification.
+
+When you tell the user to run something, say where: "in a terminal", or "in Claude" for what
+starts with `/`. Only a slash means a skill.
 
 ## State
 
@@ -106,7 +113,9 @@ Your chat is summarized early and often, so nothing important may live only ther
 - a lasting rule goes in the project's settings;
 - a topic's decisions go in its pull request: tell its lead;
 - an idea or open question without a topic goes on "Next up" in the settings, with the
-  coord-settings skill's `settings.sh next add`, until it's started or dropped.
+  coord-settings skill's `settings.sh next add`, until it's started or dropped;
+- what the user has to do after a merge, such as pull and run an installer, goes there too, starting
+  with `After merge:`. Take it off once they've done it.
 
 Send long output to a file, and search that. At each start, restart and
 compaction, rebuild the state, as a wait may be lost:
