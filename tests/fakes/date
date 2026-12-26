@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The real date, but `date +%s` says what $FAKE/now holds, if a test set it.
+if [[ $* == +%s && -e ${FAKE:-}/now ]]; then cat "$FAKE/now"; else exec /bin/date "$@"; fi

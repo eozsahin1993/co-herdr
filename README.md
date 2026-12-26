@@ -228,6 +228,17 @@ to your phone. Keep `remoteControlAtStartup` set to `false` in
 `~/.claude/settings.json`. The `coordinator` command turns Remote Control on
 for coordinators only.
 
+## Checks
+
+```bash
+tests/run.sh          # ShellCheck, then the tests
+tests/run.sh sweep    # one test file: tests/test-sweep.sh
+```
+
+It needs `git`, `jq` and `shellcheck`. The tests use a fake `herdr` and `gh`
+and a temp home folder, so they touch nothing of yours. CI runs the same
+command on every pull request and on `main`.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

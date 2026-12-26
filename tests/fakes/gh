@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# A stand-in for gh: pull requests come from $FAKE/pulls (see tests/lib.sh). It
+# writes every call to $FAKE/calls, and fails on a command it doesn't know.
+set -euo pipefail
+: "${FAKE:?the fake gh only runs inside the tests}"
+echo "gh $*" >>"$FAKE/calls"
+
+state="" branch="" query=.
+args=("$@")
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --state) state=$2; shift ;;
+    --head) branch=$2; shift ;;
+    --jq) query=$2; shift ;;
+  esac
+  shift
+done
+
+case "${args[0]:-} ${args[1]:-}" in
+  "repo view") echo '{"nameWithOwner": "example/app", "defaultBranchRef": {"name": "main"}}' | jq -r "$query" ;;
+  "pr list")
+    if [[ -e $FAKE/pulls ]]; then cat "$FAKE/pulls"; fi |
+      jq -s --arg state "$state" --arg branch "$branch" 'map(select(.state == $state and .branch == $branch))' | jq -r "$query" ;;
+  "api -X"|"extension list"|"auth status") ;;
+  *) echo "gh ${args[*]}" >>"$FAKE/unknown"; exit 64 ;;
+esac
