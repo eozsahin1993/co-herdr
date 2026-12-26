@@ -1,15 +1,15 @@
 # co-herdr
 
-**Run a team of coding agents from your phone, built on [herdr](https://herdr.dev).**
+**Run and manage a team of agents in [herdr](https://herdr.dev).**
 
-You talk to one coordinator per project, in the Claude app. It gives each topic a lead
-in its own git worktree, checks what they finish, and brings you only what needs you.
-herdr is the terminal where all of them run, and the agents are
-[Claude Code](https://claude.com/claude-code) sessions. What you type is `coh`.
+You talk to one coordinator per project. It gives each topic a lead in its own git
+worktree, checks what they finish, and brings you only what needs you. All of them run
+in herdr, a terminal for coding agents, where you can watch and join any of them. What
+you type is `coh`.
 
 ```mermaid
 flowchart TB
-    you(["📱 <b>You</b><br/>on your phone"])
+    you(["<b>You</b>"])
     you <-- "tasks ↓<br/>↑ done, blocked, failed" --> coord["<b>Coordinator</b><br/>one per project"]
     you <-- "questions, research" --> general["<b>General session</b><br/>changes no code"]
     general -. "things to build" .-> coord
@@ -49,6 +49,8 @@ Terminals, logs and dev servers get tabs too.
 
 - **You say what you want,** in your own words, from anywhere. Typos and
   dictation are fine.
+- **Your phone is enough.** The coordinator is in the Claude app too, so you can hand out
+  work, answer and merge away from the computer.
 - **The coordinator never writes code.** It starts a lead per topic, each in
   its own worktree and branch, so they never trip over each other. More on the
   same topic goes to the same lead.
@@ -67,6 +69,9 @@ Terminals, logs and dev servers get tabs too.
   their own.
 
 ## Before you start
+
+co-herdr works with Claude Code today: the coordinator, the leads and the workers are all
+Claude Code sessions. It doesn't support other agents yet.
 
 | You need | Why | Get it |
 |---|---|---|
