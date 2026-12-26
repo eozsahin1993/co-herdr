@@ -188,7 +188,8 @@ After an update from a version without the dashboard, run `install.sh` once more
 ### Stages in herdr's sidebar
 
 Optional: the same stages, one line per topic, in herdr's own sidebar, in sight from
-anywhere in herdr. A spinner is work under way, `!` needs you, `✓` is done:
+anywhere in herdr. A spinner is work under way, `!` needs you, `✓` is done, and `?`
+means GitHub can't be read:
 
 ```
  ⠸ ◉─○─○─○─○ feat-export-csv

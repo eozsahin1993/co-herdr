@@ -201,6 +201,7 @@ class Report:
         self.topics, self.pulls, self.merged = [], [], []
         self.user_merges = False
         self.herdr_ok = self.github_ok = None  # None until the first answer
+        self.github_read = False  # whether GitHub was ever read
         self.seen_file = os.path.join(STATE, f'{project}.report.json')
         self.seen, self.keep = load(self.seen_file), False
 
@@ -226,6 +227,7 @@ class Report:
         merged = run_json('gh', 'pr', 'list', '--state', 'merged', '--search', 'sort:updated-desc', '--limit', '50',
                           '--json', 'number,title,headRefName,isCrossRepository,mergedAt')
         self.github_ok = pulls is not None and merged is not None
+        self.github_read = self.github_read or self.github_ok
         if pulls is not None:
             self.pulls = pulls
         if merged is not None:
@@ -448,7 +450,9 @@ class Sidebar:
         return 0.2
 
     def line(self, topic, tick):
-        _, stages, yours = self.report.stages(topic)
+        pull, stages, yours = self.report.stages(topic)
+        if not pull and not self.report.github_read:  # there may be one: the pane says so, a line can't
+            stages = [UNKNOWN] * len(STAGES)
         mark = SPIN[tick % 10] if topic['status'] == 'working' else MARK.get(topic['status'], '·')
         dots = '─'.join(DOT[state] for state in stages)
         return f'{mark} {dots}' + (' YOUR REVIEW' if yours else '')

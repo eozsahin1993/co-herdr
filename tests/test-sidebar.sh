@@ -151,6 +151,15 @@ each_topic_gets_its_stages_on_one_line() {
   equals "$(jq -c '[.method, .params.source, .params.ttl_ms]' "$FAKE/told" | sort -u)" '["workspace.report_metadata","herdr-coord",15000]'
 }
 
+github_out_of_reach_is_not_shown_as_a_stage() {
+  herdr_socket
+  topic w1 feat/a blocked
+  github open feat/a 1 SUCCESS
+  touch "$FAKE/gh-down"
+  passes live report
+  equals "$(told w1)" "! ?─?─?─?─?"
+}
+
 only_one_report_of_a_repo_sends() {
   herdr_socket
   topic w1 feat/a idle
@@ -189,6 +198,7 @@ check commented_out_settings_do_not_count
 check a_config_herdr_does_not_accept_is_not_written
 check the_command_passes_it_on
 check each_topic_gets_its_stages_on_one_line
+check github_out_of_reach_is_not_shown_as_a_stage
 check only_one_report_of_a_repo_sends
 check a_herdr_without_it_is_not_asked_again_at_once
 check once_and_a_folder_without_a_repository_send_nothing
