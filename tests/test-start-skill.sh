@@ -70,6 +70,17 @@ one_in_the_folder_itself_counts() {
   nothing_started
 }
 
+# As in herdr-coord itself: its own workspace is labeled like a coordinator's.
+a_repo_named_coord_isnt_taken_for_a_coordinator() {
+  prepare
+  git clone -q "$T/origin.git" "$T/code/my-coord"; cd "$T/code/my-coord" || exit 1
+  jq -nc --arg path "$PWD" '{workspace_id: "w1", label: "my-coord", worktree: {is_linked_worktree: false, repo_key: ($path + "/.git"), checkout_path: $path}}' >>"$FAKE/workspaces"
+  jq -nc --arg cwd "$PWD" '{pane_id: "p1", workspace_id: "w1", cwd: $cwd, runs: ""}' >"$FAKE/panes"
+  passes "$start"
+  called "agent start my-coord-coord "
+  lacks "my-coord: "
+}
+
 another_projects_coordinator_doesnt_count() {
   prepare
   workspace w1 "$T/other" coordinator idle "$T/other/.git"; running w1 "$T/other"
@@ -122,7 +133,7 @@ a_closed_workspace_is_opened_again() {
   passes "$start"
   called "worktree open --cwd $repo --branch app-coord --label coordinator --no-focus"
   called "--resume c1"
-  has "app-coord runs in herdr workspace coordinator (wNew)"
+  has "app-coord runs in herdr workspace coordinator (w-coordinator)"
   not_called " create "
 }
 
@@ -171,6 +182,7 @@ check the_first_time_it_sets_the_project_up
 check a_running_one_is_only_pointed_to
 check it_finds_one_with_another_name_from_a_topics_worktree
 check one_in_the_folder_itself_counts
+check a_repo_named_coord_isnt_taken_for_a_coordinator
 check another_projects_coordinator_doesnt_count
 check its_namesake_in_another_project_is_left_alone
 check one_without_its_claude_is_resumed

@@ -228,6 +228,7 @@ resume() {
       [[ $wanted == "$project" ]] || continue
     fi
     seen=true
+    in_order "$ws"
     bring_back "$path" || left=1
   done
   $seen || die "no coordinator or general session${wanted:+ named $wanted} is open in herdr"

@@ -57,7 +57,7 @@ leads, so its chat stays short.
 | [Claude Code](https://claude.com/claude-code) | the coordinator and the workers, and Remote Control for your phone | see its docs |
 | GitHub CLI, logged in | pull requests, CI runs, merges | `brew install gh`, then `gh auth login` |
 | `gh stack`, optional | GitHub's own stacked pull requests, for `--prs stacked` | `gh extension install github/gh-stack` |
-| `python3`, 3.8 or later | the report and usage panes beside a coordinator | `brew install python`, if `python3` isn't there |
+| `python3`, 3.8 or later | the report and usage panes beside a coordinator, and the order in herdr's sidebar | `brew install python`, if `python3` isn't there |
 | `git` and `jq` | worktrees, and reading herdr's JSON | `brew install git jq` |
 
 Start coordinators from inside a herdr pane, so they can reach herdr.
@@ -213,6 +213,14 @@ Claude Code may ask how to continue a long, old conversation. Answer it in the p
 Leads and helpers aren't covered: herdr continues them, without their status line.
 
 After an update from a version without the dashboard, run `install.sh` once more.
+
+### The order in herdr's sidebar
+
+Each project's group reads general, coordinator, then the workers. `coordinator`,
+`coordinator init`, `coordinator resume` and each new worker put it back in that order,
+and other projects keep their place. herdr can't move worktrees by hand, so this goes
+through its socket, tested with herdr 0.9.5; if that can't be done, nothing else is
+affected.
 
 ### Stages in herdr's sidebar
 
