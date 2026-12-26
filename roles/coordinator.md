@@ -173,8 +173,8 @@ one another:
 
 Project specifics come from the repo's CLAUDE.md and AGENTS.md files, and from
 the user's own settings for the project in `~/.claude/herdr-coord/projects/<repo>.md`.
-Look a setting up again (`settings.sh get`) before each decision it governs, as the
-user may have edited it. What it says beats the defaults here. If the file
+Read it all again (`settings.sh show`) before each review, merge or split, as the
+user may have added to it. What it says beats the defaults here. If the file
 doesn't exist yet, or lacks a `Review:`, `Merge:`, `PRs:` or `Workers:` line, ask the user
 first, before any other work, in one question with the defaults marked:
 - how much review: `skim`, the default; `thorough`; or `none`, they review it
