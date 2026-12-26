@@ -17,10 +17,10 @@ flowchart TB
     coord --> t1 & t2 & t3
 
     subgraph t1["worktree fix/login-timeout"]
-        l1["<b>Lead</b><br/>tab: lead"]
+        l1["<b>Lead</b><br/>tab: lead<br/><i>does it alone</i>"]
     end
     subgraph t2["worktree feat/export-csv"]
-        l2["<b>Lead</b><br/>tab: lead"] --> w1["<b>Worker</b><br/>tab: exporter<br/><i>implements a part</i>"] & w2["<b>Worker</b><br/>tab: tests"] & w4["<b>Worker</b><br/>tab: research"]
+        l2["<b>Lead</b><br/>tab: lead"] --> w1["<b>Worker</b><br/>tab: exporter<br/><i>builds a part</i>"] & w2["<b>Worker</b><br/>tab: tests"] & w4["<b>Worker</b><br/>tab: research"]
     end
     subgraph t3["worktree feat/dark-mode"]
         l3["<b>Lead</b><br/>tab: lead"] --> w3["<b>Worker</b><br/>tab: review"]
@@ -36,11 +36,12 @@ Three roles, one meaning each:
 - **The coordinator** is the one you talk to. It starts a lead per topic, checks what
   comes back, and merges or hands over. It talks only to leads, so its chat stays short.
 - **A lead** owns one topic, in a worktree of its own, from plan to reviewed, green pull
-  request. It's the agent in the worktree's first tab.
-- **A worker** does one part of a lead's topic, in a tab named after it: it implements a
-  module, writes tests, does research, a review, or whatever else the topic needs. Parts that share no files run side by side, each with its own
-  worker. The lead briefs them, checks their work and closes their tabs. What would
-  touch the same files, it does itself.
+  request. It's the agent in the worktree's first tab. A simple topic it does alone.
+- **A worker** does one part of a bigger topic, in a tab named after it: it implements a
+  module, writes tests, does research or a review, or whatever else the topic needs.
+  Parts that share no files run side by side, each with its own worker. The lead briefs
+  them, checks their work and closes their tabs. What would touch the same files, it
+  does itself.
 
 Terminals, logs and dev servers get tabs too.
 

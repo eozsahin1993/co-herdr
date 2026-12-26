@@ -93,10 +93,10 @@ as its last message.
 
 ## Workers
 
-For a lead. Where the topic has parts that share no files and can run at the same
-time, give each its own worker in its own tab, named after its task: implementing a
-module, writing tests, research, a long test run to dig into. These are examples, not
-roles: a worker can do any such part. That's the normal way, not the exception.
+For a lead. Do a simple topic alone, without workers. When a topic has separate parts
+that share no files and are worth running side by side, give each its own worker in its
+own tab, named after its task: implementing a module, writing tests, research, a long
+test run to dig into. These are examples, not roles: a worker can do any such part.
 Parts that would touch the same files stay with you, and a subagent does for anything
 short.
 
