@@ -95,27 +95,31 @@ the_command_passes_it_on() {
 
 # --- What the report sends ---
 
-# herdr_socket [<answer>]: a socket that writes each request to $FAKE/told, and answers.
+# herdr_socket [<answer>]: a socket that writes each request to $FAKE/told, and answers. $FAKE/ten
+# is there once it had ten.
 herdr_socket() {
   local answer=${1:-}
   [[ -n $answer ]] || answer='{}'
   export HERDR_SOCKET_PATH="$T/s"
-  python3 -I - "$T/s" "$FAKE/told" "$answer" <<'PY' &
+  python3 -I - "$T/s" "$FAKE/told" "$answer" "$FAKE/ten" <<'PY' &
 import socket, sys
 server = socket.socket(socket.AF_UNIX)
 server.bind(sys.argv[1])
 server.listen(20)
+count = 0
 while True:
     client, _ = server.accept()
+    count += 1
     with client, open(sys.argv[2], 'ab') as told:
         told.write(client.makefile('rb').readline())
         told.flush()
         client.sendall(sys.argv[3].encode() + b'\n')
+    if count == 10:
+        open(sys.argv[4], 'w').close()
 PY
   socket_pid=$!
   disown   # so bash doesn't report its end
   trap 'kill "$socket_pid"; rm -rf "$T"' EXIT
-  : >"$FAKE/told"
   while [[ ! -S $T/s ]]; do sleep 0.1; done
 }
 # topic <workspace> <branch> <status>
@@ -140,7 +144,7 @@ each_topic_gets_its_stages_on_one_line() {
   not_workers idle
   github open feat/c 3 SUCCESS; git config branch.feat/c.coordReview you
   github open feat/d 4 FAILURE; github merged feat/e 5 SUCCESS
-  passes live report
+  passes live report "$FAKE/ten"
   equals "$(told w2)" "! ◉─○─○─○─○"
   equals "$(told w3)" "✓ ●─●─●─◉─○ YOUR REVIEW"
   equals "$(told w4)" "· ●─●─✗─○─○"
@@ -156,26 +160,26 @@ github_out_of_reach_is_not_shown_as_a_stage() {
   topic w1 feat/a blocked
   github open feat/a 1 SUCCESS
   touch "$FAKE/gh-down"
-  passes live report
+  passes live report "$FAKE/told"
   equals "$(told w1)" "! ?─?─?─?─?"
 }
 
 only_one_report_of_a_repo_sends() {
   herdr_socket
   topic w1 feat/a idle
-  live report >/dev/null & local first=$!
-  live report >/dev/null & local second=$!
+  live report "$FAKE/told" >/dev/null & local first=$!
+  live report "$FAKE/told" >/dev/null & local second=$!
   wait "$first" "$second"
   equals "$(wc -l <"$FAKE/told" | tr -d ' ')" 1   # an unchanged line goes out every 5 seconds
-  : >"$FAKE/told"
-  passes live report                              # and the next one can
+  rm "$FAKE/told"
+  passes live report "$FAKE/told"                 # and the next one can
   equals "$(told w1)" "· ◉─○─○─○─○"
 }
 
 a_herdr_without_it_is_not_asked_again_at_once() {
   herdr_socket '{"id":"stage","error":{"code":"invalid_request","message":"unknown variant"}}'
   topic w1 feat/a working
-  passes live report
+  passes live report "$FAKE/told"
   has "feat-a"
   equals "$(wc -l <"$FAKE/told" | tr -d ' ')" 1
 }
@@ -184,8 +188,8 @@ once_and_a_folder_without_a_repository_send_nothing() {
   herdr_socket
   topic w1 feat/a working
   passes "$pane" report --once
-  HERDR_WORKSPACE_ID=w1 passes live report --no-repo
-  equals "$(cat "$FAKE/told")" ""
+  HERDR_WORKSPACE_ID=w1 passes live report "" --no-repo
+  [[ ! -e $FAKE/told ]] || fail "sent: $(cat "$FAKE/told")"
 }
 
 check without_write_it_only_shows_the_change
