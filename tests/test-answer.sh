@@ -26,6 +26,18 @@ says_so_when_the_question_stays_open() {
   exits 1 "$answer" feat-x blue; has "didn't close"; not_sent
 }
 
+stops_if_something_else_comes_up_after_the_first_esc() {
+  local next
+  for next in $' Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend' \
+    $'Which size?\n❯ 1. Small\n  2. Large\n\nEnter to select · ↑/↓ to navigate · Esc to cancel'; do
+    rm -f "$FAKE/agents"; : >"$FAKE/calls"
+    asks; echo 1 >"$FAKE/esc-fails"; echo "$next" >"$FAKE/next-screen"
+    exits 1 "$answer" feat-x blue; has "no longer shows that question"
+    equals "$(grep -c 'send-keys' "$FAKE/calls")" 1
+    not_sent
+  done
+}
+
 never_closes_an_approval() {
   agent w1 feat-x blocked
   screen w1 $'⏺ It said Enter to select.\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend'
@@ -51,6 +63,7 @@ wrong_calls_are_refused() {
 check closes_the_question_and_sends_the_answer
 check presses_esc_again_if_the_first_one_did_nothing
 check says_so_when_the_question_stays_open
+check stops_if_something_else_comes_up_after_the_first_esc
 check never_closes_an_approval
 check an_idle_lead_just_gets_the_answer
 check one_that_went_on_is_left_alone

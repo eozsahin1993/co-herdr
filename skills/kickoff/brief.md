@@ -60,7 +60,7 @@ those.
   worktree from being removed: `git config branch.<type>/<slug>.coordHold true`.
   Once it's settled, `git config --unset` that and end your turn with your report.
 - If they want to review this topic themselves, run
-  `git config branch.<type>/<slug>.coordReview you`. When they say it can be merged,
+  `git config branch.<type>/<slug>.coordReview you`, and say so in your report. When they say it can be merged,
   unset it, and say so in your report: the coordinator merges, not you.
 
 ## When it works
@@ -85,4 +85,5 @@ those.
    - what changed, with the pull request link;
    - what you ran, with the results, and what you didn't run;
    - what the review found, and whether CI is green;
+   - whether the user reviews this topic, or a hold is still on;
    - anything the user should decide or look at.

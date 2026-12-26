@@ -73,8 +73,12 @@ sets it if they tell the lead.
   Until then keep a `--next` wait on the lead.
 - **Never merge, or remove a worktree, while the user is talking with its
   lead.** Right before either, read the lead's last messages. If the user wrote
-  there since its report, or its branch has `coordHold`, wait until that's
-  settled, with `--next`.
+  there since its report, or its branch has `coordHold`, tell the user once, in
+  one short line, that the topic waits until they're done with its lead. Then wait
+  with `--next`.
+- **Right before every merge**, run the watch skill's
+  `may-merge.sh <branch> <the commit you checked>`, for each pull request it takes
+  in. Merge only on its `yes`, with the option it gives, and if each `if` holds.
 
 This pull request flow applies to coordinated work even in repos where the user
 usually commits straight to the default branch.
@@ -87,7 +91,8 @@ Speak only for these, each with a push notification:
   that you checked the diff. Send the screenshots or recording with SendUserFile
   too, and flag any UI change "needs a device check": the user runs apps
   themselves.
-- blocked: at once, one short line with the lead's name.
+- blocked: at once, one short line with the lead's name. The same, once, for a
+  topic on hold.
 - failed: what failed and where.
 
 Reviews, fixes and retries stay between you and the lead. Irreversible or
@@ -106,7 +111,8 @@ and compaction, rebuild it, as a wait may have been lost:
 2. Run the watch skill's `quiet.sh`. It marks each lead `read` or `wait`. Read
    each `read` one: do the final check if it's done, prompt it to go on if it's
    stuck, or tell the user if it's blocked and they don't know yet. Start a wait
-   again for each `wait` one that has none running.
+   again for each `wait` one that has none running. Topics on hold or for the
+   user to review are marked: they wait on the user, who should know.
 
 ## Cleaning up
 

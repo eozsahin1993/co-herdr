@@ -52,6 +52,17 @@ without_its_lead_the_helpers_are_listed() {
   passes "$quiet"; has feat-x-tests; has feat-x-docs
 }
 
+held_and_to_review_topics_say_so() {
+  worker idle; git config branch.feat/x.coordHold true; git config branch.feat/x.coordReview you
+  line read "idle on hold: the user talks with its lead the user reviews it"
+}
+
+a_held_topic_without_a_lead_is_still_listed() {
+  worktree feat/x; git config branch.feat/x.coordHold true
+  git config branch.feat/long-gone.coordReview you
+  passes "$quiet"; equals "$(xargs <<<"$out")" "read feat/x gone on hold: the user talks with its lead"
+}
+
 no_workers_is_no_error() { passes "$quiet"; equals "$out" ""; }
 
 a_wrong_flag_prints_the_usage() { exits 2 "$quiet" --nonsense; has "usage: quiet.sh"; }
@@ -68,6 +79,8 @@ check coordinators_and_the_general_session_are_not_listed
 check a_worker_named_like_general_is_listed
 check a_leads_helpers_are_not_listed
 check without_its_lead_the_helpers_are_listed
+check held_and_to_review_topics_say_so
+check a_held_topic_without_a_lead_is_still_listed
 check no_workers_is_no_error
 check a_wrong_flag_prints_the_usage
 finish

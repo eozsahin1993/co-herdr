@@ -55,7 +55,11 @@ case "${1:-} ${2:-}" in
   # Esc closes a question, unless $FAKE/esc-fails says how many presses do nothing.
   "agent send-keys")
     left=$(cat "$FAKE/esc-fails" 2>/dev/null || echo 0)
-    if (( left > 0 )); then echo $((left - 1)) >"$FAKE/esc-fails"; exit; fi
+    if (( left > 0 )); then echo $((left - 1)) >"$FAKE/esc-fails"
+      # Something else may come up meanwhile: $FAKE/next-screen.
+      if [[ -e $FAKE/next-screen ]]; then mv "$FAKE/next-screen" "$FAKE/screen-$(list agents | jq -r --arg name "$3" '.[] | select(.name == $name) | .pane_id')"; fi
+      exit
+    fi
     jq -c --arg name "$3" 'if .name == $name then .agent_status = "idle" else . end' "$FAKE/agents" >"$FAKE/agents.new"
     mv "$FAKE/agents.new" "$FAKE/agents" ;;
   "pane list") jq -n --arg ws "$(option --workspace "$@")" '{result: {panes: [{pane_id: $ws}]}}' ;;

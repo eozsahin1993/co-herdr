@@ -14,10 +14,11 @@ repo=$(basename "$(dirname "$common")")
 # shellcheck disable=SC2034  # for the scripts that source this
 here=$(git rev-parse --show-toplevel)
 
-# setting <key>: its value in the project's settings, or nothing.
+# setting <key>: its value in the project's settings, or nothing. If they can't be
+# read, the script ends: a limit or a permission mode must not be skipped silently.
 setting() {
   local settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
-  if [[ -x $settings_sh ]]; then "$settings_sh" --project "$repo" get "$1"; fi
+  if [[ -x $settings_sh ]]; then "$settings_sh" --project "$repo" get "$1" || die "can't read $1 in the settings of $repo"; fi
 }
 
 # topics [<path>]: the herdr workspaces of this repo's topics, as a JSON list of

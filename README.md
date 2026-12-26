@@ -109,7 +109,7 @@ coordinator role tells it when.
 | Skill | What it's for | The exact part |
 |---|---|---|
 | [**kickoff**](skills/kickoff/SKILL.md) | Start a topic's lead, or a lead's helper, and brief it well | `start-worker.sh`, `start-helper.sh`, `brief.md`, `helper-brief.md` |
-| [**watch**](skills/watch/SKILL.md) | Wait for a worker or a CI run without polling, pass an answer on, and pick lost waits up again | `wait-worker.sh`, `watch-ci.sh`, `answer.sh`, `quiet.sh` |
+| [**watch**](skills/watch/SKILL.md) | Wait for a worker or a CI run without polling, pass an answer on, and pick lost waits up again | `wait-worker.sh`, `watch-ci.sh`, `answer.sh`, `may-merge.sh`, `quiet.sh` |
 | [**review**](skills/review/SKILL.md) | How a lead has its diff reviewed, as much as you set: a skim, a full review, or none | the reviewer brief |
 | [**cleanup**](skills/cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
 | [**coord-settings**](skills/coord-settings/SKILL.md) | See and change how the coordinator works in a project | `settings.sh` |
@@ -147,6 +147,7 @@ wait-worker.sh fix-login-timeout --commit   # ...and whether it has committed, w
 wait-worker.sh fix-login-timeout --next     # ...it was blocked, and has gone on since
 watch-ci.sh fix/login-timeout               # returns: fix/login-timeout 3f2a1c9 success 812345
 answer.sh fix-login-timeout 'yes, 30 s'      # it was blocked on a question: your answer, passed on
+may-merge.sh fix/login-timeout 3f2a1c9      # yes, or what's in the way: your review, a hold, CI, new commits
 quiet.sh                                    # every lead: read it, or wait for it
 ```
 

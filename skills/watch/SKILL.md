@@ -1,6 +1,6 @@
 ---
 name: watch
-description: "Wait for a herdr worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, pass the user's answer on to a blocked lead, and list the leads to read or wait for again. Use as a coordinator after briefing a lead, when one is blocked, and at each start, restart or compaction; and as a lead after briefing a helper or pushing a branch."
+description: "Wait for a herdr worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, pass the user's answer on to a blocked lead, check that a topic may be merged, and list the leads to read or wait for again. Use as a coordinator after briefing a lead, when one is blocked, right before each merge, and at each start, restart or compaction; and as a lead after briefing a helper or pushing a branch."
 ---
 
 # Watch
@@ -47,7 +47,20 @@ Only when the user asks you to, for example from the phone:
 
 `herdr agent prompt` refuses a blocked agent, so this closes the question first,
 then sends the answer. A `--next` wait already running stays right. It refuses an
-approval: the user answers that in the lead's pane.
+approval: the user answers that in the lead's pane. It looks again before each key,
+and stops if the lead shows anything but that question.
+
+## Before a merge
+
+```bash
+<skill dir>/may-merge.sh <branch> <the commit you checked>
+```
+
+It looks at coordReview, coordHold, the project's `Merge:` setting, the open pull
+request, that its head is the commit you checked, and CI on that commit. Each
+`no` rules the merge out. Each `if` is for you to judge. `yes` comes with the
+option for `gh pr merge` that takes that commit and no later one. It can't see
+whether the user wrote to the lead since its report: read that yourself.
 
 ## A branch's CI
 
@@ -83,6 +96,9 @@ request, and starts with what to do:
   the next step.
 - `wait`: it's working, or a background job of its own is. Start a wait again,
   unless one still runs.
+
+A topic on hold, or for the user to review, says so at the end of its line, and is
+listed even when its lead is gone.
 
 ## Tuning
 

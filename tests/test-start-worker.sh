@@ -144,6 +144,15 @@ a_worker_model_of_several_words_is_refused() {
   nothing_started
 }
 
+settings_that_cant_be_read_stop_it() {
+  rm "$HOME/.claude/skills/coord-settings"; mkdir "$HOME/.claude/skills/coord-settings"
+  printf '#!/bin/sh\nexit 1\n' >"$HOME/.claude/skills/coord-settings/settings.sh"
+  chmod +x "$HOME/.claude/skills/coord-settings/settings.sh"
+  exits 1 "$start" fix/x
+  has "can't read Workers in the settings of app"
+  nothing_started
+}
+
 wrong_calls_are_refused() {
   exits 2 "$start"
   exits 2 "$start" fix/x --nonsense
@@ -179,5 +188,6 @@ check auto_without_a_model_starts_on_the_default_and_says_so
 check auto_with_a_model_uses_it
 check a_model_for_one_task_beats_the_setting
 check a_worker_model_of_several_words_is_refused
+check settings_that_cant_be_read_stop_it
 check wrong_calls_are_refused
 finish
