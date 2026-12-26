@@ -93,7 +93,8 @@ What you type where. Only a slash means a skill; everything else is a command:
 | | `coordinator resume` | bring coordinators back after a restart of herdr |
 | | `coordinator sidebar` | the stages in herdr's own sidebar |
 | **In Claude** | `/coord` | start the project's coordinator, or bring it back |
-| | `/coord report`, `/coord usage`, `/coord terminal` | open that dashboard pane, and get its content in the chat |
+| | `/coord report`, `/coord usage` | open that dashboard pane, and get its content in the chat |
+| | `/coord terminal` | open the dashboard's terminal |
 | | `/coord-settings` | see and change the project's settings |
 | **Nowhere:** agents use these skills by themselves | kickoff, watch, review, cleanup | start leads and workers, wait for them, review, tidy up |
 
