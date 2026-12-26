@@ -355,6 +355,17 @@ so every machine gets it. Rules for your whole team belong in the repo's
 ### Fewer tokens
 
 A long chat costs tokens on every turn, so the coordinator keeps little in its own:
+- **It starts light.** About 23,000 tokens instead of 43,000, by going without what
+  its role never uses:
+  - artifacts: it can't publish or edit claude.ai pages. Ask the general session or a lead;
+  - the tools `Workflow`, `ReportFindings` and `ScheduleWakeup`, so `/loop` there needs an interval;
+  - the subagents `Plan`, `claude-code-guide` and `statusline-setup`;
+  - the descriptions of Claude Code's and claude.ai's own skills, like `code-review` or
+    `docs`. It sees their names, and they work when you ask for them.
+
+  Paper, your connectors and your own skills stay. Its subagents go without the same
+  tools; the workers, the general session and your own sessions keep everything. The
+  list is `lighter` in `bin/coordinator`.
 - **It compacts early.** Claude Code summarizes the chat a little before `Compact at`,
   about 67,000 tokens in for `100k`. That's set for its session only: your settings
   files, the workers and the general session keep what you have.

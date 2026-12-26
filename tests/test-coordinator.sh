@@ -136,6 +136,8 @@ init_refuses_a_folder_name_without_letters() {
 
 # session_settings <agent>: what that Claude got in --settings, which comes last.
 session_settings() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls"; }
+# compaction <agent>: the part of it that says when to compact.
+compaction() { session_settings "$1" | jq -c '{autoCompactWindow, env}'; }
 compacts_at() { echo "{\"autoCompactWindow\":$1,\"env\":{\"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS\":\"$1\"}}"; }
 
 it_compacts_at_what_the_project_says() {
@@ -143,9 +145,9 @@ it_compacts_at_what_the_project_says() {
   passes "$coordinator" one "$repo"
   has "compacts at 100000 tokens"
   passes "$coordinator" two "$repo" --compact-at 150k
-  equals "$(session_settings two-coord)" "$(compacts_at 150000)"
+  equals "$(compaction two-coord)" "$(compacts_at 150000)"
   passes "$coordinator" three "$repo"
-  equals "$(session_settings three-coord)" "$(compacts_at 150000)"
+  equals "$(compaction three-coord)" "$(compacts_at 150000)"
   [[ ! -e $HOME/.claude/settings.json ]] || fail "it wrote the user's settings"
 }
 
@@ -154,7 +156,7 @@ a_wrong_size_in_the_settings_file_falls_back() {
   "$root/skills/coord-settings/settings.sh" --project app set "Compact at" 50k >/dev/null
   passes "$coordinator" web "$repo"
   has "isn't a number of tokens of 100000 or more: 50k"
-  equals "$(session_settings web-coord)" "$(compacts_at 100000)"
+  equals "$(compaction web-coord)" "$(compacts_at 100000)"
 }
 
 only_the_coordinator_compacts_early() {
@@ -245,7 +247,7 @@ without_the_dashboard_installed_it_says_so_and_starts() {
   passes "$coordinator" web "$repo"
   has "run herdr-coord's install.sh again"
   not_called "pane split"
-  equals "$(session_settings web-coord)" "$(compacts_at 100000)"
+  equals "$(compaction web-coord)" "$(compacts_at 100000)"
 }
 
 the_coordinator_gets_the_status_line_and_general_does_not() {
@@ -253,6 +255,31 @@ the_coordinator_gets_the_status_line_and_general_does_not() {
   passes "$coordinator" init "$repo"
   equals "$(session_settings app-coord | jq -c .statusLine)" '{"type":"command","command":"~/.claude/herdr-coord/dashboard/status-line.sh"}'
   [[ $(grep 'agent start app-general' "$FAKE/calls") != *--settings* ]] || fail "general got it too"
+}
+
+the_coordinator_goes_without_what_its_role_never_uses() {
+  role; dashboard_installed
+  passes "$coordinator" init "$repo"
+  local got; got=$(session_settings app-coord)
+  equals "$(jq -c '[.enableArtifact, .permissions.deny]' <<<"$got")" '[false,["Workflow","ReportFindings","ScheduleWakeup","Agent(claude-code-guide)","Agent(statusline-setup)","Agent(Plan)"]]'
+  # Skills are only shortened to their names, never turned off, and its own not even that.
+  equals "$(jq -c '[.skillOverrides[]] | unique' <<<"$got")" '["name-only"]'
+  equals "$(jq -c '.skillOverrides | [has("code-review"), has("anthropic-skills:docs")]' <<<"$got")" '[true,true]'
+  local skill
+  for skill in "$root"/skills/*/; do
+    skill=$(basename "$skill")
+    equals "$(jq --arg skill "$skill" '.skillOverrides | has($skill)' <<<"$got")" false
+  done
+}
+
+only_the_coordinator_goes_without() {
+  role; dashboard_installed
+  passes "$coordinator" init "$repo"
+  passes "$root/skills/kickoff/start-worker.sh" fix/x
+  called "agent start app-general "
+  called "agent start fix-x "
+  equals "$(grep -c -e enableArtifact -e skillOverrides -e ScheduleWakeup "$FAKE/calls")" 1
+  [[ ! -e $HOME/.claude/settings.json ]] || fail "it wrote the user's settings"
 }
 
 init_in_a_worktree_takes_the_repos_name() {
@@ -286,4 +313,6 @@ check without_a_repository_the_dashboard_knows_it
 check a_failed_split_still_starts_the_coordinator
 check without_the_dashboard_installed_it_says_so_and_starts
 check the_coordinator_gets_the_status_line_and_general_does_not
+check the_coordinator_goes_without_what_its_role_never_uses
+check only_the_coordinator_goes_without
 finish

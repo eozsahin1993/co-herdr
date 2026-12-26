@@ -58,7 +58,12 @@ a_plain_one_is_ended_and_continued() {
   resume
   ended
   has "web-coord: back, with its conversation, as web on the phone"
-  equals "$(start_of web-coord)" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.claude/herdr-coord/coordinator.md --settings {\"autoCompactWindow\":100000,\"env\":{\"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS\":\"100000\"}} --resume c1"
+  local start settings; start=$(start_of web-coord)
+  settings=${start#* --settings }; settings=${settings% --resume c1}
+  equals "${start/"$settings"/JSON}" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.claude/herdr-coord/coordinator.md --settings JSON --resume c1"
+  # As light as a new one.
+  equals "$(jq -c '[.autoCompactWindow, .env, .enableArtifact, (.permissions.deny | length), .skillOverrides["code-review"]]' <<<"$settings")" \
+    '[100000,{"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS":"100000"},false,6,"name-only"]'
   called "agent prompt web-coord You have just been restarted"
 }
 
@@ -83,6 +88,7 @@ its_options_are_those_of_a_new_start() {
   not_called "agent prompt app-general"
   [[ $(start_of app-coord) == *'"autoCompactWindow":150000'* ]] || fail "it doesn't compact at 150k: $(start_of app-coord)"
   [[ $(start_of app-general) != *autoCompactWindow* ]] || fail "general compacts early too"
+  [[ $(start_of app-general) != *enableArtifact* ]] || fail "general goes without too"
 }
 
 a_complete_one_is_left_alone() {
