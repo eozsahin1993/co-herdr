@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# List the herdr worker worktrees of the repo you run it in, each marked:
+# List the worktrees of the topics of the repo you run it in, each marked:
 #   done  nothing open: removable
-#   keep  an open pull request, a working or blocked worker or its background
+#   keep  an open pull request, a working or blocked agent or its background
 #         job, uncommitted files, a hold, or a branch with nothing committed yet
 #   ask   commits that are in no merged pull request and not in the default
 #         branch: only the user can say they're abandoned
 # and remove the ones you name, each only if it is still "done" then.
 #
 #   sweep.sh                          list
-#   sweep.sh --remove <workspace>...  remove: worktree, its worker, local and remote branch
-#   sweep.sh --remove-done            remove every "done" one whose worker is
+#   sweep.sh --remove <workspace>...  remove: worktree, its agents, local and remote branch
+#   sweep.sh --remove-done            remove every "done" one whose agents are
 #                                     idle, done or gone; for sweep-loop.sh
 #
 # The main checkout, the worktree you run it from, any coordinator's (a
@@ -65,9 +65,9 @@ classify() {
   branch=$(git -C "$path" branch --show-current) || return 1
   shown=${branch:-(detached)}  # never empty: an empty field is lost when the line is read back
   head=$(git -C "$path" rev-parse HEAD) || return 1
-  if [[ $status == working ]]; then printf 'keep\t%s\tits worker is working\n' "$shown"; return; fi
-  if [[ $status == blocked ]]; then printf 'keep\t%s\tits worker is blocked: it waits on an answer\n' "$shown"; return; fi
-  if background "$ws"; then printf 'keep\t%s\tits worker has a background job running\n' "$shown"; return; fi
+  if [[ $status == working ]]; then printf 'keep\t%s\tits lead or a worker is working\n' "$shown"; return; fi
+  if [[ $status == blocked ]]; then printf 'keep\t%s\tits lead or a worker is blocked: it waits on an answer\n' "$shown"; return; fi
+  if background "$ws"; then printf 'keep\t%s\tits lead or a worker has a background job running\n' "$shown"; return; fi
   changes=$(git -C "$path" status --porcelain) || return 1
   if [[ -n $changes ]]; then printf 'keep\t%s\tuncommitted files\n' "$shown"; return; fi
   if [[ -n $branch ]]; then
@@ -78,7 +78,7 @@ classify() {
   if [[ -z $branch ]]; then printf 'keep\t%s\tdetached HEAD: look at it yourself\n' "$shown"; return; fi
   if git -C "$path" merge-base --is-ancestor "$head" "origin/$default"; then
     # A branch whose only reflog entry is its creation has had no work yet:
-    # a worker just started, or not briefed yet. Its HEAD is in the default
+    # a lead just started, or not briefed yet. Its HEAD is in the default
     # branch only because nothing was committed.
     if [[ $(git -C "$path" reflog show --format=%H "refs/heads/$branch" 2>/dev/null | wc -l) -le 1 ]]; then
       printf 'keep\t%s\tnothing committed yet\n' "$shown"; return
@@ -134,7 +134,7 @@ case $mode in
   remove)
     for ws in "$@"; do
       line=$(awk -F'\t' -v ws="$ws" '$1 == ws' <<<"$listing")
-      [[ -z $line ]] && { echo "$ws: not a worker worktree of this repo, left alone"; continue; }
+      [[ -z $line ]] && { echo "$ws: not a topic's worktree of this repo, left alone"; continue; }
       IFS=$'\t' read -r _ status path label <<<"$line"
       remove "$ws" "$status" "$path" "$label"
     done ;;

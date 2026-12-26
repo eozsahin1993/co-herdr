@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Claude Code's status line command for coordinators and workers. Claude Code
+# Claude Code's status line command for coordinators, leads and workers. Claude Code
 # gives the plan limits to a status line only, so this saves them for the usage
 # pane, in ~/.claude/herdr-coord/state/limits.json: one file, as limits are per
 # account. Then it runs the user's own status line, if they have one, with the

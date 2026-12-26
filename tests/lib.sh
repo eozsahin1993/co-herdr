@@ -94,8 +94,8 @@ agent() {
     '{workspace_id: $ws, pane_id: $ws, name: $name, agent_status: $status, cwd: $cwd}' >>"$FAKE/agents"
 }
 
-# not_workers <agent status>: the sessions of this repo that aren't workers.
-not_workers() {
+# not_topics <agent status>: the sessions of this repo that aren't topics.
+not_topics() {
   local label
   for label in coordinator general web-coord; do
     workspace "ws-$label" "$T/worktrees/$label" "$label" "$1"

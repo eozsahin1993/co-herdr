@@ -79,6 +79,6 @@ if command -v gh >/dev/null && ! gh auth status >/dev/null 2>&1; then
 fi
 settings="$HOME/.claude/settings.json"
 if [[ -r $settings ]] && [[ $(jq -r '.remoteControlAtStartup // false' "$settings" 2>/dev/null) == true ]]; then
-  echo "note     remoteControlAtStartup is true in $settings: workers would get Remote Control too. Set it to false"
+  echo "note     remoteControlAtStartup is true in $settings: leads and workers would get Remote Control too. Set it to false"
 fi
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "note     ~/.local/bin isn't on your PATH" ;; esac

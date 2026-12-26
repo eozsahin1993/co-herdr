@@ -1,9 +1,9 @@
 # shellcheck shell=bash
-# Sourced by wait-worker.sh, quiet.sh and the cleanup skill's sweep.sh, so all
+# Sourced by wait-agent.sh, quiet.sh and the cleanup skill's sweep.sh, so all
 # three agree on what a running background job looks like.
 
 # shows_background_job: whether the Claude Code screen on stdin shows a
-# background job still running: a worker can be idle while its long job runs.
+# background job still running: an agent can be idle while its long job runs.
 # Only what's below the input box counts, as in
 # "auto mode on · 1 shell · ↓ to manage", with or without empty lines before it.
 # The same words higher up may be a test, a diff, or an earlier turn's "done"

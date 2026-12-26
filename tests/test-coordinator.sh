@@ -164,14 +164,14 @@ only_the_coordinator_compacts_early() {
   passes "$coordinator" init "$repo" --compact-at 120k
   equals "$(session_settings app-coord | jq .autoCompactWindow)" 120000
   equals "$(grep -c autoCompactWindow "$FAKE/calls")" 1
-  # A lead that this coordinator starts, with its variable set, and that lead's helper.
+  # A lead that this coordinator starts, with its variable set, and that lead's worker.
   export CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=120000
   : >"$FAKE/calls"; rm -f "$FAKE/compact-env"
-  passes "$root/skills/kickoff/start-worker.sh" fix/x
+  passes "$root/skills/kickoff/start-lead.sh" fix/x
   called "agent start fix-x "
   cd "$HOME/.herdr/worktrees/app/fix-x" || exit 1
   workspace w1 "$PWD" fix-x; agent w1 fix-x working
-  HERDR_WORKSPACE_ID=w1 passes "$root/skills/kickoff/start-helper.sh" tests
+  HERDR_WORKSPACE_ID=w1 passes "$root/skills/kickoff/start-worker.sh" tests
   called "agent start fix-x-tests "
   not_called autoCompactWindow
   not_called COMPACT
@@ -275,7 +275,7 @@ the_coordinator_goes_without_what_its_role_never_uses() {
 only_the_coordinator_goes_without() {
   role; dashboard_installed
   passes "$coordinator" init "$repo"
-  passes "$root/skills/kickoff/start-worker.sh" fix/x
+  passes "$root/skills/kickoff/start-lead.sh" fix/x
   called "agent start app-general "
   called "agent start fix-x "
   equals "$(grep -c -e enableArtifact -e skillOverrides -e ScheduleWakeup "$FAKE/calls")" 1

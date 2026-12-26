@@ -1,21 +1,21 @@
 ---
 name: watch
-description: "Wait for a herdr worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, pass the user's answer on to a blocked lead, check that a topic may be merged, and list the leads to read or wait for again. Use as a coordinator after briefing a lead, when one is blocked, right before each merge, and at each start, restart or compaction; and as a lead after briefing a helper or pushing a branch."
+description: "Wait for a lead or a worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, pass the user's answer on to a blocked lead, check that a topic may be merged, and list the leads to read or wait for again. Use as a coordinator after briefing a lead, when one is blocked, right before each merge, and at each start, restart or compaction; and as a lead after briefing a worker or pushing a branch."
 ---
 
 # Watch
 
-Don't poll. After each prompt to a worker and each push, start one background
+Don't poll. After each prompt to an agent and each push, start one background
 wait and act when it returns. A coordinator waits for its leads, and a lead for its
-own helpers and its branch's CI. The scripts are in this skill's folder; run the two
+own workers and its branch's CI. The scripts are in this skill's folder; run the two
 waits with the Bash tool's `run_in_background`.
 
-## A worker
+## A lead or a worker
 
 ```bash
-<skill dir>/wait-worker.sh <agent>            # its turn is over
-<skill dir>/wait-worker.sh <agent> --commit   # ...and whether it has committed, with a clean tree
-<skill dir>/wait-worker.sh <agent> --next     # it was blocked: it has gone on, and that turn is over
+<skill dir>/wait-agent.sh <agent>            # its turn is over
+<skill dir>/wait-agent.sh <agent> --commit   # ...and whether it has committed, with a clean tree
+<skill dir>/wait-agent.sh <agent> --next     # it was blocked: it has gone on, and that turn is over
 ```
 
 It returns on:
@@ -24,18 +24,18 @@ It returns on:
   which lead is blocked, in one line and a push notification, but not what it asks:
   they read and answer it in its pane. Don't answer it yourself.
 - `settled` or `done`: it is done or idle, and no background shell of its own
-  still runs. A worker that says "I'll be notified when the run ends" isn't
+  still runs. One that says "I'll be notified when the run ends" isn't
   finished, and this waits past that.
 
 Then read its last message with
 `herdr agent read <agent> --source recent-unwrapped --lines 40`, and more lines only
 if its start is cut off. A report is a claim: verify it. Leads ask with the AskUserQuestion tool, so a question shows as
 blocked. If a lead still ended its turn with one in plain text, tell it to ask with
-that tool. A helper has no such tool: its question is for its lead.
+that tool. A worker has no such tool: its question is for its lead.
 
-After `blocked`, wait again at once with `--next`, before any answer is passed on. It returns only once the worker has gone
+After `blocked`, wait again at once with `--next`, before any answer is passed on. It returns only once the agent has gone
 on and ended that turn, whether the user answered it in its pane or had you
-pass the answer on. The wait is the only signal: workers don't message you.
+pass the answer on. The wait is the only signal: agents don't message you.
 
 ## Passing an answer on
 
@@ -79,8 +79,8 @@ gh api repos/<owner>/<repo>/actions/jobs/<job id>/logs >"${TMPDIR:-/tmp}/ci.log"
 grep -nEi 'error|fail' "${TMPDIR:-/tmp}/ci.log" | tail -n 20
 ```
 
-`wait-worker.sh` is built on `herdr agent wait`, which blocks until the
-worker's state changes. It costs no tokens and returns at once. Asking a worker
+`wait-agent.sh` is built on `herdr agent wait`, which blocks until the
+agent's state changes. It costs no tokens and returns at once. Asking an agent
 whether it's done would cost a turn on both sides, and interrupt it.
 
 ## Quiet leads
@@ -106,10 +106,10 @@ listed even when its lead is gone.
 For CI, `WAIT_FIRST` (seconds before the first look, default 30),
 `WAIT_EVERY` (between looks, default 90) and `WAIT_LOOKS` (looks that find no run
 before it gives up, default 5) can be set in the environment.
-`WAIT_START_MS` (default 30000) is how long `wait-worker.sh` gives a prompt
+`WAIT_START_MS` (default 30000) is how long `wait-agent.sh` gives a prompt
 just sent to start a turn.
 
-`wait-worker.sh`, `quiet.sh` and the cleanup skill's `sweep.sh` share
+`wait-agent.sh`, `quiet.sh` and the cleanup skill's `sweep.sh` share
 `background-job.sh`, which finds a running background job in the footer of Claude
 Code's screen, and nowhere else on it.
 

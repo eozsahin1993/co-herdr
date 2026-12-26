@@ -1,6 +1,6 @@
 ---
 name: coord-settings
-description: "Show and change how the coordinator works in this project: how much review, who merges, single or stacked pull requests, which model workers use, when it compacts, and the user's own lines. Also keeps the "Next up" list of ideas and open questions. Use when the user types /coord-settings, or asks to see or change the coordinator's settings or what's next up."
+description: "Show and change how the coordinator works in this project: how much review, who merges, single or stacked pull requests, which model leads and workers use, when it compacts, and the user's own lines. Also keeps the "Next up" list of ideas and open questions. Use when the user types /coord-settings, or asks to see or change the coordinator's settings or what's next up."
 ---
 
 # Coordinator settings
@@ -25,10 +25,10 @@ any line of their own below it.
 | Review | `skim`: a fresh reviewer, major problems only · `thorough`: a full code review · `none`: the user reviews | `skim` |
 | Merge | `you`: the user merges · `me`: the coordinator merges once review and CI pass | `you` |
 | PRs | `single`: one per task · `stacked`: small ones, each built on the last; a GitHub stack where the repo allows it | `single` |
-| Permissions | `auto`: ordinary steps run, risky ones are checked · `manual`: a human approves each step · `acceptEdits`: file edits run, commands ask. For the coordinator and its workers; counts from their next start | `auto` |
-| Workers | how many workers, leads and their helpers together, may be busy at once (working or blocked); more are queued. Speed against tokens: lower it near a usage limit | none |
-| Worker model | `auto`: the coordinator picks for each topic, Sonnet for clear, mechanical work and Opus for the rest · or one model for every worker: `sonnet`, `opus`, or a full model id. An alias stays current; an id doesn't. Counts for workers started from then on | not set: Claude Code's default |
-| Compact at | the size, in tokens, that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more, such as `200k`. It starts a little before that size. Lower costs fewer tokens; higher remembers more. Only for the coordinator, never its workers or the general session. Counts from its next start | `100k` |
+| Permissions | `auto`: ordinary steps run, risky ones are checked · `manual`: a human approves each step · `acceptEdits`: file edits run, commands ask. For the coordinator, the leads and their workers; counts from their next start | `auto` |
+| Workers | how many leads and their workers together, despite the name, may be busy at once (working or blocked); more are queued. Speed against tokens: lower it near a usage limit | none |
+| Worker model | `auto`: the coordinator picks for each topic, Sonnet for clear, mechanical work and Opus for the rest · or one model for every lead and worker: `sonnet`, `opus`, or a full model id. An alias stays current; an id doesn't. For leads too, despite the name. Counts for those started from then on | not set: Claude Code's default |
+| Compact at | the size, in tokens, that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more, such as `200k`. It starts a little before that size. Lower costs fewer tokens; higher remembers more. Only for the coordinator, never the leads, their workers or the general session. Counts from its next start | `100k` |
 
 ## Change them
 
@@ -37,7 +37,7 @@ any line of their own below it.
 - **"Show my settings", or `/coord-settings` with nothing else:** show them,
   then ask with the AskUserQuestion tool. Ask one question per setting, with
   the current value first and marked "(current)". Change only what they
-  picked differently. Their own lines (a worker limit, a setup command) come
+  picked differently. Their own lines (a setup command, a rule) come
   in through "Other".
 
 ```bash
@@ -48,8 +48,8 @@ any line of their own below it.
 
 Then say in one sentence what changed. It counts from the coordinator's next
 decision, with no restart needed; `Permissions` waits for the next start
-of the coordinator, or of each worker, `Compact at` for the next start of the
-coordinator, and `Worker model` for the next worker.
+of the coordinator, or of each lead or worker, `Compact at` for the next start of the
+coordinator, and `Worker model` for the next lead or worker.
 
 The same settings can be given when starting a coordinator:
 `coordinator <name> [dir] --review … --merge … --prs … --permissions … --workers … --worker-model … --compact-at …`.
