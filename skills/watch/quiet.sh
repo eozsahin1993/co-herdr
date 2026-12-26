@@ -39,7 +39,7 @@ background() {
 
 workspaces=$(herdr workspace list | jq -r --arg common "$common" --arg here "$here" '
   .result.workspaces[]
-  | select(.worktree.is_linked_worktree == true and .worktree.repo_key == $common and .worktree.checkout_path != $here)
+  | select(.worktree.is_linked_worktree == true and .worktree.repo_key == $common and .worktree.checkout_path != $here and ((.label // "") | endswith("-coord") | not))
   | [.workspace_id, .worktree.checkout_path] | @tsv')
 agents=$(herdr agent list | jq -r '.result.agents[] | [.workspace_id, (.name // "-"), .agent_status, .state_change_seq] | @tsv')
 
