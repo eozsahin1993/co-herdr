@@ -8,7 +8,7 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage() { echo "usage: coordinator init [dir] [--no-general] [settings...]  |  coordinator layout  |  coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>]" >&2; exit 2; }
+usage() { echo "usage: coordinator init [dir] [--no-general] [settings...]  |  coordinator layout  |  coordinator sidebar [--write]  |  coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>]" >&2; exit 2; }
 die() { echo "coordinator: $*" >&2; exit 1; }
 
 no_repo=false review="" merge="" prs="" permissions="" workers="" worker_model="" general=false no_general=false args=()
@@ -25,6 +25,12 @@ if [[ ${1:-} == layout ]]; then
   open="$HOME/.claude/herdr-coord/dashboard/open.sh"
   [[ -x $open ]] || die "the dashboard isn't installed: run herdr-coord's install.sh again"
   exec "$open"
+fi
+# `coordinator sidebar` shows what herdr's config needs for the topics' stages in its sidebar.
+if [[ ${1:-} == sidebar ]]; then
+  sidebar="$HOME/.claude/herdr-coord/dashboard/sidebar.sh"
+  [[ -x $sidebar ]] || die "the dashboard isn't installed: run herdr-coord's install.sh again"
+  exec "$sidebar" "${@:2}"
 fi
 init=false
 if [[ ${1:-} == init ]]; then init=true; shift; fi

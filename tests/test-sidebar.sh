@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# dashboard/sidebar.sh, and the stages the report sends to herdr's sidebar
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+# shellcheck source=tests/screen.sh
+source "$(dirname "$0")/screen.sh"
+
+# --- The config ---
+
+config() { config="$HOME/.config/herdr/config.toml"; mkdir -p "$(dirname "$config")"; printf '%s' "$1" >"$config"; }
+sidebar() { passes "$root/dashboard/sidebar.sh" "$@"; }
+# untouched <text>: the config still says that, and nothing was put beside it.
+untouched() {
+  equals "$(cat "$config")" "$1"
+  equals "$(ls "$(dirname "$config")")" config.toml
+}
+
+without_write_it_only_shows_the_change() {
+  config $'onboarding = false\n'
+  sidebar
+  has '[ui.sidebar.spaces]'; has 'sidebar_width = 46'; has "Nothing is changed yet"
+  untouched "onboarding = false"
+}
+
+write_adds_it_after_the_users_lines_and_keeps_a_backup() {
+  config $'onboarding = false\n\n[ui.sound]\nenabled = false'   # no newline at the end
+  sidebar --write
+  has "kept the old config as $config.before-herdr-coord"; has "herdr server reload-config"
+  equals "$(cat "$config.before-herdr-coord")" $'onboarding = false\n\n[ui.sound]\nenabled = false'
+  equals "$(head -n 6 "$config")" $'onboarding = false\n\n[ui.sound]\nenabled = false\n\n# herdr-coord: each topic\'s stage, before its name. It shows while the coordinator\'s report runs.'
+  # shellcheck disable=SC2016  # $stage is herdr's, not the shell's
+  grep -qF '{ token = "$stage"' "$config" || fail "$(cat "$config")"
+  cmp -s "$config" "$FAKE/checked" || fail "herdr checked something else"
+  sidebar --write
+  has "nothing to do"
+  equals "$(grep -c 'sidebar_width' "$config")" 1
+}
+
+an_earlier_backup_is_kept() {
+  config $'onboarding = false\n'
+  echo mine >"$config.before-herdr-coord"
+  sidebar --write
+  equals "$(cat "$config.before-herdr-coord")" mine
+  equals "$(cat "$config".before-herdr-coord.*)" "onboarding = false"
+}
+
+a_config_that_is_a_link_stays_one() {
+  config ""
+  echo 'onboarding = false' >"$T/dotfile"; ln -sf "$T/dotfile" "$config"
+  sidebar --write
+  [[ -L $config ]] || fail "the link is gone"
+  grep -qF 'sidebar_width' "$T/dotfile" || fail "$(cat "$T/dotfile")"
+}
+
+without_a_config_it_makes_one() {
+  sidebar; [[ ! -e $HOME/.config ]] || fail "it wrote without --write"
+  sidebar --write
+  equals "$(head -n 2 "$HOME/.config/herdr/config.toml" | tail -n 1)" "[ui.sidebar.spaces]"
+  HERDR_CONFIG_PATH="$T/other.toml" sidebar --write
+  has "$T/other.toml"; [[ -e $T/other.toml ]] || fail "not where HERDR_CONFIG_PATH says"
+}
+
+ui_settings_of_the_users_own_are_left_alone() {
+  local own
+  for own in $'[ui]\nsidebar_width = 30' $'[ ui . sidebar . spaces ] # mine\nrow_gap = 1' '["ui"]' 'ui.sidebar_width = 30' 'ui = { sidebar_width = 30 }'; do
+    config "$own"
+    sidebar --write
+    has "stays as it is"; has "by hand"; has 'sidebar_width = 46'
+    untouched "$own"
+  done
+}
+
+commented_out_settings_do_not_count() {
+  config $'# [ui]\n# rows = [["$stage"]]\n[ui.toast]\ndelivery = "off"\n'
+  sidebar --write
+  has "added the stages"
+}
+
+a_config_herdr_does_not_accept_is_not_written() {
+  config $'onboarding = false\n'
+  echo "unknown sidebar token" >"$FAKE/config-problem"
+  exits 1 "$root/dashboard/sidebar.sh" --write
+  has "unknown sidebar token"; has "by hand"
+  untouched "onboarding = false"
+}
+
+the_command_passes_it_on() {
+  exits 1 "$root/bin/coordinator" sidebar
+  has "run herdr-coord's install.sh again"
+  mkdir -p "$HOME/.claude/herdr-coord"; ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashboard"
+  config $'onboarding = false\n'
+  passes "$root/bin/coordinator" sidebar --write
+  has "added the stages"
+}
+
+# --- What the report sends ---
+
+# herdr_socket [<answer>]: a socket that writes each request to $FAKE/told, and answers.
+herdr_socket() {
+  local answer=${1:-}
+  [[ -n $answer ]] || answer='{}'
+  export HERDR_SOCKET_PATH="$T/s"
+  python3 -I - "$T/s" "$FAKE/told" "$answer" <<'PY' &
+import socket, sys
+server = socket.socket(socket.AF_UNIX)
+server.bind(sys.argv[1])
+server.listen(20)
+while True:
+    client, _ = server.accept()
+    with client, open(sys.argv[2], 'ab') as told:
+        told.write(client.makefile('rb').readline())
+        told.flush()
+        client.sendall(sys.argv[3].encode() + b'\n')
+PY
+  socket_pid=$!
+  disown   # so bash doesn't report its end
+  trap 'kill "$socket_pid"; rm -rf "$T"' EXIT
+  : >"$FAKE/told"
+  while [[ ! -S $T/s ]]; do sleep 0.1; done
+}
+# topic <workspace> <branch> <status>
+topic() {
+  worktree "$2"; workspace "$1" "$path" "${2//\//-}"
+  jq -nc --arg ws "$1" '{workspace_id: $ws, tab_id: "\($ws):t1", number: 1}' >>"$FAKE/tabs"
+  jq -nc --arg ws "$1" --arg name "${2//\//-}" --arg status "$3" \
+    '{workspace_id: $ws, tab_id: "\($ws):t1", pane_id: "\($ws):p1", name: $name, agent_status: $status}' >>"$FAKE/agents"
+}
+# github <open|merged> <branch> <number> <check's end>
+github() {
+  jq -nc --arg state "$1" --arg branch "$2" --argjson number "$3" --arg end "$4" '{state: $state, branch: $branch,
+    headRefName: $branch, number: $number, title: $branch, statusCheckRollup: [{conclusion: $end}]}' >>"$FAKE/pulls"
+}
+# told <workspace>: the lines sent for it, each once. By bytes: some locales sort all spinner characters as one.
+told() { jq -r --arg ws "$1" '.params | select(.workspace_id == $ws) | .tokens.stage' "$FAKE/told" | LC_ALL=C sort -u; }
+
+each_topic_gets_its_stages_on_one_line() {
+  herdr_socket
+  "$root/skills/coord-settings/settings.sh" --project app set Merge me >/dev/null
+  topic w1 feat/a working; topic w2 feat/b blocked; topic w3 feat/c "done"; topic w4 feat/d idle; topic w5 feat/e "done"
+  not_workers idle
+  github open feat/c 3 SUCCESS; git config branch.feat/c.coordReview you
+  github open feat/d 4 FAILURE; github merged feat/e 5 SUCCESS
+  passes live report
+  equals "$(told w2)" "! ◉─○─○─○─○"
+  equals "$(told w3)" "✓ ●─●─●─◉─○ YOUR REVIEW"
+  equals "$(told w4)" "· ●─●─✗─○─○"
+  equals "$(told w5)" "✓ ●─●─●─●─●"
+  [[ $(told w1 | wc -l) -gt 1 ]] || fail "the spinner stands still: $(told w1)"
+  equals "$(told w1 | sed 's/^[^ ]* //' | LC_ALL=C sort -u)" "◉─○─○─○─○"
+  equals "$(jq -r .params.workspace_id "$FAKE/told" | grep -c ws-)" 0
+  equals "$(jq -c '[.method, .params.source, .params.ttl_ms]' "$FAKE/told" | sort -u)" '["workspace.report_metadata","herdr-coord",15000]'
+}
+
+github_out_of_reach_is_not_shown_as_a_stage() {
+  herdr_socket
+  topic w1 feat/a blocked
+  github open feat/a 1 SUCCESS
+  touch "$FAKE/gh-down"
+  passes live report
+  equals "$(told w1)" "! ?─?─?─?─?"
+}
+
+only_one_report_of_a_repo_sends() {
+  herdr_socket
+  topic w1 feat/a idle
+  live report >/dev/null & local first=$!
+  live report >/dev/null & local second=$!
+  wait "$first" "$second"
+  equals "$(wc -l <"$FAKE/told" | tr -d ' ')" 1   # an unchanged line goes out every 5 seconds
+  : >"$FAKE/told"
+  passes live report                              # and the next one can
+  equals "$(told w1)" "· ◉─○─○─○─○"
+}
+
+a_herdr_without_it_is_not_asked_again_at_once() {
+  herdr_socket '{"id":"stage","error":{"code":"invalid_request","message":"unknown variant"}}'
+  topic w1 feat/a working
+  passes live report
+  has "feat-a"
+  equals "$(wc -l <"$FAKE/told" | tr -d ' ')" 1
+}
+
+once_and_a_folder_without_a_repository_send_nothing() {
+  herdr_socket
+  topic w1 feat/a working
+  passes "$pane" report --once
+  HERDR_WORKSPACE_ID=w1 passes live report --no-repo
+  equals "$(cat "$FAKE/told")" ""
+}
+
+check without_write_it_only_shows_the_change
+check write_adds_it_after_the_users_lines_and_keeps_a_backup
+check an_earlier_backup_is_kept
+check a_config_that_is_a_link_stays_one
+check without_a_config_it_makes_one
+check ui_settings_of_the_users_own_are_left_alone
+check commented_out_settings_do_not_count
+check a_config_herdr_does_not_accept_is_not_written
+check the_command_passes_it_on
+check each_topic_gets_its_stages_on_one_line
+check github_out_of_reach_is_not_shown_as_a_stage
+check only_one_report_of_a_repo_sends
+check a_herdr_without_it_is_not_asked_again_at_once
+check once_and_a_folder_without_a_repository_send_nothing
+finish
