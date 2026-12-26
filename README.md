@@ -128,6 +128,19 @@ website 13:22:21 · 3 open   1 NEEDS YOU
 ▌ ✓ test-token-refresh  YOUR REVIEW  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  1h 35m  #42
 ```
 
+```
+Claude limits 13:22:21 · updated 2m ago
+
+ 5 hours ███████████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  37%  resets in 2h 29m
+
+ week    ███████████████████▒▒▒▒▒▒▒▒▒▒▒  64%  resets in 2d 7h
+
+tokens today
+
+● feat-export-csv     ██████████████████████████████   5.7M
+  fix-login-timeout   ████████████                     2.3M
+```
+
 It's all plain scripts, so it costs no tokens: herdr is asked every 5 seconds,
 GitHub every 2 minutes, and the tokens are counted from Claude Code's logs on
 this computer. Only the counts are taken from those.

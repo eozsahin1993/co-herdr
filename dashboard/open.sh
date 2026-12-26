@@ -80,11 +80,10 @@ at_prompt() {
 }
 # start <pane> <name>: types the command, and waits until it runs, so a next look finds it.
 start() {
-  local i
   # As typed into the pane's shell, whichever shell that is.
   # shellcheck disable=SC2088
   herdr pane run "$1" "~/.claude/herdr-coord/dashboard/pane.sh $2$flag" >/dev/null || die "herdr couldn't start the $2"
-  for i in 1 2 3 4 5 6 7 8 9 10; do
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
     ! runs "$1" "$2" || return 0
     sleep 0.5
   done

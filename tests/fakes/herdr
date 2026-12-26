@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # A stand-in for herdr. It answers from the files in $FAKE (see tests/lib.sh),
 # writes every call to $FAKE/calls, and fails on a command it doesn't know.
+# shellcheck disable=SC2016  # the $names in single quotes are jq's
+
 set -euo pipefail
 : "${FAKE:?the fake herdr only runs inside the tests}"
 echo "herdr $*" >>"$FAKE/calls"

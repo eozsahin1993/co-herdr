@@ -21,6 +21,15 @@ both_limits_show_with_their_age_and_reset() {
   in_order "updated 4m ago" "5 hours" "42%" "resets in 2h 10m" week "91%" "resets in 2d 2h"
 }
 
+each_limit_is_one_row() {
+  limits 1 "{\"five_hour\":{\"used_percentage\":42,\"resets_at\":$(in_minutes 130)},\"seven_day\":{\"used_percentage\":91,\"resets_at\":$(in_minutes 3000)}}"
+  usage 113 22
+  [[ $(row "5 hours") == *"█  42%  resets in 2h 10m" && $(row week) == *"█  91%  resets in 2d 2h" ]] || fail "$out"
+  equals "$(grep -cE "resets in|^ +█" <<<"$out")" 2
+  usage 60 22
+  [[ $(row "5 hours") == *"█  42%  resets in 2h 10m" ]] || fail "$out"
+}
+
 an_absent_limit_is_said_not_shown_as_zero() {
   limits 1 "{\"seven_day\":{\"used_percentage\":13,\"resets_at\":$(in_minutes 60)}}"
   usage 113 22
@@ -145,10 +154,10 @@ a_small_pane_keeps_the_limits_and_adds_up_the_rest() {
   local n
   limits 1 "{\"five_hour\":{\"used_percentage\":42,\"resets_at\":$(in_minutes 130)},\"seven_day\":{\"used_percentage\":91,\"resets_at\":$(in_minutes 3000)}}"
   for n in 1 2 3 4 5 6 7 8 9; do logs "$(trees app)/feat-t$n"; reply "m$n" 0 "${n}000" 0 0; done
-  usage 100 13
+  usage 100 11
   in_order "42%" "91%" "tokens today" feat-t9 feat-t8 feat-t7 feat-t6 "5 others" "15k" active
-  equals "$(wc -l <<<"$out" | tr -d ' ')" 12
-  usage 100 7
+  equals "$(wc -l <<<"$out" | tr -d ' ')" 10
+  usage 100 5
   in_order "42%" "91%" "tokens today 45k"
   usage 100 4
   in_order "42%" "91%"
@@ -175,6 +184,7 @@ wrong_calls_print_the_usage() {
 }
 
 check both_limits_show_with_their_age_and_reset
+check each_limit_is_one_row
 check an_absent_limit_is_said_not_shown_as_zero
 check a_limit_past_its_reset_has_no_number
 check without_any_numbers_it_says_when_they_come

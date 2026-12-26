@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # dashboard/open.sh, run again through `coordinator layout`
+# shellcheck disable=SC2016  # the $names in single quotes are jq's
+
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 

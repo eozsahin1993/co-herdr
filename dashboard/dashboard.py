@@ -537,8 +537,6 @@ class Usage:
         if len(limits) + 4 + topics <= space:
             return limits + self.token_lines(cols, topics, tick)
         limits = [line for line in limits if line]  # a small pane: no empty lines
-        if len(limits) > space:
-            limits = [line for line in limits if line[0][0].strip()]  # nor the resets
         left = space - len(limits)
         if left >= 4 or left == 2 + topics:
             return limits + [line for line in self.token_lines(cols, left - 2, tick) if line]
@@ -554,7 +552,7 @@ class Usage:
                           [s(' or kickoff, on a Claude subscription. An API key has no plan limits.', DIM)], []]
         windows = self.limits.get('rate_limits')
         windows = windows if isinstance(windows, dict) else {}
-        width = max(6, cols - 34)
+        width = max(6, cols - 36)
         for key, name in (('five_hour', '5 hours'), ('seven_day', 'week')):
             window = windows.get(key)
             window = window if isinstance(window, dict) else {}
@@ -572,9 +570,8 @@ class Usage:
             bar = [s('█', mix(color, WHITE, max(0, 1 - abs(i - glow) / 5) * 0.5)) for i in range(full)]
             bar += [s(SIDE[part], color, bg=TRACK)] if part else []
             bar.append(s('█' * (width - full - (1 if part else 0)), TRACK))
-            out.append([label] + bar + [s(f' {value:3.0f}%', color, True)])
-            out.append([s(' ' * 9)] + bar + ([s(f' resets in {span(resets - now)}', DIM)] if resets else []))
-            out.append([])
+            ends = [s(f'  resets in {span(resets - now)}', DIM)] if resets else []
+            out += [[label] + bar + [s(f' {value:3.0f}%', color, True)] + ends, []]
         return out
 
     def token_lines(self, cols, room, tick):
