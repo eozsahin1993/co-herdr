@@ -169,7 +169,9 @@ one another:
 
 Project specifics come from the repo's CLAUDE.md and AGENTS.md files, and from
 the user's own settings for the project in `~/.claude/coordinator/projects/<repo>.md`.
-Read that file at each start; what it says beats the defaults here. If it
+Read that file at each start, and again before each decision it governs (a
+review, a merge, splitting a task into pull requests), as the user may have
+edited it. What it says beats the defaults here. If it
 doesn't exist yet, or lacks a `Review:`, `Merge:` or `PRs:` line, ask the user
 first, before any other work, in one question with the defaults marked:
 - how much review: `skim`, the default; `thorough`; or `none`, they review it

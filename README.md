@@ -140,7 +140,9 @@ won't ask:
 | `--merge` | `you`: you review and merge on GitHub · `me`: the coordinator merges once review and CI pass | `you` |
 | `--prs` | `single`: one pull request per task · `stacked`: small ones, each built on the last, for teams that review actively | `single` |
 
-Everything else, tell the coordinator once, and it holds for that project from then on:
+Change any of them later the same ways: start the coordinator again with a
+flag, tell it, or edit the file. Everything else, tell the coordinator once,
+and it holds for that project from then on:
 "merge it yourself after CI", "two workers at most", "run `make setup` in new
 worktrees". It writes each one as a line in
 `~/.claude/coordinator/projects/<repo>.md` and tells you what it added.
