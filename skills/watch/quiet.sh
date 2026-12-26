@@ -5,7 +5,7 @@
 # the user reviews it. Such a topic is listed even when its lead is gone.
 #   read  its turn is over, or it's blocked, or herdr can't tell: read it
 #   wait  it's working, or a background job of its own is: wait for it again
-# Coordinators and the general session are left out, and so are a lead's helpers:
+# Coordinators and the general session are left out, and so are a lead's workers:
 # they are its own to watch. Without a live lead, all in its worktree are listed.
 #
 #   quiet.sh

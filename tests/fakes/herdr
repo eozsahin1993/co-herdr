@@ -118,7 +118,7 @@ case "${1:-} ${2:-}" in
   # Without --until: its turn is over at once. With --until: one already in such a
   # state returns at once. Else a prompt just sent
   # (--timeout) times out, and a wait for its next turn ends with the status in
-  # $FAKE/next-status, or says the worker is gone.
+  # $FAKE/next-status, or says the agent is gone.
   "agent wait")
     now=$(list agents | jq -r --arg name "$3" '.[] | select(.name == $name) | .agent_status')
     if [[ $* == *--until* && "$* " != *"--until $now "* ]]; then

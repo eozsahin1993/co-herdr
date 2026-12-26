@@ -141,7 +141,7 @@ each_topic_gets_its_stages_on_one_line() {
   herdr_socket
   "$root/skills/coord-settings/settings.sh" --project app set Merge me >/dev/null
   topic w1 feat/a working; topic w2 feat/b blocked; topic w3 feat/c "done"; topic w4 feat/d idle; topic w5 feat/e "done"
-  not_workers idle
+  not_topics idle
   github open feat/c 3 SUCCESS; git config branch.feat/c.coordReview you
   github open feat/d 4 FAILURE; github merged feat/e 5 SUCCESS
   passes live report "$FAKE/ten"

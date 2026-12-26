@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Put a project's workspaces in order in herdr's sidebar: general first, then the
-# coordinator, then the workers, as they were among themselves.
+# coordinator, then the topics, as they were among themselves.
 #
 #   order.sh <workspace id>   any workspace of that project
 #

@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: "Remove the herdr worker worktrees of a repo once nothing is open in them, so they don't pile up. Use as a coordinator after each merge, and at each start, restart or compaction, where it also starts the hourly cleanup."
+description: "Remove the worktrees of a repo's topics once nothing is open in them, so they don't pile up. Use as a coordinator after each merge, and at each start, restart or compaction, where it also starts the hourly cleanup."
 ---
 
 # Cleanup
@@ -8,7 +8,7 @@ description: "Remove the herdr worker worktrees of a repo once nothing is open i
 A topic's worktree stays only while something is open in it:
 
 - its pull request;
-- a tab whose worker, lead or helper, still works or is blocked;
+- a tab whose agent, the lead or a worker, still works or is blocked;
 - uncommitted files;
 - a talk between the user and its lead, or anything else that waits on the user.
 
@@ -23,12 +23,12 @@ From inside the repo (your own worktree is fine):
 <skill dir>/sweep.sh
 ```
 
-It lists each worker worktree with a verdict:
+It lists each topic's worktree with a verdict:
 
 | verdict | meaning | what to do |
 |---|---|---|
 | `done` | everything is in the default branch, or in its merged pull request | remove it, unless something from it still waits on the user |
-| `keep` | an open pull request, a working or blocked worker, a background job, uncommitted files, a hold, or a branch with nothing committed yet | leave it |
+| `keep` | an open pull request, a working or blocked agent, a background job, uncommitted files, a hold, or a branch with nothing committed yet | leave it |
 | `ask` | commits in no merged pull request, like a pull request closed without merging | ask the user before removing it |
 
 Then remove the `done` ones that wait on nothing:
@@ -38,7 +38,7 @@ Then remove the `done` ones that wait on nothing:
 ```
 
 It checks each one again first, and removes only those still `done`. Removing
-one closes its workspace, every tab in it and its workers. It also deletes the
+one closes its workspace, every tab in it and its agents. It also deletes the
 local branch (`git branch -d`, which refuses unmerged work) and the remote one,
 unless an open pull request is based on it.
 
@@ -56,7 +56,7 @@ Run this at each start, restart and compaction, in the foreground: it returns at
 once. From then on it removes what's `done` every hour, without waking you or
 costing tokens, until your session ends. Starting it again is harmless: only
 one sweeps per repo, and a second coordinator's stands by and takes over when the
-first session ends. It leaves alone any worktree with a worker that is working,
+first session ends. It leaves alone any worktree with an agent that is working,
 blocked or in a state herdr can't tell, and everything marked `ask`. A failed
 round is tried again at the next. What it did is in
 `~/.claude/herdr-coord/state/<project>.sweep.log`.

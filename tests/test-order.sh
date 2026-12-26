@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # skills/kickoff/order.sh, by itself and through each kind of start: general first in
-# herdr's sidebar, then the coordinator, then the workers.
+# herdr's sidebar, then the coordinator, then the topics.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -82,10 +82,10 @@ without_a_repository_general_is_first_too() {
   sidebar o1 w-desk-general w-desk-coord
 }
 
-a_new_worker_goes_after_them() {
+a_new_topic_goes_after_them() {
   herdr_moves
   ours a; ours c coordinator; other o1; ours g general
-  passes "$root/skills/kickoff/start-worker.sh" fix/x
+  passes "$root/skills/kickoff/start-lead.sh" fix/x
   sidebar g c a o1 w-fix-x
 }
 
@@ -133,7 +133,7 @@ only_two_out_of_order_stay_where_they_are() {
   sidebar o1 g c o2
 }
 
-a_topic_named_general_is_a_worker() {
+a_topic_named_general_is_a_topic() {
   herdr_moves
   ours a; ours d docs-foo-general; ours c coordinator
   passes "$order" d
@@ -159,7 +159,7 @@ a_start_goes_on_without_the_order() {
   HERDR_SOCKET_PATH="$T/nowhere" passes "$coordinator" two "$repo"
   lacks nowhere; lacks Traceback
   called "agent prompt two-coord"
-  HERDR_SOCKET_PATH="$T/nowhere" passes "$root/skills/kickoff/start-worker.sh" fix/x
+  HERDR_SOCKET_PATH="$T/nowhere" passes "$root/skills/kickoff/start-lead.sh" fix/x
   lacks Traceback
   called "agent start fix-x"
   mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/python3"; chmod +x "$T/bin/python3"
@@ -172,13 +172,13 @@ check init_orders_a_project_that_has_worktrees
 check without_general_the_coordinator_is_first
 check a_named_coordinator_goes_after_general
 check without_a_repository_general_is_first_too
-check a_new_worker_goes_after_them
+check a_new_topic_goes_after_them
 check resume_orders_even_what_it_leaves_alone
 check slash_coordinator_orders_too
 check slash_coordinator_orders_one_it_opens_again
 check what_is_in_order_is_not_moved
 check only_two_out_of_order_stay_where_they_are
-check a_topic_named_general_is_a_worker
+check a_topic_named_general_is_a_topic
 check a_repo_named_coord_keeps_its_main_checkout_in_place
 check a_start_goes_on_without_the_order
 finish

@@ -8,24 +8,42 @@ Built on [herdr](https://herdr.dev) and
 [Claude Code](https://claude.com/claude-code).
 
 ```mermaid
-flowchart LR
-    you(["📱 You"]) -- "Remote Control" --> coord["Coordinator<br/><sub>one per project</sub>"]
-    coord -- "kickoff" --> l1["Lead<br/><sub>fix/login-timeout</sub>"]
-    coord -- "kickoff" --> l2["Lead<br/><sub>feat/export-csv</sub>"]
-    subgraph topic["one worktree per topic, one tab each"]
-        l2 -- "opens" --> h1["Helper<br/><sub>tests</sub>"]
-        l2 -- "opens" --> h2["Helper<br/><sub>research</sub>"]
+flowchart TB
+    you(["📱 <b>You</b><br/>on your phone"])
+    you <-- "tasks ↓<br/>↑ done, blocked, failed" --> coord["<b>Coordinator</b><br/>one per project"]
+    you <-- "questions, research" --> general["<b>General session</b><br/>changes no code"]
+    general -. "things to build" .-> coord
+
+    coord --> t1 & t2 & t3
+
+    subgraph t1["worktree fix/login-timeout"]
+        l1["<b>Lead</b><br/>tab: lead<br/><i>does it alone</i>"]
     end
-    l1 & l2 -- "reviewed, green PR" --> gh[("GitHub")]
-    coord -. "final check · merge · cleanup" .-> gh
-    coord -- "done · blocked · failed" --> you
+    subgraph t2["worktree feat/export-csv"]
+        l2["<b>Lead</b><br/>tab: lead"] --> w1["<b>Worker</b><br/>tab: exporter<br/><i>builds a part</i>"] & w2["<b>Worker</b><br/>tab: tests"] & w4["<b>Worker</b><br/>tab: research"]
+    end
+    subgraph t3["worktree feat/dark-mode"]
+        l3["<b>Lead</b><br/>tab: lead"] --> w3["<b>Worker</b><br/>tab: review"]
+    end
+
+    t1 --> p1(["Pull request #41"])
+    t2 --> p2(["Pull request #42"])
+    t3 --> p3(["Pull request #43"])
+    p1 & p2 & p3 --> merge["<b>Merged</b><br/>checked by the coordinator,<br/>merged by you or by it"]
 ```
 
-**Each topic has one worktree and one lead**, the agent in its first tab. The lead
-does the work, and owns the review, the fixes, CI and the pull request. For a part
-that can run beside its own, it opens a helper in a named tab, and looks after it.
-Terminals, logs and dev servers get tabs too. The coordinator talks only to
-leads, so its chat stays short.
+Three roles, one meaning each:
+- **The coordinator** is the one you talk to. It starts a lead per topic, checks what
+  comes back, and merges or hands over. It talks only to leads, so its chat stays short.
+- **A lead** owns one topic, in a worktree of its own, from plan to reviewed, green pull
+  request. It's the agent in the worktree's first tab. A simple topic it does alone.
+- **A worker** does one part of a bigger topic, in a tab named after it: it implements a
+  module, writes tests, does research or a review, or whatever else the topic needs.
+  Parts that share no files run side by side, each with its own worker. The lead briefs
+  them, checks their work and closes their tabs. What would touch the same files, it
+  does itself.
+
+Terminals, logs and dev servers get tabs too.
 
 ## What it feels like
 
@@ -43,7 +61,7 @@ leads, so its chat stays short.
   coordinator what it is, and have it pass your answer on.
 - **You can talk to a lead directly.** Nothing is merged or removed while you do.
   Tell it, or the coordinator, "I'll review this one", and it waits for your word.
-- **Helpers don't notify you.** They run with Claude Code's notifications off.
+- **Workers don't notify you.** They run with Claude Code's notifications off.
   herdr still shows a status dot for each, so their tabs have clear names.
 - **It tidies up after itself.** Finished worktrees and branches go away on
   their own.
@@ -54,7 +72,7 @@ leads, so its chat stays short.
 |---|---|---|
 | [herdr](https://herdr.dev) | the workspaces, worktrees and agents | `brew install herdr` |
 | herdr's skill | teaches agents the herdr CLI | `install.sh` adds it, from `herdr --skill` |
-| [Claude Code](https://claude.com/claude-code) | the coordinator and the workers, and Remote Control for your phone | see its docs |
+| [Claude Code](https://claude.com/claude-code) | the coordinator, leads and workers, and Remote Control for your phone | see its docs |
 | GitHub CLI, logged in | pull requests, CI runs, merges | `brew install gh`, then `gh auth login` |
 | `gh stack`, optional | GitHub's own stacked pull requests, for `--prs stacked` | `gh extension install github/gh-stack` |
 | `python3`, 3.8 or later | the report and usage panes beside a coordinator, and the order in herdr's sidebar | `brew install python`, if `python3` isn't there |
@@ -91,7 +109,7 @@ runs this on its own.
 
 `init` gives a project two phone sessions, like a chat app's default
 channels:
-- **`website`**, the coordinator: tasks, workers, pull requests.
+- **`website`**, the coordinator: tasks, leads, pull requests.
 - **`website-general`**: questions and research, about the project or not.
   It doesn't change the repo, and passes anything to build to the
   coordinator.
@@ -103,7 +121,7 @@ labelled `website-coord` and `website-general`. Their tabs are named `coordinato
 herdr's number for a name, and never one you named.
 
 The coordinator gets to work without waiting for you: it asks for any settings
-it's missing, starts the hourly cleanup, and picks up any workers already there.
+it's missing, starts the hourly cleanup, and picks up any leads already there.
 
 Open the Claude app on your phone. The coordinator is in your Remote Control
 sessions under the name you gave it. Tell it what you want.
@@ -132,7 +150,7 @@ Every new coordinator opens with three panes beside it:
 - **terminal**: a shell in the coordinator's folder, for you.
 - **report**: one row per topic, with its status, how far it is (work, pull request,
   CI, review, merged), the time in that status, its pull request and `+2` for two
-  helpers. Topics that wait on you come first: blocked ones in red, then a yellow
+  workers. Topics that wait on you come first: blocked ones in red, then a yellow
   `YOUR REVIEW` for a pull request that waits on your own review. That's every
   one with `Merge: you`, or just the branches with
   `git config branch.<branch>.coordReview you`. The last ten merged pull requests are
@@ -170,7 +188,7 @@ GitHub every 2 minutes, and the tokens are counted from Claude Code's logs on
 this computer. Only the counts are taken from those.
 
 Claude Code gives the plan limits only to a status line, and only on a Claude
-subscription. So coordinators, leads and helpers start with a small one, passed
+subscription. So coordinators, leads and workers start with a small one, passed
 with `claude --settings`, that saves the numbers. Your settings files aren't
 changed, and if you have a status line of your own, it still shows.
 
@@ -212,14 +230,14 @@ with each:
   `coordinator resume <name> --fresh`.
 
 Claude Code may ask how to continue a long, old conversation. Answer it in the pane.
-Leads and helpers aren't covered: herdr continues them, without their status line.
+Leads and workers aren't covered: herdr continues them, without their status line.
 
 After an update from a version without the dashboard, run `install.sh` once more.
 
 ### The order in herdr's sidebar
 
-Each project's group reads general, coordinator, then the workers. `coordinator`,
-`coordinator init`, `coordinator resume` and each new worker put it back in that order,
+Each project's group reads general, coordinator, then the topics. `coordinator`,
+`coordinator init`, `coordinator resume` and each new topic put it back in that order,
 and other projects keep their place. herdr can't move worktrees by hand, so this goes
 through its socket, tested with herdr 0.9.5; if that can't be done, nothing else is
 affected.
@@ -254,8 +272,8 @@ coordinator role tells it when. Only `coordinator` is yours alone to start.
 
 | Skill | What it's for | The exact part |
 |---|---|---|
-| [**kickoff**](skills/kickoff/SKILL.md) | Start a topic's lead, or a lead's helper, and brief it well | `start-worker.sh`, `start-helper.sh`, `brief.md`, `lead.md`, `helper-brief.md` |
-| [**watch**](skills/watch/SKILL.md) | Wait for a worker or a CI run without polling, pass an answer on, and pick lost waits up again | `wait-worker.sh`, `watch-ci.sh`, `answer.sh`, `may-merge.sh`, `quiet.sh` |
+| [**kickoff**](skills/kickoff/SKILL.md) | Start a topic's lead, or a lead's worker, and brief it well | `start-lead.sh`, `start-worker.sh`, `brief.md`, `lead.md`, `worker-brief.md` |
+| [**watch**](skills/watch/SKILL.md) | Wait for a lead, a worker or a CI run without polling, pass an answer on, and pick lost waits up again | `wait-agent.sh`, `watch-ci.sh`, `answer.sh`, `may-merge.sh`, `quiet.sh` |
 | [**review**](skills/review/SKILL.md) | How a lead has its diff reviewed, as much as you set: a skim, a full review, or none | the reviewer brief |
 | [**cleanup**](skills/cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
 | [**coord-settings**](skills/coord-settings/SKILL.md) | See and change how the coordinator works in a project | `settings.sh` |
@@ -264,35 +282,38 @@ coordinator role tells it when. Only `coordinator` is yours alone to start.
 ### kickoff
 
 ```bash
-start-worker.sh fix/login-timeout --setup 'npm ci'
+start-lead.sh fix/login-timeout --setup 'npm ci'
 herdr agent prompt fix-login-timeout "$(cat brief.md)"
 ```
 
-`start-worker.sh` does four things:
+`start-lead.sh` does four things:
 1. Fetches the repo.
 2. Creates a worktree on `fix/login-timeout` from the latest default branch.
 3. Runs your setup in it. A new worktree has no `node_modules`, `.venv` or
    `.env`.
-4. Starts the lead, a Claude worker named `fix-login-timeout`, in the first tab, on
-   the project's worker model if you set one. `--model opus` picks one for this topic.
+4. Starts the lead, named `fix-login-timeout`, in the first tab, on the project's
+   `Worker model:` if you set one. `--model opus` picks one for this topic.
 
 `brief.md` is the template for the brief. It quotes you word for word, and says
 what's decided and what done looks like. `lead.md` holds what's the same for every
 lead, which each one reads itself, so the coordinator doesn't write it out each time.
 
-A lead opens a helper the same way, in a tab of its own worktree. It counts toward
-your limit on workers, and can't open more:
+A lead opens a worker the same way, in a tab of its own worktree. It counts toward
+the `Workers:` limit, as leads do, and can't open more. It can implement its part, and commits only its own files:
 
 ```bash
-start-helper.sh tests          # tab "tests", helper fix-login-timeout-tests
+start-worker.sh tests          # tab "tests", worker fix-login-timeout-tests
 ```
+
+`start-helper.sh` and `wait-worker.sh` are old names of `start-worker.sh` and
+`wait-agent.sh`, kept so that sessions already running go on working.
 
 ### watch
 
 ```bash
-wait-worker.sh fix-login-timeout            # returns: blocked, or settled
-wait-worker.sh fix-login-timeout --commit   # ...and whether it has committed, with a clean tree
-wait-worker.sh fix-login-timeout --next     # ...it was blocked, and has gone on since
+wait-agent.sh fix-login-timeout            # returns: blocked, or settled
+wait-agent.sh fix-login-timeout --commit   # ...and whether it has committed, with a clean tree
+wait-agent.sh fix-login-timeout --next     # ...it was blocked, and has gone on since
 watch-ci.sh fix/login-timeout               # returns: fix/login-timeout 3f2a1c9 success 812345
 answer.sh fix-login-timeout 'yes, 30 s'      # it was blocked on a question: your answer, passed on
 may-merge.sh fix/login-timeout 3f2a1c9      # yes, or what's in the way: your review, a hold, CI, new commits
@@ -300,9 +321,9 @@ quiet.sh                                    # every lead: read it, or wait for i
 ```
 
 The waits run in the background, and the coordinator acts when they return. They
-are the only signal: workers send no messages. A lead ends its turn with its
+are the only signal: leads and workers send no messages. A lead ends its turn with its
 report, and puts what matters for good in the pull request.
-`wait-worker.sh` also waits out a worker's own background jobs, so "I'll let
+`wait-agent.sh` also waits out an agent's own background jobs, so "I'll let
 you know when the run ends" doesn't count as finished. `watch-ci.sh` goes
 through `gh run list`, which works even with tokens that can't read
 `gh pr checks`.
@@ -324,20 +345,20 @@ and the coordinator checks that before it merges or hands over.
 ### cleanup
 
 ```bash
-sweep.sh                       # every worker worktree of this repo, with a verdict
-sweep.sh --remove w4D w4E      # remove those still "done": worktree, worker, branches
+sweep.sh                       # every topic's worktree in this repo, with a verdict
+sweep.sh --remove w4D w4E      # remove those still "done": worktree, agents, branches
 sweep-loop.sh                  # remove what's "done" every hour, until the session ends
 ```
 
 | verdict | meaning |
 |---|---|
 | `done` | everything is in the default branch, or in its merged pull request |
-| `keep` | an open pull request, a working or blocked worker, a background job, uncommitted files, a hold, or a branch with nothing committed yet |
+| `keep` | an open pull request, a working or blocked agent, a background job, uncommitted files, a hold, or a branch with nothing committed yet |
 | `ask` | commits in no merged pull request, so only you can say they're abandoned |
 
 The coordinator sweeps after every merge and at each start. In between,
 `sweep-loop.sh` does it every hour. It's a plain script, so it costs no tokens. It
-leaves alone any worktree with a tab whose worker is working or blocked. A worktree
+leaves alone any worktree with a tab whose agent is working or blocked. A worktree
 stays only while something in it is open, including anything that waits on you.
 
 ## Your settings, per project
@@ -351,15 +372,15 @@ won't ask:
 | `--review` | `skim`: a fresh reviewer, major problems only · `thorough`: a full code review · `none`: you review it yourself | `skim` |
 | `--merge` | `you`: you review and merge on GitHub · `me`: the coordinator merges once review and CI pass | `you` |
 | `--prs` | `single`: one pull request per task · `stacked`: small ones, each built on the last, for teams that review actively. A GitHub stack where the repo allows it, else a plain chain of bases | `single` |
-| `--permissions` | `auto`: ordinary steps run, risky ones are checked · `manual`: you approve each step · `acceptEdits`: edits run, commands ask. The coordinator and its workers both get it | `auto` |
-| `--workers` | how many workers, leads and helpers together, may be busy at once; the coordinator queues the rest. Your dial between speed and tokens: lower it when you're near your usage limit | none |
-| `--compact-at` | the size in tokens that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more. Only the coordinator's, not its workers' or general's. It won't ask about this one | `100k` |
-| `--worker-model` | `auto`: the coordinator picks for each task, Sonnet for clear, mechanical work and Opus for the rest · or one model for every worker, such as `sonnet` or `opus`. It won't ask about this one | Claude Code's default |
+| `--permissions` | `auto`: ordinary steps run, risky ones are checked · `manual`: you approve each step · `acceptEdits`: edits run, commands ask. The coordinator, the leads and their workers all get it | `auto` |
+| `--workers` | how many leads and their workers together, despite the name, may be busy at once; the coordinator queues the rest. Your dial between speed and tokens: lower it when you're near your usage limit | none |
+| `--compact-at` | the size in tokens that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more. Only the coordinator's, not the leads', their workers' or general's. It won't ask about this one | `100k` |
+| `--worker-model` | `auto`: the coordinator picks for each task, Sonnet for clear, mechanical work and Opus for the rest · or one model for all leads and their workers, such as `sonnet` or `opus`. It won't ask about this one | Claude Code's default |
 
 Change any of them later: type `/coord-settings` to see them and pick new
 values, tell the coordinator, start it again with a flag, or edit the file. Everything else, tell the coordinator once,
 and it holds for that project from then on:
-"merge it yourself after CI", "two workers at most", "run `make setup` in new
+"merge it yourself after CI", "two at a time at most", "run `make setup` in new
 worktrees". It writes each one as a line in
 `~/.claude/herdr-coord/projects/<repo>.md` and tells you what it added.
 An instruction for one task ("skip the review here") counts for that task
@@ -381,11 +402,11 @@ A long chat costs tokens on every turn, so the coordinator keeps little in its o
     `docs`. It sees their names, and they work when you ask for them.
 
   Paper, your connectors and your own skills stay. Its subagents go without the same
-  tools; the workers, the general session and your own sessions keep everything. The
+  tools; leads, workers, the general session and your own sessions keep everything. The
   list is `lighter` in `bin/coordinator`.
 - **It compacts early.** Claude Code summarizes the chat a little before `Compact at`,
   about 67,000 tokens in for `100k`. That's set for its session only: your settings
-  files, the workers and the general session keep what you have.
+  files, the leads, their workers and the general session keep what you have.
 - **Nothing important is only in the chat.** Lasting rules are in the settings file, a
   topic's decisions in its pull request, and ideas and open questions in a "Next up"
   list in the settings file. Say "put that on next up", or "what's next up?".
@@ -398,8 +419,8 @@ bin/coordinator          starts a coordinator: Remote Control, the role, its own
 bin/resume.sh            brings coordinators back after a restart of herdr
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 dashboard/               the panes beside a coordinator, and the status line that saves the limits
-skills/kickoff/          start and brief a lead or a helper
-skills/watch/            wait for workers and CI, pass an answer on
+skills/kickoff/          start and brief a lead or a worker
+skills/watch/            wait for leads, workers and CI, pass an answer on
 skills/review/           a fresh skim of every diff
 skills/cleanup/          remove finished worktrees
 skills/coord-settings/   see and change a project's settings
@@ -415,18 +436,18 @@ Installed, it's linked into three places:
 
 ## Permissions
 
-Coordinators and workers run in Claude Code's `auto` permission mode by
+Coordinators, leads and workers run in Claude Code's `auto` permission mode by
 default. Ordinary steps run without asking, and risky ones are checked or
 blocked. `--permissions manual` suits a repo where a person must approve each
 step. Skipping the checks altogether (`--dangerously-skip-permissions`) isn't
 offered, on purpose. A coordinator reaches your phone, pushes and merges, and
-reads untrusted text all day: pull request comments, web pages, worker
+reads untrusted text all day: pull request comments, web pages, agents'
 reports. Claude Code recommends skipping the checks only in sandboxes with no
 internet access.
 
 ## Remote Control
 
-Workers get no Remote Control, so they never reach your phone: their
+Leads and workers get no Remote Control, so they never reach your phone: their
 coordinator does. Keep `remoteControlAtStartup` set to `false` in
 `~/.claude/settings.json`. The `coordinator` command turns Remote Control on
 for coordinators only.

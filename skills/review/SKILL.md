@@ -6,7 +6,7 @@ description: "Have a topic's diff reviewed before its pull request is reported a
 # Review
 
 The lead has its own change reviewed, and deals with what comes back. The reviewer
-is fresh: a new subagent or a helper, never a fork of you. It hasn't seen your
+is fresh: a new subagent or a worker, never a fork of you. It hasn't seen your
 reasoning, so it isn't anchored on your conclusion. The coordinator checks
 afterwards that this was done.
 
@@ -18,7 +18,7 @@ how much, in its `Review:` line, and your brief repeats it:
 | `Review:` | what happens |
 |---|---|
 | `skim` (the default) | one fresh reviewer, major problems only, as below |
-| `thorough` | a full code review by a fresh subagent or a helper: the `code-review` skill at high effort if this Claude Code has it, or briefed as below but asked for every real bug, with file and line, and for gaps in the tests |
+| `thorough` | a full code review by a fresh subagent or a worker: the `code-review` skill at high effort if this Claude Code has it, or briefed as below but asked for every real bug, with file and line, and for gaps in the tests |
 | `none` | no agent review: the user reviews it. Say in your report that no agent did |
 
 ## Skim

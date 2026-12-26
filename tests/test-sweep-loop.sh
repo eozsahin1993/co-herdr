@@ -25,14 +25,14 @@ soon() {
 }
 logged() { grep -qF -- "$1" "$HOME/.claude/herdr-coord/state/app.sweep.log"; }
 rounds() { [[ $(grep -c "^herdr workspace list" "$FAKE/calls") -ge $1 ]]; }
-# worker <branch> <workspace> <status>: merged, so sweep.sh calls it done.
-worker() {
+# topic <branch> <workspace> <status>: merged, so sweep.sh calls it done.
+topic() {
   worktree "$1"; workspace "$2" "$path" "${1//\//-}" "$3"; agent "$2" "${1//\//-}" "$3"
   commit "$path"; git merge -q -m merge "$1"; git push -q origin main
 }
 
 it_removes_what_is_done_and_says_so_only_in_its_log() {
-  session; worker feat/x w1 idle; worker feat/y w2 blocked; worker feat/z w3 working
+  session; topic feat/x w1 idle; topic feat/y w2 blocked; topic feat/z w3 working
   passes "$loop"; has "the hourly cleanup of app runs"
   soon logged "w1 feat-x: removed"
   soon rounds 3
@@ -40,7 +40,7 @@ it_removes_what_is_done_and_says_so_only_in_its_log() {
 }
 
 it_goes_on_after_a_failed_round() {
-  session; touch "$FAKE/gh-down"; worker feat/x w1 idle
+  session; touch "$FAKE/gh-down"; topic feat/x w1 idle
   passes "$loop"
   soon logged "that round failed"
   [[ -e $T/worktrees/feat-x ]] || fail "removed with GitHub unreachable"
@@ -78,7 +78,7 @@ a_second_session_stands_by_and_takes_over() {
   equals "$(lock)" "$held_by_first"
   kill "$first"
   soon owned_by "$CLAUDE_PID"
-  worker feat/x w1 idle
+  topic feat/x w1 idle
   soon logged "w1 feat-x: removed"
 }
 owned_by() { [[ $(lock) == *"|$1|"* ]]; }
