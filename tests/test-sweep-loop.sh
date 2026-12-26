@@ -13,8 +13,8 @@ session() {
   export CLAUDE_PID SWEEP_EVERY=1 SWEEP_TICK=0.2
   trap 'kill "$CLAUDE_PID" 2>/dev/null; soon gone; rm -rf "$T"' EXIT
 }
-gone() { [[ -z $(pgrep -f "sweep-loop.sh --run $CLAUDE_PID ") ]]; }
-loops() { pgrep -f "sweep-loop.sh --run $1 " | wc -l | tr -d ' '; }
+gone() { [[ -z $(pgrep -f "sweep-loop[.]sh --run $CLAUDE_PID ") ]]; }
+loops() { pgrep -f "sweep-loop[.]sh --run $1 " | wc -l | tr -d ' '; }
 # soon <command>...: it must come true within ten seconds.
 soon() {
   local _
@@ -64,15 +64,33 @@ only_one_runs_per_repo() {
   equals "$(lock)" "$first"; equals "$(loops "$CLAUDE_PID")" 1
 }
 
-two_started_at_once_leave_one() {
+# Two coordinators in one repo: the second one's loop waits for the first to end.
+a_second_session_stands_by_and_takes_over() {
+  session; passes "$loop"
+  local first=$CLAUDE_PID; local held_by_first; held_by_first=$(lock)
+  session; passes "$loop"; has "the hourly cleanup of app runs"
+  passes "$loop"; has "already runs"
+  sleep 1.5
+  equals "$(lock)" "$held_by_first"
+  kill "$first"
+  soon owned_by "$CLAUDE_PID"
+  worker feat/x w1 idle
+  soon logged "w1 feat-x: removed"
+}
+owned_by() { [[ $(lock) == *"|$1|"* ]]; }
+
+two_started_at_once_leave_one_sweeping() {
   session
   ln -s "1|long ago|1|long ago" "$repo/.git/herdr-coord-sweep"
   local a b
   "$loop" >/dev/null & a=$!
   "$loop" >/dev/null & b=$!
   wait "$a" "$b"
+  # Same session, same moment: both may run, but only one holds the lock and sweeps.
+  soon owned_by "$CLAUDE_PID"
+  local first; first=$(lock)
   sleep 0.8
-  equals "$(loops "$CLAUDE_PID")" 1
+  equals "$(lock)" "$first"
 }
 
 it_ends_with_its_session() {
@@ -88,7 +106,7 @@ a_new_session_takes_over_from_a_dead_one() {
   local old=$CLAUDE_PID
   kill "$old"
   session; passes "$loop"; has "the hourly cleanup of app runs"
-  [[ $(lock) == *"|$CLAUDE_PID|"* ]] || fail "the lock isn't the new session's: $(lock)"
+  soon owned_by "$CLAUDE_PID"
   sleep 0.8
   equals "$(loops "$old") $(loops "$CLAUDE_PID")" "0 1"
 }
@@ -103,7 +121,8 @@ check it_removes_what_is_done_and_says_so_only_in_its_log
 check it_goes_on_after_a_failed_round
 check it_stops_a_round_that_hangs
 check only_one_runs_per_repo
-check two_started_at_once_leave_one
+check a_second_session_stands_by_and_takes_over
+check two_started_at_once_leave_one_sweeping
 check it_ends_with_its_session
 check a_new_session_takes_over_from_a_dead_one
 check it_needs_a_claude_session

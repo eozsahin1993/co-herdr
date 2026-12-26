@@ -58,19 +58,30 @@ text_about_shells_on_the_screen_is_no_background_job() {
 
 no_such_worker_is_an_error() { exits 1 "$wait_worker" feat-x; has "no live agent named feat-x"; }
 
-# job <footer>, no_job <footer>: what the shared check says of that footer.
-job() { claude_screen w1 "" "$1"; bash -c 'source "$1"; shows_background_job' _ "$root/skills/watch/background-job.sh" <"$FAKE/screen-w1"; }
+# job <footer>: whether the shared check sees a job in that footer.
+job() { claude_screen w1 "⏺ 1 shell still running" "$1"; shown; }
+shown() { bash -c 'source "$1"; shows_background_job' _ "$root/skills/watch/background-job.sh" <"$FAKE/screen-w1"; }
 every_kind_of_footer() {
   local footer
   for footer in "⏵⏵ auto mode on · 4 shells · ⧉ A page · ↓ to manage" "⏵⏵ auto mode on · 3 background tasks" \
     "1 shell" "⏵⏵ auto mode on · 1 shell, 1 monitor · ↓ to manage" "⏵⏵ auto mode on · 1 background agent   " \
+    $'\n  ⏵⏵ auto mode on · 4 background tasks · /tasks to see subagents' $'\n \n\n  ⏵⏵ auto mode on · 1 shell' \
+    "⏵⏵ auto mode on · 4 background" $'⏵⏵ auto mode on\n\n  ◯ reviewer  · 1 shell' \
     $'a status line of the user\'s own\n  ⏵⏵ auto mode on · 1 shell'; do
     job "$footer" || fail "no job seen in: $footer"
   done
-  for footer in "$idle" "⏵⏵ auto mode on · PR #1" "⏵⏵ auto mode on · ⧉ Fix 2 shells" "? for shortcuts" \
-    $'⏵⏵ auto mode on\n\n  ◯ reviewer  · 1 shell'; do
+  for footer in "$idle" "⏵⏵ auto mode on · PR #1" "⏵⏵ auto mode on · ⧉ Fix 2 shells" "? for shortcuts" $'\n  ⏵⏵ auto mode on (shift+tab to cycle)'; do
     ! job "$footer" || fail "a job seen in: $footer"
   done
+}
+
+in_doubt_the_whole_screen_counts() {
+  claude_screen w1 "⏵⏵ auto mode on · 1 shell · ↓ to manage" ""
+  shown || fail "no job seen with nothing below the input box"
+  screen w1 "⏵⏵ auto mode on · 1 shell · ↓ to manage"
+  shown || fail "no job seen on a screen without an input box"
+  screen w1 "~/code/app $"  # the worker is gone
+  ! shown || fail "a job seen in a plain shell"
 }
 
 check settled_when_its_turn_is_over
@@ -84,4 +95,5 @@ check waits_out_a_background_job
 check text_about_shells_on_the_screen_is_no_background_job
 check no_such_worker_is_an_error
 check every_kind_of_footer
+check in_doubt_the_whole_screen_counts
 finish

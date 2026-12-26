@@ -126,6 +126,18 @@ text_about_shells_on_the_screen_is_no_background_job() {
   verdict "done" feat/x "all in main"
 }
 
+keep_one_with_the_job_below_an_empty_line() {
+  worker; merged_by_hand
+  claude_screen w1 "⏺ Reviewing." $'\n  ⏵⏵ auto mode on · 4 background tasks · /tasks to see subagents'
+  verdict keep feat/x "its worker has a background job running"
+  passes "$sweep" --remove-done; not_called "worktree remove"
+}
+
+keep_one_whose_pane_cant_be_read() {
+  worker; merged_by_hand; mkdir "$FAKE/screen-w1"  # cat fails on it
+  verdict keep feat/x "its worker has a background job running"
+}
+
 never_done_when_github_cant_say() {
   worker; commit "$path"; pull merged feat/x 7 "$(git rev-parse feat/x)"; pull open feat/x 8
   # gh answers the first question, about the repo, and then no more.
@@ -199,6 +211,8 @@ check a_worker_named_like_general_is_listed
 check remove_takes_a_done_worktree_and_its_branches
 check remove_leaves_keep_and_ask_alone
 check remove_goes_on_after_one_it_leaves_alone
+check keep_one_with_the_job_below_an_empty_line
+check keep_one_whose_pane_cant_be_read
 check never_done_when_github_cant_say
 check remove_keeps_a_remote_branch_others_build_on
 check remove_done_takes_only_the_done_ones

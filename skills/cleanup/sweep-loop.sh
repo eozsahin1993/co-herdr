@@ -7,8 +7,9 @@
 # Run it from inside the repo with the Bash tool, in the foreground. The loop
 # detaches itself rather than being one of Claude Code's own background commands:
 # on some accounts those wake the model when they stay silent. It ends by itself
-# when the session does, and only one runs per repo, so starting it again is
-# harmless. What it did is in ~/.claude/herdr-coord/state/<project>.sweep.log.
+# when the session does, and starting it again is harmless: one runs per session,
+# and only one per repo sweeps. The others stand by, and one of them takes over
+# when that session ends. What it did is in ~/.claude/herdr-coord/state/<project>.sweep.log.
 #
 # In seconds: SWEEP_EVERY (3600) between rounds, SWEEP_TICK (15) between looks
 # at whether the session still lives, SWEEP_LIMIT (900) for one round.
@@ -42,11 +43,13 @@ if [[ ${1:-} != --run ]]; then
   owner=${CLAUDE_PID:-}
   owner_start=$(started "${owner:-0}" || true)
   [[ -n $owner_start ]] || { echo "sweep-loop: run this from a Claude Code session: CLAUDE_PID names no live process" >&2; exit 1; }
-  if held; then echo "the hourly cleanup of $project already runs"; exit 0; fi
+  # [.] so that the pattern matches no other pgrep looking for it.
+  if pgrep -f "sweep-loop[.]sh --run $owner " >/dev/null; then echo "the hourly cleanup of $project already runs"; exit 0; fi
   mkdir -p "$(dirname "$log")"
   nohup "$skill/sweep-loop.sh" --run "$owner" "$owner_start" </dev/null >>"$log" 2>&1 &
+  loop=$!
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if held; then echo "the hourly cleanup of $project runs until this session ends; its log: $log"; exit 0; fi
+    if held && kill -0 "$loop" 2>/dev/null; then echo "the hourly cleanup of $project runs until this session ends; its log: $log"; exit 0; fi
     sleep 0.5
   done
   echo "sweep-loop: it didn't start; see $log" >&2
@@ -56,12 +59,6 @@ fi
 owner=$2 owner_start=$3
 me="$$|$(started $$)|$owner|$owner_start"
 mine() { [[ $(readlink "$lock" 2>/dev/null) == "$me" ]]; }
-if ! ln -s "$me" "$lock" 2>/dev/null; then
-  if held; then exit 0; fi
-  rm -f "$lock"  # left by a loop or a session that is gone
-  ln -s "$me" "$lock" 2>/dev/null || exit 0
-fi
-
 round=""
 finish() {
   [[ -z $round ]] || kill -- "-$round" 2>/dev/null || true
@@ -69,22 +66,37 @@ finish() {
 }
 trap finish EXIT
 trap 'exit 0' TERM INT HUP
-# Two that started at the same moment may both have cleared an old lock: the
-# one that lost it sees so here, before its first round.
-go_on() { alive "$owner" "$owner_start" && mine; }
+# Returns once this loop holds the lock, or ends it with its session. Taking the
+# lock restarts the hour: two loops may both have cleared an old one, and the one
+# that lost it then sees so here before it sweeps.
+hold_lock() {
+  alive "$owner" "$owner_start" || exit 0
+  until mine; do
+    begin=$SECONDS
+    if held; then
+      sleep "$tick"
+      alive "$owner" "$owner_start" || exit 0
+    else
+      rm -f "$lock"  # left by a loop or a session that is gone
+      ln -s "$me" "$lock" 2>/dev/null || true
+    fi
+  done
+}
 
 note() { echo "$(date '+%Y-%m-%d %H:%M') $*"; }
 export GIT_TERMINAL_PROMPT=0
 set -m  # each round in a process group of its own, so all of it can be stopped
 while :; do
   begin=$SECONDS
-  while (( SECONDS - begin < every )); do sleep "$tick"; go_on || exit 0; done
+  hold_lock
+  while (( SECONDS - begin < every )); do sleep "$tick"; hold_lock; done
 
   "$skill/sweep.sh" --remove-done </dev/null &
   round=$! begin=$SECONDS
   while kill -0 "$round" 2>/dev/null; do
     sleep "$tick"
-    go_on || exit 0
+    alive "$owner" "$owner_start" || exit 0
+    mine || exit 0
     if (( SECONDS - begin >= limit )); then note "the round took over $limit seconds, stopped"; kill -- "-$round" 2>/dev/null || true; break; fi
   done
   # No network, or gh logged out: the next round tries again.

@@ -47,12 +47,13 @@ worktrees() {
     | [.workspace_id, (.agent_status // "none"), .worktree.checkout_path, .label] | @tsv'
 }
 
-# Whether a pane of workspace $1 shows an agent with a background job, or can't be listed.
+# Whether a pane of workspace $1 shows an agent with a background job, or can't be read.
 background() {
-  local panes pane
+  local panes pane shown
   panes=$(herdr pane list --workspace "$1" | jq -r '.result.panes[].pane_id') || return 0
   for pane in $panes; do
-    herdr pane read "$pane" --source visible 2>/dev/null | shows_background_job && return 0
+    shown=$(herdr pane read "$pane" --source visible 2>/dev/null) || return 0
+    shows_background_job <<<"$shown" && return 0
   done
   return 1
 }

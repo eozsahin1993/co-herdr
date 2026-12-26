@@ -54,8 +54,9 @@ worktrees that wait on nothing.
 
 Run this at each start, restart and compaction, in the foreground: it returns at
 once. From then on it removes what's `done` every hour, without waking you or
-costing tokens, until your session ends. Only one runs per repo, so starting it
-again is harmless. It leaves alone any worktree with a worker that is working,
+costing tokens, until your session ends. Starting it again is harmless: only
+one sweeps per repo, and a second coordinator's stands by and takes over when the
+first session ends. It leaves alone any worktree with a worker that is working,
 blocked or in a state herdr can't tell, and everything marked `ask`. A failed
 round is tried again at the next. What it did is in
 `~/.claude/herdr-coord/state/<project>.sweep.log`.
