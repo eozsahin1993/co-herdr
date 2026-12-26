@@ -1,11 +1,11 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # what it sets is for the script that sources it
-# Sourced by open.sh, show.sh, bin/coordinator and the coord skill's start.sh: the ready-made
+# Sourced by open.sh, show.sh, bin/coh and the coh skill's start.sh: the ready-made
 # panes, and which coordinator a herdr workspace belongs to.
 
-# Each is `coordinator <name>` in any terminal, and /coord <name> in Claude. To add one: its name
+# Each is `coh <name>` in any terminal, and /coh <name> in Claude. To add one: its name
 # here, its class in dashboard.py, what it needs in pane.sh, its place beside a coordinator in
-# open.sh, and its name in the coord skill's SKILL.md.
+# open.sh, and its name in the coh skill's SKILL.md.
 tiles="report usage"
 is_tile() { [[ -n ${1:-} && " $tiles " == *" $1 "* ]]; }
 # All the panes beside a coordinator, by their names in herdr. The terminal is just a shell.
@@ -21,7 +21,7 @@ find_coordinator() {
   space=$(herdr workspace list | jq -ec --arg ws "$ws" '.result.workspaces[] | select(.workspace_id == $ws)') \
     || { why="herdr doesn't know workspace $ws"; return 1; }
   # The coordinator's agent is <name>-coord. If herdr lost that name, it's the only Claude there.
-  # The main checkout of a repo named like herdr-coord has such a label too, but is no coordinator's.
+  # The main checkout of a repo named like my-coord has such a label too, but is no coordinator's.
   found=$(herdr agent list | jq -ec --arg ws "$ws" --argjson space "$space" '
     [.result.agents[] | select(.workspace_id == $ws)] as $all
     | [$all[] | select((.name // "") | endswith("-coord"))] as $named

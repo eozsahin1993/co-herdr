@@ -1,6 +1,7 @@
 ---
-name: cleanup
+name: coh-cleanup
 description: "Remove the worktrees of a repo's topics once nothing is open in them, so they don't pile up. Use as a coordinator after each merge, and at each start, restart or compaction, where it also starts the hourly cleanup."
+user-invocable: false
 ---
 
 # Cleanup
@@ -59,7 +60,7 @@ one sweeps per repo, and a second coordinator's stands by and takes over when th
 first session ends. It leaves alone any worktree with an agent that is working,
 blocked or in a state herdr can't tell, and everything marked `ask`. A failed
 round is tried again at the next. What it did is in
-`~/.claude/herdr-coord/state/<project>.sweep.log`.
+`~/.claude/co-herdr/state/<project>.sweep.log`.
 
 Don't replace it with a scheduled prompt, and don't run it with
 `run_in_background`: on some accounts, Claude Code wakes the model to check on a

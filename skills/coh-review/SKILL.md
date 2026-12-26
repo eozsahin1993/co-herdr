@@ -1,6 +1,7 @@
 ---
-name: review
+name: coh-review
 description: "Have a topic's diff reviewed before its pull request is reported as done, as much as the project asks for: a fresh reviewer's skim for major problems (the default), a thorough code review, or none. Use as a lead once your change works."
+user-invocable: false
 ---
 
 # Review
@@ -12,7 +13,7 @@ afterwards that this was done.
 
 ## How much
 
-The project's settings file (`~/.claude/herdr-coord/projects/<repo>.md`) says
+The project's settings file (`~/.claude/co-herdr/projects/<repo>.md`) says
 how much, in its `Review:` line, and your brief repeats it:
 
 | `Review:` | what happens |

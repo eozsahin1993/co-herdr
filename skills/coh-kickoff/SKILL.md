@@ -1,6 +1,7 @@
 ---
-name: kickoff
+name: coh-kickoff
 description: "Start the lead of a topic: its own herdr worktree and branch, the project's setup, Claude in its first tab, and a complete brief. Or, as a lead, open a worker in a tab of your worktree. Use as a coordinator whenever work should be handed over, and as a lead for each part of the topic that can run beside the others."
+user-invocable: false
 ---
 
 # Kickoff
@@ -86,7 +87,7 @@ A good brief:
 - **Stays narrow:** one topic. What's unrelated gets a lead of its own. More on the
   same topic goes to the lead it has.
 
-Then start a wait with the `watch` skill: it is what tells you that the lead is
+Then start a wait with the `coh-watch` skill: it is what tells you that the lead is
 done or blocked. The lead sends no message. It asks the user with the
 AskUserQuestion tool, which shows it as blocked, and ends its turn with its report
 as its last message.
@@ -103,7 +104,7 @@ short.
 ```bash
 <skill dir>/start-worker.sh <tab name> [--model <model>]     # exporter, tests, research
 herdr agent prompt <lead>-<tab name> "$(cat <filled worker-brief.md>)"
-~/.claude/skills/watch/wait-agent.sh <lead>-<tab name>      # with run_in_background
+~/.claude/skills/coh-watch/wait-agent.sh <lead>-<tab name>      # with run_in_background
 ```
 
 The worker's name is cut to fit when the lead's is long: use the one the script

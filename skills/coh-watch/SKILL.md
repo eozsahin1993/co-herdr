@@ -1,6 +1,7 @@
 ---
-name: watch
+name: coh-watch
 description: "Wait for a lead or a worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, pass the user's answer on to a blocked lead, check that a topic may be merged, and list the leads to read or wait for again. Use as a coordinator after briefing a lead, when one is blocked, right before each merge, and at each start, restart or compaction; and as a lead after briefing a worker or pushing a branch."
+user-invocable: false
 ---
 
 # Watch
@@ -109,7 +110,7 @@ before it gives up, default 5) can be set in the environment.
 `WAIT_START_MS` (default 30000) is how long `wait-agent.sh` gives a prompt
 just sent to start a turn.
 
-`wait-agent.sh`, `quiet.sh` and the cleanup skill's `sweep.sh` share
+`wait-agent.sh`, `quiet.sh` and the coh-cleanup skill's `sweep.sh` share
 `background-job.sh`, which finds a running background job in the footer of Claude
 Code's screen, and nowhere else on it.
 

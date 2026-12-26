@@ -23,12 +23,14 @@ dry_run() {
 an_empty_home_is_reported_and_left_empty() {
   rm -rf "$HOME"; mkdir "$HOME"
   dry_run
-  has "would link $HOME/.local/bin/coordinator -> $root/bin/coordinator"
-  has "would link $HOME/.claude/herdr-coord/coordinator.md -> $root/roles/coordinator.md"
-  has "would link $HOME/.claude/herdr-coord/dashboard -> $root/dashboard"
+  has "would link $HOME/.local/bin/coh -> $root/bin/coh"
+  lacks "bin/coordinator"
+  has "would link $HOME/.claude/co-herdr/coordinator.md -> $root/roles/coordinator.md"
+  has "would link $HOME/.claude/co-herdr/dashboard -> $root/dashboard"
   local skill
   for skill in "$root"/skills/*/; do
     skill=$(basename "$skill")
+    if [[ $skill != coh* ]]; then lacks "skills/$skill "; continue; fi  # an old name
     has "would link $HOME/.claude/skills/$skill -> $root/skills/$skill"
   done
   has "would install herdr's skill"
@@ -36,21 +38,21 @@ an_empty_home_is_reported_and_left_empty() {
 
 files_in_the_way_are_reported_and_left_alone() {
   mkdir -p "$HOME/.local/bin" "$HOME/.claude/skills/herdr" "$HOME/.claude/coordinator/projects"
-  echo mine >"$HOME/.local/bin/coordinator"
-  ln -s nowhere "$HOME/.claude/skills/watch"
+  echo mine >"$HOME/.local/bin/coh"
+  ln -s nowhere "$HOME/.claude/skills/coh-watch"
   echo skill >"$HOME/.claude/skills/herdr/SKILL.md"
   echo old >"$HOME/.claude/coordinator/projects/app.md"
   dry_run
-  has "would keep $HOME/.local/bin/coordinator as $HOME/.local/bin/coordinator.before-herdr-coord"
-  has "would keep $HOME/.claude/skills/watch as"
-  has "would move $HOME/.claude/coordinator/projects/app.md to $HOME/.claude/herdr-coord/projects/app.md"
+  has "would keep $HOME/.local/bin/coh as $HOME/.local/bin/coh.before-co-herdr"
+  has "would keep $HOME/.claude/skills/coh-watch as"
+  has "would move $HOME/.claude/coordinator/projects/app.md to $HOME/.claude/co-herdr/projects/app.md"
   has "ok       $HOME/.claude/skills/herdr/SKILL.md"
 }
 
 links_already_there_are_ok() {
   dry_run
-  has "ok       $HOME/.claude/skills/coord-settings"
-  lacks "would link $HOME/.claude/skills/coord-settings"
+  has "ok       $HOME/.claude/skills/coh-settings"
+  lacks "would link $HOME/.claude/skills/coh-settings"
 }
 
 remote_control_for_every_session_is_pointed_out() {
@@ -59,7 +61,7 @@ remote_control_for_every_session_is_pointed_out() {
   has "remoteControlAtStartup is true"
 }
 
-# As after /coordinator became /coord. Links to elsewhere aren't ours to remove.
+# As after /coordinator became /coh. Links to elsewhere aren't ours to remove.
 a_link_to_a_skill_that_is_gone_is_removed() {
   local skills="$HOME/.claude/skills"
   mkdir -p "$skills/herdr"; echo skill >"$skills/herdr/SKILL.md"
@@ -71,7 +73,7 @@ a_link_to_a_skill_that_is_gone_is_removed() {
   passes "$root/install.sh"
   [[ ! -L $skills/coordinator ]] || fail "the old link is still there"
   [[ -L $skills/theirs ]] || fail "it removed a link to elsewhere"
-  equals "$(readlink "$skills/coord")" "$root/skills/coord"
+  equals "$(readlink "$skills/coh")" "$root/skills/coh"
 }
 
 # In double quotes, a description is YAML when it's a JSON string: no YAML parser needed.
@@ -80,6 +82,23 @@ every_skills_description_is_whole() {
   for file in "$root"/skills/*/SKILL.md; do
     line=$(sed -n 's/^description: //p' "$file")
     jq -e 'type == "string"' <<<"$line" >/dev/null 2>&1 || fail "$file: its description breaks off, or isn't in double quotes"
+  done
+}
+
+# /coh is the user's alone. The rest is the agents', and stays out of the / menu. Claude must be
+# able to invoke those: the coordinator starts leads and changes settings on its own.
+only_coh_is_in_the_menu() {
+  local file name
+  for file in "$root"/skills/coh*/SKILL.md; do
+    name=$(basename "$(dirname "$file")")
+    grep -qx "name: $name" "$file" || fail "$name has another name inside"
+    if [[ $name == coh ]]; then
+      grep -qx 'disable-model-invocation: true' "$file" || fail "Claude could start /coh"
+      ! grep -q '^user-invocable:' "$file" || fail "/coh isn't in the menu"
+    else
+      grep -qx 'user-invocable: false' "$file" || fail "$name is in the menu"
+      ! grep -q '^disable-model-invocation:' "$file" || fail "agents can't use $name"
+    fi
   done
 }
 
@@ -96,11 +115,105 @@ GH
   lacks "gh stack isn't installed"
 }
 
+# copy <folder>: this checkout there, as a clone would be.
+copy() { mkdir -p "$1"; (cd "$root" && git ls-files -z --cached --others --exclude-standard | xargs -0 tar cf - 2>/dev/null) | tar xf - -C "$1"; }
+# herdr_coord_installed <clone>: HOME as the last install.sh of herdr-coord left it.
+herdr_coord_installed() {
+  rm -rf "$HOME"; mkdir -p "$HOME/.local/bin" "$HOME/.claude/skills/herdr" "$HOME/.claude/herdr-coord/projects" "$HOME/.claude/herdr-coord/state"
+  echo skill >"$HOME/.claude/skills/herdr/SKILL.md"
+  ln -s "$1/bin/coordinator" "$HOME/.local/bin/coordinator"
+  ln -s "$1/roles/coordinator.md" "$HOME/.claude/herdr-coord/coordinator.md"
+  ln -s "$1/dashboard" "$HOME/.claude/herdr-coord/dashboard"
+  local skill
+  for skill in cleanup coord coord-settings kickoff review watch; do ln -s "$1/skills/$skill" "$HOME/.claude/skills/$skill"; done
+  printf '# app\n\n- Merge: me\n' >"$HOME/.claude/herdr-coord/projects/app.md"
+  echo '{"at": 1}' >"$HOME/.claude/herdr-coord/state/limits.json"
+}
+# settings_are_there <path of settings.sh>...: each reads the project's settings.
+settings_are_there() { local s; for s in "$@"; do equals "$("$s" --project app get Merge)" me; done; }
+
+an_install_of_herdr_coord_is_upgraded() {
+  local clone name file skills="$HOME/.claude/skills"
+  for name in herdr-coord co-herdr; do
+    clone="$T/$name"; copy "$clone"; herdr_coord_installed "$clone"
+    dry_run
+    has "would move $HOME/.claude/herdr-coord to $HOME/.claude/co-herdr"
+    passes "$clone/install.sh"
+    # The new names.
+    equals "$(readlink "$HOME/.local/bin/coh")" "$clone/bin/coh"
+    local skill
+    for skill in coh coh-settings coh-kickoff coh-watch coh-review coh-cleanup; do equals "$(readlink "$skills/$skill")" "$clone/skills/$skill"; done
+    equals "$(cat "$HOME/.claude/co-herdr/state/limits.json")" '{"at": 1}'
+    settings_are_there "$skills/coh-settings/settings.sh" "$skills/coord-settings/settings.sh"
+    # The old ones, as sessions that still run use them.
+    [[ -L $HOME/.claude/herdr-coord && $HOME/.claude/herdr-coord -ef $HOME/.claude/co-herdr ]] || fail "the old folder leads nowhere"
+    [[ -r $HOME/.claude/herdr-coord/coordinator.md && -x $HOME/.claude/herdr-coord/dashboard/status-line.sh ]] || fail "the role or the status line is gone"
+    for file in kickoff/lead.md kickoff/brief.md kickoff/helper-brief.md review/SKILL.md; do [[ -r $skills/$file ]] || fail "$file is gone"; done
+    for file in kickoff/start-lead.sh kickoff/start-worker.sh kickoff/start-helper.sh cleanup/sweep.sh cleanup/sweep-loop.sh \
+      watch/wait-agent.sh watch/wait-worker.sh watch/watch-ci.sh watch/answer.sh watch/may-merge.sh watch/quiet.sh; do
+      [[ -x $skills/$file ]] || fail "$file is gone"
+    done
+    exits 2 "$skills/watch/wait-worker.sh"; has "usage: wait-agent.sh"
+    exits 2 "$HOME/.local/bin/coordinator" layout nonsense
+    has "usage: coh"
+    exits 1 "$skills/coord/start.sh" nonsense
+    has "type /coh"
+    lacks_kept
+    # And once more changes nothing.
+    local before; before=$(snapshot)
+    passes "$clone/install.sh"
+    lacks "linked "; lacks "moved "; lacks "both "
+    equals "$(snapshot)" "$before"
+  done
+}
+lacks_kept() { local kept; kept=$(find "$HOME" -name '*.before-*'); [[ -z $kept ]] || fail "it took its own links for someone else's: $kept"; }
+
+# A git pull brings the new scripts at once, through the links.
+between_the_pull_and_the_install_the_old_folder_counts() {
+  local clone="$T/herdr-coord" old="$HOME/.claude/herdr-coord"
+  copy "$clone"; herdr_coord_installed "$clone"
+  settings_are_there "$HOME/.claude/skills/coord-settings/settings.sh"
+  passes "$HOME/.claude/skills/coord-settings/settings.sh" --project app set Review none
+  has_line "$old/projects/app.md" "- Review: none"
+  # shellcheck disable=SC2088  # it prints a ~, for the shell Claude Code runs it in
+  equals "$("$old/dashboard/status-line.sh" --settings "$T" | jq -r .statusLine.command)" "~/.claude/herdr-coord/dashboard/status-line.sh"
+  local limits='{"rate_limits": {"five_hour": {"used_percentage": 5, "resets_at": 9999999999}}}'
+  "$old/dashboard/status-line.sh" <<<"$limits" || fail "the status line failed"
+  grep -q 9999999999 "$old/state/limits.json" || fail "the limits went elsewhere"
+  passes "$HOME/.local/bin/coordinator" usage --once
+  has "5%"
+  [[ ! -e $HOME/.claude/co-herdr ]] || fail "it started a second folder"
+}
+has_line() { grep -qxF -- "$2" "$1" || fail "$1 lacks: $2"; }
+
+two_folders_with_settings_are_left_for_the_user() {
+  herdr_coord_installed "$root"
+  mkdir -p "$HOME/.claude/co-herdr/projects"; echo new >"$HOME/.claude/co-herdr/projects/app.md"
+  passes "$root/install.sh"
+  has "note     both $HOME/.claude/herdr-coord and $HOME/.claude/co-herdr exist"
+  equals "$(cat "$HOME/.claude/co-herdr/projects/app.md")" new
+  has_line "$HOME/.claude/herdr-coord/projects/app.md" "- Merge: me"
+}
+
+a_renamed_clone_takes_its_links_along() {
+  copy "$T/herdr-coord"; herdr_coord_installed "$T/herdr-coord"
+  mv "$T/herdr-coord" "$T/co-herdr"
+  passes "$T/co-herdr/install.sh"
+  equals "$(readlink "$HOME/.claude/skills/coh-watch")" "$T/co-herdr/skills/coh-watch"
+  equals "$(readlink "$HOME/.claude/co-herdr/dashboard")" "$T/co-herdr/dashboard"
+  lacks_kept
+}
+
 check an_empty_home_is_reported_and_left_empty
 check files_in_the_way_are_reported_and_left_alone
 check links_already_there_are_ok
 check remote_control_for_every_session_is_pointed_out
 check a_link_to_a_skill_that_is_gone_is_removed
 check every_skills_description_is_whole
+check an_install_of_herdr_coord_is_upgraded
+check between_the_pull_and_the_install_the_old_folder_counts
+check two_folders_with_settings_are_left_for_the_user
+check a_renamed_clone_takes_its_links_along
+check only_coh_is_in_the_menu
 check gh_stack_is_found_in_a_long_list
 finish

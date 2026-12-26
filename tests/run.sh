@@ -18,7 +18,7 @@ lint() {
     echo "FAIL  shellcheck: not installed (brew install shellcheck, or apt install shellcheck)"
     return 1
   fi
-  for script in bin/coordinator bin/*.sh install.sh dashboard/*.sh skills/*/*.sh tests/*.sh tests/fakes/*; do
+  for script in bin/coh bin/*.sh install.sh dashboard/*.sh skills/co*/*.sh tests/*.sh tests/fakes/*; do
     args=(-x)
     # Functions run by name, through `check` or `start`: ShellCheck can't see that.
     [[ $script == tests/*.sh ]] && args+=("--exclude=SC2317,SC2329")

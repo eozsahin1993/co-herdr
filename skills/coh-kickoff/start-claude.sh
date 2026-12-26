@@ -13,6 +13,8 @@ die() { echo "$(basename "$0" .sh): $*" >&2; exit 1; }
 # Compacting early is for the coordinator that runs this, not for whom it starts.
 unset CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS CLAUDE_CODE_AUTO_COMPACT_WINDOW
 
+# shellcheck source=bin/installed.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/installed.sh"
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 repo=$(basename "$(dirname "$common")")
 # shellcheck disable=SC2034  # for the scripts that source this
@@ -21,8 +23,7 @@ here=$(git rev-parse --show-toplevel)
 # setting <key>: its value in the project's settings, or nothing. If they can't be
 # read, the script ends: a limit or a permission mode must not be skipped silently.
 setting() {
-  local settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
-  if [[ -x $settings_sh ]]; then "$settings_sh" --project "$repo" get "$1" || die "can't read $1 in the settings of $repo"; fi
+  "$settings_sh" --project "$repo" get "$1" || die "can't read $1 in the settings of $repo"
 }
 
 # topics [<path>]: the herdr workspaces of this repo's topics, as a JSON list of
@@ -43,7 +44,7 @@ check_limit() {
   [[ $max =~ ^[0-9]+$ && $max -gt 0 ]] || return 0
   busy=$(herdr agent list | jq --argjson ours "$1" '
     [.result.agents[] | select((.workspace_id as $w | $ours | index($w)) and (.agent_status == "working" or .agent_status == "blocked"))] | length')
-  (( busy < max )) || die "$busy leads and workers are already busy, and the project allows $max at once (Workers: $max). Start this one when one finishes, or raise it with coord-settings"
+  (( busy < max )) || die "$busy leads and workers are already busy, and the project allows $max at once (Workers: $max). Start this one when one finishes, or raise it with coh-settings"
 }
 
 # choose_model <model>: sets $model to that, else to the project's `Worker model:`,
@@ -65,7 +66,7 @@ choose_model() {
 # The settings are for that session only, and go into one --settings, with a status
 # line that saves the plan limits for the usage pane beside the coordinator.
 start_claude() {
-  local name=$1 pane=$2 settings status_line="" status_line_sh="$HOME/.claude/herdr-coord/dashboard/status-line.sh"
+  local name=$1 pane=$2 settings status_line="" status_line_sh="$data/dashboard/status-line.sh"
   shift 2
   mode=$(setting Permissions)
   mode=${mode:-auto}

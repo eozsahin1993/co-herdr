@@ -1,75 +1,11 @@
 ---
 name: coord-settings
-description: "Show and change how the coordinator works in this project: how much review, who merges, single or stacked pull requests, which model leads and workers use, when it compacts, and the user's own lines. Also keeps the 'Next up' list of ideas and open questions. Use when the user types /coord-settings, or asks to see or change the coordinator's settings or what's next up."
+description: "Old name of the coh-settings skill: use that one."
 ---
 
-# Coordinator settings
+Use the coh-settings skill instead, for what was asked here: "$ARGUMENTS". If the user typed
+`/coord-settings`, add that it is now `/coh settings`.
 
-Each project's settings are one short file,
-`~/.claude/herdr-coord/projects/<project>.md`, with one line per setting. The
-coordinator reads it at each start and before each review, merge or split.
-`settings.sh` in this skill's folder reads and writes it. Run it from inside
-the project.
-
-## Show them
-
-```bash
-<skill dir>/settings.sh show
-```
-
-Show the user a short table: each setting, its value, and the default. List
-any line of their own below it.
-
-| Setting | Values | Default |
-|---|---|---|
-| Review | `skim`: a fresh reviewer, major problems only · `thorough`: a full code review · `none`: the user reviews | `skim` |
-| Merge | `you`: the user merges · `me`: the coordinator merges once review and CI pass | `you` |
-| PRs | `single`: one per task · `stacked`: small ones, each built on the last; a GitHub stack where the repo allows it | `single` |
-| Permissions | `auto`: ordinary steps run, risky ones are checked · `manual`: a human approves each step · `acceptEdits`: file edits run, commands ask. For the coordinator, the leads and their workers; counts from their next start | `auto` |
-| Workers | how many leads and their workers together, despite the name, may be busy at once (working or blocked); more are queued. Speed against tokens: lower it near a usage limit | none |
-| Worker model | `auto`: the coordinator picks for each topic, Sonnet for clear, mechanical work and Opus for the rest · or one model for every lead and worker: `sonnet`, `opus`, or a full model id. An alias stays current; an id doesn't. For leads too, despite the name. Counts for those started from then on | not set: Claude Code's default |
-| Compact at | the size, in tokens, that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more, such as `200k`. It starts a little before that size. Lower costs fewer tokens; higher remembers more. Only for the coordinator, never the leads, their workers or the general session. Counts from its next start | `100k` |
-
-## Change them
-
-- **A specific change** ("stack my PRs here", "you can merge"): make that one
-  change and confirm it in a sentence. Don't ask about the rest.
-- **"Show my settings", or `/coord-settings` with nothing else:** show them,
-  then ask with the AskUserQuestion tool. Ask one question per setting, with
-  the current value first and marked "(current)". Change only what they
-  picked differently. Their own lines (a setup command, a rule) come
-  in through "Other".
-
-```bash
-<skill dir>/settings.sh set Review thorough        # replaces the old line
-<skill dir>/settings.sh add 'Setup: npm ci'        # a line of the user's own
-<skill dir>/settings.sh remove Merge               # back to the default
-```
-
-Then say in one sentence what changed. It counts from the coordinator's next
-decision, with no restart needed; `Permissions` waits for the next start
-of the coordinator, or of each lead or worker, `Compact at` for the next start of the
-coordinator, and `Worker model` for the next lead or worker.
-
-The same settings can be given when the user starts a coordinator in a terminal:
-`coordinator <name> [dir] --review … --merge … --prs … --permissions … --workers … --worker-model … --compact-at …`.
-
-## Next up
-
-Ideas and open questions that have no topic yet, in the same file, so they outlive
-the chat. One short line each:
-
-```bash
-<skill dir>/settings.sh next                       # the list, numbered
-<skill dir>/settings.sh next add 'Dark mode: wait for the new icons?'
-<skill dir>/settings.sh next remove 2              # started, answered or dropped
-```
-
-The numbers move up after each removal, so list again before the next one.
-
-What the user still has to do after a merge goes here too, starting with `After merge:`.
-The report for the chat (`coordinator report --chat`) lists those apart, as theirs:
-
-```bash
-<skill dir>/settings.sh next add 'After merge: in a terminal, git pull in ~/code/app and run ./install.sh (#42)'
-```
+If there is no coh-settings skill yet, this clone was updated but not installed again. Then run
+`settings.sh` in this skill's folder yourself (`show`, `set <Key> <value>`, `next`), and tell the
+user to run co-herdr's `install.sh` in a terminal.

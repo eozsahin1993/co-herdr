@@ -34,7 +34,7 @@ setup() {
   export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
   mkdir -p "$HOME/.claude/skills" "$FAKE" "$T/code"
   : >"$FAKE/calls"
-  ln -s "$root/skills/coord-settings" "$HOME/.claude/skills/coord-settings"
+  ln -s "$root/skills/coh-settings" "$HOME/.claude/skills/coh-settings"
   # A clone called "app", with a bare repo as its origin.
   repo="$T/code/app"
   git init -q --bare "$T/origin.git"

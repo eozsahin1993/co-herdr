@@ -25,7 +25,11 @@ import time
 import unicodedata
 
 HOME = os.path.expanduser('~')
-STATE = os.path.join(HOME, '.claude/herdr-coord/state')
+# As in bin/installed.sh: the old folder counts until install.sh has moved it.
+DATA = os.path.join(HOME, '.claude/co-herdr')
+if not os.path.exists(DATA) and os.path.isdir(os.path.join(HOME, '.claude/herdr-coord')):
+    DATA = os.path.join(HOME, '.claude/herdr-coord')
+STATE = os.path.join(DATA, 'state')
 LOGS = os.path.join(HOME, '.claude/projects')
 
 WHITE = (255, 255, 255)
@@ -195,7 +199,7 @@ STAGES = ('work', 'PR', 'CI', 'review', 'merged')
 FINISHED, NOW, LATER, BAD, UNKNOWN = 2, 1, 0, -1, None
 CI = {FINISHED: 'CI passed', NOW: 'CI running', LATER: 'no CI yet', BAD: 'CI failed', UNKNOWN: "CI can't be read"}
 REVIEW = {FINISHED: ', approved', BAD: ', changes requested'}
-SETTINGS = os.path.join(HOME, '.claude/skills/coord-settings/settings.sh')
+SETTINGS = os.path.join(os.path.dirname(os.path.realpath(__file__)), '../skills/coh-settings/settings.sh')
 AFTER = 'After merge:'  # how an item on "Next up" starts that the user has to do after a merge
 DOT = {FINISHED: '●', NOW: '◉', LATER: '○', BAD: '✗', UNKNOWN: '?'}
 
@@ -267,7 +271,7 @@ class Report:
         self.herdr_ok = True
 
     def ours(self, space):
-        """The filter of the watch skill's quiet.sh: this repo's worktrees, but not the coordinators' or general's."""
+        """The filter of the coh-watch skill's quiet.sh: this repo's worktrees, but not the coordinators' or general's."""
         tree, label = space.get('worktree') or {}, space.get('label') or ''
         return (tree.get('is_linked_worktree') is True and tree.get('repo_key') == self.common
                 and not label.endswith('-coord') and label not in ('coordinator', 'general'))
@@ -507,6 +511,7 @@ class Sidebar:
     def tell(self, place, line):
         """One request over herdr's socket: a new process each time would be too much, five times a
         second. Returns herdr's error code, if any."""
+        # The source keeps the project's old name: herdr would show the stage of one from before twice.
         ask = {'id': 'stage', 'method': 'workspace.report_metadata', 'params': {
             'workspace_id': place, 'source': 'herdr-coord', 'tokens': {'stage': line}, 'ttl_ms': self.KEEP * 1000}}
         with socket.socket(socket.AF_UNIX) as herdr:

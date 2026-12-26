@@ -27,7 +27,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# shellcheck source=skills/kickoff/start-claude.sh
+# shellcheck source=skills/coh-kickoff/start-claude.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/start-claude.sh"
 
 [[ $branch =~ ^[a-z]+/[a-z0-9][a-z0-9._-]*$ ]] || die "branch must look like <type>/<slug>, e.g. fix/login-timeout"
@@ -70,7 +70,7 @@ pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herd
 
 if [[ -n $setup ]]; then
   # An install can print thousands of lines: they go to a file, not to the chat.
-  log="$HOME/.claude/herdr-coord/state/$repo.$name.setup.log"
+  log="$data/state/$repo.$name.setup.log"
   mkdir -p "$(dirname "$log")"
   (cd "$path" && bash -c "$setup") >"$log" 2>&1 \
     || { tail -n 15 "$log" >&2; die "the setup failed in $path; the worktree is there, without a lead. All it printed: $log"; }

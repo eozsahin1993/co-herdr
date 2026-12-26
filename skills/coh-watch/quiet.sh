@@ -10,7 +10,7 @@
 #
 #   quiet.sh
 set -euo pipefail
-# shellcheck source=skills/watch/background-job.sh
+# shellcheck source=skills/coh-watch/background-job.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/background-job.sh"
 
 [[ $# -eq 0 ]] || { echo "usage: quiet.sh" >&2; exit 2; }

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# skills/watch/may-merge.sh
+# skills/coh-watch/may-merge.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-may_merge="$root/skills/watch/may-merge.sh"
+may_merge="$root/skills/coh-watch/may-merge.sh"
 # run_of <workflow> <status> <conclusion> <id>: a CI run.
 run_of() {
   jq -nc --arg w "$1" --arg s "$2" --arg c "$3" --argjson id "$4" \
@@ -12,7 +12,7 @@ run_of() {
 }
 # ready: a topic with nothing in the way. Its commit is in $head.
 ready() {
-  "$root/skills/coord-settings/settings.sh" set Merge me >/dev/null
+  "$root/skills/coh-settings/settings.sh" set Merge me >/dev/null
   worktree feat/x; commit "$path"; head=$(git rev-parse feat/x)
   pull open feat/x 7 "$head"; run_of checks completed success 1
 }
@@ -46,7 +46,7 @@ no_unless_every_workflow_is_green() {
 no_when_github_cant_say() { ready; touch "$FAKE/gh-down"; refused "can't read the pull requests"; }
 
 leaves_to_the_coordinator_what_only_it_knows() {
-  ready; rm "$FAKE/runs"; "$root/skills/coord-settings/settings.sh" remove Merge >/dev/null
+  ready; rm "$FAKE/runs"; "$root/skills/coh-settings/settings.sh" remove Merge >/dev/null
   passes "$may_merge" feat/x "$head"
   has "if   the user told you to merge this one"; has "if   the repo has no CI for this change"
 }

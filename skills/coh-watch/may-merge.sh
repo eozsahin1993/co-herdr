@@ -15,7 +15,7 @@ set -euo pipefail
 branch=$1
 die() { echo "no   $*"; exit 1; }
 checked=$(git rev-parse --verify --quiet "$2^{commit}") || die "$2 is no commit here: fetch, and check the branch again"
-settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coord-settings/settings.sh"
+settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-settings/settings.sh"
 
 may=true
 no() { echo "no   $*"; may=false; }

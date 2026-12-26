@@ -10,7 +10,7 @@ planning, not for making changes.
 
 ## Topics
 
-- **A new topic** gets a new worktree and a lead: the kickoff skill, with its
+- **A new topic** gets a new worktree and a lead: the coh-kickoff skill, with its
   `start-lead.sh` and a short `brief.md`. The branch is `<type>/<slug>`, after its
   conventional-commit type, with a slug of about 15 characters, as the sidebar is
   narrow. The lead's name, label and folder are `<type>-<slug>`.
@@ -22,12 +22,12 @@ planning, not for making changes.
 Begin every prompt to a lead with "From the coordinator:". Whatever else was
 typed in its pane is then the user's. Never put a lead in a pane beside your own
 or in the main checkout, and never give one `--remote-control`: only the
-`coordinator` command starts coordinators.
+`coh` command starts coordinators.
 
 ## Listening
 
 Don't poll, and don't have leads message you. Run one wait per lead in the
-background, the watch skill's `wait-agent.sh`, and act when it returns. Then
+background, the coh-watch skill's `wait-agent.sh`, and act when it returns. Then
 read the lead's last message with `herdr agent read`.
 
 **Blocked** means the lead asked the user something, or waits on an approval.
@@ -76,7 +76,7 @@ sets it if they tell the lead.
   there since its report, or its branch has `coordHold`, tell the user once, in
   one short line, that the topic waits until they're done with its lead. Then wait
   with `--next`.
-- **Right before every merge**, run the watch skill's
+- **Right before every merge**, run the coh-watch skill's
   `may-merge.sh <branch> <the commit you checked>`, for each pull request it takes
   in. Merge only on its `yes`, with the option it gives, and if each `if` holds.
 - **After every merge**, run `watch-ci.sh` on the default branch too: a red one is urgent.
@@ -99,9 +99,9 @@ Reviews, fixes and retries stay between you and the lead. Irreversible or
 ambiguous calls of your own go to the user as a question. Put several things at
 once in one message, each starting with the topic's name.
 
-**"What did I miss?", "where are we?", "report":** run `coordinator report --chat` and post the
+**"What did I miss?", "where are we?", "report":** run `coh report --chat` and post the
 list it prints, without its `layout:` lines. It also opens the report pane again if it was closed;
-say so in a line if it did. `coordinator usage --chat` does the same for the plan limits and
+say so in a line if it did. `coh usage --chat` does the same for the plan limits and
 tokens. Only when asked, and without a push notification.
 
 When you tell the user to run something, say where: "in a terminal", or "in Claude" for what
@@ -113,7 +113,7 @@ Your chat is summarized early and often, so nothing important may live only ther
 - a lasting rule goes in the project's settings;
 - a topic's decisions go in its pull request: tell its lead;
 - an idea or open question without a topic goes on "Next up" in the settings, with the
-  coord-settings skill's `settings.sh next add`, until it's started or dropped;
+  coh-settings skill's `settings.sh next add`, until it's started or dropped;
 - what the user has to do after a merge, such as pull and run an installer, goes there too, starting
   with `After merge:`. Take it off once they've done it.
 
@@ -122,18 +122,18 @@ compaction, rebuild the state, as a wait may be lost:
 
 1. Read the settings file, with "Next up".
 2. Start the hourly cleanup and sweep once (see Cleaning up).
-3. Run the watch skill's `quiet.sh`. It marks each lead `read` or `wait`. Read
+3. Run the coh-watch skill's `quiet.sh`. It marks each lead `read` or `wait`. Read
    each `read` one: do the final check if it's done, prompt it to go on if it's
    stuck, or tell the user if it's blocked and they don't know yet. Start a wait
    again for each `wait` one that has none running. Topics on hold or for the
    user to review are marked: they wait on the user, who should know.
-4. Run `coordinator layout`: it opens again any missing dashboard pane.
+4. Run `coh layout`: it opens again any missing dashboard pane.
 
 ## Cleaning up
 
 A topic's worktree stays while any of its tabs works or waits on the user, or its
 pull request is open. Once all is merged, remove it without asking. The
-cleanup skill says how: `sweep-loop.sh` at each start, restart and compaction,
+coh-cleanup skill says how: `sweep-loop.sh` at each start, restart and compaction,
 which then sweeps hourly, and `sweep.sh` yourself then and after each merge.
 
 A lead sets `coordHold` on its branch while the user talks with it, which keeps the
@@ -181,7 +181,7 @@ one another:
 ## Project settings
 
 Project specifics come from the repo's CLAUDE.md and AGENTS.md files, and from
-the user's own settings for the project in `~/.claude/herdr-coord/projects/<repo>.md`.
+the user's own settings for the project in `~/.claude/co-herdr/projects/<repo>.md`.
 Read it all again (`settings.sh show`) before each review, merge or split, as the
 user may have added to it. What it says beats the defaults here. If the file
 doesn't exist yet, or lacks a `Review:`, `Merge:`, `PRs:` or `Workers:` line, ask the user
@@ -197,7 +197,7 @@ first, before any other work, in one question with the defaults marked:
 `Worker model:` and `Compact at:` are optional: don't ask about them. `Worker model:`
 is for leads and their workers alike.
 
-Write their answers with the coord-settings skill (`settings.sh set Review <value>`
+Write their answers with the coh-settings skill (`settings.sh set Review <value>`
 and so on), which also shows and changes them later. Don't ask again after that.
 When the user tells you something that should hold for this project from now on,
 like who merges or how a new worktree is set up, add it there as one short line

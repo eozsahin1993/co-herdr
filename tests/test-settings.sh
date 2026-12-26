@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# skills/coord-settings/settings.sh
+# skills/coh-settings/settings.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-settings="$root/skills/coord-settings/settings.sh"
-file() { echo "$HOME/.claude/herdr-coord/projects/app.md"; }
+settings="$root/skills/coh-settings/settings.sh"
+file() { echo "$HOME/.claude/co-herdr/projects/app.md"; }
 lines() { grep '^- ' "$(file)"; }
 
 set_then_get() {

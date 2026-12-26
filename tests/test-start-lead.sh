@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# skills/kickoff/start-lead.sh
+# skills/coh-kickoff/start-lead.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-start="$root/skills/kickoff/start-lead.sh"
-limit() { "$root/skills/coord-settings/settings.sh" set Workers "$1" >/dev/null; }
-worker_model() { "$root/skills/coord-settings/settings.sh" set "Worker model" "$1" >/dev/null; }
+start="$root/skills/coh-kickoff/start-lead.sh"
+limit() { "$root/skills/coh-settings/settings.sh" set Workers "$1" >/dev/null; }
+worker_model() { "$root/skills/coh-settings/settings.sh" set "Worker model" "$1" >/dev/null; }
 # busy_lead <n> <status>
 busy_lead() { workspace "w$1" "$T/worktrees/$1" "feat-$1"; agent "w$1" "feat-$1" "$2"; }
 nothing_started() { not_called "worktree create"; not_called "agent start"; }
@@ -76,7 +76,7 @@ a_lead_named_like_general_counts() {
 
 a_name_like_a_coordinators_is_refused() {
   local slug
-  for slug in fix/coord fix/herdr-coord; do
+  for slug in fix/coord fix/my-coord; do
     exits 1 "$start" "$slug"
     has "is a coordinator's"
   done
@@ -93,7 +93,7 @@ a_setup_that_works_prints_nothing() {
   passes "$start" fix/x --setup 'echo installing; echo a warning >&2'
   lacks installing
   lacks warning
-  [[ -z $(ls "$HOME/.claude/herdr-coord/state") ]] || fail "it left its output behind"
+  [[ -z $(ls "$HOME/.claude/co-herdr/state") ]] || fail "it left its output behind"
 }
 
 a_failed_setup_starts_no_lead() {
@@ -102,7 +102,7 @@ a_failed_setup_starts_no_lead() {
   exits 1 "$start" fix/y --setup 'seq 1000 1999; false'
   lacks 1900
   has 1999
-  equals "$(wc -l <"$HOME/.claude/herdr-coord/state/app.fix-y.setup.log" | tr -d ' ')" 1000
+  equals "$(wc -l <"$HOME/.claude/co-herdr/state/app.fix-y.setup.log" | tr -d ' ')" 1000
   not_called "agent start"
 }
 
@@ -115,7 +115,7 @@ base_picks_the_branch_to_start_from() {
 }
 
 leads_get_the_projects_permission_mode() {
-  "$root/skills/coord-settings/settings.sh" set Permissions manual >/dev/null
+  "$root/skills/coh-settings/settings.sh" set Permissions manual >/dev/null
   passes "$start" fix/x
   has "permissions manual"
   called "--permission-mode manual"
@@ -168,16 +168,16 @@ a_worker_model_of_several_words_is_refused() {
 leads_get_the_status_line_when_it_is_installed() {
   passes "$start" fix/x
   not_called "--settings"
-  mkdir -p "$HOME/.claude/herdr-coord"
-  ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashboard"
+  mkdir -p "$HOME/.claude/co-herdr"
+  ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
   passes "$start" fix/y
-  called '--permission-mode auto --settings {"statusLine":{"type":"command","command":"~/.claude/herdr-coord/dashboard/status-line.sh"}}'
+  called '--permission-mode auto --settings {"statusLine":{"type":"command","command":"~/.claude/co-herdr/dashboard/status-line.sh"}}'
 }
 
 settings_that_cant_be_read_stop_it() {
-  rm "$HOME/.claude/skills/coord-settings"; mkdir "$HOME/.claude/skills/coord-settings"
-  printf '#!/bin/sh\nexit 1\n' >"$HOME/.claude/skills/coord-settings/settings.sh"
-  chmod +x "$HOME/.claude/skills/coord-settings/settings.sh"
+  rm "$HOME/.claude/skills/coh-settings"; mkdir "$HOME/.claude/skills/coh-settings"
+  printf '#!/bin/sh\nexit 1\n' >"$HOME/.claude/skills/coh-settings/settings.sh"
+  chmod +x "$HOME/.claude/skills/coh-settings/settings.sh"
   exits 1 "$start" fix/x
   has "can't read Workers in the settings of app"
   nothing_started

@@ -3,7 +3,7 @@
 # The report sends the stages while it runs, and herdr shows them only with these lines.
 #
 #   sidebar.sh            shows what would be added, and changes nothing
-#   sidebar.sh --write    adds it, and keeps the old config as <name>.before-herdr-coord
+#   sidebar.sh --write    adds it, and keeps the old config as <name>.before-co-herdr
 #
 # A config with a [ui] or [ui.sidebar.spaces] table of its own is never changed: it
 # says what to add by hand.
@@ -23,7 +23,7 @@ config=${HERDR_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml}
 
 # dashboard.py writes the $stage these rules look at.
 lines=$(cat <<'TOML'
-# herdr-coord: each topic's stage, before its name. It shows while the coordinator's report runs.
+# co-herdr: each topic's stage, before its name. It shows while the coordinator's report runs.
 [ui.sidebar.spaces]
 rows = [
   ["state_icon", { token = "$stage", fg = "#6496ff", rules = [
@@ -80,12 +80,12 @@ fi
 
 if ! $write; then
   say "this would go at the end of $config:"
-  printf '\n%s\n\nNothing is changed yet. To add it, run in a terminal: coordinator sidebar --write\n' "$lines"
+  printf '\n%s\n\nNothing is changed yet. To add it, run in a terminal: coh sidebar --write\n' "$lines"
   exit 0
 fi
 mkdir -p "$(dirname "$config")"
 if [[ -e $config ]]; then
-  keep="$config.before-herdr-coord"
+  keep="$config.before-co-herdr"
   [[ ! -e $keep && ! -L $keep ]] || keep="$keep.$(date +%Y%m%d-%H%M%S)"  # never overwrite an earlier one
   cp -p "$config" "$keep"
   say "kept the old config as $keep"

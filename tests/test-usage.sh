@@ -10,8 +10,8 @@ usage() { COLUMNS=$1 LINES=$2 passes "$pane" usage --once ${3:+"$3"}; }
 
 # limits <minutes since> <rate_limits>
 limits() {
-  mkdir -p "$HOME/.claude/herdr-coord/state"
-  jq -nc --argjson ago "$1" --argjson limits "$2" '{at: (now - $ago * 60), rate_limits: $limits}' >"$HOME/.claude/herdr-coord/state/limits.json"
+  mkdir -p "$HOME/.claude/co-herdr/state"
+  jq -nc --argjson ago "$1" --argjson limits "$2" '{at: (now - $ago * 60), rate_limits: $limits}' >"$HOME/.claude/co-herdr/state/limits.json"
 }
 in_minutes() { echo $(( $(/bin/date +%s) + $1 * 60 + 30 )); }
 
@@ -189,7 +189,7 @@ the_chat_gets_the_same_as_a_list() {
   passes "$pane" usage --chat
   in_order "**Claude limits** · updated 4m ago" "- 5 hours: 42%, resets in 2h 10m" "- week: not reported by Claude Code" \
     "**Tokens today**" "- feat-x: 1.5M"
-  rm "$HOME/.claude/herdr-coord/state/limits.json"
+  rm "$HOME/.claude/co-herdr/state/limits.json"
   passes "$pane" usage --chat
   in_order "no numbers yet" "An API key has no plan limits"
   lacks "%"

@@ -1,0 +1,299 @@
+#!/usr/bin/env bash
+# Start a phone coordinator: a Claude session with Remote Control on and the
+# coordinator role from ~/.claude/co-herdr/coordinator.md. In a repo it gets its
+# own herdr worktree; with --no-repo it runs in the folder itself, in its own herdr
+# workspace, for a project with no code repository: none yet, or a folder whose git
+# is something else, like a notes vault's local backup.
+# Leads and their workers are started with plain `herdr agent start` and get no
+# Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
+set -euo pipefail
+
+usage() { echo "usage: coh init [dir] [--no-general] [settings...]  |  coh report|usage [--no-repo] [--once]  |  coh layout [terminal|report|usage]  |  coh resume [name] [--fresh]  |  coh sidebar [--write]  |  coh [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>]" >&2; exit 2; }
+die() { echo "coh: $*" >&2; exit 1; }
+
+# What a new session and `coh resume` have in common.
+self=$(readlink -f "$0" 2>/dev/null || echo "$0")
+# shellcheck source=bin/installed.sh
+source "$(dirname "$self")/installed.sh"
+prompt_file="$data/coordinator.md"
+dashboard="$data/dashboard"
+
+# in_order <workspace>: general, coordinator, topics, in herdr's sidebar. Never stops a start.
+in_order() { "$(dirname "$self")/../skills/coh-kickoff/order.sh" "$1" || true; }
+
+# name_tab <pane> <name>: names the tab of that pane, if it still has herdr's default
+# name, its number. One the user named stays. Never stops a start.
+name_tab() {
+  local tabs tab
+  tabs=$(herdr tab list 2>/dev/null) || return 0
+  tab=$(herdr pane list 2>/dev/null | jq -r --arg pane "$1" --argjson tabs "$tabs" '
+    (.result.panes[] | select(.pane_id == $pane) | .tab_id) as $id
+    | $tabs.result.tabs[] | select(.tab_id == $id and .label == (.number | tostring)) | .tab_id' 2>/dev/null) || return 0
+  [[ -n $tab ]] || return 0
+  herdr tab rename "$tab" "$2" >/dev/null 2>&1 || echo "coh: couldn't name the tab $2" >&2
+}
+
+# project_of <folder>: the project's name, for its settings.
+project_of() {
+  if $no_repo; then basename "$(cd "$1" && pwd)"
+  else basename "$(dirname "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)")"; fi
+}
+# mode_of <project>: the permission mode it asks for, auto by default. Leads and workers get the same.
+mode_of() {
+  local mode
+  mode=$([[ -x $settings_sh ]] && "$settings_sh" --project "$1" get Permissions || true)
+  echo "${mode:-auto}"
+}
+# tokens <size>: 150000 for 150000 or 150k. Fails under 100000, the lowest Claude Code takes.
+tokens() {
+  [[ $1 =~ ^([1-9][0-9]{0,8})([kK]?)$ ]] || return 1
+  local n=${BASH_REMATCH[1]}
+  [[ -z ${BASH_REMATCH[2]} ]] || n=$((n * 1000))
+  (( n >= 100000 )) && echo "$n"
+}
+# compact_of <project>: how large its coordinator's chat may get before Claude Code compacts it, in tokens.
+compact_of() {
+  local at
+  at=$([[ -x $settings_sh ]] && "$settings_sh" --project "$1" get "Compact at" || true)
+  tokens "${at:-100k}" && return
+  echo "coh: Compact at in the settings of $1 isn't a number of tokens of 100000 or more: $at. Using 100k" >&2
+  echo 100000
+}
+# base_of <folder>: the default branch.
+base_of() {
+  local base
+  base=$(git -C "$1" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)
+  base=${base#origin/}
+  echo "${base:-main}"
+}
+# What a coordinator goes without, as its context starts with all of it: tools and
+# subagents its role never uses, artifacts, and the descriptions of Claude Code's and
+# claude.ai's own skills. Those stay listed by name, so they still work when asked for.
+# deny takes a tool out completely, for the coordinator's subagents too.
+lighter='{
+  "enableArtifact": false,
+  "permissions": {"deny": ["Workflow", "ReportFindings", "ScheduleWakeup",
+    "Agent(claude-code-guide)", "Agent(statusline-setup)", "Agent(Plan)"]},
+  "skillOverrides": (["claude-api", "claude-approvals", "claude-in-chrome", "code-review", "dataviz",
+    "eval-builder", "fewer-permission-prompts", "init", "keybindings-help", "loop", "plugin-authoring",
+    "run", "schedule", "security-review", "ship-local", "simplify", "steward", "update-config", "workflow-authoring"]
+    + (["android-widget-builder", "built-in-browser", "chrome-browser", "computer-use", "deep-research",
+    "docs", "docx", "google-workspace", "import-memory", "iphone-widget-builder", "morning", "pdf", "pptx",
+    "skill-creator", "xlsx"] | map("anthropic-skills:" + .)) | map({(.): "name-only"}) | add)
+}'
+# coordinator_options <name> <folder> <permission mode> <compact at>: how its Claude is started, in $claude_args.
+coordinator_options() {
+  # For this session only, in one --settings: what it goes without, when to compact, also while idle, and a status
+  # line that saves the plan limits, which Claude Code gives to nothing else. Only the
+  # coordinator compacts early: leads, workers and general keep the user's own settings.
+  local status_line='{}'
+  if [[ -x $dashboard/status-line.sh ]]; then status_line=$("$dashboard/status-line.sh" --settings "$2") || status_line='{}'; fi
+  claude_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt-file "$prompt_file"
+    --settings "$(jq -c --argjson at "$4" \
+      ". + $lighter"' + {autoCompactWindow: $at, env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: ($at | tostring)}}' <<<"$status_line")")
+}
+# general_options <name> <its coordinator's name> <permission mode> [<default branch, in a repo>]: the same for a general session.
+general_options() {
+  local update=""
+  [[ -z ${4:-} ]] || update=" You run in your own worktree, which falls behind: before you answer about the code, bring it up to date by running: git fetch -q && git merge --ff-only origin/$4."
+  claude_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt
+    "You are the general session for $2, for the user's questions and research from the phone: about the project or not. Answer and look things up yourself.$update Don't change the project's files: anything to build or fix goes to the coordinator, the Claude session named $2, which you reach with ListAgents and SendMessage. Keep replies short.")
+}
+first_prompt="You have just been started, and the user hasn't written yet. Do now what your role says to do at each start: read the project's settings and ask the user for any that are missing, and if this is a repo, start the hourly cleanup, sweep once, and check on any leads already there. Then wait for the user."
+# send_prompt <agent> <prompt>
+send_prompt() {
+  herdr agent prompt "$1" "$2" --wait --until working --until blocked --timeout 15000 >/dev/null \
+    || echo "coh: $1 is up, but its first prompt may not have gone through: if it sits idle, write to it to get it started; check it in a terminal with: herdr agent read $1" >&2
+}
+
+no_repo=false review="" merge="" prs="" permissions="" workers="" worker_model="" compact_at="" general=false no_general=false args=()
+# `coh init [dir]` sets a project up in one go: the repo opened in herdr,
+# its coordinator, named after it, and a general session beside it, like a
+# chat app's #general: a second phone session for questions and research that
+# aren't coordinator work, in a worktree of its own. --no-general leaves that
+# one out.
+# `coh report` and `coh usage` show that screen of the dashboard, live, in this
+# terminal. With --chat, for Claude, they open its pane and print a list: see dashboard/show.sh.
+# shellcheck source=dashboard/workspace.sh
+source "$(dirname "$self")/../dashboard/workspace.sh"
+if is_tile "${1:-}"; then
+  [[ -x $dashboard/show.sh ]] || die "the dashboard isn't installed: in a terminal, run co-herdr's install.sh again"
+  exec "$dashboard/show.sh" "$@"
+fi
+# A natural guess, as /coh terminal exists: it must not start a coordinator of that name.
+[[ ${1:-} != terminal ]] || die "the dashboard's terminal is a plain shell. To open it again if it was closed, run in a terminal: coh layout terminal"
+# These two are for Claude, too.
+[[ ${1:-} != settings ]] || die "to see and change the project's settings, type /coh settings in Claude"
+[[ ${1:-} != kickoff ]] || die "to start a lead for a topic, type /coh kickoff <topic> in Claude, in the coordinator's session"
+# `coh layout`, from a coordinator's workspace, opens again what is missing
+# of the panes beside it, or only the one named.
+if [[ ${1:-} == layout ]]; then
+  [[ $# -eq 1 || ( $# -eq 2 ) ]] || usage
+  [[ $# -eq 1 ]] || is_beside_it "$2" || usage
+  [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
+  open="$dashboard/open.sh"
+  [[ -x $open ]] || die "the dashboard isn't installed: in a terminal, run co-herdr's install.sh again"
+  exec "$open" ${2:+--only "$2"}
+fi
+# `coh resume` brings coordinators and general sessions back after a restart of herdr.
+if [[ ${1:-} == resume ]]; then
+  shift
+  # shellcheck source=bin/resume.sh
+  source "$(dirname "$self")/resume.sh"
+  resume "$@"
+  exit
+fi
+# `coh sidebar` shows what herdr's config needs for the topics' stages in its sidebar.
+if [[ ${1:-} == sidebar ]]; then
+  sidebar="$dashboard/sidebar.sh"
+  [[ -x $sidebar ]] || die "the dashboard isn't installed: in a terminal, run co-herdr's install.sh again"
+  exec "$sidebar" "${@:2}"
+fi
+init=false
+if [[ ${1:-} == init ]]; then init=true; shift; fi
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --no-repo) no_repo=true; shift ;;
+    --review) review=${2:-}; shift 2 || usage ;;
+    --merge) merge=${2:-}; shift 2 || usage ;;
+    --prs) prs=${2:-}; shift 2 || usage ;;
+    --permissions) permissions=${2:-}; shift 2 || usage ;;
+    --workers) workers=${2:-}; shift 2 || usage ;;
+    --worker-model) worker_model=${2:-}; shift 2 || usage ;;
+    --compact-at) compact_at=${2:-}; shift 2 || usage ;;
+    --general) general=true; shift ;;
+    --no-general) general=false; no_general=true; shift ;;
+    -*) usage ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+if $init; then
+  [[ ${#args[@]} -le 1 ]] || usage
+  dir=$(cd "${args[0]:-$PWD}" && pwd)
+  if common=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+    dir=$(dirname "$common")
+  else
+    no_repo=true
+  fi
+  # The project's folder name, as a herdr name: lower case, other characters as -,
+  # and short enough that <name>-general fits herdr's 32 characters.
+  name=$(basename "$dir" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]/-/g; s/^[^a-z]*//' | cut -c1-24)
+else
+  [[ ${#args[@]} -ge 1 && ${#args[@]} -le 2 ]] || usage
+  name=${args[0]}
+  dir=${args[1]:-$PWD}
+fi
+$init && ! $no_general && general=true
+$general && ! $init && die "--general goes with init"
+[[ -z $review || $review =~ ^(none|skim|thorough)$ ]] || die "--review is none, skim or thorough"
+[[ -z $merge || $merge =~ ^(you|me)$ ]] || die "--merge is you (you merge) or me (the coordinator merges)"
+[[ -z $prs || $prs =~ ^(single|stacked)$ ]] || die "--prs is single (one per task) or stacked (small ones, each on the last)"
+[[ -z $permissions || $permissions =~ ^(auto|manual|acceptEdits)$ ]] || die "--permissions is auto, manual or acceptEdits; skipping the checks is left out on purpose"
+[[ -z $workers || $workers =~ ^([1-9][0-9]*|none)$ ]] || die "--workers is how many leads and their workers may be busy at once: a number, 1 or more, or none for no limit"
+[[ -z $worker_model || $worker_model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "--worker-model is auto (the coordinator picks per task) or one model for every lead and worker, such as sonnet or opus"
+[[ -z $compact_at ]] || tokens "$compact_at" >/dev/null || die "--compact-at is a number of tokens, 100000 or more, such as 100k or 200k"
+
+[[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
+[[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "name must match [a-z][a-z0-9_-]{0,31}"
+# In herdr its branch and agent are <name>-coord, so it stands out from the
+# leads. On the phone it is <name>. The workspace label is <name>-coord too,
+# except after init in a repo: there herdr groups the workspaces under the
+# project, so plain "coordinator" and "general" are clear.
+if $init; then coord=$name-coord; else coord=${name%-coord}-coord; fi
+[[ ${#coord} -le 32 ]] || die "$coord is too long for a herdr name (32 characters at most)"
+[[ -r $prompt_file ]] || die "missing $prompt_file"
+[[ -d $dir ]] || die "$dir is not a directory"
+if herdr agent get "$coord" >/dev/null 2>&1; then
+  die "a live herdr agent is already named $coord"
+fi
+label=$coord gname=$name-general glabel=$name-general
+if $init && ! $no_repo; then label=coordinator glabel=general; fi
+# Checked before anything is created, so init doesn't stop with half of it up.
+if $general && herdr agent get "$gname" >/dev/null 2>&1; then
+  die "a live herdr agent is already named $gname (--no-general starts just the coordinator)"
+fi
+
+if $no_repo; then
+  created=$(herdr workspace create --cwd "$dir" --label "$label" --no-focus)
+  where="$dir, in place"
+else
+  git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || die "$dir is not a git repository (use --no-repo for a plain folder)"
+  if git -C "$dir" show-ref --verify --quiet "refs/heads/$coord"; then
+    die "branch $coord already exists in $dir"
+  fi
+  if $general && git -C "$dir" show-ref --verify --quiet "refs/heads/$gname"; then
+    die "branch $gname already exists in $dir (--no-general starts just the coordinator)"
+  fi
+  if $init; then
+    # The main checkout's own herdr workspace, which the topics' worktrees hang off.
+    main_ws=$(herdr worktree list --cwd "$dir" | jq -r '
+      [.result.worktrees[] | select(.is_linked_worktree == false) | .open_workspace_id // empty][0] // empty')
+    [[ -n $main_ws ]] || herdr workspace create --cwd "$dir" --label "$name" --no-focus >/dev/null \
+      || die "couldn't open $dir in herdr"
+  fi
+  base=$(base_of "$dir")
+  created=$(herdr worktree create --cwd "$dir" --branch "$coord" --base "$base" --label "$label" --no-focus)
+  where="branch $coord from $base, $(jq -r '.result.workspace.worktree.checkout_path' <<<"$created")"
+fi
+pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herdr reply: $created"
+workspace=$(jq -r '.result.workspace.workspace_id' <<<"$created")
+in_order "$workspace"
+name_tab "$pane" coordinator
+
+# The project's settings, which the role reads at each start. --review,
+# --merge and --prs set a line each; the rest of the file is kept as it is.
+project=$(project_of "$dir")
+if [[ -n $review$merge$prs$permissions$workers$worker_model$compact_at ]]; then
+  [[ -x $settings_sh ]] || die "can't find the coh-settings skill to write the settings: in a terminal, run co-herdr's install.sh again"
+  [[ -n $review ]] && "$settings_sh" --project "$project" set Review "$review" >/dev/null
+  [[ -n $merge ]] && "$settings_sh" --project "$project" set Merge "$merge" >/dev/null
+  [[ -n $prs ]] && "$settings_sh" --project "$project" set PRs "$prs" >/dev/null
+  [[ -n $permissions ]] && "$settings_sh" --project "$project" set Permissions "$permissions" >/dev/null
+  [[ -n $workers ]] && "$settings_sh" --project "$project" set Workers "$workers" >/dev/null
+  [[ -n $worker_model ]] && "$settings_sh" --project "$project" set "Worker model" "$worker_model" >/dev/null
+  [[ -n $compact_at ]] && "$settings_sh" --project "$project" set "Compact at" "$compact_at" >/dev/null
+fi
+mode=$(mode_of "$project")
+compact=$(compact_of "$project")
+settings="$data/projects/$project.md"
+# Where the session runs, and what opens beside it there.
+if $no_repo; then place=$(cd "$dir" && pwd); else place=$(jq -r '.result.workspace.worktree.checkout_path' <<<"$created"); fi
+coordinator_options "$name" "$place" "$mode" "$compact"
+
+herdr agent start "$coord" --kind claude --pane "$pane" --timeout 60000 -- "${claude_args[@]}" >/dev/null \
+  || die "Claude didn't come up ready in pane $pane (a trust or approval prompt?); check it in a terminal with: herdr agent read $coord"
+
+# A terminal, the report and the usage beside it. The coordinator works without them.
+# Before its first prompt, as its start routine looks after the panes too.
+if [[ ! -x $dashboard/open.sh ]]; then
+  echo "coh: no dashboard beside $coord, as it isn't installed: in a terminal, run co-herdr's install.sh again" >&2
+else
+  beside=("$pane" "$place")
+  if $no_repo; then beside+=(--no-repo); fi
+  "$dashboard/open.sh" "${beside[@]}" >/dev/null || echo "coh: $coord is up, but its dashboard didn't open completely" >&2
+fi
+
+# A new session waits for a first message, so send one: the coordinator then
+# does its start routine (settings, hourly cleanup, sweep, quiet leads) without the user.
+send_prompt "$coord" "$first_prompt"
+
+if $general; then
+  if $no_repo; then
+    gcreated=$(herdr workspace create --cwd "$dir" --label "$glabel" --no-focus)
+    gwhere="$dir, in place"
+    general_options "$gname" "$name" "$mode"
+  else
+    gcreated=$(herdr worktree create --cwd "$dir" --branch "$gname" --base "$base" --label "$glabel" --no-focus)
+    gwhere="branch $gname from $base, $(jq -r '.result.workspace.worktree.checkout_path' <<<"$gcreated")"
+    general_options "$gname" "$name" "$mode" "$base"
+  fi
+  gpane=$(jq -er '.result.root_pane.pane_id' <<<"$gcreated") || die "unexpected herdr reply: $gcreated"
+  gworkspace=$(jq -r '.result.workspace.workspace_id' <<<"$gcreated")
+  in_order "$gworkspace"
+  name_tab "$gpane" general
+  herdr agent start "$gname" --kind claude --pane "$gpane" --timeout 60000 -- "${claude_args[@]}" >/dev/null \
+    || die "the general session didn't come up ready in pane $gpane; check it in a terminal with: herdr agent read $gname"
+  echo "general $gname: workspace $gworkspace, pane $gpane, $gwhere"
+fi
+echo "coordinator $name ($coord in herdr): workspace $workspace, pane $pane, $where, permissions $mode, compacts at $compact tokens"
+if [[ -e $settings ]]; then echo "settings: $settings"; fi

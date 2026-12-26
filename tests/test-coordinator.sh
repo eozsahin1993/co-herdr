@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# bin/coordinator: its flags and the name init picks. What init opens in herdr
+# bin/coh: its flags and the name init picks. What init opens in herdr
 # isn't checked here.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-coordinator="$root/bin/coordinator"
-role() { mkdir -p "$HOME/.claude/herdr-coord"; echo role >"$HOME/.claude/herdr-coord/coordinator.md"; }
-setting() { "$root/skills/coord-settings/settings.sh" --project app get "$1"; }
+coordinator="$root/bin/coh"
+role() { mkdir -p "$HOME/.claude/co-herdr"; echo role >"$HOME/.claude/co-herdr/coordinator.md"; }
+setting() { "$root/skills/coh-settings/settings.sh" --project app get "$1"; }
 nothing_opened() { not_called " create "; not_called "agent start"; }
 
 # refuses <flag> <value>: exits 1 and names the flag.
 refuses() {
   exits 1 "$coordinator" web "$repo" "$1" "$2"
-  has "coordinator: $1 is"
+  has "coh: $1 is"
 }
 
 wrong_flag_values_are_refused_by_name() {
@@ -36,7 +36,7 @@ wrong_calls_print_the_usage() {
   role
   local flag
   exits 2 "$coordinator"
-  has "usage: coordinator"
+  has "usage: coh"
   exits 2 "$coordinator" web "$repo" extra
   exits 2 "$coordinator" web --nonsense
   exits 2 "$coordinator" init "$repo" extra
@@ -68,7 +68,7 @@ wrong_names_and_places_are_refused() {
 
 a_missing_role_is_refused() {
   exits 1 "$coordinator" web "$repo"
-  has "missing $HOME/.claude/herdr-coord/coordinator.md"
+  has "missing $HOME/.claude/co-herdr/coordinator.md"
   nothing_opened
 }
 
@@ -77,7 +77,7 @@ starts_without_flags_or_settings() {
   passes "$coordinator" web "$repo"
   has "coordinator web "
   has "permissions auto"
-  [[ ! -e $HOME/.claude/herdr-coord/projects/app.md ]] || fail "it wrote settings nobody asked for"
+  [[ ! -e $HOME/.claude/co-herdr/projects/app.md ]] || fail "it wrote settings nobody asked for"
 }
 
 every_flag_is_written_to_the_settings() {
@@ -153,7 +153,7 @@ it_compacts_at_what_the_project_says() {
 
 a_wrong_size_in_the_settings_file_falls_back() {
   role
-  "$root/skills/coord-settings/settings.sh" --project app set "Compact at" 50k >/dev/null
+  "$root/skills/coh-settings/settings.sh" --project app set "Compact at" 50k >/dev/null
   passes "$coordinator" web "$repo"
   has "isn't a number of tokens of 100000 or more: 50k"
   equals "$(compaction web-coord)" "$(compacts_at 100000)"
@@ -167,22 +167,22 @@ only_the_coordinator_compacts_early() {
   # A lead that this coordinator starts, with its variable set, and that lead's worker.
   export CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=120000
   : >"$FAKE/calls"; rm -f "$FAKE/compact-env"
-  passes "$root/skills/kickoff/start-lead.sh" fix/x
+  passes "$root/skills/coh-kickoff/start-lead.sh" fix/x
   called "agent start fix-x "
   cd "$HOME/.herdr/worktrees/app/fix-x" || exit 1
   workspace w1 "$PWD" fix-x; agent w1 fix-x working
-  HERDR_WORKSPACE_ID=w1 passes "$root/skills/kickoff/start-worker.sh" tests
+  HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
   called "agent start fix-x-tests "
   not_called autoCompactWindow
   not_called COMPACT
   [[ ! -s $FAKE/compact-env ]] || fail "herdr was called with $(cat "$FAKE/compact-env")"
 }
 
-dashboard_installed() { ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashboard"; }
+dashboard_installed() { ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"; }
 # layout <folder> [<flag>]: exactly the calls that open the dashboard there, in order.
 layout() {
   # shellcheck disable=SC2088  # typed as it is: the pane's shell expands it
-  local pane="~/.local/bin/coordinator"
+  local pane="~/.local/bin/coh"
   equals "$(grep -E '^herdr pane (split|rename|run|swap|close)' "$FAKE/calls")" "herdr pane split pNew --direction right --ratio 0.65 --cwd $1 --no-focus
 herdr pane rename p1 terminal
 herdr pane split p1 --direction down --ratio 0.35 --cwd $1 --no-focus
@@ -236,7 +236,7 @@ the_dashboard_opens_before_the_first_prompt() {
 layout_takes_a_panes_name_and_needs_the_dashboard() {
   exits 2 "$coordinator" layout web
   exits 1 "$coordinator" layout
-  has "run herdr-coord's install.sh again"
+  has "run co-herdr's install.sh again"
   HERDR_ENV="" exits 1 "$coordinator" layout
   has "in a terminal inside herdr"
 }
@@ -273,7 +273,7 @@ a_failed_split_still_starts_the_coordinator() {
 without_the_dashboard_installed_it_says_so_and_starts() {
   role
   passes "$coordinator" web "$repo"
-  has "run herdr-coord's install.sh again"
+  has "run co-herdr's install.sh again"
   not_called "pane split"
   equals "$(compaction web-coord)" "$(compacts_at 100000)"
 }
@@ -281,7 +281,7 @@ without_the_dashboard_installed_it_says_so_and_starts() {
 the_coordinator_gets_the_status_line_and_general_does_not() {
   role; dashboard_installed
   passes "$coordinator" init "$repo"
-  equals "$(session_settings app-coord | jq -c .statusLine)" '{"type":"command","command":"~/.claude/herdr-coord/dashboard/status-line.sh"}'
+  equals "$(session_settings app-coord | jq -c .statusLine)" '{"type":"command","command":"~/.claude/co-herdr/dashboard/status-line.sh"}'
   [[ $(grep 'agent start app-general' "$FAKE/calls") != *--settings* ]] || fail "general got it too"
 }
 
@@ -303,7 +303,7 @@ the_coordinator_goes_without_what_its_role_never_uses() {
 only_the_coordinator_goes_without() {
   role; dashboard_installed
   passes "$coordinator" init "$repo"
-  passes "$root/skills/kickoff/start-lead.sh" fix/x
+  passes "$root/skills/coh-kickoff/start-lead.sh" fix/x
   called "agent start app-general "
   called "agent start fix-x "
   equals "$(grep -c -e enableArtifact -e skillOverrides -e ScheduleWakeup "$FAKE/calls")" 1

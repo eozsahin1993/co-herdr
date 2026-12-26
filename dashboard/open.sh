@@ -7,7 +7,7 @@
 #   open.sh --only terminal|report|usage        the same, but only that pane
 #   open.sh <pane id> <folder> [--no-repo]      beside that pane, for a new coordinator
 #
-# Safe to run again, as `coordinator layout` does. It goes by the panes' names:
+# Safe to run again, as `coh layout` does. It goes by the panes' names:
 # - a missing pane is opened in its place, never a second one of a name;
 # - the report or the usage is started again only in the pane of that name, and
 #   only while that sits at a shell prompt, as after a restart of herdr;
@@ -20,6 +20,8 @@ die() { say "$*" >&2; exit 1; }
 usage() { echo "usage: open.sh [--only terminal|report|usage | <pane id> <folder> [--no-repo]]" >&2; exit 2; }
 # shellcheck source=dashboard/workspace.sh
 source "$(cd "$(dirname "$0")" && pwd)/workspace.sh"
+# shellcheck source=bin/installed.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../bin/installed.sh"
 
 only=""
 if [[ ${1:-} == --only ]]; then
@@ -40,7 +42,7 @@ else
 fi
 
 # One at a time: the coordinator and the user may both run it.
-lock="$HOME/.claude/herdr-coord/state/layout-$ws.lock"
+lock="$data/state/layout-$ws.lock"
 mkdir -p "$(dirname "$lock")"
 if ! mkdir "$lock" 2>/dev/null; then
   if [[ -z $(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null) ]]; then say "already at work on this workspace"; exit 0; fi
@@ -58,7 +60,7 @@ flag=""; if $no_repo; then flag=" --no-repo"; fi
 
 info() { herdr pane process-info --pane "$1" | jq -c .result.process_info; }
 # runs <pane> <name>: whether the pane already runs that screen of the dashboard.
-runs() { info "$1" | jq -e --arg name "$2" 'any(.foreground_processes[]?; (.cmdline // "") | test("(dashboard\\.py|pane\\.sh|show\\.sh|/coordinator) " + $name))' >/dev/null; }
+runs() { info "$1" | jq -e --arg name "$2" 'any(.foreground_processes[]?; (.cmdline // "") | test("(dashboard\\.py|pane\\.sh|show\\.sh|/coh|/coordinator) " + $name))' >/dev/null; }
 # at_prompt <pane>: whether its own shell, and nothing else, is in front, in the coordinator's folder.
 at_prompt() {
   local now
@@ -71,7 +73,9 @@ at_prompt() {
 # The one way in: what the user types in any other pane, too. With its folder, as that may
 # not be on the PATH. The pane's own shell reads the ~, whichever shell that is.
 # shellcheck disable=SC2088
-command="~/.local/bin/coordinator"
+command="~/.local/bin/coh"
+# shellcheck disable=SC2088
+[[ -x $HOME/.local/bin/coh || ! -x $HOME/.local/bin/coordinator ]] || command="~/.local/bin/coordinator"  # pulled, but install.sh not run yet
 # start <pane> <name>: types the command, and waits until it runs, so a next look finds it.
 start() {
   herdr pane run "$1" "$command $2$flag" >/dev/null || die "herdr couldn't start the $2"

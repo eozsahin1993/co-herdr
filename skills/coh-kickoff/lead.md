@@ -25,9 +25,9 @@ Do a simple topic alone, without workers. A worker is a Claude session of its ow
 tab, and costs tokens like you do. Open workers only when the topic has separate parts
 that share no files and are worth running side by side: implementing a module, tests,
 research, or anything else. Then give each part its own worker in its own tab, named
-after its task: `~/.claude/skills/kickoff/start-worker.sh <tab name>`. Parts that would
+after its task: `~/.claude/skills/coh-kickoff/start-worker.sh <tab name>`. Parts that would
 touch the same files stay with you, and a subagent does for something short. The
-kickoff skill's "Workers" says how to brief one and wait for it. Its problems are
+coh-kickoff skill's "Workers" says how to brief one and wait for it. Its problems are
 yours: sort them out, or ask the user yourself.
 
 One tab edits at a time, unless each owns different files and commits only
@@ -50,11 +50,11 @@ those.
 
 ## When it works
 
-1. Have it reviewed by a reviewer that hasn't seen your reasoning, as the review
+1. Have it reviewed by a reviewer that hasn't seen your reasoning, as the coh-review
    skill says, as much as the `Review:` setting in your brief asks for. Fix
    what's real.
 2. Push, open the pull request, and wait for CI in the background with
-   `~/.claude/skills/watch/watch-ci.sh <type>/<slug>`. Fix it until it's green.
+   `~/.claude/skills/coh-watch/watch-ci.sh <type>/<slug>`. Fix it until it's green.
    If it finds no run, check whether the repo has CI for this change, and say so.
 3. Put what matters for good in the pull request description: what changed and
    why, any decision the user made, and under "Review" the commit reviewed and

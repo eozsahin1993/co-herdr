@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Link herdr-coord into place, so a `git pull` here updates every machine:
-#   bin/coordinator        -> ~/.local/bin/coordinator
-#   roles/coordinator.md   -> ~/.claude/herdr-coord/coordinator.md (the role)
-#   dashboard/             -> ~/.claude/herdr-coord/dashboard (the panes beside a coordinator)
+# Link co-herdr into place, so a `git pull` here updates every machine:
+#   bin/coh                -> ~/.local/bin/coh
+#   roles/coordinator.md   -> ~/.claude/co-herdr/coordinator.md (the role)
+#   dashboard/             -> ~/.claude/co-herdr/dashboard (the panes beside a coordinator)
 #   skills/<name>/         -> ~/.claude/skills/<name>
 # and installs herdr's own skill, if it's missing, from `herdr --skill`.
-# A file already there that isn't this link is kept as <name>.before-herdr-coord
+# The project was called herdr-coord until December 2026. Over an install from then, it moves
+# ~/.claude/herdr-coord to ~/.claude/co-herdr, settings and state included, and keeps the old names
+# working, also for sessions that still run: that folder, `coordinator`, /coord, /coord-settings and
+# the skills without coh- in front, which are links here to the ones with it.
+# A file already there that isn't this link is kept as <name>.before-co-herdr
 # (with the time added if that name is taken too).
 #
 #   ./install.sh [--dry-run]
@@ -18,13 +22,18 @@ here=$(cd "$(dirname "$0")" && pwd)
 link() {
   local from=$1 to=$2
   if [[ -L $to && $(readlink "$to") == "$from" ]]; then echo "ok       $to"; return; fi
+  # This clone's folder was renamed or moved: the link is ours, and leads nowhere now.
+  if [[ -L $to && ! -e $to && $(readlink "$to") == *"${from#"$here"}" ]]; then
+    if $dry; then echo "would link $to -> $from, instead of $(readlink "$to"), which is gone"; return; fi
+    rm "$to"
+  fi
   if $dry; then
-    [[ -e $to || -L $to ]] && echo "would keep $to as $to.before-herdr-coord"
+    [[ -e $to || -L $to ]] && echo "would keep $to as $to.before-co-herdr"
     echo "would link $to -> $from"; return
   fi
   mkdir -p "$(dirname "$to")"
   if [[ -e $to || -L $to ]]; then
-    local keep="$to.before-herdr-coord"
+    local keep="$to.before-co-herdr"
     [[ -e $keep || -L $keep ]] && keep="$keep.$(date +%Y%m%d-%H%M%S)"  # never overwrite an earlier one
     mv "$to" "$keep"
     echo "kept     $keep"
@@ -33,9 +42,25 @@ link() {
   echo "linked   $to -> $from"
 }
 
-link "$here/bin/coordinator" "$HOME/.local/bin/coordinator"
-link "$here/roles/coordinator.md" "$HOME/.claude/herdr-coord/coordinator.md"
-link "$here/dashboard" "$HOME/.claude/herdr-coord/dashboard"
+data="$HOME/.claude/co-herdr" old_data="$HOME/.claude/herdr-coord"
+# Only where the old names were in use: a new install doesn't get them.
+upgrade=false
+[[ ! -d $old_data && ! -d $HOME/.claude/coordinator/projects ]] || upgrade=true
+if [[ -d $old_data && ! -e $data ]]; then
+  if $dry; then echo "would move $old_data to $data, and leave a link to it there"
+  else
+    mv "$old_data" "$data"
+    ln -s "$data" "$old_data"
+    echo "moved    $old_data to $data, and left a link to it there"
+  fi
+elif [[ -d $old_data && ! $old_data -ef $data ]]; then
+  echo "note     both $old_data and $data exist, and only the second is used: move over by hand what you miss from projects/"
+fi
+
+link "$here/bin/coh" "$HOME/.local/bin/coh"
+if $upgrade; then link "$here/bin/coordinator" "$HOME/.local/bin/coordinator"; fi
+link "$here/roles/coordinator.md" "$data/coordinator.md"
+link "$here/dashboard" "$data/dashboard"
 # A skill renamed or removed here leaves its old link behind: take away those into this repo.
 for old in "$HOME"/.claude/skills/*; do
   [[ -L $old && ! -e $old && $(readlink "$old") == "$here"/skills/* ]] || continue
@@ -44,13 +69,14 @@ for old in "$HOME"/.claude/skills/*; do
 done
 for skill in "$here"/skills/*/; do
   skill=${skill%/}
+  case $(basename "$skill") in coord|coord-settings|kickoff|watch|review|cleanup) $upgrade || continue ;; esac  # old names
   link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
 done
-$dry || mkdir -p "$HOME/.claude/herdr-coord/projects"
+$dry || mkdir -p "$data/projects"
 # Project settings used to live in ~/.claude/coordinator/projects: move them over.
 for old in "$HOME"/.claude/coordinator/projects/*.md; do
   [[ -e $old ]] || continue
-  new="$HOME/.claude/herdr-coord/projects/$(basename "$old")"
+  new="$data/projects/$(basename "$old")"
   if [[ -e $new ]]; then echo "note     both $old and $new exist: merge them by hand"
   elif $dry; then echo "would move $old to $new"
   else mv "$old" "$new" && echo "moved    $old to $new"; fi
