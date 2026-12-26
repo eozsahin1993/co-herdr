@@ -54,13 +54,20 @@ git clone https://github.com/eozsahin1993/herdr-coord ~/herdr-coord
 Then, from any herdr pane:
 
 ```bash
-coordinator init ~/code/website     # a new project: opens it in herdr and starts website-coord, website on your phone
-coordinator init ~/code/website --general   # ...and website-general, a phone session for questions and research
+coordinator init ~/code/website     # a new project: opens it in herdr, and starts website-coord and website-general
+coordinator init ~/code/website --no-general   # just the coordinator
 coordinator web ~/code/website      # a coordinator with a name you pick: web-coord in herdr, web on your phone
 coordinator api ~/code/api --review thorough --merge me
 coordinator work ~/code/app --review none --merge you --prs stacked
 coordinator --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
 ```
+
+`init` gives a project two phone sessions, like a chat app's default
+channels:
+- **`website`**, the coordinator: tasks, workers, pull requests.
+- **`website-general`**: questions and research, about the project or not.
+  It doesn't change the repo, and passes anything to build to the
+  coordinator.
 
 Open the Claude app on your phone. The coordinator is in your Remote Control
 sessions under the name you gave it. Tell it what you want.
