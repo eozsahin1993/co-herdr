@@ -9,7 +9,7 @@ suite=$(basename "$0" .sh); suite=${suite#test-}
 failures=0
 
 # Nothing of the caller's herdr, gh or git may reach the tests.
-while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(HERDR_|GIT_|GH_|GITHUB_|XDG_CONFIG_HOME$)')
+while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(HERDR_|GIT_|GH_|GITHUB_|XDG_CONFIG_HOME$|CLAUDE_CODE_(IDLE|AUTO)_COMPACT)')
 
 setup() {
   # mktemp first, on its own: cd "" stays where it is, and the trap would then

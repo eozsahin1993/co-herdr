@@ -6,6 +6,7 @@
 set -euo pipefail
 : "${FAKE:?the fake herdr only runs inside the tests}"
 echo "herdr $*" >>"$FAKE/calls"
+env | grep -E '^CLAUDE_CODE_(IDLE|AUTO)_COMPACT' | sed "s/^/$1 ${2:-} /" >>"$FAKE/compact-env" || true
 
 list() { if [[ -e $FAKE/$1 ]]; then jq -s . "$FAKE/$1"; else echo '[]'; fi; }
 

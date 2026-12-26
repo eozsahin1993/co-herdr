@@ -9,6 +9,9 @@ die() { echo "$(basename "$0" .sh): $*" >&2; exit 1; }
 # start-helper.sh sets this in the tab of each helper it opens.
 [[ -z ${HERDR_COORD_HELPER:-} ]] || die "you are a helper, and only a lead starts helpers: say in your report what else is needed"
 
+# Compacting early is for the coordinator that runs this, not for whom it starts.
+unset CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS CLAUDE_CODE_AUTO_COMPACT_WINDOW
+
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 repo=$(basename "$(dirname "$common")")
 # shellcheck disable=SC2034  # for the scripts that source this

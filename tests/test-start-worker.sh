@@ -89,9 +89,20 @@ setup_runs_in_the_worktree_before_the_worker() {
   equals "$(cat "$HOME/.herdr/worktrees/app/fix-x/where")" "$HOME/.herdr/worktrees/app/fix-x"
 }
 
+a_setup_that_works_prints_nothing() {
+  passes "$start" fix/x --setup 'echo installing; echo a warning >&2'
+  lacks installing
+  lacks warning
+  [[ -z $(ls "$HOME/.claude/herdr-coord/state") ]] || fail "it left its output behind"
+}
+
 a_failed_setup_starts_no_worker() {
   exits 1 "$start" fix/x --setup 'false'
   has "the setup failed"
+  exits 1 "$start" fix/y --setup 'seq 1000 1999; false'
+  lacks 1900
+  has 1999
+  equals "$(wc -l <"$HOME/.claude/herdr-coord/state/app.fix-y.setup.log" | tr -d ' ')" 1000
   not_called "agent start"
 }
 
@@ -199,6 +210,7 @@ check coordinators_and_the_general_session_do_not_count
 check a_worker_named_like_general_counts
 check a_name_like_a_coordinators_is_refused
 check setup_runs_in_the_worktree_before_the_worker
+check a_setup_that_works_prints_nothing
 check a_failed_setup_starts_no_worker
 check base_picks_the_branch_to_start_from
 check workers_get_the_projects_permission_mode

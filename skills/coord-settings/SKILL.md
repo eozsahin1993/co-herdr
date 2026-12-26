@@ -1,6 +1,6 @@
 ---
 name: coord-settings
-description: "Show and change how the coordinator works in this project: how much review, who merges, single or stacked pull requests, which model workers use, and the user's own lines. Use when the user types /coord-settings, or asks to see or change the coordinator's settings."
+description: "Show and change how the coordinator works in this project: how much review, who merges, single or stacked pull requests, which model workers use, when it compacts, and the user's own lines. Also keeps the "Next up" list of ideas and open questions. Use when the user types /coord-settings, or asks to see or change the coordinator's settings or what's next up."
 ---
 
 # Coordinator settings
@@ -28,6 +28,7 @@ any line of their own below it.
 | Permissions | `auto`: ordinary steps run, risky ones are checked · `manual`: a human approves each step · `acceptEdits`: file edits run, commands ask. For the coordinator and its workers; counts from their next start | `auto` |
 | Workers | how many workers, leads and their helpers together, may be busy at once (working or blocked); more are queued. Speed against tokens: lower it near a usage limit | none |
 | Worker model | `auto`: the coordinator picks for each topic, Sonnet for clear, mechanical work and Opus for the rest · or one model for every worker: `sonnet`, `opus`, or a full model id. An alias stays current; an id doesn't. Counts for workers started from then on | not set: Claude Code's default |
+| Compact at | the size, in tokens, that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more, such as `200k`. It starts a little before that size. Lower costs fewer tokens; higher remembers more. Only for the coordinator, never its workers or the general session. Counts from its next start | `100k` |
 
 ## Change them
 
@@ -47,8 +48,21 @@ any line of their own below it.
 
 Then say in one sentence what changed. It counts from the coordinator's next
 decision, with no restart needed; `Permissions` waits for the next start
-of the coordinator, or of each worker, and
-`Worker model` for the next worker.
+of the coordinator, or of each worker, `Compact at` for the next start of the
+coordinator, and `Worker model` for the next worker.
 
 The same settings can be given when starting a coordinator:
-`coordinator <name> [dir] --review … --merge … --prs … --permissions … --workers … --worker-model …`.
+`coordinator <name> [dir] --review … --merge … --prs … --permissions … --workers … --worker-model … --compact-at …`.
+
+## Next up
+
+Ideas and open questions that have no topic yet, in the same file, so they outlive
+the chat. One short line each:
+
+```bash
+<skill dir>/settings.sh next                       # the list, numbered
+<skill dir>/settings.sh next add 'Dark mode: wait for the new icons?'
+<skill dir>/settings.sh next remove 2              # started, answered or dropped
+```
+
+The numbers move up after each removal, so list again before the next one.
