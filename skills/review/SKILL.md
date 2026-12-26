@@ -1,6 +1,6 @@
 ---
 name: review
-description: "Get a fresh, unanchored skim of a worker's diff before it is pushed or merged, from a reviewer subagent that reports only major problems. Use as a coordinator on every branch a worker says is done."
+description: "Review a worker's diff before it is pushed or merged, as much as the project asks for: a fresh reviewer's skim for major problems (the default), a thorough code review, or none. Use as a coordinator on every branch a worker says is done."
 ---
 
 # Review
@@ -9,7 +9,19 @@ A worker saying it's done is a claim. You check it yourself (the diff, CI, the
 screenshots), and before that a fresh reviewer skims the diff. The reviewer
 hasn't seen your reasoning, so it isn't anchored on your conclusion.
 
-## How
+## How much
+
+The project's settings file (`~/.claude/coordinator/projects/<repo>.md`) says
+how much, in its `Review:` line. It's set with `coordinator --review`, or when
+the user tells you:
+
+| `Review:` | what happens |
+|---|---|
+| `skim` (the default) | one fresh reviewer, major problems only, as below |
+| `thorough` | a full code review: the `code-review` skill at high effort if this Claude Code has it, or a reviewer briefed as below but asked for every real bug, with file and line, and for gaps in the tests |
+| `none` | no agent review: the user reviews it. Still check CI and the screenshots yourself, and say in your report that no agent reviewed it |
+
+## Skim
 
 Start one reviewer per branch with the Agent tool: a quick model is enough, in
 the background, with no tests and no edits. Give it the code, not your

@@ -42,6 +42,7 @@ Then, from any herdr pane:
 
 ```bash
 coordinator web ~/code/website      # a coordinator for a repo, in its own worktree
+coordinator api ~/code/api --review thorough --merge me
 coordinator --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
 ```
 
@@ -62,7 +63,7 @@ coordinator role tells it when.
 |---|---|---|
 | [**kickoff**](skills/kickoff/SKILL.md) | Start a worker on one task, and brief it well | `start-worker.sh`, `brief.md` |
 | [**watch**](skills/watch/SKILL.md) | Wait for a worker or a CI run, without polling | `wait-worker.sh`, `watch-ci.sh` |
-| [**review**](skills/review/SKILL.md) | A fresh, unanchored skim of every diff | the reviewer brief |
+| [**review**](skills/review/SKILL.md) | Review every diff, as much as you set: a skim, a full review, or none | the reviewer brief |
 | [**cleanup**](skills/cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh` |
 
 ### kickoff
@@ -102,11 +103,12 @@ through `gh run list`, which works even with tokens that can't read
 
 ### review
 
-Before a branch goes up, a reviewer subagent skims the diff. It hasn't seen the
+By default (`--review skim`), before a branch goes up, a reviewer subagent skims the diff. It hasn't seen the
 coordinator's reasoning, so it isn't anchored on it. It reports only major
 flaws, security problems, private data leaking into the repo, and docs that
-contradict the code, in under 150 words. The skill holds the brief, and how to
-act on what comes back.
+contradict the code, in under 150 words. `thorough` runs a full code review
+instead, and `none` leaves the review to you. The skill holds the briefs, and
+how to act on what comes back.
 
 ### cleanup
 
@@ -127,7 +129,14 @@ anything that waits on you.
 
 ## Your settings, per project
 
-Tell the coordinator once, and it holds for that project from then on:
+Two you can set when you start a coordinator:
+
+| flag | values | default |
+|---|---|---|
+| `--review` | `skim`: a fresh reviewer, major problems only · `thorough`: a full code review · `none`: you review it yourself | `skim` |
+| `--merge` | `you`: you review and merge on GitHub · `me`: the coordinator merges once review and CI pass | `you` |
+
+Everything else, tell the coordinator once, and it holds for that project from then on:
 "merge it yourself after CI", "two workers at most", "run `make setup` in new
 worktrees". It writes each one as a line in
 `~/.claude/coordinator/projects/<repo>.md` and tells you what it added.

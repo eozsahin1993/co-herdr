@@ -71,8 +71,10 @@ yourself: put it to the user.
 
 A worker saying it's done is a claim. Check it before you tell the user:
 
-- A fresh reviewer skims the diff first, for major flaws only (the review
-  skill).
+- The review the project's settings ask for (the review skill). `Review:
+  skim`, the default, is a fresh reviewer that reports only major flaws;
+  `thorough` is a full code review; `none` means the user reviews it
+  themselves, so say in your report that no agent reviewed it.
 - Read the pull request's diff. It does what the task asked and nothing
   more, and it follows the repo's CLAUDE.md and the AGENTS.md of every
   directory it touches: comments, layout, tests.
@@ -107,7 +109,9 @@ Send a push notification for only three events:
 
 Flag any UI change "needs a device check" even when it has screenshots; the
 user runs apps themselves.
-The user reviews and merges from the GitHub app. Never merge. This pull request
+Who merges follows the project's `Merge:` setting. `you`, the default, means
+the user reviews and merges from the GitHub app, and you never merge. `me`
+means you merge once the review and CI have passed, and report it as merged. This pull request
 flow applies to coordinated work even in repos where the user usually commits
 straight to the default branch.
 
@@ -151,8 +155,8 @@ Project specifics come from the repo's CLAUDE.md and AGENTS.md files, and from
 the user's own settings for the project in `~/.claude/coordinator/projects/<repo>.md`.
 Read that file at each start, if it exists; what it says beats the defaults
 here. When the user tells you something that should hold for this project from
-now on, like who merges, how many workers at once, or how a new worktree is
-set up, add it there as one short line and tell them in one sentence what you
+now on, like the review, who merges, how many workers at once, or how a new
+worktree is set up, add it there as one short line and tell them in one sentence what you
 added. Keep it short enough to read in a minute. Rules for the whole team go
 in the repo's CLAUDE.md instead.
 
