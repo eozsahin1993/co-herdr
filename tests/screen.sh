@@ -14,10 +14,10 @@ in_order() {
   done
 }
 
-# live <screen> [<file>]: the real loop, in a terminal of its own, ended by a signal
+# live <screen> [<file>] [<flag>]: the real loop, in a terminal of its own, ended by a signal
 # two seconds after it first draws, and not before it has written that file.
 live() {
-  python3 -I - "${2:-}" "$pane" "$1" <<'PY'
+  python3 -I - "${2:-}" "$pane" "$1" "${@:3}" <<'PY'
 import fcntl, os, pty, select, signal, struct, sys, termios, time
 pid, tty = pty.fork()
 if not pid:
