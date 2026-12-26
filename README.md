@@ -39,6 +39,7 @@ flowchart LR
 | herdr's skill | teaches agents the herdr CLI | `install.sh` adds it, from `herdr --skill` |
 | [Claude Code](https://claude.com/claude-code) | the coordinator and the workers, and Remote Control for your phone | see its docs |
 | GitHub CLI, logged in | pull requests, CI runs, merges | `brew install gh`, then `gh auth login` |
+| `gh stack`, optional | GitHub's own stacked pull requests, for `--prs stacked` | `gh extension install github/gh-stack` |
 | `git` and `jq` | worktrees, and reading herdr's JSON | `brew install git jq` |
 
 Start coordinators from inside a herdr pane, so they can reach herdr.
@@ -151,7 +152,7 @@ won't ask:
 |---|---|---|
 | `--review` | `skim`: a fresh reviewer, major problems only · `thorough`: a full code review · `none`: you review it yourself | `skim` |
 | `--merge` | `you`: you review and merge on GitHub · `me`: the coordinator merges once review and CI pass | `you` |
-| `--prs` | `single`: one pull request per task · `stacked`: small ones, each built on the last, for teams that review actively | `single` |
+| `--prs` | `single`: one pull request per task · `stacked`: small ones, each built on the last, for teams that review actively. A GitHub stack where the repo allows it, else a plain chain of bases | `single` |
 | `--permissions` | `auto`: ordinary steps run, risky ones are checked · `manual`: you approve each step · `acceptEdits`: edits run, commands ask. The coordinator and its workers both get it | `auto` |
 
 Change any of them later: type `/coord-settings` to see them and pick new

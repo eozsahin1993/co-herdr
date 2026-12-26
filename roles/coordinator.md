@@ -159,11 +159,21 @@ one another:
    (`start-worker.sh <type>/<slug> --base <previous branch>`), and its pull
    request targets that branch. Say in each description where it sits in the
    stack: "2 of 3, on #41".
-3. When a lower one merges, point the next at the default branch
-   (`gh pr edit <n> --base <default>`). Have its worker merge the new base in,
-   so the diff shows only its own step.
-4. When a lower one changes after review, have the workers above merge it in,
-   from the bottom up.
+3. Once the pull requests are open, make them a GitHub stack where the repo
+   allows it: `gh stack link --base <default> <bottom PR> ... <top PR>`, from the
+   `gh stack` extension. Reviewers then see the stack on GitHub, and GitHub
+   rebases the ones above each time a lower one merges. Run it again with the
+   whole list when a step is added. If the extension is missing, or the command
+   fails (exit code 9: stacks aren't enabled for this repo; or GitHub
+   Enterprise Server without stacks), keep the plain chain from step 2 and say
+   so once in your report.
+4. Merge bottom-up. In a GitHub stack, `gh stack merge <PR> --merge --yes`
+   merges that one and everything below it. In a plain chain, point the next
+   pull request at the default branch (`gh pr edit <n> --base <default>`), and
+   have its worker merge the new base in, so its diff shows only its own step.
+5. When a lower one changes after review, the ones above need it too. In a
+   GitHub stack, a merge of the lower one rebases them. Before that, or in a
+   plain chain, have the workers above merge it in, from the bottom up.
 
 ## Project settings
 

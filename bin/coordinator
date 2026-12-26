@@ -81,4 +81,4 @@ herdr agent start "$name" --kind claude --pane "$pane" --timeout 60000 -- \
   || die "Claude didn't come up ready in pane $pane (a trust or approval prompt?); check it with: herdr agent read $name"
 
 echo "coordinator $name: workspace $workspace, pane $pane, $where, permissions $mode"
-[[ -e $settings ]] && echo "settings: $settings"
+if [[ -e $settings ]]; then echo "settings: $settings"; fi
