@@ -34,7 +34,9 @@ screenshots for anything a user can see.>
 
 ## When you're done
 
-Report in a few lines:
+Send your report to the coordinator, the Claude session named <coordinator>:
+find it with ListAgents and send it with SendMessage. Don't type into its
+pane with herdr. The report is a few lines:
 - what changed, and the commits;
 - what you ran, with the results;
 - what you didn't run;
