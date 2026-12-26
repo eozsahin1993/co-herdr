@@ -58,19 +58,16 @@ pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herd
 # --merge and --prs set a line each; the rest of the file is kept as it is.
 if $no_repo; then project=$(basename "$(cd "$dir" && pwd)")
 else project=$(basename "$(dirname "$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir)")"); fi
+# One script writes the settings: the coord-settings skill's.
+settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
+[[ -x $settings_sh ]] || settings_sh="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/../skills/coord-settings/settings.sh"
+if [[ -n $review$merge$prs ]]; then
+  [[ -x $settings_sh ]] || die "can't find the coord-settings skill to write --review, --merge or --prs; run install.sh"
+  [[ -n $review ]] && "$settings_sh" --project "$project" set Review "$review" >/dev/null
+  [[ -n $merge ]] && "$settings_sh" --project "$project" set Merge "$merge" >/dev/null
+  [[ -n $prs ]] && "$settings_sh" --project "$project" set PRs "$prs" >/dev/null
+fi
 settings="$HOME/.claude/coordinator/projects/$project.md"
-set_setting() {  # set_setting <Key> <value>
-  mkdir -p "$(dirname "$settings")"
-  [[ -e $settings ]] || printf '# %s\n\nWhat the coordinator follows in this project. Tell it to change something, or edit this file.\n\n' "$project" >"$settings"
-  if grep -q "^- $1:" "$settings"; then
-    sed -i.bak "s/^- $1:.*/- $1: $2/" "$settings" && rm -f "$settings.bak"
-  else
-    printf -- '- %s: %s\n' "$1" "$2" >>"$settings"
-  fi
-}
-[[ -n $review ]] && set_setting Review "$review"
-[[ -n $merge ]] && set_setting Merge "$merge"
-[[ -n $prs ]] && set_setting PRs "$prs"
 workspace=$(jq -r '.result.workspace.workspace_id' <<<"$created")
 
 herdr agent start "$name" --kind claude --pane "$pane" --timeout 60000 -- \

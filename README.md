@@ -66,6 +66,7 @@ coordinator role tells it when.
 | [**watch**](skills/watch/SKILL.md) | Wait for a worker or a CI run, without polling | `wait-worker.sh`, `watch-ci.sh` |
 | [**review**](skills/review/SKILL.md) | Review every diff, as much as you set: a skim, a full review, or none | the reviewer brief |
 | [**cleanup**](skills/cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh` |
+| [**coord-settings**](skills/coord-settings/SKILL.md) | See and change how the coordinator works in a project | `settings.sh` |
 
 ### kickoff
 
@@ -140,8 +141,8 @@ won't ask:
 | `--merge` | `you`: you review and merge on GitHub · `me`: the coordinator merges once review and CI pass | `you` |
 | `--prs` | `single`: one pull request per task · `stacked`: small ones, each built on the last, for teams that review actively | `single` |
 
-Change any of them later the same ways: start the coordinator again with a
-flag, tell it, or edit the file. Everything else, tell the coordinator once,
+Change any of them later: type `/coord-settings` to see them and pick new
+values, tell the coordinator, start it again with a flag, or edit the file. Everything else, tell the coordinator once,
 and it holds for that project from then on:
 "merge it yourself after CI", "two workers at most", "run `make setup` in new
 worktrees". It writes each one as a line in
@@ -160,6 +161,7 @@ skills/kickoff/          start and brief a worker
 skills/watch/            wait for workers and CI
 skills/review/           a fresh skim of every diff
 skills/cleanup/          remove finished worktrees
+skills/coord-settings/   see and change a project's settings
 install.sh               links it all into ~/.local/bin and ~/.claude
 ```
 

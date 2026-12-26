@@ -180,11 +180,11 @@ first, before any other work, in one question with the defaults marked:
 - pull requests: `single`, the default, one per task; or `stacked`, small ones
   that build on each other.
 
-Write their answers as `- Review: <value>`, `- Merge: <value>` and
-`- PRs: <value>`. Don't ask again after that: they change a setting by
+Write their answers with the coord-settings skill (`settings.sh set Review
+<value>` and so on), which also shows and changes them later. Don't ask again after that: they change a setting by
 telling you. When the user tells you something that should hold for this project from
 now on, like the review, who merges, how many workers at once, or how a new
-worktree is set up, add it there as one short line and tell them in one sentence what you
+worktree is set up, add it there as one short line (`settings.sh add`) and tell them in one sentence what you
 added. Keep it short enough to read in a minute. Rules for the whole team go
 in the repo's CLAUDE.md instead.
 
