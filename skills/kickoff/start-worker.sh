@@ -33,9 +33,16 @@ herdr agent get "$name" >/dev/null 2>&1 && die "a live herdr agent is already na
 
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 repo=$(basename "$(dirname "$common")")
-workspace=$(herdr workspace list | jq -r --arg common "$common" '
-  [.result.workspaces[] | select(.worktree.is_linked_worktree == false and .worktree.repo_key == $common)][0].workspace_id // empty')
-[[ -n $workspace ]] || die "no herdr workspace holds the main checkout of $repo; open it in herdr first"
+# The herdr workspace of the main checkout, which new worktrees hang off. herdr
+# knows it from `worktree list` even before `workspace list` shows it as git.
+# If none is open, open one, without taking the focus.
+main_checkout=$(dirname "$common")
+workspace=$(herdr worktree list --cwd "$main_checkout" | jq -r '
+  [.result.worktrees[] | select(.is_linked_worktree == false) | .open_workspace_id // empty][0] // empty')
+if [[ -z $workspace ]]; then
+  workspace=$(herdr workspace create --cwd "$main_checkout" --label "$repo" --no-focus | jq -er '.result.workspace.workspace_id') \
+    || die "couldn't open a herdr workspace for the main checkout of $repo"
+fi
 
 # The project's limit on workers at once (Workers: <n>; none by default): count
 # this repo's workers that are working or blocked, the ones holding a task.
