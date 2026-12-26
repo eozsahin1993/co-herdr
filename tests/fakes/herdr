@@ -67,6 +67,11 @@ case "${1:-} ${2:-}" in
     created "$path" ;;
   "tab create") created "$(option --cwd "$@")" ;;
   "tab rename") echo '{}' ;;
+  # The config it was asked about is kept in $FAKE/checked. $FAKE/config-problem is what it finds wrong.
+  "config check")
+    cp "$HERDR_CONFIG_PATH" "$FAKE/checked"
+    if [[ -e $FAKE/config-problem ]]; then cat "$FAKE/config-problem"; exit 1; fi
+    echo "config: ok" ;;
   "worktree remove")
     path=$(list workspaces | jq -er --arg ws "$(option --workspace "$@")" '.[] | select(.workspace_id == $ws) | .worktree.checkout_path')
     git worktree remove "$path"

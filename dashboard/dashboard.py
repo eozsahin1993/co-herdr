@@ -8,11 +8,14 @@ coordinator without a code repository. --once prints one frame and ends.
 Standard library only.
 """
 import datetime
+import fcntl
+import hashlib
 import json
 import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -189,6 +192,7 @@ FAILED = ('FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STAR
 # A stage of a topic is finished, under way, not reached, failed, or can't be read.
 STAGES = ('work', 'PR', 'CI', 'review', 'merged')
 FINISHED, NOW, LATER, BAD, UNKNOWN = 2, 1, 0, -1, None
+DOT = {FINISHED: '●', NOW: '◉', LATER: '○', BAD: '✗', UNKNOWN: '?'}
 
 
 class Report:
@@ -205,6 +209,7 @@ class Report:
         every(5, self.ask_herdr)
         if self.common:
             every(120, self.ask_github)
+            Sidebar(self).start()
 
     def once(self):
         self.ask_herdr()
@@ -278,7 +283,7 @@ class Report:
         status = agent.get('agent_status')
         key = f'{place or agent.get("pane_id")} {name} {status} {agent.get("state_change_seq")}'
         since = number(self.seen.get(key)) or time.time()
-        return {'key': key, 'name': name, 'status': status, 'since': since, 'helpers': helpers,
+        return {'key': key, 'place': place, 'name': name, 'status': status, 'since': since, 'helpers': helpers,
                 'branch': branch, 'yours': yours}
 
     def stages(self, topic):
@@ -376,7 +381,7 @@ class Report:
         out, at = [], max((i for i, state in enumerate(stages) if state), default=0)
         for i, state in enumerate(stages):
             color = RED if state == BAD else mix(BLUE, PINK, i / 4) if state else OFF
-            dot = {BAD: '✗', FINISHED: '●', NOW: '○' if busy and tick % 8 >= 4 else '◉', LATER: '○', UNKNOWN: '?'}[state]
+            dot = DOT[LATER if state == NOW and busy and tick % 8 >= 4 else state]
             out.append(s(dot, color))
             if i == len(stages) - 1:
                 break
@@ -386,6 +391,79 @@ class Report:
                 base = mix(BLUE, PINK, (i + j / gap) / 4) if done else OFF
                 out.append(s('━' if done or here else '─', mix(base, mix(BLUE, PINK, (i + 0.5) / 4), glow)))
         return out
+
+
+class Sidebar:
+    """Each topic's stages as one short line in herdr's own sidebar, while the report runs. It's the
+    $stage token of the topic's workspace, which herdr shows only if its config asks for it: see
+    sidebar.sh, whose color rules go by these characters."""
+    KEEP = 15  # seconds herdr keeps a line that isn't sent again
+
+    def __init__(self, report):
+        self.report, self.lock, self.sent = report, None, {}
+        self.herdr = os.environ.get('HERDR_SOCKET_PATH')  # herdr sets it in each of its panes
+
+    def start(self):
+        if self.herdr:
+            threading.Thread(target=self.loop, daemon=True).start()
+
+    def loop(self):
+        while True:
+            try:
+                pause = self.send() if self.mine() else 5
+            except Exception:  # odd data must not end the thread, as in every()
+                pause = 5
+            time.sleep(pause)
+
+    def mine(self):
+        """Whether this report is the one that sends: a repo can have several coordinators, each with a
+        report. The system frees the lock when its report ends, and another one takes over."""
+        if not self.lock:
+            key = hashlib.sha256(f'{self.herdr}\n{self.report.common}'.encode()).hexdigest()[:12]
+            os.makedirs(STATE, exist_ok=True)
+            lock = open(os.path.join(STATE, f'sidebar-{key}.lock'), 'w')
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                lock.close()
+                return False
+            self.lock = lock
+        return True
+
+    def send(self):
+        """Send each line that changed, or that herdr would drop soon. Returns the seconds to wait."""
+        if not self.report.herdr_ok or self.report.github_ok is None:
+            return 0.2  # nothing to go by: old lines run out by themselves
+        now, topics = time.time(), self.report.topics
+        self.sent = {t['place']: self.sent[t['place']] for t in topics if t['place'] in self.sent}
+        for topic in topics:
+            line = self.line(topic, int(now * 5))
+            before, at = self.sent.get(topic['place'], (None, 0))
+            if line == before and now - at < self.KEEP / 3:
+                continue
+            error = self.tell(topic['place'], line)
+            if error and error != 'workspace_not_found':  # that one was just closed
+                return 60  # a herdr without this request, most likely
+            self.sent[topic['place']] = line, now
+        return 0.2
+
+    def line(self, topic, tick):
+        _, stages, yours = self.report.stages(topic)
+        mark = SPIN[tick % 10] if topic['status'] == 'working' else MARK.get(topic['status'], '·')
+        dots = '─'.join(DOT[state] for state in stages)
+        return f'{mark} {dots}' + (' YOUR REVIEW' if yours else '')
+
+    def tell(self, place, line):
+        """One request over herdr's socket: a new process each time would be too much, five times a
+        second. Returns herdr's error code, if any."""
+        ask = {'id': 'stage', 'method': 'workspace.report_metadata', 'params': {
+            'workspace_id': place, 'source': 'herdr-coord', 'tokens': {'stage': line}, 'ttl_ms': self.KEEP * 1000}}
+        with socket.socket(socket.AF_UNIX) as herdr:
+            herdr.settimeout(2)
+            herdr.connect(self.herdr)
+            herdr.sendall(json.dumps(ask).encode() + b'\n')
+            with herdr.makefile('rb') as answer:
+                return (json.loads(answer.readline()).get('error') or {}).get('code')
 
 
 # --- Usage ---

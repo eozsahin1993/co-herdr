@@ -79,6 +79,7 @@ coordinator api ~/code/api --review thorough --merge me
 coordinator work ~/code/app --review none --merge you --prs stacked
 coordinator --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
 coordinator layout                  # in a coordinator's workspace: opens closed dashboard panes again
+coordinator sidebar                 # the topics' stages in herdr's own sidebar: shows the config it needs
 ```
 
 `init` gives a project two phone sessions, like a chat app's default
@@ -183,6 +184,27 @@ options Claude was started with. For those, remove the coordinator's worktree an
 branch, and start a new one with `coordinator`.
 
 After an update from a version without the dashboard, run `install.sh` once more.
+
+### Stages in herdr's sidebar
+
+Optional: the same stages, one line per topic, in herdr's own sidebar, in sight from
+anywhere in herdr. A spinner is work under way, `!` needs you, `✓` is done:
+
+```
+ ⠸ ◉─○─○─○─○ feat-export-csv
+ ! ◉─○─○─○─○ fix-login-timeout
+ ✓ ●─●─●─◉─○ YOUR REVIEW test-token-refresh
+```
+
+```bash
+coordinator sidebar            # shows the lines herdr's config needs, and changes nothing
+coordinator sidebar --write    # adds them, and keeps a backup of the config
+```
+
+A config with a `[ui]` or `[ui.sidebar.spaces]` table of its own is left alone, and you
+get the lines to add by hand. The report sends the stages, again without tokens, so
+they go away about 15 seconds after it stops. With several coordinators in a repo, one
+report sends them, and another takes over when it stops.
 
 ## The skills
 
