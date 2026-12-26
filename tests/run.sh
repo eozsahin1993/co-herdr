@@ -27,7 +27,7 @@ lint() {
   return "$failures"
 }
 
-results=$(mktemp -d)
+results=$(mktemp -d) && [[ -n $results && -d $results ]] || { echo "FAIL  run.sh: mktemp -d gave no folder"; exit 1; }
 trap 'rm -rf "$results"' EXIT
 names=() pids=() failed=()
 # start <name> <command>...: runs it in the background, its output kept for later.

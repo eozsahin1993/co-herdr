@@ -9,10 +9,14 @@ suite=$(basename "$0" .sh); suite=${suite#test-}
 failures=0
 
 # Nothing of the caller's herdr, gh or git may reach the tests.
-while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(HERDR_|GIT_|GH_|GITHUB_)')
+while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(HERDR_|GIT_|GH_|GITHUB_|XDG_CONFIG_HOME$)')
 
 setup() {
-  T=$(cd "$(mktemp -d)" && pwd -P)
+  # mktemp first, on its own: cd "" stays where it is, and the trap would then
+  # delete the checkout.
+  local tmp
+  tmp=$(mktemp -d) && [[ -n $tmp && -d $tmp ]] || fail "mktemp -d gave no folder"
+  T=$(cd "$tmp" && pwd -P) && [[ -n $T ]] || fail "can't enter $tmp"
   trap 'rm -rf "$T"' EXIT
   export HOME="$T/home" FAKE="$T/fake" HERDR_ENV=1 PATH="$root/tests/fakes:$PATH"
   export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
