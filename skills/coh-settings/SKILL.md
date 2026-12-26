@@ -31,6 +31,10 @@ any line of their own below it.
 | Worker model | `auto`: the coordinator picks for each topic, Sonnet for clear, mechanical work and Opus for the rest · or one model for every lead and worker: `sonnet`, `opus`, or a full model id. An alias stays current; an id doesn't. For leads too, despite the name. Counts for those started from then on | not set: Claude Code's default |
 | Compact at | the size, in tokens, that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more, such as `200k`. It starts a little before that size. Lower costs fewer tokens; higher remembers more. Only for the coordinator, never the leads, their workers or the general session. Counts from its next start | `100k` |
 
+There is also `Agent`, the kind of agent that leads and workers run on. `claude`, the
+default, is the only one so far, so don't ask about it. `agents/README.md` in co-herdr's
+repo says what another one needs.
+
 ## Change them
 
 - **A specific change** ("stack my PRs here", "you can merge"): make that one
