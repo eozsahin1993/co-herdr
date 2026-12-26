@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Sourced by start-lead.sh, which starts a topic's lead, and start-worker.sh,
 # which starts a lead's worker: the project, its limit on both at once, and
-# how Claude is started. Sets $common, $repo and $here.
+# how the agent is started. Sets $common, $repo and $here.
 
 die() { echo "$(basename "$0" .sh): $*" >&2; exit 1; }
 
@@ -10,11 +10,10 @@ die() { echo "$(basename "$0" .sh): $*" >&2; exit 1; }
 # is its old name, still set in tabs opened before the change.
 [[ -z ${HERDR_COORD_WORKER:-${HERDR_COORD_HELPER:-}} ]] || die "you are a worker, and only a lead starts workers: say in your report what else is needed"
 
-# Compacting early is for the coordinator that runs this, not for whom it starts.
-unset CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS CLAUDE_CODE_AUTO_COMPACT_WINDOW
-
 # shellcheck source=bin/installed.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/installed.sh"
+# shellcheck source=agents/load.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../agents/load.sh"
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 repo=$(basename "$(dirname "$common")")
 # shellcheck disable=SC2034  # for the scripts that source this
@@ -25,6 +24,12 @@ here=$(git rev-parse --show-toplevel)
 setting() {
   "$settings_sh" --project "$repo" get "$1" || die "can't read $1 in the settings of $repo"
 }
+
+# Which agent leads and workers run on: the project's `Agent:`, or the default.
+kind=$(setting Agent)
+use_agent "${kind:-$default_agent}" || die "nothing was started: change Agent in the settings of $repo with coh-settings, or remove it"
+# This may run in a coordinator, whose environment isn't meant for whom it starts.
+agent_clean_env
 
 # topics [<path>]: the herdr workspaces of this repo's topics, as a JSON list of
 # ids, without the one at that path. Other coordinators and the general session
@@ -48,8 +53,8 @@ check_limit() {
 }
 
 # choose_model <model>: sets $model to that, else to the project's `Worker model:`,
-# and $model_note to how to say it. Unset, or `auto` with none given, means Claude
-# Code's default. Checked here, because Claude starts even with a bad name and
+# and $model_note to how to say it. Unset, or `auto` with none given, means the
+# agent's own default. Checked here, because Claude Code starts even with a bad name and
 # fails only on the first prompt.
 # shellcheck disable=SC2034  # model_note is for the scripts that source this
 choose_model() {
@@ -61,22 +66,13 @@ choose_model() {
   [[ -z $model || $model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "the model must be one word, such as sonnet or opus, not: $model"
 }
 
-# start_claude <name> <pane> [<settings JSON>...]: starts Claude there, on $model
-# and in the project's permission mode, auto by default, which it puts in $mode.
-# The settings are for that session only, and go into one --settings, with a status
-# line that saves the plan limits for the usage pane beside the coordinator.
-start_claude() {
-  local name=$1 pane=$2 settings status_line="" status_line_sh="$data/dashboard/status-line.sh"
-  shift 2
+# start_agent <name> <pane> lead|worker: starts the agent there, on $model and in the
+# project's permission mode, auto by default, which it puts in $mode.
+start_agent() {
   mode=$(setting Permissions)
   mode=${mode:-auto}
-  local args=(--permission-mode "$mode")
-  [[ -z $model ]] || args+=(--model "$model")
-  if [[ -x $status_line_sh ]]; then  # a lead's new worktree is $path, and a worker shares its lead's
-    status_line=$("$status_line_sh" --settings "${path:-$here}") || status_line=""
-  fi
-  settings=$(printf '%s\n' "$status_line" "$@" | jq -cs 'reduce .[] as $more ({}; . * $more)')
-  [[ $settings == '{}' ]] || args+=(--settings "$settings")
-  herdr agent start "$name" --kind claude --pane "$pane" -- "${args[@]}" >/dev/null \
-    || die "Claude didn't come up ready in pane $pane (a trust prompt?); check it with: herdr agent read $name"
+  # A lead's new worktree is $path, and a worker shares its lead's.
+  agent_topic_args "$3" "$mode" "$model" "${path:-$here}"
+  herdr agent start "$1" --kind "$agent_kind" --pane "$2" -- "${agent_args[@]}" >/dev/null \
+    || die "$agent_name didn't come up ready in pane $2 (a trust prompt?); check it with: herdr agent read $1"
 }

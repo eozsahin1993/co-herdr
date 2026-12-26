@@ -1,0 +1,157 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2034,SC2154  # what it sets is for the script that sources it, which has set $data and $prompt_file
+# Claude Code: all that co-herdr's scripts know about it, except its token logs
+# (claude.py) and the status line that saves the plan limits (dashboard/status-line.sh,
+# a path that sessions already running have in their settings). Sourced by use_agent in
+# load.sh. README.md here says what each function is for.
+
+agent_name=Claude
+
+# --- Starting ---
+
+# agent_status_line <folder>: the settings with a status line that saves the plan limits, which
+# Claude Code gives to nothing else, for a session started in that folder. $data is bin/installed.sh's.
+agent_status_line() {
+  local script="$data/dashboard/status-line.sh"
+  { [[ -x $script ]] && "$script" --settings "$1"; } || echo '{}'
+}
+
+# agent_topic_args lead|worker <permission mode> <model, or nothing> <folder>: how a lead or a
+# worker is started, in $agent_args. The settings are for that session only, in one
+# --settings. A worker notifies nobody, and can't ask the user anything.
+agent_topic_args() {
+  local settings more='{}'
+  if [[ $1 == worker ]]; then
+    more='{
+      "preferredNotifChannel": "notifications_disabled",
+      "agentPushNotifEnabled": false,
+      "inputNeededNotifEnabled": false,
+      "permissions": {"deny": ["AskUserQuestion"]}}'
+  fi
+  agent_args=(--permission-mode "$2")
+  [[ -z $3 ]] || agent_args+=(--model "$3")
+  settings=$(agent_status_line "$4" | jq -c --argjson more "$more" '. * $more')
+  [[ $settings == '{}' ]] || agent_args+=(--settings "$settings")
+}
+# agent_clean_env: takes out of the environment what is meant for the coordinator that runs
+# this, not for whom it starts: compacting early.
+agent_clean_env() { unset CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS CLAUDE_CODE_AUTO_COMPACT_WINDOW; }
+
+# --- Its screen ---
+
+# agent_shows_background_job: whether the Claude Code screen on stdin shows a
+# background job still running: an agent can be idle while its long job runs.
+# Only what's below the input box counts, as in
+# "auto mode on · 1 shell · ↓ to manage", with or without empty lines before it.
+# The same words higher up may be a test, a diff, or an earlier turn's "done"
+# line, long out of date. In doubt it says yes, as a missed job can get its
+# worktree removed: with nothing below an input box, the whole screen counts.
+agent_shows_background_job() {
+  awk '
+    { screen = screen $0 "\n" }
+    index($0, "──────────") == 1 { footer = ""; text = 0; next }
+    { footer = footer $0 "\n" }
+    /[^[:space:]]/ { text = 1 }
+    END { printf "%s", text ? footer : screen }' |
+    grep -E '(^ *|· |, )[0-9]+ (shell|monitor|MCP task|background)' >/dev/null
+}
+
+# agent_question: the options of the question that the screen on stdin shows. Fails if it
+# shows none, such as an approval. A question's last lines say "Enter to select ·
+# ↑/↓ to navigate · Esc to cancel".
+agent_question() {
+  local screen footer
+  screen=$(cat)
+  footer=$(grep '[^[:space:]]' <<<"$screen" | tail -n 12 | tr -s '[:space:]' ' ')
+  grep -qi 'enter to select' <<<"$footer" || return 1
+  ! grep -qiE 'do you want to proceed|tab to amend' <<<"$footer" || return 1
+  grep -E '^[^0-9]*[0-9]+\. ' <<<"$screen" | sed 's/^[^0-9]*//'
+}
+agent_close_question=esc  # the key that closes a question without an answer
+
+# --- Coordinators and general sessions ---
+
+agent_least_compact=100000  # the fewest tokens it takes as the size to compact at
+# What a coordinator goes without, as its context starts with all of it: tools and
+# subagents its role never uses, artifacts, and the descriptions of Claude Code's and
+# claude.ai's own skills. Those stay listed by name, so they still work when asked for.
+# deny takes a tool out completely, for the coordinator's subagents too.
+agent_lighter='{
+  "enableArtifact": false,
+  "permissions": {"deny": ["Workflow", "ReportFindings", "ScheduleWakeup",
+    "Agent(claude-code-guide)", "Agent(statusline-setup)", "Agent(Plan)"]},
+  "skillOverrides": (["claude-api", "claude-approvals", "claude-in-chrome", "code-review", "dataviz",
+    "eval-builder", "fewer-permission-prompts", "init", "keybindings-help", "loop", "plugin-authoring",
+    "run", "schedule", "security-review", "ship-local", "simplify", "steward", "update-config", "workflow-authoring"]
+    + (["android-widget-builder", "built-in-browser", "chrome-browser", "computer-use", "deep-research",
+    "docs", "docx", "google-workspace", "import-memory", "iphone-widget-builder", "morning", "pdf", "pptx",
+    "skill-creator", "xlsx"] | map("anthropic-skills:" + .)) | map({(.): "name-only"}) | add)
+}'
+# agent_coordinator_args <name> <folder> <permission mode> <compact at>: how its Claude is started, in $agent_args.
+agent_coordinator_args() {
+  # For this session only, in one --settings: what it goes without, when to compact, also while idle, and a status
+  # line that saves the plan limits, which Claude Code gives to nothing else. Only the
+  # coordinator compacts early: leads, workers and general keep the user's own settings.
+  local status_line
+  status_line=$(agent_status_line "$2")
+  agent_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt-file "$prompt_file"
+    --settings "$(jq -c --argjson at "$4" \
+      ". + $agent_lighter"' + {autoCompactWindow: $at, env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: ($at | tostring)}}' <<<"$status_line")")
+}
+# agent_general_args <name> <its coordinator's name> <permission mode> [<default branch, in a repo>]: the same for a general session.
+agent_general_args() {
+  local update=""
+  [[ -z ${4:-} ]] || update=" You run in your own worktree, which falls behind: before you answer about the code, bring it up to date by running: git fetch -q && git merge --ff-only origin/$4."
+  agent_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt
+    "You are the general session for $2, for the user's questions and research from the phone: about the project or not. Answer and look things up yourself.$update Don't change the project's files: anything to build or fix goes to the coordinator, the Claude session named $2, which you reach with ListAgents and SendMessage. Keep replies short.")
+}
+
+# --- Continuing one after a restart ---
+# The file names and the few records read under ~/.claude/projects and
+# ~/.claude/sessions are Claude Code's own and may change: then nothing is found.
+
+agent_resume_args=(--resume)  # and the conversation's id
+# agent_transcript <id>: the file with that conversation.
+agent_transcript() { find "$HOME/.claude/projects" -mindepth 2 -maxdepth 2 -name "$1.jsonl" 2>/dev/null | head -1; }
+# agent_titles <transcript>: the names the conversation was given, oldest first.
+agent_titles() { grep '^{"type":"custom-title"' "$1" | jq -r '.customTitle // empty' 2>/dev/null; }
+# agent_folder_of <transcript>: where the conversation was started. Claude resumes it only there.
+agent_folder_of() { jq -rn 'first(inputs | .cwd // empty)' "$1" 2>/dev/null; }
+# agent_is_ours <transcript> <name in herdr>: whether the conversation ever had that name. On the
+# phone, web-coord is web, or web-coord if it was started by that name.
+agent_is_ours() { agent_titles "$1" | grep -Fx -e "$2" -e "${2%-coord}" >/dev/null; }
+
+# agent_latest <folder> <name in herdr>: the id of the latest conversation of that name there.
+agent_latest() {
+  local key file
+  key=${1//[^A-Za-z0-9]/-}
+  # shellcheck disable=SC2012  # by time, and Claude Code picks these names
+  while IFS= read -r file; do
+    if [[ $(agent_folder_of "$file") == "$1" ]] && agent_is_ours "$file" "$2"; then basename "$file" .jsonl; return; fi
+  done < <(ls -t "$HOME/.claude/projects/${key:0:200}"*/*.jsonl 2>/dev/null)
+}
+
+# agent_process <info>: the Claude process in front there, as {pid, argv, cwd}, or nothing.
+agent_process() {
+  jq -c '.foreground_process_group_id as $group
+    | [.foreground_processes[]? | {pid, cwd, argv: (.argv // ((.cmdline // "") | split(" ")))}
+       | select(any(.argv[:2][]; split("/")[-1] == "claude"))]
+    | (map(select(.pid == $group)) + .)[0] // empty' <<<"$1"
+}
+# agent_is_complete <process>: whether it was started as a coordinator or general session, with all its options.
+agent_is_complete() { jq -e '.argv | index("--remote-control") and (index("--append-system-prompt-file") or index("--append-system-prompt"))' <<<"$1" >/dev/null; }
+# agent_session_of <pid>: the id of the conversation that process has open, or nothing.
+agent_session_of() { jq -r '.sessionId // empty' "$HOME/.claude/sessions/$1.json" 2>/dev/null || true; }
+# agent_open_elsewhere <id> <pane> <pid, or nothing>: whether another live Claude has that conversation.
+agent_open_elsewhere() {
+  local file pid
+  herdr pane list | jq -e --arg id "$1" --arg pane "$2" \
+    'any(.result.panes[]; .pane_id != $pane and .agent == "claude" and .agent_session.value == $id)' >/dev/null && return
+  for file in "$HOME"/.claude/sessions/*.json; do
+    pid=$(jq -r --arg id "$1" 'select(.sessionId == $id) | .pid' "$file" 2>/dev/null) || continue
+    [[ -n $pid && $pid != "$3" ]] || continue
+    # A file can outlive its process, and another program then gets the number.
+    if [[ $(ps -p "$pid" -o args= 2>/dev/null) == *claude* ]]; then return 0; fi
+  done
+  return 1
+}

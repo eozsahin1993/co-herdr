@@ -49,12 +49,13 @@ worktrees() {
 
 # Whether a pane of workspace $1 shows an agent with a background job, or can't be read.
 background() {
-  local panes pane shown
-  panes=$(herdr pane list --workspace "$1" | jq -r '.result.panes[].pane_id') || return 0
-  for pane in $panes; do
-    shown=$(herdr pane read "$pane" --source visible 2>/dev/null) || return 0
-    shows_background_job <<<"$shown" && return 0
-  done
+  local panes pane kind shown
+  panes=$(herdr pane list --workspace "$1" | jq -r '.result.panes[] | "\(.pane_id) \(.agent // "-")"') || return 0
+  while IFS=' ' read -r pane kind; do  # its caller has set IFS to a tab
+    [[ -n $pane ]] || continue
+    shown=$(herdr pane read "$pane" --source visible 2>/dev/null </dev/null) || return 0
+    shows_background_job "$kind" <<<"$shown" && return 0
+  done <<<"$panes"
   return 1
 }
 

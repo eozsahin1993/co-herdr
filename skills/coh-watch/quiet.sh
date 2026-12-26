@@ -22,7 +22,7 @@ workspaces=$(herdr workspace list | jq -r --arg common "$common" --arg here "$he
   .result.workspaces[]
   | select(.worktree.is_linked_worktree == true and .worktree.repo_key == $common and .worktree.checkout_path != $here and ((.label // "") | (endswith("-coord") or . == "coordinator" or . == "general") | not))
   | [.workspace_id, .worktree.checkout_path] | @tsv')
-agents=$(herdr agent list | jq -r '.result.agents[] | [.workspace_id, .pane_id, (.name // "-"), .agent_status] | @tsv')
+agents=$(herdr agent list | jq -r '.result.agents[] | [.workspace_id, .pane_id, (.name // "-"), .agent_status, (.agent // "-")] | @tsv')
 
 # marks <branch>: what keeps that branch from being merged.
 marks() {
@@ -36,13 +36,13 @@ while IFS=$'\t' read -r ws path; do
   # A lead is named after its worktree's folder.
   lead=$(basename "$path")
   [[ -n $(awk -F'\t' -v ws="$ws" -v lead="$lead" '$1 == ws && $3 == lead' <<<"$agents") ]] || lead=""
-  while IFS=$'\t' read -r aws pane name status; do
+  while IFS=$'\t' read -r aws pane name status kind; do
     [[ $aws == "$ws" && ( -z $lead || $name == "$lead" ) ]] || continue
     todo="read"
     case $status in
       working) todo="wait" ;;
       blocked) ;;
-      *) if herdr pane read "$pane" --source visible 2>/dev/null | shows_background_job; then todo="wait"; fi ;;
+      *) if herdr pane read "$pane" --source visible 2>/dev/null | shows_background_job "$kind"; then todo="wait"; fi ;;
     esac
     branch=$(git -C "$path" branch --show-current 2>/dev/null || true)
     pr=""

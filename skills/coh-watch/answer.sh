@@ -4,27 +4,27 @@
 #
 #   answer.sh <agent> '<the user's answer, in their words>'
 #
-# herdr refuses a prompt to a blocked agent. So this closes the question with
-# Esc, which ends that turn, and sends the answer as a prompt. It won't close
+# herdr refuses a prompt to a blocked agent. So this closes the question (in
+# Claude Code with Esc), which ends that turn, and sends the answer as a prompt. It won't close
 # anything but a question: Esc on an approval would deny it.
 set -euo pipefail
 
 [[ $# -eq 2 && -n $1 && -n $2 ]] || { echo "usage: answer.sh <agent> '<answer>'" >&2; exit 2; }
 agent=$1 answer=$2
+# shellcheck source=agents/load.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../agents/load.sh"
 die() { echo "answer: $*" >&2; exit 1; }
 
 status() { herdr agent get "$agent" | jq -er '.result.agent.agent_status'; }
 # question: the options of the question it shows. Fails if it shows none, such as
-# an approval. A question's last lines say "Enter to select · ↑/↓ to navigate ·
-# Esc to cancel".
+# an approval.
 question() {
-  local screen footer
+  local screen
   screen=$(herdr agent read "$agent" --source visible) || return 1
-  footer=$(grep '[^[:space:]]' <<<"$screen" | tail -n 12 | tr -s '[:space:]' ' ')
-  grep -qi 'enter to select' <<<"$footer" || return 1
-  ! grep -qiE 'do you want to proceed|tab to amend' <<<"$footer" || return 1
-  grep -E '^[^0-9]*[0-9]+\. ' <<<"$screen" | sed 's/^[^0-9]*//'
+  agent_question <<<"$screen"
 }
+# How a question looks, and which key closes it, depends on the agent.
+use_agent_seen "$(herdr agent get "$agent" 2>/dev/null | jq -r '.result.agent.agent // empty')"
 
 note=""
 now=$(status) || die "no live agent named $agent"
@@ -38,7 +38,7 @@ case $now in
       if [[ $(status) != blocked ]] || ! shown=$(question) || [[ $shown != "$asked" ]]; then
         die "$agent no longer shows that question, so nothing was sent: look with herdr agent read $agent"
       fi
-      herdr agent send-keys "$agent" esc >/dev/null
+      herdr agent send-keys "$agent" "$agent_close_question" >/dev/null
       if herdr agent wait "$agent" --until idle --until "done" --timeout "${ANSWER_WAIT_MS:-5000}" >/dev/null 2>&1; then closed=true; break; fi
     done
     $closed || die "the question of $agent didn't close: look with herdr agent read $agent"

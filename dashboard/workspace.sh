@@ -3,6 +3,9 @@
 # Sourced by open.sh, show.sh, bin/coh and the coh skill's start.sh: the ready-made
 # panes, and which coordinator a herdr workspace belongs to.
 
+# shellcheck source=agents/load.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../agents/load.sh"
+
 # Each is `coh <name>` in any terminal, and /coh <name> in Claude. To add one: its name
 # here, its class in dashboard.py, what it needs in pane.sh, its place beside a coordinator in
 # open.sh, and its name in the coh skill's SKILL.md.
@@ -20,12 +23,12 @@ find_coordinator() {
   [[ -n $ws ]] || { why="run this in a terminal inside herdr"; return 1; }
   space=$(herdr workspace list | jq -ec --arg ws "$ws" '.result.workspaces[] | select(.workspace_id == $ws)') \
     || { why="herdr doesn't know workspace $ws"; return 1; }
-  # The coordinator's agent is <name>-coord. If herdr lost that name, it's the only Claude there.
+  # The coordinator's agent is <name>-coord. If herdr lost that name, it's the only agent of its kind there.
   # The main checkout of a repo named like my-coord has such a label too, but is no coordinator's.
-  found=$(herdr agent list | jq -ec --arg ws "$ws" --argjson space "$space" '
+  found=$(herdr agent list | jq -ec --arg ws "$ws" --arg kind "$coordinator_agent" --argjson space "$space" '
     [.result.agents[] | select(.workspace_id == $ws)] as $all
     | [$all[] | select((.name // "") | endswith("-coord"))] as $named
-    | [$all[] | select(.agent == "claude")] as $claudes
+    | [$all[] | select(.agent == $kind)] as $claudes
     | ($space.label // "") as $label
     | ($space.worktree.is_linked_worktree == false and $label == ($space.worktree.checkout_path // "" | split("/") | last)) as $main
     | {coordinator: ($named != [] or ($main | not) and ($label == "coordinator" or ($label | endswith("-coord")))),

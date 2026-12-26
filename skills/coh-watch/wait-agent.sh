@@ -32,10 +32,12 @@ for flag in "$@"; do
 done
 
 status() { herdr agent get "$agent" 2>/dev/null | jq -r '.result.agent.agent_status // empty'; }
-cwd=$(herdr agent get "$agent" | jq -er '.result.agent.cwd') || { echo "no live agent named $agent" >&2; exit 1; }
+found=$(herdr agent get "$agent" || true)
+cwd=$(jq -er '.result.agent.cwd' <<<"$found") || { echo "no live agent named $agent" >&2; exit 1; }
+kind=$(jq -r '.result.agent.agent // empty' <<<"$found")
 start=$(git -C "$cwd" rev-parse HEAD 2>/dev/null || true)
 
-busy() { herdr agent read "$agent" --source visible 2>/dev/null | shows_background_job; }
+busy() { herdr agent read "$agent" --source visible 2>/dev/null | shows_background_job "$kind"; }
 
 # herdr's own wait blocks until the agent's state changes, so nothing polls.
 if $next; then

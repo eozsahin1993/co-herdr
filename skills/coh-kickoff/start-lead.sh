@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start the lead of one topic: a new herdr worktree on branch <type>/<slug> from
-# the latest default branch, the project's setup run in it, and Claude
+# the latest default branch, the project's setup run in it, and the lead
 # in its first tab, "lead", named <type>-<slug>. Then brief it with `herdr agent prompt`.
 #
 #   start-lead.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>]
@@ -9,8 +9,8 @@
 # ~/.herdr/worktrees/<repo>/<type>-<slug>. --setup runs in the new worktree
 # before the lead starts, and prints only if it fails, e.g. --setup 'npm ci' or
 # --setup 'python3 -m venv .venv && .venv/bin/pip install -r requirements.txt'.
-# --model is the Claude model for this lead, e.g. sonnet or opus. Without it,
-# the lead gets the project's `Worker model:`, or Claude Code's default.
+# --model is the model for this lead, e.g. sonnet or opus. Without it, the lead
+# gets the project's `Worker model:`, or the agent's default.
 set -euo pipefail
 
 usage() { echo "usage: start-lead.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>]" >&2; exit 2; }
@@ -27,8 +27,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# shellcheck source=skills/coh-kickoff/start-claude.sh
-source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/start-claude.sh"
+# shellcheck source=skills/coh-kickoff/start-agent.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/start-agent.sh"
 
 [[ $branch =~ ^[a-z]+/[a-z0-9][a-z0-9._-]*$ ]] || die "branch must look like <type>/<slug>, e.g. fix/login-timeout"
 name=${branch//\//-}
@@ -77,5 +77,5 @@ if [[ -n $setup ]]; then
   rm -f "$log"
 fi
 
-start_claude "$name" "$pane"
+start_agent "$name" "$pane" lead
 echo "lead $name: branch $branch from origin/$base, pane $pane, $path, permissions $mode, model $model_note"

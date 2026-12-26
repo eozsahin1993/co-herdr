@@ -45,13 +45,6 @@ a_worker_gets_the_status_line_too() {
     '["~/.claude/co-herdr/dashboard/status-line.sh","notifications_disabled",["AskUserQuestion"]]'
 }
 
-every_set_of_settings_goes_into_one_flag() {
-  lead
-  # shellcheck disable=SC2016  # for the script it runs, not this one
-  passes bash -c 'source "$1"; model=""; start_claude feat-x-tests p1 "{\"a\": {\"b\": 1}}" "{\"a\": {\"c\": 2}}"' _ "$root/skills/coh-kickoff/start-claude.sh"
-  called '-- --permission-mode auto --settings {"a":{"b":1,"c":2}}'
-}
-
 a_name_like_a_coordinators_is_refused() {
   lead
   exits 1 "$start" coord
@@ -149,7 +142,6 @@ wrong_calls_are_refused() {
 check starts_a_worker_in_a_named_tab
 check a_worker_notifies_nobody_and_asks_only_its_lead
 check a_worker_gets_the_status_line_too
-check every_set_of_settings_goes_into_one_flag
 check a_name_like_a_coordinators_is_refused
 check a_worker_starts_no_workers
 check only_a_lead_starts_workers
