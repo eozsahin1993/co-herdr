@@ -8,13 +8,14 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage() { echo "usage: coordinator init [dir] [--general] [settings...]  |  coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>]" >&2; exit 2; }
+usage() { echo "usage: coordinator init [dir] [--no-general] [settings...]  |  coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>]" >&2; exit 2; }
 die() { echo "coordinator: $*" >&2; exit 1; }
 
-no_repo=false review="" merge="" prs="" permissions="" workers="" general=false args=()
+no_repo=false review="" merge="" prs="" permissions="" workers="" general=false no_general=false args=()
 # `coordinator init [dir]` sets a project up in one go: the repo opened in herdr,
-# and its coordinator, named after it. --general adds a second phone session for
-# questions and research that aren't coordinator work.
+# its coordinator, named after it, and a general session beside it, like a
+# chat app's #general: a second phone session for questions and research that
+# aren't coordinator work. --no-general leaves that one out.
 init=false
 if [[ ${1:-} == init ]]; then init=true; shift; fi
 while [[ $# -gt 0 ]]; do
@@ -26,6 +27,7 @@ while [[ $# -gt 0 ]]; do
     --permissions) permissions=${2:-}; shift 2 || usage ;;
     --workers) workers=${2:-}; shift 2 || usage ;;
     --general) general=true; shift ;;
+    --no-general) general=false; no_general=true; shift ;;
     -*) usage ;;
     *) args+=("$1"); shift ;;
   esac
@@ -45,6 +47,7 @@ else
   name=${args[0]}
   dir=${args[1]:-$PWD}
 fi
+$init && ! $no_general && general=true
 $general && ! $init && die "--general goes with init"
 [[ -z $review || $review =~ ^(none|skim|thorough)$ ]] || die "--review is none, skim or thorough"
 [[ -z $merge || $merge =~ ^(you|me)$ ]] || die "--merge is you (you merge) or me (the coordinator merges)"
