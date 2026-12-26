@@ -43,7 +43,7 @@ without_any_numbers_it_says_when_they_come() {
 
 # logs <folder a session runs in> [<session>]: its log. The path is in $log.
 logs() {
-  log="$HOME/.claude/projects/$(sed 's/[^a-zA-Z0-9]/-/g' <<<"$1")/${2:-s1}.jsonl"
+  log="$HOME/.claude/projects/${1//[^a-zA-Z0-9]/-}/${2:-s1}.jsonl"
   mkdir -p "$(dirname "$log")"
   jq -nc --arg cwd "$1" '{type: "user", cwd: $cwd, message: {content: "a secret plan"}}' >>"$log"
 }

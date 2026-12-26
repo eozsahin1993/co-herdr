@@ -24,16 +24,19 @@ github() {
 }
 checks() { echo "{\"statusCheckRollup\":[{\"conclusion\":\"SUCCESS\"},{\"conclusion\":\"$1\"}]}"; }
 
-each_topic_has_its_status_and_stages() {
+merge_is() { "$root/skills/coord-settings/settings.sh" --project app set Merge "$1" >/dev/null; }
+
+each_topic_is_one_row_under_the_stage_names() {
+  merge_is me
   topic w1 feat/x working; topic w2 fix/y "done"
   github open fix/y 12 "fix: y" "$(checks SUCCESS)"
   github merged feat/old 11 "feat: old"
   report 113 22
   has "2 open · 1 recently merged"
-  [[ $(row feat-x) == *"WORKING   0m" ]] || fail "$out"
-  [[ $(row fix-y) == *"DONE   0m" ]] || fail "$out"
-  in_order feat-x "◉ work" "○ PR" "○ CI" "○ review" "○ merged" \
-    fix-y "● work" "● PR #12" "● CI" "◉ review" "○ merged" merged "#11" "feat: old"
+  equals "$(grep -c "work    PR      CI      review  merged" <<<"$out")" 1
+  equals "$(row feat-x)" "▌ ⠏ feat-x        WORKING      ◉━━━━━━━○───────○───────○───────○  0m"
+  equals "$(row fix-y)" "▌ ✓ fix-y         DONE         ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  0m  #12"
+  in_order "work    PR" feat-x fix-y merged "#11" "feat: old"
 }
 
 ci_and_review_show_as_they_are() {
@@ -43,9 +46,12 @@ ci_and_review_show_as_they_are() {
   github open feat/c 3 c "$(checks SUCCESS | jq -c '.reviewDecision = "CHANGES_REQUESTED"')"
   github open feat/d 4 d
   github merged feat/e 5 e
-  report 113 40
-  in_order "PR #1 " "✗ CI failed" "○ review" "PR #2 " "◉ CI" "○ review" "PR #3 " "● CI" "✗ review" \
-    "PR #4 " "○ CI unknown" "PR #5 " "● CI" "● review" "● merged"
+  report 80 22
+  [[ $(row feat-a) == *"●━●━✗─○─○  0m  #1" ]] || fail "$out"
+  [[ $(row feat-b) == *"●━●━◉─○─○  0m  #2" ]] || fail "$out"
+  [[ $(row feat-c) == *"●━●━●━✗─○  0m  #3" ]] || fail "$out"
+  [[ $(row feat-d) == *"●━●─?─○─○  0m  #4" ]] || fail "$out"
+  [[ $(row feat-e) == *"●━●━●━●━●  0m  #5" ]] || fail "$out"
 }
 
 a_forks_branch_of_the_same_name_is_not_the_topics() {
@@ -66,7 +72,7 @@ the_first_tabs_agent_leads_and_the_others_are_a_count() {
   worktree feat/x; workspace w1 "$path" feat-x
   in_tab w1 10 feat-x-docs blocked; in_tab w1 2 feat-x working; in_tab w1 3 feat-x-tests idle
   report 113 22
-  [[ $(row feat-x) == *"WORKING   0m  +2 helpers" ]] || fail "$out"
+  [[ $(row feat-x) == *"WORKING "*"  0m  +2" ]] || fail "$out"
   lacks feat-x-docs
 }
 
@@ -80,29 +86,55 @@ only_this_repos_topics_are_listed() {
   lacks theirs; lacks plain; lacks "NEEDS YOU"
 }
 
-many_topics_get_a_line_each_and_none_vanishes() {
+topics_that_do_not_fit_are_counted() {
   local n
   for n in 1 2 3 4 5 6 7 8; do topic "w$n" "feat/t$n" idle; done
   topic w9 feat/busy working; topic w10 feat/stuck blocked
-  github open feat/busy 7 busy "$(checks SUCCESS)"
   report 100 22
-  in_order feat-stuck feat-busy "●─●─●─◉─○" "#7" feat-t1 feat-t8
+  in_order feat-stuck feat-busy feat-t1 feat-t8
   lacks more
-  report 100 8
-  in_order "10 open" feat-stuck feat-busy feat-t1 "+5 more"
-  equals "$(wc -l <<<"$out" | tr -d ' ')" 7
+  report 100 9
+  in_order "10 open" "work    PR" feat-stuck feat-busy feat-t1 "+5 more"
+  equals "$(wc -l <<<"$out" | tr -d ' ')" 8
   report 100 3
   in_order "10 open" "+10 more, 1 waiting on you"
 }
 
-the_stages_fit_the_width() {
-  topic w1 feat/x working
-  github open feat/x 12345 x
-  local width
-  for width in 72 80 100 140; do
-    report "$width" 22
-    in_order "PR #12345" "CI unknown" "○ merged"
-  done
+the_users_own_review_has_a_label() {
+  merge_is me
+  topic w1 feat/a idle; topic w2 feat/b idle; topic w3 feat/c "done"; topic w4 feat/d idle
+  topic w5 feat/e working; topic w6 feat/f blocked; topic w7 feat/g idle; topic w8 feat/h idle
+  local branch
+  for branch in a c d e f g h; do git config "branch.feat/$branch.coordReview" you; done
+  github open feat/a 1 a "$(checks SUCCESS)"
+  github open feat/b 2 b "$(checks SUCCESS)"   # not marked as the user's
+  github open feat/c 3 c "$(checks "")"        # checks still running
+  github open feat/d 4 d "$(checks FAILURE)"
+  github open feat/e 5 e "$(checks SUCCESS)"
+  github open feat/f 6 f "$(checks SUCCESS)"
+  github open feat/g 7 g "$(checks SUCCESS | jq -c '.reviewDecision = "APPROVED"')"
+  report 113 40                                # feat/h has no pull request
+  [[ $(row feat-a) == *" YOUR REVIEW  ●"* && $(row feat-c) == *" YOUR REVIEW  ●"* ]] || fail "$out"
+  equals "$(grep -c "YOUR REVIEW" <<<"$out")" 2
+}
+
+with_merge_you_every_open_pull_request_is_the_users() {
+  topic w1 feat/a idle
+  github open feat/a 1 a "$(checks SUCCESS)"
+  report 113 22; has "YOUR REVIEW"   # not set: you is the default
+  merge_is you
+  report 113 22; has "YOUR REVIEW"
+  merge_is me
+  report 113 22; lacks "YOUR REVIEW"; has IDLE
+}
+
+a_long_name_is_cut_and_the_rest_stays() {
+  topic w1 feat/a-name-as-long-as-herdr-takes working
+  github open feat/a-name-as-long-as-herdr-takes 12345 x "$(checks SUCCESS)"
+  report 113 22
+  in_order "feat-a-name-as-long-as-herd… " "◉━━━━━━━○  0m  #12345"
+  report 60 22
+  in_order "feat-a-name-as-… " "●━●━●━" "0m  #12345"
 }
 
 a_narrow_pane_is_cut_to_its_width() {
@@ -147,7 +179,7 @@ minutes_are_kept_over_a_restart() {
   local file="$HOME/.claude/herdr-coord/state/app.report.json"
   jq 'map_values(. - 4500)' "$file" >"$T/earlier"; cp "$T/earlier" "$file"
   report 113 22
-  [[ $(row feat-x) == *"IDLE   1h 15m" ]] || fail "$out"
+  [[ $(row feat-x) == *"IDLE "*"  1h 15m" ]] || fail "$out"
 }
 
 it_gives_the_terminal_back() {
@@ -157,14 +189,16 @@ it_gives_the_terminal_back() {
   [[ $out == *$'\033[?25h\033[?1049l' ]] || fail "it didn't give the screen back"
 }
 
-check each_topic_has_its_status_and_stages
+check each_topic_is_one_row_under_the_stage_names
 check ci_and_review_show_as_they_are
 check a_forks_branch_of_the_same_name_is_not_the_topics
 check blocked_topics_come_first_then_working_ones
 check the_first_tabs_agent_leads_and_the_others_are_a_count
 check only_this_repos_topics_are_listed
-check many_topics_get_a_line_each_and_none_vanishes
-check the_stages_fit_the_width
+check topics_that_do_not_fit_are_counted
+check the_users_own_review_has_a_label
+check with_merge_you_every_open_pull_request_is_the_users
+check a_long_name_is_cut_and_the_rest_stays
 check a_narrow_pane_is_cut_to_its_width
 check titles_cannot_send_escape_codes
 check github_out_of_reach_still_shows_the_topics

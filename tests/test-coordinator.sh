@@ -133,6 +133,7 @@ init_refuses_a_folder_name_without_letters() {
 dashboard_installed() { ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashboard"; }
 # layout <folder> [<flag>]: exactly the calls that open the dashboard there, in order.
 layout() {
+  # shellcheck disable=SC2088  # typed as it is: the pane's shell expands it
   local pane="~/.claude/herdr-coord/dashboard/pane.sh"
   equals "$(grep '^herdr pane' "$FAKE/calls")" "herdr pane split pNew --direction right --ratio 0.65 --cwd $1 --no-focus
 herdr pane rename p1 terminal

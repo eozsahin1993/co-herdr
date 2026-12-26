@@ -186,14 +186,16 @@ LOOK = {'working': (BLUE, 'WORKING'), 'blocked': (RED, 'NEEDS YOU'), 'done': (GR
 MARK = {'blocked': '!', 'done': '✓'}
 PASSED = ('SUCCESS', 'NEUTRAL', 'SKIPPED')
 FAILED = ('FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'STALE')
-# A stage of a topic is finished, under way, not reached, or failed.
-FINISHED, NOW, LATER, BAD = 2, 1, 0, -1
+# A stage of a topic is finished, under way, not reached, failed, or can't be read.
+STAGES = ('work', 'PR', 'CI', 'review', 'merged')
+FINISHED, NOW, LATER, BAD, UNKNOWN = 2, 1, 0, -1, None
 
 
 class Report:
     def __init__(self, project, common):
         self.project, self.common = project, common
         self.topics, self.pulls, self.merged = [], [], []
+        self.user_merges = False
         self.herdr_ok = self.github_ok = None  # None until the first answer
         self.seen_file = os.path.join(STATE, f'{project}.report.json')
         self.seen, self.keep = load(self.seen_file), False
@@ -230,6 +232,9 @@ class Report:
             return
         agents = agents['result']['agents']
         if self.common:
+            settings = os.path.join(HOME, '.claude/skills/coord-settings/settings.sh')
+            merge = run(settings, '--project', self.project, 'get', 'Merge')
+            self.user_merges = merge is not None and merge.strip() in ('you', '')  # you is the default
             order = {tab['tab_id']: tab['number'] for tab in tabs['result']['tabs']}
             topics = [self.topic(space, agents, order) for space in spaces['result']['workspaces'] if self.ours(space)]
         else:
@@ -262,43 +267,42 @@ class Report:
         lead = next((a for a in inside if a.get('tab_id') == first), None)
         path = space['worktree']['checkout_path']
         branch = (run('git', '-C', path, 'branch', '--show-current') or '').strip()
+        yours = self.user_merges or bool(branch) and (
+            run('git', '-C', path, 'config', '--get', f'branch.{branch}.coordReview') or '').strip() == 'you'
         return self.card(clean(space.get('label') or os.path.basename(path)), lead,
-                         space['workspace_id'], len(inside) - (1 if lead else 0), branch)
+                         space['workspace_id'], len(inside) - (1 if lead else 0), branch, yours)
 
-    def card(self, name, agent, place=None, helpers=0, branch=''):
+    def card(self, name, agent, place=None, helpers=0, branch='', yours=False):
         agent = agent or {}
         status = agent.get('agent_status')
         key = f'{place or agent.get("pane_id")} {name} {status} {agent.get("state_change_seq")}'
         since = number(self.seen.get(key)) or time.time()
-        return {'key': key, 'name': name, 'status': status, 'since': since, 'helpers': helpers, 'branch': branch}
+        return {'key': key, 'name': name, 'status': status, 'since': since, 'helpers': helpers,
+                'branch': branch, 'yours': yours}
 
     def stages(self, topic):
-        """Its pull request's number, if any, and [(name, state)] from work to merged."""
+        """How far a topic is, without how it looks: its pull request's number, if any, the
+        state of each of STAGES, and whether it waits on the user's own review."""
         def mine(pulls):
             return next((p for p in pulls if topic['branch'] and p.get('headRefName') == topic['branch']
                          and not p.get('isCrossRepository')), None)
         pull = mine(self.pulls)
-        if pull:
-            word, checks = 'CI', LATER
-            if 'statusCheckRollup' not in pull:
-                word = 'CI unknown'
-            else:
-                ends = [(c.get('conclusion') or c.get('state') or '').upper() for c in pull['statusCheckRollup'] or []]
-                if any(e in FAILED for e in ends):
-                    word, checks = 'CI failed', BAD
-                elif ends and all(e in PASSED for e in ends):
-                    checks = FINISHED
-                elif ends:
-                    checks = NOW
-            review = {'APPROVED': FINISHED, 'CHANGES_REQUESTED': BAD}.get(
-                pull.get('reviewDecision'), NOW if checks == FINISHED else LATER)
-            return pull['number'], [('work', FINISHED), (f'PR #{pull["number"]}', FINISHED), (word, checks),
-                                    ('review', review), ('merged', LATER)]
-        pull = mine(self.merged)
-        if pull:
-            return pull['number'], [('work', FINISHED), (f'PR #{pull["number"]}', FINISHED), ('CI', FINISHED),
-                                    ('review', FINISHED), ('merged', FINISHED)]
-        return None, [('work', NOW), ('PR', LATER), ('CI', LATER), ('review', LATER), ('merged', LATER)]
+        if not pull:
+            pull = mine(self.merged)
+            if pull:
+                return pull['number'], [FINISHED] * 5, False
+            return None, [NOW, LATER, LATER, LATER, LATER], False
+        checks = LATER
+        if 'statusCheckRollup' not in pull:
+            checks = UNKNOWN
+        elif pull['statusCheckRollup']:
+            ends = [(c.get('conclusion') or c.get('state') or '').upper() for c in pull['statusCheckRollup']]
+            checks = BAD if any(e in FAILED for e in ends) else FINISHED if all(e in PASSED for e in ends) else NOW
+        review = {'APPROVED': FINISHED, 'CHANGES_REQUESTED': BAD}.get(
+            pull.get('reviewDecision'), NOW if checks == FINISHED else LATER)
+        yours = (topic['yours'] and checks != BAD and review in (NOW, LATER)
+                 and topic['status'] not in ('working', 'blocked'))
+        return pull['number'], [FINISHED, FINISHED, checks, review, LATER], yours
 
     def frame(self, cols, rows, tick):
         beat = tick % 8 < 4
@@ -316,37 +320,26 @@ class Report:
             out.append([s('  waiting for herdr', DIM)])
         elif not topics:
             out.append([s('  nothing open' if self.common else '  no workers here, and no repository to report on', DIM)])
-        # Full cards while they fit, else one line each, and a count of what's left out.
-        tall = 3 if self.common else 2
-        small = len(topics) * tall - 1 > rows - 1 - len(out) or cols < 72
-        if small and len(topics) > rows - 1 - len(out):
+        # One row per topic under one row of stage names, then a count of what's left out.
+        name_width = min(28, max(12, cols - 44), max([12] + [len(t['name']) for t in topics]))
+        gap = 8 if cols >= name_width + 72 else 2
+        names = [[s(' ' * (name_width + 19) + ''.join(f'{name:{gap}}' for name in STAGES), DIM)]] if self.common and gap == 8 else []
+        lines = rows - 1  # the last row stays free
+        if topics and len(topics) > lines - len(out) - len(names):
             out = out[:1]  # no empty line under the title
-        space = rows - 1 - len(out)
-        show = topics if len(topics) <= space or not small else topics[:max(0, space - 1)]
-        for t in show:
-            color, word = LOOK.get(t['status']) or (DIM, clean(t['status']).upper())
-            edge = mix(color, WHITE, 0.5) if t['status'] == 'blocked' and beat else color
-            mark = SPIN[tick % 10] if t['status'] == 'working' else MARK.get(t['status'], '·')
-            pull, stages = self.stages(t) if self.common else (None, [])
-            start = [s('▌', edge), s(' '), s(mark, edge), s(' ')]
-            age, helpers = span(time.time() - t['since']), t['helpers']
-            if small:
-                width = max(12, min(32, cols - 52))
-                info = f' {age:>7}' + (f'  #{pull}' if pull else '') + (f'  +{helpers}' if helpers else '')
-                out.append(start + [s(f'{t["name"][:width]:{width}} '), pill(edge, f'{word:9}'), s(' ')]
-                           + self.dots(stages, beat) + [s(info, DIM)])
-                continue
-            info = f'  {age}' + (f'  +{helpers} helper{"s" if helpers > 1 else ""}' if helpers else '')
-            out.append(start + [s(t['name'][:max(12, cols - 40)], bold=True), s('  '), pill(edge, word), s(info, DIM)])
-            if stages:
-                out.append([s('▌', edge), s('   ')] + self.line(stages, t['status'] == 'working', cols, tick))
-            out.append([])
+            if lines - len(out) - len(names) < 2:
+                names = []
+        space = lines - len(out) - len(names)
+        show = topics if len(topics) <= space else topics[:max(0, space - 1)]
+        if show:
+            out += names
+        out += [self.row(t, name_width, gap, tick) for t in show]
         hidden = topics[len(show):]
         if hidden:
             need = sum(t['status'] == 'blocked' for t in hidden)
             out.append([s(f'  +{len(hidden)} more' + (f', {need} waiting on you' if need else '')
                           + ': make this pane taller, or zoom it', RED if need else DIM)])
-        elif small:
+        if topics or recent:
             out.append([])
         room = rows - 2 - len(out)
         if recent and room > 0:
@@ -354,40 +347,36 @@ class Report:
             for i, pull in enumerate(recent[:room]):
                 out.append([s('  '), s('✓', mix(GREEN, OFF, i / 6)), s(f' #{pull["number"]:<4}', DIM),
                             s(clean(pull['title']), mix((215, 218, 230), DIM, min(1, i / 5)))])
-        return out[:max(1, rows - 1)]
+        return out[:max(1, lines)]
+
+    def row(self, topic, name_width, gap, tick):
+        """Mark, name, label, stages, time, pull request and helpers, on one line."""
+        pull, stages, yours = self.stages(topic) if self.common else (None, [], False)
+        status, name = topic['status'], topic['name']
+        color, word = (YELLOW, 'YOUR REVIEW') if yours else LOOK.get(status) or (DIM, clean(status).upper())
+        edge = mix(color, WHITE, 0.5) if status == 'blocked' and tick % 8 < 4 else color
+        mark = SPIN[tick % 10] if status == 'working' else MARK.get(status, '·')
+        name = name if len(name) <= name_width else name[:name_width - 1] + '…'
+        info = f'  {span(time.time() - topic["since"])}' + (f'  #{pull}' if pull else '')
+        info += f'  +{topic["helpers"]}' if topic['helpers'] else ''
+        return ([s('▌', edge), s(' '), s(mark, edge), s(f' {name:{name_width}} ', bold=True), pill(edge, f'{word:11}'), s(' ')]
+                + self.line(stages, status == 'working', gap, tick) + [s(info, DIM)])
 
     @staticmethod
-    def dots(stages, beat):
-        out = []
-        for i, (_, state) in enumerate(stages):
+    def line(stages, busy, gap, tick):
+        """The stages as dots on a line. Light runs along the piece a working topic is on."""
+        out, at = [], max((i for i, state in enumerate(stages) if state), default=0)
+        for i, state in enumerate(stages):
             color = RED if state == BAD else mix(BLUE, PINK, i / 4) if state else OFF
-            dot = {BAD: '✗', FINISHED: '●', NOW: '◉' if beat else '○', LATER: '○'}[state]
-            out += [s('─', OFF)] if i else []
+            dot = {BAD: '✗', FINISHED: '●', NOW: '○' if busy and tick % 8 >= 4 else '◉', LATER: '○', UNKNOWN: '?'}[state]
             out.append(s(dot, color))
-        return out
-
-    @staticmethod
-    def line(stages, busy, cols, tick):
-        """The stages spelled out. Light runs along the piece a working topic is on."""
-        words = sum(len(name) for name, _ in stages)
-        out, length = [], max(4, min(16, (cols - words - 22) // 4))
-        for i, (name, state) in enumerate(stages):
-            color = RED if state == BAD else mix(BLUE, PINK, i / 4) if state else OFF
-            blink = state == NOW and (busy or name != 'work') and tick % 8 >= 4
-            dot = {BAD: '✗', FINISHED: '●', NOW: '○' if blink else '◉', LATER: '○'}[state]
-            out += [s(dot, color), s(' '), s(name, None if state else DIM)]
             if i == len(stages) - 1:
                 break
-            out.append(s(' '))
-            for j in range(length):
-                if state == FINISHED and stages[i + 1][1]:
-                    out.append(s('━', mix(BLUE, PINK, (i + j / length) / 4)))
-                elif state == NOW and busy:
-                    glow = max(0, 1 - abs(j - (tick * 0.6) % (length + 6)) / 3)
-                    out.append(s('━', mix(OFF, mix(BLUE, PINK, (i + 0.5) / 4), glow)))
-                else:
-                    out.append(s('─', OFF))
-            out.append(s(' '))
+            done, here = state == FINISHED and stages[i + 1], busy and i == at
+            for j in range(gap - 1):
+                glow = max(0, 1 - abs(j - (tick * 0.4) % (gap + 4)) / 2) if here else 0
+                base = mix(BLUE, PINK, (i + j / gap) / 4) if done else OFF
+                out.append(s('━' if done or here else '─', mix(base, mix(BLUE, PINK, (i + 0.5) / 4), glow)))
         return out
 
 

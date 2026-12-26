@@ -104,15 +104,26 @@ Every new coordinator opens with three panes beside it:
 ```
 
 - **terminal**: a shell in the coordinator's folder, for you.
-- **report**: one card per topic, with its status, the minutes in it, any
-  helpers, and how far it is: work, pull request, CI, review, merged. Topics that wait
-  on you come first, in red. The last merged pull requests are below.
-  The minutes count from when the report first saw the status.
+- **report**: one row per topic, with its status, how far it is (work, pull request,
+  CI, review, merged), the time in that status, its pull request and `+2` for two
+  helpers. Topics that wait
+  on you come first, in red. A yellow `YOUR REVIEW` marks a pull request that
+  waits on your own review: every one with `Merge: you`, or just the branches with
+  `git config branch.<branch>.coordReview you`. The last merged pull requests are below.
+  The time counts from when the report first saw the status.
 - **usage**: how much of your plan's 5-hour and weekly limits is used, and the
   tokens each topic used today.
 
-In a small pane the topics shrink to a line each, and a last line stands for
-those that don't fit.
+Topics that don't fit in a pane are counted in a last line.
+
+```
+website 13:22:21 · 3 open   1 NEEDS YOU
+
+                                     work    PR      CI      review  merged
+▌ ! fix-login-timeout   NEEDS YOU    ◉───────○───────○───────○───────○  4m
+▌ ⠸ feat-export-csv     WORKING      ◉━━━━━━━○───────○───────○───────○  12m  +2
+▌ ✓ test-token-refresh  YOUR REVIEW  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  1h 35m  #42
+```
 
 It's all plain scripts, so it costs no tokens: herdr is asked every 5 seconds,
 GitHub every 2 minutes, and the tokens are counted from Claude Code's logs on

@@ -1,5 +1,6 @@
-# shellcheck shell=bash
-# Shared by test-report.sh and test-usage.sh, on top of lib.sh.
+# shellcheck shell=bash disable=SC2154
+# Shared by test-report.sh and test-usage.sh, on top of lib.sh, which sets
+# root and out.
 
 pane="$root/dashboard/pane.sh"
 # row <text>: the first line of the output with it.

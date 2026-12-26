@@ -71,6 +71,7 @@ a_broken_file_is_replaced() {
 }
 
 the_users_own_line_gets_the_input_and_shows() {
+  # shellcheck disable=SC2016  # the status line's own shell expands it
   status_line "$HOME/.claude/settings.json" '{"type":"command","command":"cat >\"$HOME/got\"; printf \"\\033[32mmine\\033[0m\\ntwo\""}'
   line "$(five 12 2000000000)"
   equals "$out" $'\033[32mmine\033[0m\ntwo'
