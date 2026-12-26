@@ -36,6 +36,8 @@ while IFS='|' read -r ws label path; do
   who=$label
   if [[ -n $path ]]; then who=$(git -C "$path" branch --show-current 2>/dev/null || true)
   else
+    # The main checkout of a repo named like herdr-coord is no coordinator.
+    [[ -z $common || $label != "$(basename "$dir")" ]] || continue
     herdr pane list --workspace "$ws" | jq -e --arg dir "$dir" 'any(.result.panes[]; .cwd == $dir)' >/dev/null || continue
   fi
   [[ $who =~ ^[a-z][a-z0-9_-]*-coord$ ]] || continue
