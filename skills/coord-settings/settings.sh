@@ -4,6 +4,7 @@
 #
 #   settings.sh path                 where the file is
 #   settings.sh show                 the file, or that there is none yet
+#   settings.sh get <Key>            a setting's value, or nothing
 #   settings.sh set <Key> <value>    set "- Key: value", replacing the old line
 #   settings.sh add '<line>'         add a line of the user's own, as "- <line>"
 #   settings.sh remove <Key>         take a setting out
@@ -12,7 +13,7 @@
 # or the folder itself outside a repo. --project <name> picks one instead.
 set -euo pipefail
 
-usage() { sed -n '5,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 project=""
 if [[ ${1:-} == --project ]]; then project=${2:?}; shift 2; fi
@@ -34,6 +35,10 @@ create() {
 case ${1:-} in
   path) echo "$file" ;;
   show) if [[ -e $file ]]; then cat "$file"; else echo "no settings yet for $project ($file)"; fi ;;
+  get)
+    [[ $# -eq 2 ]] || usage
+    [[ -e $file ]] && awk -v key="$2" 'index($0, "- " key ":") == 1 { sub("^- " key ": *", ""); print; exit }' "$file"
+    true ;;
   set)
     [[ $# -eq 3 && $2 =~ ^[A-Za-z][A-Za-z0-9\ -]*$ ]] || usage
     create
