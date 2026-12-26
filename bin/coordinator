@@ -15,7 +15,8 @@ no_repo=false review="" merge="" prs="" permissions="" workers="" general=false 
 # `coordinator init [dir]` sets a project up in one go: the repo opened in herdr,
 # its coordinator, named after it, and a general session beside it, like a
 # chat app's #general: a second phone session for questions and research that
-# aren't coordinator work. --no-general leaves that one out.
+# aren't coordinator work, in a worktree of its own. --no-general leaves that
+# one out.
 init=false
 if [[ ${1:-} == init ]]; then init=true; shift; fi
 while [[ $# -gt 0 ]]; do
@@ -40,8 +41,9 @@ if $init; then
   else
     no_repo=true
   fi
-  # The project's folder name, as a herdr name: lower case, other characters as -.
-  name=$(basename "$dir" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]/-/g; s/^[^a-z]*//' | cut -c1-26)
+  # The project's folder name, as a herdr name: lower case, other characters as -,
+  # and short enough that <name>-general fits herdr's 32 characters.
+  name=$(basename "$dir" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]/-/g; s/^[^a-z]*//' | cut -c1-24)
 else
   [[ ${#args[@]} -ge 1 && ${#args[@]} -le 2 ]] || usage
   name=${args[0]}
@@ -58,8 +60,10 @@ prompt_file="$HOME/.claude/herdr-coord/coordinator.md"
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "name must match [a-z][a-z0-9_-]{0,31}"
-# In herdr (the workspace, its branch and the agent) it is <name>-coord, so it
-# stands out from the workers. On the phone it is <name>.
+# In herdr its branch and agent are <name>-coord, so it stands out from the
+# workers. On the phone it is <name>. The workspace label is <name>-coord too,
+# except after init in a repo: there herdr groups the workspaces under the
+# project, so plain "coordinator" and "general" are clear.
 if $init; then coord=$name-coord; else coord=${name%-coord}-coord; fi
 [[ ${#coord} -le 32 ]] || die "$coord is too long for a herdr name (32 characters at most)"
 [[ -r $prompt_file ]] || die "missing $prompt_file"
@@ -67,14 +71,23 @@ if $init; then coord=$name-coord; else coord=${name%-coord}-coord; fi
 if herdr agent get "$coord" >/dev/null 2>&1; then
   die "a live herdr agent is already named $coord"
 fi
+label=$coord gname=$name-general glabel=$name-general
+if $init && ! $no_repo; then label=coordinator glabel=general; fi
+# Checked before anything is created, so init doesn't stop with half of it up.
+if $general && herdr agent get "$gname" >/dev/null 2>&1; then
+  die "a live herdr agent is already named $gname (--no-general starts just the coordinator)"
+fi
 
 if $no_repo; then
-  created=$(herdr workspace create --cwd "$dir" --label "$coord" --no-focus)
+  created=$(herdr workspace create --cwd "$dir" --label "$label" --no-focus)
   where="$dir, in place"
 else
   git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || die "$dir is not a git repository (use --no-repo for a plain folder)"
   if git -C "$dir" show-ref --verify --quiet "refs/heads/$coord"; then
     die "branch $coord already exists in $dir"
+  fi
+  if $general && git -C "$dir" show-ref --verify --quiet "refs/heads/$gname"; then
+    die "branch $gname already exists in $dir (--no-general starts just the coordinator)"
   fi
   if $init; then
     # The main checkout's own herdr workspace, which workers' worktrees hang off.
@@ -86,7 +99,7 @@ else
   base=$(git -C "$dir" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)
   base=${base#origin/}
   base=${base:-main}
-  created=$(herdr worktree create --cwd "$dir" --branch "$coord" --base "$base" --label "$coord" --no-focus)
+  created=$(herdr worktree create --cwd "$dir" --branch "$coord" --base "$base" --label "$label" --no-focus)
   where="branch $coord from $base, $(jq -r '.result.workspace.worktree.checkout_path' <<<"$created")"
 fi
 pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herdr reply: $created"
@@ -116,16 +129,27 @@ herdr agent start "$coord" --kind claude --pane "$pane" --timeout 60000 -- \
   --remote-control "$name" --name "$name" --permission-mode "$mode" --append-system-prompt-file "$prompt_file" >/dev/null \
   || die "Claude didn't come up ready in pane $pane (a trust or approval prompt?); check it with: herdr agent read $coord"
 
+# A new session waits for a first message, so send one: the coordinator then
+# does its start routine (settings, sweep, hourly check-in) without the user.
+herdr agent prompt "$coord" "You have just been started, and the user hasn't written yet. Do now what your role says to do at each start: read the project's settings and ask the user for any that are missing, clean up finished worktrees if this is a repo, and schedule the hourly check-in. Then wait for the user." \
+  --wait --until working --until blocked --timeout 15000 >/dev/null \
+  || echo "coordinator: $coord is up, but its first prompt may not have gone through: if it sits idle, write to it to get it started; check it with: herdr agent read $coord" >&2
+
 if $general; then
-  gname=$name-general
-  herdr agent get "$gname" >/dev/null 2>&1 && die "a live herdr agent is already named $gname"
-  gcreated=$(herdr workspace create --cwd "$dir" --label "$gname" --no-focus)
+  if $no_repo; then
+    gcreated=$(herdr workspace create --cwd "$dir" --label "$glabel" --no-focus)
+    gwhere="$dir, in place" update=""
+  else
+    gcreated=$(herdr worktree create --cwd "$dir" --branch "$gname" --base "$base" --label "$glabel" --no-focus)
+    gwhere="branch $gname from $base, $(jq -r '.result.workspace.worktree.checkout_path' <<<"$gcreated")"
+    update=" You run in your own worktree, which falls behind: before you answer about the code, bring it up to date by running: git fetch -q && git merge --ff-only origin/$base."
+  fi
   gpane=$(jq -er '.result.root_pane.pane_id' <<<"$gcreated") || die "unexpected herdr reply: $gcreated"
   herdr agent start "$gname" --kind claude --pane "$gpane" --timeout 60000 -- \
     --remote-control "$gname" --name "$gname" --permission-mode "$mode" --append-system-prompt \
-    "You are the general session for $name, for the user's questions and research from the phone: about the project or not. Answer and look things up yourself. Don't change the repository: anything to build or fix goes to the coordinator, the Claude session named $name, which you reach with ListAgents and SendMessage. Keep replies short." >/dev/null \
+    "You are the general session for $name, for the user's questions and research from the phone: about the project or not. Answer and look things up yourself.$update Don't change the project's files: anything to build or fix goes to the coordinator, the Claude session named $name, which you reach with ListAgents and SendMessage. Keep replies short." >/dev/null \
     || die "the general session didn't come up ready in pane $gpane; check it with: herdr agent read $gname"
-  echo "general $gname: workspace $(jq -r '.result.workspace.workspace_id' <<<"$gcreated"), pane $gpane"
+  echo "general $gname: workspace $(jq -r '.result.workspace.workspace_id' <<<"$gcreated"), pane $gpane, $gwhere"
 fi
 echo "coordinator $name ($coord in herdr): workspace $workspace, pane $pane, $where, permissions $mode"
 if [[ -e $settings ]]; then echo "settings: $settings"; fi

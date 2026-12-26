@@ -147,8 +147,8 @@ in), so it happens on its own:
 
 Ask the user before removing a worktree with commits that are in no merged pull
 request and not in the default branch, such as one whose pull request was
-closed without merging. Never touch the main checkout, your own worktree, or
-another repo's worktrees.
+closed without merging. Never touch the main checkout, your own worktree,
+the general session's (labelled `general`), or another repo's worktrees.
 
 ## Checking in
 
@@ -233,7 +233,9 @@ Write their answers with the coord-settings skill (`settings.sh set Review
 telling you. When the user tells you something that should hold for this project from
 now on, like the review, who merges, the permission mode, how many workers at
 once, or how a new worktree is set up, add it there as one short line (`settings.sh add`) and tell them in one sentence what you
-added. Keep it short enough to read in a minute. Rules for the whole team go
+added. Keep it short enough to read in a minute. An instruction for one task
+("stack the PRs for this one", "skip the review here") overrides the settings
+for that task only: don't write it to the file. Rules for the whole team go
 in the repo's CLAUDE.md instead.
 
 ## No code repository

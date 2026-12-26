@@ -54,7 +54,7 @@ git clone https://github.com/eozsahin1993/herdr-coord ~/herdr-coord
 Then, from any herdr pane:
 
 ```bash
-coordinator init ~/code/website     # a new project: opens it in herdr, and starts website-coord and website-general
+coordinator init ~/code/website     # a new project: opens it in herdr, with a coordinator and a general session
 coordinator init ~/code/website --no-general   # just the coordinator
 coordinator web ~/code/website      # a coordinator with a name you pick: web-coord in herdr, web on your phone
 coordinator api ~/code/api --review thorough --merge me
@@ -68,6 +68,13 @@ channels:
 - **`website-general`**: questions and research, about the project or not.
   It doesn't change the repo, and passes anything to build to the
   coordinator.
+
+In herdr, each has its own worktree under the project, labelled `coordinator`
+and `general`. In a folder with no repository, both run in the folder itself,
+labelled `website-coord` and `website-general`.
+
+The coordinator gets to work without waiting for you: it asks for any settings
+it's missing, and schedules its hourly check-in.
 
 Open the Claude app on your phone. The coordinator is in your Remote Control
 sessions under the name you gave it. Tell it what you want.
@@ -177,6 +184,8 @@ and it holds for that project from then on:
 "merge it yourself after CI", "two workers at most", "run `make setup` in new
 worktrees". It writes each one as a line in
 `~/.claude/herdr-coord/projects/<repo>.md` and tells you what it added.
+An instruction for one task ("skip the review here") counts for that task
+only, and isn't written down.
 
 You can read the file in a minute. Keep it in your own dotfiles if you like,
 so every machine gets it. Rules for your whole team belong in the repo's

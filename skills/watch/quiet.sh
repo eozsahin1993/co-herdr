@@ -2,7 +2,8 @@
 # List the workers of the repo you run it in that have gone quiet: idle, done
 # or unknown for a while with no background job of their own, or blocked at
 # all. Each line: the worker, its status, minutes in it, and its open pull
-# request, if any.
+# request, if any. Coordinators and the general session aren't workers, and are
+# left out.
 #
 #   quiet.sh [--minutes <n>]     quiet for at least n minutes (default 60)
 #   quiet.sh --all               every worker, quiet or not
@@ -39,7 +40,7 @@ background() {
 
 workspaces=$(herdr workspace list | jq -r --arg common "$common" --arg here "$here" '
   .result.workspaces[]
-  | select(.worktree.is_linked_worktree == true and .worktree.repo_key == $common and .worktree.checkout_path != $here and ((.label // "") | endswith("-coord") | not))
+  | select(.worktree.is_linked_worktree == true and .worktree.repo_key == $common and .worktree.checkout_path != $here and ((.label // "") | (endswith("-coord") or . == "coordinator" or . == "general") | not))
   | [.workspace_id, .worktree.checkout_path] | @tsv')
 agents=$(herdr agent list | jq -r '.result.agents[] | [.workspace_id, (.name // "-"), .agent_status, .state_change_seq] | @tsv')
 
