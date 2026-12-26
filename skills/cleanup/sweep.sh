@@ -57,7 +57,7 @@ classify() {
     open=$(gh pr list -R "$repo" --state open --head "$branch" --json number --jq '.[0].number // empty')
     if [[ -n $open ]]; then printf 'keep\t%s\tpull request #%s is open\n' "$branch" "$open"; return; fi
   fi
-  if [[ -z $branch ]]; then printf 'keep\t\tdetached HEAD: look at it yourself\n'; return; fi
+  if [[ -z $branch ]]; then printf 'keep\t(detached)\tdetached HEAD: look at it yourself\n'; return; fi
   if git -C "$path" merge-base --is-ancestor "$head" "origin/$default"; then
     # A branch whose only reflog entry is its creation has had no work yet:
     # a worker just started, or not briefed yet. Its HEAD is in the default
@@ -78,7 +78,7 @@ classify() {
 if ! $remove; then
   worktrees | while IFS=$'\t' read -r ws status path label; do
     IFS=$'\t' read -r verdict branch reason < <(classify "$ws" "$status" "$path")
-    printf '%-5s %-6s %-36s %-40s %s\n' "$verdict" "$ws" "$label" "${branch:-(detached)}" "$reason"
+    printf '%-5s %-6s %-36s %-40s %s\n' "$verdict" "$ws" "$label" "$branch" "$reason"
   done
   exit 0
 fi
@@ -89,7 +89,7 @@ for ws in "$@"; do
   [[ -z $line ]] && { echo "$ws: not a worker worktree of this repo, left alone"; continue; }
   IFS=$'\t' read -r _ status path label <<<"$line"
   IFS=$'\t' read -r verdict branch reason < <(classify "$ws" "$status" "$path")
-  if [[ $verdict != done ]]; then echo "$ws $label: $verdict ($reason), left alone"; continue; fi
+  if [[ $verdict != "done" ]]; then echo "$ws $label: $verdict ($reason), left alone"; continue; fi
   herdr worktree remove --workspace "$ws" >/dev/null
   msg="$ws $label: removed"
   if [[ -n $branch ]]; then
