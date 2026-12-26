@@ -1,0 +1,49 @@
+---
+name: coord-settings
+description: "Show and change how the coordinator works in this project: how much review, who merges, single or stacked pull requests, and the user's own lines. Use when the user types /coord-settings, or asks to see or change the coordinator's settings."
+---
+
+# Coordinator settings
+
+Each project's settings are one short file,
+`~/.claude/coordinator/projects/<project>.md`, with one line per setting. The
+coordinator reads it at each start and before each review, merge or split.
+`settings.sh` in this skill's folder reads and writes it. Run it from inside
+the project.
+
+## Show them
+
+```bash
+<skill dir>/settings.sh show
+```
+
+Show the user a short table: each setting, its value, and the default. List
+any line of their own below it.
+
+| Setting | Values | Default |
+|---|---|---|
+| Review | `skim`: a fresh reviewer, major problems only · `thorough`: a full code review · `none`: the user reviews | `skim` |
+| Merge | `you`: the user merges · `me`: the coordinator merges once review and CI pass | `you` |
+| PRs | `single`: one per task · `stacked`: small ones, each built on the last | `single` |
+
+## Change them
+
+- **A specific change** ("stack my PRs here", "you can merge"): make that one
+  change and confirm it in a sentence. Don't ask about the rest.
+- **"Show my settings", or `/coord-settings` with nothing else:** show them,
+  then ask with the AskUserQuestion tool. Ask one question per setting, with
+  the current value first and marked "(current)". Change only what they
+  picked differently. Their own lines (a worker limit, a setup command) come
+  in through "Other".
+
+```bash
+<skill dir>/settings.sh set Review thorough        # replaces the old line
+<skill dir>/settings.sh add 'Setup: npm ci'        # a line of the user's own
+<skill dir>/settings.sh remove Merge               # back to the default
+```
+
+Then say in one sentence what changed. It counts from the coordinator's next
+decision; no restart is needed.
+
+The same settings can be given when starting a coordinator:
+`coordinator <name> [dir] --review … --merge … --prs …`.

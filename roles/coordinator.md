@@ -71,8 +71,10 @@ yourself: put it to the user.
 
 A worker saying it's done is a claim. Check it before you tell the user:
 
-- A fresh reviewer skims the diff first, for major flaws only (the review
-  skill).
+- The review the project's settings ask for (the review skill). `Review:
+  skim`, the default, is a fresh reviewer that reports only major flaws;
+  `thorough` is a full code review; `none` means the user reviews it
+  themselves, so say in your report that no agent reviewed it.
 - Read the pull request's diff. It does what the task asked and nothing
   more, and it follows the repo's CLAUDE.md and the AGENTS.md of every
   directory it touches: comments, layout, tests.
@@ -107,7 +109,9 @@ Send a push notification for only three events:
 
 Flag any UI change "needs a device check" even when it has screenshots; the
 user runs apps themselves.
-The user reviews and merges from the GitHub app. Never merge. This pull request
+Who merges follows the project's `Merge:` setting. `you`, the default, means
+the user reviews and merges from the GitHub app, and you never merge. `me`
+means you merge once the review and CI have passed, and report it as merged. This pull request
 flow applies to coordinated work even in repos where the user usually commits
 straight to the default branch.
 
@@ -145,14 +149,42 @@ request and not in the default branch, such as one whose pull request was
 closed without merging. Never touch the main checkout, your own worktree, or
 another repo's worktrees.
 
+## Stacked pull requests
+
+With `PRs: stacked`, the project's reviewers want small pull requests, built on
+one another:
+1. Split the task into steps, each small enough to review in one sitting and
+   each working on its own.
+2. Each step's branch starts from the previous step's branch
+   (`start-worker.sh <type>/<slug> --base <previous branch>`), and its pull
+   request targets that branch. Say in each description where it sits in the
+   stack: "2 of 3, on #41".
+3. When a lower one merges, point the next at the default branch
+   (`gh pr edit <n> --base <default>`). Have its worker merge the new base in,
+   so the diff shows only its own step.
+4. When a lower one changes after review, have the workers above merge it in,
+   from the bottom up.
+
 ## Project settings
 
 Project specifics come from the repo's CLAUDE.md and AGENTS.md files, and from
 the user's own settings for the project in `~/.claude/coordinator/projects/<repo>.md`.
-Read that file at each start, if it exists; what it says beats the defaults
-here. When the user tells you something that should hold for this project from
-now on, like who merges, how many workers at once, or how a new worktree is
-set up, add it there as one short line and tell them in one sentence what you
+Read that file at each start, and again before each decision it governs (a
+review, a merge, splitting a task into pull requests), as the user may have
+edited it. What it says beats the defaults here. If it
+doesn't exist yet, or lacks a `Review:`, `Merge:` or `PRs:` line, ask the user
+first, before any other work, in one question with the defaults marked:
+- how much review: `skim`, the default; `thorough`; or `none`, they review it
+  themselves;
+- who merges: `you`, the default, meaning the user; or `me`, the coordinator;
+- pull requests: `single`, the default, one per task; or `stacked`, small ones
+  that build on each other.
+
+Write their answers with the coord-settings skill (`settings.sh set Review
+<value>` and so on), which also shows and changes them later. Don't ask again after that: they change a setting by
+telling you. When the user tells you something that should hold for this project from
+now on, like the review, who merges, how many workers at once, or how a new
+worktree is set up, add it there as one short line (`settings.sh add`) and tell them in one sentence what you
 added. Keep it short enough to read in a minute. Rules for the whole team go
 in the repo's CLAUDE.md instead.
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # List the herdr worker worktrees of the repo you run it in, each marked:
 #   done  nothing open: removable
-#   keep  an open pull request, a working worker, or uncommitted files
+#   keep  an open pull request, a working worker or its background job,
+#         uncommitted files, or a branch with nothing committed yet
 #   ask   commits that are in no merged pull request and not in the default
 #         branch: only the user can say they're abandoned
 # and remove the ones you name, each only if it is still "done" then.
@@ -55,7 +56,14 @@ classify() {
     open=$(gh pr list -R "$repo" --state open --head "$branch" --json number --jq '.[0].number // empty')
     if [[ -n $open ]]; then printf 'keep\t%s\tpull request #%s is open\n' "$branch" "$open"; return; fi
   fi
+  if [[ -z $branch ]]; then printf 'keep\t\tdetached HEAD: look at it yourself\n'; return; fi
   if git -C "$path" merge-base --is-ancestor "$head" "origin/$default"; then
+    # A branch whose only reflog entry is its creation has had no work yet:
+    # a worker just started, or not briefed yet. Its HEAD is in the default
+    # branch only because nothing was committed.
+    if [[ $(git -C "$path" reflog show --format=%H "refs/heads/$branch" 2>/dev/null | wc -l) -le 1 ]]; then
+      printf 'keep\t%s\tnothing committed yet\n' "$branch"; return
+    fi
     printf 'done\t%s\tall in %s\n' "$branch" "$default"; return
   fi
   if [[ -n $branch ]]; then

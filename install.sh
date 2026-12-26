@@ -4,7 +4,8 @@
 #   roles/coordinator.md   -> ~/.claude/coordinator/prompt.md
 #   skills/<name>/         -> ~/.claude/skills/<name>
 # and installs herdr's own skill, if it's missing, from `herdr --skill`.
-# A file already there that isn't this link is kept as <name>.before-herdr-coord.
+# A file already there that isn't this link is kept as <name>.before-herdr-coord
+# (with the time added if that name is taken too).
 #
 #   ./install.sh [--dry-run]
 set -euo pipefail
@@ -21,7 +22,12 @@ link() {
     echo "would link $to -> $from"; return
   fi
   mkdir -p "$(dirname "$to")"
-  if [[ -e $to || -L $to ]]; then mv "$to" "$to.before-herdr-coord"; echo "kept     $to.before-herdr-coord"; fi
+  if [[ -e $to || -L $to ]]; then
+    local keep="$to.before-herdr-coord"
+    [[ -e $keep || -L $keep ]] && keep="$keep.$(date +%Y%m%d-%H%M%S)"  # never overwrite an earlier one
+    mv "$to" "$keep"
+    echo "kept     $keep"
+  fi
   ln -s "$from" "$to"
   echo "linked   $to -> $from"
 }
@@ -55,5 +61,9 @@ for tool in herdr claude git gh jq; do
 done
 if command -v gh >/dev/null && ! gh auth status >/dev/null 2>&1; then
   echo "note     gh isn't logged in: run gh auth login, as pull requests and CI go through it"
+fi
+settings="$HOME/.claude/settings.json"
+if [[ -r $settings ]] && [[ $(jq -r '.remoteControlAtStartup // false' "$settings" 2>/dev/null) == true ]]; then
+  echo "note     remoteControlAtStartup is true in $settings: workers would get Remote Control too. Set it to false"
 fi
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "note     ~/.local/bin isn't on your PATH" ;; esac

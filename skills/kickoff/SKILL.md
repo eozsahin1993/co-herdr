@@ -1,6 +1,6 @@
 ---
 name: kickoff
-description: Start a herdr worker on one task: its own worktree and branch, the project's setup, a Claude worker in it, and a complete brief. Use as a coordinator whenever work should be handed to a worker.
+description: "Start a herdr worker on one task: its own worktree and branch, the project's setup, a Claude worker in it, and a complete brief. Use as a coordinator whenever work should be handed to a worker."
 ---
 
 # Kickoff
@@ -53,7 +53,10 @@ A good brief:
   not to touch.
 - **Stays narrow:** one task. Spin off what's unrelated into another worker.
 
-Then wait for the worker with the `watch` skill.
+The brief asks the worker to send you its report when it's done, with
+Claude Code's session messaging. That's one message, and you hear at once.
+Start a wait with the `watch` skill anyway, as the backup for a worker that
+forgets or gets stuck.
 
 ## Steps in parallel
 

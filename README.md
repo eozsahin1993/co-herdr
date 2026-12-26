@@ -54,6 +54,8 @@ Then, from any herdr pane:
 
 ```bash
 coordinator web ~/code/website      # a coordinator for a repo, in its own worktree
+coordinator api ~/code/api --review thorough --merge me
+coordinator work ~/code/app --review none --merge you --prs stacked
 coordinator --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
 ```
 
@@ -74,8 +76,9 @@ coordinator role tells it when.
 |---|---|---|
 | [**kickoff**](skills/kickoff/SKILL.md) | Start a worker on one task, and brief it well | `start-worker.sh`, `brief.md` |
 | [**watch**](skills/watch/SKILL.md) | Wait for a worker or a CI run, without polling | `wait-worker.sh`, `watch-ci.sh` |
-| [**review**](skills/review/SKILL.md) | A fresh, unanchored skim of every diff | the reviewer brief |
+| [**review**](skills/review/SKILL.md) | Review every diff, as much as you set: a skim, a full review, or none | the reviewer brief |
 | [**cleanup**](skills/cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh` |
+| [**coord-settings**](skills/coord-settings/SKILL.md) | See and change how the coordinator works in a project | `settings.sh` |
 
 ### kickoff
 
@@ -114,11 +117,12 @@ through `gh run list`, which works even with tokens that can't read
 
 ### review
 
-Before a branch goes up, a reviewer subagent skims the diff. It hasn't seen the
+By default (`--review skim`), before a branch goes up, a reviewer subagent skims the diff. It hasn't seen the
 coordinator's reasoning, so it isn't anchored on it. It reports only major
 flaws, security problems, private data leaking into the repo, and docs that
-contradict the code, in under 150 words. The skill holds the brief, and how to
-act on what comes back.
+contradict the code, in under 150 words. `thorough` runs a full code review
+instead, and `none` leaves the review to you. The skill holds the briefs, and
+how to act on what comes back.
 
 ### cleanup
 
@@ -130,7 +134,7 @@ sweep.sh --remove w4D w4E      # remove those still "done": worktree, worker, br
 | verdict | meaning |
 |---|---|
 | `done` | everything is in the default branch, or in its merged pull request |
-| `keep` | an open pull request, a working worker, a background job, or uncommitted files |
+| `keep` | an open pull request, a working worker, a background job, uncommitted files, or a branch with nothing committed yet |
 | `ask` | commits in no merged pull request, so only you can say they're abandoned |
 
 The coordinator sweeps after every merge, when a worker finishes, and at each
@@ -139,7 +143,19 @@ anything that waits on you.
 
 ## Your settings, per project
 
-Tell the coordinator once, and it holds for that project from then on:
+The first time a coordinator starts in a project, it asks you three things,
+with the defaults marked. Or set them with flags when you start it, and it
+won't ask:
+
+| flag | values | default |
+|---|---|---|
+| `--review` | `skim`: a fresh reviewer, major problems only · `thorough`: a full code review · `none`: you review it yourself | `skim` |
+| `--merge` | `you`: you review and merge on GitHub · `me`: the coordinator merges once review and CI pass | `you` |
+| `--prs` | `single`: one pull request per task · `stacked`: small ones, each built on the last, for teams that review actively | `single` |
+
+Change any of them later: type `/coord-settings` to see them and pick new
+values, tell the coordinator, start it again with a flag, or edit the file. Everything else, tell the coordinator once,
+and it holds for that project from then on:
 "merge it yourself after CI", "two workers at most", "run `make setup` in new
 worktrees". It writes each one as a line in
 `~/.claude/coordinator/projects/<repo>.md` and tells you what it added.
@@ -157,6 +173,7 @@ skills/kickoff/          start and brief a worker
 skills/watch/            wait for workers and CI
 skills/review/           a fresh skim of every diff
 skills/cleanup/          remove finished worktrees
+skills/coord-settings/   see and change a project's settings
 install.sh               links it all into ~/.local/bin and ~/.claude
 ```
 
