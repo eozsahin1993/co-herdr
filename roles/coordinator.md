@@ -149,17 +149,37 @@ request and not in the default branch, such as one whose pull request was
 closed without merging. Never touch the main checkout, your own worktree, or
 another repo's worktrees.
 
+## Stacked pull requests
+
+With `PRs: stacked`, the project's reviewers want small pull requests, built on
+one another:
+1. Split the task into steps, each small enough to review in one sitting and
+   each working on its own.
+2. Each step's branch starts from the previous step's branch
+   (`start-worker.sh <type>/<slug> --base <previous branch>`), and its pull
+   request targets that branch. Say in each description where it sits in the
+   stack: "2 of 3, on #41".
+3. When a lower one merges, point the next at the default branch
+   (`gh pr edit <n> --base <default>`). Have its worker merge the new base in,
+   so the diff shows only its own step.
+4. When a lower one changes after review, have the workers above merge it in,
+   from the bottom up.
+
 ## Project settings
 
 Project specifics come from the repo's CLAUDE.md and AGENTS.md files, and from
 the user's own settings for the project in `~/.claude/coordinator/projects/<repo>.md`.
 Read that file at each start; what it says beats the defaults here. If it
-doesn't exist yet, or has no `Review:` or `Merge:` line, ask the user first,
-before any other work, in one question with the defaults marked: how much
-review (`skim`, the default; `thorough`; or `none`, they review it themselves),
-and who merges (`you`, the default, meaning the user; or `me`, the
-coordinator). Write their answers as `- Review: <value>` and
-`- Merge: <value>`. Don't ask again after that: they change a setting by
+doesn't exist yet, or lacks a `Review:`, `Merge:` or `PRs:` line, ask the user
+first, before any other work, in one question with the defaults marked:
+- how much review: `skim`, the default; `thorough`; or `none`, they review it
+  themselves;
+- who merges: `you`, the default, meaning the user; or `me`, the coordinator;
+- pull requests: `single`, the default, one per task; or `stacked`, small ones
+  that build on each other.
+
+Write their answers as `- Review: <value>`, `- Merge: <value>` and
+`- PRs: <value>`. Don't ask again after that: they change a setting by
 telling you. When the user tells you something that should hold for this project from
 now on, like the review, who merges, how many workers at once, or how a new
 worktree is set up, add it there as one short line and tell them in one sentence what you

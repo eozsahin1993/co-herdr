@@ -8,15 +8,16 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage() { echo "usage: coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me]" >&2; exit 2; }
+usage() { echo "usage: coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked]" >&2; exit 2; }
 die() { echo "coordinator: $*" >&2; exit 1; }
 
-no_repo=false review="" merge="" args=()
+no_repo=false review="" merge="" prs="" args=()
 while [[ $# -gt 0 ]]; do
   case $1 in
     --no-repo) no_repo=true; shift ;;
     --review) review=${2:-}; shift 2 || usage ;;
     --merge) merge=${2:-}; shift 2 || usage ;;
+    --prs) prs=${2:-}; shift 2 || usage ;;
     -*) usage ;;
     *) args+=("$1"); shift ;;
   esac
@@ -26,6 +27,7 @@ name=${args[0]}
 dir=${args[1]:-$PWD}
 [[ -z $review || $review =~ ^(none|skim|thorough)$ ]] || die "--review is none, skim or thorough"
 [[ -z $merge || $merge =~ ^(you|me)$ ]] || die "--merge is you (you merge) or me (the coordinator merges)"
+[[ -z $prs || $prs =~ ^(single|stacked)$ ]] || die "--prs is single (one per task) or stacked (small ones, each on the last)"
 prompt_file="$HOME/.claude/coordinator/prompt.md"
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
@@ -52,8 +54,8 @@ else
 fi
 pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herdr reply: $created"
 
-# The project's settings, which the role reads at each start. --review and
-# --merge set a line each; the rest of the file is kept as it is.
+# The project's settings, which the role reads at each start. --review,
+# --merge and --prs set a line each; the rest of the file is kept as it is.
 if $no_repo; then project=$(basename "$(cd "$dir" && pwd)")
 else project=$(basename "$(dirname "$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir)")"); fi
 settings="$HOME/.claude/coordinator/projects/$project.md"
@@ -68,6 +70,7 @@ set_setting() {  # set_setting <Key> <value>
 }
 [[ -n $review ]] && set_setting Review "$review"
 [[ -n $merge ]] && set_setting Merge "$merge"
+[[ -n $prs ]] && set_setting PRs "$prs"
 workspace=$(jq -r '.result.workspace.workspace_id' <<<"$created")
 
 herdr agent start "$name" --kind claude --pane "$pane" --timeout 60000 -- \

@@ -43,6 +43,7 @@ Then, from any herdr pane:
 ```bash
 coordinator web ~/code/website      # a coordinator for a repo, in its own worktree
 coordinator api ~/code/api --review thorough --merge me
+coordinator work ~/code/app --review none --merge you --prs stacked
 coordinator --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
 ```
 
@@ -129,7 +130,7 @@ anything that waits on you.
 
 ## Your settings, per project
 
-The first time a coordinator starts in a project, it asks you two things,
+The first time a coordinator starts in a project, it asks you three things,
 with the defaults marked. Or set them with flags when you start it, and it
 won't ask:
 
@@ -137,6 +138,7 @@ won't ask:
 |---|---|---|
 | `--review` | `skim`: a fresh reviewer, major problems only · `thorough`: a full code review · `none`: you review it yourself | `skim` |
 | `--merge` | `you`: you review and merge on GitHub · `me`: the coordinator merges once review and CI pass | `you` |
+| `--prs` | `single`: one pull request per task · `stacked`: small ones, each built on the last, for teams that review actively | `single` |
 
 Everything else, tell the coordinator once, and it holds for that project from then on:
 "merge it yourself after CI", "two workers at most", "run `make setup` in new
