@@ -76,6 +76,12 @@ case "${1:-} ${2:-}" in
     path=${path:-$FAKE/worktrees/$branch}
     git -C "${cwd:-$PWD}" worktree add -q -b "$branch" "$path" "$(option --base "$@")" >&2
     created "$path" ;;
+  "worktree open")
+    path=$(git -C "$(option --cwd "$@")" worktree list --porcelain | awk -v branch="branch refs/heads/$(option --branch "$@")" '/^worktree /{path=substr($0, 10)} $0 == branch {print path}')
+    [[ -n $path ]] || exit 1
+    jq -nc --arg path "$path" --arg label "$(option --label "$@")" --arg key "$(git -C "$path" rev-parse --path-format=absolute --git-common-dir)" \
+      '{workspace_id: "wNew", label: $label, worktree: {is_linked_worktree: true, repo_key: $key, checkout_path: $path}}' >>"$FAKE/workspaces"
+    created "$path" ;;
   "tab create") created "$(option --cwd "$@")" ;;
   "tab rename") echo '{}' ;;
   # The config it was asked about is kept in $FAKE/checked. $FAKE/config-problem is what it finds wrong.
