@@ -4,6 +4,7 @@
 #
 #   coordinator resume                   every one open in herdr that needs it
 #   coordinator resume <name> [--fresh]  one, or both of a project
+#   ... --workspace <id>                 only in that herdr workspace: for /coordinator, as repos can share a name
 #
 # herdr brings the workspaces back, and Claude with a plain `claude --resume <id>`, or
 # not at all. So a complete session is one whose Claude runs with Remote Control and a
@@ -197,10 +198,11 @@ bring_back() {
 }
 
 resume() {
-  local wanted="" fresh=false ws label path who project left=0 seen=false rows=() row
+  local wanted="" only="" fresh=false ws label path who project left=0 seen=false rows=() row
   while [[ $# -gt 0 ]]; do
     case $1 in
       --fresh) fresh=true ;;
+      --workspace) only=${2:-}; [[ -n $only ]] || usage; shift ;;
       -*) usage ;;
       *) [[ -z $wanted ]] || usage; wanted=$1 ;;
     esac
@@ -215,6 +217,7 @@ resume() {
   while IFS= read -r label; do [[ -z $label ]] || rows+=("$label"); done <<<"$row"
   for row in ${rows[@]+"${rows[@]}"}; do
     IFS='|' read -r ws label path <<<"$row"
+    [[ -z $only || $ws == "$only" ]] || continue
     # In a worktree the branch has the name, as the label can be plain "coordinator".
     who=$label
     if [[ -n $path ]]; then who=$(git -C "$path" branch --show-current 2>/dev/null || true); fi

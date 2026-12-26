@@ -77,6 +77,21 @@ another_projects_coordinator_doesnt_count() {
   called "agent start app-coord "
 }
 
+# Two repos in folders of the same name: both coordinators are app-coord.
+its_namesake_in_another_project_is_left_alone() {
+  prepare
+  worktree app-coord
+  workspace w1 "$path" coordinator; running w1 "$path"
+  git clone -q "$T/origin.git" "$T/other/app"
+  git -C "$T/other/app" worktree add -q -b app-coord "$T/other/wt" origin/main
+  workspace w2 "$T/other/wt" coordinator idle "$T/other/app/.git"
+  jq -nc --arg cwd "$T/other/wt" '{pane_id: "p2", workspace_id: "w2", cwd: $cwd, runs: ""}' >>"$FAKE/panes"
+  chat "$T/other/wt" app
+  passes "$start"
+  has "coordinator (w1)"
+  nothing_started
+}
+
 one_without_its_claude_is_resumed() {
   prepare
   worktree app-coord
@@ -157,6 +172,7 @@ check a_running_one_is_only_pointed_to
 check it_finds_one_with_another_name_from_a_topics_worktree
 check one_in_the_folder_itself_counts
 check another_projects_coordinator_doesnt_count
+check its_namesake_in_another_project_is_left_alone
 check one_without_its_claude_is_resumed
 check one_that_cant_be_resumed_isnt_called_running
 check a_closed_workspace_is_opened_again

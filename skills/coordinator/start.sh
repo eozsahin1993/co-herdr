@@ -20,7 +20,7 @@ if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); 
 
 # bring_back <name in herdr> <workspace> <label> [--fresh]
 bring_back() {
-  "$coordinator" resume "$1" ${4:+"$4"} || return 1
+  "$coordinator" resume "$1" --workspace "$2" ${4:+"$4"} || return 1
   echo "$1 runs in herdr workspace $3 ($2), and is ${1%-coord} on the phone"
 }
 
