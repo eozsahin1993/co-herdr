@@ -141,6 +141,7 @@ and compaction, rebuild it, as a wait may have been lost:
    Read each `read` one: take the next step if it's done, prompt it to go on if
    it's stuck, or treat it as blocked if it asks something. Start a wait
    again for each `wait` one that has none running.
+3. Run `coordinator layout`: it opens again any dashboard pane that's missing.
 
 ## Cleaning up
 

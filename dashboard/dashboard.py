@@ -217,13 +217,14 @@ class Report:
         pulls = run_json(*ask, fields + ',statusCheckRollup')
         if pulls is None:  # some tokens can't read checks: then show the rest
             pulls = run_json(*ask, fields)
-        merged = run_json('gh', 'pr', 'list', '--state', 'merged', '--limit', '30',
-                          '--json', 'number,title,headRefName,isCrossRepository')
+        # gh lists by creation. The last updated ones hold those merged last, whenever they were opened.
+        merged = run_json('gh', 'pr', 'list', '--state', 'merged', '--search', 'sort:updated-desc', '--limit', '50',
+                          '--json', 'number,title,headRefName,isCrossRepository,mergedAt')
         self.github_ok = pulls is not None and merged is not None
         if pulls is not None:
             self.pulls = pulls
         if merged is not None:
-            self.merged = merged
+            self.merged = sorted(merged, key=lambda p: p.get('mergedAt') or '', reverse=True)
 
     def ask_herdr(self):
         spaces, tabs, agents = (run_json('herdr', kind, 'list') for kind in ('workspace', 'tab', 'agent'))
@@ -251,7 +252,7 @@ class Report:
                     save(self.seen_file, seen)
                 except OSError:
                     pass
-        self.topics = sorted(topics, key=lambda t: ({'blocked': 0, 'working': 1}.get(t['status'], 2), t['name']))
+        self.topics = topics
         self.herdr_ok = True
 
     def ours(self, space):
@@ -304,9 +305,15 @@ class Report:
                  and topic['status'] not in ('working', 'blocked'))
         return pull['number'], [FINISHED, FINISHED, checks, review, LATER], yours
 
+    def order(self, topic):
+        """What waits on the user first: a blocked topic, then one for their review. Then the working ones."""
+        yours = self.common and self.stages(topic)[2]
+        return 0 if topic['status'] == 'blocked' else 1 if yours else 2 if topic['status'] == 'working' else 3
+
     def frame(self, cols, rows, tick):
         beat = tick % 8 < 4
-        topics, recent = self.topics, self.merged[:6]
+        topics = sorted(self.topics, key=lambda t: (self.order(t), t['name']))
+        recent = self.merged[:10]
         need = sum(t['status'] == 'blocked' for t in topics)
         note = f' {time.strftime("%H:%M:%S")} · {len(topics)} open'
         note += f' · {len(recent)} recently merged' if recent else ''
@@ -336,16 +343,17 @@ class Report:
         out += [self.row(t, name_width, gap, tick) for t in show]
         hidden = topics[len(show):]
         if hidden:
-            need = sum(t['status'] == 'blocked' for t in hidden)
-            out.append([s(f'  +{len(hidden)} more' + (f', {need} waiting on you' if need else '')
-                          + ': make this pane taller, or zoom it', RED if need else DIM)])
+            waiting = [t for t in hidden if self.order(t) < 2]
+            color = DIM if not waiting else RED if any(t['status'] == 'blocked' for t in waiting) else YELLOW
+            out.append([s(f'  +{len(hidden)} more' + (f', {len(waiting)} waiting on you' if waiting else '')
+                          + ': make this pane taller, or zoom it', color)])
         if topics or recent:
             out.append([])
         room = rows - 2 - len(out)
         if recent and room > 0:
             out.append([s('merged', bold=True)])
             for i, pull in enumerate(recent[:room]):
-                out.append([s('  '), s('✓', mix(GREEN, OFF, i / 6)), s(f' #{pull["number"]:<4}', DIM),
+                out.append([s('  '), s('✓', mix(GREEN, OFF, min(1, i / 6))), s(f' #{pull["number"]:<4}', DIM),
                             s(clean(pull['title']), mix((215, 218, 230), DIM, min(1, i / 5)))])
         return out[:max(1, lines)]
 

@@ -135,12 +135,12 @@ dashboard_installed() { ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashb
 layout() {
   # shellcheck disable=SC2088  # typed as it is: the pane's shell expands it
   local pane="~/.claude/herdr-coord/dashboard/pane.sh"
-  equals "$(grep '^herdr pane' "$FAKE/calls")" "herdr pane split pNew --direction right --ratio 0.65 --cwd $1 --no-focus
+  equals "$(grep -E '^herdr pane (split|rename|run|swap|close)' "$FAKE/calls")" "herdr pane split pNew --direction right --ratio 0.65 --cwd $1 --no-focus
 herdr pane rename p1 terminal
-herdr pane split p1 --direction down --ratio 0.5 --cwd $1 --no-focus
+herdr pane split p1 --direction down --ratio 0.35 --cwd $1 --no-focus
 herdr pane rename p2 report
 herdr pane run p2 $pane report${2:+ $2}
-herdr pane split p2 --direction down --ratio 0.5 --cwd $1 --no-focus
+herdr pane split p2 --direction down --ratio 0.62 --cwd $1 --no-focus
 herdr pane rename p3 usage
 herdr pane run p3 $pane usage${2:+ $2}"
 }
@@ -149,6 +149,20 @@ a_new_coordinator_opens_with_the_dashboard() {
   role; dashboard_installed
   passes "$coordinator" web "$repo"
   layout "$FAKE/worktrees/web-coord"
+}
+
+the_dashboard_opens_before_the_first_prompt() {
+  role; dashboard_installed
+  passes "$coordinator" web "$repo"
+  [[ $(grep -nE 'pane run|agent prompt' "$FAKE/calls" | tail -1) == *"agent prompt"* ]] || fail "$(cat "$FAKE/calls")"
+}
+
+layout_takes_nothing_and_needs_the_dashboard() {
+  exits 2 "$coordinator" layout web
+  exits 1 "$coordinator" layout
+  has "run herdr-coord's install.sh again"
+  HERDR_ENV="" exits 1 "$coordinator" layout
+  has "from inside a herdr pane"
 }
 
 init_opens_one_dashboard_and_none_for_general() {
@@ -170,6 +184,7 @@ a_failed_split_still_starts_the_coordinator() {
   local n
   for n in 1 2 3; do
     : >"$FAKE/calls"
+    rm -f "$FAKE/panes"
     echo "$n" >"$FAKE/split-fails"
     passes "$coordinator" "web$n" "$repo"
     has "its dashboard didn't open completely"
@@ -215,6 +230,8 @@ check init_cuts_a_long_folder_name
 check init_refuses_a_folder_name_without_letters
 check init_in_a_worktree_takes_the_repos_name
 check a_new_coordinator_opens_with_the_dashboard
+check the_dashboard_opens_before_the_first_prompt
+check layout_takes_nothing_and_needs_the_dashboard
 check init_opens_one_dashboard_and_none_for_general
 check without_a_repository_the_dashboard_knows_it
 check a_failed_split_still_starts_the_coordinator

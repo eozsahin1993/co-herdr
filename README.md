@@ -64,6 +64,7 @@ coordinator web ~/code/website      # a coordinator with a name you pick: web-co
 coordinator api ~/code/api --review thorough --merge me
 coordinator work ~/code/app --review none --merge you --prs stacked
 coordinator --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
+coordinator layout                  # in a coordinator's workspace: opens closed dashboard panes again
 ```
 
 `init` gives a project two phone sessions, like a chat app's default
@@ -95,9 +96,10 @@ Every new coordinator opens with three panes beside it:
 ┌───────────────────────────┬──────────────────┐
 │                           │ terminal         │
 │                           │                  │
+│                           ├──────────────────┤
+│ Claude, the coordinator   │ report           │
 │                           │                  │
-│ Claude, the coordinator   ├──────────────────┤
-│                           │ report           │
+│                           │                  │
 │                           ├──────────────────┤
 │                           │ usage            │
 └───────────────────────────┴──────────────────┘
@@ -106,10 +108,11 @@ Every new coordinator opens with three panes beside it:
 - **terminal**: a shell in the coordinator's folder, for you.
 - **report**: one row per topic, with its status, how far it is (work, pull request,
   CI, review, merged), the time in that status, its pull request and `+2` for two
-  helpers. Topics that wait
-  on you come first, in red. A yellow `YOUR REVIEW` marks a pull request that
-  waits on your own review: every one with `Merge: you`, or just the branches with
-  `git config branch.<branch>.coordReview you`. The last merged pull requests are below.
+  helpers. Topics that wait on you come first: blocked ones in red, then a yellow
+  `YOUR REVIEW` for a pull request that waits on your own review. That's every
+  one with `Merge: you`, or just the branches with
+  `git config branch.<branch>.coordReview you`. The last ten merged pull requests are
+  below, as far as there's room.
   The time counts from when the report first saw the status.
 - **usage**: how much of your plan's 5-hour and weekly limits is used, and the
   tokens each topic used today.
@@ -134,12 +137,23 @@ subscription. So coordinators and workers start with a small one, passed
 with `claude --settings`, that saves the numbers. Your settings files aren't
 changed, and if you have a status line of your own, it still shows.
 
-If you closed the panes, or your coordinator is older than them, open them from any pane
-in the coordinator's folder:
+If you closed a pane, herdr's server restarted, or your coordinator is older than
+the dashboard, run this in any pane of the coordinator's workspace:
 
 ```bash
-~/.claude/herdr-coord/dashboard/open.sh <the coordinator's pane id> "$PWD"   # add --no-repo without a repository
+coordinator layout
 ```
+
+It opens the panes that are missing, and starts the report and the usage again
+where they fell back to a shell. It goes by the panes' names, so keep those. Panes
+of your own, and any pane that runs something else, stay as they are. If you moved
+things so that a missing pane has no clear place, it says so and opens none. The
+coordinator runs it too, at each start, restart and compaction.
+
+After a restart of its server, herdr brings the coordinator's conversation back
+without its role, its status line and Remote Control, as it doesn't keep the
+options Claude was started with. For those, remove the coordinator's worktree and
+branch, and start a new one with `coordinator`.
 
 After an update from a version without the dashboard, run `install.sh` once more.
 

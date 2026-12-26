@@ -8,7 +8,7 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage() { echo "usage: coordinator init [dir] [--no-general] [settings...]  |  coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>]" >&2; exit 2; }
+usage() { echo "usage: coordinator init [dir] [--no-general] [settings...]  |  coordinator layout  |  coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>]" >&2; exit 2; }
 die() { echo "coordinator: $*" >&2; exit 1; }
 
 no_repo=false review="" merge="" prs="" permissions="" workers="" worker_model="" general=false no_general=false args=()
@@ -17,6 +17,15 @@ no_repo=false review="" merge="" prs="" permissions="" workers="" worker_model="
 # chat app's #general: a second phone session for questions and research that
 # aren't coordinator work, in a worktree of its own. --no-general leaves that
 # one out.
+# `coordinator layout`, from a coordinator's workspace, opens again what is missing
+# of the panes beside it.
+if [[ ${1:-} == layout ]]; then
+  [[ $# -eq 1 ]] || usage
+  [[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
+  open="$HOME/.claude/herdr-coord/dashboard/open.sh"
+  [[ -x $open ]] || die "the dashboard isn't installed: run herdr-coord's install.sh again"
+  exec "$open"
+fi
 init=false
 if [[ ${1:-} == init ]]; then init=true; shift; fi
 while [[ $# -gt 0 ]]; do
@@ -139,20 +148,21 @@ fi
 herdr agent start "$coord" --kind claude --pane "$pane" --timeout 60000 -- "${claude_args[@]}" >/dev/null \
   || die "Claude didn't come up ready in pane $pane (a trust or approval prompt?); check it with: herdr agent read $coord"
 
-# A new session waits for a first message, so send one: the coordinator then
-# does its start routine (settings, hourly cleanup, sweep, quiet workers) without the user.
-herdr agent prompt "$coord" "You have just been started, and the user hasn't written yet. Do now what your role says to do at each start: read the project's settings and ask the user for any that are missing, and if this is a repo, start the hourly cleanup, sweep once, and check on any workers already there. Then wait for the user." \
-  --wait --until working --until blocked --timeout 15000 >/dev/null \
-  || echo "coordinator: $coord is up, but its first prompt may not have gone through: if it sits idle, write to it to get it started; check it with: herdr agent read $coord" >&2
-
 # A terminal, the report and the usage beside it. The coordinator works without them.
+# Before its first prompt, as its start routine looks after the panes too.
 if [[ ! -x $dashboard/open.sh ]]; then
   echo "coordinator: no dashboard beside $coord, as it isn't installed: run herdr-coord's install.sh again" >&2
 else
   beside=("$pane" "$place")
   if $no_repo; then beside+=(--no-repo); fi
-  "$dashboard/open.sh" "${beside[@]}" || echo "coordinator: $coord is up, but its dashboard didn't open completely" >&2
+  "$dashboard/open.sh" "${beside[@]}" >/dev/null || echo "coordinator: $coord is up, but its dashboard didn't open completely" >&2
 fi
+
+# A new session waits for a first message, so send one: the coordinator then
+# does its start routine (settings, hourly cleanup, sweep, quiet workers) without the user.
+herdr agent prompt "$coord" "You have just been started, and the user hasn't written yet. Do now what your role says to do at each start: read the project's settings and ask the user for any that are missing, and if this is a repo, start the hourly cleanup, sweep once, and check on any workers already there. Then wait for the user." \
+  --wait --until working --until blocked --timeout 15000 >/dev/null \
+  || echo "coordinator: $coord is up, but its first prompt may not have gone through: if it sits idle, write to it to get it started; check it with: herdr agent read $coord" >&2
 
 if $general; then
   if $no_repo; then

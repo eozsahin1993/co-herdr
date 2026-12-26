@@ -100,6 +100,40 @@ topics_that_do_not_fit_are_counted() {
   in_order "10 open" "+10 more, 1 waiting on you"
 }
 
+the_merged_list_goes_by_merge_time() {
+  topic w1 feat/x idle
+  github merged feat/x 3 "second life" '{"mergedAt": "2026-03-09T00:00:00Z"}'
+  github merged feat/new 9 "opened last" '{"mergedAt": "2026-03-01T00:00:00Z"}'
+  github merged feat/x 5 "first life" '{"mergedAt": "2026-02-01T00:00:00Z"}'
+  report 113 22
+  [[ $(row feat-x) == *"●━━━━━━━●  0m  #3" ]] || fail "$out"
+  in_order merged "#3 " "#9 " "#5 "
+  called "--search sort:updated-desc"
+}
+
+the_last_ten_merged_show_as_far_as_there_is_room() {
+  topic w1 feat/x working
+  local n
+  for n in 10 11 12 13 14 15 16 17 18 19 20 21; do github merged "feat/m$n" "$n" "merge $n" "{\"mergedAt\": \"2026-03-${n}T00:00:00Z\"}"; done
+  report 113 40
+  in_order feat-x merged "#21 " "#12 "
+  lacks "#11 "
+  report 113 10
+  in_order feat-x merged "#21 " "#19 "
+  lacks "#18 "
+}
+
+reviews_for_the_user_come_after_blocked_and_before_working() {
+  merge_is me
+  topic w1 feat/a idle; topic w2 feat/b working; topic w3 feat/z idle; topic w4 feat/y blocked
+  github open feat/z 1 z "$(checks SUCCESS)"
+  git config branch.feat/z.coordReview you
+  report 113 22
+  in_order feat-y "NEEDS YOU" feat-z "YOUR REVIEW" feat-b WORKING feat-a IDLE
+  report 113 3
+  has "+4 more, 2 waiting on you"
+}
+
 the_users_own_review_has_a_label() {
   merge_is me
   topic w1 feat/a idle; topic w2 feat/b idle; topic w3 feat/c "done"; topic w4 feat/d idle
@@ -196,6 +230,9 @@ check blocked_topics_come_first_then_working_ones
 check the_first_tabs_agent_leads_and_the_others_are_a_count
 check only_this_repos_topics_are_listed
 check topics_that_do_not_fit_are_counted
+check the_merged_list_goes_by_merge_time
+check the_last_ten_merged_show_as_far_as_there_is_room
+check reviews_for_the_user_come_after_blocked_and_before_working
 check the_users_own_review_has_a_label
 check with_merge_you_every_open_pull_request_is_the_users
 check a_long_name_is_cut_and_the_rest_stays
