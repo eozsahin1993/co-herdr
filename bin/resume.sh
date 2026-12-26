@@ -38,10 +38,10 @@ latest() {
 }
 
 info() { herdr pane process-info --pane "$1" 2>/dev/null | jq -ce '.result.process_info | objects'; }
-# claude_in <info>: the Claude process in front there, as {pid, argv}, or nothing.
+# claude_in <info>: the Claude process in front there, as {pid, argv, cwd}, or nothing.
 claude_in() {
   jq -c '.foreground_process_group_id as $group
-    | [.foreground_processes[]? | {pid, argv: (.argv // ((.cmdline // "") | split(" ")))}
+    | [.foreground_processes[]? | {pid, cwd, argv: (.argv // ((.cmdline // "") | split(" ")))}
        | select(any(.argv[:2][]; split("/")[-1] == "claude"))]
     | (map(select(.pid == $group)) + .)[0] // empty' <<<"$1"
 }
@@ -159,7 +159,9 @@ bring_back() {
   # Nothing may go wrong between ending the plain one and starting the complete one.
   if [[ ! -r $prompt_file ]]; then say "missing $prompt_file: run herdr-coord's install.sh again"; return 1; fi
   if [[ -n $file ]] && open_elsewhere "$id" "$pane" "$pid"; then say "its conversation is open in another session too: close that one first"; return 1; fi
-  if [[ -z $pid && $(cd "$(jq -r '.foreground_processes[0].cwd // "/nowhere"' <<<"$now")" 2>/dev/null && pwd -P) != "$dir" ]]; then
+  # Claude continues a conversation only in its folder, and starts in that of the shell, where the one before started too.
+  if [[ -n $file && $(folder_of "$file") != "$dir" ]]; then say "its conversation belongs to another folder than $dir: left alone"; return 1; fi
+  if [[ $(cd "$(jq -r '.cwd // "/nowhere"' <<<"${claude:-$(jq -c '.foreground_processes[0]' <<<"$now")}")" 2>/dev/null && pwd -P) != "$dir" ]]; then
     say "the shell in its pane is in another folder: go to $dir there, and run this again"; return 1
   fi
   name=${who%-coord}

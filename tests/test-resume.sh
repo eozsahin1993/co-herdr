@@ -189,6 +189,21 @@ a_missing_role_ends_nothing() {
   untouched
 }
 
+another_folder_ends_nothing() {
+  plain
+  jq -c --arg cwd "$T" '.cwd = $cwd' "$FAKE/panes" >"$T/panes"; mv "$T/panes" "$FAKE/panes"
+  leaves
+  has "in another folder: go to $path"
+  untouched
+  rm "$FAKE/panes"
+  pane p1 w1 "$path" c2
+  chat c2 "$T" web
+  runs_claude p1 idle --resume c2
+  leaves
+  has "belongs to another folder"
+  untouched
+}
+
 topics_are_not_looked_at() {
   plain
   worktree feat/x
@@ -221,6 +236,7 @@ check in_place_the_folder_is_shared_and_the_names_tell
 check a_renamed_conversation_keeps_its_new_name
 check a_slow_herdr_is_tried_again_and_another_error_is_told
 check a_missing_role_ends_nothing
+check another_folder_ends_nothing
 check topics_are_not_looked_at
 check wrong_calls_are_refused
 finish
