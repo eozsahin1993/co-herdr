@@ -120,6 +120,22 @@ the_old_names_still_work() {
   [[ -s $root/skills/kickoff/helper-brief.md ]] || fail "helper-brief.md is gone"
 }
 
+# start-worker.sh once started leads, and still does for a coordinator. For a lead a
+# name with a slash is a slip.
+a_name_with_a_slash_from_a_lead_is_refused() {
+  lead
+  exits 1 "$start" tests/exporter
+  has "one short word"
+  nothing_started
+  ! git show-ref --verify --quiet refs/heads/tests/exporter || fail "it made the branch"
+}
+
+a_name_with_a_slash_from_a_coordinator_starts_a_lead() {
+  lead web-coord/x web-coord
+  passes "$start" fix/y
+  has "lead fix-y: branch fix/y from origin/main"
+}
+
 wrong_calls_are_refused() {
   lead
   exits 2 "$start"; exits 2 "$start" tests --nonsense
@@ -142,5 +158,7 @@ check workers_get_the_projects_permission_mode_and_model
 check a_model_for_one_worker_beats_the_setting
 check a_long_lead_name_is_cut_to_fit
 check the_old_names_still_work
+check a_name_with_a_slash_from_a_lead_is_refused
+check a_name_with_a_slash_from_a_coordinator_starts_a_lead
 check wrong_calls_are_refused
 finish

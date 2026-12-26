@@ -12,15 +12,21 @@
 # It can't start workers.
 #
 # This was start-helper.sh, which still works, and start-worker.sh started a lead:
-# sessions from before the change still call it with <type>/<slug>, which no tab
-# name can be, so that goes on to start-lead.sh.
+# coordinators from before the change still call it with <type>/<slug>, which no tab
+# name can be, so that goes on to start-lead.sh. From inside a topic it's refused.
 set -euo pipefail
 
 usage() { echo "usage: start-worker.sh <tab name> [--model <model>]" >&2; exit 2; }
 
 [[ $# -ge 1 ]] || usage
 skill=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-[[ $1 != */* ]] || exec "$skill/start-lead.sh" "$@"
+# shellcheck source=skills/kickoff/start-claude.sh
+source "$skill/start-claude.sh"
+workspace=${HERDR_WORKSPACE_ID:-}
+topics=$(topics)
+in_topic() { jq -e --arg ws "$workspace" 'index($ws) != null' <<<"$topics" >/dev/null; }
+
+if [[ $1 == */* ]] && ! in_topic; then exec "$skill/start-lead.sh" "$@"; fi
 tab_name=$1; shift
 given_model=""
 while [[ $# -gt 0 ]]; do
@@ -30,15 +36,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# shellcheck source=skills/kickoff/start-claude.sh
-source "$skill/start-claude.sh"
-
 [[ $tab_name =~ ^[a-z][a-z0-9-]{0,14}$ ]] || die "a tab name is one short word, such as tests or review: at most 15 of a-z, 0-9 and -"
 [[ $tab_name != coord && $tab_name != *-coord ]] || die "a name ending in -coord is a coordinator's: pick another tab name"
-workspace=${HERDR_WORKSPACE_ID:-}
-topics=$(topics)
-jq -e --arg ws "$workspace" 'index($ws) != null' <<<"$topics" >/dev/null \
-  || die "only the lead of a topic starts workers, in its own worktree"
+in_topic || die "only the lead of a topic starts workers, in its own worktree"
 
 # A lead is named after its worktree's folder. herdr names stop at 32
 # characters, so a long one is cut to fit.
