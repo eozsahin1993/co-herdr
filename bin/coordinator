@@ -19,6 +19,9 @@ self=$(readlink -f "$0" 2>/dev/null || echo "$0")
 settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
 [[ -x $settings_sh ]] || settings_sh="$(dirname "$self")/../skills/coord-settings/settings.sh"
 
+# in_order <workspace>: general, coordinator, workers, in herdr's sidebar. Never stops a start.
+in_order() { "$(dirname "$self")/../skills/kickoff/order.sh" "$1" || true; }
+
 # project_of <folder>: the project's name, for its settings.
 project_of() {
   if $no_repo; then basename "$(cd "$1" && pwd)"
@@ -208,6 +211,8 @@ else
   where="branch $coord from $base, $(jq -r '.result.workspace.worktree.checkout_path' <<<"$created")"
 fi
 pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herdr reply: $created"
+workspace=$(jq -r '.result.workspace.workspace_id' <<<"$created")
+in_order "$workspace"
 
 # The project's settings, which the role reads at each start. --review,
 # --merge and --prs set a line each; the rest of the file is kept as it is.
@@ -225,7 +230,6 @@ fi
 mode=$(mode_of "$project")
 compact=$(compact_of "$project")
 settings="$HOME/.claude/herdr-coord/projects/$project.md"
-workspace=$(jq -r '.result.workspace.workspace_id' <<<"$created")
 # Where the session runs, and what opens beside it there.
 if $no_repo; then place=$(cd "$dir" && pwd); else place=$(jq -r '.result.workspace.worktree.checkout_path' <<<"$created"); fi
 coordinator_options "$name" "$place" "$mode" "$compact"
@@ -258,9 +262,11 @@ if $general; then
     general_options "$gname" "$name" "$mode" "$base"
   fi
   gpane=$(jq -er '.result.root_pane.pane_id' <<<"$gcreated") || die "unexpected herdr reply: $gcreated"
+  gworkspace=$(jq -r '.result.workspace.workspace_id' <<<"$gcreated")
+  in_order "$gworkspace"
   herdr agent start "$gname" --kind claude --pane "$gpane" --timeout 60000 -- "${claude_args[@]}" >/dev/null \
     || die "the general session didn't come up ready in pane $gpane; check it with: herdr agent read $gname"
-  echo "general $gname: workspace $(jq -r '.result.workspace.workspace_id' <<<"$gcreated"), pane $gpane, $gwhere"
+  echo "general $gname: workspace $gworkspace, pane $gpane, $gwhere"
 fi
 echo "coordinator $name ($coord in herdr): workspace $workspace, pane $pane, $where, permissions $mode, compacts at $compact tokens"
 if [[ -e $settings ]]; then echo "settings: $settings"; fi
