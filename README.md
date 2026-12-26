@@ -177,6 +177,12 @@ skills/coord-settings/   see and change a project's settings
 install.sh               links it all into ~/.local/bin and ~/.claude
 ```
 
+Installed, it's linked into three places:
+- `~/.claude/herdr-coord/`: the role, and your settings per project in
+  `projects/`;
+- `~/.claude/skills/`: the skills;
+- `~/.local/bin/coordinator`: the command.
+
 ## Remote Control
 
 Workers get no Remote Control, so they report to their coordinator and never
