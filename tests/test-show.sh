@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# `coordinator report` and `coordinator usage`, live and with --chat, and /coord report on top.
+# `coh report` and `coh usage`, live and with --chat, and /coh report on top.
 # shellcheck disable=SC2016  # the $names in single quotes are jq's
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/screen.sh
 source "$(dirname "$0")/screen.sh"
 
-coordinator="$root/bin/coordinator" start="$root/skills/coord/start.sh"
-settings() { "$root/skills/coord-settings/settings.sh" --project "${project:-app}" "$@" >/dev/null; }
-installed() { mkdir -p "$HOME/.claude/herdr-coord"; ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashboard"; }
+coordinator="$root/bin/coh" start="$root/skills/coh/start.sh"
+settings() { "$root/skills/coh-settings/settings.sh" --project "${project:-app}" "$@" >/dev/null; }
+installed() { mkdir -p "$HOME/.claude/co-herdr"; ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"; }
 # a_pane <id> <name> <what runs in it> <x> <y> <width> <height>
 a_pane() {
   jq -nc --arg id "$1" --arg label "$2" --arg runs "$3" --argjson rect "{\"x\":$4,\"y\":$5,\"width\":$6,\"height\":$7}" --arg cwd "$place" \
@@ -63,7 +63,7 @@ a_closed_pane_comes_back_alone_and_unfocused() {
   in_order "layout: opened report" "**app** · 0 open" "Nothing open."
   equals "$(grep -c '^herdr pane split' "$FAKE/calls")" 1
   [[ $(grep '^herdr pane split' "$FAKE/calls") == *" --no-focus" ]] || fail "$(cat "$FAKE/calls")"
-  called "/.local/bin/coordinator report"
+  called "/.local/bin/coh report"
   equals "$(jq -s -r 'map(select(.label)) | sort_by(.rect.y) | map(.label) | join(" ")' "$FAKE/panes")" "report usage"
   : >"$FAKE/calls"
   passes "$start" report
@@ -113,7 +113,7 @@ usage_and_terminal_go_the_same_way() {
 other_arguments_start_nothing() {
   in_a_worktree; closed r
   exits 1 "$start" reports
-  has "/coord report"
+  has "/coh report"
   exits 1 "$start" report usage
   exits 2 "$coordinator" report --chat --once
   exits 2 "$coordinator" report nonsense
@@ -186,7 +186,7 @@ without_one_either_its_own_folder_counts() {
 coordinator_terminal_says_what_to_type() {
   in_a_worktree
   exits 1 "$coordinator" terminal
-  has "in a terminal: coordinator layout terminal"
+  has "in a terminal: coh layout terminal"
   exits 1 "$coordinator" terminal "$repo"
   equals "$(changes)" ""
   not_called " create "
@@ -197,7 +197,7 @@ every_ready_made_pane_can_be_asked_for() {
   # shellcheck source=dashboard/workspace.sh
   source "$root/dashboard/workspace.sh"
   for name in $beside_it; do
-    grep -qF "start.sh\" $name)" "$root/skills/coord/SKILL.md" || fail "the skill may not run $name"
+    grep -qF "start.sh\" $name)" "$root/skills/coh/SKILL.md" || fail "the skill may not run $name"
   done
 }
 

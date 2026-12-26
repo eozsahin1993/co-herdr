@@ -9,7 +9,7 @@
 # on some accounts those wake the model when they stay silent. It ends by itself
 # when the session does, and starting it again is harmless: one runs per session,
 # and only one per repo sweeps. The others stand by, and one of them takes over
-# when that session ends. What it did is in ~/.claude/herdr-coord/state/<project>.sweep.log.
+# when that session ends. What it did is in ~/.claude/co-herdr/state/<project>.sweep.log.
 #
 # In seconds: SWEEP_EVERY (3600) between rounds, SWEEP_TICK (15) between looks
 # at whether the session still lives, SWEEP_LIMIT (900) for one round.
@@ -19,10 +19,13 @@ every=${SWEEP_EVERY:-3600} tick=${SWEEP_TICK:-15} limit=${SWEEP_LIMIT:-900}
 skill=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 project=$(basename "$(dirname "$common")")
-log="$HOME/.claude/herdr-coord/state/$project.sweep.log"
+# shellcheck source=bin/installed.sh
+source "$skill/../../bin/installed.sh"
+log="$data/state/$project.sweep.log"
 
 # The lock is a symlink, made in one step, whose target is only text: the loop
 # and its session, each as pid and start time, as a pid alone can be reused.
+# It keeps the project's old name: loops from before the change must see the same lock.
 lock="$common/herdr-coord-sweep"
 started() {
   # On Linux ps works the time out from the clock, and can be a second off.

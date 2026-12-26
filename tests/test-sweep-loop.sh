@@ -4,7 +4,7 @@
 source "$(dirname "$0")/lib.sh"
 
 loop="$root/skills/cleanup/sweep-loop.sh"
-log() { cat "$HOME/.claude/herdr-coord/state/app.sweep.log"; }
+log() { cat "$HOME/.claude/co-herdr/state/app.sweep.log"; }
 lock() { readlink "$repo/.git/herdr-coord-sweep"; }
 # session: a stand-in for the Claude session that starts the loop. It ends with the check.
 session() {
@@ -23,7 +23,7 @@ soon() {
   for _ in {1..100}; do "$@" >/dev/null 2>&1 && return; sleep 0.1; done
   fail "never came true: $*" "log: $(log)"
 }
-logged() { grep -qF -- "$1" "$HOME/.claude/herdr-coord/state/app.sweep.log"; }
+logged() { grep -qF -- "$1" "$HOME/.claude/co-herdr/state/app.sweep.log"; }
 rounds() { [[ $(grep -c "^herdr workspace list" "$FAKE/calls") -ge $1 ]]; }
 # topic <branch> <workspace> <status>: merged, so sweep.sh calls it done.
 topic() {

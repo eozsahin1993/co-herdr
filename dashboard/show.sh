@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What `coordinator report` and `coordinator usage` run: that screen of the dashboard,
+# What `coh report` and `coh usage` run: that screen of the dashboard,
 # live, right in this terminal. The dashboard's own panes run the same.
 #
 #   show.sh report|usage [--no-repo] [--once]
@@ -8,7 +8,7 @@
 # It's about the project of the folder it runs in or, in a folder without a repository, that of
 # the coordinator whose workspace this is.
 # --no-repo is for a coordinator without a code repository. Without it, this looks by itself.
-# --chat is for a Claude session, and what /coord report runs: it opens the pane again if it
+# --chat is for a Claude session, and what /coh report runs: it opens the pane again if it
 # was closed, and prints what it shows as a short list, as panes can't be seen on the phone.
 # Outside a coordinator's workspace it opens nothing, and prints the list all the same.
 set -euo pipefail
@@ -16,7 +16,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=dashboard/workspace.sh
 source "$here/workspace.sh"
-usage() { echo "usage: coordinator ${tiles// /|} [--no-repo] [--once]  |  coordinator ${tiles// /|} --chat" >&2; exit 2; }
+usage() { echo "usage: coh ${tiles// /|} [--no-repo] [--once]  |  coh ${tiles// /|} --chat" >&2; exit 2; }
 is_tile "${1:-}" || usage
 screen=$1 flags=" ${*:2} "
 case $flags in

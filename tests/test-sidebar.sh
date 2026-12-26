@@ -25,9 +25,9 @@ without_write_it_only_shows_the_change() {
 write_adds_it_after_the_users_lines_and_keeps_a_backup() {
   config $'onboarding = false\n\n[ui.sound]\nenabled = false'   # no newline at the end
   sidebar --write
-  has "kept the old config as $config.before-herdr-coord"; has "herdr server reload-config"
-  equals "$(cat "$config.before-herdr-coord")" $'onboarding = false\n\n[ui.sound]\nenabled = false'
-  equals "$(head -n 6 "$config")" $'onboarding = false\n\n[ui.sound]\nenabled = false\n\n# herdr-coord: each topic\'s stage, before its name. It shows while the coordinator\'s report runs.'
+  has "kept the old config as $config.before-co-herdr"; has "herdr server reload-config"
+  equals "$(cat "$config.before-co-herdr")" $'onboarding = false\n\n[ui.sound]\nenabled = false'
+  equals "$(head -n 6 "$config")" $'onboarding = false\n\n[ui.sound]\nenabled = false\n\n# co-herdr: each topic\'s stage, before its name. It shows while the coordinator\'s report runs.'
   # shellcheck disable=SC2016  # $stage is herdr's, not the shell's
   grep -qF '{ token = "$stage"' "$config" || fail "$(cat "$config")"
   cmp -s "$config" "$FAKE/checked" || fail "herdr checked something else"
@@ -38,10 +38,10 @@ write_adds_it_after_the_users_lines_and_keeps_a_backup() {
 
 an_earlier_backup_is_kept() {
   config $'onboarding = false\n'
-  echo mine >"$config.before-herdr-coord"
+  echo mine >"$config.before-co-herdr"
   sidebar --write
-  equals "$(cat "$config.before-herdr-coord")" mine
-  equals "$(cat "$config".before-herdr-coord.*)" "onboarding = false"
+  equals "$(cat "$config.before-co-herdr")" mine
+  equals "$(cat "$config".before-co-herdr.*)" "onboarding = false"
 }
 
 a_config_that_is_a_link_stays_one() {
@@ -85,11 +85,11 @@ a_config_herdr_does_not_accept_is_not_written() {
 }
 
 the_command_passes_it_on() {
-  exits 1 "$root/bin/coordinator" sidebar
-  has "run herdr-coord's install.sh again"
-  mkdir -p "$HOME/.claude/herdr-coord"; ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashboard"
+  exits 1 "$root/bin/coh" sidebar
+  has "run co-herdr's install.sh again"
+  mkdir -p "$HOME/.claude/co-herdr"; ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
   config $'onboarding = false\n'
-  passes "$root/bin/coordinator" sidebar --write
+  passes "$root/bin/coh" sidebar --write
   has "added the stages"
 }
 
@@ -139,7 +139,7 @@ told() { jq -r --arg ws "$1" '.params | select(.workspace_id == $ws) | .tokens.s
 
 each_topic_gets_its_stages_on_one_line() {
   herdr_socket
-  "$root/skills/coord-settings/settings.sh" --project app set Merge me >/dev/null
+  "$root/skills/coh-settings/settings.sh" --project app set Merge me >/dev/null
   topic w1 feat/a working; topic w2 feat/b blocked; topic w3 feat/c "done"; topic w4 feat/d idle; topic w5 feat/e "done"
   not_topics idle
   github open feat/c 3 SUCCESS; git config branch.feat/c.coordReview you

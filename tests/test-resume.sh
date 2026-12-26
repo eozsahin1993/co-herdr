@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bin/resume.sh, through `coordinator resume`. A "Claude" here is a real process of
+# bin/resume.sh, through `coh resume`. A "Claude" here is a real process of
 # that name, so that ending it is checked too.
 # shellcheck disable=SC2016  # the $names in single quotes are jq's
 
@@ -7,8 +7,8 @@
 source "$(dirname "$0")/lib.sh"
 
 prepare() {
-  mkdir -p "$HOME/.claude/herdr-coord" "$HOME/.claude/sessions" "$T/bin"
-  echo role >"$HOME/.claude/herdr-coord/coordinator.md"
+  mkdir -p "$HOME/.claude/co-herdr" "$HOME/.claude/sessions" "$T/bin"
+  echo role >"$HOME/.claude/co-herdr/coordinator.md"
   printf '#!/bin/sh\n:\n' >"$T/bin/sleep"; chmod +x "$T/bin/sleep"  # no waiting
   export PATH="$T/bin:$PATH"
   mkfifo "$T/fifo"
@@ -49,8 +49,8 @@ plain() {
 alive() { kill -0 "$pid" 2>/dev/null || fail "its Claude was ended"; }
 ended() { ! kill -0 "$pid" 2>/dev/null || fail "its Claude still runs"; }
 untouched() { alive; not_called "agent start"; not_called "agent prompt"; }
-resume() { passes "$root/bin/coordinator" resume "$@"; }
-leaves() { exits 1 "$root/bin/coordinator" resume "$@"; }
+resume() { passes "$root/bin/coh" resume "$@"; }
+leaves() { exits 1 "$root/bin/coh" resume "$@"; }
 start_of() { grep "^herdr agent start $1 " "$FAKE/calls"; }
 
 a_plain_one_is_ended_and_continued() {
@@ -60,7 +60,7 @@ a_plain_one_is_ended_and_continued() {
   has "web-coord: back, with its conversation, as web on the phone"
   local start settings; start=$(start_of web-coord)
   settings=${start#* --settings }; settings=${settings% --resume c1}
-  equals "${start/"$settings"/JSON}" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.claude/herdr-coord/coordinator.md --settings JSON --resume c1"
+  equals "${start/"$settings"/JSON}" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.claude/co-herdr/coordinator.md --settings JSON --resume c1"
   # As light as a new one.
   equals "$(jq -c '[.autoCompactWindow, .env, .enableArtifact, (.permissions.deny | length), .skillOverrides["code-review"]]' <<<"$settings")" \
     '[100000,{"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS":"100000"},false,6,"name-only"]'
@@ -69,10 +69,10 @@ a_plain_one_is_ended_and_continued() {
 
 its_options_are_those_of_a_new_start() {
   prepare
-  ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashboard"
-  "$root/skills/coord-settings/settings.sh" --project app set Permissions manual >/dev/null
-  "$root/skills/coord-settings/settings.sh" --project app set "Compact at" 150k >/dev/null
-  passes "$root/bin/coordinator" init "$repo"
+  ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
+  "$root/skills/coh-settings/settings.sh" --project app set Permissions manual >/dev/null
+  "$root/skills/coh-settings/settings.sh" --project app set "Compact at" 150k >/dev/null
+  passes "$root/bin/coh" init "$repo"
   local coord general
   coord=$(start_of app-coord); general=$(start_of app-general)
   : >"$FAKE/calls"; rm -f "$FAKE/panes"
@@ -173,7 +173,7 @@ no_conversation_starts_nothing_without_fresh() {
   workspace w1 "$path" web-coord
   pane p1 w1 "$path"
   leaves
-  has "coordinator resume web-coord --fresh"
+  has "coh resume web-coord --fresh"
   not_called "agent start"
   resume web --fresh
   has "started with a new conversation"
@@ -224,9 +224,9 @@ a_slow_herdr_is_tried_again_and_another_error_is_told() {
 
 a_missing_role_ends_nothing() {
   plain
-  rm "$HOME/.claude/herdr-coord/coordinator.md"
+  rm "$HOME/.claude/co-herdr/coordinator.md"
   leaves
-  has "run herdr-coord's install.sh again"
+  has "run co-herdr's install.sh again"
   untouched
 }
 
@@ -248,7 +248,7 @@ another_folder_ends_nothing() {
 from_its_own_pane_it_ends_nothing() {
   plain
   HERDR_PANE_ID=p1 leaves
-  has "this is its own pane: run coordinator resume from another one"
+  has "this is its own pane: run coh resume from another one"
   untouched
   HERDR_PANE_ID=p2 resume
   ended
@@ -265,7 +265,7 @@ topics_are_not_looked_at() {
 
 wrong_calls_are_refused() {
   prepare
-  exits 2 "$root/bin/coordinator" resume web more
+  exits 2 "$root/bin/coh" resume web more
   leaves --fresh
   has "--fresh needs a name"
   leaves nobody

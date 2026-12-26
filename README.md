@@ -1,11 +1,11 @@
-# herdr-coord
+# co-herdr
 
-**Run a team of coding agents from your phone.** You talk to one coordinator per
-project. It gives each topic a lead in its own git worktree, checks what they
-finish, and brings you only what needs you.
+**Run a team of coding agents from your phone, built on [herdr](https://herdr.dev).**
 
-Built on [herdr](https://herdr.dev) and
-[Claude Code](https://claude.com/claude-code).
+You talk to one coordinator per project, in the Claude app. It gives each topic a lead
+in its own git worktree, checks what they finish, and brings you only what needs you.
+herdr is the terminal where all of them run, and the agents are
+[Claude Code](https://claude.com/claude-code) sessions. What you type is `coh`.
 
 ```mermaid
 flowchart TB
@@ -87,41 +87,41 @@ What you type where. Only a slash means a skill; everything else is a command:
 | Where | What | For |
 |---|---|---|
 | **In a terminal** | `./install.sh` | links it all into place |
-| | `coordinator init`, `coordinator <name>` | start a project's coordinator |
-| | `coordinator report`, `coordinator usage` | that screen of the dashboard, live, right there |
-| | `coordinator layout` | open closed dashboard panes again |
-| | `coordinator resume` | bring coordinators back after a restart of herdr |
-| | `coordinator sidebar` | the stages in herdr's own sidebar |
-| **In Claude** | `/coord` | start the project's coordinator, or bring it back |
-| | `/coord report`, `/coord usage` | open that dashboard pane, and get its content in the chat |
-| | `/coord terminal` | open the dashboard's terminal |
-| | `/coord-settings` | see and change the project's settings |
+| | `coh init`, `coh <name>` | start a project's coordinator |
+| | `coh report`, `coh usage` | that screen of the dashboard, live, right there |
+| | `coh layout` | open closed dashboard panes again |
+| | `coh resume` | bring coordinators back after a restart of herdr |
+| | `coh sidebar` | the stages in herdr's own sidebar |
+| **In Claude** | `/coh` | start the project's coordinator, or bring it back |
+| | `/coh report`, `/coh usage` | open that dashboard pane, and get its content in the chat |
+| | `/coh terminal` | open the dashboard's terminal |
+| | `/coh-settings` | see and change the project's settings |
 | **Nowhere:** agents use these skills by themselves | kickoff, watch, review, cleanup | start leads and workers, wait for them, review, tidy up |
 
 To install, in a terminal:
 
 ```bash
-git clone https://github.com/eozsahin1993/herdr-coord ~/herdr-coord
-~/herdr-coord/install.sh            # links the command, the role and the skills
+git clone https://github.com/eozsahin1993/co-herdr ~/co-herdr
+~/co-herdr/install.sh                # links the command, the role and the skills
 ```
 
 Then, in a terminal in any herdr pane:
 
 ```bash
-coordinator init ~/code/website     # a new project: opens it in herdr, with a coordinator and a general session
-coordinator init ~/code/website --no-general   # just the coordinator
-coordinator web ~/code/website      # a coordinator with a name you pick: web-coord in herdr, web on your phone
-coordinator api ~/code/api --review thorough --merge me
-coordinator work ~/code/app --review none --merge you --prs stacked
-coordinator --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
-coordinator report                  # the live report of the project you're in, in this pane; usage likewise
-coordinator layout                  # in a coordinator's workspace: opens closed dashboard panes again
-coordinator resume                  # after a restart of herdr: brings every coordinator back
-coordinator sidebar                 # the topics' stages in herdr's own sidebar: shows the config it needs
+coh init ~/code/website     # a new project: opens it in herdr, with a coordinator and a general session
+coh init ~/code/website --no-general   # just the coordinator
+coh web ~/code/website      # a coordinator with a name you pick: web-coord in herdr, web on your phone
+coh api ~/code/api --review thorough --merge me
+coh work ~/code/app --review none --merge you --prs stacked
+coh --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
+coh report                  # the live report of the project you're in, in this pane; usage likewise
+coh layout                  # in a coordinator's workspace: opens closed dashboard panes again
+coh resume                  # after a restart of herdr: brings every coordinator back
+coh sidebar                 # the topics' stages in herdr's own sidebar: shows the config it needs
 ```
 
 Or in Claude: open the project in herdr, start `claude` there, and type
-`/coord`. The first time it runs `coordinator init`. After that it brings the
+`/coh`. The first time it runs `coh init`. After that it brings the
 project's coordinator back, also when its workspace was closed, or says where it already
 runs. That session doesn't become the coordinator, so you can close it. Claude never
 runs this on its own.
@@ -136,7 +136,7 @@ channels:
 In herdr, each has its own worktree under the project, labelled `coordinator`
 and `general`. In a folder with no repository, both run in the folder itself,
 labelled `website-coord` and `website-general`. Their tabs are named `coordinator` and
-`general`. In sessions already open, `coordinator resume`, in a terminal, names the tabs that still have
+`general`. In sessions already open, `coh resume`, in a terminal, names the tabs that still have
 herdr's number for a name, and never one you named.
 
 The coordinator gets to work without waiting for you: it asks for any settings
@@ -146,8 +146,16 @@ Open the Claude app on your phone. The coordinator is in your Remote Control
 sessions under the name you gave it. Tell it what you want.
 
 In a terminal, `./install.sh --dry-run` in the clone shows what it would link. It keeps anything already in
-the way as `<name>.before-herdr-coord`. Because everything is a link, a
+the way as `<name>.before-co-herdr`. Because everything is a link, a
 `git pull` in the clone, in a terminal, updates the role and skills on that machine.
+
+### After an update
+
+A `git pull` in the clone is usually all. Run `./install.sh` there again, in a terminal, after an
+update from a version without the dashboard, or from herdr-coord, this project's name until
+December 2026. That gives you `coh` and `/coh`, and moves `~/.claude/herdr-coord` to `~/.claude/co-herdr`,
+your settings included. The old names go on working for now, also in sessions already open. The
+clone's folder can keep its old name.
 
 ## The dashboard
 
@@ -215,8 +223,8 @@ If you closed a pane, herdr's server restarted, or your coordinator is older tha
 the dashboard, run this in a terminal in the coordinator's workspace:
 
 ```bash
-coordinator layout           # every missing pane
-coordinator layout report    # only that one: terminal, report or usage
+coh layout           # every missing pane
+coh layout report    # only that one: terminal, report or usage
 ```
 
 It opens the panes that are missing, and starts the report and the usage again
@@ -232,12 +240,12 @@ ones. In a terminal, in any folder of the project, or anywhere without a reposit
 coordinator's workspace, they show it live until Ctrl-C:
 
 ```bash
-coordinator report
-coordinator usage --once     # print it once
+coh report
+coh usage --once     # print it once
 ```
 
 On the phone you can't see panes. So in Claude, in the coordinator's session, type
-`/coord report`, or just ask "what did I miss?". The report pane opens again if it was closed,
+`/coh report`, or just ask "what did I miss?". The report pane opens again if it was closed,
 without taking the focus, and you get the same as a short list in the chat:
 
 ```
@@ -258,7 +266,7 @@ without taking the focus, and you get the same as a short list in the chat:
 ```
 
 The last two come from "Next up" in the settings file, where the coordinator keeps them.
-`/coord usage` does the same for the limits and tokens, and `/coord terminal` opens the
+`/coh usage` does the same for the limits and tokens, and `/coh terminal` opens the
 terminal. In another Claude session, such as a lead's, no pane opens and you get just the
 list. Without a repository, the report lists the agents beside the coordinator, so ask for
 it in the coordinator's session.
@@ -271,8 +279,8 @@ coordinator then has no status line, ignores `Compact at`, loses its role at the
 compaction, and may be missing from your phone. Run this in a terminal in any herdr pane:
 
 ```bash
-coordinator resume                  # every coordinator and general session that needs it
-coordinator resume website          # just this project's, or the one of that name
+coh resume                  # every coordinator and general session that needs it
+coh resume website          # just this project's, or the one of that name
 ```
 
 Each comes back in its pane with its conversation, its name on the phone, its role and
@@ -285,17 +293,15 @@ with each:
 - **No Claude in the pane**, for example with herdr's `resume_agents_on_restore` off: the
   latest conversation of that name in that folder is continued.
 - **No conversation found**: nothing is started, unless you ask for a new one with
-  `coordinator resume <name> --fresh`, in a terminal.
+  `coh resume <name> --fresh`, in a terminal.
 
 Claude Code may ask how to continue a long, old conversation. Answer it in the pane.
 Leads and workers aren't covered: herdr continues them, without their status line.
 
-After an update from a version without the dashboard, run `./install.sh` in the clone once more, in a terminal.
-
 ### The order in herdr's sidebar
 
-Each project's group reads general, coordinator, then the topics. `coordinator`,
-`coordinator init`, `coordinator resume` and each new topic put it back in that order,
+Each project's group reads general, coordinator, then the topics. `coh <name>`,
+`coh init`, `coh resume` and each new topic put it back in that order,
 and other projects keep their place. herdr can't move worktrees by hand, so this goes
 through its socket, tested with herdr 0.9.5; if that can't be done, nothing else is
 affected.
@@ -313,8 +319,8 @@ means GitHub can't be read. The first block is what you see, the second is for a
 ```
 
 ```bash
-coordinator sidebar            # shows the lines herdr's config needs, and changes nothing
-coordinator sidebar --write    # adds them, and keeps a backup of the config
+coh sidebar            # shows the lines herdr's config needs, and changes nothing
+coh sidebar --write    # adds them, and keeps a backup of the config
 ```
 
 A config with a `[ui]` or `[ui.sidebar.spaces]` table of its own is left alone, and you
@@ -326,7 +332,7 @@ report sends them, and another takes over when it stops.
 
 Each skill is a folder with a `SKILL.md`, plus scripts for the parts that must
 be exact. Claude Code loads the skill when the task calls for it. The
-coordinator role tells it when. Only `coord` is yours alone to start.
+coordinator role tells it when. Only `coh` is yours alone to start.
 
 | Skill | What it's for | The exact part |
 |---|---|---|
@@ -334,8 +340,8 @@ coordinator role tells it when. Only `coord` is yours alone to start.
 | [**watch**](skills/watch/SKILL.md) | Wait for a lead, a worker or a CI run without polling, pass an answer on, and pick lost waits up again | `wait-agent.sh`, `watch-ci.sh`, `answer.sh`, `may-merge.sh`, `quiet.sh` |
 | [**review**](skills/review/SKILL.md) | How a lead has its diff reviewed, as much as you set: a skim, a full review, or none | the reviewer brief |
 | [**cleanup**](skills/cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
-| [**coord-settings**](skills/coord-settings/SKILL.md) | See and change how the coordinator works in a project | `settings.sh` |
-| [**coord**](skills/coord/SKILL.md) | Start or bring back the project's coordinator, or show a pane of its dashboard. Only for you to type, so no session has it in its context | `start.sh` |
+| [**coh-settings**](skills/coh-settings/SKILL.md) | See and change how the coordinator works in a project | `settings.sh` |
+| [**coh**](skills/coh/SKILL.md) | Start or bring back the project's coordinator, or show a pane of its dashboard. Only for you to type, so no session has it in its context | `start.sh` |
 
 The scripts below are the agents': you don't need to run them.
 
@@ -437,12 +443,12 @@ won't ask:
 | `--compact-at` | the size in tokens that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more. Only the coordinator's, not the leads', their workers' or general's. It won't ask about this one | `100k` |
 | `--worker-model` | `auto`: the coordinator picks for each task, Sonnet for clear, mechanical work and Opus for the rest · or one model for all leads and their workers, such as `sonnet` or `opus`. It won't ask about this one | Claude Code's default |
 
-Change any of them later: type `/coord-settings` in Claude to see them and pick new
+Change any of them later: type `/coh-settings` in Claude to see them and pick new
 values, tell the coordinator, start it again with a flag, or edit the file. Everything else, tell the coordinator once,
 and it holds for that project from then on:
 "merge it yourself after CI", "two at a time at most", "run `make setup` in new
 worktrees". It writes each one as a line in
-`~/.claude/herdr-coord/projects/<repo>.md` and tells you what it added.
+`~/.claude/co-herdr/projects/<repo>.md` and tells you what it added.
 An instruction for one task ("skip the review here") counts for that task
 only, and isn't written down.
 
@@ -463,7 +469,7 @@ A long chat costs tokens on every turn, so the coordinator keeps little in its o
 
   Paper, your connectors and your own skills stay. Its subagents go without the same
   tools; leads, workers, the general session and your own sessions keep everything. The
-  list is `lighter` in `bin/coordinator`.
+  list is `lighter` in `bin/coh`.
 - **It compacts early.** Claude Code summarizes the chat a little before `Compact at`,
   about 67,000 tokens in for `100k`. That's set for its session only: your settings
   files, the leads, their workers and the general session keep what you have.
@@ -475,7 +481,7 @@ A long chat costs tokens on every turn, so the coordinator keeps little in its o
 ## What's in here
 
 ```
-bin/coordinator          starts a coordinator: Remote Control, the role, its own worktree
+bin/coh                  starts a coordinator: Remote Control, the role, its own worktree
 bin/resume.sh            brings coordinators back after a restart of herdr
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 dashboard/               the panes beside a coordinator, and the status line that saves the limits
@@ -483,16 +489,16 @@ skills/kickoff/          start and brief a lead or a worker
 skills/watch/            wait for leads, workers and CI, pass an answer on
 skills/review/           a fresh skim of every diff
 skills/cleanup/          remove finished worktrees
-skills/coord-settings/   see and change a project's settings
-skills/coord/            /coord: start or bring back the project's coordinator, or show a pane
+skills/coh-settings/     see and change a project's settings
+skills/coh/              /coh: start or bring back the project's coordinator, or show a pane
 install.sh               links it all into ~/.local/bin and ~/.claude
 ```
 
 Installed, it's linked into three places:
-- `~/.claude/herdr-coord/`: the role, the dashboard, your settings per project
+- `~/.claude/co-herdr/`: the role, the dashboard, your settings per project
   in `projects/`, and what the scripts remember in `state/`;
 - `~/.claude/skills/`: the skills;
-- `~/.local/bin/coordinator`: the command.
+- `~/.local/bin/coh`: the command.
 
 ## Permissions
 
@@ -509,12 +515,12 @@ internet access.
 
 Leads and workers get no Remote Control, so they never reach your phone: their
 coordinator does. Keep `remoteControlAtStartup` set to `false` in
-`~/.claude/settings.json`. The `coordinator` command turns Remote Control on
+`~/.claude/settings.json`. The `coh` command turns Remote Control on
 for coordinators only.
 
 ## Checks
 
-For working on herdr-coord itself, in a terminal:
+For working on co-herdr itself, in a terminal:
 
 ```bash
 tests/run.sh          # ShellCheck, then the tests

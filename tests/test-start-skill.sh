@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# skills/coord/start.sh, which /coord runs. What init and resume do
+# skills/coh/start.sh, which /coh runs. What init and resume do
 # themselves is checked in test-coordinator.sh and test-resume.sh.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-start="$root/skills/coord/start.sh"
+start="$root/skills/coh/start.sh"
 prepare() {
-  mkdir -p "$HOME/.claude/herdr-coord" "$T/bin"
-  echo role >"$HOME/.claude/herdr-coord/coordinator.md"
+  mkdir -p "$HOME/.claude/co-herdr" "$T/bin"
+  echo role >"$HOME/.claude/co-herdr/coordinator.md"
   printf '#!/bin/sh\n:\n' >"$T/bin/sleep"; chmod +x "$T/bin/sleep"  # no waiting
   export PATH="$T/bin:$PATH"
 }
@@ -70,7 +70,7 @@ one_in_the_folder_itself_counts() {
   nothing_started
 }
 
-# As in herdr-coord itself: its own workspace is labeled like a coordinator's.
+# As in a clone of this repo in its old folder, herdr-coord: its own workspace is labeled like a coordinator's.
 a_repo_named_coord_isnt_taken_for_a_coordinator() {
   prepare
   git clone -q "$T/origin.git" "$T/code/my-coord"; cd "$T/code/my-coord" || exit 1
@@ -121,7 +121,7 @@ one_that_cant_be_resumed_isnt_called_running() {
   workspace w1 "$path" coordinator
   jq -nc --arg cwd "$path" '{pane_id: "p1", workspace_id: "w1", cwd: $cwd, runs: ""}' >"$FAKE/panes"
   exits 1 "$start"
-  has "coordinator resume app-coord --fresh"
+  has "coh resume app-coord --fresh"
   lacks "runs in herdr"
   nothing_started
 }
@@ -151,7 +151,7 @@ with_several_closed_it_asks_which() {
   worktree app-coord; worktree web-coord
   exits 1 "$start"
   has "--branch app-coord "
-  has "coordinator resume web-coord --fresh"
+  has "coh resume web-coord --fresh"
   nothing_started
 }
 
@@ -166,7 +166,7 @@ without_a_repository_or_a_commit_it_makes_none() {
   prepare
   mkdir "$T/plain"; cd "$T/plain" || exit 1
   exits 1 "$start"
-  has "coordinator --no-repo <name> $T/plain"
+  has "coh --no-repo <name> $T/plain"
   [[ ! -e .git ]] || fail "it made a repository"
   git init -q
   exits 1 "$start"
@@ -176,7 +176,7 @@ without_a_repository_or_a_commit_it_makes_none() {
 
 # Not hidden by name-only either: with this, the description is in no session's context.
 only_the_user_can_start_it() {
-  grep -qx 'disable-model-invocation: true' "$root/skills/coord/SKILL.md" || fail "Claude could start it"
+  grep -qx 'disable-model-invocation: true' "$root/skills/coh/SKILL.md" || fail "Claude could start it"
 }
 
 check the_first_time_it_sets_the_project_up

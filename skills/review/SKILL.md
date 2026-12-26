@@ -12,7 +12,7 @@ afterwards that this was done.
 
 ## How much
 
-The project's settings file (`~/.claude/herdr-coord/projects/<repo>.md`) says
+The project's settings file (`~/.claude/co-herdr/projects/<repo>.md`) says
 how much, in its `Review:` line, and your brief repeats it:
 
 | `Review:` | what happens |

@@ -24,7 +24,7 @@ github() {
 }
 checks() { echo "{\"statusCheckRollup\":[{\"conclusion\":\"SUCCESS\"},{\"conclusion\":\"$1\"}]}"; }
 
-merge_is() { "$root/skills/coord-settings/settings.sh" --project app set Merge "$1" >/dev/null; }
+merge_is() { "$root/skills/coh-settings/settings.sh" --project app set Merge "$1" >/dev/null; }
 
 each_topic_is_one_row_under_the_stage_names() {
   merge_is me
@@ -204,12 +204,12 @@ without_a_repository_its_agents_are_listed() {
 once_writes_nothing() {
   topic w1 feat/x working
   report 113 22
-  [[ ! -e $HOME/.claude/herdr-coord ]] || fail "it wrote $(find "$HOME/.claude/herdr-coord")"
+  [[ ! -e $HOME/.claude/co-herdr ]] || fail "it wrote $(find "$HOME/.claude/co-herdr")"
 }
 
 minutes_are_kept_over_a_restart() {
   topic w1 feat/x idle
-  local file="$HOME/.claude/herdr-coord/state/app.report.json"
+  local file="$HOME/.claude/co-herdr/state/app.report.json"
   passes live report "$file"
   jq 'map_values(. - 4500)' "$file" >"$T/earlier"; cp "$T/earlier" "$file"
   report 113 22

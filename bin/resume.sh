@@ -1,10 +1,10 @@
-# shellcheck shell=bash disable=SC2154,SC2034  # some variables are bin/coordinator's
-# Sourced by bin/coordinator for `coordinator resume`: brings coordinators and general
+# shellcheck shell=bash disable=SC2154,SC2034  # some variables are bin/coh's
+# Sourced by bin/coh for `coh resume`: brings coordinators and general
 # sessions back after a restart of herdr's server.
 #
-#   coordinator resume                   every one open in herdr that needs it
-#   coordinator resume <name> [--fresh]  one, or both of a project
-#   ... --workspace <id>                 only in that herdr workspace: for /coord, as repos can share a name
+#   coh resume                   every one open in herdr that needs it
+#   coh resume <name> [--fresh]  one, or both of a project
+#   ... --workspace <id>         only in that herdr workspace: for /coh, as repos can share a name
 #
 # herdr brings the workspaces back, and Claude with a plain `claude --resume <id>`, or
 # not at all. So a complete session is one whose Claude runs with Remote Control and a
@@ -120,15 +120,15 @@ bring_back() {
   if [[ -z $pane ]]; then
     for other in $(jq -r --arg ours "$beside_it" '.[] | select((.label // "") | IN($ours | splits(" ")) | not) | .pane_id' <<<"$panes"); do
       if ! now=$(info "$other") || ! at_prompt "$now"; then continue; fi
-      if [[ -n $pane ]]; then say "more than one shell could be its pane: close the others in its workspace, or name them, and run coordinator resume again in a terminal"; return 1; fi
+      if [[ -n $pane ]]; then say "more than one shell could be its pane: close the others in its workspace, or name them, and run coh resume again in a terminal"; return 1; fi
       pane=$other
     done
   fi
-  if [[ -z $pane ]]; then say "its workspace has no pane for it: open one there, and run coordinator resume in a terminal in another"; return 1; fi
+  if [[ -z $pane ]]; then say "its workspace has no pane for it: open one there, and run coh resume in a terminal in another"; return 1; fi
 
   # What runs there. A shell may be about to start the Claude that herdr types in, so look twice.
   for other in first second; do
-    if ! now=$(info "$pane"); then say "herdr hasn't started its pane yet: run coordinator resume again in a terminal in a moment"; return 1; fi
+    if ! now=$(info "$pane"); then say "herdr hasn't started its pane yet: run coh resume again in a terminal in a moment"; return 1; fi
     claude=$(claude_in "$now")
     if [[ -n $claude ]] || ! at_prompt "$now"; then break; fi
     if [[ $other == first ]]; then sleep 2; fi
@@ -138,7 +138,7 @@ bring_back() {
     pid=$(jq -r .pid <<<"$claude")
   fi
   # Run from inside that Claude, ending it would end this too.
-  if [[ $pane == "${HERDR_PANE_ID:-}" ]]; then say "this is its own pane: run coordinator resume from another one, such as the terminal beside it"; return 1; fi
+  if [[ $pane == "${HERDR_PANE_ID:-}" ]]; then say "this is its own pane: run coh resume from another one, such as the terminal beside it"; return 1; fi
   if [[ -z $pid ]] && ! at_prompt "$now"; then say "something else runs in its pane: left alone"; return 1; fi
 
   # Its conversation.
@@ -155,17 +155,17 @@ bring_back() {
     if [[ -n $id ]]; then file=$(transcript "$id"); fi
   fi
   if [[ -z $file ]] && ! $fresh; then
-    say "its conversation can't be found, so nothing was changed. To start a new one there, run in a terminal: coordinator resume $who --fresh"
+    say "its conversation can't be found, so nothing was changed. To start a new one there, run in a terminal: coh resume $who --fresh"
     return 1
   fi
 
   # Nothing may go wrong between ending the plain one and starting the complete one.
-  if [[ ! -r $prompt_file ]]; then say "missing $prompt_file: in a terminal, run herdr-coord's install.sh again"; return 1; fi
+  if [[ ! -r $prompt_file ]]; then say "missing $prompt_file: in a terminal, run co-herdr's install.sh again"; return 1; fi
   if [[ -n $file ]] && open_elsewhere "$id" "$pane" "$pid"; then say "its conversation is open in another session too: close that one first"; return 1; fi
   # Claude continues a conversation only in its folder, and starts in that of the shell, where the one before started too.
   if [[ -n $file && $(folder_of "$file") != "$dir" ]]; then say "its conversation belongs to another folder than $dir: left alone"; return 1; fi
   if [[ $(cd "$(jq -r '.cwd // "/nowhere"' <<<"${claude:-$(jq -c '.foreground_processes[0]' <<<"$now")}")" 2>/dev/null && pwd -P) != "$dir" ]]; then
-    say "the shell in its pane is in another folder: go to $dir there, and run coordinator resume again in a terminal"; return 1
+    say "the shell in its pane is in another folder: go to $dir there, and run coh resume again in a terminal"; return 1
   fi
   name=${who%-coord}
   if [[ -n $file ]] && is_ours "$file"; then name=$(titles "$file" | tail -1); fi
@@ -180,12 +180,12 @@ bring_back() {
     status=$(status_of "$pane")
     case $status in
       idle | done) ;;
-      *) say "it's $status, not idle, so it was left alone: run coordinator resume again in a terminal when it's idle"; return 1 ;;
+      *) say "it's $status, not idle, so it was left alone: run coh resume again in a terminal when it's idle"; return 1 ;;
     esac
     if ! end_claude "$pane" "$pid"; then say "its Claude didn't end, so no other one was started: look at pane $pane"; return 1; fi
   fi
   if ! start_claude "$pane"; then
-    say "Claude didn't come up ready in pane $pane. If it asks something there, answer it; if there's only a shell, run coordinator resume again in a terminal"
+    say "Claude didn't come up ready in pane $pane. If it asks something there, answer it; if there's only a shell, run coh resume again in a terminal"
     return 1
   fi
   name_its_tab "$pane"
@@ -212,7 +212,7 @@ resume() {
     esac
     shift
   done
-  if $fresh && [[ -z $wanted ]]; then die "--fresh needs a name. In a terminal: coordinator resume <name> --fresh"; fi
+  if $fresh && [[ -z $wanted ]]; then die "--fresh needs a name. In a terminal: coh resume <name> --fresh"; fi
   [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
   row=$(herdr workspace list | jq -r '.result.workspaces[]
     | select((.label // "") | . == "coordinator" or . == "general" or endswith("-coord") or endswith("-general"))

@@ -4,7 +4,7 @@
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-coordinator="$root/bin/coordinator"
+coordinator="$root/bin/coh"
 order="$root/skills/kickoff/order.sh"
 
 # herdr_moves: herdr's socket. It keeps each request in $FAKE/told and does the move in $FAKE/workspaces.
@@ -39,7 +39,7 @@ PY
   trap 'kill "$socket_pid"; rm -rf "$T"' EXIT
   while [[ ! -S $T/s ]]; do sleep 0.1; done
 }
-role() { mkdir -p "$HOME/.claude/herdr-coord"; echo role >"$HOME/.claude/herdr-coord/coordinator.md"; }
+role() { mkdir -p "$HOME/.claude/co-herdr"; echo role >"$HOME/.claude/co-herdr/coordinator.md"; }
 other() { workspace "$1" "$T/elsewhere/$1" "${2:-$1}" idle "$T/code/other/.git"; }
 ours() { workspace "$1" "$T/worktrees/$1" "${2:-$1}"; }
 # sidebar <id>...: the workspaces, in that order.
@@ -98,18 +98,18 @@ resume_orders_even_what_it_leaves_alone() {
   sidebar o1 g c a
 }
 
-slash_coord_orders_too() {
+slash_coh_orders_too() {
   role; herdr_moves
   ours a; other o1
-  passes "$root/skills/coord/start.sh"
+  passes "$root/skills/coh/start.sh"
   sidebar w-general w-coordinator a o1
 }
 
-slash_coord_orders_one_it_opens_again() {
+slash_coh_orders_one_it_opens_again() {
   role; herdr_moves
   other o1; ours g general; ours a
   worktree app-coord
-  passes "$root/skills/coord/start.sh"
+  passes "$root/skills/coh/start.sh"
   called "worktree open "
   sidebar o1 g w-coordinator a
 }
@@ -140,7 +140,7 @@ a_topic_named_general_is_a_topic() {
   sidebar c a d
 }
 
-# As in herdr-coord itself: the main checkout's label ends like a coordinator's.
+# As in a clone of this repo in its old folder, herdr-coord: the main checkout's label ends like a coordinator's.
 a_repo_named_coord_keeps_its_main_checkout_in_place() {
   herdr_moves
   jq -nc --arg path "$repo" '{workspace_id: "main", label: "herdr-coord",
@@ -174,8 +174,8 @@ check a_named_coordinator_goes_after_general
 check without_a_repository_general_is_first_too
 check a_new_topic_goes_after_them
 check resume_orders_even_what_it_leaves_alone
-check slash_coord_orders_too
-check slash_coord_orders_one_it_opens_again
+check slash_coh_orders_too
+check slash_coh_orders_one_it_opens_again
 check what_is_in_order_is_not_moved
 check only_two_out_of_order_stay_where_they_are
 check a_topic_named_general_is_a_topic

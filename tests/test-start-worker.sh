@@ -4,7 +4,7 @@
 source "$(dirname "$0")/lib.sh"
 
 start="$root/skills/kickoff/start-worker.sh"
-setting() { "$root/skills/coord-settings/settings.sh" --project app set "$1" "$2" >/dev/null; }
+setting() { "$root/skills/coh-settings/settings.sh" --project app set "$1" "$2" >/dev/null; }
 nothing_started() { not_called "tab create"; not_called "agent start"; }
 
 # lead [<branch>] [<label>]: be the working lead of a topic, in its worktree.
@@ -36,13 +36,13 @@ a_worker_notifies_nobody_and_asks_only_its_lead() {
 }
 
 a_worker_gets_the_status_line_too() {
-  mkdir -p "$HOME/.claude/herdr-coord"
-  ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashboard"
+  mkdir -p "$HOME/.claude/co-herdr"
+  ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
   lead
   passes "$start" tests
   local settings; settings=$(sed -n 's/^herdr agent start .* --settings //p' "$FAKE/calls")
   equals "$(jq -c '[.statusLine.command, .preferredNotifChannel, .permissions.deny]' <<<"$settings")" \
-    '["~/.claude/herdr-coord/dashboard/status-line.sh","notifications_disabled",["AskUserQuestion"]]'
+    '["~/.claude/co-herdr/dashboard/status-line.sh","notifications_disabled",["AskUserQuestion"]]'
 }
 
 every_set_of_settings_goes_into_one_flag() {
