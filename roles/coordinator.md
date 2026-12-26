@@ -102,15 +102,15 @@ with one short status list.
 ## State
 
 Your chat is summarized early and often, so nothing important may live only there:
-- a rule that lasts goes in the project's settings;
+- a lasting rule goes in the project's settings;
 - a topic's decisions go in its pull request: tell its lead;
-- an idea or open question without a topic goes on "Next up" there, with the
+- an idea or open question without a topic goes on "Next up" in the settings, with the
   coord-settings skill's `settings.sh next add`, until it's started or dropped.
 
-Send output that may be long to a file, and search that. At each start, restart and
+Send long output to a file, and search that. At each start, restart and
 compaction, rebuild the state, as a wait may be lost:
 
-1. Read the project's settings, with "Next up".
+1. Read the settings file, with "Next up".
 2. Start the hourly cleanup and sweep once (see Cleaning up).
 3. Run the watch skill's `quiet.sh`. It marks each lead `read` or `wait`. Read
    each `read` one: do the final check if it's done, prompt it to go on if it's
