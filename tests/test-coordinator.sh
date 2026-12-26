@@ -25,6 +25,10 @@ wrong_flag_values_are_refused_by_name() {
   refuses --workers -1
   refuses --workers two
   refuses --worker-model "sonnet for now"
+  refuses --compact-at 99999
+  refuses --compact-at 99k
+  refuses --compact-at auto
+  refuses --compact-at 0100000
   nothing_opened
 }
 
@@ -36,7 +40,7 @@ wrong_calls_print_the_usage() {
   exits 2 "$coordinator" web "$repo" extra
   exits 2 "$coordinator" web --nonsense
   exits 2 "$coordinator" init "$repo" extra
-  for flag in --review --merge --prs --permissions --workers --worker-model; do exits 2 "$coordinator" web "$repo" "$flag"; done
+  for flag in --review --merge --prs --permissions --workers --worker-model --compact-at; do exits 2 "$coordinator" web "$repo" "$flag"; done
   nothing_opened
 }
 
@@ -78,9 +82,9 @@ starts_without_flags_or_settings() {
 
 every_flag_is_written_to_the_settings() {
   role
-  passes "$coordinator" web "$repo" --review none --merge me --prs stacked --permissions manual --workers 3 --worker-model auto
+  passes "$coordinator" web "$repo" --review none --merge me --prs stacked --permissions manual --workers 3 --worker-model auto --compact-at 150k
   has "permissions manual"
-  equals "$(setting Review) $(setting Merge) $(setting PRs) $(setting Permissions) $(setting Workers) $(setting "Worker model")" "none me stacked manual 3 auto"
+  equals "$(setting Review) $(setting Merge) $(setting PRs) $(setting Permissions) $(setting Workers) $(setting "Worker model") $(setting "Compact at")" "none me stacked manual 3 auto 150k"
 }
 
 # Only one flag given: the lines for the others must not end the script.
@@ -128,6 +132,48 @@ init_refuses_a_folder_name_without_letters() {
   exits 1 "$coordinator" init "$T/2026" --no-general
   has "name must match"
   nothing_opened
+}
+
+# session_settings <agent>: what that Claude got in --settings, which comes last.
+session_settings() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls"; }
+compacts_at() { echo "{\"autoCompactWindow\":$1,\"env\":{\"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS\":\"$1\"}}"; }
+
+it_compacts_at_what_the_project_says() {
+  role
+  passes "$coordinator" one "$repo"
+  has "compacts at 100000 tokens"
+  passes "$coordinator" two "$repo" --compact-at 150k
+  equals "$(session_settings two-coord)" "$(compacts_at 150000)"
+  passes "$coordinator" three "$repo"
+  equals "$(session_settings three-coord)" "$(compacts_at 150000)"
+  [[ ! -e $HOME/.claude/settings.json ]] || fail "it wrote the user's settings"
+}
+
+a_wrong_size_in_the_settings_file_falls_back() {
+  role
+  "$root/skills/coord-settings/settings.sh" --project app set "Compact at" 50k >/dev/null
+  passes "$coordinator" web "$repo"
+  has "isn't a number of tokens of 100000 or more: 50k"
+  equals "$(session_settings web-coord)" "$(compacts_at 100000)"
+}
+
+only_the_coordinator_compacts_early() {
+  role; dashboard_installed
+  passes "$coordinator" init "$repo" --compact-at 120k
+  equals "$(session_settings app-coord | jq .autoCompactWindow)" 120000
+  equals "$(grep -c autoCompactWindow "$FAKE/calls")" 1
+  # A lead that this coordinator starts, with its variable set, and that lead's helper.
+  export CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=120000
+  : >"$FAKE/calls"; rm -f "$FAKE/compact-env"
+  passes "$root/skills/kickoff/start-worker.sh" fix/x
+  called "agent start fix-x "
+  cd "$HOME/.herdr/worktrees/app/fix-x" || exit 1
+  workspace w1 "$PWD" fix-x; agent w1 fix-x working
+  HERDR_WORKSPACE_ID=w1 passes "$root/skills/kickoff/start-helper.sh" tests
+  called "agent start fix-x-tests "
+  not_called autoCompactWindow
+  not_called COMPACT
+  [[ ! -s $FAKE/compact-env ]] || fail "herdr was called with $(cat "$FAKE/compact-env")"
 }
 
 dashboard_installed() { ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashboard"; }
@@ -199,13 +245,13 @@ without_the_dashboard_installed_it_says_so_and_starts() {
   passes "$coordinator" web "$repo"
   has "run herdr-coord's install.sh again"
   not_called "pane split"
-  not_called "--settings"
+  equals "$(session_settings web-coord)" "$(compacts_at 100000)"
 }
 
 the_coordinator_gets_the_status_line_and_general_does_not() {
   role; dashboard_installed
   passes "$coordinator" init "$repo"
-  equals "$(grep -c -- '--settings {"statusLine":{"type":"command","command":"~/.claude/herdr-coord/dashboard/status-line.sh"}}' "$FAKE/calls")" 1
+  equals "$(session_settings app-coord | jq -c .statusLine)" '{"type":"command","command":"~/.claude/herdr-coord/dashboard/status-line.sh"}'
   [[ $(grep 'agent start app-general' "$FAKE/calls") != *--settings* ]] || fail "general got it too"
 }
 
@@ -232,6 +278,9 @@ check init_in_a_worktree_takes_the_repos_name
 check a_new_coordinator_opens_with_the_dashboard
 check the_dashboard_opens_before_the_first_prompt
 check layout_takes_nothing_and_needs_the_dashboard
+check it_compacts_at_what_the_project_says
+check a_wrong_size_in_the_settings_file_falls_back
+check only_the_coordinator_compacts_early
 check init_opens_one_dashboard_and_none_for_general
 check without_a_repository_the_dashboard_knows_it
 check a_failed_split_still_starts_the_coordinator

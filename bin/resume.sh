@@ -165,11 +165,11 @@ bring_back() {
   fi
   name=${who%-coord}
   if [[ -n $file ]] && is_ours "$file"; then name=$(titles "$file" | tail -1); fi
-  local no_repo=true mode
+  local no_repo=true mode project
   if [[ -n $place ]]; then no_repo=false; base=$(base_of "$dir"); fi
-  mode=$(mode_of "$(project_of "$dir")") || return 1
+  project=$(project_of "$dir") && mode=$(mode_of "$project") || return 1
   if [[ $who == *-general ]]; then general_options "$name" "${who%-general}" "$mode" "$base"
-  else coordinator_options "$name" "$dir" "$mode"; fi
+  else coordinator_options "$name" "$dir" "$mode" "$(compact_of "$project")"; fi
   if [[ -n $file ]]; then claude_args+=(--resume "$id"); fi
 
   if [[ -n $pid ]]; then

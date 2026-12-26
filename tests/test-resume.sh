@@ -58,7 +58,7 @@ a_plain_one_is_ended_and_continued() {
   resume
   ended
   has "web-coord: back, with its conversation, as web on the phone"
-  equals "$(start_of web-coord)" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.claude/herdr-coord/coordinator.md --resume c1"
+  equals "$(start_of web-coord)" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.claude/herdr-coord/coordinator.md --settings {\"autoCompactWindow\":100000,\"env\":{\"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS\":\"100000\"}} --resume c1"
   called "agent prompt web-coord You have just been restarted"
 }
 
@@ -66,6 +66,7 @@ its_options_are_those_of_a_new_start() {
   prepare
   ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashboard"
   "$root/skills/coord-settings/settings.sh" --project app set Permissions manual >/dev/null
+  "$root/skills/coord-settings/settings.sh" --project app set "Compact at" 150k >/dev/null
   passes "$root/bin/coordinator" init "$repo"
   local coord general
   coord=$(start_of app-coord); general=$(start_of app-general)
@@ -80,6 +81,8 @@ its_options_are_those_of_a_new_start() {
   equals "$(start_of app-coord)" "$coord --resume c1"
   equals "$(start_of app-general)" "${general/--pane pNew /--pane pNew2 } --resume c2"
   not_called "agent prompt app-general"
+  [[ $(start_of app-coord) == *'"autoCompactWindow":150000'* ]] || fail "it doesn't compact at 150k: $(start_of app-coord)"
+  [[ $(start_of app-general) != *autoCompactWindow* ]] || fail "general compacts early too"
 }
 
 a_complete_one_is_left_alone() {
