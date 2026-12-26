@@ -23,7 +23,7 @@ Then tell the user in a line or two, from what it printed:
   one asks about its settings there, not here. This session can't become the
   coordinator, since the role and Remote Control are set when a session starts, so
   it can be closed. Leave that last part out if you are the coordinator, a general
-  session or a topic's lead yourself.
+  session, a topic's lead or a worker yourself.
 - **It isn't:** what it said is in the way, and the command it gave, if any. Don't
   work around it, create a repository or start a coordinator another way, unless
   the user then asks for it.
