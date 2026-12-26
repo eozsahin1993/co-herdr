@@ -67,7 +67,7 @@ if [[ -n $review$merge$prs ]]; then
   [[ -n $merge ]] && "$settings_sh" --project "$project" set Merge "$merge" >/dev/null
   [[ -n $prs ]] && "$settings_sh" --project "$project" set PRs "$prs" >/dev/null
 fi
-settings="$HOME/.claude/coordinator/projects/$project.md"
+settings="$HOME/.claude/herdr-coord/projects/$project.md"
 workspace=$(jq -r '.result.workspace.workspace_id' <<<"$created")
 
 herdr agent start "$name" --kind claude --pane "$pane" --timeout 60000 -- \

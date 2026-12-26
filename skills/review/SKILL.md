@@ -11,7 +11,7 @@ hasn't seen your reasoning, so it isn't anchored on your conclusion.
 
 ## How much
 
-The project's settings file (`~/.claude/coordinator/projects/<repo>.md`) says
+The project's settings file (`~/.claude/herdr-coord/projects/<repo>.md`) says
 how much, in its `Review:` line. It's set with `coordinator --review`, or when
 the user tells you:
 

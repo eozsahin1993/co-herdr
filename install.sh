@@ -38,7 +38,15 @@ for skill in "$here"/skills/*/; do
   skill=${skill%/}
   link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
 done
-$dry || mkdir -p "$HOME/.claude/coordinator/projects"
+$dry || mkdir -p "$HOME/.claude/herdr-coord/projects"
+# Project settings used to live in ~/.claude/coordinator/projects: move them over.
+for old in "$HOME"/.claude/coordinator/projects/*.md; do
+  [[ -e $old ]] || continue
+  new="$HOME/.claude/herdr-coord/projects/$(basename "$old")"
+  if [[ -e $new ]]; then echo "note     both $old and $new exist: merge them by hand"
+  elif $dry; then echo "would move $old to $new"
+  else mv "$old" "$new" && echo "moved    $old to $new"; fi
+done
 
 # The coordinator and its skills lean on herdr's own skill for the herdr CLI.
 # herdr prints the copy that matches its version.
