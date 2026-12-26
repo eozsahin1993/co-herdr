@@ -14,6 +14,7 @@
 #
 # The project is the repo you run it in (by its main checkout's folder name),
 # or the folder itself outside a repo. --project <name> picks one instead.
+# shellcheck disable=SC2016  # the $0 and $next_up in single quotes are awk's
 set -euo pipefail
 
 usage() { sed -n '5,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
