@@ -59,8 +59,22 @@ remote_control_for_every_session_is_pointed_out() {
   has "remoteControlAtStartup is true"
 }
 
+# It comes first in a list larger than a pipe holds.
+gh_stack_is_found_in_a_long_list() {
+  mkdir "$T/bin"
+  cat >"$T/bin/gh" <<'GH'
+#!/bin/sh
+[ "$1" = extension ] || exit 0
+exec awk 'BEGIN { print "gh stack\tgithub/gh-stack\tv1"; for (i = 0; i < 50000; i++) print "gh other\texample/gh-other\tv1" }'
+GH
+  chmod +x "$T/bin/gh"
+  PATH="$T/bin:$PATH" dry_run
+  lacks "gh stack isn't installed"
+}
+
 check an_empty_home_is_reported_and_left_empty
 check files_in_the_way_are_reported_and_left_alone
 check links_already_there_are_ok
 check remote_control_for_every_session_is_pointed_out
+check gh_stack_is_found_in_a_long_list
 finish

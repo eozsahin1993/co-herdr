@@ -6,7 +6,8 @@
 #
 # Needs bash, git, jq, python3 and shellcheck. The tests use a fake herdr and gh, a temp
 # HOME and temp git repos, so they touch nothing real and need no network.
-# ShellCheck and the test files run side by side; the output keeps their order.
+# ShellCheck and the test files run side by side, as many at once as half the
+# cores; the output keeps their order.
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -30,10 +31,14 @@ lint() {
 results=$(mktemp -d) && [[ -n $results && -d $results ]] || { echo "FAIL  run.sh: mktemp -d gave no folder"; exit 1; }
 trap 'rm -rf "$results"' EXIT
 names=() pids=() failed=()
-# start <name> <command>...: runs it in the background, its output kept for later.
+at_once=$(( $(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2) / 2 ))
+(( at_once >= 1 )) || at_once=1
+# start <name> <command>...: runs it in the background once there is room, its
+# output and exit status kept for later.
 start() {
-  local name=$1; shift
-  "$@" >"$results/${#names[@]}" 2>&1 &
+  local name=$1 i=${#names[@]}; shift
+  while (( $(jobs -rp | wc -l) >= at_once )); do sleep 0.1; done
+  { "$@"; echo $? >"$results/$i.status"; } >"$results/$i" 2>&1 &
   pids+=($!)
   names+=("$name")
 }
@@ -46,13 +51,13 @@ else
 fi
 
 for i in "${!names[@]}"; do
-  status=0
-  wait "${pids[$i]}" || status=$?
+  wait "${pids[$i]}"
+  status=$(cat "$results/$i.status" 2>/dev/null || echo "without a status")
   cat "$results/$i"
   before=${#failed[@]}
   while IFS= read -r line; do failed+=("${line#FAIL  }"); done < <(grep '^FAIL  ' "$results/$i")
   # A test file that broke before it could name a check still counts.
-  if [[ $status -ne 0 && ${#failed[@]} -eq $before ]]; then
+  if [[ $status != 0 && ${#failed[@]} -eq $before ]]; then
     echo "FAIL  ${names[$i]}: exited $status"
     failed+=("${names[$i]}: exited $status")
   fi

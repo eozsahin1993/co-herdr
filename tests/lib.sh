@@ -11,6 +11,17 @@ failures=0
 # Nothing of the caller's herdr, gh or git may reach the tests.
 while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(HERDR_|GIT_|GH_|GITHUB_|XDG_CONFIG_HOME$)')
 
+# On macOS, /usr/bin/git and python3 can be Apple's stubs, which look for the real
+# ones on every call: slowly, in a temp HOME. So look them up once, before HOME changes.
+if [[ $(uname) == Darwin ]]; then
+  for tool in git python3 jq; do
+    [[ $(command -v "$tool") == "/usr/bin/$tool" ]] || continue
+    real=$(xcrun -f "$tool" 2>/dev/null) || continue
+    [[ ! -x $real || $real == /usr/bin/* ]] || PATH="$(dirname "$real"):$PATH"
+  done
+  unset tool real
+fi
+
 setup() {
   # mktemp first, on its own: cd "" stays where it is, and the trap would then
   # delete the checkout.

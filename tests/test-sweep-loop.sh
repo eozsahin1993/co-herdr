@@ -14,14 +14,16 @@ session() {
   trap 'kill "$CLAUDE_PID" 2>/dev/null; soon gone; rm -rf "$T"' EXIT
 }
 gone() { [[ -z $(pgrep -f "sweep-loop[.]sh --run $CLAUDE_PID ") ]]; }
-loops() { pgrep -f "sweep-loop[.]sh --run $1 " | wc -l | tr -d ' '; }
+# loops_are <session> <count>: use it with soon. A loop's own subshells look like
+# more loops for a moment, but never like fewer.
+loops_are() { [[ $(pgrep -f "sweep-loop[.]sh --run $1 " | wc -l) -eq $2 ]]; }
 # soon <command>...: it must come true within ten seconds.
 soon() {
   local _
   for _ in {1..100}; do "$@" >/dev/null 2>&1 && return; sleep 0.1; done
   fail "never came true: $*" "log: $(log)"
 }
-logged() { log | grep -qF -- "$1"; }
+logged() { grep -qF -- "$1" "$HOME/.claude/herdr-coord/state/app.sweep.log"; }
 rounds() { [[ $(grep -c "^herdr workspace list" "$FAKE/calls") -ge $1 ]]; }
 # worker <branch> <workspace> <status>: merged, so sweep.sh calls it done.
 worker() {
@@ -47,13 +49,15 @@ it_goes_on_after_a_failed_round() {
 }
 
 it_stops_a_round_that_hangs() {
-  session; export SWEEP_LIMIT=1
+  session; export SWEEP_LIMIT=3
   mkdir "$T/bin"; printf '#!/bin/sh\necho $$ >>"%s/hung"\nexec sleep 60\n' "$T" >"$T/bin/gh"; chmod +x "$T/bin/gh"
   PATH="$T/bin:$PATH" passes "$loop"
-  soon logged "the round took over 1 seconds, stopped"
+  soon test -s "$T/hung"
+  soon logged "the round took over 3 seconds, stopped"
   soon logged "that round failed"
-  ! kill -0 "$(head -n 1 "$T/hung")" 2>/dev/null || fail "what the round ran still runs"
+  soon ended "$(head -n 1 "$T/hung")"
 }
+ended() { ! kill -0 "$1" 2>/dev/null; }
 
 only_one_runs_per_repo() {
   session; passes "$loop"
@@ -61,7 +65,7 @@ only_one_runs_per_repo() {
   passes "$loop"; has "already runs"
   worktree other/tree; cd "$path" || exit 1
   passes "$loop"; has "already runs"
-  equals "$(lock)" "$first"; equals "$(loops "$CLAUDE_PID")" 1
+  equals "$(lock)" "$first"; soon loops_are "$CLAUDE_PID" 1
 }
 
 # Two coordinators in one repo: the second one's loop waits for the first to end.
@@ -87,11 +91,11 @@ two_started_at_once_leave_one_sweeping() {
   "$loop" >/dev/null & b=$!
   wait "$a" "$b"
   # Same session, same moment: both may run, but only one holds the lock and sweeps.
+  # The second may still take the lock from the first, once: then it stays.
   soon owned_by "$CLAUDE_PID"
-  local first; first=$(lock)
-  sleep 0.8
-  equals "$(lock)" "$first"
+  soon steady
 }
+steady() { local first; first=$(lock) && sleep 0.8 && [[ $(lock) == "$first" ]]; }
 
 it_ends_with_its_session() {
   session; export SWEEP_EVERY=60; passes "$loop"
@@ -107,8 +111,8 @@ a_new_session_takes_over_from_a_dead_one() {
   kill "$old"
   session; passes "$loop"; has "the hourly cleanup of app runs"
   soon owned_by "$CLAUDE_PID"
-  sleep 0.8
-  equals "$(loops "$old") $(loops "$CLAUDE_PID")" "0 1"
+  soon loops_are "$old" 0
+  soon loops_are "$CLAUDE_PID" 1
 }
 
 it_needs_a_claude_session() {
