@@ -204,6 +204,15 @@ another_folder_ends_nothing() {
   untouched
 }
 
+from_its_own_pane_it_ends_nothing() {
+  plain
+  HERDR_PANE_ID=p1 leaves
+  has "this is its own pane: run this from another one"
+  untouched
+  HERDR_PANE_ID=p2 resume
+  ended
+}
+
 topics_are_not_looked_at() {
   plain
   worktree feat/x
@@ -237,6 +246,7 @@ check a_renamed_conversation_keeps_its_new_name
 check a_slow_herdr_is_tried_again_and_another_error_is_told
 check a_missing_role_ends_nothing
 check another_folder_ends_nothing
+check from_its_own_pane_it_ends_nothing
 check topics_are_not_looked_at
 check wrong_calls_are_refused
 finish

@@ -132,11 +132,10 @@ bring_back() {
   if [[ -n $claude ]]; then
     if is_complete "$claude"; then say "already complete, left alone"; return 0; fi
     pid=$(jq -r .pid <<<"$claude")
-  elif ! at_prompt "$now"; then
-    if [[ $pane == "${HERDR_PANE_ID:-}" ]]; then say "this is its own pane: run this from another one, such as the terminal beside it"
-    else say "something else runs in its pane: left alone"; fi
-    return 1
   fi
+  # Run from inside that Claude, ending it would end this too.
+  if [[ $pane == "${HERDR_PANE_ID:-}" ]]; then say "this is its own pane: run this from another one, such as the terminal beside it"; return 1; fi
+  if [[ -z $pid ]] && ! at_prompt "$now"; then say "something else runs in its pane: left alone"; return 1; fi
 
   # Its conversation.
   id=""
