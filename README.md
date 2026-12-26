@@ -109,7 +109,8 @@ herdr agent prompt fix-login-timeout "$(cat brief.md)"
 2. Creates a worktree on `fix/login-timeout` from the latest default branch.
 3. Runs your setup in it. A new worktree has no `node_modules`, `.venv` or
    `.env`.
-4. Starts a Claude worker named `fix-login-timeout`.
+4. Starts a Claude worker named `fix-login-timeout`, on the project's worker
+   model if you set one. `--model opus` picks one for this task.
 
 `brief.md` is the template for the brief. It quotes you word for word, says
 what's known, what done looks like, and the rules.
@@ -177,6 +178,7 @@ won't ask:
 | `--prs` | `single`: one pull request per task · `stacked`: small ones, each built on the last, for teams that review actively. A GitHub stack where the repo allows it, else a plain chain of bases | `single` |
 | `--permissions` | `auto`: ordinary steps run, risky ones are checked · `manual`: you approve each step · `acceptEdits`: edits run, commands ask. The coordinator and its workers both get it | `auto` |
 | `--workers` | how many workers may be busy at once; the coordinator queues the rest. Your dial between speed and tokens: lower it when you're near your usage limit | none |
+| `--worker-model` | `auto`: the coordinator picks for each task, Sonnet for clear, mechanical work and Opus for the rest · or one model for every worker, such as `sonnet` or `opus`. It won't ask about this one | Claude Code's default |
 
 Change any of them later: type `/coord-settings` to see them and pick new
 values, tell the coordinator, start it again with a flag, or edit the file. Everything else, tell the coordinator once,

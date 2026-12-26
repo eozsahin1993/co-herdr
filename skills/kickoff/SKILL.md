@@ -20,7 +20,7 @@ characters.
 From inside the repo:
 
 ```bash
-<skill dir>/start-worker.sh <type>/<slug> [--base <branch>] [--setup '<command>']
+<skill dir>/start-worker.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>]
 ```
 
 It does these steps:
@@ -33,6 +33,33 @@ It does these steps:
 
 Take the setup command from the project's CLAUDE.md, or the project's settings
 file.
+
+### Which model
+
+The project's `Worker model:` setting decides:
+- **Not set:** leave `--model` out. The worker gets Claude Code's default.
+- **A model, such as `sonnet`:** leave `--model` out too. The script passes it on.
+- **`auto`:** you pick for each task, with `--model`. Use `sonnet` for clear,
+  mechanical work, and `opus` for design, debugging or unclear scope. Say
+  which one you used in your report to the user.
+
+`--model` beats the setting, for when the user asks for a model on one task.
+
+With `auto`, if a Sonnet worker struggles (it goes in circles, or its work
+keeps failing review), move it to Opus in the same worktree. Once it's idle,
+end its session with `herdr agent prompt <name> "/exit"`, then continue the
+same conversation in the same pane:
+
+```bash
+herdr agent start <name> --kind claude --pane <pane> -- \
+  --continue --model opus --permission-mode <the project's Permissions, or auto>
+```
+
+If several workers share the worktree, use `--resume <session id>` instead of
+`--continue`, which takes the folder's latest conversation. Don't switch with
+`/model`: it also changes the user's own default model.
+
+### Where it runs
 
 A worker never goes in a pane beside your own worktree, or in the main
 checkout.

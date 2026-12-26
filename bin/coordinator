@@ -8,10 +8,10 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage() { echo "usage: coordinator init [dir] [--no-general] [settings...]  |  coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>]" >&2; exit 2; }
+usage() { echo "usage: coordinator init [dir] [--no-general] [settings...]  |  coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>]" >&2; exit 2; }
 die() { echo "coordinator: $*" >&2; exit 1; }
 
-no_repo=false review="" merge="" prs="" permissions="" workers="" general=false no_general=false args=()
+no_repo=false review="" merge="" prs="" permissions="" workers="" worker_model="" general=false no_general=false args=()
 # `coordinator init [dir]` sets a project up in one go: the repo opened in herdr,
 # its coordinator, named after it, and a general session beside it, like a
 # chat app's #general: a second phone session for questions and research that
@@ -27,6 +27,7 @@ while [[ $# -gt 0 ]]; do
     --prs) prs=${2:-}; shift 2 || usage ;;
     --permissions) permissions=${2:-}; shift 2 || usage ;;
     --workers) workers=${2:-}; shift 2 || usage ;;
+    --worker-model) worker_model=${2:-}; shift 2 || usage ;;
     --general) general=true; shift ;;
     --no-general) general=false; no_general=true; shift ;;
     -*) usage ;;
@@ -56,6 +57,7 @@ $general && ! $init && die "--general goes with init"
 [[ -z $prs || $prs =~ ^(single|stacked)$ ]] || die "--prs is single (one per task) or stacked (small ones, each on the last)"
 [[ -z $permissions || $permissions =~ ^(auto|manual|acceptEdits)$ ]] || die "--permissions is auto, manual or acceptEdits; skipping the checks is left out on purpose"
 [[ -z $workers || $workers =~ ^([1-9][0-9]*|none)$ ]] || die "--workers is how many workers may be busy at once: a number, 1 or more, or none for no limit"
+[[ -z $worker_model || $worker_model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "--worker-model is auto (the coordinator picks per task) or one model for every worker, such as sonnet or opus"
 prompt_file="$HOME/.claude/herdr-coord/coordinator.md"
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
@@ -111,13 +113,14 @@ else project=$(basename "$(dirname "$(git -C "$dir" rev-parse --path-format=abso
 # One script writes the settings: the coord-settings skill's.
 settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
 [[ -x $settings_sh ]] || settings_sh="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/../skills/coord-settings/settings.sh"
-if [[ -n $review$merge$prs$permissions$workers ]]; then
+if [[ -n $review$merge$prs$permissions$workers$worker_model ]]; then
   [[ -x $settings_sh ]] || die "can't find the coord-settings skill to write the settings; run install.sh"
   [[ -n $review ]] && "$settings_sh" --project "$project" set Review "$review" >/dev/null
   [[ -n $merge ]] && "$settings_sh" --project "$project" set Merge "$merge" >/dev/null
   [[ -n $prs ]] && "$settings_sh" --project "$project" set PRs "$prs" >/dev/null
   [[ -n $permissions ]] && "$settings_sh" --project "$project" set Permissions "$permissions" >/dev/null
   [[ -n $workers ]] && "$settings_sh" --project "$project" set Workers "$workers" >/dev/null
+  [[ -n $worker_model ]] && "$settings_sh" --project "$project" set "Worker model" "$worker_model" >/dev/null
 fi
 # The permission mode the project asks for, auto by default. Workers get the same.
 mode=$([[ -x $settings_sh ]] && "$settings_sh" --project "$project" get Permissions || true)

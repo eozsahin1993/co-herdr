@@ -3,24 +3,27 @@
 # the latest default branch, the project's setup run in it, and a Claude worker
 # in its root pane, named <type>-<slug>. Then brief it with `herdr agent prompt`.
 #
-#   start-worker.sh <type>/<slug> [--base <branch>] [--setup '<command>']
+#   start-worker.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>]
 #
 # Run it from inside the repo, from a herdr pane. Worktrees go to
 # ~/.herdr/worktrees/<repo>/<type>-<slug>. --setup runs in the new worktree
 # before the worker starts, e.g. --setup 'npm ci' or
 # --setup 'python3 -m venv .venv && .venv/bin/pip install -r requirements.txt'.
+# --model is the Claude model for this worker, e.g. sonnet or opus. Without it,
+# the worker gets the project's `Worker model:`, or Claude Code's default.
 set -euo pipefail
 
-usage() { echo "usage: start-worker.sh <type>/<slug> [--base <branch>] [--setup '<command>']" >&2; exit 2; }
+usage() { echo "usage: start-worker.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>]" >&2; exit 2; }
 die() { echo "start-worker: $*" >&2; exit 1; }
 
 [[ $# -ge 1 ]] || usage
 branch=$1; shift
-base="" setup=""
+base="" setup="" model=""
 while [[ $# -gt 0 ]]; do
   case $1 in
     --base) base=${2:?}; shift 2 ;;
     --setup) setup=${2:?}; shift 2 ;;
+    --model) model=${2:?}; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -61,6 +64,16 @@ if [[ $max =~ ^[0-9]+$ && $max -gt 0 ]]; then
   (( busy < max )) || die "$busy workers are already busy, and the project allows $max at once (Workers: $max). Start this one when one finishes, or raise it with coord-settings"
 fi
 
+# The worker's model: --model, else the project's `Worker model:`. Unset, or
+# `auto` with no --model, means Claude Code's default. Checked here, because
+# Claude starts even with a bad name and fails only on the first prompt.
+[[ -n $model || ! -x $settings_sh ]] || model=$("$settings_sh" --project "$repo" get "Worker model")
+model_note=${model:-default}
+if [[ $model == auto ]]; then
+  model="" model_note="default (Worker model is auto, and no --model was given)"
+fi
+[[ -z $model || $model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "the worker's model must be one word, such as sonnet or opus, not: $model"
+
 git fetch --quiet origin
 if [[ -z $base ]]; then
   base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
@@ -81,7 +94,9 @@ fi
 settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
 mode=$([[ -x $settings_sh ]] && "$settings_sh" --project "$repo" get Permissions || true)
 mode=${mode:-auto}
+claude_args=(--permission-mode "$mode")
+[[ -z $model ]] || claude_args+=(--model "$model")
 
-herdr agent start "$name" --kind claude --pane "$pane" -- --permission-mode "$mode" >/dev/null \
+herdr agent start "$name" --kind claude --pane "$pane" -- "${claude_args[@]}" >/dev/null \
   || die "Claude didn't come up ready in pane $pane (a trust prompt?); check it with: herdr agent read $name"
-echo "worker $name: branch $branch from origin/$base, pane $pane, $path, permissions $mode"
+echo "worker $name: branch $branch from origin/$base, pane $pane, $path, permissions $mode, model $model_note"
