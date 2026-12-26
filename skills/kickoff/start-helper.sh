@@ -28,6 +28,7 @@ done
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/worker.sh"
 
 [[ $tab_name =~ ^[a-z][a-z0-9-]{0,14}$ ]] || die "a tab name is one short word, such as tests or review: at most 15 of a-z, 0-9 and -"
+[[ $tab_name != coord && $tab_name != *-coord ]] || die "a name ending in -coord is a coordinator's: pick another tab name"
 workspace=${HERDR_WORKSPACE_ID:-}
 topics=$(topics)
 jq -e --arg ws "$workspace" 'index($ws) != null' <<<"$topics" >/dev/null \

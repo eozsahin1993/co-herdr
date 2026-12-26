@@ -52,6 +52,14 @@ every_set_of_settings_goes_into_one_flag() {
   called '-- --permission-mode auto --settings {"a":{"b":1,"c":2}}'
 }
 
+a_name_like_a_coordinators_is_refused() {
+  lead
+  exits 1 "$start" coord
+  has "is a coordinator's"
+  exits 1 "$start" web-coord
+  nothing_started
+}
+
 a_helper_starts_no_helpers() {
   lead
   HERDR_COORD_HELPER=1 exits 1 "$start" more
@@ -112,6 +120,7 @@ check starts_a_helper_in_a_named_tab
 check a_helper_notifies_nobody_and_asks_only_its_lead
 check a_helper_gets_the_status_line_too
 check every_set_of_settings_goes_into_one_flag
+check a_name_like_a_coordinators_is_refused
 check a_helper_starts_no_helpers
 check only_a_lead_starts_helpers
 check the_lead_and_its_helpers_count_toward_the_limit

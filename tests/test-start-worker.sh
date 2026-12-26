@@ -74,6 +74,16 @@ a_worker_named_like_general_counts() {
   nothing_started
 }
 
+a_name_like_a_coordinators_is_refused() {
+  local slug
+  for slug in fix/coord fix/herdr-coord; do
+    exits 1 "$start" "$slug"
+    has "is a coordinator's"
+  done
+  nothing_started
+  passes "$start" fix/coord-role
+}
+
 setup_runs_in_the_worktree_before_the_worker() {
   passes "$start" fix/x --setup 'pwd >where'
   equals "$(cat "$HOME/.herdr/worktrees/app/fix-x/where")" "$HOME/.herdr/worktrees/app/fix-x"
@@ -187,6 +197,7 @@ check under_the_limit_it_starts
 check only_this_repos_other_workers_count
 check coordinators_and_the_general_session_do_not_count
 check a_worker_named_like_general_counts
+check a_name_like_a_coordinators_is_refused
 check setup_runs_in_the_worktree_before_the_worker
 check a_failed_setup_starts_no_worker
 check base_picks_the_branch_to_start_from

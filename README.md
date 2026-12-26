@@ -175,11 +175,12 @@ It opens the panes that are missing, and starts the report and the usage again
 where they fell back to a shell. It goes by the panes' names, so keep those. Panes
 of your own, and any pane that runs something else, stay as they are. If you moved
 things so that a missing pane has no clear place, it says so and opens none. The
-coordinator runs it too, at each start, restart and compaction.
+coordinator runs it too, at each start and compaction.
 
 After a restart of its server, herdr brings the coordinator's conversation back
 without its role, its status line and Remote Control, as it doesn't keep the
-options Claude was started with. For those, remove the coordinator's worktree and
+options Claude was started with. Without the role it doesn't run this itself, so you
+have to. To get those back, remove the coordinator's worktree and
 branch, and start a new one with `coordinator`.
 
 After an update from a version without the dashboard, run `install.sh` once more.

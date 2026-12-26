@@ -33,6 +33,7 @@ source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/worker.sh"
 [[ $branch =~ ^[a-z]+/[a-z0-9][a-z0-9._-]*$ ]] || die "branch must look like <type>/<slug>, e.g. fix/login-timeout"
 name=${branch//\//-}
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "$name is too long for a herdr name (32 characters at most) or has other characters"
+[[ $name != *-coord ]] || die "a name ending in -coord is a coordinator's, and $name would be taken for one: pick another slug"
 herdr agent get "$name" >/dev/null 2>&1 && die "a live herdr agent is already named $name"
 
 # The herdr workspace of the main checkout, which new worktrees hang off. herdr
