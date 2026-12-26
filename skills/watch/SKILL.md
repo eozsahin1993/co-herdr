@@ -1,13 +1,14 @@
 ---
 name: watch
-description: "Wait for a herdr worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, and list the workers to read or wait for again. Use as a coordinator after briefing a worker or pushing a branch, when a worker is blocked, and at each start, restart or compaction."
+description: "Wait for a herdr worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, pass the user's answer on to a blocked lead, and list the leads to read or wait for again. Use as a coordinator after briefing a lead, when one is blocked, and at each start, restart or compaction; and as a lead after briefing a helper or pushing a branch."
 ---
 
 # Watch
 
-A coordinator doesn't poll. After each prompt to a worker and each push, it
-starts one background wait and acts when that returns. Both scripts are in this
-skill's folder; run them with the Bash tool's `run_in_background`.
+Don't poll. After each prompt to a worker and each push, start one background
+wait and act when it returns. A coordinator waits for its leads, and a lead for its
+own helpers and its branch's CI. The scripts are in this skill's folder; run the two
+waits with the Bash tool's `run_in_background`.
 
 ## A worker
 
@@ -19,22 +20,34 @@ skill's folder; run them with the Bash tool's `run_in_background`.
 
 It returns on:
 
-- `blocked`: the worker waits on an approval or a question. Tell the user which
-  worker is blocked, in one line and a push notification, but not what it asks:
-  they read and answer it in the worker's pane. Don't answer it yourself.
+- `blocked`: it waits on an approval or a question. As a coordinator, tell the user
+  which lead is blocked, in one line and a push notification, but not what it asks:
+  they read and answer it in its pane. Don't answer it yourself.
 - `settled` or `done`: it is done or idle, and no background shell of its own
   still runs. A worker that says "I'll be notified when the run ends" isn't
   finished, and this waits past that.
 
 Then read its last message with
 `herdr agent read <agent> --source recent-unwrapped --lines 80`. A report is a
-claim: verify it. A question means it is blocked too, though herdr calls it
-idle: treat it the same.
+claim: verify it. Leads ask with the AskUserQuestion tool, so a question shows as
+blocked. If a lead still ended its turn with one in plain text, tell it to ask with
+that tool. A helper has no such tool: its question is for its lead.
 
-After either kind of blocked, wait again with `--next`. It returns only once the
-worker has gone on and ended that turn, whether the user answered it in its pane
-or had you relay the answer. The wait is the only signal: workers don't message
-you.
+After `blocked`, wait again with `--next`. It returns only once the worker has gone
+on and ended that turn, whether the user answered it in its pane or had you
+pass the answer on. The wait is the only signal: workers don't message you.
+
+## Passing an answer on
+
+Only when the user asks you to, for example from the phone:
+
+```bash
+<skill dir>/answer.sh <lead> '<their answer, in their words>'
+```
+
+`herdr agent prompt` refuses a blocked agent, so this closes the question first,
+then sends the answer. A `--next` wait already running stays right. It refuses an
+approval: the user answers that in the lead's pane.
 
 ## A branch's CI
 
@@ -54,14 +67,14 @@ gh api repos/<owner>/<repo>/actions/jobs/<job id>/logs
 worker's state changes. It costs no tokens and returns at once. Asking a worker
 whether it's done would cost a turn on both sides, and interrupt it.
 
-## Quiet workers
+## Quiet leads
 
 ```bash
 <skill dir>/quiet.sh
 ```
 
 The backup for a wait that was lost: run it at each start, restart and
-compaction. Each line is one worker, with its herdr status and its open pull
+compaction. Each line is one lead, with its herdr status and its open pull
 request, and starts with what to do:
 
 - `read`: its turn is over, it's blocked, or herdr can't tell. Read it, and take

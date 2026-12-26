@@ -1,8 +1,8 @@
 # herdr-coord
 
 **Run a team of coding agents from your phone.** You talk to one coordinator per
-project. It briefs workers in their own git worktrees, waits for them, has
-their work reviewed, watches CI, and brings you only what needs you.
+project. It gives each topic a lead in its own git worktree, checks what they
+finish, and brings you only what needs you.
 
 Built on [herdr](https://herdr.dev) and
 [Claude Code](https://claude.com/claude-code).
@@ -10,27 +10,41 @@ Built on [herdr](https://herdr.dev) and
 ```mermaid
 flowchart LR
     you(["📱 You"]) -- "Remote Control" --> coord["Coordinator<br/><sub>one per project</sub>"]
-    coord -- "kickoff" --> w1["Worker<br/><sub>fix/login-timeout</sub>"]
-    coord -- "kickoff" --> w2["Worker<br/><sub>feat/export-csv</sub>"]
-    coord -- "kickoff" --> w3["Worker<br/><sub>test/token-refresh</sub>"]
-    w1 & w2 & w3 -- "branch + PR" --> gh[("GitHub")]
-    coord -. "review · watch · cleanup" .-> gh
+    coord -- "kickoff" --> l1["Lead<br/><sub>fix/login-timeout</sub>"]
+    coord -- "kickoff" --> l2["Lead<br/><sub>feat/export-csv</sub>"]
+    subgraph topic["one worktree per topic, one tab each"]
+        l2 -- "opens" --> h1["Helper<br/><sub>tests</sub>"]
+        l2 -- "opens" --> h2["Helper<br/><sub>research</sub>"]
+    end
+    l1 & l2 -- "reviewed, green PR" --> gh[("GitHub")]
+    coord -. "final check · merge · cleanup" .-> gh
     coord -- "done · blocked · failed" --> you
 ```
+
+**Each topic has one worktree and one lead**, the agent in its first tab. The lead
+does the work, and owns the review, the fixes, CI and the pull request. For a part
+that can run beside its own, it opens a helper in a named tab, and looks after it.
+Terminals, logs and dev servers get tabs too. The coordinator talks only to
+leads, so its chat stays short.
 
 ## What it feels like
 
 - **You say what you want,** in your own words, from anywhere. Typos and
   dictation are fine.
-- **The coordinator never writes code.** It starts a worker per task, each in
-  its own worktree and branch, so they never trip over each other.
+- **The coordinator never writes code.** It starts a lead per topic, each in
+  its own worktree and branch, so they never trip over each other. More on the
+  same topic goes to the same lead.
 - **Nothing reaches you unchecked.** Every branch gets a fresh reviewer's skim,
-  the coordinator's own look at the diff, and green CI first.
+  green CI, and the coordinator's own look at the diff first.
 - **You hear about three things only:** done (with the pull request), blocked
-  (which worker waits on you) and failed.
-- **Questions stay with their task.** You read and answer a worker's question
-  in its own pane in herdr. Away from the computer, ask the coordinator what it
-  is, and have it pass your answer on.
+  (which lead waits on you) and failed.
+- **Questions stay with their topic.** A lead that asks you something shows as
+  blocked in herdr, and you answer in its pane. Away from the computer, ask the
+  coordinator what it is, and have it pass your answer on.
+- **You can talk to a lead directly.** Nothing is merged or removed while you do.
+  Tell it, or the coordinator, "I'll review this one", and it waits for your word.
+- **Helpers don't notify you.** They run with Claude Code's notifications off.
+  herdr still shows a status dot for each, so their tabs have clear names.
 - **It tidies up after itself.** Finished worktrees and branches go away on
   their own.
 
@@ -94,9 +108,9 @@ coordinator role tells it when.
 
 | Skill | What it's for | The exact part |
 |---|---|---|
-| [**kickoff**](skills/kickoff/SKILL.md) | Start a worker on one task, and brief it well | `start-worker.sh`, `brief.md` |
-| [**watch**](skills/watch/SKILL.md) | Wait for a worker or a CI run without polling, and pick lost waits up again | `wait-worker.sh`, `watch-ci.sh`, `quiet.sh` |
-| [**review**](skills/review/SKILL.md) | Review every diff, as much as you set: a skim, a full review, or none | the reviewer brief |
+| [**kickoff**](skills/kickoff/SKILL.md) | Start a topic's lead, or a lead's helper, and brief it well | `start-worker.sh`, `start-helper.sh`, `brief.md`, `helper-brief.md` |
+| [**watch**](skills/watch/SKILL.md) | Wait for a worker or a CI run without polling, pass an answer on, and pick lost waits up again | `wait-worker.sh`, `watch-ci.sh`, `answer.sh`, `quiet.sh` |
+| [**review**](skills/review/SKILL.md) | How a lead has its diff reviewed, as much as you set: a skim, a full review, or none | the reviewer brief |
 | [**cleanup**](skills/cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
 | [**coord-settings**](skills/coord-settings/SKILL.md) | See and change how the coordinator works in a project | `settings.sh` |
 
@@ -112,15 +126,18 @@ herdr agent prompt fix-login-timeout "$(cat brief.md)"
 2. Creates a worktree on `fix/login-timeout` from the latest default branch.
 3. Runs your setup in it. A new worktree has no `node_modules`, `.venv` or
    `.env`.
-4. Starts a Claude worker named `fix-login-timeout`, on the project's worker
-   model if you set one. `--model opus` picks one for this task.
+4. Starts the lead, a Claude worker named `fix-login-timeout`, in the first tab, on
+   the project's worker model if you set one. `--model opus` picks one for this topic.
 
 `brief.md` is the template for the brief. It quotes you word for word, says
 what's known, what done looks like, and the rules.
 
-For large steps that can run at the same time, the skill explains when to
-give each step its own tab in one worktree, and when to give each its own
-worktree.
+A lead opens a helper the same way, in a tab of its own worktree. It counts toward
+your limit on workers, and can't open more:
+
+```bash
+start-helper.sh tests          # tab "tests", helper fix-login-timeout-tests
+```
 
 ### watch
 
@@ -129,29 +146,31 @@ wait-worker.sh fix-login-timeout            # returns: blocked, or settled
 wait-worker.sh fix-login-timeout --commit   # ...and whether it has committed, with a clean tree
 wait-worker.sh fix-login-timeout --next     # ...it was blocked, and has gone on since
 watch-ci.sh fix/login-timeout               # returns: fix/login-timeout 3f2a1c9 success 812345
-quiet.sh                                    # every worker: read it, or wait for it
+answer.sh fix-login-timeout 'yes, 30 s'      # it was blocked on a question: your answer, passed on
+quiet.sh                                    # every lead: read it, or wait for it
 ```
 
 The waits run in the background, and the coordinator acts when they return. They
-are the only signal: workers send no messages. A worker ends its turn with its
-report or its question, and puts what matters for good in the pull request.
+are the only signal: workers send no messages. A lead ends its turn with its
+report, and puts what matters for good in the pull request.
 `wait-worker.sh` also waits out a worker's own background jobs, so "I'll let
 you know when the run ends" doesn't count as finished. `watch-ci.sh` goes
 through `gh run list`, which works even with tokens that can't read
 `gh pr checks`.
 
 A wait can get lost when the coordinator restarts or its conversation is
-compacted. So at those moments it runs `quiet.sh`, reads the workers whose turn is
+compacted. So at those moments it runs `quiet.sh`, reads the leads whose turn is
 over, and waits again for the others.
 
 ### review
 
-By default (`--review skim`), before a branch goes up, a reviewer subagent skims the diff. It hasn't seen the
-coordinator's reasoning, so it isn't anchored on it. It reports only major
+By default (`--review skim`), the lead has a fresh reviewer skim its diff. It
+hasn't seen the lead's reasoning, so it isn't anchored on it. It reports only major
 flaws, security problems, private data leaking into the repo, and docs that
 contradict the code, in under 150 words. `thorough` runs a full code review
 instead, and `none` leaves the review to you. The skill holds the briefs, and
-how to act on what comes back.
+how to act on what comes back. The pull request lists each finding with its fix,
+and the coordinator checks that before it merges or hands over.
 
 ### cleanup
 
@@ -169,8 +188,8 @@ sweep-loop.sh                  # remove what's "done" every hour, until the sess
 
 The coordinator sweeps after every merge and at each start. In between,
 `sweep-loop.sh` does it every hour. It's a plain script, so it costs no tokens. It
-leaves alone any worktree whose worker is working or blocked. A worktree stays only while something in it is open, including
-anything that waits on you.
+leaves alone any worktree with a tab whose worker is working or blocked. A worktree
+stays only while something in it is open, including anything that waits on you.
 
 ## Your settings, per project
 
@@ -184,7 +203,7 @@ won't ask:
 | `--merge` | `you`: you review and merge on GitHub · `me`: the coordinator merges once review and CI pass | `you` |
 | `--prs` | `single`: one pull request per task · `stacked`: small ones, each built on the last, for teams that review actively. A GitHub stack where the repo allows it, else a plain chain of bases | `single` |
 | `--permissions` | `auto`: ordinary steps run, risky ones are checked · `manual`: you approve each step · `acceptEdits`: edits run, commands ask. The coordinator and its workers both get it | `auto` |
-| `--workers` | how many workers may be busy at once; the coordinator queues the rest. Your dial between speed and tokens: lower it when you're near your usage limit | none |
+| `--workers` | how many workers, leads and helpers together, may be busy at once; the coordinator queues the rest. Your dial between speed and tokens: lower it when you're near your usage limit | none |
 | `--worker-model` | `auto`: the coordinator picks for each task, Sonnet for clear, mechanical work and Opus for the rest · or one model for every worker, such as `sonnet` or `opus`. It won't ask about this one | Claude Code's default |
 
 Change any of them later: type `/coord-settings` to see them and pick new
@@ -205,8 +224,8 @@ so every machine gets it. Rules for your whole team belong in the repo's
 ```
 bin/coordinator          starts a coordinator: Remote Control, the role, its own worktree
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
-skills/kickoff/          start and brief a worker
-skills/watch/            wait for workers and CI
+skills/kickoff/          start and brief a lead or a helper
+skills/watch/            wait for workers and CI, pass an answer on
 skills/review/           a fresh skim of every diff
 skills/cleanup/          remove finished worktrees
 skills/coord-settings/   see and change a project's settings

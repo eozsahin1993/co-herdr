@@ -20,6 +20,19 @@ next_waits_until_a_blocked_one_goes_on() {
   called "herdr agent wait feat-x --until working --until idle --until done"
 }
 
+# answer.sh closes the question first, and only then sends the answer.
+next_gives_an_answer_time_to_arrive() {
+  agent w1 feat-x blocked; echo idle >"$FAKE/next-status"
+  passes "$wait_worker" feat-x --next; equals "$out" "feat-x settled"
+  called "herdr agent wait feat-x --until working --until blocked --timeout"
+}
+
+# A lead whose turn is over while it waits for a helper in the background.
+waits_for_a_lead_that_waits_for_a_helper() {
+  agent w1 feat-x idle; claude_screen w1 "⏺ The tests helper is at it." "⏵⏵ auto mode on · 1 shell · ↓ to manage"
+  exits 1 "$wait_worker" feat-x; lacks settled
+}
+
 next_waits_for_a_new_turn_of_an_idle_one() {
   agent w1 feat-x idle; echo blocked >"$FAKE/next-status"
   passes "$wait_worker" feat-x --next; equals "$out" "feat-x blocked"
@@ -87,6 +100,8 @@ in_doubt_the_whole_screen_counts() {
 check settled_when_its_turn_is_over
 check blocked_when_it_asks
 check next_waits_until_a_blocked_one_goes_on
+check next_gives_an_answer_time_to_arrive
+check waits_for_a_lead_that_waits_for_a_helper
 check next_waits_for_a_new_turn_of_an_idle_one
 check wrong_calls_print_the_usage
 check commit_lists_the_new_commits

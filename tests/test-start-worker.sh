@@ -18,6 +18,16 @@ starts_a_worker_on_a_new_branch() {
   equals "$(git -C "$HOME/.herdr/worktrees/app/fix-login-timeout" branch --show-current)" fix/login-timeout
 }
 
+the_first_tab_is_the_leads() { passes "$start" fix/x; called "herdr tab rename tNew lead"; }
+
+leads_keep_their_notifications() { passes "$start" fix/x; not_called "--settings"; }
+
+a_helper_starts_no_worker() {
+  HERDR_COORD_HELPER=1 exits 1 "$start" fix/x
+  has "only a lead starts helpers"
+  nothing_started
+}
+
 without_a_limit_any_number_may_be_busy() {
   busy_worker 1 working; busy_worker 2 working; busy_worker 3 blocked
   passes "$start" fix/x
@@ -150,6 +160,9 @@ wrong_calls_are_refused() {
 }
 
 check starts_a_worker_on_a_new_branch
+check the_first_tab_is_the_leads
+check leads_keep_their_notifications
+check a_helper_starts_no_worker
 check without_a_limit_any_number_may_be_busy
 check at_the_limit_nothing_starts
 check under_the_limit_it_starts

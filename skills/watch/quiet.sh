@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# List the workers of the repo you run it in, for when a wait on one may have
+# List the leads of the repo you run it in, for when a wait on one may have
 # been lost: at a start, a restart or a compaction. Each line: what to do, the
-# worker, its herdr status and its open pull request, if any.
+# lead, its herdr status and its open pull request, if any.
 #   read  its turn is over, or it's blocked, or herdr can't tell: read it
 #   wait  it's working, or a background job of its own is: wait for it again
-# Coordinators and the general session aren't workers, and are left out.
+# Coordinators and the general session are left out, and so are a lead's helpers:
+# they are its own to watch. Without a live lead, all in its worktree are listed.
 #
 #   quiet.sh
 set -euo pipefail
@@ -24,8 +25,11 @@ agents=$(herdr agent list | jq -r '.result.agents[] | [.workspace_id, .pane_id, 
 
 while IFS=$'\t' read -r ws path; do
   [[ -n $ws ]] || continue
+  # A lead is named after its worktree's folder.
+  lead=$(basename "$path")
+  [[ -n $(awk -F'\t' -v ws="$ws" -v lead="$lead" '$1 == ws && $3 == lead' <<<"$agents") ]] || lead=""
   while IFS=$'\t' read -r aws pane name status; do
-    [[ $aws == "$ws" ]] || continue
+    [[ $aws == "$ws" && ( -z $lead || $name == "$lead" ) ]] || continue
     todo="read"
     case $status in
       working) todo="wait" ;;

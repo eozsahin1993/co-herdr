@@ -1,21 +1,25 @@
 ---
 name: kickoff
-description: "Start a herdr worker on one task: its own worktree and branch, the project's setup, a Claude worker in it, and a complete brief. Use as a coordinator whenever work should be handed to a worker."
+description: "Start the lead of a topic: its own herdr worktree and branch, the project's setup, a Claude worker in its first tab, and a complete brief. Or, as a lead, open a helper in a tab of your worktree. Use as a coordinator whenever work should be handed over, and as a lead for a part that can run beside your own work."
 ---
 
 # Kickoff
 
-One task gets one worker in one new worktree. The brief is the only context
-the worker has, so the brief decides how well it does.
+One topic gets one worktree and one lead, the worker in its first tab, which owns
+it from plan to green pull request. Leads, and the helpers they open, are the
+project's workers. The brief is the only context each has, so it decides how well
+they do.
+
+Steps 1 to 3 are for a coordinator. A lead needs only "Helpers", at the end.
 
 ## 1. Name the work
 
 Name it after its conventional-commit type: the branch is `<type>/<slug>`
-(`fix/login-timeout`, `test/token-refresh`), and the worker's name, label and
-folder are `<type>-<slug>`. A herdr name can't hold a slash and stops at 32
-characters.
+(`fix/login-timeout`, `test/token-refresh`), and the lead's name, label and
+folder are `<type>-<slug>`. Keep the slug to about 15 characters: herdr's sidebar
+is narrow, and its names stop at 32.
 
-## 2. Start the worker
+## 2. Start the lead
 
 From inside the repo:
 
@@ -29,7 +33,7 @@ It does these steps:
    the latest default branch.
 3. Runs the project's setup there: dependencies, a venv, copied env files.
    New worktrees have none of the untracked files.
-4. Starts a Claude worker in it.
+4. Starts a Claude worker in its first tab, `lead`.
 
 Take the setup command from the project's CLAUDE.md, or the project's settings
 file.
@@ -37,7 +41,7 @@ file.
 ### Which model
 
 The project's `Worker model:` setting decides:
-- **Not set:** leave `--model` out. The worker gets Claude Code's default.
+- **Not set:** leave `--model` out. The lead gets Claude Code's default.
 - **A model, such as `sonnet`:** leave `--model` out too. The script passes it on.
 - **`auto`:** you pick for each task, with `--model`. Use `sonnet` for clear,
   mechanical work, and `opus` for design, debugging or unclear scope. Say
@@ -55,13 +59,13 @@ herdr agent start <name> --kind claude --pane <pane> -- \
   --continue --model opus --permission-mode <the project's Permissions, or auto>
 ```
 
-If several workers share the worktree, use `--resume <session id>` instead of
+If the lead has had helpers, use `--resume <session id>` instead of
 `--continue`, which takes the folder's latest conversation. Don't switch with
 `/model`: it also changes the user's own default model.
 
 ### Where it runs
 
-A worker never goes in a pane beside your own worktree, or in the main
+A lead never goes in a pane beside your own worktree, or in the main
 checkout.
 
 ## 3. Brief it
@@ -76,30 +80,43 @@ A good brief:
 - **Quotes the user exactly.** They may have dictated it. Don't retell it.
 - **Says what is known and ruled out,** so the worker doesn't redo it.
 - **Says what done looks like:** behaviour, tests, numbers, screenshots.
-- **States the project's rules:** who pushes, the limits on heavy work, what
-  not to touch.
-- **Stays narrow:** one task. Spin off what's unrelated into another worker.
+- **States the project's rules:** its `Review:` setting, the limits on heavy work,
+  what not to touch.
+- **Stays narrow:** one topic. What's unrelated gets a lead of its own. More on the
+  same topic goes to the lead it has.
 
-Then start a wait with the `watch` skill: it is what tells you that the worker
-is done or blocked. The worker sends no message. It ends its turn with its
-report, or its question, as its last message, and puts what matters for good in
-the pull request description.
+Then start a wait with the `watch` skill: it is what tells you that the lead is
+done or blocked. The lead sends no message. It asks the user with the
+AskUserQuestion tool, which shows it as blocked, and ends its turn with its report
+as its last message.
 
-## Steps in parallel
+## Helpers
 
-By default one worker does the whole task; it can use subagents of its own.
-Split it only when the steps are large, can run at the same time, and agree
-up front on what joins them.
+For a lead. Do the work yourself, and open a helper only for a part that can
+really run at the same time, such as a long test run to dig into, research, or a
+module that shares no files with yours. A subagent does for anything short.
 
-- **Same branch, different files:** give each step a tab in the task's
-  workspace, with
-  `herdr tab create --workspace <ws> --cwd <worktree> --label <step> --no-focus`.
-  Start a worker in the tab's root pane, named `<type>-<slug>-<step>`. Tell
-  each worker:
-  - which files are its own;
-  - to commit only those files, with `git add <paths>` and never `git add -A`;
-  - to run tests only on its own files until all the steps are in;
-  - which one of them opens the single pull request.
-- **The same files, or a pull request each:** use a worktree per step instead.
+```bash
+<skill dir>/start-helper.sh <tab name> [--model <model>]     # tests, research, review
+herdr agent prompt <lead>-<tab name> "$(cat <filled helper-brief.md>)"
+~/.claude/skills/watch/wait-worker.sh <lead>-<tab name>      # with run_in_background
+```
+
+The script opens the tab in your worktree and starts Claude in it, with the
+project's permission mode and worker model, and prints the helper's name. It
+refuses when the project's `Workers:` limit is reached: then do that part
+yourself. Helpers send no notifications, can't ask the user, and can't start
+helpers.
+
+- **Fill in `helper-brief.md`** from this skill's folder. Give it a part, with the
+  files that are its own, or none.
+- **Always have a wait running** in the background for each busy helper. It wakes
+  you when the helper is done, and until then it keeps your own turn from looking
+  finished to the coordinator.
+- **`blocked` is an approval** in the helper's tab: ask the user for it with
+  AskUserQuestion, naming the tab. A question for you is its last message: answer
+  with `herdr agent prompt`, or ask the user if it's theirs.
+- **Its report is a claim:** check the work. Then close its tab with the command
+  the script printed.
 
 Requires `herdr`, `jq`, `git` and `claude`.

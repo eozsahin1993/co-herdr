@@ -15,9 +15,9 @@
 # The main checkout, the worktree you run it from, any coordinator's (a
 # workspace labelled coordinator or <name>-coord) and the general session's
 # (labelled general) are never listed. Whether something still waits on the
-# user (a question, a design to look at) is for you to judge before naming a
-# worktree to --remove. To keep one from --remove-done too, put a hold on its
-# branch: git config branch.<branch>.coordHold true
+# user (a design to look at, a talk with its lead) is for you to judge before
+# naming a worktree to --remove. To keep one from --remove-done too, put a hold on
+# its branch, as leads do: git config branch.<branch>.coordHold true
 set -euo pipefail
 # shellcheck source=skills/watch/background-job.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../watch/background-job.sh"
@@ -99,14 +99,14 @@ remove() {
   local ws=$1 status=$2 path=$3 label=$4 verdict branch reason active msg based
   IFS=$'\t' read -r verdict branch reason < <(classify "$ws" "$status" "$path") \
     || { echo "$ws $label: can't tell what's open in it, left alone"; return; }
-  if [[ $mode == remove-done ]]; then
-    [[ $verdict == "done" ]] || return 0
-    # Asked again now, for each agent in it: the list above may be minutes old,
-    # and gives one status for several tabs. No agent left is fine: it's gone.
-    active=$(herdr agent list | jq --arg ws "$ws" '
-      [.result.agents[] | select(.workspace_id == $ws and .agent_status != "idle" and .agent_status != "done")] | length')
-    [[ $active == 0 ]] || return 0
-  fi
+  # Asked again now, for each agent in it: the list above may be minutes old, and
+  # gives one status for several tabs. No agent left is fine: it's gone.
+  # --remove-done also leaves one alone whose state herdr can't tell.
+  active=$(herdr agent list | jq --arg ws "$ws" --arg mode "$mode" '
+    [.result.agents[] | select(.workspace_id == $ws and (.agent_status | . == "working" or . == "blocked"
+      or ($mode == "remove-done" and . != "idle" and . != "done")))] | length')
+  if [[ $mode == remove-done ]]; then [[ $verdict == "done" && $active == 0 ]] || return 0; fi
+  if [[ $verdict == "done" && $active != 0 ]]; then verdict=keep reason="an agent in it is working or blocked"; fi
   if [[ $verdict != "done" ]]; then echo "$ws $label: $verdict ($reason), left alone"; return; fi
   herdr worktree remove --workspace "$ws" >/dev/null
   msg="$ws $label: removed"
