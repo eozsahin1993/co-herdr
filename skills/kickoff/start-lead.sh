@@ -62,6 +62,8 @@ path="$HOME/.herdr/worktrees/$repo/$name"
 created=$(herdr worktree create --workspace "$workspace" --branch "$branch" --base "origin/$base" \
   --path "$path" --label "$name" --no-focus)
 pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herdr reply: $created"
+# After general and the coordinator in herdr's sidebar.
+"$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/order.sh" "$(jq -r '.result.workspace.workspace_id' <<<"$created")" || true
 # The lead's tab, beside those it opens for workers and terminals.
 { tab=$(jq -er '.result.tab.tab_id' <<<"$created") && herdr tab rename "$tab" lead >/dev/null; } \
   || echo "start-lead: couldn't name the first tab lead" >&2
