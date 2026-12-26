@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# List the workers of the repo you run it in, for when a wait on one may have
+# List the leads of the repo you run it in, for when a wait on one may have
 # been lost: at a start, a restart or a compaction. Each line: what to do, the
-# worker, its herdr status and its open pull request, if any.
+# lead, its herdr status, its open pull request, if any, and whether it's held or
+# the user reviews it. Such a topic is listed even when its lead is gone.
 #   read  its turn is over, or it's blocked, or herdr can't tell: read it
 #   wait  it's working, or a background job of its own is: wait for it again
-# Coordinators and the general session aren't workers, and are left out.
+# Coordinators and the general session are left out, and so are a lead's helpers:
+# they are its own to watch. Without a live lead, all in its worktree are listed.
 #
 #   quiet.sh
 set -euo pipefail
@@ -22,10 +24,20 @@ workspaces=$(herdr workspace list | jq -r --arg common "$common" --arg here "$he
   | [.workspace_id, .worktree.checkout_path] | @tsv')
 agents=$(herdr agent list | jq -r '.result.agents[] | [.workspace_id, .pane_id, (.name // "-"), .agent_status] | @tsv')
 
+# marks <branch>: what keeps that branch from being merged.
+marks() {
+  [[ $(git config --get "branch.$1.coordHold") != true ]] || printf ' on hold: the user talks with its lead'
+  [[ $(git config --get "branch.$1.coordReview") != you ]] || printf ' the user reviews it'
+}
+listed=$'\n'
+
 while IFS=$'\t' read -r ws path; do
   [[ -n $ws ]] || continue
+  # A lead is named after its worktree's folder.
+  lead=$(basename "$path")
+  [[ -n $(awk -F'\t' -v ws="$ws" -v lead="$lead" '$1 == ws && $3 == lead' <<<"$agents") ]] || lead=""
   while IFS=$'\t' read -r aws pane name status; do
-    [[ $aws == "$ws" ]] || continue
+    [[ $aws == "$ws" && ( -z $lead || $name == "$lead" ) ]] || continue
     todo="read"
     case $status in
       working) todo="wait" ;;
@@ -35,6 +47,15 @@ while IFS=$'\t' read -r ws path; do
     branch=$(git -C "$path" branch --show-current 2>/dev/null || true)
     pr=""
     [[ -n $branch ]] && pr=$(gh pr list --state open --head "$branch" --json number --jq '.[0].number // empty' 2>/dev/null || true)
-    printf '%-5s %-32s %-8s %s\n' "$todo" "$name" "$status" "${pr:+#$pr}"
+    printf '%-5s %-32s %-8s %s\n' "$todo" "$name" "$status" "${pr:+#$pr}$(marks "$branch")"
+    listed+="$branch"$'\n'
   done <<<"$agents"
 done <<<"$workspaces"
+
+# git gives the setting's name in lower case.
+{ git config --name-only --get-regexp '^branch\..*\.coord(hold|review)$' || true; } |
+  sed -E 's/^branch\.//; s/\.coord(hold|review)$//' | sort -u | while IFS= read -r branch; do
+  [[ $listed != *$'\n'"$branch"$'\n'* ]] || continue
+  mark=$(marks "$branch")
+  if [[ -n $mark ]] && git show-ref --verify --quiet "refs/heads/$branch"; then printf '%-5s %-32s %-8s%s\n' read "$branch" gone "$mark"; fi
+done

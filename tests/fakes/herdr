@@ -13,7 +13,7 @@ option() {
   while [[ $# -gt 1 ]]; do [[ $1 == "$flag" ]] && { echo "$2"; return; }; shift; done
 }
 
-created() { jq -n --arg path "$1" '{result: {root_pane: {pane_id: "pNew"}, workspace: {workspace_id: "wNew", worktree: {checkout_path: $path}}}}'; }
+created() { jq -n --arg path "$1" '{result: {root_pane: {pane_id: "pNew"}, tab: {tab_id: "tNew"}, workspace: {workspace_id: "wNew", worktree: {checkout_path: $path}}}}'; }
 
 case "${1:-} ${2:-}" in
   "workspace list") list workspaces | jq '{result: {workspaces: .}}' ;;
@@ -24,6 +24,8 @@ case "${1:-} ${2:-}" in
     path=${path:-$FAKE/worktrees/$branch}
     git -C "${cwd:-$PWD}" worktree add -q -b "$branch" "$path" "$(option --base "$@")" >&2
     created "$path" ;;
+  "tab create") created "$(option --cwd "$@")" ;;
+  "tab rename") echo '{}' ;;
   "worktree remove")
     path=$(list workspaces | jq -er --arg ws "$(option --workspace "$@")" '.[] | select(.workspace_id == $ws) | .worktree.checkout_path')
     git worktree remove "$path"
@@ -34,11 +36,13 @@ case "${1:-} ${2:-}" in
   "agent get") list agents | jq -e --arg name "$3" 'map(select(.name == $name))[0] | select(. != null) | {result: {agent: .}}' ;;
   "agent read") if [[ -e $FAKE/screen-$(list agents | jq -r --arg name "$3" '.[] | select(.name == $name) | .pane_id') ]]; then
       cat "$FAKE/screen-$(list agents | jq -r --arg name "$3" '.[] | select(.name == $name) | .pane_id')"; fi ;;
-  # Without --until: its turn is over at once. With --until: a prompt just sent
+  # Without --until: its turn is over at once. With --until: one already in such a
+  # state returns at once. Else a prompt just sent
   # (--timeout) times out, and a wait for its next turn ends with the status in
   # $FAKE/next-status, or says the worker is gone.
   "agent wait")
-    if [[ $* == *--until* ]]; then
+    now=$(list agents | jq -r --arg name "$3" '.[] | select(.name == $name) | .agent_status')
+    if [[ $* == *--until* && "$* " != *"--until $now "* ]]; then
       [[ $* != *--timeout* && -e $FAKE/next-status ]] || exit 1
       jq -c --arg name "$3" --arg status "$(cat "$FAKE/next-status")" \
         'if .name == $name then .agent_status = $status else . end' "$FAKE/agents" >"$FAKE/agents.new"
@@ -48,6 +52,16 @@ case "${1:-} ${2:-}" in
     [[ $3 =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || { echo "not a herdr name: $3" >&2; exit 1; }
     echo '{}' ;;
   "agent prompt") echo '{}' ;;
+  # Esc closes a question, unless $FAKE/esc-fails says how many presses do nothing.
+  "agent send-keys")
+    left=$(cat "$FAKE/esc-fails" 2>/dev/null || echo 0)
+    if (( left > 0 )); then echo $((left - 1)) >"$FAKE/esc-fails"
+      # Something else may come up meanwhile: $FAKE/next-screen.
+      if [[ -e $FAKE/next-screen ]]; then mv "$FAKE/next-screen" "$FAKE/screen-$(list agents | jq -r --arg name "$3" '.[] | select(.name == $name) | .pane_id')"; fi
+      exit
+    fi
+    jq -c --arg name "$3" 'if .name == $name then .agent_status = "idle" else . end' "$FAKE/agents" >"$FAKE/agents.new"
+    mv "$FAKE/agents.new" "$FAKE/agents" ;;
   "pane list") jq -n --arg ws "$(option --workspace "$@")" '{result: {panes: [{pane_id: $ws}]}}' ;;
   "pane read") if [[ -e $FAKE/screen-$3 ]]; then cat "$FAKE/screen-$3"; fi ;;
   *) echo "herdr $*" >>"$FAKE/unknown"; exit 64 ;;

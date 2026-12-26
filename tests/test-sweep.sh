@@ -182,6 +182,20 @@ remove_done_leaves_any_agent_that_isnt_idle_or_done() {
   not_called "worktree remove"
 }
 
+# herdr's one status for the worktree may be old, or another tab's.
+remove_leaves_a_working_helper() {
+  worker; merged_by_hand; agent w1 feat-x idle; agent w1 feat-x-tests working
+  passes "$sweep" --remove w1
+  has "w1 feat-x: keep (an agent in it is working or blocked), left alone"
+  not_called "worktree remove"
+}
+
+remove_done_leaves_one_on_hold() {
+  worker; merged_by_hand; git config branch.feat/x.coordHold true
+  passes "$sweep" --remove-done; equals "$out" ""
+  not_called "worktree remove"
+}
+
 remove_done_goes_on_after_one_that_fails() {
   workspace w0 "$T/worktrees/deleted-by-hand" feat-w
   worker; merged_by_hand
@@ -218,6 +232,8 @@ check remove_keeps_a_remote_branch_others_build_on
 check remove_done_takes_only_the_done_ones
 check remove_done_takes_one_whose_worker_is_gone
 check remove_done_leaves_any_agent_that_isnt_idle_or_done
+check remove_leaves_a_working_helper
+check remove_done_leaves_one_on_hold
 check remove_done_goes_on_after_one_that_fails
 check remove_needs_a_workspace
 finish
