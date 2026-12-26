@@ -41,9 +41,22 @@ gh run view <run id> --json jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'
 gh api repos/<owner>/<repo>/actions/jobs/<job id>/logs
 ```
 
+`wait-worker.sh` is built on `herdr agent wait`, which blocks until the
+worker's state changes. It costs no tokens and returns at once. Asking a worker
+whether it's done would cost a turn on both sides, and interrupt it.
+
+## A worker's own report
+
+Tell workers in the brief to send their report to you when they're done, with
+Claude Code's session messaging, and keep the wait as the backup. Don't have
+them use `herdr agent prompt` on you: that types into your input as if the
+user had typed it, so a worker's words would pass for the user's.
+
 ## Tuning
 
-`WAIT_FIRST` (seconds before the first look, default 30) and `WAIT_EVERY`
-(between looks, 60 for workers, 90 for CI) can be set in the environment.
+For CI, `WAIT_FIRST` (seconds before the first look, default 30) and
+`WAIT_EVERY` (between looks, default 90) can be set in the environment.
+`WAIT_START_MS` (default 30000) is how long `wait-worker.sh` gives a prompt
+just sent to start a turn.
 
 Requires `herdr`, `jq`, `git` and, for CI, `gh`.
