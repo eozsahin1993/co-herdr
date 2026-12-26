@@ -46,7 +46,7 @@ or ask again.
 
 The lead's report is a claim: check it before you merge or tell the user. Never
 open a diff, a log or a long file yourself: give the pull request and this list to
-one subagent, which returns a verdict and what's off, in under ten lines.
+one subagent, which returns what's off in under ten lines.
 
 - CI passed on the branch's last commit. If `gh pr checks` can't read it with the
   user's token, `gh run list --branch <branch>` can.
@@ -124,7 +124,7 @@ compaction, rebuild the state, as a wait may be lost:
 A topic's worktree stays while any of its tabs works or waits on the user, or its
 pull request is open. Once all is merged, remove it without asking. The
 cleanup skill says how: `sweep-loop.sh` at each start, restart and compaction,
-which then sweeps every hour, and `sweep.sh` yourself then and after each merge.
+which then sweeps hourly, and `sweep.sh` yourself then and after each merge.
 
 A lead sets `coordHold` on its branch while the user talks with it, which keeps the
 worktree. If one is left on after that talk has ended, `--unset` it.
