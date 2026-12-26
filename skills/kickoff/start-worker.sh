@@ -7,7 +7,7 @@
 #
 # Run it from inside the repo, from a herdr pane. Worktrees go to
 # ~/.herdr/worktrees/<repo>/<type>-<slug>. --setup runs in the new worktree
-# before the worker starts, e.g. --setup 'npm ci' or
+# before the worker starts, and prints only if it fails, e.g. --setup 'npm ci' or
 # --setup 'python3 -m venv .venv && .venv/bin/pip install -r requirements.txt'.
 # --model is the Claude model for this worker, e.g. sonnet or opus. Without it,
 # the worker gets the project's `Worker model:`, or Claude Code's default.
@@ -33,6 +33,7 @@ source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/worker.sh"
 [[ $branch =~ ^[a-z]+/[a-z0-9][a-z0-9._-]*$ ]] || die "branch must look like <type>/<slug>, e.g. fix/login-timeout"
 name=${branch//\//-}
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "$name is too long for a herdr name (32 characters at most) or has other characters"
+[[ $name != *-coord ]] || die "a name ending in -coord is a coordinator's, and $name would be taken for one: pick another slug"
 herdr agent get "$name" >/dev/null 2>&1 && die "a live herdr agent is already named $name"
 
 # The herdr workspace of the main checkout, which new worktrees hang off. herdr
@@ -66,7 +67,12 @@ pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herd
   || echo "start-worker: couldn't name the first tab lead" >&2
 
 if [[ -n $setup ]]; then
-  (cd "$path" && bash -c "$setup") || die "the setup failed in $path; the worktree is there, without a worker"
+  # An install can print thousands of lines: they go to a file, not to the chat.
+  log="$HOME/.claude/herdr-coord/state/$repo.$name.setup.log"
+  mkdir -p "$(dirname "$log")"
+  (cd "$path" && bash -c "$setup") >"$log" 2>&1 \
+    || { tail -n 15 "$log" >&2; die "the setup failed in $path; the worktree is there, without a worker. All it printed: $log"; }
+  rm -f "$log"
 fi
 
 start_claude "$name" "$pane"

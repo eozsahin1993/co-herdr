@@ -176,11 +176,12 @@ It opens the panes that are missing, and starts the report and the usage again
 where they fell back to a shell. It goes by the panes' names, so keep those. Panes
 of your own, and any pane that runs something else, stay as they are. If you moved
 things so that a missing pane has no clear place, it says so and opens none. The
-coordinator runs it too, at each start, restart and compaction.
+coordinator runs it too, at each start and compaction.
 
 After a restart of its server, herdr brings the coordinator's conversation back
 without its role, its status line and Remote Control, as it doesn't keep the
-options Claude was started with. For those, remove the coordinator's worktree and
+options Claude was started with. Without the role it doesn't run this itself, so you
+have to. To get those back, remove the coordinator's worktree and
 branch, and start a new one with `coordinator`.
 
 After an update from a version without the dashboard, run `install.sh` once more.
@@ -215,7 +216,7 @@ coordinator role tells it when.
 
 | Skill | What it's for | The exact part |
 |---|---|---|
-| [**kickoff**](skills/kickoff/SKILL.md) | Start a topic's lead, or a lead's helper, and brief it well | `start-worker.sh`, `start-helper.sh`, `brief.md`, `helper-brief.md` |
+| [**kickoff**](skills/kickoff/SKILL.md) | Start a topic's lead, or a lead's helper, and brief it well | `start-worker.sh`, `start-helper.sh`, `brief.md`, `lead.md`, `helper-brief.md` |
 | [**watch**](skills/watch/SKILL.md) | Wait for a worker or a CI run without polling, pass an answer on, and pick lost waits up again | `wait-worker.sh`, `watch-ci.sh`, `answer.sh`, `may-merge.sh`, `quiet.sh` |
 | [**review**](skills/review/SKILL.md) | How a lead has its diff reviewed, as much as you set: a skim, a full review, or none | the reviewer brief |
 | [**cleanup**](skills/cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
@@ -236,8 +237,9 @@ herdr agent prompt fix-login-timeout "$(cat brief.md)"
 4. Starts the lead, a Claude worker named `fix-login-timeout`, in the first tab, on
    the project's worker model if you set one. `--model opus` picks one for this topic.
 
-`brief.md` is the template for the brief. It quotes you word for word, says
-what's known, what done looks like, and the rules.
+`brief.md` is the template for the brief. It quotes you word for word, and says
+what's decided and what done looks like. `lead.md` holds what's the same for every
+lead, which each one reads itself, so the coordinator doesn't write it out each time.
 
 A lead opens a helper the same way, in a tab of its own worktree. It counts toward
 your limit on workers, and can't open more:
@@ -312,6 +314,7 @@ won't ask:
 | `--prs` | `single`: one pull request per task · `stacked`: small ones, each built on the last, for teams that review actively. A GitHub stack where the repo allows it, else a plain chain of bases | `single` |
 | `--permissions` | `auto`: ordinary steps run, risky ones are checked · `manual`: you approve each step · `acceptEdits`: edits run, commands ask. The coordinator and its workers both get it | `auto` |
 | `--workers` | how many workers, leads and helpers together, may be busy at once; the coordinator queues the rest. Your dial between speed and tokens: lower it when you're near your usage limit | none |
+| `--compact-at` | the size in tokens that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more. Only the coordinator's, not its workers' or general's. It won't ask about this one | `100k` |
 | `--worker-model` | `auto`: the coordinator picks for each task, Sonnet for clear, mechanical work and Opus for the rest · or one model for every worker, such as `sonnet` or `opus`. It won't ask about this one | Claude Code's default |
 
 Change any of them later: type `/coord-settings` to see them and pick new
@@ -323,9 +326,20 @@ worktrees". It writes each one as a line in
 An instruction for one task ("skip the review here") counts for that task
 only, and isn't written down.
 
-You can read the file in a minute. Keep it in your own dotfiles if you like,
+You can read the settings file in a minute. Keep it in your own dotfiles if you like,
 so every machine gets it. Rules for your whole team belong in the repo's
 `CLAUDE.md` instead.
+
+### Fewer tokens
+
+A long chat costs tokens on every turn, so the coordinator keeps little in its own:
+- **It compacts early.** Claude Code summarizes the chat a little before `Compact at`,
+  about 67,000 tokens in for `100k`. That's set for its session only: your settings
+  files, the workers and the general session keep what you have.
+- **Nothing important is only in the chat.** Lasting rules are in the settings file, a
+  topic's decisions in its pull request, and ideas and open questions in a "Next up"
+  list in the settings file. Say "put that on next up", or "what's next up?".
+- **Diffs and logs stay out of it.** Subagents read them and return a few lines.
 
 ## What's in here
 

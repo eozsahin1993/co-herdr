@@ -104,6 +104,62 @@ project_flag_picks_another_project() {
   equals "$out" me
 }
 
+next_up_is_a_list_of_its_own() {
+  passes "$settings" next
+  equals "$out" "nothing next up"
+  [[ ! -e $(file) ]] || fail "looking at it made a file"
+  passes "$settings" next add 'Merge: should leads do it? 50% \n'
+  passes "$settings" next add 'two
+lines'
+  passes "$settings" next
+  equals "$out" '1. Merge: should leads do it? 50% \n
+2. two lines'
+  passes "$settings" next remove 1
+  has "1. Merge: should leads"
+  passes "$settings" next
+  equals "$out" "1. two lines"
+}
+
+# An idea that reads like a setting must not become one.
+settings_and_next_up_stay_apart() {
+  passes "$settings" set Review skim
+  passes "$settings" next add 'Merge: me, some day'
+  passes "$settings" get Merge
+  equals "$out" ""
+  passes "$settings" set Merge you
+  passes "$settings" add 'Setup: npm ci'
+  passes "$settings" remove Merge
+  passes "$settings" set Workers 2
+  equals "$(tail -n +5 "$(file)")" "- Review: skim
+- Setup: npm ci
+- Workers: 2
+
+## Next up
+
+- Merge: me, some day"
+}
+
+next_up_may_have_the_users_own_part_below() {
+  passes "$settings" next add one
+  printf '\n## Mine\n\n- PRs: stacked\n' >>"$(file)"
+  passes "$settings" next add two
+  passes "$settings" get PRs
+  equals "$out" stacked
+  passes "$settings" next
+  equals "$out" "1. one
+2. two"
+}
+
+a_linked_settings_file_stays_a_link() {
+  mkdir -p "$(dirname "$(file)")"
+  : >"$T/dotfile"; ln -s "$T/dotfile" "$(file)"
+  passes "$settings" add one
+  passes "$settings" set Review skim
+  passes "$settings" next add two
+  [[ -L $(file) ]] || fail "the link is gone"
+  equals "$(grep -c '^- ' "$T/dotfile")" 3
+}
+
 wrong_calls_print_the_usage() {
   exits 2 "$settings"
   exits 2 "$settings" get
@@ -111,6 +167,10 @@ wrong_calls_print_the_usage() {
   exits 2 "$settings" set 'Bad:Key' x
   exits 2 "$settings" remove Review
   has "settings.sh remove <Key>"
+  has "settings.sh next remove <n>"
+  exits 2 "$settings" next add
+  exits 2 "$settings" next remove x
+  exits 1 "$settings" next remove 1
 }
 
 check set_then_get
@@ -125,5 +185,9 @@ check get_of_a_missing_setting_is_empty_and_no_error
 check show_and_path_name_the_projects_file
 check a_worktree_shares_its_repos_settings
 check project_flag_picks_another_project
+check next_up_is_a_list_of_its_own
+check settings_and_next_up_stay_apart
+check next_up_may_have_the_users_own_part_below
+check a_linked_settings_file_stays_a_link
 check wrong_calls_print_the_usage
 finish

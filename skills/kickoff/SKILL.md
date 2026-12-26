@@ -36,7 +36,7 @@ It does these steps:
 4. Starts a Claude worker in its first tab, `lead`.
 
 Take the setup command from the project's CLAUDE.md, or the project's settings
-file.
+file. What it prints is kept only if it fails, in a file the script names.
 
 ### Which model
 
@@ -70,7 +70,9 @@ checkout.
 
 ## 3. Brief it
 
-Fill in `brief.md` from this skill's folder and send it:
+Fill in `brief.md` from this skill's folder and send it. Keep it short: the goal, the
+user's words, what's decided, what done looks like. How a lead works is in `lead.md`,
+which the brief has it read: don't repeat that.
 
 ```bash
 herdr agent prompt <type>-<slug> "$(cat <filled brief>)"
@@ -80,8 +82,8 @@ A good brief:
 - **Quotes the user exactly.** They may have dictated it. Don't retell it.
 - **Says what is known and ruled out,** so the worker doesn't redo it.
 - **Says what done looks like:** behaviour, tests, numbers, screenshots.
-- **States the project's rules:** its `Review:` setting, the limits on heavy work,
-  what not to touch.
+- **States what this topic adds to the rules:** the `Review:` setting, limits on heavy
+  work, what not to touch.
 - **Stays narrow:** one topic. What's unrelated gets a lead of its own. More on the
   same topic goes to the lead it has.
 

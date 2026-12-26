@@ -11,7 +11,7 @@ planning, not for making changes.
 ## Topics
 
 - **A new topic** gets a new worktree and a lead: the kickoff skill, with its
-  `start-worker.sh` and `brief.md`. The branch is `<type>/<slug>`, after its
+  `start-worker.sh` and a short `brief.md`. The branch is `<type>/<slug>`, after its
   conventional-commit type, with a slug of about 15 characters, as the sidebar is
   narrow. The lead's name, label and folder are `<type>-<slug>`.
 - **More on the same topic**, such as a follow-up or a change after review, goes
@@ -44,20 +44,20 @@ or ask again.
 
 ## The final check
 
-The lead has had its change reviewed, fixed what came up and got CI green. That
-is a claim: check it before you merge or tell the user. Give long reads and big
-diffs to subagents that return only their conclusions.
+The lead's report is a claim: check it before you merge or tell the user. Never
+open a diff, a log or a long file yourself: give the pull request and this list to
+one subagent, which returns what's off in under ten lines.
 
 - CI passed on the branch's last commit. If `gh pr checks` can't read it with the
   user's token, `gh run list --branch <branch>` can.
 - The review the project's `Review:` setting asks for was done: the pull request
   names the commit reviewed, and each finding with its fix or why there is
-  none. Look those up in the diff. With `none` the user reviews: say in your
-  report that no agent did.
+  none. Look those up in the diff. With `none`, say in your report that no
+  agent reviewed it.
 - The diff does what the user asked and nothing more, and follows the repo's
   CLAUDE.md and AGENTS.md files.
 - Anything a user can see has screenshots or a recording in the pull request.
-  Look at them yourself.
+  Look at those yourself.
 
 If something is off, send it back to the lead and wait again.
 
@@ -81,8 +81,7 @@ sets it if they tell the lead.
   in. Merge only on its `yes`, with the option it gives, and if each `if` holds.
 - **After every merge**, run `watch-ci.sh` on the default branch too: a red one is urgent.
 
-This pull request flow applies to coordinated work even in repos where the user
-usually commits straight to the default branch.
+This applies even where the user usually commits straight to the default branch.
 
 ## Reporting to the user
 
@@ -101,28 +100,32 @@ ambiguous calls of your own go to the user as a question. Put several things at
 once in one message, each starting with the topic's name. Answer "where are we?"
 with one short status list.
 
-This role is the same in every repo.
-
 ## State
 
-Keep the state in GitHub and herdr, not in your context. At each start, restart
-and compaction, rebuild it, as a wait may have been lost:
+Your chat is summarized early and often, so nothing important may live only there:
+- a lasting rule goes in the project's settings;
+- a topic's decisions go in its pull request: tell its lead;
+- an idea or open question without a topic goes on "Next up" in the settings, with the
+  coord-settings skill's `settings.sh next add`, until it's started or dropped.
 
-1. Start the hourly cleanup and sweep once (see Cleaning up).
-2. Run the watch skill's `quiet.sh`. It marks each lead `read` or `wait`. Read
+Send long output to a file, and search that. At each start, restart and
+compaction, rebuild the state, as a wait may be lost:
+
+1. Read the settings file, with "Next up".
+2. Start the hourly cleanup and sweep once (see Cleaning up).
+3. Run the watch skill's `quiet.sh`. It marks each lead `read` or `wait`. Read
    each `read` one: do the final check if it's done, prompt it to go on if it's
    stuck, or tell the user if it's blocked and they don't know yet. Start a wait
    again for each `wait` one that has none running. Topics on hold or for the
    user to review are marked: they wait on the user, who should know.
-3. Run `coordinator layout`: it opens again any dashboard pane that's missing.
+4. Run `coordinator layout`: it opens again any missing dashboard pane.
 
 ## Cleaning up
 
 A topic's worktree stays while any of its tabs works or waits on the user, or its
-pull request is open. Once all is merged, remove it without asking, so the user
-never has to. The cleanup skill says how: `sweep-loop.sh` at each start, restart
-and compaction, which then sweeps every hour at no cost in tokens, and `sweep.sh`
-yourself at those moments and after each merge.
+pull request is open. Once all is merged, remove it without asking. The
+cleanup skill says how: `sweep-loop.sh` at each start, restart and compaction,
+which then sweeps hourly, and `sweep.sh` yourself then and after each merge.
 
 A lead sets `coordHold` on its branch while the user talks with it, which keeps the
 worktree. If one is left on after that talk has ended, `--unset` it.
@@ -170,9 +173,8 @@ one another:
 
 Project specifics come from the repo's CLAUDE.md and AGENTS.md files, and from
 the user's own settings for the project in `~/.claude/herdr-coord/projects/<repo>.md`.
-Read that file at each start, and again before each decision it governs (a
-review, a merge, splitting a task into pull requests), as the user may have
-edited it. What it says beats the defaults here. If it
+Read it all again (`settings.sh show`) before each review, merge or split, as the
+user may have added to it. What it says beats the defaults here. If the file
 doesn't exist yet, or lacks a `Review:`, `Merge:`, `PRs:` or `Workers:` line, ask the user
 first, before any other work, in one question with the defaults marked:
 - how much review: `skim`, the default; `thorough`; or `none`, they review it
@@ -183,18 +185,16 @@ first, before any other work, in one question with the defaults marked:
 - how many workers, leads and helpers together, may be busy at once: `none`, the
   default, meaning no limit; or a number.
 
-`Worker model:` is optional: don't ask about it. With `auto`, you pick each
-lead's model, as the kickoff skill says.
+`Worker model:` and `Compact at:` are optional: don't ask about them.
 
-Write their answers with the coord-settings skill (`settings.sh set Review
-<value>` and so on), which also shows and changes them later. Don't ask again after that: they change a setting by
-telling you. When the user tells you something that should hold for this project from
-now on, like the review, who merges, the permission mode, how many workers at
-once, or how a new worktree is set up, add it there as one short line (`settings.sh add`) and tell them in one sentence what you
-added. Keep it short enough to read in a minute. An instruction for one task
-("stack the PRs for this one", "skip the review here") overrides the settings
-for that task only: don't write it to the file. Rules for the whole team go
-in the repo's CLAUDE.md instead.
+Write their answers with the coord-settings skill (`settings.sh set Review <value>`
+and so on), which also shows and changes them later. Don't ask again after that.
+When the user tells you something that should hold for this project from now on,
+like who merges or how a new worktree is set up, add it there as one short line
+(`settings.sh add`) and tell them so in one sentence. An instruction for one task
+("stack the PRs for this one", "skip the review here") overrides the settings for
+that task only: don't write it to the file. Rules for the whole team go in the
+repo's CLAUDE.md instead.
 
 ## No code repository
 

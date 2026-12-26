@@ -28,8 +28,8 @@ It returns on:
   finished, and this waits past that.
 
 Then read its last message with
-`herdr agent read <agent> --source recent-unwrapped --lines 80`. A report is a
-claim: verify it. Leads ask with the AskUserQuestion tool, so a question shows as
+`herdr agent read <agent> --source recent-unwrapped --lines 40`, and more lines only
+if its start is cut off. A report is a claim: verify it. Leads ask with the AskUserQuestion tool, so a question shows as
 blocked. If a lead still ended its turn with one in plain text, tell it to ask with
 that tool. A helper has no such tool: its question is for its lead.
 
@@ -71,11 +71,12 @@ whether the user wrote to the lead since its report: read that yourself.
 It prints `<branch> <sha> <conclusion> <run id>` once the run of the branch's
 head commit has completed, or `no CI run` with exit status 1 when none has shown up
 after a few looks: the repo may have no CI for that change, or the pull request a
-conflict. For the failing jobs and their logs:
+conflict. For the failing jobs and their logs, which are long, so search the file:
 
 ```bash
 gh run view <run id> --json jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'
-gh api repos/<owner>/<repo>/actions/jobs/<job id>/logs
+gh api repos/<owner>/<repo>/actions/jobs/<job id>/logs >"${TMPDIR:-/tmp}/ci.log"
+grep -nEi 'error|fail' "${TMPDIR:-/tmp}/ci.log" | tail -n 20
 ```
 
 `wait-worker.sh` is built on `herdr agent wait`, which blocks until the
