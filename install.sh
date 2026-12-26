@@ -3,6 +3,7 @@
 #   bin/coordinator        -> ~/.local/bin/coordinator
 #   roles/coordinator.md   -> ~/.claude/coordinator/prompt.md
 #   skills/<name>/         -> ~/.claude/skills/<name>
+# and installs herdr's own skill, if it's missing, from `herdr --skill`.
 # A file already there that isn't this link is kept as <name>.before-herdr-coord.
 #
 #   ./install.sh [--dry-run]
@@ -32,6 +33,22 @@ for skill in "$here"/skills/*/; do
   link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
 done
 $dry || mkdir -p "$HOME/.claude/coordinator/projects"
+
+# The coordinator and its skills lean on herdr's own skill for the herdr CLI.
+# herdr prints the copy that matches its version.
+herdr_skill="$HOME/.claude/skills/herdr/SKILL.md"
+if [[ ! -e $herdr_skill ]]; then
+  if ! command -v herdr >/dev/null; then
+    echo "missing  herdr, so its skill too: install herdr (https://herdr.dev), then run this again"
+  elif $dry; then
+    echo "would install herdr's skill at $herdr_skill, from herdr --skill"
+  else
+    mkdir -p "$(dirname "$herdr_skill")"
+    herdr --skill >"$herdr_skill" && echo "installed herdr's skill at $herdr_skill"
+  fi
+else
+  echo "ok       $herdr_skill"
+fi
 
 for tool in herdr claude git gh jq; do
   command -v "$tool" >/dev/null || echo "missing  $tool: the coordinator and its skills need it"

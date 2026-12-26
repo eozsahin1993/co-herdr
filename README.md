@@ -150,8 +150,10 @@ install.sh               links it all into ~/.local/bin and ~/.claude
 
 ## Requirements
 
-- [herdr](https://herdr.dev), with the coordinators
-  started from inside a herdr pane
+- [herdr](https://herdr.dev), with the coordinators started from inside a
+  herdr pane, and its own **herdr skill**, which teaches agents the herdr CLI.
+  `install.sh` installs the skill if it's missing, with `herdr --skill`. By
+  hand: `npx skills add herdrdev/herdr --skill herdr -g`.
 - [Claude Code](https://claude.com/claude-code), with Remote Control for the
   phone
 - `git`, the GitHub CLI `gh` (logged in), and `jq`
