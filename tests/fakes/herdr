@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# A stand-in for herdr. It answers from the files in $FAKE (see tests/lib.sh),
+# writes every call to $FAKE/calls, and fails on a command it doesn't know.
+set -euo pipefail
+: "${FAKE:?the fake herdr only runs inside the tests}"
+echo "herdr $*" >>"$FAKE/calls"
+
+list() { if [[ -e $FAKE/$1 ]]; then jq -s . "$FAKE/$1"; else echo '[]'; fi; }
+
+# option <flag> <args>...: the value after that flag.
+option() {
+  local flag=$1; shift
+  while [[ $# -gt 1 ]]; do [[ $1 == "$flag" ]] && { echo "$2"; return; }; shift; done
+}
+
+created() { jq -n --arg path "$1" '{result: {root_pane: {pane_id: "pNew"}, workspace: {workspace_id: "wNew", worktree: {checkout_path: $path}}}}'; }
+
+case "${1:-} ${2:-}" in
+  "workspace list") list workspaces | jq '{result: {workspaces: .}}' ;;
+  "workspace create") created "$(option --cwd "$@")" ;;
+  "worktree list") echo '{"result": {"worktrees": [{"is_linked_worktree": false, "open_workspace_id": "wMain"}]}}' ;;
+  "worktree create")
+    cwd=$(option --cwd "$@"); branch=$(option --branch "$@"); path=$(option --path "$@")
+    path=${path:-$FAKE/worktrees/$branch}
+    git -C "${cwd:-$PWD}" worktree add -q -b "$branch" "$path" "$(option --base "$@")" >&2
+    created "$path" ;;
+  "worktree remove")
+    path=$(list workspaces | jq -er --arg ws "$(option --workspace "$@")" '.[] | select(.workspace_id == $ws) | .worktree.checkout_path')
+    git worktree remove "$path" ;;
+  "agent list") list agents | jq '{result: {agents: .}}' ;;
+  "agent get") list agents | jq -e --arg name "$3" 'map(select(.name == $name))[0] | select(. != null) | {result: {agent: .}}' ;;
+  "agent start")
+    [[ $3 =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || { echo "not a herdr name: $3" >&2; exit 1; }
+    echo '{}' ;;
+  "agent prompt") echo '{}' ;;
+  "pane list") jq -n --arg ws "$(option --workspace "$@")" '{result: {panes: [{pane_id: $ws}]}}' ;;
+  "pane read") if [[ -e $FAKE/screen-$3 ]]; then cat "$FAKE/screen-$3"; fi ;;
+  *) echo "herdr $*" >>"$FAKE/unknown"; exit 64 ;;
+esac

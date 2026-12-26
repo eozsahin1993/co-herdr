@@ -48,38 +48,39 @@ background() {
 
 # Prints "<verdict>\t<branch>\t<reason>" for workspace $1, whose agent status is $2, at $3.
 classify() {
-  local ws=$1 status=$2 path=$3 branch head open merged_head
+  local ws=$1 status=$2 path=$3 branch shown head open merged_head
   branch=$(git -C "$path" branch --show-current)
+  shown=${branch:-(detached)}  # never empty: an empty field is lost when the line is read back
   head=$(git -C "$path" rev-parse HEAD)
-  if [[ $status == working ]]; then printf 'keep\t%s\tits worker is working\n' "$branch"; return; fi
-  if background "$ws"; then printf 'keep\t%s\tits worker has a background job running\n' "$branch"; return; fi
-  if [[ -n $(git -C "$path" status --porcelain) ]]; then printf 'keep\t%s\tuncommitted files\n' "$branch"; return; fi
+  if [[ $status == working ]]; then printf 'keep\t%s\tits worker is working\n' "$shown"; return; fi
+  if background "$ws"; then printf 'keep\t%s\tits worker has a background job running\n' "$shown"; return; fi
+  if [[ -n $(git -C "$path" status --porcelain) ]]; then printf 'keep\t%s\tuncommitted files\n' "$shown"; return; fi
   if [[ -n $branch ]]; then
     open=$(gh pr list -R "$repo" --state open --head "$branch" --json number --jq '.[0].number // empty')
-    if [[ -n $open ]]; then printf 'keep\t%s\tpull request #%s is open\n' "$branch" "$open"; return; fi
+    if [[ -n $open ]]; then printf 'keep\t%s\tpull request #%s is open\n' "$shown" "$open"; return; fi
   fi
-  if [[ -z $branch ]]; then printf 'keep\t\tdetached HEAD: look at it yourself\n'; return; fi
+  if [[ -z $branch ]]; then printf 'keep\t%s\tdetached HEAD: look at it yourself\n' "$shown"; return; fi
   if git -C "$path" merge-base --is-ancestor "$head" "origin/$default"; then
     # A branch whose only reflog entry is its creation has had no work yet:
     # a worker just started, or not briefed yet. Its HEAD is in the default
     # branch only because nothing was committed.
     if [[ $(git -C "$path" reflog show --format=%H "refs/heads/$branch" 2>/dev/null | wc -l) -le 1 ]]; then
-      printf 'keep\t%s\tnothing committed yet\n' "$branch"; return
+      printf 'keep\t%s\tnothing committed yet\n' "$shown"; return
     fi
-    printf 'done\t%s\tall in %s\n' "$branch" "$default"; return
+    printf 'done\t%s\tall in %s\n' "$shown" "$default"; return
   fi
   if [[ -n $branch ]]; then
     merged_head=$(gh pr list -R "$repo" --state merged --head "$branch" --json number,headRefOid \
       --jq "map(select(.headRefOid == \"$head\")) | .[0].number // empty")
-    if [[ -n $merged_head ]]; then printf 'done\t%s\tpull request #%s is merged\n' "$branch" "$merged_head"; return; fi
+    if [[ -n $merged_head ]]; then printf 'done\t%s\tpull request #%s is merged\n' "$shown" "$merged_head"; return; fi
   fi
-  printf 'ask\t%s\tcommits in no merged pull request\n' "$branch"
+  printf 'ask\t%s\tcommits in no merged pull request\n' "$shown"
 }
 
 if ! $remove; then
   worktrees | while IFS=$'\t' read -r ws status path label; do
     IFS=$'\t' read -r verdict branch reason < <(classify "$ws" "$status" "$path")
-    printf '%-5s %-6s %-36s %-40s %s\n' "$verdict" "$ws" "$label" "${branch:-(detached)}" "$reason"
+    printf '%-5s %-6s %-36s %-40s %s\n' "$verdict" "$ws" "$label" "$branch" "$reason"
   done
   exit 0
 fi
@@ -90,7 +91,7 @@ for ws in "$@"; do
   [[ -z $line ]] && { echo "$ws: not a worker worktree of this repo, left alone"; continue; }
   IFS=$'\t' read -r _ status path label <<<"$line"
   IFS=$'\t' read -r verdict branch reason < <(classify "$ws" "$status" "$path")
-  if [[ $verdict != done ]]; then echo "$ws $label: $verdict ($reason), left alone"; continue; fi
+  if [[ $verdict != "done" ]]; then echo "$ws $label: $verdict ($reason), left alone"; continue; fi
   herdr worktree remove --workspace "$ws" >/dev/null
   msg="$ws $label: removed"
   if [[ -n $branch ]]; then

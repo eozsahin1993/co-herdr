@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# skills/kickoff/start-worker.sh
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+
+start="$root/skills/kickoff/start-worker.sh"
+limit() { "$root/skills/coord-settings/settings.sh" set Workers "$1" >/dev/null; }
+# busy_worker <n> <status>
+busy_worker() { workspace "w$1" "$T/worktrees/$1" "feat-$1"; agent "w$1" "feat-$1" "$2"; }
+nothing_started() { not_called "worktree create"; not_called "agent start"; }
+
+starts_a_worker_on_a_new_branch() {
+  passes "$start" fix/login-timeout
+  has "worker fix-login-timeout: branch fix/login-timeout from origin/main"
+  has "permissions auto"
+  called "agent start fix-login-timeout "
+  equals "$(git -C "$HOME/.herdr/worktrees/app/fix-login-timeout" branch --show-current)" fix/login-timeout
+}
+
+without_a_limit_any_number_may_be_busy() {
+  busy_worker 1 working; busy_worker 2 working; busy_worker 3 blocked
+  passes "$start" fix/x
+  limit none
+  passes "$start" fix/y
+}
+
+at_the_limit_nothing_starts() {
+  limit 2
+  busy_worker 1 working; busy_worker 2 blocked
+  exits 1 "$start" fix/x
+  has "2 workers are already busy"
+  has "Workers: 2"
+  nothing_started
+}
+
+under_the_limit_it_starts() {
+  limit 2
+  busy_worker 1 working; busy_worker 2 idle; busy_worker 3 "done"
+  passes "$start" fix/x
+  called "agent start fix-x "
+}
+
+only_this_repos_other_workers_count() {
+  limit 1
+  worktree own/tree
+  workspace w1 "$path" own-tree; agent w1 own-tree working
+  workspace w2 "$T/elsewhere" theirs working "$T/code/other/.git"; agent w2 theirs working
+  cd "$path" || exit 1
+  passes "$start" fix/x
+}
+
+coordinators_and_the_general_session_do_not_count() {
+  limit 1
+  not_workers working
+  passes "$start" fix/x
+}
+
+a_worker_named_like_general_counts() {
+  limit 1
+  workspace w1 "$T/worktrees/docs-foo-general" docs-foo-general; agent w1 docs-foo-general working
+  exits 1 "$start" fix/x
+  has "1 workers are already busy"
+  nothing_started
+}
+
+setup_runs_in_the_worktree_before_the_worker() {
+  passes "$start" fix/x --setup 'pwd >where'
+  equals "$(cat "$HOME/.herdr/worktrees/app/fix-x/where")" "$HOME/.herdr/worktrees/app/fix-x"
+}
+
+a_failed_setup_starts_no_worker() {
+  exits 1 "$start" fix/x --setup 'false'
+  has "the setup failed"
+  not_called "agent start"
+}
+
+base_picks_the_branch_to_start_from() {
+  git checkout -q -b feat/lower
+  commit "$repo"
+  git push -q origin feat/lower
+  passes "$start" fix/x --base feat/lower
+  equals "$(git rev-parse fix/x)" "$(git rev-parse feat/lower)"
+}
+
+workers_get_the_projects_permission_mode() {
+  "$root/skills/coord-settings/settings.sh" set Permissions manual >/dev/null
+  passes "$start" fix/x
+  has "permissions manual"
+  called "--permission-mode manual"
+}
+
+wrong_calls_are_refused() {
+  exits 2 "$start"
+  exits 2 "$start" fix/x --nonsense
+  exits 1 "$start" no-type
+  has "<type>/<slug>"
+  exits 1 "$start" fix/a-slug-that-is-much-too-long-for-herdr
+  has "too long for a herdr name"
+  agent w9 fix-x idle
+  exits 1 "$start" fix/x
+  has "already named fix-x"
+  HERDR_ENV="" exits 1 "$start" fix/y
+  has "from inside a herdr pane"
+  nothing_started
+}
+
+check starts_a_worker_on_a_new_branch
+check without_a_limit_any_number_may_be_busy
+check at_the_limit_nothing_starts
+check under_the_limit_it_starts
+check only_this_repos_other_workers_count
+check coordinators_and_the_general_session_do_not_count
+check a_worker_named_like_general_counts
+check setup_runs_in_the_worktree_before_the_worker
+check a_failed_setup_starts_no_worker
+check base_picks_the_branch_to_start_from
+check workers_get_the_projects_permission_mode
+check wrong_calls_are_refused
+finish

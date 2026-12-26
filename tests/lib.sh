@@ -1,0 +1,111 @@
+# shellcheck shell=bash
+# Shared by the test files. Each check is a function run by `check <function>`
+# in its own subshell, with a fresh temp HOME, a fresh repo with a local origin,
+# and the fakes first on PATH. The first failed assertion ends that check.
+set -uo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+suite=$(basename "$0" .sh); suite=${suite#test-}
+failures=0
+
+# Nothing of the caller's herdr, gh or git may reach the tests.
+while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(HERDR_|GIT_|GH_|GITHUB_|XDG_CONFIG_HOME$)')
+
+setup() {
+  # mktemp first, on its own: cd "" stays where it is, and the trap would then
+  # delete the checkout.
+  local tmp
+  tmp=$(mktemp -d) && [[ -n $tmp && -d $tmp ]] || fail "mktemp -d gave no folder"
+  T=$(cd "$tmp" && pwd -P) && [[ -n $T ]] || fail "can't enter $tmp"
+  trap 'rm -rf "$T"' EXIT
+  export HOME="$T/home" FAKE="$T/fake" HERDR_ENV=1 PATH="$root/tests/fakes:$PATH"
+  export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
+  export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
+  mkdir -p "$HOME/.claude/skills" "$FAKE" "$T/code"
+  : >"$FAKE/calls"
+  ln -s "$root/skills/coord-settings" "$HOME/.claude/skills/coord-settings"
+  # A clone called "app", with a bare repo as its origin.
+  repo="$T/code/app"
+  git init -q --bare "$T/origin.git"
+  git -C "$T/origin.git" symbolic-ref HEAD refs/heads/main
+  git init -q "$repo"
+  cd "$repo" || exit 1
+  git symbolic-ref HEAD refs/heads/main
+  git commit -q --allow-empty -m "first"
+  git remote add origin "$T/origin.git"
+  git push -q -u origin main
+  git remote set-head origin main
+}
+
+check() {
+  local status
+  ( setup && "$1" ) 2>&1
+  status=$?
+  if [[ $status -eq 0 ]]; then echo "ok    $suite: ${1//_/ }"
+  else echo "FAIL  $suite: ${1//_/ }"; failures=$((failures + 1)); fi
+}
+
+finish() { [[ $failures -eq 0 ]]; exit; }
+
+fail() { printf '      %s\n' "$@"; exit 1; }
+
+# run <command>...: keeps its output (both streams) in $out and its exit status in $status.
+run() {
+  out=$("$@" 2>&1)
+  status=$?
+  [[ ! -s $FAKE/unknown ]] || fail "a fake got a call it doesn't know: $(cat "$FAKE/unknown")"
+}
+
+# passes <command>...: it must exit 0. A script under set -e whose last line
+# returns 1 fails here, even when what it did and printed is right.
+passes() { run "$@"; [[ $status -eq 0 ]] || fail "exit status $status, not 0: $*" "output: $out"; }
+# exits <status> <command>...
+exits() { local want=$1; shift; run "$@"; [[ $status -eq $want ]] || fail "exit status $status, not $want: $*" "output: $out"; }
+
+equals() { [[ $1 == "$2" ]] || fail "expected: $2" "got:      $1"; }
+has() { [[ $out == *"$1"* ]] || fail "output lacks: $1" "output: $out"; }
+lacks() { [[ $out != *"$1"* ]] || fail "output has: $1" "output: $out"; }
+called() { grep -qF -- "$1" "$FAKE/calls" || fail "never called: $1" "calls: $(cat "$FAKE/calls")"; }
+not_called() { ! grep -qF -- "$1" "$FAKE/calls" || fail "called: $1"; }
+
+# --- What the fake herdr and gh answer with ---
+
+# workspace <id> <path> [<label>] [<agent status>] [<repo key>]: an open worktree workspace.
+workspace() {
+  jq -nc --arg id "$1" --arg path "$2" --arg label "${3:-$1}" --arg status "${4:-idle}" --arg key "${5:-$repo/.git}" \
+    '{workspace_id: $id, label: $label, agent_status: $status,
+      worktree: {is_linked_worktree: true, repo_key: $key, checkout_path: $path}}' >>"$FAKE/workspaces"
+}
+
+# agent <workspace> <name> <status> [<state_change_seq>]
+agent() {
+  jq -nc --arg ws "$1" --arg name "$2" --arg status "$3" --argjson seq "${4:-1}" \
+    '{workspace_id: $ws, name: $name, agent_status: $status, state_change_seq: $seq}' >>"$FAKE/agents"
+}
+
+# not_workers <agent status>: the sessions of this repo that aren't workers.
+not_workers() {
+  local label
+  for label in coordinator general web-coord; do
+    workspace "ws-$label" "$T/worktrees/$label" "$label" "$1"
+    agent "ws-$label" "$label" "$1"
+  done
+}
+
+# screen <workspace> <text>: what the pane of that workspace shows.
+screen() { printf '%s\n' "$2" >"$FAKE/screen-$1"; }
+
+# pull <open|merged> <branch> <number> [<head sha>]
+pull() {
+  jq -nc --arg state "$1" --arg branch "$2" --argjson number "$3" --arg head "${4:-}" \
+    '{state: $state, branch: $branch, number: $number, headRefOid: $head}' >>"$FAKE/pulls"
+}
+
+# worktree <branch>: a linked worktree on a new branch from main. Its path is in $path.
+worktree() {
+  path="$T/worktrees/${1//\//-}"
+  git -C "$repo" worktree add -q -b "$1" "$path" origin/main
+}
+
+# commit <dir>: a new commit there.
+commit() { git -C "$1" commit -q --allow-empty -m "work"; }
