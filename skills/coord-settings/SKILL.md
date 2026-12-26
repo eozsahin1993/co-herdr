@@ -24,7 +24,7 @@ any line of their own below it.
 |---|---|---|
 | Review | `skim`: a fresh reviewer, major problems only · `thorough`: a full code review · `none`: the user reviews | `skim` |
 | Merge | `you`: the user merges · `me`: the coordinator merges once review and CI pass | `you` |
-| PRs | `single`: one per task · `stacked`: small ones, each built on the last | `single` |
+| PRs | `single`: one per task · `stacked`: small ones, each built on the last; a GitHub stack where the repo allows it | `single` |
 | Permissions | `auto`: ordinary steps run, risky ones are checked · `manual`: a human approves each step · `acceptEdits`: file edits run, commands ask. For the coordinator and its workers; counts from their next start | `auto` |
 
 ## Change them
