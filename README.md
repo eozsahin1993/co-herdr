@@ -54,7 +54,9 @@ git clone https://github.com/eozsahin1993/herdr-coord ~/herdr-coord
 Then, from any herdr pane:
 
 ```bash
-coordinator web ~/code/website      # a coordinator for a repo, in its own worktree: web-coord in herdr, web on your phone
+coordinator init ~/code/website     # a new project: opens it in herdr and starts website-coord, website on your phone
+coordinator init ~/code/website --general   # ...and website-general, a phone session for questions and research
+coordinator web ~/code/website      # a coordinator with a name you pick: web-coord in herdr, web on your phone
 coordinator api ~/code/api --review thorough --merge me
 coordinator work ~/code/app --review none --merge you --prs stacked
 coordinator --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
