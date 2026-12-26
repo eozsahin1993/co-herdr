@@ -158,7 +158,7 @@ values, tell the coordinator, start it again with a flag, or edit the file. Ever
 and it holds for that project from then on:
 "merge it yourself after CI", "two workers at most", "run `make setup` in new
 worktrees". It writes each one as a line in
-`~/.claude/coordinator/projects/<repo>.md` and tells you what it added.
+`~/.claude/herdr-coord/projects/<repo>.md` and tells you what it added.
 
 You can read the file in a minute. Keep it in your own dotfiles if you like,
 so every machine gets it. Rules for your whole team belong in the repo's
@@ -176,6 +176,12 @@ skills/cleanup/          remove finished worktrees
 skills/coord-settings/   see and change a project's settings
 install.sh               links it all into ~/.local/bin and ~/.claude
 ```
+
+Installed, it's linked into three places:
+- `~/.claude/herdr-coord/`: the role, and your settings per project in
+  `projects/`;
+- `~/.claude/skills/`: the skills;
+- `~/.local/bin/coordinator`: the command.
 
 ## Remote Control
 

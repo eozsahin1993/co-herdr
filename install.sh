@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Link herdr-coord into place, so a `git pull` here updates every machine:
 #   bin/coordinator        -> ~/.local/bin/coordinator
-#   roles/coordinator.md   -> ~/.claude/coordinator/prompt.md
+#   roles/coordinator.md   -> ~/.claude/herdr-coord/coordinator.md (the role)
 #   skills/<name>/         -> ~/.claude/skills/<name>
 # and installs herdr's own skill, if it's missing, from `herdr --skill`.
 # A file already there that isn't this link is kept as <name>.before-herdr-coord
@@ -33,12 +33,20 @@ link() {
 }
 
 link "$here/bin/coordinator" "$HOME/.local/bin/coordinator"
-link "$here/roles/coordinator.md" "$HOME/.claude/coordinator/prompt.md"
+link "$here/roles/coordinator.md" "$HOME/.claude/herdr-coord/coordinator.md"
 for skill in "$here"/skills/*/; do
   skill=${skill%/}
   link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
 done
-$dry || mkdir -p "$HOME/.claude/coordinator/projects"
+$dry || mkdir -p "$HOME/.claude/herdr-coord/projects"
+# Project settings used to live in ~/.claude/coordinator/projects: move them over.
+for old in "$HOME"/.claude/coordinator/projects/*.md; do
+  [[ -e $old ]] || continue
+  new="$HOME/.claude/herdr-coord/projects/$(basename "$old")"
+  if [[ -e $new ]]; then echo "note     both $old and $new exist: merge them by hand"
+  elif $dry; then echo "would move $old to $new"
+  else mv "$old" "$new" && echo "moved    $old to $new"; fi
+done
 
 # The coordinator and its skills lean on herdr's own skill for the herdr CLI.
 # herdr prints the copy that matches its version.

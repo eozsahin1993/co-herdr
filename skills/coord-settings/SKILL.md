@@ -6,7 +6,7 @@ description: "Show and change how the coordinator works in this project: how muc
 # Coordinator settings
 
 Each project's settings are one short file,
-`~/.claude/coordinator/projects/<project>.md`, with one line per setting. The
+`~/.claude/herdr-coord/projects/<project>.md`, with one line per setting. The
 coordinator reads it at each start and before each review, merge or split.
 `settings.sh` in this skill's folder reads and writes it. Run it from inside
 the project.

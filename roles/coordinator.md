@@ -168,7 +168,7 @@ one another:
 ## Project settings
 
 Project specifics come from the repo's CLAUDE.md and AGENTS.md files, and from
-the user's own settings for the project in `~/.claude/coordinator/projects/<repo>.md`.
+the user's own settings for the project in `~/.claude/herdr-coord/projects/<repo>.md`.
 Read that file at each start, and again before each decision it governs (a
 review, a merge, splitting a task into pull requests), as the user may have
 edited it. What it says beats the defaults here. If it

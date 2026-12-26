@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Show and change a project's coordinator settings, kept in
-# ~/.claude/coordinator/projects/<project>.md: one line per setting.
+# ~/.claude/herdr-coord/projects/<project>.md: one line per setting.
 #
 #   settings.sh path                 where the file is
 #   settings.sh show                 the file, or that there is none yet
@@ -23,7 +23,7 @@ if [[ -z $project ]]; then
     project=$(basename "$PWD")
   fi
 fi
-file="$HOME/.claude/coordinator/projects/$project.md"
+file="$HOME/.claude/herdr-coord/projects/$project.md"
 
 create() {
   [[ -e $file ]] && return

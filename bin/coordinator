@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start a phone coordinator: a Claude session with Remote Control on and the
-# coordinator role from ~/.claude/coordinator/prompt.md. In a repo it gets its
+# coordinator role from ~/.claude/herdr-coord/coordinator.md. In a repo it gets its
 # own herdr worktree; with --no-repo it runs in the folder itself, in its own herdr
 # workspace, for a project with no code repository: none yet, or a folder whose git
 # is something else, like a notes vault's local backup.
@@ -28,7 +28,7 @@ dir=${args[1]:-$PWD}
 [[ -z $review || $review =~ ^(none|skim|thorough)$ ]] || die "--review is none, skim or thorough"
 [[ -z $merge || $merge =~ ^(you|me)$ ]] || die "--merge is you (you merge) or me (the coordinator merges)"
 [[ -z $prs || $prs =~ ^(single|stacked)$ ]] || die "--prs is single (one per task) or stacked (small ones, each on the last)"
-prompt_file="$HOME/.claude/coordinator/prompt.md"
+prompt_file="$HOME/.claude/herdr-coord/coordinator.md"
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "name must match [a-z][a-z0-9_-]{0,31}"
@@ -67,7 +67,7 @@ if [[ -n $review$merge$prs ]]; then
   [[ -n $merge ]] && "$settings_sh" --project "$project" set Merge "$merge" >/dev/null
   [[ -n $prs ]] && "$settings_sh" --project "$project" set PRs "$prs" >/dev/null
 fi
-settings="$HOME/.claude/coordinator/projects/$project.md"
+settings="$HOME/.claude/herdr-coord/projects/$project.md"
 workspace=$(jq -r '.result.workspace.workspace_id' <<<"$created")
 
 herdr agent start "$name" --kind claude --pane "$pane" --timeout 60000 -- \
