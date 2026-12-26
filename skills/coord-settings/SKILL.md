@@ -26,8 +26,8 @@ any line of their own below it.
 | Merge | `you`: the user merges · `me`: the coordinator merges once review and CI pass | `you` |
 | PRs | `single`: one per task · `stacked`: small ones, each built on the last; a GitHub stack where the repo allows it | `single` |
 | Permissions | `auto`: ordinary steps run, risky ones are checked · `manual`: a human approves each step · `acceptEdits`: file edits run, commands ask. For the coordinator and its workers; counts from their next start | `auto` |
-| Workers | how many workers may be busy at once (working or blocked); more are queued. Speed against tokens: lower it near a usage limit | none |
-| Worker model | `auto`: the coordinator picks for each task, Sonnet for clear, mechanical work and Opus for the rest · or one model for every worker: `sonnet`, `opus`, or a full model id. An alias stays current; an id doesn't. Counts for workers started from then on | not set: Claude Code's default |
+| Workers | how many workers, leads and their helpers together, may be busy at once (working or blocked); more are queued. Speed against tokens: lower it near a usage limit | none |
+| Worker model | `auto`: the coordinator picks for each topic, Sonnet for clear, mechanical work and Opus for the rest · or one model for every worker: `sonnet`, `opus`, or a full model id. An alias stays current; an id doesn't. Counts for workers started from then on | not set: Claude Code's default |
 
 ## Change them
 

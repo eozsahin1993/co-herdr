@@ -18,6 +18,16 @@ starts_a_worker_on_a_new_branch() {
   equals "$(git -C "$HOME/.herdr/worktrees/app/fix-login-timeout" branch --show-current)" fix/login-timeout
 }
 
+the_first_tab_is_the_leads() { passes "$start" fix/x; called "herdr tab rename tNew lead"; }
+
+leads_keep_their_notifications() { passes "$start" fix/x; not_called "--settings"; }
+
+a_helper_starts_no_worker() {
+  HERDR_COORD_HELPER=1 exits 1 "$start" fix/x
+  has "only a lead starts helpers"
+  nothing_started
+}
+
 without_a_limit_any_number_may_be_busy() {
   busy_worker 1 working; busy_worker 2 working; busy_worker 3 blocked
   passes "$start" fix/x
@@ -143,6 +153,15 @@ workers_get_the_status_line_when_it_is_installed() {
   called '--permission-mode auto --settings {"statusLine":{"type":"command","command":"~/.claude/herdr-coord/dashboard/status-line.sh"}}'
 }
 
+settings_that_cant_be_read_stop_it() {
+  rm "$HOME/.claude/skills/coord-settings"; mkdir "$HOME/.claude/skills/coord-settings"
+  printf '#!/bin/sh\nexit 1\n' >"$HOME/.claude/skills/coord-settings/settings.sh"
+  chmod +x "$HOME/.claude/skills/coord-settings/settings.sh"
+  exits 1 "$start" fix/x
+  has "can't read Workers in the settings of app"
+  nothing_started
+}
+
 wrong_calls_are_refused() {
   exits 2 "$start"
   exits 2 "$start" fix/x --nonsense
@@ -159,6 +178,9 @@ wrong_calls_are_refused() {
 }
 
 check starts_a_worker_on_a_new_branch
+check the_first_tab_is_the_leads
+check leads_keep_their_notifications
+check a_helper_starts_no_worker
 check without_a_limit_any_number_may_be_busy
 check at_the_limit_nothing_starts
 check under_the_limit_it_starts
@@ -176,5 +198,6 @@ check auto_with_a_model_uses_it
 check a_model_for_one_task_beats_the_setting
 check a_worker_model_of_several_words_is_refused
 check workers_get_the_status_line_when_it_is_installed
+check settings_that_cant_be_read_stop_it
 check wrong_calls_are_refused
 finish

@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# skills/watch/may-merge.sh
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+
+may_merge="$root/skills/watch/may-merge.sh"
+# run_of <workflow> <status> <conclusion> <id>: a CI run.
+run_of() {
+  jq -nc --arg w "$1" --arg s "$2" --arg c "$3" --argjson id "$4" \
+    '{workflowName: $w, event: "pull_request", status: $s, conclusion: $c, databaseId: $id}' >>"$T/runs"
+  jq -s . "$T/runs" >"$FAKE/runs"
+}
+# ready: a topic with nothing in the way. Its commit is in $head.
+ready() {
+  "$root/skills/coord-settings/settings.sh" set Merge me >/dev/null
+  worktree feat/x; commit "$path"; head=$(git rev-parse feat/x)
+  pull open feat/x 7 "$head"; run_of checks completed success 1
+}
+# refused <reason>
+refused() { exits 1 "$may_merge" feat/x "$head"; has "no   $1"; lacks "yes "; }
+
+yes_when_nothing_is_in_the_way() {
+  ready
+  passes "$may_merge" feat/x "${head:0:8}"
+  equals "$out" "yes  pull request #7, with --match-head-commit $head"
+}
+
+no_while_the_user_reviews_it() { ready; git config branch.feat/x.coordReview you; refused "the user reviews it"; }
+
+no_while_on_hold() { ready; git config branch.feat/x.coordHold true; refused "on hold"; }
+
+no_when_commits_came_after_the_check() {
+  ready; local checked=$head
+  commit "$path"; rm "$FAKE/pulls"; pull open feat/x 7 "$(git rev-parse feat/x)"
+  head=$checked; refused "pull request #7 is at $(git rev-parse feat/x | cut -c1-7), not at ${checked:0:7}"
+}
+
+no_without_an_open_pull_request() { ready; rm "$FAKE/pulls"; pull merged feat/x 7 "$head"; refused "no open pull request"; }
+
+no_unless_every_workflow_is_green() {
+  ready; run_of docs in_progress "" 2; refused "CI isn't green: docs is in_progress"
+  run_of docs completed failure 3; refused "CI isn't green: docs is failure"
+  run_of docs completed success 4; passes "$may_merge" feat/x "$head"
+}
+
+no_when_github_cant_say() { ready; touch "$FAKE/gh-down"; refused "can't read the pull requests"; }
+
+leaves_to_the_coordinator_what_only_it_knows() {
+  ready; rm "$FAKE/runs"; "$root/skills/coord-settings/settings.sh" remove Merge >/dev/null
+  passes "$may_merge" feat/x "$head"
+  has "if   the user told you to merge this one"; has "if   the repo has no CI for this change"
+}
+
+wrong_calls_are_refused() {
+  exits 2 "$may_merge"; exits 2 "$may_merge" feat/x
+  exits 1 "$may_merge" feat/x 1234567; has "is no commit here"
+}
+
+check yes_when_nothing_is_in_the_way
+check no_while_the_user_reviews_it
+check no_while_on_hold
+check no_when_commits_came_after_the_check
+check no_without_an_open_pull_request
+check no_unless_every_workflow_is_green
+check no_when_github_cant_say
+check leaves_to_the_coordinator_what_only_it_knows
+check wrong_calls_are_refused
+finish

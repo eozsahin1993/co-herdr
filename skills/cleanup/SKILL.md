@@ -5,12 +5,12 @@ description: "Remove the herdr worker worktrees of a repo once nothing is open i
 
 # Cleanup
 
-A worker's worktree stays only while something is open in it:
+A topic's worktree stays only while something is open in it:
 
-- a pull request it shepherds;
-- a worker still working, or blocked;
+- its pull request;
+- a tab whose worker, lead or helper, still works or is blocked;
 - uncommitted files;
-- a question, review or decision that waits on the user.
+- a talk between the user and its lead, or anything else that waits on the user.
 
 Once nothing is open, remove it without asking. The user should never have to
 clean up after the agents.
@@ -42,8 +42,8 @@ one closes its workspace, every tab in it and its workers. It also deletes the
 local branch (`git branch -d`, which refuses unmerged work) and the remote one,
 unless an open pull request is based on it.
 
-The script only knows what git, GitHub and herdr know. Whether a worker's
-question, design or report still waits on the user is your call: name only the
+The script only knows what git, GitHub and herdr know. Whether something still
+waits on the user is your call: read the lead's last messages, and name only the
 worktrees that wait on nothing.
 
 ## When
@@ -65,9 +65,10 @@ Don't replace it with a scheduled prompt, and don't run it with
 `run_in_background`: on some accounts, Claude Code wakes the model to check on a
 background command that stays silent.
 
-The loop can't see a question asked in plain text. If one still waits on the user
-in a worktree whose work is all merged, hold it, and release it once it's
-answered:
+A lead that asked something shows as blocked, so its worktree stays. The loop
+can't see a talk where the user has the next word. Leads put a hold on their
+branch for that, and take it off after. Set one yourself for anything else worth
+keeping, and take off one that was left behind:
 
 ```bash
 git config branch.<branch>.coordHold true

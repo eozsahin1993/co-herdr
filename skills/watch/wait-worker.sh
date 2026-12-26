@@ -35,15 +35,15 @@ start=$(git -C "$cwd" rev-parse HEAD 2>/dev/null || true)
 busy() { herdr agent read "$agent" --source visible 2>/dev/null | shows_background_job; }
 
 # herdr's own wait blocks until the agent's state changes, so nothing polls.
-# A prompt just sent may not have started a turn yet: wait for it to.
 if $next; then
   # One that is blocked goes on by working, or by ending its turn there.
   states=(--until working --until blocked)
   [[ $(status) == blocked ]] && states=(--until working --until idle --until "done")
   herdr agent wait "$agent" "${states[@]}" >/dev/null || { echo "$agent gone"; exit 1; }
-else
-  herdr agent wait "$agent" --until working --until blocked --timeout "${WAIT_START_MS:-30000}" >/dev/null 2>&1 || true
 fi
+# A prompt just sent may not have started a turn yet: wait for it to. The same
+# goes for a question just closed, with its answer still to be sent (answer.sh).
+herdr agent wait "$agent" --until working --until blocked --timeout "${WAIT_START_MS:-30000}" >/dev/null 2>&1 || true
 while :; do
   herdr agent wait "$agent" >/dev/null || { echo "$agent gone"; exit 1; }   # idle, done or blocked
   s=$(status)
