@@ -37,11 +37,11 @@ workspace=$(herdr workspace list | jq -r --arg common "$common" '
   [.result.workspaces[] | select(.worktree.is_linked_worktree == false and .worktree.repo_key == $common)][0].workspace_id // empty')
 [[ -n $workspace ]] || die "no herdr workspace holds the main checkout of $repo; open it in herdr first"
 
-# The project's limit on workers at once (Workers: <n>, 3 by default): count
+# The project's limit on workers at once (Workers: <n>; none by default): count
 # this repo's workers that are working or blocked, the ones holding a task.
 settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
 max=$([[ -x $settings_sh ]] && "$settings_sh" --project "$repo" get Workers || true)
-max=${max:-3}
+max=${max:-none}
 if [[ $max =~ ^[0-9]+$ && $max -gt 0 ]]; then
   # Not counting the worktree this runs from: the coordinator's own.
   here=$(git rev-parse --show-toplevel)
