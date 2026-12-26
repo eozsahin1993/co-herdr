@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# skills/cleanup/sweep-loop.sh, with rounds a second apart
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+
+loop="$root/skills/cleanup/sweep-loop.sh"
+log() { cat "$HOME/.claude/herdr-coord/state/app.sweep.log"; }
+lock() { readlink "$repo/.git/herdr-coord-sweep"; }
+# session: a stand-in for the Claude session that starts the loop. It ends with the check.
+session() {
+  sleep 60 >/dev/null 2>&1 & CLAUDE_PID=$!
+  disown  # or bash reports its end
+  export CLAUDE_PID SWEEP_EVERY=1 SWEEP_TICK=0.2
+  trap 'kill "$CLAUDE_PID" 2>/dev/null; soon gone; rm -rf "$T"' EXIT
+}
+gone() { [[ -z $(pgrep -f "sweep-loop.sh --run $CLAUDE_PID ") ]]; }
+loops() { pgrep -f "sweep-loop.sh --run $1 " | wc -l | tr -d ' '; }
+# soon <command>...: it must come true within ten seconds.
+soon() {
+  local _
+  for _ in {1..100}; do "$@" >/dev/null 2>&1 && return; sleep 0.1; done
+  fail "never came true: $*" "log: $(log)"
+}
+logged() { log | grep -qF -- "$1"; }
+rounds() { [[ $(grep -c "^herdr workspace list" "$FAKE/calls") -ge $1 ]]; }
+# worker <branch> <workspace> <status>: merged, so sweep.sh calls it done.
+worker() {
+  worktree "$1"; workspace "$2" "$path" "${1//\//-}" "$3"; agent "$2" "${1//\//-}" "$3"
+  commit "$path"; git merge -q -m merge "$1"; git push -q origin main
+}
+
+it_removes_what_is_done_and_says_so_only_in_its_log() {
+  session; worker feat/x w1 idle; worker feat/y w2 blocked; worker feat/z w3 working
+  passes "$loop"; has "the hourly cleanup of app runs"
+  soon logged "w1 feat-x: removed"
+  soon rounds 3
+  [[ -e $T/worktrees/feat-y && -e $T/worktrees/feat-z ]] || fail "it removed one that isn't idle" "$(log)"
+}
+
+it_goes_on_after_a_failed_round() {
+  session; touch "$FAKE/gh-down"; worker feat/x w1 idle
+  passes "$loop"
+  soon logged "that round failed"
+  [[ -e $T/worktrees/feat-x ]] || fail "removed with GitHub unreachable"
+  rm "$FAKE/gh-down"
+  soon logged "w1 feat-x: removed"
+}
+
+it_stops_a_round_that_hangs() {
+  session; export SWEEP_LIMIT=1
+  mkdir "$T/bin"; printf '#!/bin/sh\necho $$ >>"%s/hung"\nexec sleep 60\n' "$T" >"$T/bin/gh"; chmod +x "$T/bin/gh"
+  PATH="$T/bin:$PATH" passes "$loop"
+  soon logged "the round took over 1 seconds, stopped"
+  soon logged "that round failed"
+  ! kill -0 "$(head -n 1 "$T/hung")" 2>/dev/null || fail "what the round ran still runs"
+}
+
+only_one_runs_per_repo() {
+  session; passes "$loop"
+  local first; first=$(lock)
+  passes "$loop"; has "already runs"
+  worktree other/tree; cd "$path" || exit 1
+  passes "$loop"; has "already runs"
+  equals "$(lock)" "$first"; equals "$(loops "$CLAUDE_PID")" 1
+}
+
+two_started_at_once_leave_one() {
+  session
+  ln -s "1|long ago|1|long ago" "$repo/.git/herdr-coord-sweep"
+  local a b
+  "$loop" >/dev/null & a=$!
+  "$loop" >/dev/null & b=$!
+  wait "$a" "$b"
+  sleep 0.8
+  equals "$(loops "$CLAUDE_PID")" 1
+}
+
+it_ends_with_its_session() {
+  session; export SWEEP_EVERY=60; passes "$loop"
+  kill "$CLAUDE_PID"
+  soon gone
+  [[ ! -L $repo/.git/herdr-coord-sweep ]] || fail "the lock is still there"
+}
+
+# A restart: the old loop hasn't noticed yet that its session is gone.
+a_new_session_takes_over_from_a_dead_one() {
+  session; passes "$loop"
+  local old=$CLAUDE_PID
+  kill "$old"
+  session; passes "$loop"; has "the hourly cleanup of app runs"
+  [[ $(lock) == *"|$CLAUDE_PID|"* ]] || fail "the lock isn't the new session's: $(lock)"
+  sleep 0.8
+  equals "$(loops "$old") $(loops "$CLAUDE_PID")" "0 1"
+}
+
+it_needs_a_claude_session() {
+  unset CLAUDE_PID
+  exits 1 "$loop"; has "CLAUDE_PID names no live process"
+  exits 2 "$loop" --nonsense; has "usage: sweep-loop.sh"
+}
+
+check it_removes_what_is_done_and_says_so_only_in_its_log
+check it_goes_on_after_a_failed_round
+check it_stops_a_round_that_hangs
+check only_one_runs_per_repo
+check two_started_at_once_leave_one
+check it_ends_with_its_session
+check a_new_session_takes_over_from_a_dead_one
+check it_needs_a_claude_session
+finish

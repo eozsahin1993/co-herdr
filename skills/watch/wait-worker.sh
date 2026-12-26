@@ -1,31 +1,49 @@
 #!/usr/bin/env bash
 # Wait, with herdr's own event-based wait and no polling, until a worker has finished
 # its turn: blocked on a question, or done/idle with no background shell of its
-# own still running. With --commit, also wait for a new commit and a clean tree,
-# for a worker whose job ends in a commit.
+# own still running. With --commit, also say whether it has made a new commit
+# and left a clean tree, for a worker whose job ends in a commit.
 #
-#   wait-worker.sh <agent> [--commit]
+#   wait-worker.sh <agent> [--commit] [--next]
 #
-# Prints "<agent> blocked", "<agent> settled" or "<agent> done" and, with
-# --commit, the new commits. Run it in the background and act when it returns.
+# --next is for a worker that waits on an answer: it first waits, however long,
+# for the worker to go on, whoever answers it. Without it, one still blocked
+# returns "blocked" again at once.
+#
+# Prints "<agent> blocked", "<agent> settled" or, with --commit,
+# "<agent> done" and the new commits. Run it in the background and act when it returns.
 set -euo pipefail
+# shellcheck source=skills/watch/background-job.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/background-job.sh"
 
-usage() { echo "usage: wait-worker.sh <agent> [--commit]" >&2; exit 2; }
-[[ $# -ge 1 && $# -le 2 ]] || usage
-agent=$1
-commit=false
-[[ ${2:-} == --commit ]] && commit=true
-[[ $# -eq 2 && $commit == false ]] && usage
+usage() { echo "usage: wait-worker.sh <agent> [--commit] [--next]" >&2; exit 2; }
+[[ $# -ge 1 && $1 != -* ]] || usage
+agent=$1; shift
+commit=false next=false
+for flag in "$@"; do
+  case $flag in
+    --commit) commit=true ;;
+    --next) next=true ;;
+    *) usage ;;
+  esac
+done
 
 status() { herdr agent get "$agent" 2>/dev/null | jq -r '.result.agent.agent_status // empty'; }
 cwd=$(herdr agent get "$agent" | jq -er '.result.agent.cwd') || { echo "no live agent named $agent" >&2; exit 1; }
 start=$(git -C "$cwd" rev-parse HEAD 2>/dev/null || true)
 
-busy() { herdr agent read "$agent" --source visible 2>/dev/null | grep -qE 'shells? still running|[0-9]+ shells?( ·|$)'; }
+busy() { herdr agent read "$agent" --source visible 2>/dev/null | shows_background_job; }
 
 # herdr's own wait blocks until the agent's state changes, so nothing polls.
 # A prompt just sent may not have started a turn yet: wait for it to.
-herdr agent wait "$agent" --until working --until blocked --timeout "${WAIT_START_MS:-30000}" >/dev/null 2>&1 || true
+if $next; then
+  # One that is blocked goes on by working, or by ending its turn there.
+  states=(--until working --until blocked)
+  [[ $(status) == blocked ]] && states=(--until working --until idle --until "done")
+  herdr agent wait "$agent" "${states[@]}" >/dev/null || { echo "$agent gone"; exit 1; }
+else
+  herdr agent wait "$agent" --until working --until blocked --timeout "${WAIT_START_MS:-30000}" >/dev/null 2>&1 || true
+fi
 while :; do
   herdr agent wait "$agent" >/dev/null || { echo "$agent gone"; exit 1; }   # idle, done or blocked
   s=$(status)
@@ -43,6 +61,7 @@ while :; do
     git -C "$cwd" log --oneline "$start..$head"
     exit 0
   fi
-  # Settled without a commit: wait for its next turn.
-  herdr agent wait "$agent" --until working --until blocked >/dev/null || { echo "$agent gone"; exit 1; }
+  # Its turn is over without one: it may have ended with a question, and this
+  # wait is the only signal.
+  echo "$agent settled, without a new commit and a clean tree"; exit 0
 done
