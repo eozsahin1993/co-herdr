@@ -1,0 +1,255 @@
+#!/usr/bin/env bash
+# bin/resume.sh, through `coordinator resume`. A "Claude" here is a real process of
+# that name, so that ending it is checked too.
+# shellcheck disable=SC2016  # the $names in single quotes are jq's
+
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+
+prepare() {
+  mkdir -p "$HOME/.claude/herdr-coord" "$HOME/.claude/sessions" "$T/bin"
+  echo role >"$HOME/.claude/herdr-coord/coordinator.md"
+  printf '#!/bin/sh\n:\n' >"$T/bin/sleep"; chmod +x "$T/bin/sleep"  # no waiting
+  export PATH="$T/bin:$PATH"
+  mkfifo "$T/fifo"
+}
+# claude_process: starts one, with its id in $pid. It ends by itself after 30 seconds.
+claude_process() { pid=$( (exec -a claude bash -c 'read -r -t 30 <>"$0"' "$T/fifo" >/dev/null 2>&1 & echo $!) ); }
+# pane <id> <workspace> <folder> [<conversation>] [<label>]: a shell there.
+pane() {
+  jq -nc --arg id "$1" --arg ws "$2" --arg cwd "$3" --arg session "${4:-}" --arg label "${5:-}" \
+    '{pane_id: $id, workspace_id: $ws, tab_id: "t", label: $label, cwd: $cwd, runs: "", agent_status: "unknown", rect: {x: 0, y: 0, width: 300, height: 80}}
+     + if $session == "" then {} else {agent_session: {agent: "claude", value: $session}} end' >>"$FAKE/panes"
+}
+# runs_claude <pane> <status> <argument>...: Claude is in front there.
+runs_claude() {
+  local id=$1 state=$2; shift 2
+  claude_process
+  jq -c --arg id "$id" --arg status "$state" --argjson pid "$pid" \
+    'if .pane_id == $id then . + {agent: "claude", agent_status: $status, pid: $pid, argv: (["claude"] + $ARGS.positional)} else . end' "$FAKE/panes" --args -- "$@" >"$T/panes"
+  mv "$T/panes" "$FAKE/panes"
+}
+# chat <id> <folder> <title>...: a conversation on disk.
+chat() {
+  local id=$1 folder=$2 title project; shift 2
+  project="$HOME/.claude/projects/${folder//[^A-Za-z0-9]/-}"
+  mkdir -p "$project"
+  for title in "$@"; do jq -nc --arg title "$title" '{type: "custom-title", customTitle: $title}'; done >"$project/$id.jsonl"
+  jq -nc --arg cwd "$folder" '{type: "user", cwd: $cwd}' >>"$project/$id.jsonl"
+}
+# plain: the coordinator web in w1, as herdr brings it back.
+plain() {
+  prepare
+  worktree web-coord
+  workspace w1 "$path" web-coord
+  pane p1 w1 "$path" c1
+  chat c1 "$path" web
+  runs_claude p1 "${1:-idle}" --resume c1
+}
+alive() { kill -0 "$pid" 2>/dev/null || fail "its Claude was ended"; }
+ended() { ! kill -0 "$pid" 2>/dev/null || fail "its Claude still runs"; }
+untouched() { alive; not_called "agent start"; not_called "agent prompt"; }
+resume() { passes "$root/bin/coordinator" resume "$@"; }
+leaves() { exits 1 "$root/bin/coordinator" resume "$@"; }
+start_of() { grep "^herdr agent start $1 " "$FAKE/calls"; }
+
+a_plain_one_is_ended_and_continued() {
+  plain
+  resume
+  ended
+  has "web-coord: back, with its conversation, as web on the phone"
+  equals "$(start_of web-coord)" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.claude/herdr-coord/coordinator.md --settings {\"autoCompactWindow\":100000,\"env\":{\"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS\":\"100000\"}} --resume c1"
+  called "agent prompt web-coord You have just been restarted"
+}
+
+its_options_are_those_of_a_new_start() {
+  prepare
+  ln -s "$root/dashboard" "$HOME/.claude/herdr-coord/dashboard"
+  "$root/skills/coord-settings/settings.sh" --project app set Permissions manual >/dev/null
+  "$root/skills/coord-settings/settings.sh" --project app set "Compact at" 150k >/dev/null
+  passes "$root/bin/coordinator" init "$repo"
+  local coord general
+  coord=$(start_of app-coord); general=$(start_of app-general)
+  : >"$FAKE/calls"; rm -f "$FAKE/panes"
+  workspace w1 "$FAKE/worktrees/app-coord" coordinator
+  workspace w2 "$FAKE/worktrees/app-general" general
+  pane pNew w1 "$FAKE/worktrees/app-coord" c1
+  pane pNew2 w2 "$FAKE/worktrees/app-general" c2
+  chat c1 "$FAKE/worktrees/app-coord" app
+  chat c2 "$FAKE/worktrees/app-general" app-general
+  resume app
+  equals "$(start_of app-coord)" "$coord --resume c1"
+  equals "$(start_of app-general)" "${general/--pane pNew /--pane pNew2 } --resume c2"
+  not_called "agent prompt app-general"
+  [[ $(start_of app-coord) == *'"autoCompactWindow":150000'* ]] || fail "it doesn't compact at 150k: $(start_of app-coord)"
+  [[ $(start_of app-general) != *autoCompactWindow* ]] || fail "general compacts early too"
+}
+
+a_complete_one_is_left_alone() {
+  plain
+  runs_claude p1 idle --remote-control web --append-system-prompt-file role --resume c1
+  resume
+  has "already complete"
+  untouched
+}
+
+a_busy_one_is_left_alone() {
+  local now
+  plain
+  for now in working blocked unknown; do
+    runs_claude p1 "$now" --resume c1
+    leaves
+    has "it's $now, not idle"
+    untouched
+  done
+}
+
+with_claude_gone_the_conversation_is_found() {
+  prepare
+  worktree web-coord
+  workspace w1 "$path" web-coord
+  pane p1 w1 "$path"
+  pane p2 w1 "$path" "" terminal
+  chat old "$path" web
+  touch -t 202001010000 "$HOME"/.claude/projects/*/old.jsonl
+  chat c1 "$path" web
+  chat other "$path" "something else"
+  resume web
+  [[ $(start_of web-coord) == *"--pane p1 "*"--resume c1" ]] || fail "$(cat "$FAKE/calls")"
+}
+
+two_shells_are_not_guessed_between() {
+  prepare
+  worktree web-coord
+  workspace w1 "$path" web-coord
+  pane p1 w1 "$path"; pane p2 w1 "$path"
+  chat c1 "$path" web
+  leaves
+  has "more than one shell"
+  not_called "agent start"
+}
+
+no_conversation_starts_nothing_without_fresh() {
+  prepare
+  worktree web-coord
+  workspace w1 "$path" web-coord
+  pane p1 w1 "$path"
+  leaves
+  has "coordinator resume web-coord --fresh"
+  not_called "agent start"
+  resume web --fresh
+  has "started with a new conversation"
+  [[ $(start_of web-coord) != *--resume* ]] || fail "it resumed something"
+  called "agent prompt web-coord You have just been started"
+}
+
+a_conversation_open_elsewhere_is_left_alone() {
+  plain
+  local first=$pid
+  claude_process
+  jq -nc --argjson pid "$pid" '{pid: $pid, sessionId: "c1"}' >"$HOME/.claude/sessions/$pid.json"
+  leaves
+  has "open in another session too"
+  pid=$first
+  untouched
+}
+
+in_place_the_folder_is_shared_and_the_names_tell() {
+  prepare
+  mkdir "$T/desk"
+  jq -nc '{workspace_id: "w1", label: "desk-coord"}, {workspace_id: "w2", label: "desk-general"}' >>"$FAKE/workspaces"
+  pane p1 w1 "$T/desk"; pane p2 w2 "$T/desk"
+  chat c1 "$T/desk" desk; chat c2 "$T/desk" desk-general
+  resume
+  [[ $(start_of desk-coord) == *"--pane p1 "*"--resume c1" ]] || fail "$(cat "$FAKE/calls")"
+  [[ $(start_of desk-general) == *"--pane p2 "*"--resume c2" ]] || fail "$(cat "$FAKE/calls")"
+  lacks "git fetch"
+}
+
+a_renamed_conversation_keeps_its_new_name() {
+  plain
+  chat c1 "$path" web "Web shop"
+  resume
+  called "--remote-control Web shop --name Web shop"
+}
+
+a_slow_herdr_is_tried_again_and_another_error_is_told() {
+  plain
+  printf 'agent_name_taken\nagent_pane_busy\n' >"$FAKE/start-errors"
+  resume
+  equals "$(grep -c 'agent start' "$FAKE/calls")" 3
+  runs_claude p1 idle --resume c1
+  echo timeout >"$FAKE/start-errors"
+  leaves
+  has "didn't come up ready in pane p1"
+}
+
+a_missing_role_ends_nothing() {
+  plain
+  rm "$HOME/.claude/herdr-coord/coordinator.md"
+  leaves
+  has "run herdr-coord's install.sh again"
+  untouched
+}
+
+another_folder_ends_nothing() {
+  plain
+  jq -c --arg cwd "$T" '.cwd = $cwd' "$FAKE/panes" >"$T/panes"; mv "$T/panes" "$FAKE/panes"
+  leaves
+  has "in another folder: go to $path"
+  untouched
+  rm "$FAKE/panes"
+  pane p1 w1 "$path" c2
+  chat c2 "$T" web
+  runs_claude p1 idle --resume c2
+  leaves
+  has "belongs to another folder"
+  untouched
+}
+
+from_its_own_pane_it_ends_nothing() {
+  plain
+  HERDR_PANE_ID=p1 leaves
+  has "this is its own pane: run this from another one"
+  untouched
+  HERDR_PANE_ID=p2 resume
+  ended
+}
+
+topics_are_not_looked_at() {
+  plain
+  worktree feat/x
+  workspace w2 "$path" feat-x
+  pane p9 w2 "$path"
+  resume
+  not_called "--pane p9"
+}
+
+wrong_calls_are_refused() {
+  prepare
+  exits 2 "$root/bin/coordinator" resume web more
+  leaves --fresh
+  has "--fresh needs a name"
+  leaves nobody
+  has "no coordinator or general session named nobody"
+  HERDR_ENV="" leaves
+  has "from inside a herdr pane"
+}
+
+check a_plain_one_is_ended_and_continued
+check its_options_are_those_of_a_new_start
+check a_complete_one_is_left_alone
+check a_busy_one_is_left_alone
+check with_claude_gone_the_conversation_is_found
+check two_shells_are_not_guessed_between
+check no_conversation_starts_nothing_without_fresh
+check a_conversation_open_elsewhere_is_left_alone
+check in_place_the_folder_is_shared_and_the_names_tell
+check a_renamed_conversation_keeps_its_new_name
+check a_slow_herdr_is_tried_again_and_another_error_is_told
+check a_missing_role_ends_nothing
+check another_folder_ends_nothing
+check from_its_own_pane_it_ends_nothing
+check topics_are_not_looked_at
+check wrong_calls_are_refused
+finish

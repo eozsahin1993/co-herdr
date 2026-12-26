@@ -54,7 +54,17 @@ case "${1:-} ${2:-}" in
   "pane layout")
     panes | jq --arg id "$(option --pane "$@")" --argjson zoomed "$([[ -e $FAKE/zoomed ]] && echo true || echo false)" \
       '(.[] | select(.pane_id == $id) | .tab_id) as $tab | {result: {layout: {zoomed: $zoomed, panes: map(select(.tab_id == $tab))}}}' ;;
+  # A pane with a pid runs Claude with its argv, as that process, and is a shell once that is gone.
   "pane process-info")
+    pid=$(panes | jq -r --arg id "$(option --pane "$@")" '.[] | select(.pane_id == $id) | .pid // empty')
+    if [[ -n $pid ]]; then
+      if kill -0 "$pid" 2>/dev/null; then
+        panes | jq --arg id "$(option --pane "$@")" '.[] | select(.pane_id == $id) | {result: {process_info: {shell_pid: 100,
+          foreground_process_group_id: .pid, foreground_processes: [{pid: 300, name: "caffeinate", argv: ["caffeinate"]}, {pid, name: "2.1", argv, cwd}]}}}'
+        exit
+      fi
+      change --arg id "$(option --pane "$@")" 'if .pane_id == $id then del(.pid) else . end'
+    fi
     panes | jq --arg id "$(option --pane "$@")" '.[] | select(.pane_id == $id)
       | {result: {process_info: {shell_pid: 100, foreground_process_group_id: (if .runs == "" then 100 else 200 end),
           foreground_processes: [if .runs == "" then {pid: 100, name: "zsh", cmdline: "-zsh", cwd} else {pid: 200, name: "Python", cmdline: .runs, cwd} end]}}}' ;;
@@ -97,6 +107,12 @@ case "${1:-} ${2:-}" in
     fi ;;
   "agent start")
     [[ $3 =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || { echo "not a herdr name: $3" >&2; exit 1; }
+    # $FAKE/start-errors: one line for each start that fails.
+    if [[ -s $FAKE/start-errors ]]; then
+      head -1 "$FAKE/start-errors" >&2
+      sed 1d "$FAKE/start-errors" >"$FAKE/start-errors.new"; mv "$FAKE/start-errors.new" "$FAKE/start-errors"
+      exit 1
+    fi
     echo '{}' ;;
   "agent prompt") echo '{}' ;;
   # Esc closes a question, unless $FAKE/esc-fails says how many presses do nothing.

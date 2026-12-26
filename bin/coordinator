@@ -8,8 +8,74 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage() { echo "usage: coordinator init [dir] [--no-general] [settings...]  |  coordinator layout  |  coordinator sidebar [--write]  |  coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>]" >&2; exit 2; }
+usage() { echo "usage: coordinator init [dir] [--no-general] [settings...]  |  coordinator layout  |  coordinator resume [name] [--fresh]  |  coordinator sidebar [--write]  |  coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>]" >&2; exit 2; }
 die() { echo "coordinator: $*" >&2; exit 1; }
+
+# What a new session and `coordinator resume` have in common.
+prompt_file="$HOME/.claude/herdr-coord/coordinator.md"
+dashboard="$HOME/.claude/herdr-coord/dashboard"
+self=$(readlink -f "$0" 2>/dev/null || echo "$0")
+# One script writes the settings: the coord-settings skill's.
+settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
+[[ -x $settings_sh ]] || settings_sh="$(dirname "$self")/../skills/coord-settings/settings.sh"
+
+# project_of <folder>: the project's name, for its settings.
+project_of() {
+  if $no_repo; then basename "$(cd "$1" && pwd)"
+  else basename "$(dirname "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)")"; fi
+}
+# mode_of <project>: the permission mode it asks for, auto by default. Workers get the same.
+mode_of() {
+  local mode
+  mode=$([[ -x $settings_sh ]] && "$settings_sh" --project "$1" get Permissions || true)
+  echo "${mode:-auto}"
+}
+# tokens <size>: 150000 for 150000 or 150k. Fails under 100000, the lowest Claude Code takes.
+tokens() {
+  [[ $1 =~ ^([1-9][0-9]{0,8})([kK]?)$ ]] || return 1
+  local n=${BASH_REMATCH[1]}
+  [[ -z ${BASH_REMATCH[2]} ]] || n=$((n * 1000))
+  (( n >= 100000 )) && echo "$n"
+}
+# compact_of <project>: how large its coordinator's chat may get before Claude Code compacts it, in tokens.
+compact_of() {
+  local at
+  at=$([[ -x $settings_sh ]] && "$settings_sh" --project "$1" get "Compact at" || true)
+  tokens "${at:-100k}" && return
+  echo "coordinator: Compact at in the settings of $1 isn't a number of tokens of 100000 or more: $at. Using 100k" >&2
+  echo 100000
+}
+# base_of <folder>: the default branch.
+base_of() {
+  local base
+  base=$(git -C "$1" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)
+  base=${base#origin/}
+  echo "${base:-main}"
+}
+# coordinator_options <name> <folder> <permission mode> <compact at>: how its Claude is started, in $claude_args.
+coordinator_options() {
+  # For this session only, in one --settings: when to compact, also while idle, and a status
+  # line that saves the plan limits, which Claude Code gives to nothing else. Only the
+  # coordinator compacts early: leads, helpers and general keep the user's own settings.
+  local status_line='{}'
+  if [[ -x $dashboard/status-line.sh ]]; then status_line=$("$dashboard/status-line.sh" --settings "$2") || status_line='{}'; fi
+  claude_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt-file "$prompt_file"
+    --settings "$(jq -c --argjson at "$4" \
+      '. + {autoCompactWindow: $at, env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: ($at | tostring)}}' <<<"$status_line")")
+}
+# general_options <name> <its coordinator's name> <permission mode> [<default branch, in a repo>]: the same for a general session.
+general_options() {
+  local update=""
+  [[ -z ${4:-} ]] || update=" You run in your own worktree, which falls behind: before you answer about the code, bring it up to date by running: git fetch -q && git merge --ff-only origin/$4."
+  claude_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt
+    "You are the general session for $2, for the user's questions and research from the phone: about the project or not. Answer and look things up yourself.$update Don't change the project's files: anything to build or fix goes to the coordinator, the Claude session named $2, which you reach with ListAgents and SendMessage. Keep replies short.")
+}
+first_prompt="You have just been started, and the user hasn't written yet. Do now what your role says to do at each start: read the project's settings and ask the user for any that are missing, and if this is a repo, start the hourly cleanup, sweep once, and check on any workers already there. Then wait for the user."
+# send_prompt <agent> <prompt>
+send_prompt() {
+  herdr agent prompt "$1" "$2" --wait --until working --until blocked --timeout 15000 >/dev/null \
+    || echo "coordinator: $1 is up, but its first prompt may not have gone through: if it sits idle, write to it to get it started; check it with: herdr agent read $1" >&2
+}
 
 no_repo=false review="" merge="" prs="" permissions="" workers="" worker_model="" compact_at="" general=false no_general=false args=()
 # `coordinator init [dir]` sets a project up in one go: the repo opened in herdr,
@@ -25,6 +91,14 @@ if [[ ${1:-} == layout ]]; then
   open="$HOME/.claude/herdr-coord/dashboard/open.sh"
   [[ -x $open ]] || die "the dashboard isn't installed: run herdr-coord's install.sh again"
   exec "$open"
+fi
+# `coordinator resume` brings coordinators and general sessions back after a restart of herdr.
+if [[ ${1:-} == resume ]]; then
+  shift
+  # shellcheck source=bin/resume.sh
+  source "$(dirname "$self")/resume.sh"
+  resume "$@"
+  exit
 fi
 # `coordinator sidebar` shows what herdr's config needs for the topics' stages in its sidebar.
 if [[ ${1:-} == sidebar ]]; then
@@ -67,13 +141,6 @@ else
   dir=${args[1]:-$PWD}
 fi
 $init && ! $no_general && general=true
-# tokens <size>: 150000 for 150000 or 150k. Fails under 100000, the lowest Claude Code takes.
-tokens() {
-  [[ $1 =~ ^([1-9][0-9]{0,8})([kK]?)$ ]] || return 1
-  local n=${BASH_REMATCH[1]}
-  [[ -z ${BASH_REMATCH[2]} ]] || n=$((n * 1000))
-  (( n >= 100000 )) && echo "$n"
-}
 $general && ! $init && die "--general goes with init"
 [[ -z $review || $review =~ ^(none|skim|thorough)$ ]] || die "--review is none, skim or thorough"
 [[ -z $merge || $merge =~ ^(you|me)$ ]] || die "--merge is you (you merge) or me (the coordinator merges)"
@@ -82,7 +149,6 @@ $general && ! $init && die "--general goes with init"
 [[ -z $workers || $workers =~ ^([1-9][0-9]*|none)$ ]] || die "--workers is how many workers may be busy at once: a number, 1 or more, or none for no limit"
 [[ -z $worker_model || $worker_model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "--worker-model is auto (the coordinator picks per task) or one model for every worker, such as sonnet or opus"
 [[ -z $compact_at ]] || tokens "$compact_at" >/dev/null || die "--compact-at is a number of tokens, 100000 or more, such as 100k or 200k"
-prompt_file="$HOME/.claude/herdr-coord/coordinator.md"
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "name must match [a-z][a-z0-9_-]{0,31}"
@@ -122,9 +188,7 @@ else
     [[ -n $main_ws ]] || herdr workspace create --cwd "$dir" --label "$name" --no-focus >/dev/null \
       || die "couldn't open $dir in herdr"
   fi
-  base=$(git -C "$dir" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)
-  base=${base#origin/}
-  base=${base:-main}
+  base=$(base_of "$dir")
   created=$(herdr worktree create --cwd "$dir" --branch "$coord" --base "$base" --label "$label" --no-focus)
   where="branch $coord from $base, $(jq -r '.result.workspace.worktree.checkout_path' <<<"$created")"
 fi
@@ -132,11 +196,7 @@ pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herd
 
 # The project's settings, which the role reads at each start. --review,
 # --merge and --prs set a line each; the rest of the file is kept as it is.
-if $no_repo; then project=$(basename "$(cd "$dir" && pwd)")
-else project=$(basename "$(dirname "$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir)")"); fi
-# One script writes the settings: the coord-settings skill's.
-settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
-[[ -x $settings_sh ]] || settings_sh="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/../skills/coord-settings/settings.sh"
+project=$(project_of "$dir")
 if [[ -n $review$merge$prs$permissions$workers$worker_model$compact_at ]]; then
   [[ -x $settings_sh ]] || die "can't find the coord-settings skill to write the settings; run install.sh"
   [[ -n $review ]] && "$settings_sh" --project "$project" set Review "$review" >/dev/null
@@ -147,28 +207,13 @@ if [[ -n $review$merge$prs$permissions$workers$worker_model$compact_at ]]; then
   [[ -n $worker_model ]] && "$settings_sh" --project "$project" set "Worker model" "$worker_model" >/dev/null
   [[ -n $compact_at ]] && "$settings_sh" --project "$project" set "Compact at" "$compact_at" >/dev/null
 fi
-# The permission mode the project asks for, auto by default. Workers get the same.
-mode=$([[ -x $settings_sh ]] && "$settings_sh" --project "$project" get Permissions || true)
-mode=${mode:-auto}
-# How large its chat may get before Claude Code compacts it.
-compact_at=$([[ -x $settings_sh ]] && "$settings_sh" --project "$project" get "Compact at" || true)
-if ! compact=$(tokens "${compact_at:-100k}"); then
-  echo "coordinator: Compact at in the settings of $project isn't a number of tokens of 100000 or more: $compact_at. Using 100k" >&2
-  compact=100000
-fi
+mode=$(mode_of "$project")
+compact=$(compact_of "$project")
 settings="$HOME/.claude/herdr-coord/projects/$project.md"
 workspace=$(jq -r '.result.workspace.workspace_id' <<<"$created")
 # Where the session runs, and what opens beside it there.
 if $no_repo; then place=$(cd "$dir" && pwd); else place=$(jq -r '.result.workspace.worktree.checkout_path' <<<"$created"); fi
-dashboard="$HOME/.claude/herdr-coord/dashboard"
-claude_args=(--remote-control "$name" --name "$name" --permission-mode "$mode" --append-system-prompt-file "$prompt_file")
-# For this session only, in one --settings: when to compact, also while idle, and a status
-# line that saves the plan limits, which Claude Code gives to nothing else. Only the
-# coordinator compacts early: leads, helpers and general keep the user's own settings.
-status_line='{}'
-if [[ -x $dashboard/status-line.sh ]]; then status_line=$("$dashboard/status-line.sh" --settings "$place") || status_line='{}'; fi
-claude_args+=(--settings "$(jq -c --argjson at "$compact" \
-  '. + {autoCompactWindow: $at, env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: ($at | tostring)}}' <<<"$status_line")")
+coordinator_options "$name" "$place" "$mode" "$compact"
 
 herdr agent start "$coord" --kind claude --pane "$pane" --timeout 60000 -- "${claude_args[@]}" >/dev/null \
   || die "Claude didn't come up ready in pane $pane (a trust or approval prompt?); check it with: herdr agent read $coord"
@@ -185,23 +230,20 @@ fi
 
 # A new session waits for a first message, so send one: the coordinator then
 # does its start routine (settings, hourly cleanup, sweep, quiet workers) without the user.
-herdr agent prompt "$coord" "You have just been started, and the user hasn't written yet. Do now what your role says to do at each start: read the project's settings and ask the user for any that are missing, and if this is a repo, start the hourly cleanup, sweep once, and check on any workers already there. Then wait for the user." \
-  --wait --until working --until blocked --timeout 15000 >/dev/null \
-  || echo "coordinator: $coord is up, but its first prompt may not have gone through: if it sits idle, write to it to get it started; check it with: herdr agent read $coord" >&2
+send_prompt "$coord" "$first_prompt"
 
 if $general; then
   if $no_repo; then
     gcreated=$(herdr workspace create --cwd "$dir" --label "$glabel" --no-focus)
-    gwhere="$dir, in place" update=""
+    gwhere="$dir, in place"
+    general_options "$gname" "$name" "$mode"
   else
     gcreated=$(herdr worktree create --cwd "$dir" --branch "$gname" --base "$base" --label "$glabel" --no-focus)
     gwhere="branch $gname from $base, $(jq -r '.result.workspace.worktree.checkout_path' <<<"$gcreated")"
-    update=" You run in your own worktree, which falls behind: before you answer about the code, bring it up to date by running: git fetch -q && git merge --ff-only origin/$base."
+    general_options "$gname" "$name" "$mode" "$base"
   fi
   gpane=$(jq -er '.result.root_pane.pane_id' <<<"$gcreated") || die "unexpected herdr reply: $gcreated"
-  herdr agent start "$gname" --kind claude --pane "$gpane" --timeout 60000 -- \
-    --remote-control "$gname" --name "$gname" --permission-mode "$mode" --append-system-prompt \
-    "You are the general session for $name, for the user's questions and research from the phone: about the project or not. Answer and look things up yourself.$update Don't change the project's files: anything to build or fix goes to the coordinator, the Claude session named $name, which you reach with ListAgents and SendMessage. Keep replies short." >/dev/null \
+  herdr agent start "$gname" --kind claude --pane "$gpane" --timeout 60000 -- "${claude_args[@]}" >/dev/null \
     || die "the general session didn't come up ready in pane $gpane; check it with: herdr agent read $gname"
   echo "general $gname: workspace $(jq -r '.result.workspace.workspace_id' <<<"$gcreated"), pane $gpane, $gwhere"
 fi
