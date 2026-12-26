@@ -157,9 +157,9 @@ the way as `<name>.before-co-herdr`. Because everything is a link, a
 
 ### After an update
 
-A `git pull` in the clone is usually all. Run `./install.sh` there again, in a terminal, after an
-update from a version without the dashboard, or from herdr-coord, this project's name until
-December 2026. That gives you `coh` and `/coh`, and moves `~/.claude/herdr-coord` to `~/.claude/co-herdr`,
+A `git pull` in the clone is usually all. After an update from a version without the dashboard, or
+from herdr-coord, this project's name until December 2026, run `./install.sh` there again, in a
+terminal, right after the pull: until then, new leads can't find their instructions. That gives you `coh` and `/coh`, and moves `~/.claude/herdr-coord` to `~/.claude/co-herdr`,
 your settings included. The old names go on working for now, also in sessions already open. The
 clone's folder can keep its old name.
 
