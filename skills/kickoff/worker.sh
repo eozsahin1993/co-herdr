@@ -45,9 +45,9 @@ check_limit() {
 # and $model_note to how to say it. Unset, or `auto` with none given, means Claude
 # Code's default. Checked here, because Claude starts even with a bad name and
 # fails only on the first prompt.
+# shellcheck disable=SC2034  # model_note is for the scripts that source this
 choose_model() {
   model=${1:-$(setting "Worker model")}
-  # shellcheck disable=SC2034  # for the scripts that source this
   model_note=${model:-default}
   if [[ $model == auto ]]; then
     model="" model_note="default (Worker model is auto, and no --model was given)"
