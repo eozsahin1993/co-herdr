@@ -37,13 +37,14 @@ case ${1:-} in
   show) if [[ -e $file ]]; then cat "$file"; else echo "no settings yet for $project ($file)"; fi ;;
   get)
     [[ $# -eq 2 ]] || usage
-    [[ -e $file ]] && awk -v key="$2" 'index($0, "- " key ":") == 1 { sub("^- " key ": *", ""); print; exit }' "$file"
+    [[ -e $file ]] && KEY=$2 awk 'BEGIN { key = ENVIRON["KEY"] } index($0, "- " key ":") == 1 { v = substr($0, length(key) + 4); sub(/^ +/, "", v); print v; exit }' "$file"
     true ;;
   set)
     [[ $# -eq 3 && $2 =~ ^[A-Za-z][A-Za-z0-9\ -]*$ ]] || usage
     create
     tmp=$(mktemp)
-    awk -v key="$2" -v line="- $2: $3" '
+    KEY=$2 LINE="- $2: $3" awk '
+      BEGIN { key = ENVIRON["KEY"]; line = ENVIRON["LINE"] }
       index($0, "- " key ":") == 1 { if (!done) print line; done = 1; next }
       { print }
       END { if (!done) print line }' "$file" >"$tmp"
@@ -57,7 +58,7 @@ case ${1:-} in
   remove)
     [[ $# -eq 2 && -e $file ]] || usage
     tmp=$(mktemp)
-    awk -v key="$2" 'index($0, "- " key ":") != 1' "$file" >"$tmp"
+    KEY=$2 awk 'BEGIN { key = ENVIRON["KEY"] } index($0, "- " key ":") != 1' "$file" >"$tmp"
     mv "$tmp" "$file"
     echo "removed: $2" ;;
   *) usage ;;
