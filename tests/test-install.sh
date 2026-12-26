@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install.sh --dry-run. Nothing here runs it without --dry-run.
+# install.sh, mostly with --dry-run, and the frontmatter of the skills it links.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -59,6 +59,30 @@ remote_control_for_every_session_is_pointed_out() {
   has "remoteControlAtStartup is true"
 }
 
+# As after /coordinator became /coord. Links to elsewhere aren't ours to remove.
+a_link_to_a_skill_that_is_gone_is_removed() {
+  local skills="$HOME/.claude/skills"
+  mkdir -p "$skills/herdr"; echo skill >"$skills/herdr/SKILL.md"
+  ln -s "$root/skills/coordinator" "$skills/coordinator"
+  ln -s "$T/gone" "$skills/theirs"
+  dry_run
+  has "would remove $skills/coordinator,"
+  lacks "would remove $skills/theirs"
+  passes "$root/install.sh"
+  [[ ! -L $skills/coordinator ]] || fail "the old link is still there"
+  [[ -L $skills/theirs ]] || fail "it removed a link to elsewhere"
+  equals "$(readlink "$skills/coord")" "$root/skills/coord"
+}
+
+# In double quotes, a description is YAML when it's a JSON string: no YAML parser needed.
+every_skills_description_is_whole() {
+  local file line
+  for file in "$root"/skills/*/SKILL.md; do
+    line=$(sed -n 's/^description: //p' "$file")
+    jq -e 'type == "string"' <<<"$line" >/dev/null 2>&1 || fail "$file: its description breaks off, or isn't in double quotes"
+  done
+}
+
 # It comes first in a list larger than a pipe holds.
 gh_stack_is_found_in_a_long_list() {
   mkdir "$T/bin"
@@ -76,5 +100,7 @@ check an_empty_home_is_reported_and_left_empty
 check files_in_the_way_are_reported_and_left_alone
 check links_already_there_are_ok
 check remote_control_for_every_session_is_pointed_out
+check a_link_to_a_skill_that_is_gone_is_removed
+check every_skills_description_is_whole
 check gh_stack_is_found_in_a_long_list
 finish

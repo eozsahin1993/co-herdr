@@ -1,6 +1,6 @@
 ---
 name: coord-settings
-description: "Show and change how the coordinator works in this project: how much review, who merges, single or stacked pull requests, which model leads and workers use, when it compacts, and the user's own lines. Also keeps the "Next up" list of ideas and open questions. Use when the user types /coord-settings, or asks to see or change the coordinator's settings or what's next up."
+description: "Show and change how the coordinator works in this project: how much review, who merges, single or stacked pull requests, which model leads and workers use, when it compacts, and the user's own lines. Also keeps the 'Next up' list of ideas and open questions. Use when the user types /coord-settings, or asks to see or change the coordinator's settings or what's next up."
 ---
 
 # Coordinator settings

@@ -102,7 +102,7 @@ coordinator sidebar                 # the topics' stages in herdr's own sidebar:
 ```
 
 Or without a command: open the project in herdr, start `claude` there, and type
-`/coordinator`. The first time it runs `coordinator init`. After that it brings the
+`/coord`. The first time it runs `coordinator init`. After that it brings the
 project's coordinator back, also when its workspace was closed, or says where it already
 runs. That session doesn't become the coordinator, so you can close it. Claude never
 runs this on its own.
@@ -268,7 +268,7 @@ report sends them, and another takes over when it stops.
 
 Each skill is a folder with a `SKILL.md`, plus scripts for the parts that must
 be exact. Claude Code loads the skill when the task calls for it. The
-coordinator role tells it when. Only `coordinator` is yours alone to start.
+coordinator role tells it when. Only `coord` is yours alone to start.
 
 | Skill | What it's for | The exact part |
 |---|---|---|
@@ -277,7 +277,7 @@ coordinator role tells it when. Only `coordinator` is yours alone to start.
 | [**review**](skills/review/SKILL.md) | How a lead has its diff reviewed, as much as you set: a skim, a full review, or none | the reviewer brief |
 | [**cleanup**](skills/cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
 | [**coord-settings**](skills/coord-settings/SKILL.md) | See and change how the coordinator works in a project | `settings.sh` |
-| [**coordinator**](skills/coordinator/SKILL.md) | Start or bring back the project's coordinator. Only for you to type, so no session has it in its context | `start.sh` |
+| [**coord**](skills/coord/SKILL.md) | Start or bring back the project's coordinator. Only for you to type, so no session has it in its context | `start.sh` |
 
 ### kickoff
 
@@ -424,7 +424,7 @@ skills/watch/            wait for leads, workers and CI, pass an answer on
 skills/review/           a fresh skim of every diff
 skills/cleanup/          remove finished worktrees
 skills/coord-settings/   see and change a project's settings
-skills/coordinator/      /coordinator: start or bring back the project's coordinator
+skills/coord/            /coord: start or bring back the project's coordinator
 install.sh               links it all into ~/.local/bin and ~/.claude
 ```
 

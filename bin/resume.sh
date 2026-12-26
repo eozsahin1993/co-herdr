@@ -4,7 +4,7 @@
 #
 #   coordinator resume                   every one open in herdr that needs it
 #   coordinator resume <name> [--fresh]  one, or both of a project
-#   ... --workspace <id>                 only in that herdr workspace: for /coordinator, as repos can share a name
+#   ... --workspace <id>                 only in that herdr workspace: for /coord, as repos can share a name
 #
 # herdr brings the workspaces back, and Claude with a plain `claude --resume <id>`, or
 # not at all. So a complete session is one whose Claude runs with Remote Control and a

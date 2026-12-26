@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# skills/coordinator/start.sh, which /coordinator runs. What init and resume do
+# skills/coord/start.sh, which /coord runs. What init and resume do
 # themselves is checked in test-coordinator.sh and test-resume.sh.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-start="$root/skills/coordinator/start.sh"
+start="$root/skills/coord/start.sh"
 prepare() {
   mkdir -p "$HOME/.claude/herdr-coord" "$T/bin"
   echo role >"$HOME/.claude/herdr-coord/coordinator.md"
@@ -176,7 +176,7 @@ without_a_repository_or_a_commit_it_makes_none() {
 
 # Not hidden by name-only either: with this, the description is in no session's context.
 only_the_user_can_start_it() {
-  grep -qx 'disable-model-invocation: true' "$root/skills/coordinator/SKILL.md" || fail "Claude could start it"
+  grep -qx 'disable-model-invocation: true' "$root/skills/coord/SKILL.md" || fail "Claude could start it"
 }
 
 check the_first_time_it_sets_the_project_up
