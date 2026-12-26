@@ -9,27 +9,27 @@ Built on [herdr](https://herdr.dev) and
 
 ```mermaid
 flowchart TB
-    you(["📱 <b>You</b>, on your phone"])
-    you <-- "tasks ↓ · ↑ done, blocked, failed" --> coord["<b>Coordinator</b><br/>one per project"]
+    you(["📱 <b>You</b><br/>on your phone"])
+    you <-- "tasks ↓<br/>↑ done, blocked, failed" --> coord["<b>Coordinator</b><br/>one per project"]
     you <-- "questions, research" --> general["<b>General session</b><br/>changes no code"]
     general -. "things to build" .-> coord
 
-    coord --> l1 & l2 & l3
+    coord --> t1 & t2 & t3
 
     subgraph t1["worktree fix/login-timeout"]
-        l1["<b>Lead</b>"]
+        l1["<b>Lead</b><br/>tab: lead"]
     end
     subgraph t2["worktree feat/export-csv"]
-        l2["<b>Lead</b>"] --> w1["<b>Worker</b><br/>tab: research"] & w2["<b>Worker</b><br/>tab: tests"]
+        l2["<b>Lead</b><br/>tab: lead"] --> w1["<b>Worker</b><br/>tab: research"] & w2["<b>Worker</b><br/>tab: tests"]
     end
     subgraph t3["worktree feat/dark-mode"]
-        l3["<b>Lead</b>"] --> w3["<b>Worker</b><br/>tab: review"]
+        l3["<b>Lead</b><br/>tab: lead"] --> w3["<b>Worker</b><br/>tab: review"]
     end
 
     t1 --> p1(["Pull request #41"])
     t2 --> p2(["Pull request #42"])
     t3 --> p3(["Pull request #43"])
-    p1 & p2 & p3 -- "checked by the coordinator" --> main[("main")]
+    p1 & p2 & p3 --> merge["<b>Merged</b><br/>checked by the coordinator,<br/>merged by you or by it"]
 ```
 
 Three roles, one meaning each:
