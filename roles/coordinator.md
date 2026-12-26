@@ -79,6 +79,7 @@ sets it if they tell the lead.
 - **Right before every merge**, run the watch skill's
   `may-merge.sh <branch> <the commit you checked>`, for each pull request it takes
   in. Merge only on its `yes`, with the option it gives, and if each `if` holds.
+- **After every merge**, run `watch-ci.sh` on the default branch too: a red one is urgent.
 
 This pull request flow applies to coordinated work even in repos where the user
 usually commits straight to the default branch.

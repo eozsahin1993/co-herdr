@@ -14,15 +14,17 @@ in_order() {
   done
 }
 
-# The real loop, in a terminal of its own, ended after two seconds by a signal.
+# live <screen> [<file>]: the real loop, in a terminal of its own, ended by a signal
+# two seconds after it first draws, and not before it has written that file.
 live() {
-  python3 -I - "$pane" "$@" <<'PY'
+  python3 -I - "${2:-}" "$pane" "$1" <<'PY'
 import fcntl, os, pty, select, signal, struct, sys, termios, time
 pid, tty = pty.fork()
 if not pid:
-    os.execv(sys.argv[1], sys.argv[1:])
+    os.execv(sys.argv[2], sys.argv[2:])
 fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack('HHHH', 22, 113, 0, 0))
-end, out, sent = time.time() + 2, b'', False
+file, give_up = sys.argv[1], time.time() + 30
+end, out, sent = None, b'', False
 while True:
     if select.select([tty], [], [], 0.1)[0]:
         try:
@@ -32,7 +34,9 @@ while True:
         if not data:
             break
         out += data
-    if time.time() > end and not sent:
+        end = end or time.time() + 2
+    ready = end and time.time() > end and (not file or os.path.exists(file))
+    if (ready or time.time() > give_up) and not sent:
         os.kill(pid, signal.SIGTERM); sent = True
 sys.stdout.buffer.write(out)
 sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) if hasattr(os, 'waitstatus_to_exitcode') else 0)

@@ -63,4 +63,6 @@ folder=$(jq -r '.workspace.project_dir // .cwd // empty' <<<"$input" 2>/dev/null
 command=$(own "${folder:-$PWD}" | jq -r 'select(.type == "command") | .command // empty')
 [[ -n $command ]] || exit 0
 export HERDR_COORD_STATUS_LINE=1
-printf '%s\n' "$input" | /bin/sh -c "$command"
+# Not a pipe: one that doesn't read its input would break it, and pipefail would
+# then say that it failed.
+/bin/sh -c "$command" <<<"$input"
