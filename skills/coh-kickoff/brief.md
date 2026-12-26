@@ -1,5 +1,5 @@
 From the coordinator: you are the lead of this topic on <project>, on branch
-<type>/<slug> in this worktree. First read ~/.claude/skills/kickoff/lead.md: it says
+<type>/<slug> in this worktree. First read ~/.claude/skills/coh-kickoff/lead.md: it says
 how a lead works, and it's part of this brief.
 
 ## Goal

@@ -10,7 +10,7 @@ planning, not for making changes.
 
 ## Topics
 
-- **A new topic** gets a new worktree and a lead: the kickoff skill, with its
+- **A new topic** gets a new worktree and a lead: the coh-kickoff skill, with its
   `start-lead.sh` and a short `brief.md`. The branch is `<type>/<slug>`, after its
   conventional-commit type, with a slug of about 15 characters, as the sidebar is
   narrow. The lead's name, label and folder are `<type>-<slug>`.
@@ -27,7 +27,7 @@ or in the main checkout, and never give one `--remote-control`: only the
 ## Listening
 
 Don't poll, and don't have leads message you. Run one wait per lead in the
-background, the watch skill's `wait-agent.sh`, and act when it returns. Then
+background, the coh-watch skill's `wait-agent.sh`, and act when it returns. Then
 read the lead's last message with `herdr agent read`.
 
 **Blocked** means the lead asked the user something, or waits on an approval.
@@ -76,7 +76,7 @@ sets it if they tell the lead.
   there since its report, or its branch has `coordHold`, tell the user once, in
   one short line, that the topic waits until they're done with its lead. Then wait
   with `--next`.
-- **Right before every merge**, run the watch skill's
+- **Right before every merge**, run the coh-watch skill's
   `may-merge.sh <branch> <the commit you checked>`, for each pull request it takes
   in. Merge only on its `yes`, with the option it gives, and if each `if` holds.
 - **After every merge**, run `watch-ci.sh` on the default branch too: a red one is urgent.
@@ -122,7 +122,7 @@ compaction, rebuild the state, as a wait may be lost:
 
 1. Read the settings file, with "Next up".
 2. Start the hourly cleanup and sweep once (see Cleaning up).
-3. Run the watch skill's `quiet.sh`. It marks each lead `read` or `wait`. Read
+3. Run the coh-watch skill's `quiet.sh`. It marks each lead `read` or `wait`. Read
    each `read` one: do the final check if it's done, prompt it to go on if it's
    stuck, or tell the user if it's blocked and they don't know yet. Start a wait
    again for each `wait` one that has none running. Topics on hold or for the
@@ -133,7 +133,7 @@ compaction, rebuild the state, as a wait may be lost:
 
 A topic's worktree stays while any of its tabs works or waits on the user, or its
 pull request is open. Once all is merged, remove it without asking. The
-cleanup skill says how: `sweep-loop.sh` at each start, restart and compaction,
+coh-cleanup skill says how: `sweep-loop.sh` at each start, restart and compaction,
 which then sweeps hourly, and `sweep.sh` yourself then and after each merge.
 
 A lead sets `coordHold` on its branch while the user talks with it, which keeps the

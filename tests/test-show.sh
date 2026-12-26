@@ -192,6 +192,14 @@ coordinator_terminal_says_what_to_type() {
   not_called " create "
 }
 
+what_is_typed_in_claude_starts_nothing_here() {
+  in_a_worktree
+  exits 1 "$coordinator" settings; has "type /coh settings in Claude"
+  exits 1 "$coordinator" kickoff "$repo"; has "type /coh kickoff <topic> in Claude"
+  equals "$(changes)" ""
+  not_called " create "
+}
+
 every_ready_made_pane_can_be_asked_for() {
   local name
   # shellcheck source=dashboard/workspace.sh
@@ -214,5 +222,6 @@ check in_any_terminal_it_runs_live
 check in_a_folder_without_a_repository_the_workspaces_coordinator_counts
 check without_one_either_its_own_folder_counts
 check coordinator_terminal_says_what_to_type
+check what_is_typed_in_claude_starts_nothing_here
 check every_ready_made_pane_can_be_asked_for
 finish

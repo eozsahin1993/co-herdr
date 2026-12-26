@@ -1,6 +1,6 @@
 # co-herdr
 
-**Run and manage a team of agents in [herdr](https://herdr.dev).**
+**Run and manage a team of AI agents in [herdr](https://herdr.dev)**
 
 You talk to one coordinator per project. It gives each topic a lead in its own git
 worktree, checks what they finish, and brings you only what needs you. All of them run
@@ -100,8 +100,9 @@ What you type where. Only a slash means a skill; everything else is a command:
 | **In Claude** | `/coh` | start the project's coordinator, or bring it back |
 | | `/coh report`, `/coh usage` | open that dashboard pane, and get its content in the chat |
 | | `/coh terminal` | open the dashboard's terminal |
-| | `/coh-settings` | see and change the project's settings |
-| **Nowhere:** agents use these skills by themselves | kickoff, watch, review, cleanup | start leads and workers, wait for them, review, tidy up |
+| | `/coh settings` | see and change the project's settings |
+| | `/coh kickoff <topic>` | in the coordinator's session: start a lead for it, as when you just ask |
+| **Nowhere:** agents use these skills by themselves | coh-kickoff, coh-watch, coh-review, coh-cleanup, coh-settings | start leads and workers, wait for them, review, tidy up, keep your settings |
 
 To install, in a terminal:
 
@@ -337,20 +338,21 @@ report sends them, and another takes over when it stops.
 
 Each skill is a folder with a `SKILL.md`, plus scripts for the parts that must
 be exact. Claude Code loads the skill when the task calls for it. The
-coordinator role tells it when. Only `coh` is yours alone to start.
+coordinator role tells it when. Only `coh` is yours to type, and `/coh settings` and
+`/coh kickoff` use the skills of that name. The others aren't in your `/` menu.
 
 | Skill | What it's for | The exact part |
 |---|---|---|
-| [**kickoff**](skills/kickoff/SKILL.md) | Start a topic's lead, or a lead's worker, and brief it well | `start-lead.sh`, `start-worker.sh`, `brief.md`, `lead.md`, `worker-brief.md` |
-| [**watch**](skills/watch/SKILL.md) | Wait for a lead, a worker or a CI run without polling, pass an answer on, and pick lost waits up again | `wait-agent.sh`, `watch-ci.sh`, `answer.sh`, `may-merge.sh`, `quiet.sh` |
-| [**review**](skills/review/SKILL.md) | How a lead has its diff reviewed, as much as you set: a skim, a full review, or none | the reviewer brief |
-| [**cleanup**](skills/cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
+| [**coh-kickoff**](skills/coh-kickoff/SKILL.md) | Start a topic's lead, or a lead's worker, and brief it well | `start-lead.sh`, `start-worker.sh`, `brief.md`, `lead.md`, `worker-brief.md` |
+| [**coh-watch**](skills/coh-watch/SKILL.md) | Wait for a lead, a worker or a CI run without polling, pass an answer on, and pick lost waits up again | `wait-agent.sh`, `watch-ci.sh`, `answer.sh`, `may-merge.sh`, `quiet.sh` |
+| [**coh-review**](skills/coh-review/SKILL.md) | How a lead has its diff reviewed, as much as you set: a skim, a full review, or none | the reviewer brief |
+| [**coh-cleanup**](skills/coh-cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
 | [**coh-settings**](skills/coh-settings/SKILL.md) | See and change how the coordinator works in a project | `settings.sh` |
-| [**coh**](skills/coh/SKILL.md) | Start or bring back the project's coordinator, or show a pane of its dashboard. Only for you to type, so no session has it in its context | `start.sh` |
+| [**coh**](skills/coh/SKILL.md) | Start or bring back the project's coordinator, show a pane of its dashboard, or get to the settings or a kickoff. Only for you to type, so no session has it in its context | `start.sh` |
 
 The scripts below are the agents': you don't need to run them.
 
-### kickoff
+### coh-kickoff
 
 ```bash
 start-lead.sh fix/login-timeout --setup 'npm ci'
@@ -379,7 +381,7 @@ start-worker.sh tests          # tab "tests", worker fix-login-timeout-tests
 `start-helper.sh` and `wait-worker.sh` are old names of `start-worker.sh` and
 `wait-agent.sh`, kept so that sessions already running go on working.
 
-### watch
+### coh-watch
 
 ```bash
 wait-agent.sh fix-login-timeout            # returns: blocked, or settled
@@ -403,7 +405,7 @@ A wait can get lost when the coordinator restarts or its conversation is
 compacted. So at those moments it runs `quiet.sh`, reads the leads whose turn is
 over, and waits again for the others.
 
-### review
+### coh-review
 
 By default (`--review skim`), the lead has a fresh reviewer skim its diff. It
 hasn't seen the lead's reasoning, so it isn't anchored on it. It reports only major
@@ -413,7 +415,7 @@ instead, and `none` leaves the review to you. The skill holds the briefs, and
 how to act on what comes back. The pull request lists each finding with its fix,
 and the coordinator checks that before it merges or hands over.
 
-### cleanup
+### coh-cleanup
 
 ```bash
 sweep.sh                       # every topic's worktree in this repo, with a verdict
@@ -448,7 +450,7 @@ won't ask:
 | `--compact-at` | the size in tokens that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more. Only the coordinator's, not the leads', their workers' or general's. It won't ask about this one | `100k` |
 | `--worker-model` | `auto`: the coordinator picks for each task, Sonnet for clear, mechanical work and Opus for the rest · or one model for all leads and their workers, such as `sonnet` or `opus`. It won't ask about this one | Claude Code's default |
 
-Change any of them later: type `/coh-settings` in Claude to see them and pick new
+Change any of them later: type `/coh settings` in Claude to see them and pick new
 values, tell the coordinator, start it again with a flag, or edit the file. Everything else, tell the coordinator once,
 and it holds for that project from then on:
 "merge it yourself after CI", "two at a time at most", "run `make setup` in new
@@ -490,12 +492,12 @@ bin/coh                  starts a coordinator: Remote Control, the role, its own
 bin/resume.sh            brings coordinators back after a restart of herdr
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 dashboard/               the panes beside a coordinator, and the status line that saves the limits
-skills/kickoff/          start and brief a lead or a worker
-skills/watch/            wait for leads, workers and CI, pass an answer on
-skills/review/           a fresh skim of every diff
-skills/cleanup/          remove finished worktrees
+skills/coh-kickoff/      start and brief a lead or a worker
+skills/coh-watch/        wait for leads, workers and CI, pass an answer on
+skills/coh-review/       a fresh skim of every diff
+skills/coh-cleanup/      remove finished worktrees
 skills/coh-settings/     see and change a project's settings
-skills/coh/              /coh: start or bring back the project's coordinator, or show a pane
+skills/coh/              /coh: start or bring back the project's coordinator, show a pane, settings, kickoff
 install.sh               links it all into ~/.local/bin and ~/.claude
 ```
 

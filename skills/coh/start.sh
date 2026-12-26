@@ -20,7 +20,7 @@ if [[ $# -gt 0 ]]; then
   source "$(dirname "$coordinator")/../dashboard/workspace.sh"
   if [[ $# -eq 1 ]] && is_tile "$1"; then exec "$coordinator" "$1" --chat; fi
   [[ $* != terminal ]] || exec "$coordinator" layout terminal
-  die "Nothing was started: in Claude, type /coh to start the coordinator, or /coh report, /coh usage or /coh terminal for a pane of its dashboard."
+  die "Nothing was started: in Claude, type /coh to start the coordinator, /coh report, /coh usage or /coh terminal for a pane of its dashboard, /coh settings, or /coh kickoff <topic>."
 fi
 [[ ${HERDR_ENV:-} == 1 ]] || die "Nothing was started: this session isn't in herdr. Open the project in herdr, start claude in a pane there, and type /coh in Claude."
 

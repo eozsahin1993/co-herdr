@@ -7,7 +7,8 @@
 # and installs herdr's own skill, if it's missing, from `herdr --skill`.
 # The project was called herdr-coord until December 2026. Over an install from then, it moves
 # ~/.claude/herdr-coord to ~/.claude/co-herdr, settings and state included, and keeps the old names
-# working, also for sessions that still run: that folder, `coordinator`, /coord and coord-settings.
+# working, also for sessions that still run: that folder, `coordinator`, /coord, /coord-settings and
+# the skills without coh- in front, which are links here to the ones with it.
 # A file already there that isn't this link is kept as <name>.before-co-herdr
 # (with the time added if that name is taken too).
 #
@@ -68,7 +69,7 @@ for old in "$HOME"/.claude/skills/*; do
 done
 for skill in "$here"/skills/*/; do
   skill=${skill%/}
-  case $(basename "$skill") in coord|coord-settings) $upgrade || continue ;; esac  # old names
+  case $(basename "$skill") in coord|coord-settings|kickoff|watch|review|cleanup) $upgrade || continue ;; esac  # old names
   link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
 done
 $dry || mkdir -p "$data/projects"

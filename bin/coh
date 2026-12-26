@@ -19,7 +19,7 @@ prompt_file="$data/coordinator.md"
 dashboard="$data/dashboard"
 
 # in_order <workspace>: general, coordinator, topics, in herdr's sidebar. Never stops a start.
-in_order() { "$(dirname "$self")/../skills/kickoff/order.sh" "$1" || true; }
+in_order() { "$(dirname "$self")/../skills/coh-kickoff/order.sh" "$1" || true; }
 
 # name_tab <pane> <name>: names the tab of that pane, if it still has herdr's default
 # name, its number. One the user named stays. Never stops a start.
@@ -122,6 +122,9 @@ if is_tile "${1:-}"; then
 fi
 # A natural guess, as /coh terminal exists: it must not start a coordinator of that name.
 [[ ${1:-} != terminal ]] || die "the dashboard's terminal is a plain shell. To open it again if it was closed, run in a terminal: coh layout terminal"
+# These two are for Claude, too.
+[[ ${1:-} != settings ]] || die "to see and change the project's settings, type /coh settings in Claude"
+[[ ${1:-} != kickoff ]] || die "to start a lead for a topic, type /coh kickoff <topic> in Claude, in the coordinator's session"
 # `coh layout`, from a coordinator's workspace, opens again what is missing
 # of the panes beside it, or only the one named.
 if [[ ${1:-} == layout ]]; then

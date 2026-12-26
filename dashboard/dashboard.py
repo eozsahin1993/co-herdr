@@ -271,7 +271,7 @@ class Report:
         self.herdr_ok = True
 
     def ours(self, space):
-        """The filter of the watch skill's quiet.sh: this repo's worktrees, but not the coordinators' or general's."""
+        """The filter of the coh-watch skill's quiet.sh: this repo's worktrees, but not the coordinators' or general's."""
         tree, label = space.get('worktree') or {}, space.get('label') or ''
         return (tree.get('is_linked_worktree') is True and tree.get('repo_key') == self.common
                 and not label.endswith('-coord') and label not in ('coordinator', 'general'))

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# skills/cleanup/sweep.sh
+# skills/coh-cleanup/sweep.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-sweep="$root/skills/cleanup/sweep.sh"
+sweep="$root/skills/coh-cleanup/sweep.sh"
 # topic [<status>]: a worktree on feat/x, open in workspace w1.
 topic() { worktree feat/x; workspace w1 "$path" feat-x "${1:-idle}"; }
 # merged_by_hand: feat/x has a commit, and main has it too.

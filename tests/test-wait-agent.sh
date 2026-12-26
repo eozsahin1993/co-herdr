@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# skills/watch/wait-agent.sh, and background-job.sh, which it shares
+# skills/coh-watch/wait-agent.sh, and background-job.sh, which it shares
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-wait_agent="$root/skills/watch/wait-agent.sh"
+wait_agent="$root/skills/coh-watch/wait-agent.sh"
 idle="⏵⏵ auto mode on (shift+tab to cycle)"
 
 settled_when_its_turn_is_over() {
@@ -71,14 +71,14 @@ text_about_shells_on_the_screen_is_no_background_job() {
 
 its_old_name_still_works() {
   agent w1 feat-x blocked
-  passes "$root/skills/watch/wait-worker.sh" feat-x; equals "$out" "feat-x blocked"
+  passes "$root/skills/coh-watch/wait-worker.sh" feat-x; equals "$out" "feat-x blocked"
 }
 
 no_such_agent_is_an_error() { exits 1 "$wait_agent" feat-x; has "no live agent named feat-x"; }
 
 # job <footer>: whether the shared check sees a job in that footer.
 job() { claude_screen w1 "⏺ 1 shell still running" "$1"; shown; }
-shown() { bash -c 'source "$1"; shows_background_job' _ "$root/skills/watch/background-job.sh" <"$FAKE/screen-w1"; }
+shown() { bash -c 'source "$1"; shows_background_job' _ "$root/skills/coh-watch/background-job.sh" <"$FAKE/screen-w1"; }
 every_kind_of_footer() {
   local footer
   for footer in "⏵⏵ auto mode on · 4 shells · ⧉ A page · ↓ to manage" "⏵⏵ auto mode on · 3 background tasks" \

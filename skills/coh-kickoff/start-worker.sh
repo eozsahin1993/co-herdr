@@ -20,7 +20,7 @@ usage() { echo "usage: start-worker.sh <tab name> [--model <model>]" >&2; exit 2
 
 [[ $# -ge 1 ]] || usage
 skill=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source=skills/kickoff/start-claude.sh
+# shellcheck source=skills/coh-kickoff/start-claude.sh
 source "$skill/start-claude.sh"
 workspace=${HERDR_WORKSPACE_ID:-}
 topics=$(topics)

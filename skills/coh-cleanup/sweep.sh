@@ -19,8 +19,8 @@
 # naming a worktree to --remove. To keep one from --remove-done too, put a hold on
 # its branch, as leads do: git config branch.<branch>.coordHold true
 set -euo pipefail
-# shellcheck source=skills/watch/background-job.sh
-source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../watch/background-job.sh"
+# shellcheck source=skills/coh-watch/background-job.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-watch/background-job.sh"
 
 usage() { echo "usage: sweep.sh [--remove <workspace>... | --remove-done]" >&2; exit 2; }
 mode=list

@@ -30,7 +30,7 @@ an_empty_home_is_reported_and_left_empty() {
   local skill
   for skill in "$root"/skills/*/; do
     skill=$(basename "$skill")
-    if [[ $skill == coord* ]]; then lacks "skills/$skill "; continue; fi  # an old name
+    if [[ $skill != coh* ]]; then lacks "skills/$skill "; continue; fi  # an old name
     has "would link $HOME/.claude/skills/$skill -> $root/skills/$skill"
   done
   has "would install herdr's skill"
@@ -39,12 +39,12 @@ an_empty_home_is_reported_and_left_empty() {
 files_in_the_way_are_reported_and_left_alone() {
   mkdir -p "$HOME/.local/bin" "$HOME/.claude/skills/herdr" "$HOME/.claude/coordinator/projects"
   echo mine >"$HOME/.local/bin/coh"
-  ln -s nowhere "$HOME/.claude/skills/watch"
+  ln -s nowhere "$HOME/.claude/skills/coh-watch"
   echo skill >"$HOME/.claude/skills/herdr/SKILL.md"
   echo old >"$HOME/.claude/coordinator/projects/app.md"
   dry_run
   has "would keep $HOME/.local/bin/coh as $HOME/.local/bin/coh.before-co-herdr"
-  has "would keep $HOME/.claude/skills/watch as"
+  has "would keep $HOME/.claude/skills/coh-watch as"
   has "would move $HOME/.claude/coordinator/projects/app.md to $HOME/.claude/co-herdr/projects/app.md"
   has "ok       $HOME/.claude/skills/herdr/SKILL.md"
 }
@@ -85,6 +85,23 @@ every_skills_description_is_whole() {
   done
 }
 
+# /coh is the user's alone. The rest is the agents', and stays out of the / menu. Claude must be
+# able to invoke those: the coordinator starts leads and changes settings on its own.
+only_coh_is_in_the_menu() {
+  local file name
+  for file in "$root"/skills/coh*/SKILL.md; do
+    name=$(basename "$(dirname "$file")")
+    grep -qx "name: $name" "$file" || fail "$name has another name inside"
+    if [[ $name == coh ]]; then
+      grep -qx 'disable-model-invocation: true' "$file" || fail "Claude could start /coh"
+      ! grep -q '^user-invocable:' "$file" || fail "/coh isn't in the menu"
+    else
+      grep -qx 'user-invocable: false' "$file" || fail "$name is in the menu"
+      ! grep -q '^disable-model-invocation:' "$file" || fail "agents can't use $name"
+    fi
+  done
+}
+
 # It comes first in a list larger than a pipe holds.
 gh_stack_is_found_in_a_long_list() {
   mkdir "$T/bin"
@@ -116,7 +133,7 @@ herdr_coord_installed() {
 settings_are_there() { local s; for s in "$@"; do equals "$("$s" --project app get Merge)" me; done; }
 
 an_install_of_herdr_coord_is_upgraded() {
-  local clone name skills="$HOME/.claude/skills"
+  local clone name file skills="$HOME/.claude/skills"
   for name in herdr-coord co-herdr; do
     clone="$T/$name"; copy "$clone"; herdr_coord_installed "$clone"
     dry_run
@@ -124,12 +141,19 @@ an_install_of_herdr_coord_is_upgraded() {
     passes "$clone/install.sh"
     # The new names.
     equals "$(readlink "$HOME/.local/bin/coh")" "$clone/bin/coh"
-    equals "$(readlink "$skills/coh")" "$clone/skills/coh"
+    local skill
+    for skill in coh coh-settings coh-kickoff coh-watch coh-review coh-cleanup; do equals "$(readlink "$skills/$skill")" "$clone/skills/$skill"; done
     equals "$(cat "$HOME/.claude/co-herdr/state/limits.json")" '{"at": 1}'
     settings_are_there "$skills/coh-settings/settings.sh" "$skills/coord-settings/settings.sh"
     # The old ones, as sessions that still run use them.
     [[ -L $HOME/.claude/herdr-coord && $HOME/.claude/herdr-coord -ef $HOME/.claude/co-herdr ]] || fail "the old folder leads nowhere"
     [[ -r $HOME/.claude/herdr-coord/coordinator.md && -x $HOME/.claude/herdr-coord/dashboard/status-line.sh ]] || fail "the role or the status line is gone"
+    for file in kickoff/lead.md kickoff/brief.md kickoff/helper-brief.md review/SKILL.md; do [[ -r $skills/$file ]] || fail "$file is gone"; done
+    for file in kickoff/start-lead.sh kickoff/start-worker.sh kickoff/start-helper.sh cleanup/sweep.sh cleanup/sweep-loop.sh \
+      watch/wait-agent.sh watch/wait-worker.sh watch/watch-ci.sh watch/answer.sh watch/may-merge.sh watch/quiet.sh; do
+      [[ -x $skills/$file ]] || fail "$file is gone"
+    done
+    exits 2 "$skills/watch/wait-worker.sh"; has "usage: wait-agent.sh"
     exits 2 "$HOME/.local/bin/coordinator" layout nonsense
     has "usage: coh"
     exits 1 "$skills/coord/start.sh" nonsense
@@ -175,7 +199,7 @@ a_renamed_clone_takes_its_links_along() {
   copy "$T/herdr-coord"; herdr_coord_installed "$T/herdr-coord"
   mv "$T/herdr-coord" "$T/co-herdr"
   passes "$T/co-herdr/install.sh"
-  equals "$(readlink "$HOME/.claude/skills/watch")" "$T/co-herdr/skills/watch"
+  equals "$(readlink "$HOME/.claude/skills/coh-watch")" "$T/co-herdr/skills/coh-watch"
   equals "$(readlink "$HOME/.claude/co-herdr/dashboard")" "$T/co-herdr/dashboard"
   lacks_kept
 }
@@ -190,5 +214,6 @@ check an_install_of_herdr_coord_is_upgraded
 check between_the_pull_and_the_install_the_old_folder_counts
 check two_folders_with_settings_are_left_for_the_user
 check a_renamed_clone_takes_its_links_along
+check only_coh_is_in_the_menu
 check gh_stack_is_found_in_a_long_list
 finish

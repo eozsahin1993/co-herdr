@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# skills/kickoff/start-lead.sh
+# skills/coh-kickoff/start-lead.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-start="$root/skills/kickoff/start-lead.sh"
+start="$root/skills/coh-kickoff/start-lead.sh"
 limit() { "$root/skills/coh-settings/settings.sh" set Workers "$1" >/dev/null; }
 worker_model() { "$root/skills/coh-settings/settings.sh" set "Worker model" "$1" >/dev/null; }
 # busy_lead <n> <status>

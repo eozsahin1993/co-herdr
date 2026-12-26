@@ -1,6 +1,7 @@
 ---
 name: coh-settings
-description: "Show and change how the coordinator works in this project: how much review, who merges, single or stacked pull requests, which model leads and workers use, when it compacts, and the user's own lines. Also keeps the 'Next up' list of ideas and open questions. Use when the user types /coh-settings, or asks to see or change the coordinator's settings or what's next up."
+description: "Show and change how the coordinator works in this project: how much review, who merges, single or stacked pull requests, which model leads and workers use, when it compacts, and the user's own lines. Also keeps the 'Next up' list of ideas and open questions. Use when the user types /coh settings, or asks to see or change the coordinator's settings or what's next up."
+user-invocable: false
 ---
 
 # Coordinator settings
@@ -34,7 +35,7 @@ any line of their own below it.
 
 - **A specific change** ("stack my PRs here", "you can merge"): make that one
   change and confirm it in a sentence. Don't ask about the rest.
-- **"Show my settings", or `/coh-settings` with nothing else:** show them,
+- **"Show my settings", or `/coh settings` with nothing else:** show them,
   then ask with the AskUserQuestion tool. Ask one question per setting, with
   the current value first and marked "(current)". Change only what they
   picked differently. Their own lines (a setup command, a rule) come

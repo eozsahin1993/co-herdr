@@ -27,7 +27,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# shellcheck source=skills/kickoff/start-claude.sh
+# shellcheck source=skills/coh-kickoff/start-claude.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/start-claude.sh"
 
 [[ $branch =~ ^[a-z]+/[a-z0-9][a-z0-9._-]*$ ]] || die "branch must look like <type>/<slug>, e.g. fix/login-timeout"

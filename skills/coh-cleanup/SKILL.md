@@ -1,6 +1,7 @@
 ---
-name: cleanup
+name: coh-cleanup
 description: "Remove the worktrees of a repo's topics once nothing is open in them, so they don't pile up. Use as a coordinator after each merge, and at each start, restart or compaction, where it also starts the hourly cleanup."
+user-invocable: false
 ---
 
 # Cleanup

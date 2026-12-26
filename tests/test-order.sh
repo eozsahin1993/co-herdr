@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# skills/kickoff/order.sh, by itself and through each kind of start: general first in
+# skills/coh-kickoff/order.sh, by itself and through each kind of start: general first in
 # herdr's sidebar, then the coordinator, then the topics.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
 coordinator="$root/bin/coh"
-order="$root/skills/kickoff/order.sh"
+order="$root/skills/coh-kickoff/order.sh"
 
 # herdr_moves: herdr's socket. It keeps each request in $FAKE/told and does the move in $FAKE/workspaces.
 herdr_moves() {
@@ -85,7 +85,7 @@ without_a_repository_general_is_first_too() {
 a_new_topic_goes_after_them() {
   herdr_moves
   ours a; ours c coordinator; other o1; ours g general
-  passes "$root/skills/kickoff/start-lead.sh" fix/x
+  passes "$root/skills/coh-kickoff/start-lead.sh" fix/x
   sidebar g c a o1 w-fix-x
 }
 
@@ -159,7 +159,7 @@ a_start_goes_on_without_the_order() {
   HERDR_SOCKET_PATH="$T/nowhere" passes "$coordinator" two "$repo"
   lacks nowhere; lacks Traceback
   called "agent prompt two-coord"
-  HERDR_SOCKET_PATH="$T/nowhere" passes "$root/skills/kickoff/start-lead.sh" fix/x
+  HERDR_SOCKET_PATH="$T/nowhere" passes "$root/skills/coh-kickoff/start-lead.sh" fix/x
   lacks Traceback
   called "agent start fix-x"
   mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/python3"; chmod +x "$T/bin/python3"
