@@ -4,7 +4,7 @@
 # own herdr worktree; with --no-repo it runs in the folder itself, in its own herdr
 # workspace, for a project with no code repository: none yet, or a folder whose git
 # is something else, like a notes vault's local backup.
-# Workers are started by coordinators with plain `herdr agent start` and get no
+# Leads and their workers are started with plain `herdr agent start` and get no
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
@@ -19,7 +19,7 @@ self=$(readlink -f "$0" 2>/dev/null || echo "$0")
 settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
 [[ -x $settings_sh ]] || settings_sh="$(dirname "$self")/../skills/coord-settings/settings.sh"
 
-# in_order <workspace>: general, coordinator, workers, in herdr's sidebar. Never stops a start.
+# in_order <workspace>: general, coordinator, topics, in herdr's sidebar. Never stops a start.
 in_order() { "$(dirname "$self")/../skills/kickoff/order.sh" "$1" || true; }
 
 # project_of <folder>: the project's name, for its settings.
@@ -27,7 +27,7 @@ project_of() {
   if $no_repo; then basename "$(cd "$1" && pwd)"
   else basename "$(dirname "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)")"; fi
 }
-# mode_of <project>: the permission mode it asks for, auto by default. Workers get the same.
+# mode_of <project>: the permission mode it asks for, auto by default. Leads and workers get the same.
 mode_of() {
   local mode
   mode=$([[ -x $settings_sh ]] && "$settings_sh" --project "$1" get Permissions || true)
@@ -74,7 +74,7 @@ lighter='{
 coordinator_options() {
   # For this session only, in one --settings: what it goes without, when to compact, also while idle, and a status
   # line that saves the plan limits, which Claude Code gives to nothing else. Only the
-  # coordinator compacts early: leads, helpers and general keep the user's own settings.
+  # coordinator compacts early: leads, workers and general keep the user's own settings.
   local status_line='{}'
   if [[ -x $dashboard/status-line.sh ]]; then status_line=$("$dashboard/status-line.sh" --settings "$2") || status_line='{}'; fi
   claude_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt-file "$prompt_file"
@@ -88,7 +88,7 @@ general_options() {
   claude_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt
     "You are the general session for $2, for the user's questions and research from the phone: about the project or not. Answer and look things up yourself.$update Don't change the project's files: anything to build or fix goes to the coordinator, the Claude session named $2, which you reach with ListAgents and SendMessage. Keep replies short.")
 }
-first_prompt="You have just been started, and the user hasn't written yet. Do now what your role says to do at each start: read the project's settings and ask the user for any that are missing, and if this is a repo, start the hourly cleanup, sweep once, and check on any workers already there. Then wait for the user."
+first_prompt="You have just been started, and the user hasn't written yet. Do now what your role says to do at each start: read the project's settings and ask the user for any that are missing, and if this is a repo, start the hourly cleanup, sweep once, and check on any leads already there. Then wait for the user."
 # send_prompt <agent> <prompt>
 send_prompt() {
   herdr agent prompt "$1" "$2" --wait --until working --until blocked --timeout 15000 >/dev/null \
@@ -164,14 +164,14 @@ $general && ! $init && die "--general goes with init"
 [[ -z $merge || $merge =~ ^(you|me)$ ]] || die "--merge is you (you merge) or me (the coordinator merges)"
 [[ -z $prs || $prs =~ ^(single|stacked)$ ]] || die "--prs is single (one per task) or stacked (small ones, each on the last)"
 [[ -z $permissions || $permissions =~ ^(auto|manual|acceptEdits)$ ]] || die "--permissions is auto, manual or acceptEdits; skipping the checks is left out on purpose"
-[[ -z $workers || $workers =~ ^([1-9][0-9]*|none)$ ]] || die "--workers is how many workers may be busy at once: a number, 1 or more, or none for no limit"
-[[ -z $worker_model || $worker_model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "--worker-model is auto (the coordinator picks per task) or one model for every worker, such as sonnet or opus"
+[[ -z $workers || $workers =~ ^([1-9][0-9]*|none)$ ]] || die "--workers is how many leads and their workers may be busy at once: a number, 1 or more, or none for no limit"
+[[ -z $worker_model || $worker_model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "--worker-model is auto (the coordinator picks per task) or one model for every lead and worker, such as sonnet or opus"
 [[ -z $compact_at ]] || tokens "$compact_at" >/dev/null || die "--compact-at is a number of tokens, 100000 or more, such as 100k or 200k"
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "name must match [a-z][a-z0-9_-]{0,31}"
 # In herdr its branch and agent are <name>-coord, so it stands out from the
-# workers. On the phone it is <name>. The workspace label is <name>-coord too,
+# leads. On the phone it is <name>. The workspace label is <name>-coord too,
 # except after init in a repo: there herdr groups the workspaces under the
 # project, so plain "coordinator" and "general" are clear.
 if $init; then coord=$name-coord; else coord=${name%-coord}-coord; fi
@@ -200,7 +200,7 @@ else
     die "branch $gname already exists in $dir (--no-general starts just the coordinator)"
   fi
   if $init; then
-    # The main checkout's own herdr workspace, which workers' worktrees hang off.
+    # The main checkout's own herdr workspace, which the topics' worktrees hang off.
     main_ws=$(herdr worktree list --cwd "$dir" | jq -r '
       [.result.worktrees[] | select(.is_linked_worktree == false) | .open_workspace_id // empty][0] // empty')
     [[ -n $main_ws ]] || herdr workspace create --cwd "$dir" --label "$name" --no-focus >/dev/null \
@@ -248,7 +248,7 @@ else
 fi
 
 # A new session waits for a first message, so send one: the coordinator then
-# does its start routine (settings, hourly cleanup, sweep, quiet workers) without the user.
+# does its start routine (settings, hourly cleanup, sweep, quiet leads) without the user.
 send_prompt "$coord" "$first_prompt"
 
 if $general; then

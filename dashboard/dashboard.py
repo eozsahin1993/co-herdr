@@ -246,7 +246,7 @@ class Report:
             order = {tab['tab_id']: tab['number'] for tab in tabs['result']['tabs']}
             topics = [self.topic(space, agents, order) for space in spaces['result']['workspaces'] if self.ours(space)]
         else:
-            # No worktrees here: a worker sits beside the coordinator, in its workspace.
+            # No worktrees here: another agent sits beside the coordinator, in its workspace.
             here = os.environ.get('HERDR_WORKSPACE_ID')
             topics = [self.card(clean(a.get('name') or 'unnamed'), a) for a in agents
                       if a.get('workspace_id') == here and not (a.get('name') or '').endswith('-coord')]
@@ -269,7 +269,7 @@ class Report:
                 and not label.endswith('-coord') and label not in ('coordinator', 'general'))
 
     def topic(self, space, agents, order):
-        """A workspace's topic: its lead is the agent in the first tab, and any other agent is a helper."""
+        """A workspace's topic: its lead is the agent in the first tab, and any other agent is its worker."""
         inside = [a for a in agents if a['workspace_id'] == space['workspace_id']]
         first = min((tab for tab in order if tab.startswith(space['workspace_id'] + ':')), key=order.get, default=None)
         lead = next((a for a in inside if a.get('tab_id') == first), None)
@@ -280,12 +280,12 @@ class Report:
         return self.card(clean(space.get('label') or os.path.basename(path)), lead,
                          space['workspace_id'], len(inside) - (1 if lead else 0), branch, yours)
 
-    def card(self, name, agent, place=None, helpers=0, branch='', yours=False):
+    def card(self, name, agent, place=None, workers=0, branch='', yours=False):
         agent = agent or {}
         status = agent.get('agent_status')
         key = f'{place or agent.get("pane_id")} {name} {status} {agent.get("state_change_seq")}'
         since = number(self.seen.get(key)) or time.time()
-        return {'key': key, 'place': place, 'name': name, 'status': status, 'since': since, 'helpers': helpers,
+        return {'key': key, 'place': place, 'name': name, 'status': status, 'since': since, 'workers': workers,
                 'branch': branch, 'yours': yours}
 
     def stages(self, topic):
@@ -333,7 +333,7 @@ class Report:
         if self.herdr_ok is None:
             out.append([s('  waiting for herdr', DIM)])
         elif not topics:
-            out.append([s('  nothing open' if self.common else '  no workers here, and no repository to report on', DIM)])
+            out.append([s('  nothing open' if self.common else '  no other agents here, and no repository to report on', DIM)])
         # One row per topic under one row of stage names, then a count of what's left out.
         name_width = min(28, max(12, cols - 44), max([12] + [len(t['name']) for t in topics]))
         gap = 8 if cols >= name_width + 72 else 2
@@ -365,7 +365,7 @@ class Report:
         return out[:max(1, lines)]
 
     def row(self, topic, name_width, gap, tick):
-        """Mark, name, label, stages, time, pull request and helpers, on one line."""
+        """Mark, name, label, stages, time, pull request and workers, on one line."""
         pull, stages, yours = self.stages(topic) if self.common else (None, [], False)
         status, name = topic['status'], topic['name']
         color, word = (YELLOW, 'YOUR REVIEW') if yours else LOOK.get(status) or (DIM, clean(status).upper())
@@ -373,7 +373,7 @@ class Report:
         mark = SPIN[tick % 10] if status == 'working' else MARK.get(status, '·')
         name = name if len(name) <= name_width else name[:name_width - 1] + '…'
         info = f'  {span(time.time() - topic["since"])}' + (f'  #{pull}' if pull else '')
-        info += f'  +{topic["helpers"]}' if topic['helpers'] else ''
+        info += f'  +{topic["workers"]}' if topic['workers'] else ''
         return ([s('▌', edge), s(' '), s(mark, edge), s(f' {name:{name_width}} ', bold=True), pill(edge, f'{word:11}'), s(' ')]
                 + self.line(stages, status == 'working', gap, tick) + [s(info, DIM)])
 

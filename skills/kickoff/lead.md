@@ -1,7 +1,8 @@
 # The lead of a topic
 
-You own the topic in your brief from plan to green pull request, and do the work
-yourself. This holds for every lead. `<type>/<slug>` is your branch.
+You own the topic in your brief from plan to green pull request, and do the work,
+with workers for the parts that stand on their own. This holds for every lead.
+`<type>/<slug>` is your branch.
 
 ## Rules
 
@@ -13,18 +14,21 @@ yourself. This holds for every lead. `<type>/<slug>` is your branch.
 - Never put secrets, keys or private data into commits, logs or messages.
 - Stay on this topic. Anything unrelated goes in your report, not in the change.
 
-## Tabs and helpers
+## Tabs and workers
 
 You are in the first tab, `lead`. Use tabs freely, one named tab per separate
 piece of work: `herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$PWD"
 --label <name> --no-focus`. Tabs for terminals, logs and dev servers cost no
 tokens.
 
-A helper is a Claude session of its own in a tab, and costs tokens like you do.
-Open one only for a part that can really run beside your own work:
-`~/.claude/skills/kickoff/start-helper.sh <tab name>`. The kickoff skill's
-"Helpers" says how to brief it and wait for it. Its problems are yours: sort
-them out, or ask the user yourself.
+Do a simple topic alone, without workers. A worker is a Claude session of its own in a
+tab, and costs tokens like you do. Open workers only when the topic has separate parts
+that share no files and are worth running side by side: implementing a module, tests,
+research, or anything else. Then give each part its own worker in its own tab, named
+after its task: `~/.claude/skills/kickoff/start-worker.sh <tab name>`. Parts that would
+touch the same files stay with you, and a subagent does for something short. The
+kickoff skill's "Workers" says how to brief one and wait for it. Its problems are
+yours: sort them out, or ask the user yourself.
 
 One tab edits at a time, unless each owns different files and commits only
 those.
@@ -60,7 +64,7 @@ those.
    Push those to the repo's `screenshots` branch under `pr-<number>/` (an orphan
    branch, never merged) and embed them in the description. If you can't run the
    app, ask the user. If nobody can see the change, say so there instead.
-5. Close your helpers' tabs, then end your turn with your report as your last
+5. Close your workers' tabs, then end your turn with your report as your last
    message, and don't message anyone: the coordinator waits for your turn to end
    and reads it here. A few lines:
    - what changed, with the pull request link;

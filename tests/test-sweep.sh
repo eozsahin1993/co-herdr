@@ -4,8 +4,8 @@
 source "$(dirname "$0")/lib.sh"
 
 sweep="$root/skills/cleanup/sweep.sh"
-# worker [<status>]: a worktree on feat/x, open in workspace w1.
-worker() { worktree feat/x; workspace w1 "$path" feat-x "${1:-idle}"; }
+# topic [<status>]: a worktree on feat/x, open in workspace w1.
+topic() { worktree feat/x; workspace w1 "$path" feat-x "${1:-idle}"; }
 # merged_by_hand: feat/x has a commit, and main has it too.
 merged_by_hand() { commit "$path"; git merge -q feat/x; git push -q origin main feat/x; }
 # verdict <verdict> <branch> <reason>: what the list says of w1.
@@ -16,38 +16,38 @@ verdict() {
   equals "$v $ws $label $branch: $reason" "$1 w1 feat-x $2: $3"
 }
 
-keep_a_working_worker() { worker working; merged_by_hand; verdict keep feat/x "its worker is working"; }
+keep_a_working_topic() { topic working; merged_by_hand; verdict keep feat/x "its lead or a worker is working"; }
 
-keep_a_blocked_worker() { worker blocked; merged_by_hand; verdict keep feat/x "its worker is blocked: it waits on an answer"; }
+keep_a_blocked_topic() { topic blocked; merged_by_hand; verdict keep feat/x "its lead or a worker is blocked: it waits on an answer"; }
 
 keep_a_branch_on_hold() {
-  worker; merged_by_hand; git config branch.feat/x.coordHold true
+  topic; merged_by_hand; git config branch.feat/x.coordHold true
   verdict keep feat/x "on hold"
 }
 
 keep_a_background_job() {
-  worker; merged_by_hand; claude_screen w1 "⏺ Tests run in the background." "⏵⏵ auto mode on · 1 shell · ↓ to manage"
-  verdict keep feat/x "its worker has a background job running"
+  topic; merged_by_hand; claude_screen w1 "⏺ Tests run in the background." "⏵⏵ auto mode on · 1 shell · ↓ to manage"
+  verdict keep feat/x "its lead or a worker has a background job running"
 }
 
-keep_uncommitted_files() { worker; merged_by_hand; touch "$path/new"; verdict keep feat/x "uncommitted files"; }
+keep_uncommitted_files() { topic; merged_by_hand; touch "$path/new"; verdict keep feat/x "uncommitted files"; }
 
-keep_an_open_pull_request() { worker; commit "$path"; pull open feat/x 7; verdict keep feat/x "pull request #7 is open"; }
+keep_an_open_pull_request() { topic; commit "$path"; pull open feat/x 7; verdict keep feat/x "pull request #7 is open"; }
 
-keep_a_branch_with_nothing_committed() { worker; verdict keep feat/x "nothing committed yet"; }
+keep_a_branch_with_nothing_committed() { topic; verdict keep feat/x "nothing committed yet"; }
 
 keep_a_detached_head() {
-  worker; git -C "$path" checkout -q --detach
+  topic; git -C "$path" checkout -q --detach
   verdict keep "(detached)" "detached HEAD: look at it yourself"
 }
 
 # The other reasons to keep it come before the detached HEAD's own.
 a_detached_worktree_shows_every_reason_in_its_column() {
-  worker working; git -C "$path" checkout -q --detach
-  verdict keep "(detached)" "its worker is working"
+  topic working; git -C "$path" checkout -q --detach
+  verdict keep "(detached)" "its lead or a worker is working"
   rm "$FAKE/workspaces"; workspace w1 "$path" feat-x idle
   claude_screen w1 "" "⏵⏵ auto mode on · 2 shells"
-  verdict keep "(detached)" "its worker has a background job running"
+  verdict keep "(detached)" "its lead or a worker has a background job running"
   rm "$FAKE/screen-w1"; touch "$path/new"
   verdict keep "(detached)" "uncommitted files"
   passes "$sweep" --remove w1
@@ -55,20 +55,20 @@ a_detached_worktree_shows_every_reason_in_its_column() {
   not_called "gh pr list"
 }
 
-done_when_all_in_the_default_branch() { worker; merged_by_hand; verdict "done" feat/x "all in main"; }
+done_when_all_in_the_default_branch() { topic; merged_by_hand; verdict "done" feat/x "all in main"; }
 
 # A squash merge: the branch's commits aren't in main.
 done_when_its_pull_request_is_merged() {
-  worker; commit "$path"; pull merged feat/x 7 "$(git rev-parse feat/x)"
+  topic; commit "$path"; pull merged feat/x 7 "$(git rev-parse feat/x)"
   verdict "done" feat/x "pull request #7 is merged"
 }
 
 ask_when_commits_came_after_the_merge() {
-  worker; commit "$path"; pull merged feat/x 7 "$(git rev-parse feat/x)"; commit "$path"
+  topic; commit "$path"; pull merged feat/x 7 "$(git rev-parse feat/x)"; commit "$path"
   verdict ask feat/x "commits in no merged pull request"
 }
 
-ask_when_commits_are_in_no_pull_request() { worker; commit "$path"; verdict ask feat/x "commits in no merged pull request"; }
+ask_when_commits_are_in_no_pull_request() { topic; commit "$path"; verdict ask feat/x "commits in no merged pull request"; }
 
 only_this_repos_other_worktrees_are_listed() {
   worktree own/tree; workspace w1 "$path" own-tree
@@ -79,21 +79,21 @@ only_this_repos_other_worktrees_are_listed() {
 }
 
 coordinators_and_the_general_session_are_not_listed() {
-  not_workers idle
+  not_topics idle
   passes "$sweep"
   equals "$out" ""
   passes "$sweep" --remove ws-general
-  has "ws-general: not a worker worktree of this repo, left alone"
+  has "ws-general: not a topic's worktree of this repo, left alone"
 }
 
-a_worker_named_like_general_is_listed() {
+a_topic_named_like_general_is_listed() {
   worktree docs/foo-general; workspace w1 "$path" docs-foo-general
   passes "$sweep"
   has "docs-foo-general"
 }
 
 remove_takes_a_done_worktree_and_its_branches() {
-  worker; merged_by_hand
+  topic; merged_by_hand
   passes "$sweep" --remove w1
   has "w1 feat-x: removed, local branch deleted, remote branch deleted"
   [[ ! -e $path ]] || fail "$path is still there"
@@ -102,44 +102,44 @@ remove_takes_a_done_worktree_and_its_branches() {
 }
 
 remove_leaves_keep_and_ask_alone() {
-  worker working
+  topic working
   worktree feat/y; workspace w2 "$path" feat-y; commit "$path"
   passes "$sweep" --remove w1 w2 w9
-  has "w1 feat-x: keep (its worker is working), left alone"
+  has "w1 feat-x: keep (its lead or a worker is working), left alone"
   has "w2 feat-y: ask (commits in no merged pull request), left alone"
-  has "w9: not a worker worktree of this repo, left alone"
+  has "w9: not a topic's worktree of this repo, left alone"
   not_called "worktree remove"
   not_called "gh api"
 }
 
 remove_goes_on_after_one_it_leaves_alone() {
-  worker; merged_by_hand
+  topic; merged_by_hand
   passes "$sweep" --remove w9 w1
   has "w1 feat-x: removed"
 }
 
-# A worker that shows a test, a diff or an old turn's line about shells isn't busy.
+# A topic that shows a test, a diff or an old turn's line about shells isn't busy.
 text_about_shells_on_the_screen_is_no_background_job() {
-  worker; merged_by_hand
+  topic; merged_by_hand
   claude_screen w1 $'  ⎿  +  screen w1 "1 shell still running"\n· 2 shells · ↓ to manage\n✻ Worked for 26s · done 12:24 PM · 1 shell still running' \
     "⏵⏵ auto mode on (shift+tab to cycle) · PR #7"
   verdict "done" feat/x "all in main"
 }
 
 keep_one_with_the_job_below_an_empty_line() {
-  worker; merged_by_hand
+  topic; merged_by_hand
   claude_screen w1 "⏺ Reviewing." $'\n  ⏵⏵ auto mode on · 4 background tasks · /tasks to see subagents'
-  verdict keep feat/x "its worker has a background job running"
+  verdict keep feat/x "its lead or a worker has a background job running"
   passes "$sweep" --remove-done; not_called "worktree remove"
 }
 
 keep_one_whose_pane_cant_be_read() {
-  worker; merged_by_hand; mkdir "$FAKE/screen-w1"  # cat fails on it
-  verdict keep feat/x "its worker has a background job running"
+  topic; merged_by_hand; mkdir "$FAKE/screen-w1"  # cat fails on it
+  verdict keep feat/x "its lead or a worker has a background job running"
 }
 
 never_done_when_github_cant_say() {
-  worker; commit "$path"; pull merged feat/x 7 "$(git rev-parse feat/x)"; pull open feat/x 8
+  topic; commit "$path"; pull merged feat/x 7 "$(git rev-parse feat/x)"; pull open feat/x 8
   # gh answers the first question, about the repo, and then no more.
   mkdir "$T/bin"
   # shellcheck disable=SC2016  # for the script it writes, not this one
@@ -152,28 +152,28 @@ never_done_when_github_cant_say() {
 }
 
 remove_keeps_a_remote_branch_others_build_on() {
-  worker; merged_by_hand; pull open feat/y 8 "" feat/x
+  topic; merged_by_hand; pull open feat/y 8 "" feat/x
   passes "$sweep" --remove w1
   has "w1 feat-x: removed, local branch deleted, remote branch kept: pull request #8 is based on it"
   not_called "gh api"
 }
 
 remove_done_takes_only_the_done_ones() {
-  worker; merged_by_hand; agent w1 feat-x "done"
+  topic; merged_by_hand; agent w1 feat-x "done"
   worktree feat/y; workspace w2 "$path" feat-y; agent w2 feat-y idle; commit "$path"
   passes "$sweep" --remove-done
   equals "$out" "w1 feat-x: removed, local branch deleted, remote branch deleted"
 }
 
 # herdr gives a workspace with no agent the status unknown.
-remove_done_takes_one_whose_worker_is_gone() {
-  worker unknown; merged_by_hand
+remove_done_takes_one_whose_agent_is_gone() {
+  topic unknown; merged_by_hand
   passes "$sweep" --remove-done; has "w1 feat-x: removed"
 }
 
 # Each agent counts, whatever the workspace's own status was in the list.
 remove_done_leaves_any_agent_that_isnt_idle_or_done() {
-  worker; merged_by_hand
+  topic; merged_by_hand
   local status
   for status in working blocked unknown; do
     rm -f "$FAKE/agents"; agent w1 feat-x idle; agent w1 feat-x-docs "$status"
@@ -183,30 +183,30 @@ remove_done_leaves_any_agent_that_isnt_idle_or_done() {
 }
 
 # herdr's one status for the worktree may be old, or another tab's.
-remove_leaves_a_working_helper() {
-  worker; merged_by_hand; agent w1 feat-x idle; agent w1 feat-x-tests working
+remove_leaves_a_working_worker() {
+  topic; merged_by_hand; agent w1 feat-x idle; agent w1 feat-x-tests working
   passes "$sweep" --remove w1
   has "w1 feat-x: keep (an agent in it is working or blocked), left alone"
   not_called "worktree remove"
 }
 
 remove_done_leaves_one_on_hold() {
-  worker; merged_by_hand; git config branch.feat/x.coordHold true
+  topic; merged_by_hand; git config branch.feat/x.coordHold true
   passes "$sweep" --remove-done; equals "$out" ""
   not_called "worktree remove"
 }
 
 remove_done_goes_on_after_one_that_fails() {
   workspace w0 "$T/worktrees/deleted-by-hand" feat-w
-  worker; merged_by_hand
+  topic; merged_by_hand
   run "$sweep" --remove-done
   has "w1 feat-x: removed"
 }
 
 remove_needs_a_workspace() { exits 2 "$sweep" --remove; has "usage: sweep.sh"; }
 
-check keep_a_working_worker
-check keep_a_blocked_worker
+check keep_a_working_topic
+check keep_a_blocked_topic
 check keep_a_branch_on_hold
 check keep_a_background_job
 check text_about_shells_on_the_screen_is_no_background_job
@@ -221,7 +221,7 @@ check ask_when_commits_came_after_the_merge
 check ask_when_commits_are_in_no_pull_request
 check only_this_repos_other_worktrees_are_listed
 check coordinators_and_the_general_session_are_not_listed
-check a_worker_named_like_general_is_listed
+check a_topic_named_like_general_is_listed
 check remove_takes_a_done_worktree_and_its_branches
 check remove_leaves_keep_and_ask_alone
 check remove_goes_on_after_one_it_leaves_alone
@@ -230,9 +230,9 @@ check keep_one_whose_pane_cant_be_read
 check never_done_when_github_cant_say
 check remove_keeps_a_remote_branch_others_build_on
 check remove_done_takes_only_the_done_ones
-check remove_done_takes_one_whose_worker_is_gone
+check remove_done_takes_one_whose_agent_is_gone
 check remove_done_leaves_any_agent_that_isnt_idle_or_done
-check remove_leaves_a_working_helper
+check remove_leaves_a_working_worker
 check remove_done_leaves_one_on_hold
 check remove_done_goes_on_after_one_that_fails
 check remove_needs_a_workspace

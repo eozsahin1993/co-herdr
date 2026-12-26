@@ -1,81 +1,61 @@
 #!/usr/bin/env bash
-# Start the lead of one topic: a new herdr worktree on branch <type>/<slug> from
-# the latest default branch, the project's setup run in it, and a Claude worker
-# in its first tab, "lead", named <type>-<slug>. Then brief it with `herdr agent prompt`.
+# Open a worker: a Claude session of its own in a new tab of the lead's worktree,
+# for a part of the topic that can run beside the lead's own work. Then brief it
+# with `herdr agent prompt`, from worker-brief.md.
 #
-#   start-worker.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>]
+#   start-worker.sh <tab name> [--model <model>]
 #
-# Run it from inside the repo, from a herdr pane. Worktrees go to
-# ~/.herdr/worktrees/<repo>/<type>-<slug>. --setup runs in the new worktree
-# before the worker starts, and prints only if it fails, e.g. --setup 'npm ci' or
-# --setup 'python3 -m venv .venv && .venv/bin/pip install -r requirements.txt'.
-# --model is the Claude model for this worker, e.g. sonnet or opus. Without it,
-# the worker gets the project's `Worker model:`, or Claude Code's default.
+# Run it as a topic's lead, from its own pane. The tab gets that name, such as
+# exporter, tests or research, and the worker is <lead>-<tab name>. It counts toward
+# the project's `Workers:` limit, and gets its permission mode and worker model.
+# It sends no notifications and can't ask the user anything: it asks its lead.
+# It can't start workers.
+#
+# This was start-helper.sh, which still works, and start-worker.sh started a lead:
+# coordinators from before the change still call it with <type>/<slug>, which no tab
+# name can be, so that goes on to start-lead.sh. From inside a topic it's refused.
 set -euo pipefail
 
-usage() { echo "usage: start-worker.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>]" >&2; exit 2; }
+usage() { echo "usage: start-worker.sh <tab name> [--model <model>]" >&2; exit 2; }
 
 [[ $# -ge 1 ]] || usage
-branch=$1; shift
-base="" setup="" model=""
+skill=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=skills/kickoff/start-claude.sh
+source "$skill/start-claude.sh"
+workspace=${HERDR_WORKSPACE_ID:-}
+topics=$(topics)
+in_topic() { jq -e --arg ws "$workspace" 'index($ws) != null' <<<"$topics" >/dev/null; }
+
+if [[ $1 == */* ]] && ! in_topic; then exec "$skill/start-lead.sh" "$@"; fi
+tab_name=$1; shift
+given_model=""
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --base) base=${2:?}; shift 2 ;;
-    --setup) setup=${2:?}; shift 2 ;;
-    --model) model=${2:?}; shift 2 ;;
+    --model) given_model=${2:?}; shift 2 ;;
     *) usage ;;
   esac
 done
 
-# shellcheck source=skills/kickoff/worker.sh
-source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/worker.sh"
+[[ $tab_name =~ ^[a-z][a-z0-9-]{0,14}$ ]] || die "a tab name is one short word, such as tests or review: at most 15 of a-z, 0-9 and -"
+[[ $tab_name != coord && $tab_name != *-coord ]] || die "a name ending in -coord is a coordinator's: pick another tab name"
+in_topic || die "only the lead of a topic starts workers, in its own worktree"
 
-[[ $branch =~ ^[a-z]+/[a-z0-9][a-z0-9._-]*$ ]] || die "branch must look like <type>/<slug>, e.g. fix/login-timeout"
-name=${branch//\//-}
-[[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "$name is too long for a herdr name (32 characters at most) or has other characters"
-[[ $name != *-coord ]] || die "a name ending in -coord is a coordinator's, and $name would be taken for one: pick another slug"
+# A lead is named after its worktree's folder. herdr names stop at 32
+# characters, so a long one is cut to fit.
+lead=$(basename "$here")
+name="${lead:0:$((31 - ${#tab_name}))}-$tab_name"
 herdr agent get "$name" >/dev/null 2>&1 && die "a live herdr agent is already named $name"
+check_limit "$topics"
+choose_model "$given_model"
 
-# The herdr workspace of the main checkout, which new worktrees hang off. herdr
-# knows it from `worktree list` even before `workspace list` shows it as git.
-# If none is open, open one, without taking the focus.
-main_checkout=$(dirname "$common")
-workspace=$(herdr worktree list --cwd "$main_checkout" | jq -r '
-  [.result.worktrees[] | select(.is_linked_worktree == false) | .open_workspace_id // empty][0] // empty')
-if [[ -z $workspace ]]; then
-  workspace=$(herdr workspace create --cwd "$main_checkout" --label "$repo" --no-focus | jq -er '.result.workspace.workspace_id') \
-    || die "couldn't open a herdr workspace for the main checkout of $repo"
-fi
-
-# Not counting the worktree this runs from: the coordinator's own.
-check_limit "$(topics "$here")"
-choose_model "$model"
-
-git fetch --quiet origin
-if [[ -z $base ]]; then
-  base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
-  base=${base#origin/}
-fi
-path="$HOME/.herdr/worktrees/$repo/$name"
-[[ -e $path ]] && die "$path already exists"
-
-created=$(herdr worktree create --workspace "$workspace" --branch "$branch" --base "origin/$base" \
-  --path "$path" --label "$name" --no-focus)
+created=$(herdr tab create --workspace "$workspace" --cwd "$here" --label "$tab_name" --env HERDR_COORD_WORKER=1 --no-focus)
 pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herdr reply: $created"
-# After general and the coordinator in herdr's sidebar.
-"$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/order.sh" "$(jq -r '.result.workspace.workspace_id' <<<"$created")" || true
-# The lead's tab, beside those it opens for helpers and terminals.
-{ tab=$(jq -er '.result.tab.tab_id' <<<"$created") && herdr tab rename "$tab" lead >/dev/null; } \
-  || echo "start-worker: couldn't name the first tab lead" >&2
+tab=$(jq -r '.result.tab.tab_id' <<<"$created")
 
-if [[ -n $setup ]]; then
-  # An install can print thousands of lines: they go to a file, not to the chat.
-  log="$HOME/.claude/herdr-coord/state/$repo.$name.setup.log"
-  mkdir -p "$(dirname "$log")"
-  (cd "$path" && bash -c "$setup") >"$log" 2>&1 \
-    || { tail -n 15 "$log" >&2; die "the setup failed in $path; the worktree is there, without a worker. All it printed: $log"; }
-  rm -f "$log"
-fi
-
-start_claude "$name" "$pane"
-echo "worker $name: branch $branch from origin/$base, pane $pane, $path, permissions $mode, model $model_note"
+start_claude "$name" "$pane" '{
+  "preferredNotifChannel": "notifications_disabled",
+  "agentPushNotifEnabled": false,
+  "inputNeededNotifEnabled": false,
+  "permissions": {"deny": ["AskUserQuestion"]}}'
+echo "worker $name: tab $tab ($tab_name), pane $pane, permissions $mode, model $model_note"
+echo "when its work is in: herdr tab close $tab"

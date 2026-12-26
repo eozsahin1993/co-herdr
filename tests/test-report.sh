@@ -77,7 +77,7 @@ the_first_tabs_agent_leads_and_the_others_are_a_count() {
 }
 
 only_this_repos_topics_are_listed() {
-  not_workers blocked
+  not_topics blocked
   workspace w1 "$T/elsewhere" theirs idle "$T/code/other/.git"; in_tab w1 1 theirs blocked
   echo '{"workspace_id": "w2", "label": "plain"}' >>"$FAKE/workspaces"
   echo '{"workspace_id": "w1", "tab_id": "w1:t1", "number": 1}' >>"$FAKE/tabs"
@@ -192,7 +192,7 @@ github_out_of_reach_still_shows_the_topics() {
   has "gh can't read GitHub"; has feat-x
 }
 
-without_a_repository_its_workers_are_listed() {
+without_a_repository_its_agents_are_listed() {
   mkdir "$T/desk"; cd "$T/desk" || exit 1
   in_tab wD 1 desk-coord working; in_tab wD 2 trip-ideas blocked; in_tab wX 1 other working
   HERDR_WORKSPACE_ID=wD report 113 22 --no-repo
@@ -239,7 +239,7 @@ check a_long_name_is_cut_and_the_rest_stays
 check a_narrow_pane_is_cut_to_its_width
 check titles_cannot_send_escape_codes
 check github_out_of_reach_still_shows_the_topics
-check without_a_repository_its_workers_are_listed
+check without_a_repository_its_agents_are_listed
 check once_writes_nothing
 check minutes_are_kept_over_a_restart
 check it_gives_the_terminal_back

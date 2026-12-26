@@ -1,75 +1,80 @@
 #!/usr/bin/env bash
-# skills/watch/wait-worker.sh, and background-job.sh, which it shares
+# skills/watch/wait-agent.sh, and background-job.sh, which it shares
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-wait_worker="$root/skills/watch/wait-worker.sh"
+wait_agent="$root/skills/watch/wait-agent.sh"
 idle="⏵⏵ auto mode on (shift+tab to cycle)"
 
 settled_when_its_turn_is_over() {
   agent w1 feat-x idle; claude_screen w1 "⏺ Done." "$idle"
-  passes "$wait_worker" feat-x; equals "$out" "feat-x settled"
+  passes "$wait_agent" feat-x; equals "$out" "feat-x settled"
 }
 
-blocked_when_it_asks() { agent w1 feat-x blocked; passes "$wait_worker" feat-x; equals "$out" "feat-x blocked"; }
+blocked_when_it_asks() { agent w1 feat-x blocked; passes "$wait_agent" feat-x; equals "$out" "feat-x blocked"; }
 
 # Answered in its own pane: the wait doesn't say "blocked" again meanwhile.
 next_waits_until_a_blocked_one_goes_on() {
   agent w1 feat-x blocked; echo "done" >"$FAKE/next-status"
-  passes "$wait_worker" feat-x --next; equals "$out" "feat-x settled"
+  passes "$wait_agent" feat-x --next; equals "$out" "feat-x settled"
   called "herdr agent wait feat-x --until working --until idle --until done"
 }
 
 # answer.sh closes the question first, and only then sends the answer.
 next_gives_an_answer_time_to_arrive() {
   agent w1 feat-x blocked; echo idle >"$FAKE/next-status"
-  passes "$wait_worker" feat-x --next; equals "$out" "feat-x settled"
+  passes "$wait_agent" feat-x --next; equals "$out" "feat-x settled"
   called "herdr agent wait feat-x --until working --until blocked --timeout"
 }
 
-# A lead whose turn is over while it waits for a helper in the background.
-waits_for_a_lead_that_waits_for_a_helper() {
-  agent w1 feat-x idle; claude_screen w1 "⏺ The tests helper is at it." "⏵⏵ auto mode on · 1 shell · ↓ to manage"
-  exits 1 "$wait_worker" feat-x; lacks settled
+# A lead whose turn is over while it waits for a worker in the background.
+waits_for_a_lead_that_waits_for_a_worker() {
+  agent w1 feat-x idle; claude_screen w1 "⏺ The tests worker is at it." "⏵⏵ auto mode on · 1 shell · ↓ to manage"
+  exits 1 "$wait_agent" feat-x; lacks settled
 }
 
 next_waits_for_a_new_turn_of_an_idle_one() {
   agent w1 feat-x idle; echo blocked >"$FAKE/next-status"
-  passes "$wait_worker" feat-x --next; equals "$out" "feat-x blocked"
+  passes "$wait_agent" feat-x --next; equals "$out" "feat-x blocked"
   called "herdr agent wait feat-x --until working --until blocked"
 }
 
 wrong_calls_print_the_usage() {
-  exits 2 "$wait_worker"; exits 2 "$wait_worker" --next; exits 2 "$wait_worker" feat-x --nonsense
-  has "usage: wait-worker.sh"
+  exits 2 "$wait_agent"; exits 2 "$wait_agent" --next; exits 2 "$wait_agent" feat-x --nonsense
+  has "usage: wait-agent.sh"
 }
 
-# with_commit <command>: waits with --commit, while the worker runs that in its turn.
+# with_commit <command>: waits with --commit, while the agent runs that in its turn.
 with_commit() {
   worktree feat/x; cd "$path" || exit 1; agent w1 feat-x idle
   # The wait looks at the commit first, then waits for the turn: do the work there.
   mkdir "$T/bin"
   printf '#!/usr/bin/env bash\n[[ $* != *--timeout* ]] || { %s; }\nexec "%s/tests/fakes/herdr" "$@"\n' "$1" "$root" >"$T/bin/herdr"
   chmod +x "$T/bin/herdr"
-  PATH="$T/bin:$PATH" passes "$wait_worker" feat-x --commit
+  PATH="$T/bin:$PATH" passes "$wait_agent" feat-x --commit
 }
 commit_lists_the_new_commits() { with_commit 'git commit -q --allow-empty -m "the fix"'; has "feat-x done"; has "the fix"; }
 
 # It may have ended its turn with a question: that must not go unheard.
 commit_returns_for_a_turn_without_one() { with_commit :; equals "$out" "feat-x settled, without a new commit and a clean tree"; }
 
-# The fake says the worker is gone when asked to wait for its next turn.
+# The fake says the agent is gone when asked to wait for its next turn.
 waits_out_a_background_job() {
   agent w1 feat-x idle; claude_screen w1 "" "⏵⏵ auto mode on · 1 shell · ↓ to manage"
-  exits 1 "$wait_worker" feat-x; equals "$out" "feat-x gone"
+  exits 1 "$wait_agent" feat-x; equals "$out" "feat-x gone"
 }
 
 text_about_shells_on_the_screen_is_no_background_job() {
   agent w1 feat-x idle; claude_screen w1 "✻ Worked for 26s · done 12:24 PM · 1 shell still running" "$idle"
-  passes "$wait_worker" feat-x; equals "$out" "feat-x settled"
+  passes "$wait_agent" feat-x; equals "$out" "feat-x settled"
 }
 
-no_such_worker_is_an_error() { exits 1 "$wait_worker" feat-x; has "no live agent named feat-x"; }
+its_old_name_still_works() {
+  agent w1 feat-x blocked
+  passes "$root/skills/watch/wait-worker.sh" feat-x; equals "$out" "feat-x blocked"
+}
+
+no_such_agent_is_an_error() { exits 1 "$wait_agent" feat-x; has "no live agent named feat-x"; }
 
 # job <footer>: whether the shared check sees a job in that footer.
 job() { claude_screen w1 "⏺ 1 shell still running" "$1"; shown; }
@@ -93,7 +98,7 @@ in_doubt_the_whole_screen_counts() {
   shown || fail "no job seen with nothing below the input box"
   screen w1 "⏵⏵ auto mode on · 1 shell · ↓ to manage"
   shown || fail "no job seen on a screen without an input box"
-  screen w1 "app % "  # the worker is gone
+  screen w1 "app % "  # the agent is gone
   ! shown || fail "a job seen in a plain shell"
 }
 
@@ -101,14 +106,15 @@ check settled_when_its_turn_is_over
 check blocked_when_it_asks
 check next_waits_until_a_blocked_one_goes_on
 check next_gives_an_answer_time_to_arrive
-check waits_for_a_lead_that_waits_for_a_helper
+check waits_for_a_lead_that_waits_for_a_worker
 check next_waits_for_a_new_turn_of_an_idle_one
 check wrong_calls_print_the_usage
 check commit_lists_the_new_commits
 check commit_returns_for_a_turn_without_one
 check waits_out_a_background_job
 check text_about_shells_on_the_screen_is_no_background_job
-check no_such_worker_is_an_error
+check its_old_name_still_works
+check no_such_agent_is_an_error
 check every_kind_of_footer
 check in_doubt_the_whole_screen_counts
 finish

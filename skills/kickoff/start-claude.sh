@@ -1,13 +1,14 @@
 # shellcheck shell=bash
-# Sourced by start-worker.sh, which starts a topic's lead, and start-helper.sh,
-# which starts a lead's helper: the project, its limit on workers at once, and
+# Sourced by start-lead.sh, which starts a topic's lead, and start-worker.sh,
+# which starts a lead's worker: the project, its limit on both at once, and
 # how Claude is started. Sets $common, $repo and $here.
 
 die() { echo "$(basename "$0" .sh): $*" >&2; exit 1; }
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
-# start-helper.sh sets this in the tab of each helper it opens.
-[[ -z ${HERDR_COORD_HELPER:-} ]] || die "you are a helper, and only a lead starts helpers: say in your report what else is needed"
+# start-worker.sh sets this in the tab of each worker it opens. HERDR_COORD_HELPER
+# is its old name, still set in tabs opened before the change.
+[[ -z ${HERDR_COORD_WORKER:-${HERDR_COORD_HELPER:-}} ]] || die "you are a worker, and only a lead starts workers: say in your report what else is needed"
 
 # Compacting early is for the coordinator that runs this, not for whom it starts.
 unset CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS CLAUDE_CODE_AUTO_COMPACT_WINDOW
@@ -33,8 +34,8 @@ topics() {
       and .worktree.checkout_path != $but and ((.label // "") | (endswith("-coord") or . == "coordinator" or . == "general") | not)) | .workspace_id]'
 }
 
-# check_limit <topics>: ends here if the project's limit on workers at once
-# (Workers: <n>; none by default) is reached. Leads and helpers both count,
+# check_limit <topics>: ends here if the project's limit on leads and workers
+# at once (Workers: <n>; none by default) is reached. Both count,
 # while they are working or blocked: those hold a task.
 check_limit() {
   local max busy
@@ -42,7 +43,7 @@ check_limit() {
   [[ $max =~ ^[0-9]+$ && $max -gt 0 ]] || return 0
   busy=$(herdr agent list | jq --argjson ours "$1" '
     [.result.agents[] | select((.workspace_id as $w | $ours | index($w)) and (.agent_status == "working" or .agent_status == "blocked"))] | length')
-  (( busy < max )) || die "$busy workers are already busy, and the project allows $max at once (Workers: $max). Start this one when one finishes, or raise it with coord-settings"
+  (( busy < max )) || die "$busy leads and workers are already busy, and the project allows $max at once (Workers: $max). Start this one when one finishes, or raise it with coord-settings"
 }
 
 # choose_model <model>: sets $model to that, else to the project's `Worker model:`,
@@ -56,7 +57,7 @@ choose_model() {
   if [[ $model == auto ]]; then
     model="" model_note="default (Worker model is auto, and no --model was given)"
   fi
-  [[ -z $model || $model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "the worker's model must be one word, such as sonnet or opus, not: $model"
+  [[ -z $model || $model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "the model must be one word, such as sonnet or opus, not: $model"
 }
 
 # start_claude <name> <pane> [<settings JSON>...]: starts Claude there, on $model
@@ -70,7 +71,7 @@ start_claude() {
   mode=${mode:-auto}
   local args=(--permission-mode "$mode")
   [[ -z $model ]] || args+=(--model "$model")
-  if [[ -x $status_line_sh ]]; then  # a lead's new worktree is $path, and a helper shares its lead's
+  if [[ -x $status_line_sh ]]; then  # a lead's new worktree is $path, and a worker shares its lead's
     status_line=$("$status_line_sh" --settings "${path:-$here}") || status_line=""
   fi
   settings=$(printf '%s\n' "$status_line" "$@" | jq -cs 'reduce .[] as $more ({}; . * $more)')
