@@ -8,14 +8,26 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage() { echo "usage: coordinator [--no-repo] <name> [dir]" >&2; exit 2; }
+usage() { echo "usage: coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked]" >&2; exit 2; }
 die() { echo "coordinator: $*" >&2; exit 1; }
 
-no_repo=false
-if [[ ${1:-} == --no-repo ]]; then no_repo=true; shift; fi
-[[ $# -ge 1 && $# -le 2 ]] || usage
-name=$1
-dir=${2:-$PWD}
+no_repo=false review="" merge="" prs="" args=()
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --no-repo) no_repo=true; shift ;;
+    --review) review=${2:-}; shift 2 || usage ;;
+    --merge) merge=${2:-}; shift 2 || usage ;;
+    --prs) prs=${2:-}; shift 2 || usage ;;
+    -*) usage ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+[[ ${#args[@]} -ge 1 && ${#args[@]} -le 2 ]] || usage
+name=${args[0]}
+dir=${args[1]:-$PWD}
+[[ -z $review || $review =~ ^(none|skim|thorough)$ ]] || die "--review is none, skim or thorough"
+[[ -z $merge || $merge =~ ^(you|me)$ ]] || die "--merge is you (you merge) or me (the coordinator merges)"
+[[ -z $prs || $prs =~ ^(single|stacked)$ ]] || die "--prs is single (one per task) or stacked (small ones, each on the last)"
 prompt_file="$HOME/.claude/coordinator/prompt.md"
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
@@ -41,6 +53,21 @@ else
   where="branch $name from $base, $(jq -r '.result.workspace.worktree.checkout_path' <<<"$created")"
 fi
 pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herdr reply: $created"
+
+# The project's settings, which the role reads at each start. --review,
+# --merge and --prs set a line each; the rest of the file is kept as it is.
+if $no_repo; then project=$(basename "$(cd "$dir" && pwd)")
+else project=$(basename "$(dirname "$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir)")"); fi
+# One script writes the settings: the coord-settings skill's.
+settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
+[[ -x $settings_sh ]] || settings_sh="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/../skills/coord-settings/settings.sh"
+if [[ -n $review$merge$prs ]]; then
+  [[ -x $settings_sh ]] || die "can't find the coord-settings skill to write --review, --merge or --prs; run install.sh"
+  [[ -n $review ]] && "$settings_sh" --project "$project" set Review "$review" >/dev/null
+  [[ -n $merge ]] && "$settings_sh" --project "$project" set Merge "$merge" >/dev/null
+  [[ -n $prs ]] && "$settings_sh" --project "$project" set PRs "$prs" >/dev/null
+fi
+settings="$HOME/.claude/coordinator/projects/$project.md"
 workspace=$(jq -r '.result.workspace.workspace_id' <<<"$created")
 
 herdr agent start "$name" --kind claude --pane "$pane" --timeout 60000 -- \
@@ -48,3 +75,4 @@ herdr agent start "$name" --kind claude --pane "$pane" --timeout 60000 -- \
   || die "Claude didn't come up ready in pane $pane (a trust or approval prompt?); check it with: herdr agent read $name"
 
 echo "coordinator $name: workspace $workspace, pane $pane, $where"
+[[ -e $settings ]] && echo "settings: $settings"
