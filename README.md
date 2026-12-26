@@ -79,6 +79,7 @@ coordinator api ~/code/api --review thorough --merge me
 coordinator work ~/code/app --review none --merge you --prs stacked
 coordinator --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
 coordinator layout                  # in a coordinator's workspace: opens closed dashboard panes again
+coordinator resume                  # after a restart of herdr: brings every coordinator back
 ```
 
 `init` gives a project two phone sessions, like a chat app's default
@@ -177,10 +178,32 @@ of your own, and any pane that runs something else, stay as they are. If you mov
 things so that a missing pane has no clear place, it says so and opens none. The
 coordinator runs it too, at each start, restart and compaction.
 
-After a restart of its server, herdr brings the coordinator's conversation back
-without its role, its status line and Remote Control, as it doesn't keep the
-options Claude was started with. For those, remove the coordinator's worktree and
-branch, and start a new one with `coordinator`.
+### After a restart
+
+When herdr's server restarts, as with a reboot, herdr opens the workspaces again and
+continues each Claude conversation, but without the options Claude was started with. A
+coordinator then has no status line, loses its role at the next compaction, and may be
+missing from your phone. Run this from any herdr pane:
+
+```bash
+coordinator resume                  # every coordinator and general session that needs it
+coordinator resume website          # just this project's, or the one of that name
+```
+
+Each comes back in its pane with its conversation, its name on the phone, its role and
+the project's settings, and a coordinator with its dashboard too. It says what it did
+with each:
+- **Already complete**: left alone.
+- **Continued by herdr**: that Claude is ended first, only if it's idle, and any
+  background job it has ends with it. One that is working, or waits for an answer, is
+  left alone: run it again later.
+- **No Claude in the pane**, for example with herdr's `resume_agents_on_restore` off: the
+  latest conversation of that name in that folder is continued.
+- **No conversation found**: nothing is started, unless you ask for a new one with
+  `coordinator resume <name> --fresh`.
+
+Claude Code may ask how to continue a long, old conversation. Answer it in the pane.
+Leads and helpers aren't covered: herdr continues them, without their status line.
 
 After an update from a version without the dashboard, run `install.sh` once more.
 
@@ -308,6 +331,7 @@ so every machine gets it. Rules for your whole team belong in the repo's
 
 ```
 bin/coordinator          starts a coordinator: Remote Control, the role, its own worktree
+bin/resume.sh            brings coordinators back after a restart of herdr
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 dashboard/               the panes beside a coordinator, and the status line that saves the limits
 skills/kickoff/          start and brief a lead or a helper
