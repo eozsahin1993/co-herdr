@@ -1,6 +1,6 @@
 ---
 name: kickoff
-description: Start a herdr worker on one task: its own worktree and branch, the project's setup, a Claude worker in it, and a complete brief. Use as a coordinator whenever work should be handed to a worker.
+description: "Start a herdr worker on one task: its own worktree and branch, the project's setup, a Claude worker in it, and a complete brief. Use as a coordinator whenever work should be handed to a worker."
 ---
 
 # Kickoff

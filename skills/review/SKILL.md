@@ -1,6 +1,6 @@
 ---
 name: review
-description: Get a fresh, unanchored skim of a worker's diff before it is pushed or merged, from a reviewer subagent that reports only major problems. Use as a coordinator on every branch a worker says is done.
+description: "Get a fresh, unanchored skim of a worker's diff before it is pushed or merged, from a reviewer subagent that reports only major problems. Use as a coordinator on every branch a worker says is done."
 ---
 
 # Review
