@@ -1,6 +1,6 @@
 ---
 name: watch
-description: Wait for a herdr worker to finish its turn, or for a branch's CI run to finish, in the background and without polling. Use as a coordinator after briefing a worker or pushing a branch.
+description: "Wait for a herdr worker to finish its turn, or for a branch's CI run to finish, in the background and without polling. Use as a coordinator after briefing a worker or pushing a branch."
 ---
 
 # Watch

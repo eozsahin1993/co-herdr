@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: Remove the herdr worker worktrees of a repo once nothing is open in them, so they don't pile up. Use as a coordinator after each merge, when a worker finishes, at start, after a restart or compaction, and when reporting to the user.
+description: "Remove the herdr worker worktrees of a repo once nothing is open in them, so they don't pile up. Use as a coordinator after each merge, when a worker finishes, at start, after a restart or compaction, and when reporting to the user."
 ---
 
 # Cleanup
