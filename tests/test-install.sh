@@ -153,7 +153,8 @@ between_the_pull_and_the_install_the_old_folder_counts() {
   has_line "$old/projects/app.md" "- Review: none"
   # shellcheck disable=SC2088  # it prints a ~, for the shell Claude Code runs it in
   equals "$("$old/dashboard/status-line.sh" --settings "$T" | jq -r .statusLine.command)" "~/.claude/herdr-coord/dashboard/status-line.sh"
-  passes bash -c '"$1" <<<"{\"rate_limits\": {\"five_hour\": {\"used_percentage\": 5, \"resets_at\": 9999999999}}}"' _ "$old/dashboard/status-line.sh"
+  local limits='{"rate_limits": {"five_hour": {"used_percentage": 5, "resets_at": 9999999999}}}'
+  "$old/dashboard/status-line.sh" <<<"$limits" || fail "the status line failed"
   grep -q 9999999999 "$old/state/limits.json" || fail "the limits went elsewhere"
   passes "$HOME/.local/bin/coordinator" usage --once
   has "5%"
