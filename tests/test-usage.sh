@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# dashboard/pane.sh usage, and what pane.sh checks first
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+# shellcheck source=tests/screen.sh
+source "$(dirname "$0")/screen.sh"
+
+# usage <columns> <rows> [<flag>]: one frame, without colors.
+usage() { COLUMNS=$1 LINES=$2 passes "$pane" usage --once ${3:+"$3"}; }
+
+# limits <minutes since> <rate_limits>
+limits() {
+  mkdir -p "$HOME/.claude/herdr-coord/state"
+  jq -nc --argjson ago "$1" --argjson limits "$2" '{at: (now - $ago * 60), rate_limits: $limits}' >"$HOME/.claude/herdr-coord/state/limits.json"
+}
+in_minutes() { echo $(( $(/bin/date +%s) + $1 * 60 + 30 )); }
+
+both_limits_show_with_their_age_and_reset() {
+  limits 4 "{\"five_hour\":{\"used_percentage\":42.4,\"resets_at\":$(in_minutes 130)},\"seven_day\":{\"used_percentage\":91,\"resets_at\":$(in_minutes 3000)}}"
+  usage 113 22
+  in_order "updated 4m ago" "5 hours" "42%" "resets in 2h 10m" week "91%" "resets in 2d 2h"
+}
+
+an_absent_limit_is_said_not_shown_as_zero() {
+  limits 1 "{\"seven_day\":{\"used_percentage\":13,\"resets_at\":$(in_minutes 60)}}"
+  usage 113 22
+  in_order "5 hours" "not reported by Claude Code" week "13%"
+  lacks " 0%"
+}
+
+a_limit_past_its_reset_has_no_number() {
+  limits 90 "{\"five_hour\":{\"used_percentage\":80,\"resets_at\":$(in_minutes -30)}}"
+  usage 113 22
+  in_order "updated 1h 30m ago" "5 hours" "ago, and no new number since"
+  lacks "80%"; lacks " 0%"
+}
+
+without_any_numbers_it_says_when_they_come() {
+  usage 113 22
+  has "waiting for the first numbers"; has "An API key has no plan limits"; has "none yet"
+  lacks "%"
+}
+
+# logs <folder a session runs in> [<session>]: its log. The path is in $log.
+logs() {
+  log="$HOME/.claude/projects/$(sed 's/[^a-zA-Z0-9]/-/g' <<<"$1")/${2:-s1}.jsonl"
+  mkdir -p "$(dirname "$log")"
+  jq -nc --arg cwd "$1" '{type: "user", cwd: $cwd, message: {content: "a secret plan"}}' >>"$log"
+}
+# reply <message id> <read again> <input> <cache written> <output> [<time>]: a line in $log.
+reply() {
+  jq -nc --arg id "$1" --argjson r "$2" --argjson i "$3" --argjson c "$4" --argjson o "$5" --arg at "${6:-$(/bin/date -u +%Y-%m-%dT%H:%M:%S.000Z)}" \
+    '{type: "assistant", timestamp: $at, message: {id: $id, content: "a secret plan", usage:
+      {cache_read_input_tokens: $r, input_tokens: $i, cache_creation_input_tokens: $c, output_tokens: $o}}}' >>"$log"
+}
+trees() { echo "$HOME/.herdr/worktrees/$1"; }
+# tokens <topic> <count>
+tokens() { [[ $(row "$1") == *" $2" ]] || fail "expected $1 at $2" "output: $out"; }
+
+todays_tokens_are_counted_per_topic() {
+  logs "$(trees app)/feat-x"
+  reply m1 1000000 10 20000 5000
+  reply m2 2000000 10 0 4980
+  logs "$(trees app)/fix-y"
+  reply m3 0 400 0 100
+  usage 113 22
+  tokens feat-x 3.0M; tokens fix-y 500
+  in_order feat-x fix-y
+  lacks secret
+}
+
+a_message_logged_in_parts_counts_once() {
+  logs "$(trees app)/feat-x"
+  reply m1 0 1000 0 10; reply m1 0 1000 0 500; reply m1 0 1000 0 2000
+  logs "$(trees app)/feat-x" resumed
+  reply m1 0 1000 0 2000
+  usage 113 22
+  tokens feat-x 3k
+}
+
+subagents_count_for_their_topic() {
+  logs "$(trees app)/feat-x"
+  reply m1 0 1000 0 0
+  mkdir -p "${log%.jsonl}/subagents"
+  log="${log%.jsonl}/subagents/agent-1.jsonl"
+  reply m2 0 4000 0 0
+  usage 113 22
+  tokens feat-x 5k
+}
+
+other_days_and_broken_lines_do_not_count() {
+  logs "$(trees app)/feat-x"
+  reply m1 0 9000 0 0 2020-01-01T00:00:00.000Z
+  { echo '{"type": "assistant", "usage"'; echo '["usage"]'; echo '{"type":"assistant","message":{"usage":null}}'; } >>"$log"
+  reply m2 0 1000 0 0
+  printf '{"type":"assistant","usage' >>"$log"
+  usage 113 22
+  tokens feat-x 1k
+}
+
+a_project_named_app_does_not_count_app_two() {
+  logs "$(trees app)/feat-x"; reply m1 0 1000 0 0
+  logs "$(trees app-two)/feat-x"; reply m2 0 2000 0 0
+  # Claude Code gives these two one log folder: only the logs tell them apart.
+  logs "$(trees app-two)/x" theirs; reply m3 0 4000 0 0
+  logs "$(trees app)/two-x" ours; reply m4 0 8000 0 0
+  logs "$repo"; reply m5 0 16000 0 0
+  usage 113 22
+  tokens feat-x 1k; tokens two-x 8k
+  equals "$(grep -cE ' [0-9.]+[kM]$' <<<"$out")" 2
+}
+
+without_a_repository_the_folder_itself_counts() {
+  mkdir "$T/desk" "$T/desk-two"; cd "$T/desk" || exit 1
+  logs "$T/desk"; reply m1 0 1000 0 0
+  logs "$T/desk-two"; reply m2 0 2000 0 0
+  logs "$T/desk/two"; reply m3 0 4000 0 0
+  usage 113 22 --no-repo
+  tokens desk 1k
+  equals "$(grep -cE ' [0-9.]+[kM]$' <<<"$out")" 1
+}
+
+only_what_was_added_is_read() {
+  logs "$(trees app)/feat-x"; reply m1 0 1000 0 0
+  passes python3 -I - "$root/dashboard/dashboard.py" "$(trees app)" "$log" <<'PY'
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location('dashboard', sys.argv[1])
+sys.dont_write_bytecode = True
+d = importlib.util.module_from_spec(spec); spec.loader.exec_module(d)
+tokens, log = d.Tokens(sys.argv[2], True), sys.argv[3]
+tokens.look()
+line = open(log, encoding='utf-8').read().splitlines()[-1].replace('m1', 'm2') + '\n'
+parsed, real = [], json.loads
+d.json.loads = lambda text: parsed.append(text) or real(text)
+def add(text):
+    with open(log, 'a', encoding='utf-8') as f: f.write(text)
+    tokens.look()
+add(line[:40]); add(line[40:]); tokens.look()
+print(len(parsed), tokens.totals[0][2])
+PY
+  equals "$out" "1 2000"
+}
+
+a_small_pane_keeps_the_limits_and_adds_up_the_rest() {
+  local n
+  limits 1 "{\"five_hour\":{\"used_percentage\":42,\"resets_at\":$(in_minutes 130)},\"seven_day\":{\"used_percentage\":91,\"resets_at\":$(in_minutes 3000)}}"
+  for n in 1 2 3 4 5 6 7 8 9; do logs "$(trees app)/feat-t$n"; reply "m$n" 0 "${n}000" 0 0; done
+  usage 100 13
+  in_order "42%" "91%" "tokens today" feat-t9 feat-t8 feat-t7 feat-t6 "5 others" "15k" active
+  equals "$(wc -l <<<"$out" | tr -d ' ')" 12
+  usage 100 7
+  in_order "42%" "91%" "tokens today 45k"
+  usage 100 4
+  in_order "42%" "91%"
+}
+
+it_gives_the_terminal_back() {
+  passes live usage
+  [[ $out == $'\033[?1049h\033[?25l'* ]] || fail "it didn't take the screen"
+  [[ $out == *$'\033[?25h\033[?1049l' ]] || fail "it didn't give the screen back"
+}
+
+a_missing_python_is_named() {
+  mkdir "$T/bin"
+  printf '#!/bin/sh\nexit 1\n' >"$T/bin/python3"; chmod +x "$T/bin/python3"
+  PATH="$T/bin:$PATH" exits 1 "$pane" usage
+  has "The usage pane can't run without: python3"
+}
+
+wrong_calls_print_the_usage() {
+  exits 2 "$pane"
+  exits 2 "$pane" graph
+  exits 1 "$pane" report --nonsense
+  has "usage: dashboard.py"
+}
+
+check both_limits_show_with_their_age_and_reset
+check an_absent_limit_is_said_not_shown_as_zero
+check a_limit_past_its_reset_has_no_number
+check without_any_numbers_it_says_when_they_come
+check todays_tokens_are_counted_per_topic
+check a_message_logged_in_parts_counts_once
+check subagents_count_for_their_topic
+check other_days_and_broken_lines_do_not_count
+check a_project_named_app_does_not_count_app_two
+check without_a_repository_the_folder_itself_counts
+check only_what_was_added_is_read
+check a_small_pane_keeps_the_limits_and_adds_up_the_rest
+check it_gives_the_terminal_back
+check a_missing_python_is_named
+check wrong_calls_print_the_usage
+finish

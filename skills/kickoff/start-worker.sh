@@ -98,9 +98,12 @@ claude_args=(--permission-mode "$mode")
 [[ -z $model ]] || claude_args+=(--model "$model")
 # A status line that saves the plan limits for the coordinator's usage pane.
 status_line_sh="$HOME/.claude/herdr-coord/dashboard/status-line.sh"
+claude_settings='{}'
 if [[ -x $status_line_sh ]] && status_line=$("$status_line_sh" --settings "$path"); then
-  claude_args+=(--settings "$status_line")
+  claude_settings=$(jq -c --argjson more "$status_line" '. + $more' <<<"$claude_settings")
 fi
+# One --settings for all of them. Anything else a worker needs goes into the same object.
+[[ $claude_settings == '{}' ]] || claude_args+=(--settings "$claude_settings")
 
 herdr agent start "$name" --kind claude --pane "$pane" -- "${claude_args[@]}" >/dev/null \
   || die "Claude didn't come up ready in pane $pane (a trust prompt?); check it with: herdr agent read $name"
