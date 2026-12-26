@@ -130,6 +130,7 @@ never_done_when_github_cant_say() {
   worker; commit "$path"; pull merged feat/x 7 "$(git rev-parse feat/x)"; pull open feat/x 8
   # gh answers the first question, about the repo, and then no more.
   mkdir "$T/bin"
+  # shellcheck disable=SC2016  # for the script it writes, not this one
   printf '#!/bin/sh\n[ "$1" = repo ] || exit 4\nexec "%s/tests/fakes/gh" "$@"\n' "$root" >"$T/bin/gh"
   chmod +x "$T/bin/gh"; PATH="$T/bin:$PATH"
   passes "$sweep"; has "can't tell what's open in it"

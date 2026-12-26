@@ -26,11 +26,11 @@ while IFS=$'\t' read -r ws path; do
   [[ -n $ws ]] || continue
   while IFS=$'\t' read -r aws pane name status; do
     [[ $aws == "$ws" ]] || continue
-    todo=read
+    todo="read"
     case $status in
-      working) todo=wait ;;
+      working) todo="wait" ;;
       blocked) ;;
-      *) if herdr pane read "$pane" --source visible 2>/dev/null | shows_background_job; then todo=wait; fi ;;
+      *) if herdr pane read "$pane" --source visible 2>/dev/null | shows_background_job; then todo="wait"; fi ;;
     esac
     branch=$(git -C "$path" branch --show-current 2>/dev/null || true)
     pr=""
