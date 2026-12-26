@@ -23,7 +23,7 @@ source "$(cd "$(dirname "$0")" && pwd)/workspace.sh"
 
 only=""
 if [[ ${1:-} == --only ]]; then
-  [[ $# -eq 2 && $2 =~ ^(terminal|report|usage)$ ]] || usage
+  if [[ $# -ne 2 ]] || ! is_beside_it "$2"; then usage; fi
   only=$2; shift 2
 fi
 no_repo=false
@@ -49,7 +49,7 @@ fi
 trap 'rmdir "$lock" 2>/dev/null || true' EXIT
 
 panes=$(herdr pane list --workspace "$ws" | jq -ec .result.panes) || die "herdr didn't list the panes"
-twice=$(jq -r '[.[].label | select(. == "terminal" or . == "report" or . == "usage")] | group_by(.) | map(select(length > 1)[0]) | join(" and ")' <<<"$panes")
+twice=$(jq -r --arg ours "$beside_it" '[.[].label | select(IN($ours | splits(" ")))] | group_by(.) | map(select(length > 1)[0]) | join(" and ")' <<<"$panes")
 [[ -z $twice ]] || { say "more than one pane is named $twice, so nothing was changed: rename or close one"; exit 0; }
 id_of() { jq -r --arg name "$1" '.[] | select(.label == $name) | .pane_id' <<<"$panes"; }
 terminal=$(id_of terminal) report=$(id_of report) usage=$(id_of usage)

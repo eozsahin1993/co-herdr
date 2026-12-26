@@ -274,6 +274,17 @@ wrong_calls_are_refused() {
   has "in a terminal inside herdr"
 }
 
+no_dashboard_pane_is_taken_for_claudes() {
+  plain
+  jq -c 'del(.agent, .agent_session, .pid, .argv)' "$FAKE/panes" >"$T/panes"; mv "$T/panes" "$FAKE/panes"
+  local name
+  # shellcheck source=dashboard/workspace.sh
+  source "$root/dashboard/workspace.sh"
+  for name in $beside_it; do pane "at-$name" w1 "$path" "" "$name"; done
+  resume
+  called "agent start web-coord --kind claude --pane p1 "
+}
+
 check a_plain_one_is_ended_and_continued
 check its_options_are_those_of_a_new_start
 check a_complete_one_is_left_alone
@@ -292,4 +303,5 @@ check another_folder_ends_nothing
 check from_its_own_pane_it_ends_nothing
 check topics_are_not_looked_at
 check wrong_calls_are_refused
+check no_dashboard_pane_is_taken_for_claudes
 finish

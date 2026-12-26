@@ -228,7 +228,8 @@ coordinator runs it too, at each start and compaction.
 ### The report anywhere
 
 The report and the usage are commands of their own, and the dashboard's panes run the same
-ones. In a terminal, in any folder of the project, they show it live until Ctrl-C:
+ones. In a terminal, in any folder of the project, or anywhere without a repository in its
+coordinator's workspace, they show it live until Ctrl-C:
 
 ```bash
 coordinator report

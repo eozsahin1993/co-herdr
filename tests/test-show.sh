@@ -163,11 +163,40 @@ in_any_terminal_it_runs_live() {
   equals "$(changes)" ""
 }
 
+in_a_folder_without_a_repository_the_workspaces_coordinator_counts() {
+  in_a_worktree; topic w2 feat/a working
+  mkdir "$T/plain"; cd "$T/plain" || exit 1
+  COLUMNS=113 LINES=30 passes "$coordinator" report --once
+  in_order "app " "1 open" "work    PR" feat-a WORKING
+  # Another project's folder is about that project.
+  git init -q "$T/code/other"; cd "$T/code/other" || exit 1
+  COLUMNS=113 LINES=30 passes "$coordinator" report --once
+  in_order "other " "0 open"
+  lacks feat-a
+}
+
+without_one_either_its_own_folder_counts() {
+  mkdir "$T/desk" "$T/plain"; in_place "$T/desk"
+  agent w1 trip-ideas blocked
+  cd "$T/plain" || exit 1
+  COLUMNS=113 LINES=30 passes "$coordinator" report --once
+  in_order "desk " "1 open" trip-ideas
+}
+
+coordinator_terminal_says_what_to_type() {
+  in_a_worktree
+  exits 1 "$coordinator" terminal
+  has "in a terminal: coordinator layout terminal"
+  exits 1 "$coordinator" terminal "$repo"
+  equals "$(changes)" ""
+  not_called " create "
+}
+
 every_ready_made_pane_can_be_asked_for() {
   local name
   # shellcheck source=dashboard/workspace.sh
   source "$root/dashboard/workspace.sh"
-  for name in $tiles terminal; do
+  for name in $beside_it; do
     grep -qF "start.sh\" $name)" "$root/skills/coord/SKILL.md" || fail "the skill may not run $name"
   done
 }
@@ -182,5 +211,8 @@ check in_another_session_there_is_only_the_list
 check without_a_repository_it_lists_the_agents_beside_it
 check a_folder_whose_git_is_a_backup_counts_as_none
 check in_any_terminal_it_runs_live
+check in_a_folder_without_a_repository_the_workspaces_coordinator_counts
+check without_one_either_its_own_folder_counts
+check coordinator_terminal_says_what_to_type
 check every_ready_made_pane_can_be_asked_for
 finish

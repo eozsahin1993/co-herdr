@@ -5,6 +5,8 @@
 #   show.sh report|usage [--no-repo] [--once]
 #   show.sh report|usage --chat
 #
+# It's about the project of the folder it runs in or, in a folder without a repository, that of
+# the coordinator whose workspace this is.
 # --no-repo is for a coordinator without a code repository. Without it, this looks by itself.
 # --chat is for a Claude session, and what /coord report runs: it opens the pane again if it
 # was closed, and prints what it shows as a short list, as panes can't be seen on the phone.
@@ -35,14 +37,16 @@ if [[ $flags != *" --no-repo "* ]]; then
     fi
     echo
   fi
-  if ! git rev-parse --git-common-dir >/dev/null 2>&1; then
-    # Without a repository, the report is about the agents beside the coordinator.
-    if [[ $screen == report ]] && ! $ours; then
+  in_repo() { git rev-parse --git-common-dir >/dev/null 2>&1; }
+  if $ours && ! in_repo; then cd "$dir"; fi
+  if $ours && $no_repo && [[ $(pwd -P)/ == "$dir"/* ]]; then
+    # The report is about the agents beside it, also if its git is something else, like a notes vault's backup.
+    set -- "$@" --no-repo
+  elif ! in_repo; then
+    if [[ $screen == report ]]; then
       echo "No report here: this folder has no repository, and this isn't a coordinator's workspace" >&2; exit 1
     fi
     set -- "$@" --no-repo
-  elif $ours && $no_repo && [[ $(pwd -P)/ == "$dir"/* ]]; then
-    set -- "$@" --no-repo  # its git is something else, like a notes vault's backup
   fi
 fi
 exec "$here/pane.sh" "$@"

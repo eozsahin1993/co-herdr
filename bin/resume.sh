@@ -118,7 +118,7 @@ bring_back() {
   fi
   # Or, with Claude gone, the only shell that isn't one of the dashboard's.
   if [[ -z $pane ]]; then
-    for other in $(jq -r '.[] | select((.label // "") | IN("terminal", "report", "usage") | not) | .pane_id' <<<"$panes"); do
+    for other in $(jq -r --arg ours "$beside_it" '.[] | select((.label // "") | IN($ours | splits(" ")) | not) | .pane_id' <<<"$panes"); do
       if ! now=$(info "$other") || ! at_prompt "$now"; then continue; fi
       if [[ -n $pane ]]; then say "more than one shell could be its pane: close the others in its workspace, or name them, and run coordinator resume again in a terminal"; return 1; fi
       pane=$other

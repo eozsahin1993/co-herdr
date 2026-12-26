@@ -121,10 +121,13 @@ if is_tile "${1:-}"; then
   [[ -x $dashboard/show.sh ]] || die "the dashboard isn't installed: in a terminal, run herdr-coord's install.sh again"
   exec "$dashboard/show.sh" "$@"
 fi
+# A natural guess, as /coord terminal exists: it must not start a coordinator of that name.
+[[ ${1:-} != terminal ]] || die "the dashboard's terminal is a plain shell. To open it again if it was closed, run in a terminal: coordinator layout terminal"
 # `coordinator layout`, from a coordinator's workspace, opens again what is missing
 # of the panes beside it, or only the one named.
 if [[ ${1:-} == layout ]]; then
-  [[ $# -eq 1 || ( $# -eq 2 && $2 =~ ^(terminal|report|usage)$ ) ]] || usage
+  [[ $# -eq 1 || ( $# -eq 2 ) ]] || usage
+  [[ $# -eq 1 ]] || is_beside_it "$2" || usage
   [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
   open="$HOME/.claude/herdr-coord/dashboard/open.sh"
   [[ -x $open ]] || die "the dashboard isn't installed: in a terminal, run herdr-coord's install.sh again"
