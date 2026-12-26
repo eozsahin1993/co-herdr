@@ -50,11 +50,12 @@ settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
 max=$([[ -x $settings_sh ]] && "$settings_sh" --project "$repo" get Workers || true)
 max=${max:-none}
 if [[ $max =~ ^[0-9]+$ && $max -gt 0 ]]; then
-  # Not counting the worktree this runs from: the coordinator's own.
+  # Not counting the worktree this runs from: the coordinator's own. Nor
+  # other coordinators and the general session, known by their labels.
   here=$(git rev-parse --show-toplevel)
   ours=$(herdr workspace list | jq -c --arg common "$common" --arg here "$here" '
     [.result.workspaces[] | select(.worktree.is_linked_worktree == true and .worktree.repo_key == $common
-      and .worktree.checkout_path != $here and ((.label // "") | endswith("-coord") | not)) | .workspace_id]')
+      and .worktree.checkout_path != $here and ((.label // "") | (endswith("-coord") or . == "coordinator" or . == "general") | not)) | .workspace_id]')
   busy=$(herdr agent list | jq --argjson ours "$ours" '
     [.result.agents[] | select((.workspace_id as $w | $ours | index($w)) and (.agent_status == "working" or .agent_status == "blocked"))] | length')
   (( busy < max )) || die "$busy workers are already busy, and the project allows $max at once (Workers: $max). Start this one when one finishes, or raise it with coord-settings"

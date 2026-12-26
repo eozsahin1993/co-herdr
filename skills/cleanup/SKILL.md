@@ -51,7 +51,8 @@ Check after each merge, each time a worker finishes, at each start, after a
 restart or a compaction, and whenever you report to the user. That way it
 happens on its own, often enough.
 
-Never touch the main checkout, your own worktree, or another repo's worktrees.
+Never touch the main checkout, your own worktree, another coordinator's or the
+general session's (labelled `general`), or another repo's worktrees.
 The script never lists them.
 
 Requires `herdr`, `jq`, `git` and `gh`.
