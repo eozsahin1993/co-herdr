@@ -152,6 +152,7 @@ won't ask:
 | `--review` | `skim`: a fresh reviewer, major problems only · `thorough`: a full code review · `none`: you review it yourself | `skim` |
 | `--merge` | `you`: you review and merge on GitHub · `me`: the coordinator merges once review and CI pass | `you` |
 | `--prs` | `single`: one pull request per task · `stacked`: small ones, each built on the last, for teams that review actively | `single` |
+| `--permissions` | `auto`: ordinary steps run, risky ones are checked · `manual`: you approve each step · `acceptEdits`: edits run, commands ask. The coordinator and its workers both get it | `auto` |
 
 Change any of them later: type `/coord-settings` to see them and pick new
 values, tell the coordinator, start it again with a flag, or edit the file. Everything else, tell the coordinator once,
@@ -182,6 +183,17 @@ Installed, it's linked into three places:
   `projects/`;
 - `~/.claude/skills/`: the skills;
 - `~/.local/bin/coordinator`: the command.
+
+## Permissions
+
+Coordinators and workers run in Claude Code's `auto` permission mode by
+default. Ordinary steps run without asking, and risky ones are checked or
+blocked. `--permissions manual` suits a repo where a person must approve each
+step. Skipping the checks altogether (`--dangerously-skip-permissions`) isn't
+offered, on purpose. A coordinator reaches your phone, pushes and merges, and
+reads untrusted text all day: pull request comments, web pages, worker
+reports. Claude Code recommends skipping the checks only in sandboxes with no
+internet access.
 
 ## Remote Control
 

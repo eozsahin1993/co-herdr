@@ -53,6 +53,11 @@ if [[ -n $setup ]]; then
   (cd "$path" && bash -c "$setup") || die "the setup failed in $path; the worktree is there, without a worker"
 fi
 
-herdr agent start "$name" --kind claude --pane "$pane" >/dev/null \
+# Workers get the project's permission mode, auto by default.
+settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
+mode=$([[ -x $settings_sh ]] && "$settings_sh" --project "$repo" get Permissions || true)
+mode=${mode:-auto}
+
+herdr agent start "$name" --kind claude --pane "$pane" -- --permission-mode "$mode" >/dev/null \
   || die "Claude didn't come up ready in pane $pane (a trust prompt?); check it with: herdr agent read $name"
-echo "worker $name: branch $branch from origin/$base, pane $pane, $path"
+echo "worker $name: branch $branch from origin/$base, pane $pane, $path, permissions $mode"
