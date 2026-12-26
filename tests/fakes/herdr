@@ -16,6 +16,13 @@ option() {
 created() { jq -n --arg path "$1" '{result: {root_pane: {pane_id: "pNew"}, workspace: {workspace_id: "wNew", worktree: {checkout_path: $path}}}}'; }
 
 case "${1:-} ${2:-}" in
+  "tab list") list tabs | jq '{result: {tabs: .}}' ;;
+  # The panes it opens are p1, p2 and so on. The split numbered in $FAKE/split-fails fails.
+  "pane split")
+    n=$(grep -c '^herdr pane split' "$FAKE/calls")
+    if [[ -e $FAKE/split-fails && $(cat "$FAKE/split-fails") == "$n" ]]; then echo "no room" >&2; exit 1; fi
+    jq -n --arg id "p$n" '{result: {pane: {pane_id: $id}}}' ;;
+  "pane rename"|"pane run") echo '{}' ;;
   "workspace list") list workspaces | jq '{result: {workspaces: .}}' ;;
   "workspace create") created "$(option --cwd "$@")" ;;
   "worktree list") echo '{"result": {"worktrees": [{"is_linked_worktree": false, "open_workspace_id": "wMain"}]}}' ;;

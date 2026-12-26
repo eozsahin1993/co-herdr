@@ -5,6 +5,8 @@ set -euo pipefail
 : "${FAKE:?the fake gh only runs inside the tests}"
 echo "gh $*" >>"$FAKE/calls"
 
+[[ ! -e $FAKE/gh-down ]] || { echo "gh: not logged in" >&2; exit 4; }
+
 state="" branch="" query=.
 args=("$@")
 while [[ $# -gt 0 ]]; do
@@ -20,7 +22,7 @@ case "${args[0]:-} ${args[1]:-}" in
   "repo view") echo '{"nameWithOwner": "example/app", "defaultBranchRef": {"name": "main"}}' | jq -r "$query" ;;
   "pr list")
     if [[ -e $FAKE/pulls ]]; then cat "$FAKE/pulls"; fi |
-      jq -s --arg state "$state" --arg branch "$branch" 'map(select(.state == $state and .branch == $branch))' | jq -r "$query" ;;
+      jq -s --arg state "$state" --arg branch "$branch" 'map(select(.state == $state and ($branch == "" or .branch == $branch)))' | jq -r "$query" ;;
   "api -X"|"extension list"|"auth status") ;;
   *) echo "gh ${args[*]}" >>"$FAKE/unknown"; exit 64 ;;
 esac

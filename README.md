@@ -40,6 +40,7 @@ flowchart LR
 | [Claude Code](https://claude.com/claude-code) | the coordinator and the workers, and Remote Control for your phone | see its docs |
 | GitHub CLI, logged in | pull requests, CI runs, merges | `brew install gh`, then `gh auth login` |
 | `gh stack`, optional | GitHub's own stacked pull requests, for `--prs stacked` | `gh extension install github/gh-stack` |
+| `python3`, 3.8 or later | the report and usage panes beside a coordinator | `brew install python`, if `python3` isn't there |
 | `git` and `jq` | worktrees, and reading herdr's JSON | `brew install git jq` |
 
 Start coordinators from inside a herdr pane, so they can reach herdr.
@@ -82,6 +83,51 @@ sessions under the name you gave it. Tell it what you want.
 `install.sh --dry-run` shows what it would link. It keeps anything already in
 the way as `<name>.before-herdr-coord`. Because everything is a link, a
 `git pull` in the clone updates the role and skills on that machine.
+
+## The dashboard
+
+Every new coordinator opens with three panes beside it:
+
+```
+┌───────────────────────────┬──────────────────┐
+│                           │ terminal         │
+│                           │                  │
+│                           │                  │
+│ Claude, the coordinator   ├──────────────────┤
+│                           │ report           │
+│                           ├──────────────────┤
+│                           │ usage            │
+└───────────────────────────┴──────────────────┘
+```
+
+- **terminal**: a shell in the coordinator's folder, for you.
+- **report**: one card per topic, with its status, the minutes in it, any
+  helpers, and how far it is: work, pull request, CI, review, merged. Topics that wait
+  on you come first, in red. The last merged pull requests are below.
+  The minutes count from when the report first saw the status.
+- **usage**: how much of your plan's 5-hour and weekly limits is used, and the
+  tokens each topic used today.
+
+In a small pane the topics shrink to a line each, and a last line stands for
+those that don't fit.
+
+It's all plain scripts, so it costs no tokens: herdr is asked every 5 seconds,
+GitHub every 2 minutes, and the tokens are counted from Claude Code's logs on
+this computer. Only the counts are taken from those.
+
+Claude Code gives the plan limits only to a status line, and only on a Claude
+subscription. So coordinators and workers start with a small one, passed
+with `claude --settings`, that saves the numbers. Your settings files aren't
+changed, and if you have a status line of your own, it still shows.
+
+If you closed the panes, or your coordinator is older than them, open them from any pane
+in the coordinator's folder:
+
+```bash
+~/.claude/herdr-coord/dashboard/open.sh <the coordinator's pane id> "$PWD"   # add --no-repo without a repository
+```
+
+After an update from a version without the dashboard, run `install.sh` once more.
 
 ## The skills
 
@@ -198,6 +244,7 @@ so every machine gets it. Rules for your whole team belong in the repo's
 ```
 bin/coordinator          starts a coordinator: Remote Control, the role, its own worktree
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
+dashboard/               the panes beside a coordinator, and the status line that saves the limits
 skills/kickoff/          start and brief a worker
 skills/watch/            wait for workers and CI
 skills/review/           a fresh skim of every diff
@@ -207,8 +254,8 @@ install.sh               links it all into ~/.local/bin and ~/.claude
 ```
 
 Installed, it's linked into three places:
-- `~/.claude/herdr-coord/`: the role, and your settings per project in
-  `projects/`;
+- `~/.claude/herdr-coord/`: the role, the dashboard, your settings per project
+  in `projects/`, and what the scripts remember in `state/`;
 - `~/.claude/skills/`: the skills;
 - `~/.local/bin/coordinator`: the command.
 
@@ -237,7 +284,7 @@ tests/run.sh          # ShellCheck, then the tests
 tests/run.sh sweep    # one test file: tests/test-sweep.sh
 ```
 
-It needs `git`, `jq` and `shellcheck`. The tests use a fake `herdr` and `gh`
+It needs `git`, `jq`, `python3` and `shellcheck`. The tests use a fake `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours. CI runs the same
 command on every pull request and on `main`.
 

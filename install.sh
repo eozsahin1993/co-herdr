@@ -2,6 +2,7 @@
 # Link herdr-coord into place, so a `git pull` here updates every machine:
 #   bin/coordinator        -> ~/.local/bin/coordinator
 #   roles/coordinator.md   -> ~/.claude/herdr-coord/coordinator.md (the role)
+#   dashboard/             -> ~/.claude/herdr-coord/dashboard (the panes beside a coordinator)
 #   skills/<name>/         -> ~/.claude/skills/<name>
 # and installs herdr's own skill, if it's missing, from `herdr --skill`.
 # A file already there that isn't this link is kept as <name>.before-herdr-coord
@@ -34,6 +35,7 @@ link() {
 
 link "$here/bin/coordinator" "$HOME/.local/bin/coordinator"
 link "$here/roles/coordinator.md" "$HOME/.claude/herdr-coord/coordinator.md"
+link "$here/dashboard" "$HOME/.claude/herdr-coord/dashboard"
 for skill in "$here"/skills/*/; do
   skill=${skill%/}
   link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
@@ -67,6 +69,7 @@ fi
 for tool in herdr claude git gh jq; do
   command -v "$tool" >/dev/null || echo "missing  $tool: the coordinator and its skills need it"
 done
+command -v python3 >/dev/null || echo "missing  python3: the report and usage panes beside a coordinator need it"
 if command -v gh >/dev/null && ! gh extension list 2>/dev/null | grep -q "github/gh-stack"; then
   echo "optional gh stack isn't installed: stacked pull requests then stay a plain chain. gh extension install github/gh-stack"
 fi

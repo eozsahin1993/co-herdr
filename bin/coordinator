@@ -127,9 +127,16 @@ mode=$([[ -x $settings_sh ]] && "$settings_sh" --project "$project" get Permissi
 mode=${mode:-auto}
 settings="$HOME/.claude/herdr-coord/projects/$project.md"
 workspace=$(jq -r '.result.workspace.workspace_id' <<<"$created")
+# Where the session runs, and what opens beside it there.
+if $no_repo; then place=$(cd "$dir" && pwd); else place=$(jq -r '.result.workspace.worktree.checkout_path' <<<"$created"); fi
+dashboard="$HOME/.claude/herdr-coord/dashboard"
+claude_args=(--remote-control "$name" --name "$name" --permission-mode "$mode" --append-system-prompt-file "$prompt_file")
+# A status line that saves the plan limits, which Claude Code gives to nothing else.
+if [[ -x $dashboard/status-line.sh ]] && status_line=$("$dashboard/status-line.sh" --settings "$place"); then
+  claude_args+=(--settings "$status_line")
+fi
 
-herdr agent start "$coord" --kind claude --pane "$pane" --timeout 60000 -- \
-  --remote-control "$name" --name "$name" --permission-mode "$mode" --append-system-prompt-file "$prompt_file" >/dev/null \
+herdr agent start "$coord" --kind claude --pane "$pane" --timeout 60000 -- "${claude_args[@]}" >/dev/null \
   || die "Claude didn't come up ready in pane $pane (a trust or approval prompt?); check it with: herdr agent read $coord"
 
 # A new session waits for a first message, so send one: the coordinator then
@@ -137,6 +144,15 @@ herdr agent start "$coord" --kind claude --pane "$pane" --timeout 60000 -- \
 herdr agent prompt "$coord" "You have just been started, and the user hasn't written yet. Do now what your role says to do at each start: read the project's settings and ask the user for any that are missing, clean up finished worktrees if this is a repo, and schedule the hourly check-in. Then wait for the user." \
   --wait --until working --until blocked --timeout 15000 >/dev/null \
   || echo "coordinator: $coord is up, but its first prompt may not have gone through: if it sits idle, write to it to get it started; check it with: herdr agent read $coord" >&2
+
+# A terminal, the report and the usage beside it. The coordinator works without them.
+if [[ ! -x $dashboard/open.sh ]]; then
+  echo "coordinator: no dashboard beside $coord, as it isn't installed: run herdr-coord's install.sh again" >&2
+else
+  beside=("$pane" "$place")
+  if $no_repo; then beside+=(--no-repo); fi
+  "$dashboard/open.sh" "${beside[@]}" || echo "coordinator: $coord is up, but its dashboard didn't open completely" >&2
+fi
 
 if $general; then
   if $no_repo; then

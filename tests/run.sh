@@ -4,7 +4,7 @@
 #   tests/run.sh             everything
 #   tests/run.sh <name>...   only tests/test-<name>.sh, without ShellCheck
 #
-# Needs bash, git, jq and shellcheck. The tests use a fake herdr and gh, a temp
+# Needs bash, git, jq, python3 and shellcheck. The tests use a fake herdr and gh, a temp
 # HOME and temp git repos, so they touch nothing real and need no network.
 # ShellCheck and the test files run side by side; the output keeps their order.
 set -uo pipefail
@@ -17,7 +17,7 @@ lint() {
     echo "FAIL  shellcheck: not installed (brew install shellcheck, or apt install shellcheck)"
     return 1
   fi
-  for script in bin/coordinator install.sh skills/*/*.sh tests/*.sh tests/fakes/*; do
+  for script in bin/coordinator install.sh dashboard/*.sh skills/*/*.sh tests/*.sh tests/fakes/*; do
     args=(-x)
     # Functions run by name, through `check` or `start`: ShellCheck can't see that.
     [[ $script == tests/*.sh ]] && args+=("--exclude=SC2317,SC2329")

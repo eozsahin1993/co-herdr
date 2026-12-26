@@ -96,6 +96,11 @@ mode=$([[ -x $settings_sh ]] && "$settings_sh" --project "$repo" get Permissions
 mode=${mode:-auto}
 claude_args=(--permission-mode "$mode")
 [[ -z $model ]] || claude_args+=(--model "$model")
+# A status line that saves the plan limits for the coordinator's usage pane.
+status_line_sh="$HOME/.claude/herdr-coord/dashboard/status-line.sh"
+if [[ -x $status_line_sh ]] && status_line=$("$status_line_sh" --settings "$path"); then
+  claude_args+=(--settings "$status_line")
+fi
 
 herdr agent start "$name" --kind claude --pane "$pane" -- "${claude_args[@]}" >/dev/null \
   || die "Claude didn't come up ready in pane $pane (a trust prompt?); check it with: herdr agent read $name"
