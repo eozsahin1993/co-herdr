@@ -80,7 +80,7 @@ in_doubt_the_whole_screen_counts() {
   shown || fail "no job seen with nothing below the input box"
   screen w1 "⏵⏵ auto mode on · 1 shell · ↓ to manage"
   shown || fail "no job seen on a screen without an input box"
-  screen w1 "~/code/app $"  # the worker is gone
+  screen w1 "app % "  # the worker is gone
   ! shown || fail "a job seen in a plain shell"
 }
 
