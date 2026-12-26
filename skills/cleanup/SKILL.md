@@ -28,7 +28,7 @@ It lists each worker worktree with a verdict:
 | verdict | meaning | what to do |
 |---|---|---|
 | `done` | everything is in the default branch, or in its merged pull request | remove it, unless something from it still waits on the user |
-| `keep` | an open pull request, a working worker, or uncommitted files | leave it |
+| `keep` | an open pull request, a working worker or its background job, uncommitted files, or a branch with nothing committed yet | leave it |
 | `ask` | commits in no merged pull request, like a pull request closed without merging | ask the user before removing it |
 
 Then remove the `done` ones that wait on nothing:
