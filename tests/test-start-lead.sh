@@ -179,7 +179,7 @@ settings_that_cant_be_read_stop_it() {
   printf '#!/bin/sh\nexit 1\n' >"$HOME/.claude/skills/coh-settings/settings.sh"
   chmod +x "$HOME/.claude/skills/coh-settings/settings.sh"
   exits 1 "$start" fix/x
-  has "can't read Workers in the settings of app"
+  has "can't read Agent in the settings of app"
   nothing_started
 }
 

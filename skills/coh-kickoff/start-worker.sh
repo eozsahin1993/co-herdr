@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Open a worker: a Claude session of its own in a new tab of the lead's worktree,
+# Open a worker: a session of its own in a new tab of the lead's worktree,
 # for a part of the topic that can run beside the lead's own work. Then brief it
 # with `herdr agent prompt`, from worker-brief.md.
 #
@@ -20,8 +20,8 @@ usage() { echo "usage: start-worker.sh <tab name> [--model <model>]" >&2; exit 2
 
 [[ $# -ge 1 ]] || usage
 skill=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source=skills/coh-kickoff/start-claude.sh
-source "$skill/start-claude.sh"
+# shellcheck source=skills/coh-kickoff/start-agent.sh
+source "$skill/start-agent.sh"
 workspace=${HERDR_WORKSPACE_ID:-}
 topics=$(topics)
 in_topic() { jq -e --arg ws "$workspace" 'index($ws) != null' <<<"$topics" >/dev/null; }
@@ -52,10 +52,6 @@ created=$(herdr tab create --workspace "$workspace" --cwd "$here" --label "$tab_
 pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herdr reply: $created"
 tab=$(jq -r '.result.tab.tab_id' <<<"$created")
 
-start_claude "$name" "$pane" '{
-  "preferredNotifChannel": "notifications_disabled",
-  "agentPushNotifEnabled": false,
-  "inputNeededNotifEnabled": false,
-  "permissions": {"deny": ["AskUserQuestion"]}}'
+start_agent "$name" "$pane" worker
 echo "worker $name: tab $tab ($tab_name), pane $pane, permissions $mode, model $model_note"
 echo "when its work is in: herdr tab close $tab"

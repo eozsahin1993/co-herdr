@@ -12,41 +12,12 @@
 # idle, and its conversation continued with the options of a new start. The
 # conversation is the one Claude or herdr says the pane has, or else the latest one of
 # that name in that folder. --fresh starts a new one where there is none.
-# The file names and the few records read under ~/.claude/projects and
-# ~/.claude/sessions are Claude Code's own and may change: then nothing is found, and
-# it says so.
+# How to find a conversation and a running session is the agent's: agents/claude.sh.
 
 # In the functions below, for the session at hand: $who is its name in herdr, $ws its workspace.
 say() { echo "$who: $*"; }
 
-transcript() { find "$HOME/.claude/projects" -mindepth 2 -maxdepth 2 -name "$1.jsonl" 2>/dev/null | head -1; }
-# titles <transcript>: the names the conversation was given, oldest first.
-titles() { grep '^{"type":"custom-title"' "$1" | jq -r '.customTitle // empty' 2>/dev/null; }
-# folder_of <transcript>: where the conversation was started. Claude resumes it only there.
-folder_of() { jq -rn 'first(inputs | .cwd // empty)' "$1" 2>/dev/null; }
-# is_ours <transcript>: whether the conversation ever had this session's name. On the
-# phone, web-coord is web, or web-coord if it was started by that name.
-is_ours() { titles "$1" | grep -Fx -e "$who" -e "${who%-coord}" >/dev/null; }
-
-# latest <folder>: the id of the latest conversation of ours there.
-latest() {
-  local key file
-  key=${1//[^A-Za-z0-9]/-}
-  # shellcheck disable=SC2012  # by time, and Claude Code picks these names
-  while IFS= read -r file; do
-    if [[ $(folder_of "$file") == "$1" ]] && is_ours "$file"; then basename "$file" .jsonl; return; fi
-  done < <(ls -t "$HOME/.claude/projects/${key:0:200}"*/*.jsonl 2>/dev/null)
-}
-
 info() { herdr pane process-info --pane "$1" 2>/dev/null | jq -ce '.result.process_info | objects'; }
-# claude_in <info>: the Claude process in front there, as {pid, argv, cwd}, or nothing.
-claude_in() {
-  jq -c '.foreground_process_group_id as $group
-    | [.foreground_processes[]? | {pid, cwd, argv: (.argv // ((.cmdline // "") | split(" ")))}
-       | select(any(.argv[:2][]; split("/")[-1] == "claude"))]
-    | (map(select(.pid == $group)) + .)[0] // empty' <<<"$1"
-}
-is_complete() { jq -e '.argv | index("--remote-control") and (index("--append-system-prompt-file") or index("--append-system-prompt"))' <<<"$1" >/dev/null; }
 # at_prompt <info>: whether a shell, and nothing else, is in front.
 at_prompt() {
   jq -e '.shell_pid as $shell | .foreground_process_group_id == $shell and (.foreground_processes | length == 1)
@@ -55,22 +26,8 @@ at_prompt() {
 }
 status_of() { herdr pane list | jq -r --arg pane "$1" '.result.panes[] | select(.pane_id == $pane) | .agent_status // "unknown"'; }
 
-# open_elsewhere <id> <pane> <pid, or nothing>: whether another live Claude has that conversation.
-open_elsewhere() {
-  local file pid
-  herdr pane list | jq -e --arg id "$1" --arg pane "$2" \
-    'any(.result.panes[]; .pane_id != $pane and .agent == "claude" and .agent_session.value == $id)' >/dev/null && return
-  for file in "$HOME"/.claude/sessions/*.json; do
-    pid=$(jq -r --arg id "$1" 'select(.sessionId == $id) | .pid' "$file" 2>/dev/null) || continue
-    [[ -n $pid && $pid != "$3" ]] || continue
-    # A file can outlive its process, and another program then gets the number.
-    if [[ $(ps -p "$pid" -o args= 2>/dev/null) == *claude* ]]; then return 0; fi
-  done
-  return 1
-}
-
-# end_claude <pane> <pid>: asks it to end, as closing the terminal does, and waits for the shell.
-end_claude() {
+# end_agent <pane> <pid>: asks it to end, as closing the terminal does, and waits for the shell.
+end_agent() {
   local now
   kill -TERM "$2" 2>/dev/null || return 1
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
@@ -80,12 +37,12 @@ end_claude() {
   return 1
 }
 
-# start_claude <pane>: starts it there with $claude_args. herdr can take a moment to
+# start_agent <pane>: starts it there with $agent_args. herdr can take a moment to
 # see that the one before is gone, and until then the name or the pane is taken.
-start_claude() {
+start_agent() {
   local reply
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if reply=$(herdr agent start "$who" --kind claude --pane "$1" --timeout 60000 -- "${claude_args[@]}" 2>&1); then return 0; fi
+    if reply=$(herdr agent start "$who" --kind "$agent_kind" --pane "$1" --timeout 60000 -- "${agent_args[@]}" 2>&1); then return 0; fi
     [[ $reply == *agent_name_taken* || $reply == *agent_pane_busy* ]] || break
     sleep 1
   done
@@ -97,24 +54,24 @@ name_its_tab() { if [[ $who == *-general ]]; then name_tab "$1" general; else na
 
 # bring_back <checkout path of its worktree, or nothing>: 1 if it still needs something.
 bring_back() {
-  local place=$1 panes pane="" id="" now claude="" pid="" file="" name status dir other options=() base=""
+  local place=$1 panes pane="" id="" now running="" pid="" file="" name status dir other options=() base=""
   panes=$(herdr pane list --workspace "$ws" | jq -c .result.panes)
 
   # Complete already?
   while IFS= read -r other; do
     now=$(info "$other") || continue
-    claude=$(claude_in "$now")
-    if [[ -n $claude ]] && is_complete "$claude"; then name_its_tab "$other"; say "already complete, left alone"; return 0; fi
-  done < <(jq -r '.[] | select(.agent == "claude") | .pane_id' <<<"$panes")
+    running=$(agent_process "$now")
+    if [[ -n $running ]] && agent_is_complete "$running"; then name_its_tab "$other"; say "already complete, left alone"; return 0; fi
+  done < <(jq -r --arg kind "$agent_kind" '.[] | select(.agent == $kind) | .pane_id' <<<"$panes")
 
   # Its pane: the one with its name, or with a conversation of ours.
   pane=$(herdr agent list | jq -r --arg who "$who" --arg ws "$ws" '[.result.agents[] | select(.name == $who)][0] // empty | if .workspace_id == $ws then .pane_id else "elsewhere" end')
   if [[ $pane == elsewhere ]]; then say "another workspace has an agent of that name: left alone"; return 1; fi
   if [[ -z $pane ]]; then
     while read -r other id; do
-      file=$(transcript "$id")
-      if [[ -n $file ]] && is_ours "$file"; then pane=$other; break; fi
-    done < <(jq -r '.[] | select(.agent_session.agent == "claude") | "\(.pane_id) \(.agent_session.value)"' <<<"$panes")
+      file=$(agent_transcript "$id")
+      if [[ -n $file ]] && agent_is_ours "$file" "$who"; then pane=$other; break; fi
+    done < <(jq -r --arg kind "$agent_kind" '.[] | select(.agent_session.agent == $kind) | "\(.pane_id) \(.agent_session.value)"' <<<"$panes")
   fi
   # Or, with Claude gone, the only shell that isn't one of the dashboard's.
   if [[ -z $pane ]]; then
@@ -129,13 +86,13 @@ bring_back() {
   # What runs there. A shell may be about to start the Claude that herdr types in, so look twice.
   for other in first second; do
     if ! now=$(info "$pane"); then say "herdr hasn't started its pane yet: run coh resume again in a terminal in a moment"; return 1; fi
-    claude=$(claude_in "$now")
-    if [[ -n $claude ]] || ! at_prompt "$now"; then break; fi
+    running=$(agent_process "$now")
+    if [[ -n $running ]] || ! at_prompt "$now"; then break; fi
     if [[ $other == first ]]; then sleep 2; fi
   done
-  if [[ -n $claude ]]; then
-    if is_complete "$claude"; then name_its_tab "$pane"; say "already complete, left alone"; return 0; fi
-    pid=$(jq -r .pid <<<"$claude")
+  if [[ -n $running ]]; then
+    if agent_is_complete "$running"; then name_its_tab "$pane"; say "already complete, left alone"; return 0; fi
+    pid=$(jq -r .pid <<<"$running")
   fi
   # Run from inside that Claude, ending it would end this too.
   if [[ $pane == "${HERDR_PANE_ID:-}" ]]; then say "this is its own pane: run coh resume from another one, such as the terminal beside it"; return 1; fi
@@ -143,16 +100,16 @@ bring_back() {
 
   # Its conversation.
   id=""
-  if [[ -n $pid ]]; then id=$(jq -r '.sessionId // empty' "$HOME/.claude/sessions/$pid.json" 2>/dev/null || true); fi
+  if [[ -n $pid ]]; then id=$(agent_session_of "$pid"); fi
   [[ -n $id ]] || id=$(jq -r --arg pane "$pane" '.[] | select(.pane_id == $pane) | .agent_session.value // empty' <<<"$panes")
   file=""
-  if [[ -n $id ]]; then file=$(transcript "$id"); fi
+  if [[ -n $id ]]; then file=$(agent_transcript "$id"); fi
   dir=${place:-$(jq -r --arg pane "$pane" '.[] | select(.pane_id == $pane) | .cwd // empty' <<<"$panes")}
-  if [[ -n $file && -z $place ]]; then dir=$(folder_of "$file"); fi
+  if [[ -n $file && -z $place ]]; then dir=$(agent_folder_of "$file"); fi
   if ! dir=$(cd "${dir:-/nowhere}" 2>/dev/null && pwd -P); then say "can't tell which folder it works in: left alone"; return 1; fi
   if [[ -z $file ]]; then
-    id=$(latest "$dir")
-    if [[ -n $id ]]; then file=$(transcript "$id"); fi
+    id=$(agent_latest "$dir" "$who")
+    if [[ -n $id ]]; then file=$(agent_transcript "$id"); fi
   fi
   if [[ -z $file ]] && ! $fresh; then
     say "its conversation can't be found, so nothing was changed. To start a new one there, run in a terminal: coh resume $who --fresh"
@@ -161,20 +118,20 @@ bring_back() {
 
   # Nothing may go wrong between ending the plain one and starting the complete one.
   if [[ ! -r $prompt_file ]]; then say "missing $prompt_file: in a terminal, run co-herdr's install.sh again"; return 1; fi
-  if [[ -n $file ]] && open_elsewhere "$id" "$pane" "$pid"; then say "its conversation is open in another session too: close that one first"; return 1; fi
+  if [[ -n $file ]] && agent_open_elsewhere "$id" "$pane" "$pid"; then say "its conversation is open in another session too: close that one first"; return 1; fi
   # Claude continues a conversation only in its folder, and starts in that of the shell, where the one before started too.
-  if [[ -n $file && $(folder_of "$file") != "$dir" ]]; then say "its conversation belongs to another folder than $dir: left alone"; return 1; fi
-  if [[ $(cd "$(jq -r '.cwd // "/nowhere"' <<<"${claude:-$(jq -c '.foreground_processes[0]' <<<"$now")}")" 2>/dev/null && pwd -P) != "$dir" ]]; then
+  if [[ -n $file && $(agent_folder_of "$file") != "$dir" ]]; then say "its conversation belongs to another folder than $dir: left alone"; return 1; fi
+  if [[ $(cd "$(jq -r '.cwd // "/nowhere"' <<<"${running:-$(jq -c '.foreground_processes[0]' <<<"$now")}")" 2>/dev/null && pwd -P) != "$dir" ]]; then
     say "the shell in its pane is in another folder: go to $dir there, and run coh resume again in a terminal"; return 1
   fi
   name=${who%-coord}
-  if [[ -n $file ]] && is_ours "$file"; then name=$(titles "$file" | tail -1); fi
+  if [[ -n $file ]] && agent_is_ours "$file" "$who"; then name=$(agent_titles "$file" | tail -1); fi
   local no_repo=true mode project
   if [[ -n $place ]]; then no_repo=false; base=$(base_of "$dir"); fi
   project=$(project_of "$dir") && mode=$(mode_of "$project") || return 1
-  if [[ $who == *-general ]]; then general_options "$name" "${who%-general}" "$mode" "$base"
-  else coordinator_options "$name" "$dir" "$mode" "$(compact_of "$project")"; fi
-  if [[ -n $file ]]; then claude_args+=(--resume "$id"); fi
+  if [[ $who == *-general ]]; then agent_general_args "$name" "${who%-general}" "$mode" "$base"
+  else agent_coordinator_args "$name" "$dir" "$mode" "$(compact_of "$project")"; fi
+  if [[ -n $file ]]; then agent_args+=("${agent_resume_args[@]}" "$id"); fi
 
   if [[ -n $pid ]]; then
     status=$(status_of "$pane")
@@ -182,10 +139,10 @@ bring_back() {
       idle | done) ;;
       *) say "it's $status, not idle, so it was left alone: run coh resume again in a terminal when it's idle"; return 1 ;;
     esac
-    if ! end_claude "$pane" "$pid"; then say "its Claude didn't end, so no other one was started: look at pane $pane"; return 1; fi
+    if ! end_agent "$pane" "$pid"; then say "its $agent_name didn't end, so no other one was started: look at pane $pane"; return 1; fi
   fi
-  if ! start_claude "$pane"; then
-    say "Claude didn't come up ready in pane $pane. If it asks something there, answer it; if there's only a shell, run coh resume again in a terminal"
+  if ! start_agent "$pane"; then
+    say "$agent_name didn't come up ready in pane $pane. If it asks something there, answer it; if there's only a shell, run coh resume again in a terminal"
     return 1
   fi
   name_its_tab "$pane"

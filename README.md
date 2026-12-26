@@ -71,7 +71,8 @@ Terminals, logs and dev servers get tabs too.
 ## Before you start
 
 co-herdr works with Claude Code today: the coordinator, the leads and the workers are all
-Claude Code sessions. It doesn't support other agents yet.
+Claude Code sessions. No other agent has been tried yet. What the scripts know about Claude
+Code is kept apart in [`agents/`](agents/README.md), which says what another agent needs.
 
 | You need | Why | Get it |
 |---|---|---|
@@ -492,6 +493,7 @@ bin/coh                  starts a coordinator: Remote Control, the role, its own
 bin/resume.sh            brings coordinators back after a restart of herdr
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 dashboard/               the panes beside a coordinator, and the status line that saves the limits
+agents/                  what is special about Claude Code, and how to add another agent
 skills/coh-kickoff/      start and brief a lead or a worker
 skills/coh-watch/        wait for leads, workers and CI, pass an answer on
 skills/coh-review/       a fresh skim of every diff

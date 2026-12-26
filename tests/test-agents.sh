@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# agents/: that the scripts take all they know about an agent from its file there. A
+# copy of the repo gets a second one, "other", a stand-in: no real agent works this way.
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+
+# with_other: the copy, in $copy, with the project's leads and workers on "other".
+with_other() {
+  copy="$T/copy"; mkdir "$copy"
+  cp -R "$root/agents" "$root/bin" "$root/skills" "$root/dashboard" "$copy/"
+  cat >"$copy/agents/other.sh" <<'OTHER'
+agent_name=Other
+agent_topic_args() { agent_args=("--as=$1" "--checks=$2" ${3:+"--brain=$3"}); }
+agent_clean_env() { :; }
+agent_shows_background_job() { grep '^jobs: [1-9]' >/dev/null; }
+agent_question() { local screen; screen=$(cat); [[ $screen == *"PICK ONE"* ]] || return 1; echo "$screen"; }
+agent_close_question=ctrl+x
+OTHER
+  setting Agent other
+}
+setting() { "$root/skills/coh-settings/settings.sh" --project app set "$1" "$2" >/dev/null; }
+# of_kind <kind>: what herdr says all agents so far are.
+of_kind() { jq -c --arg kind "$1" '.agent = $kind' "$FAKE/agents" >"$FAKE/agents.new"; mv "$FAKE/agents.new" "$FAKE/agents"; }
+
+the_setting_picks_the_agent_of_a_lead() {
+  with_other; setting "Worker model" big
+  passes "$copy/skills/coh-kickoff/start-lead.sh" fix/x
+  called "herdr agent start fix-x --kind other --pane pNew -- --as=lead --checks=auto --brain=big"
+  not_called "--permission-mode"
+}
+
+and_of_a_worker() {
+  with_other; setting Permissions manual
+  worktree feat/x; workspace w1 "$path" feat-x working; agent w1 feat-x working
+  cd "$path" || exit 1
+  HERDR_WORKSPACE_ID=w1 passes "$copy/skills/coh-kickoff/start-worker.sh" tests
+  called "herdr agent start feat-x-tests --kind other --pane pNew -- --as=worker --checks=manual"
+}
+
+without_the_setting_its_claude() {
+  with_other; "$root/skills/coh-settings/settings.sh" --project app remove Agent >/dev/null
+  passes "$copy/skills/coh-kickoff/start-lead.sh" fix/x
+  called "herdr agent start fix-x --kind claude --pane pNew -- --permission-mode auto"
+}
+
+an_agent_without_a_file_starts_nothing() {
+  local bad
+  for bad in codex load ../claude; do
+    setting Agent "$bad"
+    exits 1 "$root/skills/coh-kickoff/start-lead.sh" fix/x
+    has "doesn't work with the agent $bad yet, only with: claude"
+    not_called "worktree create"; not_called "agent start"
+  done
+}
+
+its_own_screen_says_whether_a_job_runs() {
+  with_other
+  agent w1 feat-x idle; of_kind other
+  screen w1 "jobs: 0"
+  passes "$copy/skills/coh-watch/wait-agent.sh" feat-x; has "feat-x settled"
+  screen w1 "jobs: 2"
+  exits 1 "$copy/skills/coh-watch/wait-agent.sh" feat-x; has "feat-x gone"
+}
+
+leads_of_both_kinds_are_each_read_their_own_way() {
+  with_other
+  worktree feat/x; workspace w1 "$path" feat-x; agent w1 feat-x idle; of_kind other
+  screen w1 "jobs: 1"
+  worktree feat/y; workspace w2 "$path" feat-y; agent w2 feat-y idle
+  claude_screen w2 "talk" "auto mode on · 1 shell · ↓ to manage"
+  worktree feat/z; workspace w3 "$path" feat-z; agent w3 feat-z idle
+  claude_screen w3 "jobs: 1" "auto mode on"
+  passes "$copy/skills/coh-watch/quiet.sh"
+  equals "$(awk '{print $1, $2}' <<<"$out")" $'wait feat-x\nwait feat-y\nread feat-z'
+}
+
+its_question_is_closed_with_its_own_key() {
+  with_other
+  agent w1 feat-x blocked; of_kind other
+  screen w1 "PICK ONE: blue, red"
+  passes "$copy/skills/coh-watch/answer.sh" feat-x blue
+  called "herdr agent send-keys feat-x ctrl+x"
+  called "Their answer: blue"
+}
+
+one_that_herdr_knows_and_we_dont_is_read_as_claude() {
+  agent w1 feat-x blocked; of_kind codex
+  screen w1 "Allow this command? y/n"
+  exits 1 "$root/skills/coh-watch/answer.sh" feat-x yes
+  has "waits on an approval"; not_called "send-keys"
+}
+
+a_missing_file_never_reads_as_no_job() {
+  with_other; rm "$copy/agents/claude.sh"
+  worktree feat/x; workspace w1 "$path" feat-x
+  git -C "$path" commit -q --allow-empty -m work
+  git -C "$repo" merge -q --ff-only feat/x; git -C "$repo" push -q
+  screen w1 "nothing"
+  passes "$copy/skills/coh-cleanup/sweep.sh"
+  has "background job running"
+}
+
+check the_setting_picks_the_agent_of_a_lead
+check and_of_a_worker
+check without_the_setting_its_claude
+check an_agent_without_a_file_starts_nothing
+check its_own_screen_says_whether_a_job_runs
+check leads_of_both_kinds_are_each_read_their_own_way
+check its_question_is_closed_with_its_own_key
+check one_that_herdr_knows_and_we_dont_is_read_as_claude
+check a_missing_file_never_reads_as_no_job
+finish

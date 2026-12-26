@@ -111,7 +111,7 @@ before it gives up, default 5) can be set in the environment.
 just sent to start a turn.
 
 `wait-agent.sh`, `quiet.sh` and the coh-cleanup skill's `sweep.sh` share
-`background-job.sh`, which finds a running background job in the footer of Claude
-Code's screen, and nowhere else on it.
+`background-job.sh`, which finds a running background job on an agent's screen. How each
+kind of agent shows one is in `agents/`: for Claude Code in the footer, and nowhere else.
 
 Requires `herdr`, `jq`, `git` and, for CI, `gh`.
