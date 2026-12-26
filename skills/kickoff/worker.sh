@@ -11,6 +11,7 @@ die() { echo "$(basename "$0" .sh): $*" >&2; exit 1; }
 
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 repo=$(basename "$(dirname "$common")")
+# shellcheck disable=SC2034  # for the scripts that source this
 here=$(git rev-parse --show-toplevel)
 
 # setting <key>: its value in the project's settings, or nothing.
@@ -46,6 +47,7 @@ check_limit() {
 # fails only on the first prompt.
 choose_model() {
   model=${1:-$(setting "Worker model")}
+  # shellcheck disable=SC2034  # for the scripts that source this
   model_note=${model:-default}
   if [[ $model == auto ]]; then
     model="" model_note="default (Worker model is auto, and no --model was given)"

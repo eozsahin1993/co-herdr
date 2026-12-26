@@ -33,7 +33,7 @@ claim: verify it. Leads ask with the AskUserQuestion tool, so a question shows a
 blocked. If a lead still ended its turn with one in plain text, tell it to ask with
 that tool. A helper has no such tool: its question is for its lead.
 
-After `blocked`, wait again with `--next`. It returns only once the worker has gone
+After `blocked`, wait again at once with `--next`, before any answer is passed on. It returns only once the worker has gone
 on and ended that turn, whether the user answered it in its pane or had you
 pass the answer on. The wait is the only signal: workers don't message you.
 
@@ -56,7 +56,9 @@ approval: the user answers that in the lead's pane.
 ```
 
 It prints `<branch> <sha> <conclusion> <run id>` once the run of the branch's
-head commit has completed. For the failing jobs and their logs:
+head commit has completed, or `no CI run` with exit status 1 when none has shown up
+after a few looks: the repo may have no CI for that change, or the pull request a
+conflict. For the failing jobs and their logs:
 
 ```bash
 gh run view <run id> --json jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'
@@ -84,8 +86,9 @@ request, and starts with what to do:
 
 ## Tuning
 
-For CI, `WAIT_FIRST` (seconds before the first look, default 30) and
-`WAIT_EVERY` (between looks, default 90) can be set in the environment.
+For CI, `WAIT_FIRST` (seconds before the first look, default 30),
+`WAIT_EVERY` (between looks, default 90) and `WAIT_LOOKS` (looks that find no run
+before it gives up, default 5) can be set in the environment.
 `WAIT_START_MS` (default 30000) is how long `wait-worker.sh` gives a prompt
 just sent to start a turn.
 

@@ -31,12 +31,13 @@ background, the watch skill's `wait-worker.sh`, and act when it returns. Then
 read the lead's last message with `herdr agent read`.
 
 **Blocked** means the lead asked the user something, or waits on an approval.
-Tell the user only which lead is blocked, never what it asks, and don't answer it
-yourself: they do that in its pane. Only if they ask you to, for example from
+Wait again at once with `wait-worker.sh <lead> --next`, which returns after it has
+gone on, whoever answered. Tell the user only which lead is blocked, never what
+it asks, and don't answer it yourself: they do that in its pane. Only if they ask you to, for example from
 the phone, tell them the question, or pass their answer on with the watch
-skill's `answer.sh`. Then wait with `wait-worker.sh <lead> --next`. A lead that
-ended its turn with a question in plain text shows as finished: tell it to ask with
-the AskUserQuestion tool.
+skill's `answer.sh`. A lead that ended its turn with a question in plain text shows
+as finished: tell it to ask with the AskUserQuestion tool, unless the user is
+talking with it.
 
 A decision the user gave a lead directly is in its pull request: don't undo it
 or ask again.

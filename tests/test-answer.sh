@@ -35,7 +35,7 @@ never_closes_an_approval() {
 
 an_idle_lead_just_gets_the_answer() {
   agent w1 feat-x idle
-  passes "$answer" feat-x blue; not_called "send-keys"; sent blue
+  passes "$answer" feat-x blue; not_called "send-keys"; not_called "I closed it"; sent blue
 }
 
 one_that_went_on_is_left_alone() {

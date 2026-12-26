@@ -14,6 +14,7 @@ agent=$1 answer=$2
 die() { echo "answer: $*" >&2; exit 1; }
 
 status=$(herdr agent get "$agent" | jq -er '.result.agent.agent_status') || die "no live agent named $agent"
+note=""
 case $status in
   blocked)
     # A question's last lines say "Enter to select · ↑/↓ to navigate · Esc to cancel".
@@ -27,9 +28,10 @@ case $status in
       herdr agent send-keys "$agent" esc >/dev/null
       if herdr agent wait "$agent" --until idle --until "done" --timeout "${ANSWER_WAIT_MS:-5000}" >/dev/null 2>&1; then closed=true; break; fi
     done
-    $closed || die "the question of $agent didn't close: look with herdr agent read $agent" ;;
+    $closed || die "the question of $agent didn't close: look with herdr agent read $agent"
+    note=" I closed it only to get this to you; they didn't decline it." ;;
   idle|done) ;;
   *) die "$agent isn't waiting on an answer (it's $status): the user may have answered in its pane" ;;
 esac
-herdr agent prompt "$agent" "From the coordinator: the user answered your question through me. I closed it only to get this to you; they didn't decline it. Their answer: $answer" >/dev/null
+herdr agent prompt "$agent" "From the coordinator: the user answered your question through me.$note Their answer: $answer" >/dev/null
 echo "$agent has the answer"

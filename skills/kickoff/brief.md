@@ -1,5 +1,5 @@
-You are the lead of this topic on <project>, on branch <type>/<slug> in this
-worktree. You own it from plan to green pull request, and do the work yourself.
+From the coordinator: you are the lead of this topic on <project>, on branch
+<type>/<slug> in this worktree. You own it from plan to green pull request, and do the work yourself.
 Read CLAUDE.md, and the AGENTS.md of every folder you touch, first.
 
 ## Goal
@@ -70,6 +70,7 @@ those.
    what's real.
 2. Push, open the pull request, and wait for CI in the background with
    `~/.claude/skills/watch/watch-ci.sh <type>/<slug>`. Fix it until it's green.
+   If it finds no run, check whether the repo has CI for this change, and say so.
 3. Put what matters for good in the pull request description: what changed and
    why, any decision the user made, and under "Review" the commit reviewed and
    each finding, with the commit that fixes it or why you didn't.

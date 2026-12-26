@@ -102,8 +102,9 @@ herdr agent prompt <lead>-<tab name> "$(cat <filled helper-brief.md>)"
 ~/.claude/skills/watch/wait-worker.sh <lead>-<tab name>      # with run_in_background
 ```
 
-The script opens the tab in your worktree and starts Claude in it, with the
-project's permission mode and worker model, and prints the helper's name. It
+The helper's name is cut to fit when the lead's is long: use the one the script
+prints. The script opens the tab in your worktree and starts Claude in it, with the
+project's permission mode and worker model. It
 refuses when the project's `Workers:` limit is reached: then do that part
 yourself. Helpers send no notifications, can't ask the user, and can't start
 helpers.
