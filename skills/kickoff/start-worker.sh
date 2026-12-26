@@ -37,6 +37,22 @@ workspace=$(herdr workspace list | jq -r --arg common "$common" '
   [.result.workspaces[] | select(.worktree.is_linked_worktree == false and .worktree.repo_key == $common)][0].workspace_id // empty')
 [[ -n $workspace ]] || die "no herdr workspace holds the main checkout of $repo; open it in herdr first"
 
+# The project's limit on workers at once (Workers: <n>, 3 by default): count
+# this repo's workers that are working or blocked, the ones holding a task.
+settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
+max=$([[ -x $settings_sh ]] && "$settings_sh" --project "$repo" get Workers || true)
+max=${max:-3}
+if [[ $max =~ ^[0-9]+$ && $max -gt 0 ]]; then
+  # Not counting the worktree this runs from: the coordinator's own.
+  here=$(git rev-parse --show-toplevel)
+  ours=$(herdr workspace list | jq -c --arg common "$common" --arg here "$here" '
+    [.result.workspaces[] | select(.worktree.is_linked_worktree == true and .worktree.repo_key == $common
+      and .worktree.checkout_path != $here) | .workspace_id]')
+  busy=$(herdr agent list | jq --argjson ours "$ours" '
+    [.result.agents[] | select((.workspace_id as $w | $ours | index($w)) and (.agent_status == "working" or .agent_status == "blocked"))] | length')
+  (( busy < max )) || die "$busy workers are already busy, and the project allows $max at once (Workers: $max). Start this one when one finishes, or raise it with coord-settings"
+fi
+
 git fetch --quiet origin
 if [[ -z $base ]]; then
   base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)

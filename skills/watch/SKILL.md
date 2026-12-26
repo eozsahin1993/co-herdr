@@ -1,6 +1,6 @@
 ---
 name: watch
-description: "Wait for a herdr worker to finish its turn, or for a branch's CI run to finish, in the background and without polling. Use as a coordinator after briefing a worker or pushing a branch."
+description: "Wait for a herdr worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, and list workers that have gone quiet. Use as a coordinator after briefing a worker or pushing a branch, and at each hourly check-in."
 ---
 
 # Watch
@@ -44,6 +44,20 @@ gh api repos/<owner>/<repo>/actions/jobs/<job id>/logs
 `wait-worker.sh` is built on `herdr agent wait`, which blocks until the
 worker's state changes. It costs no tokens and returns at once. Asking a worker
 whether it's done would cost a turn on both sides, and interrupt it.
+
+## Quiet workers
+
+```bash
+<skill dir>/quiet.sh               # idle, done or unknown for 60+ min with no background job, and every blocked one
+<skill dir>/quiet.sh --minutes 30  # a shorter limit
+<skill dir>/quiet.sh --all         # every worker, with its status and minutes in it
+```
+
+Each line shows the worker, its status, the minutes in it, and its open pull
+request. herdr reports no times, so the script keeps when it first saw each
+status in `~/.claude/herdr-coord/state/<project>.tsv`. The first run starts
+the clock. Run it at each hourly check-in; the role says what to do with what
+it shows.
 
 ## A worker's own report
 

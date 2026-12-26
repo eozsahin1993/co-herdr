@@ -26,6 +26,7 @@ any line of their own below it.
 | Merge | `you`: the user merges · `me`: the coordinator merges once review and CI pass | `you` |
 | PRs | `single`: one per task · `stacked`: small ones, each built on the last; a GitHub stack where the repo allows it | `single` |
 | Permissions | `auto`: ordinary steps run, risky ones are checked · `manual`: a human approves each step · `acceptEdits`: file edits run, commands ask. For the coordinator and its workers; counts from their next start | `auto` |
+| Workers | how many workers may be busy at once (working or blocked); more are queued. Speed against tokens: lower it near a usage limit | `3` |
 
 ## Change them
 
@@ -48,4 +49,4 @@ decision, with no restart needed; only `Permissions` waits for the next start
 of the coordinator, or of each worker.
 
 The same settings can be given when starting a coordinator:
-`coordinator <name> [dir] --review … --merge … --prs … --permissions …`.
+`coordinator <name> [dir] --review … --merge … --prs … --permissions … --workers …`.

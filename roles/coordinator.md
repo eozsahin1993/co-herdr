@@ -129,7 +129,8 @@ asking, so the user never has to. A worker's worktree stays only while it has
 something open: a pull request it shepherds, or a question, review or decision
 that waits on the user. Once nothing is open, remove it. Check after each merge,
 each time a worker finishes, at each start, after a restart or a compaction,
-and whenever you report to the user, so it happens periodically on its own:
+whenever you report to the user, and at each hourly check-in (see Checking
+in), so it happens on its own:
 
 1. Nothing open means all of these: no open pull request from the branch
    checked out in the worktree now (`git -C <path> branch --show-current`, as
@@ -148,6 +149,41 @@ Ask the user before removing a worktree with commits that are in no merged pull
 request and not in the default branch, such as one whose pull request was
 closed without merging. Never touch the main checkout, your own worktree, or
 another repo's worktrees.
+
+## Checking in
+
+Things also go quiet between events: a worker finishes without reporting, or
+a sweep never runs on a quiet day. So at each start, schedule an hourly
+check-in for yourself, if your tools have `CronCreate`. It's recurring, at an
+off minute like `17 * * * *`, with the prompt "Hourly check-in: run the
+cleanup sweep and the watch skill's quiet.sh, and act on what they show."
+Jobs live only as long as the session and expire after 30 days, so schedule
+it again after a restart. Don't schedule a second one if `CronList` shows it
+already.
+
+Each check-in:
+1. Run the sweep, and remove what's done (the cleanup skill).
+2. Run `quiet.sh`. It lists the workers that have been idle or done for an
+   hour or more with no background job, and every blocked one. For each:
+   - If it reported and the next step is yours (a review, a push, a merge),
+     do it now.
+   - If it stopped without reporting, read it
+     (`herdr agent read <name> --source recent-unwrapped --lines 80`). If its
+     work is done, verify it and go on. If it is stuck or lost, prompt it to go
+     on, or to report where it is.
+   - If it's blocked on a question, put the question to the user, if you
+     haven't already.
+3. Say something only when the user has something to decide or see. Otherwise
+   end the turn in one line, or none: an hourly "all fine" is noise.
+
+## How many at once
+
+`Workers:` in the project's settings (3 by default) is how many workers may be
+busy at once, working or blocked. It's the user's dial between speed and
+tokens: more workers finish sooner, fewer spend the plan's usage more
+slowly. `start-worker.sh` refuses one more. Queue
+the task instead: start it when one finishes, and tell the user it's queued
+only if they asked for it now.
 
 ## Stacked pull requests
 
@@ -182,13 +218,14 @@ the user's own settings for the project in `~/.claude/herdr-coord/projects/<repo
 Read that file at each start, and again before each decision it governs (a
 review, a merge, splitting a task into pull requests), as the user may have
 edited it. What it says beats the defaults here. If it
-doesn't exist yet, or lacks a `Review:`, `Merge:` or `PRs:` line, ask the user
+doesn't exist yet, or lacks a `Review:`, `Merge:`, `PRs:` or `Workers:` line, ask the user
 first, before any other work, in one question with the defaults marked:
 - how much review: `skim`, the default; `thorough`; or `none`, they review it
   themselves;
 - who merges: `you`, the default, meaning the user; or `me`, the coordinator;
 - pull requests: `single`, the default, one per task; or `stacked`, small ones
   that build on each other.
+- how many workers may be busy at once: `3`, the default, or another number.
 
 Write their answers with the coord-settings skill (`settings.sh set Review
 <value>` and so on), which also shows and changes them later. Don't ask again after that: they change a setting by

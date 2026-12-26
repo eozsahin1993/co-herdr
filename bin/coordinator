@@ -8,10 +8,10 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage() { echo "usage: coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits]" >&2; exit 2; }
+usage() { echo "usage: coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>]" >&2; exit 2; }
 die() { echo "coordinator: $*" >&2; exit 1; }
 
-no_repo=false review="" merge="" prs="" permissions="" args=()
+no_repo=false review="" merge="" prs="" permissions="" workers="" args=()
 while [[ $# -gt 0 ]]; do
   case $1 in
     --no-repo) no_repo=true; shift ;;
@@ -19,6 +19,7 @@ while [[ $# -gt 0 ]]; do
     --merge) merge=${2:-}; shift 2 || usage ;;
     --prs) prs=${2:-}; shift 2 || usage ;;
     --permissions) permissions=${2:-}; shift 2 || usage ;;
+    --workers) workers=${2:-}; shift 2 || usage ;;
     -*) usage ;;
     *) args+=("$1"); shift ;;
   esac
@@ -30,6 +31,7 @@ dir=${args[1]:-$PWD}
 [[ -z $merge || $merge =~ ^(you|me)$ ]] || die "--merge is you (you merge) or me (the coordinator merges)"
 [[ -z $prs || $prs =~ ^(single|stacked)$ ]] || die "--prs is single (one per task) or stacked (small ones, each on the last)"
 [[ -z $permissions || $permissions =~ ^(auto|manual|acceptEdits)$ ]] || die "--permissions is auto, manual or acceptEdits; skipping the checks is left out on purpose"
+[[ -z $workers || $workers =~ ^[1-9][0-9]*$ ]] || die "--workers is how many workers may be busy at once: a number, 1 or more"
 prompt_file="$HOME/.claude/herdr-coord/coordinator.md"
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
@@ -63,12 +65,13 @@ else project=$(basename "$(dirname "$(git -C "$dir" rev-parse --path-format=abso
 # One script writes the settings: the coord-settings skill's.
 settings_sh="$HOME/.claude/skills/coord-settings/settings.sh"
 [[ -x $settings_sh ]] || settings_sh="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/../skills/coord-settings/settings.sh"
-if [[ -n $review$merge$prs$permissions ]]; then
+if [[ -n $review$merge$prs$permissions$workers ]]; then
   [[ -x $settings_sh ]] || die "can't find the coord-settings skill to write the settings; run install.sh"
   [[ -n $review ]] && "$settings_sh" --project "$project" set Review "$review" >/dev/null
   [[ -n $merge ]] && "$settings_sh" --project "$project" set Merge "$merge" >/dev/null
   [[ -n $prs ]] && "$settings_sh" --project "$project" set PRs "$prs" >/dev/null
   [[ -n $permissions ]] && "$settings_sh" --project "$project" set Permissions "$permissions" >/dev/null
+  [[ -n $workers ]] && "$settings_sh" --project "$project" set Workers "$workers" >/dev/null
 fi
 # The permission mode the project asks for, auto by default. Workers get the same.
 mode=$([[ -x $settings_sh ]] && "$settings_sh" --project "$project" get Permissions || true)
