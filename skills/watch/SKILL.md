@@ -1,6 +1,6 @@
 ---
 name: watch
-description: "Wait for a herdr worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, and list workers that have gone quiet. Use as a coordinator after briefing a worker or pushing a branch, and at each hourly check-in."
+description: "Wait for a herdr worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, and list the workers to read or wait for again. Use as a coordinator after briefing a worker or pushing a branch, when a worker is blocked, and at each start, restart or compaction."
 ---
 
 # Watch
@@ -13,19 +13,28 @@ skill's folder; run them with the Bash tool's `run_in_background`.
 
 ```bash
 <skill dir>/wait-worker.sh <agent>            # its turn is over
-<skill dir>/wait-worker.sh <agent> --commit   # ...and it has committed, with a clean tree
+<skill dir>/wait-worker.sh <agent> --commit   # ...and whether it has committed, with a clean tree
+<skill dir>/wait-worker.sh <agent> --next     # it was blocked: it has gone on, and that turn is over
 ```
 
 It returns on:
 
-- `blocked`: the worker waits on an approval or a question. Read it with
-  `herdr agent read <agent> --source recent-unwrapped --lines 80`. Don't
-  answer it yourself: put it to the user.
+- `blocked`: the worker waits on an approval or a question. Tell the user which
+  worker is blocked, in one line and a push notification, but not what it asks:
+  they read and answer it in the worker's pane. Don't answer it yourself.
 - `settled` or `done`: it is done or idle, and no background shell of its own
   still runs. A worker that says "I'll be notified when the run ends" isn't
   finished, and this waits past that.
 
-Then read what it reported. A worker saying it's done is a claim: verify it.
+Then read its last message with
+`herdr agent read <agent> --source recent-unwrapped --lines 80`. A report is a
+claim: verify it. A question means it is blocked too, though herdr calls it
+idle: treat it the same.
+
+After either kind of blocked, wait again with `--next`. It returns only once the
+worker has gone on and ended that turn, whether the user answered it in its pane
+or had you relay the answer. The wait is the only signal: workers don't message
+you.
 
 ## A branch's CI
 
@@ -48,23 +57,17 @@ whether it's done would cost a turn on both sides, and interrupt it.
 ## Quiet workers
 
 ```bash
-<skill dir>/quiet.sh               # idle, done or unknown for 60+ min with no background job, and every blocked one
-<skill dir>/quiet.sh --minutes 30  # a shorter limit
-<skill dir>/quiet.sh --all         # every worker, with its status and minutes in it
+<skill dir>/quiet.sh
 ```
 
-Each line shows the worker, its status, the minutes in it, and its open pull
-request. herdr reports no times, so the script keeps when it first saw each
-status in `~/.claude/herdr-coord/state/<project>.tsv`. The first run starts
-the clock. Run it at each hourly check-in; the role says what to do with what
-it shows.
+The backup for a wait that was lost: run it at each start, restart and
+compaction. Each line is one worker, with its herdr status and its open pull
+request, and starts with what to do:
 
-## A worker's own report
-
-Tell workers in the brief to send their report to you when they're done, with
-Claude Code's session messaging, and keep the wait as the backup. Don't have
-them use `herdr agent prompt` on you: that types into your input as if the
-user had typed it, so a worker's words would pass for the user's.
+- `read`: its turn is over, it's blocked, or herdr can't tell. Read it, and take
+  the next step.
+- `wait`: it's working, or a background job of its own is. Start a wait again,
+  unless one still runs.
 
 ## Tuning
 
@@ -72,5 +75,9 @@ For CI, `WAIT_FIRST` (seconds before the first look, default 30) and
 `WAIT_EVERY` (between looks, default 90) can be set in the environment.
 `WAIT_START_MS` (default 30000) is how long `wait-worker.sh` gives a prompt
 just sent to start a turn.
+
+`wait-worker.sh`, `quiet.sh` and the cleanup skill's `sweep.sh` share
+`background-job.sh`, which finds a running background job in the footer of Claude
+Code's screen, and nowhere else on it.
 
 Requires `herdr`, `jq`, `git` and, for CI, `gh`.

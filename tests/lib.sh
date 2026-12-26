@@ -77,10 +77,10 @@ workspace() {
       worktree: {is_linked_worktree: true, repo_key: $key, checkout_path: $path}}' >>"$FAKE/workspaces"
 }
 
-# agent <workspace> <name> <status> [<state_change_seq>]
+# agent <workspace> <name> <status>
 agent() {
-  jq -nc --arg ws "$1" --arg name "$2" --arg status "$3" --argjson seq "${4:-1}" \
-    '{workspace_id: $ws, name: $name, agent_status: $status, state_change_seq: $seq}' >>"$FAKE/agents"
+  jq -nc --arg ws "$1" --arg name "$2" --arg status "$3" --arg cwd "$PWD" \
+    '{workspace_id: $ws, pane_id: $ws, name: $name, agent_status: $status, cwd: $cwd}' >>"$FAKE/agents"
 }
 
 # not_workers <agent status>: the sessions of this repo that aren't workers.
@@ -95,10 +95,16 @@ not_workers() {
 # screen <workspace> <text>: what the pane of that workspace shows.
 screen() { printf '%s\n' "$2" >"$FAKE/screen-$1"; }
 
-# pull <open|merged> <branch> <number> [<head sha>]
+# claude_screen <workspace> <conversation> <footer>: a Claude Code screen there.
+claude_screen() {
+  local rule="────────────────────────────────"
+  screen "$1" "$2"$'\n\n'"$rule"$'\n❯\n'"$rule"$'\n'"  $3"
+}
+
+# pull <open|merged> <branch> <number> [<head sha>] [<base>]
 pull() {
-  jq -nc --arg state "$1" --arg branch "$2" --argjson number "$3" --arg head "${4:-}" \
-    '{state: $state, branch: $branch, number: $number, headRefOid: $head}' >>"$FAKE/pulls"
+  jq -nc --arg state "$1" --arg branch "$2" --argjson number "$3" --arg head "${4:-}" --arg base "${5:-main}" \
+    '{state: $state, branch: $branch, number: $number, headRefOid: $head, base: $base}' >>"$FAKE/pulls"
 }
 
 # worktree <branch>: a linked worktree on a new branch from main. Its path is in $path.

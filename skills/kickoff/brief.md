@@ -30,14 +30,19 @@ screenshots for anything a user can see.>
 - <The project's limits on heavy work: what counts as heavy, and how to check
   that nothing else heavy runs first.>
 - Never put secrets, keys or private data into commits, logs or messages.
-- If a decision belongs to the user, stop and say so: don't guess.
+- If a decision belongs to the user, stop and ask: don't guess. End your turn
+  with the question as your last message, complete enough to answer without
+  other context. The user reads and answers it here, in your pane.
+- When the user answers or instructs you here directly, follow it, and note the
+  decision in the pull request description, so nobody undoes it or asks again.
 
 ## When you're done
 
-Send your report to the coordinator, the Claude session named <coordinator>:
-find it with ListAgents and send it with SendMessage. Don't type into its
-pane with herdr. The report is a few lines:
-- what changed, and the commits;
+Put what matters for good in the pull request description: what changed and why,
+and any decision the user made. Then end your turn with your report as your last
+message, and don't message anyone: the coordinator is waiting for your turn to
+end, and reads it here, as the user can. The report is a few lines:
+- what changed, with the pull request link or the commits;
 - what you ran, with the results;
 - what you didn't run;
 - anything the user should decide or look at.

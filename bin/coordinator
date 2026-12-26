@@ -140,8 +140,8 @@ herdr agent start "$coord" --kind claude --pane "$pane" --timeout 60000 -- "${cl
   || die "Claude didn't come up ready in pane $pane (a trust or approval prompt?); check it with: herdr agent read $coord"
 
 # A new session waits for a first message, so send one: the coordinator then
-# does its start routine (settings, sweep, hourly check-in) without the user.
-herdr agent prompt "$coord" "You have just been started, and the user hasn't written yet. Do now what your role says to do at each start: read the project's settings and ask the user for any that are missing, clean up finished worktrees if this is a repo, and schedule the hourly check-in. Then wait for the user." \
+# does its start routine (settings, hourly cleanup, sweep, quiet workers) without the user.
+herdr agent prompt "$coord" "You have just been started, and the user hasn't written yet. Do now what your role says to do at each start: read the project's settings and ask the user for any that are missing, and if this is a repo, start the hourly cleanup, sweep once, and check on any workers already there. Then wait for the user." \
   --wait --until working --until blocked --timeout 15000 >/dev/null \
   || echo "coordinator: $coord is up, but its first prompt may not have gone through: if it sits idle, write to it to get it started; check it with: herdr agent read $coord" >&2
 

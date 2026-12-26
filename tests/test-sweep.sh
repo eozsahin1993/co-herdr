@@ -18,8 +18,15 @@ verdict() {
 
 keep_a_working_worker() { worker working; merged_by_hand; verdict keep feat/x "its worker is working"; }
 
+keep_a_blocked_worker() { worker blocked; merged_by_hand; verdict keep feat/x "its worker is blocked: it waits on an answer"; }
+
+keep_a_branch_on_hold() {
+  worker; merged_by_hand; git config branch.feat/x.coordHold true
+  verdict keep feat/x "on hold"
+}
+
 keep_a_background_job() {
-  worker; merged_by_hand; screen w1 "bypass off · 1 shell · ctrl+t"
+  worker; merged_by_hand; claude_screen w1 "⏺ Tests run in the background." "⏵⏵ auto mode on · 1 shell · ↓ to manage"
   verdict keep feat/x "its worker has a background job running"
 }
 
@@ -39,7 +46,7 @@ a_detached_worktree_shows_every_reason_in_its_column() {
   worker working; git -C "$path" checkout -q --detach
   verdict keep "(detached)" "its worker is working"
   rm "$FAKE/workspaces"; workspace w1 "$path" feat-x idle
-  screen w1 "1 shell still running"
+  claude_screen w1 "" "⏵⏵ auto mode on · 2 shells"
   verdict keep "(detached)" "its worker has a background job running"
   rm "$FAKE/screen-w1"; touch "$path/new"
   verdict keep "(detached)" "uncommitted files"
@@ -111,10 +118,84 @@ remove_goes_on_after_one_it_leaves_alone() {
   has "w1 feat-x: removed"
 }
 
+# A worker that shows a test, a diff or an old turn's line about shells isn't busy.
+text_about_shells_on_the_screen_is_no_background_job() {
+  worker; merged_by_hand
+  claude_screen w1 $'  ⎿  +  screen w1 "1 shell still running"\n· 2 shells · ↓ to manage\n✻ Worked for 26s · done 12:24 PM · 1 shell still running' \
+    "⏵⏵ auto mode on (shift+tab to cycle) · PR #7"
+  verdict "done" feat/x "all in main"
+}
+
+keep_one_with_the_job_below_an_empty_line() {
+  worker; merged_by_hand
+  claude_screen w1 "⏺ Reviewing." $'\n  ⏵⏵ auto mode on · 4 background tasks · /tasks to see subagents'
+  verdict keep feat/x "its worker has a background job running"
+  passes "$sweep" --remove-done; not_called "worktree remove"
+}
+
+keep_one_whose_pane_cant_be_read() {
+  worker; merged_by_hand; mkdir "$FAKE/screen-w1"  # cat fails on it
+  verdict keep feat/x "its worker has a background job running"
+}
+
+never_done_when_github_cant_say() {
+  worker; commit "$path"; pull merged feat/x 7 "$(git rev-parse feat/x)"; pull open feat/x 8
+  # gh answers the first question, about the repo, and then no more.
+  mkdir "$T/bin"
+  # shellcheck disable=SC2016  # for the script it writes, not this one
+  printf '#!/bin/sh\n[ "$1" = repo ] || exit 4\nexec "%s/tests/fakes/gh" "$@"\n' "$root" >"$T/bin/gh"
+  chmod +x "$T/bin/gh"; PATH="$T/bin:$PATH"
+  passes "$sweep"; has "can't tell what's open in it"
+  passes "$sweep" --remove w1; has "can't tell what's open in it, left alone"
+  run "$sweep" --remove-done
+  not_called "worktree remove"
+}
+
+remove_keeps_a_remote_branch_others_build_on() {
+  worker; merged_by_hand; pull open feat/y 8 "" feat/x
+  passes "$sweep" --remove w1
+  has "w1 feat-x: removed, local branch deleted, remote branch kept: pull request #8 is based on it"
+  not_called "gh api"
+}
+
+remove_done_takes_only_the_done_ones() {
+  worker; merged_by_hand; agent w1 feat-x "done"
+  worktree feat/y; workspace w2 "$path" feat-y; agent w2 feat-y idle; commit "$path"
+  passes "$sweep" --remove-done
+  equals "$out" "w1 feat-x: removed, local branch deleted, remote branch deleted"
+}
+
+# herdr gives a workspace with no agent the status unknown.
+remove_done_takes_one_whose_worker_is_gone() {
+  worker unknown; merged_by_hand
+  passes "$sweep" --remove-done; has "w1 feat-x: removed"
+}
+
+# Each agent counts, whatever the workspace's own status was in the list.
+remove_done_leaves_any_agent_that_isnt_idle_or_done() {
+  worker; merged_by_hand
+  local status
+  for status in working blocked unknown; do
+    rm -f "$FAKE/agents"; agent w1 feat-x idle; agent w1 feat-x-docs "$status"
+    passes "$sweep" --remove-done; equals "$out" ""
+  done
+  not_called "worktree remove"
+}
+
+remove_done_goes_on_after_one_that_fails() {
+  workspace w0 "$T/worktrees/deleted-by-hand" feat-w
+  worker; merged_by_hand
+  run "$sweep" --remove-done
+  has "w1 feat-x: removed"
+}
+
 remove_needs_a_workspace() { exits 2 "$sweep" --remove; has "usage: sweep.sh"; }
 
 check keep_a_working_worker
+check keep_a_blocked_worker
+check keep_a_branch_on_hold
 check keep_a_background_job
+check text_about_shells_on_the_screen_is_no_background_job
 check keep_uncommitted_files
 check keep_an_open_pull_request
 check keep_a_branch_with_nothing_committed
@@ -130,5 +211,13 @@ check a_worker_named_like_general_is_listed
 check remove_takes_a_done_worktree_and_its_branches
 check remove_leaves_keep_and_ask_alone
 check remove_goes_on_after_one_it_leaves_alone
+check keep_one_with_the_job_below_an_empty_line
+check keep_one_whose_pane_cant_be_read
+check never_done_when_github_cant_say
+check remove_keeps_a_remote_branch_others_build_on
+check remove_done_takes_only_the_done_ones
+check remove_done_takes_one_whose_worker_is_gone
+check remove_done_leaves_any_agent_that_isnt_idle_or_done
+check remove_done_goes_on_after_one_that_fails
 check remove_needs_a_workspace
 finish

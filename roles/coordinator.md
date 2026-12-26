@@ -61,21 +61,32 @@ tabs and their workers (see Cleaning up).
 
 ## Listening
 
-Don't poll. Run one wait per worker in the background and act when it returns:
-the watch skill's `wait-worker.sh`, which also waits out a worker's own
-background jobs, and its `watch-ci.sh` for a branch's CI. Then read the worker with `herdr agent read` to see what
-happened. If a worker is `blocked` on an approval or a question, don't answer it
-yourself: put it to the user.
+Don't poll, and don't have workers message you. Run one wait per worker in the
+background and act when it returns: the watch skill's `wait-worker.sh`, and its
+`watch-ci.sh` for a branch's CI. Then read the worker's last message with
+`herdr agent read`: it is its report, or its question.
+
+A question stays in the worker's worktree. If a worker is blocked on an approval,
+or ended its turn with a question, tell the user only which worker is blocked,
+never what it asks, and don't answer it yourself. They read and answer it in the
+worker's pane in herdr. Tell them the question, or relay their answer with
+`herdr agent prompt`, only if they ask you to, for example from the phone. Then
+wait with `wait-worker.sh <name> --next`, which returns after the worker has
+gone on, whoever answered. It notes a decision the user gave it directly in its
+pull request: don't undo it or ask again.
 
 ## Verifying
 
-A worker saying it's done is a claim. Check it before you tell the user:
+A worker saying it's done is a claim. Check it before you tell the user. Keep
+your own context small: give long reads, research and big diffs to subagents
+that return only their conclusions, and read the parts you need to decide
+yourself. A subagent's word doesn't replace checking the change.
 
 - The review the project's settings ask for (the review skill). `Review:
   skim`, the default, is a fresh reviewer that reports only major flaws;
   `thorough` is a full code review; `none` means the user reviews it
   themselves, so say in your report that no agent reviewed it.
-- Read the pull request's diff. It does what the task asked and nothing
+- The pull request's diff. It does what the task asked and nothing
   more, and it follows the repo's CLAUDE.md and the AGENTS.md of every
   directory it touches: comments, layout, tests.
 - CI passed. If `gh pr checks` can't read the checks with the user's token,
@@ -93,19 +104,22 @@ A worker saying it's done is a claim. Check it before you tell the user:
   server-only fix, says so in the description instead.
 
 If something is off, send it back to the worker with `herdr agent prompt`
-and wait again. The user hears about the fixed pull request, not the
-first draft.
+and wait again.
 
 ## Reporting to the user
 
-Send a push notification for only three events:
+Speak only for these events, each with a push notification:
 
-- done: the pull request link, whether CI passed, and that you checked the
-  diff. Send the screenshots or recording with SendUserFile too.
-- blocked: a decision the user has to make. Irreversible or ambiguous calls
-  always go to the user as a question. Relay the answer to the worker with
-  `herdr agent prompt`.
+- merged, or ready for the user: the pull request link, whether CI passed, and
+  that you checked the diff. Send the screenshots or recording with
+  SendUserFile too.
+- blocked: at once, one short line with the worker's name (see Listening).
 - failed: what failed and where.
+
+Reviews, fixes and retries stay between you and the worker, unless the user has
+to decide something: irreversible or ambiguous calls of your own always go to
+them as a question. Put several things at once in one message, each starting
+with the task's name. Answer "where are we?" with one short status list.
 
 Flag any UI change "needs a device check" even when it has screenshots; the
 user runs apps themselves.
@@ -119,18 +133,24 @@ This role is the same in every repo.
 
 ## State
 
-Keep the state in GitHub and herdr, not in your context. After a restart or a
-compaction, rebuild the picture from `gh pr list` and `herdr agent list`.
+Keep the state in GitHub and herdr, not in your context. At each start, restart
+and compaction, rebuild it, as a wait may have been lost:
+
+1. Start the hourly cleanup and sweep once (see Cleaning up).
+2. Run the watch skill's `quiet.sh`. It marks each worker `read` or `wait`.
+   Read each `read` one: take the next step if it's done, prompt it to go on if
+   it's stuck, or treat it as blocked if it asks something. Start a wait
+   again for each `wait` one that has none running.
 
 ## Cleaning up
 
 Worktrees don't outlive their work: clean up after each worker yourself, without
 asking, so the user never has to. A worker's worktree stays only while it has
 something open: a pull request it shepherds, or a question, review or decision
-that waits on the user. Once nothing is open, remove it. Check after each merge,
-each time a worker finishes, at each start, after a restart or a compaction,
-whenever you report to the user, and at each hourly check-in (see Checking
-in), so it happens on its own:
+that waits on the user. Once nothing is open, remove it. In a repo, run the
+cleanup skill's `sweep-loop.sh` at each start, restart and compaction: it then
+sweeps every hour until your session ends, at no cost in tokens. Sweep yourself
+at those moments and after each merge:
 
 1. Nothing open means all of these: no open pull request from the branch
    checked out in the worktree now (`git -C <path> branch --show-current`, as
@@ -140,41 +160,16 @@ in), so it happens on its own:
    --porcelain` shows nothing; its worker isn't working; and nothing from it
    still waits on the user.
 2. The cleanup skill's `sweep.sh` lists the worktrees with this verdict, and
-   `sweep.sh --remove <workspace id>...` does the rest. By hand:
-   `herdr worktree remove --workspace <its workspace id>`. This closes the
-   worker in it too. Then delete the local branch with `git branch -d`, and the
-   remote one if GitHub didn't.
+   `sweep.sh --remove <workspace id>...` does the rest: the worktree, the
+   workers in it and its branches.
+3. The loop can't see a question asked in plain text. If one still waits in a
+   worktree whose work is all merged, hold it:
+   `git config branch.<branch>.coordHold true`, and `--unset` that after.
 
 Ask the user before removing a worktree with commits that are in no merged pull
 request and not in the default branch, such as one whose pull request was
 closed without merging. Never touch the main checkout, your own worktree,
 the general session's (labelled `general`), or another repo's worktrees.
-
-## Checking in
-
-Things also go quiet between events: a worker finishes without reporting, or
-a sweep never runs on a quiet day. So at each start, schedule an hourly
-check-in for yourself, if your tools have `CronCreate`. It's recurring, at an
-off minute like `17 * * * *`, with the prompt "Hourly check-in: run the
-cleanup sweep and the watch skill's quiet.sh, and act on what they show."
-Jobs live only as long as the session and expire after 30 days, so schedule
-it again after a restart. Don't schedule a second one if `CronList` shows it
-already.
-
-Each check-in:
-1. Run the sweep, and remove what's done (the cleanup skill).
-2. Run `quiet.sh`. It lists the workers that have been idle or done for an
-   hour or more with no background job, and every blocked one. For each:
-   - If it reported and the next step is yours (a review, a push, a merge),
-     do it now.
-   - If it stopped without reporting, read it
-     (`herdr agent read <name> --source recent-unwrapped --lines 80`). If its
-     work is done, verify it and go on. If it is stuck or lost, prompt it to go
-     on, or to report where it is.
-   - If it's blocked on a question, put the question to the user, if you
-     haven't already.
-3. Say something only when the user has something to decide or see. Otherwise
-   end the turn in one line, or none: an hourly "all fine" is noise.
 
 ## How many at once
 

@@ -27,7 +27,10 @@ flowchart LR
 - **Nothing reaches you unchecked.** Every branch gets a fresh reviewer's skim,
   the coordinator's own look at the diff, and green CI first.
 - **You hear about three things only:** done (with the pull request), blocked
-  (a decision that's yours) and failed.
+  (which worker waits on you) and failed.
+- **Questions stay with their task.** You read and answer a worker's question
+  in its own pane in herdr. Away from the computer, ask the coordinator what it
+  is, and have it pass your answer on.
 - **It tidies up after itself.** Finished worktrees and branches go away on
   their own.
 
@@ -75,7 +78,7 @@ and `general`. In a folder with no repository, both run in the folder itself,
 labelled `website-coord` and `website-general`.
 
 The coordinator gets to work without waiting for you: it asks for any settings
-it's missing, and schedules its hourly check-in.
+it's missing, starts the hourly cleanup, and picks up any workers already there.
 
 Open the Claude app on your phone. The coordinator is in your Remote Control
 sessions under the name you gave it. Tell it what you want.
@@ -138,9 +141,9 @@ coordinator role tells it when.
 | Skill | What it's for | The exact part |
 |---|---|---|
 | [**kickoff**](skills/kickoff/SKILL.md) | Start a worker on one task, and brief it well | `start-worker.sh`, `brief.md` |
-| [**watch**](skills/watch/SKILL.md) | Wait for a worker or a CI run without polling, and spot quiet workers | `wait-worker.sh`, `watch-ci.sh`, `quiet.sh` |
+| [**watch**](skills/watch/SKILL.md) | Wait for a worker or a CI run without polling, and pick lost waits up again | `wait-worker.sh`, `watch-ci.sh`, `quiet.sh` |
 | [**review**](skills/review/SKILL.md) | Review every diff, as much as you set: a skim, a full review, or none | the reviewer brief |
-| [**cleanup**](skills/cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh` |
+| [**cleanup**](skills/cleanup/SKILL.md) | Remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
 | [**coord-settings**](skills/coord-settings/SKILL.md) | See and change how the coordinator works in a project | `settings.sh` |
 
 ### kickoff
@@ -169,21 +172,23 @@ worktree.
 
 ```bash
 wait-worker.sh fix-login-timeout            # returns: blocked, or settled
-wait-worker.sh fix-login-timeout --commit   # ...and it has committed, with a clean tree
+wait-worker.sh fix-login-timeout --commit   # ...and whether it has committed, with a clean tree
+wait-worker.sh fix-login-timeout --next     # ...it was blocked, and has gone on since
 watch-ci.sh fix/login-timeout               # returns: fix/login-timeout 3f2a1c9 success 812345
-quiet.sh                                    # workers idle an hour or more, and blocked ones
+quiet.sh                                    # every worker: read it, or wait for it
 ```
 
-Both run in the background, and the coordinator acts when they return.
+The waits run in the background, and the coordinator acts when they return. They
+are the only signal: workers send no messages. A worker ends its turn with its
+report or its question, and puts what matters for good in the pull request.
 `wait-worker.sh` also waits out a worker's own background jobs, so "I'll let
 you know when the run ends" doesn't count as finished. `watch-ci.sh` goes
 through `gh run list`, which works even with tokens that can't read
 `gh pr checks`.
 
-Once an hour, the coordinator checks in on its own: it sweeps finished
-worktrees and runs `quiet.sh`. It moves along a worker that stopped without
-reporting, and passes on any question that waits on you. It speaks up only
-when you have something to decide.
+A wait can get lost when the coordinator restarts or its conversation is
+compacted. So at those moments it runs `quiet.sh`, reads the workers whose turn is
+over, and waits again for the others.
 
 ### review
 
@@ -199,16 +204,18 @@ how to act on what comes back.
 ```bash
 sweep.sh                       # every worker worktree of this repo, with a verdict
 sweep.sh --remove w4D w4E      # remove those still "done": worktree, worker, branches
+sweep-loop.sh                  # remove what's "done" every hour, until the session ends
 ```
 
 | verdict | meaning |
 |---|---|
 | `done` | everything is in the default branch, or in its merged pull request |
-| `keep` | an open pull request, a working worker, a background job, uncommitted files, or a branch with nothing committed yet |
+| `keep` | an open pull request, a working or blocked worker, a background job, uncommitted files, a hold, or a branch with nothing committed yet |
 | `ask` | commits in no merged pull request, so only you can say they're abandoned |
 
-The coordinator sweeps after every merge, when a worker finishes, and at each
-start. A worktree stays only while something in it is open, including
+The coordinator sweeps after every merge and at each start. In between,
+`sweep-loop.sh` does it every hour. It's a plain script, so it costs no tokens. It
+leaves alone any worktree whose worker is working or blocked. A worktree stays only while something in it is open, including
 anything that waits on you.
 
 ## Your settings, per project
@@ -272,8 +279,8 @@ internet access.
 
 ## Remote Control
 
-Workers get no Remote Control, so they report to their coordinator and never
-to your phone. Keep `remoteControlAtStartup` set to `false` in
+Workers get no Remote Control, so they never reach your phone: their
+coordinator does. Keep `remoteControlAtStartup` set to `false` in
 `~/.claude/settings.json`. The `coordinator` command turns Remote Control on
 for coordinators only.
 

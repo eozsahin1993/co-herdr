@@ -7,12 +7,13 @@ echo "gh $*" >>"$FAKE/calls"
 
 [[ ! -e $FAKE/gh-down ]] || { echo "gh: not logged in" >&2; exit 4; }
 
-state="" branch="" query=.
+state="" branch="" base="" query=.
 args=("$@")
 while [[ $# -gt 0 ]]; do
   case $1 in
     --state) state=$2; shift ;;
     --head) branch=$2; shift ;;
+    --base) base=$2; shift ;;
     --jq) query=$2; shift ;;
   esac
   shift
@@ -22,7 +23,8 @@ case "${args[0]:-} ${args[1]:-}" in
   "repo view") echo '{"nameWithOwner": "example/app", "defaultBranchRef": {"name": "main"}}' | jq -r "$query" ;;
   "pr list")
     if [[ -e $FAKE/pulls ]]; then cat "$FAKE/pulls"; fi |
-      jq -s --arg state "$state" --arg branch "$branch" 'map(select(.state == $state and ($branch == "" or .branch == $branch)))' | jq -r "$query" ;;
+      jq -s --arg state "$state" --arg branch "$branch" --arg base "$base" \
+        'map(select(.state == $state and ($branch == "" or .branch == $branch) and ($base == "" or .base == $base)))' | jq -r "$query" ;;
   "api -X"|"extension list"|"auth status") ;;
   *) echo "gh ${args[*]}" >>"$FAKE/unknown"; exit 64 ;;
 esac

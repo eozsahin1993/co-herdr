@@ -33,9 +33,24 @@ case "${1:-} ${2:-}" in
     created "$path" ;;
   "worktree remove")
     path=$(list workspaces | jq -er --arg ws "$(option --workspace "$@")" '.[] | select(.workspace_id == $ws) | .worktree.checkout_path')
-    git worktree remove "$path" ;;
+    git worktree remove "$path"
+    # Its workspace closes with it.
+    jq -c --arg path "$path" 'select(.worktree.checkout_path != $path)' "$FAKE/workspaces" >"$FAKE/workspaces.new"
+    mv "$FAKE/workspaces.new" "$FAKE/workspaces" ;;
   "agent list") list agents | jq '{result: {agents: .}}' ;;
   "agent get") list agents | jq -e --arg name "$3" 'map(select(.name == $name))[0] | select(. != null) | {result: {agent: .}}' ;;
+  "agent read") if [[ -e $FAKE/screen-$(list agents | jq -r --arg name "$3" '.[] | select(.name == $name) | .pane_id') ]]; then
+      cat "$FAKE/screen-$(list agents | jq -r --arg name "$3" '.[] | select(.name == $name) | .pane_id')"; fi ;;
+  # Without --until: its turn is over at once. With --until: a prompt just sent
+  # (--timeout) times out, and a wait for its next turn ends with the status in
+  # $FAKE/next-status, or says the worker is gone.
+  "agent wait")
+    if [[ $* == *--until* ]]; then
+      [[ $* != *--timeout* && -e $FAKE/next-status ]] || exit 1
+      jq -c --arg name "$3" --arg status "$(cat "$FAKE/next-status")" \
+        'if .name == $name then .agent_status = $status else . end' "$FAKE/agents" >"$FAKE/agents.new"
+      mv "$FAKE/agents.new" "$FAKE/agents"
+    fi ;;
   "agent start")
     [[ $3 =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || { echo "not a herdr name: $3" >&2; exit 1; }
     echo '{}' ;;

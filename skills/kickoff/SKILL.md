@@ -80,10 +80,10 @@ A good brief:
   not to touch.
 - **Stays narrow:** one task. Spin off what's unrelated into another worker.
 
-The brief asks the worker to send you its report when it's done, with
-Claude Code's session messaging. That's one message, and you hear at once.
-Start a wait with the `watch` skill anyway, as the backup for a worker that
-forgets or gets stuck.
+Then start a wait with the `watch` skill: it is what tells you that the worker
+is done or blocked. The worker sends no message. It ends its turn with its
+report, or its question, as its last message, and puts what matters for good in
+the pull request description.
 
 ## Steps in parallel
 
