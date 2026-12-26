@@ -183,6 +183,18 @@ wrong_calls_print_the_usage() {
   has "usage: dashboard.py"
 }
 
+the_chat_gets_the_same_as_a_list() {
+  limits 4 "{\"five_hour\":{\"used_percentage\":42.4,\"resets_at\":$(in_minutes 130)}}"
+  logs "$HOME/.herdr/worktrees/app/feat-x"; reply m1 1000000 0 0 500000
+  passes "$pane" usage --chat
+  in_order "**Claude limits** · updated 4m ago" "- 5 hours: 42%, resets in 2h 10m" "- week: not reported by Claude Code" \
+    "**Tokens today**" "- feat-x: 1.5M"
+  rm "$HOME/.claude/herdr-coord/state/limits.json"
+  passes "$pane" usage --chat
+  in_order "no numbers yet" "An API key has no plan limits"
+  lacks "%"
+}
+
 check both_limits_show_with_their_age_and_reset
 check each_limit_is_one_row
 check an_absent_limit_is_said_not_shown_as_zero
@@ -199,4 +211,5 @@ check a_small_pane_keeps_the_limits_and_adds_up_the_rest
 check it_gives_the_terminal_back
 check a_missing_python_is_named
 check wrong_calls_print_the_usage
+check the_chat_gets_the_same_as_a_list
 finish

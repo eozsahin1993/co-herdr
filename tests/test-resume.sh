@@ -248,7 +248,7 @@ another_folder_ends_nothing() {
 from_its_own_pane_it_ends_nothing() {
   plain
   HERDR_PANE_ID=p1 leaves
-  has "this is its own pane: run this from another one"
+  has "this is its own pane: run coordinator resume from another one"
   untouched
   HERDR_PANE_ID=p2 resume
   ended
@@ -271,7 +271,7 @@ wrong_calls_are_refused() {
   leaves nobody
   has "no coordinator or general session named nobody"
   HERDR_ENV="" leaves
-  has "from inside a herdr pane"
+  has "in a terminal inside herdr"
 }
 
 check a_plain_one_is_ended_and_continued

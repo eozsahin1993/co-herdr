@@ -80,7 +80,7 @@ fi
 
 if ! $write; then
   say "this would go at the end of $config:"
-  printf '\n%s\n\nNothing is changed yet. To add it: coordinator sidebar --write\n' "$lines"
+  printf '\n%s\n\nNothing is changed yet. To add it, run in a terminal: coordinator sidebar --write\n' "$lines"
   exit 0
 fi
 mkdir -p "$(dirname "$config")"
@@ -91,4 +91,4 @@ if [[ -e $config ]]; then
   say "kept the old config as $keep"
 fi
 cat "$new" >"$config"  # into the file itself, which may be a link into someone's dotfiles
-say "added the stages to $config. To see them, run: $reload"
+say "added the stages to $config. To see them, run in a terminal: $reload"

@@ -91,8 +91,8 @@ after_a_herdr_restart_the_screens_start_again() {
   now_runs r ""; now_runs u ""
   layout
   has "started the report again, started the usage again"
-  equals "$(changes)" "herdr pane run r ~/.claude/herdr-coord/dashboard/pane.sh report
-herdr pane run u ~/.claude/herdr-coord/dashboard/pane.sh usage"
+  equals "$(changes)" "herdr pane run r ~/.local/bin/coordinator report
+herdr pane run u ~/.local/bin/coordinator usage"
   layout
   unchanged
 }
@@ -169,8 +169,8 @@ without_a_repository_the_screens_know_it() {
   jq -nc '{workspace_id: "w1", label: "desk-coord"}' >"$FAKE/workspaces"
   closed u; now_runs r ""
   layout
-  called "pane run r ~/.claude/herdr-coord/dashboard/pane.sh report --no-repo"
-  called "pane.sh usage --no-repo"
+  called "pane run r ~/.local/bin/coordinator report --no-repo"
+  called "coordinator usage --no-repo"
 }
 
 only_in_a_coordinators_workspace() {
@@ -191,6 +191,88 @@ two_at_once_open_nothing_twice() {
   [[ ! -e $HOME/.claude/herdr-coord/state/layout-w1.lock ]] || fail "it left its lock"
 }
 
+only() { : >"$FAKE/calls"; passes "$root/bin/coordinator" layout "$1"; }
+one_pane_by_name_leaves_the_others_closed() {
+  coordinator_workspace
+  closed t u
+  only report
+  has "layout: the report pane is there"; unchanged
+  closed r
+  local name
+  # Each on its own first, right beside Claude.
+  for name in terminal report usage; do
+    cp "$FAKE/panes" "$T/before"
+    only "$name"
+    has "layout: opened $name"
+    equals "$(column)" "$name$([[ $name == terminal ]] || echo '*')"
+    [[ $(grep 'pane split' "$FAKE/calls") == *"split claude --direction right"*"--no-focus" ]] || fail "$(cat "$FAKE/calls")"
+    mv "$T/before" "$FAKE/panes"
+  done
+  # And in its place among the others, in whatever order they come.
+  only usage; only terminal; only report
+  equals "$(column)" "terminal report* usage*"
+  exits 2 "$root/bin/coordinator" layout nonsense
+}
+
+# herdr_focuses: herdr's socket. It keeps the pane of each request in $FAKE/focus.
+herdr_focuses() {
+  export HERDR_SOCKET_PATH="$T/s"
+  python3 -I - "$T/s" "$FAKE/focus" <<'PY' &
+import json, socket, sys
+server = socket.socket(socket.AF_UNIX)
+server.bind(sys.argv[1])
+server.listen(5)
+while True:
+    asked, _ = server.accept()
+    with asked, asked.makefile('rwb') as lines, open(sys.argv[2], 'a') as told:
+        ask = json.loads(lines.readline())
+        print(ask['method'], ask['params']['pane_id'], file=told, flush=True)
+        lines.write(b'{}\n')
+PY
+  socket_pid=$!
+  disown  # no word of its end
+  # shellcheck disable=SC2064  # as it is now
+  trap "kill $socket_pid; rm -rf '$T'" EXIT
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [[ ! -S $T/s ]] || return 0; sleep 0.1; done
+  fail "no socket"
+}
+
+# A real swap in herdr focuses the pane, and goes to its workspace.
+the_focus_goes_back_after_a_swap() {
+  coordinator_workspace; herdr_focuses
+  closed r
+  change 'if .pane_id == "claude" then .focused = true else . end'
+  only report
+  has "layout: opened report"
+  equals "$(cat "$FAKE/focus")" "pane.focus claude"
+  # The user is in another workspace: the coordinator's tab gets its own back first.
+  closed "$(jq -r 'select(.label == "report").pane_id' "$FAKE/panes")"
+  rm "$FAKE/focus"
+  change '.focused = (.pane_id == "u")'
+  jq -nc '{pane_id: "far", workspace_id: "w9", tab_id: "w9:t1", label: null, cwd: "/", runs: "", focused: true}' >>"$FAKE/panes"
+  only report
+  equals "$(cat "$FAKE/focus")" "pane.focus u
+pane.focus far"
+}
+
+the_screens_are_known_however_they_run() {
+  coordinator_workspace
+  now_runs r "bash /u/.local/bin/coordinator report"; now_runs u "bash /x/dashboard/pane.sh usage"
+  layout
+  unchanged
+}
+
+# As in herdr-coord itself: its own workspace is labeled like a coordinator's.
+a_main_checkout_named_coord_is_no_coordinators() {
+  coordinator_workspace
+  jq -nc '{workspace_id: "w1", label: "my-coord", worktree: {is_linked_worktree: false, checkout_path: "/x/my-coord"}}' >"$FAKE/workspaces"
+  jq -nc '{workspace_id: "w1", pane_id: "claude", agent: "claude", agent_status: "idle"}' >"$FAKE/agents"
+  closed r
+  exits 1 "$root/bin/coordinator" layout
+  has "isn't a coordinator's workspace"
+  unchanged
+}
+
 check nothing_missing_changes_nothing
 check each_closed_pane_comes_back_in_its_place
 check only_the_pane_that_makes_room_changes_its_size
@@ -205,4 +287,8 @@ check a_pane_it_cannot_name_is_closed_again
 check without_a_repository_the_screens_know_it
 check only_in_a_coordinators_workspace
 check two_at_once_open_nothing_twice
+check one_pane_by_name_leaves_the_others_closed
+check the_screens_are_known_however_they_run
+check a_main_checkout_named_coord_is_no_coordinators
+check the_focus_goes_back_after_a_swap
 finish

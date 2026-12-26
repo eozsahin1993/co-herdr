@@ -8,7 +8,7 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage() { echo "usage: coordinator init [dir] [--no-general] [settings...]  |  coordinator layout  |  coordinator resume [name] [--fresh]  |  coordinator sidebar [--write]  |  coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>]" >&2; exit 2; }
+usage() { echo "usage: coordinator init [dir] [--no-general] [settings...]  |  coordinator report|usage [--no-repo] [--once]  |  coordinator layout [terminal|report|usage]  |  coordinator resume [name] [--fresh]  |  coordinator sidebar [--write]  |  coordinator [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>]" >&2; exit 2; }
 die() { echo "coordinator: $*" >&2; exit 1; }
 
 # What a new session and `coordinator resume` have in common.
@@ -104,7 +104,7 @@ first_prompt="You have just been started, and the user hasn't written yet. Do no
 # send_prompt <agent> <prompt>
 send_prompt() {
   herdr agent prompt "$1" "$2" --wait --until working --until blocked --timeout 15000 >/dev/null \
-    || echo "coordinator: $1 is up, but its first prompt may not have gone through: if it sits idle, write to it to get it started; check it with: herdr agent read $1" >&2
+    || echo "coordinator: $1 is up, but its first prompt may not have gone through: if it sits idle, write to it to get it started; check it in a terminal with: herdr agent read $1" >&2
 }
 
 no_repo=false review="" merge="" prs="" permissions="" workers="" worker_model="" compact_at="" general=false no_general=false args=()
@@ -113,14 +113,22 @@ no_repo=false review="" merge="" prs="" permissions="" workers="" worker_model="
 # chat app's #general: a second phone session for questions and research that
 # aren't coordinator work, in a worktree of its own. --no-general leaves that
 # one out.
+# `coordinator report` and `coordinator usage` show that screen of the dashboard, live, in this
+# terminal. With --chat, for Claude, they open its pane and print a list: see dashboard/show.sh.
+# shellcheck source=dashboard/workspace.sh
+source "$(dirname "$self")/../dashboard/workspace.sh"
+if is_tile "${1:-}"; then
+  [[ -x $dashboard/show.sh ]] || die "the dashboard isn't installed: in a terminal, run herdr-coord's install.sh again"
+  exec "$dashboard/show.sh" "$@"
+fi
 # `coordinator layout`, from a coordinator's workspace, opens again what is missing
-# of the panes beside it.
+# of the panes beside it, or only the one named.
 if [[ ${1:-} == layout ]]; then
-  [[ $# -eq 1 ]] || usage
-  [[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
+  [[ $# -eq 1 || ( $# -eq 2 && $2 =~ ^(terminal|report|usage)$ ) ]] || usage
+  [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
   open="$HOME/.claude/herdr-coord/dashboard/open.sh"
-  [[ -x $open ]] || die "the dashboard isn't installed: run herdr-coord's install.sh again"
-  exec "$open"
+  [[ -x $open ]] || die "the dashboard isn't installed: in a terminal, run herdr-coord's install.sh again"
+  exec "$open" ${2:+--only "$2"}
 fi
 # `coordinator resume` brings coordinators and general sessions back after a restart of herdr.
 if [[ ${1:-} == resume ]]; then
@@ -133,7 +141,7 @@ fi
 # `coordinator sidebar` shows what herdr's config needs for the topics' stages in its sidebar.
 if [[ ${1:-} == sidebar ]]; then
   sidebar="$HOME/.claude/herdr-coord/dashboard/sidebar.sh"
-  [[ -x $sidebar ]] || die "the dashboard isn't installed: run herdr-coord's install.sh again"
+  [[ -x $sidebar ]] || die "the dashboard isn't installed: in a terminal, run herdr-coord's install.sh again"
   exec "$sidebar" "${@:2}"
 fi
 init=false
@@ -180,7 +188,7 @@ $general && ! $init && die "--general goes with init"
 [[ -z $worker_model || $worker_model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "--worker-model is auto (the coordinator picks per task) or one model for every lead and worker, such as sonnet or opus"
 [[ -z $compact_at ]] || tokens "$compact_at" >/dev/null || die "--compact-at is a number of tokens, 100000 or more, such as 100k or 200k"
 
-[[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
+[[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "name must match [a-z][a-z0-9_-]{0,31}"
 # In herdr its branch and agent are <name>-coord, so it stands out from the
 # leads. On the phone it is <name>. The workspace label is <name>-coord too,
@@ -231,7 +239,7 @@ name_tab "$pane" coordinator
 # --merge and --prs set a line each; the rest of the file is kept as it is.
 project=$(project_of "$dir")
 if [[ -n $review$merge$prs$permissions$workers$worker_model$compact_at ]]; then
-  [[ -x $settings_sh ]] || die "can't find the coord-settings skill to write the settings; run install.sh"
+  [[ -x $settings_sh ]] || die "can't find the coord-settings skill to write the settings: in a terminal, run herdr-coord's install.sh again"
   [[ -n $review ]] && "$settings_sh" --project "$project" set Review "$review" >/dev/null
   [[ -n $merge ]] && "$settings_sh" --project "$project" set Merge "$merge" >/dev/null
   [[ -n $prs ]] && "$settings_sh" --project "$project" set PRs "$prs" >/dev/null
@@ -248,12 +256,12 @@ if $no_repo; then place=$(cd "$dir" && pwd); else place=$(jq -r '.result.workspa
 coordinator_options "$name" "$place" "$mode" "$compact"
 
 herdr agent start "$coord" --kind claude --pane "$pane" --timeout 60000 -- "${claude_args[@]}" >/dev/null \
-  || die "Claude didn't come up ready in pane $pane (a trust or approval prompt?); check it with: herdr agent read $coord"
+  || die "Claude didn't come up ready in pane $pane (a trust or approval prompt?); check it in a terminal with: herdr agent read $coord"
 
 # A terminal, the report and the usage beside it. The coordinator works without them.
 # Before its first prompt, as its start routine looks after the panes too.
 if [[ ! -x $dashboard/open.sh ]]; then
-  echo "coordinator: no dashboard beside $coord, as it isn't installed: run herdr-coord's install.sh again" >&2
+  echo "coordinator: no dashboard beside $coord, as it isn't installed: in a terminal, run herdr-coord's install.sh again" >&2
 else
   beside=("$pane" "$place")
   if $no_repo; then beside+=(--no-repo); fi
@@ -279,7 +287,7 @@ if $general; then
   in_order "$gworkspace"
   name_tab "$gpane" general
   herdr agent start "$gname" --kind claude --pane "$gpane" --timeout 60000 -- "${claude_args[@]}" >/dev/null \
-    || die "the general session didn't come up ready in pane $gpane; check it with: herdr agent read $gname"
+    || die "the general session didn't come up ready in pane $gpane; check it in a terminal with: herdr agent read $gname"
   echo "general $gname: workspace $gworkspace, pane $gpane, $gwhere"
 fi
 echo "coordinator $name ($coord in herdr): workspace $workspace, pane $pane, $where, permissions $mode, compacts at $compact tokens"

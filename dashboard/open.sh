@@ -4,6 +4,7 @@
 # stays where it is.
 #
 #   open.sh                                     this herdr workspace, a coordinator's
+#   open.sh --only terminal|report|usage        the same, but only that pane
 #   open.sh <pane id> <folder> [--no-repo]      beside that pane, for a new coordinator
 #
 # Safe to run again, as `coordinator layout` does. It goes by the panes' names:
@@ -16,27 +17,26 @@ set -euo pipefail
 
 say() { echo "layout: $*"; }
 die() { say "$*" >&2; exit 1; }
+usage() { echo "usage: open.sh [--only terminal|report|usage | <pane id> <folder> [--no-repo]]" >&2; exit 2; }
+# shellcheck source=dashboard/workspace.sh
+source "$(cd "$(dirname "$0")" && pwd)/workspace.sh"
 
-claude="" no_repo=false
+only=""
+if [[ ${1:-} == --only ]]; then
+  [[ $# -eq 2 && $2 =~ ^(terminal|report|usage)$ ]] || usage
+  only=$2; shift 2
+fi
+no_repo=false
 if [[ $# -eq 0 ]]; then
   ws=${HERDR_WORKSPACE_ID:-}
-  [[ -n $ws ]] || die "run this from inside a herdr pane"
-  space=$(herdr workspace list | jq -ec --arg ws "$ws" '.result.workspaces[] | select(.workspace_id == $ws)') || die "herdr doesn't know workspace $ws"
-  # The coordinator's agent is <name>-coord. If herdr lost that name, it's the only Claude there.
-  found=$(herdr agent list | jq -c --arg ws "$ws" --argjson space "$space" '
-    [.result.agents[] | select(.workspace_id == $ws)] as $all
-    | [$all[] | select((.name // "") | endswith("-coord"))] as $named
-    | [$all[] | select(.agent == "claude")] as $claudes
-    | {coordinator: (($named != []) or (($space.label // "") | . == "coordinator" or endswith("-coord"))),
-       pane: ((if ($named | length) == 1 then $named elif ($claudes | length) == 1 then $claudes else [] end)[0].pane_id // "")}')
-  [[ $(jq .coordinator <<<"$found") == true ]] || die "this isn't a coordinator's workspace: run it in one"
-  claude=$(jq -r .pane <<<"$found")
+  find_coordinator "$ws" || die "$why"
 elif [[ $# -eq 2 || ( $# -eq 3 && $3 == --no-repo ) ]]; then
-  claude=$1 dir=$2 space='{}'
+  claude=$1
   [[ $# -eq 2 ]] || no_repo=true
   ws=$(herdr pane list | jq -er --arg id "$claude" '.result.panes[] | select(.pane_id == $id) | .workspace_id') || die "herdr doesn't know pane $claude"
+  dir=$(cd "$2" 2>/dev/null && pwd -P) || die "can't tell which folder this coordinator works in"
 else
-  echo "usage: open.sh [<pane id> <folder> [--no-repo]]" >&2; exit 2
+  usage
 fi
 
 # One at a time: the coordinator and the user may both run it.
@@ -54,21 +54,11 @@ twice=$(jq -r '[.[].label | select(. == "terminal" or . == "report" or . == "usa
 id_of() { jq -r --arg name "$1" '.[] | select(.label == $name) | .pane_id' <<<"$panes"; }
 terminal=$(id_of terminal) report=$(id_of report) usage=$(id_of usage)
 
-if [[ $# -eq 0 ]]; then
-  if [[ $(jq '.worktree.is_linked_worktree == true' <<<"$space") == true ]]; then
-    dir=$(jq -r .worktree.checkout_path <<<"$space")
-  else  # in place: the folder the coordinator, or else a pane of ours, was opened in
-    no_repo=true
-    dir=$(jq -r --arg claude "$claude" --arg report "$report" --arg usage "$usage" \
-      '[($claude, $report, $usage) as $id | .[] | select($id != "" and .pane_id == $id) | .cwd // empty][0] // empty' <<<"$panes")
-  fi
-fi
-dir=$(cd "${dir:-/nowhere}" 2>/dev/null && pwd -P) || die "can't tell which folder this coordinator works in"
 flag=""; if $no_repo; then flag=" --no-repo"; fi
 
 info() { herdr pane process-info --pane "$1" | jq -c .result.process_info; }
 # runs <pane> <name>: whether the pane already runs that screen of the dashboard.
-runs() { info "$1" | jq -e --arg name "$2" 'any(.foreground_processes[]?; (.cmdline // "") | test("(dashboard\\.py|pane\\.sh) " + $name))' >/dev/null; }
+runs() { info "$1" | jq -e --arg name "$2" 'any(.foreground_processes[]?; (.cmdline // "") | test("(dashboard\\.py|pane\\.sh|show\\.sh|/coordinator) " + $name))' >/dev/null; }
 # at_prompt <pane>: whether its own shell, and nothing else, is in front, in the coordinator's folder.
 at_prompt() {
   local now
@@ -78,19 +68,25 @@ at_prompt() {
     and (.foreground_processes[0].name | IN("sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "elvish", "xonsh"))' <<<"$now" >/dev/null || return 1
   [[ $(cd "$(jq -r '.foreground_processes[0].cwd // empty' <<<"$now")" 2>/dev/null && pwd -P) == "$dir" ]]
 }
+# The one way in: what the user types in any other pane, too. With its folder, as that may
+# not be on the PATH. The pane's own shell reads the ~, whichever shell that is.
+# shellcheck disable=SC2088
+command="~/.local/bin/coordinator"
 # start <pane> <name>: types the command, and waits until it runs, so a next look finds it.
 start() {
-  # As typed into the pane's shell, whichever shell that is.
-  # shellcheck disable=SC2088
-  herdr pane run "$1" "~/.claude/herdr-coord/dashboard/pane.sh $2$flag" >/dev/null || die "herdr couldn't start the $2"
+  herdr pane run "$1" "$command $2$flag" >/dev/null || die "herdr couldn't start the $2"
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     ! runs "$1" "$2" || return 0
     sleep 0.5
   done
 }
 
+# wanted <name>: whether this run is about that pane.
+wanted() { [[ -z $only || $only == "$1" ]]; }
+
 did=""
 for name in report usage; do
+  wanted "$name" || continue
   pane=$(id_of "$name")
   [[ -n $pane ]] || continue
   if runs "$pane" "$name"; then continue; fi
@@ -102,8 +98,12 @@ for name in report usage; do
   fi
 done
 
-if [[ -n $terminal && -n $report && -n $usage ]]; then
-  say "all panes are there${did:+, $did}"
+missing=""
+for name in terminal report usage; do
+  if wanted "$name" && [[ -z $(id_of "$name") ]]; then missing=$name; fi
+done
+if [[ -z $missing ]]; then
+  if [[ -n $only ]]; then say "the $only pane is there${did:+, $did}"; else say "all panes are there${did:+, $did}"; fi
   exit 0
 fi
 
@@ -139,26 +139,50 @@ split() {
   fi
   opened+="${opened:+, }$4"
 }
-# above <pane> <ratio> <name>: herdr only splits downwards, so split and swap the two.
+# focus <pane id>...: gives each the focus, in that order. Only herdr's socket can do that.
+focus() {
+  [[ -n ${HERDR_SOCKET_PATH:-} ]] || return 0  # herdr sets it in each of its panes
+  python3 -I - "$HERDR_SOCKET_PATH" "$@" >/dev/null 2>&1 <<'PY' || say "the focus moved to the new pane, and couldn't be given back"
+import json, socket, sys
+for pane in sys.argv[2:]:
+    with socket.socket(socket.AF_UNIX) as herdr:
+        herdr.settimeout(2)
+        herdr.connect(sys.argv[1])
+        herdr.sendall(json.dumps({'id': 'focus', 'method': 'pane.focus', 'params': {'pane_id': pane}}).encode() + b'\n')
+        herdr.makefile('rb').readline()  # so that it's done before the next one
+PY
+}
+# above <pane> <ratio> <name>: herdr only splits downwards, so split and swap the two. A swap
+# takes the focus, from another workspace too, so it's given back: first to the pane that had it
+# in this tab, then to the one the user is in.
 above() {
+  local had
   split "$1" down "$2" "$3"
+  had=$( { herdr pane layout --pane "$1" | jq -r '.result.layout.focused_pane_id // empty'
+    herdr pane list | jq -r '.result.panes[] | select(.focused) | .pane_id'; } | awk '!seen[$0]++' ) || had=""
   herdr pane swap --source-pane "$new" --target-pane "$1" >/dev/null || die "the $3 pane is open, but below the one it goes above"
+  # shellcheck disable=SC2086  # one word per pane
+  [[ -z $had ]] || focus $had
 }
 
 # The terminal gets 35% of the height, and the report 62% of the rest. Only the
 # pane that makes room changes its size.
 opened=""
-if [[ -z $terminal ]]; then
+if wanted terminal && [[ -z $terminal ]]; then
   if [[ -n $report$usage ]]; then above "${report:-$usage}" 0.35 terminal; else split "$claude" right 0.65 terminal; fi
   terminal=$new
 fi
-if [[ -z $report ]]; then
-  if [[ -n $usage ]]; then above "$usage" 0.62 report; else split "$terminal" down 0.35 report; fi
+if wanted report && [[ -z $report ]]; then
+  if [[ -n $usage ]]; then above "$usage" 0.62 report
+  elif [[ -n $terminal ]]; then split "$terminal" down 0.35 report
+  else split "$claude" right 0.65 report; fi
   report=$new
   start "$report" report
 fi
-if [[ -z $usage ]]; then
-  split "$report" down 0.62 usage
+if wanted usage && [[ -z $usage ]]; then
+  if [[ -n $report ]]; then split "$report" down 0.62 usage
+  elif [[ -n $terminal ]]; then split "$terminal" down 0.35 usage
+  else split "$claude" right 0.65 usage; fi
   start "$new" usage
 fi
 say "opened $opened${did:+, $did}"
