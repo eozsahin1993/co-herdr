@@ -158,7 +158,7 @@ the way as `<name>.before-co-herdr`. Because everything is a link, a
 ### After an update
 
 A `git pull` in the clone is usually all. If it changed the program of the report and usage panes,
-the next pane you start gets the new one by itself. A pane that is open runs the old one until you press
+the next pane you start, or herdr's bar, gets the new one by itself. A pane that is open runs the old one until you press
 Ctrl-C in it and run `coh layout`. After an update from a version without the dashboard, or
 from herdr-coord, this project's name until December 2026, run `./install.sh` there again, in a
 terminal, right after the pull: until then, new leads can't find their instructions. That gives you `coh` and `/coh`, and moves `~/.claude/herdr-coord` to `~/.claude/co-herdr`,

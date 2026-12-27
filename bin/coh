@@ -118,8 +118,8 @@ if [[ ${1:-} == bar ]]; then
   [[ $# -eq 1 ]] || usage
   # shellcheck source=dashboard/binary.sh
   source "$(dirname "$self")/../dashboard/binary.sh"
-  # Not fetched here: herdr waits only seconds. The panes do that.
-  [[ -x $program ]] || die "the panes' program isn't there yet: in a terminal, run co-herdr's install.sh again"
+  fetch_later
+  [[ -x $program ]] || die "the panes' program isn't there yet, and is being fetched. If this stays: in a terminal, run co-herdr's install.sh again"
   exec "$program" bar
 fi
 # `coh sidebar` shows what herdr's config needs for co-herdr's look.

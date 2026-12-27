@@ -36,5 +36,6 @@ request=$(herdr workspace list 2>/dev/null | jq -c --arg id "$1" '
 # Not nc: some of them know no Unix sockets. It waits for herdr's answer, so it's done when this ends.
 # shellcheck source=dashboard/binary.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../dashboard/binary.sh"
+fetch_later
 "$program" tell "$request" >/dev/null 2>&1
 exit 0

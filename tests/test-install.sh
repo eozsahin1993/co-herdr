@@ -107,6 +107,12 @@ the_program_is_fetched_and_goes_with_the_clone() {
   echo "// changed" >>"$clone/agents/claude.rs"; release "$clone"
   passes "$clone/dashboard/pane.sh" usage --once
   has "getting  the program"; has "tokens today"; fetched "$clone"
+  # herdr's bar can't wait for it: it's there a moment later.
+  echo "// again" >>"$clone/agents/claude.rs"; release "$clone"
+  exits 1 "$clone/bin/coh" bar; has "is being fetched"
+  local new; new="$clone/dashboard/bin/coh-panes-$(key_of "$clone")"
+  for _ in {1..50}; do [[ ! -x $new ]] || break; sleep 0.1; done
+  passes "$clone/bin/coh" bar
   # One that changes something else needs nothing new.
   echo "# changed" >>"$clone/dashboard/show.sh"; rm -r "$T/release"
   passes "$clone/dashboard/fetch.sh"; has "ok  "

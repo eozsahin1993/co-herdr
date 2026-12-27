@@ -151,6 +151,7 @@ split() {
 focus() {
   [[ -n ${HERDR_SOCKET_PATH:-} ]] || return 0  # herdr sets it in each of its panes
   local pane
+  fetch_later
   for pane in "$@"; do  # each waits for herdr's answer, so that it's done before the next one
     "$program" tell "$(jq -nc --arg pane "$pane" '{id: "focus", method: "pane.focus", params: {pane_id: $pane}}')" 2>/dev/null \
       || { say "the focus moved to the new pane, and couldn't be given back"; return 0; }
