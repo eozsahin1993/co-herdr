@@ -240,8 +240,8 @@ screen shows counts as hidden: there the usage is read every 10 minutes.
 
 The panes are animated: a working topic has a spinner, and light runs along the stage it's on.
 What waits on you blinks. In the usage, the bars grow to their length and light runs along
-them. Only the drawing moves, eight times a second: nothing is read more often for it, and it
-stops while the tab is hidden. If you'd rather have them stand still, tell the coordinator, or
+them. Only the drawing moves, eight times a second: topics, limits and tokens are read no more often
+for it, and it stops while the tab is hidden. If you'd rather have them stand still, tell the coordinator, or
 set `Animations: off` (see "Your settings, per project"): open panes follow within seconds.
 
 Claude Code gives the plan limits only to a status line, and only on a Claude
@@ -601,8 +601,9 @@ tests/perf.sh --main <checkout>     # the same, beside those of main
 CI runs this one on pull requests too, as the job `perf`, with the numbers on the run's
 summary page. With 20 made-up topics, it counts what the panes redraw and write, the
 commands they start and what they send to herdr, and fails over a limit in `tests/perf.py`.
-When nothing changes, nothing may be redrawn. Nor may usage while its tab is hidden;
-the report stays up to date there, within the same limits. CPU time and memory are only shown beside
+Without animations, nothing may be redrawn when nothing changes. Nor may usage while its tab is
+hidden; the report stays up to date there, within the same limits. With animations, a shown pane
+has limits of its own, and a hidden one those without. CPU time and memory are only shown beside
 those of `main`, as they change from run to run. It runs the panes from outside, so it
 can't see what herdr itself spends on drawing them.
 
