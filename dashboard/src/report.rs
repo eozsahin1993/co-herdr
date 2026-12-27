@@ -118,7 +118,7 @@ pub struct Topic {
     pub place: Option<String>,
     name: String,
     pub status: Option<String>,
-    since: f64,
+    pub since: f64,
     workers: usize,
     branch: String,
     /// Whether its review is the user's.
