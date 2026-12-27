@@ -267,6 +267,61 @@ minutes_are_kept_over_a_restart() {
   [[ $(row feat-x) == *"idle "*"  1h 15m" ]] || fail "$out"
 }
 
+# A line that is erased before it's written again flickers: herdr can show what is in between.
+a_redraw_never_shows_a_line_missing_or_cut() {
+  passes python3 -I - "$root/dashboard" <<'PY'
+import re, sys
+sys.path.insert(0, sys.argv[1])
+import dashboard as d
+COLS, ROWS = 20, 6
+def play(out, screen):
+    """The screen after each piece of out, as a terminal of that size would have it."""
+    row = col = 0
+    for place, erase, other, text in re.findall(r'\033\[(\d+);1H|\033\[([JK])|(\033\[[0-9;?]*[a-zA-Z])|([^\033])', out):
+        if place:
+            row, col = int(place) - 1, 0
+        elif text:
+            screen[row][col] = text
+            col += 1
+        elif erase:
+            at = min(col, COLS - 1)  # after a full line the cursor stays on the last column
+            screen[row][at:] = ' ' * (COLS - at)
+            if erase == 'J':
+                screen[row + 1:] = [[' '] * COLS for _ in screen[row + 1:]]
+        yield screen
+def text(lines):
+    return [list(''.join(part[0] for part in line).ljust(COLS)[:COLS]) for line in lines] + [[' '] * COLS] * (ROWS - len(lines))
+def frame(*lines):
+    return [[d.s(line, (1, 2, 3))] if line else [] for line in lines]
+frames = [frame('a title', '', 'tokens 10', 'x' * 20), frame('a title', '', 'tokens 9', 'y' * 20),
+          frame('a title', 'z' * 25, 'tokens 9'), frame('a longer title', 'z', '', '', 'w', 'last')]
+for old in frames:
+    for new in frames:
+        out = d.changes(new, old, COLS, ROWS)
+        if old == new:
+            assert out == '', repr(out)
+            continue
+        assert out.startswith('\033[?2026h') and out.endswith('\033[?2026l') and out.count('\033[?2026') == 2, repr(out)
+        before, after, screen = text(old), text(new), text(old)
+        for screen in play(out, [list(line) for line in before]):
+            for r in range(ROWS):  # each character is the old one or the new one, never a gap
+                assert all(c in (a, b) for c, a, b in zip(screen[r], before[r], after[r])), (old, new, screen[r])
+        assert screen == after, (old, new, screen)
+        same = [r + 1 for r in range(min(len(old), len(new))) if old[r] == new[r]]
+        assert not any(f'\033[{r};1H' in out for r in same), 'an unchanged line was written again'
+        # After a new size anything can be there.
+        for screen in play(d.changes(new, None, COLS, ROWS), [['#'] * COLS for _ in range(ROWS)]):
+            pass
+        assert screen == after, (new, screen)
+PY
+}
+
+the_screen_is_never_cleared() {
+  topic w1 feat/x working
+  passes live report
+  has $'\033[?2026h'; lacks $'\033[2J'
+}
+
 it_gives_the_terminal_back() {
   topic w1 feat/x working
   passes live report
@@ -295,5 +350,7 @@ check github_out_of_reach_still_shows_the_topics
 check without_a_repository_its_agents_are_listed
 check once_writes_nothing
 check minutes_are_kept_over_a_restart
+check a_redraw_never_shows_a_line_missing_or_cut
+check the_screen_is_never_cleared
 check it_gives_the_terminal_back
 finish

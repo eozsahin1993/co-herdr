@@ -227,9 +227,14 @@ The colors are those of your herdr theme, read from its config, and follow it wh
 change it. With herdr's theme `terminal`, and for a theme that switches between light and
 dark by itself, the panes can't tell: they use colors of their own, or the dark theme's.
 
-It's all plain scripts, so it costs no tokens: herdr is asked every 5 seconds,
-GitHub every 2 minutes, and the tokens are counted from Claude Code's logs on
+It's all plain scripts, so it costs no tokens: the report asks herdr every 5
+seconds and GitHub every 2 minutes, and the tokens are counted from Claude Code's logs on
 this computer. Only the counts are taken from those.
+
+The report is up to date at all times, also while its tab is hidden. The usage pane reads the
+limits and the tokens once a minute while its tab is shown, and again within seconds when you
+open it. herdr has one focus for all the screens attached to it, so a tab that only a second
+screen shows counts as hidden: there the usage is read every 10 minutes.
 
 Claude Code gives the plan limits only to a status line, and only on a Claude
 subscription. So coordinators, leads and workers start with a small one, passed
