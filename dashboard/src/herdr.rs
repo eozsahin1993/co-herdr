@@ -1,0 +1,136 @@
+//! herdr's socket: a request costs far less than starting `herdr`, and herdr says there when another
+//! tab is shown.
+
+use serde_json::{json, Value};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+use std::{env, thread};
+
+const MOVES: [&str; 5] = ["workspace.focused", "tab.focused", "workspace.closed", "tab.closed", "pane.moved"];
+
+/// herdr sets both in each of its panes.
+pub fn socket() -> Option<String> {
+    env::var("HERDR_SOCKET_PATH").ok().filter(|path| !path.is_empty())
+}
+
+fn pane() -> Option<String> {
+    env::var("HERDR_PANE_ID").ok().filter(|id| !id.is_empty())
+}
+
+/// A connection with that line sent.
+fn connect(line: &str) -> io::Result<UnixStream> {
+    let mut herdr = UnixStream::connect(socket().ok_or(io::ErrorKind::NotFound)?)?;
+    herdr.set_read_timeout(Some(Duration::from_secs(2)))?;
+    herdr.set_write_timeout(Some(Duration::from_secs(2)))?;
+    herdr.write_all(format!("{line}\n").as_bytes())?;
+    Ok(herdr)
+}
+
+/// herdr's answer to one request, as it is.
+pub fn tell(request: &str) -> io::Result<String> {
+    let mut answer = String::new();
+    BufReader::new(connect(request)?).read_line(&mut answer)?;
+    Ok(answer)
+}
+
+fn request(method: &str, params: Value) -> String {
+    json!({"id": "coh", "method": method, "params": params}).to_string()
+}
+
+/// herdr's answer to one request, with its `result` or its `error`.
+pub fn ask(method: &str, params: Value) -> io::Result<Value> {
+    Ok(serde_json::from_str(&tell(&request(method, params))?)?)
+}
+
+/// Whether this pane's tab is the one herdr shows, so that a hidden pane can rest. herdr has one
+/// focus for all screens attached to it: a tab that only a second screen shows counts as hidden, so
+/// a pane that rests still looks now and then. Where herdr can't tell, the pane is shown.
+pub struct Shown {
+    now: Mutex<bool>,
+    changed: Condvar,
+}
+
+impl Shown {
+    pub fn new() -> Self {
+        Shown { now: Mutex::new(true), changed: Condvar::new() }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, bool> {
+        self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn now(&self) -> bool {
+        *self.lock()
+    }
+
+    /// Follow it from now on. Until then the pane counts as shown.
+    pub fn start(self: &Arc<Self>) {
+        let (Some(_), Some(pane)) = (socket(), pane()) else { return };
+        let shown = Arc::clone(self);
+        thread::spawn(move || loop {
+            let _ = shown.follow(&pane); // it ends when herdr restarts, or is too old for this
+            shown.set(true);
+            thread::sleep(Duration::from_secs(30));
+        });
+    }
+
+    fn follow(&self, pane: &str) -> Option<()> {
+        let moves: Vec<Value> = MOVES.iter().map(|kind| json!({"type": kind})).collect();
+        let mut herdr = connect(&request("events.subscribe", json!({"subscriptions": moves}))).ok()?;
+        herdr.set_read_timeout(Some(Duration::from_secs(30))).ok()?;
+        let mut events = [0; 4096];
+        loop {
+            // The first thing to read is herdr's answer. What an event says doesn't matter: look.
+            // And look now and then without one, should herdr ever not tell.
+            match herdr.read(&mut events) {
+                Ok(0) => return None,
+                Ok(_) => {}
+                Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted) => {}
+                Err(_) => return None,
+            }
+            self.set(look(pane)?);
+        }
+    }
+
+    fn set(&self, now: bool) {
+        let back = {
+            let mut shown = self.lock();
+            let back = now && !*shown;
+            *shown = now;
+            back
+        };
+        self.changed.notify_all();
+        if back {
+            crate::live::ring();
+        }
+    }
+
+    /// Wait that many seconds, or `hidden` seconds while the pane is hidden. Shown again, it ends at
+    /// once, but never sooner than 5 seconds after it began.
+    pub fn rest(&self, seconds: u64, hidden: u64) {
+        let (start, mut hid, mut now) = (Instant::now(), false, self.lock());
+        loop {
+            hid = hid || !*now;
+            let wait = match (*now, hid) {
+                (false, _) => hidden,
+                (true, true) => seconds.min(5),
+                (true, false) => seconds,
+            };
+            let left = Duration::from_secs(wait).saturating_sub(start.elapsed());
+            if left.is_zero() {
+                return;
+            }
+            now = self.changed.wait_timeout(now, left).unwrap_or_else(PoisonError::into_inner).0;
+        }
+    }
+}
+
+fn look(pane: &str) -> Option<bool> {
+    let tab = ask("pane.get", json!({"pane_id": pane})).ok()?;
+    let tab = &tab["result"]["pane"];
+    let space = ask("workspace.get", json!({"workspace_id": tab["workspace_id"].as_str()?})).ok()?;
+    let space = &space["result"]["workspace"];
+    Some(space["focused"].as_bool()? && space["active_tab_id"].as_str()? == tab["tab_id"].as_str()?)
+}

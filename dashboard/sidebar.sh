@@ -24,10 +24,11 @@ command -v herdr >/dev/null || die "herdr isn't installed"
 config=${HERDR_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml}
 
 # The colors of the theme set now, as herdr takes only #rrggbb here.
-here=$(cd "$(dirname "$0")" && pwd)
-read -r red yellow < <(python3 -I "$here/theme.py" 2>/dev/null) || { red="#f38ba8"; yellow="#f9e2af"; }
+# shellcheck source=dashboard/binary.sh
+source "$(dirname "$0")/binary.sh"
+read -r red yellow < <("$program" theme 2>/dev/null) || { red="#f38ba8"; yellow="#f9e2af"; }
 
-# dashboard.py writes the $need these rules look at, and knows by it that they are here.
+# The report writes the $need these rules look at, and knows by it that they are here.
 lines=$(cat <<TOML
 # co-herdr: names only, and under a lead what it waits on you for, while the report runs.
 [ui.sidebar.spaces]

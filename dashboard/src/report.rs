@@ -1,0 +1,708 @@
+//! The report: this repo's topics, from herdr, git and gh.
+
+use crate::claude::waits_for;
+use crate::draw::{clean, first, fit, length, mix, pill, plain, s, Line, Palette, Rgb};
+use crate::herdr::{self, Shown};
+use crate::sidebar::Sidebar;
+use crate::system::{every, load, run, run_json, save, stamp, Stamp};
+use crate::time::{now, span};
+use crate::Screen;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::{cmp::Reverse, env};
+
+/// How far one stage of a topic is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stage {
+    Finished,
+    Now,
+    Later,
+    Bad,
+    Unknown,
+}
+use Stage::{Bad, Finished, Later, Now, Unknown};
+
+impl Stage {
+    pub fn dot(self) -> &'static str {
+        match self {
+            Finished => "●",
+            Now => "◉",
+            Later => "○",
+            Bad => "✗",
+            Unknown => "?",
+        }
+    }
+
+    /// Whether the topic got there.
+    fn reached(self) -> bool {
+        matches!(self, Finished | Now | Bad)
+    }
+
+    fn of_ci(self) -> &'static str {
+        match self {
+            Finished => "CI passed",
+            Now => "CI running",
+            Later => "no CI yet",
+            Bad => "CI failed",
+            Unknown => "CI can't be read",
+        }
+    }
+}
+
+pub const STAGES: [&str; 5] = ["work", "PR", "CI", "review", "merged"];
+const PASSED: [&str; 3] = ["SUCCESS", "NEUTRAL", "SKIPPED"];
+const FAILED: [&str; 7] = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"];
+/// How an item on "Next up" starts that the user has to do after a merge.
+const AFTER: &str = "After merge:";
+
+pub fn mark(status: Option<&str>) -> &'static str {
+    match status {
+        Some("working") => "▸",
+        Some("blocked") => "!",
+        Some("done") => "✓",
+        _ => "·",
+    }
+}
+
+/// An agent, as herdr lists it.
+struct Agent {
+    space: Option<String>,
+    tab: Option<String>,
+    pane: Option<String>,
+    name: Option<String>,
+    status: Option<String>,
+    cwd: String,
+    session: String,
+    title: String,
+    /// How often its status changed.
+    changes: Value,
+}
+
+impl Agent {
+    fn new(agent: &Value) -> Self {
+        let text = |name: &str| agent[name].as_str().map(str::to_owned);
+        Agent {
+            space: text("workspace_id"),
+            tab: text("tab_id"),
+            pane: text("pane_id"),
+            name: text("name"),
+            status: text("agent_status"),
+            cwd: text("cwd").unwrap_or_default(),
+            session: agent["agent_session"]["value"].as_str().unwrap_or("None").to_owned(),
+            title: text("terminal_title_stripped").unwrap_or_default(),
+            changes: agent["state_change_seq"].clone(),
+        }
+    }
+
+    fn blocked(&self) -> bool {
+        self.status.as_deref() == Some("blocked")
+    }
+
+    /// A worker's name without its lead's in front, as start-worker.sh puts it there.
+    fn short(&self, lead: Option<&Agent>) -> &str {
+        let name = self.name.as_deref().unwrap_or("unnamed");
+        let lead = lead.and_then(|lead| lead.name.as_deref()).unwrap_or_default();
+        name.strip_prefix(lead).and_then(|rest| rest.strip_prefix('-')).filter(|_| !lead.is_empty()).unwrap_or(name)
+    }
+}
+
+pub struct Topic {
+    /// What stays the same as long as its status does.
+    key: String,
+    /// Its workspace.
+    pub place: Option<String>,
+    name: String,
+    pub status: Option<String>,
+    since: f64,
+    workers: usize,
+    branch: String,
+    /// Whether its review is the user's.
+    yours: bool,
+    pub doing: String,
+    /// Whether a worker of its waits for an answer.
+    pub stuck: bool,
+    pub pane: Option<String>,
+    pub worker_panes: Vec<String>,
+}
+
+impl Topic {
+    fn status(&self) -> Option<&str> {
+        self.status.as_deref()
+    }
+
+    pub fn blocked(&self) -> bool {
+        self.status() == Some("blocked")
+    }
+
+    /// The color and the word for its status.
+    fn look(&self, yours: bool, p: &Palette) -> (Rgb, String) {
+        let (color, word) = match self.status() {
+            _ if yours => (p.yellow, "your review"),
+            Some("working") => (p.blue, "working"),
+            Some("blocked") => (p.red, "needs you"),
+            Some("done") => (p.green, "done"),
+            Some("idle") => (p.yellow, "idle"),
+            None => (p.dim, "no agent"),
+            Some(other) => (p.dim, other),
+        };
+        (color, clean(word))
+    }
+}
+
+/// A pull request, as gh lists it.
+struct Pull {
+    number: i64,
+    title: String,
+    branch: String,
+    /// From a fork, whose branches can have the same names.
+    fork: bool,
+    review: String,
+    merged_at: String,
+    checks: Stage,
+}
+
+impl Pull {
+    fn new(pull: &Value) -> Self {
+        let text = |name: &str| pull[name].as_str().unwrap_or_default().to_owned();
+        let checks = match pull.get("statusCheckRollup") {
+            None => Unknown,
+            Some(Value::Array(checks)) if !checks.is_empty() => {
+                let end = |check: &Value| {
+                    let set = |name: &str| check[name].as_str().filter(|end| !end.is_empty());
+                    set("conclusion").or_else(|| set("state")).unwrap_or_default().to_uppercase()
+                };
+                let ends: Vec<String> = checks.iter().map(end).collect();
+                if ends.iter().any(|end| FAILED.contains(&end.as_str())) {
+                    Bad
+                } else if ends.iter().all(|end| PASSED.contains(&end.as_str())) {
+                    Finished
+                } else {
+                    Now
+                }
+            }
+            Some(_) => Later,
+        };
+        Pull {
+            number: pull["number"].as_i64().unwrap_or_default(),
+            title: clean(&text("title")),
+            branch: text("headRefName"),
+            fork: pull["isCrossRepository"].as_bool().unwrap_or_default(),
+            review: text("reviewDecision"),
+            merged_at: text("mergedAt"),
+            checks,
+        }
+    }
+
+    fn list(found: &Value) -> Vec<Pull> {
+        found.as_array().into_iter().flatten().map(Pull::new).collect()
+    }
+}
+
+/// How far a topic is, without how it looks: its pull request's number, if any, the state of
+/// each of STAGES, and whether it waits on the user's own review.
+pub struct Far {
+    pub pull: Option<i64>,
+    pub stages: Vec<Stage>,
+    pub yours: bool,
+}
+
+/// All that is known now. The threads fill it, and the pane is drawn from it.
+#[derive(Default)]
+pub struct Facts {
+    /// Whether there's a repository, and with it pull requests.
+    repo: bool,
+    pub topics: Vec<Topic>,
+    pulls: Vec<Pull>,
+    merged: Vec<Pull>,
+    /// The panes of all agents that wait for an answer, of other projects too.
+    pub blocked: Vec<String>,
+    /// None until the first answer.
+    pub herdr_ok: Option<bool>,
+    pub github_ok: Option<bool>,
+    /// Whether GitHub was ever read.
+    pub github_read: bool,
+}
+
+impl Facts {
+    pub fn far(&self, topic: &Topic) -> Far {
+        if !self.repo {
+            return Far { pull: None, stages: vec![], yours: false };
+        }
+        let mine = |pulls: &'_ [Pull]| {
+            pulls.iter().position(|pull| !topic.branch.is_empty() && pull.branch == topic.branch && !pull.fork)
+        };
+        let Some(pull) = mine(&self.pulls).map(|at| &self.pulls[at]) else {
+            return match mine(&self.merged).map(|at| &self.merged[at]) {
+                Some(pull) => Far { pull: Some(pull.number), stages: vec![Finished; 5], yours: false },
+                None => Far { pull: None, stages: vec![Now, Later, Later, Later, Later], yours: false },
+            };
+        };
+        let review = match pull.review.as_str() {
+            "APPROVED" => Finished,
+            "CHANGES_REQUESTED" => Bad,
+            _ if pull.checks == Finished => Now,
+            _ => Later,
+        };
+        let yours = topic.yours
+            && pull.checks != Bad
+            && matches!(review, Now | Later)
+            && !matches!(topic.status(), Some("working" | "blocked"));
+        Far { pull: Some(pull.number), stages: vec![Finished, Finished, pull.checks, review, Later], yours }
+    }
+
+    /// What waits on the user first: a blocked topic, then one for their review. Then the working ones.
+    fn order(&self, topic: &Topic) -> u8 {
+        match topic.status() {
+            Some("blocked") => 0,
+            _ if self.far(topic).yours => 1,
+            Some("working") => 2,
+            _ => 3,
+        }
+    }
+
+    /// The topics in their order, and the last merged pull requests.
+    fn content(&self) -> (Vec<&Topic>, &[Pull]) {
+        let mut topics: Vec<&Topic> = self.topics.iter().collect();
+        topics.sort_by_cached_key(|topic| (self.order(topic), topic.name.clone()));
+        (topics, &self.merged[..self.merged.len().min(10)])
+    }
+
+    fn problems(&self) -> String {
+        let herdr = if self.herdr_ok == Some(false) { " · herdr isn't answering" } else { "" };
+        let github = if self.github_ok == Some(false) { " · gh can't read GitHub" } else { "" };
+        format!("{herdr}{github}")
+    }
+}
+
+/// "2 need you", or nothing for none.
+fn need_you(topics: &[&Topic]) -> Option<String> {
+    match topics.iter().filter(|topic| topic.blocked()).count() {
+        0 => None,
+        1 => Some("1 needs you".to_owned()),
+        need => Some(format!("{need} need you")),
+    }
+}
+
+/// herdr's workspaces, tabs or agents: from its socket, or else from its command.
+fn listed(kind: &str) -> Option<Vec<Value>> {
+    let rows = |answer: Value| match answer.pointer(&format!("/result/{kind}s")) {
+        Some(Value::Array(rows)) => Some(rows.clone()),
+        _ => None,
+    };
+    herdr::ask(&format!("{kind}.list"), json!({})).ok().and_then(rows).or_else(|| rows(run_json("herdr", &[kind, "list"])?))
+}
+
+/// The settings.sh of the clone this program is in, at dashboard/bin/.
+fn settings_script() -> String {
+    let program = env::current_exe().and_then(|path| path.canonicalize()).unwrap_or_default();
+    let clone = program.ancestors().nth(3).map(PathBuf::from).unwrap_or_default();
+    clone.join("skills/coh-settings/settings.sh").to_string_lossy().into_owned()
+}
+
+pub struct Report {
+    project: String,
+    /// The repo's git folder, if there is one.
+    pub common: Option<String>,
+    facts: Mutex<Facts>,
+    /// Only the thread that asks herdr uses it.
+    looks: Mutex<Looks>,
+    shown: Arc<Shown>,
+    script: String,
+}
+
+/// What stays from one look at herdr to the next.
+struct Looks {
+    file: PathBuf,
+    /// When each topic's status was first seen, by its key.
+    seen: BTreeMap<String, f64>,
+    /// Not with --once, which only looks.
+    keep: bool,
+    user_merges: bool,
+    /// The settings file, as it was when last read.
+    settings: Option<(String, Stamp)>,
+}
+
+impl Report {
+    pub fn new(project: &str, common: Option<String>, shown: Arc<Shown>) -> Self {
+        let project = clean(project);
+        let file = crate::state().join(format!("{project}.report.json"));
+        let seen = load(&file).as_object().into_iter().flatten().filter_map(|(key, at)| Some((key.clone(), at.as_f64()?))).collect();
+        Report {
+            facts: Mutex::new(Facts { repo: common.is_some(), ..Facts::default() }),
+            looks: Mutex::new(Looks { file, seen, keep: false, user_merges: false, settings: None }),
+            script: settings_script(),
+            project,
+            common,
+            shown,
+        }
+    }
+
+    pub fn facts(&self) -> MutexGuard<'_, Facts> {
+        self.facts.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn ask_github(&self) {
+        let fields = "number,headRefName,isCrossRepository,reviewDecision";
+        let open = |fields: &str| run_json("gh", &["pr", "list", "--state", "open", "--limit", "100", "--json", fields]);
+        // Some tokens can't read checks: then show the rest.
+        let pulls = open(&format!("{fields},statusCheckRollup")).or_else(|| open(fields));
+        // gh lists by creation. The last updated ones hold those merged last, whenever they were opened.
+        let merged = run_json(
+            "gh",
+            &[
+                "pr", "list", "--state", "merged", "--search", "sort:updated-desc", "--limit", "50",
+                "--json", "number,title,headRefName,isCrossRepository,mergedAt",
+            ],
+        );
+        let mut facts = self.facts();
+        facts.github_ok = Some(pulls.is_some() && merged.is_some());
+        facts.github_read |= facts.github_ok == Some(true);
+        if let Some(pulls) = pulls {
+            facts.pulls = Pull::list(&pulls);
+        }
+        if let Some(merged) = merged {
+            facts.merged = Pull::list(&merged);
+            facts.merged.sort_by_key(|pull| Reverse(pull.merged_at.clone()));
+        }
+    }
+
+    fn ask_herdr(&self) {
+        let mut looks = self.looks.lock().unwrap_or_else(PoisonError::into_inner);
+        let (Some(spaces), Some(tabs), Some(agents)) = (listed("workspace"), listed("tab"), listed("agent")) else {
+            self.facts().herdr_ok = Some(false);
+            return;
+        };
+        let agents: Vec<Agent> = agents.iter().map(Agent::new).collect();
+        let topics: Vec<Topic> = if self.common.is_some() {
+            self.read_settings(&mut looks);
+            spaces.iter().filter(|space| self.ours(space)).filter_map(|space| topic(space, &agents, &tabs, &looks)).collect()
+        } else {
+            // No worktrees here: another agent sits beside the coordinator, in its workspace.
+            let here = env::var("HERDR_WORKSPACE_ID").ok();
+            let beside = |agent: &&Agent| agent.space == here && !agent.name.as_deref().unwrap_or_default().ends_with("-coord");
+            let name = |agent: &Agent| clean(agent.name.as_deref().filter(|name| !name.is_empty()).unwrap_or("unnamed"));
+            agents.iter().filter(beside).map(|agent| card(name(agent), Some(agent), None, &[], String::new(), false, &looks)).collect()
+        };
+        // herdr reports no times, so keep when each status was first seen, also over a restart.
+        let seen: BTreeMap<String, f64> = topics.iter().map(|topic| (topic.key.clone(), topic.since)).collect();
+        if seen != looks.seen {
+            looks.seen = seen;
+            if looks.keep {
+                let _ = save(&looks.file, &json!(looks.seen));
+            }
+        }
+        let mut facts = self.facts();
+        facts.blocked = agents.iter().filter(|agent| agent.blocked()).filter_map(|agent| agent.pane.clone()).collect();
+        facts.topics = topics;
+        facts.herdr_ok = Some(true);
+    }
+
+    fn setting(&self, args: &[&str]) -> Option<String> {
+        run(&self.script, &[&["--project", self.project.as_str()], args].concat())
+    }
+
+    /// Who merges, asked again only once the settings file has changed.
+    fn read_settings(&self, looks: &mut Looks) {
+        if looks.settings.as_ref().is_some_and(|(path, before)| *before == stamp(path)) {
+            return;
+        }
+        let path = self.setting(&["path"]).unwrap_or_default().trim().to_owned();
+        let before = stamp(&path); // from before it is read, so that a change meanwhile isn't missed
+        let merge = self.setting(&["get", "Merge"]);
+        looks.user_merges = merge.as_ref().is_some_and(|merge| ["you", ""].contains(&merge.trim())); // you is the default
+        looks.settings = (!path.is_empty() && merge.is_some()).then_some((path, before));
+    }
+
+    /// The filter of the coh-watch skill's quiet.sh: this repo's worktrees, but not the coordinators' or general's.
+    fn ours(&self, space: &Value) -> bool {
+        let (tree, label) = (&space["worktree"], space["label"].as_str().unwrap_or_default());
+        tree["is_linked_worktree"] == true
+            && tree["repo_key"].as_str() == self.common.as_deref()
+            && !label.ends_with("-coord")
+            && !["coordinator", "general"].contains(&label)
+    }
+
+    /// A topic as one item of the list: what its row in the pane says, in words.
+    fn item(&self, facts: &Facts, topic: &Topic, p: &Palette) -> String {
+        let far = facts.far(topic);
+        let (age, mut parts) = (now() - topic.since, vec![topic.look(far.yours, p).1]);
+        if age >= 60.0 {
+            parts[0] += &format!(" for {}", span(age)); // a new one has no time yet
+        }
+        if let Some(pull) = far.pull {
+            let state = match far.stages[..] {
+                [.., Finished] => "merged".to_owned(),
+                [_, _, checks, review, _] => {
+                    let review = match review {
+                        Finished => ", approved",
+                        Bad => ", changes requested",
+                        _ => "",
+                    };
+                    format!("{}{review}", checks.of_ci())
+                }
+                _ => String::new(),
+            };
+            parts.push(format!("#{pull} {state}"));
+        } else if facts.repo {
+            parts.push(if facts.github_read { "no pull request yet" } else { "pull request unknown" }.to_owned());
+        }
+        if topic.workers > 0 {
+            parts.push(format!("+{} worker{}", topic.workers, if topic.workers == 1 { "" } else { "s" }));
+        }
+        format!("- **{}**: {}", topic.name, parts.join(" · "))
+    }
+}
+
+/// A workspace's topic: its lead is the agent in the first tab, and any other agent is its worker.
+fn topic(space: &Value, agents: &[Agent], tabs: &[Value], looks: &Looks) -> Option<Topic> {
+    let id = space["workspace_id"].as_str()?;
+    let path = space["worktree"]["checkout_path"].as_str()?;
+    let first = tabs
+        .iter()
+        .filter(|tab| tab["tab_id"].as_str().and_then(|tab| tab.strip_prefix(id)).is_some_and(|rest| rest.starts_with(':')))
+        .min_by_key(|tab| tab["number"].as_i64())
+        .and_then(|tab| tab["tab_id"].as_str());
+    let inside: Vec<&Agent> = agents.iter().filter(|agent| agent.space.as_deref() == Some(id)).collect();
+    let lead = inside.iter().position(|agent| agent.tab.as_deref() == first);
+    let workers: Vec<&Agent> = inside.iter().enumerate().filter(|&(i, _)| Some(i) != lead).map(|(_, &agent)| agent).collect();
+    let git = |args: &[&str]| run("git", &[&["-C", path], args].concat()).unwrap_or_default().trim().to_owned();
+    let branch = git(&["branch", "--show-current"]);
+    let yours = looks.user_merges
+        || !branch.is_empty() && git(&["config", "--get", &format!("branch.{branch}.coordReview")]) == "you";
+    let folder = path.rsplit('/').next().unwrap_or_default();
+    let name = clean(space["label"].as_str().filter(|label| !label.is_empty()).unwrap_or(folder));
+    Some(card(name, lead.map(|at| inside[at]), Some(id.to_owned()), &workers, branch, yours, looks))
+}
+
+fn card(
+    name: String, agent: Option<&Agent>, place: Option<String>, workers: &[&Agent], branch: String, yours: bool, looks: &Looks,
+) -> Topic {
+    let mut status = agent.and_then(|agent| agent.status.clone());
+    let changes = agent.map_or(Value::Null, |agent| agent.changes.clone());
+    // As the file from before this was Rust has it, so that the minutes go on.
+    let or_none = |text: Option<&str>| text.unwrap_or("None").to_owned();
+    let pane = agent.and_then(|agent| agent.pane.clone());
+    let changes = if changes.is_null() { or_none(None) } else { changes.to_string() };
+    let stuck = workers.iter().find(|worker| worker.blocked()).filter(|_| status.as_deref() != Some("blocked"));
+    let doing = match (agent, stuck) {
+        (Some(agent), _) if agent.blocked() => waits_for(&agent.cwd, &agent.session),
+        (_, Some(stuck)) => {
+            // A worker is its lead's: it shows there.
+            status = Some("blocked".to_owned());
+            format!("worker {} waits for an answer", stuck.short(agent))
+        }
+        (Some(agent), _) if agent.name.as_ref() != Some(&agent.title) && ![&name, "Claude Code"].contains(&agent.title.as_str()) => {
+            agent.title.clone()
+        }
+        _ => String::new(),
+    };
+    let at = or_none(place.as_deref().or(pane.as_deref()));
+    let key = format!("{at} {name} {} {changes}", or_none(status.as_deref()));
+    Topic {
+        since: looks.seen.get(&key).copied().filter(|&since| since != 0.0).unwrap_or_else(now),
+        stuck: workers.iter().any(|worker| worker.blocked()),
+        workers: workers.len(),
+        worker_panes: workers.iter().filter_map(|worker| worker.pane.clone()).collect(),
+        doing: clean(&doing),
+        key,
+        place,
+        name,
+        status,
+        branch,
+        yours,
+        pane,
+    }
+}
+
+impl Screen for Report {
+    fn once(&self) {
+        self.ask_herdr();
+        if self.common.is_some() {
+            self.ask_github();
+        }
+    }
+
+    fn start(self: Arc<Self>) {
+        self.looks.lock().unwrap_or_else(PoisonError::into_inner).keep = true;
+        let report = Arc::clone(&self);
+        every(&self.shown, 5, 5, move || report.ask_herdr());
+        if self.common.is_some() {
+            let report = Arc::clone(&self);
+            every(&self.shown, 120, 120, move || report.ask_github());
+            Sidebar::start(self);
+        }
+    }
+
+    fn chat(&self) -> Vec<String> {
+        let (facts, p) = (self.facts(), crate::draw::OWN);
+        let (topics, recent) = facts.content();
+        let need = need_you(&topics).map_or(String::new(), |need| format!(" · {need}"));
+        let mut out = vec![format!("**{}** · {} open{need}{}", self.project, topics.len(), facts.problems()), String::new()];
+        out.extend(topics.iter().map(|topic| self.item(&facts, topic, &p)));
+        if topics.is_empty() && facts.herdr_ok == Some(true) {
+            let none = if facts.repo { "Nothing open." } else { "No other agents here, and no repository to report on." };
+            out.push(none.to_owned());
+        }
+        if !recent.is_empty() {
+            out.extend([String::new(), "**Merged**".to_owned()]);
+            out.extend(recent.iter().map(|pull| format!("- #{} {}", pull.number, pull.title)));
+        }
+        // The list is "1. item" and so on, or a line that says there is none.
+        let listed = self.setting(&["next"]).unwrap_or_default();
+        let items = listed.lines().filter_map(|line| line.split_once(". "));
+        let items: Vec<String> =
+            items.filter(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).map(|(_, item)| clean(item)).collect();
+        let (after, next): (Vec<&String>, Vec<&String>) = items.iter().partition(|item| item.starts_with(AFTER));
+        let after = after.iter().map(|item| item[AFTER.len()..].trim()).collect::<Vec<_>>();
+        let next = next.iter().map(|item| item.as_str()).collect::<Vec<_>>();
+        for (title, some) in [("For you, after a merge", after), ("Next up", next)] {
+            if !some.is_empty() {
+                out.extend([String::new(), format!("**{title}**")]);
+                out.extend(some.iter().map(|item| format!("- {item}")));
+            }
+        }
+        out
+    }
+
+    fn frame(&self, cols: i64, rows: i64, p: &Palette) -> Vec<Line> {
+        let facts = self.facts();
+        let (topics, recent) = facts.content();
+        let (count, need) = (topics.len() as i64, need_you(&topics));
+        let recently = if recent.is_empty() { String::new() } else { format!(" · {} recently merged", recent.len()) };
+        let mut note = format!(" {count} open{recently}{}", facts.problems());
+        if cols < length(&self.project) + length(&note) + if need.is_some() { 17 } else { 0 } {
+            note = format!(" {count} open{}", facts.problems()); // the merged ones give way
+        }
+        // What needs the user stays in sight in a narrow pane too.
+        let mut head = vec![plain(&self.project).bold(), s(note, p.dim)];
+        if let Some(need) = need {
+            let at = if cols >= 100 { 2 } else { 1 };
+            head.splice(at..at, [plain("  "), pill(p.red, &need, p.ink)]);
+        }
+        let mut out = vec![head, vec![]];
+        if facts.herdr_ok.is_none() {
+            out.push(vec![s("  waiting for herdr", p.dim)]);
+        } else if topics.is_empty() {
+            let none = if facts.repo { "  nothing open" } else { "  no other agents here, and no repository to report on" };
+            out.push(vec![s(none, p.dim)]);
+        }
+        // One row per topic under one row of stage names, then a count of what's left out.
+        let longest = topics.iter().map(|topic| length(&topic.name)).max().unwrap_or(0).max(12);
+        let name_width = longest.min((cols - 41).max(12)).min(28);
+        let gap = if cols >= name_width + 72 { 8 } else { 2 };
+        let mut names: Vec<Line> = Vec::new();
+        if facts.repo && gap == 8 {
+            let stages: String = STAGES.iter().map(|name| format!("{name:8}")).collect();
+            names.push(vec![s(format!("{}{stages}", " ".repeat(name_width as usize + 19)), p.dim)]);
+        }
+        let lines = rows - 1; // the last row stays free
+        let left = |out: &[Line], names: &[Line]| lines - out.len() as i64 - names.len() as i64;
+        if count > 0 && count > left(&out, &names) {
+            out.truncate(1); // no empty line under the title
+            if left(&out, &names) < 2 {
+                names.clear();
+            }
+        }
+        let space = left(&out, &names);
+        let shown = if count <= space { count } else { (space - 1).max(0) };
+        let (show, hidden) = topics.split_at(shown as usize);
+        if !show.is_empty() {
+            out.append(&mut names);
+        }
+        // What each is doing goes under it, if there's room for all of them.
+        let tell = count + topics.iter().filter(|topic| !topic.doing.is_empty()).count() as i64 <= space;
+        for topic in show {
+            let far = facts.far(topic);
+            let color = topic.look(far.yours, p).0;
+            out.push(row(topic, &far, name_width, gap, p));
+            if tell && !topic.doing.is_empty() {
+                let mut doing = fit(&topic.doing, (cols - 5).max(1)).0.to_owned();
+                if doing != topic.doing {
+                    doing = format!("{}…", doing.trim_end());
+                }
+                let waits = facts.order(topic) < 2;
+                out.push(vec![s("▌", color), s(format!("   {doing}"), if waits { color } else { p.dim })]);
+            }
+        }
+        if !hidden.is_empty() {
+            let waiting: Vec<_> = hidden.iter().filter(|topic| facts.order(topic) < 2).collect();
+            let color = match waiting.is_empty() {
+                true => p.dim,
+                false if waiting.iter().any(|topic| topic.blocked()) => p.red,
+                false => p.yellow,
+            };
+            let wait = if waiting.is_empty() { String::new() } else { format!(", {} waiting on you", waiting.len()) };
+            out.push(vec![s(format!("  +{} more{wait}: make this pane taller, or zoom it", hidden.len()), color)]);
+        }
+        if !topics.is_empty() || !recent.is_empty() {
+            out.push(vec![]);
+        }
+        let room = rows - 2 - out.len() as i64;
+        if !recent.is_empty() && room > 0 {
+            out.push(vec![plain("merged").bold()]);
+            for (i, pull) in recent.iter().take(room as usize).enumerate() {
+                let fade = |from, to, by: f64| mix(from, to, (i as f64 / by).min(1.0));
+                out.push(vec![
+                    plain("  "),
+                    s("✓", fade(p.green, p.off, 6.0)),
+                    s(format!(" #{:<4}", pull.number), p.dim),
+                    s(&pull.title, fade(p.text, p.dim, 5.0)),
+                ]);
+            }
+        }
+        out.truncate(lines.max(1) as usize);
+        out
+    }
+}
+
+/// Mark, name, label, stages, time, pull request and workers, on one line.
+fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette) -> Line {
+    let (color, word) = topic.look(far.yours, p);
+    let name = if length(&topic.name) <= name_width { topic.name.clone() } else { first(&topic.name, name_width - 1) + "…" };
+    let mut info = format!("  {}", span(now() - topic.since));
+    if let Some(pull) = far.pull {
+        info += &format!("  #{pull}");
+    }
+    if topic.workers > 0 {
+        info += &format!("  +{}", topic.workers);
+    }
+    let mut row = vec![
+        s("▌", color),
+        plain(" "),
+        s(mark(topic.status()), color),
+        plain(format!(" {name:0$} ", name_width as usize)).bold(),
+        pill(color, &format!("{word:11}"), p.ink),
+        plain(" "),
+    ];
+    row.extend(dots(&far.stages, topic.status() == Some("working"), gap, p));
+    row.push(s(info, p.dim));
+    row
+}
+
+/// The stages as dots on a line. The piece a working topic is on is thick, too.
+fn dots(stages: &[Stage], busy: bool, gap: usize, p: &Palette) -> Line {
+    let mut out = Vec::new();
+    let at = stages.iter().rposition(|stage| stage.reached()).unwrap_or(0);
+    for (i, &stage) in stages.iter().enumerate() {
+        let color = match stage {
+            Bad => p.red,
+            _ if stage.reached() => mix(p.blue, p.pink, i as f64 / 4.0),
+            _ => p.off,
+        };
+        out.push(s(stage.dot(), color));
+        let Some(next) = stages.get(i + 1) else { break };
+        let (done, here) = (stage == Finished && next.reached(), busy && i == at);
+        for j in 0..gap - 1 {
+            let color = mix(p.blue, p.pink, (i as f64 + j as f64 / gap as f64) / 4.0);
+            let color = match (done, here) {
+                (true, _) => color,
+                (_, true) => mix(p.off, color, 0.4),
+                _ => p.off,
+            };
+            out.push(s(if done || here { "━" } else { "─" }, color));
+        }
+    }
+    out
+}

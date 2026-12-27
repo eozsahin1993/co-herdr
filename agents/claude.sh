@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2154  # what it sets is for the script that sources it, which has set $data and $prompt_file
 # Claude Code: all that co-herdr's scripts know about it, except its token logs
-# (claude.py) and the status line that saves the plan limits (dashboard/status-line.sh,
+# (claude.rs) and the status line that saves the plan limits (dashboard/status-line.sh,
 # a path that sessions already running have in their settings). Sourced by use_agent in
 # load.sh. README.md here says what each function is for.
 

@@ -7,7 +7,7 @@
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../agents/load.sh"
 
 # Each is `coh <name>` in any terminal, and /coh <name> in Claude. To add one: its name
-# here, its class in dashboard.py, what it needs in pane.sh, its place beside a coordinator in
+# here, its module in src/, what it needs in pane.sh, its place beside a coordinator in
 # open.sh, and its name in the coh skill's SKILL.md.
 tiles="report usage"
 is_tile() { [[ -n ${1:-} && " $tiles " == *" $1 "* ]]; }
