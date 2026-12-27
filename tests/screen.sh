@@ -42,3 +42,74 @@ sys.stdout.buffer.write(out)
 sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) if hasattr(os, 'waitstatus_to_exitcode') else 0)
 PY
 }
+
+# herdr_socket [<answer>]: herdr's socket. It writes what is sent for the sidebar to $FAKE/told, and
+# what is asked to $FAKE/looked, and answers from the files of the fake herdr, or always with
+# <answer>. $FAKE/ten is there once ten were sent. The pane is shown unless $FAKE/hidden exists.
+herdr_socket() {
+  export HERDR_SOCKET_PATH="$T/s" HERDR_PANE_ID=here:p1
+  python3 -I - "$T/s" "$FAKE" "${1:-}" <<'PY' &
+import json, os, socket, sys, threading, time
+at, fake, always = sys.argv[1:]
+server = socket.socket(socket.AF_UNIX)
+server.bind(at)
+server.listen(20)
+here = lambda name: os.path.join(fake, name)
+sent, lock = [], threading.Lock()
+def rows(name):
+    try:
+        with open(here(name)) as f:
+            return [json.loads(line) for line in f if line.strip()]
+    except OSError:
+        return []
+def result(method):
+    kind, _, what = method.partition('.')
+    if what == 'list':
+        return {kind + 's': rows(kind + 's')}
+    if method == 'pane.get':
+        return {'pane': {'workspace_id': 'here', 'tab_id': 'here:t1'}}
+    if method == 'workspace.get':
+        return {'workspace': {'focused': not os.path.exists(here('hidden')), 'active_tab_id': 'here:t1'}}
+    return {}
+def serve(client):
+    with client:
+        line = client.makefile('rb').readline()
+        if not line:
+            return
+        method = json.loads(line)['method']
+        looks = method.split('.')[1] in ('list', 'get', 'subscribe')
+        with lock:
+            with open(here('looked' if looks else 'told'), 'ab') as f:
+                f.write(method.encode() + b'\n' if looks else line)
+            if not looks:
+                sent.append(1)
+                if len(sent) == 10:
+                    open(here('ten'), 'w').close()
+        client.sendall((always or json.dumps({'result': result(method)})).encode() + b'\n')
+        hidden = os.path.exists(here('hidden'))
+        while method == 'events.subscribe' and not always:
+            time.sleep(0.05)
+            if os.path.exists(here('hidden')) != hidden:
+                hidden = not hidden
+                client.sendall(b'{"event": "tab_focused"}\n')
+def quietly(client):
+    try:
+        serve(client)
+    except OSError:
+        pass
+while True:
+    threading.Thread(target=quietly, args=(server.accept()[0],), daemon=True).start()
+PY
+  socket_pid=$!
+  disown   # so bash doesn't report its end
+  trap 'kill "$socket_pid"; rm -rf "$T"' EXIT
+  while [[ ! -S $T/s ]]; do sleep 0.1; done
+}
+
+# topic <workspace> <branch> <status>
+topic() {
+  worktree "$2"; workspace "$1" "$path" "${2//\//-}"
+  jq -nc --arg ws "$1" '{workspace_id: $ws, tab_id: "\($ws):t1", number: 1}' >>"$FAKE/tabs"
+  jq -nc --arg ws "$1" --arg name "${2//\//-}" --arg status "$3" \
+    '{workspace_id: $ws, tab_id: "\($ws):t1", pane_id: "\($ws):p1", name: $name, agent_status: $status}' >>"$FAKE/agents"
+}

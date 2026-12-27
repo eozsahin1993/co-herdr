@@ -204,6 +204,25 @@ a_missing_python_is_named() {
   has "The usage pane can't run without: python3"
 }
 
+a_hidden_pane_rests_and_catches_up_when_it_is_shown() {
+  herdr_socket
+  touch "$FAKE/hidden"
+  limits 1 '{"five_hour":{"used_percentage":55}}'
+  live usage "$T/done" >"$T/screen" & local screen=$!
+  sleep 3; limits 1 '{"five_hour":{"used_percentage":66}}'   # nobody sees this one
+  sleep 5; limits 1 '{"five_hour":{"used_percentage":77}}'; rm "$FAKE/hidden"
+  sleep 3; touch "$T/done"; wait "$screen"
+  out=$(cat "$T/screen")
+  has "55%"; lacks "66%"; has "77%"
+}
+
+without_herdrs_events_the_pane_counts_as_shown() {
+  herdr_socket '{"error":{"code":"invalid_request"}}'
+  limits 1 '{"five_hour":{"used_percentage":55}}'
+  passes live usage
+  has "55%"
+}
+
 wrong_calls_print_the_usage() {
   exits 2 "$pane"
   exits 2 "$pane" graph
@@ -240,6 +259,8 @@ check two_topics_of_one_name_keep_their_type
 check herdrs_bar_has_the_limits_instead
 check it_gives_the_terminal_back
 check a_missing_python_is_named
+check a_hidden_pane_rests_and_catches_up_when_it_is_shown
+check without_herdrs_events_the_pane_counts_as_shown
 check wrong_calls_print_the_usage
 check the_chat_gets_the_same_as_a_list
 finish

@@ -95,40 +95,6 @@ the_command_passes_it_on() {
 
 # --- What the report sends ---
 
-# herdr_socket [<answer>]: a socket that writes each request to $FAKE/told, and answers. $FAKE/ten
-# is there once it had ten.
-herdr_socket() {
-  local answer=${1:-}
-  [[ -n $answer ]] || answer='{}'
-  export HERDR_SOCKET_PATH="$T/s"
-  python3 -I - "$T/s" "$FAKE/told" "$answer" "$FAKE/ten" <<'PY' &
-import socket, sys
-server = socket.socket(socket.AF_UNIX)
-server.bind(sys.argv[1])
-server.listen(20)
-count = 0
-while True:
-    client, _ = server.accept()
-    count += 1
-    with client, open(sys.argv[2], 'ab') as told:
-        told.write(client.makefile('rb').readline())
-        told.flush()
-        client.sendall(sys.argv[3].encode() + b'\n')
-    if count == 10:
-        open(sys.argv[4], 'w').close()
-PY
-  socket_pid=$!
-  disown   # so bash doesn't report its end
-  trap 'kill "$socket_pid"; rm -rf "$T"' EXIT
-  while [[ ! -S $T/s ]]; do sleep 0.1; done
-}
-# topic <workspace> <branch> <status>
-topic() {
-  worktree "$2"; workspace "$1" "$path" "${2//\//-}"
-  jq -nc --arg ws "$1" '{workspace_id: $ws, tab_id: "\($ws):t1", number: 1}' >>"$FAKE/tabs"
-  jq -nc --arg ws "$1" --arg name "${2//\//-}" --arg status "$3" \
-    '{workspace_id: $ws, tab_id: "\($ws):t1", pane_id: "\($ws):p1", name: $name, agent_status: $status}' >>"$FAKE/agents"
-}
 # github <open|merged> <branch> <number> <check's end>
 github() {
   jq -nc --arg state "$1" --arg branch "$2" --argjson number "$3" --arg end "$4" '{state: $state, branch: $branch,
@@ -191,6 +157,21 @@ the_agents_list_is_only_changed_with_our_lines_in_the_config() {
   equals "$(jq -c 'select(.method == "agent.view.set") | [.params.label, .params.filter.filters[0].filter.value, [.params.filter.filters[1].filters[].field], .params.sort[0].field.token]' "$FAKE/told")" '["need you","worker",[{"token":"first"},"status"],"first"]'
 }
 
+a_hidden_report_stays_up_to_date() {
+  herdr_socket
+  topic w1 feat/a working
+  touch "$FAKE/hidden"; : >"$FAKE/calls"
+  live report "$T/done" >"$T/screen" & local screen=$!
+  sleep 4; lacks_need
+  jq -c '.agent_status = "blocked"' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"
+  "$root/skills/coh-settings/settings.sh" --project app set Merge me >/dev/null
+  sleep 7; touch "$T/done"; wait "$screen"
+  sent w1:p1 | grep -q '"need":"waits on you"' || fail "$(cat "$FAKE/told")"
+  out=$(cat "$T/screen"); has "waits for your answer"
+  not_called "herdr "   # all of it over the socket
+}
+lacks_need() { ! sent w1:p1 | grep -q '"need":"' || fail "$(cat "$FAKE/told")"; }
+
 github_out_of_reach_is_not_shown_as_a_stage() {
   herdr_socket
   topic w1 feat/a blocked
@@ -241,6 +222,7 @@ check each_topic_gets_its_stages_on_one_line
 check leads_say_what_they_wait_for_and_workers_are_marked
 check a_worker_without_its_lead_shows_as_itself
 check the_agents_list_is_only_changed_with_our_lines_in_the_config
+check a_hidden_report_stays_up_to_date
 check github_out_of_reach_is_not_shown_as_a_stage
 check only_one_report_of_a_repo_sends
 check a_herdr_without_it_is_not_asked_again_at_once
