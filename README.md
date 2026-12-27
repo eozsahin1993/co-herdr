@@ -97,10 +97,9 @@ What you type where. Only a slash means a skill; everything else is a command:
 | | `coh report`, `coh usage` | that screen of the dashboard, live, right there |
 | | `coh layout` | open closed dashboard panes again |
 | | `coh resume` | bring coordinators back after a restart of herdr |
-| | `coh sidebar` | the stages in herdr's own sidebar |
+| | `coh sidebar` | the look of herdr's own sidebar and bar |
 | **In Claude** | `/coh` | start the project's coordinator, or bring it back |
 | | `/coh report`, `/coh usage` | open that dashboard pane, and get its content in the chat |
-| | `/coh terminal` | open the dashboard's terminal |
 | | `/coh settings` | see and change the project's settings |
 | | `/coh kickoff <topic>` | in the coordinator's session: start a lead for it, as when you just ask |
 | **Nowhere:** agents use these skills by themselves | coh-kickoff, coh-watch, coh-review, coh-cleanup, coh-settings | start leads and workers, wait for them, review, tidy up, keep your settings |
@@ -124,7 +123,7 @@ coh --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
 coh report                  # the live report of the project you're in, in this pane; usage likewise
 coh layout                  # in a coordinator's workspace: opens closed dashboard panes again
 coh resume                  # after a restart of herdr: brings every coordinator back
-coh sidebar                 # the topics' stages in herdr's own sidebar: shows the config it needs
+coh sidebar                 # a calmer look for herdr's own sidebar and bar: shows the config it needs
 ```
 
 Or in Claude: open the project in herdr, start `claude` there, and type
@@ -166,46 +165,52 @@ clone's folder can keep its old name.
 
 ## The dashboard
 
-Every new coordinator opens with three panes beside it:
+Every new coordinator opens with two panes beside it:
 
 ```
 ┌───────────────────────────┬──────────────────┐
-│                           │ terminal         │
+│                           │ report           │
 │                           │                  │
-│                           ├──────────────────┤
-│ Claude, the coordinator   │ report           │
 │                           │                  │
+│ Claude, the coordinator   │                  │
 │                           │                  │
 │                           ├──────────────────┤
 │                           │ usage            │
 └───────────────────────────┴──────────────────┘
 ```
 
-- **terminal**: a shell in the coordinator's folder, for you.
 - **report**: one row per topic, with its status, how far it is (work, pull request,
   CI, review, merged), the time in that status, its pull request and `+2` for two
-  workers. Topics that wait on you come first: blocked ones in red, then a yellow
-  `YOUR REVIEW` for a pull request that waits on your own review. That's every
+  workers. Under it is what it's doing, if there's room: the title Claude gave the session,
+  or what it asks you. A worker that waits for an answer shows on its lead's row.
+  Topics that wait on you come first: blocked ones in red, then a yellow
+  `your review` for a pull request that waits on your own review. That's every
   one with `Merge: you`, or just the branches with
   `git config branch.<branch>.coordReview you`. The last ten merged pull requests are
   below, as far as there's room.
   The time counts from when the report first saw the status.
 - **usage**: how much of your plan's 5-hour and weekly limits is used, and the
-  tokens each topic used today.
+  tokens each topic used today, its workers' included. The limits aren't here if they are
+  in herdr's own bar: see "The look of herdr itself".
 
 Topics that don't fit in a pane are counted in a last line.
 
-```
-website 13:22:21 · 3 open   1 NEEDS YOU
-
-                                     work    PR      CI      review  merged
-▌ ! fix-login-timeout   NEEDS YOU    ◉───────○───────○───────○───────○  4m
-▌ ⠸ feat-export-csv     WORKING      ◉━━━━━━━○───────○───────○───────○  12m  +2
-▌ ✓ test-token-refresh  YOUR REVIEW  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  1h 35m  #42
-```
+For a shell in the coordinator's folder, split a pane with herdr's own keys.
 
 ```
-Claude limits 13:22:21 · updated 2m ago
+website 3 open   1 needs you
+
+                                work    PR      CI      review  merged
+▌ ! login-timeout  needs you    ◉───────○───────○───────○───────○  4m
+▌   asks: Keep people signed in for 30 days?
+▌ ✓ token-refresh  your review  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  1h 35m  #42
+▌   Refresh the token before it runs out
+▌ ▸ export-csv     working      ◉━━━━━━━○───────○───────○───────○  12m  +2
+▌   CSV export of the orders
+```
+
+```
+Claude limits updated 2m ago
 
  5 hours ███████████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  37%  resets in 2h 29m
 
@@ -213,9 +218,13 @@ Claude limits 13:22:21 · updated 2m ago
 
 tokens today
 
-● feat-export-csv     ██████████████████████████████   5.7M
-  fix-login-timeout   ████████████                     2.3M
+● export-csv          ██████████████████████████████   5.7M
+  login-timeout       ████████████                     2.3M
 ```
+
+The colors are those of your herdr theme, read from its config, and follow it when you
+change it. With herdr's theme `terminal`, and for a theme that switches between light and
+dark by itself, the panes can't tell: they use colors of their own, or the dark theme's.
 
 It's all plain scripts, so it costs no tokens: herdr is asked every 5 seconds,
 GitHub every 2 minutes, and the tokens are counted from Claude Code's logs on
@@ -230,8 +239,8 @@ If you closed a pane, herdr's server restarted, or your coordinator is older tha
 the dashboard, run this in a terminal in the coordinator's workspace:
 
 ```bash
-coh layout           # every missing pane
-coh layout report    # only that one: terminal, report or usage
+coh layout           # the report and the usage, if missing
+coh layout report    # only that one: report or usage
 ```
 
 It opens the panes that are missing, and starts the report and the usage again
@@ -258,9 +267,9 @@ without taking the focus, and you get the same as a short list in the chat:
 ```
 **website** · 3 open · 1 needs you
 
-- **fix-login-timeout**: NEEDS YOU for 4m · no pull request yet
-- **test-token-refresh**: YOUR REVIEW for 1h 35m · #42 CI passed
-- **feat-export-csv**: WORKING for 12m · no pull request yet · +2 workers
+- **login-timeout**: needs you for 4m · no pull request yet
+- **token-refresh**: your review for 1h 35m · #42 CI passed
+- **export-csv**: working for 12m · no pull request yet · +2 workers
 
 **Merged**
 - #41 fix: keep the session after a restart
@@ -273,8 +282,7 @@ without taking the focus, and you get the same as a short list in the chat:
 ```
 
 The last two come from "Next up" in the settings file, where the coordinator keeps them.
-`/coh usage` does the same for the limits and tokens, and `/coh terminal` opens the
-terminal. In another Claude session, such as a lead's, no pane opens and you get just the
+`/coh usage` does the same for the limits and tokens. In another Claude session, such as a lead's, no pane opens and you get just the
 list. Without a repository, the report lists the agents beside the coordinator, so ask for
 it in the coordinator's session.
 
@@ -313,16 +321,26 @@ and other projects keep their place. herdr can't move worktrees by hand, so this
 through its socket, tested with herdr 0.9.5; if that can't be done, nothing else is
 affected.
 
-### Stages in herdr's sidebar
+### The look of herdr itself
 
-Optional: the same stages, one line per topic, in herdr's own sidebar, in sight from
-anywhere in herdr. A spinner is work under way, `!` needs you, `✓` is done, and `?`
-means GitHub can't be read. The first block is what you see, the second is for a terminal:
+Optional: a calmer sidebar and bar in herdr, to go with the dashboard. It's only herdr's
+own settings, so its keys, tabs and windows work as always:
+- **Machines**: only names, in a narrow sidebar.
+- **Agents**: only what waits on you, and on a second line for what. A worker that waits shows
+  as its lead. Everything else is under Machines. Only an agent on another machine has the
+  machine's name.
+- **The bar**: both plan limits at the right of the tabs, with the time that's left. The dot
+  turns yellow at 60% and red at 85%.
+- **The panes** have their names in their frames.
 
 ```
- ⠸ ◉─○─○─○─○ feat-export-csv
- ! ◉─○─○─○─○ fix-login-timeout
- ✓ ●─●─●─◉─○ YOUR REVIEW test-token-refresh
+ agents           need you         🟢 5h ▰▰▰▰▱▱▱▱▱▱ 37% · 2h 29m left
+ ● login-timeout
+   asks you a question
+ ● export-csv
+   worker waits on you
+ ○ token-refresh
+   #42 for your review
 ```
 
 ```bash
@@ -330,10 +348,20 @@ coh sidebar            # shows the lines herdr's config needs, and changes nothi
 coh sidebar --write    # adds them, and keeps a backup of the config
 ```
 
-A config with a `[ui]` or `[ui.sidebar.spaces]` table of its own is left alone, and you
-get the lines to add by hand. The report sends the stages, again without tokens, so
-they go away about 15 seconds after it stops. With several coordinators in a repo, one
-report sends them, and another takes over when it stops.
+A config with `[ui]`, sidebar or `[theme.custom]` settings of its own is left alone, and you
+get the lines to add by hand. With several machines, run it on each. Red and yellow are
+written as your theme has them now: after you change the theme, change them there too.
+
+With these lines, the report also sets the filter of herdr's agents list, called `need you`, and
+sets it again every minute, in place of any other you choose there.
+
+The report sends what waits on you, without tokens, so about 15 seconds after it stops, the
+second lines go away, and the list only has the agents that herdr itself sees waiting. With several coordinators in a repo, one
+report sends for all, and another takes over when it stops. If you had the stages of an
+earlier co-herdr in the sidebar, they still work with their old lines.
+
+A new lead's workspace is named without its type, `login-timeout` for `fix/login-timeout`,
+as the sidebar is narrow. The agent, the folder and the branch keep it.
 
 ## The skills
 

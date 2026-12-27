@@ -95,7 +95,7 @@ bring_back() {
     pid=$(jq -r .pid <<<"$running")
   fi
   # Run from inside that Claude, ending it would end this too.
-  if [[ $pane == "${HERDR_PANE_ID:-}" ]]; then say "this is its own pane: run coh resume from another one, such as the terminal beside it"; return 1; fi
+  if [[ $pane == "${HERDR_PANE_ID:-}" ]]; then say "this is its own pane: run coh resume from another one"; return 1; fi
   if [[ -z $pid ]] && ! at_prompt "$now"; then say "something else runs in its pane: left alone"; return 1; fi
 
   # Its conversation.

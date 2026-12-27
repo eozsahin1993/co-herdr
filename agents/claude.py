@@ -1,4 +1,4 @@
-"""Claude Code's token logs, for the usage pane. Standard library only."""
+"""Claude Code's logs: the tokens for the usage pane, and what a session waits for. Standard library only."""
 import datetime
 import json
 import os
@@ -14,6 +14,36 @@ def number(value):
 def folder_name(path):
     """The folder Claude Code keeps the logs of a session started in path in."""
     return re.sub('[^a-zA-Z0-9]', '-', path)
+
+
+def waits_for(folder, session):
+    """What a session that waits on the user asks, from the end of its log: a question's own words, or
+    the tool it wants to use. The log may not have it yet."""
+    asked = {}
+    try:
+        with open(os.path.join(LOGS, folder_name(folder or ''), f'{session}.jsonl'), 'rb') as log:
+            log.seek(max(0, os.fstat(log.fileno()).st_size - 200_000))
+            lines = log.read().splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            parts = json.loads(line)['message']['content']
+            for part in parts if isinstance(parts, list) else ():
+                if part.get('type') == 'tool_use':
+                    asked[part['id']] = part
+                elif part.get('type') == 'tool_result':
+                    asked.pop(part['tool_use_id'], None)
+        except (ValueError, KeyError, AttributeError, TypeError):
+            continue
+    for part in reversed(list(asked.values())):
+        try:
+            if part['name'] == 'AskUserQuestion':
+                return 'asks: ' + str(part['input']['questions'][0]['question'])
+            return f'asks to use {part["name"]}'
+        except (KeyError, IndexError, TypeError):
+            continue
+    return 'waits for your answer'
 
 
 class Tokens:

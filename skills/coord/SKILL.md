@@ -1,16 +1,16 @@
 ---
 name: coord
 description: "Old name of /coh. Only the user starts it, by typing /coord."
-argument-hint: "[report|usage|terminal]"
+argument-hint: "[report|usage]"
 disable-model-invocation: true
-allowed-tools: Bash("${CLAUDE_SKILL_DIR}/start.sh"), Bash("${CLAUDE_SKILL_DIR}/start.sh" report), Bash("${CLAUDE_SKILL_DIR}/start.sh" usage), Bash("${CLAUDE_SKILL_DIR}/start.sh" terminal)
+allowed-tools: Bash("${CLAUDE_SKILL_DIR}/start.sh"), Bash("${CLAUDE_SKILL_DIR}/start.sh" report), Bash("${CLAUDE_SKILL_DIR}/start.sh" usage)
 ---
 
 # The old name of /coh
 
-What the user typed after `/coord`: "$ARGUMENTS". If that is nothing, or `report`, `usage` or
-`terminal`, run this once with that word, if any, and a timeout of 10 minutes. For anything
-else, run nothing, and name those four.
+What the user typed after `/coord`: "$ARGUMENTS". If that is nothing, or `report` or
+`usage`, run this once with that word, if any, and a timeout of 10 minutes. For anything
+else, run nothing, and name those three.
 
 ```bash
 "${CLAUDE_SKILL_DIR}/start.sh"

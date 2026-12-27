@@ -6,7 +6,7 @@
 #   - its worktree is there, but not open:  opens it, then coh resume --fresh
 #   - neither, in a git repository:         coh init
 # Coordinators with a name of their own count too, and those started with --no-repo here.
-# With report, usage or terminal, as in /coh report, it starts nothing: it opens that
+# With report or usage, as in /coh report, it starts nothing: it opens that
 # pane of the dashboard if it was closed, and prints what it shows as a list for the chat.
 set -euo pipefail
 
@@ -19,8 +19,7 @@ if [[ $# -gt 0 ]]; then
   # shellcheck source=dashboard/workspace.sh
   source "$(dirname "$coordinator")/../dashboard/workspace.sh"
   if [[ $# -eq 1 ]] && is_tile "$1"; then exec "$coordinator" "$1" --chat; fi
-  [[ $* != terminal ]] || exec "$coordinator" layout terminal
-  die "Nothing was started: in Claude, type /coh to start the coordinator, /coh report, /coh usage or /coh terminal for a pane of its dashboard, /coh settings, or /coh kickoff <topic>."
+  die "Nothing was started: in Claude, type /coh to start the coordinator, /coh report or /coh usage for a pane of its dashboard, /coh settings, or /coh kickoff <topic>."
 fi
 [[ ${HERDR_ENV:-} == 1 ]] || die "Nothing was started: this session isn't in herdr. Open the project in herdr, start claude in a pane there, and type /coh in Claude."
 
