@@ -89,7 +89,8 @@ new="$tmp/config.toml"
 if $update; then
   # The lines are there, from before $working: it goes below $need, with space between the agents
   # unless that's set already. All else stays as it is.
-  gap=$(awk '/^\[/ { agents = /^\[ui\.sidebar\.agents\]/ } agents && /^[[:space:]]*row_gap[[:space:]]*=/ { print "set"; exit }' "$config")
+  # A table's name has no quotes, braces or commas here, as a row of tokens has.
+  gap=$(awk '/^[[:space:]]*\[[^]"{},]+\][[:space:]]*(#.*)?$/ { agents = /^[[:space:]]*\[ui\.sidebar\.agents\]/ } agents && /^[[:space:]]*row_gap[[:space:]]*=/ { print "set"; exit }' "$config")
   if ! GAP=$gap WORKING=$working ABOUT=$about awk '
     /^# co-herdr: names only, and under a lead what it waits on you for, while the report runs\.$/ { print ENVIRON["ABOUT"]; next }
     { print }

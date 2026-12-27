@@ -63,6 +63,13 @@ lines_from_before_the_working_leads_are_updated() {
   sed 's/^\[ui.sidebar.agents\]$/&\nrow_gap = 2/' "$T/old" | awk '{ gsub(/\\n/, "\n"); print }' >"$config"
   sidebar --write
   equals "$(grep row_gap "$config")" "row_gap = 2"
+  # Also after rows that start at the first column, but not one of another table.
+  config $'[ui.sidebar.agents]\nrows = [\n["workspace"],\n[{ token = "$need", fg = "#f00" }],\n]\nrow_gap = 2\n'
+  sidebar --write
+  equals "$(grep row_gap "$config")" "row_gap = 2"
+  config $'[ui.sidebar.agents]\nrows = [\n[{ token = "$need", fg = "#f00" }],\n]\n[ui.sidebar.spaces]\nrow_gap = 2\n'
+  sidebar --write
+  equals "$(grep row_gap "$config")" $'row_gap = 1\nrow_gap = 2'
 }
 
 changed_lines_from_before_the_working_leads_are_left_alone() {
@@ -187,8 +194,8 @@ leads_that_work_are_listed_below_with_their_time() {
   mkdir -p "$HOME/.claude/co-herdr/state"
   jq -nc --argjson now "$(/bin/date +%s)" '{"w1 feat-a working None": ($now - 725)}' >"$HOME/.claude/co-herdr/state/app.report.json"
   passes live report "$FAKE/told"
-  equals "$(sent w1:p1)" '{"need":null,"first":"3","working":"working · 12m"}'
-  equals "$(sent w2:p1)" '{"need":null,"first":"3","working":"working"}'
+  equals "$(sent w1:p1)" '{"need":null,"first":null,"working":"working · 12m"}'
+  equals "$(sent w2:p1)" '{"need":null,"first":null,"working":"working"}'
   equals "$(sent w3:p1)" ""
   equals "$(sent w4:p1)" '{"need":"waits on you","first":"1","working":null}'
   equals "$(sent w5:p1)" '{"need":"worker waits on you","first":"1","working":null}'
@@ -220,7 +227,7 @@ the_agents_list_is_only_changed_with_our_lines_in_the_config() {
   config $'onboarding = false\n'; sidebar --write
   topic w1 feat/a working
   passes live report "$FAKE/told"  # what it looks for is sent first
-  equals "$(jq -c 'select(.method == "agent.view.set") | [.params.label, .params.filter.filters[0].filter.value, [.params.filter.filters[1].filters[].field], .params.sort[0].field.token]' "$FAKE/told")" '["active","worker",[{"token":"first"},"status"],"first"]'
+  equals "$(jq -c 'select(.method == "agent.view.set") | [.params.label, .params.filter.filters[0].filter.value, [.params.filter.filters[1].filters[].field], .params.sort[0].field.token, .params.sort[1]]' "$FAKE/told")" '["active","worker",[{"token":"first"},{"token":"working"},"status"],"first",{"field":"attention","order":"desc"}]'
 }
 
 a_hidden_report_stays_up_to_date() {

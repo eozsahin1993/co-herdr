@@ -29,10 +29,17 @@ pub struct Sidebar {
     socket: String,
     /// Held while this report is the one that sends.
     lock: Option<File>,
-    /// What each place was sent last, and when.
-    sent: IndexMap<Place, (Value, f64)>,
+    sent: IndexMap<Place, Sent>,
     viewed: f64,
     asks: Asks,
+}
+
+/// What a place was sent last.
+struct Sent {
+    tokens: Value,
+    /// When it was sent, and when it first was.
+    at: f64,
+    since: f64,
 }
 
 /// Which of the lines herdr's config asks for. The others aren't sent: each costs herdr a request every
@@ -95,21 +102,30 @@ impl Sidebar {
         }
         self.sent.retain(|place, _| lines.contains_key(place));
         for (place, tokens) in lines {
-            let nothing = tokens.as_object().is_none_or(|tokens| tokens.values().all(Value::is_null));
-            let fine = match self.sent.get(&place) {
-                Some((before, at)) => *before == tokens && (nothing || now - at < KEEP / 3.0),
-                None => nothing,
-            };
-            if fine {
+            let before = self.sent.get(&place);
+            if !due(before, &tokens, now) {
                 continue;
             }
+            let since = before.filter(|before| before.tokens == tokens).map_or(now, |before| before.since);
             let error = tell(&place, &tokens)?;
             if error.is_some_and(|error| !error.ends_with("_not_found")) {
                 return Ok(60); // a herdr without this request, most likely. Not found: that one was just closed
             }
-            self.sent.insert(place, (tokens, now));
+            self.sent.insert(place, Sent { tokens, at: now, since });
         }
         Ok(1)
+    }
+}
+
+/// Whether a place's tokens have to be sent now: they changed, or herdr would drop them soon. Cleared
+/// ones only until herdr has dropped all from before: another project's report may still have sent its
+/// $first for the same pane after they were cleared.
+fn due(before: Option<&Sent>, tokens: &Value, now: f64) -> bool {
+    let nothing = tokens.as_object().is_none_or(|tokens| tokens.values().all(Value::is_null));
+    match before {
+        None => !nothing,
+        Some(before) if before.tokens != *tokens => true,
+        Some(before) => now - before.at >= KEEP / 3.0 && !(nothing && now - before.since > KEEP),
     }
 }
 
@@ -126,11 +142,9 @@ fn lines(facts: &Facts, asks: Asks, now: f64) -> IndexMap<Place, Value> {
             // Without its lead, a worker that waits shows as itself.
             let need = need(facts, topic);
             let working = working(topic, now).filter(|_| asks.working && need.is_none());
-            let first = match () {
-                () if topic.blocked() => Some("1"),
-                () if need.is_some() => Some("2"),
-                () => working.as_ref().map(|_| "3"),
-            };
+            // None for a lead that works: herdr puts what has no $first last, and that may also be an
+            // agent that waits, on a machine without a report. Those two are sorted by their status.
+            let first = if topic.blocked() { Some("1") } else { need.as_ref().map(|_| "2") };
             let mut tokens = json!({"need": need, "first": first});
             if asks.working {
                 tokens["working"] = json!(working);
@@ -180,9 +194,10 @@ fn view() -> io::Result<Option<String>> {
             "sort": [{"field": {"token": "first"}}, {"field": "attention", "order": "desc"}],
             "filter": {"op": "all", "filters": [
                 {"op": "not", "filter": {"op": "eq", "field": {"token": "role"}, "value": "worker"}},
-                // Only what lines() gives a $first, so no coordinator that works.
+                // Only what lines() gives one of these, so no coordinator that works.
                 // By its status too: on another machine there may be no report to send $first.
                 {"op": "any", "filters": [{"op": "exists", "field": {"token": "first"}},
+                                          {"op": "exists", "field": {"token": "working"}},
                                           {"op": "eq", "field": "status", "value": "blocked"}]}]}}),
     )
 }
@@ -197,4 +212,23 @@ fn tell((kind, id): &Place, tokens: &Value) -> io::Result<Option<String>> {
 /// Returns herdr's error code, if any.
 fn ask(method: &str, params: Value) -> io::Result<Option<String>> {
     Ok(herdr::ask(method, params)?["error"]["code"].as_str().map(str::to_owned))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleared_tokens_are_sent_until_herdr_dropped_the_old_ones() {
+        let (set, cleared) = (json!({"first": "1"}), json!({"first": null}));
+        let sent = |tokens: &Value, at, since| Some(Sent { tokens: tokens.clone(), at, since });
+        assert!(due(None, &set, 100.0));
+        assert!(!due(None, &cleared, 100.0));
+        assert!(due(sent(&set, 100.0, 50.0).as_ref(), &cleared, 101.0));
+        assert!(!due(sent(&set, 100.0, 50.0).as_ref(), &set, 104.0));
+        assert!(due(sent(&set, 100.0, 50.0).as_ref(), &set, 105.0));
+        assert!(!due(sent(&cleared, 100.0, 100.0).as_ref(), &cleared, 104.0));
+        assert!(due(sent(&cleared, 100.0, 100.0).as_ref(), &cleared, 105.0));
+        assert!(!due(sent(&cleared, 111.0, 100.0).as_ref(), &cleared, 116.0));
+    }
 }
