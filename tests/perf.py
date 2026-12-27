@@ -257,6 +257,8 @@ def run(mode, result, scratch, change, show, command):
             first = f'{at:.0f} s in: ' + re.sub(rb'\033\[[0-9;?]*[A-Za-z]', b' ', data).decode('utf-8', 'replace')
     if not any(at >= CHANGE[mode.split()[0]] for at, _ in redraws):
         sys.exit(f'FAIL  perf: {" ".join(command[1:])} never showed the change')
+    if mode.endswith(' on') and found['moving redraws'] + found['back redraws'] < 100:
+        sys.exit(f'FAIL  perf: {" ".join(command[1:])} never moved, though its animations are on')
     # Commands with less than a second between them are one round.
     rounds = []
     for at, call in calls:
