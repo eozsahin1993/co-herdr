@@ -5,8 +5,9 @@
 #   tests/perf.sh [--main <checkout of main>] [<checkout>]
 #
 # It runs `coh report` and `coh usage` of that checkout, by default this one, each in a
-# terminal of its own, and fails if one goes over a limit in tests/perf.py. With --main
-# it also runs main's beside them, to compare. Needs bash, git, jq and python3.
+# terminal of its own, once with its tab shown and once hidden, and fails if one goes over a
+# limit in tests/perf.py. With --main it also runs main's beside them, to compare. Needs bash,
+# git, jq and python3.
 # It only sees the panes, from outside. What herdr spends on drawing what they write isn't in it.
 # shellcheck disable=SC2016  # the $names in single quotes are jq's, and the shims' own
 # shellcheck source=tests/lib.sh
@@ -32,8 +33,7 @@ reply() {
 
 # Twenty topics in every state the panes know, each with a session, a log and tokens today.
 topics() {
-  local i n status now log fields checks
-  now=$(/bin/date +%s)
+  local i n status now log fields checks logs=()
   "$code/skills/coh-settings/settings.sh" --project app set Merge me >/dev/null
   for i in {1..20}; do
     n=$(printf 'topic-%02d' "$i"); path="$HOME/.herdr/worktrees/app/feat-$n"
@@ -53,12 +53,17 @@ topics() {
     github merged "feat/old-$i" "$((100 + i))" "feat: old $i"
     log="$HOME/.claude/projects/${path//[^a-zA-Z0-9]/-}/s1.jsonl"
     mkdir -p "$(dirname "$log")"
+    logs+=("$log")
     { jq -nc --arg cwd "$path" '{type: "user", cwd: $cwd, message: {content: "go"}}'
-      # The first three are active: until 60 seconds from now, when the minutes change too.
-      reply "$n" $((now - (i <= 3 ? 30 : 3600) )) $((i * 10000))
       [[ $status != blocked ]] || jq -nc '{type: "assistant", message: {content: [{type: "tool_use", id: "t1",
         name: "AskUserQuestion", input: {questions: [{question: "Which of the two?"}]}}]}}'
     } >"$log"
+  done
+  # What goes by the time comes last, as all the above can take a while on a busy machine. The first
+  # three topics are active: until 60 seconds from now, when the minutes change too.
+  now=$(/bin/date +%s)
+  for i in {1..20}; do
+    reply "$(printf 'topic-%02d' "$i")" $((now - (i <= 3 ? 30 : 3600) )) $((i * 10000)) >>"${logs[i - 1]}"
   done
   jq -nc --arg dir "$repo" --argjson now "$now" '{cwd: $dir, workspace: {project_dir: $dir}, rate_limits: {
       five_hour: {used_percentage: 42, resets_at: ($now + 130 * 60 + 60)}, seven_day: {used_percentage: 91, resets_at: ($now + 3000 * 60 + 60)}}}' |
@@ -70,9 +75,19 @@ github() {
     '{state: $state, branch: $branch, headRefName: $branch, number: $number, title: $title} + $more' >>"$FAKE/pulls"
 }
 
-# measure <name> <checkout>: both its panes at the same time, into $results.
+# in_front <workspace>: what herdr answers when that one is on the screen. The panes are in wMain, in
+# its active tab, which is on the screen only if its workspace is.
+in_front() {
+  jq -c --arg ws "$1" '.focused = (.workspace_id == $ws) | .active_tab_id = .workspace_id + ":t1"' "$FAKE/workspaces" >"$T/workspaces"
+  jq -c --arg tab "$1:t1" '.focused = (.tab_id == $tab)' "$FAKE/tabs" >"$T/tabs"
+  mv "$T/workspaces" "$FAKE/workspaces"; mv "$T/tabs" "$FAKE/tabs"
+}
+
+# measure <name> <checkout> shown|hidden: both its panes at the same time, into $results.
 measure() {
   code=$2
+  local mode=$3 end=""
+  [[ $mode == shown ]] || end=" hidden"
   local hour status=0 pids=() log
   setup
   mkdir -p "$T/bin" "$HOME/.claude/co-herdr"
@@ -84,12 +99,19 @@ measure() {
   topics
   log="$HOME/.claude/projects/${HOME//[^a-zA-Z0-9]/-}--herdr-worktrees-app-feat-topic-01/s1.jsonl"
   [[ -e $log ]] || fail "no log for topic-01: $log"
+  workspace wMain "$repo" coordinator working
+  echo '{"workspace_id": "wMain", "tab_id": "wMain:t1", "number": 1}' >>"$FAKE/tabs"
+  # Ready for later: the same with the panes in front.
+  in_front wMain; cp "$FAKE/workspaces" "$T/shown-workspaces"; cp "$FAKE/tabs" "$T/shown-tabs"
+  [[ $mode == shown ]] || in_front w1
+  local show="mv '$T/shown-workspaces' '$FAKE/workspaces'; mv '$T/shown-tabs' '$FAKE/tabs'"
+  export HERDR_WORKSPACE_ID=wMain HERDR_TAB_ID=wMain:t1 HERDR_BIN_PATH="$T/bin/herdr"
   # What changes once, on the way: topic-19 is done, and topic-01 has used some more tokens.
   jq -c 'if .workspace_id == "w19" then .agent_status = "done" | .state_change_seq = 2 else . end' "$FAKE/agents" >"$T/agents"
-  reply topic-01 "$(($(/bin/date +%s) + 70))" 2000 >"$T/more"
-  python3 -I "$root/tests/perf.py" run "$results/$1.report" "$T/report" "mv '$T/agents' '$FAKE/agents'" \
+  reply topic-01 "$(($(/bin/date +%s) + 45))" 2000 >"$T/more"
+  python3 -I "$root/tests/perf.py" run report "$results/$1.report$end" "$T/report" "mv '$T/agents' '$FAKE/agents'" "" \
     "$code/bin/coh" report & pids+=($!)
-  python3 -I "$root/tests/perf.py" run "$results/$1.usage" "$T/usage" "cat '$T/more' >>'$log'" \
+  python3 -I "$root/tests/perf.py" run "usage$end" "$results/$1.usage$end" "$T/usage" "cat '$T/more' >>'$log'" "$show" \
     "$code/bin/coh" usage & pids+=($!)
   for pid in "${pids[@]}"; do wait "$pid" || status=1; done
   [[ ! -s $FAKE/unknown ]] || fail "a fake got a call it doesn't know: $(cat "$FAKE/unknown")"
@@ -97,8 +119,12 @@ measure() {
 }
 
 echo "measuring for two minutes: $judged${main:+, and $main to compare}" >&2
-if [[ -n $main ]]; then ( measure main "$main" ) & fi
-( measure judged "$judged" ); status=$?
-if [[ -n $main ]]; then wait $! || echo "the one to compare with couldn't be measured" >&2; fi
+others=() pids=() status=0
+for mode in shown hidden; do
+  if [[ -n $main ]]; then ( measure main "$main" "$mode" ) & others+=($!); fi
+  ( measure judged "$judged" "$mode" ) & pids+=($!)
+done
+for pid in ${others[@]+"${others[@]}"}; do wait "$pid" || echo "main couldn't be measured in full" >&2; done
+for pid in "${pids[@]}"; do wait "$pid" || status=1; done
 [[ $status -eq 0 ]] || { echo "FAIL  perf: couldn't measure $judged" >&2; exit 1; }
 python3 -I "$root/tests/perf.py" judge "$results"
