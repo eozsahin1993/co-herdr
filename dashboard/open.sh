@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Open the dashboard beside a coordinator: Claude keeps the left side at full
-# height, and on the right come the report and the usage. A terminal goes above
-# them only when asked for by name. The focus stays where it is.
+# height, and on the right come the report and the usage. The focus stays where it
+# is.
 #
 #   open.sh                                     this herdr workspace, a coordinator's
-#   open.sh --only terminal|report|usage        the same, but only that pane
+#   open.sh --only report|usage                 the same, but only that pane
 #   open.sh <pane id> <folder> [--no-repo]      beside that pane, for a new coordinator
 #
 # Safe to run again, as `coh layout` does. It goes by the panes' names:
@@ -17,7 +17,7 @@ set -euo pipefail
 
 say() { echo "layout: $*"; }
 die() { say "$*" >&2; exit 1; }
-usage() { echo "usage: open.sh [--only terminal|report|usage | <pane id> <folder> [--no-repo]]" >&2; exit 2; }
+usage() { echo "usage: open.sh [--only report|usage | <pane id> <folder> [--no-repo]]" >&2; exit 2; }
 # shellcheck source=dashboard/workspace.sh
 source "$(cd "$(dirname "$0")" && pwd)/workspace.sh"
 # shellcheck source=bin/installed.sh
@@ -25,7 +25,7 @@ source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../bin/installed.sh"
 
 only=""
 if [[ ${1:-} == --only ]]; then
-  if [[ $# -ne 2 ]] || ! is_beside_it "$2"; then usage; fi
+  if [[ $# -ne 2 ]] || ! is_tile "$2"; then usage; fi
   only=$2; shift 2
 fi
 no_repo=false
@@ -54,6 +54,7 @@ panes=$(herdr pane list --workspace "$ws" | jq -ec .result.panes) || die "herdr 
 twice=$(jq -r --arg ours "$beside_it" '[.[].label | select(IN($ours | splits(" ")))] | group_by(.) | map(select(length > 1)[0]) | join(" and ")' <<<"$panes")
 [[ -z $twice ]] || { say "more than one pane is named $twice, so nothing was changed: rename or close one"; exit 0; }
 id_of() { jq -r --arg name "$1" '.[] | select(.label == $name) | .pane_id' <<<"$panes"; }
+# An earlier version opened a terminal above the two. One that is still there stays, and they go below it.
 terminal=$(id_of terminal) report=$(id_of report) usage=$(id_of usage)
 
 flag=""; if $no_repo; then flag=" --no-repo"; fi
@@ -85,8 +86,8 @@ start() {
   done
 }
 
-# wanted <name>: whether this run is about that pane. The terminal only by its name.
-wanted() { if [[ -n $only ]]; then [[ $only == "$1" ]]; else [[ $1 != terminal ]]; fi; }
+# wanted <name>: whether this run is about that pane.
+wanted() { [[ -z $only || $only == "$1" ]]; }
 
 did=""
 for name in report usage; do
@@ -103,7 +104,7 @@ for name in report usage; do
 done
 
 missing=""
-for name in terminal report usage; do
+for name in report usage; do
   if wanted "$name" && [[ -z $(id_of "$name") ]]; then missing=$name; fi
 done
 if [[ -z $missing ]]; then
@@ -169,13 +170,9 @@ above() {
   [[ -z $had ]] || focus $had
 }
 
-# The report gets 70% of the height, or of what a terminal leaves: that takes 27%. Only the
-# pane that makes room changes its size.
+# The report gets 70% of the height, or of what a terminal leaves them. Only the pane that
+# makes room changes its size.
 opened=""
-if wanted terminal && [[ -z $terminal ]]; then
-  if [[ -n $report$usage ]]; then above "${report:-$usage}" 0.27 terminal; else split "$claude" right 0.55 terminal; fi
-  terminal=$new
-fi
 if wanted report && [[ -z $report ]]; then
   if [[ -n $usage ]]; then above "$usage" 0.7 report
   elif [[ -n $terminal ]]; then split "$terminal" down 0.27 report

@@ -5,7 +5,8 @@
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-# coordinator_workspace: a coordinator in w1 with every pane there can be, a terminal too.
+# coordinator_workspace: a coordinator in w1 with its panes, below a terminal that an earlier
+# version opened.
 coordinator_workspace() {
   mkdir -p "$HOME/.claude/co-herdr"
   ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
@@ -46,10 +47,10 @@ nothing_missing_changes_nothing() {
 each_closed_pane_comes_back_in_its_place() {
   coordinator_workspace
   local id
-  for id in t r u; do
+  for id in r u; do
     cp "$FAKE/panes" "$T/before"
     closed "$id"
-    if [[ $id == t ]]; then only terminal; else layout; fi
+    layout
     has "layout: opened "
     equals "$(column)" "terminal report* usage*"
     equals "$(grep -c '^herdr pane split' "$FAKE/calls")" 1
@@ -69,13 +70,9 @@ only_the_pane_that_makes_room_changes_its_size() {
   closed r
   layout
   equals "$(heights)" "40 4 2"
-  closed t
-  only terminal
-  equals "$(heights)" "1 3 2"
 }
 
-# As in a new coordinator, which has none.
-a_terminal_opens_only_when_asked_for() {
+no_terminal_is_opened() {
   coordinator_workspace
   closed t
   layout
@@ -85,8 +82,8 @@ a_terminal_opens_only_when_asked_for() {
   layout
   has "layout: opened report, usage"
   equals "$(column)" "report* usage*"
-  only terminal
-  equals "$(column)" "terminal report* usage*"
+  exits 2 "$root/bin/coh" layout terminal
+  equals "$(column)" "report* usage*"
 }
 
 several_closed_panes_come_back_too() {
@@ -215,17 +212,17 @@ one_pane_by_name_leaves_the_others_closed() {
   closed r
   local name
   # Each on its own first, right beside Claude.
-  for name in terminal report usage; do
+  for name in report usage; do
     cp "$FAKE/panes" "$T/before"
     only "$name"
     has "layout: opened $name"
-    equals "$(column)" "$name$([[ $name == terminal ]] || echo '*')"
+    equals "$(column)" "$name*"
     [[ $(grep 'pane split' "$FAKE/calls") == *"split claude --direction right"*"--no-focus" ]] || fail "$(cat "$FAKE/calls")"
     mv "$T/before" "$FAKE/panes"
   done
   # And in its place among the others, in whatever order they come.
-  only usage; only terminal; only report
-  equals "$(column)" "terminal report* usage*"
+  only usage; only report
+  equals "$(column)" "report* usage*"
   exits 2 "$root/bin/coh" layout nonsense
 }
 
@@ -291,7 +288,7 @@ a_main_checkout_named_coord_is_no_coordinators() {
 check nothing_missing_changes_nothing
 check each_closed_pane_comes_back_in_its_place
 check only_the_pane_that_makes_room_changes_its_size
-check a_terminal_opens_only_when_asked_for
+check no_terminal_is_opened
 check several_closed_panes_come_back_too
 check after_a_herdr_restart_the_screens_start_again
 check a_busy_pane_is_left_alone

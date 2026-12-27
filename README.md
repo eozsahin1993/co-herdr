@@ -100,7 +100,6 @@ What you type where. Only a slash means a skill; everything else is a command:
 | | `coh sidebar` | the look of herdr's own sidebar and bar |
 | **In Claude** | `/coh` | start the project's coordinator, or bring it back |
 | | `/coh report`, `/coh usage` | open that dashboard pane, and get its content in the chat |
-| | `/coh terminal` | open a terminal above the report |
 | | `/coh settings` | see and change the project's settings |
 | | `/coh kickoff <topic>` | in the coordinator's session: start a lead for it, as when you just ask |
 | **Nowhere:** agents use these skills by themselves | coh-kickoff, coh-watch, coh-review, coh-cleanup, coh-settings | start leads and workers, wait for them, review, tidy up, keep your settings |
@@ -196,8 +195,7 @@ Every new coordinator opens with two panes beside it:
 
 Topics that don't fit in a pane are counted in a last line.
 
-For a shell in the coordinator's folder, split a pane with herdr's own keys, or run
-`coh layout terminal`: that opens one above the report.
+For a shell in the coordinator's folder, split a pane with herdr's own keys.
 
 ```
 website 3 open   1 needs you
@@ -242,7 +240,7 @@ the dashboard, run this in a terminal in the coordinator's workspace:
 
 ```bash
 coh layout           # the report and the usage, if missing
-coh layout report    # only that one: report, usage or terminal
+coh layout report    # only that one: report or usage
 ```
 
 It opens the panes that are missing, and starts the report and the usage again
@@ -284,8 +282,7 @@ without taking the focus, and you get the same as a short list in the chat:
 ```
 
 The last two come from "Next up" in the settings file, where the coordinator keeps them.
-`/coh usage` does the same for the limits and tokens, and `/coh terminal` opens a
-terminal above the report. In another Claude session, such as a lead's, no pane opens and you get just the
+`/coh usage` does the same for the limits and tokens. In another Claude session, such as a lead's, no pane opens and you get just the
 list. Without a repository, the report lists the agents beside the coordinator, so ask for
 it in the coordinator's session.
 

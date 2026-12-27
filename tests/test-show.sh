@@ -102,12 +102,10 @@ what_cant_be_read_is_said() {
   lacks "no pull request yet"
 }
 
-usage_and_terminal_go_the_same_way() {
-  in_a_worktree; closed u; closed t
+usage_goes_the_same_way() {
+  in_a_worktree; closed u
   passes "$start" usage
   in_order "layout: opened usage" "**Claude limits**" "**Tokens today**"
-  passes "$start" terminal
-  equals "$out" "layout: opened terminal"
 }
 
 other_arguments_start_nothing() {
@@ -115,6 +113,8 @@ other_arguments_start_nothing() {
   exits 1 "$start" reports
   has "/coh report"
   exits 1 "$start" report usage
+  exits 1 "$start" terminal
+  lacks "/coh terminal"
   exits 2 "$coordinator" report --chat --once
   exits 2 "$coordinator" report nonsense
   equals "$(changes)" ""
@@ -125,8 +125,6 @@ in_another_session_there_is_only_the_list() {
   cd "$T/worktrees/feat-a" || exit 1
   HERDR_WORKSPACE_ID=w2 passes "$start" report
   in_order "no pane opened" "4 open" fix-b
-  HERDR_WORKSPACE_ID=w2 exits 1 "$start" terminal
-  has "isn't a coordinator's workspace"
   HERDR_ENV="" HERDR_WORKSPACE_ID="" passes "$start" usage
   has "**Claude limits**"
   equals "$(changes)" ""
@@ -183,10 +181,11 @@ without_one_either_its_own_folder_counts() {
   in_order "desk " "1 open" trip-ideas
 }
 
-coordinator_terminal_says_what_to_type() {
+a_coordinator_is_never_named_terminal() {
   in_a_worktree
   exits 1 "$coordinator" terminal
-  has "in a terminal: coh layout terminal"
+  has "there is no terminal pane any more"
+  lacks "coh layout"
   exits 1 "$coordinator" terminal "$repo"
   equals "$(changes)" ""
   not_called " create "
@@ -204,7 +203,7 @@ every_ready_made_pane_can_be_asked_for() {
   local name
   # shellcheck source=dashboard/workspace.sh
   source "$root/dashboard/workspace.sh"
-  for name in $beside_it; do
+  for name in $tiles; do
     grep -qF "start.sh\" $name)" "$root/skills/coh/SKILL.md" || fail "the skill may not run $name"
   done
 }
@@ -213,7 +212,7 @@ check with_the_pane_open_nothing_moves
 check a_closed_pane_comes_back_alone_and_unfocused
 check the_list_says_what_the_pane_shows
 check what_cant_be_read_is_said
-check usage_and_terminal_go_the_same_way
+check usage_goes_the_same_way
 check other_arguments_start_nothing
 check in_another_session_there_is_only_the_list
 check without_a_repository_it_lists_the_agents_beside_it
@@ -221,7 +220,7 @@ check a_folder_whose_git_is_a_backup_counts_as_none
 check in_any_terminal_it_runs_live
 check in_a_folder_without_a_repository_the_workspaces_coordinator_counts
 check without_one_either_its_own_folder_counts
-check coordinator_terminal_says_what_to_type
+check a_coordinator_is_never_named_terminal
 check what_is_typed_in_claude_starts_nothing_here
 check every_ready_made_pane_can_be_asked_for
 finish
