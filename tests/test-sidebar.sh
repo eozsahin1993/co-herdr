@@ -134,8 +134,8 @@ github() {
   jq -nc --arg state "$1" --arg branch "$2" --argjson number "$3" --arg end "$4" '{state: $state, branch: $branch,
     headRefName: $branch, number: $number, title: $branch, statusCheckRollup: [{conclusion: $end}]}' >>"$FAKE/pulls"
 }
-# told <workspace>: the lines sent for it, each once. By bytes: some locales sort all spinner characters as one.
-told() { jq -r --arg ws "$1" '.params | select(.workspace_id == $ws) | .tokens.stage // empty' "$FAKE/told" | LC_ALL=C sort -u; }
+# told <workspace>: the lines sent for it, each once.
+told() { jq -r --arg ws "$1" '.params | select(.workspace_id == $ws) | .tokens.stage // empty' "$FAKE/told" | sort -u; }
 
 each_topic_gets_its_stages_on_one_line() {
   herdr_socket
@@ -149,8 +149,7 @@ each_topic_gets_its_stages_on_one_line() {
   equals "$(told w3)" "✓ ●─●─●─◉─○ YOUR REVIEW"
   equals "$(told w4)" "· ●─●─✗─○─○"
   equals "$(told w5)" "✓ ●─●─●─●─●"
-  [[ $(told w1 | wc -l) -gt 1 ]] || fail "the spinner stands still: $(told w1)"
-  equals "$(told w1 | sed 's/^[^ ]* //' | LC_ALL=C sort -u)" "◉─○─○─○─○"
+  equals "$(told w1)" "▸ ◉─○─○─○─○"
   equals "$(jq -r .params.workspace_id "$FAKE/told" | grep -c ws-)" 0
   equals "$(jq -c '[.method, .params.source, .params.ttl_ms]' "$FAKE/told" | sort -u)" '["pane.report_metadata","herdr-coord",15000]'$'\n''["workspace.report_metadata","herdr-coord",15000]'
 }
@@ -180,7 +179,7 @@ the_agents_list_is_only_changed_with_our_lines_in_the_config() {
   config $'onboarding = false\n'; sidebar --write
   topic w1 feat/a working
   passes live report "$FAKE/ten"
-  equals "$(jq -c 'select(.method == "agent.view.set") | [.params.label, .params.filter.filter.value, .params.sort[0].field.token]' "$FAKE/told")" '["leads","worker","first"]'
+  equals "$(jq -c 'select(.method == "agent.view.set") | [.params.label, .params.filter.filters[0].filter.value, [.params.filter.filters[1].filters[].field], .params.sort[0].field.token]' "$FAKE/told")" '["need you","worker",[{"token":"first"},"status"],"first"]'
 }
 
 github_out_of_reach_is_not_shown_as_a_stage() {

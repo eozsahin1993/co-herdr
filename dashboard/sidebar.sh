@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fit herdr's own sidebar and bar to co-herdr: the lines herdr's config needs for it.
-# Only names in the sidebar, no workers in its agents list, a second line where a lead
-# waits on you, and the plan limits at the right of the tabs. The report sends what the
+# Only names in the sidebar, in its agents list only what waits on you, with a second line
+# that says for what, and the plan limits at the right of the tabs. The report sends what the
 # sidebar shows while it runs, and herdr shows it only with these lines.
 #
 #   sidebar.sh            shows what would be added, and changes nothing

@@ -200,19 +200,19 @@ For a shell in the coordinator's folder, split a pane with herdr's own keys, or 
 `coh layout terminal`: that opens one above the report.
 
 ```
-website 13:22:21 · 3 open   1 needs you
+website 3 open   1 needs you
 
                                 work    PR      CI      review  merged
 ▌ ! login-timeout  needs you    ◉───────○───────○───────○───────○  4m
 ▌   asks: Keep people signed in for 30 days?
 ▌ ✓ token-refresh  your review  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  1h 35m  #42
 ▌   Refresh the token before it runs out
-▌ ⠸ export-csv     working      ◉━━━━━━━○───────○───────○───────○  12m  +2
+▌ ▸ export-csv     working      ◉━━━━━━━○───────○───────○───────○  12m  +2
 ▌   CSV export of the orders
 ```
 
 ```
-Claude limits 13:22:21 · updated 2m ago
+Claude limits updated 2m ago
 
  5 hours ███████████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  37%  resets in 2h 29m
 
@@ -329,17 +329,19 @@ affected.
 Optional: a calmer sidebar and bar in herdr, to go with the dashboard. It's only herdr's
 own settings, so its keys, tabs and windows work as always:
 - **Machines**: only names, in a narrow sidebar.
-- **Agents**: coordinators, general and leads, without their workers. A lead that waits on
-  you says so on a second line. What waits on you is on top, then what works, then the rest. Only an agent on another machine has the machine's name.
+- **Agents**: only what waits on you, and on a second line for what. A worker that waits shows
+  as its lead. Everything else is under Machines. Only an agent on another machine has the
+  machine's name.
 - **The bar**: both plan limits at the right of the tabs, with the time that's left. The dot
   turns yellow at 60% and red at 85%.
 - **The panes** have their names in their frames.
 
 ```
- agents              leads         🟢 5h ▰▰▰▰▱▱▱▱▱▱ 37% · 2h 29m left
+ agents           need you         🟢 5h ▰▰▰▰▱▱▱▱▱▱ 37% · 2h 29m left
  ● login-timeout
    asks you a question
  ● export-csv
+   worker waits on you
  ○ token-refresh
    #42 for your review
 ```
@@ -353,11 +355,11 @@ A config with `[ui]`, sidebar or `[theme.custom]` settings of its own is left al
 get the lines to add by hand. With several machines, run it on each. Red and yellow are
 written as your theme has them now: after you change the theme, change them there too.
 
-With these lines, the report also sets the filter of herdr's agents list, called `leads`, and
+With these lines, the report also sets the filter of herdr's agents list, called `need you`, and
 sets it again every minute, in place of any other you choose there.
 
-The report sends what waits on you, without tokens, so the second lines go away, and the
-workers come back, about 15 seconds after it stops. With several coordinators in a repo, one
+The report sends what waits on you, without tokens, so about 15 seconds after it stops, the
+second lines go away, and the list only has the agents that herdr itself sees waiting. With several coordinators in a repo, one
 report sends for all, and another takes over when it stops. If you had the stages of an
 earlier co-herdr in the sidebar, they still work with their old lines.
 

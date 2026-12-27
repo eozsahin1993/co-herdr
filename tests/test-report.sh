@@ -34,7 +34,7 @@ each_topic_is_one_row_under_the_stage_names() {
   report 113 22
   has "2 open · 1 recently merged"
   equals "$(grep -c "work    PR      CI      review  merged" <<<"$out")" 1
-  equals "$(row feat-x)" "▌ ⠏ feat-x        working      ◉━━━━━━━○───────○───────○───────○  0m"
+  equals "$(row feat-x)" "▌ ▸ feat-x        working      ◉━━━━━━━○───────○───────○───────○  0m"
   equals "$(row fix-y)" "▌ ✓ fix-y         done         ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  0m  #12"
   in_order "work    PR" feat-x fix-y merged "#11" "feat: old"
 }
