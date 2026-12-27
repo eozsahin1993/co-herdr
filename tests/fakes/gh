@@ -7,13 +7,15 @@ echo "gh $*" >>"$FAKE/calls"
 
 [[ ! -e $FAKE/gh-down ]] || { echo "gh: not logged in" >&2; exit 4; }
 
-state="" branch="" base="" query=.
+state="" branch="" base="" commit="" limit=20 query=.
 args=("$@")
 while [[ $# -gt 0 ]]; do
   case $1 in
     --state) state=$2; shift ;;
     --head) branch=$2; shift ;;
     --base) base=$2; shift ;;
+    --commit) commit=$2; shift ;;
+    --limit) limit=$2; shift ;;
     --jq) query=$2; shift ;;
   esac
   shift
@@ -22,10 +24,17 @@ done
 case "${args[0]:-} ${args[1]:-}" in
   "repo view") echo '{"nameWithOwner": "example/app", "defaultBranchRef": {"name": "main"}}' | jq -r "$query" ;;
   "pr list")
+    # $FAKE/no-checks: a token that can't read checks.
+    [[ ! -e $FAKE/no-checks || "${args[*]}" != *statusCheckRollup* ]] || { echo "Resource not accessible by personal access token" >&2; exit 1; }
     if [[ -e $FAKE/pulls ]]; then cat "$FAKE/pulls"; fi |
       jq -s --arg state "$state" --arg branch "$branch" --arg base "$base" \
         'map(select(.state == $state and ($branch == "" or .branch == $branch) and ($base == "" or .base == $base)))' | jq -r "$query" ;;
-  "run list") if [[ -e $FAKE/runs ]]; then cat "$FAKE/runs"; else echo '[]'; fi | jq -r "$query" ;;
+  # $FAKE/runs: a JSON array, the newest first. Only runs with a headSha are told apart by commit.
+  "run list")
+    [[ ! -e $FAKE/no-runs ]] || { echo "Resource not accessible by personal access token" >&2; exit 1; }
+    if [[ -e $FAKE/runs ]]; then cat "$FAKE/runs"; else echo '[]'; fi |
+      jq --arg commit "$commit" --argjson limit "$limit" \
+        'map(select($commit == "" or .headSha == null or .headSha == $commit))[:$limit]' | jq -r "$query" ;;
   # $FAKE/releases: one JSON object per line, with tagName, isDraft and isPrerelease.
   "release list") { cat "$FAKE/releases" 2>/dev/null || true; } | jq -s 'map(select((.isDraft or .isPrerelease) | not))' | jq -r "$query" ;;
   "release view") { cat "$FAKE/releases" 2>/dev/null || true; } | jq -se --arg tag "${args[2]}" 'any(.[]; .tagName == $tag)' >/dev/null ;;

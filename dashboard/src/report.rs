@@ -163,6 +163,8 @@ struct Pull {
     fork: bool,
     review: String,
     merged_at: String,
+    /// Its last commit, only asked for if its checks can't be read.
+    head: String,
     checks: Stage,
 }
 
@@ -194,12 +196,61 @@ impl Pull {
             fork: pull["isCrossRepository"].as_bool().unwrap_or_default(),
             review: text("reviewDecision"),
             merged_at: text("mergedAt"),
+            head: text("headRefOid"),
             checks,
         }
     }
 
     fn list(found: &Value) -> Vec<Pull> {
         found.as_array().into_iter().flatten().map(Pull::new).collect()
+    }
+}
+
+/// How many workflow runs are asked for at once: one page of GitHub's.
+const RUNS: usize = 100;
+
+/// The CI of a commit, from all its workflow runs.
+fn of_runs(runs: &[&Value]) -> Stage {
+    let passed = |run: &&Value| PASSED.contains(&run["conclusion"].as_str().unwrap_or_default().to_uppercase().as_str());
+    if runs.is_empty() {
+        Later
+    } else if runs.iter().any(|run| run["status"] != "completed") {
+        Now
+    } else if runs.iter().all(passed) {
+        Finished
+    } else {
+        Bad
+    }
+}
+
+/// CI from the workflow runs, for a token that can't read checks. It's one call for all pull requests.
+/// Only if there are more runs than that gives, the topics it may lack runs of get a call each.
+fn read_runs(pulls: &mut [Pull]) {
+    let list = |more: &[&str]| {
+        let limit = RUNS.to_string();
+        let args = ["run", "list", "--limit", &limit, "--json", "headSha,status,conclusion"];
+        match run_json("gh", &[&args, more].concat())? {
+            Value::Array(runs) => Some(runs),
+            _ => None,
+        }
+    };
+    if pulls.is_empty() {
+        return;
+    }
+    let Some(runs) = list(&[]) else { return };
+    let cut = runs.len() >= RUNS;
+    // The runs of the last commit in a list that was cut may go on after it.
+    let last = runs.last().filter(|_| cut).map(|run| run["headSha"].clone());
+    let trees = if cut { run("git", &["worktree", "list", "--porcelain"]).unwrap_or_default() } else { String::new() };
+    for pull in pulls {
+        let its: Vec<&Value> = runs.iter().filter(|run| run["headSha"] == pull.head.as_str()).collect();
+        if !cut || !its.is_empty() && last.as_ref().is_some_and(|last| last != pull.head.as_str()) {
+            pull.checks = of_runs(&its);
+        } else if !pull.fork && trees.lines().any(|line| line.strip_prefix("branch refs/heads/") == Some(&pull.branch)) {
+            if let Some(its) = list(&["--commit", &pull.head]) {
+                pull.checks = of_runs(&its.iter().collect::<Vec<_>>());
+            }
+        }
     }
 }
 
@@ -340,8 +391,12 @@ impl Report {
     fn ask_github(&self) {
         let fields = "number,headRefName,isCrossRepository,reviewDecision";
         let open = |fields: &str| run_json("gh", &["pr", "list", "--state", "open", "--limit", "100", "--json", fields]);
-        // Some tokens can't read checks: then show the rest.
-        let pulls = open(&format!("{fields},statusCheckRollup")).or_else(|| open(fields));
+        // Some tokens can't read checks: then CI is what the workflow runs say.
+        let pulls = open(&format!("{fields},statusCheckRollup")).map(|pulls| Pull::list(&pulls)).or_else(|| {
+            let mut pulls = Pull::list(&open(&format!("{fields},headRefOid"))?);
+            read_runs(&mut pulls);
+            Some(pulls)
+        });
         // gh lists by creation. The last updated ones hold those merged last, whenever they were opened.
         let merged = run_json(
             "gh",
@@ -362,7 +417,7 @@ impl Report {
         facts.github_ok = Some(pulls.is_some() && merged.is_some());
         facts.github_read |= facts.github_ok == Some(true);
         if let Some(pulls) = pulls {
-            facts.pulls = Pull::list(&pulls);
+            facts.pulls = pulls;
         }
         if let Some(merged) = merged {
             facts.merged = Pull::list(&merged);
@@ -706,7 +761,10 @@ fn dots(stages: &[Stage], busy: bool, gap: usize, p: &Palette, beat: Option<Beat
             _ => p.off,
         };
         let dim = stage == Now && busy && beat.is_some_and(|beat| !beat.bright());
-        out.push(s(if dim { Later } else { stage }.dot(), color));
+        out.push(match stage {
+            Unknown => s(stage.dot(), p.ink).bold().on(p.yellow), // in the color of the line, nobody sees it
+            _ => s(if dim { Later } else { stage }.dot(), color),
+        });
         let Some(next) = stages.get(i + 1) else { break };
         let (done, here) = (stage == Finished && next.reached(), busy && i == at);
         for j in 0..gap - 1 {
@@ -742,5 +800,12 @@ mod tests {
         // Without a beat, or with nothing at work, it always looks the same.
         let still = |beat| paint(&dots(&stages, false, 8, &OWN, beat), 80);
         assert_eq!(still(Some(Beat { step: 5, runs: true })), still(None));
+    }
+
+    #[test]
+    fn a_stage_that_cannot_be_read_stands_out_and_is_no_wider() {
+        let line = dots(&[Finished, Finished, Unknown, Later, Later], false, 2, &OWN, None);
+        assert_eq!(paint_plain(&line, 80), "●━●─?─○─○");
+        assert!(line.contains(&s("?", OWN.ink).bold().on(OWN.yellow)));
     }
 }
