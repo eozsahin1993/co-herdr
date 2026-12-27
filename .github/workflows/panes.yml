@@ -1,0 +1,94 @@
+name: panes
+
+# The panes' program (dashboard/src, agents/*.rs), ready-made for each machine. A pull request that
+# changes it only builds it. On main it's published as the release panes-<checksum of its sources>,
+# where dashboard/fetch.sh looks for it, unless that one is there already.
+on:
+  pull_request:
+    paths: &paths
+      - dashboard/Cargo.*
+      - dashboard/src/**
+      - dashboard/*.sh
+      - agents/*.rs
+      - .github/workflows/panes.yml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:  # to publish one that failed, from main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          # One Mac for both kinds, and an Intel one, which can run what it built of its own kind. GitHub is
+          # at times out of the others, and nothing is published until all of these are built.
+          - system: macos
+            runner: macos-15-intel
+            targets: macos-x86_64=x86_64-apple-darwin macos-arm64=aarch64-apple-darwin
+          # musl: one file that runs on any Linux.
+          - system: linux-arm64
+            runner: ubuntu-24.04-arm
+            targets: linux-arm64=aarch64-unknown-linux-musl
+          - system: linux-x86_64
+            runner: ubuntu-latest
+            targets: linux-x86_64=x86_64-unknown-linux-musl
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: 1.101.0  # pinned, so that the same sources are built the same way
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Build, the machine's own kind first, and run that one
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          mkdir out
+          for one in $TARGETS; do
+            rustup target add "${one#*=}"
+            dashboard/build.sh "${one#*=}"
+            cp dashboard/bin/coh-panes-* "out/coh-panes-${one%%=*}"
+          done
+          "out/coh-panes-${TARGETS%%=*}" theme
+          ls -l out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coh-panes-${{ matrix.system }}
+          path: out/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - run: |
+          source dashboard/binary.sh
+          tag="panes-$program_key"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is there already"; exit 0; fi
+          cd out
+          sha256sum coh-panes-* >SHA256SUMS
+          cat SHA256SUMS
+          # A prerelease: the program of one version of the sources, and no release of co-herdr.
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "Panes $program_key" \
+            --notes "The program of the report and usage panes, for the checkouts that have these sources. install.sh gets it by itself." \
+            coh-panes-* SHA256SUMS

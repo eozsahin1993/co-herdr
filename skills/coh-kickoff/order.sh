@@ -33,13 +33,9 @@ request=$(herdr workspace list 2>/dev/null | jq -c --arg id "$1" '
   | {id: "order", method: "workspace.move_block", params: ({workspace_ids: $first}
       + if $next then {before_workspace_id: $next} else {} end)}' 2>/dev/null)
 [[ -n $request ]] || exit 0
-# Not nc: some of them know no Unix sockets.
-python3 -I - "$HERDR_SOCKET_PATH" "$request" >/dev/null 2>&1 <<'PY'
-import socket, sys
-with socket.socket(socket.AF_UNIX) as herdr:
-    herdr.settimeout(2)
-    herdr.connect(sys.argv[1])
-    herdr.sendall(sys.argv[2].encode() + b'\n')
-    herdr.makefile('rb').readline()  # so that it's done when this ends
-PY
+# Not nc: some of them know no Unix sockets. It waits for herdr's answer, so it's done when this ends.
+# shellcheck source=dashboard/binary.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../dashboard/binary.sh"
+fetch_later
+"$program" tell "$request" >/dev/null 2>&1
 exit 0

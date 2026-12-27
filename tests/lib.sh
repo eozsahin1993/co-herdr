@@ -22,6 +22,12 @@ if [[ $(uname) == Darwin ]]; then
   unset tool real
 fi
 
+# The panes run the program of this checkout. After a change of its sources it's built here, with
+# cargo, before HOME changes. tests/run.sh does it first, for all test files.
+# shellcheck source=dashboard/binary.sh
+source "$root/dashboard/binary.sh"
+if [[ ! -x $program ]]; then "$root/dashboard/build.sh" >&2 || exit 1; fi
+
 setup() {
   # mktemp first, on its own: cd "" stays where it is, and the trap would then
   # delete the checkout.

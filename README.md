@@ -81,7 +81,7 @@ Code is kept apart in [`agents/`](agents/README.md), which says what another age
 | [Claude Code](https://claude.com/claude-code) | the coordinator, leads and workers, and Remote Control for your phone | see its docs |
 | GitHub CLI, logged in | pull requests, CI runs, merges | `brew install gh`, then `gh auth login` |
 | `gh stack`, optional | GitHub's own stacked pull requests, for `--prs stacked` | `gh extension install github/gh-stack` |
-| `python3`, 3.8 or later | the report and usage panes beside a coordinator, and the order in herdr's sidebar | `brew install python`, if `python3` isn't there |
+| `curl` | gets the program of the report and usage panes, for your Mac or Linux machine | it's there on a Mac |
 | `git` and `jq` | worktrees, and reading herdr's JSON | `brew install git jq` |
 
 Start coordinators from inside a herdr pane, so they can reach herdr.
@@ -158,7 +158,9 @@ the way as `<name>.before-co-herdr`. Because everything is a link, a
 
 ### After an update
 
-A `git pull` in the clone is usually all. After an update from a version without the dashboard, or
+A `git pull` in the clone is usually all. If it changed the program of the report and usage panes,
+the next pane you start, or herdr's bar, gets the new one by itself. A pane that is open runs the old one until you press
+Ctrl-C in it and run `coh layout`. After an update from a version without the dashboard, or
 from herdr-coord, this project's name until December 2026, run `./install.sh` there again, in a
 terminal, right after the pull: until then, new leads can't find their instructions. That gives you `coh` and `/coh`, and moves `~/.claude/herdr-coord` to `~/.claude/co-herdr`,
 your settings included. The old names go on working for now, also in sessions already open. The
@@ -528,7 +530,7 @@ A long chat costs tokens on every turn, so the coordinator keeps little in its o
 bin/coh                  starts a coordinator: Remote Control, the role, its own worktree
 bin/resume.sh            brings coordinators back after a restart of herdr
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
-dashboard/               the panes beside a coordinator, and the status line that saves the limits
+dashboard/               the panes beside a coordinator (in src/, in Rust), and the status line that saves the limits
 agents/                  what is special about Claude Code, and how to add another agent
 skills/coh-kickoff/      start and brief a lead or a worker
 skills/coh-watch/        wait for leads, workers and CI, pass an answer on
@@ -536,7 +538,7 @@ skills/coh-review/       a fresh skim of every diff
 skills/coh-cleanup/      remove finished worktrees
 skills/coh-settings/     see and change a project's settings
 skills/coh/              /coh: start or bring back the project's coordinator, show a pane, settings, kickoff
-install.sh               links it all into ~/.local/bin and ~/.claude
+install.sh               links it all into ~/.local/bin and ~/.claude, and gets the panes' program
 ```
 
 Installed, it's linked into three places:
@@ -544,6 +546,13 @@ Installed, it's linked into three places:
   in `projects/`, and what the scripts remember in `state/`;
 - `~/.claude/skills/`: the skills;
 - `~/.local/bin/coh`: the command.
+
+The report and usage panes run a small program, `dashboard/bin/coh-panes-<checksum>` in the clone.
+You don't need Rust: `install.sh` downloads the one for your machine (a Mac or Linux, on
+ARM or x86-64) from this repo's releases and checks it against the checksum there. It's named after a checksum
+of its own sources, so every commit has the one that belongs to it, not only a release: CI
+publishes a new one within minutes when a change on `main` touches those sources. If there is none for you,
+`install.sh` and the panes say what to do. Everything else in co-herdr works without it.
 
 ## Permissions
 
@@ -568,11 +577,12 @@ for coordinators only.
 For working on co-herdr itself, in a terminal:
 
 ```bash
-tests/run.sh          # ShellCheck, then the tests
+tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
 tests/run.sh sweep    # one test file: tests/test-sweep.sh
 ```
 
-It needs `git`, `jq`, `python3` and `shellcheck`. The tests use a fake `herdr` and `gh`
+It needs `git`, `jq`, `python3`, `shellcheck` and `cargo` ([Rust](https://rustup.rs)). After a change of
+the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours. CI runs the same
 command on every pull request and on `main`.
 

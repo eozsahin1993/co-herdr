@@ -4,7 +4,8 @@
 #   roles/coordinator.md   -> ~/.claude/co-herdr/coordinator.md (the role)
 #   dashboard/             -> ~/.claude/co-herdr/dashboard (the panes beside a coordinator)
 #   skills/<name>/         -> ~/.claude/skills/<name>
-# and installs herdr's own skill, if it's missing, from `herdr --skill`.
+# and installs herdr's own skill, if it's missing, from `herdr --skill`, and gets the panes' program
+# for this machine (dashboard/fetch.sh).
 # The project was called herdr-coord until December 2026. Over an install from then, it moves
 # ~/.claude/herdr-coord to ~/.claude/co-herdr, settings and state included, and keeps the old names
 # working, also for sessions that still run: that folder, `coordinator`, /coord, /coord-settings and
@@ -82,6 +83,10 @@ for old in "$HOME"/.claude/coordinator/projects/*.md; do
   else mv "$old" "$new" && echo "moved    $old to $new"; fi
 done
 
+# The report and usage panes run a program that is ready-made for this machine. Everything else
+# works without it.
+if $dry; then "$here/dashboard/fetch.sh" --dry-run; else "$here/dashboard/fetch.sh" || true; fi
+
 # The coordinator and its skills lean on herdr's own skill for the herdr CLI.
 # herdr prints the copy that matches its version.
 herdr_skill="$HOME/.claude/skills/herdr/SKILL.md"
@@ -101,7 +106,6 @@ fi
 for tool in herdr claude git gh jq; do
   command -v "$tool" >/dev/null || echo "missing  $tool: the coordinator and its skills need it"
 done
-command -v python3 >/dev/null || echo "missing  python3: the report and usage panes beside a coordinator, and the order in herdr's sidebar, need it"
 # Not grep -q: it stops reading at the match, and gh then fails on the closed pipe.
 if command -v gh >/dev/null && ! gh extension list 2>/dev/null | grep "github/gh-stack" >/dev/null; then
   echo "optional gh stack isn't installed: stacked pull requests then stay a plain chain. To install it, in a terminal: gh extension install github/gh-stack"

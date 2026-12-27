@@ -272,6 +272,9 @@ the_screens_are_known_however_they_run() {
   now_runs r "bash /u/.local/bin/coh report"; now_runs u "bash /x/dashboard/pane.sh usage"
   layout
   unchanged
+  now_runs r "$program report"; now_runs u "$program usage --no-repo"
+  layout
+  unchanged
 }
 
 # As in a clone of this repo in its old folder, herdr-coord: its own workspace is labeled like a coordinator's.

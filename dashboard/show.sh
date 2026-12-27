@@ -37,12 +37,13 @@ if [[ $flags != *" --no-repo "* ]]; then
     fi
     echo
   fi
-  in_repo() { git rev-parse --git-common-dir >/dev/null 2>&1; }
-  if $ours && ! in_repo; then cd "$dir"; fi
+  look() { if git rev-parse --git-common-dir >/dev/null 2>&1; then in_repo=true; else in_repo=false; fi; }
+  look
+  if $ours && ! $in_repo; then cd "$dir"; look; fi
   if $ours && $no_repo && [[ $(pwd -P)/ == "$dir"/* ]]; then
     # The report is about the agents beside it, also if its git is something else, like a notes vault's backup.
     set -- "$@" --no-repo
-  elif ! in_repo; then
+  elif ! $in_repo; then
     if [[ $screen == report ]]; then
       echo "No report here: this folder has no repository, and this isn't a coordinator's workspace" >&2; exit 1
     fi

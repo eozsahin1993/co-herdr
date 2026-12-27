@@ -5,7 +5,8 @@
 #   pane.sh report|usage [--no-repo] [--once|--chat]
 set -uo pipefail
 
-here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=dashboard/binary.sh
+source "$(dirname "$0")/binary.sh"
 screen=${1:-}
 case $screen in
   report) tools="herdr git" ;;
@@ -14,8 +15,6 @@ case $screen in
 esac
 
 missing=""
-# Asked to run, not only looked up: macOS has a python3 that is just an offer to install one.
-python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1 || missing="python3 (3.8 or later)"
 for tool in $tools; do
   command -v "$tool" >/dev/null || missing="${missing:+$missing, }$tool"
 done
@@ -24,4 +23,6 @@ if [[ -n $missing ]]; then
   echo "Install that, then run in a terminal: coh $screen"
   exit 1
 fi
-exec python3 -I "$here/dashboard.py" "$@"
+# After a `git pull` that changed the program, it's fetched right here.
+if [[ ! -x $program ]]; then "$program_dir/fetch.sh" >&2 || exit 1; fi
+exec "$program" "$@"

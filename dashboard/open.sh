@@ -20,6 +20,8 @@ die() { say "$*" >&2; exit 1; }
 usage() { echo "usage: open.sh [--only report|usage | <pane id> <folder> [--no-repo]]" >&2; exit 2; }
 # shellcheck source=dashboard/workspace.sh
 source "$(cd "$(dirname "$0")" && pwd)/workspace.sh"
+# shellcheck source=dashboard/binary.sh
+source "$(cd "$(dirname "$0")" && pwd)/binary.sh"
 # shellcheck source=bin/installed.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../bin/installed.sh"
 
@@ -60,8 +62,9 @@ terminal=$(id_of terminal) report=$(id_of report) usage=$(id_of usage)
 flag=""; if $no_repo; then flag=" --no-repo"; fi
 
 info() { herdr pane process-info --pane "$1" | jq -c .result.process_info; }
-# runs <pane> <name>: whether the pane already runs that screen of the dashboard.
-runs() { info "$1" | jq -e --arg name "$2" 'any(.foreground_processes[]?; (.cmdline // "") | test("(dashboard\\.py|pane\\.sh|show\\.sh|/coh|/coordinator) " + $name))' >/dev/null; }
+# runs <pane> <name>: whether the pane already runs that screen of the dashboard. It was
+# dashboard.py until December 2026: one that still runs counts.
+runs() { info "$1" | jq -e --arg name "$2" 'any(.foreground_processes[]?; (.cmdline // "") | test("(dashboard\\.py|pane\\.sh|show\\.sh|/coh|/coh-panes-[0-9a-f]+|/coordinator) " + $name))' >/dev/null; }
 # at_prompt <pane>: whether its own shell, and nothing else, is in front, in the coordinator's folder.
 at_prompt() {
   local now
@@ -147,15 +150,12 @@ split() {
 # focus <pane id>...: gives each the focus, in that order. Only herdr's socket can do that.
 focus() {
   [[ -n ${HERDR_SOCKET_PATH:-} ]] || return 0  # herdr sets it in each of its panes
-  python3 -I - "$HERDR_SOCKET_PATH" "$@" >/dev/null 2>&1 <<'PY' || say "the focus moved to the new pane, and couldn't be given back"
-import json, socket, sys
-for pane in sys.argv[2:]:
-    with socket.socket(socket.AF_UNIX) as herdr:
-        herdr.settimeout(2)
-        herdr.connect(sys.argv[1])
-        herdr.sendall(json.dumps({'id': 'focus', 'method': 'pane.focus', 'params': {'pane_id': pane}}).encode() + b'\n')
-        herdr.makefile('rb').readline()  # so that it's done before the next one
-PY
+  local pane
+  fetch_later
+  for pane in "$@"; do  # each waits for herdr's answer, so that it's done before the next one
+    "$program" tell "$(jq -nc --arg pane "$pane" '{id: "focus", method: "pane.focus", params: {pane_id: $pane}}')" 2>/dev/null \
+      || { say "the focus moved to the new pane, and couldn't be given back"; return 0; }
+  done
 }
 # above <pane> <ratio> <name>: herdr only splits downwards, so split and swap the two. A swap
 # takes the focus, from another workspace too, so it's given back: first to the pane that had it

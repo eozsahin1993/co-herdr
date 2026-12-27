@@ -129,27 +129,6 @@ without_a_repository_the_folder_itself_counts() {
   equals "$(grep -cE ' [0-9.]+[kM]$' <<<"$out")" 1
 }
 
-only_what_was_added_is_read() {
-  logs "$(trees app)/feat-x"; reply m1 0 1000 0 0
-  passes python3 -I - "$root/dashboard/dashboard.py" "$(trees app)" "$log" <<'PY'
-import importlib.util, json, sys
-spec = importlib.util.spec_from_file_location('dashboard', sys.argv[1])
-sys.dont_write_bytecode = True
-d = importlib.util.module_from_spec(spec); spec.loader.exec_module(d)
-tokens, log = d.Tokens(sys.argv[2], True), sys.argv[3]
-tokens.look()
-line = open(log, encoding='utf-8').read().splitlines()[-1].replace('m1', 'm2') + '\n'
-parsed, real = [], json.loads
-d.json.loads = lambda text: parsed.append(text) or real(text)
-def add(text):
-    with open(log, 'a', encoding='utf-8') as f: f.write(text)
-    tokens.look()
-add(line[:40]); add(line[40:]); tokens.look()
-print(len(parsed), tokens.totals[0][2])
-PY
-  equals "$out" "1 2000"
-}
-
 a_small_pane_keeps_the_limits_and_adds_up_the_rest() {
   local n
   limits 1 "{\"five_hour\":{\"used_percentage\":42,\"resets_at\":$(in_minutes 130)},\"seven_day\":{\"used_percentage\":91,\"resets_at\":$(in_minutes 3000)}}"
@@ -174,11 +153,11 @@ two_topics_of_one_name_keep_their_type() {
 herdrs_bar_has_the_limits_instead() {
   local config="$HOME/.config/herdr/config.toml"
   limits 1 "{\"five_hour\":{\"used_percentage\":37,\"resets_at\":$(in_minutes 149)},\"seven_day\":{\"used_percentage\":91,\"resets_at\":$(in_minutes 3000)}}"
-  passes python3 -I "$root/dashboard/dashboard.py" bar
+  passes "$program" bar
   equals "$out" "🟢 5h ▰▰▰▰▱▱▱▱▱▱ 37% · 2h 29m left   🔴 week ▰▰▰▰▰▰▰▰▰▱ 91% · 2d 2h left"
   # A narrow window: short, so that the tabs keep their room.
   jq -nc '{pane_id: "p1", tab_id: "t1", rect: {x: 0, y: 0, width: 90, height: 40}}' >"$FAKE/panes"
-  HERDR_ACTIVE_PANE_ID=p1 passes python3 -I "$root/dashboard/dashboard.py" bar
+  HERDR_ACTIVE_PANE_ID=p1 passes "$program" bar
   equals "$out" "🟢 37% 2h 29m   🔴 91% 2d 2h"
   mkdir -p "$(dirname "$config")"
   echo '# coh bar' >"$config"
@@ -187,7 +166,7 @@ herdrs_bar_has_the_limits_instead() {
   usage 113 22; lacks "Claude limits"; lacks "37%"; has "tokens today"
   rm "$HOME/.claude/co-herdr/state/limits.json"
   usage 113 22; has "An API key has no plan limits"   # an empty bar can't say why
-  passes python3 -I "$root/dashboard/dashboard.py" bar
+  passes "$program" bar
   equals "$out" ""
 }
 
@@ -197,11 +176,28 @@ it_gives_the_terminal_back() {
   [[ $out == *$'\033[?25h\033[?1049l' ]] || fail "it didn't give the screen back"
 }
 
-a_missing_python_is_named() {
+a_missing_tool_is_named() {
   mkdir "$T/bin"
-  printf '#!/bin/sh\nexit 1\n' >"$T/bin/python3"; chmod +x "$T/bin/python3"
-  PATH="$T/bin:$PATH" exits 1 "$pane" usage
-  has "The usage pane can't run without: python3"
+  local tool
+  for tool in bash cat dirname git; do ln -s "$(command -v "$tool")" "$T/bin/$tool"; done
+  PATH="$T/bin" exits 1 "$pane" report
+  has "The report pane can't run without: herdr"
+}
+
+no_python_is_needed() {
+  mkdir "$T/bin"
+  printf '#!/bin/sh\necho "python3 $*" >>"%s"\nexit 1\n' "$FAKE/calls" >"$T/bin/python3"; chmod +x "$T/bin/python3"
+  export PATH="$T/bin:$PATH"
+  passes "$pane" usage --once
+  passes "$pane" report --once
+  passes "$root/dashboard/sidebar.sh"
+  not_called python3
+}
+
+the_legend_fits_a_narrow_pane() {
+  logs "$(trees app)/feat-x"; reply m1 0 1000 0 0
+  usage 56 22; has "chat re-read (cheap)   █ new and written   ● active"
+  usage 40 22; has "██ re-read  █ new  ● active"
 }
 
 a_hidden_pane_rests_and_catches_up_when_it_is_shown() {
@@ -227,7 +223,7 @@ wrong_calls_print_the_usage() {
   exits 2 "$pane"
   exits 2 "$pane" graph
   exits 1 "$pane" report --nonsense
-  has "usage: dashboard.py"
+  has "usage: coh report|usage"
 }
 
 the_chat_gets_the_same_as_a_list() {
@@ -253,12 +249,13 @@ check subagents_count_for_their_topic
 check other_days_and_broken_lines_do_not_count
 check a_project_named_app_does_not_count_app_two
 check without_a_repository_the_folder_itself_counts
-check only_what_was_added_is_read
 check a_small_pane_keeps_the_limits_and_adds_up_the_rest
 check two_topics_of_one_name_keep_their_type
 check herdrs_bar_has_the_limits_instead
 check it_gives_the_terminal_back
-check a_missing_python_is_named
+check a_missing_tool_is_named
+check no_python_is_needed
+check the_legend_fits_a_narrow_pane
 check a_hidden_pane_rests_and_catches_up_when_it_is_shown
 check without_herdrs_events_the_pane_counts_as_shown
 check wrong_calls_print_the_usage

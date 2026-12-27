@@ -44,5 +44,5 @@ Find out with the real agent, as the scripts can't make up for these:
   Control, a role as system prompt, and, if the project asks, compaction at a set size. How they are started and
   continued is in `claude.sh` too, but `coh` always uses that file.
 - **The usage pane** shows Claude Code's numbers only. The tokens come from its logs
-  (`claude.py`), the plan limits from its status line (`dashboard/status-line.sh`).
+  (`claude.rs`), the plan limits from its status line (`dashboard/status-line.sh`).
 - **`install.sh`** links the skills into `~/.claude`, where the settings are too.
