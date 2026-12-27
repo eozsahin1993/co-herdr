@@ -78,7 +78,7 @@ notes() {
     elif [[ $parents == *" "* || $main_line != *"$hash"* ]]; then continue  # a part of a pull request
     elif [[ $subject =~ $squash ]]; then title=${BASH_REMATCH[1]} ref="#${BASH_REMATCH[2]}"
     else title=$subject ref=${hash:0:7}; fi  # straight to main
-    title=${title//</\\<}  # GitHub would take <name> for HTML, and leave it out
+    title=$(harmless "$title")
     kind="" breaking=""
     if [[ $title =~ $typed ]]; then
       kind=${BASH_REMATCH[1]} title=${BASH_REMATCH[4]}
@@ -113,6 +113,20 @@ END
   echo
   if [[ -n $last ]]; then echo "Every change: [$last to $tag]($repo_url/compare/$last...$tag)"
   else echo "Every change: [the commits up to $tag]($repo_url/commits/$tag)"; fi
+}
+# harmless <title>: shown as it was written. GitHub would notify the person of an @name, so an
+# invisible character comes after the @, and would take <name> for HTML, and leave it out. In
+# `code` it does neither, and would show what is added, so that stays as it is, unless its
+# backticks are doubled or escaped: then it isn't sure what is code.
+harmless() {
+  awk -F'`' '{
+    sure = !/``|\\`/
+    for (i = 1; i <= NF; i++) {
+      # Every second part is code, but not after a last backtick without a partner.
+      if (!sure || i % 2 || i == NF) { gsub(/@/, "@\\&#8203;", $i); gsub(/</, "\\<", $i) }
+      printf "%s%s", (i > 1 ? "`" : ""), $i
+    }
+  }' <<<"$1"
 }
 # capital <title>: with a capital, unless it starts with a name such as start-lead.sh.
 capital() {

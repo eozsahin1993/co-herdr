@@ -90,6 +90,13 @@ an_install_on_main_stays_there() {
   passes "$HOME/.local/bin/coh" update; has "up to date"
 }
 
+updating_main_with_nothing_installed_stays_there() {
+  co_herdr; release v0.1.0; change
+  passes coh update --main
+  equals "$(branch)" main; has "1 commit since"
+  [[ -x $HOME/.local/bin/coh ]] || fail "nothing was installed"
+}
+
 updates_follow_the_releases() {
   co_herdr; release v0.1.0
   passes "$clone/install.sh"; at "co-herdr 0.1.0"
@@ -137,6 +144,7 @@ check a_first_install_takes_the_latest_release
 check a_first_install_can_stay_on_main
 check without_a_release_the_install_stays_on_main
 check an_install_on_main_stays_there
+check updating_main_with_nothing_installed_stays_there
 check updates_follow_the_releases
 check switching_between_main_and_the_releases
 check work_of_your_own_is_left_alone

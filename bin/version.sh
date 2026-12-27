@@ -81,7 +81,8 @@ update() {
     to_release "$clone" "$tag" || die "couldn't switch $clone to $tag: see above"
   fi
   # What is already right isn't worth a line. Of the new version, as the links may have changed.
-  "$clone/install.sh" | sed '/^ok  /d'
+  # --main: without it, a first install would go to the latest release.
+  if [[ $follow == --main ]]; then "$clone/install.sh" --main; else "$clone/install.sh"; fi | sed '/^ok  /d'
   if [[ $(version_of "$clone") == "$before" ]]; then echo "up to date: $before"
   else
     echo "updated to $(version_of "$clone"), from: $before"

@@ -90,6 +90,24 @@ notes_are_grouped_with_their_pull_requests() {
   lacks "The first version"
 }
 
+# Nobody is notified by a name in a title, and code stays as it was written.
+# shellcheck disable=SC2016  # the backticks are the titles' own
+names_in_a_title_are_harmless() {
+  merge 1 'feat: thanks @someone and @org/team'
+  merge 2 'fix: `@types/node` and `<name>`, by @someone for <name>'
+  merge 3 'docs: one ` and @someone'
+  merge 4 'docs: ` @someone ``'
+  merge 5 'docs: \`@someone\`'
+  direct 'feat: @someone, straight to main'
+  passes "$release" notes v0.1.0
+  has '- Thanks @&#8203;someone and @&#8203;org/team (#1)'
+  has '- `@types/node` and `<name>`, by @&#8203;someone for \<name> (#2)'
+  has '- One ` and @&#8203;someone (#3)'
+  has '- ` @&#8203;someone `` (#4)'
+  has '- \`@&#8203;someone\` (#5)'
+  has '- @&#8203;someone, straight to main ('
+}
+
 the_first_release_covers_everything() {
   merge 1 "feat!: one"; merge 2 "fix: two"
   passes "$release" notes v0.1.0
@@ -128,6 +146,7 @@ check only_a_version_is_taken
 check only_a_commit_of_main_is_taken
 check only_a_higher_version_is_taken
 check notes_are_grouped_with_their_pull_requests
+check names_in_a_title_are_harmless
 check the_first_release_covers_everything
 check nothing_new_is_no_release
 check publishing_creates_the_release
