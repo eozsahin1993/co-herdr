@@ -120,6 +120,7 @@ coh web ~/code/website      # a coordinator with a name you pick: web-coord in h
 coh api ~/code/api --review thorough --merge me
 coh work ~/code/app --review none --merge you --prs stacked
 coh --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
+coh help                    # every command and flag
 coh report                  # the live report of the project you're in, in this pane; usage likewise
 coh layout                  # in a coordinator's workspace: opens closed dashboard panes again
 coh resume                  # after a restart of herdr: brings every coordinator back
@@ -476,7 +477,7 @@ won't ask:
 | `--prs` | `single`: one pull request per task · `stacked`: small ones, each built on the last, for teams that review actively. A GitHub stack where the repo allows it, else a plain chain of bases | `single` |
 | `--permissions` | `auto`: ordinary steps run, risky ones are checked · `manual`: you approve each step · `acceptEdits`: edits run, commands ask. The coordinator, the leads and their workers all get it | `auto` |
 | `--workers` | how many leads and their workers together, despite the name, may be busy at once; the coordinator queues the rest. Your dial between speed and tokens: lower it when you're near your usage limit | none |
-| `--compact-at` | the size in tokens that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more. Only the coordinator's, not the leads', their workers' or general's. It won't ask about this one | `100k` |
+| `--compact-at` | the size in tokens that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more. Only the coordinator's, not the leads', their workers' or general's. It won't ask about this one | `300k` |
 | `--worker-model` | `auto`: the coordinator picks for each task, Sonnet for clear, mechanical work and Opus for the rest · or one model for all leads and their workers, such as `sonnet` or `opus`. It won't ask about this one | Claude Code's default |
 
 Change any of them later: type `/coh settings` in Claude to see them and pick new
@@ -507,8 +508,9 @@ A long chat costs tokens on every turn, so the coordinator keeps little in its o
   tools; leads, workers, the general session and your own sessions keep everything. The
   list is `lighter` in `bin/coh`.
 - **It compacts early.** Claude Code summarizes the chat a little before `Compact at`,
-  about 67,000 tokens in for `100k`. That's set for its session only: your settings
-  files, the leads, their workers and the general session keep what you have.
+  which is `300k` unless you set it. For `100k` that's about 67,000 tokens in. It's set
+  for its session only: your settings files, the leads, their workers and the general
+  session keep what you have.
 - **Nothing important is only in the chat.** Lasting rules are in the settings file, a
   topic's decisions in its pull request, and ideas and open questions in a "Next up"
   list in the settings file. Say "put that on next up", or "what's next up?".

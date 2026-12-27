@@ -44,6 +44,17 @@ wrong_calls_print_the_usage() {
   nothing_opened
 }
 
+asking_for_help_prints_the_usage_and_starts_nothing() {
+  role
+  local call
+  for call in help --help -h "help $repo" "init --help" "web -h" "--no-repo help"; do
+    # shellcheck disable=SC2086  # the words of a call
+    passes "$coordinator" $call
+    has "usage: coh"
+  done
+  nothing_opened
+}
+
 general_goes_only_with_init() {
   role
   exits 1 "$coordinator" web "$repo" --general
@@ -143,7 +154,8 @@ compacts_at() { echo "{\"autoCompactWindow\":$1,\"env\":{\"CLAUDE_CODE_IDLE_COMP
 it_compacts_at_what_the_project_says() {
   role
   passes "$coordinator" one "$repo"
-  has "compacts at 100000 tokens"
+  has "compacts at 300000 tokens"
+  equals "$(compaction one-coord)" "$(compacts_at 300000)"
   passes "$coordinator" two "$repo" --compact-at 150k
   equals "$(compaction two-coord)" "$(compacts_at 150000)"
   passes "$coordinator" three "$repo"
@@ -156,7 +168,7 @@ a_wrong_size_in_the_settings_file_falls_back() {
   "$root/skills/coh-settings/settings.sh" --project app set "Compact at" 50k >/dev/null
   passes "$coordinator" web "$repo"
   has "isn't a number of tokens of 100000 or more: 50k"
-  equals "$(compaction web-coord)" "$(compacts_at 100000)"
+  equals "$(compaction web-coord)" "$(compacts_at 300000)"
 }
 
 only_the_coordinator_compacts_early() {
@@ -273,7 +285,7 @@ without_the_dashboard_installed_it_says_so_and_starts() {
   passes "$coordinator" web "$repo"
   has "run co-herdr's install.sh again"
   not_called "pane split"
-  equals "$(compaction web-coord)" "$(compacts_at 100000)"
+  equals "$(compaction web-coord)" "$(compacts_at 300000)"
 }
 
 the_coordinator_gets_the_status_line_and_general_does_not() {
@@ -317,6 +329,7 @@ init_in_a_worktree_takes_the_repos_name() {
 
 check wrong_flag_values_are_refused_by_name
 check wrong_calls_print_the_usage
+check asking_for_help_prints_the_usage_and_starts_nothing
 check general_goes_only_with_init
 check wrong_names_and_places_are_refused
 check a_missing_role_is_refused

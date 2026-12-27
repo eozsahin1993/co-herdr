@@ -63,7 +63,7 @@ a_plain_one_is_ended_and_continued() {
   equals "${start/"$settings"/JSON}" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.claude/co-herdr/coordinator.md --settings JSON --resume c1"
   # As light as a new one.
   equals "$(jq -c '[.autoCompactWindow, .env, .enableArtifact, (.permissions.deny | length), .skillOverrides["code-review"]]' <<<"$settings")" \
-    '[100000,{"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS":"100000"},false,6,"name-only"]'
+    '[300000,{"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS":"300000"},false,6,"name-only"]'
   called "agent prompt web-coord You have just been restarted"
 }
 
