@@ -24,8 +24,10 @@ jobs:
     strategy:
       matrix:
         include:
-          - { machine: macos-arm64, target: aarch64-apple-darwin, runner: macos-latest }
-          - { machine: macos-x86_64, target: x86_64-apple-darwin, runner: macos-latest }
+          # Intel Macs build for both kinds. GitHub is at times out of the others, and without one of
+          # these builds nothing is published.
+          - { machine: macos-arm64, target: aarch64-apple-darwin, runner: macos-15-intel }
+          - { machine: macos-x86_64, target: x86_64-apple-darwin, runner: macos-15-intel }
           # musl: one file that runs on any Linux.
           - { machine: linux-arm64, target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
           - { machine: linux-x86_64, target: x86_64-unknown-linux-musl, runner: ubuntu-latest }
@@ -40,7 +42,7 @@ jobs:
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target ${{ matrix.target }}
       - run: dashboard/build.sh ${{ matrix.target }}
       - name: It runs here
-        if: matrix.machine != 'macos-x86_64'  # that one is built on the other kind of Mac
+        if: matrix.machine != 'macos-arm64'  # that one is built on the other kind of Mac
         run: dashboard/bin/coh-panes-* theme
       - run: mkdir out && cp dashboard/bin/coh-panes-* out/coh-panes-${{ matrix.machine }}
       - uses: actions/upload-artifact@v7
