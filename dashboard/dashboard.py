@@ -18,7 +18,6 @@ import re
 import select
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -30,6 +29,7 @@ import unicodedata
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path[:0] = [HERE, os.path.join(os.path.dirname(HERE), 'agents')]
 sys.dont_write_bytecode = True  # no cache folder in the clone
+import herdr  # noqa: E402
 import theme  # noqa: E402
 from claude import Tokens, number, waits_for  # noqa: E402
 
@@ -117,33 +117,45 @@ def stop(*_):
     sys.exit(0)
 
 
+def changes(lines, before, cols, rows):
+    """What turns the last frame, or None after a new size, into this one: only the lines that changed,
+    and nothing if none did. A line is written over the old one and only what is left behind it is
+    erased, and the terminal shows it all at once (synchronized output), so it never flickers."""
+    out = ''
+    for i, line in enumerate(lines):
+        if before is None or i >= len(before) or line != before[i]:
+            # After a full line the cursor is still on its last column, and would erase that.
+            full = fit(''.join(text for text, *_ in line), cols)[1] >= cols
+            out += f'\033[{i + 1};1H\033[0m{paint(line, cols)}' + ('' if full else '\033[0m\033[K')
+    if len(lines) < (rows if before is None else len(before)):
+        out += f'\033[{len(lines) + 1};1H\033[0m\033[J'
+    return f'\033[?2026h{out}\033[?2026l' if out else ''
+
+
 def live(frame):
-    """Draw frame(cols, rows) once a second until the pane closes or Ctrl-C. Nothing in it moves by
-    itself: each change on the screen costs herdr and the terminal more than it costs this."""
+    """Draw frame(cols, rows) once a second until the pane closes or Ctrl-C, or while it's hidden, only
+    when shown.ring() says so. Nothing in it moves by itself: each change on the screen costs herdr and
+    the terminal more than it costs this."""
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, stop)
-    # A new size is drawn at once: its signal writes to this pipe, which ends the wait.
+    # A new size is drawn at once: its signal writes to this pipe, as shown.ring() does, which ends the wait.
     woken, wake = os.pipe()
     os.set_blocking(wake, False)
     signal.set_wakeup_fd(wake, warn_on_full_buffer=False)
     signal.signal(signal.SIGWINCH, lambda *_: None)
-    size, before = None, []
+    shown.bell = wake
+    size, before = None, None
     try:
         sys.stdout.write('\033[?1049h\033[?25l')
         while True:
             now = tuple(os.get_terminal_size(sys.stdout.fileno()))
             if now != size:
-                size, before = now, []
-                sys.stdout.write('\033[2J')
-            lines = [paint(line, size[0]) for line in frame(*size)[:size[1]]]
-            # Only what changed since the last frame goes to the terminal.
-            for i in range(max(len(lines), len(before))):
-                line = lines[i] if i < len(lines) else ''
-                if i >= len(before) or line != before[i]:
-                    sys.stdout.write(f'\033[{i + 1};1H\033[0m\033[K{line}')
+                size, before = now, None
+            lines = frame(*size)[:size[1]]
+            sys.stdout.write(changes(lines, before, *size))
             sys.stdout.flush()
             before = lines
-            if select.select([woken], [], [], 1)[0]:
+            if select.select([woken], [], [], 1 if shown.now else None)[0]:
                 os.read(woken, 512)
     except (KeyboardInterrupt, OSError):
         pass
@@ -155,15 +167,19 @@ def live(frame):
             pass
 
 
-def every(seconds, work):
-    """Call work again and again, on a thread of its own, so a slow answer never stops the drawing."""
+shown = herdr.Shown()  # only the usage follows it: the report is up to date at all times
+
+
+def every(seconds, work, hidden=None):
+    """Call work again and again, on a thread of its own, so a slow answer never stops the drawing.
+    `hidden` is the seconds between while nobody sees the pane, if that may be longer."""
     def loop():
         while True:
             try:
                 work()
             except Exception:  # odd data must not end the thread: the next look may be fine
                 pass
-            time.sleep(seconds)
+            shown.rest(seconds, hidden or seconds)
     threading.Thread(target=loop, daemon=True).start()
 
 
@@ -182,6 +198,17 @@ def run_json(*command):
         return None
 
 
+def listed(kind):
+    """herdr's workspaces, tabs or agents: from its socket, or else from its command."""
+    try:
+        found = herdr.ask(f'{kind}.list')['result'][f'{kind}s'] if herdr.SOCKET else None
+    except (OSError, ValueError, KeyError, TypeError):
+        found = None
+    if found is None:
+        found = (run_json('herdr', kind, 'list') or {}).get('result', {}).get(f'{kind}s')
+    return found
+
+
 def load(path):
     try:
         with open(path, encoding='utf-8') as f:
@@ -189,6 +216,15 @@ def load(path):
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def stamp(path):
+    """What tells a changed file from the same one, and None without the file."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return info.st_mtime_ns, info.st_size, info.st_ino
 
 
 def save(path, data):
@@ -228,7 +264,7 @@ class Report:
         self.project, self.common = project, common
         self.topics, self.pulls, self.merged = [], [], []
         self.blocked = []  # the panes of all agents that wait for an answer, of other projects too
-        self.user_merges = False
+        self.user_merges, self.settings = False, None  # the settings file, as it was when last read
         self.herdr_ok = self.github_ok = None  # None until the first answer
         self.github_read = False  # whether GitHub was ever read
         self.seen_file = os.path.join(STATE, f'{project}.report.json')
@@ -263,16 +299,14 @@ class Report:
             self.merged = sorted(merged, key=lambda p: p.get('mergedAt') or '', reverse=True)
 
     def ask_herdr(self):
-        spaces, tabs, agents = (run_json('herdr', kind, 'list') for kind in ('workspace', 'tab', 'agent'))
-        if not (spaces and tabs and agents):
+        spaces, tabs, agents = (listed(kind) for kind in ('workspace', 'tab', 'agent'))
+        if spaces is None or tabs is None or agents is None:
             self.herdr_ok = False
             return
-        agents = agents['result']['agents']
         if self.common:
-            merge = run(SETTINGS, '--project', self.project, 'get', 'Merge')
-            self.user_merges = merge is not None and merge.strip() in ('you', '')  # you is the default
-            order = {tab['tab_id']: tab['number'] for tab in tabs['result']['tabs']}
-            topics = [self.topic(space, agents, order) for space in spaces['result']['workspaces'] if self.ours(space)]
+            self.read_settings()
+            order = {tab['tab_id']: tab['number'] for tab in tabs}
+            topics = [self.topic(space, agents, order) for space in spaces if self.ours(space)]
         else:
             # No worktrees here: another agent sits beside the coordinator, in its workspace.
             here = os.environ.get('HERDR_WORKSPACE_ID')
@@ -290,6 +324,16 @@ class Report:
         self.blocked = [a['pane_id'] for a in agents if a.get('agent_status') == 'blocked' and a.get('pane_id')]
         self.topics = topics
         self.herdr_ok = True
+
+    def read_settings(self):
+        """Who merges, asked again only once the settings file has changed."""
+        if self.settings and self.settings[1] == stamp(self.settings[0]):
+            return
+        path = (run(SETTINGS, '--project', self.project, 'path') or '').strip()
+        before = stamp(path)  # from before it is read, so that a change meanwhile isn't missed
+        merge = run(SETTINGS, '--project', self.project, 'get', 'Merge')
+        self.user_merges = merge is not None and merge.strip() in ('you', '')  # you is the default
+        self.settings = (path, before) if path and merge is not None else None
 
     def ours(self, space):
         """The filter of the coh-watch skill's quiet.sh: this repo's worktrees, but not the coordinators' or general's."""
@@ -499,10 +543,9 @@ class Sidebar:
 
     def __init__(self, report):
         self.report, self.lock, self.sent, self.viewed = report, None, {}, 0
-        self.herdr = os.environ.get('HERDR_SOCKET_PATH')  # herdr sets it in each of its panes
 
     def start(self):
-        if self.herdr:
+        if herdr.SOCKET:
             threading.Thread(target=self.loop, daemon=True).start()
 
     def loop(self):
@@ -517,7 +560,7 @@ class Sidebar:
         """Whether this report is the one that sends: a repo can have several coordinators, each with a
         report. The system frees the lock when its report ends, and another one takes over."""
         if not self.lock:
-            key = hashlib.sha256(f'{self.herdr}\n{self.report.common}'.encode()).hexdigest()[:12]
+            key = hashlib.sha256(f'{herdr.SOCKET}\n{self.report.common}'.encode()).hexdigest()[:12]
             os.makedirs(STATE, exist_ok=True)
             lock = open(os.path.join(STATE, f'sidebar-{key}.lock'), 'w')
             try:
@@ -584,15 +627,8 @@ class Sidebar:
             f'{kind}_id': place, 'source': 'herdr-coord', 'tokens': tokens, 'ttl_ms': self.KEEP * 1000})
 
     def ask(self, method, params):
-        """One request over herdr's socket: a new process each time would be too much, five times a
-        second. Returns herdr's error code, if any."""
-        ask = {'id': 'stage', 'method': method, 'params': params}
-        with socket.socket(socket.AF_UNIX) as herdr:
-            herdr.settimeout(2)
-            herdr.connect(self.herdr)
-            herdr.sendall(json.dumps(ask).encode() + b'\n')
-            with herdr.makefile('rb') as answer:
-                return (json.loads(answer.readline()).get('error') or {}).get('code')
+        """Returns herdr's error code, if any."""
+        return (herdr.ask(method, params).get('error') or {}).get('code')
 
 
 # --- Usage ---
@@ -623,7 +659,11 @@ class Usage:
         self.tokens.look()
 
     def start(self):
-        every(5, self.once)
+        def look():
+            self.once()
+            shown.ring()
+        shown.start()
+        every(60, look, hidden=600)
 
     def frame(self, cols, rows):
         """The limits always, then the biggest topics that fit, then the rest as one line."""
@@ -775,7 +815,7 @@ def main(args):
         lines = screen.frame(cols, rows)
         print('\n'.join(paint(line, cols, plain=not sys.stdout.isatty()) for line in lines))
     else:
-        every(5, follow)
+        every(5, follow, hidden=60)
         screen.start()
         live(screen.frame)
 
