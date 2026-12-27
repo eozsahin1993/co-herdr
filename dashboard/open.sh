@@ -169,24 +169,24 @@ above() {
   [[ -z $had ]] || focus $had
 }
 
-# The terminal gets 35% of the height, and the report 62% of the rest. Only the
+# The terminal gets 27% of the height, and the report 66% of the rest. Only the
 # pane that makes room changes its size.
 opened=""
 if wanted terminal && [[ -z $terminal ]]; then
-  if [[ -n $report$usage ]]; then above "${report:-$usage}" 0.35 terminal; else split "$claude" right 0.65 terminal; fi
+  if [[ -n $report$usage ]]; then above "${report:-$usage}" 0.27 terminal; else split "$claude" right 0.55 terminal; fi
   terminal=$new
 fi
 if wanted report && [[ -z $report ]]; then
-  if [[ -n $usage ]]; then above "$usage" 0.62 report
-  elif [[ -n $terminal ]]; then split "$terminal" down 0.35 report
-  else split "$claude" right 0.65 report; fi
+  if [[ -n $usage ]]; then above "$usage" 0.66 report
+  elif [[ -n $terminal ]]; then split "$terminal" down 0.27 report
+  else split "$claude" right 0.55 report; fi
   report=$new
   start "$report" report
 fi
 if wanted usage && [[ -z $usage ]]; then
-  if [[ -n $report ]]; then split "$report" down 0.62 usage
-  elif [[ -n $terminal ]]; then split "$terminal" down 0.35 usage
-  else split "$claude" right 0.65 usage; fi
+  if [[ -n $report ]]; then split "$report" down 0.66 usage
+  elif [[ -n $terminal ]]; then split "$terminal" down 0.27 usage
+  else split "$claude" right 0.55 usage; fi
   start "$new" usage
 fi
 say "opened $opened${did:+, $did}"

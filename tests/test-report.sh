@@ -34,8 +34,8 @@ each_topic_is_one_row_under_the_stage_names() {
   report 113 22
   has "2 open · 1 recently merged"
   equals "$(grep -c "work    PR      CI      review  merged" <<<"$out")" 1
-  equals "$(row feat-x)" "▌ ⠏ feat-x        WORKING      ◉━━━━━━━○───────○───────○───────○  0m"
-  equals "$(row fix-y)" "▌ ✓ fix-y         DONE         ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  0m  #12"
+  equals "$(row feat-x)" "▌ ⠏ feat-x        working      ◉━━━━━━━○───────○───────○───────○  0m"
+  equals "$(row fix-y)" "▌ ✓ fix-y         done         ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  0m  #12"
   in_order "work    PR" feat-x fix-y merged "#11" "feat: old"
 }
 
@@ -64,15 +64,17 @@ a_forks_branch_of_the_same_name_is_not_the_topics() {
 blocked_topics_come_first_then_working_ones() {
   topic w1 feat/a idle; topic w2 feat/b working; topic w3 feat/c blocked
   report 113 22
-  has "1 NEEDS YOU"
-  in_order feat-c "NEEDS YOU" feat-b WORKING feat-a IDLE
+  has "1 needs you"
+  in_order feat-c "needs you" feat-b working feat-a idle
 }
 
 the_first_tabs_agent_leads_and_the_others_are_a_count() {
   worktree feat/x; workspace w1 "$path" feat-x
   in_tab w1 10 feat-x-docs blocked; in_tab w1 2 feat-x working; in_tab w1 3 feat-x-tests idle
   report 113 22
-  [[ $(row feat-x) == *"WORKING "*"  0m  +2" ]] || fail "$out"
+  # A worker that waits shows on its lead's row, without the lead's name in front.
+  [[ $(row feat-x) == *"needs you "*"  0m  +2" ]] || fail "$out"
+  has "worker docs waits for an answer"
   lacks feat-x-docs
 }
 
@@ -83,7 +85,7 @@ only_this_repos_topics_are_listed() {
   echo '{"workspace_id": "w1", "tab_id": "w1:t1", "number": 1}' >>"$FAKE/tabs"
   report 113 22
   has "0 open"; has "nothing open"
-  lacks theirs; lacks plain; lacks "NEEDS YOU"
+  lacks theirs; lacks plain; lacks "needs you"
 }
 
 topics_that_do_not_fit_are_counted() {
@@ -129,7 +131,7 @@ reviews_for_the_user_come_after_blocked_and_before_working() {
   github open feat/z 1 z "$(checks SUCCESS)"
   git config branch.feat/z.coordReview you
   report 113 22
-  in_order feat-y "NEEDS YOU" feat-z "YOUR REVIEW" feat-b WORKING feat-a IDLE
+  in_order feat-y "needs you" feat-z "your review" feat-b working feat-a idle
   report 113 3
   has "+4 more, 2 waiting on you"
 }
@@ -148,18 +150,18 @@ the_users_own_review_has_a_label() {
   github open feat/f 6 f "$(checks SUCCESS)"
   github open feat/g 7 g "$(checks SUCCESS | jq -c '.reviewDecision = "APPROVED"')"
   report 113 40                                # feat/h has no pull request
-  [[ $(row feat-a) == *" YOUR REVIEW  ●"* && $(row feat-c) == *" YOUR REVIEW  ●"* ]] || fail "$out"
-  equals "$(grep -c "YOUR REVIEW" <<<"$out")" 2
+  [[ $(row feat-a) == *" your review  ●"* && $(row feat-c) == *" your review  ●"* ]] || fail "$out"
+  equals "$(grep -c "your review" <<<"$out")" 2
 }
 
 with_merge_you_every_open_pull_request_is_the_users() {
   topic w1 feat/a idle
   github open feat/a 1 a "$(checks SUCCESS)"
-  report 113 22; has "YOUR REVIEW"   # not set: you is the default
+  report 113 22; has "your review"   # not set: you is the default
   merge_is you
-  report 113 22; has "YOUR REVIEW"
+  report 113 22; has "your review"
   merge_is me
-  report 113 22; lacks "YOUR REVIEW"; has IDLE
+  report 113 22; lacks "your review"; has idle
 }
 
 a_long_name_is_cut_and_the_rest_stays() {
@@ -168,14 +170,63 @@ a_long_name_is_cut_and_the_rest_stays() {
   report 113 22
   in_order "feat-a-name-as-long-as-herd… " "◉━━━━━━━○  0m  #12345"
   report 60 22
-  in_order "feat-a-name-as-… " "●━●━●━" "0m  #12345"
+  in_order "feat-a-name-as-lon… " "●━●━●━" "0m  #12345"
+}
+
+# log <folder> <session> <content>: what Claude last wrote there.
+log() {
+  local file="$HOME/.claude/projects/${1//[^a-zA-Z0-9]/-}/$2.jsonl"
+  mkdir -p "$(dirname "$file")"
+  jq -nc --argjson content "$3" '{type: "assistant", message: {content: $content}}' >>"$file"
+}
+# session <workspace> <session> [<title>]: gives the agent there a session and a title.
+session() {
+  jq -c --arg ws "$1" --arg id "$2" --arg title "${3:-}" --arg cwd "$path" 'if .workspace_id == $ws
+    then . + {cwd: $cwd, agent_session: {value: $id}, terminal_title_stripped: $title} else . end' "$FAKE/agents" >"$T/agents"
+  mv "$T/agents" "$FAKE/agents"
+}
+
+what_each_is_doing_goes_under_it() {
+  topic w1 feat/a working; session w1 s1 $'Dark mode\033[31m in the settings'
+  topic w2 feat/b blocked; session w2 s2 "Login"
+  log "$path" s2 '[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]'
+  log "$path" s2 '[{"type":"tool_result","tool_use_id":"t1"}]'
+  log "$path" s2 '[{"type":"tool_use","id":"t2","name":"AskUserQuestion","input":{"questions":[{"question":"Keep people signed in?"}]}}]'
+  topic w3 feat/c blocked; session w3 s3
+  log "$path" s3 '[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"a secret"}}]'
+  topic w4 feat/d idle; session w4 s4 feat-d
+  report 80 22
+  in_order feat-b "asks: Keep people signed in?" feat-c "asks to use Bash" feat-a "Dark mode[31m in the settings" feat-d
+  lacks secret; lacks "signed in for"
+  equals "$(grep -c '^▌   ' <<<"$out")" 3
+  report 30 22; has "asks: Keep people signed…"
+  report 80 8     # no room for all of them: then none
+  in_order feat-b feat-c feat-a feat-d
+  equals "$(grep -c '^▌   ' <<<"$out" || true)" 0
+}
+
+the_colors_are_those_of_herdrs_theme() {
+  passes python3 -I - "$root/dashboard" "$T/config.toml" <<'PY'
+import os, sys
+sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True
+import dashboard as d
+os.environ['HERDR_CONFIG_PATH'] = sys.argv[2]
+def red(text):
+    open(sys.argv[2], 'w').write(text)
+    d.wear(d.theme.settings(d.theme.config_path()))
+    return '%02x%02x%02x' % d.RED
+print(red(''), red('[theme]\nname = "nord" # mine'), red('[theme]\nname = "Rose Pine"\n[theme.custom]\nred = "#123"'),
+      red('[theme]\nname = "terminal"'), red('[theme]\nname = "new-one"\n[theme.custom]\nred = "reset"'),
+      red('[theme]\nauto_switch = true\ndark_name = "dracula"'))
+PY
+  equals "$out" "f38ba8 bf616a 112233 ff5555 f38ba8 ff5555"
 }
 
 a_narrow_pane_is_cut_to_its_width() {
   topic w1 feat/x blocked
   github merged feat/old 11 "$(printf 'é%.0s' {1..200})"
   report 40 22
-  in_order "NEEDS YOU" feat-x
+  in_order "needs you" feat-x
   python3 -I -c 'import sys; sys.exit(max(len(l.rstrip("\n")) for l in open(sys.argv[1], encoding="utf-8")) > 40)' <(echo "$out") || fail "too wide: $out"
 }
 
@@ -196,7 +247,7 @@ without_a_repository_its_agents_are_listed() {
   mkdir "$T/desk"; cd "$T/desk" || exit 1
   in_tab wD 1 desk-coord working; in_tab wD 2 trip-ideas blocked; in_tab wX 1 other working
   HERDR_WORKSPACE_ID=wD report 113 22 --no-repo
-  in_order "1 open" trip-ideas "NEEDS YOU"
+  in_order "1 open" trip-ideas "needs you"
   lacks desk-coord; lacks other; lacks merged; lacks "PR"
   not_called "gh "
 }
@@ -213,7 +264,7 @@ minutes_are_kept_over_a_restart() {
   passes live report "$file"
   jq 'map_values(. - 4500)' "$file" >"$T/earlier"; cp "$T/earlier" "$file"
   report 113 22
-  [[ $(row feat-x) == *"IDLE "*"  1h 15m" ]] || fail "$out"
+  [[ $(row feat-x) == *"idle "*"  1h 15m" ]] || fail "$out"
 }
 
 it_gives_the_terminal_back() {
@@ -236,6 +287,8 @@ check reviews_for_the_user_come_after_blocked_and_before_working
 check the_users_own_review_has_a_label
 check with_merge_you_every_open_pull_request_is_the_users
 check a_long_name_is_cut_and_the_rest_stays
+check what_each_is_doing_goes_under_it
+check the_colors_are_those_of_herdrs_theme
 check a_narrow_pane_is_cut_to_its_width
 check titles_cannot_send_escape_codes
 check github_out_of_reach_still_shows_the_topics

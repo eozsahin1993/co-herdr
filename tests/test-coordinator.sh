@@ -183,12 +183,12 @@ dashboard_installed() { ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboar
 layout() {
   # shellcheck disable=SC2088  # typed as it is: the pane's shell expands it
   local pane="~/.local/bin/coh"
-  equals "$(grep -E '^herdr pane (split|rename|run|swap|close)' "$FAKE/calls")" "herdr pane split pNew --direction right --ratio 0.65 --cwd $1 --no-focus
+  equals "$(grep -E '^herdr pane (split|rename|run|swap|close)' "$FAKE/calls")" "herdr pane split pNew --direction right --ratio 0.55 --cwd $1 --no-focus
 herdr pane rename p1 terminal
-herdr pane split p1 --direction down --ratio 0.35 --cwd $1 --no-focus
+herdr pane split p1 --direction down --ratio 0.27 --cwd $1 --no-focus
 herdr pane rename p2 report
 herdr pane run p2 $pane report${2:+ $2}
-herdr pane split p2 --direction down --ratio 0.62 --cwd $1 --no-focus
+herdr pane split p2 --direction down --ratio 0.66 --cwd $1 --no-focus
 herdr pane rename p3 usage
 herdr pane run p3 $pane usage${2:+ $2}"
 }

@@ -8,7 +8,7 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage() { echo "usage: coh init [dir] [--no-general] [settings...]  |  coh report|usage [--no-repo] [--once]  |  coh layout [terminal|report|usage]  |  coh resume [name] [--fresh]  |  coh sidebar [--write]  |  coh [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>]" >&2; exit 2; }
+usage() { echo "usage: coh init [dir] [--no-general] [settings...]  |  coh report|usage [--no-repo] [--once]  |  coh layout [terminal|report|usage]  |  coh resume [name] [--fresh]  |  coh sidebar [--write]  |  coh bar  |  coh [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>]" >&2; exit 2; }
 die() { echo "coh: $*" >&2; exit 1; }
 
 # What a new session and `coh resume` have in common.
@@ -113,7 +113,12 @@ if [[ ${1:-} == resume ]]; then
   resume "$@"
   exit
 fi
-# `coh sidebar` shows what herdr's config needs for the topics' stages in its sidebar.
+# `coh bar` is for herdr's own bar, which runs it every few seconds: see dashboard/sidebar.sh.
+if [[ ${1:-} == bar ]]; then
+  [[ $# -eq 1 ]] || usage
+  exec python3 -I "$dashboard/dashboard.py" bar
+fi
+# `coh sidebar` shows what herdr's config needs for co-herdr's look.
 if [[ ${1:-} == sidebar ]]; then
   sidebar="$dashboard/sidebar.sh"
   [[ -x $sidebar ]] || die "the dashboard isn't installed: in a terminal, run co-herdr's install.sh again"

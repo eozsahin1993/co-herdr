@@ -86,7 +86,7 @@ a_new_topic_goes_after_them() {
   herdr_moves
   ours a; ours c coordinator; other o1; ours g general
   passes "$root/skills/coh-kickoff/start-lead.sh" fix/x
-  sidebar g c a o1 w-fix-x
+  sidebar g c a o1 w-x
 }
 
 resume_orders_even_what_it_leaves_alone() {

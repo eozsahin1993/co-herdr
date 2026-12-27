@@ -53,7 +53,7 @@ some_work() {
 with_the_pane_open_nothing_moves() {
   in_a_worktree; some_work
   passes "$start" report
-  in_order "layout: the report pane is there" "**app** · 4 open · 1 needs you" "**fix-b**: NEEDS YOU"
+  in_order "layout: the report pane is there" "**app** · 4 open · 1 needs you" "**fix-b**: needs you"
   equals "$(changes)" ""
 }
 
@@ -77,10 +77,10 @@ the_list_says_what_the_pane_shows() {
   passes "$coordinator" report --chat
   equals "$(sed 1,2d <<<"$out")" "**app** · 4 open · 1 needs you
 
-- **fix-b**: NEEDS YOU · no pull request yet
-- **feat-c**: YOUR REVIEW · #7 CI passed
-- **feat-a**: WORKING · no pull request yet
-- **feat-d**: DONE · #8 CI failed
+- **fix-b**: needs you · no pull request yet
+- **feat-c**: your review · #7 CI passed
+- **feat-a**: working · no pull request yet
+- **feat-d**: done · #8 CI failed
 
 **Merged**
 - #6 feat: old
@@ -91,14 +91,14 @@ the_list_says_what_the_pane_shows() {
 **Next up**
 - Dark mode?"
   COLUMNS=113 LINES=30 passes "$coordinator" report --once
-  in_order "4 open" fix-b "NEEDS YOU" feat-c "YOUR REVIEW" "#7" feat-a WORKING feat-d DONE "#8" merged "#6" "feat: old"
+  in_order "4 open" fix-b "needs you" feat-c "your review" "#7" feat-a working feat-d "done" "#8" merged "#6" "feat: old"
 }
 
 what_cant_be_read_is_said() {
   in_a_worktree; topic w2 feat/a working
   touch "$FAKE/gh-down"
   passes "$coordinator" report --chat
-  in_order "gh can't read GitHub" "**feat-a**: WORKING · pull request unknown"
+  in_order "gh can't read GitHub" "**feat-a**: working · pull request unknown"
   lacks "no pull request yet"
 }
 
@@ -138,7 +138,7 @@ without_a_repository_it_lists_the_agents_beside_it() {
   project=desk settings next add 'Book it'
   cd / || exit 1
   passes "$start" report
-  in_order "**desk** · 1 open · 1 needs you" "- **trip-ideas**: NEEDS YOU" "**Next up**" "Book it"
+  in_order "**desk** · 1 open · 1 needs you" "- **trip-ideas**: needs you" "**Next up**" "Book it"
   lacks "pull request"; not_called "gh "
   cd "$T/desk" || exit 1
   COLUMNS=113 LINES=30 passes "$coordinator" report --once
@@ -167,7 +167,7 @@ in_a_folder_without_a_repository_the_workspaces_coordinator_counts() {
   in_a_worktree; topic w2 feat/a working
   mkdir "$T/plain"; cd "$T/plain" || exit 1
   COLUMNS=113 LINES=30 passes "$coordinator" report --once
-  in_order "app " "1 open" "work    PR" feat-a WORKING
+  in_order "app " "1 open" "work    PR" feat-a working
   # Another project's folder is about that project.
   git init -q "$T/code/other"; cd "$T/code/other" || exit 1
   COLUMNS=113 LINES=30 passes "$coordinator" report --once

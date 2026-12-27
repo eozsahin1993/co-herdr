@@ -73,8 +73,8 @@ todays_tokens_are_counted_per_topic() {
   logs "$(trees app)/fix-y"
   reply m3 0 400 0 100
   usage 113 22
-  tokens feat-x 3.0M; tokens fix-y 500
-  in_order feat-x fix-y
+  tokens " x " 3.0M; tokens " y " 500
+  in_order " x " " y "
   lacks secret
 }
 
@@ -84,7 +84,7 @@ a_message_logged_in_parts_counts_once() {
   logs "$(trees app)/feat-x" resumed
   reply m1 0 1000 0 2000
   usage 113 22
-  tokens feat-x 3k
+  tokens " x " 3k
 }
 
 subagents_count_for_their_topic() {
@@ -94,7 +94,7 @@ subagents_count_for_their_topic() {
   log="${log%.jsonl}/subagents/agent-1.jsonl"
   reply m2 0 4000 0 0
   usage 113 22
-  tokens feat-x 5k
+  tokens " x " 5k
 }
 
 other_days_and_broken_lines_do_not_count() {
@@ -104,7 +104,7 @@ other_days_and_broken_lines_do_not_count() {
   reply m2 0 1000 0 0
   printf '{"type":"assistant","usage' >>"$log"
   usage 113 22
-  tokens feat-x 1k
+  tokens " x " 1k
 }
 
 a_project_named_app_does_not_count_app_two() {
@@ -115,7 +115,7 @@ a_project_named_app_does_not_count_app_two() {
   logs "$(trees app)/two-x" ours; reply m4 0 8000 0 0
   logs "$repo"; reply m5 0 16000 0 0
   usage 113 22
-  tokens feat-x 1k; tokens two-x 8k
+  tokens " x " 1k; tokens two-x 8k
   equals "$(grep -cE ' [0-9.]+[kM]$' <<<"$out")" 2
 }
 
@@ -155,12 +155,40 @@ a_small_pane_keeps_the_limits_and_adds_up_the_rest() {
   limits 1 "{\"five_hour\":{\"used_percentage\":42,\"resets_at\":$(in_minutes 130)},\"seven_day\":{\"used_percentage\":91,\"resets_at\":$(in_minutes 3000)}}"
   for n in 1 2 3 4 5 6 7 8 9; do logs "$(trees app)/feat-t$n"; reply "m$n" 0 "${n}000" 0 0; done
   usage 100 11
-  in_order "42%" "91%" "tokens today" feat-t9 feat-t8 feat-t7 feat-t6 "5 others" "15k" active
+  in_order "42%" "91%" "tokens today" " t9 " " t8 " " t7 " " t6 " "5 others" "15k" active
   equals "$(wc -l <<<"$out" | tr -d ' ')" 10
   usage 100 5
   in_order "42%" "91%" "tokens today 45k"
   usage 100 4
   in_order "42%" "91%"
+}
+
+two_topics_of_one_name_keep_their_type() {
+  logs "$(trees app)/feat-x"; reply m1 0 2000 0 0
+  logs "$(trees app)/fix-x"; reply m2 0 1000 0 0
+  logs "$(trees app)/web-coord"; reply m3 0 500 0 0
+  usage 113 22
+  tokens feat-x 2k; tokens fix-x 1k; tokens web-coord 500
+}
+
+herdrs_bar_has_the_limits_instead() {
+  local config="$HOME/.config/herdr/config.toml"
+  limits 1 "{\"five_hour\":{\"used_percentage\":37,\"resets_at\":$(in_minutes 149)},\"seven_day\":{\"used_percentage\":91,\"resets_at\":$(in_minutes 3000)}}"
+  passes python3 -I "$root/dashboard/dashboard.py" bar
+  equals "$out" "🟢 5h ▰▰▰▰▱▱▱▱▱▱ 37% · 2h 29m left   🔴 week ▰▰▰▰▰▰▰▰▰▱ 91% · 2d 2h left"
+  # A narrow window: short, so that the tabs keep their room.
+  jq -nc '{pane_id: "p1", tab_id: "t1", rect: {x: 0, y: 0, width: 90, height: 40}}' >"$FAKE/panes"
+  HERDR_ACTIVE_PANE_ID=p1 passes python3 -I "$root/dashboard/dashboard.py" bar
+  equals "$out" "🟢 37% 2h 29m   🔴 91% 2d 2h"
+  mkdir -p "$(dirname "$config")"
+  echo '# coh bar' >"$config"
+  usage 113 22; has "Claude limits"
+  echo 'tab_bar_right = [{ type = "command", command = "~/.local/bin/coh bar" }]' >"$config"
+  usage 113 22; lacks "Claude limits"; lacks "37%"; has "tokens today"
+  rm "$HOME/.claude/co-herdr/state/limits.json"
+  usage 113 22; has "An API key has no plan limits"   # an empty bar can't say why
+  passes python3 -I "$root/dashboard/dashboard.py" bar
+  equals "$out" ""
 }
 
 it_gives_the_terminal_back() {
@@ -188,7 +216,7 @@ the_chat_gets_the_same_as_a_list() {
   logs "$HOME/.herdr/worktrees/app/feat-x"; reply m1 1000000 0 0 500000
   passes "$pane" usage --chat
   in_order "**Claude limits** · updated 4m ago" "- 5 hours: 42%, resets in 2h 10m" "- week: not reported by Claude Code" \
-    "**Tokens today**" "- feat-x: 1.5M"
+    "**Tokens today**" "- x: 1.5M"
   rm "$HOME/.claude/co-herdr/state/limits.json"
   passes "$pane" usage --chat
   in_order "no numbers yet" "An API key has no plan limits"
@@ -208,6 +236,8 @@ check a_project_named_app_does_not_count_app_two
 check without_a_repository_the_folder_itself_counts
 check only_what_was_added_is_read
 check a_small_pane_keeps_the_limits_and_adds_up_the_rest
+check two_topics_of_one_name_keep_their_type
+check herdrs_bar_has_the_limits_instead
 check it_gives_the_terminal_back
 check a_missing_python_is_named
 check wrong_calls_print_the_usage

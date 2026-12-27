@@ -2,6 +2,7 @@
 
     dashboard.py report [--no-repo] [--once|--chat]   this repo's topics, from herdr and gh
     dashboard.py usage [--no-repo] [--once|--chat]    the plan limits, and tokens today per topic
+    dashboard.py bar                                  one line for herdr's own bar: the plan limits
 
 Run it through pane.sh, from inside the project's folder. --no-repo is for a
 coordinator without a code repository. --once prints one frame and ends.
@@ -25,9 +26,11 @@ import time
 import unicodedata
 
 # What is special about one kind of agent is in agents/. -I leaves this out of the path.
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'agents'))
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path[:0] = [HERE, os.path.join(os.path.dirname(HERE), 'agents')]
 sys.dont_write_bytecode = True  # no cache folder in the clone
-from claude import Tokens, number  # noqa: E402
+import theme  # noqa: E402
+from claude import Tokens, number, waits_for  # noqa: E402
 
 HOME = os.path.expanduser('~')
 # As in bin/installed.sh: the old folder counts until install.sh has moved it.
@@ -37,9 +40,12 @@ if not os.path.exists(DATA) and os.path.isdir(os.path.join(HOME, '.claude/herdr-
 STATE = os.path.join(DATA, 'state')
 
 WHITE = (255, 255, 255)
+# These are for herdr's theme `terminal`. With any other, wear() puts the theme's in their place.
+TEXT = (215, 218, 230)
 DIM, OFF, TRACK, INK = (110, 115, 140), (60, 64, 84), (50, 53, 70), (20, 22, 30)
 GREEN, BLUE, PINK = (90, 220, 130), (80, 140, 250), (245, 110, 190)
 YELLOW, ORANGE, RED = (255, 200, 80), (255, 190, 90), (255, 85, 85)
+OWN = {name: globals()[name] for name in 'TEXT DIM OFF TRACK INK GREEN BLUE PINK YELLOW ORANGE RED'.split()}
 SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 SIDE = ' ▏▎▍▌▋▊▉█'
 
@@ -56,6 +62,14 @@ def pill(color, text):
 
 def mix(a, b, k):
     return tuple(int(x + (y - x) * k) for x, y in zip(a, b))
+
+
+def wear(found):
+    """Draw in the colors of herdr's theme, from the settings in its config."""
+    t = theme.colors(found)
+    globals().update(OWN if not t else dict(
+        TEXT=t['text'], DIM=t['overlay1'], OFF=t['surface1'], TRACK=t['surface0'], INK=t['panel_bg'], GREEN=t['green'],
+        BLUE=t['blue'], PINK=t['mauve'], YELLOW=t['yellow'], ORANGE=t['peach'], RED=t['red']))
 
 
 def clean(text):
@@ -189,8 +203,8 @@ def span(seconds):
 
 # --- The report ---
 
-LOOK = {'working': (BLUE, 'WORKING'), 'blocked': (RED, 'NEEDS YOU'), 'done': (GREEN, 'DONE'),
-        'idle': (YELLOW, 'IDLE'), None: (DIM, 'NO AGENT')}
+LOOK = {'working': ('BLUE', 'working'), 'blocked': ('RED', 'needs you'), 'done': ('GREEN', 'done'),
+        'idle': ('YELLOW', 'idle'), None: ('DIM', 'no agent')}  # a color by its name: the theme can change
 MARK = {'blocked': '!', 'done': '✓'}
 PASSED = ('SUCCESS', 'NEUTRAL', 'SKIPPED')
 FAILED = ('FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'STALE')
@@ -281,20 +295,36 @@ class Report:
         inside = [a for a in agents if a['workspace_id'] == space['workspace_id']]
         first = min((tab for tab in order if tab.startswith(space['workspace_id'] + ':')), key=order.get, default=None)
         lead = next((a for a in inside if a.get('tab_id') == first), None)
+        workers = [a for a in inside if a is not lead]
         path = space['worktree']['checkout_path']
         branch = (run('git', '-C', path, 'branch', '--show-current') or '').strip()
         yours = self.user_merges or bool(branch) and (
             run('git', '-C', path, 'config', '--get', f'branch.{branch}.coordReview') or '').strip() == 'you'
         return self.card(clean(space.get('label') or os.path.basename(path)), lead,
-                         space['workspace_id'], len(inside) - (1 if lead else 0), branch, yours)
+                         space['workspace_id'], workers, branch, yours)
 
-    def card(self, name, agent, place=None, workers=0, branch='', yours=False):
+    def card(self, name, agent, place=None, workers=(), branch='', yours=False):
         agent = agent or {}
         status = agent.get('agent_status')
+        stuck = [w for w in workers if w.get('agent_status') == 'blocked']
+        if status == 'blocked':
+            doing = waits_for(agent.get('cwd'), (agent.get('agent_session') or {}).get('value'))
+        elif stuck:  # a worker is its lead's: it shows there
+            status, doing = 'blocked', f'worker {self.short(stuck[0], agent)} waits for an answer'
+        else:
+            doing = agent.get('terminal_title_stripped') or ''
+            doing = '' if doing in (agent.get('name'), name, 'Claude Code') else doing
         key = f'{place or agent.get("pane_id")} {name} {status} {agent.get("state_change_seq")}'
         since = number(self.seen.get(key)) or time.time()
-        return {'key': key, 'place': place, 'name': name, 'status': status, 'since': since, 'workers': workers,
-                'branch': branch, 'yours': yours}
+        return {'key': key, 'place': place, 'name': name, 'status': status, 'since': since, 'workers': len(workers),
+                'branch': branch, 'yours': yours, 'doing': clean(doing), 'stuck': bool(stuck), 'pane': agent.get('pane_id'),
+                'worker_panes': [w['pane_id'] for w in workers if w.get('pane_id')]}
+
+    @staticmethod
+    def short(worker, lead):
+        """A worker's name without its lead's in front, as start-worker.sh puts it there."""
+        name, before = worker.get('name') or 'unnamed', (lead.get('name') or '') + '-'
+        return name[len(before):] if len(before) > 1 and name.startswith(before) else name
 
     def stages(self, topic):
         """How far a topic is, without how it looks: its pull request's number, if any, the
@@ -336,7 +366,8 @@ class Report:
     @staticmethod
     def look(topic, yours):
         """The color and the word for a topic's status."""
-        return (YELLOW, 'YOUR REVIEW') if yours else LOOK.get(topic['status']) or (DIM, clean(topic['status']).upper())
+        color, word = ('YELLOW', 'your review') if yours else LOOK.get(topic['status']) or ('DIM', clean(topic['status']))
+        return globals()[color], word
 
     def chat(self):
         topics, recent = self.content()
@@ -377,16 +408,18 @@ class Report:
         note = f' {time.strftime("%H:%M:%S")} · {len(topics)} open'
         note += f' · {len(recent)} recently merged' if recent else ''
         note += self.problems()
+        if cols < len(self.project) + len(note) + (17 if need else 0):  # the clock and the merged ones give way
+            note = f' {len(topics)} open' + self.problems()
         head = [s(self.project, bold=True)]
         # What needs the user stays in sight in a narrow pane too.
-        alarm = [s('  '), pill(mix(RED, WHITE, 0.35 if beat else 0), f'{need} NEED{"S" if need == 1 else ""} YOU')] if need else []
+        alarm = [s('  '), pill(mix(RED, WHITE, 0.35 if beat else 0), f'{need} need{"s" if need == 1 else ""} you')] if need else []
         out = [head + [s(note, DIM)] + alarm if cols >= 100 else head + alarm + [s(note, DIM)], []]
         if self.herdr_ok is None:
             out.append([s('  waiting for herdr', DIM)])
         elif not topics:
             out.append([s('  nothing open' if self.common else '  no other agents here, and no repository to report on', DIM)])
         # One row per topic under one row of stage names, then a count of what's left out.
-        name_width = min(28, max(12, cols - 44), max([12] + [len(t['name']) for t in topics]))
+        name_width = min(28, max(12, cols - 41), max([12] + [len(t['name']) for t in topics]))
         gap = 8 if cols >= name_width + 72 else 2
         names = [[s(' ' * (name_width + 19) + ''.join(f'{name:{gap}}' for name in STAGES), DIM)]] if self.common and gap == 8 else []
         lines = rows - 1  # the last row stays free
@@ -398,7 +431,15 @@ class Report:
         show = topics if len(topics) <= space else topics[:max(0, space - 1)]
         if show:
             out += names
-        out += [self.row(t, name_width, gap, tick) for t in show]
+        # What each is doing goes under it, if there's room for all of them.
+        tell = len(topics) + sum(1 for t in topics if t['doing']) <= space
+        for topic in show:
+            out.append(self.row(topic, name_width, gap, tick))
+            if tell and topic['doing']:
+                color = self.look(topic, self.common and self.stages(topic)[2])[0]
+                doing, _ = fit(topic['doing'], max(1, cols - 5))
+                doing = doing if doing == topic['doing'] else doing.rstrip() + '…'
+                out.append([s('▌', color), s('   ' + doing, color if self.order(topic) < 2 else DIM)])
         hidden = topics[len(show):]
         if hidden:
             waiting = [t for t in hidden if self.order(t) < 2]
@@ -412,7 +453,7 @@ class Report:
             out.append([s('merged', bold=True)])
             for i, pull in enumerate(recent[:room]):
                 out.append([s('  '), s('✓', mix(GREEN, OFF, min(1, i / 6))), s(f' #{pull["number"]:<4}', DIM),
-                            s(clean(pull['title']), mix((215, 218, 230), DIM, min(1, i / 5)))])
+                            s(clean(pull['title']), mix(TEXT, DIM, min(1, i / 5)))])
         return out[:max(1, lines)]
 
     def row(self, topic, name_width, gap, tick):
@@ -447,13 +488,14 @@ class Report:
 
 
 class Sidebar:
-    """Each topic's stages as one short line in herdr's own sidebar, while the report runs. It's the
-    $stage token of the topic's workspace, which herdr shows only if its config asks for it: see
-    sidebar.sh, whose color rules go by these characters."""
+    """What herdr's own sidebar shows of the topics while the report runs, as tokens that herdr shows only
+    if its config asks for them: see sidebar.sh, which writes that. $need is on a lead that waits on the
+    user. $stage, a topic's stages as one short line, is for configs from before $need. And workers are
+    left out of the agents list."""
     KEEP = 15  # seconds herdr keeps a line that isn't sent again
 
     def __init__(self, report):
-        self.report, self.lock, self.sent = report, None, {}
+        self.report, self.lock, self.sent, self.viewed = report, None, {}, 0
         self.herdr = os.environ.get('HERDR_SOCKET_PATH')  # herdr sets it in each of its panes
 
     def start(self):
@@ -488,17 +530,35 @@ class Sidebar:
         if not self.report.herdr_ok or self.report.github_ok is None:
             return 0.2  # nothing to go by: old lines run out by themselves
         now, topics = time.time(), self.report.topics
-        self.sent = {t['place']: self.sent[t['place']] for t in topics if t['place'] in self.sent}
+        if now - self.viewed > 60:  # again now and then: herdr forgets it at a restart
+            self.viewed = now
+            if theme.mentions('$need'):  # without the lines of sidebar.sh, the agents list stays the user's
+                self.ask('agent.view.set', {'source': 'co-herdr', 'label': 'leads', 'sort': [{'field': 'attention', 'order': 'desc'}],
+                         'filter': {'op': 'not', 'filter': {'op': 'eq', 'field': {'token': 'role'}, 'value': 'worker'}}})
+        lines = {}
         for topic in topics:
-            line = self.line(topic, int(now * 5))
-            before, at = self.sent.get(topic['place'], (None, 0))
-            if line == before and now - at < self.KEEP / 3:
+            lines['workspace', topic['place']] = {'stage': self.line(topic, int(now * 5))}
+            if topic['pane']:
+                lines['pane', topic['pane']] = {'need': self.need(topic)}
+            lines.update({('pane', pane): {'role': 'worker'} for pane in topic['worker_panes']})
+        self.sent = {place: sent for place, sent in self.sent.items() if place in lines}
+        for place, tokens in lines.items():
+            before, at = self.sent.get(place, (None, 0))
+            if tokens == before and now - at < self.KEEP / 3 or before is None and tokens == {'need': None}:
                 continue
-            error = self.tell(topic['place'], line)
-            if error and error != 'workspace_not_found':  # that one was just closed
+            error = self.tell(*place, tokens)
+            if error and not error.endswith('_not_found'):  # that one was just closed
                 return 60  # a herdr without this request, most likely
-            self.sent[topic['place']] = line, now
+            self.sent[place] = tokens, now
         return 0.2
+
+    def need(self, topic):
+        """What a lead waits on the user for, short enough for a narrow sidebar."""
+        if topic['status'] == 'blocked':
+            return ('worker waits on you' if topic['stuck'] else
+                    'asks you a question' if topic['doing'].startswith('asks: ') else 'waits on you')
+        pull, _, yours = self.report.stages(topic)
+        return f'#{pull} for your review' if yours else None
 
     def line(self, topic, tick):
         pull, stages, yours = self.report.stages(topic)
@@ -508,12 +568,15 @@ class Sidebar:
         dots = '─'.join(DOT[state] for state in stages)
         return f'{mark} {dots}' + (' YOUR REVIEW' if yours else '')
 
-    def tell(self, place, line):
+    def tell(self, kind, place, tokens):
+        # The source keeps the project's old name: herdr would show the stage of one from before twice.
+        return self.ask(f'{kind}.report_metadata', {
+            f'{kind}_id': place, 'source': 'herdr-coord', 'tokens': tokens, 'ttl_ms': self.KEEP * 1000})
+
+    def ask(self, method, params):
         """One request over herdr's socket: a new process each time would be too much, five times a
         second. Returns herdr's error code, if any."""
-        # The source keeps the project's old name: herdr would show the stage of one from before twice.
-        ask = {'id': 'stage', 'method': 'workspace.report_metadata', 'params': {
-            'workspace_id': place, 'source': 'herdr-coord', 'tokens': {'stage': line}, 'ttl_ms': self.KEEP * 1000}}
+        ask = {'id': 'stage', 'method': method, 'params': params}
         with socket.socket(socket.AF_UNIX) as herdr:
             herdr.settimeout(2)
             herdr.connect(self.herdr)
@@ -528,9 +591,22 @@ def short(count):
     return f'{count / 1e6:.1f}M' if count >= 1e6 else f'{count / 1e3:.0f}k' if count >= 1e3 else str(int(count))
 
 
+BAR = 'coh bar'  # in herdr's config, if sidebar.sh put the limits in herdr's own bar
+TYPES = re.compile('(?:feat|fix|docs|chore|test|refactor|perf|ci|build|style)-(?=.)')
+
+
 class Usage:
     def __init__(self, tokens):
         self.tokens, self.limits, self.shown = tokens, {}, {}
+        self.in_bar = False  # whether herdr's own bar has the limits, so that the pane needn't
+
+    def totals(self):
+        """The counts by topic, without the type in front of its name unless two would be the same."""
+        rows = self.tokens.totals
+        if not rows:
+            return rows
+        names = [TYPES.sub('', clean(row[0]), count=1) for row in rows]
+        return [(name if names.count(name) == 1 else clean(row[0]), *row[1:]) for name, row in zip(names, rows)]
 
     def once(self):
         self.limits = load(os.path.join(STATE, 'limits.json'))
@@ -551,7 +627,7 @@ class Usage:
     def frame(self, cols, rows, tick):
         """The limits always, then the biggest topics that fit, then the rest as one line."""
         space, topics = rows - 1, max(1, len(self.tokens.totals or []))
-        limits = self.limit_lines(cols, tick)
+        limits = [] if self.in_bar and number(self.limits.get('at')) else self.limit_lines(cols, tick)
         if len(limits) + 4 + topics <= space:
             return limits + self.token_lines(cols, topics, tick)
         limits = [line for line in limits if line]  # a small pane: no empty lines
@@ -582,7 +658,7 @@ class Usage:
             out.append(f'- {name}: ' + (why or f'{used:.0f}%' + (f', resets in {span(resets - now)}' if resets else '')))
         if not at:
             out.append("They come with a session's first reply, on a Claude subscription. An API key has no plan limits.")
-        totals = [(clean(topic), again + new) for topic, again, new, _ in self.tokens.totals or []]
+        totals = [(topic, again + new) for topic, again, new, _ in self.totals() or []]
         out += ['', '**Tokens today**' + ('' if totals else ': none yet')]
         show = totals if len(totals) <= 10 else totals[:9] + [(f'{len(totals) - 9} others', sum(n for _, n in totals[9:]))]
         return out + [f'- {topic}: {short(count)}' for topic, count in show]
@@ -613,7 +689,7 @@ class Usage:
         return out
 
     def token_lines(self, cols, room, tick):
-        totals = self.tokens.totals
+        totals = self.totals()
         out = [[s('tokens today', bold=True)], []]
         if not totals:
             return out + [[s("  reading today's logs" if totals is None else '  none yet', DIM)]]
@@ -644,7 +720,34 @@ class Usage:
                            s(' new and written   ', DIM), s('●', GREEN), s(' active', DIM)]]
 
 
+def bar():
+    """One line for herdr's own bar: each limit with the time it has left. herdr takes color codes
+    out and gives the line one color, but a colored dot is a character."""
+    out, pane = [], os.environ.get('HERDR_ACTIVE_PANE_ID')
+    layout = run_json(os.environ.get('HERDR_BIN_PATH') or 'herdr', 'pane', 'layout', '--pane', pane) if pane else None
+    try:
+        narrow = layout['result']['layout']['area']['width'] < 130  # the tabs need the room
+    except (KeyError, TypeError):
+        narrow = False
+    usage, now = Usage(None), time.time()
+    usage.limits = load(os.path.join(STATE, 'limits.json'))
+    for key, name, used, _, resets in usage.windows(now):
+        if used is not None:
+            full = min(10, int(used / 10 + 0.5))
+            dot = '🟢' if used < 60 else '🟡' if used < 85 else '🔴'  # as the bars in the pane
+            if narrow:
+                out.append(f'{dot} {used:.0f}%' + (f' {span(resets - now)}' if resets else ''))
+                continue
+            out.append(f'{dot} {"5h" if key == "five_hour" else name} {"▰" * full}{"▱" * (10 - full)} {used:.0f}%'
+                       + (f' · {span(resets - now)} left' if resets else ''))
+    return '   '.join(out)
+
+
 def main(args):
+    if args == ['bar']:
+        sys.stdout.reconfigure(encoding='utf-8')
+        print(bar())
+        return
     options = {a for a in args if a.startswith('--')}
     if [a for a in args if a not in options] not in (['report'], ['usage']) or options - {'--no-repo', '--once', '--chat'}:
         sys.exit('usage: dashboard.py report|usage [--no-repo] [--once|--chat]')
@@ -666,13 +769,22 @@ def main(args):
     if '--chat' in options:
         screen.once()
         print('\n'.join(screen.chat()))
-    elif '--once' in options:
+        return
+
+    def follow():
+        """herdr's theme, also after the user changes it."""
+        wear(theme.settings(theme.config_path()))
+        if isinstance(screen, Usage):
+            screen.in_bar = theme.mentions(BAR)
+    follow()
+    if '--once' in options:
         cols, rows = shutil.get_terminal_size()
         screen.once()
         for tick in range(60):  # enough for the bars to reach their length
             lines = screen.frame(cols, rows, tick)
         print('\n'.join(paint(line, cols, plain=not sys.stdout.isatty()) for line in lines))
     else:
+        every(5, follow)
         screen.start()
         live(screen.frame)
 

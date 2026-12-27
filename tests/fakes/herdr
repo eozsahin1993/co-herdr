@@ -65,7 +65,7 @@ case "${1:-} ${2:-}" in
       | .focused = (.pane_id == $a)' ;;
   "pane layout")
     panes | jq --arg id "$(option --pane "$@")" --argjson zoomed "$([[ -e $FAKE/zoomed ]] && echo true || echo false)" \
-      '(.[] | select(.pane_id == $id) | .tab_id) as $tab | {result: {layout: {zoomed: $zoomed, focused_pane_id: (map(select(.tab_id == $tab and .focused))[0].pane_id), panes: map(select(.tab_id == $tab))}}}' ;;
+      '(.[] | select(.pane_id == $id) | .tab_id) as $tab | {result: {layout: {zoomed: $zoomed, area: {width: (map(select(.tab_id == $tab) | .rect.x + .rect.width) | max)}, focused_pane_id: (map(select(.tab_id == $tab and .focused))[0].pane_id), panes: map(select(.tab_id == $tab))}}}' ;;
   # A pane with a pid runs Claude with its argv, as that process, and is a shell once that is gone.
   "pane process-info")
     pid=$(panes | jq -r --arg id "$(option --pane "$@")" '.[] | select(.pane_id == $id) | .pid // empty')

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Show each topic's stage in herdr's own sidebar: the lines herdr's config needs for it.
-# The report sends the stages while it runs, and herdr shows them only with these lines.
+# Fit herdr's own sidebar and bar to co-herdr: the lines herdr's config needs for it.
+# Only names in the sidebar, no workers in its agents list, a second line where a lead
+# waits on you, and the plan limits at the right of the tabs. The report sends what the
+# sidebar shows while it runs, and herdr shows it only with these lines.
 #
 #   sidebar.sh            shows what would be added, and changes nothing
 #   sidebar.sh --write    adds it, and keeps the old config as <name>.before-co-herdr
 #
-# A config with a [ui] or [ui.sidebar.spaces] table of its own is never changed: it
-# says what to add by hand.
+# A config with [ui], [ui.sidebar] or [theme.custom] settings of its own is never changed:
+# it says what to add by hand.
 set -euo pipefail
 
 say() { echo "sidebar: $*"; }
@@ -21,41 +23,50 @@ esac
 command -v herdr >/dev/null || die "herdr isn't installed"
 config=${HERDR_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml}
 
-# dashboard.py writes the $stage these rules look at.
-lines=$(cat <<'TOML'
-# co-herdr: each topic's stage, before its name. It shows while the coordinator's report runs.
+# The colors of the theme set now, as herdr takes only #rrggbb here.
+here=$(cd "$(dirname "$0")" && pwd)
+read -r red yellow < <(python3 -I "$here/theme.py" 2>/dev/null) || { red="#f38ba8"; yellow="#f9e2af"; }
+
+# dashboard.py writes the $need these rules look at, and knows by it that they are here.
+lines=$(cat <<TOML
+# co-herdr: names only, and under a lead what it waits on you for, while the report runs.
 [ui.sidebar.spaces]
+rows = [["state_icon", "workspace"]]
+
+[ui.sidebar.agents]
 rows = [
-  ["state_icon", { token = "$stage", fg = "#6496ff", rules = [
-    { starts_with = "!", fg = "#ff5555", bold = true },
-    { contains = "YOUR REVIEW", fg = "#ffc850", bold = true },
-    { contains = "✗", fg = "#ff5555" },
-    { starts_with = "✓", fg = "#5adc82" },
-    { contains = "●─●─●─◉", fg = "#f56ebe" },
-  ] }, "workspace"],
-  ["branch", "git_status"],
+  ["state_icon", { token = "workspace", bold = true }, { token = "machine", dim = true, rules = [{ equals = "Local", hide = true }] }],
+  [{ token = "\$need", fg = "$red", rules = [{ contains = "review", fg = "$yellow" }] }],
 ]
 
-# Wide enough for the stages and the name on one line.
+# A narrow sidebar, the panes' names in their frames, and the plan limits at the
+# right of the tabs.
 [ui]
-sidebar_width = 46
-sidebar_max_width = 60
+sidebar_width = 28
+show_agent_labels_on_pane_borders = true
+tab_bar_right = [{ type = "command", command = "~/.local/bin/coh bar", interval_seconds = 5, timeout_seconds = 4 }]
+
+# No bar behind the tabs.
+[theme.custom]
+panel_bg = "reset"
 TOML
 )
 reload="herdr server reload-config"
 by_hand() {
-  printf 'To have the stages, put this in %s by hand, in the tables you have:\n\n%s\n\nThen run: %s\n' "$config" "$lines" "$reload"
+  printf 'To have this look, put this in %s by hand, in the tables you have:\n\n%s\n\nThen run: %s\n' "$config" "$lines" "$reload"
 }
 
 [[ ! -e $config || ( -f $config && -r $config ) ]] || die "can't read $config"
 if [[ -e $config ]]; then
-  # shellcheck disable=SC2016  # $stage is herdr's, not the shell's
-  if grep -v '^[[:space:]]*#' "$config" | grep -F '$stage' >/dev/null; then
-    say "$config already shows \$stage: nothing to do"
+  # shellcheck disable=SC2016  # $need is herdr's, not the shell's
+  if grep -v '^[[:space:]]*#' "$config" | grep -F '$need' >/dev/null; then
+    say "$config has these lines already: nothing to do"
     exit 0
   fi
-  if sed "s/[[:space:]\"']//g" "$config" | grep -E '^\[ui(\.sidebar(\.spaces)?)?\]|^ui[.=]' >/dev/null; then
-    say "$config has [ui] or sidebar settings of its own, so it stays as it is."
+  if sed "s/[[:space:]\"']//g" "$config" | grep -E '^\[(ui(\.sidebar(\.(spaces|agents))?)?|theme\.custom)\]|^(ui|theme)[.=]|^custom[.=]' >/dev/null; then
+    say "$config has [ui], sidebar or [theme.custom] settings of its own, so it stays as it is."
+    # shellcheck disable=SC2016  # as above
+    if grep -F '$stage' "$config" >/dev/null; then say "the lines with \$stage are from an earlier co-herdr: these go in their place"; fi
     by_hand
     exit 0
   fi
@@ -91,4 +102,4 @@ if [[ -e $config ]]; then
   say "kept the old config as $keep"
 fi
 cat "$new" >"$config"  # into the file itself, which may be a link into someone's dotfiles
-say "added the stages to $config. To see them, run in a terminal: $reload"
+say "added the lines to $config. To see them, run in a terminal: $reload"

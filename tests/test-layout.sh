@@ -64,13 +64,13 @@ only_the_pane_that_makes_room_changes_its_size() {
   coordinator_workspace
   closed u
   layout
-  equals "$(heights)" "40 12 8"
+  equals "$(heights)" "40 13 7"
   closed r
   layout
-  equals "$(heights)" "40 4 4"
+  equals "$(heights)" "40 4 3"
   closed t
   layout
-  equals "$(heights)" "1 3 4"
+  equals "$(heights)" "1 3 3"
 }
 
 several_closed_panes_come_back_too() {
