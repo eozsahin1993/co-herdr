@@ -1,0 +1,49 @@
+name: release
+
+# Pushing a version's tag, such as v0.1.0, creates its release on GitHub, with notes made from the
+# merged pull requests. release/release.sh does the work, and says what a tag needs. The panes'
+# program isn't built here: panes.yml has published it for the same sources.
+on:
+  push:
+    # Anything that looks meant as a version, so that a wrong one fails where you can see it.
+    tags: ['v*', '[0-9]*']
+
+permissions:
+  contents: read
+
+concurrency: release  # one at a time: each one's notes start at the last
+
+jobs:
+  tag:
+    if: github.repository == 'eozsahin1993/co-herdr'  # not in a fork, with its own tags
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: release/release.sh check "$TAG"
+
+  checks:
+    needs: tag
+    uses: ./.github/workflows/checks.yml
+
+  publish:
+    needs: [tag, checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: release/release.sh publish "$TAG"

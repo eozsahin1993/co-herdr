@@ -98,6 +98,7 @@ What you type where. Only a slash means a skill; everything else is a command:
 | | `coh layout` | open closed dashboard panes again |
 | | `coh resume` | bring coordinators back after a restart of herdr |
 | | `coh sidebar` | the look of herdr's own sidebar and bar |
+| | `coh update`, `coh --version` | get the latest release, and see which one you have |
 | **In Claude** | `/coh` | start the project's coordinator, or bring it back |
 | | `/coh report`, `/coh usage` | open that dashboard pane, and get its content in the chat |
 | | `/coh settings` | see and change the project's settings |
@@ -108,8 +109,10 @@ To install, in a terminal:
 
 ```bash
 git clone https://github.com/eozsahin1993/co-herdr ~/co-herdr
-~/co-herdr/install.sh                # links the command, the role and the skills
+~/co-herdr/install.sh                # moves to the latest release, and links the command, the role and the skills
 ```
+
+To work on co-herdr itself, run `~/co-herdr/install.sh --main` instead: that stays on `main`.
 
 Then, in a terminal in any herdr pane:
 
@@ -152,16 +155,31 @@ Open the Claude app on your phone. The coordinator is in your Remote Control
 sessions under the name you gave it. Tell it what you want.
 
 In a terminal, `./install.sh --dry-run` in the clone shows what it would link. It keeps anything already in
-the way as `<name>.before-co-herdr`. Because everything is a link, a
-`git pull` in the clone, in a terminal, updates the role and skills on that machine.
+the way as `<name>.before-co-herdr`. Because everything is a link, what the clone has
+checked out is what runs on that machine.
 
-### After an update
+### Updating
 
-A `git pull` in the clone is usually all. If it changed the program of the report and usage panes,
+In a terminal:
+
+```bash
+coh --version          # co-herdr 0.1.0, or how far past it: co-herdr 0.1.0 and 3 commits since (1a2b3c4 on main)
+coh update             # the latest release, or the latest main for a clone that is on main
+coh update --release   # from main to the releases, from then on
+coh update --main      # and back
+```
+
+What's new in each is in the [releases](https://github.com/eozsahin1993/co-herdr/releases). The
+ones named `panes-…` there are only the panes' program, and never count as the latest version.
+A clone from before the releases is on `main` and stays there until you say `coh update --release`. If its
+`coh` doesn't know `update` yet, `git pull` in the clone first.
+`coh update` changes nothing in a clone with uncommitted changes, or on a branch of your own.
+
+If an update changed the program of the report and usage panes,
 the next pane you start, or herdr's bar, gets the new one by itself. A pane that is open runs the old one until you press
-Ctrl-C in it and run `coh layout`. After an update from a version without the dashboard, or
-from herdr-coord, this project's name until December 2026, run `./install.sh` there again, in a
-terminal, right after the pull: until then, new leads can't find their instructions. That gives you `coh` and `/coh`, and moves `~/.claude/herdr-coord` to `~/.claude/co-herdr`,
+Ctrl-C in it and run `coh layout`. Coming from a version without the dashboard, or
+from herdr-coord, this project's name until December 2026, run `git pull` and then `./install.sh` in the clone, in a
+terminal, right after each other: until then, new leads can't find their instructions. That gives you `coh` and `/coh`, and moves `~/.claude/herdr-coord` to `~/.claude/co-herdr`,
 your settings included. The old names go on working for now, also in sessions already open. The
 clone's folder can keep its old name.
 
@@ -526,6 +544,7 @@ A long chat costs tokens on every turn, so the coordinator keeps little in its o
 ```
 bin/coh                  starts a coordinator: Remote Control, the role, its own worktree
 bin/resume.sh            brings coordinators back after a restart of herdr
+bin/version.sh           coh --version and coh update
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 dashboard/               the panes beside a coordinator (in src/, in Rust), and the status line that saves the limits
 agents/                  what is special about Claude Code, and how to add another agent
@@ -535,6 +554,7 @@ skills/coh-review/       a fresh skim of every diff
 skills/coh-cleanup/      remove finished worktrees
 skills/coh-settings/     see and change a project's settings
 skills/coh/              /coh: start or bring back the project's coordinator, show a pane, settings, kickoff
+release/release.sh       checks a version's tag, writes the notes, and publishes the release, in CI
 install.sh               links it all into ~/.local/bin and ~/.claude, and gets the panes' program
 ```
 
@@ -582,6 +602,25 @@ It needs `git`, `jq`, `python3`, `shellcheck` and `cargo` ([Rust](https://rustup
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours. CI runs the same
 command on every pull request and on `main`.
+
+### Making a release
+
+A version is a tag like `v0.2.0` on a commit of `main`, higher than the last release. In a terminal, in the clone:
+
+```bash
+git fetch origin
+release/release.sh notes v0.2.0 origin/main    # optional: the notes it will have
+git tag v0.2.0 origin/main
+git push origin v0.2.0
+```
+
+CI then checks the tag, runs all the checks on that commit, waits for its panes' program, and creates the
+release. The notes are the titles of the pull requests merged since the last release: `feat:` under
+Added, `fix:` under Fixed, the rest under Other. So a good title is all a change needs.
+
+If anything fails, there is no release. If it was a hiccup, run the failed jobs again. If it needs a fix,
+merge that and tag the next number: a tag without a release never counts, and what it had is in the
+next one's notes.
 
 ## License
 

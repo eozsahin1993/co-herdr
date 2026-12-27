@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Link co-herdr into place, so a `git pull` here updates every machine:
+# Link co-herdr into place, so a new version checked out here (`coh update`) is in use at once:
 #   bin/coh                -> ~/.local/bin/coh
 #   roles/coordinator.md   -> ~/.claude/co-herdr/coordinator.md (the role)
 #   dashboard/             -> ~/.claude/co-herdr/dashboard (the panes beside a coordinator)
@@ -13,12 +13,45 @@
 # A file already there that isn't this link is kept as <name>.before-co-herdr
 # (with the time added if that name is taken too).
 #
-#   ./install.sh [--dry-run]
+# The first install on a machine moves a fresh clone from main to the latest release. --main keeps
+# it on main, for work on co-herdr itself. An install that is there already stays on what it follows.
+#
+#   ./install.sh [--dry-run] [--main]
 set -euo pipefail
 
-dry=false
-[[ ${1:-} == --dry-run ]] && dry=true
+dry=false main=false
+for arg in "$@"; do
+  case $arg in
+    --dry-run) dry=true ;;
+    --main) main=true ;;
+    *) echo "usage: ./install.sh [--dry-run] [--main]" >&2; exit 2 ;;
+  esac
+done
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=bin/version.sh
+source "$here/bin/version.sh"
+
+# to_latest: this clone at the latest release, and that one's install.sh instead of this one. Not
+# with work of one's own in it.
+to_latest() {
+  local tag
+  if has_changes "$here" || [[ $(git -C "$here" rev-list --count origin/main..HEAD 2>/dev/null) != 0 ]]; then
+    echo "note     this clone has work of your own, so it stays on main"; return
+  fi
+  if ! tag=$(latest_release); then
+    echo "note     couldn't ask GitHub for the latest release, so this clone stays on main. Later: coh update --release"; return
+  fi
+  if [[ -z $tag ]]; then echo "note     there is no release yet, so this clone stays on main. Later: coh update --release"; return; fi
+  if $dry; then echo "would check out $tag, the latest release (--main: stay on main)"; return; fi
+  if ! to_release "$here" "$tag"; then echo "note     couldn't check out $tag, so this clone stays on main. Later: coh update --release"; return; fi
+  echo "version  $tag, the latest release (to stay on main instead: coh update --main)"
+  exec "$here/install.sh"
+}
+first=true
+for old in "$HOME/.local/bin/coh" "$HOME/.local/bin/coordinator" "$HOME/.claude/co-herdr" "$HOME/.claude/herdr-coord"; do
+  [[ ! -e $old && ! -L $old ]] || first=false
+done
+if $first && ! $main && is_clone "$here" && [[ $(branch_of "$here") == main ]]; then to_latest; fi
 
 link() {
   local from=$1 to=$2
@@ -118,3 +151,4 @@ if [[ -r $settings ]] && [[ $(jq -r '.remoteControlAtStartup // false' "$setting
   echo "note     remoteControlAtStartup is true in $settings: leads and workers would get Remote Control too. Set it to false"
 fi
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "note     ~/.local/bin isn't on your PATH" ;; esac
+echo "ok       $(version_of "$here")"
