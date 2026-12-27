@@ -329,7 +329,7 @@ Optional: a calmer sidebar and bar in herdr, to go with the dashboard. It's only
 own settings, so its keys, tabs and windows work as always:
 - **Machines**: only names, in a narrow sidebar.
 - **Agents**: coordinators, general and leads, without their workers. A lead that waits on
-  you says so on a second line. Only an agent on another machine has the machine's name.
+  you says so on a second line. What waits on you is on top, then what works, then the rest. Only an agent on another machine has the machine's name.
 - **The bar**: both plan limits at the right of the tabs, with the time that's left. The dot
   turns yellow at 60% and red at 85%.
 - **The panes** have their names in their frames.

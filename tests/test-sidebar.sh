@@ -163,13 +163,15 @@ leads_say_what_they_wait_for_and_workers_are_marked() {
   "$root/skills/coh-settings/settings.sh" --project app set Merge you >/dev/null
   topic w1 feat/a working; topic w2 feat/b blocked; topic w3 feat/c idle; topic w4 feat/d working
   jq -nc '{workspace_id: "w4", tab_id: "w4:t2", pane_id: "w4:p2", name: "feat-d-docs", agent_status: "blocked"}' >>"$FAKE/agents"
+  jq -nc '{workspace_id: "w9", tab_id: "w9:t1", pane_id: "w9:p1", name: "web-coord", agent_status: "blocked"}' >>"$FAKE/agents"
   github open feat/c 3 SUCCESS
   passes live report "$FAKE/ten"
   equals "$(sent w1:p1)" ""
-  equals "$(sent w2:p1)" '{"need":"waits on you"}'
-  equals "$(sent w3:p1)" '{"need":"#3 for your review"}'
-  equals "$(sent w4:p1)" '{"need":"worker waits on you"}'
+  equals "$(sent w2:p1)" '{"need":"waits on you","first":"1"}'
+  equals "$(sent w3:p1)" '{"need":"#3 for your review","first":"2"}'
+  equals "$(sent w4:p1)" '{"need":"worker waits on you","first":"1"}'
   equals "$(sent w4:p2)" '{"role":"worker"}'
+  equals "$(sent w9:p1)" '{"first":"1"}'
   equals "$(grep -c agent.view.set "$FAKE/told" || true)" 0
 }
 
@@ -178,7 +180,7 @@ the_agents_list_is_only_changed_with_our_lines_in_the_config() {
   config $'onboarding = false\n'; sidebar --write
   topic w1 feat/a working
   passes live report "$FAKE/ten"
-  equals "$(jq -c 'select(.method == "agent.view.set") | [.params.label, .params.filter.filter.value]' "$FAKE/told")" '["leads","worker"]'
+  equals "$(jq -c 'select(.method == "agent.view.set") | [.params.label, .params.filter.filter.value, .params.sort[0].field.token]' "$FAKE/told")" '["leads","worker","first"]'
 }
 
 github_out_of_reach_is_not_shown_as_a_stage() {

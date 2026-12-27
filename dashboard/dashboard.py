@@ -222,6 +222,7 @@ class Report:
     def __init__(self, project, common):
         self.project, self.common = project, common
         self.topics, self.pulls, self.merged = [], [], []
+        self.blocked = []  # the panes of all agents that wait for an answer, of other projects too
         self.user_merges = False
         self.herdr_ok = self.github_ok = None  # None until the first answer
         self.github_read = False  # whether GitHub was ever read
@@ -281,6 +282,7 @@ class Report:
                     save(self.seen_file, seen)
                 except OSError:
                     pass
+        self.blocked = [a['pane_id'] for a in agents if a.get('agent_status') == 'blocked' and a.get('pane_id')]
         self.topics = topics
         self.herdr_ok = True
 
@@ -490,7 +492,7 @@ class Report:
 class Sidebar:
     """What herdr's own sidebar shows of the topics while the report runs, as tokens that herdr shows only
     if its config asks for them: see sidebar.sh, which writes that. $need is on a lead that waits on the
-    user. $stage, a topic's stages as one short line, is for configs from before $need. And workers are
+    user, and $first sorts the agents list: what waits on the user is on top. $stage, a topic's stages as one short line, is for configs from before $need. And workers are
     left out of the agents list."""
     KEEP = 15  # seconds herdr keeps a line that isn't sent again
 
@@ -533,18 +535,22 @@ class Sidebar:
         if now - self.viewed > 60:  # again now and then: herdr forgets it at a restart
             self.viewed = now
             if theme.mentions('$need'):  # without the lines of sidebar.sh, the agents list stays the user's
-                self.ask('agent.view.set', {'source': 'co-herdr', 'label': 'leads', 'sort': [{'field': 'attention', 'order': 'desc'}],
+                self.ask('agent.view.set', {'source': 'co-herdr', 'label': 'leads',
+                         'sort': [{'field': {'token': 'first'}}, {'field': 'attention', 'order': 'desc'}],
                          'filter': {'op': 'not', 'filter': {'op': 'eq', 'field': {'token': 'role'}, 'value': 'worker'}}})
-        lines = {}
+        # Of every agent, or a coordinator that asks something would be below the leads.
+        lines = {('pane', pane): {'first': '1'} for pane in self.report.blocked}
         for topic in topics:
             lines['workspace', topic['place']] = {'stage': self.line(topic, int(now * 5))}
             if topic['pane']:
-                lines['pane', topic['pane']] = {'need': self.need(topic)}
+                need = self.need(topic)
+                lines['pane', topic['pane']] = {
+                    'need': need, 'first': '1' if topic['status'] == 'blocked' else '2' if need else None}
             lines.update({('pane', pane): {'role': 'worker'} for pane in topic['worker_panes']})
         self.sent = {place: sent for place, sent in self.sent.items() if place in lines}
         for place, tokens in lines.items():
             before, at = self.sent.get(place, (None, 0))
-            if tokens == before and now - at < self.KEEP / 3 or before is None and tokens == {'need': None}:
+            if tokens == before and now - at < self.KEEP / 3 or before is None and not any(tokens.values()):
                 continue
             error = self.tell(*place, tokens)
             if error and not error.endswith('_not_found'):  # that one was just closed
