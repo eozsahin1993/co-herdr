@@ -24,26 +24,42 @@ jobs:
     strategy:
       matrix:
         include:
-          - { machine: macos-arm64, target: aarch64-apple-darwin, runner: macos-latest }
-          - { machine: macos-x86_64, target: x86_64-apple-darwin, runner: macos-latest }
+          # One Mac for both kinds, and an Intel one, which can run what it built of its own kind. GitHub is
+          # at times out of the others, and nothing is published until all of these are built.
+          - system: macos
+            runner: macos-15-intel
+            targets: macos-x86_64=x86_64-apple-darwin macos-arm64=aarch64-apple-darwin
           # musl: one file that runs on any Linux.
-          - { machine: linux-arm64, target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
-          - { machine: linux-x86_64, target: x86_64-unknown-linux-musl, runner: ubuntu-latest }
+          - system: linux-arm64
+            runner: ubuntu-24.04-arm
+            targets: linux-arm64=aarch64-unknown-linux-musl
+          - system: linux-x86_64
+            runner: ubuntu-latest
+            targets: linux-x86_64=x86_64-unknown-linux-musl
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: 1.101.0  # pinned, so that the same sources are built the same way
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: rustup target add ${{ matrix.target }}
-      - run: dashboard/build.sh ${{ matrix.target }}
-      - name: It runs here
-        if: matrix.machine != 'macos-x86_64'  # that one is built on the other kind of Mac
-        run: dashboard/bin/coh-panes-* theme
-      - run: mkdir out && cp dashboard/bin/coh-panes-* out/coh-panes-${{ matrix.machine }}
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Build, the machine's own kind first, and run that one
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          mkdir out
+          for one in $TARGETS; do
+            rustup target add "${one#*=}"
+            dashboard/build.sh "${one#*=}"
+            cp dashboard/bin/coh-panes-* "out/coh-panes-${one%%=*}"
+          done
+          "out/coh-panes-${TARGETS%%=*}" theme
+          ls -l out
       - uses: actions/upload-artifact@v7
         with:
-          name: coh-panes-${{ matrix.machine }}
+          name: coh-panes-${{ matrix.system }}
           path: out/*
           if-no-files-found: error
 

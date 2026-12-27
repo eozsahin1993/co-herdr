@@ -1,11 +1,32 @@
 //! The loop that keeps a pane drawn, and the terminal it draws in.
 
 use crate::draw::{changes, Line};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
+use std::thread;
 
 /// The end to write to of a pipe: a byte in it has the pane drawn.
 static BELL: AtomicI32 = AtomicI32::new(-1);
 static ENDED: AtomicBool = AtomicBool::new(false);
+
+/// How long one step of the animations is, in milliseconds.
+const STEP: libc::c_int = 125;
+
+/// Where the animations are. A frame drawn without one stands still.
+#[derive(Clone, Copy, Debug)]
+pub struct Beat {
+    /// The steps so far.
+    pub step: u64,
+    /// Whether they go on: they pause while the pane is hidden.
+    pub runs: bool,
+}
+
+impl Beat {
+    /// The brighter half of each second, for what blinks.
+    pub fn bright(self) -> bool {
+        self.step % 8 < 4
+    }
+}
 
 /// Have the pane drawn now, hidden or not.
 pub fn ring() {
@@ -84,36 +105,64 @@ fn listen() -> Option<libc::c_int> {
     }
 }
 
-/// Wait for the bell, at most that many milliseconds, or -1 for as long as it takes.
-fn wait(bell: libc::c_int, most: libc::c_int) {
+/// Wait for the bell, at most that many milliseconds, or -1 for as long as it takes. Whether it rang.
+fn wait(bell: libc::c_int, most: libc::c_int) -> bool {
     let mut poll = libc::pollfd { fd: bell, events: libc::POLLIN, revents: 0 };
     let mut bytes = [0u8; 512];
     // SAFETY: one pollfd, and a read into a buffer of that size. The pipe doesn't block.
     unsafe {
-        if libc::poll(&mut poll, 1, most) > 0 {
+        let rang = libc::poll(&mut poll, 1, most) > 0;
+        if rang {
             libc::read(bell, bytes.as_mut_ptr().cast(), bytes.len());
         }
+        rang
     }
 }
 
-/// Draw frame(cols, rows) once a second until the pane closes or Ctrl-C, or while it's hidden, only
-/// when ring() says so. Nothing in it moves by itself: each change on the screen costs herdr and
-/// the terminal more than it costs this.
-pub fn live(frame: impl Fn(i64, i64) -> Vec<Line>, shown: impl Fn() -> bool) {
-    let Some(bell) = listen() else { return };
+/// Draw frame(cols, rows, beat) until the pane closes or Ctrl-C: once a second, or while it's shown
+/// and animated, at each step. While it's hidden nothing moves, and one that `rests` is drawn only
+/// when ring() says so. Each change on the screen costs herdr and the terminal more than it costs this.
+/// However it ends, the terminal is given back: if drawing panicked, that's returned.
+pub fn live(
+    frame: impl Fn(i64, i64, Option<Beat>) -> Vec<Line>,
+    animated: impl Fn() -> bool,
+    shown: impl Fn() -> bool,
+    rests: bool,
+) -> thread::Result<()> {
+    let Some(bell) = listen() else { return Ok(()) };
+    let end = catch_unwind(AssertUnwindSafe(|| draw(bell, frame, animated, shown, rests)));
+    write("\x1b[0m\x1b[?25h\x1b[?1049l");
+    end
+}
+
+fn draw(
+    bell: libc::c_int,
+    frame: impl Fn(i64, i64, Option<Beat>) -> Vec<Line>,
+    animated: impl Fn() -> bool,
+    shown: impl Fn() -> bool,
+    rests: bool,
+) {
     let mut last: Option<((i64, i64), Vec<Line>)> = None;
+    let mut step = 0;
     if write("\x1b[?1049h\x1b[?25l") {
         while !ENDED.load(Relaxed) {
             let Some((cols, rows)) = size() else { break };
-            let mut lines = frame(cols, rows);
+            let (animated, shown) = (animated(), shown());
+            let mut lines = frame(cols, rows, animated.then_some(Beat { step, runs: shown }));
             lines.truncate(rows as usize);
             let before = last.as_ref().filter(|(size, _)| *size == (cols, rows)).map(|(_, lines)| lines.as_slice());
             if !write(&changes(&lines, before, cols, rows)) {
                 break;
             }
             last = Some(((cols, rows), lines));
-            wait(bell, if shown() { 1000 } else { -1 });
+            let most = match (shown, animated) {
+                (true, true) => STEP,
+                (false, _) if rests => -1,
+                _ => 1000,
+            };
+            if !wait(bell, most) && most == STEP {
+                step += 1;
+            }
         }
     }
-    write("\x1b[0m\x1b[?25h\x1b[?1049l");
 }

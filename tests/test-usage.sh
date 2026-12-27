@@ -214,6 +214,7 @@ a_hidden_pane_rests_and_catches_up_when_it_is_shown() {
 
 without_herdrs_events_the_pane_counts_as_shown() {
   herdr_socket '{"error":{"code":"invalid_request"}}'
+  animations_are off   # or the number would still be on its way
   limits 1 '{"five_hour":{"used_percentage":55}}'
   passes live usage
   has "55%"
@@ -238,6 +239,19 @@ the_chat_gets_the_same_as_a_list() {
   lacks "%"
 }
 
+the_bars_grow_unless_animations_are_off() {
+  limits 1 '{"five_hour":{"used_percentage":80}}'
+  logs "$(trees app)/feat-x"; reply m1 0 1000 0 0
+  passes live usage
+  has " 14%"; has ○
+  (( $(redraws) > 8 )) || fail "only $(redraws) redraws"
+  animations_are off
+  passes live usage
+  has " 80%"; lacks " 14%"; lacks ○
+  (( $(redraws) <= 4 )) || fail "$(redraws) redraws"
+}
+
+check the_bars_grow_unless_animations_are_off
 check both_limits_show_with_their_age_and_reset
 check each_limit_is_one_row
 check an_absent_limit_is_said_not_shown_as_zero

@@ -73,7 +73,8 @@ update() {
   before=$(version_of "$clone")
   if [[ $follow == --main ]]; then
     [[ $branch == main ]] || git -C "$clone" checkout --quiet main || die "couldn't switch $clone to main"
-    git -C "$clone" pull --quiet --ff-only origin main || die "couldn't update main in $clone: see above"
+    # Not `git pull origin main`: that leaves the new versions' tags behind.
+    { git -C "$clone" fetch --quiet origin && git -C "$clone" merge --quiet --ff-only origin/main; } || die "couldn't update main in $clone: see above"
   else
     tag=$(latest_release) || die "couldn't ask GitHub for the latest release: are you online?"
     [[ -n $tag ]] || die "there is no release yet, so nothing was changed"

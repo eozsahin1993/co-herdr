@@ -78,7 +78,7 @@ notes() {
     elif [[ $parents == *" "* || $main_line != *"$hash"* ]]; then continue  # a part of a pull request
     elif [[ $subject =~ $squash ]]; then title=${BASH_REMATCH[1]} ref="#${BASH_REMATCH[2]}"
     else title=$subject ref=${hash:0:7}; fi  # straight to main
-    title=$(sed 's/</\\</g' <<<"$title")  # GitHub would take <name> for HTML, and leave it out
+    title=${title//</\\<}  # GitHub would take <name> for HTML, and leave it out
     kind="" breaking=""
     if [[ $title =~ $typed ]]; then
       kind=${BASH_REMATCH[1]} title=${BASH_REMATCH[4]}

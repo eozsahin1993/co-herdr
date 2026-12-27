@@ -29,6 +29,7 @@ wrong_flag_values_are_refused_by_name() {
   refuses --compact-at 99k
   refuses --compact-at auto
   refuses --compact-at 0100000
+  refuses --animations slow
   nothing_opened
 }
 
@@ -40,7 +41,18 @@ wrong_calls_print_the_usage() {
   exits 2 "$coordinator" web "$repo" extra
   exits 2 "$coordinator" web --nonsense
   exits 2 "$coordinator" init "$repo" extra
-  for flag in --review --merge --prs --permissions --workers --worker-model --compact-at; do exits 2 "$coordinator" web "$repo" "$flag"; done
+  for flag in --review --merge --prs --permissions --workers --worker-model --compact-at --animations; do exits 2 "$coordinator" web "$repo" "$flag"; done
+  nothing_opened
+}
+
+asking_for_help_prints_the_usage_and_starts_nothing() {
+  role
+  local call
+  for call in help --help -h "help $repo" "init --help" "web -h" "--no-repo help"; do
+    # shellcheck disable=SC2086  # the words of a call
+    passes "$coordinator" $call
+    has "usage: coh"
+  done
   nothing_opened
 }
 
@@ -82,9 +94,9 @@ starts_without_flags_or_settings() {
 
 every_flag_is_written_to_the_settings() {
   role
-  passes "$coordinator" web "$repo" --review none --merge me --prs stacked --permissions manual --workers 3 --worker-model auto --compact-at 150k
+  passes "$coordinator" web "$repo" --review none --merge me --prs stacked --permissions manual --workers 3 --worker-model auto --compact-at 150k --animations off
   has "permissions manual"
-  equals "$(setting Review) $(setting Merge) $(setting PRs) $(setting Permissions) $(setting Workers) $(setting "Worker model") $(setting "Compact at")" "none me stacked manual 3 auto 150k"
+  equals "$(setting Review) $(setting Merge) $(setting PRs) $(setting Permissions) $(setting Workers) $(setting "Worker model") $(setting "Compact at") $(setting Animations)" "none me stacked manual 3 auto 150k off"
 }
 
 # Only one flag given: the lines for the others must not end the script.
@@ -138,25 +150,42 @@ init_refuses_a_folder_name_without_letters() {
 session_settings() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls"; }
 # compaction <agent>: the part of it that says when to compact.
 compaction() { session_settings "$1" | jq -c '{autoCompactWindow, env}'; }
+no_size_in_herdrs_environment() { [[ ! -s $FAKE/compact-env ]] || fail "herdr was called with $(cat "$FAKE/compact-env")"; }
+compacts_at_no_set_size() { not_called autoCompactWindow; not_called COMPACT; }
 compacts_at() { echo "{\"autoCompactWindow\":$1,\"env\":{\"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS\":\"$1\"}}"; }
 
 it_compacts_at_what_the_project_says() {
   role
   passes "$coordinator" one "$repo"
-  has "compacts at 100000 tokens"
+  lacks "compacts at"
+  compacts_at_no_set_size
   passes "$coordinator" two "$repo" --compact-at 150k
+  has "compacts at 150000 tokens"
   equals "$(compaction two-coord)" "$(compacts_at 150000)"
   passes "$coordinator" three "$repo"
   equals "$(compaction three-coord)" "$(compacts_at 150000)"
   [[ ! -e $HOME/.claude/settings.json ]] || fail "it wrote the user's settings"
 }
 
-a_wrong_size_in_the_settings_file_falls_back() {
+a_wrong_size_in_the_settings_file_sets_none() {
   role
   "$root/skills/coh-settings/settings.sh" --project app set "Compact at" 50k >/dev/null
   passes "$coordinator" web "$repo"
   has "isn't a number of tokens of 100000 or more: 50k"
-  equals "$(compaction web-coord)" "$(compacts_at 100000)"
+  compacts_at_no_set_size
+}
+
+# As when coh runs in a coordinator that compacts early, or the user's shell exports these.
+a_size_in_the_callers_environment_is_not_passed_on() {
+  role; dashboard_installed
+  export CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=120000 CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000
+  passes "$coordinator" init "$repo"
+  called "worktree create "; called "agent start app-coord "; called "agent start app-general "
+  compacts_at_no_set_size
+  no_size_in_herdrs_environment
+  passes "$coordinator" web "$repo" --compact-at 150k
+  equals "$(compaction web-coord)" "$(compacts_at 150000)"
+  no_size_in_herdrs_environment
 }
 
 only_the_coordinator_compacts_early() {
@@ -175,7 +204,7 @@ only_the_coordinator_compacts_early() {
   called "agent start fix-x-tests "
   not_called autoCompactWindow
   not_called COMPACT
-  [[ ! -s $FAKE/compact-env ]] || fail "herdr was called with $(cat "$FAKE/compact-env")"
+  no_size_in_herdrs_environment
 }
 
 dashboard_installed() { ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"; }
@@ -273,7 +302,6 @@ without_the_dashboard_installed_it_says_so_and_starts() {
   passes "$coordinator" web "$repo"
   has "run co-herdr's install.sh again"
   not_called "pane split"
-  equals "$(compaction web-coord)" "$(compacts_at 100000)"
 }
 
 the_coordinator_gets_the_status_line_and_general_does_not() {
@@ -317,6 +345,7 @@ init_in_a_worktree_takes_the_repos_name() {
 
 check wrong_flag_values_are_refused_by_name
 check wrong_calls_print_the_usage
+check asking_for_help_prints_the_usage_and_starts_nothing
 check general_goes_only_with_init
 check wrong_names_and_places_are_refused
 check a_missing_role_is_refused
@@ -334,7 +363,8 @@ check a_tab_that_cant_be_named_stops_nothing
 check the_dashboard_opens_before_the_first_prompt
 check layout_takes_a_panes_name_and_needs_the_dashboard
 check it_compacts_at_what_the_project_says
-check a_wrong_size_in_the_settings_file_falls_back
+check a_wrong_size_in_the_settings_file_sets_none
+check a_size_in_the_callers_environment_is_not_passed_on
 check only_the_coordinator_compacts_early
 check init_opens_one_dashboard_and_none_for_general
 check without_a_repository_the_dashboard_knows_it

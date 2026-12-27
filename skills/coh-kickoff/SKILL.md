@@ -15,8 +15,8 @@ Steps 1 to 3 are for a coordinator. A lead needs only "Workers", at the end.
 ## 1. Name the work
 
 Name it after its conventional-commit type: the branch is `<type>/<slug>`
-(`fix/login-timeout`, `test/token-refresh`), and the lead's name and
-folder are `<type>-<slug>`. Its workspace is just `<slug>`. Keep the slug to about 15
+(`fix/login-timeout`, `test/token-refresh`), and the lead's name,
+folder and workspace are `<type>-<slug>`. Keep the slug to about 15
 characters: herdr's sidebar is narrow, and its names stop at 32.
 
 ## 2. Start the lead
