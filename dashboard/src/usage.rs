@@ -277,8 +277,10 @@ fn token_lines(totals: Option<&[Total]>, cols: i64, room: i64, p: &Palette, beat
     let most = show.iter().map(|total| total.again + total.new).fold(0.0, f64::max);
     let columns = |count: f64| count / if most == 0.0 { 1.0 } else { most } * width as f64;
     for Total { topic, again, new, last } in &show {
-        let long = columns(bars.ease(format!("again {topic}"), *again, beat));
-        let both = long + columns(bars.ease(format!("new {topic}"), *new, beat));
+        // On its way down, as after midnight, a bar can be longer than today's longest: it ends at the edge.
+        let edge = width as f64;
+        let long = columns(bars.ease(format!("again {topic}"), *again, beat)).min(edge);
+        let both = (long + columns(bars.ease(format!("new {topic}"), *new, beat))).min(edge);
         let cells = long as i64;
         let eighths = ((both * 8.0).round_ties_even() as i64 - cells * 8).max(0);
         let (full, part) = (eighths / 8, (eighths % 8) as usize);
@@ -344,4 +346,25 @@ pub fn bar() -> String {
         })
     };
     Limits::load().windows.iter().filter_map(show).collect::<Vec<_>>().join("   ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::draw::{paint_plain, OWN};
+
+    // After midnight the counts start again, and the bars are still on their way down from yesterday's.
+    #[test]
+    fn a_bar_that_shrinks_never_hides_its_number() {
+        let (beat, mut bars) = (Some(Beat { step: 0, runs: true }), Bars::default());
+        let day = |again, new| [Total { topic: "x".to_owned(), again, new, last: now() }];
+        for _ in 0..60 {
+            token_lines(Some(&day(4e6, 1e6)), 80, 5, &OWN, beat, &mut bars);
+        }
+        for _ in 0..60 {
+            let row = &token_lines(Some(&day(2e3, 1e3)), 80, 5, &OWN, beat, &mut bars)[2];
+            let row = paint_plain(row, 80);
+            assert!(row.ends_with(" 3k"), "{row}");
+        }
+    }
 }

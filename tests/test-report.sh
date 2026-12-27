@@ -286,9 +286,12 @@ an_open_pane_follows_the_setting() {
   animations_are off
   live report "$T/done" >"$T/screen" & local screen=$!
   sleep 3; animations_are on
+  sleep 7; animations_are off
   sleep 7; touch "$T/done"; wait "$screen"
   out=$(cat "$T/screen")
-  in_order ▸ ⠹
+  in_order ▸ ⠹ ▸
+  out=${out##*▸}   # from then on it stands still
+  lacks ⠋; lacks ⠹; lacks ⠴
 }
 
 a_hidden_report_stands_still_and_is_up_to_date() {
