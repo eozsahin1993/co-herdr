@@ -162,15 +162,15 @@ a_hidden_report_stays_up_to_date() {
   topic w1 feat/a working
   touch "$FAKE/hidden"; : >"$FAKE/calls"
   live report "$T/done" >"$T/screen" & local screen=$!
-  sleep 4; lacks_need
+  sleep 4
+  [[ $(sent w1:p1) != *'"need":"'* ]] || fail "$(cat "$FAKE/told")"
   jq -c '.agent_status = "blocked"' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"
   "$root/skills/coh-settings/settings.sh" --project app set Merge me >/dev/null
   sleep 7; touch "$T/done"; wait "$screen"
-  sent w1:p1 | grep -q '"need":"waits on you"' || fail "$(cat "$FAKE/told")"
+  [[ $(sent w1:p1) == *'"need":"waits on you"'* ]] || fail "$(cat "$FAKE/told")"
   out=$(cat "$T/screen"); has "waits for your answer"
   not_called "herdr "   # all of it over the socket
 }
-lacks_need() { ! sent w1:p1 | grep -q '"need":"' || fail "$(cat "$FAKE/told")"; }
 
 github_out_of_reach_is_not_shown_as_a_stage() {
   herdr_socket
