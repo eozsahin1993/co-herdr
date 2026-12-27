@@ -8,7 +8,7 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage_text="usage: coh help  |  coh init [dir] [--no-general] [settings...]  |  coh report|usage [--no-repo] [--once]  |  coh layout [report|usage]  |  coh resume [name] [--fresh]  |  coh sidebar [--write]  |  coh bar  |  coh [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>] [--animations on|off]"
+usage_text="usage: coh help  |  coh init [dir] [--no-general] [settings...]  |  coh report|usage [--no-repo] [--once]  |  coh layout [report|usage]  |  coh resume [name] [--fresh]  |  coh sidebar [--write]  |  coh bar  |  coh update [--release|--main]  |  coh --version  |  coh [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>] [--animations on|off]"
 usage() { echo "$usage_text" >&2; exit 2; }
 help() { echo "$usage_text"; exit 0; }
 die() { echo "coh: $*" >&2; exit 1; }
@@ -133,6 +133,16 @@ if [[ ${1:-} == sidebar ]]; then
   sidebar="$dashboard/sidebar.sh"
   [[ -x $sidebar ]] || die "the dashboard isn't installed: in a terminal, run co-herdr's install.sh again"
   exec "$sidebar" "${@:2}"
+fi
+# `coh --version` says which version this is, and `coh update` gets the latest: see bin/version.sh.
+if [[ ${1:-} == --version || ${1:-} == update ]]; then
+  # shellcheck source=bin/version.sh
+  source "$(dirname "$self")/version.sh"
+  clone=$(cd -P "$(dirname "$self")/.." && pwd)
+  if [[ $1 == update ]]; then update "$clone" "${@:2}"; exit; fi
+  [[ $# -eq 1 ]] || usage
+  version_of "$clone"
+  exit
 fi
 init=false
 if [[ ${1:-} == init ]]; then init=true; shift; fi

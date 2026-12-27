@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# release/release.sh: which tags may become a release, and its notes. gh is a fake, so nothing is published.
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+release="$root/release/release.sh"
+
+# released <tag> [draft|prerelease]
+released() {
+  jq -nc --arg tag "$1" --arg kind "${2:-}" \
+    '{tagName: $tag, isDraft: ($kind == "draft"), isPrerelease: ($kind == "prerelease")}' >>"$FAKE/releases"
+}
+# merge <number> <title>: a pull request merged into main, as GitHub's merge button does.
+merge() {
+  git switch -q -c "topic-$1"
+  git commit -q --allow-empty -m "wip: a step of $1"
+  git switch -q main
+  git merge -q --no-ff -m "Merge pull request #$1 from someone/feat/topic-$1" -m "$2" "topic-$1"
+}
+direct() { git commit -q --allow-empty -m "$1"; }
+push() { git push -q origin main; }
+
+only_a_version_is_taken() {
+  local tag
+  for tag in v1 v1.2 0.1.0 v0.1.0-rc.1 v01.0.0 v1.2.3.4 vnext "v1.2.3 " panes-abc; do
+    git tag "$tag" 2>/dev/null
+    exits 1 "$release" check "$tag"; has "isn't a version"
+  done
+  git tag v0.1.0
+  passes "$release" check v0.1.0; has "after no release yet"
+  exits 1 "$release" check v0.2.0; has "there is no tag v0.2.0"
+}
+
+only_a_commit_of_main_is_taken() {
+  git switch -q -c feat/other; direct "feat: not merged"; git tag v0.1.0
+  exits 1 "$release" check v0.1.0; has "isn't on main"
+  # Not one from inside a merged branch either.
+  git switch -q main; merge 1 "feat: one"; push
+  git tag v0.1.1 topic-1; exits 1 "$release" check v0.1.1; has "isn't on main"
+  # An annotated tag, on a commit that main has moved on from.
+  git tag -a -m "a version" v0.1.2; direct "fix: later"; push
+  passes "$release" check v0.1.2
+}
+
+only_a_higher_version_is_taken() {
+  released v0.9.0; released v0.10.0; released v0.2.0
+  released v3.0.0 draft; released v3.0.0-rc.1 prerelease; released panes-0123456789ab prerelease
+  local tag
+  for tag in v0.9.1 v0.10.0 v0.10.1 v1.0.0; do git tag "$tag"; done
+  exits 1 "$release" check v0.9.1; has "higher than the last release, v0.10.0"
+  exits 1 "$release" check v0.10.0; has "released already"
+  passes "$release" check v0.10.1
+  passes "$release" check v1.0.0
+  touch "$FAKE/gh-down"
+  exits 1 "$release" check v1.0.0; has "couldn't ask GitHub"
+  exits 1 "$release" notes v1.0.0
+}
+
+notes_are_grouped_with_their_pull_requests() {
+  merge 1 "feat: before"; git tag v0.1.0; released v0.1.0
+  merge 2 "feat: the first new thing"
+  merge 3 "fix(panes): start-lead.sh finds <name>"
+  merge 4 "docs: a better README"
+  merge 5 "No type at all"
+  merge 6 "feat!: a new name"
+  direct "fix: squashed (#7)"
+  direct "feat: straight to main"; local hash; hash=$(git rev-parse --short=7 HEAD)
+  git tag v0.2.0  # its checks failed: no release, so what it has is still new
+  merge 8 ""
+  passes "$release" notes v0.3.0
+  equals "${out%%## Get it*}" "## Added
+
+- Straight to main ($hash)
+- **Breaking:** A new name (#6)
+- The first new thing (#2)
+
+## Fixed
+
+- Squashed (#7)
+- start-lead.sh finds \\<name> (#3)
+
+## Other
+
+- feat/topic-8 (#8)
+- No type at all (#5)
+- A better README (#4)
+
+"
+  has "/compare/v0.1.0...v0.3.0"
+  has "releases/tag/panes-$program_key"
+  lacks "The first version"
+}
+
+# Nobody is notified by a name in a title, and code stays as it was written.
+# shellcheck disable=SC2016  # the backticks are the titles' own
+names_in_a_title_are_harmless() {
+  merge 1 'feat: thanks @someone and @org/team'
+  merge 2 'fix: `@types/node` and `<name>`, by @someone for <name>'
+  merge 3 'docs: one ` and @someone'
+  merge 4 'docs: ` @someone ``'
+  merge 5 'docs: \`@someone\`'
+  direct 'feat: @someone, straight to main'
+  passes "$release" notes v0.1.0
+  has '- Thanks @&#8203;someone and @&#8203;org/team (#1)'
+  has '- `@types/node` and `<name>`, by @&#8203;someone for \<name> (#2)'
+  has '- One ` and @&#8203;someone (#3)'
+  has '- ` @&#8203;someone `` (#4)'
+  has '- \`@&#8203;someone\` (#5)'
+  has '- @&#8203;someone, straight to main ('
+}
+
+the_first_release_covers_everything() {
+  merge 1 "feat!: one"; merge 2 "fix: two"
+  passes "$release" notes v0.1.0
+  has "The first version of co-herdr."
+  has "- One (#1)"; lacks "Breaking"; has "- Two (#2)"
+  has "/commits/v0.1.0"
+}
+
+nothing_new_is_no_release() {
+  git tag v0.1.0; released v0.1.0
+  exits 1 "$release" notes v0.1.1; has "nothing was merged since v0.1.0"
+}
+
+publishing_creates_the_release() {
+  merge 1 "feat: one"; push; git tag v0.1.0
+  git rev-parse HEAD >"$FAKE/remote-commit"
+  # Not without the panes' program.
+  COH_PANES_TRIES=1 exits 1 "$release" publish v0.1.0; has "panes-$program_key, isn't published"
+  released "panes-$program_key" prerelease
+  passes "$release" publish v0.1.0
+  called "gh release create v0.1.0 --verify-tag --latest --title co-herdr 0.1.0"
+  grep -qx -- "- One (#1)" "$FAKE/created" || fail "the notes aren't in it: $(cat "$FAKE/created")"
+}
+
+a_tag_that_moved_is_not_published() {
+  merge 1 "feat: one"; push; git tag v0.1.0
+  released "panes-$program_key" prerelease
+  echo 0000 >"$FAKE/remote-commit"
+  exits 1 "$release" publish v0.1.0; has "was moved"
+  direct "feat: two"; push
+  exits 1 "$release" publish v0.1.0; has "isn't what is checked out"
+  not_called "gh release create"
+}
+
+check only_a_version_is_taken
+check only_a_commit_of_main_is_taken
+check only_a_higher_version_is_taken
+check notes_are_grouped_with_their_pull_requests
+check names_in_a_title_are_harmless
+check the_first_release_covers_everything
+check nothing_new_is_no_release
+check publishing_creates_the_release
+check a_tag_that_moved_is_not_published
+finish

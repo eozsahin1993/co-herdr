@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:  # release.yml runs these on a version's commit first
 
 permissions:
   contents: read

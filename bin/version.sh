@@ -1,0 +1,91 @@
+# shellcheck shell=bash
+# Sourced by bin/coh and install.sh: which version of co-herdr a clone is at, and moving it to
+# another one. A clone follows one of two things, and which one shows in what it has checked out:
+#   the releases   a version's tag, such as v0.1.0, with no branch
+#   main           the branch main, for work on co-herdr itself
+releases_url="https://github.com/eozsahin1993/co-herdr/releases"
+version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+
+# is_clone <folder>: a git clone of its own, not a plain copy that sits in some other repo.
+is_clone() {
+  local top
+  top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) && [[ $top -ef $1 ]]
+}
+# branch_of <clone>: empty without one, as on a release.
+branch_of() { git -C "$1" symbolic-ref --quiet --short HEAD || true; }
+# version_tag <clone>: the version that is checked out, exactly. Empty if it's none.
+version_tag() {
+  git -C "$1" tag --points-at HEAD --sort=-version:refname | grep -E "$version_pattern" | head -n 1 || true
+}
+has_changes() { [[ -n $(git --no-optional-locks -C "$1" status --porcelain --untracked-files=no) ]]; }
+
+# version_of <clone>: what `coh --version` says of it.
+version_of() {
+  local tag commit branch since text
+  if ! is_clone "$1"; then echo "co-herdr, version unknown: $1 isn't a git clone"; return; fi
+  tag=$(version_tag "$1")
+  if [[ -n $tag ]]; then text="co-herdr ${tag#v}"
+  else
+    commit=$(git -C "$1" rev-parse --short HEAD)
+    branch=$(branch_of "$1")
+    tag=$(git -C "$1" describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' 2>/dev/null || true)
+    if [[ -n $tag ]]; then
+      since=$(git -C "$1" rev-list --count "$tag..HEAD")
+      text="co-herdr ${tag#v} and $since commit$([[ $since == 1 ]] || echo s) since"
+    else text="co-herdr, no release yet"; fi
+    text+=" ($commit${branch:+ on $branch})"
+  fi
+  if has_changes "$1"; then text+=", with changes of your own"; fi
+  echo "$text"
+}
+
+# latest_release: the tag of the latest one, or nothing if there is none. Fails if GitHub can't be
+# asked. Not from the tags: one whose checks failed has no release. GitHub leaves out prereleases
+# here, so the panes' programs (panes-<key>) never count.
+latest_release() {
+  local url tag
+  url=$(curl -fsSIL --retry 2 --connect-timeout 10 --max-time 30 -o /dev/null -w '%{url_effective}' "$releases_url/latest" 2>/dev/null) || return 1
+  tag=${url##*/tag/}
+  [[ ! $tag =~ $version_pattern ]] || echo "$tag"
+}
+
+# to_release <clone> <tag>: check that release out.
+to_release() {
+  # Forced: that tag is what GitHub released, whatever this clone has under the name.
+  git -C "$1" fetch --quiet --force origin "refs/tags/$2:refs/tags/$2" \
+    && git -C "$1" -c advice.detachedHead=false checkout --quiet --detach "refs/tags/$2"
+}
+
+# update <clone> [--release|--main]: `coh update`. Needs die() and usage().
+update() {
+  local clone=$1 follow=${2:-} branch before tag
+  [[ $# -le 2 && ( -z $follow || $follow == --release || $follow == --main ) ]] || usage
+  is_clone "$clone" || die "$clone isn't a git clone, so it can't be updated: install co-herdr again, with git clone"
+  branch=$(branch_of "$clone")
+  if [[ -z $follow ]]; then
+    if [[ $branch == main ]]; then follow=--main
+    elif [[ -z $branch && -n $(version_tag "$clone") ]]; then follow=--release
+    else die "$clone is on ${branch:-a commit that is no release}, so nothing was changed. To follow the releases: coh update --release. To follow main: coh update --main"; fi
+  fi
+  ! has_changes "$clone" || die "$clone has changes of your own, so nothing was changed. Commit them or undo them first: git -C $clone status"
+  [[ -n $branch || -n $(git -C "$clone" for-each-ref --count=1 --contains HEAD) ]] \
+    || die "$clone has commits that are on no branch, so nothing was changed. Give them one first: git -C $clone branch <name>"
+  before=$(version_of "$clone")
+  if [[ $follow == --main ]]; then
+    [[ $branch == main ]] || git -C "$clone" checkout --quiet main || die "couldn't switch $clone to main"
+    # Not `git pull origin main`: that leaves the new versions' tags behind.
+    { git -C "$clone" fetch --quiet origin && git -C "$clone" merge --quiet --ff-only origin/main; } || die "couldn't update main in $clone: see above"
+  else
+    tag=$(latest_release) || die "couldn't ask GitHub for the latest release: are you online?"
+    [[ -n $tag ]] || die "there is no release yet, so nothing was changed"
+    to_release "$clone" "$tag" || die "couldn't switch $clone to $tag: see above"
+  fi
+  # What is already right isn't worth a line. Of the new version, as the links may have changed.
+  # --main: without it, a first install would go to the latest release.
+  if [[ $follow == --main ]]; then "$clone/install.sh" --main; else "$clone/install.sh"; fi | sed '/^ok  /d'
+  if [[ $(version_of "$clone") == "$before" ]]; then echo "up to date: $before"
+  else
+    echo "updated to $(version_of "$clone"), from: $before"
+    [[ $follow == --main ]] || echo "what's new: $releases_url/tag/$tag"
+  fi
+}
