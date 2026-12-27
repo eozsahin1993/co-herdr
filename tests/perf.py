@@ -49,10 +49,10 @@ LIMITS = {
     'report hidden': REPORT,
     'usage': {'quiet redraws': 0, 'quiet bytes': 0, 'start redraws': 6, 'start bytes': 40_000,
               'update redraws': 5, 'update bytes': 10_000,
-              'first round': 5, 'round': 0, 'rounds': 2, 'gh': 0, 'requests': 12},
+              'commands': 5, 'gh': 0, 'requests': 12},
     'usage hidden': {'start redraws': 6, 'start bytes': 40_000, 'hidden redraws': 0, 'hidden bytes': 0,
                      'back redraws': 3, 'back bytes': 10_000,
-                     'first round': 5, 'round': 0, 'rounds': 2, 'gh': 0, 'requests': 12},
+                     'commands': 5, 'gh': 0, 'requests': 12},
 }
 ROWS_OF = (
     ('quiet redraws', 'Redraws while nothing changes'),
@@ -68,6 +68,7 @@ ROWS_OF = (
     ('first round', 'Commands in the first round'),
     ('round', 'Commands in one round after that, at most'),
     ('rounds', f'Rounds of commands in {END} s'),
+    ('commands', f'Commands in {END} s'),
     ('gh', f'Calls of gh in {END} s'),
     ('hidden redraws', 'Redraws in 78 s hidden'),
     ('hidden bytes', 'Bytes written in 78 s hidden'),
@@ -245,14 +246,14 @@ def run(mode, result, scratch, change, show, command):
         rounds[-1].append((at, call))
     later = [r for r in rounds if r[0][0] >= PARTS[mode][0][2]]
     biggest = max(later, key=len, default=[])
-    found.update({'first round': len(rounds[0]) if rounds else 0, 'round': len(biggest), 'rounds': len(rounds), 'gh': sum(c.startswith('gh ') for _, c in calls),
+    found.update({'commands': len(calls), 'first round': len(rounds[0]) if rounds else 0, 'round': len(biggest), 'rounds': len(rounds), 'gh': sum(c.startswith('gh ') for _, c in calls),
                   'requests': len(herdr.times)})
-    kinds = collections.Counter(' '.join(re.sub(r' -C \S+', '', call).split()[:2])
-                                for _, call in biggest)
+    def kinds(some):
+        return collections.Counter(' '.join(re.sub(r' -C \S+', '', call).split()[:2]) for _, call in some).most_common()
     scale = 1 if sys.platform == 'darwin' else 1024
     with open(result, 'w', encoding='utf-8') as f:
         json.dump({'found': {key: found[key] for key, _ in ROWS_OF}, 'first': first and ' '.join(first.split())[:200],
-                   'kinds': kinds.most_common(), 'cpu': cpu, 'cpu all': usage.ru_utime + usage.ru_stime,
+                   'kinds': {'round': kinds(biggest), 'commands': kinds(calls)}, 'cpu': cpu, 'cpu all': usage.ru_utime + usage.ru_stime,
                    'memory': memory or usage.ru_maxrss * scale}, f)
 
 
@@ -277,8 +278,8 @@ def judge(folder):
                 more = ''
                 if key in ('quiet redraws', 'hidden redraws'):
                     more = f'. The first, {this["first"]}'
-                elif key == 'round':
-                    more = ': ' + ', '.join(f'{n}x {kind}' for kind, n in this['kinds'])
+                elif key in this['kinds']:
+                    more = ': ' + ', '.join(f'{n}x {kind}' for kind, n in this['kinds'][key])
                 over.append(f'coh {pane}: {name[0].lower() + name[1:]}: {value:,}, the limit is {limit:,}{more}')
         for key, name, form in (('cpu', 'CPU time of the pane itself', lambda v: f'{v:.2f} s'),
                                 ('cpu all', 'CPU time with its commands', lambda v: f'{v:.2f} s'),
