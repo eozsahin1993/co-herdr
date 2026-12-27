@@ -1,9 +1,9 @@
 ---
 name: coh
-description: "Start this project's coordinator, or bring it back, from any Claude session in herdr. With report, usage or terminal: that pane of its dashboard. With settings: the project's settings. With kickoff and a topic: a lead for it. Only the user starts it, by typing /coh."
-argument-hint: "[report | usage | terminal | settings | kickoff <topic>]"
+description: "Start this project's coordinator, or bring it back, from any Claude session in herdr. With report or usage: that pane of its dashboard. With settings: the project's settings. With kickoff and a topic: a lead for it. Only the user starts it, by typing /coh."
+argument-hint: "[report | usage | settings | kickoff <topic>]"
 disable-model-invocation: true
-allowed-tools: Bash("${CLAUDE_SKILL_DIR}/start.sh"), Bash("${CLAUDE_SKILL_DIR}/start.sh" report), Bash("${CLAUDE_SKILL_DIR}/start.sh" usage), Bash("${CLAUDE_SKILL_DIR}/start.sh" terminal), Skill(coh-settings), Skill(coh-settings *), Skill(coh-kickoff), Skill(coh-kickoff *)
+allowed-tools: Bash("${CLAUDE_SKILL_DIR}/start.sh"), Bash("${CLAUDE_SKILL_DIR}/start.sh" report), Bash("${CLAUDE_SKILL_DIR}/start.sh" usage), Skill(coh-settings), Skill(coh-settings *), Skill(coh-kickoff), Skill(coh-kickoff *)
 ---
 
 # Coordinator
@@ -11,26 +11,26 @@ allowed-tools: Bash("${CLAUDE_SKILL_DIR}/start.sh"), Bash("${CLAUDE_SKILL_DIR}/s
 What the user typed after `/coh`: "$ARGUMENTS"
 
 - **Nothing:** follow "Start it".
-- **`report`, `usage` or `terminal`:** follow "Show a pane".
+- **`report` or `usage`:** follow "Show a pane".
 - **`settings`, alone or with a change to make:** use the coh-settings skill, with what came after
   `settings`.
 - **`kickoff` and a topic:** use the coh-kickoff skill, with what came after `kickoff` as the topic, in
   the user's words. Without a topic, ask for it first.
 - **Anything else:** run nothing. Say that in Claude they can type `/coh` to start the
-  coordinator, or `/coh report`, `/coh usage`, `/coh terminal`, `/coh settings` or
+  coordinator, or `/coh report`, `/coh usage`, `/coh settings` or
   `/coh kickoff <topic>`.
 
 ## Show a pane
 
 ```bash
-"${CLAUDE_SKILL_DIR}/start.sh" report      # or usage, or terminal
+"${CLAUDE_SKILL_DIR}/start.sh" report      # or usage
 ```
 
 It opens that pane of the coordinator's dashboard again if it was closed, and prints what
 the pane shows as a list. Post that list as it is, without the `layout:` lines and without
 reading anything else up: the user may be on the phone, where panes can't be seen. Add one
 line only if a `layout:` line says that a pane was opened, or why it wasn't. No push
-notification. `terminal` has no list: just say what happened.
+notification.
 
 ## Start it
 
