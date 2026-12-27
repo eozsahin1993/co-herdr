@@ -38,6 +38,11 @@ topics() {
   local i n status log fields checks logs=()
   "$code/skills/coh-settings/settings.sh" --project app set Merge me >/dev/null
   "$code/skills/coh-settings/settings.sh" --project app set Animations "$animations" >/dev/null
+  # With the agents list of `coh sidebar` in herdr's config, as the report sends what that shows. Not
+  # with its bar, which would take the limits out of the usage pane.
+  mkdir -p "$HOME/.config/herdr"
+  "$code/dashboard/sidebar.sh" | awk '/^\[/ { agents = /^\[ui\.sidebar\.agents\]/ } agents' >"$HOME/.config/herdr/config.toml"
+  grep -q '^rows' "$HOME/.config/herdr/config.toml" || fail "no agents list from coh sidebar"
   for i in {1..20}; do
     n=$(printf 'topic-%02d' "$i"); path="$HOME/.herdr/worktrees/app/feat-$n"
     case $i in [1-8]) status=working ;; 9|10) status=blocked ;; 1[1-5]) status="done" ;; *) status=idle ;; esac

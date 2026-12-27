@@ -138,18 +138,21 @@ Optional: a calmer sidebar and bar in herdr, to go with the dashboard. It's only
 and windows work as always.
 
 ```
- agents           need you         🟢 5h ▰▰▰▰▱▱▱▱▱▱ 37% · 2h 29m left
+ agents             active         🟢 5h ▰▰▰▰▱▱▱▱▱▱ 37% · 2h 29m left
  ● fix-login-timeout
    asks you a question
- ● feat-export-csv
-   worker waits on you
+
  ○ fix-token-refresh
    #42 for your review
+
+ ● feat-export-csv
+   working · 12m
 ```
 
 - **Machines**: only names, in a narrow sidebar.
-- **Agents**: only what waits on you, and on a second line for what. A worker that waits shows as its lead. Everything
-  else is under Machines. Only an agent on another machine has the machine's name.
+- **Agents**: what waits on you, and on a second line for what. A worker that waits shows as its lead. Below that, the
+  leads that work, with for how long, by the minute. Everything else is only under Machines. Only an agent on another
+  machine has the machine's name.
 - **The bar**: both plan limits at the right of the tabs, with the time that's left. The dot turns yellow at 60% and red
   at 85%.
 - **The panes** have their names in their frames.
@@ -161,11 +164,12 @@ coh sidebar --write    # adds them, and keeps a backup of the config
 
 A config with `[ui]`, sidebar or `[theme.custom]` settings of its own is left alone, and you get the lines to add by hand.
 With several machines, run it on each. Red and yellow are written as your theme has them now: after you change the theme,
-change them there too.
+change them there too. A config with the lines of an earlier co-herdr only gets what's new in them: run
+`coh sidebar --write` again after an update.
 
-What waits on you comes from the report. While it runs, it sets the filter of herdr's agents list, called `need you`,
-again every minute, in place of any other you choose there. About 15 seconds after it stops, the second lines go away,
-and the list only has the agents that herdr itself sees waiting. With several coordinators in a repo, one report sends
+All this comes from the report. While it runs, it sets the filter of herdr's agents list, called `active`, again every
+minute, in place of any other you choose there. About 15 seconds after it stops, the second lines and the leads that
+work go away, and the list only has the agents that herdr itself sees waiting. With several coordinators in a repo, one report sends
 for all, and another takes over when it stops. If you had the stages of an earlier co-herdr in the sidebar, they still
 work with their old lines.
 
