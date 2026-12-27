@@ -1,0 +1,176 @@
+# The dashboard
+
+Every new coordinator opens with two panes beside it:
+
+```
+┌───────────────────────────┬──────────────────┐
+│                           │ report           │
+│                           │                  │
+│ Claude, the coordinator   │                  │
+│                           │                  │
+│                           ├──────────────────┤
+│                           │ usage            │
+└───────────────────────────┴──────────────────┘
+```
+
+They are plain programs that run on your computer, so they cost no tokens.
+
+## The report
+
+```
+website 3 open · 1 recently merged   1 needs you
+
+                                    work    PR      CI      review  merged
+▌ ! fix-login-timeout  needs you    ◉───────○───────○───────○───────○  4m
+▌   asks: Keep people signed in for 30 days?
+▌ ✓ fix-token-refresh  your review  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  1h 35m  #42
+▌   Refresh the token before it runs out
+▌ ▸ feat-export-csv    working      ◉━━━━━━━○───────○───────○───────○  12m  +2
+▌   CSV export of the orders
+
+merged
+  ✓ #41  fix: keep the session after a restart
+```
+
+One row per topic: its status, how far it is, the time in that status since the report first saw it, its pull request,
+and `+2` for two workers. Under it, if there's room, is the title Claude gave the session, or what it asks you. A worker
+that waits for an answer shows on its lead's row.
+
+What waits on you comes first: blocked topics in red, then a yellow `your review` for pull requests that wait on your
+own review. With `Merge: you` that's every one, else only those on
+branches you said you'd review, which have `git config branch.<branch>.coordReview you`. The last ten merged pull requests
+are below, as far as there's room. Topics that don't fit are counted in a last line.
+
+It asks herdr every 5 seconds and GitHub every 2 minutes, also while its tab is hidden.
+
+## The usage
+
+```
+Claude limits updated 2m ago
+
+ 5 hours ███████████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  37%  resets in 2h 29m
+
+ week    ███████████████████▒▒▒▒▒▒▒▒▒▒▒  64%  resets in 2d 7h
+
+tokens today
+
+● export-csv          ██████████████████████████████   5.7M
+  login-timeout       ████████████                     2.3M
+
+  ██ chat re-read (cheap)   █ new and written   ● active
+```
+
+How much of your plan's limits is used, and the tokens each topic used today, its workers' included. If the limits are in
+[herdr's own bar](#the-look-of-herdr-itself), they aren't here.
+
+The tokens are counted from Claude Code's logs on this computer, and only the counts are taken from those. Claude Code
+gives the plan limits only to a status line, and only on a Claude subscription. So coordinators, leads and workers start
+with a small one that saves the numbers. It's passed with `claude --settings`: your settings files aren't changed, and a
+status line of your own still shows.
+
+It reads both once a minute while its tab is shown, and again within seconds when you open it. A tab that only a second
+screen shows counts as hidden, as herdr has one focus for all screens: there it's every 10 minutes.
+
+## Colors and animations
+
+The colors are those of your herdr theme, and follow it when you change it. With herdr's theme `terminal`, the panes use
+colors of their own. With one that switches between light and dark by itself, they use the dark one's.
+
+A working topic has a spinner, light runs along the stage it's on, and what waits on you blinks. Only the drawing moves:
+nothing is read more often for it, and it stops while the tab is hidden. To have them stand still, set
+`Animations: off`, or tell the coordinator. Open panes follow within seconds.
+
+## In any terminal
+
+```bash
+coh report
+coh usage --once     # print it once
+```
+
+They work in any folder of the project, and in its coordinator's workspace. For a project without a repository, the
+report lists the agents beside the coordinator, so it only works there.
+
+## On the phone
+
+You can't see panes there. So type `/coh report` in the coordinator's session, or ask "what did I miss?". You get the
+same as a list, and the pane opens again if it was closed:
+
+```
+**website** · 3 open · 1 needs you
+
+- **fix-login-timeout**: needs you for 4m · no pull request yet
+- **fix-token-refresh**: your review for 1h 35m · #42 CI passed
+- **feat-export-csv**: working for 12m · no pull request yet · +2 workers
+
+**Merged**
+- #41 fix: keep the session after a restart
+
+**For you, after a merge**
+- in a terminal, git pull in ~/code/website and run make setup (#41)
+
+**Next up**
+- Dark mode: wait for the new icons?
+```
+
+The last two come from "Next up" in the [settings file](settings.md), where the coordinator keeps them. `/coh usage`
+does the same for the limits and tokens. In another Claude session, such as a lead's, no pane opens and you get just the
+list.
+
+## If a pane is missing
+
+If you closed a pane, herdr's server restarted, or your coordinator is older than the dashboard, run this in a terminal
+in the coordinator's workspace. The coordinator also does it itself, each time it starts and after its chat is summarized:
+
+```bash
+coh layout           # the report and the usage
+coh layout report    # only that one
+```
+
+It opens the panes that are missing, and starts the report and the usage again where they fell back to a shell. It goes
+by the panes' names, so keep those. Panes of your own, and any pane that runs something else, stay as they are. If you
+moved things so that a missing pane has no clear place, it says so and opens none.
+
+For a shell in the coordinator's folder, split a pane with herdr's own keys.
+
+## The look of herdr itself
+
+Optional: a calmer sidebar and bar in herdr, to go with the dashboard. It's only herdr's own settings, so its keys, tabs
+and windows work as always.
+
+```
+ agents           need you         🟢 5h ▰▰▰▰▱▱▱▱▱▱ 37% · 2h 29m left
+ ● fix-login-timeout
+   asks you a question
+ ● feat-export-csv
+   worker waits on you
+ ○ fix-token-refresh
+   #42 for your review
+```
+
+- **Machines**: only names, in a narrow sidebar.
+- **Agents**: only what waits on you, and on a second line for what. A worker that waits shows as its lead. Everything
+  else is under Machines. Only an agent on another machine has the machine's name.
+- **The bar**: both plan limits at the right of the tabs, with the time that's left. The dot turns yellow at 60% and red
+  at 85%.
+- **The panes** have their names in their frames.
+
+```bash
+coh sidebar            # shows the lines herdr's config needs, and changes nothing
+coh sidebar --write    # adds them, and keeps a backup of the config
+```
+
+A config with `[ui]`, sidebar or `[theme.custom]` settings of its own is left alone, and you get the lines to add by hand.
+With several machines, run it on each. Red and yellow are written as your theme has them now: after you change the theme,
+change them there too.
+
+What waits on you comes from the report. While it runs, it sets the filter of herdr's agents list, called `need you`,
+again every minute, in place of any other you choose there. About 15 seconds after it stops, the second lines go away,
+and the list only has the agents that herdr itself sees waiting. With several coordinators in a repo, one report sends
+for all, and another takes over when it stops. If you had the stages of an earlier co-herdr in the sidebar, they still
+work with their old lines.
+
+## The order in herdr's sidebar
+
+Each project's group reads general, coordinator, then the topics. `coh <name>`, `coh init`, `coh resume` and each new
+topic put it back in that order, and other projects keep their place. herdr can't move worktrees by hand, so this goes
+through its socket, tested with herdr 0.9.5. If it can't be done, nothing else is affected.
