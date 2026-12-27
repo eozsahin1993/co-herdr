@@ -49,7 +49,7 @@ LIMITS = {
     'report hidden': REPORT,
     'usage': {'quiet redraws': 0, 'quiet bytes': 0, 'start redraws': 6, 'start bytes': 40_000,
               'update redraws': 5, 'update bytes': 10_000,
-              'first round': None, 'round': None, 'rounds': None, 'gh': 0, 'requests': 0},
+              'first round': 5, 'round': 0, 'rounds': 1, 'gh': 0, 'requests': 0},
     'usage hidden': {'start redraws': 6, 'start bytes': 40_000, 'hidden redraws': 0, 'hidden bytes': 0, 'hidden commands': None, 'back redraws': None,
                      'back bytes': None, 'gh': 0, 'requests': 0},
 }
