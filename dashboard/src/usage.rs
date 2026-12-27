@@ -143,7 +143,9 @@ impl Screen for Usage {
                 out.push(format!("- {}: {what}", window.name));
             }
         } else {
-            out.push("They come with a session's first reply, on a Claude subscription. An API key has no plan limits.".to_owned());
+            out.push(
+                "They come with a session's first reply, on a Claude subscription. An API key has no plan limits.".to_owned(),
+            );
         }
         let mut totals = facts.totals.clone().unwrap_or_default();
         out.extend([String::new(), format!("**Tokens today**{}", if totals.is_empty() { ": none yet" } else { "" })]);
@@ -196,7 +198,13 @@ fn limit_lines(limits: &Limits, cols: i64, p: &Palette) -> Vec<Line> {
         match window.used(now) {
             Err(why) => line.push(s(why, p.dim)),
             Ok(used) => {
-                let color = if used < 60.0 { p.green } else if used < 85.0 { p.yellow } else { p.red };
+                let color = if used < 60.0 {
+                    p.green
+                } else if used < 85.0 {
+                    p.yellow
+                } else {
+                    p.red
+                };
                 let eighths = (used / 100.0 * width as f64 * 8.0) as usize;
                 let (full, part) = (eighths / 8, eighths % 8);
                 line.push(s("█".repeat(full), color));
@@ -247,8 +255,14 @@ fn token_lines(totals: Option<&[Total]>, cols: i64, room: i64, p: &Palette) -> V
     out.extend([
         vec![],
         vec![
-            plain("  "), s("█", p.blue), s("█", p.pink), s(words[0], p.dim), s("█", p.orange),
-            s(words[1], p.dim), s("●", p.green), s(words[2], p.dim),
+            plain("  "),
+            s("█", p.blue),
+            s("█", p.pink),
+            s(words[0], p.dim),
+            s("█", p.orange),
+            s(words[1], p.dim),
+            s("●", p.green),
+            s(words[2], p.dim),
         ],
     ]);
     out
@@ -258,16 +272,21 @@ fn token_lines(totals: Option<&[Total]>, cols: i64, room: i64, p: &Palette) -> V
 /// out and gives the line one color, but a colored dot is a character.
 pub fn bar() -> String {
     let set = |name| env::var(name).ok().filter(|value| !value.is_empty());
-    let layout = set("HERDR_ACTIVE_PANE_ID").and_then(|pane| {
-        run_json(&set("HERDR_BIN_PATH").unwrap_or("herdr".to_owned()), &["pane", "layout", "--pane", &pane])
-    });
+    let layout = set("HERDR_ACTIVE_PANE_ID")
+        .and_then(|pane| run_json(&set("HERDR_BIN_PATH").unwrap_or("herdr".to_owned()), &["pane", "layout", "--pane", &pane]));
     let cols = layout.and_then(|layout| layout.pointer("/result/layout/area/width")?.as_f64());
     let narrow = cols.is_some_and(|cols| cols < 130.0); // the tabs need the room
     let now = now();
     let show = |window: &Window| {
         let used = window.used(now).ok()?;
         let full = ((used / 10.0 + 0.5) as usize).min(10);
-        let dot = if used < 60.0 { "🟢" } else if used < 85.0 { "🟡" } else { "🔴" }; // as the bars in the pane
+        let dot = if used < 60.0 {
+            "🟢"
+        } else if used < 85.0 {
+            "🟡"
+        } else {
+            "🔴"
+        }; // as the bars in the pane
         let left = window.resets.map(|resets| span(resets - now));
         Some(if narrow {
             format!("{dot} {used:.0}%{}", left.map_or(String::new(), |left| format!(" {left}")))

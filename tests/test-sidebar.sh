@@ -145,7 +145,7 @@ a_worker_without_its_lead_shows_as_itself() {
   topic w1 feat/a blocked
   jq -c '.tab_id = "w1:t2" | .pane_id = "w1:p2" | .name = "feat-a-tests"' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"
   jq -nc --arg cwd "$path" '{pane_id: "w1:p1", workspace_id: "w1", tab_id: "w1:t1", label: null, cwd: $cwd, runs: ""}' >>"$FAKE/panes"
-  passes live report "$FAKE/ten"
+  passes live report "$FAKE/told"  # what it looks for is sent first
   equals "$(sent w1:p2)" '{"first":"1"}'
 }
 
@@ -153,7 +153,7 @@ the_agents_list_is_only_changed_with_our_lines_in_the_config() {
   herdr_socket
   config $'onboarding = false\n'; sidebar --write
   topic w1 feat/a working
-  passes live report "$FAKE/ten"
+  passes live report "$FAKE/told"  # what it looks for is sent first
   equals "$(jq -c 'select(.method == "agent.view.set") | [.params.label, .params.filter.filters[0].filter.value, [.params.filter.filters[1].filters[].field], .params.sort[0].field.token]' "$FAKE/told")" '["need you","worker",[{"token":"first"},"status"],"first"]'
 }
 

@@ -65,6 +65,12 @@ pub fn save(path: &Path, data: &Value) -> io::Result<()> {
     let folder = path.parent().ok_or(io::ErrorKind::NotFound)?;
     fs::create_dir_all(folder)?;
     let temp = folder.join(format!("tmp-{}", std::process::id()));
-    fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&temp)?.write_all(data.to_string().as_bytes())?;
+    fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&temp)?
+        .write_all(data.to_string().as_bytes())?;
     fs::rename(&temp, path)
 }

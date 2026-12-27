@@ -8,9 +8,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-const TOKENS: [&str; 12] = [
-    "text", "subtext0", "overlay1", "surface1", "surface0", "panel_bg", "green", "blue", "mauve", "yellow", "peach", "red",
-];
+const TOKENS: [&str; 12] =
+    ["text", "subtext0", "overlay1", "surface1", "surface0", "panel_bg", "green", "blue", "mauve", "yellow", "peach", "red"];
 #[rustfmt::skip]
 const THEMES: [(&str, &str); 17] = [
     ("catppuccin",       "cdd6f4 a6adc8 7f849c 45475a 313244 181825 a6e3a1 89b4fa cba6f7 f9e2af fab387 f38ba8"),

@@ -157,13 +157,12 @@ a_start_goes_on_without_the_order() {
   ours a
   passes "$coordinator" one "$repo"  # no socket known
   HERDR_SOCKET_PATH="$T/nowhere" passes "$coordinator" two "$repo"
-  lacks nowhere; lacks Traceback
+  lacks nowhere; lacks "No such file"
   called "agent prompt two-coord"
   HERDR_SOCKET_PATH="$T/nowhere" passes "$root/skills/coh-kickoff/start-lead.sh" fix/x
-  lacks Traceback
+  lacks "No such file"
   called "agent start fix-x"
-  mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/python3"; chmod +x "$T/bin/python3"
-  PATH="$T/bin:$PATH" HERDR_SOCKET_PATH="$T/nowhere" passes "$order" a
+  HERDR_SOCKET_PATH="$T/nowhere" passes "$order" a
   equals "$out" ""
 }
 

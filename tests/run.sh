@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Every check of this repo's scripts: ShellCheck, then the tests. CI runs this too.
+# Every check of this repo: ShellCheck, the lints and tests of the Rust in dashboard/, then the
+# tests of it all. CI runs this too.
 #
 #   tests/run.sh             everything
-#   tests/run.sh <name>...   only tests/test-<name>.sh, without ShellCheck
+#   tests/run.sh <name>...   only tests/test-<name>.sh, without the rest
 #
-# Needs bash, git, jq, python3 and shellcheck. The tests use a fake herdr and gh, a temp
+# Needs bash, git, jq, python3, shellcheck and cargo, with its clippy and rustfmt. The tests use a fake herdr and gh, a temp
 # HOME and temp git repos, so they touch nothing real and need no network.
 # ShellCheck and the test files run side by side, as many at once as half the
 # cores; the output keeps their order.
@@ -28,6 +29,25 @@ lint() {
   return "$failures"
 }
 
+# The panes' program: its format, its lints and its own tests.
+rust() {
+  local failures=0 name
+  check_rust() {
+    name=$1; shift
+    if "$@"; then echo "ok    $name"; else echo "FAIL  $name"; failures=1; fi
+  }
+  cd dashboard || return 1
+  check_rust "cargo fmt" cargo fmt --check
+  check_rust "cargo clippy" cargo clippy --quiet --locked --all-targets -- -D warnings
+  check_rust "cargo test" cargo test --quiet --locked
+  return "$failures"
+}
+
+# The test files run the panes' program: built once here, not by each of them.
+# shellcheck source=dashboard/binary.sh
+source dashboard/binary.sh
+if [[ ! -x $program ]]; then dashboard/build.sh || { echo "FAIL  run.sh: couldn't build the panes' program"; exit 1; }; fi
+
 results=$(mktemp -d) && [[ -n $results && -d $results ]] || { echo "FAIL  run.sh: mktemp -d gave no folder"; exit 1; }
 trap 'rm -rf "$results"' EXIT
 names=() pids=() failed=()
@@ -45,6 +65,7 @@ start() {
 
 if [[ $# -eq 0 ]]; then
   start shellcheck lint
+  start rust rust
   for file in tests/test-*.sh; do start "$file" bash "$file"; done
 else
   for name in "$@"; do start "tests/test-$name.sh" bash "tests/test-$name.sh"; done

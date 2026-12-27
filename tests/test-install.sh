@@ -76,6 +76,64 @@ a_link_to_a_skill_that_is_gone_is_removed() {
   equals "$(readlink "$skills/coh")" "$root/skills/coh"
 }
 
+# key_of <clone>: what its program is named after.
+key_of() { bash -c 'source "$1/dashboard/binary.sh"; echo "$program_key"' _ "$1"; }
+# release <clone> [<checksum>]: a release for that clone, where fetch.sh looks for it.
+release() {
+  export COH_PANES_URL="file://$T/release"
+  local folder machine sum
+  folder="$T/release/panes-$(key_of "$1")"
+  mkdir -p "$folder"
+  for machine in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
+    cp "$program" "$folder/coh-panes-$machine"
+    sum=${2:-$( (sha256sum 2>/dev/null || shasum -a 256) <"$program" | awk '{ print $1 }')}
+    echo "$sum  coh-panes-$machine" >>"$folder/SHA256SUMS"
+  done
+}
+# fetched <clone>: the only program there is the one that belongs to it.
+fetched() {
+  local name; name=coh-panes-$(key_of "$1")
+  equals "$(ls "$1/dashboard/bin")" "$name"
+  "$1/dashboard/bin/$name" theme >/dev/null || fail "it doesn't run"
+}
+
+the_program_is_fetched_and_goes_with_the_clone() {
+  local clone="$T/co-herdr"
+  copy "$clone"; release "$clone"; herdrs_skill
+  dry_run_of "$clone"; has "would download file://$T/release/panes-"
+  passes "$clone/install.sh"; has "installed $clone/dashboard/bin/coh-panes-"; fetched "$clone"
+  passes "$clone/install.sh"; has "ok       $clone/dashboard/bin/coh-panes-"
+  # A git pull that changes the program: the next pane gets the new one.
+  echo "// changed" >>"$clone/agents/claude.rs"; release "$clone"
+  passes "$clone/dashboard/pane.sh" usage --once
+  has "getting  the program"; has "tokens today"; fetched "$clone"
+  # One that changes something else needs nothing new.
+  echo "# changed" >>"$clone/dashboard/show.sh"; rm -r "$T/release"
+  passes "$clone/dashboard/fetch.sh"; has "ok  "
+}
+herdrs_skill() { mkdir -p "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.claude/skills/herdr/SKILL.md"; }
+dry_run_of() { passes "$1/install.sh" --dry-run; [[ ! -e $1/dashboard/bin ]] || fail "it fetched something"; }
+
+without_the_program_it_says_what_to_do() {
+  local clone="$T/co-herdr"
+  copy "$clone"; herdrs_skill
+  # Not published yet, or a change of one's own. The rest is installed all the same.
+  export COH_PANES_URL="file://$T/release"
+  passes "$clone/install.sh"
+  in_words "isn't published yet" "CI builds it within minutes" "$clone/dashboard/build.sh"
+  [[ -x $HOME/.local/bin/coh ]] || fail "the rest wasn't installed"
+  exits 1 "$clone/dashboard/pane.sh" usage --once; has "isn't published yet"
+  release "$clone" 0000
+  passes "$clone/install.sh"; has "its checksum is wrong"
+  equals "$(ls "$clone/dashboard/bin")" ""
+  COH_PANES_URL="http://127.0.0.1:1" exits 1 "$clone/dashboard/fetch.sh"
+  in_words "the download failed" "Once you're online"
+  mkdir "$T/bin"; printf '#!/bin/sh\necho Plan9\n' >"$T/bin/uname"; chmod +x "$T/bin/uname"
+  PATH="$T/bin:$PATH" exits 1 "$clone/dashboard/fetch.sh"
+  in_words "no ready-made one for Plan9" "https://rustup.rs"
+}
+in_words() { local text; for text in "$@"; do has "$text"; done; }
+
 # In double quotes, a description is YAML when it's a JSON string: no YAML parser needed.
 every_skills_description_is_whole() {
   local file line
@@ -135,7 +193,7 @@ settings_are_there() { local s; for s in "$@"; do equals "$("$s" --project app g
 an_install_of_herdr_coord_is_upgraded() {
   local clone name file skills="$HOME/.claude/skills"
   for name in herdr-coord co-herdr; do
-    clone="$T/$name"; copy "$clone"; herdr_coord_installed "$clone"
+    clone="$T/$name"; copy "$clone"; release "$clone"; herdr_coord_installed "$clone"
     dry_run
     has "would move $HOME/.claude/herdr-coord to $HOME/.claude/co-herdr"
     passes "$clone/install.sh"
@@ -171,7 +229,7 @@ lacks_kept() { local kept; kept=$(find "$HOME" -name '*.before-*'); [[ -z $kept 
 # A git pull brings the new scripts at once, through the links.
 between_the_pull_and_the_install_the_old_folder_counts() {
   local clone="$T/herdr-coord" old="$HOME/.claude/herdr-coord"
-  copy "$clone"; herdr_coord_installed "$clone"
+  copy "$clone"; release "$clone"; herdr_coord_installed "$clone"
   settings_are_there "$HOME/.claude/skills/coord-settings/settings.sh"
   passes "$HOME/.claude/skills/coord-settings/settings.sh" --project app set Review none
   has_line "$old/projects/app.md" "- Review: none"
@@ -196,7 +254,7 @@ two_folders_with_settings_are_left_for_the_user() {
 }
 
 a_renamed_clone_takes_its_links_along() {
-  copy "$T/herdr-coord"; herdr_coord_installed "$T/herdr-coord"
+  copy "$T/herdr-coord"; release "$T/herdr-coord"; herdr_coord_installed "$T/herdr-coord"
   mv "$T/herdr-coord" "$T/co-herdr"
   passes "$T/co-herdr/install.sh"
   equals "$(readlink "$HOME/.claude/skills/coh-watch")" "$T/co-herdr/skills/coh-watch"
@@ -214,6 +272,8 @@ check an_install_of_herdr_coord_is_upgraded
 check between_the_pull_and_the_install_the_old_folder_counts
 check two_folders_with_settings_are_left_for_the_user
 check a_renamed_clone_takes_its_links_along
+check the_program_is_fetched_and_goes_with_the_clone
+check without_the_program_it_says_what_to_do
 check only_coh_is_in_the_menu
 check gh_stack_is_found_in_a_long_list
 finish

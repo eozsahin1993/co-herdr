@@ -328,7 +328,8 @@ impl Report {
     pub fn new(project: &str, common: Option<String>, shown: Arc<Shown>) -> Self {
         let project = clean(project);
         let file = crate::state().join(format!("{project}.report.json"));
-        let seen = load(&file).as_object().into_iter().flatten().filter_map(|(key, at)| Some((key.clone(), at.as_f64()?))).collect();
+        let seen =
+            load(&file).as_object().into_iter().flatten().filter_map(|(key, at)| Some((key.clone(), at.as_f64()?))).collect();
         Report {
             facts: Mutex::new(Facts { repo: common.is_some(), ..Facts::default() }),
             looks: Mutex::new(Looks { file, seen, keep: false, user_merges: false, settings: None }),
@@ -352,8 +353,16 @@ impl Report {
         let merged = run_json(
             "gh",
             &[
-                "pr", "list", "--state", "merged", "--search", "sort:updated-desc", "--limit", "50",
-                "--json", "number,title,headRefName,isCrossRepository,mergedAt",
+                "pr",
+                "list",
+                "--state",
+                "merged",
+                "--search",
+                "sort:updated-desc",
+                "--limit",
+                "50",
+                "--json",
+                "number,title,headRefName,isCrossRepository,mergedAt",
             ],
         );
         let mut facts = self.facts();
@@ -383,7 +392,11 @@ impl Report {
             let here = env::var("HERDR_WORKSPACE_ID").ok();
             let beside = |agent: &&Agent| agent.space == here && !agent.name.as_deref().unwrap_or_default().ends_with("-coord");
             let name = |agent: &Agent| clean(agent.name.as_deref().filter(|name| !name.is_empty()).unwrap_or("unnamed"));
-            agents.iter().filter(beside).map(|agent| card(name(agent), Some(agent), None, &[], String::new(), false, &looks)).collect()
+            agents
+                .iter()
+                .filter(beside)
+                .map(|agent| card(name(agent), Some(agent), None, &[], String::new(), false, &looks))
+                .collect()
         };
         // herdr reports no times, so keep when each status was first seen, also over a restart.
         let seen: BTreeMap<String, f64> = topics.iter().map(|topic| (topic.key.clone(), topic.since)).collect();
@@ -469,15 +482,21 @@ fn topic(space: &Value, agents: &[Agent], tabs: &[Value], looks: &Looks) -> Opti
     let workers: Vec<&Agent> = inside.iter().enumerate().filter(|&(i, _)| Some(i) != lead).map(|(_, &agent)| agent).collect();
     let git = |args: &[&str]| run("git", &[&["-C", path], args].concat()).unwrap_or_default().trim().to_owned();
     let branch = git(&["branch", "--show-current"]);
-    let yours = looks.user_merges
-        || !branch.is_empty() && git(&["config", "--get", &format!("branch.{branch}.coordReview")]) == "you";
+    let yours =
+        looks.user_merges || !branch.is_empty() && git(&["config", "--get", &format!("branch.{branch}.coordReview")]) == "you";
     let folder = path.rsplit('/').next().unwrap_or_default();
     let name = clean(space["label"].as_str().filter(|label| !label.is_empty()).unwrap_or(folder));
     Some(card(name, lead.map(|at| inside[at]), Some(id.to_owned()), &workers, branch, yours, looks))
 }
 
 fn card(
-    name: String, agent: Option<&Agent>, place: Option<String>, workers: &[&Agent], branch: String, yours: bool, looks: &Looks,
+    name: String,
+    agent: Option<&Agent>,
+    place: Option<String>,
+    workers: &[&Agent],
+    branch: String,
+    yours: bool,
+    looks: &Looks,
 ) -> Topic {
     let mut status = agent.and_then(|agent| agent.status.clone());
     let changes = agent.map_or(Value::Null, |agent| agent.changes.clone());
@@ -493,7 +512,9 @@ fn card(
             status = Some("blocked".to_owned());
             format!("worker {} waits for an answer", stuck.short(agent))
         }
-        (Some(agent), _) if agent.name.as_ref() != Some(&agent.title) && ![&name, "Claude Code"].contains(&agent.title.as_str()) => {
+        (Some(agent), _)
+            if agent.name.as_ref() != Some(&agent.title) && ![&name, "Claude Code"].contains(&agent.title.as_str()) =>
+        {
             agent.title.clone()
         }
         _ => String::new(),

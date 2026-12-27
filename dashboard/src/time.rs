@@ -41,7 +41,8 @@ pub fn parse(text: &str) -> Option<f64> {
     }
     // Days since 1970, counting years from March, so that a leap day is a year's last.
     let (year, month) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
-    let days = year * 365 + year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400) + (month * 153 + 2) / 5 + day - 1 - 719_468;
+    let days =
+        year * 365 + year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400) + (month * 153 + 2) / 5 + day - 1 - 719_468;
     Some((days * 86400 + hour * 3600 + minute * 60 + second - offset) as f64 + format!("0.{part}").parse::<f64>().ok()?)
 }
 

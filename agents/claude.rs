@@ -122,7 +122,9 @@ impl Tokens {
         for root in &self.roots {
             if !self.worktrees && cwd == *root {
                 topic = Path::new(root).file_name().map(|name| name.to_string_lossy().into());
-            } else if let Some(below) = cwd.strip_prefix(root.as_str()).filter(|_| self.worktrees).and_then(|rest| rest.strip_prefix('/')) {
+            } else if let Some(below) =
+                cwd.strip_prefix(root.as_str()).filter(|_| self.worktrees).and_then(|rest| rest.strip_prefix('/'))
+            {
                 // As the log folder spells it: the encoding keeps the length.
                 let name = below.split('/').next().unwrap_or_default().chars().count();
                 topic = Some(folder.chars().skip(root.chars().count() + 1).take(name).collect::<String>().into());
@@ -138,7 +140,13 @@ impl Tokens {
         for folder in fs::read_dir(all_logs()).into_iter().flatten().flatten() {
             let Ok(folder) = folder.file_name().into_string() else { continue };
             let ours = |name: &String| match folder.strip_prefix(name.as_str()) {
-                Some(rest) => if self.worktrees { rest.starts_with('-') } else { rest.is_empty() },
+                Some(rest) => {
+                    if self.worktrees {
+                        rest.starts_with('-')
+                    } else {
+                        rest.is_empty()
+                    }
+                }
                 None => false,
             };
             if names.iter().any(ours) {
@@ -285,7 +293,9 @@ mod tests {
                     "message": {"id": id, "usage": {"input_tokens": 1000}}})
             )
         };
-        let add = |text: &str| fs::OpenOptions::new().create(true).append(true).open(&path).unwrap().write_all(text.as_bytes()).unwrap();
+        let add = |text: &str| {
+            fs::OpenOptions::new().create(true).append(true).open(&path).unwrap().write_all(text.as_bytes()).unwrap()
+        };
         let (mut tokens, second) = (Tokens::new(&root, true), line("m2"));
         add(&line("m1"));
         assert_eq!(tokens.look(0.0)[0].new, 1000.0);
