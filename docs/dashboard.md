@@ -43,6 +43,9 @@ are below, as far as there's room. Topics that don't fit are counted in a last l
 
 It asks herdr every 5 seconds and GitHub every 2 minutes, also while its tab is hidden.
 
+If your GitHub token can't read a pull request's checks, CI is what the workflow runs of its last commit say: running
+while any of them runs, and failed if any failed. If it can't read those either, CI is a `?` on yellow.
+
 ## The usage
 
 ```

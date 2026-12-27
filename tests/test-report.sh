@@ -54,6 +54,84 @@ ci_and_review_show_as_they_are() {
   [[ $(row feat-e) == *"●━●━●━●━●  0m  #5" ]] || fail "$out"
 }
 
+# runs <commit> <status> <conclusion>...: workflow runs, older than those before.
+runs() {
+  local commit=$1; shift
+  while [[ $# -gt 0 ]]; do
+    jq -nc --arg sha "$commit" --arg status "$1" --arg end "$2" '{headSha: $sha, status: $status, conclusion: $end}' >>"$T/runs"
+    shift 2
+  done
+  jq -s . "$T/runs" >"$FAKE/runs"
+}
+# unreadable <branch> <number>: a topic whose pull request's checks the token can't read.
+unreadable() {
+  topic "w$2" "feat/$1" idle
+  github open "feat/$1" "$2" "$1" "{\"headRefOid\": \"sha-$1\"}"
+  touch "$FAKE/no-checks"
+}
+
+without_the_checks_ci_is_what_the_workflow_runs_say() {
+  unreadable a 1; unreadable b 2; unreadable c 3; unreadable d 4; unreadable e 5; unreadable f 6; unreadable g 7
+  runs sha-a in_progress ""
+  runs sha-b completed success completed skipped completed neutral
+  runs sha-c completed failure
+  runs sha-d completed success completed failure completed success
+  runs sha-e completed success queued "" completed failure
+  runs sha-g completed cancelled
+  runs sha-old completed failure   # of no pull request
+  report 80 22
+  [[ $(row feat-a) == *"●━●━◉─○─○  0m  #1" ]] || fail "running" "$out"
+  [[ $(row feat-b) == *"●━●━●━◉─○  0m  #2" ]] || fail "passed" "$out"
+  [[ $(row feat-c) == *"●━●━✗─○─○  0m  #3" ]] || fail "failed" "$out"
+  [[ $(row feat-d) == *"●━●━✗─○─○  0m  #4" ]] || fail "one of several failed" "$out"
+  [[ $(row feat-e) == *"●━●━◉─○─○  0m  #5" ]] || fail "one of several still runs" "$out"
+  [[ $(row feat-f) == *"●━●─○─○─○  0m  #6" ]] || fail "no runs" "$out"
+  [[ $(row feat-g) == *"●━●━✗─○─○  0m  #7" ]] || fail "cancelled" "$out"
+  equals "$(grep -c "^gh run list" "$FAKE/calls")" 1
+  lacks "can't read GitHub"
+}
+
+without_the_runs_either_ci_is_unknown() {
+  unreadable a 1; touch "$FAKE/no-runs"
+  report 80 22
+  [[ $(row feat-a) == *"●━●─?─○─○  0m  #1" ]] || fail "$out"
+  lacks "can't read GitHub"
+}
+
+runs_that_do_not_fit_in_one_list_are_asked_for_by_commit() {
+  unreadable half 1; unreadable old 2; unreadable none 3; unreadable busy 4
+  github open feat/elsewhere 5 elsewhere '{"headRefOid": "sha-elsewhere"}'   # no worktree: no topic
+  # One made after the oldest run of the list: that one has all its runs.
+  topic w6 feat/new idle
+  local new n; new=$(GIT_COMMITTER_DATE="2026-03-02T00:00:00Z" git commit-tree -m new "HEAD^{tree}")
+  github open feat/new 6 new "{\"headRefOid\": \"$new\"}"
+  runs "$new" completed success
+  runs sha-half completed success
+  runs sha-busy in_progress ""
+  for ((n = 0; n < 97; n++)); do echo '{"headSha": "sha-other", "status": "completed", "conclusion": "success"}'; done >>"$T/runs"
+  runs sha-half completed failure   # past the end of the list, and others are between the two
+  runs sha-old completed success
+  jq -c '.[] | .createdAt = "2026-03-01T00:00:00Z"' "$FAKE/runs" >"$T/runs"; jq -s . "$T/runs" >"$FAKE/runs"
+  report 80 22
+  [[ $(row feat-half) == *"●━●━✗─○─○  0m  #1" ]] || fail "$out"
+  [[ $(row feat-old) == *"●━●━●━◉─○  0m  #2" ]] || fail "$out"
+  [[ $(row feat-none) == *"●━●─○─○─○  0m  #3" ]] || fail "$out"
+  [[ $(row feat-busy) == *"●━●━◉─○─○  0m  #4" ]] || fail "$out"
+  [[ $(row feat-new) == *"●━●━●━◉─○  0m  #6" ]] || fail "$out"
+  equals "$(grep -c "^gh run list" "$FAKE/calls")" 4   # the list, half, old and none
+  not_called "--commit sha-elsewhere"; not_called "--commit $new"
+}
+
+a_token_that_reads_checks_does_not_ask_for_runs() {
+  topic w1 feat/a idle
+  github open feat/a 1 a "$(checks SUCCESS)"
+  runs sha-a completed failure
+  report 80 22
+  [[ $(row feat-a) == *"●━●━●━◉─○  0m  #1" ]] || fail "$out"
+  not_called "gh run list"
+  equals "$(grep -c "^gh " "$FAKE/calls")" 2
+}
+
 a_forks_branch_of_the_same_name_is_not_the_topics() {
   topic w1 feat/x working
   github open feat/x 9 theirs '{"isCrossRepository": true}'
@@ -317,6 +395,10 @@ check a_hidden_report_stands_still_and_is_up_to_date
 check printing_it_once_stands_still
 check each_topic_is_one_row_under_the_stage_names
 check ci_and_review_show_as_they_are
+check without_the_checks_ci_is_what_the_workflow_runs_say
+check without_the_runs_either_ci_is_unknown
+check runs_that_do_not_fit_in_one_list_are_asked_for_by_commit
+check a_token_that_reads_checks_does_not_ask_for_runs
 check a_forks_branch_of_the_same_name_is_not_the_topics
 check blocked_topics_come_first_then_working_ones
 check the_first_tabs_agent_leads_and_the_others_are_a_count
