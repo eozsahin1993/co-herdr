@@ -41,7 +41,7 @@ Find out with the real agent, as the scripts can't make up for these:
 ## What else is Claude Code's
 
 - **The coordinator and the general session** run only on Claude Code: they need Remote
-  Control, a role as system prompt, and compaction at a set size. How they are started and
+  Control, a role as system prompt, and, if the project asks, compaction at a set size. How they are started and
   continued is in `claude.sh` too, but `coh` always uses that file.
 - **The usage pane** shows Claude Code's numbers only. The tokens come from its logs
   (`claude.py`), the plan limits from its status line (`dashboard/status-line.sh`).

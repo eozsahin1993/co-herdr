@@ -22,6 +22,11 @@ if [[ $# -gt 0 ]]; then
   die "Nothing was started: in Claude, type /coh to start the coordinator, /coh report or /coh usage for a pane of its dashboard, /coh settings, or /coh kickoff <topic>."
 fi
 [[ ${HERDR_ENV:-} == 1 ]] || die "Nothing was started: this session isn't in herdr. Open the project in herdr, start claude in a pane there, and type /coh in Claude."
+# As in bin/coh: a size to compact at in this session isn't meant for whom this starts.
+# shellcheck source=agents/load.sh
+source "$(dirname "$coordinator")/../agents/load.sh"
+use_agent "$coordinator_agent"
+agent_clean_env
 
 dir=$(pwd -P) common=""
 if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then dir=$(cd "$(dirname "$common")" && pwd -P); fi

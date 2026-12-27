@@ -130,8 +130,10 @@ a_closed_workspace_is_opened_again() {
   prepare
   worktree app-coord
   chat "$path" app
+  export CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=120000 CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000
   passes "$start"
   called "worktree open --cwd $repo --branch app-coord --label coordinator --no-focus"
+  [[ ! -s $FAKE/compact-env ]] || fail "herdr was called with $(cat "$FAKE/compact-env")"
   called "--resume c1"
   called "tab rename wNew:t1 coordinator"
   has "app-coord runs in herdr workspace coordinator (w-coordinator)"
