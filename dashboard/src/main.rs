@@ -89,7 +89,14 @@ fn show(screen: Arc<impl Screen>, shown: &Arc<Shown>, once: bool, chat: bool) {
         let lines: Vec<String> = screen.frame(cols, rows, &palette).iter().map(|line| paint(line, cols)).collect();
         return print(&lines.join("\n"));
     }
-    std::panic::set_hook(Box::new(|_| {})); // its words would land in the middle of the pane
+    // A panic's words would land in the middle of the pane. Those of the drawing come after it.
+    let words = Arc::new(Mutex::new(String::new()));
+    let heard = Arc::clone(&words);
+    std::panic::set_hook(Box::new(move |panic| {
+        if std::thread::current().name() == Some("main") {
+            *heard.lock().unwrap_or_else(PoisonError::into_inner) = panic.to_string();
+        }
+    }));
     let palette = Arc::new(Mutex::new(theme::palette()));
     let (follows, wears) = (Arc::clone(&screen), Arc::clone(&palette));
     every(shown, 5, 60, move || {
@@ -99,7 +106,9 @@ fn show(screen: Arc<impl Screen>, shown: &Arc<Shown>, once: bool, chat: bool) {
     });
     Arc::clone(&screen).start();
     let colors = || *palette.lock().unwrap_or_else(PoisonError::into_inner);
-    live::live(|cols, rows| screen.frame(cols, rows, &colors()), || shown.now());
+    if live::live(|cols, rows| screen.frame(cols, rows, &colors()), || shown.now()).is_err() {
+        fail(&words.lock().unwrap_or_else(PoisonError::into_inner));
+    }
 }
 
 fn main() {

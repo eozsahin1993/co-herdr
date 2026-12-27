@@ -1,7 +1,9 @@
 //! The loop that keeps a pane drawn, and the terminal it draws in.
 
 use crate::draw::{changes, Line};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
+use std::thread;
 
 /// The end to write to of a pipe: a byte in it has the pane drawn.
 static BELL: AtomicI32 = AtomicI32::new(-1);
@@ -98,9 +100,16 @@ fn wait(bell: libc::c_int, most: libc::c_int) {
 
 /// Draw frame(cols, rows) once a second until the pane closes or Ctrl-C, or while it's hidden, only
 /// when ring() says so. Nothing in it moves by itself: each change on the screen costs herdr and
-/// the terminal more than it costs this.
-pub fn live(frame: impl Fn(i64, i64) -> Vec<Line>, shown: impl Fn() -> bool) {
-    let Some(bell) = listen() else { return };
+/// the terminal more than it costs this. However it ends, the terminal is given back: if drawing
+/// panicked, that's returned.
+pub fn live(frame: impl Fn(i64, i64) -> Vec<Line>, shown: impl Fn() -> bool) -> thread::Result<()> {
+    let Some(bell) = listen() else { return Ok(()) };
+    let end = catch_unwind(AssertUnwindSafe(|| draw(bell, frame, shown)));
+    write("\x1b[0m\x1b[?25h\x1b[?1049l");
+    end
+}
+
+fn draw(bell: libc::c_int, frame: impl Fn(i64, i64) -> Vec<Line>, shown: impl Fn() -> bool) {
     let mut last: Option<((i64, i64), Vec<Line>)> = None;
     if write("\x1b[?1049h\x1b[?25l") {
         while !ENDED.load(Relaxed) {
@@ -115,5 +124,4 @@ pub fn live(frame: impl Fn(i64, i64) -> Vec<Line>, shown: impl Fn() -> bool) {
             wait(bell, if shown() { 1000 } else { -1 });
         }
     }
-    write("\x1b[0m\x1b[?25h\x1b[?1049l");
 }
