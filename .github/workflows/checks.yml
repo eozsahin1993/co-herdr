@@ -21,6 +21,10 @@ jobs:
   # What the report and usage panes cost to run. The numbers are on the run's summary page.
   perf:
     if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        try: [same-1, same-2, same-3, same-4, same-5, same-6, needless-redraw, extra-command]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -32,4 +36,17 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           path: main
           persist-credentials: false
-      - run: tests/perf.sh --main main
+      - uses: actions/checkout@v7
+        with:
+          ref: feat/terminal-ui
+          path: tui
+          persist-credentials: false
+      - if: matrix.try == 'needless-redraw'
+        run: |
+          sed -i "s/note = f' {len(topics)} open'$/note = f' {time.strftime(\"%H:%M:%S\")} {len(topics)} open'/" tui/dashboard/dashboard.py
+          git -C tui diff --exit-code && exit 1 || true
+      - if: matrix.try == 'extra-command'
+        run: |
+          sed -i "s/^        agents = agents\['result'\]\['agents'\]$/&; run('git', 'status')/" tui/dashboard/dashboard.py
+          git -C tui diff --exit-code && exit 1 || true
+      - run: tests/perf.sh --main main tui
