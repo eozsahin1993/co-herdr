@@ -8,7 +8,9 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage() { echo "usage: coh init [dir] [--no-general] [settings...]  |  coh report|usage [--no-repo] [--once]  |  coh layout [report|usage]  |  coh resume [name] [--fresh]  |  coh sidebar [--write]  |  coh bar  |  coh [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>] [--animations on|off]" >&2; exit 2; }
+usage_text="usage: coh help  |  coh init [dir] [--no-general] [settings...]  |  coh report|usage [--no-repo] [--once]  |  coh layout [report|usage]  |  coh resume [name] [--fresh]  |  coh sidebar [--write]  |  coh bar  |  coh [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>] [--animations on|off]"
+usage() { echo "$usage_text" >&2; exit 2; }
+help() { echo "$usage_text"; exit 0; }
 die() { echo "coh: $*" >&2; exit 1; }
 
 # What a new session and `coh resume` have in common.
@@ -18,6 +20,8 @@ source "$(dirname "$self")/installed.sh"
 # shellcheck source=agents/load.sh
 source "$(dirname "$self")/../agents/load.sh"
 use_agent "$coordinator_agent"
+# This may run in another coordinator, whose size to compact at isn't meant for whom it starts.
+agent_clean_env
 prompt_file="$data/coordinator.md"
 dashboard="$data/dashboard"
 
@@ -54,13 +58,14 @@ tokens() {
   [[ -z ${BASH_REMATCH[2]} ]] || n=$((n * 1000))
   (( n >= agent_least_compact )) && echo "$n"
 }
-# compact_of <project>: how large its coordinator's chat may get before it is compacted, in tokens.
+# compact_of <project>: how large its coordinator's chat may get before it is compacted, in
+# tokens. Nothing if the project doesn't say: then the user's own /autocompact decides.
 compact_of() {
   local at
   at=$([[ -x $settings_sh ]] && "$settings_sh" --project "$1" get "Compact at" || true)
-  tokens "${at:-100k}" && return
-  echo "coh: Compact at in the settings of $1 isn't a number of tokens of 100000 or more: $at. Using 100k" >&2
-  echo 100000
+  [[ -n $at ]] || return 0
+  tokens "$at" && return
+  echo "coh: Compact at in the settings of $1 isn't a number of tokens of $agent_least_compact or more: $at. Going without, so your own /autocompact decides" >&2
 }
 # base_of <folder>: the default branch.
 base_of() {
@@ -77,6 +82,7 @@ send_prompt() {
 }
 
 no_repo=false review="" merge="" prs="" permissions="" workers="" worker_model="" compact_at="" animations="" general=false no_general=false args=()
+case ${1:-} in help|-h|--help) help ;; esac
 # `coh init [dir]` sets a project up in one go: the repo opened in herdr,
 # its coordinator, named after it, and a general session beside it, like a
 # chat app's #general: a second phone session for questions and research that
@@ -143,6 +149,7 @@ while [[ $# -gt 0 ]]; do
     --animations) animations=${2:-}; shift 2 || usage ;;
     --general) general=true; shift ;;
     --no-general) general=false; no_general=true; shift ;;
+    -h|--help) help ;;
     -*) usage ;;
     *) args+=("$1"); shift ;;
   esac
@@ -161,6 +168,7 @@ if $init; then
 else
   [[ ${#args[@]} -ge 1 && ${#args[@]} -le 2 ]] || usage
   name=${args[0]}
+  [[ $name != help ]] || help  # after a flag, as in coh --no-repo help
   dir=${args[1]:-$PWD}
 fi
 $init && ! $no_general && general=true
@@ -171,7 +179,7 @@ $general && ! $init && die "--general goes with init"
 [[ -z $permissions || $permissions =~ ^(auto|manual|acceptEdits)$ ]] || die "--permissions is auto, manual or acceptEdits; skipping the checks is left out on purpose"
 [[ -z $workers || $workers =~ ^([1-9][0-9]*|none)$ ]] || die "--workers is how many leads and their workers may be busy at once: a number, 1 or more, or none for no limit"
 [[ -z $worker_model || $worker_model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "--worker-model is auto (the coordinator picks per task) or one model for every lead and worker, such as sonnet or opus"
-[[ -z $compact_at ]] || tokens "$compact_at" >/dev/null || die "--compact-at is a number of tokens, 100000 or more, such as 100k or 200k"
+[[ -z $compact_at ]] || tokens "$compact_at" >/dev/null || die "--compact-at is a number of tokens, 100000 or more, such as 200k or 300k"
 [[ -z $animations || $animations =~ ^(on|off)$ ]] || die "--animations is on or off: whether the report and usage panes move"
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
@@ -277,5 +285,5 @@ if $general; then
     || die "the general session didn't come up ready in pane $gpane; check it in a terminal with: herdr agent read $gname"
   echo "general $gname: workspace $gworkspace, pane $gpane, $gwhere"
 fi
-echo "coordinator $name ($coord in herdr): workspace $workspace, pane $pane, $where, permissions $mode, compacts at $compact tokens"
+echo "coordinator $name ($coord in herdr): workspace $workspace, pane $pane, $where, permissions $mode${compact:+, compacts at $compact tokens}"
 if [[ -e $settings ]]; then echo "settings: $settings"; fi

@@ -87,16 +87,17 @@ agent_lighter='{
     "docs", "docx", "google-workspace", "import-memory", "iphone-widget-builder", "morning", "pdf", "pptx",
     "skill-creator", "xlsx"] | map("anthropic-skills:" + .)) | map({(.): "name-only"}) | add)
 }'
-# agent_coordinator_args <name> <folder> <permission mode> <compact at>: how its Claude is started, in $agent_args.
+# agent_coordinator_args <name> <folder> <permission mode> <compact at, or nothing>: how its Claude is started, in $agent_args.
 agent_coordinator_args() {
-  # For this session only, in one --settings: what it goes without, when to compact, also while idle, and a status
-  # line that saves the plan limits, which Claude Code gives to nothing else. Only the
-  # coordinator compacts early: leads, workers and general keep the user's own settings.
+  # For this session only, in one --settings: what it goes without, a status line that saves
+  # the plan limits, which Claude Code gives to nothing else, and, only if the project says,
+  # when to compact, also while idle. That beats the user's own /autocompact, which
+  # decides otherwise, as it does for leads, workers and general.
   local status_line
   status_line=$(agent_status_line "$2")
   agent_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt-file "$prompt_file"
-    --settings "$(jq -c --argjson at "$4" \
-      ". + $agent_lighter"' + {autoCompactWindow: $at, env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: ($at | tostring)}}' <<<"$status_line")")
+    --settings "$(jq -c --arg at "${4:-}" \
+      ". + $agent_lighter"' + if $at == "" then {} else {autoCompactWindow: ($at | tonumber), env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: $at}} end' <<<"$status_line")")
 }
 # agent_general_args <name> <its coordinator's name> <permission mode> [<default branch, in a repo>]: the same for a general session.
 agent_general_args() {

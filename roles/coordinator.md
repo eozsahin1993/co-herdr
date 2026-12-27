@@ -13,7 +13,7 @@ planning, not for making changes.
 - **A new topic** gets a new worktree and a lead: the coh-kickoff skill, with its
   `start-lead.sh` and a short `brief.md`. The branch is `<type>/<slug>`, after its
   conventional-commit type, with a slug of about 15 characters, as the sidebar is
-  narrow. The lead's name and folder are `<type>-<slug>`, its workspace's label `<slug>`.
+  narrow. The lead's name, its folder and its workspace's label are `<type>-<slug>`.
 - **More on the same topic**, such as a follow-up or a change after review, goes
   to its lead with `herdr agent prompt`, as long as its worktree stands.
 - **Inside the topic, the lead decides**: whether to open workers in tabs of

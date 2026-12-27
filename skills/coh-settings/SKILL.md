@@ -29,7 +29,7 @@ any line of their own below it.
 | Permissions | `auto`: ordinary steps run, risky ones are checked · `manual`: a human approves each step · `acceptEdits`: file edits run, commands ask. For the coordinator, the leads and their workers; counts from their next start | `auto` |
 | Workers | how many leads and their workers together, despite the name, may be busy at once (working or blocked); more are queued. Speed against tokens: lower it near a usage limit | none |
 | Worker model | `auto`: the coordinator picks for each topic, Sonnet for clear, mechanical work and Opus for the rest · or one model for every lead and worker: `sonnet`, `opus`, or a full model id. An alias stays current; an id doesn't. For leads too, despite the name. Counts for those started from then on | not set: Claude Code's default |
-| Compact at | the size, in tokens, that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more, such as `200k`. It starts a little before that size. Lower costs fewer tokens; higher remembers more. Only for the coordinator, never the leads, their workers or the general session. Counts from its next start | `100k` |
+| Compact at | the size, in tokens, that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more, such as `200k`. It starts a little before that size. Lower costs fewer tokens; higher remembers more. Only for the coordinator, never the leads, their workers or the general session. It overrides the user's own `/autocompact` there, which then does nothing, and needs a restart of the coordinator to take effect, also when it's changed or removed | not set: the user's own `/autocompact` decides |
 | Animations | `on`: in the report and usage panes, what works and what waits on the user moves · `off`: they stand still, which costs the computer a little less. No tokens either way. Open panes follow within seconds; anything but `off` counts as `on` | `on` |
 
 There is also `Agent`, the kind of agent that leads and workers run on. `claude`, the
@@ -55,7 +55,7 @@ repo says what another one needs.
 Then say in one sentence what changed. It counts from the coordinator's next
 decision, with no restart needed; `Permissions` waits for the next start
 of the coordinator, or of each lead or worker, `Compact at` for the next start of the
-coordinator, and `Worker model` for the next lead or worker.
+coordinator, overriding `/autocompact` from then on, and `Worker model` for the next lead or worker.
 
 The same settings can be given when the user starts a coordinator in a terminal:
 `coh <name> [dir] --review … --merge … --prs … --permissions … --workers … --worker-model … --compact-at … --animations …`.

@@ -120,6 +120,7 @@ coh web ~/code/website      # a coordinator with a name you pick: web-coord in h
 coh api ~/code/api --review thorough --merge me
 coh work ~/code/app --review none --merge you --prs stacked
 coh --no-repo desk ~/Desk   # one for everything else: research, ideas, odd jobs
+coh help                    # every command and flag
 coh report                  # the live report of the project you're in, in this pane; usage likewise
 coh layout                  # in a coordinator's workspace: opens closed dashboard panes again
 coh resume                  # after a restart of herdr: brings every coordinator back
@@ -202,12 +203,12 @@ For a shell in the coordinator's folder, split a pane with herdr's own keys.
 ```
 website 3 open   1 needs you
 
-                                work    PR      CI      review  merged
-▌ ! login-timeout  needs you    ◉───────○───────○───────○───────○  4m
+                                    work    PR      CI      review  merged
+▌ ! fix-login-timeout  needs you    ◉───────○───────○───────○───────○  4m
 ▌   asks: Keep people signed in for 30 days?
-▌ ✓ token-refresh  your review  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  1h 35m  #42
+▌ ✓ fix-token-refresh  your review  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  1h 35m  #42
 ▌   Refresh the token before it runs out
-▌ ▸ export-csv     working      ◉━━━━━━━○───────○───────○───────○  12m  +2
+▌ ▸ feat-export-csv    working      ◉━━━━━━━○───────○───────○───────○  12m  +2
 ▌   CSV export of the orders
 ```
 
@@ -280,9 +281,9 @@ without taking the focus, and you get the same as a short list in the chat:
 ```
 **website** · 3 open · 1 needs you
 
-- **login-timeout**: needs you for 4m · no pull request yet
-- **token-refresh**: your review for 1h 35m · #42 CI passed
-- **export-csv**: working for 12m · no pull request yet · +2 workers
+- **fix-login-timeout**: needs you for 4m · no pull request yet
+- **fix-token-refresh**: your review for 1h 35m · #42 CI passed
+- **feat-export-csv**: working for 12m · no pull request yet · +2 workers
 
 **Merged**
 - #41 fix: keep the session after a restart
@@ -348,11 +349,11 @@ own settings, so its keys, tabs and windows work as always:
 
 ```
  agents           need you         🟢 5h ▰▰▰▰▱▱▱▱▱▱ 37% · 2h 29m left
- ● login-timeout
+ ● fix-login-timeout
    asks you a question
- ● export-csv
+ ● feat-export-csv
    worker waits on you
- ○ token-refresh
+ ○ fix-token-refresh
    #42 for your review
 ```
 
@@ -373,8 +374,8 @@ second lines go away, and the list only has the agents that herdr itself sees wa
 report sends for all, and another takes over when it stops. If you had the stages of an
 earlier co-herdr in the sidebar, they still work with their old lines.
 
-A new lead's workspace is named without its type, `login-timeout` for `fix/login-timeout`,
-as the sidebar is narrow. The agent, the folder and the branch keep it.
+A new lead's workspace is named like its agent and its folder, `fix-login-timeout` for the
+branch `fix/login-timeout`. The sidebar is narrow, so short names read best there.
 
 ## The skills
 
@@ -489,7 +490,7 @@ won't ask:
 | `--prs` | `single`: one pull request per task · `stacked`: small ones, each built on the last, for teams that review actively. A GitHub stack where the repo allows it, else a plain chain of bases | `single` |
 | `--permissions` | `auto`: ordinary steps run, risky ones are checked · `manual`: you approve each step · `acceptEdits`: edits run, commands ask. The coordinator, the leads and their workers all get it | `auto` |
 | `--workers` | how many leads and their workers together, despite the name, may be busy at once; the coordinator queues the rest. Your dial between speed and tokens: lower it when you're near your usage limit | none |
-| `--compact-at` | the size in tokens that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more. Only the coordinator's, not the leads', their workers' or general's. It won't ask about this one | `100k` |
+| `--compact-at` | the size in tokens that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more. It overrides your own `/autocompact` there, and a change needs a restart of the coordinator. Only the coordinator's, not the leads', their workers' or general's. It won't ask about this one | not set: your own `/autocompact` decides |
 | `--animations` | `on` or `off`: whether the report and usage panes move. It won't ask about this one | `on` |
 | `--worker-model` | `auto`: the coordinator picks for each task, Sonnet for clear, mechanical work and Opus for the rest · or one model for all leads and their workers, such as `sonnet` or `opus`. It won't ask about this one | Claude Code's default |
 
@@ -520,9 +521,11 @@ A long chat costs tokens on every turn, so the coordinator keeps little in its o
   Paper, your connectors and your own skills stay. Its subagents go without the same
   tools; leads, workers, the general session and your own sessions keep everything. The
   list is `lighter` in `bin/coh`.
-- **It compacts early.** Claude Code summarizes the chat a little before `Compact at`,
-  about 67,000 tokens in for `100k`. That's set for its session only: your settings
-  files, the leads, their workers and the general session keep what you have.
+- **It can compact early.** Unless you set `Compact at`, your own `/autocompact` decides
+  when Claude Code summarizes the chat, as in any session. Set, it overrides `/autocompact`
+  in the coordinator's session, and a change needs a restart of the coordinator. The chat
+  is then summarized a little before that size: about 67,000 tokens in for `100k`. Your
+  settings files, the leads, their workers and the general session keep what you have.
 - **Nothing important is only in the chat.** Lasting rules are in the settings file, a
   topic's decisions in its pull request, and ideas and open questions in a "Next up"
   list in the settings file. Say "put that on next up", or "what's next up?".
@@ -589,6 +592,19 @@ It needs `git`, `jq`, `python3`, `shellcheck` and `cargo` ([Rust](https://rustup
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours. CI runs the same
 command on every pull request and on `main`.
+
+```bash
+tests/perf.sh                       # what the report and usage panes cost, in two minutes
+tests/perf.sh --main <checkout>     # the same, beside those of main
+```
+
+CI runs this one on pull requests too, as the job `perf`, with the numbers on the run's
+summary page. With 20 made-up topics, it counts what the panes redraw and write, the
+commands they start and what they send to herdr, and fails over a limit in `tests/perf.py`.
+When nothing changes, nothing may be redrawn. Nor may usage while its tab is hidden;
+the report stays up to date there, within the same limits. CPU time and memory are only shown beside
+those of `main`, as they change from run to run. It runs the panes from outside, so it
+can't see what herdr itself spends on drawing them.
 
 ## License
 

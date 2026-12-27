@@ -95,7 +95,14 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
         let lines: Vec<String> = screen.frame(cols, rows, &palette, None).iter().map(|line| paint(line, cols)).collect();
         return print(&lines.join("\n"));
     }
-    std::panic::set_hook(Box::new(|_| {})); // its words would land in the middle of the pane
+    // A panic's words would land in the middle of the pane. Those of the drawing come after it.
+    let words = Arc::new(Mutex::new(String::new()));
+    let heard = Arc::clone(&words);
+    std::panic::set_hook(Box::new(move |panic| {
+        if std::thread::current().name() == Some("main") {
+            *heard.lock().unwrap_or_else(PoisonError::into_inner) = panic.to_string();
+        }
+    }));
     let palette = Arc::new(Mutex::new(theme::palette()));
     // A screen that never rests has `shown` always true, for what it looks at. Its animations rest all
     // the same, so only they follow this one, and only once they're on.
@@ -124,7 +131,10 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
     });
     Arc::clone(&screen).start();
     let colors = || *palette.lock().unwrap_or_else(PoisonError::into_inner);
-    live::live(|cols, rows, beat| screen.frame(cols, rows, &colors(), beat), || animated.load(Relaxed), || seen.now(), S::RESTS);
+    let frame = |cols, rows, beat| screen.frame(cols, rows, &colors(), beat);
+    if live::live(frame, || animated.load(Relaxed), || seen.now(), S::RESTS).is_err() {
+        fail(&words.lock().unwrap_or_else(PoisonError::into_inner));
+    }
 }
 
 fn main() {
