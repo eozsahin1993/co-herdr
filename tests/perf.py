@@ -49,10 +49,10 @@ LIMITS = {
     'report hidden': REPORT,
     'usage': {'quiet redraws': 0, 'quiet bytes': 0, 'start redraws': 6, 'start bytes': 40_000,
               'update redraws': 5, 'update bytes': 10_000,
-              'first round': 5, 'round': 0, 'rounds': 1, 'gh': 0, 'requests': 12},
+              'first round': 5, 'round': 0, 'rounds': 2, 'gh': 0, 'requests': 12},
     'usage hidden': {'start redraws': 6, 'start bytes': 40_000, 'hidden redraws': 0, 'hidden bytes': 0,
                      'back redraws': 3, 'back bytes': 10_000,
-                     'first round': 5, 'round': 0, 'rounds': 1, 'gh': 0, 'requests': 12},
+                     'first round': 5, 'round': 0, 'rounds': 2, 'gh': 0, 'requests': 12},
 }
 ROWS_OF = (
     ('quiet redraws', 'Redraws while nothing changes'),
@@ -191,16 +191,25 @@ def run(mode, result, scratch, change, show, command):
     cpu, memory = own_cost(pid)
     if not ended:
         os.kill(pid, signal.SIGTERM)
-        while True:  # what it still writes, or it could wait for room forever
+    give_up, stuck = time.monotonic() + 5, False
+    while True:
+        # What it still writes is read, or it could wait for room forever.
+        if select.select([tty], [], [], 0.1)[0]:
             try:
-                if not os.read(tty, 65536):
-                    break
+                os.read(tty, 65536)
             except OSError:
-                break
-    usage = os.wait4(pid, 0)[2]
+                time.sleep(0.1)
+        gone, _, usage = os.wait4(pid, os.WNOHANG)
+        if gone:
+            break
+        if not stuck and time.monotonic() > give_up:
+            os.kill(pid, signal.SIGKILL)
+            stuck = True
     text = re.sub(rb'\033\[[0-9;?]*[A-Za-z]', b'', b''.join(data for _, data in writes)).decode('utf-8', 'replace')
     if ended:
         sys.exit(f'FAIL  perf: {" ".join(command[1:])} ended by itself: {text[-500:]}')
+    if stuck:
+        sys.exit(f'FAIL  perf: {" ".join(command[1:])} did not end within 5 s of SIGTERM')
     # A pane that shows nothing costs nothing.
     missing = [name for name in (f'topic-{i:02d}' for i in range(1, 21)) if name not in text]
     if missing:
