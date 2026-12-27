@@ -100,7 +100,7 @@ What you type where. Only a slash means a skill; everything else is a command:
 | | `coh sidebar` | the look of herdr's own sidebar and bar |
 | **In Claude** | `/coh` | start the project's coordinator, or bring it back |
 | | `/coh report`, `/coh usage` | open that dashboard pane, and get its content in the chat |
-| | `/coh terminal` | open the dashboard's terminal |
+| | `/coh terminal` | open a terminal above the report |
 | | `/coh settings` | see and change the project's settings |
 | | `/coh kickoff <topic>` | in the coordinator's session: start a lead for it, as when you just ask |
 | **Nowhere:** agents use these skills by themselves | coh-kickoff, coh-watch, coh-review, coh-cleanup, coh-settings | start leads and workers, wait for them, review, tidy up, keep your settings |
@@ -166,22 +166,20 @@ clone's folder can keep its old name.
 
 ## The dashboard
 
-Every new coordinator opens with three panes beside it:
+Every new coordinator opens with two panes beside it:
 
 ```
 ┌───────────────────────────┬──────────────────┐
-│                           │ terminal         │
+│                           │ report           │
 │                           │                  │
-│                           ├──────────────────┤
-│ Claude, the coordinator   │ report           │
 │                           │                  │
+│ Claude, the coordinator   │                  │
 │                           │                  │
 │                           ├──────────────────┤
 │                           │ usage            │
 └───────────────────────────┴──────────────────┘
 ```
 
-- **terminal**: a shell in the coordinator's folder, for you.
 - **report**: one row per topic, with its status, how far it is (work, pull request,
   CI, review, merged), the time in that status, its pull request and `+2` for two
   workers. Under it is what it's doing, if there's room: the title Claude gave the session,
@@ -197,6 +195,9 @@ Every new coordinator opens with three panes beside it:
   in herdr's own bar: see "The look of herdr itself".
 
 Topics that don't fit in a pane are counted in a last line.
+
+For a shell in the coordinator's folder, split a pane with herdr's own keys, or run
+`coh layout terminal`: that opens one above the report.
 
 ```
 website 13:22:21 · 3 open   1 needs you
@@ -240,8 +241,8 @@ If you closed a pane, herdr's server restarted, or your coordinator is older tha
 the dashboard, run this in a terminal in the coordinator's workspace:
 
 ```bash
-coh layout           # every missing pane
-coh layout report    # only that one: terminal, report or usage
+coh layout           # the report and the usage, if missing
+coh layout report    # only that one: report, usage or terminal
 ```
 
 It opens the panes that are missing, and starts the report and the usage again
@@ -283,8 +284,8 @@ without taking the focus, and you get the same as a short list in the chat:
 ```
 
 The last two come from "Next up" in the settings file, where the coordinator keeps them.
-`/coh usage` does the same for the limits and tokens, and `/coh terminal` opens the
-terminal. In another Claude session, such as a lead's, no pane opens and you get just the
+`/coh usage` does the same for the limits and tokens, and `/coh terminal` opens a
+terminal above the report. In another Claude session, such as a lead's, no pane opens and you get just the
 list. Without a repository, the report lists the agents beside the coordinator, so ask for
 it in the coordinator's session.
 

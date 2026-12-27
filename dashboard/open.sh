@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Open the dashboard beside a coordinator: Claude keeps the left side at full
-# height, and on the right come a terminal, the report and the usage. The focus
-# stays where it is.
+# height, and on the right come the report and the usage. A terminal goes above
+# them only when asked for by name. The focus stays where it is.
 #
 #   open.sh                                     this herdr workspace, a coordinator's
 #   open.sh --only terminal|report|usage        the same, but only that pane
@@ -85,8 +85,8 @@ start() {
   done
 }
 
-# wanted <name>: whether this run is about that pane.
-wanted() { [[ -z $only || $only == "$1" ]]; }
+# wanted <name>: whether this run is about that pane. The terminal only by its name.
+wanted() { if [[ -n $only ]]; then [[ $only == "$1" ]]; else [[ $1 != terminal ]]; fi; }
 
 did=""
 for name in report usage; do
@@ -169,7 +169,7 @@ above() {
   [[ -z $had ]] || focus $had
 }
 
-# The terminal gets 27% of the height, and the report 66% of the rest. Only the
+# The report gets 70% of the height, or of what a terminal leaves: that takes 27%. Only the
 # pane that makes room changes its size.
 opened=""
 if wanted terminal && [[ -z $terminal ]]; then
@@ -177,14 +177,14 @@ if wanted terminal && [[ -z $terminal ]]; then
   terminal=$new
 fi
 if wanted report && [[ -z $report ]]; then
-  if [[ -n $usage ]]; then above "$usage" 0.66 report
+  if [[ -n $usage ]]; then above "$usage" 0.7 report
   elif [[ -n $terminal ]]; then split "$terminal" down 0.27 report
   else split "$claude" right 0.55 report; fi
   report=$new
   start "$report" report
 fi
 if wanted usage && [[ -z $usage ]]; then
-  if [[ -n $report ]]; then split "$report" down 0.66 usage
+  if [[ -n $report ]]; then split "$report" down 0.7 usage
   elif [[ -n $terminal ]]; then split "$terminal" down 0.27 usage
   else split "$claude" right 0.55 usage; fi
   start "$new" usage

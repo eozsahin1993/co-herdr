@@ -184,13 +184,11 @@ layout() {
   # shellcheck disable=SC2088  # typed as it is: the pane's shell expands it
   local pane="~/.local/bin/coh"
   equals "$(grep -E '^herdr pane (split|rename|run|swap|close)' "$FAKE/calls")" "herdr pane split pNew --direction right --ratio 0.55 --cwd $1 --no-focus
-herdr pane rename p1 terminal
-herdr pane split p1 --direction down --ratio 0.27 --cwd $1 --no-focus
-herdr pane rename p2 report
-herdr pane run p2 $pane report${2:+ $2}
-herdr pane split p2 --direction down --ratio 0.66 --cwd $1 --no-focus
-herdr pane rename p3 usage
-herdr pane run p3 $pane usage${2:+ $2}"
+herdr pane rename p1 report
+herdr pane run p1 $pane report${2:+ $2}
+herdr pane split p1 --direction down --ratio 0.7 --cwd $1 --no-focus
+herdr pane rename p2 usage
+herdr pane run p2 $pane usage${2:+ $2}"
 }
 
 a_new_coordinator_opens_with_the_dashboard() {
@@ -258,7 +256,7 @@ without_a_repository_the_dashboard_knows_it() {
 a_failed_split_still_starts_the_coordinator() {
   role; dashboard_installed
   local n
-  for n in 1 2 3; do
+  for n in 1 2; do
     : >"$FAKE/calls"
     rm -f "$FAKE/panes"
     echo "$n" >"$FAKE/split-fails"

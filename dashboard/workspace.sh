@@ -11,7 +11,8 @@ source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../agents/load.sh"
 # open.sh, and its name in the coh skill's SKILL.md.
 tiles="report usage"
 is_tile() { [[ -n ${1:-} && " $tiles " == *" $1 "* ]]; }
-# All the panes beside a coordinator, by their names in herdr. The terminal is just a shell.
+# All the panes there can be beside a coordinator, by their names in herdr. The terminal is
+# just a shell, and opens only when asked for.
 beside_it="terminal $tiles"
 is_beside_it() { [[ -n ${1:-} && " $beside_it " == *" $1 "* ]]; }
 
