@@ -40,18 +40,19 @@ CHANGE = {'report': 72, 'usage': 50, 'usage hidden': 50}
 SHOW = 90
 
 # The limits, with 20 topics. Raise one only for a cost the pull request means to add, and say so there.
-# What each is, is in ROWS_OF below; what was measured is in the pull request that set it. None: not settled yet.
+# What each is, is in ROWS_OF below; what was measured is in the pull request that set it.
 REPORT = {'quiet redraws': 0, 'quiet bytes': 0, 'start redraws': 6, 'start bytes': 40_000,
           'minute redraws': 4, 'minute bytes': 30_000, 'change redraws': 2, 'change bytes': 2_000,
-          'first round': 50, 'round': 43, 'rounds': 25, 'gh': 2, 'requests': 700}
+          'first round': 47, 'round': 40, 'rounds': 25, 'gh': 2, 'requests': 700}
 LIMITS = {
     'report': REPORT,
     'report hidden': REPORT,
     'usage': {'quiet redraws': 0, 'quiet bytes': 0, 'start redraws': 6, 'start bytes': 40_000,
               'update redraws': 5, 'update bytes': 10_000,
-              'first round': 5, 'round': 0, 'rounds': 1, 'gh': 0, 'requests': 0},
-    'usage hidden': {'start redraws': 6, 'start bytes': 40_000, 'hidden redraws': 0, 'hidden bytes': 0, 'hidden commands': None, 'back redraws': None,
-                     'back bytes': None, 'gh': 0, 'requests': 0},
+              'first round': 5, 'round': 0, 'rounds': 1, 'gh': 0, 'requests': 12},
+    'usage hidden': {'start redraws': 6, 'start bytes': 40_000, 'hidden redraws': 0, 'hidden bytes': 0,
+                     'back redraws': 3, 'back bytes': 10_000,
+                     'first round': 5, 'round': 0, 'rounds': 1, 'gh': 0, 'requests': 12},
 }
 ROWS_OF = (
     ('quiet redraws', 'Redraws while nothing changes'),
@@ -70,7 +71,6 @@ ROWS_OF = (
     ('gh', f'Calls of gh in {END} s'),
     ('hidden redraws', 'Redraws in 78 s hidden'),
     ('hidden bytes', 'Bytes written in 78 s hidden'),
-    ('hidden commands', 'Commands in 78 s hidden'),
     ('back redraws', 'Redraws in the 25 s after it is shown'),
     ('back bytes', 'Bytes written in the 25 s after it is shown'),
     ('requests', f"Requests to herdr's socket in {END} s"),
@@ -81,19 +81,63 @@ def part(mode, at):
     return next((name for name, start, end in PARTS[mode] if start <= at < end), None)
 
 
-def answer(server, times, begun):
-    """herdr's socket: it says yes to everything, and counts."""
-    def serve(client):
-        with client, client.makefile('rb') as lines:
-            for _ in lines:
-                times.append(time.monotonic() - begun)
-                client.sendall(b'{"id":"stage","result":{}}\n')
-    while True:
+class Herdr:
+    """herdr's socket. It answers from the files of the fake herdr, in the shapes of herdr 0.9.5, counts what
+    it is asked, and says so when another workspace is in front."""
+
+    def __init__(self, path, begun):
+        self.begun, self.times, self.unknown = begun, [], set()
+        self.server = socket.socket(socket.AF_UNIX)
+        self.server.bind(path)
+        self.server.listen(64)
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        while True:
+            threading.Thread(target=self.serve, args=(self.server.accept()[0],), daemon=True).start()
+
+    @staticmethod
+    def rows(kind):
+        with open(os.path.join(os.environ['FAKE'], kind + 's'), encoding='utf-8') as f:
+            return [json.loads(line) for line in f]
+
+    def in_front(self):
+        return next(row['workspace_id'] for row in self.rows('workspace') if row['focused'])
+
+    def result(self, method, params):
+        kind, _, what = method.partition('.')
+        if what == 'report_metadata' or method == 'agent.view.set':
+            return {}
+        if method == 'events.subscribe':
+            return {'type': 'subscription_started'}
+        if method in ('pane.get', 'pane.current'):  # only the panes that run here ask
+            return {'pane': {'pane_id': params.get('pane_id'), 'workspace_id': 'wMain', 'tab_id': 'wMain:t1'}}
+        if kind in ('workspace', 'tab', 'agent') and what == 'list':
+            return {kind + 's': self.rows(kind)}
+        if kind in ('workspace', 'tab') and what == 'get':
+            return {kind: next(row for row in self.rows(kind) if row[kind + '_id'] == params[kind + '_id'])}
+        self.unknown.add(method)
+        return None
+
+    def serve(self, client):
         try:
-            client, _ = server.accept()
-        except OSError:
-            return
-        threading.Thread(target=serve, args=(client,), daemon=True).start()
+            with client, client.makefile('rb') as lines:
+                for line in lines:
+                    self.times.append(time.monotonic() - self.begun)
+                    ask = json.loads(line)
+                    front, result = self.in_front(), self.result(ask['method'], ask.get('params') or {})
+                    self.send(client, {'id': ask.get('id'), **({'error': {'code': 'invalid_request'}} if result is None else {'result': result})})
+                    while ask['method'] == 'events.subscribe':
+                        time.sleep(0.1)
+                        if self.in_front() != front:
+                            front = self.in_front()
+                            self.send(client, {'event': 'workspace_focused', 'data': {'type': 'workspace_focused', 'workspace_id': front}})
+        except OSError:  # it hung up
+            pass
+
+    @staticmethod
+    def send(client, message):
+        client.sendall(json.dumps(message).encode() + b'\n')
 
 
 def own_cost(pid):
@@ -111,12 +155,9 @@ def own_cost(pid):
 def run(mode, result, scratch, change, show, command):
     os.mkfifo(scratch + '.calls')
     calls_pipe = os.open(scratch + '.calls', os.O_RDWR | os.O_NONBLOCK)  # both ways: it never ends
-    server = socket.socket(socket.AF_UNIX)
-    server.bind(scratch + '.sock')
-    server.listen(16)
     # From when the data was made, or a slow start would move the minutes into a quiet part.
-    begun, requests = time.monotonic() - (time.time() - int(os.environ['PERF_BEGUN'])), []
-    threading.Thread(target=answer, args=(server, requests, begun), daemon=True).start()
+    begun = time.monotonic() - (time.time() - int(os.environ['PERF_BEGUN']))
+    herdr = Herdr(scratch + '.sock', begun)
     pid, tty = pty.fork()
     if not pid:
         fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack('HHHH', ROWS, COLS, 0, 0))
@@ -165,6 +206,9 @@ def run(mode, result, scratch, change, show, command):
     if missing:
         sys.exit(f'FAIL  perf: {" ".join(command[1:])} never showed {", ".join(missing)}')
 
+    if herdr.unknown:
+        sys.exit(f"FAIL  perf: the fake herdr's socket got a request it doesn't know: {', '.join(sorted(herdr.unknown))}")
+
     # Everything written at once is one redraw, however many writes it took.
     redraws, last = [], None
     for at, data in writes:
@@ -193,11 +237,9 @@ def run(mode, result, scratch, change, show, command):
     later = [r for r in rounds if r[0][0] >= PARTS[mode][0][2]]
     biggest = max(later, key=len, default=[])
     found.update({'first round': len(rounds[0]) if rounds else 0, 'round': len(biggest), 'rounds': len(rounds), 'gh': sum(c.startswith('gh ') for _, c in calls),
-                  'requests': len(requests)})
-    hidden = [(at, call) for at, call in calls if part(mode, at) == 'hidden']
-    found['hidden commands'] = len(hidden)
+                  'requests': len(herdr.times)})
     kinds = collections.Counter(' '.join(re.sub(r' -C \S+', '', call).split()[:2])
-                                for _, call in (hidden if mode == 'usage hidden' else biggest))
+                                for _, call in biggest)
     scale = 1 if sys.platform == 'darwin' else 1024
     with open(result, 'w', encoding='utf-8') as f:
         json.dump({'found': {key: found[key] for key, _ in ROWS_OF}, 'first': first and ' '.join(first.split())[:200],
@@ -220,14 +262,13 @@ def judge(folder):
             if key not in limits:
                 continue
             value, limit = this['found'][key], limits[key]
-            fine = limit is None or value <= limit
-            out.append(f'| {name} | {value:,} | {format(other["found"][key], ",") if other else "–"} | '
-                       + ('not settled | only shown |' if limit is None else f'{limit:,} | {"ok" if fine else "**over**"} |'))
+            fine = value <= limit
+            out.append(f'| {name} | {value:,} | {format(other["found"][key], ",") if other else "–"} | {limit:,} | {"ok" if fine else "**over**"} |')
             if not fine:
                 more = ''
                 if key in ('quiet redraws', 'hidden redraws'):
                     more = f'. The first, {this["first"]}'
-                elif key == 'round' or key == 'hidden commands':
+                elif key == 'round':
                     more = ': ' + ', '.join(f'{n}x {kind}' for kind, n in this['kinds'])
                 over.append(f'coh {pane}: {name[0].lower() + name[1:]}: {value:,}, the limit is {limit:,}{more}')
         for key, name, form in (('cpu', 'CPU time of the pane itself', lambda v: f'{v:.2f} s'),

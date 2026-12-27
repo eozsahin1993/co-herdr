@@ -110,9 +110,9 @@ measure() {
   # What changes once, on the way: topic-19 is done, and topic-01 has used some more tokens.
   jq -c 'if .workspace_id == "w19" then .agent_status = "done" | .state_change_seq = 2 else . end' "$FAKE/agents" >"$T/agents"
   reply topic-01 "$(($(/bin/date +%s) + 45))" 2000 >"$T/more"
-  python3 -I "$root/tests/perf.py" run report "$results/$1.report$end" "$T/report" "mv '$T/agents' '$FAKE/agents'" "" \
+  HERDR_PANE_ID=wMain:p2 python3 -I "$root/tests/perf.py" run report "$results/$1.report$end" "$T/report" "mv '$T/agents' '$FAKE/agents'" "" \
     "$code/bin/coh" report & pids+=($!)
-  python3 -I "$root/tests/perf.py" run "usage$end" "$results/$1.usage$end" "$T/usage" "cat '$T/more' >>'$log'" "$show" \
+  HERDR_PANE_ID=wMain:p3 python3 -I "$root/tests/perf.py" run "usage$end" "$results/$1.usage$end" "$T/usage" "cat '$T/more' >>'$log'" "$show" \
     "$code/bin/coh" usage & pids+=($!)
   for pid in "${pids[@]}"; do wait "$pid" || status=1; done
   [[ ! -s $FAKE/unknown ]] || fail "a fake got a call it doesn't know: $(cat "$FAKE/unknown")"
