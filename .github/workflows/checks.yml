@@ -17,3 +17,19 @@ jobs:
         with:
           persist-credentials: false
       - run: tests/run.sh
+
+  # What the report and usage panes cost to run. The numbers are on the run's summary page.
+  perf:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: main
+          persist-credentials: false
+      - run: tests/perf.sh --main main

@@ -540,6 +540,18 @@ It needs `git`, `jq`, `python3` and `shellcheck`. The tests use a fake `herdr` a
 and a temp home folder, so they touch nothing of yours. CI runs the same
 command on every pull request and on `main`.
 
+```bash
+tests/perf.sh                       # what the report and usage panes cost, in two minutes
+tests/perf.sh --main <checkout>     # the same, beside those of main
+```
+
+CI runs this one on pull requests too, as the job `perf`, with the numbers on the run's
+summary page. With 20 made-up topics, it counts what the panes redraw and write, the
+commands they start and what they send to herdr, and fails over a limit in `tests/perf.py`.
+When nothing changes, nothing may be redrawn. CPU time and memory are only shown beside
+those of `main`, as they change from run to run. It runs the panes from outside, so it
+can't see what herdr itself spends on drawing them.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
