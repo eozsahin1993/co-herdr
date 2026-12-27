@@ -7,7 +7,7 @@ use crate::live::Beat;
 use crate::settings::Settings;
 use crate::sidebar::Sidebar;
 use crate::system::{every, load, run, run_json, save};
-use crate::time::{now, span};
+use crate::time::{now, parse, span};
 use crate::Screen;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -224,11 +224,12 @@ fn of_runs(runs: &[&Value]) -> Stage {
 }
 
 /// CI from the workflow runs, for a token that can't read checks. It's one call for all pull requests.
-/// Only if there are more runs than that gives, the topics it may lack runs of get a call each.
+/// Only if there are more runs than that gives, the topics it may lack runs of get a call each:
+/// those whose commit is older than the list goes back, as no run is older than its commit.
 fn read_runs(pulls: &mut [Pull]) {
     let list = |more: &[&str]| {
         let limit = RUNS.to_string();
-        let args = ["run", "list", "--limit", &limit, "--json", "headSha,status,conclusion"];
+        let args = ["run", "list", "--limit", &limit, "--json", "headSha,status,conclusion,createdAt"];
         match run_json("gh", &[&args, more].concat())? {
             Value::Array(runs) => Some(runs),
             _ => None,
@@ -239,15 +240,18 @@ fn read_runs(pulls: &mut [Pull]) {
     }
     let Some(runs) = list(&[]) else { return };
     let cut = runs.len() >= RUNS;
-    // The runs of the last commit in a list that was cut may go on after it.
-    let last = runs.last().filter(|_| cut).map(|run| run["headSha"].clone());
+    let back_to = runs.last().and_then(|run| parse(run["createdAt"].as_str()?));
     let trees = if cut { run("git", &["worktree", "list", "--porcelain"]).unwrap_or_default() } else { String::new() };
     for pull in pulls {
         let its: Vec<&Value> = runs.iter().filter(|run| run["headSha"] == pull.head.as_str()).collect();
-        if !cut || !its.is_empty() && last.as_ref().is_some_and(|last| last != pull.head.as_str()) {
-            pull.checks = of_runs(&its);
+        let ci = of_runs(&its);
+        if !cut || ci == Now {
+            pull.checks = ci;
         } else if !pull.fork && trees.lines().any(|line| line.strip_prefix("branch refs/heads/") == Some(&pull.branch)) {
-            if let Some(its) = list(&["--commit", &pull.head]) {
+            let made = run("git", &["show", "-s", "--format=%ct", &pull.head]).and_then(|at| at.trim().parse::<f64>().ok());
+            if made.zip(back_to).is_some_and(|(made, back_to)| made > back_to) {
+                pull.checks = ci;
+            } else if let Some(its) = list(&["--commit", &pull.head]) {
                 pull.checks = of_runs(&its.iter().collect::<Vec<_>>());
             }
         }

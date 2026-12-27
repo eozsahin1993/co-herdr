@@ -99,20 +99,27 @@ without_the_runs_either_ci_is_unknown() {
 }
 
 runs_that_do_not_fit_in_one_list_are_asked_for_by_commit() {
-  unreadable new 1; unreadable half 2; unreadable old 3; unreadable none 4
+  unreadable half 1; unreadable old 2; unreadable none 3; unreadable busy 4
   github open feat/elsewhere 5 elsewhere '{"headRefOid": "sha-elsewhere"}'   # no worktree: no topic
-  runs sha-new completed success
-  local n
-  for ((n = 0; n < 98; n++)); do echo '{"headSha": "sha-other", "status": "completed", "conclusion": "success"}'; done >>"$T/runs"
-  runs sha-half completed success completed failure   # the list ends between the two
-  runs sha-old in_progress ""
+  # One made after the oldest run of the list: that one has all its runs.
+  topic w6 feat/new idle
+  local new n; new=$(GIT_COMMITTER_DATE="2026-03-02T00:00:00Z" git commit-tree -m new "HEAD^{tree}")
+  github open feat/new 6 new "{\"headRefOid\": \"$new\"}"
+  runs "$new" completed success
+  runs sha-half completed success
+  runs sha-busy in_progress ""
+  for ((n = 0; n < 97; n++)); do echo '{"headSha": "sha-other", "status": "completed", "conclusion": "success"}'; done >>"$T/runs"
+  runs sha-half completed failure   # past the end of the list, and others are between the two
+  runs sha-old completed success
+  jq -c '.[] | .createdAt = "2026-03-01T00:00:00Z"' "$FAKE/runs" >"$T/runs"; jq -s . "$T/runs" >"$FAKE/runs"
   report 80 22
-  [[ $(row feat-new) == *"●━●━●━◉─○  0m  #1" ]] || fail "$out"
-  [[ $(row feat-half) == *"●━●━✗─○─○  0m  #2" ]] || fail "$out"
-  [[ $(row feat-old) == *"●━●━◉─○─○  0m  #3" ]] || fail "$out"
-  [[ $(row feat-none) == *"●━●─○─○─○  0m  #4" ]] || fail "$out"
-  equals "$(grep -c "^gh run list" "$FAKE/calls")" 4
-  not_called "--commit sha-elsewhere"
+  [[ $(row feat-half) == *"●━●━✗─○─○  0m  #1" ]] || fail "$out"
+  [[ $(row feat-old) == *"●━●━●━◉─○  0m  #2" ]] || fail "$out"
+  [[ $(row feat-none) == *"●━●─○─○─○  0m  #3" ]] || fail "$out"
+  [[ $(row feat-busy) == *"●━●━◉─○─○  0m  #4" ]] || fail "$out"
+  [[ $(row feat-new) == *"●━●━●━◉─○  0m  #6" ]] || fail "$out"
+  equals "$(grep -c "^gh run list" "$FAKE/calls")" 4   # the list, half, old and none
+  not_called "--commit sha-elsewhere"; not_called "--commit $new"
 }
 
 a_token_that_reads_checks_does_not_ask_for_runs() {
