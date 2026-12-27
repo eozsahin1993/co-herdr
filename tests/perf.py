@@ -50,7 +50,7 @@ LIMITS = {
     'usage': {'quiet redraws': 0, 'quiet bytes': 0, 'start redraws': 6, 'start bytes': 40_000,
               'update redraws': 5, 'update bytes': 10_000,
               'first round': None, 'round': None, 'rounds': None, 'gh': 0, 'requests': 0},
-    'usage hidden': {'hidden redraws': 0, 'hidden bytes': 0, 'hidden commands': None, 'back redraws': None,
+    'usage hidden': {'start redraws': 6, 'start bytes': 40_000, 'hidden redraws': 0, 'hidden bytes': 0, 'hidden commands': None, 'back redraws': None,
                      'back bytes': None, 'gh': 0, 'requests': 0},
 }
 ROWS_OF = (
@@ -114,7 +114,8 @@ def run(mode, result, scratch, change, show, command):
     server = socket.socket(socket.AF_UNIX)
     server.bind(scratch + '.sock')
     server.listen(16)
-    begun, requests = time.monotonic(), []
+    # From when the data was made, or a slow start would move the minutes into a quiet part.
+    begun, requests = time.monotonic() - (time.time() - int(os.environ['PERF_BEGUN'])), []
     threading.Thread(target=answer, args=(server, requests, begun), daemon=True).start()
     pid, tty = pty.fork()
     if not pid:

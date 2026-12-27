@@ -10,6 +10,7 @@
 # git, jq and python3.
 # It only sees the panes, from outside. What herdr spends on drawing what they write isn't in it.
 # shellcheck disable=SC2016  # the $names in single quotes are jq's, and the shims' own
+summary=${GITHUB_STEP_SUMMARY:-}  # lib.sh takes away all of GitHub's
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -33,7 +34,7 @@ reply() {
 
 # Twenty topics in every state the panes know, each with a session, a log and tokens today.
 topics() {
-  local i n status now log fields checks logs=()
+  local i n status log fields checks logs=()
   "$code/skills/coh-settings/settings.sh" --project app set Merge me >/dev/null
   for i in {1..20}; do
     n=$(printf 'topic-%02d' "$i"); path="$HOME/.herdr/worktrees/app/feat-$n"
@@ -60,8 +61,8 @@ topics() {
     } >"$log"
   done
   # What goes by the time comes last, as all the above can take a while on a busy machine. The first
-  # three topics are active: until 60 seconds from now, when the minutes change too.
-  now=$(/bin/date +%s)
+  # three topics are active: until 60 seconds from now, when the minutes change too. The run counts from now, too.
+  now=$(/bin/date +%s); export PERF_BEGUN=$now
   for i in {1..20}; do
     reply "$(printf 'topic-%02d' "$i")" $((now - (i <= 3 ? 30 : 3600) )) $((i * 10000)) >>"${logs[i - 1]}"
   done
@@ -127,4 +128,4 @@ done
 for pid in ${others[@]+"${others[@]}"}; do wait "$pid" || echo "main couldn't be measured in full" >&2; done
 for pid in "${pids[@]}"; do wait "$pid" || status=1; done
 [[ $status -eq 0 ]] || { echo "FAIL  perf: couldn't measure $judged" >&2; exit 1; }
-python3 -I "$root/tests/perf.py" judge "$results"
+GITHUB_STEP_SUMMARY=$summary python3 -I "$root/tests/perf.py" judge "$results"
