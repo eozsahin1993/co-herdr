@@ -149,26 +149,28 @@ init_refuses_a_folder_name_without_letters() {
 session_settings() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls"; }
 # compaction <agent>: the part of it that says when to compact.
 compaction() { session_settings "$1" | jq -c '{autoCompactWindow, env}'; }
+compacts_at_no_set_size() { not_called autoCompactWindow; not_called COMPACT; }
 compacts_at() { echo "{\"autoCompactWindow\":$1,\"env\":{\"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS\":\"$1\"}}"; }
 
 it_compacts_at_what_the_project_says() {
   role
   passes "$coordinator" one "$repo"
-  has "compacts at 300000 tokens"
-  equals "$(compaction one-coord)" "$(compacts_at 300000)"
+  lacks "compacts at"
+  compacts_at_no_set_size
   passes "$coordinator" two "$repo" --compact-at 150k
+  has "compacts at 150000 tokens"
   equals "$(compaction two-coord)" "$(compacts_at 150000)"
   passes "$coordinator" three "$repo"
   equals "$(compaction three-coord)" "$(compacts_at 150000)"
   [[ ! -e $HOME/.claude/settings.json ]] || fail "it wrote the user's settings"
 }
 
-a_wrong_size_in_the_settings_file_falls_back() {
+a_wrong_size_in_the_settings_file_sets_none() {
   role
   "$root/skills/coh-settings/settings.sh" --project app set "Compact at" 50k >/dev/null
   passes "$coordinator" web "$repo"
   has "isn't a number of tokens of 100000 or more: 50k"
-  equals "$(compaction web-coord)" "$(compacts_at 300000)"
+  compacts_at_no_set_size
 }
 
 only_the_coordinator_compacts_early() {
@@ -285,7 +287,6 @@ without_the_dashboard_installed_it_says_so_and_starts() {
   passes "$coordinator" web "$repo"
   has "run co-herdr's install.sh again"
   not_called "pane split"
-  equals "$(compaction web-coord)" "$(compacts_at 300000)"
 }
 
 the_coordinator_gets_the_status_line_and_general_does_not() {
@@ -347,7 +348,7 @@ check a_tab_that_cant_be_named_stops_nothing
 check the_dashboard_opens_before_the_first_prompt
 check layout_takes_a_panes_name_and_needs_the_dashboard
 check it_compacts_at_what_the_project_says
-check a_wrong_size_in_the_settings_file_falls_back
+check a_wrong_size_in_the_settings_file_sets_none
 check only_the_coordinator_compacts_early
 check init_opens_one_dashboard_and_none_for_general
 check without_a_repository_the_dashboard_knows_it

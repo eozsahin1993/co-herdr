@@ -56,14 +56,14 @@ tokens() {
   [[ -z ${BASH_REMATCH[2]} ]] || n=$((n * 1000))
   (( n >= agent_least_compact )) && echo "$n"
 }
-default_compact=300000  # the size to compact at when the project sets none
-# compact_of <project>: how large its coordinator's chat may get before it is compacted, in tokens.
+# compact_of <project>: how large its coordinator's chat may get before it is compacted, in
+# tokens. Nothing if the project doesn't say: then the user's own /autocompact decides.
 compact_of() {
   local at
   at=$([[ -x $settings_sh ]] && "$settings_sh" --project "$1" get "Compact at" || true)
-  tokens "${at:-$default_compact}" && return
-  echo "coh: Compact at in the settings of $1 isn't a number of tokens of $agent_least_compact or more: $at. Using $default_compact" >&2
-  echo "$default_compact"
+  [[ -n $at ]] || return 0
+  tokens "$at" && return
+  echo "coh: Compact at in the settings of $1 isn't a number of tokens of $agent_least_compact or more: $at. Going without, so your own /autocompact decides" >&2
 }
 # base_of <folder>: the default branch.
 base_of() {
@@ -276,5 +276,5 @@ if $general; then
     || die "the general session didn't come up ready in pane $gpane; check it in a terminal with: herdr agent read $gname"
   echo "general $gname: workspace $gworkspace, pane $gpane, $gwhere"
 fi
-echo "coordinator $name ($coord in herdr): workspace $workspace, pane $pane, $where, permissions $mode, compacts at $compact tokens"
+echo "coordinator $name ($coord in herdr): workspace $workspace, pane $pane, $where, permissions $mode${compact:+, compacts at $compact tokens}"
 if [[ -e $settings ]]; then echo "settings: $settings"; fi
