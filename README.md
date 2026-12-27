@@ -352,6 +352,9 @@ A config with `[ui]`, sidebar or `[theme.custom]` settings of its own is left al
 get the lines to add by hand. With several machines, run it on each. Red and yellow are
 written as your theme has them now: after you change the theme, change them there too.
 
+With these lines, the report also sets the filter of herdr's agents list, called `leads`, and
+sets it again every minute, in place of any other you choose there.
+
 The report sends what waits on you, without tokens, so the second lines go away, and the
 workers come back, about 15 seconds after it stops. With several coordinators in a repo, one
 report sends for all, and another takes over when it stops. If you had the stages of an
