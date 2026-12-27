@@ -35,8 +35,15 @@ PARTS = {
     'usage': (('start', 0, 12), ('quiet', 12, 50), ('update', 50, 76), ('quiet', 76, END)),
     # Its tab is hidden until 90, and until then it stands still, whatever changes.
     'usage hidden': (('start', 0, 12), ('hidden', 12, 90), ('back', 90, END)),
+    # With animations. Shown, a pane is drawn at every step, whether something changes or not. Hidden,
+    # it stands still as without them, until it's shown at 90.
+    'report on': (('start', 0, 12), ('moving', 12, END)),
+    'report hidden on': (('start', 0, 12), ('quiet', 12, 52), ('minute', 52, 72), ('change', 72, 88), ('quiet', 88, 90),
+                         ('back', 90, END)),
+    'usage on': (('start', 0, 12), ('moving', 12, END)),
+    'usage hidden on': (('start', 0, 12), ('hidden', 12, 90), ('back', 90, END)),
 }
-CHANGE = {'report': 72, 'usage': 50, 'usage hidden': 50}
+CHANGE = {'report': 72, 'usage': 50}  # by the first word of the run
 SHOW = 90
 
 # The limits, with 20 topics. Raise one only for a cost the pull request means to add, and say so there.
@@ -54,6 +61,16 @@ LIMITS = {
                      'back redraws': 3, 'back bytes': 10_000,
                      'commands': 5, 'gh': 0, 'requests': 12},
 }
+# With animations: at most eight redraws a second while it's shown, so 96, 824 and 200, and a few for
+# news. The bytes are about a third over what was measured. All else is as without them.
+LIMITS.update({
+    'report on': {'start redraws': 100, 'start bytes': 600_000, 'moving redraws': 840, 'moving bytes': 5_000_000,
+                  **{key: REPORT[key] for key in ('first round', 'round', 'rounds', 'gh', 'requests')}},
+    'report hidden on': {**REPORT, 'back redraws': 210, 'back bytes': 1_200_000},
+    'usage on': {'start redraws': 100, 'start bytes': 700_000, 'moving redraws': 840, 'moving bytes': 1_000_000,
+                 'commands': 5, 'gh': 0, 'requests': 12},
+    'usage hidden on': {**LIMITS['usage hidden'], 'back redraws': 210, 'back bytes': 260_000},
+})
 ROWS_OF = (
     ('quiet redraws', 'Redraws while nothing changes'),
     ('quiet bytes', 'Bytes written while nothing changes'),
@@ -70,6 +87,8 @@ ROWS_OF = (
     ('rounds', f'Rounds of commands in {END} s'),
     ('commands', f'Commands in {END} s'),
     ('gh', f'Calls of gh in {END} s'),
+    ('moving redraws', f'Redraws in the {END - 12} s after that'),
+    ('moving bytes', f'Bytes written in the {END - 12} s after that'),
     ('hidden redraws', 'Redraws in 78 s hidden'),
     ('hidden bytes', 'Bytes written in 78 s hidden'),
     ('back redraws', 'Redraws in the 25 s after it is shown'),
@@ -166,7 +185,7 @@ def run(mode, result, scratch, change, show, command):
                           TERM='xterm-256color', COLORTERM='truecolor')
         os.execv(command[0], command)
     writes, calls, rest, ended = [], [], b'', False
-    to_do = [(CHANGE[mode], change)] + ([(SHOW, show)] if mode == 'usage hidden' else [])
+    to_do = [(CHANGE[mode.split()[0]], change)] + ([(SHOW, show)] if mode.startswith('usage hidden') else [])
     while True:
         now = time.monotonic() - begun
         if now >= END:
@@ -236,8 +255,10 @@ def run(mode, result, scratch, change, show, command):
         found[name + ' bytes'] += len(data)
         if name in ('quiet', 'hidden') and first is None:
             first = f'{at:.0f} s in: ' + re.sub(rb'\033\[[0-9;?]*[A-Za-z]', b' ', data).decode('utf-8', 'replace')
-    if not any(at >= CHANGE[mode] for at, _ in redraws):
+    if not any(at >= CHANGE[mode.split()[0]] for at, _ in redraws):
         sys.exit(f'FAIL  perf: {" ".join(command[1:])} never showed the change')
+    if mode.endswith(' on') and found['moving redraws'] + found['back redraws'] < 100:
+        sys.exit(f'FAIL  perf: {" ".join(command[1:])} never moved, though its animations are on')
     # Commands with less than a second between them are one round.
     rounds = []
     for at, call in calls:
@@ -267,7 +288,7 @@ def judge(folder):
     out, over = [], []
     for pane, limits in LIMITS.items():
         this, other = load(f'judged.{pane}'), load(f'main.{pane}')
-        out += [f'### `coh {pane.split()[0]}`, 20 topics' + (', its tab hidden until 90 s' if 'hidden' in pane else ''), '', '| | this | main | limit | |', '|---|--:|--:|--:|---|']
+        out += [f'### `coh {pane.split()[0]}`, 20 topics' + (', its tab hidden until 90 s' if 'hidden' in pane else '') + (', with animations' if pane.endswith(' on') else ''), '', '| | this | main | limit | |', '|---|--:|--:|--:|---|']
         for key, name in ROWS_OF:
             if key not in limits:
                 continue

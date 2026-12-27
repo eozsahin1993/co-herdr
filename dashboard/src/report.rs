@@ -1,10 +1,12 @@
 //! The report: this repo's topics, from herdr, git and gh.
 
 use crate::claude::waits_for;
-use crate::draw::{clean, first, fit, length, mix, pill, plain, s, Line, Palette, Rgb};
+use crate::draw::{clean, first, fit, length, mix, pill, plain, s, Line, Palette, Rgb, WHITE};
 use crate::herdr::{self, Shown};
+use crate::live::Beat;
+use crate::settings::Settings;
 use crate::sidebar::Sidebar;
-use crate::system::{every, load, run, run_json, save, stamp, Stamp};
+use crate::system::{every, load, run, run_json, save};
 use crate::time::{now, span};
 use crate::Screen;
 use serde_json::{json, Value};
@@ -56,6 +58,7 @@ const PASSED: [&str; 3] = ["SUCCESS", "NEUTRAL", "SKIPPED"];
 const FAILED: [&str; 7] = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"];
 /// How an item on "Next up" starts that the user has to do after a merge.
 const AFTER: &str = "After merge:";
+const SPIN: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 pub fn mark(status: Option<&str>) -> &'static str {
     match status {
@@ -294,13 +297,6 @@ fn listed(kind: &str) -> Option<Vec<Value>> {
     herdr::ask(&format!("{kind}.list"), json!({})).ok().and_then(rows).or_else(|| rows(run_json("herdr", &[kind, "list"])?))
 }
 
-/// The settings.sh of the clone this program is in, at dashboard/bin/.
-fn settings_script() -> String {
-    let program = env::current_exe().and_then(|path| path.canonicalize()).unwrap_or_default();
-    let clone = program.ancestors().nth(3).map(PathBuf::from).unwrap_or_default();
-    clone.join("skills/coh-settings/settings.sh").to_string_lossy().into_owned()
-}
-
 pub struct Report {
     project: String,
     /// The repo's git folder, if there is one.
@@ -309,7 +305,6 @@ pub struct Report {
     /// Only the thread that asks herdr uses it.
     looks: Mutex<Looks>,
     shown: Arc<Shown>,
-    script: String,
 }
 
 /// What stays from one look at herdr to the next.
@@ -320,8 +315,7 @@ struct Looks {
     /// Not with --once, which only looks.
     keep: bool,
     user_merges: bool,
-    /// The settings file, as it was when last read.
-    settings: Option<(String, Stamp)>,
+    settings: Settings,
 }
 
 impl Report {
@@ -332,8 +326,7 @@ impl Report {
             load(&file).as_object().into_iter().flatten().filter_map(|(key, at)| Some((key.clone(), at.as_f64()?))).collect();
         Report {
             facts: Mutex::new(Facts { repo: common.is_some(), ..Facts::default() }),
-            looks: Mutex::new(Looks { file, seen, keep: false, user_merges: false, settings: None }),
-            script: settings_script(),
+            looks: Mutex::new(Looks { file, seen, keep: false, user_merges: false, settings: Settings::new(&project) }),
             project,
             common,
             shown,
@@ -385,7 +378,10 @@ impl Report {
         };
         let agents: Vec<Agent> = agents.iter().map(Agent::new).collect();
         let topics: Vec<Topic> = if self.common.is_some() {
-            self.read_settings(&mut looks);
+            // Who merges, asked again only once the settings file has changed: you is the default.
+            if let Some(merge) = looks.settings.news("Merge") {
+                looks.user_merges = ["you", ""].contains(&merge.as_str());
+            }
             spaces.iter().filter(|space| self.ours(space)).filter_map(|space| topic(space, &agents, &tabs, &looks)).collect()
         } else {
             // No worktrees here: another agent sits beside the coordinator, in its workspace.
@@ -410,22 +406,6 @@ impl Report {
         facts.blocked = agents.iter().filter(|agent| agent.blocked()).filter_map(|agent| agent.pane.clone()).collect();
         facts.topics = topics;
         facts.herdr_ok = Some(true);
-    }
-
-    fn setting(&self, args: &[&str]) -> Option<String> {
-        run(&self.script, &[&["--project", self.project.as_str()], args].concat())
-    }
-
-    /// Who merges, asked again only once the settings file has changed.
-    fn read_settings(&self, looks: &mut Looks) {
-        if looks.settings.as_ref().is_some_and(|(path, before)| *before == stamp(path)) {
-            return;
-        }
-        let path = self.setting(&["path"]).unwrap_or_default().trim().to_owned();
-        let before = stamp(&path); // from before it is read, so that a change meanwhile isn't missed
-        let merge = self.setting(&["get", "Merge"]);
-        looks.user_merges = merge.as_ref().is_some_and(|merge| ["you", ""].contains(&merge.trim())); // you is the default
-        looks.settings = (!path.is_empty() && merge.is_some()).then_some((path, before));
     }
 
     /// The filter of the coh-watch skill's quiet.sh: this repo's worktrees, but not the coordinators' or general's.
@@ -538,6 +518,8 @@ fn card(
 }
 
 impl Screen for Report {
+    const RESTS: bool = false;
+
     fn once(&self) {
         self.ask_herdr();
         if self.common.is_some() {
@@ -571,7 +553,7 @@ impl Screen for Report {
             out.extend(recent.iter().map(|pull| format!("- #{} {}", pull.number, pull.title)));
         }
         // The list is "1. item" and so on, or a line that says there is none.
-        let listed = self.setting(&["next"]).unwrap_or_default();
+        let listed = Settings::new(&self.project).run(&["next"]).unwrap_or_default();
         let items = listed.lines().filter_map(|line| line.split_once(". "));
         let items: Vec<String> =
             items.filter(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).map(|(_, item)| clean(item)).collect();
@@ -587,7 +569,7 @@ impl Screen for Report {
         out
     }
 
-    fn frame(&self, cols: i64, rows: i64, p: &Palette) -> Vec<Line> {
+    fn frame(&self, cols: i64, rows: i64, p: &Palette, beat: Option<Beat>) -> Vec<Line> {
         let facts = self.facts();
         let (topics, recent) = facts.content();
         let (count, need) = (topics.len() as i64, need_you(&topics));
@@ -600,7 +582,8 @@ impl Screen for Report {
         let mut head = vec![plain(&self.project).bold(), s(note, p.dim)];
         if let Some(need) = need {
             let at = if cols >= 100 { 2 } else { 1 };
-            head.splice(at..at, [plain("  "), pill(p.red, &need, p.ink)]);
+            let color = if beat.is_some_and(Beat::bright) { mix(p.red, WHITE, 0.35) } else { p.red };
+            head.splice(at..at, [plain("  "), pill(color, &need, p.ink)]);
         }
         let mut out = vec![head, vec![]];
         if facts.herdr_ok.is_none() {
@@ -637,7 +620,7 @@ impl Screen for Report {
         for topic in show {
             let far = facts.far(topic);
             let color = topic.look(far.yours, p).0;
-            out.push(row(topic, &far, name_width, gap, p));
+            out.push(row(topic, &far, name_width, gap, p, beat));
             if tell && !topic.doing.is_empty() {
                 let mut doing = fit(&topic.doing, (cols - 5).max(1)).0.to_owned();
                 if doing != topic.doing {
@@ -679,8 +662,17 @@ impl Screen for Report {
 }
 
 /// Mark, name, label, stages, time, pull request and workers, on one line.
-fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette) -> Line {
-    let (color, word) = topic.look(far.yours, p);
+fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette, beat: Option<Beat>) -> Line {
+    let (mut color, word) = topic.look(far.yours, p);
+    let (busy, mut mark) = (topic.status() == Some("working"), mark(topic.status()));
+    if let Some(beat) = beat {
+        if topic.blocked() && beat.bright() {
+            color = mix(color, WHITE, 0.5);
+        }
+        if busy {
+            mark = SPIN[(beat.step % 10) as usize];
+        }
+    }
     let name = if length(&topic.name) <= name_width { topic.name.clone() } else { first(&topic.name, name_width - 1) + "…" };
     let mut info = format!("  {}", span(now() - topic.since));
     if let Some(pull) = far.pull {
@@ -692,18 +684,19 @@ fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette) -> Li
     let mut row = vec![
         s("▌", color),
         plain(" "),
-        s(mark(topic.status()), color),
+        s(mark, color),
         plain(format!(" {name:0$} ", name_width as usize)).bold(),
         pill(color, &format!("{word:11}"), p.ink),
         plain(" "),
     ];
-    row.extend(dots(&far.stages, topic.status() == Some("working"), gap, p));
+    row.extend(dots(&far.stages, busy, gap, p, beat));
     row.push(s(info, p.dim));
     row
 }
 
-/// The stages as dots on a line. The piece a working topic is on is thick, too.
-fn dots(stages: &[Stage], busy: bool, gap: usize, p: &Palette) -> Line {
+/// The stages as dots on a line. The piece a working topic is on is thick, too. Animated, light runs
+/// along that piece, and the dot of the stage blinks.
+fn dots(stages: &[Stage], busy: bool, gap: usize, p: &Palette, beat: Option<Beat>) -> Line {
     let mut out = Vec::new();
     let at = stages.iter().rposition(|stage| stage.reached()).unwrap_or(0);
     for (i, &stage) in stages.iter().enumerate() {
@@ -712,18 +705,42 @@ fn dots(stages: &[Stage], busy: bool, gap: usize, p: &Palette) -> Line {
             _ if stage.reached() => mix(p.blue, p.pink, i as f64 / 4.0),
             _ => p.off,
         };
-        out.push(s(stage.dot(), color));
+        let dim = stage == Now && busy && beat.is_some_and(|beat| !beat.bright());
+        out.push(s(if dim { Later } else { stage }.dot(), color));
         let Some(next) = stages.get(i + 1) else { break };
         let (done, here) = (stage == Finished && next.reached(), busy && i == at);
         for j in 0..gap - 1 {
             let color = mix(p.blue, p.pink, (i as f64 + j as f64 / gap as f64) / 4.0);
-            let color = match (done, here) {
-                (true, _) => color,
-                (_, true) => mix(p.off, color, 0.4),
+            let color = match (done, here, beat) {
+                (true, false, _) | (true, _, None) => color,
+                (false, true, None) => mix(p.off, color, 0.4),
+                (_, true, Some(beat)) => {
+                    let light = (beat.step as f64 * 0.4) % (gap as f64 + 4.0);
+                    let glow = (1.0 - (j as f64 - light).abs() / 2.0).max(0.0);
+                    mix(if done { color } else { p.off }, mix(p.blue, p.pink, (i as f64 + 0.5) / 4.0), glow)
+                }
                 _ => p.off,
             };
             out.push(s(if done || here { "━" } else { "─" }, color));
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::draw::{paint, paint_plain, OWN};
+
+    #[test]
+    fn a_working_topics_stage_blinks_and_light_runs_along_it() {
+        let stages = [Finished, Now, Later, Later, Later];
+        let at = |step| dots(&stages, true, 8, &OWN, Some(Beat { step, runs: true }));
+        assert_eq!(paint_plain(&at(0), 80), "●━━━━━━━◉━━━━━━━○───────○───────○");
+        assert_eq!(paint_plain(&at(4), 80), "●━━━━━━━○━━━━━━━○───────○───────○");
+        assert_ne!(paint(&at(5), 80), paint(&at(10), 80));
+        // Without a beat, or with nothing at work, it always looks the same.
+        let still = |beat| paint(&dots(&stages, false, 8, &OWN, beat), 80);
+        assert_eq!(still(Some(Beat { step: 5, runs: true })), still(None));
+    }
 }

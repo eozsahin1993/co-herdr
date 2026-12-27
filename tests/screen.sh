@@ -113,3 +113,7 @@ topic() {
   jq -nc --arg ws "$1" --arg name "${2//\//-}" --arg status "$3" \
     '{workspace_id: $ws, tab_id: "\($ws):t1", pane_id: "\($ws):p1", name: $name, agent_status: $status}' >>"$FAKE/agents"
 }
+
+animations_are() { "$root/skills/coh-settings/settings.sh" --project app set Animations "$1" >/dev/null; }
+# redraws: how often the screen changed, in what `live` gave.
+redraws() { grep -oF $'\033[?2026h' <<<"$out" | wc -l | tr -d ' '; }

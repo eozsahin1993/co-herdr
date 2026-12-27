@@ -5,8 +5,9 @@
 #   tests/perf.sh [--main <checkout of main>] [<checkout>]
 #
 # It runs `coh report` and `coh usage` of that checkout, by default this one, each in a
-# terminal of its own, once with its tab shown and once hidden, and fails if one goes over a
-# limit in tests/perf.py. With --main it also runs main's beside them, to compare. Needs bash,
+# terminal of its own, once with its tab shown and once hidden, both without and with animations,
+# and fails if one goes over a limit in tests/perf.py. With --main it also runs main's beside
+# them, without animations, to compare. Needs bash,
 # git, jq and python3.
 # It only sees the panes, from outside. What herdr spends on drawing what they write isn't in it.
 # shellcheck disable=SC2016  # the $names in single quotes are jq's, and the shims' own
@@ -36,6 +37,7 @@ reply() {
 topics() {
   local i n status log fields checks logs=()
   "$code/skills/coh-settings/settings.sh" --project app set Merge me >/dev/null
+  "$code/skills/coh-settings/settings.sh" --project app set Animations "$animations" >/dev/null
   for i in {1..20}; do
     n=$(printf 'topic-%02d' "$i"); path="$HOME/.herdr/worktrees/app/feat-$n"
     case $i in [1-8]) status=working ;; 9|10) status=blocked ;; 1[1-5]) status="done" ;; *) status=idle ;; esac
@@ -84,11 +86,12 @@ in_front() {
   mv "$T/workspaces" "$FAKE/workspaces"; mv "$T/tabs" "$FAKE/tabs"
 }
 
-# measure <name> <checkout> shown|hidden: both its panes at the same time, into $results.
+# measure <name> <checkout> shown|hidden off|on: both its panes at the same time, into $results.
 measure() {
   code=$2
-  local mode=$3 end=""
+  local mode=$3 animations=$4 end="" kind=report
   [[ $mode == shown ]] || end=" hidden"
+  if [[ $animations == on ]]; then end+=" on"; kind+=$end; fi
   local hour status=0 pids=() log
   setup
   mkdir -p "$T/bin" "$HOME/.claude/co-herdr"
@@ -110,7 +113,7 @@ measure() {
   # What changes once, on the way: topic-19 is done, and topic-01 has used some more tokens.
   jq -c 'if .workspace_id == "w19" then .agent_status = "done" | .state_change_seq = 2 else . end' "$FAKE/agents" >"$T/agents"
   reply topic-01 "$(($(/bin/date +%s) + 45))" 2000 >"$T/more"
-  HERDR_PANE_ID=wMain:p2 python3 -I "$root/tests/perf.py" run report "$results/$1.report$end" "$T/report" "mv '$T/agents' '$FAKE/agents'" "" \
+  HERDR_PANE_ID=wMain:p2 python3 -I "$root/tests/perf.py" run "$kind" "$results/$1.report$end" "$T/report" "mv '$T/agents' '$FAKE/agents'" "" \
     "$code/bin/coh" report & pids+=($!)
   HERDR_PANE_ID=wMain:p3 python3 -I "$root/tests/perf.py" run "usage$end" "$results/$1.usage$end" "$T/usage" "cat '$T/more' >>'$log'" "$show" \
     "$code/bin/coh" usage & pids+=($!)
@@ -122,8 +125,8 @@ measure() {
 echo "measuring for two minutes: $judged${main:+, and $main to compare}" >&2
 others=() pids=() status=0
 for mode in shown hidden; do
-  if [[ -n $main ]]; then ( measure main "$main" "$mode" ) & others+=($!); fi
-  ( measure judged "$judged" "$mode" ) & pids+=($!)
+  if [[ -n $main ]]; then ( measure main "$main" "$mode" off ) & others+=($!); fi
+  for animations in off on; do ( measure judged "$judged" "$mode" "$animations" ) & pids+=($!); done
 done
 for pid in ${others[@]+"${others[@]}"}; do wait "$pid" || echo "main couldn't be measured in full" >&2; done
 for pid in "${pids[@]}"; do wait "$pid" || status=1; done

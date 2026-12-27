@@ -1,12 +1,14 @@
 //! Usage: the plan limits, and the tokens today per topic.
 
 use crate::claude::{Tokens, Total};
-use crate::draw::{clean, first, mix, plain, s, Line, Palette};
+use crate::draw::{clean, first, mix, plain, s, Line, Palette, WHITE};
 use crate::herdr::Shown;
+use crate::live::Beat;
 use crate::system::{every, load, run_json};
 use crate::time::{midnight, now, span};
 use crate::{live, state, theme, Screen};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::env;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -67,10 +69,33 @@ struct Facts {
     totals: Option<Vec<Total>>,
 }
 
+/// Where each bar is on its way to its length, by what it shows.
+#[derive(Default)]
+struct Bars(HashMap<String, f64>);
+
+impl Bars {
+    /// The length to draw now: a step closer to `end`, or `end` itself while nothing moves.
+    fn ease(&mut self, bar: String, end: f64, beat: Option<Beat>) -> f64 {
+        let now = self.0.entry(bar).or_default();
+        *now += (end - *now) * 0.18;
+        if !beat.is_some_and(|beat| beat.runs) || (end - *now).abs() < end.abs() * 0.002 + 1e-6 {
+            *now = end;
+        }
+        *now
+    }
+}
+
+/// How much light falls on the cell at `i` from one at `light` that reaches `reach` cells.
+fn glow(i: usize, light: f64, reach: f64) -> f64 {
+    (1.0 - (i as f64 - light).abs() / reach).max(0.0)
+}
+
 pub struct Usage {
     /// Only the thread that reads the logs uses it.
     tokens: Mutex<Tokens>,
     facts: Mutex<Facts>,
+    /// Only the drawing uses it.
+    bars: Mutex<Bars>,
     /// Whether herdr's own bar has the limits, so that the pane needn't.
     in_bar: AtomicBool,
     shown: Arc<Shown>,
@@ -104,7 +129,13 @@ fn together(rest: &[Total]) -> Total {
 
 impl Usage {
     pub fn new(tokens: Tokens, shown: Arc<Shown>) -> Self {
-        Usage { tokens: Mutex::new(tokens), facts: Mutex::default(), in_bar: AtomicBool::new(false), shown }
+        Usage {
+            tokens: Mutex::new(tokens),
+            facts: Mutex::default(),
+            bars: Mutex::default(),
+            in_bar: AtomicBool::new(false),
+            shown,
+        }
     }
 
     fn facts(&self) -> MutexGuard<'_, Facts> {
@@ -113,6 +144,8 @@ impl Usage {
 }
 
 impl Screen for Usage {
+    const RESTS: bool = true;
+
     fn once(&self) {
         self.facts().limits = Limits::load();
         let totals = named(self.tokens.lock().unwrap_or_else(PoisonError::into_inner).look(midnight()));
@@ -159,20 +192,22 @@ impl Screen for Usage {
     }
 
     /// The limits always, then the biggest topics that fit, then the rest as one line.
-    fn frame(&self, cols: i64, rows: i64, p: &Palette) -> Vec<Line> {
+    fn frame(&self, cols: i64, rows: i64, p: &Palette, beat: Option<Beat>) -> Vec<Line> {
         let facts = self.facts();
+        let bars = &mut *self.bars.lock().unwrap_or_else(PoisonError::into_inner);
         let (space, totals) = (rows - 1, facts.totals.as_deref());
         let topics = totals.map_or(0, <[Total]>::len).max(1) as i64;
         let in_bar = self.in_bar.load(Relaxed) && facts.limits.at.is_some();
-        let mut lines = if in_bar { vec![] } else { limit_lines(&facts.limits, cols, p) };
+        let mut lines = if in_bar { vec![] } else { limit_lines(&facts.limits, cols, p, beat, bars) };
         if lines.len() as i64 + 4 + topics <= space {
-            lines.extend(token_lines(totals, cols, topics, p));
+            lines.extend(token_lines(totals, cols, topics, p, beat, bars));
             return lines;
         }
         lines.retain(|line| !line.is_empty()); // a small pane: no empty lines
         let left = space - lines.len() as i64;
         if left >= 4 || left == 2 + topics {
-            lines.extend(token_lines(totals, cols, left - 2, p).into_iter().filter(|line| !line.is_empty()));
+            let tokens = token_lines(totals, cols, left - 2, p, beat, bars);
+            lines.extend(tokens.into_iter().filter(|line| !line.is_empty()));
             return lines;
         }
         let total: f64 = totals.unwrap_or_default().iter().map(|total| total.again + total.new).sum();
@@ -182,7 +217,8 @@ impl Screen for Usage {
     }
 }
 
-fn limit_lines(limits: &Limits, cols: i64, p: &Palette) -> Vec<Line> {
+/// Animated, a bar grows to its length, and light runs along it.
+fn limit_lines(limits: &Limits, cols: i64, p: &Palette, beat: Option<Beat>, bars: &mut Bars) -> Vec<Line> {
     let now = now();
     let note = limits.at.map_or(" waiting for the first numbers".to_owned(), |at| format!(" updated {} ago", span(now - at)));
     let mut out = vec![vec![plain("Claude limits").bold(), s(note, p.dim)], vec![]];
@@ -198,6 +234,7 @@ fn limit_lines(limits: &Limits, cols: i64, p: &Palette) -> Vec<Line> {
         match window.used(now) {
             Err(why) => line.push(s(why, p.dim)),
             Ok(used) => {
+                let used = bars.ease(window.name.to_owned(), used, beat);
                 let color = if used < 60.0 {
                     p.green
                 } else if used < 85.0 {
@@ -207,7 +244,8 @@ fn limit_lines(limits: &Limits, cols: i64, p: &Palette) -> Vec<Line> {
                 };
                 let eighths = (used / 100.0 * width as f64 * 8.0) as usize;
                 let (full, part) = (eighths / 8, eighths % 8);
-                line.push(s("█".repeat(full), color));
+                let light = beat.map(|beat| (beat.step as f64 * 0.7) % (width as f64 + 20.0));
+                line.extend((0..full).map(|i| s("█", mix(color, WHITE, light.map_or(0.0, |light| glow(i, light, 5.0) * 0.5)))));
                 line.push(s(SIDE[part], color).on(p.track));
                 line.push(s("█".repeat(width - full - usize::from(part > 0)), p.track));
                 line.push(s(format!(" {used:3.0}%"), color).bold());
@@ -221,7 +259,8 @@ fn limit_lines(limits: &Limits, cols: i64, p: &Palette) -> Vec<Line> {
     out
 }
 
-fn token_lines(totals: Option<&[Total]>, cols: i64, room: i64, p: &Palette) -> Vec<Line> {
+/// Animated, as the limits, but the light runs only along the topics that are active, and their dot blinks.
+fn token_lines(totals: Option<&[Total]>, cols: i64, room: i64, p: &Palette, beat: Option<Beat>, bars: &mut Bars) -> Vec<Line> {
     let mut out = vec![vec![plain("tokens today").bold()], vec![]];
     let Some(totals) = totals.filter(|totals| !totals.is_empty()) else {
         out.push(vec![s(if totals.is_none() { "  reading today's logs" } else { "  none yet" }, p.dim)]);
@@ -238,13 +277,23 @@ fn token_lines(totals: Option<&[Total]>, cols: i64, room: i64, p: &Palette) -> V
     let most = show.iter().map(|total| total.again + total.new).fold(0.0, f64::max);
     let columns = |count: f64| count / if most == 0.0 { 1.0 } else { most } * width as f64;
     for Total { topic, again, new, last } in &show {
-        let cells = columns(*again) as i64;
-        let eighths = ((columns(again + new) * 8.0).round_ties_even() as i64 - cells * 8).max(0);
+        // On its way down, as after midnight, a bar can be longer than today's longest: it ends at the edge.
+        let edge = width as f64;
+        let long = columns(bars.ease(format!("again {topic}"), *again, beat)).min(edge);
+        let both = (long + columns(bars.ease(format!("new {topic}"), *new, beat))).min(edge);
+        let cells = long as i64;
+        let eighths = ((both * 8.0).round_ties_even() as i64 - cells * 8).max(0);
         let (full, part) = (eighths / 8, (eighths % 8) as usize);
-        let dot = if now - last < 90.0 { s("●", p.green) } else { plain(" ") };
+        let active = now - last < 90.0;
+        let dark = beat.is_some_and(|beat| beat.step % 10 >= 6);
+        let dot = if active { s(if dark { "○" } else { "●" }, p.green) } else { plain(" ") };
+        let light = beat.filter(|_| active).map(|beat| (beat.step as f64 * 0.9) % (width as f64 + 14.0));
         let name = first(topic, name_width - 3);
         let mut line = vec![dot, plain(format!(" {name:0$}", name_width as usize - 2))];
-        line.extend((0..cells).map(|i| s("█", mix(p.blue, p.pink, i as f64 / width as f64))));
+        line.extend((0..cells as usize).map(|i| {
+            let color = mix(p.blue, p.pink, i as f64 / width as f64);
+            s("█", mix(color, WHITE, light.map_or(0.0, |light| glow(i, light, 6.0) * 0.65)))
+        }));
         line.push(s("█".repeat(full as usize) + SIDE[part], p.orange));
         let empty = (width - cells - full - i64::from(part > 0)).max(0) as usize;
         line.push(plain(format!("{} {:>6}", " ".repeat(empty), short(again + new))));
@@ -297,4 +346,25 @@ pub fn bar() -> String {
         })
     };
     Limits::load().windows.iter().filter_map(show).collect::<Vec<_>>().join("   ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::draw::{paint_plain, OWN};
+
+    // After midnight the counts start again, and the bars are still on their way down from yesterday's.
+    #[test]
+    fn a_bar_that_shrinks_never_hides_its_number() {
+        let (beat, mut bars) = (Some(Beat { step: 0, runs: true }), Bars::default());
+        let day = |again, new| [Total { topic: "x".to_owned(), again, new, last: now() }];
+        for _ in 0..60 {
+            token_lines(Some(&day(4e6, 1e6)), 80, 5, &OWN, beat, &mut bars);
+        }
+        for _ in 0..60 {
+            let row = &token_lines(Some(&day(2e3, 1e3)), 80, 5, &OWN, beat, &mut bars)[2];
+            let row = paint_plain(row, 80);
+            assert!(row.ends_with(" 3k"), "{row}");
+        }
+    }
 }

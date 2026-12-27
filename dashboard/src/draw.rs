@@ -5,6 +5,9 @@ use crate::unicode;
 pub type Rgb = (u8, u8, u8);
 pub type Line = Vec<Piece>;
 
+/// What light is mixed from.
+pub const WHITE: Rgb = (255, 255, 255);
+
 /// The colors a frame is drawn in.
 #[derive(Clone, Copy)]
 pub struct Palette {
