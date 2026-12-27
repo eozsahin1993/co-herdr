@@ -1,0 +1,54 @@
+# Working on co-herdr
+
+Install with `~/co-herdr/install.sh --main`: the clone then stays on `main`, instead of the latest release.
+
+## Checks
+
+In a terminal:
+
+```bash
+tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
+tests/run.sh sweep    # one test file: tests/test-sweep.sh
+```
+
+It needs `git`, `jq`, `python3`, `shellcheck` and `cargo` ([Rust](https://rustup.rs)). After a change of
+the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
+and a temp home folder, so they touch nothing of yours. CI runs the same
+command on every pull request and on `main`.
+
+```bash
+tests/perf.sh                       # what the report and usage panes cost, in two minutes
+tests/perf.sh --main <checkout>     # the same, beside those of main
+```
+
+CI runs this one on pull requests too, as the job `perf`, with the numbers on the run's
+summary page. With 20 made-up topics, it counts what the panes redraw and write, the
+commands they start and what they send to herdr, and fails over a limit in `tests/perf.py`.
+Without animations, nothing may be redrawn when nothing changes. Nor may usage while its tab is
+hidden; the report stays up to date there, within the same limits. With animations, a shown pane
+has limits of its own, and a hidden one those without. CPU time and memory are only shown beside
+those of `main`, as they change from run to run. It runs the panes from outside, so it
+can't see what herdr itself spends on drawing them.
+
+## Making a release
+
+A version is a tag like `v0.2.0` on a commit of `main`, higher than the last release. In a terminal, in the clone:
+
+```bash
+git fetch origin
+release/release.sh notes v0.2.0 origin/main    # optional: the notes it will have
+git tag v0.2.0 origin/main
+git push origin v0.2.0
+```
+
+CI then checks the tag, runs all the checks on that commit, waits for its panes' program, and creates the
+release. The notes are the titles of the pull requests merged since the last release: `feat:` under
+Added, `fix:` under Fixed, the rest under Other. So a good title is all a change needs.
+
+If anything fails, there is no release. If it was a hiccup, run the failed jobs again. If it needs a fix,
+merge that and tag the next number: a tag without a release never counts, and what it had is in the
+next one's notes.
+
+## The recording in the README
+
+`docs/record.py` makes `docs/demo.gif`, from made-up topics. Its first lines say how.
