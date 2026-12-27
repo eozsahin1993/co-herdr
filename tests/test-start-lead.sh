@@ -18,8 +18,8 @@ starts_a_lead_on_a_new_branch() {
   equals "$(git -C "$HOME/.herdr/worktrees/app/fix-login-timeout" branch --show-current)" fix/login-timeout
 }
 
-the_workspace_is_named_without_the_type() {
-  passes "$start" fix/login-timeout; called "--label login-timeout "
+the_workspace_is_named_with_the_type() {
+  passes "$start" fix/login-timeout; called "--label fix-login-timeout "
   passes "$start" docs/coordinator; called "--label docs-coordinator "   # not taken for the coordinator's
   passes "$start" docs/general; called "--label docs-general "
 }
@@ -205,7 +205,7 @@ wrong_calls_are_refused() {
 }
 
 check starts_a_lead_on_a_new_branch
-check the_workspace_is_named_without_the_type
+check the_workspace_is_named_with_the_type
 check the_first_tab_is_the_leads
 check leads_keep_their_notifications
 check a_worker_starts_no_lead
