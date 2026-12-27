@@ -547,11 +547,11 @@ class Sidebar:
         lines = {('pane', pane): {'first': '1'} for pane in self.report.blocked}
         for topic in topics:
             lines['workspace', topic['place']] = {'stage': self.line(topic)}
-            if topic['pane']:
+            if topic['pane']:  # without its lead, a worker that waits shows as itself
                 need = self.need(topic)
                 lines['pane', topic['pane']] = {
                     'need': need, 'first': '1' if topic['status'] == 'blocked' else '2' if need else None}
-            lines.update({('pane', pane): {'role': 'worker'} for pane in topic['worker_panes']})
+                lines.update({('pane', pane): {'role': 'worker'} for pane in topic['worker_panes']})
         self.sent = {place: sent for place, sent in self.sent.items() if place in lines}
         for place, tokens in lines.items():
             before, at = self.sent.get(place, (None, 0))

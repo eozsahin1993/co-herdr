@@ -174,6 +174,15 @@ leads_say_what_they_wait_for_and_workers_are_marked() {
   equals "$(grep -c agent.view.set "$FAKE/told" || true)" 0
 }
 
+a_worker_without_its_lead_shows_as_itself() {
+  herdr_socket
+  topic w1 feat/a blocked
+  jq -c '.tab_id = "w1:t2" | .pane_id = "w1:p2" | .name = "feat-a-tests"' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"
+  jq -nc --arg cwd "$path" '{pane_id: "w1:p1", workspace_id: "w1", tab_id: "w1:t1", label: null, cwd: $cwd, runs: ""}' >>"$FAKE/panes"
+  passes live report "$FAKE/ten"
+  equals "$(sent w1:p2)" '{"first":"1"}'
+}
+
 the_agents_list_is_only_changed_with_our_lines_in_the_config() {
   herdr_socket
   config $'onboarding = false\n'; sidebar --write
@@ -230,6 +239,7 @@ check a_config_herdr_does_not_accept_is_not_written
 check the_command_passes_it_on
 check each_topic_gets_its_stages_on_one_line
 check leads_say_what_they_wait_for_and_workers_are_marked
+check a_worker_without_its_lead_shows_as_itself
 check the_agents_list_is_only_changed_with_our_lines_in_the_config
 check github_out_of_reach_is_not_shown_as_a_stage
 check only_one_report_of_a_repo_sends
