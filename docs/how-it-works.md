@@ -1,0 +1,149 @@
+# How it works inside
+
+```mermaid
+flowchart TB
+    you(["<b>You</b>"])
+    you <-- "tasks ↓<br/>↑ done, blocked, failed" --> coord["<b>Coordinator</b><br/>one per project"]
+    you <-- "questions, research" --> general["<b>General session</b><br/>changes no code"]
+    general -. "things to build" .-> coord
+
+    coord --> t1 & t2 & t3
+
+    subgraph t1["worktree fix/login-timeout"]
+        l1["<b>Lead</b><br/>tab: lead<br/><i>does it alone</i>"]
+    end
+    subgraph t2["worktree feat/export-csv"]
+        l2["<b>Lead</b><br/>tab: lead"] --> w1["<b>Worker</b><br/>tab: exporter<br/><i>builds a part</i>"] & w2["<b>Worker</b><br/>tab: tests"] & w4["<b>Worker</b><br/>tab: research"]
+    end
+    subgraph t3["worktree feat/dark-mode"]
+        l3["<b>Lead</b><br/>tab: lead"] --> w3["<b>Worker</b><br/>tab: review"]
+    end
+
+    t1 --> p1(["Pull request #41"])
+    t2 --> p2(["Pull request #42"])
+    t3 --> p3(["Pull request #43"])
+    p1 & p2 & p3 --> merge["<b>Merged</b><br/>checked by the coordinator,<br/>merged by you or by it"]
+```
+
+The coordinator talks only to leads, so its chat stays short. A lead is the agent in the first tab of its worktree. Each
+worker has a tab there, named after its task. Parts of a topic that share no files can go to workers side by side. The
+lead does the rest itself, briefs and checks its workers, and closes their tabs. Terminals, logs and dev servers get tabs too. Leads and workers send no
+messages when they finish: whoever started them waits in the background, without polling, and reads their report.
+
+The rest is instructions for the agents, and scripts on top of the herdr, git and GitHub commands. The instructions are
+[the coordinator's role](../roles/coordinator.md) and the skills.
+
+## The skills
+
+A skill is a folder with a `SKILL.md`, and scripts for the parts that must be exact. Agents load one when the task calls
+for it. Only `coh` is yours to type, and the others aren't in your `/` menu. You don't need to run the scripts.
+
+| Skill | What it's for | The exact part |
+|---|---|---|
+| [**coh-kickoff**](../skills/coh-kickoff/SKILL.md) | start a topic's lead, or a lead's worker, and brief it well | `start-lead.sh`, `start-worker.sh`, `brief.md`, `lead.md`, `worker-brief.md` |
+| [**coh-watch**](../skills/coh-watch/SKILL.md) | wait for a lead, a worker or a CI run, pass an answer on, and pick lost waits up again | `wait-agent.sh`, `watch-ci.sh`, `answer.sh`, `may-merge.sh`, `quiet.sh` |
+| [**coh-review**](../skills/coh-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief |
+| [**coh-cleanup**](../skills/coh-cleanup/SKILL.md) | remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
+| [**coh-settings**](../skills/coh-settings/SKILL.md) | see and change a project's settings | `settings.sh` |
+| [**coh**](../skills/coh/SKILL.md) | what `/coh` does | `start.sh` |
+
+### Starting a lead
+
+```bash
+start-lead.sh fix/login-timeout --setup 'npm ci'
+herdr agent prompt fix-login-timeout "$(cat brief.md)"
+```
+
+`start-lead.sh` fetches the repo, creates a worktree on `fix/login-timeout` from the latest default branch, and runs your
+setup in it, as a new worktree has no `node_modules`, `.venv` or `.env`. Then it starts the lead in the first tab, on the
+project's `Worker model:` if you set one. `--model opus` picks one for this topic.
+
+The agent, its folder and its workspace are all named `fix-login-timeout`. herdr's sidebar is narrow, so short names read
+best there.
+
+`brief.md` is the template for the brief. It quotes you word for word, and says what's decided and what done looks like.
+`lead.md` holds what's the same for every lead, which each one reads itself.
+
+A lead opens a worker the same way, in a tab of its own worktree. A worker counts toward the `Workers:` limit, as leads
+do, can't open more, and commits only its own files:
+
+```bash
+start-worker.sh tests          # tab "tests", worker fix-login-timeout-tests
+```
+
+### Waiting
+
+```bash
+wait-agent.sh fix-login-timeout            # returns: blocked, or settled
+wait-agent.sh fix-login-timeout --commit   # ...and whether it has committed, with a clean tree
+wait-agent.sh fix-login-timeout --next     # ...it was blocked, and has gone on since
+watch-ci.sh fix/login-timeout              # returns: fix/login-timeout 3f2a1c9 success 812345
+answer.sh fix-login-timeout 'yes, 30 s'    # it was blocked on a question: your answer, passed on
+may-merge.sh fix/login-timeout 3f2a1c9     # yes, or what's in the way: your review, a hold, CI, new commits
+quiet.sh                                   # every lead: read it, or wait for it
+```
+
+`wait-agent.sh` also waits out an agent's own background jobs, so "I'll let you know when the run ends" doesn't count as
+finished. `watch-ci.sh` goes through `gh run list`, which works even with tokens that can't read `gh pr checks`.
+
+A wait can get lost when the coordinator restarts or its chat is summarized. So at those moments it runs `quiet.sh`,
+reads the leads whose turn is over, and waits again for the others.
+
+### Reviews
+
+With `skim`, the default, a fresh reviewer looks at the lead's diff. It hasn't seen the lead's reasoning, so it isn't
+anchored on it. It reports only major flaws, security problems, private data leaking into the repo, and docs that
+contradict the code, in under 150 words. The pull request lists each finding with its fix, and the coordinator checks
+that before it merges or hands over.
+
+### Cleaning up
+
+```bash
+sweep.sh                       # every topic's worktree in this repo, with a verdict
+sweep.sh --remove w4D w4E      # remove those still "done": worktree, agents, branches
+sweep-loop.sh                  # remove what's "done" every hour, until the session ends
+```
+
+| Verdict | Meaning |
+|---|---|
+| `done` | everything is in the default branch, or in its merged pull request |
+| `keep` | an open pull request, a working or blocked agent, a background job, uncommitted files, a hold, or a branch with nothing committed yet |
+| `ask` | commits in no merged pull request, so only you can say they're abandoned |
+
+The coordinator sweeps at each start and after every merge. In between, `sweep-loop.sh` does it every hour. It's a plain
+script, so it costs no tokens. It leaves alone any worktree with a tab whose agent is working or blocked. A worktree stays
+only while something in it is open, including anything that waits on you.
+
+## What's in the repo
+
+```
+bin/coh                  the command: starts a coordinator with Remote Control, the role and its own worktree
+bin/resume.sh            brings coordinators back after a restart of herdr
+bin/version.sh           coh --version and coh update
+roles/coordinator.md     the coordinator's role, loaded as its system prompt
+skills/                  the skills above
+dashboard/               the panes beside a coordinator, in Rust, and the status line that saves the limits
+agents/                  what is special about Claude Code, and how to add another agent
+install.sh               links it all into place, and gets the panes' program
+release/release.sh       checks a version's tag, writes the notes, and publishes the release, in CI
+tests/                   every check: see developing.md
+docs/                    these pages, and record.py, which makes the recording in the README
+```
+
+Installed, it's linked into three places:
+
+- `~/.local/bin/coh`: the command;
+- `~/.claude/skills/`: the skills;
+- `~/.claude/co-herdr/`: the role, the dashboard, your settings per project in `projects/`, and what the scripts remember
+  in `state/`.
+
+`start-helper.sh` and `wait-worker.sh` are old names of `start-worker.sh` and `wait-agent.sh`, kept so that sessions
+already running go on working.
+
+### The panes' program
+
+The report and usage panes run a small program, `dashboard/bin/coh-panes-<checksum>` in the clone. You don't need Rust:
+`install.sh` downloads the one for your machine (a Mac or Linux, on ARM or x86-64) from this repo's releases, and checks
+it against the checksum there. It's named after a checksum of its own sources, so every commit has the one that belongs to
+it, not only a release: CI publishes a new one within minutes when a change on `main` touches those sources. If there is
+none for you, `install.sh` and the panes say what to do. Everything else in co-herdr works without it.

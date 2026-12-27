@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Makes docs/demo.gif, the recording at the top of the README.
+
+    dashboard/fetch.sh                     # the report's program, if it isn't there yet
+    docs/record.py demo.cast               # takes about a minute
+    agg --font-size 20 --line-height 1.3 --fps-cap 8 demo.cast docs/demo.gif
+
+agg is https://github.com/asciinema/agg, 1.9.0 for the one in the repo.
+
+The report is the real `coh report`, on made-up topics: it asks the stand-ins for herdr and gh of the
+tests, in a home and a repo of its own. So nothing of this computer gets in. The chat above it is only
+text, from SCENES. Each scene is a new start of the report, with the wait for its data cut out.
+"""
+import fcntl
+import json
+import os
+import pty
+import re
+import select
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+COLS, CHAT, REPORT = 92, 5, 13  # the rows of each
+SETTLE = 2.5  # seconds until the report has all its data
+TEXT, DIM, BLUE, PINK = '205;214;244', '127;132;156', '137;180;250', '203;166;247'  # herdr's theme catppuccin
+
+LOGIN, EXPORT = 'fix/login-timeout', 'feat/export-csv'
+WORK = {LOGIN: 'Longer sessions, with a refresh in time', EXPORT: 'CSV export of the orders'}
+TITLES = {41: (LOGIN, 'fix: keep people signed in for 30 days'), 42: (EXPORT, 'feat: export the orders as CSV'),
+          40: ('fix/broken-links', 'fix: broken links in the footer'), 39: ('feat/search', 'feat: search in the help pages'),
+          38: ('docs/setup', 'docs: how to set the project up')}
+
+
+def topic(branch, status, minutes, workers=0, asks=None):
+    return {'branch': branch, 'status': status, 'minutes': minutes, 'workers': workers, 'asks': asks}
+
+
+# Seconds, open topics, open pull requests with their CI, how many are merged, and what is said at which second.
+SCENES = [
+    (6.0, [], {}, 3, [(0.8, 'you', 'People get logged out too often. And orders need a CSV export.'),
+                      (4.5, 'coordinator', 'Two topics, so I started two leads.')]),
+    (4.0, [topic(LOGIN, 'working', 1), topic(EXPORT, 'working', 1)], {}, 3, []),
+    (6.5, [topic(LOGIN, 'blocked', 1, asks='Keep people signed in for 30 days?'), topic(EXPORT, 'working', 9, 1)], {}, 3,
+     [(0.8, 'coordinator', 'fix-login-timeout is blocked: it waits for your answer.'),
+      (3.6, 'you', '30 days is fine, tell it.')]),
+    (4.0, [topic(LOGIN, 'working', 12), topic(EXPORT, 'working', 21, 1)], {41: ''}, 3, []),
+    (6.5, [topic(LOGIN, 'done', 1), topic(EXPORT, 'working', 34)], {41: 'SUCCESS', 42: ''}, 3,
+     [(0.8, 'coordinator', '#41 is ready for you: reviewed, CI passed, and I checked the diff.'),
+      (4.2, 'you', 'Looks good, merge it.')]),
+    (4.5, [topic(EXPORT, 'done', 2)], {42: 'SUCCESS'}, 4, [(0.6, 'coordinator', 'Merged #41. #42 is ready for you too.'),
+                                                            (2.8, 'you', 'Merge that one as well.')]),
+    (4.0, [], {}, 5, [(0.6, 'coordinator', 'Merged #42. Nothing is open.')]),
+]
+
+
+def git(*args):
+    # Not with the caller's git settings, hooks or repo.
+    env = {'PATH': os.environ['PATH'], 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_NOSYSTEM': '1'}
+    subprocess.run(['git', *args], env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def lines(path, rows):
+    with open(path, 'w', encoding='utf-8') as f:
+        f.writelines(json.dumps(row) + '\n' for row in rows)
+
+
+def stage(home, repo, fake, topics, pulls, merged):
+    """What the stand-ins for herdr and gh answer in this scene."""
+    spaces, tabs, agents, since = [], [], [], {}
+    for open_topic in topics:
+        branch, status = open_topic['branch'], open_topic['status']
+        name = branch.replace('/', '-')
+        path = f'{home}/.herdr/worktrees/website/{name}'
+        if not os.path.exists(path):
+            git('-C', repo, 'worktree', 'add', '-b', branch, path)
+        spaces.append({'workspace_id': name, 'label': name, 'worktree': {
+            'is_linked_worktree': True, 'repo_key': f'{repo}/.git', 'checkout_path': path}})
+        tabs.append({'workspace_id': name, 'tab_id': f'{name}:t1', 'number': 1})
+        agents.append({'workspace_id': name, 'tab_id': f'{name}:t1', 'pane_id': f'{name}:p1', 'name': name, 'cwd': path,
+                       'agent_status': status, 'state_change_seq': 1, 'agent_session': {'value': 's1'},
+                       'terminal_title_stripped': WORK[branch]})
+        agents += [{'workspace_id': name, 'tab_id': f'{name}:t{n + 2}', 'pane_id': f'{name}:p{n + 2}', 'name': f'{name}-tests',
+                    'cwd': path, 'agent_status': 'working'} for n in range(open_topic['workers'])]
+        since[f'{name} {name} {status} 1'] = time.time() - open_topic['minutes'] * 60 - 10
+        log = f'{home}/.claude/projects/{re.sub("[^a-zA-Z0-9]", "-", path)}/s1.jsonl'
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        lines(log, [{'message': {'content': [{'type': 'tool_use', 'id': 'q', 'name': 'AskUserQuestion',
+                                             'input': {'questions': [{'question': open_topic['asks']}]}}]}}])
+    lines(f'{fake}/workspaces', spaces)
+    lines(f'{fake}/tabs', tabs)
+    lines(f'{fake}/agents', agents)
+    rows = [{'state': 'open', 'number': n, 'statusCheckRollup': [{'conclusion': end}]} for n, end in pulls.items()]
+    rows += [{'state': 'merged', 'number': n, 'mergedAt': f'2026-01-{n}'[:10]} for n in range(38, 38 + merged)]
+    for row in rows:
+        row['headRefName'], row['title'] = TITLES[row['number']]
+    lines(f'{fake}/pulls', rows)
+    state = f'{home}/.claude/co-herdr/state'
+    os.makedirs(state, exist_ok=True)
+    with open(f'{state}/website.report.json', 'w', encoding='utf-8') as f:
+        json.dump(since, f)
+
+
+def play(repo, env, seconds):
+    """What the report writes: [second, text], with all until it has its data as one piece at 0."""
+    pid, tty = pty.fork()
+    if not pid:
+        fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack('HHHH', REPORT, COLS, 0, 0))
+        os.chdir(repo)
+        os.execve(f'{ROOT}/dashboard/pane.sh', ['pane.sh', 'report'], env)
+    begun, out = time.monotonic(), b''
+    pieces = []
+    while (now := time.monotonic() - begun - SETTLE) < seconds:
+        if select.select([tty], [], [], 0.05)[0]:
+            try:
+                out += os.read(tty, 65536)
+            except OSError:
+                sys.exit('the report ended by itself: ' + out.decode('utf-8', 'replace'))
+        # Only whole frames: a frame ends with the end of its synchronized output.
+        whole, end, rest = out.rpartition(b'\033[?2026l')
+        if end and now >= 0:
+            pieces.append([now if pieces else 0, (whole + end).decode()])
+            out = rest
+    os.kill(pid, signal.SIGTERM)
+    os.close(tty)
+    os.waitpid(pid, 0)
+    # The report is drawn below the chat, so its rows move down. It may not leave its own screen.
+    below = CHAT + 3
+    return [[at, re.sub(r'\033\[(\d+);1H', lambda m: f'\033[{int(m[1]) + below};1H', re.sub(r'\033\[\?(1049|25)[hl]', '', text))]
+            for at, text in pieces]
+
+
+def title(row, name):
+    return f'\033[{row};1H\033[38;2;{DIM}m── {name} {"─" * (COLS - 4 - len(name))}\033[0m'
+
+
+def chat(said):
+    """The last of what was said, on the rows of the chat."""
+    out = ''
+    for row, (who, text) in enumerate([*said[-CHAT:], *[('', '')] * CHAT][:CHAT]):
+        color = BLUE if who == 'you' else PINK
+        out += f'\033[{row + 2};1H\033[1;38;2;{color}m {who:<12}\033[0;38;2;{TEXT}m{text}\033[0m\033[K'
+    return out
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    events, start, said = [[0, '\033[?25l' + title(1, 'coordinator') + title(CHAT + 3, 'report')]], 0, []
+    with tempfile.TemporaryDirectory() as temp:
+        home, fake, repo = f'{temp}/home', f'{temp}/fake', os.path.realpath(temp) + '/code/website'
+        os.makedirs(home)
+        os.makedirs(fake)
+        git('init', '-b', 'main', repo)
+        git('-C', repo, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', 'commit', '--allow-empty', '-m', 'first')
+        env = {'HOME': home, 'FAKE': fake, 'PATH': f'{ROOT}/tests/fakes:{os.environ["PATH"]}', 'TERM': 'xterm-256color', 'LANG': 'en_US.UTF-8'}
+        for seconds, topics, pulls, merged, lines_said in SCENES:
+            stage(home, repo, fake, topics, pulls, merged)
+            events += [[start + at, text] for at, text in play(repo, env, seconds)]
+            for at, who, text in lines_said:
+                # You type; the coordinator's words are there at once.
+                for n in range(3, len(text), 3) if who == 'you' else ():
+                    events.append([start + at + n / 30, chat([*said, (who, text[:n] + '▏')])])
+                said.append((who, text))
+                events.append([start + at + (len(text) / 30 if who == 'you' else 0), chat(said)])
+            start += seconds
+    events.sort(key=lambda event: event[0])
+    theme = {'fg': '#cdd6f4', 'bg': '#1e1e2e', 'palette': ':'.join(['#45475a', '#f38ba8', '#a6e3a1', '#f9e2af', '#89b4fa', '#cba6f7', '#94e2d5', '#bac2de'] * 2)}
+    with open(sys.argv[1], 'w', encoding='utf-8') as f:
+        print(json.dumps({'version': 2, 'width': COLS, 'height': CHAT + 3 + REPORT, 'theme': theme}), file=f)
+        for at, text in events:
+            print(json.dumps([round(at, 3), 'o', text]), file=f)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,93 @@
+# Commands
+
+`coh` runs in a terminal. Starting, resuming and opening panes needs a terminal inside herdr. What starts with a slash,
+such as `/coh`, you type in Claude: see [the README](../README.md#the-commands-youll-use).
+
+| Command | What it does |
+|---|---|
+| `coh init [dir]` | sets a project up: opens it in herdr, with a coordinator and a general session |
+| `coh <name> [dir]` | starts only a coordinator, with a name you pick |
+| `coh report`, `coh usage` | shows [that pane](dashboard.md) live, right there, until Ctrl-C. `--once` prints it once |
+| `coh layout` | opens the closed panes beside a coordinator again |
+| `coh resume` | brings coordinators back after a restart of herdr |
+| `coh sidebar` | shows what herdr's config needs for [a calmer look](dashboard.md#the-look-of-herdr-itself) |
+| `coh bar` | one line with the plan limits. herdr's own bar runs it |
+| `coh update` | gets the latest release |
+| `coh --version` | says which version you have |
+| `coh help` | prints every command and flag |
+
+## Starting a coordinator
+
+```bash
+coh init ~/code/website                 # website and website-general on your phone
+coh init ~/code/website --no-general    # just the coordinator
+coh web ~/code/website                  # a name you pick: web on your phone, web-coord in herdr
+coh api ~/code/api --review thorough --merge me
+coh --no-repo desk ~/Desk               # one without a repository: research, ideas, odd jobs
+```
+
+The flags set the project's [settings](settings.md), so that the coordinator doesn't ask.
+
+In herdr, `init` gives the coordinator and the general session a worktree each, labelled `coordinator` and `general`,
+under the project. In a folder without a repository, both run in the folder itself, labelled `website-coord` and
+`website-general`.
+
+The coordinator starts to work by itself: it asks for settings it's missing, starts the hourly cleanup, and picks up
+leads that are already there.
+
+`/coh` in Claude, in a session in herdr, runs `coh init` the first time. After that it brings the project's coordinator
+back, also when its workspace was closed, or says where it already runs. Claude never runs `/coh` on its own.
+
+## After a restart
+
+When herdr's server restarts, as with a reboot, herdr opens the workspaces again and continues each Claude
+conversation, but without the options Claude was started with. A coordinator then has no status line, ignores
+`Compact at`, loses its role when its chat is next summarized, and may be missing from your phone. In a terminal in any
+herdr pane:
+
+```bash
+coh resume                    # every coordinator and general session that needs it
+coh resume website            # just this project's, or the one of that name
+coh resume website --fresh    # a new conversation if there is none to continue
+```
+
+Each comes back in its pane with its conversation, its name on the phone, its role and the project's settings, and a
+coordinator with its dashboard too. `coh resume` says what it did with each:
+
+- **Already complete**: left alone.
+- **Continued by herdr**: that Claude is ended first, only if it's idle, and any background job it has ends with it. One
+  that is working or waits for an answer is left alone: run it again later.
+- **No Claude in the pane**, for example with herdr's `resume_agents_on_restore` off: the latest conversation of that
+  name in that folder is continued.
+- **No conversation found**: nothing is started without `--fresh`.
+
+Claude Code may ask how to continue a long, old conversation. Answer it in the pane.
+
+Leads and workers aren't covered: herdr continues them, without their status line.
+
+`coh resume` also names the tabs of open sessions `coordinator` and `general` if they still have herdr's number for a
+name. It never renames one you named.
+
+## Updating
+
+```bash
+coh --version          # co-herdr 0.1.0, or co-herdr 0.1.0 and 3 commits since (1a2b3c4 on main)
+coh update             # the latest release, or the latest main for a clone that is on main
+coh update --release   # from main to the releases, from then on
+coh update --main      # and back
+```
+
+What is installed are links into the clone, so what the clone has checked out is what runs on that machine.
+`coh update` changes nothing in a clone with uncommitted changes, or on a branch of your own.
+
+If an update changed the program of the report and usage panes, the next pane you start gets the new one by itself. A
+pane that is open runs the old one until you press Ctrl-C in it and run `coh layout`.
+
+### From before the first release
+
+- A clone from then is on `main`, and stays there until you say `coh update --release`. If its `coh` doesn't know
+  `update` yet, run `git pull` in the clone first.
+- The project was called herdr-coord until December 2026. Coming from then, or from a version without the dashboard, run
+  `git pull` and then `./install.sh` in the clone, right after each other: until then, new leads can't find their
+  instructions. That gives you `coh` and `/coh`, and moves `~/.claude/herdr-coord` to `~/.claude/co-herdr`, with your
+  settings. The old names go on working for now, also in open sessions, and the clone's folder can keep its name.

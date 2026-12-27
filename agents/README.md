@@ -4,13 +4,10 @@ What co-herdr's scripts know about one kind of agent is in one file here, `<kind
 named as herdr's `agent start --kind` calls it. `load.sh` picks the file. The rest of the
 scripts only know herdr, git and GitHub.
 
-| Agent | Leads and workers | Coordinator, general session |
-|---|---|---|
-| Claude Code (`claude`) | works, the default | works |
-
-No other agent has been tried. The tests use a made-up second one
-(`tests/test-agents.sh`), which shows that the scripts go by these files. It says nothing
-about any real agent.
+Only Claude Code (`claude`) works today, and no other agent has been tried. The tests use a
+made-up second one (`tests/test-agents.sh`), which shows that the scripts go by these files. It
+says nothing about any real agent. Another agent could run leads and workers, but not the
+coordinator: see [what else is Claude Code's](#what-else-is-claude-codes).
 
 ## Adding one, for leads and workers
 
@@ -41,8 +38,8 @@ Find out with the real agent, as the scripts can't make up for these:
 ## What else is Claude Code's
 
 - **The coordinator and the general session** run only on Claude Code: they need Remote
-  Control, a role as system prompt, and, if the project asks, compaction at a set size. How they are started and
-  continued is in `claude.sh` too, but `coh` always uses that file.
+  Control, a role as system prompt, and, if the project asks, compaction at a set size. How they
+  are started and continued is in `claude.sh` too, and `coh` always uses that file.
 - **The usage pane** shows Claude Code's numbers only. The tokens come from its logs
   (`claude.rs`), the plan limits from its status line (`dashboard/status-line.sh`).
 - **`install.sh`** links the skills into `~/.claude`, where the settings are too.
