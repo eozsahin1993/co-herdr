@@ -20,6 +20,8 @@ source "$(dirname "$self")/installed.sh"
 # shellcheck source=agents/load.sh
 source "$(dirname "$self")/../agents/load.sh"
 use_agent "$coordinator_agent"
+# This may run in another coordinator, whose size to compact at isn't meant for whom it starts.
+agent_clean_env
 prompt_file="$data/coordinator.md"
 dashboard="$data/dashboard"
 

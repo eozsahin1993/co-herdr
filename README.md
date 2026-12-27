@@ -201,12 +201,12 @@ For a shell in the coordinator's folder, split a pane with herdr's own keys.
 ```
 website 3 open   1 needs you
 
-                                work    PR      CI      review  merged
-▌ ! login-timeout  needs you    ◉───────○───────○───────○───────○  4m
+                                    work    PR      CI      review  merged
+▌ ! fix-login-timeout  needs you    ◉───────○───────○───────○───────○  4m
 ▌   asks: Keep people signed in for 30 days?
-▌ ✓ token-refresh  your review  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  1h 35m  #42
+▌ ✓ fix-token-refresh  your review  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  1h 35m  #42
 ▌   Refresh the token before it runs out
-▌ ▸ export-csv     working      ◉━━━━━━━○───────○───────○───────○  12m  +2
+▌ ▸ feat-export-csv    working      ◉━━━━━━━○───────○───────○───────○  12m  +2
 ▌   CSV export of the orders
 ```
 
@@ -273,9 +273,9 @@ without taking the focus, and you get the same as a short list in the chat:
 ```
 **website** · 3 open · 1 needs you
 
-- **login-timeout**: needs you for 4m · no pull request yet
-- **token-refresh**: your review for 1h 35m · #42 CI passed
-- **export-csv**: working for 12m · no pull request yet · +2 workers
+- **fix-login-timeout**: needs you for 4m · no pull request yet
+- **fix-token-refresh**: your review for 1h 35m · #42 CI passed
+- **feat-export-csv**: working for 12m · no pull request yet · +2 workers
 
 **Merged**
 - #41 fix: keep the session after a restart
@@ -341,11 +341,11 @@ own settings, so its keys, tabs and windows work as always:
 
 ```
  agents           need you         🟢 5h ▰▰▰▰▱▱▱▱▱▱ 37% · 2h 29m left
- ● login-timeout
+ ● fix-login-timeout
    asks you a question
- ● export-csv
+ ● feat-export-csv
    worker waits on you
- ○ token-refresh
+ ○ fix-token-refresh
    #42 for your review
 ```
 
@@ -366,8 +366,8 @@ second lines go away, and the list only has the agents that herdr itself sees wa
 report sends for all, and another takes over when it stops. If you had the stages of an
 earlier co-herdr in the sidebar, they still work with their old lines.
 
-A new lead's workspace is named without its type, `login-timeout` for `fix/login-timeout`,
-as the sidebar is narrow. The agent, the folder and the branch keep it.
+A new lead's workspace is named like its agent and its folder, `fix-login-timeout` for the
+branch `fix/login-timeout`. The sidebar is narrow, so short names read best there.
 
 ## The skills
 

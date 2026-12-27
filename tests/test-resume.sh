@@ -67,6 +67,26 @@ a_plain_one_is_ended_and_continued() {
   called "agent prompt web-coord You have just been restarted"
 }
 
+a_size_in_the_callers_environment_is_not_passed_on() {
+  plain
+  export CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=120000 CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000
+  resume
+  has "web-coord: back"
+  called "agent start web-coord "
+  not_called autoCompactWindow; not_called COMPACT
+  [[ ! -s $FAKE/compact-env ]] || fail "herdr was called with $(cat "$FAKE/compact-env")"
+}
+
+a_wrong_size_in_the_settings_file_sets_none() {
+  plain
+  "$root/skills/coh-settings/settings.sh" --project app set "Compact at" 50k >/dev/null
+  resume
+  has "isn't a number of tokens of 100000 or more: 50k"
+  has "web-coord: back"
+  called "agent start web-coord "
+  not_called autoCompactWindow; not_called COMPACT
+}
+
 its_options_are_those_of_a_new_start() {
   prepare
   ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
@@ -286,6 +306,8 @@ no_dashboard_pane_is_taken_for_claudes() {
 }
 
 check a_plain_one_is_ended_and_continued
+check a_size_in_the_callers_environment_is_not_passed_on
+check a_wrong_size_in_the_settings_file_sets_none
 check its_options_are_those_of_a_new_start
 check a_complete_one_is_left_alone
 check tabs_without_a_name_get_one

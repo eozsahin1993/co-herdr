@@ -149,6 +149,7 @@ init_refuses_a_folder_name_without_letters() {
 session_settings() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls"; }
 # compaction <agent>: the part of it that says when to compact.
 compaction() { session_settings "$1" | jq -c '{autoCompactWindow, env}'; }
+no_size_in_herdrs_environment() { [[ ! -s $FAKE/compact-env ]] || fail "herdr was called with $(cat "$FAKE/compact-env")"; }
 compacts_at_no_set_size() { not_called autoCompactWindow; not_called COMPACT; }
 compacts_at() { echo "{\"autoCompactWindow\":$1,\"env\":{\"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS\":\"$1\"}}"; }
 
@@ -173,6 +174,19 @@ a_wrong_size_in_the_settings_file_sets_none() {
   compacts_at_no_set_size
 }
 
+# As when coh runs in a coordinator that compacts early, or the user's shell exports these.
+a_size_in_the_callers_environment_is_not_passed_on() {
+  role; dashboard_installed
+  export CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=120000 CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000
+  passes "$coordinator" init "$repo"
+  called "worktree create "; called "agent start app-coord "; called "agent start app-general "
+  compacts_at_no_set_size
+  no_size_in_herdrs_environment
+  passes "$coordinator" web "$repo" --compact-at 150k
+  equals "$(compaction web-coord)" "$(compacts_at 150000)"
+  no_size_in_herdrs_environment
+}
+
 only_the_coordinator_compacts_early() {
   role; dashboard_installed
   passes "$coordinator" init "$repo" --compact-at 120k
@@ -189,7 +203,7 @@ only_the_coordinator_compacts_early() {
   called "agent start fix-x-tests "
   not_called autoCompactWindow
   not_called COMPACT
-  [[ ! -s $FAKE/compact-env ]] || fail "herdr was called with $(cat "$FAKE/compact-env")"
+  no_size_in_herdrs_environment
 }
 
 dashboard_installed() { ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"; }
@@ -349,6 +363,7 @@ check the_dashboard_opens_before_the_first_prompt
 check layout_takes_a_panes_name_and_needs_the_dashboard
 check it_compacts_at_what_the_project_says
 check a_wrong_size_in_the_settings_file_sets_none
+check a_size_in_the_callers_environment_is_not_passed_on
 check only_the_coordinator_compacts_early
 check init_opens_one_dashboard_and_none_for_general
 check without_a_repository_the_dashboard_knows_it
