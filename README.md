@@ -4,10 +4,10 @@
 
 You tell one coordinator what you want, at your computer or from your phone. It gives each topic
 to a Claude Code session of its own, in its own git worktree. Each one ends in a pull request that
-is reviewed and has passed CI. You only hear about what is done, blocked or failed.
+has passed CI and, unless you turn that off, a review by another agent. You only hear about what is done, blocked or failed.
 
-**You need** a Mac or Linux, the terminal version of herdr (0.9), [Claude Code](https://claude.com/claude-code),
-and a project on GitHub.
+**You need** a Mac or Linux, the terminal version of herdr (0.9), [Claude Code](https://claude.com/claude-code), `git`, `jq`,
+the GitHub CLI (`gh`), and a project on GitHub. Every agent is a Claude Code session, and counts toward your usage there.
 
 ```bash
 git clone https://github.com/eozsahin1993/co-herdr ~/co-herdr
@@ -15,12 +15,12 @@ git clone https://github.com/eozsahin1993/co-herdr ~/co-herdr
 coh init ~/code/website     # in a herdr pane, with the path of your project
 ```
 
-The [quick start](#quick-start) has each step.
+`coh` is co-herdr's command, and a herdr pane is a terminal inside herdr. The [quick start](#quick-start) has each step.
 
 ![A recording. You ask the coordinator for two things, and it starts two leads. The report shows how far each one is, from work to merged. One lead asks a question, you answer, and both pull requests are merged after your review.](docs/demo.gif)
 
-*The report in the recording is the real one, on made-up topics. The chat is shortened, and hours are cut to
-half a minute.*
+*The report in the recording is the real one, on made-up topics. The chat is shortened, and the waiting is
+cut out.*
 
 ## How it works
 
@@ -57,7 +57,8 @@ What that's like:
 | `git`, `jq` and `curl` | worktrees, reading herdr's answers, downloads | `brew install git jq`; a Mac has `curl` |
 | `gh stack`, optional | GitHub's stacked pull requests, for `--prs stacked` | `gh extension install github/gh-stack` |
 
-co-herdr is tested with herdr 0.9.5. The newer Herdr desktop app is a different program, and co-herdr doesn't work with it.
+co-herdr is tested with herdr 0.9.5. The newer Herdr desktop app is a different program with a server of its own,
+and co-herdr isn't made for it.
 No agent other than Claude Code has been tried: [`agents/`](agents/README.md) says what another one needs.
 
 ### 2. Install
@@ -71,7 +72,7 @@ git clone https://github.com/eozsahin1993/co-herdr ~/co-herdr
 ```
 
 This moves the clone to the latest release, and links the `coh` command into `~/.local/bin` and the rest into
-`~/.claude`. That folder has to be on your `PATH`: the installer says so if it isn't, or if anything else is missing. It
+`~/.claude`. `~/.local/bin` has to be on your `PATH`: the installer says so if it isn't, or if a tool is missing. It
 also adds herdr's own skill, which teaches agents the herdr commands. A file
 that is in the way is kept, as `<name>.before-co-herdr`.
 
@@ -120,9 +121,7 @@ Only a slash means Claude. Everything else you type in a terminal.
 - [How it works inside](docs/how-it-works.md): roles, skills and files.
 - [Other agents](agents/README.md): what it takes to run on something other than Claude Code.
 - [Releases](https://github.com/eozsahin1993/co-herdr/releases): what's new. The ones named `panes-…` are only the
-  program of the report and usage panes.
-
-To work on co-herdr itself, install with `~/co-herdr/install.sh --main`, which stays on `main`. `tests/run.sh` runs
-every check.
+  program of the report and usage panes, and never count as the latest version.
+- [Working on co-herdr](docs/developing.md): the checks, and making a release.
 
 [MIT license](LICENSE)

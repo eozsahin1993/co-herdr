@@ -60,7 +60,9 @@ SCENES = [
 
 
 def git(*args):
-    subprocess.run(['git', *args], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # Not with the caller's git settings, hooks or repo.
+    env = {'PATH': os.environ['PATH'], 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_NOSYSTEM': '1'}
+    subprocess.run(['git', *args], env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def lines(path, rows):

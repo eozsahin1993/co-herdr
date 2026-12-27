@@ -26,7 +26,8 @@ flowchart TB
 ```
 
 The coordinator talks only to leads, so its chat stays short. A lead is the agent in the first tab of its worktree. Each
-worker has a tab there, named after its task, and terminals, logs and dev servers get tabs too. Leads and workers send no
+worker has a tab there, named after its task. Parts of a topic that share no files can go to workers side by side. The
+lead does the rest itself, briefs and checks its workers, and closes their tabs. Terminals, logs and dev servers get tabs too. Leads and workers send no
 messages when they finish: whoever started them waits in the background, without polling, and reads their report.
 
 The rest is instructions for the agents, and scripts on top of the herdr, git and GitHub commands. The instructions are
@@ -35,7 +36,7 @@ The rest is instructions for the agents, and scripts on top of the herdr, git an
 ## The skills
 
 A skill is a folder with a `SKILL.md`, and scripts for the parts that must be exact. Agents load one when the task calls
-for it. Only `coh` is yours to type. You don't need to run the scripts.
+for it. Only `coh` is yours to type, and the others aren't in your `/` menu. You don't need to run the scripts.
 
 | Skill | What it's for | The exact part |
 |---|---|---|
@@ -125,7 +126,7 @@ dashboard/               the panes beside a coordinator, in Rust, and the status
 agents/                  what is special about Claude Code, and how to add another agent
 install.sh               links it all into place, and gets the panes' program
 release/release.sh       checks a version's tag, writes the notes, and publishes the release, in CI
-tests/                   run.sh runs every check, and perf.sh measures what the panes cost
+tests/                   every check: see developing.md
 docs/                    these pages, and record.py, which makes the recording in the README
 ```
 
