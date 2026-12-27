@@ -194,7 +194,7 @@ first, before any other work, in one question with the defaults marked:
 - how many leads and workers together may be busy at once: `none`, the
   default, meaning no limit; or a number.
 
-`Worker model:` and `Compact at:` are optional: don't ask about them. `Worker model:`
+`Worker model:`, `Compact at:` and `Animations:` are optional: don't ask about them. `Worker model:`
 is for leads and their workers alike.
 
 Write their answers with the coh-settings skill (`settings.sh set Review <value>`

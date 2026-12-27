@@ -1,6 +1,6 @@
 ---
 name: coh-settings
-description: "Show and change how the coordinator works in this project: how much review, who merges, single or stacked pull requests, which model leads and workers use, when it compacts, and the user's own lines. Also keeps the 'Next up' list of ideas and open questions. Use when the user types /coh settings, or asks to see or change the coordinator's settings or what's next up."
+description: "Show and change how the coordinator works in this project: how much review, who merges, single or stacked pull requests, which model leads and workers use, when it compacts, whether the panes are animated, and the user's own lines. Also keeps the 'Next up' list of ideas and open questions. Use when the user types /coh settings, or asks to see or change the coordinator's settings or what's next up."
 user-invocable: false
 ---
 
@@ -30,6 +30,7 @@ any line of their own below it.
 | Workers | how many leads and their workers together, despite the name, may be busy at once (working or blocked); more are queued. Speed against tokens: lower it near a usage limit | none |
 | Worker model | `auto`: the coordinator picks for each topic, Sonnet for clear, mechanical work and Opus for the rest · or one model for every lead and worker: `sonnet`, `opus`, or a full model id. An alias stays current; an id doesn't. For leads too, despite the name. Counts for those started from then on | not set: Claude Code's default |
 | Compact at | the size, in tokens, that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more, such as `200k`. It starts a little before that size. Lower costs fewer tokens; higher remembers more. Only for the coordinator, never the leads, their workers or the general session. Counts from its next start | `100k` |
+| Animations | `on`: in the report and usage panes, what works and what waits on the user moves · `off`: they stand still, which costs the computer a little less. No tokens either way. Open panes follow within seconds; anything but `off` counts as `on` | `on` |
 
 There is also `Agent`, the kind of agent that leads and workers run on. `claude`, the
 default, is the only one so far, so don't ask about it. `agents/README.md` in co-herdr's
@@ -57,7 +58,7 @@ of the coordinator, or of each lead or worker, `Compact at` for the next start o
 coordinator, and `Worker model` for the next lead or worker.
 
 The same settings can be given when the user starts a coordinator in a terminal:
-`coh <name> [dir] --review … --merge … --prs … --permissions … --workers … --worker-model … --compact-at …`.
+`coh <name> [dir] --review … --merge … --prs … --permissions … --workers … --worker-model … --compact-at … --animations …`.
 
 ## Next up
 

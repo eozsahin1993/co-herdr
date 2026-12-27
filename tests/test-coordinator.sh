@@ -29,6 +29,7 @@ wrong_flag_values_are_refused_by_name() {
   refuses --compact-at 99k
   refuses --compact-at auto
   refuses --compact-at 0100000
+  refuses --animations slow
   nothing_opened
 }
 
@@ -40,7 +41,7 @@ wrong_calls_print_the_usage() {
   exits 2 "$coordinator" web "$repo" extra
   exits 2 "$coordinator" web --nonsense
   exits 2 "$coordinator" init "$repo" extra
-  for flag in --review --merge --prs --permissions --workers --worker-model --compact-at; do exits 2 "$coordinator" web "$repo" "$flag"; done
+  for flag in --review --merge --prs --permissions --workers --worker-model --compact-at --animations; do exits 2 "$coordinator" web "$repo" "$flag"; done
   nothing_opened
 }
 
@@ -82,9 +83,9 @@ starts_without_flags_or_settings() {
 
 every_flag_is_written_to_the_settings() {
   role
-  passes "$coordinator" web "$repo" --review none --merge me --prs stacked --permissions manual --workers 3 --worker-model auto --compact-at 150k
+  passes "$coordinator" web "$repo" --review none --merge me --prs stacked --permissions manual --workers 3 --worker-model auto --compact-at 150k --animations off
   has "permissions manual"
-  equals "$(setting Review) $(setting Merge) $(setting PRs) $(setting Permissions) $(setting Workers) $(setting "Worker model") $(setting "Compact at")" "none me stacked manual 3 auto 150k"
+  equals "$(setting Review) $(setting Merge) $(setting PRs) $(setting Permissions) $(setting Workers) $(setting "Worker model") $(setting "Compact at") $(setting Animations)" "none me stacked manual 3 auto 150k off"
 }
 
 # Only one flag given: the lines for the others must not end the script.

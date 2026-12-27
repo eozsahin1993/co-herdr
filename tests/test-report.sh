@@ -263,6 +263,55 @@ it_gives_the_terminal_back() {
   [[ $out == *$'\033[?25h\033[?1049l' ]] || fail "it didn't give the screen back"
 }
 
+
+it_moves_unless_the_setting_is_off() {
+  topic w1 feat/x working; topic w2 feat/y blocked
+  local value
+  for value in "" on sometimes; do   # not set, on, and one it doesn't know
+    [[ -z $value ]] || animations_are "$value"
+    passes live report
+    has ⠹; has ⠴
+    (( $(redraws) > 8 )) || fail "$value: only $(redraws) redraws"
+  done
+  for value in off Off; do
+    animations_are "$value"
+    passes live report
+    has ▸; lacks ⠋; lacks ⠹
+    (( $(redraws) <= 4 )) || fail "$value: $(redraws) redraws"
+  done
+}
+
+an_open_pane_follows_the_setting() {
+  topic w1 feat/x working
+  animations_are off
+  live report "$T/done" >"$T/screen" & local screen=$!
+  sleep 3; animations_are on
+  sleep 7; touch "$T/done"; wait "$screen"
+  out=$(cat "$T/screen")
+  in_order ▸ ⠹
+}
+
+a_hidden_report_stands_still_and_is_up_to_date() {
+  topic w1 feat/x working
+  herdr_socket; touch "$FAKE/hidden"
+  live report "$T/done" >"$T/screen" & local screen=$!
+  sleep 3; topic w2 feat/new idle
+  sleep 6; touch "$T/done"; wait "$screen"
+  out=$(cat "$T/screen"); has feat-new
+  (( $(redraws) <= 8 )) || fail "$(redraws) redraws while hidden"   # moving, it would be over 60
+}
+
+printing_it_once_stands_still() {
+  topic w1 feat/x working
+  animations_are on
+  report 113 22
+  has "▌ ▸ feat-x"
+}
+
+check it_moves_unless_the_setting_is_off
+check an_open_pane_follows_the_setting
+check a_hidden_report_stands_still_and_is_up_to_date
+check printing_it_once_stands_still
 check each_topic_is_one_row_under_the_stage_names
 check ci_and_review_show_as_they_are
 check a_forks_branch_of_the_same_name_is_not_the_topics

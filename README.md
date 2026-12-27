@@ -237,6 +237,12 @@ limits and the tokens once a minute while its tab is shown, and again within sec
 open it. herdr has one focus for all the screens attached to it, so a tab that only a second
 screen shows counts as hidden: there the usage is read every 10 minutes.
 
+The panes are animated: a working topic has a spinner, and light runs along the stage it's on.
+What waits on you blinks. In the usage, the bars grow to their length and light runs along
+them. Only the drawing moves, eight times a second: nothing is read more often for it, and it
+stops while the tab is hidden. If you'd rather have them stand still, tell the coordinator, or
+set `Animations: off` (see "Your settings, per project"): open panes follow within seconds.
+
 Claude Code gives the plan limits only to a status line, and only on a Claude
 subscription. So coordinators, leads and workers start with a small one, passed
 with `claude --settings`, that saves the numbers. Your settings files aren't
@@ -484,6 +490,7 @@ won't ask:
 | `--permissions` | `auto`: ordinary steps run, risky ones are checked · `manual`: you approve each step · `acceptEdits`: edits run, commands ask. The coordinator, the leads and their workers all get it | `auto` |
 | `--workers` | how many leads and their workers together, despite the name, may be busy at once; the coordinator queues the rest. Your dial between speed and tokens: lower it when you're near your usage limit | none |
 | `--compact-at` | the size in tokens that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more. Only the coordinator's, not the leads', their workers' or general's. It won't ask about this one | `100k` |
+| `--animations` | `on` or `off`: whether the report and usage panes move. It won't ask about this one | `on` |
 | `--worker-model` | `auto`: the coordinator picks for each task, Sonnet for clear, mechanical work and Opus for the rest · or one model for all leads and their workers, such as `sonnet` or `opus`. It won't ask about this one | Claude Code's default |
 
 Change any of them later: type `/coh settings` in Claude to see them and pick new

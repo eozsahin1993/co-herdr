@@ -17,6 +17,7 @@ mod draw;
 mod herdr;
 mod live;
 mod report;
+mod settings;
 mod sidebar;
 mod system;
 mod theme;
@@ -26,10 +27,13 @@ mod usage;
 
 use draw::{Line, Palette};
 use herdr::Shown;
+use live::Beat;
 use report::Report;
+use settings::Settings;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::exit;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::{env, io};
 use system::{every, run};
@@ -48,12 +52,14 @@ pub fn state() -> PathBuf {
 
 /// A pane's content. `Sync`, as threads of its own keep it up to date while it's drawn.
 trait Screen: Send + Sync + 'static {
+    /// Whether it stops looking and drawing while it's hidden.
+    const RESTS: bool;
     /// Read everything once.
     fn once(&self);
     /// Keep it up to date from now on.
     fn start(self: Arc<Self>);
     fn chat(&self) -> Vec<String>;
-    fn frame(&self, cols: i64, rows: i64, palette: &Palette) -> Vec<Line>;
+    fn frame(&self, cols: i64, rows: i64, palette: &Palette, beat: Option<Beat>) -> Vec<Line>;
     /// Look at herdr's config again.
     fn follow(&self) {}
 }
@@ -76,7 +82,7 @@ fn size_to_print() -> (i64, i64) {
 }
 
 /// Print the screen's content, or keep it drawn until the pane closes.
-fn show(screen: Arc<impl Screen>, shown: &Arc<Shown>, once: bool, chat: bool) {
+fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool, chat: bool) {
     if chat {
         screen.once();
         return print(&screen.chat().join("\n"));
@@ -86,20 +92,39 @@ fn show(screen: Arc<impl Screen>, shown: &Arc<Shown>, once: bool, chat: bool) {
         let ((cols, rows), palette, tty) = (size_to_print(), theme::palette(), io::stdout().is_terminal());
         screen.once();
         let paint = if tty { draw::paint } else { draw::paint_plain };
-        let lines: Vec<String> = screen.frame(cols, rows, &palette).iter().map(|line| paint(line, cols)).collect();
+        let lines: Vec<String> = screen.frame(cols, rows, &palette, None).iter().map(|line| paint(line, cols)).collect();
         return print(&lines.join("\n"));
     }
     std::panic::set_hook(Box::new(|_| {})); // its words would land in the middle of the pane
     let palette = Arc::new(Mutex::new(theme::palette()));
+    // A screen that never rests has `shown` always true, for what it looks at. Its animations rest all
+    // the same, so only they follow this one, and only once they're on.
+    let seen = if S::RESTS { Arc::clone(shown) } else { Arc::new(Shown::new()) };
+    let animated = Arc::new(AtomicBool::new(false));
+    let (sees, animates, mut settings, mut followed) =
+        (Arc::clone(&seen), Arc::clone(&animated), Settings::new(project), S::RESTS);
+    let mut animate = move || {
+        let Some(value) = settings.news("Animations") else { return };
+        let on = settings::animated(&value);
+        if on && !followed {
+            sees.start();
+            followed = true;
+        }
+        if animates.swap(on, Relaxed) != on {
+            live::ring();
+        }
+    };
+    animate(); // before the first frame, or the first bars would be there at once instead of growing
     let (follows, wears) = (Arc::clone(&screen), Arc::clone(&palette));
     every(shown, 5, 60, move || {
-        // herdr's theme, also after the user changes it.
+        // herdr's theme and the setting, also after the user changes them.
         *wears.lock().unwrap_or_else(PoisonError::into_inner) = theme::palette();
         follows.follow();
+        animate();
     });
     Arc::clone(&screen).start();
     let colors = || *palette.lock().unwrap_or_else(PoisonError::into_inner);
-    live::live(|cols, rows| screen.frame(cols, rows, &colors()), || shown.now());
+    live::live(|cols, rows, beat| screen.frame(cols, rows, &colors(), beat), || animated.load(Relaxed), || seen.now(), S::RESTS);
 }
 
 fn main() {
@@ -132,14 +157,15 @@ fn main() {
     }
     let project = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let shown = Arc::new(Shown::new()); // only the usage follows it: the report is up to date at all times
+    let name = project.clone();
     if screens == ["report"] {
-        show(Arc::new(Report::new(&project, common, Arc::clone(&shown))), &shown, has("--once"), has("--chat"));
+        show(Arc::new(Report::new(&project, common, Arc::clone(&shown))), &shown, &name, has("--once"), has("--chat"));
     } else {
         let (root, worktrees) = match common {
             Some(_) => (home().join(".herdr/worktrees").join(project), true),
             None => (folder, false),
         };
         let tokens = claude::Tokens::new(&root, worktrees);
-        show(Arc::new(Usage::new(tokens, Arc::clone(&shown))), &shown, has("--once"), has("--chat"));
+        show(Arc::new(Usage::new(tokens, Arc::clone(&shown))), &shown, &name, has("--once"), has("--chat"));
     }
 }
