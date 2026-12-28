@@ -96,7 +96,7 @@ the_list_says_what_the_pane_shows() {
 
 what_cant_be_read_is_said() {
   in_a_worktree; topic w2 feat/a working
-  touch "$FAKE/gh-down"
+  touch "$FAKE/gh-down"; git remote set-url origin https://github.com/example/app.git
   passes "$coordinator" report --chat
   in_order "gh can't read GitHub" "**feat-a**: working · pull request unknown"
   lacks "no pull request yet"

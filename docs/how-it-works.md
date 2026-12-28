@@ -44,7 +44,7 @@ for it. Only `coh` is yours to type, and the others aren't in your `/` menu. You
 |---|---|---|
 | [**coh-kickoff**](../skills/coh-kickoff/SKILL.md) | start a topic's lead, or a lead's worker, and brief it well | `start-lead.sh`, `start-worker.sh`, `brief.md`, `lead.md`, `worker-brief.md` |
 | [**coh-watch**](../skills/coh-watch/SKILL.md) | wait for a lead, a worker or a CI run, pass an answer on, keep what you said about a topic, and pick lost waits up again | `wait-agent.sh`, `watch-ci.sh`, `answer.sh`, `topic.sh`, `may-merge.sh`, `quiet.sh` |
-| [**coh-review**](../skills/coh-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief |
+| [**coh-review**](../skills/coh-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief, `reviewing.sh` |
 | [**coh-cleanup**](../skills/coh-cleanup/SKILL.md) | remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
 | [**coh-settings**](../skills/coh-settings/SKILL.md) | see and change the settings, for all projects or one | `settings.sh` |
 | [**coh**](../skills/coh/SKILL.md) | what `/coh` does | `start.sh`, `cleanup.sh` |

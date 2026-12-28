@@ -56,12 +56,20 @@ ci_and_review_show_as_they_are() {
 
 # runs <commit> <status> <conclusion>...: workflow runs, older than those before.
 runs() {
-  local commit=$1; shift
+  local commit=$1 n; shift
   while [[ $# -gt 0 ]]; do
-    jq -nc --arg sha "$commit" --arg status "$1" --arg end "$2" '{headSha: $sha, status: $status, conclusion: $end}' >>"$T/runs"
+    # Each of a workflow of its own, and the newest has the highest number.
+    n=$(cat "$T/runs" 2>/dev/null | wc -l | tr -d ' ')
+    jq -nc --arg sha "$commit" --arg status "$1" --arg end "$2" --argjson n "$n" \
+      '{headSha: $sha, status: $status, conclusion: $end, workflowName: "w\($n)", event: "pull_request", databaseId: (900 - $n)}' >>"$T/runs"
     shift 2
   done
   jq -s . "$T/runs" >"$FAKE/runs"
+}
+# workflow <text under on:>: the project has a workflow with that, on its default branch.
+workflow() {
+  mkdir -p .github/workflows; printf 'name: checks\non:\n%s\njobs:\n' "$1" >.github/workflows/checks.yml
+  git add .github; git commit -qm "ci"; git push -q origin main
 }
 # unreadable <branch> <number>: a topic whose pull request's checks the token can't read.
 unreadable() {
@@ -98,10 +106,10 @@ cancelled() {
 }
 # check_of <run> <conclusion>: a job of that run, as a check.
 check_of() { jq -nc --arg run "$1" --arg end "$2" '{conclusion: $end, detailsUrl: "https://github.com/example/app/actions/runs/\($run)/job/7"}'; }
-# checked <branch> <number> <check>...: a topic whose pull request has those.
+# checked <branch> <number> <check>...: a topic whose pull request has those, on the commit sha-a.
 checked() {
   topic "w$2" "feat/$1" idle
-  github open "feat/$1" "$2" "$1" "{\"statusCheckRollup\": [$(IFS=,; echo "${*:3}")]}"
+  github open "feat/$1" "$2" "$1" "{\"headRefOid\": \"sha-a\", \"statusCheckRollup\": [$(IFS=,; echo "${*:3}")]}"
 }
 
 a_run_cancelled_before_it_began_did_not_fail_and_did_not_pass() {
@@ -115,7 +123,7 @@ a_run_cancelled_before_it_began_did_not_fail_and_did_not_pass() {
   checked f 6 '{"conclusion": "CANCELLED", "detailsUrl": "https://example.com/7"}'
   github open feat/elsewhere 7 elsewhere "{\"statusCheckRollup\": [$(check_of 99 CANCELLED)]}"
   report 80 22
-  [[ $(row feat-a) == *"idle         ●━●━⊘─○─○  0m  #1" ]] || fail "$out"
+  [[ $(row feat-a) == *"⊘ feat-a"*"CI not run   ●━●━⊘─○─○  0m  #1" ]] || fail "$out"
   [[ $(row feat-b) == *"CI failed    ●━●━✗─○─○  0m  #2" ]] || fail "$out"
   [[ $(row feat-c) == *"CI failed    ●━●━✗─○─○  0m  #3" ]] || fail "$out"
   [[ $(row feat-d) == *"CI running   ●━●━◉─○─○  0m  #4" ]] || fail "$out"
@@ -124,8 +132,13 @@ a_run_cancelled_before_it_began_did_not_fail_and_did_not_pass() {
   # A call for each run, and none for a pull request without a worktree here.
   equals "$(grep "^gh run view" "$FAKE/calls" | sort)" $'gh run view 81 --json jobs\ngh run view 82 --json jobs\ngh run view 89 --json jobs'
   passes "$pane" report --chat
-  has "- **feat-a**: idle · #1 CI didn't run"
+  has "- **feat-a**: CI not run · #1"$'\n'
   has "- **feat-b**: CI failed · #2"$'\n'
+  # A worker that is at it is work too.
+  in_tab w1 2 feat-a-ci working; in_tab w2 2 feat-b-ci working
+  report 80 22
+  [[ $(row feat-a) == *"▸ feat-a"*"working      ●━●━⊘━○─○  0m  #1  +1" ]] || fail "$out"
+  [[ $(row feat-b) == *"▸ feat-b"*"fixing CI    ●━●━✗━○─○  0m  #2  +1" ]] || fail "$out"
 }
 
 a_cancelled_workflow_run_is_told_apart_without_the_checks_too() {
@@ -141,8 +154,65 @@ a_cancelled_workflow_run_is_told_apart_without_the_checks_too() {
   not_called "gh run view 83"
 }
 
+# replaced <run> <end> <run> <end>...: runs of one workflow, on the same event.
+replaced() {
+  local all=()
+  while [[ $# -gt 0 ]]; do
+    all+=("$(jq -nc --argjson id "$1" --arg end "$2" '{databaseId: $id, workflowName: "checks", event: "pull_request", status: (if $end == "" then "in_progress" else "completed" end), conclusion: $end}')"); shift 2
+  done
+  printf '%s\n' "${all[@]}" | jq -s 'map(.headSha = "sha-a")' >"$FAKE/runs"
+}
+named() { check_of "$1" "$2" | jq -c '.workflowName = "checks"'; }
+
+only_the_last_run_of_a_workflow_counts() {
+  replaced 90 SUCCESS 81 CANCELLED 80 FAILURE
+  checked a 1 "$(named 80 FAILURE)" "$(named 90 SUCCESS)"
+  checked b 2 "$(named 81 CANCELLED)" "$(named 90 SUCCESS)"
+  checked c 3 "$(named 80 FAILURE)" "$(named 90 SUCCESS)" '{"conclusion": "FAILURE"}'   # one that isn't GitHub's own
+  checked d 4 "$(named 80 FAILURE)" "$(named 80 SUCCESS)"                                # two jobs of the same run
+  checked e 5 "$(named 90 SUCCESS)" "$(named 90 SUCCESS)"
+  report 80 22
+  [[ $(row feat-a) == *"●━●━●━◉─○  0m  #1" ]] || fail "$out"
+  [[ $(row feat-b) == *"●━●━●━◉─○  0m  #2" ]] || fail "$out"
+  [[ $(row feat-c) == *"●━●━✗─○─○  0m  #3" ]] || fail "$out"
+  [[ $(row feat-d) == *"●━●━✗─○─○  0m  #4" ]] || fail "$out"
+  [[ $(row feat-e) == *"●━●━●━◉─○  0m  #5" ]] || fail "$out"
+  equals "$(grep -c "^gh run list" "$FAKE/calls")" 3   # for a, b and c
+  not_called "gh run view"
+  # Runs of the same workflow for another event count too, as they do for may-merge.sh. So 90 replaces none, and the
+  # cancelled 81 is the last one of the others, though a has no check of it.
+  jq -c '.[0].event = "push"' "$FAKE/runs" >"$T/other"; mv "$T/other" "$FAKE/runs"
+  report 80 22
+  [[ $(row feat-a) == *"●━●━✗─○─○  0m  #1" && $(row feat-b) == *"●━●━✗─○─○  0m  #2" ]] || fail "$out"
+  # The last run may have no checks yet, or never get any. It counts all the same.
+  replaced 95 "" 90 SUCCESS 80 FAILURE
+  report 80 22; [[ $(row feat-a) == *"●━●━◉─○─○  0m  #1" ]] || fail "$out"
+  replaced 95 FAILURE 90 SUCCESS 80 FAILURE
+  report 80 22; [[ $(row feat-a) == *"●━●━✗─○─○  0m  #1" ]] || fail "$out"
+  # Nor is it done once its first job has passed: the next one has a check only when it begins.
+  replaced 90 "" 80 FAILURE
+  report 80 22; [[ $(row feat-a) == *"CI running   ●━●━◉─○─○  0m  #1" ]] || fail "$out"
+  # And if gh can't say, none is taken for replaced.
+  touch "$FAKE/no-runs"
+  report 80 22; [[ $(row feat-a) == *"●━●━✗─○─○  0m  #1" ]] || fail "$out"
+}
+
+only_the_last_run_counts_without_the_checks_too() {
+  workflow "  pull_request:"
+  unreadable a 1
+  replaced 90 SUCCESS 80 FAILURE
+  report 80 22; [[ $(row feat-a) == *"●━●━●━◉─○  0m  #1" ]] || fail "$out"
+  replaced 90 "" 80 FAILURE
+  report 80 22; [[ $(row feat-a) == *"●━●━◉─○─○  0m  #1" ]] || fail "$out"
+  replaced 90 FAILURE 80 SUCCESS
+  report 80 22; [[ $(row feat-a) == *"●━●━✗─○─○  0m  #1" ]] || fail "$out"
+}
+
 without_the_runs_either_ci_is_unknown() {
   unreadable a 1; touch "$FAKE/no-runs"
+  report 80 22   # nothing says that there's any
+  [[ $(row feat-a) == *" ●━━━━━━━●━━━━━━━◉───────○  0m  #1" ]] || fail "$out"
+  workflow "  pull_request:"
   report 80 22
   [[ $(row feat-a) == *"●━●─?─○─○  0m  #1" ]] || fail "$out"
   lacks "can't read GitHub"
@@ -282,6 +352,169 @@ the_users_own_review_has_a_label() {
   equals "$(grep -c "your review" <<<"$out")" 1
 }
 
+# reviewed <branch> [<commit>]: agents have reviewed that one, or its last.
+reviewed() { git config "branch.$1.coordReviewed" "$(git rev-parse "${2:-$1}")"; }
+# at_head <branch> <more fields>: with the branch's last commit.
+at_head() { jq -c --arg head "$(git rev-parse "$1")" '.headRefOid = $head' <<<"${2:-"{}"}"; }
+
+the_bar_has_the_steps_of_the_project() {
+  merge_is me
+  topic w1 feat/a working; topic w2 feat/b idle; topic w3 feat/c idle
+  github open feat/b 2 b; github merged feat/c 3 c
+  # Without CI, whether its pull requests can be read or not.
+  sed -i.bak 's/"title"/"statusCheckRollup":[],"title"/' "$FAKE/pulls"
+  report 113 22
+  has "work    PR      review  merged"; lacks "CI"
+  [[ $(row feat-a) == *" ◉━━━━━━━○───────○───────○  0m" ]] || fail "$out"
+  [[ $(row feat-b) == *" ●━━━━━━━●━━━━━━━◉───────○  0m  #2" ]] || fail "$out"
+  [[ $(row feat-c) == *" ●━━━━━━━●━━━━━━━●━━━━━━━●  0m  #3" ]] || fail "$out"
+  passes "$pane" report --chat
+  has "- **feat-b**: idle · #2"$'\n'; has "- **feat-a**: working · no pull request yet"; lacks "CI"
+  # It gets a workflow for releases: still none. Then one for pull requests, and no run has begun.
+  workflow $'  push:\n    tags: ["v*"]'
+  report 113 22; has "work    PR      review  merged"
+  workflow $'  pull_request:'
+  report 113 22; has "work    PR      CI      review  merged"
+  [[ $(row feat-b) == *" ●━━━━━━━●───────○───────○───────○  0m  #2" ]] || fail "$out"
+  touch "$FAKE/gh-down"; git remote set-url origin https://github.com/example/app.git
+  report 113 22; has "work    PR      CI      review  merged"; has "gh can't read GitHub"
+}
+
+ci_that_leaves_no_file_is_known_by_its_checks() {
+  topic w1 feat/a working; topic w2 feat/b idle
+  github open feat/b 2 b '{"statusCheckRollup": []}'
+  report 70 22; [[ $(row feat-a) == *" ◉━○─○─○  0m" ]] || fail "$out"
+  github merged feat/old 1 old "$(checks SUCCESS)"
+  report 70 22; [[ $(row feat-a) == *" ◉━○─○─○─○  0m" ]] || fail "one merged before had some" "$out"
+}
+
+the_review_fills_for_the_last_commit_only() {
+  merge_is you
+  topic w1 feat/a idle; topic w2 feat/b idle; topic w3 feat/c idle; topic w4 feat/d idle; topic w5 feat/e working; topic w6 feat/f idle
+  git -C "$T/worktrees/feat-b" commit -q --allow-empty -m one
+  reviewed feat/a; reviewed feat/b feat/b~1; reviewed feat/d; reviewed feat/e; labelled w4
+  github open feat/a 1 a "$(at_head feat/a "$(checks SUCCESS)")"
+  github open feat/b 2 b "$(at_head feat/b "$(checks SUCCESS)")"     # one commit later
+  github open feat/c 3 c "$(at_head feat/c "$(checks SUCCESS)")"
+  github open feat/d 4 d "$(at_head feat/d "$(checks SUCCESS)")"     # and it's reviewed again
+  github open feat/e 5 e "$(at_head feat/a "$(checks SUCCESS)")"
+  github open feat/f 6 f "$(checks SUCCESS | jq -c '.reviewDecision = "APPROVED"')"
+  git -C "$T/worktrees/feat-e" commit -q --allow-empty -m "not pushed"; reviewed feat/e
+  report 80 22
+  [[ $(row feat-a) == *"your review  ●━●━●━●─○"* ]] || fail "$out"
+  [[ $(row feat-b) == *"your review  ●━●━●━◉─○"* ]] || fail "$out"
+  [[ $(row feat-c) == *"your review  ●━●━●━◉─○"* ]] || fail "$out"
+  [[ $(row feat-d) == *"reviewing    ●━●━●━◉━○"* ]] || fail "$out"
+  [[ $(row feat-e) == *"working      ●━●━●━◉━○"* ]] || fail "$out"
+  [[ $(row feat-f) == *"idle         ●━●━●━●─○"* ]] || fail "$out"
+  passes "$pane" report --chat
+  has "- **feat-a**: your review · #1 CI passed, reviewed"
+  has "- **feat-b**: your review · #2 CI passed"$'\n'
+  has "- **feat-f**: idle · #6 CI passed, approved"
+}
+
+the_bar_fills_from_left_to_right() {
+  local n=0 end branch
+  for end in "" FAILURE SUCCESS; do
+    n=$((n + 1)); branch=feat/t$n; topic "w$n" "$branch" idle; reviewed "$branch"
+    github open "$branch" "$n" t "$(at_head "$branch" "$(checks "$end")")"
+  done
+  topic w4 feat/t4 idle; reviewed feat/t4; github open feat/t4 4 t "$(at_head feat/t4 '{"statusCheckRollup": []}')"
+  topic w5 feat/t5 idle; github open feat/t5 5 t "$(checks "" | jq -c '.reviewDecision = "APPROVED"')"
+  topic w6 feat/t6 idle; github open feat/t6 6 t "$(checks "" | jq -c '.reviewDecision = "CHANGES_REQUESTED"')"
+  topic w7 feat/t7 working; reviewed feat/t7
+  report 80 22
+  [[ $(row feat-t1) == *" ●━●━◉─○─○  "* ]] || fail "$out"
+  [[ $(row feat-t2) == *" ●━●━✗─○─○  "* ]] || fail "$out"
+  [[ $(row feat-t3) == *" ●━●━●━●─○  "* ]] || fail "$out"
+  [[ $(row feat-t4) == *" ●━●─○─○─○  "* ]] || fail "$out"
+  [[ $(row feat-t5) == *" ●━●━◉─○─○  "* ]] || fail "$out"
+  [[ $(row feat-t6) == *" ●━●━◉─✗─○  "* ]] || fail "what went wrong still shows" "$out"
+  [[ $(row feat-t7) == *" ◉━○─○─○─○  "* ]] || fail "$out"
+  passes "$pane" report --chat
+  has "- **feat-t1**: CI running · #1"$'\n'
+}
+
+without_github_git_says_how_far_it_is() {
+  local each
+  merge_is you; touch "$FAKE/not-github"
+  for each in "1 working" "2 idle" "3 idle" "4 idle" "5 blocked" "6 idle" "7 idle" "8 idle"; do topic "w${each% *}" "feat/t${each% *}" "${each#* }"; done
+  for each in 1 3 4 5 6 7; do git -C "$T/worktrees/feat-t$each" commit -q --allow-empty -m "feat: t$each"; done   # 2 and 8 have none
+  reviewed feat/t4; labelled w6
+  git merge -q --no-ff -m "Merge branch 'feat/t7'" feat/t7
+  git -C "$T/worktrees/feat-t8" merge -q --ff-only main     # it only follows, and has done nothing
+  topic w9 feat/t9 idle; git -C "$T/worktrees/feat-t9" commit -q --allow-empty -m "a try"; git -C "$T/worktrees/feat-t9" reset -q --hard main
+  report 113 30
+  has "9 open · 1 recently merged · not on GitHub"; lacks "gh can't read"
+  has "work    review  merged"
+  [[ $(row feat-t1) == *"working      ◉━━━━━━━○───────○  0m" ]] || fail "$out"
+  [[ $(row feat-t2) == *"idle         ◉───────○───────○  0m" ]] || fail "$out"
+  [[ $(row feat-t3) == *"your review  ●━━━━━━━◉───────○  0m" ]] || fail "$out"
+  [[ $(row feat-t4) == *"your review  ●━━━━━━━●───────○  0m" ]] || fail "$out"
+  [[ $(row feat-t5) == *"needs you    ◉───────○───────○  0m" ]] || fail "$out"
+  [[ $(row feat-t6) == *"reviewing    ●━━━━━━━◉━━━━━━━○  0m" ]] || fail "$out"
+  [[ $(row feat-t7) == *"idle         ●━━━━━━━●━━━━━━━●  0m" ]] || fail "$out"
+  [[ $(row feat-t8) == *"idle         ◉───────○───────○  0m" ]] || fail "$out"
+  [[ $(row feat-t9) == *"idle         ◉───────○───────○  0m" ]] || fail "$out"
+  has "  ✓ feat: t7"
+  passes "$pane" report --chat
+  has "**app** · 9 open · 1 needs you · not on GitHub"
+  has "- **feat-t2**: idle"$'\n'; has "- **feat-t4**: your review · reviewed"$'\n'; has "- **feat-t7**: idle · merged"$'\n'
+  has "- feat: t7"; lacks "pull request"
+}
+
+a_remote_that_is_a_folder_is_not_github() {
+  topic w1 feat/x working
+  touch "$FAKE/gh-down"   # nor can gh be asked
+  report 113 22
+  has "not on GitHub"; has "work    review  merged"; lacks "gh can't"
+  touch "$FAKE/not-github"; rm "$FAKE/gh-down"; git remote set-url origin https://gitlab.com/example/app.git
+  report 113 22; has "not on GitHub"
+}
+
+only_commits_still_on_a_branch_can_be_merged() {
+  local n tree
+  touch "$FAKE/not-github"
+  made() { git -C "$tree" commit -q --allow-empty -m "$1"; }
+  for n in 1 2 3 4 5 6; do
+    topic "w$n" "feat/t$n" idle; tree="$T/worktrees/feat-t$n"; made "one $n"
+    case $n in
+      1) made two; git -C "$tree" reset -q --hard HEAD~1; git merge -q --no-ff -m "Merge it" "feat/t$n" ;;
+      2) git -C "$tree" switch -q -C "feat/t$n" main ;;                          # thrown away, from here on
+      3) git -C "$tree" switch -q --detach; git branch -q -f "feat/t$n" main; git -C "$tree" switch -q "feat/t$n" ;;
+      4) git -C "$tree" rebase -q main; git merge -q "feat/t$n" ;;               # its commit is another one now
+      5) git -C "$tree" reset -q --hard main; git -C "$tree" rebase -q main ;;
+      6) git merge -q --no-ff -m "Merge it" "feat/t$n"; git -C "$tree" reset -q --hard main ;;   # it follows after its merge
+    esac
+  done
+  report 113 30
+  for n in 1 4 6; do [[ $(row "feat-t$n") == *" ●━━━━━━━●━━━━━━━●  0m" ]] || fail "$n isn't merged" "$out"; done
+  for n in 2 3 5; do [[ $(row "feat-t$n") == *" ◉───────○───────○  0m" ]] || fail "$n has nothing" "$out"; done
+}
+
+what_was_merged_without_github_is_from_git() {
+  local n
+  git remote remove origin; touch "$FAKE/gh-down"   # git alone tells that there's no GitHub
+  for n in 1 2; do
+    git worktree add -q -b "feat/m$n" "$T/m$n"; GIT_COMMITTER_DATE="2026-03-0${n}T00:00:00Z" git -C "$T/m$n" commit -q --allow-empty -m "feat: m$n"
+  done
+  git merge -q feat/m1                                   # only ahead: that leaves no commit
+  GIT_COMMITTER_DATE="2026-03-03T00:00:00Z" git merge -q -m "Merge it" feat/m2
+  git commit -q --allow-empty -m "by hand"
+  report 50 22
+  has "not on GitHub"
+  in_order merged "✓ feat: m2" "✓ feat: m1"
+  lacks "by hand"; lacks "Merge it"; lacks "can't read"
+}
+
+in_a_narrow_pane_fewer_steps_leave_room_for_the_names() {
+  topic w1 feat/a-longer-name working
+  workflow "  pull_request:"
+  report 50 22; has "feat-a-long… "
+  touch "$FAKE/not-github"
+  report 50 22; has "feat-a-longe… "
+}
+
 # labelled <workspace>: its lead's pane has the label of reviewing.sh.
 labelled() {
   jq -c --arg id "$1:p1" 'if .pane_id == $id then .tokens = {working: "working", stage: "reviewing"} else . end' "$FAKE/agents" >"$T/agents"
@@ -412,9 +645,11 @@ titles_cannot_send_escape_codes() {
 
 github_out_of_reach_still_shows_the_topics() {
   topic w1 feat/x working
-  touch "$FAKE/gh-down"
+  touch "$FAKE/gh-down"; git remote set-url origin git@github.com:example/app.git
   report 113 22
-  has "gh can't read GitHub"; has feat-x
+  has "gh can't read GitHub"; has feat-x; lacks "not on GitHub"
+  git remote set-url origin work:example/app.git   # a name from the user's ssh settings: it may be GitHub
+  report 113 22; has "gh can't read GitHub"
 }
 
 without_a_repository_its_agents_are_listed() {
@@ -721,6 +956,8 @@ check ci_and_review_show_as_they_are
 check without_the_checks_ci_is_what_the_workflow_runs_say
 check a_run_cancelled_before_it_began_did_not_fail_and_did_not_pass
 check a_cancelled_workflow_run_is_told_apart_without_the_checks_too
+check only_the_last_run_of_a_workflow_counts
+check only_the_last_run_counts_without_the_checks_too
 check without_the_runs_either_ci_is_unknown
 check runs_that_do_not_fit_in_one_list_are_asked_for_by_commit
 check a_token_that_reads_checks_does_not_ask_for_runs
@@ -733,6 +970,15 @@ check the_merged_list_goes_by_merge_time
 check the_last_ten_merged_show_as_far_as_there_is_room
 check reviews_for_the_user_come_after_blocked_and_before_working
 check the_users_own_review_has_a_label
+check the_bar_has_the_steps_of_the_project
+check ci_that_leaves_no_file_is_known_by_its_checks
+check the_review_fills_for_the_last_commit_only
+check the_bar_fills_from_left_to_right
+check without_github_git_says_how_far_it_is
+check a_remote_that_is_a_folder_is_not_github
+check only_commits_still_on_a_branch_can_be_merged
+check what_was_merged_without_github_is_from_git
+check in_a_narrow_pane_fewer_steps_leave_room_for_the_names
 check a_row_says_more_exactly_what_goes_on
 check without_a_lead_ci_is_still_told
 check a_review_has_a_time_of_its_own

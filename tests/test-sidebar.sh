@@ -276,6 +276,18 @@ lines_with_fixed_colors_still_get_what_they_ask_for() {
   equals "$(told w1)" ""         # and no stages: these lines don't show them
 }
 
+a_review_without_a_pull_request_has_no_number() {
+  herdr_socket; touch "$FAKE/not-github"
+  topic w1 feat/a idle; git -C "$path" commit -q --allow-empty -m "feat: a"
+  passes live report "$FAKE/told"
+  has "not on GitHub"
+  # Known to be elsewhere only once gh has said so, and its topics are asked for again 5 seconds later.
+  live report "$T/done" >/dev/null & local screen=$!
+  sleep 8; touch "$T/done"; wait "$screen"
+  equals "$(sent w1:p1 | tail -n 1)" '{"need":"for your review","first":"2"}'
+  [[ $(told w1) == *"· ●─◉─○ YOUR REVIEW"* ]] || fail "$(told w1)"
+}
+
 # words <pane>: the words for its status that herdr has now. What says nothing of them leaves them as they are.
 words() { jq -c --arg pane "$1" '.params | select(.pane_id == $pane and (.state_labels or .clear_state_labels)) | .state_labels // "none"' "$FAKE/told" | jq -cS . | tail -n 1; }
 
@@ -378,9 +390,9 @@ github_out_of_reach_is_not_shown_as_a_stage() {
   herdr_socket
   topic w1 feat/a blocked
   github open feat/a 1 SUCCESS
-  touch "$FAKE/gh-down"
+  touch "$FAKE/gh-down"; git remote set-url origin https://github.com/example/app.git
   passes live report "$FAKE/told"
-  equals "$(told w1)" "! ?─?─?─?─?"
+  equals "$(told w1)" "! ?─?─?─?"
 }
 
 only_one_report_of_a_repo_sends() {
@@ -392,7 +404,7 @@ only_one_report_of_a_repo_sends() {
   equals "$(wc -l <"$FAKE/told" | tr -d ' ')" 1   # an unchanged line goes out every 5 seconds
   rm "$FAKE/told"
   passes live report "$FAKE/told"                 # and the next one can
-  equals "$(told w1)" "· ◉─○─○─○─○"
+  equals "$(told w1)" "· ◉─○─○─○"   # and no CI, as the project has none
 }
 
 a_herdr_without_it_is_not_asked_again_at_once() {
@@ -427,6 +439,7 @@ check a_config_herdr_does_not_accept_is_not_written
 check the_command_passes_it_on
 check each_topic_gets_its_stages_on_one_line
 check leads_say_what_they_wait_for_and_workers_are_marked
+check a_review_without_a_pull_request_has_no_number
 check lines_with_fixed_colors_still_get_what_they_ask_for
 check what_a_lead_waits_for_are_herdrs_words_for_its_status
 check two_projects_leave_each_others_words_alone

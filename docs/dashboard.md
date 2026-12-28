@@ -23,7 +23,7 @@ website 3 open · 1 recently merged   1 needs you
                                     work    PR      CI      review  merged
 ▌ ! fix-login-timeout  needs you    ◉───────○───────○───────○───────○  4m
     asks: Keep people signed in for 30 days?
-▌ ✓ fix-token-refresh  your review  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  1h 35m  #42
+▌ ✓ fix-token-refresh  your review  ●━━━━━━━●━━━━━━━●━━━━━━━●───────○  1h 35m  #42
     Refresh the token before it runs out
 ▌ ▸ feat-export-csv    working      ◉━━━━━━━○───────○───────○───────○  12m  +2
     CSV export of the orders
@@ -64,6 +64,32 @@ It asks herdr every 5 seconds and GitHub every 2 minutes, also while its tab is 
 If your GitHub token can't read a pull request's checks, CI is what the workflow runs of its last commit say: running
 while any of them runs, and failed if any failed. If it can't read those either, CI is a highlighted `?`.
 
+### The steps
+
+The bar has the steps that your project has, the same for all its topics:
+
+| Your project | Steps |
+|---|---|
+| on GitHub, with CI | work, PR, CI, review, merged |
+| on GitHub, without CI | work, PR, review, merged |
+| not on GitHub | work, review, merged |
+
+It fills from left to right. So a review that was done before CI passed only shows once CI has.
+
+- **CI**: a project has it if a workflow on its default branch runs for pull requests, or for pushes to any branch. CI from
+  elsewhere is known by the checks it leaves on pull requests. Of several runs of a workflow for the same commit, only
+  the last one counts, as for a merge.
+- **review** is full once agents have reviewed the branch's last commit, or the pull request is approved on GitHub. A new
+  commit empties it again, until that is reviewed too, at the latest in the coordinator's final check. The reviewed commit
+  is in the repo's git settings, as `branch.<branch>.coordReviewed`. With `Review: none` no agent fills it: the review is
+  yours alone.
+- **Not on GitHub**: the title says so, and git tells the rest. Work is done once the lead has stopped and something is
+  committed, and merged once all of that is in the default branch, on the remote or in your clone. The list of merged
+  ones has the last commit of each merge. A squashed one can't be told from any other commit. A GitHub Enterprise that `gh`
+  isn't logged in to looks the same: `gh` doesn't know then that it's one.
+
+If GitHub can't be read just now, the steps stay, and the title says `gh can't read GitHub`.
+
 ### What a row says
 
 The first of these that is true:
@@ -76,17 +102,19 @@ The first of these that is true:
 | `working` | the lead is at work on anything else |
 | `CI running` | the lead's turn is over, and CI still runs |
 | `CI failed` | CI failed, and nobody works on it |
+| `CI not run` | CI was cancelled before it began, and nobody works on it |
 | `your review` | the pull request waits on your own review |
 | `done`, `idle` | the lead's turn is over |
 | `no agent` | the lead is gone |
 
 herdr can't tell a review from other work. So the lead and the coordinator say when one starts and ends, with
 `reviewing.sh` of the coh-review skill, which puts the label `stage` on the lead's pane in herdr. If the end never comes, as
-after a crash, herdr drops the label after half an hour, and the row says what it otherwise would.
+after a crash, herdr drops the label after half an hour, and the row says what it otherwise would. And between the end
+of the lead's turn and the start of the coordinator's check, the row can say `your review` for a moment.
 
 CI that was cancelled before it began, for example as no runner ever came, didn't fail and didn't pass either: its stage is
-a `⊘`, and `coh report --chat` says `CI didn't run`. Start it again with `gh run rerun <run id>`. A run that was cancelled
-half-way counts as failed, as GitHub also cancels what takes too long.
+a `⊘`. Start it again with `gh run rerun <run id>`. A run that was cancelled half-way counts as failed, as GitHub also
+cancels what takes too long.
 
 ## The usage
 
@@ -126,6 +154,7 @@ A color means the same here as in herdr's sidebar:
 | red | stuck | needs you, CI failed |
 | teal | finished, take a look | done, your review |
 | green | idle | idle |
+| grey | none of these | no agent, CI not run |
 
 The stages run from blue to pink: that's how far a topic is, not its status.
 

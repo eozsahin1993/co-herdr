@@ -7,6 +7,11 @@ echo "gh $*" >>"$FAKE/calls"
 
 [[ ! -e $FAKE/gh-down ]] || { echo "gh: not logged in" >&2; exit 4; }
 
+# $FAKE/not-github: no remote is a GitHub that gh knows.
+if [[ -e $FAKE/not-github && $1 != auth ]]; then
+  echo "none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use \`gh auth login\`" >&2; exit 1
+fi
+
 state="" branch="" base="" commit="" limit=20 query=.
 args=("$@")
 while [[ $# -gt 0 ]]; do
