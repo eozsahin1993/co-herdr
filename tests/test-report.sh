@@ -585,7 +585,7 @@ while_tests_run_the_row_says_so() {
   in_tab w2 2 feat-b-docs working
   labelled w5
   for n in 3 4 5; do github open "feat/$(tr 3-5 c-e <<<"$n")" "$n" x "$(checks SUCCESS)"; done
-  github open feat/f 6 x "$(checks FAILURE)"; passed feat/c
+  github open feat/f 6 x "$(checks FAILURE)"
   below w1:p1 bash tests/run.sh; below w2:p2 bash tests/run.sh          # its worker does
   for n in 3 4 5 6; do below "w$n:p1" bash tests/run.sh; done          # 3: the lead's turn is over, and they go on
   below w7:p1 bash bin/serve tests/run.sh
@@ -596,11 +596,14 @@ while_tests_run_the_row_says_so() {
   [[ $(row feat-d) == *"needs you    ●"* && $(row feat-e) == *"reviewing    ●"* ]] || fail "$out"
   [[ $(row feat-f) == *"fixing CI    ●"* && $(row feat-g) == *"working      ◉"* ]] || fail "$out"
   passes "$pane" report --chat
-  has "- **feat-a**: running tests · no pull request yet"$'\n'; has "- **feat-c**: running tests · #3 CI passed, reviewed"$'\n'
+  has "- **feat-a**: running tests · no pull request yet"$'\n'; has "- **feat-c**: running tests · #3 CI passed"$'\n'
   # Killed: nobody could have said so.
   kill -9 "$(cat "$T/pid-w1:p1")"; wait "$(jq -r 'select(.pane_id == "w1:p1") | .shell' "$FAKE/panes")"
   report 113 40
   [[ $(row feat-a) == *"working      ◉"* && $(row feat-c) == *"running tests ●"* ]] || fail "$out"
+  # Once that commit is checked, it's the user's turn, whatever still runs.
+  passed feat/c; report 113 40
+  [[ $(row feat-c) == *"your review  ●"* && $(row feat-b) == *"running tests ◉"* ]] || fail "$out"
   # Over.
   rm "$T/go"; wait
   report 113 40; lacks "running tests"
