@@ -493,6 +493,21 @@ what_is_below_a_setting_never_moves_to_another() {
   passes "$settings" remove Review
   has "  - except docs"
   equals "$(cat "$(file)")" "- Merge: me"
+  # Also after a blank line.
+  printf -- '- Merge: me\n- Review: thorough\n\n  - except docs\n\n- PRs: stacked\n' >"$(file)"
+  passes "$settings" set Review thorough
+  passes "$settings" tidy
+  has "1 of its settings"
+  equals "$(tail -n +5 "$(file)")" "- Merge: me
+- Review: thorough
+
+  - except docs"
+  passes "$settings" show
+  has "- Review: thorough
+
+  - except docs"
+  passes "$settings" remove Review
+  lacks_in "$(file)" "except docs"; equals "$(lines)" "- Merge: me"
   # A second line for it, with one of its own.
   printf -- '- Merge: me\n- Merge: you\n  for billing\n- PRs: single\n' >"$(file)"
   passes "$settings" set Merge you
@@ -502,7 +517,7 @@ what_is_below_a_setting_never_moves_to_another() {
 - PRs: single"
   passes "$settings" next add one
   passes "$settings" next add two
-  printf '  more of two\n' >>"$(notes)"
+  printf '  more of two\n\n  and more\n' >>"$(notes)"
   passes "$settings" next remove 2
   equals "$(tail -n 1 "$(notes)")" "- one"
 }
@@ -568,12 +583,64 @@ Some words.
 - idea last
 - idea new last'
   equals "$(lines)" "- Merge: me"
-  # One that was cut short, and changed before the next time.
-  cp "$(notes)" "$T/notes"
-  printf '%s\n' '- Merge: me' '- rule new' '- rule one' '  its second line' '' '## Next up' '' '- idea last' '- idea later' >"$(file)"
-  passes "$settings" tidy
-  equals "$(cat "$(notes)")" "$(sed 's/^- idea last$/&\
-- idea later/' "$T/notes")"
+}
+
+# However often the file changes, the notes are as after one move of what it was last, also for what
+# the notes and the file have in common, and for a part that grew.
+a_changed_file_moves_as_if_it_had_always_been_so() {
+  mkdir -p "$(data)/projects/notes"
+  local start='# app
+
+## Setup
+
+- run tests
+- use node 20
+
+## Next up
+
+- old idea'
+  printf '%s\n' "$start" >"$(notes)"
+  printf '%s\n' '- a' '  - x' '' '## Deploy' '' '- run tests' '- ask first' '' '```' 'make' '```' '' '## Next up' '' '- idea' >"$(file)"
+  # shellcheck disable=SC1003,SC2016  # a line break in a sed program
+  writes_meanwhile '/^  - x/a\
+  - y' '/^make/a\
+\
+make install' '/^## Deploy/i\
+## Build\
+\
+- run tests\
+' '$a\
+  more of it' '/^- ask first/d'
+  PATH="$T/race:$PATH" passes "$settings" tidy
+  equals "$(cat "$(notes)")" '# app
+
+## Setup
+
+- run tests
+- use node 20
+- a
+  - x
+  - y
+
+## Build
+
+- run tests
+
+## Deploy
+
+- run tests
+
+```
+make
+
+make install
+```
+
+## Next up
+
+- old idea
+- idea
+  more of it'
 }
 
 one_that_cant_be_written_stays_and_still_counts() {
@@ -699,6 +766,7 @@ check a_rule_that_starts_like_a_setting_is_shown
 check a_file_that_is_read_only_can_still_be_read
 check what_is_below_a_setting_never_moves_to_another
 check a_file_that_changes_during_the_move_gives_no_doubles
+check a_changed_file_moves_as_if_it_had_always_been_so
 check one_that_cant_be_written_stays_and_still_counts
 check a_worktree_shares_its_repos_settings
 check project_flag_picks_another_project
