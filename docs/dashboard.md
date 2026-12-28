@@ -54,7 +54,7 @@ page at the other end: use the address in the report.
 As the report takes the mouse for this, you can't select its text with it: `coh report --once` prints it in a shell,
 where you can.
 
-What waits on you comes first: blocked topics in red, then a yellow `your review` for pull requests that wait on your
+What waits on you comes first: blocked topics in red, then a teal `your review` for pull requests that wait on your
 own review. With `Merge: you` that's every one, else only those on
 branches you said you'd review, which have `git config branch.<branch>.coordReview you`. The last ten merged pull requests
 are below, as far as there's room. Topics that don't fit are counted in a last line.
@@ -62,7 +62,7 @@ are below, as far as there's room. Topics that don't fit are counted in a last l
 It asks herdr every 5 seconds and GitHub every 2 minutes, also while its tab is hidden.
 
 If your GitHub token can't read a pull request's checks, CI is what the workflow runs of its last commit say: running
-while any of them runs, and failed if any failed. If it can't read those either, CI is a `?` on yellow.
+while any of them runs, and failed if any failed. If it can't read those either, CI is a highlighted `?`.
 
 ### What a row says
 
@@ -118,8 +118,34 @@ screen shows counts as hidden, as herdr has one focus for all screens: there it'
 
 ## Colors and animations
 
-The colors are those of your herdr theme, and follow it when you change it. With herdr's theme `terminal`, the panes use
-colors of their own. With one that switches between light and dark by itself, they use the dark one's.
+A color means the same here as in herdr's sidebar:
+
+| Color | Means | In the report |
+|---|---|---|
+| yellow | agents or CI are busy | working, reviewing, fixing CI, CI running |
+| red | stuck | needs you, CI failed |
+| teal | finished, take a look | done, your review |
+| green | idle | idle |
+
+The stages run from blue to pink: that's how far a topic is, not its status.
+
+All colors are those of your herdr theme, with what you set in `[theme.custom]`. How they follow a change:
+
+- **In herdr's settings**, pick another theme: the panes, [herdr's sidebar](#the-look-of-herdr-itself) and
+  [your messages](settings.md#your-messages-in-color) all have it within seconds. herdr then also turns off `auto_switch`,
+  its own switch between a light and a dark theme.
+- **In herdr's config file**, the panes and your messages follow within seconds too. herdr itself, so also its sidebar,
+  keeps the old colors until you run `herdr server reload-config`.
+- **When your terminal turns light or dark**, everything follows that has its colors from there: with `auto_switch`, the
+  theme `terminal`, or a color set by its name.
+
+What can't follow:
+
+- **The dots in herdr's bar**, 🟢 🟡 🔴: herdr takes no colors there, so these are characters with colors of their own.
+- **A herdr theme that is newer than your co-herdr**: the panes use your terminal's colors, and the report names the theme.
+  `coh update` brings its colors, once a version has them.
+- **Someone at another computer**, with `herdr --remote` and another theme there: they see herdr's sidebar in their own
+  theme, and the panes in the one of the computer the panes run on.
 
 A working topic has a spinner, and light runs along the stage it's on. What waits on you stands still. Only the drawing
 moves: nothing is read more often for it, and it stops while the tab is hidden. To have it all stand still, set
@@ -197,8 +223,9 @@ and windows work as always.
 ```
 
 - **Machines**: only names, in a narrow sidebar.
-- **Agents**: what waits on you, and on a second line for what. A worker that waits shows as its lead. Below that, the
-  leads that work, with for how long, by the minute. Everything else is only under Machines. Only an agent on another
+- **Agents**: what waits on you, and on a second line for what, in the color of its dot: red, or for a review teal, and
+  green once you have looked at that agent. A worker that waits shows under its topic's name, and a click goes to its
+  question. Below that, the leads that work, with for how long, by the minute. Everything else is only under Machines. Only an agent on another
   machine has the machine's name.
 - **The bar**: both plan limits at the right of the tabs, with the time that's left. The dot turns yellow at 60% and red
   at 85%.
@@ -210,9 +237,9 @@ coh sidebar --write    # adds them, and keeps a backup of the config
 ```
 
 A config with `[ui]`, sidebar or `[theme.custom]` settings of its own is left alone, and you get the lines to add by hand.
-With several machines, run it on each. Red and yellow are written as your theme has them now: after you change the theme,
-change them there too. A config with the lines of an earlier co-herdr only gets what's new in them: run
-`coh sidebar --write` again after an update.
+With several machines, run it on each. If the lines of an earlier co-herdr are there, with fixed colors, `coh update`
+replaces them once and keeps a backup. It changes no other line, and none of ours that you changed: then it says what to
+put there.
 
 All this comes from the report. While it runs, it sets the filter of herdr's agents list, called `active`, again every
 minute, in place of any other you choose there. About 15 seconds after it stops, the second lines and the leads that

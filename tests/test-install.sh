@@ -71,7 +71,7 @@ herdrs_integration_is_pointed_out_when_missing() {
 without_herdr_it_says_where_to_get_it() {
   local tool
   mkdir "$T/bin"
-  for tool in bash basename dirname readlink git jq sed grep awk cat cut tr uname; do ln -s "$(command -v "$tool")" "$T/bin/$tool"; done
+  for tool in bash basename dirname readlink git jq sed grep awk cat cut tr uname mktemp rm; do ln -s "$(command -v "$tool")" "$T/bin/$tool"; done
   PATH="$T/bin" passes "$root/install.sh" --dry-run
   has "missing  herdr"; has "(https://herdr.dev/tui/)"
 }
@@ -311,6 +311,19 @@ older_settings_files_are_tidied_up_once() {
   equals "$(snapshot)" "$before"
 }
 
+leads_keep_the_worker_model_after_an_update() {
+  local data="$HOME/.claude/co-herdr"
+  mkdir -p "$data" "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.claude/skills/herdr/SKILL.md"
+  printf '# All projects\n\n- Worker model: opus\n' >"$data/settings.md"
+  dry_run
+  has "would set Lead model in $data/settings.md"
+  passes "$root/install.sh"
+  has "$data/settings.md has a line for leads too: - Lead model: opus"
+  has_line "$data/settings.md" "- Lead model: opus"; has_line "$data/settings.md" "- Worker model: opus"
+  passes "$root/install.sh"
+  lacks "Lead model"
+}
+
 a_renamed_clone_takes_its_links_along() {
   copy "$T/herdr-coord"; release "$T/herdr-coord"; herdr_coord_installed "$T/herdr-coord"
   mv "$T/herdr-coord" "$T/co-herdr"
@@ -334,6 +347,7 @@ check a_users_own_skills_of_the_old_names_stay
 check between_the_pull_and_the_install_the_old_folder_counts
 check two_folders_with_settings_are_left_for_the_user
 check older_settings_files_are_tidied_up_once
+check leads_keep_the_worker_model_after_an_update
 check a_renamed_clone_takes_its_links_along
 check the_program_is_fetched_and_goes_with_the_clone
 check without_the_program_it_says_what_to_do

@@ -42,8 +42,43 @@ agent_look() {
   jq -nc --arg theme "custom:co-herdr-$1" '{theme: $theme, maxProseWidth: 90}'
 }
 
-# agent_topic_args lead|worker <permission mode> <model, or nothing> <folder> <message color, or nothing>: how a
-# lead or a worker is started, in $agent_args. The settings are for that session only, in one
+# agent_check_model <model, or nothing> <effort, or nothing>: asks Claude Code itself what becomes of them, as
+# levels and models change with its versions. That is quick and local: no prompt is sent, and none of the user's
+# hooks or servers run. Prints what the user should know. Fails if it has no such effort: it would start on its
+# default then, with a warning that nobody sees. One too old to say anything counts as fine.
+agent_check_model() {
+  local args=(--safe-mode --no-session-persistence) told now asked levels=""
+  [[ -n $1$2 ]] || return 0
+  [[ -z $1 ]] || args+=(--model "$1")
+  [[ -z $2 ]] || args+=(--effort "$2")
+  told=$(claude "${args[@]}" -p '/effort status' </dev/null 2>&1) || true
+  if [[ $told == *"Unknown --effort value"* ]]; then
+    [[ $told != *"Valid values: "* ]] || { levels=${told#*Valid values: }; levels=${levels%%.*}; }
+    echo "Claude Code has no effort $2${levels:+, only $levels}"
+    return 1
+  fi
+  if [[ $told == *"doesn't recognize the model"* ]]; then
+    echo "Claude Code doesn't know the model $1, so it may not work. An effort alone is written like: default xhigh"
+  fi
+  [[ -n $2 ]] || return 0
+  if [[ $told == *"Effort isn't used on"* ]]; then
+    echo "${1:-the default model} has no effort levels, so the effort $2 does nothing"
+    return 0
+  fi
+  # CLAUDE_CODE_EFFORT_LEVEL, in the shell or in a settings file, beats what a session is started with.
+  now=$(sed -n 's/.*Current effort level: \([a-z]*\).*/\1/p' <<<"$told")
+  asked=$(tr '[:upper:]' '[:lower:]' <<<"$2")
+  [[ -z $now || $now == "$asked" || $asked == ultracode ]] \
+    || echo "Claude Code would run at the effort $now, not $2: is CLAUDE_CODE_EFFORT_LEVEL set?"
+}
+# model_args <model, or nothing> <effort, or nothing>: adds them to $agent_args.
+model_args() {
+  [[ -z $1 ]] || agent_args+=(--model "$1")
+  [[ -z $2 ]] || agent_args+=(--effort "$2")
+}
+
+# agent_topic_args lead|worker <permission mode> <model, or nothing> <effort, or nothing> <folder> <message color, or
+# nothing>: how a lead or a worker is started, in $agent_args. The settings are for that session only, in one
 # --settings. A worker notifies nobody, and can't ask the user anything.
 agent_topic_args() {
   local settings more='{}'
@@ -55,8 +90,8 @@ agent_topic_args() {
       "permissions": {"deny": ["AskUserQuestion"]}}'
   fi
   agent_args=(--permission-mode "$2")
-  [[ -z $3 ]] || agent_args+=(--model "$3")
-  settings=$(agent_status_line "$4" | jq -c --argjson more "$more" --argjson look "$(agent_look "${5:-}")" '. * $more + $look')
+  model_args "$3" "$4"
+  settings=$(agent_status_line "$5" | jq -c --argjson more "$more" --argjson look "$(agent_look "${6:-}")" '. * $more + $look')
   [[ $settings == '{}' ]] || agent_args+=(--settings "$settings")
 }
 # agent_clean_env: takes out of the environment what is meant for the coordinator that runs
@@ -123,7 +158,8 @@ agent_guard() {
   jq -nc --arg command "${agents_dir%/*}/bin/guard.sh" '[{type: "command", command: ($command | @sh), timeout: 10}] as $guard
     | {hooks: {PreToolUse: [{matcher: "Bash|Monitor|Edit|Write|NotebookEdit", hooks: $guard}], UserPromptSubmit: [{hooks: $guard}]}}'
 }
-# agent_coordinator_args <name> <folder> <permission mode> <compact at, or nothing> <message color, or nothing>: how its Claude is started, in $agent_args.
+# agent_coordinator_args <name> <folder> <permission mode> <compact at, or nothing> <message color, or nothing>
+# <model, or nothing> <effort, or nothing>: how its Claude is started, in $agent_args.
 agent_coordinator_args() {
   # For this session only, in one --settings: what it goes without, the guard, a status line that saves
   # the plan limits, which Claude Code gives to nothing else, and, only if the project says,
@@ -134,6 +170,7 @@ agent_coordinator_args() {
   agent_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt-file "$prompt_file"
     --settings "$(jq -c --arg at "${4:-}" --argjson look "$(agent_look "${5:-}")" --argjson guard "$(agent_guard)" \
       ". + $agent_lighter"' + $guard + $look + if $at == "" then {} else {autoCompactWindow: ($at | tonumber), env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: $at}} end' <<<"$status_line")")
+  model_args "${6:-}" "${7:-}"
 }
 # agent_general_args <name> <its coordinator's name> <permission mode> <default branch, or nothing outside a repo> <message color, or nothing>: the same for a general session.
 agent_general_args() {

@@ -16,7 +16,8 @@ Write `<kind>.sh` with these, and look at `claude.sh` for how:
 | Name | What it's for |
 |---|---|
 | `agent_name` | what messages call it |
-| `agent_topic_args <lead or worker> <permission mode> <model, or nothing> <folder> <message color, or nothing>` | sets `agent_args`, what it's started with. The modes are `auto`, `manual` and `acceptEdits`. If it has no such mode, `die` and say so: never start it with fewer checks than asked for. A worker shouldn't notify the user or ask them anything. The color is the project's `Message color`: ignore it if the agent has nothing like it |
+| `agent_topic_args <lead or worker> <permission mode> <model, or nothing> <effort, or nothing> <folder> <message color, or nothing>` | sets `agent_args`, what it's started with. The modes are `auto`, `manual` and `acceptEdits`. If it has no such mode, `die` and say so: never start it with fewer checks than asked for. The model and the effort are the agent's own words, as the user wrote them: pass them on as they are, and leave out what is nothing, so that its own default counts. A worker shouldn't notify the user or ask them anything. The color is the project's `Message color`: ignore it if the agent has nothing like it |
+| `agent_check_model <model, or nothing> <effort, or nothing>` | prints what the user should know about them, such as that the model has no effort levels. Fails, and prints why, if the agent has no such effort: nothing is started or set then. Ask the agent itself, without a prompt, rather than keep a list here. `:` if it says so itself where the user sees it |
 | `agent_clean_env` | takes out of the environment what is only meant for the coordinator. `:` if nothing |
 | `agent_shows_background_job` | succeeds if the screen on stdin shows a background job still running. In doubt, succeed: a missed one can get its worktree removed |
 | `agent_question` | prints the question that the screen on stdin shows, or fails if it's anything else, such as an approval |
@@ -34,6 +35,17 @@ Find out with the real agent, as the scripts can't make up for these:
   uses `gh`, and reaches herdr's socket.
 - **Instructions.** The skills are installed in `~/.claude/skills`, and `lead.md` and the
   briefs name Claude Code's tools, such as AskUserQuestion, and the repo's CLAUDE.md.
+
+### Whose model it is
+
+A model or an effort belongs to the agent it was written for, and never goes to another one. In the settings files, a line
+that names no agent is Claude Code's: `- Worker model: sonnet`. One for another agent ends with its name:
+`- Worker model: big (other)`. `settings.sh set` adds that name in a project whose leads and workers run on another agent, and
+`settings.sh get` gives the value without it. Where the role runs on something else, it gives nothing and says so, and so does the
+table. Only an agent with a file here counts as a name.
+
+`Agent` is one setting for leads and workers together. The files leave room for a line like `Worker tool:` beside
+`Worker model:` and `Worker effort:`, so that each role can have its own. What people have by then keeps its meaning.
 
 ## What else is Claude Code's
 

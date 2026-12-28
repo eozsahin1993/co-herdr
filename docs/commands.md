@@ -159,6 +159,9 @@ If an update changed the program of the report and usage panes, the next pane yo
 so does [herdr's bar](dashboard.md#the-look-of-herdr-itself). A pane that is open runs the old one until you press
 Ctrl-C in it and run `coh layout`.
 
+If you used `coh sidebar --write`, `coh update` also brings those lines in herdr's config
+[up to date](dashboard.md#the-look-of-herdr-itself), and keeps a backup.
+
 The releases named `panes-…` on GitHub are only that program, not a version of co-herdr.
 
 ### From before the first release

@@ -1,12 +1,13 @@
 //! Usage: the plan limits, and the tokens today per topic.
 
 use crate::claude::{Tokens, Total};
-use crate::draw::{clean, first, mix, plain, s, Line, Palette, WHITE};
+use crate::draw::{clean, first, mix, plain, s, Line};
 use crate::herdr::Shown;
 use crate::live::Beat;
 use crate::system::{every, load, run_json};
+use crate::theme::{self, Palette, WHITE};
 use crate::time::{midnight, now, span};
-use crate::{live, state, theme, Screen};
+use crate::{live, state, Screen};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::env;
@@ -235,13 +236,7 @@ fn limit_lines(limits: &Limits, cols: i64, p: &Palette, beat: Option<Beat>, bars
             Err(why) => line.push(s(why, p.dim)),
             Ok(used) => {
                 let used = bars.ease(window.name.to_owned(), used, beat);
-                let color = if used < 60.0 {
-                    p.green
-                } else if used < 85.0 {
-                    p.yellow
-                } else {
-                    p.red
-                };
+                let color = p.of_limit(used);
                 let eighths = (used / 100.0 * width as f64 * 8.0) as usize;
                 let (full, part) = (eighths / 8, eighths % 8);
                 let light = beat.map(|beat| (beat.step as f64 * 0.7) % (width as f64 + 20.0));
@@ -286,7 +281,7 @@ fn token_lines(totals: Option<&[Total]>, cols: i64, room: i64, p: &Palette, beat
         let (full, part) = (eighths / 8, (eighths % 8) as usize);
         let active = now - last < 90.0;
         let dark = beat.is_some_and(|beat| beat.step % 10 >= 6);
-        let dot = if active { s(if dark { "○" } else { "●" }, p.green) } else { plain(" ") };
+        let dot = if active { s(if dark { "○" } else { "●" }, p.of_status(Some("working"))) } else { plain(" ") };
         let light = beat.filter(|_| active).map(|beat| (beat.step as f64 * 0.9) % (width as f64 + 14.0));
         let name = first(topic, name_width - 3);
         let mut line = vec![dot, plain(format!(" {name:0$}", name_width as usize - 2))];
@@ -310,7 +305,7 @@ fn token_lines(totals: Option<&[Total]>, cols: i64, room: i64, p: &Palette, beat
             s(words[0], p.dim),
             s("█", p.orange),
             s(words[1], p.dim),
-            s("●", p.green),
+            s("●", p.of_status(Some("working"))),
             s(words[2], p.dim),
         ],
     ]);
@@ -329,13 +324,7 @@ pub fn bar() -> String {
     let show = |window: &Window| {
         let used = window.used(now).ok()?;
         let full = ((used / 10.0 + 0.5) as usize).min(10);
-        let dot = if used < 60.0 {
-            "🟢"
-        } else if used < 85.0 {
-            "🟡"
-        } else {
-            "🔴"
-        }; // as the bars in the pane
+        let dot = theme::light(used);
         let left = window.resets.map(|resets| span(resets - now));
         Some(if narrow {
             format!("{dot} {used:.0}%{}", left.map_or(String::new(), |left| format!(" {left}")))
@@ -351,7 +340,8 @@ pub fn bar() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::{paint_plain, OWN};
+    use crate::draw::paint_plain;
+    use crate::theme::OWN;
 
     // After midnight the counts start again, and the bars are still on their way down from yesterday's.
     #[test]

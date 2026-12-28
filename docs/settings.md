@@ -24,12 +24,14 @@ project follows. Only who merges always stays with the project.
 | `--prs` | `single`: one pull request per topic · `stacked`: small ones, each built on the last, for teams that review actively. A GitHub stack where the repo allows it, else a plain chain. The GitHub stack needs `gh extension install github/gh-stack` | `single` |
 | `--permissions` | `auto`, `manual` or `acceptEdits`: see [Permissions](#permissions) | `auto` |
 | `--workers` | how many leads and workers together may be busy at once. The rest wait. Lower it when you're near your usage limit | no limit |
-| `--worker-model` | `auto`: the coordinator picks, Sonnet for clear, mechanical work and Opus for the rest · or one model for all leads and workers, such as `sonnet` or `opus` | Claude Code's default |
+| `--coordinator-model` | the coordinator's model and, after it, the effort: `sonnet`, `'opus xhigh'`. See [Models and effort](#models-and-effort) | Claude Code's own default |
+| `--lead-model` | the same for leads · or `auto`: picked for each topic, Sonnet for clear, mechanical work and Opus for the rest | Claude Code's own default |
+| `--worker-model` | the same for workers, or `auto` | Claude Code's own default |
 | `--compact-at` | the size in tokens at which the coordinator's chat is summarized: `100k`, the lowest Claude Code takes, or more. See [Fewer tokens](#fewer-tokens) | your own `/autocompact` decides |
 | `--animations` | `on` or `off`: whether the report and usage panes move | `on` |
 | `--message-color` | `theme`: your own messages get a background that fits herdr's theme · `blue`, `teal`, `purple`, `amber`, or one of these with `-light` · `off`. See [Your messages in color](#your-messages-in-color) | `off` |
 
-It doesn't ask about the last four.
+The coordinator only asks about the first three and `--workers`.
 
 Anything else, tell the coordinator once, and it holds from then on: "write pull requests in English" for all projects, "run
 `make setup` in new worktrees here" for one. It tells you what it wrote down. An instruction for one task, such as "skip
@@ -74,6 +76,51 @@ everything goes on as it was, and moves the rules and the "Next up" list to `pro
 project only once `settings.md` says the same, and never who merges. The file as it was is in `backup/projects/`. If
 several machines share these files, update co-herdr on all of them.
 
+## Models and effort
+
+The coordinator, the leads and the workers can each have a model and an effort of their own. Say it in the chat: "leads on
+opus xhigh", "workers on sonnet", "the coordinator at high effort". In the files that is a line each, and what you leave
+out stays the default:
+
+```markdown
+- Coordinator effort: high
+- Lead model: opus
+- Lead effort: xhigh
+- Worker model: sonnet
+```
+
+- **Not set** means Claude Code's own default: the model you picked with `/model`, at its own effort. `default` says the same, for a
+  project that shouldn't follow the setting for all projects.
+- **The model and the effort count each by itself.** If all projects have leads on `opus` at `xhigh`, and one project says
+  `Lead model: sonnet`, its leads run on Sonnet at `xhigh`.
+- **`auto`**, for the model of leads and workers: it's picked for each topic. For one topic you can also just say so: "take Opus at
+  max effort for this one".
+- **They count from the next start of each**: leads and workers when they are started, the coordinator once it's restarted. For that,
+  close its Claude, and run `coh resume` in a terminal. The general session always has your default. After a restart of herdr, herdr itself
+  brings leads and workers back, and without their effort: they go on at the default one.
+
+co-herdr passes on what you write as it is, so everything that `claude --model` and `claude --effort` take works: `opus`, a full
+model name, `low` to `max`. It asks Claude Code what becomes of it, when you set it and at each start:
+
+- An effort that Claude Code doesn't have is refused. If it's in a file all the same, no lead or worker starts with
+  it, and the coordinator starts without it and says so. Claude Code itself would go on at its default without a word.
+- A model without effort levels, such as Haiku 4.5, runs without one, and you're told.
+- If `CLAUDE_CODE_EFFORT_LEVEL` is set in your shell or in Claude Code's settings, it beats every effort here. You're told that too.
+- One thing Claude Code doesn't say: a model that has fewer levels, such as Opus 4.6 without `xhigh`, runs at the next one below.
+
+A coordinator that is resumed without a model of its own goes on with the one its conversation had. So after you take the setting
+out, pick the model once in its chat with `/model`: press `s` there to change it for that session alone.
+
+Until January 2027, `Worker model` was for leads too. So that your leads keep the model they had, a file with a `Worker model` and no
+line for `Lead model` still means both. The update writes the `Lead model` down in each such file, and keeps the file as it was in
+`backup/`. From then on you change each by itself. An empty `Lead model:` beside a `Worker model` says that leads have none of their own
+there: leave it, and write one too if you set a `Worker model` by hand.
+
+**If several machines share these files, update co-herdr on all of them.** An older version takes a project's lines for
+models and efforts that it doesn't know for rules of yours, and moves them to the project's notes. There they no longer count, also
+after its update, and the project's `Worker model` is for leads again. Set them once more then, and take them off your rules. It
+also drops a project's `Worker model` that is the same as for all projects, and the leads there then follow the `Lead model` for all.
+
 ## Permissions
 
 The coordinator, the leads and the workers run in the same Claude Code permission mode:
@@ -97,8 +144,8 @@ session, leads and workers. Not in the Claude app.
 - `theme` goes by herdr's theme, such as `tokyo-night` or `nord`: a clear tint of its blue, which Claude's own accent
   gets too. Change herdr's theme, and open chats follow within seconds while a report pane is on the screen, within a
   minute while it's only open in a hidden tab, or else when the next session starts. A pane from before the update that
-  brought this doesn't do it: press Ctrl-C in it and run `coh layout`. With a theme that switches between light and dark by itself, it uses the dark one, as the panes do.
-  With herdr's theme `terminal`, it's a plain blue for a dark terminal.
+  brought this doesn't do it: press Ctrl-C in it and run `coh layout`. With a theme that switches between light and dark,
+  or the theme `terminal`, it goes by your terminal, as a pane last heard it from there.
 - `blue`, `teal`, `purple` and `amber` are fixed, for a dark terminal; `blue-light`, `teal-light`, `purple-light` and
   `amber-light` for a light one.
 - `off` leaves Claude Code as you have it.

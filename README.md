@@ -97,8 +97,12 @@ Click it. Later, with some tasks open, it looks like this:
 
 ![The herdr window, with four numbered parts: the list of sessions at the left, the chat with the coordinator in the middle, and the report above the usage at the right.](docs/pictures/window.png)
 
-1. **Your sessions.** Click one to go there. The dots are herdr's own: red waits for you, yellow is working, teal has
-   finished and you haven't looked yet, a green ring is idle. The report has other colors, with the word beside them.
+1. **Your sessions.** Click one to go there. Colors mean the same everywhere, in your herdr theme's own shades:
+   - **yellow**: agents are busy
+   - **red**: stuck, needs an answer
+   - **teal**: finished, take a look
+   - **green**: idle
+
    `general` is a second Claude, for questions that aren't tasks.
 2. **The coordinator.** You type here.
 3. **The report:** every task, and how far it is.
@@ -145,7 +149,7 @@ For a question or some research, use `general`.
 
 ### Read the report
 
-<img src="docs/pictures/report.png" width="600" alt="The report. A red topic needs you, and shows its question. A yellow one waits for your review and has the number of its pull request. A blue one is working. The merged pull requests are below.">
+<img src="docs/pictures/report.png" width="600" alt="The report. A red topic needs you, and shows its question. A teal one waits for your review and has the number of its pull request. A yellow one is working. The merged pull requests are below.">
 
 The five dots are the stages of a task, from left to right: **work → pull request → CI → review → merged**. If your
 project has no CI, the third dot stays empty.
