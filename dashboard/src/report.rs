@@ -159,7 +159,7 @@ pub struct Topic {
     test_key: String,
     /// Its workspace.
     pub place: Option<String>,
-    name: String,
+    pub name: String,
     pub status: Option<String>,
     pub since: f64,
     /// Since when it's being reviewed, by its lead's reviewer or by the coordinator.
@@ -419,7 +419,7 @@ fn listed(kind: &str) -> Option<Vec<Value>> {
 }
 
 pub struct Report {
-    project: String,
+    pub project: String,
     /// The repo's git folder, if there is one.
     pub common: Option<String>,
     facts: Mutex<Facts>,

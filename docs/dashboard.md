@@ -260,22 +260,28 @@ Optional: a calmer sidebar and bar in herdr, to go with the dashboard. It's only
 and windows work as always.
 
 ```
- agents             active         🟢 5h ▰▰▰▰▱▱▱▱▱▱ 37% · 2h 29m left
- ● fix-login-timeout
+ agents                  active         🟢 5h ▰▰▰▰▱▱▱▱▱▱ 37% · 2h 29m left
+ ● fix-login-timeout · website
    asks you a question
 
- ○ fix-token-refresh
+ ○ fix-signup-form · shop
    #42 for your review
 
- ● feat-export-csv
+ ● feat-export-csv · website
    working · 12m
 ```
 
 - **Machines**: only names, in a narrow sidebar.
 - **Agents**: what waits on you, and on a second line for what, in the color of its dot: red, or for a review teal, and
   green once you have looked at that agent. A worker that waits shows under its topic's name, and a click goes to its
-  question. Below that, the leads that work, with for how long, by the minute. Everything else is only under Machines. Only an agent on another
-  machine has the machine's name.
+  question. Below that, the leads that work, with for how long, by the minute. Everything else is only under Machines.
+- **Projects**: the list has the leads of all projects, so each has its project behind its name. If both don't fit, the
+  project is cut to what the name leaves, but never below its first letters: `feat-order-history-p… · sho…`. That goes by
+  `sidebar_width` in herdr's config: with a sidebar you dragged wider, it stays cut. A session that isn't co-herdr's has
+  only its name.
+- **No machines in the agents list**: herdr can only name the machine on every row from another one, also when all your
+  leads are there. If you want that, put this behind `"$project"` in herdr's config, and `coh update` leaves it there:
+  `{ token = "machine", rules = [{ equals = "Local", hide = true }] }`. Without the rule, your own rows say `Local`.
 - **The bar**: both plan limits at the right of the tabs, with the time that's left. The dot turns yellow at 60% and red
   at 85%.
 - **The panes** have their names in their frames.
@@ -286,9 +292,10 @@ coh sidebar --write    # adds them, and keeps a backup of the config
 ```
 
 A config with `[ui]`, sidebar or `[theme.custom]` settings of its own is left alone, and you get the lines to add by hand.
-With several machines, run it on each. If the lines of an earlier co-herdr are there, with fixed colors, `coh update`
-replaces them once and keeps a backup. It changes no other line, and none of ours that you changed: then it says what to
-put there.
+With several machines, run it on each. If the lines of an earlier co-herdr are there, with fixed colors or without the
+project, `coh update` replaces them once and keeps a backup. With the project, the sidebar gets 32 columns, if it still has
+our earlier 28. It changes no other line, and none of ours that you changed. If those still have the fixed colors, it says
+what to put there.
 
 All this comes from the report. While it runs, it sets the filter of herdr's agents list, called `active`, again every
 minute, in place of any other you choose there. About 15 seconds after it stops, the second lines and the leads that
