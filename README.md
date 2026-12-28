@@ -159,7 +159,7 @@ approved on GitHub.
 |---|---|---|
 | **needs you** | the lead asks something, shown below it | click the row, and answer |
 | **your review** | the pull request is ready | look at it, then say "merge it" |
-| **working** | the lead is busy | nothing |
+| **working**, **running tests** | the lead is busy | nothing |
 | **reviewing** | another Claude looks at the change | nothing |
 | **CI running**, **fixing CI** | the lead waits for CI, or works on what it found | nothing |
 | **CI failed** | and nobody works on it yet. The coordinator sends the lead back to it | nothing |

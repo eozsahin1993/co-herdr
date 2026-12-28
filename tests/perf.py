@@ -107,6 +107,7 @@ class Herdr:
 
     def __init__(self, path, begun):
         self.begun, self.times, self.unknown = begun, [], set()
+        self.shell = None  # of every pane: a process that is there as long as this runs
         self.server = socket.socket(socket.AF_UNIX)
         self.server.bind(path)
         self.server.listen(64)
@@ -130,6 +131,8 @@ class Herdr:
             return {}
         if method == 'events.subscribe':
             return {'type': 'subscription_started'}
+        if method == 'pane.process_info':
+            return {'type': 'pane_process_info', 'process_info': {'pane_id': params['pane_id'], 'shell_pid': self.shell}}
         if method in ('pane.get', 'pane.current'):  # only the panes that run here ask
             return {'pane': {'pane_id': params.get('pane_id'), 'workspace_id': 'wMain', 'tab_id': 'wMain:t1'}}
         if kind in ('workspace', 'tab', 'agent') and what == 'list':
@@ -184,6 +187,7 @@ def run(mode, result, scratch, change, show, command):
         os.environ.update(PERF_CALLS=scratch + '.calls', HERDR_SOCKET_PATH=scratch + '.sock',
                           TERM='xterm-256color', COLORTERM='truecolor')
         os.execv(command[0], command)
+    herdr.shell = pid
     writes, calls, rest, ended = [], [], b'', False
     to_do = [(CHANGE[mode.split()[0]], change)] + ([(SHOW, show)] if mode.startswith('usage hidden') else [])
     while True:

@@ -99,6 +99,7 @@ The first of these that is true:
 | `needs you` | the lead asks you something, or a worker of its does |
 | `reviewing` | a fresh reviewer looks at the lead's change, or the coordinator does its final check |
 | `fixing CI` | CI failed on the last commit, and the lead is at work, or a worker of its |
+| `running tests` | the lead, or a worker of its, runs the project's tests |
 | `working` | the lead is at work on anything else |
 | `CI running` | the lead's turn is over, and CI still runs |
 | `CI failed` | CI failed, and nobody works on it |
@@ -111,6 +112,17 @@ herdr can't tell a review from other work. So the lead and the coordinator say w
 `reviewing.sh` of the coh-review skill, which puts the label `stage` on the lead's pane in herdr. If the end never comes, as
 after a crash, herdr drops the label after half an hour, and the row says what it otherwise would. And between the end
 of the lead's turn and the start of the coordinator's check, the row can say `your review` for a moment.
+
+That tests run, the report sees by itself, in the list of processes on this computer: what a lead or a worker runs is there
+below it, also in the background, and also after its turn is over. So it's gone as soon as the tests are, whatever ended
+them. It looks every 5 seconds, and goes by the command:
+
+- **Known**: test programs such as `pytest`, `jest` or `rspec`, `test` in tools such as `cargo`, `go` or `npm`, tasks named
+  `test`, `check`, `verify` or `ci`, such as `make check`, and scripts that are named so or are in a folder `tests`. In a
+  container or over `ssh` too, if the command itself says so.
+- **Missed**, so the row says `working`: a script whose name doesn't tell, tests on another computer or in a service, tests
+  that an agent runs through a tool such as a browser, and those that are over before the next look.
+- **Taken for tests**: a command like those above that never ends, such as one that waits for changes, for as long as it runs.
 
 CI that was cancelled before it began, for example as no runner ever came, didn't fail and didn't pass either: its stage is
 a `⊘`. Start it again with `gh run rerun <run id>`. A run that was cancelled half-way counts as failed, as GitHub also
@@ -150,7 +162,7 @@ A color means the same here as in herdr's sidebar:
 
 | Color | Means | In the report |
 |---|---|---|
-| yellow | agents or CI are busy | working, reviewing, fixing CI, CI running |
+| yellow | agents or CI are busy | working, running tests, reviewing, fixing CI, CI running |
 | red | stuck | needs you, CI failed |
 | teal | finished, take a look | done, your review |
 | green | idle | idle |

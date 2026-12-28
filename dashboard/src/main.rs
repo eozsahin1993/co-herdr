@@ -27,6 +27,7 @@ mod sidebar;
 mod system;
 mod table;
 mod terminal;
+mod testing;
 mod theme;
 mod time;
 mod unicode;
