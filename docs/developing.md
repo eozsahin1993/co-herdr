@@ -15,6 +15,10 @@ It needs `git`, `jq`, `python3`, `shellcheck` and `cargo` ([Rust](https://rustup
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours. CI runs the same command on every pull request and on `main`.
 
+CI builds the panes' program for Linux on a pull request, and for the Mac too only on `main`, where it's published: Macs are
+scarce at GitHub, and on your own Mac the tests build it anyway. For a Mac build of a branch, which publishes nothing, run
+`gh workflow run panes.yml --ref <branch>`.
+
 Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's theme: write none anywhere else.
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
 `dashboard/binary.sh`.
