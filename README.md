@@ -7,9 +7,7 @@ task gets a lead, and workers when it's worth splitting. You see all of it live,
 split, who does it, and how it's reviewed and merged. It's opinionated: those decisions are made, so you just say what you
 want, and you can [change them](docs/settings.md). It works with Claude Code, and no other agent yet.
 
-<img src="docs/demo.gif" width="680" alt="A recording. You ask for two things, and two sessions start. The report shows how far each one is. One asks a question, you answer it, and both pull requests are merged after you say so.">
-
-*The real report, on a made-up project. The chat is shortened and the waiting is cut out.*
+![The herdr window: the list of sessions at the left, the chat with the coordinator in the middle, and the report above the usage at the right.](docs/pictures/window.png)
 
 ## The team
 
@@ -31,7 +29,9 @@ effort](docs/settings.md#models-and-effort), such as a cheaper model for workers
 
 ## What you see and hear
 
-![The herdr window: the list of sessions at the left, the chat with the coordinator in the middle, and the report above the usage at the right.](docs/pictures/window.png)
+<img src="docs/demo.gif" width="680" alt="A recording. You ask for two things, and two sessions start. The report shows how far each one is. One asks a question, you answer it, and both pull requests are merged after you say so.">
+
+*The real report, on a made-up project. The chat is shortened and the waiting is cut out.*
 
 The report, the usage and the sidebar share the colors of your herdr theme.
 
