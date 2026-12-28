@@ -1,7 +1,7 @@
 # co-herdr
 
-**A structured team of AI agents, in your terminal.** You talk to one coordinator. Every task gets a lead, and workers when
-it's worth splitting. You see all of it live, and hear when someone needs you.
+**A structured team of AI agents, in your terminal.** You talk to one coordinator, at your computer or from your phone. Every
+task gets a lead, and workers when it's worth splitting. You see all of it live, and hear when someone needs you.
 
 [herdr](https://herdr.dev/tui/) gives you the terminal for many agents. co-herdr brings the way of working: who does what,
 on which branch, who reviews, when you're asked, and how it ends. You don't have to know how to run several agents, you
@@ -31,12 +31,14 @@ effort](docs/settings.md#models-and-effort), such as a cheaper model for workers
 
 ![The herdr window: the list of sessions at the left, the chat with the coordinator in the middle, and the report above the usage at the right.](docs/pictures/window.png)
 
+All of it has the colors of your herdr theme.
+
 - **Report:** every task, how far it is, and what it asks you.
 - **Usage:** your plan's limits, and each task's tokens today.
 - **Sidebar:** every agent and its status. [One command](docs/dashboard.md#the-look-of-herdr-itself) puts who needs you first.
-- **Theme:** all three have the colors of your herdr theme.
 - **Sound:** when an agent you aren't looking at needs you or is done. Pop-ups too, if you turn them on in herdr.
-- **Phone:** the coordinator is in the Claude app, with the report and the usage when you ask. It can [notify
+- **Phone:** the coordinator is in the Claude app from the start. On the go you talk to that one chat, instead of switching
+  between sessions: it knows every task, tells you who needs you, and passes your answers on. It can also [notify
   you](#use-it-from-your-phone), once you turn that on.
 
 ## Install
