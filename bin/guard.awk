@@ -89,8 +89,8 @@ function list(term,   d, c, w) {
     else if (c == "#") while (P <= N && C[P] != "\n") P++
     else if (c == "&" && C[P + 1] == ">") { P += (C[P + 2] == ">" ? 3 : 2); change(next_word(), ">") }
     else if (c == ";" || c == "|" || c == "&") { finish(d); P++ }
-    else if (c == "(" && C[P + 1] == "(" && (NW[d] == 0 || W[d, 1] == "for")) arithmetic()
-    else if (c == "(" && NW[d] > 0) { while (++P <= N && C[P] == " "); if (C[P] == ")") P++; NW[d] = 0 }  # f() { ...; }
+    else if (c == "(" && C[P + 1] == "(" && (starts(d) || W[d, 1] == "for")) arithmetic()
+    else if (c == "(" && !starts(d)) { while (++P <= N && C[P] == " "); if (C[P] == ")") P++; NW[d] = 0 }  # f() { ...; }
     else if (c == "(") { P++; subshell() }
     else if (c == ")") {
       finish(d); P++
@@ -114,6 +114,8 @@ function list(term,   d, c, w) {
   finish(d)
   depth--
 }
+# starts <depth>: whether a command begins here: nothing before it, or only a word such as if or while.
+function starts(d) { return NW[d] == 0 || W[d, NW[d]] in RESERVED }
 function subshell(   was) { was = dir; list(")"); dir = was }
 function next_word() { while (C[P] == " " || C[P] == "\t") P++; return word() }
 # arithmetic: past ((...)).
@@ -285,6 +287,13 @@ function judge(here, string,   cmd, i, into) {
     if (i >= n) return
     shift(i)
   }
+  # Lifting the guard is the user's: not by giving it a message, nor by typing one in a pane.
+  if (cmd == "guard.sh" || ((cmd in SHELL || cmd ~ /^([.]|source)$/) && has("(^|/)guard[.]sh$"))) { found = "the guard is not yours to run"; return }
+  if (cmd ~ /^(herdr|echo|printf)$/) {
+    into = ""; for (i = 2; i <= n; i++) into = into " " A[i]
+    if (into ~ /coh[ \t\n]+yourself/) { if (cmd == "herdr") found = "only the user types /coh yourself"; else output = "/coh yourself" }
+    return
+  }
   if (cmd == "find") {
     into = A[2] ~ /^-/ ? "." : A[2]
     if (has("^-delete$")) change(into, "find -delete")
@@ -311,7 +320,6 @@ function judge(here, string,   cmd, i, into) {
   else if (cmd == "sed" || cmd == "gsed") in_place_sed()
   else if (cmd ~ /^g?awk$/) { if (A[2] == "-i" && A[3] == "inplace") { plain(5); for (i = 1; i <= m; i++) change(B[i], "awk -i inplace", 1) } }
   else if (cmd == "git") git()
-  else if (cmd == "herdr") { for (i = 2; i <= n; i++) if (A[i] ~ /^[ \t\n]*\/coh[ \t]+yourself/) found = "only the user types /coh yourself" }
   else if (cmd ~ /^(python[0-9.]*|node|ruby|perl|php|bun)$/) script(cmd, here, string)
 }
 function copy(cmd,   i, into) {
@@ -345,11 +353,11 @@ function git(   i, was, sub_, refs) {
   if (sub_ ~ /^(commit|am|cherry-pick|revert|apply|rm|mv)$/) {
     if (!has("^--(abort|quit|skip|dry-run|check|stat|numstat|summary)$") && !is_free(dir)) found = "git " sub_
   }
-  else if (sub_ == "push" && !has("^(-d|-n|--delete|--dry-run|--tags)$")) {
+  else if (sub_ == "push" && !has("^(-d|-n|--delete|--dry-run)$")) {
     # Taking a branch away and publishing a version's tag change no file.
     plain(i + 1); refs = 0
     for (i = 2; i <= m; i++) if (B[i] ~ /^(:.|refs\/tags\/|([A-Za-z-]+-)?v?[0-9]+(\.[0-9]+)+)/) refs++
-    if (refs == 0 || refs < m - 1) found = "git push"
+    if (refs < m - 1 || (refs == 0 && !has("^--tags$"))) found = "git push"
   }
   else if (sub_ == "rev-parse" && has("^--show-toplevel$")) output = dir
   dir = was
@@ -363,6 +371,7 @@ function shell_code(here, string,   i) {
   if (here) USE[here] = "shell"
   queue(string, dir)
 }
+function quoted_args(from,   args) { for (; from <= n; from++) args = args " '" A[from] "'"; return args }
 function script(cmd, here, string,   i, args) {
   for (i = 2; i <= n; i++) {
     if (cmd == "perl" && A[i] ~ /^-[pnlaw0-9s]*i/) {
@@ -372,11 +381,11 @@ function script(cmd, here, string,   i, args) {
       }
       return
     }
-    if (A[i] ~ /^-(c|r|p|pe|-eval|-print)$/ || A[i] ~ /^-[A-Za-z0-9]*[eE]$/) { code(A[i + 1], ""); return }
+    if (A[i] ~ /^-(c|r|p|pe|-eval|-print)$/ || A[i] ~ /^-[A-Za-z0-9]*[eE]$/) { code(A[i + 1], quoted_args(i + 2)); return }
     if (A[i] == "-") break
     if (A[i] !~ /^-/) return  # a script in a file
   }
-  for (i++; i <= n; i++) args = args " '" A[i] "'"
+  args = quoted_args(i + 1)
   if (here) { USE[here] = "code"; ARGS[here] = args }
   if (string != "") code(string, args)
 }

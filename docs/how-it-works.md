@@ -136,11 +136,13 @@ command through.
 
 **It's a reminder, not a security barrier.** It misses, for one: a script in a file, a program that writes files as part of
 what it does, such as `npm install`, a formatter, `curl -o` or an editor, text piped into a shell or an interpreter, a commit
-through `gh api`, `git checkout`, `reset` and `merge`, a connector's tools, and a path from a variable that it doesn't know.
+through `gh api`, `git checkout`, `reset` and `merge`, a connector's tools, and a path that it doesn't know, such as one from
+a variable or from `ls | xargs rm`.
 
 **To have the coordinator do something itself,** type `/coh yourself <task>` in its chat, also from your phone. For an hour,
-nothing is refused there. Only you can type that: Claude can't start `/coh`, and the hook stops the coordinator from sending
-it to itself.
+nothing is refused there. It's meant for you alone: Claude can't start `/coh`, and the hook refuses a command that runs the
+hook itself, and a `herdr` command with that text in it. That's a reminder too. It misses the text when it comes from a file or
+a variable the hook doesn't know, or is sent by a script, by another program or by another session.
 
 A coordinator that already runs gets the hook at its next start: close its Claude, and run `coh resume` in a terminal.
 

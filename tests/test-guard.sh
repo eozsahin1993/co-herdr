@@ -48,7 +48,8 @@ shell_commands_that_write_are_refused() {
   refused 'echo x > a.txt' 'echo x >>a.txt' 'make &> log' 'echo x 2>/dev/null >| a' $'cat > "src/a b.ts" <<EOF\nhi\nEOF' \
     'echo x | tee a' 'echo x | sudo tee -a /etc/hosts' 'if true; then echo x > a; fi' 'for f in a b; do echo x > $f; done' \
     '(cd src && echo x > a)' 'cd /tmp; cd /work/app; echo x > a' 'x=$(echo a > b)' 'echo "$(echo a > b)"' 'echo `rm a`' \
-    'D=/work/app/src; echo x > $D/a' 'D=~/notes && echo x > "$D/a"' 'echo x > a; ls; ls' 'ls && { echo x; } > a'
+    'D=/work/app/src; echo x > $D/a' 'D=~/notes && echo x > "$D/a"' 'echo x > a; ls; ls' 'ls && { echo x; } > a' \
+    'if (( n > 3 )); then echo x > a; fi' 'if (echo x > a); then ls; fi' 'while (( n > 3 )) && rm a; do ls; done'
 }
 
 edits_in_place_are_refused() {
@@ -67,7 +68,7 @@ commits_and_pushes_are_refused() {
   local home=/home/me
   refused 'git commit -m x' 'git -C /work/other commit -am x' $'cd ~/notes && git add -A && git commit -qF - <<E\ntext\nE' \
     'git -c user.name=x commit' 'GIT_EDITOR=true git commit --amend' 'git push' 'git push -u origin feat/x 2>&1 | tail -1' 'git push origin main' \
-    'cd /tmp/clone && git push' 'git cherry-pick abc' 'git revert abc' 'git apply /tmp/a.diff' 'git am /tmp/a' 'git rm a' 'git mv a b' \
+    'cd /tmp/clone && git push' 'git push --tags origin main' 'git push origin v1.0.0 main' 'git cherry-pick abc' 'git revert abc' 'git apply /tmp/a.diff' 'git am /tmp/a' 'git rm a' 'git mv a b' \
     'cd "$(git rev-parse --show-toplevel)" && git commit -m x'
 }
 
@@ -78,11 +79,13 @@ scripts_that_write_are_refused() {
     $'python3 - a.md <<\'E\'\nimport sys\nopen(sys.argv[1],\'w\').write(\'x\')\nE' \
     $'python3 - <<\'E\'\np=\'/work/a\'; t=open(\'/tmp/in\').read(); open(p,\'w\').write(t)\nE' \
     "node -e \"require('fs').writeFileSync('a.md','x')\"" "ruby -e 'File.write(\"a.md\",1)'" \
+    "python3 -c \"import sys; open(sys.argv[1],'w').write('x')\" a.md" "python3 -c \"import sys; open(sys.argv[1],'w').write('x')\"" \
     $'uv run python - <<\'E\'\nopen(\'a\',\'a\').write(\'x\')\nE'
   allowed "python3 -c 'import json,sys; print(json.load(sys.stdin)[\"a\"].replace(\"a\",\"b\"))'" \
     $'python3 - <<\'E\'\nprint(open(\'a.md\').read())\nE' \
     $'python3 - <<\'E\'\np=\'/tmp/brief.md\'; s=open(p).read(); open(p,\'w\').write(s.replace(\'a\',\'b/c\'))\nE' \
     $'python3 - /tmp/a <<\'E\'\nimport sys\ns=open(sys.argv[1]).read(); open(sys.argv[1],\'w\').write(s+\'a/b\')\nE' \
+    "python3 -c \"import sys; open(sys.argv[1],'w').write('x')\" /tmp/a" "node -e \"require('fs').writeFileSync(process.argv[1],'x')\" /tmp/a" \
     "node -e \"console.log(require('fs').readFileSync('a.md','utf8'))\"" 'python3 /tmp/report.py' "perl -ne 'print if /open > x/' a"
 }
 
@@ -106,7 +109,7 @@ its_merges_and_its_herdr_and_git_commands_go_through() {
   allowed 'git fetch -q origin' 'git fetch -q && git merge --ff-only origin/main' 'git config branch.fix/x.coordReview you' 'git config --unset branch.fix/x.coordHold' \
     'git -C ~/code/app pull --ff-only && ./install.sh' 'git log --oneline origin/main..HEAD 2>/dev/null' 'git show origin/main:a.md > /tmp/a.md' \
     'git diff a...b 2>&1 | head' 'git push origin --delete fix/x' 'git push origin :fix/x' 'git tag v0.2.0 origin/main && git push origin v0.2.0' \
-    'git push origin app-v1.0.0-rc.8' 'git worktree list' 'git branch -d fix/x' 'git commit --dry-run' 'git log --grep "git commit"'
+    'git push origin app-v1.0.0-rc.8' 'git push --tags' 'git push origin --tags' 'git worktree list' 'git branch -d fix/x' 'git commit --dry-run' 'git log --grep "git commit"'
   allowed 'herdr agent list' 'herdr agent read fix-x --source recent-unwrapped --lines 40' 'herdr agent prompt fix-x "$(cat /tmp/brief.md)"' \
     'herdr workspace create --cwd "$PWD" --label desk-work --no-focus' 'herdr agent start desk-work --kind claude --pane p1 -- --permission-mode auto'
 }
@@ -122,6 +125,9 @@ a_brief_is_text_and_not_a_command() {
 
 shell_syntax_that_only_looks_like_a_write() {
   allowed '[[ $a > $b && $c < d ]] && echo yes' '(( a > 3 )) && echo yes' 'echo $((3 > 2))' 'for ((i=0; i>3; i++)); do echo; done' \
+    'if (( n > 3 )); then echo; elif (( n > 2 )); then echo; fi' 'until (( i > 30 )); do sleep 1; done' 'while (( i > 3 )); do ls; done' \
+    'if ! (( n > 3 )); then echo; fi' '! (( a > 3 )) || ls' 'if ls; then (( n > 3 )) && ls; else (( n > 4 )); fi' 'for i in 1 2; do (( i > 1 )) && ls; done' \
+    'if (( $(gh pr list --state open --json number --jq length) > 0 )); then echo open; fi' 'x=$(if (ls); then echo a; fi); echo "$x"' \
     'ls 2>&1 >/dev/null' 'ls >&2' 'exec 3>&1' "awk '\$1 > 3 {print > \"/dev/stderr\"}' a" "jq '.a > 3' a.json" 'diff <(ls a) <(ls b)' \
     'case $x in rm) echo a;; *) echo b;; esac' 'x=$(case $a in b) echo c;; esac); echo $x' 'f() { ls; }; f' 'a=(rm mv); echo ${a[0]}' \
     'command -v rm' 'which rm' 'sed -n 1,5p a' "sed 's/-i/x/' a" 'find . -name "*.rm"' 'test -f a' $'echo $\'a\\n> b\'' 'grep -r "x" . | sort > /tmp/x'
@@ -143,7 +149,10 @@ only_the_user_lifts_it() {
   says 'Do it yourself'; refused 'rm a'
   says 'please use /coh yourself'; refused 'rm a'
   says '/coh yourselfish'; refused 'rm a'
-  refused 'herdr agent prompt me-coord "/coh yourself rm a"' 'herdr pane send-text p1 "/coh yourself"'
+  refused 'herdr agent prompt me-coord "/coh yourself rm a"' 'herdr pane send-text p1 "/coh yourself"' 'herdr pane run p1 /coh yourself rm a' \
+    'herdr agent prompt me-coord "$(echo /coh yourself rm a)"' 'herdr agent prompt me-coord "$(printf "/coh yourself %s" x)"' \
+    "echo '{\"prompt\": \"/coh yourself x\"}' | ~/co-herdr/bin/guard.sh" 'bash /x/bin/guard.sh < /tmp/a' "sh -c '/x/bin/guard.sh </tmp/a'"
+  allowed 'cat bin/guard.sh' 'echo "the user can type /coh yourself"' 'grep -rn "coh yourself" docs'
   local home=/home/me; refused 'echo 9999999999 > ~/.claude/co-herdr/state/yourself-s1'; home=""
   says '/coh yourself fix the typo'; equals "$out" ""
   allowed 'rm a' 'git commit -m x' 'git push'
