@@ -9,21 +9,60 @@ You set things once, for all your projects. A project only has a setting of its 
 - "Review more thoroughly" changes it for all projects, and "review more thoroughly in this project" only there. The
   coordinator says which of the two it did.
 
-`/coh settings` in Claude shows what counts in a project, in a table with your rules below it, and marks where it differs
-from the others. To change something, say it in the chat. `coh settings` in a terminal shows the same for the project of
-the folder you're in, or outside a project what counts for all of them. You can also start a coordinator with a flag, which
-sets it for that project alone. `coh help init` lists them in short.
+So there are three ways to change one: say it in the chat, flip it in the table, or start a coordinator with a flag, which
+sets it for that project alone. `coh help init` lists the flags in short.
 
 What a project says the same as all others isn't kept there, so it isn't pinned: change it for all projects, and that
 project follows. Only who merges always stays with the project.
 
+## The table
+
+`coh settings` in a terminal shows what counts in the project of the folder you're in, or outside a project what counts
+for all of them:
+
+```
+Settings for  website   all projects
+
+  Review               ‹ thorough ›             this project · others: skim
+  Merge                ‹ the coordinator ›      this project
+  PRs                  ‹ single ›               all projects
+  Permissions          ‹ auto ›                 default
+  Busy at once         ‹ 3 ›                    all projects
+
+  Coordinator  tool      Claude Code
+▌              model   ‹ default (opus) ›
+               effort  ‹ default (xhigh) ›
+  …
+
+  default  fable  opus  sonnet  haiku  other…
+  The model of the coordinator, the one you talk to. default: whatever Claude Code is set to.
+  Counts once the coordinator restarts: close its Claude, then run coh resume in a terminal.
+
+  ↑↓ choose   ←→ change   enter type a model   tab all projects   q done
+```
+
+- **Choose a row and flip its value.** It's saved at once, and counts from when the last line of the help says. With the
+  mouse, click an arrow, or a value below the table.
+- **`tab` goes between this project and all projects.** What you change is what the title says: blue is this project,
+  purple is all of them. The right column says where each value is from.
+- **`u` takes the last change back**, and pressed again the one before, until you close the table.
+- **`default` is what Claude Code itself is set to**, and in brackets what that is now, if Claude Code says it.
+- **Tool** has nothing to choose yet: only Claude Code works so far.
+
+Your rules are below it, only to read. To change one, tell the coordinator.
+
+In Claude, `/coh settings` posts the same as a list, also for your phone, and in the coordinator's session it opens the
+table in a pane below the chat. `coh settings --once` prints it.
+
+## What you can set
+
 | Flag | Values | Default |
 |---|---|---|
 | `--review` | `skim`: a fresh reviewer, major problems only · `thorough`: a full code review · `none`: no agent reviews, you do | `skim` |
-| `--merge` | `you`: you review and merge on GitHub, or tell the coordinator to · `me`: the coordinator merges once review and CI pass | `you` |
+| `--merge` | `you`: you review and merge on GitHub, or tell the coordinator to · `coordinator`: it merges by itself, once review and CI pass | `you` |
 | `--prs` | `single`: one pull request per topic · `stacked`: small ones, each built on the last, for teams that review actively. A GitHub stack where the repo allows it, else a plain chain. The GitHub stack needs `gh extension install github/gh-stack` | `single` |
 | `--permissions` | `auto`, `manual` or `acceptEdits`: see [Permissions](#permissions) | `auto` |
-| `--workers` | how many leads and workers together may be busy at once. The rest wait. Lower it when you're near your usage limit | no limit |
+| `--busy-at-once` | how many leads and workers together may work at the same time. The rest wait. Lower it when you're near your usage limit | no limit |
 | `--coordinator-model` | the coordinator's model and, after it, the effort: `sonnet`, `'opus xhigh'`. See [Models and effort](#models-and-effort) | Claude Code's own default |
 | `--lead-model` | the same for leads · or `auto`: picked for each topic, Sonnet for clear, mechanical work and Opus for the rest | Claude Code's own default |
 | `--worker-model` | the same for workers, or `auto` | Claude Code's own default |
@@ -31,7 +70,7 @@ project follows. Only who merges always stays with the project.
 | `--animations` | `on` or `off`: whether the report and usage panes move | `on` |
 | `--message-color` | `theme`: your own messages get a background that fits herdr's theme · `blue`, `teal`, `purple`, `amber`, or one of these with `-light` · `off`. See [Your messages in color](#your-messages-in-color) | `off` |
 
-The coordinator only asks about the first three and `--workers`.
+The coordinator only asks about the first three and `--busy-at-once`.
 
 Anything else, tell the coordinator once, and it holds from then on: "write pull requests in English" for all projects, "run
 `make setup` in new worktrees here" for one. It tells you what it wrote down. An instruction for one task, such as "skip
@@ -48,13 +87,13 @@ When two things you said pull apart, the first of these counts:
 3. your rules, a project's own before those for all;
 4. the repo's `CLAUDE.md`, and then the coordinator's defaults.
 
-- **A rule about one kind of case is an exception.** With `Merge: me` and "ask me before anything with payments is merged",
-  the coordinator asks before those, and merges the rest.
-- **A broad rule changes no setting.** With `Merge: you`, "don't wait for my approval" lets it work on, but not merge.
-- **Showing you something isn't asking for your approval.** With `Merge: me`, it shows you a design or a text if you or a
-  rule want that, and goes on. It waits if you want to see it *before* something, such as "before it goes in", or
+- **A rule about one kind of case is an exception.** If the coordinator merges and you said "ask me before anything with
+  payments is merged", it asks before those, and merges the rest.
+- **A broad rule changes no setting.** If you merge, "don't wait for my approval" lets it work on, but not merge.
+- **Showing you something isn't asking for your approval.** If the coordinator merges, it shows you a design or a text if you
+  or a rule want that, and goes on. It waits if you want to see it *before* something, such as "before it goes in", or
   if you say that you want to review a topic yourself. What you said is kept with the topic's branch, in your words.
-- **With `Merge: you`, it merges nothing until you say so**, and keeps those words too. "Looks good" isn't that, "merge it" is.
+- **If you merge, it merges nothing until you say so**, and keeps those words too. "Looks good" isn't that, "merge it" is.
 
 How much is reviewed, who merges and what kind of pull requests you want count from the next decision, also in a long
 chat: the coordinator sees the ones in force each time a lead finishes, and before each merge. Before a merge it reads
@@ -88,6 +127,8 @@ and this `projects/website.md`:
 
 website is reviewed thoroughly and its coordinator merges. It opens single pull requests, with three leads at most, like
 all others.
+
+Two things have a shorter name in the files: "Busy at once" is `Workers`, and `me` for `Merge` is the coordinator.
 
 To have the same settings on every machine, keep `settings.md` in your dotfiles and link to it. `projects/` can be a link
 too, as a whole folder. co-herdr writes to what the link leads to, and leaves the link.
@@ -148,8 +189,8 @@ also drops a project's `Worker model` that is the same as for all projects, and 
 
 The coordinator, the leads and the workers run in the same Claude Code permission mode:
 
-- `auto`: ordinary steps run without asking, and risky ones are checked or blocked. That can also be a merge with
-  `Merge: me`, as Claude Code goes by what was said in the chat. The coordinator then tells you, and asks.
+- `auto`: ordinary steps run without asking, and risky ones are checked or blocked. That can also be a merge,
+  where the coordinator merges, as Claude Code goes by what was said in the chat. The coordinator then tells you, and asks.
 - `manual`: a person approves each step.
 - `acceptEdits`: edits to files run, and commands ask.
 

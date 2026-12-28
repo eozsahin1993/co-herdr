@@ -19,29 +19,32 @@ the project.
 
 ## Show them
 
-For "show my settings", or `/coh settings` with nothing else:
+For "show my settings", as for `/coh settings` with nothing else:
 
 ```bash
-<skill dir>/settings.sh show --chat
+<skill dir>/../coh/start.sh settings
 ```
 
-Your reply is what it prints, as it is: the table, the rules and the line on how to change
-something. The user can't see the output of your commands, so without that reply they see nothing. Then end the
-turn. Ask nothing, not with the AskUserQuestion tool either: a dialog hides the table, above all on
+Your reply is what it prints, as it is but without the `layout:` line: the table, the rules and the line on how to change
+something. The user can't see the output of your commands, so without that reply they see nothing. In a coordinator's
+session it also opens a pane with a table that the user can change them in: if the `layout:` line says it's open, add
+"The table is open below: click it to change them there." Then end the turn. Ask nothing, not with the AskUserQuestion tool either: a dialog hides the table, above all on
 a phone. The user says in words what to change.
 
 For yourself, `settings.sh show` prints more: the defaults, "Next up", the files, and under "Not set
 yet" what only the coordinator asks for, at its start, as its role says.
 
-What each setting can be:
+What each setting can be. The user knows two things by other names than the files have, in the table, the help and the
+docs. Say those to them, `settings.sh` takes both: **Busy at once** is `Workers`, and with `Merge`, **the coordinator** is
+`me`.
 
 | Setting | Values | Default |
 |---|---|---|
 | Review | `skim`: a fresh reviewer, major problems only · `thorough`: a full code review · `none`: the user reviews | `skim` |
-| Merge | `you`: the user merges · `me`: the coordinator merges once review and CI pass | `you` |
+| Merge | `you`: the user merges · `the coordinator`: it merges once review and CI pass | `you` |
 | PRs | `single`: one per task · `stacked`: small ones, each built on the last; a GitHub stack where the repo allows it | `single` |
 | Permissions | `auto`: ordinary steps run, risky ones are checked · `manual`: a human approves each step · `acceptEdits`: file edits run, commands ask. For the coordinator, the leads and their workers; counts from their next start | `auto` |
-| Workers | how many leads and their workers together, despite the name, may be busy at once (working or blocked); more are queued. Speed against tokens: lower it near a usage limit | none |
+| Busy at once | how many leads and their workers together may be busy at once (working or blocked); more are queued. Speed against tokens: lower it near a usage limit | none |
 | Coordinator model, Coordinator effort | the coordinator's own. The model: `sonnet`, `opus`, or a full model id; an alias stays current, an id doesn't. The effort: a level of Claude Code, such as `low`, `medium`, `high`, `xhigh` or `max`. They need a restart of the coordinator | not set: Claude Code's own default for each, which the user picks with `/model` |
 | Lead model, Lead effort | the same for leads · the model can also be `auto`: the coordinator picks for each topic, Sonnet for clear, mechanical work and Opus for the rest. For leads started from then on | not set: as above |
 | Worker model, Worker effort | the same for workers, and for them alone. With `auto` their lead picks | not set: as above |
@@ -91,7 +94,7 @@ coordinator wait for its restart: say so, and how: close its Claude, and run `co
 it: that changes the user's own default.
 
 The same settings can be given, for that project alone, when the user starts a coordinator in a terminal:
-`coh <name> [dir] --review … --merge … --prs … --permissions … --workers … --coordinator-model … --lead-model … --worker-model … --compact-at … --animations … --message-color …`.
+`coh <name> [dir] --review … --merge … --prs … --permissions … --busy-at-once … --coordinator-model … --lead-model … --worker-model … --compact-at … --animations … --message-color …`.
 
 ## Next up
 

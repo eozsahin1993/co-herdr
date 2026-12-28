@@ -193,7 +193,7 @@ the general session's (labelled `general`), or another repo's worktrees.
 
 ## How many at once
 
-The setting `Workers` (no limit by default) is how many leads and
+The setting `Busy at once` (`Workers` in the files, no limit by default) is how many leads and
 their workers together may be busy at once, working or blocked. It's the user's dial
 between speed and tokens. `start-lead.sh` refuses one more. Queue the topic
 instead: start it when one finishes, and tell the user it's queued only if they
@@ -241,10 +241,10 @@ else, first, before any other work, in one question with the defaults marked:
   review it themselves;
 - `PRs`, pull requests: `single`, the default, one per task; or `stacked`, small
   ones that build on each other;
-- `Workers`, how many leads and workers together may be busy at once: `none`, the
-  default, meaning no limit; or a number;
-- `Merge`, who merges: `you`, the default, meaning the user; or `me`, the
-  coordinator.
+- `Busy at once`, how many leads and workers together may be: `no limit`, the
+  default; or a number. In the files it's called `Workers`;
+- `Merge`, who merges: `you`, the default, meaning the user; or `the coordinator`,
+  which is `me` in the files.
 
 The first three are asked once, ever: write the answers for all projects
 (`settings.sh --shared set Review <value>`), and say so in the question. `Merge` is

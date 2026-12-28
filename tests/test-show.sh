@@ -193,22 +193,63 @@ a_coordinator_is_never_named_terminal() {
 
 what_is_typed_in_claude_starts_nothing_here() {
   in_a_worktree
-  passes "$coordinator" settings; has "type /coh settings in Claude"
   exits 1 "$coordinator" kickoff "$repo"; has "type /coh kickoff <topic> in Claude"
   equals "$(changes)" ""
   not_called " create "
+}
+
+# In Claude it opens the table below the chat, and prints them as a list for it.
+settings_open_below_the_chat_until_the_user_is_done() {
+  local word
+  in_a_worktree
+  settings set Review thorough
+  passes "$start" settings
+  in_order "layout: opened settings" "| Setting | Value | From |" "| Review | thorough: a full code review | **this project**"
+  equals "$(changes | grep -v rename)" "herdr pane split claude --direction down --ratio 0.55 --cwd $path --no-focus
+herdr pane run p1 exec ~/.local/bin/coh settings --here"
+  equals "$(jq -r 'select(.label == "settings") | "\(.rect.x) \(.rect.width) \(.rect.height)"' "$FAKE/panes")" "0 195 36"
+  : >"$FAKE/calls"
+  for word in settings config; do
+    passes "$start" "$word"
+    in_order "layout: the settings pane is there" "| Review |"
+  done
+  passes "$coordinator" layout
+  lacks settings
+  equals "$(changes)" ""
+  # Once it's over, its pane is gone, or a shell is left there.
+  jq -c 'if .label == "settings" then .runs = "" else . end' "$FAKE/panes" >"$T/panes"; mv "$T/panes" "$FAKE/panes"
+  passes "$start" settings
+  has "layout: started the settings again"
+  equals "$(changes)" "herdr pane run p1 exec ~/.local/bin/coh settings --here"
+}
+
+settings_that_cant_open_are_still_listed() {
+  in_a_worktree
+  touch "$FAKE/zoomed"
+  passes "$start" settings
+  in_order "layout: no pane opened, as a pane is zoomed" "| Review |"
+  rm "$FAKE/zoomed"
+  topic w2 feat/a working
+  cd "$T/worktrees/feat-a" || exit 1
+  HERDR_WORKSPACE_ID=w2 passes "$start" settings
+  in_order "layout: no pane opened, as this isn't a coordinator's session" "| Review |"
+  HERDR_ENV="" HERDR_WORKSPACE_ID="" passes "$start" settings
+  has "| Review |"
+  equals "$(changes)" ""
 }
 
 every_ready_made_pane_can_be_asked_for() {
   local name
   # shellcheck source=dashboard/workspace.sh
   source "$root/dashboard/workspace.sh"
-  for name in $tiles; do
+  for name in $tiles settings; do
     grep -qF "start.sh\" $name)" "$root/skills/coh/SKILL.md" || fail "the skill may not run $name"
   done
 }
 
 check with_the_pane_open_nothing_moves
+check settings_open_below_the_chat_until_the_user_is_done
+check settings_that_cant_open_are_still_listed
 check a_closed_pane_comes_back_alone_and_unfocused
 check the_list_says_what_the_pane_shows
 check what_cant_be_read_is_said
