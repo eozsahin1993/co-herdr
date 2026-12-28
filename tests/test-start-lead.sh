@@ -186,6 +186,16 @@ a_lead_model_of_several_words_is_refused() {
   nothing_started
   lead_model sonnet
   exits 1 "$start" fix/x --model "opus xhigh"; has "one word each"
+  exits 1 "$start" fix/x --model -p; has "one word each"
+  exits 2 "$start" fix/x --effort=high
+  local wrong
+  for wrong in "opus (cheap)" "--continue"; do
+    "$root/skills/coh-settings/settings.sh" --shared set "Lead model" sonnet >/dev/null
+    by_hand "Lead model" "$wrong"
+    exits 1 "$start" fix/x; has "one word each"; has "not: $wrong"
+  done
+  chmod 000 "$HOME/.claude/co-herdr/projects/app.md"
+  exits 1 "$start" fix/x; has "can't read"
   nothing_started
 }
 

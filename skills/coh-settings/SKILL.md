@@ -65,7 +65,7 @@ repo says what another one needs.
   as it is if the user doesn't mention it. `set 'Lead model' 'opus xhigh'` sets both at once, `set 'Lead effort' xhigh`
   only the effort, and `default` is Claude Code's own. "All agents" or "everything" is all three roles. Write what the user
   says, without translating it. The script asks Claude Code about it: if it refuses, or says that something won't work as asked,
-  tell the user. The table shows both in one row, and so does a flag of `coh`.
+  tell the user. An empty `Lead model:` line in a file belongs there: it keeps `Worker model` from being for leads too. The table shows both in one row, and so does a flag of `coh`.
 - **A rule of their own** (a setup command, a habit): add it with `add`, as one short line.
 
 ```bash

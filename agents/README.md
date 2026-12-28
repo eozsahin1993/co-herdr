@@ -41,7 +41,8 @@ Find out with the real agent, as the scripts can't make up for these:
 A model or an effort belongs to the agent it was written for, and never goes to another one. In the settings files, a line
 that names no agent is Claude Code's: `- Worker model: sonnet`. One for another agent ends with its name:
 `- Worker model: big (other)`. `settings.sh set` adds that name in a project whose leads and workers run on another agent, and
-`settings.sh get` gives the value without it, or nothing where the role runs on something else.
+`settings.sh get` gives the value without it. Where the role runs on something else, it gives nothing and says so, and so does the
+table. Only an agent with a file here counts as a name.
 
 `Agent` is one setting for leads and workers together. The files leave room for a line like `Worker tool:` beside
 `Worker model:` and `Worker effort:`, so that each role can have its own. What people have by then keeps its meaning.

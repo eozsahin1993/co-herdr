@@ -228,6 +228,8 @@ wrong_values_are_refused_and_by_hand_they_are_marked() {
   has "Worker model can be auto, or a model and, after it, an effort: such as opus xhigh"
   exits 1 "$settings" set 'Lead model' 'opus hihg'
   has "Claude Code has no effort hihg, only low, medium, high, xhigh, max"
+  exits 1 "$settings" set 'Lead model' 'opus (cluade)'; has "Lead model can be auto"
+  exits 1 "$settings" set 'Lead model' -p
   exits 1 "$settings" set 'Coordinator model' auto; has "Coordinator model can be a model"
   exits 1 "$settings" set 'Coordinator model' 'auto high'
   exits 1 "$settings" set 'Worker effort' 'very high'; has "Worker effort can be an effort of its agent"
@@ -267,8 +269,10 @@ END
   passes "$settings" show --chat; has "| Lead model | opus, effort xhigh | all projects |"
   passes "$settings" set 'Lead effort' low
   passes "$settings" show --chat; has "| Lead model | opus, effort low | **this project** (others: opus, effort xhigh) |"
-  by_hand 'Lead model' 'opus (for hard ones)'
-  passes "$settings" show --chat; has "opus (for hard ones): wrong"
+  by_hand 'Lead model' 'opus (cheap)'
+  passes "$settings" show --chat; has "opus (cheap): wrong"
+  by_hand 'Coordinator model' auto
+  passes "$settings" show --chat; has "| Coordinator model | auto: wrong"
   by_hand 'Lead model' 'sonnet for now'
   passes "$settings" show --chat; has "sonnet for now: wrong, it can be auto, or a model"
 }
@@ -327,29 +331,6 @@ what_claude_would_not_do_as_asked_is_said() {
   is 'Lead effort' xhigh
 }
 
-# What is written without a name is for Claude Code, and stays so whatever else comes.
-a_model_only_counts_for_the_agent_it_was_written_for() {
-  passes "$settings" --shared set 'Lead model' 'sonnet high'
-  passes "$settings" --shared set 'Worker model' sonnet
-  passes "$settings" --shared set 'Coordinator model' 'opus max'
-  passes "$settings" set Agent other
-  is 'Lead model' ""; is 'Lead effort' ""; is 'Worker model' ""; is 'Coordinator model' opus; is 'Coordinator effort' max
-  passes "$settings" show --chat; has "| Lead model | not set: other's own default. sonnet is for claude | default |"
-  passes "$settings" set 'Worker model' 'big hot'
-  is 'Worker model' big; is 'Worker effort' hot
-  equals "$(lines)" "- Agent: other
-- Worker model: big (other)
-- Worker effort: hot (other)"
-  passes "$settings" --project web get 'Worker model'; equals "$out" sonnet
-  passes "$settings" set Agent claude
-  is 'Worker model' sonnet; is 'Worker effort' ""; is 'Lead effort' high
-  passes "$settings" remove Agent
-  passes "$settings" --shared set Agent other  # all projects run on it now: still not with Claude's
-  is 'Lead model' ""; is 'Lead effort' ""; is 'Worker model' big
-  passes "$settings" --shared set 'Lead model' 'sonnet (claude)'
-  equals "$(lines "$(shared)" | grep 'Lead model')" "- Lead model: sonnet"
-}
-
 # older_models: files from when Worker model was for leads too.
 older_models() {
   mkdir -p "$(data)/projects"
@@ -381,33 +362,92 @@ and_only_once() {
   older_models
   passes "$settings" set 'Worker model' haiku  # which carries the old one over first
   is 'Lead model' sonnet; is 'Worker model' haiku
-  passes "$settings" remove 'Lead model'; passes "$settings" --shared remove 'Lead model'
+  passes "$settings" remove 'Lead model'
+  is 'Lead model' opus  # the shared file, which nobody has written to yet
+  passes "$settings" --shared remove 'Lead model'
   is 'Lead model' ""
   passes "$settings" carry; equals "$out" ""
   is 'Lead model' ""; is 'Worker model' haiku
 }
 
 a_new_worker_model_is_not_for_leads() {
-  passes "$settings" --shared set 'Worker model' haiku
+  passes "$settings" --shared set 'Worker model' 'haiku low'
   has "not for leads"
-  passes "$settings" carry
-  is 'Lead model' ""; is 'Worker model' haiku
+  equals "$(lines "$(shared)")" "- Lead model:
+- Worker model: haiku
+- Worker effort: low"
+  passes "$settings" carry; equals "$out" ""
+  is 'Lead model' ""; is 'Lead effort' ""; is 'Worker model' haiku
+  passes "$settings" set 'Lead model' opus; passes "$settings" set 'Worker model' sonnet
+  passes "$settings" remove 'Lead model'
+  is 'Lead model' ""; is 'Worker model' sonnet
+  passes "$settings" set 'Lead model' opus
+  passes "$settings" --shared set 'Lead model' opus
+  passes "$settings" set 'Lead model' opus; has "follows the shared one"
+  passes "$settings" --shared set 'Lead model' haiku
+  is 'Lead model' haiku; is 'Worker model' sonnet
 }
 
-a_worker_model_that_cant_be_carried_over_still_counts_for_leads() {
-  older_models; chmod a-w "$(file)"
-  passes "$settings" carry; has "can't write $(file)"
-  is 'Lead model' sonnet; passes "$settings" --project web get 'Lead model'; equals "$out" opus
-  # All others are done, once and for all.
-  passes "$settings" --shared remove 'Lead model'; lacks "can't write"
-  passes "$settings" --project web set 'Worker model' haiku
+# machine <name>: from here on, on that one. Both have the same files, by links, as with dotfiles.
+machine() {
+  export HOME="$T/$1"
+  [[ -d $HOME ]] || { mkdir -p "$HOME/.claude/co-herdr" "$T/dotfiles/projects"; ln -s "$T/dotfiles/settings.md" "$(shared)"; ln -s "$T/dotfiles/projects" "$(data)/projects"; }
+}
+machines_that_share_the_files_agree() {
+  machine a
+  passes "$settings" carry
+  passes "$settings" --shared set 'Worker model' haiku; passes "$settings" set 'Worker model' sonnet
+  machine b
   passes "$settings" carry; equals "$out" ""
-  passes "$settings" --project web get 'Lead model'; equals "$out" ""
+  is 'Lead model' ""; is 'Worker model' sonnet
+  passes "$settings" --shared set 'Lead model' opus
+  machine a
+  is 'Lead model' opus
+  passes "$settings" --shared remove 'Lead model'
+  machine c
+  passes "$settings" carry; equals "$out" ""
+  is 'Lead model' ""
+  [[ -L $(shared) && -L $(data)/projects ]] || fail "a link is gone"
+}
+
+# Such as from a machine that wasn't updated, or a backup.
+an_old_file_that_comes_later_still_means_leads_too() {
+  passes "$settings" carry
+  older_models
   is 'Lead model' sonnet
-  chmod u+w "$(file)"
-  passes "$settings" carry; has "Lead model: sonnet"; lacks "$(shared)"
-  passes "$settings" remove 'Lead model'; is 'Lead model' ""
-  passes "$settings" set 'Lead model' sonnet
+  passes "$settings" carry; has "Lead model: sonnet"; has "Lead model: opus"
+  rm "$(shared)"; ln -s "$T/dotfiles.md" "$(shared)"
+  passes "$settings" carry; equals "$out" ""
+  printf -- '- Worker model: opus\n' >"$T/dotfiles.md"
+  passes "$settings" carry; has "Lead model: opus"
+  equals "$(cat "$T/dotfiles.md")" $'- Lead model: opus\n- Worker model: opus'
+}
+
+# tidy takes out what the shared file says too. That must not turn a file into one from before, or an older one's meaning.
+tidying_up_keeps_leads_and_workers_apart() {
+  mkdir -p "$(data)/projects"
+  printf -- '- Lead model: opus\n- Worker model: haiku\n' >"$(shared)"
+  printf '# app\n\n- Lead model: opus\n- Worker model: sonnet\n' >"$(file)"
+  passes "$settings" tidy; has "1 of its settings"
+  equals "$(lines)" $'- Lead model:\n- Worker model: sonnet'
+  is 'Lead model' opus
+  passes "$settings" --shared set 'Lead model' fable
+  is 'Lead model' fable; is 'Worker model' sonnet
+  printf '# app\n\n- Worker model: haiku\n' >"$(file)"  # an older one: haiku for leads too
+  passes "$settings" tidy
+  is 'Lead model' haiku
+}
+
+files_that_cant_be_changed_get_their_turn_later() {
+  older_models; chmod a-w "$(file)"
+  passes "$settings" carry; has "can't write $(file)"; has "$(shared) has a line for leads too"
+  is 'Lead model' sonnet
+  chmod 000 "$(file)"
+  passes "$settings" carry; has "can't read $(file)"
+  # Not as if it said nothing.
+  exits 1 "$settings" get 'Lead model'; exits 1 "$settings" get 'Worker effort'
+  chmod 644 "$(file)"
+  passes "$settings" carry; has "Lead model: sonnet"
   equals "$(grep -c 'Lead model' "$(file)")" 1
 }
 
@@ -1120,11 +1160,13 @@ check a_model_and_its_effort_are_kept_apart
 check each_part_has_its_own_default
 check both_on_one_line_by_hand_are_read_apart
 check what_claude_would_not_do_as_asked_is_said
-check a_model_only_counts_for_the_agent_it_was_written_for
 check leads_keep_the_worker_model_they_had
 check and_only_once
 check a_new_worker_model_is_not_for_leads
-check a_worker_model_that_cant_be_carried_over_still_counts_for_leads
+check machines_that_share_the_files_agree
+check an_old_file_that_comes_later_still_means_leads_too
+check tidying_up_keeps_leads_and_workers_apart
+check files_that_cant_be_changed_get_their_turn_later
 check a_line_break_cant_add_a_setting
 check a_setting_added_as_a_line_is_a_setting
 check path_and_files_say_where

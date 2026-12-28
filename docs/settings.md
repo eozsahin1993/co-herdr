@@ -111,8 +111,13 @@ model name, `low` to `max`. It asks Claude Code what becomes of it, when you set
 A coordinator that is resumed without a model of its own goes on with the one its conversation had. So after you take the setting
 out, pick the model once in its chat with `/model`: press `s` there to change it for that session alone.
 
-Until January 2027, `Worker model` was for leads too. The update copies it to `Lead model` once, so your leads keep the model
-they had. The files as they were are in `backup/`.
+Until January 2027, `Worker model` was for leads too. So that your leads keep the model they had, a file with a `Worker model` and no
+line for `Lead model` still means both. The update writes the `Lead model` down in each such file, and keeps the file as it was in
+`backup/`. From then on you change each by itself. An empty `Lead model:` beside a `Worker model` says that leads have none of their own
+there: leave it, and write one too if you set a `Worker model` by hand.
+
+**If several machines share these files, update co-herdr on all of them.** An older version takes a project's `Lead model` for a rule of
+yours and moves it to the project's notes, and its `Worker model` is then for leads again.
 
 ## Permissions
 

@@ -145,7 +145,10 @@ a_wrong_model_in_the_settings_file_starts_it_without() {
   has "permissions auto, model opus"; ! grep "agent start.* --effort" "$FAKE/calls" || fail "it got that effort"; called "agent start one-coord "
   by_hand "Coordinator model" "opus for now"
   passes "$coordinator" two "$repo"
-  has "isn't one word: opus for now"; lacks ", model"
+  has "isn't a model: opus for now"; lacks ", model"
+  by_hand "Coordinator model" auto
+  passes "$coordinator" four "$repo"
+  has "isn't a model: auto"; lacks ", model"; ! grep "agent start four.* --model" "$FAKE/calls" || fail "it got it"
   by_hand "Coordinator model" "claude-haiku-4-5 high"
   passes "$coordinator" three "$repo"
   has "claude-haiku-4-5 has no effort levels"

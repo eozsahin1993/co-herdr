@@ -63,7 +63,7 @@ choose_model() {
   model=${2:-$(setting "$role model")}
   effort=${3:-$(setting "$role effort")}
   for word in "$model" "$effort"; do
-    [[ $word != *[[:space:]]* ]] || die "a model and an effort are one word each, such as opus and xhigh, not: $word"
+    is_word "$word" || die "a $role model and effort are one word each, such as opus and xhigh, not: $word. Nothing was started"
   done
   if [[ $model == auto ]]; then model="" why=" ($role model is auto, and no --model was given)"; fi
   # Said for one topic: the agent's own, where the project has another.

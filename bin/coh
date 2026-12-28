@@ -76,9 +76,13 @@ coordinator_model() {
   [[ -x $settings_sh ]] || return 0
   model=$("$settings_sh" --project "$1" get "Coordinator model")
   effort=$("$settings_sh" --project "$1" get "Coordinator effort")
-  if [[ $model == *[[:space:]]* ]]; then
-    echo "coh: Coordinator model in the settings of $1 isn't one word: $model. Going without, so your own default decides" >&2
+  if ! is_word "$model" || [[ $model == auto ]]; then  # nobody is there to pick its own
+    echo "coh: Coordinator model in the settings of $1 isn't a model: $model. Going without, so your own default decides" >&2
     model=""
+  fi
+  if ! is_word "$effort"; then
+    echo "coh: Coordinator effort in the settings of $1 isn't an effort: $effort. Going without, so your own default decides" >&2
+    effort=""
   fi
   if ! told=$(agent_check_model "$model" "$effort"); then
     echo "coh: Coordinator effort in the settings of $1: $told. Going without, so your own default decides" >&2
