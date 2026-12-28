@@ -120,8 +120,17 @@ only while something in it is open, including anything that waits on you.
 `/coh cleanup` runs `cleanup.sh`, which finds out where you typed it. A lead that runs it is working itself, so it only checks,
 and leaves the rest to a small process of its own. Once the lead's turn is over, that has `sweep.sh` check everything again,
 the lead included, and remove the topic. If you write to the lead before that, nothing is removed, and herdr shows a
-notification that says so. Dropping a topic that isn't finished also needs a code for what you were shown, so
-nothing that changed since can be lost.
+notification that says so.
+
+Dropping a topic that isn't finished also needs a code for what you were shown. It covers the commits, here and on GitHub,
+the contents of the uncommitted files, a hold and an open pull request, so if any of those changed since, nothing is dropped.
+Of the files that git ignores, it covers the contents of single ones, such as a `.env`, but only the names of folders, such as
+`node_modules/`.
+
+A finished topic goes without asking, with its ignored files. Single ones that the main checkout doesn't have, or has with
+other contents, are named when it's removed. Folders never are, as those are builds and packages.
+
+The branch on GitHub is deleted only if nobody pushed to it since it was checked. Otherwise it stays, and the message says so.
 
 ## The coordinator makes no changes
 

@@ -45,7 +45,8 @@ notification.
 It finds out where you are, and what it prints decides:
 
 - **"It goes as soon as your turn is over"**: you are in the topic's own session, which closes with
-  it. Say in one line that the topic is cleaned up and this session closes now, and end your turn:
+  it. Say in one line that the topic is cleaned up and this session closes now, with any ignored files it
+  names, and end your turn:
   no more commands, or it stays.
 - **"Nothing was removed", with what dropping it would lose**: say what is still open, and list
   everything it would lose. Then ask with the AskUserQuestion tool whether to keep the topic or to drop

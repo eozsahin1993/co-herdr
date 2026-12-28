@@ -18,6 +18,8 @@
 #   sweep.sh --drop <topic> <state>   remove one that isn't "done", once the user has seen what
 #                                     --check says and agreed. Never one that is still in use, or
 #                                     has changed since: the state is then another
+# With COH_LEAD_TURN="<pane> <completion_seq>", from cleanup.sh, it leaves a topic alone if herdr
+# counts another turn of that agent by now.
 #   sweep.sh --remove-done            remove every "done" one whose agents are
 #                                     idle, done or gone; for sweep-loop.sh
 #
@@ -126,18 +128,52 @@ classify() {
   printf 'ask\t%s\tcommits in no merged pull request\n' "$shown"
 }
 
-# state_of <path> <branch>: a short sum of what is in it, which changes with any commit, there or on
-# GitHub, and with its uncommitted files.
+# ignored <path>: what git ignores there, one per line: files, and folders that are ignored as a whole, with a /.
+ignored() { git -C "$1" -c core.quotePath=false ls-files --others --ignored --exclude-standard --directory; }
+
+# contents <path> <option of git ls-files>...: a sum of each file it lists there. Not of what is in an ignored folder.
+contents() {
+  local path=$1 file; shift
+  git -C "$path" ls-files -z --others --exclude-standard "$@" | while IFS= read -r -d '' file; do
+    [[ $* == *--ignored* && $file == */ ]] || printf './%s\0' "$file"
+  done | (cd "$path" && xargs -0 sh -c '[ $# -eq 0 ] || find "$@" "(" -type f -exec git hash-object --no-filters {} + ")" -o "(" -type l -exec readlink {} + ")"' _)
+}
+
+# state_of <path> <branch>: a short sum of all that lost says, which changes with any commit, there or on
+# GitHub, with what is in its files, with a hold, and with its pull request.
 state_of() {
-  { git -C "$1" rev-parse HEAD && git -C "$1" status --porcelain -uall && git -C "$1" diff HEAD \
-    && { git rev-parse --quiet --verify "refs/remotes/origin/$2" || true; }; } | git hash-object --stdin | cut -c1-12
+  local open
+  open=$(gh pr list -R "$repo" --state open --head "$2" --json number --jq '.[0].number // empty') || return 1
+  { git -C "$1" rev-parse HEAD && git -C "$1" status --porcelain -uall && git -C "$1" diff --no-ext-diff --no-textconv --binary HEAD \
+    && contents "$1" && ignored "$1" && contents "$1" --ignored --directory \
+    && { git rev-parse --quiet --verify "refs/remotes/origin/$2" || true; } \
+    && echo "pull request ${open:-none}, hold $(git config --get "branch.$2.coordHold" || true)"; } | git hash-object --stdin | cut -c1-12
+}
+
+# own_ignored <path>: the ignored files that only this worktree has, as a few words, or nothing. Not folders, as
+# those are builds and packages, nor a file that is the same in the main checkout, like a .env from the setup.
+own_ignored() {
+  local file main names="" count=0
+  main=$(dirname "$common")
+  while IFS= read -r file; do
+    [[ -n $file && $file != */ && $file != *.DS_Store ]] || continue
+    ! cmp -s "$1/$file" "$main/$file" || continue
+    count=$((count + 1))
+    (( count > 10 )) || names+="${names:+, }$file"
+  done < <(ignored "$1")
+  (( count <= 10 )) || names+=" and $((count - 10)) more"
+  echo "$names"
 }
 
 # lost <path> <branch>: what goes with the topic if it's dropped.
 lost() {
-  local files commits open remote=()
+  local files commits open hidden remote=()
   files=$(git -C "$1" status --porcelain -uall) || return 1
   [[ -z $files ]] || printf 'uncommitted files, %s:\n%s\n' "$(wc -l <<<"$files" | tr -d ' ')" "$(head -n 20 <<<"$files" | sed 's/^/  /')"
+  hidden=$(ignored "$1") || return 1
+  # The files first: they matter more than a build folder.
+  [[ -z $hidden ]] || printf 'files and folders that git ignores, %s:\n%s\n' "$(wc -l <<<"$hidden" | tr -d ' ')" \
+    "$({ grep -v '/$' <<<"$hidden" || true; grep '/$' <<<"$hidden" || true; } | awk 'NR <= 40 { print "  " $0 }')"
   ! git rev-parse --quiet --verify "refs/remotes/origin/$2" >/dev/null || remote=("refs/remotes/origin/$2")
   commits=$(git -C "$1" log --oneline HEAD ${remote[@]+"${remote[@]}"} --not "origin/$default") || return 1
   [[ -z $commits ]] || printf 'commits that are not in %s, %s:\n%s\n' "$default" "$(wc -l <<<"$commits" | tr -d ' ')" "$(head -n 20 <<<"$commits" | sed 's/^/  /')"
@@ -148,7 +184,7 @@ lost() {
 
 # check_topic <workspace> <agent status> <path> <label>: see --check above.
 check_topic() {
-  local ws=$1 status=$2 path=$3 label=$4 verdict branch reason used gone state
+  local ws=$1 status=$2 path=$3 label=$4 verdict branch reason used gone state own
   if [[ -n $but ]]; then
     status=$(herdr agent list | jq -r --arg ws "$ws" --arg but "$but" '
       [.result.agents[] | select(.workspace_id == $ws and .pane_id != $but) | .agent_status]
@@ -157,20 +193,31 @@ check_topic() {
   fi
   IFS=$'\t' read -r verdict branch reason < <(classify "$ws" "$status" "$path") \
     || { echo "$label: can't tell what's open in it, so it stays"; return 1; }
-  if [[ $verdict == "done" ]]; then echo "$label: done ($reason)"; return; fi
+  if [[ $verdict == "done" ]]; then
+    own=$(own_ignored "$path")
+    echo "$label: done ($reason)${own:+, with ignored files that only it has: $own}"; return
+  fi
   echo "$label: not finished ($reason)"
   used=$(in_use "$ws" "$status" "$branch") || return 1
   if [[ -n $used || $branch == "(detached)" ]]; then echo "it can't be dropped while that is so"; return 1; fi
-  gone=$(lost "$path" "$branch") && state=$(state_of "$path" "$branch") || return 1
+  # The state first: what changes while the rest is listed then stops the drop.
+  if ! state=$(state_of "$path" "$branch") || ! gone=$(lost "$path" "$branch"); then
+    echo "can't tell all that would be lost, so it can't be dropped"; return 1
+  fi
   printf 'dropping it would lose:\n%s\nstate: %s\n' "${gone:-nothing}" "$state"
   return 1
 }
 
+# turn_of <pane>: from herdr's list of agents on stdin, the number of the last turn that ended there.
+turn_of() { jq -r --arg pane "$1" '[.result.agents[] | select(.pane_id == $pane) | .completion_seq // "none"][0] // "gone"'; }
+
 # remove <workspace> <agent status> <path> <label>: removes it if it's "done", or with --drop if it's as
 # the user saw it, and says what it did. With --remove-done, says nothing of one it leaves alone.
 remove() {
-  local ws=$1 status=$2 path=$3 label=$4 verdict branch reason active msg head used force=()
+  local ws=$1 status=$2 path=$3 label=$4 verdict branch reason active msg head used tip agents own force=()
   head=$(git -C "$path" rev-parse HEAD) || { echo "$ws $label: can't read its commits, left alone"; return; }
+  # Its commit on GitHub as it is judged here. Deleted is only that one.
+  tip=$(git rev-parse --quiet --verify "refs/remotes/origin/$(git -C "$path" branch --show-current)" || true)
   IFS=$'\t' read -r verdict branch reason < <(classify "$ws" "$status" "$path") \
     || { echo "$ws $label: can't tell what's open in it, left alone"; return; }
   if [[ $mode == drop && $verdict != "done" ]]; then
@@ -180,12 +227,17 @@ remove() {
       verdict="done" force=(--force)
     fi
   fi
+  own=$(own_ignored "$path")
   # Asked again now, for each agent in it: the list above may be minutes old, and
   # gives one status for several tabs. No agent left is fine: it's gone.
   # --remove-done also leaves one alone whose state herdr can't tell.
-  active=$(herdr agent list | jq --arg ws "$ws" --arg mode "$mode" '
+  agents=$(herdr agent list)
+  if [[ -n ${COH_LEAD_TURN:-} && $(turn_of "${COH_LEAD_TURN%% *}" <<<"$agents") != "${COH_LEAD_TURN#* }" ]]; then
+    echo "$ws $label: its lead had another turn meanwhile, left alone"; return
+  fi
+  active=$(jq --arg ws "$ws" --arg mode "$mode" '
     [.result.agents[] | select(.workspace_id == $ws and (.agent_status | . == "working" or . == "blocked"
-      or ($mode == "remove-done" and . != "idle" and . != "done")))] | length')
+      or ($mode == "remove-done" and . != "idle" and . != "done")))] | length' <<<"$agents")
   if [[ $mode == remove-done ]]; then [[ $verdict == "done" && $active == 0 ]] || return 0; fi
   if [[ $verdict == "done" && $active != 0 ]]; then verdict=keep reason="an agent in it is working or blocked"; fi
   if [[ $verdict != "done" ]]; then echo "$ws $label: $verdict ($reason), left alone"; return; fi
@@ -195,9 +247,15 @@ remove() {
   if [[ $(git rev-parse --quiet --verify "refs/heads/$branch") == "$head" ]]; then
     git branch -D "$branch" >/dev/null 2>&1 && msg+=", local branch deleted"
   fi
-  if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
-    gh api -X DELETE "repos/$repo/git/refs/heads/$branch" >/dev/null 2>&1 && msg+=", remote branch deleted"
+  if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1; then
+    # The lease: git deletes it only if its tip is still the commit that was judged.
+    if [[ -n $tip ]] && git push --quiet --no-verify --force-with-lease="refs/heads/$branch:$tip" origin ":refs/heads/$branch" >/dev/null 2>&1; then
+      msg+=", remote branch deleted"
+    elif [[ $(git ls-remote --heads origin "refs/heads/$branch" 2>/dev/null | cut -f1) == "$tip" ]]; then
+      msg+=", remote branch kept: it couldn't be deleted"
+    else msg+=", remote branch kept: it got new commits meanwhile"; fi
   fi
+  msg+=${own:+", ignored files that only it had: $own"}
   echo "$msg"
 }
 

@@ -69,7 +69,8 @@ A finished topic goes away by itself within the hour. To do it yourself, type `/
 | anywhere else, such as a worker's tab | nothing: it says where to type it |
 
 Finished means that everything is merged and no file is uncommitted. Otherwise nothing is removed, and it says what is
-still open. You can drop the topic anyway: it first shows what you would lose, and asks.
+still open. You can drop the topic anyway: it first shows what you would lose, files that git
+ignores included, and asks.
 
 Even then, a topic stays while another agent in it works or waits for an answer, or while another pull request is based on
 its branch.

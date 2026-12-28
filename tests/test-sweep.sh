@@ -98,7 +98,7 @@ remove_takes_a_done_worktree_and_its_branches() {
   has "w1 feat-x: removed, local branch deleted, remote branch deleted"
   [[ ! -e $path ]] || fail "$path is still there"
   ! git show-ref --verify --quiet refs/heads/feat/x || fail "the local branch is still there"
-  called "gh api -X DELETE repos/example/app/git/refs/heads/feat/x"
+  ! git -C "$T/origin.git" show-ref --verify --quiet refs/heads/feat/x || fail "the branch is still on GitHub"
 }
 
 remove_leaves_keep_and_ask_alone() {
@@ -109,7 +109,6 @@ remove_leaves_keep_and_ask_alone() {
   has "w2 feat-y: ask (commits in no merged pull request), left alone"
   has "w9: not a topic's worktree of this repo, left alone"
   not_called "worktree remove"
-  not_called "gh api"
 }
 
 remove_goes_on_after_one_it_leaves_alone() {
@@ -158,7 +157,7 @@ keep_one_that_others_build_on() {
   passes "$sweep" --drop w1 123456789abc
   has "w1 feat-x: keep (pull request #8 is based on it), left alone"
   passes "$sweep" --remove-done
-  not_called "worktree remove"; not_called "gh api"
+  not_called "worktree remove"
 }
 
 ask_when_github_has_commits_that_are_not_here() {
@@ -167,7 +166,7 @@ ask_when_github_has_commits_that_are_not_here() {
   git -C "$T/other" commit -q --allow-empty -m "from elsewhere"; git -C "$T/other" push -q origin feat/x
   verdict ask feat/x "commits on GitHub that are neither here nor in main"
   passes "$sweep" --remove w1; passes "$sweep" --remove-done
-  not_called "worktree remove"; not_called "gh api"
+  not_called "worktree remove"
   exits 1 "$sweep" --check w1; has "from elsewhere"
 }
 
@@ -212,6 +211,76 @@ drop_takes_only_what_the_user_saw() {
   passes "$sweep" --drop w1 "$state"; has "an agent in it is working"; not_called "worktree remove"
   rm "$FAKE/agents"
   passes "$sweep" --drop w1 "$state"; has "w1 feat-x: removed, local branch deleted"
+}
+
+# code: the state that --check gives for w1 now.
+code() { exits 1 "$sweep" --check w1; state=$(sed -n 's/^state: //p' <<<"$out"); [[ -n $state ]] || fail "no state" "$out"; }
+
+# Each of these came after the user saw what would be lost.
+drop_stops_at_anything_that_came_since() {
+  local state
+  topic; commit "$path"; echo ".env" >"$path/.gitignore"; echo one >"$path/draft"; echo one >"$path/.env"
+  code; echo two >"$path/draft"
+  passes "$sweep" --drop w1 "$state"; has "it has changed since"
+  code; echo two >"$path/.env"
+  passes "$sweep" --drop w1 "$state"; has "it has changed since"
+  code; git config branch.feat/x.coordHold true
+  passes "$sweep" --drop w1 "$state"; has "it has changed since"
+  code; pull open feat/x 7
+  passes "$sweep" --drop w1 "$state"; has "it has changed since"
+  not_called "worktree remove"
+  code; passes "$sweep" --drop w1 "$state"; has "w1 feat-x: removed"
+}
+
+# pushed_meanwhile: from now on, someone pushes to feat/x while its worktree is being removed.
+pushed_meanwhile() {
+  git clone -q "$T/origin.git" "$T/other"; git -C "$T/other" checkout -q -B feat/x
+  git -C "$T/other" commit -q --allow-empty -m "from elsewhere"
+  mkdir "$T/bin"
+  cat >"$T/bin/herdr" <<HERDR
+#!/bin/sh
+case "\$1 \$2" in "worktree remove") git -C "$T/other" push -q origin feat/x ;; esac
+exec "$root/tests/fakes/herdr" "\$@"
+HERDR
+  chmod +x "$T/bin/herdr"; PATH="$T/bin:$PATH"
+}
+still_on_github() {
+  has "remote branch kept: it got new commits meanwhile"; lacks "remote branch deleted"
+  equals "$(git -C "$T/origin.git" log -1 --format=%s feat/x)" "from elsewhere"
+}
+
+a_commit_pushed_meanwhile_stays_on_github() {
+  topic; merged_by_hand; pushed_meanwhile
+  passes "$sweep" --remove w1; has "w1 feat-x: removed"; still_on_github
+}
+
+and_with_remove_done() {
+  topic; merged_by_hand; pushed_meanwhile
+  passes "$sweep" --remove-done; still_on_github
+}
+
+# There was no such branch on GitHub when it was checked.
+and_when_the_branch_is_new_there() {
+  topic; commit "$path"; git merge -q feat/x; git push -q origin main; pushed_meanwhile
+  passes "$sweep" --remove w1; still_on_github
+}
+
+a_drop_names_the_ignored_files() {
+  topic; commit "$path"; printf '.env\nbuilt/\n' >"$path/.gitignore"
+  mkdir "$path/built"; touch "$path/built/a" "$path/built/b" "$path/.env"
+  exits 1 "$sweep" --check w1
+  has "files and folders that git ignores, 2:"; has "  .env"; has "  built/"; lacks "built/a"
+}
+
+# A build folder, and a file that the main checkout has too, aren't worth a word.
+a_finished_topic_goes_and_names_only_the_ignored_files_of_its_own() {
+  topic; printf '.env\nlocal.db\nbuilt/\n' >"$path/.gitignore"
+  git -C "$path" add .gitignore; merged_by_hand
+  mkdir "$path/built"; touch "$path/built/a"; echo same >"$path/.env"; echo same >"$repo/.env"; echo mine >"$path/local.db"
+  passes "$sweep" --check w1
+  equals "$out" "feat-x: done (all in main), with ignored files that only it has: local.db"
+  passes "$sweep" --remove w1
+  has "w1 feat-x: removed"; has "ignored files that only it had: local.db"; lacks .env; lacks built
 }
 
 remove_done_takes_only_the_done_ones() {
@@ -291,6 +360,12 @@ check remove_takes_a_topic_by_its_label_or_branch
 check a_name_that_two_have_removes_nothing
 check check_says_what_dropping_it_would_lose
 check drop_takes_only_what_the_user_saw
+check drop_stops_at_anything_that_came_since
+check a_commit_pushed_meanwhile_stays_on_github
+check and_with_remove_done
+check and_when_the_branch_is_new_there
+check a_drop_names_the_ignored_files
+check a_finished_topic_goes_and_names_only_the_ignored_files_of_its_own
 check remove_done_takes_only_the_done_ones
 check remove_done_takes_one_whose_agent_is_gone
 check remove_done_leaves_any_agent_that_isnt_idle_or_done

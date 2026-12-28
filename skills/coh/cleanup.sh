@@ -13,7 +13,7 @@
 # A lead that runs this is working, and sweep.sh leaves a topic alone while an agent works. So
 # this only looks, and leaves the rest to a process of its own: that waits until this turn is
 # over, and then sweep.sh checks all of it again, this agent included. If this session gets
-# another turn first, nothing is removed. What it did is in ~/.claude/co-herdr/state/<project>.sweep.log.
+# another turn first, also a short one during that check, nothing is removed. What it did is in ~/.claude/co-herdr/state/<project>.sweep.log.
 set -euo pipefail
 
 skill=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -30,17 +30,19 @@ if [[ ${1:-} == --later ]]; then
     herdr notification show "$label wasn't cleaned up" --body "$1" >/dev/null 2>&1 || true
     exit 1
   }
-  quiet=0
+  quiet=0 turn=""
   while (( quiet < 3 )); do
     (( SECONDS < 600 )) || stays "its lead went on working. Type /coh cleanup there again"
     sleep "${CLEANUP_TICK:-1}"
     # An agent that is gone was closed by hand: its turn is over too.
-    now=$(herdr agent list | jq -r --arg pane "$pane" '[.result.agents[] | select(.pane_id == $pane) | .agent_status][0] // "done"') || now=unknown
-    case $now in
-      idle|done) quiet=$((quiet + 1)) ;;
+    now=$(herdr agent list | jq -r --arg pane "$pane" '[.result.agents[] | select(.pane_id == $pane)
+      | "\(.agent_status) \(.completion_seq // "none")"][0] // "done gone"') || now=unknown
+    case ${now%% *} in
+      idle|done) quiet=$((quiet + 1)); turn=${turn:-${now#* }} ;;
       *) (( quiet == 0 )) || stays "its lead went on after /coh cleanup. Type it there again" ;;
     esac
   done
+  export COH_LEAD_TURN="$pane $turn"  # sweep.sh compares it right before it removes anything
   if [[ -n $state ]]; then did=$("$sweep" --drop "$ws" "$state" 2>&1) || true; else did=$("$sweep" --remove "$ws" 2>&1) || true; fi
   [[ $did == *": removed"* ]] || stays "${did:-the cleanup failed}"
   echo "$(date '+%Y-%m-%d %H:%M') $did"

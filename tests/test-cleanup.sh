@@ -44,6 +44,22 @@ it_stays_if_the_lead_goes_on_or_something_opens_meanwhile() {
   soon logged "an agent in it is working"; stays
 }
 
+# A short one, that starts and ends between two looks at the lead: herdr counts the turns that ended.
+a_turn_during_the_last_check_keeps_it() {
+  lead; merged
+  mkdir "$T/bin"
+  cat >"$T/bin/gh" <<GH
+#!/bin/sh
+sed 's/"completion_seq":5/"completion_seq":6/' "$FAKE/agents" >"$T/later"; cp "$T/later" "$FAKE/agents"
+exec "$root/tests/fakes/gh" "\$@"
+GH
+  chmod +x "$T/bin/gh"; PATH="$T/bin:$PATH"
+  passes "$cleanup"
+  turn_ended 5; lead_is idle
+  soon logged "its lead had another turn meanwhile"; stays
+}
+turn_ended() { jq -c --argjson seq "$1" '.completion_seq = $seq' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"; }
+
 a_working_or_blocked_worker_keeps_it_whatever_the_user_says() {
   lead; merged
   local status
@@ -144,7 +160,7 @@ every_list_of_words_has_it() {
   not_called " create "
 }
 
-for name in a_finished_topic_goes_once_its_leads_turn_is_over it_stays_if_the_lead_goes_on_or_something_opens_meanwhile \
+for name in a_finished_topic_goes_once_its_leads_turn_is_over it_stays_if_the_lead_goes_on_or_something_opens_meanwhile a_turn_during_the_last_check_keeps_it \
   a_working_or_blocked_worker_keeps_it_whatever_the_user_says one_that_others_build_on_stays an_unfinished_one_says_what_would_be_lost \
   it_is_dropped_only_as_the_user_saw_it a_lead_cleans_up_only_its_own the_coordinator_gets_the_list_or_the_one_it_names \
   anywhere_else_it_says_what_to_do without_github_nothing_goes every_list_of_words_has_it; do check "$name"; done
