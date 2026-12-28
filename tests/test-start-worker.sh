@@ -36,13 +36,13 @@ a_worker_notifies_nobody_and_asks_only_its_lead() {
 }
 
 a_worker_gets_the_status_line_too() {
-  mkdir -p "$HOME/.config/co-herdr"
-  ln -s "$root/dashboard" "$HOME/.config/co-herdr/dashboard"
+  mkdir -p "$HOME/.config/heel"
+  ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"
   lead
   passes "$start" tests
   local settings; settings=$(sed -n 's/^herdr agent start .* --settings //p' "$FAKE/calls")
   equals "$(jq -c '[.statusLine.command, .preferredNotifChannel, .permissions.deny]' <<<"$settings")" \
-    '["~/.config/co-herdr/dashboard/status-line.sh","notifications_disabled",["AskUserQuestion"]]'
+    '["~/.config/heel/dashboard/status-line.sh","notifications_disabled",["AskUserQuestion"]]'
 }
 
 a_name_like_a_coordinators_is_refused() {

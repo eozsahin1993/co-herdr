@@ -8,8 +8,8 @@ source "$(dirname "$0")/lib.sh"
 # coordinator_workspace: a coordinator in w1 with its panes, below a terminal that an earlier
 # version opened.
 coordinator_workspace() {
-  mkdir -p "$HOME/.config/co-herdr"
-  ln -s "$root/dashboard" "$HOME/.config/co-herdr/dashboard"
+  mkdir -p "$HOME/.config/heel"
+  ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"
   export HERDR_WORKSPACE_ID=w1
   worktree web-coord
   workspace w1 "$path" coordinator
@@ -191,7 +191,7 @@ a_usual_empty_prompt_starts_it_again() {
   done
   # A folder in the home, as bash shows it.
   HOME=${path%/*}; export HOME
-  mkdir -p "$HOME/.claude"; ln -s "$T/home/.config/co-herdr" "$HOME/.claude/co-herdr"
+  mkdir -p "$HOME/.claude"; ln -s "$T/home/.config/heel" "$HOME/.claude/co-herdr"
   now_runs r ""; screen r 'me@box:~/web-coord$ '
   layout; has "started the report again"
 }
@@ -289,11 +289,11 @@ only_in_a_coordinators_workspace() {
 two_at_once_open_nothing_twice() {
   coordinator_workspace
   closed u
-  mkdir -p "$HOME/.config/co-herdr/state/layout-w1.lock"
+  mkdir -p "$HOME/.config/heel/state/layout-w1.lock"
   layout; has "already at work"; unchanged
-  touch -t 202001010000 "$HOME/.config/co-herdr/state/layout-w1.lock"
+  touch -t 202001010000 "$HOME/.config/heel/state/layout-w1.lock"
   layout; has "opened usage"
-  [[ ! -e $HOME/.config/co-herdr/state/layout-w1.lock ]] || fail "it left its lock"
+  [[ ! -e $HOME/.config/heel/state/layout-w1.lock ]] || fail "it left its lock"
 }
 
 one_pane_by_name_leaves_the_others_closed() {

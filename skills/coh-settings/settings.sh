@@ -20,7 +20,7 @@
 # The project is the repo you run it in (by its main checkout's folder name),
 # or the folder itself outside a repo. --project <name> picks one instead.
 #
-# The files, in ~/.config/co-herdr (bin/installed.sh):
+# The files, in ~/.config/heel (bin/installed.sh):
 #   settings.md                      for all projects: settings, and the user's rules
 #   projects/<project>.md            the settings of one project, where it differs
 #   projects/notes/<project>.md      its rules and its "Next up" list
@@ -115,6 +115,7 @@ if [[ -z $project ]]; then
 fi
 # shellcheck source=bin/installed.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/installed.sh"
+data_was_there=$([[ ! -d $data ]] || echo 1)
 shared="$data/settings.md"
 own="$data/projects/$project.md"
 notes="$data/projects/notes/$project.md"
@@ -302,12 +303,13 @@ trap clean_up EXIT
 take_lock() {
   local path="$data/state/settings.lock" tries=0 owner
   [[ -z $lock ]] || return 0
-  # Not there although it was just made: bin/move.sh is moving it.
-  until mkdir -p "$data/state" 2>/dev/null; ln -s "$$" "$path" 2>/dev/null; do
-    [[ -w $data/state || ( ! -e $data/state && -w $data ) || ! -e $data ]] || die "can't write in $data/state, so nothing was changed"
+  # Gone for a moment, bin/move.sh is moving it and leaves a link: made here, it would be a second one.
+  until [[ -z $data_was_there || -d $data ]] && mkdir -p "$data/state" 2>/dev/null && ln -s "$$" "$path" 2>/dev/null; do
+    if [[ -d $data/state && ! -w $data/state ]] || [[ -d $data && ! -w $data && ! -e $data/state ]]; then die "can't write in $data/state, so nothing was changed"; fi
     owner=$(readlink "$path" || true)
     if [[ -n $owner ]] && ! kill -0 "$owner" 2>/dev/null; then rm -f "$path"; fi
-    (( ++tries < 100 )) || die "another session has been changing the settings for 10 seconds, so nothing was changed. If none is: rm $path"
+    (( ++tries < 100 )) || [[ -d $data/state ]] || die "$data/state isn't there and can't be made, so nothing was changed"
+    (( tries < 100 )) || die "another session has been changing the settings for 10 seconds, so nothing was changed. If none is: rm $path"
     sleep 0.1
   done
   lock=$path

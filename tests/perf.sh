@@ -99,8 +99,8 @@ measure() {
   if [[ $animations == on ]]; then end+=" on"; kind+=$end; fi
   local hour status=0 pids=() log
   setup
-  mkdir -p "$T/bin" "$HOME/.config/co-herdr"
-  ln -s "$code/dashboard" "$HOME/.config/co-herdr/dashboard"
+  mkdir -p "$T/bin" "$HOME/.config/heel"
+  ln -s "$code/dashboard" "$HOME/.config/heel/dashboard"
   shim git "$(command -v git)"; shim herdr "$root/tests/fakes/herdr"; shim gh "$root/tests/fakes/gh"
   # Noon there, whatever the hour is here: tokens are counted by day.
   hour=$(/bin/date -u +%H); hour=$((10#$hour))

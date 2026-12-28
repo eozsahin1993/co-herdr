@@ -25,8 +25,8 @@ an_empty_home_is_reported_and_left_empty() {
   dry_run
   has "would link $HOME/.local/bin/coh -> $root/bin/coh"
   lacks "bin/coordinator"
-  has "would link $HOME/.config/co-herdr/coordinator.md -> $root/roles/coordinator.md"
-  has "would link $HOME/.config/co-herdr/dashboard -> $root/dashboard"
+  has "would link $HOME/.config/heel/coordinator.md -> $root/roles/coordinator.md"
+  has "would link $HOME/.config/heel/dashboard -> $root/dashboard"
   local skill
   for skill in "$root"/skills/*/; do
     skill=$(basename "$skill")
@@ -45,7 +45,7 @@ files_in_the_way_are_reported_and_left_alone() {
   dry_run
   has "would keep $HOME/.local/bin/coh as $HOME/.local/bin/coh.before-co-herdr"
   has "would keep $HOME/.claude/skills/coh-watch as"
-  has "would move $HOME/.claude/coordinator/projects/app.md to $HOME/.config/co-herdr/projects/app.md"
+  has "would move $HOME/.claude/coordinator/projects/app.md to $HOME/.config/heel/projects/app.md"
   has "ok       $HOME/.claude/skills/herdr/SKILL.md"
 }
 
@@ -217,7 +217,7 @@ an_install_of_herdr_coord_is_upgraded() {
   for name in herdr-coord co-herdr; do
     clone="$T/$name"; copy "$clone"; release "$clone"; herdr_coord_installed "$clone"
     dry_run
-    has "would move $HOME/.claude/herdr-coord to $HOME/.config/co-herdr"
+    has "would move $HOME/.claude/herdr-coord to $HOME/.config/heel"
     passes "$clone/install.sh"
     # The new names.
     equals "$(readlink "$HOME/.local/bin/coh")" "$clone/bin/coh"
@@ -277,7 +277,7 @@ between_the_pull_and_the_install_the_old_folder_counts() {
   grep -q 9999999999 "$old/state/limits.json" || fail "the limits went elsewhere"
   passes "$HOME/.local/bin/coordinator" usage --once
   has "5%"
-  [[ ! -e $HOME/.claude/co-herdr && ! -e $HOME/.config/co-herdr ]] || fail "it started a second folder"
+  [[ ! -e $HOME/.claude/co-herdr && ! -e $HOME/.config/heel ]] || fail "it started a second folder"
 }
 has_line() { grep -qxF -- "$2" "$1" || fail "$1 lacks: $2"; }
 
@@ -286,8 +286,8 @@ two_folders_with_settings_become_one() {
   mkdir -p "$HOME/.claude/co-herdr/projects"; echo "- Merge: you" >"$HOME/.claude/co-herdr/projects/app.md"
   passes "$root/install.sh"
   has "note     both had projects/app.md"
-  has_line "$HOME/.config/co-herdr/projects/app.md" "- Merge: you"
-  has_line "$HOME/.config/co-herdr/backup/from-herdr-coord/projects/app.md" "- Merge: me"
+  has_line "$HOME/.config/heel/projects/app.md" "- Merge: you"
+  has_line "$HOME/.claude/herdr-coord.before-co-herdr/projects/app.md" "- Merge: me"
 }
 
 older_settings_files_are_tidied_up_once() {
@@ -299,7 +299,7 @@ older_settings_files_are_tidied_up_once() {
   dry_run
   has "would tidy up $data/projects/app.md"
   passes "$root/install.sh"
-  data="$HOME/.config/co-herdr"
+  data="$HOME/.config/heel"
   has "tidied up $data/projects/app.md"; has "tidied up $data/projects/my web.site.md"
   settings_are_there "$HOME/.claude/skills/coh-settings/settings.sh"
   has_line "$data/projects/notes/app.md" "- Dark mode?"
@@ -319,7 +319,7 @@ leads_keep_the_worker_model_after_an_update() {
   dry_run
   has "would set Lead model in $data/settings.md"
   passes "$root/install.sh"
-  data="$HOME/.config/co-herdr"
+  data="$HOME/.config/heel"
   has "$data/settings.md has a line for leads too: - Lead model: opus"
   has_line "$data/settings.md" "- Lead model: opus"; has_line "$data/settings.md" "- Worker model: opus"
   passes "$root/install.sh"

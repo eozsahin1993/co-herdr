@@ -7,21 +7,23 @@
 #   settings_sh   the coh-settings skill's script, the only one that reads and writes settings
 # and for bin/move.sh, which brings the files there: new_data, new_state, old_data and older_data.
 #
-# The folder is ~/.config/co-herdr, or in $XDG_CONFIG_HOME, as herdr's own. Until January 2027 it was
+# The folder is ~/.config/heel, or in $XDG_CONFIG_HOME, as herdr's own. Heel is the name that co-herdr gets next. Until January 2027 it was
 # ~/.claude/co-herdr, and until December 2026 ~/.claude/herdr-coord. Those are links to it now, and the
 # link counts, whatever XDG_CONFIG_HOME says: not every program that runs this has the same one.
 # A `git pull` brings these scripts at once, but only install.sh moves the folder. In between this
 # points to where it still is, and nothing starts a second one.
-old_data="$HOME/.claude/co-herdr" older_data="$HOME/.claude/herdr-coord"
+old_data="${HOME%/}/.claude/co-herdr" older_data="${HOME%/}/.claude/herdr-coord"
 # An empty or a relative one doesn't count: it would be another folder wherever this runs.
-new_data="$HOME/.config/co-herdr" new_state="$HOME/.local/state/co-herdr"
-[[ ${XDG_CONFIG_HOME:-} != /* ]] || new_data="${XDG_CONFIG_HOME%/}/co-herdr"
-[[ ${XDG_STATE_HOME:-} != /* ]] || new_state="${XDG_STATE_HOME%/}/co-herdr"
+new_data="${HOME%/}/.config/heel" new_state="${HOME%/}/.local/state/heel"
+[[ ${XDG_CONFIG_HOME:-} != /* ]] || new_data="${XDG_CONFIG_HOME%/}/heel"
+[[ ${XDG_STATE_HOME:-} != /* ]] || new_state="${XDG_STATE_HOME%/}/heel"
 
 data=$new_data
-if [[ -L $old_data && -d $old_data ]]; then
+if [[ -L $old_data ]]; then
   data=$(readlink "$old_data")
-  [[ $data == /* ]] || data=$old_data
+  # A link of the user's to a folder that isn't there now, such as on another disk: nothing may be made in its place, and
+  # through that link nothing can be.
+  if [[ $data != /* || ( ! -d $old_data && $data != "$new_data" ) ]]; then data=$old_data; fi
 # The role's link is there once install.sh is done: a folder without it isn't in use yet.
 elif [[ ! -L $new_data/coordinator.md ]]; then
   if [[ -d $old_data ]]; then data=$old_data
@@ -42,6 +44,12 @@ keep_in() {
   return 1
 }
 keep_in "$data" || exit 1
+# People clear such folders, and mkdir -p doesn't make one that a link leads to.
+if [[ -L $data/state && ! -e $data/state ]]; then
+  state_place=$(readlink "$data/state")
+  if [[ $state_place == /* ]] && keep_in "$state_place"; then mkdir -p "$state_place" 2>/dev/null || true; fi
+  unset state_place
+fi
 settings_sh="$HOME/.claude/skills/coh-settings/settings.sh"
 [[ -x $settings_sh ]] || settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../skills/coh-settings/settings.sh"
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then printf '%s\n' "$data"; fi

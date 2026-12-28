@@ -53,7 +53,7 @@ leaves_to_the_coordinator_what_only_it_knows() {
 
 a_shared_line_never_lets_the_coordinator_merge() {
   ready; "$root/skills/coh-settings/settings.sh" remove Merge >/dev/null
-  printf -- '- Merge: me\n' >"$HOME/.config/co-herdr/settings.md"
+  printf -- '- Merge: me\n' >"$HOME/.config/heel/settings.md"
   passes "$may_merge" feat/x "$head"
   has "if   the user told you to merge this one"
 }

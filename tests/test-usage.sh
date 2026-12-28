@@ -10,8 +10,8 @@ usage() { COLUMNS=$1 LINES=$2 passes "$pane" usage --once ${3:+"$3"}; }
 
 # limits <minutes since> <rate_limits>
 limits() {
-  mkdir -p "$HOME/.config/co-herdr/state"
-  jq -nc --argjson ago "$1" --argjson limits "$2" '{at: (now - $ago * 60), rate_limits: $limits}' >"$HOME/.config/co-herdr/state/limits.json"
+  mkdir -p "$HOME/.config/heel/state"
+  jq -nc --argjson ago "$1" --argjson limits "$2" '{at: (now - $ago * 60), rate_limits: $limits}' >"$HOME/.config/heel/state/limits.json"
 }
 in_minutes() { echo $(( $(/bin/date +%s) + $1 * 60 + 30 )); }
 
@@ -164,7 +164,7 @@ herdrs_bar_has_the_limits_instead() {
   usage 113 22; has "Claude limits"
   echo 'tab_bar_right = [{ type = "command", command = "~/.local/bin/coh bar" }]' >"$config"
   usage 113 22; lacks "Claude limits"; lacks "37%"; has "tokens today"
-  rm "$HOME/.config/co-herdr/state/limits.json"
+  rm "$HOME/.config/heel/state/limits.json"
   usage 113 22; has "An API key has no plan limits"   # an empty bar can't say why
   passes "$program" bar
   equals "$out" ""
@@ -233,7 +233,7 @@ the_chat_gets_the_same_as_a_list() {
   passes "$pane" usage --chat
   in_order "**Claude limits** · updated 4m ago" "- 5 hours: 42%, resets in 2h 10m" "- week: not reported by Claude Code" \
     "**Tokens today**" "- x: 1.5M"
-  rm "$HOME/.config/co-herdr/state/limits.json"
+  rm "$HOME/.config/heel/state/limits.json"
   passes "$pane" usage --chat
   in_order "no numbers yet" "An API key has no plan limits"
   lacks "%"

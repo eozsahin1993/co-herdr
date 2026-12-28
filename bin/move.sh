@@ -4,18 +4,18 @@
 #
 #   move.sh [--dry-run]
 #
-#   ~/.claude/co-herdr     -> ~/.config/co-herdr          what the user may read, edit and keep in a repo
+#   ~/.claude/co-herdr     -> ~/.config/heel          what the user may read, edit and keep in a repo
 #   ~/.claude/herdr-coord  -> the same                    its name until December 2026
-#   its state/             -> ~/.local/state/co-herdr     locks, logs and numbers of this machine alone:
+#   its state/             -> ~/.local/state/heel     locks, logs and numbers of this machine alone:
 #                                                         no use in a repo or on another machine
 #
 # The old places stay as links, so all that goes by them works on: sessions that run, their status lines
 # and hooks, an older co-herdr, and a script of the user's that links files of their own there.
 #
 # Nothing here deletes a file of the user's. A folder is renamed, in one step, so that whoever has a
-# file open in it keeps it. Where that can't be, as the new folder is there already, what it lacks is copied
-# into it, and the old one is kept in backup/. A link stays a link, and what it leads to isn't touched.
-# Stopped halfway, the next run goes on from there.
+# file open in it keeps it. Where that can't be, as the new folder is there already or on another disk, what it
+# lacks is copied into it, and the old one is kept beside its place, as <name>.before-co-herdr. A link stays a
+# link, and what it leads to isn't touched. Stopped halfway, the next run goes on from there.
 #
 # All that renames or removes goes through rename, replace, remove, remove_empty and swap below. They check each
 # path right before, and none of them removes a folder with something in it.
@@ -23,25 +23,28 @@ set -euo pipefail
 [[ ${HOME:-} == /?* ]] || { echo "move.sh: HOME is no full path, so nothing was moved" >&2; exit 1; }
 # shellcheck source=bin/installed.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/installed.sh"
+unset CDPATH
 
 dry=false
 case $#:${1:-} in 0:) ;; 1:--dry-run) dry=true ;; *) echo "usage: move.sh [--dry-run]" >&2; exit 2 ;; esac
-stay() { echo "note     $*, so your settings stay where they are for now, and work all the same" >&2; exit 1; }
+said=false
+stay() { said=true; echo "note     $*, so your settings stay where they are for now, and work all the same" >&2; exit 1; }
 there() { [[ -e $1 || -L $1 ]]; }
 is_folder() { [[ -d $1 && ! -L $1 ]]; }
 
 # --- Renaming and removing ---
 
 # ours <path>: ends it all unless that is a full path of co-herdr's: one of its places, something in one, or
-# the lock or the probe beside one.
+# what this makes beside one.
 ours() {
   local place
-  if [[ $1 == /?* && $1/ != */../* && $1/ != */./* && $1 != *//* ]]; then
+  if [[ $1 == /?* && $1/ != */../* && $1/ != */./* ]]; then
     for place in "$old_data" "$older_data" "$new_data" "$new_state"; do
       [[ $place == /?*/?* ]] || continue
-      case $1 in "$place"|"$place"/?*|"$place.moving"|"$place.probe") return 0 ;; esac
+      case $1 in "$place"|"$place"/?*|"$place.moving"|"$place.probe"|"$place.copied"|"$place.before-co-herdr"*) return 0 ;; esac
     done
   fi
+  said=true
   echo "move.sh: \"$1\" isn't co-herdr's, so it was left alone. Please report this" >&2
   exit 1
 }
@@ -61,13 +64,15 @@ replace() {
   rename "$1" "$2"
 }
 # swap <folder> <to> <link>: renames it, and leaves a link to <link> in its place. With perl in one go, as
-# whoever looks there in between finds nothing.
+# whoever looks there in between finds nothing. Fails if it can't be renamed, as when it's a disk of its own.
 swap() {
   ours "$1"; ours "$2"
   if there "$2"; then stay "$2 is there already"; fi
-  # shellcheck disable=SC2016  # perl's
-  if perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1; symlink($ARGV[2], $ARGV[0]); exit 0' "$@" 2>/dev/null; then return; fi
-  rename "$1" "$2"
+  if perl -e 1 2>/dev/null; then
+    # shellcheck disable=SC2016  # perl's
+    perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1; symlink($ARGV[2], $ARGV[0]); exit 0' "$@" 2>/dev/null; return
+  fi
+  rename "$1" "$2" || return 1
   there "$1" || ln -s "$3" "$1" 2>/dev/null || true
 }
 
@@ -76,20 +81,29 @@ swap() {
 # One at a time. The lock names its process, so one that was killed doesn't count.
 lock="$old_data.moving" locked=false places=()
 finish() {
+  local status=$? at
   # Wherever the folders with the settings' lock are by now.
   for at in ${places[@]+"${places[@]}"}; do
     [[ $(readlink "$at/settings.lock" 2>/dev/null) != "$$" ]] || remove "$at/settings.lock"
   done
   ! $locked || remove "$lock"
+  # Such as a full disk, of which cp or mkdir has said so.
+  if (( status != 0 )) && ! $said; then echo "note     your settings couldn't be moved completely: see above. They work all the same, and the next install goes on from there" >&2; fi
 }
 trap finish EXIT
 trap 'exit 1' INT TERM HUP
 # take <lock> <seconds>: fails if another live process keeps it for that long.
 take() {
-  local owner tries=0
-  until ln -s "$$" "$1" 2>/dev/null; do
+  local owner tries=0 took_over=false
+  while :; do
+    if ln -s "$$" "$1" 2>/dev/null; then
+      $took_over || return 0
+      # Another one may have seen the dead owner too, and take this for its lock.
+      sleep 0.2
+      if [[ $(readlink "$1" 2>/dev/null) == "$$" ]]; then return 0; fi
+    fi
     owner=$(readlink "$1" 2>/dev/null || true)
-    if [[ -n $owner ]] && ! kill -0 "$owner" 2>/dev/null; then remove "$1"; fi
+    if [[ -n $owner ]] && ! kill -0 "$owner" 2>/dev/null; then remove "$1"; took_over=true; continue; fi
     (( ++tries < $2 * 10 )) || return 1
     sleep 0.1
   done
@@ -105,9 +119,21 @@ hold() {
 
 # --- Copying ---
 
+# target <link> [<its place>]: the full path it leads to, there or not. With <its place>, from there.
+target() {
+  local to at dir
+  to=$(readlink "$1") at=$(dirname "${2:-$1}")
+  if [[ $to == /* ]]; then echo "$to"; return; fi
+  if dir=$(cd -P "$at/$(dirname "$to")" 2>/dev/null && pwd); then echo "${dir%/}/$(basename "$to")"; return; fi
+  dir=$(cd -P "$at" && pwd)
+  while :; do
+    case $to in ../*) dir=$(dirname "$dir") to=${to#../} ;; ./*) to=${to#./} ;; *) break ;; esac
+  done
+  echo "${dir%/}/$to"
+}
 # same <a> <b>: whether nothing is lost without <a>: a link to what <b> is or leads to, or the same content.
 same() {
-  if [[ -L $1 ]]; then [[ $1 -ef $2 || $(readlink "$1") == "$(readlink "$2" 2>/dev/null)" ]]
+  if [[ -L $1 ]]; then [[ $1 -ef $2 || ( -L $2 && $(target "$1") == "$(target "$2")" ) ]]
   else [[ -f $1 && -f $2 ]] && cmp -s "$1" "$2"; fi
 }
 # copy <file or link> <to>: all at once, in place of the one there. A link as a link.
@@ -119,10 +145,13 @@ copy() {
   else return 0; fi  # no file, such as a socket
   replace "$half" "$2"
 }
+# half_done <name>: of a copy here that was stopped, or of a settings.sh. Nothing else, as it can be a project's name.
+half_done() { [[ $1 =~ \.new-(moved|copy|[0-9]+(\.old)?)$ ]]; }
 # add <from> <to>: copies what <to> lacks of a folder. A file that is in both and differs is the new place's, and is
-# named in $differ, or with $over it's copied too. All but $role, and nothing half done of a settings.sh.
+# named in $differ. But not if it's from a run that was stopped, by the list in $copied, and the old place was in use
+# since, by $in_use: then it's copied again. With $over, all are. $role is left out.
 add() {
-  local item name mode
+  local item name to mode
   if [[ ! -d $2 ]]; then
     ours "$2"
     mkdir -p "$2"
@@ -130,57 +159,76 @@ add() {
     chmod "u=rwx,g=$(tr -cd rwx <<<"${mode:4:3}"),o=$(tr -cd rwx <<<"${mode:7:3}")" "$2"
   fi
   for item in "$1"/* "$1"/.[!.]*; do
-    name=${item##*/}
-    if ! there "$item" || [[ $item == "$role" || $name == settings.lock || $name == *.new-* ]]; then continue; fi
+    name=${item##*/} to="$2/${item##*/}"
+    if ! there "$item" || [[ $item == "$role" || $name == settings.lock ]] || half_done "$name"; then continue; fi
     # An empty folder is no reason to leave out a link of the user's.
-    if [[ -L $item ]] && is_folder "$2/$name"; then remove_empty "$2/$name" || true; fi
-    if is_folder "$item" && { is_folder "$2/$name" || ! there "$2/$name"; }; then add "$item" "$2/$name"
-    elif ! there "$2/$name"; then copy "$item" "$2/$name"
-    elif same "$item" "$2/$name"; then continue
-    elif $over && ! is_folder "$item" && ! is_folder "$2/$name"; then copy "$item" "$2/$name"
+    if [[ -L $item ]] && is_folder "$to"; then remove_empty "$to" || true; fi
+    # Its state/ is a link to where it belongs, once that is moved.
+    if is_folder "$item" && { is_folder "$to" || ! there "$to" || [[ $to == "$new_data/state" && -d $to ]]; }; then add "$item" "$to"
+    elif ! there "$to"; then
+      [[ -z $copied ]] || printf '%s\n' "$to" >>"$copied"
+      copy "$item" "$to"
+    elif same "$item" "$to"; then continue
+    elif ! is_folder "$item" && ! is_folder "$to" && { $over || { ! $in_use && grep -qxF -- "$to" "$copied" 2>/dev/null; }; }; then copy "$item" "$to"
     else differ+=("$item"); fi
   done
 }
-# whole_links <folder> <original>: makes the relative links in that folder absolute, to where they lead from the
-# original, which can be the same folder.
+# whole_links <folder> <original>: makes the relative links in that folder that lead out of it absolute, to where they
+# lead from the original, which can be the same folder.
 whole_links() {
-  local item to at
+  local item to at base
+  base=$(cd -P "$2" && pwd)
   # Of a run that was stopped: the old link may be gone already.
   while IFS= read -r item; do
     if there "${item%.new-moved}"; then remove "$item"; else rename "$item" "${item%.new-moved}"; fi
   done < <(find "$1" -type l -name '*.new-moved')
   while IFS= read -r item; do
-    to=$(readlink "$item") at="$2${item#"$1"}"
-    [[ $to != /* && -e $at ]] || continue
-    to="$(cd -P "$(dirname "$at")/$(dirname "$to")" && pwd)/$(basename "$to")"
+    [[ $(readlink "$item") != /* ]] || continue
+    at="$2${item#"$1"}"
+    to=$(target "$item" "$at")
+    # One that ended up inside projects/, as is_inside says, was meant from one level up.
+    if [[ ! -e $to && $item == */projects/projects ]]; then to=$(target "$item" "${at%/projects}"); fi
+    case $to in "$base"/*) continue ;; esac
     ln -s "$to" "$item.new-moved"
     replace "$item.new-moved" "$item"
-  done < <(find "$1" -type l ! -name '*.new-*' ! -name settings.lock)
+  done < <(find "$1" -type l ! -name settings.lock)
 }
-# as_deep <old> <new>: whether a relative link leads to the same from both.
-as_deep() { [[ $(cd -P "$1/../.." && pwd) == "$(cd -P "$(dirname "$2")/.." && pwd)" ]]; }
 
 # --- Moving ---
 
+# disk <folder>
+disk() { df -P "$1" 2>/dev/null | awk 'NR == 2 { print $1 }'; }
 # renames <old> <new>: whether the one can be renamed to the other, and not only copied.
 renames() {
   local ok=1
+  [[ $(disk "$1") == "$(disk "$(dirname "$1")")" ]] || return 1
   remove "$1.probe"; remove "$2.probe"  # of a run that was stopped
   : >"$1.probe"
   if ln "$1.probe" "$2.probe" 2>/dev/null; then ok=0; fi
   remove "$2.probe"; remove "$1.probe"
   return $ok
 }
-# keep <folder> <new place>: puts it in backup/ there, under a name that is free, and leaves a link to the new place.
+# keep <folder> <link>: gives it a name that is free, beside its place, so that it's never copied to another disk.
+# Leaves a link to <link>.
 keep() {
-  local n=1 to="$2/backup/from-${1##*/}"
-  mkdir -p "$2/backup"
-  kept=$to
-  while there "$kept"; do n=$((n + 1)); kept="$to.$n"; done
-  swap "$1" "$kept" "$2"
+  local n=1
+  kept="$1.before-co-herdr"
+  while there "$kept"; do n=$((n + 1)); kept="$1.before-co-herdr.$n"; done
+  [[ -z $copied ]] || printf 'kept: %s\n' "$kept" >>"$copied"
+  swap "$1" "$kept" "$2" || stay "$1 couldn't be renamed"
   # Whoever has the lock finds the new one from now on.
   remove "$kept/settings.lock"
   if [[ -d $kept/state ]]; then remove "$kept/state/settings.lock"; fi
+}
+# late <new>: after a folder was kept, copies what came in after it was copied. Nobody finds the way there any more, so
+# this is all. Also for a run that was stopped right before.
+late() {
+  local kept role="" over=false in_use=true differ=() copied="$1.copied"
+  [[ -f $copied ]] || return 0
+  kept=$(sed -n 's/^kept: //p' "$copied" | tail -n 1)
+  [[ -n $kept && -d $kept ]] || return 0
+  add "$kept" "$1"
+  remove "$copied"
 }
 # only_our_lock <folder>: whether nothing else is in it, not even in a state/ that hold made for it.
 only_our_lock() {
@@ -189,14 +237,13 @@ only_our_lock() {
 # settle <old> <new>: the folder <old> at <new>, and a link to that in its place. Whoever writes at the old
 # place right in between makes a new folder there: then it goes round again.
 settle() {
-  local old=$1 new=$2 item differ kept role="" over=false tries=0 count
+  local old=$1 new=$2 item differ kept role="" over=false in_use=false copied="$2.copied" tries=0
   mkdir -p "$(dirname "$new")" 2>/dev/null || stay "can't write in $(dirname "$new")"
   [[ -w $(dirname "$new") && -w $(dirname "$old") ]] || stay "can't write in $(dirname "$new") or $(dirname "$old")"
   while :; do
     if [[ -L $old ]] && ! there "$new"; then
       # The whole folder is a link to one of the user's: that link moves.
-      item=$(readlink "$old")
-      [[ $item == /* ]] || item=$(cd -P "$old" && pwd)
+      item=$(target "$old")
       ln -s "$item" "$new"
       remove "$old"
       echo "moved    $old to $new, a link to $item as before"
@@ -205,14 +252,18 @@ settle() {
       item="$old/${new##*/}"
       if [[ -L $item && $item -ef $new ]]; then remove "$item"; fi
       if is_folder "$new"; then remove_empty "$new" || true; fi
-      as_deep "$old" "$new" || whole_links "$old" "$old"
-      if ! there "$new" && renames "$old" "$new"; then
-        places+=("$new" "$new/state")
-        swap "$old" "$new" "$new"
+      whole_links "$old" "$old"
+      places+=("$new" "$new/state")
+      if ! there "$new" && renames "$old" "$new" && swap "$old" "$new" "$new"; then
         echo "moved    $old to $new"
       else
         differ=()
-        if [[ ${old##*/} == state ]]; then hold "$old"; else hold "$old/state"; role="$old/coordinator.md"; fi
+        if [[ ${old##*/} == state ]]; then hold "$old"
+        else
+          hold "$old/state"
+          role="$old/coordinator.md"
+          if [[ -L $new/coordinator.md ]]; then in_use=true; fi
+        fi
         add "$old" "$new"
         # The role's link comes last: with it, the new place is in use.
         if [[ -n $role ]] && there "$role" && ! there "$new/coordinator.md"; then copy "$role" "$new/coordinator.md"; fi
@@ -221,14 +272,12 @@ settle() {
           if [[ -L $item ]] && same "$item" "$new/${item##*/}"; then remove "$item"; fi
         done
         if only_our_lock "$old"; then remove "$old/state/settings.lock"; remove_empty "$old/state" || true; fi
-        if ! remove_empty "$old"; then
-          count=${#differ[@]}
+        if remove_empty "$old"; then remove "$copied"
+        else
           keep "$old" "$new"
-          # And what came in after its folder was copied. Nobody finds the way there any more.
-          role=""
-          add "$kept" "$new"
-          echo "moved    what $new lacked from $old, which is in $kept now"
-          for item in ${differ[@]+"${differ[@]:0:$count}"}; do echo "note     both had ${item#"$old"/}, and differed: the one in $new counts, the other is in $kept"; done
+          late "$new"
+          echo "moved    what $new lacked from $old, which is $kept now"
+          for item in ${differ[@]+"${differ[@]}"}; do echo "note     both had ${item#"$old"/}, and differed: the one in $new counts, the other is in $kept"; done
         fi
       fi
     fi
@@ -239,45 +288,78 @@ settle() {
 }
 
 # A script of the user's that links their folder at projects/ makes the link inside, if projects/ is there already.
-is_inside() { inner="$new_data/projects/projects"; is_folder "$new_data/projects" && [[ -L $inner && -d $inner ]]; }
+# inside <link>: where it leads, in $inner. A relative one can be meant from one level up.
+inside() {
+  inner=$(target "$1" "$new_data/projects/projects")
+  [[ -d $inner ]] || inner=$(target "$1" "$new_data/projects")
+}
+# is_inside: whether there is one, to a folder.
+is_inside() {
+  is_folder "$new_data/projects" && [[ -L $new_data/projects/projects ]] || return 1
+  inside "$new_data/projects/projects"
+  [[ -d $inner && ! $inner -ef $new_data/projects ]]
+}
 # take_out: puts that link in the place of projects/, unless there are settings in it that the user's folder hasn't got.
 take_out() {
-  local item kept to n=1
+  local item kept copied=""
   while IFS= read -r item; do
     if same "$item" "$inner/${item#"$new_data/projects/"}"; then continue; fi
-    echo "note     $new_data/projects has settings of its own, such as ${item##*/}, so your link to $(readlink "$inner") is inside it and doesn't count. Move them there, and run this again"
+    echo "note     $new_data/projects has settings of its own, such as ${item##*/}, so your link to $inner is inside it and doesn't count. Move them there, and run this again"
     return
-  done < <(find "$new_data/projects" ! -type d ! -path "$inner")
-  to=$(readlink "$inner") kept="$new_data/backup/from-projects"
-  mkdir -p "$new_data/backup"
-  while there "$kept"; do n=$((n + 1)); kept="$new_data/backup/from-projects.$n"; done
-  swap "$new_data/projects" "$kept" "$to"
+  done < <(find "$new_data/projects" ! -type d ! -path "$new_data/projects/projects")
+  keep "$new_data/projects" "$inner"
   remove "$kept/projects"
   remove_empty "$kept" || true
-  echo "moved    your link to $to out of projects/, into its place"
+  echo "moved    your link to $inner out of projects/, into its place"
 }
+# is_out: whether a run was stopped in there. put_back goes on: without perl, the link may have no place yet.
+out="$new_data/projects.before-co-herdr"
+is_out() { is_folder "$out" && [[ -L $out/projects || -z $(ls -A "$out") ]]; }
+put_back() {
+  if [[ -L $out/projects ]]; then
+    inside "$out/projects"
+    there "$new_data/projects" || ln -s "$inner" "$new_data/projects"
+    remove "$out/projects"
+  fi
+  remove_empty "$out" || true
+}
+
+# A link of the user's to a folder that isn't there now, such as on a disk that isn't connected: nothing takes its place.
+for place in "$old_data" "$new_data"; do
+  if [[ -L $place && ! -e $place && ( $place == "$new_data" || $(readlink "$place") != "$new_data" ) ]]; then
+    said=true
+    echo "missing  $place is a link to $(readlink "$place"), and that isn't there. Bring it back, or remove the link to start without it, and run install.sh again" >&2
+    exit 1
+  fi
+done
 
 # What there is to do: a real folder at an old place, or a link there that isn't ours.
 from="" todo=()
 for place in "$old_data" "$older_data"; do
-  if is_folder "$place"; then todo+=("$place"); [[ -n $from ]] || from=$place; fi
+  # Unless the new place is a link of the user's to this one.
+  if is_folder "$place" && [[ ! $place -ef $new_data ]]; then todo+=("$place"); [[ -n $from ]] || from=$place; fi
 done
 if [[ -L $old_data && -d $old_data && ! $old_data -ef $new_data ]]; then
   # Moved before, with another XDG_CONFIG_HOME: it stays there. Any other link is the user's own folder.
-  if [[ $(readlink "$old_data") == /?*/co-herdr && -L $old_data/coordinator.md && -L $old_data/state ]]; then new_data=$(readlink "$old_data")
+  if [[ $(readlink "$old_data") == /?*/"${new_data##*/}" && -L $old_data/coordinator.md && -L $old_data/state ]]; then new_data=$(readlink "$old_data") out="$new_data/projects.before-co-herdr"
   elif ! there "$new_data"; then todo+=("$old_data")
   else
     echo "note     $old_data is a link to $(readlink "$old_data"), and that is what counts, not $new_data: remove one of the two" >&2
     exit 0
   fi
-fi
-splits() { is_folder "$new_data" && ! [[ -L $new_data/state && -d $new_data/state ]]; }
-if [[ ${#todo[@]} -eq 0 && -L $old_data && $old_data -ef $new_data ]] && ! splits && ! is_inside; then exit 0; fi
+elif [[ -L $older_data && -d $older_data ]] && ! there "$old_data" && ! there "$new_data"; then todo+=("$older_data"); fi
+# splits: whether its state/ is still to be moved. Not into the folder itself, by an XDG_STATE_HOME of ~/.config.
+splits() {
+  is_folder "$new_data" && [[ $new_state/ != "$new_data"/* ]] && ! [[ -L $new_data/state && -d $new_data/state ]]
+}
+is_late() { [[ -e $new_data.copied || -e $new_state.copied ]]; }
+linked() { [[ -e $old_data && $old_data -ef $new_data ]]; }
+if [[ ${#todo[@]} -eq 0 ]] && linked && ! splits && ! is_inside && ! is_out && ! is_late; then exit 0; fi
 if $dry; then
   for place in ${todo[@]+"${todo[@]}"}; do echo "would move $place to $new_data, and leave a link to it there"; done
-  if [[ ${#todo[@]} -eq 0 && ! -L $old_data ]]; then echo "would link $old_data -> $new_data, for what still goes by its old place"; fi
+  if [[ ${#todo[@]} -eq 0 ]] && ! linked; then echo "would link $old_data -> $new_data, for what still goes by its old place"; fi
   if is_inside; then echo "would look whether your link in $new_data/projects can take its place"; fi
-  if is_folder "$new_data/state" || is_folder "${from:-/nowhere}/state"; then echo "would move its state/ to $new_state, and leave a link to it there"; fi
+  if [[ $new_state/ != "$new_data"/* ]] && { is_folder "$new_data/state" || is_folder "${from:-/nowhere}/state"; }; then echo "would move its state/ to $new_state, and leave a link to it there"; fi
   exit 0
 fi
 
@@ -290,7 +372,7 @@ for place in "$old_data/state" "$older_data/state" "$new_data/state"; do [[ ! -d
 places+=("$new_state")
 # A copy first, once: of the settings as they were, links as links.
 if [[ -n $from && ! -e $from/backup/before-move ]] && ! there "$new_data"; then
-  half="$from/backup/before-move.new-copy" over=true role="" differ=()
+  half="$from/backup/before-move.new-copy" over=true in_use=false copied="" role="" differ=()
   mkdir -p "$half" || stay "can't write in $from"
   for item in settings.md projects; do
     if is_folder "$from/$item"; then add "$from/$item" "$half/$item"
@@ -299,16 +381,24 @@ if [[ -n $from && ! -e $from/backup/before-move ]] && ! there "$new_data"; then
   whole_links "$half" "$from"
   rename "$half" "$from/backup/before-move"
 fi
-for place in "$old_data" "$older_data"; do
+late "$new_data"
+# The one with the settings first: until they are there, nothing may lead to the new place.
+for place in ${todo[@]+"${todo[@]}"} "$old_data" "$older_data"; do
   if [[ $place == "$older_data" ]] && ! there "$place"; then continue; fi
-  if [[ -L $place && ! -e $place ]]; then remove "$place"; fi  # a link of ours that leads nowhere
+  if [[ -L $place && ! -e $place ]]; then  # a link of ours, unless it's an old one of the user's
+    [[ $(readlink "$place") == "$new_data" || $(readlink "$place") == "$old_data" ]] || continue
+    remove "$place"
+  fi
   # On a new machine there is nothing yet. The link is there all the same: a script of the user's may come later.
   there "$place" || mkdir -p "$new_data"
+  if [[ ! -L $place && $place -ef $new_data ]]; then continue; fi
   settle "$place" "$new_data"
 done
+if [[ -L $new_data/state && -d $new_data/state ]]; then late "$new_state"; fi
 if splits; then
   if [[ -L $new_data/state ]]; then remove "$new_data/state"; fi  # to where it was on another machine
   is_folder "$new_data/state" || mkdir -p "$new_state"
   settle "$new_data/state" "$new_state"
 fi
+if is_out; then put_back; fi
 if is_inside; then take_out; fi

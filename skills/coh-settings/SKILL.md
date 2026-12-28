@@ -7,7 +7,7 @@ user-invocable: false
 # Coordinator settings
 
 Settings and rules for all of the user's projects are in one file,
-`~/.config/co-herdr/settings.md`. A project only has a setting of its own where it differs,
+`~/.config/heel/settings.md`. A project only has a setting of its own where it differs,
 in `projects/<project>.md` there. Its own rules and its "Next up" list are in
 `projects/notes/<project>.md`. For each setting, the project's own value counts, else the shared one, else
 the default. Only `Merge` never comes from the shared file: each project says for itself who merges.

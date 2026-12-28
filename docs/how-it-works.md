@@ -190,8 +190,8 @@ docs/                    these pages, and what makes the README's recording and 
 - `~/.local/bin/coh`: the command;
 - `~/.claude/skills/`: the skills;
 - `~/.claude/themes/`: the colors for [your messages](settings.md#your-messages-in-color);
-- `~/.config/co-herdr/`: the role, the dashboard, your settings in `settings.md` and, where a project differs, in
-  `projects/`, and older files as they were in `backup/`. Its `state/` is a link to `~/.local/state/co-herdr/`, where the
+- `~/.config/heel/`: the role, the dashboard, your settings in `settings.md` and, where a project differs, in
+  `projects/`, and older files as they were in `backup/`. Its `state/` is a link to `~/.local/state/heel/`, where the
   scripts remember things: locks, logs and numbers of this machine alone, which don't belong in a repo of yours.
 
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME` count, as they do for herdr. Only the skills and the themes are in Claude Code's own

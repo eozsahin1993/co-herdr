@@ -99,7 +99,7 @@ a_setup_that_works_prints_nothing() {
   passes "$start" fix/x --setup 'echo installing; echo a warning >&2'
   lacks installing
   lacks warning
-  [[ -z $(ls "$HOME/.config/co-herdr/state") ]] || fail "it left its output behind"
+  [[ -z $(ls "$HOME/.config/heel/state") ]] || fail "it left its output behind"
 }
 
 a_failed_setup_starts_no_lead() {
@@ -108,7 +108,7 @@ a_failed_setup_starts_no_lead() {
   exits 1 "$start" fix/y --setup 'seq 1000 1999; false'
   lacks 1900
   has 1999
-  equals "$(wc -l <"$HOME/.config/co-herdr/state/app.fix-y.setup.log" | tr -d ' ')" 1000
+  equals "$(wc -l <"$HOME/.config/heel/state/app.fix-y.setup.log" | tr -d ' ')" 1000
   not_called "agent start"
 }
 
@@ -194,7 +194,7 @@ a_lead_model_of_several_words_is_refused() {
     by_hand "Lead model" "$wrong"
     exits 1 "$start" fix/x; has "one word each"; has "not: $wrong"
   done
-  chmod 000 "$HOME/.config/co-herdr/projects/app.md"
+  chmod 000 "$HOME/.config/heel/projects/app.md"
   exits 1 "$start" fix/x; has "can't read"
   nothing_started
 }
@@ -251,10 +251,10 @@ a_model_without_efforts_starts_and_says_so() {
 leads_get_the_status_line_when_it_is_installed() {
   passes "$start" fix/x
   not_called "--settings"
-  mkdir -p "$HOME/.config/co-herdr"
-  ln -s "$root/dashboard" "$HOME/.config/co-herdr/dashboard"
+  mkdir -p "$HOME/.config/heel"
+  ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"
   passes "$start" fix/y
-  called '--permission-mode auto --settings {"statusLine":{"type":"command","command":"~/.config/co-herdr/dashboard/status-line.sh"}}'
+  called '--permission-mode auto --settings {"statusLine":{"type":"command","command":"~/.config/heel/dashboard/status-line.sh"}}'
 }
 
 leads_and_workers_get_the_message_color() {

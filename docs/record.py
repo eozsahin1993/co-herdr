@@ -102,7 +102,7 @@ def stage(home, repo, fake, topics, pulls, merged):
         row['headRefName'], row['title'] = TITLES[row['number']]
         row['url'] = f"https://github.com/example/website/pull/{row['number']}"
     lines(f'{fake}/pulls', rows)
-    state = f'{home}/.config/co-herdr/state'
+    state = f'{home}/.config/heel/state'
     os.makedirs(state, exist_ok=True)
     with open(f'{state}/website.report.json', 'w', encoding='utf-8') as f:
         json.dump(since, f)

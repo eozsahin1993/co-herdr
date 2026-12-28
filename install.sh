@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Link co-herdr into place, so a new version checked out here (`coh update`) is in use at once:
 #   bin/coh                -> ~/.local/bin/coh
-#   roles/coordinator.md   -> ~/.config/co-herdr/coordinator.md (the role)
-#   dashboard/             -> ~/.config/co-herdr/dashboard (the panes beside a coordinator)
+#   roles/coordinator.md   -> ~/.config/heel/coordinator.md (the role)
+#   dashboard/             -> ~/.config/heel/dashboard (the panes beside a coordinator)
 #   skills/<name>/         -> ~/.claude/skills/<name>
 #   themes/<name>.json     -> ~/.claude/themes/<name>.json (the fixed values of the setting Message color)
 # and installs herdr's own skill, if it's missing, from `herdr --skill`, and gets the panes' program
 # for this machine (dashboard/fetch.sh).
 # co-herdr's own files were in ~/.claude/co-herdr until January 2027, and in ~/.claude/herdr-coord until
 # December 2026, when the project was called that. bin/move.sh moves them, settings and state included, and
-# keeps those folders working as links, also for sessions that still run. So does the command
-# `coordinator` over an install from then. The links of skills that are gone
-# here, such as those from before their names began with coh-, are taken away.
+# keeps those folders working as links, also for sessions that still run. The command `coordinator` goes on
+# working over an install from then. The links of skills that are gone here, such as those from before their
+# names began with coh-, are taken away.
 # A file already there that isn't this link is kept as <name>.before-co-herdr
 # (with the time added if that name is taken too).
 #
@@ -93,6 +93,7 @@ else
   # shellcheck source=bin/installed.sh
   source "$here/bin/installed.sh"
 fi
+if [[ -L $data && ! -e $data ]]; then exit 1; fi  # move.sh has said what is missing
 
 link "$here/bin/coh" "$HOME/.local/bin/coh"
 if $upgrade; then link "$here/bin/coordinator" "$HOME/.local/bin/coordinator"; fi

@@ -136,8 +136,8 @@ worktree() {
 
 # by_hand <Key> <value>: the settings of the project app, written by hand, as settings.sh refuses a wrong value.
 by_hand() {
-  mkdir -p "$HOME/.config/co-herdr/projects"
-  printf -- '# app\n\n- %s: %s\n' "$1" "$2" >"$HOME/.config/co-herdr/projects/app.md"
+  mkdir -p "$HOME/.config/heel/projects"
+  printf -- '# app\n\n- %s: %s\n' "$1" "$2" >"$HOME/.config/heel/projects/app.md"
 }
 
 # commit <dir>: a new commit there.

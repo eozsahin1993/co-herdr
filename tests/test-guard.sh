@@ -165,7 +165,7 @@ only_the_user_lifts_it() {
   edit_tool Edit /work/app/a.md; equals "$out" ""
   # Only in that session, and for an hour.
   CLAUDE_CODE_SESSION_ID=s2 refused 'rm a'
-  local file="$HOME/.config/co-herdr/state/yourself-s1"
+  local file="$HOME/.config/heel/state/yourself-s1"
   (( $(cat "$file") <= $(/bin/date +%s) + 3600 )) || fail "longer than an hour"
   echo 1000 >"$file"
   refused 'rm a'
@@ -188,7 +188,7 @@ when_it_fails_the_tool_runs() {
 guard_of() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls" | jq -c '.hooks // empty'; }
 
 a_coordinator_gets_it_and_the_general_session_does_not() {
-  mkdir -p "$HOME/.config/co-herdr"; echo role >"$HOME/.config/co-herdr/coordinator.md"
+  mkdir -p "$HOME/.config/heel"; echo role >"$HOME/.config/heel/coordinator.md"
   passes "$root/bin/coh" init "$repo"
   local hooks; hooks=$(guard_of app-coord)
   equals "$(jq -r '.PreToolUse[0].matcher' <<<"$hooks")" "Bash|Monitor|Edit|Write|NotebookEdit"
@@ -201,7 +201,7 @@ a_coordinator_gets_it_and_the_general_session_does_not() {
 }
 
 leads_and_workers_do_not() {
-  mkdir -p "$HOME/.config/co-herdr"; ln -s "$root/dashboard" "$HOME/.config/co-herdr/dashboard"
+  mkdir -p "$HOME/.config/heel"; ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"
   passes "$root/skills/coh-kickoff/start-lead.sh" fix/x
   called "agent start fix-x "
   worktree feat/x; workspace w1 "$path" feat-x working; agent w1 feat-x working
