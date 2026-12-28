@@ -30,6 +30,10 @@ use_agent() {
   source "$agents_dir/$1.sh"
 }
 
+# is_word <model or effort>: whether it can be one, or nothing. A name is the agent's own and not checked here, but one that
+# starts with - would be an option to it, and several words are a sentence.
+is_word() { [[ -z $1 || $1 =~ ^[A-Za-z0-9][^[:space:]]*$ ]]; }
+
 # use_agent_seen <kind>: the same for one that already runs, by the kind herdr says it
 # is. herdr knows more kinds than there are files here, and a shell has none: those
 # are read as the default agent.

@@ -89,12 +89,22 @@ a_wrong_size_in_the_settings_file_sets_none() {
   not_called autoCompactWindow; not_called COMPACT
 }
 
+with_settings_that_cant_be_read_its_left_alone() {
+  plain
+  "$root/skills/coh-settings/settings.sh" --shared set "Coordinator model" opus >/dev/null
+  chmod 000 "$HOME/.claude/co-herdr/settings.md"
+  leaves
+  has "web-coord: can't read $HOME/.claude/co-herdr/settings.md, so it was left alone"
+  untouched
+}
+
 its_options_are_those_of_a_new_start() {
   prepare
   ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
   "$root/skills/coh-settings/settings.sh" --project app set Permissions manual >/dev/null
   "$root/skills/coh-settings/settings.sh" --project app set "Compact at" 150k >/dev/null
   "$root/skills/coh-settings/settings.sh" --project app set "Message color" teal >/dev/null
+  "$root/skills/coh-settings/settings.sh" --project app set "Coordinator model" "opus xhigh" >/dev/null
   mkdir -p "$HOME/.claude/themes"; ln -s "$root/themes/co-herdr-teal.json" "$HOME/.claude/themes/"
   passes "$root/bin/coh" init "$repo"
   local coord general
@@ -107,7 +117,8 @@ its_options_are_those_of_a_new_start() {
   chat c1 "$FAKE/worktrees/app-coord" app
   chat c2 "$FAKE/worktrees/app-general" app-general
   resume app
-  equals "$(start_of app-coord)" "$coord --resume c1"
+  has "as app on the phone, model opus, effort xhigh"
+  equals "$(start_of app-coord)" "$coord --resume c1"; called "--model opus --effort xhigh --resume c1"
   equals "$(start_of app-general)" "${general/--pane pNew /--pane pNew2 } --resume c2"
   not_called "agent prompt app-general"
   [[ $(start_of app-coord) == *'"autoCompactWindow":150000'* ]] || fail "it doesn't compact at 150k: $(start_of app-coord)"
@@ -313,6 +324,7 @@ no_dashboard_pane_is_taken_for_claudes() {
 check a_plain_one_is_ended_and_continued
 check a_size_in_the_callers_environment_is_not_passed_on
 check a_wrong_size_in_the_settings_file_sets_none
+check with_settings_that_cant_be_read_its_left_alone
 check its_options_are_those_of_a_new_start
 check a_complete_one_is_left_alone
 check tabs_without_a_name_get_one

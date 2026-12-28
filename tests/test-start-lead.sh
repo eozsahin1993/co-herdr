@@ -5,7 +5,7 @@ source "$(dirname "$0")/lib.sh"
 
 start="$root/skills/coh-kickoff/start-lead.sh"
 limit() { "$root/skills/coh-settings/settings.sh" set Workers "$1" >/dev/null; }
-worker_model() { "$root/skills/coh-settings/settings.sh" set "Worker model" "$1" >/dev/null; }
+lead_model() { "$root/skills/coh-settings/settings.sh" set "Lead model" "$1" >/dev/null; }
 # busy_lead <n> <status>
 busy_lead() { workspace "w$1" "$T/worktrees/$1" "feat-$1"; agent "w$1" "feat-$1" "$2"; }
 nothing_started() { not_called "worktree create"; not_called "agent start"; }
@@ -130,60 +130,122 @@ leads_get_the_projects_permission_mode() {
 the_settings_for_all_projects_count_for_leads() {
   local settings="$root/skills/coh-settings/settings.sh"
   "$settings" --shared set Permissions manual >/dev/null
-  "$settings" --shared set "Worker model" opus >/dev/null
+  "$settings" --shared set "Lead model" opus >/dev/null
   "$settings" --shared set Workers 1 >/dev/null
   passes "$start" fix/x
   has "permissions manual"; has "model opus"
   workspace w1 "$T/w1" feat-a working; agent w1 feat-a working
   exits 1 "$start" fix/y
   has "allows 1 at once"
-  limit 2; worker_model sonnet
+  limit 2; lead_model sonnet
   passes "$start" fix/y
   has "model sonnet"
 }
 
-without_a_worker_model_claude_gets_its_default() {
+without_a_lead_model_claude_gets_its_default() {
   passes "$start" fix/x
   has "model default"
   called "agent start fix-x "
   not_called "--model"
 }
 
-a_fixed_worker_model_goes_to_every_lead() {
-  worker_model sonnet
+a_fixed_lead_model_goes_to_every_lead() {
+  lead_model sonnet
   passes "$start" fix/x
   has "model sonnet"
   called "--permission-mode auto --model sonnet"
 }
 
 auto_without_a_model_starts_on_the_default_and_says_so() {
-  worker_model auto
+  lead_model auto
   passes "$start" fix/x
-  has "model default (Worker model is auto, and no --model was given)"
+  has "model default (Lead model is auto, and no --model was given)"
   called "agent start fix-x "
   not_called "--model"
 }
 
 auto_with_a_model_uses_it() {
-  worker_model auto
+  lead_model auto
   passes "$start" fix/x --model opus
   has "model opus"
   called "--model opus"
 }
 
 a_model_for_one_task_beats_the_setting() {
-  worker_model sonnet
+  lead_model sonnet
   passes "$start" fix/x --model opus
   has "model opus"
   called "--model opus"
-  not_called "--model sonnet"
+  not_called "--permission-mode auto --model sonnet"
 }
 
-a_worker_model_of_several_words_is_refused() {
-  by_hand "Worker model" "sonnet for now"
+a_lead_model_of_several_words_is_refused() {
+  by_hand "Lead model" "sonnet for now"
   exits 1 "$start" fix/x
-  has "must be one word"
+  has "one word each"
   nothing_started
+  lead_model sonnet
+  exits 1 "$start" fix/x --model "opus xhigh"; has "one word each"
+  exits 1 "$start" fix/x --model -p; has "one word each"
+  exits 2 "$start" fix/x --effort=high
+  local wrong
+  for wrong in "opus (cheap)" "--continue"; do
+    "$root/skills/coh-settings/settings.sh" --shared set "Lead model" sonnet >/dev/null
+    by_hand "Lead model" "$wrong"
+    exits 1 "$start" fix/x; has "one word each"; has "not: $wrong"
+  done
+  chmod 000 "$HOME/.claude/co-herdr/projects/app.md"
+  exits 1 "$start" fix/x; has "can't read"
+  nothing_started
+}
+
+the_effort_goes_along() {
+  lead_model "opus xhigh"
+  passes "$start" fix/x
+  has "model opus, effort xhigh"
+  called "--permission-mode auto --model opus --effort xhigh"
+  lead_model default; "$root/skills/coh-settings/settings.sh" set "Lead effort" max >/dev/null
+  passes "$start" fix/y
+  has "model default, effort max"
+  called "agent start fix-y --kind claude --pane pNew -- --permission-mode auto --effort max"
+}
+
+a_model_or_effort_for_one_topic_wins() {
+  lead_model "sonnet high"
+  passes "$start" fix/a --effort low; called "--model sonnet --effort low"
+  passes "$start" fix/b --model opus; called "--model opus --effort high"
+  passes "$start" fix/c --model opus --effort max; called "--model opus --effort max"
+  passes "$start" fix/d --model default --effort default; has "model default"; lacks effort
+  called "agent start fix-d --kind claude --pane pNew -- --permission-mode auto"
+  lead_model "auto high"
+  passes "$start" fix/e --model haiku; called "--model haiku --effort high"
+}
+
+the_worker_model_is_not_for_leads() {
+  "$root/skills/coh-settings/settings.sh" set "Worker model" "sonnet low" >/dev/null
+  passes "$start" fix/x
+  has "model default"; not_called "agent start fix-x --kind claude --pane pNew -- --permission-mode auto --"
+}
+
+one_from_before_there_was_a_lead_model_is() {
+  by_hand "Worker model" sonnet
+  passes "$start" fix/x
+  called "--model sonnet"
+}
+
+an_effort_claude_doesnt_have_starts_nothing() {
+  exits 1 "$start" fix/x --effort hihg
+  has "Claude Code has no effort hihg, only low, medium, high, xhigh, max. Nothing was started"
+  by_hand "Lead model" "opus hihg"
+  exits 1 "$start" fix/x; has "no effort hihg"
+  nothing_started
+}
+
+a_model_without_efforts_starts_and_says_so() {
+  lead_model "claude-haiku-4-5 high"
+  passes "$start" fix/x
+  has "claude-haiku-4-5 has no effort levels"
+  called "agent start fix-x "
 }
 
 leads_get_the_status_line_when_it_is_installed() {
@@ -249,12 +311,18 @@ check a_failed_setup_starts_no_lead
 check base_picks_the_branch_to_start_from
 check leads_get_the_projects_permission_mode
 check the_settings_for_all_projects_count_for_leads
-check without_a_worker_model_claude_gets_its_default
-check a_fixed_worker_model_goes_to_every_lead
+check without_a_lead_model_claude_gets_its_default
+check a_fixed_lead_model_goes_to_every_lead
 check auto_without_a_model_starts_on_the_default_and_says_so
 check auto_with_a_model_uses_it
 check a_model_for_one_task_beats_the_setting
-check a_worker_model_of_several_words_is_refused
+check a_lead_model_of_several_words_is_refused
+check the_effort_goes_along
+check a_model_or_effort_for_one_topic_wins
+check the_worker_model_is_not_for_leads
+check one_from_before_there_was_a_lead_model_is
+check an_effort_claude_doesnt_have_starts_nothing
+check a_model_without_efforts_starts_and_says_so
 check leads_get_the_status_line_when_it_is_installed
 check leads_and_workers_get_the_message_color
 check settings_that_cant_be_read_stop_it
