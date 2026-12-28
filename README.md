@@ -36,10 +36,10 @@ effort](docs/settings.md#models-and-effort), such as a cheaper model for workers
 
 The report, the usage and the sidebar share the colors of your herdr theme.
 
-- **Report:** every task, how far it is, and what it asks you. With less room, it draws the same way shorter.
+- **Report:** every task, how far it is, and what it asks you.
 - **Usage:** each task's tokens today, and your plan's limits.
 - **Sidebar:** every agent and its status. After [one command](docs/dashboard.md#the-look-of-herdr-itself) it's as in the
-  picture: who needs you first, and why.
+  picture at the top: who needs you first, and why.
 - **Sound:** when an agent you aren't looking at needs you or is done. Pop-ups too, if you turn them on in herdr.
 - **Phone:** the coordinator is in the Claude app from the start. On the go you talk to that one chat, instead of switching
   between sessions: it knows every task, tells you who needs you, and passes your answers on. It can also [notify
