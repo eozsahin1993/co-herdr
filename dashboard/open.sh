@@ -5,6 +5,7 @@
 #
 #   open.sh                                     this herdr workspace, a coordinator's
 #   open.sh --only report|usage                 the same, but only that pane
+#   open.sh --only settings                     the settings, below Claude, until the user is done with them
 #   open.sh <pane id> <folder> [--no-repo]      beside that pane, for a new coordinator
 #
 # Safe to run again, as `coh layout` does. It goes by the panes' names:
@@ -17,7 +18,7 @@ set -euo pipefail
 
 say() { echo "layout: $*"; }
 die() { say "$*" >&2; exit 1; }
-usage() { echo "usage: open.sh [--only report|usage | <pane id> <folder> [--no-repo]]" >&2; exit 2; }
+usage() { echo "usage: open.sh [--only report|usage|settings | <pane id> <folder> [--no-repo]]" >&2; exit 2; }
 # shellcheck source=dashboard/workspace.sh
 source "$(cd "$(dirname "$0")" && pwd)/workspace.sh"
 # shellcheck source=dashboard/binary.sh
@@ -27,7 +28,7 @@ source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../bin/installed.sh"
 
 only=""
 if [[ ${1:-} == --only ]]; then
-  if [[ $# -ne 2 ]] || ! is_tile "$2"; then usage; fi
+  if [[ $# -ne 2 ]] || ! { is_tile "$2" || [[ $2 == settings ]]; }; then usage; fi
   only=$2; shift 2
 fi
 no_repo=false
@@ -106,6 +107,45 @@ start() {
   done
 }
 
+# split <pane> <direction> <ratio> <name>: opens a pane there, and leaves its id in $new.
+split() {
+  new=$(herdr pane split "$1" --direction "$2" --ratio "$3" --cwd "$dir" --no-focus | jq -er '.result.pane.pane_id') \
+    || die "herdr couldn't open the $4 pane"
+  # Without its name, the next run would open another one.
+  if ! herdr pane rename "$new" "$4" >/dev/null; then
+    herdr pane close "$new" >/dev/null || true
+    die "herdr couldn't name the $4 pane"
+  fi
+  opened+="${opened:+, }$4"
+}
+
+# The settings: a pane that is there for a while. It goes below Claude, whose width stays as it is, so that the text of its
+# chat doesn't break anew. When the user is done, the pane closes, as its shell became the table.
+if [[ $only == settings ]]; then
+  pane=$(id_of settings)
+  if [[ -n $pane ]]; then
+    if runs "$pane" settings; then say "the settings pane is there"
+    elif at_prompt "$pane" && nothing_typed "$pane"; then
+      herdr pane run "$pane" "exec $command settings" >/dev/null || die "herdr couldn't start the settings"
+      say "started the settings again"
+    else say "the settings pane runs something else: left alone. In any terminal: coh settings"; fi
+    exit 0
+  fi
+  [[ -n $claude ]] || { say "no pane opened, as it isn't clear which one is Claude's. In any terminal: coh settings"; exit 0; }
+  # Without the panes' program, the new pane would close before anyone could read why.
+  [[ -x $program ]] || "$program_dir/fetch.sh" >&2 || die "no pane opened, as the panes' program isn't there"
+  layout=$(herdr pane layout --pane "$claude" | jq -ec .result.layout) || die "herdr didn't give the layout"
+  if [[ $(jq .zoomed <<<"$layout") == true ]]; then say "no pane opened, as a pane is zoomed. In any terminal: coh settings"; exit 0; fi
+  # 34 rows show all of it and some rules, but Claude keeps at least a third.
+  share=$(jq --arg claude "$claude" '[.panes[] | select(.pane_id == $claude) | .rect.height][0] // 0
+    | if . < 1 then 0.5 else [[1 - 36 / ., 0.34] | max, 0.7] | min | . * 100 | round / 100 end' <<<"$layout")
+  opened=""
+  split "$claude" down "$share" settings
+  herdr pane run "$new" "exec $command settings" >/dev/null || die "herdr couldn't start the settings"
+  say "opened settings"
+  exit 0
+fi
+
 # wanted <name>: whether this run is about that pane.
 wanted() { [[ -z $only || $only == "$1" ]]; }
 
@@ -155,17 +195,6 @@ if [[ -n $clear ]]; then
   exit 0
 fi
 
-# split <pane> <direction> <ratio> <name>: opens a pane there, and leaves its id in $new.
-split() {
-  new=$(herdr pane split "$1" --direction "$2" --ratio "$3" --cwd "$dir" --no-focus | jq -er '.result.pane.pane_id') \
-    || die "herdr couldn't open the $4 pane"
-  # Without its name, the next run would open another one.
-  if ! herdr pane rename "$new" "$4" >/dev/null; then
-    herdr pane close "$new" >/dev/null || true
-    die "herdr couldn't name the $4 pane"
-  fi
-  opened+="${opened:+, }$4"
-}
 # focus <pane id>...: gives each the focus, in that order. Only herdr's socket can do that.
 focus() {
   [[ -n ${HERDR_SOCKET_PATH:-} ]] || return 0  # herdr sets it in each of its panes

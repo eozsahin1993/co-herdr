@@ -45,8 +45,10 @@ A setting is one of two things:
   becomes is up to the tool's file in [`agents/`](../agents/README.md), and a value only goes to the tool it was written for.
 
 What only one tool has belongs in that tool's own settings, not here. The settings are listed in
-`skills/coh-settings/settings.sh`, the only script that reads and writes them. `coh` gets a flag for each that
-is asked for at the start, and `coh help`, [Settings](settings.md) and the coh-settings skill name it.
+`skills/coh-settings/settings.sh`, the only script that reads and writes them. Its values, the words for them and from when a
+change counts are there too, and the table of `coh settings` (`dashboard/src/table.rs`) shows what that says, so it needs no
+change. `coh` gets a flag for each that is asked for at the start, and `coh help`, [Settings](settings.md) and the
+coh-settings skill name it.
 
 ## Making a release
 

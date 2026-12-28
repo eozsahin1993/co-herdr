@@ -114,8 +114,8 @@ remove_takes_out_one_setting() {
 every_setting='Review|skim|thorough|none
 Merge|you|you|me
 PRs|single|stacked|single
-Workers|none|3|none
 Permissions|auto|manual|acceptEdits
+Workers|none|3|none
 Coordinator model||opus|sonnet
 Coordinator effort||xhigh|high
 Lead model||auto|opus
@@ -1064,15 +1064,15 @@ coh_settings_shows_a_project_with_its_own() {
   HERDR_ENV="" coh
   has "Settings of app"$'\n\n'"Setting            Value                                    From"$'\n'
   has "Review             thorough: a full code review             this project"$'\n'"$(printf '%60s' '')(others: skim)"
-  has "Merge              me: the coordinator merges               this project"
-  has "Workers            3: at most 3 at once, leads included     all projects"
+  has "Merge              the coordinator: it merges by itself     this project"
+  has "Busy at once       3: leads and workers together            all projects"
   has "PRs                single: one per task                     default"
   has "Coordinator model  opus, effort xhigh                       all projects"
   has "Lead model         not set: Claude Code's own default       default"
   has "Compact at         not set: your own /autocompact decides   default"
   has $'Rules for all projects\n\n- Pull requests'; has $'\n  '; has $'Rules for this project\n\n- Setup: npm ci'
   lacks "|"; lacks "**"; lacks "# "
-  equals "$(tail -1 <<<"$out")" "To change them, type /coh settings in Claude and say what you want changed."
+  equals "$(tail -1 <<<"$out")" "To change them, run coh settings in a terminal, or say in Claude what you want changed."
 }
 
 coh_settings_shows_a_project_without_its_own() {
@@ -1089,7 +1089,7 @@ coh_settings_outside_a_project_shows_those_for_all() {
   has "Settings of all your projects"; has "Merge              set in each project"; has "thorough: a full code review"; has "- English only"
   passes "$settings" set Merge me  # now it is one, without a repository
   coh
-  has "Settings of desk"; has "me: the coordinator merges"
+  has "Settings of desk"; has "the coordinator: it merges by itself"
 }
 
 show_for_people_writes_nothing_and_still_shows_an_older_files_rules() {
@@ -1130,6 +1130,9 @@ every_value_has_words() {
   while read -r key value; do
     by_hand "${key//_/ }" "$value"
     passes "$settings" show --chat
+    # As the user knows it.
+    case "$key $value" in "Merge me") value="the coordinator" ;; "Workers none") value="no limit" ;; esac
+    [[ $key != Workers ]] || key="Busy at once"
     has "| ${key//_/ } | $value: "; lacks "wrong"
   done < <(printf '%s\n' 'Review none' 'Review skim' 'Review thorough' 'Merge you' 'Merge me' 'PRs single' 'PRs stacked' \
     'Workers none' 'Workers 2' 'Permissions auto' 'Permissions manual' 'Permissions acceptEdits' \
@@ -1155,7 +1158,160 @@ settings_outside_the_tests_are_refused() {
   HOME="$T/link" COH_ONLY_IN="$T/link" passes "$settings" --shared set Review none
 }
 
+# --- What the table asks ---
+
+# The user knows two things by another name than the files have.
+the_users_names_work_as_well_as_the_files() {
+  passes "$settings" set 'Busy at once' 3; is Workers 3; is 'Busy at once' 3
+  passes "$settings" set Merge 'the coordinator'; is Merge me
+  equals "$(lines)" "- Workers: 3
+- Merge: me"
+  passes "$settings" set 'busy at once' 'no limit'; is Workers none
+  passes "$settings" set Merge you; passes "$settings" set Merge coordinator; is Merge me
+  passes "$settings" add 'Busy at once: 5'; is Workers 5
+  passes "$settings" --shared set 'Busy at once' 2
+  passes "$settings" show --chat
+  has "| Busy at once | 5: leads and workers together | **this project** (others: 2) |"
+  has "| Merge | the coordinator: it merges by itself | **this project** |"; lacks Workers
+  exits 1 "$settings" set 'Busy at once' 0; has "Busy at once can be no limit or a number, 1 or more, not: 0"
+  exits 1 "$settings" set Merge them; has "Merge can be you or the coordinator, not: them"
+  passes "$settings" remove 'Busy at once'; is Workers 2
+}
+
+# pinned: the lines that the project has, but for the empty one that says that its Worker model is for workers alone.
+pinned() { lines | grep -v '^- Lead model:$' || true; }
+
+a_flip_keeps_only_what_differs() {
+  passes "$settings" --shared set Review thorough
+  passes "$settings" pick Review skim; equals "$out" ""; equals "$(pinned)" "- Review: skim"
+  passes "$settings" pick Review thorough; equals "$out" ""; equals "$(pinned)" ""
+  # So it follows the others again, and the default too.
+  passes "$settings" --shared set Review none; is Review none
+  passes "$settings" pick PRs stacked; passes "$settings" pick PRs single; equals "$(pinned)" ""
+  passes "$settings" pick 'Worker model' opus; passes "$settings" pick 'Worker model' default; equals "$(pinned)" ""
+  passes "$settings" --shared set 'Worker model' sonnet
+  passes "$settings" pick 'Worker model' default; equals "$(pinned)" "- Worker model: default"
+  passes "$settings" pick 'Compact at' 200k; passes "$settings" pick 'Compact at' default; equals "$(pinned)" "- Worker model: default"
+  # Who merges is decided, not followed.
+  passes "$settings" pick Merge 'the coordinator'; passes "$settings" pick Merge you
+  has ""; equals "$(pinned | tail -1)" "- Merge: you"
+}
+
+a_flip_for_all_projects_keeps_what_the_coordinator_asks_for() {
+  passes "$settings" --shared pick Review skim; passes "$settings" --shared pick 'Busy at once' 'no limit'; passes "$settings" --shared pick PRs single
+  equals "$(lines "$(shared)")" "- Review: skim
+- Workers: none
+- PRs: single"
+  passes "$settings" show; lacks "--shared set"
+  passes "$settings" --shared pick Animations off; passes "$settings" --shared pick Animations on
+  [[ $(lines "$(shared)") != *Animations* ]] || fail "it kept the default"
+  exits 1 "$settings" --shared pick Merge you; has "in each project"
+}
+
+a_flip_says_only_what_there_is_to_know() {
+  passes "$settings" pick 'Lead model' opsu
+  has "doesn't know the model opsu"; is 'Lead model' opsu
+  exits 1 "$settings" pick Review deep; has "Review can be none, skim, thorough, not: deep"
+  exits 1 "$settings" pick 'Compact at' 50k; has "Compact at can be 100k tokens or more, not: 50k"
+  exits 2 "$settings" pick Setup 'npm ci'
+  exits 2 "$settings" pick Review
+}
+
+# More that its line says, such as an exception, isn't lost to a flip.
+a_flip_leaves_the_words_after_a_value() {
+  mkdir -p "$(data)/projects"
+  printf -- '# app\n\n- PRs: stacked\n  but single for docs\n' >"$(file)"
+  passes "$settings" pick PRs single
+  is PRs single; grep -q 'but single for docs' "$(file)" || fail "$(cat "$(file)")"
+}
+
+# field <Key> <n>: that field of its line in the table.
+field() { awk -F'\t' -v key="$1" -v n="$2" '$1 == "setting" && $2 == key {print $n}' <<<"$out"; }
+
+the_table_has_all_that_there_is() {
+  local key
+  passes "$settings" --shared set Review skim
+  passes "$settings" --shared add 'English only'
+  passes "$settings" set Review thorough
+  passes "$settings" set Merge me
+  passes "$settings" add 'Setup: npm ci'
+  passes "$settings" table
+  has $'project\tapp'; has $'file\t'"$(file)"; has $'file\t'"$(shared)"
+  equals "$(field Review 5) $(field Review 6) $(field Review 7)" "thorough skim skim"
+  equals "$(field Merge 5)|$(field Merge 6)|$(field Merge 7)|$(field Merge 8)" "me||you|alone"
+  equals "$(field Workers 3)|$(field Workers 7)|$(field Workers 8)" "Busy at once|none|asked"
+  equals "$(field 'Lead effort' 3)|$(field 'Lead effort' 4)|$(field 'Lead effort' 7)" "Lead|effort|default"
+  equals "$(field 'Coordinator model' 8)" restart
+  has $'choice\tme\tthe coordinator\t'; has $'choice\tnone\tno limit\t'
+  has $'rule\tall\tEnglish only'; has $'rule\tproject\tSetup: npm ci'
+  # Every setting is there, but for the agent, which the roles have as their tool.
+  while IFS='|' read -r key _; do
+    [[ $key == Agent ]] || [[ -n $(field "$key" 2) ]] || fail "not in the table: $key"
+  done <<<"$every_setting"
+  equals "$(grep -c $'^setting\t[A-Z][a-z]* tool\t' <<<"$out")" 3
+}
+
+# Each choice can be picked, and each has its own help or that for any.
+every_choice_in_the_table_can_be_set() {
+  local kind value help key="" more all
+  passes "$settings" table; all=$out
+  while IFS=$'\t' read -r kind value _ help more; do
+    case $kind in
+      setting) key=$value ;;
+      choice)
+        [[ -n $help ]] || fail "no help: $key $value"
+        (( ${#help} <= 107 )) || fail "no longer one line in a pane of 110 columns: $help"
+        [[ $key == *" tool" || -z $value ]] || passes "$settings" pick "$key" "$value" ;;
+    esac
+  done < <(sed $'s/\t\t/\t \t/g' <<<"$all" | awk -F'\t' '$1 == "setting" || ($1 == "choice" && $2 != " ")')
+}
+
+the_table_marks_what_is_wrong() {
+  by_hand Review deep
+  passes "$settings" table
+  equals "$(field Review 5) $(field Review 8)" "deep own-wrong asked"
+}
+
+the_table_outside_a_project_is_for_all_of_them() {
+  passes "$settings" --shared set Review none
+  mkdir -p "$T/desk"; cd "$T/desk" || exit 1
+  passes "$settings" table
+  lacks $'project\t'; equals "$(field Review 5)|$(field Review 6)" "|none"
+  equals "$(ls "$(data)")" settings.md
+}
+
+looking_at_the_table_writes_nothing() {
+  old_file; cp "$(file)" "$T/before"
+  passes "$settings" table
+  has $'rule\tproject\tSetup: npm ci'
+  equals "$(cat "$(file)")" "$(cat "$T/before")"; [[ ! -e $(notes) ]] || fail "it moved the rules"
+}
+
+now_says_what_the_default_is() {
+  passes "$settings" now Lead; equals "$out" $'opus\txhigh'
+  passes "$settings" now Lead sonnet; equals "$out" $'sonnet\tmedium'
+  # A version without the short name that is this one: the whole name.
+  echo 'Current model: `Opus 4.8` (effort: high)' >"$FAKE/runs-as"
+  passes "$settings" now Coordinator; equals "$out" $'Opus 4.8\thigh'
+  # What it doesn't say isn't made up.
+  echo 'Something else.' >"$FAKE/runs-as"
+  passes "$settings" now Worker; [[ $out == $'\t'* ]] || fail "$out"
+  exits 2 "$settings" now Review
+  exits 2 "$settings" now
+}
+
 check settings_outside_the_tests_are_refused
+check the_users_names_work_as_well_as_the_files
+check a_flip_keeps_only_what_differs
+check a_flip_for_all_projects_keeps_what_the_coordinator_asks_for
+check a_flip_says_only_what_there_is_to_know
+check a_flip_leaves_the_words_after_a_value
+check the_table_has_all_that_there_is
+check every_choice_in_the_table_can_be_set
+check the_table_marks_what_is_wrong
+check the_table_outside_a_project_is_for_all_of_them
+check looking_at_the_table_writes_nothing
+check now_says_what_the_default_is
 check coh_settings_shows_a_project_with_its_own
 check coh_settings_shows_a_project_without_its_own
 check coh_settings_outside_a_project_shows_those_for_all

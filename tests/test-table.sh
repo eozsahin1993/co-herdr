@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# `coh settings` in a terminal: the table, with the keys and clicks a user gives it. What each value means and what a
+# flip writes is checked in test-settings.sh, and how it looks in dashboard/src/table.rs.
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+# shellcheck source=tests/screen.sh
+source "$(dirname "$0")/screen.sh"
+
+settings="$root/skills/coh-settings/settings.sh"
+shared() { cat "$HOME/.claude/co-herdr/settings.md" 2>/dev/null; }
+own() { cat "$HOME/.claude/co-herdr/projects/app.md" 2>/dev/null; }
+some_settings() {
+  "$settings" --shared set Review skim >/dev/null
+  "$settings" --shared set Workers 3 >/dev/null
+}
+# table <step>...: as clicks, in the table.
+table() { screen=settings passes clicks "$@"; }
+up=$'\x1b[A' down=$'\x1b[B' right=$'\x1b[C' left=$'\x1b[D' tab=$'\t' enter=$'\r' esc=$'\x1b'
+
+a_flip_is_saved_at_once_and_u_takes_it_back() {
+  some_settings
+  # Killed right after, so nothing is left for the end.
+  table shows "Settings for  app   all projects" keys "$right" shows "Saved for app. It was skim." kill
+  equals "$(own | grep '^- ')" "- Review: thorough"
+  table shows "this project · others: skim" keys "$right" shows "Saved for app" keys u shows "it's thorough again" kill
+  equals "$(own | grep '^- ')" "- Review: thorough"
+  equals "$(shared | grep '^- ')" "- Review: skim
+- Workers: 3"
+}
+
+flips_in_a_row_are_one_change() {
+  some_settings
+  table shows Review keys "$right$right$right$right" shows "It was skim." keys u shows "it's skim again" keys q ends
+  [[ $(own) != *Review* ]] || fail "$(own)"
+}
+
+all_projects_are_another_tab() {
+  some_settings
+  table shows Review keys "$tab" shows "only app" keys "$right" shows "Saved for all projects. It was skim." keys q ends
+  [[ $(shared) == *"- Review: thorough"* ]] || fail "$(shared)"
+  [[ $(own) != *Review* ]] || fail "$(own)"
+}
+
+the_mouse_does_the_same() {
+  some_settings
+  table on " all projects " shows "only app" row "PRs " on " stacked " shows "Saved for all projects" on " app " shows "tab all projects" \
+    row "Permissions " on "› " shows "Saved for app" term
+  [[ $(shared) == *"- PRs: stacked"* ]] || fail "$(shared)"
+  equals "$(own | grep -c '^- ')" 1
+}
+
+another_model_can_be_typed() {
+  some_settings
+  table shows Review keys "$down$down$down$down$down$down$down$down$down" shows "The model of leads" keys "$enter" shows "Type a model" \
+    keys "claude-opus-5x" keys $'\x7f' keys "$enter" shows "Saved for app" keys "$enter" keys nothing keys "$esc" shows "enter type a model" term
+  [[ $(own) == *"- Lead model: claude-opus-5"* ]] || fail "$(own)"
+  [[ $(own) != *nothing* ]] || fail "$(own)"
+}
+
+what_cant_be_is_refused_and_said() {
+  some_settings
+  table shows Review keys "$down$down$down$down" shows "How many leads" keys "$enter" keys "0$enter" shows "Not saved: Busy at once can be" keys q ends
+  [[ $(own) != *Workers* ]] || fail "$(own)"
+}
+
+the_defaults_say_what_they_are_now() {
+  table shows "default (opus)" shows "default (xhigh)" term
+}
+
+# The last flip is written, however it ends, and the terminal is as before.
+it_ends_without_losing_a_flip() {
+  local end
+  for end in "keys q ends" int term; do
+    rm -rf "$HOME/.claude/co-herdr"; some_settings
+    # shellcheck disable=SC2086  # the words of a step
+    table shows Review keys "$right" $end
+    [[ $(own) == *"- Review: thorough"* ]] || fail "after $end: $(own)"
+    has ended; lacks "not as before"
+  done
+}
+
+what_someone_else_changes_shows() {
+  some_settings
+  (sleep 3; "$settings" set PRs stacked >/dev/null) &
+  table shows "‹ single ›" shows "‹ stacked ›" term
+  wait
+}
+
+outside_a_project_there_is_one_tab() {
+  some_settings
+  mkdir -p "$T/desk"; cd "$T/desk" || exit 1
+  table shows "Settings for  all projects" keys "$tab$right" shows "Saved for all projects" term
+  [[ $(shared) == *"- Review: thorough"* ]] || fail "$(shared)"
+  [[ ! -e $HOME/.claude/co-herdr/projects ]] || fail "it made a project of it"
+}
+
+settings_that_cant_be_read_are_said() {
+  some_settings
+  chmod 000 "$HOME/.claude/co-herdr/settings.md"
+  exits 1 "$pane" settings
+  has "coh: the settings can't be read"; has "settings.md"
+}
+
+check a_flip_is_saved_at_once_and_u_takes_it_back
+check flips_in_a_row_are_one_change
+check all_projects_are_another_tab
+check the_mouse_does_the_same
+check another_model_can_be_typed
+check what_cant_be_is_refused_and_said
+check the_defaults_say_what_they_are_now
+check it_ends_without_losing_a_flip
+check what_someone_else_changes_shows
+check outside_a_project_there_is_one_tab
+check settings_that_cant_be_read_are_said
+finish

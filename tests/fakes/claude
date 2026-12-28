@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # A stand-in for claude: logged in, unless $FAKE/logged-out exists. It fails on a command it doesn't know.
+# shellcheck disable=SC2016  # the ` are Claude Code's
 set -euo pipefail
 : "${FAKE:?the fake claude only runs inside the tests}"
 
@@ -25,5 +26,13 @@ case "$*" in
         [[ -z $effort ]] || echo "Warning: Unknown --effort value '$effort' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max." >&2
         echo "Effort level: auto (currently medium)$used" ;;
     esac ;;
+  # Which model that is. Set up to run on Opus 5.6 at xhigh, or as $FAKE/runs-as says.
+  "--safe-mode --no-session-persistence -p /model")
+    echo "claude $*" >>"$FAKE/calls"
+    if [[ -e $FAKE/runs-as ]]; then cat "$FAKE/runs-as"; else echo 'Current model: `Opus 5.6` (effort: xhigh)'; fi
+    echo 'Usage: /model <name>. Available: sonnet, opus, haiku, fable, default, or a full model ID.' ;;
+  "--safe-mode --no-session-persistence --model "*" -p /model")
+    echo "claude $*" >>"$FAKE/calls"
+    case $4 in opus) echo 'Current model: `Opus 5.6`' ;; *) echo "Current model: \`$4\`" ;; esac ;;
   *) echo "claude $*" >>"$FAKE/unknown"; exit 64 ;;
 esac

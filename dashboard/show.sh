@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# What `coh report` and `coh usage` run: that screen of the dashboard,
+# What `coh report`, `coh usage` and `coh settings` run: that screen of the dashboard,
 # live, right in this terminal. The dashboard's own panes run the same.
 #
 #   show.sh report|usage [--no-repo] [--once]
-#   show.sh report|usage --chat
+#   show.sh report|usage|settings --chat
+#   show.sh settings
 #
 # It's about the project of the folder it runs in or, in a folder without a repository, that of
 # the coordinator whose workspace this is.
@@ -16,6 +17,20 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=dashboard/workspace.sh
 source "$here/workspace.sh"
+if [[ ${1:-} == settings ]]; then
+  # settings.sh finds out by itself which project the folder is of.
+  [[ ${2:-} == --chat ]] || exec "$here/pane.sh" settings
+  if find_coordinator "${HERDR_WORKSPACE_ID:-}" 2>/dev/null; then
+    "$here/open.sh" --only settings 2>&1 || true
+    cd "$dir"
+  else
+    echo "layout: no pane opened, as this isn't a coordinator's session"
+  fi
+  echo
+  # shellcheck source=bin/installed.sh
+  source "$(cd -P "$here" && pwd)/../bin/installed.sh"
+  exec "$settings_sh" show --chat
+fi
 is_tile "${1:-}" || { echo "usage: show.sh ${tiles// /|} [--no-repo] [--once]  |  show.sh ${tiles// /|} --chat" >&2; exit 2; }
 screen=$1 flags=" ${*:2} "
 case $flags in

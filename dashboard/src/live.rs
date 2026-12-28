@@ -1,6 +1,7 @@
 //! The loop that keeps a pane drawn, and the terminal it draws in.
 
-use crate::draw::{changes, hit, length, plain, Line};
+use crate::draw::{changes, hit, length, plain, pressed, Line};
+use crate::keys::{Keyboard, Press, Then};
 use crate::mouse::{Mouse, Target, OFF, ON};
 use crate::terminal::{self, Answers, QUIET};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -39,6 +40,12 @@ pub fn ring() {
         // SAFETY: one byte from a buffer of one. A full pipe refuses it, and rings already.
         unsafe { libc::write(bell, [0u8].as_ptr().cast(), 1) };
     }
+}
+
+/// Have the pane end, as with Ctrl-C.
+pub fn end() {
+    ENDED.store(true, Relaxed);
+    ring();
 }
 
 /// The address that was copied last, and when.
@@ -268,19 +275,22 @@ pub fn guard() -> Option<libc::c_int> {
 /// Draw frame(cols, rows, beat) until the pane closes or Ctrl-C: once a second, or while it's shown
 /// and animated, at each step. While it's hidden nothing moves, and one that `rests` is drawn only
 /// when ring() says so. Each change on the screen costs herdr and the terminal more than it costs this.
-/// With a guard(), the terminal is asked for its colors, `recolor` is called when they're news, and if it `clicks`,
-/// what is clicked in it is followed. However it ends, the terminal is given back: if drawing panicked, that's returned.
+/// With a guard(), the terminal is asked for its colors, `recolor` is called when they're news, what is typed goes to
+/// `press`, and if it `clicks`, what is clicked in it is followed. However it ends, the terminal is given back: if drawing
+/// panicked, that's returned.
 pub fn live(
     frame: impl Fn(i64, i64, Option<Beat>) -> Vec<Line>,
     animated: impl Fn() -> bool,
     shown: impl Fn() -> bool,
     recolor: impl Fn(),
+    press: impl Fn(Press) -> Then,
     (rests, clicks): (bool, bool),
     guard: Option<libc::c_int>,
 ) -> thread::Result<()> {
     let Some(bell) = listen() else { return Ok(()) };
     let keys = guard.and_then(Keys::take);
-    let end = catch_unwind(AssertUnwindSafe(|| draw(bell, frame, animated, shown, recolor, (rests, clicks), keys.is_some())));
+    let end =
+        catch_unwind(AssertUnwindSafe(|| draw(bell, frame, animated, shown, recolor, press, (rests, clicks, keys.is_some()))));
     write(&[if keys.is_some() { OFF } else { "" }, &LEAVE.concat()].concat());
     drop(keys);
     end
@@ -292,10 +302,12 @@ fn draw(
     animated: impl Fn() -> bool,
     shown: impl Fn() -> bool,
     recolor: impl Fn(),
-    (rests, clicks): (bool, bool),
-    hears: bool,
+    press: impl Fn(Press) -> Then,
+    (rests, clicks, hears): (bool, bool, bool),
 ) {
-    let (mut mouse, mut answers, mut input) = (Mouse::default(), Answers::default(), if hears { libc::STDIN_FILENO } else { -1 });
+    let (mut mouse, mut keys) = (Mouse::<Target>::default(), Mouse::twice());
+    let (mut keyboard, mut answers) = (Keyboard::default(), Answers::default());
+    let mut input = if hears { libc::STDIN_FILENO } else { -1 };
     let mut last: Option<((i64, i64), Vec<Line>)> = None;
     let (mut step, mut sent) = (0, None);
     if write(&format!("\x1b[?1049h\x1b[?25l{}", if clicks && hears { ON } else { "" })) {
@@ -325,6 +337,7 @@ fn draw(
             }
             if before.is_none() {
                 mouse.forget();
+                keys.forget();
             }
             last = Some(((cols, rows), lines));
             let most = match (shown, animated) {
@@ -339,8 +352,16 @@ fn draw(
                     ring();
                 }
                 let there = last.as_ref().filter(|_| size() == Some((cols, rows)));
-                let at = |col, row| hit(there?.1.get(usize::try_from(row).ok()?)?, col).cloned();
-                mouse.read(bytes, at).into_iter().for_each(Target::go);
+                let line = |row| there?.1.get(usize::try_from(row).ok()?);
+                mouse.read(bytes, |col, row| hit(line(row)?, col).cloned()).into_iter().for_each(Target::go);
+                let clicked = keys.read(bytes, |col, row| pressed(line(row)?, col));
+                for one in keyboard.read(bytes).into_iter().chain(clicked) {
+                    match press(one) {
+                        Then::Nothing => {}
+                        Then::Draw => ring(),
+                        Then::End => end(),
+                    }
+                }
             };
             if !wait(bell, &mut input, most, read) && most == STEP {
                 step += 1;

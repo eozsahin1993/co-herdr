@@ -81,7 +81,7 @@ a_size_in_the_callers_environment_is_not_passed_on() {
 
 a_wrong_size_in_the_settings_file_sets_none() {
   plain
-  "$root/skills/coh-settings/settings.sh" --project app set "Compact at" 50k >/dev/null
+  by_hand "Compact at" 50k
   resume
   has "isn't a number of tokens of 100000 or more: 50k"
   has "web-coord: back"

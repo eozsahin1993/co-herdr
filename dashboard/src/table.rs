@@ -1,0 +1,929 @@
+//! The settings as a table to change: `coh settings` in a terminal.
+//!
+//! All of it is from the coh-settings skill's settings.sh, the only one that reads and writes them: the rows, what each
+//! can be and the words for it (its `table`), and what the user's own Claude Code is set to (its `now`). A change shows at
+//! once and is saved by a thread of its own, as settings.sh asks Claude Code whether it knows a model.
+
+use crate::draw::{clean, fit, length, plain, s, Line, Piece, Rgb};
+use crate::keys::{Press, Then};
+use crate::live::{self, Beat};
+use crate::settings::script;
+use crate::system::{finish, stamp, Stamp};
+use crate::theme::Palette;
+use crate::Screen;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// One value that a setting can have.
+#[derive(Clone, Debug, PartialEq)]
+struct Choice {
+    value: String,
+    /// As the user knows it.
+    shown: String,
+    help: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Row {
+    key: String,
+    /// What it's called, and for a role its tool, model or effort.
+    label: String,
+    part: String,
+    /// The project's own value, and the one for all projects.
+    own: Option<String>,
+    shared: Option<String>,
+    default: String,
+    flags: Vec<String>,
+    when: String,
+    /// What it can be, in words.
+    values: String,
+    choices: Vec<Choice>,
+    /// What else can be typed, and the help for that.
+    typed: Option<(String, String)>,
+    /// The help for a value that has none of its own.
+    help: String,
+}
+
+/// Where a value comes from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum From {
+    Project,
+    All,
+    Default,
+    /// It's set in each project, and nowhere else.
+    Each,
+}
+
+impl Row {
+    fn is(&self, flag: &str) -> bool {
+        self.flags.iter().any(|one| one == flag)
+    }
+
+    /// What counts without a value of its own there.
+    fn plain(&self, all: bool) -> &str {
+        self.shared.as_deref().filter(|_| !all).unwrap_or(&self.default)
+    }
+
+    fn set(&self, all: bool) -> &Option<String> {
+        if all {
+            &self.shared
+        } else {
+            &self.own
+        }
+    }
+
+    fn value(&self, all: bool) -> &str {
+        self.set(all).as_deref().unwrap_or(self.plain(all))
+    }
+
+    fn from(&self, all: bool) -> From {
+        match (all, &self.own, &self.shared) {
+            (true, ..) if self.is("alone") => From::Each,
+            (false, Some(_), _) => From::Project,
+            (_, _, Some(_)) => From::All,
+            _ => From::Default,
+        }
+    }
+
+    /// Whether there is something to choose.
+    fn changes(&self, all: bool) -> bool {
+        self.from(all) != From::Each && (self.choices.len() > 1 || self.typed.is_some())
+    }
+
+    fn wrong(&self, all: bool) -> bool {
+        match self.from(all) {
+            From::Project => self.is("own-wrong"),
+            From::All => self.is("shared-wrong"),
+            _ => false,
+        }
+    }
+
+    fn shown<'a>(&'a self, value: &'a str) -> &'a str {
+        self.choices.iter().find(|choice| choice.value == value).map_or(value, |choice| &choice.shown)
+    }
+
+    /// The setting that has what this role's `part` is.
+    fn beside(&self, part: &str) -> String {
+        format!("{} {part}", self.label)
+    }
+}
+
+/// All of it, as settings.sh has it now.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Content {
+    files: Vec<String>,
+    /// None outside a project: there are only the settings for all of them then.
+    project: Option<String>,
+    rows: Vec<Row>,
+    /// The user's own, and whether each is for all projects.
+    rules: Vec<(bool, String)>,
+}
+
+impl Content {
+    /// From what `settings.sh table` prints: it says there what each line is.
+    fn from(text: &str) -> Option<Self> {
+        let mut content = Content::default();
+        let some = |text: &str| (!text.is_empty()).then(|| clean(text));
+        for line in text.lines() {
+            match line.split('\t').collect::<Vec<_>>()[..] {
+                ["file", path] => content.files.push(path.to_owned()),
+                ["project", name] => content.project = Some(clean(name)),
+                ["setting", key, label, part, own, shared, default, flags, when, values] => content.rows.push(Row {
+                    key: key.to_owned(),
+                    label: clean(label),
+                    part: clean(part),
+                    own: some(own),
+                    shared: some(shared),
+                    default: clean(default),
+                    flags: flags.split_whitespace().map(str::to_owned).collect(),
+                    when: clean(when),
+                    values: clean(values),
+                    ..Row::default()
+                }),
+                ["type", what, help] => content.rows.last_mut()?.typed = Some((clean(what), clean(help))),
+                ["choice", "", _, help] => content.rows.last_mut()?.help = clean(help),
+                ["choice", value, shown, help] => {
+                    let choice = Choice { value: value.to_owned(), shown: clean(shown), help: clean(help) };
+                    content.rows.last_mut()?.choices.push(choice);
+                }
+                ["rule", whose, text] => content.rules.push((whose == "all", clean(text))),
+                _ => return None, // from another version than this
+            }
+        }
+        (!content.rows.is_empty()).then_some(content)
+    }
+
+    fn row(&self, key: &str) -> Option<&Row> {
+        self.rows.iter().find(|row| row.key == key)
+    }
+}
+
+/// A setting before it was changed, to have it back.
+#[derive(Clone, Debug, PartialEq)]
+struct Change {
+    key: String,
+    all: bool,
+    before: Option<String>,
+    /// That, as the user saw it.
+    was: String,
+}
+
+/// What a thread has to save.
+#[derive(Clone, Debug, PartialEq)]
+struct Job {
+    key: String,
+    all: bool,
+    /// None takes the line out.
+    value: Option<String>,
+    /// To have back exactly what was there, not what comes to the same.
+    back: bool,
+    /// What to say once it's done.
+    done: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Note {
+    Saving,
+    Saved(String),
+    /// Saved, and what settings.sh has to say about it.
+    Warned(String, String),
+    Failed(String),
+}
+
+#[derive(Default)]
+struct State {
+    content: Content,
+    /// Whether what is changed is for all projects.
+    all: bool,
+    /// The chosen row.
+    at: usize,
+    /// What is typed so far, while something is.
+    typing: Option<String>,
+    note: Option<Note>,
+    /// The setting that the note is about, and whether it's the one for all projects.
+    noted: (String, bool),
+    changes: Vec<Change>,
+    /// Whether the last change goes on: flipping past some values to another is one change.
+    goes_on: bool,
+    jobs: VecDeque<Job>,
+    /// Whether one is being saved.
+    busy: bool,
+    /// Whether the pane ends once all is saved.
+    ending: bool,
+    /// What a tool runs as with a model, or with none of its own: that model, and the effort.
+    runs_as: HashMap<(String, String), (String, String)>,
+}
+
+impl State {
+    fn row(&self) -> &Row {
+        &self.content.rows[self.at]
+    }
+
+    fn place(&self, all: bool) -> String {
+        self.content.project.clone().filter(|_| !all).unwrap_or_else(|| "all projects".to_owned())
+    }
+
+    /// The tool and the model of that row's role, if it's a model that can be asked about. "" is none of its own.
+    fn question(&self, row: &Row, all: bool) -> Option<(String, String)> {
+        let tool = self.content.row(&row.beside("tool"))?.value(all).to_owned();
+        let model = if row.part == "model" { "default" } else { self.content.row(&row.beside("model"))?.value(all) };
+        match model {
+            "auto" => None, // it differs from topic to topic
+            "default" => Some((tool, String::new())),
+            model => Some((tool, model.to_owned())),
+        }
+    }
+
+    /// A value as the table has it: `default` with what that is now.
+    fn words(&self, row: &Row, value: &str, all: bool) -> String {
+        let now = || {
+            let (model, effort) = self.runs_as.get(&self.question(row, all)?)?;
+            Some(if row.part == "model" { model } else { effort }).filter(|now| !now.is_empty())
+        };
+        match now().filter(|_| value == "default" && ["model", "effort"].contains(&row.part.as_str())) {
+            Some(now) => format!("default ({now})"),
+            None => row.shown(value).to_owned(),
+        }
+    }
+
+    /// The first thing to ask a tool that the table shows and doesn't know: the role, the tool and the model.
+    fn unknown(&self) -> Option<(String, (String, String))> {
+        let parts = self.content.rows.iter().filter(|row| ["model", "effort"].contains(&row.part.as_str()));
+        let asks = parts.flat_map(|row| [false, true].map(|all| Some((row.label.clone(), self.question(row, all)?))));
+        asks.flatten().find(|(_, question)| !self.runs_as.contains_key(question))
+    }
+
+    fn go(&mut self, at: usize) {
+        if at < self.content.rows.len() && at != self.at {
+            self.at = at;
+            self.still();
+        }
+    }
+
+    /// The last change is over, and what was said of it too.
+    fn still(&mut self) {
+        self.goes_on = false;
+        if self.note != Some(Note::Saving) {
+            self.note = None;
+        }
+    }
+
+    fn step(&mut self, by: i64) {
+        let row = self.row();
+        let (count, value) = (row.choices.len() as i64, row.value(self.all));
+        if !row.changes(self.all) || count == 0 {
+            return;
+        }
+        let to = match row.choices.iter().position(|choice| choice.value == value) {
+            Some(place) => (place as i64 + by).rem_euclid(count),
+            None if by < 0 => count - 1, // a typed one is behind them
+            None => 0,
+        };
+        self.choose(row.choices[to as usize].value.clone());
+    }
+
+    /// Give the chosen row that value.
+    fn choose(&mut self, value: String) {
+        let (all, row) = (self.all, self.row());
+        if !row.changes(all) || row.value(all) == value {
+            return;
+        }
+        let (key, before, was) = (row.key.clone(), row.set(all).clone(), self.words(row, row.value(all), all));
+        // As settings.sh will have it: what counts anyway needs no line.
+        let kept = row.is("alone") || all && row.is("asked");
+        let set = (kept || value != row.plain(all)).then(|| value.clone());
+        if !(self.goes_on && self.changes.last().is_some_and(|last| last.key == key && last.all == all)) {
+            self.changes.push(Change { key: key.clone(), all, before, was });
+        }
+        self.goes_on = true;
+        let was = self.changes.last().map(|last| (last.before == set, last.was.clone())).unwrap_or_default();
+        let place = self.place(all);
+        let done = match (&set, &was) {
+            (_, (true, _)) => {
+                self.changes.pop();
+                self.goes_on = false;
+                format!("Saved for {place}, as it was.")
+            }
+            (None, (_, was)) if !all => format!("Saved: {place} follows all projects again. It was {was}."),
+            (_, (_, was)) => format!("Saved for {place}. It was {was}."),
+        };
+        self.save(Job { key, all, value: Some(value), back: false, done }, set);
+    }
+
+    fn undo(&mut self) {
+        let Some(Change { key, all, before, was }) = self.changes.pop() else { return };
+        let Some(at) = self.content.rows.iter().position(|row| row.key == key) else { return };
+        (self.at, self.all, self.goes_on) = (at, all, false);
+        let done = format!("Undone for {}: it's {was} again.", self.place(all));
+        self.save(Job { key, all, value: before.clone(), back: true, done }, before);
+    }
+
+    /// Show it, and have it saved.
+    fn save(&mut self, job: Job, set: Option<String>) {
+        let row = &mut self.content.rows[self.at];
+        row.flags.retain(|flag| flag != if job.all { "shared-wrong" } else { "own-wrong" });
+        *(if job.all { &mut row.shared } else { &mut row.own }) = set;
+        // One that still waits for its turn is outdated.
+        self.jobs.retain(|waits| waits.key != job.key || waits.all != job.all);
+        self.noted = (job.key.clone(), job.all);
+        self.jobs.push_back(job);
+        self.note = Some(Note::Saving);
+    }
+
+    fn press(&mut self, press: Press) -> Then {
+        if let Some(text) = &mut self.typing {
+            match press {
+                Press::Char(c) if !c.is_whitespace() && crate::unicode::printable(c) => text.push(c),
+                Press::Back => drop(text.pop()),
+                Press::Enter => {
+                    let text = self.typing.take().unwrap_or_default();
+                    if !text.is_empty() {
+                        self.goes_on = false;
+                        self.choose(text);
+                    }
+                }
+                Press::Esc => self.typing = None,
+                Press::Row(_) | Press::Flip(..) | Press::Pick(_) | Press::All(_) => {
+                    self.typing = None;
+                    return self.press(press);
+                }
+                _ => {}
+            }
+            return Then::Draw;
+        }
+        match press {
+            Press::Up => self.go(self.at.wrapping_sub(1)),
+            Press::Down => self.go(self.at + 1),
+            Press::Left => self.step(-1),
+            Press::Right => self.step(1),
+            Press::Tab => return self.press(Press::All(!self.all)),
+            Press::All(all) => {
+                if self.content.project.is_some() && all != self.all {
+                    self.all = all;
+                    self.still();
+                }
+            }
+            Press::Enter | Press::Type => {
+                let row = self.row();
+                if row.typed.is_none() {
+                    self.step(1);
+                } else if row.changes(self.all) {
+                    self.still();
+                    self.typing = Some(String::new());
+                }
+            }
+            Press::Row(at) => self.go(at),
+            Press::Flip(at, by) => {
+                self.go(at);
+                self.step(by);
+            }
+            Press::Pick(place) => {
+                if let Some(choice) = self.row().choices.get(place) {
+                    self.choose(choice.value.clone());
+                }
+            }
+            Press::Char('u') => self.undo(),
+            Press::Char('q') => {
+                if self.jobs.is_empty() && !self.busy {
+                    return Then::End;
+                }
+                self.ending = true;
+            }
+            Press::Char(_) | Press::Back | Press::Esc => return Then::Nothing,
+        }
+        Then::Draw
+    }
+
+    /// A job is done: what it said, and all as it is now, if that could be read. Whether the pane may end.
+    fn saved(&mut self, job: Job, said: Result<String, String>, content: Option<Content>) -> bool {
+        self.busy = false;
+        let failed = said.is_err();
+        if self.jobs.is_empty() {
+            if let Some(content) = content {
+                self.renew(content);
+            }
+            // That it's saved is said only where it was changed. What went wrong, everywhere.
+            let here = self.is_noted();
+            self.note = Some(match said {
+                Ok(_) if !here => Note::Saved(String::new()),
+                Ok(said) if said.is_empty() => Note::Saved(job.done),
+                Ok(said) => Note::Warned(job.done, clean(&said.replace('\n', ". "))),
+                Err(why) => Note::Failed(clean(why.trim_start_matches("settings.sh: ").lines().next().unwrap_or_default())),
+            });
+            // What wasn't saved can't be undone.
+            let raw = self.content.row(&job.key).and_then(|row| row.set(job.all).clone());
+            if failed && self.changes.last().is_some_and(|last| last.key == job.key && last.all == job.all && last.before == raw)
+            {
+                self.changes.pop();
+            }
+            self.goes_on &= !failed;
+        }
+        self.ending &= !failed;
+        self.ending && self.jobs.is_empty()
+    }
+
+    /// Whether the note is about what is chosen now.
+    fn is_noted(&self) -> bool {
+        self.noted == (self.row().key.clone(), self.all)
+    }
+
+    /// Take what the files say now, also if someone else changed them.
+    fn renew(&mut self, content: Content) {
+        let key = self.row().key.clone();
+        self.at = content.rows.iter().position(|row| row.key == key).unwrap_or(0);
+        self.all |= content.project.is_none();
+        self.content = content;
+    }
+}
+
+/// Where the parts of a row start, in a pane of that width.
+struct Columns {
+    narrow: bool,
+    part: i64,
+    value: i64,
+    from: i64,
+}
+
+fn columns(cols: i64) -> Columns {
+    if cols < 80 {
+        Columns { narrow: true, part: 14, value: 22, from: 43 }
+    } else {
+        Columns { narrow: false, part: 15, value: 23, from: 48 }
+    }
+}
+
+fn width(line: &[Piece]) -> i64 {
+    line.iter().map(Piece::width).sum()
+}
+
+fn pad(line: &mut Line, to: i64) {
+    line.push(plain(" ".repeat((to - width(line)).max(0) as usize)));
+}
+
+/// Cut to that width, and marked if it was.
+fn cut(text: &str, room: i64) -> String {
+    if fit(text, i64::MAX).1 <= room {
+        text.to_owned()
+    } else {
+        format!("{}…", fit(text, room - 1).0)
+    }
+}
+
+/// In lines of at most that width, broken between words, or in one that is longer.
+fn wrap(text: &str, room: i64) -> Vec<String> {
+    let (mut lines, mut line, room) = (Vec::new(), String::new(), room.max(8));
+    for word in text.split_whitespace() {
+        if !line.is_empty() && fit(&line, i64::MAX).1 + 1 + fit(word, i64::MAX).1 > room {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        let mut rest = word;
+        while fit(rest, i64::MAX).1 > room {
+            let start = fit(rest, room).0;
+            lines.push(start.to_owned());
+            rest = &rest[start.len()..];
+        }
+        line.push_str(rest);
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
+impl State {
+    /// What is changed, and with it what comes from there: this project is blue, and all of them are purple.
+    fn color(&self, all: bool, p: &Palette) -> Rgb {
+        if all {
+            p.pink
+        } else {
+            p.blue
+        }
+    }
+
+    fn title(&self, cols: i64, p: &Palette) -> Line {
+        let tab = |text: &str, all: bool| {
+            let text = format!(" {text} ");
+            let piece = if all == self.all { s(text, p.ink).bold().on(self.color(all, p)) } else { s(text, p.dim).on(p.track) };
+            piece.key(Press::All(all))
+        };
+        let mut title = vec![plain("Settings for ").bold()];
+        if let Some(project) = &self.content.project {
+            title.extend([tab(&cut(project, (cols - 30).max(6)), false), plain(" ")]);
+        }
+        title.push(tab("all projects", true));
+        title
+    }
+
+    /// `named` is whether it says whose it is: only the first row in sight of a role does.
+    fn line(&self, at: usize, named: bool, cols: i64, p: &Palette) -> Line {
+        let (row, all, on) = (&self.content.rows[at], self.all, at == self.at);
+        let (columns, mine, from) = (columns(cols), self.color(all, p), row.from(all));
+        let bold = |piece: Piece, bold: bool| if bold { piece.bold() } else { piece };
+        let mut line = vec![s(if on { "▌" } else { " " }, mine).key(Press::Row(at)), plain(" ")];
+        if named || row.part.is_empty() {
+            line.push(bold(plain(&row.label), on));
+        }
+        if !row.part.is_empty() {
+            pad(&mut line, columns.part);
+            line.push(if on { plain(&row.part).bold() } else { s(&row.part, p.dim) });
+        }
+        pad(&mut line, columns.value);
+
+        let typing = self.typing.as_ref().filter(|_| on);
+        let changes = row.changes(all);
+        let arrow = |text: &str, by| if on { s(text, mine).bold() } else { s(text, p.off) }.key(Press::Flip(at, by));
+        let words = match from {
+            From::Each => "set in each project".to_owned(),
+            _ => self.words(row, row.value(all), all),
+        };
+        let says_default = words.starts_with("default");
+        // Where it's from fits behind most values. A longer one is cut, as far as something is there.
+        let blank = typing.is_some() || !changes || from == From::Default && says_default && row.own.is_none();
+        let room = if blank { cols } else { columns.from } - columns.value - 5;
+        if let Some(text) = typing {
+            let mut tail = text.as_str();
+            while fit(tail, i64::MAX).1 > room - 1 {
+                tail = &tail[tail.chars().next().map_or(0, char::len_utf8)..];
+            }
+            line.extend([arrow("‹ ", 0), plain(tail).bold(), s("█", p.text), arrow(" ›", 0)]);
+        } else {
+            let own = matches!((from, all), (From::Project, false) | (From::All, true));
+            let quiet = !on && (matches!(from, From::Default | From::Each) || !changes);
+            let value = cut(&words, room);
+            let value = match () {
+                () if row.wrong(all) => s(value, p.red),
+                () if quiet => s(value, p.dim),
+                () => plain(value),
+            };
+            if changes {
+                line.extend([arrow("‹ ", -1), bold(value, own), arrow(" ›", 1)]);
+            } else {
+                line.extend([plain("  "), value]);
+            }
+        }
+
+        if typing.is_none() {
+            let words = |from| match (from, columns.narrow) {
+                (From::Project, false) => "this project",
+                (From::Project, true) => "here",
+                (From::All, false) => "all projects",
+                (From::All, true) => "all",
+                (From::Default, _) if !says_default && changes => "default",
+                _ => "",
+            };
+            let color = match from {
+                From::Project => self.color(false, p),
+                From::All if all => self.color(true, p),
+                _ => p.dim,
+            };
+            let mut behind = vec![s(words(from), color)];
+            // What else there is to know, as far as there's room for it.
+            let more = match (from, &row.own, &self.content.project) {
+                (From::Project, ..) if !row.is("alone") && !row.is("own-wrong") => {
+                    Some((format!("others: {}", row.shown(row.plain(false))), p.dim))
+                }
+                (From::All | From::Default, Some(own), Some(project)) if all => {
+                    Some((format!("{project} has its own: {}", row.shown(own)), self.color(false, p)))
+                }
+                _ => None,
+            };
+            if let Some((more, color)) = more.filter(|_| !columns.narrow) {
+                if width(&behind) > 0 {
+                    behind.push(s(" · ", p.dim));
+                }
+                behind.push(s(more, color));
+                if columns.from + width(&behind) > cols {
+                    behind.truncate(1);
+                }
+            }
+            if width(&behind) > 0 {
+                pad(&mut line, columns.from);
+                line.extend(behind);
+            }
+        }
+        if on {
+            pad(&mut line, cols);
+            line = line.into_iter().map(|piece| piece.on(p.track)).collect();
+        }
+        line
+    }
+
+    /// Below the table: what the chosen row can be, what it does, from when a change counts, and what was just saved.
+    fn block(&self, cols: i64, p: &Palette) -> Vec<Line> {
+        let (row, all) = (self.row(), self.all);
+        let value = row.value(all);
+        let mut block = Vec::new();
+        let mut strip = vec![plain(" ")];
+        let mut offer = |text: &str, on: bool, to: Press| {
+            let text = format!(" {text} ");
+            if width(&strip) + fit(&text, i64::MAX).1 > cols {
+                block.push(std::mem::replace(&mut strip, vec![plain(" ")]));
+            }
+            strip.push(if on { plain(text).bold().on(p.off) } else { s(text, p.dim).key(to) });
+        };
+        if row.from(all) != From::Each {
+            for (place, choice) in row.choices.iter().enumerate() {
+                offer(&choice.shown, self.typing.is_none() && choice.value == value, Press::Pick(place));
+            }
+            if row.typed.is_some() {
+                if !row.choices.iter().any(|choice| choice.value == value) && self.typing.is_none() {
+                    offer(&cut(value, cols - 12), true, Press::Type);
+                }
+                offer("other…", self.typing.is_some(), Press::Type);
+            }
+        }
+        block.push(strip);
+
+        let mut say = |text: &str, mark: &str, color: Option<Rgb>| {
+            for (i, part) in wrap(text, cols - 3 - length(mark)).into_iter().enumerate() {
+                let part = format!("  {}{part}", if i == 0 { mark.to_owned() } else { " ".repeat(mark.chars().count()) });
+                block.push(vec![color.map_or_else(|| plain(&part), |color| s(&part, color))]);
+            }
+        };
+        let help = row.choices.iter().find(|choice| choice.value == value).map_or(&row.help, |choice| &choice.help);
+        match (&self.typing, &row.typed) {
+            (Some(_), Some((_, help))) => say(help, "", None),
+            _ if row.wrong(all) => {
+                say(help, "", None);
+                say(&format!("{value} is wrong here. It can be {}.", row.values), "", Some(p.red));
+            }
+            _ if row.from(all) == From::Each => {
+                say(&format!("{} It's set in each project, never for all at once.", row.help), "", None)
+            }
+            _ => say(help, "", None),
+        }
+        let changed = matches!(self.note, Some(Note::Saving | Note::Saved(_) | Note::Warned(..))) && self.is_noted();
+        let when = match (&self.note, &row.own, &self.content.project) {
+            _ if row.from(all) == From::Each => String::new(),
+            (Some(Note::Warned(_, warning)), ..) => warning.clone(),
+            (_, Some(_), Some(project)) if all => {
+                let but = format!("{}, but not in {project}, which has its own.", row.when.trim_end_matches('.'));
+                if fit(&but, i64::MAX).1 <= cols - 3 {
+                    but
+                } else {
+                    row.when.clone()
+                }
+            }
+            _ => row.when.clone(),
+        };
+        let stands_out = matches!(self.note, Some(Note::Warned(..))) || changed && row.is("restart");
+        say(&when, "", Some(if stands_out { p.yellow } else { p.dim }));
+        match &self.note {
+            Some(Note::Saving) => say("Saving…", "", Some(p.dim)),
+            Some(Note::Saved(done) | Note::Warned(done, _)) => say(done, "✓ ", Some(p.green)),
+            Some(Note::Failed(why)) => say(&format!("Not saved: {why}"), "✗ ", Some(p.red)),
+            None => {}
+        }
+        if !columns(cols).narrow {
+            block.resize(block.len().max(4), Vec::new()); // so that nothing below it moves
+        }
+        block
+    }
+
+    fn keys(&self, cols: i64, p: &Palette) -> Vec<Line> {
+        let row = self.row();
+        let mut keys: Vec<(&str, String, Option<Press>)> = Vec::new();
+        if self.typing.is_some() {
+            keys.push(("enter", "save".to_owned(), Some(Press::Enter)));
+            keys.push(("esc", "leave it as it was".to_owned(), Some(Press::Esc)));
+        } else {
+            keys.push(("↑↓", "choose".to_owned(), None));
+            if row.changes(self.all) {
+                keys.push(("←→", "change".to_owned(), None));
+                if let Some((what, _)) = &row.typed {
+                    keys.push(("enter", format!("type {what}"), Some(Press::Type)));
+                }
+            }
+            if !self.changes.is_empty() {
+                keys.push(("u", "undo".to_owned(), Some(Press::Char('u'))));
+            }
+            if let Some(project) = &self.content.project {
+                let other = if self.all { format!("only {}", cut(project, 24)) } else { "all projects".to_owned() };
+                keys.push(("tab", other, Some(Press::Tab)));
+            }
+            keys.push(("q", "done".to_owned(), Some(Press::Char('q'))));
+        }
+        let gap = if columns(cols).narrow { 2 } else { 3 };
+        let (mut lines, mut line) = (Vec::new(), vec![plain("  ")]);
+        for (key, does, to) in keys {
+            if width(&line) + length(key) + 1 + length(&does) > cols && line.len() > 1 {
+                lines.push(std::mem::replace(&mut line, vec![plain("  ")]));
+            }
+            line.extend([plain(key).bold().key(to), s(format!(" {does}"), p.dim).key(to), plain(" ".repeat(gap))]);
+        }
+        lines.push(line);
+        lines
+    }
+
+    /// The user's own rules, which are only shown. For all projects, without those of this one.
+    fn rules(&self, cols: i64, p: &Palette) -> Vec<Line> {
+        let columns = columns(cols);
+        let mut lines = Vec::new();
+        for (all, text) in self.content.rules.iter().filter(|(all, _)| *all || !self.all) {
+            for (i, part) in wrap(text, columns.from.min(cols) - 4).into_iter().enumerate() {
+                let mut line = vec![plain("  "), plain(part)];
+                if i == 0 {
+                    pad(&mut line, columns.from);
+                    let words = match (all, columns.narrow) {
+                        (true, false) => "all projects",
+                        (true, true) => "all",
+                        (false, false) => "this project",
+                        (false, true) => "here",
+                    };
+                    line.push(s(words, if *all && !self.all { p.dim } else { self.color(*all, p) }));
+                }
+                lines.push(line);
+            }
+        }
+        if !lines.is_empty() {
+            lines.insert(0, vec![plain("rules").bold()]);
+            lines.push(vec![s("  To change a rule, tell the coordinator.", p.dim)]);
+        }
+        lines
+    }
+
+    fn frame(&self, cols: i64, rows: i64, p: &Palette) -> Vec<Line> {
+        let (block, keys) = (self.block(cols, p), self.keys(cols, p));
+        let count = self.content.rows.len();
+        // An empty line between the groups: before the roles, and after them.
+        let gaps: Vec<bool> = (0..count)
+            .map(|at| at > 0 && self.content.rows[at].part.is_empty() != self.content.rows[at - 1].part.is_empty())
+            .collect();
+        let empty = gaps.iter().filter(|&&gap| gap).count() as i64 + 3;
+        let (rest, rows) = (1 + (block.len() + keys.len()) as i64, rows.max(1));
+        // In a short pane the empty lines go first, and then the table scrolls.
+        let airy = rest + count as i64 + empty <= rows;
+        let seen = if airy { count } else { ((rows - rest).max(1) as usize).min(count) };
+        let first = (self.at + 1 + seen / 2).min(count).saturating_sub(seen).min(self.at);
+        let mut out = vec![self.title(cols, p)];
+        let air = |out: &mut Vec<Line>| {
+            if airy {
+                out.push(Vec::new());
+            }
+        };
+        air(&mut out);
+        for at in first..first + seen {
+            if gaps[at] {
+                air(&mut out);
+            }
+            let named = at == first || gaps[at] || self.content.rows[at].label != self.content.rows[at - 1].label;
+            out.push(self.line(at, named, cols, p));
+        }
+        air(&mut out);
+        out.extend(block);
+        air(&mut out);
+        out.extend(keys);
+        // The rules have what is left, if that is enough for one.
+        let (rules, left) = (self.rules(cols, p), (rows - out.len() as i64 - 1).max(0) as usize);
+        if !rules.is_empty() && airy && left >= 3 {
+            out.push(Vec::new());
+            let (all, last) = (rules.len() <= left, left - 1);
+            out.extend(rules.into_iter().take(if all { left } else { last }));
+            if !all {
+                out.push(vec![s("  … all of them: coh settings --once", p.dim)]);
+            }
+        }
+        out.truncate(rows as usize);
+        out
+    }
+}
+
+/// The table, with the threads that save it and ask what the defaults are.
+pub struct Table {
+    state: Mutex<State>,
+    /// Something was pressed, or done.
+    news: Condvar,
+}
+
+/// How often it looks whether someone else changed the settings.
+const LOOK: Duration = Duration::from_secs(2);
+/// How long the end waits for what is still being saved.
+const PATIENCE: Duration = Duration::from_secs(15);
+
+fn read() -> Result<Content, String> {
+    let text = finish(&script(), &["table"])?;
+    Content::from(&text).ok_or_else(|| "settings.sh is of another version: run coh update".to_owned())
+}
+
+impl Table {
+    pub fn open() -> Result<Self, String> {
+        let content = read()?;
+        let state = State { all: content.project.is_none(), content, ..State::default() };
+        Ok(Table { state: Mutex::new(state), news: Condvar::new() })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Save what was changed, one after the other, and in between see what others changed.
+    fn keep(&self) {
+        let mut before: Option<Vec<Stamp>> = None;
+        loop {
+            let mut state = self.lock();
+            if state.jobs.is_empty() {
+                state = self.news.wait_timeout(state, LOOK).unwrap_or_else(PoisonError::into_inner).0;
+            }
+            let files = state.content.files.clone();
+            let stamps = || files.iter().map(|path| stamp(path)).collect::<Vec<_>>();
+            if let Some(job) = state.jobs.pop_front() {
+                state.busy = true;
+                drop(state);
+                let mut args = if job.all { vec!["--shared"] } else { vec![] };
+                match (&job.value, job.back) {
+                    (Some(value), false) => args.extend(["pick", &job.key, value]),
+                    (Some(value), true) => args.extend(["set", &job.key, value]),
+                    (None, _) => args.extend(["remove", &job.key]),
+                }
+                // What `set` and `remove` say is for a script. Only `pick` says no more than there is to know.
+                let said = finish(&script(), &args).map(|said| if job.back { String::new() } else { said });
+                before = Some(stamps());
+                let content = read().ok();
+                let ends = self.lock().saved(job, said, content);
+                self.news.notify_all();
+                if ends {
+                    live::end();
+                }
+                live::ring();
+                continue;
+            }
+            drop(state);
+            let now = stamps();
+            if before.as_ref() != Some(&now) {
+                before = Some(now); // from before it's read, so that a change meanwhile isn't missed
+                if let Ok(content) = read() {
+                    let mut state = self.lock();
+                    if state.jobs.is_empty() && state.content != content {
+                        state.renew(content);
+                        live::ring();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Find out what the defaults are now, one after the other, as that takes a moment.
+    fn ask(&self) {
+        loop {
+            let state = self.lock();
+            let Some((role, question)) = state.unknown() else {
+                drop(self.news.wait(state).unwrap_or_else(PoisonError::into_inner));
+                continue;
+            };
+            drop(state);
+            let said = finish(&script(), &["now", &role, &question.1]).unwrap_or_default();
+            let (model, effort) = said.split_once('\t').unwrap_or_default();
+            self.lock().runs_as.insert(question, (clean(model), clean(effort)));
+            live::ring();
+        }
+    }
+}
+
+impl Screen for Table {
+    const RESTS: bool = false;
+    const CLICKS: bool = true;
+    const MOVES: bool = false;
+
+    fn once(&self) {}
+
+    fn start(self: Arc<Self>) {
+        let table = Arc::clone(&self);
+        thread::spawn(move || table.keep());
+        thread::spawn(move || self.ask());
+    }
+
+    fn chat(&self) -> Vec<String> {
+        Vec::new() // settings.sh does that
+    }
+
+    fn frame(&self, cols: i64, rows: i64, palette: &Palette, _: Option<Beat>) -> Vec<Line> {
+        self.lock().frame(cols, rows, palette)
+    }
+
+    fn press(&self, press: Press) -> Then {
+        let then = self.lock().press(press);
+        self.news.notify_all();
+        then
+    }
+
+    fn leave(&self) -> Option<String> {
+        let (mut state, end) = (self.lock(), Instant::now() + PATIENCE);
+        let waited = state.busy || !state.jobs.is_empty();
+        while state.busy || !state.jobs.is_empty() {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Some("coh: the last change may not be saved: see coh settings".to_owned());
+            }
+            state = self.news.wait_timeout(state, left).unwrap_or_else(PoisonError::into_inner).0;
+        }
+        match &state.note {
+            Some(Note::Failed(why)) if waited => Some(format!("coh: the last change wasn't saved: {why}")),
+            _ => None,
+        }
+    }
+}

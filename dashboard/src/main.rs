@@ -2,12 +2,13 @@
 //!
 //!     coh-panes report [--no-repo] [--once|--chat]   this repo's topics, from herdr and gh
 //!     coh-panes usage [--no-repo] [--once|--chat]    the plan limits, and tokens today per topic
+//!     coh-panes settings                             the settings, as a table to change
 //!     coh-panes bar                                  one line for herdr's own bar: the plan limits
 //!     coh-panes theme                                the colors, each by its name, for a script that shows some
 //!     coh-panes theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
 //!     coh-panes tell <request>                       sends herdr's socket that JSON, for open.sh and order.sh
 //!
-//! pane.sh runs the first two, from inside the project's folder. --no-repo is for a
+//! pane.sh runs the first three, from inside the project's folder. --no-repo is for a
 //! coordinator without a code repository. --once prints one frame and ends.
 //! --chat prints the same as a short Markdown list, to post in a chat and read on a phone.
 
@@ -16,12 +17,14 @@
 mod claude;
 mod draw;
 mod herdr;
+mod keys;
 mod live;
 mod mouse;
 mod report;
 mod settings;
 mod sidebar;
 mod system;
+mod table;
 mod terminal;
 mod theme;
 mod time;
@@ -30,6 +33,7 @@ mod usage;
 
 use draw::Line;
 use herdr::Shown;
+use keys::{Press, Then};
 use live::Beat;
 use report::Report;
 use settings::Settings;
@@ -40,6 +44,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::{env, io};
 use system::{every, run};
+use table::Table;
 use theme::Palette;
 use usage::Usage;
 
@@ -60,6 +65,8 @@ trait Screen: Send + Sync + 'static {
     const RESTS: bool;
     /// Whether something in it can be clicked. In one without, the mouse stays herdr's, to select text.
     const CLICKS: bool = false;
+    /// Whether it follows the setting `Animations`.
+    const MOVES: bool = true;
     /// Read everything once.
     fn once(&self);
     /// Keep it up to date from now on.
@@ -68,6 +75,14 @@ trait Screen: Send + Sync + 'static {
     fn frame(&self, cols: i64, rows: i64, palette: &Palette, beat: Option<Beat>) -> Vec<Line>;
     /// Look at herdr's config again.
     fn follow(&self) {}
+    /// A key, or a click that stands for one.
+    fn press(&self, _: Press) -> Then {
+        Then::Nothing
+    }
+    /// The pane has ended, and the terminal is as before. What to say there, if something went wrong.
+    fn leave(&self) -> Option<String> {
+        None
+    }
 }
 
 fn print(text: &str) {
@@ -118,6 +133,9 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
     let (sees, animates, mut settings, mut followed) =
         (Arc::clone(&seen), Arc::clone(&animated), Settings::new(project), S::RESTS);
     let mut animate = move || {
+        if !S::MOVES {
+            return;
+        }
         let Some(value) = settings.news("Animations") else { return };
         let on = settings::animated(&value);
         if on && !followed {
@@ -144,8 +162,14 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
     Arc::clone(&screen).start();
     let colors = || *palette.lock().unwrap_or_else(PoisonError::into_inner);
     let frame = |cols, rows, beat| screen.frame(cols, rows, &colors(), beat);
-    if live::live(frame, || animated.load(Relaxed), || seen.now(), recolor, (S::RESTS, S::CLICKS), guard).is_err() {
+    let press = |press| screen.press(press);
+    let ended = live::live(frame, || animated.load(Relaxed), || seen.now(), recolor, press, (S::RESTS, S::CLICKS), guard);
+    let left = screen.leave();
+    if ended.is_err() {
         fail(&words.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+    if let Some(left) = left {
+        fail(&left);
     }
 }
 
@@ -158,6 +182,10 @@ fn main() {
         ["theme", "claude"] => match theme::dress_claude() {
             Ok(()) => return,
             Err(error) => fail(&format!("coh: couldn't write Claude's theme: {error}")),
+        },
+        ["settings"] => match Table::open() {
+            Ok(table) => return show(Arc::new(table), &Arc::new(Shown::new()), "", false, false),
+            Err(error) => fail(&format!("coh: the settings can't be read: {error}")),
         },
         ["tell", request] => match herdr::tell(request) {
             Ok(answer) if !answer.is_empty() => return,

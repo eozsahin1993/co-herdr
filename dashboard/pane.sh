@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run one live pane of the dashboard in this terminal, or say what it's missing.
-# show.sh runs it, for `coh report` and `coh usage`.
+# show.sh runs it, for `coh report`, `coh usage` and `coh settings`.
 #
 #   pane.sh report|usage [--no-repo] [--once|--chat]
+#   pane.sh settings
 set -uo pipefail
 
 # shellcheck source=dashboard/binary.sh
@@ -10,8 +11,8 @@ source "$(dirname "$0")/binary.sh"
 screen=${1:-}
 case $screen in
   report) tools="herdr git" ;;
-  usage) tools="git" ;;
-  *) echo "usage: pane.sh report|usage [--no-repo] [--once|--chat]" >&2; exit 2 ;;
+  usage|settings) tools="git" ;;
+  *) echo "usage: pane.sh report|usage [--no-repo] [--once|--chat] | settings" >&2; exit 2 ;;
 esac
 
 missing=""

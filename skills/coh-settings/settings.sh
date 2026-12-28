@@ -17,6 +17,11 @@
 #   settings.sh check <Key> <value>  whether it can be set to that: what is wrong with it, or what to know about it
 #   settings.sh carry [--dry-run]    in all files: write down for leads what an older Worker model says for them too
 #
+# For the table that `coh settings` shows (dashboard/src/table.rs), also with --shared for the second:
+#   settings.sh table                all that it shows, in lines with tabs: see `table` below
+#   settings.sh pick <Key> <value>   as set, but what counts without a line of its own gets none. Prints only what to know about it
+#   settings.sh now <Role> [<model>] what that role's agent runs as now, with that model or with none of its own: model, tab, effort
+#
 # The project is the repo you run it in (by its main checkout's folder name),
 # or the folder itself outside a repo. --project <name> picks one instead.
 #
@@ -41,6 +46,9 @@
 # Until January 2027, `Worker model` was for leads too. The file itself says which it is, as several machines can share it, some
 # with an older co-herdr: a `Worker model` in a file without any line for `Lead model` is from before, and is for leads too. So
 # this script never leaves one alone: an empty "- Lead model:" beside it says that leads have none of their own there.
+#
+# The user knows two things by another name than the files have, and both work here: `Workers` is "Busy at once", as it counts
+# leads too, and `Merge: me` is "the coordinator", as in a table that the user changes "me" would be the user.
 # shellcheck disable=SC2016  # the $0 and $1 in single quotes are awk's
 set -euo pipefail
 
@@ -49,7 +57,7 @@ die() { echo "settings.sh: $*" >&2; exit 1; }
 
 # --- The settings there are ---
 
-keys=(Review Merge PRs Workers Permissions "Coordinator model" "Coordinator effort"
+keys=(Review Merge PRs Permissions Workers "Coordinator model" "Coordinator effort"
   "Lead model" "Lead effort" "Worker model" "Worker effort" "Compact at" Animations "Message color" Agent)
 # What the coordinator asks for, once: the shared ones, and Merge in each project.
 asked=(Review PRs Workers)
@@ -61,14 +69,14 @@ about() {
   default="" values=""
   case $1 in
     Review) default=skim allowed='none|skim|thorough' ;;
-    Merge) default=you allowed='you|me' ;;
+    Merge) default=you allowed='you|me' values="you or the coordinator" ;;
     PRs) default=single allowed='single|stacked' ;;
-    Workers) default=none allowed='none|[1-9][0-9]*' values="none or a number, 1 or more" ;;
+    Workers) default=none allowed='none|[1-9][0-9]*' values="no limit or a number, 1 or more" ;;
     Permissions) default=auto allowed='auto|manual|acceptEdits' ;;
     "Coordinator model") allowed="$a_word" values="a model and, after it, an effort: such as opus xhigh" ;;
     "Lead model"|"Worker model") allowed="$a_word" values="auto, or a model and, after it, an effort: such as opus xhigh" ;;
     "Coordinator effort"|"Lead effort"|"Worker effort") allowed="$a_word" values="an effort of its agent, such as high" ;;
-    "Compact at") allowed='[1-9][0-9]{0,8}[kK]?' values="a number of tokens, such as 200k" ;;
+    "Compact at") allowed='default|[1-9][0-9]{0,8}[kK]?' values="a number of tokens, such as 200k" ;;
     Animations) default=on allowed='on|off' ;;
     # As agent_message_colors in agents/claude.sh.
     "Message color") default=off allowed='off|theme|blue|teal|purple|amber|blue-light|teal-light|purple-light|amber-light' ;;
@@ -91,6 +99,21 @@ reads_as() {
   split_mark "$2"
   if [[ $part == effort ]]; then is_allowed "$1" "$said"; return; fi
   split_words "$said" && is_allowed "$1" "$model" && { [[ -z $effort ]] || is_allowed "$role effort" "$effort"; }
+}
+# The user's names: label_of <Key> and said_as <Key> <value> give them, in $label and $said_so. key_of <name> and
+# value_of <Key> <value> take them, and those of the files.
+label_of() { label=$1; [[ $1 != Workers ]] || label="Busy at once"; }
+said_as() {
+  said_so=$2
+  case $1:$2 in Merge:me) said_so="the coordinator" ;; Workers:none) said_so="no limit" ;; esac
+}
+key_of() { case $1 in "Busy at once"|"busy at once") echo Workers ;; *) printf '%s\n' "$1" ;; esac; }
+value_of() {
+  case $1:$2 in
+    "Merge:the coordinator"|Merge:coordinator) echo me ;;
+    "Workers:no limit") echo none ;;
+    *) printf '%s\n' "$2" ;;
+  esac
 }
 roles=(Coordinator Lead Worker)
 # of_role <Key>: whether it's the model or the effort of a role: that is then in $role, and which of the two in $part.
@@ -718,15 +741,15 @@ in_words() {
     Review:thorough) echo "thorough: a full code review" ;;
     Review:none) echo "none: you review it yourself" ;;
     Merge:you) echo "you: you merge" ;;
-    Merge:me) echo "me: the coordinator merges" ;;
+    Merge:me) echo "the coordinator: it merges by itself" ;;
     PRs:single) echo "single: one per task" ;;
     PRs:stacked) echo "stacked: small ones that build on each other" ;;
-    Workers:none) echo "none: no limit" ;;
-    Workers:*) echo "$2: at most $2 at once, leads included" ;;
+    Workers:none) echo "no limit: on leads and workers" ;;
+    Workers:*) echo "$2: leads and workers together" ;;
     Permissions:auto) echo "auto: only risky steps are checked" ;;
     Permissions:manual) echo "manual: you approve each step" ;;
     Permissions:acceptEdits) echo "acceptEdits: edits run, commands ask" ;;
-    "Compact at:") echo "not set: your own /autocompact decides" ;;
+    "Compact at:"|"Compact at:default") echo "not set: your own /autocompact decides" ;;
     "Compact at:"*) echo "$2: its chat is summarized near $2 tokens" ;;
     Animations:on) echo "on: the report and usage move" ;;
     Animations:off) echo "off: the report and usage stand still" ;;
@@ -772,21 +795,23 @@ role_row() {
 
 # rows: for the user, a line per setting: its name, its value in words and where it's from, with tabs between.
 rows() {
-  local k value from where others role part
+  local k value from where others role part label said_so
   for k in "${keys[@]}"; do
     if of_role "$k"; then [[ $part == effort ]] || role_row "$role"; continue; fi
     in_force "$k"
     [[ $k != Agent || $from != default ]] || continue
-    if $is_shared && [[ $k == Merge ]]; then printf '%s\t%s\t%s\n' "$k" "set in each project" "each project"; continue; fi
+    label_of "$k"
+    if $is_shared && [[ $k == Merge ]]; then printf '%s\t%s\t%s\n' "$label" "set in each project" "each project"; continue; fi
     case $from in
       project)
         where="this project"
         others=$([[ $k == Merge ]] || value_in "$shared" "$k")
-        if [[ -n $others && $others != "$value" ]]; then where+=" (others: $others)"; fi ;;
+        said_as "$k" "$others"
+        if [[ -n $others && $others != "$value" ]]; then where+=" (others: $said_so)"; fi ;;
       shared) where="all projects" ;;
       default) where="default" ;;
     esac
-    printf '%s\t%s\t%s\n' "$k" "$(in_words "$k" "${value//$'\t'/ }")" "${where//$'\t'/ }"
+    printf '%s\t%s\t%s\n' "$label" "$(in_words "$k" "${value//$'\t'/ }")" "${where//$'\t'/ }"
   done
 }
 
@@ -878,7 +903,7 @@ for_people() {
   if [[ $1 == chat ]]; then
     printf '\nTo change something, say what you want changed, such as "review more thoroughly", and add "in this project" if it is only for this one.\n'
   else
-    printf '\nTo change them, type /coh settings in Claude and say what you want changed.\n'
+    printf '\nTo change them, run coh settings in a terminal, or say in Claude what you want changed.\n'
   fi
 }
 
@@ -887,10 +912,16 @@ one_line() { printf '%s' "$1" | tr '\r\n' '  '; }
 
 # check_value <Key> <value>: ends here if it can't be set to that. $note is what else to know.
 check_value() {
-  local values default allowed role part said kind on model="" effort="" value from
+  local values default allowed role part said kind on model="" effort="" value from label
   note=""
   about "$1"
-  reads_as "$1" "$2" || die "$1 can be $values, not: $2"
+  label_of "$1"
+  reads_as "$1" "$2" || die "$label can be $values, not: $2"
+  if [[ "$1" == "Compact at" && $2 != default ]]; then
+    use_agent "$coordinator_agent"
+    on=${2%[kK]}; [[ $on == "$2" ]] || on=$((on * 1000))
+    (( on >= agent_least_compact )) || die "$1 can be $((agent_least_compact / 1000))k tokens or more, not: $2"
+  fi
   of_role "$1" || return 0
   # Both files are looked at while it's set: not half of it, then.
   for on in "$own" "$shared"; do [[ ! -e $on || -r $on ]] || die "can't read $on, so nothing was changed"; done
@@ -952,10 +983,218 @@ set_value() {
   fi
 }
 
+# change <Key> <value>: what `set` does with a setting, checked first. $note is what else to know.
+change() {
+  local role part said kind model="" effort="" mark
+  if $is_shared && [[ $1 == Merge ]]; then die "who merges is set in each project, never for all at once: leave out --shared"; fi
+  check_value "$1" "$2"
+  if of_role "$1"; then if $is_shared; then carry "" "$shared"; else carry "" "$own"; fi; fi
+  take_lock
+  split_mark "$2"
+  if of_role "$1" && [[ $part == model ]] && split_words "$said" && [[ -n $effort ]]; then
+    mark=${2#"$said"}
+    set_value "$1" "$model$mark"
+    set_value "$role effort" "$effort$mark"
+  else set_value "$1" "$2"; fi
+}
+
+# take_out <file> <Key>: what `remove` does with a setting. $work/dropped has what is gone.
+take_out() {
+  local role part
+  if of_role "$2"; then carry "" "$1"; fi
+  take_lock
+  if of_role "$2"; then part_lines "$1" "$role"; fi
+  drop_line "$1" "$2"
+}
+
+# --- For the table ---
+
+# has_more <file> <Key>: whether it says more about that setting than a value, such as an exception.
+has_more() { local n; n=$(more_in "$1" | count_of "$2") || die "couldn't read $1"; [[ $n != 0 ]]; }
+
+# pick <Key> <value>: a flip in the table. What counts without a line of its own gets none, so that it follows what it's the
+# same as, also when that changes. But who merges, and what the coordinator asks for, is written down: it's decided then.
+pick() {
+  local file=$own plain value="" default values allowed
+  if $is_shared; then file=$shared; fi
+  if ! $is_shared && [[ $1 != Merge ]]; then value=$(counts_in "$shared" "$1") || die "couldn't read $shared"; fi
+  about "$1"
+  plain=${value:-${default:-default}}
+  note=""
+  if [[ $2 != "$plain" || $1 == Merge ]] || { $is_shared && [[ " ${asked[*]} " == *" $1 "* ]]; } || has_more "$file" "$1"; then change "$1" "$2" >/dev/null
+  else take_out "$file" "$1" >/dev/null; fi
+  [[ -z $note ]] || echo "$note"
+}
+
+# help_of <Key> <value>: what the setting does, and that value of it, for who never read the docs, in $help. Without words for
+# the value, they are for any. One line in a pane of 110 columns: 107 characters.
+help_of() {
+  local role part
+  help=""
+  case $1 in
+    Review)
+      help="How agents check a topic before you see it."
+      case $2 in
+        none) help+=" none: they don't, so you review it yourself." ;;
+        skim) help+=" skim: a quick look, for major problems only." ;;
+        thorough) help+=" thorough: a full code review, which costs more tokens." ;;
+      esac ;;
+    Merge)
+      help="Who merges a pull request."
+      case $2 in
+        you) help+=" you: on GitHub, or by telling the coordinator to." ;;
+        me) help+=" the coordinator: it does by itself, once review and CI pass." ;;
+      esac ;;
+    PRs)
+      help="How a topic becomes pull requests."
+      case $2 in
+        single) help+=" single: one for each topic." ;;
+        stacked) help+=" stacked: several small ones, each built on the last." ;;
+      esac ;;
+    Permissions)
+      help="What agents may do without asking."
+      case $2 in
+        auto) help+=" auto: ordinary steps run, and risky ones are checked." ;;
+        manual) help+=" manual: nothing, you approve each step." ;;
+        acceptEdits) help+=" acceptEdits: they change files, but ask before commands." ;;
+      esac ;;
+    Workers) help="How many leads and workers may be busy at once. The rest wait. Fewer save tokens, more get done sooner." ;;
+    "Compact at") help="How long the coordinator's chat gets, in tokens, before it's summarized. default: your own /autocompact." ;;
+    Animations)
+      help="Whether the report and usage panes move."
+      case $2 in
+        on) help+=" on: what works has a spinner." ;;
+        off) help+=" off: they stand still, which costs the computer a little less." ;;
+      esac ;;
+    "Message color")
+      help="The background of your own messages in Claude's chat."
+      case $2 in
+        off) help+=" off: none." ;;
+        theme) help+=" theme: a tint that follows herdr's theme." ;;
+        *-light) help+=" $2: for a light terminal." ;;
+        "") ;;
+        *) help+=" $2: for a dark terminal." ;;
+      esac ;;
+    *)
+      of_role "$1" || return 0
+      case $part:$role in
+        model:Coordinator) help="The model of the coordinator, the one you talk to." ;;
+        model:Lead) help="The model of leads. Each has one topic, and does the work." ;;
+        model:Worker) help="The model of workers, who help a lead with parts of its topic." ;;
+        effort:Coordinator) help="How long the coordinator thinks. More costs more tokens." ;;
+        effort:Lead) help="How long leads think. More costs more tokens." ;;
+        effort:Worker) help="How long workers think. More costs more tokens." ;;
+      esac
+      case $2 in
+        auto) help+=" auto: picked for each topic." ;;
+        *) help+=" default: whatever $tool is set to." ;;
+      esac ;;
+  esac
+}
+
+# when_of <Key>: from when a change counts, in $when, and in $restart whether something has to be started again first.
+when_of() {
+  local again="close its Claude, then run coh resume in a terminal."
+  restart=false
+  case $1 in
+    Review) when="Counts from the next review." ;;
+    Merge) when="Counts from the next pull request that is ready." ;;
+    PRs) when="Counts for topics started from now on." ;;
+    Workers) when="Counts from the next lead or worker." ;;
+    Permissions) when="Counts for each session from its next start. The coordinator: close its Claude, then run coh resume." restart=true ;;
+    "Coordinator "*|"Compact at") when="Counts once the coordinator restarts: $again" restart=true ;;
+    "Lead "*) when="Counts for leads started from now on." ;;
+    "Worker "*) when="Counts for workers started from now on." ;;
+    Animations) when="Counts within seconds." ;;
+    "Message color") when="Counts for each session once it restarts." restart=true ;;
+    *) when="" ;;
+  esac
+}
+
+# choices_of <Key>: the values that the table offers, in $choices. In $typed, what else can be typed, if anything can, and in
+# $typing the help for that.
+choices_of() {
+  local default values allowed role part
+  about "$1"
+  typed="" typing=""
+  case $1 in
+    Workers) choices=(none 1 2 3 4 5 6 7 8) typed="a number" typing="Type how many may be busy at once." ;;
+    "Compact at") choices=(default 100k 150k 200k 300k 500k) typed="a size" typing="Type a size in tokens, 100k or more." ;;
+    *)
+      if ! of_role "$1"; then IFS='|' read -ra choices <<<"$allowed"; return; fi
+      choices=(default)
+      if [[ $part == effort ]]; then read -ra values <<<"${agent_efforts:-}"
+      else
+        [[ $role == Coordinator ]] || choices+=(auto)
+        read -ra values <<<"${agent_models:-}"
+        typed="a model" typing="Type a model that isn't in the list, by the name $tool knows it by."
+      fi
+      choices+=("${values[@]}") ;;
+  esac
+}
+
+# table: all that the table shows, in lines with tabs between:
+#   file <path>                 one that it depends on
+#   project <name>              not outside a project
+#   setting <Key> <name> <part> <this project's own value> <the shared one> <default> <flags> <from when it counts> <its values, in words>
+#   type <what> <help>          the last setting takes a value that is typed, too
+#   choice <value> <as the user knows it> <help>      one for each that it offers, and one without a value for any other
+#   rule <all or project> <the user's own rule>
+# The flags: `own-wrong` and `shared-wrong` for a value that it can't have, `restart` if a change counts only after one,
+# `alone` for what is set in each project, and `asked` as in pick. A setting with one choice is only shown.
+table() {
+  local k label part role said_so choices typed typing when restart help tool on asked_agent="" mine theirs flags allowed values default line shown_role
+  printf 'file\t%s\n' "$shared" "$own" "$data/projects/notes/$project.md"
+  $is_shared || printf 'project\t%s\n' "$project"
+  for k in "${keys[@]}"; do
+    [[ $k != Agent ]] || continue  # the roles have it
+    label_of "$k"
+    shown_role=""
+    if of_role "$k"; then
+      shown_role=$role label=$role
+      on=$(runs_on "$role") || die "couldn't read the settings"
+      if [[ $on != "$asked_agent" ]]; then
+        agent_models="" agent_efforts=""
+        if has_agent "$on"; then use_agent "$on"; fi
+        asked_agent=$on
+        tool=$on; [[ $on != claude ]] || tool="Claude Code"
+      fi
+      # Only one agent works so far, so there is nothing to choose.
+      if [[ $part == model ]]; then
+        printf 'setting\t%s tool\t%s\ttool\t\t\t%s\t\t\t\n' "$role" "$role" "$tool"
+        case $role in Coordinator) line="the coordinator runs" ;; Lead) line="leads run" ;; *) line="workers run" ;; esac
+        printf 'choice\t%s\t%s\tThe program that %s in. %s is the only one that works so far.\n' "$tool" "$tool" "$line" "$tool"
+      fi
+    else part=""; fi
+    about "$k"
+    mine="" theirs=""
+    if ! $is_shared; then mine=$(counts_in "$own" "$k") || die "couldn't read $own"; fi
+    if [[ $k != Merge ]]; then theirs=$(counts_in "$shared" "$k") || die "couldn't read $shared"; fi
+    choices_of "$k"
+    when_of "$k"
+    flags=""
+    [[ -z $mine ]] || is_allowed "$k" "$mine" || flags+=" own-wrong"
+    [[ -z $theirs ]] || is_allowed "$k" "$theirs" || flags+=" shared-wrong"
+    ! $restart || flags+=" restart"
+    [[ $k != Merge ]] || flags+=" alone"
+    [[ " ${asked[*]} " != *" $k "* ]] || flags+=" asked"
+    printf 'setting\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$k" "$label" "${shown_role:+$part}" \
+      "${mine//$'\t'/ }" "${theirs//$'\t'/ }" "${default:-default}" "${flags# }" "$when" "$values"
+    [[ -z $typed ]] || printf 'type\t%s\t%s\n' "$typed" "$typing"
+    for line in "${choices[@]}" ""; do
+      said_as "$k" "$line"
+      help_of "$k" "$line"
+      printf 'choice\t%s\t%s\t%s\n' "$line" "$said_so" "$help"
+    done
+  done
+  rules_in "$shared" | as_items | sed $'s/\t/ /g; s/^- /rule\tall\t/'
+  rules_in "$notes" | as_items | sed $'s/\t/ /g; s/^- /rule\tproject\t/'
+}
+
 # --- The commands ---
 
 if $is_shared; then
-  case "${1:-} ${2:-}" in "get "*|"set "*|"add "*|"remove "*|"path "*|"check "*|"show --chat"|"show --terminal") ;; *) usage ;; esac
+  case "${1:-} ${2:-}" in "get "*|"set "*|"add "*|"remove "*|"path "*|"check "*|"pick "*|"show --chat"|"show --terminal") ;; *) usage ;; esac
 fi
 
 case ${1:-} in
@@ -968,10 +1207,23 @@ case ${1:-} in
   carry)
     [[ $# -eq 1 || ( $# -eq 2 && $2 == --dry-run ) ]] || usage
     carry "${2:+dry}" "$shared" "$data"/projects/*.md ;;
-  check)
-    if [[ $# -ne 3 ]] || ! is_setting "$2"; then usage; fi
-    check_value "$2" "$(one_line "$3")"
+  check|pick)
+    key=$(key_of "${2:-}")
+    if [[ $# -ne 3 ]] || ! is_setting "$key"; then usage; fi
+    new=$(value_of "$key" "$(one_line "$3")")
+    if [[ $1 == pick ]]; then pick "$key" "$new"; exit; fi
+    check_value "$key" "$new"
     [[ -z $note ]] || echo "$note" ;;
+  now)
+    if [[ $# -lt 2 || $# -gt 3 || " ${roles[*]} " != *" $2 "* ]]; then usage; fi
+    on=$(runs_on "$2")
+    use_agent "$on"
+    if [[ $(type -t agent_runs_as) == function ]]; then agent_runs_as "${3:-}"; fi ;;
+  table)
+    [[ $# -eq 1 ]] || usage
+    if ! $in_project && [[ ! -e $own && ! -e $notes ]]; then is_shared=true; fi
+    if $is_shared; then notes=/dev/null; else read_untidied; fi
+    table ;;
   show)
     [[ $# -le 2 ]] || usage
     case ${2:-} in
@@ -986,31 +1238,23 @@ case ${1:-} in
     else for_people terminal | sed 's/^# //'; fi ;;
   get)
     [[ $# -eq 2 ]] || usage
+    set -- get "$(key_of "$2")"
     if $is_shared; then value_in "$shared" "$2"
     elif is_setting "$2"; then
       in_force "$2"
+      if [[ $value == default ]]; then value=""; fi  # for scripts, that is the same as not set
       if of_role "$2"; then
-        if [[ $value == default ]]; then value=""; fi  # for scripts, that is the same as not set
         while IFS= read -r line; do echo "settings.sh: $2 in the settings of $project: $line, so it doesn't count here" >&2; done < <(passed_over "$2")
       fi
       printf '%s\n' "$value"
     else tidy_to_read; value_in "$notes" "$2"; fi ;;
   set)
     [[ $# -eq 3 && $2 =~ ^[A-Za-z][A-Za-z0-9\ -]*$ ]] || usage
-    new=$(one_line "$3")
-    if is_setting "$2"; then
-      if $is_shared && [[ $2 == Merge ]]; then die "who merges is set in each project, never for all at once: leave out --shared"; fi
-      check_value "$2" "$new"
-      if of_role "$2"; then if $is_shared; then carry "" "$shared"; else carry "" "$own"; fi; fi
-      take_lock
-      split_mark "$new"
-      if of_role "$2" && [[ $part == model ]] && split_words "$said" && [[ -n $effort ]]; then
-        mark=${new#"$said"}
-        set_value "$2" "$model$mark"
-        set_value "$role effort" "$effort$mark"
-      else set_value "$2" "$new"; fi
+    key=$(key_of "$2") new=$(one_line "$3")
+    if is_setting "$key"; then
+      change "$key" "$(value_of "$key" "$new")"
       [[ -z $note ]] || echo "$note"
-      from_when "$2"
+      from_when "$key"
     else
       # A rule with a name, such as Setup.
       if $is_shared; then to=$shared; else tidy; to=$notes; fi
@@ -1022,8 +1266,8 @@ case ${1:-} in
     [[ $# -eq 2 && -n $2 ]] || usage
     line=$(one_line "$2")
     # A setting, said as a rule.
-    name=${line%%:*} said=${line#*:}
-    said=${said#"${said%%[! ]*}"}
+    name=$(key_of "${line%%:*}") said=${line#*:}
+    said=$(value_of "$name" "${said#"${said%%[! ]*}"}")
     if [[ $line == *:* ]] && is_setting "$name"; then
       # The models and efforts always: a rule that reads like one of them would never count, and nobody would know.
       if reads_as "$name" "$said" || of_role "$name"; then
@@ -1040,13 +1284,11 @@ case ${1:-} in
     if $is_shared; then echo "added for all projects: - $line"; else echo "added for $project: - $line"; fi ;;
   remove)
     [[ $# -eq 2 ]] || usage
+    set -- remove "$(key_of "$2")"
     if $is_shared; then to=$shared
     elif is_setting "$2"; then to=$own
     else tidy; to=$notes; fi
-    if of_role "$2"; then carry "" "$to"; fi
-    take_lock
-    if of_role "$2"; then part_lines "$to" "$role"; fi
-    drop_line "$to" "$2"
+    take_out "$to" "$2"
     if is_setting "$2"; then in_force "$2"; echo "removed: $2. In force in $project now: ${value:-not set} ($from)"; from_when "$2"
     else echo "removed: $2"; fi
     if [[ $(wc -l <"$work/dropped") -gt 1 ]]; then echo "with all of this:"; cat "$work/dropped"; fi ;;
