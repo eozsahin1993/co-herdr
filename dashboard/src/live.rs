@@ -1,9 +1,11 @@
 //! The loop that keeps a pane drawn, and the terminal it draws in.
 
-use crate::draw::{changes, Line};
+use crate::draw::{changes, hit, Line};
+use crate::mouse::{Mouse, Target, OFF, ON};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
 use std::thread;
+use std::time::{Duration, Instant};
 
 /// The end to write to of a pipe: a byte in it has the pane drawn.
 static BELL: AtomicI32 = AtomicI32::new(-1);
@@ -82,6 +84,9 @@ fn write(text: &str) -> bool {
     true
 }
 
+/// Gives the screen back as it was.
+const LEAVE: &str = "\x1b[0m\x1b[?25h\x1b[?1049l";
+
 /// Set up what ends the waiting: the pipe, and the signals that write to it. Returns the end to read.
 fn listen() -> Option<libc::c_int> {
     // SAFETY: plain system calls on descriptors made right here. The handler does only what one may.
@@ -98,7 +103,7 @@ fn listen() -> Option<libc::c_int> {
         let mut action: libc::sigaction = std::mem::zeroed();
         action.sa_sigaction = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
         libc::sigemptyset(&mut action.sa_mask);
-        for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT, libc::SIGWINCH] {
+        for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGWINCH] {
             libc::sigaction(signal, &action, std::ptr::null_mut());
         }
         Some(ends[0])
@@ -106,32 +111,139 @@ fn listen() -> Option<libc::c_int> {
 }
 
 /// Wait for the bell, at most that many milliseconds, or -1 for as long as it takes. Whether it rang.
-fn wait(bell: libc::c_int, most: libc::c_int) -> bool {
-    let mut poll = libc::pollfd { fd: bell, events: libc::POLLIN, revents: 0 };
+/// What is typed or clicked meanwhile goes to `read`, until the input ends: then it's -1.
+fn wait(bell: libc::c_int, input: &mut libc::c_int, most: libc::c_int, mut read: impl FnMut(&[u8])) -> bool {
+    let end = Instant::now() + Duration::from_millis(most.max(0) as u64);
     let mut bytes = [0u8; 512];
-    // SAFETY: one pollfd, and a read into a buffer of that size. The pipe doesn't block.
-    unsafe {
-        let rang = libc::poll(&mut poll, 1, most) > 0;
-        if rang {
-            libc::read(bell, bytes.as_mut_ptr().cast(), bytes.len());
+    loop {
+        let left = if most < 0 { -1 } else { end.saturating_duration_since(Instant::now()).as_millis() as libc::c_int };
+        // A descriptor of -1 is left out.
+        let mut polls = [bell, *input].map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
+        // SAFETY: two pollfds, and reads into a buffer of that size. Neither blocks: there's something.
+        unsafe {
+            if libc::poll(polls.as_mut_ptr(), 2, left) <= 0 {
+                return false; // the time is up, or a signal came
+            }
+            if polls[0].revents != 0 {
+                libc::read(bell, bytes.as_mut_ptr().cast(), bytes.len());
+                return true;
+            }
+            match libc::read(*input, bytes.as_mut_ptr().cast(), bytes.len()) {
+                0 => *input = -1,
+                some if some > 0 => read(&bytes[..some as usize]),
+                _ if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => {}
+                _ => *input = -1,
+            }
         }
-        rang
+    }
+}
+
+/// The terminal's input while the pane has the mouse. Without this the codes of each click would be
+/// echoed into the pane. Dropped, it's as before.
+struct Keys {
+    before: libc::termios,
+    guard: libc::c_int,
+}
+
+impl Keys {
+    fn take(guard: libc::c_int) -> Option<Keys> {
+        // SAFETY: a termios is plain numbers, and tcgetattr fills the one it's given.
+        unsafe {
+            let mut before: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(libc::STDIN_FILENO, &mut before) != 0 {
+                return None; // no terminal, no clicks
+            }
+            let mut keys = before;
+            keys.c_lflag &= !(libc::ICANON | libc::ECHO); // Ctrl-C still ends it
+            keys.c_cc[libc::VMIN] = 1;
+            keys.c_cc[libc::VTIME] = 0;
+            // Stopped with Ctrl-Z, it would leave the shell with the mouse on.
+            keys.c_cc[libc::VSUSP] = libc::_POSIX_VDISABLE;
+            #[cfg(target_os = "macos")]
+            {
+                keys.c_cc[libc::VDSUSP] = libc::_POSIX_VDISABLE;
+            }
+            libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &keys);
+            Some(Keys { before, guard })
+        }
+    }
+}
+
+impl Drop for Keys {
+    fn drop(&mut self) {
+        // SAFETY: the terminal's own settings from before, and one byte from a buffer of one. What was
+        // clicked and not read yet is dropped, or the shell would get it.
+        unsafe {
+            libc::tcsetattr(libc::STDIN_FILENO, libc::TCSAFLUSH, &self.before);
+            libc::write(self.guard, [0u8].as_ptr().cast(), 1);
+        }
+    }
+}
+
+/// A process that outlives this one, should it be killed with no chance to clean up: it gives
+/// the mouse and the screen back, or each click would type codes into the shell, and the wheel press its
+/// arrow keys. Returns the pipe to tell it that all is well, or
+/// None without a terminal. It has to be called before there are threads: it would keep the pipes open of
+/// a command that one just starts, whose output then never ends.
+pub fn guard() -> Option<libc::c_int> {
+    let off = [OFF, LEAVE].concat();
+    // SAFETY: plain system calls on descriptors made right here. The child only makes ones that are
+    // allowed after a fork, and never returns.
+    unsafe {
+        if libc::isatty(libc::STDIN_FILENO) == 0 || libc::isatty(libc::STDOUT_FILENO) == 0 {
+            return None;
+        }
+        let mut ends = [0; 2];
+        if libc::pipe(ends.as_mut_ptr()) != 0 {
+            return None;
+        }
+        for end in ends {
+            libc::fcntl(end, libc::F_SETFD, libc::FD_CLOEXEC);
+        }
+        match libc::fork() {
+            -1 => {
+                libc::close(ends[0]);
+                libc::close(ends[1]);
+                None
+            }
+            0 => {
+                libc::setsid(); // Ctrl-C and the pane's other signals aren't for it
+                libc::close(ends[1]);
+                let mut byte = [0u8];
+                // Nothing to read, only the end: nobody said that all is well.
+                let mut read = -1;
+                while read < 0 {
+                    read = libc::read(ends[0], byte.as_mut_ptr().cast(), 1);
+                }
+                if read == 0 {
+                    libc::write(libc::STDOUT_FILENO, off.as_ptr().cast(), off.len());
+                }
+                libc::_exit(0)
+            }
+            _ => {
+                libc::close(ends[0]);
+                Some(ends[1])
+            }
+        }
     }
 }
 
 /// Draw frame(cols, rows, beat) until the pane closes or Ctrl-C: once a second, or while it's shown
 /// and animated, at each step. While it's hidden nothing moves, and one that `rests` is drawn only
 /// when ring() says so. Each change on the screen costs herdr and the terminal more than it costs this.
-/// However it ends, the terminal is given back: if drawing panicked, that's returned.
+/// With a guard(), what is clicked in it is followed. However it ends, the terminal is given back: if drawing panicked, that's returned.
 pub fn live(
     frame: impl Fn(i64, i64, Option<Beat>) -> Vec<Line>,
     animated: impl Fn() -> bool,
     shown: impl Fn() -> bool,
     rests: bool,
+    guard: Option<libc::c_int>,
 ) -> thread::Result<()> {
     let Some(bell) = listen() else { return Ok(()) };
-    let end = catch_unwind(AssertUnwindSafe(|| draw(bell, frame, animated, shown, rests)));
-    write("\x1b[0m\x1b[?25h\x1b[?1049l");
+    let keys = guard.and_then(Keys::take);
+    let end = catch_unwind(AssertUnwindSafe(|| draw(bell, frame, animated, shown, rests, keys.is_some())));
+    write(&[if keys.is_some() { OFF } else { "" }, LEAVE].concat());
+    drop(keys);
     end
 }
 
@@ -141,10 +253,12 @@ fn draw(
     animated: impl Fn() -> bool,
     shown: impl Fn() -> bool,
     rests: bool,
+    clicks: bool,
 ) {
+    let (mut mouse, mut input) = (Mouse::default(), if clicks { libc::STDIN_FILENO } else { -1 });
     let mut last: Option<((i64, i64), Vec<Line>)> = None;
     let mut step = 0;
-    if write("\x1b[?1049h\x1b[?25l") {
+    if write(&format!("\x1b[?1049h\x1b[?25l{}", if clicks { ON } else { "" })) {
         while !ENDED.load(Relaxed) {
             let Some((cols, rows)) = size() else { break };
             let (animated, shown) = (animated(), shown());
@@ -154,13 +268,22 @@ fn draw(
             if !write(&changes(&lines, before, cols, rows)) {
                 break;
             }
+            if before.is_none() {
+                mouse.forget();
+            }
             last = Some(((cols, rows), lines));
             let most = match (shown, animated) {
                 (true, true) => STEP,
                 (false, _) if rests => -1,
                 _ => 1000,
             };
-            if !wait(bell, most) && most == STEP {
+            // A click is on what was drawn last, unless the pane has another size by now.
+            let click = |bytes: &[u8]| {
+                let there = last.as_ref().filter(|_| size() == Some((cols, rows)));
+                let at = |col, row| hit(there?.1.get(usize::try_from(row).ok()?)?, col).cloned();
+                mouse.read(bytes, at).into_iter().for_each(Target::go);
+            };
+            if !wait(bell, &mut input, most, click) && most == STEP {
                 step += 1;
             }
         }

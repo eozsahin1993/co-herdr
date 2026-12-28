@@ -16,6 +16,7 @@ mod claude;
 mod draw;
 mod herdr;
 mod live;
+mod mouse;
 mod report;
 mod settings;
 mod sidebar;
@@ -54,6 +55,8 @@ pub fn state() -> PathBuf {
 trait Screen: Send + Sync + 'static {
     /// Whether it stops looking and drawing while it's hidden.
     const RESTS: bool;
+    /// Whether something in it can be clicked. In one without, the mouse stays herdr's, to select text.
+    const CLICKS: bool = false;
     /// Read everything once.
     fn once(&self);
     /// Keep it up to date from now on.
@@ -95,7 +98,8 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
         let lines: Vec<String> = screen.frame(cols, rows, &palette, None).iter().map(|line| paint(line, cols)).collect();
         return print(&lines.join("\n"));
     }
-    // A panic's words would land in the middle of the pane. Those of the drawing come after it.
+    let guard = if S::CLICKS { live::guard() } else { None }; // before the first thread
+                                                              // A panic's words would land in the middle of the pane. Those of the drawing come after it.
     let words = Arc::new(Mutex::new(String::new()));
     let heard = Arc::clone(&words);
     std::panic::set_hook(Box::new(move |panic| {
@@ -132,7 +136,7 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
     Arc::clone(&screen).start();
     let colors = || *palette.lock().unwrap_or_else(PoisonError::into_inner);
     let frame = |cols, rows, beat| screen.frame(cols, rows, &colors(), beat);
-    if live::live(frame, || animated.load(Relaxed), || seen.now(), S::RESTS).is_err() {
+    if live::live(frame, || animated.load(Relaxed), || seen.now(), S::RESTS, guard).is_err() {
         fail(&words.lock().unwrap_or_else(PoisonError::into_inner));
     }
 }

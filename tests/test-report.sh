@@ -389,6 +389,67 @@ printing_it_once_stands_still() {
   has "▌ ▸ feat-x"
 }
 
+# opened: the pages that the browser was asked for, one per line.
+opened() { cat "$T/opened" 2>/dev/null; }
+# focused: the panes that herdr was asked to go to.
+focused() { grep agent.focus "$FAKE/told" 2>/dev/null | jq -r .params.target; }
+# clickable: two topics, one with a pull request, and a merged one whose lead is gone. The browser is a file.
+clickable() {
+  animations_are off; herdr_socket
+  mkdir "$T/bin"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$@" >>"%s"\n' "$T/opened" >"$T/bin/open"
+  chmod +x "$T/bin/open"; cp "$T/bin/open" "$T/bin/xdg-open"
+  export PATH="$T/bin:$PATH"
+  topic w1 feat/x working; topic w2 fix/y idle
+  worktree feat/gone; workspace w3 "$path" feat-gone
+  jq -nc '{workspace_id: "w3", tab_id: "w3:t1", number: 1}' >>"$FAKE/tabs"
+  github open fix/y 12 "fix: y" '{"url": "https://github.com/example/app/pull/12"}'
+  github merged feat/gone 11 "feat: gone" '{"url": "https://github.com/example/app/pull/11"}'
+}
+
+a_click_goes_to_the_lead_or_the_pull_request() {
+  clickable
+  # The last two are the topic without a lead, and its line in the list of merged ones.
+  passes clicks row feat-x number "#12" row fix-y row "feat-gone " row "feat: gone" term
+  equals "$(focused)" $'w1:p1\nw2:p1'
+  equals "$(opened)" $'https://github.com/example/app/pull/12\nhttps://github.com/example/app/pull/11\nhttps://github.com/example/app/pull/11'
+}
+
+a_click_after_a_new_size_goes_to_what_is_there_now() {
+  clickable
+  passes clicks row feat-x size 62 9 number "#12" size 113 22 row fix-y term
+  equals "$(focused)" $'w1:p1\nw2:p1'
+  equals "$(opened)" "https://github.com/example/app/pull/12"
+}
+
+a_drag_the_wheel_keys_and_the_headings_do_nothing() {
+  clickable
+  passes clicks drag feat-x wheel fix-y wheel "feat: gone" row "work    PR" row "3 open" row "merged" keys $'x\r\x1a\x1b[A' term
+  equals "$(focused)$(opened)" ""
+}
+
+# However it ends, the shell left behind gets no codes from the mouse.
+the_mouse_is_given_back() {
+  clickable
+  local how
+  for how in int term kill; do
+    passes clicks row feat-x "$how"
+    has "\\x1b[?1006l\\x1b[?1000l\\x1b[0m\\x1b[?25h\\x1b[?1049l"
+    [[ $how == kill ]] || lacks "not as before"   # a shell sets its input again by itself
+  done
+}
+
+# In a pane without anything to click, the mouse stays herdr's.
+the_usage_leaves_the_mouse_alone() {
+  passes live usage
+  lacks "[?1000h"
+}
+
+check a_click_goes_to_the_lead_or_the_pull_request
+check a_click_after_a_new_size_goes_to_what_is_there_now
+check a_drag_the_wheel_keys_and_the_headings_do_nothing
+check the_mouse_is_given_back
+check the_usage_leaves_the_mouse_alone
 check it_moves_unless_the_setting_is_off
 check an_open_pane_follows_the_setting
 check a_hidden_report_stands_still_and_is_up_to_date

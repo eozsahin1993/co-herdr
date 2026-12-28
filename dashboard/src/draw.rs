@@ -1,5 +1,6 @@
 //! Drawing: a line is a list of pieces, each a text with a color, bold and a background.
 
+use crate::mouse::Target;
 use crate::unicode;
 
 pub type Rgb = (u8, u8, u8);
@@ -43,6 +44,8 @@ pub const OWN: Palette = Palette {
 pub struct Piece {
     text: String,
     style: Style,
+    /// Where a click on it goes. That of a line's first piece is for the whole line.
+    target: Option<Target>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -50,6 +53,8 @@ struct Style {
     color: Option<Rgb>,
     bold: bool,
     back: Option<Rgb>,
+    /// Only where it can be clicked: not in what is printed.
+    underlined: bool,
 }
 
 impl Piece {
@@ -62,11 +67,23 @@ impl Piece {
         self.style.back = Some(back);
         self
     }
+
+    /// A click on it goes there.
+    pub fn to(mut self, target: Option<Target>) -> Self {
+        self.target = target;
+        self
+    }
+
+    /// The same, and it looks like it.
+    pub fn link(mut self, target: Option<Target>) -> Self {
+        self.style.underlined = target.is_some();
+        self.to(target)
+    }
 }
 
 /// Text in the terminal's own color.
 pub fn plain(text: impl Into<String>) -> Piece {
-    Piece { text: text.into(), style: Style::default() }
+    Piece { text: text.into(), style: Style::default(), target: None }
 }
 
 pub fn s(text: impl Into<String>, color: Rgb) -> Piece {
@@ -111,6 +128,16 @@ pub fn length(text: &str) -> i64 {
     text.chars().count() as i64
 }
 
+/// Where a click on that column of a line goes, from 0: as its piece there says, or else as the line does.
+pub fn hit(line: &[Piece], col: i64) -> Option<&Target> {
+    let mut end = 0;
+    let piece = line.iter().find(|piece| {
+        end += fit(&piece.text, i64::MAX).1;
+        col < end
+    });
+    piece.and_then(|piece| piece.target.as_ref()).or(line.first()?.target.as_ref())
+}
+
 /// One line cut to the pane's width. Neighbours in one style are one run.
 fn runs(line: &[Piece], cols: i64) -> Vec<(String, Style)> {
     let (mut runs, mut room) = (Vec::<(String, Style)>::new(), cols);
@@ -133,12 +160,20 @@ pub fn paint_plain(line: &[Piece], cols: i64) -> String {
     text.trim_end().to_owned()
 }
 
+/// To print it.
 pub fn paint(line: &[Piece], cols: i64) -> String {
+    styled(line, cols, false)
+}
+
+fn styled(line: &[Piece], cols: i64, live: bool) -> String {
     let mut out = String::new();
-    for (text, Style { color, bold, back }) in runs(line, cols) {
+    for (text, Style { color, bold, back, underlined }) in runs(line, cols) {
         let mut codes = Vec::new();
         if bold {
             codes.push("1".to_owned());
+        }
+        if underlined && live {
+            codes.push("4".to_owned());
         }
         if let Some((r, g, b)) = color {
             codes.push(format!("38;2;{r};{g};{b}"));
@@ -164,7 +199,7 @@ pub fn changes(lines: &[Line], before: Option<&[Line]>, cols: i64, rows: i64) ->
         if before.and_then(|before| before.get(i)) == Some(line) {
             continue;
         }
-        out.push_str(&format!("\x1b[{};1H\x1b[0m{}", i + 1, paint(line, cols)));
+        out.push_str(&format!("\x1b[{};1H\x1b[0m{}", i + 1, styled(line, cols, true)));
         // After a full line the cursor is still on its last column, and would erase that.
         let whole: String = line.iter().map(|piece| piece.text.as_str()).collect();
         if fit(&whole, cols).1 < cols {
@@ -273,6 +308,20 @@ mod tests {
                 assert_eq!(screens.last(), Some(&after));
             }
         }
+    }
+
+    #[test]
+    fn a_click_goes_where_its_piece_or_its_line_says() {
+        let (lead, page) = (Target::Agent("p1".to_owned()), Target::Page("https://x".to_owned()));
+        let line = vec![plain("日本").to(Some(lead.clone())), plain(" a "), plain("#12").link(Some(page.clone())), plain(" b")];
+        let at = |col| hit(&line, col);
+        assert!([0, 3, 4, 6, 10, 11, 99].iter().all(|&col| at(col) == Some(&lead)), "the end of the row too");
+        assert!([7, 8, 9].iter().all(|&col| at(col) == Some(&page)));
+        assert_eq!(hit(&line[1..], 1), None);
+        assert_eq!(hit(&[], 0), None);
+        // Only what can be clicked is underlined.
+        assert!(changes(std::slice::from_ref(&line), None, 80, 24).contains("\x1b[4m#12"));
+        assert!(!paint(&line, 80).contains("\x1b["));
     }
 
     #[test]

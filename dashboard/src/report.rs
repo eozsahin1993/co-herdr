@@ -4,6 +4,7 @@ use crate::claude::waits_for;
 use crate::draw::{clean, first, fit, length, mix, pill, plain, s, Line, Palette, Rgb, WHITE};
 use crate::herdr::{self, Shown};
 use crate::live::Beat;
+use crate::mouse::{page, Target};
 use crate::settings::Settings;
 use crate::sidebar::Sidebar;
 use crate::system::{every, load, run, run_json, save};
@@ -157,6 +158,8 @@ impl Topic {
 /// A pull request, as gh lists it.
 struct Pull {
     number: i64,
+    /// Its page, for a click.
+    page: Option<Target>,
     title: String,
     branch: String,
     /// From a fork, whose branches can have the same names.
@@ -189,8 +192,10 @@ impl Pull {
             }
             Some(_) => Later,
         };
+        let number = pull["number"].as_i64().unwrap_or_default();
         Pull {
-            number: pull["number"].as_i64().unwrap_or_default(),
+            number,
+            page: page(&text("url"), number),
             title: clean(&text("title")),
             branch: text("headRefName"),
             fork: pull["isCrossRepository"].as_bool().unwrap_or_default(),
@@ -262,6 +267,7 @@ fn read_runs(pulls: &mut [Pull]) {
 /// each of STAGES, and whether it waits on the user's own review.
 pub struct Far {
     pub pull: Option<i64>,
+    page: Option<Target>,
     pub stages: Vec<Stage>,
     pub yours: bool,
 }
@@ -286,15 +292,15 @@ pub struct Facts {
 impl Facts {
     pub fn far(&self, topic: &Topic) -> Far {
         if !self.repo {
-            return Far { pull: None, stages: vec![], yours: false };
+            return Far { pull: None, page: None, stages: vec![], yours: false };
         }
         let mine = |pulls: &'_ [Pull]| {
             pulls.iter().position(|pull| !topic.branch.is_empty() && pull.branch == topic.branch && !pull.fork)
         };
         let Some(pull) = mine(&self.pulls).map(|at| &self.pulls[at]) else {
             return match mine(&self.merged).map(|at| &self.merged[at]) {
-                Some(pull) => Far { pull: Some(pull.number), stages: vec![Finished; 5], yours: false },
-                None => Far { pull: None, stages: vec![Now, Later, Later, Later, Later], yours: false },
+                Some(pull) => Far { pull: Some(pull.number), page: pull.page.clone(), stages: vec![Finished; 5], yours: false },
+                None => Far { pull: None, page: None, stages: vec![Now, Later, Later, Later, Later], yours: false },
             };
         };
         let review = match pull.review.as_str() {
@@ -307,7 +313,12 @@ impl Facts {
             && pull.checks != Bad
             && matches!(review, Now | Later)
             && !matches!(topic.status(), Some("working" | "blocked"));
-        Far { pull: Some(pull.number), stages: vec![Finished, Finished, pull.checks, review, Later], yours }
+        Far {
+            pull: Some(pull.number),
+            page: pull.page.clone(),
+            stages: vec![Finished, Finished, pull.checks, review, Later],
+            yours,
+        }
     }
 
     /// What waits on the user first: a blocked topic, then one for their review. Then the working ones.
@@ -393,7 +404,7 @@ impl Report {
     }
 
     fn ask_github(&self) {
-        let fields = "number,headRefName,isCrossRepository,reviewDecision";
+        let fields = "number,url,headRefName,isCrossRepository,reviewDecision";
         let open = |fields: &str| run_json("gh", &["pr", "list", "--state", "open", "--limit", "100", "--json", fields]);
         // Some tokens can't read checks: then CI is what the workflow runs say.
         let pulls = open(&format!("{fields},statusCheckRollup")).map(|pulls| Pull::list(&pulls)).or_else(|| {
@@ -414,7 +425,7 @@ impl Report {
                 "--limit",
                 "50",
                 "--json",
-                "number,title,headRefName,isCrossRepository,mergedAt",
+                "number,url,title,headRefName,isCrossRepository,mergedAt",
             ],
         );
         let mut facts = self.facts();
@@ -578,6 +589,7 @@ fn card(
 
 impl Screen for Report {
     const RESTS: bool = false;
+    const CLICKS: bool = true;
 
     fn once(&self) {
         self.ask_herdr();
@@ -686,7 +698,7 @@ impl Screen for Report {
                     doing = format!("{}…", doing.trim_end());
                 }
                 let waits = facts.order(topic) < 2;
-                out.push(vec![s("▌", color), s(format!("   {doing}"), if waits { color } else { p.dim })]);
+                out.push(vec![s("▌", color).to(goes(topic, &far)), s(format!("   {doing}"), if waits { color } else { p.dim })]);
             }
         }
         if !hidden.is_empty() {
@@ -708,9 +720,11 @@ impl Screen for Report {
             for (i, pull) in recent.iter().take(room as usize).enumerate() {
                 let fade = |from, to, by: f64| mix(from, to, (i as f64 / by).min(1.0));
                 out.push(vec![
-                    plain("  "),
+                    plain("  ").to(pull.page.clone()),
                     s("✓", fade(p.green, p.off, 6.0)),
-                    s(format!(" #{:<4}", pull.number), p.dim),
+                    plain(" "),
+                    s(format!("#{}", pull.number), p.dim).link(pull.page.clone()),
+                    s(" ".repeat(4usize.saturating_sub(pull.number.to_string().len())), p.dim),
                     s(&pull.title, fade(p.text, p.dim, 5.0)),
                 ]);
             }
@@ -718,6 +732,11 @@ impl Screen for Report {
         out.truncate(lines.max(1) as usize);
         out
     }
+}
+
+/// Where a click on a topic's row goes: to its lead, or without one to its pull request.
+fn goes(topic: &Topic, far: &Far) -> Option<Target> {
+    topic.pane.clone().map(Target::Agent).or_else(|| far.page.clone())
 }
 
 /// Mark, name, label, stages, time, pull request and workers, on one line.
@@ -733,15 +752,8 @@ fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette, beat:
         }
     }
     let name = if length(&topic.name) <= name_width { topic.name.clone() } else { first(&topic.name, name_width - 1) + "…" };
-    let mut info = format!("  {}", span(now() - topic.since));
-    if let Some(pull) = far.pull {
-        info += &format!("  #{pull}");
-    }
-    if topic.workers > 0 {
-        info += &format!("  +{}", topic.workers);
-    }
     let mut row = vec![
-        s("▌", color),
+        s("▌", color).to(goes(topic, far)),
         plain(" "),
         s(mark, color),
         plain(format!(" {name:0$} ", name_width as usize)).bold(),
@@ -749,7 +761,14 @@ fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette, beat:
         plain(" "),
     ];
     row.extend(dots(&far.stages, busy, gap, p, beat));
-    row.push(s(info, p.dim));
+    row.push(s(format!("  {}", span(now() - topic.since)), p.dim));
+    if let Some(pull) = far.pull {
+        row.push(s("  ", p.dim));
+        row.push(s(format!("#{pull}"), p.dim).link(far.page.clone()));
+    }
+    if topic.workers > 0 {
+        row.push(s(format!("  +{}", topic.workers), p.dim));
+    }
     row
 }
 
@@ -792,7 +811,7 @@ fn dots(stages: &[Stage], busy: bool, gap: usize, p: &Palette, beat: Option<Beat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::{paint, paint_plain, OWN};
+    use crate::draw::{hit, paint, paint_plain, OWN};
 
     #[test]
     fn a_working_topics_stage_blinks_and_light_runs_along_it() {
@@ -811,5 +830,110 @@ mod tests {
         let line = dots(&[Finished, Finished, Unknown, Later, Later], false, 2, &OWN, None);
         assert_eq!(paint_plain(&line, 80), "●━●─?─○─○");
         assert!(line.contains(&s("?", OWN.ink).bold().on(OWN.yellow)));
+    }
+
+    /// A topic with its lead's pane, or without a lead.
+    fn open(name: &str, pane: Option<&str>, doing: &str) -> Topic {
+        Topic {
+            key: String::new(),
+            place: None,
+            name: name.to_owned(),
+            status: pane.map(|_| "working".to_owned()),
+            since: now(),
+            workers: 1,
+            branch: name.to_owned(),
+            yours: false,
+            doing: doing.to_owned(),
+            stuck: false,
+            pane: pane.map(str::to_owned),
+            worker_panes: vec![],
+        }
+    }
+
+    fn pull(number: i64, branch: &str) -> Value {
+        json!({"number": number, "headRefName": branch, "title": "a title", "url": format!("https://github.com/x/y/pull/{number}")})
+    }
+
+    fn report(topics: Vec<Topic>) -> Report {
+        let report = Report::new("app", Some(String::new()), Arc::new(Shown::new()));
+        *report.facts() = Facts {
+            repo: true,
+            topics,
+            pulls: Pull::list(&json!([pull(7, "a")])),
+            merged: Pull::list(&json!([pull(5, "gone"), pull(4, "z")])),
+            herdr_ok: Some(true),
+            ..Facts::default()
+        };
+        report
+    }
+
+    /// The text of each row in a pane of that size, with where clicks go: at its start, past its end,
+    /// and on each character of its number.
+    fn clicks(report: &Report, cols: i64, rows: i64) -> Vec<(String, String)> {
+        let name = |target: Option<&Target>| match target {
+            Some(Target::Agent(pane)) => pane.clone(),
+            Some(Target::Page(url)) => url.rsplit('/').next().unwrap_or_default().to_owned(),
+            None => "-".to_owned(),
+        };
+        let one = |line: &Line| {
+            let text = paint_plain(line, cols);
+            let mut goes = vec![name(hit(line, 0)), name(hit(line, cols - 1))];
+            if let Some(at) = text.find('#') {
+                let (start, digits) = (length(&text[..at]), text[at + 1..].bytes().take_while(u8::is_ascii_digit).count());
+                goes.extend((0..=digits as i64).map(|i| name(hit(line, start + i))));
+                goes.push(name(hit(line, start - 1)));
+            }
+            (text, goes.join(" "))
+        };
+        report.frame(cols, rows, &OWN, None).iter().map(one).collect()
+    }
+
+    fn on(rows: &[(String, String)], text: &str) -> String {
+        rows.iter().find(|(row, _)| row.contains(text)).map_or("not there", |(_, goes)| goes).to_owned()
+    }
+
+    #[test]
+    fn a_click_on_a_row_goes_to_its_lead_and_on_a_number_to_its_pull_request() {
+        let report = report(vec![open("a", Some("p1"), "its title"), open("b", Some("p2"), ""), open("gone", None, "")]);
+        // A wide pane, one without the row of stage names, a narrow one.
+        for cols in [113, 80, 57] {
+            let rows = clicks(&report, cols, 30);
+            assert_eq!(on(&rows, "▌ ▸ a"), "p1 p1 7 7 p1", "{cols}");
+            assert_eq!(on(&rows, "its title"), "p1 p1", "{cols}");
+            assert_eq!(on(&rows, "▌ ▸ b"), "p2 p2", "{cols}");
+            assert_eq!(on(&rows, "▌ · gone"), "5 5 5 5 5", "merged, and its lead is gone");
+            assert_eq!(on(&rows, "✓ #4"), "4 4 4 4 4", "{cols}");
+            let nothing =
+                |(row, _): &&(String, String)| row.is_empty() || ["app", "merged", "    "].iter().any(|t| row.starts_with(t));
+            assert!(rows.iter().filter(nothing).count() >= 4);
+            assert!(rows.iter().filter(nothing).all(|(_, goes)| goes == "- -"), "{rows:?}");
+        }
+        // The number is cut off: all that is left of the row is the lead's.
+        assert_eq!(on(&clicks(&report, 30, 30), "▌ ▸ a"), "p1 p1");
+    }
+
+    #[test]
+    fn in_a_long_list_each_row_goes_to_what_it_shows() {
+        let topics = |doing| (10..50).map(|i| open(&format!("t{i}"), Some(&format!("p{i}")), doing)).collect();
+        for (doing, rows) in [("", 12), ("", 60), ("doing", 12), ("doing", 100)] {
+            let drawn = clicks(&report(topics(doing)), 100, rows);
+            let mut leads = 0;
+            for (row, goes) in &drawn {
+                if let Some(name) = row.strip_prefix("▌ ▸ t") {
+                    assert_eq!(goes, &format!("p{0} p{0}", &name[..2]));
+                    leads += 1;
+                } else if row.contains(" more:") {
+                    assert_eq!(goes, "- -");
+                }
+            }
+            assert_eq!(leads, if rows == 12 { 8 } else { 40 }, "{drawn:?}");
+        }
+    }
+
+    #[test]
+    fn without_a_page_a_number_is_only_part_of_its_row() {
+        let report = report(vec![open("a", Some("p1"), "")]);
+        report.facts().pulls = Pull::list(&json!([{"number": 7, "headRefName": "a", "url": "file:///x/pull/7"}]));
+        assert_eq!(on(&clicks(&report, 100, 30), "▌ ▸ a"), "p1 p1 p1 p1 p1");
     }
 }

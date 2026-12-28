@@ -117,3 +117,72 @@ topic() {
 animations_are() { "$root/skills/coh-settings/settings.sh" --project app set Animations "$1" >/dev/null; }
 # redraws: how often the screen changed, in what `live` gave.
 redraws() { grep -oF $'\033[?2026h' <<<"$out" | wc -l | tr -d ' '; }
+
+# clicks <step>...: the report, in a terminal of its own that a shell keeps. A step is `row <text>`
+# or `number <text>`: a click on the row with that text, or on the #number there. `drag <text>`,
+# `wheel <text>`, `size <columns> <rows>`, and `keys <characters>`. Then `int`, `term` or `kill` ends
+# it. Prints what the terminal got from then on, and the settings of its input, if they aren't as before.
+clicks() {
+  python3 -I - "$pane" "$@" <<'PY'
+import fcntl, os, pty, re, select, signal, struct, sys, termios, time
+pane, steps = sys.argv[1], sys.argv[2:]
+file = os.path.join(os.environ['FAKE'], 'pid')
+pid, tty = pty.fork()
+if not pid:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    os.execvp('bash', ['bash', '-c', 'trap : INT; sh -c "echo \\$\\$ >\\"\\$1\\"; exec \\"\\$2\\" report" - "$1" "$2"; echo ended; sleep 1', '-', file, pane])
+size = lambda cols, rows: fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
+size(113, 22)
+before, rows, out, part = termios.tcgetattr(tty), {}, '', b''
+def read(seconds):
+    global out, part
+    end, got = time.time() + seconds, b''
+    while time.time() < end:
+        if select.select([tty], [], [], 0.05)[0]:
+            try:
+                got += os.read(tty, 65536)
+            except OSError:
+                break
+    out = got.decode('utf-8', 'replace')
+    whole, end, part = (part + got).rpartition(b'\033[?2026l')  # a frame can come in two reads
+    whole = (whole + end).decode()
+    for row, text in re.findall(r'\033\[(\d+);1H(.*?)(?=\033\[\d+;1H|\033\[\?2026l)', whole, re.S):
+        rows[int(row)] = re.sub(r'\033\[[0-9;?]*[a-zA-Z]', '', text)
+def find(text):
+    end = time.time() + 20
+    while time.time() < end:
+        for row, line in rows.items():
+            if text in line:
+                return row, line
+        read(0.2)
+    sys.exit(f'never shown: {text}: {rows}')
+def mouse(button, col, row, end='M'):
+    os.write(tty, f'\033[<{button};{col};{row}{end}'.encode())
+while steps:
+    step = steps.pop(0)
+    if step in ('row', 'number', 'drag', 'wheel'):
+        row, line = find(steps.pop(0))
+        col = line.index('#') + 2 if step == 'number' else 3
+        mouse(64 if step == 'wheel' else 0, col, row)
+        if step != 'wheel':
+            mouse(0, col + (20 if step == 'drag' else 0), row, 'm')
+        read(0.6)  # a second click at once would be a double click
+    elif step == 'size':
+        rows.clear()
+        size(int(steps.pop(0)), int(steps.pop(0)))
+        read(1)
+    elif step == 'keys':
+        os.write(tty, steps.pop(0).encode())
+        read(0.5)
+    else:
+        if step == 'int':
+            os.write(tty, b'\x03')
+        else:
+            os.kill(int(open(file).read()), {'term': signal.SIGTERM, 'kill': signal.SIGKILL}[step])
+        read(0.8)
+        print(repr(out))
+        if termios.tcgetattr(tty)[:4] != before[:4]:
+            print('the input is not as before')
+os.kill(pid, signal.SIGKILL)
+PY
+}
