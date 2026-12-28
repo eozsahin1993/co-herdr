@@ -1,7 +1,7 @@
 //! The report: this repo's topics, from herdr, git and gh.
 
 use crate::claude::waits_for;
-use crate::draw::{clean, first, fit, length, mix, pill, plain, s, Line, Palette, Rgb};
+use crate::draw::{clean, first, fit, length, mix, pill, plain, s, Line, Rgb};
 use crate::herdr::{self, Shown};
 use crate::live::Beat;
 use crate::mouse::Target;
@@ -9,6 +9,7 @@ use crate::project::{Project, Pull, Work};
 use crate::settings::Settings;
 use crate::sidebar::Sidebar;
 use crate::system::{every, load, run, run_json, save};
+use crate::theme::{self, Palette, OWN};
 use crate::time::{now, span};
 use crate::Screen;
 use serde_json::{json, Value};
@@ -146,6 +147,8 @@ pub struct Topic {
     pub doing: String,
     /// Whether a worker of its waits for an answer.
     pub stuck: bool,
+    /// The pane of the first one that does, if the lead itself doesn't.
+    pub asker: Option<String>,
     pub pane: Option<String>,
     pub worker_panes: Vec<String>,
 }
@@ -175,22 +178,21 @@ impl Topic {
         !self.blocked() && (self.status() == Some("working") || self.reviewing.is_some() || fixing)
     }
 
-    /// The color and the word for its status: herdr's of its lead, or what says more than that.
+    /// The color and the word for its status: herdr's of its lead, or what says more than that, in the color of
+    /// the status it's like. Your review is finished work to look at, as done is.
     fn look(&self, far: &Far, p: &Palette) -> (Rgb, String) {
-        let (color, word) = match (self.status(), far.ci) {
-            (Some("blocked"), _) => (p.red, "needs you"),
-            _ if self.reviewing.is_some() => (p.yellow, "reviewing"),
-            (_, Bad) if self.busy(far) => (p.yellow, "fixing CI"),
-            (Some("working"), _) => (p.blue, "working"),
-            (_, Now) => (p.yellow, Now.of_ci()),
-            (_, Bad) => (p.red, Bad.of_ci()),
-            _ if far.yours => (p.yellow, "your review"),
-            (Some("done"), _) => (p.green, "done"),
-            (Some("idle"), _) => (p.yellow, "idle"),
-            (None, _) => (p.dim, "no agent"),
-            (Some(other), _) => (p.dim, other),
+        let (like, word) = match (self.status(), far.ci) {
+            (Some("blocked"), _) => ("blocked", "needs you"),
+            _ if self.reviewing.is_some() => ("working", "reviewing"),
+            (_, Bad) if self.busy(far) => ("working", "fixing CI"),
+            (Some("working"), _) => ("working", "working"),
+            (_, Now) => ("working", Now.of_ci()),
+            (_, Bad) => ("blocked", Bad.of_ci()),
+            _ if far.yours => ("done", "your review"),
+            (None, _) => ("", "no agent"),
+            (Some(status), _) => (status, status),
         };
-        (color, clean(word))
+        (p.of_status(Some(like)), clean(word))
     }
 }
 
@@ -317,6 +319,12 @@ impl Facts {
             _ => "",
         };
         format!("{herdr}{github}")
+    }
+
+    /// The same for the pane, which also says why its colors aren't those of herdr's theme.
+    fn troubles(&self) -> String {
+        let theme = theme::unknown().map(|name| format!(" · herdr's theme {} is new here: coh update", clean(&name)));
+        self.problems() + &theme.unwrap_or_default()
     }
 }
 
@@ -555,6 +563,7 @@ fn card(name: String, agent: Option<&Agent>, place: Option<String>, workers: &[&
         reviewing: agent.filter(|agent| agent.reviewing).map(|_| looks.since(&review_key)),
         helped: workers.iter().any(|worker| worker.working()),
         stuck: workers.iter().any(|worker| worker.blocked()),
+        asker: stuck.and_then(|worker| worker.pane.clone()),
         workers: workers.len(),
         worker_panes: workers.iter().filter_map(|worker| worker.pane.clone()).collect(),
         doing: clean(&doing),
@@ -595,7 +604,7 @@ impl Screen for Report {
     }
 
     fn chat(&self) -> Vec<String> {
-        let (facts, p) = (self.facts(), crate::draw::OWN);
+        let (facts, p) = (self.facts(), OWN);
         let (topics, recent) = facts.content();
         let need = need_you(&topics).map_or(String::new(), |need| format!(" · {need}"));
         let mut out = vec![format!("**{}** · {} open{need}{}", self.project, topics.len(), facts.problems()), String::new()];
@@ -631,15 +640,15 @@ impl Screen for Report {
         let (topics, recent) = facts.content();
         let (count, need) = (topics.len() as i64, need_you(&topics));
         let recently = if recent.is_empty() { String::new() } else { format!(" · {} recently merged", recent.len()) };
-        let mut note = format!(" {count} open{recently}{}", facts.problems());
+        let mut note = format!(" {count} open{recently}{}", facts.troubles());
         if cols < length(&self.project) + length(&note) + if need.is_some() { 17 } else { 0 } {
-            note = format!(" {count} open{}", facts.problems()); // the merged ones give way
+            note = format!(" {count} open{}", facts.troubles()); // the merged ones give way
         }
         // What needs the user stays in sight in a narrow pane too.
         let mut head = vec![plain(&self.project).bold(), s(note, p.dim)];
         if let Some(need) = need {
             let at = if cols >= 100 { 2 } else { 1 };
-            head.splice(at..at, [plain("  "), pill(p.red, &need, p.ink)]);
+            head.splice(at..at, [plain("  "), pill(p.of_status(Some("blocked")), &need, p.ink)]);
         }
         let mut out = vec![head, vec![]];
         if facts.herdr_ok.is_none() {
@@ -693,8 +702,8 @@ impl Screen for Report {
             let waiting: Vec<_> = hidden.iter().filter(|topic| facts.order(topic) < 2).collect();
             let color = match waiting.is_empty() {
                 true => p.dim,
-                false if waiting.iter().any(|topic| topic.blocked()) => p.red,
-                false => p.yellow,
+                false if waiting.iter().any(|topic| topic.blocked()) => p.of_status(Some("blocked")),
+                false => p.of_status(Some("done")),
             };
             let wait = if waiting.is_empty() { String::new() } else { format!(", {} waiting on you", waiting.len()) };
             out.push(vec![s(format!("  +{} more{wait}: make this pane taller, or zoom it", hidden.len()), color)]);
@@ -707,7 +716,8 @@ impl Screen for Report {
             out.push(vec![plain("merged").bold()]);
             for (i, pull) in recent.iter().take(room as usize).enumerate() {
                 let fade = |from, to, by: f64| mix(from, to, (i as f64 / by).min(1.0));
-                let mut line = vec![plain("  ").to(pull.page.clone()), s("✓", fade(p.green, p.off, 6.0)), plain(" ")];
+                let mut line =
+                    vec![plain("  ").to(pull.page.clone()), s("✓", fade(p.of_status(Some("done")), p.off, 6.0)), plain(" ")];
                 if let Some(number) = pull.number {
                     line.push(s(format!("#{number}"), p.dim).link(pull.page.clone()));
                     line.push(s(" ".repeat(4usize.saturating_sub(number.to_string().len())), p.dim));
@@ -777,7 +787,8 @@ fn dots(stages: &[Stage], busy: bool, gap: usize, p: &Palette, beat: Option<Beat
         };
         let dim = stage == Now && busy && beat.is_some_and(|beat| !beat.bright());
         out.push(match stage {
-            Unknown => s(stage.dot(), p.ink).bold().on(p.yellow), // in the color of the line, nobody sees it
+            // In the color of the line, nobody sees it, and the others are for a status.
+            Unknown => s(stage.dot(), p.ink).bold().on(p.text),
             _ => s(if dim { Later } else { stage }.dot(), color),
         });
         let Some(next) = stages.get(i + 1) else { break };
@@ -803,7 +814,7 @@ fn dots(stages: &[Stage], busy: bool, gap: usize, p: &Palette, beat: Option<Beat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::{changes, hit, paint, paint_plain, OWN};
+    use crate::draw::{changes, hit, paint, paint_plain};
 
     #[test]
     fn a_working_topics_stage_blinks_and_light_runs_along_it() {
@@ -821,7 +832,7 @@ mod tests {
     fn a_stage_that_cannot_be_read_stands_out_and_is_no_wider() {
         let line = dots(&[Finished, Finished, Unknown, Later, Later], false, 2, &OWN, None);
         assert_eq!(paint_plain(&line, 80), "●━●─?─○─○");
-        assert!(line.contains(&s("?", OWN.ink).bold().on(OWN.yellow)));
+        assert!(line.contains(&s("?", OWN.ink).bold().on(OWN.text)));
     }
 
     /// A topic with its lead's pane, or without a lead.
@@ -843,6 +854,7 @@ mod tests {
             yours: false,
             doing: doing.to_owned(),
             stuck: false,
+            asker: None,
             pane: pane.map(str::to_owned),
             worker_panes: vec![],
         }
@@ -958,7 +970,8 @@ mod tests {
             ("working", false, "FAILURE", OWN.yellow, "fixing CI"),
             ("done", false, "", OWN.yellow, "CI running"),
             ("done", false, "FAILURE", OWN.red, "CI failed"),
-            ("done", false, "CANCELLED", OWN.green, "done"),
+            ("done", false, "CANCELLED", OWN.teal, "done"),
+            ("idle", false, "CANCELLED", OWN.green, "idle"),
         ] {
             let mut topic = open("a", Some("p1"), "");
             (topic.status, topic.reviewing) = (Some(status.to_owned()), reviewing.then(now));

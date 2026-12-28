@@ -8,5 +8,22 @@ case "$*" in
     [[ ! -e $FAKE/old-claude ]] || { echo "error: unknown command" >&2; exit 1; }
     if [[ -e $FAKE/logged-out ]]; then echo '{"loggedIn": false}'; exit 1; fi
     echo '{"loggedIn": true}' ;;
+  # What becomes of a model and an effort, in the words of 2.1.358.
+  "--safe-mode --no-session-persistence "*" -p /effort status")
+    echo "claude $*" >>"$FAKE/calls"
+    model="" effort=""
+    while [[ $# -gt 0 ]]; do
+      case $1 in --model) model=$2 ;; --effort) effort=$2 ;; esac
+      shift
+    done
+    if [[ $model == opsu ]]; then echo 'Claude Code doesn'"'"'t recognize the model "opsu". Did you mean "opus"?' >&2; fi
+    used=""
+    if [[ $model == claude-haiku-4-5 ]]; then used=" · Effort isn't used on claude-haiku-4-5"; fi
+    case $effort in
+      low|medium|high|xhigh|max) echo "Current effort level: ${FAKE_EFFORT:-$effort} (some words)$used" ;;
+      *)
+        [[ -z $effort ]] || echo "Warning: Unknown --effort value '$effort' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max." >&2
+        echo "Effort level: auto (currently medium)$used" ;;
+    esac ;;
   *) echo "claude $*" >>"$FAKE/unknown"; exit 64 ;;
 esac

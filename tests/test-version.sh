@@ -114,6 +114,25 @@ updates_follow_the_releases() {
   exits 1 coh update; has "are you online"
 }
 
+an_update_puts_our_lines_in_herdrs_config_right_once() {
+  local config="$HOME/.config/herdr/config.toml"
+  co_herdr; release v0.1.0
+  passes "$clone/install.sh"
+  mkdir -p "$(dirname "$config")"
+  # shellcheck disable=SC2016  # the $names are herdr's
+  printf '%s\n' 'onboarding = false' '[ui.sidebar.agents]' 'rows = [' \
+    '  [{ token = "$need", fg = "#f38ba8", rules = [{ contains = "review", fg = "#f9e2af" }] }],' '  ["$working"],' ']' >"$config"
+  cp "$config" "$T/old"
+  change; release v0.2.0
+  passes coh update
+  has "updated the lines in $config"; has "updated to co-herdr 0.2.0"
+  cmp -s "$config.before-co-herdr" "$T/old" || fail "no backup"
+  equals "$(diff "$T/old" "$config" | grep -c '^[<>]')" 2
+  change; release v0.3.0
+  passes coh update; lacks "$config"
+  equals "$(find "$(dirname "$config")" -type f | wc -l | tr -d ' ')" 2
+}
+
 switching_between_main_and_the_releases() {
   co_herdr; release v0.1.0; change
   passes "$clone/install.sh" --main; passes coh update; equals "$(branch)" main
@@ -146,6 +165,7 @@ check without_a_release_the_install_stays_on_main
 check an_install_on_main_stays_there
 check updating_main_with_nothing_installed_stays_there
 check updates_follow_the_releases
+check an_update_puts_our_lines_in_herdrs_config_right_once
 check switching_between_main_and_the_releases
 check work_of_your_own_is_left_alone
 finish

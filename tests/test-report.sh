@@ -787,9 +787,115 @@ the_mouse_is_given_back() {
   local how
   for how in int term kill; do
     passes clicks row feat-x "$how"
-    has "\\x1b[?1006l\\x1b[?1000l\\x1b[0m\\x1b[?25h\\x1b[?1049l"
+    has "\\x1b[?1006l\\x1b[?1000l\\x1b[?2031l\\x1b[0m\\x1b[?25h\\x1b[?1049l"
     [[ $how == kill ]] || lacks "not as before"   # a shell sets its input again by itself
   done
+}
+
+# in_terminal <screen>: that pane, in a terminal that is dark and turns light once the pane is drawn in dark. Prints
+# how often it was asked, and which of herdr's default themes the pane was drawn in, by the color of its small print.
+in_terminal() {
+  python3 -I - "$pane" "$1" <<'PY'
+import fcntl, os, pty, re, select, signal, struct, sys, termios, time
+DRAWN = {b'38;2;127;132;156m': 'dark', b'38;2;140;143;161m': 'light'}
+pid, tty = pty.fork()
+if not pid:
+    os.execv(sys.argv[1], sys.argv[1:])
+fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack('HHHH', 22, 113, 0, 0))
+out, light, asked, drawn, end = b'', 1, 0, [], time.time() + 8
+while time.time() < end:
+    if not select.select([tty], [], [], 0.1)[0]:
+        continue
+    data = os.read(tty, 65536)
+    out += data
+    for _ in re.findall(rb'\x1b\[\?996n', data):
+        asked += 1
+        os.write(tty, b'\x1b[?997;%dn\x1b]11;rgb:10/10/10\x1b\\' % light)
+    for color in re.findall(b'|'.join(DRAWN), data):
+        if drawn[-1:] != [DRAWN[color]]:
+            drawn.append(DRAWN[color])
+            end = min(end, time.time() + 1.5)
+    if drawn and light == 1:
+        light = 2
+        end = time.time() + 3
+        os.write(tty, b'\x1b[?997;2n')
+os.kill(pid, signal.SIGTERM)
+while True:
+    try:
+        data = os.read(tty, 65536)
+    except OSError:
+        break
+    if not data:
+        break
+    out += data
+print('asked' if asked else 'not asked', *drawn, 'echoed' if b'997;' in out else '', 'told to stop' if b'\x1b[?2031l' in out else '')
+PY
+}
+
+a_pane_switches_with_the_terminal_and_asks_it_only_if_it_has_to() {
+  local config="$HOME/.config/herdr/config.toml" which
+  mkdir -p "$(dirname "$config")"; echo $'[theme]\nauto_switch = true' >"$config"
+  for which in report usage; do
+    rm -rf "$HOME/.claude/co-herdr/state"
+    equals "$(in_terminal "$which")" "asked dark light  told to stop"
+  done
+  # What has no terminal goes by what a pane heard last.
+  passes "$program" theme claude
+  equals "$(jq -r .base "$HOME/.claude/themes/co-herdr-theme.json")" light
+  equals "$("$program" theme | grep yellow)" "yellow #df8e1d"
+  echo $'[theme]\nname = "catppuccin"' >"$config"
+  equals "$(in_terminal report)" "not asked dark  told to stop"
+}
+
+# typed_after <screen> [silent]: what a shell gets as typed after Ctrl-C ended that pane while a slow terminal was still
+# saying its colors, or while one that never does was asked, and how it ended.
+typed_after() {
+  python3 -I - "$pane" "$1" "${2:-}" <<'PY'
+import fcntl, os, pty, re, select, signal, struct, sys, termios, time
+pid, tty = pty.fork()
+if not pid:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    os.execvp('bash', ['bash', '-c', 'trap : INT; "$1" "$2"; echo "ended $?"; IFS= read -rs -t 3 -n 1 typed; printf "typed: %q." "$typed"', '-', *sys.argv[1:3]])
+fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack('HHHH', 22, 113, 0, 0))
+out, answers, next_one, end = b'', None, 0, time.time() + 15
+while time.time() < end and b'typed: ' not in out:
+    if answers and time.time() > next_one:
+        os.write(tty, answers.pop(0))
+        next_one = time.time() + 0.05
+    if not select.select([tty], [], [], 0.01)[0]:
+        continue
+    try:
+        out += os.read(tty, 65536)
+    except OSError:
+        break
+    if answers is None and b'\x1b]4;15;?' in out:
+        answers = [b'\x1b]%d;rgb:10/10/10\x1b\\' % n for n in (10, 11)] + [b'\x1b]4;%d;rgb:10/10/10\x1b\\' % n for n in range(16)]
+        if sys.argv[3]:
+            answers = []
+        next_one = time.time() + 0.3   # the first one comes after Ctrl-C
+        os.write(tty, b'\x03')
+print(*re.findall(rb'ended \d+|typed: [^.]*', out), 'echoed' if b'rgb:' in out else '')
+PY
+}
+
+a_slow_terminals_answers_are_not_typed_into_the_shell() {
+  mkdir -p "$HOME/.config/herdr"; echo $'[theme]\nname = "terminal"' >"$HOME/.config/herdr/config.toml"
+  local which
+  for which in report usage; do
+    equals "$(typed_after "$which")" "b'ended 0' b\"typed: ''\" "
+  done
+  equals "$(typed_after report silent)" "b'ended 0' b\"typed: ''\" "
+}
+
+a_theme_that_only_herdr_knows_is_named() {
+  topic w1 feat/x working
+  mkdir -p "$HOME/.config/herdr"; echo $'[theme]\nname = "aurora"' >"$HOME/.config/herdr/config.toml"
+  report 113 22
+  has "1 open · herdr's theme aurora is new here: coh update"
+  # herdr doesn't know it either, and has its default then.
+  echo 'unknown theme name theme.name = "aurora"; using "catppuccin"; valid themes: catppuccin' >"$FAKE/config-problem"
+  report 113 22
+  lacks aurora
 }
 
 # In a pane without anything to click, the mouse stays herdr's.
@@ -804,6 +910,9 @@ check a_click_after_a_new_size_goes_to_what_is_there_now
 check a_drag_the_wheel_keys_and_the_headings_do_nothing
 check the_mouse_is_given_back
 check the_usage_leaves_the_mouse_alone
+check a_pane_switches_with_the_terminal_and_asks_it_only_if_it_has_to
+check a_slow_terminals_answers_are_not_typed_into_the_shell
+check a_theme_that_only_herdr_knows_is_named
 check it_moves_unless_the_setting_is_off
 check an_open_pane_follows_the_setting
 check an_open_pane_keeps_claudes_theme_like_herdrs

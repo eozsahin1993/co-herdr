@@ -24,7 +24,7 @@ characters: herdr's sidebar is narrow, and its names stop at 32.
 From inside the repo:
 
 ```bash
-<skill dir>/start-lead.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>]
+<skill dir>/start-lead.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>]
 ```
 
 It does these steps:
@@ -38,16 +38,19 @@ It does these steps:
 Take the setup command from the project's CLAUDE.md, or the user's rules in
 `settings.sh show` (the coh-settings skill). What it prints is kept only if it fails, in a file the script names.
 
-### Which model
+### Which model and effort
 
-The project's `Worker model:` setting decides, for leads and their workers alike:
-- **Not set:** leave `--model` out. The lead gets the agent's own default.
-- **A model, such as `sonnet`:** leave `--model` out too. The script passes it on.
-- **`auto`:** you pick for each task, with `--model`. Use `sonnet` for clear,
-  mechanical work, and `opus` for design, debugging or unclear scope. Say
-  which one you used in your report to the user.
+The project's `Lead model:` and `Lead effort:` decide for leads, `Worker model:` and
+`Worker effort:` for workers:
+- **Not set:** leave `--model` and `--effort` out. It gets the agent's own default.
+- **Set, such as `sonnet` or `high`:** leave them out too. The script passes them on.
+- **The model is `auto`:** you pick for each topic, or as a lead for each worker, with
+  `--model`, and with `--effort` if it matters. Use `sonnet` for clear, mechanical work,
+  and `opus` for design, debugging or unclear scope. Say which one you used in your report.
 
-`--model` beats the setting, for when the user asks for a model on one task.
+`--model` and `--effort` each beat their setting, for when the user asks for one on this
+topic. `default` there is the agent's own. The script starts nothing with an effort the agent doesn't
+have. If it says anything else about them, such as that the model has no effort levels, tell the user.
 
 With `auto`, if a lead on Sonnet struggles (it goes in circles, or its work
 keeps failing review), move it to Opus in the same worktree. Once it's idle,
@@ -56,7 +59,7 @@ same conversation in the same pane:
 
 ```bash
 herdr agent start <name> --kind claude --pane <pane> -- \
-  --continue --model opus --permission-mode <the project's Permissions, or auto>
+  --continue --model opus --permission-mode <the project's Permissions, or auto>    # and --effort, if Lead effort is set
 ```
 
 If the lead has had workers, use `--resume <session id>` instead of
@@ -103,7 +106,7 @@ herdr agent start <project>-work --kind claude --pane <pane id> -- --permission-
 herdr agent prompt <project>-work "From the coordinator: <the task, with the user's words, what's decided and what done looks like>"
 ```
 
-Add `--model` if `Worker model:` names one. Wait for it like for a lead, and check its report. Keep it for the
+Add `--model` and `--effort` if `Lead model:` and `Lead effort:` name them. Wait for it like for a lead, and check its report. Keep it for the
 next tasks: `herdr agent list` shows whether it still runs. Start another beside it only for
 work in a separate subfolder that can run at the same time.
 
@@ -117,14 +120,14 @@ Parts that would touch the same files stay with you, and a subagent does for any
 short.
 
 ```bash
-<skill dir>/start-worker.sh <tab name> [--model <model>]     # exporter, tests, research
+<skill dir>/start-worker.sh <tab name> [--model <model>] [--effort <effort>]     # exporter, tests, research
 herdr agent prompt <lead>-<tab name> "$(cat <filled worker-brief.md>)"
 ~/.claude/skills/coh-watch/wait-agent.sh <lead>-<tab name>      # with run_in_background
 ```
 
 The worker's name is cut to fit when the lead's is long: use the one the script
 prints. The script opens the tab in your worktree and starts Claude in it, with the
-project's permission mode and `Worker model:`. It refuses when the project's
+project's permission mode, `Worker model:` and `Worker effort:`. It refuses when the project's
 `Workers:` limit, which counts leads too, is reached: then do that part yourself.
 Workers send no notifications, can't ask the user, and can't start workers.
 
