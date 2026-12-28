@@ -9,6 +9,21 @@ case "$*" in
     [[ ! -e $FAKE/old-claude ]] || { echo "error: unknown command" >&2; exit 1; }
     if [[ -e $FAKE/logged-out ]]; then echo '{"loggedIn": false}'; exit 1; fi
     echo '{"loggedIn": true}' ;;
+  "auth login") echo "claude $*" >>"$FAKE/calls"; rm -f "$FAKE/logged-out" ;;
+  # What it asks the first time. yes: it notes that down, runs /exit and is gone. Esc leaves nothing, and exits 0 too.
+  /exit)
+    echo "claude /exit in $PWD" >>"$FAKE/calls"
+    printf 'Trust this folder? '; read -r answer
+    case $answer in
+      yes) rm -f "$FAKE/logged-out"
+        [[ -e $HOME/.claude.json ]] || echo '{}' >"$HOME/.claude.json"
+        jq --arg dir "$PWD" '.hasCompletedOnboarding = true | .projects[$dir].hasTrustDialogAccepted = true' "$HOME/.claude.json" >"$HOME/.claude.json.new"
+        mv "$HOME/.claude.json.new" "$HOME/.claude.json" ;;
+      esc) ;;
+      "trusted above") jq --arg dir "$PWD" '.projects[$dir] = {hasTrustDialogAccepted: false, lastSessionId: "new"}' "$HOME/.claude.json" >"$HOME/.claude.json.new"
+        mv "$HOME/.claude.json.new" "$HOME/.claude.json" ;;
+      *) exit 1 ;;
+    esac ;;
   # What becomes of a model and an effort, in the words of 2.1.358.
   "--safe-mode --no-session-persistence -p /effort status"|"--safe-mode --no-session-persistence "*" -p /effort status")
     echo "claude $*" >>"$FAKE/calls"
