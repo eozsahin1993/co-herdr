@@ -124,16 +124,18 @@ roles/coordinator.md     the coordinator's role, loaded as its system prompt
 skills/                  the skills above
 dashboard/               the panes beside a coordinator, in Rust, and the status line that saves the limits
 agents/                  what is special about Claude Code, and how to add another agent
+themes/                  the colors for the user's messages
 install.sh               links it all into place, and gets the panes' program
 release/release.sh       checks a version's tag, writes the notes, and publishes the release, in CI
 tests/                   every check: see developing.md
 docs/                    these pages, and what makes the README's recording and diagram
 ```
 
-`install.sh --dry-run` shows what the installer would do. Installed, it's linked into three places:
+`install.sh --dry-run` shows what the installer would do. Installed, it's linked into four places:
 
 - `~/.local/bin/coh`: the command;
 - `~/.claude/skills/`: the skills;
+- `~/.claude/themes/`: the colors for [your messages](settings.md#your-messages-in-color);
 - `~/.claude/co-herdr/`: the role, the dashboard, your settings per project in `projects/`, and what the scripts remember
   in `state/`.
 

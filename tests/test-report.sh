@@ -373,6 +373,18 @@ an_open_pane_follows_the_setting() {
   lacks ⠋; lacks ⠹; lacks ⠴
 }
 
+an_open_pane_keeps_claudes_theme_like_herdrs() {
+  local file="$HOME/.claude/themes/co-herdr-theme.json"
+  animations_are off; mkdir -p "$HOME/.config/herdr"
+  passes live report
+  [[ ! -e $file ]] || fail "it wrote a theme that no session uses"
+  mkdir -p "$HOME/.claude/themes"; echo '{}' >"$file"
+  live report "$T/done" >"$T/screen" & local screen=$!
+  sleep 1; printf '[theme]\nname = "nord"\n' >"$HOME/.config/herdr/config.toml"
+  sleep 7; touch "$T/done"; wait "$screen"
+  equals "$(jq -r .overrides.claude "$file")" "#81a1c1"
+}
+
 a_hidden_report_stands_still_and_is_up_to_date() {
   topic w1 feat/x working
   herdr_socket; touch "$FAKE/hidden"
@@ -453,6 +465,7 @@ check the_mouse_is_given_back
 check the_usage_leaves_the_mouse_alone
 check it_moves_unless_the_setting_is_off
 check an_open_pane_follows_the_setting
+check an_open_pane_keeps_claudes_theme_like_herdrs
 check a_hidden_report_stands_still_and_is_up_to_date
 check printing_it_once_stands_still
 check each_topic_is_one_row_under_the_stage_names

@@ -33,6 +33,7 @@ an_empty_home_is_reported_and_left_empty() {
     if [[ $skill != coh* ]]; then lacks "skills/$skill "; continue; fi  # an old name
     has "would link $HOME/.claude/skills/$skill -> $root/skills/$skill"
   done
+  has "would link $HOME/.claude/themes/co-herdr-blue.json -> $root/themes/co-herdr-blue.json"
   has "would install herdr's skill"
 }
 

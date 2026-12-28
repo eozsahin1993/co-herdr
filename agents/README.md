@@ -16,7 +16,7 @@ Write `<kind>.sh` with these, and look at `claude.sh` for how:
 | Name | What it's for |
 |---|---|
 | `agent_name` | what messages call it |
-| `agent_topic_args <lead or worker> <permission mode> <model, or nothing> <folder>` | sets `agent_args`, what it's started with. The modes are `auto`, `manual` and `acceptEdits`. If it has no such mode, `die` and say so: never start it with fewer checks than asked for. A worker shouldn't notify the user or ask them anything |
+| `agent_topic_args <lead or worker> <permission mode> <model, or nothing> <folder> <message color, or nothing>` | sets `agent_args`, what it's started with. The modes are `auto`, `manual` and `acceptEdits`. If it has no such mode, `die` and say so: never start it with fewer checks than asked for. A worker shouldn't notify the user or ask them anything. The color is the project's `Message color`: ignore it if the agent has nothing like it |
 | `agent_clean_env` | takes out of the environment what is only meant for the coordinator. `:` if nothing |
 | `agent_shows_background_job` | succeeds if the screen on stdin shows a background job still running. In doubt, succeed: a missed one can get its worktree removed |
 | `agent_question` | prints the question that the screen on stdin shows, or fails if it's anything else, such as an approval |
