@@ -101,17 +101,19 @@ The first of these that is true:
 | `working` | the lead is at work on anything else |
 | `CI running` | the lead's turn is over, and CI still runs |
 | `CI failed` | CI failed, and nobody works on it |
+| `CI not run` | CI was cancelled before it began, and nobody works on it |
 | `your review` | the pull request waits on your own review |
 | `done`, `idle` | the lead's turn is over |
 | `no agent` | the lead is gone |
 
 herdr can't tell a review from other work. So the lead and the coordinator say when one starts and ends, with
 `reviewing.sh` of the coh-review skill, which puts the label `stage` on the lead's pane in herdr. If the end never comes, as
-after a crash, herdr drops the label after half an hour, and the row says what it otherwise would.
+after a crash, herdr drops the label after half an hour, and the row says what it otherwise would. And between the end
+of the lead's turn and the start of the coordinator's check, the row can say `your review` for a moment.
 
 CI that was cancelled before it began, for example as no runner ever came, didn't fail and didn't pass either: its stage is
-a `⊘`, and `coh report --chat` says `CI didn't run`. Start it again with `gh run rerun <run id>`. A run that was cancelled
-half-way counts as failed, as GitHub also cancels what takes too long.
+a `⊘`. Start it again with `gh run rerun <run id>`. A run that was cancelled half-way counts as failed, as GitHub also
+cancels what takes too long.
 
 ## The usage
 
@@ -151,6 +153,7 @@ A color means the same here as in herdr's sidebar:
 | red | stuck | needs you, CI failed |
 | teal | finished, take a look | done, your review |
 | green | idle | idle |
+| grey | none of these | no agent, CI not run |
 
 The stages run from blue to pink: that's how far a topic is, not its status.
 

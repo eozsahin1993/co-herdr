@@ -123,7 +123,7 @@ a_run_cancelled_before_it_began_did_not_fail_and_did_not_pass() {
   checked f 6 '{"conclusion": "CANCELLED", "detailsUrl": "https://example.com/7"}'
   github open feat/elsewhere 7 elsewhere "{\"statusCheckRollup\": [$(check_of 99 CANCELLED)]}"
   report 80 22
-  [[ $(row feat-a) == *"idle         ●━●━⊘─○─○  0m  #1" ]] || fail "$out"
+  [[ $(row feat-a) == *"⊘ feat-a"*"CI not run   ●━●━⊘─○─○  0m  #1" ]] || fail "$out"
   [[ $(row feat-b) == *"CI failed    ●━●━✗─○─○  0m  #2" ]] || fail "$out"
   [[ $(row feat-c) == *"CI failed    ●━●━✗─○─○  0m  #3" ]] || fail "$out"
   [[ $(row feat-d) == *"CI running   ●━●━◉─○─○  0m  #4" ]] || fail "$out"
@@ -132,7 +132,7 @@ a_run_cancelled_before_it_began_did_not_fail_and_did_not_pass() {
   # A call for each run, and none for a pull request without a worktree here.
   equals "$(grep "^gh run view" "$FAKE/calls" | sort)" $'gh run view 81 --json jobs\ngh run view 82 --json jobs\ngh run view 89 --json jobs'
   passes "$pane" report --chat
-  has "- **feat-a**: idle · #1 CI didn't run"
+  has "- **feat-a**: CI not run · #1"$'\n'
   has "- **feat-b**: CI failed · #2"$'\n'
 }
 

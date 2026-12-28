@@ -54,7 +54,7 @@ impl Stage {
             Now => "CI running",
             Later => "no CI yet",
             Bad => "CI failed",
-            Unrun => "CI didn't run",
+            Unrun => "CI not run",
             Unknown => "CI can't be read",
         }
     }
@@ -188,6 +188,7 @@ impl Topic {
             (Some("working"), _) => ("working", "working"),
             (_, Now) => ("working", Now.of_ci()),
             (_, Bad) => ("blocked", Bad.of_ci()),
+            (_, Unrun) => ("", Unrun.of_ci()), // not finished, and nobody is at it
             _ if far.yours => ("done", "your review"),
             (None, _) => ("", "no agent"),
             (Some(status), _) => (status, status),
@@ -740,11 +741,11 @@ fn goes(topic: &Topic, far: &Far) -> Option<Target> {
 fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette, beat: Option<Beat>) -> Line {
     let (color, word) = topic.look(far, p);
     let busy = topic.busy(far);
-    // No tick beside CI that runs or failed, though its lead is done.
+    // No tick beside CI that runs, failed or never ran, though its lead is done.
     let mut mark = match far.ci {
         _ if busy => mark(Some("working")),
         Now if !topic.blocked() => mark(Some("working")),
-        Bad if !topic.blocked() => Bad.dot(),
+        Bad | Unrun if !topic.blocked() => far.ci.dot(),
         _ => mark(topic.status()),
     };
     // Only what works moves. What needs the user stands out by its red alone.
@@ -970,8 +971,11 @@ mod tests {
             ("working", false, "FAILURE", OWN.yellow, "fixing CI"),
             ("done", false, "", OWN.yellow, "CI running"),
             ("done", false, "FAILURE", OWN.red, "CI failed"),
-            ("done", false, "CANCELLED", OWN.teal, "done"),
-            ("idle", false, "CANCELLED", OWN.green, "idle"),
+            ("done", false, "CANCELLED", OWN.dim, "CI not run"),
+            ("idle", false, "CANCELLED", OWN.dim, "CI not run"),
+            ("working", false, "CANCELLED", OWN.yellow, "working"),
+            ("done", false, "SUCCESS", OWN.teal, "done"),
+            ("idle", false, "SUCCESS", OWN.green, "idle"),
         ] {
             let mut topic = open("a", Some("p1"), "");
             (topic.status, topic.reviewing) = (Some(status.to_owned()), reviewing.then(now));
