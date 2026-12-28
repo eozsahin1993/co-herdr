@@ -29,32 +29,57 @@ write_adds_it_after_the_users_lines_and_keeps_a_backup() {
   has "kept the old config as $config.before-co-herdr"; has "herdr server reload-config"
   equals "$(cat "$config.before-co-herdr")" $'onboarding = false\n\n[ui.sound]\nenabled = false'
   equals "$(head -n 6 "$config")" $'onboarding = false\n\n[ui.sound]\nenabled = false\n\n# co-herdr: names only, and under a lead what it waits on you for or how long it has worked, while the report runs.'
-  grep -qF '{ token = "$need"' "$config" || fail "$(cat "$config")"
+  grep -qF '{ token = "state_text"' "$config" || fail "$(cat "$config")"
+  if grep -qF 'fg =' "$config"; then fail "a fixed color doesn't follow herdr's theme: $(cat "$config")"; fi
   cmp -s "$config" "$FAKE/checked" || fail "herdr checked something else"
   sidebar --write
   has "nothing to do"
   equals "$(grep -c 'sidebar_width' "$config")" 1
 }
 
-# before_working: the lines as they were before $working, with a setting of the user's own among them.
-before_working() {
+need='  [{ token = "$need", fg = "#f7768e", rules = [{ contains = "review", fg = "#e0af68" }] }],'
+# fixed_colors: the lines as they were with colors of their own, with a setting of the user's among them. In $T/old too.
+fixed_colors() {
   config $'onboarding = false\n'; sidebar --write
-  sed -e '/^  \["\$working"\],$/d' -e '/^row_gap = 1$/d' -e 's/ or how long it has worked,/,/' -e $'s/^sidebar_width = 28$/&\\\nsidebar_max_width = 60/' "$config" >"$T/old"
+  NEED=$need awk '/token = "state_text"/ { print ENVIRON["NEED"]; next } { print } /^sidebar_width = 28$/ { print "sidebar_max_width = 60" }' "$config" >"$T/old"
   rm "$config".*; cp "$T/old" "$config"
+  if grep -q state_text "$config" || ! grep -qF '"$need"' "$config"; then fail "$(cat "$config")"; fi
+}
+# before_working: the same from before $working.
+before_working() {
+  fixed_colors
+  sed -e '/^  \["\$working"\],$/d' -e '/^row_gap = 1$/d' -e 's/ or how long it has worked,/,/' "$config" >"$T/old"
+  cp "$T/old" "$config"
   if grep -q working "$config"; then fail "$(cat "$config")"; fi
+}
+status_row() { grep -c '^  \[{ token = "state_text", rules = \[.* }\],  # in place of \$need$' "$config"; }
+
+lines_with_fixed_colors_are_updated() {
+  fixed_colors
+  sidebar
+  has "This would change in it"; has 'state_text'; has "Nothing is changed yet"
+  cmp -s "$config" "$T/old" || fail "changed without --write"
+  sidebar --write
+  has "updated the lines in"; has "coh layout"; has "herdr server reload-config"
+  cmp -s "$config.before-co-herdr" "$T/old" || fail "no backup"
+  cmp -s "$config" "$FAKE/checked" || fail "herdr checked something else"
+  equals "$(diff "$T/old" "$config" | grep '^[<>]' | cut -c 1-24)" $'<   [{ token = "$need", \n>   [{ token = "state_te'
+  equals "$(status_row)" 1
+  sidebar --write
+  has "nothing to do"
+  # Colors that were changed by hand since, as for another theme, are still in a line of ours.
+  sed 's/#f7768e/#F00/' "$T/old" >"$config"
+  sidebar --write
+  equals "$(status_row)" 1
 }
 
 lines_from_before_the_working_leads_are_updated() {
   before_working
-  sidebar
-  has "This would change in it"; has '["$working"]'; has "Nothing is changed yet"
-  cmp -s "$config" "$T/old" || fail "changed without --write"
   sidebar --write
-  has "updated the lines in"; has "herdr server reload-config"
   cmp -s "$config.before-co-herdr" "$T/old" || fail "no backup"
-  cmp -s "$config" "$FAKE/checked" || fail "herdr checked something else"
-  equals "$(diff "$T/old" "$config" | grep -c '^<')" 1   # only the comment
-  equals "$(grep -A 1 -F '"$need"' "$config" | tail -n 1)" '  ["$working"],'
+  equals "$(diff "$T/old" "$config" | grep -c '^<')" 2   # only the comment, and the row with $need
+  equals "$(status_row)" 1
+  equals "$(grep -A 1 -F 'state_text' "$config" | tail -n 1)" '  ["$working"],'
   equals "$(grep -A 1 -F '[ui.sidebar.agents]' "$config" | tail -n 1)" "row_gap = 1"
   grep -qx 'sidebar_max_width = 60' "$config" || fail "$(cat "$config")"
   sidebar --write
@@ -64,19 +89,66 @@ lines_from_before_the_working_leads_are_updated() {
   sidebar --write
   equals "$(grep row_gap "$config")" "row_gap = 2"
   # Also after rows that start at the first column, but not one of another table.
-  config $'[ui.sidebar.agents]\nrows = [\n["workspace"],\n[{ token = "$need", fg = "#f00" }],\n]\nrow_gap = 2\n'
+  config $'[ui.sidebar.agents]\nrows = [\n["workspace"],\n'"${need#  }"$'\n]\nrow_gap = 2\n'
   sidebar --write
   equals "$(grep row_gap "$config")" "row_gap = 2"
-  config $'[ui.sidebar.agents]\nrows = [\n[{ token = "$need", fg = "#f00" }],\n]\n[ui.sidebar.spaces]\nrow_gap = 2\n'
+  config $'[ui.sidebar.agents]\nrows = [\n'"${need#  }"$'\n]\n[ui.sidebar.spaces]\nrow_gap = 2\n'
   sidebar --write
   equals "$(grep row_gap "$config")" $'row_gap = 1\nrow_gap = 2'
 }
 
-changed_lines_from_before_the_working_leads_are_left_alone() {
-  config $'[ui.sidebar.agents]\nrows = [["workspace", "$need"]]\n'
-  sidebar --write
-  has "stays as it is"; has "by hand"; has '["$working"]'
-  untouched $'[ui.sidebar.agents]\nrows = [["workspace", "$need"]]'
+changed_lines_are_left_alone() {
+  local own
+  for own in $'[ui.sidebar.agents]\nrows = [["workspace", "$need"]]' \
+    $'[ui.sidebar.agents]\nrows = [\n  [{ token = "$need", fg = "#f7768e", bold = true, rules = [{ contains = "review", fg = "#e0af68" }] }],\n]' \
+    $'[ui.sidebar.agents]\nrows = [\n'"$need"$'\n  ["$need"],\n]'; do
+    config "$own"
+    sidebar --write
+    has "stays as it is"; has "by hand"; has 'token = "state_text"'; has '["$working"]'
+    untouched "$own"
+  done
+}
+
+an_update_only_puts_lines_of_ours_right() {
+  local own
+  for own in "" "onboarding = false" $'[ui]\nsidebar_width = 30' $'[ui.sidebar.agents]\nrows = [["state_text"]]'; do
+    config "$own"
+    sidebar --update; equals "$out" ""
+    sidebar --update --dry-run; equals "$out" ""
+    untouched "$own"
+  done
+  rm -r "$HOME/.config"
+  sidebar --update; equals "$out" ""; [[ ! -e $HOME/.config ]] || fail "it made a config"
+  fixed_colors
+  sidebar --update --dry-run
+  has "This would change in it"; untouched "$(cat "$T/old")"
+  sidebar --update
+  has "updated the lines in"; equals "$(status_row)" 1
+  cmp -s "$config.before-co-herdr" "$T/old" || fail "no backup"
+  sidebar --update; equals "$out" ""
+  equals "$(find "$(dirname "$config")" -type f | wc -l | tr -d ' ')" 2
+  exits 2 "$root/dashboard/sidebar.sh" --update more
+}
+
+a_read_only_config_is_said_so_and_gets_no_backup() {
+  [[ $(id -u) != 0 ]] || return 0   # root may write anything
+  before_working; chmod 444 "$config"
+  sidebar --update
+  has "$config is read-only, so nothing is changed"; has 'token = "state_text"'; has '["$working"]'; lacks "ermission denied"
+  untouched "$(cat "$T/old")"
+  exits 1 "$root/dashboard/sidebar.sh" --write
+  has "is read-only"; untouched "$(cat "$T/old")"
+  # Through a link, and where only the backup can't be made.
+  chmod 644 "$config"; mv "$config" "$T/dotfile"; chmod 444 "$T/dotfile"; ln -s "$T/dotfile" "$config"
+  sidebar --update; has "is read-only"; untouched "$(cat "$T/old")"
+  rm "$config"; cp "$T/old" "$config"; chmod 555 "$(dirname "$config")"
+  sidebar --update; has "the folder of $config is read-only"; lacks "ermission denied"
+  chmod 755 "$(dirname "$config")"; untouched "$(cat "$T/old")"
+  # Without lines of ours there is nothing to say, and to add them there is.
+  config "onboarding = false"; chmod 444 "$config"
+  sidebar --update; equals "$out" ""
+  exits 1 "$root/dashboard/sidebar.sh" --write
+  has "is read-only"; has "sidebar_width = 28"; untouched "onboarding = false"
 }
 
 an_earlier_backup_is_kept() {
@@ -183,9 +255,9 @@ leads_say_what_they_wait_for_and_workers_are_marked() {
   equals "$(grep -c agent.view.set "$FAKE/told" || true)" 0
 }
 
-leads_that_work_are_listed_below_with_their_time() {
+lines_with_fixed_colors_still_get_what_they_ask_for() {
   herdr_socket
-  config $'onboarding = false\n'; sidebar --write
+  fixed_colors
   "$root/skills/coh-settings/settings.sh" --project app set Merge you >/dev/null
   topic w1 feat/a working; topic w2 feat/b working; topic w3 feat/c idle; topic w4 feat/d blocked
   topic w5 feat/e working; topic w6 feat/f idle; github open feat/f 6 SUCCESS
@@ -202,6 +274,63 @@ leads_that_work_are_listed_below_with_their_time() {
   equals "$(sent w6:p1)" '{"need":"#6 for your review","first":"2","working":null}'
   equals "$(sent w9:p1)" ""      # a coordinator only shows if it waits
   equals "$(told w1)" ""         # and no stages: these lines don't show them
+}
+
+# words <pane>: the words for its status that herdr has now. What says nothing of them leaves them as they are.
+words() { jq -c --arg pane "$1" '.params | select(.pane_id == $pane and (.state_labels or .clear_state_labels)) | .state_labels // "none"' "$FAKE/told" | jq -cS . | tail -n 1; }
+
+what_a_lead_waits_for_are_herdrs_words_for_its_status() {
+  herdr_socket
+  config $'onboarding = false\n'; sidebar --write
+  "$root/skills/coh-settings/settings.sh" --project app set Merge you >/dev/null
+  topic w1 feat/a working; topic w2 feat/b blocked; topic w3 feat/c idle; topic w4 feat/d "done"; topic w5 feat/e working
+  github open feat/d 6 SUCCESS
+  jq -nc '{workspace_id: "w5", tab_id: "w5:t2", pane_id: "w5:p2", name: "feat-e-docs", agent_status: "working"},
+    {workspace_id: "w5", tab_id: "w5:t3", pane_id: "w5:p3", name: "feat-e-tests", agent_status: "blocked"},
+    {workspace_id: "w9", tab_id: "w9:t1", pane_id: "w9:p1", name: "web-coord", agent_status: "blocked"}' >>"$FAKE/agents"
+  passes live report "$FAKE/ten"
+  equals "$(sent w1:p1)$(words w1:p1)" '{"first":null,"working":"working"}"none"'
+  equals "$(sent w2:p1)$(words w2:p1)" '{"first":"1","working":null}{"blocked":"waits on you"}'
+  equals "$(sent w3:p1)" ""
+  # In the color of its dot: teal while nobody has looked, then green.
+  equals "$(sent w4:p1)$(words w4:p1)" '{"first":"2","working":null}{"done":"#6 for your review","idle":"#6 for your review"}'
+  # A worker that waits is on the list itself, red, in place of its lead that works.
+  equals "$(sent w5:p1 | sort -u)" ""
+  equals "$(sent w5:p2)" '{"role":"worker"}'
+  equals "$(sent w5:p3)$(words w5:p3)" '{"first":"1","role":null}{"blocked":"worker waits on you"}'
+  equals "$(sent w9:p1)$(words w9:p1)" '{"first":"1"}'
+  # What is over is taken back, but only from agents of this project: the last one may have words of another's report.
+  equals "$(jq -c '.params | select(.pane_id != null and .pane_id != "w9:p1") | (.state_labels == null) == (.clear_state_labels == true)' "$FAKE/told" | sort -u)" true
+  equals "$(clears)" $'w1:p1\nw5:p2'
+}
+
+# clears: the panes whose words for their status were taken back.
+clears() { jq -r '.params | select(.clear_state_labels) | .pane_id' "$FAKE/told" | sort -u; }
+
+two_projects_leave_each_others_words_alone() {
+  export XDG_CONFIG_HOME="$HOME/.config" HERDR_CONFIG_PATH="$HOME/.config/herdr/config.toml"
+  herdr_socket
+  config $'onboarding = false\n'; sidebar --write
+  topic w1 feat/a blocked; topic w2 feat/b working
+  # Another project, with a worker that waits, and an agent that is in neither of them.
+  git clone -q "$T/origin.git" "$T/code/web"
+  (cd "$T/code/web" && repo=$PWD && topic w3 feat/c blocked && topic w4 feat/d working)
+  jq -nc '{workspace_id: "w4", tab_id: "w4:t2", pane_id: "w4:p2", name: "feat-d-tests", agent_status: "blocked"},
+    {workspace_id: "w9", tab_id: "w9:t1", pane_id: "w9:p1", name: "notes", agent_status: "blocked"}' >>"$FAKE/agents"
+  live report "$T/app-done" >/dev/null & local app=$!
+  (cd "$T/code/web" && live report "$T/web-done" >/dev/null) & local web=$!
+  both_said() { [[ -e $FAKE/told && $(words w1:p1)$(words w3:p1)$(words w4:p2) == '{"blocked":"waits on you"}{"blocked":"waits on you"}{"blocked":"worker waits on you"}' ]]; }
+  for _ in {1..100}; do ! both_said || break; sleep 0.1; done
+  sleep 6   # each line goes out again every 5 seconds
+  # One of them ends: the other goes on for its own, and doesn't touch what is left of the first.
+  touch "$T/web-done"; wait "$web"; local before; before=$(wc -l <"$FAKE/told")
+  sleep 6; touch "$T/app-done"; wait "$app"
+  both_said || fail "$(cat "$FAKE/told")"
+  equals "$(clears)" w2:p1
+  equals "$(tail -n +$((before + 1)) "$FAKE/told" | jq -r '.params | select(.state_labels) | .pane_id' | sort -u)" w1:p1
+  # Both say of every agent that waits that it goes on top, also of the one in neither.
+  equals "$(sent w9:p1)" '{"first":"1"}'
+  (( $(jq -c '.params | select(.pane_id == "w9:p1")' "$FAKE/told" | wc -l) >= 4 )) || fail "$(cat "$FAKE/told")"
 }
 
 without_the_line_for_it_working_leads_are_not_listed() {
@@ -284,8 +413,11 @@ once_and_a_folder_without_a_repository_send_nothing() {
 
 check without_write_it_only_shows_the_change
 check write_adds_it_after_the_users_lines_and_keeps_a_backup
+check lines_with_fixed_colors_are_updated
 check lines_from_before_the_working_leads_are_updated
-check changed_lines_from_before_the_working_leads_are_left_alone
+check changed_lines_are_left_alone
+check an_update_only_puts_lines_of_ours_right
+check a_read_only_config_is_said_so_and_gets_no_backup
 check an_earlier_backup_is_kept
 check a_config_that_is_a_link_stays_one
 check without_a_config_it_makes_one
@@ -295,7 +427,9 @@ check a_config_herdr_does_not_accept_is_not_written
 check the_command_passes_it_on
 check each_topic_gets_its_stages_on_one_line
 check leads_say_what_they_wait_for_and_workers_are_marked
-check leads_that_work_are_listed_below_with_their_time
+check lines_with_fixed_colors_still_get_what_they_ask_for
+check what_a_lead_waits_for_are_herdrs_words_for_its_status
+check two_projects_leave_each_others_words_alone
 check without_the_line_for_it_working_leads_are_not_listed
 check a_worker_without_its_lead_shows_as_itself
 check the_agents_list_is_only_changed_with_our_lines_in_the_config

@@ -25,6 +25,16 @@ pub fn every(shown: &Arc<Shown>, seconds: u64, hidden: u64, mut work: impl FnMut
 
 /// What a command prints, or None if it fails or takes longer than 30 seconds.
 pub fn run(command: &str, args: &[&str]) -> Option<String> {
+    end_of(command, args).filter(|(passed, _)| *passed).map(|(_, out)| out)
+}
+
+/// What it prints, also if it fails.
+pub fn says(command: &str, args: &[&str]) -> Option<String> {
+    end_of(command, args).map(|(_, out)| out)
+}
+
+/// Whether it passed, and what it printed.
+fn end_of(command: &str, args: &[&str]) -> Option<(bool, String)> {
     let end = Instant::now() + Duration::from_secs(30);
     let mut child =
         Command::new(command).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
@@ -39,8 +49,7 @@ pub fn run(command: &str, args: &[&str]) -> Option<String> {
         let _ = child.kill();
     }
     let status = child.wait().ok()?;
-    status.success().then_some(())?;
-    Some(String::from_utf8_lossy(&out.ok()?.ok()?).into_owned())
+    Some((status.success(), String::from_utf8_lossy(&out.ok()?.ok()?).into_owned()))
 }
 
 pub fn run_json(command: &str, args: &[&str]) -> Option<Value> {

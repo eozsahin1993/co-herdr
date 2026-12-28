@@ -5,8 +5,9 @@
 #   dashboard/             -> ~/.claude/co-herdr/dashboard (the panes beside a coordinator)
 #   skills/<name>/         -> ~/.claude/skills/<name>
 #   themes/<name>.json     -> ~/.claude/themes/<name>.json (the fixed values of the setting Message color)
-# and installs herdr's own skill, if it's missing, from `herdr --skill`, and gets the panes' program
-# for this machine (dashboard/fetch.sh).
+# and installs herdr's own skill, if it's missing, from `herdr --skill`, gets the panes' program
+# for this machine (dashboard/fetch.sh), and brings the lines that `coh sidebar --write` put in herdr's
+# config up to date (dashboard/sidebar.sh).
 # The project was called herdr-coord until December 2026. Over an install from then, it moves
 # ~/.claude/herdr-coord to ~/.claude/co-herdr, settings and state included, and keeps that folder and
 # the command `coordinator` working, also for sessions that still run. The links of skills that are gone
@@ -146,6 +147,9 @@ done
 # The report and usage panes run a program that is ready-made for this machine. Everything else
 # works without it.
 if $dry; then "$here/dashboard/fetch.sh" --dry-run; else "$here/dashboard/fetch.sh" || true; fi
+
+# herdr's config, only if the lines of an earlier co-herdr are in it: `coh sidebar` adds them.
+if $dry; then "$here/dashboard/sidebar.sh" --update --dry-run || true; else "$here/dashboard/sidebar.sh" --update || true; fi
 
 # The coordinator and its skills lean on herdr's own skill for the herdr CLI.
 # herdr prints the copy that matches its version.
