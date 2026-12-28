@@ -23,7 +23,7 @@ website 3 open · 1 recently merged   1 needs you
                                     work    PR      CI      review  merged
 ▌ ! fix-login-timeout  needs you    ◉───────○───────○───────○───────○  4m
     asks: Keep people signed in for 30 days?
-▌ ✓ fix-token-refresh  your review  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  1h 35m  #42
+▌ ✓ fix-token-refresh  your review  ●━━━━━━━●━━━━━━━●━━━━━━━●───────○  1h 35m  #42
     Refresh the token before it runs out
 ▌ ▸ feat-export-csv    working      ◉━━━━━━━○───────○───────○───────○  12m  +2
     CSV export of the orders
@@ -56,13 +56,39 @@ where you can.
 
 What waits on you comes first: blocked topics in red, then a teal `your review` for pull requests that wait on your
 own review. With `Merge: you` that's every one, else only those on
-branches you said you'd review, which have `git config branch.<branch>.coordReview you`. The last ten merged pull requests
+branches you said you'd review, which the coordinator or the lead has written down. The last ten merged pull requests
 are below, as far as there's room. Topics that don't fit are counted in a last line.
 
 It asks herdr every 5 seconds and GitHub every 2 minutes, also while its tab is hidden.
 
 If your GitHub token can't read a pull request's checks, CI is what the workflow runs of its last commit say: running
 while any of them runs, and failed if any failed. If it can't read those either, CI is a highlighted `?`.
+
+### The steps
+
+The bar has the steps that your project has, the same for all its topics:
+
+| Your project | Steps |
+|---|---|
+| on GitHub, with CI | work, PR, CI, review, merged |
+| on GitHub, without CI | work, PR, review, merged |
+| not on GitHub | work, review, merged |
+
+It fills from left to right. So a review that was done before CI passed only shows once CI has.
+
+- **CI**: a project has it if a workflow on its default branch runs for pull requests, or for pushes to any branch. CI from
+  elsewhere is known by the checks it leaves on pull requests. Of several runs of a workflow for the same commit, only
+  the last one counts, as for a merge.
+- **review** is full once agents have reviewed the branch's last commit, or the pull request is approved on GitHub. A new
+  commit empties it again, until that is reviewed too, at the latest in the coordinator's final check. The reviewed commit
+  is in the repo's git settings, as `branch.<branch>.coordReviewed`. With `Review: none` no agent fills it: the review is
+  yours alone.
+- **Not on GitHub**: the title says so, and git tells the rest. Work is done once the lead has stopped and something is
+  committed, and merged once all of that is in the default branch, on the remote or in your clone. The list of merged
+  ones has the last commit of each merge. A squashed one can't be told from any other commit. A GitHub Enterprise that `gh`
+  isn't logged in to looks the same: `gh` doesn't know then that it's one.
+
+If GitHub can't be read just now, the steps stay, and the title says `gh can't read GitHub`.
 
 ### What a row says
 
@@ -76,17 +102,19 @@ The first of these that is true:
 | `working` | the lead is at work on anything else |
 | `CI running` | the lead's turn is over, and CI still runs |
 | `CI failed` | CI failed, and nobody works on it |
+| `CI not run` | CI was cancelled before it began, and nobody works on it |
 | `your review` | the pull request waits on your own review |
 | `done`, `idle` | the lead's turn is over |
 | `no agent` | the lead is gone |
 
 herdr can't tell a review from other work. So the lead and the coordinator say when one starts and ends, with
 `reviewing.sh` of the coh-review skill, which puts the label `stage` on the lead's pane in herdr. If the end never comes, as
-after a crash, herdr drops the label after half an hour, and the row says what it otherwise would.
+after a crash, herdr drops the label after half an hour, and the row says what it otherwise would. And between the end
+of the lead's turn and the start of the coordinator's check, the row can say `your review` for a moment.
 
 CI that was cancelled before it began, for example as no runner ever came, didn't fail and didn't pass either: its stage is
-a `⊘`, and `coh report --chat` says `CI didn't run`. Start it again with `gh run rerun <run id>`. A run that was cancelled
-half-way counts as failed, as GitHub also cancels what takes too long.
+a `⊘`. Start it again with `gh run rerun <run id>`. A run that was cancelled half-way counts as failed, as GitHub also
+cancels what takes too long.
 
 ## The usage
 
@@ -126,6 +154,7 @@ A color means the same here as in herdr's sidebar:
 | red | stuck | needs you, CI failed |
 | teal | finished, take a look | done, your review |
 | green | idle | idle |
+| grey | none of these | no agent, CI not run |
 
 The stages run from blue to pink: that's how far a topic is, not its status.
 
@@ -212,22 +241,28 @@ Optional: a calmer sidebar and bar in herdr, to go with the dashboard. It's only
 and windows work as always.
 
 ```
- agents             active         🟢 5h ▰▰▰▰▱▱▱▱▱▱ 37% · 2h 29m left
- ● fix-login-timeout
+ agents                  active         🟢 5h ▰▰▰▰▱▱▱▱▱▱ 37% · 2h 29m left
+ ● fix-login-timeout · website
    asks you a question
 
- ○ fix-token-refresh
+ ○ fix-signup-form · shop
    #42 for your review
 
- ● feat-export-csv
+ ● feat-export-csv · website
    working · 12m
 ```
 
 - **Machines**: only names, in a narrow sidebar.
 - **Agents**: what waits on you, and on a second line for what, in the color of its dot: red, or for a review teal, and
   green once you have looked at that agent. A worker that waits shows under its topic's name, and a click goes to its
-  question. Below that, the leads that work, with for how long, by the minute. Everything else is only under Machines. Only an agent on another
-  machine has the machine's name.
+  question. Below that, the leads that work, with for how long, by the minute. Everything else is only under Machines.
+- **Projects**: the list has the leads of all projects, so each has its project behind its name. If both don't fit, the
+  project is cut to what the name leaves, but never below its first letters: `feat-order-history-p… · sho…`. That goes by
+  `sidebar_width` in herdr's config: with a sidebar you dragged wider, it stays cut. A session that isn't co-herdr's has
+  only its name.
+- **No machines in the agents list**: herdr can only name the machine on every row from another one, also when all your
+  leads are there. If you want that, put this behind `"$project"` in herdr's config, and `coh update` leaves it there:
+  `{ token = "machine", rules = [{ equals = "Local", hide = true }] }`. Without the rule, your own rows say `Local`.
 - **The bar**: both plan limits at the right of the tabs, with the time that's left. The dot turns yellow at 60% and red
   at 85%.
 - **The panes** have their names in their frames.
@@ -238,9 +273,10 @@ coh sidebar --write    # adds them, and keeps a backup of the config
 ```
 
 A config with `[ui]`, sidebar or `[theme.custom]` settings of its own is left alone, and you get the lines to add by hand.
-With several machines, run it on each. If the lines of an earlier co-herdr are there, with fixed colors, `coh update`
-replaces them once and keeps a backup. It changes no other line, and none of ours that you changed: then it says what to
-put there.
+With several machines, run it on each. If the lines of an earlier co-herdr are there, with fixed colors or without the
+project, `coh update` replaces them once and keeps a backup. With the project, the sidebar gets 32 columns, if it still has
+our earlier 28. It changes no other line, and none of ours that you changed. If those still have the fixed colors, it says
+what to put there.
 
 All this comes from the report. While it runs, it sets the filter of herdr's agents list, called `active`, again every
 minute, in place of any other you choose there. About 15 seconds after it stops, the second lines and the leads that

@@ -42,11 +42,14 @@ those.
   pull request description, so nobody undoes it or asks again. Prompts that
   begin with "From the coordinator:" aren't the user typing here.
 - While you two are talking, keep the pull request from being merged and this
-  worktree from being removed: `git config branch.<type>/<slug>.coordHold true`.
-  Once it's settled, `git config --unset` that and end your turn with your report.
-- If they want to review this topic themselves, run
-  `git config branch.<type>/<slug>.coordReview you`, and say so in your report. When they say it can be merged,
-  unset it, and say so in your report: the coordinator merges, not you.
+  worktree from being removed: `~/.claude/skills/coh-watch/topic.sh <type>/<slug> hold`.
+  Once it's settled, run that with `release` and end your turn with your report.
+  If `topic.sh <type>/<slug>` alone shows a hold with a reason of its own, leave that on.
+- If they ask to review this topic themselves, or to see it before it goes in, run that script with
+  `review '<their words>'`, and when they say it can be merged, with `merge '<their words>'`. Say either in
+  your report: the coordinator merges, not you.
+- Don't ask them to approve a design or a text that neither they nor your brief wants to see first. Put
+  it in your report, and go on. Your own guess that they may like to see it is no review.
 
 ## When it works
 

@@ -164,7 +164,12 @@ def main():
         os.makedirs(home)
         os.makedirs(fake)
         git('init', '-b', 'main', repo)
-        git('-C', repo, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', 'commit', '--allow-empty', '-m', 'first')
+        # With a workflow, so that the bar has the step CI from the first scene on.
+        os.makedirs(f'{repo}/.github/workflows')
+        with open(f'{repo}/.github/workflows/checks.yml', 'w', encoding='utf-8') as f:
+            f.write('on: pull_request\n')
+        git('-C', repo, 'add', '.github')
+        git('-C', repo, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', 'commit', '-m', 'first')
         env = {'HOME': home, 'FAKE': fake, 'PATH': f'{ROOT}/tests/fakes:{os.environ["PATH"]}', 'TERM': 'xterm-256color', 'LANG': 'en_US.UTF-8'}
         for seconds, topics, pulls, merged, lines_said in SCENES:
             stage(home, repo, fake, topics, pulls, merged)
