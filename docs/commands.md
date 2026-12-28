@@ -3,32 +3,68 @@
 There are two: `/coh`, which you type in Claude, and `coh`, which you type in a terminal. Starting, resuming and opening
 panes needs a session or a terminal inside herdr.
 
+`coh help` lists what you can type in a terminal:
+
+```
+coh: start and watch co-herdr's Claude sessions, in a terminal inside herdr
+
+Start
+  coh init            set up the project you're in, with its coordinator
+  coh <name>          start only a coordinator, with a name you pick
+  coh resume          bring them back after a restart of herdr
+
+Watch, in this terminal until Ctrl-C
+  coh report          your topics, and where each one stands
+  coh usage           your plan's limits, and the tokens used today
+
+Arrange
+  coh layout          open report and usage in panes beside the coordinator
+  coh sidebar         give herdr itself a calmer look
+  coh bar             print the plan limits once: herdr's own bar runs this
+
+co-herdr itself
+  coh update          get the latest version
+  coh --version       say which version this is
+  coh help <command>  one command and its flags: coh help init, coh help name
+
+In Claude, type /coh to start or bring back the coordinator of a project.
+```
+
+`coh help <command>`, or `coh <command> --help`, shows one command with a line for each of its flags. For `coh <name>`
+that's `coh help name`.
+
+`coh report` and `coh usage` take over the terminal you type them in, until you press Ctrl-C. To have them in panes of their
+own beside the coordinator, type `coh layout`.
+
+The two side by side:
+
 | | `/coh` in Claude | `coh` in a terminal |
 |---|---|---|
-| **Start** a project's coordinator and general session | `/coh`, in a session in the project's folder | `coh init [dir]` |
-| Start only a coordinator, with a name you pick | | `coh <name> [dir]` |
+| **Start** a project's coordinator and general session | `/coh`, in a session in the project's folder | `coh init`, in the project's folder |
+| Start only a coordinator, with a name you pick | | `coh <name>`, in the project's folder |
 | **Bring them back** after a restart of herdr | `/coh`: this project's coordinator | `coh resume`: all of them |
-| **Report and usage** | `/coh report`, `/coh usage`: as a list, and [the pane](dashboard.md) opens again if it was closed | `coh report`, `coh usage`: live, until Ctrl-C. `--once` prints it once |
+| **Report and usage** | `/coh report`, `/coh usage`: as a list, and [the pane](dashboard.md) opens again if it was closed | `coh report`, `coh usage`: live in this terminal, until Ctrl-C. `--once` prints it once |
 | Open the closed panes beside a coordinator | `/coh report`, `/coh usage`: that one | `coh layout`: all of them |
 | **Settings** | `/coh settings` | the flags of `coh init` and `coh <name>` |
 | **Start a lead** for a topic | `/coh kickoff <topic>`, in the coordinator | |
 | **Clean up** topics | [`/coh cleanup`](#cleaning-up), in a lead or in the coordinator | |
 | Have the coordinator do something itself | [`/coh yourself <task>`](#when-the-coordinator-should-do-it-itself) | |
 | **Update** co-herdr | | `coh update` |
-| See the version, or every command and flag | | `coh --version`, `coh help` |
+| See the version, or the commands and their flags | | `coh --version`, `coh help`, `coh help <command>` |
 | Give herdr [a calmer look](dashboard.md#the-look-of-herdr-itself) | | `coh sidebar`; `coh bar` is the line that herdr's own bar runs |
 
 ## Starting a coordinator
 
 ```bash
-coh init ~/code/website                 # website and website-general on your phone
+coh init                                # the project you're in
+coh init ~/code/website                 # one in another folder: website and website-general on your phone
 coh init ~/code/website --no-general    # just the coordinator
 coh web ~/code/website                  # a name you pick: web on your phone, web-coord in herdr
 coh api ~/code/api --review thorough --merge me
 coh --no-repo desk ~/Desk               # one without a repository: research, ideas, odd jobs
 ```
 
-The flags set the [settings](settings.md) of that project alone, so that the coordinator doesn't ask. A value that is
+`coh help init` and `coh help name` list the flags. They set the [settings](settings.md) of that project alone, so that the coordinator doesn't ask. A value that is
 the same as for all your projects isn't kept there: the project then follows the shared one.
 
 In herdr, `init` gives the coordinator and the general session a worktree each, labelled `coordinator` and `general`,

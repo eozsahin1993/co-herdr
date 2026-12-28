@@ -163,13 +163,13 @@ resume() {
   while [[ $# -gt 0 ]]; do
     case $1 in
       --fresh) fresh=true ;;
-      --workspace) only=${2:-}; [[ -n $only ]] || usage; shift ;;
-      -*) usage ;;
-      *) [[ -z $wanted ]] || usage; wanted=$1 ;;
+      --workspace) only=${2:-}; [[ -n $only ]] || wrong resume "--workspace needs a value"; shift ;;
+      -*) wrong resume "resume doesn't know $1" ;;
+      *) [[ -z $wanted ]] || wrong resume "resume takes one name, not also $1"; wanted=$1 ;;
     esac
     shift
   done
-  if $fresh && [[ -z $wanted ]]; then die "--fresh needs a name. In a terminal: coh resume <name> --fresh"; fi
+  if $fresh && [[ -z $wanted ]]; then wrong resume "--fresh needs a name, as in coh resume <name> --fresh" 1; fi
   [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
   row=$(herdr workspace list | jq -r '.result.workspaces[]
     | select((.label // "") | . == "coordinator" or . == "general" or endswith("-coord") or endswith("-general"))
