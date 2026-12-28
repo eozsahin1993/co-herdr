@@ -74,13 +74,18 @@ at_prompt() {
     and (.foreground_processes[0].name | IN("sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "elvish", "xonsh"))' <<<"$now" >/dev/null || return 1
   [[ $(cd "$(jq -r '.foreground_processes[0].cwd // empty' <<<"$now")" 2>/dev/null && pwd -P) == "$dir" ]]
 }
-# typed <pane>: whether something is typed at its prompt, which the command would end up behind. A
-# prompt can look like anything, so this goes by the last line on the screen: a character that ends
-# a prompt, one space, and more. A line that ends with such a character is a prompt on its own.
-typed() {
-  local line
-  line=$(herdr pane read "$1" --source visible | sed 's/[[:space:]]*$//' | grep . | tail -n 1) || return 1
-  grep -E '([$%#>]|❯|»|λ) [^[:space:]]' <<<"$line" >/dev/null && ! grep -E '([$%#>]|❯|»|λ)$' <<<"$line" >/dev/null
+# nothing_typed <pane>: whether the prompt there is clearly empty, as the command would end up behind
+# what is typed. A prompt can look like anything, so in doubt it isn't. It goes by the last line on the
+# screen. That is empty if it's just what came before our own command higher up, or if it ends as
+# prompts do, or in the folder's name, without the end of a prompt and more text before that.
+nothing_typed() {
+  local screen line before
+  screen=$(herdr pane read "$1" --source visible | sed 's/[[:space:]]*$//') || return 1
+  line=$(grep . <<<"$screen" | tail -n 1) || return 0  # an empty screen
+  before=$(sed -nE 's/^(.*[^[:space:]]) +~\/[^ ]*\/(coh|coordinator|pane\.sh) (report|usage)( --no-repo)?$/\1/p' <<<"$screen" | tail -n 1)
+  [[ -z $before || $line != "$before" ]] || return 0
+  ! grep -E '([$%#>]|❯|»|λ|✗) [^[:space:]]|\) ([^[:space:]✗]|✗.)' <<<"$line" >/dev/null || return 1
+  [[ $line == *"${dir##*/}" ]] || grep -E '([$%#>)]|\]|❯|»|λ|✗|➜)$' <<<"$line" >/dev/null
 }
 # The one way in: what the user types in any other pane, too. With its folder, as that may
 # not be on the PATH. The pane's own shell reads the ~, whichever shell that is.
@@ -106,8 +111,8 @@ for name in report usage; do
   pane=$(id_of "$name")
   [[ -n $pane ]] || continue
   if runs "$pane" "$name"; then continue; fi
-  if at_prompt "$pane" && typed "$pane"; then
-    say "something is typed in the $name pane: left alone"
+  if at_prompt "$pane" && ! nothing_typed "$pane"; then
+    say "something may be typed in the $name pane: left alone. If not, run there: coh $name$flag"
   elif at_prompt "$pane"; then
     start "$pane" "$name"
     did+="${did:+, }started the $name again"

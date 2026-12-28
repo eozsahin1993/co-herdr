@@ -131,18 +131,21 @@ a_line_being_typed_is_left_alone() {
   coordinator_workspace
   local line
   now_runs r ""
-  for line in 'me@mac app-coord % git sta' 'app ❯ ls'; do
+  for line in 'me@mac app-coord % git sta' 'app ❯ ls' '➜  web-coord git sta' '➜  web-coord git:(main) ✗ ls' '➜  web-coord git:(main) ls' 'me@mac % echo hi >' 'odd prompt'; do
     screen r $'me@mac app-coord % coh report\n'"$line"$'\n\n'
     layout
-    has "something is typed in the report pane"
+    has "something may be typed in the report pane"
     unchanged
   done
   # Prompts on their own, one of them with a > inside.
-  for line in 'me@mac app-coord %' '➜  app-coord git:(main) ✗' 'app > main >'; do
+  for line in 'me@mac app-coord %' '➜  app-coord git:(main) ✗' '➜  web-coord' '[me@mac web-coord]$'; do
     now_runs r ""; screen r $'me@mac app-coord % coh report\n'"$line"$'\n\n'
     layout
     has "started the report again"
   done
+  # Any prompt is known by our own command behind it.
+  now_runs r ""; screen r $'odd > prompt ~/.local/bin/coh report\nodd > prompt\n'
+  layout; has "started the report again"
 }
 
 # As from another coordinator: herdr's workspace is that of who runs it, and its panes are all there.
