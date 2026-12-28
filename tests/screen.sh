@@ -184,17 +184,15 @@ while steps:
         os.write(tty, steps.pop(0).encode())
         read(0.5)
     else:
+        since = len(everything) if step != 'ends' else -300
         if step == 'int':
             os.write(tty, b'\x03')
-        elif step == 'ends':
-            end = time.time() + 20
-            while not re.search(r'ended \d+\r\n', everything) and time.time() < end:
-                read(0.2)
-            out = everything[-300:]
-        else:
+        elif step != 'ends':
             os.kill(int(open(file).read()), {'term': signal.SIGTERM, 'kill': signal.SIGKILL}[step])
-        if step != 'ends':
-            read(0.8)
+        end = time.time() + 30  # a busy computer takes its time
+        while not re.search(r'ended \d+\r\n', everything) and time.time() < end:
+            read(0.1)
+        out = everything[since:]
         print(repr(out))
         if termios.tcgetattr(tty)[:4] != before[:4]:
             print('the input is not as before')
