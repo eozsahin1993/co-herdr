@@ -103,7 +103,7 @@ case "${1:-} ${2:-}" in
     echo '{}' ;;
   # The config it was asked about is kept in $FAKE/checked. $FAKE/config-problem is what it finds wrong.
   "config check")
-    cp "$HERDR_CONFIG_PATH" "$FAKE/checked"
+    [[ -z ${HERDR_CONFIG_PATH:-} ]] || cp "$HERDR_CONFIG_PATH" "$FAKE/checked"
     if [[ -e $FAKE/config-problem ]]; then cat "$FAKE/config-problem"; exit 1; fi
     echo "config: ok" ;;
   "worktree remove")
