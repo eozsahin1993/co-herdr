@@ -1,5 +1,6 @@
 //! Drawing: a line is a list of pieces, each a text with a color, bold and a background.
 
+use crate::keys::Press;
 use crate::mouse::Target;
 use crate::unicode;
 
@@ -12,6 +13,8 @@ pub struct Piece {
     style: Style,
     /// Where a click on it goes. That of a line's first piece is for the whole line.
     target: Option<Target>,
+    /// Or what it stands for, in the same way.
+    press: Option<Press>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -26,6 +29,11 @@ struct Style {
 }
 
 impl Piece {
+    /// In columns.
+    pub fn width(&self) -> i64 {
+        fit(&self.text, i64::MAX).1
+    }
+
     pub fn bold(mut self) -> Self {
         self.style.bold = true;
         self
@@ -49,6 +57,12 @@ impl Piece {
         self.to(target)
     }
 
+    /// A click on it is as if that was pressed.
+    pub fn key(mut self, press: impl Into<Option<Press>>) -> Self {
+        self.press = press.into();
+        self
+    }
+
     /// It's on a line that moves: herdr draws all of its screen again for each change of a line with a link.
     pub fn moving(mut self) -> Self {
         self.style.linked = false;
@@ -58,7 +72,7 @@ impl Piece {
 
 /// Text in the terminal's own color.
 pub fn plain(text: impl Into<String>) -> Piece {
-    Piece { text: text.into(), style: Style::default(), target: None }
+    Piece { text: text.into(), style: Style::default(), target: None, press: None }
 }
 
 pub fn s(text: impl Into<String>, color: Rgb) -> Piece {
@@ -105,12 +119,21 @@ pub fn length(text: &str) -> i64 {
 
 /// Where a click on that column of a line goes, from 0: as its piece there says, or else as the line does.
 pub fn hit(line: &[Piece], col: i64) -> Option<&Target> {
+    under(line, col, |piece| piece.target.as_ref())
+}
+
+/// The same for what it's as if it was pressed.
+pub fn pressed(line: &[Piece], col: i64) -> Option<Press> {
+    under(line, col, |piece| piece.press.as_ref()).copied()
+}
+
+fn under<T>(line: &[Piece], col: i64, of: impl Fn(&Piece) -> Option<&T>) -> Option<&T> {
     let mut end = 0;
     let piece = line.iter().find(|piece| {
-        end += fit(&piece.text, i64::MAX).1;
+        end += piece.width();
         col < end
     });
-    piece.and_then(|piece| piece.target.as_ref()).or(line.first()?.target.as_ref())
+    piece.and_then(&of).or(of(line.first()?))
 }
 
 /// One line cut to the pane's width, with the page of what links to one. Neighbours in one style are one run.

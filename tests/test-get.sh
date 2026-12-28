@@ -402,6 +402,9 @@ a_shell_file_that_cant_be_written_ends_well() {
   [[ ! -w $HOME/.zshrc ]] || return 0  # root can always
   passes piped; lacks "on your PATH, with"
   has "as ~/.zshrc can't be written: export PATH="; has "coh init"; again_nothing
+  # Nor if there is none, in a folder that can't be written to.
+  mkdir "$T/zsh"; chmod 555 "$T/zsh"
+  ZDOTDIR="$T/zsh" passes piped --dry-run; has "Everything is there"; has "/zsh/.zshrc can't be written: export PATH="
 }
 
 a_home_with_a_space_and_git_settings_of_ones_own() {
@@ -421,6 +424,7 @@ an_old_herdr_is_said_so() {
 what_cant_work_is_said_first() {
   machine git jq herdr gh claude; local before; before=$(snapshot)
   CLAUDE_CONFIG_DIR="$HOME/elsewhere" exits 1 piped; has "co-herdr only works with ~/.claude"; unchanged
+  CLAUDE_CONFIG_DIR="$HOME/.claude/" passes piped --dry-run; unchanged
   rm "$T/bin/curl"; exits 1 piped; has "curl is missing"; unchanged
 }
 

@@ -141,6 +141,7 @@ case "${1:-} ${2:-}" in
   "agent focus"|"notification show") ;;
   # $FAKE/herdr-down: it doesn't run yet.
   "server ") rm -f "$FAKE/herdr-down" ;;
+  "server stop") touch "$FAKE/herdr-down" ;;
   " ") echo "herdr opened" ;;
   "agent prompt") echo '{}' ;;
   # Esc closes a question, unless $FAKE/esc-fails says how many presses do nothing.

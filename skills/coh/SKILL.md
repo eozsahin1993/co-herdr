@@ -1,9 +1,9 @@
 ---
 name: coh
-description: "Start this project's coordinator, or bring it back, from any Claude session in herdr. With report or usage: that pane of its dashboard. With settings: the project's settings. With kickoff and a topic: a lead for it. With cleanup: removes the topic of the lead it is typed in, or in the coordinator every finished topic or the one named. With yourself and a task: the coordinator does it itself, this once. Only the user starts it, by typing /coh."
+description: "Start this project's coordinator, or bring it back, from any Claude session in herdr. With report or usage: that pane of its dashboard. With settings: the project's settings, as a list and as a table in a pane. With kickoff and a topic: a lead for it. With cleanup: removes the topic of the lead it is typed in, or in the coordinator every finished topic or the one named. With yourself and a task: the coordinator does it itself, this once. Only the user starts it, by typing /coh."
 argument-hint: "[report | usage | settings | kickoff <topic> | cleanup [topic] | yourself <task>]"
 disable-model-invocation: true
-allowed-tools: Bash("${CLAUDE_SKILL_DIR}/start.sh"), Bash("${CLAUDE_SKILL_DIR}/start.sh" report), Bash("${CLAUDE_SKILL_DIR}/start.sh" usage), Bash("${CLAUDE_SKILL_DIR}/cleanup.sh"), Skill(coh-settings), Skill(coh-settings *), Skill(coh-kickoff), Skill(coh-kickoff *), Skill(coh-cleanup)
+allowed-tools: Bash("${CLAUDE_SKILL_DIR}/start.sh"), Bash("${CLAUDE_SKILL_DIR}/start.sh" report), Bash("${CLAUDE_SKILL_DIR}/start.sh" usage), Bash("${CLAUDE_SKILL_DIR}/start.sh" settings), Bash("${CLAUDE_SKILL_DIR}/cleanup.sh"), Skill(coh-settings), Skill(coh-settings *), Skill(coh-kickoff), Skill(coh-kickoff *), Skill(coh-cleanup)
 ---
 
 # Coordinator
@@ -12,8 +12,8 @@ What the user typed after `/coh`: "$ARGUMENTS"
 
 - **Nothing:** follow "Start it".
 - **`report` or `usage`:** follow "Show a pane".
-- **`settings`, alone or with a change to make:** use the coh-settings skill, with what came after
-  `settings`. Alone, it posts the table of settings and asks nothing.
+- **`settings`, or `config`, which means the same:** alone, follow "Show a pane". With a change to make, use the
+  coh-settings skill, with what came after that word.
 - **`kickoff` and a topic:** use the coh-kickoff skill, with what came after `kickoff` as the topic, in
   the user's words. Without a topic, ask for it first.
 - **`cleanup`, alone or with a topic:** follow "Clean up".
@@ -27,7 +27,7 @@ What the user typed after `/coh`: "$ARGUMENTS"
 ## Show a pane
 
 ```bash
-"${CLAUDE_SKILL_DIR}/start.sh" report      # or usage
+"${CLAUDE_SKILL_DIR}/start.sh" report      # or usage, or settings
 ```
 
 It opens that pane of the coordinator's dashboard again if it was closed, and prints what
@@ -35,6 +35,10 @@ the pane shows as a list. Post that list as it is, without the `layout:` lines a
 reading anything else up: the user may be on the phone, where panes can't be seen. Add one
 line only if a `layout:` line says that a pane was opened, or why it wasn't. No push
 notification.
+
+The settings are a table there that the user changes with the arrow keys or the mouse, until they press `q`. So if that
+pane is open, say that too: "The table is open below: click it to change them there." Ask nothing, not with the
+AskUserQuestion tool either: a dialog hides the list, above all on a phone.
 
 ## Clean up
 

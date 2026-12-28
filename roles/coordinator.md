@@ -162,7 +162,7 @@ the general session's (labelled `general`), or another repo's worktrees.
 
 ## How many at once
 
-The setting `Workers` (no limit by default) is how many leads and
+The setting `Busy at once` (`Workers` in the files, no limit by default) is how many leads and
 their workers together may be busy at once, working or blocked. It's the user's dial
 between speed and tokens. `start-lead.sh` refuses one more. Queue the topic
 instead: start it when one finishes, and tell the user it's queued only if they

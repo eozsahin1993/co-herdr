@@ -25,6 +25,7 @@ calm() {
   spinner=""
   printf '\r\033[K'
 }
+interrupted() { calm; printf '\nStopped. Run the same command again, and it goes on from there.\n' >&2; exit 130; }
 # ok <what>: it's done. Only for someone who watches.
 ok() {
   calm
@@ -94,6 +95,7 @@ meet_github() {
 }
 
 # start_herdr: herdr in the background, unless it runs. It goes on when this terminal closes.
+started_herdr=false
 start_herdr() {
   local apart=(nohup)
   if [[ ${HERDR_ENV:-} == 1 ]] || herdr workspace list >/dev/null 2>&1; then return 0; fi
@@ -103,11 +105,35 @@ start_herdr() {
   if command -v setsid >/dev/null; then apart=(setsid)
   elif command -v perl >/dev/null; then apart=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or exit 1'); fi
   (cd "$HOME" && exec "${apart[@]}" herdr server) </dev/null >/dev/null 2>&1 &
+  started_herdr=true
   for _ in {1..60}; do
     if herdr workspace list >/dev/null 2>&1; then ok "herdr is running"; return 0; fi
     sleep 0.25
   done
   die "herdr didn't start, so nothing else was. Try it by itself: herdr"
+}
+
+# first_look: the settings, as a table to change them in, before the first coordinator of a project starts.
+# Enter starts with what it shows. Not for who gave some in the command, or has set some for this project.
+first_look() {
+  local file status=0
+  if ! $typed || [[ -n $set_here || ! -x $settings_sh ]]; then return 0; fi
+  while IFS= read -r file; do
+    if [[ $file == */projects/"$project".md && -e $file ]]; then return 0; fi
+  done < <("$settings_sh" --project "$project" files)
+  busy "the settings"
+  "$dashboard/fetch.sh" >/dev/null 2>&1 || status=1  # the program that shows them, if it isn't there
+  calm
+  trap : INT  # Ctrl-C is for the table then, and it says so in its exit status
+  [[ $status -ne 0 ]] || (cd "$dir" && "$self" settings --start) 2>/dev/null || status=$?
+  trap interrupted INT
+  case $status in
+    0) ok "the settings" ;;
+    1|2) echo "The table of the settings can't be shown now, so what is set counts, or else the defaults. To see them later: coh settings" ;;
+    *)
+      if $started_herdr; then herdr server stop >/dev/null 2>&1 || true; fi
+      printf 'Nothing was started. To start it after all, run the same command again.\n' >&2; exit 1 ;;
+  esac
 }
 
 # finish_start: what a coordinator that is back still lacks if its start was stopped halfway: the

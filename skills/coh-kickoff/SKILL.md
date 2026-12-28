@@ -128,7 +128,7 @@ herdr agent prompt <lead>-<tab name> "$(cat <filled worker-brief.md>)"
 The worker's name is cut to fit when the lead's is long: use the one the script
 prints. The script opens the tab in your worktree and starts Claude in it, with the
 project's permission mode, `Worker model:` and `Worker effort:`. It refuses when the project's
-`Workers:` limit, which counts leads too, is reached: then do that part yourself.
+limit `Busy at once` (`Workers:`), which counts leads too, is reached: then do that part yourself.
 Workers send no notifications, can't ask the user, and can't start workers.
 
 - **Fill in `worker-brief.md`** from this skill's folder. Give it a part, with the

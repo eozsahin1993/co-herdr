@@ -53,7 +53,7 @@ if ! curl -fsSLI -o /dev/null "https://github.com/eozsahin1993/co-herdr/releases
   echo "note  the panes' program $key isn't published, so this has a stand-in for it"
   mkdir -p "$work/panes/panes-$key"; export COH_PANES_URL="file://$work/panes"
   (cd "$work/panes/panes-$key" && for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
-    printf '#!/bin/sh\nexit 0\n' >"coh-panes-$name"; sha256sum "coh-panes-$name" 2>/dev/null || shasum -a 256 "coh-panes-$name"
+    printf '#!/bin/sh\n[ "$*" != "settings --start" ] || { echo "how it will work here"; read -r _; }\n' >"coh-panes-$name"; sha256sum "coh-panes-$name" 2>/dev/null || shasum -a 256 "coh-panes-$name"
   done >SHA256SUMS)
 fi
 # shellcheck disable=SC2016  # that bash's own arguments
@@ -91,8 +91,8 @@ out=$(in_terminal Trust '\r' -- "$HOME/.local/bin/coh" init) && fail "it started
 has "nothing was started"
 "$HOME/.local/bin/herdr" workspace list >/dev/null 2>&1 && fail "it started herdr"
 echo "ok    without trust, nothing starts"
-# Yes is the second answer. Then herdr opens on the coordinator, and ctrl+b q leaves it.
-out=$(in_terminal Trust '\x1b[B' "" '\r' "Opening herdr" '' Hello-from-the-coordinator '\x02' "" q -- "$HOME/.local/bin/coh" init) || fail "no coordinator said hello"
+# Yes is the second answer. Then Enter takes the settings as they are, herdr opens on the coordinator, and ctrl+b q leaves it.
+out=$(in_terminal Trust '\x1b[B' "" '\r' "how it will work here" '\r' "Opening herdr" '' Hello-from-the-coordinator '\x02' "" q -- "$HOME/.local/bin/coh" init) || fail "no coordinator said hello"
 agents() { "$HOME/.local/bin/herdr" agent list | PATH="$HOME/.local/bin:$PATH" jq -r '[.result.agents[].name] | sort | join(" ")'; }
 [[ $(agents) == "website-coord website-general" ]] || fail "herdr has other agents: $(agents)"
 echo "ok    from a plain terminal, the coordinator says hello"

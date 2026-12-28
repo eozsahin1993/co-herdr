@@ -156,6 +156,7 @@ moves: nothing is read more often for it, and it stops while the tab is hidden. 
 ```bash
 coh report
 coh usage --once     # print it once
+coh settings         # a table to change the settings in
 ```
 
 They work in any folder of the project, and in its coordinator's workspace. For a project without a repository, the

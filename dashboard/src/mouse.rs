@@ -64,20 +64,32 @@ fn start(command: &str, args: &[&str]) {
     let _ = command.status();
 }
 
-/// What the terminal sent so far.
-#[derive(Default)]
-pub struct Mouse {
+/// What the terminal sent so far, for clicks on one kind of thing.
+pub struct Mouse<T> {
+    /// Whether a double click counts twice: it does for a key, but goes to a place once.
+    twice: bool,
     /// The start of a sequence whose end is still to come.
     rest: Vec<u8>,
     /// Where the left button went down, and what is there.
-    down: Option<(i64, i64, Target)>,
-    last: Option<(Target, Instant)>,
+    down: Option<(i64, i64, T)>,
+    last: Option<(T, Instant)>,
 }
 
-impl Mouse {
+impl<T> Default for Mouse<T> {
+    fn default() -> Self {
+        Mouse { twice: false, rest: Vec::new(), down: None, last: None }
+    }
+}
+
+impl<T: Clone + PartialEq> Mouse<T> {
+    /// For keys.
+    pub fn twice() -> Self {
+        Mouse { twice: true, ..Self::default() }
+    }
+
     /// The clicks in these bytes. `hit` says what is at a column and row, from 0. A click is a press and
     /// a release at one place, give or take a column: a drag isn't, nor the wheel or another button.
-    pub fn read(&mut self, bytes: &[u8], hit: impl Fn(i64, i64) -> Option<Target>) -> Vec<Target> {
+    pub fn read(&mut self, bytes: &[u8], hit: impl Fn(i64, i64) -> Option<T>) -> Vec<T> {
         self.rest.extend(bytes);
         let (mut at, mut clicks) = (0, Vec::new());
         while let Some(start) = self.rest[at..].iter().position(|&byte| byte == 0x1b) {
@@ -95,7 +107,8 @@ impl Mouse {
             if !up {
                 self.down = Some((col, row, target));
             } else if down.is_some_and(|(x, y, there)| y == row && (x - col).abs() <= 1 && there == target) {
-                let double = self.last.as_ref().is_some_and(|(last, when)| *last == target && when.elapsed() < DOUBLE);
+                let double =
+                    !self.twice && self.last.as_ref().is_some_and(|(last, when)| *last == target && when.elapsed() < DOUBLE);
                 self.last = Some((target.clone(), Instant::now()));
                 if !double {
                     clicks.push(target);
@@ -185,6 +198,13 @@ mod tests {
         mouse.read(b"\x1b[<0;7;5M", hit);
         mouse.forget();
         assert_eq!(mouse.read(b"\x1b[<0;7;5m", hit), []);
+    }
+
+    #[test]
+    fn a_double_click_on_a_key_presses_it_twice() {
+        let click = b"\x1b[<0;7;4M\x1b[<0;7;4m";
+        let mut mouse = Mouse::twice();
+        assert_eq!(mouse.read(&[click.as_slice(), click].concat(), |_, row| Some(row)), [3, 3]);
     }
 
     #[test]
