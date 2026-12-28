@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `coh settings` in a terminal: the table, with the keys and clicks a user gives it. What each value means and what a
-# flip writes is checked in test-settings.sh, and how it looks in dashboard/src/table.rs.
+# flip writes is checked in test-flip.sh, and how it looks in dashboard/src/table.rs.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/screen.sh
@@ -15,7 +15,7 @@ some_settings() {
 }
 # table <step>...: as clicks, in the table.
 table() { screen=settings passes clicks "$@"; }
-up=$'\x1b[A' down=$'\x1b[B' right=$'\x1b[C' left=$'\x1b[D' tab=$'\t' enter=$'\r' esc=$'\x1b'
+down=$'\x1b[B' right=$'\x1b[C' tab=$'\t' enter=$'\r' esc=$'\x1b'
 
 a_flip_is_saved_at_once_and_u_takes_it_back() {
   some_settings

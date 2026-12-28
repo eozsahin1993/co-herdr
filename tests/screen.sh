@@ -135,9 +135,9 @@ if not pid:
     os.execvp('bash', ['bash', '-c', 'trap : INT; sh -c "echo \\$\\$ >\\"\\$1\\"; exec \\"\\$2\\" \\"\\$3\\"" - "$1" "$2" "$3"; echo ended; sleep 1', '-', file, pane, screen])
 size = lambda cols, rows: fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
 size(113, 22)
-before, rows, out, part = termios.tcgetattr(tty), {}, '', b''
+before, rows, out, part, everything = termios.tcgetattr(tty), {}, '', b'', ''
 def read(seconds):
-    global out, part
+    global out, part, everything
     end, got = time.time() + seconds, b''
     while time.time() < end:
         if select.select([tty], [], [], 0.05)[0]:
@@ -146,6 +146,7 @@ def read(seconds):
             except OSError:
                 break
     out = got.decode('utf-8', 'replace')
+    everything += out
     for text in re.findall(r'\033\]52;c;(.*?)\a', out):
         with open(os.path.join(os.environ['FAKE'], 'copied'), 'a') as f:
             f.write(base64.b64decode(text).decode() + '\n')
@@ -185,9 +186,15 @@ while steps:
     else:
         if step == 'int':
             os.write(tty, b'\x03')
-        elif step != 'ends':
+        elif step == 'ends':
+            end = time.time() + 20
+            while 'ended\r\n' not in everything and time.time() < end:
+                read(0.2)
+            out = everything[-300:]
+        else:
             os.kill(int(open(file).read()), {'term': signal.SIGTERM, 'kill': signal.SIGKILL}[step])
-        read(0.8)
+        if step != 'ends':
+            read(0.8)
         print(repr(out))
         if termios.tcgetattr(tty)[:4] != before[:4]:
             print('the input is not as before')

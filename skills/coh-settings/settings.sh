@@ -903,7 +903,7 @@ for_people() {
   if [[ $1 == chat ]]; then
     printf '\nTo change something, say what you want changed, such as "review more thoroughly", and add "in this project" if it is only for this one.\n'
   else
-    printf '\nTo change them, run coh settings in a terminal, or say in Claude what you want changed.\n'
+    printf '\nTo change them: coh settings in a terminal, or say in Claude what to change.\n'
   fi
 }
 

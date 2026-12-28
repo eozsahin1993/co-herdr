@@ -544,7 +544,7 @@ impl State {
         let says_default = words.starts_with("default");
         // Where it's from fits behind most values. A longer one is cut, as far as something is there.
         let blank = typing.is_some() || !changes || from == From::Default && says_default && row.own.is_none();
-        let room = if blank { cols } else { columns.from } - columns.value - 5;
+        let room = if blank { cols } else { cols.min(columns.from - 1) } - columns.value - 4;
         if let Some(text) = typing {
             let mut tail = text.as_str();
             while fit(tail, i64::MAX).1 > room - 1 {
@@ -601,7 +601,7 @@ impl State {
                     behind.truncate(1);
                 }
             }
-            if width(&behind) > 0 {
+            if width(&behind) > 0 && columns.from + width(&behind) <= cols {
                 pad(&mut line, columns.from);
                 line.extend(behind);
             }
@@ -727,7 +727,7 @@ impl State {
         for (all, text) in self.content.rules.iter().filter(|(all, _)| *all || !self.all) {
             for (i, part) in wrap(text, columns.from.min(cols) - 4).into_iter().enumerate() {
                 let mut line = vec![plain("  "), plain(part)];
-                if i == 0 {
+                if i == 0 && columns.from + 4 <= cols {
                     pad(&mut line, columns.from);
                     let words = match (all, columns.narrow) {
                         (true, false) => "all projects",
@@ -742,7 +742,7 @@ impl State {
         }
         if !lines.is_empty() {
             lines.insert(0, vec![plain("rules").bold()]);
-            lines.push(vec![s("  To change a rule, tell the coordinator.", p.dim)]);
+            lines.push(vec![s(cut("  To change a rule, tell the coordinator.", cols), p.dim)]);
         }
         lines
     }
@@ -785,7 +785,7 @@ impl State {
             let (all, last) = (rules.len() <= left, left - 1);
             out.extend(rules.into_iter().take(if all { left } else { last }));
             if !all {
-                out.push(vec![s("  … all of them: coh settings --once", p.dim)]);
+                out.push(vec![s(cut("  … all of them: coh settings --once", cols), p.dim)]);
             }
         }
         out.truncate(rows as usize);
@@ -925,5 +925,270 @@ impl Screen for Table {
             Some(Note::Failed(why)) if waited => Some(format!("coh: the last change wasn't saved: {why}")),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::draw::{paint_plain, pressed};
+    use crate::theme::OWN;
+
+    /// As settings.sh prints it, but shorter.
+    const TABLE: &str = "\
+file\t/settings.md
+project\twebsite
+setting\tReview\tReview\t\tthorough\tskim\tskim\tasked\tCounts from the next review.\tnone, skim, thorough
+choice\tnone\tnone\tHow agents check. none: they don't.
+choice\tskim\tskim\tHow agents check. skim: a quick look.
+choice\tthorough\tthorough\tHow agents check. thorough: a full one.
+choice\t\t\tHow agents check.
+setting\tMerge\tMerge\t\tme\t\tyou\talone\tCounts from the next pull request.\tyou or the coordinator
+choice\tyou\tyou\tWho merges. you: on GitHub.
+choice\tme\tthe coordinator\tWho merges. the coordinator: it does.
+choice\t\t\tWho merges.
+setting\tPRs\tPRs\t\t\t\tsingle\tasked\tCounts for new topics.\tsingle, stacked
+choice\tsingle\tsingle\tOne.
+choice\tstacked\tstacked\tMany.
+choice\t\t\tSome.
+setting\tLead tool\tLead\ttool\t\t\tClaude Code\t\t\t
+choice\tClaude Code\tClaude Code\tThe only one that works so far.
+setting\tLead model\tLead\tmodel\t\tfable\tdefault\trestart\tCounts for new leads.\ta model
+type\ta model\tType a model.
+choice\tdefault\tdefault\tThe model of leads.
+choice\tfable\tfable\tThe model of leads.
+choice\tsonnet\tsonnet\tThe model of leads.
+choice\t\t\tThe model of leads.
+setting\tLead effort\tLead\teffort\t\t\tdefault\t\tCounts for new leads.\tan effort
+choice\tdefault\tdefault\tHow long leads think.
+choice\thigh\thigh\tHow long leads think.
+choice\t\t\tHow long leads think.
+setting\tAnimations\tAnimations\t\t\t\ton\t\tCounts within seconds.\ton, off
+choice\ton\ton\tWhether they move.
+choice\toff\toff\tWhether they move.
+choice\t\t\tWhether they move.
+rule\tall\tWrite pull requests in English
+rule\tproject\tRun npm ci first";
+
+    fn state(text: &str) -> State {
+        let content = Content::from(text).unwrap();
+        State { all: content.project.is_none(), content, ..State::default() }
+    }
+
+    fn shown(state: &State, cols: i64, rows: i64) -> Vec<String> {
+        state.frame(cols, rows, &OWN).iter().map(|line| paint_plain(line, 500).trim_end().to_owned()).collect()
+    }
+
+    fn keys(state: &mut State, keys: &[Press]) {
+        for &key in keys {
+            state.press(key);
+        }
+    }
+
+    /// Its value for this project and for all of them, as it would be written.
+    fn of<'a>(state: &'a State, key: &str) -> (Option<&'a str>, Option<&'a str>) {
+        let row = state.content.row(key).unwrap();
+        (row.own.as_deref(), row.shared.as_deref())
+    }
+
+    /// The jobs are done, and nobody else changed anything.
+    fn done(state: &mut State) {
+        while let Some(job) = state.jobs.pop_front() {
+            state.busy = true;
+            let content = state.content.clone();
+            state.saved(job, Ok(String::new()), Some(content));
+        }
+    }
+
+    #[test]
+    fn it_says_what_counts_and_where_from() {
+        let mut state = state(TABLE);
+        state.runs_as.insert(("Claude Code".to_owned(), "fable".to_owned()), ("fable".to_owned(), "medium".to_owned()));
+        let table = "\
+Settings for  website   all projects
+
+▌ Review               ‹ thorough ›             this project · others: skim
+  Merge                ‹ the coordinator ›      this project
+  PRs                  ‹ single ›               default
+
+  Lead         tool      Claude Code
+               model   ‹ fable ›                all projects
+               effort  ‹ default (medium) ›
+
+  Animations           ‹ on ›                   default
+
+  none  skim  thorough
+  How agents check. thorough: a full one.
+  Counts from the next review.
+
+
+  ↑↓ choose   ←→ change   tab all projects   q done
+
+rules
+  Write pull requests in English                all projects
+  Run npm ci first                              this project
+  To change a rule, tell the coordinator.";
+        assert_eq!(shown(&state, 110, 40).join("\n"), table);
+        keys(&mut state, &[Press::Tab, Press::Down]);
+        let all = shown(&state, 110, 40);
+        assert_eq!(all[2], "  Review               ‹ skim ›                 all projects · website has its own: thorough");
+        assert_eq!(all[3], "▌ Merge                  set in each project");
+        assert_eq!(all[13], "  Who merges. It's set in each project, never for all at once.");
+        assert!(!all.iter().any(|line| line.contains("npm ci") || line.contains("change   ")), "{all:#?}");
+    }
+
+    #[test]
+    fn it_fits_any_pane_and_the_chosen_row_is_there() {
+        let long = "a-model-with-quite-a-name-that-no-column-has-room-for";
+        for text in
+            [TABLE.to_owned(), TABLE.replace("\t\tfable", &format!("\t{long}\tfable")).replace("website", &long.repeat(2))]
+        {
+            for (cols, rows) in (36..125).step_by(11).flat_map(|cols| (14..45).step_by(5).map(move |rows| (cols, rows))) {
+                let mut state = state(&text);
+                for at in 0..state.content.rows.len() * 2 {
+                    keys(&mut state, &[Press::All(at % 2 == 1), Press::Row(at / 2)]);
+                    for typing in [None, Some(long.to_owned())] {
+                        state.typing = typing;
+                        let lines = shown(&state, cols, rows);
+                        let wide = lines.iter().find(|line| fit(line, i64::MAX).1 > cols);
+                        assert_eq!(wide, None, "in {cols} columns");
+                        assert!(lines.len() as i64 <= rows, "{} lines in {rows}", lines.len());
+                        assert!(lines.iter().any(|line| line.starts_with('▌')), "{lines:#?}");
+                    }
+                }
+            }
+        }
+        // However small.
+        for (cols, rows) in (1..40).flat_map(|cols| (1..14).map(move |rows| (cols, rows))) {
+            assert!(state(TABLE).frame(cols, rows, &OWN).len() as i64 <= rows);
+        }
+    }
+
+    #[test]
+    fn flips_go_round_and_are_one_change() {
+        let mut state = state(TABLE);
+        keys(&mut state, &[Press::Right, Press::Right, Press::Left]);
+        assert_eq!(of(&state, "Review"), (Some("none"), Some("skim")));
+        assert_eq!(state.jobs.len(), 1, "only the last one is still to be saved: {:?}", state.jobs);
+        done(&mut state);
+        assert_eq!(state.note, Some(Note::Saved("Saved for website. It was thorough.".to_owned())));
+        // The same as for all projects: it follows them again.
+        keys(&mut state, &[Press::Right]);
+        assert_eq!(of(&state, "Review"), (None, Some("skim")));
+        done(&mut state);
+        assert_eq!(state.note, Some(Note::Saved("Saved: website follows all projects again. It was thorough.".to_owned())));
+        keys(&mut state, &[Press::Char('u')]);
+        assert_eq!(of(&state, "Review"), (Some("thorough"), Some("skim")));
+        assert!(state.changes.is_empty());
+    }
+
+    #[test]
+    fn undo_goes_back_one_change_after_another_wherever_it_was() {
+        let mut state = state(TABLE);
+        let before = state.content.clone();
+        keys(&mut state, &[Press::Flip(2, 1), Press::Tab, Press::Flip(0, 1), Press::Tab, Press::Down, Press::Flip(6, 1)]);
+        assert_eq!(
+            (of(&state, "PRs").0, of(&state, "Review").1, of(&state, "Animations").0),
+            (Some("stacked"), Some("thorough"), Some("off"))
+        );
+        assert_eq!(state.changes.len(), 3);
+        keys(&mut state, &[Press::Char('u'), Press::Char('u')]);
+        assert_eq!((state.at, state.all), (0, true), "it goes to where that was");
+        assert_eq!(state.jobs.back().unwrap().value.as_deref(), Some("skim"));
+        keys(&mut state, &[Press::Char('u'), Press::Char('u')]);
+        assert_eq!(state.content, before);
+        assert_eq!(state.jobs.back().unwrap().value, None, "there was no line, so it's taken out");
+    }
+
+    #[test]
+    fn a_change_that_comes_back_is_none() {
+        let mut state = state(TABLE);
+        keys(&mut state, &[Press::Down, Press::Right, Press::Right]);
+        assert_eq!(of(&state, "Merge").0, Some("me"));
+        assert!(state.changes.is_empty());
+        assert!(!shown(&state, 110, 40).join("\n").contains("undo"));
+    }
+
+    #[test]
+    fn a_model_can_be_typed_and_left() {
+        let mut state = state(TABLE);
+        keys(
+            &mut state,
+            &[Press::Row(4), Press::Enter, Press::Char('q'), Press::Char(' '), Press::Char('u'), Press::Back, Press::Char('x')],
+        );
+        assert_eq!(state.typing.as_deref(), Some("qx"));
+        keys(&mut state, &[Press::Esc]);
+        assert_eq!(of(&state, "Lead model"), (None, Some("fable")));
+        keys(&mut state, &[Press::Type, Press::Char('x'), Press::Enter]);
+        assert_eq!(of(&state, "Lead model"), (Some("x"), Some("fable")));
+        assert!(shown(&state, 110, 40).contains(&"  default  fable  sonnet  x  other…".to_owned()));
+        // Nothing typed changes nothing, and what is behind the typed one is the first.
+        keys(&mut state, &[Press::Enter, Press::Enter, Press::Right]);
+        assert_eq!(of(&state, "Lead model").0, Some("default"));
+        // There is nothing to type elsewhere.
+        keys(&mut state, &[Press::Row(2), Press::Enter]);
+        assert_eq!((state.typing.clone(), of(&state, "PRs").0), (None, Some("stacked")));
+    }
+
+    #[test]
+    fn what_was_not_saved_is_said_and_shown_as_it_is() {
+        let mut state = state(TABLE);
+        let before = state.content.clone();
+        keys(&mut state, &[Press::Right, Press::Char('q')]);
+        assert!(state.ending);
+        let job = state.jobs.pop_front().unwrap();
+        let ends = state.saved(job, Err("settings.sh: can't write it\nmore".to_owned()), Some(before.clone()));
+        assert!(!ends, "the user has to see it");
+        assert_eq!((&state.content, state.changes.len()), (&before, 0));
+        assert!(shown(&state, 110, 40).contains(&"  ✗ Not saved: can't write it".to_owned()));
+    }
+
+    #[test]
+    fn it_ends_once_all_is_saved() {
+        let mut state = state(TABLE);
+        assert_eq!(state.press(Press::Char('q')), Then::End);
+        keys(&mut state, &[Press::Right]);
+        assert_eq!(state.press(Press::Char('q')), Then::Draw);
+        let (job, content) = (state.jobs.pop_front().unwrap(), state.content.clone());
+        assert!(state.saved(job, Ok(String::new()), Some(content)));
+    }
+
+    #[test]
+    fn saved_is_said_only_where_it_was_changed() {
+        let mut state = state(TABLE);
+        keys(&mut state, &[Press::Right, Press::Down]);
+        done(&mut state);
+        let lines = shown(&state, 110, 40);
+        assert!(!lines.iter().any(|line| line.contains('✓')), "{lines:#?}");
+    }
+
+    #[test]
+    fn a_wrong_value_is_red_and_says_what_it_can_be() {
+        let state = state(&TABLE.replace("thorough\tskim\tskim\tasked", "deep\tskim\tskim\town-wrong asked"));
+        let frame = state.frame(110, 40, &OWN);
+        assert!(frame[2].contains(&s("deep", OWN.red).bold().on(OWN.track)), "{:?}", frame[2]);
+        assert!(shown(&state, 110, 40).contains(&"  deep is wrong here. It can be none, skim, thorough.".to_owned()));
+    }
+
+    #[test]
+    fn what_looks_clickable_is() {
+        let state = state(TABLE);
+        let frame = state.frame(110, 40, &OWN);
+        let at = |row: usize, text: &str| {
+            let line = paint_plain(&frame[row], 200);
+            let start = line.find(text).unwrap_or_else(|| panic!("{text} isn't in {line}"));
+            pressed(&frame[row], line[..start].chars().count() as i64)
+        };
+        assert_eq!(at(0, "all projects"), Some(Press::All(true)));
+        assert_eq!((at(3, "‹"), at(3, "›")), (Some(Press::Flip(1, -1)), Some(Press::Flip(1, 1))));
+        assert_eq!((at(3, "Merge"), at(3, "this project")), (Some(Press::Row(1)), Some(Press::Row(1))));
+        assert_eq!(at(12, "skim"), Some(Press::Pick(1)));
+        assert_eq!((at(17, "tab"), at(17, "done")), (Some(Press::Tab), Some(Press::Char('q'))));
+    }
+
+    #[test]
+    fn what_another_version_prints_is_not_guessed_at() {
+        assert_eq!(Content::from(""), None);
+        assert_eq!(Content::from(&format!("{TABLE}\nnews\tx")), None);
     }
 }

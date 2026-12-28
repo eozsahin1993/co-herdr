@@ -10,7 +10,7 @@ case "$*" in
     if [[ -e $FAKE/logged-out ]]; then echo '{"loggedIn": false}'; exit 1; fi
     echo '{"loggedIn": true}' ;;
   # What becomes of a model and an effort, in the words of 2.1.358.
-  "--safe-mode --no-session-persistence "*" -p /effort status")
+  "--safe-mode --no-session-persistence -p /effort status"|"--safe-mode --no-session-persistence "*" -p /effort status")
     echo "claude $*" >>"$FAKE/calls"
     model="" effort=""
     while [[ $# -gt 0 ]]; do
