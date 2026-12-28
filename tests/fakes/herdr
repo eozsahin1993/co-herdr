@@ -80,7 +80,7 @@ case "${1:-} ${2:-}" in
     panes | jq --arg id "$(option --pane "$@")" '.[] | select(.pane_id == $id)
       | {result: {process_info: {shell_pid: 100, foreground_process_group_id: (if .runs == "" then 100 else 200 end),
           foreground_processes: [if .runs == "" then {pid: 100, name: "zsh", cmdline: "-zsh", cwd} else {pid: 200, name: "Python", cmdline: .runs, cwd} end]}}}' ;;
-  "workspace list") list workspaces | jq '{result: {workspaces: .}}' ;;
+  "workspace list") [[ ! -e $FAKE/herdr-down ]] || { echo "herdr isn't running" >&2; exit 1; }; list workspaces | jq '{result: {workspaces: .}}' ;;
   "workspace create") created "$(option --cwd "$@")" "$(option --label "$@")" ;;
   "worktree list") echo '{"result": {"worktrees": [{"is_linked_worktree": false, "open_workspace_id": "wMain"}]}}' ;;
   "worktree create")
@@ -138,7 +138,11 @@ case "${1:-} ${2:-}" in
       exit 1
     fi
     echo '{}' ;;
-  "notification show") ;;
+  "agent focus"|"notification show") ;;
+  # $FAKE/herdr-down: it doesn't run yet.
+  "server ") rm -f "$FAKE/herdr-down" ;;
+  "server stop") touch "$FAKE/herdr-down" ;;
+  " ") echo "herdr opened" ;;
   "agent prompt") echo '{}' ;;
   # Esc closes a question, unless $FAKE/esc-fails says how many presses do nothing.
   "agent send-keys")

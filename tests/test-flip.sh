@@ -50,14 +50,10 @@ a_flip_keeps_only_what_differs() {
   has ""; equals "$(pinned | tail -1)" "- Merge: you"
 }
 
-a_flip_for_all_projects_keeps_what_the_coordinator_asks_for() {
-  passes "$settings" --shared pick Review skim; passes "$settings" --shared pick 'Busy at once' 'no limit'; passes "$settings" --shared pick PRs single
-  equals "$(lines "$(shared)")" "- Review: skim
-- Workers: none
-- PRs: single"
-  passes "$settings" show; lacks "--shared set"
-  passes "$settings" --shared pick Animations off; passes "$settings" --shared pick Animations on
-  [[ $(lines "$(shared)") != *Animations* ]] || fail "it kept the default"
+a_flip_for_all_projects_to_the_default_keeps_no_line() {
+  passes "$settings" --shared pick Review thorough; equals "$(lines "$(shared)")" "- Review: thorough"
+  passes "$settings" --shared pick Review skim; passes "$settings" --shared pick 'Busy at once' 'no limit'
+  equals "$(lines "$(shared)" 2>/dev/null)" ""
   exits 1 "$settings" --shared pick Merge you; has "in each project"
 }
 
@@ -74,7 +70,7 @@ a_flip_says_only_what_there_is_to_know() {
 a_flip_leaves_the_words_after_a_value() {
   mkdir -p "$(data)/projects"
   printf -- '# app\n\n- PRs: stacked\n  but single for docs\n' >"$(file)"
-  passes "$settings" table; equals "$(field PRs 8)" "asked own-more"
+  passes "$settings" table; equals "$(field PRs 8)" "own-more"
   passes "$settings" pick PRs single
   is PRs single; grep -q 'but single for docs' "$(file)" || fail "$(cat "$(file)")"
 }
@@ -178,7 +174,7 @@ the_table_has_all_that_there_is() {
   has $'project\tapp'; has $'file\t'"$(file)"; has $'file\t'"$(shared)"
   equals "$(field Review 5) $(field Review 6) $(field Review 7)" "thorough skim skim"
   equals "$(field Merge 5)|$(field Merge 6)|$(field Merge 7)|$(field Merge 8)" "me||you|alone"
-  equals "$(field Workers 3)|$(field Workers 7)|$(field Workers 8)" "Busy at once|none|asked"
+  equals "$(field Workers 3)|$(field Workers 7)|$(field Workers 8)" "Busy at once|none|"
   equals "$(field 'Lead effort' 3)|$(field 'Lead effort' 4)|$(field 'Lead effort' 7)" "Lead|effort|default"
   equals "$(field 'Coordinator model' 8)" restart
   has $'choice\tme\tthe coordinator\t'; has $'choice\tnone\tno limit\t'
@@ -210,7 +206,7 @@ every_choice_in_the_table_can_be_set() {
 the_table_marks_what_is_wrong() {
   by_hand Review deep
   passes "$settings" table
-  equals "$(field Review 5) $(field Review 8)" "deep own-wrong asked"
+  equals "$(field Review 5) $(field Review 8)" "deep own-wrong"
 }
 
 the_table_outside_a_project_is_for_all_of_them() {
@@ -250,7 +246,7 @@ now_says_what_the_default_is() {
 
 check the_users_names_work_as_well_as_the_files
 check a_flip_keeps_only_what_differs
-check a_flip_for_all_projects_keeps_what_the_coordinator_asks_for
+check a_flip_for_all_projects_to_the_default_keeps_no_line
 check a_flip_says_only_what_there_is_to_know
 check a_flip_leaves_the_words_after_a_value
 check to_undo_a_flip_writes_back_what_was_there

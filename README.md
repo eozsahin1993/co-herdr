@@ -79,7 +79,7 @@ With bash, use `~/.bashrc` on Linux and `~/.bash_profile` on a Mac.
 **3. Get co-herdr.**
 
 ```bash
-git clone https://github.com/eozsahin1993/co-herdr ~/co-herdr
+git clone https://github.com/eozsahin1993/herdr-heel ~/co-herdr
 ~/co-herdr/install.sh
 herdr integration install claude
 coh --version
@@ -265,6 +265,6 @@ You mostly just talk to the coordinator. There is one name to remember: `/coh` i
 - [The dashboard](docs/dashboard.md): the report, the usage, and a calmer look for herdr itself.
 - [How it works inside](docs/how-it-works.md): workers, skills, files, and what the installer puts where.
 - [Working on co-herdr](docs/developing.md), and [running it on another agent](agents/README.md) than Claude Code.
-- [Releases](https://github.com/eozsahin1993/co-herdr/releases): what's new. [Uninstall](docs/commands.md#uninstalling).
+- [Releases](https://github.com/eozsahin1993/herdr-heel/releases): what's new. [Uninstall](docs/commands.md#uninstalling).
 
 [MIT license](LICENSE)
