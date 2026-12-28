@@ -3,7 +3,7 @@
 //!     coh-panes report [--no-repo] [--once|--chat]   this repo's topics, from herdr and gh
 //!     coh-panes usage [--no-repo] [--once|--chat]    the plan limits, and tokens today per topic
 //!     coh-panes bar                                  one line for herdr's own bar: the plan limits
-//!     coh-panes theme                                the red and yellow of herdr's theme, for sidebar.sh
+//!     coh-panes theme                                the colors, each by its name, for a script that shows some
 //!     coh-panes theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
 //!     coh-panes tell <request>                       sends herdr's socket that JSON, for open.sh and order.sh
 //!
@@ -22,12 +22,13 @@ mod report;
 mod settings;
 mod sidebar;
 mod system;
+mod terminal;
 mod theme;
 mod time;
 mod unicode;
 mod usage;
 
-use draw::{Line, Palette};
+use draw::Line;
 use herdr::Shown;
 use live::Beat;
 use report::Report;
@@ -39,6 +40,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::{env, io};
 use system::{every, run};
+use theme::Palette;
 use usage::Usage;
 
 pub fn home() -> PathBuf {
@@ -99,8 +101,8 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
         let lines: Vec<String> = screen.frame(cols, rows, &palette, None).iter().map(|line| paint(line, cols)).collect();
         return print(&lines.join("\n"));
     }
-    let guard = if S::CLICKS { live::guard() } else { None }; // before the first thread
-                                                              // A panic's words would land in the middle of the pane. Those of the drawing come after it.
+    let guard = live::guard(); // before the first thread
+                               // A panic's words would land in the middle of the pane. Those of the drawing come after it.
     let words = Arc::new(Mutex::new(String::new()));
     let heard = Arc::clone(&words);
     std::panic::set_hook(Box::new(move |panic| {
@@ -127,18 +129,22 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
         }
     };
     animate(); // before the first frame, or the first bars would be there at once instead of growing
-    let (follows, wears) = (Arc::clone(&screen), Arc::clone(&palette));
-    every(shown, 5, 60, move || {
-        // herdr's theme and the setting, also after the user changes them.
+               // herdr's theme, also after the user or the terminal changes it.
+    let wears = Arc::clone(&palette);
+    let recolor = move || {
         *wears.lock().unwrap_or_else(PoisonError::into_inner) = theme::palette();
         theme::keep_claude_dressed();
+    };
+    let (follows, recolors) = (Arc::clone(&screen), recolor.clone());
+    every(shown, 5, 60, move || {
+        recolors();
         follows.follow();
         animate();
     });
     Arc::clone(&screen).start();
     let colors = || *palette.lock().unwrap_or_else(PoisonError::into_inner);
     let frame = |cols, rows, beat| screen.frame(cols, rows, &colors(), beat);
-    if live::live(frame, || animated.load(Relaxed), || seen.now(), S::RESTS, guard).is_err() {
+    if live::live(frame, || animated.load(Relaxed), || seen.now(), recolor, (S::RESTS, S::CLICKS), guard).is_err() {
         fail(&words.lock().unwrap_or_else(PoisonError::into_inner));
     }
 }
@@ -148,7 +154,7 @@ fn main() {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
         ["bar"] => return print(&usage::bar()),
-        ["theme"] => return print(&theme::for_sidebar()),
+        ["theme"] => return print(&theme::list()),
         ["theme", "claude"] => match theme::dress_claude() {
             Ok(()) => return,
             Err(error) => fail(&format!("coh: couldn't write Claude's theme: {error}")),
