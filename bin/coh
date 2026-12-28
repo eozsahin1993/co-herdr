@@ -221,6 +221,7 @@ if $init; then coord=$name-coord; else coord=${name%-coord}-coord; fi
 [[ ${#coord} -le 32 ]] || die "$coord is too long for a herdr name (32 characters at most)"
 [[ -r $prompt_file ]] || die "missing $prompt_file"
 [[ -d $dir ]] || die "$dir is not a directory"
+! agent_logged_out || die "$agent_name isn't logged in, so nothing was started: in a terminal, run claude and log in, then type /exit and run this again"
 if herdr agent get "$coord" >/dev/null 2>&1; then
   die "a live herdr agent is already named $coord"
 fi

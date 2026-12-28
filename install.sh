@@ -156,6 +156,9 @@ fi
 if command -v gh >/dev/null && ! gh auth status >/dev/null 2>&1; then
   echo "note     gh isn't logged in: run gh auth login in a terminal, as pull requests and CI go through it"
 fi
+if command -v herdr >/dev/null && herdr integration status 2>/dev/null | grep '^claude: not installed' >/dev/null; then
+  echo "note     herdr's integration for Claude Code isn't installed, so the report can't show what a lead asks you: run herdr integration install claude in a terminal"
+fi
 settings="$HOME/.claude/settings.json"
 if [[ -r $settings ]] && [[ $(jq -r '.remoteControlAtStartup // false' "$settings" 2>/dev/null) == true ]]; then
   echo "note     remoteControlAtStartup is true in $settings: leads and workers would get Remote Control too. Set it to false"

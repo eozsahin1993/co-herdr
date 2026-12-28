@@ -86,6 +86,17 @@ a_missing_role_is_refused() {
   nothing_opened
 }
 
+without_a_login_nothing_starts() {
+  role; touch "$FAKE/logged-out"
+  exits 1 "$coordinator" init "$repo"
+  has "Claude isn't logged in, so nothing was started"
+  exits 1 "$coordinator" web "$repo"
+  nothing_opened
+  # One that can't say is no reason to stop.
+  touch "$FAKE/old-claude"
+  passes "$coordinator" web "$repo"
+}
+
 starts_without_flags_or_settings() {
   role
   passes "$coordinator" web "$repo"
@@ -427,6 +438,7 @@ check asking_for_help_prints_the_usage_and_starts_nothing
 check general_goes_only_with_init
 check wrong_names_and_places_are_refused
 check a_missing_role_is_refused
+check without_a_login_nothing_starts
 check starts_without_flags_or_settings
 check every_flag_is_written_to_the_settings
 check the_settings_for_all_projects_count

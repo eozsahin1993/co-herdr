@@ -112,6 +112,7 @@ case "${1:-} ${2:-}" in
     # Its workspace closes with it.
     jq -c --arg path "$path" 'select(.worktree.checkout_path != $path)' "$FAKE/workspaces" >"$FAKE/workspaces.new"
     mv "$FAKE/workspaces.new" "$FAKE/workspaces" ;;
+  "integration status") echo "pi: not installed (x)"; echo "claude: $([[ -e $FAKE/no-integration ]] && echo "not installed" || echo "current (v11)") ($HOME/.claude/hooks/herdr-agent-state.sh)" ;;
   "agent list") list agents | jq '{result: {agents: .}}' ;;
   "agent get") list agents | jq -e --arg name "$3" 'map(select(.name == $name))[0] | select(. != null) | {result: {agent: .}}' ;;
   "agent read") if [[ -e $FAKE/screen-$(list agents | jq -r --arg name "$3" '.[] | select(.name == $name) | .pane_id') ]]; then
