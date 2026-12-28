@@ -53,17 +53,17 @@ git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "$branch is no na
 default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)
 default=${default#origin/}; default=${default:-main}
 # One of a stack goes into the one below it.
-into=$(gh pr view "$branch" --json baseRefName --jq .baseRefName 2>/dev/null) || into=""
-default=${into:-$default}
+into=$(gh pr view "$branch" --json baseRefName --jq '.baseRefName // empty' 2>/dev/null) || into=""
 here_too=$(git rev-parse --verify --quiet "refs/heads/$branch" || true)
 if git remote get-url origin >/dev/null 2>&1; then
-  git fetch -q origin "+refs/heads/$default:refs/remotes/origin/$default" 2>/dev/null || true
+  for name in "$default" $into; do git fetch -q origin "+refs/heads/$name:refs/remotes/origin/$name" 2>/dev/null || true; done
   git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
 fi
 pushed=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch" || true)
 # The final check is of what would be merged: without a remote, or before a push, that is what is here.
 if [[ $kind == check ]]; then commit=${pushed:-$here_too}; else commit=${here_too:-$pushed}; fi
 [[ -n $commit ]] || die "there is no branch $branch, here or on GitHub"
+[[ -z $into ]] || ! git rev-parse --verify --quiet "refs/remotes/origin/$into" >/dev/null || default=$into
 base=$(git rev-parse --verify --quiet "refs/remotes/origin/$default" || git rev-parse --verify --quiet "refs/heads/$default") \
   || die "can't find the default branch $default"
 tree=$(git worktree list --porcelain | awk -v ref="branch refs/heads/$branch" '/^worktree /{at = substr($0, 10)} $0 == ref {print at}')

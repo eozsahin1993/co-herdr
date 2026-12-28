@@ -166,6 +166,11 @@ fn tests(words: &[&str], folder: &str, script: bool) -> bool {
     if is(&ELSEWHERE) {
         return tests_elsewhere(name, args, folder);
     }
+    // One that waits for changes never ends: it says nothing about what goes on.
+    let watch = |word: &&str| word.split(':').any(|part| part == "watch");
+    if args.iter().any(|word| word.starts_with("--watch") && !word.ends_with("=false")) || !script && told().any(watch) {
+        return false;
+    }
     RUNNERS.contains(&lower.as_str())
         || is(&RUNNERS)
         || is(&TOOLS)
@@ -281,6 +286,9 @@ mod checks {
             "go test ./...",
             "go -C server test ./...",
             "npm test",
+            "vitest --watch=false",
+            "bash tests/run.sh watch-ci",
+            "bash tests/run.sh watch",
             "npm run test:unit",
             "node /usr/lib/node_modules/npm/bin/npm-cli.js run check",
             "pnpm --filter web test",
@@ -364,6 +372,12 @@ mod checks {
             "docker build -t app-tests -f tests/Dockerfile .",
             "docker run --name tests -v ./tests:/x postgres",
             "docker logs app-tests",
+            "node /w/app/node_modules/.bin/jest --watch",
+            "npx jest --watchAll",
+            "npm run test:watch",
+            "npm test -- --watch",
+            "vitest watch",
+            "cargo watch -x test",
             "docker compose up test-db",
             "docker exec app-test sleep 600",
             "docker compose exec web tail -f tests/x.log",

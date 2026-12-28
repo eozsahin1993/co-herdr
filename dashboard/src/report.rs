@@ -212,14 +212,14 @@ impl Topic {
 
     /// Since when it's at what its row says.
     fn at(&self, far: &Far) -> f64 {
-        let more = self.reviewing.or(self.testing.filter(|_| far.ci != Bad));
+        let more = self.reviewing.or(self.testing.filter(|_| far.ci != Bad && far.turn.is_none()));
         more.filter(|_| !self.blocked()).unwrap_or(self.since)
     }
 
     /// Whether agents are at it, so that its row moves: the lead, a reviewer, or a worker if CI isn't right.
     fn busy(&self, far: &Far) -> bool {
         let helped = self.helped && matches!(far.ci, Bad | Unrun);
-        self.works() || !self.blocked() && (self.reviewing.is_some() || helped)
+        far.turn.is_none() && (self.works() || !self.blocked() && (self.reviewing.is_some() || helped))
     }
 
     /// The color and the word for its status: herdr's of its lead, or what says more than that, in the color of
@@ -229,7 +229,7 @@ impl Topic {
             (Some("blocked"), _) => ("blocked", "needs you"),
             _ if self.reviewing.is_some() => ("working", "reviewing"),
             (_, Bad) if self.busy(far) => ("working", "fixing CI"),
-            _ if self.testing.is_some() => ("working", "running tests"),
+            _ if self.testing.is_some() && far.turn.is_none() => ("working", "running tests"),
             _ if self.busy(far) => ("working", "working"),
             (_, Now) => ("working", Now.of_ci()),
             (_, Bad) => ("blocked", Bad.of_ci()),
@@ -295,11 +295,16 @@ impl Facts {
             return nothing;
         }
         let at_work = topic.works() || topic.blocked();
-        let turn = |commit: &str| match () {
-            _ if topic.reviewing.is_some() || at_work => None,
-            _ if topic.held => Some(Turn::Held),
-            _ if topic.yours && !commit.is_empty() && topic.checked == commit => Some(Turn::You),
-            _ => Some(Turn::Coordinator),
+        let turn = |commit: &str| {
+            // What still runs in the background changes nothing about a commit that is checked.
+            let checked = !commit.is_empty() && topic.checked == commit;
+            match topic.status() {
+                Some("working" | "blocked") => None,
+                _ if topic.reviewing.is_some() || topic.testing.is_some() && !checked => None,
+                _ if topic.held => Some(Turn::Held),
+                _ if topic.yours && checked => Some(Turn::You),
+                _ => Some(Turn::Coordinator),
+            }
         };
         if !self.project.github {
             let reviewed = !topic.head.is_empty() && topic.reviewed == topic.head;
@@ -1175,6 +1180,11 @@ mod tests {
                 let topic = &facts.topics[0];
                 assert_eq!(facts.far(topic).turn, Some(turn), "{checked} {yours} {held} {review}");
                 assert_eq!(topic.look(&facts.far(topic), &OWN).1, turn.word());
+                // What still runs in the background hides nothing that is checked.
+                facts.topics[0].testing = Some(now());
+                let word = if checked == "new" { turn.word() } else { "running tests" };
+                assert_eq!(facts.topics[0].look(&facts.far(&facts.topics[0]), &OWN).1, word, "{checked} {yours} {held}");
+                facts.topics[0].testing = None;
                 // Pushed since GitHub was read: what it said of CI is about another commit.
                 facts.ahead = HashSet::from(["a".to_owned()]);
                 assert_eq!(facts.topics[0].look(&facts.far(&facts.topics[0]), &OWN).1, "CI running");

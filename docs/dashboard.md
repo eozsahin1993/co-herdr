@@ -129,7 +129,9 @@ them. It looks every 5 seconds, and goes by the command:
   container or over `ssh` too, if the command itself says so.
 - **Missed**, so the row says `working`: a script whose name doesn't tell, tests on another computer or in a service, tests
   that an agent runs through a tool such as a browser, and those that are over before the next look.
-- **Taken for tests**: a command like those above that never ends, such as one that waits for changes, for as long as it runs.
+- **Not counted**: tests that wait for changes, such as `jest --watch`, as they never end. One that the report can't tell, as
+  its command doesn't say so, counts for as long as it runs. But once the last commit is checked, the row says whose turn it
+  is, whatever still runs.
 
 CI that was cancelled before it began, for example as no runner ever came, didn't fail and didn't pass either: its stage is
 a `⊘`. Start it again with `gh run rerun <run id>`. A run that was cancelled half-way counts as failed, as GitHub also

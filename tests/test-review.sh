@@ -63,6 +63,17 @@ it_prints_the_change_and_how_to_end() {
   has "=== The pull request"; lacks "+text"; has "which isn't what was pushed"; has "Reviewed by the lead's reviewer: nothing"
 }
 
+one_of_a_stack_is_compared_with_the_one_below() {
+  topic; echo below >"$path/below.txt"; git -C "$path" add .; git -C "$path" commit -qm "feat: below"; git -C "$path" push -q origin feat/x
+  git branch feat/y feat/x; git worktree add -q "$T/worktrees/feat-y" feat/y; echo above >"$T/worktrees/feat-y/above.txt"
+  git -C "$T/worktrees/feat-y" add .; git -C "$T/worktrees/feat-y" commit -qm "feat: above"; git push -q origin feat/y
+  pull open feat/y 8 "$(git rev-parse feat/y)" feat/x
+  as lead passes "$review" diff feat/y; has "against feat/x"; has "+above"; lacks "+below"
+  # That one is merged, and its branch is gone.
+  git push -q origin :feat/x; git update-ref -d refs/remotes/origin/feat/x
+  as lead passes "$review" diff feat/y; has "against main"; has "+above"; has "+below"
+}
+
 a_leads_review_shows_and_is_kept() {
   topic; green
   reads lead a1 diff; row reviewing
@@ -188,6 +199,7 @@ one_that_ran_before_this_is_told() {
 }
 
 check it_prints_the_change_and_how_to_end
+check one_of_a_stack_is_compared_with_the_one_below
 check a_leads_review_shows_and_is_kept
 check the_final_check_passes_or_sends_it_back
 check forgotten_nothing_says_that_it_was_reviewed
