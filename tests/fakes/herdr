@@ -139,7 +139,9 @@ case "${1:-} ${2:-}" in
     fi
     echo '{}' ;;
   "agent focus"|"notification show") ;;
-  "server reload-config" | "plugin pane" | "--session default") ;;
+  # Another session of herdr, where $FAKE/agents-elsewhere run.
+  "--session default") if [[ "${*:3}" == "agent list" ]]; then list agents-elsewhere | jq '{result: {agents: .}}'; fi ;;
+  "server reload-config" | "plugin pane") ;;
   "--skill ") echo skill ;;
   "session list") echo '{"sessions": [{"name": "default", "running": true}, {"name": "old", "running": false}]}' ;;
   # The ids of its plugins, one per line, are in $FAKE/plugins.

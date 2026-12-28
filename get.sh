@@ -279,7 +279,7 @@ lacks_plugin() {
 }
 # offer_key: a key in herdr's config, which a plugin can't bring. Only in a terminal, and only after a yes.
 offer_key() {
-  if $yes || [[ ! -r $clone/bin/key.sh ]] || ! has_terminal; then return 0; fi
+  if $yes || $dry || [[ ! -r $clone/bin/key.sh ]] || ! has_terminal; then return 0; fi
   say
   "$clone/bin/$cmd" key --ask </dev/tty >/dev/tty 2>&1 || true
 }
@@ -492,9 +492,9 @@ main() {
       *) echo "usage: get.sh [--yes] [--dry-run] [--main | --here] [--plugin]" >&2; exit 2 ;;
     esac
   done
-  # herdr keeps what a plugin's install prints to itself, unless it fails. Without a terminal, whoever ran it said yes to all.
+  # herdr keeps what a plugin's install prints to itself, unless it fails. Without a terminal, it only does what needs no yes.
   if $plugin; then
-    if has_terminal; then exec </dev/tty >/dev/tty 2>&1; else yes=true; fi
+    if has_terminal; then exec </dev/tty >/dev/tty 2>&1; fi
   fi
   [[ -n ${HOME:-} && -d $HOME ]] || { echo "$name: HOME isn't set to a folder" >&2; exit 1; }
   # As the other scripts do, for tests: never a home outside that folder.

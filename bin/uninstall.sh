@@ -13,14 +13,14 @@ is_only_ours() {
   [[ -d $HOME/.local/share/co-herdr && ! -L $HOME/.local/share/co-herdr && $1 -ef $HOME/.local/share/co-herdr ]] || return 1
   is_clone "$1" && [[ -z $(git -C "$1" status --porcelain) && -z $(git -C "$1" stash list) \
     && $(git -C "$1" worktree list --porcelain | grep -c '^worktree ') == 1 \
-    && -z $(git -C "$1" log --format=%h --branches HEAD --not --remotes --tags) ]]
+    && -z $(git -C "$1" log --format=%h --branches --tags HEAD --not --remotes --tags='v[0-9]*.[0-9]*.[0-9]*') ]]
 }
 
 uninstall() {
   local yes=false clone running="" tmp link links=() kept_files=() file answer keeps_clone=true sidebar="$dashboard/sidebar.sh"
   case $#:${1:-} in 0:) ;; 1:--yes) yes=true ;; *) wrong uninstall "uninstall doesn't know ${2:-$1}" ;; esac
   clone=$(cd -P "$(dirname "$self")/.." && pwd)
-  running=$(herdr agent list 2>/dev/null | jq -r '[.result.agents[].name // empty | select(test("-(coord|general)$"))] | join(", ")' 2>/dev/null) || running=""
+  running=$(in_each_herdr agent list | jq -rs '[.[].result.agents[]?.name // empty | select(test("-(coord|general)$"))] | unique | join(", ")' 2>/dev/null) || running=""
   [[ -z $running ]] || die "these still run with it, so nothing was changed: $running. Merge or push what their leads have, end each with /exit, then run this again"
 
   for link in "$HOME/.local/bin/coh" "$HOME/.local/bin/coordinator" "$HOME"/.claude/skills/* "$HOME"/.claude/themes/*.json "$data/coordinator.md" "$data/dashboard"; do

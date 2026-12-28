@@ -435,6 +435,9 @@ with_a_yes_there_is_a_key() {
   machine git jq herdr gh claude; answers=("Go ahead?" '\r' "A key for it, in herdr? ctrl+b, then shift+c" '\r')
   passes piped
   equals "$(grep -c '^command = "heel.open"$' "$HOME/.config/herdr/config.toml")" 1
+  # Only a look never asks, not even with nothing left to do.
+  PATH="$(bin):$PATH" coh key --remove >/dev/null; answers=(); passes piped --dry-run; lacks "A key for it"
+  PATH="$(bin):$PATH" coh key --write >/dev/null
   called "herdr --session default server reload-config"
   again_nothing
 }
@@ -475,6 +478,14 @@ as_a_plugin_without_a_terminal_it_goes_on() {
   cd "$T/plugin" || exit 1
   passes python3 -I "$root/tests/terminal.py" --none -- bash get.sh --plugin
   all_there; has "    type coh open"
+}
+
+# herdr's own question was only about co-herdr. herdr shows this, as the install then fails.
+as_a_plugin_without_a_terminal_it_gets_no_tool() {
+  machine git jq herdr claude; homebrew; used_before; local before; before=$(snapshot)
+  cd "$T/plugin" || exit 1
+  exits 1 python3 -I "$root/tests/terminal.py" --none -- bash get.sh --plugin
+  has "get gh, with Homebrew"; has "There is no terminal to ask you in, so nothing was changed"; unchanged
 }
 
 what_cant_work_is_said_first() {
@@ -553,6 +564,7 @@ check with_a_yes_there_is_a_key
 check as_a_plugin_it_only_asks_about_the_key
 check as_a_plugin_it_asks_before_it_gets_a_tool
 check as_a_plugin_without_a_terminal_it_goes_on
+check as_a_plugin_without_a_terminal_it_gets_no_tool
 check what_cant_work_is_said_first
 check with_its_output_in_a_file_the_list_is_shown
 check main_instead_of_the_release

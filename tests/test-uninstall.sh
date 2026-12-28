@@ -50,6 +50,9 @@ without_a_yes_nothing_changes() {
 while_a_coordinator_runs_nothing_changes() {
   installed; agent w1 app-coord idle; agent w2 feat-x idle
   exits 1 "$coh" uninstall --yes; has "nothing was changed: app-coord."
+  # In another session of herdr too.
+  mv "$FAKE/agents" "$FAKE/agents-elsewhere"
+  exits 1 "$coh" uninstall --yes; has "nothing was changed: app-coord."
   [[ -L $coh && -e $clone ]] || fail "it took something away"
 }
 
@@ -68,6 +71,7 @@ so_does_one_with_work_in_it() {
     file) echo x >"$clone/notes" ;;
     commit) git -C "$clone" commit -q --allow-empty -m mine ;;
     branch) git -C "$clone" switch -q -c topic; git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" switch -q - ;;
+    tag) git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" tag mine; git -C "$clone" reset -q --hard HEAD~1 ;;
     stash) echo x >>"$clone/README.md"; git -C "$clone" stash -q ;;
     worktree) git -C "$clone" worktree add -q "$T/tree" -b tree ;;
   esac
@@ -77,6 +81,7 @@ so_does_one_with_work_in_it() {
 a_file_that_isnt_committed_keeps_it() { so_does_one_with_work_in_it file; }
 a_commit_that_isnt_pushed_keeps_it() { so_does_one_with_work_in_it commit; }
 a_branch_that_isnt_pushed_keeps_it() { so_does_one_with_work_in_it branch; }
+a_tag_that_isnt_pushed_keeps_it() { so_does_one_with_work_in_it tag; }
 a_stash_keeps_it() { so_does_one_with_work_in_it stash; }
 a_worktree_keeps_it() { so_does_one_with_work_in_it worktree; }
 
@@ -87,6 +92,7 @@ check a_clone_of_the_users_own_stays
 check a_file_that_isnt_committed_keeps_it
 check a_commit_that_isnt_pushed_keeps_it
 check a_branch_that_isnt_pushed_keeps_it
+check a_tag_that_isnt_pushed_keeps_it
 check a_stash_keeps_it
 check a_worktree_keeps_it
 finish

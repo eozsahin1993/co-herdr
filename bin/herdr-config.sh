@@ -26,7 +26,8 @@ with_lines() {
   printf '%s\n' "$1" >>"$2"
 }
 # without_lines <lines> <file>: writes the config without these there, and without the empty line that came with them.
-# Only where all of them are as they were written: any other line stays.
+# Only where all of them are as they were written: any other line stays. And so do ours, where the user added a setting right
+# below them: without ours, that would be in the table above.
 without_lines() {
   LINES_OF_OURS=$1 awk '
     BEGIN { n = split(ENVIRON["LINES_OF_OURS"], ours, "\n") }
@@ -35,6 +36,8 @@ without_lines() {
       for (i = 1; i <= NR; i++) {
         same = 1
         for (j = 1; j <= n && same; j++) same = (line[i + j - 1] == ours[j])
+        for (k = i + n; same && k <= NR && line[k] ~ /^[ \t]*(#.*)?$/; k++) ;
+        if (same && k <= NR && line[k] !~ /^[ \t]*\[/) same = 0
         if (!same) { out[++m] = line[i]; continue }
         i += n - 1
         if (m && out[m] == "") m--
@@ -53,11 +56,13 @@ change_config() {
   fi
   cat "$1" >"$herdr_config"  # into the file itself, which may be a link into someone's dotfiles
 }
-# reload_config: in every herdr that runs. In the install of a plugin, herdr doesn't say which one that is in.
-reload_config() {
+# in_each_herdr <argument>...: that command in every herdr that runs, as there can be more sessions than one. In the install
+# of a plugin, herdr doesn't say which one that is in.
+in_each_herdr() {
   local name
-  herdr server reload-config >/dev/null 2>&1 || true
+  herdr "$@" 2>/dev/null || true
   while IFS= read -r name; do
-    env -u HERDR_SOCKET_PATH -u HERDR_SESSION herdr --session "$name" server reload-config >/dev/null 2>&1 || true
+    env -u HERDR_SOCKET_PATH -u HERDR_SESSION herdr --session "$name" "$@" 2>/dev/null || true
   done < <(herdr session list --json 2>/dev/null | jq -r '.. | objects | select(.running == true) | .name // empty' 2>/dev/null)
 }
+reload_config() { in_each_herdr server reload-config >/dev/null; }

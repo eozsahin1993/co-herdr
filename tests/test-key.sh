@@ -45,6 +45,18 @@ a_key_that_does_something_else_is_left_alone() {
   passes ask; equals "$out" ""
 }
 
+# A setting right below our lines would end up in the table above them.
+one_that_the_user_added_to_is_not_taken_out() {
+  config $'onboarding = false\n'
+  passes "$coh" key --write; rm "$config".*; printf '\nwidth = "50%%"\n' >>"$config"
+  local before; before=$(cat "$config")
+  exits 1 "$coh" key --remove; has "isn't as co-herdr wrote it"
+  untouched "$before"
+  # Another table there is fine.
+  printf '%s\n\n[ui]\nx = 1\n' "${before%$'\n\n'*}" >"$config"
+  passes "$coh" key --remove; equals "$(cat "$config")" $'onboarding = false\n\n[ui]\nx = 1'
+}
+
 one_that_the_user_changed_is_not_taken_out() {
   config $'[[keys.command]]\nkey = "prefix+o"\ntype = "plugin_action"\ncommand = "heel.open"\n'
   local before; before=$(cat "$config")
@@ -78,6 +90,7 @@ wrong_calls_are_refused() {
 check without_a_flag_it_only_shows_it
 check write_adds_it_once_and_remove_takes_it_out_again
 check a_key_that_does_something_else_is_left_alone
+check one_that_the_user_added_to_is_not_taken_out
 check one_that_the_user_changed_is_not_taken_out
 check the_installer_asks_once
 check a_config_that_cant_be_written_is_said_so
