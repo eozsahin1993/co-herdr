@@ -2,6 +2,8 @@
 # Show and change the coordinator's settings: one line per setting, "- Key: value".
 #
 #   settings.sh show                 all of it: each setting in force, the user's rules, "Next up", and what to ask
+#   settings.sh show --chat          only the settings and the rules, in plain words, for the user to read in the chat
+#   settings.sh show --terminal      the same as an aligned table: what `coh settings` prints
 #   settings.sh get <Key>            a setting's value in force
 #   settings.sh set <Key> <value>    set it for this project alone
 #   settings.sh remove <Key>         take this project's own one out: the shared one counts again
@@ -31,7 +33,7 @@
 # shellcheck disable=SC2016  # the $0 and $1 in single quotes are awk's
 set -euo pipefail
 
-usage() { sed -n '4,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 die() { echo "settings.sh: $*" >&2; exit 1; }
 
 # --- The settings there are ---
@@ -66,7 +68,7 @@ is_allowed() { local default values allowed; about "$1" && [[ $2 =~ ^($allowed)$
 
 # --- Where they are ---
 
-project="" is_shared=false
+project="" is_shared=false in_project=true
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --project) project=${2:?}; shift 2 ;;
@@ -78,7 +80,7 @@ if [[ -z $project ]]; then
   if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
     project=$(basename "$(dirname "$common")")
   else
-    project=$(basename "$PWD")
+    project=$(basename "$PWD") in_project=false  # unless it has settings: a project without a repository
   fi
 fi
 # shellcheck source=bin/installed.sh
@@ -472,6 +474,14 @@ tidy() {
   did+=". As it was: $backup"
 }
 
+# read_untidied: for what may not write at all: $notes is a copy that has the rules of an older file too.
+read_untidied() {
+  tidy dry
+  [[ -n $did ]] || return 0
+  with_moved "$notes" "$work/view"
+  notes="$work/view"
+}
+
 # tidy_to_read: for what only reads. If the file can't be tidied up, as with a read-only one, this says so
 # and goes on, with $notes a copy that has its rules and its list too.
 tidy_to_read() {
@@ -532,12 +542,157 @@ show() {
   for k in "${files[@]}"; do [[ ! -e $k ]] || echo "- $k"; done
 }
 
+# in_words <Key> <value>: what that value means, for the user, with the value first where it's one to say.
+in_words() {
+  local default values allowed
+  about "$1"
+  if [[ -n $2 ]] && ! is_allowed "$1" "$2"; then echo "$2: wrong, it can be $values"; return; fi
+  case $1:$2 in
+    Review:skim) echo "skim: a quick look for major problems" ;;
+    Review:thorough) echo "thorough: a full code review" ;;
+    Review:none) echo "none: you review it yourself" ;;
+    Merge:you) echo "you: you merge" ;;
+    Merge:me) echo "me: the coordinator merges" ;;
+    PRs:single) echo "single: one per task" ;;
+    PRs:stacked) echo "stacked: small ones that build on each other" ;;
+    Workers:none) echo "none: no limit" ;;
+    Workers:*) echo "$2: at most $2 busy at once, leads included" ;;
+    Permissions:auto) echo "auto: only risky steps are checked" ;;
+    Permissions:manual) echo "manual: you approve each step" ;;
+    Permissions:acceptEdits) echo "acceptEdits: edits run, commands ask" ;;
+    "Worker model:") echo "not set: Claude Code's default model" ;;
+    "Worker model:auto") echo "auto: the coordinator picks for each task" ;;
+    "Worker model:"*) echo "$2: for all leads and workers" ;;
+    "Compact at:") echo "not set: your own /autocompact decides" ;;
+    "Compact at:"*) echo "$2: its chat is summarized near $2 tokens" ;;
+    Animations:on) echo "on: the report and usage move" ;;
+    Animations:off) echo "off: the report and usage stand still" ;;
+    "Message color:off") echo "off: your messages have no color" ;;
+    "Message color:theme") echo "theme: a tint that fits herdr's theme" ;;
+    "Message color:"*) echo "$2: behind your own messages" ;;
+    *) echo "$2" ;;
+  esac
+}
+
+# rows: for the user, a line per setting: its name, its value in words and where it's from, with tabs between.
+rows() {
+  local k value from where others
+  for k in "${keys[@]}"; do
+    in_force "$k"
+    [[ $k != Agent || $from != default ]] || continue
+    if $is_shared && [[ $k == Merge ]]; then printf '%s\t%s\t%s\n' "$k" "set in each project" "each project"; continue; fi
+    case $from in
+      project)
+        where="this project"
+        others=$([[ $k == Merge ]] || value_in "$shared" "$k")
+        if [[ -n $others && $others != "$value" ]]; then where+=" (others: $others)"; fi ;;
+      shared) where="all projects" ;;
+      default) where="default" ;;
+    esac
+    printf '%s\t%s\t%s\n' "$k" "$(in_words "$k" "${value//$'\t'/ }")" "${where//$'\t'/ }"
+  done
+}
+
+# as_items: the rules on stdin, each on one line that starts with "- ", without headings.
+as_items() {
+  awk '
+    function flush() { if (item != "") print "- " item; item = "" }
+    /^[ \t]*$/ { gap = 1; next }
+    /^#+ / { flush(); next }
+    {
+      text = $0; sub(/^[ \t]+/, "", text)
+      if (text == $0 && (gap || text ~ /^([-*+]|[0-9]+[.)]) /)) flush()
+      gap = 0
+      if (item == "") sub(/^[-*+] /, "", text)
+      item = item == "" ? text : item " " text
+    }
+    END { flush() }'
+}
+
+# For awk in the C locale, where some count bytes and others characters.
+wide_lib='
+  BEGIN { bytes = length("\303\251") > 1 }
+  function wide(text) { if (bytes) gsub(/[\200-\277]/, "", text); return length(text) }
+  # fold(text, max, out): the text in lines of at most max, in out[1..]. How many. A word that is
+  # longer is only broken with `hard`.
+  function fold(text, max, out, hard,   n, words, i, w, line, m, piece) {
+    split("", out)
+    n = split(text, words, / +/); line = ""; m = 0
+    for (i = 1; i <= n; i++) {
+      w = words[i]
+      if (line != "" && wide(line " " w) > max) { out[++m] = line; line = "" }
+      while (hard && wide(w) > max) {
+        piece = length(w)
+        while (wide(substr(w, 1, piece)) > max || (bytes && substr(w, piece + 1, 1) ~ /[\200-\277]/)) piece--
+        out[++m] = substr(w, 1, piece); w = substr(w, piece + 1)
+      }
+      line = line == "" ? w : line " " w
+    }
+    if (line != "" || !m) out[++m] = line
+    return m
+  }
+'
+
+# For the chat, where the user may be on the phone: a narrow table.
+chat_table() {
+  printf '| Setting | Value | From |\n|---|---|---|\n'
+  rows | awk -F '\t' '{ gsub(/\|/, "\\|"); if ($3 ~ /^this project/) sub(/^this project/, "**this project**", $3); print "| " $1 " | " $2 " | " $3 " |" }'
+}
+# Each rule cut to about two lines on a phone.
+chat_items() {
+  as_items | LC_ALL=C awk "$wide_lib"'{ n = fold($0, 110, out); print out[1] (n > 1 ? " …" : "") }'
+}
+
+# For a terminal: in columns, within 80.
+terminal_table() {
+  { printf 'Setting\tValue\tFrom\n'; rows; } | LC_ALL=C awk -F '\t' "$wide_lib"'
+    function pad(text, to) { return sprintf("%s%" (to - wide(text)) "s", text, "") }
+    {
+      a = fold($2, 41, value, 1); b = fold($3, 21, from, 1)
+      # Better broken before the "(" than in it.
+      if (b > 1 && (at = index($3, " ("))) {
+        b = fold(substr($3, at + 1), 21, rest, 1); from[1] = substr($3, 1, at - 1)
+        for (i = 1; i <= b; i++) from[i + 1] = rest[i]
+        b++
+      }
+      for (i = 1; i <= a || i <= b; i++) {
+        line = pad(i == 1 ? $1 : "", 15) pad(i <= a ? value[i] : "", 43) (i <= b ? from[i] : "")
+        sub(/ +$/, "", line)
+        print (NR == 1 ? "# " : "") line
+      }
+    }'
+}
+terminal_items() {
+  as_items | LC_ALL=C awk "$wide_lib"'{ n = fold(substr($0, 3), 78, out); for (i = 1; i <= n; i++) print (i == 1 ? "- " : "  ") out[i] }'
+}
+
+# for_people <chat|terminal>: the settings and the rules, and how to change them. Headings start with "# ".
+for_people() {
+  local whose="$project" items
+  ! $is_shared || whose="all your projects"
+  printf '# Settings of %s\n\n' "$whose"
+  "$1_table"
+  if [[ -n $(value_in "$shared" Merge) ]]; then
+    printf '\nMerge for all projects does nothing: who merges is set in each project.\n'
+  fi
+  items=$({ more_in "$own"; more_in "$shared"; } | "$1_items"); [[ -z $items ]] || printf '\n# More about these settings\n\n%s\n' "$items"
+  items=$(rules_in "$shared" | "$1_items"); [[ -z $items ]] || printf '\n# Rules for all projects\n\n%s\n' "$items"
+  items=$(rules_in "$notes" | "$1_items"); [[ -z $items ]] || printf '\n# Rules for this project\n\n%s\n' "$items"
+  if [[ $1 == chat ]]; then
+    printf '\nTo change something, say what you want changed, such as "review more thoroughly", and add "in this project" if it is only for this one.\n'
+  else
+    printf '\nTo change them, type /coh settings in Claude and say what you want changed.\n'
+  fi
+}
+
 # one_line <text>: a line break in it would start a line of its own, perhaps a setting.
 one_line() { printf '%s' "$1" | tr '\r\n' '  '; }
 
 # --- The commands ---
 
-if $is_shared; then case ${1:-} in get|set|add|remove|path) ;; *) usage ;; esac; fi
+if $is_shared; then
+  case "${1:-} ${2:-}" in "get "*|"set "*|"add "*|"remove "*|"path "*|"show --chat"|"show --terminal") ;; *) usage ;; esac
+fi
 
 case ${1:-} in
   path) if $is_shared; then echo "$shared"; else echo "$own"; fi ;;
@@ -547,8 +702,17 @@ case ${1:-} in
     tidy "${2:+dry}"
     [[ -z $did ]] || echo "$did" ;;
   show)
-    tidy_to_read
-    show ;;
+    [[ $# -le 2 ]] || usage
+    case ${2:-} in
+      "") tidy_to_read; show; exit ;;
+      --chat) ;;
+      --terminal) if ! $in_project && [[ ! -e $own && ! -e $notes ]]; then is_shared=true; fi ;;
+      *) usage ;;
+    esac
+    if $is_shared; then own=/dev/null notes=/dev/null; else read_untidied; fi
+    if [[ $2 == --chat ]]; then for_people chat | sed 's/^# \(.*\)/**\1**/'
+    elif [[ -t 1 && -z ${NO_COLOR:-} && ${TERM:-dumb} != dumb ]]; then for_people terminal | sed $'s/^# \\(.*\\)/\033[1m\\1\033[0m/'
+    else for_people terminal | sed 's/^# //'; fi ;;
   get)
     [[ $# -eq 2 ]] || usage
     if $is_shared; then value_in "$shared" "$2"
