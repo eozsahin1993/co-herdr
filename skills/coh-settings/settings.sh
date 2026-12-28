@@ -244,8 +244,8 @@ put() {
 rewrite() {
   local tries=0
   while :; do
-    cat "$1" >"$work/before"
-    awk "$awk_lib$2" "$work/before" >"$work/after"
+    cat "$1" >"$work/before" || die "couldn't read $1, so it stays as it is"
+    awk "$awk_lib$2" "$work/before" >"$work/after" || die "couldn't change $1, so it stays as it is"
     if put "$work/after" "$1" "$work/before"; then return; fi
     (( ++tries < 20 )) || die "$1 keeps changing, so it wasn't written"
   done
@@ -263,10 +263,10 @@ start_file() {
 }
 
 # insert <file> <block> [list] [once]: puts the lines of that block after the last line of the settings
-# and rules, or of the list "Next up". With `once`, not if all of them are there already, one after the other.
+# and rules, or of the list "Next up". With `once`, not if that is just what is last there already.
 insert() {
   start_file "$1"
-  BLOCK=$2 LIST=$([[ " $* " != *" list "* ]] || echo 1) ONCE=$([[ " $* " != *" once "* ]] || echo 1) rewrite "$1" '
+  BLOCK=$2 LIST=$([[ " ${*:3} " != *" list "* ]] || echo 1) ONCE=$([[ " ${*:3} " != *" once "* ]] || echo 1) rewrite "$1" '
     BEGIN { while ((getline text < ENVIRON["BLOCK"]) > 0) block[++m] = text }
     function there(i,   j) {
       for (j = 1; j <= m; j++) if (i + j - 1 > NR || line[i + j - 1] != block[j] || listed[i + j - 1] != (ENVIRON["LIST"] != "")) return 0
@@ -276,10 +276,11 @@ insert() {
     /^#+ / { if (start && !end) end = NR; if (next_up && !start) start = NR }
     END {
       n = NR
-      if (ENVIRON["ONCE"] != "") for (i = 1; i <= NR; i++) if (there(i)) { m = 0; break }
       if (m && ENVIRON["LIST"] != "" && !start) { if (n && !blank(line[n])) line[++n] = ""; line[++n] = "## Next up"; start = n }
       at = ENVIRON["LIST"] != "" ? (end ? end - 1 : n) : (start ? start - 1 : n)
       if (start) while (at > 0 && blank(line[at])) at--
+      for (i = at; i > 0 && blank(line[i]); i--) {}
+      if (ENVIRON["ONCE"] != "" && i >= m && there(i - m + 1)) m = 0
       for (i = 1; i <= at; i++) print line[i]
       if (m && at && !blank(line[at]) && (line[at] !~ /^- / || block[1] !~ /^- /)) print ""
       for (i = 1; i <= m; i++) print block[i]
@@ -410,7 +411,7 @@ back_up() {
 # with_moved <notes> <new>: makes <new>: those notes, with $work/rules and $work/list in them.
 with_moved() {
   : >"$2"
-  if [[ -e $1 ]]; then cat "$1" >"$2"; fi
+  if [[ -e $1 ]]; then cat "$1" >"$2" || die "couldn't copy $1, so nothing was changed"; fi
   start_file "$2" "$notes"
   if [[ -s $work/rules ]]; then insert "$2" "$work/rules" once; fi
   if [[ -s $work/list ]]; then insert "$2" "$work/list" list once; fi
@@ -418,31 +419,35 @@ with_moved() {
 
 # move_notes: puts $work/rules and $work/list in the notes. If this session did so before, and then the
 # project's file had changed, it starts again from the notes as they were before, in $work/base. So they
-# end up as after one move of the last file: nothing doubled, all in order. Fails if someone else is writing in the notes.
+# end up as after one move of the last file: nothing doubled, all in order. $moved is false if someone else
+# is writing in the notes. Never call this in a condition: bash would then go on after an error in it.
 move_notes() {
   local now="$work/now"
+  moved=false
   : >"$now"
   if [[ -e $notes ]]; then cat "$notes" >"$now"; fi
   if [[ ! -e $work/mine ]] || ! cmp -s "$now" "$work/mine"; then cat "$now" >"$work/base"; fi
   with_moved "$work/base" "$work/next"
   if ! cmp -s "$now" "$work/next"; then
-    if [[ -e $notes ]]; then put "$work/next" "$notes" "$now" || return 1
+    if [[ -e $notes ]]; then if ! put "$work/next" "$notes" "$now"; then return; fi
     else put "$work/next" "$notes"; fi
   fi
   cat "$work/next" >"$work/mine"
+  moved=true
 }
 
 # tidy: leaves only settings in this project's file, without those that the shared file says the same
 # of. In an order that loses nothing wherever it stops, and that can be done again: first a
 # copy, then the notes, and last the file itself, if it's still what was read. Says what it did in $did.
 tidy() {
-  local dry=${1:-} tries=0 before after backup="" to
+  local dry=${1:-} tries=0 before after backup="" to moved
   did=""
   [[ -s $own ]] || return 0
   while :; do
     cat "$own" >"$work/old"
     split_own
-    before=$(settings_of "$work/old") after=$(settings_of "$work/own")
+    before=$(settings_of "$work/old")
+    after=$(settings_of "$work/own")
     [[ -s $work/rules || -s $work/list || $before != "$after" ]] || return 0
     if [[ -n $dry ]]; then did="would tidy up $own, and keep a copy in $backups"; return 0; fi
     if [[ -z $lock ]]; then take_lock; continue; fi  # and look again, now that nobody else writes
@@ -450,7 +455,9 @@ tidy() {
     to=$(target_of "$own") || exit 1
     [[ -w $to && -w $(dirname "$to") ]] || die "can't write $to, so it stays as it is"
     back_up
-    if [[ ! -s $work/rules && ! -s $work/list && ! -e $work/mine ]] || move_notes; then
+    moved=true
+    if [[ -s $work/rules || -s $work/list || -e $work/mine ]]; then move_notes; fi
+    if $moved; then
       all_kept || die "something of $own would be lost, so it stays as it is. Please report this"
       if put "$work/own" "$own" "$work/old"; then break; fi
     fi

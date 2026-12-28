@@ -643,6 +643,56 @@ make install
   more of it'
 }
 
+a_folder_may_have_any_name() {
+  local name
+  for name in 'a list b' 'a once b' '-x' "it's \$HOME & co"; do
+    printf -- '- Review: none\n- a rule\n\n## Next up\n\n- an idea\n' >"$T/old"
+    mkdir -p "$(data)/projects"; cp "$T/old" "$(data)/projects/$name.md"
+    passes "$settings" --project "$name" set Merge me
+    passes "$settings" --project "$name" add 'a rule'
+    passes "$settings" --project "$name" next
+    equals "$out" "1. an idea"
+    passes "$settings" --project "$name" get Merge; equals "$out" me
+    passes "$settings" --project "$name" get Review; equals "$out" none
+    equals "$(grep -cx -- '- a rule' "$(data)/projects/notes/$name.md")" 2
+  done
+}
+
+# As with a full disk: awk stops halfway, at each of its calls in turn.
+notes_are_never_cut_short() {
+  local n status
+  mkdir "$T/bin"
+  cat >"$T/bin/awk" <<EOF
+#!/usr/bin/env bash
+echo x >>"$T/calls"
+if [[ \$(wc -l <"$T/calls") -eq \$FAIL_AT ]]; then $(command -v awk) "\$@" | head -c 40; exit 2; fi
+exec $(command -v awk) "\$@"
+EOF
+  chmod +x "$T/bin/awk"
+  for n in $(seq 1 14); do
+    rm -rf "$(data)"; old_file; mkdir -p "$(data)/projects/notes"
+    printf '# app\n\n- a rule that is long enough to be cut, from before\n\n## Next up\n\n- an idea from before\n' >"$(notes)"
+    : >"$T/calls"
+    status=0; FAIL_AT=$n PATH="$T/bin:$PATH" "$settings" tidy >/dev/null 2>&1 || status=$?
+    equals "$(grep -c 'from before' "$(notes)")" 2
+    [[ $(wc -l <"$T/calls") -lt $n || $status -ne 0 ]] || fail "call $n: it says it worked"
+    is Merge me
+    cat "$(file)" "$(notes)" | grep 'the last rule' >/dev/null || fail "call $n: a rule is gone"
+    passes "$settings" tidy
+    equals "$(grep -c 'npm ci' "$(notes)")" 1
+  done
+  [[ $(wc -l <"$T/calls") -lt 14 ]] || fail "it needs more rounds than 14 to try every call"
+}
+
+# The same rule below a heading isn't the same: it only counts for that.
+a_rule_that_is_below_a_heading_in_the_notes_is_still_added() {
+  mkdir -p "$(data)/projects/notes"
+  printf '# app\n\n## Deploy\n\n- ask first\n\n## Style\n\n- short\n' >"$(notes)"
+  printf -- '- ask first\n' >"$(file)"
+  passes "$settings" tidy
+  equals "$(grep -c 'ask first' "$(notes)")" 2
+}
+
 one_that_cant_be_written_stays_and_still_counts() {
   [[ $(id -u) != 0 ]] || return 0
   old_file; cp "$(file)" "$T/old"
@@ -767,6 +817,9 @@ check a_file_that_is_read_only_can_still_be_read
 check what_is_below_a_setting_never_moves_to_another
 check a_file_that_changes_during_the_move_gives_no_doubles
 check a_changed_file_moves_as_if_it_had_always_been_so
+check a_folder_may_have_any_name
+check notes_are_never_cut_short
+check a_rule_that_is_below_a_heading_in_the_notes_is_still_added
 check one_that_cant_be_written_stays_and_still_counts
 check a_worktree_shares_its_repos_settings
 check project_flag_picks_another_project
