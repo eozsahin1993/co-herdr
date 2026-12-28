@@ -906,6 +906,9 @@ settings_outside_the_tests_are_refused() {
     done
   done
   equals "$(ls -A "$real/.claude/co-herdr")" ""
+  # The folder itself may be reached through a link, as /tmp is on macOS.
+  ln -s "$T/linked" "$T/link"; mkdir -p "$T/linked/.claude/co-herdr"
+  HOME="$T/link" COH_ONLY_IN="$T/link" passes "$settings" --shared set Review none
 }
 
 check settings_outside_the_tests_are_refused

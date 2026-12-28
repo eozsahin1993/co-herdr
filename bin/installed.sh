@@ -12,11 +12,12 @@ data="$HOME/.claude/co-herdr"
 # With COH_ONLY_IN, as in the tests: never a folder outside that one, such as the user's real settings.
 if [[ -n ${COH_ONLY_IN:-} ]]; then
   real=$(cd -P "$data" 2>/dev/null && pwd) || real=$data
-  if [[ $real/ != "$COH_ONLY_IN"/* ]]; then
+  only=$(cd -P "$COH_ONLY_IN" 2>/dev/null && pwd) || only=/nowhere
+  if [[ $real/ != "$only"/* && $real/ != "$COH_ONLY_IN"/* ]]; then
     echo "co-herdr: $real is outside $COH_ONLY_IN (COH_ONLY_IN), so nothing was read or written" >&2
     exit 1
   fi
-  unset real
+  unset real only
 fi
 settings_sh="$HOME/.claude/skills/coh-settings/settings.sh"
 [[ -x $settings_sh ]] || settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../skills/coh-settings/settings.sh"
