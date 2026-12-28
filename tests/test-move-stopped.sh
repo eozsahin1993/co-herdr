@@ -25,13 +25,24 @@ here_inside() { own_repos; installed "$old"; mkdir "$old/projects"; their_script
 # The link inside doesn't count until it has taken its place, which is what this is about: only the end is looked at.
 inside_there() { links_there; no_file "$new/projects.before-co-herdr"; }
 
+here_leftover() {
+  before "$new"; mkdir -p "$old/projects" "$HOME/mine"; echo "- Merge: me" >"$old/projects/zed.md"
+  echo "- Review: none" >"$HOME/mine/web.md"; ln -s "$HOME/mine/web.md" "$old/projects/web.md"
+}
+leftover_there() {
+  leads_there; leads_to "$new/projects/web.md" "$HOME/mine/web.md"
+  equals "$("$root/skills/coh-settings/settings.sh" --project zed get Merge)" you
+  [[ -f $old.before-co-herdr/projects/zed.md ]] || fail "what was put aside is gone"
+}
+
 stopped_halfway_the_next_one_goes_on() { stopped_anywhere here_before all_there; }
 from_the_oldest_place_too() { stopped_anywhere here_older all_there 1 1 change; }
 links_arrive_too() { stopped_anywhere here_linked links_there; }
 relative_links_lead_there_too() { stopped_anywhere here_relative leads_there; }
 the_whole_folder_as_a_link_too() { stopped_anywhere here_whole whole_there; }
 without_perl_a_link_inside_projects_too() { without_perl; early=no stopped_anywhere here_inside inside_there; }
+a_leftover_folder_too() { stopped_anywhere here_leftover leftover_there; }
 
 checks stopped_halfway_the_next_one_goes_on from_the_oldest_place_too links_arrive_too relative_links_lead_there_too \
-  the_whole_folder_as_a_link_too without_perl_a_link_inside_projects_too
+  the_whole_folder_as_a_link_too without_perl_a_link_inside_projects_too a_leftover_folder_too
 finish

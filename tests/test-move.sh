@@ -165,10 +165,10 @@ a_state_folder_that_was_deleted_is_made_again() {
   "$new/dashboard/status-line.sh" <<<'{"rate_limits": {"five_hour": {"used_percentage": 5, "resets_at": 9999999999}}}' || fail "the status line failed"
   grep -q 9999999999 "$state/limits.json" || fail "the limits weren't saved"
 }
-state_written_at_an_old_place_made_anew_arrives() {
+state_written_at_an_old_place_made_anew_is_kept() {
   places; before "$old"; passes "$root/install.sh"
   mv "$old" "$T/gone"; mkdir -p "$old/state"; echo late >"$old/state/app.sweep.log"
-  passes "$root/install.sh"; in_place; lacks "both had"; equals "$(cat "$state/app.sweep.log")" late
+  passes "$root/install.sh"; in_place; has "$old.before-co-herdr now"; equals "$(cat "$old.before-co-herdr/state/app.sweep.log")" late
 }
 
 # Who reads meanwhile always finds the settings: they lead nowhere empty.
@@ -235,6 +235,37 @@ a_script_that_still_says_herdr_coord_arrives() {
   places; own_repos; passes "$root/install.sh"
   mkdir "$older"; ln -s "$HOME/setup/my/co-herdr.md" "$older/settings.md"; ln -s "$HOME/dots/co-herdr/projects" "$older/projects"
   passes "$root/install.sh"; in_place; links_arrived; leads_to "$older" "$new"; again
+}
+# Beside the one in use: only links of the user's come out of it, whether it was an install or not.
+a_leftover_folder_brings_no_settings_back() {
+  local name place role settings="$root/skills/coh-settings/settings.sh"
+  for name in co-herdr herdr-coord; do for role in with without; do
+    another_home; before "$old"; mv "$old/settings.md" "$HOME/set-aside.md"; passes "$root/install.sh"
+    place="$HOME/.claude/$name"
+    if [[ -L $place ]]; then mv "$place" "$HOME/link-of-before"; fi
+    if [[ $role == with ]]; then installed "$place"; fi
+    mkdir -p "$place/projects" "$HOME/mine"; echo "- Merge: me" >"$place/projects/zed.md"
+    echo "- Review: none" >"$HOME/mine/s.md"; ln -s "$HOME/mine/s.md" "$place/settings.md"
+    equals "$("$settings" --project zed get Merge)" you
+    passes "$root/install.sh"; in_place
+    has "doesn't count: projects/zed.md. It's $place.before-co-herdr now"; has "moved    your link $place/settings.md"
+    equals "$("$settings" --project zed get Merge) $(setting Merge) $(setting Review)" "you me none"
+    equals "$(cat "$place.before-co-herdr/projects/zed.md")" "- Merge: me"; no_file "$new/projects/zed.md"; leads_to "$place" "$new"
+    again
+  done; done
+  # With the whole folder in a repo of the user's, nothing is written there.
+  another_home; before "$HOME/dots/all"; ln -s "$HOME/dots/all" "$old"; passes "$root/install.sh"
+  local repo; repo=$(listing "$HOME/dots")
+  mkdir -p "$older/projects"; ln -s "$HOME/mine" "$older/projects/notes"; echo "- Merge: me" >"$older/projects/zed.md"
+  passes "$root/install.sh"; has "projects/zed.md"; equals "$(listing "$HOME/dots")" "$repo"
+}
+a_claude_folder_that_cant_be_written_is_named_at_once() {
+  places; before "$old"; chmod 555 "$HOME/.claude"
+  if [[ -w $HOME/.claude ]]; then chmod 755 "$HOME/.claude"; return; fi  # root writes anywhere
+  local from=$SECONDS
+  exits 1 "$root/bin/move.sh"; chmod 755 "$HOME/.claude"
+  has "can't write in $HOME/.claude"; lacks "another install"; (( SECONDS - from < 20 )) || fail "it took $((SECONDS - from)) s"
+  passes "$root/install.sh"; in_place; kept_all
 }
 a_working_link_wins_over_a_dead_one() {
   places; own_repos; installed "$old"; their_scripts; passes "$root/install.sh"
@@ -373,7 +404,9 @@ checks a_plain_install_moves \
   the_state_never_goes_into_its_own_folder \
   a_home_with_a_slash_at_its_end_works \
   a_state_folder_that_was_deleted_is_made_again \
-  state_written_at_an_old_place_made_anew_arrives \
+  state_written_at_an_old_place_made_anew_is_kept \
+  a_leftover_folder_brings_no_settings_back \
+  a_claude_folder_that_cant_be_written_is_named_at_once \
   readers_always_find_the_settings \
   a_script_with_a_relative_link_can_run_again \
   a_link_from_another_home_is_ours \

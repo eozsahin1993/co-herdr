@@ -112,7 +112,8 @@ take() {
 # that folder meanwhile, and who just does is done first.
 hold() {
   [[ $(readlink "$1/settings.lock" 2>/dev/null) != "$$" ]] || return 0
-  mkdir -p "$1"
+  mkdir -p "$1" 2>/dev/null || true
+  [[ -w $1 ]] || stay "can't write in $1"
   take "$1/settings.lock" 15 || stay "another session is changing them"
   places+=("$1")
 }
@@ -257,13 +258,44 @@ late() {
   fi
   remove "$copied"
 }
-# set_aside <folder>: one that hasn't counted for long, beside the one in use. Nothing of it may count now.
+# take_links <folder>: the user's links in a folder that doesn't count, into the new place, where that has nothing of the
+# name yet. The rest of it is out of date, however it got there.
+take_links() {
+  local item name to above
+  if [[ -L $new_data ]]; then return 0; fi  # the whole folder is in a repo of theirs
+  while IFS= read -r item; do
+    name=${item#"$1"/} to="$new_data/${item#"$1"/}"
+    case $name in coordinator.md|dashboard|state|state/*|backup/*) continue ;; esac
+    # One that leads nowhere, or into this folder, is no use there.
+    if [[ ! -e $item || $(readlink "$item") == "$1"/* ]] || half_done "${name##*/}"; then continue; fi
+    # Never through a link of the user's, into a folder of theirs.
+    above=$(dirname "$to")
+    while [[ $above == "$new_data"/* && ! -L $above ]]; do above=$(dirname "$above"); done
+    [[ $above == "$new_data" ]] || continue
+    if is_folder "$to"; then remove_empty "$to" || continue; fi
+    if [[ -L $to && ! -e $to ]]; then
+      echo "note     $to was a link to $(readlink "$to"), which isn't there, so the one of $1 took its place"
+      remove "$to"
+    fi
+    if there "$to" || ! mkdir -p "$(dirname "$to")"; then continue; fi
+    copy "$item" "$to"
+    echo "moved    your link $item to $to"
+  done < <(find "$1" -type l ! -name settings.lock)
+}
+# set_aside <folder>: one that is left at an old place, beside the one in use. Only links of the user's are taken out of it:
+# a "Merge: me" that is still in there must not count again.
 set_aside() {
-  local kept copied=""
+  local item left="" kept copied=""
   is_folder "$1" || return 0
+  whole_links "$1" "$1"
+  take_links "$1"
+  while IFS= read -r item; do
+    same "$item" "$new_data/${item#"$1"/}" || left+="${left:+, }${item#"$1"/}"
+  done < <(find "$1" \( -type l -o -name '*.md' -type f \) ! -path "$1/coordinator.md" ! -path "$1/dashboard" ! -path "$1/state" \
+    ! -path "$1/state/*" ! -path "$1/backup/*" ! -name settings.lock | sort)
   keep "$1" "$new_data" || stay "$1 couldn't be renamed"
   tidy "$kept" "$new_data"
-  if there "$kept"; then echo "note     $1 wasn't in use any more, so nothing of it counts. It's $kept now"; fi
+  if there "$kept"; then echo "note     $1 wasn't in use any more, so what is in it doesn't count${left:+: $left}. It's $kept now"; fi
 }
 # settle <old> <new>: the folder <old> at <new>, and a link to that in its place. Whoever writes at the old
 # place right in between makes a new folder there: then it goes round again.
@@ -374,8 +406,12 @@ look() {
 
   # What there is to do: a real folder at an old place, or a link there that isn't ours. But not one that has the new
   # place as a link of the user's to it.
-  from="" todo=() stale=""
-  if is_folder "$old_data" && [[ ! $old_data -ef $new_data ]]; then todo+=("$old_data"); from=$old_data; fi
+  # Once the new place has the role's link, it counts, and has all that a stopped run was to copy. A real folder at an
+  # old place is a leftover then, or was made since.
+  from="" todo=() stale=()
+  if is_folder "$old_data" && [[ ! $old_data -ef $new_data ]]; then
+    if in_use_at "$new_data"; then stale+=("$old_data"); else todo+=("$old_data"); from=$old_data; fi
+  fi
   if [[ -L $old_data && -d $old_data && ! $old_data -ef $new_data ]]; then
     # Moved before, with another XDG_CONFIG_HOME: it stays there. Any other link is the user's own folder.
     if [[ $(readlink "$old_data") == /?*/"${new_data##*/}" && -L $old_data/coordinator.md && -L $old_data/state ]]; then new_data=$(readlink "$old_data") out="$new_data/projects.before-co-herdr"
@@ -386,11 +422,9 @@ look() {
     fi
   fi
   if [[ -d $older_data && ! $older_data -ef $new_data && ! $older_data -ef $old_data ]]; then
-    # An install of its own beside one that is in use is from long ago, and what it says may be out of date. Not one that a
-    # script of the user's has just made, nor the rest of a run that was stopped.
-    if is_folder "$older_data" && in_use_at "$older_data" && { in_use_at "$old_data" || in_use_at "$new_data"; } \
-      && [[ ! -e $new_data.copied || -d $old_data ]]; then
-      stale=$older_data
+    # Beside another one it only counts if it is the install, and that other one isn't.
+    if is_folder "$older_data" && { in_use_at "$new_data" || in_use_at "$old_data" || { there "$old_data" && ! in_use_at "$older_data"; }; }; then
+      stale+=("$older_data")
     elif is_folder "$older_data" || { ! there "$old_data" && ! there "$new_data"; }; then
       todo+=("$older_data")
       if [[ -z $from ]] && is_folder "$older_data"; then from=$older_data; fi
@@ -404,10 +438,10 @@ splits() {
 }
 is_late() { [[ -e $new_data.copied || -e $new_state.copied ]]; }
 linked() { [[ -e $old_data && $old_data -ef $new_data ]]; }
-if [[ ${#todo[@]} -eq 0 && -z $stale ]] && linked && ! splits && ! is_inside && ! is_out && ! is_late; then exit 0; fi
+if [[ ${#todo[@]} -eq 0 && ${#stale[@]} -eq 0 ]] && linked && ! splits && ! is_inside && ! is_out && ! is_late; then exit 0; fi
 if $dry; then
   for place in ${todo[@]+"${todo[@]}"}; do echo "would move $place to $new_data, and leave a link to it there"; done
-  if [[ -n $stale ]]; then echo "would put $stale aside, as it isn't in use any more"; fi
+  for place in ${stale[@]+"${stale[@]}"}; do echo "would put $place aside, as it isn't in use any more, and take only your links out of it"; done
   if [[ ${#todo[@]} -eq 0 ]] && ! linked; then echo "would link $old_data -> $new_data, for what still goes by its old place"; fi
   # What is only for the user to do is no "would": get.sh takes each of those for something left to do.
   if is_inside && ! has_own; then echo "would put your link to $inner in the place of $new_data/projects, which it is inside of"; fi
@@ -416,7 +450,8 @@ if $dry; then
 fi
 
 keep_in "$new_data" && keep_in "$new_state" || exit 1
-mkdir -p "$HOME/.claude"
+mkdir -p "$HOME/.claude" 2>/dev/null || true
+[[ -w $HOME/.claude ]] || stay "can't write in $HOME/.claude"
 take "$lock" 60 || stay "another install has been moving them for a minute"
 locked=true
 look
@@ -441,7 +476,7 @@ late "$new_data" "$old_data" "$older_data"
 # The one with the settings first: until they are there, nothing may lead to the new place.
 for place in ${todo[@]+"${todo[@]}"} "$old_data" "$older_data"; do
   if [[ $place == "$older_data" ]] && ! there "$place"; then continue; fi
-  if [[ $place == "$stale" ]]; then set_aside "$place"; continue; fi
+  case " ${stale[*]-} " in *" $place "*) set_aside "$place"; continue ;; esac
   if [[ -L $place && ! -e $place ]]; then  # a link of ours, unless it's an old one of the user's
     is_own_link "$place" || continue
     remove "$place"
@@ -452,6 +487,7 @@ for place in ${todo[@]+"${todo[@]}"} "$old_data" "$older_data"; do
   if [[ ! -L $place && $place -ef $new_data ]]; then continue; fi
   settle "$place" "$new_data"
 done
+late "$new_data" "$old_data" "$older_data"  # its list, if the one it was for was put aside
 if [[ -L $new_data/state && -d $new_data/state ]]; then late "$new_state" "$new_data/state"; fi
 if splits; then
   if [[ -L $new_data/state ]]; then remove "$new_data/state"; fi  # to where it was on another machine

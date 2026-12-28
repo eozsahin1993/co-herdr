@@ -177,9 +177,10 @@ The releases named `panes-…` on GitHub are only that program, not a version of
 co-herdr's own files were in `~/.claude/co-herdr` until then. `coh update` moves them to `~/.config/heel`, once, and leaves
 a link at the old place, so everything that is open goes on working. Links of yours arrive as links, and what they lead to
 isn't touched; one that leads out of the folder by a relative path gets its full path. Your settings as they were are in
-`~/.config/heel/backup/before-move`. If both folders were in use, the new one's files count, the old one is kept as
-`~/.claude/co-herdr.before-co-herdr`, and the update says which files differed. Stopped halfway, it goes on at the next
-`coh update`. With the files in a repo of your own, see [Settings](settings.md#in-a-repo-of-your-own).
+`~/.config/heel/backup/before-move`. Where they are links, it has only those links: the repo that they lead to is the backup
+then. An old folder that is found beside the new one later doesn't count. Only links of yours are taken out of it. The rest is
+kept as `~/.claude/co-herdr.before-co-herdr`, and the update names the settings in it. Stopped halfway, it goes on at the
+next `coh update`. With the files in a repo of your own, see [Settings](settings.md#in-a-repo-of-your-own).
 
 ### From before the first release
 
