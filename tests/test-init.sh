@@ -5,6 +5,8 @@
 source "$(dirname "$0")/throwaway.sh"
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
+# shellcheck disable=SC2086  # words
+only_tools $system_tools git jq curl
 
 coh="$root/bin/coh"
 # ready: Claude knows the project, and GitHub the user.

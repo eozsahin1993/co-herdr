@@ -8,6 +8,8 @@
 source "$(dirname "$0")/throwaway.sh"
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
+# shellcheck disable=SC2086  # words
+only_tools $system_tools git jq curl
 
 system=$(uname -s) arch=$(uname -m)
 case $arch in aarch64) arch=arm64 ;; amd64) arch=x86_64 ;; esac
@@ -18,15 +20,15 @@ machine() {
   [[ -n $T && -d $T && ! -e $T/machine ]] || fail "no temp folder, or a second machine in one check"
   export HOME="$T/machine" XDG_CONFIG_HOME="$T/machine/.config" HERDR_CONFIG_PATH="$T/machine/.config/herdr/config.toml"
   mkdir "$HOME" "$T/bin" "$T/web" "$T/got"
-  for tool in bash sh env cat cp mv rm mkdir rmdir chmod ln ls find head tail sed awk grep tr cut sort uniq paste wc date sleep touch \
-    mktemp dirname basename readlink tar gzip gunzip unzip shasum sha256sum python3 cmp cksum id uname kill tee xargs printf expr seq stat; do
-    if [[ -n $(type -P "$tool") ]]; then ln -s "$(type -P "$tool")" "$T/bin/$tool"; fi
+  for tool in $system_tools; do
+    if [[ -n $(type -P "$tool") && $tool != xc* ]]; then ln -s "$(type -P "$tool")" "$T/bin/$tool"; fi
   done
   real_git=$(type -P git) real_jq=$(type -P jq) real_curl=$(PATH=${PATH#"$root/tests/fakes:"} type -P curl)
   web
   for tool in "$@"; do put_tool "$tool" "$T/bin"; done
   co_herdr
   export SHELL=/bin/zsh PATH="$T/bin"
+  no_other_coh
   cd "$HOME" || exit 1
   unset ZDOTDIR
 }

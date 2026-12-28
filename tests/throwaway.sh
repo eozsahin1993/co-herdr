@@ -9,4 +9,31 @@ export HOME XDG_CONFIG_HOME="$HOME/.config" HERDR_CONFIG_PATH="$HOME/.config/her
 real_home=$(python3 -I -c 'import os, pwd; print(os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir))') || exit 1
 if [[ -z $real_home || $HOME == "$real_home" ]]; then echo "FAIL  $0: HOME is the real one"; exit 1; fi
 throwaway=$HOME
-trap 'rmdir "$throwaway" 2>/dev/null || true' EXIT  # only if it's empty, as it should be
+# The links to tools, and the folder only if nothing else is in it, as it should be.
+leave_no_trace() { rm -f "$throwaway"/tools/*; rmdir "$throwaway/tools" "$throwaway" 2>/dev/null || true; }
+trap leave_no_trace EXIT
+
+# What a machine has before anyone installs something on it.
+# shellcheck disable=SC2034
+system_tools="bash sh env cat cp mv rm mkdir rmdir chmod ln ls find head tail sed awk grep egrep tr cut sort uniq paste wc date sleep
+  touch mktemp pwd dirname basename readlink tar gzip gunzip unzip shasum sha256sum cmp diff cksum id uname kill tee xargs printf expr seq
+  stat ps nohup python3 python ldd getconf stty sysctl xcrun xcode-select"
+# only_tools <tool>...: from here on, PATH has these and nothing else, as links in the throwaway home.
+# So nothing that runs can come upon what is installed on this machine, above all its co-herdr.
+only_tools() {
+  local tool at
+  mkdir -p "$throwaway/tools" || exit 1
+  for tool in "$@"; do
+    if at=$(type -P "$tool"); then ln -sf "$at" "$throwaway/tools/$tool"; fi
+  done
+  export PATH="$throwaway/tools"
+  hash -r
+  no_other_coh
+}
+# no_other_coh: stops if there is a coh to be found that isn't in a throwaway folder.
+no_other_coh() {
+  local tool at
+  for tool in coh coordinator; do
+    if at=$(type -P "$tool") && [[ $at != "$throwaway"/* && $at != "$HOME"/* ]]; then echo "FAIL  $0: found another $tool, at $at"; exit 1; fi
+  done
+}

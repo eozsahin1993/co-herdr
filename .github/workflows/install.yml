@@ -1,0 +1,50 @@
+name: install
+
+# get.sh and coh init from nothing, with the real downloads: tests/from-nothing.sh. Only for changes
+# that can break it, as it depends on other people's servers. tests/test-get.sh and test-init.sh,
+# with stand-ins, run in checks.yml each time.
+on:
+  pull_request:
+    paths: &paths
+      - get.sh
+      - install.sh
+      - bin/**
+      - agents/claude.sh
+      - tests/from-nothing.sh
+      - tests/terminal.py
+      - .github/workflows/install.yml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # python3 is only for the test. First without git, as on many a new machine.
+      - name: In a clean Debian, as an ordinary user
+        run: |
+          docker run --rm -v "$PWD:/co-herdr:ro" debian:stable-slim bash -ec '
+            quietly() { "$@" >/dev/null 2>&1 || { echo "failed: $*"; exit 1; }; }
+            quietly apt-get update; quietly apt-get install -y curl ca-certificates python3
+            useradd -m -s /bin/bash someone
+            su - someone -c "/co-herdr/tests/from-nothing.sh --no-git"
+            quietly apt-get install -y git
+            su - someone -c /co-herdr/tests/from-nothing.sh'
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: On a Mac, with Homebrew out of sight
+        run: tests/from-nothing.sh

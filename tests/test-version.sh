@@ -15,8 +15,7 @@ co_herdr() {
   git -C "$source_repo" add -A
   git -C "$source_repo" commit -q -m "co-herdr"
   git clone -q "$source_repo" "$clone"
-  # The panes' program is there already: getting it is test-install.sh's part.
-  mkdir -p "$clone/dashboard/bin"; cp "$program" "$clone/dashboard/bin/"
+  export COH_PANES_URL="file://$T/none"  # getting the panes' program is test-install.sh's part
 }
 # change: a commit more on the origin's main.
 change() { echo "# changed" >>"$source_repo/roles/coordinator.md"; git -C "$source_repo" commit -q -am "change"; }
@@ -59,6 +58,27 @@ a_first_install_takes_the_latest_release() {
   at "co-herdr 0.1.0"
 }
 
+# A clone can be in use from a home that this one knows nothing of, as when someone tries co-herdr in a
+# throwaway home: a move would change the version under everything that runs from there.
+new_home() { export HOME=$1; mkdir -p "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.claude/skills/herdr/SKILL.md"; }
+a_clone_in_use_from_another_home_is_not_moved() {
+  co_herdr; release v0.1.0; change
+  git -C "$clone" pull -q
+  passes "$clone/install.sh" --main
+  local was; was=$(git -C "$clone" rev-parse HEAD)
+  new_home "$T/another home"
+  passes "$clone/install.sh" --dry-run; lacks "would check out"
+  passes "$clone/install.sh"
+  has "was installed from before, so it stays on main"; lacks "version  "
+  equals "$(branch) $(git -C "$clone" rev-parse HEAD)" "main $was"
+  equals "$(readlink "$HOME/.local/bin/coh")" "$clone/bin/coh"
+  # Also if that install has no panes' program, as without a network.
+  git clone -q "$source_repo" "$T/second"; new_home "$T/home2"; passes "$T/second/install.sh" --main
+  equals "$(ls "$T/second/dashboard/bin")" ""
+  new_home "$T/home3"; passes "$T/second/install.sh"
+  equals "$(git -C "$T/second" symbolic-ref --short HEAD)" main
+}
+
 a_first_install_can_stay_on_main() {
   co_herdr; release v0.1.0; change
   git -C "$clone" pull -q
@@ -67,15 +87,17 @@ a_first_install_can_stay_on_main() {
   exits 2 "$clone/install.sh" --nonsense
 }
 
+# nothing_installed: as before the first install, from this clone or at all.
+nothing_installed() { rm "$HOME/.local/bin/coh"; rm -r "$HOME/.claude/co-herdr" "$clone/dashboard/bin"; }
 without_a_release_the_install_stays_on_main() {
   co_herdr
   passes "$clone/install.sh"; has "there is no release yet"
   equals "$(branch)" main; [[ -x $HOME/.local/bin/coh ]] || fail "nothing was installed"
-  rm "$HOME/.local/bin/coh"; rm -r "$HOME/.claude/co-herdr"
+  nothing_installed
   release v0.1.0; touch "$FAKE/offline"
   passes "$clone/install.sh"; has "couldn't ask GitHub"
   equals "$(branch)" main
-  rm "$HOME/.local/bin/coh" "$FAKE/offline"; rm -r "$HOME/.claude/co-herdr"
+  nothing_installed; rm "$FAKE/offline"
   git -C "$clone" commit -q --allow-empty -m "mine"
   passes "$clone/install.sh"; has "work of your own"
   equals "$(branch)" main
@@ -141,6 +163,7 @@ work_of_your_own_is_left_alone() {
 
 check the_version_says_what_is_checked_out
 check a_first_install_takes_the_latest_release
+check a_clone_in_use_from_another_home_is_not_moved
 check a_first_install_can_stay_on_main
 check without_a_release_the_install_stays_on_main
 check an_install_on_main_stays_there
