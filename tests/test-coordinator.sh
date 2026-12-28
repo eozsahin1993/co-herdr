@@ -284,6 +284,21 @@ the_color_theme_goes_by_herdrs() {
   equals "$(ls "$HOME/.claude/themes")" co-herdr-theme.json
 }
 
+a_theme_of_the_users_with_that_name_is_kept() {
+  role
+  local themes="$HOME/.claude/themes" n
+  mkdir -p "$themes"
+  for n in one two; do
+    echo "{\"name\": \"$n\"}" >"$themes/co-herdr-theme.json"
+    passes "$coordinator" "$n" "$repo" --message-color theme
+    equals "$(jq -r .name "$themes/co-herdr-theme.json")" "co-herdr, as herdr's theme"
+  done
+  equals "$(cat "$themes/co-herdr-theme.json.before-co-herdr" "$themes/co-herdr-theme.json.before-co-herdr.2")" '{"name": "one"}
+{"name": "two"}'
+  passes "$coordinator" three "$repo"
+  equals "$(find "$themes" -type f | wc -l | tr -d ' ')" 3  # ours isn't kept
+}
+
 every_color_has_a_theme() {
   local color
   # shellcheck source=agents/claude.sh
@@ -460,6 +475,7 @@ check only_the_coordinator_compacts_early
 check the_users_messages_get_the_color_of_the_project
 check without_a_color_nothing_about_it_is_passed
 check a_color_that_cant_be_used_is_named_and_left_out
+check a_theme_of_the_users_with_that_name_is_kept
 check every_color_has_a_theme
 check the_color_theme_goes_by_herdrs
 check init_opens_one_dashboard_and_none_for_general
