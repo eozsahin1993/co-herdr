@@ -935,7 +935,7 @@ one_line() { printf '%s' "$1" | tr '\r\n' '  '; }
 
 # is_idea <line>: whether it's plain to see that it's an idea or an open question, and no rule.
 is_idea() {
-  local text question='[?][^[:alnum:]]*$' named='^(ideas?|(open )?questions?|to ?do|later|next up|after merge) *:' begins='^(maybe|perhaps|some ?day|should we|could we|what if|what about)([^a-z]|$)'
+  local text question='([?][ )!.]*|^["'"'"'].*[?]["'"'"'])$' named='^(ideas?|question|open questions?|to ?do|later|next up) *:' begins='^(maybe|perhaps|some ?day|should we|could we|what if|what about)([^a-z]|$)'
   text=$(tr '[:upper:]' '[:lower:]' <<<"$1")
   [[ $text =~ $question || $text =~ $named || $text =~ $begins ]]
 }

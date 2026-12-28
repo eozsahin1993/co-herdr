@@ -34,6 +34,10 @@ elif [[ $merge != me && -z $told ]]; then
   no "the project's Merge setting is you, and nobody wrote down that the user wants this one merged. If they told you or its lead: topic.sh $branch merge '<their words>'"
 fi
 [[ $(of_topic coordHold) != true ]] || no "on hold: ${why:-the user is talking with its lead}"
+if ! git show-ref --verify --quiet "refs/heads/$branch"; then
+  same=$(git for-each-ref --contains "$checked" --format='%(refname:short)' refs/heads | paste -sd, -)
+  echo "if   it's no topic of yours that has another name here: there is no branch $branch here, and a review or a hold goes along with a new name${same:+. With that commit: $same}"
+fi
 
 # A fork's branch can have the same name: that's not this topic's.
 pull=$(gh pr list --state open --head "$branch" --json number,headRefOid,isDraft,isCrossRepository \

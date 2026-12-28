@@ -62,6 +62,29 @@ their_word_is_older_than_what_came_after_it() {
   done
 }
 
+# elsewhere: the topic's branch is only on GitHub, as dependabot's or a colleague's. With $1, a fetch knows it too.
+elsewhere() {
+  git push -q origin feat/x; git worktree remove "$path"; git branch -q -D feat/x
+  [[ -n ${1:-} ]] || git update-ref -d refs/remotes/origin/feat/x
+}
+a_branch_that_is_only_on_github_can_be_merged() {
+  ready; elsewhere fetched; "$settings" set Merge you >/dev/null
+  for _ in fetched not; do
+    refused "the project's Merge setting is you"
+    passes "$topic" feat/x merge "merge it"
+    passes "$may_merge" feat/x "$head"; has 'not only that they like it: "merge it"'; has "if   it's no topic of yours"; has "yes  pull request #7"
+    git config --remove-section branch.feat/x; git update-ref -d refs/remotes/origin/feat/x
+  done
+}
+
+# git moves what the user said along with the new name, and the pull request keeps the old one.
+a_topic_renamed_here_is_pointed_out() {
+  ready; "$topic" feat/x review "I want to read it" >/dev/null; git push -q origin feat/x; git branch -m feat/x feat/y
+  passes "$may_merge" feat/x "$head"; has "if   it's no topic of yours that has another name here"; has "feat/y"
+  passes "$topic" feat/y; has "I want to read it"
+}
+a_topic_with_its_own_name_has_no_such_if() { ready; passes "$may_merge" feat/x "$head"; lacks "another name"; }
+
 it_prints_the_rules_as_one_can_be_an_exception() {
   ready; "$settings" --shared add 'Ask me before payments are merged' >/dev/null
   passes "$may_merge" feat/x "$head"; has "- Ask me before payments are merged"; has "yes  pull request #7"
@@ -105,6 +128,9 @@ check no_while_the_user_reviews_it_with_their_words
 check no_for_a_review_without_words_and_how_to_take_it_off
 check where_the_user_merges_it_needs_their_word
 check their_word_is_older_than_what_came_after_it
+check a_branch_that_is_only_on_github_can_be_merged
+check a_topic_renamed_here_is_pointed_out
+check a_topic_with_its_own_name_has_no_such_if
 check it_prints_the_rules_as_one_can_be_an_exception
 check no_while_on_hold
 check no_when_commits_came_after_the_check

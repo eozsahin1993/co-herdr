@@ -1177,7 +1177,7 @@ the_line_has_what_is_written_below_a_setting() {
 
 ideas_and_questions_are_no_rules() {
   local idea
-  for idea in 'Dark mode?' 'Should we squash?' '"What about Windows?"' 'Maybe a dark theme' 'Idea: a plugin' 'Open question: which license' 'TODO: icons' 'After merge: pull' 'someday a phone app'; do
+  for idea in 'Dark mode?' 'Should we squash?' '"What about Windows?"' 'Maybe a dark theme' 'Idea: a plugin' 'Open question: which license' 'TODO: icons' 'someday a phone app'; do
     exits 1 "$settings" add "$idea"; has "settings.sh next add"
     exits 1 "$settings" --shared add "$idea"; has "settings.sh --shared add --rule"
   done
@@ -1186,7 +1186,7 @@ ideas_and_questions_are_no_rules() {
 
 rules_that_only_sound_a_bit_like_ideas_go_in() {
   local rule
-  for rule in 'Ask before you add a dependency' 'Questions go in one message' 'Later topics build on main, not on each other' 'Write "maybe" as "perhaps"' 'Todos go in issues' 'URLs like /search?q= stay as they are'; do
+  for rule in 'After merge: deploy to staging' 'Questions: ask them all in one message' 'Before a release, ask me "ready to ship?"' 'Ask before you add a dependency' 'Questions go in one message' 'Later topics build on main, not on each other' 'Write "maybe" as "perhaps"' 'Todos go in issues' 'URLs like /search?q= stay as they are'; do
     passes "$settings" add "$rule"; has "added for app"
   done
 }

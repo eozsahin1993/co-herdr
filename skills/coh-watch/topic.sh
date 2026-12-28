@@ -11,7 +11,8 @@
 #
 # may-merge.sh, quiet.sh, the report and the cleanup read it. It's in git's config, as
 # branch.<branch>.coordReview (you), coordReviewWords, coordMergeWords, coordMergeAt (the commit
-# it was at then), coordHold (true) and coordHoldWhy, and goes when the branch is deleted.
+# it was at then), coordHold (true) and coordHoldWhy, and goes when the branch is deleted. The branch
+# can also be one that is only on GitHub, such as a colleague's: then it stays.
 set -euo pipefail
 
 usage() { sed -n '5,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -22,13 +23,16 @@ words=${words//[$'\r\n\t']/ }
 # Cut in bytes, as awk and cut differ in what they count, but never within a character.
 words=$(LC_ALL=C awk 'length($0) <= 600 { print; exit } { cut = 600; while (substr($0, cut + 1, 1) ~ /[\200-\277]/) cut--; print substr($0, 1, cut) "..." }' <<<"$words")
 settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-settings/settings.sh"
-git show-ref --verify --quiet "refs/heads/$branch" || die "there is no branch $branch here"
+here=$(git rev-parse --verify --quiet "refs/heads/$branch" || true)
+pushed=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch" || true)
+if [[ -z $here$pushed ]]; then pushed=$(git ls-remote origin "refs/heads/$branch" 2>/dev/null | cut -f1) || true; fi
+[[ -n $here$pushed ]] || die "there is no branch $branch, here or on GitHub"
 
 get() { git config --get "branch.$branch.$1" || true; }
 put() { git config "branch.$branch.$1" "$2"; }
 drop() { local key; for key in "$@"; do git config --unset-all "branch.$branch.$key" || [[ $? -eq 5 ]]; done; }  # 5: it wasn't set
-# Not the example from a manual, such as '<their words>'.
-has_words() { [[ $words == *[[:alnum:]]* && ! $words =~ ^\<.*\>$ ]]; }
+# Anything but blanks and punctuation, in any alphabet, or a thumbs-up. Not the example from a manual, such as '<their words>'.
+has_words() { [[ -n $(LC_ALL=C tr -d '[:space:][:punct:]' <<<"$words") && ! $words =~ ^\<.*\>$ ]]; }
 
 case $what in
   "")
@@ -52,7 +56,7 @@ case $what in
     has_words || die "give the words the user said it can be merged in: topic.sh $branch merge '<their words>'"
     put coordMergeWords "$words"
     # As pushed: what its lead has only here, they can't have seen.
-    put coordMergeAt "$(git rev-parse --verify --quiet "refs/remotes/origin/$branch" || git rev-parse "refs/heads/$branch")"
+    put coordMergeAt "${pushed:-$here}"
     drop coordReview coordReviewWords
     echo "$branch can be merged, says the user: $words" ;;
   unreview)

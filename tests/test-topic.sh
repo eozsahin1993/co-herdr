@@ -45,6 +45,18 @@ their_word_is_about_what_was_pushed() {
   "$topic" feat/x merge "merge it" >/dev/null; kept coordMergeAt "$pushed"
 }
 
+a_thumbs_up_is_an_answer_and_so_is_any_alphabet() {
+  local locale words
+  worktree feat/x
+  for locale in C en_US.UTF-8; do
+    for words in 👍 'да, сливай' 好 ok; do
+      LC_ALL=$locale passes "$topic" feat/x merge "$words"; kept coordMergeWords "$words"
+      LC_ALL=$locale passes "$topic" feat/x; equals "$out" "the user says it can be merged: $words"
+    done
+    LC_ALL=$locale exits 1 "$topic" feat/x merge '...'
+  done
+}
+
 a_new_review_takes_back_the_word_to_merge() {
   worktree feat/x; "$topic" feat/x merge "merge it" >/dev/null
   passes "$topic" feat/x review "wait, let me read it again"; kept coordMergeWords ""; kept coordMergeAt ""; kept coordReview you
@@ -99,6 +111,7 @@ check where_the_coordinator_merges_a_review_needs_the_users_words
 check where_the_user_merges_it_needs_none
 check their_word_to_merge_ends_the_review
 check their_word_is_about_what_was_pushed
+check a_thumbs_up_is_an_answer_and_so_is_any_alphabet
 check a_new_review_takes_back_the_word_to_merge
 check only_a_review_nobody_asked_for_can_be_taken_off
 check a_hold_goes_on_and_off

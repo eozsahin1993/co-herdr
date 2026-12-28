@@ -108,10 +108,11 @@ skill's `topic.sh`. A lead does the same with what they tell it.
 - **The user's to review**, by that or by `Merge: you`: don't merge until they say so, to
   you or to the lead. Then `topic.sh <branch> merge '<their words>'`, unless the lead has.
   Until then keep a `--next` wait on the lead.
-- **Only words that say to merge this one count**, such as "ship it", or a yes when you asked
-  whether to: not "looks good" about a picture, and not a broad rule. If they ask for more
-  after that word, it's used up: `review` again. The base merged in, or a fix that their word
-  came with, doesn't use it up. Of a stack, it counts for the pull requests that they meant.
+- **Only words that say to merge this one, or its kind, count**, such as "ship it", a yes when
+  you asked whether to, or their rule "merge docs changes yourself": not "looks good" about a
+  picture, and not a broad rule. If they ask for more after that word, it's used up: `review`
+  again. The base merged in, or a fix that their word came with, doesn't use it up. Of a
+  stack, it counts for the pull requests that they meant.
 - **With `Review: none` and `Merge: me`**, nobody but your final check looks at a change
   before it's merged. Tell the user that once.
 - **Never merge, or remove a worktree, while the user is talking with its

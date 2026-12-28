@@ -80,9 +80,9 @@ For coordinators and leads: whoever they said it to runs it. An apostrophe in th
 
 - **`review`**: quote what they said, or their rule that wants to be asked about this kind of topic. No words of
   theirs, no review: with `Merge: me` it refuses.
-- **`merge`**: quote what they said about this pull request, or a rule that lets you merge this kind of topic,
-  never a broad one such as "don't wait for me". With
-  `Merge: you`, `may-merge.sh` says `no` until that is there. It also says if there were commits since.
+- **`merge`**: quote what they said about merging this pull request, or their rule that says to merge its kind,
+  never a broad one such as "don't wait for me". With `Merge: you`, `may-merge.sh` says `no` until that is there.
+  It also says if there were commits since.
 - **`unreview`** takes off a review without words of theirs. If the words that are there don't ask for one, tell
   the user in a line, and ask.
 
