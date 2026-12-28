@@ -45,7 +45,9 @@ Settings for  website   all projects
   mouse, click an arrow, or a value below the table.
 - **`tab` goes between this project and all projects.** What you change is what the title says: blue is this project,
   purple is all of them. The right column says where each value is from.
-- **`u` takes the last change back**, and pressed again the one before, until you close the table.
+- **`enter` on a model lets you type one** that isn't in the list, also with an effort behind it: `opus xhigh`.
+- **`u` takes the last change back**, and pressed again the one before, until you close the table. What someone else has
+  changed since, such as the coordinator, stays.
 - **`default` is what Claude Code itself is set to**, and in brackets what that is now, if Claude Code says it.
 - **Tool** has nothing to choose yet: only Claude Code works so far.
 
@@ -76,6 +78,29 @@ table in a pane below the chat. `coh settings --once` prints it.
 Anything else, tell the coordinator once, and it holds from then on: "write pull requests in English" for all projects, "run
 `make setup` in new worktrees here" for one. It tells you what it wrote down. An instruction for one task, such as "skip
 the review here", counts for that task only. Rules for your whole team belong in the repo's `CLAUDE.md` instead.
+
+An idea or an open question isn't a rule: those go on the project's "Next up" list. To take a rule out again, say so.
+
+## What goes first
+
+When two things you said pull apart, the first of these counts:
+
+1. what you say now, for the task it's about;
+2. your settings;
+3. your rules, a project's own before those for all;
+4. the repo's `CLAUDE.md`, and then the coordinator's defaults.
+
+- **A rule about one kind of case is an exception.** If the coordinator merges and you said "ask me before anything with
+  payments is merged", it asks before those, and merges the rest.
+- **A broad rule changes no setting.** If you merge, "don't wait for my approval" lets it work on, but not merge.
+- **Showing you something isn't asking for your approval.** If the coordinator merges, it shows you a design or a text if you
+  or a rule want that, and goes on. It waits if you want to see it *before* something, such as "before it goes in", or
+  if you say that you want to review a topic yourself. What you said is kept with the topic's branch, in your words.
+- **If you merge, it merges nothing until you say so**, and keeps those words too. "Looks good" isn't that, "merge it" is.
+
+How much is reviewed, who merges and what kind of pull requests you want count from the next decision, also in a long
+chat: the coordinator sees the ones in force each time a lead finishes, and before each merge. Before a merge it reads
+your rules again too.
 
 ## Where it all is
 
@@ -167,7 +192,8 @@ also drops a project's `Worker model` that is the same as for all projects, and 
 
 The coordinator, the leads and the workers run in the same Claude Code permission mode:
 
-- `auto`: ordinary steps run without asking, and risky ones are checked or blocked.
+- `auto`: ordinary steps run without asking, and risky ones are checked or blocked. That can also be a merge,
+  where the coordinator merges, as Claude Code goes by what was said in the chat. The coordinator then tells you, and asks.
 - `manual`: a person approves each step.
 - `acceptEdits`: edits to files run, and commands ask.
 

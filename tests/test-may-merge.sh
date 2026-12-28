@@ -4,6 +4,8 @@
 source "$(dirname "$0")/lib.sh"
 
 may_merge="$root/skills/coh-watch/may-merge.sh"
+topic="$(dirname "$may_merge")/topic.sh"
+settings="$root/skills/coh-settings/settings.sh"
 # run_of <workflow> <status> <conclusion> <id>: a CI run.
 run_of() {
   jq -nc --arg w "$1" --arg s "$2" --arg c "$3" --argjson id "$4" \
@@ -12,7 +14,7 @@ run_of() {
 }
 # ready: a topic with nothing in the way. Its commit is in $head.
 ready() {
-  "$root/skills/coh-settings/settings.sh" set Merge me >/dev/null
+  "$settings" set Merge me >/dev/null
   worktree feat/x; commit "$path"; head=$(git rev-parse feat/x)
   pull open feat/x 7 "$head"; run_of checks completed success 1
 }
@@ -22,12 +24,71 @@ refused() { exits 1 "$may_merge" feat/x "$head"; has "no   $1"; lacks "yes "; }
 yes_when_nothing_is_in_the_way() {
   ready
   passes "$may_merge" feat/x "${head:0:8}"
-  equals "$out" "yes  pull request #7, with --match-head-commit $head"
+  equals "$(sed 1d <<<"$out")" "yes  pull request #7, with --match-head-commit $head"
 }
 
-no_while_the_user_reviews_it() { ready; git config branch.feat/x.coordReview you; refused "the user reviews it"; }
+it_begins_with_the_settings_in_force() { ready; passes "$may_merge" feat/x "$head"; equals "$(head -1 <<<"$out")" "$("$settings" line)"; }
 
-no_while_on_hold() { ready; git config branch.feat/x.coordHold true; refused "on hold"; }
+no_while_the_user_reviews_it_with_their_words() {
+  ready; "$topic" feat/x review "I want to read it first" >/dev/null; refused 'the user reviews it, as they said: "I want to read it first"'
+  "$topic" feat/x merge "go" >/dev/null; passes "$may_merge" feat/x "$head"; has "yes  pull request #7"
+}
+
+# As a coordinator from before topic.sh sets it, or one that sets it by hand.
+no_for_a_review_without_words_and_how_to_take_it_off() {
+  ready; git config branch.feat/x.coordReview you; refused "it's marked for the user's review, but not with the words"; has "topic.sh feat/x unreview"
+  "$settings" set Merge you >/dev/null; refused "the user reviews it: wait for their word"
+}
+
+no_while_on_hold() {
+  ready; git config branch.feat/x.coordHold true; refused "on hold: the user is talking with its lead"
+  "$topic" feat/x hold "until Friday" >/dev/null; refused "on hold: until Friday"
+}
+
+where_the_user_merges_it_needs_their_word() {
+  ready; "$settings" set Merge you >/dev/null
+  refused "the project's Merge setting is you, and nobody wrote down"
+  "$topic" feat/x merge "yes, merge it" >/dev/null
+  passes "$may_merge" feat/x "$head"; has 'if   they said to merge this one, not only that they like it: "yes, merge it"'; has "yes  pull request #7"
+}
+
+their_word_is_older_than_what_came_after_it() {
+  ready; local then=$head who
+  "$topic" feat/x review "I'll read it" >/dev/null; "$topic" feat/x merge "merge it" >/dev/null
+  commit "$path"; head=$(git rev-parse feat/x); rm "$FAKE/pulls"; pull open feat/x 7 "$head"
+  for who in me you; do
+    "$settings" set Merge "$who" >/dev/null
+    passes "$may_merge" feat/x "$head"; has "they said \"merge it\" at ${then:0:7}, and now it's at ${head:0:7}"
+  done
+}
+
+# elsewhere: the topic's branch is only on GitHub, as dependabot's or a colleague's. With $1, a fetch knows it too.
+elsewhere() {
+  git push -q origin feat/x; git worktree remove "$path"; git branch -q -D feat/x
+  [[ -n ${1:-} ]] || git update-ref -d refs/remotes/origin/feat/x
+}
+a_branch_that_is_only_on_github_can_be_merged() {
+  ready; elsewhere fetched; "$settings" set Merge you >/dev/null
+  for _ in fetched not; do
+    refused "the project's Merge setting is you"
+    passes "$topic" feat/x merge "merge it"
+    passes "$may_merge" feat/x "$head"; has 'not only that they like it: "merge it"'; has "if   it's no topic of yours"; has "yes  pull request #7"
+    git config --remove-section branch.feat/x; git update-ref -d refs/remotes/origin/feat/x
+  done
+}
+
+# git moves what the user said along with the new name, and the pull request keeps the old one.
+a_topic_renamed_here_is_pointed_out() {
+  ready; "$topic" feat/x review "I want to read it" >/dev/null; git push -q origin feat/x; git branch -m feat/x feat/y
+  passes "$may_merge" feat/x "$head"; has "if   it's no topic of yours that has another name here"; has "feat/y"
+  passes "$topic" feat/y; has "I want to read it"
+}
+a_topic_with_its_own_name_has_no_such_if() { ready; passes "$may_merge" feat/x "$head"; lacks "another name"; }
+
+it_prints_the_rules_as_one_can_be_an_exception() {
+  ready; "$settings" --shared add 'Ask me before payments are merged' >/dev/null
+  passes "$may_merge" feat/x "$head"; has "- Ask me before payments are merged"; has "yes  pull request #7"
+}
 
 no_when_commits_came_after_the_check() {
   ready; local checked=$head
@@ -46,16 +107,14 @@ no_unless_every_workflow_is_green() {
 no_when_github_cant_say() { ready; touch "$FAKE/gh-down"; refused "can't read the pull requests"; }
 
 leaves_to_the_coordinator_what_only_it_knows() {
-  ready; rm "$FAKE/runs"; "$root/skills/coh-settings/settings.sh" remove Merge >/dev/null
-  passes "$may_merge" feat/x "$head"
-  has "if   the user told you to merge this one"; has "if   the repo has no CI for this change"
+  ready; rm "$FAKE/runs"
+  passes "$may_merge" feat/x "$head"; has "if   the repo has no CI for this change"
 }
 
 a_shared_line_never_lets_the_coordinator_merge() {
-  ready; "$root/skills/coh-settings/settings.sh" remove Merge >/dev/null
+  ready; "$settings" remove Merge >/dev/null
   printf -- '- Merge: me\n' >"$HOME/.claude/co-herdr/settings.md"
-  passes "$may_merge" feat/x "$head"
-  has "if   the user told you to merge this one"
+  refused "the project's Merge setting is you"
 }
 
 wrong_calls_are_refused() {
@@ -64,7 +123,15 @@ wrong_calls_are_refused() {
 }
 
 check yes_when_nothing_is_in_the_way
-check no_while_the_user_reviews_it
+check it_begins_with_the_settings_in_force
+check no_while_the_user_reviews_it_with_their_words
+check no_for_a_review_without_words_and_how_to_take_it_off
+check where_the_user_merges_it_needs_their_word
+check their_word_is_older_than_what_came_after_it
+check a_branch_that_is_only_on_github_can_be_merged
+check a_topic_renamed_here_is_pointed_out
+check a_topic_with_its_own_name_has_no_such_if
+check it_prints_the_rules_as_one_can_be_an_exception
 check no_while_on_hold
 check no_when_commits_came_after_the_check
 check no_without_an_open_pull_request
