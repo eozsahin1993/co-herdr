@@ -12,6 +12,8 @@
 #
 # Prints "<agent> blocked", "<agent> settled" or, with --commit,
 # "<agent> done" and the new commits. Run it in the background and act when it returns.
+# For a coordinator, the settings in force are below that, as it decides next what to do with
+# the topic, and what it read at its start may be long ago, or have changed since.
 #
 # The agent is a lead or a lead's worker. wait-worker.sh is this script's old name,
 # which sessions from before the change still use.
@@ -37,6 +39,12 @@ cwd=$(jq -er '.result.agent.cwd' <<<"$found") || { echo "no live agent named $ag
 kind=$(jq -r '.result.agent.agent // empty' <<<"$found")
 start=$(git -C "$cwd" rev-parse HEAD 2>/dev/null || true)
 
+# in_force: not for a lead that waits for a worker in its own worktree.
+here=$(git rev-parse --show-toplevel 2>/dev/null || true)
+in_force() {
+  [[ -n $here && $(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) != "$here" ]] || return 0
+  "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-settings/settings.sh" line 2>/dev/null || true
+}
 busy() { herdr agent read "$agent" --source visible 2>/dev/null | shows_background_job "$kind"; }
 
 # herdr's own wait blocks until the agent's state changes, so nothing polls.
@@ -59,14 +67,14 @@ while :; do
     herdr agent wait "$agent" --until working --until blocked >/dev/null || { echo "$agent gone"; exit 1; }
     continue
   fi
-  if ! $commit; then echo "$agent settled"; exit 0; fi
+  if ! $commit; then echo "$agent settled"; in_force; exit 0; fi
   head=$(git -C "$cwd" rev-parse HEAD)
   if [[ $head != "$start" && -z $(git -C "$cwd" status --porcelain) ]]; then
     echo "$agent done"
     git -C "$cwd" log --oneline "$start..$head"
-    exit 0
+    in_force; exit 0
   fi
   # Its turn is over without one: it may have ended with a question, and this
   # wait is the only signal.
-  echo "$agent settled, without a new commit and a clean tree"; exit 0
+  echo "$agent settled, without a new commit and a clean tree"; in_force; exit 0
 done
