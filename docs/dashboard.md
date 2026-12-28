@@ -105,10 +105,15 @@ A color means the same here as in herdr's sidebar:
 
 The stages run from blue to pink: that's how far a topic is, not its status.
 
-All colors are those of your herdr theme, with what you set in `[theme.custom]`. Change it, in herdr's settings or in its
-config, and everything follows within seconds: the panes, [herdr's sidebar](#the-look-of-herdr-itself) and
-[your messages](settings.md#your-messages-in-color). That includes colors you leave to your terminal, by name or with the
-theme `terminal`, and a theme that switches between light and dark with it.
+All colors are those of your herdr theme, with what you set in `[theme.custom]`. How they follow a change:
+
+- **In herdr's settings**, pick another theme: the panes, [herdr's sidebar](#the-look-of-herdr-itself) and
+  [your messages](settings.md#your-messages-in-color) all have it within seconds. herdr then also turns off `auto_switch`,
+  its own switch between a light and a dark theme.
+- **In herdr's config file**, the panes and your messages follow within seconds too. herdr itself, so also its sidebar,
+  keeps the old colors until you run `herdr server reload-config`.
+- **When your terminal turns light or dark**, everything follows that has its colors from there: with `auto_switch`, the
+  theme `terminal`, or a color set by its name.
 
 What can't follow:
 

@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// None is what it hasn't said.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -22,8 +23,14 @@ pub struct Terminal {
 /// Have it no longer say when it turns light or dark.
 pub const QUIET: &str = "\x1b[?2031l";
 
+/// How long a slow terminal, as over a slow line, may take to answer all.
+const SLOW: Duration = Duration::from_secs(2);
+/// How the last answer begins: they come in the order of the questions.
+const LAST: &str = "]4;15;";
+
 /// Ask for all of it, and to be told when it turns light or dark.
-pub fn questions() -> String {
+pub fn questions(answers: &mut Answers) -> String {
+    answers.until = Some(Instant::now() + SLOW);
     let colors: String = (0..16).map(|n| format!("\x1b]4;{n};?\x1b\\")).collect();
     format!("\x1b[?2031h\x1b[?996n\x1b]10;?\x1b\\\x1b]11;?\x1b\\{colors}")
 }
@@ -129,9 +136,16 @@ fn rgb(text: &str) -> Option<Rgb> {
 pub struct Answers {
     /// The start of an answer whose end is still to come.
     rest: Vec<u8>,
+    /// Until when there may be more, if the last one hasn't come.
+    until: Option<Instant>,
 }
 
 impl Answers {
+    /// Whether it may still be answering: a shell that gets the terminal now would get that as typed.
+    pub fn due(&self) -> bool {
+        self.until.is_some_and(|until| Instant::now() < until)
+    }
+
     /// The answers in these bytes, among keys and clicks.
     fn read(&mut self, bytes: &[u8], terminal: &mut Terminal) {
         self.rest.extend(bytes);
@@ -148,6 +162,7 @@ impl Answers {
             };
             let Some(end) = end else { break };
             if let Ok(answer) = std::str::from_utf8(&body[..end]) {
+                self.until = self.until.filter(|_| !answer.starts_with(LAST));
                 terminal.take(answer);
             }
             at += 1 + end;
@@ -184,6 +199,19 @@ mod tests {
         assert_eq!(said(&one_by_one), all);
         assert_eq!(Terminal::from(&all.json()), all);
         assert_eq!(Terminal::from(&Value::Null), Terminal::default());
+    }
+
+    #[test]
+    fn it_may_still_answer_until_the_last_one_came() {
+        let (mut answers, mut terminal) = (Answers::default(), Terminal::default());
+        assert!(!answers.due());
+        assert!(questions(&mut answers).ends_with("\x1b]4;15;?\x1b\\") && answers.due());
+        answers.read(b"\x1b]4;14;rgb:1/1/1\x1b\\\x1b]4;15;rgb:1/1", &mut terminal);
+        assert!(answers.due());
+        answers.read(b"/1\x1b\\", &mut terminal);
+        assert!(!answers.due());
+        answers.until = Some(Instant::now());
+        assert!(!answers.due());
     }
 
     #[test]

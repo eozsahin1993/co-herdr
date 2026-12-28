@@ -312,7 +312,7 @@ fn draw(
     let (mut step, mut sent) = (0, None);
     if write(&format!("\x1b[?1049h\x1b[?25l{}", if clicks && hears { ON } else { "" })) {
         while !ENDED.load(Relaxed) {
-            if hears && terminal::asked() && !write(&terminal::questions()) {
+            if hears && terminal::asked() && !write(&terminal::questions(&mut answers)) {
                 break;
             }
             let Some((cols, rows)) = size() else { break };
@@ -366,6 +366,12 @@ fn draw(
             if !wait(bell, &mut input, most, read) && most == STEP {
                 step += 1;
             }
+        }
+        // Ended before a slow terminal said it all: the shell would get the rest as typed.
+        while input >= 0 && answers.due() {
+            wait(bell, &mut input, 50, |bytes| {
+                terminal::hear(&mut answers, bytes);
+            });
         }
     }
 }

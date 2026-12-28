@@ -533,6 +533,46 @@ a_pane_switches_with_the_terminal_and_asks_it_only_if_it_has_to() {
   equals "$(in_terminal report)" "not asked dark  told to stop"
 }
 
+# typed_after <screen> [silent]: what a shell gets as typed after Ctrl-C ended that pane while a slow terminal was still
+# saying its colors, or while one that never does was asked, and how it ended.
+typed_after() {
+  python3 -I - "$pane" "$1" "${2:-}" <<'PY'
+import fcntl, os, pty, re, select, signal, struct, sys, termios, time
+pid, tty = pty.fork()
+if not pid:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    os.execvp('bash', ['bash', '-c', 'trap : INT; "$1" "$2"; echo "ended $?"; IFS= read -rs -t 3 -n 1 typed; printf "typed: %q." "$typed"', '-', *sys.argv[1:3]])
+fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack('HHHH', 22, 113, 0, 0))
+out, answers, next_one, end = b'', None, 0, time.time() + 15
+while time.time() < end and b'typed: ' not in out:
+    if answers and time.time() > next_one:
+        os.write(tty, answers.pop(0))
+        next_one = time.time() + 0.05
+    if not select.select([tty], [], [], 0.01)[0]:
+        continue
+    try:
+        out += os.read(tty, 65536)
+    except OSError:
+        break
+    if answers is None and b'\x1b]4;15;?' in out:
+        answers = [b'\x1b]%d;rgb:10/10/10\x1b\\' % n for n in (10, 11)] + [b'\x1b]4;%d;rgb:10/10/10\x1b\\' % n for n in range(16)]
+        if sys.argv[3]:
+            answers = []
+        next_one = time.time() + 0.3   # the first one comes after Ctrl-C
+        os.write(tty, b'\x03')
+print(*re.findall(rb'ended \d+|typed: [^.]*', out), 'echoed' if b'rgb:' in out else '')
+PY
+}
+
+a_slow_terminals_answers_are_not_typed_into_the_shell() {
+  mkdir -p "$HOME/.config/herdr"; echo $'[theme]\nname = "terminal"' >"$HOME/.config/herdr/config.toml"
+  local which
+  for which in report usage; do
+    equals "$(typed_after "$which")" "b'ended 0' b\"typed: ''\" "
+  done
+  equals "$(typed_after report silent)" "b'ended 0' b\"typed: ''\" "
+}
+
 a_theme_that_only_herdr_knows_is_named() {
   topic w1 feat/x working
   mkdir -p "$HOME/.config/herdr"; echo $'[theme]\nname = "aurora"' >"$HOME/.config/herdr/config.toml"
@@ -557,6 +597,7 @@ check a_drag_the_wheel_keys_and_the_headings_do_nothing
 check the_mouse_is_given_back
 check the_usage_leaves_the_mouse_alone
 check a_pane_switches_with_the_terminal_and_asks_it_only_if_it_has_to
+check a_slow_terminals_answers_are_not_typed_into_the_shell
 check a_theme_that_only_herdr_knows_is_named
 check it_moves_unless_the_setting_is_off
 check an_open_pane_follows_the_setting
