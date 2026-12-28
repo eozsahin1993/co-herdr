@@ -23,9 +23,11 @@ pub enum Stage {
     Now,
     Later,
     Bad,
+    /// Cancelled before it began: it didn't pass, and didn't fail either.
+    Unrun,
     Unknown,
 }
-use Stage::{Bad, Finished, Later, Now, Unknown};
+use Stage::{Bad, Finished, Later, Now, Unknown, Unrun};
 
 impl Stage {
     pub fn dot(self) -> &'static str {
@@ -34,13 +36,14 @@ impl Stage {
             Now => "◉",
             Later => "○",
             Bad => "✗",
+            Unrun => "⊘",
             Unknown => "?",
         }
     }
 
     /// Whether the topic got there.
     fn reached(self) -> bool {
-        matches!(self, Finished | Now | Bad)
+        matches!(self, Finished | Now | Bad | Unrun)
     }
 
     fn of_ci(self) -> &'static str {
@@ -49,6 +52,7 @@ impl Stage {
             Now => "CI running",
             Later => "no CI yet",
             Bad => "CI failed",
+            Unrun => "CI didn't run",
             Unknown => "CI can't be read",
         }
     }
@@ -56,7 +60,8 @@ impl Stage {
 
 pub const STAGES: [&str; 5] = ["work", "PR", "CI", "review", "merged"];
 const PASSED: [&str; 3] = ["SUCCESS", "NEUTRAL", "SKIPPED"];
-const FAILED: [&str; 7] = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"];
+const FAILED: [&str; 6] = ["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"];
+const CANCELLED: &str = "CANCELLED";
 /// How an item on "Next up" starts that the user has to do after a merge.
 const AFTER: &str = "After merge:";
 const SPIN: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -82,6 +87,8 @@ struct Agent {
     title: String,
     /// How often its status changed.
     changes: Value,
+    /// Whether its pane has the label of the coh-review skill's reviewing.sh.
+    reviewing: bool,
 }
 
 impl Agent {
@@ -97,11 +104,16 @@ impl Agent {
             session: agent["agent_session"]["value"].as_str().unwrap_or("None").to_owned(),
             title: text("terminal_title_stripped").unwrap_or_default(),
             changes: agent["state_change_seq"].clone(),
+            reviewing: agent["tokens"]["stage"] == "reviewing",
         }
     }
 
     fn blocked(&self) -> bool {
         self.status.as_deref() == Some("blocked")
+    }
+
+    fn working(&self) -> bool {
+        self.status.as_deref() == Some("working")
     }
 
     /// A worker's name without its lead's in front, as start-worker.sh puts it there.
@@ -113,14 +125,19 @@ impl Agent {
 }
 
 pub struct Topic {
-    /// What stays the same as long as its status does.
+    /// What stays the same as long as its status does, and as long as its review does.
     key: String,
+    review_key: String,
     /// Its workspace.
     pub place: Option<String>,
     name: String,
     pub status: Option<String>,
     pub since: f64,
+    /// Since when it's being reviewed, by its lead's reviewer or by the coordinator.
+    reviewing: Option<f64>,
     workers: usize,
+    /// Whether a worker of its works.
+    helped: bool,
     branch: String,
     /// Whether its review is the user's.
     yours: bool,
@@ -140,16 +157,31 @@ impl Topic {
         self.status() == Some("blocked")
     }
 
-    /// The color and the word for its status.
-    fn look(&self, yours: bool, p: &Palette) -> (Rgb, String) {
-        let (color, word) = match self.status() {
-            _ if yours => (p.yellow, "your review"),
-            Some("working") => (p.blue, "working"),
-            Some("blocked") => (p.red, "needs you"),
-            Some("done") => (p.green, "done"),
-            Some("idle") => (p.yellow, "idle"),
-            None => (p.dim, "no agent"),
-            Some(other) => (p.dim, other),
+    /// Since when it's at what its row says.
+    fn at(&self) -> f64 {
+        self.reviewing.filter(|_| !self.blocked()).unwrap_or(self.since)
+    }
+
+    /// Whether agents are at it, so that its row moves: the lead, a reviewer, or a worker that fixes CI.
+    fn busy(&self, far: &Far) -> bool {
+        let fixing = self.helped && far.ci() == Bad;
+        !self.blocked() && (self.status() == Some("working") || self.reviewing.is_some() || fixing)
+    }
+
+    /// The color and the word for its status: herdr's of its lead, or what says more than that.
+    fn look(&self, far: &Far, p: &Palette) -> (Rgb, String) {
+        let (color, word) = match (self.status(), far.ci()) {
+            (Some("blocked"), _) => (p.red, "needs you"),
+            _ if self.reviewing.is_some() => (p.yellow, "reviewing"),
+            (_, Bad) if self.busy(far) => (p.yellow, "fixing CI"),
+            (Some("working"), _) => (p.blue, "working"),
+            (_, Now) => (p.yellow, Now.of_ci()),
+            (_, Bad) => (p.red, Bad.of_ci()),
+            _ if far.yours => (p.yellow, "your review"),
+            (Some("done"), _) => (p.green, "done"),
+            (Some("idle"), _) => (p.yellow, "idle"),
+            (None, _) => (p.dim, "no agent"),
+            (Some(other), _) => (p.dim, other),
         };
         (color, clean(word))
     }
@@ -169,28 +201,24 @@ struct Pull {
     /// Its last commit, only asked for if its checks can't be read.
     head: String,
     checks: Stage,
+    /// The workflow runs that were cancelled, if nothing else went wrong. Only their jobs tell whether
+    /// they ever ran: see ask_cancelled().
+    cancelled: Vec<String>,
 }
 
 impl Pull {
     fn new(pull: &Value) -> Self {
         let text = |name: &str| pull[name].as_str().unwrap_or_default().to_owned();
-        let checks = match pull.get("statusCheckRollup") {
-            None => Unknown,
+        let (checks, cancelled) = match pull.get("statusCheckRollup") {
+            None => (Unknown, vec![]),
             Some(Value::Array(checks)) if !checks.is_empty() => {
                 let end = |check: &Value| {
                     let set = |name: &str| check[name].as_str().filter(|end| !end.is_empty());
                     set("conclusion").or_else(|| set("state")).unwrap_or_default().to_uppercase()
                 };
-                let ends: Vec<String> = checks.iter().map(end).collect();
-                if ends.iter().any(|end| FAILED.contains(&end.as_str())) {
-                    Bad
-                } else if ends.iter().all(|end| PASSED.contains(&end.as_str())) {
-                    Finished
-                } else {
-                    Now
-                }
+                of_ends(&checks.iter().map(|check| (end(check), run_of(check))).collect::<Vec<_>>())
             }
-            Some(_) => Later,
+            Some(_) => (Later, vec![]),
         };
         let number = pull["number"].as_i64().unwrap_or_default();
         Pull {
@@ -203,7 +231,13 @@ impl Pull {
             merged_at: text("mergedAt"),
             head: text("headRefOid"),
             checks,
+            cancelled,
         }
+    }
+
+    /// Whether its branch has one of these worktrees.
+    fn is_here(&self, trees: &str) -> bool {
+        !self.fork && trees.lines().any(|line| line.strip_prefix("branch refs/heads/") == Some(&self.branch))
     }
 
     fn list(found: &Value) -> Vec<Pull> {
@@ -214,18 +248,75 @@ impl Pull {
 /// How many workflow runs are asked for at once: one page of GitHub's.
 const RUNS: usize = 100;
 
-/// The CI of a commit, from all its workflow runs.
-fn of_runs(runs: &[&Value]) -> Stage {
-    let passed = |run: &&Value| PASSED.contains(&run["conclusion"].as_str().unwrap_or_default().to_uppercase().as_str());
-    if runs.is_empty() {
-        Later
-    } else if runs.iter().any(|run| run["status"] != "completed") {
-        Now
-    } else if runs.iter().all(passed) {
-        Finished
+/// The CI that these ends of checks or runs make, each with its workflow run if known. And the runs that
+/// were cancelled, if nothing else went wrong: that is Bad until ask_cancelled() knows better.
+fn of_ends(ends: &[(String, Option<String>)]) -> (Stage, Vec<String>) {
+    let within = |some: &[&str], end: &str| some.contains(&end);
+    if ends.iter().any(|(end, _)| within(&FAILED, end)) {
+        (Bad, vec![])
+    } else if ends.iter().all(|(end, _)| within(&PASSED, end)) {
+        (Finished, vec![])
+    } else if ends.iter().all(|(end, _)| within(&PASSED, end) || end == CANCELLED) {
+        let mut runs: Vec<String> = ends
+            .iter()
+            .filter(|(end, _)| end == CANCELLED)
+            .map(|(_, run)| run.clone())
+            .collect::<Option<_>>()
+            .unwrap_or_default();
+        runs.sort();
+        runs.dedup(); // each job of a run is a check
+        (Bad, runs)
     } else {
-        Bad
+        (Now, vec![])
     }
+}
+
+/// The workflow run that a check is a job of, from its page: .../actions/runs/<run>/job/<job>.
+fn run_of(check: &Value) -> Option<String> {
+    let (_, rest) = check["detailsUrl"].as_str()?.split_once("/actions/runs/")?;
+    let run = rest.split('/').next()?;
+    (!run.is_empty() && run.bytes().all(|b| b.is_ascii_digit())).then(|| run.to_owned())
+}
+
+/// The CI of a commit, from all its workflow runs.
+fn of_runs(runs: &[&Value]) -> (Stage, Vec<String>) {
+    if runs.is_empty() {
+        (Later, vec![])
+    } else if runs.iter().any(|run| run["status"] != "completed") {
+        (Now, vec![])
+    } else {
+        let end = |run: &&Value| {
+            (run["conclusion"].as_str().unwrap_or_default().to_uppercase(), run["databaseId"].as_i64().map(|id| id.to_string()))
+        };
+        of_ends(&runs.iter().map(end).collect::<Vec<_>>())
+    }
+}
+
+/// Whether a cancelled run was cancelled before a runner took it: then the jobs that didn't pass have no
+/// steps. GitHub also cancels what runs too long, and that has some.
+fn never_ran(run: &str) -> bool {
+    let fine = |job: &Value| {
+        let end = job["conclusion"].as_str().unwrap_or_default().to_uppercase();
+        PASSED.contains(&end.as_str()) || end == CANCELLED && job["steps"].as_array().is_none_or(Vec::is_empty)
+    };
+    let jobs = run_json("gh", &["run", "view", run, "--json", "jobs"]);
+    jobs.is_some_and(|jobs| jobs["jobs"].as_array().is_some_and(|jobs| jobs.iter().all(fine)))
+}
+
+/// Tell the pull requests whose runs were cancelled before they began from failed ones. It's a call for
+/// each such run, so only for those with a worktree here.
+fn ask_cancelled(pulls: &mut [Pull]) {
+    let mut trees = None;
+    for pull in pulls.iter_mut().filter(|pull| !pull.cancelled.is_empty()) {
+        if pull.is_here(trees.get_or_insert_with(worktrees)) && pull.cancelled.iter().all(|run| never_ran(run)) {
+            pull.checks = Unrun;
+        }
+    }
+}
+
+/// The repo's worktrees, as git lists them.
+fn worktrees() -> String {
+    run("git", &["worktree", "list", "--porcelain"]).unwrap_or_default()
 }
 
 /// CI from the workflow runs, for a token that can't read checks. It's one call for all pull requests.
@@ -234,7 +325,7 @@ fn of_runs(runs: &[&Value]) -> Stage {
 fn read_runs(pulls: &mut [Pull]) {
     let list = |more: &[&str]| {
         let limit = RUNS.to_string();
-        let args = ["run", "list", "--limit", &limit, "--json", "headSha,status,conclusion,createdAt"];
+        let args = ["run", "list", "--limit", &limit, "--json", "databaseId,headSha,status,conclusion,createdAt"];
         match run_json("gh", &[&args, more].concat())? {
             Value::Array(runs) => Some(runs),
             _ => None,
@@ -246,18 +337,18 @@ fn read_runs(pulls: &mut [Pull]) {
     let Some(runs) = list(&[]) else { return };
     let cut = runs.len() >= RUNS;
     let back_to = runs.last().and_then(|run| parse(run["createdAt"].as_str()?));
-    let trees = if cut { run("git", &["worktree", "list", "--porcelain"]).unwrap_or_default() } else { String::new() };
+    let trees = if cut { worktrees() } else { String::new() };
     for pull in pulls {
         let its: Vec<&Value> = runs.iter().filter(|run| run["headSha"] == pull.head.as_str()).collect();
         let ci = of_runs(&its);
-        if !cut || ci == Now {
-            pull.checks = ci;
-        } else if !pull.fork && trees.lines().any(|line| line.strip_prefix("branch refs/heads/") == Some(&pull.branch)) {
+        if !cut || ci.0 == Now {
+            (pull.checks, pull.cancelled) = ci;
+        } else if pull.is_here(&trees) {
             let made = run("git", &["show", "-s", "--format=%ct", &pull.head]).and_then(|at| at.trim().parse::<f64>().ok());
             if made.zip(back_to).is_some_and(|(made, back_to)| made > back_to) {
-                pull.checks = ci;
+                (pull.checks, pull.cancelled) = ci;
             } else if let Some(its) = list(&["--commit", &pull.head]) {
-                pull.checks = of_runs(&its.iter().collect::<Vec<_>>());
+                (pull.checks, pull.cancelled) = of_runs(&its.iter().collect::<Vec<_>>());
             }
         }
     }
@@ -270,6 +361,12 @@ pub struct Far {
     page: Option<Target>,
     pub stages: Vec<Stage>,
     pub yours: bool,
+}
+
+impl Far {
+    fn ci(&self) -> Stage {
+        self.stages.get(2).copied().unwrap_or(Later)
+    }
 }
 
 /// All that is known now. The threads fill it, and the pane is drawn from it.
@@ -309,8 +406,10 @@ impl Facts {
             _ if pull.checks == Finished => Now,
             _ => Later,
         };
+        // Not while CI or a reviewer is at it, nor before CI is right: then it's not the user's turn yet.
         let yours = topic.yours
-            && pull.checks != Bad
+            && matches!(pull.checks, Finished | Later | Unknown)
+            && topic.reviewing.is_none()
             && matches!(review, Now | Later)
             && !matches!(topic.status(), Some("working" | "blocked"));
         Far {
@@ -321,12 +420,14 @@ impl Facts {
         }
     }
 
-    /// What waits on the user first: a blocked topic, then one for their review. Then the working ones.
+    /// What waits on the user first: a blocked topic, then one for their review. Then those that go on by
+    /// themselves, as agents or CI are at it.
     fn order(&self, topic: &Topic) -> u8 {
+        let far = self.far(topic);
         match topic.status() {
             Some("blocked") => 0,
-            _ if self.far(topic).yours => 1,
-            Some("working") => 2,
+            _ if far.yours => 1,
+            _ if topic.busy(&far) || far.ci() == Now => 2,
             _ => 3,
         }
     }
@@ -384,6 +485,13 @@ struct Looks {
     settings: Settings,
 }
 
+impl Looks {
+    /// When that was first seen: now, if it's new.
+    fn since(&self, key: &str) -> f64 {
+        self.seen.get(key).copied().filter(|&since| since != 0.0).unwrap_or_else(now)
+    }
+}
+
 impl Report {
     pub fn new(project: &str, common: Option<String>, shown: Arc<Shown>) -> Self {
         let project = clean(project);
@@ -411,6 +519,10 @@ impl Report {
             let mut pulls = Pull::list(&open(&format!("{fields},headRefOid"))?);
             read_runs(&mut pulls);
             Some(pulls)
+        });
+        let pulls = pulls.map(|mut pulls| {
+            ask_cancelled(&mut pulls);
+            pulls
         });
         // gh lists by creation. The last updated ones hold those merged last, whenever they were opened.
         let merged = run_json(
@@ -465,7 +577,8 @@ impl Report {
                 .collect()
         };
         // herdr reports no times, so keep when each status was first seen, also over a restart.
-        let seen: BTreeMap<String, f64> = topics.iter().map(|topic| (topic.key.clone(), topic.since)).collect();
+        let mut seen: BTreeMap<String, f64> = topics.iter().map(|topic| (topic.key.clone(), topic.since)).collect();
+        seen.extend(topics.iter().filter_map(|topic| Some((topic.review_key.clone(), topic.reviewing?))));
         if seen != looks.seen {
             looks.seen = seen;
             if looks.keep {
@@ -490,24 +603,27 @@ impl Report {
     /// A topic as one item of the list: what its row in the pane says, in words.
     fn item(&self, facts: &Facts, topic: &Topic, p: &Palette) -> String {
         let far = facts.far(topic);
-        let (age, mut parts) = (now() - topic.since, vec![topic.look(far.yours, p).1]);
+        let word = topic.look(&far, p).1;
+        let (age, mut parts) = (now() - topic.at(), vec![word.clone()]);
         if age >= 60.0 {
             parts[0] += &format!(" for {}", span(age)); // a new one has no time yet
         }
         if let Some(pull) = far.pull {
             let state = match far.stages[..] {
-                [.., Finished] => "merged".to_owned(),
+                [.., Finished] => " merged".to_owned(),
                 [_, _, checks, review, _] => {
+                    // Not twice, if the status says it already.
+                    let ci = Some(checks.of_ci()).filter(|ci| *ci != word).map_or(String::new(), |ci| format!(" {ci}"));
                     let review = match review {
                         Finished => ", approved",
                         Bad => ", changes requested",
                         _ => "",
                     };
-                    format!("{}{review}", checks.of_ci())
+                    ci + review
                 }
                 _ => String::new(),
             };
-            parts.push(format!("#{pull} {state}"));
+            parts.push(format!("#{pull}{state}"));
         } else if facts.repo {
             parts.push(if facts.github_read { "no pull request yet" } else { "pull request unknown" }.to_owned());
         }
@@ -571,13 +687,17 @@ fn card(
     };
     let at = or_none(place.as_deref().or(pane.as_deref()));
     let key = format!("{at} {name} {} {changes}", or_none(status.as_deref()));
+    let review_key = format!("{at} {name} reviewing");
     Topic {
-        since: looks.seen.get(&key).copied().filter(|&since| since != 0.0).unwrap_or_else(now),
+        since: looks.since(&key),
+        reviewing: agent.filter(|agent| agent.reviewing).map(|_| looks.since(&review_key)),
+        helped: workers.iter().any(|worker| worker.working()),
         stuck: workers.iter().any(|worker| worker.blocked()),
         workers: workers.len(),
         worker_panes: workers.iter().filter_map(|worker| worker.pane.clone()).collect(),
         doing: clean(&doing),
         key,
+        review_key,
         place,
         name,
         status,
@@ -689,7 +809,7 @@ impl Screen for Report {
         let tell = count + topics.iter().filter(|topic| !topic.doing.is_empty()).count() as i64 <= space;
         for topic in show {
             let far = facts.far(topic);
-            let color = topic.look(far.yours, p).0;
+            let color = topic.look(&far, p).0;
             out.push(row(topic, &far, name_width, gap, p, beat));
             if tell && !topic.doing.is_empty() {
                 let mut doing = fit(&topic.doing, (cols - 5).max(1)).0.to_owned();
@@ -741,8 +861,9 @@ fn goes(topic: &Topic, far: &Far) -> Option<Target> {
 
 /// Mark, name, label, stages, time, pull request and workers, on one line.
 fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette, beat: Option<Beat>) -> Line {
-    let (color, word) = topic.look(far.yours, p);
-    let (busy, mut mark) = (topic.status() == Some("working"), mark(topic.status()));
+    let (color, word) = topic.look(far, p);
+    let busy = topic.busy(far);
+    let mut mark = mark(if busy { Some("working") } else { topic.status() });
     // Only what works moves. What needs the user stands out by its red alone.
     if let Some(beat) = beat.filter(|_| busy) {
         mark = SPIN[(beat.step % 10) as usize];
@@ -757,7 +878,7 @@ fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette, beat:
         plain(" "),
     ];
     row.extend(dots(&far.stages, busy, gap, p, beat));
-    row.push(s(format!("  {}", span(now() - topic.since)), p.dim));
+    row.push(s(format!("  {}", span(now() - topic.at())), p.dim));
     if let Some(pull) = far.pull {
         row.push(s("  ", p.dim));
         let number = s(format!("#{pull}"), p.dim).link(far.page.clone());
@@ -833,11 +954,14 @@ mod tests {
     fn open(name: &str, pane: Option<&str>, doing: &str) -> Topic {
         Topic {
             key: String::new(),
+            review_key: String::new(),
             place: None,
             name: name.to_owned(),
             status: pane.map(|_| "working".to_owned()),
             since: now(),
+            reviewing: None,
             workers: 1,
+            helped: false,
             branch: name.to_owned(),
             yours: false,
             doing: doing.to_owned(),
@@ -932,9 +1056,15 @@ mod tests {
 
     #[test]
     fn only_what_works_moves_and_has_no_link_for_herdr() {
-        for (status, moves) in [("working", true), ("blocked", false), ("idle", false)] {
+        for (status, reviewing, moves) in [
+            ("working", false, true),
+            ("blocked", false, false),
+            ("idle", false, false),
+            ("done", true, true),
+            ("blocked", true, false),
+        ] {
             let mut topic = open("a", Some("p1"), "its title");
-            topic.status = Some(status.to_owned());
+            (topic.status, topic.reviewing) = (Some(status.to_owned()), reviewing.then(now));
             let report = report(vec![topic]);
             let at = |step| report.frame(113, 30, &OWN, Some(Beat { step, runs: true }));
             // The count of those that need the user, in the title, stands still too.
@@ -945,6 +1075,31 @@ mod tests {
             assert_eq!(linked(&at(0), 7), !moves, "{status}");
             assert!(linked(&at(0), 4), "the merged ones stand still");
             assert!(linked(&report.frame(113, 30, &OWN, None), 7), "{status}, without animations");
+        }
+    }
+
+    #[test]
+    fn agents_at_it_are_yellow_and_only_a_failed_check_is_red() {
+        for (status, reviewing, ci, color, says) in [
+            ("done", true, "SUCCESS", OWN.yellow, "reviewing"),
+            ("working", false, "FAILURE", OWN.yellow, "fixing CI"),
+            ("done", false, "", OWN.yellow, "CI running"),
+            ("done", false, "FAILURE", OWN.red, "CI failed"),
+            ("done", false, "CANCELLED", OWN.green, "done"),
+        ] {
+            let mut topic = open("a", Some("p1"), "");
+            (topic.status, topic.reviewing) = (Some(status.to_owned()), reviewing.then(now));
+            let mut pull = pull(7, "a");
+            pull["statusCheckRollup"] = json!([{"conclusion": ci}]);
+            let report = report(vec![topic]);
+            let mut facts = report.facts();
+            facts.pulls = Pull::list(&json!([pull]));
+            if ci == "CANCELLED" {
+                facts.pulls[0].checks = Unrun; // as ask_cancelled() finds it
+            }
+            let topic = &facts.topics[0];
+            assert!(topic.look(&facts.far(topic), &OWN) == (color, says.to_owned()), "{says}");
+            assert!(need_you(&facts.content().0).is_none());
         }
     }
 

@@ -91,6 +91,56 @@ without_the_checks_ci_is_what_the_workflow_runs_say() {
   lacks "can't read GitHub"
 }
 
+# cancelled <run> <steps of a job>...: that run was cancelled, and its jobs got that far.
+cancelled() {
+  local run=$1; shift
+  printf '%s\n' "$@" | jq -sc 'map({conclusion: "cancelled", steps: [range(.) | {name: "a step"}]})' >"$FAKE/jobs-$run"
+}
+# check_of <run> <conclusion>: a job of that run, as a check.
+check_of() { jq -nc --arg run "$1" --arg end "$2" '{conclusion: $end, detailsUrl: "https://github.com/example/app/actions/runs/\($run)/job/7"}'; }
+# checked <branch> <number> <check>...: a topic whose pull request has those.
+checked() {
+  topic "w$2" "feat/$1" idle
+  github open "feat/$1" "$2" "$1" "{\"statusCheckRollup\": [$(IFS=,; echo "${*:3}")]}"
+}
+
+a_run_cancelled_before_it_began_did_not_fail_and_did_not_pass() {
+  merge_is you
+  cancelled 81 0 0; cancelled 82 0 3
+  checked a 1 "$(check_of 81 CANCELLED)" "$(check_of 81 CANCELLED)" "$(check_of 80 SUCCESS)"
+  checked b 2 "$(check_of 82 CANCELLED)"                            # it ran for three steps
+  checked c 3 "$(check_of 81 CANCELLED)" "$(check_of 80 FAILURE)"
+  checked d 4 "$(check_of 81 CANCELLED)" "$(check_of 80 "")"
+  checked e 5 "$(check_of 89 CANCELLED)"                            # gh can't read its jobs
+  checked f 6 '{"conclusion": "CANCELLED", "detailsUrl": "https://example.com/7"}'
+  github open feat/elsewhere 7 elsewhere "{\"statusCheckRollup\": [$(check_of 99 CANCELLED)]}"
+  report 80 22
+  [[ $(row feat-a) == *"idle         ●━●━⊘─○─○  0m  #1" ]] || fail "$out"
+  [[ $(row feat-b) == *"CI failed    ●━●━✗─○─○  0m  #2" ]] || fail "$out"
+  [[ $(row feat-c) == *"CI failed    ●━●━✗─○─○  0m  #3" ]] || fail "$out"
+  [[ $(row feat-d) == *"CI running   ●━●━◉─○─○  0m  #4" ]] || fail "$out"
+  [[ $(row feat-e) == *"CI failed    ●━●━✗─○─○  0m  #5" ]] || fail "$out"
+  [[ $(row feat-f) == *"CI failed    ●━●━✗─○─○  0m  #6" ]] || fail "$out"
+  # A call for each run, and none for a pull request without a worktree here.
+  equals "$(grep "^gh run view" "$FAKE/calls" | sort)" $'gh run view 81 --json jobs\ngh run view 82 --json jobs\ngh run view 89 --json jobs'
+  passes "$pane" report --chat
+  has "- **feat-a**: idle · #1 CI didn't run"
+  has "- **feat-b**: CI failed · #2"$'\n'
+}
+
+a_cancelled_workflow_run_is_told_apart_without_the_checks_too() {
+  unreadable a 1; unreadable b 2; unreadable c 3
+  runs sha-a completed cancelled completed success; runs sha-b completed cancelled; runs sha-c completed cancelled in_progress ""
+  jq -c '[.[] | if .headSha == "sha-a" then .databaseId = 81 elif .headSha == "sha-b" then .databaseId = 82 else .databaseId = 83 end]' "$FAKE/runs" >"$T/ids"
+  mv "$T/ids" "$FAKE/runs"
+  cancelled 81 0; cancelled 82 1
+  report 80 22
+  [[ $(row feat-a) == *"●━●━⊘─○─○  0m  #1" ]] || fail "$out"
+  [[ $(row feat-b) == *"●━●━✗─○─○  0m  #2" ]] || fail "$out"
+  [[ $(row feat-c) == *"●━●━◉─○─○  0m  #3" ]] || fail "$out"
+  not_called "gh run view 83"
+}
+
 without_the_runs_either_ci_is_unknown() {
   unreadable a 1; touch "$FAKE/no-runs"
   report 80 22
@@ -222,14 +272,76 @@ the_users_own_review_has_a_label() {
   for branch in a c d e f g h; do git config "branch.feat/$branch.coordReview" you; done
   github open feat/a 1 a "$(checks SUCCESS)"
   github open feat/b 2 b "$(checks SUCCESS)"   # not marked as the user's
-  github open feat/c 3 c "$(checks "")"        # checks still running
+  github open feat/c 3 c "$(checks "")"        # not its turn yet: checks still run
   github open feat/d 4 d "$(checks FAILURE)"
   github open feat/e 5 e "$(checks SUCCESS)"
   github open feat/f 6 f "$(checks SUCCESS)"
   github open feat/g 7 g "$(checks SUCCESS | jq -c '.reviewDecision = "APPROVED"')"
   report 113 40                                # feat/h has no pull request
-  [[ $(row feat-a) == *" your review  ●"* && $(row feat-c) == *" your review  ●"* ]] || fail "$out"
-  equals "$(grep -c "your review" <<<"$out")" 2
+  [[ $(row feat-a) == *" your review  ●"* && $(row feat-c) == *" CI running   ●"* ]] || fail "$out"
+  equals "$(grep -c "your review" <<<"$out")" 1
+}
+
+# labelled <workspace>: its lead's pane has the label of reviewing.sh.
+labelled() {
+  jq -c --arg id "$1:p1" 'if .pane_id == $id then .tokens = {working: "working", stage: "reviewing"} else . end' "$FAKE/agents" >"$T/agents"
+  mv "$T/agents" "$FAKE/agents"
+}
+
+a_row_says_more_exactly_what_goes_on() {
+  merge_is you
+  topic w1 feat/a working;  github open feat/a 1 a "$(checks "")"
+  topic w2 feat/b working;  github open feat/b 2 b "$(checks FAILURE)"
+  topic w3 feat/c "done";   github open feat/c 3 c "$(checks "")"
+  topic w4 feat/d idle;     github open feat/d 4 d "$(checks FAILURE)"
+  topic w5 feat/e "done";   github open feat/e 5 e "$(checks SUCCESS)"
+  topic w6 feat/f "done";   github open feat/f 6 f "$(checks FAILURE)"; in_tab w6 2 feat-f-tests working
+  topic w7 feat/g working;  labelled w7
+  topic w8 feat/h "done";   github open feat/h 8 h "$(checks SUCCESS)"; labelled w8
+  topic w9 feat/i working;  github open feat/i 9 i "$(checks FAILURE)"; labelled w9
+  topic wA feat/j blocked;  labelled wA
+  report 80 30
+  [[ $(row feat-a) == "▌ ▸ feat-a        working      "* ]] || fail "$out"
+  [[ $(row feat-b) == "▌ ▸ feat-b        fixing CI    ●━●━✗━○─○"* ]] || fail "$out"
+  [[ $(row feat-c) == "▌ ✓ feat-c        CI running   ●━●━◉─○─○"* ]] || fail "$out"
+  [[ $(row feat-d) == "▌ · feat-d        CI failed    ●━●━✗─○─○"* ]] || fail "$out"
+  [[ $(row feat-e) == "▌ ✓ feat-e        your review  ●━●━●━◉─○"* ]] || fail "$out"
+  [[ $(row feat-f) == "▌ ▸ feat-f        fixing CI    ●━●━✗━○─○  0m  #6  +1" ]] || fail "a worker is at it" "$out"
+  [[ $(row feat-g) == "▌ ▸ feat-g        reviewing    ◉━○─○─○─○"* ]] || fail "$out"
+  [[ $(row feat-h) == "▌ ▸ feat-h        reviewing    ●━●━●━◉━○"* ]] || fail "$out"
+  [[ $(row feat-i) == "▌ ▸ feat-i        reviewing    ●━●━✗━○─○"* ]] || fail "$out"
+  [[ $(row feat-j) == "▌ ! feat-j        needs you    "* ]] || fail "$out"
+  # What the user has to do, what goes on by itself, and the rest. What failed isn't the user's.
+  has "1 needs you"
+  in_order feat-j feat-e feat-a feat-b feat-c feat-f feat-g feat-h feat-i feat-d
+  passes "$pane" report --chat
+  in_order "1 needs you" "- **feat-j**: needs you" "- **feat-e**: your review · #5 CI passed" "- **feat-a**: working · #1 CI running" \
+    "- **feat-b**: fixing CI · #2 CI failed" "- **feat-c**: CI running · #3"$'\n' "- **feat-f**: fixing CI · #6 CI failed · +1 worker" "- **feat-g**: reviewing · no pull request yet" \
+    "- **feat-h**: reviewing · #8 CI passed" "- **feat-i**: reviewing · #9 CI failed" "- **feat-d**: CI failed · #4"
+}
+
+without_a_lead_ci_is_still_told() {
+  merge_is me
+  local n=0 end
+  for end in "" FAILURE SUCCESS; do
+    n=$((n + 1)); worktree "feat/t$n"; workspace "w$n" "$path" "feat-t$n"
+    github open "feat/t$n" "$n" t "$(checks "$end")"
+  done
+  report 80 22
+  [[ $(row feat-t1) == *" CI running  "* && $(row feat-t2) == *" CI failed  "* && $(row feat-t3) == *" no agent  "* ]] || fail "$out"
+}
+
+a_review_has_a_time_of_its_own() {
+  topic w1 feat/x working; labelled w1
+  local file="$HOME/.claude/co-herdr/state/app.report.json"
+  passes live report "$file"
+  jq 'map_values(. - 600) | ."w1 feat-x working 1" -= 3900' "$file" >"$T/earlier"; cp "$T/earlier" "$file"
+  report 113 22
+  [[ $(row feat-x) == *"reviewing "*"  10m" ]] || fail "$out"
+  # The label is gone, as it is when its time runs out: the row goes on as before.
+  jq -c 'del(.tokens)' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"
+  report 113 22
+  [[ $(row feat-x) == *"working "*"  1h 15m" ]] || fail "$out"
 }
 
 with_merge_you_every_open_pull_request_is_the_users() {
@@ -498,6 +610,8 @@ check printing_it_once_stands_still
 check each_topic_is_one_row_under_the_stage_names
 check ci_and_review_show_as_they_are
 check without_the_checks_ci_is_what_the_workflow_runs_say
+check a_run_cancelled_before_it_began_did_not_fail_and_did_not_pass
+check a_cancelled_workflow_run_is_told_apart_without_the_checks_too
 check without_the_runs_either_ci_is_unknown
 check runs_that_do_not_fit_in_one_list_are_asked_for_by_commit
 check a_token_that_reads_checks_does_not_ask_for_runs
@@ -510,6 +624,9 @@ check the_merged_list_goes_by_merge_time
 check the_last_ten_merged_show_as_far_as_there_is_room
 check reviews_for_the_user_come_after_blocked_and_before_working
 check the_users_own_review_has_a_label
+check a_row_says_more_exactly_what_goes_on
+check without_a_lead_ci_is_still_told
+check a_review_has_a_time_of_its_own
 check with_merge_you_every_open_pull_request_is_the_users
 check a_long_name_is_cut_and_the_rest_stays
 check what_each_is_doing_goes_under_it

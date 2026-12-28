@@ -32,8 +32,8 @@ merged
   ✓ #41  fix: keep the session after a restart
 ```
 
-One row per topic: its status, how far it is, the time in that status since the report first saw it, its pull request,
-and `+2` for two workers. Under it, if there's room, is the title Claude gave the session, or what it asks you. It can
+One row per topic: [its status](#what-a-row-says), how far it is, for how long its lead has been at that since the report
+first saw it, its pull request, and `+2` for two workers. Under it, if there's room, is the title Claude gave the session, or what it asks you. It can
 only show the question if herdr's hook for Claude Code is there: `herdr integration install claude`. A worker that waits
 for an answer shows on its lead's row.
 
@@ -63,6 +63,30 @@ It asks herdr every 5 seconds and GitHub every 2 minutes, also while its tab is 
 
 If your GitHub token can't read a pull request's checks, CI is what the workflow runs of its last commit say: running
 while any of them runs, and failed if any failed. If it can't read those either, CI is a `?` on yellow.
+
+### What a row says
+
+The first of these that is true:
+
+| | |
+|---|---|
+| `needs you` | the lead asks you something, or a worker of its does |
+| `reviewing` | a fresh reviewer looks at the lead's change, or the coordinator does its final check |
+| `fixing CI` | CI failed on the last commit, and the lead is at work, or a worker of its |
+| `working` | the lead is at work on anything else |
+| `CI running` | the lead's turn is over, and CI still runs |
+| `CI failed` | CI failed, and nobody works on it |
+| `your review` | the pull request waits on your own review |
+| `done`, `idle` | the lead's turn is over |
+| `no agent` | the lead is gone |
+
+herdr can't tell a review from other work. So the lead and the coordinator say when one starts and ends, with
+`reviewing.sh` of the coh-review skill, which puts the label `stage` on the lead's pane in herdr. If the end never comes, as
+after a crash, herdr drops the label after half an hour, and the row says what it otherwise would.
+
+CI that was cancelled before it began, for example as no runner ever came, didn't fail and didn't pass either: its stage is
+a `⊘`, and `coh report --chat` says `CI didn't run`. Start it again with `gh run rerun <run id>`. A run that was cancelled
+half-way counts as failed, as GitHub also cancels what takes too long.
 
 ## The usage
 
