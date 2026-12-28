@@ -410,10 +410,12 @@ set_line() {
   if (( lines > 0 )); then
     KEY=$2 LINE="- $2: $3" rewrite "$1" '
       { line[NR] = $0; is_it[NR] = (!next_up && index($0, "- " ENVIRON["KEY"] ":") == 1) }
+      !next_up && key($0) == "Lead model" { lead = 1 }
       END {
+        if (ENVIRON["KEY"] == "Worker model" && !lead) alone = "- Lead model:\n"  # in place of an empty one: see the top
         for (i = 1; i <= NR; i++) {
           if (!is_it[i]) print line[i]
-          else if (!done++) print ENVIRON["LINE"]
+          else if (!done++) print alone ENVIRON["LINE"]
           else if (last_below(line, i, NR) > i) print line[i]
         }
       }'
@@ -480,7 +482,8 @@ split_own() {
           if (!skip && k != "" && !(k in says)) says[k] = value(text)
         }
       }
-      for (i = 1; i <= NR; i++) if (!in_list[i] && (k = key(line[i])) != "") times[k]++
+      # A model with its effort on one line, by hand, is read as two: then all lines for models and efforts stay.
+      for (i = 1; i <= NR; i++) if (!in_list[i] && (k = key(line[i])) != "") { times[k]++; if (k ~ / model$/ && value(line[i]) ~ / [^(]/) both = 1 }
       first = 1
       if (line[1] ~ /^# /) { print line[1] > own; first = 2 } else print ENVIRON["TITLE"] > own
       printf "\n%s\n\n", ENVIRON["WORDS"] > own
@@ -496,7 +499,7 @@ split_own() {
         taken = 1
         j = last_below(line, i, NR)
         if (k != "Merge" && times[k] == 1 && j == i && (k in says) && says[k] != "" && says[k] == value(line[i]) &&
-            !(k == "Worker model" && !("Lead model" in times))) {
+            !(k == "Worker model" && !("Lead model" in times)) && !(both && k ~ / (model|effort)$/)) {
           if (k == "Lead model" && ("Worker model" in times)) print "- Lead model:" > own
           continue
         }
@@ -930,7 +933,9 @@ set_value() {
   if $is_shared; then
     set_line "$shared" "$1" "$new"
     echo "set for all projects: - $1: $new"
-    differs=$(value_in "$own" "$1")
+    # An older Worker model there is for leads too.
+    if of_role "$1"; then read_part "$own" "$1"; differs=$said; [[ -z $said || $kind == claude ]] || differs+=" ($kind)"
+    else differs=$(value_in "$own" "$1"); fi
     [[ -z $differs || $differs == "$new" ]] || echo "but $project has its own, which counts there: - $1: $differs. To follow the shared one: settings.sh remove '$1'"
     return
   fi
@@ -1018,7 +1023,8 @@ case ${1:-} in
     name=${line%%:*} said=${line#*:}
     said=${said#"${said%%[! ]*}"}
     if [[ $line == *:* ]] && is_setting "$name"; then
-      if reads_as "$name" "$said"; then
+      # The models and efforts always: a rule that reads like one of them would never count, and nobody would know.
+      if reads_as "$name" "$said" || of_role "$name"; then
         call=(--project "$project"); ! $is_shared || call+=(--shared)
         rm -rf "$work"
         exec "${BASH_SOURCE[0]}" "${call[@]}" set "$name" "$said"

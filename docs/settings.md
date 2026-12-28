@@ -116,8 +116,9 @@ line for `Lead model` still means both. The update writes the `Lead model` down 
 `backup/`. From then on you change each by itself. An empty `Lead model:` beside a `Worker model` says that leads have none of their own
 there: leave it, and write one too if you set a `Worker model` by hand.
 
-**If several machines share these files, update co-herdr on all of them.** An older version takes a project's `Lead model` for a rule of
-yours and moves it to the project's notes, and its `Worker model` is then for leads again.
+**If several machines share these files, update co-herdr on all of them.** An older version takes a project's lines for
+models and efforts that it doesn't know for rules of yours, and moves them to the project's notes. There they no longer count, also
+after its update, and the project's `Worker model` is for leads again. Set them once more then, and take them off your rules.
 
 ## Permissions
 

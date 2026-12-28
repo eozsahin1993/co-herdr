@@ -89,6 +89,15 @@ a_wrong_size_in_the_settings_file_sets_none() {
   not_called autoCompactWindow; not_called COMPACT
 }
 
+with_settings_that_cant_be_read_its_left_alone() {
+  plain
+  "$root/skills/coh-settings/settings.sh" --shared set "Coordinator model" opus >/dev/null
+  chmod 000 "$HOME/.claude/co-herdr/settings.md"
+  leaves
+  has "web-coord: can't read $HOME/.claude/co-herdr/settings.md, so it was left alone"
+  untouched
+}
+
 its_options_are_those_of_a_new_start() {
   prepare
   ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
@@ -315,6 +324,7 @@ no_dashboard_pane_is_taken_for_claudes() {
 check a_plain_one_is_ended_and_continued
 check a_size_in_the_callers_environment_is_not_passed_on
 check a_wrong_size_in_the_settings_file_sets_none
+check with_settings_that_cant_be_read_its_left_alone
 check its_options_are_those_of_a_new_start
 check a_complete_one_is_left_alone
 check tabs_without_a_name_get_one

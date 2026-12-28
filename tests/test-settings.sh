@@ -286,6 +286,8 @@ a_model_and_its_effort_are_kept_apart() {
   is 'Lead model' sonnet; is 'Lead effort' xhigh
   passes "$settings" remove 'Lead model'
   is 'Lead model' ""; is 'Lead effort' xhigh
+  exits 1 "$settings" add 'Lead model: opus (cluade)'; has "Lead model can be auto"
+  exits 1 "$settings" add 'Coordinator model: auto'; has "Coordinator model can be"
   passes "$settings" add 'Lead model: haiku low'
   is 'Lead model' haiku; is 'Lead effort' low
 }
@@ -388,6 +390,14 @@ a_new_worker_model_is_not_for_leads() {
   is 'Lead model' haiku; is 'Worker model' sonnet
 }
 
+an_empty_worker_model_from_before_is_no_trap() {
+  mkdir -p "$(data)/projects"
+  printf -- '- Worker model:\n' >"$(shared)"; printf -- '- Worker model:\n' >"$(file)"
+  passes "$settings" --shared set 'Worker model' haiku; passes "$settings" set 'Worker model' sonnet
+  is 'Lead model' ""; is 'Worker model' sonnet
+  equals "$(cat "$(file)")" $'- Lead model:\n- Worker model: sonnet'
+}
+
 # machine <name>: from here on, on that one. Both have the same files, by links, as with dotfiles.
 machine() {
   export HOME="$T/$1"
@@ -408,6 +418,12 @@ machines_that_share_the_files_agree() {
   passes "$settings" carry; equals "$out" ""
   is 'Lead model' ""
   [[ -L $(shared) && -L $(data)/projects ]] || fail "a link is gone"
+}
+
+the_shared_one_says_which_project_has_its_own() {
+  older_models
+  passes "$settings" --shared set 'Lead model' fable; has "app has its own, which counts there: - Lead model: sonnet"
+  passes "$settings" remove 'Lead model'; is 'Lead model' fable; is 'Worker model' sonnet
 }
 
 # Such as from a machine that wasn't updated, or a backup.
@@ -436,6 +452,10 @@ tidying_up_keeps_leads_and_workers_apart() {
   printf '# app\n\n- Worker model: haiku\n' >"$(file)"  # an older one: haiku for leads too
   passes "$settings" tidy
   is 'Lead model' haiku
+  printf -- '- Lead model: opus xhigh\n- Lead effort: low\n' >"$(shared)"
+  printf '# app\n\n- Lead model: opus xhigh\n' >"$(file)"
+  passes "$settings" tidy
+  is 'Lead effort' xhigh
 }
 
 files_that_cant_be_changed_get_their_turn_later() {
@@ -1163,7 +1183,9 @@ check what_claude_would_not_do_as_asked_is_said
 check leads_keep_the_worker_model_they_had
 check and_only_once
 check a_new_worker_model_is_not_for_leads
+check an_empty_worker_model_from_before_is_no_trap
 check machines_that_share_the_files_agree
+check the_shared_one_says_which_project_has_its_own
 check an_old_file_that_comes_later_still_means_leads_too
 check tidying_up_keeps_leads_and_workers_apart
 check files_that_cant_be_changed_get_their_turn_later

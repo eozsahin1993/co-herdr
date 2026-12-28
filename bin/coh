@@ -68,6 +68,15 @@ compact_of() {
 }
 # color_of <project>: the color of the user's messages in the chat, as the project says it, or nothing.
 color_of() { [[ ! -x $settings_sh ]] || "$settings_sh" --project "$1" get "Message color" || true; }
+# can_read <project>: whether its settings can be read, where there are any. If not, prints why: nothing may start as if
+# nothing was set.
+can_read() {
+  local file
+  [[ -x $settings_sh ]] || return 0
+  while IFS= read -r file; do
+    if [[ -e $file && ! -r $file ]]; then echo "can't read $file"; return 1; fi
+  done < <("$settings_sh" --project "$1" files)
+}
 # coordinator_model <project>: the coordinator's own model and effort, in $model and $effort, empty for Claude Code's
 # default. What Claude wouldn't do as asked is said, and it starts all the same, without that.
 coordinator_model() {
@@ -279,6 +288,7 @@ if herdr agent get "$coord" >/dev/null 2>&1; then
 fi
 # The models and efforts, as settings.sh takes them: that asks the agent. Before anything is created, too.
 project=$(project_of "$dir" 2>/dev/null) || project=$name
+told=$(can_read "$project") || die "$told, so nothing was started"
 for flag in coordinator lead worker; do
   case $flag in
     coordinator) value=$coordinator_model key="Coordinator model" ;;

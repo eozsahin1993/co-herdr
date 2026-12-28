@@ -154,6 +154,15 @@ a_wrong_model_in_the_settings_file_starts_it_without() {
   has "claude-haiku-4-5 has no effort levels"
 }
 
+settings_that_cant_be_read_start_nothing() {
+  role
+  "$root/skills/coh-settings/settings.sh" --shared set "Coordinator model" opus >/dev/null
+  chmod 000 "$HOME/.claude/co-herdr/settings.md"
+  exits 1 "$coordinator" web "$repo"
+  has "coh: can't read $HOME/.claude/co-herdr/settings.md, so nothing was started"
+  nothing_opened
+}
+
 one_flag_alone_is_enough() {
   role
   passes "$coordinator" web "$repo" --review thorough
@@ -488,6 +497,7 @@ check every_flag_is_written_to_the_settings
 check the_settings_for_all_projects_count
 check the_coordinator_gets_its_own_model_and_effort
 check a_wrong_model_in_the_settings_file_starts_it_without
+check settings_that_cant_be_read_start_nothing
 check one_flag_alone_is_enough
 check no_repo_runs_in_a_plain_folder
 check init_turns_the_folder_name_into_a_herdr_name
