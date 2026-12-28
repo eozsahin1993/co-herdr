@@ -765,7 +765,8 @@ fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette, beat:
     row.push(s(format!("  {}", span(now() - topic.since)), p.dim));
     if let Some(pull) = far.pull {
         row.push(s("  ", p.dim));
-        row.push(s(format!("#{pull}"), p.dim).link(far.page.clone()));
+        let number = s(format!("#{pull}"), p.dim).link(far.page.clone());
+        row.push(if busy && beat.is_some() { number.moving() } else { number });
     }
     if topic.workers > 0 {
         row.push(s(format!("  +{}", topic.workers), p.dim));

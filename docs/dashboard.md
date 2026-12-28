@@ -37,9 +37,21 @@ and `+2` for two workers. Under it, if there's room, is the title Claude gave th
 only show the question if herdr's hook for Claude Code is there: `herdr integration install claude`. A worker that waits
 for an answer shows on its lead's row.
 
-Click a topic to go to its lead in herdr, and an underlined `#42` to open that pull request in your browser. If the
-lead is gone, the whole row opens the pull request. As the report takes the mouse for this, you can't select its text
-with it: `coh report --once` prints it in a shell, where you can.
+Click a topic to go to its lead in herdr, and an underlined `#42` to open that pull request. If the lead is gone, the
+whole row opens the pull request. Where it opens depends on where you sit:
+
+- **At the computer the report runs on**: in your browser.
+- **At another one**, with `herdr --remote`, a saved machine, or herdr started over SSH: herdr can't open a browser there
+  for the report. So the click copies the address to your clipboard, and for 15 seconds the report says
+  `copied: https://…`, or `copied the address` in a narrow pane. If your terminal passes on Ctrl-click, that on the
+  number or on the address opens it in your browser right away. On the number of a topic that is working, it copies.
+- **Both are attached**: herdr doesn't say who clicked, so it does both.
+
+If you started herdr in an SSH session, your terminal has to allow programs to copy (OSC 52), and Ctrl-click opens the
+page at the other end: use the address in the report.
+
+As the report takes the mouse for this, you can't select its text with it: `coh report --once` prints it in a shell,
+where you can.
 
 What waits on you comes first: blocked topics in red, then a yellow `your review` for pull requests that wait on your
 own review. With `Merge: you` that's every one, else only those on

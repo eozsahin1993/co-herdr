@@ -1,7 +1,9 @@
 //! herdr's socket: a request costs far less than starting `herdr`, and herdr says there when another
 //! tab is shown.
 
+use crate::system::run;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -42,6 +44,74 @@ fn request(method: &str, params: Value) -> String {
 /// herdr's answer to one request, with its `result` or its `error`.
 pub fn ask(method: &str, params: Value) -> io::Result<Value> {
     Ok(serde_json::from_str(&tell(&request(method, params))?)?)
+}
+
+/// Where the users of this herdr sit: at this computer, at another one, or some at each.
+#[derive(Debug, PartialEq)]
+pub struct Seats {
+    pub here: bool,
+    pub away: bool,
+}
+
+/// herdr doesn't tell, but what shows it to someone is a process on this computer. Where none is found, it's here.
+pub fn seats() -> Seats {
+    let Some(socket) = socket() else {
+        let away = env::var_os("SSH_CONNECTION").is_some();
+        return Seats { here: !away, away };
+    };
+    let list = run("ps", &["x", "-o", "pid=,ppid=,args="]).unwrap_or_default();
+    let seats = seated(&list, session(&socket));
+    Seats { here: seats.here || !seats.away, ..seats }
+}
+
+/// The name of the session with that socket: .../sessions/<name>/herdr.sock, and the usual one has none.
+fn session(socket: &str) -> Option<&str> {
+    let mut parts = socket.rsplit('/').skip(1);
+    let name = parts.next()?;
+    (parts.next()? == "sessions").then_some(name)
+}
+
+/// The ones that a list of processes has for that session. `herdr --remote` runs a bridge here, and a
+/// plain `herdr` is at another computer too if it was started over SSH.
+fn seated(list: &str, session: Option<&str>) -> Seats {
+    let processes: HashMap<&str, (&str, Vec<&str>)> = list
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            Some((words.next()?, (words.next()?, words.collect())))
+        })
+        .collect();
+    let over_ssh = |mut pid| {
+        // No more steps than there are processes, should the list ever have a circle.
+        (0..processes.len()).any(|_| {
+            let Some((parent, words)) = processes.get(pid) else { return false };
+            pid = parent;
+            let name = words.first().and_then(|path| path.rsplit('/').next()).unwrap_or_default();
+            name.starts_with("sshd") || name == "mosh-server"
+        })
+    };
+    let mut seats = Seats { here: false, away: false };
+    for (pid, (_, words)) in &processes {
+        let Some((program, mut rest)) = words.split_first() else { continue };
+        if program.rsplit('/').next() != Some("herdr") {
+            continue;
+        }
+        let mut its = None;
+        if let ["--session", name, more @ ..] = rest {
+            (its, rest) = (Some(*name), more);
+        }
+        let bridge = rest.first() == Some(&"remote-client-bridge");
+        if let ["session", "attach", name] = rest {
+            (its, rest) = (Some(*name), &[]);
+        }
+        if its.filter(|name| *name != "default") != session || !(bridge || rest.is_empty()) {
+            continue;
+        }
+        let away = bridge || over_ssh(pid);
+        seats.away |= away;
+        seats.here |= !away;
+    }
+    seats
 }
 
 /// Whether this pane's tab is the one herdr shows, so that a hidden pane can rest. herdr has one
@@ -134,4 +204,38 @@ fn look(pane: &str) -> Option<bool> {
     let space = ask("workspace.get", json!({"workspace_id": tab["workspace_id"].as_str()?})).ok()?;
     let space = &space["result"]["workspace"];
     Some(space["focused"].as_bool()? && space["active_tab_id"].as_str()? == tab["tab_id"].as_str()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn who_is_attached_and_from_where() {
+        let sshd = "7 1 sshd-session: me@ttys001\n8 7 -zsh\n";
+        for (list, session, here, away) in [
+            ("5 1 /usr/bin/herdr server\n6 5 herdr agent wait a\n9 5 herdr pane list", None, false, false),
+            ("5 1 -zsh\n6 5 herdr", None, true, false),
+            ("6 1 /opt/bin/herdr remote-client-bridge --idle-timeout-v1", None, false, true),
+            ("6 1 herdr remote-client-bridge\n9 1 herdr", None, true, true),
+            ("9 8 herdr", None, false, true), // it was started in a shell over SSH
+            ("9 1 herdr --remote box", None, false, false),
+            ("9 1 herdr --session work remote-client-bridge", None, false, false),
+            ("9 1 herdr --session work remote-client-bridge", Some("work"), false, true),
+            ("9 1 herdr session attach work", Some("work"), true, false),
+            ("9 1 herdr --session default", None, true, false),
+            ("9 1 herdr", Some("work"), false, false),
+            ("9 9 herdr", None, true, false),
+            ("odd\n\n9", None, false, false),
+        ] {
+            assert_eq!(seated(&format!("{sshd}{list}"), session), Seats { here, away }, "{list}");
+        }
+    }
+
+    #[test]
+    fn the_session_is_in_the_path_of_its_socket() {
+        assert_eq!(session("/home/me/.config/herdr/herdr.sock"), None);
+        assert_eq!(session("/home/me/.config/herdr/sessions/work/herdr.sock"), Some("work"));
+        assert_eq!(session("s"), None);
+    }
 }

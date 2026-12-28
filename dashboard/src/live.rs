@@ -1,9 +1,10 @@
 //! The loop that keeps a pane drawn, and the terminal it draws in.
 
-use crate::draw::{changes, hit, Line};
+use crate::draw::{changes, hit, length, plain, Line};
 use crate::mouse::{Mouse, Target, OFF, ON};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -37,6 +38,41 @@ pub fn ring() {
         // SAFETY: one byte from a buffer of one. A full pipe refuses it, and rings already.
         unsafe { libc::write(bell, [0u8].as_ptr().cast(), 1) };
     }
+}
+
+/// The address that was copied last, and when.
+static COPIED: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+/// How long the pane says so.
+const NOTE: Duration = Duration::from_secs(15);
+
+/// Copy an address to the clipboard of whoever clicked, and say so in the pane.
+pub fn copied(url: &str) {
+    *COPIED.lock().unwrap_or_else(PoisonError::into_inner) = Some((url.to_owned(), Instant::now()));
+    ring();
+}
+
+/// What says so in that many columns. The address is whole or not there: many terminals, and herdr, open one
+/// that they show, and a part of it would be another page.
+fn note(url: &str, cols: i64) -> Line {
+    let whole = format!("copied: {url}");
+    vec![plain(if length(&whole) < cols { whole } else { "copied the address".to_owned() })]
+}
+
+/// Has the terminal copy it (OSC 52). herdr passes that on to the computer of the one who clicked.
+fn copy(text: &str) -> String {
+    format!("\x1b]52;c;{}\x07", base64(text.as_bytes()))
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for three in bytes.chunks(3) {
+        let bits = (0..3).fold(0, |bits, i| bits << 8 | usize::from(*three.get(i).unwrap_or(&0)));
+        for i in 0..4 {
+            out.push(if i <= three.len() { DIGITS[bits >> (18 - 6 * i) & 63].into() } else { '=' });
+        }
+    }
+    out
 }
 
 /// Only what is allowed in a signal handler: atomics and write().
@@ -257,13 +293,25 @@ fn draw(
 ) {
     let (mut mouse, mut input) = (Mouse::default(), if clicks { libc::STDIN_FILENO } else { -1 });
     let mut last: Option<((i64, i64), Vec<Line>)> = None;
-    let mut step = 0;
+    let (mut step, mut sent) = (0, None);
     if write(&format!("\x1b[?1049h\x1b[?25l{}", if clicks { ON } else { "" })) {
         while !ENDED.load(Relaxed) {
             let Some((cols, rows)) = size() else { break };
-            let (animated, shown) = (animated(), shown());
+            let news = COPIED.lock().unwrap_or_else(PoisonError::into_inner).clone().filter(|(_, at)| at.elapsed() < NOTE);
+            // herdr ignores a click on an address if the pane changed meanwhile: so it stands still for the note.
+            let (animated, shown) = (animated(), shown() && news.is_none());
             let mut lines = frame(cols, rows, animated.then_some(Beat { step, runs: shown }));
             lines.truncate(rows as usize);
+            if let Some((url, at)) = news.filter(|_| rows > 0) {
+                // On the empty line under the title. The last row is the other free one, but herdr's own words
+                // about what is copied can cover that.
+                let row = if lines.get(1).is_some_and(Vec::is_empty) { 1 } else { rows as usize - 1 };
+                lines.resize(lines.len().max(row + 1), Vec::new());
+                lines[row] = note(&url, cols);
+                if sent.replace(at) != Some(at) && !write(&copy(&url)) {
+                    break;
+                }
+            }
             let before = last.as_ref().filter(|(size, _)| *size == (cols, rows)).map(|(_, lines)| lines.as_slice());
             if !write(&changes(&lines, before, cols, rows)) {
                 break;
@@ -287,5 +335,19 @@ fn draw(
                 step += 1;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_is_copied_and_shown_whole_or_not_at_all() {
+        assert_eq!(["", "a", "ab", "abc", "a?>~"].map(|text| base64(text.as_bytes())), ["", "YQ==", "YWI=", "YWJj", "YT8+fg=="]);
+        assert_eq!(copy("hello"), "\x1b]52;c;aGVsbG8=\x07");
+        let url = "https://example.com/pull/42";
+        assert_eq!(note(url, 36), vec![plain(format!("copied: {url}"))]);
+        assert_eq!(note(url, 35), vec![plain("copied the address")]);
     }
 }
