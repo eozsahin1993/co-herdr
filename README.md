@@ -1,26 +1,49 @@
 # co-herdr
 
-**Tell one Claude what you want built. It runs a team of Claude Code sessions that build it.**
+**A structured team of AI agents, in your terminal.** You talk to one coordinator, at your computer or from your phone. Every
+task gets a lead, and workers when it's worth splitting. You see all of it live, and hear when someone needs you.
 
-Each task gets a session of its own, on its own branch. It ends in a pull request that passed your project's CI and,
-unless you turn that off, a review by another Claude. You answer questions and decide what is merged, at your computer
-or from your phone.
+[herdr](https://herdr.dev/tui/) manages your agents: panes, tabs, and who is busy. co-herdr manages your tasks: how one is
+split, who does it, and how it's reviewed and merged. It's opinionated: those decisions are made, so you just say what you
+want, and you can [change them](docs/settings.md). It works with Claude Code, and no other agent yet.
+
+![The herdr window. At the left, the sessions, and below them who needs you and why. In the middle, the chat with the coordinator. At the right, the report with how far each task is, from work to merged, and below it the tokens of each task. The plan's limits are at the top.](docs/pictures/layout.png)
+
+## The team
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/how-dark.svg">
+  <img src="docs/pictures/how-light.svg" width="616" alt="You tell the coordinator what you want. It starts one lead per task, each on its own branch. Three leads work side by side, and one of them has three workers, which share its branch. Each lead makes one pull request, which is reviewed and passes CI. You merge it, or the coordinator does.">
+</picture>
+</p>
+
+| Agent | What it does |
+|---|---|
+| **Coordinator** | Plans, hands out tasks, checks the results and reports to you. herdr tells it when a lead is done or needs you, so it spends no tokens on waiting. It changes no files itself: [a guard](docs/how-it-works.md#the-coordinator-makes-no-changes) reminds it of that until you lift it. |
+| **Lead** | Owns one task, also called a topic. It changes the code on its own branch, has it reviewed by a fresh agent, and opens the pull request. It does a simple task alone, and splits one with independent parts among workers. |
+| **Worker** | Does one of those parts, side by side with the others. They share the lead's branch and pull request. |
+
+**You set how much runs by itself.** By default a fresh agent reviews every change, and you say what is merged. The review
+can also be thorough, or off, and the coordinator can merge what passed. Each role can have [its own model and
+effort](docs/settings.md#models-and-effort), such as a cheaper model for workers. Otherwise it's your Claude Code default.
+
+## What you see and hear
 
 <img src="docs/demo.gif" width="680" alt="A recording. You ask for two things, and two sessions start. The report shows how far each one is. One asks a question, you answer it, and both pull requests are merged after you say so.">
 
 *The real report, on a made-up project. The chat is shortened and the waiting is cut out.*
 
-## How it fits together
+The report, the usage and the sidebar share the colors of your herdr theme.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/how-dark.svg">
-  <img src="docs/pictures/how-light.svg" width="560" alt="You tell the coordinator what you want. It starts one lead per task, each on its own branch. Each lead makes a pull request, which is reviewed and passes CI. You merge it, or the coordinator does.">
-</picture>
-
-- **The coordinator** is the Claude you talk to. It hands out the work and changes no files itself.
-- **A lead** is a Claude that owns one task until its pull request is merged. The docs also call a task a topic.
-- **[herdr](https://herdr.dev/tui/)** is the terminal they all run in. It shows many terminals in one window, and keeps
-  them running when you close it.
+- **Report:** every task, how far it is, and what it asks you.
+- **Usage:** each task's tokens today, and your plan's limits.
+- **Sidebar:** every agent and its status. After [one command](docs/dashboard.md#the-look-of-herdr-itself) it's as in the
+  picture at the top: who needs you first, in which project, and why.
+- **Sound:** when an agent you aren't looking at needs you or is done. Pop-ups too, if you turn them on in herdr.
+- **Phone:** the coordinator is in the Claude app from the start. On the go you talk to that one chat, instead of switching
+  between sessions: it knows every task, tells you who needs you, and passes your answers on. It can also [notify
+  you](#use-it-from-your-phone), once you turn that on.
 
 ## Install
 
