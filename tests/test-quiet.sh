@@ -3,7 +3,7 @@
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-quiet="$root/skills/coh-watch/quiet.sh"
+quiet="$root/skills/coh-watch/quiet.sh" topic="$root/skills/coh-watch/topic.sh"
 # lead <status>: the one lead, on feat/x in workspace w1.
 lead() { worktree feat/x; workspace w1 "$path" feat-x; agent w1 feat-x "$1"; }
 # line <todo> <status> [<pull request>]: the one line it prints.
@@ -54,7 +54,14 @@ without_its_lead_the_workers_are_listed() {
 
 held_and_to_review_topics_say_so() {
   lead idle; git config branch.feat/x.coordHold true; git config branch.feat/x.coordReview you
-  line read "idle on hold: the user talks with its lead the user reviews it"
+  line read "idle on hold: the user talks with its lead the user reviews it, but nobody wrote down where they asked for that"
+  "$topic" feat/x hold "until Friday" >/dev/null; "$topic" feat/x review "I want to read it" >/dev/null
+  passes "$quiet"; has 'on hold: until Friday the user reviews it, as they said: "I want to read it"'
+}
+
+the_users_word_to_merge_outlives_the_chat() {
+  lead idle; "$topic" feat/x merge "merge it once CI is green" >/dev/null
+  passes "$quiet"; has 'the user says it can be merged: "merge it once CI is green"'
 }
 
 a_held_topic_without_a_lead_is_still_listed() {
@@ -80,6 +87,7 @@ check a_lead_named_like_general_is_listed
 check a_leads_workers_are_not_listed
 check without_its_lead_the_workers_are_listed
 check held_and_to_review_topics_say_so
+check the_users_word_to_merge_outlives_the_chat
 check a_held_topic_without_a_lead_is_still_listed
 check no_leads_is_no_error
 check a_wrong_flag_prints_the_usage

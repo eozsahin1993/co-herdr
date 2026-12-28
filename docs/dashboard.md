@@ -56,7 +56,7 @@ where you can.
 
 What waits on you comes first: blocked topics in red, then a teal `your review` for pull requests that wait on your
 own review. With `Merge: you` that's every one, else only those on
-branches you said you'd review, which have `git config branch.<branch>.coordReview you`. The last ten merged pull requests
+branches you said you'd review, which the coordinator or the lead has written down. The last ten merged pull requests
 are below, as far as there's room. Topics that don't fit are counted in a last line.
 
 It asks herdr every 5 seconds and GitHub every 2 minutes, also while its tab is hidden.
