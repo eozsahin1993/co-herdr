@@ -41,7 +41,7 @@ check_project() {
   [[ ! $dir -ef $HOME && $dir != / ]] \
     || die "$dir isn't a project, so nothing was started. Go to your project's folder first, or name it: coh init ~/code/website"
   for tool in herdr jq git "$agent_kind"; do
-    command -v "$tool" >/dev/null || die "$tool isn't installed, so nothing was started. See https://github.com/eozsahin1993/co-herdr#install"
+    command -v "$tool" >/dev/null || die "$tool isn't installed, so nothing was started. See https://github.com/eozsahin1993/herdr-heel#install"
   done
   $no_repo || git -C "$dir" rev-parse --quiet --verify 'HEAD^{commit}' >/dev/null \
     || die "the repository in $dir has no commit yet, and the coordinator's worktree needs one, so nothing was started. Commit something, then run this again"
@@ -76,7 +76,7 @@ meet_github() {
   if ! $typed || $no_repo; then return 0; fi
   host=$(github_host)
   if [[ -z $host ]]; then echo "This project isn't on GitHub yet. Pull requests and CI need it there."; return; fi
-  if ! command -v gh >/dev/null; then echo "gh isn't installed, and pull requests go through it. See https://github.com/eozsahin1993/co-herdr#install"; return; fi
+  if ! command -v gh >/dev/null; then echo "gh isn't installed, and pull requests go through it. See https://github.com/eozsahin1993/herdr-heel#install"; return; fi
   # Not gh auth status: that asks GitHub, and fails without a network too.
   if gh auth token --hostname "$host" >/dev/null 2>&1; then return 0; fi
   if [[ $host != github.com && $host != *.ghe.com ]]; then

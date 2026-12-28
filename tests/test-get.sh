@@ -86,7 +86,7 @@ echo "curl \$url" >>"$FAKE/calls"
 [[ ! -e $FAKE/offline ]] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }
 case \$url in
   file://*) exec "$real_curl" "\$@" ;;
-  */eozsahin1993/co-herdr/releases/latest) printf '%s' "\${url%/latest}/tag/v0.1.0"; exit ;;
+  */eozsahin1993/herdr-heel/releases/latest) printf '%s' "\${url%/latest}/tag/v0.1.0"; exit ;;
   */jqlang/jq/releases/latest) printf '%s' "\${url%/latest}/tag/jq-1.8.2"; exit ;;
   */cli/cli/releases/latest) printf '%s' "\${url%/latest}/tag/v2.108.0"; exit ;;
 esac

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install co-herdr, from nothing to the command coh:
 #
-#   curl -fsSL https://raw.githubusercontent.com/eozsahin1993/co-herdr/main/get.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/eozsahin1993/herdr-heel/main/get.sh | bash
 #
 # It looks at what is there, says what it's going to do, and asks once, in the terminal, before it
 # changes anything. Then, only where it's missing:
@@ -28,7 +28,7 @@ if [ -z "${BASH_VERSION:-}" ]; then echo "co-herdr: this needs bash. Pipe it int
 set -uo pipefail
 
 # What the project is called, its command, and where it is. The rest of this script goes by these.
-name=co-herdr cmd=coh github=https://github.com/eozsahin1993/co-herdr
+name=co-herdr cmd=coh github=https://github.com/eozsahin1993/herdr-heel
 repo_url=${COH_REPO:-$github}  # another one for the tests
 by_hand=$github/blob/main/docs/install.md
 

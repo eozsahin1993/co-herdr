@@ -49,7 +49,7 @@ tar cf - -C "$root" --exclude=.git --exclude=./dashboard/bin --exclude=./dashboa
 export COH_REPO="$work/source"
 # The panes' program of a change that isn't on main yet is published nowhere. Then a stand-in does.
 key=$(bash -c 'source "$1/dashboard/binary.sh"; echo "$program_key"' _ "$COH_REPO")
-if ! curl -fsSLI -o /dev/null "https://github.com/eozsahin1993/co-herdr/releases/download/panes-$key/SHA256SUMS" 2>/dev/null; then
+if ! curl -fsSLI -o /dev/null "https://github.com/eozsahin1993/herdr-heel/releases/download/panes-$key/SHA256SUMS" 2>/dev/null; then
   echo "note  the panes' program $key isn't published, so this has a stand-in for it"
   mkdir -p "$work/panes/panes-$key"; export COH_PANES_URL="file://$work/panes"
   (cd "$work/panes/panes-$key" && for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
@@ -87,15 +87,19 @@ python3 -I "$root/tests/stand-in-api.py" "$work/port" "Hello-from-the-coordinato
 for _ in {1..50}; do [[ ! -s $work/port ]] || break; sleep 0.1; done
 ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$work/port")"; export ANTHROPIC_BASE_URL
 
+# herdr's screen, with its list of spaces, comes first: what is typed before that is lost. The hello may be
+# drawn there in pieces, so this asks herdr what is in the coordinator's pane.
+# shellcheck disable=SC2016
+hello='$ "$HOME/.local/bin/herdr" agent read website-coord | grep "Hello-from-the-coordinator"'
 out=$(in_terminal Trust '\r' -- "$HOME/.local/bin/coh" init) && fail "it started in a folder that isn't trusted"
 has "nothing was started"
 "$HOME/.local/bin/herdr" workspace list >/dev/null 2>&1 && fail "it started herdr"
 echo "ok    without trust, nothing starts"
 # Yes is the second answer. Then Enter takes the settings as they are, herdr opens on the coordinator, and ctrl+b q leaves it.
-out=$(in_terminal Trust '\x1b[B' "" '\r' "how it will work here" '\r' "Opening herdr" '' Hello-from-the-coordinator '\x02' "" q -- "$HOME/.local/bin/coh" init) || fail "no coordinator said hello"
+out=$(in_terminal Trust '\x1b[B' "" '\r' "how it will work here" '\r' "Opening herdr" '' spaces '' "$hello" '\x02' "" q -- "$HOME/.local/bin/coh" init) || fail "no coordinator said hello"
 agents() { "$HOME/.local/bin/herdr" agent list | PATH="$HOME/.local/bin:$PATH" jq -r '[.result.agents[].name] | sort | join(" ")'; }
 [[ $(agents) == "website-coord website-general" ]] || fail "herdr has other agents: $(agents)"
 echo "ok    from a plain terminal, the coordinator says hello"
-out=$(in_terminal "Opening herdr" '' Hello-from-the-coordinator '\x02' "" q -- "$HOME/.local/bin/coh" init) || fail "a second time, it didn't bring the coordinator back"
+out=$(in_terminal "Opening herdr" '' spaces '' "$hello" '\x02' "" q -- "$HOME/.local/bin/coh" init) || fail "a second time, it didn't bring the coordinator back"
 [[ $(agents) == "website-coord website-general" ]] || fail "a second time, there are others: $(agents)"
 echo "ok    a second time, it brings the same one back"

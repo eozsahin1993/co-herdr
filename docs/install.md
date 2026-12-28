@@ -1,7 +1,7 @@
 # Installing
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/eozsahin1993/co-herdr/main/get.sh | bash
+curl -fsSL https://raw.githubusercontent.com/eozsahin1993/herdr-heel/main/get.sh | bash
 ```
 
 You need a Mac or Linux, a project on GitHub, and a Claude plan.
@@ -64,7 +64,7 @@ With bash, use `~/.bashrc` on Linux and `~/.bash_profile` on a Mac.
 **3. Get co-herdr,** and add herdr's hook to Claude Code:
 
 ```bash
-git clone https://github.com/eozsahin1993/co-herdr ~/.local/share/co-herdr
+git clone https://github.com/eozsahin1993/herdr-heel ~/.local/share/co-herdr
 ~/.local/share/co-herdr/install.sh
 herdr integration install claude
 ```
