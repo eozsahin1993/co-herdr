@@ -32,8 +32,21 @@ jobs:
     needs: tag
     uses: ./.github/workflows/checks.yml
 
+  # The one time that a real Mac is needed. When GitHub finds none, release-again.yml starts this again.
+  mac:
+    needs: tag
+    runs-on: ${{ github.run_attempt == 1 && 'macos-26' || 'macos-15' }}
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: release/release.sh start
+
   publish:
-    needs: [tag, checks]
+    needs: [tag, checks, mac]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
