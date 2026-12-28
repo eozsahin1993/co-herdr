@@ -50,7 +50,7 @@ keys=(Review Merge PRs Workers Permissions "Coordinator model" "Coordinator effo
 # What the coordinator asks for, once: the shared ones, and Merge in each project.
 asked=(Review PRs Workers)
 
-a_word='[A-Za-z0-9][^[:space:]]*' an_agent='\([a-z][a-z0-9-]*\)'
+a_word='[A-Za-z0-9][^[:space:]]*' an_agent='\(([a-z][a-z0-9-]*)\)'
 # about <Key>: what it is without a line of its own, in $default, and what it may be, in $allowed
 # and, in words, $values. Fails if there is no such setting.
 about() {
@@ -116,7 +116,7 @@ shared="$data/settings.md"
 own="$data/projects/$project.md"
 notes="$data/projects/notes/$project.md"
 backups="$data/backup/projects"
-carried="$data/state/lead-model"  # there once `carry` is done
+carried="$data/state/lead-model"  # there once `carry` ran. In it are the files it couldn't write, so that are still to do
 # shellcheck source=agents/load.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../agents/load.sh"
 
@@ -159,7 +159,7 @@ value_in() {
 
 # split_mark <value>: without the agent that it names, in $said, and that agent in $kind.
 split_mark() {
-  local like='^(.*) \(([^()]*)\)$'
+  local like="^(.*) $an_agent\$"
   said=$1 kind=claude
   if [[ $1 =~ $like ]]; then said=${BASH_REMATCH[1]} kind=${BASH_REMATCH[2]}; fi
 }
@@ -178,11 +178,13 @@ runs_on() {
   [[ -n $kind ]] || kind=$(value_in "$shared" Agent)
   echo "${kind:-$default_agent}"
 }
-# model_line <file> <Role>: until `carry` is done, Worker model is for leads too.
+# is_carried <file>: whether `carry` is done with it.
+is_carried() { [[ -e $carried ]] && ! grep -Fx -- "${1#"$data"/}" "$carried" >/dev/null; }
+# model_line <file> <Role>: until `carry` is done with a file, Worker model is for leads too there.
 model_line() {
   local line
   line=$(value_in "$1" "$2 model")
-  if [[ -z $line && $2 == Lead && ! -e $carried ]]; then line=$(value_in "$1" "Worker model"); fi
+  if [[ -z $line && $2 == Lead ]] && ! is_carried "$1"; then line=$(value_in "$1" "Worker model"); fi
   printf '%s\n' "$line"
 }
 
@@ -565,19 +567,18 @@ tidy() {
 # it and no `Lead model` gets that line as well, with what is indented below it. Once: from then on, one without the other
 # is what the user wants. It runs from install.sh, and before anything is set; until then counts_in reads it so.
 carry() {
-  local file to all=true
-  [[ ! -e $carried ]] || return 0
-  if [[ -z ${1:-} ]]; then
-    take_lock
-    [[ ! -e $carried ]] || return 0
-  fi
+  local file to left=""
+  # An empty one: nothing is left to do.
+  [[ ! -e $carried || -s $carried ]] || return 0
+  [[ -n ${1:-} ]] || take_lock
   for file in "$shared" "$data"/projects/*.md; do
+    if is_carried "$file"; then continue; fi
     [[ -e $file && -n $(value_in "$file" "Worker model") && -z $(value_in "$file" "Lead model") ]] || continue
     if [[ -n ${1:-} ]]; then echo "would set Lead model in $file to what Worker model says there, which is for workers only now"; continue; fi
     to=$(target_of "$file") || exit 1
     if [[ ! -w $to || ! -w $(dirname "$to") ]]; then
-      echo "settings.sh: can't write $to, so there Worker model stays for leads too for now" >&2
-      all=false; continue
+      [[ -e $carried ]] || echo "settings.sh: can't write $to, so there Worker model stays for leads too for now" >&2
+      left+="${file#"$data"/}"$'\n'; continue
     fi
     cat "$file" >"$work/old"
     back_up "$file"
@@ -594,7 +595,7 @@ carry() {
       }'
     echo "Worker model is for workers only now, so $file has a line for leads too: - Lead model: $(value_in "$file" "Lead model"). As it was: $backup"
   done
-  if [[ -z ${1:-} ]] && $all; then : >"$carried"; fi
+  [[ -n ${1:-} ]] || printf '%s' "$left" >"$carried"
 }
 
 # read_untidied: for what may not write at all: $notes is a copy that has the rules of an older file too.
@@ -701,7 +702,7 @@ together() {
 }
 # role_row <Role>: its line for the user: the model and the effort in one, as each is short.
 role_row() {
-  local key value from model effort where=default words others tool="Claude Code"
+  local key value from model effort said kind where=default words others tool="Claude Code"
   [[ $(runs_on "$1") == claude ]] || tool=$(runs_on "$1")
   for key in "$1 model" "$1 effort"; do
     in_force "$key"
@@ -721,6 +722,13 @@ role_row() {
     *": wrong, "*) ;;
     *: | *:default) words+=", at its default effort" ;;
   esac
+  # One that doesn't count here, as it's for another agent.
+  if [[ $where == default ]]; then
+    for key in "$own" "$shared"; do
+      split_mark "$(model_line "$key" "$1")"
+      if [[ -n $said ]]; then words+=". $said is for $kind"; break; fi
+    done
+  fi
   printf '%s\t%s\t%s\n' "$1 model" "${words//$'\t'/ }" "${where//$'\t'/ }"
 }
 

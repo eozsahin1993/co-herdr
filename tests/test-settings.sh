@@ -267,6 +267,8 @@ END
   passes "$settings" show --chat; has "| Lead model | opus, effort xhigh | all projects |"
   passes "$settings" set 'Lead effort' low
   passes "$settings" show --chat; has "| Lead model | opus, effort low | **this project** (others: opus, effort xhigh) |"
+  by_hand 'Lead model' 'opus (for hard ones)'
+  passes "$settings" show --chat; has "opus (for hard ones): wrong"
   by_hand 'Lead model' 'sonnet for now'
   passes "$settings" show --chat; has "sonnet for now: wrong, it can be auto, or a model"
 }
@@ -332,7 +334,7 @@ a_model_only_counts_for_the_agent_it_was_written_for() {
   passes "$settings" --shared set 'Coordinator model' 'opus max'
   passes "$settings" set Agent other
   is 'Lead model' ""; is 'Lead effort' ""; is 'Worker model' ""; is 'Coordinator model' opus; is 'Coordinator effort' max
-  passes "$settings" show --chat; has "| Lead model | not set: other's own default | default |"
+  passes "$settings" show --chat; has "| Lead model | not set: other's own default. sonnet is for claude | default |"
   passes "$settings" set 'Worker model' 'big hot'
   is 'Worker model' big; is 'Worker effort' hot
   equals "$(lines)" "- Agent: other
@@ -396,8 +398,16 @@ a_worker_model_that_cant_be_carried_over_still_counts_for_leads() {
   older_models; chmod a-w "$(file)"
   passes "$settings" carry; has "can't write $(file)"
   is 'Lead model' sonnet; passes "$settings" --project web get 'Lead model'; equals "$out" opus
+  # All others are done, once and for all.
+  passes "$settings" --shared remove 'Lead model'; lacks "can't write"
+  passes "$settings" --project web set 'Worker model' haiku
+  passes "$settings" carry; equals "$out" ""
+  passes "$settings" --project web get 'Lead model'; equals "$out" ""
+  is 'Lead model' sonnet
   chmod u+w "$(file)"
   passes "$settings" carry; has "Lead model: sonnet"; lacks "$(shared)"
+  passes "$settings" remove 'Lead model'; is 'Lead model' ""
+  passes "$settings" set 'Lead model' sonnet
   equals "$(grep -c 'Lead model' "$(file)")" 1
 }
 
