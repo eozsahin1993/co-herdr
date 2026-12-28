@@ -48,7 +48,7 @@ help_settings() { cat <<'TEXT'
   --message-color     the background of your messages: off (default), theme,
                       blue, teal, purple, amber, or one of these with -light
 
-Without a flag, your settings for all projects count, and then the default.
+Without a flag, what you set before counts, or else the default.
 To see or change them later, type /coh settings in Claude.
 TEXT
 }

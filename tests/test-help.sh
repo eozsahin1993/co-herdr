@@ -36,7 +36,7 @@ help_works_for_each_command() {
     passes "$coh" help "$command"
     fits
     has "coh ${command/#name/<name>}"
-    [[ $command == help ]] || lacks "co-herdr itself"
+    [[ $command == help ]] || lacks "  coh init [dir] "
     shown=$out
     passes "$coh" "${command/#name/web}" --help
     [[ $command == help ]] || equals "$out" "$shown"
