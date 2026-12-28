@@ -18,12 +18,19 @@ new_data="${HOME%/}/.config/heel" new_state="${HOME%/}/.local/state/heel"
 [[ ${XDG_CONFIG_HOME:-} != /* ]] || new_data="${XDG_CONFIG_HOME%/}/heel"
 [[ ${XDG_STATE_HOME:-} != /* ]] || new_state="${XDG_STATE_HOME%/}/heel"
 
+# is_own_link <link>: whether install.sh made it, by where it leads. That can be in another home, as by a repo that has all
+# of ~/.claude, from another machine.
+is_own_link() {
+  local to; to=$(readlink "$1")
+  [[ $to == "$new_data" || $to == */.config/heel || $to == */.claude/co-herdr || ( $to == */heel && -d $new_data ) ]]
+}
 data=$new_data
 if [[ -L $old_data ]]; then
   data=$(readlink "$old_data")
   # A link of the user's to a folder that isn't there now, such as on another disk: nothing may be made in its place, and
   # through that link nothing can be.
-  if [[ $data != /* || ( ! -d $old_data && $data != "$new_data" ) ]]; then data=$old_data; fi
+  if [[ ! -d $old_data ]] && is_own_link "$old_data"; then data=$new_data
+  elif [[ $data != /* || ! -d $old_data ]]; then data=$old_data; fi
 # The role's link is there once install.sh is done: a folder without it isn't in use yet.
 elif [[ ! -L $new_data/coordinator.md ]]; then
   if [[ -d $old_data ]]; then data=$old_data
@@ -47,9 +54,19 @@ keep_in "$data" || exit 1
 # People clear such folders, and mkdir -p doesn't make one that a link leads to.
 if [[ -L $data/state && ! -e $data/state ]]; then
   state_place=$(readlink "$data/state")
-  if [[ $state_place == /* ]] && keep_in "$state_place"; then mkdir -p "$state_place" 2>/dev/null || true; fi
+  if [[ $state_place == "$new_state" || $state_place == "${HOME%/}"/* ]] && keep_in "$state_place"; then mkdir -p "$state_place" 2>/dev/null || true; fi
   unset state_place
 fi
+# mend <name>: a script of the user's can make a relative link at the old place. It ends up in this folder, from where it
+# would lead elsewhere.
+mend() {
+  local to
+  [[ -L $data/$1 && ! -e $data/$1 ]] || return 0
+  to=$(readlink "$data/$1")
+  [[ $to == ../* && -e ${old_data%/*}/${to#../} ]] || return 0
+  ln -sfn "${old_data%/*}/${to#../}" "$data/$1" 2>/dev/null || true
+}
+mend settings.md; mend projects
 settings_sh="$HOME/.claude/skills/coh-settings/settings.sh"
 [[ -x $settings_sh ]] || settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../skills/coh-settings/settings.sh"
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then printf '%s\n' "$data"; fi

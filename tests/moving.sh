@@ -107,8 +107,8 @@ links_arrived() {
 
 # quick_setting: straight from the files, as settings.sh would take most of the time here.
 quick_setting() { local data; data=$("$root/bin/installed.sh"); sed -n "s/^- $1: //p" "$data/projects/app.md" "$data/settings.md" | head -n 1; }
-links_there() {
-  in_place
+links_there() { in_place; links_only; }
+links_only() {
   leads_to "$new/settings.md" "$HOME/setup/my/co-herdr.md"; leads_to "$new/projects" "$HOME/dots/co-herdr/projects"
   equals "$(listing "$HOME/setup"; listing "$HOME/dots")" "$repos"
 }

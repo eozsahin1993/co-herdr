@@ -169,6 +169,73 @@ readers_always_find_the_settings() {
   done; done
 }
 
+# Before co-herdr looks at it again, too: a coordinator may start right after the script.
+a_script_with_a_relative_link_can_run_again() {
+  places; installed "$old"; mkdir -p "$HOME/.claude/my/projects"
+  echo '- Review: thorough' >"$HOME/.claude/my/co-herdr.md"; echo '- Merge: me' >"$HOME/.claude/my/projects/app.md"
+  their() { ln -sfn ../my/co-herdr.md "$old/settings.md"; ln -sfn ../my/projects "$old/projects"; }
+  their; passes "$root/install.sh"; their
+  equals "$(setting Review) $(setting Merge)" "thorough me"; in_place; again
+  passes "$root/skills/coh-settings/settings.sh" --project app set Workers 4
+  grep -qx -- '- Workers: 4' "$HOME/.claude/my/projects/app.md" || fail "it was written elsewhere"
+  # On a new machine, after the install.
+  another_home; passes "$root/install.sh"; mkdir -p "$HOME/.claude/my/projects"; echo '- Review: thorough' >"$HOME/.claude/my/co-herdr.md"
+  their; equals "$(setting Review)" thorough; in_place
+}
+# By a repo that has all of ~/.claude.
+a_link_from_another_home_is_ours() {
+  places; before "$old"; passes "$root/install.sh"
+  mv "$old" "$T/ours"; ln -s /home/nobody-here/.config/heel "$old"
+  equals "$(setting Review) $(setting Merge)" "thorough me"
+  passes "$root/install.sh"; in_place; kept_all
+  another_home; ln -s /home/nobody-here/.config/heel "$old"; passes "$root/install.sh"; in_place
+}
+
+# Until now only the newer of the two counted.
+what_no_longer_counted_does_not_count_again() {
+  places; before "$old"; before "$older"; echo '- Merge: me' >"$older/projects/web.md"
+  passes "$root/install.sh" --dry-run; has "would put $older aside"
+  passes "$root/install.sh"; in_place; kept_all; has "wasn't in use any more"; again
+  equals "$("$root/skills/coh-settings/settings.sh" --project web get Merge)" you
+  leads_to "$older" "$new"; [[ -f $older.before-co-herdr/projects/web.md ]] || fail "it's gone"
+  # Beside a link to the whole folder.
+  another_home; before "$HOME/dots/all"; ln -s "$HOME/dots/all" "$old"; before "$older"; echo '- Merge: me' >"$older/projects/web.md"
+  passes "$root/install.sh"; leads_to "$new" "$HOME/dots/all"; leads_to "$older" "$new"; again
+  equals "$("$root/skills/coh-settings/settings.sh" --project web get Merge)" you
+  # A link of the user's to something else.
+  another_home; before "$old"; mkdir "$HOME/else"; ln -s "$HOME/else" "$older"
+  passes "$root/install.sh"; in_place; kept_all; leads_to "$older" "$HOME/else"; again
+}
+a_working_link_wins_over_a_dead_one() {
+  places; own_repos; installed "$old"; their_scripts; passes "$root/install.sh"
+  ln -sfn "$HOME/moved-away/co-herdr.md" "$new/settings.md"; ln -sfn "$HOME/moved-away/projects" "$new/projects"
+  mv "$old" "$T/gone"; their_scripts
+  passes "$root/install.sh"; has "which isn't there"; in_place; links_arrived; again
+}
+files_of_finder_keep_no_link_from_its_place() {
+  places; own_repos; installed "$old"; mkdir "$old/projects"; echo x >"$old/projects/.DS_Store"; their_scripts
+  passes "$root/install.sh"; in_place; links_arrived; again
+}
+# The copy that is made first, of a run that was stopped: projects/ became a link since, or is none any more.
+a_stopped_copy_never_leads_into_a_repo() {
+  local half
+  places; own_repos; before "$old"; half="$old/backup/before-move.new-copy"
+  mkdir -p "$half"; ln -s "$HOME/dots/co-herdr/projects" "$half/projects"; echo '- Merge: me' >"$old/projects/new.md"
+  passes "$root/install.sh"; in_place; kept_all; equals "$(listing "$HOME/setup"; listing "$HOME/dots")" "$repos"
+  another_home; own_repos; installed "$old"; mkdir -p "$old/backup/before-move.new-copy/projects"; their_scripts
+  passes "$root/install.sh"; in_place; links_arrived
+}
+# As when it's a volume of its own, in a container.
+an_old_folder_that_cant_be_renamed_stays_in_use() {
+  places; before "$old"; mkdir -p "$new"; echo x >"$new/x"
+  # shellcheck disable=SC2016  # for the scripts it writes
+  stand_in "$T/fixed" perl '[[ $* != *.before-co-herdr* ]] || exit 1'
+  PATH="$T/fixed:$PATH" passes "$root/install.sh"; has "couldn't be renamed"
+  equals "$("$root/bin/installed.sh")" "$old"; equals "$(setting Review) $(setting Merge)" "thorough me"
+  passes "$root/skills/coh-settings/settings.sh" --project app set Workers 7
+  passes "$root/install.sh"; in_place; kept_all; equals "$(setting Workers)" 7; again
+}
+
 several_at_once_move_it_once() {
   places; before "$old"; ln -s 999999 "$old.moving"; ln -s 999999 "$old/state/settings.lock"  # of one that was killed
   local i pids=()
@@ -278,6 +345,13 @@ checks a_plain_install_moves \
   a_state_folder_that_was_deleted_is_made_again \
   state_written_at_an_old_place_made_anew_arrives \
   readers_always_find_the_settings \
+  a_script_with_a_relative_link_can_run_again \
+  a_link_from_another_home_is_ours \
+  what_no_longer_counted_does_not_count_again \
+  a_working_link_wins_over_a_dead_one \
+  files_of_finder_keep_no_link_from_its_place \
+  a_stopped_copy_never_leads_into_a_repo \
+  an_old_folder_that_cant_be_renamed_stays_in_use \
   several_at_once_move_it_once \
   sessions_that_write_meanwhile_lose_nothing \
   also_when_it_is_copied_to_another_disk \

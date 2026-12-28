@@ -128,8 +128,8 @@ When you get to it, write `~/.config/heel` there instead of `~/.claude/co-herdr`
 script deletes the old folder and makes it anew, run `coh update` after it, which makes one of the two again.
 
 If the repo has all of `~/.config`, leave out `heel/state`, `heel/coordinator.md` and `heel/dashboard`: these are links that
-the installer makes on each machine. If it has all of `~/.claude`, the update moves the files out of it: commit that, and add
-them where the repo keeps the rest of `~/.config`.
+the installer makes on each machine. If it has all of `~/.claude`, the update moves the files out of it: commit that, add
+them where the repo keeps `~/.config`, and leave out `.claude/co-herdr`, which is such a link too.
 
 ### From before there was a shared file
 
