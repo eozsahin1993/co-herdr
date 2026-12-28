@@ -81,7 +81,8 @@ What is installed are links into the clone, so what the clone has checked out is
 `coh update` changes nothing in a clone with uncommitted changes, or on a branch of your own.
 
 If an update changed the program of the report and usage panes, the next pane you start gets the new one by itself, and
-so does [herdr's bar](dashboard.md#the-look-of-herdr-itself). A pane that is open runs the old one until you press Ctrl-C in it and run `coh layout`.
+so does [herdr's bar](dashboard.md#the-look-of-herdr-itself). A pane that is open runs the old one until you press
+Ctrl-C in it and run `coh layout`.
 
 The releases named `panes-…` on GitHub are only that program, not a version of co-herdr.
 

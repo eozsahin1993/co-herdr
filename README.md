@@ -2,8 +2,8 @@
 
 **Tell one Claude what you want built. It runs a team of Claude Code sessions that build it.**
 
-Each task gets a session of its own, on its own branch. It ends in a pull request that another Claude has reviewed and that
-passed your project's CI. You answer questions and decide what is merged, at your computer or from your phone.
+Each task gets a session of its own, on its own branch. It ends in a pull request that another Claude has reviewed and
+that passed your project's CI. You answer questions and decide what is merged, at your computer or from your phone.
 
 <img src="docs/demo.gif" width="680" alt="A recording. You ask for two things, and two sessions start. The report shows how far each one is. One asks a question, you answer it, and both pull requests are merged after you say so.">
 
@@ -18,17 +18,17 @@ passed your project's CI. You answer questions and decide what is merged, at you
 
 - **The coordinator** is the Claude you talk to. It hands out the work and writes no code itself.
 - **A lead** is a Claude that owns one task until its pull request is merged. The docs also call a task a topic.
-- **[herdr](https://herdr.dev/tui/)** is the terminal they all run in. It shows many terminals in one window, and keeps them
-  running when you close it.
+- **[herdr](https://herdr.dev/tui/)** is the terminal they all run in. It shows many terminals in one window, and keeps
+  them running when you close it.
 
 ## Install
 
 You need a Mac or Linux, a project on GitHub, and [Claude Code](https://claude.com/claude-code), logged in with a Claude
 plan. Every session counts toward that plan's usage.
 
-**What may they do without asking?** All of them run in Claude Code's auto mode: ordinary steps, such as edits, tests, commits and
-pull requests, run by themselves, and risky ones are checked or blocked. You can have every step ask you instead:
-[permissions](docs/settings.md#permissions).
+**What may they do without asking?** All of them run in Claude Code's auto mode: ordinary steps, such as edits, tests,
+commits and pull requests, run by themselves, and risky ones are checked or blocked. You can have every step ask you
+instead: [permissions](docs/settings.md#permissions).
 
 **1. Get the tools.** With [Homebrew](https://brew.sh):
 
@@ -36,6 +36,9 @@ pull requests, run by themselves, and risky ones are checked or blocked. You can
 brew install herdr gh git jq
 gh auth login
 ```
+
+On Linux without Homebrew, get herdr with `curl -fsSL https://herdr.dev/install.sh | sh`, and the others from your
+package manager.
 
 This herdr is the terminal version. The Herdr desktop app is a different program, and doesn't work with co-herdr.
 
@@ -49,8 +52,8 @@ herdr integration install claude
 
 The last line adds a small hook to Claude Code. With it, the report can show what a lead asks you.
 
-**3. Check it.** Open a new terminal window, and type `coh --version`. If it says `command not found`, run this, then open a
-new window again (with bash, use `~/.bashrc`):
+**3. Check it.** Open a new terminal window, and type `coh --version`. If it says `command not found`, run this, then
+open a new window again (with bash, use `~/.bashrc`):
 
 ```bash
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
@@ -83,18 +86,21 @@ Say yes when it asks whether you trust the folder, then type `/exit`.
 coh init ~/code/website
 ```
 
-After a minute, `coordinator` is in the list at the left. Click it. Later, with some tasks open, it looks like this:
+This takes about a minute, and prints where the coordinator is. It's then in the list at the left, as `coordinator`.
+Click it. Later, with some tasks open, it looks like this:
 
 ![The herdr window, with four numbered parts: the list of sessions at the left, the chat with the coordinator in the middle, and the report above the usage at the right.](docs/pictures/window.png)
 
-1. **Your sessions.** Click one to go there. Red waits for you, yellow is working, green has stopped. `general` is a second
-   Claude, for questions that aren't tasks.
+1. **Your sessions.** Click one to go there. The dots are herdr's own: red waits for you, yellow is working, green has
+   stopped. The report has other colors, with the word beside them. `general` is a second Claude, for questions that
+   aren't tasks.
 2. **The coordinator.** You type here.
 3. **The report:** every task, and how far it is.
 4. **The usage:** how much of your Claude plan is used.
 
-**4. Answer its questions.** The first time, the coordinator asks four things: how much review you want, who merges, one or
-several pull requests per task, and how many sessions may work at once. The defaults are fine: every change is reviewed, and nothing is merged until you say so.
+**4. Answer its questions.** The first time, the coordinator asks four things: how much review you want, who merges, one
+or several pull requests per task, and how many sessions may work at once. The defaults are fine: every change is
+reviewed, and nothing is merged until you say so.
 
 **5. Say what you want,** in your own words:
 
@@ -125,8 +131,8 @@ It merges, and cleans up the lead and its branch. That's all of it.
 ### Ask for something
 
 Tell the coordinator, as many things at once as you like. Each one becomes a task with its own lead. For more on a task
-that's still open, say that too: "the export also needs the order date". It goes to the same lead. To
-drop a task, say so.
+that's still open, say that too: "the export also needs the order date". It goes to the same lead. To drop a task, say
+so.
 
 For a question or some research, use `general`.
 
@@ -134,7 +140,8 @@ For a question or some research, use `general`.
 
 <img src="docs/pictures/report.png" width="600" alt="The report. A red topic needs you, and shows its question. A yellow one waits for your review and has the number of its pull request. A blue one is working. The merged pull requests are below.">
 
-The five dots are the stages of a task, from left to right: **work → pull request → CI → review → merged**.
+The five dots are the stages of a task, from left to right: **work → pull request → CI → review → merged**. If your
+project has no CI, the coordinator says so.
 
 | Label | What it means | What you do |
 |---|---|---|
@@ -144,7 +151,7 @@ The five dots are the stages of a task, from left to right: **work → pull requ
 | **done** or **idle** | the lead stopped. The coordinator looks at what it did, and tells you if it needs you | nothing |
 
 - Click a task to go to its lead. Click an underlined `#41` to open that pull request.
-- `+2` on a row means that the lead has two helpers, called workers.
+- `+2` on a row means that the lead started two helpers for parts of its task, called workers.
 - A `?` in place of the third dot means that your GitHub login can't read the CI results.
 
 [More about the report and the usage](docs/dashboard.md)
@@ -157,19 +164,22 @@ The five dots are the stages of a task, from left to right: **work → pull requ
 
 ### Talk to a lead yourself
 
-Click it and type. Nothing of its task is merged or removed while you two are talking. When you're done, tell the lead so.
+Click it and type. Nothing of its task is merged or removed while you two are talking. When you're done, tell the lead
+so.
 
 ### Use it from your phone
 
-Open the Claude app, with the same account as on your computer, and go to the **Code** tab. The coordinator is there under
-your project's name, here `website`, and `general` is `website-general`. Your computer has to stay on and awake.
+Open the Claude app, with the same account as on your computer, and go to the **Code** tab. The coordinator is there
+under your project's name, here `website` (in herdr it's `website-coord`), and `general` is `website-general`. Your
+computer has to stay on and awake.
 
 - **Leads aren't there.** Ask the coordinator "what does it ask?", then tell it your answer. It passes it on.
 - **"What did I miss?"** gives you the report as a list.
-- **For notifications,** type `/config` in Claude on your computer, and turn on **Push when Claude decides**.
+- **For notifications,** type `/config` in any Claude Code session on your computer, and turn on **Push when Claude
+  decides**.
 
-It isn't there? On a Team or Enterprise plan, an owner first has to turn on
-[Remote Control](https://code.claude.com/docs/en/remote-control). It doesn't work with an API key.
+It isn't there? On a Team or Enterprise plan, an owner first has to turn on [Remote
+Control](https://code.claude.com/docs/en/remote-control). It doesn't work with an API key.
 
 ### Stop, and come back
 
@@ -179,8 +189,8 @@ It isn't there? On a Team or Enterprise plan, an owner first has to turn on
 
 ### Change a setting
 
-Tell the coordinator: "review more thoroughly", "at most two leads at once". Or type `/coh settings` in its chat to see them all.
-[What you can set](docs/settings.md)
+Tell the coordinator: "review more thoroughly", "at most two leads at once". Or type `/coh settings` in its chat to see
+them all. [What you can set](docs/settings.md)
 
 ### Update
 
