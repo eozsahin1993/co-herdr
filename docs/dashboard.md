@@ -44,8 +44,8 @@ whole row opens the pull request. Where it opens depends on where you sit:
 - **At another one**, with `herdr --remote`, a saved machine, or herdr started over SSH: herdr can't open a browser there
   for the report. So the click copies the address to your clipboard, and for 15 seconds the report says
   `copied: https://…`, or `copied the address` in a narrow pane. If your terminal passes on Ctrl-click, that on the
-  number or on the address opens it in your browser right away. On the number of a topic that is working or
-  blocked, it only copies while animations are on.
+  number or on the address opens it in your browser right away. On the number of a topic that is working, it only
+  copies while animations are on.
 - **Both are attached**: herdr doesn't say who clicked, so it does both.
 
 If you started herdr in an SSH session, your terminal has to allow programs to copy (OSC 52), and Ctrl-click opens the
@@ -97,8 +97,8 @@ screen shows counts as hidden, as herdr has one focus for all screens: there it'
 The colors are those of your herdr theme, and follow it when you change it. With herdr's theme `terminal`, the panes use
 colors of their own. With one that switches between light and dark by itself, they use the dark one's.
 
-A working topic has a spinner, light runs along the stage it's on, and what waits on you blinks. Only the drawing moves:
-nothing is read more often for it, and it stops while the tab is hidden. To have them stand still, set
+A working topic has a spinner, and light runs along the stage it's on. What waits on you stands still. Only the drawing
+moves: nothing is read more often for it, and it stops while the tab is hidden. To have it all stand still, set
 `Animations: off`, or tell the coordinator. Open panes follow within seconds.
 
 ## In any terminal
