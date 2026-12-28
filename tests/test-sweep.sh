@@ -161,6 +161,16 @@ keep_one_that_others_build_on() {
   not_called "worktree remove"; not_called "gh api"
 }
 
+ask_when_github_has_commits_that_are_not_here() {
+  topic; merged_by_hand
+  git clone -q "$T/origin.git" "$T/other"; git -C "$T/other" checkout -q feat/x
+  git -C "$T/other" commit -q --allow-empty -m "from elsewhere"; git -C "$T/other" push -q origin feat/x
+  verdict ask feat/x "commits on GitHub that are neither here nor in main"
+  passes "$sweep" --remove w1; passes "$sweep" --remove-done
+  not_called "worktree remove"; not_called "gh api"
+  exits 1 "$sweep" --check w1; has "from elsewhere"
+}
+
 # git itself doesn't take the branch of a squash merge for merged.
 a_squash_merged_branch_goes_too() {
   topic; commit "$path"; pull merged feat/x 7 "$(git rev-parse feat/x)"
@@ -275,6 +285,7 @@ check keep_one_with_the_job_below_an_empty_line
 check keep_one_whose_pane_cant_be_read
 check never_done_when_github_cant_say
 check keep_one_that_others_build_on
+check ask_when_github_has_commits_that_are_not_here
 check a_squash_merged_branch_goes_too
 check remove_takes_a_topic_by_its_label_or_branch
 check a_name_that_two_have_removes_nothing

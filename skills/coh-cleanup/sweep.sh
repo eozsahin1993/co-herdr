@@ -90,7 +90,7 @@ in_use() {
 # Prints "<verdict>\t<branch>\t<reason>" for workspace $1, whose agent status is $2, at $3.
 # Prints nothing if git or GitHub can't say: no answer must never read as "done".
 classify() {
-  local ws=$1 status=$2 path=$3 branch shown head changes open merged_head used
+  local ws=$1 status=$2 path=$3 branch shown head changes open merged_head used ahead
   branch=$(git -C "$path" branch --show-current) || return 1
   shown=${branch:-(detached)}  # never empty: an empty field is lost when the line is read back
   head=$(git -C "$path" rev-parse HEAD) || return 1
@@ -104,6 +104,11 @@ classify() {
     if [[ -n $open ]]; then printf 'keep\t%s\tpull request #%s is open\n' "$shown" "$open"; return; fi
   fi
   if [[ -z $branch ]]; then printf 'keep\t%s\tdetached HEAD: look at it yourself\n' "$shown"; return; fi
+  # Pushed from elsewhere: they would go with the remote branch.
+  if git rev-parse --quiet --verify "refs/remotes/origin/$branch" >/dev/null; then
+    ahead=$(git rev-list --count "refs/remotes/origin/$branch" --not "$head" "origin/$default") || return 1
+    if [[ $ahead != 0 ]]; then printf 'ask\t%s\tcommits on GitHub that are neither here nor in %s\n' "$shown" "$default"; return; fi
+  fi
   if git -C "$path" merge-base --is-ancestor "$head" "origin/$default"; then
     # A branch whose only reflog entry is its creation has had no work yet:
     # a lead just started, or not briefed yet. Its HEAD is in the default
