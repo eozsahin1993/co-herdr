@@ -118,7 +118,8 @@ there: leave it, and write one too if you set a `Worker model` by hand.
 
 **If several machines share these files, update co-herdr on all of them.** An older version takes a project's lines for
 models and efforts that it doesn't know for rules of yours, and moves them to the project's notes. There they no longer count, also
-after its update, and the project's `Worker model` is for leads again. Set them once more then, and take them off your rules.
+after its update, and the project's `Worker model` is for leads again. Set them once more then, and take them off your rules. It
+also drops a project's `Worker model` that is the same as for all projects, and the leads there then follow the `Lead model` for all.
 
 ## Permissions
 

@@ -466,6 +466,8 @@ files_that_cant_be_changed_get_their_turn_later() {
   passes "$settings" carry; has "can't read $(file)"
   # Not as if it said nothing.
   exits 1 "$settings" get 'Lead model'; exits 1 "$settings" get 'Worker effort'
+  exits 1 "$settings" --shared set 'Lead model' 'fable xhigh'; has "can't read $(file), so nothing was changed"
+  ! grep -e fable -e xhigh "$(shared)" || fail "it set half of it"
   chmod 644 "$(file)"
   passes "$settings" carry; has "Lead model: sonnet"
   equals "$(grep -c 'Lead model' "$(file)")" 1

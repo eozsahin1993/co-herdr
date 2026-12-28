@@ -892,6 +892,8 @@ check_value() {
   about "$1"
   reads_as "$1" "$2" || die "$1 can be $values, not: $2"
   of_role "$1" || return 0
+  # Both files are looked at while it's set: not half of it, then.
+  for on in "$own" "$shared"; do [[ ! -e $on || -r $on ]] || die "can't read $on, so nothing was changed"; done
   on=$(runs_on "$role")
   split_mark "$2"
   [[ $said == "$2" || $kind == "$on" ]] || die "$1 can't be for $kind, as that role runs on $on: set Agent first"
