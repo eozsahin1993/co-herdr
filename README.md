@@ -16,7 +16,7 @@ want, and you can [change them](docs/settings.md). It works with Claude Code, an
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/how-dark.svg">
-  <img src="docs/pictures/how-light.svg" width="560" alt="You tell the coordinator what you want. It starts one lead per task, each on its own branch. One lead works alone, another has two workers, which share its branch. Each lead makes one pull request, which is reviewed and passes CI. You merge it, or the coordinator does.">
+  <img src="docs/pictures/how-light.svg" width="616" alt="You tell the coordinator what you want. It starts one lead per task, each on its own branch. Three leads work side by side, and one of them has three workers, which share its branch. Each lead makes one pull request, which is reviewed and passes CI. You merge it, or the coordinator does.">
 </picture>
 </p>
 
