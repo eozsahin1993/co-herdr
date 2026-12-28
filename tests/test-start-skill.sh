@@ -6,8 +6,8 @@ source "$(dirname "$0")/lib.sh"
 
 start="$root/skills/coh/start.sh"
 prepare() {
-  mkdir -p "$HOME/.claude/co-herdr" "$T/bin"
-  echo role >"$HOME/.claude/co-herdr/coordinator.md"
+  mkdir -p "$HOME/.config/co-herdr" "$T/bin"
+  echo role >"$HOME/.config/co-herdr/coordinator.md"
   printf '#!/bin/sh\n:\n' >"$T/bin/sleep"; chmod +x "$T/bin/sleep"  # no waiting
   export PATH="$T/bin:$PATH"
 }

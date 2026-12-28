@@ -7,8 +7,8 @@
 source "$(dirname "$0")/lib.sh"
 
 prepare() {
-  mkdir -p "$HOME/.claude/co-herdr" "$HOME/.claude/sessions" "$T/bin"
-  echo role >"$HOME/.claude/co-herdr/coordinator.md"
+  mkdir -p "$HOME/.config/co-herdr" "$HOME/.claude/sessions" "$T/bin"
+  echo role >"$HOME/.config/co-herdr/coordinator.md"
   printf '#!/bin/sh\n:\n' >"$T/bin/sleep"; chmod +x "$T/bin/sleep"  # no waiting
   export PATH="$T/bin:$PATH"
   mkfifo "$T/fifo"
@@ -60,7 +60,7 @@ a_plain_one_is_ended_and_continued() {
   has "web-coord: back, with its conversation, as web on the phone"
   local start settings; start=$(start_of web-coord)
   settings=${start#* --settings }; settings=${settings% --resume c1}
-  equals "${start/"$settings"/JSON}" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.claude/co-herdr/coordinator.md --settings JSON --resume c1"
+  equals "${start/"$settings"/JSON}" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.config/co-herdr/coordinator.md --settings JSON --resume c1"
   # As light as a new one.
   equals "$(jq -c '[.autoCompactWindow, .env, .enableArtifact, (.permissions.deny | length), .skillOverrides["code-review"]]' <<<"$settings")" \
     '[null,null,false,6,"name-only"]'
@@ -92,15 +92,15 @@ a_wrong_size_in_the_settings_file_sets_none() {
 with_settings_that_cant_be_read_its_left_alone() {
   plain
   "$root/skills/coh-settings/settings.sh" --shared set "Coordinator model" opus >/dev/null
-  chmod 000 "$HOME/.claude/co-herdr/settings.md"
+  chmod 000 "$HOME/.config/co-herdr/settings.md"
   leaves
-  has "web-coord: can't read $HOME/.claude/co-herdr/settings.md, so it was left alone"
+  has "web-coord: can't read $HOME/.config/co-herdr/settings.md, so it was left alone"
   untouched
 }
 
 its_options_are_those_of_a_new_start() {
   prepare
-  ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
+  ln -s "$root/dashboard" "$HOME/.config/co-herdr/dashboard"
   "$root/skills/coh-settings/settings.sh" --project app set Permissions manual >/dev/null
   "$root/skills/coh-settings/settings.sh" --project app set "Compact at" 150k >/dev/null
   "$root/skills/coh-settings/settings.sh" --project app set "Message color" teal >/dev/null
@@ -260,7 +260,7 @@ a_slow_herdr_is_tried_again_and_another_error_is_told() {
 
 a_missing_role_ends_nothing() {
   plain
-  rm "$HOME/.claude/co-herdr/coordinator.md"
+  rm "$HOME/.config/co-herdr/coordinator.md"
   leaves
   has "run co-herdr's install.sh again"
   untouched

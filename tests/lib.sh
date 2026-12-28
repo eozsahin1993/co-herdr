@@ -9,7 +9,7 @@ suite=$(basename "$0" .sh); suite=${suite#test-}
 failures=0
 
 # Nothing of the caller's herdr, gh or git may reach the tests.
-while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(HERDR_|GIT_|GH_|GITHUB_|XDG_CONFIG_HOME$|CLAUDE_CODE_(IDLE|AUTO)_COMPACT)')
+while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(HERDR_|GIT_|GH_|GITHUB_|XDG_(CONFIG|STATE)_HOME$|CLAUDE_CODE_(IDLE|AUTO)_COMPACT)')
 
 # On macOS, /usr/bin/git and python3 can be Apple's stubs, which look for the real
 # ones on every call: slowly, in a temp HOME. So look them up once, before HOME changes.
@@ -136,8 +136,8 @@ worktree() {
 
 # by_hand <Key> <value>: the settings of the project app, written by hand, as settings.sh refuses a wrong value.
 by_hand() {
-  mkdir -p "$HOME/.claude/co-herdr/projects"
-  printf -- '# app\n\n- %s: %s\n' "$1" "$2" >"$HOME/.claude/co-herdr/projects/app.md"
+  mkdir -p "$HOME/.config/co-herdr/projects"
+  printf -- '# app\n\n- %s: %s\n' "$1" "$2" >"$HOME/.config/co-herdr/projects/app.md"
 }
 
 # commit <dir>: a new commit there.

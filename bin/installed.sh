@@ -1,23 +1,47 @@
-# shellcheck shell=bash
+#!/usr/bin/env bash
 # shellcheck disable=SC2034  # what it sets is for the script that sources it
-# Sourced by every script that needs what install.sh put in place. Sets:
-#   data          the role, the dashboard, the settings in settings.md and projects/, and what scripts remember in state/
+# The only place that knows where co-herdr's own files are. Every script that needs them sources
+# this, and the panes' program runs it: then it prints the folder. Sets:
+#   data          the settings in settings.md and projects/, older ones in backup/, links to the role and
+#                 the dashboard, and in state/ what scripts remember
 #   settings_sh   the coh-settings skill's script, the only one that reads and writes settings
+# and for bin/move.sh, which brings the files there: new_data, new_state, old_data and older_data.
 #
-# Until December 2026 the folder was ~/.claude/herdr-coord and the skill coord-settings. A
-# `git pull` brings these scripts at once, but only install.sh moves the folder and links the
-# skill. So in between this points to where they still are, and nothing starts a second folder.
-data="$HOME/.claude/co-herdr"
-[[ -e $data || ! -d $HOME/.claude/herdr-coord ]] || data="$HOME/.claude/herdr-coord"
-# With COH_ONLY_IN, as in the tests: never a folder outside that one, such as the user's real settings.
-if [[ -n ${COH_ONLY_IN:-} ]]; then
-  real=$(cd -P "$data" 2>/dev/null && pwd) || real=$data
-  only=$(cd -P "$COH_ONLY_IN" 2>/dev/null && pwd) || only=/nowhere
-  if [[ $real/ != "$only"/* && $real/ != "$COH_ONLY_IN"/* ]]; then
-    echo "co-herdr: $real is outside $COH_ONLY_IN (COH_ONLY_IN), so nothing was read or written" >&2
-    exit 1
-  fi
-  unset real only
+# The folder is ~/.config/co-herdr, or in $XDG_CONFIG_HOME, as herdr's own. Until January 2027 it was
+# ~/.claude/co-herdr, and until December 2026 ~/.claude/herdr-coord. Those are links to it now, and the
+# link counts, whatever XDG_CONFIG_HOME says: not every program that runs this has the same one.
+# A `git pull` brings these scripts at once, but only install.sh moves the folder. In between this
+# points to where it still is, and nothing starts a second one.
+old_data="$HOME/.claude/co-herdr" older_data="$HOME/.claude/herdr-coord"
+# An empty or a relative one doesn't count: it would be another folder wherever this runs.
+new_data="$HOME/.config/co-herdr" new_state="$HOME/.local/state/co-herdr"
+[[ ${XDG_CONFIG_HOME:-} != /* ]] || new_data="${XDG_CONFIG_HOME%/}/co-herdr"
+[[ ${XDG_STATE_HOME:-} != /* ]] || new_state="${XDG_STATE_HOME%/}/co-herdr"
+
+data=$new_data
+if [[ -L $old_data && -d $old_data ]]; then
+  data=$(readlink "$old_data")
+  [[ $data == /* ]] || data=$old_data
+# The role's link is there once install.sh is done: a folder without it isn't in use yet.
+elif [[ ! -L $new_data/coordinator.md ]]; then
+  if [[ -d $old_data ]]; then data=$old_data
+  elif [[ -d $older_data ]]; then data=$older_data; fi
 fi
+
+# keep_in <path>: with COH_ONLY_IN, as in the tests: never a folder outside that one, such as the user's
+# real settings. Of a path that isn't there yet, the folder it would be made in counts.
+keep_in() {
+  local at=$1 real only
+  [[ -n ${COH_ONLY_IN:-} ]] || return 0
+  if only=$(cd -P "$COH_ONLY_IN" 2>/dev/null && pwd); then
+    while [[ ! -d $at && $at == */* && -n ${at%/*} ]]; do at=${at%/*}; done
+    real=$(cd -P "$at" 2>/dev/null && pwd) || real=$at
+  else only=$COH_ONLY_IN real=$at; fi  # neither is there: by their names
+  [[ $real/ != "$only"/* ]] || return 0
+  echo "co-herdr: $1 is outside $COH_ONLY_IN (COH_ONLY_IN), so nothing was read or written" >&2
+  return 1
+}
+keep_in "$data" || exit 1
 settings_sh="$HOME/.claude/skills/coh-settings/settings.sh"
 [[ -x $settings_sh ]] || settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../skills/coh-settings/settings.sh"
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then printf '%s\n' "$data"; fi

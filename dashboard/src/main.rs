@@ -36,7 +36,7 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::exit;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::{env, io};
 use system::{every, run};
 use usage::Usage;
@@ -45,11 +45,22 @@ pub fn home() -> PathBuf {
     env::home_dir().unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// Where the settings and the state are. As in bin/installed.sh: the old folder counts until
-/// install.sh has moved it.
-pub fn state() -> PathBuf {
-    let (data, old) = (home().join(".claude/co-herdr"), home().join(".claude/herdr-coord"));
-    if !data.exists() && old.is_dir() { old } else { data }.join("state")
+/// The clone this program is in, at dashboard/bin/.
+pub fn clone() -> PathBuf {
+    let program = env::current_exe().and_then(|path| path.canonicalize()).unwrap_or_default();
+    program.ancestors().nth(3).map(PathBuf::from).unwrap_or_default()
+}
+
+/// Where the scripts and the panes remember things. Only bin/installed.sh knows the folder, so it's asked, once.
+pub fn state() -> &'static Path {
+    static STATE: OnceLock<PathBuf> = OnceLock::new();
+    STATE.get_or_init(|| {
+        let script = clone().join("bin/installed.sh");
+        match run(&script.to_string_lossy(), &[]) {
+            Some(data) if !data.trim().is_empty() => Path::new(data.trim_end_matches('\n')).join("state"),
+            _ => fail(&format!("coh: {} doesn't say where co-herdr's files are", script.display())),
+        }
+    })
 }
 
 /// A pane's content. `Sync`, as threads of its own keep it up to date while it's drawn.

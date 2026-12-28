@@ -5,7 +5,7 @@
 source "$(dirname "$0")/lib.sh"
 
 coordinator="$root/bin/coh"
-role() { mkdir -p "$HOME/.claude/co-herdr"; echo role >"$HOME/.claude/co-herdr/coordinator.md"; }
+role() { mkdir -p "$HOME/.config/co-herdr"; echo role >"$HOME/.config/co-herdr/coordinator.md"; }
 setting() { "$root/skills/coh-settings/settings.sh" --project app get "$1"; }
 nothing_opened() { not_called " create "; not_called "agent start"; }
 
@@ -76,7 +76,7 @@ wrong_names_and_places_are_refused() {
 
 a_missing_role_is_refused() {
   exits 1 "$coordinator" web "$repo"
-  has "missing $HOME/.claude/co-herdr/coordinator.md"
+  has "missing $HOME/.config/co-herdr/coordinator.md"
   nothing_opened
 }
 
@@ -96,7 +96,7 @@ starts_without_flags_or_settings() {
   passes "$coordinator" web "$repo"
   has "coordinator web "
   has "permissions auto"
-  [[ ! -e $HOME/.claude/co-herdr/projects/app.md ]] || fail "it wrote settings nobody asked for"
+  [[ ! -e $HOME/.config/co-herdr/projects/app.md ]] || fail "it wrote settings nobody asked for"
 }
 
 every_flag_is_written_to_the_settings() {
@@ -114,7 +114,7 @@ the_settings_for_all_projects_count() {
   "$root/skills/coh-settings/settings.sh" --shared set "Compact at" 150k >/dev/null
   passes "$coordinator" web "$repo"
   has "permissions manual"; has "compacts at 150000 tokens"
-  has "settings: $HOME/.claude/co-herdr/settings.md"
+  has "settings: $HOME/.config/co-herdr/settings.md"
   passes "$coordinator" two "$repo" --permissions acceptEdits
   has "permissions acceptEdits"; has "compacts at 150000 tokens"
 }
@@ -157,9 +157,9 @@ a_wrong_model_in_the_settings_file_starts_it_without() {
 settings_that_cant_be_read_start_nothing() {
   role
   "$root/skills/coh-settings/settings.sh" --shared set "Coordinator model" opus >/dev/null
-  chmod 000 "$HOME/.claude/co-herdr/settings.md"
+  chmod 000 "$HOME/.config/co-herdr/settings.md"
   exits 1 "$coordinator" web "$repo"
-  has "coh: can't read $HOME/.claude/co-herdr/settings.md, so nothing was started"
+  has "coh: can't read $HOME/.config/co-herdr/settings.md, so nothing was started"
   nothing_opened
 }
 
@@ -169,7 +169,7 @@ one_flag_alone_is_enough() {
   has "coordinator web "
   equals "$(setting Review)" thorough
   equals "$(setting Workers)" none
-  [[ ! -e $HOME/.claude/co-herdr/settings.md ]] || fail "a flag counts for its project alone"
+  [[ ! -e $HOME/.config/co-herdr/settings.md ]] || fail "a flag counts for its project alone"
 }
 
 no_repo_runs_in_a_plain_folder() {
@@ -350,7 +350,7 @@ every_color_has_a_theme() {
   equals "$(find "$root/themes" -type f | wc -l | tr -d ' ')" "$(($(wc -w <<<"$agent_message_colors") - 1))"
 }
 
-dashboard_installed() { ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"; }
+dashboard_installed() { ln -s "$root/dashboard" "$HOME/.config/co-herdr/dashboard"; }
 # layout <folder> [<flag>]: exactly the calls that open the dashboard there, in order.
 layout() {
   # shellcheck disable=SC2088  # typed as it is: the pane's shell expands it
@@ -450,7 +450,7 @@ without_the_dashboard_installed_it_says_so_and_starts() {
 the_coordinator_gets_the_status_line_and_general_does_not() {
   role; dashboard_installed
   passes "$coordinator" init "$repo"
-  equals "$(session_settings app-coord | jq -c .statusLine)" '{"type":"command","command":"~/.claude/co-herdr/dashboard/status-line.sh"}'
+  equals "$(session_settings app-coord | jq -c .statusLine)" '{"type":"command","command":"~/.config/co-herdr/dashboard/status-line.sh"}'
   [[ $(grep 'agent start app-general' "$FAKE/calls") != *--settings* ]] || fail "general got it too"
 }
 

@@ -3,7 +3,7 @@
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-limits() { cat "$HOME/.claude/co-herdr/state/limits.json" 2>/dev/null; }
+limits() { cat "$HOME/.config/co-herdr/state/limits.json" 2>/dev/null; }
 saved() { limits | jq -c .rate_limits; }
 # line <rate_limits, or nothing>: the status line, run as Claude Code does.
 line() {
@@ -21,7 +21,7 @@ both_limits_are_saved_with_the_time() {
   equals "$out" ""
   equals "$(saved)" "$both"
   (( $(date +%s) - $(limits | jq .at) < 60 )) || fail "wrong time: $(limits)"
-  equals "$(ls "$HOME/.claude/co-herdr/state")" limits.json
+  equals "$(ls "$HOME/.config/co-herdr/state")" limits.json
 }
 
 one_limit_alone_is_saved_without_the_other() {
@@ -57,15 +57,15 @@ old_numbers_of_an_idle_session_do_not_replace_newer_ones() {
 
 after_an_hour_lower_numbers_count() {
   line "$(five 50 2000000000)"
-  local file="$HOME/.claude/co-herdr/state/limits.json"
+  local file="$HOME/.config/co-herdr/state/limits.json"
   jq -c '.at -= 3700' "$file" >"$T/older"; cp "$T/older" "$file"
   line "$(five 30 2000000000)"
   equals "$(saved)" "$(five 30 2000000000)"
 }
 
 a_broken_file_is_replaced() {
-  mkdir -p "$HOME/.claude/co-herdr/state"
-  echo '{"at": 1' >"$HOME/.claude/co-herdr/state/limits.json"
+  mkdir -p "$HOME/.config/co-herdr/state"
+  echo '{"at": 1' >"$HOME/.config/co-herdr/state/limits.json"
   line "$(five 30 2000000000)"
   equals "$(saved)" "$(five 30 2000000000)"
 }
@@ -118,7 +118,7 @@ this_script_as_the_users_own_does_not_loop() {
 }
 
 the_settings_keep_the_users_other_fields() {
-  local command='"command":"~/.claude/co-herdr/dashboard/status-line.sh"'
+  local command='"command":"~/.config/co-herdr/dashboard/status-line.sh"'
   passes "$root/dashboard/status-line.sh" --settings "$repo"
   equals "$out" "{\"statusLine\":{\"type\":\"command\",$command}}"
   status_line "$HOME/.claude/settings.json" '{"type":"command","command":"echo mine","padding":2}'

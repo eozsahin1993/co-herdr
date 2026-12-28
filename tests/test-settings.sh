@@ -4,7 +4,7 @@
 source "$(dirname "$0")/lib.sh"
 
 settings="$root/skills/coh-settings/settings.sh"
-data() { echo "$HOME/.claude/co-herdr"; }
+data() { echo "$HOME/.config/co-herdr"; }
 file() { echo "$(data)/projects/app.md"; }
 notes() { echo "$(data)/projects/notes/app.md"; }
 shared() { echo "$(data)/settings.md"; }
@@ -401,7 +401,7 @@ an_empty_worker_model_from_before_is_no_trap() {
 # machine <name>: from here on, on that one. Both have the same files, by links, as with dotfiles.
 machine() {
   export HOME="$T/$1"
-  [[ -d $HOME ]] || { mkdir -p "$HOME/.claude/co-herdr" "$T/dotfiles/projects"; ln -s "$T/dotfiles/settings.md" "$(shared)"; ln -s "$T/dotfiles/projects" "$(data)/projects"; }
+  [[ -d $HOME ]] || { mkdir -p "$HOME/.config/co-herdr" "$T/dotfiles/projects"; ln -s "$T/dotfiles/settings.md" "$(shared)"; ln -s "$T/dotfiles/projects" "$(data)/projects"; }
 }
 machines_that_share_the_files_agree() {
   machine a

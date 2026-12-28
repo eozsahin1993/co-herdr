@@ -317,12 +317,12 @@ without_a_repository_its_agents_are_listed() {
 once_writes_nothing() {
   topic w1 feat/x working
   report 113 22
-  [[ ! -e $HOME/.claude/co-herdr ]] || fail "it wrote $(find "$HOME/.claude/co-herdr")"
+  [[ ! -e $HOME/.config/co-herdr ]] || fail "it wrote $(find "$HOME/.config/co-herdr")"
 }
 
 minutes_are_kept_over_a_restart() {
   topic w1 feat/x idle
-  local file="$HOME/.claude/co-herdr/state/app.report.json"
+  local file="$HOME/.config/co-herdr/state/app.report.json"
   passes live report "$file"
   jq 'map_values(. - 4500)' "$file" >"$T/earlier"; cp "$T/earlier" "$file"
   report 113 22

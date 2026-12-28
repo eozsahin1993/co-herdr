@@ -39,7 +39,7 @@ the review here", counts for that task only. Rules for your whole team belong in
 
 ## Where it all is
 
-In `~/.claude/co-herdr`, in plain text that you can read and edit:
+In `~/.config/co-herdr`, or `co-herdr` in `$XDG_CONFIG_HOME` if you set that, in plain text that you can read and edit:
 
 | File | What is in it |
 |---|---|
@@ -66,8 +66,24 @@ and this `projects/website.md`:
 website is reviewed thoroughly and its coordinator merges. It opens single pull requests, with three leads at most, like
 all others.
 
+### In a repo of your own
+
 To have the same settings on every machine, keep `settings.md` in your dotfiles and link to it. `projects/` can be a link
 too, as a whole folder. co-herdr writes to what the link leads to, and leaves the link.
+
+```bash
+mkdir -p ~/.config/co-herdr
+ln -sfn ~/dotfiles/co-herdr.md ~/.config/co-herdr/settings.md
+ln -sfn ~/dotfiles/co-herdr-projects ~/.config/co-herdr/projects
+```
+
+Until January 2027 the folder was `~/.claude/co-herdr`. An update moves it, with your links as they are, and leaves a link
+there. So a script of yours that makes its links at the old place goes on working, before or after co-herdr is installed.
+When you get to it, write `~/.config/co-herdr` there instead of `~/.claude/co-herdr`. That's all there is to change. If the
+script deletes the old folder and makes it anew, run `coh update` after it, which makes one of the two again.
+
+If the repo has all of `~/.config`, leave out `co-herdr/state`, `co-herdr/coordinator.md` and `co-herdr/dashboard`: these are
+links that the installer makes on each machine.
 
 ### From before there was a shared file
 

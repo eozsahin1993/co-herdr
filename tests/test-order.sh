@@ -39,7 +39,7 @@ PY
   trap 'kill "$socket_pid"; rm -rf "$T"' EXIT
   while [[ ! -S $T/s ]]; do sleep 0.1; done
 }
-role() { mkdir -p "$HOME/.claude/co-herdr"; echo role >"$HOME/.claude/co-herdr/coordinator.md"; }
+role() { mkdir -p "$HOME/.config/co-herdr"; echo role >"$HOME/.config/co-herdr/coordinator.md"; }
 other() { workspace "$1" "$T/elsewhere/$1" "${2:-$1}" idle "$T/code/other/.git"; }
 ours() { workspace "$1" "$T/worktrees/$1" "${2:-$1}"; }
 # sidebar <id>...: the workspaces, in that order.

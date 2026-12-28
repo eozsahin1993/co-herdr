@@ -4,7 +4,7 @@
 source "$(dirname "$0")/lib.sh"
 
 cleanup="$root/skills/coh/cleanup.sh"
-log() { cat "$HOME/.claude/co-herdr/state/app.sweep.log" 2>/dev/null; }
+log() { cat "$HOME/.config/co-herdr/state/app.sweep.log" 2>/dev/null; }
 # lead [<branch>]: this is the lead of that topic, in the middle of its turn, in workspace w1.
 lead() {
   local name=${1:-feat/x}
@@ -155,7 +155,7 @@ every_list_of_words_has_it() {
     [[ $(grep '^argument-hint:' "$skill") == *"$word"* ]] || fail "the hint lacks $word"
     exits 1 "$root/skills/coh/start.sh" nonsense; has "/coh $word"
   done
-  mkdir -p "$HOME/.claude/co-herdr"; echo role >"$HOME/.claude/co-herdr/coordinator.md"
+  mkdir -p "$HOME/.config/co-herdr"; echo role >"$HOME/.config/co-herdr/coordinator.md"
   for word in kickoff cleanup yourself; do exits 1 "$root/bin/coh" "$word"; has "type /coh $word"; done
   not_called " create "
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start a phone coordinator: a Claude session with Remote Control on and the
-# coordinator role from ~/.claude/co-herdr/coordinator.md. In a repo it gets its
+# coordinator role from ~/.config/co-herdr/coordinator.md. In a repo it gets its
 # own herdr worktree; with --no-repo it runs in the folder itself, in its own herdr
 # workspace, for a project with no code repository: none yet, or a folder whose git
 # is something else, like a notes vault's local backup.

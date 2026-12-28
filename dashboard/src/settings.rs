@@ -1,8 +1,6 @@
 //! The settings in force in a project, which the coh-settings skill keeps: its settings.sh reads them.
 
 use crate::system::{run, stamp, Stamp};
-use std::env;
-use std::path::PathBuf;
 
 pub struct Settings {
     project: String,
@@ -12,11 +10,9 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// With the settings.sh of the clone this program is in, at dashboard/bin/.
+    /// With the settings.sh of the clone this program is in.
     pub fn new(project: &str) -> Self {
-        let program = env::current_exe().and_then(|path| path.canonicalize()).unwrap_or_default();
-        let clone = program.ancestors().nth(3).map(PathBuf::from).unwrap_or_default();
-        let script = clone.join("skills/coh-settings/settings.sh").to_string_lossy().into_owned();
+        let script = crate::clone().join("skills/coh-settings/settings.sh").to_string_lossy().into_owned();
         Settings { project: project.to_owned(), script, read: None }
     }
 

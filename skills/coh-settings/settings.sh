@@ -20,7 +20,7 @@
 # The project is the repo you run it in (by its main checkout's folder name),
 # or the folder itself outside a repo. --project <name> picks one instead.
 #
-# The files, in ~/.claude/co-herdr:
+# The files, in ~/.config/co-herdr (bin/installed.sh):
 #   settings.md                      for all projects: settings, and the user's rules
 #   projects/<project>.md            the settings of one project, where it differs
 #   projects/notes/<project>.md      its rules and its "Next up" list
@@ -302,9 +302,9 @@ trap clean_up EXIT
 take_lock() {
   local path="$data/state/settings.lock" tries=0 owner
   [[ -z $lock ]] || return 0
-  mkdir -p "$data/state"
-  until ln -s "$$" "$path" 2>/dev/null; do
-    [[ -w $data/state ]] || die "can't write in $data/state, so nothing was changed"
+  # Not there although it was just made: bin/move.sh is moving it.
+  until mkdir -p "$data/state" 2>/dev/null; ln -s "$$" "$path" 2>/dev/null; do
+    [[ -w $data/state || ( ! -e $data/state && -w $data ) || ! -e $data ]] || die "can't write in $data/state, so nothing was changed"
     owner=$(readlink "$path" || true)
     if [[ -n $owner ]] && ! kill -0 "$owner" 2>/dev/null; then rm -f "$path"; fi
     (( ++tries < 100 )) || die "another session has been changing the settings for 10 seconds, so nothing was changed. If none is: rm $path"

@@ -13,7 +13,7 @@
 # A lead that runs this is working, and sweep.sh leaves a topic alone while an agent works. So
 # this only looks, and leaves the rest to a process of its own: that waits until this turn is
 # over, and then sweep.sh checks all of it again, this agent included. If this session gets
-# another turn first, also a short one during that check, nothing is removed. What it did is in ~/.claude/co-herdr/state/<project>.sweep.log.
+# another turn first, also a short one during that check, nothing is removed. What it did is in ~/.config/co-herdr/state/<project>.sweep.log.
 set -euo pipefail
 
 skill=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
