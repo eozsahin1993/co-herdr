@@ -13,8 +13,10 @@ tests/run.sh sweep    # one test file: tests/test-sweep.sh
 
 It needs `git`, `jq`, `python3`, `shellcheck` and `cargo` ([Rust](https://rustup.rs)). After a change of
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
-and a temp home folder, so they touch nothing of yours. CI runs the same
-command on every pull request and on `main`.
+and a temp home folder, so they touch nothing of yours. CI runs the same command on every pull request and on `main`.
+
+To try something by hand with made-up settings, set `HOME` and `COH_ONLY_IN` to a scratch folder, as the tests do.
+co-herdr's scripts then stop with an error rather than use settings outside it.
 
 ```bash
 tests/perf.sh                       # what the report and usage panes cost, in two minutes

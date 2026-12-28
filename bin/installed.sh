@@ -9,5 +9,14 @@
 # skill. So in between this points to where they still are, and nothing starts a second folder.
 data="$HOME/.claude/co-herdr"
 [[ -e $data || ! -d $HOME/.claude/herdr-coord ]] || data="$HOME/.claude/herdr-coord"
+# With COH_ONLY_IN, as in the tests: never a folder outside that one, such as the user's real settings.
+if [[ -n ${COH_ONLY_IN:-} ]]; then
+  real=$(cd -P "$data" 2>/dev/null && pwd) || real=$data
+  if [[ $real/ != "$COH_ONLY_IN"/* ]]; then
+    echo "co-herdr: $real is outside $COH_ONLY_IN (COH_ONLY_IN), so nothing was read or written" >&2
+    exit 1
+  fi
+  unset real
+fi
 settings_sh="$HOME/.claude/skills/coh-settings/settings.sh"
 [[ -x $settings_sh ]] || settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../skills/coh-settings/settings.sh"

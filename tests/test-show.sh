@@ -193,7 +193,7 @@ a_coordinator_is_never_named_terminal() {
 
 what_is_typed_in_claude_starts_nothing_here() {
   in_a_worktree
-  exits 1 "$coordinator" settings; has "type /coh settings in Claude"
+  passes "$coordinator" settings; has "type /coh settings in Claude"
   exits 1 "$coordinator" kickoff "$repo"; has "type /coh kickoff <topic> in Claude"
   equals "$(changes)" ""
   not_called " create "

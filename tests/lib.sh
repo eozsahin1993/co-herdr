@@ -28,6 +28,10 @@ fi
 source "$root/dashboard/binary.sh"
 if [[ ! -x $program ]]; then "$root/dashboard/build.sh" >&2 || exit 1; fi
 
+# The real settings are out of reach: bin/installed.sh refuses any folder outside this one. Each
+# check sets it to its own temp folder, so what runs outside a check fails.
+export COH_ONLY_IN=/nowhere
+
 setup() {
   # mktemp first, on its own: cd "" stays where it is, and the trap would then
   # delete the checkout.
@@ -35,7 +39,7 @@ setup() {
   tmp=$(mktemp -d) && [[ -n $tmp && -d $tmp ]] || fail "mktemp -d gave no folder"
   T=$(cd "$tmp" && pwd -P) && [[ -n $T ]] || fail "can't enter $tmp"
   trap 'rm -rf "$T"' EXIT
-  export HOME="$T/home" FAKE="$T/fake" HERDR_ENV=1 PATH="$root/tests/fakes:$PATH"
+  export HOME="$T/home" FAKE="$T/fake" COH_ONLY_IN="$T" HERDR_ENV=1 PATH="$root/tests/fakes:$PATH"
   export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
   export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
   mkdir -p "$HOME/.claude/skills" "$FAKE" "$T/code"

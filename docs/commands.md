@@ -9,7 +9,7 @@ panes needs a session or a terminal inside herdr.
 coh: start and watch co-herdr's Claude sessions, in a terminal inside herdr
 
 Start
-  coh init            set up the project you're in, with its coordinator
+  coh init            set up this project: coordinator and general session
   coh <name>          start only a coordinator, with a name you pick
   coh resume          bring them back after a restart of herdr
 

@@ -892,6 +892,23 @@ every_value_has_words() {
     'Worker_model opus' 'Compact_at 200k' 'Animations on' 'Animations off' 'Message_color off' 'Message_color theme' 'Message_color teal')
 }
 
+# Such as the real ones, reached with another HOME or through the link that an old install left.
+settings_outside_the_tests_are_refused() {
+  local real="$T/real" call
+  mkdir -p "$real/.claude/co-herdr" "$T/try/.claude"
+  ln -s "$real/.claude/co-herdr" "$T/try/.claude/herdr-coord"
+  export COH_ONLY_IN="$T/try"
+  for HOME in "$real" "$T/try"; do
+    for call in "--shared set Review none" "set Merge me" "show" "show --terminal"; do
+      # shellcheck disable=SC2086  # the words of a call
+      exits 1 "$settings" $call
+      has "is outside $T/try"
+    done
+  done
+  equals "$(ls -A "$real/.claude/co-herdr")" ""
+}
+
+check settings_outside_the_tests_are_refused
 check coh_settings_shows_a_project_with_its_own
 check coh_settings_shows_a_project_without_its_own
 check coh_settings_outside_a_project_shows_those_for_all
