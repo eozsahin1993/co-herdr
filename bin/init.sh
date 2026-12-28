@@ -1,0 +1,128 @@
+# shellcheck shell=bash disable=SC2154  # some variables are bin/coh's
+# Sourced by bin/coh for `coh init`: what has to be there before a coordinator can start, in any
+# terminal, also outside herdr. What only the user may do, such as logging in or trusting a folder, is
+# asked by the program it belongs to, and answered by them. In what isn't a terminal, as when Claude
+# runs /coh, nothing is asked: then what is missing stops the start, or is said.
+typed=false
+if [[ -t 0 && -t 1 ]]; then typed=true; fi
+
+# busy <what>: shows in a terminal that this is at work, until calm. get.sh has the same, as it runs alone.
+spinner=""
+busy() {
+  $typed || return 0
+  (
+    trap 'exit 0' TERM
+    while kill -0 $$ 2>/dev/null; do
+      for sign in ⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏; do printf '\r\033[K%s %s' "$sign" "$1"; sleep 0.1; done
+    done
+  ) &
+  spinner=$!
+}
+calm() {
+  [[ -n $spinner ]] || return 0
+  kill "$spinner" 2>/dev/null || true
+  wait "$spinner" 2>/dev/null || true
+  spinner=""
+  printf '\r\033[K'
+}
+# ok <what>: it's done. Only for someone who watches.
+ok() {
+  calm
+  $typed || return 0
+  if [[ -z ${NO_COLOR:-} ]]; then printf '\033[32m✓\033[0m %s\n' "$1"; else printf '✓ %s\n' "$1"; fi
+}
+
+# check_project: stops where no coordinator can work: in $dir, a repository unless $no_repo.
+check_project() {
+  local tool
+  # As Claude Code notes it down: without links, and spelled as it is, where the disk ignores upper and lower case.
+  real_dir=$(cd "$dir" && env pwd -P) || die "can't open $dir"
+  [[ ! $dir -ef $HOME && $dir != / ]] \
+    || die "$dir isn't a project, so nothing was started. Go to your project's folder first, or name it: coh init ~/code/website"
+  for tool in herdr jq git "$agent_kind"; do
+    command -v "$tool" >/dev/null || die "$tool isn't installed, so nothing was started. See https://github.com/eozsahin1993/co-herdr#install"
+  done
+  $no_repo || git -C "$dir" rev-parse --quiet --verify 'HEAD^{commit}' >/dev/null \
+    || die "the repository in $dir has no commit yet, and the coordinator's worktree needs one, so nothing was started. Commit something, then run this again"
+}
+
+# meet_agent: Claude Code's own questions, where it hasn't been used yet: its login, and whether
+# the user trusts this folder. Worktrees of a repository go by the answer for its main checkout.
+meet_agent() {
+  $typed || return 0
+  if ! agent_logged_out && agent_knows_folder "$real_dir"; then return 0; fi
+  agent_meet "$real_dir" || die "nothing was started: $agent_name needs an answer to that first. To answer it after all, run this again"
+  ok "$agent_name knows the project"
+}
+
+# github_host: the host of the project's repository, or nothing.
+github_host() {
+  local url host
+  url=$(git -C "$dir" remote get-url origin 2>/dev/null) || return 0
+  case $url in
+    *://*) host=${url#*://}; host=${host%%/*}; host=${host##*@}; host=${host%%:*} ;;
+    /* | .*) return 0 ;;
+    *:*) host=${url%%:*}; host=${host##*@} ;;
+    *) return 0 ;;
+  esac
+  # Names that people give it in their ssh config, for a second account.
+  case $host in github.com-* | github-* | ssh.github.com) host=github.com ;; esac
+  echo "$host"
+}
+# meet_github: GitHub's own login, if there is none yet. The coordinator starts without it too.
+meet_github() {
+  local host url args=()
+  if ! $typed || $no_repo; then return 0; fi
+  host=$(github_host)
+  if [[ -z $host ]]; then echo "This project isn't on GitHub yet. Pull requests and CI need it there."; return; fi
+  if ! command -v gh >/dev/null; then echo "gh isn't installed, and pull requests go through it. See https://github.com/eozsahin1993/co-herdr#install"; return; fi
+  # Not gh auth status: that asks GitHub, and fails without a network too.
+  if gh auth token --hostname "$host" >/dev/null 2>&1; then return 0; fi
+  if [[ $host != github.com && $host != *.ghe.com ]]; then
+    echo "The project is on $host. If that's a GitHub of your own, pull requests need you to log in to it: gh auth login --hostname $host"; return
+  fi
+  url=$(git -C "$dir" remote get-url origin)
+  args=(--hostname "$host" --web)
+  if [[ $url == http* ]]; then args+=(--git-protocol https)
+  else
+    args+=(--git-protocol ssh)  # this project's key works already
+    if gh auth login --help 2>/dev/null | grep -e --skip-ssh-key >/dev/null; then args+=(--skip-ssh-key); fi
+  fi
+  printf "\nYou aren't logged in to GitHub yet, and pull requests go through your account. This is GitHub's own login.\n\n"
+  if gh auth login "${args[@]}"; then echo; ok "GitHub"
+  else printf "\nGoing on without it. The coordinator can't open pull requests until you run: gh auth login\n"; fi
+}
+
+# start_herdr: herdr in the background, unless it runs. It goes on when this terminal closes.
+start_herdr() {
+  if [[ ${HERDR_ENV:-} == 1 ]] || herdr workspace list >/dev/null 2>&1; then return 0; fi
+  busy "starting herdr"
+  # In a process group of its own (-m), so that Ctrl-C here isn't meant for it too.
+  ( set -m; cd "$HOME" && nohup herdr server </dev/null >/dev/null 2>&1 & )
+  for _ in {1..60}; do
+    if herdr workspace list >/dev/null 2>&1; then ok "herdr is running"; return 0; fi
+    sleep 0.25
+  done
+  die "herdr didn't start, so nothing else was. Try it by itself: herdr"
+}
+
+# finish_start: what a coordinator that is back still lacks if its start was stopped halfway: the
+# panes beside it, and its first message. herdr goes on starting Claude after a Ctrl-C here.
+finish_start() {
+  local ws folder
+  IFS='|' read -r ws folder < <(herdr agent get "$coord" 2>/dev/null | jq -r '.result.agent | "\(.workspace_id)|\(.cwd)"') || return 0
+  if [[ -x $dashboard/open.sh ]]; then HERDR_WORKSPACE_ID=$ws "$dashboard/open.sh" >/dev/null 2>&1 || true; fi
+  [[ -z $(agent_latest "$folder" "$coord") ]] || return 0
+  herdr agent wait "$coord" --until idle --timeout 60000 >/dev/null 2>&1 || true
+  send_prompt "$coord" "$first_prompt"
+}
+
+# go_there: to the coordinator, for whoever typed this.
+go_there() {
+  $typed || { [[ ${HERDR_ENV:-} == 1 ]] || echo "To see it, open herdr in a terminal: herdr"; return 0; }
+  herdr agent focus "$coord" >/dev/null 2>&1 || true
+  [[ ${HERDR_ENV:-} != 1 ]] || return 0
+  printf '\nOpening herdr. To leave: ctrl+b, then q. Everything keeps running, and herdr brings you back.\n'
+  sleep 2  # to read that
+  exec herdr
+}

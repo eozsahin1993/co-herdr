@@ -72,8 +72,7 @@ takes a while to start:
 
 Then tell the user in a line or two, from what it printed:
 
-- **It's running:** which herdr workspace it's in, and its name on the phone. A new
-  one asks about its settings there, not here. This session can't become the
+- **It's running:** which herdr workspace it's in, and its name on the phone. This session can't become the
   coordinator, since the role and Remote Control are set when a session starts, so
   it can be closed. Leave that last part out if you are the coordinator, a general
   session, a topic's lead or a worker yourself.

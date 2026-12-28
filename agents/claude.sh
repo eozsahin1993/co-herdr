@@ -136,6 +136,30 @@ agent_close_question=esc  # the key that closes a question without an answer
 # screen, which herdr takes for a session that is ready. One too old to say counts as logged in.
 agent_logged_out() { [[ $(claude auth status --json </dev/null 2>/dev/null | jq -r .loggedIn 2>/dev/null) == false ]]; }
 
+# What it knows of the user and their folders: Claude Code's own file, and it may change. A folder that
+# they said to trust has the mark there. One that it has run in has an entry, with or without that.
+agent_notes() { jq -e --arg dir "${1:-}" "$2" "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" >/dev/null 2>&1; }
+# agent_knows_folder <folder>: whether it starts there without asking anything first.
+# shellcheck disable=SC2016  # the $dir in these is jq's
+agent_knows_folder() { agent_notes "$1" '.projects[$dir].hasTrustDialogAccepted == true'; }
+# agent_meet <folder>: has it ask the user, in this terminal, what only they can answer: the login, and
+# whether they trust the folder. Then it closes. Fails if it couldn't start there after that.
+agent_meet() {
+  if agent_logged_out && agent_notes "" .hasCompletedOnboarding; then
+    printf "\nYou aren't logged in to Claude yet. This is Claude Code's own login.\n\n"
+    claude auth login || return 1
+  fi
+  if agent_knows_folder "$1"; then return 0; fi
+  if agent_notes "" .hasCompletedOnboarding; then
+    printf "\nClaude Code asks whether you trust this folder. Choose with the arrow keys, then press Enter.\n\n"
+  else printf "\nClaude Code is new here, and asks a few things first. Choose with the arrow keys, then press Enter.\n\n"; fi
+  # With /exit as its first prompt, it closes by itself. After Esc at the question it says that all is
+  # well too, so go by what it noted down.
+  (cd "$1" && claude /exit) || return 1
+  # shellcheck disable=SC2016
+  ! agent_logged_out && agent_notes "$1" '.projects | has($dir)'
+}
+
 agent_least_compact=100000  # the fewest tokens it takes as the size to compact at
 # What a coordinator goes without, as its context starts with all of it: tools and
 # subagents its role never uses, artifacts, and the descriptions of Claude Code's and

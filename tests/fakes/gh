@@ -41,5 +41,11 @@ case "${args[0]:-} ${args[1]:-}" in
   "release create") printf '%s\n' "${args[@]}" >"$FAKE/created" ;;
   "api repos/"*/commits/*) cat "$FAKE/remote-commit" ;;
   "api -X"|"extension list"|"auth status") ;;
+  # $FAKE/gh-logged-out: nobody is yet. $FAKE/gh-declined: nor does the user want to.
+  "auth token") [[ ! -e $FAKE/gh-logged-out ]] || { echo "no oauth token found" >&2; exit 1; }; echo token ;;
+  "auth login")
+    if [[ "${args[*]}" == *--help* ]]; then echo "      --skip-ssh-key"; exit; fi
+    [[ ! -e $FAKE/gh-declined ]] || exit 1
+    rm -f "$FAKE/gh-logged-out" ;;
   *) echo "gh ${args[*]}" >>"$FAKE/unknown"; exit 64 ;;
 esac

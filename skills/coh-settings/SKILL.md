@@ -29,8 +29,7 @@ something. The user can't see the output of your commands, so without that reply
 turn. Ask nothing, not with the AskUserQuestion tool either: a dialog hides the table, above all on
 a phone. The user says in words what to change.
 
-For yourself, `settings.sh show` prints more: the defaults, "Next up", the files, and under "Not set
-yet" what only the coordinator asks for, at its start, as its role says.
+For yourself, `settings.sh show` prints more: the defaults, "Next up" and the files.
 
 What each setting can be:
 

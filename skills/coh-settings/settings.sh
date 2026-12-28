@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Show and change the coordinator's settings: one line per setting, "- Key: value".
 #
-#   settings.sh show                 all of it: each setting in force, the user's rules, "Next up", and what to ask
+#   settings.sh show                 all of it: each setting in force, the user's rules and "Next up"
 #   settings.sh show --chat          only the settings and the rules, in plain words, for the user to read in the chat
 #   settings.sh show --terminal      the same as an aligned table: what `coh settings` prints
 #   settings.sh get <Key>            a setting's value in force
@@ -51,8 +51,6 @@ die() { echo "settings.sh: $*" >&2; exit 1; }
 
 keys=(Review Merge PRs Workers Permissions "Coordinator model" "Coordinator effort"
   "Lead model" "Lead effort" "Worker model" "Worker effort" "Compact at" Animations "Message color" Agent)
-# What the coordinator asks for, once: the shared ones, and Merge in each project.
-asked=(Review PRs Workers)
 
 a_word='[A-Za-z0-9][^[:space:]]*'
 # about <Key>: what it is without a line of its own, in $default, and what it may be, in $allowed
@@ -680,7 +678,7 @@ row() {
 }
 
 show() {
-  local k value from rules missing=() files=("$shared" "$own" "$data/projects/notes/$project.md")
+  local k value from rules files=("$shared" "$own" "$data/projects/notes/$project.md")
   echo "Settings of $project"
   echo
   echo "| Setting | In force | From | Default |"
@@ -697,13 +695,6 @@ show() {
   rules=$(rules_in "$shared"); [[ -z $rules ]] || printf '\nRules for all projects:\n\n%s\n' "$rules"
   rules=$(rules_in "$notes"); [[ -z $rules ]] || printf '\nRules for this project:\n\n%s\n' "$rules"
   rules=$(next_items); [[ -z $rules ]] || printf '\nNext up:\n\n%s\n' "$rules"
-  for k in "${asked[@]}"; do in_force "$k"; [[ $from != default ]] || missing+=("$k"); done
-  in_force Merge
-  if [[ ${#missing[@]} -gt 0 || $from == default ]]; then
-    printf '\nNot set yet, so ask the user first, in one question:\n'
-    [[ ${#missing[@]} -eq 0 ]] || echo "- for all projects (settings.sh --shared set): ${missing[*]/%/,}" | sed 's/,$//'
-    [[ $from != default ]] || echo "- for this project alone (settings.sh set): Merge"
-  fi
   printf '\nFiles:\n'
   for k in "${files[@]}"; do [[ ! -e $k ]] || echo "- $k"; done
 }
