@@ -68,6 +68,23 @@ compact_of() {
 }
 # color_of <project>: the color of the user's messages in the chat, as the project says it, or nothing.
 color_of() { [[ ! -x $settings_sh ]] || "$settings_sh" --project "$1" get "Message color" || true; }
+# coordinator_model <project>: the coordinator's own model and effort, in $model and $effort, empty for Claude Code's
+# default. What Claude wouldn't do as asked is said, and it starts all the same, without that.
+coordinator_model() {
+  local told
+  model="" effort=""
+  [[ -x $settings_sh ]] || return 0
+  model=$("$settings_sh" --project "$1" get "Coordinator model")
+  effort=$("$settings_sh" --project "$1" get "Coordinator effort")
+  if [[ $model == *[[:space:]]* ]]; then
+    echo "coh: Coordinator model in the settings of $1 isn't one word: $model. Going without, so your own default decides" >&2
+    model=""
+  fi
+  if ! told=$(agent_check_model "$model" "$effort"); then
+    echo "coh: Coordinator effort in the settings of $1: $told. Going without, so your own default decides" >&2
+    effort=""
+  elif [[ -n $told ]]; then echo "coh: $told" >&2; fi
+}
 # base_of <folder>: the default branch.
 base_of() {
   local base
@@ -82,7 +99,7 @@ send_prompt() {
     || echo "coh: $1 is up, but its first prompt may not have gone through: if it sits idle, write to it to get it started; check it in a terminal with: herdr agent read $1" >&2
 }
 
-no_repo=false review="" merge="" prs="" permissions="" workers="" worker_model="" compact_at="" animations="" message_color="" general=false no_general=false args=()
+no_repo=false review="" merge="" prs="" permissions="" workers="" coordinator_model="" lead_model="" worker_model="" compact_at="" animations="" message_color="" general=false no_general=false args=()
 # for_claude <word>: these are for Claude alone, and must not start a coordinator of that name.
 for_claude() {
   case $1 in
@@ -195,6 +212,8 @@ while [[ $# -gt 0 ]]; do
     --prs) prs=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
     --permissions) permissions=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
     --workers) workers=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --coordinator-model) coordinator_model=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --lead-model) lead_model=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
     --worker-model) worker_model=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
     --compact-at) compact_at=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
     --animations) animations=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
@@ -231,7 +250,6 @@ $general && ! $init && wrong name "--general goes with init" 1
 [[ -z $prs || $prs =~ ^(single|stacked)$ ]] || wrong "$about" "--prs is single (one per task) or stacked (small ones, each on the last)" 1
 [[ -z $permissions || $permissions =~ ^(auto|manual|acceptEdits)$ ]] || wrong "$about" "--permissions is auto, manual or acceptEdits; skipping the checks is left out on purpose" 1
 [[ -z $workers || $workers =~ ^([1-9][0-9]*|none)$ ]] || wrong "$about" "--workers is how many leads and their workers may be busy at once: a number, 1 or more, or none for no limit" 1
-[[ -z $worker_model || $worker_model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || wrong "$about" "--worker-model is auto (the coordinator picks per task) or one model for every lead and worker, such as sonnet or opus" 1
 [[ -z $compact_at ]] || tokens "$compact_at" >/dev/null || wrong "$about" "--compact-at is a number of tokens, 100000 or more, such as 200k or 300k" 1
 [[ -z $animations || $animations =~ ^(on|off)$ ]] || wrong "$about" "--animations is on or off: whether the report and usage panes move" 1
 [[ -z $message_color || $message_color == off ]] || agent_has_color "$message_color" || wrong "$about" "--message-color is off or one of ${agent_message_colors// /, }" 1
@@ -255,6 +273,18 @@ if $init; then coord=$name-coord; else coord=${name%-coord}-coord; fi
 if herdr agent get "$coord" >/dev/null 2>&1; then
   die "a live herdr agent is already named $coord"
 fi
+# The models and efforts, as settings.sh takes them: that asks the agent. Before anything is created, too.
+project=$(project_of "$dir" 2>/dev/null) || project=$name
+for flag in coordinator lead worker; do
+  case $flag in
+    coordinator) value=$coordinator_model key="Coordinator model" ;;
+    lead) value=$lead_model key="Lead model" ;;
+    worker) value=$worker_model key="Worker model" ;;
+  esac
+  [[ -n $value && -x $settings_sh ]] || continue
+  told=$("$settings_sh" --project "$project" check "$key" "$value" 2>&1) || wrong "$about" "--$flag-model: ${told#settings.sh: }" 1
+  [[ -z $told || $flag == coordinator ]] || echo "coh: --$flag-model: $told" >&2  # the coordinator's is said at its start
+done
 label=$coord gname=$name-general glabel=$name-general
 if $init && ! $no_repo; then label=coordinator glabel=general; fi
 # Checked before anything is created, so init doesn't stop with half of it up.
@@ -292,13 +322,15 @@ name_tab "$pane" coordinator
 # The settings, which the role reads at each start. Each flag sets a line for this project alone;
 # the rest of its file, and the settings for all projects, are kept as they are.
 project=$(project_of "$dir")
-if [[ -n $review$merge$prs$permissions$workers$worker_model$compact_at$animations$message_color ]]; then
+if [[ -n $review$merge$prs$permissions$workers$coordinator_model$lead_model$worker_model$compact_at$animations$message_color ]]; then
   [[ -x $settings_sh ]] || die "can't find the coh-settings skill to write the settings: in a terminal, run co-herdr's install.sh again"
   [[ -n $review ]] && "$settings_sh" --project "$project" set Review "$review" >/dev/null
   [[ -n $merge ]] && "$settings_sh" --project "$project" set Merge "$merge" >/dev/null
   [[ -n $prs ]] && "$settings_sh" --project "$project" set PRs "$prs" >/dev/null
   [[ -n $permissions ]] && "$settings_sh" --project "$project" set Permissions "$permissions" >/dev/null
   [[ -n $workers ]] && "$settings_sh" --project "$project" set Workers "$workers" >/dev/null
+  [[ -n $coordinator_model ]] && "$settings_sh" --project "$project" set "Coordinator model" "$coordinator_model" >/dev/null
+  [[ -n $lead_model ]] && "$settings_sh" --project "$project" set "Lead model" "$lead_model" >/dev/null
   [[ -n $worker_model ]] && "$settings_sh" --project "$project" set "Worker model" "$worker_model" >/dev/null
   [[ -n $compact_at ]] && "$settings_sh" --project "$project" set "Compact at" "$compact_at" >/dev/null
   [[ -n $animations ]] && "$settings_sh" --project "$project" set Animations "$animations" >/dev/null
@@ -307,9 +339,10 @@ fi
 mode=$(mode_of "$project")
 compact=$(compact_of "$project")
 color=$(color_of "$project")
+coordinator_model "$project"
 # Where the session runs, and what opens beside it there.
 if $no_repo; then place=$(cd "$dir" && pwd); else place=$(jq -r '.result.workspace.worktree.checkout_path' <<<"$created"); fi
-agent_coordinator_args "$name" "$place" "$mode" "$compact" "$color"
+agent_coordinator_args "$name" "$place" "$mode" "$compact" "$color" "$model" "$effort"
 
 herdr agent start "$coord" --kind "$agent_kind" --pane "$pane" --timeout 60000 -- "${agent_args[@]}" >/dev/null \
   || die "$agent_name didn't come up ready in pane $pane (a trust or approval prompt?); check it in a terminal with: herdr agent read $coord"
@@ -346,7 +379,7 @@ if $general; then
     || die "the general session didn't come up ready in pane $gpane; check it in a terminal with: herdr agent read $gname"
   echo "general $gname: workspace $gworkspace, pane $gpane, $gwhere"
 fi
-echo "coordinator $name ($coord in herdr): workspace $workspace, pane $pane, $where, permissions $mode${compact:+, compacts at $compact tokens}"
+echo "coordinator $name ($coord in herdr): workspace $workspace, pane $pane, $where, permissions $mode${model:+, model $model}${effort:+, effort $effort}${compact:+, compacts at $compact tokens}"
 if [[ -x $settings_sh ]]; then
   while IFS= read -r file; do [[ ! -e $file ]] || echo "settings: $file"; done < <("$settings_sh" --project "$project" files)
 fi

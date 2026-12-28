@@ -3,11 +3,12 @@
 # for a part of the topic that can run beside the lead's own work. Then brief it
 # with `herdr agent prompt`, from worker-brief.md.
 #
-#   start-worker.sh <tab name> [--model <model>]
+#   start-worker.sh <tab name> [--model <model>] [--effort <effort>]
 #
 # Run it as a topic's lead, from its own pane. The tab gets that name, such as
 # exporter, tests or research, and the worker is <lead>-<tab name>. It counts toward
-# the project's `Workers:` limit, and gets its permission mode and worker model.
+# the project's `Workers:` limit, and gets its permission mode and `Worker model:`,
+# unless --model or --effort say otherwise for this one.
 # It sends no notifications and can't ask the user anything: it asks its lead.
 # It can't start workers.
 #
@@ -16,7 +17,7 @@
 # name can be, so that goes on to start-lead.sh. From inside a topic it's refused.
 set -euo pipefail
 
-usage() { echo "usage: start-worker.sh <tab name> [--model <model>]" >&2; exit 2; }
+usage() { echo "usage: start-worker.sh <tab name> [--model <model>] [--effort <effort>]" >&2; exit 2; }
 
 [[ $# -ge 1 ]] || usage
 skill=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -28,10 +29,11 @@ in_topic() { jq -e --arg ws "$workspace" 'index($ws) != null' <<<"$topics" >/dev
 
 if [[ $1 == */* ]] && ! in_topic; then exec "$skill/start-lead.sh" "$@"; fi
 tab_name=$1; shift
-given_model=""
+given_model="" given_effort=""
 while [[ $# -gt 0 ]]; do
   case $1 in
     --model) given_model=${2:?}; shift 2 ;;
+    --effort) given_effort=${2:?}; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -46,7 +48,7 @@ lead=$(basename "$here")
 name="${lead:0:$((31 - ${#tab_name}))}-$tab_name"
 herdr agent get "$name" >/dev/null 2>&1 && die "a live herdr agent is already named $name"
 check_limit "$topics"
-choose_model "$given_model"
+choose_model worker "$given_model" "$given_effort"
 
 created=$(herdr tab create --workspace "$workspace" --cwd "$here" --label "$tab_name" --env HERDR_COORD_WORKER=1 --no-focus)
 pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herdr reply: $created"

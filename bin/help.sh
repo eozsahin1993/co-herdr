@@ -43,8 +43,11 @@ help_settings() { cat <<'TEXT'
   --permissions       auto (default), manual to approve each step, acceptEdits
   --workers           how many leads and workers may be busy at once, or none
                       for no limit (default)
-  --worker-model      auto: picked for each task, or one for all, like sonnet.
-                      By default, Claude Code's own default model
+  --coordinator-model the coordinator's model and, after it, the effort: such
+                      as sonnet or 'opus xhigh', or 'default xhigh' for an
+                      effort alone. By default, Claude Code's own default
+  --lead-model        the same for the leads, or auto: picked for each topic
+  --worker-model      the same for their workers, or auto
   --compact-at        the tokens at which its chat is summarized, from 100k.
                       By default, your own /autocompact decides
   --animations        whether the report and usage move: on (default) or off
@@ -200,7 +203,7 @@ in_color() {
   if [[ -t 1 && -z ${NO_COLOR:-} && ${TERM:-dumb} != dumb ]]; then
     local e=$'\033'
     sed -E -e "1s/^(coh[^:]*)/${e}[1;36m\1${e}[0m/" -e "s/^# (.*)/${e}[1m\1${e}[0m/" \
-      -e "s/^  ((coh|--)[^ ]*( [^ ]+)*)  /  ${e}[36m\1${e}[0m  /"
+      -e "s/^  (coh[^ ]*( [^ ]+)*)  /  ${e}[36m\1${e}[0m  /" -e "s/^  (--[^ ]+) /  ${e}[36m\1${e}[0m /"
   else sed 's/^# //'; fi
 }
 

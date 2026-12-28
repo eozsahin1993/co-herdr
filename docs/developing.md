@@ -32,6 +32,18 @@ has limits of its own, and a hidden one those without. CPU time and memory are o
 those of `main`, as they change from run to run. It runs the panes from outside, so it
 can't see what herdr itself spends on drawing them.
 
+## Adding a setting
+
+A setting is one of two things:
+
+- **It says what the user wants, and works with any tool**: `Review: thorough`, `Workers: 3`.
+- **Or its value is passed on to the tool as it is**, without translating or checking names here: `Lead model: opus`. What that
+  becomes is up to the tool's file in [`agents/`](../agents/README.md), and a value only goes to the tool it was written for.
+
+What only one tool has belongs in that tool's own settings, not here. The settings are listed in
+`skills/coh-settings/settings.sh`, the only script that reads and writes them. `coh` gets a flag for each that
+is asked for at the start, and `coh help`, [Settings](settings.md) and the coh-settings skill name it.
+
 ## Making a release
 
 A version is a tag like `v0.2.0` on a commit of `main`, higher than the last release. In a terminal, in the clone:

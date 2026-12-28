@@ -24,12 +24,14 @@ project follows. Only who merges always stays with the project.
 | `--prs` | `single`: one pull request per topic · `stacked`: small ones, each built on the last, for teams that review actively. A GitHub stack where the repo allows it, else a plain chain. The GitHub stack needs `gh extension install github/gh-stack` | `single` |
 | `--permissions` | `auto`, `manual` or `acceptEdits`: see [Permissions](#permissions) | `auto` |
 | `--workers` | how many leads and workers together may be busy at once. The rest wait. Lower it when you're near your usage limit | no limit |
-| `--worker-model` | `auto`: the coordinator picks, Sonnet for clear, mechanical work and Opus for the rest · or one model for all leads and workers, such as `sonnet` or `opus` | Claude Code's default |
+| `--coordinator-model` | the coordinator's model and, after it, the effort: `sonnet`, `'opus xhigh'`. See [Models and effort](#models-and-effort) | Claude Code's own default |
+| `--lead-model` | the same for leads · or `auto`: picked for each topic, Sonnet for clear, mechanical work and Opus for the rest | Claude Code's own default |
+| `--worker-model` | the same for workers, or `auto` | Claude Code's own default |
 | `--compact-at` | the size in tokens at which the coordinator's chat is summarized: `100k`, the lowest Claude Code takes, or more. See [Fewer tokens](#fewer-tokens) | your own `/autocompact` decides |
 | `--animations` | `on` or `off`: whether the report and usage panes move | `on` |
 | `--message-color` | `theme`: your own messages get a background that fits herdr's theme · `blue`, `teal`, `purple`, `amber`, or one of these with `-light` · `off`. See [Your messages in color](#your-messages-in-color) | `off` |
 
-It doesn't ask about the last four.
+The coordinator only asks about the first three and `--workers`.
 
 Anything else, tell the coordinator once, and it holds from then on: "write pull requests in English" for all projects, "run
 `make setup` in new worktrees here" for one. It tells you what it wrote down. An instruction for one task, such as "skip
@@ -73,6 +75,43 @@ Each project had all of its settings, rules and ideas in `projects/<project>.md`
 everything goes on as it was, and moves the rules and the "Next up" list to `projects/notes/`. It takes a setting out of a
 project only once `settings.md` says the same, and never who merges. The file as it was is in `backup/projects/`. If
 several machines share these files, update co-herdr on all of them.
+
+## Models and effort
+
+The coordinator, the leads and the workers can each have a model and an effort of their own. Say it in the chat: "leads on
+opus xhigh", "workers on sonnet", "the coordinator at high effort". In the files that is a line each, and what you leave
+out stays the default:
+
+```markdown
+- Coordinator effort: high
+- Lead model: opus
+- Lead effort: xhigh
+- Worker model: sonnet
+```
+
+- **Not set** means Claude Code's own default: the model you picked with `/model`, at its own effort. `default` says the same, for a
+  project that shouldn't follow the setting for all projects.
+- **The model and the effort count each by itself.** If all projects have leads on `opus` at `xhigh`, and one project says
+  `Lead model: sonnet`, its leads run on Sonnet at `xhigh`.
+- **`auto`**, for the model of leads and workers: it's picked for each topic. For one topic you can also just say so: "take Opus at
+  max effort for this one".
+- **They count from the next start of each**: leads and workers when they are started, the coordinator once it's restarted. For that,
+  close its Claude, and run `coh resume` in a terminal. The general session always has your default.
+
+co-herdr passes on what you write as it is, so everything that `claude --model` and `claude --effort` take works: `opus`, a full
+model name, `low` to `max`. It asks Claude Code what becomes of it, when you set it and at each start:
+
+- An effort that Claude Code doesn't have is refused. If it's in a file all the same, no lead or worker starts with
+  it, and the coordinator starts without it and says so. Claude Code itself would go on at its default without a word.
+- A model without effort levels, such as Haiku 4.5, runs without one, and you're told.
+- If `CLAUDE_CODE_EFFORT_LEVEL` is set in your shell or in Claude Code's settings, it beats every effort here. You're told that too.
+- One thing Claude Code doesn't say: a model that has fewer levels, such as Opus 4.6 without `xhigh`, runs at the next one below.
+
+A coordinator that is resumed without a model of its own goes on with the one its conversation had. So after you take the setting
+out, pick the model once in its chat with `/model`: press `s` there to change it for that session alone.
+
+Until January 2027, `Worker model` was for leads too. The update copies it to `Lead model` once, so your leads keep the model
+they had. The files as they were are in `backup/`.
 
 ## Permissions
 

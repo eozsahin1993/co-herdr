@@ -125,8 +125,11 @@ for old in "$HOME"/.claude/coordinator/projects/*.md; do
   else mv "$old" "$new" && echo "moved    $old to $new"; fi
 done
 
-# A project's file has only its settings now, not its rules and "Next up": see settings.sh.
+# Older settings: Worker model was for leads too, and a project's file has only its settings now, not its
+# rules and "Next up". See settings.sh.
 settings_sh="$here/skills/coh-settings/settings.sh"
+if $dry; then "$settings_sh" carry --dry-run
+else "$settings_sh" carry || echo "note     your settings stay as they are for now, and work all the same"; fi
 for file in "$data"/projects/*.md; do
   [[ -e $file ]] || continue
   if $dry; then "$settings_sh" --project "$(basename "$file" .md)" tidy --dry-run

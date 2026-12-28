@@ -10,7 +10,8 @@ with_other() {
   cp -R "$root/agents" "$root/bin" "$root/skills" "$root/dashboard" "$copy/"
   cat >"$copy/agents/other.sh" <<'OTHER'
 agent_name=Other
-agent_topic_args() { agent_args=("--as=$1" "--checks=$2" ${3:+"--brain=$3"}); }
+agent_topic_args() { agent_args=("--as=$1" "--checks=$2" ${3:+"--brain=$3"} ${4:+"--heat=$4"}); }
+agent_check_model() { [[ $2 != cold ]] || { echo "Other has no effort cold"; return 1; }; }
 agent_clean_env() { :; }
 agent_shows_background_job() { grep '^jobs: [1-9]' >/dev/null; }
 agent_question() { local screen; screen=$(cat); [[ $screen == *"PICK ONE"* ]] || return 1; echo "$screen"; }
@@ -23,10 +24,21 @@ setting() { "$root/skills/coh-settings/settings.sh" --project app set "$1" "$2" 
 of_kind() { jq -c --arg kind "$1" '.agent = $kind' "$FAKE/agents" >"$FAKE/agents.new"; mv "$FAKE/agents.new" "$FAKE/agents"; }
 
 the_setting_picks_the_agent_of_a_lead() {
-  with_other; setting "Worker model" big
+  with_other; setting "Lead model" "big hot"
   passes "$copy/skills/coh-kickoff/start-lead.sh" fix/x
-  called "herdr agent start fix-x --kind other --pane pNew -- --as=lead --checks=auto --brain=big"
+  called "herdr agent start fix-x --kind other --pane pNew -- --as=lead --checks=auto --brain=big --heat=hot"
   not_called "--permission-mode"
+}
+
+# Neither Claude's models, set for all projects, nor its efforts.
+it_never_gets_what_was_set_for_claude() {
+  with_other
+  "$root/skills/coh-settings/settings.sh" --shared set "Lead model" "sonnet high" >/dev/null
+  passes "$copy/skills/coh-kickoff/start-lead.sh" fix/x
+  has "model default"
+  called "herdr agent start fix-x --kind other --pane pNew -- --as=lead --checks=auto"; not_called --brain; not_called --heat
+  exits 1 "$copy/skills/coh-settings/settings.sh" --project app set "Lead model" "big cold"
+  has "Other has no effort cold"
 }
 
 and_of_a_worker() {
@@ -101,6 +113,7 @@ a_missing_file_never_reads_as_no_job() {
 }
 
 check the_setting_picks_the_agent_of_a_lead
+check it_never_gets_what_was_set_for_claude
 check and_of_a_worker
 check without_the_setting_its_claude
 check an_agent_without_a_file_starts_nothing

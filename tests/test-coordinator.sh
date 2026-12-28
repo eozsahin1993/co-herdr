@@ -16,7 +16,7 @@ refuses() {
 }
 
 wrong_flag_values_are_refused_by_name() {
-  role
+  role; local flag
   refuses --review deep
   refuses --merge them
   refuses --prs many
@@ -24,7 +24,12 @@ wrong_flag_values_are_refused_by_name() {
   refuses --workers 0
   refuses --workers -1
   refuses --workers two
-  refuses --worker-model "sonnet for now"
+  for flag in --coordinator-model --lead-model --worker-model; do
+    exits 1 "$coordinator" web "$repo" "$flag" "opus hihg"
+    has "coh: $flag: Claude Code has no effort hihg, only low"
+    exits 1 "$coordinator" web "$repo" "$flag" "sonnet for now"
+    has "coh: $flag: "; has "a model and, after it, an effort"
+  done
   refuses --compact-at 99999
   refuses --compact-at 99k
   refuses --compact-at auto
@@ -32,6 +37,7 @@ wrong_flag_values_are_refused_by_name() {
   refuses --animations slow
   refuses --message-color pink
   refuses --message-color 'blue teal'
+  exits 1 "$coordinator" web "$repo" --coordinator-model auto; has "Coordinator model can be"
   nothing_opened
 }
 
@@ -42,7 +48,7 @@ wrong_calls_exit_2() {
   exits 2 "$coordinator" web "$repo" extra
   exits 2 "$coordinator" web --nonsense
   exits 2 "$coordinator" init "$repo" extra
-  for flag in --review --merge --prs --permissions --workers --worker-model --compact-at --animations --message-color; do exits 2 "$coordinator" web "$repo" "$flag"; done
+  for flag in --review --merge --prs --permissions --workers --coordinator-model --lead-model --worker-model --compact-at --animations --message-color; do exits 2 "$coordinator" web "$repo" "$flag"; done
   nothing_opened
 }
 
@@ -95,8 +101,9 @@ starts_without_flags_or_settings() {
 
 every_flag_is_written_to_the_settings() {
   role
-  passes "$coordinator" web "$repo" --review none --merge me --prs stacked --permissions manual --workers 3 --worker-model auto --compact-at 150k --animations off --message-color teal
-  has "permissions manual"
+  passes "$coordinator" web "$repo" --review none --merge me --prs stacked --permissions manual --workers 3 --coordinator-model "opus xhigh" --lead-model "sonnet high" --worker-model auto --compact-at 150k --animations off --message-color teal
+  has "permissions manual, model opus, effort xhigh"
+  equals "$(setting "Coordinator model") $(setting "Coordinator effort"), $(setting "Lead model") $(setting "Lead effort")" "opus xhigh, sonnet high"
   equals "$(setting Review) $(setting Merge) $(setting PRs) $(setting Permissions) $(setting Workers) $(setting "Worker model") $(setting "Compact at") $(setting Animations) $(setting "Message color")" "none me stacked manual 3 auto 150k off teal"
 }
 
@@ -110,6 +117,38 @@ the_settings_for_all_projects_count() {
   has "settings: $HOME/.claude/co-herdr/settings.md"
   passes "$coordinator" two "$repo" --permissions acceptEdits
   has "permissions acceptEdits"; has "compacts at 150000 tokens"
+}
+
+the_coordinator_gets_its_own_model_and_effort() {
+  role
+  "$root/skills/coh-settings/settings.sh" --shared set "Lead model" sonnet >/dev/null
+  passes "$coordinator" init "$repo"; lacks "model"
+  ! grep "agent start.* --model\|agent start.* --effort" "$FAKE/calls" || fail "it got one"
+  passes "$coordinator" one "$repo" --coordinator-model "opus xhigh"
+  has "permissions auto, model opus, effort xhigh"
+  equals "$(grep '^herdr agent start one-coord ' "$FAKE/calls" | sed 's/.* --model /--model /')" "--model opus --effort xhigh"
+  passes "$coordinator" two "$repo" --coordinator-model "default max"
+  equals "$(grep '^herdr agent start two-coord ' "$FAKE/calls" | sed 's/.* --effort /--effort /')" "--effort max"
+  # The general session isn't the coordinator.
+  mkdir "$T/desk"; "$root/skills/coh-settings/settings.sh" --shared set "Coordinator model" "opus max" >/dev/null
+  passes "$coordinator" init "$T/desk"
+  grep -q '^herdr agent start desk-coord .* --model opus --effort max$' "$FAKE/calls" || fail "the coordinator lacks it"
+  ! grep '^herdr agent start desk-general .* --model' "$FAKE/calls" || fail "general got it"
+}
+
+# It has to come up all the same: the user may be away, and it says so.
+a_wrong_model_in_the_settings_file_starts_it_without() {
+  role
+  by_hand "Coordinator model" "opus hihg"
+  passes "$coordinator" one "$repo"
+  has "Coordinator effort in the settings of app: Claude Code has no effort hihg"
+  has "permissions auto, model opus"; ! grep "agent start.* --effort" "$FAKE/calls" || fail "it got that effort"; called "agent start one-coord "
+  by_hand "Coordinator model" "opus for now"
+  passes "$coordinator" two "$repo"
+  has "isn't one word: opus for now"; lacks ", model"
+  by_hand "Coordinator model" "claude-haiku-4-5 high"
+  passes "$coordinator" three "$repo"
+  has "claude-haiku-4-5 has no effort levels"
 }
 
 one_flag_alone_is_enough() {
@@ -444,6 +483,8 @@ check without_a_login_nothing_starts
 check starts_without_flags_or_settings
 check every_flag_is_written_to_the_settings
 check the_settings_for_all_projects_count
+check the_coordinator_gets_its_own_model_and_effort
+check a_wrong_model_in_the_settings_file_starts_it_without
 check one_flag_alone_is_enough
 check no_repo_runs_in_a_plain_folder
 check init_turns_the_folder_name_into_a_herdr_name

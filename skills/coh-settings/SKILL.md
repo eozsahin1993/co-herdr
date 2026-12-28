@@ -1,6 +1,6 @@
 ---
 name: coh-settings
-description: "Show and change how the coordinator works, in all of the user's projects or in this one: how much review, who merges, single or stacked pull requests, which model leads and workers use, when it compacts, whether the panes are animated, the color of the user's messages, and the user's own rules. Also keeps the 'Next up' list of ideas and open questions. Use when the user types /coh settings, or asks to see or change the coordinator's settings or what's next up."
+description: "Show and change how the coordinator works, in all of the user's projects or in this one: how much review, who merges, single or stacked pull requests, the model and effort of the coordinator, of leads and of workers, when it compacts, whether the panes are animated, the color of the user's messages, and the user's own rules. Also keeps the 'Next up' list of ideas and open questions. Use when the user types /coh settings, or asks to see or change the coordinator's settings or what's next up."
 user-invocable: false
 ---
 
@@ -41,7 +41,9 @@ What each setting can be:
 | PRs | `single`: one per task · `stacked`: small ones, each built on the last; a GitHub stack where the repo allows it | `single` |
 | Permissions | `auto`: ordinary steps run, risky ones are checked · `manual`: a human approves each step · `acceptEdits`: file edits run, commands ask. For the coordinator, the leads and their workers; counts from their next start | `auto` |
 | Workers | how many leads and their workers together, despite the name, may be busy at once (working or blocked); more are queued. Speed against tokens: lower it near a usage limit | none |
-| Worker model | `auto`: the coordinator picks for each topic, Sonnet for clear, mechanical work and Opus for the rest · or one model for every lead and worker: `sonnet`, `opus`, or a full model id. An alias stays current; an id doesn't. For leads too, despite the name. Counts for those started from then on | not set: Claude Code's default |
+| Coordinator model, Coordinator effort | the coordinator's own. The model: `sonnet`, `opus`, or a full model id; an alias stays current, an id doesn't. The effort: a level of Claude Code, such as `low`, `medium`, `high`, `xhigh` or `max`. They need a restart of the coordinator | not set: Claude Code's own default for each, which the user picks with `/model` |
+| Lead model, Lead effort | the same for leads · the model can also be `auto`: the coordinator picks for each topic, Sonnet for clear, mechanical work and Opus for the rest. For leads started from then on | not set: as above |
+| Worker model, Worker effort | the same for workers, and for them alone. With `auto` their lead picks | not set: as above |
 | Compact at | the size, in tokens, that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more, such as `200k`. It starts a little before that size. Lower costs fewer tokens; higher remembers more. Only for the coordinator, never the leads, their workers or the general session. It overrides the user's own `/autocompact` there, which then does nothing, and needs a restart of the coordinator to take effect, also when it's changed or removed | not set: the user's own `/autocompact` decides |
 | Animations | `on`: in the report and usage panes, what works moves · `off`: they stand still, which costs the computer a little less. No tokens either way. Open panes follow within seconds; anything but `off` counts as `on` | `on` |
 | Message color | a background for the user's own messages in every chat of the project, with replies wrapped at 90 columns: `theme`, the one to suggest: a tint that fits herdr's theme, and follows it by itself when the user changes that · a fixed one: `blue`, `teal`, `purple` or `amber` for a dark terminal, `blue-light`, `teal-light`, `purple-light` or `amber-light` for a light one · `off`. With a color, those sessions use Claude Code's plain dark or light theme with it, instead of the user's own Claude Code theme. Turning it on or off or picking another value needs a restart of each session | `off` |
@@ -59,11 +61,17 @@ repo says what another one needs.
   counts here: then also take that out with `remove`, as the user wants the new one here too.
   A value that is the same as the shared one gets no line of its own: the project then follows the
   shared one, also when that changes. `Merge` is always for this project alone, and the script refuses it with `--shared`.
+- **A model or an effort** ("leads on opus xhigh"): the two are settings of their own, and each stays
+  as it is if the user doesn't mention it. `set 'Lead model' 'opus xhigh'` sets both at once, `set 'Lead effort' xhigh`
+  only the effort, and `default` is Claude Code's own. "All agents" or "everything" is all three roles. Write what the user
+  says, without translating it. The script asks Claude Code about it: if it refuses, or says that something won't work as asked,
+  tell the user. The table shows both in one row, and so does a flag of `coh`.
 - **A rule of their own** (a setup command, a habit): add it with `add`, as one short line.
 
 ```bash
 <skill dir>/settings.sh --shared set Review thorough    # for all projects
 <skill dir>/settings.sh set Review thorough             # for this project alone
+<skill dir>/settings.sh --shared set 'Lead model' 'opus xhigh'    # model and effort of leads
 <skill dir>/settings.sh remove Review                   # this project follows the shared one again
 <skill dir>/settings.sh --shared add 'Write PR texts in English'   # a rule, for all projects
 <skill dir>/settings.sh add 'Setup: npm ci'             # a rule, for this project
@@ -73,10 +81,12 @@ Then say in one sentence what changed, and whether it's for all projects or this
 "All your projects are reviewed thoroughly from now on." It counts from the coordinator's next
 decision, with no restart needed; `Permissions` waits for the next start
 of the coordinator, or of each lead or worker, `Compact at` for the next start of the
-coordinator, overriding `/autocompact` from then on, `Message color` for the next start of each session, and `Worker model` for the next lead or worker.
+coordinator, overriding `/autocompact` from then on, `Message color` for the next start of each session, and the models and efforts of leads and workers for the next one started. Those of the
+coordinator wait for its restart: say so, and how: close its Claude, and run `coh resume` in a terminal. Never use `/model` for
+it: that changes the user's own default.
 
 The same settings can be given, for that project alone, when the user starts a coordinator in a terminal:
-`coh <name> [dir] --review … --merge … --prs … --permissions … --workers … --worker-model … --compact-at … --animations … --message-color …`.
+`coh <name> [dir] --review … --merge … --prs … --permissions … --workers … --coordinator-model … --lead-model … --worker-model … --compact-at … --animations … --message-color …`.
 
 ## Next up
 

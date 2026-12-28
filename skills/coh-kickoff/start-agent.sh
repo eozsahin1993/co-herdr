@@ -52,21 +52,29 @@ check_limit() {
   (( busy < max )) || die "$busy leads and workers are already busy, and the project allows $max at once (Workers: $max). Start this one when one finishes, or raise it with coh-settings"
 }
 
-# choose_model <model>: sets $model to that, else to the project's `Worker model:`,
-# and $model_note to how to say it. Unset, or `auto` with none given, means the
-# agent's own default. Checked here, because Claude Code starts even with a bad name and
-# fails only on the first prompt.
+# choose_model lead|worker <model> <effort>: sets $model and $effort to those, else to what the project's
+# `Lead model:` and `Lead effort:` say, or `Worker model:` and `Worker effort:`, and $model_note to how to say it. Empty
+# means the agent's own default, as with `auto` and no model given. Checked before anything is created, because an agent
+# may start all the same with an effort it doesn't have, on its default and without a word.
 # shellcheck disable=SC2034  # model_note is for the scripts that source this
 choose_model() {
-  model=${1:-$(setting "Worker model")}
-  model_note=${model:-default}
-  if [[ $model == auto ]]; then
-    model="" model_note="default (Worker model is auto, and no --model was given)"
-  fi
-  [[ -z $model || $model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "the model must be one word, such as sonnet or opus, not: $model"
+  local role=Lead why="" word told
+  [[ $1 == lead ]] || role=Worker
+  model=${2:-$(setting "$role model")}
+  effort=${3:-$(setting "$role effort")}
+  for word in "$model" "$effort"; do
+    [[ $word != *[[:space:]]* ]] || die "a model and an effort are one word each, such as opus and xhigh, not: $word"
+  done
+  if [[ $model == auto ]]; then model="" why=" ($role model is auto, and no --model was given)"; fi
+  # Said for one topic: the agent's own, where the project has another.
+  if [[ $model == default ]]; then model=""; fi
+  if [[ $effort == default ]]; then effort=""; fi
+  model_note="${model:-default}$why${effort:+, effort $effort}"
+  told=$(agent_check_model "$model" "$effort") || die "$told. Nothing was started"
+  [[ -z $told ]] || echo "$(basename "$0" .sh): $told" >&2
 }
 
-# start_agent <name> <pane> lead|worker: starts the agent there, on $model and in the
+# start_agent <name> <pane> lead|worker: starts the agent there, on $model at $effort and in the
 # project's permission mode, auto by default, which it puts in $mode.
 start_agent() {
   local color
@@ -74,7 +82,7 @@ start_agent() {
   mode=${mode:-auto}
   color=$(setting "Message color")
   # A lead's new worktree is $path, and a worker shares its lead's.
-  agent_topic_args "$3" "$mode" "$model" "${path:-$here}" "$color"
+  agent_topic_args "$3" "$mode" "$model" "$effort" "${path:-$here}" "$color"
   herdr agent start "$1" --kind "$agent_kind" --pane "$2" -- "${agent_args[@]}" >/dev/null \
     || die "$agent_name didn't come up ready in pane $2 (a trust prompt?); check it with: herdr agent read $1"
 }

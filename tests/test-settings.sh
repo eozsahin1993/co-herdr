@@ -116,7 +116,12 @@ Merge|you|you|me
 PRs|single|stacked|single
 Workers|none|3|none
 Permissions|auto|manual|acceptEdits
+Coordinator model||opus|sonnet
+Coordinator effort||xhigh|high
+Lead model||auto|opus
+Lead effort||high|max
 Worker model||opus|auto
+Worker effort||low|medium
 Compact at||200k|150000
 Animations|on|off|on
 Message color|off|theme|teal-light
@@ -124,7 +129,7 @@ Agent||claude|other'
 
 the_projects_own_wins_over_the_shared_one_and_that_over_the_default() {
   local key default all one
-  equals "$(cut -d'|' -f1 <<<"$every_setting" | tr '\n' ' ')" "$(sed -n 's/^keys=(\(.*\))$/\1 /p' "$settings" | tr -d '"')"
+  equals "$(cut -d'|' -f1 <<<"$every_setting" | tr '\n' ' ')" "$(sed -n '/^keys=(/,/)$/p' "$settings" | tr -d '"\n' | tr -s ' ' | sed 's/^keys=(\(.*\))$/\1 /')"
   while IFS='|' read -r key default all one; do
     is "$key" "$default"
     if [[ $key != Merge ]]; then
@@ -219,7 +224,14 @@ wrong_values_are_refused_and_by_hand_they_are_marked() {
   done
   exits 1 "$settings" --shared set Review deep
   has "Review can be none, skim, thorough, not: deep"
-  exits 1 "$settings" set 'Worker model' 'two words'
+  exits 1 "$settings" set 'Worker model' 'sonnet for now'
+  has "Worker model can be auto, or a model and, after it, an effort: such as opus xhigh"
+  exits 1 "$settings" set 'Lead model' 'opus hihg'
+  has "Claude Code has no effort hihg, only low, medium, high, xhigh, max"
+  exits 1 "$settings" set 'Coordinator model' auto; has "Coordinator model can be a model"
+  exits 1 "$settings" set 'Coordinator model' 'auto high'
+  exits 1 "$settings" set 'Worker effort' 'very high'; has "Worker effort can be an effort of its agent"
+  exits 1 "$settings" set 'Worker effort' hihg; has "Claude Code has no effort hihg"
   exits 1 "$settings" set 'Compact at' soon
   [[ ! -e $(file) && ! -e $(shared) ]] || fail "it wrote one"
   mkdir -p "$(data)/projects"
@@ -231,6 +243,159 @@ wrong_values_are_refused_and_by_hand_they_are_marked() {
   is Workers none  # an empty one doesn't count
   passes "$settings" set PRs single
   is PRs single
+}
+
+# For the user a role is one line, with the model and the effort in words.
+a_role_is_one_line_for_the_user() {
+  local value words
+  while IFS='|' read -r value words; do
+    passes "$settings" remove 'Lead model'; passes "$settings" remove 'Lead effort'
+    [[ -z $value ]] || passes "$settings" set 'Lead model' "$value"
+    passes "$settings" show --chat
+    has "| Lead model | $words"; lacks "Lead effort |"
+  done <<'END'
+|not set: Claude Code's own default | default |
+default|default: Claude Code's own | **this project** |
+opus|opus, at its default effort | **this project** |
+opus xhigh|opus, effort xhigh | **this project** |
+default high|default model, effort high | **this project** |
+auto|auto: picked for each topic | **this project** |
+auto high|auto: picked for each topic, effort high | **this project** |
+END
+  passes "$settings" remove 'Lead model'; passes "$settings" remove 'Lead effort'
+  passes "$settings" --shared set 'Lead model' 'opus xhigh'
+  passes "$settings" show --chat; has "| Lead model | opus, effort xhigh | all projects |"
+  passes "$settings" set 'Lead effort' low
+  passes "$settings" show --chat; has "| Lead model | opus, effort low | **this project** (others: opus, effort xhigh) |"
+  by_hand 'Lead model' 'sonnet for now'
+  passes "$settings" show --chat; has "sonnet for now: wrong, it can be auto, or a model"
+}
+
+a_model_and_its_effort_are_kept_apart() {
+  passes "$settings" set 'Lead model' 'opus xhigh'
+  equals "$(lines)" "- Lead model: opus
+- Lead effort: xhigh"
+  is 'Lead model' opus; is 'Lead effort' xhigh
+  passes "$settings" set 'Lead model' sonnet
+  is 'Lead model' sonnet; is 'Lead effort' xhigh
+  passes "$settings" remove 'Lead model'
+  is 'Lead model' ""; is 'Lead effort' xhigh
+  passes "$settings" add 'Lead model: haiku low'
+  is 'Lead model' haiku; is 'Lead effort' low
+}
+
+# Each counts by itself, and `default` is a value like any other.
+each_part_has_its_own_default() {
+  passes "$settings" --shared set 'Worker model' 'opus xhigh'
+  passes "$settings" set 'Worker model' default
+  is 'Worker model' ""; is 'Worker effort' xhigh
+  passes "$settings" remove 'Worker model'; passes "$settings" set 'Worker effort' default
+  is 'Worker model' opus; is 'Worker effort' ""
+}
+
+both_on_one_line_by_hand_are_read_apart() {
+  by_hand 'Lead model' 'opus xhigh'
+  is 'Lead model' opus; is 'Lead effort' xhigh
+  passes "$settings" set 'Lead effort' low
+  equals "$(lines)" "- Lead model: opus
+- Lead effort: low"
+  by_hand 'Lead model' 'opus xhigh'
+  passes "$settings" remove 'Lead model'
+  equals "$(lines)" "- Lead effort: xhigh"
+}
+
+what_claude_would_not_do_as_asked_is_said() {
+  passes "$settings" set 'Lead model' 'claude-haiku-4-5 high'
+  has "claude-haiku-4-5 has no effort levels, so the effort high does nothing"
+  passes "$settings" set 'Lead effort' low; has "claude-haiku-4-5 has no effort levels"
+  passes "$settings" set 'Lead model' opsu
+  has "doesn't know the model opsu"
+  FAKE_EFFORT=low passes "$settings" set 'Lead model' 'opus xhigh'
+  has "would run at the effort low, not xhigh"; has "CLAUDE_CODE_EFFORT_LEVEL"
+  passes "$settings" set 'Lead model' 'opus xhigh'
+  lacks "Claude Code"; has "leads started from now on"
+  passes "$settings" --shared set 'Coordinator effort' max
+  has "once the coordinator is restarted"; has "coh resume"
+  passes "$settings" --shared remove 'Coordinator effort'; has "coh resume"
+  passes "$settings" check 'Lead model' 'opus max'; equals "$out" ""
+  exits 1 "$settings" check 'Lead model' 'opus hihg'
+  is 'Lead effort' xhigh
+}
+
+# What is written without a name is for Claude Code, and stays so whatever else comes.
+a_model_only_counts_for_the_agent_it_was_written_for() {
+  passes "$settings" --shared set 'Lead model' 'sonnet high'
+  passes "$settings" --shared set 'Worker model' sonnet
+  passes "$settings" --shared set 'Coordinator model' 'opus max'
+  passes "$settings" set Agent other
+  is 'Lead model' ""; is 'Lead effort' ""; is 'Worker model' ""; is 'Coordinator model' opus; is 'Coordinator effort' max
+  passes "$settings" show --chat; has "| Lead model | not set: other's own default | default |"
+  passes "$settings" set 'Worker model' 'big hot'
+  is 'Worker model' big; is 'Worker effort' hot
+  equals "$(lines)" "- Agent: other
+- Worker model: big (other)
+- Worker effort: hot (other)"
+  passes "$settings" --project web get 'Worker model'; equals "$out" sonnet
+  passes "$settings" set Agent claude
+  is 'Worker model' sonnet; is 'Worker effort' ""; is 'Lead effort' high
+  passes "$settings" remove Agent
+  passes "$settings" --shared set Agent other  # all projects run on it now: still not with Claude's
+  is 'Lead model' ""; is 'Lead effort' ""; is 'Worker model' big
+  passes "$settings" --shared set 'Lead model' 'sonnet (claude)'
+  equals "$(lines "$(shared)" | grep 'Lead model')" "- Lead model: sonnet"
+}
+
+# older_models: files from when Worker model was for leads too.
+older_models() {
+  mkdir -p "$(data)/projects"
+  printf '# All projects\n\n- Review: skim\n- Worker model: opus\n- a rule\n' >"$(shared)"
+  printf '# app\n\n- Worker model: sonnet\n\n  but opus for the parser\n- Merge: me\n' >"$(file)"
+  printf '# web\n\n- Merge: me\n' >"$(data)/projects/web.md"
+  cp -R "$(data)" "$T/old"
+}
+
+leads_keep_the_worker_model_they_had() {
+  older_models
+  # Already before anything is moved, and looking moves nothing.
+  is 'Lead model' sonnet; is 'Worker model' sonnet
+  passes "$settings" --project web get 'Lead model'; equals "$out" opus
+  passes "$settings" show --terminal; has "Lead model         sonnet, at its default effort"
+  passes "$settings" carry --dry-run; has "would set Lead model in $(shared)"; has "would set Lead model in $(file)"; lacks web.md
+  diff -r "$T/old" "$(data)" || fail "it changed something"
+  passes "$settings" carry
+  has "for workers only now"; has "Lead model: sonnet. As it was: $(data)/backup/projects/app.md"
+  equals "$(cat "$(shared)")" $'# All projects\n\n- Review: skim\n- Lead model: opus\n- Worker model: opus\n- a rule'
+  equals "$(cat "$(file)")" $'# app\n\n- Lead model: sonnet\n\n  but opus for the parser\n- Worker model: sonnet\n\n  but opus for the parser\n- Merge: me'
+  cmp "$T/old/settings.md" "$(data)/backup/settings.md" || fail "no copy of the shared file"
+  cmp "$T/old/projects/app.md" "$(data)/backup/projects/app.md" || fail "no copy of the project's file"
+  cmp "$T/old/projects/web.md" "$(data)/projects/web.md" || fail "it changed a file without one"
+  is 'Lead model' sonnet; passes "$settings" --project web get 'Lead model'; equals "$out" opus
+}
+
+and_only_once() {
+  older_models
+  passes "$settings" set 'Worker model' haiku  # which carries the old one over first
+  is 'Lead model' sonnet; is 'Worker model' haiku
+  passes "$settings" remove 'Lead model'; passes "$settings" --shared remove 'Lead model'
+  is 'Lead model' ""
+  passes "$settings" carry; equals "$out" ""
+  is 'Lead model' ""; is 'Worker model' haiku
+}
+
+a_new_worker_model_is_not_for_leads() {
+  passes "$settings" --shared set 'Worker model' haiku
+  has "not for leads"
+  passes "$settings" carry
+  is 'Lead model' ""; is 'Worker model' haiku
+}
+
+a_worker_model_that_cant_be_carried_over_still_counts_for_leads() {
+  older_models; chmod a-w "$(file)"
+  passes "$settings" carry; has "can't write $(file)"
+  is 'Lead model' sonnet; passes "$settings" --project web get 'Lead model'; equals "$out" opus
+  chmod u+w "$(file)"
+  passes "$settings" carry; has "Lead model: sonnet"; lacks "$(shared)"
+  equals "$(grep -c 'Lead model' "$(file)")" 1
 }
 
 a_line_break_cant_add_a_setting() {
@@ -813,6 +978,8 @@ coh() { passes "$root/bin/coh" settings; fits; }
 coh_settings_shows_a_project_with_its_own() {
   passes "$settings" --shared set Review skim
   passes "$settings" --shared set Workers 3
+  passes "$settings" --shared set 'Coordinator model' 'opus xhigh'
+  passes "$settings" --shared set 'Worker effort' high
   passes "$settings" --shared add 'Pull requests in English, · with enough words in the rule to need a second line of it'
   passes "$settings" set Review thorough
   passes "$settings" set Merge me
@@ -820,12 +987,14 @@ coh_settings_shows_a_project_with_its_own() {
   passes "$settings" add 'Setup: npm ci'
   mkdir -p sub; cd sub || exit 1
   HERDR_ENV="" coh
-  has "Settings of app"$'\n\n'"Setting        Value                                      From"$'\n'
-  has "Review         thorough: a full code review               this project"$'\n'"$(printf '%58s' '')(others: skim)"
-  has "Merge          me: the coordinator merges                 this project"
-  has "Workers        3: at most 3 busy at once, leads included  all projects"
-  has "PRs            single: one per task                       default"
-  has "Compact at     not set: your own /autocompact decides     default"
+  has "Settings of app"$'\n\n'"Setting            Value                                    From"$'\n'
+  has "Review             thorough: a full code review             this project"$'\n'"$(printf '%60s' '')(others: skim)"
+  has "Merge              me: the coordinator merges               this project"
+  has "Workers            3: at most 3 at once, leads included     all projects"
+  has "PRs                single: one per task                     default"
+  has "Coordinator model  opus, effort xhigh                       all projects"
+  has "Lead model         not set: Claude Code's own default       default"
+  has "Compact at         not set: your own /autocompact decides   default"
   has $'Rules for all projects\n\n- Pull requests'; has $'\n  '; has $'Rules for this project\n\n- Setup: npm ci'
   lacks "|"; lacks "**"; lacks "# "
   equals "$(tail -1 <<<"$out")" "To change them, type /coh settings in Claude and say what you want changed."
@@ -833,7 +1002,7 @@ coh_settings_shows_a_project_with_its_own() {
 
 coh_settings_shows_a_project_without_its_own() {
   coh
-  has "Settings of app"; has "Merge          you: you merge "; lacks "this project"; lacks "Rules"
+  has "Settings of app"; has "Merge              you: you merge "; lacks "this project"; lacks "Rules"
   [[ ! -e $(data) ]] || fail "looking made files"
 }
 
@@ -842,7 +1011,7 @@ coh_settings_outside_a_project_shows_those_for_all() {
   passes "$settings" --shared add 'English only'
   mkdir -p "$T/desk"; cd "$T/desk" || exit 1
   coh
-  has "Settings of all your projects"; has "Merge          set in each project"; has "thorough: a full code review"; has "- English only"
+  has "Settings of all your projects"; has "Merge              set in each project"; has "thorough: a full code review"; has "- English only"
   passes "$settings" set Merge me  # now it is one, without a repository
   coh
   has "Settings of desk"; has "me: the coordinator merges"
@@ -870,7 +1039,7 @@ show_for_the_chat_is_a_narrow_table_without_a_question() {
   has "| Setting | Value | From |"
   has "| Review | thorough: a full code review | **this project** (others: skim) |"
   has "| Merge | you: you merge | default |"
-  has 'a\|b: for all leads and workers'
+  has '| Worker model | a\|b, at its default effort |'
   has "word …"; has "say what you want changed"
   lacks "Not set yet"; lacks "?"
   by_hand Review deep
@@ -888,8 +1057,8 @@ every_value_has_words() {
     passes "$settings" show --chat
     has "| ${key//_/ } | $value: "; lacks "wrong"
   done < <(printf '%s\n' 'Review none' 'Review skim' 'Review thorough' 'Merge you' 'Merge me' 'PRs single' 'PRs stacked' \
-    'Workers none' 'Workers 2' 'Permissions auto' 'Permissions manual' 'Permissions acceptEdits' 'Worker_model auto' \
-    'Worker_model opus' 'Compact_at 200k' 'Animations on' 'Animations off' 'Message_color off' 'Message_color theme' 'Message_color teal')
+    'Workers none' 'Workers 2' 'Permissions auto' 'Permissions manual' 'Permissions acceptEdits' \
+    'Compact_at 200k' 'Animations on' 'Animations off' 'Message_color off' 'Message_color theme' 'Message_color teal')
 }
 
 # Such as the real ones, reached with another HOME or through the link that an old install left.
@@ -933,6 +1102,16 @@ check the_first_start_asks_for_everything_and_the_next_project_only_who_merges
 check show_marks_where_the_project_differs
 check a_value_the_shared_file_has_gets_no_line_of_its_own
 check wrong_values_are_refused_and_by_hand_they_are_marked
+check a_role_is_one_line_for_the_user
+check a_model_and_its_effort_are_kept_apart
+check each_part_has_its_own_default
+check both_on_one_line_by_hand_are_read_apart
+check what_claude_would_not_do_as_asked_is_said
+check a_model_only_counts_for_the_agent_it_was_written_for
+check leads_keep_the_worker_model_they_had
+check and_only_once
+check a_new_worker_model_is_not_for_leads
+check a_worker_model_that_cant_be_carried_over_still_counts_for_leads
 check a_line_break_cant_add_a_setting
 check a_setting_added_as_a_line_is_a_setting
 check path_and_files_say_where

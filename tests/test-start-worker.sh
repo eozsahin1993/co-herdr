@@ -81,16 +81,21 @@ the_lead_and_its_workers_count_toward_the_limit() {
 }
 
 workers_get_the_projects_permission_mode_and_model() {
-  lead; setting Permissions manual; setting "Worker model" sonnet
+  lead; setting Permissions manual; setting "Worker model" "sonnet low"; setting "Lead model" "opus max"
   passes "$start" tests
-  has "permissions manual, model sonnet"
-  called "--permission-mode manual --model sonnet --settings"
+  has "permissions manual, model sonnet, effort low"
+  called "--permission-mode manual --model sonnet --effort low --settings"
 }
 
 a_model_for_one_worker_beats_the_setting() {
   lead; setting "Worker model" sonnet
   passes "$start" tests --model opus
-  called "--model opus"; not_called "--model sonnet"
+  called "--permission-mode auto --model opus"; not_called "--permission-mode auto --model sonnet"
+  passes "$start" docs --effort high
+  called "--model sonnet --effort high"
+  : >"$FAKE/calls"
+  exits 1 "$start" more --effort hihg
+  has "no effort hihg"; nothing_started
 }
 
 a_long_lead_name_is_cut_to_fit() {

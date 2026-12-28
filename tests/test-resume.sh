@@ -95,6 +95,7 @@ its_options_are_those_of_a_new_start() {
   "$root/skills/coh-settings/settings.sh" --project app set Permissions manual >/dev/null
   "$root/skills/coh-settings/settings.sh" --project app set "Compact at" 150k >/dev/null
   "$root/skills/coh-settings/settings.sh" --project app set "Message color" teal >/dev/null
+  "$root/skills/coh-settings/settings.sh" --project app set "Coordinator model" "opus xhigh" >/dev/null
   mkdir -p "$HOME/.claude/themes"; ln -s "$root/themes/co-herdr-teal.json" "$HOME/.claude/themes/"
   passes "$root/bin/coh" init "$repo"
   local coord general
@@ -107,7 +108,8 @@ its_options_are_those_of_a_new_start() {
   chat c1 "$FAKE/worktrees/app-coord" app
   chat c2 "$FAKE/worktrees/app-general" app-general
   resume app
-  equals "$(start_of app-coord)" "$coord --resume c1"
+  has "as app on the phone, model opus, effort xhigh"
+  equals "$(start_of app-coord)" "$coord --resume c1"; called "--model opus --effort xhigh --resume c1"
   equals "$(start_of app-general)" "${general/--pane pNew /--pane pNew2 } --resume c2"
   not_called "agent prompt app-general"
   [[ $(start_of app-coord) == *'"autoCompactWindow":150000'* ]] || fail "it doesn't compact at 150k: $(start_of app-coord)"
