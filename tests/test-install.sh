@@ -229,7 +229,7 @@ an_install_of_herdr_coord_is_upgraded() {
     [[ -L $HOME/.claude/herdr-coord && $HOME/.claude/herdr-coord -ef $HOME/.claude/co-herdr ]] || fail "the old folder leads nowhere"
     [[ -r $HOME/.claude/herdr-coord/coordinator.md && -x $HOME/.claude/herdr-coord/dashboard/status-line.sh ]] || fail "the role or the status line is gone"
     exits 2 "$HOME/.local/bin/coordinator" layout nonsense
-    has "usage: coh"
+    has "See: coh help layout"
     # Not the skills'.
     no_old_names
     lacks_kept

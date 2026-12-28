@@ -20,7 +20,9 @@ write=false
 case $#:${1:-} in
   0:) ;;
   1:--write) write=true ;;
-  *) echo "usage: sidebar.sh [--write]" >&2; exit 2 ;;
+  *)
+    if [[ $1 == --write ]]; then shift; fi
+    echo "coh: sidebar doesn't know $1. See: coh help sidebar" >&2; exit 2 ;;
 esac
 command -v herdr >/dev/null || die "herdr isn't installed"
 config=${HERDR_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml}

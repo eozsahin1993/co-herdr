@@ -214,12 +214,14 @@ You mostly just talk to the coordinator. There is one name to remember: `/coh` i
 | | In Claude | In a terminal |
 |---|---|---|
 | start a project's coordinator, or bring it back | `/coh` | `coh init ~/code/website`, `coh resume` |
-| see the report, or the usage | `/coh report`, `/coh usage`: a list, also for your phone | `coh report`, `coh usage`: live |
+| see the report, or the usage | `/coh report`, `/coh usage`: a list, also for your phone | `coh report`, `coh usage`: live in that terminal, until Ctrl-C |
+| open the report and the usage beside the coordinator again | `/coh report`, `/coh usage` | `coh layout` |
 | see and change the settings | `/coh settings` | |
 | start a lead for a task | `/coh kickoff <topic>` | |
 | clean up finished tasks | `/coh cleanup` | |
 | have the coordinator do something itself, without a lead | `/coh yourself <task>` | |
 | get the latest release | | `coh update` |
+| see the commands, or one with its flags | | `coh help`, `coh help init` |
 
 [All commands](docs/commands.md)
 

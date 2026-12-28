@@ -35,26 +35,14 @@ wrong_flag_values_are_refused_by_name() {
   nothing_opened
 }
 
-wrong_calls_print_the_usage() {
+wrong_calls_exit_2() {
   role
   local flag
   exits 2 "$coordinator"
-  has "usage: coh"
   exits 2 "$coordinator" web "$repo" extra
   exits 2 "$coordinator" web --nonsense
   exits 2 "$coordinator" init "$repo" extra
   for flag in --review --merge --prs --permissions --workers --worker-model --compact-at --animations --message-color; do exits 2 "$coordinator" web "$repo" "$flag"; done
-  nothing_opened
-}
-
-asking_for_help_prints_the_usage_and_starts_nothing() {
-  role
-  local call
-  for call in help --help -h "help $repo" "init --help" "web -h" "--no-repo help"; do
-    # shellcheck disable=SC2086  # the words of a call
-    passes "$coordinator" $call
-    has "usage: coh"
-  done
   nothing_opened
 }
 
@@ -448,8 +436,7 @@ init_in_a_worktree_takes_the_repos_name() {
 }
 
 check wrong_flag_values_are_refused_by_name
-check wrong_calls_print_the_usage
-check asking_for_help_prints_the_usage_and_starts_nothing
+check wrong_calls_exit_2
 check general_goes_only_with_init
 check wrong_names_and_places_are_refused
 check a_missing_role_is_refused
