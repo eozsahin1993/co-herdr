@@ -134,6 +134,11 @@ a_run_cancelled_before_it_began_did_not_fail_and_did_not_pass() {
   passes "$pane" report --chat
   has "- **feat-a**: CI not run · #1"$'\n'
   has "- **feat-b**: CI failed · #2"$'\n'
+  # A worker that is at it is work too.
+  in_tab w1 2 feat-a-ci working; in_tab w2 2 feat-b-ci working
+  report 80 22
+  [[ $(row feat-a) == *"▸ feat-a"*"working      ●━●━⊘━○─○  0m  #1  +1" ]] || fail "$out"
+  [[ $(row feat-b) == *"▸ feat-b"*"fixing CI    ●━●━✗━○─○  0m  #2  +1" ]] || fail "$out"
 }
 
 a_cancelled_workflow_run_is_told_apart_without_the_checks_too() {
@@ -184,6 +189,9 @@ only_the_last_run_of_a_workflow_counts() {
   report 80 22; [[ $(row feat-a) == *"●━●━◉─○─○  0m  #1" ]] || fail "$out"
   replaced 95 FAILURE 90 SUCCESS 80 FAILURE
   report 80 22; [[ $(row feat-a) == *"●━●━✗─○─○  0m  #1" ]] || fail "$out"
+  # Nor is it done once its first job has passed: the next one has a check only when it begins.
+  replaced 90 "" 80 FAILURE
+  report 80 22; [[ $(row feat-a) == *"CI running   ●━●━◉─○─○  0m  #1" ]] || fail "$out"
   # And if gh can't say, none is taken for replaced.
   touch "$FAKE/no-runs"
   report 80 22; [[ $(row feat-a) == *"●━●━✗─○─○  0m  #1" ]] || fail "$out"
@@ -432,8 +440,9 @@ without_github_git_says_how_far_it_is() {
   reviewed feat/t4; labelled w6
   git merge -q --no-ff -m "Merge branch 'feat/t7'" feat/t7
   git -C "$T/worktrees/feat-t8" merge -q --ff-only main     # it only follows, and has done nothing
+  topic w9 feat/t9 idle; git -C "$T/worktrees/feat-t9" commit -q --allow-empty -m "a try"; git -C "$T/worktrees/feat-t9" reset -q --hard main
   report 113 30
-  has "8 open · 1 recently merged · not on GitHub"; lacks "gh can't read"
+  has "9 open · 1 recently merged · not on GitHub"; lacks "gh can't read"
   has "work    review  merged"
   [[ $(row feat-t1) == *"working      ◉━━━━━━━○───────○  0m" ]] || fail "$out"
   [[ $(row feat-t2) == *"idle         ◉───────○───────○  0m" ]] || fail "$out"
@@ -443,9 +452,10 @@ without_github_git_says_how_far_it_is() {
   [[ $(row feat-t6) == *"reviewing    ●━━━━━━━◉━━━━━━━○  0m" ]] || fail "$out"
   [[ $(row feat-t7) == *"idle         ●━━━━━━━●━━━━━━━●  0m" ]] || fail "$out"
   [[ $(row feat-t8) == *"idle         ◉───────○───────○  0m" ]] || fail "$out"
+  [[ $(row feat-t9) == *"idle         ◉───────○───────○  0m" ]] || fail "$out"
   has "  ✓ feat: t7"
   passes "$pane" report --chat
-  has "**app** · 8 open · 1 needs you · not on GitHub"
+  has "**app** · 9 open · 1 needs you · not on GitHub"
   has "- **feat-t2**: idle"$'\n'; has "- **feat-t4**: your review · reviewed"$'\n'; has "- **feat-t7**: idle · merged"$'\n'
   has "- feat: t7"; lacks "pull request"
 }

@@ -70,6 +70,16 @@ the_reviewed_commit_is_kept() {
   equals "$(mark coordReviewed)" "$(git rev-parse feat/x)"
 }
 
+a_coordinator_has_only_seen_what_was_pushed() {
+  leads "done"
+  commit "$path"; git -C "$path" push -q origin feat/x; local pushed; pushed=$(git rev-parse feat/x)
+  commit "$path"
+  HERDR_PANE_ID=w9 passes "$reviewing" start feat-x; HERDR_PANE_ID=w9 passes "$reviewing" end feat-x
+  equals "$(mark coordReviewed)" "$pushed"
+  HERDR_PANE_ID=w1 passes "$reviewing" start; HERDR_PANE_ID=w1 passes "$reviewing" end   # the lead's reviewer has it all
+  equals "$(mark coordReviewed)" "$(git rev-parse feat/x)"
+}
+
 without_a_start_nothing_counts_as_reviewed() {
   leads working; commit "$path"
   HERDR_PANE_ID=w1 passes "$reviewing" end
@@ -95,6 +105,7 @@ check a_coordinator_says_it_for_its_lead
 check the_reports_own_labels_stay
 check a_review_goes_on_where_it_cannot_be_shown
 check the_reviewed_commit_is_kept
+check a_coordinator_has_only_seen_what_was_pushed
 check without_a_start_nothing_counts_as_reviewed
 check with_review_none_it_stays_the_users
 check the_commit_is_kept_without_labels_too

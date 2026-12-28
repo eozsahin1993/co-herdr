@@ -85,7 +85,8 @@ It fills from left to right. So a review that was done before CI passed only sho
   yours alone.
 - **Not on GitHub**: the title says so, and git tells the rest. Work is done once the lead has stopped and something is
   committed, and merged once all of that is in the default branch, on the remote or in your clone. The list of merged
-  ones has the last commit of each merge. A squashed one can't be told from any other commit.
+  ones has the last commit of each merge. A squashed one can't be told from any other commit. A GitHub Enterprise that `gh`
+  isn't logged in to looks the same: `gh` doesn't know then that it's one.
 
 If GitHub can't be read just now, the steps stay, and the title says `gh can't read GitHub`.
 

@@ -8,9 +8,10 @@
 # final check. It's a label on the lead's pane, as herdr can't tell a review from other work. herdr
 # drops it after half an hour, should `end` never come. For a longer review, `start` it again.
 #
-# `end` keeps the commit that was the branch's last one at `start`, in the setting
-# branch.<branch>.coordReviewed of the repo. So it's no longer true once there's a new commit, and git
-# drops it with the branch. Not with `Review: none`: then the review is the user's alone.
+# `end` keeps the commit that was the branch's last one at `start`, or for a coordinator the last one
+# that was pushed, in the setting branch.<branch>.coordReviewed of the repo. So it's no longer true
+# once there's a new commit, and git drops it with the branch. Not with `Review: none`: then the
+# review is the user's alone.
 #
 # A review never waits for this: without herdr it says so, and that's all.
 set -euo pipefail
@@ -38,7 +39,10 @@ branch=""
 
 if [[ -n $branch ]]; then
   if [[ $1 == start ]]; then
-    in_tree config "branch.$branch.coordReviewing" "$(in_tree rev-parse HEAD)" || true
+    # A coordinator looks at the pull request, which doesn't have what the lead didn't push.
+    commit=""
+    [[ -z $lead ]] || commit=$(in_tree rev-parse --verify --quiet "refs/remotes/origin/$branch") || true
+    in_tree config "branch.$branch.coordReviewing" "${commit:-$(in_tree rev-parse HEAD)}" || true
   elif commit=$(in_tree config --get "branch.$branch.coordReviewing"); then
     in_tree config --unset "branch.$branch.coordReviewing" || true
     [[ $(cd "$path" && "$settings_sh" get Review 2>/dev/null) == none ]] || in_tree config "branch.$branch.coordReviewed" "$commit" || true

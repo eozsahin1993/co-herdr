@@ -118,7 +118,7 @@ impl Project {
     }
 
     /// How far a branch is, given those. A new one is in the default branch as well: only its reflog tells
-    /// that nothing was committed on it yet.
+    /// that nothing was committed on it yet, or nothing since it was set back.
     pub fn work(&self, branch: &str, in_default: &[String]) -> Work {
         if self.github || branch.is_empty() {
             Work::Fresh
@@ -126,7 +126,8 @@ impl Project {
             Work::Open
         } else {
             let log = git(&["reflog", "show", "--format=%gs", &format!("refs/heads/{branch}"), "--"]);
-            let made = log.lines().any(|line| line.starts_with("commit") || line.starts_with("cherry-pick"));
+            let mut since = log.lines().take_while(|line| !line.starts_with("reset:"));
+            let made = since.any(|line| line.starts_with("commit") || line.starts_with("cherry-pick"));
             if made {
                 Work::Merged
             } else {
@@ -137,7 +138,7 @@ impl Project {
 }
 
 /// Whether it's not on GitHub, rather than out of reach: it has no remote, or only folders, or gh says that
-/// none is a GitHub it knows. A gh that isn't logged in knows none, and says something else.
+/// none is a GitHub it knows. It always knows github.com, and a GitHub Enterprise only once it's logged in there.
 fn elsewhere() -> bool {
     let remotes = git(&["config", "--get-regexp", r"^remote\..*\.url$"]);
     let folder = |url: &str| ["/", ".", "~", "file:"].iter().any(|start| url.starts_with(start));
@@ -340,10 +341,10 @@ impl Pull {
             let runs = list_runs(&["--commit", &self.head]).unwrap_or_default();
             let last: Vec<End> = latest(&runs.iter().collect::<Vec<_>>()).into_iter().map(End::of_run).collect();
             let known: Vec<_> = runs.iter().map(|run| End::of_run(run).run).collect();
-            // Only what's known to be replaced goes. What replaced it may have no checks yet, and counts all the same.
+            // Only what's known to be replaced goes. What replaced it counts as a whole too: a job that waits
+            // for another one, or a run that has just begun, has no check yet.
             self.ends.retain(|end| !known.contains(&end.run) || last.iter().any(|last| last.run == end.run));
-            let new = last.into_iter().filter(|last| !self.ends.iter().any(|end| end.run == last.run)).collect::<Vec<_>>();
-            self.ends.extend(new);
+            self.ends.extend(last);
             self.checks = of_ends(&self.ends);
         }
         let fine = |end: &End| PASSED.contains(&end.end.as_str());

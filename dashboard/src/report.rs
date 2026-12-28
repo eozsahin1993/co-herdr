@@ -172,10 +172,10 @@ impl Topic {
         self.reviewing.filter(|_| !self.blocked()).unwrap_or(self.since)
     }
 
-    /// Whether agents are at it, so that its row moves: the lead, a reviewer, or a worker that fixes CI.
+    /// Whether agents are at it, so that its row moves: the lead, a reviewer, or a worker if CI isn't right.
     fn busy(&self, far: &Far) -> bool {
-        let fixing = self.helped && far.ci == Bad;
-        !self.blocked() && (self.status() == Some("working") || self.reviewing.is_some() || fixing)
+        let helped = self.helped && matches!(far.ci, Bad | Unrun);
+        !self.blocked() && (self.status() == Some("working") || self.reviewing.is_some() || helped)
     }
 
     /// The color and the word for its status: herdr's of its lead, or what says more than that, in the color of
@@ -185,7 +185,7 @@ impl Topic {
             (Some("blocked"), _) => ("blocked", "needs you"),
             _ if self.reviewing.is_some() => ("working", "reviewing"),
             (_, Bad) if self.busy(far) => ("working", "fixing CI"),
-            (Some("working"), _) => ("working", "working"),
+            _ if self.busy(far) => ("working", "working"),
             (_, Now) => ("working", Now.of_ci()),
             (_, Bad) => ("blocked", Bad.of_ci()),
             (_, Unrun) => ("", Unrun.of_ci()), // not finished, and nobody is at it
