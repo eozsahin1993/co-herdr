@@ -156,7 +156,7 @@ every_list_of_words_has_it() {
     exits 1 "$root/skills/coh/start.sh" nonsense; has "/coh $word"
   done
   mkdir -p "$HOME/.claude/co-herdr"; echo role >"$HOME/.claude/co-herdr/coordinator.md"
-  for word in settings kickoff cleanup yourself; do exits 1 "$root/bin/coh" "$word"; has "type /coh $word"; done
+  for word in kickoff cleanup yourself; do exits 1 "$root/bin/coh" "$word"; has "type /coh $word"; done
   not_called " create "
 }
 

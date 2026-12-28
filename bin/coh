@@ -86,7 +86,6 @@ no_repo=false review="" merge="" prs="" permissions="" workers="" worker_model="
 # for_claude <word>: these are for Claude alone, and must not start a coordinator of that name.
 for_claude() {
   case $1 in
-    settings) die "to see and change the project's settings, type /coh settings in Claude" ;;
     kickoff) die "to start a lead for a topic, type /coh kickoff <topic> in Claude, in the coordinator's session" ;;
     cleanup) die "to clean up a topic, type /coh cleanup in Claude, in its lead's session, or in the coordinator's for every finished one" ;;
     yourself) die "to have the coordinator do something itself, type /coh yourself <task> in its session, in Claude" ;;
@@ -100,7 +99,7 @@ case ${1:-} in
     [[ $# -le 2 ]] || wrong "" "help takes one command"
     show_help "${2:-}"; exit ;;
   # Not init and a name: their flags are read below, where one can be the value of another.
-  report|usage|layout|resume|sidebar|bar|update|--version)
+  report|usage|settings|layout|resume|sidebar|bar|update|--version)
     for word in "${@:2}"; do
       case $word in -h|--help) show_help "$1"; exit ;; esac
     done ;;
@@ -162,6 +161,12 @@ if [[ ${1:-} == bar ]]; then
   fetch_later
   [[ -x $program ]] || die "the panes' program isn't there yet, and is being fetched. If this stays: in a terminal, run co-herdr's install.sh again"
   exec "$program" bar
+fi
+# `coh settings` shows the settings that count in this folder's project. Changing them is Claude's.
+if [[ ${1:-} == settings ]]; then
+  [[ $# -eq 1 ]] || wrong settings "settings only shows them. To change them, type /coh settings in Claude"
+  [[ -x $settings_sh ]] || die "can't find the coh-settings skill: in a terminal, run co-herdr's install.sh again"
+  exec "$settings_sh" show --terminal
 fi
 # `coh sidebar` shows what herdr's config needs for co-herdr's look.
 if [[ ${1:-} == sidebar ]]; then

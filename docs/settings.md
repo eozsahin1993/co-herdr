@@ -9,8 +9,10 @@ You set things once, for all your projects. A project only has a setting of its 
 - "Review more thoroughly" changes it for all projects, and "review more thoroughly in this project" only there. The
   coordinator says which of the two it did.
 
-`/coh settings` in Claude shows what counts in a project, and marks where it differs from the others. You can also
-start a coordinator with a flag, which sets it for that project alone. `coh help init` lists them in short.
+`/coh settings` in Claude shows what counts in a project, in a table with your rules below it, and marks where it differs
+from the others. To change something, say it in the chat. `coh settings` in a terminal shows the same for the project of
+the folder you're in, or outside a project what counts for all of them. You can also start a coordinator with a flag, which
+sets it for that project alone. `coh help init` lists them in short.
 
 What a project says the same as all others isn't kept there, so it isn't pinned: change it for all projects, and that
 project follows. Only who merges always stays with the project.
