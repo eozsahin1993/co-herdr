@@ -80,7 +80,8 @@ update=false
 [[ ! -e $config || ( -f $config && -r $config ) ]] || die "can't read $config"
 if [[ -e $config ]]; then
   has() { grep -v '^[[:space:]]*#' "$config" | grep -F "$1" >/dev/null; }
-  if has '"$need"'; then update=true
+  if has '"$need"'; then
+    update=true adds=""; if ! has '$working'; then adds=$working; fi
   elif has '$working' && has state_text; then
     $only_ours || say "$config has these lines already: nothing to do"
     exit 0
@@ -92,6 +93,14 @@ if [[ -e $config ]]; then
   fi
 fi
 if $only_ours && ! $update; then exit 0; fi
+# Such as one that a tool for dotfiles wrote. Its folder counts too, as the backup goes there.
+if $write && [[ -e $config && ! ( -w $config && -w $(dirname "$config") ) ]]; then
+  if [[ -w $config ]]; then what="the folder of $config"; else what=$config; fi
+  say "$what is read-only, so nothing is changed."
+  if $update; then row_by_hand; else by_hand; fi
+  $only_ours || exit 1
+  exit 0
+fi
 
 # herdr itself says whether it takes the new config, before anything is changed.
 tmp=$(mktemp -d) && [[ -n $tmp ]] || die "mktemp -d gave no folder"
@@ -100,7 +109,6 @@ new="$tmp/config.toml"
 if $update; then
   # The lines are there, from before state_text: that takes the place of $need, which had fixed colors. In those from
   # before $working, it goes below, with space between the agents unless that's set already. All else stays as it is.
-  adds=""; if ! has '$working'; then adds=$working; fi
   # A table's name has no quotes, braces or commas here, as a row of tokens has.
   gap=$(awk '/^[[:space:]]*\[[^]"{},]+\][[:space:]]*(#.*)?$/ { agents = /^[[:space:]]*\[ui\.sidebar\.agents\]/ } agents && /^[[:space:]]*row_gap[[:space:]]*=/ { print "set"; exit }' "$config")
   if ! GAP=$gap STATUS=$status ADDS=$adds ABOUT=$about awk '

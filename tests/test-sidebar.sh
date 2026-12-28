@@ -130,6 +130,27 @@ an_update_only_puts_lines_of_ours_right() {
   exits 2 "$root/dashboard/sidebar.sh" --update more
 }
 
+a_read_only_config_is_said_so_and_gets_no_backup() {
+  [[ $(id -u) != 0 ]] || return 0   # root may write anything
+  before_working; chmod 444 "$config"
+  sidebar --update
+  has "$config is read-only, so nothing is changed"; has 'token = "state_text"'; has '["$working"]'; lacks "ermission denied"
+  untouched "$(cat "$T/old")"
+  exits 1 "$root/dashboard/sidebar.sh" --write
+  has "is read-only"; untouched "$(cat "$T/old")"
+  # Through a link, and where only the backup can't be made.
+  chmod 644 "$config"; mv "$config" "$T/dotfile"; chmod 444 "$T/dotfile"; ln -s "$T/dotfile" "$config"
+  sidebar --update; has "is read-only"; untouched "$(cat "$T/old")"
+  rm "$config"; cp "$T/old" "$config"; chmod 555 "$(dirname "$config")"
+  sidebar --update; has "the folder of $config is read-only"; lacks "ermission denied"
+  chmod 755 "$(dirname "$config")"; untouched "$(cat "$T/old")"
+  # Without lines of ours there is nothing to say, and to add them there is.
+  config "onboarding = false"; chmod 444 "$config"
+  sidebar --update; equals "$out" ""
+  exits 1 "$root/dashboard/sidebar.sh" --write
+  has "is read-only"; has "sidebar_width = 28"; untouched "onboarding = false"
+}
+
 an_earlier_backup_is_kept() {
   config $'onboarding = false\n'
   echo mine >"$config.before-co-herdr"
@@ -396,6 +417,7 @@ check lines_with_fixed_colors_are_updated
 check lines_from_before_the_working_leads_are_updated
 check changed_lines_are_left_alone
 check an_update_only_puts_lines_of_ours_right
+check a_read_only_config_is_said_so_and_gets_no_backup
 check an_earlier_backup_is_kept
 check a_config_that_is_a_link_stays_one
 check without_a_config_it_makes_one
