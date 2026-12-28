@@ -98,6 +98,11 @@ def stage(home, repo, fake, topics, pulls, merged):
     lines(f'{fake}/tabs', tabs)
     lines(f'{fake}/agents', agents)
     rows = [{'state': 'open', 'number': n, 'statusCheckRollup': [{'conclusion': end}]} for n, end in pulls.items()]
+    # Each was reviewed before its pull request was opened, as reviewing.sh notes in git's config.
+    head = subprocess.check_output(['git', '-C', repo, 'rev-parse', 'main'], text=True).strip()
+    for row in rows:
+        row['headRefOid'] = head
+        git('-C', repo, 'config', f"branch.{TITLES[row['number']][0]}.coordReviewed", head)
     rows += [{'state': 'merged', 'number': n, 'mergedAt': f'2026-01-{n}'[:10]} for n in range(39, 39 + merged)]
     for row in rows:
         row['headRefName'], row['title'] = TITLES[row['number']]
