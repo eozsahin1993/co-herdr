@@ -3,9 +3,9 @@
 **A structured team of AI agents, in your terminal.** You talk to one coordinator, at your computer or from your phone. Every
 task gets a lead, and workers when it's worth splitting. You see all of it live, and hear when someone needs you.
 
-[herdr](https://herdr.dev/tui/) gives you the terminal for many agents. co-herdr brings the way of working: who does what,
-on which branch, who reviews, when you're asked, and how it ends. You don't have to know how to run several agents, you
-just say what you want. It works with Claude Code, and no other agent yet.
+[herdr](https://herdr.dev/tui/) manages your agents: panes, tabs, and who is busy. co-herdr manages your tasks: how one is
+split, who does it, and how it's reviewed and merged. It's opinionated: those decisions are made, so you just say what you
+want, and you can [change them](docs/settings.md). It works with Claude Code, and no other agent yet.
 
 <img src="docs/demo.gif" width="680" alt="A recording. You ask for two things, and two sessions start. The report shows how far each one is. One asks a question, you answer it, and both pull requests are merged after you say so.">
 
