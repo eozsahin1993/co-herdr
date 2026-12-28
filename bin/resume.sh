@@ -129,8 +129,8 @@ bring_back() {
   local no_repo=true mode project
   if [[ -n $place ]]; then no_repo=false; base=$(base_of "$dir"); fi
   project=$(project_of "$dir") && mode=$(mode_of "$project") || return 1
-  if [[ $who == *-general ]]; then agent_general_args "$name" "${who%-general}" "$mode" "$base"
-  else agent_coordinator_args "$name" "$dir" "$mode" "$(compact_of "$project")"; fi
+  if [[ $who == *-general ]]; then agent_general_args "$name" "${who%-general}" "$mode" "$base" "$(color_of "$project")"
+  else agent_coordinator_args "$name" "$dir" "$mode" "$(compact_of "$project")" "$(color_of "$project")"; fi
   if [[ -n $file ]]; then agent_args+=("${agent_resume_args[@]}" "$id"); fi
 
   if [[ -n $pid ]]; then

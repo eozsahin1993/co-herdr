@@ -13,8 +13,9 @@ later, tell the coordinator, type `/coh settings` in Claude, or start the coordi
 | `--worker-model` | `auto`: the coordinator picks, Sonnet for clear, mechanical work and Opus for the rest · or one model for all leads and workers, such as `sonnet` or `opus` | Claude Code's default |
 | `--compact-at` | the size in tokens at which the coordinator's chat is summarized: `100k`, the lowest Claude Code takes, or more. See [Fewer tokens](#fewer-tokens) | your own `/autocompact` decides |
 | `--animations` | `on` or `off`: whether the report and usage panes move | `on` |
+| `--message-color` | `off`, or a background for your own messages in the chat: `blue`, `teal`, `purple`, `amber`, and each with `-light` for a light terminal. See [Your messages in color](#your-messages-in-color) | `off` |
 
-It doesn't ask about the last three.
+It doesn't ask about the last four.
 
 Anything else, tell the coordinator once, and it holds for that project from then on: "two at a time at most", "run
 `make setup` in new worktrees". It tells you what it wrote down. An instruction for one task, such as "skip the review
@@ -36,6 +37,21 @@ A change counts from the next start of each session.
 Skipping the checks altogether (`--dangerously-skip-permissions`) isn't offered, on purpose. A coordinator reaches your
 phone, pushes and merges, and reads untrusted text all day: pull request comments, web pages, agents' reports. Claude
 Code recommends skipping the checks only in sandboxes without internet access.
+
+## Your messages in color
+
+In a long chat, what you wrote and what Claude answered look much alike. With `Message color` set, your messages get a
+colored background, and the replies wrap at 90 columns. In the coordinator's and the general session only, and not in the
+Claude app.
+
+- `blue`, `teal`, `purple` and `amber` are for a dark terminal; `blue-light`, `teal-light`, `purple-light` and
+  `amber-light` for a light one.
+- These two sessions then use Claude Code's plain dark or light theme with that color, instead of the theme you picked. So
+  a theme of your own or a colorblind-friendly one doesn't show there, and `auto` doesn't switch between dark and light.
+- Your settings files aren't changed. `off` brings your own theme back.
+- A change counts from the next start of each session.
+
+The colors are Claude Code themes, which the installer links into `~/.claude/themes` as `co-herdr-<color>.json`.
 
 ## Your phone
 

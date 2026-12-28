@@ -4,6 +4,7 @@
 #   roles/coordinator.md   -> ~/.claude/co-herdr/coordinator.md (the role)
 #   dashboard/             -> ~/.claude/co-herdr/dashboard (the panes beside a coordinator)
 #   skills/<name>/         -> ~/.claude/skills/<name>
+#   themes/<name>.json     -> ~/.claude/themes/<name>.json (used only with the setting Message color)
 # and installs herdr's own skill, if it's missing, from `herdr --skill`, and gets the panes' program
 # for this machine (dashboard/fetch.sh).
 # The project was called herdr-coord until December 2026. Over an install from then, it moves
@@ -106,6 +107,7 @@ for skill in "$here"/skills/*/; do
   case $(basename "$skill") in coord|coord-settings|kickoff|watch|review|cleanup) $upgrade || continue ;; esac  # old names
   link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
 done
+for theme in "$here"/themes/*.json; do link "$theme" "$HOME/.claude/themes/$(basename "$theme")"; done
 $dry || mkdir -p "$data/projects"
 # Project settings used to live in ~/.claude/coordinator/projects: move them over.
 for old in "$HOME"/.claude/coordinator/projects/*.md; do

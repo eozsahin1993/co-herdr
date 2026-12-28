@@ -1,0 +1,9 @@
+{
+  "name": "co-herdr amber (light)",
+  "base": "light",
+  "overrides": {
+    "userMessageBackground": "#fae3b4",
+    "userMessageBackgroundHover": "#f5d798",
+    "briefLabelYou": "#8a5a00"
+  }
+}

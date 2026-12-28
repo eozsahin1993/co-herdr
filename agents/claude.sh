@@ -87,24 +87,35 @@ agent_lighter='{
     "docs", "docx", "google-workspace", "import-memory", "iphone-widget-builder", "morning", "pdf", "pptx",
     "skill-creator", "xlsx"] | map("anthropic-skills:" + .)) | map({(.): "name-only"}) | add)
 }'
-# agent_coordinator_args <name> <folder> <permission mode> <compact at, or nothing>: how its Claude is started, in $agent_args.
+# The colors the user's own messages can have in the chat. Each is a theme in ../themes, which
+# install.sh links into Claude Code's: it takes themes from nowhere else.
+agent_message_colors="blue teal purple amber blue-light teal-light purple-light amber-light"
+# agent_has_color <color>: whether its theme is installed.
+agent_has_color() { [[ -r $HOME/.claude/themes/co-herdr-$1.json ]]; }
+# agent_look <color, or nothing>: the settings for it, with the replies wrapped narrower than the
+# messages' background. A Claude Code that doesn't know them starts as usual.
+agent_look() {
+  if [[ -z $1 ]]; then echo '{}'; else jq -nc --arg theme "custom:co-herdr-$1" '{theme: $theme, maxProseWidth: 90}'; fi
+}
+# agent_coordinator_args <name> <folder> <permission mode> <compact at, or nothing> <message color, or nothing>: how its Claude is started, in $agent_args.
 agent_coordinator_args() {
   # For this session only, in one --settings: what it goes without, a status line that saves
   # the plan limits, which Claude Code gives to nothing else, and, only if the project says,
-  # when to compact, also while idle. That beats the user's own /autocompact, which
+  # the color of the user's messages, and when to compact, also while idle. That beats the user's own /autocompact, which
   # decides otherwise, as it does for leads, workers and general.
   local status_line
   status_line=$(agent_status_line "$2")
   agent_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt-file "$prompt_file"
-    --settings "$(jq -c --arg at "${4:-}" \
-      ". + $agent_lighter"' + if $at == "" then {} else {autoCompactWindow: ($at | tonumber), env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: $at}} end' <<<"$status_line")")
+    --settings "$(jq -c --arg at "${4:-}" --argjson look "$(agent_look "${5:-}")" \
+      ". + $agent_lighter"' + $look + if $at == "" then {} else {autoCompactWindow: ($at | tonumber), env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: $at}} end' <<<"$status_line")")
 }
-# agent_general_args <name> <its coordinator's name> <permission mode> [<default branch, in a repo>]: the same for a general session.
+# agent_general_args <name> <its coordinator's name> <permission mode> <default branch, or nothing outside a repo> <message color, or nothing>: the same for a general session.
 agent_general_args() {
   local update=""
   [[ -z ${4:-} ]] || update=" You run in your own worktree, which falls behind: before you answer about the code, bring it up to date by running: git fetch -q && git merge --ff-only origin/$4."
   agent_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt
     "You are the general session for $2, for the user's questions and research from the phone: about the project or not. Answer and look things up yourself.$update Don't change the project's files: anything to build or fix goes to the coordinator, the Claude session named $2, which you reach with ListAgents and SendMessage. Keep replies short.")
+  [[ -z ${5:-} ]] || agent_args+=(--settings "$(agent_look "$5")")
 }
 
 # --- Continuing one after a restart ---

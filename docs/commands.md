@@ -103,6 +103,7 @@ lines out of `~/.config/herdr/config.toml`, from `# co-herdr: names only` to `pa
 
 ```bash
 rm ~/.local/bin/coh ~/.claude/skills/coh{,-cleanup,-kickoff,-review,-settings,-watch}
+rm ~/.claude/themes/co-herdr-{blue,teal,purple,amber}{,-light}.json
 rm -rf ~/.claude/co-herdr ~/co-herdr
 ```
 

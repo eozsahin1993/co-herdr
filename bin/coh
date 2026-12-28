@@ -8,7 +8,7 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage_text="usage: coh help  |  coh init [dir] [--no-general] [settings...]  |  coh report|usage [--no-repo] [--once]  |  coh layout [report|usage]  |  coh resume [name] [--fresh]  |  coh sidebar [--write]  |  coh bar  |  coh update [--release|--main]  |  coh --version  |  coh [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>] [--animations on|off]"
+usage_text="usage: coh help  |  coh init [dir] [--no-general] [settings...]  |  coh report|usage [--no-repo] [--once]  |  coh layout [report|usage]  |  coh resume [name] [--fresh]  |  coh sidebar [--write]  |  coh bar  |  coh update [--release|--main]  |  coh --version  |  coh [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>] [--animations on|off] [--message-color off|<color>]"
 usage() { echo "$usage_text" >&2; exit 2; }
 help() { echo "$usage_text"; exit 0; }
 die() { echo "coh: $*" >&2; exit 1; }
@@ -67,6 +67,20 @@ compact_of() {
   tokens "$at" && return
   echo "coh: Compact at in the settings of $1 isn't a number of tokens of $agent_least_compact or more: $at. Going without, so your own /autocompact decides" >&2
 }
+# is_color <value>: whether the user's messages can have that color.
+is_color() { [[ -n $1 && $1 != *" "* && " $agent_message_colors " == *" $1 "* ]]; }
+# color_of <project>: the color of the user's messages in its coordinator's and general session's
+# chat. Nothing if it's off or not set: then the user's own theme stays.
+color_of() {
+  local color
+  color=$([[ -x $settings_sh ]] && "$settings_sh" --project "$1" get "Message color" || true)
+  [[ -n $color && $color != off ]] || return 0
+  if ! is_color "$color"; then
+    echo "coh: Message color in the settings of $1 isn't off or one of ${agent_message_colors// /, }: $color. Going without" >&2
+  elif ! agent_has_color "$color"; then
+    echo "coh: the color $color isn't installed, so going without: in a terminal, run co-herdr's install.sh again" >&2
+  else echo "$color"; fi
+}
 # base_of <folder>: the default branch.
 base_of() {
   local base
@@ -81,7 +95,7 @@ send_prompt() {
     || echo "coh: $1 is up, but its first prompt may not have gone through: if it sits idle, write to it to get it started; check it in a terminal with: herdr agent read $1" >&2
 }
 
-no_repo=false review="" merge="" prs="" permissions="" workers="" worker_model="" compact_at="" animations="" general=false no_general=false args=()
+no_repo=false review="" merge="" prs="" permissions="" workers="" worker_model="" compact_at="" animations="" message_color="" general=false no_general=false args=()
 case ${1:-} in help|-h|--help) help ;; esac
 # `coh init [dir]` sets a project up in one go: the repo opened in herdr,
 # its coordinator, named after it, and a general session beside it, like a
@@ -157,6 +171,7 @@ while [[ $# -gt 0 ]]; do
     --worker-model) worker_model=${2:-}; shift 2 || usage ;;
     --compact-at) compact_at=${2:-}; shift 2 || usage ;;
     --animations) animations=${2:-}; shift 2 || usage ;;
+    --message-color) message_color=${2:-}; shift 2 || usage ;;
     --general) general=true; shift ;;
     --no-general) general=false; no_general=true; shift ;;
     -h|--help) help ;;
@@ -191,6 +206,7 @@ $general && ! $init && die "--general goes with init"
 [[ -z $worker_model || $worker_model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "--worker-model is auto (the coordinator picks per task) or one model for every lead and worker, such as sonnet or opus"
 [[ -z $compact_at ]] || tokens "$compact_at" >/dev/null || die "--compact-at is a number of tokens, 100000 or more, such as 200k or 300k"
 [[ -z $animations || $animations =~ ^(on|off)$ ]] || die "--animations is on or off: whether the report and usage panes move"
+[[ -z $message_color || $message_color == off ]] || is_color "$message_color" || die "--message-color is off or one of ${agent_message_colors// /, }"
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "name must match [a-z][a-z0-9_-]{0,31}"
@@ -242,7 +258,7 @@ name_tab "$pane" coordinator
 # The project's settings, which the role reads at each start. --review,
 # --merge and --prs set a line each; the rest of the file is kept as it is.
 project=$(project_of "$dir")
-if [[ -n $review$merge$prs$permissions$workers$worker_model$compact_at$animations ]]; then
+if [[ -n $review$merge$prs$permissions$workers$worker_model$compact_at$animations$message_color ]]; then
   [[ -x $settings_sh ]] || die "can't find the coh-settings skill to write the settings: in a terminal, run co-herdr's install.sh again"
   [[ -n $review ]] && "$settings_sh" --project "$project" set Review "$review" >/dev/null
   [[ -n $merge ]] && "$settings_sh" --project "$project" set Merge "$merge" >/dev/null
@@ -252,13 +268,15 @@ if [[ -n $review$merge$prs$permissions$workers$worker_model$compact_at$animation
   [[ -n $worker_model ]] && "$settings_sh" --project "$project" set "Worker model" "$worker_model" >/dev/null
   [[ -n $compact_at ]] && "$settings_sh" --project "$project" set "Compact at" "$compact_at" >/dev/null
   [[ -n $animations ]] && "$settings_sh" --project "$project" set Animations "$animations" >/dev/null
+  [[ -n $message_color ]] && "$settings_sh" --project "$project" set "Message color" "$message_color" >/dev/null
 fi
 mode=$(mode_of "$project")
 compact=$(compact_of "$project")
+color=$(color_of "$project")
 settings="$data/projects/$project.md"
 # Where the session runs, and what opens beside it there.
 if $no_repo; then place=$(cd "$dir" && pwd); else place=$(jq -r '.result.workspace.worktree.checkout_path' <<<"$created"); fi
-agent_coordinator_args "$name" "$place" "$mode" "$compact"
+agent_coordinator_args "$name" "$place" "$mode" "$compact" "$color"
 
 herdr agent start "$coord" --kind "$agent_kind" --pane "$pane" --timeout 60000 -- "${agent_args[@]}" >/dev/null \
   || die "$agent_name didn't come up ready in pane $pane (a trust or approval prompt?); check it in a terminal with: herdr agent read $coord"
@@ -281,11 +299,11 @@ if $general; then
   if $no_repo; then
     gcreated=$(herdr workspace create --cwd "$dir" --label "$glabel" --no-focus)
     gwhere="$dir, in place"
-    agent_general_args "$gname" "$name" "$mode"
+    agent_general_args "$gname" "$name" "$mode" "" "$color"
   else
     gcreated=$(herdr worktree create --cwd "$dir" --branch "$gname" --base "$base" --label "$glabel" --no-focus)
     gwhere="branch $gname from $base, $(jq -r '.result.workspace.worktree.checkout_path' <<<"$gcreated")"
-    agent_general_args "$gname" "$name" "$mode" "$base"
+    agent_general_args "$gname" "$name" "$mode" "$base" "$color"
   fi
   gpane=$(jq -er '.result.root_pane.pane_id' <<<"$gcreated") || die "unexpected herdr reply: $gcreated"
   gworkspace=$(jq -r '.result.workspace.workspace_id' <<<"$gcreated")
