@@ -45,7 +45,9 @@ Settings for  website   all projects
   mouse, click an arrow, or a value below the table.
 - **`tab` goes between this project and all projects.** What you change is what the title says: blue is this project,
   purple is all of them. The right column says where each value is from.
-- **`u` takes the last change back**, and pressed again the one before, until you close the table.
+- **`enter` on a model lets you type one** that isn't in the list, also with an effort behind it: `opus xhigh`.
+- **`u` takes the last change back**, and pressed again the one before, until you close the table. What someone else has
+  changed since, such as the coordinator, stays.
 - **`default` is what Claude Code itself is set to**, and in brackets what that is now, if Claude Code says it.
 - **Tool** has nothing to choose yet: only Claude Code works so far.
 
