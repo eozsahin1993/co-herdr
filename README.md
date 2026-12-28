@@ -161,7 +161,8 @@ approved on GitHub.
 | **your review** | the pull request is ready and checked | look at it, then say "merge it" |
 | **working**, **running tests** | the lead is busy | nothing |
 | **reviewing** | another Claude looks at the change | nothing |
-| **coordinator** | the lead is finished, and the coordinator checks or merges it next | nothing. If it stays, ask the coordinator |
+| **to check** | the lead is finished, and the coordinator checks its last change next | nothing. If it stays, ask the coordinator |
+| **to merge** | that check passed, and the coordinator merges it next | the same |
 | **on hold** | you're talking with its lead, or wanted it kept | say when it can go on |
 | **CI running**, **fixing CI** | the lead waits for CI, or works on what it found | nothing |
 | **CI failed** | and nobody works on it yet. The coordinator sends the lead back to it | nothing |

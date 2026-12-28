@@ -80,7 +80,7 @@ a_leads_review_shows_and_is_kept() {
   equals "$(jq -r --arg name "review_$id" 'select(.name == "feat-x") | .tokens[$name]' "$FAKE/agents")" "$lead diff $(git rev-parse --short=12 feat/x)"
   ends lead a1 $'Two things.\n\n**verdict: fix**'; equals "$out" ""
   equals "$(mark coordReviewed)" "$(git rev-parse feat/x)"; equals "$(mark coordChecked)" none
-  equals "$(labels) $(open)" "0 0"; row coordinator
+  equals "$(labels) $(open)" "0 0"; row "to check"
 }
 
 the_final_check_passes_or_sends_it_back() {
@@ -89,17 +89,21 @@ the_final_check_passes_or_sends_it_back() {
   ends coordinator c1 $'All fine.\nverdict: ok'
   equals "$(mark coordChecked)" "$(git rev-parse feat/x)"; equals "$(mark coordReviewed)" none; row "your review"
   reads coordinator c2 check; ends coordinator c2 $'CI is red.\nVerdict: fix.'
-  equals "$(mark coordSentBack)" "$(git rev-parse feat/x)"; equals "$(mark coordChecked)" none; row coordinator
+  equals "$(mark coordSentBack)" "$(git rev-parse feat/x)"; equals "$(mark coordChecked)" none; row "to check"
   reads coordinator c3 check; ends coordinator c3 "verdict: ok"; equals "$(mark coordSentBack)" none
   # A new commit: that one isn't checked.
-  commit "$path"; git -C "$path" push -q origin feat/x; green; row coordinator
+  commit "$path"; git -C "$path" push -q origin feat/x; green; row "to check"
+  # Where the coordinator merges: from one to the other and back, only by what was written down for that commit.
+  "$root/skills/coh-settings/settings.sh" --project app set Merge me >/dev/null; row "to check"
+  reads coordinator c4 check; ends coordinator c4 "verdict: ok"; row "to merge"
+  commit "$path"; git -C "$path" push -q origin feat/x; green; row "to check"
 }
 
 forgotten_nothing_says_that_it_was_reviewed() {
   topic; green
   # A subagent that read the change some other way.
   : >"$T/coordinator/subagents/agent-c1.jsonl"; ends coordinator c1 "verdict: ok"
-  equals "$(mark coordChecked)" none; row coordinator
+  equals "$(mark coordChecked)" none; row "to check"
   # A lead that read it itself, without a reviewer.
   as lead "$review" diff feat/x >"$T/lead.jsonl"; event lead Stop "$(running)"
   equals "$(mark coordReviewed)" none; equals "$(labels) $(open)" "0 0"
@@ -120,7 +124,7 @@ a_stopped_reviewer_ends_it() {
   topic; green; reads coordinator c1 check
   event coordinator PostToolUse '{"tool_name": "TaskStop", "tool_input": {"task_id": "other"}}'; equals "$(labels)" 1
   event coordinator PostToolUse '{"tool_name": "TaskStop", "tool_input": {"task_id": "c1"}}'
-  equals "$(labels) $(open)" "0 0"; equals "$(mark coordChecked)" none; row coordinator
+  equals "$(labels) $(open)" "0 0"; equals "$(mark coordChecked)" none; row "to check"
 }
 
 one_that_failed_ends_with_the_turn() {
@@ -139,14 +143,14 @@ one_that_failed_ends_with_the_turn() {
 killed_it_is_gone_at_the_next_look() {
   topic; green; reads coordinator c1 check; row reviewing
   kill -9 "$coordinator"; while kill -0 "$coordinator" 2>/dev/null; do sleep 0.05; done
-  equals "$(labels)" 1; row coordinator   # the label is still there
+  equals "$(labels)" 1; row "to check"   # the label is still there
   # The next review clears up after it.
   reads lead a1 diff; equals "$(open)" 1
 }
 
 after_a_restart_of_herdr_the_verdict_is_still_kept() {
   topic; green; reads coordinator c1 check
-  jq -c 'del(.tokens)' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"; row coordinator
+  jq -c 'del(.tokens)' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"; row "to check"
   ends coordinator c1 "verdict: ok"; row "your review"
 }
 

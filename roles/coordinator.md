@@ -96,8 +96,8 @@ after a new commit, check again.
 - Anything a user can see has screenshots or a recording in the pull request.
   Look at those yourself.
 
-If something is off, send it back to the lead and wait again. A topic you don't check or
-merge says `coordinator` in the user's report: it waits for you.
+If something is off, send it back to the lead and wait again. A topic that waits for you says
+`to check` or `to merge` in the user's report.
 
 ## Merging
 

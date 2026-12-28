@@ -97,8 +97,10 @@ struct Agent {
 pub enum Turn {
     /// It passed the final check, and the user merges, or says that it can be.
     You,
-    /// Not checked yet, or sent back, or its to merge.
-    Coordinator,
+    /// The coordinator's: this very commit hasn't passed its final check.
+    Check,
+    /// The coordinator's too: it has, and nothing else waits on the user.
+    Merge,
     /// The user has it on hold.
     Held,
 }
@@ -107,7 +109,8 @@ impl Turn {
     fn word(self) -> &'static str {
         match self {
             Turn::You => "your review",
-            Turn::Coordinator => "coordinator",
+            Turn::Check => "to check",
+            Turn::Merge => "to merge",
             Turn::Held => "on hold",
         }
     }
@@ -302,8 +305,9 @@ impl Facts {
                 Some("working" | "blocked") => None,
                 _ if topic.reviewing.is_some() || topic.testing.is_some() && !checked => None,
                 _ if topic.held => Some(Turn::Held),
-                _ if topic.yours && checked => Some(Turn::You),
-                _ => Some(Turn::Coordinator),
+                _ if !checked => Some(Turn::Check),
+                _ if topic.yours => Some(Turn::You),
+                _ => Some(Turn::Merge),
             }
         };
         if !self.project.github {
@@ -350,7 +354,7 @@ impl Facts {
             ci,
             // Not before CI is right: the row says what's wrong with it then.
             turn: match turn(&pull.head).filter(|_| matches!(ci, Finished | Later | Unknown)) {
-                Some(Turn::You) if pull.review == "CHANGES_REQUESTED" => Some(Turn::Coordinator),
+                Some(Turn::You | Turn::Merge) if pull.review == "CHANGES_REQUESTED" => Some(Turn::Check),
                 turn => turn,
             },
         }
@@ -383,7 +387,7 @@ impl Facts {
             _ => "",
         };
         // Nobody goes on with these by themselves then.
-        let left = !self.led && self.topics.iter().any(|topic| self.far(topic).turn == Some(Turn::Coordinator));
+        let left = !self.led && self.topics.iter().any(|topic| matches!(self.far(topic).turn, Some(Turn::Check | Turn::Merge)));
         let led = if left && self.herdr_ok == Some(true) { " · no coordinator is running" } else { "" };
         format!("{herdr}{github}{led}")
     }
@@ -1134,8 +1138,8 @@ mod tests {
             ("done", false, "CANCELLED", OWN.dim, "CI not run"),
             ("idle", false, "CANCELLED", OWN.dim, "CI not run"),
             ("working", false, "CANCELLED", OWN.yellow, "working"),
-            ("done", false, "SUCCESS", OWN.dim, "coordinator"),
-            ("idle", false, "SUCCESS", OWN.dim, "coordinator"),
+            ("done", false, "SUCCESS", OWN.dim, "to check"),
+            ("idle", false, "SUCCESS", OWN.dim, "to check"),
         ] {
             let mut topic = open("a", Some("p1"), "");
             (topic.status, topic.reviewing) = (Some(status.to_owned()), reviewing.then(now));
@@ -1156,15 +1160,17 @@ mod tests {
     /// Its lead is done and CI is green: then the row always says who goes on.
     #[test]
     fn a_finished_topic_says_whose_turn_it_is() {
-        use Turn::{Coordinator, Held, You};
+        use Turn::{Check, Held, Merge, You};
         for (checked, yours, held, review, turn) in [
-            ("", true, false, "", Coordinator),
-            ("", false, false, "", Coordinator),
-            ("old", true, false, "", Coordinator), // there's a new commit since
+            ("", true, false, "", Check),
+            ("", false, false, "", Check),
+            ("old", true, false, "", Check), // there's a new commit since
+            ("old", false, false, "", Check),
             ("new", true, false, "", You),
             ("new", true, false, "APPROVED", You), // it's theirs to merge
-            ("new", true, false, "CHANGES_REQUESTED", Coordinator),
-            ("new", false, false, "", Coordinator),
+            ("new", true, false, "CHANGES_REQUESTED", Check),
+            ("new", false, false, "CHANGES_REQUESTED", Check),
+            ("new", false, false, "", Merge),
             ("new", true, true, "", Held),
         ] {
             for status in ["done", "idle"] {

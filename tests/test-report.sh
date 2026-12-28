@@ -35,7 +35,7 @@ each_topic_is_one_row_under_the_stage_names() {
   has "2 open · 1 recently merged"
   equals "$(grep -c "work    PR      CI      review  merged" <<<"$out")" 1
   equals "$(row feat-x)" "▌ ▸ feat-x        working      ◉━━━━━━━○───────○───────○───────○  0m"
-  equals "$(row fix-y)" "▌ ✓ fix-y         coordinator  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  0m  #12"
+  equals "$(row fix-y)" "▌ ✓ fix-y         to check     ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  0m  #12"
   in_order "work    PR" feat-x fix-y merged "#11" "feat: old"
 }
 
@@ -350,9 +350,9 @@ the_users_own_review_has_a_label() {
   passed feat/a feat/b feat/c feat/d feat/e feat/f feat/g
   report 113 40                                # feat/h has no pull request
   [[ $(row feat-a) == *" your review  ●"* && $(row feat-c) == *" CI running   ●"* ]] || fail "$out"
-  # feat/g is approved, so it's theirs to merge. The other green one is the coordinator's.
+  # feat/g is approved, so it's theirs to merge. The other green one is the coordinator's to merge.
   equals "$(grep "your review" <<<"$out" | awk '{print $3}' | paste -sd' ' -)" "feat-a feat-g"
-  [[ $(row feat-b) == *" coordinator  ●"* && $(row feat-h) == *" idle  "* ]] || fail "$out"
+  [[ $(row feat-b) == *" to merge     ●"* && $(row feat-h) == *" idle  "* ]] || fail "$out"
 }
 
 # Never only "idle" or "done", once there's a green pull request.
@@ -368,7 +368,8 @@ a_finished_topic_says_whose_turn_it_is() {
   git config branch.feat/t5.coordMergeWords "ship it"
   git config branch.feat/t6.coordHold true
   report 80 30
-  for n in 1 2 3 5; do [[ $(row "feat-t$n") == "▌ ✓ feat-t$n       coordinator  ●"* ]] || fail "feat-t$n" "$out"; done
+  for n in 1 2 3; do [[ $(row "feat-t$n") == "▌ ✓ feat-t$n       to check     ●"* ]] || fail "feat-t$n" "$out"; done
+  [[ $(row feat-t5) == "▌ ✓ feat-t5       to merge     ●"* ]] || fail "$out"
   [[ $(row feat-t4) == *" your review  "* && $(row feat-t6) == *" on hold      "* ]] || fail "$out"
   in_order feat-t4 feat-t6 feat-t1 feat-t2 feat-t3 feat-t5
   has "no coordinator is running"
@@ -376,7 +377,7 @@ a_finished_topic_says_whose_turn_it_is() {
   worktree app; workspace wC "$path" app-coord idle; in_tab wC 1 app-coord idle
   report 80 30; lacks "no coordinator is running"; lacks app-coord
   # Where it's the coordinator that merges, nothing is the user's.
-  merge_is me; report 80 30; [[ $(row feat-t4) == *" coordinator  "* ]] || fail "$out"
+  merge_is me; report 80 30; [[ $(row feat-t4) == *" to merge     "* ]] || fail "$out"
 }
 
 # What GitHub said before the push is about an older commit: no "your review" for one that nobody has looked at.
@@ -408,7 +409,7 @@ the_bar_has_the_steps_of_the_project() {
   [[ $(row feat-b) == *" ●━━━━━━━●━━━━━━━◉───────○  0m  #2" ]] || fail "$out"
   [[ $(row feat-c) == *" ●━━━━━━━●━━━━━━━●━━━━━━━●  0m  #3" ]] || fail "$out"
   passes "$pane" report --chat
-  has "- **feat-b**: coordinator · #2"$'\n'; has "- **feat-a**: working · no pull request yet"; lacks "CI"
+  has "- **feat-b**: to check · #2"$'\n'; has "- **feat-a**: working · no pull request yet"; lacks "CI"
   # It gets a workflow for releases: still none. Then one for pull requests, and no run has begun.
   workflow $'  push:\n    tags: ["v*"]'
   report 113 22; has "work    PR      review  merged"
@@ -441,17 +442,17 @@ the_review_fills_for_the_last_commit_only() {
   git -C "$T/worktrees/feat-e" commit -q --allow-empty -m "not pushed"; reviewed feat/e
   local head; head=$(git rev-parse feat/c); passed feat/c   # the final check is a look at it too
   report 80 22
-  [[ $(row feat-a) == *"coordinator  ●━●━●━●─○"* ]] || fail "$out"
-  [[ $(row feat-b) == *"coordinator  ●━●━●━◉─○"* ]] || fail "$out"
+  [[ $(row feat-a) == *"to check     ●━●━●━●─○"* ]] || fail "$out"
+  [[ $(row feat-b) == *"to check     ●━●━●━◉─○"* ]] || fail "$out"
   [[ $(row feat-c) == *"your review  ●━●━●━●─○"* ]] || fail "$out"
   [[ $(row feat-d) == *"reviewing    ●━●━●━◉━○"* ]] || fail "$out"
   [[ $(row feat-e) == *"working      ●━●━●━◉━○"* ]] || fail "$out"
-  [[ $(row feat-f) == *"coordinator  ●━●━●━●─○"* ]] || fail "$out"
+  [[ $(row feat-f) == *"to check     ●━●━●━●─○"* ]] || fail "$out"
   passes "$pane" report --chat
-  has "- **feat-a**: coordinator · #1 CI passed, reviewed"
-  has "- **feat-b**: coordinator · #2 CI passed"$'\n'
+  has "- **feat-a**: to check · #1 CI passed, reviewed"
+  has "- **feat-b**: to check · #2 CI passed"$'\n'
   has "- **feat-c**: your review · #3 CI passed, reviewed"
-  has "- **feat-f**: coordinator · #6 CI passed, approved"
+  has "- **feat-f**: to check · #6 CI passed, approved"
   # Where the user wants no review by agents, only theirs is one.
   "$root/skills/coh-settings/settings.sh" --project app set Review none >/dev/null
   report 80 22; [[ $(row feat-c) == *"your review  ●━●━●━◉─○"* ]] || fail "$head" "$out"
@@ -493,7 +494,7 @@ without_github_git_says_how_far_it_is() {
   has "work    review  merged"
   [[ $(row feat-t1) == *"working      ◉━━━━━━━○───────○  0m" ]] || fail "$out"
   [[ $(row feat-t2) == *"idle         ◉───────○───────○  0m" ]] || fail "$out"
-  [[ $(row feat-t3) == *"coordinator  ●━━━━━━━◉───────○  0m" ]] || fail "$out"
+  [[ $(row feat-t3) == *"to check     ●━━━━━━━◉───────○  0m" ]] || fail "$out"
   [[ $(row feat-t4) == *"your review  ●━━━━━━━●───────○  0m" ]] || fail "$out"
   [[ $(row feat-t5) == *"needs you    ◉───────○───────○  0m" ]] || fail "$out"
   [[ $(row feat-t6) == *"reviewing    ●━━━━━━━◉━━━━━━━○  0m" ]] || fail "$out"
@@ -665,7 +666,7 @@ without_a_lead_ci_is_still_told() {
     github open "feat/t$n" "$n" t "$(checks "$end")"
   done
   report 80 22
-  [[ $(row feat-t1) == *" CI running  "* && $(row feat-t2) == *" CI failed  "* && $(row feat-t3) == *" coordinator  "* ]] || fail "$out"
+  [[ $(row feat-t1) == *" CI running  "* && $(row feat-t2) == *" CI failed  "* && $(row feat-t3) == *" to check     "* ]] || fail "$out"
 }
 
 a_review_has_a_time_of_its_own() {
@@ -688,7 +689,7 @@ with_merge_you_every_open_pull_request_is_the_users() {
   merge_is you
   report 113 22; has "your review"
   merge_is me
-  report 113 22; lacks "your review"; has coordinator
+  report 113 22; lacks "your review"; has "to merge"
 }
 
 a_long_name_is_cut_and_the_rest_stays() {

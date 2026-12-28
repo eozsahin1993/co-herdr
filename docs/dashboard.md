@@ -107,17 +107,18 @@ The first of these that is true:
 | `CI not run` | CI was cancelled before it began, and nobody works on it |
 | `on hold` | the lead is done, and you have the topic on hold |
 | `your review` | the lead is done, the last commit passed the final check, and you merge it or say when |
-| `coordinator` | the lead is done, and it's the coordinator's turn: to check the last commit, to send it back, or to merge |
+| `to check` | the lead is done, and the last commit hasn't passed the coordinator's final check: that's still open, or it found something and the coordinator sends it back |
+| `to merge` | the lead is done, the last commit passed the final check, and the coordinator merges it. A new commit takes it back to `to check` |
 | `done`, `idle` | the lead's turn is over, and there's no pull request yet |
 | `no agent` | the lead is gone |
 
-No row depends on an agent saying what it does. If a topic says `coordinator` and no coordinator runs, the title says so.
+No row depends on an agent saying what it does. If a topic is `to check` or `to merge` and no coordinator runs, the title says so.
 
 That a review runs, the report knows from the script that every reviewer reads the change with, `review.sh` of the coh-review
 skill. It puts a label on the lead's pane in herdr, one for each review, with the process of the agent whose reviewer it
 is. A hook of Claude Code takes it off when the reviewer ends. The report believes it only while that process lives, so
 after a crash it's gone at the next look. A reviewer that doesn't use the script doesn't show, and counts for nothing: the
-row says `coordinator`, and `may-merge.sh` says no. Sessions that started before the hook was there, and other kinds of agents,
+row says `to check`, and `may-merge.sh` says no. Sessions that started before the hook was there, and other kinds of agents,
 end it with a command that the script gives them. If they don't, it stays as long as they run, two hours at most.
 
 That tests run, the report sees by itself, in the list of processes on this computer: what a lead or a worker runs is there
@@ -175,7 +176,7 @@ A color means the same here as in herdr's sidebar:
 | red | stuck | needs you, CI failed |
 | teal | finished, take a look | done, your review |
 | green | idle | idle |
-| grey | none of these | no agent, CI not run |
+| grey | none of these | to check, to merge, on hold, no agent, CI not run |
 
 The stages run from blue to pink: that's how far a topic is, not its status.
 
