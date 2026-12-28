@@ -37,6 +37,27 @@ Anything else, tell the coordinator once, and it holds from then on: "write pull
 `make setup` in new worktrees here" for one. It tells you what it wrote down. An instruction for one task, such as "skip
 the review here", counts for that task only. Rules for your whole team belong in the repo's `CLAUDE.md` instead.
 
+An idea or an open question isn't a rule: those go on the project's "Next up" list. To take a rule out again, say so.
+
+## What goes first
+
+When two things you said pull apart, the first of these counts:
+
+1. what you say now, for the task it's about;
+2. your settings;
+3. your rules, a project's own before those for all;
+4. the repo's `CLAUDE.md`, and then the coordinator's defaults.
+
+- **A rule about one kind of case is an exception.** With `Merge: me` and "ask me before anything with payments is merged",
+  the coordinator asks before those, and merges the rest.
+- **Showing you something isn't asking for your approval.** With `Merge: me`, it shows you a design or a text if you or a
+  rule want that, and goes on. It only waits if you say that you want to review a topic yourself. What you said is kept
+  with the topic's branch, in your words.
+- **With `Merge: you`, it merges nothing until you say so**, and keeps those words too.
+
+A setting you change counts from the next decision, also in a long chat: the coordinator sees the ones in force each time
+a lead finishes, and before each merge.
+
 ## Where it all is
 
 In `~/.claude/co-herdr`, in plain text that you can read and edit:

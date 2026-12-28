@@ -28,7 +28,7 @@
 # (labelled general) are never listed. Whether something still waits on the
 # user (a design to look at, a talk with its lead) is for you to judge before
 # naming a worktree to --remove. To keep one from --remove-done too, put a hold on
-# its branch, as leads do: git config branch.<branch>.coordHold true
+# its branch, as leads do: the coh-watch skill's topic.sh <branch> hold
 set -euo pipefail
 # shellcheck source=skills/coh-watch/background-job.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-watch/background-job.sh"

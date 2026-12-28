@@ -1,6 +1,6 @@
 ---
 name: coh-watch
-description: "Wait for a lead or a worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, pass the user's answer on to a blocked lead, check that a topic may be merged, and list the leads to read or wait for again. Use as a coordinator after briefing a lead, when one is blocked, right before each merge, and at each start, restart or compaction; and as a lead after briefing a worker or pushing a branch."
+description: "Wait for a lead or a worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, pass the user's answer on to a blocked lead, write down that the user wants to review a topic or says it can be merged, check that a topic may be merged, and list the leads to read or wait for again. Use as a coordinator after briefing a lead, when one is blocked, when the user says who reviews or merges a topic, right before each merge, and at each start, restart or compaction; and as a lead after briefing a worker or pushing a branch."
 user-invocable: false
 ---
 
@@ -27,6 +27,9 @@ It returns on:
 - `settled` or `done`: it is done or idle, and no background shell of its own
   still runs. One that says "I'll be notified when the run ends" isn't
   finished, and this waits past that.
+
+For a coordinator, it also prints the settings in force: decide by that line, not by what you
+remember.
 
 Then read its last message with
 `herdr agent read <agent> --source recent-unwrapped --lines 40`, and more lines only
@@ -57,11 +60,25 @@ and stops if the lead shows anything but that question.
 <skill dir>/may-merge.sh <branch> <the commit you checked>
 ```
 
-It looks at coordReview, coordHold, the project's `Merge:` setting, the open pull
+It looks at the project's `Merge:` setting, what the user said about this topic, a hold, the open pull
 request, that its head is the commit you checked, and CI on that commit. Each
 `no` rules the merge out. Each `if` is for you to judge. `yes` comes with the
 option for `gh pr merge` that takes that commit and no later one. It can't see
 whether the user wrote to the lead since its report: read that yourself.
+
+## What the user said about a topic
+
+```bash
+<skill dir>/topic.sh <branch> review '<their words>'   # they want to review this one: no merge until they say so
+<skill dir>/topic.sh <branch> merge '<their words>'    # they say it can be merged
+<skill dir>/topic.sh <branch> hold ['<why>']           # they're talking with its lead, or it's to be kept
+<skill dir>/topic.sh <branch> release                  # that is over
+<skill dir>/topic.sh <branch>                          # what is written down
+```
+
+For coordinators and leads: whoever they said it to runs it. Quote them, from this chat or from a rule
+that asks for it. No words of theirs, no review: with `Merge: me` it then refuses. With `Merge: you`, `may-merge.sh`
+says `no` until the words that it can be merged are there. `unreview` takes off a review that they never asked for.
 
 ## A branch's CI
 
@@ -102,7 +119,7 @@ request, and starts with what to do:
 - `wait`: it's working, or a background job of its own is. Start a wait again,
   unless one still runs.
 
-A topic on hold, or for the user to review, says so at the end of its line, and is
+A topic on hold, or for the user to review, says so at the end of its line, in their words, and is
 listed even when its lead is gone.
 
 ## Tuning

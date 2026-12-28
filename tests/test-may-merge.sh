@@ -4,6 +4,7 @@
 source "$(dirname "$0")/lib.sh"
 
 may_merge="$root/skills/coh-watch/may-merge.sh"
+topic="$root/skills/coh-watch/topic.sh"
 # run_of <workflow> <status> <conclusion> <id>: a CI run.
 run_of() {
   jq -nc --arg w "$1" --arg s "$2" --arg c "$3" --argjson id "$4" \
@@ -22,12 +23,33 @@ refused() { exits 1 "$may_merge" feat/x "$head"; has "no   $1"; lacks "yes "; }
 yes_when_nothing_is_in_the_way() {
   ready
   passes "$may_merge" feat/x "${head:0:8}"
-  equals "$out" "yes  pull request #7, with --match-head-commit $head"
+  equals "$(sed 1d <<<"$out")" "yes  pull request #7, with --match-head-commit $head"
 }
 
-no_while_the_user_reviews_it() { ready; git config branch.feat/x.coordReview you; refused "the user reviews it"; }
+it_begins_with_the_settings_in_force() { ready; passes "$may_merge" feat/x "$head"; equals "$(head -1 <<<"$out")" "$("$root/skills/coh-settings/settings.sh" line)"; }
 
-no_while_on_hold() { ready; git config branch.feat/x.coordHold true; refused "on hold"; }
+no_while_the_user_reviews_it_with_their_words() {
+  ready; "$topic" feat/x review "I want to read it first" >/dev/null; refused 'the user reviews it, as they said: "I want to read it first"'
+  "$topic" feat/x merge "go" >/dev/null; passes "$may_merge" feat/x "$head"; has "yes  pull request #7"
+}
+
+# As a coordinator from before topic.sh sets it, or one that sets it by hand.
+no_for_a_review_without_words_and_how_to_take_it_off() {
+  ready; git config branch.feat/x.coordReview you; refused "it's marked for the user's review, but not with the words"; has "topic.sh feat/x unreview"
+  "$root/skills/coh-settings/settings.sh" set Merge you >/dev/null; refused "the user reviews it: wait for their word"
+}
+
+no_while_on_hold() {
+  ready; git config branch.feat/x.coordHold true; refused "on hold: the user is talking with its lead"
+  "$topic" feat/x hold "until Friday" >/dev/null; refused "on hold: until Friday"
+}
+
+where_the_user_merges_it_needs_their_word() {
+  ready; "$root/skills/coh-settings/settings.sh" set Merge you >/dev/null
+  refused "the project's Merge setting is you, and nobody wrote down"
+  "$topic" feat/x merge "yes, merge it" >/dev/null
+  passes "$may_merge" feat/x "$head"; has 'if   this is about the pull request as it is now: the user said "yes, merge it"'; has "yes  pull request #7"
+}
 
 no_when_commits_came_after_the_check() {
   ready; local checked=$head
@@ -46,16 +68,14 @@ no_unless_every_workflow_is_green() {
 no_when_github_cant_say() { ready; touch "$FAKE/gh-down"; refused "can't read the pull requests"; }
 
 leaves_to_the_coordinator_what_only_it_knows() {
-  ready; rm "$FAKE/runs"; "$root/skills/coh-settings/settings.sh" remove Merge >/dev/null
-  passes "$may_merge" feat/x "$head"
-  has "if   the user told you to merge this one"; has "if   the repo has no CI for this change"
+  ready; rm "$FAKE/runs"
+  passes "$may_merge" feat/x "$head"; has "if   the repo has no CI for this change"
 }
 
 a_shared_line_never_lets_the_coordinator_merge() {
   ready; "$root/skills/coh-settings/settings.sh" remove Merge >/dev/null
   printf -- '- Merge: me\n' >"$HOME/.claude/co-herdr/settings.md"
-  passes "$may_merge" feat/x "$head"
-  has "if   the user told you to merge this one"
+  refused "the project's Merge setting is you"
 }
 
 wrong_calls_are_refused() {
@@ -64,7 +84,10 @@ wrong_calls_are_refused() {
 }
 
 check yes_when_nothing_is_in_the_way
-check no_while_the_user_reviews_it
+check it_begins_with_the_settings_in_force
+check no_while_the_user_reviews_it_with_their_words
+check no_for_a_review_without_words_and_how_to_take_it_off
+check where_the_user_merges_it_needs_their_word
 check no_while_on_hold
 check no_when_commits_came_after_the_check
 check no_without_an_open_pull_request

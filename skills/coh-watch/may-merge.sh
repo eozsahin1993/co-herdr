@@ -4,7 +4,7 @@
 #
 #   may-merge.sh <branch> <checked commit>
 #
-# It prints one line per finding, and exits 1 if any of them is a "no":
+# It prints the settings in force, then one line per finding, and exits 1 if any of them is a "no":
 #   no   why it may not be merged
 #   if   something only you know: merge only if it's so
 #   yes  the pull request, and the option that merges that commit and no later one
@@ -20,10 +20,21 @@ settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-settings/se
 may=true
 no() { echo "no   $*"; may=false; }
 
-[[ $(git config --get "branch.$branch.coordReview") != you ]] || no "the user reviews it: wait for their word, then unset coordReview"
-[[ $(git config --get "branch.$branch.coordHold") != true ]] || no "on hold: the user is talking with its lead"
 merge=$("$settings_sh" get Merge) || die "can't read the project's settings"
-[[ $merge == me ]] || echo "if   the user told you to merge this one: the project's Merge setting is you"
+"$settings_sh" line || die "can't read the project's settings"
+# What the user said about this one, as topic.sh keeps it.
+of_topic() { git config --get "branch.$branch.$1" || true; }
+asked=$(of_topic coordReviewWords) told=$(of_topic coordMergeWords) why=$(of_topic coordHoldWhy)
+if [[ $(of_topic coordReview) == you ]]; then
+  if [[ -n $asked ]]; then no "the user reviews it, as they said: \"$asked\". Wait for their word, then: topic.sh $branch merge '<their words>'"
+  elif [[ $merge == me ]]; then
+    no "it's marked for the user's review, but not with the words they asked for that in. If they did, wait for their word. If they never did: topic.sh $branch unreview"
+  else no "the user reviews it: wait for their word, then: topic.sh $branch merge '<their words>'"; fi
+elif [[ $merge != me ]]; then
+  if [[ -n $told ]]; then echo "if   this is about the pull request as it is now: the user said \"$told\""
+  else no "the project's Merge setting is you, and nobody wrote down that the user wants this one merged. If they told you or its lead: topic.sh $branch merge '<their words>'"; fi
+fi
+[[ $(of_topic coordHold) != true ]] || no "on hold: ${why:-the user is talking with its lead}"
 
 # A fork's branch can have the same name: that's not this topic's.
 pull=$(gh pr list --state open --head "$branch" --json number,headRefOid,isDraft,isCrossRepository \

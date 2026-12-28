@@ -69,6 +69,19 @@ text_about_shells_on_the_screen_is_no_background_job() {
   passes "$wait_agent" feat-x; equals "$out" "feat-x settled"
 }
 
+# What a coordinator read at its start may have changed since.
+a_coordinator_gets_the_settings_in_force_with_it() {
+  worktree feat/x; ( cd "$path" && agent w1 feat-x idle ); "$root/skills/coh-settings/settings.sh" set Merge me >/dev/null
+  passes "$wait_agent" feat-x; has "feat-x settled"; has "in force now: "; has "Merge me: the coordinator merges"
+  passes "$wait_agent" feat-x --commit; has "Merge me"
+  rm "$FAKE/agents"; ( cd "$path" && agent w1 feat-x blocked )
+  passes "$wait_agent" feat-x; equals "$out" "feat-x blocked"
+}
+a_lead_that_waits_for_its_worker_does_not() {
+  worktree feat/x; cd "$path" || exit 1; agent w1 feat-x-tests idle
+  passes "$wait_agent" feat-x-tests; equals "$out" "feat-x-tests settled"
+}
+
 its_old_name_still_works() {
   agent w1 feat-x blocked
   passes "$root/skills/coh-watch/wait-worker.sh" feat-x; equals "$out" "feat-x blocked"
@@ -113,6 +126,8 @@ check commit_lists_the_new_commits
 check commit_returns_for_a_turn_without_one
 check waits_out_a_background_job
 check text_about_shells_on_the_screen_is_no_background_job
+check a_coordinator_gets_the_settings_in_force_with_it
+check a_lead_that_waits_for_its_worker_does_not
 check its_old_name_still_works
 check no_such_agent_is_an_error
 check every_kind_of_footer

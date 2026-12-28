@@ -54,7 +54,9 @@ without_its_lead_the_workers_are_listed() {
 
 held_and_to_review_topics_say_so() {
   lead idle; git config branch.feat/x.coordHold true; git config branch.feat/x.coordReview you
-  line read "idle on hold: the user talks with its lead the user reviews it"
+  line read "idle on hold: the user talks with its lead the user reviews it, but nobody wrote down where they asked for that"
+  "$root/skills/coh-watch/topic.sh" feat/x hold "until Friday" >/dev/null; "$root/skills/coh-watch/topic.sh" feat/x review "I want to read it" >/dev/null
+  passes "$quiet"; has 'on hold: until Friday the user reviews it, as they said: "I want to read it"'
 }
 
 a_held_topic_without_a_lead_is_still_listed() {
