@@ -292,6 +292,24 @@ an_install_that_is_there_stays_as_it_is() {
   again_nothing
 }
 
+# As in a throwaway home, with the coh of the real one on the PATH. That clone has an install.sh from before
+# it left a clone in use alone: it would move this one to the release.
+one_in_use_from_another_home_keeps_its_version() {
+  machine git jq herdr gh claude
+  sed 's/^  if \[\[ ! -e \$used \]\]; then to_latest$/  if true; then to_latest/' "$COH_REPO/install.sh" >"$T/older"
+  ! cmp -s "$T/older" "$COH_REPO/install.sh" || fail "install.sh has changed, so this no longer makes an older one"
+  cat "$T/older" >"$COH_REPO/install.sh"; "$real_git" -C "$COH_REPO" commit -q -am older
+  clone_at "$T/mine/co-herdr"
+  local first was; first=$(bin) was=$("$real_git" -C "$T/mine/co-herdr" rev-parse HEAD)
+  export HOME="$T/second" XDG_CONFIG_HOME="$T/second/.config" HERDR_CONFIG_PATH="$T/second/.config/herdr/config.toml"
+  mkdir "$HOME"; cd "$HOME" || exit 1
+  PATH="$first:$PATH" passes without_terminal --yes
+  has "link co-herdr 0.1.0 and 2 commits since ("; has "in, from $T/mine/co-herdr"
+  equals "$("$real_git" -C "$T/mine/co-herdr" symbolic-ref --short HEAD) $("$real_git" -C "$T/mine/co-herdr" rev-parse HEAD)" "main $was"
+  equals "$(readlink "$(bin)/coh")" "$T/mine/co-herdr/bin/coh"
+  again_nothing
+}
+
 one_from_when_it_was_herdr_coord_is_pointed_out() {
   machine git jq herdr gh claude
   copy_checkout "$T/herdr-coord"; mkdir -p "$(bin)"; ln -s "$T/herdr-coord/bin/coordinator" "$(bin)/coordinator"
@@ -545,6 +563,7 @@ check a_wrong_checksum_is_not_installed
 check it_goes_on_where_it_was_stopped
 check stopped_while_cloning_nothing_half_is_left
 check an_install_that_is_there_stays_as_it_is
+check one_in_use_from_another_home_keeps_its_version
 check one_from_when_it_was_herdr_coord_is_pointed_out
 check something_else_in_its_place_is_left_alone
 check git_that_only_the_system_can_install_is_named

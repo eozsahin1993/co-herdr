@@ -257,8 +257,9 @@ get_co_herdr() {
   [[ ! -e $place ]] || { echo "$place is there by now"; return 1; }
   chmod 755 "$half" && mv "$half" "$place"
 }
-# --main: it stays at the version it has.
-link_in() { if $main || $here; then "$clone/install.sh" --main; else "$clone/install.sh"; fi && [[ -x $bin/$cmd ]]; }
+# --main: it stays at the version it has. A new clone is at the right one already, and one that was found may
+# be in use from another home, with an install.sh that would move it to the latest release.
+link_in() { "$clone/install.sh" --main && [[ -x $bin/$cmd ]]; }
 add_hook() { mkdir -p "$HOME/.claude" && herdr integration install claude; }
 skip_welcome() { mkdir -p "${herdr_config%/*}" && (set -C; echo 'onboarding = false' >"$herdr_config"); }
 add_to_path() {

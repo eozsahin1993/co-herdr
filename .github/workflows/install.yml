@@ -43,7 +43,10 @@ jobs:
             su - someone -c "/co-herdr/tests/from-nothing.sh --no-git"
             quietly apt-get install -y git
             su - someone -c /co-herdr/tests/from-nothing.sh'
+  # Not for a pull request, as in panes.yml: Macs are scarce at GitHub. On a Mac of your own, the commands
+  # below do the same, without touching your setup.
   mac:
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 10
     steps:

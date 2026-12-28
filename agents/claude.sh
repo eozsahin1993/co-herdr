@@ -49,13 +49,17 @@ agent_efforts="low medium high xhigh max"
 # as the user has set up Claude Code: the model, a tab and the effort. Empty is what it doesn't say. Asked as in agent_check_model.
 # shellcheck disable=SC2016  # the ` are Claude Code's
 agent_runs_as() {
-  local name=${1:-} effort="" short told like='Current model: `([^`]+)`( \(effort: ([a-z]+)\))?'
+  local name=${1:-} effort="" short told now like='Current model: `([^`]+)`( \(effort: ([a-z]+)\))?'
   ask() { claude --safe-mode --no-session-persistence ${1:+--model "$1"} -p "$2" </dev/null 2>/dev/null || true; }
   if [[ -z $name && $(ask "" /model) =~ $like ]]; then
     name=${BASH_REMATCH[1]} effort=${BASH_REMATCH[3]:-}
+    name=${name% \(default\)}  # what it says of its own default, with no model set
     # "Opus 5.6" is `opus` in short, but only if that is this one, and not a newer.
     short=$(tr '[:upper:]' '[:lower:]' <<<"${name%% *}")
-    if [[ " $agent_models " == *" $short "* && $(ask "$short" /model) == *"Current model: \`$name\`"* ]]; then name=$short; fi
+    if [[ " $agent_models " == *" $short "* ]]; then
+      now=$(ask "$short" /model)
+      if [[ $now == *"Current model: \`$name\`"* || $now == *"Current model: \`$name (default)\`"* ]]; then name=$short; fi
+    fi
   fi
   if [[ -z $effort ]]; then
     told=$(ask "${1:-}" '/effort status')

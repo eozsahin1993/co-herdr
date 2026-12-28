@@ -108,6 +108,7 @@ its_merges_and_its_herdr_and_git_commands_go_through() {
     'gh api repos/o/r/actions/jobs/1/logs >"${TMPDIR:-/tmp}/ci.log"' "grep -nEi 'error|fail' \"\${TMPDIR:-/tmp}/ci.log\" | tail -n 20" \
     'gh release create v1.0.0 --notes "a > b"'
   allowed 'git fetch -q origin' 'git fetch -q && git merge --ff-only origin/main' 'git config branch.fix/x.coordReview you' 'git config --unset branch.fix/x.coordHold' \
+    "~/.claude/skills/coh-watch/topic.sh fix/x review 'I want to read it > rm it'" \
     'git -C ~/code/app pull --ff-only && ./install.sh' 'git log --oneline origin/main..HEAD 2>/dev/null' 'git show origin/main:a.md > /tmp/a.md' \
     'git diff a...b 2>&1 | head' 'git push origin --delete fix/x' 'git push origin :fix/x' 'git tag v0.2.0 origin/main && git push origin v0.2.0' 'git push origin tag v1.2.3' 'git push origin tag v1.2.3 v1.2.4' \
     'git push origin app-v1.0.0-rc.8' 'git push --tags' 'git push origin --tags' 'git worktree list' 'git branch -d fix/x' 'git commit --dry-run' 'git log --grep "git commit"'

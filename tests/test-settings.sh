@@ -1152,6 +1152,66 @@ settings_outside_the_tests_are_refused() {
   HOME="$T/link" COH_ONLY_IN="$T/link" passes "$settings" --shared set Review none
 }
 
+# line: what other scripts print where a review or a merge is decided.
+one_line_says_what_decides() {
+  passes "$settings" line; equals "$out" "in force now: Review skim · Merge you: the user merges, or says that it can be · PRs single"
+  "$settings" --shared set Review thorough >/dev/null; "$settings" set Merge me >/dev/null; "$settings" set PRs stacked >/dev/null
+  "$settings" --shared add 'English only' >/dev/null; "$settings" add 'Setup: npm ci' >/dev/null; "$settings" next add 'Dark mode?' >/dev/null
+  passes "$settings" line
+  equals "$out" "in force now: Review thorough · Merge me: the coordinator merges, without waiting for the user · PRs stacked · and 2 of the user's rules: settings.sh show"
+  passes "$settings" line --rules; has $'PRs stacked\nand the user'"'"'s rules'; has $'\n- Setup: npm ci\n- English only'; lacks "Dark mode"
+}
+
+# An exception, indented below its setting.
+the_line_has_what_is_written_below_a_setting() {
+  "$settings" set Merge me >/dev/null; printf '  but ask before payments\n' >>"$("$settings" path)"
+  passes "$settings" line; has "and 1 of the user's rules"; passes "$settings" line --rules; has "- Merge: me but ask before payments"
+}
+
+ideas_and_questions_are_no_rules() {
+  local idea
+  for idea in 'Dark mode?' 'Should we squash?' '"What about Windows?"' 'Maybe a dark theme' 'Idea: a plugin' 'Open question: which license' 'TODO: icons' 'someday a phone app'; do
+    exits 1 "$settings" add "$idea"; has "settings.sh next add"
+    exits 1 "$settings" --shared add "$idea"; has "settings.sh --shared add --rule"
+  done
+  passes "$settings" show; lacks "Rules for"
+}
+
+rules_that_only_sound_a_bit_like_ideas_go_in() {
+  local rule
+  for rule in 'After merge: deploy to staging' 'Questions: ask them all in one message' 'Before a release, ask me "ready to ship?"' 'Ask before you add a dependency' 'Questions go in one message' 'Later topics build on main, not on each other' 'Write "maybe" as "perhaps"' 'Todos go in issues' 'URLs like /search?q= stay as they are'; do
+    passes "$settings" add "$rule"; has "added for app"
+  done
+}
+
+a_rule_that_reads_like_a_question_goes_in_when_asked() {
+  passes "$settings" add --rule 'Ask yourself before each change: is it needed?'; passes "$settings" --shared add --rule 'Maybe is no answer'
+  passes "$settings" show; has "is it needed?"; has "- Maybe is no answer"
+  exits 2 "$settings" add --rule
+}
+
+a_whole_rule_can_be_taken_out() {
+  "$settings" add 'Write to me in English' >/dev/null; "$settings" add 'Write to me in English, always' >/dev/null; "$settings" --shared add 'No emoji' >/dev/null
+  passes "$settings" remove 'Write to me in English'; has "removed: Write to me in English"
+  passes "$settings" show; has "- Write to me in English, always"
+  equals "$(grep -c 'English$' <<<"$out")" 0
+  passes "$settings" --shared remove 'No emoji'; passes "$settings" show; lacks "No emoji"
+  exits 1 "$settings" remove 'No such rule'; has "no rule there is: No such rule"
+}
+
+a_rule_that_another_begins_with_goes_alone() {
+  "$settings" add 'Before merging' >/dev/null; "$settings" add 'Before merging: run the slow tests' >/dev/null
+  passes "$settings" remove 'Before merging'; passes "$settings" show; has "- Before merging: run the slow tests"; lacks $'- Before merging\n'
+  passes "$settings" remove 'Before merging'; passes "$settings" show; lacks "Before merging"
+}
+
+# It would say no more than "removed", and what is in force then is another value.
+a_setting_isnt_taken_out_as_a_rule() {
+  "$settings" --shared set Review thorough >/dev/null
+  exits 1 "$settings" --shared remove 'Review: thorough'; has "is a setting: settings.sh --shared remove 'Review'"
+  equals "$("$settings" get Review)" thorough
+}
+
 check settings_outside_the_tests_are_refused
 check coh_settings_shows_a_project_with_its_own
 check coh_settings_shows_a_project_without_its_own
@@ -1219,4 +1279,12 @@ check next_up_is_a_list_of_its_own
 check settings_and_next_up_stay_apart
 check next_up_may_have_the_users_own_part_below
 check wrong_calls_print_the_usage
+check one_line_says_what_decides
+check the_line_has_what_is_written_below_a_setting
+check ideas_and_questions_are_no_rules
+check rules_that_only_sound_a_bit_like_ideas_go_in
+check a_rule_that_reads_like_a_question_goes_in_when_asked
+check a_whole_rule_can_be_taken_out
+check a_rule_that_another_begins_with_goes_alone
+check a_setting_isnt_taken_out_as_a_rule
 finish
