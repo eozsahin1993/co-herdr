@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# coh uninstall: takes away what the installer put there, and nothing of the user's.
+# shellcheck source=tests/throwaway.sh
+source "$(dirname "$0")/throwaway.sh"
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+# shellcheck disable=SC2086  # words
+only_tools $system_tools git jq curl
+
+# installed [<folder>]: this checkout as a clone there, linked in, with the plugin, the key and herdr's look.
+installed() {
+  clone=${1:-$HOME/.local/share/co-herdr}
+  export HERDR_CONFIG_PATH="$HOME/.config/herdr/config.toml"
+  mkdir -p "$HOME/.config/herdr" "$T/source"; printf 'onboarding = false\n' >"$HERDR_CONFIG_PATH"
+  rm "$HOME/.claude/skills/coh-settings"  # lib.sh's, which leads into this checkout
+  (cd "$root" && git ls-files -z --cached --others --exclude-standard | xargs -0 tar cf - 2>/dev/null) | tar xf - -C "$T/source"
+  (cd "$T/source" && git init -q && git symbolic-ref HEAD refs/heads/main && git add -A && git commit -qm co-herdr && git tag v0.1.0)
+  git clone -q "$T/source" "$clone"
+  mkdir -p "$clone/dashboard/bin"; cp "$program" "$clone/dashboard/bin/"
+  "$clone/install.sh" --main >/dev/null 2>&1
+  coh="$HOME/.local/bin/coh"
+  [[ -L $coh && -L $HOME/.claude/skills/coh ]] || fail "it isn't installed"
+  echo heel >"$FAKE/plugins"
+  mkdir -p "$HOME/.claude/co-herdr/projects"; echo "- Review: thorough" >"$HOME/.claude/co-herdr/projects/app.md"
+}
+links_into() { find "$HOME" -type l -lname "$1/*"; }
+
+all_of_it_goes_and_the_settings_stay() {
+  installed
+  "$coh" key --write >/dev/null; "$coh" sidebar --write >/dev/null
+  mkdir -p "$HOME/.claude/skills/mine"; echo mine >"$HOME/.claude/skills/mine/SKILL.md"; ln -s "$T/source/skills/coh" "$HOME/.claude/skills/other"
+  passes "$coh" uninstall --yes
+  has "the plugin in herdr"; has "the key in herdr's config"; has "co-herdr's look"; has "your settings, rules and lists: ~/.claude/co-herdr"
+  equals "$(links_into "$clone")" ""
+  [[ ! -e $clone ]] || fail "the clone is still there"
+  equals "$(cat "$HERDR_CONFIG_PATH")" "onboarding = false"
+  equals "$(cat "$FAKE/plugins")" ""
+  equals "$(cat "$HOME/.claude/co-herdr/projects/app.md")" "- Review: thorough"
+  [[ -e $HOME/.claude/skills/mine/SKILL.md && -L $HOME/.claude/skills/other ]] || fail "it took something of the user's"
+}
+
+without_a_yes_nothing_changes() {
+  installed
+  exits 1 "$coh" uninstall </dev/null; has "nothing was changed"; has "coh uninstall --yes"
+  exits 1 python3 -I "$root/tests/terminal.py" "Go ahead? [y/N]" '\r' -- "$coh" uninstall; has "Nothing was changed."
+  [[ -L $coh && -e $clone && $(cat "$FAKE/plugins") == heel ]] || fail "it took something away"
+  exits 2 "$coh" uninstall --nonsense
+}
+
+while_a_coordinator_runs_nothing_changes() {
+  installed; agent w1 app-coord idle; agent w2 feat-x idle
+  exits 1 "$coh" uninstall --yes; has "nothing was changed: app-coord."
+  [[ -L $coh && -e $clone ]] || fail "it took something away"
+}
+
+a_clone_of_the_users_own_stays() {
+  installed "$T/mine/co-herdr"
+  passes "$coh" uninstall --yes
+  has "the clone in $T/mine/co-herdr"
+  equals "$(links_into "$clone")" ""; [[ -e $clone/get.sh ]] || fail "the clone is gone"
+}
+
+# Each of these is work that is nowhere else.
+so_does_one_with_work_in_it() {
+  installed
+  local how=$1
+  case $how in
+    file) echo x >"$clone/notes" ;;
+    commit) git -C "$clone" commit -q --allow-empty -m mine ;;
+    branch) git -C "$clone" switch -q -c topic; git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" switch -q - ;;
+    stash) echo x >>"$clone/README.md"; git -C "$clone" stash -q ;;
+    worktree) git -C "$clone" worktree add -q "$T/tree" -b tree ;;
+  esac
+  passes "$coh" uninstall --yes
+  has "the clone in ~/.local/share/co-herdr, as you made it or worked in it"; [[ -e $clone/get.sh ]] || fail "$how: the clone is gone"
+}
+a_file_that_isnt_committed_keeps_it() { so_does_one_with_work_in_it file; }
+a_commit_that_isnt_pushed_keeps_it() { so_does_one_with_work_in_it commit; }
+a_branch_that_isnt_pushed_keeps_it() { so_does_one_with_work_in_it branch; }
+a_stash_keeps_it() { so_does_one_with_work_in_it stash; }
+a_worktree_keeps_it() { so_does_one_with_work_in_it worktree; }
+
+check all_of_it_goes_and_the_settings_stay
+check without_a_yes_nothing_changes
+check while_a_coordinator_runs_nothing_changes
+check a_clone_of_the_users_own_stays
+check a_file_that_isnt_committed_keeps_it
+check a_commit_that_isnt_pushed_keeps_it
+check a_branch_that_isnt_pushed_keeps_it
+check a_stash_keeps_it
+check a_worktree_keeps_it
+finish

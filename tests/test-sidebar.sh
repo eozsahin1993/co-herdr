@@ -199,6 +199,15 @@ a_config_herdr_does_not_accept_is_not_written() {
   untouched "onboarding = false"
 }
 
+remove_takes_out_only_our_lines() {
+  config $'onboarding = false\n\n[ui.sound]\nenabled = false\n'
+  local before; before=$(cat "$config")
+  sidebar --remove; untouched "$before"
+  sidebar --write; echo '# mine' >>"$config"
+  sidebar --remove
+  equals "$(cat "$config")" "$before"$'\n# mine'
+}
+
 the_command_passes_it_on() {
   exits 1 "$root/bin/coh" sidebar
   has "run co-herdr's install.sh again"
@@ -424,6 +433,7 @@ check without_a_config_it_makes_one
 check ui_settings_of_the_users_own_are_left_alone
 check commented_out_settings_do_not_count
 check a_config_herdr_does_not_accept_is_not_written
+check remove_takes_out_only_our_lines
 check the_command_passes_it_on
 check each_topic_gets_its_stages_on_one_line
 check leads_say_what_they_wait_for_and_workers_are_marked

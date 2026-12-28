@@ -51,7 +51,7 @@ check() {
   grep -qx "$commit" <<<"$(git rev-list --first-parent origin/main)" \
     || die "$tag is at ${commit:0:7}, which isn't on main: tag a commit of main"
   # What herdr's marketplace shows, and herdr itself.
-  shown=$(git show "$commit:herdr-plugin.toml" 2>/dev/null | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)
+  shown=$(git show "$commit:herdr-plugin.toml" 2>/dev/null | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1) || true  # one from before there was a plugin has none
   [[ $shown == "${tag#v}" ]] || die "herdr-plugin.toml says version ${shown:-nothing} at ${commit:0:7}: change it to ${tag#v} on main first"
   last=$(last_release) || exit 1
   [[ $tag != "$last" ]] || die "$tag is released already"

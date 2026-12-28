@@ -5,6 +5,8 @@
 #
 #   open.sh                                     this herdr workspace, a coordinator's
 #   open.sh --only report|usage                 the same, but only that pane
+#   open.sh --after-restart                     the same, just after herdr has started: its shells are new, so what may be
+#                                               typed at a prompt that isn't a usual one is no reason to leave a pane alone
 #   open.sh <pane id> <folder> [--no-repo]      beside that pane, for a new coordinator
 #
 # Safe to run again, as `coh layout` does. It goes by the panes' names:
@@ -17,7 +19,7 @@ set -euo pipefail
 
 say() { echo "layout: $*"; }
 die() { say "$*" >&2; exit 1; }
-usage() { echo "usage: open.sh [--only report|usage | <pane id> <folder> [--no-repo]]" >&2; exit 2; }
+usage() { echo "usage: open.sh [--only report|usage | --after-restart | <pane id> <folder> [--no-repo]]" >&2; exit 2; }
 # shellcheck source=dashboard/workspace.sh
 source "$(cd "$(dirname "$0")" && pwd)/workspace.sh"
 # shellcheck source=dashboard/binary.sh
@@ -30,6 +32,8 @@ if [[ ${1:-} == --only ]]; then
   if [[ $# -ne 2 ]] || ! is_tile "$2"; then usage; fi
   only=$2; shift 2
 fi
+restarted=false
+if [[ ${1:-} == --after-restart ]]; then restarted=true; shift; fi
 no_repo=false
 if [[ $# -eq 0 ]]; then
   ws=${HERDR_WORKSPACE_ID:-}
@@ -115,7 +119,11 @@ for name in report usage; do
   pane=$(id_of "$name")
   [[ -n $pane ]] || continue
   if runs "$pane" "$name"; then continue; fi
-  if at_prompt "$pane" && ! nothing_typed "$pane"; then
+  if $restarted && at_prompt "$pane"; then
+    herdr pane send-keys "$pane" ctrl+c >/dev/null 2>&1 || true  # an empty line, whatever is there
+    start "$pane" "$name"
+    did+="${did:+, }started the $name again"
+  elif at_prompt "$pane" && ! nothing_typed "$pane"; then
     say "something may be typed in the $name pane: left alone. If not, run there: coh $name$flag"
   elif at_prompt "$pane"; then
     start "$pane" "$name"

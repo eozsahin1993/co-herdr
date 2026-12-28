@@ -31,69 +31,26 @@ plan. Every session counts toward that plan's usage.
 commits and pull requests, run by themselves, and risky ones are checked or blocked. You can have every step ask you
 instead: [permissions](docs/settings.md#permissions).
 
-**1. Get the tools.** With [Homebrew](https://brew.sh):
+**If you have [herdr](https://herdr.dev/tui/)**, its terminal version, 0.9.5 or newer:
 
 ```bash
-brew install herdr gh git jq
-gh auth login
+herdr plugin install eozsahin1993/herdr-heel
 ```
 
-On Linux without Homebrew, get herdr with `curl -fsSL https://herdr.dev/install.sh | sh`, and the others from your package
-manager. Then run `gh auth login`.
-
-This herdr is the terminal version, and co-herdr is tested with its version 0.9.5. The Herdr desktop app is a different
-program, and co-herdr isn't made for it.
-
-**2. Put `~/.local/bin` on your `PATH`,** where `coh` goes, and herdr's own Linux installer puts herdr. Skip this if
-`echo $PATH` shows it already. Else run this, and open a new terminal window:
+**If you don't**, this gets herdr and whatever else is missing, after it has shown you the list and you said yes:
 
 ```bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+curl -fsSL https://raw.githubusercontent.com/eozsahin1993/co-herdr/main/get.sh | bash
 ```
 
-With bash, use `~/.bashrc` on Linux and `~/.bash_profile` on a Mac.
-
-**3. Get co-herdr.**
-
-```bash
-git clone https://github.com/eozsahin1993/co-herdr ~/co-herdr
-~/co-herdr/install.sh
-herdr integration install claude
-coh --version
-```
-
-The third line adds a small hook to Claude Code. With it, the report can show what a lead asks you. The last one only
-checks that `coh` is there.
+Both end in the same install. [Installing](docs/install.md) says what goes where, and how to do it by hand.
 
 ## Your first task
 
-The project here is `~/code/website`. Use the path of yours.
+**1. Start the coordinator.** Open `herdr`, go to a pane in your project, and press the key you said yes to: ctrl+b, then shift+c.
+Without the key, type `coh open`. A small window asks whether to start one: press Enter.
 
-**1. Open herdr.** In a terminal, type:
-
-```bash
-herdr
-```
-
-The first time, press Enter at the welcome, then Esc. You now have a terminal inside herdr, called a pane.
-
-**2. Let Claude Code know your project.** Skip this if you have used it there before. In that pane:
-
-```bash
-cd ~/code/website
-claude
-```
-
-Say yes when it asks whether you trust the folder, then type `/exit`.
-
-**3. Start the coordinator.** In the same pane:
-
-```bash
-coh init ~/code/website
-```
-
-This takes about a minute, and prints where the coordinator is. It's then in the list at the left, as `coordinator`.
-Click it. Later, with some tasks open, it looks like this:
+It takes you there. In the list at the left, it's `coordinator`. Later, with some tasks open, it looks like this:
 
 ![The herdr window, with four numbered parts: the list of sessions at the left, the chat with the coordinator in the middle, and the report above the usage at the right.](docs/pictures/window.png)
 
@@ -108,18 +65,18 @@ Click it. Later, with some tasks open, it looks like this:
 3. **The report:** every task, and how far it is.
 4. **The usage:** how much of your Claude plan is used.
 
-**4. Answer its questions.** The first time, the coordinator asks four things: how much review you want, who merges, one
+**2. Answer its questions.** The first time, the coordinator asks four things: how much review you want, who merges, one
 or several pull requests per task, and how many sessions may work at once. The defaults are fine: every change is
 reviewed, and nothing is merged until you say so.
 
-**5. Say what you want,** in your own words:
+**3. Say what you want,** in your own words:
 
 > People get logged out too often. And orders need a CSV export.
 
 It starts two leads, `fix-login-timeout` and `feat-export-csv`. They appear in the list and in the report. You can leave
 them to it.
 
-**6. Answer a lead that needs you.** The coordinator tells you, and the report shows it in red as **needs you**:
+**4. Answer a lead that needs you.** The coordinator tells you, and the report shows it in red as **needs you**:
 
 > fix-login-timeout is blocked: it waits for your answer.
 
@@ -127,7 +84,7 @@ Click its row in the report. You are now in that lead's pane, with its question.
 press Enter, or type your own. Then click `coordinator` at the left to go back. Or just tell the coordinator your
 answer, as in the recording: it passes it on.
 
-**7. Merge.** The coordinator tells you when a pull request is ready:
+**5. Merge.** The coordinator tells you when a pull request is ready:
 
 > fix-login-timeout is ready for you: #42. Reviewed, CI passed, and I had the diff checked.
 
@@ -200,7 +157,7 @@ Control](https://code.claude.com/docs/en/remote-control). It doesn't work with a
 ### Stop, and come back
 
 - **Close herdr:** press `ctrl+b`, then `q`. Everything goes on running. `herdr` brings you back.
-- **After a reboot:** open `herdr`, click your project at the left, here `website`, and type `coh resume` there.
+- **After a reboot:** open `herdr`. Your coordinators come back by themselves within half a minute.
 - **The report or the usage is gone:** ask the coordinator to open it again.
 
 ### Change a setting
@@ -221,14 +178,14 @@ You mostly just talk to the coordinator. There is one name to remember: `/coh` i
 
 | | In Claude | In a terminal |
 |---|---|---|
-| start a project's coordinator, or bring it back | `/coh` | `coh init ~/code/website`, `coh resume` |
+| go to a project's coordinator, or start it | `/coh` | `coh open`, or ctrl+b, then shift+c in herdr |
 | see the report, or the usage | `/coh report`, `/coh usage`: a list, also for your phone | `coh report`, `coh usage`: live in that terminal, until Ctrl-C |
 | open the report and the usage beside the coordinator again | `/coh report`, `/coh usage` | `coh layout` |
 | see the settings, and change them | `/coh settings`, then say what you want changed | `coh settings`: only shows them |
 | start a lead for a task | `/coh kickoff <topic>` | |
 | clean up finished tasks | `/coh cleanup` | |
 | have the coordinator do something itself, without a lead | `/coh yourself <task>` | |
-| get the latest release | | `coh update` |
+| get the latest release, or take co-herdr away | | `coh update`, `coh uninstall` |
 | see the commands, or one with its flags | | `coh help`, `coh help init` |
 
 [All commands](docs/commands.md)

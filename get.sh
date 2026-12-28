@@ -261,11 +261,14 @@ add_to_path() {
   printf '\n# Where %s puts %s\n%s\n' "$name" "$cmd" "$(path_line)" >>"$path_file"
 }
 
-# has_plugin: whether herdr has co-herdr as a plugin, from wherever.
-plugin_id() { sed -n 's/^id = "\([^"]*\)"$/\1/p' "$1/herdr-plugin.toml" 2>/dev/null | head -n 1; }
-has_plugin() { herdr plugin list --json 2>/dev/null | grep -E "\"plugin_id\": *\"$(plugin_id "$clone")\"" >/dev/null; }
-# From co-herdr's own folder, so that `coh update` brings that up to date too.
-add_plugin() { herdr plugin link "$clone"; }
+# lacks_plugin: whether herdr has co-herdr as a plugin from nowhere yet, and can have one. An old co-herdr has no
+# manifest, and an old herdr no plugins.
+lacks_plugin() {
+  local id plugins
+  if [[ -z $clone ]] || ! has herdr; then return 0; fi
+  id=$(sed -n 's/^id = "\([^"]*\)"$/\1/p' "$clone/herdr-plugin.toml" 2>/dev/null | head -n 1)
+  [[ -n $id ]] && plugins=$(herdr plugin list --json 2>/dev/null) && ! grep -E "\"plugin_id\": *\"$id\"" <<<"$plugins" >/dev/null
+}
 # offer_key: a key in herdr's config, which a plugin can't bring. Only in a terminal, and only after a yes.
 offer_key() {
   if $yes || [[ ! -r $clone/bin/key.sh ]] || ! has_terminal; then return 0; fi
@@ -331,8 +334,8 @@ look() {
     notes+=("Your herdr can't say whether its hook for Claude Code is there. It may be older than $name needs, which is tested with 0.9.5: update herdr then, and run this again.")
   elif grep '^claude: not installed' <<<"$hooks" >/dev/null; then plan "add herdr's hook to Claude Code's settings, ~/.claude/settings.json" hook; fi
   if [[ ! -e $herdr_config && ! -L $herdr_config ]]; then plan "turn off herdr's welcome screen, in $(short "$herdr_config")" welcome; fi
-  # Not from herdr's plugin, which herdr is just about to add. One from before there was a plugin has no manifest.
-  if ! $plugin && { [[ -z $clone ]] || { [[ -e $clone/herdr-plugin.toml ]] && { ! has herdr || ! has_plugin; }; }; }; then
+  # As that plugin, herdr is just about to add it by itself.
+  if ! $plugin && lacks_plugin; then
     plan "add it to herdr as a plugin, so that coordinators come back by themselves after a restart" plugin
   fi
   if $on_path; then return; fi
@@ -418,9 +421,10 @@ do_it() {
         if "$clone/bin/$cmd" update </dev/null >"$temp/log" 2>&1; then calm; ok "$("$clone/bin/$cmd" --version 2>/dev/null)"
         else warn "It stays at its version: $(tail -n 1 "$temp/log" | sed "s/^$cmd: //")"; fi ;;
       plugin)
-        [[ -e $clone/herdr-plugin.toml ]] || continue
+        lacks_plugin || continue
         busy "the plugin in herdr"
-        if add_plugin </dev/null >"$temp/log" 2>&1; then calm; ok "the plugin in herdr"
+        # From co-herdr's own folder, so that an update of co-herdr is one of the plugin too.
+        if herdr plugin link "$clone" </dev/null >"$temp/log" 2>&1; then calm; ok "the plugin in herdr"
         else warn "herdr didn't take the plugin, so coordinators don't come back by themselves. It said: $(tail -n 1 "$temp/log")"; fi ;;
       hook) step "herdr's hook" add_hook; ok "herdr's hook" ;;
       welcome) step "herdr's welcome screen" skip_welcome; ok "herdr's welcome screen is off" ;;

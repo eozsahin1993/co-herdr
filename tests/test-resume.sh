@@ -299,6 +299,55 @@ topics_are_not_looked_at() {
   not_called "--pane p9"
 }
 
+# --- After a restart of herdr, as its plugin runs it ---
+
+after_restart() { passes env HERDR_PANE_ID=p1 "$root/bin/coh" resume --after-restart; }
+
+after_a_restart_each_comes_back_by_itself() {
+  plain  # herdr says the pane with the focus, which is the coordinator's here
+  after_restart
+  ended
+  has "web-coord: back, with its conversation, as web on the phone"
+  equals "$(ls "$HOME/.claude/co-herdr/state")" ""
+}
+
+with_resume_off_the_project_is_left_alone() {
+  plain; by_hand Resume off
+  after_restart
+  has "web-coord: left as it is, as Resume is off"; untouched
+  # Typed, it still does it.
+  resume; ended
+}
+
+# input <text>: what the box of the Claude in p1 holds.
+input() { printf 'talk\n%s\n\033[39m❯\302\240%s\n%s\n  auto mode on\n' "────────────────────────" "$1" "────────────────────────" >"$FAKE/screen-p1"; }
+
+text_that_isnt_sent_yet_is_not_lost() {
+  plain; input "fix the typo in"
+  leaves; has "you typed something there that isn't sent yet"; untouched
+  # The plugin gives up after a while, and says so in herdr.
+  COH_IN_USE_SECONDS=0 exits 0 "$root/bin/coh" resume --after-restart
+  untouched; called "notification show web-coord isn't back yet"
+  input $'\033[2mTry "fix lint errors"\033[0m'
+  resume; ended
+}
+
+one_that_is_busy_is_waited_for() {
+  plain working
+  printf '#!/bin/bash\njq -c ".agent_status = \\"idle\\"" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"\n' >"$T/bin/sleep"
+  after_restart; ended; has "web-coord: back"
+}
+
+a_general_session_nobody_wrote_to_starts_again() {
+  prepare
+  worktree web-general; workspace w1 "$path" web-general; pane p1 w1 "$path"
+  after_restart
+  has "web-general: started with a new conversation"
+  # A coordinator without its conversation is for the user to decide.
+  worktree app-coord; workspace w2 "$path" app-coord; pane p2 w2 "$path"
+  after_restart; has "app-coord: its conversation can't be found"; not_called "agent start app-coord"
+}
+
 wrong_calls_are_refused() {
   prepare
   exits 2 "$root/bin/coh" resume web more
@@ -341,6 +390,11 @@ check a_missing_role_ends_nothing
 check another_folder_ends_nothing
 check from_its_own_pane_it_ends_nothing
 check topics_are_not_looked_at
+check after_a_restart_each_comes_back_by_itself
+check with_resume_off_the_project_is_left_alone
+check text_that_isnt_sent_yet_is_not_lost
+check one_that_is_busy_is_waited_for
+check a_general_session_nobody_wrote_to_starts_again
 check wrong_calls_are_refused
 check no_dashboard_pane_is_taken_for_claudes
 finish

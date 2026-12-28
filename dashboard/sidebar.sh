@@ -76,6 +76,7 @@ by_hand() {
   printf 'To have this look, put this in %s by hand, in the tables you have:\n\n%s\n\nThen run: %s\n' "$config" "$lines" "$reload"
 }
 if $remove; then
+  if [[ ! -r $config ]] || ! grep '^# co-herdr: names only' "$config" >/dev/null; then say "co-herdr's lines aren't in $config"; exit 0; fi
   tmp=$(mktemp -d) && [[ -n $tmp ]] || die "mktemp -d gave no folder"
   trap 'rm -rf "$tmp"' EXIT
   can_change_config || die "$why, so co-herdr's lines are still in it"

@@ -243,7 +243,7 @@ agent_has_typed() {
   tr -d '\r' | awk '
     { plain = $0; gsub(/\033\[[0-9;:]*m/, "", plain) }
     index(plain, "──────────") == 1 { box = text; text = ""; next }
-    { gsub(/\033\[0?m/, "\001"); gsub(/\033\[[0-9;:]*m[^\001]*/, ""); gsub(/\001/, ""); text = text $0 }
+    { gsub(/\033\[(0|22|39)?(;(0|22|39))*m/, "\001"); gsub(/\033\[[0-9;:]*m[^\001]*/, ""); gsub(/\001/, ""); text = text $0 }
     END { gsub(/❯|\302\240/, "", box); exit box !~ /[^[:space:]]/ }'
 }
 

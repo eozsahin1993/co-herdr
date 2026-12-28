@@ -161,8 +161,10 @@ bring_back() {
   else say "started with a new conversation, as $name on the phone$on"; fi
 
   [[ $who == *-coord ]] || return 0
+  local flags=()
   if [[ -x $dashboard/open.sh ]]; then
-    HERDR_WORKSPACE_ID=$ws "$dashboard/open.sh" 2>&1 | sed "s/^/$who: /" || say "its dashboard didn't open completely"
+    if $restarted; then flags=(--after-restart); fi
+    HERDR_WORKSPACE_ID=$ws "$dashboard/open.sh" ${flags[@]+"${flags[@]}"} 2>&1 | sed "s/^/$who: /" || say "its dashboard didn't open completely"
   fi
   if [[ -n $file ]]; then
     send_prompt "$who" "You have just been restarted, with this conversation, and the user hasn't written since. Your background jobs and waits ended with the restart. Do now what your role says to do at each restart. Then wait for the user."
@@ -225,6 +227,8 @@ after_restart() {
 # come_back <checkout path, or nothing>
 come_back() {
   local began=$SECONDS in_use="" status said fresh=false
+  # One that nobody has written to has no conversation yet, and general is often left alone at first. So it just starts again.
+  [[ $who != *-general ]] || fresh=true
   while [[ $(cat "$turn" 2>/dev/null) == "$$" ]]; do
     # Gone, with herdr or closed by the user: then there is nothing to do.
     herdr workspace list 2>/dev/null | jq -e --arg ws "$ws" 'any(.result.workspaces[]; .workspace_id == $ws)' >/dev/null || return 0

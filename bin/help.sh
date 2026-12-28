@@ -15,18 +15,16 @@ coh: start and watch co-herdr's Claude sessions
   coh open            go to this project's coordinator, or start it
   coh resume          bring them back after a restart of herdr
 
-# Watch, in this terminal until Ctrl-C
-  coh report          your topics, and where each one stands
-  coh usage           your plan's limits, and the tokens used today
-
-# Arrange
-  coh layout          open report and usage in panes beside the coordinator
-  coh key             a key in herdr for coh open
-  coh sidebar         give herdr itself a calmer look
-  coh bar             print the plan limits once: herdr's own bar runs this
+# Watch
+  coh report          your topics, and where each one stands, until Ctrl-C
+  coh usage           your plan's limits, and today's tokens, until Ctrl-C
+  coh layout          open these two in panes beside the coordinator
 
 # co-herdr itself
   coh settings        what is set for the project in this folder
+  coh key             a key in herdr for coh open
+  coh sidebar         give herdr itself a calmer look
+  coh bar             print the plan limits once: herdr's own bar runs this
   coh update          get the latest version
   coh uninstall       take co-herdr away, and leave your settings and work
   coh --version       say which version this is

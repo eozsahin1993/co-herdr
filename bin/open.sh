@@ -57,7 +57,10 @@ open_coordinator() {
   said=$(bring_back_existing "$dir" "$common" "" --fresh 2>&1) || status=$?
   calm
   case $status in
-    0) go_to_running "$dir" "$common" || die "the coordinator is back, but herdr didn't go to it" ;;
+    0)
+      if go_to_running "$dir" "$common"; then return; fi
+      # herdr can take a moment to see what runs there. It knows the name at once.
+      herdr agent focus "$(open_coordinators "$dir" "$common" | head -n 1 | cut -d'|' -f3)" >/dev/null || die "the coordinator is back, but herdr didn't go to it" ;;
     2)
       check_project
       ask_to_start || return 0

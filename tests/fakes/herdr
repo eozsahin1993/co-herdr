@@ -139,6 +139,12 @@ case "${1:-} ${2:-}" in
     fi
     echo '{}' ;;
   "agent focus"|"notification show") ;;
+  "server reload-config" | "plugin pane" | "--session default") ;;
+  "--skill ") echo skill ;;
+  "session list") echo '{"sessions": [{"name": "default", "running": true}, {"name": "old", "running": false}]}' ;;
+  # The ids of its plugins, one per line, are in $FAKE/plugins.
+  "plugin list") touch "$FAKE/plugins"; jq -Rnc '{result: {plugins: [inputs | {plugin_id: .}]}}' "$FAKE/plugins" ;;
+  "plugin uninstall") grep -vx "$3" "$FAKE/plugins" >"$FAKE/plugins.new" || true; mv "$FAKE/plugins.new" "$FAKE/plugins" ;;
   # $FAKE/herdr-down: it doesn't run yet.
   "server ") rm -f "$FAKE/herdr-down" ;;
   " ") echo "herdr opened" ;;
