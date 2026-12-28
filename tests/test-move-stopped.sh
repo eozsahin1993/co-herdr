@@ -14,7 +14,7 @@ links_there() {
 
 # Killed right before each step in turn, the next install ends up at the same.
 stopped_at() { # <the user's setup> <n>
-  rm -rf "$HOME"; mkdir -p "$HOME/.claude/skills"; places; "$1"; echo 0 >"$T/steps"
+  another_home; "$1"; echo 0 >"$T/steps"
   { STOP_AT=$2 PATH="$T/stops:$PATH" "$root/bin/move.sh"; } >/dev/null 2>&1
 }
 stops() {
@@ -44,13 +44,21 @@ stopped_anywhere() {
 }
 here_before() { before "$old"; }
 here_joined() { before "$old"; mkdir -p "$new/projects"; }
-here_linked() { own_repos; before "$old"; rm -r "$old/settings.md" "$old/projects"; their_scripts; }
+here_linked() { own_repos; installed "$old"; their_scripts; }
+# A relative link, to a place from where it would lead elsewhere.
+here_relative() {
+  export XDG_CONFIG_HOME="$HOME/deep/er/config"; new="$XDG_CONFIG_HOME/co-herdr"
+  own_repos; installed "$old"
+  ln -s ../../setup/my/co-herdr.md "$old/settings.md"; ln -s ../../dots/co-herdr/projects "$old/projects"
+}
+leads_there() { [[ -L $new/settings.md && $new/settings.md -ef $HOME/setup/my/co-herdr.md && $new/projects -ef $HOME/dots/co-herdr/projects ]] || fail "a link leads elsewhere"; }
 stopped_halfway_the_next_one_goes_on() { places; stopped_anywhere here_before kept_all; }
 # In two halves, side by side, as it takes the most steps.
 stopped_while_joining_at_an_odd_step() { places; stopped_anywhere here_joined kept_all 1 2; }
 stopped_while_joining_at_an_even_step() { places; stopped_anywhere here_joined kept_all 2 2; }
 stopped_halfway_links_arrive_too() { places; stopped_anywhere here_linked links_there; }
+stopped_halfway_relative_links_lead_there_too() { places; stopped_anywhere here_relative leads_there; }
 
 checks stopped_while_joining_at_an_odd_step stopped_while_joining_at_an_even_step stopped_halfway_the_next_one_goes_on \
-  stopped_halfway_links_arrive_too
+  stopped_halfway_links_arrive_too stopped_halfway_relative_links_lead_there_too
 finish

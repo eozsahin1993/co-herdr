@@ -30,7 +30,7 @@ a_new_machine_starts_at_the_new_place() {
 }
 
 links_into_repos_arrive_as_links() {
-  places; own_repos; before "$old"; rm -r "$old/settings.md" "$old/projects"; their_scripts
+  places; own_repos; installed "$old"; their_scripts
   passes "$root/install.sh"; in_place; links_arrived; again
   their_scripts; in_place; links_arrived; again
 }
@@ -44,7 +44,7 @@ their_scripts_run_after_co_herdr_on_a_new_machine() {
 # It clears the old place first, which is only our link by then.
 a_script_that_starts_the_old_folder_anew_makes_no_second_set() {
   places; own_repos; their_scripts; passes "$root/install.sh"
-  rm -rf "$old"; their_scripts; [[ ! -L $old ]] || fail "the test is wrong"
+  mv "$old" "$T/gone"; their_scripts; [[ ! -L $old ]] || fail "the test is wrong"
   equals "$(setting Review) $(setting Merge)" "thorough me"
   passes "$root/install.sh"; in_place; links_arrived; again
   no_file "$new/backup/from-co-herdr"
@@ -57,7 +57,7 @@ the_whole_folder_as_a_link_moves_as_one() {
   equals "$(listing "$HOME/dots")" "$was"; equals "$(setting Review) $(setting Merge)" "thorough me"
 }
 a_relative_link_still_leads_there() {
-  places; own_repos; before "$old"; rm "$old/settings.md"; ln -s ../../setup/my/co-herdr.md "$old/settings.md"
+  places; own_repos; installed "$old"; ln -s ../../setup/my/co-herdr.md "$old/settings.md"
   export XDG_CONFIG_HOME="$HOME/deep/er/config"; new="$XDG_CONFIG_HOME/co-herdr"
   passes "$root/install.sh"; in_place; equals "$(setting Review)" thorough
 }
@@ -77,14 +77,14 @@ xdg_config_home_counts_once() {
   # A program without it, such as a hook, finds the same folder, and an install there moves nothing.
   unset XDG_CONFIG_HOME XDG_STATE_HOME
   kept_all; again; no_file "$HOME/.config/co-herdr"
-  places; rm -rf "$new" "$old"; export XDG_CONFIG_HOME=conf; equals "$(cd "$T" && "$root/bin/installed.sh")" "$new"
+  another_home; export XDG_CONFIG_HOME=conf; equals "$(cd "$T" && "$root/bin/installed.sh")" "$new"
 }
 
 # As on another disk: then it's copied.
 where_it_cant_be_renamed_it_is_copied() {
   places; before "$old"; mkdir "$T/bin"
   # shellcheck disable=SC2016  # for the script it writes
-  printf '#!/bin/bash\n[[ $1 != */.co-herdr-probe ]] || exit 1\nexec %s "$@"\n' "$(command -v ln)" >"$T/bin/ln"; chmod +x "$T/bin/ln"
+  printf '#!/bin/bash\n[[ $1 != *.probe ]] || exit 1\nexec %s "$@"\n' "$(command -v ln)" >"$T/bin/ln"; chmod +x "$T/bin/ln"
   PATH="$T/bin:$PATH" passes "$root/install.sh"; in_place; kept_all; lacks "both had"; again
 }
 
@@ -106,7 +106,7 @@ several_at_once_move_it_once() {
 sessions_that_write_meanwhile_lose_nothing() {
   local i round open made
   for round in 1 2 3 4 5; do
-    rm -rf "$HOME"; mkdir -p "$HOME/.claude/skills"; places; before "$old"
+    another_home; before "$old"
     ( exec >>"$old/state/open.log"; for (( i = 0; i < 300; i++ )); do echo "$i"; sleep 0.002; done ) & open=$!
     # It can find the folder gone for a moment, right before the link is there.
     ( for (( i = 0; i < 150; i++ )); do until { mkdir -p "$old/state" && echo "$i" >"$old/state/made-$i"; } 2>/dev/null; do :; done; done ) & made=$!
@@ -138,6 +138,24 @@ never_a_folder_outside_the_one_of_the_tests() {
   exits 1 "$root/install.sh"; equals "$(ls -A "$T/real")" ""
 }
 
+it_renames_and_removes_nothing_but_its_own() {
+  places; before "$old"
+  local path code; code=$(sed -n '/^# ours </,/^# --- Locks/p' "$root/bin/move.sh")
+  mkdir -p "$new"; echo mine >"$HOME/mine"
+  # try <command>: with the functions of move.sh, and the places as they are here.
+  try() { bash -c 'set -euo pipefail; source "$1/bin/installed.sh"; stay() { echo "$*" >&2; exit 1; }; there() { [[ -e $1 || -L $1 ]]; }; is_folder() { [[ -d $1 && ! -L $1 ]]; }
+    eval "$2"; "${@:3}"' _ "$root" "$code" "$@"; }
+  for path in "" / "$HOME" "$HOME/" "$HOME/mine" "$HOME/.claude" "$HOME/.config" "$old/../../mine" "$old/" "$old//settings.md" .claude/co-herdr "$old-mine"; do
+    exits 1 try remove "$path"; exits 1 try remove_empty "$path"; exits 1 try rename "$path" "$old/new"; exits 1 try rename "$old/settings.md" "$path"
+    exits 1 try swap "$path" "$old/new" "$new"; exits 1 try swap "$old/projects" "$path" "$new"
+  done
+  exits 1 try remove "$old/projects"; exits 1 try remove_empty "$old/projects"; exits 1 try rename "$old/settings.md" "$old/projects"
+  equals "$(cat "$HOME/mine")" mine; kept_before
+  ! grep -nE '(^|[^a-z_])(rm|rmdir|mv) ' "$root/bin/move.sh" | grep -vE '^[0-9]+:(#|(remove|remove_empty|rename)\(\) )' || fail "one goes round the check"
+  HOME="" exits 1 "$root/bin/move.sh"; has "HOME is no full path"
+}
+kept_before() { [[ -f $old/settings.md && -f $old/projects/app.md && -f $old/projects/notes/app.md ]] || fail "something is gone"; }
+
 the_panes_and_the_status_line_use_the_new_place() {
   places; before "$old"; passes "$root/install.sh"
   local limits='{"rate_limits": {"five_hour": {"used_percentage": 5, "resets_at": 9999999999}}}'
@@ -166,5 +184,6 @@ checks a_plain_install_moves \
   sessions_that_write_meanwhile_lose_nothing \
   one_that_cant_be_moved_works_where_it_is \
   never_a_folder_outside_the_one_of_the_tests \
+  it_renames_and_removes_nothing_but_its_own \
   the_panes_and_the_status_line_use_the_new_place
 finish

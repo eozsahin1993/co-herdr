@@ -191,7 +191,7 @@ a_usual_empty_prompt_starts_it_again() {
   done
   # A folder in the home, as bash shows it.
   HOME=${path%/*}; export HOME
-  mkdir -p "$HOME/.claude"; ln -s "$T/home/.claude/co-herdr" "$HOME/.config/co-herdr"
+  mkdir -p "$HOME/.claude"; ln -s "$T/home/.config/co-herdr" "$HOME/.claude/co-herdr"
   now_runs r ""; screen r 'me@box:~/web-coord$ '
   layout; has "started the report again"
 }

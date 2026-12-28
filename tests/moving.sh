@@ -5,6 +5,11 @@ places() {
   old="$HOME/.claude/co-herdr" older="$HOME/.claude/herdr-coord" new="$HOME/.config/co-herdr" state="$HOME/.local/state/co-herdr"
   mkdir -p "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.claude/skills/herdr/SKILL.md"
 }
+# another_home: a new one for the next case. Nothing is deleted for it.
+another_home() {
+  HOME=$(mktemp -d "$T/home.XXXXXX") || fail "mktemp -d gave no folder"
+  mkdir "$HOME/.claude"; places
+}
 setting() { "$root/skills/coh-settings/settings.sh" --project app get "$1"; }
 leads_to() { [[ -L $1 ]] || fail "$1 is no link"; equals "$(readlink "$1")" "$2"; }
 no_file() { [[ ! -e $1 && ! -L $1 ]] || fail "$1 is there"; }
@@ -20,7 +25,7 @@ in_place() {
   [[ -d $new && ! -L $new ]] || fail "$new is no folder of its own"
   leads_to "$old" "$new"; leads_to "$new/state" "$state"
   [[ -r $old/coordinator.md && -x $old/dashboard/status-line.sh ]] || fail "the role or the status line is gone at the old place"
-  left=$(find "$HOME" \( -name '*.new-*' -o -name '.co-herdr-*' \)); equals "$left" ""
+  left=$(find "$HOME" \( -name '*.new-*' -o -name '*.probe' \)); equals "$left" ""
   left=$(find "$HOME" -type l ! -name settings.lock ! -name '*.moving' ! -exec test -e {} \; -print); equals "$left" ""
 }
 # again: another install changes nothing.
@@ -30,10 +35,14 @@ again() {
   equals "$(listing "$HOME")" "$before"
 }
 
-# before <folder>: an install from before the move, with settings of its own.
-before() {
-  mkdir -p "$1/projects/notes" "$1/state" "$1/backup/projects"
+# installed <folder>: an install from before the move, without settings. before <folder>: with some.
+installed() {
+  mkdir -p "$1/state"
   ln -s "$root/roles/coordinator.md" "$1/coordinator.md"; ln -s "$root/dashboard" "$1/dashboard"
+}
+before() {
+  installed "$1"
+  mkdir -p "$1/projects/notes" "$1/backup/projects"
   printf '# All projects\n\n- Review: thorough\n' >"$1/settings.md"
   printf '# app\n\n- Merge: me\n' >"$1/projects/app.md"
   printf '# app\n\n- a rule\n' >"$1/projects/notes/app.md"
@@ -77,11 +86,10 @@ links_arrived() {
 # checks <name>...: as `check` for each, three at a time, as they are slow. Their output keeps the order.
 checks() {
   local outputs name i=0 pids=()
-  outputs=$(mktemp -d)
+  outputs=$(mktemp -d) && [[ -n $outputs ]] || { echo "FAIL  $suite: mktemp -d gave no folder"; exit 1; }
   for name in "$@"; do
     while (( $(jobs -rp | wc -l) >= 3 )); do sleep 0.1; done
     ( failures=0; check "$name"; exit "$failures" ) >"$outputs/$name" 2>&1 & pids+=($!)
   done
   for name in "$@"; do wait "${pids[$i]}" || failures=$((failures + 1)); cat "$outputs/$name"; i=$((i + 1)); done
-  rm -rf "$outputs"
 }

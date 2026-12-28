@@ -67,15 +67,18 @@ a_first_install_can_stay_on_main() {
   exits 2 "$clone/install.sh" --nonsense
 }
 
+# another_machine: a home without co-herdr.
+another_machine() { HOME=$(mktemp -d "$T/home.XXXXXX") || fail "mktemp -d gave no folder"; mkdir "$HOME/.claude"; }
+
 without_a_release_the_install_stays_on_main() {
   co_herdr
   passes "$clone/install.sh"; has "there is no release yet"
   equals "$(branch)" main; [[ -x $HOME/.local/bin/coh ]] || fail "nothing was installed"
-  rm "$HOME/.local/bin/coh"; rm -r "$HOME/.config/co-herdr"
+  another_machine
   release v0.1.0; touch "$FAKE/offline"
   passes "$clone/install.sh"; has "couldn't ask GitHub"
   equals "$(branch)" main
-  rm "$HOME/.local/bin/coh" "$FAKE/offline"; rm -r "$HOME/.config/co-herdr"
+  another_machine; rm "$FAKE/offline"
   git -C "$clone" commit -q --allow-empty -m "mine"
   passes "$clone/install.sh"; has "work of your own"
   equals "$(branch)" main
