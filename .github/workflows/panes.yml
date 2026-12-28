@@ -1,8 +1,8 @@
 name: panes
 
 # The panes' program (dashboard/src, agents/*.rs), ready-made for each machine. A pull request that
-# changes it only builds it. On main it's published as the release panes-<checksum of its sources>,
-# where dashboard/fetch.sh looks for it, unless that one is there already.
+# changes it only builds it, and only for Linux. On main it's published as the release panes-<checksum
+# of its sources>, where dashboard/fetch.sh looks for it, unless that one is there already.
 on:
   pull_request:
     paths: &paths
@@ -14,40 +14,32 @@ on:
   push:
     branches: [main]
     paths: *paths
-  workflow_dispatch:  # to publish one that failed, from main
+  workflow_dispatch:  # from main, to publish one that failed; from a branch, to build it for the Mac too
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  linux:
     strategy:
       matrix:
         include:
-          # One Mac for both kinds, and an Intel one, which can run what it built of its own kind. GitHub is
-          # at times out of the others, and nothing is published until all of these are built.
-          - system: macos
-            runner: macos-15-intel
-            targets: macos-x86_64=x86_64-apple-darwin macos-arm64=aarch64-apple-darwin
           # musl: one file that runs on any Linux.
-          - system: linux-arm64
-            runner: ubuntu-24.04-arm
+          - runner: ubuntu-24.04-arm
             targets: linux-arm64=aarch64-unknown-linux-musl
-          - system: linux-x86_64
-            runner: ubuntu-latest
+          - runner: ubuntu-latest
             targets: linux-x86_64=x86_64-unknown-linux-musl
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     env:
-      RUSTUP_TOOLCHAIN: 1.101.0  # pinned, so that the same sources are built the same way
-    steps:
+      RUSTUP_TOOLCHAIN: &rust 1.101.0  # pinned, so that the same sources are built the same way
+      TARGETS: ${{ matrix.targets }}
+    steps: &build
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Build, the machine's own kind first, and run that one
-        env:
-          TARGETS: ${{ matrix.targets }}
         run: |
           mkdir out
           for one in $TARGETS; do
@@ -59,12 +51,25 @@ jobs:
           ls -l out
       - uses: actions/upload-artifact@v7
         with:
-          name: coh-panes-${{ matrix.system }}
+          name: coh-panes-${{ runner.os }}-${{ runner.arch }}
           path: out/*
           if-no-files-found: error
 
+  # Not for a pull request: Macs are scarce at GitHub, and the tests build it on the Mac of whoever works
+  # on it. One Mac for both kinds, and an Intel one, which can run what it built of its own kind: GitHub
+  # is out of Apple silicon more often. When it finds none of these either, panes-again.yml starts this
+  # job again, on the other one.
+  mac:
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ github.run_attempt == 1 && 'macos-15-intel' || 'macos-26-intel' }}
+    timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: *rust
+      TARGETS: macos-x86_64=x86_64-apple-darwin macos-arm64=aarch64-apple-darwin
+    steps: *build
+
   publish:
-    needs: build
+    needs: [linux, mac]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5

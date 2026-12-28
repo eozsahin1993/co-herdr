@@ -12,7 +12,8 @@ in `projects/<project>.md` there. Its own rules and its "Next up" list are in
 `projects/notes/<project>.md`. For each setting, the project's own value counts, else the shared one, else
 the default. Only `Merge` never comes from the shared file: each project says for itself who merges.
 
-The coordinator reads them at each start and before each review, merge or split.
+The coordinator reads them at each start, and before it briefs a lead or splits a topic. The
+scripts that it runs when a lead is done and before a merge print those in force.
 `settings.sh` in this skill's folder reads and writes them. Run it from inside
 the project.
 
@@ -68,7 +69,10 @@ repo says what another one needs.
   only the effort, and `default` is Claude Code's own. "All agents" or "everything" is all three roles. Write what the user
   says, without translating it. The script asks Claude Code about it: if it refuses, or says that something won't work as asked,
   tell the user. An empty `Lead model:` line in a file belongs there: it keeps `Worker model` from being for leads too. The table shows both in one row, and so does a flag of `coh`.
-- **A rule of their own** (a setup command, a habit): add it with `add`, as one short line.
+- **A rule of their own** (a setup command, a habit): add it with `add`, as one short line. A rule is what
+  holds from now on. An idea, a wish for some day or an open question goes on "Next up", also when they say it
+  in the same breath: `add` refuses what is plainly one. If one is among the rules already, move it once the user
+  agrees: `next add`, then `remove` with the rule's whole line.
 
 ```bash
 <skill dir>/settings.sh --shared set Review thorough    # for all projects
@@ -77,6 +81,7 @@ repo says what another one needs.
 <skill dir>/settings.sh remove Review                   # this project follows the shared one again
 <skill dir>/settings.sh --shared add 'Write PR texts in English'   # a rule, for all projects
 <skill dir>/settings.sh add 'Setup: npm ci'             # a rule, for this project
+<skill dir>/settings.sh --shared remove 'Write PR texts in English'   # and out again
 ```
 
 Then say in one sentence what changed, and whether it's for all projects or this one:

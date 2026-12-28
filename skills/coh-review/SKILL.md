@@ -33,7 +33,9 @@ answer, before you fix anything. A second review gets both again:
 ```
 
 The topic's row in the user's report says `reviewing` in between. Without the second, it
-does so for up to half an hour, and hides that it's the user's turn.
+does so for up to half an hour, and hides that it's the user's turn. The second also notes
+that the commit there was at the first one is reviewed, so commit before you start. If a
+reviewer ended without an answer, run neither: start another one.
 
 ## Skim
 

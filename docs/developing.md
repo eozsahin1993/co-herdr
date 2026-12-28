@@ -15,6 +15,10 @@ It needs `git`, `jq`, `python3`, `shellcheck` and `cargo` ([Rust](https://rustup
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours. CI runs the same command on every pull request and on `main`.
 
+CI builds the panes' program for Linux on a pull request, and for the Mac too only on `main`, where it's published: Macs are
+scarce at GitHub, and on your own Mac the tests build it anyway. For a Mac build of a branch, which publishes nothing, run
+`gh workflow run panes.yml --ref <branch>`.
+
 Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's theme: write none anywhere else.
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
 `dashboard/binary.sh`.
@@ -27,8 +31,8 @@ tests/from-nothing.sh               # get.sh and coh init, from nothing to a coo
 ```
 
 That one is for real, with the downloads, herdr and Claude Code, in a throwaway home with a herdr of its own. Only Claude's
-API is a stand-in. It takes about a minute. CI runs it on a Mac and in a clean Debian when something changed that can break
-it.
+API is a stand-in. It takes about a minute. When something changed that can break it, CI runs it in a clean Debian, and on a
+Mac only once that's on `main`. So before such a pull request, run it on a Mac if you have one.
 
 `tests/throwaway.sh` is what keeps such a test away from your own setup: a new home folder, only named tools on the `PATH`,
 and a stop if it still finds another `coh`. Source it first, before anything goes by `HOME`.
