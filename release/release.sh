@@ -96,7 +96,7 @@ notes() {
 
   if [[ -z $last ]]; then
     cat <<END
-The first version of co-herdr. You talk to one coordinator per project, also from your phone. It gives each topic a lead in its own git worktree, checks what they finish, and brings you only what needs you. All of them run in [herdr](https://herdr.dev).
+The first version of co-herdr. You talk to one coordinator per project, also from your phone. It gives each topic a lead in its own git worktree, checks what they finish, and brings you only what needs you. All of them run in [herdr](https://herdr.dev/tui/).
 
 Below is everything since the project began, newest first. Some of it was renamed or replaced later on: the [README]($repo_url/blob/$tag/README.md) says how it works now.
 
@@ -107,7 +107,7 @@ END
   section Other "$other"
   echo "## Get it"
   echo
-  echo "To update, in a terminal: \`coh update\`. New here? See the [quick start]($repo_url/blob/$tag/README.md#quick-start)."
+  echo "To update, in a terminal: \`coh update\`. New here? See [how to install it]($repo_url/blob/$tag/README.md#install)."
   echo
   echo "The program of the report and usage panes comes by itself. This version's is [panes-$program_key]($releases_url/tag/panes-$program_key)."
   echo
@@ -128,10 +128,10 @@ harmless() {
     }
   }' <<<"$1"
 }
-# capital <title>: with a capital, unless it starts with a name such as start-lead.sh.
+# capital <title>: with a capital, unless it starts with a name such as start-lead.sh or coh-watch.
 capital() {
   local first=${1%% *}
-  if [[ $first =~ ^[a-z]+[,:]?$ ]]; then printf '%s%s' "$(printf '%s' "${1:0:1}" | tr '[:lower:]' '[:upper:]')" "${1:1}"
+  if [[ $first =~ ^[a-z]+(-[a-z]+)*[,:]?$ && ! $first =~ ^(co-herdr|(coh|coord|herdr|gh)-) ]]; then printf '%s%s' "$(printf '%s' "${1:0:1}" | tr '[:lower:]' '[:upper:]')" "${1:1}"
   else printf '%s' "$1"; fi
 }
 section() { [[ -z $2 ]] || printf '## %s\n\n%s\n' "$1" "$2"; }

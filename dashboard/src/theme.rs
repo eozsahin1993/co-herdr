@@ -232,11 +232,14 @@ fn is_light(ground: Rgb) -> bool {
     luminance(ground) > 0.4
 }
 
+/// What Claude's theme is called inside. By it, a file of ours is told from one of the user's.
+const CLAUDE_NAME: &str = "co-herdr, as herdr's theme";
+
 fn claude_theme(found: &Settings) -> String {
     let Palette { blue, orange, ink, .. } = palette_of(found);
     let (accent, message, hover) = message_colors(blue, orange, ink);
     let theme = json!({
-        "name": "co-herdr, as herdr's theme",
+        "name": CLAUDE_NAME,
         "base": if is_light(ink) { "light" } else { "dark" },
         "overrides": {
             "claude": hex(accent),
@@ -254,11 +257,30 @@ fn claude_file() -> PathBuf {
     crate::home().join(".claude/themes/co-herdr-theme.json")
 }
 
+fn is_ours(file: &Path) -> bool {
+    let theme = fs::read_to_string(file).ok().and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    theme.is_some_and(|theme| theme["name"] == CLAUDE_NAME)
+}
+
+/// Keep a file of the user's that has the same name, never over an earlier one.
+fn set_aside(file: &Path) -> std::io::Result<()> {
+    let mut kept = file.with_extension("json.before-co-herdr");
+    let mut n = 1;
+    while kept.symlink_metadata().is_ok() {
+        n += 1;
+        kept = file.with_extension(format!("json.before-co-herdr.{n}"));
+    }
+    fs::rename(file, kept)
+}
+
 /// For agents/claude.sh: writes that file, with the accent of herdr's theme, unless it's as it should be.
 pub fn dress_claude() -> std::io::Result<()> {
     let (file, theme) = (claude_file(), claude_theme(&now()) + "\n");
     if fs::read_to_string(&file).is_ok_and(|before| before == theme) {
         return Ok(());
+    }
+    if file.symlink_metadata().is_ok() && !is_ours(&file) {
+        set_aside(&file)?;
     }
     fs::create_dir_all(file.parent().unwrap_or(Path::new("")))?;
     // Into its place at once, as Claude Code may read it meanwhile.
@@ -266,9 +288,11 @@ pub fn dress_claude() -> std::io::Result<()> {
     fs::write(&new, theme).and_then(|()| fs::rename(&new, &file)).inspect_err(|_| drop(fs::remove_file(&new)))
 }
 
-/// The same for a pane, after the user changes herdr's theme: only if some session has used the file.
+/// The same for a pane, after the user changes herdr's theme: only if some session has used the
+/// file, and not one of the user's. It can't tell whether one still does, so it goes on after
+/// `Message color` is off, for the sessions that are open.
 pub fn keep_claude_dressed() {
-    if claude_file().exists() {
+    if is_ours(&claude_file()) {
         let _ = dress_claude();
     }
 }

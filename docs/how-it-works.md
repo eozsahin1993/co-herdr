@@ -86,7 +86,7 @@ quiet.sh                                   # every lead: read it, or wait for it
 ```
 
 `wait-agent.sh` also waits out an agent's own background jobs, so "I'll let you know when the run ends" doesn't count as
-finished. `watch-ci.sh` goes through `gh run list`, which works even with tokens that can't read `gh pr checks`.
+finished. `watch-ci.sh` waits for every workflow of the commit, and says `success` only if none went wrong. It goes through `gh run list`, which works even with tokens that can't read `gh pr checks`.
 
 A wait can get lost when the coordinator restarts or its chat is summarized. So at those moments it runs `quiet.sh`,
 reads the leads whose turn is over, and waits again for the others.

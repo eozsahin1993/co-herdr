@@ -127,6 +127,98 @@ a_shell_in_another_folder_is_left_alone() {
   unchanged
 }
 
+# left_alone <screen>...: with each of these in the report's pane, it is left alone.
+left_alone() {
+  local text
+  for text in "$@"; do
+    now_runs r ""; screen r "$text"$'\n\n'
+    layout
+    [[ $out == *"something may be typed in the report pane: left alone. If not, run there: coh report"* ]] || fail "started behind: $text"
+    unchanged
+  done
+}
+
+a_line_being_typed_is_left_alone() {
+  coordinator_workspace
+  left_alone 'me@mac web-coord % git sta' 'app ❯ ls' '➜  web-coord git sta' '➜  web-coord git:(main) ✗ ls' \
+    '➜  web-coord git:(main) ls' 'me@mac web-coord % echo hi >' 'mac:web-coord me$ ls' 'me@box:~/web-coord$ ls' '[me@box web-coord]$ ls' 'odd prompt'
+}
+
+a_line_that_goes_on_is_left_alone() {
+  coordinator_workspace
+  local more
+  for more in '>' 'dquote>' 'quote>' 'for>' 'cmdsubst>' 'heredoc>' 'for dquote>' '> me@mac web-coord %' 'dquote> web-coord'; do
+    left_alone $'me@mac web-coord % rm -rf foo \\\n'"$more"
+  done
+  # Even where our own command came after the same before.
+  left_alone $'> ~/.local/bin/coh report\nme@mac web-coord % rm -rf foo \\\n>'
+}
+
+a_long_line_that_wraps_is_left_alone() {
+  coordinator_workspace
+  left_alone $'me@mac web-coord % echo one two three\nfour $(date)' $'me@mac web-coord % rm -rf one two\n../web-coord' \
+    $'me@mac web-coord % rm -rf one two\nweb-coord' $'me@mac web-coord % echo 100\n%'
+}
+
+text_that_ends_like_a_prompt_is_left_alone() {
+  coordinator_workspace
+  left_alone '➜  web-coord ls ../web-coord' '➜  web-coord echo $(date)' '➜  web-coord git:(main) echo $(date)' '➜  web-coord echo ✗' \
+    'me@mac web-coord % ls ../web-coord' 'me@mac web-coord % echo %' 'me@box:~/web-coord$ echo $'
+}
+
+two_spaces_or_an_unknown_prompt_are_left_alone() {
+  coordinator_workspace
+  left_alone 'me@mac web-coord %  echo $(date)' 'me@mac web-coord %  [ -e x ]' 'me@mac web-coord %  cat >' \
+    'odd: echo $(date)' 'odd: [ -e x ]' 'odd: cat >' 'odd: ls web-coord' '❯' '%' '$' 'me@mac other %' '➜  other' ''
+}
+
+a_pane_that_is_scrolled_up_is_left_alone() {
+  coordinator_workspace
+  change 'if .pane_id == "r" then .scrolled = 3 else . end'
+  left_alone 'me@mac web-coord %'
+  change 'del(.scrolled)'
+  layout; has "started the report again"
+}
+
+a_usual_empty_prompt_starts_it_again() {
+  coordinator_workspace
+  local line
+  for line in 'me@mac web-coord %' 'mac:web-coord me$' "me@box:$path\$" '[me@box web-coord]$' \
+    '➜  web-coord' '➜  web-coord git:(main)' '➜  web-coord git:(fix/a-b) ✗'; do
+    now_runs r ""; screen r $'me@mac web-coord % coh report\n'"$line"$' \n\n'
+    layout
+    [[ $out == *"started the report again"* ]] || fail "not started at: $line"
+  done
+  # A folder in the home, as bash shows it.
+  HOME=${path%/*}; export HOME
+  mkdir -p "$HOME/.claude"; ln -s "$T/home/.claude/co-herdr" "$HOME/.claude/co-herdr"
+  now_runs r ""; screen r 'me@box:~/web-coord$ '
+  layout; has "started the report again"
+}
+
+# As from another coordinator: herdr's workspace is that of who runs it, and its panes are all there.
+in_another_coordinators_folder_it_is_about_that_one() {
+  coordinator_workspace
+  now_runs r ""
+  local other
+  worktree other-coord; other=$path
+  workspace w2 "$other" coordinator
+  jq -nc '{workspace_id: "w2", pane_id: "c2", agent: "claude", name: "other-coord", agent_status: "idle"}' >>"$FAKE/agents"
+  local name
+  for name in report usage; do
+    jq -nc --arg name "$name" --arg cwd "$other" '{pane_id: "\($name)2", workspace_id: "w2", tab_id: "w2:t1", label: $name, cwd: $cwd,
+      runs: "bash /u/.local/bin/coh \($name)", rect: {x: 0, y: 0, width: 9, height: 9}}' >>"$FAKE/panes"
+  done
+  export HERDR_WORKSPACE_ID=w2
+  cd "$other" || exit 1
+  layout; has "layout: all panes are there"; lacks "for the coordinator in"; unchanged
+  cd "$T/worktrees/web-coord" || exit 1
+  layout
+  has "layout: for the coordinator in $T/worktrees/web-coord (herdr workspace w1)"
+  has "started the report again"
+  equals "$(changes)" "herdr pane run r ~/.local/bin/coh report"
+}
+
 the_users_own_panes_are_left_alone() {
   coordinator_workspace
   pane mine "" "" 100 0 95 80
@@ -296,6 +388,14 @@ check several_closed_panes_come_back_too
 check after_a_herdr_restart_the_screens_start_again
 check a_busy_pane_is_left_alone
 check a_shell_in_another_folder_is_left_alone
+check a_line_being_typed_is_left_alone
+check a_line_that_goes_on_is_left_alone
+check a_long_line_that_wraps_is_left_alone
+check text_that_ends_like_a_prompt_is_left_alone
+check two_spaces_or_an_unknown_prompt_are_left_alone
+check a_pane_that_is_scrolled_up_is_left_alone
+check a_usual_empty_prompt_starts_it_again
+check in_another_coordinators_folder_it_is_about_that_one
 check the_users_own_panes_are_left_alone
 check without_a_clear_place_nothing_opens
 check two_panes_of_one_name_are_pointed_out

@@ -379,7 +379,10 @@ an_open_pane_keeps_claudes_theme_like_herdrs() {
   animations_are off; mkdir -p "$HOME/.config/herdr"
   passes live report
   [[ ! -e $file ]] || fail "it wrote a theme that no session uses"
-  mkdir -p "$HOME/.claude/themes"; echo '{}' >"$file"
+  mkdir -p "$HOME/.claude/themes"; echo '{"name": "mine"}' >"$file"
+  passes live report
+  equals "$(cat "$file")" '{"name": "mine"}'
+  passes "$program" theme claude
   live report "$T/done" >"$T/screen" & local screen=$!
   sleep 1; printf '[theme]\nname = "nord"\n' >"$HOME/.config/herdr/config.toml"
   sleep 7; touch "$T/done"; wait "$screen"

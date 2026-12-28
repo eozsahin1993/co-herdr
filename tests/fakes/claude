@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# A stand-in for claude: logged in, unless $FAKE/logged-out exists. It fails on a command it doesn't know.
+set -euo pipefail
+: "${FAKE:?the fake claude only runs inside the tests}"
+
+case "$*" in
+  "auth status --json")
+    [[ ! -e $FAKE/old-claude ]] || { echo "error: unknown command" >&2; exit 1; }
+    if [[ -e $FAKE/logged-out ]]; then echo '{"loggedIn": false}'; exit 1; fi
+    echo '{"loggedIn": true}' ;;
+  *) echo "claude $*" >>"$FAKE/unknown"; exit 64 ;;
+esac

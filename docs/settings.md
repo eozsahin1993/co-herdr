@@ -93,8 +93,9 @@ colored background, and the replies wrap at 90 columns, in every chat of the pro
 session, leads and workers. Not in the Claude app.
 
 - `theme` goes by herdr's theme, such as `tokyo-night` or `nord`: a clear tint of its blue, which Claude's own accent
-  gets too. Change herdr's theme, and open chats follow within seconds while a report pane is open, or else when the
-  next session starts. With a theme that switches between light and dark by itself, it uses the dark one, as the panes do.
+  gets too. Change herdr's theme, and open chats follow within seconds while a report pane is on the screen, within a
+  minute while it's only open in a hidden tab, or else when the next session starts. A pane from before the update that
+  brought this doesn't do it: press Ctrl-C in it and run `coh layout`. With a theme that switches between light and dark by itself, it uses the dark one, as the panes do.
   With herdr's theme `terminal`, it's a plain blue for a dark terminal.
 - `blue`, `teal`, `purple` and `amber` are fixed, for a dark terminal; `blue-light`, `teal-light`, `purple-light` and
   `amber-light` for a light one.
@@ -107,7 +108,10 @@ of your own, or a colorblind-friendly one, doesn't show there.
 The background of the window is your terminal's, and herdr can't set it. For a window that matches as a whole, choose
 the same theme in your terminal's own settings: most have Tokyo Night, Nord and Catppuccin, or can import them.
 
-The colors are Claude Code themes in `~/.claude/themes`, named `co-herdr-<color>.json`.
+The colors are Claude Code themes in `~/.claude/themes`, named `co-herdr-<color>.json`. co-herdr writes the one for
+`theme`, `co-herdr-theme.json`, itself. If you had a file of that name, it's kept beside it as
+`co-herdr-theme.json.before-co-herdr`. Open panes keep that theme up to date also after you turn the setting off, as chats
+that are open still use it. Once none does, you can delete the file.
 
 ## Your phone
 
