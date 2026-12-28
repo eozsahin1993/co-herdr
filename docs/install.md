@@ -11,18 +11,20 @@ only what is missing:
 
 | What | Where |
 |---|---|
-| Claude Code, herdr, `gh`, `git` and `jq` | with [Homebrew](https://brew.sh) if you have it. Otherwise Claude Code and herdr with their own installers, and `gh` and `jq` from their releases on GitHub, checked against the checksums there, all in `~/.local/bin` |
+| Claude Code | with its own installer |
+| herdr, `gh`, `git` and `jq` | with [Homebrew](https://brew.sh) if you have it. Otherwise in `~/.local/bin`: herdr with its own installer, and `gh` and `jq` as released on GitHub, checked against the checksums there |
 | co-herdr, its latest release | `~/.local/share/co-herdr`, linked into `~/.local/bin` and `~/.claude`: see [what the installer puts where](how-it-works.md#whats-in-the-repo) |
 | herdr's hook, so that the report can show what a lead asks you | Claude Code's settings, `~/.claude/settings.json` |
 | herdr's welcome screen off, if you have never opened herdr | `~/.config/herdr/config.toml` |
 | `~/.local/bin` on your `PATH` | a line in the file of your shell, such as `~/.zshrc` |
 
-- **What you have stays as it is.** It upgrades nothing, and an install of co-herdr that is there already stays where it is, at its
-  version. To update it: [`coh update`](commands.md#updating).
+- **What you have stays as it is.** It upgrades nothing, though Homebrew may update itself and what the new tools need. An
+  install of co-herdr that is there already stays where it is, at its version. To update it: [`coh update`](commands.md#updating).
 - **It never uses sudo.** On a Mac without Homebrew, `git` comes with Apple's own installer, which asks you in a window. On Linux
   only your system can install `git`: then it stops, and says the command.
 - **If something fails or you stop it,** run the same command again. It goes on from there.
-- **It reports nothing to anyone.** It only asks for the downloads.
+- **It reports nothing to anyone.** It only asks for the downloads, and turns off the usage reports of Homebrew, `gh` and Claude
+  Code for as long as it runs.
 
 After `bash`, add `-s -- --dry-run` to only see the list, or `-s -- --yes` where nobody can answer, such as in CI.
 

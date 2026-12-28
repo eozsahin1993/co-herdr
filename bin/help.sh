@@ -68,8 +68,8 @@ dir is optional: the project's folder, if you're not in it.
 
 It works in any terminal: it starts herdr if need be, and opens it at the
 coordinator. The first time, Claude Code and GitHub may ask you to log in, and
-Claude Code whether you trust the folder. A coordinator that is there already is
-brought back.
+Claude Code whether you trust the folder. Typed again, it brings back what it
+started.
 
 # Flags
   --no-general        only the coordinator
