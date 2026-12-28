@@ -163,12 +163,7 @@ fn tests(words: &[&str], folder: &str, script: bool) -> bool {
         return main.is_some_and(|main| tests(&[&["gradle"], &args[main + 1..]].concat(), folder, false));
     }
     if is(&ELSEWHERE) {
-        let runs = name == "ssh" || told().any(|word| ["run", "exec", "up"].contains(word));
-        // The words after a flag are its value, except for these.
-        let value = |at: usize| {
-            at > 0 && args[at - 1].starts_with('-') && !["--", "--rm", "-i", "-it", "-T", "-ti"].contains(&args[at - 1])
-        };
-        return runs && (0..args.len()).any(|at| !value(at) && !args[at].starts_with('-') && tests(&args[at..], folder, true));
+        return tests_elsewhere(name, args, folder);
     }
     RUNNERS.contains(&lower.as_str())
         || is(&RUNNERS)
@@ -181,6 +176,48 @@ fn tests(words: &[&str], folder: &str, script: bool) -> bool {
             && told().any(|word| CHECKS.contains(word) || says_test(word))
         || named_test(path, script)
         || script && CHECKS.contains(&stem)
+}
+
+/// The same for what runs in a container or on another computer: only the command there says it, not the name of the
+/// host or the container. An image without a command is one for tests if it's named so.
+fn tests_elsewhere(name: &str, args: &[&str], folder: &str) -> bool {
+    let ssh = name == "ssh";
+    let from = if ssh { Some(0) } else { args.iter().position(|word| ["run", "exec"].contains(word)).map(|at| at + 1) };
+    let Some(mut rest) = from.map(|from| &args[from..]) else { return false };
+    // Most flags of docker take a value, and some of ssh.
+    let alone = |flag: &str| match ssh {
+        true => flag.len() != 2 || !flag.ends_with(|c| "BbcDEeFIiJLlmOopQRSWw".contains(c)),
+        false => {
+            flag.contains('=')
+                || ["--rm", "--init", "--build", "--no-deps", "--quiet", "--tty", "--interactive"].contains(&flag)
+                || !flag.starts_with("--") && flag[1..].chars().all(|c| "ditTq".contains(c))
+        }
+    };
+    let command = rest.iter().position(|word| *word == "--").filter(|_| name == "kubectl");
+    if let Some(at) = command {
+        rest = &rest[at + 1..];
+    } else {
+        while let Some(flag) = rest.first().filter(|word| word.starts_with('-')) {
+            rest = rest.get(if alone(flag) { 1 } else { 2 }..).unwrap_or_default();
+        }
+        if name != "devcontainer" {
+            let Some((target, command)) = rest.split_first() else { return false };
+            if command.is_empty() {
+                return !ssh && says_test(target);
+            }
+            rest = command;
+        }
+    }
+    // The commands of a shell there are no processes here.
+    if let [shell, flag, commands @ ..] = rest {
+        if SHELLS.contains(&shell.rsplit('/').next().unwrap_or_default()) && flag.starts_with('-') && flag.ends_with('c') {
+            rest = commands;
+        }
+    }
+    rest.split(|word| ["&&", "||", "|", ";"].contains(word)).any(|one| {
+        let before = |word: &&&str| word.contains('=') || ["env", "exec", "sudo", "time"].contains(*word);
+        tests(&one.iter().skip_while(before).copied().collect::<Vec<_>>(), folder, false)
+    })
 }
 
 /// The script that a shell or a language runs, with its own words. None if it's given the code itself.
@@ -278,7 +315,13 @@ mod checks {
             "docker run --rm -v /home/me/test/app:/repo app tests/run.sh",
             "docker run --rm app-tests",
             "docker compose exec -T web npm test",
+            "docker exec -it web sh -c cd app && npm test",
+            "docker run --rm --name tests -e CI=1 app go test ./...",
+            "podman run -it --rm app-e2e",
+            "kubectl exec web -n shop -- pytest -x",
+            "devcontainer exec --workspace-folder . npm test",
             "ssh server cd app && npm test",
+            "ssh -tt -p 2222 me@server CI=1 make check",
         ] {
             assert!(is_test(command), "{command}");
         }
@@ -320,6 +363,15 @@ mod checks {
             "docker build -t app-tests -f tests/Dockerfile .",
             "docker run --name tests -v ./tests:/x postgres",
             "docker logs app-tests",
+            "docker compose up test-db",
+            "docker exec app-test sleep 600",
+            "docker compose exec web tail -f tests/x.log",
+            "docker run --rm test-db postgres -c x=1",
+            "kubectl exec test-web -- tail -f log",
+            "docker exec",
+            "ssh test-server",
+            "ssh test-server tail -f log",
+            "ssh -i ~/.ssh/test server uptime",
             "[cargo] <defunct>",
         ] {
             assert!(!is_test(command), "{command}");

@@ -515,18 +515,21 @@ in_a_narrow_pane_fewer_steps_leave_room_for_the_names() {
   report 50 22; has "feat-a-longe… "
 }
 
-# runs <pane> <command>...: a shell in that pane, and below it what an agent there runs, for as long as $T/go exists.
+# below <pane> <command>...: a shell in that pane, and below it what an agent there runs, for as long as $T/go exists.
 # $shell is that shell, and $T/pid-<pane> has the command's process.
-runs() {
+below() {
   local at=$1; shift
-  : >"$T/go"; mkdir -p "$T/bin" "$T/tests"
-  # shellcheck disable=SC2016  # $T is set there too
-  printf '%s\n' '#!/usr/bin/env bash' 'echo $$ >"$T/pid-$PANE"' 'while [[ -e $T/go ]]; do sleep 0.1; done' | tee "$T/tests/run.sh" "$T/bin/cargo" >"$T/bin/serve"
-  chmod +x "$T/bin/"* "$T/tests/run.sh"
+  : >"$T/go"
+  if [[ ! -e $T/bin/serve ]]; then   # only once: a shell reads its script while it runs
+    mkdir -p "$T/bin" "$T/tests"
+    # shellcheck disable=SC2016  # $T is set there too
+    printf '%s\n' 'echo $$ >"$T/pid-$PANE"' 'while [[ -e $T/go ]]; do sleep 0.1; done' | tee "$T/tests/run.sh" >"$T/bin/serve"
+  fi
   # shellcheck disable=SC2016
   (cd "$T" && exec env T="$T" PANE="$at" bash -c '"$@"; :' agent bash -c '"$@"; :' tool "$@") 2>/dev/null & shell=$!
   jq -nc --arg pane "$at" --argjson shell "$shell" '{pane_id: $pane, shell: $shell, runs: ""}' >>"$FAKE/panes"
-  until [[ -s $T/pid-$at ]]; do sleep 0.05; done
+  for _ in {1..400}; do [[ ! -s $T/pid-$at ]] || return 0; sleep 0.05; done
+  fail "nothing runs in $at"
 }
 
 while_tests_run_the_row_says_so() {
@@ -538,9 +541,9 @@ while_tests_run_the_row_says_so() {
   labelled w5
   for n in 3 4 5; do github open "feat/$(tr 3-5 c-e <<<"$n")" "$n" x "$(checks SUCCESS)"; done
   github open feat/f 6 x "$(checks FAILURE)"
-  runs w1:p1 bash tests/run.sh; runs w2:p2 bash tests/run.sh          # its worker does
-  for n in 3 4 5 6; do runs "w$n:p1" bash tests/run.sh; done          # 3: the lead's turn is over, and they go on
-  runs w7:p1 bash bin/serve tests/run.sh
+  below w1:p1 bash tests/run.sh; below w2:p2 bash tests/run.sh          # its worker does
+  for n in 3 4 5 6; do below "w$n:p1" bash tests/run.sh; done          # 3: the lead's turn is over, and they go on
+  below w7:p1 bash bin/serve tests/run.sh
   report 113 40
   [[ $(row feat-a) == *"▸ feat-a"*"running tests ◉━━━━━━━○───────○"* ]] || fail "$out"
   [[ $(row feat-b) == *"▸ feat-b"*"running tests ◉"*"+1" ]] || fail "$out"
@@ -561,13 +564,13 @@ while_tests_run_the_row_says_so() {
 
 after_a_restart_of_herdr_its_new_shells_are_asked_for() {
   herdr_socket; topic w1 feat/a working
-  local shell; runs w1:p1 bash bin/serve
+  local shell; below w1:p1 bash bin/serve
   live report "$T/done" >"$T/screen" & local screen=$!
   asked() { grep -c "^pane.process_info" "$FAKE/looked" 2>/dev/null; }
   for _ in {1..80}; do [[ $(asked) == 0 ]] || break; sleep 0.1; done
   sleep 6; equals "$(asked)" 1     # the second look knows it
   rm "$T/go" "$FAKE/panes" "$T/pid-w1:p1"; wait "$shell"
-  runs w1:p1 bash tests/run.sh
+  below w1:p1 bash tests/run.sh
   sleep 6; touch "$T/done"; wait "$screen"
   out=$(cat "$T/screen"); in_order "working" "running tests"
 }
