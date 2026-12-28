@@ -2,8 +2,9 @@
 
 **Tell one Claude what you want built. It runs a team of Claude Code sessions that build it.**
 
-Each task gets a session of its own, on its own branch. It ends in a pull request that another Claude has reviewed and
-that passed your project's CI. You answer questions and decide what is merged, at your computer or from your phone.
+Each task gets a session of its own, on its own branch. It ends in a pull request that passed your project's CI and,
+unless you turn that off, a review by another Claude. You answer questions and decide what is merged, at your computer
+or from your phone.
 
 <img src="docs/demo.gif" width="680" alt="A recording. You ask for two things, and two sessions start. The report shows how far each one is. One asks a question, you answer it, and both pull requests are merged after you say so.">
 
@@ -37,10 +38,11 @@ brew install herdr gh git jq
 gh auth login
 ```
 
-On Linux without Homebrew, get herdr with `curl -fsSL https://herdr.dev/install.sh | sh`, and the others from your
-package manager.
+On Linux without Homebrew, get herdr with `curl -fsSL https://herdr.dev/install.sh | sh`, and the others from your package
+manager. Then run `gh auth login`.
 
-This herdr is the terminal version. The Herdr desktop app is a different program, and doesn't work with co-herdr.
+This herdr is the terminal version, and co-herdr is tested with its version 0.9.5. The Herdr desktop app is a different
+program, and co-herdr isn't made for it.
 
 **2. Get co-herdr.**
 

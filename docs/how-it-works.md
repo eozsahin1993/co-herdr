@@ -130,12 +130,15 @@ tests/                   every check: see developing.md
 docs/                    these pages, and what makes the README's recording and diagram
 ```
 
-Installed, it's linked into three places:
+`install.sh --dry-run` shows what the installer would do. Installed, it's linked into three places:
 
 - `~/.local/bin/coh`: the command;
 - `~/.claude/skills/`: the skills;
 - `~/.claude/co-herdr/`: the role, the dashboard, your settings per project in `projects/`, and what the scripts remember
   in `state/`.
+
+A file that is in the way is kept, as `<name>.before-co-herdr`. The installer also adds herdr's own skill, which teaches
+agents the herdr commands, as `~/.claude/skills/herdr`, if you have none.
 
 `start-helper.sh` and `wait-worker.sh` are old names of `start-worker.sh` and `wait-agent.sh`, kept so that sessions
 already running go on working.

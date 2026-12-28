@@ -98,10 +98,11 @@ The releases named `panes-…` on GitHub are only that program, not a version of
 ## Uninstalling
 
 ```bash
-rm ~/.local/bin/coh ~/.claude/skills/coh ~/.claude/skills/coh-*
+rm ~/.local/bin/coh ~/.claude/skills/coh{,-cleanup,-kickoff,-review,-settings,-watch}
 rm -r ~/.claude/co-herdr ~/co-herdr
 ```
 
 This also deletes your settings of every project, in `~/.claude/co-herdr/projects`. End the coordinators and leads first, and
 merge or push what you want to keep. If you don't use herdr without co-herdr: `herdr integration uninstall claude`, and
-`rm -r ~/.claude/skills/herdr`.
+`rm -r ~/.claude/skills/herdr`. A file of yours that the installer moved out of the way is still there, as
+`<name>.before-co-herdr`.
