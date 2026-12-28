@@ -1,7 +1,7 @@
 ---
 name: coh
-description: "Start this project's coordinator, or bring it back, from any Claude session in herdr. With report or usage: that pane of its dashboard. With settings: the project's settings. With kickoff and a topic: a lead for it. Only the user starts it, by typing /coh."
-argument-hint: "[report | usage | settings | kickoff <topic>]"
+description: "Start this project's coordinator, or bring it back, from any Claude session in herdr. With report or usage: that pane of its dashboard. With settings: the project's settings. With kickoff and a topic: a lead for it. With yourself and a task: the coordinator does it itself, this once. Only the user starts it, by typing /coh."
+argument-hint: "[report | usage | settings | kickoff <topic> | yourself <task>]"
 disable-model-invocation: true
 allowed-tools: Bash("${CLAUDE_SKILL_DIR}/start.sh"), Bash("${CLAUDE_SKILL_DIR}/start.sh" report), Bash("${CLAUDE_SKILL_DIR}/start.sh" usage), Skill(coh-settings), Skill(coh-settings *), Skill(coh-kickoff), Skill(coh-kickoff *)
 ---
@@ -16,9 +16,12 @@ What the user typed after `/coh`: "$ARGUMENTS"
   `settings`.
 - **`kickoff` and a topic:** use the coh-kickoff skill, with what came after `kickoff` as the topic, in
   the user's words. Without a topic, ask for it first.
+- **`yourself` and a task:** if you are the coordinator, do that task yourself now, without a lead: the
+  user wants it so, and the hook that refuses you changes lets them through for an hour. Only that task: after it, your role
+  holds as before. Without a task, ask for it. If you aren't the coordinator, just do the task.
 - **Anything else:** run nothing. Say that in Claude they can type `/coh` to start the
-  coordinator, or `/coh report`, `/coh usage`, `/coh settings` or
-  `/coh kickoff <topic>`.
+  coordinator, or `/coh report`, `/coh usage`, `/coh settings`,
+  `/coh kickoff <topic>` or, to a coordinator, `/coh yourself <task>`.
 
 ## Show a pane
 

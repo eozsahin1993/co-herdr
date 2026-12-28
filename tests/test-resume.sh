@@ -64,6 +64,8 @@ a_plain_one_is_ended_and_continued() {
   # As light as a new one.
   equals "$(jq -c '[.autoCompactWindow, .env, .enableArtifact, (.permissions.deny | length), .skillOverrides["code-review"]]' <<<"$settings")" \
     '[null,null,false,6,"name-only"]'
+  # And held to its role by the same hook.
+  equals "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$settings")" "'$root/bin/guard.sh'"
   called "agent prompt web-coord You have just been restarted"
 }
 

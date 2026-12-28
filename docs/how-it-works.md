@@ -30,6 +30,8 @@ worker has a tab there, named after its task. Parts of a topic that share no fil
 lead does the rest itself, briefs and checks its workers, and closes their tabs. Terminals, logs and dev servers get tabs too. Leads and workers send no
 messages when they finish: whoever started them waits in the background, without polling, and reads their report.
 
+The coordinator never makes a change itself, and [a hook](#the-coordinator-makes-no-changes) holds it to that.
+
 The rest is instructions for the agents, and scripts on top of the herdr, git and GitHub commands. The instructions are
 [the coordinator's role](../roles/coordinator.md) and the skills.
 
@@ -114,12 +116,43 @@ The coordinator sweeps at each start and after every merge. In between, `sweep-l
 script, so it costs no tokens. It leaves alone any worktree with a tab whose agent is working or blocked. A worktree stays
 only while something in it is open, including anything that waits on you.
 
+## The coordinator makes no changes
+
+Its role says so: every change goes to a lead, however small it is, and also outside the project. A hook, `bin/guard.sh`,
+reminds it when it forgets. Claude Code runs it before each command and each edit of a coordinator, whether started or
+resumed, and of its subagents. Leads, workers and the general session don't have it. It costs no tokens unless it
+refuses, and about 15 milliseconds per command.
+
+| Refused, wherever it is | Goes through |
+|---|---|
+| the tools Edit, Write and NotebookEdit | the same in a temporary folder, in its memory, and for plans |
+| `>`, `>>`, `tee`, `sed -i`, `perl -i`, `dd`, `patch`, `touch`, `truncate`, `find -delete` on a file | reading anything, and scratch files in a temporary folder |
+| `cp`, `ln`, `install`, `rsync` and `mv` to another folder, `rm` and `mv` of a file there | `cp` from there to a temporary folder |
+| `git commit`, `am`, `apply`, `cherry-pick`, `revert`, `rm`, `mv` and `push` | every other `git` command, taking a branch off GitHub, and pushing a version's tag, such as `v1.2.0` |
+| Python, JavaScript, Ruby or Perl in the command itself that writes a file | every script in a file: the skills' own, `coh`, `install.sh`; and `herdr` and `gh` |
+
+It reads the command as a shell does, so a brief that only talks about `rm` is no problem. When it can't tell, it lets the
+command through.
+
+**It's a reminder, not a security barrier.** It misses, for one: a script in a file, a program that writes files as part of
+what it does, such as `npm install`, a formatter, `curl -o` or an editor, text piped into a shell or an interpreter, a commit
+through `gh api`, `git checkout`, `reset` and `merge`, a connector's tools, and a path that it doesn't know, such as one from
+a variable or from `ls | xargs rm`.
+
+**To have the coordinator do something itself,** type `/coh yourself <task>` in its chat, also from your phone. For an hour,
+nothing is refused there. It's meant for you alone: Claude can't start `/coh`, and the hook refuses a command that runs the
+hook itself, and a `herdr` command with that text in it. That's a reminder too. It misses the text when it comes from a file or
+a variable the hook doesn't know, or is sent by a script, by another program or by another session.
+
+A coordinator that already runs gets the hook at its next start: close its Claude, and run `coh resume` in a terminal.
+
 ## What's in the repo
 
 ```
 bin/coh                  the command: starts a coordinator with Remote Control, the role and its own worktree
 bin/resume.sh            brings coordinators back after a restart of herdr
 bin/version.sh           coh --version and coh update
+bin/guard.sh             the hook that refuses a coordinator changes; guard.awk reads the commands
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 skills/                  the skills above
 dashboard/               the panes beside a coordinator, in Rust, and the status line that saves the limits

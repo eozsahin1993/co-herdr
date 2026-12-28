@@ -39,6 +39,22 @@ leads that are already there.
 `/coh` in Claude, in a session in herdr, runs `coh init` the first time. After that it brings the project's coordinator
 back, also when its workspace was closed, or says where it already runs. Claude never runs `/coh` on its own.
 
+### Without a repository
+
+There the coordinator starts one other session, in a herdr workspace of its own such as `desk-work`, and gives it every
+change to make. It keeps that one for the next tasks. The coordinator itself answers, researches and plans.
+
+### When the coordinator should do it itself
+
+It gives every change to a lead, and [a hook](how-it-works.md#the-coordinator-makes-no-changes) refuses to let it make
+one. For the odd case where you want it to, type this in its chat:
+
+```
+/coh yourself fix the typo in the README
+```
+
+That lifts the hook for an hour. Coordinators that already run get this version, hook included, at their next start.
+
 ## After a restart
 
 When herdr's server restarts, as with a reboot, herdr opens the workspaces again and continues each Claude

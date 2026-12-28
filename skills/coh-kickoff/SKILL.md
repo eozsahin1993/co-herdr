@@ -70,7 +70,7 @@ checkout.
 
 ## 3. Brief it
 
-Fill in `brief.md` from this skill's folder and send it. Keep it short: the goal, the
+Fill in `brief.md` from this skill's folder, as a file in a temporary folder, and send it. Keep it short: the goal, the
 user's words, what's decided, what done looks like. How a lead works is in `lead.md`,
 which the brief has it read: don't repeat that.
 
@@ -91,6 +91,21 @@ Then start a wait with the `coh-watch` skill: it is what tells you that the lead
 done or blocked. The lead sends no message. It asks the user with the
 AskUserQuestion tool, which shows it as blocked, and ends its turn with its report
 as its last message.
+
+## Without a code repository
+
+For a coordinator that was started in place, in a folder without a code repository. One other
+session makes all changes there. It gets a herdr workspace of its own, and no Remote Control:
+
+```bash
+herdr workspace create --cwd "$PWD" --label <project>-work --no-focus   # prints its root_pane's pane_id
+herdr agent start <project>-work --kind claude --pane <pane id> -- --permission-mode <the project's Permissions, or auto>
+herdr agent prompt <project>-work "From the coordinator: <the task, with the user's words, what's decided and what done looks like>"
+```
+
+Add `--model` if `Worker model:` names one. Wait for it like for a lead, and check its report. Keep it for the
+next tasks: `herdr agent list` shows whether it still runs. Start another beside it only for
+work in a separate subfolder that can run at the same time.
 
 ## Workers
 
