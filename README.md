@@ -22,9 +22,9 @@ just say what you want. It works with Claude Code, and no other agent yet.
 
 | Agent | What it does |
 |---|---|
-| **Coordinator** | Plans, hands out tasks, checks the results and reports to you. It changes no files itself: [a guard](docs/how-it-works.md#the-coordinator-makes-no-changes) holds it to that, unless you type `/coh yourself`. |
-| **Lead** | Owns one task, also called a topic. It changes the code on its own branch, has it reviewed by a fresh agent, and opens the pull request. |
-| **Worker** | Does one part of a task, if the lead decides to split it. Workers share the lead's branch and pull request. |
+| **Coordinator** | Plans, hands out tasks, checks the results and reports to you. herdr tells it when a lead is done or needs you, so it spends no tokens on waiting. It changes no files itself: [a guard](docs/how-it-works.md#the-coordinator-makes-no-changes) holds it to that, unless you type `/coh yourself`. |
+| **Lead** | Owns one task, also called a topic. It changes the code on its own branch, has it reviewed by a fresh agent, unless you turn that off, and opens the pull request. It does a simple task alone, and splits one with independent parts among workers. |
+| **Worker** | Does one of those parts, side by side with the others. They share the lead's branch and pull request. |
 
 You decide what is merged, or leave that to the coordinator. Each role can have [its own model and
 effort](docs/settings.md#models-and-effort), such as a cheaper model for workers. Otherwise it's your Claude Code default.
@@ -33,7 +33,7 @@ effort](docs/settings.md#models-and-effort), such as a cheaper model for workers
 
 ![The herdr window: the list of sessions at the left, the chat with the coordinator in the middle, and the report above the usage at the right.](docs/pictures/window.png)
 
-All of it has the colors of your herdr theme.
+The report, the usage and the sidebar share the colors of your herdr theme.
 
 - **Report:** every task, how far it is, and what it asks you.
 - **Usage:** your plan's limits, and each task's tokens today.
