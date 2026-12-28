@@ -17,7 +17,7 @@ or from your phone.
   <img src="docs/pictures/how-light.svg" width="560" alt="You tell the coordinator what you want. It starts one lead per task, each on its own branch. Each lead makes a pull request, which is reviewed and passes CI. You merge it, or the coordinator does.">
 </picture>
 
-- **The coordinator** is the Claude you talk to. It hands out the work and writes no code itself.
+- **The coordinator** is the Claude you talk to. It hands out the work and changes no files itself.
 - **A lead** is a Claude that owns one task until its pull request is merged. The docs also call a task a topic.
 - **[herdr](https://herdr.dev/tui/)** is the terminal they all run in. It shows many terminals in one window, and keeps
   them running when you close it.
@@ -218,6 +218,7 @@ You mostly just talk to the coordinator. What starts with a slash you type in Cl
 | `coh update` | get the latest release |
 | `/coh settings` | see and change the settings |
 | `/coh report`, `/coh usage` | the same as a list, for your phone |
+| `/coh yourself <task>` | have the coordinator do something itself, without a lead |
 
 [All commands](docs/commands.md)
 

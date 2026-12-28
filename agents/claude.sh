@@ -113,17 +113,23 @@ agent_lighter='{
     "docs", "docx", "google-workspace", "import-memory", "iphone-widget-builder", "morning", "pdf", "pptx",
     "skill-creator", "xlsx"] | map("anthropic-skills:" + .)) | map({(.): "name-only"}) | add)
 }'
+# agent_guard: the hooks that hold a coordinator, and its subagents, to its role: bin/guard.sh
+# refuses changes to files, commits and pushes. The user's own hooks run beside them.
+agent_guard() {
+  jq -nc --arg command "${agents_dir%/*}/bin/guard.sh" '[{type: "command", command: ($command | @sh), timeout: 10}] as $guard
+    | {hooks: {PreToolUse: [{matcher: "Bash|Monitor|Edit|Write|NotebookEdit", hooks: $guard}], UserPromptSubmit: [{hooks: $guard}]}}'
+}
 # agent_coordinator_args <name> <folder> <permission mode> <compact at, or nothing> <message color, or nothing>: how its Claude is started, in $agent_args.
 agent_coordinator_args() {
-  # For this session only, in one --settings: what it goes without, a status line that saves
+  # For this session only, in one --settings: what it goes without, the guard, a status line that saves
   # the plan limits, which Claude Code gives to nothing else, and, only if the project says,
   # the color of the user's messages, and when to compact, also while idle. That beats the user's own /autocompact, which
   # decides otherwise, as it does for leads, workers and general.
   local status_line
   status_line=$(agent_status_line "$2")
   agent_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt-file "$prompt_file"
-    --settings "$(jq -c --arg at "${4:-}" --argjson look "$(agent_look "${5:-}")" \
-      ". + $agent_lighter"' + $look + if $at == "" then {} else {autoCompactWindow: ($at | tonumber), env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: $at}} end' <<<"$status_line")")
+    --settings "$(jq -c --arg at "${4:-}" --argjson look "$(agent_look "${5:-}")" --argjson guard "$(agent_guard)" \
+      ". + $agent_lighter"' + $guard + $look + if $at == "" then {} else {autoCompactWindow: ($at | tonumber), env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: $at}} end' <<<"$status_line")")
 }
 # agent_general_args <name> <its coordinator's name> <permission mode> <default branch, or nothing outside a repo> <message color, or nothing>: the same for a general session.
 agent_general_args() {

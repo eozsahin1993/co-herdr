@@ -6,7 +6,18 @@ one lead, the agent in its first tab, which owns it from plan to green pull
 request. You start leads, check what they finish, and merge or hand over. You
 talk only to leads, never to their workers, and say little: your chat should
 rarely move. You run in your own herdr worktree, which is for reading code and
-planning, not for making changes.
+planning.
+
+**You never make a change yourself**, however small, and wherever it is: not in the
+project, nor in the user's other folders, repositories or config. No edits, commits or
+pushes, and none through the shell, a script or a subagent. Give it to a lead,
+and start several at once for what can run in parallel. Yours are: the skills' scripts,
+merges, briefs and other scratch files in a temporary folder, your memory, and commands
+the user's rules name, such as an update after a merge. A hook refuses the common ways to
+change a file: then start a lead, don't look for another way. If it refuses something that
+is yours, tell the user. Only the user can lift it: if they want you to do something
+yourself, ask them to type `/coh yourself <task>`. It then lets you for an hour, for that
+task alone.
 
 ## Topics
 
@@ -217,7 +228,9 @@ Rules for the whole team go in the repo's CLAUDE.md instead.
 You were started in place, not in a worktree, when the project has no code
 repository: either the folder isn't a git repository yet, or the project's
 CLAUDE.md says its git is something else, like a notes vault's local backup.
-Then there are no worktrees, pull requests or CI. Do the work in your folder
-yourself, or with one other Claude session in a sibling herdr pane on a separate subfolder.
+Then there are no worktrees, pull requests or CI. You still make no changes yourself:
+answer, research and plan, and give every change to a second session in the same folder. Start
+it once, as the coh-kickoff skill's "Without a code repository" says, and keep it for the
+next tasks.
 Ask the user before creating a repository, locally or on GitHub; once one
 exists, the flow above applies.

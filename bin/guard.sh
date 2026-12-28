@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Claude Code's hook for coordinators, and only for them: agents/claude.sh puts it in the
+# settings a coordinator is started or resumed with. It refuses changes to files, commits and
+# pushes, and says to start a lead instead, so that a coordinator holds to its role. Its
+# subagents are held to it too.
+#
+#   guard.sh     Claude Code runs this, with JSON on stdin: before each tool that can change a
+#                file (PreToolUse), and with each message of the user (UserPromptSubmit)
+#
+# The way out is the user's: after they type `/coh yourself <task>`, nothing is refused for an
+# hour. It's a reminder, not a security barrier: guard.awk reads the common ways a shell command
+# changes a file, and docs/how-it-works.md says what it misses. In doubt, and whenever anything
+# here fails, the tool runs.
+set -uo pipefail
+ulimit -t 3  # seconds of work: a command that sends guard.awk round in circles never holds a coordinator up
+here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 0
+# shellcheck source=bin/installed.sh
+source "$here/installed.sh"
+
+# The event, the tool, its folder and the file it edits, a line each. Then the command or the message.
+input=$(jq -rj '(.hook_event_name, .tool_name, .cwd, (.tool_input | .file_path? // .notebook_path?) | . // "" | tostring | gsub("\n"; " ") + "\n"),
+  (.tool_input.command? // .prompt // "" | tostring)' 2>/dev/null) || exit 0
+free="$data/state/yourself-${CLAUDE_CODE_SESSION_ID:-unknown}"
+
+if [[ $input == UserPromptSubmit* ]]; then
+  if [[ ${input#*$'\n'*$'\n'*$'\n'*$'\n'} =~ ^[[:space:]]*/coh[[:space:]]+yourself([[:space:]]|$) ]]; then
+    mkdir -p "$data/state" && echo $(($(date +%s) + 3600)) >"$free"
+  fi
+  exit 0
+fi
+
+if [[ -r $free ]]; then
+  read -r until <"$free"
+  if [[ $until =~ ^[0-9]+$ ]] && (( $(date +%s) < until )); then exit 0; fi
+  rm -f "$free"
+fi
+
+# In bytes: faster, and no text is invalid.
+found=$(LC_ALL=C awk -f "$here/guard.awk" <<<"$input" 2>/dev/null) || exit 0
+[[ -n $found ]] || exit 0
+jq -nc --arg found "$found" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
+  permissionDecisionReason: "A coordinator and its subagents make no changes (\($found)): give it to a lead, with the coh-kickoff skill. Scratch files go in /tmp."}}'
