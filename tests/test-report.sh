@@ -91,6 +91,56 @@ without_the_checks_ci_is_what_the_workflow_runs_say() {
   lacks "can't read GitHub"
 }
 
+# cancelled <run> <steps of a job>...: that run was cancelled, and its jobs got that far.
+cancelled() {
+  local run=$1; shift
+  printf '%s\n' "$@" | jq -sc 'map({conclusion: "cancelled", steps: [range(.) | {name: "a step"}]})' >"$FAKE/jobs-$run"
+}
+# check_of <run> <conclusion>: a job of that run, as a check.
+check_of() { jq -nc --arg run "$1" --arg end "$2" '{conclusion: $end, detailsUrl: "https://github.com/example/app/actions/runs/\($run)/job/7"}'; }
+# checked <branch> <number> <check>...: a topic whose pull request has those.
+checked() {
+  topic "w$2" "feat/$1" idle
+  github open "feat/$1" "$2" "$1" "{\"statusCheckRollup\": [$(IFS=,; echo "${*:3}")]}"
+}
+
+a_run_cancelled_before_it_began_did_not_fail_and_did_not_pass() {
+  merge_is you
+  cancelled 81 0 0; cancelled 82 0 3
+  checked a 1 "$(check_of 81 CANCELLED)" "$(check_of 81 CANCELLED)" "$(check_of 80 SUCCESS)"
+  checked b 2 "$(check_of 82 CANCELLED)"                            # it ran for three steps
+  checked c 3 "$(check_of 81 CANCELLED)" "$(check_of 80 FAILURE)"
+  checked d 4 "$(check_of 81 CANCELLED)" "$(check_of 80 "")"
+  checked e 5 "$(check_of 89 CANCELLED)"                            # gh can't read its jobs
+  checked f 6 '{"conclusion": "CANCELLED", "detailsUrl": "https://example.com/7"}'
+  github open feat/elsewhere 7 elsewhere "{\"statusCheckRollup\": [$(check_of 99 CANCELLED)]}"
+  report 80 22
+  [[ $(row feat-a) == *"idle         ●━●━⊘─○─○  0m  #1" ]] || fail "$out"
+  [[ $(row feat-b) == *"CI failed    ●━●━✗─○─○  0m  #2" ]] || fail "$out"
+  [[ $(row feat-c) == *"CI failed    ●━●━✗─○─○  0m  #3" ]] || fail "$out"
+  [[ $(row feat-d) == *"CI running   ●━●━◉─○─○  0m  #4" ]] || fail "$out"
+  [[ $(row feat-e) == *"CI failed    ●━●━✗─○─○  0m  #5" ]] || fail "$out"
+  [[ $(row feat-f) == *"CI failed    ●━●━✗─○─○  0m  #6" ]] || fail "$out"
+  # A call for each run, and none for a pull request without a worktree here.
+  equals "$(grep "^gh run view" "$FAKE/calls" | sort)" $'gh run view 81 --json jobs\ngh run view 82 --json jobs\ngh run view 89 --json jobs'
+  passes "$pane" report --chat
+  has "- **feat-a**: idle · #1 CI didn't run"
+  has "- **feat-b**: CI failed · #2"$'\n'
+}
+
+a_cancelled_workflow_run_is_told_apart_without_the_checks_too() {
+  unreadable a 1; unreadable b 2; unreadable c 3
+  runs sha-a completed cancelled completed success; runs sha-b completed cancelled; runs sha-c completed cancelled in_progress ""
+  jq -c '[.[] | if .headSha == "sha-a" then .databaseId = 81 elif .headSha == "sha-b" then .databaseId = 82 else .databaseId = 83 end]' "$FAKE/runs" >"$T/ids"
+  mv "$T/ids" "$FAKE/runs"
+  cancelled 81 0; cancelled 82 1
+  report 80 22
+  [[ $(row feat-a) == *"●━●━⊘─○─○  0m  #1" ]] || fail "$out"
+  [[ $(row feat-b) == *"●━●━✗─○─○  0m  #2" ]] || fail "$out"
+  [[ $(row feat-c) == *"●━●━◉─○─○  0m  #3" ]] || fail "$out"
+  not_called "gh run view 83"
+}
+
 without_the_runs_either_ci_is_unknown() {
   unreadable a 1; touch "$FAKE/no-runs"
   report 80 22
@@ -222,14 +272,76 @@ the_users_own_review_has_a_label() {
   for branch in a c d e f g h; do git config "branch.feat/$branch.coordReview" you; done
   github open feat/a 1 a "$(checks SUCCESS)"
   github open feat/b 2 b "$(checks SUCCESS)"   # not marked as the user's
-  github open feat/c 3 c "$(checks "")"        # checks still running
+  github open feat/c 3 c "$(checks "")"        # not its turn yet: checks still run
   github open feat/d 4 d "$(checks FAILURE)"
   github open feat/e 5 e "$(checks SUCCESS)"
   github open feat/f 6 f "$(checks SUCCESS)"
   github open feat/g 7 g "$(checks SUCCESS | jq -c '.reviewDecision = "APPROVED"')"
   report 113 40                                # feat/h has no pull request
-  [[ $(row feat-a) == *" your review  ●"* && $(row feat-c) == *" your review  ●"* ]] || fail "$out"
-  equals "$(grep -c "your review" <<<"$out")" 2
+  [[ $(row feat-a) == *" your review  ●"* && $(row feat-c) == *" CI running   ●"* ]] || fail "$out"
+  equals "$(grep -c "your review" <<<"$out")" 1
+}
+
+# labelled <workspace>: its lead's pane has the label of reviewing.sh.
+labelled() {
+  jq -c --arg id "$1:p1" 'if .pane_id == $id then .tokens = {working: "working", stage: "reviewing"} else . end' "$FAKE/agents" >"$T/agents"
+  mv "$T/agents" "$FAKE/agents"
+}
+
+a_row_says_more_exactly_what_goes_on() {
+  merge_is you
+  topic w1 feat/a working;  github open feat/a 1 a "$(checks "")"
+  topic w2 feat/b working;  github open feat/b 2 b "$(checks FAILURE)"
+  topic w3 feat/c "done";   github open feat/c 3 c "$(checks "")"
+  topic w4 feat/d idle;     github open feat/d 4 d "$(checks FAILURE)"
+  topic w5 feat/e "done";   github open feat/e 5 e "$(checks SUCCESS)"
+  topic w6 feat/f "done";   github open feat/f 6 f "$(checks FAILURE)"; in_tab w6 2 feat-f-tests working
+  topic w7 feat/g working;  labelled w7
+  topic w8 feat/h "done";   github open feat/h 8 h "$(checks SUCCESS)"; labelled w8
+  topic w9 feat/i working;  github open feat/i 9 i "$(checks FAILURE)"; labelled w9
+  topic wA feat/j blocked;  labelled wA
+  report 80 30
+  [[ $(row feat-a) == "▌ ▸ feat-a        working      "* ]] || fail "$out"
+  [[ $(row feat-b) == "▌ ▸ feat-b        fixing CI    ●━●━✗━○─○"* ]] || fail "$out"
+  [[ $(row feat-c) == "▌ ▸ feat-c        CI running   ●━●━◉─○─○"* ]] || fail "$out"
+  [[ $(row feat-d) == "▌ ✗ feat-d        CI failed    ●━●━✗─○─○"* ]] || fail "$out"
+  [[ $(row feat-e) == "▌ ✓ feat-e        your review  ●━●━●━◉─○"* ]] || fail "$out"
+  [[ $(row feat-f) == "▌ ▸ feat-f        fixing CI    ●━●━✗━○─○  0m  #6  +1" ]] || fail "a worker is at it" "$out"
+  [[ $(row feat-g) == "▌ ▸ feat-g        reviewing    ◉━○─○─○─○"* ]] || fail "$out"
+  [[ $(row feat-h) == "▌ ▸ feat-h        reviewing    ●━●━●━◉━○"* ]] || fail "$out"
+  [[ $(row feat-i) == "▌ ▸ feat-i        reviewing    ●━●━✗━○─○"* ]] || fail "$out"
+  [[ $(row feat-j) == "▌ ! feat-j        needs you    "* ]] || fail "$out"
+  # What the user has to do, what goes on by itself, and the rest. What failed isn't the user's.
+  has "1 needs you"
+  in_order feat-j feat-e feat-a feat-b feat-c feat-f feat-g feat-h feat-i feat-d
+  passes "$pane" report --chat
+  in_order "1 needs you" "- **feat-j**: needs you" "- **feat-e**: your review · #5 CI passed" "- **feat-a**: working · #1 CI running" \
+    "- **feat-b**: fixing CI · #2 CI failed" "- **feat-c**: CI running · #3"$'\n' "- **feat-f**: fixing CI · #6 CI failed · +1 worker" "- **feat-g**: reviewing · no pull request yet" \
+    "- **feat-h**: reviewing · #8 CI passed" "- **feat-i**: reviewing · #9 CI failed" "- **feat-d**: CI failed · #4"
+}
+
+without_a_lead_ci_is_still_told() {
+  merge_is me
+  local n=0 end
+  for end in "" FAILURE SUCCESS; do
+    n=$((n + 1)); worktree "feat/t$n"; workspace "w$n" "$path" "feat-t$n"
+    github open "feat/t$n" "$n" t "$(checks "$end")"
+  done
+  report 80 22
+  [[ $(row feat-t1) == *" CI running  "* && $(row feat-t2) == *" CI failed  "* && $(row feat-t3) == *" no agent  "* ]] || fail "$out"
+}
+
+a_review_has_a_time_of_its_own() {
+  topic w1 feat/x working; labelled w1
+  local file="$HOME/.claude/co-herdr/state/app.report.json"
+  passes live report "$file"
+  jq 'map_values(. - 600) | ."w1 feat-x working 1" -= 3900' "$file" >"$T/earlier"; cp "$T/earlier" "$file"
+  report 113 22
+  [[ $(row feat-x) == *"reviewing "*"  10m" ]] || fail "$out"
+  # The label is gone, as it is when its time runs out: the row goes on as before.
+  jq -c 'del(.tokens)' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"
+  report 113 22
+  [[ $(row feat-x) == *"working "*"  1h 15m" ]] || fail "$out"
 }
 
 with_merge_you_every_open_pull_request_is_the_users() {
@@ -473,9 +585,115 @@ the_mouse_is_given_back() {
   local how
   for how in int term kill; do
     passes clicks row feat-x "$how"
-    has "\\x1b[?1006l\\x1b[?1000l\\x1b[0m\\x1b[?25h\\x1b[?1049l"
+    has "\\x1b[?1006l\\x1b[?1000l\\x1b[?2031l\\x1b[0m\\x1b[?25h\\x1b[?1049l"
     [[ $how == kill ]] || lacks "not as before"   # a shell sets its input again by itself
   done
+}
+
+# in_terminal <screen>: that pane, in a terminal that is dark and turns light once the pane is drawn in dark. Prints
+# how often it was asked, and which of herdr's default themes the pane was drawn in, by the color of its small print.
+in_terminal() {
+  python3 -I - "$pane" "$1" <<'PY'
+import fcntl, os, pty, re, select, signal, struct, sys, termios, time
+DRAWN = {b'38;2;127;132;156m': 'dark', b'38;2;140;143;161m': 'light'}
+pid, tty = pty.fork()
+if not pid:
+    os.execv(sys.argv[1], sys.argv[1:])
+fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack('HHHH', 22, 113, 0, 0))
+out, light, asked, drawn, end = b'', 1, 0, [], time.time() + 8
+while time.time() < end:
+    if not select.select([tty], [], [], 0.1)[0]:
+        continue
+    data = os.read(tty, 65536)
+    out += data
+    for _ in re.findall(rb'\x1b\[\?996n', data):
+        asked += 1
+        os.write(tty, b'\x1b[?997;%dn\x1b]11;rgb:10/10/10\x1b\\' % light)
+    for color in re.findall(b'|'.join(DRAWN), data):
+        if drawn[-1:] != [DRAWN[color]]:
+            drawn.append(DRAWN[color])
+            end = min(end, time.time() + 1.5)
+    if drawn and light == 1:
+        light = 2
+        end = time.time() + 3
+        os.write(tty, b'\x1b[?997;2n')
+os.kill(pid, signal.SIGTERM)
+while True:
+    try:
+        data = os.read(tty, 65536)
+    except OSError:
+        break
+    if not data:
+        break
+    out += data
+print('asked' if asked else 'not asked', *drawn, 'echoed' if b'997;' in out else '', 'told to stop' if b'\x1b[?2031l' in out else '')
+PY
+}
+
+a_pane_switches_with_the_terminal_and_asks_it_only_if_it_has_to() {
+  local config="$HOME/.config/herdr/config.toml" which
+  mkdir -p "$(dirname "$config")"; echo $'[theme]\nauto_switch = true' >"$config"
+  for which in report usage; do
+    rm -rf "$HOME/.claude/co-herdr/state"
+    equals "$(in_terminal "$which")" "asked dark light  told to stop"
+  done
+  # What has no terminal goes by what a pane heard last.
+  passes "$program" theme claude
+  equals "$(jq -r .base "$HOME/.claude/themes/co-herdr-theme.json")" light
+  equals "$("$program" theme | grep yellow)" "yellow #df8e1d"
+  echo $'[theme]\nname = "catppuccin"' >"$config"
+  equals "$(in_terminal report)" "not asked dark  told to stop"
+}
+
+# typed_after <screen> [silent]: what a shell gets as typed after Ctrl-C ended that pane while a slow terminal was still
+# saying its colors, or while one that never does was asked, and how it ended.
+typed_after() {
+  python3 -I - "$pane" "$1" "${2:-}" <<'PY'
+import fcntl, os, pty, re, select, signal, struct, sys, termios, time
+pid, tty = pty.fork()
+if not pid:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    os.execvp('bash', ['bash', '-c', 'trap : INT; "$1" "$2"; echo "ended $?"; IFS= read -rs -t 3 -n 1 typed; printf "typed: %q." "$typed"', '-', *sys.argv[1:3]])
+fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack('HHHH', 22, 113, 0, 0))
+out, answers, next_one, end = b'', None, 0, time.time() + 15
+while time.time() < end and b'typed: ' not in out:
+    if answers and time.time() > next_one:
+        os.write(tty, answers.pop(0))
+        next_one = time.time() + 0.05
+    if not select.select([tty], [], [], 0.01)[0]:
+        continue
+    try:
+        out += os.read(tty, 65536)
+    except OSError:
+        break
+    if answers is None and b'\x1b]4;15;?' in out:
+        answers = [b'\x1b]%d;rgb:10/10/10\x1b\\' % n for n in (10, 11)] + [b'\x1b]4;%d;rgb:10/10/10\x1b\\' % n for n in range(16)]
+        if sys.argv[3]:
+            answers = []
+        next_one = time.time() + 0.3   # the first one comes after Ctrl-C
+        os.write(tty, b'\x03')
+print(*re.findall(rb'ended \d+|typed: [^.]*', out), 'echoed' if b'rgb:' in out else '')
+PY
+}
+
+a_slow_terminals_answers_are_not_typed_into_the_shell() {
+  mkdir -p "$HOME/.config/herdr"; echo $'[theme]\nname = "terminal"' >"$HOME/.config/herdr/config.toml"
+  local which
+  for which in report usage; do
+    equals "$(typed_after "$which")" "b'ended 0' b\"typed: ''\" "
+  done
+  equals "$(typed_after report silent)" "b'ended 0' b\"typed: ''\" "
+}
+
+a_theme_that_only_herdr_knows_is_named() {
+  topic w1 feat/x working
+  mkdir -p "$HOME/.config/herdr"; echo $'[theme]\nname = "aurora"' >"$HOME/.config/herdr/config.toml"
+  report 113 22
+  has "1 open · herdr's theme aurora is new here: coh update"
+  # herdr doesn't know it either, and has its default then.
+  echo 'unknown theme name theme.name = "aurora"; using "catppuccin"; valid themes: catppuccin' >"$FAKE/config-problem"
+  report 113 22
+  lacks aurora
 }
 
 # In a pane without anything to click, the mouse stays herdr's.
@@ -490,6 +708,9 @@ check a_click_after_a_new_size_goes_to_what_is_there_now
 check a_drag_the_wheel_keys_and_the_headings_do_nothing
 check the_mouse_is_given_back
 check the_usage_leaves_the_mouse_alone
+check a_pane_switches_with_the_terminal_and_asks_it_only_if_it_has_to
+check a_slow_terminals_answers_are_not_typed_into_the_shell
+check a_theme_that_only_herdr_knows_is_named
 check it_moves_unless_the_setting_is_off
 check an_open_pane_follows_the_setting
 check an_open_pane_keeps_claudes_theme_like_herdrs
@@ -498,6 +719,8 @@ check printing_it_once_stands_still
 check each_topic_is_one_row_under_the_stage_names
 check ci_and_review_show_as_they_are
 check without_the_checks_ci_is_what_the_workflow_runs_say
+check a_run_cancelled_before_it_began_did_not_fail_and_did_not_pass
+check a_cancelled_workflow_run_is_told_apart_without_the_checks_too
 check without_the_runs_either_ci_is_unknown
 check runs_that_do_not_fit_in_one_list_are_asked_for_by_commit
 check a_token_that_reads_checks_does_not_ask_for_runs
@@ -510,6 +733,9 @@ check the_merged_list_goes_by_merge_time
 check the_last_ten_merged_show_as_far_as_there_is_room
 check reviews_for_the_user_come_after_blocked_and_before_working
 check the_users_own_review_has_a_label
+check a_row_says_more_exactly_what_goes_on
+check without_a_lead_ci_is_still_told
+check a_review_has_a_time_of_its_own
 check with_merge_you_every_open_pull_request_is_the_users
 check a_long_name_is_cut_and_the_rest_stays
 check what_each_is_doing_goes_under_it

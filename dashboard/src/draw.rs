@@ -6,40 +6,6 @@ use crate::unicode;
 pub type Rgb = (u8, u8, u8);
 pub type Line = Vec<Piece>;
 
-/// What light is mixed from.
-pub const WHITE: Rgb = (255, 255, 255);
-
-/// The colors a frame is drawn in.
-#[derive(Clone, Copy)]
-pub struct Palette {
-    pub text: Rgb,
-    pub dim: Rgb,
-    pub off: Rgb,
-    pub track: Rgb,
-    pub ink: Rgb,
-    pub green: Rgb,
-    pub blue: Rgb,
-    pub pink: Rgb,
-    pub yellow: Rgb,
-    pub orange: Rgb,
-    pub red: Rgb,
-}
-
-/// For herdr's theme `terminal`. With any other, theme.rs has the theme's in their place.
-pub const OWN: Palette = Palette {
-    text: (215, 218, 230),
-    dim: (110, 115, 140),
-    off: (60, 64, 84),
-    track: (50, 53, 70),
-    ink: (20, 22, 30),
-    green: (90, 220, 130),
-    blue: (80, 140, 250),
-    pink: (245, 110, 190),
-    yellow: (255, 200, 80),
-    orange: (255, 190, 90),
-    red: (255, 85, 85),
-};
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Piece {
     text: String,

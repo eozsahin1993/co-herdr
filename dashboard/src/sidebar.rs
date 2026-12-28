@@ -20,10 +20,12 @@ const KEEP: f64 = 15.0;
 /// A pane or a workspace, by its id.
 type Place = (&'static str, String);
 
-/// The report sends tokens that herdr shows only if its config asks for them: see sidebar.sh, which
-/// writes that. $need is on a lead that waits on the user, and $working on one that works. $first sorts
-/// the agents list: what waits on the user is on top. $stage, a topic's stages as one short line, is for
-/// configs from before $need. And workers are left out of the agents list.
+/// The report sends what herdr shows only if its config asks for it: see sidebar.sh, which writes that.
+/// What an agent waits on the user for goes out as herdr's words for its status, for the config's
+/// state_text: herdr writes those in the color of the status, so they follow its theme, also on another
+/// computer with a theme of its own. The color of a token is fixed in the config. $working is on a lead
+/// that works, and $first sorts the agents list: what waits on the user is on top. Workers are left out of it.
+/// Configs from before that have $need, in fixed colors, and older ones $stage, a topic's stages as one short line.
 pub struct Sidebar {
     report: Arc<Report>,
     socket: String,
@@ -36,7 +38,8 @@ pub struct Sidebar {
 
 /// What a place was sent last.
 struct Sent {
-    tokens: Value,
+    /// Its tokens, and its words for each status, or that it has none.
+    told: Value,
     /// When it was sent, and when it first was.
     at: f64,
     since: f64,
@@ -46,6 +49,8 @@ struct Sent {
 /// few seconds.
 #[derive(Clone, Copy, Default)]
 struct Asks {
+    /// The words for the status, and not $need.
+    words: bool,
     working: bool,
     stage: bool,
 }
@@ -83,9 +88,13 @@ impl Sidebar {
     fn send(&mut self) -> io::Result<u64> {
         let now = now();
         let look = now - self.viewed > 60.0;
-        let need = look && theme::mentions("$need");
+        let mut ours = false;
         if look {
-            self.asks = Asks { working: need && theme::mentions("$working"), stage: !need || theme::mentions("$stage") };
+            // In quotes, as the new lines have the old word in a comment.
+            let (need, working) = (theme::mentions("\"$need\""), theme::mentions("$working"));
+            let words = !need && working && theme::mentions("state_text");
+            ours = need || words;
+            self.asks = Asks { words, working: ours && working, stage: !ours || theme::mentions("$stage") };
         }
         let lines = {
             let facts = self.report.facts();
@@ -96,47 +105,56 @@ impl Sidebar {
         };
         if look {
             self.viewed = now; // again now and then: herdr forgets it at a restart
-            if need {
+            if ours {
                 view()?; // without the lines of sidebar.sh, the agents list stays the user's
             }
         }
         self.sent.retain(|place, _| lines.contains_key(place));
-        for (place, tokens) in lines {
+        for (place, told) in lines {
             let before = self.sent.get(&place);
-            if !due(before, &tokens, now) {
+            if !due(before, &told, now) {
                 continue;
             }
-            let since = before.filter(|before| before.tokens == tokens).map_or(now, |before| before.since);
-            let error = tell(&place, &tokens)?;
+            let since = before.filter(|before| before.told == told).map_or(now, |before| before.since);
+            let error = tell(&place, &told)?;
             if error.is_some_and(|error| !error.ends_with("_not_found")) {
                 return Ok(60); // a herdr without this request, most likely. Not found: that one was just closed
             }
-            self.sent.insert(place, Sent { tokens, at: now, since });
+            self.sent.insert(place, Sent { told, at: now, since });
         }
         Ok(1)
     }
 }
 
-/// Whether a place's tokens have to be sent now: they changed, or herdr would drop them soon. Cleared
+/// Whether a place has to be told now: something changed, or herdr would drop it soon. Cleared
 /// ones only until herdr has dropped all from before: another project's report may still have sent its
 /// $first for the same pane after they were cleared.
-fn due(before: Option<&Sent>, tokens: &Value, now: f64) -> bool {
-    let nothing = tokens.as_object().is_none_or(|tokens| tokens.values().all(Value::is_null));
+fn due(before: Option<&Sent>, told: &Value, now: f64) -> bool {
+    let nothing = told["state_labels"].is_null() && told["tokens"].as_object().is_none_or(|all| all.values().all(Value::is_null));
     match before {
         None => !nothing,
-        Some(before) if before.tokens != *tokens => true,
+        Some(before) if before.told != *told => true,
         Some(before) => now - before.at >= KEEP / 3.0 && !(nothing && now - before.since > KEEP),
     }
 }
 
-/// The tokens for each place.
+/// What an agent of this report's topics is told: also that it has no words, so that those from before go.
+fn ours(tokens: Value, words: Option<Value>) -> Value {
+    match words {
+        Some(words) => json!({"tokens": tokens, "state_labels": words}),
+        None => json!({"tokens": tokens, "clear_state_labels": true}),
+    }
+}
+
+/// What each place is told: its `tokens`, and in `state_labels` its words for a status.
 fn lines(facts: &Facts, asks: Asks, now: f64) -> IndexMap<Place, Value> {
-    // Of every agent, or a coordinator that asks something would be below the leads.
+    // Of every agent, or a coordinator that asks something would be below the leads. Nothing of its words: it
+    // may be in another project, whose report runs too and has the same source.
     let mut lines: IndexMap<Place, Value> =
-        facts.blocked.iter().map(|pane| (("pane", pane.clone()), json!({"first": "1"}))).collect();
+        facts.blocked.iter().map(|pane| (("pane", pane.clone()), json!({"tokens": {"first": "1"}}))).collect();
     for topic in &facts.topics {
         if let Some(place) = topic.place.as_ref().filter(|_| asks.stage) {
-            lines.insert(("workspace", place.clone()), json!({"stage": line(facts, topic)}));
+            lines.insert(("workspace", place.clone()), json!({"tokens": {"stage": line(facts, topic)}}));
         }
         if let Some(pane) = &topic.pane {
             // Without its lead, a worker that waits shows as itself.
@@ -145,12 +163,25 @@ fn lines(facts: &Facts, asks: Asks, now: f64) -> IndexMap<Place, Value> {
             // None for a lead that works: herdr puts what has no $first last, and that may also be an
             // agent that waits, on a machine without a report. Those two are sorted by their status.
             let first = if topic.blocked() { Some("1") } else { need.as_ref().map(|_| "2") };
-            let mut tokens = json!({"need": need, "first": first});
+            let mut tokens = if asks.words { json!({"first": first}) } else { json!({"need": need, "first": first}) };
             if asks.working {
                 tokens["working"] = json!(working);
             }
-            lines.insert(("pane", pane.clone()), tokens);
-            lines.extend(topic.worker_panes.iter().map(|pane| (("pane", pane.clone()), json!({"role": "worker"}))));
+            let words = |statuses: &[&str]| statuses.iter().map(|&status| (status.to_owned(), json!(need))).collect::<Value>();
+            let asker = topic.asker.as_ref().filter(|_| asks.words);
+            if asker.is_some() {
+                tokens["first"] = Value::Null; // the worker is on the list instead
+            }
+            let says = (asks.words && need.is_some() && asker.is_none())
+                .then(|| words(if topic.blocked() { &["blocked"] } else { &["idle", "done"] }));
+            lines.insert(("pane", pane.clone()), ours(tokens, says));
+            let worker = ours(json!({"role": "worker"}), None);
+            lines.extend(topic.worker_panes.iter().map(|pane| (("pane", pane.clone()), worker.clone())));
+            if let Some(asker) = asker {
+                // It has the name of its topic there, and is red, as its lead isn't. A click on it is at the question.
+                let told = ours(json!({"first": "1", "role": null}), Some(words(&["blocked"])));
+                lines.insert(("pane", asker.clone()), told);
+            }
         }
     }
     lines
@@ -202,9 +233,11 @@ fn view() -> io::Result<Option<String>> {
     )
 }
 
-fn tell((kind, id): &Place, tokens: &Value) -> io::Result<Option<String>> {
+fn tell((kind, id): &Place, told: &Value) -> io::Result<Option<String>> {
+    let mut params = told.clone();
     // The source keeps the project's old name: herdr would show the stage of one from before twice.
-    let mut params = json!({"source": "herdr-coord", "tokens": tokens, "ttl_ms": KEEP as u64 * 1000});
+    params["source"] = json!("herdr-coord");
+    params["ttl_ms"] = json!(KEEP as u64 * 1000);
     params[format!("{kind}_id")] = json!(id);
     ask(&format!("{kind}.report_metadata"), params)
 }
@@ -220,8 +253,11 @@ mod tests {
 
     #[test]
     fn cleared_tokens_are_sent_until_herdr_dropped_the_old_ones() {
-        let (set, cleared) = (json!({"first": "1"}), json!({"first": null}));
-        let sent = |tokens: &Value, at, since| Some(Sent { tokens: tokens.clone(), at, since });
+        let (set, cleared) = (json!({"tokens": {"first": "1"}}), json!({"tokens": {"first": null}}));
+        let words = json!({"tokens": {"first": null}, "state_labels": {"idle": "#7 for your review"}});
+        let sent = |told: &Value, at, since| Some(Sent { told: told.clone(), at, since });
+        assert!(due(None, &words, 100.0) && due(sent(&words, 100.0, 50.0).as_ref(), &words, 105.0));
+        assert!(due(sent(&words, 100.0, 50.0).as_ref(), &cleared, 101.0));
         assert!(due(None, &set, 100.0));
         assert!(!due(None, &cleared, 100.0));
         assert!(due(sent(&set, 100.0, 50.0).as_ref(), &cleared, 101.0));

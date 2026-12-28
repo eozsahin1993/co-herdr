@@ -97,6 +97,7 @@ its_scripts_go_through() {
     "$skills/coh-cleanup/sweep.sh" "$skills/coh-cleanup/sweep.sh --remove w4D w4E" "$skills/coh-cleanup/sweep-loop.sh" \
     "$skills/coh-kickoff/start-lead.sh fix/x --base feat/y --setup 'npm ci && cp ../.env .env' --model opus" \
     "$skills/coh-watch/wait-agent.sh fix-x --next" "$skills/coh-watch/quiet.sh" "$skills/coh-watch/may-merge.sh fix/x 3f2a1c9" \
+    "$skills/coh-review/reviewing.sh start fix-x" "$skills/coh-review/reviewing.sh end fix-x" \
     "$skills/coh-watch/watch-ci.sh main" "$skills/coh-watch/answer.sh fix-x 'yes; rm it > there'" \
     'coh report --chat' 'coh usage --chat' 'coh layout' 'coh update' 'coh resume' 'coh sidebar --write'
 }

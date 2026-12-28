@@ -7,33 +7,40 @@
 #
 #   sidebar.sh            shows what would be added, and changes nothing
 #   sidebar.sh --write    adds it, and keeps the old config as <name>.before-co-herdr
+#   sidebar.sh --update [--dry-run]    for install.sh, so for `coh update`: only puts the lines of an
+#                         earlier co-herdr right, and says nothing if there are none
 #
 # A config with [ui], [ui.sidebar] or [theme.custom] settings of its own is never changed:
-# it says what to add by hand. But one with the lines of an earlier co-herdr gets the line it lacks.
+# it says what to add by hand. But in one with the lines of an earlier co-herdr, those are replaced.
+#
+# No line has a color: herdr takes only a fixed one there, which wouldn't follow its theme.
 # shellcheck disable=SC2016  # the $names in single quotes are herdr's, not the shell's
 set -euo pipefail
 
 say() { echo "sidebar: $*"; }
 die() { say "$*" >&2; exit 1; }
 
-write=false
-case $#:${1:-} in
+write=false only_ours=false
+case $#:$* in
   0:) ;;
   1:--write) write=true ;;
+  1:--update) write=true only_ours=true ;;
+  "2:--update --dry-run") only_ours=true ;;
   *)
-    if [[ $1 == --write ]]; then shift; fi
+    if [[ $1 == --write || $1 == --update ]]; then shift; fi
     echo "coh: sidebar doesn't know $1. See: coh help sidebar" >&2; exit 2 ;;
 esac
-command -v herdr >/dev/null || die "herdr isn't installed"
+if ! command -v herdr >/dev/null; then
+  ! $only_ours || exit 0
+  die "herdr isn't installed"
+fi
 config=${HERDR_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml}
 
-# The colors of the theme set now, as herdr takes only #rrggbb here.
-# shellcheck source=dashboard/binary.sh
-source "$(dirname "$0")/binary.sh"
-read -r red yellow < <("$program" theme 2>/dev/null) || { red="#f38ba8"; yellow="#f9e2af"; }
-
-# The report writes $need and $working, and knows by them that these lines are here.
+# The report writes the words for state_text and $working, and knows by them that these lines are here. herdr
+# writes state_text in the color its theme has for the agent's status. Its own words for that stay hidden.
+# The comment behind it is for a report from before an update that still runs: it looks for that word here.
 about='# co-herdr: names only, and under a lead what it waits on you for or how long it has worked, while the report runs.'
+status='  [{ token = "state_text", rules = [{ equals = "blocked", hide = true }, { equals = "working", hide = true }, { equals = "done", hide = true }, { equals = "idle", hide = true }] }],  # in place of $need'
 working='  ["$working"],'
 lines=$(cat <<TOML
 $about
@@ -44,7 +51,7 @@ rows = [["state_icon", "workspace"]]
 row_gap = 1
 rows = [
   ["state_icon", { token = "workspace", bold = true }, { token = "machine", dim = true, rules = [{ equals = "Local", hide = true }] }],
-  [{ token = "\$need", fg = "$red", rules = [{ contains = "review", fg = "$yellow" }] }],
+$status
 $working
 ]
 
@@ -64,24 +71,35 @@ reload="herdr server reload-config"
 by_hand() {
   printf 'To have this look, put this in %s by hand, in the tables you have:\n\n%s\n\nThen run: %s\n' "$config" "$lines" "$reload"
 }
+row_by_hand() {
+  printf 'For the colors of herdr'"'"'s theme, put this in the place of the row with $need by hand:\n\n%s\n' "$status${adds:+$'\n'$adds}"
+  printf '\nThen run: %s\n' "$reload"
+}
 
 update=false
 [[ ! -e $config || ( -f $config && -r $config ) ]] || die "can't read $config"
 if [[ -e $config ]]; then
   has() { grep -v '^[[:space:]]*#' "$config" | grep -F "$1" >/dev/null; }
-  if has '$need'; then
-    if has '$working'; then
-      say "$config has these lines already: nothing to do"
-      exit 0
-    fi
-    update=true
-  fi
-  if ! $update && sed "s/[[:space:]\"']//g" "$config" | grep -E '^\[(ui(\.sidebar(\.(spaces|agents))?)?|theme\.custom)\]|^(ui|theme)[.=]|^custom[.=]' >/dev/null; then
+  if has '"$need"'; then
+    update=true adds=""; if ! has '$working'; then adds=$working; fi
+  elif has '$working' && has state_text; then
+    $only_ours || say "$config has these lines already: nothing to do"
+    exit 0
+  elif ! $only_ours && sed "s/[[:space:]\"']//g" "$config" | grep -E '^\[(ui(\.sidebar(\.(spaces|agents))?)?|theme\.custom)\]|^(ui|theme)[.=]|^custom[.=]' >/dev/null; then
     say "$config has [ui], sidebar or [theme.custom] settings of its own, so it stays as it is."
     if grep -F '$stage' "$config" >/dev/null; then say "the lines with \$stage are from an earlier co-herdr: these go in their place"; fi
     by_hand
     exit 0
   fi
+fi
+if $only_ours && ! $update; then exit 0; fi
+# Such as one that a tool for dotfiles wrote. Its folder counts too, as the backup goes there.
+if $write && [[ -e $config && ! ( -w $config && -w $(dirname "$config") ) ]]; then
+  if [[ -w $config ]]; then what="the folder of $config"; else what=$config; fi
+  say "$what is read-only, so nothing is changed."
+  if $update; then row_by_hand; else by_hand; fi
+  $only_ours || exit 1
+  exit 0
 fi
 
 # herdr itself says whether it takes the new config, before anything is changed.
@@ -89,18 +107,23 @@ tmp=$(mktemp -d) && [[ -n $tmp ]] || die "mktemp -d gave no folder"
 trap 'rm -rf "$tmp"' EXIT
 new="$tmp/config.toml"
 if $update; then
-  # The lines are there, from before $working: it goes below $need, with space between the agents
-  # unless that's set already. All else stays as it is.
+  # The lines are there, from before state_text: that takes the place of $need, which had fixed colors. In those from
+  # before $working, it goes below, with space between the agents unless that's set already. All else stays as it is.
   # A table's name has no quotes, braces or commas here, as a row of tokens has.
   gap=$(awk '/^[[:space:]]*\[[^]"{},]+\][[:space:]]*(#.*)?$/ { agents = /^[[:space:]]*\[ui\.sidebar\.agents\]/ } agents && /^[[:space:]]*row_gap[[:space:]]*=/ { print "set"; exit }' "$config")
-  if ! GAP=$gap WORKING=$working ABOUT=$about awk '
+  if ! GAP=$gap STATUS=$status ADDS=$adds ABOUT=$about awk '
     /^# co-herdr: names only, and under a lead what it waits on you for, while the report runs\.$/ { print ENVIRON["ABOUT"]; next }
+    /^[[:space:]]*\[\{ token = "\$need", fg = "#[0-9a-fA-F]+", rules = \[\{ contains = "review", fg = "#[0-9a-fA-F]+" \}\] \}\],$/ {
+      print ENVIRON["STATUS"]; found++
+      if (ENVIRON["ADDS"] != "") print ENVIRON["ADDS"]
+      next
+    }
+    /"\$need"/ && !/^[[:space:]]*#/ { found = 9 }  # a line that is not ours any more
     { print }
-    /^\[ui\.sidebar\.agents\]/ && ENVIRON["GAP"] == "" { print "row_gap = 1" }
-    /^[[:space:]]*\[\{ token = "\$need",.*\],$/ { print ENVIRON["WORKING"]; found++ }
+    /^\[ui\.sidebar\.agents\]/ && ENVIRON["ADDS"] != "" && ENVIRON["GAP"] == "" { print "row_gap = 1" }
     END { exit found != 1 }' "$config" >"$new"; then
     say "$config has the lines of an earlier co-herdr, but changed, so it stays as it is."
-    printf 'To see the leads that work too, put this below the row with $need by hand:\n\n%s\n\nThen run: %s\n' "$working" "$reload"
+    row_by_hand
     exit 0
   fi
 else
@@ -114,7 +137,7 @@ fi
 if ! problem=$(HERDR_CONFIG_PATH="$new" herdr config check 2>&1); then
   say "herdr doesn't accept $config with the new lines, so it stays as it is. It says:"
   printf '%s\n\n' "$problem"
-  by_hand
+  if $update; then row_by_hand; else by_hand; fi
   exit 1
 fi
 
@@ -137,5 +160,7 @@ if [[ -e $config ]]; then
   say "kept the old config as $keep"
 fi
 cat "$new" >"$config"  # into the file itself, which may be a link into someone's dotfiles
-if $update; then did="updated the lines in"; else did="added the lines to"; fi
-say "$did $config. To see them, run in a terminal: $reload"
+if $update; then
+  say "updated the lines in $config: they now have the colors of herdr's theme, and follow it."
+  say "To see them, press Ctrl-C in each open report and run coh layout there, then run: $reload"
+else say "added the lines to $config. To see them, run in a terminal: $reload"; fi
