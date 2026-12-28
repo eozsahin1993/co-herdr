@@ -125,7 +125,7 @@ notification that says so.
 Dropping a topic that isn't finished also needs a code for what you were shown. It covers the commits, here and on GitHub,
 the contents of the uncommitted files, a hold and an open pull request, so if any of those changed since, nothing is dropped.
 Of the files that git ignores, it covers the contents of single ones, such as a `.env`, but only the names of folders, such as
-`node_modules/`.
+`node_modules/`. Of a git submodule it covers only whether it has changes, not what they are.
 
 A finished topic goes without asking, with its ignored files. Single ones that the main checkout doesn't have, or has with
 other contents, are named when it's removed. Folders never are, as those are builds and packages.
