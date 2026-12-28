@@ -35,7 +35,7 @@ each_topic_is_one_row_under_the_stage_names() {
   has "2 open · 1 recently merged"
   equals "$(grep -c "work    PR      CI      review  merged" <<<"$out")" 1
   equals "$(row feat-x)" "▌ ▸ feat-x        working      ◉━━━━━━━○───────○───────○───────○  0m"
-  equals "$(row fix-y)" "▌ ✓ fix-y         done         ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  0m  #12"
+  equals "$(row fix-y)" "▌ ✓ fix-y         coordinator  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  0m  #12"
   in_order "work    PR" feat-x fix-y merged "#11" "feat: old"
 }
 
@@ -327,7 +327,7 @@ reviews_for_the_user_come_after_blocked_and_before_working() {
   merge_is me
   topic w1 feat/a idle; topic w2 feat/b working; topic w3 feat/z idle; topic w4 feat/y blocked
   github open feat/z 1 z "$(checks SUCCESS)"
-  git config branch.feat/z.coordReview you
+  git config branch.feat/z.coordReview you; passed feat/z
   report 113 22
   in_order feat-y "needs you" feat-z "your review" feat-b working feat-a idle
   report 113 3
@@ -347,9 +347,48 @@ the_users_own_review_has_a_label() {
   github open feat/e 5 e "$(checks SUCCESS)"
   github open feat/f 6 f "$(checks SUCCESS)"
   github open feat/g 7 g "$(checks SUCCESS | jq -c '.reviewDecision = "APPROVED"')"
+  passed feat/a feat/b feat/c feat/d feat/e feat/f feat/g
   report 113 40                                # feat/h has no pull request
   [[ $(row feat-a) == *" your review  ●"* && $(row feat-c) == *" CI running   ●"* ]] || fail "$out"
-  equals "$(grep -c "your review" <<<"$out")" 1
+  # feat/g is approved, so it's theirs to merge. The other green one is the coordinator's.
+  equals "$(grep "your review" <<<"$out" | awk '{print $3}' | paste -sd' ' -)" "feat-a feat-g"
+  [[ $(row feat-b) == *" coordinator  ●"* && $(row feat-h) == *" idle  "* ]] || fail "$out"
+}
+
+# Never only "idle" or "done", once there's a green pull request.
+a_finished_topic_says_whose_turn_it_is() {
+  local n
+  merge_is you
+  for n in 1 2 3 4 5 6; do topic "w$n" "feat/t$n" "done"; git -C "$path" commit -q --allow-empty -m one; github open "feat/t$n" "$n" t "$(checks SUCCESS)"; done
+  passed feat/t1 feat/t2 feat/t3 feat/t4 feat/t5 feat/t6
+  git config --unset branch.feat/t1.coordChecked                                       # not checked
+  git -C "$T/worktrees/feat-t2" commit -q --allow-empty -m two                         # only an older commit is, and the last one is pushed
+  jq -c --arg head "$(git rev-parse feat/t2)" 'if .number == 2 then .headRefOid = $head else . end' "$FAKE/pulls" >"$T/pulls"; mv "$T/pulls" "$FAKE/pulls"
+  git config --unset branch.feat/t3.coordChecked; git config branch.feat/t3.coordSentBack "$(git rev-parse feat/t3)"
+  git config branch.feat/t5.coordMergeWords "ship it"
+  git config branch.feat/t6.coordHold true
+  report 80 30
+  for n in 1 2 3 5; do [[ $(row "feat-t$n") == "▌ ✓ feat-t$n       coordinator  ●"* ]] || fail "feat-t$n" "$out"; done
+  [[ $(row feat-t4) == *" your review  "* && $(row feat-t6) == *" on hold      "* ]] || fail "$out"
+  in_order feat-t4 feat-t6 feat-t1 feat-t2 feat-t3 feat-t5
+  has "no coordinator is running"
+  # It runs in a worktree of the repo too.
+  worktree app; workspace wC "$path" app-coord idle; in_tab wC 1 app-coord idle
+  report 80 30; lacks "no coordinator is running"; lacks app-coord
+  # Where it's the coordinator that merges, nothing is the user's.
+  merge_is me; report 80 30; [[ $(row feat-t4) == *" coordinator  "* ]] || fail "$out"
+}
+
+# What GitHub said before the push is about an older commit: no "your review" for one that nobody has looked at.
+after_a_push_the_old_green_is_not_shown() {
+  merge_is you; topic w1 feat/a "done"; commit "$path"; git -C "$path" push -q origin feat/a
+  github open feat/a 1 a "$(checks SUCCESS)"; passed feat/a
+  live report "$T/done" >"$T/screen" & local screen=$!
+  sleep 4; commit "$path"; git -C "$path" push -q origin feat/a; sleep 11; touch "$T/done"; wait "$screen"
+  out=$(cat "$T/screen"); in_order "your review" "CI running"
+  # It asks at once, and not for ever: a pull request can be ahead of what was pushed from here.
+  local asked; asked=$(grep -c "^gh pr list --state open" "$FAKE/calls")
+  (( asked >= 2 && asked <= 7 )) || fail "GitHub was asked $asked times"
 }
 
 # reviewed <branch> [<commit>]: agents have reviewed that one, or its last.
@@ -369,7 +408,7 @@ the_bar_has_the_steps_of_the_project() {
   [[ $(row feat-b) == *" ●━━━━━━━●━━━━━━━◉───────○  0m  #2" ]] || fail "$out"
   [[ $(row feat-c) == *" ●━━━━━━━●━━━━━━━●━━━━━━━●  0m  #3" ]] || fail "$out"
   passes "$pane" report --chat
-  has "- **feat-b**: idle · #2"$'\n'; has "- **feat-a**: working · no pull request yet"; lacks "CI"
+  has "- **feat-b**: coordinator · #2"$'\n'; has "- **feat-a**: working · no pull request yet"; lacks "CI"
   # It gets a workflow for releases: still none. Then one for pull requests, and no run has begun.
   workflow $'  push:\n    tags: ["v*"]'
   report 113 22; has "work    PR      review  merged"
@@ -400,17 +439,22 @@ the_review_fills_for_the_last_commit_only() {
   github open feat/e 5 e "$(at_head feat/a "$(checks SUCCESS)")"
   github open feat/f 6 f "$(checks SUCCESS | jq -c '.reviewDecision = "APPROVED"')"
   git -C "$T/worktrees/feat-e" commit -q --allow-empty -m "not pushed"; reviewed feat/e
+  local head; head=$(git rev-parse feat/c); passed feat/c   # the final check is a look at it too
   report 80 22
-  [[ $(row feat-a) == *"your review  ●━●━●━●─○"* ]] || fail "$out"
-  [[ $(row feat-b) == *"your review  ●━●━●━◉─○"* ]] || fail "$out"
-  [[ $(row feat-c) == *"your review  ●━●━●━◉─○"* ]] || fail "$out"
+  [[ $(row feat-a) == *"coordinator  ●━●━●━●─○"* ]] || fail "$out"
+  [[ $(row feat-b) == *"coordinator  ●━●━●━◉─○"* ]] || fail "$out"
+  [[ $(row feat-c) == *"your review  ●━●━●━●─○"* ]] || fail "$out"
   [[ $(row feat-d) == *"reviewing    ●━●━●━◉━○"* ]] || fail "$out"
   [[ $(row feat-e) == *"working      ●━●━●━◉━○"* ]] || fail "$out"
-  [[ $(row feat-f) == *"idle         ●━●━●━●─○"* ]] || fail "$out"
+  [[ $(row feat-f) == *"coordinator  ●━●━●━●─○"* ]] || fail "$out"
   passes "$pane" report --chat
-  has "- **feat-a**: your review · #1 CI passed, reviewed"
-  has "- **feat-b**: your review · #2 CI passed"$'\n'
-  has "- **feat-f**: idle · #6 CI passed, approved"
+  has "- **feat-a**: coordinator · #1 CI passed, reviewed"
+  has "- **feat-b**: coordinator · #2 CI passed"$'\n'
+  has "- **feat-c**: your review · #3 CI passed, reviewed"
+  has "- **feat-f**: coordinator · #6 CI passed, approved"
+  # Where the user wants no review by agents, only theirs is one.
+  "$root/skills/coh-settings/settings.sh" --project app set Review none >/dev/null
+  report 80 22; [[ $(row feat-c) == *"your review  ●━●━●━◉─○"* ]] || fail "$head" "$out"
 }
 
 the_bar_fills_from_left_to_right() {
@@ -440,7 +484,7 @@ without_github_git_says_how_far_it_is() {
   merge_is you; touch "$FAKE/not-github"
   for each in "1 working" "2 idle" "3 idle" "4 idle" "5 blocked" "6 idle" "7 idle" "8 idle"; do topic "w${each% *}" "feat/t${each% *}" "${each#* }"; done
   for each in 1 3 4 5 6 7; do git -C "$T/worktrees/feat-t$each" commit -q --allow-empty -m "feat: t$each"; done   # 2 and 8 have none
-  reviewed feat/t4; labelled w6
+  git config branch.feat/t4.coordChecked "$(git rev-parse feat/t4)"; labelled w6
   git merge -q --no-ff -m "Merge branch 'feat/t7'" feat/t7
   git -C "$T/worktrees/feat-t8" merge -q --ff-only main     # it only follows, and has done nothing
   topic w9 feat/t9 idle; git -C "$T/worktrees/feat-t9" commit -q --allow-empty -m "a try"; git -C "$T/worktrees/feat-t9" reset -q --hard main
@@ -449,7 +493,7 @@ without_github_git_says_how_far_it_is() {
   has "work    review  merged"
   [[ $(row feat-t1) == *"working      ◉━━━━━━━○───────○  0m" ]] || fail "$out"
   [[ $(row feat-t2) == *"idle         ◉───────○───────○  0m" ]] || fail "$out"
-  [[ $(row feat-t3) == *"your review  ●━━━━━━━◉───────○  0m" ]] || fail "$out"
+  [[ $(row feat-t3) == *"coordinator  ●━━━━━━━◉───────○  0m" ]] || fail "$out"
   [[ $(row feat-t4) == *"your review  ●━━━━━━━●───────○  0m" ]] || fail "$out"
   [[ $(row feat-t5) == *"needs you    ◉───────○───────○  0m" ]] || fail "$out"
   [[ $(row feat-t6) == *"reviewing    ●━━━━━━━◉━━━━━━━○  0m" ]] || fail "$out"
@@ -540,7 +584,7 @@ while_tests_run_the_row_says_so() {
   in_tab w2 2 feat-b-docs working
   labelled w5
   for n in 3 4 5; do github open "feat/$(tr 3-5 c-e <<<"$n")" "$n" x "$(checks SUCCESS)"; done
-  github open feat/f 6 x "$(checks FAILURE)"
+  github open feat/f 6 x "$(checks FAILURE)"; passed feat/c
   below w1:p1 bash tests/run.sh; below w2:p2 bash tests/run.sh          # its worker does
   for n in 3 4 5 6; do below "w$n:p1" bash tests/run.sh; done          # 3: the lead's turn is over, and they go on
   below w7:p1 bash bin/serve tests/run.sh
@@ -551,7 +595,7 @@ while_tests_run_the_row_says_so() {
   [[ $(row feat-d) == *"needs you    ●"* && $(row feat-e) == *"reviewing    ●"* ]] || fail "$out"
   [[ $(row feat-f) == *"fixing CI    ●"* && $(row feat-g) == *"working      ◉"* ]] || fail "$out"
   passes "$pane" report --chat
-  has "- **feat-a**: running tests · no pull request yet"$'\n'; has "- **feat-c**: running tests · #3 CI passed"$'\n'
+  has "- **feat-a**: running tests · no pull request yet"$'\n'; has "- **feat-c**: running tests · #3 CI passed, reviewed"$'\n'
   # Killed: nobody could have said so.
   kill -9 "$(cat "$T/pid-w1:p1")"; wait "$(jq -r 'select(.pane_id == "w1:p1") | .shell' "$FAKE/panes")"
   report 113 40
@@ -575,9 +619,9 @@ after_a_restart_of_herdr_its_new_shells_are_asked_for() {
   out=$(cat "$T/screen"); in_order "working" "running tests"
 }
 
-# labelled <workspace>: its lead's pane has the label of reviewing.sh.
+# labelled <workspace> [<process>]: its lead's pane has the label of review.sh, for a reviewer of that process, or of one that lives.
 labelled() {
-  jq -c --arg id "$1:p1" 'if .pane_id == $id then .tokens = {working: "working", stage: "reviewing"} else . end' "$FAKE/agents" >"$T/agents"
+  jq -c --arg id "$1:p1" --arg pid "${2:-$$}" 'if .pane_id == $id then .tokens = {working: "working", "review_7-1": "\($pid) check 3f2a1c9"} else . end' "$FAKE/agents" >"$T/agents"
   mv "$T/agents" "$FAKE/agents"
 }
 
@@ -587,7 +631,7 @@ a_row_says_more_exactly_what_goes_on() {
   topic w2 feat/b working;  github open feat/b 2 b "$(checks FAILURE)"
   topic w3 feat/c "done";   github open feat/c 3 c "$(checks "")"
   topic w4 feat/d idle;     github open feat/d 4 d "$(checks FAILURE)"
-  topic w5 feat/e "done";   github open feat/e 5 e "$(checks SUCCESS)"
+  topic w5 feat/e "done";   github open feat/e 5 e "$(checks SUCCESS)"; passed feat/e
   topic w6 feat/f "done";   github open feat/f 6 f "$(checks FAILURE)"; in_tab w6 2 feat-f-tests working
   topic w7 feat/g working;  labelled w7
   topic w8 feat/h "done";   github open feat/h 8 h "$(checks SUCCESS)"; labelled w8
@@ -598,7 +642,7 @@ a_row_says_more_exactly_what_goes_on() {
   [[ $(row feat-b) == "▌ ▸ feat-b        fixing CI    ●━●━✗━○─○"* ]] || fail "$out"
   [[ $(row feat-c) == "▌ ▸ feat-c        CI running   ●━●━◉─○─○"* ]] || fail "$out"
   [[ $(row feat-d) == "▌ ✗ feat-d        CI failed    ●━●━✗─○─○"* ]] || fail "$out"
-  [[ $(row feat-e) == "▌ ✓ feat-e        your review  ●━●━●━◉─○"* ]] || fail "$out"
+  [[ $(row feat-e) == "▌ ✓ feat-e        your review  ●━●━●━●─○"* ]] || fail "$out"
   [[ $(row feat-f) == "▌ ▸ feat-f        fixing CI    ●━●━✗━○─○  0m  #6  +1" ]] || fail "a worker is at it" "$out"
   [[ $(row feat-g) == "▌ ▸ feat-g        reviewing    ◉━○─○─○─○"* ]] || fail "$out"
   [[ $(row feat-h) == "▌ ▸ feat-h        reviewing    ●━●━●━◉━○"* ]] || fail "$out"
@@ -608,7 +652,7 @@ a_row_says_more_exactly_what_goes_on() {
   has "1 needs you"
   in_order feat-j feat-e feat-a feat-b feat-c feat-f feat-g feat-h feat-i feat-d
   passes "$pane" report --chat
-  in_order "1 needs you" "- **feat-j**: needs you" "- **feat-e**: your review · #5 CI passed" "- **feat-a**: working · #1 CI running" \
+  in_order "1 needs you" "- **feat-j**: needs you" "- **feat-e**: your review · #5 CI passed, reviewed" "- **feat-a**: working · #1 CI running" \
     "- **feat-b**: fixing CI · #2 CI failed" "- **feat-c**: CI running · #3"$'\n' "- **feat-f**: fixing CI · #6 CI failed · +1 worker" "- **feat-g**: reviewing · no pull request yet" \
     "- **feat-h**: reviewing · #8 CI passed" "- **feat-i**: reviewing · #9 CI failed" "- **feat-d**: CI failed · #4"
 }
@@ -621,7 +665,7 @@ without_a_lead_ci_is_still_told() {
     github open "feat/t$n" "$n" t "$(checks "$end")"
   done
   report 80 22
-  [[ $(row feat-t1) == *" CI running  "* && $(row feat-t2) == *" CI failed  "* && $(row feat-t3) == *" no agent  "* ]] || fail "$out"
+  [[ $(row feat-t1) == *" CI running  "* && $(row feat-t2) == *" CI failed  "* && $(row feat-t3) == *" coordinator  "* ]] || fail "$out"
 }
 
 a_review_has_a_time_of_its_own() {
@@ -631,20 +675,20 @@ a_review_has_a_time_of_its_own() {
   jq 'map_values(. - 600) | ."w1 feat-x working 1" -= 3900' "$file" >"$T/earlier"; cp "$T/earlier" "$file"
   report 113 22
   [[ $(row feat-x) == *"reviewing "*"  10m" ]] || fail "$out"
-  # The label is gone, as it is when its time runs out: the row goes on as before.
-  jq -c 'del(.tokens)' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"
+  # Its process is gone, and the label isn't: the row goes on as before.
+  sleep 0 & local gone=$!; wait "$gone"; labelled w1 "$gone"
   report 113 22
   [[ $(row feat-x) == *"working "*"  1h 15m" ]] || fail "$out"
 }
 
 with_merge_you_every_open_pull_request_is_the_users() {
   topic w1 feat/a idle
-  github open feat/a 1 a "$(checks SUCCESS)"
+  github open feat/a 1 a "$(checks SUCCESS)"; passed feat/a
   report 113 22; has "your review"   # not set: you is the default
   merge_is you
   report 113 22; has "your review"
   merge_is me
-  report 113 22; lacks "your review"; has idle
+  report 113 22; lacks "your review"; has coordinator
 }
 
 a_long_name_is_cut_and_the_rest_stays() {
@@ -1030,6 +1074,8 @@ check the_merged_list_goes_by_merge_time
 check the_last_ten_merged_show_as_far_as_there_is_room
 check reviews_for_the_user_come_after_blocked_and_before_working
 check the_users_own_review_has_a_label
+check a_finished_topic_says_whose_turn_it_is
+check after_a_push_the_old_green_is_not_shown
 check the_bar_has_the_steps_of_the_project
 check ci_that_leaves_no_file_is_known_by_its_checks
 check the_review_fills_for_the_last_commit_only

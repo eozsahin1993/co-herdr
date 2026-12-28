@@ -226,7 +226,7 @@ a_model_or_effort_for_one_topic_wins() {
 the_worker_model_is_not_for_leads() {
   "$root/skills/coh-settings/settings.sh" set "Worker model" "sonnet low" >/dev/null
   passes "$start" fix/x
-  has "model default"; not_called "agent start fix-x --kind claude --pane pNew -- --permission-mode auto --"
+  has "model default"; not_called "agent start fix-x --kind claude --pane pNew -- --permission-mode auto --model"
 }
 
 one_from_before_there_was_a_lead_model_is() {

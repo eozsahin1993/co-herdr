@@ -129,6 +129,17 @@ pull() {
     '{state: $state, branch: $branch, number: $number, headRefOid: $head, base: $base}' >>"$FAKE/pulls"
 }
 
+# passed <branch>...: the last commit of each passed the coordinator's final check, and its pull request has that commit.
+passed() {
+  local branch head
+  for branch in "$@"; do
+    head=$(git rev-parse "$branch"); git config "branch.$branch.coordChecked" "$head"
+    [[ -e $FAKE/pulls ]] || continue
+    jq -c --arg branch "$branch" --arg head "$head" 'if .branch == $branch then .headRefOid = $head else . end' "$FAKE/pulls" >"$T/pulls"
+    mv "$T/pulls" "$FAKE/pulls"
+  done
+}
+
 # worktree <branch>: a linked worktree on a new branch from main. Its path is in $path.
 worktree() {
   path="$T/worktrees/${1//\//-}"

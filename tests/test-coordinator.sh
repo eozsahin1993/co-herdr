@@ -219,7 +219,7 @@ session_settings() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/c
 compaction() { session_settings "$1" | jq -c '{autoCompactWindow, env}'; }
 no_size_in_herdrs_environment() { [[ ! -s $FAKE/compact-env ]] || fail "herdr was called with $(cat "$FAKE/compact-env")"; }
 compacts_at_no_set_size() { not_called autoCompactWindow; not_called COMPACT; }
-compacts_at() { echo "{\"autoCompactWindow\":$1,\"env\":{\"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS\":\"$1\"}}"; }
+compacts_at() { echo "{\"autoCompactWindow\":$1,\"env\":{\"COH_REVIEW_HOOK\":\"1\",\"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS\":\"$1\"}}"; }
 
 it_compacts_at_what_the_project_says() {
   role
