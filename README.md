@@ -44,22 +44,26 @@ manager. Then run `gh auth login`.
 This herdr is the terminal version, and co-herdr is tested with its version 0.9.5. The Herdr desktop app is a different
 program, and co-herdr isn't made for it.
 
-**2. Get co-herdr.**
+**2. Put `~/.local/bin` on your `PATH`,** where `coh` goes, and herdr's own Linux installer puts herdr. Skip this if
+`echo $PATH` shows it already. Else run this, and open a new terminal window:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+```
+
+With bash, use `~/.bashrc` on Linux and `~/.bash_profile` on a Mac.
+
+**3. Get co-herdr.**
 
 ```bash
 git clone https://github.com/eozsahin1993/co-herdr ~/co-herdr
 ~/co-herdr/install.sh
 herdr integration install claude
+coh --version
 ```
 
-The last line adds a small hook to Claude Code. With it, the report can show what a lead asks you.
-
-**3. Check it.** Open a new terminal window, and type `coh --version`. If it says `command not found`, run this, then
-open a new window again (with bash, use `~/.bashrc`):
-
-```bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
-```
+The third line adds a small hook to Claude Code. With it, the report can show what a lead asks you. The last one only
+checks that `coh` is there.
 
 ## Your first task
 
@@ -93,9 +97,9 @@ Click it. Later, with some tasks open, it looks like this:
 
 ![The herdr window, with four numbered parts: the list of sessions at the left, the chat with the coordinator in the middle, and the report above the usage at the right.](docs/pictures/window.png)
 
-1. **Your sessions.** Click one to go there. The dots are herdr's own: red waits for you, yellow is working, green has
-   stopped. The report has other colors, with the word beside them. `general` is a second Claude, for questions that
-   aren't tasks.
+1. **Your sessions.** Click one to go there. The dots are herdr's own: red waits for you, yellow is working, teal has
+   finished and you haven't looked yet, a green ring is idle. The report has other colors, with the word beside them.
+   `general` is a second Claude, for questions that aren't tasks.
 2. **The coordinator.** You type here.
 3. **The report:** every task, and how far it is.
 4. **The usage:** how much of your Claude plan is used.
@@ -116,7 +120,8 @@ them to it.
 > fix-login-timeout is blocked: it waits for your answer.
 
 Click its row in the report. You are now in that lead's pane, with its question. Pick an answer with the arrow keys and
-press Enter, or type your own. Then click `coordinator` at the left to go back.
+press Enter, or type your own. Then click `coordinator` at the left to go back. Or just tell the coordinator your
+answer, as in the recording: it passes it on.
 
 **7. Merge.** The coordinator tells you when a pull request is ready:
 
@@ -143,7 +148,7 @@ For a question or some research, use `general`.
 <img src="docs/pictures/report.png" width="600" alt="The report. A red topic needs you, and shows its question. A yellow one waits for your review and has the number of its pull request. A blue one is working. The merged pull requests are below.">
 
 The five dots are the stages of a task, from left to right: **work → pull request → CI → review → merged**. If your
-project has no CI, the coordinator says so.
+project has no CI, the third dot stays empty.
 
 | Label | What it means | What you do |
 |---|---|---|

@@ -97,12 +97,15 @@ The releases named `panes-…` on GitHub are only that program, not a version of
 
 ## Uninstalling
 
+End the coordinators and leads first, and merge or push what you want to keep. If you used `coh sidebar --write`, take its
+lines out of `~/.config/herdr/config.toml`, from `# co-herdr: names only` to `panel_bg = "reset"`, and run
+`herdr server reload-config`: herdr's bar would go on calling `coh`. Then:
+
 ```bash
 rm ~/.local/bin/coh ~/.claude/skills/coh{,-cleanup,-kickoff,-review,-settings,-watch}
-rm -r ~/.claude/co-herdr ~/co-herdr
+rm -rf ~/.claude/co-herdr ~/co-herdr
 ```
 
-This also deletes your settings of every project, in `~/.claude/co-herdr/projects`. End the coordinators and leads first, and
-merge or push what you want to keep. If you don't use herdr without co-herdr: `herdr integration uninstall claude`, and
-`rm -r ~/.claude/skills/herdr`. A file of yours that the installer moved out of the way is still there, as
-`<name>.before-co-herdr`.
+This also deletes every project's settings, with its "Next up" list, and any work of your own in the clone that isn't
+pushed. If you don't use herdr without co-herdr: `herdr integration uninstall claude`, and `rm -r ~/.claude/skills/herdr`.
+A file of yours that the installer moved out of the way is still there, as `<name>.before-co-herdr`.
