@@ -18,11 +18,12 @@ new_data="${HOME%/}/.config/heel" new_state="${HOME%/}/.local/state/heel"
 [[ ${XDG_CONFIG_HOME:-} != /* ]] || new_data="${XDG_CONFIG_HOME%/}/heel"
 [[ ${XDG_STATE_HOME:-} != /* ]] || new_state="${XDG_STATE_HOME%/}/heel"
 
-# is_own_link <link>: whether install.sh made it, by where it leads. That can be in another home, as by a repo that has all
-# of ~/.claude, from another machine.
+# is_own_link <link>: whether install.sh made it, by where it leads. That can be in the home of another machine, as by a repo
+# that has all of ~/.claude. A repo of the user's can have a folder of that name too, so only right in a home.
 is_own_link() {
   local to; to=$(readlink "$1")
-  [[ $to == "$new_data" || $to == */.config/heel || $to == */.claude/co-herdr || ( $to == */heel && -d $new_data ) ]]
+  [[ $to != "$new_data" && $to != "$old_data" ]] || return 0
+  [[ $to != "${HOME%/}"/* && $to =~ ^((/var)?/home/[^/]+|/Users/[^/]+|/root)/(\.config/heel|\.claude/co-herdr)$ ]]
 }
 data=$new_data
 if [[ -L $old_data ]]; then

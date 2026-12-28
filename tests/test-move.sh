@@ -131,6 +131,13 @@ nothing_takes_the_place_of_a_folder_that_is_not_there_now() {
   before "$HOME/disk/all"; passes "$root/install.sh"; leads_to "$new" "$HOME/disk/all"; equals "$(setting Merge)" me
   mv "$HOME/disk" "$T/unplugged"
   exits 1 "$root/install.sh"; has "and that isn't there"; leads_to "$new" "$HOME/disk/all"; no_file "$HOME/disk"
+  # In a repo that looks like a home, too.
+  local there
+  for there in "$HOME/dotfiles/.claude/co-herdr" "$T/disk/dotfiles/.claude/co-herdr" "$T/disk/me/.config/heel"; do
+    another_home; ln -s "$there" "$old"
+    exits 1 "$root/install.sh"; has "and that isn't there"; leads_to "$old" "$there"; no_file "$new"
+    equals "$("$root/bin/installed.sh")" "$old"
+  done
 }
 a_new_place_that_leads_to_the_old_one_stays() {
   places; before "$old"; mkdir "$HOME/.config"; ln -s "$old" "$new"
@@ -205,6 +212,23 @@ what_no_longer_counted_does_not_count_again() {
   # A link of the user's to something else.
   another_home; before "$old"; mkdir "$HOME/else"; ln -s "$HOME/else" "$older"
   passes "$root/install.sh"; in_place; kept_all; leads_to "$older" "$HOME/else"; again
+}
+# Whoever waits for the lock looks again after it: what it saw before is done by then.
+also_with_several_at_once() {
+  local round i pids
+  for round in 1 2 3; do
+    another_home; own_repos; installed "$old"; their_scripts; before "$older"
+    pids=()
+    for i in 1 2 3; do "$root/bin/move.sh" >"$T/at-once-$i" 2>&1 & pids+=($!); done
+    for i in "${pids[@]}"; do wait "$i" || fail "one failed: $(cat "$T"/at-once-*)"; done
+    in_place; links_arrived; no_file "$older.before-co-herdr.2"
+  done
+}
+# From before the new name, on a new machine: no install was ever there.
+a_script_that_still_says_herdr_coord_arrives() {
+  places; own_repos; passes "$root/install.sh"
+  mkdir "$older"; ln -s "$HOME/setup/my/co-herdr.md" "$older/settings.md"; ln -s "$HOME/dots/co-herdr/projects" "$older/projects"
+  passes "$root/install.sh"; in_place; links_arrived; leads_to "$older" "$new"; again
 }
 a_working_link_wins_over_a_dead_one() {
   places; own_repos; installed "$old"; their_scripts; passes "$root/install.sh"
@@ -348,6 +372,8 @@ checks a_plain_install_moves \
   a_script_with_a_relative_link_can_run_again \
   a_link_from_another_home_is_ours \
   what_no_longer_counted_does_not_count_again \
+  also_with_several_at_once \
+  a_script_that_still_says_herdr_coord_arrives \
   a_working_link_wins_over_a_dead_one \
   files_of_finder_keep_no_link_from_its_place \
   a_stopped_copy_never_leads_into_a_repo \

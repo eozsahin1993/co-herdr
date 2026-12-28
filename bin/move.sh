@@ -218,6 +218,7 @@ renames() {
 # Leaves a link to <link>. Fails if it can't be renamed.
 keep() {
   local n=1
+  is_folder "$1" || return 1
   kept="$1.before-co-herdr"
   while there "$kept"; do n=$((n + 1)); kept="$1.before-co-herdr.$n"; done
   if [[ -n $copied ]]; then printf 'kept: %s\n' "$kept" >>"$copied" || return 1; fi
@@ -227,6 +228,8 @@ keep() {
 # script of the user's makes, and then the folder itself, if it's empty.
 tidy() {
   local item
+  # A folder compared with itself would lose all its links.
+  if ! is_folder "$1" || [[ $1 -ef $2 ]]; then return 0; fi
   # Whoever wants the lock finds the new one by now.
   remove "$1/settings.lock"
   if is_folder "$1/state"; then remove "$1/state/settings.lock"; fi
@@ -242,7 +245,7 @@ late() {
   local kept item role over=false in_use=true differ=() copied="$1.copied"
   [[ -f $copied ]] || return 0
   kept=$(sed -n 's/^kept: //p' "$copied" | tail -n 1)
-  if [[ -n $kept && -d $kept ]]; then
+  if [[ -n $kept && ! $kept -ef $1 ]] && is_folder "$kept"; then
     role="$kept/coordinator.md"
     add "$kept" "$1"
     tidy "$kept" "$1"
@@ -257,6 +260,7 @@ late() {
 # set_aside <folder>: one that hasn't counted for long, beside the one in use. Nothing of it may count now.
 set_aside() {
   local kept copied=""
+  is_folder "$1" || return 0
   keep "$1" "$new_data" || stay "$1 couldn't be renamed"
   tidy "$kept" "$new_data"
   if there "$kept"; then echo "note     $1 wasn't in use any more, so nothing of it counts. It's $kept now"; fi
@@ -348,39 +352,46 @@ put_back() {
   remove_empty "$out" || true
 }
 
-# A link of the user's to a folder that isn't there now, such as on a disk that isn't connected: nothing takes its place.
-for place in "$old_data" "$new_data"; do
-  if [[ -L $place && ! -e $place ]] && { [[ $place == "$new_data" ]] || ! is_own_link "$place"; }; then
-    said=true
-    echo "missing  $place is a link to $(readlink "$place"), and that isn't there. Bring it back, or remove the link to start without it, and run install.sh again" >&2
-    exit 1
-  fi
-done
-
-# What there is to do: a real folder at an old place, or a link there that isn't ours. But not one that has the new
-# place as a link of the user's to it.
-from="" todo=() stale=""
-if is_folder "$old_data" && [[ ! $old_data -ef $new_data ]]; then todo+=("$old_data"); from=$old_data; fi
-if [[ -L $old_data && -d $old_data && ! $old_data -ef $new_data ]]; then
-  # Moved before, with another XDG_CONFIG_HOME: it stays there. Any other link is the user's own folder.
-  if [[ $(readlink "$old_data") == /?*/"${new_data##*/}" && -L $old_data/coordinator.md && -L $old_data/state ]]; then new_data=$(readlink "$old_data") out="$new_data/projects.before-co-herdr"
-  elif ! there "$new_data"; then todo+=("$old_data")
-  else
-    echo "note     $old_data is a link to $(readlink "$old_data"), and that is what counts, not $new_data: remove one of the two" >&2
-    exit 0
-  fi
-fi
+# in_use_at <folder>: whether an install is there, by the role's link.
 in_use_at() { [[ -L $1/coordinator.md ]]; }
-if [[ -d $older_data && ! $older_data -ef $new_data && ! $older_data -ef $old_data ]]; then
-  # Beside one that is in use, it's from long ago, and what it says may be out of date. Unless this is the rest of a run that
-  # was stopped.
-  if { in_use_at "$old_data" || in_use_at "$new_data"; } && [[ ! -e $new_data.copied || -d $old_data ]]; then
-    if is_folder "$older_data"; then stale=$older_data; fi
-  elif is_folder "$older_data" || { ! there "$old_data" && ! there "$new_data"; }; then
-    todo+=("$older_data")
-    if [[ -z $from ]] && is_folder "$older_data"; then from=$older_data; fi
+# look: what there is to do, in $todo, $from and $stale. Again once this has the lock, as another run may have done it meanwhile.
+look() {
+  local place
+  # A link of the user's to a folder that isn't there now, such as on a disk that isn't connected: nothing takes its place.
+  for place in "$old_data" "$new_data"; do
+    if [[ -L $place && ! -e $place ]] && { [[ $place == "$new_data" ]] || ! is_own_link "$place"; }; then
+      said=true
+      echo "missing  $place is a link to $(readlink "$place"), and that isn't there. Bring it back, or remove the link to start without it, and run install.sh again" >&2
+      exit 1
+    fi
+  done
+
+  # What there is to do: a real folder at an old place, or a link there that isn't ours. But not one that has the new
+  # place as a link of the user's to it.
+  from="" todo=() stale=""
+  if is_folder "$old_data" && [[ ! $old_data -ef $new_data ]]; then todo+=("$old_data"); from=$old_data; fi
+  if [[ -L $old_data && -d $old_data && ! $old_data -ef $new_data ]]; then
+    # Moved before, with another XDG_CONFIG_HOME: it stays there. Any other link is the user's own folder.
+    if [[ $(readlink "$old_data") == /?*/"${new_data##*/}" && -L $old_data/coordinator.md && -L $old_data/state ]]; then new_data=$(readlink "$old_data") out="$new_data/projects.before-co-herdr"
+    elif ! there "$new_data"; then todo+=("$old_data")
+    else
+      echo "note     $old_data is a link to $(readlink "$old_data"), and that is what counts, not $new_data: remove one of the two" >&2
+      exit 0
+    fi
   fi
-fi
+  if [[ -d $older_data && ! $older_data -ef $new_data && ! $older_data -ef $old_data ]]; then
+    # An install of its own beside one that is in use is from long ago, and what it says may be out of date. Not one that a
+    # script of the user's has just made, nor the rest of a run that was stopped.
+    if is_folder "$older_data" && in_use_at "$older_data" && { in_use_at "$old_data" || in_use_at "$new_data"; } \
+      && [[ ! -e $new_data.copied || -d $old_data ]]; then
+      stale=$older_data
+    elif is_folder "$older_data" || { ! there "$old_data" && ! there "$new_data"; }; then
+      todo+=("$older_data")
+      if [[ -z $from ]] && is_folder "$older_data"; then from=$older_data; fi
+    fi
+  fi
+}
+look
 # splits: whether its state/ is still to be moved. Not into the folder itself, by an XDG_STATE_HOME of ~/.config.
 splits() {
   is_folder "$new_data" && [[ $new_state/ != "$new_data"/* ]] && ! [[ -L $new_data/state && -d $new_data/state ]]
@@ -401,6 +412,7 @@ keep_in "$new_data" && keep_in "$new_state" || exit 1
 mkdir -p "$HOME/.claude"
 take "$lock" 60 || stay "another install has been moving them for a minute"
 locked=true
+look
 # Nobody writes settings meanwhile, an older version neither: they all take this lock.
 for place in "$old_data/state" "$older_data/state" "$new_data/state"; do [[ ! -d $place ]] || hold "$place"; done
 places+=("$new_state")
