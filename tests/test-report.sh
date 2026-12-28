@@ -303,8 +303,8 @@ a_row_says_more_exactly_what_goes_on() {
   report 80 30
   [[ $(row feat-a) == "▌ ▸ feat-a        working      "* ]] || fail "$out"
   [[ $(row feat-b) == "▌ ▸ feat-b        fixing CI    ●━●━✗━○─○"* ]] || fail "$out"
-  [[ $(row feat-c) == "▌ ✓ feat-c        CI running   ●━●━◉─○─○"* ]] || fail "$out"
-  [[ $(row feat-d) == "▌ · feat-d        CI failed    ●━●━✗─○─○"* ]] || fail "$out"
+  [[ $(row feat-c) == "▌ ▸ feat-c        CI running   ●━●━◉─○─○"* ]] || fail "$out"
+  [[ $(row feat-d) == "▌ ✗ feat-d        CI failed    ●━●━✗─○─○"* ]] || fail "$out"
   [[ $(row feat-e) == "▌ ✓ feat-e        your review  ●━●━●━◉─○"* ]] || fail "$out"
   [[ $(row feat-f) == "▌ ▸ feat-f        fixing CI    ●━●━✗━○─○  0m  #6  +1" ]] || fail "a worker is at it" "$out"
   [[ $(row feat-g) == "▌ ▸ feat-g        reviewing    ◉━○─○─○─○"* ]] || fail "$out"

@@ -863,7 +863,13 @@ fn goes(topic: &Topic, far: &Far) -> Option<Target> {
 fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette, beat: Option<Beat>) -> Line {
     let (color, word) = topic.look(far, p);
     let busy = topic.busy(far);
-    let mut mark = mark(if busy { Some("working") } else { topic.status() });
+    // No tick beside CI that runs or failed, though its lead is done.
+    let mut mark = match far.ci() {
+        _ if busy => mark(Some("working")),
+        Now if !topic.blocked() => mark(Some("working")),
+        Bad if !topic.blocked() => Bad.dot(),
+        _ => mark(topic.status()),
+    };
     // Only what works moves. What needs the user stands out by its red alone.
     if let Some(beat) = beat.filter(|_| busy) {
         mark = SPIN[(beat.step % 10) as usize];
