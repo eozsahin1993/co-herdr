@@ -44,10 +44,12 @@ those.
 - While you two are talking, keep the pull request from being merged and this
   worktree from being removed: `~/.claude/skills/coh-watch/topic.sh <type>/<slug> hold`.
   Once it's settled, run that with `release` and end your turn with your report.
-- If they ask to review this topic themselves, run `topic.sh <type>/<slug> review '<their words>'`, and when
-  they say it can be merged, `topic.sh <type>/<slug> merge '<their words>'`. Say either in your report: the
-  coordinator merges, not you. Only their own words count: that they may like to see something
-  goes in your report, and isn't a review.
+  If `topic.sh <type>/<slug>` alone shows a hold with a reason of its own, leave that on.
+- If they ask to review this topic themselves, or to see it before it goes in, run that script with
+  `review '<their words>'`, and when they say it can be merged, with `merge '<their words>'`. Say either in
+  your report: the coordinator merges, not you.
+- Don't ask them to approve a design or a text that neither they nor your brief wants to see first. Put
+  it in your report, and go on. Your own guess that they may like to see it is no review.
 
 ## When it works
 

@@ -50,13 +50,15 @@ When two things you said pull apart, the first of these counts:
 
 - **A rule about one kind of case is an exception.** With `Merge: me` and "ask me before anything with payments is merged",
   the coordinator asks before those, and merges the rest.
+- **A broad rule changes no setting.** With `Merge: you`, "don't wait for my approval" lets it work on, but not merge.
 - **Showing you something isn't asking for your approval.** With `Merge: me`, it shows you a design or a text if you or a
-  rule want that, and goes on. It only waits if you say that you want to review a topic yourself. What you said is kept
-  with the topic's branch, in your words.
-- **With `Merge: you`, it merges nothing until you say so**, and keeps those words too.
+  rule want that, and goes on. It waits if you want to see it *before* something, such as "before it goes in", or
+  if you say that you want to review a topic yourself. What you said is kept with the topic's branch, in your words.
+- **With `Merge: you`, it merges nothing until you say so**, and keeps those words too. "Looks good" isn't that, "merge it" is.
 
-A setting you change counts from the next decision, also in a long chat: the coordinator sees the ones in force each time
-a lead finishes, and before each merge.
+How much is reviewed, who merges and what kind of pull requests you want count from the next decision, also in a long
+chat: the coordinator sees the ones in force each time a lead finishes, and before each merge. Before a merge it reads
+your rules again too.
 
 ## Where it all is
 

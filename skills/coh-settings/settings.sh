@@ -4,7 +4,7 @@
 #   settings.sh show                 all of it: each setting in force, the user's rules, "Next up", and what to ask
 #   settings.sh show --chat          only the settings and the rules, in plain words, for the user to read in the chat
 #   settings.sh show --terminal      the same as an aligned table: what `coh settings` prints
-#   settings.sh line                 what decides about reviews and merges, in one line: other scripts print it where that is decided
+#   settings.sh line [--rules]       what decides about reviews and merges, in one line, with the rules below it: other scripts print that
 #   settings.sh get <Key>            a setting's value in force
 #   settings.sh set <Key> <value>    set it for this project alone
 #   settings.sh remove <Key>         take this project's own one out: the shared one counts again
@@ -444,12 +444,13 @@ drop_line() {
   : >"$work/dropped"
   [[ -e $1 ]] || return 0
   KEY=$2 DROPPED="$work/dropped" rewrite "$1" '
-    { line[NR] = $0; is_it[NR] = (!next_up && (index($0, "- " ENVIRON["KEY"] ":") == 1 || $0 == "- " ENVIRON["KEY"])) }
+    { line[NR] = $0; is_it[NR] = (!next_up && index($0, "- " ENVIRON["KEY"] ":") == 1) }
+    !next_up && $0 == "- " ENVIRON["KEY"] { whole[NR] = 1; as_whole = 1 }  # then only that, not one that begins with it
     !next_up && key($0) == "Worker model" { leave = (ENVIRON["KEY"] == "Lead model") }
     END {
       printf "" > ENVIRON["DROPPED"]
       for (i = 1; i <= NR; i++) {
-        if (!is_it[i]) { print line[i]; continue }
+        if (!(as_whole ? whole[i] : is_it[i])) { print line[i]; continue }
         if (leave && !left++) print "- Lead model:"
         for (j = last_below(line, i, NR); i <= j; i++) print line[i] > ENVIRON["DROPPED"]
         i = j
@@ -710,19 +711,21 @@ show() {
   for k in "${files[@]}"; do [[ ! -e $k ]] || echo "- $k"; done
 }
 
-# in_short: what decides about reviews and merges, in one line, for a coordinator at the moment it decides. Short, as
-# it reads this each time.
+# in_short [--rules]: what decides about reviews and merges, in one line, for a coordinator at the moment it decides.
+# Short, as it reads this each time. The rules can have an exception, so before a merge it gets all of them too.
 in_short() {
   local value from line rules
   read_untidied
   in_force Review; line="Review $value"
+  [[ $value != none ]] || line+=" (no agent reviews)"
   in_force Merge
   if [[ $value == me ]]; then line+=" · Merge me: the coordinator merges, without waiting for the user"
   else line+=" · Merge you: the user merges, or says that it can be"; fi
   in_force PRs; line+=" · PRs $value"
-  rules=$({ rules_in "$shared"; rules_in "$notes"; } | awk '/^- / { n++ } END { print n + 0 }')
-  [[ $rules == 0 ]] || line+=" · and $rules of the user's rules: settings.sh show"
-  echo "in force now: $line"
+  rules=$({ more_in "$own"; more_in "$shared"; rules_in "$notes"; rules_in "$shared"; } | as_items)
+  if [[ -z $rules ]]; then echo "in force now: $line"
+  elif [[ ${1:-} == --rules ]]; then printf '%s\n' "in force now: $line" "and the user's rules, where one can make an exception:" "$rules"
+  else echo "in force now: $line · and $(wc -l <<<"$rules" | tr -d ' ') of the user's rules: settings.sh show"; fi
 }
 
 # in_words <Key> <value>: what that value means, for the user, with the value first where it's one to say.
@@ -996,7 +999,7 @@ case ${1:-} in
     if [[ $# -ne 3 ]] || ! is_setting "$2"; then usage; fi
     check_value "$2" "$(one_line "$3")"
     [[ -z $note ]] || echo "$note" ;;
-  line) [[ $# -eq 1 ]] || usage; in_short ;;
+  line) [[ $# -eq 1 || ( $# -eq 2 && $2 == --rules ) ]] || usage; in_short "${2:-}" ;;
   show)
     [[ $# -le 2 ]] || usage
     case ${2:-} in
@@ -1049,7 +1052,7 @@ case ${1:-} in
     [[ $# -eq 2 && -n $2 ]] || usage
     line=$(one_line "$2")
     if ! $sure && is_idea "$line"; then
-      die "that reads like an idea or an open question, and a rule is only what holds from now on. So nothing was added. For the list: settings.sh next add '...'. If it is a rule: settings.sh add --rule '...'"
+      die "that reads like an idea or an open question, and a rule is only what holds from now on. So nothing was added. For the list: settings.sh next add '...'. If it is a rule: settings.sh $(! $is_shared || echo "--shared ")add --rule '...'"
     fi
     # A setting, said as a rule.
     name=${line%%:*} said=${line#*:}
@@ -1070,7 +1073,9 @@ case ${1:-} in
     if $is_shared; then echo "added for all projects: - $line"; else echo "added for $project: - $line"; fi ;;
   remove)
     [[ $# -eq 2 ]] || usage
-    if $is_shared; then to=$shared
+    if $is_shared; then
+      to=$shared name=${2%%:*}
+      if [[ $2 == *:* ]] && is_setting "$name"; then die "that is a setting: settings.sh --shared remove '$name'"; fi
     elif is_setting "$2"; then to=$own
     else tidy; to=$notes; fi
     if of_role "$2"; then carry "" "$to"; fi

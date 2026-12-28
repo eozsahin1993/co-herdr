@@ -1162,13 +1162,20 @@ one_line_says_what_decides() {
   "$settings" --shared add 'English only' >/dev/null; "$settings" add 'Setup: npm ci' >/dev/null; "$settings" next add 'Dark mode?' >/dev/null
   passes "$settings" line
   equals "$out" "in force now: Review thorough · Merge me: the coordinator merges, without waiting for the user · PRs stacked · and 2 of the user's rules: settings.sh show"
+  passes "$settings" line --rules; has $'PRs stacked\nand the user'"'"'s rules'; has $'\n- Setup: npm ci\n- English only'; lacks "Dark mode"
+}
+
+# An exception, indented below its setting.
+the_line_has_what_is_written_below_a_setting() {
+  mkdir -p "$HOME/.claude/co-herdr/projects"; printf -- '# app\n\n- Merge: me\n  but ask before payments\n' >"$HOME/.claude/co-herdr/projects/app.md"
+  passes "$settings" line; has "and 1 of the user's rules"; passes "$settings" line --rules; has "- Merge: me but ask before payments"
 }
 
 ideas_and_questions_are_no_rules() {
   local idea
   for idea in 'Dark mode?' 'Should we squash?' '"What about Windows?"' 'Maybe a dark theme' 'Idea: a plugin' 'Open question: which license' 'TODO: icons' 'After merge: pull' 'someday a phone app'; do
     exits 1 "$settings" add "$idea"; has "settings.sh next add"
-    exits 1 "$settings" --shared add "$idea"
+    exits 1 "$settings" --shared add "$idea"; has "settings.sh --shared add --rule"
   done
   passes "$settings" show; lacks "Rules for"
 }
@@ -1193,6 +1200,19 @@ a_whole_rule_can_be_taken_out() {
   equals "$(grep -c 'English$' <<<"$out")" 0
   passes "$settings" --shared remove 'No emoji'; passes "$settings" show; lacks "No emoji"
   exits 1 "$settings" remove 'No such rule'; has "no rule there is: No such rule"
+}
+
+a_rule_that_another_begins_with_goes_alone() {
+  "$settings" add 'Before merging' >/dev/null; "$settings" add 'Before merging: run the slow tests' >/dev/null
+  passes "$settings" remove 'Before merging'; passes "$settings" show; has "- Before merging: run the slow tests"; lacks $'- Before merging\n'
+  passes "$settings" remove 'Before merging'; passes "$settings" show; lacks "Before merging"
+}
+
+# It would say no more than "removed", and what is in force then is another value.
+a_setting_isnt_taken_out_as_a_rule() {
+  "$settings" --shared set Review thorough >/dev/null
+  exits 1 "$settings" --shared remove 'Review: thorough'; has "is a setting: settings.sh --shared remove 'Review'"
+  equals "$("$settings" get Review)" thorough
 }
 
 check settings_outside_the_tests_are_refused
@@ -1263,8 +1283,11 @@ check settings_and_next_up_stay_apart
 check next_up_may_have_the_users_own_part_below
 check wrong_calls_print_the_usage
 check one_line_says_what_decides
+check the_line_has_what_is_written_below_a_setting
 check ideas_and_questions_are_no_rules
 check rules_that_only_sound_a_bit_like_ideas_go_in
 check a_rule_that_reads_like_a_question_goes_in_when_asked
 check a_whole_rule_can_be_taken_out
+check a_rule_that_another_begins_with_goes_alone
+check a_setting_isnt_taken_out_as_a_rule
 finish

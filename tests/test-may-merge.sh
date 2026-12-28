@@ -48,7 +48,22 @@ where_the_user_merges_it_needs_their_word() {
   ready; "$root/skills/coh-settings/settings.sh" set Merge you >/dev/null
   refused "the project's Merge setting is you, and nobody wrote down"
   "$topic" feat/x merge "yes, merge it" >/dev/null
-  passes "$may_merge" feat/x "$head"; has 'if   this is about the pull request as it is now: the user said "yes, merge it"'; has "yes  pull request #7"
+  passes "$may_merge" feat/x "$head"; has 'if   they said to merge this one, not only that they like it: "yes, merge it"'; has "yes  pull request #7"
+}
+
+their_word_is_older_than_what_came_after_it() {
+  ready; local then=$head who
+  "$topic" feat/x review "I'll read it" >/dev/null; "$topic" feat/x merge "merge it" >/dev/null
+  commit "$path"; head=$(git rev-parse feat/x); rm "$FAKE/pulls"; pull open feat/x 7 "$head"
+  for who in me you; do
+    "$root/skills/coh-settings/settings.sh" set Merge "$who" >/dev/null
+    passes "$may_merge" feat/x "$head"; has "they said \"merge it\" at ${then:0:7}, and now it's at ${head:0:7}"
+  done
+}
+
+it_prints_the_rules_as_one_can_be_an_exception() {
+  ready; "$root/skills/coh-settings/settings.sh" --shared add 'Ask me before payments are merged' >/dev/null
+  passes "$may_merge" feat/x "$head"; has "- Ask me before payments are merged"; has "yes  pull request #7"
 }
 
 no_when_commits_came_after_the_check() {
@@ -88,6 +103,8 @@ check it_begins_with_the_settings_in_force
 check no_while_the_user_reviews_it_with_their_words
 check no_for_a_review_without_words_and_how_to_take_it_off
 check where_the_user_merges_it_needs_their_word
+check their_word_is_older_than_what_came_after_it
+check it_prints_the_rules_as_one_can_be_an_exception
 check no_while_on_hold
 check no_when_commits_came_after_the_check
 check no_without_an_open_pull_request

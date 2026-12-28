@@ -35,13 +35,13 @@ their_word_to_merge_ends_the_review() {
   merge_is me; worktree feat/x; "$topic" feat/x review "let me look first" >/dev/null
   exits 1 "$topic" feat/x merge; has "give the words"; kept coordReview you
   passes "$topic" feat/x merge "fine, merge it"
-  kept coordReview ""; kept coordReviewWords ""; kept coordMergeWords "fine, merge it"
+  kept coordReview ""; kept coordReviewWords ""; kept coordMergeWords "fine, merge it"; kept coordMergeAt "$(git rev-parse feat/x)"
   passes "$topic" feat/x; equals "$out" "the user says it can be merged: fine, merge it"
 }
 
 a_new_review_takes_back_the_word_to_merge() {
   worktree feat/x; "$topic" feat/x merge "merge it" >/dev/null
-  passes "$topic" feat/x review "wait, let me read it again"; kept coordMergeWords ""; kept coordReview you
+  passes "$topic" feat/x review "wait, let me read it again"; kept coordMergeWords ""; kept coordMergeAt ""; kept coordReview you
 }
 
 only_a_review_nobody_asked_for_can_be_taken_off() {
@@ -55,8 +55,9 @@ a_hold_goes_on_and_off() {
   worktree feat/x
   passes "$topic" feat/x hold; kept coordHold true; passes "$topic" feat/x; equals "$out" "on hold: the user talks with its lead"
   passes "$topic" feat/x hold "until the demo on Friday"; passes "$topic" feat/x; equals "$out" "on hold: until the demo on Friday"
-  passes "$topic" feat/x hold; kept coordHoldWhy ""
-  passes "$topic" feat/x release; kept coordHold ""; passes "$topic" feat/x release
+  # A lead that holds it for a talk, and doesn't know of the other one.
+  passes "$topic" feat/x hold; kept coordHoldWhy "until the demo on Friday"; has "is on hold: until the demo on Friday"
+  passes "$topic" feat/x release; has "It was: until the demo on Friday"; kept coordHold ""; kept coordHoldWhy ""; passes "$topic" feat/x release
   passes "$topic" feat/x; has "nothing: the project's Merge setting decides"
 }
 
@@ -68,6 +69,12 @@ a_branch_that_isnt_there_is_refused() {
 
 # shellcheck disable=SC2016  # as written
 words_stay_on_one_line() { worktree feat/x; "$topic" feat/x merge $'yes\nmerge "it" $HOME' >/dev/null; kept coordMergeWords 'yes merge "it" $HOME'; }
+
+long_words_are_cut_between_characters() {
+  worktree feat/x; local words
+  words=$(printf 'é%.0s' $(seq 400)); "$topic" feat/x merge "$words" >/dev/null
+  git config --get branch.feat/x.coordMergeWords | iconv -f UTF-8 -t UTF-8 >/dev/null || fail "cut within a character"
+}
 
 it_goes_with_the_branch() {
   git branch feat/x; "$topic" feat/x hold "for now" >/dev/null; "$topic" feat/x review "mine" >/dev/null
@@ -90,6 +97,7 @@ check only_a_review_nobody_asked_for_can_be_taken_off
 check a_hold_goes_on_and_off
 check a_branch_that_isnt_there_is_refused
 check words_stay_on_one_line
+check long_words_are_cut_between_characters
 check it_goes_with_the_branch
 check it_works_from_the_topics_own_worktree
 check wrong_calls_print_the_usage

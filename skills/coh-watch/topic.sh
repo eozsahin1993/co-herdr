@@ -6,18 +6,21 @@
 #   topic.sh <branch> review '<words>'    the user wants to review it: the words they asked for that in
 #   topic.sh <branch> merge '<words>'     they say it can be merged: the words they said it in. Ends their review
 #   topic.sh <branch> unreview            it's marked for their review, but they never asked for that
-#   topic.sh <branch> hold ['<why>']      they are talking with its lead, or it's to be kept: no merge, no cleanup
+#   topic.sh <branch> hold ['<why>']      they are talking with its lead, or it's to be kept: no merge, no cleanup. Keeps an earlier why
 #   topic.sh <branch> release             that is over
 #
 # may-merge.sh, quiet.sh, the report and the cleanup read it. It's in git's config, as
-# branch.<branch>.coordReview (you), coordReviewWords, coordMergeWords, coordHold (true) and
-# coordHoldWhy, and goes when the branch is deleted.
+# branch.<branch>.coordReview (you), coordReviewWords, coordMergeWords, coordMergeAt (the commit
+# it was at then), coordHold (true) and coordHoldWhy, and goes when the branch is deleted.
 set -euo pipefail
 
 usage() { sed -n '5,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 die() { echo "topic.sh: $*" >&2; exit 1; }
 [[ $# -ge 1 && $# -le 3 && -n $1 && $1 != -* ]] || usage
-branch=$1 what=${2:-} words=$(printf '%s' "${3:-}" | tr '\r\n\t' '   ' | cut -c1-300)
+branch=$1 what=${2:-} words=${3:-}
+words=${words//[$'\r\n\t']/ }
+# Cut in bytes, as awk and cut differ in what they count, but never within a character.
+words=$(LC_ALL=C awk 'length($0) <= 600 { print; exit } { cut = 600; while (substr($0, cut + 1, 1) ~ /[\200-\277]/) cut--; print substr($0, 1, cut) "..." }' <<<"$words")
 settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-settings/settings.sh"
 git show-ref --verify --quiet "refs/heads/$branch" || die "there is no branch $branch here"
 
@@ -41,13 +44,14 @@ case $what in
       [[ $merge != me ]] || die "Merge is me in this project: the coordinator merges, and doesn't wait for the user. Only they can take a topic out of that. If they did, give the words they asked to review it in: topic.sh $branch review '<their words>'. A rule to show them something, or a text they may like to see, isn't that: show it, and go on"
       words=""
     fi
-    drop coordMergeWords coordReviewWords
+    drop coordMergeWords coordMergeAt coordReviewWords
     [[ -z $words ]] || put coordReviewWords "$words"
     put coordReview you
     echo "$branch waits for the user's review${words:+: $words}" ;;
   merge)
     has_words || die "give the words the user said it can be merged in: topic.sh $branch merge '<their words>'"
     put coordMergeWords "$words"
+    put coordMergeAt "$(git rev-parse "refs/heads/$branch")"
     drop coordReview coordReviewWords
     echo "$branch can be merged, says the user: $words" ;;
   unreview)
@@ -56,13 +60,15 @@ case $what in
     drop coordReview
     echo "$branch isn't marked for the user's review" ;;
   hold)
-    drop coordHoldWhy
-    ! has_words || put coordHoldWhy "$words"
+    # One that is there for another reason isn't only about a talk: that stays.
+    if has_words; then put coordHoldWhy "$words"; elif [[ $(get coordHold) != true ]]; then drop coordHoldWhy; fi
     put coordHold true
-    echo "$branch is on hold" ;;
+    why=$(get coordHoldWhy)
+    echo "$branch is on hold${why:+: $why}" ;;
   release)
     [[ $# -eq 2 ]] || usage
+    why=$(get coordHoldWhy)
     drop coordHold coordHoldWhy
-    echo "$branch isn't on hold" ;;
+    echo "$branch isn't on hold any more${why:+. It was: $why}" ;;
   *) usage ;;
 esac

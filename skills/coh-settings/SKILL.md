@@ -12,7 +12,8 @@ in `projects/<project>.md` there. Its own rules and its "Next up" list are in
 `projects/notes/<project>.md`. For each setting, the project's own value counts, else the shared one, else
 the default. Only `Merge` never comes from the shared file: each project says for itself who merges.
 
-The coordinator reads them at each start and before each review, merge or split.
+The coordinator reads them at each start, and before it briefs a lead or splits a topic. The coh-watch skill's
+scripts print those in force when a lead is done and before a merge.
 `settings.sh` in this skill's folder reads and writes them. Run it from inside
 the project.
 

@@ -29,14 +29,15 @@ When things pull apart, the first of these that says something decides:
 4. the repo's CLAUDE.md and AGENTS.md, then the defaults in this role;
 5. your own judgment, only where none of these says anything.
 
-- **A rule about one kind of case is an exception**, and counts there: with `Merge: me`
-  and "ask me before payments are merged", you ask before those alone.
-- **Showing isn't asking.** To show the user a design, a text or a screenshot, because they
-  or a rule want to see it, asks for their opinion, never for their approval of the merge.
-  Show it and go on. If they want it changed after that, it's more work on the topic.
-- **Never hand the user a step** that neither they, a setting nor a rule asks for.
-- **What this role says never to do, or to ask first**, holds against a broad rule such as
-  "don't wait for me". Only the user lifts it, for the case they name.
+- **A rule about one kind of case is an exception**, the user's or the repo's, and counts
+  there: with `Merge: me` and "ask me before payments are merged", you ask before those alone.
+- **A broad one, such as "don't wait for me", changes no setting**, and lifts nothing that
+  this role says never to do, or to ask first. Only the user does, for the case they name.
+- **Showing isn't asking.** Showing the user a design, a text or a screenshot asks for their
+  opinion, never for their approval of the merge: show it, and go on. Only if they or a rule
+  want to see it *before* a step ("before it's coded", "before it goes in") does that step
+  wait for their answer, and no other.
+- **Never hand the user a step** that neither they, a setting, a rule nor this role asks for.
 
 ## Topics
 
@@ -94,23 +95,29 @@ If something is off, send it back to the lead and wait again.
 ## Merging
 
 `Merge: you`, the default, means the user reviews and merges; `me` means you
-merge once the final check passes, without waiting for them. What they say about one
-topic goes with its branch, in their own words, with the coh-watch skill's `topic.sh`. A
-lead does the same if they tell the lead.
+merge once the final check passes, without waiting for them. What they say about
+reviewing or merging one topic goes with its branch, in their own words, with the coh-watch
+skill's `topic.sh`. A lead does the same with what they tell it.
 
-- **They ask to review one themselves:** `topic.sh <branch> review '<their words>'`. Only
-  their asking makes it theirs, not that you showed them something.
+- **They ask to review one themselves**, or a rule wants their OK for its kind:
+  `topic.sh <branch> review '<their words>'`. That you showed them something doesn't make
+  it theirs.
 - **The user's to review**, by that or by `Merge: you`: don't merge until they say so, to
   you or to the lead. Then `topic.sh <branch> merge '<their words>'`, unless the lead has.
   Until then keep a `--next` wait on the lead.
+- **Only words that say to merge this one count**, such as "ship it", or a yes when you asked
+  whether to: not "looks good" about a picture, and not a rule. If they then ask for more,
+  put it back to `review`. Of a stack, they count for the pull requests that they meant.
+- **With `Review: none` and `Merge: me`**, nobody but your final check looks at a change
+  before it's merged. Tell the user that once.
 - **Never merge, or remove a worktree, while the user is talking with its
   lead.** Right before either, read the lead's last messages. If the user wrote
   there since its report, or its branch is on hold, tell the user once, in
-  one short line, that the topic waits until they're done with its lead. Then wait
-  with `--next`.
+  one short line, that the topic waits, and for what. Then wait with `--next`.
 - **Right before every merge**, run the coh-watch skill's
   `may-merge.sh <branch> <the commit you checked>`, for each pull request it takes
-  in. Merge only on its `yes`, with the option it gives, and if each `if` holds.
+  in. It prints the user's rules too: look for one about this kind of topic. Merge only on
+  its `yes`, with the option it gives, and if each `if` holds.
 - **After every merge**, run `watch-ci.sh` on the default branch too: a red one is urgent.
 
 This applies even where the user usually commits straight to the default branch.
@@ -169,7 +176,8 @@ coh-cleanup skill says how: `sweep-loop.sh` at each start, restart and compactio
 which then sweeps hourly, and `sweep.sh` yourself then and after each merge.
 
 A lead puts its branch on hold while the user talks with it, which keeps the
-worktree. If that is left on after the talk has ended: `topic.sh <branch> release`.
+worktree. If that is left on after the talk has ended: `topic.sh <branch> release`. A hold
+with a reason of its own stays until that is over.
 
 `/coh cleanup` from the user, with or without a topic, means: do that now, as the coh-cleanup skill
 says, and tell them what you left and why.
@@ -218,9 +226,10 @@ one another:
 Project specifics come from the repo's CLAUDE.md and AGENTS.md files, and from the
 user's own settings and rules: most count for all their projects, and a project has
 one of its own only where it differs. The coh-settings skill's `settings.sh show`
-prints what is in force here. The user may change something at any time: the scripts that
-you run before a decision print a line `in force now:`. That line counts, not what you
-remember. Where they print none, such as before you split a topic, run it again.
+prints what is in force here. The user may change something at any time, so for the
+settings go by the line `in force now:` that `wait-agent.sh` and `may-merge.sh` print, not
+by what you remember of them. Run `settings.sh show` again before you brief a lead or split
+a topic.
 
 If it ends with "Not set yet", ask the user for what it lists there and nothing
 else, first, before any other work, in one question with the defaults marked:
@@ -250,7 +259,8 @@ only makes sense here, like how a new worktree is set up. Rules go in with
 day or an open question is no rule: that goes on "Next up". Tell them in one
 sentence what you wrote and which of the two it was. Who merges is always for this
 project alone. An instruction for one task ("stack the PRs for this one", "skip
-the review here") overrides the settings for that task only: don't write it down.
+the review here") overrides the settings for that task only: never put it in them. Tell its
+lead, and if it's about who reviews or merges, `topic.sh`.
 Rules for the whole team go in the repo's CLAUDE.md instead.
 
 ## No code repository

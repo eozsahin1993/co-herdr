@@ -59,6 +59,11 @@ held_and_to_review_topics_say_so() {
   passes "$quiet"; has 'on hold: until Friday the user reviews it, as they said: "I want to read it"'
 }
 
+the_users_word_to_merge_outlives_the_chat() {
+  lead idle; "$root/skills/coh-watch/topic.sh" feat/x merge "merge it once CI is green" >/dev/null
+  passes "$quiet"; has 'the user says it can be merged: "merge it once CI is green"'
+}
+
 a_held_topic_without_a_lead_is_still_listed() {
   worktree feat/x; git config branch.feat/x.coordHold true
   git config branch.feat/long-gone.coordReview you
@@ -82,6 +87,7 @@ check a_lead_named_like_general_is_listed
 check a_leads_workers_are_not_listed
 check without_its_lead_the_workers_are_listed
 check held_and_to_review_topics_say_so
+check the_users_word_to_merge_outlives_the_chat
 check a_held_topic_without_a_lead_is_still_listed
 check no_leads_is_no_error
 check a_wrong_flag_prints_the_usage

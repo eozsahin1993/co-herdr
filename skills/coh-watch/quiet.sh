@@ -36,6 +36,8 @@ marks() {
     if [[ -n $words ]]; then printf ' the user reviews it, as they said: "%s"' "$words"
     else printf ' the user reviews it, but nobody wrote down where they asked for that'; fi
   fi
+  words=$(git config --get "branch.$1.coordMergeWords" || true)
+  [[ -z $words ]] || printf ' the user says it can be merged: "%s"' "$words"
 }
 listed=$'\n'
 

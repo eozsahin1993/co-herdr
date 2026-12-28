@@ -94,9 +94,9 @@ quiet.sh                                   # every lead: read it, or wait for it
 finished. `watch-ci.sh` waits for every workflow of the commit, and says `success` only if none went wrong. It goes through `gh run list`, which works even with tokens that can't read `gh pr checks`.
 
 Instructions get forgotten in a long chat, so scripts hold what decides over a merge. `wait-agent.sh` and `may-merge.sh`
-print the settings in force, for the coordinator to go by. `topic.sh` keeps what you said about a topic, in git's config
+print the settings in force, for the coordinator to go by, and `may-merge.sh` your rules too. `topic.sh` keeps what you said about a topic, in git's config
 for its branch. Where the coordinator merges, it takes no review by you without the words you asked for it in. Where you merge,
-`may-merge.sh` says no until the words are there that it can be merged. They can't check that the words are yours:
+`may-merge.sh` says no until the words are there that it can be merged, and points out commits that came after them. They can't check that the words are yours:
 you see them in the chat, and `topic.sh <branch>` prints them.
 
 A wait can get lost when the coordinator restarts or its chat is summarized. So at those moments it runs `quiet.sh`,

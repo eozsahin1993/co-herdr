@@ -4,7 +4,7 @@
 #
 #   may-merge.sh <branch> <checked commit>
 #
-# It prints the settings in force, then one line per finding, and exits 1 if any of them is a "no":
+# It prints the settings in force and the user's rules, then one line per finding, and exits 1 if any of them is a "no":
 #   no   why it may not be merged
 #   if   something only you know: merge only if it's so
 #   yes  the pull request, and the option that merges that commit and no later one
@@ -21,7 +21,7 @@ may=true
 no() { echo "no   $*"; may=false; }
 
 merge=$("$settings_sh" get Merge) || die "can't read the project's settings"
-"$settings_sh" line || die "can't read the project's settings"
+"$settings_sh" line --rules || die "can't read the project's settings"
 # What the user said about this one, as topic.sh keeps it.
 of_topic() { git config --get "branch.$branch.$1" || true; }
 asked=$(of_topic coordReviewWords) told=$(of_topic coordMergeWords) why=$(of_topic coordHoldWhy)
@@ -30,9 +30,8 @@ if [[ $(of_topic coordReview) == you ]]; then
   elif [[ $merge == me ]]; then
     no "it's marked for the user's review, but not with the words they asked for that in. If they did, wait for their word. If they never did: topic.sh $branch unreview"
   else no "the user reviews it: wait for their word, then: topic.sh $branch merge '<their words>'"; fi
-elif [[ $merge != me ]]; then
-  if [[ -n $told ]]; then echo "if   this is about the pull request as it is now: the user said \"$told\""
-  else no "the project's Merge setting is you, and nobody wrote down that the user wants this one merged. If they told you or its lead: topic.sh $branch merge '<their words>'"; fi
+elif [[ $merge != me && -z $told ]]; then
+  no "the project's Merge setting is you, and nobody wrote down that the user wants this one merged. If they told you or its lead: topic.sh $branch merge '<their words>'"
 fi
 [[ $(of_topic coordHold) != true ]] || no "on hold: ${why:-the user is talking with its lead}"
 
@@ -42,6 +41,11 @@ pull=$(gh pr list --state open --head "$branch" --json number,headRefOid,isDraft
 [[ -n $pull ]] || die "no open pull request from $branch"
 read -r number head draft <<<"$pull"
 [[ $draft != true ]] || no "pull request #$number is a draft"
+if [[ -n $told ]]; then
+  at=$(of_topic coordMergeAt)
+  if [[ $at == "$head" ]]; then echo "if   they said to merge this one, not only that they like it: \"$told\""
+  else echo "if   their word covers what came after it: they said \"$told\" at ${at:0:7}, and now it's at ${head:0:7}"; fi
+fi
 [[ $head == "$checked" ]] || no "pull request #$number is at ${head:0:7}, not at ${checked:0:7}, which you checked: check what's new"
 
 # The latest run of each workflow on that commit, as watch-ci.sh waits for them.

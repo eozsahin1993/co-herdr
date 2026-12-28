@@ -28,8 +28,8 @@ It returns on:
   still runs. One that says "I'll be notified when the run ends" isn't
   finished, and this waits past that.
 
-For a coordinator, it also prints the settings in force: decide by that line, not by what you
-remember.
+When a lead's turn is over, it also prints the settings in force, for its coordinator. Go by that line
+for the settings, not by what you remember of them.
 
 Then read its last message with
 `herdr agent read <agent> --source recent-unwrapped --lines 40`, and more lines only
@@ -62,7 +62,7 @@ and stops if the lead shows anything but that question.
 
 It looks at the project's `Merge:` setting, what the user said about this topic, a hold, the open pull
 request, that its head is the commit you checked, and CI on that commit. Each
-`no` rules the merge out. Each `if` is for you to judge. `yes` comes with the
+`no` rules the merge out. Each `if` is for you to judge, and so are the user's rules, which it prints first. `yes` comes with the
 option for `gh pr merge` that takes that commit and no later one. It can't see
 whether the user wrote to the lead since its report: read that yourself.
 
@@ -76,9 +76,14 @@ whether the user wrote to the lead since its report: read that yourself.
 <skill dir>/topic.sh <branch>                          # what is written down
 ```
 
-For coordinators and leads: whoever they said it to runs it. Quote them, from this chat or from a rule
-that asks for it. No words of theirs, no review: with `Merge: me` it then refuses. With `Merge: you`, `may-merge.sh`
-says `no` until the words that it can be merged are there. `unreview` takes off a review that they never asked for.
+For coordinators and leads: whoever they said it to runs it. An apostrophe in their words is written `'\''`.
+
+- **`review`**: quote what they said, or their rule that wants to be asked about this kind of topic. No words of
+  theirs, no review: with `Merge: me` it refuses.
+- **`merge`**: quote what they said about this pull request, never a rule such as "don't wait for me". With
+  `Merge: you`, `may-merge.sh` says `no` until that is there. It also says if there were commits since.
+- **`unreview`** takes off a review without words of theirs. If the words that are there don't ask for one, tell
+  the user in a line, and ask.
 
 ## A branch's CI
 
