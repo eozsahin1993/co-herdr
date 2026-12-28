@@ -69,10 +69,12 @@ choose_model() {
 # start_agent <name> <pane> lead|worker: starts the agent there, on $model and in the
 # project's permission mode, auto by default, which it puts in $mode.
 start_agent() {
+  local color
   mode=$(setting Permissions)
   mode=${mode:-auto}
+  color=$(setting "Message color")
   # A lead's new worktree is $path, and a worker shares its lead's.
-  agent_topic_args "$3" "$mode" "$model" "${path:-$here}"
+  agent_topic_args "$3" "$mode" "$model" "${path:-$here}" "$color"
   herdr agent start "$1" --kind "$agent_kind" --pane "$2" -- "${agent_args[@]}" >/dev/null \
     || die "$agent_name didn't come up ready in pane $2 (a trust prompt?); check it with: herdr agent read $1"
 }

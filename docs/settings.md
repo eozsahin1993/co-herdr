@@ -22,8 +22,9 @@ start a coordinator with a flag, which sets it for that project alone.
 | `--worker-model` | `auto`: the coordinator picks, Sonnet for clear, mechanical work and Opus for the rest · or one model for all leads and workers, such as `sonnet` or `opus` | Claude Code's default |
 | `--compact-at` | the size in tokens at which the coordinator's chat is summarized: `100k`, the lowest Claude Code takes, or more. See [Fewer tokens](#fewer-tokens) | your own `/autocompact` decides |
 | `--animations` | `on` or `off`: whether the report and usage panes move | `on` |
+| `--message-color` | `theme`: your own messages get a background that fits herdr's theme · `blue`, `teal`, `purple`, `amber`, or one of these with `-light` · `off`. See [Your messages in color](#your-messages-in-color) | `off` |
 
-It doesn't ask about the last three.
+It doesn't ask about the last four.
 
 Anything else, tell the coordinator once, and it holds from then on: "write pull requests in English" for all projects, "run
 `make setup` in new worktrees here" for one. It tells you what it wrote down. An instruction for one task, such as "skip
@@ -81,6 +82,29 @@ A change counts from the next start of each session.
 Skipping the checks altogether (`--dangerously-skip-permissions`) isn't offered, on purpose. A coordinator reaches your
 phone, pushes and merges, and reads untrusted text all day: pull request comments, web pages, agents' reports. Claude
 Code recommends skipping the checks only in sandboxes without internet access.
+
+## Your messages in color
+
+In a long chat, what you wrote and what Claude answered look much alike. With `Message color` set, your messages get a
+colored background, and the replies wrap at 90 columns, in every chat of the project: the coordinator, the general
+session, leads and workers. Not in the Claude app.
+
+- `theme` goes by herdr's theme, such as `tokyo-night` or `nord`: a clear tint of its blue, which Claude's own accent
+  gets too. Change herdr's theme, and open chats follow within seconds while a report pane is open, or else when the
+  next session starts. With a theme that switches between light and dark by itself, it uses the dark one, as the panes do.
+  With herdr's theme `terminal`, it's a plain blue for a dark terminal.
+- `blue`, `teal`, `purple` and `amber` are fixed, for a dark terminal; `blue-light`, `teal-light`, `purple-light` and
+  `amber-light` for a light one.
+- `off` leaves Claude Code as you have it.
+
+Turning it on or off, or picking another value, counts from the next start of each session. Your settings files aren't
+changed. With a color, these sessions use Claude Code's plain dark or light theme with it. So a Claude Code theme
+of your own, or a colorblind-friendly one, doesn't show there.
+
+The background of the window is your terminal's, and herdr can't set it. For a window that matches as a whole, choose
+the same theme in your terminal's own settings: most have Tokyo Night, Nord and Catppuccin, or can import them.
+
+The colors are Claude Code themes in `~/.claude/themes`, named `co-herdr-<color>.json`.
 
 ## Your phone
 

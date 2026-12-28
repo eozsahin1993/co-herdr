@@ -119,6 +119,7 @@ Permissions|auto|manual|acceptEdits
 Worker model||opus|auto
 Compact at||200k|150000
 Animations|on|off|on
+Message color|off|theme|teal-light
 Agent||claude|other'
 
 the_projects_own_wins_over_the_shared_one_and_that_over_the_default() {

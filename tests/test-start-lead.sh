@@ -195,6 +195,18 @@ leads_get_the_status_line_when_it_is_installed() {
   called '--permission-mode auto --settings {"statusLine":{"type":"command","command":"~/.claude/co-herdr/dashboard/status-line.sh"}}'
 }
 
+leads_and_workers_get_the_message_color() {
+  mkdir -p "$HOME/.claude/themes"; ln -s "$root/themes/co-herdr-teal.json" "$HOME/.claude/themes/"
+  "$root/skills/coh-settings/settings.sh" --shared set "Message color" teal >/dev/null
+  passes "$start" fix/x
+  called '--permission-mode auto --settings {"theme":"custom:co-herdr-teal","maxProseWidth":90}'
+  cd "$HOME/.herdr/worktrees/app/fix-x" || exit 1
+  workspace w1 "$PWD" fix-x; agent w1 fix-x working
+  HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
+  local settings; settings=$(sed -n 's/^herdr agent start fix-x-tests .* --settings //p' "$FAKE/calls")
+  equals "$(jq -c '[.theme, .maxProseWidth, .permissions.deny]' <<<"$settings")" '["custom:co-herdr-teal",90,["AskUserQuestion"]]'
+}
+
 settings_that_cant_be_read_stop_it() {
   rm "$HOME/.claude/skills/coh-settings"; mkdir "$HOME/.claude/skills/coh-settings"
   printf '#!/bin/sh\nexit 1\n' >"$HOME/.claude/skills/coh-settings/settings.sh"
@@ -244,6 +256,7 @@ check auto_with_a_model_uses_it
 check a_model_for_one_task_beats_the_setting
 check a_worker_model_of_several_words_is_refused
 check leads_get_the_status_line_when_it_is_installed
+check leads_and_workers_get_the_message_color
 check settings_that_cant_be_read_stop_it
 check wrong_calls_are_refused
 finish

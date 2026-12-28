@@ -92,6 +92,8 @@ its_options_are_those_of_a_new_start() {
   ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
   "$root/skills/coh-settings/settings.sh" --project app set Permissions manual >/dev/null
   "$root/skills/coh-settings/settings.sh" --project app set "Compact at" 150k >/dev/null
+  "$root/skills/coh-settings/settings.sh" --project app set "Message color" teal >/dev/null
+  mkdir -p "$HOME/.claude/themes"; ln -s "$root/themes/co-herdr-teal.json" "$HOME/.claude/themes/"
   passes "$root/bin/coh" init "$repo"
   local coord general
   coord=$(start_of app-coord); general=$(start_of app-general)
@@ -107,6 +109,7 @@ its_options_are_those_of_a_new_start() {
   equals "$(start_of app-general)" "${general/--pane pNew /--pane pNew2 } --resume c2"
   not_called "agent prompt app-general"
   [[ $(start_of app-coord) == *'"autoCompactWindow":150000'* ]] || fail "it doesn't compact at 150k: $(start_of app-coord)"
+  [[ $(start_of app-coord) == *co-herdr-teal* && $(start_of app-general) == *co-herdr-teal* ]] || fail "not both have the color"
   [[ $(start_of app-general) != *autoCompactWindow* ]] || fail "general compacts early too"
   [[ $(start_of app-general) != *enableArtifact* ]] || fail "general goes without too"
 }

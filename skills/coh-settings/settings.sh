@@ -36,7 +36,7 @@ die() { echo "settings.sh: $*" >&2; exit 1; }
 
 # --- The settings there are ---
 
-keys=(Review Merge PRs Workers Permissions "Worker model" "Compact at" Animations Agent)
+keys=(Review Merge PRs Workers Permissions "Worker model" "Compact at" Animations "Message color" Agent)
 # What the coordinator asks for, once: the shared ones, and Merge in each project.
 asked=(Review PRs Workers)
 
@@ -53,6 +53,8 @@ about() {
     "Worker model") allowed='[A-Za-z0-9][^[:space:]]*' values="auto or one model, such as sonnet" ;;
     "Compact at") allowed='[1-9][0-9]{0,8}[kK]?' values="a number of tokens, such as 200k" ;;
     Animations) default=on allowed='on|off' ;;
+    # As agent_message_colors in agents/claude.sh.
+    "Message color") default=off allowed='off|theme|blue|teal|purple|amber|blue-light|teal-light|purple-light|amber-light' ;;
     Agent) allowed='[^[:space:]]+' values="a kind of agent, such as claude" ;;
     *) return 1 ;;
   esac

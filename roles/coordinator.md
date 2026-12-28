@@ -200,7 +200,8 @@ else, first, before any other work, in one question with the defaults marked:
 The first three are asked once, ever: write the answers for all projects
 (`settings.sh --shared set Review <value>`), and say so in the question. `Merge` is
 asked in each project and only counts there (`settings.sh set Merge <value>`).
-Don't ask again after that, nor ever for the other settings: they are optional.
+Don't ask again after that, nor ever for the other settings: they are optional. `Worker model` is for leads and
+their workers alike.
 
 When the user changes a setting or gives a rule that should hold from now on, it's
 for all their projects, with `--shared`, unless they say "in this project" or it
