@@ -23,6 +23,7 @@ Arrange
   coh bar             print the plan limits once: herdr's own bar runs this
 
 co-herdr itself
+  coh settings        what is set for the project in this folder
   coh update          get the latest version
   coh --version       say which version this is
   coh help <command>  one command and its flags: coh help init, coh help name
@@ -45,7 +46,7 @@ The two side by side:
 | **Bring them back** after a restart of herdr | `/coh`: this project's coordinator | `coh resume`: all of them |
 | **Report and usage** | `/coh report`, `/coh usage`: as a list, and [the pane](dashboard.md) opens again if it was closed | `coh report`, `coh usage`: live in this terminal, until Ctrl-C. `--once` prints it once |
 | Open the closed panes beside a coordinator | `/coh report`, `/coh usage`: that one | `coh layout`: all of them |
-| **Settings** | `/coh settings` | the flags of `coh init` and `coh <name>` |
+| **Settings** | `/coh settings` shows them. Say what you want changed | `coh settings` only shows them. The flags of `coh init` and `coh <name>` set them |
 | **Start a lead** for a topic | `/coh kickoff <topic>`, in the coordinator | |
 | **Clean up** topics | [`/coh cleanup`](#cleaning-up), in a lead or in the coordinator | |
 | Have the coordinator do something itself | [`/coh yourself <task>`](#when-the-coordinator-should-do-it-itself) | |

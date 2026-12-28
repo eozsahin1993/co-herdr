@@ -24,6 +24,7 @@ coh: start and watch co-herdr's Claude sessions, in a terminal inside herdr
   coh bar             print the plan limits once: herdr's own bar runs this
 
 # co-herdr itself
+  coh settings        what is set for the project in this folder
   coh update          get the latest version
   coh --version       say which version this is
   coh help <command>  one command and its flags: coh help init, coh help name
@@ -128,6 +129,17 @@ It has no flags.
 TEXT
 }
 
+help_settings_shown() { cat <<'TEXT'
+coh settings
+
+Shows what is set for the project in this folder, and whether that is from this
+project, for all your projects or the default. Your own rules are below it.
+Outside a project, it shows what is set for all of them.
+It changes nothing: for that, type /coh settings in Claude.
+It has no flags.
+TEXT
+}
+
 help_sidebar() { cat <<'TEXT'
 coh sidebar [--write]
 
@@ -192,6 +204,7 @@ show_help() {
     "") text=help_list ;;
     init | name | resume | report | usage | layout | sidebar | bar | update | help) text=help_$1 ;;
     "<name>") text=help_name ;;
+    settings) text=help_settings_shown ;;
     --version | version) text=help_version ;;
     *) for_claude "$1"; wrong "" "there is no command $1" ;;
   esac

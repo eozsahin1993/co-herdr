@@ -216,7 +216,7 @@ You mostly just talk to the coordinator. There is one name to remember: `/coh` i
 | start a project's coordinator, or bring it back | `/coh` | `coh init ~/code/website`, `coh resume` |
 | see the report, or the usage | `/coh report`, `/coh usage`: a list, also for your phone | `coh report`, `coh usage`: live in that terminal, until Ctrl-C |
 | open the report and the usage beside the coordinator again | `/coh report`, `/coh usage` | `coh layout` |
-| see and change the settings | `/coh settings` | |
+| see the settings, and change them | `/coh settings`, then say what you want changed | `coh settings`: only shows them |
 | start a lead for a task | `/coh kickoff <topic>` | |
 | clean up finished tasks | `/coh cleanup` | |
 | have the coordinator do something itself, without a lead | `/coh yourself <task>` | |

@@ -4,7 +4,7 @@
 source "$(dirname "$0")/lib.sh"
 
 coh="$root/bin/coh"
-commands="init name resume report usage layout sidebar bar update --version help"
+commands="init name resume report usage settings layout sidebar bar update --version help"
 nothing_opened() { not_called " create "; not_called "agent start"; }
 
 # fits: no line of the output is over 80 columns. The texts are plain ASCII, so bytes will do.
@@ -122,6 +122,7 @@ a_mistake_gets_one_line() {
   mistake 2 "doesn't know --nonsense" "coh help sidebar" sidebar --nonsense
   mistake 2 "doesn't know more" "coh help sidebar" sidebar --write more
   mistake 2 "doesn't know more" "coh help bar" bar more
+  mistake 2 "type /coh settings in Claude" "coh help settings" settings Review thorough
   mistake 2 "doesn't know --nonsense" "coh help update" update --nonsense
   mistake 2 "not also more" "coh help update" update --main more
   mistake 2 "doesn't know more" "coh help --version" --version more
@@ -137,7 +138,7 @@ an_unknown_word_that_cant_be_a_name_is_no_command() {
 
 what_is_for_claude_says_so() {
   local word
-  for word in settings kickoff cleanup yourself; do
+  for word in kickoff cleanup yourself; do
     exits 1 "$coh" help "$word"
     has "type /coh $word"
   done
