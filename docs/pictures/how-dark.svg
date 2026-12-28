@@ -1,44 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
-<rect x="220" y="10" width="200" height="52" rx="8" fill="#151b23" stroke="#89b4fa" stroke-width="2"/>
-<text x="320" y="43" fill="#89b4fa" font-size="22" text-anchor="middle" textLength="40" lengthAdjust="spacingAndGlyphs" font-weight='700'>you</text>
-<path d="M290 68V126M284 117L290 126L296 117" fill="none" stroke="#656c76" stroke-width="2"/>
-<path d="M350 68V126M344 77L350 68L356 77" fill="none" stroke="#656c76" stroke-width="2"/>
-<text x="166" y="103" fill="#9198a1" font-size="18" text-anchor="middle" textLength="140" lengthAdjust="spacingAndGlyphs">what you want</text>
-<text x="494" y="103" fill="#9198a1" font-size="18" text-anchor="middle" textLength="216" lengthAdjust="spacingAndGlyphs">ready, or a question</text>
-<rect x="100" y="132" width="440" height="82" rx="8" fill="#151b23" stroke="#cba6f7" stroke-width="2"/>
-<text x="320" y="165" fill="#cba6f7" font-size="22" text-anchor="middle" textLength="145" lengthAdjust="spacingAndGlyphs" font-weight='700'>coordinator</text>
-<text x="320" y="195" fill="#f0f6fc" font-size="18" text-anchor="middle" textLength="346" lengthAdjust="spacingAndGlyphs">splits it up, checks the results</text>
-<path d="M320 214V242M108 262V250Q108 242 116 242H524Q532 242 532 250V262" fill="none" stroke="#656c76" stroke-width="2"/>
-<path d="M108 252V276M102 267L108 276L114 267" fill="none" stroke="#656c76" stroke-width="2"/>
-<rect x="8" y="282" width="200" height="112" rx="8" fill="#151b23" stroke="#fab387" stroke-width="2"/>
-<text x="108" y="316" fill="#fab387" font-size="22" text-anchor="middle" textLength="53" lengthAdjust="spacingAndGlyphs" font-weight='700'>lead</text>
-<text x="108" y="346" fill="#f0f6fc" font-size="17" text-anchor="middle" textLength="173" lengthAdjust="spacingAndGlyphs">fix-login-timeout</text>
-<text x="108" y="375" fill="#9198a1" font-size="17" text-anchor="middle" textLength="143" lengthAdjust="spacingAndGlyphs">its own branch</text>
-<path d="M108 400V434M102 425L108 434L114 425" fill="none" stroke="#656c76" stroke-width="2"/>
-<rect x="8" y="440" width="200" height="82" rx="8" fill="#151b23" stroke="#656c76" stroke-width="2"/>
-<text x="108" y="472" fill="#f0f6fc" font-size="20" text-anchor="middle" textLength="72" lengthAdjust="spacingAndGlyphs" font-weight='700'>PR #42</text>
-<text x="108" y="502" fill="#a6e3a1" font-size="17" text-anchor="middle" textLength="143" lengthAdjust="spacingAndGlyphs">review ✓  CI ✓</text>
-<path d="M108 528V562M102 553L108 562L114 553" fill="none" stroke="#656c76" stroke-width="2"/>
-<path d="M320 242V276M314 267L320 276L326 267" fill="none" stroke="#656c76" stroke-width="2"/>
-<rect x="220" y="282" width="200" height="112" rx="8" fill="#151b23" stroke="#fab387" stroke-width="2"/>
-<text x="320" y="316" fill="#fab387" font-size="22" text-anchor="middle" textLength="53" lengthAdjust="spacingAndGlyphs" font-weight='700'>lead</text>
-<text x="320" y="346" fill="#f0f6fc" font-size="17" text-anchor="middle" textLength="153" lengthAdjust="spacingAndGlyphs">feat-export-csv</text>
-<text x="320" y="375" fill="#9198a1" font-size="17" text-anchor="middle" textLength="143" lengthAdjust="spacingAndGlyphs">its own branch</text>
-<path d="M320 400V434M314 425L320 434L326 425" fill="none" stroke="#656c76" stroke-width="2"/>
-<rect x="220" y="440" width="200" height="82" rx="8" fill="#151b23" stroke="#656c76" stroke-width="2"/>
-<text x="320" y="472" fill="#f0f6fc" font-size="20" text-anchor="middle" textLength="72" lengthAdjust="spacingAndGlyphs" font-weight='700'>PR #43</text>
-<text x="320" y="502" fill="#a6e3a1" font-size="17" text-anchor="middle" textLength="143" lengthAdjust="spacingAndGlyphs">review ✓  CI ✓</text>
-<path d="M320 528V562M314 553L320 562L326 553" fill="none" stroke="#656c76" stroke-width="2"/>
-<path d="M532 252V276M526 267L532 276L538 267" fill="none" stroke="#656c76" stroke-width="2"/>
-<rect x="432" y="282" width="200" height="112" rx="8" fill="#151b23" stroke="#fab387" stroke-width="2"/>
-<text x="532" y="316" fill="#fab387" font-size="22" text-anchor="middle" textLength="53" lengthAdjust="spacingAndGlyphs" font-weight='700'>lead</text>
-<text x="532" y="346" fill="#f0f6fc" font-size="17" text-anchor="middle" textLength="173" lengthAdjust="spacingAndGlyphs">fix-signup-errors</text>
-<text x="532" y="375" fill="#9198a1" font-size="17" text-anchor="middle" textLength="143" lengthAdjust="spacingAndGlyphs">its own branch</text>
-<path d="M532 400V434M526 425L532 434L538 425" fill="none" stroke="#656c76" stroke-width="2"/>
-<rect x="432" y="440" width="200" height="82" rx="8" fill="#151b23" stroke="#656c76" stroke-width="2"/>
-<text x="532" y="472" fill="#f0f6fc" font-size="20" text-anchor="middle" textLength="72" lengthAdjust="spacingAndGlyphs" font-weight='700'>PR #41</text>
-<text x="532" y="502" fill="#a6e3a1" font-size="17" text-anchor="middle" textLength="143" lengthAdjust="spacingAndGlyphs">review ✓  CI ✓</text>
-<path d="M532 528V562M526 553L532 562L538 553" fill="none" stroke="#656c76" stroke-width="2"/>
-<rect x="8" y="568" width="624" height="60" rx="8" fill="#151b23" stroke="#a6e3a1" stroke-width="2"/>
-<text x="320" y="605" fill="#f0f6fc" font-size="20" text-anchor="middle" textLength="432" lengthAdjust="spacingAndGlyphs">merged by you, or by the coordinator</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="652" viewBox="0 0 560 652" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+<rect x="180" y="10" width="200" height="52" rx="8" fill="#151b23" stroke="#89b4fa" stroke-width="2"/>
+<text x="280" y="43" fill="#89b4fa" font-size="22" text-anchor="middle" textLength="40" lengthAdjust="spacingAndGlyphs" font-weight='700'>you</text>
+<path d="M250 68V126M244 117L250 126L256 117" fill="none" stroke="#656c76" stroke-width="2"/>
+<path d="M310 68V126M304 77L310 68L316 77" fill="none" stroke="#656c76" stroke-width="2"/>
+<text x="156" y="103" fill="#9198a1" font-size="18" text-anchor="middle" textLength="140" lengthAdjust="spacingAndGlyphs">what you want</text>
+<text x="434" y="103" fill="#9198a1" font-size="18" text-anchor="middle" textLength="216" lengthAdjust="spacingAndGlyphs">ready, or a question</text>
+<rect x="60" y="132" width="440" height="82" rx="8" fill="#151b23" stroke="#cba6f7" stroke-width="2"/>
+<text x="280" y="165" fill="#cba6f7" font-size="22" text-anchor="middle" textLength="145" lengthAdjust="spacingAndGlyphs" font-weight='700'>coordinator</text>
+<text x="280" y="195" fill="#f0f6fc" font-size="18" text-anchor="middle" textLength="346" lengthAdjust="spacingAndGlyphs">splits it up, checks the results</text>
+<path d="M280 214V242M140 262V250Q140 242 148 242H412Q420 242 420 250V262" fill="none" stroke="#656c76" stroke-width="2"/>
+<path d="M140 252V276M134 267L140 276L146 267" fill="none" stroke="#656c76" stroke-width="2"/>
+<rect x="8" y="282" width="264" height="110" rx="8" fill="#151b23" stroke="#656c76" stroke-width="2"/>
+<text x="53.6" y="312" fill="#9198a1" font-size="16" text-anchor="middle" textLength="58" lengthAdjust="spacingAndGlyphs">branch</text>
+<text x="173.6" y="312" fill="#f0f6fc" font-size="16" text-anchor="middle" textLength="163" lengthAdjust="spacingAndGlyphs">fix-login-timeout</text>
+<rect x="74" y="328" width="132" height="48" rx="8" fill="#151b23" stroke="#fab387" stroke-width="2"/>
+<text x="140" y="359" fill="#fab387" font-size="22" text-anchor="middle" textLength="53" lengthAdjust="spacingAndGlyphs" font-weight='700'>lead</text>
+<path d="M140 398V508M134 499L140 508L146 499" fill="none" stroke="#656c76" stroke-width="2"/>
+<rect x="8" y="514" width="264" height="50" rx="8" fill="#151b23" stroke="#656c76" stroke-width="2"/>
+<text x="68.6" y="545" fill="#f0f6fc" font-size="17" text-anchor="middle" textLength="61" lengthAdjust="spacingAndGlyphs" font-weight='700'>PR #42</text>
+<text x="175.7" y="545" fill="#a6e3a1" font-size="17" text-anchor="middle" textLength="133" lengthAdjust="spacingAndGlyphs">review ✓ CI ✓</text>
+<path d="M140 570V594M134 585L140 594L146 585" fill="none" stroke="#656c76" stroke-width="2"/>
+<path d="M420 252V276M414 267L420 276L426 267" fill="none" stroke="#656c76" stroke-width="2"/>
+<rect x="288" y="282" width="264" height="186" rx="8" fill="#151b23" stroke="#656c76" stroke-width="2"/>
+<text x="343.2" y="312" fill="#9198a1" font-size="16" text-anchor="middle" textLength="58" lengthAdjust="spacingAndGlyphs">branch</text>
+<text x="453.6" y="312" fill="#f0f6fc" font-size="16" text-anchor="middle" textLength="144" lengthAdjust="spacingAndGlyphs">feat-export-csv</text>
+<rect x="354" y="328" width="132" height="48" rx="8" fill="#151b23" stroke="#fab387" stroke-width="2"/>
+<text x="420" y="359" fill="#fab387" font-size="22" text-anchor="middle" textLength="53" lengthAdjust="spacingAndGlyphs" font-weight='700'>lead</text>
+<path d="M420 376V390M358 406V398Q358 390 366 390H474Q482 390 482 398V406" fill="none" stroke="#656c76" stroke-width="2"/>
+<rect x="304" y="406" width="108" height="46" rx="8" fill="#151b23" stroke="#fab387" stroke-width="2"/>
+<text x="358" y="435" fill="#f0f6fc" font-size="18" text-anchor="middle" textLength="65" lengthAdjust="spacingAndGlyphs">worker</text>
+<rect x="428" y="406" width="108" height="46" rx="8" fill="#151b23" stroke="#fab387" stroke-width="2"/>
+<text x="482" y="435" fill="#f0f6fc" font-size="18" text-anchor="middle" textLength="65" lengthAdjust="spacingAndGlyphs">worker</text>
+<path d="M420 474V508M414 499L420 508L426 499" fill="none" stroke="#656c76" stroke-width="2"/>
+<rect x="288" y="514" width="264" height="50" rx="8" fill="#151b23" stroke="#656c76" stroke-width="2"/>
+<text x="348.6" y="545" fill="#f0f6fc" font-size="17" text-anchor="middle" textLength="61" lengthAdjust="spacingAndGlyphs" font-weight='700'>PR #43</text>
+<text x="455.7" y="545" fill="#a6e3a1" font-size="17" text-anchor="middle" textLength="133" lengthAdjust="spacingAndGlyphs">review ✓ CI ✓</text>
+<path d="M420 570V594M414 585L420 594L426 585" fill="none" stroke="#656c76" stroke-width="2"/>
+<rect x="8" y="600" width="544" height="44" rx="8" fill="#151b23" stroke="#a6e3a1" stroke-width="2"/>
+<text x="280" y="628" fill="#f0f6fc" font-size="18" text-anchor="middle" textLength="389" lengthAdjust="spacingAndGlyphs">merged by you, or by the coordinator</text>
 </svg>
