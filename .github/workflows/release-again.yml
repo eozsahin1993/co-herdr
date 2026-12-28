@@ -1,11 +1,11 @@
-name: panes-again
+name: release-again
 
-# At times GitHub finds no Mac for the workflow panes, and gives up after 15 minutes. Its job never began
-# then, and this starts it again, on another kind of Mac: see panes.yml. What began and went wrong stays
+# At times GitHub finds no Mac for the workflow release, and gives up after 15 minutes. Its job never began
+# then, and this starts it again, on another kind of Mac: see release.yml. What began and went wrong stays
 # red, and so does a fourth attempt.
 on:
   workflow_run:
-    workflows: [panes]
+    workflows: [release]
     types: [completed]
 
 permissions: {}
