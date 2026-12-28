@@ -12,6 +12,7 @@
 BEGIN {
   U = "\001"  # stands for what can't be known, such as the output of a command
   Q = "[\"']"
+  YOURSELF = "^[ \t\n]*/coh[ \t\n]+yourself([ \t\n\001]|$)"
   home = ENVIRON["HOME"]
   free[++nfree] = "/tmp/"; free[++nfree] = "/private/tmp/"
   free[++nfree] = "/var/tmp/"; free[++nfree] = "/private/var/tmp/"
@@ -254,11 +255,12 @@ function finish(d,   i, w, name) {
     }
     A[++n] = w
   }
+  A[n + 1] = ""
   if (n > 0 && !quiet && found == "") judge(HERE[d], STRING[d])
   NW[d] = HERE[d] = TEST[d] = 0; STRING[d] = ""
 }
 function set_variable(w,   at) { at = index(w, "="); V[substr(w, 1, at - 1)] = substr(w, at + 1) }
-function shift(count,   i) { n -= count; for (i = 1; i <= n; i++) A[i] = A[i + count] }
+function shift(count,   i) { n -= count; for (i = 1; i <= n; i++) A[i] = A[i + count]; A[n + 1] = "" }
 function has(pattern,   i) { for (i = 2; i <= n; i++) if (A[i] ~ pattern) return 1; return 0 }
 # plain <from>: the arguments from there that are no options, in B[1..m].
 function plain(from,   i, rest) {
@@ -289,9 +291,15 @@ function judge(here, string,   cmd, i, into) {
   }
   # Lifting the guard is the user's: not by giving it a message, nor by typing one in a pane.
   if (cmd == "guard.sh" || ((cmd in SHELL || cmd ~ /^([.]|source)$/) && has("(^|/)guard[.]sh$"))) { found = "the guard is not yours to run"; return }
-  if (cmd ~ /^(herdr|echo|printf)$/) {
-    into = ""; for (i = 2; i <= n; i++) into = into " " A[i]
-    if (into ~ /coh[ \t\n]+yourself/) { if (cmd == "herdr") found = "only the user types /coh yourself"; else output = "/coh yourself" }
+  if (cmd == "herdr") {
+    # Only a text that begins with it: a brief may talk about it. pane run joins its arguments.
+    for (i = 2; i <= n; i++) if ((A[i] " " A[i + 1]) ~ YOURSELF && A[i] ~ /[^ \t\n]/) found = "only the user types /coh yourself"
+    return
+  }
+  if (cmd ~ /^(echo|printf)$/) {
+    i = 2; while (A[i] ~ /^-[neE]+$/ && i <= n) i++
+    if (cmd == "printf" && A[i] ~ /^%s/) i++
+    if ((A[i] " " A[i + 1]) ~ YOURSELF) output = "/coh yourself"
     return
   }
   if (cmd == "find") {
@@ -356,7 +364,10 @@ function git(   i, was, sub_, refs) {
   else if (sub_ == "push" && !has("^(-d|-n|--delete|--dry-run)$")) {
     # Taking a branch away and publishing a version's tag change no file.
     plain(i + 1); refs = 0
-    for (i = 2; i <= m; i++) if (B[i] ~ /^(:.|refs\/tags\/|([A-Za-z-]+-)?v?[0-9]+(\.[0-9]+)+)/) refs++
+    for (i = 2; i <= m; i++) {
+      if (B[i] == "tag" && i < m) { refs += 2; i++ }  # git push origin tag <name>
+      else if (B[i] ~ /^(:.|refs\/tags\/|([A-Za-z-]+-)?v?[0-9]+(\.[0-9]+)+)/) refs++
+    }
     if (refs < m - 1 || (refs == 0 && !has("^--tags$"))) found = "git push"
   }
   else if (sub_ == "rev-parse" && has("^--show-toplevel$")) output = dir

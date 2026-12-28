@@ -29,23 +29,45 @@ It lists each topic's worktree with a verdict:
 | verdict | meaning | what to do |
 |---|---|---|
 | `done` | everything is in the default branch, or in its merged pull request | remove it, unless something from it still waits on the user |
-| `keep` | an open pull request, a working or blocked agent, a background job, uncommitted files, a hold, or a branch with nothing committed yet | leave it |
+| `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, or a branch with nothing committed yet | leave it |
 | `ask` | commits in no merged pull request, like a pull request closed without merging | ask the user before removing it |
 
 Then remove the `done` ones that wait on nothing:
 
 ```bash
-<skill dir>/sweep.sh --remove <workspace id> [<workspace id>...]
+<skill dir>/sweep.sh --remove <topic> [<topic>...]      # its workspace id, its label or its branch
 ```
 
 It checks each one again first, and removes only those still `done`. Removing
 one closes its workspace, every tab in it and its agents. It also deletes the
-local branch (`git branch -d`, which refuses unmerged work) and the remote one,
-unless an open pull request is based on it.
+local branch and the remote one.
 
 The script only knows what git, GitHub and herdr know. Whether something still
 waits on the user is your call: read the lead's last messages, and name only the
 worktrees that wait on nothing.
+
+## When the user types /coh cleanup
+
+In your chat, it means every finished topic, or the one they name:
+
+1. Without a name, take the list and remove the `done` ones that wait on nothing, as above. With a
+   name, `sweep.sh --check <topic>` says whether it's `done`. If so, remove it the same way.
+2. Say in a few lines what was removed, and what you left with the reason for each. Without a name, don't
+   ask about the others.
+3. If the one they named isn't finished, `--check` also says what dropping it would lose. Show all of that,
+   and ask with the AskUserQuestion tool whether to keep it or drop it. Only if they choose to
+   drop it, run this with the state that `--check` printed:
+
+```bash
+<skill dir>/sweep.sh --drop <topic> <state>
+```
+
+It leaves the topic alone if anything changed since, or if it's still in use: an agent in it works or is
+blocked, or another pull request is based on its branch. Then say so. `--drop` is only for a topic whose loss
+the user has just agreed to.
+
+In a lead's chat, `/coh cleanup` cleans up that topic without you. Its name is then gone from the
+list, and a wait on it ends with `gone`.
 
 ## When
 

@@ -30,7 +30,6 @@ an_empty_home_is_reported_and_left_empty() {
   local skill
   for skill in "$root"/skills/*/; do
     skill=$(basename "$skill")
-    if [[ $skill != coh* ]]; then lacks "skills/$skill "; continue; fi  # an old name
     has "would link $HOME/.claude/skills/$skill -> $root/skills/$skill"
   done
   has "would link $HOME/.claude/themes/co-herdr-blue.json -> $root/themes/co-herdr-blue.json"
@@ -169,7 +168,7 @@ every_skills_description_is_whole() {
 # able to invoke those: the coordinator starts leads and changes settings on its own.
 only_coh_is_in_the_menu() {
   local file name
-  for file in "$root"/skills/coh*/SKILL.md; do
+  for file in "$root"/skills/*/SKILL.md; do
     name=$(basename "$(dirname "$file")")
     grep -qx "name: $name" "$file" || fail "$name has another name inside"
     if [[ $name == coh ]]; then
@@ -198,6 +197,7 @@ GH
 # copy <folder>: this checkout there, as a clone would be.
 copy() { mkdir -p "$1"; (cd "$root" && git ls-files -z --cached --others --exclude-standard | xargs -0 tar cf - 2>/dev/null) | tar xf - -C "$1"; }
 # herdr_coord_installed <clone>: HOME as the last install.sh of herdr-coord left it.
+old_names=(cleanup coord coord-settings kickoff review watch)
 herdr_coord_installed() {
   rm -rf "$HOME"; mkdir -p "$HOME/.local/bin" "$HOME/.claude/skills/herdr" "$HOME/.claude/herdr-coord/projects" "$HOME/.claude/herdr-coord/state"
   echo skill >"$HOME/.claude/skills/herdr/SKILL.md"
@@ -205,7 +205,7 @@ herdr_coord_installed() {
   ln -s "$1/roles/coordinator.md" "$HOME/.claude/herdr-coord/coordinator.md"
   ln -s "$1/dashboard" "$HOME/.claude/herdr-coord/dashboard"
   local skill
-  for skill in cleanup coord coord-settings kickoff review watch; do ln -s "$1/skills/$skill" "$HOME/.claude/skills/$skill"; done
+  for skill in "${old_names[@]}"; do ln -s "$1/skills/$skill" "$HOME/.claude/skills/$skill"; done
   printf '# app\n\n- Merge: me\n' >"$HOME/.claude/herdr-coord/projects/app.md"
   echo '{"at": 1}' >"$HOME/.claude/herdr-coord/state/limits.json"
 }
@@ -224,20 +224,14 @@ an_install_of_herdr_coord_is_upgraded() {
     local skill
     for skill in coh coh-settings coh-kickoff coh-watch coh-review coh-cleanup; do equals "$(readlink "$skills/$skill")" "$clone/skills/$skill"; done
     equals "$(cat "$HOME/.claude/co-herdr/state/limits.json")" '{"at": 1}'
-    settings_are_there "$skills/coh-settings/settings.sh" "$skills/coord-settings/settings.sh"
+    settings_are_there "$skills/coh-settings/settings.sh"
     # The old ones, as sessions that still run use them.
     [[ -L $HOME/.claude/herdr-coord && $HOME/.claude/herdr-coord -ef $HOME/.claude/co-herdr ]] || fail "the old folder leads nowhere"
     [[ -r $HOME/.claude/herdr-coord/coordinator.md && -x $HOME/.claude/herdr-coord/dashboard/status-line.sh ]] || fail "the role or the status line is gone"
-    for file in kickoff/lead.md kickoff/brief.md kickoff/helper-brief.md review/SKILL.md; do [[ -r $skills/$file ]] || fail "$file is gone"; done
-    for file in kickoff/start-lead.sh kickoff/start-worker.sh kickoff/start-helper.sh cleanup/sweep.sh cleanup/sweep-loop.sh \
-      watch/wait-agent.sh watch/wait-worker.sh watch/watch-ci.sh watch/answer.sh watch/may-merge.sh watch/quiet.sh; do
-      [[ -x $skills/$file ]] || fail "$file is gone"
-    done
-    exits 2 "$skills/watch/wait-worker.sh"; has "usage: wait-agent.sh"
     exits 2 "$HOME/.local/bin/coordinator" layout nonsense
     has "usage: coh"
-    exits 1 "$skills/coord/start.sh" nonsense
-    has "type /coh"
+    # Not the skills'.
+    no_old_names
     lacks_kept
     # And once more changes nothing.
     local before; before=$(snapshot)
@@ -246,14 +240,35 @@ an_install_of_herdr_coord_is_upgraded() {
     equals "$(snapshot)" "$before"
   done
 }
+no_old_names() {
+  local name dead
+  for name in "${old_names[@]}"; do [[ ! -L $HOME/.claude/skills/$name ]] || fail "the old name $name is still there"; done
+  dead=$(find "$HOME" -type l ! -exec test -e {} \; -print); [[ -z $dead ]] || fail "dead links: $dead"
+}
+
+# Of the same name, but not from here: a folder, a link to one, and a link of theirs that leads nowhere.
+a_users_own_skills_of_the_old_names_stay() {
+  local clone="$T/co-herdr" skills="$HOME/.claude/skills" before
+  copy "$clone"; release "$clone"; herdr_coord_installed "$clone"
+  rm "$skills/review" "$skills/watch" "$skills/cleanup"
+  mkdir -p "$skills/review" "$T/mine/skills/watch"; echo mine >"$skills/review/SKILL.md"
+  ln -s "$T/mine/skills/watch" "$skills/watch"; ln -s "$T/gone/skills/cleanup" "$skills/cleanup"
+  mkdir "$skills/kickoff.before-co-herdr"
+  passes "$clone/install.sh"
+  equals "$(cat "$skills/review/SKILL.md")" mine
+  equals "$(readlink "$skills/watch") $(readlink "$skills/cleanup")" "$T/mine/skills/watch $T/gone/skills/cleanup"
+  [[ ! -L $skills/kickoff && ! -L $skills/coord ]] || fail "ours are still there"
+  has "$skills/kickoff.before-co-herdr is yours"
+}
+
 lacks_kept() { local kept; kept=$(find "$HOME" -name '*.before-*'); [[ -z $kept ]] || fail "it took its own links for someone else's: $kept"; }
 
 # A git pull brings the new scripts at once, through the links.
 between_the_pull_and_the_install_the_old_folder_counts() {
   local clone="$T/herdr-coord" old="$HOME/.claude/herdr-coord"
   copy "$clone"; release "$clone"; herdr_coord_installed "$clone"
-  settings_are_there "$HOME/.claude/skills/coord-settings/settings.sh"
-  passes "$HOME/.claude/skills/coord-settings/settings.sh" --project app set Review none
+  settings_are_there "$clone/skills/coh-settings/settings.sh"
+  passes "$clone/skills/coh-settings/settings.sh" --project app set Review none
   has_line "$old/projects/app.md" "- Review: none"
   # shellcheck disable=SC2088  # it prints a ~, for the shell Claude Code runs it in
   equals "$("$old/dashboard/status-line.sh" --settings "$T" | jq -r .statusLine.command)" "~/.claude/herdr-coord/dashboard/status-line.sh"
@@ -302,6 +317,7 @@ a_renamed_clone_takes_its_links_along() {
   passes "$T/co-herdr/install.sh"
   equals "$(readlink "$HOME/.claude/skills/coh-watch")" "$T/co-herdr/skills/coh-watch"
   equals "$(readlink "$HOME/.claude/co-herdr/dashboard")" "$T/co-herdr/dashboard"
+  no_old_names
   lacks_kept
 }
 
@@ -314,6 +330,7 @@ check without_herdr_it_says_where_to_get_it
 check a_link_to_a_skill_that_is_gone_is_removed
 check every_skills_description_is_whole
 check an_install_of_herdr_coord_is_upgraded
+check a_users_own_skills_of_the_old_names_stay
 check between_the_pull_and_the_install_the_old_folder_counts
 check two_folders_with_settings_are_left_for_the_user
 check older_settings_files_are_tidied_up_once

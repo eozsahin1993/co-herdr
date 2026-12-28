@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
 # List the worktrees of the topics of the repo you run it in, each marked:
 #   done  nothing open: removable
-#   keep  an open pull request, a working or blocked agent or its background
-#         job, uncommitted files, a hold, or a branch with nothing committed yet
+#   keep  an open pull request, or one based on its branch, a working or blocked
+#         agent or its background job, uncommitted files, a hold, or a branch with
+#         nothing committed yet
 #   ask   commits that are in no merged pull request and not in the default
 #         branch: only the user can say they're abandoned
 # and remove the ones you name, each only if it is still "done" then.
 #
 #   sweep.sh                          list
-#   sweep.sh --remove <workspace>...  remove: worktree, its agents, local and remote branch
+#   sweep.sh --remove <topic>...      remove: worktree, its agents, local and remote branch.
+#                                     A topic is its workspace's id or label, or its branch
+#   sweep.sh --check <topic>          its verdict, and if it isn't "done", what would be lost
+#                                     without it, and the state that --drop takes. Fails then.
+#                                     With --but <pane>, that agent doesn't count as working:
+#                                     the lead that asks this about its own topic
+#   sweep.sh --drop <topic> <state>   remove one that isn't "done", once the user has seen what
+#                                     --check says and agreed. Never one that is still in use, or
+#                                     has changed since: the state is then another
 #   sweep.sh --remove-done            remove every "done" one whose agents are
 #                                     idle, done or gone; for sweep-loop.sh
 #
@@ -22,12 +31,16 @@ set -euo pipefail
 # shellcheck source=skills/coh-watch/background-job.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-watch/background-job.sh"
 
-usage() { echo "usage: sweep.sh [--remove <workspace>... | --remove-done]" >&2; exit 2; }
-mode=list
+usage() { echo "usage: sweep.sh [--remove <topic>... | --remove-done | --check <topic> [--but <pane>] | --drop <topic> <state>]" >&2; exit 2; }
+mode=list but="" agreed=""
 case ${1:-} in
   "") ;;
   --remove) mode=remove; shift; [[ $# -ge 1 ]] || usage ;;
   --remove-done) mode=remove-done; [[ $# -eq 1 ]] || usage ;;
+  --check)
+    mode=check; [[ $# -eq 2 || ( $# -eq 4 && $3 == --but ) ]] || usage
+    but=${4:-}; set -- "$2" ;;
+  --drop) mode=drop; [[ $# -eq 3 && -n $3 ]] || usage; agreed=$3; set -- "$2" ;;
   *) usage ;;
 esac
 
@@ -59,16 +72,30 @@ background() {
   return 1
 }
 
+# in_use <workspace> <agent status> <branch, or nothing>: prints why nobody may remove it now, not even
+# the user who drops its work, or nothing. Fails if GitHub can't say.
+in_use() {
+  local who="its lead or a worker" based
+  [[ -z $but ]] || who="another agent in it"
+  if [[ $2 == working ]]; then echo "$who is working"; return; fi
+  if [[ $2 == blocked ]]; then echo "$who is blocked: it waits on an answer"; return; fi
+  if [[ -n $but && $2 == unknown ]]; then echo "herdr can't tell what another agent in it is doing"; return; fi
+  if background "$1"; then echo "its lead or a worker has a background job running"; return; fi
+  [[ -n $3 ]] || return 0
+  # GitHub closes a pull request whose base branch is deleted.
+  based=$(gh pr list -R "$repo" --state open --base "$3" --json number --jq '.[0].number // empty') || return 1
+  [[ -z $based ]] || echo "pull request #$based is based on it"
+}
+
 # Prints "<verdict>\t<branch>\t<reason>" for workspace $1, whose agent status is $2, at $3.
 # Prints nothing if git or GitHub can't say: no answer must never read as "done".
 classify() {
-  local ws=$1 status=$2 path=$3 branch shown head changes open merged_head
+  local ws=$1 status=$2 path=$3 branch shown head changes open merged_head used
   branch=$(git -C "$path" branch --show-current) || return 1
   shown=${branch:-(detached)}  # never empty: an empty field is lost when the line is read back
   head=$(git -C "$path" rev-parse HEAD) || return 1
-  if [[ $status == working ]]; then printf 'keep\t%s\tits lead or a worker is working\n' "$shown"; return; fi
-  if [[ $status == blocked ]]; then printf 'keep\t%s\tits lead or a worker is blocked: it waits on an answer\n' "$shown"; return; fi
-  if background "$ws"; then printf 'keep\t%s\tits lead or a worker has a background job running\n' "$shown"; return; fi
+  used=$(in_use "$ws" "$status" "$branch") || return 1
+  if [[ -n $used ]]; then printf 'keep\t%s\t%s\n' "$shown" "$used"; return; fi
   changes=$(git -C "$path" status --porcelain) || return 1
   if [[ -n $changes ]]; then printf 'keep\t%s\tuncommitted files\n' "$shown"; return; fi
   if [[ -n $branch ]]; then
@@ -94,12 +121,60 @@ classify() {
   printf 'ask\t%s\tcommits in no merged pull request\n' "$shown"
 }
 
-# remove <workspace> <agent status> <path> <label>: removes it if it's "done",
-# and says what it did. With --remove-done, says nothing of one it leaves alone.
+# state_of <path> <branch>: a short sum of what is in it, which changes with any commit, there or on
+# GitHub, and with its uncommitted files.
+state_of() {
+  { git -C "$1" rev-parse HEAD && git -C "$1" status --porcelain -uall && git -C "$1" diff HEAD \
+    && { git rev-parse --quiet --verify "refs/remotes/origin/$2" || true; }; } | git hash-object --stdin | cut -c1-12
+}
+
+# lost <path> <branch>: what goes with the topic if it's dropped.
+lost() {
+  local files commits open remote=()
+  files=$(git -C "$1" status --porcelain -uall) || return 1
+  [[ -z $files ]] || printf 'uncommitted files, %s:\n%s\n' "$(wc -l <<<"$files" | tr -d ' ')" "$(head -n 20 <<<"$files" | sed 's/^/  /')"
+  ! git rev-parse --quiet --verify "refs/remotes/origin/$2" >/dev/null || remote=("refs/remotes/origin/$2")
+  commits=$(git -C "$1" log --oneline HEAD ${remote[@]+"${remote[@]}"} --not "origin/$default") || return 1
+  [[ -z $commits ]] || printf 'commits that are not in %s, %s:\n%s\n' "$default" "$(wc -l <<<"$commits" | tr -d ' ')" "$(head -n 20 <<<"$commits" | sed 's/^/  /')"
+  open=$(gh pr list -R "$repo" --state open --head "$2" --json number --jq '.[0].number // empty') || return 1
+  [[ -z $open ]] || echo "pull request #$open: GitHub closes it, as its branch goes"
+  [[ $(git config --get "branch.$2.coordHold") != true ]] || echo "it's on hold: the user is talking with its lead, or wants it kept"
+}
+
+# check_topic <workspace> <agent status> <path> <label>: see --check above.
+check_topic() {
+  local ws=$1 status=$2 path=$3 label=$4 verdict branch reason used gone state
+  if [[ -n $but ]]; then
+    status=$(herdr agent list | jq -r --arg ws "$ws" --arg but "$but" '
+      [.result.agents[] | select(.workspace_id == $ws and .pane_id != $but) | .agent_status]
+      | if index("working") then "working" elif index("blocked") then "blocked"
+        elif all(. == "idle" or . == "done") then "idle" else "unknown" end')
+  fi
+  IFS=$'\t' read -r verdict branch reason < <(classify "$ws" "$status" "$path") \
+    || { echo "$label: can't tell what's open in it, so it stays"; return 1; }
+  if [[ $verdict == "done" ]]; then echo "$label: done ($reason)"; return; fi
+  echo "$label: not finished ($reason)"
+  used=$(in_use "$ws" "$status" "$branch") || return 1
+  if [[ -n $used || $branch == "(detached)" ]]; then echo "it can't be dropped while that is so"; return 1; fi
+  gone=$(lost "$path" "$branch") && state=$(state_of "$path" "$branch") || return 1
+  printf 'dropping it would lose:\n%s\nstate: %s\n' "${gone:-nothing}" "$state"
+  return 1
+}
+
+# remove <workspace> <agent status> <path> <label>: removes it if it's "done", or with --drop if it's as
+# the user saw it, and says what it did. With --remove-done, says nothing of one it leaves alone.
 remove() {
-  local ws=$1 status=$2 path=$3 label=$4 verdict branch reason active msg based
+  local ws=$1 status=$2 path=$3 label=$4 verdict branch reason active msg head used force=()
+  head=$(git -C "$path" rev-parse HEAD) || { echo "$ws $label: can't read its commits, left alone"; return; }
   IFS=$'\t' read -r verdict branch reason < <(classify "$ws" "$status" "$path") \
     || { echo "$ws $label: can't tell what's open in it, left alone"; return; }
+  if [[ $mode == drop && $verdict != "done" ]]; then
+    used=$(in_use "$ws" "$status" "$branch") || { echo "$ws $label: can't tell what's open in it, left alone"; return; }
+    if [[ -z $used && $branch != "(detached)" ]]; then
+      [[ $(state_of "$path" "$branch") == "$agreed" ]] || { echo "$ws $label: it has changed since the user saw what would be lost, left alone"; return; }
+      verdict="done" force=(--force)
+    fi
+  fi
   # Asked again now, for each agent in it: the list above may be minutes old, and
   # gives one status for several tabs. No agent left is fine: it's gone.
   # --remove-done also leaves one alone whose state herdr can't tell.
@@ -109,18 +184,28 @@ remove() {
   if [[ $mode == remove-done ]]; then [[ $verdict == "done" && $active == 0 ]] || return 0; fi
   if [[ $verdict == "done" && $active != 0 ]]; then verdict=keep reason="an agent in it is working or blocked"; fi
   if [[ $verdict != "done" ]]; then echo "$ws $label: $verdict ($reason), left alone"; return; fi
-  herdr worktree remove --workspace "$ws" >/dev/null
+  herdr worktree remove --workspace "$ws" ${force[@]+"${force[@]}"} >/dev/null
   msg="$ws $label: removed"
-  git branch -d "$branch" >/dev/null 2>&1 && msg+=", local branch deleted"
+  # -D, as git doesn't know a squash merge. Only the commit that was looked at: a later one stays.
+  if [[ $(git rev-parse --quiet --verify "refs/heads/$branch") == "$head" ]]; then
+    git branch -D "$branch" >/dev/null 2>&1 && msg+=", local branch deleted"
+  fi
   if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
-    # GitHub closes a pull request whose base branch is deleted this way.
-    if ! based=$(gh pr list -R "$repo" --state open --base "$branch" --json number --jq '.[0].number // empty') || [[ -n $based ]]; then
-      msg+=", remote branch kept${based:+: pull request #$based is based on it}"
-    else
-      gh api -X DELETE "repos/$repo/git/refs/heads/$branch" >/dev/null 2>&1 && msg+=", remote branch deleted"
-    fi
+    gh api -X DELETE "repos/$repo/git/refs/heads/$branch" >/dev/null 2>&1 && msg+=", remote branch deleted"
   fi
   echo "$msg"
+}
+
+# find_topic <name>: its line of the listing, or of several with that name, none.
+find_topic() {
+  awk -F'\t' -v name="$1" '
+    function plain(text) { gsub("/", "-", text); return text }
+    $1 == name { exact = $0; exit }
+    plain($4) == plain(name) || plain($5) == plain(name) { line = $0; found++ }
+    END { if (exact != "") print exact; else if (found == 1) print line }' < <(
+    while IFS=$'\t' read -r ws status path label; do
+      [[ -z $ws ]] || printf '%s\t%s\t%s\t%s\t%s\n' "$ws" "$status" "$path" "$label" "$(git -C "$path" branch --show-current 2>/dev/null || true)"
+    done <<<"$listing")
 }
 
 listing=$(worktrees)
@@ -132,11 +217,16 @@ case $mode in
         || { verdict=keep branch='?' reason="can't tell what's open in it"; }
       printf '%-5s %-6s %-36s %-40s %s\n' "$verdict" "$ws" "$label" "$branch" "$reason"
     done <<<"$listing" ;;
-  remove)
-    for ws in "$@"; do
-      line=$(awk -F'\t' -v ws="$ws" '$1 == ws' <<<"$listing")
-      [[ -z $line ]] && { echo "$ws: not a topic's worktree of this repo, left alone"; continue; }
-      IFS=$'\t' read -r _ status path label <<<"$line"
+  remove|drop|check)
+    for name in "$@"; do
+      line=$(find_topic "$name")
+      if [[ -z $line ]]; then
+        echo "$name: not a topic's worktree of this repo, left alone"
+        [[ $mode != check ]] || exit 1
+        continue
+      fi
+      IFS=$'\t' read -r ws status path label _ <<<"$line"
+      if [[ $mode == check ]]; then check_topic "$ws" "$status" "$path" "$label"; exit; fi
       remove "$ws" "$status" "$path" "$label"
     done ;;
   remove-done)

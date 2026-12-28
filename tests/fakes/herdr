@@ -108,7 +108,7 @@ case "${1:-} ${2:-}" in
     echo "config: ok" ;;
   "worktree remove")
     path=$(list workspaces | jq -er --arg ws "$(option --workspace "$@")" '.[] | select(.workspace_id == $ws) | .worktree.checkout_path')
-    git worktree remove "$path"
+    git worktree remove "$path" ${5:+"$5"}  # --force
     # Its workspace closes with it.
     jq -c --arg path "$path" 'select(.worktree.checkout_path != $path)' "$FAKE/workspaces" >"$FAKE/workspaces.new"
     mv "$FAKE/workspaces.new" "$FAKE/workspaces" ;;
@@ -138,6 +138,7 @@ case "${1:-} ${2:-}" in
       exit 1
     fi
     echo '{}' ;;
+  "notification show") ;;
   "agent prompt") echo '{}' ;;
   # Esc closes a question, unless $FAKE/esc-fails says how many presses do nothing.
   "agent send-keys")

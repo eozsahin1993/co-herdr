@@ -1,20 +1,22 @@
 # Commands
 
-`coh` runs in a terminal. Starting, resuming and opening panes needs a terminal inside herdr. What starts with a slash,
-such as `/coh`, you type in Claude: see [the README](../README.md#the-commands).
+There are two: `/coh`, which you type in Claude, and `coh`, which you type in a terminal. Starting, resuming and opening
+panes needs a session or a terminal inside herdr.
 
-| Command | What it does |
-|---|---|
-| `coh init [dir]` | sets a project up: opens it in herdr, with a coordinator and a general session |
-| `coh <name> [dir]` | starts only a coordinator, with a name you pick |
-| `coh report`, `coh usage` | shows [that pane](dashboard.md) live, right there, until Ctrl-C. `--once` prints it once |
-| `coh layout` | opens the closed panes beside a coordinator again |
-| `coh resume` | brings coordinators back after a restart of herdr |
-| `coh sidebar` | shows what herdr's config needs for [a calmer look](dashboard.md#the-look-of-herdr-itself) |
-| `coh bar` | one line with the plan limits. herdr's own bar runs it |
-| `coh update` | gets the latest release |
-| `coh --version` | says which version you have |
-| `coh help` | prints every command and flag |
+| | `/coh` in Claude | `coh` in a terminal |
+|---|---|---|
+| **Start** a project's coordinator and general session | `/coh`, in a session in the project's folder | `coh init [dir]` |
+| Start only a coordinator, with a name you pick | | `coh <name> [dir]` |
+| **Bring them back** after a restart of herdr | `/coh`: this project's coordinator | `coh resume`: all of them |
+| **Report and usage** | `/coh report`, `/coh usage`: as a list, and [the pane](dashboard.md) opens again if it was closed | `coh report`, `coh usage`: live, until Ctrl-C. `--once` prints it once |
+| Open the closed panes beside a coordinator | `/coh report`, `/coh usage`: that one | `coh layout`: all of them |
+| **Settings** | `/coh settings` | the flags of `coh init` and `coh <name>` |
+| **Start a lead** for a topic | `/coh kickoff <topic>`, in the coordinator | |
+| **Clean up** topics | [`/coh cleanup`](#cleaning-up), in a lead or in the coordinator | |
+| Have the coordinator do something itself | [`/coh yourself <task>`](#when-the-coordinator-should-do-it-itself) | |
+| **Update** co-herdr | | `coh update` |
+| See the version, or every command and flag | | `coh --version`, `coh help` |
+| Give herdr [a calmer look](dashboard.md#the-look-of-herdr-itself) | | `coh sidebar`; `coh bar` is the line that herdr's own bar runs |
 
 ## Starting a coordinator
 
@@ -54,6 +56,23 @@ one. For the odd case where you want it to, type this in its chat:
 ```
 
 That lifts the hook for an hour. Coordinators that already run get this version, hook included, at their next start.
+
+## Cleaning up
+
+A finished topic goes away by itself within the hour. To do it yourself, type `/coh cleanup` in Claude:
+
+| Where | What it does |
+|---|---|
+| in a topic's lead | removes that topic: its worktree, its tabs and its branch, here and on GitHub. The lead's session closes with it |
+| in the coordinator | removes every finished topic, and says which ones it left and why |
+| in the coordinator, `/coh cleanup fix-login` | removes only that one |
+| anywhere else, such as a worker's tab | nothing: it says where to type it |
+
+Finished means that everything is merged and no file is uncommitted. Otherwise nothing is removed, and it says what is
+still open. You can drop the topic anyway: it first shows what you would lose, and asks.
+
+Even then, a topic stays while another agent in it works or waits for an answer, or while another pull request is based on
+its branch.
 
 ## After a restart
 
@@ -111,7 +130,11 @@ The releases named `panes-…` on GitHub are only that program, not a version of
 - The project was called herdr-coord until December 2026. Coming from then, or from a version without the dashboard, run
   `git pull` and then `./install.sh` in the clone, right after each other: until then, new leads can't find their
   instructions. That gives you `coh` and `/coh`, and moves `~/.claude/herdr-coord` to `~/.claude/co-herdr`, with your
-  settings. The old names go on working for now, also in open sessions, and the clone's folder can keep its name.
+  settings. The command `coordinator` goes on working, and the clone's folder can keep its name.
+- The skills from then, such as `/coord` and `kickoff`, are gone: an update takes their links away, and leaves a skill of
+  your own with such a name alone. A coordinator, lead or worker that was started before the skills were called `coh-…`,
+  on December 26, 2026, still asks for the old names. End it and run `coh resume` for a coordinator, or let a lead finish
+  before you update.
 
 ## Uninstalling
 

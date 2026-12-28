@@ -151,11 +151,57 @@ never_done_when_github_cant_say() {
   not_called "worktree remove"
 }
 
-remove_keeps_a_remote_branch_others_build_on() {
+keep_one_that_others_build_on() {
   topic; merged_by_hand; pull open feat/y 8 "" feat/x
+  verdict keep feat/x "pull request #8 is based on it"
   passes "$sweep" --remove w1
-  has "w1 feat-x: removed, local branch deleted, remote branch kept: pull request #8 is based on it"
-  not_called "gh api"
+  passes "$sweep" --drop w1 123456789abc
+  has "w1 feat-x: keep (pull request #8 is based on it), left alone"
+  passes "$sweep" --remove-done
+  not_called "worktree remove"; not_called "gh api"
+}
+
+# git itself doesn't take the branch of a squash merge for merged.
+a_squash_merged_branch_goes_too() {
+  topic; commit "$path"; pull merged feat/x 7 "$(git rev-parse feat/x)"
+  passes "$sweep" --remove w1; has "w1 feat-x: removed, local branch deleted"
+}
+
+remove_takes_a_topic_by_its_label_or_branch() {
+  topic; merged_by_hand
+  worktree feat/y; workspace w2 "$path" feat-y; commit "$path"; git merge -q -m merge feat/y; git push -q origin main
+  passes "$sweep" --remove feat-x feat/y
+  has "w1 feat-x: removed"; has "w2 feat-y: removed"
+}
+
+# Two of one name: neither is a safe guess.
+a_name_that_two_have_removes_nothing() {
+  topic; merged_by_hand
+  worktree feat/y; workspace w2 "$path" feat-x
+  passes "$sweep" --remove feat-x; has "feat-x: not a topic's worktree"
+  not_called "worktree remove"
+}
+
+check_says_what_dropping_it_would_lose() {
+  topic; merged_by_hand
+  passes "$sweep" --check w1; equals "$out" "feat-x: done (all in main)"
+  commit "$path"; touch "$path/new"
+  exits 1 "$sweep" --check feat-x
+  has "not finished (uncommitted files)"; has "?? new"; has "commits that are not in main, 1:"
+  not_called "worktree remove"
+}
+
+drop_takes_only_what_the_user_saw() {
+  topic; commit "$path"
+  exits 1 "$sweep" --check w1
+  local state; state=$(sed -n 's/^state: //p' <<<"$out")
+  commit "$path"
+  passes "$sweep" --drop w1 "$state"; has "it has changed since"; not_called "worktree remove"
+  exits 1 "$sweep" --check w1; state=$(sed -n 's/^state: //p' <<<"$out")
+  agent w1 feat-x-tests working
+  passes "$sweep" --drop w1 "$state"; has "an agent in it is working"; not_called "worktree remove"
+  rm "$FAKE/agents"
+  passes "$sweep" --drop w1 "$state"; has "w1 feat-x: removed, local branch deleted"
 }
 
 remove_done_takes_only_the_done_ones() {
@@ -228,7 +274,12 @@ check remove_goes_on_after_one_it_leaves_alone
 check keep_one_with_the_job_below_an_empty_line
 check keep_one_whose_pane_cant_be_read
 check never_done_when_github_cant_say
-check remove_keeps_a_remote_branch_others_build_on
+check keep_one_that_others_build_on
+check a_squash_merged_branch_goes_too
+check remove_takes_a_topic_by_its_label_or_branch
+check a_name_that_two_have_removes_nothing
+check check_says_what_dropping_it_would_lose
+check drop_takes_only_what_the_user_saw
 check remove_done_takes_only_the_done_ones
 check remove_done_takes_one_whose_agent_is_gone
 check remove_done_leaves_any_agent_that_isnt_idle_or_done

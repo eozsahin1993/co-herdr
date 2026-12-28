@@ -1,9 +1,9 @@
 ---
 name: coh
-description: "Start this project's coordinator, or bring it back, from any Claude session in herdr. With report or usage: that pane of its dashboard. With settings: the project's settings. With kickoff and a topic: a lead for it. With yourself and a task: the coordinator does it itself, this once. Only the user starts it, by typing /coh."
-argument-hint: "[report | usage | settings | kickoff <topic> | yourself <task>]"
+description: "Start this project's coordinator, or bring it back, from any Claude session in herdr. With report or usage: that pane of its dashboard. With settings: the project's settings. With kickoff and a topic: a lead for it. With cleanup: removes the topic of the lead it is typed in, or in the coordinator every finished topic or the one named. With yourself and a task: the coordinator does it itself, this once. Only the user starts it, by typing /coh."
+argument-hint: "[report | usage | settings | kickoff <topic> | cleanup [topic] | yourself <task>]"
 disable-model-invocation: true
-allowed-tools: Bash("${CLAUDE_SKILL_DIR}/start.sh"), Bash("${CLAUDE_SKILL_DIR}/start.sh" report), Bash("${CLAUDE_SKILL_DIR}/start.sh" usage), Skill(coh-settings), Skill(coh-settings *), Skill(coh-kickoff), Skill(coh-kickoff *)
+allowed-tools: Bash("${CLAUDE_SKILL_DIR}/start.sh"), Bash("${CLAUDE_SKILL_DIR}/start.sh" report), Bash("${CLAUDE_SKILL_DIR}/start.sh" usage), Bash("${CLAUDE_SKILL_DIR}/cleanup.sh"), Skill(coh-settings), Skill(coh-settings *), Skill(coh-kickoff), Skill(coh-kickoff *), Skill(coh-cleanup)
 ---
 
 # Coordinator
@@ -16,12 +16,13 @@ What the user typed after `/coh`: "$ARGUMENTS"
   `settings`.
 - **`kickoff` and a topic:** use the coh-kickoff skill, with what came after `kickoff` as the topic, in
   the user's words. Without a topic, ask for it first.
+- **`cleanup`, alone or with a topic:** follow "Clean up".
 - **`yourself` and a task:** if you are the coordinator, do that task yourself now, without a lead: the
   user wants it so, and the hook that refuses you changes lets them through for an hour. Only that task: after it, your role
   holds as before. Without a task, ask for it. If you aren't the coordinator, just do the task.
 - **Anything else:** run nothing. Say that in Claude they can type `/coh` to start the
   coordinator, or `/coh report`, `/coh usage`, `/coh settings`,
-  `/coh kickoff <topic>` or, to a coordinator, `/coh yourself <task>`.
+  `/coh kickoff <topic>`, `/coh cleanup` or, to a coordinator, `/coh yourself <task>`.
 
 ## Show a pane
 
@@ -34,6 +35,27 @@ the pane shows as a list. Post that list as it is, without the `layout:` lines a
 reading anything else up: the user may be on the phone, where panes can't be seen. Add one
 line only if a `layout:` line says that a pane was opened, or why it wasn't. No push
 notification.
+
+## Clean up
+
+```bash
+"${CLAUDE_SKILL_DIR}/cleanup.sh"             # or with the topic they named: cleanup.sh fix-login
+```
+
+It finds out where you are, and what it prints decides:
+
+- **"It goes as soon as your turn is over"**: you are in the topic's own session, which closes with
+  it. Say in one line that the topic is cleaned up and this session closes now, and end your turn:
+  no more commands, or it stays.
+- **"Nothing was removed", with what dropping it would lose**: say what is still open, and list
+  everything it would lose. Then ask with the AskUserQuestion tool whether to keep the topic or to drop
+  it with all of that. Only if they choose to drop it, run
+  `"${CLAUDE_SKILL_DIR}/cleanup.sh" --drop <state>`, with the state it printed, and go on as above.
+  Never without that answer, and never clear the way yourself: don't commit, stash, delete or merge
+  anything, or take off a hold, to make it count as finished.
+- **"Nothing was removed", with anything else**: say so, with what it says to do instead.
+- **"This is the coordinator."**: go on as the coh-cleanup skill's "When the user types /coh cleanup"
+  says. What it printed is the list, or the check of the topic they named.
 
 ## Start it
 
