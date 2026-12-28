@@ -49,6 +49,11 @@ If anything fails, there is no release. If it was a hiccup, run the failed jobs 
 merge that and tag the next number: a tag without a release never counts, and what it had is in the
 next one's notes.
 
-## The recording in the README
+## The pictures in the README
 
-`docs/record.py` makes `docs/demo.gif`, from made-up topics. Its first lines say how.
+All of them show a made-up project.
+
+- `docs/record.py` makes `docs/demo.gif`. Its first lines say how.
+- `docs/diagram.py` writes the diagram, `docs/pictures/how-light.svg` and `how-dark.svg`.
+- `docs/pictures/window.png` and `report.png` are drawn from a screen of the real herdr and the real report, with stand-ins for
+  Claude Code and `gh`. There is no script for them here: take new ones when the panes look different.

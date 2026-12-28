@@ -19,9 +19,9 @@ flowchart TB
         l3["<b>Lead</b><br/>tab: lead"] --> w3["<b>Worker</b><br/>tab: review"]
     end
 
-    t1 --> p1(["Pull request #41"])
-    t2 --> p2(["Pull request #42"])
-    t3 --> p3(["Pull request #43"])
+    t1 --> p1(["Pull request #42"])
+    t2 --> p2(["Pull request #43"])
+    t3 --> p3(["Pull request #44"])
     p1 & p2 & p3 --> merge["<b>Merged</b><br/>checked by the coordinator,<br/>merged by you or by it"]
 ```
 
@@ -127,7 +127,7 @@ agents/                  what is special about Claude Code, and how to add anoth
 install.sh               links it all into place, and gets the panes' program
 release/release.sh       checks a version's tag, writes the notes, and publishes the release, in CI
 tests/                   every check: see developing.md
-docs/                    these pages, and record.py, which makes the recording in the README
+docs/                    these pages, and what makes the README's recording and diagram
 ```
 
 Installed, it's linked into three places:

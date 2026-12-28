@@ -33,7 +33,8 @@ merged
 ```
 
 One row per topic: its status, how far it is, the time in that status since the report first saw it, its pull request,
-and `+2` for two workers. Under it, if there's room, is the title Claude gave the session, or what it asks you. A worker
+and `+2` for two workers. Under it, if there's room, is the title Claude gave the session, or what it asks you. It can only show the question
+if herdr's hook for Claude Code is there: `herdr integration install claude`. A worker
 that waits for an answer shows on its lead's row.
 
 Click a topic to go to its lead in herdr, and an underlined `#42` to open that pull request in your browser. If the

@@ -1,7 +1,7 @@
 # Commands
 
 `coh` runs in a terminal. Starting, resuming and opening panes needs a terminal inside herdr. What starts with a slash,
-such as `/coh`, you type in Claude: see [the README](../README.md#the-commands-youll-use).
+such as `/coh`, you type in Claude: see [the README](../README.md#the-commands).
 
 | Command | What it does |
 |---|---|
@@ -80,8 +80,10 @@ coh update --main      # and back
 What is installed are links into the clone, so what the clone has checked out is what runs on that machine.
 `coh update` changes nothing in a clone with uncommitted changes, or on a branch of your own.
 
-If an update changed the program of the report and usage panes, the next pane you start gets the new one by itself. A
-pane that is open runs the old one until you press Ctrl-C in it and run `coh layout`.
+If an update changed the program of the report and usage panes, the next pane you start gets the new one by itself, and
+so does [herdr's bar](dashboard.md#the-look-of-herdr-itself). A pane that is open runs the old one until you press Ctrl-C in it and run `coh layout`.
+
+The releases named `panes-…` on GitHub are only that program, not a version of co-herdr.
 
 ### From before the first release
 
@@ -91,3 +93,14 @@ pane that is open runs the old one until you press Ctrl-C in it and run `coh lay
   `git pull` and then `./install.sh` in the clone, right after each other: until then, new leads can't find their
   instructions. That gives you `coh` and `/coh`, and moves `~/.claude/herdr-coord` to `~/.claude/co-herdr`, with your
   settings. The old names go on working for now, also in open sessions, and the clone's folder can keep its name.
+
+## Uninstalling
+
+```bash
+rm ~/.local/bin/coh ~/.claude/skills/coh ~/.claude/skills/coh-*
+rm -r ~/.claude/co-herdr ~/co-herdr
+```
+
+This also deletes your settings of every project, in `~/.claude/co-herdr/projects`. End the coordinators and leads first, and
+merge or push what you want to keep. If you don't use herdr without co-herdr: `herdr integration uninstall claude`, and
+`rm -r ~/.claude/skills/herdr`.
