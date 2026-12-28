@@ -20,7 +20,7 @@ want, and you can [change them](docs/settings.md). It works with Claude Code, an
 
 | Agent | What it does |
 |---|---|
-| **Coordinator** | Plans, hands out tasks, checks the results and reports to you. herdr tells it when a lead is done or needs you, so it spends no tokens on waiting. It changes no files itself: [a guard](docs/how-it-works.md#the-coordinator-makes-no-changes) holds it to that, unless you type `/coh yourself`. |
+| **Coordinator** | Plans, hands out tasks, checks the results and reports to you. herdr tells it when a lead is done or needs you, so it spends no tokens on waiting. It changes no files itself: [a guard](docs/how-it-works.md#the-coordinator-makes-no-changes) holds it to that until you lift it. |
 | **Lead** | Owns one task, also called a topic. It changes the code on its own branch, has it reviewed by a fresh agent, and opens the pull request. It does a simple task alone, and splits one with independent parts among workers. |
 | **Worker** | Does one of those parts, side by side with the others. They share the lead's branch and pull request. |
 
