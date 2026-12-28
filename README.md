@@ -7,7 +7,7 @@ task gets a lead, and workers when it's worth splitting. You see all of it live,
 split, who does it, and how it's reviewed and merged. It's opinionated: those decisions are made, so you just say what you
 want, and you can [change them](docs/settings.md). It works with Claude Code, and no other agent yet.
 
-![The herdr window: the list of sessions at the left, the chat with the coordinator in the middle, and the report above the usage at the right.](docs/pictures/window.png)
+![The herdr window. At the left, the sessions, and below them who needs you and why. In the middle, the chat with the coordinator. At the right, the report with how far each task is, from work to merged, and below it the tokens of each task. The plan's limits are at the top.](docs/pictures/layout.png)
 
 ## The team
 
@@ -21,10 +21,11 @@ want, and you can [change them](docs/settings.md). It works with Claude Code, an
 | Agent | What it does |
 |---|---|
 | **Coordinator** | Plans, hands out tasks, checks the results and reports to you. herdr tells it when a lead is done or needs you, so it spends no tokens on waiting. It changes no files itself: [a guard](docs/how-it-works.md#the-coordinator-makes-no-changes) holds it to that, unless you type `/coh yourself`. |
-| **Lead** | Owns one task, also called a topic. It changes the code on its own branch, has it reviewed by a fresh agent, unless you turn that off, and opens the pull request. It does a simple task alone, and splits one with independent parts among workers. |
+| **Lead** | Owns one task, also called a topic. It changes the code on its own branch, has it reviewed by a fresh agent, and opens the pull request. It does a simple task alone, and splits one with independent parts among workers. |
 | **Worker** | Does one of those parts, side by side with the others. They share the lead's branch and pull request. |
 
-You decide what is merged, or leave that to the coordinator. Each role can have [its own model and
+**You set how much runs by itself.** By default a fresh agent reviews every change, and you say what is merged. The review
+can also be thorough, or off, and the coordinator can merge what passed. Each role can have [its own model and
 effort](docs/settings.md#models-and-effort), such as a cheaper model for workers. Otherwise it's your Claude Code default.
 
 ## What you see and hear
@@ -35,9 +36,10 @@ effort](docs/settings.md#models-and-effort), such as a cheaper model for workers
 
 The report, the usage and the sidebar share the colors of your herdr theme.
 
-- **Report:** every task, how far it is, and what it asks you.
-- **Usage:** your plan's limits, and each task's tokens today.
-- **Sidebar:** every agent and its status. [One command](docs/dashboard.md#the-look-of-herdr-itself) puts who needs you first.
+- **Report:** every task, how far it is, and what it asks you. With less room, it draws the same way shorter.
+- **Usage:** each task's tokens today, and your plan's limits.
+- **Sidebar:** every agent and its status. After [one command](docs/dashboard.md#the-look-of-herdr-itself) it's as in the
+  picture: who needs you first, and why.
 - **Sound:** when an agent you aren't looking at needs you or is done. Pop-ups too, if you turn them on in herdr.
 - **Phone:** the coordinator is in the Claude app from the start. On the go you talk to that one chat, instead of switching
   between sessions: it knows every task, tells you who needs you, and passes your answers on. It can also [notify
