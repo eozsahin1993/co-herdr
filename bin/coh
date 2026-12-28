@@ -104,13 +104,28 @@ fi
 [[ ${1:-} != settings ]] || die "to see and change the project's settings, type /coh settings in Claude"
 [[ ${1:-} != kickoff ]] || die "to start a lead for a topic, type /coh kickoff <topic> in Claude, in the coordinator's session"
 # `coh layout`, from a coordinator's workspace, opens again what is missing
-# of the panes beside it, or only the one named.
+# of the panes beside it, or only the one named. Run in the folder of another coordinator, as after a
+# cd there, it's about that one: its own panes being there would say nothing about those.
+layout_of_folder() {
+  local own=${HERDR_WORKSPACE_ID:-} here space
+  here=$(git rev-parse --show-toplevel 2>/dev/null) || here=$PWD
+  here=$(cd "$here" && pwd -P) || return 0
+  if find_coordinator "$own" && [[ $here == "$dir" ]]; then return 0; fi
+  while IFS= read -r space; do
+    if [[ -z $space || $space == "$own" ]] || ! find_coordinator "$space" || [[ $here != "$dir" ]]; then continue; fi
+    echo "layout: for the coordinator in $dir (herdr workspace $space)"
+    export HERDR_WORKSPACE_ID=$space
+    return 0
+  done < <(herdr workspace list 2>/dev/null | jq -r '.result.workspaces[]
+    | select((.label // "") | . == "coordinator" or endswith("-coord")) | .workspace_id' 2>/dev/null)
+}
 if [[ ${1:-} == layout ]]; then
   [[ $# -eq 1 || ( $# -eq 2 ) ]] || usage
   [[ $# -eq 1 ]] || is_tile "$2" || usage
   [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
   open="$dashboard/open.sh"
   [[ -x $open ]] || die "the dashboard isn't installed: in a terminal, run co-herdr's install.sh again"
+  layout_of_folder
   exec "$open" ${2:+--only "$2"}
 fi
 # `coh resume` brings coordinators and general sessions back after a restart of herdr.

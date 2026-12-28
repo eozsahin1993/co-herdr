@@ -10,7 +10,7 @@
 # Safe to run again, as `coh layout` does. It goes by the panes' names:
 # - a missing pane is opened in its place, never a second one of a name;
 # - the report or the usage is started again only in the pane of that name, and
-#   only while that sits at a shell prompt, as after a restart of herdr;
+#   only while that sits at a shell prompt with nothing typed, as after a restart of herdr;
 # - every other pane is left alone, and so is everything if the user's own changes
 #   leave no clear place for a missing pane. It says so then.
 set -euo pipefail
@@ -74,6 +74,14 @@ at_prompt() {
     and (.foreground_processes[0].name | IN("sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "elvish", "xonsh"))' <<<"$now" >/dev/null || return 1
   [[ $(cd "$(jq -r '.foreground_processes[0].cwd // empty' <<<"$now")" 2>/dev/null && pwd -P) == "$dir" ]]
 }
+# typed <pane>: whether something is typed at its prompt, which the command would end up behind. A
+# prompt can look like anything, so this goes by the last line on the screen: a character that ends
+# a prompt, one space, and more. A line that ends with such a character is a prompt on its own.
+typed() {
+  local line
+  line=$(herdr pane read "$1" --source visible | sed 's/[[:space:]]*$//' | grep . | tail -n 1) || return 1
+  grep -E '([$%#>]|❯|»|λ) [^[:space:]]' <<<"$line" >/dev/null && ! grep -E '([$%#>]|❯|»|λ)$' <<<"$line" >/dev/null
+}
 # The one way in: what the user types in any other pane, too. With its folder, as that may
 # not be on the PATH. The pane's own shell reads the ~, whichever shell that is.
 # shellcheck disable=SC2088
@@ -98,7 +106,9 @@ for name in report usage; do
   pane=$(id_of "$name")
   [[ -n $pane ]] || continue
   if runs "$pane" "$name"; then continue; fi
-  if at_prompt "$pane"; then
+  if at_prompt "$pane" && typed "$pane"; then
+    say "something is typed in the $name pane: left alone"
+  elif at_prompt "$pane"; then
     start "$pane" "$name"
     did+="${did:+, }started the $name again"
   else

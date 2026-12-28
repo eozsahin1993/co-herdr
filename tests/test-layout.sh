@@ -127,6 +127,47 @@ a_shell_in_another_folder_is_left_alone() {
   unchanged
 }
 
+a_line_being_typed_is_left_alone() {
+  coordinator_workspace
+  local line
+  now_runs r ""
+  for line in 'me@mac app-coord % git sta' 'app ❯ ls'; do
+    screen r $'me@mac app-coord % coh report\n'"$line"$'\n\n'
+    layout
+    has "something is typed in the report pane"
+    unchanged
+  done
+  # Prompts on their own, one of them with a > inside.
+  for line in 'me@mac app-coord %' '➜  app-coord git:(main) ✗' 'app > main >'; do
+    now_runs r ""; screen r $'me@mac app-coord % coh report\n'"$line"$'\n\n'
+    layout
+    has "started the report again"
+  done
+}
+
+# As from another coordinator: herdr's workspace is that of who runs it, and its panes are all there.
+in_another_coordinators_folder_it_is_about_that_one() {
+  coordinator_workspace
+  now_runs r ""
+  local other
+  worktree other-coord; other=$path
+  workspace w2 "$other" coordinator
+  jq -nc '{workspace_id: "w2", pane_id: "c2", agent: "claude", name: "other-coord", agent_status: "idle"}' >>"$FAKE/agents"
+  local name
+  for name in report usage; do
+    jq -nc --arg name "$name" --arg cwd "$other" '{pane_id: "\($name)2", workspace_id: "w2", tab_id: "w2:t1", label: $name, cwd: $cwd,
+      runs: "bash /u/.local/bin/coh \($name)", rect: {x: 0, y: 0, width: 9, height: 9}}' >>"$FAKE/panes"
+  done
+  export HERDR_WORKSPACE_ID=w2
+  cd "$other" || exit 1
+  layout; has "layout: all panes are there"; lacks "for the coordinator in"; unchanged
+  cd "$T/worktrees/web-coord" || exit 1
+  layout
+  has "layout: for the coordinator in $T/worktrees/web-coord (herdr workspace w1)"
+  has "started the report again"
+  equals "$(changes)" "herdr pane run r ~/.local/bin/coh report"
+}
+
 the_users_own_panes_are_left_alone() {
   coordinator_workspace
   pane mine "" "" 100 0 95 80
@@ -296,6 +337,8 @@ check several_closed_panes_come_back_too
 check after_a_herdr_restart_the_screens_start_again
 check a_busy_pane_is_left_alone
 check a_shell_in_another_folder_is_left_alone
+check a_line_being_typed_is_left_alone
+check in_another_coordinators_folder_it_is_about_that_one
 check the_users_own_panes_are_left_alone
 check without_a_clear_place_nothing_opens
 check two_panes_of_one_name_are_pointed_out
