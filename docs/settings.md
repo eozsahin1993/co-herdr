@@ -1,7 +1,16 @@
 # Settings
 
-Each project has its own. The coordinator asks for the main ones the first time it starts in a project. To change one
-later, tell the coordinator, type `/coh settings` in Claude, or start the coordinator again with a flag.
+You set things once, for all your projects. A project only has a setting of its own where it differs.
+
+- The first coordinator you ever start asks how much to review, what kind of pull requests you want, and how many leads
+  may be busy at once. The answers count for all projects, and no other project asks again.
+- Who merges is asked once in each project, and only counts there. So a coordinator never merges in a new project because
+  you allowed it in another one.
+- "Review more thoroughly" changes it for all projects, and "review more thoroughly in this project" only there. The
+  coordinator says which of the two it did.
+
+`/coh settings` in Claude shows what counts in a project, and marks where it differs from the others. You can also
+start a coordinator with a flag, which sets it for that project alone.
 
 | Flag | Values | Default |
 |---|---|---|
@@ -16,12 +25,48 @@ later, tell the coordinator, type `/coh settings` in Claude, or start the coordi
 
 It doesn't ask about the last three.
 
-Anything else, tell the coordinator once, and it holds for that project from then on: "two at a time at most", "run
-`make setup` in new worktrees". It tells you what it wrote down. An instruction for one task, such as "skip the review
-here", counts for that task only.
+Anything else, tell the coordinator once, and it holds from then on: "write pull requests in English" for all projects, "run
+`make setup` in new worktrees here" for one. It tells you what it wrote down. An instruction for one task, such as "skip
+the review here", counts for that task only. Rules for your whole team belong in the repo's `CLAUDE.md` instead.
 
-All of it is in `~/.claude/co-herdr/projects/<repo>.md`, one line each, which you can read and edit. Keep it in your
-dotfiles if you like, so every machine has it. Rules for your whole team belong in the repo's `CLAUDE.md` instead.
+## Where it all is
+
+In `~/.claude/co-herdr`, in plain text that you can read and edit:
+
+| File | What is in it |
+|---|---|
+| `settings.md` | your settings and rules for all projects |
+| `projects/<project>.md` | the settings of one project, where it differs, and who merges there |
+| `projects/notes/<project>.md` | its own rules, and its "Next up" list of ideas and open questions |
+
+For each setting, the project's own line counts, else the one in `settings.md`, else the default. For example, with this
+`settings.md`:
+
+```markdown
+- Review: skim
+- PRs: single
+- Workers: 3
+```
+
+and this `projects/website.md`:
+
+```markdown
+- Merge: me
+- Review: thorough
+```
+
+website is reviewed thoroughly and its coordinator merges. It opens single pull requests, with three leads at most, like
+all others.
+
+To have the same settings on every machine, keep `settings.md` in your dotfiles and link to it. `projects/` can be a link
+too, as a whole folder. co-herdr writes to what the link leads to, and leaves the link.
+
+### From before there was a shared file
+
+Each project had all of its settings, rules and ideas in `projects/<project>.md`. An update leaves the settings there, so
+everything goes on as it was, and moves the rules and the "Next up" list to `projects/notes/`. It takes a setting out of a
+project only once `settings.md` says the same, and never who merges. The file as it was is in `backup/projects/`. If
+several machines share these files, update co-herdr on all of them.
 
 ## Permissions
 
@@ -59,7 +104,7 @@ A long chat costs tokens on every turn, so the coordinator keeps little in its o
 - **It can summarize early.** With `Compact at` set, its chat is summarized a little before that size, about 67,000
   tokens in for `100k`. That overrides your own `/autocompact` in the coordinator's session, and only there. A change
   needs a restart of the coordinator.
-- **Nothing important is only in the chat.** Lasting rules are in the settings file, and a topic's decisions in its pull
-  request. Ideas and open questions are on a "Next up" list in the settings file: say "put that on next up", or "what's
+- **Nothing important is only in the chat.** Lasting rules are in your settings, and a topic's decisions in its pull
+  request. Ideas and open questions are on the project's "Next up" list: say "put that on next up", or "what's
   next up?".
 - **Diffs and logs stay out of it.** Subagents read them and return a few lines.

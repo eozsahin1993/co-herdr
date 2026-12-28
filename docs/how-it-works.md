@@ -44,7 +44,7 @@ for it. Only `coh` is yours to type, and the others aren't in your `/` menu. You
 | [**coh-watch**](../skills/coh-watch/SKILL.md) | wait for a lead, a worker or a CI run, pass an answer on, and pick lost waits up again | `wait-agent.sh`, `watch-ci.sh`, `answer.sh`, `may-merge.sh`, `quiet.sh` |
 | [**coh-review**](../skills/coh-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief |
 | [**coh-cleanup**](../skills/coh-cleanup/SKILL.md) | remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
-| [**coh-settings**](../skills/coh-settings/SKILL.md) | see and change a project's settings | `settings.sh` |
+| [**coh-settings**](../skills/coh-settings/SKILL.md) | see and change the settings, for all projects or one | `settings.sh` |
 | [**coh**](../skills/coh/SKILL.md) | what `/coh` does | `start.sh` |
 
 ### Starting a lead
@@ -134,8 +134,8 @@ docs/                    these pages, and what makes the README's recording and 
 
 - `~/.local/bin/coh`: the command;
 - `~/.claude/skills/`: the skills;
-- `~/.claude/co-herdr/`: the role, the dashboard, your settings per project in `projects/`, and what the scripts remember
-  in `state/`.
+- `~/.claude/co-herdr/`: the role, the dashboard, your settings in `settings.md` and, where a project differs, in
+  `projects/`, older files as they were in `backup/`, and what the scripts remember in `state/`.
 
 A file that is in the way is kept, as `<name>.before-co-herdr`. The installer also adds herdr's own skill, which teaches
 agents the herdr commands, as `~/.claude/skills/herdr`, if you have none.

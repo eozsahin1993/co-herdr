@@ -127,6 +127,21 @@ leads_get_the_projects_permission_mode() {
   called "--permission-mode manual"
 }
 
+the_settings_for_all_projects_count_for_leads() {
+  local settings="$root/skills/coh-settings/settings.sh"
+  "$settings" --shared set Permissions manual >/dev/null
+  "$settings" --shared set "Worker model" opus >/dev/null
+  "$settings" --shared set Workers 1 >/dev/null
+  passes "$start" fix/x
+  has "permissions manual"; has "model opus"
+  workspace w1 "$T/w1" feat-a working; agent w1 feat-a working
+  exits 1 "$start" fix/y
+  has "allows 1 at once"
+  limit 2; worker_model sonnet
+  passes "$start" fix/y
+  has "model sonnet"
+}
+
 without_a_worker_model_claude_gets_its_default() {
   passes "$start" fix/x
   has "model default"
@@ -165,7 +180,7 @@ a_model_for_one_task_beats_the_setting() {
 }
 
 a_worker_model_of_several_words_is_refused() {
-  worker_model "sonnet for now"
+  by_hand "Worker model" "sonnet for now"
   exits 1 "$start" fix/x
   has "must be one word"
   nothing_started
@@ -221,6 +236,7 @@ check a_setup_that_works_prints_nothing
 check a_failed_setup_starts_no_lead
 check base_picks_the_branch_to_start_from
 check leads_get_the_projects_permission_mode
+check the_settings_for_all_projects_count_for_leads
 check without_a_worker_model_claude_gets_its_default
 check a_fixed_worker_model_goes_to_every_lead
 check auto_without_a_model_starts_on_the_default_and_says_so

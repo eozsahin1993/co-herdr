@@ -1,4 +1,4 @@
-//! The project's settings, which the coh-settings skill keeps: its settings.sh reads them.
+//! The settings in force in a project, which the coh-settings skill keeps: its settings.sh reads them.
 
 use crate::system::{run, stamp, Stamp};
 use std::env;
@@ -7,8 +7,8 @@ use std::path::PathBuf;
 pub struct Settings {
     project: String,
     script: String,
-    /// The settings file, as it was when last read.
-    read: Option<(String, Stamp)>,
+    /// The settings files, the one for all projects and this project's, as they were when last read.
+    read: Option<Vec<(String, Stamp)>>,
 }
 
 impl Settings {
@@ -24,16 +24,17 @@ impl Settings {
         run(&self.script, &[&["--project", self.project.as_str()], args].concat())
     }
 
-    /// The value of a setting, or "" if it isn't set. None if the file is the same as the last time,
+    /// The value of a setting in force, or "" if it has none. None if the files are the same as the last time,
     /// so that nothing is started for it, or if it can't be read: then the next call tries again.
     pub fn news(&mut self, key: &str) -> Option<String> {
-        if self.read.as_ref().is_some_and(|(path, before)| *before == stamp(path)) {
+        if self.read.as_ref().is_some_and(|files| files.iter().all(|(path, before)| *before == stamp(path))) {
             return None;
         }
-        let path = self.run(&["path"]).unwrap_or_default().trim().to_owned();
-        let before = stamp(&path); // from before it is read, so that a change meanwhile isn't missed
+        let files = self.run(&["files"]).unwrap_or_default();
+        // From before they are read, so that a change meanwhile isn't missed.
+        let before: Vec<_> = files.lines().map(|path| (path.to_owned(), stamp(path))).collect();
         let value = self.run(&["get", key]);
-        self.read = (!path.is_empty() && value.is_some()).then_some((path, before));
+        self.read = (!before.is_empty() && value.is_some()).then_some(before);
         value.map(|value| value.trim().to_owned())
     }
 }

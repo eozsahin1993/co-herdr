@@ -22,8 +22,8 @@ Write `<kind>.sh` with these, and look at `claude.sh` for how:
 | `agent_question` | prints the question that the screen on stdin shows, or fails if it's anything else, such as an approval |
 | `agent_close_question` | the key that closes a question without an answer |
 
-Then a project's leads and workers run on it with the line `- Agent: <kind>` in the project's
-settings (`settings.sh set Agent <kind>`). Agents already running aren't affected: each is
+Then a project's leads and workers run on it with the setting `Agent`
+(`settings.sh set Agent <kind>`, or `--shared set` for all projects). Agents already running aren't affected: each is
 read by the kind herdr says it is.
 
 Find out with the real agent, as the scripts can't make up for these:

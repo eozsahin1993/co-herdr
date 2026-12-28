@@ -130,5 +130,11 @@ worktree() {
   git -C "$repo" worktree add -q -b "$1" "$path" origin/main
 }
 
+# by_hand <Key> <value>: the settings of the project app, written by hand, as settings.sh refuses a wrong value.
+by_hand() {
+  mkdir -p "$HOME/.claude/co-herdr/projects"
+  printf -- '# app\n\n- %s: %s\n' "$1" "$2" >"$HOME/.claude/co-herdr/projects/app.md"
+}
+
 # commit <dir>: a new commit there.
 commit() { git -C "$1" commit -q --allow-empty -m "work"; }

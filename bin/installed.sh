@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # what it sets is for the script that sources it
 # Sourced by every script that needs what install.sh put in place. Sets:
-#   data          the role, the dashboard, the settings in projects/ and what scripts remember in state/
+#   data          the role, the dashboard, the settings in settings.md and projects/, and what scripts remember in state/
 #   settings_sh   the coh-settings skill's script, the only one that reads and writes settings
 #
 # Until December 2026 the folder was ~/.claude/herdr-coord and the skill coord-settings. A

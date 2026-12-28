@@ -346,13 +346,13 @@ it_moves_unless_the_setting_is_off() {
   topic w1 feat/x working; topic w2 feat/y blocked
   local value
   for value in "" on sometimes; do   # not set, on, and one it doesn't know
-    [[ -z $value ]] || animations_are "$value"
+    [[ -z $value ]] || by_hand Animations "$value"
     passes live report
     has ⠹; has ⠴
     (( $(redraws) > 8 )) || fail "$value: only $(redraws) redraws"
   done
   for value in off Off; do
-    animations_are "$value"
+    by_hand Animations "$value"
     passes live report
     has ▸; lacks ⠋; lacks ⠹
     (( $(redraws) <= 4 )) || fail "$value: $(redraws) redraws"
@@ -363,8 +363,9 @@ an_open_pane_follows_the_setting() {
   topic w1 feat/x working
   animations_are off
   live report "$T/done" >"$T/screen" & local screen=$!
-  sleep 3; animations_are on
-  sleep 7; animations_are off
+  # This project's own one goes, and the one for all projects counts, also when that changes.
+  sleep 3; "$root/skills/coh-settings/settings.sh" --project app remove Animations >/dev/null
+  sleep 7; "$root/skills/coh-settings/settings.sh" --shared set Animations off >/dev/null
   sleep 7; touch "$T/done"; wait "$screen"
   out=$(cat "$T/screen")
   in_order ▸ ⠹ ▸

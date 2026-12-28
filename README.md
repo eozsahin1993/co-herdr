@@ -196,7 +196,8 @@ Control](https://code.claude.com/docs/en/remote-control). It doesn't work with a
 
 ### Change a setting
 
-Tell the coordinator: "review more thoroughly", "at most two leads at once". Or type `/coh settings` in its chat to see
+Tell the coordinator: "review more thoroughly", "at most two leads at once". That counts for all your projects, unless
+you add "in this project". Only who merges is always for one project. Or type `/coh settings` in its chat to see
 them all. [What you can set](docs/settings.md)
 
 ### Update

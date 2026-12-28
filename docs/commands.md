@@ -26,7 +26,7 @@ coh api ~/code/api --review thorough --merge me
 coh --no-repo desk ~/Desk               # one without a repository: research, ideas, odd jobs
 ```
 
-The flags set the project's [settings](settings.md), so that the coordinator doesn't ask.
+The flags set the [settings](settings.md) of that project alone, so that the coordinator doesn't ask.
 
 In herdr, `init` gives the coordinator and the general session a worktree each, labelled `coordinator` and `general`,
 under the project. In a folder without a repository, both run in the folder itself, labelled `website-coord` and
@@ -106,6 +106,6 @@ rm ~/.local/bin/coh ~/.claude/skills/coh{,-cleanup,-kickoff,-review,-settings,-w
 rm -rf ~/.claude/co-herdr ~/co-herdr
 ```
 
-This also deletes every project's settings, with its "Next up" list, and any work of your own in the clone that isn't
+This also deletes your settings and rules, and every project's "Next up" list, and any work of your own in the clone that isn't
 pushed. If you don't use herdr without co-herdr: `herdr integration uninstall claude`, and `rm -r ~/.claude/skills/herdr`.
 A file of yours that the installer moved out of the way is still there, as `<name>.before-co-herdr`.
