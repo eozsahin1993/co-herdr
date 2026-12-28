@@ -289,13 +289,16 @@ insert() {
     }'
 }
 
-# has_more <file> <Key>: whether it says more about that setting than its value: see more_in.
-has_more() { more_in "$1" | KEY=$2 awk 'index($0, "- " ENVIRON["KEY"] ":") == 1 { found = 1 } END { exit !found }'; }
+# count_of <Key>: how many of the lines on stdin are for that setting. A number, not a yes or no by its
+# status, which can't be told from an error.
+count_of() { KEY=$1 awk "$awk_lib"'!next_up && index($0, "- " ENVIRON["KEY"] ":") == 1 { n++ } END { print n + 0 }'; }
 
 # set_line <file> <Key> <value>: in place of the first line for it. What is indented below that stays, and so
 # does a second line for it with something below: that would belong to another one otherwise.
 set_line() {
-  if [[ -e $1 ]] && KEY=$2 awk "$awk_lib"' !next_up && index($0, "- " ENVIRON["KEY"] ":") == 1 { found = 1 } END { exit !found }' "$1"; then
+  local lines=0
+  if [[ -e $1 ]]; then lines=$(count_of "$2" <"$1") || die "couldn't read $1, so it stays as it is"; fi
+  if (( lines > 0 )); then
     KEY=$2 LINE="- $2: $3" rewrite "$1" '
       { line[NR] = $0; is_it[NR] = (!next_up && index($0, "- " ENVIRON["KEY"] ":") == 1) }
       END {
@@ -566,7 +569,9 @@ case ${1:-} in
         [[ -z $differs || $differs == "$new" ]] || echo "but $project has its own, which counts there: - $2: $differs. To follow the shared one: settings.sh remove '$2'"
       else
         take_lock
-        if [[ $2 != Merge && $(value_in "$shared" "$2") == "$new" ]] && ! has_more "$own" "$2"; then
+        # More about it than a value, such as an exception, keeps its line.
+        more=$(more_in "$own" | count_of "$2") || die "couldn't read $own, so it stays as it is"
+        if [[ $2 != Merge && $more == 0 && $(value_in "$shared" "$2") == "$new" ]]; then
           drop_line "$own" "$2"
           echo "set: - $2: $new, as for all projects. So $project has no line of its own, and follows the shared one from now on"
         else

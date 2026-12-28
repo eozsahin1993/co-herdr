@@ -658,9 +658,8 @@ a_folder_may_have_any_name() {
   done
 }
 
-# As with a full disk: awk stops halfway, at each of its calls in turn.
-notes_are_never_cut_short() {
-  local n status
+# failing_awk: one that stops halfway at its call number $FAIL_AT, as with a full disk. Calls are in $T/calls.
+failing_awk() {
   mkdir "$T/bin"
   cat >"$T/bin/awk" <<EOF
 #!/usr/bin/env bash
@@ -669,6 +668,28 @@ if [[ \$(wc -l <"$T/calls") -eq \$FAIL_AT ]]; then $(command -v awk) "\$@" | hea
 exec $(command -v awk) "\$@"
 EOF
   chmod +x "$T/bin/awk"
+}
+
+an_error_while_setting_never_loses_an_exception() {
+  local n status before='- Merge: me
+- Review: none
+  - except docs'
+  failing_awk
+  passes "$settings" --shared set Review thorough
+  for n in $(seq 1 8); do
+    mkdir -p "$(data)/projects"; printf '%s\n' "$before" >"$(file)"
+    : >"$T/calls"
+    status=0; FAIL_AT=$n PATH="$T/bin:$PATH" "$settings" set Review thorough >/dev/null 2>&1 || status=$?
+    grep -q 'except docs' "$(file)" || fail "call $n: the exception is gone"
+    equals "$(grep -c '^- Review' "$(file)")" 1
+    if [[ $status -eq 0 ]]; then is Review thorough; else equals "$(cat "$(file)")" "$before"; fi
+  done
+  [[ $(wc -l <"$T/calls") -lt 8 ]] || fail "it needs more rounds than 8 to try every call"
+}
+
+notes_are_never_cut_short() {
+  local n status
+  failing_awk
   for n in $(seq 1 14); do
     rm -rf "$(data)"; old_file; mkdir -p "$(data)/projects/notes"
     printf '# app\n\n- a rule that is long enough to be cut, from before\n\n## Next up\n\n- an idea from before\n' >"$(notes)"
@@ -818,6 +839,7 @@ check what_is_below_a_setting_never_moves_to_another
 check a_file_that_changes_during_the_move_gives_no_doubles
 check a_changed_file_moves_as_if_it_had_always_been_so
 check a_folder_may_have_any_name
+check an_error_while_setting_never_loses_an_exception
 check notes_are_never_cut_short
 check a_rule_that_is_below_a_heading_in_the_notes_is_still_added
 check one_that_cant_be_written_stays_and_still_counts
