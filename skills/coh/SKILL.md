@@ -13,7 +13,7 @@ What the user typed after `/coh`: "$ARGUMENTS"
 - **Nothing:** follow "Start it".
 - **`report` or `usage`:** follow "Show a pane".
 - **`settings`, alone or with a change to make:** use the coh-settings skill, with what came after
-  `settings`.
+  `settings`. Alone, it posts the table of settings and asks nothing.
 - **`kickoff` and a topic:** use the coh-kickoff skill, with what came after `kickoff` as the topic, in
   the user's words. Without a topic, ask for it first.
 - **`cleanup`, alone or with a topic:** follow "Clean up".

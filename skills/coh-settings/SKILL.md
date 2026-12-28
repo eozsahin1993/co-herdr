@@ -18,13 +18,21 @@ the project.
 
 ## Show them
 
+For "show my settings", or `/coh settings` with nothing else:
+
 ```bash
-<skill dir>/settings.sh show
+<skill dir>/settings.sh show --chat
 ```
 
-It prints one table, with the value in force and where it comes from: **this project** marks
-where this one differs. Show the user that table, and the rules below it. What it lists under "Not
-set yet" only the coordinator asks for, as its role says.
+Your reply is what it prints, as it is: the table, the rules and the line on how to change
+something. The user can't see the output of your commands, so without that reply they see nothing. Then end the
+turn. Ask nothing, not with the AskUserQuestion tool either: a dialog hides the table, above all on
+a phone. The user says in words what to change.
+
+For yourself, `settings.sh show` prints more: the defaults, "Next up", the files, and under "Not set
+yet" what only the coordinator asks for, at its start, as its role says.
+
+What each setting can be:
 
 | Setting | Values | Default |
 |---|---|---|
@@ -51,11 +59,7 @@ repo says what another one needs.
   counts here: then also take that out with `remove`, as the user wants the new one here too.
   A value that is the same as the shared one gets no line of its own: the project then follows the
   shared one, also when that changes. `Merge` is always for this project alone, and the script refuses it with `--shared`.
-- **"Show my settings", or `/coh settings` with nothing else:** show them,
-  then ask with the AskUserQuestion tool. Ask one question per setting, with
-  the current value first and marked "(current)". Change only what they
-  picked differently, and ask whether it's for all projects or this one if they didn't
-  say. Their own rules (a setup command, a habit) come in through "Other".
+- **A rule of their own** (a setup command, a habit): add it with `add`, as one short line.
 
 ```bash
 <skill dir>/settings.sh --shared set Review thorough    # for all projects

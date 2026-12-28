@@ -13,7 +13,7 @@ app=/work/app
 # hook <JSON>: what Claude Code gets back. Fails the check if it takes too long: an endless loop.
 hook() {
   local before=$SECONDS
-  HOME=${home:-$HOME} "$root/bin/guard.sh" <<<"$1" >"$T/reply" 2>"$T/errors" || fail "the hook ended with $?, for: $1"
+  HOME=${home:-$HOME} COH_ONLY_IN=${home:-$T} "$root/bin/guard.sh" <<<"$1" >"$T/reply" 2>"$T/errors" || fail "the hook ended with $?, for: $1"
   (( SECONDS - before < 3 )) || fail "the hook takes too long, for: $1"
   [[ ! -s $T/errors ]] || fail "the hook complained: $(cat "$T/errors")"
   out=$(cat "$T/reply")

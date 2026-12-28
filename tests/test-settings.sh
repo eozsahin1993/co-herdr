@@ -803,6 +803,121 @@ wrong_calls_print_the_usage() {
   exits 1 "$settings" next remove 1
 }
 
+# fits: no line of the output is over 80 characters.
+fits() {
+  python3 -I -c 'import sys; sys.exit(any(len(l.rstrip("\n")) > 80 for l in open(sys.argv[1], encoding="utf-8")))' <(printf '%s\n' "$out") \
+    || fail "over 80 columns: $out"
+}
+coh() { passes "$root/bin/coh" settings; fits; }
+
+coh_settings_shows_a_project_with_its_own() {
+  passes "$settings" --shared set Review skim
+  passes "$settings" --shared set Workers 3
+  passes "$settings" --shared add 'Pull requests in English, · with enough words in the rule to need a second line of it'
+  passes "$settings" set Review thorough
+  passes "$settings" set Merge me
+  passes "$settings" set 'Worker model' a-model-with-a-name-that-is-longer-than-the-column-is-wide
+  passes "$settings" add 'Setup: npm ci'
+  mkdir -p sub; cd sub || exit 1
+  HERDR_ENV="" coh
+  has "Settings of app"$'\n\n'"Setting        Value                                      From"$'\n'
+  has "Review         thorough: a full code review               this project"$'\n'"$(printf '%58s' '')(others: skim)"
+  has "Merge          me: the coordinator merges                 this project"
+  has "Workers        3: at most 3 busy at once, leads included  all projects"
+  has "PRs            single: one per task                       default"
+  has "Compact at     not set: your own /autocompact decides     default"
+  has $'Rules for all projects\n\n- Pull requests'; has $'\n  '; has $'Rules for this project\n\n- Setup: npm ci'
+  lacks "|"; lacks "**"; lacks "# "
+  equals "$(tail -1 <<<"$out")" "To change them, type /coh settings in Claude and say what you want changed."
+}
+
+coh_settings_shows_a_project_without_its_own() {
+  coh
+  has "Settings of app"; has "Merge          you: you merge "; lacks "this project"; lacks "Rules"
+  [[ ! -e $(data) ]] || fail "looking made files"
+}
+
+coh_settings_outside_a_project_shows_those_for_all() {
+  passes "$settings" --shared set Review thorough
+  passes "$settings" --shared add 'English only'
+  mkdir -p "$T/desk"; cd "$T/desk" || exit 1
+  coh
+  has "Settings of all your projects"; has "Merge          set in each project"; has "thorough: a full code review"; has "- English only"
+  passes "$settings" set Merge me  # now it is one, without a repository
+  coh
+  has "Settings of desk"; has "me: the coordinator merges"
+}
+
+show_for_people_writes_nothing_and_still_shows_an_older_files_rules() {
+  local before form
+  old_file; before=$(cat "$(file)")
+  for form in --chat --terminal; do
+    passes "$settings" show "$form"
+    has "- Setup: npm ci"; has "- Two at a time at most when CI is slow"; has "- the last rule"
+    has "- Compact at: 200k as the chats are long here"
+    lacks "should leads do it"; lacks "## "
+  done
+  equals "$(cat "$(file)")" "$before"
+  [[ ! -e $(notes) ]] || fail "it moved the rules"
+}
+
+show_for_the_chat_is_a_narrow_table_without_a_question() {
+  passes "$settings" --shared set Review skim
+  passes "$settings" set Review thorough
+  passes "$settings" set 'Worker model' 'a|b'
+  passes "$settings" add "$(printf 'word %.0s' {1..60})"
+  passes "$settings" show --chat
+  has "| Setting | Value | From |"
+  has "| Review | thorough: a full code review | **this project** (others: skim) |"
+  has "| Merge | you: you merge | default |"
+  has 'a\|b: for all leads and workers'
+  has "word …"; has "say what you want changed"
+  lacks "Not set yet"; lacks "?"
+  by_hand Review deep
+  passes "$settings" show --chat
+  has "deep: wrong, it can be none, skim, thorough"
+  exits 2 "$settings" show --nonsense
+  exits 2 "$settings" show --chat more
+}
+
+# So that a value added later isn't shown without words.
+every_value_has_words() {
+  local key value
+  while read -r key value; do
+    by_hand "${key//_/ }" "$value"
+    passes "$settings" show --chat
+    has "| ${key//_/ } | $value: "; lacks "wrong"
+  done < <(printf '%s\n' 'Review none' 'Review skim' 'Review thorough' 'Merge you' 'Merge me' 'PRs single' 'PRs stacked' \
+    'Workers none' 'Workers 2' 'Permissions auto' 'Permissions manual' 'Permissions acceptEdits' 'Worker_model auto' \
+    'Worker_model opus' 'Compact_at 200k' 'Animations on' 'Animations off' 'Message_color off' 'Message_color theme' 'Message_color teal')
+}
+
+# Such as the real ones, reached with another HOME or through the link that an old install left.
+settings_outside_the_tests_are_refused() {
+  local real="$T/real" call
+  mkdir -p "$real/.claude/co-herdr" "$T/try/.claude"
+  ln -s "$real/.claude/co-herdr" "$T/try/.claude/herdr-coord"
+  export COH_ONLY_IN="$T/try"
+  for HOME in "$real" "$T/try"; do
+    for call in "--shared set Review none" "set Merge me" "show" "show --terminal"; do
+      # shellcheck disable=SC2086  # the words of a call
+      exits 1 "$settings" $call
+      has "is outside $T/try"
+    done
+  done
+  equals "$(ls -A "$real/.claude/co-herdr")" ""
+  # The folder itself may be reached through a link, as /tmp is on macOS.
+  ln -s "$T/linked" "$T/link"; mkdir -p "$T/linked/.claude/co-herdr"
+  HOME="$T/link" COH_ONLY_IN="$T/link" passes "$settings" --shared set Review none
+}
+
+check settings_outside_the_tests_are_refused
+check coh_settings_shows_a_project_with_its_own
+check coh_settings_shows_a_project_without_its_own
+check coh_settings_outside_a_project_shows_those_for_all
+check show_for_people_writes_nothing_and_still_shows_an_older_files_rules
+check show_for_the_chat_is_a_narrow_table_without_a_question
+check every_value_has_words
 check set_then_get
 check set_replaces_only_its_own_line
 check a_value_keeps_its_backslashes
