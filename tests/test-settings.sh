@@ -419,6 +419,57 @@ a_link_to_a_file_that_isnt_there_yet_makes_it() {
   is Review none
 }
 
+# What the user excepted must stay in sight: a coordinator goes by what `show` prints.
+show_leaves_out_nothing_about_a_setting() {
+  mkdir -p "$(data)/projects"
+  printf -- '- Merge: me\n  but never billing\n- Merge: you for db\n- Review: skim\n- Setup: npm ci\n' >"$(file)"
+  printf -- '- PRs: single\n  stacked for big ones\n- English only\n' >"$(shared)"
+  passes "$settings" show
+  has "More about the settings of this project:
+
+- Merge: me
+  but never billing
+- Merge: you for db
+
+More about the settings for all projects:
+
+- PRs: single
+  stacked for big ones
+
+Rules for all projects:
+
+- English only"
+  lacks "- Review: skim"
+}
+
+a_rule_that_starts_like_a_setting_is_shown() {
+  passes "$settings" set Merge me
+  passes "$settings" add 'Merge: never billing without me'
+  is Merge me
+  passes "$settings" show
+  has "- Merge: never billing without me"
+}
+
+a_file_that_is_read_only_can_still_be_read() {
+  [[ $(id -u) != 0 ]] || return 0
+  old_file; mkdir "$T/dotfiles"
+  mv "$(file)" "$T/dotfiles/app.md"; ln -s "$T/dotfiles/app.md" "$(file)"; chmod 500 "$T/dotfiles"
+  local i
+  for i in 1 2; do
+    passes "$settings" show
+    has "couldn't be tidied up"; has "- the last rule"; has "- Compact at: 200k"
+    equals "$(grep -c 'npm ci' <<<"$out")" 1
+    out=$("$settings" next 2>/dev/null)
+    equals "$out" "1. Merge: should leads do it?
+2. After merge: in a terminal, run it (#4)"
+  done
+  # And nothing at all can be written.
+  rm -r "$(data)/projects/notes"; chmod 500 "$(data)" "$(data)/projects" "$(data)/state"
+  passes "$settings" show
+  chmod 700 "$(data)" "$(data)/projects" "$(data)/state" "$T/dotfiles"
+  has "- the last rule"; has "1. Merge: should"; has "| Merge | me |"
+}
+
 one_that_cant_be_written_stays_and_still_counts() {
   [[ $(id -u) != 0 ]] || return 0
   old_file; cp "$(file)" "$T/old"
@@ -537,6 +588,9 @@ check several_at_once_lose_nothing
 check linked_files_stay_links
 check a_linked_folder_stays_a_link
 check a_link_to_a_file_that_isnt_there_yet_makes_it
+check show_leaves_out_nothing_about_a_setting
+check a_rule_that_starts_like_a_setting_is_shown
+check a_file_that_is_read_only_can_still_be_read
 check one_that_cant_be_written_stays_and_still_counts
 check a_worktree_shares_its_repos_settings
 check project_flag_picks_another_project

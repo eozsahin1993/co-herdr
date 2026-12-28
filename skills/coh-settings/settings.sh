@@ -128,13 +128,29 @@ in_force() {
   value=$default from=default
 }
 
-# rules_in <file>: the user's own lines there: not the title, the words below it, settings or the list.
+# rules_in <file>: the user's own lines there: not the title, the words below it or the list. In the
+# shared file not the settings either, nor what is indented below one: more_in has that. In a
+# project's notes nothing is a setting, whatever it looks like.
 rules_in() {
   [[ -e $1 ]] || return 0
-  SHARED_WORDS=$shared_words NOTES_WORDS=$notes_words awk "$awk_lib"'
-    next_up || key($0) != "" || $0 == ENVIRON["SHARED_WORDS"] || $0 == ENVIRON["NOTES_WORDS"] || (NR == 1 && /^# /) { next }
+  SETTINGS=$([[ $1 != "$shared" ]] || echo 1) SHARED_WORDS=$shared_words NOTES_WORDS=$notes_words awk "$awk_lib"'
+    ENVIRON["SETTINGS"] != "" && !next_up && key($0) != "" { below = 1; next }
+    below && /^[ \t]+[^ \t]/ { next }
+    { below = 0 }
+    next_up || $0 == ENVIRON["SHARED_WORDS"] || $0 == ENVIRON["NOTES_WORDS"] || (NR == 1 && /^# /) { next }
     blank($0) { gap = some; next }
     { if (gap) print ""; gap = 0; some = 1; print }' "$1"
+}
+
+# more_in <file>: what it says about a setting besides its value: the lines indented below it, such as
+# an exception, and any second line for it.
+more_in() {
+  [[ -e $1 ]] || return 0
+  awk "$awk_lib"'
+    { k = next_up ? "" : key($0) }
+    k != "" { setting = $0; shown = (seen[k]++ > 0); if (shown) print; next }
+    setting != "" && /^[ \t]+[^ \t]/ { if (!shown) print setting; shown = 1; print; next }
+    { setting = "" }' "$1"
 }
 
 next_items() {
@@ -160,6 +176,7 @@ take_lock() {
   [[ -z $lock ]] || return 0
   mkdir -p "$data/state"
   until ln -s "$$" "$path" 2>/dev/null; do
+    [[ -w $data/state ]] || die "can't write in $data/state, so nothing was changed"
     owner=$(readlink "$path" || true)
     if [[ -n $owner ]] && ! kill -0 "$owner" 2>/dev/null; then rm -f "$path"; fi
     (( ++tries < 100 )) || die "another session has been changing the settings for 10 seconds, so nothing was changed. If none is: rm $path"
@@ -371,6 +388,20 @@ tidy() {
   did+=". As it was: $backup"
 }
 
+# tidy_to_read: for what only reads. If the file can't be tidied up, as with a read-only one, this says so
+# and goes on, with $notes a copy that has its rules and its list too.
+tidy_to_read() {
+  local view="$work/view"
+  tidy dry
+  [[ -n $did ]] || return 0
+  if "${BASH_SOURCE[0]}" --project "$project" tidy >/dev/null; then return; fi
+  echo "settings.sh: $own couldn't be tidied up. All of it still counts" >&2
+  if [[ -s $notes ]]; then cat "$notes" >"$view"; else printf '# %s\n\n' "$project" >"$view"; fi
+  if [[ -s $work/rules ]]; then insert "$view" "$work/rules" once; fi
+  if [[ -s $work/list ]]; then insert "$view" "$work/list" list once; fi
+  notes=$view
+}
+
 # --- What it prints ---
 
 # row <Key>: its line of the table.
@@ -391,7 +422,7 @@ row() {
 }
 
 show() {
-  local k value from rules missing=()
+  local k value from rules missing=() files=("$shared" "$own" "$data/projects/notes/$project.md")
   echo "Settings of $project"
   echo
   echo "| Setting | In force | From | Default |"
@@ -403,6 +434,8 @@ show() {
   if [[ -n $(value_in "$shared" Merge) ]]; then
     printf '\nMerge in %s does nothing: who merges is set in each project.\n' "$shared"
   fi
+  rules=$(more_in "$own"); [[ -z $rules ]] || printf '\nMore about the settings of this project:\n\n%s\n' "$rules"
+  rules=$(more_in "$shared"); [[ -z $rules ]] || printf '\nMore about the settings for all projects:\n\n%s\n' "$rules"
   rules=$(rules_in "$shared"); [[ -z $rules ]] || printf '\nRules for all projects:\n\n%s\n' "$rules"
   rules=$(rules_in "$notes"); [[ -z $rules ]] || printf '\nRules for this project:\n\n%s\n' "$rules"
   rules=$(next_items); [[ -z $rules ]] || printf '\nNext up:\n\n%s\n' "$rules"
@@ -414,7 +447,7 @@ show() {
     [[ $from != default ]] || echo "- for this project alone (settings.sh set): Merge"
   fi
   printf '\nFiles:\n'
-  for k in "$shared" "$own" "$notes"; do [[ ! -e $k ]] || echo "- $k"; done
+  for k in "${files[@]}"; do [[ ! -e $k ]] || echo "- $k"; done
 }
 
 # one_line <text>: a line break in it would start a line of its own, perhaps a setting.
@@ -432,13 +465,13 @@ case ${1:-} in
     tidy "${2:+dry}"
     [[ -z $did ]] || echo "$did" ;;
   show)
-    tidy
+    tidy_to_read
     show ;;
   get)
     [[ $# -eq 2 ]] || usage
     if $is_shared; then value_in "$shared" "$2"
     elif is_setting "$2"; then in_force "$2"; printf '%s\n' "$value"
-    else tidy; value_in "$notes" "$2"; fi ;;
+    else tidy_to_read; value_in "$notes" "$2"; fi ;;
   set)
     [[ $# -eq 3 && $2 =~ ^[A-Za-z][A-Za-z0-9\ -]*$ ]] || usage
     new=$(one_line "$3")
@@ -498,7 +531,7 @@ case ${1:-} in
     if is_setting "$2"; then in_force "$2"; echo "removed: $2. In force in $project now: ${value:-not set} ($from)"
     else echo "removed: $2"; fi ;;
   next)
-    tidy
+    if [[ $# -eq 1 ]]; then tidy_to_read; else tidy; fi
     items=$(next_items)
     case ${2:-} in
       "") [[ $# -eq 1 ]] || usage
