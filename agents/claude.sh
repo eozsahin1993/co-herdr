@@ -163,6 +163,35 @@ agent_close_question=esc  # the key that closes a question without an answer
 # screen, which herdr takes for a session that is ready. One too old to say counts as logged in.
 agent_logged_out() { [[ $(claude auth status --json </dev/null 2>/dev/null | jq -r .loggedIn 2>/dev/null) == false ]]; }
 
+# What it knows of the user and their folders: Claude Code's own file, and it may change.
+agent_notes() { jq -r --arg dir "${1:-}" "$2 // empty" "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" 2>/dev/null; }
+# shellcheck disable=SC2016  # the $dir in these is jq's
+agent_knows_folder() { [[ $(agent_notes "$1" '.projects[$dir].hasTrustDialogAccepted') == true ]]; }
+# shellcheck disable=SC2016
+agent_last_run() { agent_notes "$1" '.projects[$dir].lastSessionId'; }
+# agent_meet <folder>: has it ask the user, in this terminal, what only they can answer: the login, and
+# whether they trust the folder. Then it closes. Fails without a yes to that.
+agent_meet() {
+  local used before
+  used=$(agent_notes "" .hasCompletedOnboarding)
+  if agent_logged_out && [[ $used == true ]]; then
+    printf "\nYou aren't logged in to Claude yet. This is Claude Code's own login.\n\n"
+    claude auth login || return 1
+  fi
+  if agent_knows_folder "$1"; then return 0; fi
+  if [[ $used == true ]]; then
+    printf "\nClaude Code asks whether you trust this folder. Choose with the arrow keys, then press Enter.\n\n"
+  else printf "\nClaude Code is new here, and asks a few things first. Choose with the arrow keys, then press Enter.\n\n"; fi
+  before=$(agent_last_run "$1")
+  # With /exit as its first prompt, it closes by itself.
+  (cd "$1" && claude /exit) || return 1
+  echo
+  ! agent_logged_out || return 1
+  # After Esc at the question it says that all is well too. A yes is noted down. In a folder below one they
+  # trust it may ask nothing: then it's enough that it ran.
+  agent_knows_folder "$1" || [[ $(agent_last_run "$1") != "$before" ]]
+}
+
 agent_least_compact=100000  # the fewest tokens it takes as the size to compact at
 # What a coordinator goes without, as its context starts with all of it: tools and
 # subagents its role never uses, artifacts, and the descriptions of Claude Code's and

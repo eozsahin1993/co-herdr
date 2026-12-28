@@ -1,6 +1,6 @@
 # Working on co-herdr
 
-Install with `~/co-herdr/install.sh --main`: the clone then stays on `main`, instead of the latest release.
+Install from a clone of yours, with its `install.sh --main`: it then stays on `main`, instead of the latest release.
 
 ## Checks
 
@@ -24,6 +24,17 @@ Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's them
 
 To try something by hand with made-up settings, set `HOME` and `COH_ONLY_IN` to a scratch folder, as the tests do.
 `coh` and the skills' scripts then stop with an error rather than use settings outside it. `install.sh` doesn't check it.
+
+```bash
+tests/from-nothing.sh               # get.sh and coh init, from nothing to a coordinator that says hello
+```
+
+That one is for real, with the downloads, herdr and Claude Code, in a throwaway home with a herdr of its own. Only Claude's
+API is a stand-in. It takes about a minute. When something changed that can break it, CI runs it in a clean Debian, and on a
+Mac only once that's on `main`. So before such a pull request, run it on a Mac if you have one.
+
+`tests/throwaway.sh` is what keeps such a test away from your own setup: a new home folder, only named tools on the `PATH`,
+and a stop if it still finds another `coh`. Source it first, before anything goes by `HOME`.
 
 ```bash
 tests/perf.sh                       # what the report and usage panes cost, in two minutes
@@ -50,12 +61,12 @@ A setting is one of two things:
 What only one tool has belongs in that tool's own settings, not here. The settings are listed in
 `skills/coh-settings/settings.sh`, the only script that reads and writes them. Its values, the words for them and from when a
 change counts are there too, and the table of `coh settings` (`dashboard/src/table.rs`) shows what that says, so it needs no
-change. `coh` gets a flag for each that is asked for at the start, and `coh help`, [Settings](settings.md) and the coh-settings
-skill name it.
+change. A new one also gets a flag of `coh`, and `coh help`, [Settings](settings.md) and the coh-settings skill name it.
 
-A script that sets a project up can show the table first: `coh settings --start`, in the project's folder and in any terminal.
-It exits with 0 if the user went on with enter, and with 1 or 2 if it couldn't be shown. With any other status nothing is to
-start: 3 after `q` or Ctrl-C, or that of a signal before it was shown. It writes only what the user changes.
+A script that sets a project up can show the table first, as `coh init` does: `coh settings --start`, in the project's folder
+and in any terminal. It exits with 0 if the user went on with enter, and with 1 or 2 if it couldn't be shown. With any other
+status nothing is to start: 3 after `q` or Ctrl-C, or that of a signal before it was shown. It writes only what the user
+changes.
 
 ## Making a release
 

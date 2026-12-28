@@ -12,7 +12,7 @@ set -euo pipefail
 source "$(dirname "$0")/binary.sh"
 
 if [[ -x $program ]]; then echo "ok       $program"; exit 0; fi
-from="${COH_PANES_URL:-https://github.com/eozsahin1993/co-herdr/releases/download}/panes-$program_key"
+from="${COH_PANES_URL:-https://github.com/eozsahin1993/herdr-heel/releases/download}/panes-$program_key"
 if [[ ${1:-} == --dry-run ]]; then echo "would download $from for this machine, to $program"; exit 0; fi
 
 # fail <what happened> <what to do>

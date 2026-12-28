@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Show and change the coordinator's settings: one line per setting, "- Key: value".
 #
-#   settings.sh show                 all of it: each setting in force, the user's rules, "Next up", and what to ask
+#   settings.sh show                 all of it: each setting in force, the user's rules and "Next up"
 #   settings.sh show --chat          only the settings and the rules, in plain words, for the user to read in the chat
 #   settings.sh show --terminal      the same as an aligned table: what `coh settings` prints
 #   settings.sh line [--rules]       what decides about reviews and merges, in one line, with the rules below it: other scripts print that
@@ -63,8 +63,6 @@ die() { echo "settings.sh: $*" >&2; exit 1; }
 
 keys=(Review Merge PRs Permissions Workers "Coordinator model" "Coordinator effort"
   "Lead model" "Lead effort" "Worker model" "Worker effort" "Compact at" Animations "Message color" Agent)
-# What the coordinator asks for, once: the shared ones, and Merge in each project.
-asked=(Review PRs Workers)
 
 a_word='[A-Za-z0-9][^[:space:]]*'
 # about <Key>: what it is without a line of its own, in $default, and what it may be, in $allowed
@@ -739,7 +737,7 @@ row() {
 }
 
 show() {
-  local k value from rules missing=() files=("$shared" "$own" "$data/projects/notes/$project.md")
+  local k value from rules files=("$shared" "$own" "$data/projects/notes/$project.md")
   echo "Settings of $project"
   echo
   echo "| Setting | In force | From | Default |"
@@ -756,13 +754,6 @@ show() {
   rules=$(rules_in "$shared"); [[ -z $rules ]] || printf '\nRules for all projects:\n\n%s\n' "$rules"
   rules=$(rules_in "$notes"); [[ -z $rules ]] || printf '\nRules for this project:\n\n%s\n' "$rules"
   rules=$(next_items); [[ -z $rules ]] || printf '\nNext up:\n\n%s\n' "$rules"
-  for k in "${asked[@]}"; do in_force "$k"; [[ $from != default ]] || missing+=("$k"); done
-  in_force Merge
-  if [[ ${#missing[@]} -gt 0 || $from == default ]]; then
-    printf '\nNot set yet, so ask the user first, in one question:\n'
-    [[ ${#missing[@]} -eq 0 ]] || echo "- for all projects (settings.sh --shared set): ${missing[*]/%/,}" | sed 's/,$//'
-    [[ $from != default ]] || echo "- for this project alone (settings.sh set): Merge"
-  fi
   printf '\nFiles:\n'
   for k in "${files[@]}"; do [[ ! -e $k ]] || echo "- $k"; done
 }
@@ -1075,9 +1066,8 @@ take_out() {
 has_more() { local n; n=$(more_in "$1" | count_of "$2") || die "couldn't read $1"; [[ $n != 0 ]]; }
 
 # pick <Key> <value> [<below> [<below>]]: a flip in the table. What counts without a line of its own gets none, so that it follows
-# what it's the same as, also when that changes. But who merges, and what the coordinator asks for, is written down: it's decided
-# then. A model can have its effort behind it. A new line goes above the item that starts with <below>, and one for that effort
-# above the second.
+# what it's the same as, also when that changes. But who merges is written down: it's decided then. A model can have its effort
+# behind it. A new line goes above the item that starts with <below>, and one for that effort above the second.
 pick() {
   local role part said kind model="" effort="" mark whose
   note=""
@@ -1097,7 +1087,7 @@ flip() {
   if ! $is_shared && [[ $1 != Merge ]]; then value=$(counts_in "$shared" "$1") || die "couldn't read $shared"; fi
   about "$1"
   plain=${value:-${default:-default}}
-  if [[ $2 != "$plain" || $1 == Merge ]] || { $is_shared && [[ " ${asked[*]} " == *" $1 "* ]]; } || has_more "$file" "$1"; then change "$1" "$2" >/dev/null
+  if [[ $2 != "$plain" || $1 == Merge ]] || has_more "$file" "$1"; then change "$1" "$2" >/dev/null
   else take_out "$file" "$1" >/dev/null; fi
 }
 
@@ -1255,8 +1245,8 @@ line_in() {
 #   rule <all or project> <the user's own rule>
 #   end                         without it, something went wrong
 # The flags: `own-wrong` and `shared-wrong` for a value that it can't have, `restart` if a change counts only after one,
-# `alone` for what is set in each project, `asked` as in pick, and `own-more` and `shared-more` for a line that says more than a
-# value, which stays whatever the value. A setting with one choice is only shown.
+# `alone` for what is set in each project, and `own-more` and `shared-more` for a line that says more than a value, which stays
+# whatever the value. A setting with one choice is only shown.
 table() {
   local own_lines="" shared_lines more below places k label part role said_so choices typed typing when restart help tool on asked_agent="" mine theirs flags allowed values default line shown_role
   printf 'file\t%s\n' "$shared" "$own" "$data/projects/notes/$project.md"
@@ -1296,7 +1286,6 @@ table() {
     [[ -z $theirs ]] || is_allowed "$k" "$theirs" || flags+=" shared-wrong"
     ! $restart || flags+=" restart"
     [[ $k != Merge ]] || flags+=" alone"
-    [[ " ${asked[*]} " != *" $k "* ]] || flags+=" asked"
     line_in "$own_lines" "$k"; places=$below
     [[ -z $more ]] || flags+=" own-more"
     line_in "$shared_lines" "$k"; places+=$'\t'$below

@@ -2,10 +2,10 @@
 
 You set things once, for all your projects. A project only has a setting of its own where it differs.
 
-- The first coordinator you ever start asks how much to review, what kind of pull requests you want, and how many leads
-  may be busy at once. The answers count for all projects, and no other project asks again.
-- Who merges is asked once in each project, and only counts there. So a coordinator never merges in a new project because
-  you allowed it in another one.
+- Nothing has to be set. What you don't set has a default, and nobody asks you for it: another Claude reviews each change,
+  each task gets one pull request, and nothing is merged until you say so.
+- Who merges only counts in the project you set it for. So a coordinator never merges in a new project because you allowed
+  it in another one.
 - "Review more thoroughly" changes it for all projects, and "review more thoroughly in this project" only there. The
   coordinator says which of the two it did.
 
@@ -53,6 +53,9 @@ Settings for  website   all projects
 
 Your rules are below it, only to read. To change one, tell the coordinator.
 
+The first `coh init` of a project shows the table before it starts anything: Enter starts with what it shows, `q` starts
+nothing.
+
 In Claude, `/coh settings` posts the same as a list, also for your phone, and in the coordinator's session it opens the
 table in a pane below the chat. `coh settings --once` prints it.
 
@@ -71,8 +74,6 @@ table in a pane below the chat. `coh settings --once` prints it.
 | `--compact-at` | the size in tokens at which the coordinator's chat is summarized: `100k`, the lowest Claude Code takes, or more. See [Fewer tokens](#fewer-tokens) | your own `/autocompact` decides |
 | `--animations` | `on` or `off`: whether the report and usage panes move | `on` |
 | `--message-color` | `theme`: your own messages get a background that fits herdr's theme · `blue`, `teal`, `purple`, `amber`, or one of these with `-light` · `off`. See [Your messages in color](#your-messages-in-color) | `off` |
-
-The coordinator only asks about the first three and `--busy-at-once`.
 
 Anything else, tell the coordinator once, and it holds from then on: "write pull requests in English" for all projects, "run
 `make setup` in new worktrees here" for one. It tells you what it wrote down. An instruction for one task, such as "skip
