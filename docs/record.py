@@ -38,8 +38,8 @@ TITLES = {42: (LOGIN, 'fix: keep people signed in for 30 days'), 43: (EXPORT, 'f
           39: ('feat/search', 'feat: search in the help pages')}
 
 
-def topic(branch, status, minutes, workers=0, asks=None):
-    return {'branch': branch, 'status': status, 'minutes': minutes, 'workers': workers, 'asks': asks}
+def topic(branch, status, minutes, workers=0, asks=None, reviewing=False):
+    return {'branch': branch, 'status': status, 'minutes': minutes, 'workers': workers, 'asks': asks, 'reviewing': reviewing}
 
 
 # Seconds, open topics, open pull requests with their CI, how many are merged, and what is said at which second.
@@ -47,11 +47,12 @@ SCENES = [
     (6.0, [], {}, 3, [(0.8, 'you', 'People get logged out too often. And orders need a CSV export.'),
                       (4.5, 'coordinator', 'Two topics, so I started two leads.')]),
     (4.0, [topic(LOGIN, 'working', 1), topic(EXPORT, 'working', 1)], {}, 3, []),
-    (6.5, [topic(LOGIN, 'blocked', 1, asks='Keep people signed in for 30 days?'), topic(EXPORT, 'working', 9, 1)], {}, 3,
+    (6.5, [topic(LOGIN, 'blocked', 1, asks='Keep people signed in for 30 days?'), topic(EXPORT, 'working', 9, 3)], {}, 3,
      [(0.8, 'coordinator', 'fix-login-timeout is blocked: it waits for your answer.'),
       (3.6, 'you', '30 days is fine, tell it.')]),
-    (4.0, [topic(LOGIN, 'working', 12), topic(EXPORT, 'working', 21, 1)], {42: ''}, 3, []),
-    (6.5, [topic(LOGIN, 'done', 1), topic(EXPORT, 'working', 34)], {42: 'SUCCESS', 43: ''}, 3,
+    (3.0, [topic(LOGIN, 'working', 2, reviewing=True), topic(EXPORT, 'working', 21, 3)], {}, 3, []),
+    (3.0, [topic(LOGIN, 'done', 1), topic(EXPORT, 'working', 26)], {42: ''}, 3, []),
+    (6.5, [topic(LOGIN, 'done', 1), topic(EXPORT, 'done', 1)], {42: 'SUCCESS', 43: ''}, 3,
      [(0.8, 'coordinator', '#42 is ready for you: reviewed, CI passed, and I checked the diff.'),
       (4.2, 'you', 'Looks good, merge it.')]),
     (4.5, [topic(EXPORT, 'done', 2)], {43: 'SUCCESS'}, 4, [(0.6, 'coordinator', 'Merged #42. #43 is ready for you too.'),
@@ -85,10 +86,10 @@ def stage(home, repo, fake, topics, pulls, merged):
         tabs.append({'workspace_id': name, 'tab_id': f'{name}:t1', 'number': 1})
         agents.append({'workspace_id': name, 'tab_id': f'{name}:t1', 'pane_id': f'{name}:p1', 'name': name, 'cwd': path,
                        'agent_status': status, 'state_change_seq': 1, 'agent_session': {'value': 's1'},
-                       'terminal_title_stripped': WORK[branch]})
+                       'terminal_title_stripped': WORK[branch], 'tokens': {'stage': 'reviewing'} if open_topic['reviewing'] else {}})
         agents += [{'workspace_id': name, 'tab_id': f'{name}:t{n + 2}', 'pane_id': f'{name}:p{n + 2}', 'name': f'{name}-tests',
                     'cwd': path, 'agent_status': 'working'} for n in range(open_topic['workers'])]
-        since[f'{name} {name} {status} 1'] = time.time() - open_topic['minutes'] * 60 - 10
+        since[f'{name} {name} {"reviewing" if open_topic["reviewing"] else f"{status} 1"}'] = time.time() - open_topic['minutes'] * 60 - 10
         log = f'{home}/.claude/projects/{re.sub("[^a-zA-Z0-9]", "-", path)}/s1.jsonl'
         os.makedirs(os.path.dirname(log), exist_ok=True)
         lines(log, [{'message': {'content': [{'type': 'tool_use', 'id': 'q', 'name': 'AskUserQuestion',
