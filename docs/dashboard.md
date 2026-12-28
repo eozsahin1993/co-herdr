@@ -36,6 +36,10 @@ One row per topic: its status, how far it is, the time in that status since the 
 and `+2` for two workers. Under it, if there's room, is the title Claude gave the session, or what it asks you. A worker
 that waits for an answer shows on its lead's row.
 
+Click a topic to go to its lead in herdr, and an underlined `#42` to open that pull request in your browser. If the
+lead is gone, the whole row opens the pull request. As the report takes the mouse for this, you can't select its text
+with it: `coh report --once` prints it in a shell, where you can.
+
 What waits on you comes first: blocked topics in red, then a yellow `your review` for pull requests that wait on your
 own review. With `Merge: you` that's every one, else only those on
 branches you said you'd review, which have `git config branch.<branch>.coordReview you`. The last ten merged pull requests
