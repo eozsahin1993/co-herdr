@@ -195,13 +195,17 @@ if [[ ${1:-} == bar ]]; then
   exec "$program" bar
 fi
 # `coh settings` is a table of the settings, to change them. Not in a terminal, or with --once, it prints them. With --chat, for
-# Claude, it opens the table in a pane and prints them as a list: see dashboard/show.sh.
+# Claude, it opens the table in a pane and prints them as a list: see dashboard/show.sh. Two more are for scripts, in the
+# project's folder. --here: this is a project, even outside a repository and without any settings yet. --start: that too, and it's
+# the first look, before a coordinator starts. Enter starts with what it shows, q and Ctrl-C start nothing. It exits with
+#   0 if the user went on, with all that they changed saved, 3 if nothing is to start, and 1 or 2 if it couldn't be shown, and why.
 if [[ ${1:-} == settings ]]; then
   [[ -x $settings_sh ]] || die "can't find the coh-settings skill: in a terminal, run co-herdr's install.sh again"
   case "$# ${2:-}" in
     "1 ") if [[ ! -t 0 || ! -t 1 || ${TERM:-dumb} == dumb ]]; then exec "$settings_sh" show --terminal; fi ;;
     "2 --once") exec "$settings_sh" show --terminal ;;
-    "2 --chat") ;;
+    "2 --chat"|"2 --here") ;;
+    "2 --start") [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]] || die "there is no terminal here to show the settings in" ;;
     *) wrong settings "settings takes no ${2:-}. To change one, choose it in the table, or tell Claude" ;;
   esac
   [[ -x $dashboard/show.sh ]] || die "the dashboard isn't installed: in a terminal, run co-herdr's install.sh again. To only see them: coh settings --once"

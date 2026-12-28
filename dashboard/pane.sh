@@ -3,7 +3,7 @@
 # show.sh runs it, for `coh report`, `coh usage` and `coh settings`.
 #
 #   pane.sh report|usage [--no-repo] [--once|--chat]
-#   pane.sh settings
+#   pane.sh settings [--here|--start]
 set -uo pipefail
 
 # shellcheck source=dashboard/binary.sh
@@ -12,7 +12,7 @@ screen=${1:-}
 case $screen in
   report) tools="herdr git" ;;
   usage|settings) tools="git" ;;
-  *) echo "usage: pane.sh report|usage [--no-repo] [--once|--chat] | settings" >&2; exit 2 ;;
+  *) echo "usage: pane.sh report|usage [--no-repo] [--once|--chat] | settings [--here|--start]" >&2; exit 2 ;;
 esac
 
 missing=""

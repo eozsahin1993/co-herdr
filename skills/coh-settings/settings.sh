@@ -20,10 +20,12 @@
 # For the table that `coh settings` shows (dashboard/src/table.rs), also with --shared for the second:
 #   settings.sh table                all that it shows, in lines with tabs: see `table` below
 #   settings.sh pick <Key> <value>   as set, but what counts without a line of its own gets none. Prints only what to know about it
+#   settings.sh put <Key> <value>    to undo that: writes back what was there, unchecked, even if it's the same as for all projects
 #   settings.sh now <Role> [<model>] what that role's agent runs as now, with that model or with none of its own: model, tab, effort
 #
 # The project is the repo you run it in (by its main checkout's folder name),
 # or the folder itself outside a repo. --project <name> picks one instead.
+# --here: this folder is a project, even outside a repo and without any settings yet.
 #
 # The files, in ~/.claude/co-herdr:
 #   settings.md                      for all projects: settings, and the user's rules
@@ -121,11 +123,12 @@ of_role() { role=${1% *} part=${1##* }; [[ $part =~ ^(model|effort)$ && " ${role
 
 # --- Where they are ---
 
-project="" is_shared=false in_project=true
+project="" is_shared=false in_project=true here=false
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --project) project=${2:?}; shift 2 ;;
     --shared) is_shared=true; shift ;;
+    --here) here=true; shift ;;
     *) usage ;;
   esac
 done
@@ -133,7 +136,7 @@ if [[ -z $project ]]; then
   if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
     project=$(basename "$(dirname "$common")")
   else
-    project=$(basename "$PWD") in_project=false  # unless it has settings: a project without a repository
+    project=$(basename "$PWD") in_project=$here  # unless it has settings: a project without a repository
   fi
 fi
 # shellcheck source=bin/installed.sh
@@ -974,7 +977,7 @@ set_value() {
   fi
   # More about it than a value, such as an exception, keeps its line.
   more=$(more_in "$own" | count_of "$1") || die "couldn't read $own, so it stays as it is"
-  if [[ $1 != Merge && $more == 0 && $(value_in "$shared" "$1") == "$new" ]]; then
+  if ! $exact && [[ $1 != Merge && $more == 0 && $(value_in "$shared" "$1") == "$new" ]]; then
     drop_line "$own" "$1"
     echo "set: - $1: $new, as for all projects. So $project has no line of its own, and follows the shared one from now on"
   else
@@ -983,11 +986,12 @@ set_value() {
   fi
 }
 
-# change <Key> <value>: what `set` does with a setting, checked first. $note is what else to know.
+# change <Key> <value>: what `set` does with a setting, checked first. $note is what else to know. If $exact, as `put` does.
+exact=false note=""
 change() {
   local role part said kind model="" effort="" mark
   if $is_shared && [[ $1 == Merge ]]; then die "who merges is set in each project, never for all at once: leave out --shared"; fi
-  check_value "$1" "$2"
+  $exact || check_value "$1" "$2"
   if of_role "$1"; then if $is_shared; then carry "" "$shared"; else carry "" "$own"; fi; fi
   take_lock
   split_mark "$2"
@@ -1129,7 +1133,7 @@ choices_of() {
         read -ra values <<<"${agent_models:-}"
         typed="a model" typing="Type a model that isn't in the list, by the name $tool knows it by."
       fi
-      choices+=("${values[@]}") ;;
+      choices+=(${values[@]+"${values[@]}"}) ;;  # the bash of macOS has no empty lists
   esac
 }
 
@@ -1140,6 +1144,7 @@ choices_of() {
 #   type <what> <help>          the last setting takes a value that is typed, too
 #   choice <value> <as the user knows it> <help>      one for each that it offers, and one without a value for any other
 #   rule <all or project> <the user's own rule>
+#   end                         without it, something went wrong
 # The flags: `own-wrong` and `shared-wrong` for a value that it can't have, `restart` if a change counts only after one,
 # `alone` for what is set in each project, and `asked` as in pick. A setting with one choice is only shown.
 table() {
@@ -1189,12 +1194,13 @@ table() {
   done
   rules_in "$shared" | as_items | sed $'s/\t/ /g; s/^- /rule\tall\t/'
   rules_in "$notes" | as_items | sed $'s/\t/ /g; s/^- /rule\tproject\t/'
+  echo end
 }
 
 # --- The commands ---
 
 if $is_shared; then
-  case "${1:-} ${2:-}" in "get "*|"set "*|"add "*|"remove "*|"path "*|"check "*|"pick "*|"show --chat"|"show --terminal") ;; *) usage ;; esac
+  case "${1:-} ${2:-}" in "get "*|"set "*|"add "*|"remove "*|"path "*|"check "*|"pick "*|"put "*|"show --chat"|"show --terminal") ;; *) usage ;; esac
 fi
 
 case ${1:-} in
@@ -1207,11 +1213,12 @@ case ${1:-} in
   carry)
     [[ $# -eq 1 || ( $# -eq 2 && $2 == --dry-run ) ]] || usage
     carry "${2:+dry}" "$shared" "$data"/projects/*.md ;;
-  check|pick)
+  check|pick|put)
     key=$(key_of "${2:-}")
     if [[ $# -ne 3 ]] || ! is_setting "$key"; then usage; fi
     new=$(value_of "$key" "$(one_line "$3")")
     if [[ $1 == pick ]]; then pick "$key" "$new"; exit; fi
+    if [[ $1 == put ]]; then exact=true; change "$key" "$new" >/dev/null; exit; fi
     check_value "$key" "$new"
     [[ -z $note ]] || echo "$note" ;;
   now)

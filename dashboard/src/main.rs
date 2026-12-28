@@ -2,7 +2,7 @@
 //!
 //!     coh-panes report [--no-repo] [--once|--chat]   this repo's topics, from herdr and gh
 //!     coh-panes usage [--no-repo] [--once|--chat]    the plan limits, and tokens today per topic
-//!     coh-panes settings                             the settings, as a table to change
+//!     coh-panes settings [--here|--start]            the settings, as a table to change: see bin/coh for the flags
 //!     coh-panes bar                                  one line for herdr's own bar: the plan limits
 //!     coh-panes theme                                the colors, each by its name, for a script that shows some
 //!     coh-panes theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
@@ -79,9 +79,9 @@ trait Screen: Send + Sync + 'static {
     fn press(&self, _: Press) -> Then {
         Then::Nothing
     }
-    /// The pane has ended, and the terminal is as before. What to say there, if something went wrong.
-    fn leave(&self) -> Option<String> {
-        None
+    /// The pane has ended, and the terminal is as before. What to say there, if something went wrong, and the exit status.
+    fn leave(&self) -> (Option<String>, i32) {
+        (None, 0)
     }
 }
 
@@ -164,12 +164,15 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
     let frame = |cols, rows, beat| screen.frame(cols, rows, &colors(), beat);
     let press = |press| screen.press(press);
     let ended = live::live(frame, || animated.load(Relaxed), || seen.now(), recolor, press, (S::RESTS, S::CLICKS), guard);
-    let left = screen.leave();
+    let (left, status) = screen.leave();
     if ended.is_err() {
         fail(&words.lock().unwrap_or_else(PoisonError::into_inner));
     }
     if let Some(left) = left {
-        fail(&left);
+        eprintln!("{left}");
+    }
+    if status != 0 {
+        exit(status);
     }
 }
 
@@ -183,7 +186,7 @@ fn main() {
             Ok(()) => return,
             Err(error) => fail(&format!("coh: couldn't write Claude's theme: {error}")),
         },
-        ["settings"] => match Table::open() {
+        ["settings"] | ["settings", "--here" | "--start"] => match Table::open(words.get(1).copied()) {
             Ok(table) => return show(Arc::new(table), &Arc::new(Shown::new()), "", false, false),
             Err(error) => fail(&format!("coh: the settings can't be read: {error}")),
         },

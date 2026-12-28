@@ -89,7 +89,7 @@ coordinator wait for its restart: say so, and how: close its Claude, and run `co
 it: that changes the user's own default.
 
 The same settings can be given, for that project alone, when the user starts a coordinator in a terminal:
-`coh <name> [dir] --review … --merge … --prs … --permissions … --workers … --coordinator-model … --lead-model … --worker-model … --compact-at … --animations … --message-color …`.
+`coh <name> [dir] --review … --merge … --prs … --permissions … --busy-at-once … --coordinator-model … --lead-model … --worker-model … --compact-at … --animations … --message-color …`.
 
 ## Next up
 

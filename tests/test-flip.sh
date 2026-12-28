@@ -78,6 +78,30 @@ a_flip_leaves_the_words_after_a_value() {
   is PRs single; grep -q 'but single for docs' "$(file)" || fail "$(cat "$(file)")"
 }
 
+# As a change of it for all projects may have come in between.
+to_undo_a_flip_writes_back_what_was_there() {
+  passes "$settings" set Review skim
+  passes "$settings" --shared set Review skim
+  passes "$settings" pick Review none; passes "$settings" put Review skim
+  equals "$out" ""; equals "$(pinned)" "- Review: skim"
+  # Also what it can't have, and for a role.
+  by_hand Review deep
+  passes "$settings" pick Review none; passes "$settings" put Review deep; is Review deep
+  passes "$settings" --shared set 'Lead model' opus; passes "$settings" put 'Lead model' opus
+  [[ $(lines) == *"- Lead model: opus"* ]] || fail "$(lines)"
+  passes "$settings" --shared put 'Compact at' 50k; [[ $(lines "$(shared)") == *"- Compact at: 50k"* ]] || fail "$(lines "$(shared)")"
+}
+
+# A folder without a repository is a project once it has settings, or if it's said.
+here_is_a_project_without_a_repository_too() {
+  mkdir -p "$T/desk"; cd "$T/desk" || exit 1
+  passes "$settings" table; lacks $'project\t'
+  passes "$settings" --here table; has $'project\tdesk'
+  [[ ! -e $(data) ]] || fail "looking made files"
+  passes "$settings" --here pick Merge 'the coordinator'
+  passes "$settings" table; has $'project\tdesk'; equals "$(field Merge 5)" me
+}
+
 # field <Key> <n>: that field of its line in the table.
 field() { awk -F'\t' -v key="$1" -v n="$2" '$1 == "setting" && $2 == key {print $n}' <<<"$out"; }
 
@@ -97,6 +121,7 @@ the_table_has_all_that_there_is() {
   equals "$(field 'Coordinator model' 8)" restart
   has $'choice\tme\tthe coordinator\t'; has $'choice\tnone\tno limit\t'
   has $'rule\tall\tEnglish only'; has $'rule\tproject\tSetup: npm ci'
+  equals "$(tail -1 <<<"$out")" end
   # Every setting is there, but for the agent, which the roles have as their tool.
   while IFS= read -r key; do
     [[ $key == Agent ]] || [[ -n $(field "$key" 2) ]] || fail "not in the table: $key"
@@ -160,6 +185,8 @@ check a_flip_keeps_only_what_differs
 check a_flip_for_all_projects_keeps_what_the_coordinator_asks_for
 check a_flip_says_only_what_there_is_to_know
 check a_flip_leaves_the_words_after_a_value
+check to_undo_a_flip_writes_back_what_was_there
+check here_is_a_project_without_a_repository_too
 check the_table_has_all_that_there_is
 check every_choice_in_the_table_can_be_set
 check the_table_marks_what_is_wrong

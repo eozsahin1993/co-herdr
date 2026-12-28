@@ -46,7 +46,7 @@ at_the_limit_nothing_starts() {
   busy_lead 1 working; busy_lead 2 blocked
   exits 1 "$start" fix/x
   has "2 leads and workers are already busy"
-  has "Workers: 2"
+  has "Busy at once: 2"
   nothing_started
 }
 

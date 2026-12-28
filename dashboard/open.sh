@@ -126,7 +126,7 @@ if [[ $only == settings ]]; then
   if [[ -n $pane ]]; then
     if runs "$pane" settings; then say "the settings pane is there"
     elif at_prompt "$pane" && nothing_typed "$pane"; then
-      herdr pane run "$pane" "exec $command settings" >/dev/null || die "herdr couldn't start the settings"
+      herdr pane run "$pane" "exec $command settings --here" >/dev/null || die "herdr couldn't start the settings"
       say "started the settings again"
     else say "the settings pane runs something else: left alone. In any terminal: coh settings"; fi
     exit 0
@@ -141,7 +141,7 @@ if [[ $only == settings ]]; then
     | if . < 1 then 0.5 else [[1 - 36 / ., 0.34] | max, 0.7] | min | . * 100 | round / 100 end' <<<"$layout")
   opened=""
   split "$claude" down "$share" settings
-  herdr pane run "$new" "exec $command settings" >/dev/null || die "herdr couldn't start the settings"
+  herdr pane run "$new" "exec $command settings --here" >/dev/null || die "herdr couldn't start the settings"
   say "opened settings"
   exit 0
 fi

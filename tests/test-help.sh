@@ -151,6 +151,7 @@ a_mistake_gets_one_line() {
   mistake 2 "doesn't know more" "coh help bar" bar more
   mistake 2 "settings takes no Review" "coh help settings" settings Review thorough
   mistake 2 "settings takes no Review" "coh help settings" config Review thorough
+  exits 1 "$coh" settings --start; equals "$out" "coh: there is no terminal here to show the settings in"
   mistake 2 "doesn't know --nonsense" "coh help update" update --nonsense
   mistake 2 "not also more" "coh help update" update --main more
   mistake 2 "doesn't know more" "coh help --version" --version more

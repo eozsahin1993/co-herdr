@@ -206,7 +206,7 @@ settings_open_below_the_chat_until_the_user_is_done() {
   passes "$start" settings
   in_order "layout: opened settings" "| Setting | Value | From |" "| Review | thorough: a full code review | **this project**"
   equals "$(changes | grep -v rename)" "herdr pane split claude --direction down --ratio 0.55 --cwd $path --no-focus
-herdr pane run p1 exec ~/.local/bin/coh settings"
+herdr pane run p1 exec ~/.local/bin/coh settings --here"
   equals "$(jq -r 'select(.label == "settings") | "\(.rect.x) \(.rect.width) \(.rect.height)"' "$FAKE/panes")" "0 195 36"
   : >"$FAKE/calls"
   for word in settings config; do
@@ -220,7 +220,7 @@ herdr pane run p1 exec ~/.local/bin/coh settings"
   jq -c 'if .label == "settings" then .runs = "" else . end' "$FAKE/panes" >"$T/panes"; mv "$T/panes" "$FAKE/panes"
   passes "$start" settings
   has "layout: started the settings again"
-  equals "$(changes)" "herdr pane run p1 exec ~/.local/bin/coh settings"
+  equals "$(changes)" "herdr pane run p1 exec ~/.local/bin/coh settings --here"
 }
 
 settings_that_cant_open_are_still_listed() {

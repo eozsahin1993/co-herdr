@@ -125,6 +125,7 @@ impl Content {
     /// From what `settings.sh table` prints: it says there what each line is.
     fn from(text: &str) -> Option<Self> {
         let mut content = Content::default();
+        let text = text.strip_suffix("\nend")?; // else it broke off
         let some = |text: &str| (!text.is_empty()).then(|| clean(text));
         for line in text.lines() {
             match line.split('\t').collect::<Vec<_>>()[..] {
@@ -177,8 +178,8 @@ struct Job {
     all: bool,
     /// None takes the line out.
     value: Option<String>,
-    /// To have back exactly what was there, not what comes to the same.
-    back: bool,
+    /// The change that this undoes: it writes back exactly what was there, not what comes to the same.
+    undoes: Option<Change>,
     /// What to say once it's done.
     done: String,
 }
@@ -189,7 +190,6 @@ enum Note {
     Saved(String),
     /// Saved, and what settings.sh has to say about it.
     Warned(String, String),
-    Failed(String),
 }
 
 #[derive(Default)]
@@ -204,14 +204,19 @@ struct State {
     note: Option<Note>,
     /// The setting that the note is about, and whether it's the one for all projects.
     noted: (String, bool),
+    /// What wasn't saved, and since when that is said.
+    failed: Option<(String, Instant)>,
     changes: Vec<Change>,
     /// Whether the last change goes on: flipping past some values to another is one change.
     goes_on: bool,
     jobs: VecDeque<Job>,
     /// Whether one is being saved.
     busy: bool,
-    /// Whether the pane ends once all is saved.
-    ending: bool,
+    /// Whether the pane ends once all is saved, and then with `went_on`.
+    ending: Option<bool>,
+    /// Whether it's the first look at them, before a coordinator starts, and whether the user went on to that.
+    start: bool,
+    went_on: bool,
     /// What a tool runs as with a model, or with none of its own: that model, and the effort.
     runs_as: HashMap<(String, String), (String, String)>,
 }
@@ -309,15 +314,16 @@ impl State {
             (None, (_, was)) if !all => format!("Saved: {place} follows all projects again. It was {was}."),
             (_, (_, was)) => format!("Saved for {place}. It was {was}."),
         };
-        self.save(Job { key, all, value: Some(value), back: false, done }, set);
+        self.save(Job { key, all, value: Some(value), undoes: None, done }, set);
     }
 
     fn undo(&mut self) {
-        let Some(Change { key, all, before, was }) = self.changes.pop() else { return };
-        let Some(at) = self.content.rows.iter().position(|row| row.key == key) else { return };
-        (self.at, self.all, self.goes_on) = (at, all, false);
-        let done = format!("Undone for {}: it's {was} again.", self.place(all));
-        self.save(Job { key, all, value: before.clone(), back: true, done }, before);
+        let Some(change) = self.changes.pop() else { return };
+        let Some(at) = self.content.rows.iter().position(|row| row.key == change.key) else { return };
+        (self.at, self.all, self.goes_on) = (at, change.all, false);
+        let (all, value, before) = (change.all, change.before.clone(), change.before.clone());
+        let done = format!("Undone for {}: it's {} again.", self.place(all), change.was);
+        self.save(Job { key: change.key.clone(), all, value, undoes: Some(change), done }, before);
     }
 
     /// Show it, and have it saved.
@@ -332,7 +338,19 @@ impl State {
         self.note = Some(Note::Saving);
     }
 
+    /// End the pane, once all is saved.
+    fn end(&mut self, went_on: bool) -> Then {
+        if self.jobs.is_empty() && !self.busy {
+            self.went_on = went_on;
+            return Then::End;
+        }
+        self.ending = Some(went_on);
+        Then::Draw
+    }
+
     fn press(&mut self, press: Press) -> Then {
+        // It was there for long enough to be read, and isn't gone with a key that was already on its way.
+        self.failed.take_if(|(_, since)| since.elapsed() > SEEN);
         if let Some(text) = &mut self.typing {
             match press {
                 Press::Char(c) if !c.is_whitespace() && crate::unicode::printable(c) => text.push(c),
@@ -365,7 +383,8 @@ impl State {
                     self.still();
                 }
             }
-            Press::Enter | Press::Type => {
+            Press::Enter if self.start => return self.end(true),
+            Press::Enter | Press::Type | Press::Char('t') => {
                 let row = self.row();
                 if row.typed.is_none() {
                     self.step(1);
@@ -385,12 +404,7 @@ impl State {
                 }
             }
             Press::Char('u') => self.undo(),
-            Press::Char('q') => {
-                if self.jobs.is_empty() && !self.busy {
-                    return Then::End;
-                }
-                self.ending = true;
-            }
+            Press::Char('q') => return self.end(false),
             Press::Char(_) | Press::Back | Press::Esc => return Then::Nothing,
         }
         Then::Draw
@@ -399,29 +413,48 @@ impl State {
     /// A job is done: what it said, and all as it is now, if that could be read. Whether the pane may end.
     fn saved(&mut self, job: Job, said: Result<String, String>, content: Option<Content>) -> bool {
         self.busy = false;
-        let failed = said.is_err();
+        if let Err(why) = &said {
+            self.failed(job.clone(), why, content.as_ref());
+        }
+        // What waits to be saved shows already: until that's done, the files say something else.
         if self.jobs.is_empty() {
             if let Some(content) = content {
                 self.renew(content);
             }
-            // That it's saved is said only where it was changed. What went wrong, everywhere.
+            // That it's saved is said only where it was changed.
             let here = self.is_noted();
-            self.note = Some(match said {
-                Ok(_) if !here => Note::Saved(String::new()),
-                Ok(said) if said.is_empty() => Note::Saved(job.done),
-                Ok(said) => Note::Warned(job.done, clean(&said.replace('\n', ". "))),
-                Err(why) => Note::Failed(clean(why.trim_start_matches("settings.sh: ").lines().next().unwrap_or_default())),
+            self.note = said.ok().filter(|_| here).map(|said| match said.as_str() {
+                "" => Note::Saved(job.done),
+                said => Note::Warned(job.done, clean(&said.replace('\n', ". "))),
             });
-            // What wasn't saved can't be undone.
-            let raw = self.content.row(&job.key).and_then(|row| row.set(job.all).clone());
-            if failed && self.changes.last().is_some_and(|last| last.key == job.key && last.all == job.all && last.before == raw)
-            {
-                self.changes.pop();
-            }
-            self.goes_on &= !failed;
         }
-        self.ending &= !failed;
-        self.ending && self.jobs.is_empty()
+        match self.ending.filter(|_| self.jobs.is_empty()) {
+            Some(went_on) => self.went_on = went_on,
+            None => return false,
+        }
+        true
+    }
+
+    /// It's said wherever the user is by now, and what wasn't done can't be undone.
+    fn failed(&mut self, job: Job, why: &str, content: Option<&Content>) {
+        let row = content.unwrap_or(&self.content).row(&job.key);
+        let name = row.map_or(&job.key, |row| if row.part.is_empty() { &row.label } else { &row.key });
+        let why = clean(why.trim_start_matches("settings.sh: ").lines().next().unwrap_or_default());
+        let why = if why.contains(name.as_str()) { why } else { format!("{name}: {why}") };
+        self.failed = Some((why, Instant::now()));
+        self.ending = None;
+        self.goes_on = false;
+        let now = row.and_then(|row| row.set(job.all).clone());
+        if self.jobs.iter().any(|waits| waits.key == job.key && waits.all == job.all) {
+            return; // it was changed again since
+        }
+        if let Some(change) = job.undoes {
+            self.changes.push(change);
+        } else if let Some(at) = self.changes.iter().rposition(|change| change.key == job.key && change.all == job.all) {
+            if self.changes[at].before == now {
+                self.changes.remove(at);
+            }
+        }
     }
 
     /// Whether the note is about what is chosen now.
@@ -657,27 +690,28 @@ impl State {
             }
             _ => say(help, "", None),
         }
-        let changed = matches!(self.note, Some(Note::Saving | Note::Saved(_) | Note::Warned(..))) && self.is_noted();
+        let changed = self.note.is_some() && self.is_noted();
+        let when = if self.start { "Counts from the start." } else { &row.when };
         let when = match (&self.note, &row.own, &self.content.project) {
             _ if row.from(all) == From::Each => String::new(),
             (Some(Note::Warned(_, warning)), ..) => warning.clone(),
             (_, Some(_), Some(project)) if all => {
-                let but = format!("{}, but not in {project}, which has its own.", row.when.trim_end_matches('.'));
+                let but = format!("{}, but not in {project}, which has its own.", when.trim_end_matches('.'));
                 if fit(&but, i64::MAX).1 <= cols - 3 {
                     but
                 } else {
-                    row.when.clone()
+                    when.to_owned()
                 }
             }
-            _ => row.when.clone(),
+            _ => when.to_owned(),
         };
-        let stands_out = matches!(self.note, Some(Note::Warned(..))) || changed && row.is("restart");
+        let stands_out = matches!(self.note, Some(Note::Warned(..))) || changed && row.is("restart") && !self.start;
         say(&when, "", Some(if stands_out { p.yellow } else { p.dim }));
-        match &self.note {
-            Some(Note::Saving) => say("Saving…", "", Some(p.dim)),
-            Some(Note::Saved(done) | Note::Warned(done, _)) => say(done, "✓ ", Some(p.green)),
-            Some(Note::Failed(why)) => say(&format!("Not saved: {why}"), "✗ ", Some(p.red)),
-            None => {}
+        match (&self.failed, &self.note) {
+            (Some((why, _)), _) => say(&format!("Not saved: {why}"), "✗ ", Some(p.red)),
+            (_, Some(Note::Saving)) => say("Saving…", "", Some(p.dim)),
+            (_, Some(Note::Saved(done) | Note::Warned(done, _))) => say(done, "✓ ", Some(p.green)),
+            _ => {}
         }
         if !columns(cols).narrow {
             block.resize(block.len().max(4), Vec::new()); // so that nothing below it moves
@@ -692,11 +726,14 @@ impl State {
             keys.push(("enter", "save".to_owned(), Some(Press::Enter)));
             keys.push(("esc", "leave it as it was".to_owned(), Some(Press::Esc)));
         } else {
+            if self.start {
+                keys.push(("enter", "start".to_owned(), Some(Press::Enter)));
+            }
             keys.push(("↑↓", "choose".to_owned(), None));
             if row.changes(self.all) {
                 keys.push(("←→", "change".to_owned(), None));
                 if let Some((what, _)) = &row.typed {
-                    keys.push(("enter", format!("type {what}"), Some(Press::Type)));
+                    keys.push((if self.start { "t" } else { "enter" }, format!("type {what}"), Some(Press::Type)));
                 }
             }
             if !self.changes.is_empty() {
@@ -706,7 +743,7 @@ impl State {
                 let other = if self.all { format!("only {}", cut(project, 24)) } else { "all projects".to_owned() };
                 keys.push(("tab", other, Some(Press::Tab)));
             }
-            keys.push(("q", "done".to_owned(), Some(Press::Char('q'))));
+            keys.push(("q", if self.start { "start nothing" } else { "done" }.to_owned(), Some(Press::Char('q'))));
         }
         let gap = if columns(cols).narrow { 2 } else { 3 };
         let (mut lines, mut line) = (Vec::new(), vec![plain("  ")]);
@@ -748,39 +785,45 @@ impl State {
     }
 
     fn frame(&self, cols: i64, rows: i64, p: &Palette) -> Vec<Line> {
-        let (block, keys) = (self.block(cols, p), self.keys(cols, p));
+        let (block, keys, rows) = (self.block(cols, p), self.keys(cols, p), rows.max(1));
         let count = self.content.rows.len();
         // An empty line between the groups: before the roles, and after them.
-        let gaps: Vec<bool> = (0..count)
-            .map(|at| at > 0 && self.content.rows[at].part.is_empty() != self.content.rows[at - 1].part.is_empty())
-            .collect();
-        let empty = gaps.iter().filter(|&&gap| gap).count() as i64 + 3;
-        let (rest, rows) = (1 + (block.len() + keys.len()) as i64, rows.max(1));
-        // In a short pane the empty lines go first, and then the table scrolls.
-        let airy = rest + count as i64 + empty <= rows;
-        let seen = if airy { count } else { ((rows - rest).max(1) as usize).min(count) };
-        let first = (self.at + 1 + seen / 2).min(count).saturating_sub(seen).min(self.at);
-        let mut out = vec![self.title(cols, p)];
-        let air = |out: &mut Vec<Line>| {
-            if airy {
-                out.push(Vec::new());
-            }
+        let starts = |at: usize| at > 0 && self.content.rows[at].part.is_empty() != self.content.rows[at - 1].part.is_empty();
+        let groups = (0..count).filter(|&at| starts(at)).count();
+        let intro = "This is how it will work here. Change what you like now, or later with coh settings.";
+        let intro = if self.start { wrap(intro, cols - 3) } else { Vec::new() };
+        // In a short pane the empty lines go first, and then the table scrolls. Who sees this for the first time has to
+        // know what it is, though.
+        let rest = 1 + block.len() + keys.len();
+        let says_intro = rows as usize >= rest + intro.len() + 5;
+        let rest = rest + if says_intro { intro.len() } else { 0 };
+        let mut spare = (rows as usize).saturating_sub(rest + count);
+        let mut fits = |lines: usize| {
+            let there = spare >= lines;
+            spare -= if there { lines } else { 0 };
+            there
         };
-        air(&mut out);
+        let (above_block, below_title, above_keys) = (fits(1), fits(1), fits(1));
+        let between = fits(groups);
+        let seen = (rows as usize).saturating_sub(rest).clamp(1, count);
+        let first = (self.at + 1 + seen / 2).min(count).saturating_sub(seen).min(self.at);
+
+        let mut out = vec![self.title(cols, p)];
+        out.extend(intro.iter().filter(|_| says_intro).map(|line| vec![s(line, p.dim)]));
+        let air = |out: &mut Vec<Line>, there: bool| out.extend(there.then(Vec::new));
+        air(&mut out, below_title);
         for at in first..first + seen {
-            if gaps[at] {
-                air(&mut out);
-            }
-            let named = at == first || gaps[at] || self.content.rows[at].label != self.content.rows[at - 1].label;
+            air(&mut out, between && starts(at));
+            let named = at == first || starts(at) || self.content.rows[at].label != self.content.rows[at - 1].label;
             out.push(self.line(at, named, cols, p));
         }
-        air(&mut out);
+        air(&mut out, above_block);
         out.extend(block);
-        air(&mut out);
+        air(&mut out, above_keys);
         out.extend(keys);
         // The rules have what is left, if that is enough for one.
         let (rules, left) = (self.rules(cols, p), (rows - out.len() as i64 - 1).max(0) as usize);
-        if !rules.is_empty() && airy && left >= 3 {
+        if !rules.is_empty() && between && left >= 3 {
             out.push(Vec::new());
             let (all, last) = (rules.len() <= left, left - 1);
             out.extend(rules.into_iter().take(if all { left } else { last }));
@@ -798,23 +841,31 @@ pub struct Table {
     state: Mutex<State>,
     /// Something was pressed, or done.
     news: Condvar,
+    /// Whether this folder is a project whatever it looks like.
+    here: bool,
 }
 
+/// How long it's said at least that something wasn't saved.
+const SEEN: Duration = Duration::from_secs(1);
 /// How often it looks whether someone else changed the settings.
 const LOOK: Duration = Duration::from_secs(2);
+/// The exit status that says that no coordinator is to start.
+const NOTHING: i32 = 3;
 /// How long the end waits for what is still being saved.
 const PATIENCE: Duration = Duration::from_secs(15);
 
-fn read() -> Result<Content, String> {
-    let text = finish(&script(), &["table"])?;
+fn read(here: bool) -> Result<Content, String> {
+    let text = finish(&script(), if here { &["--here", "table"] } else { &["table"] })?;
     Content::from(&text).ok_or_else(|| "settings.sh is of another version: run coh update".to_owned())
 }
 
 impl Table {
-    pub fn open() -> Result<Self, String> {
-        let content = read()?;
-        let state = State { all: content.project.is_none(), content, ..State::default() };
-        Ok(Table { state: Mutex::new(state), news: Condvar::new() })
+    /// With the flag of `coh settings`, if there is one.
+    pub fn open(flag: Option<&str>) -> Result<Self, String> {
+        let here = flag.is_some();
+        let content = read(here)?;
+        let state = State { all: content.project.is_none(), content, start: flag == Some("--start"), ..State::default() };
+        Ok(Table { state: Mutex::new(state), news: Condvar::new(), here })
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -835,15 +886,15 @@ impl Table {
                 state.busy = true;
                 drop(state);
                 let mut args = if job.all { vec!["--shared"] } else { vec![] };
-                match (&job.value, job.back) {
-                    (Some(value), false) => args.extend(["pick", &job.key, value]),
-                    (Some(value), true) => args.extend(["set", &job.key, value]),
+                match (&job.value, &job.undoes) {
+                    (Some(value), None) => args.extend(["pick", &job.key, value]),
+                    (Some(value), Some(_)) => args.extend(["put", &job.key, value]),
                     (None, _) => args.extend(["remove", &job.key]),
                 }
-                // What `set` and `remove` say is for a script. Only `pick` says no more than there is to know.
-                let said = finish(&script(), &args).map(|said| if job.back { String::new() } else { said });
+                // What `remove` says is for a script.
+                let said = finish(&script(), &args).map(|said| if job.value.is_some() { said } else { String::new() });
                 before = Some(stamps());
-                let content = read().ok();
+                let content = read(self.here).ok();
                 let ends = self.lock().saved(job, said, content);
                 self.news.notify_all();
                 if ends {
@@ -856,7 +907,7 @@ impl Table {
             let now = stamps();
             if before.as_ref() != Some(&now) {
                 before = Some(now); // from before it's read, so that a change meanwhile isn't missed
-                if let Ok(content) = read() {
+                if let Ok(content) = read(self.here) {
                     let mut state = self.lock();
                     if state.jobs.is_empty() && state.content != content {
                         state.renew(content);
@@ -911,20 +962,24 @@ impl Screen for Table {
         then
     }
 
-    fn leave(&self) -> Option<String> {
+    fn leave(&self) -> (Option<String>, i32) {
         let (mut state, end) = (self.lock(), Instant::now() + PATIENCE);
-        let waited = state.busy || !state.jobs.is_empty();
-        while state.busy || !state.jobs.is_empty() {
-            let left = end.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Some("coh: the last change may not be saved: see coh settings".to_owned());
-            }
+        let mut left = PATIENCE;
+        while (state.busy || !state.jobs.is_empty()) && !left.is_zero() {
             state = self.news.wait_timeout(state, left).unwrap_or_else(PoisonError::into_inner).0;
+            left = end.saturating_duration_since(Instant::now());
         }
-        match &state.note {
-            Some(Note::Failed(why)) if waited => Some(format!("coh: the last change wasn't saved: {why}")),
-            _ => None,
-        }
+        let wrong = match &state.failed {
+            _ if left.is_zero() => Some("the last change may not be saved: see coh settings".to_owned()),
+            Some((why, _)) => Some(format!("a change wasn't saved: {why}")),
+            None => None,
+        };
+        let status = match (state.start, state.went_on) {
+            (true, true) => 0,
+            (true, false) => NOTHING,
+            _ => i32::from(wrong.is_some()),
+        };
+        (wrong.map(|wrong| format!("coh: {wrong}")), status)
     }
 }
 
@@ -968,7 +1023,8 @@ choice\ton\ton\tWhether they move.
 choice\toff\toff\tWhether they move.
 choice\t\t\tWhether they move.
 rule\tall\tWrite pull requests in English
-rule\tproject\tRun npm ci first";
+rule\tproject\tRun npm ci first
+end";
 
     fn state(text: &str) -> State {
         let content = Content::from(text).unwrap();
@@ -1135,12 +1191,56 @@ rules
         let mut state = state(TABLE);
         let before = state.content.clone();
         keys(&mut state, &[Press::Right, Press::Char('q')]);
-        assert!(state.ending);
+        assert_eq!(state.ending, Some(false));
         let job = state.jobs.pop_front().unwrap();
         let ends = state.saved(job, Err("settings.sh: can't write it\nmore".to_owned()), Some(before.clone()));
         assert!(!ends, "the user has to see it");
         assert_eq!((&state.content, state.changes.len()), (&before, 0));
-        assert!(shown(&state, 110, 40).contains(&"  ✗ Not saved: can't write it".to_owned()));
+        assert!(shown(&state, 110, 40).contains(&"  ✗ Not saved: Review: can't write it".to_owned()));
+    }
+
+    #[test]
+    fn what_was_not_saved_is_said_although_more_is_on_its_way() {
+        let mut state = state(TABLE);
+        let before = state.content.clone();
+        keys(&mut state, &[Press::Right, Press::Row(2), Press::Right, Press::Char('q')]);
+        assert_eq!((state.jobs.len(), state.changes.len()), (2, 2));
+        let job = state.jobs.pop_front().unwrap();
+        assert!(!state.saved(job, Err("settings.sh: can't write it".to_owned()), Some(before.clone())));
+        assert_eq!(state.changes.iter().map(|change| change.key.as_str()).collect::<Vec<_>>(), ["PRs"]);
+        done(&mut state);
+        assert!(shown(&state, 110, 40).contains(&"  ✗ Not saved: Review: can't write it".to_owned()));
+        // An undo that failed can be tried again.
+        keys(&mut state, &[Press::Char('u')]);
+        let job = state.jobs.pop_front().unwrap();
+        state.saved(job, Err("settings.sh: PRs: no".to_owned()), None);
+        assert_eq!(state.changes.len(), 1);
+        assert!(shown(&state, 110, 40).contains(&"  ✗ Not saved: PRs: no".to_owned()));
+    }
+
+    #[test]
+    fn at_the_first_start_enter_goes_on_and_q_does_not() {
+        let start = || State { start: true, ..state(TABLE) };
+        let mut state = start();
+        assert_eq!((state.press(Press::Char('q')), state.went_on), (Then::End, false));
+        assert_eq!((state.press(Press::Enter), state.went_on), (Then::End, true));
+        // With a change on its way, once that is saved, and not if it couldn't be.
+        for (said, goes) in [(Ok(String::new()), true), (Err("no".to_owned()), false)] {
+            let mut state = start();
+            keys(&mut state, &[Press::Right]);
+            assert_eq!((state.press(Press::Enter), state.went_on), (Then::Draw, false));
+            let (job, content) = (state.jobs.pop_front().unwrap(), state.content.clone());
+            assert_eq!((state.saved(job, said, Some(content)), state.went_on), (goes, goes));
+        }
+        // A typed model has its own enter.
+        let mut state = start();
+        keys(&mut state, &[Press::Row(4), Press::Char('t'), Press::Char('x'), Press::Enter]);
+        assert_eq!((of(&state, "Lead model").0, state.ending), (Some("x"), None));
+        let lines = shown(&state, 110, 40);
+        assert_eq!(lines[1], "This is how it will work here. Change what you like now, or later with coh settings.");
+        assert!(lines.contains(&"  Counts from the start.".to_owned()), "{lines:#?}");
+        let last = "  enter start   ↑↓ choose   ←→ change   t type a model   u undo   tab all projects   q start nothing";
+        assert!(lines.contains(&last.to_owned()), "{lines:#?}");
     }
 
     #[test]
@@ -1189,6 +1289,7 @@ rules
     #[test]
     fn what_another_version_prints_is_not_guessed_at() {
         assert_eq!(Content::from(""), None);
-        assert_eq!(Content::from(&format!("{TABLE}\nnews\tx")), None);
+        assert_eq!(Content::from(&TABLE.replace("\nend", "\nnews\tx\nend")), None);
+        assert_eq!(Content::from(TABLE.trim_end_matches("\nend")), None, "it broke off");
     }
 }

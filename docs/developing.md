@@ -47,7 +47,9 @@ A setting is one of two things:
 What only one tool has belongs in that tool's own settings, not here. The settings are listed in
 `skills/coh-settings/settings.sh`, the only script that reads and writes them. Its values, the words for them and from when a
 change counts are there too, and the table of `coh settings` (`dashboard/src/table.rs`) shows what that says, so it needs no
-change. `coh` gets a flag for each that is asked for at the start, and `coh help`, [Settings](settings.md) and the
+change. A script that sets up a project can show it first: `coh settings --start`, in the project's folder and in any terminal,
+exits with 0 if the user went on with enter, with 3 if nothing is to start (`q`, Ctrl-C), and with 1 or 2 if it couldn't be
+shown. It writes only what the user changes. `coh` gets a flag for each that is asked for at the start, and `coh help`, [Settings](settings.md) and the
 coh-settings skill name it.
 
 ## Making a release

@@ -15,7 +15,7 @@ some_settings() {
 }
 # table <step>...: as clicks, in the table.
 table() { screen=settings passes clicks "$@"; }
-down=$'\x1b[B' right=$'\x1b[C' tab=$'\t' enter=$'\r' esc=$'\x1b'
+down=$'\x1b[B' right=$'\x1b[C' left=$'\x1b[D' tab=$'\t' enter=$'\r' esc=$'\x1b'
 
 a_flip_is_saved_at_once_and_u_takes_it_back() {
   some_settings
@@ -32,6 +32,16 @@ flips_in_a_row_are_one_change() {
   some_settings
   table shows Review keys "$right$right$right$right" shows "It was skim." keys u shows "it's skim again" keys q ends
   [[ $(own) != *Review* ]] || fail "$(own)"
+}
+
+# All projects got the project's value in between. Its own line has to come back all the same.
+undo_goes_all_the_way_back() {
+  some_settings; "$settings" set Review thorough >/dev/null
+  table shows "this project" keys "$tab$right" shows "Saved for all projects" keys "$tab$left$left" shows "It was thorough" \
+    keys u shows "it's thorough again" keys u shows "it's skim again" keys q ends
+  equals "$(own | grep '^- ')" "- Review: thorough"
+  equals "$(shared | grep '^- ')" "- Review: skim
+- Workers: 3"
 }
 
 all_projects_are_another_tab() {
@@ -67,6 +77,22 @@ the_defaults_say_what_they_are_now() {
   table shows "default (opus)" shows "default (xhigh)" term
 }
 
+# coh init runs it before it starts anything. Its exit status says whether to go on.
+the_first_look_goes_on_with_enter_and_not_with_q() {
+  local screen="settings --start"
+  mkdir -p "$T/desk"; cd "$T/desk" || exit 1  # no repository, no settings, and not in herdr
+  export HERDR_ENV=""
+  passes clicks shows "Settings for  desk   all projects" shows "This is how it will work here" shows "enter start" keys "$enter" ends; has "ended 0"
+  passes clicks shows "q start nothing" keys q ends; has "ended 3"
+  passes clicks shows "q start nothing" int; has "ended 3"
+  passes clicks shows "q start nothing" term; has "ended 3"
+  [[ ! -e $HOME/.claude/co-herdr ]] || fail "it wrote something: $(find "$HOME/.claude/co-herdr")"
+  # Only what was changed is written, and before it goes on.
+  passes clicks shows Merge keys "$down$right$enter" ends; has "ended 0"
+  equals "$(grep '^- ' "$HOME/.claude/co-herdr/projects/desk.md")" "- Merge: me"
+  [[ -z $(shared) ]] || fail "$(shared)"
+}
+
 # The last flip is written, however it ends, and the terminal is as before.
 it_ends_without_losing_a_flip() {
   local end
@@ -75,7 +101,7 @@ it_ends_without_losing_a_flip() {
     # shellcheck disable=SC2086  # the words of a step
     table shows Review keys "$right" $end
     [[ $(own) == *"- Review: thorough"* ]] || fail "after $end: $(own)"
-    has ended; lacks "not as before"
+    has "ended 0"; lacks "not as before"
   done
 }
 
@@ -103,11 +129,13 @@ settings_that_cant_be_read_are_said() {
 
 check a_flip_is_saved_at_once_and_u_takes_it_back
 check flips_in_a_row_are_one_change
+check undo_goes_all_the_way_back
 check all_projects_are_another_tab
 check the_mouse_does_the_same
 check another_model_can_be_typed
 check what_cant_be_is_refused_and_said
 check the_defaults_say_what_they_are_now
+check the_first_look_goes_on_with_enter_and_not_with_q
 check it_ends_without_losing_a_flip
 check what_someone_else_changes_shows
 check outside_a_project_there_is_one_tab

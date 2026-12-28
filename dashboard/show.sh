@@ -4,7 +4,7 @@
 #
 #   show.sh report|usage [--no-repo] [--once]
 #   show.sh report|usage|settings --chat
-#   show.sh settings
+#   show.sh settings [--here|--start]
 #
 # It's about the project of the folder it runs in or, in a folder without a repository, that of
 # the coordinator whose workspace this is.
@@ -19,7 +19,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 source "$here/workspace.sh"
 if [[ ${1:-} == settings ]]; then
   # settings.sh finds out by itself which project the folder is of.
-  [[ ${2:-} == --chat ]] || exec "$here/pane.sh" settings
+  [[ ${2:-} == --chat ]] || exec "$here/pane.sh" "$@"
   if find_coordinator "${HERDR_WORKSPACE_ID:-}" 2>/dev/null; then
     "$here/open.sh" --only settings 2>&1 || true
     cd "$dir"
