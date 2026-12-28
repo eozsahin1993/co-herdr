@@ -1,127 +1,232 @@
 # co-herdr
 
-**Run and manage a team of AI agents in [herdr](https://herdr.dev/tui/), the terminal for coding agents.**
+**Tell one Claude what you want built. It runs a team of Claude Code sessions that build it.**
 
-You tell one coordinator what you want, at your computer or from your phone. It gives each topic
-to a Claude Code session of its own, in its own git worktree. Each one ends in a pull request that
-has passed CI and, unless you turn that off, a review by another agent. You only hear about what is done, blocked or failed.
+Each task gets a session of its own, on its own branch. It ends in a pull request that passed your project's CI and,
+unless you turn that off, a review by another Claude. You answer questions and decide what is merged, at your computer
+or from your phone.
 
-**You need** a Mac or Linux, the terminal version of herdr (0.9), [Claude Code](https://claude.com/claude-code), `git`, `jq`,
-the GitHub CLI (`gh`), and a project on GitHub. Every agent is a Claude Code session, and counts toward your usage there.
+<img src="docs/demo.gif" width="680" alt="A recording. You ask for two things, and two sessions start. The report shows how far each one is. One asks a question, you answer it, and both pull requests are merged after you say so.">
+
+*The real report, on a made-up project. The chat is shortened and the waiting is cut out.*
+
+## How it fits together
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/how-dark.svg">
+  <img src="docs/pictures/how-light.svg" width="560" alt="You tell the coordinator what you want. It starts one lead per task, each on its own branch. Each lead makes a pull request, which is reviewed and passes CI. You merge it, or the coordinator does.">
+</picture>
+
+- **The coordinator** is the Claude you talk to. It hands out the work and writes no code itself.
+- **A lead** is a Claude that owns one task until its pull request is merged. The docs also call a task a topic.
+- **[herdr](https://herdr.dev/tui/)** is the terminal they all run in. It shows many terminals in one window, and keeps
+  them running when you close it.
+
+## Install
+
+You need a Mac or Linux, a project on GitHub, and [Claude Code](https://claude.com/claude-code), logged in with a Claude
+plan. Every session counts toward that plan's usage.
+
+**What may they do without asking?** All of them run in Claude Code's auto mode: ordinary steps, such as edits, tests,
+commits and pull requests, run by themselves, and risky ones are checked or blocked. You can have every step ask you
+instead: [permissions](docs/settings.md#permissions).
+
+**1. Get the tools.** With [Homebrew](https://brew.sh):
+
+```bash
+brew install herdr gh git jq
+gh auth login
+```
+
+On Linux without Homebrew, get herdr with `curl -fsSL https://herdr.dev/install.sh | sh`, and the others from your package
+manager. Then run `gh auth login`.
+
+This herdr is the terminal version, and co-herdr is tested with its version 0.9.5. The Herdr desktop app is a different
+program, and co-herdr isn't made for it.
+
+**2. Put `~/.local/bin` on your `PATH`,** where `coh` goes, and herdr's own Linux installer puts herdr. Skip this if
+`echo $PATH` shows it already. Else run this, and open a new terminal window:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+```
+
+With bash, use `~/.bashrc` on Linux and `~/.bash_profile` on a Mac.
+
+**3. Get co-herdr.**
 
 ```bash
 git clone https://github.com/eozsahin1993/co-herdr ~/co-herdr
 ~/co-herdr/install.sh
-coh init ~/code/website     # in a herdr pane, with the path of your project
+herdr integration install claude
+coh --version
 ```
 
-`coh` is co-herdr's command, and a herdr pane is a terminal inside herdr. The [quick start](#quick-start) has each step.
+The third line adds a small hook to Claude Code. With it, the report can show what a lead asks you. The last one only
+checks that `coh` is there.
 
-![A recording. You ask the coordinator for two things, and it starts two leads. The report shows how far each one is, from work to merged. One lead asks a question, you answer, and both pull requests are merged after your review.](docs/demo.gif)
+## Your first task
 
-*The report in the recording is the real one, on made-up topics. The chat is shortened, and the waiting is
-cut out.*
+The project here is `~/code/website`. Use the path of yours.
 
-## How it works
-
-- **The coordinator** is the one you talk to. It starts a lead per topic, checks what comes
-  back, and merges or hands over to you. It never writes code.
-- **A lead** owns one topic, from plan to a reviewed, green pull request. More on the same
-  topic goes to the same lead.
-- **A worker** does one part of a bigger topic for its lead, such as the tests or some research. Simple
-  topics have none.
-
-What that's like:
-
-- **Nothing reaches you unchecked.** By default, a fresh reviewer skims every change. CI has to pass, and the
-  coordinator has the diff checked too.
-- **You merge,** or you let the coordinator do it: that's a [setting](docs/settings.md).
-- **Questions stay with their topic.** A lead that asks you something shows as blocked in herdr,
-  and you answer in its pane. Away from the computer, ask the coordinator what the question is, and it passes
-  your answer on.
-- **You can talk to a lead directly.** Nothing of its topic is merged or removed while you do. Say "I'll review this one",
-  to it or to the coordinator, and it waits for your word.
-- **It tidies up.** Finished worktrees and branches are removed.
-
-[How it works inside](docs/how-it-works.md) has a diagram, the skills and the files.
-
-## Quick start
-
-### 1. What you need
-
-| You need | Why | Get it |
-|---|---|---|
-| [herdr](https://herdr.dev/tui/), the terminal version | the workspaces, worktrees and agents | `brew install herdr` |
-| [Claude Code](https://claude.com/claude-code), logged in | every agent is a Claude Code session, and its app shows the coordinator on your phone | see its docs |
-| GitHub CLI, logged in | pull requests, CI and merges | `brew install gh`, then `gh auth login` |
-| `git`, `jq` and `curl` | worktrees, reading herdr's answers, downloads | `brew install git jq`; a Mac has `curl` |
-| `gh stack`, optional | GitHub's stacked pull requests, for `--prs stacked` | `gh extension install github/gh-stack` |
-
-co-herdr is tested with herdr 0.9.5. The newer Herdr desktop app is a different program with a server of its own,
-and co-herdr isn't made for it.
-No agent other than Claude Code has been tried: [`agents/`](agents/README.md) says what another one needs.
-
-### 2. Install
-
-In a terminal:
+**1. Open herdr.** In a terminal, type:
 
 ```bash
-git clone https://github.com/eozsahin1993/co-herdr ~/co-herdr
-~/co-herdr/install.sh --dry-run    # optional: shows what it would do
-~/co-herdr/install.sh
+herdr
 ```
 
-This moves the clone to the latest release, and links the `coh` command into `~/.local/bin` and the rest into
-`~/.claude`. `~/.local/bin` has to be on your `PATH`: the installer says so if it isn't, or if a tool is missing. It
-also adds herdr's own skill, which teaches agents the herdr commands. A file
-that is in the way is kept, as `<name>.before-co-herdr`.
+The first time, press Enter at the welcome, then Esc. You now have a terminal inside herdr, called a pane.
 
-### 3. Start a coordinator
+**2. Let Claude Code know your project.** Skip this if you have used it there before. In that pane:
 
-Run `herdr` in a terminal. If Claude Code is new in your project, start `claude` there once, and answer what it
-asks about logging in and trusting the folder. Then, in any herdr pane:
+```bash
+cd ~/code/website
+claude
+```
+
+Say yes when it asks whether you trust the folder, then type `/exit`.
+
+**3. Start the coordinator.** In the same pane:
 
 ```bash
 coh init ~/code/website
 ```
 
-This opens the project in herdr with two sessions, which are also in the Claude app on your phone:
+This takes about a minute, and prints where the coordinator is. It's then in the list at the left, as `coordinator`.
+Click it. Later, with some tasks open, it looks like this:
 
-- **`website`**, the coordinator, for tasks, leads and pull requests. It has two panes beside it: the
-  [report and the usage](docs/dashboard.md).
-- **`website-general`**, for questions and research. It doesn't change the project, and passes on what is to be
-  built. `coh init ~/code/website --no-general` leaves it out.
+![The herdr window, with four numbered parts: the list of sessions at the left, the chat with the coordinator in the middle, and the report above the usage at the right.](docs/pictures/window.png)
 
-The coordinator first asks you for the [settings](docs/settings.md) it needs, such as who merges. Then tell it what you want,
-in your own words.
+1. **Your sessions.** Click one to go there. The dots are herdr's own: red waits for you, yellow is working, teal has
+   finished and you haven't looked yet, a green ring is idle. The report has other colors, with the word beside them.
+   `general` is a second Claude, for questions that aren't tasks.
+2. **The coordinator.** You type here.
+3. **The report:** every task, and how far it is.
+4. **The usage:** how much of your Claude plan is used.
 
-You can also start it from Claude: run `claude` in the project, in herdr, and type `/coh`. The next time,
-that brings the coordinator back. The session you type it in stays an ordinary one, so you can close it.
+**4. Answer its questions.** The first time, the coordinator asks four things: how much review you want, who merges, one
+or several pull requests per task, and how many sessions may work at once. The defaults are fine: every change is
+reviewed, and nothing is merged until you say so.
 
-## The commands you'll use
+**5. Say what you want,** in your own words:
 
-Only a slash means Claude. Everything else you type in a terminal.
+> People get logged out too often. And orders need a CSV export.
 
-| Where | What | For |
+It starts two leads, `fix-login-timeout` and `feat-export-csv`. They appear in the list and in the report. You can leave
+them to it.
+
+**6. Answer a lead that needs you.** The coordinator tells you, and the report shows it in red as **needs you**:
+
+> fix-login-timeout is blocked: it waits for your answer.
+
+Click its row in the report. You are now in that lead's pane, with its question. Pick an answer with the arrow keys and
+press Enter, or type your own. Then click `coordinator` at the left to go back. Or just tell the coordinator your
+answer, as in the recording: it passes it on.
+
+**7. Merge.** The coordinator tells you when a pull request is ready:
+
+> fix-login-timeout is ready for you: #42. Reviewed, CI passed, and I had the diff checked.
+
+Click `#42` in the report to look at it on GitHub. If you like it, tell the coordinator:
+
+> Merge #42.
+
+It merges, and cleans up the lead and its branch. That's all of it.
+
+## Everyday use
+
+### Ask for something
+
+Tell the coordinator, as many things at once as you like. Each one becomes a task with its own lead. For more on a task
+that's still open, say that too: "the export also needs the order date". It goes to the same lead. To drop a task, say
+so.
+
+For a question or some research, use `general`.
+
+### Read the report
+
+<img src="docs/pictures/report.png" width="600" alt="The report. A red topic needs you, and shows its question. A yellow one waits for your review and has the number of its pull request. A blue one is working. The merged pull requests are below.">
+
+The five dots are the stages of a task, from left to right: **work → pull request → CI → review → merged**. If your
+project has no CI, the third dot stays empty.
+
+| Label | What it means | What you do |
 |---|---|---|
-| **In a terminal** | `coh init` | set up a project |
-| | `coh report`, `coh usage` | see how far everything is, and what it has used |
-| | `coh resume` | bring coordinators back after herdr restarts, as after a reboot |
-| | `coh update` | get the latest release |
-| **In Claude** | `/coh` | start the project's coordinator, or bring it back |
-| | `/coh report`, `/coh usage` | the same as a list in the chat, for your phone |
-| | `/coh settings` | see and change the project's settings |
-| | `/coh kickoff <topic>` | start a lead, in the coordinator's session. Just asking does the same |
+| **needs you** | the lead asks something, shown below it | click the row, and answer |
+| **your review** | the pull request is ready | look at it, then say "merge it" |
+| **working** | the lead is busy | nothing |
+| **done** or **idle** | the lead stopped. The coordinator looks at what it did, and tells you if it needs you | nothing |
+
+- Click a task to go to its lead. Click an underlined `#41` to open that pull request.
+- `+2` on a row means that the lead started two helpers for parts of its task, called workers.
+- A `?` in place of the third dot means that your GitHub login can't read the CI results.
+
+[More about the report and the usage](docs/dashboard.md)
+
+### Review, and merge
+
+- **Merge:** tell the coordinator "merge #42", or merge it on GitHub. Either way, the lead is cleaned up afterwards.
+- **Ask for a change:** tell the coordinator what should be different. The lead changes it, and it comes back to you.
+- **Stop being asked:** say "from now on, merge by yourself". It then merges what passed the review and CI.
+
+### Talk to a lead yourself
+
+Click it and type. Nothing of its task is merged or removed while you two are talking. When you're done, tell the lead
+so.
+
+### Use it from your phone
+
+Open the Claude app, with the same account as on your computer, and go to the **Code** tab. The coordinator is there
+under your project's name, here `website` (in herdr it's `website-coord`), and `general` is `website-general`. Your
+computer has to stay on and awake.
+
+- **Leads aren't there.** Ask the coordinator "what does it ask?", then tell it your answer. It passes it on.
+- **"What did I miss?"** gives you the report as a list.
+- **For notifications,** type `/config` in any Claude Code session on your computer, and turn on **Push when Claude
+  decides**.
+
+It isn't there? On a Team or Enterprise plan, an owner first has to turn on [Remote
+Control](https://code.claude.com/docs/en/remote-control). It doesn't work with an API key.
+
+### Stop, and come back
+
+- **Close herdr:** press `ctrl+b`, then `q`. Everything goes on running. `herdr` brings you back.
+- **After a reboot:** open `herdr`, click your project at the left, here `website`, and type `coh resume` there.
+- **The report or the usage is gone:** ask the coordinator to open it again.
+
+### Change a setting
+
+Tell the coordinator: "review more thoroughly", "at most two leads at once". Or type `/coh settings` in its chat to see
+them all. [What you can set](docs/settings.md)
+
+### Update
+
+```bash
+coh update
+```
+
+## The commands
+
+You mostly just talk to the coordinator. What starts with a slash you type in Claude, the rest in a terminal in herdr.
+
+| Command | What it does |
+|---|---|
+| `coh init ~/code/website` | start a coordinator for a project |
+| `coh resume` | bring coordinators back after a reboot |
+| `coh report`, `coh usage` | show the report or the usage right there |
+| `coh update` | get the latest release |
+| `/coh settings` | see and change the settings |
+| `/coh report`, `/coh usage` | the same as a list, for your phone |
+
+[All commands](docs/commands.md)
 
 ## More
 
-- [Commands](docs/commands.md): all of them, restarts and updates.
+- [Commands](docs/commands.md): every command and flag, restarts, projects without a repository.
 - [Settings](docs/settings.md): reviews, merging, permissions, models, and using fewer tokens.
 - [The dashboard](docs/dashboard.md): the report, the usage, and a calmer look for herdr itself.
-- [How it works inside](docs/how-it-works.md): roles, skills and files.
-- [Other agents](agents/README.md): what it takes to run on something other than Claude Code.
-- [Releases](https://github.com/eozsahin1993/co-herdr/releases): what's new. The ones named `panes-…` are only the
-  program of the report and usage panes, and never count as the latest version.
-- [Working on co-herdr](docs/developing.md): the checks, and making a release.
+- [How it works inside](docs/how-it-works.md): workers, skills, files, and what the installer puts where.
+- [Working on co-herdr](docs/developing.md), and [running it on another agent](agents/README.md) than Claude Code.
+- [Releases](https://github.com/eozsahin1993/co-herdr/releases): what's new. [Uninstall](docs/commands.md#uninstalling).
 
 [MIT license](LICENSE)

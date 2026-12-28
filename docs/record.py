@@ -3,7 +3,7 @@
 
     dashboard/fetch.sh                     # the report's program, if it isn't there yet
     docs/record.py demo.cast               # takes about a minute
-    agg --font-size 20 --line-height 1.3 --fps-cap 8 demo.cast docs/demo.gif
+    agg --font-size 24 --line-height 1.3 --fps-cap 8 demo.cast docs/demo.gif
 
 agg is https://github.com/asciinema/agg, 1.9.0 for the one in the repo.
 
@@ -23,18 +23,19 @@ import subprocess
 import sys
 import tempfile
 import termios
+import textwrap
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-COLS, CHAT, REPORT = 92, 5, 13  # the rows of each
+COLS, CHAT, REPORT = 64, 6, 12  # as narrow as this, it can be read on a phone; the rows of each
 SETTLE = 2.5  # seconds until the report has all its data
 TEXT, DIM, BLUE, PINK = '205;214;244', '127;132;156', '137;180;250', '203;166;247'  # herdr's theme catppuccin
 
 LOGIN, EXPORT = 'fix/login-timeout', 'feat/export-csv'
 WORK = {LOGIN: 'Longer sessions, with a refresh in time', EXPORT: 'CSV export of the orders'}
-TITLES = {41: (LOGIN, 'fix: keep people signed in for 30 days'), 42: (EXPORT, 'feat: export the orders as CSV'),
-          40: ('fix/broken-links', 'fix: broken links in the footer'), 39: ('feat/search', 'feat: search in the help pages'),
-          38: ('docs/setup', 'docs: how to set the project up')}
+TITLES = {42: (LOGIN, 'fix: keep people signed in for 30 days'), 43: (EXPORT, 'feat: export the orders as CSV'),
+          41: ('fix/signup-errors', 'fix: clearer errors on the sign-up form'), 40: ('fix/broken-links', 'fix: broken links in the footer'),
+          39: ('feat/search', 'feat: search in the help pages')}
 
 
 def topic(branch, status, minutes, workers=0, asks=None):
@@ -49,13 +50,13 @@ SCENES = [
     (6.5, [topic(LOGIN, 'blocked', 1, asks='Keep people signed in for 30 days?'), topic(EXPORT, 'working', 9, 1)], {}, 3,
      [(0.8, 'coordinator', 'fix-login-timeout is blocked: it waits for your answer.'),
       (3.6, 'you', '30 days is fine, tell it.')]),
-    (4.0, [topic(LOGIN, 'working', 12), topic(EXPORT, 'working', 21, 1)], {41: ''}, 3, []),
-    (6.5, [topic(LOGIN, 'done', 1), topic(EXPORT, 'working', 34)], {41: 'SUCCESS', 42: ''}, 3,
-     [(0.8, 'coordinator', '#41 is ready for you: reviewed, CI passed, and I checked the diff.'),
+    (4.0, [topic(LOGIN, 'working', 12), topic(EXPORT, 'working', 21, 1)], {42: ''}, 3, []),
+    (6.5, [topic(LOGIN, 'done', 1), topic(EXPORT, 'working', 34)], {42: 'SUCCESS', 43: ''}, 3,
+     [(0.8, 'coordinator', '#42 is ready for you: reviewed, CI passed, and I checked the diff.'),
       (4.2, 'you', 'Looks good, merge it.')]),
-    (4.5, [topic(EXPORT, 'done', 2)], {42: 'SUCCESS'}, 4, [(0.6, 'coordinator', 'Merged #41. #42 is ready for you too.'),
+    (4.5, [topic(EXPORT, 'done', 2)], {43: 'SUCCESS'}, 4, [(0.6, 'coordinator', 'Merged #42. #43 is ready for you too.'),
                                                             (2.8, 'you', 'Merge that one as well.')]),
-    (4.0, [], {}, 5, [(0.6, 'coordinator', 'Merged #42. Nothing is open.')]),
+    (4.0, [], {}, 5, [(0.6, 'coordinator', 'Merged #43. Nothing is open.')]),
 ]
 
 
@@ -96,9 +97,10 @@ def stage(home, repo, fake, topics, pulls, merged):
     lines(f'{fake}/tabs', tabs)
     lines(f'{fake}/agents', agents)
     rows = [{'state': 'open', 'number': n, 'statusCheckRollup': [{'conclusion': end}]} for n, end in pulls.items()]
-    rows += [{'state': 'merged', 'number': n, 'mergedAt': f'2026-01-{n}'[:10]} for n in range(38, 38 + merged)]
+    rows += [{'state': 'merged', 'number': n, 'mergedAt': f'2026-01-{n}'[:10]} for n in range(39, 39 + merged)]
     for row in rows:
         row['headRefName'], row['title'] = TITLES[row['number']]
+        row['url'] = f"https://github.com/example/website/pull/{row['number']}"
     lines(f'{fake}/pulls', rows)
     state = f'{home}/.claude/co-herdr/state'
     os.makedirs(state, exist_ok=True)
@@ -141,10 +143,14 @@ def title(row, name):
 
 def chat(said):
     """The last of what was said, on the rows of the chat."""
+    rows = []
+    for who, text in said:
+        for n, line in enumerate(textwrap.wrap(text, COLS - 14)):
+            rows.append((who, '' if n else who, line))
     out = ''
-    for row, (who, text) in enumerate([*said[-CHAT:], *[('', '')] * CHAT][:CHAT]):
+    for row, (who, name, line) in enumerate([*rows[-CHAT:], *[('', '', '')] * CHAT][:CHAT]):
         color = BLUE if who == 'you' else PINK
-        out += f'\033[{row + 2};1H\033[1;38;2;{color}m {who:<12}\033[0;38;2;{TEXT}m{text}\033[0m\033[K'
+        out += f'\033[{row + 2};1H\033[1;38;2;{color}m {name:<12}\033[0;38;2;{TEXT}m{line}\033[0m\033[K'
     return out
 
 
