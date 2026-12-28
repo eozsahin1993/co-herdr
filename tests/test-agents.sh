@@ -10,23 +10,71 @@ with_other() {
   cp -R "$root/agents" "$root/bin" "$root/skills" "$root/dashboard" "$copy/"
   cat >"$copy/agents/other.sh" <<'OTHER'
 agent_name=Other
-agent_topic_args() { agent_args=("--as=$1" "--checks=$2" ${3:+"--brain=$3"}); }
+agent_topic_args() { agent_args=("--as=$1" "--checks=$2" ${3:+"--brain=$3"} ${4:+"--heat=$4"}); }
+agent_check_model() { [[ $2 != cold ]] || { echo "Other has no effort cold"; return 1; }; }
 agent_clean_env() { :; }
 agent_shows_background_job() { grep '^jobs: [1-9]' >/dev/null; }
 agent_question() { local screen; screen=$(cat); [[ $screen == *"PICK ONE"* ]] || return 1; echo "$screen"; }
 agent_close_question=ctrl+x
 OTHER
+  rm "$HOME/.claude/skills/coh-settings"; ln -s "$copy/skills/coh-settings" "$HOME/.claude/skills/coh-settings"
   setting Agent other
 }
-setting() { "$root/skills/coh-settings/settings.sh" --project app set "$1" "$2" >/dev/null; }
+setting() { "$HOME/.claude/skills/coh-settings/settings.sh" --project app set "$1" "$2" >/dev/null; }
 # of_kind <kind>: what herdr says all agents so far are.
 of_kind() { jq -c --arg kind "$1" '.agent = $kind' "$FAKE/agents" >"$FAKE/agents.new"; mv "$FAKE/agents.new" "$FAKE/agents"; }
 
 the_setting_picks_the_agent_of_a_lead() {
-  with_other; setting "Worker model" big
+  with_other; setting "Lead model" "big hot"
   passes "$copy/skills/coh-kickoff/start-lead.sh" fix/x
-  called "herdr agent start fix-x --kind other --pane pNew -- --as=lead --checks=auto --brain=big"
+  called "herdr agent start fix-x --kind other --pane pNew -- --as=lead --checks=auto --brain=big --heat=hot"
   not_called "--permission-mode"
+}
+
+# Neither Claude's models, set for all projects, nor its efforts.
+it_never_gets_what_was_set_for_claude() {
+  with_other
+  "$root/skills/coh-settings/settings.sh" --shared set "Lead model" "sonnet high" >/dev/null
+  passes "$copy/skills/coh-kickoff/start-lead.sh" fix/x
+  has "model default"
+  called "herdr agent start fix-x --kind other --pane pNew -- --as=lead --checks=auto"; not_called --brain; not_called --heat
+  exits 1 "$copy/skills/coh-settings/settings.sh" --project app set "Lead model" "big cold"
+  has "Other has no effort cold"
+}
+
+# What is written without a name is for Claude Code, and stays so whatever else comes.
+a_model_only_counts_for_the_agent_it_was_written_for() {
+  local settings="$T/copy/skills/coh-settings/settings.sh" files="$HOME/.claude/co-herdr"
+  is() { passes "$settings" get "$1"; equals "$(grep -v '^settings.sh: ' <<<"$out")" "$2"; }
+  with_other; passes "$settings" remove Agent
+  passes "$settings" --shared set 'Lead model' 'sonnet high'
+  passes "$settings" --shared set 'Worker model' sonnet
+  passes "$settings" --shared set 'Coordinator model' 'opus max'
+  passes "$settings" set Agent other
+  is 'Lead model' ""; has "Lead model in the settings of app: sonnet is for claude, so it doesn't count here"
+  is 'Lead effort' ""; is 'Worker model' ""; is 'Coordinator model' opus; is 'Coordinator effort' max
+  passes "$settings" show --chat; has "| Lead model | not set: other's own default. sonnet is for claude | default |"
+  passes "$settings" show; has "| Lead model | not set (sonnet is for claude) | default |"
+  passes "$settings" set 'Worker model' 'big hot'
+  is 'Worker model' big; is 'Worker effort' hot
+  equals "$(grep '^- ' "$files/projects/app.md")" "- Agent: other
+- Lead model:
+- Worker model: big (other)
+- Worker effort: hot (other)"
+  exits 1 "$settings" set 'Lead model' 'sonnet (claude)'; has "Lead model can't be for claude"
+  passes "$settings" --project web get 'Worker model'; equals "$out" sonnet
+  passes "$settings" set Agent claude
+  is 'Worker model' sonnet; has "big is for other"; is 'Worker effort' ""; is 'Lead effort' high
+  passes "$settings" show --chat; has "| Worker model | sonnet, at its default effort. big is for other | all projects |"
+  passes "$copy/skills/coh-kickoff/start-lead.sh" fix/x; lacks "is for"
+  passes "$settings" set 'Lead model' 'opus (claude)'
+  equals "$(grep 'Lead model' "$files/projects/app.md")" "- Lead model: opus"
+  passes "$settings" remove Agent
+  passes "$settings" --shared set Agent other  # all projects run on it now: still not with Claude's
+  is 'Lead model' ""; is 'Lead effort' ""; is 'Worker model' big
+  passes "$copy/skills/coh-kickoff/start-lead.sh" fix/y; has "opus is for claude, so it doesn't count here"; has "model default"
+  passes "$settings" set Agent nobody
+  exits 1 "$settings" set 'Lead model' big; has "doesn't work with the agent nobody yet"
 }
 
 and_of_a_worker() {
@@ -101,6 +149,8 @@ a_missing_file_never_reads_as_no_job() {
 }
 
 check the_setting_picks_the_agent_of_a_lead
+check it_never_gets_what_was_set_for_claude
+check a_model_only_counts_for_the_agent_it_was_written_for
 check and_of_a_worker
 check without_the_setting_its_claude
 check an_agent_without_a_file_starts_nothing

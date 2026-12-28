@@ -3,26 +3,27 @@
 # the latest default branch, the project's setup run in it, and the lead
 # in its first tab, "lead", named <type>-<slug>. Then brief it with `herdr agent prompt`.
 #
-#   start-lead.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>]
+#   start-lead.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>]
 #
 # Run it from inside the repo, from a herdr pane. Worktrees go to
 # ~/.herdr/worktrees/<repo>/<type>-<slug>. --setup runs in the new worktree
 # before the lead starts, and prints only if it fails, e.g. --setup 'npm ci' or
 # --setup 'python3 -m venv .venv && .venv/bin/pip install -r requirements.txt'.
-# --model is the model for this lead, e.g. sonnet or opus. Without it, the lead
-# gets the project's `Worker model:`, or the agent's default.
+# --model and --effort are for this lead, e.g. opus and xhigh. Without one of them, it's
+# as the project's `Lead model:` says, or else the agent's default.
 set -euo pipefail
 
-usage() { echo "usage: start-lead.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>]" >&2; exit 2; }
+usage() { echo "usage: start-lead.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>]" >&2; exit 2; }
 
 [[ $# -ge 1 ]] || usage
 branch=$1; shift
-base="" setup="" model=""
+base="" setup="" given_model="" given_effort=""
 while [[ $# -gt 0 ]]; do
   case $1 in
     --base) base=${2:?}; shift 2 ;;
     --setup) setup=${2:?}; shift 2 ;;
-    --model) model=${2:?}; shift 2 ;;
+    --model) given_model=${2:?}; shift 2 ;;
+    --effort) given_effort=${2:?}; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -49,7 +50,7 @@ fi
 
 # Not counting the worktree this runs from: the coordinator's own.
 check_limit "$(topics "$here")"
-choose_model "$model"
+choose_model lead "$given_model" "$given_effort"
 
 git fetch --quiet origin
 if [[ -z $base ]]; then

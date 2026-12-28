@@ -58,7 +58,8 @@ herdr agent prompt fix-login-timeout "$(cat brief.md)"
 
 `start-lead.sh` fetches the repo, creates a worktree on `fix/login-timeout` from the latest default branch, and runs your
 setup in it, as a new worktree has no `node_modules`, `.venv` or `.env`. Then it starts the lead in the first tab, on the
-project's `Worker model:` if you set one. `--model opus` picks one for this topic.
+project's `Lead model:` and `Lead effort:` if you set them. `--model opus --effort xhigh` picks others for this topic.
+Before that, it asks Claude Code whether it has such an effort, and starts nothing if not.
 
 The agent, its folder and its workspace are all named `fix-login-timeout`. herdr's sidebar is narrow, so short names read
 best there.
@@ -72,6 +73,8 @@ do, can't open more, and commits only its own files:
 ```bash
 start-worker.sh tests          # tab "tests", worker fix-login-timeout-tests
 ```
+
+It runs on `Worker model:` and `Worker effort:`, unless `--model` or `--effort` say otherwise.
 
 ### Waiting
 

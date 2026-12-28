@@ -14,6 +14,8 @@
 #   settings.sh next remove <n>      take number n off it
 #   settings.sh files                where the settings are: the shared file, then this project's
 #   settings.sh tidy [--dry-run]     move an older file's rules and "Next up" to where they are now
+#   settings.sh check <Key> <value>  whether it can be set to that: what is wrong with it, or what to know about it
+#   settings.sh carry [--dry-run]    in all files: write down for leads what an older Worker model says for them too
 #
 # The project is the repo you run it in (by its main checkout's folder name),
 # or the folder itself outside a repo. --project <name> picks one instead.
@@ -22,7 +24,7 @@
 #   settings.md                      for all projects: settings, and the user's rules
 #   projects/<project>.md            the settings of one project, where it differs
 #   projects/notes/<project>.md      its rules and its "Next up" list
-#   backup/projects/                 each project's file as it was before `tidy` changed it
+#   backup/                          files as they were before `tidy` or `carry` changed them
 #
 # This is the only place that decides which value is in force: the project's own, else the shared
 # one, else the default. Only Merge is never taken from the shared file: a new project, perhaps
@@ -30,18 +32,29 @@
 #
 # Until January 2027 all of a project's was in projects/<project>.md. A coordinator from
 # before may still write there. So `tidy` runs again before each command that needs the rules or the list.
+#
+# Each role has a model and an effort, apart, in the words of the agent they are for, or `default` for its own:
+# "- Lead model: opus" and "- Lead effort: xhigh". Set together, as in `set 'Lead model' 'opus xhigh'`, they become two
+# lines, and one line with both, written by hand, is read as two. A line that names no agent is always for Claude Code.
+# One for another agent ends with its name, as in "- Worker model: big (other)", and only counts where the role runs on that.
+#
+# Until January 2027, `Worker model` was for leads too. The file itself says which it is, as several machines can share it, some
+# with an older co-herdr: a `Worker model` in a file without any line for `Lead model` is from before, and is for leads too. So
+# this script never leaves one alone: an empty "- Lead model:" beside it says that leads have none of their own there.
 # shellcheck disable=SC2016  # the $0 and $1 in single quotes are awk's
 set -euo pipefail
 
-usage() { sed -n '4,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 die() { echo "settings.sh: $*" >&2; exit 1; }
 
 # --- The settings there are ---
 
-keys=(Review Merge PRs Workers Permissions "Worker model" "Compact at" Animations "Message color" Agent)
+keys=(Review Merge PRs Workers Permissions "Coordinator model" "Coordinator effort"
+  "Lead model" "Lead effort" "Worker model" "Worker effort" "Compact at" Animations "Message color" Agent)
 # What the coordinator asks for, once: the shared ones, and Merge in each project.
 asked=(Review PRs Workers)
 
+a_word='[A-Za-z0-9][^[:space:]]*'
 # about <Key>: what it is without a line of its own, in $default, and what it may be, in $allowed
 # and, in words, $values. Fails if there is no such setting.
 about() {
@@ -52,7 +65,9 @@ about() {
     PRs) default=single allowed='single|stacked' ;;
     Workers) default=none allowed='none|[1-9][0-9]*' values="none or a number, 1 or more" ;;
     Permissions) default=auto allowed='auto|manual|acceptEdits' ;;
-    "Worker model") allowed='[A-Za-z0-9][^[:space:]]*' values="auto or one model, such as sonnet" ;;
+    "Coordinator model") allowed="$a_word" values="a model and, after it, an effort: such as opus xhigh" ;;
+    "Lead model"|"Worker model") allowed="$a_word" values="auto, or a model and, after it, an effort: such as opus xhigh" ;;
+    "Coordinator effort"|"Lead effort"|"Worker effort") allowed="$a_word" values="an effort of its agent, such as high" ;;
     "Compact at") allowed='[1-9][0-9]{0,8}[kK]?' values="a number of tokens, such as 200k" ;;
     Animations) default=on allowed='on|off' ;;
     # As agent_message_colors in agents/claude.sh.
@@ -64,7 +79,22 @@ about() {
 }
 is_setting() { local default values allowed; about "$1"; }
 # is_allowed <Key> <value>
-is_allowed() { local default values allowed; about "$1" && [[ $2 =~ ^($allowed)$ ]]; }
+is_allowed() {
+  local default values allowed
+  about "$1" && [[ $2 =~ ^($allowed)$ ]] || return 1
+  [[ "$1:$2" != "Coordinator model:auto" ]]  # nobody is there to pick its own
+}
+# reads_as <Key> <value>: the same for a value as it's written: a model can have its effort after it, and both an agent's name.
+reads_as() {
+  local role part said kind model="" effort=""
+  if ! of_role "$1"; then is_allowed "$1" "$2"; return; fi
+  split_mark "$2"
+  if [[ $part == effort ]]; then is_allowed "$1" "$said"; return; fi
+  split_words "$said" && is_allowed "$1" "$model" && { [[ -z $effort ]] || is_allowed "$role effort" "$effort"; }
+}
+roles=(Coordinator Lead Worker)
+# of_role <Key>: whether it's the model or the effort of a role: that is then in $role, and which of the two in $part.
+of_role() { role=${1% *} part=${1##* }; [[ $part =~ ^(model|effort)$ && " ${roles[*]} " == *" $role "* ]]; }
 
 # --- Where they are ---
 
@@ -89,6 +119,8 @@ shared="$data/settings.md"
 own="$data/projects/$project.md"
 notes="$data/projects/notes/$project.md"
 backups="$data/backup/projects"
+# shellcheck source=agents/load.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../agents/load.sh"
 
 shared_words='What the coordinator follows in all your projects. A project'"'"'s own settings, in projects/, win over these. Who merges is only set there.'
 own_words="The settings of this project alone: they win over those for all projects, in settings.md. Its rules and \"Next up\" are in projects/notes/$project.md."
@@ -127,13 +159,88 @@ value_in() {
     !next_up && index($0, "- " ENVIRON["KEY"] ":") == 1 { print substr($0, length(ENVIRON["KEY"]) + 4); exit }' "$1" | sed 's/^ *//'
 }
 
+# split_mark <value>: without the agent that it names, in $said, and that agent in $kind. Other words in brackets are no
+# agent's name: they stay in $said, which is then a wrong value, and not one that quietly doesn't count.
+split_mark() {
+  local like='^(.*) \(([^()]*)\)$' before
+  said=$1 kind=claude
+  if [[ $1 =~ $like ]]; then
+    before=${BASH_REMATCH[1]} like=${BASH_REMATCH[2]}
+    if has_agent "$like"; then said=$before kind=$like; fi
+  fi
+}
+# split_words <value>: a model and an effort written together, in $model and $effort. Fails if it's anything else.
+split_words() {
+  local like="^($a_word)( ($a_word))?\$"
+  model="" effort=""
+  [[ $1 =~ $like ]] || return 1
+  model=${BASH_REMATCH[1]} effort=${BASH_REMATCH[3]:-}
+}
+# runs_on <Role>: what it runs on: here, or with --shared where a project doesn't say. Leads and workers share one setting so far.
+runs_on() {
+  local kind=""
+  if [[ $1 == Coordinator ]]; then echo "$coordinator_agent"; return; fi
+  if ! $is_shared; then kind=$(value_in "$own" Agent) || return 1; fi
+  if [[ -z $kind ]]; then kind=$(value_in "$shared" Agent) || return 1; fi
+  echo "${kind:-$default_agent}"
+}
+# is_older <file>: whether its Worker model is for leads too: see the top.
+is_older() {
+  local lines
+  [[ -e $1 ]] || return 1
+  lines=$(count_of "Lead model" <"$1") || die "couldn't read $1"
+  [[ $lines == 0 ]]
+}
+# model_line <file> <Role>
+model_line() {
+  if [[ $2 == Lead ]] && is_older "$1"; then value_in "$1" "Worker model"; else value_in "$1" "$2 model"; fi
+}
+
+# read_part <file> <Key>: what the file says for the model or the effort of a role, in $said, and the agent it's for, in $kind.
+read_part() {
+  local line model effort
+  if [[ $2 == *" model" ]]; then
+    line=$(model_line "$1" "${2% *}") || return 1
+    split_mark "$line"
+    if split_words "$said"; then said=$model; fi
+    return
+  fi
+  line=$(value_in "$1" "$2") || return 1
+  split_mark "$line"
+  [[ -z $said ]] || return 0
+  line=$(model_line "$1" "${2% *}") || return 1
+  split_mark "$line"
+  if split_words "$said"; then said=$effort; else said=""; fi
+}
+# counts_in <file> <Key>: the value that counts from there. As value_in, but the model or the effort of a role only if it's
+# for the agent that runs on, without its name. It fails if the file can't be read: then nothing may start as if it said nothing.
+counts_in() {
+  local role part said kind on
+  if ! of_role "$2"; then value_in "$1" "$2"; return; fi
+  read_part "$1" "$2" || return 1
+  on=$(runs_on "$role") || return 1
+  if [[ -n $said && $kind == "$on" ]]; then printf '%s\n' "$said"; fi
+}
+# passed_over <Key>: what is said for a role here but doesn't count, as it's for another agent than the one it runs on.
+passed_over() {
+  local role part said kind on file
+  of_role "$1" || return 0
+  on=$(runs_on "$role") || return 1
+  for file in "$own" "$shared"; do
+    read_part "$file" "$1" || return 1
+    [[ -n $said ]] || continue
+    [[ $kind != "$on" ]] || return 0
+    echo "$said is for $kind"
+  done
+}
+
 # in_force <Key>: its value, in $value, and whose it is, in $from: project, shared, or default.
 in_force() {
   local default values allowed
-  value=$(value_in "$own" "$1") from=project
+  value=$(counts_in "$own" "$1") from=project
   [[ -z $value ]] || return 0
   if [[ $1 != Merge ]]; then
-    value=$(value_in "$shared" "$1") from=shared
+    value=$(counts_in "$shared" "$1") from=shared
     [[ -z $value ]] || return 0
   fi
   about "$1"
@@ -303,29 +410,45 @@ set_line() {
   if (( lines > 0 )); then
     KEY=$2 LINE="- $2: $3" rewrite "$1" '
       { line[NR] = $0; is_it[NR] = (!next_up && index($0, "- " ENVIRON["KEY"] ":") == 1) }
+      !next_up && key($0) == "Lead model" { lead = 1 }
       END {
+        if (ENVIRON["KEY"] == "Worker model" && !lead) alone = "- Lead model:\n"  # in place of an empty one: see the top
         for (i = 1; i <= NR; i++) {
           if (!is_it[i]) print line[i]
-          else if (!done++) print ENVIRON["LINE"]
+          else if (!done++) print alone ENVIRON["LINE"]
           else if (last_below(line, i, NR) > i) print line[i]
         }
       }'
   else
     printf '%s\n' "- $2: $3" >"$work/line"
+    if [[ $2 == "Worker model" ]] && { [[ ! -e $1 ]] || is_older "$1"; }; then printf '%s\n' "- Lead model:" "- $2: $3" >"$work/line"; fi
     insert "$1" "$work/line"
   fi
 }
 
-# drop_line <file> <Key>: takes out its lines, with what is indented below them. $work/dropped has them all.
+# part_lines <file> <Role>: makes two lines of one that has the model and the effort of a role.
+part_lines() {
+  local said kind model effort mark
+  split_mark "$(value_in "$1" "$2 model")"
+  if ! split_words "$said" || [[ -z $effort ]]; then return 0; fi
+  mark=$([[ $kind == claude ]] || echo " ($kind)")
+  [[ -n $(value_in "$1" "$2 effort") ]] || set_line "$1" "$2 effort" "$effort$mark"
+  set_line "$1" "$2 model" "$model$mark"
+}
+
+# drop_line <file> <Key>: takes out its lines, with what is indented below them. $work/dropped has them all. Of Lead model an
+# empty one stays beside a Worker model, which would be for leads too otherwise.
 drop_line() {
   : >"$work/dropped"
   [[ -e $1 ]] || return 0
   KEY=$2 DROPPED="$work/dropped" rewrite "$1" '
     { line[NR] = $0; is_it[NR] = (!next_up && index($0, "- " ENVIRON["KEY"] ":") == 1) }
+    !next_up && key($0) == "Worker model" { leave = (ENVIRON["KEY"] == "Lead model") }
     END {
       printf "" > ENVIRON["DROPPED"]
       for (i = 1; i <= NR; i++) {
         if (!is_it[i]) { print line[i]; continue }
+        if (leave && !left++) print "- Lead model:"
         for (j = last_below(line, i, NR); i <= j; i++) print line[i] > ENVIRON["DROPPED"]
         i = j
       }
@@ -336,7 +459,8 @@ drop_line() {
 # $work/rules and $work/list. Every line ends up in one of them, except:
 #   - the words below the title, which are written anew;
 #   - a setting that the shared file says the same of. Never Merge, nor one that is there twice,
-#     where the first counts, or that has lines of its own below it.
+#     where the first counts, or that has lines of its own below it. Nor an older Worker model, and of Lead model an
+#     empty line stays, as drop_line says.
 # What is indented below a setting belongs to it.
 split_own() {
   : >"$work/own"; : >"$work/rules"; : >"$work/list"
@@ -358,7 +482,8 @@ split_own() {
           if (!skip && k != "" && !(k in says)) says[k] = value(text)
         }
       }
-      for (i = 1; i <= NR; i++) if (!in_list[i] && (k = key(line[i])) != "") times[k]++
+      # A model with its effort on one line, by hand, is read as two: then all lines for models and efforts stay.
+      for (i = 1; i <= NR; i++) if (!in_list[i] && (k = key(line[i])) != "") { times[k]++; if (k ~ / model$/ && value(line[i]) ~ / [^(]/) both = 1 }
       first = 1
       if (line[1] ~ /^# /) { print line[1] > own; first = 2 } else print ENVIRON["TITLE"] > own
       printf "\n%s\n\n", ENVIRON["WORDS"] > own
@@ -373,15 +498,19 @@ split_own() {
         }
         taken = 1
         j = last_below(line, i, NR)
-        if (k != "Merge" && times[k] == 1 && j == i && (k in says) && says[k] != "" && says[k] == value(line[i])) continue
+        if (k != "Merge" && times[k] == 1 && j == i && (k in says) && says[k] != "" && says[k] == value(line[i]) &&
+            !(k == "Worker model" && !("Lead model" in times)) && !(both && k ~ / (model|effort)$/)) {
+          if (k == "Lead model" && ("Worker model" in times)) print "- Lead model:" > own
+          continue
+        }
         for (; i <= j; i++) print line[i] > own
         i = j
       }
     }' "$work/old"
 }
 
-# settings_of <file>: how many of its lines are a setting.
-settings_of() { awk "$awk_lib"' !next_up && key($0) != "" { n++ } END { print n + 0 }' "$1"; }
+# settings_of <file>: how many of its lines set something.
+settings_of() { awk "$awk_lib"' !next_up && key($0) != "" && value($0) != "" { n++ } END { print n + 0 }' "$1"; }
 
 # all_kept: whether each line of $work/old is in what will be this project's file, in its notes or in the
 # shared file, but for the words below the title and the heading of the list.
@@ -401,15 +530,17 @@ all_kept() {
     }' "${files[@]}"
 }
 
-# back_up: keeps $work/old, never over an earlier one that differs.
+# back_up <file>: keeps $work/old, a copy of it, never over an earlier one that differs.
 back_up() {
-  local n=1
-  backup="$backups/$project.md"
-  while [[ -e $backup ]] && ! cmp -s "$work/old" "$backup"; do n=$((n + 1)); backup="$backups/$project.$n.md"; done
+  local n=1 to
+  to="$backups/$(basename "$1" .md)"
+  [[ $1 != "$shared" ]] || to="$data/backup/settings"
+  backup="$to.md"
+  while [[ -e $backup ]] && ! cmp -s "$work/old" "$backup"; do n=$((n + 1)); backup="$to.$n.md"; done
   [[ ! -e $backup ]] || return 0
-  mkdir -p "$backups"
+  mkdir -p "$(dirname "$to")"
   half="$backup.new-$$"
-  { cat "$work/old" >"$half" && cmp -s "$work/old" "$half"; } || die "couldn't keep a copy of $own in $backups, so it stays as it is"
+  { cat "$work/old" >"$half" && cmp -s "$work/old" "$half"; } || die "couldn't keep a copy of $1 in $(dirname "$to"), so it stays as it is"
   mv -f "$half" "$backup"; half=""
 }
 
@@ -459,7 +590,7 @@ tidy() {
     # A file that has to stay as it is keeps its rules too: in both places, they would drift apart.
     to=$(target_of "$own") || exit 1
     [[ -w $to && -w $(dirname "$to") ]] || die "can't write $to, so it stays as it is"
-    back_up
+    back_up "$own"
     moved=true
     if [[ -s $work/rules || -s $work/list || -e $work/mine ]]; then move_notes; fi
     if $moved; then
@@ -472,6 +603,39 @@ tidy() {
   if [[ -s $work/rules || -s $work/list ]]; then did+=": its rules and \"Next up\" are in $notes now"; fi
   if [[ $before != "$after" ]]; then did+="; $((before - after)) of its settings are the same for all projects, and only there now"; fi
   did+=". As it was: $backup"
+}
+
+# carry <dry, or nothing> <file>...: where a Worker model is from before, and so for leads too, writes that down as Lead model, with
+# what is indented below it. Nobody's leads change with that, and each can then be changed without the other. A file that isn't
+# there, or can't be read or written, stays as it is: it means the same, and its turn comes the next time.
+carry() {
+  local dry=$1 file to; shift
+  for file in "$@"; do
+    [[ -e $file ]] || continue
+    if [[ ! -r $file ]]; then echo "settings.sh: can't read $file, so it stays as it is for now" >&2; continue; fi
+    if ! is_older "$file" || [[ -z $(value_in "$file" "Worker model") ]]; then continue; fi
+    if [[ -n $dry ]]; then echo "would set Lead model in $file to what Worker model says there, which is for workers only now"; continue; fi
+    to=$(target_of "$file") || exit 1
+    if [[ ! -w $to || ! -w $(dirname "$to") ]]; then
+      echo "settings.sh: can't write $to, so there Worker model stays for leads too for now" >&2; continue
+    fi
+    take_lock
+    cat "$file" >"$work/old"
+    back_up "$file"
+    rewrite "$file" '
+      { line[NR] = $0; is_it[NR] = (!next_up && key($0) == "Worker model") }
+      !next_up && key($0) == "Lead model" { done = 1 }  # another session was here first
+      END {
+        for (i = 1; i <= NR; i++) {
+          if (is_it[i] && !done++) {
+            print "- Lead model:" substr(line[i], length("- Worker model:") + 1)
+            for (j = i + 1; j <= last_below(line, i, NR); j++) print line[j]
+          }
+          print line[i]
+        }
+      }'
+    echo "Worker model is for workers only now, so $file has a line for leads too: - Lead model: $(value_in "$file" "Lead model"). As it was: $backup"
+  done
 }
 
 # read_untidied: for what may not write at all: $notes is a copy that has the rules of an older file too.
@@ -510,6 +674,8 @@ row() {
     default) where="default" ;;
   esac
   if [[ -n $value ]] && ! is_allowed "$1" "$value"; then note=" (wrong: it can be $values)"; fi
+  elsewhere=$(passed_over "$1" | paste -sd, -)
+  [[ -z $elsewhere ]] || note+=" ($elsewhere)"
   echo "| $1 | ${value:-not set}$note | $where | ${default:-not set} |"
 }
 
@@ -556,13 +722,10 @@ in_words() {
     PRs:single) echo "single: one per task" ;;
     PRs:stacked) echo "stacked: small ones that build on each other" ;;
     Workers:none) echo "none: no limit" ;;
-    Workers:*) echo "$2: at most $2 busy at once, leads included" ;;
+    Workers:*) echo "$2: at most $2 at once, leads included" ;;
     Permissions:auto) echo "auto: only risky steps are checked" ;;
     Permissions:manual) echo "manual: you approve each step" ;;
     Permissions:acceptEdits) echo "acceptEdits: edits run, commands ask" ;;
-    "Worker model:") echo "not set: Claude Code's default model" ;;
-    "Worker model:auto") echo "auto: the coordinator picks for each task" ;;
-    "Worker model:"*) echo "$2: for all leads and workers" ;;
     "Compact at:") echo "not set: your own /autocompact decides" ;;
     "Compact at:"*) echo "$2: its chat is summarized near $2 tokens" ;;
     Animations:on) echo "on: the report and usage move" ;;
@@ -574,10 +737,44 @@ in_words() {
   esac
 }
 
+# together <model, or nothing> <effort, or nothing>: both in words, or nothing.
+together() {
+  local model=${1#default} effort=${2#default}
+  if [[ -n $effort ]]; then echo "${model:-default model}, effort $effort"; else echo "$1"; fi
+}
+# role_row <Role>: its line for the user: the model and the effort in one, as each is short.
+role_row() {
+  local key value from model effort where=default words others tool="Claude Code"
+  [[ $(runs_on "$1") == claude ]] || tool=$(runs_on "$1")
+  for key in "$1 model" "$1 effort"; do
+    in_force "$key"
+    if [[ -n $value ]] && ! is_allowed "$key" "$value"; then value=$(in_words "$key" "$value"); fi
+    if [[ $key == *" model" ]]; then model=$value; else effort=$value; fi
+    if [[ $from == project ]]; then where="this project"; elif [[ $from == shared && $where == default ]]; then where="all projects"; fi
+  done
+  words=$(together "$model" "$effort")
+  if [[ $where == "this project" ]]; then
+    others=$(together "$(counts_in "$shared" "$1 model")" "$(counts_in "$shared" "$1 effort")")
+    if [[ -n $others && $others != "$words" ]]; then where+=" (others: $others)"; fi
+  fi
+  case $model:$effort in
+    *": wrong, "*) ;;
+    : | :default) words="not set: $tool's own default" ;;
+    default: | default:default) words="default: $tool's own" ;;
+    auto:*) words="auto: picked for each topic${effort:+, effort $effort}" ;;
+    *: | *:default) words+=", at its default effort" ;;
+  esac
+  others=$(passed_over "$1 model")
+  [[ -n $others ]] || others=$(passed_over "$1 effort")
+  [[ -z $others ]] || words+=". ${others%%$'\n'*}"
+  printf '%s\t%s\t%s\n' "$1 model" "${words//$'\t'/ }" "${where//$'\t'/ }"
+}
+
 # rows: for the user, a line per setting: its name, its value in words and where it's from, with tabs between.
 rows() {
-  local k value from where others
+  local k value from where others role part
   for k in "${keys[@]}"; do
+    if of_role "$k"; then [[ $part == effort ]] || role_row "$role"; continue; fi
     in_force "$k"
     [[ $k != Agent || $from != default ]] || continue
     if $is_shared && [[ $k == Merge ]]; then printf '%s\t%s\t%s\n' "$k" "set in each project" "each project"; continue; fi
@@ -648,15 +845,15 @@ terminal_table() {
   { printf 'Setting\tValue\tFrom\n'; rows; } | LC_ALL=C awk -F '\t' "$wide_lib"'
     function pad(text, to) { return sprintf("%s%" (to - wide(text)) "s", text, "") }
     {
-      a = fold($2, 41, value, 1); b = fold($3, 21, from, 1)
+      a = fold($2, 39, value, 1); b = fold($3, 20, from, 1)
       # Better broken before the "(" than in it.
       if (b > 1 && (at = index($3, " ("))) {
-        b = fold(substr($3, at + 1), 21, rest, 1); from[1] = substr($3, 1, at - 1)
+        b = fold(substr($3, at + 1), 20, rest, 1); from[1] = substr($3, 1, at - 1)
         for (i = 1; i <= b; i++) from[i + 1] = rest[i]
         b++
       }
       for (i = 1; i <= a || i <= b; i++) {
-        line = pad(i == 1 ? $1 : "", 15) pad(i <= a ? value[i] : "", 43) (i <= b ? from[i] : "")
+        line = pad(i == 1 ? $1 : "", 19) pad(i <= a ? value[i] : "", 41) (i <= b ? from[i] : "")
         sub(/ +$/, "", line)
         print (NR == 1 ? "# " : "") line
       }
@@ -688,10 +885,77 @@ for_people() {
 # one_line <text>: a line break in it would start a line of its own, perhaps a setting.
 one_line() { printf '%s' "$1" | tr '\r\n' '  '; }
 
+# check_value <Key> <value>: ends here if it can't be set to that. $note is what else to know.
+check_value() {
+  local values default allowed role part said kind on model="" effort="" value from
+  note=""
+  about "$1"
+  reads_as "$1" "$2" || die "$1 can be $values, not: $2"
+  of_role "$1" || return 0
+  # Both files are looked at while it's set: not half of it, then.
+  for on in "$own" "$shared"; do [[ ! -e $on || -r $on ]] || die "can't read $on, so nothing was changed"; done
+  on=$(runs_on "$role")
+  split_mark "$2"
+  [[ $said == "$2" || $kind == "$on" ]] || die "$1 can't be for $kind, as that role runs on $on: set Agent first"
+  if [[ $part == effort ]]; then effort=$said; else split_words "$said"; fi
+  # The other of the two counts too, as not every model has every effort.
+  if [[ -z $model ]]; then now_is "$role model"; model=$value; fi
+  if [[ -z $effort ]]; then now_is "$role effort"; effort=$value; fi
+  if [[ $model == auto || $model == default ]]; then model=""; fi
+  if [[ $effort == default ]]; then effort=""; fi
+  use_agent "$on" || die "nothing was set"
+  note=$(agent_check_model "$model" "$effort") || die "$note"
+}
+# now_is <Key>: as in_force. With --shared, what counts where a project has none of its own.
+now_is() { if $is_shared; then value=$(counts_in "$shared" "$1") from=shared; else in_force "$1"; fi; }
+
+# from_when <Key>: from when a change of it counts, for those that don't count at once.
+from_when() {
+  local value from
+  case $1 in
+    "Coordinator "*)
+      echo "it counts once the coordinator is restarted: close its Claude, and run coh resume in a terminal"
+      now_is "Coordinator model"
+      [[ $1 != "Coordinator model" || ( -n $value && $value != default ) ]] || echo "but without a model of its own, a coordinator that is resumed keeps the one its conversation had" ;;
+    "Lead "*) echo "it counts for leads started from now on" ;;
+    "Worker "*) echo "it counts for workers started from now on, not for leads: those have Lead ${1#* }" ;;
+  esac
+}
+
+# set_value <Key> <value>: one setting, already checked.
+set_value() {
+  local role part said kind new=$2 differs more
+  if of_role "$1"; then
+    split_mark "$new"
+    if [[ $said == "$new" ]]; then kind=$(runs_on "$role"); fi
+    # Claude Code's have no name, whatever else there is some day.
+    new=$said; [[ $kind == claude ]] || new+=" ($kind)"
+    if $is_shared; then part_lines "$shared" "$role"; else part_lines "$own" "$role"; fi
+  fi
+  if $is_shared; then
+    set_line "$shared" "$1" "$new"
+    echo "set for all projects: - $1: $new"
+    # An older Worker model there is for leads too.
+    if of_role "$1"; then read_part "$own" "$1"; differs=$said; [[ -z $said || $kind == claude ]] || differs+=" ($kind)"
+    else differs=$(value_in "$own" "$1"); fi
+    [[ -z $differs || $differs == "$new" ]] || echo "but $project has its own, which counts there: - $1: $differs. To follow the shared one: settings.sh remove '$1'"
+    return
+  fi
+  # More about it than a value, such as an exception, keeps its line.
+  more=$(more_in "$own" | count_of "$1") || die "couldn't read $own, so it stays as it is"
+  if [[ $1 != Merge && $more == 0 && $(value_in "$shared" "$1") == "$new" ]]; then
+    drop_line "$own" "$1"
+    echo "set: - $1: $new, as for all projects. So $project has no line of its own, and follows the shared one from now on"
+  else
+    set_line "$own" "$1" "$new"
+    echo "set for $project: - $1: $new"
+  fi
+}
+
 # --- The commands ---
 
 if $is_shared; then
-  case "${1:-} ${2:-}" in "get "*|"set "*|"add "*|"remove "*|"path "*|"show --chat"|"show --terminal") ;; *) usage ;; esac
+  case "${1:-} ${2:-}" in "get "*|"set "*|"add "*|"remove "*|"path "*|"check "*|"show --chat"|"show --terminal") ;; *) usage ;; esac
 fi
 
 case ${1:-} in
@@ -701,6 +965,13 @@ case ${1:-} in
     [[ $# -eq 1 || ( $# -eq 2 && $2 == --dry-run ) ]] || usage
     tidy "${2:+dry}"
     [[ -z $did ]] || echo "$did" ;;
+  carry)
+    [[ $# -eq 1 || ( $# -eq 2 && $2 == --dry-run ) ]] || usage
+    carry "${2:+dry}" "$shared" "$data"/projects/*.md ;;
+  check)
+    if [[ $# -ne 3 ]] || ! is_setting "$2"; then usage; fi
+    check_value "$2" "$(one_line "$3")"
+    [[ -z $note ]] || echo "$note" ;;
   show)
     [[ $# -le 2 ]] || usage
     case ${2:-} in
@@ -716,33 +987,30 @@ case ${1:-} in
   get)
     [[ $# -eq 2 ]] || usage
     if $is_shared; then value_in "$shared" "$2"
-    elif is_setting "$2"; then in_force "$2"; printf '%s\n' "$value"
+    elif is_setting "$2"; then
+      in_force "$2"
+      if of_role "$2"; then
+        if [[ $value == default ]]; then value=""; fi  # for scripts, that is the same as not set
+        while IFS= read -r line; do echo "settings.sh: $2 in the settings of $project: $line, so it doesn't count here" >&2; done < <(passed_over "$2")
+      fi
+      printf '%s\n' "$value"
     else tidy_to_read; value_in "$notes" "$2"; fi ;;
   set)
     [[ $# -eq 3 && $2 =~ ^[A-Za-z][A-Za-z0-9\ -]*$ ]] || usage
     new=$(one_line "$3")
     if is_setting "$2"; then
-      about "$2"
-      is_allowed "$2" "$new" || die "$2 can be $values, not: $new"
-      if $is_shared; then
-        [[ $2 != Merge ]] || die "who merges is set in each project, never for all at once: leave out --shared"
-        take_lock
-        set_line "$shared" "$2" "$new"
-        echo "set for all projects: - $2: $new"
-        differs=$(value_in "$own" "$2")
-        [[ -z $differs || $differs == "$new" ]] || echo "but $project has its own, which counts there: - $2: $differs. To follow the shared one: settings.sh remove '$2'"
-      else
-        take_lock
-        # More about it than a value, such as an exception, keeps its line.
-        more=$(more_in "$own" | count_of "$2") || die "couldn't read $own, so it stays as it is"
-        if [[ $2 != Merge && $more == 0 && $(value_in "$shared" "$2") == "$new" ]]; then
-          drop_line "$own" "$2"
-          echo "set: - $2: $new, as for all projects. So $project has no line of its own, and follows the shared one from now on"
-        else
-          set_line "$own" "$2" "$new"
-          echo "set for $project: - $2: $new"
-        fi
-      fi
+      if $is_shared && [[ $2 == Merge ]]; then die "who merges is set in each project, never for all at once: leave out --shared"; fi
+      check_value "$2" "$new"
+      if of_role "$2"; then if $is_shared; then carry "" "$shared"; else carry "" "$own"; fi; fi
+      take_lock
+      split_mark "$new"
+      if of_role "$2" && [[ $part == model ]] && split_words "$said" && [[ -n $effort ]]; then
+        mark=${new#"$said"}
+        set_value "$2" "$model$mark"
+        set_value "$role effort" "$effort$mark"
+      else set_value "$2" "$new"; fi
+      [[ -z $note ]] || echo "$note"
+      from_when "$2"
     else
       # A rule with a name, such as Setup.
       if $is_shared; then to=$shared; else tidy; to=$notes; fi
@@ -757,7 +1025,8 @@ case ${1:-} in
     name=${line%%:*} said=${line#*:}
     said=${said#"${said%%[! ]*}"}
     if [[ $line == *:* ]] && is_setting "$name"; then
-      if is_allowed "$name" "$said"; then
+      # The models and efforts always: a rule that reads like one of them would never count, and nobody would know.
+      if reads_as "$name" "$said" || of_role "$name"; then
         call=(--project "$project"); ! $is_shared || call+=(--shared)
         rm -rf "$work"
         exec "${BASH_SOURCE[0]}" "${call[@]}" set "$name" "$said"
@@ -774,9 +1043,11 @@ case ${1:-} in
     if $is_shared; then to=$shared
     elif is_setting "$2"; then to=$own
     else tidy; to=$notes; fi
+    if of_role "$2"; then carry "" "$to"; fi
     take_lock
+    if of_role "$2"; then part_lines "$to" "$role"; fi
     drop_line "$to" "$2"
-    if is_setting "$2"; then in_force "$2"; echo "removed: $2. In force in $project now: ${value:-not set} ($from)"
+    if is_setting "$2"; then in_force "$2"; echo "removed: $2. In force in $project now: ${value:-not set} ($from)"; from_when "$2"
     else echo "removed: $2"; fi
     if [[ $(wc -l <"$work/dropped") -gt 1 ]]; then echo "with all of this:"; cat "$work/dropped"; fi ;;
   next)
