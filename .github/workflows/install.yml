@@ -1,8 +1,9 @@
 name: install
 
-# get.sh and coh init from nothing, with the real downloads: tests/from-nothing.sh. Only for changes
-# that can break it, as it depends on other people's servers. tests/test-get.sh and test-init.sh,
-# with stand-ins, run in checks.yml each time.
+# get.sh, coh init and herdr's plugin from nothing, with the real downloads: tests/from-nothing.sh. On a
+# change only if that can break it, as it depends on other people's servers. And each Monday, with the
+# newest herdr and Claude Code: when those change, it should fail here first, and not for who installs it.
+# tests/test-get.sh and test-init.sh, with stand-ins, run in checks.yml each time.
 on:
   pull_request:
     paths: &paths
@@ -10,12 +11,15 @@ on:
       - install.sh
       - bin/**
       - agents/claude.sh
+      - herdr-plugin.toml
       - tests/from-nothing.sh
       - tests/terminal.py
       - .github/workflows/install.yml
   push:
     branches: [main]
     paths: *paths
+  schedule:
+    - cron: "23 5 * * 1"
   workflow_dispatch:
 
 permissions:
