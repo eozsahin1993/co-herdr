@@ -3,7 +3,7 @@
 # another one. A clone follows one of two things, and which one shows in what it has checked out:
 #   the releases   a version's tag, such as v0.1.0, with no branch
 #   main           the branch main, for work on co-herdr itself
-releases_url="https://github.com/eozsahin1993/co-herdr/releases"
+releases_url="https://github.com/eozsahin1993/herdr-heel/releases"
 version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 
 # is_clone <folder>: a git clone of its own, not a plain copy that sits in some other repo.

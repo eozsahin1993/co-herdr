@@ -161,26 +161,18 @@ who_merges_never_comes_from_the_shared_file() {
   mkdir -p "$(data)"; printf -- '- Merge: me\n' >"$(shared)"  # by hand
   is Merge you
   passes "$settings" show
-  has "| Merge | you | default |"; has "who merges is set in each project"; has "(settings.sh set): Merge"
+  has "| Merge | you | default |"; has "who merges is set in each project"
 }
 
-the_first_start_asks_for_everything_and_the_next_project_only_who_merges() {
+# Nobody has to answer anything before the first task, and nothing is merged by itself.
+with_nothing_set_the_defaults_count_and_nothing_is_asked() {
   passes "$settings" show
-  has "for all projects (settings.sh --shared set): Review, PRs, Workers"; has "for this project alone (settings.sh set): Merge"
+  has "| Review | skim | default |"; has "| Merge | you | default |"
+  lacks "ask the user"
   [[ ! -e $(data)/projects && ! -e $(shared) ]] || fail "looking made files"
-  passes "$settings" --shared set Review skim
-  passes "$settings" --shared set PRs single
-  passes "$settings" show
-  has "set): Workers"; lacks "set): Review"
-  passes "$settings" --shared set Workers none
   passes "$settings" set Merge me
-  passes "$settings" show
-  lacks "Not set yet"
   passes "$settings" --project other show
-  has "Not set yet"; has "alone (settings.sh set): Merge"; lacks "(settings.sh --shared set)"
-  passes "$settings" --project other set Merge you
-  passes "$settings" --project other show
-  lacks "Not set yet"
+  has "| Merge | you | default |"
 }
 
 show_marks_where_the_project_differs() {
@@ -1117,7 +1109,7 @@ show_for_the_chat_is_a_narrow_table_without_a_question() {
   has "| Merge | you: you merge | default |"
   has '| Worker model | a\|b, at its default effort |'
   has "word …"; has "say what you want changed"
-  lacks "Not set yet"; lacks "?"
+  lacks "ask the user"; lacks "?"
   by_hand Review deep
   passes "$settings" show --chat
   has "deep: wrong, it can be none, skim, thorough"
@@ -1237,7 +1229,7 @@ check remove_takes_out_one_setting
 check the_projects_own_wins_over_the_shared_one_and_that_over_the_default
 check each_setting_counts_by_itself
 check who_merges_never_comes_from_the_shared_file
-check the_first_start_asks_for_everything_and_the_next_project_only_who_merges
+check with_nothing_set_the_defaults_count_and_nothing_is_asked
 check show_marks_where_the_project_differs
 check a_value_the_shared_file_has_gets_no_line_of_its_own
 check wrong_values_are_refused_and_by_hand_they_are_marked

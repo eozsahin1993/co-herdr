@@ -78,7 +78,7 @@ impl Row {
 
     /// Its line there with that value. None if it needs none, as that is what counts anyway: settings.sh leaves it out then.
     fn line(&self, value: &str, all: bool) -> Option<String> {
-        let stays = self.is("alone") || all && self.is("asked") || self.is(if all { "shared-more" } else { "own-more" });
+        let stays = self.is("alone") || self.is(if all { "shared-more" } else { "own-more" });
         (stays || value != self.plain(all)).then(|| value.to_owned())
     }
 
@@ -1112,7 +1112,7 @@ mod tests {
     const TABLE: &str = "\
 file\t/settings.md
 project\twebsite
-setting\tReview\tReview\t\tthorough\tskim\tskim\tasked\tCounts from the next review.\tnone, skim, thorough
+setting\tReview\tReview\t\tthorough\tskim\tskim\t\tCounts from the next review.\tnone, skim, thorough
 place\t- Merge:\t- PRs:
 choice\tnone\tnone\tHow agents check. none: they don't.
 choice\tskim\tskim\tHow agents check. skim: a quick look.
@@ -1122,7 +1122,7 @@ setting\tMerge\tMerge\t\tme\t\tyou\talone\tCounts from the next pull request.\ty
 choice\tyou\tyou\tWho merges. you: on GitHub.
 choice\tme\tthe coordinator\tWho merges. the coordinator: it does.
 choice\t\t\tWho merges.
-setting\tPRs\tPRs\t\t\t\tsingle\tasked\tCounts for new topics.\tsingle, stacked
+setting\tPRs\tPRs\t\t\t\tsingle\t\tCounts for new topics.\tsingle, stacked
 choice\tsingle\tsingle\tOne.
 choice\tstacked\tstacked\tMany.
 choice\t\t\tSome.
@@ -1348,7 +1348,7 @@ rules
 
     #[test]
     fn a_line_that_says_more_stays() {
-        let mut state = state(&TABLE.replace("thorough\tskim\tskim\tasked", "thorough\tskim\tskim\tasked own-more"));
+        let mut state = state(&TABLE.replace("thorough\tskim\tskim\t", "thorough\tskim\tskim\town-more"));
         keys(&mut state, &[Press::Left]);
         assert_eq!(of(&state, "Review"), (Some("skim"), Some("skim")));
         done(&mut state);
@@ -1497,7 +1497,7 @@ rules
 
     #[test]
     fn a_wrong_value_is_red_and_says_what_it_can_be() {
-        let state = state(&TABLE.replace("thorough\tskim\tskim\tasked", "deep\tskim\tskim\town-wrong asked"));
+        let state = state(&TABLE.replace("thorough\tskim\tskim\t", "deep\tskim\tskim\town-wrong"));
         let frame = state.frame(110, 40, &OWN);
         assert!(frame[2].contains(&s("deep", OWN.red).bold().on(OWN.track)), "{:?}", frame[2]);
         assert!(shown(&state, 110, 40).contains(&"  deep is wrong here. It can be none, skim, thorough.".to_owned()));

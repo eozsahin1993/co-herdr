@@ -15,7 +15,7 @@ concurrency: release  # one at a time: each one's notes start at the last
 
 jobs:
   tag:
-    if: github.repository == 'eozsahin1993/co-herdr'  # not in a fork, with its own tags
+    if: github.repository == 'eozsahin1993/herdr-heel'  # not in a fork, with its own tags
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
