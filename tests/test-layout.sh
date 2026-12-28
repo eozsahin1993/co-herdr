@@ -172,6 +172,14 @@ two_spaces_or_an_unknown_prompt_are_left_alone() {
     'odd: echo $(date)' 'odd: [ -e x ]' 'odd: cat >' 'odd: ls web-coord' '❯' '%' '$' 'me@mac other %' '➜  other' ''
 }
 
+a_pane_that_is_scrolled_up_is_left_alone() {
+  coordinator_workspace
+  change 'if .pane_id == "r" then .scrolled = 3 else . end'
+  left_alone 'me@mac web-coord %'
+  change 'del(.scrolled)'
+  layout; has "started the report again"
+}
+
 a_usual_empty_prompt_starts_it_again() {
   coordinator_workspace
   local line
@@ -385,6 +393,7 @@ check a_line_that_goes_on_is_left_alone
 check a_long_line_that_wraps_is_left_alone
 check text_that_ends_like_a_prompt_is_left_alone
 check two_spaces_or_an_unknown_prompt_are_left_alone
+check a_pane_that_is_scrolled_up_is_left_alone
 check a_usual_empty_prompt_starts_it_again
 check in_another_coordinators_folder_it_is_about_that_one
 check the_users_own_panes_are_left_alone

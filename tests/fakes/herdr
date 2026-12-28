@@ -155,6 +155,7 @@ case "${1:-} ${2:-}" in
       exit
     fi
     jq -n --arg ws "$(option --workspace "$@")" '{result: {panes: [{pane_id: $ws}]}}' ;;
+  "pane get") panes | jq -e --arg id "$3" '.[] | select(.pane_id == $id) | {result: {pane: (. + {scroll: {offset_from_bottom: (.scrolled // 0)}})}}' ;;
   # Without a screen of its own, a pane has zsh's empty prompt.
   "pane read")
     if [[ -e $FAKE/screen-$3 ]]; then cat "$FAKE/screen-$3"; exit; fi

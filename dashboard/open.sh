@@ -82,6 +82,8 @@ nothing_typed() {
   local line name=${dir##*/} path=$dir who='[A-Za-z0-9._-]+'
   if [[ $dir == "$HOME" ]]; then name='~' path='~'
   elif [[ $dir == "$HOME"/* ]]; then path="~${dir#"$HOME"}"; fi
+  # herdr gives the rows in view: scrolled up, the last one can be an old prompt.
+  herdr pane get "$1" | jq -e '.result.pane.scroll.offset_from_bottom == 0' >/dev/null || return 1
   line=$(herdr pane read "$1" --source visible | sed 's/[[:space:]]*$//' | grep . | tail -n 1) || return 1
   [[ $line =~ ^$who@$who\ "$name"\ %$ ]] ||                        # zsh:               me@mac web %
     [[ $line =~ ^$who:"$name"\ $who\$$ ]] ||                      # bash on a Mac:     mac:web me$
