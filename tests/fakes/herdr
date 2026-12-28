@@ -112,6 +112,7 @@ case "${1:-} ${2:-}" in
     # Its workspace closes with it.
     jq -c --arg path "$path" 'select(.worktree.checkout_path != $path)' "$FAKE/workspaces" >"$FAKE/workspaces.new"
     mv "$FAKE/workspaces.new" "$FAKE/workspaces" ;;
+  "integration status") echo "pi: not installed (x)"; echo "claude: $([[ -e $FAKE/no-integration ]] && echo "not installed" || echo "current (v11)") ($HOME/.claude/hooks/herdr-agent-state.sh)" ;;
   "agent list") list agents | jq '{result: {agents: .}}' ;;
   "agent get") list agents | jq -e --arg name "$3" 'map(select(.name == $name))[0] | select(. != null) | {result: {agent: .}}' ;;
   "agent read") if [[ -e $FAKE/screen-$(list agents | jq -r --arg name "$3" '.[] | select(.name == $name) | .pane_id') ]]; then
@@ -154,6 +155,10 @@ case "${1:-} ${2:-}" in
       exit
     fi
     jq -n --arg ws "$(option --workspace "$@")" '{result: {panes: [{pane_id: $ws}]}}' ;;
-  "pane read") if [[ -e $FAKE/screen-$3 ]]; then cat "$FAKE/screen-$3"; fi ;;
+  "pane get") panes | jq -e --arg id "$3" '.[] | select(.pane_id == $id) | {result: {pane: (. + {scroll: {offset_from_bottom: (.scrolled // 0)}})}}' ;;
+  # Without a screen of its own, a pane has zsh's empty prompt.
+  "pane read")
+    if [[ -e $FAKE/screen-$3 ]]; then cat "$FAKE/screen-$3"; exit; fi
+    panes | jq -r --arg id "$3" '.[] | select(.pane_id == $id) | "me@mac \(.cwd | split("/") | last) % "' ;;
   *) echo "herdr $*" >>"$FAKE/unknown"; exit 64 ;;
 esac

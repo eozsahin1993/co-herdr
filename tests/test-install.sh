@@ -62,6 +62,21 @@ remote_control_for_every_session_is_pointed_out() {
   has "remoteControlAtStartup is true"
 }
 
+herdrs_integration_is_pointed_out_when_missing() {
+  dry_run; lacks "herdr integration install"
+  touch "$FAKE/no-integration"
+  dry_run; has "run herdr integration install claude in a terminal"
+}
+
+# herdr's front page is another program.
+without_herdr_it_says_where_to_get_it() {
+  local tool
+  mkdir "$T/bin"
+  for tool in bash basename dirname readlink git jq sed grep awk cat cut tr uname; do ln -s "$(command -v "$tool")" "$T/bin/$tool"; done
+  PATH="$T/bin" passes "$root/install.sh" --dry-run
+  has "missing  herdr"; has "(https://herdr.dev/tui/)"
+}
+
 # As after /coordinator became /coh. Links to elsewhere aren't ours to remove.
 a_link_to_a_skill_that_is_gone_is_removed() {
   local skills="$HOME/.claude/skills"
@@ -294,6 +309,8 @@ check an_empty_home_is_reported_and_left_empty
 check files_in_the_way_are_reported_and_left_alone
 check links_already_there_are_ok
 check remote_control_for_every_session_is_pointed_out
+check herdrs_integration_is_pointed_out_when_missing
+check without_herdr_it_says_where_to_get_it
 check a_link_to_a_skill_that_is_gone_is_removed
 check every_skills_description_is_whole
 check an_install_of_herdr_coord_is_upgraded

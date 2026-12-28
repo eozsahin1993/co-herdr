@@ -135,7 +135,7 @@ if $dry; then "$here/dashboard/fetch.sh" --dry-run; else "$here/dashboard/fetch.
 herdr_skill="$HOME/.claude/skills/herdr/SKILL.md"
 if [[ ! -e $herdr_skill ]]; then
   if ! command -v herdr >/dev/null; then
-    echo "missing  herdr, so its skill too: install herdr (https://herdr.dev), then run install.sh again in a terminal"
+    echo "missing  herdr, so its skill too: install herdr (https://herdr.dev/tui/), then run install.sh again in a terminal"
   elif $dry; then
     echo "would install herdr's skill at $herdr_skill, from herdr --skill"
   else
@@ -155,6 +155,9 @@ if command -v gh >/dev/null && ! gh extension list 2>/dev/null | grep "github/gh
 fi
 if command -v gh >/dev/null && ! gh auth status >/dev/null 2>&1; then
   echo "note     gh isn't logged in: run gh auth login in a terminal, as pull requests and CI go through it"
+fi
+if command -v herdr >/dev/null && herdr integration status 2>/dev/null | grep '^claude: not installed' >/dev/null; then
+  echo "note     herdr's integration for Claude Code isn't installed, so the report can't show what a lead asks you: run herdr integration install claude in a terminal"
 fi
 settings="$HOME/.claude/settings.json"
 if [[ -r $settings ]] && [[ $(jq -r '.remoteControlAtStartup // false' "$settings" 2>/dev/null) == true ]]; then

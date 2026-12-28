@@ -90,6 +90,26 @@ notes_are_grouped_with_their_pull_requests() {
   lacks "The first version"
 }
 
+a_hyphenated_word_gets_a_capital_and_a_name_does_not() {
+  merge 1 "feat: per-project settings"
+  merge 2 "feat: read-only, for now"
+  merge 3 "feat: coh-watch waits"
+  merge 4 "feat: co-herdr on Linux"
+  passes "$release" notes v0.1.0
+  has "- Per-project settings (#1)"; has "- Read-only, for now (#2)"
+  has "- coh-watch waits (#3)"; has "- co-herdr on Linux (#4)"
+}
+
+the_links_lead_where_they_say() {
+  merge 1 "feat: one"
+  passes "$release" notes v0.1.0
+  has "(https://herdr.dev/tui/)"  # its front page is another program
+  local part
+  part=$(grep -oE 'README\.md#[a-z-]+' <<<"$out" | cut -d'#' -f2)
+  [[ -n $part ]] || fail "no link to a part of the README: $out"
+  sed -n 's/^## //p' "$root/README.md" | tr '[:upper:] ' '[:lower:]-' | grep -x -- "$part" >/dev/null || fail "the README has no part #$part"
+}
+
 # Nobody is notified by a name in a title, and code stays as it was written.
 # shellcheck disable=SC2016  # the backticks are the titles' own
 names_in_a_title_are_harmless() {
@@ -146,6 +166,8 @@ check only_a_version_is_taken
 check only_a_commit_of_main_is_taken
 check only_a_higher_version_is_taken
 check notes_are_grouped_with_their_pull_requests
+check a_hyphenated_word_gets_a_capital_and_a_name_does_not
+check the_links_lead_where_they_say
 check names_in_a_title_are_harmless
 check the_first_release_covers_everything
 check nothing_new_is_no_release

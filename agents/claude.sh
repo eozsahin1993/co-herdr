@@ -97,6 +97,10 @@ agent_close_question=esc  # the key that closes a question without an answer
 
 # --- Coordinators and general sessions ---
 
+# agent_logged_out: whether it says that nobody is logged in: it would then only show its login
+# screen, which herdr takes for a session that is ready. One too old to say counts as logged in.
+agent_logged_out() { [[ $(claude auth status --json </dev/null 2>/dev/null | jq -r .loggedIn 2>/dev/null) == false ]]; }
+
 agent_least_compact=100000  # the fewest tokens it takes as the size to compact at
 # What a coordinator goes without, as its context starts with all of it: tools and
 # subagents its role never uses, artifacts, and the descriptions of Claude Code's and
