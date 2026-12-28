@@ -79,7 +79,7 @@ by_hand() {
 }
 row_by_hand() {
   ! $old_status || printf 'For the colors of herdr'"'"'s theme, put this in the place of the row with $need by hand:\n\n%s\n\n' "$status${adds:+$'\n'$adds}"
-  ! $no_project || printf 'For the project behind the name of a lead, put this in the place of the row with the machine by hand:\n\n%s\n\nBoth names fit with this in [ui]:\n\n%s\n\n' "$names" "$width"
+  ! $no_project || printf 'For the project behind the name of a lead, put this in the place of the row with the names by hand:\n\n%s\n\nBoth names fit with this in [ui]:\n\n%s\n\n' "$names" "$width"
   printf 'Then run: %s\n' "$reload"
 }
 
@@ -88,13 +88,16 @@ update=false old_status=false no_project=false adds=""
 [[ ! -e $config || ( -f $config && -r $config ) ]] || die "can't read $config"
 if [[ -e $config ]]; then
   has() { grep -v '^[[:space:]]*#' "$config" | grep -F "$1" >/dev/null; }
-  if ! has '"$project"' && grep -xF -e "$old_names" "$config" >/dev/null; then no_project=true; fi
+  if ! has '"$project"' && tr -d '\r' <"$config" | grep -xF -e "$old_names" >/dev/null; then no_project=true; fi
   if has '"$need"'; then
     update=true old_status=true; if ! has '$working'; then adds=$working; fi
   elif $no_project && has '$working' && has state_text; then
     update=true
   elif has '$working' && has state_text; then
-    $only_ours || say "$config has these lines already: nothing to do"
+    if $only_ours; then exit 0; fi
+    if has '"$project"'; then say "$config has these lines already: nothing to do"; exit 0; fi
+    say "$config has these lines, but the row with the names was changed, so it stays as it is."
+    no_project=true; row_by_hand
     exit 0
   elif ! $only_ours && sed "s/[[:space:]\"']//g" "$config" | grep -E '^\[(ui(\.sidebar(\.(spaces|agents))?)?|theme\.custom)\]|^(ui|theme)[.=]|^custom[.=]' >/dev/null; then
     say "$config has [ui], sidebar or [theme.custom] settings of its own, so it stays as it is."
@@ -128,6 +131,7 @@ if $update; then
   ! $no_project || old=$old_names
   if ! GAP=$gap STATUS=$status ADDS=$adds ABOUT=$about WANT=$want OLD=$old NAMES=$names \
     OLD_WIDTH=$old_width WIDTH=$width awk '
+    { ORS = sub(/\r$/, "") ? "\r\n" : "\n" }  # each line keeps the ending it has
     /^# co-herdr: names only, and under a lead what it waits on you for, while the report runs\.$/ { print ENVIRON["ABOUT"]; next }
     ENVIRON["OLD"] != "" && $0 == ENVIRON["OLD"] { print ENVIRON["NAMES"]; next }
     ENVIRON["OLD"] != "" && $0 == ENVIRON["OLD_WIDTH"] { print ENVIRON["WIDTH"]; next }

@@ -232,7 +232,8 @@ and windows work as always.
   `sidebar_width` in herdr's config: with a sidebar you dragged wider, it stays cut. A session that isn't co-herdr's has
   only its name.
 - **No machines in the agents list**: herdr can only name the machine on every row from another one, also when all your
-  leads are there. If you want that, add `"machine"` behind `"$project"` in herdr's config: `coh update` leaves it there.
+  leads are there. If you want that, put this behind `"$project"` in herdr's config, and `coh update` leaves it there:
+  `{ token = "machine", rules = [{ equals = "Local", hide = true }] }`. Without the rule, your own rows say `Local`.
 - **The bar**: both plan limits at the right of the tabs, with the time that's left. The dot turns yellow at 60% and red
   at 85%.
 - **The panes** have their names in their frames.

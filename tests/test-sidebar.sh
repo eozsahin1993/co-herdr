@@ -120,13 +120,20 @@ the_project_takes_the_place_of_the_machine_once() {
   rm "$config".*; sed 's/^sidebar_width = 28$/sidebar_width = 40/' "$T/old" >"$config"
   sidebar --update; has "updated the lines in"
   equals "$(grep '^sidebar_width' "$config")" "sidebar_width = 40"
+  # Lines that end as on Windows are ours too, and keep their ends.
+  rm "$config".*; awk '{ printf "%s\r\n", $0 }' "$T/old" >"$config"
+  sidebar --update; has "updated the lines in"
+  equals "$(tr -d '\r' <"$config" | grep -cxF -e '  ["state_icon", { token = "workspace", bold = true }, "$project"],' -e 'sidebar_width = 32')" 2
+  equals "$(grep -c $'\r$' "$config")" "$(wc -l <"$config" | tr -d ' ')"
+  sidebar --write; has "nothing to do"
   # A row that the user changed stays, and so does ours with the machine put back behind the project.
   local own; rm "$config".*
-  for own in '["state_icon", "workspace", "machine"],' '  ["state_icon", { token = "workspace", bold = true }, "$project", "machine"],' "  # $machine"; do
+  for own in '["state_icon", "workspace", "machine"],' '  ["state_icon", { token = "workspace", bold = true }, "$project", { token = "machine", rules = [{ equals = "Local", hide = true }] }],' "  # $machine"; do
     OWN=$own MACHINE=$machine awk '$0 == ENVIRON["MACHINE"] { print ENVIRON["OWN"]; next } { print }' "$T/old" >"$config"
     cp "$config" "$T/own"
     sidebar --update; equals "$out" ""
-    sidebar --write; has "nothing to do"; untouched "$(cat "$T/own")"
+    sidebar --write; untouched "$(cat "$T/own")"
+    if [[ $own == *'$project'* ]]; then has "nothing to do"; else has "stays as it is"; has '"$project"],'; lacks "nothing to do"; fi
   done
 }
 
