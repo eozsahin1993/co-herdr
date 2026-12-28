@@ -7,7 +7,7 @@
 # A line that starts with "# " is a heading, and is shown without that.
 
 help_list() { cat <<'TEXT'
-coh: start and watch co-herdr's Claude sessions, in a terminal inside herdr
+coh: start and watch co-herdr's Claude sessions
 
 # Start
   coh init            set up this project: coordinator and general session
@@ -65,6 +65,11 @@ coh init [dir] [flags]
 Sets up the project you're in: a coordinator named after it, with the report and
 usage beside it, and a general session for questions.
 dir is optional: the project's folder, if you're not in it.
+
+It works in any terminal: it starts herdr if need be, and opens it at the
+coordinator. The first time, Claude Code and GitHub may ask you to log in, and
+Claude Code whether you trust the folder. A coordinator that is there already is
+brought back.
 
 # Flags
   --no-general        only the coordinator

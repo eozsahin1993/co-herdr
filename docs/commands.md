@@ -1,12 +1,12 @@
 # Commands
 
-There are two: `/coh`, which you type in Claude, and `coh`, which you type in a terminal. Starting, resuming and opening
-panes needs a session or a terminal inside herdr.
+There are two: `/coh`, which you type in Claude, and `coh`, which you type in a terminal. `coh init` works in
+any terminal. Resuming, opening panes and `/coh` need one inside herdr.
 
 `coh help` lists what you can type in a terminal:
 
 ```
-coh: start and watch co-herdr's Claude sessions, in a terminal inside herdr
+coh: start and watch co-herdr's Claude sessions
 
 Start
   coh init            set up this project: coordinator and general session
@@ -65,15 +65,21 @@ coh api ~/code/api --review thorough --merge me
 coh --no-repo desk ~/Desk               # one without a repository: research, ideas, odd jobs
 ```
 
-`coh help init` and `coh help name` list the flags. They set the [settings](settings.md) of that project alone, so that the coordinator doesn't ask. A value that is
+`coh help init` and `coh help name` list the flags. They set the [settings](settings.md) of that project alone. A value that is
 the same as for all your projects isn't kept there: the project then follows the shared one.
 
 In herdr, `init` gives the coordinator and the general session a worktree each, labelled `coordinator` and `general`,
 under the project. In a folder without a repository, both run in the folder itself, labelled `website-coord` and
 `website-general`.
 
-The coordinator starts to work by itself: it asks for settings it's missing, starts the hourly cleanup, and picks up
-leads that are already there.
+In a terminal outside herdr, `init` starts herdr if it isn't running, and opens it with the coordinator in front. What only you
+can answer comes first: a login to Claude or GitHub if there is none, and whether Claude Code may work in this folder. Those are
+their own questions, and without a yes to the last, nothing is started.
+
+Type it again whenever you like: it brings the project's coordinator back, also if you stopped it halfway the first time.
+
+The coordinator starts to work by itself: it starts the hourly cleanup, picks up leads that are already there, and says hello. It
+doesn't ask for [settings](settings.md): what you haven't set has a default.
 
 `/coh` in Claude, in a session in herdr, runs `coh init` the first time. After that it brings the project's coordinator
 back, also when its workspace was closed, or says where it already runs. Claude never runs `/coh` on its own.
@@ -183,9 +189,12 @@ lines out of `~/.config/herdr/config.toml`, from `# co-herdr: names only` to `pa
 ```bash
 rm ~/.local/bin/coh ~/.claude/skills/coh{,-cleanup,-kickoff,-review,-settings,-watch}
 rm -f ~/.claude/themes/co-herdr-{theme,{blue,teal,purple,amber}{,-light}}.json
-rm -rf ~/.claude/co-herdr ~/co-herdr
+rm -rf ~/.claude/co-herdr ~/.local/share/co-herdr
 ```
+
+If you cloned co-herdr yourself, it's where you put it, such as `~/co-herdr`, and not in `~/.local/share`.
 
 This also deletes your settings and rules, and every project's "Next up" list, and any work of your own in the clone that isn't
 pushed. If you don't use herdr without co-herdr: `herdr integration uninstall claude`, and `rm -r ~/.claude/skills/herdr`.
-A file of yours that the installer moved out of the way is still there, as `<name>.before-co-herdr`.
+The line for your `PATH`
+is in your shell's file, such as `~/.zshrc`, below "Where co-herdr puts coh". A file of yours that the installer moved out of the way is still there, as `<name>.before-co-herdr`.

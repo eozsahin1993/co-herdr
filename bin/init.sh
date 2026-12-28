@@ -95,10 +95,14 @@ meet_github() {
 
 # start_herdr: herdr in the background, unless it runs. It goes on when this terminal closes.
 start_herdr() {
+  local apart=(nohup)
   if [[ ${HERDR_ENV:-} == 1 ]] || herdr workspace list >/dev/null 2>&1; then return 0; fi
   busy "starting herdr"
-  # In a process group of its own (-m), so that Ctrl-C here isn't meant for it too.
-  ( set -m; cd "$HOME" && nohup herdr server </dev/null >/dev/null 2>&1 & )
+  # In a session of its own: neither Ctrl-C here nor closing the terminal is meant for it, and nothing
+  # of it holds on to this terminal. A Mac has no setsid, but Perl.
+  if command -v setsid >/dev/null; then apart=(setsid)
+  elif command -v perl >/dev/null; then apart=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or exit 1'); fi
+  (cd "$HOME" && exec "${apart[@]}" herdr server) </dev/null >/dev/null 2>&1 &
   for _ in {1..60}; do
     if herdr workspace list >/dev/null 2>&1; then ok "herdr is running"; return 0; fi
     sleep 0.25

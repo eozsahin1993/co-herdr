@@ -1,6 +1,6 @@
 # Working on co-herdr
 
-Install with `~/co-herdr/install.sh --main`: the clone then stays on `main`, instead of the latest release.
+Install from a clone of yours, with its `install.sh --main`: it then stays on `main`, instead of the latest release.
 
 ## Checks
 
@@ -17,6 +17,17 @@ and a temp home folder, so they touch nothing of yours. CI runs the same command
 
 To try something by hand with made-up settings, set `HOME` and `COH_ONLY_IN` to a scratch folder, as the tests do.
 `coh` and the skills' scripts then stop with an error rather than use settings outside it. `install.sh` doesn't check it.
+
+```bash
+tests/from-nothing.sh               # get.sh and coh init, from nothing to a coordinator that says hello
+```
+
+That one is for real, with the downloads, herdr and Claude Code, in a throwaway home with a herdr of its own. Only Claude's
+API is a stand-in. It takes about a minute. CI runs it on a Mac and in a clean Debian when something changed that can break
+it.
+
+`tests/throwaway.sh` is what keeps such a test away from your own setup: a new home folder, only named tools on the `PATH`,
+and a stop if it still finds another `coh`. Source it first, before anything goes by `HOME`.
 
 ```bash
 tests/perf.sh                       # what the report and usage panes cost, in two minutes
