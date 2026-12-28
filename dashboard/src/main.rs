@@ -4,6 +4,7 @@
 //!     coh-panes usage [--no-repo] [--once|--chat]    the plan limits, and tokens today per topic
 //!     coh-panes bar                                  one line for herdr's own bar: the plan limits
 //!     coh-panes theme                                the red and yellow of herdr's theme, for sidebar.sh
+//!     coh-panes theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
 //!     coh-panes tell <request>                       sends herdr's socket that JSON, for open.sh and order.sh
 //!
 //! pane.sh runs the first two, from inside the project's folder. --no-repo is for a
@@ -130,6 +131,7 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
     every(shown, 5, 60, move || {
         // herdr's theme and the setting, also after the user changes them.
         *wears.lock().unwrap_or_else(PoisonError::into_inner) = theme::palette();
+        theme::keep_claude_dressed();
         follows.follow();
         animate();
     });
@@ -147,6 +149,10 @@ fn main() {
     match words[..] {
         ["bar"] => return print(&usage::bar()),
         ["theme"] => return print(&theme::for_sidebar()),
+        ["theme", "claude"] => match theme::dress_claude() {
+            Ok(()) => return,
+            Err(error) => fail(&format!("coh: couldn't write Claude's theme: {error}")),
+        },
         ["tell", request] => match herdr::tell(request) {
             Ok(answer) if !answer.is_empty() => return,
             _ => exit(1),

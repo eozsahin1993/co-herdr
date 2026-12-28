@@ -4,7 +4,7 @@
 #   roles/coordinator.md   -> ~/.claude/co-herdr/coordinator.md (the role)
 #   dashboard/             -> ~/.claude/co-herdr/dashboard (the panes beside a coordinator)
 #   skills/<name>/         -> ~/.claude/skills/<name>
-#   themes/<name>.json     -> ~/.claude/themes/<name>.json (used only with the setting Message color)
+#   themes/<name>.json     -> ~/.claude/themes/<name>.json (the fixed values of the setting Message color)
 # and installs herdr's own skill, if it's missing, from `herdr --skill`, and gets the panes' program
 # for this machine (dashboard/fetch.sh).
 # The project was called herdr-coord until December 2026. Over an install from then, it moves

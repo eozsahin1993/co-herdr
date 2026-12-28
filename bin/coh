@@ -8,7 +8,7 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage_text="usage: coh help  |  coh init [dir] [--no-general] [settings...]  |  coh report|usage [--no-repo] [--once]  |  coh layout [report|usage]  |  coh resume [name] [--fresh]  |  coh sidebar [--write]  |  coh bar  |  coh update [--release|--main]  |  coh --version  |  coh [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>] [--animations on|off] [--message-color off|<color>]"
+usage_text="usage: coh help  |  coh init [dir] [--no-general] [settings...]  |  coh report|usage [--no-repo] [--once]  |  coh layout [report|usage]  |  coh resume [name] [--fresh]  |  coh sidebar [--write]  |  coh bar  |  coh update [--release|--main]  |  coh --version  |  coh [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>] [--animations on|off] [--message-color off|theme|<color>]"
 usage() { echo "$usage_text" >&2; exit 2; }
 help() { echo "$usage_text"; exit 0; }
 die() { echo "coh: $*" >&2; exit 1; }
@@ -67,20 +67,8 @@ compact_of() {
   tokens "$at" && return
   echo "coh: Compact at in the settings of $1 isn't a number of tokens of $agent_least_compact or more: $at. Going without, so your own /autocompact decides" >&2
 }
-# is_color <value>: whether the user's messages can have that color.
-is_color() { [[ -n $1 && $1 != *" "* && " $agent_message_colors " == *" $1 "* ]]; }
-# color_of <project>: the color of the user's messages in its coordinator's and general session's
-# chat. Nothing if it's off or not set: then the user's own theme stays.
-color_of() {
-  local color
-  color=$([[ -x $settings_sh ]] && "$settings_sh" --project "$1" get "Message color" || true)
-  [[ -n $color && $color != off ]] || return 0
-  if ! is_color "$color"; then
-    echo "coh: Message color in the settings of $1 isn't off or one of ${agent_message_colors// /, }: $color. Going without" >&2
-  elif ! agent_has_color "$color"; then
-    echo "coh: the color $color isn't installed, so going without: in a terminal, run co-herdr's install.sh again" >&2
-  else echo "$color"; fi
-}
+# color_of <project>: the color of the user's messages in the chat, as the project says it, or nothing.
+color_of() { [[ ! -x $settings_sh ]] || "$settings_sh" --project "$1" get "Message color" || true; }
 # base_of <folder>: the default branch.
 base_of() {
   local base
@@ -206,7 +194,7 @@ $general && ! $init && die "--general goes with init"
 [[ -z $worker_model || $worker_model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "--worker-model is auto (the coordinator picks per task) or one model for every lead and worker, such as sonnet or opus"
 [[ -z $compact_at ]] || tokens "$compact_at" >/dev/null || die "--compact-at is a number of tokens, 100000 or more, such as 200k or 300k"
 [[ -z $animations || $animations =~ ^(on|off)$ ]] || die "--animations is on or off: whether the report and usage panes move"
-[[ -z $message_color || $message_color == off ]] || is_color "$message_color" || die "--message-color is off or one of ${agent_message_colors// /, }"
+[[ -z $message_color || $message_color == off ]] || agent_has_color "$message_color" || die "--message-color is off or one of ${agent_message_colors// /, }"
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "name must match [a-z][a-z0-9_-]{0,31}"

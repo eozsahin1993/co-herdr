@@ -31,7 +31,7 @@ any line of their own below it.
 | Worker model | `auto`: the coordinator picks for each topic, Sonnet for clear, mechanical work and Opus for the rest · or one model for every lead and worker: `sonnet`, `opus`, or a full model id. An alias stays current; an id doesn't. For leads too, despite the name. Counts for those started from then on | not set: Claude Code's default |
 | Compact at | the size, in tokens, that the coordinator's chat is summarized at: `100k`, the lowest Claude Code takes, or more, such as `200k`. It starts a little before that size. Lower costs fewer tokens; higher remembers more. Only for the coordinator, never the leads, their workers or the general session. It overrides the user's own `/autocompact` there, which then does nothing, and needs a restart of the coordinator to take effect, also when it's changed or removed | not set: the user's own `/autocompact` decides |
 | Animations | `on`: in the report and usage panes, what works and what waits on the user moves · `off`: they stand still, which costs the computer a little less. No tokens either way. Open panes follow within seconds; anything but `off` counts as `on` | `on` |
-| Message color | a background for the user's own messages in the chat of the coordinator and the general session, with replies wrapped at 90 columns: `blue`, `teal`, `purple` or `amber` for a dark terminal, `blue-light`, `teal-light`, `purple-light` or `amber-light` for a light one · `off`. Those two sessions then use Claude Code's plain dark or light theme with that color, instead of the user's own theme, and don't switch between dark and light by themselves. Needs a restart of both sessions | `off` |
+| Message color | a background for the user's own messages in every chat of the project, with replies wrapped at 90 columns: `theme`, the one to suggest: a tint that fits herdr's theme, and follows it by itself when the user changes that · a fixed one: `blue`, `teal`, `purple` or `amber` for a dark terminal, `blue-light`, `teal-light`, `purple-light` or `amber-light` for a light one · `off`. With a color, those sessions use Claude Code's plain dark or light theme with it, instead of the user's own Claude Code theme. Turning it on or off or picking another value needs a restart of each session | `off` |
 
 There is also `Agent`, the kind of agent that leads and workers run on. `claude`, the
 default, is the only one so far, so don't ask about it. `agents/README.md` in co-herdr's
@@ -56,8 +56,7 @@ repo says what another one needs.
 Then say in one sentence what changed. It counts from the coordinator's next
 decision, with no restart needed; `Permissions` waits for the next start
 of the coordinator, or of each lead or worker, `Compact at` for the next start of the
-coordinator, overriding `/autocompact` from then on, `Message color` for the next start of the
-coordinator and of the general session, and `Worker model` for the next lead or worker.
+coordinator, overriding `/autocompact` from then on, `Message color` for the next start of each session, and `Worker model` for the next lead or worker.
 
 The same settings can be given when the user starts a coordinator in a terminal:
 `coh <name> [dir] --review … --merge … --prs … --permissions … --workers … --worker-model … --compact-at … --animations … --message-color …`.

@@ -63,7 +63,8 @@ coordinator with its dashboard too. `coh resume` says what it did with each:
 
 Claude Code may ask how to continue a long, old conversation. Answer it in the pane.
 
-Leads and workers aren't covered: herdr continues them, without their status line.
+Leads and workers aren't covered: herdr continues them, without their status line and
+[message color](settings.md#your-messages-in-color).
 
 `coh resume` also names the tabs of open sessions `coordinator` and `general` if they still have herdr's number for a
 name. It never renames one you named.
@@ -103,7 +104,7 @@ lines out of `~/.config/herdr/config.toml`, from `# co-herdr: names only` to `pa
 
 ```bash
 rm ~/.local/bin/coh ~/.claude/skills/coh{,-cleanup,-kickoff,-review,-settings,-watch}
-rm ~/.claude/themes/co-herdr-{blue,teal,purple,amber}{,-light}.json
+rm -f ~/.claude/themes/co-herdr-{theme,{blue,teal,purple,amber}{,-light}}.json
 rm -rf ~/.claude/co-herdr ~/co-herdr
 ```
 

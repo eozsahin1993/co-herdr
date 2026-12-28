@@ -237,7 +237,7 @@ without_a_color_nothing_about_it_is_passed() {
 a_color_that_cant_be_used_is_named_and_left_out() {
   role
   passes "$coordinator" one "$repo" --message-color blue
-  has "the color blue isn't installed"
+  has "the message color blue isn't installed"
   themes_installed
   "$root/skills/coh-settings/settings.sh" --project app set "Message color" pink >/dev/null
   passes "$coordinator" two "$repo"
@@ -245,14 +245,31 @@ a_color_that_cant_be_used_is_named_and_left_out() {
   no_color
 }
 
+# herdr_theme <name>: the theme in herdr's config.
+herdr_theme() { mkdir -p "$HOME/.config/herdr"; printf '[theme]\nname = "%s"\n' "$1" >"$HOME/.config/herdr/config.toml"; }
+
+the_color_theme_goes_by_herdrs() {
+  role; herdr_theme nord
+  local file="$HOME/.claude/themes/co-herdr-theme.json"
+  passes "$coordinator" init "$repo" --message-color theme
+  equals "$(look app-coord)" '{"theme":"custom:co-herdr-theme","maxProseWidth":90}'
+  equals "$(session_settings app-general)" '{"theme":"custom:co-herdr-theme","maxProseWidth":90}'
+  equals "$(jq -c '[.base, .overrides.claude]' "$file")" '["dark","#81a1c1"]'
+  herdr_theme tokyo-night-day
+  passes "$coordinator" web "$repo"
+  equals "$(jq -c '[.base, .overrides.claude]' "$file")" '["light","#2e7de9"]'
+  equals "$(ls "$HOME/.claude/themes")" co-herdr-theme.json
+}
+
 every_color_has_a_theme() {
   local color
   # shellcheck source=agents/claude.sh
   source "$root/agents/claude.sh"
   for color in $agent_message_colors; do
+    [[ $color != theme ]] || continue  # written, not linked
     passes jq -e '(.base | IN("dark", "light")) and (.overrides.userMessageBackground | test("^#[0-9a-f]{6}$"))' "$root/themes/co-herdr-$color.json"
   done
-  equals "$(find "$root/themes" -type f | wc -l | tr -d ' ')" "$(wc -w <<<"$agent_message_colors" | tr -d ' ')"
+  equals "$(find "$root/themes" -type f | wc -l | tr -d ' ')" "$(($(wc -w <<<"$agent_message_colors") - 1))"
 }
 
 dashboard_installed() { ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"; }
@@ -418,6 +435,7 @@ check the_users_messages_get_the_color_of_the_project
 check without_a_color_nothing_about_it_is_passed
 check a_color_that_cant_be_used_is_named_and_left_out
 check every_color_has_a_theme
+check the_color_theme_goes_by_herdrs
 check init_opens_one_dashboard_and_none_for_general
 check without_a_repository_the_dashboard_knows_it
 check a_failed_split_still_starts_the_coordinator

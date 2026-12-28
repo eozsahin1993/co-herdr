@@ -4,6 +4,7 @@
 //! herdr's own themes. They are from src/app/state.rs of herdr 0.9.5 (Apache-2.0).
 
 use crate::draw::{Palette, Rgb, OWN};
+use serde_json::json;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -164,8 +165,112 @@ pub fn palette() -> Palette {
 /// For sidebar.sh: the theme's red and yellow, as herdr's sidebar takes a color only as #rrggbb.
 pub fn for_sidebar() -> String {
     let colors = colors(&now()).or_else(|| colors(&Settings::new())).unwrap_or_default();
-    let hex = |(r, g, b): Rgb| format!("#{r:02x}{g:02x}{b:02x}");
     format!("{} {}", hex(colors[11]), hex(colors[9]))
+}
+
+fn hex((r, g, b): Rgb) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// How light a color looks, from 0 to 1, as WCAG has it.
+fn luminance((r, g, b): Rgb) -> f64 {
+    let linear = |part: u8| {
+        let part = f64::from(part) / 255.0;
+        if part <= 0.04045 {
+            part / 12.92
+        } else {
+            ((part + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+}
+
+fn contrast(one: Rgb, other: Rgb) -> f64 {
+    let (one, other) = (luminance(one) + 0.05, luminance(other) + 0.05);
+    one.max(other) / one.min(other)
+}
+
+/// Its saturation, from 0 to 1, as in HSL.
+fn saturation((r, g, b): Rgb) -> f64 {
+    let (most, least) = (f64::from(r.max(g).max(b)), f64::from(r.min(g).min(b)));
+    if most == least {
+        0.0
+    } else {
+        (most - least) / (255.0 - (most + least - 255.0).abs())
+    }
+}
+
+/// A color of the same hue, with that saturation and lightness, as in HSL.
+fn shade((r, g, b): Rgb, saturation: f64, lightness: f64) -> Rgb {
+    let (most, least) = (f64::from(r.max(g).max(b)), f64::from(r.min(g).min(b)));
+    let reach = saturation * (1.0 - (2.0 * lightness - 1.0).abs());
+    let part = |value: u8| {
+        let place = if most == least { 0.5 } else { (f64::from(value) - least) / (most - least) };
+        ((lightness + reach * (place - 0.5)) * 255.0).round() as u8
+    };
+    (part(r), part(g), part(b))
+}
+
+/// The accent, and the background of the user's messages in Claude's chat, plain and under the
+/// mouse: the accent's hue, just far enough from the theme's own background to stand out clearly.
+fn message_colors(accent: Rgb, orange: Rgb, ground: Rgb) -> (Rgb, Rgb, Rgb) {
+    let accent = if saturation(accent) < 0.1 { orange } else { accent }; // vesper's blue is a gray
+    let light = is_light(ground);
+    let (strength, enough, step) =
+        if light { (saturation(accent).clamp(0.5, 0.8), 1.3, -0.01) } else { (saturation(accent).clamp(0.36, 0.45), 1.8, 0.01) };
+    let mut lightness = if light { 1.0 } else { 0.0 };
+    let tint = |lightness| shade(accent, strength, lightness);
+    // On the far side of the background, so that one as light as it doesn't count.
+    let beyond = |color| if light { luminance(color) < luminance(ground) } else { luminance(color) > luminance(ground) };
+    while (0.0..=1.0).contains(&lightness) && !(beyond(tint(lightness)) && contrast(tint(lightness), ground) >= enough) {
+        lightness += step;
+    }
+    (accent, tint(lightness), tint(lightness + 6.0 * step))
+}
+
+fn is_light(ground: Rgb) -> bool {
+    luminance(ground) > 0.4
+}
+
+fn claude_theme(found: &Settings) -> String {
+    let Palette { blue, orange, ink, .. } = palette_of(found);
+    let (accent, message, hover) = message_colors(blue, orange, ink);
+    let theme = json!({
+        "name": "co-herdr, as herdr's theme",
+        "base": if is_light(ink) { "light" } else { "dark" },
+        "overrides": {
+            "claude": hex(accent),
+            "briefLabelYou": hex(accent),
+            "userMessageBackground": hex(message),
+            "userMessageBackgroundHover": hex(hover),
+        },
+    });
+    format!("{theme:#}")
+}
+
+/// The theme file that Claude Code sessions started with `Message color: theme` have. A session that
+/// runs takes a change of it within seconds.
+fn claude_file() -> PathBuf {
+    crate::home().join(".claude/themes/co-herdr-theme.json")
+}
+
+/// For agents/claude.sh: writes that file, with the accent of herdr's theme, unless it's as it should be.
+pub fn dress_claude() -> std::io::Result<()> {
+    let (file, theme) = (claude_file(), claude_theme(&now()) + "\n");
+    if fs::read_to_string(&file).is_ok_and(|before| before == theme) {
+        return Ok(());
+    }
+    fs::create_dir_all(file.parent().unwrap_or(Path::new("")))?;
+    // Into its place at once, as Claude Code may read it meanwhile.
+    let new = file.with_extension(format!("{}.new", std::process::id()));
+    fs::write(&new, theme).and_then(|()| fs::rename(&new, &file)).inspect_err(|_| drop(fs::remove_file(&new)))
+}
+
+/// The same for a pane, after the user changes herdr's theme: only if some session has used the file.
+pub fn keep_claude_dressed() {
+    if claude_file().exists() {
+        let _ = dress_claude();
+    }
 }
 
 #[cfg(test)]
@@ -187,5 +292,30 @@ mod tests {
         assert_eq!(red("theme.name = 'dracula'\n[[theme]]\nname = \"nord\""), "ff5555");
         assert_eq!(red("[ theme.custom ] # x\nred = \"rgb(1, 2, 3)\""), "010203");
         assert_eq!(red("[theme.custom]\nred = \"rgb(1, 2, 300)\""), "f38ba8");
+    }
+
+    #[test]
+    fn the_users_messages_stand_out_in_every_theme() {
+        for (name, _) in THEMES {
+            let found = settings(&format!("[theme]\nname = \"{name}\""));
+            let Palette { blue, orange, ink, .. } = palette_of(&found);
+            let (_, message, hover) = message_colors(blue, orange, ink);
+            let (text, enough) = if is_light(ink) { ((0, 0, 0), 1.3) } else { ((255, 255, 255), 1.8) };
+            assert!(contrast(message, ink) >= enough, "{name}: {message:?} is lost on {ink:?}");
+            assert!(saturation(message) > 0.3, "{name}: {message:?} is gray");
+            for ground in [message, hover] {
+                assert!(contrast(text, ground) >= 4.5, "{name}: the text is hard to read on {ground:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn claudes_theme_is_light_or_dark_as_herdrs_is() {
+        let theme = |config| claude_theme(&settings(config));
+        assert!(theme("[theme]\nname = \"nord\"").contains(r##""claude": "#81a1c1""##));
+        assert!(theme("[theme]\nname = \"nord\"\n[theme.custom]\npanel_bg = \"reset\"").contains(r#""base": "dark""#));
+        assert!(theme("[theme]\nname = \"tokyo-day\"").contains(r#""base": "light""#));
+        assert!(theme("[theme]\nname = \"terminal\"").contains(r#""base": "dark""#));
+        assert!(theme("[theme]\nauto_switch = true\nlight_name = \"latte\"").contains(r#""base": "dark""#));
     }
 }

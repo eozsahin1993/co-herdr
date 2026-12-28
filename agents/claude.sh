@@ -16,8 +16,34 @@ agent_status_line() {
   { [[ -x $script ]] && "$script" --settings "$1"; } || echo '{}'
 }
 
-# agent_topic_args lead|worker <permission mode> <model, or nothing> <folder>: how a lead or a
-# worker is started, in $agent_args. The settings are for that session only, in one
+# The colors the user's own messages can have in the chat. Each is a Claude Code theme named
+# co-herdr-<color>, in the only folder it takes them from. `theme` goes by herdr's theme: the
+# panes' program writes that one, and an open report keeps it up to date. install.sh links the
+# others there, from ../themes.
+agent_message_colors="theme blue teal purple amber blue-light teal-light purple-light amber-light"
+agent_has_color() { [[ -n $1 && $1 != *" "* && " $agent_message_colors " == *" $1 "* ]]; }
+# agent_look <the project's Message color, or nothing>: the settings for it, with the replies
+# wrapped narrower than the messages' background. {} if it's off, or can't be used: then it says
+# why. A Claude Code that doesn't know these settings starts as usual.
+agent_look() {
+  if [[ -z $1 || $1 == off ]]; then echo '{}'; return; fi
+  if ! agent_has_color "$1"; then
+    echo "coh: Message color in the project's settings isn't off or one of ${agent_message_colors// /, }: $1. Going without" >&2
+    echo '{}'; return
+  fi
+  if [[ $1 == theme ]]; then
+    # shellcheck source=dashboard/binary.sh
+    ( source "$agents_dir/../dashboard/binary.sh" && [[ -x $program ]] && "$program" theme claude ) >&2 || true
+  fi
+  if [[ ! -r $HOME/.claude/themes/co-herdr-$1.json ]]; then
+    echo "coh: the message color $1 isn't installed, so going without: in a terminal, run co-herdr's install.sh again" >&2
+    echo '{}'; return
+  fi
+  jq -nc --arg theme "custom:co-herdr-$1" '{theme: $theme, maxProseWidth: 90}'
+}
+
+# agent_topic_args lead|worker <permission mode> <model, or nothing> <folder> <message color, or nothing>: how a
+# lead or a worker is started, in $agent_args. The settings are for that session only, in one
 # --settings. A worker notifies nobody, and can't ask the user anything.
 agent_topic_args() {
   local settings more='{}'
@@ -30,7 +56,7 @@ agent_topic_args() {
   fi
   agent_args=(--permission-mode "$2")
   [[ -z $3 ]] || agent_args+=(--model "$3")
-  settings=$(agent_status_line "$4" | jq -c --argjson more "$more" '. * $more')
+  settings=$(agent_status_line "$4" | jq -c --argjson more "$more" --argjson look "$(agent_look "${5:-}")" '. * $more + $look')
   [[ $settings == '{}' ]] || agent_args+=(--settings "$settings")
 }
 # agent_clean_env: takes out of the environment what is meant for the coordinator that runs
@@ -87,16 +113,6 @@ agent_lighter='{
     "docs", "docx", "google-workspace", "import-memory", "iphone-widget-builder", "morning", "pdf", "pptx",
     "skill-creator", "xlsx"] | map("anthropic-skills:" + .)) | map({(.): "name-only"}) | add)
 }'
-# The colors the user's own messages can have in the chat. Each is a theme in ../themes, which
-# install.sh links into Claude Code's: it takes themes from nowhere else.
-agent_message_colors="blue teal purple amber blue-light teal-light purple-light amber-light"
-# agent_has_color <color>: whether its theme is installed.
-agent_has_color() { [[ -r $HOME/.claude/themes/co-herdr-$1.json ]]; }
-# agent_look <color, or nothing>: the settings for it, with the replies wrapped narrower than the
-# messages' background. A Claude Code that doesn't know them starts as usual.
-agent_look() {
-  if [[ -z $1 ]]; then echo '{}'; else jq -nc --arg theme "custom:co-herdr-$1" '{theme: $theme, maxProseWidth: 90}'; fi
-}
 # agent_coordinator_args <name> <folder> <permission mode> <compact at, or nothing> <message color, or nothing>: how its Claude is started, in $agent_args.
 agent_coordinator_args() {
   # For this session only, in one --settings: what it goes without, a status line that saves
@@ -115,7 +131,9 @@ agent_general_args() {
   [[ -z ${4:-} ]] || update=" You run in your own worktree, which falls behind: before you answer about the code, bring it up to date by running: git fetch -q && git merge --ff-only origin/$4."
   agent_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt
     "You are the general session for $2, for the user's questions and research from the phone: about the project or not. Answer and look things up yourself.$update Don't change the project's files: anything to build or fix goes to the coordinator, the Claude session named $2, which you reach with ListAgents and SendMessage. Keep replies short.")
-  [[ -z ${5:-} ]] || agent_args+=(--settings "$(agent_look "$5")")
+  local look
+  look=$(agent_look "${5:-}")
+  [[ $look == '{}' ]] || agent_args+=(--settings "$look")
 }
 
 # --- Continuing one after a restart ---
