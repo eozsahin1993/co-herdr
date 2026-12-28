@@ -80,7 +80,7 @@ the_list_says_what_the_pane_shows() {
 - **fix-b**: needs you · no pull request yet
 - **feat-c**: your review · #7 CI passed
 - **feat-a**: working · no pull request yet
-- **feat-d**: done · #8 CI failed
+- **feat-d**: CI failed · #8
 
 **Merged**
 - #6 feat: old
@@ -91,7 +91,7 @@ the_list_says_what_the_pane_shows() {
 **Next up**
 - Dark mode?"
   COLUMNS=113 LINES=30 passes "$coordinator" report --once
-  in_order "4 open" fix-b "needs you" feat-c "your review" "#7" feat-a working feat-d "done" "#8" merged "#6" "feat: old"
+  in_order "4 open" fix-b "needs you" feat-c "your review" "#7" feat-a working feat-d "CI failed" "#8" merged "#6" "feat: old"
 }
 
 what_cant_be_read_is_said() {

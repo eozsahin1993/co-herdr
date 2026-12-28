@@ -159,11 +159,15 @@ project has no CI, the third dot stays empty.
 | **needs you** | the lead asks something, shown below it | click the row, and answer |
 | **your review** | the pull request is ready | look at it, then say "merge it" |
 | **working** | the lead is busy | nothing |
+| **reviewing** | another Claude looks at the change | nothing |
+| **CI running**, **fixing CI** | the lead waits for CI, or works on what it found | nothing |
+| **CI failed** | and nobody works on it yet. The coordinator sends the lead back to it | nothing |
 | **done** or **idle** | the lead stopped. The coordinator looks at what it did, and tells you if it needs you | nothing |
 
 - Click a task to go to its lead. Click an underlined `#41` to open that pull request.
 - `+2` on a row means that the lead started two helpers for parts of its task, called workers.
-- A `?` in place of the third dot means that your GitHub login can't read the CI results.
+- A `?` in place of the third dot means that your GitHub login can't read the CI results, and a `⊘` that CI was cancelled
+  before it began.
 
 [More about the report and the usage](docs/dashboard.md)
 
