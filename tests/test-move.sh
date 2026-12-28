@@ -8,7 +8,7 @@ source "$(dirname "$0")/lib.sh"
 source "$(dirname "$0")/moving.sh"
 
 a_plain_install_moves() {
-  places; before "$old"
+  unset XDG_CONFIG_HOME; places; before "$old"
   passes "$root/install.sh" --dry-run; has "would move $old to $new"; has "would move its state/ to $state"; no_file "$new"
   passes "$root/install.sh"; has "moved    $old to $new"
   in_place; kept_all; again; no_file "$older"
@@ -142,7 +142,7 @@ the_state_never_goes_into_its_own_folder() {
   passes "$root/install.sh"; leads_to "$old" "$new"; [[ -f $new/state/limits.json && ! -L $new/state ]] || fail "the state is elsewhere"
   equals "$(setting Review) $(setting Merge)" "thorough me"; again
 }
-a_home_with_a_slash_at_its_end_works() { places; before "$old"; HOME="$HOME/" passes "$root/install.sh"; in_place; kept_all; again; }
+a_home_with_a_slash_at_its_end_works() { unset XDG_CONFIG_HOME; places; before "$old"; HOME="$HOME/" passes "$root/install.sh"; in_place; kept_all; again; }
 
 # People clear ~/.local/state.
 a_state_folder_that_was_deleted_is_made_again() {

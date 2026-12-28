@@ -8,6 +8,7 @@ places() {
 # another_home: a new one for the next case. Nothing is deleted for it.
 another_home() {
   HOME=$(mktemp -d "$T/home.XXXXXX") || fail "mktemp -d gave no folder"
+  export XDG_CONFIG_HOME="$HOME/.config"
   mkdir "$HOME/.claude"; places
 }
 # stand_in <folder> <tool> <script>: a stand-in for that tool in the folder. $real is the one it stands for.

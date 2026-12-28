@@ -121,6 +121,8 @@ for_claude() {
     yourself) die "to have the coordinator do something itself, type /coh yourself <task> in its session, in Claude" ;;
   esac
 }
+# People type config out of habit. The help and the docs name only settings.
+case ${1:-} in config) set -- settings "${@:2}" ;; esac
 case ${1:-} in
   "") wrong "" "no command given" ;;
   -h|--help) show_help; exit ;;
@@ -192,11 +194,23 @@ if [[ ${1:-} == bar ]]; then
   [[ -x $program ]] || die "the panes' program isn't there yet, and is being fetched. If this stays: in a terminal, run co-herdr's install.sh again"
   exec "$program" bar
 fi
-# `coh settings` shows the settings that count in this folder's project. Changing them is Claude's.
+# `coh settings` is a table of the settings, to change them. Not in a terminal, or with --once, it prints them. With --chat, for
+# Claude, it opens the table in a pane and prints them as a list: see dashboard/show.sh. Two more are for scripts, in the
+# project's folder. --here: this is a project, even outside a repository and without any settings yet. --start: that too, and it's
+# the first look, before a coordinator starts. Enter starts with what it shows, q and Ctrl-C start nothing. It exits with
+#   0 if the user went on, with all that they changed saved, 1 or 2 if it couldn't be shown, and says why, and any other status if
+#   nothing is to start: 3, or that of a signal before it was shown.
 if [[ ${1:-} == settings ]]; then
-  [[ $# -eq 1 ]] || wrong settings "settings only shows them. To change them, type /coh settings in Claude"
   [[ -x $settings_sh ]] || die "can't find the coh-settings skill: in a terminal, run co-herdr's install.sh again"
-  exec "$settings_sh" show --terminal
+  case "$# ${2:-}" in
+    "1 ") if [[ ! -t 0 || ! -t 1 || ${TERM:-dumb} == dumb ]]; then exec "$settings_sh" show --terminal; fi ;;
+    "2 --once") exec "$settings_sh" show --terminal ;;
+    "2 --chat"|"2 --here") ;;
+    "2 --start") [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]] || die "there is no terminal here to show the settings in" ;;
+    *) wrong settings "settings takes no ${2:-}. To change one, choose it in the table, or tell Claude" ;;
+  esac
+  [[ -x $dashboard/show.sh ]] || die "the dashboard isn't installed: in a terminal, run co-herdr's install.sh again. To only see them: coh settings --once"
+  exec "$dashboard/show.sh" settings "${@:2}"
 fi
 # `coh sidebar` shows what herdr's config needs for co-herdr's look.
 if [[ ${1:-} == sidebar ]]; then
@@ -224,7 +238,8 @@ while [[ $# -gt 0 ]]; do
     --merge) merge=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
     --prs) prs=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
     --permissions) permissions=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
-    --workers) workers=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --busy-at-once) workers=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    "--workers") workers=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;  # its name before, which goes on working
     --coordinator-model) coordinator_model=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
     --lead-model) lead_model=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
     --worker-model) worker_model=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
@@ -259,10 +274,10 @@ fi
 $init && ! $no_general && general=true
 $general && ! $init && wrong name "--general goes with init" 1
 [[ -z $review || $review =~ ^(none|skim|thorough)$ ]] || wrong "$about" "--review is none, skim or thorough" 1
-[[ -z $merge || $merge =~ ^(you|me)$ ]] || wrong "$about" "--merge is you (you merge) or me (the coordinator merges)" 1
+[[ -z $merge || $merge =~ ^(you|me|(the\ )?coordinator)$ ]] || wrong "$about" "--merge is you or coordinator: who merges" 1
 [[ -z $prs || $prs =~ ^(single|stacked)$ ]] || wrong "$about" "--prs is single (one per task) or stacked (small ones, each on the last)" 1
 [[ -z $permissions || $permissions =~ ^(auto|manual|acceptEdits)$ ]] || wrong "$about" "--permissions is auto, manual or acceptEdits; skipping the checks is left out on purpose" 1
-[[ -z $workers || $workers =~ ^([1-9][0-9]*|none)$ ]] || wrong "$about" "--workers is how many leads and their workers may be busy at once: a number, 1 or more, or none for no limit" 1
+[[ -z $workers || $workers =~ ^([1-9][0-9]*|none)$ ]] || wrong "$about" "--busy-at-once is how many leads and their workers may be busy at once: a number, 1 or more, or none for no limit" 1
 [[ -z $compact_at ]] || tokens "$compact_at" >/dev/null || wrong "$about" "--compact-at is a number of tokens, 100000 or more, such as 200k or 300k" 1
 [[ -z $animations || $animations =~ ^(on|off)$ ]] || wrong "$about" "--animations is on or off: whether the report and usage panes move" 1
 [[ -z $message_color || $message_color == off ]] || agent_has_color "$message_color" || wrong "$about" "--message-color is off or one of ${agent_message_colors// /, }" 1

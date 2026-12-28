@@ -24,6 +24,26 @@ setting() { "$HOME/.claude/skills/coh-settings/settings.sh" --project app set "$
 # of_kind <kind>: what herdr says all agents so far are.
 of_kind() { jq -c --arg kind "$1" '.agent = $kind' "$FAKE/agents" >"$FAKE/agents.new"; mv "$FAKE/agents.new" "$FAKE/agents"; }
 
+# choices <Key>: what the table offers for it.
+choices() { awk -F'\t' -v key="$1" '$1 == "setting" {on = $2 == key} on && $1 == "choice" && $2 != "" {print $2}' <<<"$out" | tr '\n' ' '; }
+
+the_table_offers_what_each_agent_has() {
+  local settings="$T/copy/skills/coh-settings/settings.sh"
+  with_other
+  passes "$settings" table
+  equals "$(choices 'Coordinator tool')|$(choices 'Lead tool')" "Claude Code |other "
+  has $'choice\topus\topus\tThe model of the coordinator'; equals "$(choices 'Lead model')|$(choices 'Lead effort')" "default auto |default "
+  has "Type a model that isn't in the list, by the name other knows it by."
+  passes "$settings" now Lead; equals "$out" ""
+  passes "$settings" pick 'Lead model' big
+  passes "$settings" table; [[ $(grep $'^setting\tLead model\t' <<<"$out") == *$'\tmodel\tbig\t\tdefault\t'* ]] || fail "$out"
+  # With names of its own, it offers those.
+  # shellcheck disable=SC2016  # its own text
+  printf 'agent_models="big small"\nagent_efforts="hot"\nagent_runs_as() { printf "%%s\\thot\\n" "${1:-small}"; }\n' >>"$copy/agents/other.sh"
+  passes "$settings" table; equals "$(choices 'Worker model')|$(choices 'Worker effort')" "default auto big small |default hot "
+  passes "$settings" now Worker; equals "$out" $'small\thot'
+}
+
 the_setting_picks_the_agent_of_a_lead() {
   with_other; setting "Lead model" "big hot"
   passes "$copy/skills/coh-kickoff/start-lead.sh" fix/x
@@ -149,6 +169,7 @@ a_missing_file_never_reads_as_no_job() {
 }
 
 check the_setting_picks_the_agent_of_a_lead
+check the_table_offers_what_each_agent_has
 check it_never_gets_what_was_set_for_claude
 check a_model_only_counts_for_the_agent_it_was_written_for
 check and_of_a_worker

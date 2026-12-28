@@ -9,21 +9,60 @@ You set things once, for all your projects. A project only has a setting of its 
 - "Review more thoroughly" changes it for all projects, and "review more thoroughly in this project" only there. The
   coordinator says which of the two it did.
 
-`/coh settings` in Claude shows what counts in a project, in a table with your rules below it, and marks where it differs
-from the others. To change something, say it in the chat. `coh settings` in a terminal shows the same for the project of
-the folder you're in, or outside a project what counts for all of them. You can also start a coordinator with a flag, which
-sets it for that project alone. `coh help init` lists them in short.
+So there are three ways to change one: say it in the chat, flip it in the table, or start a coordinator with a flag, which
+sets it for that project alone. `coh help init` lists the flags in short.
 
 What a project says the same as all others isn't kept there, so it isn't pinned: change it for all projects, and that
 project follows. Only who merges always stays with the project.
 
+## The table
+
+`coh settings` in a terminal shows what counts in the project of the folder you're in, or outside a project what counts
+for all of them:
+
+```
+Settings for  website   all projects
+
+  Review               ‹ thorough ›             this project · others: skim
+  Merge                ‹ the coordinator ›      this project
+  PRs                  ‹ single ›               all projects
+  Permissions          ‹ auto ›                 default
+  Busy at once         ‹ 3 ›                    all projects
+
+  Coordinator  tool      Claude Code
+▌              model   ‹ default (opus) ›
+               effort  ‹ default (xhigh) ›
+  …
+
+  default  fable  opus  sonnet  haiku  other…
+  The model of the coordinator, the one you talk to. default: whatever Claude Code is set to.
+  Counts once the coordinator restarts: close its Claude, then run coh resume in a terminal.
+
+  ↑↓ choose   ←→ change   enter type a model   tab all projects   q done
+```
+
+- **Choose a row and flip its value.** It's saved at once, and counts from when the last line of the help says. With the
+  mouse, click an arrow, or a value below the table.
+- **`tab` goes between this project and all projects.** What you change is what the title says: blue is this project,
+  purple is all of them. The right column says where each value is from.
+- **`u` takes the last change back**, and pressed again the one before, until you close the table.
+- **`default` is what Claude Code itself is set to**, and in brackets what that is now, if Claude Code says it.
+- **Tool** has nothing to choose yet: only Claude Code works so far.
+
+Your rules are below it, only to read. To change one, tell the coordinator.
+
+In Claude, `/coh settings` posts the same as a list, also for your phone, and in the coordinator's session it opens the
+table in a pane below the chat. `coh settings --once` prints it.
+
+## What you can set
+
 | Flag | Values | Default |
 |---|---|---|
 | `--review` | `skim`: a fresh reviewer, major problems only · `thorough`: a full code review · `none`: no agent reviews, you do | `skim` |
-| `--merge` | `you`: you review and merge on GitHub, or tell the coordinator to · `me`: the coordinator merges once review and CI pass | `you` |
+| `--merge` | `you`: you review and merge on GitHub, or tell the coordinator to · `coordinator`: it merges by itself, once review and CI pass | `you` |
 | `--prs` | `single`: one pull request per topic · `stacked`: small ones, each built on the last, for teams that review actively. A GitHub stack where the repo allows it, else a plain chain. The GitHub stack needs `gh extension install github/gh-stack` | `single` |
 | `--permissions` | `auto`, `manual` or `acceptEdits`: see [Permissions](#permissions) | `auto` |
-| `--workers` | how many leads and workers together may be busy at once. The rest wait. Lower it when you're near your usage limit | no limit |
+| `--busy-at-once` | how many leads and workers together may work at the same time. The rest wait. Lower it when you're near your usage limit | no limit |
 | `--coordinator-model` | the coordinator's model and, after it, the effort: `sonnet`, `'opus xhigh'`. See [Models and effort](#models-and-effort) | Claude Code's own default |
 | `--lead-model` | the same for leads · or `auto`: picked for each topic, Sonnet for clear, mechanical work and Opus for the rest | Claude Code's own default |
 | `--worker-model` | the same for workers, or `auto` | Claude Code's own default |
@@ -31,7 +70,7 @@ project follows. Only who merges always stays with the project.
 | `--animations` | `on` or `off`: whether the report and usage panes move | `on` |
 | `--message-color` | `theme`: your own messages get a background that fits herdr's theme · `blue`, `teal`, `purple`, `amber`, or one of these with `-light` · `off`. See [Your messages in color](#your-messages-in-color) | `off` |
 
-The coordinator only asks about the first three and `--workers`.
+The coordinator only asks about the first three and `--busy-at-once`.
 
 Anything else, tell the coordinator once, and it holds from then on: "write pull requests in English" for all projects, "run
 `make setup` in new worktrees here" for one. It tells you what it wrote down. An instruction for one task, such as "skip
@@ -66,6 +105,8 @@ and this `projects/website.md`:
 
 website is reviewed thoroughly and its coordinator merges. It opens single pull requests, with three leads at most, like
 all others.
+
+Two things have a shorter name in the files: "Busy at once" is `Workers`, and `me` for `Merge` is the coordinator.
 
 ### In a repo of your own
 
@@ -165,8 +206,8 @@ session, leads and workers. Not in the Claude app.
 - `theme` goes by herdr's theme, such as `tokyo-night` or `nord`: a clear tint of its blue, which Claude's own accent
   gets too. Change herdr's theme, and open chats follow within seconds while a report pane is on the screen, within a
   minute while it's only open in a hidden tab, or else when the next session starts. A pane from before the update that
-  brought this doesn't do it: press Ctrl-C in it and run `coh layout`. With a theme that switches between light and dark by itself, it uses the dark one, as the panes do.
-  With herdr's theme `terminal`, it's a plain blue for a dark terminal.
+  brought this doesn't do it: press Ctrl-C in it and run `coh layout`. With a theme that switches between light and dark,
+  or the theme `terminal`, it goes by your terminal, as a pane last heard it from there.
 - `blue`, `teal`, `purple` and `amber` are fixed, for a dark terminal; `blue-light`, `teal-light`, `purple-light` and
   `amber-light` for a light one.
 - `off` leaves Claude Code as you have it.

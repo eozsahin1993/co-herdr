@@ -1,7 +1,9 @@
 //! The loop that keeps a pane drawn, and the terminal it draws in.
 
-use crate::draw::{changes, hit, length, plain, Line};
+use crate::draw::{changes, hit, length, plain, pressed, Line};
+use crate::keys::{Keyboard, Press, Then};
 use crate::mouse::{Mouse, Target, OFF, ON};
+use crate::terminal::{self, Answers, QUIET};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
@@ -38,6 +40,12 @@ pub fn ring() {
         // SAFETY: one byte from a buffer of one. A full pipe refuses it, and rings already.
         unsafe { libc::write(bell, [0u8].as_ptr().cast(), 1) };
     }
+}
+
+/// Have the pane end, as with Ctrl-C.
+pub fn end() {
+    ENDED.store(true, Relaxed);
+    ring();
 }
 
 /// The address that was copied last, and when.
@@ -121,7 +129,7 @@ fn write(text: &str) -> bool {
 }
 
 /// Gives the screen back as it was.
-const LEAVE: &str = "\x1b[0m\x1b[?25h\x1b[?1049l";
+const LEAVE: [&str; 2] = [QUIET, "\x1b[0m\x1b[?25h\x1b[?1049l"];
 
 /// Set up what ends the waiting: the pipe, and the signals that write to it. Returns the end to read.
 fn listen() -> Option<libc::c_int> {
@@ -174,8 +182,8 @@ fn wait(bell: libc::c_int, input: &mut libc::c_int, most: libc::c_int, mut read:
     }
 }
 
-/// The terminal's input while the pane has the mouse. Without this the codes of each click would be
-/// echoed into the pane. Dropped, it's as before.
+/// The terminal's input while the pane is drawn. Without this the codes of each click, and what the
+/// terminal says of its colors, would be echoed into the pane. Dropped, it's as before.
 struct Keys {
     before: libc::termios,
     guard: libc::c_int,
@@ -187,7 +195,7 @@ impl Keys {
         unsafe {
             let mut before: libc::termios = std::mem::zeroed();
             if libc::tcgetattr(libc::STDIN_FILENO, &mut before) != 0 {
-                return None; // no terminal, no clicks
+                return None; // no terminal, no clicks and no answers
             }
             let mut keys = before;
             keys.c_lflag &= !(libc::ICANON | libc::ECHO); // Ctrl-C still ends it
@@ -222,7 +230,7 @@ impl Drop for Keys {
 /// None without a terminal. It has to be called before there are threads: it would keep the pipes open of
 /// a command that one just starts, whose output then never ends.
 pub fn guard() -> Option<libc::c_int> {
-    let off = [OFF, LEAVE].concat();
+    let off = [OFF, &LEAVE.concat()].concat();
     // SAFETY: plain system calls on descriptors made right here. The child only makes ones that are
     // allowed after a fork, and never returns.
     unsafe {
@@ -267,18 +275,23 @@ pub fn guard() -> Option<libc::c_int> {
 /// Draw frame(cols, rows, beat) until the pane closes or Ctrl-C: once a second, or while it's shown
 /// and animated, at each step. While it's hidden nothing moves, and one that `rests` is drawn only
 /// when ring() says so. Each change on the screen costs herdr and the terminal more than it costs this.
-/// With a guard(), what is clicked in it is followed. However it ends, the terminal is given back: if drawing panicked, that's returned.
+/// With a guard(), the terminal is asked for its colors, `recolor` is called when they're news, what is typed goes to
+/// `press`, and if it `clicks`, what is clicked in it is followed. However it ends, the terminal is given back: if drawing
+/// panicked, that's returned.
 pub fn live(
     frame: impl Fn(i64, i64, Option<Beat>) -> Vec<Line>,
     animated: impl Fn() -> bool,
     shown: impl Fn() -> bool,
-    rests: bool,
+    recolor: impl Fn(),
+    press: impl Fn(Press) -> Then,
+    (rests, clicks): (bool, bool),
     guard: Option<libc::c_int>,
 ) -> thread::Result<()> {
     let Some(bell) = listen() else { return Ok(()) };
     let keys = guard.and_then(Keys::take);
-    let end = catch_unwind(AssertUnwindSafe(|| draw(bell, frame, animated, shown, rests, keys.is_some())));
-    write(&[if keys.is_some() { OFF } else { "" }, LEAVE].concat());
+    let end =
+        catch_unwind(AssertUnwindSafe(|| draw(bell, frame, animated, shown, recolor, press, (rests, clicks, keys.is_some()))));
+    write(&[if keys.is_some() { OFF } else { "" }, &LEAVE.concat()].concat());
     drop(keys);
     end
 }
@@ -288,14 +301,20 @@ fn draw(
     frame: impl Fn(i64, i64, Option<Beat>) -> Vec<Line>,
     animated: impl Fn() -> bool,
     shown: impl Fn() -> bool,
-    rests: bool,
-    clicks: bool,
+    recolor: impl Fn(),
+    press: impl Fn(Press) -> Then,
+    (rests, clicks, hears): (bool, bool, bool),
 ) {
-    let (mut mouse, mut input) = (Mouse::default(), if clicks { libc::STDIN_FILENO } else { -1 });
+    let (mut mouse, mut keys) = (Mouse::<Target>::default(), Mouse::twice());
+    let (mut keyboard, mut answers) = (Keyboard::default(), Answers::default());
+    let mut input = if hears { libc::STDIN_FILENO } else { -1 };
     let mut last: Option<((i64, i64), Vec<Line>)> = None;
     let (mut step, mut sent) = (0, None);
-    if write(&format!("\x1b[?1049h\x1b[?25l{}", if clicks { ON } else { "" })) {
+    if write(&format!("\x1b[?1049h\x1b[?25l{}", if clicks && hears { ON } else { "" })) {
         while !ENDED.load(Relaxed) {
+            if hears && terminal::asked() && !write(&terminal::questions(&mut answers)) {
+                break;
+            }
             let Some((cols, rows)) = size() else { break };
             let news = COPIED.lock().unwrap_or_else(PoisonError::into_inner).clone().filter(|(_, at)| at.elapsed() < NOTE);
             // herdr ignores a click on an address if the pane changed meanwhile: so it stands still for the note.
@@ -318,6 +337,7 @@ fn draw(
             }
             if before.is_none() {
                 mouse.forget();
+                keys.forget();
             }
             last = Some(((cols, rows), lines));
             let most = match (shown, animated) {
@@ -326,14 +346,32 @@ fn draw(
                 _ => 1000,
             };
             // A click is on what was drawn last, unless the pane has another size by now.
-            let click = |bytes: &[u8]| {
+            let read = |bytes: &[u8]| {
+                if terminal::hear(&mut answers, bytes) {
+                    recolor();
+                    ring();
+                }
                 let there = last.as_ref().filter(|_| size() == Some((cols, rows)));
-                let at = |col, row| hit(there?.1.get(usize::try_from(row).ok()?)?, col).cloned();
-                mouse.read(bytes, at).into_iter().for_each(Target::go);
+                let line = |row| there?.1.get(usize::try_from(row).ok()?);
+                mouse.read(bytes, |col, row| hit(line(row)?, col).cloned()).into_iter().for_each(Target::go);
+                let clicked = keys.read(bytes, |col, row| pressed(line(row)?, col));
+                for one in keyboard.read(bytes).into_iter().chain(clicked) {
+                    match press(one) {
+                        Then::Nothing => {}
+                        Then::Draw => ring(),
+                        Then::End => end(),
+                    }
+                }
             };
-            if !wait(bell, &mut input, most, click) && most == STEP {
+            if !wait(bell, &mut input, most, read) && most == STEP {
                 step += 1;
             }
+        }
+        // Ended before a slow terminal said it all: the shell would get the rest as typed.
+        while input >= 0 && answers.due() {
+            wait(bell, &mut input, 50, |bytes| {
+                terminal::hear(&mut answers, bytes);
+            });
         }
     }
 }

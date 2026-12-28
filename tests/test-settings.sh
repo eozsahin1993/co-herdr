@@ -114,8 +114,8 @@ remove_takes_out_one_setting() {
 every_setting='Review|skim|thorough|none
 Merge|you|you|me
 PRs|single|stacked|single
-Workers|none|3|none
 Permissions|auto|manual|acceptEdits
+Workers|none|3|none
 Coordinator model||opus|sonnet
 Coordinator effort||xhigh|high
 Lead model||auto|opus
@@ -220,6 +220,7 @@ wrong_values_are_refused_and_by_hand_they_are_marked() {
   local call
   for call in 'Review deep' 'Merge them' 'PRs many' 'Workers 0' 'Workers two' 'Permissions bypassPermissions' 'Animations slow'; do
     exits 1 "$settings" set "${call% *}" "${call##* }"
+    call=${call/#Workers/Busy at once}  # as the user knows it
     has "${call% *} can be "
   done
   exits 1 "$settings" --shared set Review deep
@@ -1064,15 +1065,15 @@ coh_settings_shows_a_project_with_its_own() {
   HERDR_ENV="" coh
   has "Settings of app"$'\n\n'"Setting            Value                                    From"$'\n'
   has "Review             thorough: a full code review             this project"$'\n'"$(printf '%60s' '')(others: skim)"
-  has "Merge              me: the coordinator merges               this project"
-  has "Workers            3: at most 3 at once, leads included     all projects"
+  has "Merge              the coordinator: it merges by itself     this project"
+  has "Busy at once       3: leads and workers together            all projects"
   has "PRs                single: one per task                     default"
   has "Coordinator model  opus, effort xhigh                       all projects"
   has "Lead model         not set: Claude Code's own default       default"
   has "Compact at         not set: your own /autocompact decides   default"
   has $'Rules for all projects\n\n- Pull requests'; has $'\n  '; has $'Rules for this project\n\n- Setup: npm ci'
   lacks "|"; lacks "**"; lacks "# "
-  equals "$(tail -1 <<<"$out")" "To change them, type /coh settings in Claude and say what you want changed."
+  equals "$(tail -1 <<<"$out")" "To change them: coh settings in a terminal, or say in Claude what to change."
 }
 
 coh_settings_shows_a_project_without_its_own() {
@@ -1089,7 +1090,7 @@ coh_settings_outside_a_project_shows_those_for_all() {
   has "Settings of all your projects"; has "Merge              set in each project"; has "thorough: a full code review"; has "- English only"
   passes "$settings" set Merge me  # now it is one, without a repository
   coh
-  has "Settings of desk"; has "me: the coordinator merges"
+  has "Settings of desk"; has "the coordinator: it merges by itself"
 }
 
 show_for_people_writes_nothing_and_still_shows_an_older_files_rules() {
@@ -1130,6 +1131,9 @@ every_value_has_words() {
   while read -r key value; do
     by_hand "${key//_/ }" "$value"
     passes "$settings" show --chat
+    # As the user knows it.
+    case "$key $value" in "Merge me") value="the coordinator" ;; "Workers none") value="no limit" ;; esac
+    [[ $key != Workers ]] || key="Busy at once"
     has "| ${key//_/ } | $value: "; lacks "wrong"
   done < <(printf '%s\n' 'Review none' 'Review skim' 'Review thorough' 'Merge you' 'Merge me' 'PRs single' 'PRs stacked' \
     'Workers none' 'Workers 2' 'Permissions auto' 'Permissions manual' 'Permissions acceptEdits' \

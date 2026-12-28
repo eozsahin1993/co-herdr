@@ -9,11 +9,14 @@ pub struct Settings {
     read: Option<Vec<(String, Stamp)>>,
 }
 
+/// The settings.sh of the clone this program is in.
+pub fn script() -> String {
+    crate::clone().join("skills/coh-settings/settings.sh").to_string_lossy().into_owned()
+}
+
 impl Settings {
-    /// With the settings.sh of the clone this program is in.
     pub fn new(project: &str) -> Self {
-        let script = crate::clone().join("skills/coh-settings/settings.sh").to_string_lossy().into_owned();
-        Settings { project: project.to_owned(), script, read: None }
+        Settings { project: project.to_owned(), script: script(), read: None }
     }
 
     pub fn run(&self, args: &[&str]) -> Option<String> {

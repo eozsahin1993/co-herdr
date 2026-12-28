@@ -97,8 +97,12 @@ Click it. Later, with some tasks open, it looks like this:
 
 ![The herdr window, with four numbered parts: the list of sessions at the left, the chat with the coordinator in the middle, and the report above the usage at the right.](docs/pictures/window.png)
 
-1. **Your sessions.** Click one to go there. The dots are herdr's own: red waits for you, yellow is working, teal has
-   finished and you haven't looked yet, a green ring is idle. The report has other colors, with the word beside them.
+1. **Your sessions.** Click one to go there. Colors mean the same everywhere, in your herdr theme's own shades:
+   - **yellow**: agents are busy
+   - **red**: stuck, needs an answer
+   - **teal**: finished, take a look
+   - **green**: idle
+
    `general` is a second Claude, for questions that aren't tasks.
 2. **The coordinator.** You type here.
 3. **The report:** every task, and how far it is.
@@ -145,7 +149,7 @@ For a question or some research, use `general`.
 
 ### Read the report
 
-<img src="docs/pictures/report.png" width="600" alt="The report. A red topic needs you, and shows its question. A yellow one waits for your review and has the number of its pull request. A blue one is working. The merged pull requests are below.">
+<img src="docs/pictures/report.png" width="600" alt="The report. A red topic needs you, and shows its question. A teal one waits for your review and has the number of its pull request. A yellow one is working. The merged pull requests are below.">
 
 The five dots are the stages of a task, from left to right: **work → pull request → CI → review → merged**. If your
 project has no CI, the third dot stays empty.
@@ -155,11 +159,15 @@ project has no CI, the third dot stays empty.
 | **needs you** | the lead asks something, shown below it | click the row, and answer |
 | **your review** | the pull request is ready | look at it, then say "merge it" |
 | **working** | the lead is busy | nothing |
+| **reviewing** | another Claude looks at the change | nothing |
+| **CI running**, **fixing CI** | the lead waits for CI, or works on what it found | nothing |
+| **CI failed** | and nobody works on it yet. The coordinator sends the lead back to it | nothing |
 | **done** or **idle** | the lead stopped. The coordinator looks at what it did, and tells you if it needs you | nothing |
 
 - Click a task to go to its lead. Click an underlined `#41` to open that pull request.
 - `+2` on a row means that the lead started two helpers for parts of its task, called workers.
-- A `?` in place of the third dot means that your GitHub login can't read the CI results.
+- A `?` in place of the third dot means that your GitHub login can't read the CI results, and a `⊘` that CI was cancelled
+  before it began.
 
 [More about the report and the usage](docs/dashboard.md)
 
@@ -198,8 +206,8 @@ Control](https://code.claude.com/docs/en/remote-control). It doesn't work with a
 ### Change a setting
 
 Tell the coordinator: "review more thoroughly", "at most two leads at once". That counts for all your projects, unless
-you add "in this project". Only who merges is always for one project. Or type `/coh settings` in its chat to see
-them all. [What you can set](docs/settings.md)
+you add "in this project". Only who merges is always for one project. Or type `/coh settings` in its chat: a table
+opens to flip them in. [What you can set](docs/settings.md)
 
 ### Update
 
@@ -216,7 +224,7 @@ You mostly just talk to the coordinator. There is one name to remember: `/coh` i
 | start a project's coordinator, or bring it back | `/coh` | `coh init ~/code/website`, `coh resume` |
 | see the report, or the usage | `/coh report`, `/coh usage`: a list, also for your phone | `coh report`, `coh usage`: live in that terminal, until Ctrl-C |
 | open the report and the usage beside the coordinator again | `/coh report`, `/coh usage` | `coh layout` |
-| see the settings, and change them | `/coh settings`, then say what you want changed | `coh settings`: only shows them |
+| see the settings, and change them | `/coh settings`, then say what you want changed | `coh settings`: a table to flip them in |
 | start a lead for a task | `/coh kickoff <topic>` | |
 | clean up finished tasks | `/coh cleanup` | |
 | have the coordinator do something itself, without a lead | `/coh yourself <task>` | |
