@@ -107,6 +107,7 @@ awk_lib='
   }
   function value(line) { line = substr(line, index(line, ":") + 1); sub(/^ +/, "", line); return line }
   function blank(line) { return line ~ /^[ \t]*$/ }
+  function indented(line) { return line ~ /^[ \t]+[^ \t]/ }  # indented: it belongs to the line above
   /^#+ / { next_up = ($0 ~ /^## Next up *$/) }
 '
 
@@ -245,21 +246,16 @@ start_file() {
   put "$work/start" "$1"
 }
 
-# insert <file> <block> [list] [once]: puts the lines of that block after the last line of the settings
-# and rules, or of the list "Next up". With `once`, not if they're there already, one after the other.
+# insert <file> <block> [list]: puts the lines of that block after the last line of the settings
+# and rules, or of the list "Next up".
 insert() {
   start_file "$1"
-  BLOCK=$2 LIST=$([[ " $* " != *" list "* ]] || echo 1) ONCE=$([[ " $* " != *" once "* ]] || echo 1) rewrite "$1" '
+  BLOCK=$2 LIST=${3:-} rewrite "$1" '
     BEGIN { while ((getline text < ENVIRON["BLOCK"]) > 0) block[++m] = text }
-    { line[NR] = $0; listed[NR] = next_up }
+    { line[NR] = $0 }
     /^#+ / { if (start && !end) end = NR; if (next_up && !start) start = NR }
-    function there(i,   j) {
-      for (j = 1; j <= m; j++) if (i + j - 1 > NR || line[i + j - 1] != block[j] || listed[i + j - 1] != (ENVIRON["LIST"] != "")) return 0
-      return 1
-    }
     END {
       n = NR
-      if (ENVIRON["ONCE"] != "") for (i = 1; i <= NR; i++) if (there(i)) { m = 0; break }
       if (m && ENVIRON["LIST"] != "" && !start) { if (n && !blank(line[n])) line[++n] = ""; line[++n] = "## Next up"; start = n }
       at = ENVIRON["LIST"] != "" ? (end ? end - 1 : n) : (start ? start - 1 : n)
       if (start) while (at > 0 && blank(line[at])) at--
@@ -271,22 +267,103 @@ insert() {
     }'
 }
 
-# set_line <file> <Key> <value>
+# merge_in <file> <block> [list]: puts in what of that block isn't there yet, each part after the one
+# it follows in the block, or else at the end, as `insert` does. So it can be done again when the block has
+# changed meanwhile. What is in the block twice is there twice afterwards. A part is a point of a
+# list with all below it, a heading, or a paragraph.
+merge_in() {
+  start_file "$1"
+  BLOCK=$2 LIST=${3:-} rewrite "$1" '
+    function point(text) { return text ~ /^([-*+]|[0-9]+[.)])[ \t]/ }
+    function heading(text) { return text ~ /^#+ / }
+    # parts(p, line, listed, n): sorts these lines into part[p, 1] and on, with the blank lines before
+    # each in gap and whether it is on "Next up" in on. How many there are is returned, and $last has the blank lines at the end.
+    function parts(p, line, listed, n,   i, c, blanks, code) {
+      c = 0; blanks = 0; code = 0
+      for (i = 1; i <= n; i++) {
+        if (code && listed[i] != on[p, c]) code = 0
+        if (!code && blank(line[i])) { blanks++; continue }
+        if (code || (c && !blanks && listed[i] == on[p, c] && !heading(line[i]) && !point(line[i]) && !heading(part[p, c])))
+          part[p, c] = part[p, c] "\n" line[i]
+        else { part[p, ++c] = line[i]; gap[p, c] = blanks; on[p, c] = listed[i]; blanks = 0 }
+        if (line[i] ~ /^[ \t]*(```|~~~)/) code = !code
+      }
+      last = blanks
+      return c
+    }
+    function out(text, blanks, is_new) {
+      if (printed && (is_new || was_new) && blanks < 1 && !(point(text) && point(before))) blanks = 1
+      while (blanks-- > 0) print ""
+      print text
+      printed = 1; was_new = is_new; before = text
+    }
+    { line[NR] = $0; listed[NR] = next_up }
+    END {
+      list = (ENVIRON["LIST"] != "")
+      while ((getline text < ENVIRON["BLOCK"]) > 0) { new[++m] = text; new_on[m] = list }
+      nb = parts("b", new, new_on, m)
+      n = parts("n", line, listed, NR)
+      for (b = 1; b <= nb; b++) {
+        found = 0
+        for (i = at + 1; i <= n && !found; i++) if (!used[i] && on["n", i] == list && part["n", i] == part["b", b]) found = i
+        for (i = 1; i <= at && !found; i++) if (!used[i] && on["n", i] == list && part["n", i] == part["b", b]) found = i
+        if (found) {
+          if (!at) for (i = 1; i < b; i++) first[found, i] = 1  # what comes before the first that is there
+          used[found] = 1; at = found
+        } else { missing++; if (at) after[at, b] = 1 }
+      }
+      if (!missing) { for (i = 1; i <= NR; i++) print line[i]; exit }
+      if (!at) {
+        # None of it is there: at the end of the rules, or of the list.
+        for (i = 1; i <= n && !on["n", i]; i++) {}
+        if (list && i > n) { part["n", ++n] = "## Next up"; gap["n", n] = (n > 1); on["n", n] = 1; last = 0 }
+        if (list) while (i < n && on["n", i + 1]) i++
+        else i--
+        at = i
+        for (b = 1; b <= nb; b++) after[at, b] = 1
+        if (at == n) last = 0
+      }
+      for (i = 0; i <= n; i++) {
+        moved = 0
+        for (b = 1; b <= nb; b++) if ((i, b) in first) { out(part["b", b], moved ? gap["b", b] : gap["n", i], 1); moved = 1 }
+        if (i) out(part["n", i], moved ? 0 : gap["n", i], 0)
+        for (b = 1; b <= nb; b++) if ((i, b) in after) out(part["b", b], gap["b", b], 1)
+      }
+      while (last-- > 0) print ""
+    }'
+}
+
+# has_more <file> <Key>: whether it says more about that setting than its value: see more_in.
+has_more() { more_in "$1" | KEY=$2 awk 'index($0, "- " ENVIRON["KEY"] ":") == 1 { found = 1 } END { exit !found }'; }
+
+# set_line <file> <Key> <value>: in place of the first line for it. What is indented below that stays, and so
+# does a second line for it with something below: that would belong to another one otherwise.
 set_line() {
   if [[ -e $1 ]] && KEY=$2 awk "$awk_lib"' !next_up && index($0, "- " ENVIRON["KEY"] ":") == 1 { found = 1 } END { exit !found }' "$1"; then
     KEY=$2 LINE="- $2: $3" rewrite "$1" '
-      !next_up && index($0, "- " ENVIRON["KEY"] ":") == 1 { if (!done) print ENVIRON["LINE"]; done = 1; next }
-      { print }'
+      { line[NR] = $0; is_it[NR] = (!next_up && index($0, "- " ENVIRON["KEY"] ":") == 1) }
+      END {
+        for (i = 1; i <= NR; i++) {
+          if (!is_it[i]) print line[i]
+          else if (!done++) print ENVIRON["LINE"]
+          else if (i < NR && indented(line[i + 1])) print line[i]
+        }
+      }'
   else
     printf '%s\n' "- $2: $3" >"$work/line"
     insert "$1" "$work/line"
   fi
 }
 
-# drop_line <file> <Key>
+# drop_line <file> <Key>: takes out its lines, with what is indented below them. $work/dropped has them all.
 drop_line() {
+  : >"$work/dropped"
   [[ -e $1 ]] || return 0
-  KEY=$2 rewrite "$1" ' next_up || index($0, "- " ENVIRON["KEY"] ":") != 1'
+  KEY=$2 DROPPED="$work/dropped" rewrite "$1" '
+    BEGIN { printf "" > ENVIRON["DROPPED"] }
+    !next_up && index($0, "- " ENVIRON["KEY"] ":") == 1 { gone = 1; print > ENVIRON["DROPPED"]; next }
+    gone && indented($0) { print > ENVIRON["DROPPED"]; next }
+    { gone = 0; print }'
 }
 
 # split_own: sorts $work/old, a copy of this project's file, into $work/own (its settings),
@@ -388,8 +465,8 @@ tidy() {
     to=$(target_of "$own") || exit 1
     [[ -w $to && -w $(dirname "$to") ]] || die "can't write $to, so it stays as it is"
     back_up
-    if [[ -s $work/rules ]]; then insert "$notes" "$work/rules" once; fi
-    if [[ -s $work/list ]]; then insert "$notes" "$work/list" list once; fi
+    if [[ -s $work/rules ]]; then merge_in "$notes" "$work/rules"; fi
+    if [[ -s $work/list ]]; then merge_in "$notes" "$work/list" list; fi
     all_kept || die "something of $own would be lost, so it stays as it is. Please report this"
     if put "$work/own" "$own" "$work/old"; then break; fi
     (( ++tries < 20 )) || die "$own keeps changing, so it wasn't tidied up"
@@ -409,8 +486,8 @@ tidy_to_read() {
   if "${BASH_SOURCE[0]}" --project "$project" tidy >/dev/null; then return; fi
   echo "settings.sh: $own couldn't be tidied up. All of it still counts" >&2
   if [[ -s $notes ]]; then cat "$notes" >"$view"; else printf '# %s\n\n' "$project" >"$view"; fi
-  if [[ -s $work/rules ]]; then insert "$view" "$work/rules" once; fi
-  if [[ -s $work/list ]]; then insert "$view" "$work/list" list once; fi
+  if [[ -s $work/rules ]]; then merge_in "$view" "$work/rules"; fi
+  if [[ -s $work/list ]]; then merge_in "$view" "$work/list" list; fi
   notes=$view
 }
 
@@ -499,9 +576,9 @@ case ${1:-} in
         [[ -z $differs || $differs == "$new" ]] || echo "but $project has its own, which counts there: - $2: $differs. To follow the shared one: settings.sh remove '$2'"
       else
         take_lock
-        if [[ $2 != Merge && $(value_in "$shared" "$2") == "$new" ]]; then
+        if [[ $2 != Merge && $(value_in "$shared" "$2") == "$new" ]] && ! has_more "$own" "$2"; then
           drop_line "$own" "$2"
-          echo "set: - $2: $new, as for all projects, so $project needs no line of its own"
+          echo "set: - $2: $new, as for all projects. So $project has no line of its own, and follows the shared one from now on"
         else
           set_line "$own" "$2" "$new"
           echo "set for $project: - $2: $new"
@@ -541,7 +618,8 @@ case ${1:-} in
     take_lock
     drop_line "$to" "$2"
     if is_setting "$2"; then in_force "$2"; echo "removed: $2. In force in $project now: ${value:-not set} ($from)"
-    else echo "removed: $2"; fi ;;
+    else echo "removed: $2"; fi
+    if [[ $(wc -l <"$work/dropped") -gt 1 ]]; then echo "with all of this:"; cat "$work/dropped"; fi ;;
   next)
     if [[ $# -eq 1 ]]; then tidy_to_read; else tidy; fi
     items=$(next_items)
@@ -558,7 +636,10 @@ case ${1:-} in
         gone=$(awk -v n="$3" 'index($0, n ". ") == 1' <<<"$items")
         [[ -n $gone ]] || die "no item $3 next up"
         take_lock
-        ITEM=$3 rewrite "$notes" ' next_up && /^- / && ++n == ENVIRON["ITEM"] + 0 { next } { print }'
+        ITEM=$3 rewrite "$notes" '
+          next_up && /^- / && ++n == ENVIRON["ITEM"] + 0 { gone = 1; next }
+          gone && indented($0) { next }  # it belongs to that one
+          { gone = 0; print }'
         echo "removed: $gone" ;;
       *) usage ;;
     esac ;;

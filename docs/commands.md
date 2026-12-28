@@ -26,7 +26,8 @@ coh api ~/code/api --review thorough --merge me
 coh --no-repo desk ~/Desk               # one without a repository: research, ideas, odd jobs
 ```
 
-The flags set the [settings](settings.md) of that project alone, so that the coordinator doesn't ask.
+The flags set the [settings](settings.md) of that project alone, so that the coordinator doesn't ask. A value that is
+the same as for all your projects isn't kept there: the project then follows the shared one.
 
 In herdr, `init` gives the coordinator and the general session a worktree each, labelled `coordinator` and `general`,
 under the project. In a folder without a repository, both run in the folder itself, labelled `website-coord` and

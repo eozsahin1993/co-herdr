@@ -476,6 +476,106 @@ a_file_that_is_read_only_can_still_be_read() {
   has "- another rule"; has "1. Merge: should"; has "| Merge | me |"
 }
 
+# An exception must never end up below another setting.
+what_is_below_a_setting_never_moves_to_another() {
+  mkdir -p "$(data)/projects"
+  local before='- Merge: me
+- Review: thorough
+  - except docs
+- PRs: stacked'
+  passes "$settings" --shared set Review thorough
+  passes "$settings" --shared set PRs stacked
+  printf '%s\n' "$before" >"$(file)"
+  passes "$settings" set Review thorough
+  equals "$(cat "$(file)")" "$before"
+  passes "$settings" set PRs stacked  # nothing below it
+  equals "$(cat "$(file)")" "${before%$'\n'*}"
+  passes "$settings" remove Review
+  has "  - except docs"
+  equals "$(cat "$(file)")" "- Merge: me"
+  # A second line for it, with one of its own.
+  printf -- '- Merge: me\n- Merge: you\n  for billing\n- PRs: single\n' >"$(file)"
+  passes "$settings" set Merge you
+  equals "$(cat "$(file)")" "- Merge: you
+- Merge: you
+  for billing
+- PRs: single"
+  passes "$settings" next add one
+  passes "$settings" next add two
+  printf '  more of two\n' >>"$(notes)"
+  passes "$settings" next remove 2
+  equals "$(tail -n 1 "$(notes)")" "- one"
+}
+
+# writes_meanwhile <sed program>...: the next times that a move looks whether the project's file is
+# still what it read, someone has just changed it so, with one program each time.
+writes_meanwhile() {
+  mkdir -p "$T/race"; rm -f "$T/race"/[0-9]*
+  local n=0 program
+  for program in "$@"; do n=$((n + 1)); printf '%s\n' "$program" >"$T/race/$n"; done
+  cat >"$T/race/cmp" <<EOF
+#!/usr/bin/env bash
+if [[ \${!#} == "$(file)" ]]; then
+  for program in "$T/race"/[0-9]*; do
+    [[ -e \$program ]] || break
+    sed -f "\$program" "$(file)" >"$T/race/new"; cat "$T/race/new" >"$(file)"; rm "\$program"
+    break
+  done
+fi
+exec $(command -v cmp) "\$@"
+EOF
+  chmod +x "$T/race/cmp"
+}
+
+a_file_that_changes_during_the_move_gives_no_doubles() {
+  mkdir -p "$(data)/projects"
+  printf '%s\n' '# app' '' '- Merge: me' '- rule one' '  its second line' '- the same' '- the same' '' '## Mine' '' 'Some words.' '' \
+    '## Next up' '' '- idea one' '  more of it' '- idea twice' '- idea twice' '- idea last' >"$(file)"
+  # shellcheck disable=SC1003,SC2016  # a line break in a sed program
+  writes_meanwhile '$a\
+- idea new last' '/^- idea one/i\
+- idea new first' '/^- rule one/i\
+- rule new' '/^Some words/a\
+\
+- a rule below mine' '/^- idea last/i\
+- idea twice\
+- idea new\
+  more of it'
+  PATH="$T/race:$PATH" passes "$settings" tidy
+  [[ ! -e $T/race/5 ]] || fail "not every change was made"
+  equals "$(tail -n +5 "$(notes)")" '- rule new
+- rule one
+  its second line
+- the same
+- the same
+
+## Mine
+
+Some words.
+
+- a rule below mine
+
+## Next up
+
+- idea new first
+- idea one
+  more of it
+- idea twice
+- idea twice
+- idea twice
+- idea new
+  more of it
+- idea last
+- idea new last'
+  equals "$(lines)" "- Merge: me"
+  # One that was cut short, and changed before the next time.
+  cp "$(notes)" "$T/notes"
+  printf '%s\n' '- Merge: me' '- rule new' '- rule one' '  its second line' '' '## Next up' '' '- idea last' '- idea later' >"$(file)"
+  passes "$settings" tidy
+  equals "$(cat "$(notes)")" "$(sed 's/^- idea last$/&\
+- idea later/' "$T/notes")"
+}
+
 one_that_cant_be_written_stays_and_still_counts() {
   [[ $(id -u) != 0 ]] || return 0
   old_file; cp "$(file)" "$T/old"
@@ -597,6 +697,8 @@ check a_link_to_a_file_that_isnt_there_yet_makes_it
 check show_leaves_out_nothing_about_a_setting
 check a_rule_that_starts_like_a_setting_is_shown
 check a_file_that_is_read_only_can_still_be_read
+check what_is_below_a_setting_never_moves_to_another
+check a_file_that_changes_during_the_move_gives_no_doubles
 check one_that_cant_be_written_stays_and_still_counts
 check a_worktree_shares_its_repos_settings
 check project_flag_picks_another_project

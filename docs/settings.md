@@ -12,6 +12,9 @@ You set things once, for all your projects. A project only has a setting of its 
 `/coh settings` in Claude shows what counts in a project, and marks where it differs from the others. You can also
 start a coordinator with a flag, which sets it for that project alone.
 
+What a project says the same as all others isn't kept there, so it isn't pinned: change it for all projects, and that
+project follows. Only who merges always stays with the project.
+
 | Flag | Values | Default |
 |---|---|---|
 | `--review` | `skim`: a fresh reviewer, major problems only · `thorough`: a full code review · `none`: no agent reviews, you do | `skim` |

@@ -49,7 +49,8 @@ repo says what another one needs.
 - **For all projects, or for this one:** all, with `--shared`, unless the user says "in
   this project" or "here". If the project has its own value, the script says that this one still
   counts here: then also take that out with `remove`, as the user wants the new one here too.
-  `Merge` is always for this project alone, and the script refuses it with `--shared`.
+  A value that is the same as the shared one gets no line of its own: the project then follows the
+  shared one, also when that changes. `Merge` is always for this project alone, and the script refuses it with `--shared`.
 - **"Show my settings", or `/coh settings` with nothing else:** show them,
   then ask with the AskUserQuestion tool. Ask one question per setting, with
   the current value first and marked "(current)". Change only what they
