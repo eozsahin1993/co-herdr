@@ -443,7 +443,8 @@ impl State {
                 Press::Back => drop(text.pop()),
                 Press::Enter => {
                     let text = self.typing.take().unwrap_or_default();
-                    let text = text.trim_end();
+                    // Claude Code's models are saved without its name, also if it's typed.
+                    let text = text.trim_end().trim_end_matches(" (claude)");
                     if !text.is_empty() {
                         self.goes_on = false;
                         // It may be one of them, as it's shown: "no limit".
@@ -1328,6 +1329,8 @@ rules
         // The effort alone, and what is no pair: settings.sh says what's wrong with that.
         typed(&mut state, "fable high");
         assert_eq!((of(&state, "Lead model").0, of(&state, "Lead effort").0), (None, Some("high")));
+        typed(&mut state, "opus max (claude)");
+        assert_eq!(state.jobs.back().unwrap().args(), ["pick", "Lead model", "opus max", "", ""]);
         typed(&mut state, "sonnet for now");
         assert_eq!(state.jobs.back().unwrap().args(), ["pick", "Lead model", "sonnet for now", ""]);
     }
