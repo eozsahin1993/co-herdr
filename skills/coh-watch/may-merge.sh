@@ -33,7 +33,7 @@ read -r number head draft <<<"$pull"
 [[ $draft != true ]] || no "pull request #$number is a draft"
 [[ $head == "$checked" ]] || no "pull request #$number is at ${head:0:7}, not at ${checked:0:7}, which you checked: check what's new"
 
-# The latest run of each workflow on that commit, as watch-ci.sh returns for the first.
+# The latest run of each workflow on that commit, as watch-ci.sh waits for them.
 runs=$(gh run list --commit "$head" --limit 100 --json workflowName,event,status,conclusion,databaseId \
   --jq 'group_by([.workflowName, .event])[] | max_by(.databaseId) | "\(if .status == "completed" then .conclusion else .status end) \(.workflowName)"') \
   || die "can't read the CI runs"

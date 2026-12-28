@@ -69,8 +69,11 @@ whether the user wrote to the lead since its report: read that yourself.
 <skill dir>/watch-ci.sh <branch> [<branch>...]
 ```
 
-It prints `<branch> <sha> <conclusion> <run id>` once the run of the branch's
-head commit has completed, or `no CI run` with exit status 1 when none has shown up
+It prints `<branch> <sha> <conclusion> <run id>` once every run of the branch's
+head commit has completed. The conclusion is `success` only if none went wrong. Else
+the line is about one that did, with its workflow's name at the end: `cancelled` can also
+mean that no runner ever came, so start that one again with `gh run rerun <run id>`. It
+prints `no CI run` with exit status 1 if none has shown up
 after a few looks: the repo may have no CI for that change, or the pull request a
 conflict. For the failing jobs and their logs, which are long, so search the file:
 
