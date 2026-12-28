@@ -47,7 +47,7 @@ for it. Only `coh` is yours to type, and the others aren't in your `/` menu. You
 | [**coh-review**](../skills/coh-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief |
 | [**coh-cleanup**](../skills/coh-cleanup/SKILL.md) | remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
 | [**coh-settings**](../skills/coh-settings/SKILL.md) | see and change the settings, for all projects or one | `settings.sh` |
-| [**coh**](../skills/coh/SKILL.md) | what `/coh` does | `start.sh` |
+| [**coh**](../skills/coh/SKILL.md) | what `/coh` does | `start.sh`, `cleanup.sh` |
 
 ### Starting a lead
 
@@ -102,19 +102,35 @@ that before it merges or hands over.
 
 ```bash
 sweep.sh                       # every topic's worktree in this repo, with a verdict
-sweep.sh --remove w4D w4E      # remove those still "done": worktree, agents, branches
+sweep.sh --remove fix-login    # remove those still "done": worktree, agents, branches
+sweep.sh --check fix-login     # one topic, and what would be lost if it were dropped
 sweep-loop.sh                  # remove what's "done" every hour, until the session ends
 ```
 
 | Verdict | Meaning |
 |---|---|
 | `done` | everything is in the default branch, or in its merged pull request |
-| `keep` | an open pull request, a working or blocked agent, a background job, uncommitted files, a hold, or a branch with nothing committed yet |
+| `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, or a branch with nothing committed yet |
 | `ask` | commits in no merged pull request, so only you can say they're abandoned |
 
 The coordinator sweeps at each start and after every merge. In between, `sweep-loop.sh` does it every hour. It's a plain
 script, so it costs no tokens. It leaves alone any worktree with a tab whose agent is working or blocked. A worktree stays
 only while something in it is open, including anything that waits on you.
+
+`/coh cleanup` runs `cleanup.sh`, which finds out where you typed it. A lead that runs it is working itself, so it only checks,
+and leaves the rest to a small process of its own. Once the lead's turn is over, that has `sweep.sh` check everything again,
+the lead included, and remove the topic. If you write to the lead before that, nothing is removed, and herdr shows a
+notification that says so.
+
+Dropping a topic that isn't finished also needs a code for what you were shown. It covers the commits, here and on GitHub,
+the contents of the uncommitted files, a hold and an open pull request, so if any of those changed since, nothing is dropped.
+Of the files that git ignores, it covers the contents of single ones, such as a `.env`, but only the names of folders, such as
+`node_modules/`. Of a git submodule it covers only whether it has changes, not what they are.
+
+A finished topic goes without asking, with its ignored files. Single ones that the main checkout doesn't have, or has with
+other contents, are named when it's removed. Folders never are, as those are builds and packages.
+
+The branch on GitHub is deleted only if nobody pushed to it since it was checked. Otherwise it stays, and the message says so.
 
 ## The coordinator makes no changes
 
@@ -141,7 +157,7 @@ a variable or from `ls | xargs rm`.
 
 **To have the coordinator do something itself,** type `/coh yourself <task>` in its chat, also from your phone. For an hour,
 nothing is refused there. It's meant for you alone: Claude can't start `/coh`, and the hook refuses a command that runs the
-hook itself, and a `herdr` command with that text in it. That's a reminder too. It misses the text when it comes from a file or
+hook itself, and a `herdr` command that sends a text beginning with it. That's a reminder too. It misses the text when it comes from a file or
 a variable the hook doesn't know, or is sent by a script, by another program or by another session.
 
 A coordinator that already runs gets the hook at its next start: close its Claude, and run `coh resume` in a terminal.

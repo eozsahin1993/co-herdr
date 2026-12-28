@@ -150,6 +150,9 @@ which then sweeps hourly, and `sweep.sh` yourself then and after each merge.
 A lead sets `coordHold` on its branch while the user talks with it, which keeps the
 worktree. If one is left on after that talk has ended, `--unset` it.
 
+`/coh cleanup` from the user, with or without a topic, means: do that now, as the coh-cleanup skill
+says, and tell them what you left and why.
+
 Ask the user before removing a worktree with commits that are in no merged pull
 request and not in the default branch, such as one whose pull request was
 closed without merging. Never touch the main checkout, your own worktree,

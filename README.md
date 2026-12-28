@@ -165,7 +165,8 @@ project has no CI, the third dot stays empty.
 
 ### Review, and merge
 
-- **Merge:** tell the coordinator "merge #42", or merge it on GitHub. Either way, the lead is cleaned up afterwards.
+- **Merge:** tell the coordinator "merge #42", or merge it on GitHub. Either way, the lead is cleaned up afterwards, within the hour. To
+  do it at once, type `/coh cleanup` in the lead.
 - **Ask for a change:** tell the coordinator what should be different. The lead changes it, and it comes back to you.
 - **Stop being asked:** say "from now on, merge by yourself". It then merges what passed the review and CI.
 
@@ -208,17 +209,17 @@ coh update
 
 ## The commands
 
-You mostly just talk to the coordinator. What starts with a slash you type in Claude, the rest in a terminal in herdr.
+You mostly just talk to the coordinator. There is one name to remember: `/coh` in Claude, and `coh` in a terminal in herdr.
 
-| Command | What it does |
-|---|---|
-| `coh init ~/code/website` | start a coordinator for a project |
-| `coh resume` | bring coordinators back after a reboot |
-| `coh report`, `coh usage` | show the report or the usage right there |
-| `coh update` | get the latest release |
-| `/coh settings` | see and change the settings |
-| `/coh report`, `/coh usage` | the same as a list, for your phone |
-| `/coh yourself <task>` | have the coordinator do something itself, without a lead |
+| | In Claude | In a terminal |
+|---|---|---|
+| start a project's coordinator, or bring it back | `/coh` | `coh init ~/code/website`, `coh resume` |
+| see the report, or the usage | `/coh report`, `/coh usage`: a list, also for your phone | `coh report`, `coh usage`: live |
+| see and change the settings | `/coh settings` | |
+| start a lead for a task | `/coh kickoff <topic>` | |
+| clean up finished tasks | `/coh cleanup` | |
+| have the coordinator do something itself, without a lead | `/coh yourself <task>` | |
+| get the latest release | | `coh update` |
 
 [All commands](docs/commands.md)
 

@@ -100,9 +100,11 @@ if is_tile "${1:-}"; then
 fi
 # This opened a pane once: it must not start a coordinator of that name.
 [[ ${1:-} != terminal ]] || die "there is no terminal pane any more, and nothing was started. For a shell beside the coordinator, split a pane with herdr's own keys"
-# These two are for Claude, too.
+# These are for Claude alone.
 [[ ${1:-} != settings ]] || die "to see and change the project's settings, type /coh settings in Claude"
 [[ ${1:-} != kickoff ]] || die "to start a lead for a topic, type /coh kickoff <topic> in Claude, in the coordinator's session"
+[[ ${1:-} != cleanup ]] || die "to clean up a topic, type /coh cleanup in Claude, in its lead's session, or in the coordinator's for every finished one"
+[[ ${1:-} != yourself ]] || die "to have the coordinator do something itself, type /coh yourself <task> in its session, in Claude"
 # `coh layout`, from a coordinator's workspace, opens again what is missing
 # of the panes beside it, or only the one named. Run in the folder of another coordinator, as after a
 # cd there, it's about that one: its own panes being there would say nothing about those.

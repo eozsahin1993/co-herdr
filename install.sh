@@ -8,9 +8,9 @@
 # and installs herdr's own skill, if it's missing, from `herdr --skill`, and gets the panes' program
 # for this machine (dashboard/fetch.sh).
 # The project was called herdr-coord until December 2026. Over an install from then, it moves
-# ~/.claude/herdr-coord to ~/.claude/co-herdr, settings and state included, and keeps the old names
-# working, also for sessions that still run: that folder, `coordinator`, /coord, /coord-settings and
-# the skills without coh- in front, which are links here to the ones with it.
+# ~/.claude/herdr-coord to ~/.claude/co-herdr, settings and state included, and keeps that folder and
+# the command `coordinator` working, also for sessions that still run. The links of skills that are gone
+# here, such as those from before their names began with coh-, are taken away.
 # A file already there that isn't this link is kept as <name>.before-co-herdr
 # (with the time added if that name is taken too).
 #
@@ -56,7 +56,8 @@ if $first && ! $main && is_clone "$here" && [[ $(branch_of "$here") == main ]]; 
 
 link() {
   local from=$1 to=$2
-  if [[ -L $to && $(readlink "$to") == "$from" ]]; then echo "ok       $to"; return; fi
+  # -ef: the same place by another path, as when the clone is reached through a link.
+  if [[ -L $to && ( $(readlink "$to") == "$from" || $to -ef $from ) ]]; then echo "ok       $to"; return; fi
   # This clone's folder was renamed or moved: the link is ours, and leads nowhere now.
   if [[ -L $to && ! -e $to && $(readlink "$to") == *"${from#"$here"}" ]]; then
     if $dry; then echo "would link $to -> $from, instead of $(readlink "$to"), which is gone"; return; fi
@@ -92,19 +93,25 @@ elif [[ -d $old_data && ! $old_data -ef $data ]]; then
   echo "note     both $old_data and $data exist, and only the second is used: move over by hand what you miss from settings.md and projects/"
 fi
 
+# Where the clone was at the last install, by the role's link: it may have been moved since.
+was=$(readlink "$data/coordinator.md" || readlink "$old_data/coordinator.md" || true)
+was=${was%/roles/coordinator.md}
 link "$here/bin/coh" "$HOME/.local/bin/coh"
 if $upgrade; then link "$here/bin/coordinator" "$HOME/.local/bin/coordinator"; fi
 link "$here/roles/coordinator.md" "$data/coordinator.md"
 link "$here/dashboard" "$data/dashboard"
-# A skill renamed or removed here leaves its old link behind: take away those into this repo.
+# A skill renamed or removed here leaves its old link behind: take away those into this repo. Any other
+# link or folder of such a name is the user's.
 for old in "$HOME"/.claude/skills/*; do
-  [[ -L $old && ! -e $old && $(readlink "$old") == "$here"/skills/* ]] || continue
+  [[ -L $old && ! -e $old ]] || continue
+  to=$(readlink "$old")
+  [[ $to == "$here"/skills/* || ( -n $was && $to == "$was"/skills/* && ! -e $here/skills/$(basename "$to") ) ]] || continue
   if $dry; then echo "would remove $old, as its skill is gone"
   else rm "$old"; echo "removed  $old, as its skill is gone"; fi
+  for kept in "$old".before-*; do [[ ! -e $kept ]] || echo "note     $kept is yours, moved out of the way by an earlier install: you can give it its name back"; done
 done
 for skill in "$here"/skills/*/; do
   skill=${skill%/}
-  case $(basename "$skill") in coord|coord-settings|kickoff|watch|review|cleanup) $upgrade || continue ;; esac  # old names
   link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
 done
 for theme in "$here"/themes/*.json; do link "$theme" "$HOME/.claude/themes/$(basename "$theme")"; done

@@ -68,7 +68,7 @@ commits_and_pushes_are_refused() {
   local home=/home/me
   refused 'git commit -m x' 'git -C /work/other commit -am x' $'cd ~/notes && git add -A && git commit -qF - <<E\ntext\nE' \
     'git -c user.name=x commit' 'GIT_EDITOR=true git commit --amend' 'git push' 'git push -u origin feat/x 2>&1 | tail -1' 'git push origin main' \
-    'cd /tmp/clone && git push' 'git push --tags origin main' 'git push origin v1.0.0 main' 'git cherry-pick abc' 'git revert abc' 'git apply /tmp/a.diff' 'git am /tmp/a' 'git rm a' 'git mv a b' \
+    'cd /tmp/clone && git push' 'git push --tags origin main' 'git push origin v1.0.0 main' 'git push origin tag v1.0.0 main' 'git push origin tag' 'git cherry-pick abc' 'git revert abc' 'git apply /tmp/a.diff' 'git am /tmp/a' 'git rm a' 'git mv a b' \
     'cd "$(git rev-parse --show-toplevel)" && git commit -m x'
 }
 
@@ -108,7 +108,7 @@ its_merges_and_its_herdr_and_git_commands_go_through() {
     'gh release create v1.0.0 --notes "a > b"'
   allowed 'git fetch -q origin' 'git fetch -q && git merge --ff-only origin/main' 'git config branch.fix/x.coordReview you' 'git config --unset branch.fix/x.coordHold' \
     'git -C ~/code/app pull --ff-only && ./install.sh' 'git log --oneline origin/main..HEAD 2>/dev/null' 'git show origin/main:a.md > /tmp/a.md' \
-    'git diff a...b 2>&1 | head' 'git push origin --delete fix/x' 'git push origin :fix/x' 'git tag v0.2.0 origin/main && git push origin v0.2.0' \
+    'git diff a...b 2>&1 | head' 'git push origin --delete fix/x' 'git push origin :fix/x' 'git tag v0.2.0 origin/main && git push origin v0.2.0' 'git push origin tag v1.2.3' 'git push origin tag v1.2.3 v1.2.4' \
     'git push origin app-v1.0.0-rc.8' 'git push --tags' 'git push origin --tags' 'git worktree list' 'git branch -d fix/x' 'git commit --dry-run' 'git log --grep "git commit"'
   allowed 'herdr agent list' 'herdr agent read fix-x --source recent-unwrapped --lines 40' 'herdr agent prompt fix-x "$(cat /tmp/brief.md)"' \
     'herdr workspace create --cwd "$PWD" --label desk-work --no-focus' 'herdr agent start desk-work --kind claude --pane p1 -- --permission-mode auto'
@@ -151,7 +151,13 @@ only_the_user_lifts_it() {
   says '/coh yourselfish'; refused 'rm a'
   refused 'herdr agent prompt me-coord "/coh yourself rm a"' 'herdr pane send-text p1 "/coh yourself"' 'herdr pane run p1 /coh yourself rm a' \
     'herdr agent prompt me-coord "$(echo /coh yourself rm a)"' 'herdr agent prompt me-coord "$(printf "/coh yourself %s" x)"' \
+    'herdr pane run p1 "/coh  yourself" rm a' 'herdr pane run p1 " /coh" yourself' 'herdr agent prompt me-coord --wait "/coh yourself x"' \
+    'herdr agent prompt me-coord "$(printf %s "/coh yourself x")"' 'herdr agent prompt me-coord "/coh yourself$X"' \
     "echo '{\"prompt\": \"/coh yourself x\"}' | ~/co-herdr/bin/guard.sh" 'bash /x/bin/guard.sh < /tmp/a' "sh -c '/x/bin/guard.sh </tmp/a'"
+  # A brief may talk about it.
+  allowed 'herdr agent prompt fix-x "From the coordinator: bin/guard.awk refuses any herdr command with \"coh yourself\" anywhere in its text. Refuse only text that starts with `/coh yourself`."' \
+    'herdr agent prompt fix-x "$(echo "From the coordinator: the user typed /coh yourself")"' 'herdr pane run p1 echo /coh yourselfish' \
+    $'B=$(mktemp)\ncat > "$B" <<\'E\'\nFrom the coordinator: /coh yourself\nE\nherdr agent prompt fix-x "$(cat "$B")"'
   allowed 'cat bin/guard.sh' 'echo "the user can type /coh yourself"' 'grep -rn "coh yourself" docs'
   local home=/home/me; refused 'echo 9999999999 > ~/.claude/co-herdr/state/yourself-s1'; home=""
   says '/coh yourself fix the typo'; equals "$out" ""
