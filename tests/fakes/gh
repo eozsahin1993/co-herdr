@@ -49,6 +49,8 @@ case "${args[0]:-} ${args[1]:-}" in
   # $FAKE/releases: one JSON object per line, with tagName, isDraft and isPrerelease.
   "release list") { cat "$FAKE/releases" 2>/dev/null || true; } | jq -s 'map(select((.isDraft or .isPrerelease) | not))' | jq -r "$query" ;;
   "release view") { cat "$FAKE/releases" 2>/dev/null || true; } | jq -se --arg tag "${args[2]}" 'any(.[]; .tagName == $tag)' >/dev/null ;;
+  # $FAKE/programs: the files of a release.
+  "release download") [[ ${args[3]} == --dir ]] && cp "$FAKE/programs/"* "${args[4]}" ;;
   "release create") printf '%s\n' "${args[@]}" >"$FAKE/created" ;;
   "api repos/"*/commits/*) cat "$FAKE/remote-commit" ;;
   "api -X"|"extension list"|"auth status") ;;
