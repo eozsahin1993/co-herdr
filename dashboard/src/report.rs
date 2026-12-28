@@ -448,7 +448,7 @@ impl Report {
         };
         let agents: Vec<Agent> = agents.iter().map(Agent::new).collect();
         let topics: Vec<Topic> = if self.common.is_some() {
-            // Who merges, asked again only once the settings file has changed: you is the default.
+            // Who merges, asked again only once a settings file has changed: you is the default.
             if let Some(merge) = looks.settings.news("Merge") {
                 looks.user_merges = ["you", ""].contains(&merge.as_str());
             }

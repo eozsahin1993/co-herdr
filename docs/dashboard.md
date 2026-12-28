@@ -120,7 +120,7 @@ same as a list, and the pane opens again if it was closed:
 - Dark mode: wait for the new icons?
 ```
 
-The last two come from "Next up" in the [settings file](settings.md), where the coordinator keeps them. `/coh usage`
+The last two come from the project's ["Next up" list](settings.md#where-it-all-is), where the coordinator keeps them. `/coh usage`
 does the same for the limits and tokens. In another Claude session, such as a lead's, no pane opens and you get just the
 list.
 

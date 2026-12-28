@@ -35,8 +35,8 @@ It does these steps:
    New worktrees have none of the untracked files.
 4. Starts Claude, the lead, in its first tab, `lead`.
 
-Take the setup command from the project's CLAUDE.md, or the project's settings
-file. What it prints is kept only if it fails, in a file the script names.
+Take the setup command from the project's CLAUDE.md, or the user's rules in
+`settings.sh show` (the coh-settings skill). What it prints is kept only if it fails, in a file the script names.
 
 ### Which model
 

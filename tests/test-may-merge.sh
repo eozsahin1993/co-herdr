@@ -51,6 +51,13 @@ leaves_to_the_coordinator_what_only_it_knows() {
   has "if   the user told you to merge this one"; has "if   the repo has no CI for this change"
 }
 
+a_shared_line_never_lets_the_coordinator_merge() {
+  ready; "$root/skills/coh-settings/settings.sh" remove Merge >/dev/null
+  printf -- '- Merge: me\n' >"$HOME/.claude/co-herdr/settings.md"
+  passes "$may_merge" feat/x "$head"
+  has "if   the user told you to merge this one"
+}
+
 wrong_calls_are_refused() {
   exits 2 "$may_merge"; exits 2 "$may_merge" feat/x
   exits 1 "$may_merge" feat/x 1234567; has "is no commit here"
@@ -64,5 +71,6 @@ check no_without_an_open_pull_request
 check no_unless_every_workflow_is_green
 check no_when_github_cant_say
 check leaves_to_the_coordinator_what_only_it_knows
+check a_shared_line_never_lets_the_coordinator_merge
 check wrong_calls_are_refused
 finish

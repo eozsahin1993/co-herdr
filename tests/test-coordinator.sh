@@ -102,12 +102,24 @@ every_flag_is_written_to_the_settings() {
 }
 
 # Only one flag given: the lines for the others must not end the script.
+the_settings_for_all_projects_count() {
+  role
+  "$root/skills/coh-settings/settings.sh" --shared set Permissions manual >/dev/null
+  "$root/skills/coh-settings/settings.sh" --shared set "Compact at" 150k >/dev/null
+  passes "$coordinator" web "$repo"
+  has "permissions manual"; has "compacts at 150000 tokens"
+  has "settings: $HOME/.claude/co-herdr/settings.md"
+  passes "$coordinator" two "$repo" --permissions acceptEdits
+  has "permissions acceptEdits"; has "compacts at 150000 tokens"
+}
+
 one_flag_alone_is_enough() {
   role
   passes "$coordinator" web "$repo" --review thorough
   has "coordinator web "
   equals "$(setting Review)" thorough
-  equals "$(setting Workers)" ""
+  equals "$(setting Workers)" none
+  [[ ! -e $HOME/.claude/co-herdr/settings.md ]] || fail "a flag counts for its project alone"
 }
 
 no_repo_runs_in_a_plain_folder() {
@@ -239,7 +251,7 @@ a_color_that_cant_be_used_is_named_and_left_out() {
   passes "$coordinator" one "$repo" --message-color blue
   has "the message color blue isn't installed"
   themes_installed
-  "$root/skills/coh-settings/settings.sh" --project app set "Message color" pink >/dev/null
+  by_hand "Message color" pink
   passes "$coordinator" two "$repo"
   has "blue-light, teal-light, purple-light, amber-light: pink. Going without"
   no_color
@@ -266,6 +278,7 @@ every_color_has_a_theme() {
   # shellcheck source=agents/claude.sh
   source "$root/agents/claude.sh"
   for color in $agent_message_colors; do
+    passes "$root/skills/coh-settings/settings.sh" set "Message color" "$color"
     [[ $color != theme ]] || continue  # written, not linked
     passes jq -e '(.base | IN("dark", "light")) and (.overrides.userMessageBackground | test("^#[0-9a-f]{6}$"))' "$root/themes/co-herdr-$color.json"
   done
@@ -416,6 +429,7 @@ check wrong_names_and_places_are_refused
 check a_missing_role_is_refused
 check starts_without_flags_or_settings
 check every_flag_is_written_to_the_settings
+check the_settings_for_all_projects_count
 check one_flag_alone_is_enough
 check no_repo_runs_in_a_plain_folder
 check init_turns_the_folder_name_into_a_herdr_name

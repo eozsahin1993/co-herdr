@@ -1,26 +1,79 @@
 #!/usr/bin/env bash
-# Show and change a project's coordinator settings, kept in
-# ~/.claude/co-herdr/projects/<project>.md: one line per setting.
+# Show and change the coordinator's settings: one line per setting, "- Key: value".
 #
-#   settings.sh path                 where the file is
-#   settings.sh show                 the file, or that there is none yet
-#   settings.sh get <Key>            a setting's value, or nothing
-#   settings.sh set <Key> <value>    set "- Key: value", replacing the old line
-#   settings.sh add '<line>'         add a line of the user's own, as "- <line>"
-#   settings.sh remove <Key>         take a setting out
-#   settings.sh next                 the "Next up" list: ideas and open questions, numbered
+#   settings.sh show                 all of it: each setting in force, the user's rules, "Next up", and what to ask
+#   settings.sh get <Key>            a setting's value in force
+#   settings.sh set <Key> <value>    set it for this project alone
+#   settings.sh remove <Key>         take this project's own one out: the shared one counts again
+#   settings.sh add '<line>'         add a rule of the user's own, for this project
+#   settings.sh --shared set|remove|add ...    the same, for all projects
+#   settings.sh next                 this project's "Next up" list: ideas and open questions, numbered
 #   settings.sh next add '<item>'    put one on it
 #   settings.sh next remove <n>      take number n off it
+#   settings.sh files                where the settings are: the shared file, then this project's
+#   settings.sh tidy [--dry-run]     move an older file's rules and "Next up" to where they are now
 #
 # The project is the repo you run it in (by its main checkout's folder name),
 # or the folder itself outside a repo. --project <name> picks one instead.
-# shellcheck disable=SC2016  # the $0 and $next_up in single quotes are awk's
+#
+# The files, in ~/.claude/co-herdr:
+#   settings.md                      for all projects: settings, and the user's rules
+#   projects/<project>.md            the settings of one project, where it differs
+#   projects/notes/<project>.md      its rules and its "Next up" list
+#   backup/projects/                 each project's file as it was before `tidy` changed it
+#
+# This is the only place that decides which value is in force: the project's own, else the shared
+# one, else the default. Only Merge is never taken from the shared file: a new project, perhaps
+# with real users, would then be merged into without anyone having said so.
+#
+# Until January 2027 all of a project's was in projects/<project>.md. A coordinator from
+# before may still write there. So `tidy` runs again before each command that needs the rules or the list.
+# shellcheck disable=SC2016  # the $0 and $1 in single quotes are awk's
 set -euo pipefail
 
-usage() { sed -n '5,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+die() { echo "settings.sh: $*" >&2; exit 1; }
 
-project=""
-if [[ ${1:-} == --project ]]; then project=${2:?}; shift 2; fi
+# --- The settings there are ---
+
+keys=(Review Merge PRs Workers Permissions "Worker model" "Compact at" Animations "Message color" Agent)
+# What the coordinator asks for, once: the shared ones, and Merge in each project.
+asked=(Review PRs Workers)
+
+# about <Key>: what it is without a line of its own, in $default, and what it may be, in $allowed
+# and, in words, $values. Fails if there is no such setting.
+about() {
+  default="" values=""
+  case $1 in
+    Review) default=skim allowed='none|skim|thorough' ;;
+    Merge) default=you allowed='you|me' ;;
+    PRs) default=single allowed='single|stacked' ;;
+    Workers) default=none allowed='none|[1-9][0-9]*' values="none or a number, 1 or more" ;;
+    Permissions) default=auto allowed='auto|manual|acceptEdits' ;;
+    "Worker model") allowed='[A-Za-z0-9][^[:space:]]*' values="auto or one model, such as sonnet" ;;
+    "Compact at") allowed='[1-9][0-9]{0,8}[kK]?' values="a number of tokens, such as 200k" ;;
+    Animations) default=on allowed='on|off' ;;
+    # As agent_message_colors in agents/claude.sh.
+    "Message color") default=off allowed='off|theme|blue|teal|purple|amber|blue-light|teal-light|purple-light|amber-light' ;;
+    Agent) allowed='[^[:space:]]+' values="a kind of agent, such as claude" ;;
+    *) return 1 ;;
+  esac
+  [[ -n $values ]] || values=${allowed//|/, }
+}
+is_setting() { local default values allowed; about "$1"; }
+# is_allowed <Key> <value>
+is_allowed() { local default values allowed; about "$1" && [[ $2 =~ ^($allowed)$ ]]; }
+
+# --- Where they are ---
+
+project="" is_shared=false
+while [[ ${1:-} == --* ]]; do
+  case $1 in
+    --project) project=${2:?}; shift 2 ;;
+    --shared) is_shared=true; shift ;;
+    *) usage ;;
+  esac
+done
 if [[ -z $project ]]; then
   if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
     project=$(basename "$(dirname "$common")")
@@ -30,85 +83,560 @@ if [[ -z $project ]]; then
 fi
 # shellcheck source=bin/installed.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/installed.sh"
-file="$data/projects/$project.md"
+shared="$data/settings.md"
+own="$data/projects/$project.md"
+notes="$data/projects/notes/$project.md"
+backups="$data/backup/projects"
 
-create() {
-  [[ -e $file ]] && return
-  mkdir -p "$(dirname "$file")"
-  printf '# %s\n\nWhat the coordinator follows in this project. Tell it to change something, or edit this file.\n\n' "$project" >"$file"
+shared_words='What the coordinator follows in all your projects. A project'"'"'s own settings, in projects/, win over these. Who merges is only set there.'
+own_words="The settings of this project alone: they win over those for all projects, in settings.md. Its rules and \"Next up\" are in projects/notes/$project.md."
+notes_words='What the coordinator follows in this project, and what is next up. Tell it to change something, or edit this file.'
+old_words='What the coordinator follows in this project. Tell it to change something, or edit this file.'
+
+# --- Reading ---
+
+# For awk. The list "## Next up" isn't settings or rules: an idea there may look like one. What
+# is in it has next_up set. key(line) is the setting that a line sets, or "".
+KEYS="|$(IFS='|'; echo "${keys[*]}")|"
+export KEYS
+awk_lib='
+  function key(line,   at, name) {
+    if (index(line, "- ") != 1 || !(at = index(line, ":"))) return ""
+    name = substr(line, 3, at - 3)
+    return index(ENVIRON["KEYS"], "|" name "|") ? name : ""
+  }
+  function value(line) { line = substr(line, index(line, ":") + 1); sub(/^ +/, "", line); return line }
+  function blank(line) { return line ~ /^[ \t]*$/ }
+  function indented(line) { return line ~ /^[ \t]+[^ \t]/ }  # indented: it belongs to the line above
+  # last_below(line, i, n): the last of the n lines that belongs to line i: what is indented below it, also
+  # after a blank line. i itself if there is none.
+  function last_below(line, i, n,   j, k) {
+    j = i
+    for (k = i + 1; k <= n; k++) { if (indented(line[k])) j = k; else if (!blank(line[k])) break }
+    return j
+  }
+  /^#+ / { next_up = ($0 ~ /^## Next up *$/) }
+'
+
+# value_in <file> <Key>: what the first line with it says there, or nothing.
+value_in() {
+  [[ -e $1 ]] || return 0
+  KEY=$2 awk "$awk_lib"'
+    !next_up && index($0, "- " ENVIRON["KEY"] ":") == 1 { print substr($0, length(ENVIRON["KEY"]) + 4); exit }' "$1" | sed 's/^ *//'
 }
 
-# The settings are the lines outside "## Next up", which is a list of its own at the
-# end: an idea there may look like a setting. awk skips it with this, as $next_up.
-next_up='/^#+ / { next_up = ($0 ~ /^## Next up *$/) }'
-
-# rewrite <awk program>: the file, changed by it. Written in place, as the file may be a link.
-rewrite() {
-  local tmp
-  tmp=$(mktemp)
-  awk "$1" "$file" >"$tmp"
-  cat "$tmp" >"$file"
-  rm -f "$tmp"
+# in_force <Key>: its value, in $value, and whose it is, in $from: project, shared, or default.
+in_force() {
+  local default values allowed
+  value=$(value_in "$own" "$1") from=project
+  [[ -z $value ]] || return 0
+  if [[ $1 != Merge ]]; then
+    value=$(value_in "$shared" "$1") from=shared
+    [[ -z $value ]] || return 0
+  fi
+  about "$1"
+  value=$default from=default
 }
 
-# insert: puts $LINE after the last line of the settings, or of the list with $LIST set.
-insert() {
-  rewrite '
-    { line[NR] = $0 }
-    /^#+ / { if (start && !end) end = NR; if ($0 ~ /^## Next up *$/ && !start) start = NR }
+# rules_in <file>: the user's own lines there: not the title, the words below it or the list. In the
+# shared file not the settings either, nor what is indented below one: more_in has that. In a
+# project's notes nothing is a setting, whatever it looks like.
+rules_in() {
+  [[ -e $1 ]] || return 0
+  SETTINGS=$([[ $1 != "$shared" ]] || echo 1) SHARED_WORDS=$shared_words NOTES_WORDS=$notes_words awk "$awk_lib"'
+    { line[NR] = $0; in_list[NR] = next_up }
     END {
-      if (ENVIRON["LIST"] != "" && !start) { if (line[NR] !~ /^[ \t]*$/) line[++NR] = ""; line[++NR] = "## Next up"; start = NR }
-      at = ENVIRON["LIST"] != "" ? (end ? end - 1 : NR) : (start ? start - 1 : NR)
-      if (start) while (at > 0 && line[at] ~ /^[ \t]*$/) at--
+      for (i = 1; i <= NR; i++) {
+        if (ENVIRON["SETTINGS"] != "" && !in_list[i] && key(line[i]) != "") { i = last_below(line, i, NR); continue }
+        if (in_list[i] || line[i] == ENVIRON["SHARED_WORDS"] || line[i] == ENVIRON["NOTES_WORDS"] || (i == 1 && line[i] ~ /^# /)) continue
+        if (blank(line[i])) { gap = some; continue }
+        if (gap) print ""
+        gap = 0; some = 1; print line[i]
+      }
+    }' "$1"
+}
+
+# more_in <file>: what it says about a setting besides its value: the lines indented below it, such as
+# an exception, and any second line for it.
+more_in() {
+  [[ -e $1 ]] || return 0
+  awk "$awk_lib"'
+    { line[NR] = $0; in_list[NR] = next_up }
+    END {
+      for (i = 1; i <= NR; i++) {
+        if (in_list[i] || (k = key(line[i])) == "") continue
+        j = last_below(line, i, NR)
+        if (seen[k]++ || j > i) for (; i <= j; i++) print line[i]
+        i = j
+      }
+    }' "$1"
+}
+
+next_items() {
+  [[ -e $notes ]] || return 0
+  awk "$awk_lib"' next_up && /^- / { print ++n ". " substr($0, 3) }' "$notes"
+}
+
+# --- Writing ---
+
+work=$(mktemp -d)
+lock="" half=""
+clean_up() {
+  rm -rf "$work"
+  [[ -z $half ]] || rm -f "$half" "$half.old"
+  [[ -z $lock ]] || rm -f "$lock"
+}
+trap clean_up EXIT
+
+# take_lock: two sessions may write at once. A lock names the process that has it, so one left by a
+# process that was killed doesn't count.
+take_lock() {
+  local path="$data/state/settings.lock" tries=0 owner
+  [[ -z $lock ]] || return 0
+  mkdir -p "$data/state"
+  until ln -s "$$" "$path" 2>/dev/null; do
+    [[ -w $data/state ]] || die "can't write in $data/state, so nothing was changed"
+    owner=$(readlink "$path" || true)
+    if [[ -n $owner ]] && ! kill -0 "$owner" 2>/dev/null; then rm -f "$path"; fi
+    (( ++tries < 100 )) || die "another session has been changing the settings for 10 seconds, so nothing was changed. If none is: rm $path"
+    sleep 0.1
+  done
+  lock=$path
+}
+
+# target_of <file>: the file itself, or what it leads to if it's a link.
+target_of() {
+  local to=$1 link links=0
+  while [[ -L $to ]]; do
+    (( ++links < 40 )) || die "$1 is a link that leads nowhere"
+    link=$(readlink "$to")
+    case $link in /*) to=$link ;; *) to="$(dirname "$to")/$link" ;; esac
+  done
+  echo "$to"
+}
+
+# put <new> <file> [<before>]: gives the file that content, all at once, so that nobody reads half of
+# one. If it's a link, what it leads to changes and the link stays. With <before>, it fails
+# if the file no longer is what that says: someone else, who knows no lock, has just written there.
+put() {
+  local to
+  to=$(target_of "$2") || exit 1
+  mkdir -p "$(dirname "$to")"
+  half="$to.new-$$"
+  # The copy is for its permissions. Checked, as a full disk must not leave half a file.
+  if [[ -e $to ]] && ! cp -p "$to" "$half"; then die "couldn't write beside $to, so it stays as it is"; fi
+  if ! { cat "$1" >"$half" && cmp -s "$1" "$half"; }; then die "couldn't write beside $to, so it stays as it is"; fi
+  # The old one keeps a second name for a moment, so that what someone writes in it right between
+  # the look and the move is seen too, and then the old one comes back.
+  if [[ -n ${3:-} ]]; then
+    if ! ln "$to" "$half.old" 2>/dev/null; then cp -p "$to" "$half.old" || die "couldn't write beside $to, so it stays as it is"; fi
+    if ! cmp -s "$3" "$to"; then rm -f "$half" "$half.old"; half=""; return 1; fi
+  fi
+  mv -f "$half" "$to" || die "couldn't write $to, so it stays as it is"
+  if [[ -n ${3:-} ]]; then
+    if ! cmp -s "$3" "$half.old"; then mv -f "$half.old" "$to"; half=""; return 1; fi
+    rm -f "$half.old"
+  fi
+  half=""
+}
+
+# rewrite <file> <awk program>: the file, changed by it.
+rewrite() {
+  local tries=0
+  while :; do
+    cat "$1" >"$work/before" || die "couldn't read $1, so it stays as it is"
+    awk "$awk_lib$2" "$work/before" >"$work/after" || die "couldn't change $1, so it stays as it is"
+    if put "$work/after" "$1" "$work/before"; then return; fi
+    (( ++tries < 20 )) || die "$1 keeps changing, so it wasn't written"
+  done
+}
+
+# start_file <file> [<like>]: with its title and words, or those of the file it will become, if it isn't there or is empty.
+start_file() {
+  [[ ! -s $1 ]] || return 0
+  case ${2:-$1} in
+    "$shared") printf '# All projects\n\n%s\n\n' "$shared_words" ;;
+    "$own") printf '# %s\n\n%s\n\n' "$project" "$own_words" ;;
+    "$notes") printf '# %s\n\n%s\n\n' "$project" "$notes_words" ;;
+  esac >"$work/start"
+  put "$work/start" "$1"
+}
+
+# insert <file> <block> [list] [once]: puts the lines of that block after the last line of the settings
+# and rules, or of the list "Next up". With `once`, not if that is just what is last there already.
+insert() {
+  start_file "$1"
+  BLOCK=$2 LIST=$([[ " ${*:3} " != *" list "* ]] || echo 1) ONCE=$([[ " ${*:3} " != *" once "* ]] || echo 1) rewrite "$1" '
+    BEGIN { while ((getline text < ENVIRON["BLOCK"]) > 0) block[++m] = text }
+    function there(i,   j) {
+      for (j = 1; j <= m; j++) if (i + j - 1 > NR || line[i + j - 1] != block[j] || listed[i + j - 1] != (ENVIRON["LIST"] != "")) return 0
+      return 1
+    }
+    { line[NR] = $0; listed[NR] = next_up }
+    /^#+ / { if (start && !end) end = NR; if (next_up && !start) start = NR }
+    END {
+      n = NR
+      if (m && ENVIRON["LIST"] != "" && !start) { if (n && !blank(line[n])) line[++n] = ""; line[++n] = "## Next up"; start = n }
+      at = ENVIRON["LIST"] != "" ? (end ? end - 1 : n) : (start ? start - 1 : n)
+      if (start) while (at > 0 && blank(line[at])) at--
+      for (i = at; i > 0 && blank(line[i]); i--) {}
+      if (ENVIRON["ONCE"] != "" && i >= m && there(i - m + 1)) m = 0
       for (i = 1; i <= at; i++) print line[i]
-      if (start && at && line[at] !~ /^- /) print ""
-      print ENVIRON["LINE"]
-      for (i = at + 1; i <= NR; i++) print line[i]
+      if (m && at && !blank(line[at]) && (line[at] !~ /^- / || block[1] !~ /^- /)) print ""
+      for (i = 1; i <= m; i++) print block[i]
+      if (m && at < n && !blank(line[at + 1])) print ""
+      for (i = at + 1; i <= n; i++) print line[i]
     }'
 }
 
+# count_of <Key>: how many of the lines on stdin are for that setting. A number, not a yes or no by its
+# status, which can't be told from an error.
+count_of() { KEY=$1 awk "$awk_lib"'!next_up && index($0, "- " ENVIRON["KEY"] ":") == 1 { n++ } END { print n + 0 }'; }
+
+# set_line <file> <Key> <value>: in place of the first line for it. What is indented below that stays, and so
+# does a second line for it with something below: that would belong to another one otherwise.
+set_line() {
+  local lines=0
+  if [[ -e $1 ]]; then lines=$(count_of "$2" <"$1") || die "couldn't read $1, so it stays as it is"; fi
+  if (( lines > 0 )); then
+    KEY=$2 LINE="- $2: $3" rewrite "$1" '
+      { line[NR] = $0; is_it[NR] = (!next_up && index($0, "- " ENVIRON["KEY"] ":") == 1) }
+      END {
+        for (i = 1; i <= NR; i++) {
+          if (!is_it[i]) print line[i]
+          else if (!done++) print ENVIRON["LINE"]
+          else if (last_below(line, i, NR) > i) print line[i]
+        }
+      }'
+  else
+    printf '%s\n' "- $2: $3" >"$work/line"
+    insert "$1" "$work/line"
+  fi
+}
+
+# drop_line <file> <Key>: takes out its lines, with what is indented below them. $work/dropped has them all.
+drop_line() {
+  : >"$work/dropped"
+  [[ -e $1 ]] || return 0
+  KEY=$2 DROPPED="$work/dropped" rewrite "$1" '
+    { line[NR] = $0; is_it[NR] = (!next_up && index($0, "- " ENVIRON["KEY"] ":") == 1) }
+    END {
+      printf "" > ENVIRON["DROPPED"]
+      for (i = 1; i <= NR; i++) {
+        if (!is_it[i]) { print line[i]; continue }
+        for (j = last_below(line, i, NR); i <= j; i++) print line[i] > ENVIRON["DROPPED"]
+        i = j
+      }
+    }'
+}
+
+# split_own: sorts $work/old, a copy of this project's file, into $work/own (its settings),
+# $work/rules and $work/list. Every line ends up in one of them, except:
+#   - the words below the title, which are written anew;
+#   - a setting that the shared file says the same of. Never Merge, nor one that is there twice,
+#     where the first counts, or that has lines of its own below it.
+# What is indented below a setting belongs to it.
+split_own() {
+  : >"$work/own"; : >"$work/rules"; : >"$work/list"
+  SHARED=$([[ ! -r $shared ]] || echo "$shared") OUT=$work TITLE="# $project" \
+    WORDS=$own_words OLD_WORDS=$old_words awk "$awk_lib"'
+    # Blank lines wait until a line follows, so that none are left at the end or the start.
+    function out(file, text) {
+      if (blank(text)) { if (file in some) gap[file] = gap[file] text "\n"; return }
+      printf "%s%s\n", gap[file], text > file
+      gap[file] = ""; some[file] = 1
+    }
+    { line[NR] = $0; in_list[NR] = next_up }
+    END {
+      own = ENVIRON["OUT"] "/own"; rules = ENVIRON["OUT"] "/rules"; list = ENVIRON["OUT"] "/list"
+      if (ENVIRON["SHARED"] != "") {
+        while ((getline text < ENVIRON["SHARED"]) > 0) {
+          if (text ~ /^#+ /) skip = (text ~ /^## Next up *$/)
+          k = key(text)
+          if (!skip && k != "" && !(k in says)) says[k] = value(text)
+        }
+      }
+      for (i = 1; i <= NR; i++) if (!in_list[i] && (k = key(line[i])) != "") times[k]++
+      first = 1
+      if (line[1] ~ /^# /) { print line[1] > own; first = 2 } else print ENVIRON["TITLE"] > own
+      printf "\n%s\n\n", ENVIRON["WORDS"] > own
+      for (i = first; i <= NR; i++) {
+        if (in_list[i]) { if (line[i] !~ /^## Next up *$/) out(list, line[i]); continue }
+        if (index(line[i], "The settings of this project alone: they win ") == 1 || line[i] == ENVIRON["OLD_WORDS"]) continue
+        k = key(line[i])
+        if (k == "") {
+          if (!(taken && blank(line[i]) && gap[rules] != "")) out(rules, line[i])  # not two blank lines where a setting was
+          taken = 0
+          continue
+        }
+        taken = 1
+        j = last_below(line, i, NR)
+        if (k != "Merge" && times[k] == 1 && j == i && (k in says) && says[k] != "" && says[k] == value(line[i])) continue
+        for (; i <= j; i++) print line[i] > own
+        i = j
+      }
+    }' "$work/old"
+}
+
+# settings_of <file>: how many of its lines are a setting.
+settings_of() { awk "$awk_lib"' !next_up && key($0) != "" { n++ } END { print n + 0 }' "$1"; }
+
+# all_kept: whether each line of $work/old is in what will be this project's file, in its notes or in the
+# shared file, but for the words below the title and the heading of the list.
+all_kept() {
+  local files=("$work/own") file
+  for file in "$notes" "$shared"; do [[ ! -e $file ]] || files+=("$file"); done
+  OLD=$work/old OLD_WORDS=$old_words awk "$awk_lib"'
+    function plain(line,   k) { k = key(line); return k == "" ? line : "- " k ": " value(line) }
+    { there[plain($0)] = 1 }
+    END {
+      while ((getline text < ENVIRON["OLD"]) > 0) {
+        n++
+        if (blank(text) || text == ENVIRON["OLD_WORDS"] || text ~ /^## Next up *$/ || index(text, "The settings of this project alone: they win ") == 1) continue
+        if (!(plain(text) in there)) exit 1
+      }
+      exit !n
+    }' "${files[@]}"
+}
+
+# back_up: keeps $work/old, never over an earlier one that differs.
+back_up() {
+  local n=1
+  backup="$backups/$project.md"
+  while [[ -e $backup ]] && ! cmp -s "$work/old" "$backup"; do n=$((n + 1)); backup="$backups/$project.$n.md"; done
+  [[ ! -e $backup ]] || return 0
+  mkdir -p "$backups"
+  half="$backup.new-$$"
+  { cat "$work/old" >"$half" && cmp -s "$work/old" "$half"; } || die "couldn't keep a copy of $own in $backups, so it stays as it is"
+  mv -f "$half" "$backup"; half=""
+}
+
+# with_moved <notes> <new>: makes <new>: those notes, with $work/rules and $work/list in them.
+with_moved() {
+  : >"$2"
+  if [[ -e $1 ]]; then cat "$1" >"$2" || die "couldn't copy $1, so nothing was changed"; fi
+  start_file "$2" "$notes"
+  if [[ -s $work/rules ]]; then insert "$2" "$work/rules" once; fi
+  if [[ -s $work/list ]]; then insert "$2" "$work/list" list once; fi
+}
+
+# move_notes: puts $work/rules and $work/list in the notes. If this session did so before, and then the
+# project's file had changed, it starts again from the notes as they were before, in $work/base. So they
+# end up as after one move of the last file: nothing doubled, all in order. $moved is false if someone else
+# is writing in the notes. Never call this in a condition: bash would then go on after an error in it.
+move_notes() {
+  local now="$work/now"
+  moved=false
+  : >"$now"
+  if [[ -e $notes ]]; then cat "$notes" >"$now"; fi
+  if [[ ! -e $work/mine ]] || ! cmp -s "$now" "$work/mine"; then cat "$now" >"$work/base"; fi
+  with_moved "$work/base" "$work/next"
+  if ! cmp -s "$now" "$work/next"; then
+    if [[ -e $notes ]]; then if ! put "$work/next" "$notes" "$now"; then return; fi
+    else put "$work/next" "$notes"; fi
+  fi
+  cat "$work/next" >"$work/mine"
+  moved=true
+}
+
+# tidy: leaves only settings in this project's file, without those that the shared file says the same
+# of. In an order that loses nothing wherever it stops, and that can be done again: first a
+# copy, then the notes, and last the file itself, if it's still what was read. Says what it did in $did.
+tidy() {
+  local dry=${1:-} tries=0 before after backup="" to moved
+  did=""
+  [[ -s $own ]] || return 0
+  while :; do
+    cat "$own" >"$work/old"
+    split_own
+    before=$(settings_of "$work/old")
+    after=$(settings_of "$work/own")
+    [[ -s $work/rules || -s $work/list || $before != "$after" ]] || return 0
+    if [[ -n $dry ]]; then did="would tidy up $own, and keep a copy in $backups"; return 0; fi
+    if [[ -z $lock ]]; then take_lock; continue; fi  # and look again, now that nobody else writes
+    # A file that has to stay as it is keeps its rules too: in both places, they would drift apart.
+    to=$(target_of "$own") || exit 1
+    [[ -w $to && -w $(dirname "$to") ]] || die "can't write $to, so it stays as it is"
+    back_up
+    moved=true
+    if [[ -s $work/rules || -s $work/list || -e $work/mine ]]; then move_notes; fi
+    if $moved; then
+      all_kept || die "something of $own would be lost, so it stays as it is. Please report this"
+      if put "$work/own" "$own" "$work/old"; then break; fi
+    fi
+    (( ++tries < 20 )) || die "$own keeps changing, so it wasn't tidied up"
+  done
+  did="tidied up $own"
+  if [[ -s $work/rules || -s $work/list ]]; then did+=": its rules and \"Next up\" are in $notes now"; fi
+  if [[ $before != "$after" ]]; then did+="; $((before - after)) of its settings are the same for all projects, and only there now"; fi
+  did+=". As it was: $backup"
+}
+
+# tidy_to_read: for what only reads. If the file can't be tidied up, as with a read-only one, this says so
+# and goes on, with $notes a copy that has its rules and its list too.
+tidy_to_read() {
+  local view="$work/view"
+  tidy dry
+  [[ -n $did ]] || return 0
+  if "${BASH_SOURCE[0]}" --project "$project" tidy >/dev/null; then return; fi
+  echo "settings.sh: $own couldn't be tidied up. All of it still counts" >&2
+  with_moved "$notes" "$view"
+  notes=$view
+}
+
+# --- What it prints ---
+
+# row <Key>: its line of the table.
+row() {
+  local value from default values allowed where note="" elsewhere
+  in_force "$1"
+  about "$1"
+  case $from in
+    project)
+      where="**this project**"
+      elsewhere=$([[ $1 == Merge ]] || value_in "$shared" "$1")
+      if [[ -n $elsewhere && $elsewhere != "$value" ]]; then where+=" (all others: $elsewhere)"; fi ;;
+    shared) where="all projects" ;;
+    default) where="default" ;;
+  esac
+  if [[ -n $value ]] && ! is_allowed "$1" "$value"; then note=" (wrong: it can be $values)"; fi
+  echo "| $1 | ${value:-not set}$note | $where | ${default:-not set} |"
+}
+
+show() {
+  local k value from rules missing=() files=("$shared" "$own" "$data/projects/notes/$project.md")
+  echo "Settings of $project"
+  echo
+  echo "| Setting | In force | From | Default |"
+  echo "|---|---|---|---|"
+  for k in "${keys[@]}"; do
+    in_force "$k"
+    [[ $k == Agent && $from == default ]] || row "$k"  # there is only one so far
+  done
+  if [[ -n $(value_in "$shared" Merge) ]]; then
+    printf '\nMerge in %s does nothing: who merges is set in each project.\n' "$shared"
+  fi
+  rules=$(more_in "$own"); [[ -z $rules ]] || printf '\nMore about the settings of this project:\n\n%s\n' "$rules"
+  rules=$(more_in "$shared"); [[ -z $rules ]] || printf '\nMore about the settings for all projects:\n\n%s\n' "$rules"
+  rules=$(rules_in "$shared"); [[ -z $rules ]] || printf '\nRules for all projects:\n\n%s\n' "$rules"
+  rules=$(rules_in "$notes"); [[ -z $rules ]] || printf '\nRules for this project:\n\n%s\n' "$rules"
+  rules=$(next_items); [[ -z $rules ]] || printf '\nNext up:\n\n%s\n' "$rules"
+  for k in "${asked[@]}"; do in_force "$k"; [[ $from != default ]] || missing+=("$k"); done
+  in_force Merge
+  if [[ ${#missing[@]} -gt 0 || $from == default ]]; then
+    printf '\nNot set yet, so ask the user first, in one question:\n'
+    [[ ${#missing[@]} -eq 0 ]] || echo "- for all projects (settings.sh --shared set): ${missing[*]/%/,}" | sed 's/,$//'
+    [[ $from != default ]] || echo "- for this project alone (settings.sh set): Merge"
+  fi
+  printf '\nFiles:\n'
+  for k in "${files[@]}"; do [[ ! -e $k ]] || echo "- $k"; done
+}
+
+# one_line <text>: a line break in it would start a line of its own, perhaps a setting.
+one_line() { printf '%s' "$1" | tr '\r\n' '  '; }
+
+# --- The commands ---
+
+if $is_shared; then case ${1:-} in get|set|add|remove|path) ;; *) usage ;; esac; fi
+
 case ${1:-} in
-  path) echo "$file" ;;
-  show) if [[ -e $file ]]; then cat "$file"; else echo "no settings yet for $project ($file)"; fi ;;
+  path) if $is_shared; then echo "$shared"; else echo "$own"; fi ;;
+  files) printf '%s\n' "$shared" "$own" ;;
+  tidy)
+    [[ $# -eq 1 || ( $# -eq 2 && $2 == --dry-run ) ]] || usage
+    tidy "${2:+dry}"
+    [[ -z $did ]] || echo "$did" ;;
+  show)
+    tidy_to_read
+    show ;;
   get)
     [[ $# -eq 2 ]] || usage
-    [[ -e $file ]] && KEY=$2 awk "$next_up"' BEGIN { key = ENVIRON["KEY"] } !next_up && index($0, "- " key ":") == 1 { v = substr($0, length(key) + 4); sub(/^ +/, "", v); print v; exit }' "$file"
-    true ;;
+    if $is_shared; then value_in "$shared" "$2"
+    elif is_setting "$2"; then in_force "$2"; printf '%s\n' "$value"
+    else tidy_to_read; value_in "$notes" "$2"; fi ;;
   set)
     [[ $# -eq 3 && $2 =~ ^[A-Za-z][A-Za-z0-9\ -]*$ ]] || usage
-    create
-    if KEY=$2 awk "$next_up"' !next_up && index($0, "- " ENVIRON["KEY"] ":") == 1 { found = 1 } END { exit !found }' "$file"; then
-      KEY=$2 LINE="- $2: $3" rewrite "$next_up"'
-        !next_up && index($0, "- " ENVIRON["KEY"] ":") == 1 { if (!done) print ENVIRON["LINE"]; done = 1; next }
-        { print }'
+    new=$(one_line "$3")
+    if is_setting "$2"; then
+      about "$2"
+      is_allowed "$2" "$new" || die "$2 can be $values, not: $new"
+      if $is_shared; then
+        [[ $2 != Merge ]] || die "who merges is set in each project, never for all at once: leave out --shared"
+        take_lock
+        set_line "$shared" "$2" "$new"
+        echo "set for all projects: - $2: $new"
+        differs=$(value_in "$own" "$2")
+        [[ -z $differs || $differs == "$new" ]] || echo "but $project has its own, which counts there: - $2: $differs. To follow the shared one: settings.sh remove '$2'"
+      else
+        take_lock
+        # More about it than a value, such as an exception, keeps its line.
+        more=$(more_in "$own" | count_of "$2") || die "couldn't read $own, so it stays as it is"
+        if [[ $2 != Merge && $more == 0 && $(value_in "$shared" "$2") == "$new" ]]; then
+          drop_line "$own" "$2"
+          echo "set: - $2: $new, as for all projects. So $project has no line of its own, and follows the shared one from now on"
+        else
+          set_line "$own" "$2" "$new"
+          echo "set for $project: - $2: $new"
+        fi
+      fi
     else
-      LINE="- $2: $3" insert
-    fi
-    echo "set: - $2: $3" ;;
+      # A rule with a name, such as Setup.
+      if $is_shared; then to=$shared; else tidy; to=$notes; fi
+      take_lock
+      set_line "$to" "$2" "$new"
+      echo "set: - $2: $new"
+    fi ;;
   add)
-    [[ $# -eq 2 ]] || usage
-    create
-    LINE="- $2" insert
-    echo "added: - $2" ;;
+    [[ $# -eq 2 && -n $2 ]] || usage
+    line=$(one_line "$2")
+    # A setting, said as a rule.
+    name=${line%%:*} said=${line#*:}
+    said=${said#"${said%%[! ]*}"}
+    if [[ $line == *:* ]] && is_setting "$name"; then
+      if is_allowed "$name" "$said"; then
+        call=(--project "$project"); ! $is_shared || call+=(--shared)
+        rm -rf "$work"
+        exec "${BASH_SOURCE[0]}" "${call[@]}" set "$name" "$said"
+      fi
+      ! $is_shared || die "that reads like the setting $name: use set, or start the rule with another word"
+    fi
+    if $is_shared; then to=$shared; else tidy; to=$notes; fi
+    take_lock
+    printf '%s\n' "- $line" >"$work/line"
+    insert "$to" "$work/line"
+    if $is_shared; then echo "added for all projects: - $line"; else echo "added for $project: - $line"; fi ;;
   remove)
-    [[ $# -eq 2 && -e $file ]] || usage
-    KEY=$2 rewrite "$next_up"' next_up || index($0, "- " ENVIRON["KEY"] ":") != 1'
-    echo "removed: $2" ;;
+    [[ $# -eq 2 ]] || usage
+    if $is_shared; then to=$shared
+    elif is_setting "$2"; then to=$own
+    else tidy; to=$notes; fi
+    take_lock
+    drop_line "$to" "$2"
+    if is_setting "$2"; then in_force "$2"; echo "removed: $2. In force in $project now: ${value:-not set} ($from)"
+    else echo "removed: $2"; fi
+    if [[ $(wc -l <"$work/dropped") -gt 1 ]]; then echo "with all of this:"; cat "$work/dropped"; fi ;;
   next)
-    items=""
-    [[ ! -e $file ]] || items=$(awk "$next_up"' next_up && /^- / { print ++n ". " substr($0, 3) }' "$file")
+    if [[ $# -eq 1 ]]; then tidy_to_read; else tidy; fi
+    items=$(next_items)
     case ${2:-} in
       "") [[ $# -eq 1 ]] || usage
         echo "${items:-nothing next up}" ;;
       add) [[ $# -eq 3 && -n $3 ]] || usage
-        create
-        item=$(printf '%s' "$3" | tr '\n' ' ')
-        LIST=1 LINE="- $item" insert
+        item=$(one_line "$3")
+        take_lock
+        printf '%s\n' "- $item" >"$work/line"
+        insert "$notes" "$work/line" list
         echo "next up: $item" ;;
       remove) [[ $# -eq 3 && $3 =~ ^[1-9][0-9]*$ ]] || usage
         gone=$(awk -v n="$3" 'index($0, n ". ") == 1' <<<"$items")
-        [[ -n $gone ]] || { echo "settings.sh: no item $3 next up" >&2; exit 1; }
-        ITEM=$3 rewrite "$next_up"' next_up && /^- / && ++n == ENVIRON["ITEM"] + 0 { next } { print }'
+        [[ -n $gone ]] || die "no item $3 next up"
+        take_lock
+        ITEM=$3 rewrite "$notes" '
+          { line[NR] = $0; if (next_up && /^- / && ++n == ENVIRON["ITEM"] + 0) it = NR }
+          END {
+            j = last_below(line, it, NR)
+            for (i = 1; i <= NR; i++) if (i < it || i > j) print line[i]
+          }'
         echo "removed: $gone" ;;
       *) usage ;;
     esac ;;

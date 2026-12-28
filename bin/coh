@@ -243,8 +243,8 @@ workspace=$(jq -r '.result.workspace.workspace_id' <<<"$created")
 in_order "$workspace"
 name_tab "$pane" coordinator
 
-# The project's settings, which the role reads at each start. --review,
-# --merge and --prs set a line each; the rest of the file is kept as it is.
+# The settings, which the role reads at each start. Each flag sets a line for this project alone;
+# the rest of its file, and the settings for all projects, are kept as they are.
 project=$(project_of "$dir")
 if [[ -n $review$merge$prs$permissions$workers$worker_model$compact_at$animations$message_color ]]; then
   [[ -x $settings_sh ]] || die "can't find the coh-settings skill to write the settings: in a terminal, run co-herdr's install.sh again"
@@ -261,7 +261,6 @@ fi
 mode=$(mode_of "$project")
 compact=$(compact_of "$project")
 color=$(color_of "$project")
-settings="$data/projects/$project.md"
 # Where the session runs, and what opens beside it there.
 if $no_repo; then place=$(cd "$dir" && pwd); else place=$(jq -r '.result.workspace.worktree.checkout_path' <<<"$created"); fi
 agent_coordinator_args "$name" "$place" "$mode" "$compact" "$color"
@@ -302,4 +301,6 @@ if $general; then
   echo "general $gname: workspace $gworkspace, pane $gpane, $gwhere"
 fi
 echo "coordinator $name ($coord in herdr): workspace $workspace, pane $pane, $where, permissions $mode${compact:+, compacts at $compact tokens}"
-if [[ -e $settings ]]; then echo "settings: $settings"; fi
+if [[ -x $settings_sh ]]; then
+  while IFS= read -r file; do [[ ! -e $file ]] || echo "settings: $file"; done < <("$settings_sh" --project "$project" files)
+fi

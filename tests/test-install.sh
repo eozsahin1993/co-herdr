@@ -253,11 +253,32 @@ has_line() { grep -qxF -- "$2" "$1" || fail "$1 lacks: $2"; }
 
 two_folders_with_settings_are_left_for_the_user() {
   herdr_coord_installed "$root"
-  mkdir -p "$HOME/.claude/co-herdr/projects"; echo new >"$HOME/.claude/co-herdr/projects/app.md"
+  mkdir -p "$HOME/.claude/co-herdr/projects"; echo "- Merge: you" >"$HOME/.claude/co-herdr/projects/app.md"
   passes "$root/install.sh"
   has "note     both $HOME/.claude/herdr-coord and $HOME/.claude/co-herdr exist"
-  equals "$(cat "$HOME/.claude/co-herdr/projects/app.md")" new
+  equals "$(cat "$HOME/.claude/co-herdr/projects/app.md")" "- Merge: you"
   has_line "$HOME/.claude/herdr-coord/projects/app.md" "- Merge: me"
+}
+
+older_settings_files_are_tidied_up_once() {
+  local data="$HOME/.claude/co-herdr"
+  mkdir -p "$data/projects" "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.claude/skills/herdr/SKILL.md"
+  printf '# app\n\n- Review: skim\n- Merge: me\n- Setup: npm ci\n\n## Next up\n\n- Dark mode?\n' >"$data/projects/app.md"
+  printf '# my web.site\n\n- PRs: stacked\n- a rule\n' >"$data/projects/my web.site.md"
+  cp -R "$data/projects" "$T/old"
+  dry_run
+  has "would tidy up $data/projects/app.md"
+  passes "$root/install.sh"
+  has "tidied up $data/projects/app.md"; has "tidied up $data/projects/my web.site.md"
+  settings_are_there "$HOME/.claude/skills/coh-settings/settings.sh"
+  has_line "$data/projects/notes/app.md" "- Dark mode?"
+  has_line "$data/projects/notes/my web.site.md" "- a rule"
+  has_line "$data/projects/my web.site.md" "- PRs: stacked"
+  diff -r "$T/old" "$data/backup/projects" || fail "the copies aren't what it was"
+  local before; before=$(snapshot)
+  passes "$root/install.sh"
+  lacks "tidied"
+  equals "$(snapshot)" "$before"
 }
 
 a_renamed_clone_takes_its_links_along() {
@@ -278,6 +299,7 @@ check every_skills_description_is_whole
 check an_install_of_herdr_coord_is_upgraded
 check between_the_pull_and_the_install_the_old_folder_counts
 check two_folders_with_settings_are_left_for_the_user
+check older_settings_files_are_tidied_up_once
 check a_renamed_clone_takes_its_links_along
 check the_program_is_fetched_and_goes_with_the_clone
 check without_the_program_it_says_what_to_do

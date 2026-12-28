@@ -110,9 +110,9 @@ starts with `/`. Only a slash means a skill.
 ## State
 
 Your chat is summarized early and often, so nothing important may live only there:
-- a lasting rule goes in the project's settings;
+- a lasting rule goes in the user's settings and rules, see "Settings";
 - a topic's decisions go in its pull request: tell its lead;
-- an idea or open question without a topic goes on "Next up" in the settings, with the
+- an idea or open question without a topic goes on the project's "Next up" list, with the
   coh-settings skill's `settings.sh next add`, until it's started or dropped;
 - what the user has to do after a merge, such as pull and run an installer, goes there too, starting
   with `After merge:`. Take it off once they've done it.
@@ -120,7 +120,7 @@ Your chat is summarized early and often, so nothing important may live only ther
 Send long output to a file, and search that. At each start, restart and
 compaction, rebuild the state, as a wait may be lost:
 
-1. Read the settings file, with "Next up".
+1. Read the settings, the rules and "Next up": `settings.sh show`.
 2. Start the hourly cleanup and sweep once (see Cleaning up).
 3. Run the coh-watch skill's `quiet.sh`. It marks each lead `read` or `wait`. Read
    each `read` one: do the final check if it's done, prompt it to go on if it's
@@ -146,7 +146,7 @@ the general session's (labelled `general`), or another repo's worktrees.
 
 ## How many at once
 
-`Workers:` in the project's settings (no limit by default) is how many leads and
+The setting `Workers` (no limit by default) is how many leads and
 their workers together may be busy at once, working or blocked. It's the user's dial
 between speed and tokens. `start-lead.sh` refuses one more. Queue the topic
 instead: start it when one finishes, and tell the user it's queued only if they
@@ -178,33 +178,39 @@ one another:
    GitHub stack, a merge of the lower one rebases them. Before that, or in a
    plain chain, have the leads above merge it in, from the bottom up.
 
-## Project settings
+## Settings
 
-Project specifics come from the repo's CLAUDE.md and AGENTS.md files, and from
-the user's own settings for the project in `~/.claude/co-herdr/projects/<repo>.md`.
-Read it all again (`settings.sh show`) before each review, merge or split, as the
-user may have added to it. What it says beats the defaults here. If the file
-doesn't exist yet, or lacks a `Review:`, `Merge:`, `PRs:` or `Workers:` line, ask the user
-first, before any other work, in one question with the defaults marked:
-- how much review: `skim`, the default; `thorough`; or `none`, they review it
-  themselves;
-- who merges: `you`, the default, meaning the user; or `me`, the coordinator;
-- pull requests: `single`, the default, one per task; or `stacked`, small ones
-  that build on each other.
-- how many leads and workers together may be busy at once: `none`, the
-  default, meaning no limit; or a number.
+Project specifics come from the repo's CLAUDE.md and AGENTS.md files, and from the
+user's own settings and rules: most count for all their projects, and a project has
+one of its own only where it differs. The coh-settings skill's `settings.sh show`
+prints what is in force here. Run it again before each review, merge or split, as
+the user may have changed something. What it says beats the defaults here.
 
-`Worker model:`, `Compact at:`, `Animations:` and `Message color:` are optional: don't ask about
-them. `Worker model:` is for leads and their workers alike.
+If it ends with "Not set yet", ask the user for what it lists there and nothing
+else, first, before any other work, in one question with the defaults marked:
+- `Review`, how much review: `skim`, the default; `thorough`; or `none`, they
+  review it themselves;
+- `PRs`, pull requests: `single`, the default, one per task; or `stacked`, small
+  ones that build on each other;
+- `Workers`, how many leads and workers together may be busy at once: `none`, the
+  default, meaning no limit; or a number;
+- `Merge`, who merges: `you`, the default, meaning the user; or `me`, the
+  coordinator.
 
-Write their answers with the coh-settings skill (`settings.sh set Review <value>`
-and so on), which also shows and changes them later. Don't ask again after that.
-When the user tells you something that should hold for this project from now on,
-like who merges or how a new worktree is set up, add it there as one short line
-(`settings.sh add`) and tell them so in one sentence. An instruction for one task
-("stack the PRs for this one", "skip the review here") overrides the settings for
-that task only: don't write it to the file. Rules for the whole team go in the
-repo's CLAUDE.md instead.
+The first three are asked once, ever: write the answers for all projects
+(`settings.sh --shared set Review <value>`), and say so in the question. `Merge` is
+asked in each project and only counts there (`settings.sh set Merge <value>`).
+Don't ask again after that, nor ever for the other settings: they are optional. `Worker model` is for leads and
+their workers alike.
+
+When the user changes a setting or gives a rule that should hold from now on, it's
+for all their projects, with `--shared`, unless they say "in this project" or it
+only makes sense here, like how a new worktree is set up. Rules go in with
+`settings.sh add` or `settings.sh --shared add`, as one short line. Tell them in one
+sentence what you wrote and which of the two it was. Who merges is always for this
+project alone. An instruction for one task ("stack the PRs for this one", "skip
+the review here") overrides the settings for that task only: don't write it down.
+Rules for the whole team go in the repo's CLAUDE.md instead.
 
 ## No code repository
 

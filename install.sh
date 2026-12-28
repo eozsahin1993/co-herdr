@@ -89,7 +89,7 @@ if [[ -d $old_data && ! -e $data ]]; then
     echo "moved    $old_data to $data, and left a link to it there"
   fi
 elif [[ -d $old_data && ! $old_data -ef $data ]]; then
-  echo "note     both $old_data and $data exist, and only the second is used: move over by hand what you miss from projects/"
+  echo "note     both $old_data and $data exist, and only the second is used: move over by hand what you miss from settings.md and projects/"
 fi
 
 link "$here/bin/coh" "$HOME/.local/bin/coh"
@@ -116,6 +116,14 @@ for old in "$HOME"/.claude/coordinator/projects/*.md; do
   if [[ -e $new ]]; then echo "note     both $old and $new exist: merge them by hand"
   elif $dry; then echo "would move $old to $new"
   else mv "$old" "$new" && echo "moved    $old to $new"; fi
+done
+
+# A project's file has only its settings now, not its rules and "Next up": see settings.sh.
+settings_sh="$here/skills/coh-settings/settings.sh"
+for file in "$data"/projects/*.md; do
+  [[ -e $file ]] || continue
+  if $dry; then "$settings_sh" --project "$(basename "$file" .md)" tidy --dry-run
+  else "$settings_sh" --project "$(basename "$file" .md)" tidy || echo "note     $file stays as it is for now, and works all the same"; fi
 done
 
 # The report and usage panes run a program that is ready-made for this machine. Everything else

@@ -1,15 +1,19 @@
 ---
 name: coh-settings
-description: "Show and change how the coordinator works in this project: how much review, who merges, single or stacked pull requests, which model leads and workers use, when it compacts, whether the panes are animated, the color of the user's messages, and the user's own lines. Also keeps the 'Next up' list of ideas and open questions. Use when the user types /coh settings, or asks to see or change the coordinator's settings or what's next up."
+description: "Show and change how the coordinator works, in all of the user's projects or in this one: how much review, who merges, single or stacked pull requests, which model leads and workers use, when it compacts, whether the panes are animated, the color of the user's messages, and the user's own rules. Also keeps the 'Next up' list of ideas and open questions. Use when the user types /coh settings, or asks to see or change the coordinator's settings or what's next up."
 user-invocable: false
 ---
 
 # Coordinator settings
 
-Each project's settings are one short file,
-`~/.claude/co-herdr/projects/<project>.md`, with one line per setting. The
-coordinator reads it at each start and before each review, merge or split.
-`settings.sh` in this skill's folder reads and writes it. Run it from inside
+Settings and rules for all of the user's projects are in one file,
+`~/.claude/co-herdr/settings.md`. A project only has a setting of its own where it differs,
+in `projects/<project>.md` there. Its own rules and its "Next up" list are in
+`projects/notes/<project>.md`. For each setting, the project's own value counts, else the shared one, else
+the default. Only `Merge` never comes from the shared file: each project says for itself who merges.
+
+The coordinator reads them at each start and before each review, merge or split.
+`settings.sh` in this skill's folder reads and writes them. Run it from inside
 the project.
 
 ## Show them
@@ -18,8 +22,9 @@ the project.
 <skill dir>/settings.sh show
 ```
 
-Show the user a short table: each setting, its value, and the default. List
-any line of their own below it.
+It prints one table, with the value in force and where it comes from: **this project** marks
+where this one differs. Show the user that table, and the rules below it. What it lists under "Not
+set yet" only the coordinator asks for, as its role says.
 
 | Setting | Values | Default |
 |---|---|---|
@@ -39,31 +44,39 @@ repo says what another one needs.
 
 ## Change them
 
-- **A specific change** ("stack my PRs here", "you can merge"): make that one
-  change and confirm it in a sentence. Don't ask about the rest.
+- **A specific change** ("review more thoroughly", "stack my PRs in this project"): make
+  that one change and confirm it in a sentence. Don't ask about the rest.
+- **For all projects, or for this one:** all, with `--shared`, unless the user says "in
+  this project" or "here". If the project has its own value, the script says that this one still
+  counts here: then also take that out with `remove`, as the user wants the new one here too.
+  A value that is the same as the shared one gets no line of its own: the project then follows the
+  shared one, also when that changes. `Merge` is always for this project alone, and the script refuses it with `--shared`.
 - **"Show my settings", or `/coh settings` with nothing else:** show them,
   then ask with the AskUserQuestion tool. Ask one question per setting, with
   the current value first and marked "(current)". Change only what they
-  picked differently. Their own lines (a setup command, a rule) come
-  in through "Other".
+  picked differently, and ask whether it's for all projects or this one if they didn't
+  say. Their own rules (a setup command, a habit) come in through "Other".
 
 ```bash
-<skill dir>/settings.sh set Review thorough        # replaces the old line
-<skill dir>/settings.sh add 'Setup: npm ci'        # a line of the user's own
-<skill dir>/settings.sh remove Merge               # back to the default
+<skill dir>/settings.sh --shared set Review thorough    # for all projects
+<skill dir>/settings.sh set Review thorough             # for this project alone
+<skill dir>/settings.sh remove Review                   # this project follows the shared one again
+<skill dir>/settings.sh --shared add 'Write PR texts in English'   # a rule, for all projects
+<skill dir>/settings.sh add 'Setup: npm ci'             # a rule, for this project
 ```
 
-Then say in one sentence what changed. It counts from the coordinator's next
+Then say in one sentence what changed, and whether it's for all projects or this one:
+"All your projects are reviewed thoroughly from now on." It counts from the coordinator's next
 decision, with no restart needed; `Permissions` waits for the next start
 of the coordinator, or of each lead or worker, `Compact at` for the next start of the
 coordinator, overriding `/autocompact` from then on, `Message color` for the next start of each session, and `Worker model` for the next lead or worker.
 
-The same settings can be given when the user starts a coordinator in a terminal:
+The same settings can be given, for that project alone, when the user starts a coordinator in a terminal:
 `coh <name> [dir] --review … --merge … --prs … --permissions … --workers … --worker-model … --compact-at … --animations … --message-color …`.
 
 ## Next up
 
-Ideas and open questions that have no topic yet, in the same file, so they outlive
+Ideas and open questions that have no topic yet, a list for each project, so that they outlive
 the chat. One short line each:
 
 ```bash

@@ -13,8 +13,8 @@ afterwards that this was done.
 
 ## How much
 
-The project's settings file (`~/.claude/co-herdr/projects/<repo>.md`) says
-how much, in its `Review:` line, and your brief repeats it:
+The `Review` setting says how much, and your brief repeats it. Without one, ask
+the coh-settings skill's `settings.sh get Review`:
 
 | `Review:` | what happens |
 |---|---|
