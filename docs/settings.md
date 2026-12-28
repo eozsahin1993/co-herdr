@@ -96,7 +96,8 @@ out stays the default:
 - **`auto`**, for the model of leads and workers: it's picked for each topic. For one topic you can also just say so: "take Opus at
   max effort for this one".
 - **They count from the next start of each**: leads and workers when they are started, the coordinator once it's restarted. For that,
-  close its Claude, and run `coh resume` in a terminal. The general session always has your default.
+  close its Claude, and run `coh resume` in a terminal. The general session always has your default. After a restart of herdr, herdr itself
+  brings leads and workers back, and without their effort: they go on at the default one.
 
 co-herdr passes on what you write as it is, so everything that `claude --model` and `claude --effort` take works: `opus`, a full
 model name, `low` to `max`. It asks Claude Code what becomes of it, when you set it and at each start:

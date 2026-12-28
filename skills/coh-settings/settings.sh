@@ -866,8 +866,12 @@ now_is() { if $is_shared; then value=$(counts_in "$shared" "$1") from=shared; el
 
 # from_when <Key>: from when a change of it counts, for those that don't count at once.
 from_when() {
+  local value from
   case $1 in
-    "Coordinator "*) echo "it counts once the coordinator is restarted: close its Claude, and run coh resume in a terminal" ;;
+    "Coordinator "*)
+      echo "it counts once the coordinator is restarted: close its Claude, and run coh resume in a terminal"
+      now_is "Coordinator model"
+      [[ $1 != "Coordinator model" || ( -n $value && $value != default ) ]] || echo "but without a model of its own, a coordinator that is resumed keeps the one its conversation had" ;;
     "Lead "*) echo "it counts for leads started from now on" ;;
     "Worker "*) echo "it counts for workers started from now on, not for leads: those have Lead ${1#* }" ;;
   esac

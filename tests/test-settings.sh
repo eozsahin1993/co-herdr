@@ -317,6 +317,9 @@ what_claude_would_not_do_as_asked_is_said() {
   passes "$settings" --shared set 'Coordinator effort' max
   has "once the coordinator is restarted"; has "coh resume"
   passes "$settings" --shared remove 'Coordinator effort'; has "coh resume"
+  lacks "keeps the one"
+  passes "$settings" --shared set 'Coordinator model' opus; lacks "keeps the one"
+  passes "$settings" --shared remove 'Coordinator model'; has "keeps the one its conversation had"
   passes "$settings" check 'Lead model' 'opus max'; equals "$out" ""
   exits 1 "$settings" check 'Lead model' 'opus hihg'
   is 'Lead effort' xhigh
