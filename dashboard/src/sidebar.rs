@@ -1,7 +1,7 @@
 //! What herdr's own sidebar shows of the topics while the report runs.
 
 use crate::herdr;
-use crate::report::{mark, Facts, Report, Stage, Topic, STAGES};
+use crate::report::{mark, Facts, Report, Stage, Topic};
 use crate::time::{now, span};
 use crate::{state, theme};
 use indexmap::IndexMap;
@@ -167,7 +167,8 @@ fn need(facts: &Facts, topic: &Topic) -> Option<String> {
         return Some(what.to_owned());
     }
     let far = facts.far(topic);
-    far.pull.filter(|_| far.yours).map(|pull| format!("#{pull} for your review"))
+    let number = far.pull.map_or(String::new(), |pull| format!("#{pull} "));
+    far.yours.then(|| format!("{number}for your review"))
 }
 
 /// For how long a lead has worked, by the minute: so its line changes once a minute at most.
@@ -180,7 +181,7 @@ fn working(topic: &Topic, now: f64) -> Option<String> {
 fn line(facts: &Facts, topic: &Topic) -> String {
     let mut far = facts.far(topic);
     if far.pull.is_none() && !facts.github_read {
-        far.stages = vec![Stage::Unknown; STAGES.len()]; // there may be one: the pane says so, a line can't
+        far.stages = vec![Stage::Unknown; far.stages.len()]; // there may be one: the pane says so, a line can't
     }
     let dots: Vec<&str> = far.stages.iter().map(|stage| stage.dot()).collect();
     format!("{} {}{}", mark(topic.status.as_deref()), dots.join("─"), if far.yours { " YOUR REVIEW" } else { "" })

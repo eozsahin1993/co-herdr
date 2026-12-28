@@ -59,7 +59,8 @@ The lead's report is a claim: check it before you merge or tell the user. Never
 open a diff, a log or a long file yourself: give the pull request and this list to
 one subagent, which returns what's off in under ten lines. Run the coh-review skill's
 `reviewing.sh start <lead>` right before it, and `reviewing.sh end <lead>` as soon as it has
-answered, whatever it says: the user's report shows `reviewing` in between.
+answered, whatever it says: the user's report shows `reviewing` in between, and then
+that commit as reviewed.
 
 - CI passed on the branch's last commit. If `gh pr checks` can't read it with the
   user's token, `gh run list --branch <branch>` can.

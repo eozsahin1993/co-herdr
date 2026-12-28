@@ -204,6 +204,18 @@ leads_that_work_are_listed_below_with_their_time() {
   equals "$(told w1)" ""         # and no stages: these lines don't show them
 }
 
+a_review_without_a_pull_request_has_no_number() {
+  herdr_socket; touch "$FAKE/not-github"
+  topic w1 feat/a idle; git -C "$path" commit -q --allow-empty -m "feat: a"
+  passes live report "$FAKE/told"
+  has "not on GitHub"
+  # Known to be elsewhere only once gh has said so, and its topics are asked for again 5 seconds later.
+  live report "$T/done" >/dev/null & local screen=$!
+  sleep 8; touch "$T/done"; wait "$screen"
+  equals "$(sent w1:p1 | tail -n 1)" '{"need":"for your review","first":"2"}'
+  [[ $(told w1) == *"· ●─◉─○ YOUR REVIEW"* ]] || fail "$(told w1)"
+}
+
 without_the_line_for_it_working_leads_are_not_listed() {
   herdr_socket
   before_working
@@ -251,7 +263,7 @@ github_out_of_reach_is_not_shown_as_a_stage() {
   github open feat/a 1 SUCCESS
   touch "$FAKE/gh-down"
   passes live report "$FAKE/told"
-  equals "$(told w1)" "! ?─?─?─?─?"
+  equals "$(told w1)" "! ?─?─?─?"
 }
 
 only_one_report_of_a_repo_sends() {
@@ -263,7 +275,7 @@ only_one_report_of_a_repo_sends() {
   equals "$(wc -l <"$FAKE/told" | tr -d ' ')" 1   # an unchanged line goes out every 5 seconds
   rm "$FAKE/told"
   passes live report "$FAKE/told"                 # and the next one can
-  equals "$(told w1)" "· ◉─○─○─○─○"
+  equals "$(told w1)" "· ◉─○─○─○"   # and no CI, as the project has none
 }
 
 a_herdr_without_it_is_not_asked_again_at_once() {
@@ -296,6 +308,7 @@ check the_command_passes_it_on
 check each_topic_gets_its_stages_on_one_line
 check leads_say_what_they_wait_for_and_workers_are_marked
 check leads_that_work_are_listed_below_with_their_time
+check a_review_without_a_pull_request_has_no_number
 check without_the_line_for_it_working_leads_are_not_listed
 check a_worker_without_its_lead_shows_as_itself
 check the_agents_list_is_only_changed_with_our_lines_in_the_config

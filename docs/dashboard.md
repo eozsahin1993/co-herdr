@@ -23,7 +23,7 @@ website 3 open · 1 recently merged   1 needs you
                                     work    PR      CI      review  merged
 ▌ ! fix-login-timeout  needs you    ◉───────○───────○───────○───────○  4m
     asks: Keep people signed in for 30 days?
-▌ ✓ fix-token-refresh  your review  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  1h 35m  #42
+▌ ✓ fix-token-refresh  your review  ●━━━━━━━●━━━━━━━●━━━━━━━●───────○  1h 35m  #42
     Refresh the token before it runs out
 ▌ ▸ feat-export-csv    working      ◉━━━━━━━○───────○───────○───────○  12m  +2
     CSV export of the orders
@@ -63,6 +63,31 @@ It asks herdr every 5 seconds and GitHub every 2 minutes, also while its tab is 
 
 If your GitHub token can't read a pull request's checks, CI is what the workflow runs of its last commit say: running
 while any of them runs, and failed if any failed. If it can't read those either, CI is a `?` on yellow.
+
+### The steps
+
+The bar has the steps that your project has, the same for all its topics:
+
+| Your project | Steps |
+|---|---|
+| on GitHub, with CI | work, PR, CI, review, merged |
+| on GitHub, without CI | work, PR, review, merged |
+| not on GitHub | work, review, merged |
+
+It fills from left to right. So a review that was done before CI passed only shows once CI has.
+
+- **CI**: a project has it if a workflow on its default branch runs for pull requests, or for pushes to any branch. CI from
+  elsewhere is known by the checks it leaves on pull requests. Of several runs of a workflow for the same commit, only
+  the last one counts, as for a merge.
+- **review** is full once agents have reviewed the branch's last commit, or the pull request is approved on GitHub. A new
+  commit empties it again, until that is reviewed too, at the latest in the coordinator's final check. The reviewed commit
+  is in the repo's git settings, as `branch.<branch>.coordReviewed`. With `Review: none` no agent fills it: the review is
+  yours alone.
+- **Not on GitHub**: the title says so, and git tells the rest. Work is done once the lead has stopped and something is
+  committed, and merged once all of that is in the default branch, on the remote or in your clone. The list of merged
+  ones has the last commit of each merge. A squashed one can't be told from any other commit.
+
+If GitHub can't be read just now, the steps stay, and the title says `gh can't read GitHub`.
 
 ### What a row says
 
