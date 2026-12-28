@@ -326,15 +326,21 @@ is_inside() {
   inside "$new_data/projects/projects"
   [[ -d $inner && ! $inner -ef $new_data/projects ]]
 }
-# take_out: puts that link in the place of projects/, unless there are settings in it that the user's folder hasn't got.
-# Only settings and notes count for that, as Finder leaves files of its own there.
-take_out() {
-  local item kept copied=""
+# has_own: whether there are settings in projects/ that the user's folder hasn't got, and says so. Only settings and notes
+# count, as Finder leaves files of its own there.
+has_own() {
+  local item
   while IFS= read -r item; do
     if same "$item" "$inner/${item#"$new_data/projects/"}"; then continue; fi
-    echo "note     $new_data/projects has settings of its own, such as ${item##*/}, so your link to $inner is inside it and doesn't count. Move them there, and run this again"
-    return
+    echo "note     $new_data/projects has settings of its own, such as ${item##*/}, so your link to $inner is inside it and doesn't count. Move them there, and run install.sh again"
+    return 0
   done < <(find "$new_data/projects" ! -type d -name '*.md')
+  return 1
+}
+# take_out: puts that link in the place of projects/, unless has_own.
+take_out() {
+  local kept copied=""
+  if has_own; then return; fi
   keep "$new_data/projects" "$inner" || stay "$new_data/projects couldn't be renamed"
   remove "$kept/projects"
   remove_empty "$kept" || true
@@ -403,7 +409,8 @@ if $dry; then
   for place in ${todo[@]+"${todo[@]}"}; do echo "would move $place to $new_data, and leave a link to it there"; done
   if [[ -n $stale ]]; then echo "would put $stale aside, as it isn't in use any more"; fi
   if [[ ${#todo[@]} -eq 0 ]] && ! linked; then echo "would link $old_data -> $new_data, for what still goes by its old place"; fi
-  if is_inside; then echo "would look whether your link in $new_data/projects can take its place"; fi
+  # What is only for the user to do is no "would": get.sh takes each of those for something left to do.
+  if is_inside && ! has_own; then echo "would put your link to $inner in the place of $new_data/projects, which it is inside of"; fi
   if [[ $new_state/ != "$new_data"/* ]] && { is_folder "$new_data/state" || is_folder "${from:-/nowhere}/state"; }; then echo "would move its state/ to $new_state, and leave a link to it there"; fi
   exit 0
 fi

@@ -52,6 +52,8 @@ in_place() {
 again() {
   local before; before=$(listing "$HOME")
   passes "${1:-$root/install.sh}"; lacks "moved "; lacks "linked "; lacks "both had"
+  # get.sh takes any "would" for something left to do.
+  passes "$root/bin/move.sh" --dry-run; lacks would
   equals "$(listing "$HOME")" "$before"
 }
 

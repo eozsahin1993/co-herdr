@@ -45,11 +45,17 @@ their_scripts_run_after_co_herdr_on_a_new_machine() {
 a_link_that_ended_up_inside_projects_takes_its_place() {
   places; own_repos; installed "$old"; mkdir "$old/projects"; their_scripts
   [[ -L $old/projects/projects ]] || fail "the test is wrong"
+  passes "$root/install.sh"; in_place; links_arrived; again
+  # And one made later, which the dry run tells of.
+  another_home; own_repos; passes "$root/install.sh"; mkdir "$new/projects"; their_scripts
+  passes "$root/bin/move.sh" --dry-run; has "would put your link to"
   passes "$root/install.sh"; in_place; links_arrived; again; no_file "$new/projects.before-co-herdr"
 }
 but_not_over_settings_of_its_own() {
   places; own_repos; installed "$old"; mkdir "$old/projects"; echo "- Merge: you" >"$old/projects/web.md"; their_scripts
   passes "$root/install.sh"; in_place; has "has settings of its own, such as web.md"
+  # Only the user can do that, so it's nothing that is left for an install.
+  passes "$root/bin/move.sh" --dry-run; has "has settings of its own, such as web.md"; lacks would
   equals "$("$root/skills/coh-settings/settings.sh" --project web get Merge)" you
   equals "$(listing "$HOME/setup"; listing "$HOME/dots")" "$repos"
 }
