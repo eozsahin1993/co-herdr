@@ -13,12 +13,14 @@ just say what you want. It works with Claude Code, and no other agent yet.
 
 ## The team
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/how-dark.svg">
   <img src="docs/pictures/how-light.svg" width="560" alt="You tell the coordinator what you want. It starts one lead per task, each on its own branch. One lead works alone, another has two workers, which share its branch. Each lead makes one pull request, which is reviewed and passes CI. You merge it, or the coordinator does.">
 </picture>
+</p>
 
-| | |
+| Agent | What it does |
 |---|---|
 | **Coordinator** | Plans, hands out tasks, checks the results and reports to you. It changes no files itself: [a guard](docs/how-it-works.md#the-coordinator-makes-no-changes) holds it to that, unless you type `/coh yourself`. |
 | **Lead** | Owns one task, also called a topic. It changes the code on its own branch, has it reviewed by a fresh agent, and opens the pull request. |
