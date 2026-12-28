@@ -148,7 +148,8 @@ also drops a project's `Worker model` that is the same as for all projects, and 
 
 The coordinator, the leads and the workers run in the same Claude Code permission mode:
 
-- `auto`: ordinary steps run without asking, and risky ones are checked or blocked.
+- `auto`: ordinary steps run without asking, and risky ones are checked or blocked. That can also be a merge with
+  `Merge: me`, as Claude Code goes by what was said in the chat. The coordinator then tells you, and asks.
 - `manual`: a person approves each step.
 - `acceptEdits`: edits to files run, and commands ask.
 
