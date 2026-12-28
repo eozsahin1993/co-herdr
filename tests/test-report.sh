@@ -276,11 +276,12 @@ what_each_is_doing_goes_under_it() {
   report 80 22
   in_order feat-b "asks: Keep people signed in?" feat-c "asks to use Bash" feat-a "Dark mode[31m in the settings" feat-d
   lacks secret; lacks "signed in for"
-  equals "$(grep -c '^▌   ' <<<"$out")" 3
+  equals "$(grep -c '^    [Da]' <<<"$out")" 3
+  equals "$(grep -c '▌' <<<"$out")" 4     # the mark is on the first line of each only
   report 30 22; has "asks: Keep people signed…"
   report 80 8     # no room for all of them: then none
   in_order feat-b feat-c feat-a feat-d
-  equals "$(grep -c '^▌   ' <<<"$out" || true)" 0
+  equals "$(grep -c '^    [Da]' <<<"$out" || true)" 0
 }
 
 a_narrow_pane_is_cut_to_its_width() {

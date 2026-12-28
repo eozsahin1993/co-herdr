@@ -698,7 +698,8 @@ impl Screen for Report {
                     doing = format!("{}…", doing.trim_end());
                 }
                 let waits = facts.order(topic) < 2;
-                out.push(vec![s("▌", color).to(goes(topic, &far)), s(format!("   {doing}"), if waits { color } else { p.dim })]);
+                // No mark here: many terminals leave a gap between two, and one topic would look like two.
+                out.push(vec![s(format!("    {doing}"), if waits { color } else { p.dim }).to(goes(topic, &far))]);
             }
         }
         if !hidden.is_empty() {
@@ -904,12 +905,33 @@ mod tests {
             assert_eq!(on(&rows, "▌ · gone"), "5 5 5 5 5", "merged, and its lead is gone");
             assert_eq!(on(&rows, "✓ #4"), "4 4 4 4 4", "{cols}");
             let nothing =
-                |(row, _): &&(String, String)| row.is_empty() || ["app", "merged", "    "].iter().any(|t| row.starts_with(t));
+                |(row, _): &&(String, String)| row.is_empty() || ["app", "merged", "     "].iter().any(|t| row.starts_with(t));
             assert!(rows.iter().filter(nothing).count() >= 4);
             assert!(rows.iter().filter(nothing).all(|(_, goes)| goes == "- -"), "{rows:?}");
         }
         // The number is cut off: all that is left of the row is the lead's.
         assert_eq!(on(&clicks(&report, 30, 30), "▌ ▸ a"), "p1 p1");
+    }
+
+    #[test]
+    fn a_topics_mark_is_on_its_first_line_only() {
+        let mut asks = open("a", Some("p1"), "asks: Which one?");
+        asks.status = Some("blocked".to_owned());
+        let report = report(vec![asks, open("b", Some("p2"), "its title")]);
+        // Wide and narrow, without animations, and with them, bright and not.
+        for cols in [113, 80, 57, 30] {
+            for beat in [None, Some(Beat { step: 0, runs: true }), Some(Beat { step: 4, runs: true })] {
+                let lines = report.frame(cols, 30, &OWN, beat);
+                let row = |text: &str| lines.iter().position(|line| paint_plain(line, cols).contains(text)).unwrap();
+                for (name, doing, color) in [(" a ", "asks: Which one?", OWN.red), (" b ", "its title", OWN.dim)] {
+                    let at = row(name);
+                    assert!(paint_plain(&lines[at], cols).starts_with("▌ "), "{cols} {beat:?}");
+                    assert_eq!(paint_plain(&lines[at + 1], cols), format!("    {doing}"), "{cols} {beat:?}");
+                    let goes = Target::Agent(if name == " a " { "p1" } else { "p2" }.to_owned());
+                    assert!(lines[at + 1] == [s(format!("    {doing}"), color).to(Some(goes))], "{cols} {beat:?}");
+                }
+            }
+        }
     }
 
     #[test]
