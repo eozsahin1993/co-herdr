@@ -155,6 +155,9 @@ case "${1:-} ${2:-}" in
       exit
     fi
     jq -n --arg ws "$(option --workspace "$@")" '{result: {panes: [{pane_id: $ws}]}}' ;;
-  "pane read") if [[ -e $FAKE/screen-$3 ]]; then cat "$FAKE/screen-$3"; fi ;;
+  # Without a screen of its own, a pane has zsh's empty prompt.
+  "pane read")
+    if [[ -e $FAKE/screen-$3 ]]; then cat "$FAKE/screen-$3"; exit; fi
+    panes | jq -r --arg id "$3" '.[] | select(.pane_id == $id) | "me@mac \(.cwd | split("/") | last) % "' ;;
   *) echo "herdr $*" >>"$FAKE/unknown"; exit 64 ;;
 esac

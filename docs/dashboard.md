@@ -136,7 +136,8 @@ coh layout report    # only that one
 
 It opens the panes that are missing, and starts the report and the usage again where they fell back to a shell. It goes
 by the panes' names, so keep those. Panes of your own, and any pane where something else runs or may be typed, stay as
-they are. In the folder of another coordinator, as after a `cd` there, it's about that one's panes, and says so. If you
+they are. It knows an empty prompt only by the usual look of zsh, bash or Oh My Zsh: at any other, it says what to run
+there. In the folder of another coordinator, as after a `cd` there, it's about that one's panes, and says so. If you
 moved things so that a missing pane has no clear place, it says so and opens none.
 
 For a shell in the coordinator's folder, split a pane with herdr's own keys.

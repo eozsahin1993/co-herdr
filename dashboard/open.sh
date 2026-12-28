@@ -10,7 +10,7 @@
 # Safe to run again, as `coh layout` does. It goes by the panes' names:
 # - a missing pane is opened in its place, never a second one of a name;
 # - the report or the usage is started again only in the pane of that name, and
-#   only while that sits at a shell prompt with nothing typed, as after a restart of herdr;
+#   only while that sits at a usual shell prompt with nothing typed, as after a restart of herdr;
 # - every other pane is left alone, and so is everything if the user's own changes
 #   leave no clear place for a missing pane. It says so then.
 set -euo pipefail
@@ -74,18 +74,20 @@ at_prompt() {
     and (.foreground_processes[0].name | IN("sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "elvish", "xonsh"))' <<<"$now" >/dev/null || return 1
   [[ $(cd "$(jq -r '.foreground_processes[0].cwd // empty' <<<"$now")" 2>/dev/null && pwd -P) == "$dir" ]]
 }
-# nothing_typed <pane>: whether the prompt there is clearly empty, as the command would end up behind
-# what is typed. A prompt can look like anything, so in doubt it isn't. It goes by the last line on the
-# screen. That is empty if it's just what came before our own command higher up, or if it ends as
-# prompts do, or in the folder's name, without the end of a prompt and more text before that.
+# nothing_typed <pane>: whether the prompt there is surely empty, as the command would end up behind
+# what is typed, and run it too. A prompt can look like anything, and so can a line that goes on, so
+# only a last line that is, from its start to its end, a usual prompt for this folder counts: the
+# defaults of zsh, bash and Oh My Zsh. With any other, the user has to start the pane.
 nothing_typed() {
-  local screen line before
-  screen=$(herdr pane read "$1" --source visible | sed 's/[[:space:]]*$//') || return 1
-  line=$(grep . <<<"$screen" | tail -n 1) || return 0  # an empty screen
-  before=$(sed -nE 's/^(.*[^[:space:]]) +~\/[^ ]*\/(coh|coordinator|pane\.sh) (report|usage)( --no-repo)?$/\1/p' <<<"$screen" | tail -n 1)
-  [[ -z $before || $line != "$before" ]] || return 0
-  ! grep -E '([$%#>]|❯|»|λ|✗) [^[:space:]]|\) ([^[:space:]✗]|✗.)' <<<"$line" >/dev/null || return 1
-  [[ $line == *"${dir##*/}" ]] || grep -E '([$%#>)]|\]|❯|»|λ|✗|➜)$' <<<"$line" >/dev/null
+  local line name=${dir##*/} path=$dir who='[A-Za-z0-9._-]+'
+  if [[ $dir == "$HOME" ]]; then name='~' path='~'
+  elif [[ $dir == "$HOME"/* ]]; then path="~${dir#"$HOME"}"; fi
+  line=$(herdr pane read "$1" --source visible | sed 's/[[:space:]]*$//' | grep . | tail -n 1) || return 1
+  [[ $line =~ ^$who@$who\ "$name"\ %$ ]] ||                        # zsh:               me@mac web %
+    [[ $line =~ ^$who:"$name"\ $who\$$ ]] ||                      # bash on a Mac:     mac:web me$
+    [[ $line =~ ^$who@$who:"$path"\$$ ]] ||                       # Debian and Ubuntu: me@box:~/web$
+    [[ $line =~ ^\[$who@$who\ "$name"\]\$$ ]] ||                  # Fedora:            [me@box web]$
+    [[ $line =~ ^➜\ \ "$name"(\ git:\([^[:space:]\(\)]+\)(\ ✗)?)?$ ]]  # Oh My Zsh:  ➜  web git:(main) ✗
 }
 # The one way in: what the user types in any other pane, too. With its folder, as that may
 # not be on the PATH. The pane's own shell reads the ~, whichever shell that is.
