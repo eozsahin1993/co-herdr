@@ -113,12 +113,21 @@ start_herdr() {
 # finish_start: what a coordinator that is back still lacks if its start was stopped halfway: the
 # panes beside it, and its first message. herdr goes on starting Claude after a Ctrl-C here.
 finish_start() {
-  local ws folder
-  IFS='|' read -r ws folder < <(herdr agent get "$coord" 2>/dev/null | jq -r '.result.agent | "\(.workspace_id)|\(.cwd)"') || return 0
+  local ws folder turns
+  IFS='|' read -r ws turns folder < <(herdr agent get "$coord" 2>/dev/null | jq -r '.result.agent | "\(.workspace_id)|\(.completion_seq // "")|\(.cwd)"') || return 0
   if [[ -x $dashboard/open.sh ]]; then HERDR_WORKSPACE_ID=$ws "$dashboard/open.sh" >/dev/null 2>&1 || true; fi
-  [[ -z $(agent_latest "$folder" "$coord") ]] || return 0
+  # Only one that nobody has spoken to: herdr has seen no turn of it, and there is no conversation either.
+  if [[ -n $turns || -n $(agent_latest "$folder" "$coord") ]]; then return 0; fi
   herdr agent wait "$coord" --until idle --timeout 60000 >/dev/null 2>&1 || true
   send_prompt "$coord" "$first_prompt"
+}
+
+# general_is_back: whether there is a general session, once one whose start was stopped halfway, or that
+# lost its Claude, is brought back.
+general_is_back() {
+  if herdr agent get "$gname" >/dev/null 2>&1; then return 0; fi
+  if ! $no_repo && ! git -C "$dir" show-ref --verify --quiet "refs/heads/$gname"; then return 1; fi
+  HERDR_ENV=1 "$self" resume "$gname" --fresh >/dev/null 2>&1 || ! $no_repo
 }
 
 # go_there: to the coordinator, for whoever typed this.
