@@ -4,6 +4,9 @@
 # pushes, and says to start a lead instead, so that a coordinator holds to its role. Its
 # subagents are held to it too.
 #
+# It also refuses a merge that the coh-watch skill's may-merge.sh hasn't said yes to in the last ten
+# minutes: that script looks for the review, the final check, CI and what the user said.
+#
 #   guard.sh     Claude Code runs this, with JSON on stdin: before each tool that can change a
 #                file (PreToolUse), and with each message of the user (UserPromptSubmit)
 #
@@ -37,6 +40,16 @@ fi
 
 # In bytes: faster, and no text is invalid.
 found=$(LC_ALL=C awk -f "$here/guard.awk" <<<"$input" 2>/dev/null) || exit 0
+if [[ $found == "merge "* ]]; then
+  commit=${found#merge }
+  yes="$data/state/may-merge"
+  # A stack is merged by its number: for that, any yes has to do.
+  if [[ $commit =~ ^[0-9a-f]{40}$ ]]; then yes+="/$commit"; elif [[ $commit != any ]]; then yes=/nowhere; fi
+  if [[ -n $(find "$yes" -type f -mmin -10 2>/dev/null) ]]; then exit 0; fi
+  jq -nc '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
+    permissionDecisionReason: "Merge only on a yes of the coh-watch skill'"'"'s may-merge.sh <branch> <the commit you checked>, right before, and with the option it gives: --match-head-commit <commit>. Run it in a command of its own."}}'
+  exit 0
+fi
 [[ -n $found ]] || exit 0
 jq -nc --arg found "$found" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
   permissionDecisionReason: "A coordinator and its subagents make no changes (\($found)): give it to a lead, with the coh-kickoff skill. Scratch files go in /tmp."}}'

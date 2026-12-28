@@ -158,13 +158,15 @@ approved on GitHub.
 | Label | What it means | What you do |
 |---|---|---|
 | **needs you** | the lead asks something, shown below it | click the row, and answer |
-| **your review** | the pull request is ready | look at it, then say "merge it" |
+| **your review** | the pull request is ready and checked | look at it, then say "merge it" |
 | **working**, **running tests** | the lead is busy | nothing |
 | **reviewing** | another Claude looks at the change | nothing |
+| **coordinator** | the lead is finished, and the coordinator checks or merges it next | nothing. If it stays, ask the coordinator |
+| **on hold** | you're talking with its lead, or wanted it kept | say when it can go on |
 | **CI running**, **fixing CI** | the lead waits for CI, or works on what it found | nothing |
 | **CI failed** | and nobody works on it yet. The coordinator sends the lead back to it | nothing |
 | **CI not run** | CI was cancelled before it began, so it neither passed nor failed | ask the coordinator to start it again |
-| **done** or **idle** | the lead stopped. The coordinator looks at what it did, and tells you if it needs you | nothing |
+| **done** or **idle** | the lead stopped before it had a pull request. The coordinator looks at what it did, and tells you if it needs you | nothing |
 
 - Click a task to go to its lead. Click an underlined `#41` to open that pull request.
 - `+2` on a row means that the lead started two helpers for parts of its task, called workers.

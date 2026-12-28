@@ -1,7 +1,7 @@
 //! What herdr's own sidebar shows of the topics while the report runs.
 
 use crate::herdr;
-use crate::report::{mark, Facts, Report, Stage, Topic};
+use crate::report::{mark, Facts, Report, Stage, Topic, Turn};
 use crate::time::{now, span};
 use crate::{state, theme};
 use indexmap::IndexMap;
@@ -199,7 +199,7 @@ fn need(facts: &Facts, topic: &Topic) -> Option<String> {
     }
     let far = facts.far(topic);
     let number = far.pull.map_or(String::new(), |pull| format!("#{pull} "));
-    far.yours.then(|| format!("{number}for your review"))
+    (far.turn == Some(Turn::You)).then(|| format!("{number}for your review"))
 }
 
 /// For how long a lead has worked, by the minute: so its line changes once a minute at most.
@@ -215,7 +215,12 @@ fn line(facts: &Facts, topic: &Topic) -> String {
         far.stages = vec![Stage::Unknown; far.stages.len()]; // there may be one: the pane says so, a line can't
     }
     let dots: Vec<&str> = far.stages.iter().map(|stage| stage.dot()).collect();
-    format!("{} {}{}", mark(topic.status.as_deref()), dots.join("─"), if far.yours { " YOUR REVIEW" } else { "" })
+    format!(
+        "{} {}{}",
+        mark(topic.status.as_deref()),
+        dots.join("─"),
+        if far.turn == Some(Turn::You) { " YOUR REVIEW" } else { "" }
+    )
 }
 
 /// Have herdr's agents list show what waits on the user, and below it the leads that work.

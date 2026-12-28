@@ -55,11 +55,12 @@ As the report takes the mouse for this, you can't select its text with it: `coh 
 where you can.
 
 What waits on you comes first: blocked topics in red, then a teal `your review` for pull requests that wait on your
-own review. With `Merge: you` that's every one, else only those on
-branches you said you'd review, which the coordinator or the lead has written down. The last ten merged pull requests
+own review, once the coordinator has checked them. With `Merge: you` that's every one until you say it can be merged, else
+only those on branches you said you'd review. Then those you have on hold. The last ten merged pull requests
 are below, as far as there's room. Topics that don't fit are counted in a last line.
 
-It asks herdr every 5 seconds and GitHub every 2 minutes, also while its tab is hidden.
+It asks herdr every 5 seconds and GitHub every 2 minutes, also while its tab is hidden. After a push from this computer it
+asks GitHub at once, and says `CI running` until GitHub has that commit.
 
 If your GitHub token can't read a pull request's checks, CI is what the workflow runs of its last commit say: running
 while any of them runs, and failed if any failed. If it can't read those either, CI is a highlighted `?`.
@@ -80,9 +81,9 @@ It fills from left to right. So a review that was done before CI passed only sho
   elsewhere is known by the checks it leaves on pull requests. Of several runs of a workflow for the same commit, only
   the last one counts, as for a merge.
 - **review** is full once agents have reviewed the branch's last commit, or the pull request is approved on GitHub. A new
-  commit empties it again, until that is reviewed too, at the latest in the coordinator's final check. The reviewed commit
-  is in the repo's git settings, as `branch.<branch>.coordReviewed`. With `Review: none` no agent fills it: the review is
-  yours alone.
+  commit empties it again, until that is reviewed too, at the latest in the coordinator's final check. Both commits are in
+  the repo's git settings, as `branch.<branch>.coordReviewed` and `coordChecked`. With `Review: none` no agent fills it: the
+  review is yours alone.
 - **Not on GitHub**: the title says so, and git tells the rest. Work is done once the lead has stopped and something is
   committed, and merged once all of that is in the default branch, on the remote or in your clone. The list of merged
   ones has the last commit of each merge. A squashed one can't be told from any other commit. A GitHub Enterprise that `gh`
@@ -104,14 +105,20 @@ The first of these that is true:
 | `CI running` | the lead's turn is over, and CI still runs |
 | `CI failed` | CI failed, and nobody works on it |
 | `CI not run` | CI was cancelled before it began, and nobody works on it |
-| `your review` | the pull request waits on your own review |
-| `done`, `idle` | the lead's turn is over |
+| `on hold` | the lead is done, and you have the topic on hold |
+| `your review` | the lead is done, the last commit passed the final check, and you merge it or say when |
+| `coordinator` | the lead is done, and it's the coordinator's turn: to check the last commit, to send it back, or to merge |
+| `done`, `idle` | the lead's turn is over, and there's no pull request yet |
 | `no agent` | the lead is gone |
 
-herdr can't tell a review from other work. So the lead and the coordinator say when one starts and ends, with
-`reviewing.sh` of the coh-review skill, which puts the label `stage` on the lead's pane in herdr. If the end never comes, as
-after a crash, herdr drops the label after half an hour, and the row says what it otherwise would. And between the end
-of the lead's turn and the start of the coordinator's check, the row can say `your review` for a moment.
+No row depends on an agent saying what it does. If a topic says `coordinator` and no coordinator runs, the title says so.
+
+That a review runs, the report knows from the script that every reviewer reads the change with, `review.sh` of the coh-review
+skill. It puts a label on the lead's pane in herdr, one for each review, with the process of the agent whose reviewer it
+is. A hook of Claude Code takes it off when the reviewer ends. The report believes it only while that process lives, so
+after a crash it's gone at the next look. A reviewer that doesn't use the script doesn't show, and counts for nothing: the
+row says `coordinator`, and `may-merge.sh` says no. Sessions that started before the hook was there, and other kinds of agents,
+end it with a command that the script gives them. If they don't, it stays as long as they run, two hours at most.
 
 That tests run, the report sees by itself, in the list of processes on this computer: what a lead or a worker runs is there
 below it, also in the background, and also after its turn is over. So it's gone as soon as the tests are, whatever ended

@@ -44,7 +44,7 @@ for it. Only `coh` is yours to type, and the others aren't in your `/` menu. You
 |---|---|---|
 | [**coh-kickoff**](../skills/coh-kickoff/SKILL.md) | start a topic's lead, or a lead's worker, and brief it well | `start-lead.sh`, `start-worker.sh`, `brief.md`, `lead.md`, `worker-brief.md` |
 | [**coh-watch**](../skills/coh-watch/SKILL.md) | wait for a lead, a worker or a CI run, pass an answer on, keep what you said about a topic, and pick lost waits up again | `wait-agent.sh`, `watch-ci.sh`, `answer.sh`, `topic.sh`, `may-merge.sh`, `quiet.sh` |
-| [**coh-review**](../skills/coh-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief, `reviewing.sh` |
+| [**coh-review**](../skills/coh-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief, `review.sh`, `hook.sh` |
 | [**coh-cleanup**](../skills/coh-cleanup/SKILL.md) | remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
 | [**coh-settings**](../skills/coh-settings/SKILL.md) | see and change the settings, for all projects or one | `settings.sh` |
 | [**coh**](../skills/coh/SKILL.md) | what `/coh` does | `start.sh`, `cleanup.sh` |
@@ -108,6 +108,25 @@ With `skim`, the default, a fresh reviewer looks at the lead's diff. It hasn't s
 anchored on it. It reports only major flaws, security problems, private data leaking into the repo, and docs that
 contradict the code, in under 150 words. The pull request lists each finding with its fix, and the coordinator checks
 that before it merges or hands over.
+
+```bash
+review.sh diff fix/login-timeout     # what a lead's reviewer reads: the commits and the diff
+review.sh check fix/login-timeout    # what the final check reads: the same as pushed, and the pull request
+```
+
+No agent has to say that a review runs, or that it's over. The reviewer needs that script to read the change, and the
+script puts a label on the lead's pane in herdr. A hook of Claude Code, `hook.sh`, takes it off when the reviewer ends, in
+whatever way, and keeps its verdict with the commit in the repo's git settings:
+
+| Setting | The last commit that |
+|---|---|
+| `branch.<branch>.coordReviewed` | the lead's reviewer has reviewed |
+| `branch.<branch>.coordChecked` | passed the coordinator's final check |
+| `branch.<branch>.coordSentBack` | the final check found something in |
+
+`may-merge.sh` says no without a review, unless `Review` is `none`, and without a passed final check of the very commit to be
+merged. The coordinator's hook lets no `gh pr merge` through without its yes from the last ten minutes. A merge in any other
+way, such as on GitHub, isn't seen.
 
 ### Cleaning up
 

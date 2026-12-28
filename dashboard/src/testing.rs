@@ -82,10 +82,10 @@ const ELSEWHERE: [&str; 7] = ["devcontainer", "docker", "docker-compose", "kubec
 pub struct Shells(HashMap<String, String>);
 
 impl Shells {
-    /// Those of these panes, each with the folder of its agent, in which tests run now.
-    pub fn testing(&mut self, panes: &[(&str, &str)]) -> HashSet<String> {
+    /// Those of these panes, each with the folder of its agent, in which tests run now, and all processes.
+    pub fn look(&mut self, panes: &[(&str, &str)]) -> (HashSet<String>, HashSet<String>) {
         if panes.is_empty() {
-            return HashSet::new();
+            return Default::default();
         }
         let list = run("ps", &["x", "-ww", "-o", "pid=,ppid=,args="]).unwrap_or_default();
         let all = Processes::new(&list);
@@ -96,7 +96,8 @@ impl Shells {
             }
         }
         let tests = |(pane, folder): &&(&str, &str)| self.0.get(*pane).is_some_and(|shell| all.test_below(shell, folder));
-        panes.iter().filter(tests).map(|(pane, _)| (*pane).to_owned()).collect()
+        let testing = panes.iter().filter(tests).map(|(pane, _)| (*pane).to_owned()).collect();
+        (testing, all.args.keys().map(|pid| (*pid).to_owned()).collect())
     }
 }
 

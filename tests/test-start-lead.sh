@@ -26,7 +26,9 @@ the_workspace_is_named_with_the_type() {
 
 the_first_tab_is_the_leads() { passes "$start" fix/x; called "herdr tab rename tNew lead"; }
 
-leads_keep_their_notifications() { passes "$start" fix/x; not_called "--settings"; }
+# settings_of <agent>: what it got in --settings, which comes last. Without the hooks: see test-guard.sh.
+settings_of() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls" | jq -c 'del(.hooks)'; }
+leads_keep_their_notifications() { passes "$start" fix/x; equals "$(settings_of fix-x)" '{"env":{"COH_REVIEW_HOOK":"1"}}'; }
 
 a_worker_starts_no_lead() {
   HERDR_COORD_WORKER=1 exits 1 "$start" fix/x
@@ -250,18 +252,18 @@ a_model_without_efforts_starts_and_says_so() {
 
 leads_get_the_status_line_when_it_is_installed() {
   passes "$start" fix/x
-  not_called "--settings"
+  not_called statusLine
   mkdir -p "$HOME/.claude/co-herdr"
   ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
   passes "$start" fix/y
-  called '--permission-mode auto --settings {"statusLine":{"type":"command","command":"~/.claude/co-herdr/dashboard/status-line.sh"}}'
+  equals "$(settings_of fix-y | jq -c .statusLine)" '{"type":"command","command":"~/.claude/co-herdr/dashboard/status-line.sh"}'
 }
 
 leads_and_workers_get_the_message_color() {
   mkdir -p "$HOME/.claude/themes"; ln -s "$root/themes/co-herdr-teal.json" "$HOME/.claude/themes/"
   "$root/skills/coh-settings/settings.sh" --shared set "Message color" teal >/dev/null
   passes "$start" fix/x
-  called '--permission-mode auto --settings {"theme":"custom:co-herdr-teal","maxProseWidth":90}'
+  equals "$(settings_of fix-x | jq -c '[.theme, .maxProseWidth]')" '["custom:co-herdr-teal",90]'
   cd "$HOME/.herdr/worktrees/app/fix-x" || exit 1
   workspace w1 "$PWD" fix-x; agent w1 fix-x working
   HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
