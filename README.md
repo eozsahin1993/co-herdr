@@ -27,7 +27,7 @@ or from your phone.
 You need a Mac or Linux, a project on GitHub, and a Claude plan. Every session counts toward that plan's usage.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/eozsahin1993/co-herdr/main/get.sh | bash
+curl -fsSL https://raw.githubusercontent.com/eozsahin1993/herdr-heel/main/get.sh | bash
 ```
 
 It shows what it's going to do, and asks once before it changes anything. It gets only what you don't have yet: Claude Code,
@@ -49,8 +49,11 @@ coh init ~/code/website
 
 In the project's folder, `coh init` is enough. If your terminal doesn't know `coh` yet, open a new window.
 
-The first time, you may have to log in to Claude or GitHub, and say whether Claude Code may trust the folder. Then herdr
-opens, with the coordinator in front of you. Later, with some tasks open, it looks like this:
+The first time, you may have to log in to Claude or GitHub, and say whether Claude Code may trust the folder. Then you see
+the settings, and Enter takes them as they are: every change is reviewed, each task gets one pull request, and **nothing is
+merged until you say so**. [Change them](docs/settings.md) whenever you like.
+
+Then herdr opens, with the coordinator in front of you. Later, with some tasks open, it looks like this:
 
 ![The herdr window, with four numbered parts: the list of sessions at the left, the chat with the coordinator in the middle, and the report above the usage at the right.](docs/pictures/window.png)
 
@@ -64,9 +67,6 @@ opens, with the coordinator in front of you. Later, with some tasks open, it loo
 2. **The coordinator.** You type here.
 3. **The report:** every task, and how far it is.
 4. **The usage:** how much of your Claude plan is used.
-
-It asks no questions first: every change is reviewed, each task gets one pull request, and **nothing is merged until you say
-so**. [Change that](docs/settings.md) whenever you like, by telling it.
 
 **2. Say what you want,** in your own words:
 
@@ -162,8 +162,8 @@ Control](https://code.claude.com/docs/en/remote-control). It doesn't work with a
 ### Change a setting
 
 Tell the coordinator: "review more thoroughly", "at most two leads at once". That counts for all your projects, unless
-you add "in this project". Only who merges is always for one project. Or type `/coh settings` in its chat to see
-them all. [What you can set](docs/settings.md)
+you add "in this project". Only who merges is always for one project. Or type `/coh settings` in its chat: a table
+opens to flip them in. [What you can set](docs/settings.md)
 
 ### Update
 
@@ -180,7 +180,7 @@ You mostly just talk to the coordinator. There is one name to remember: `/coh` i
 | start a project's coordinator, or bring it back | `/coh` | `coh init ~/code/website`, `coh resume` |
 | see the report, or the usage | `/coh report`, `/coh usage`: a list, also for your phone | `coh report`, `coh usage`: live in that terminal, until Ctrl-C |
 | open the report and the usage beside the coordinator again | `/coh report`, `/coh usage` | `coh layout` |
-| see the settings, and change them | `/coh settings`, then say what you want changed | `coh settings`: only shows them |
+| see the settings, and change them | `/coh settings`, then say what you want changed | `coh settings`: a table to flip them in |
 | start a lead for a task | `/coh kickoff <topic>` | |
 | clean up finished tasks | `/coh cleanup` | |
 | have the coordinator do something itself, without a lead | `/coh yourself <task>` | |
@@ -196,6 +196,6 @@ You mostly just talk to the coordinator. There is one name to remember: `/coh` i
 - [The dashboard](docs/dashboard.md): the report, the usage, and a calmer look for herdr itself.
 - [How it works inside](docs/how-it-works.md): workers, skills, files, and what the installer puts where.
 - [Working on co-herdr](docs/developing.md), and [running it on another agent](agents/README.md) than Claude Code.
-- [Releases](https://github.com/eozsahin1993/co-herdr/releases): what's new. [Uninstall](docs/commands.md#uninstalling).
+- [Releases](https://github.com/eozsahin1993/herdr-heel/releases): what's new. [Uninstall](docs/commands.md#uninstalling).
 
 [MIT license](LICENSE)

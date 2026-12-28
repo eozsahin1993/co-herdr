@@ -11,11 +11,14 @@ only_tools $system_tools git jq curl
 coh="$root/bin/coh"
 # ready: Claude knows the project, and GitHub the user.
 ready() {
-  mkdir -p "$HOME/.claude/co-herdr" "$T/bin"; echo role >"$HOME/.claude/co-herdr/coordinator.md"
+  mkdir -p "$HOME/.claude/co-herdr/projects" "$T/bin"; echo role >"$HOME/.claude/co-herdr/coordinator.md"
   printf '#!/bin/sh\n:\n' >"$T/bin/sleep"; chmod +x "$T/bin/sleep"; export PATH="$T/bin:$PATH"  # no waiting
   jq -n --arg dir "$repo" '{hasCompletedOnboarding: true, projects: {($dir): {hasTrustDialogAccepted: true}}}' >"$HOME/.claude.json"
   git -C "$repo" remote set-url origin https://github.com/example/app.git
+  seen
 }
+# Its settings were looked at before, as first_time_in_a_project says.
+seen() { echo "- Review: skim" >"$HOME/.claude/co-herdr/projects/app.md"; }
 new_folder() { echo '{"hasCompletedOnboarding": true}' >"$HOME/.claude.json"; }
 # typed [<text> <keys>]... -- <argument of coh>...: in a terminal.
 typed() {
@@ -105,6 +108,42 @@ without_github_it_goes_on_and_says_so() {
   out=$(typed -- init 2>&1); has "isn't on GitHub yet"
 }
 
+first_time_in_a_project() { ready; rm "$HOME/.claude/co-herdr/projects/app.md"; ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"; }
+the_first_time_the_settings_are_shown() {
+  first_time_in_a_project
+  passes typed "how it will work here" '\r' -- init
+  has "✓ the settings"; called "herdr agent start app-coord "
+  [[ ! -e $HOME/.claude/co-herdr/projects/app.md ]] || fail "it wrote something: $(cat "$HOME/.claude/co-herdr/projects/app.md")"
+}
+what_is_changed_there_counts() {
+  first_time_in_a_project
+  passes typed "how it will work here" '\x1b[B' "" '\x1b[C' "" '\r' -- init
+  equals "$(grep '^- ' "$HOME/.claude/co-herdr/projects/app.md")" "- Merge: me"
+  called "herdr agent start app-coord "
+}
+leaving_the_settings_starts_nothing() {
+  local key
+  first_time_in_a_project
+  for key in q '\x03'; do
+    exits 1 typed "how it will work here" "$key" -- init; has "Nothing was started."
+    not_called " create "; not_called "agent start"; not_called "server stop"
+  done
+  # A herdr that this has just started goes again.
+  touch "$FAKE/herdr-down"
+  HERDR_ENV="" exits 1 typed "how it will work here" q -- init; called "herdr server stop"; not_called " create "
+}
+without_the_table_the_defaults_count() {
+  first_time_in_a_project
+  cp -R "$root/dashboard" "$T/dashboard"; rm -rf "$T/dashboard/bin" "$T/dashboard/target"
+  rm "$HOME/.claude/co-herdr/dashboard"; ln -s "$T/dashboard" "$HOME/.claude/co-herdr/dashboard"
+  COH_PANES_URL="file://$T/none" passes typed -- init
+  has "can't be shown now, so what is set counts, or else the defaults"; called "herdr agent start app-coord "
+}
+settings_in_the_command_are_answer_enough() {
+  first_time_in_a_project
+  passes typed -- init --review thorough; lacks "how it will work here"
+}
+
 without_a_terminal_nothing_is_asked() {
   ready; new_folder; touch "$FAKE/gh-logged-out"
   passes "$coh" init "$repo"
@@ -186,6 +225,7 @@ what_is_beside_coh_is_found_without_the_path() {
   called "herdr agent start app-coord "
 }
 
+if [[ $# -gt 0 ]]; then for name in "$@"; do check "$name"; done; finish; fi
 check with_nothing_to_ask_it_asks_nothing
 check outside_herdr_it_starts_it_and_opens_it
 check the_users_own_answers_are_asked_by_whose_they_are
@@ -194,6 +234,11 @@ check where_claude_asks_nothing_it_goes_on
 check a_missing_claude_login_is_asked_for
 check github_is_logged_in_to_the_way_the_project_does
 check without_github_it_goes_on_and_says_so
+check the_first_time_the_settings_are_shown
+check what_is_changed_there_counts
+check leaving_the_settings_starts_nothing
+check without_the_table_the_defaults_count
+check settings_in_the_command_are_answer_enough
 check without_a_terminal_nothing_is_asked
 check what_is_no_project_is_refused
 check a_second_time_it_brings_you_back

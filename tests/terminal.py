@@ -4,7 +4,7 @@
     terminal.py [<text> <keys>]... -- <command>...    once the text is there, type the keys
     terminal.py --none -- <command>...                without any terminal, as in CI
 
-Keys can have \\r, \\x03 and the like. Texts are waited for in order, each after the last one. It
+A text that starts with "$ " is a command instead: the keys are typed once it succeeds. Keys can have \\r, \\x03 and the like. Texts are waited for in order, each after the last one. It
 ends with the command's exit status, or 124 after 60 seconds ($TERMINAL_SECONDS).
 """
 import fcntl
@@ -27,9 +27,17 @@ if steps == ['--none']:
 pid, tty = pty.fork()
 if not pid:
     signal.signal(signal.SIGINT, signal.SIG_DFL)  # a test in the background has it ignored
+    os.environ['TERM'] = 'xterm-256color'  # there is none in CI
     os.execvp(command[0], command)
 fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 160, 0, 0))
 waits = [(steps[i].encode(), steps[i + 1].encode().decode('unicode_escape').encode('latin1')) for i in range(0, len(steps), 2)]
+
+
+def succeeds(command):
+    time.sleep(0.2)
+    return not subprocess.run(['bash', '-c', command], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+
+
 out, seen, end = b'', 0, time.time() + limit
 while True:
     if select.select([tty], [], [], 0.05)[0]:
@@ -40,9 +48,9 @@ while True:
         if not data:
             break
         out += data
-    if waits and waits[0][0] in out[seen:]:
+    if waits and (succeeds(waits[0][0][2:]) if waits[0][0].startswith(b'$ ') else waits[0][0] in out[seen:]):
         text, keys = waits.pop(0)
-        seen = out.index(text, seen) + len(text)
+        seen = len(out) if text.startswith(b'$ ') else out.index(text, seen) + len(text)
         time.sleep(0.2)  # what asks may still be setting the terminal up
         os.write(tty, keys)
     if time.time() > end:
