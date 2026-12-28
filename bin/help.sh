@@ -1,0 +1,202 @@
+# shellcheck shell=bash
+# Sourced by bin/coh: what `coh help` and `coh help <command>` say, and what a mistake gets.
+# These are the only texts about the commands and their flags. tests/test-help.sh checks that
+# every command and flag is here, that no line is over 80 columns, and that docs/commands.md
+# shows the same list.
+
+# A line that starts with "# " is a heading, and is shown without that.
+
+help_list() { cat <<'TEXT'
+coh: start and watch co-herdr's Claude sessions, in a terminal inside herdr
+
+# Start
+  coh init [dir]      set a project up: its coordinator and a general session
+  coh <name> [dir]    start only a coordinator, with a name you pick
+  coh resume [name]   bring them back after a restart of herdr
+
+# Watch, in this terminal until Ctrl-C
+  coh report          your topics, and where each one stands
+  coh usage           your plan's limits, and the tokens used today
+
+# Arrange
+  coh layout          open report and usage in panes beside the coordinator
+  coh sidebar         give herdr itself a calmer look
+  coh bar             print the plan limits once: herdr's own bar runs this
+
+# co-herdr itself
+  coh update          get the latest version
+  coh --version       say which version this is
+  coh help <command>  one command and its flags: coh help init, coh help name
+
+In Claude, type /coh to start or bring back the coordinator of a project.
+TEXT
+}
+
+# The flags that `coh init` and `coh <name>` share.
+help_settings() { cat <<'TEXT'
+
+# Settings of this project alone, each with a value
+  --review            how much is reviewed: skim (default), thorough or none
+  --merge             who merges: you (default), or me for the coordinator
+  --prs               pull requests: single (default), or stacked small ones
+  --permissions       auto (default), manual to approve each step, acceptEdits
+  --workers           how many leads and workers may be busy at once, or none
+                      for no limit (default)
+  --worker-model      auto: picked for each task, or one for all, like sonnet
+  --compact-at        the tokens at which its chat is summarized, from 100k
+  --animations        whether the report and usage move: on (default) or off
+  --message-color     the background of your messages: off (default), theme,
+                      blue, teal, purple, amber, or one of these with -light
+
+Without a flag, what you set before counts, or else the default.
+To see or change them later, type /coh settings in Claude.
+TEXT
+}
+
+help_init() { cat <<'TEXT'
+coh init [dir] [flags]
+
+Sets up the project in this folder, or in dir: a coordinator named after it,
+with the report and usage beside it, and a general session for questions.
+
+# Flags
+  --no-general        only the coordinator
+  --no-repo           work in the folder itself. A folder without a repository
+                      gets this by itself
+TEXT
+help_settings; }
+
+help_name() { cat <<'TEXT'
+coh <name> [dir] [flags]
+
+Starts only a coordinator, for the project in this folder, or in dir. It has
+that name on your phone, and is <name>-coord in herdr.
+For example: coh web ~/code/website --review thorough
+
+# Flags
+  --no-repo           work in the folder itself: for one without a repository
+TEXT
+help_settings; }
+
+help_resume() { cat <<'TEXT'
+coh resume [name] [--fresh]
+
+Brings coordinators and general sessions back after a restart of herdr, each
+with its conversation. All that need it, or only those of that name or project.
+
+# Flags
+  --fresh             start a new conversation if there is none to continue.
+                      Needs a name
+TEXT
+}
+
+help_report() { cat <<'TEXT'
+coh report [flags]
+
+Shows the topics of this folder's project and where each one stands, live. It
+takes over this terminal until you press Ctrl-C.
+To have it in a pane of its own beside the coordinator: coh layout
+
+# Flags
+  --once              print it once, and leave the terminal free
+  --no-repo           for a coordinator without a repository. Beside one, that
+                      goes by itself
+TEXT
+}
+
+help_usage() { cat <<'TEXT'
+coh usage [flags]
+
+Shows the limits of your Claude plan and the tokens each topic used today, live.
+It takes over this terminal until you press Ctrl-C.
+To have it in a pane of its own beside the coordinator: coh layout
+
+# Flags
+  --once              print it once, and leave the terminal free
+  --no-repo           for a coordinator without a repository. Beside one, that
+                      goes by itself
+TEXT
+}
+
+help_layout() { cat <<'TEXT'
+coh layout [report|usage]
+
+Opens the report and usage in panes of their own beside the coordinator, where
+they are missing, or only the one you name. Run it in the coordinator's
+workspace in herdr, or in the coordinator's folder.
+It has no flags.
+TEXT
+}
+
+help_sidebar() { cat <<'TEXT'
+coh sidebar [--write]
+
+Shows the lines for herdr's config that give it a calmer look: only names in the
+sidebar, and the plan limits at the right of the tabs. It changes nothing.
+
+# Flags
+  --write             add them. The old config is kept beside it
+TEXT
+}
+
+help_bar() { cat <<'TEXT'
+coh bar
+
+Prints the plan limits in one line. herdr's own bar runs it every few seconds,
+once coh sidebar has set that up. You don't need to type it.
+It has no flags.
+TEXT
+}
+
+help_update() { cat <<'TEXT'
+coh update [flags]
+
+Gets the latest version: the latest release, or the latest main if that is what
+your copy follows. It changes nothing if you changed files of co-herdr yourself.
+
+# Flags
+  --release           follow the releases from now on
+  --main              follow main from now on, for work on co-herdr itself
+TEXT
+}
+
+help_version() { cat <<'TEXT'
+coh --version
+
+Says which version of co-herdr this is.
+It has no flags.
+TEXT
+}
+
+help_help() { cat <<'TEXT'
+coh help [command]
+
+Lists the commands, or shows one of them with its flags. coh <command> --help
+shows the same. For coh <name>, which starts a coordinator, it's: coh help name
+TEXT
+}
+
+# in_color: colors the headings and what is typed, for a terminal, and not with NO_COLOR.
+in_color() {
+  if [[ -t 1 && -z ${NO_COLOR:-} && ${TERM:-dumb} != dumb ]]; then
+    local e=$'\033'
+    sed -E -e "1s/^(coh[^:]*)/${e}[1;36m\1${e}[0m/" -e "s/^# (.*)/${e}[1m\1${e}[0m/" \
+      -e "s/^  ((coh|--)[^ ]*( [^ ]+)*)  /  ${e}[36m\1${e}[0m  /"
+  else sed 's/^# //'; fi
+}
+
+# show_help [<command>]
+show_help() {
+  local text
+  case ${1:-} in
+    "") text=help_list ;;
+    init | name | resume | report | usage | layout | sidebar | bar | update | help) text=help_$1 ;;
+    "<name>") text=help_name ;;
+    --version | version) text=help_version ;;
+    *) for_claude "$1"; wrong "" "there is no command $1" ;;
+  esac
+  "$text" | in_color
+}
+
+# wrong <command, or nothing> <what is wrong> [<exit status>]: one line, and where to read more.
+wrong() { echo "coh: $2. See: coh help${1:+ $1}" >&2; exit "${3:-2}"; }

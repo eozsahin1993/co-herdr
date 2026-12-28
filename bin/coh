@@ -8,15 +8,14 @@
 # Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
 set -euo pipefail
 
-usage_text="usage: coh help  |  coh init [dir] [--no-general] [settings...]  |  coh report|usage [--no-repo] [--once]  |  coh layout [report|usage]  |  coh resume [name] [--fresh]  |  coh sidebar [--write]  |  coh bar  |  coh update [--release|--main]  |  coh --version  |  coh [--no-repo] <name> [dir] [--review none|skim|thorough] [--merge you|me] [--prs single|stacked] [--permissions auto|manual|acceptEdits] [--workers <n>] [--worker-model auto|<model>] [--compact-at <tokens>] [--animations on|off] [--message-color off|theme|<color>]"
-usage() { echo "$usage_text" >&2; exit 2; }
-help() { echo "$usage_text"; exit 0; }
 die() { echo "coh: $*" >&2; exit 1; }
 
 # What a new session and `coh resume` have in common.
 self=$(readlink -f "$0" 2>/dev/null || echo "$0")
 # shellcheck source=bin/installed.sh
 source "$(dirname "$self")/installed.sh"
+# shellcheck source=bin/help.sh
+source "$(dirname "$self")/help.sh"
 # shellcheck source=agents/load.sh
 source "$(dirname "$self")/../agents/load.sh"
 use_agent "$coordinator_agent"
@@ -84,7 +83,28 @@ send_prompt() {
 }
 
 no_repo=false review="" merge="" prs="" permissions="" workers="" worker_model="" compact_at="" animations="" message_color="" general=false no_general=false args=()
-case ${1:-} in help|-h|--help) help ;; esac
+# for_claude <word>: these are for Claude alone, and must not start a coordinator of that name.
+for_claude() {
+  case $1 in
+    settings) die "to see and change the project's settings, type /coh settings in Claude" ;;
+    kickoff) die "to start a lead for a topic, type /coh kickoff <topic> in Claude, in the coordinator's session" ;;
+    cleanup) die "to clean up a topic, type /coh cleanup in Claude, in its lead's session, or in the coordinator's for every finished one" ;;
+    yourself) die "to have the coordinator do something itself, type /coh yourself <task> in its session, in Claude" ;;
+  esac
+}
+case ${1:-} in
+  "") wrong "" "no command given" ;;
+  -h|--help) show_help; exit ;;
+  help)
+    case ${2:-} in -h|--help) show_help help; exit ;; esac
+    [[ $# -le 2 ]] || wrong "" "help takes one command"
+    show_help "${2:-}"; exit ;;
+  # Not init and a name: their flags are read below, where one can be the value of another.
+  report|usage|layout|resume|sidebar|bar|update|--version)
+    for word in "${@:2}"; do
+      case $word in -h|--help) show_help "$1"; exit ;; esac
+    done ;;
+esac
 # `coh init [dir]` sets a project up in one go: the repo opened in herdr,
 # its coordinator, named after it, and a general session beside it, like a
 # chat app's #general: a second phone session for questions and research that
@@ -100,11 +120,7 @@ if is_tile "${1:-}"; then
 fi
 # This opened a pane once: it must not start a coordinator of that name.
 [[ ${1:-} != terminal ]] || die "there is no terminal pane any more, and nothing was started. For a shell beside the coordinator, split a pane with herdr's own keys"
-# These are for Claude alone.
-[[ ${1:-} != settings ]] || die "to see and change the project's settings, type /coh settings in Claude"
-[[ ${1:-} != kickoff ]] || die "to start a lead for a topic, type /coh kickoff <topic> in Claude, in the coordinator's session"
-[[ ${1:-} != cleanup ]] || die "to clean up a topic, type /coh cleanup in Claude, in its lead's session, or in the coordinator's for every finished one"
-[[ ${1:-} != yourself ]] || die "to have the coordinator do something itself, type /coh yourself <task> in its session, in Claude"
+for_claude "${1:-}"
 # `coh layout`, from a coordinator's workspace, opens again what is missing
 # of the panes beside it, or only the one named. Run in the folder of another coordinator, as after a
 # cd there, it's about that one: its own panes being there would say nothing about those.
@@ -122,8 +138,8 @@ layout_of_folder() {
     | select((.label // "") | . == "coordinator" or endswith("-coord")) | .workspace_id' 2>/dev/null)
 }
 if [[ ${1:-} == layout ]]; then
-  [[ $# -eq 1 || ( $# -eq 2 ) ]] || usage
-  [[ $# -eq 1 ]] || is_tile "$2" || usage
+  [[ $# -le 2 ]] || wrong layout "layout takes one pane at most"
+  [[ $# -eq 1 ]] || is_tile "$2" || wrong layout "layout doesn't know $2"
   [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
   open="$dashboard/open.sh"
   [[ -x $open ]] || die "the dashboard isn't installed: in a terminal, run co-herdr's install.sh again"
@@ -140,7 +156,7 @@ if [[ ${1:-} == resume ]]; then
 fi
 # `coh bar` is for herdr's own bar, which runs it every few seconds: see dashboard/sidebar.sh.
 if [[ ${1:-} == bar ]]; then
-  [[ $# -eq 1 ]] || usage
+  [[ $# -eq 1 ]] || wrong bar "bar doesn't know $2"
   # shellcheck source=dashboard/binary.sh
   source "$(dirname "$self")/../dashboard/binary.sh"
   fetch_later
@@ -159,33 +175,34 @@ if [[ ${1:-} == --version || ${1:-} == update ]]; then
   source "$(dirname "$self")/version.sh"
   clone=$(cd -P "$(dirname "$self")/.." && pwd)
   if [[ $1 == update ]]; then update "$clone" "${@:2}"; exit; fi
-  [[ $# -eq 1 ]] || usage
+  [[ $# -eq 1 ]] || wrong --version "--version doesn't know $2"
   version_of "$clone"
   exit
 fi
 init=false
 if [[ ${1:-} == init ]]; then init=true; shift; fi
+if $init; then about=init; else about=name; fi  # what the help on a mistake is about
 while [[ $# -gt 0 ]]; do
   case $1 in
     --no-repo) no_repo=true; shift ;;
-    --review) review=${2:-}; shift 2 || usage ;;
-    --merge) merge=${2:-}; shift 2 || usage ;;
-    --prs) prs=${2:-}; shift 2 || usage ;;
-    --permissions) permissions=${2:-}; shift 2 || usage ;;
-    --workers) workers=${2:-}; shift 2 || usage ;;
-    --worker-model) worker_model=${2:-}; shift 2 || usage ;;
-    --compact-at) compact_at=${2:-}; shift 2 || usage ;;
-    --animations) animations=${2:-}; shift 2 || usage ;;
-    --message-color) message_color=${2:-}; shift 2 || usage ;;
+    --review) review=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --merge) merge=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --prs) prs=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --permissions) permissions=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --workers) workers=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --worker-model) worker_model=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --compact-at) compact_at=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --animations) animations=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --message-color) message_color=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
     --general) general=true; shift ;;
     --no-general) general=false; no_general=true; shift ;;
-    -h|--help) help ;;
-    -*) usage ;;
+    -h|--help) show_help "$about"; exit ;;
+    -*) wrong "$about" "there is no flag $1" ;;
     *) args+=("$1"); shift ;;
   esac
 done
 if $init; then
-  [[ ${#args[@]} -le 1 ]] || usage
+  [[ ${#args[@]} -le 1 ]] || wrong init "init takes one folder, not also ${args[1]}"
   dir=$(cd "${args[0]:-$PWD}" && pwd)
   if common=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
     dir=$(dirname "$common")
@@ -196,25 +213,31 @@ if $init; then
   # and short enough that <name>-general fits herdr's 32 characters.
   name=$(basename "$dir" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]/-/g; s/^[^a-z]*//' | cut -c1-24)
 else
-  [[ ${#args[@]} -ge 1 && ${#args[@]} -le 2 ]] || usage
+  [[ ${#args[@]} -ge 1 ]] || wrong name "a name for the coordinator is missing"
+  [[ ${args[0]} != help ]] || { show_help "${args[1]:-}"; exit; }  # after a flag, as in coh --no-repo help
+  [[ ${#args[@]} -le 2 ]] || wrong name "a name and one folder is all it takes, not also ${args[2]}"
   name=${args[0]}
-  [[ $name != help ]] || help  # after a flag, as in coh --no-repo help
   dir=${args[1]:-$PWD}
 fi
 $init && ! $no_general && general=true
-$general && ! $init && die "--general goes with init"
-[[ -z $review || $review =~ ^(none|skim|thorough)$ ]] || die "--review is none, skim or thorough"
-[[ -z $merge || $merge =~ ^(you|me)$ ]] || die "--merge is you (you merge) or me (the coordinator merges)"
-[[ -z $prs || $prs =~ ^(single|stacked)$ ]] || die "--prs is single (one per task) or stacked (small ones, each on the last)"
-[[ -z $permissions || $permissions =~ ^(auto|manual|acceptEdits)$ ]] || die "--permissions is auto, manual or acceptEdits; skipping the checks is left out on purpose"
-[[ -z $workers || $workers =~ ^([1-9][0-9]*|none)$ ]] || die "--workers is how many leads and their workers may be busy at once: a number, 1 or more, or none for no limit"
-[[ -z $worker_model || $worker_model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || die "--worker-model is auto (the coordinator picks per task) or one model for every lead and worker, such as sonnet or opus"
-[[ -z $compact_at ]] || tokens "$compact_at" >/dev/null || die "--compact-at is a number of tokens, 100000 or more, such as 200k or 300k"
-[[ -z $animations || $animations =~ ^(on|off)$ ]] || die "--animations is on or off: whether the report and usage panes move"
-[[ -z $message_color || $message_color == off ]] || agent_has_color "$message_color" || die "--message-color is off or one of ${agent_message_colors// /, }"
+$general && ! $init && wrong name "--general goes with init" 1
+[[ -z $review || $review =~ ^(none|skim|thorough)$ ]] || wrong "$about" "--review is none, skim or thorough" 1
+[[ -z $merge || $merge =~ ^(you|me)$ ]] || wrong "$about" "--merge is you (you merge) or me (the coordinator merges)" 1
+[[ -z $prs || $prs =~ ^(single|stacked)$ ]] || wrong "$about" "--prs is single (one per task) or stacked (small ones, each on the last)" 1
+[[ -z $permissions || $permissions =~ ^(auto|manual|acceptEdits)$ ]] || wrong "$about" "--permissions is auto, manual or acceptEdits; skipping the checks is left out on purpose" 1
+[[ -z $workers || $workers =~ ^([1-9][0-9]*|none)$ ]] || wrong "$about" "--workers is how many leads and their workers may be busy at once: a number, 1 or more, or none for no limit" 1
+[[ -z $worker_model || $worker_model =~ ^[A-Za-z0-9][^[:space:]]*$ ]] || wrong "$about" "--worker-model is auto (the coordinator picks per task) or one model for every lead and worker, such as sonnet or opus" 1
+[[ -z $compact_at ]] || tokens "$compact_at" >/dev/null || wrong "$about" "--compact-at is a number of tokens, 100000 or more, such as 200k or 300k" 1
+[[ -z $animations || $animations =~ ^(on|off)$ ]] || wrong "$about" "--animations is on or off: whether the report and usage panes move" 1
+[[ -z $message_color || $message_color == off ]] || agent_has_color "$message_color" || wrong "$about" "--message-color is off or one of ${agent_message_colors// /, }" 1
 
+# A word alone may well be a command typed wrong, so where it can't be a coordinator, say so.
+if ! $init && [[ ${#args[@]} -eq 1 ]]; then
+  [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || wrong "" "there is no command $name, and as a coordinator's name it must match [a-z][a-z0-9_-]{0,31}" 1
+  [[ ${HERDR_ENV:-} == 1 ]] || wrong "" "there is no command $name, and to start a coordinator of that name, run this in a terminal inside herdr" 1
+fi
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
-[[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "name must match [a-z][a-z0-9_-]{0,31}"
+[[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || wrong "$about" "name must match [a-z][a-z0-9_-]{0,31}" 1
 # In herdr its branch and agent are <name>-coord, so it stands out from the
 # leads. On the phone it is <name>. The workspace label is <name>-coord too,
 # except after init in a repo: there herdr groups the workspaces under the

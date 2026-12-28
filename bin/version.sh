@@ -56,10 +56,11 @@ to_release() {
     && git -C "$1" -c advice.detachedHead=false checkout --quiet --detach "refs/tags/$2"
 }
 
-# update <clone> [--release|--main]: `coh update`. Needs die() and usage().
+# update <clone> [--release|--main]: `coh update`. Needs die() and wrong().
 update() {
   local clone=$1 follow=${2:-} branch before tag
-  [[ $# -le 2 && ( -z $follow || $follow == --release || $follow == --main ) ]] || usage
+  [[ -z $follow || $follow == --release || $follow == --main ]] || wrong update "update doesn't know $follow"
+  [[ $# -le 2 ]] || wrong update "update takes one flag, not also $3"
   is_clone "$clone" || die "$clone isn't a git clone, so it can't be updated: install co-herdr again, with git clone"
   branch=$(branch_of "$clone")
   if [[ -z $follow ]]; then

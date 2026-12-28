@@ -16,12 +16,16 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=dashboard/workspace.sh
 source "$here/workspace.sh"
-usage() { echo "usage: coh ${tiles// /|} [--no-repo] [--once]  |  coh ${tiles// /|} --chat" >&2; exit 2; }
-is_tile "${1:-}" || usage
+is_tile "${1:-}" || { echo "usage: show.sh ${tiles// /|} [--no-repo] [--once]  |  show.sh ${tiles// /|} --chat" >&2; exit 2; }
 screen=$1 flags=" ${*:2} "
 case $flags in
   "  "|" --no-repo "|" --once "|" --no-repo --once "|" --once --no-repo "|" --chat ") ;;
-  *) usage ;;
+  *)
+    wrong="these don't go together:$flags"
+    for flag in "${@:2}"; do
+      case $flag in --no-repo|--once|--chat) ;; *) wrong="$screen doesn't know $flag"; break ;; esac
+    done
+    echo "coh: ${wrong% }. See: coh help $screen" >&2; exit 2 ;;
 esac
 
 if [[ $flags != *" --no-repo "* ]]; then
