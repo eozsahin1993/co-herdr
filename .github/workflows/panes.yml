@@ -24,10 +24,12 @@ jobs:
     strategy:
       matrix:
         include:
-          # One Mac for both kinds, and an Intel one, which can run what it built of its own kind. GitHub is
-          # at times out of the others, and nothing is published until all of these are built.
+          # One Mac for both kinds, and an Intel one, which can run what it built of its own kind: GitHub is
+          # out of Apple silicon more often. When it finds none of these either, panes-again.yml starts this
+          # job again, on the other one. Nothing is published until all are built.
           - system: macos
             runner: macos-15-intel
+            other: macos-26-intel
             targets: macos-x86_64=x86_64-apple-darwin macos-arm64=aarch64-apple-darwin
           # musl: one file that runs on any Linux.
           - system: linux-arm64
@@ -36,7 +38,7 @@ jobs:
           - system: linux-x86_64
             runner: ubuntu-latest
             targets: linux-x86_64=x86_64-unknown-linux-musl
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ github.run_attempt > 1 && matrix.other || matrix.runner }}
     timeout-minutes: 15
     env:
       RUSTUP_TOOLCHAIN: 1.101.0  # pinned, so that the same sources are built the same way
