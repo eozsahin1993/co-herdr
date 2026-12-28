@@ -10,9 +10,9 @@ help_list() { cat <<'TEXT'
 coh: start and watch co-herdr's Claude sessions, in a terminal inside herdr
 
 # Start
-  coh init [dir]      set a project up: its coordinator and a general session
-  coh <name> [dir]    start only a coordinator, with a name you pick
-  coh resume [name]   bring them back after a restart of herdr
+  coh init            set up the project you're in, with its coordinator
+  coh <name>          start only a coordinator, with a name you pick
+  coh resume          bring them back after a restart of herdr
 
 # Watch, in this terminal until Ctrl-C
   coh report          your topics, and where each one stands
@@ -56,8 +56,9 @@ TEXT
 help_init() { cat <<'TEXT'
 coh init [dir] [flags]
 
-Sets up the project in this folder, or in dir: a coordinator named after it,
-with the report and usage beside it, and a general session for questions.
+Sets up the project you're in: a coordinator named after it, with the report and
+usage beside it, and a general session for questions.
+dir is optional: the project's folder, if you're not in it.
 
 # Flags
   --no-general        only the coordinator
@@ -69,8 +70,9 @@ help_settings; }
 help_name() { cat <<'TEXT'
 coh <name> [dir] [flags]
 
-Starts only a coordinator, for the project in this folder, or in dir. It has
-that name on your phone, and is <name>-coord in herdr.
+Starts only a coordinator, for the project you're in. It has that name on your
+phone, and is <name>-coord in herdr.
+dir is optional: the project's folder, if you're not in it.
 For example: coh web ~/code/website --review thorough
 
 # Flags
@@ -82,7 +84,8 @@ help_resume() { cat <<'TEXT'
 coh resume [name] [--fresh]
 
 Brings coordinators and general sessions back after a restart of herdr, each
-with its conversation. All that need it, or only those of that name or project.
+with its conversation: all that need it.
+name is optional: only the one of that name, or those of that project.
 
 # Flags
   --fresh             start a new conversation if there is none to continue.
@@ -122,8 +125,9 @@ help_layout() { cat <<'TEXT'
 coh layout [report|usage]
 
 Opens the report and usage in panes of their own beside the coordinator, where
-they are missing, or only the one you name. Run it in the coordinator's
-workspace in herdr, or in the coordinator's folder.
+they are missing. Run it in the coordinator's workspace in herdr, or in the
+coordinator's folder.
+report or usage is optional: only that one.
 It has no flags.
 TEXT
 }
@@ -171,8 +175,9 @@ TEXT
 help_help() { cat <<'TEXT'
 coh help [command]
 
-Lists the commands, or shows one of them with its flags. coh <command> --help
-shows the same. For coh <name>, which starts a coordinator, it's: coh help name
+Lists the commands. command is optional: only that one, with its flags.
+coh <command> --help shows the same.
+For coh <name>, which starts a coordinator, it's: coh help name
 TEXT
 }
 

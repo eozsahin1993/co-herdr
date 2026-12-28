@@ -9,9 +9,9 @@ panes needs a session or a terminal inside herdr.
 coh: start and watch co-herdr's Claude sessions, in a terminal inside herdr
 
 Start
-  coh init [dir]      set a project up: its coordinator and a general session
-  coh <name> [dir]    start only a coordinator, with a name you pick
-  coh resume [name]   bring them back after a restart of herdr
+  coh init            set up the project you're in, with its coordinator
+  coh <name>          start only a coordinator, with a name you pick
+  coh resume          bring them back after a restart of herdr
 
 Watch, in this terminal until Ctrl-C
   coh report          your topics, and where each one stands
@@ -40,8 +40,8 @@ The two side by side:
 
 | | `/coh` in Claude | `coh` in a terminal |
 |---|---|---|
-| **Start** a project's coordinator and general session | `/coh`, in a session in the project's folder | `coh init [dir]` |
-| Start only a coordinator, with a name you pick | | `coh <name> [dir]` |
+| **Start** a project's coordinator and general session | `/coh`, in a session in the project's folder | `coh init`, in the project's folder |
+| Start only a coordinator, with a name you pick | | `coh <name>`, in the project's folder |
 | **Bring them back** after a restart of herdr | `/coh`: this project's coordinator | `coh resume`: all of them |
 | **Report and usage** | `/coh report`, `/coh usage`: as a list, and [the pane](dashboard.md) opens again if it was closed | `coh report`, `coh usage`: live in this terminal, until Ctrl-C. `--once` prints it once |
 | Open the closed panes beside a coordinator | `/coh report`, `/coh usage`: that one | `coh layout`: all of them |
@@ -56,7 +56,8 @@ The two side by side:
 ## Starting a coordinator
 
 ```bash
-coh init ~/code/website                 # website and website-general on your phone
+coh init                                # the project you're in
+coh init ~/code/website                 # one in another folder: website and website-general on your phone
 coh init ~/code/website --no-general    # just the coordinator
 coh web ~/code/website                  # a name you pick: web on your phone, web-coord in herdr
 coh api ~/code/api --review thorough --merge me

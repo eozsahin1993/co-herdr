@@ -28,6 +28,15 @@ the_list_has_every_command_and_fits_a_screen() {
   done
   has "  coh <name> "
   has "type /coh"
+  lacks "["  # what is optional is for the help of that command
+}
+
+optional_parts_are_said_in_words() {
+  local command
+  for command in init name resume layout help; do
+    passes "$coh" help "$command"
+    has " is optional: "
+  done
 }
 
 help_works_for_each_command() {
@@ -36,7 +45,7 @@ help_works_for_each_command() {
     passes "$coh" help "$command"
     fits
     has "coh ${command/#name/<name>}"
-    [[ $command == help ]] || lacks "  coh init [dir] "
+    [[ $command == help ]] || lacks "  coh init "
     shown=$out
     passes "$coh" "${command/#name/web}" --help
     [[ $command == help ]] || equals "$out" "$shown"
@@ -150,12 +159,13 @@ color_only_in_a_terminal_and_not_with_NO_COLOR() {
   local esc=$'\033'
   unset NO_COLOR
   passes "$coh" help; lacks "$esc"
-  passes in_a_terminal "$coh" help; has "${esc}[1mStart${esc}[0m"; has "${esc}[36mcoh init [dir]${esc}[0m  "
+  passes in_a_terminal "$coh" help; has "${esc}[1mStart${esc}[0m"; has "${esc}[36mcoh init${esc}[0m  "
   passes in_a_terminal "$coh" help init; has "${esc}[36m--review${esc}[0m  "
-  NO_COLOR=1 passes in_a_terminal "$coh" help; lacks "$esc"; has "  coh init [dir]  "
+  NO_COLOR=1 passes in_a_terminal "$coh" help; lacks "$esc"; has "  coh init  "
 }
 
 check the_list_has_every_command_and_fits_a_screen
+check optional_parts_are_said_in_words
 check help_works_for_each_command
 check asking_for_help_starts_nothing
 check every_flag_is_in_the_help
