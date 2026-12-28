@@ -195,6 +195,8 @@ rm -f ~/.claude/co-herdr ~/.claude/herdr-coord    # links
 rm -rf ~/.config/co-herdr ~/.local/state/co-herdr ~/co-herdr
 ```
 
+If you set `XDG_CONFIG_HOME` or `XDG_STATE_HOME`, the two `co-herdr` folders are in there instead.
+
 This also deletes your settings and rules, and every project's "Next up" list, and any work of your own in the clone that isn't
 pushed. If you don't use herdr without co-herdr: `herdr integration uninstall claude`, and `rm -r ~/.claude/skills/herdr`.
 A file of yours that the installer moved out of the way is still there, as `<name>.before-co-herdr`.

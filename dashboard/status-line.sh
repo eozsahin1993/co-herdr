@@ -27,10 +27,10 @@ own() {
 if [[ ${1:-} == --settings ]]; then
   # `--settings` replaces the whole statusLine setting, so keep the user's padding
   # and the like. The command is read at each run instead: they may change it.
-  # The shell Claude Code runs it in expands the ~. The folder can be elsewhere, by XDG_CONFIG_HOME.
+  # The shell Claude Code runs it in expands the ~. By XDG_CONFIG_HOME the folder can be elsewhere, or have a space in it.
   command="$data/dashboard/status-line.sh"
   # shellcheck disable=SC2088
-  if [[ $command == "$HOME"/* ]]; then command="~${command#"$HOME"}"; else command=$(jq -rn --arg path "$command" '$path | @sh'); fi
+  if [[ $command == "$HOME"/* && ${command#"$HOME"} =~ ^[A-Za-z0-9_./-]+$ ]]; then command="~${command#"$HOME"}"; else command=$(jq -rn --arg path "$command" '$path | @sh'); fi
   own "${2:-$PWD}" | jq -ce --arg command "$command" '{statusLine: (. + {type: "command", command: $command})}'
   exit
 fi

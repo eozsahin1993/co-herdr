@@ -54,6 +54,9 @@ pub fn clone() -> PathBuf {
 /// Where the scripts and the panes remember things. Only bin/installed.sh knows the folder, so it's asked, once.
 pub fn state() -> &'static Path {
     static STATE: OnceLock<PathBuf> = OnceLock::new();
+    if cfg!(test) {
+        return Path::new("/nowhere"); // never the real one, and the tests' program is in no clone's dashboard/bin/
+    }
     STATE.get_or_init(|| {
         let script = clone().join("bin/installed.sh");
         match run(&script.to_string_lossy(), &[]) {

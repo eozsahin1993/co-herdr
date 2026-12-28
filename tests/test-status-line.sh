@@ -126,6 +126,18 @@ the_settings_keep_the_users_other_fields() {
   equals "$out" "{\"statusLine\":{\"type\":\"command\",$command,\"padding\":2}}"
 }
 
+# The shell Claude Code runs it in takes the command apart.
+a_folder_with_a_space_or_outside_home_works() {
+  local place command
+  for place in "$HOME/my config" "$T/else where" "$HOME/conf"; do
+    mkdir -p "$place/co-herdr"; ln -s "$root/dashboard" "$place/co-herdr/dashboard"
+    command=$(XDG_CONFIG_HOME=$place "$root/dashboard/status-line.sh" --settings "$T" | jq -r .statusLine.command)
+    XDG_CONFIG_HOME=$place /bin/sh -c "$command" <<<'{"rate_limits": {"five_hour": {"used_percentage": 5, "resets_at": 9999999999}}}' || fail "it doesn't run: $command"
+    grep -q 9999999999 "$place/co-herdr/state/limits.json" || fail "the limits went elsewhere: $command"
+  done
+}
+
+check a_folder_with_a_space_or_outside_home_works
 check both_limits_are_saved_with_the_time
 check one_limit_alone_is_saved_without_the_other
 check no_limits_save_nothing_and_keep_the_last
