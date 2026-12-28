@@ -22,11 +22,11 @@ website 3 open · 1 recently merged   1 needs you
 
                                     work    PR      CI      review  merged
 ▌ ! fix-login-timeout  needs you    ◉───────○───────○───────○───────○  4m
-▌   asks: Keep people signed in for 30 days?
+    asks: Keep people signed in for 30 days?
 ▌ ✓ fix-token-refresh  your review  ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  1h 35m  #42
-▌   Refresh the token before it runs out
+    Refresh the token before it runs out
 ▌ ▸ feat-export-csv    working      ◉━━━━━━━○───────○───────○───────○  12m  +2
-▌   CSV export of the orders
+    CSV export of the orders
 
 merged
   ✓ #41  fix: keep the session after a restart
