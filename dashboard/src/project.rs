@@ -82,7 +82,7 @@ impl Project {
         let read = pulls.is_some() && last.is_some();
         if let Some(mut pulls) = pulls {
             settle(&mut pulls);
-            self.checked |= pulls.iter().any(|pull| pull.checks != Later);
+            self.checked |= pulls.iter().any(Pull::has_checks);
             self.pulls = pulls;
         }
         if let Some(last) = last {
@@ -93,7 +93,7 @@ impl Project {
         if read && !self.ci && !self.checked && !self.looked_back {
             self.looked_back = true;
             let last = merged("5", "statusCheckRollup").map(|pulls| Pull::list(&pulls)).unwrap_or_default();
-            self.checked = last.iter().any(|pull| pull.checks != Later);
+            self.checked = last.iter().any(Pull::has_checks);
         }
         self.ci |= self.checked;
         read
@@ -117,24 +117,34 @@ impl Project {
         git(&args.iter().map(String::as_str).collect::<Vec<_>>()).lines().map(str::to_owned).collect()
     }
 
-    /// How far a branch is, given those. A new one is in the default branch as well: only its reflog tells
-    /// that nothing was committed on it yet, or nothing since it was set back.
+    /// How far a branch is, given those. A new one is in the default branch as well, and so is one that was
+    /// set back to it: only the branch's reflog tells what was committed on it.
     pub fn work(&self, branch: &str, in_default: &[String]) -> Work {
         if self.github || branch.is_empty() {
             Work::Fresh
         } else if !in_default.iter().any(|merged| merged == branch) {
             Work::Open
         } else {
-            let log = git(&["reflog", "show", "--format=%gs", &format!("refs/heads/{branch}"), "--"]);
-            let mut since = log.lines().take_while(|line| !line.starts_with("reset:"));
-            let made = since.any(|line| line.starts_with("commit") || line.starts_with("cherry-pick"));
-            if made {
+            let branch = format!("refs/heads/{branch}");
+            let log = git(&["reflog", "show", "--format=%H %gs", &branch, "--"]);
+            let made: Vec<&str> = log.lines().filter_map(made_here).collect();
+            // Those that are no longer in it were thrown away.
+            let gone = || run("git", &[&["rev-list"], &made[..], &["--not", &branch, "--"]].concat());
+            if !made.is_empty() && gone().is_some_and(|gone| made.iter().any(|made| !gone.lines().any(|line| line == *made))) {
                 Work::Merged
             } else {
                 Work::Fresh
             }
         }
     }
+}
+
+/// The commit that a line of a branch's reflog made, if it did. A rebase says what it went onto: that's the
+/// commit itself if there was nothing to take along.
+fn made_here(line: &str) -> Option<&str> {
+    let (commit, how) = line.split_once(' ')?;
+    let made = ["commit", "cherry-pick", "revert", "am"].iter().any(|made| how.starts_with(made));
+    (made || how.contains("(finish)") && !how.ends_with(commit)).then_some(commit)
 }
 
 /// Whether it's not on GitHub, rather than out of reach: it has no remote, or only folders, or gh says that
@@ -169,48 +179,49 @@ fn default_branches() -> Vec<String> {
 fn has_workflow(branch: &str) -> bool {
     // The files one after another. Each begins again at the first column.
     let files = git(&["grep", "-h", "-I", "", branch, "--", ".github/workflows/*.yml", ".github/workflows/*.yaml"]);
-    runs_for_topics(&files)
+    let name = ["refs/remotes/origin/", "refs/heads/"].iter().find_map(|start| branch.strip_prefix(start));
+    runs_for_topics(&files, name.unwrap_or(branch))
 }
 
-/// Whether an event under `on:` in these workflows is a pull request, or a push that isn't only for some
-/// branches or tags, as those are for main or a release.
-fn runs_for_topics(files: &str) -> bool {
+/// Whether an event under `on:` in these workflows is one that a topic brings.
+fn runs_for_topics(files: &str, default: &str) -> bool {
+    let mut events: Vec<String> = vec![]; // each with its options, a line for each
     let mut on = false;
-    let mut level = None; // how far in the events under `on:` are
-    let mut push = false; // a push that nothing has narrowed so far
+    let mut level = None; // how far in the events are
     for line in files.lines().map(|line| line.split(" #").next().unwrap_or_default()) {
         let text = line.trim();
         if text.is_empty() || text.starts_with('#') {
             continue;
         }
         let indent = line.len() - line.trim_start().len();
-        let listed = text.starts_with('-');
-        let narrows = ["branches:", "tags:"].iter().any(|only| text.contains(only));
-        if indent == 0 && !listed {
-            if push {
-                return true;
-            }
+        if indent == 0 && !text.starts_with('-') {
             (on, level) = (["on:", "\"on\":", "'on':"].iter().any(|key| text.starts_with(key)), None);
         } else if on && level.is_none() {
             level = Some(indent);
         }
-        if !on {
-            continue;
-        }
-        if indent == 0 || level == Some(indent) {
-            if push {
-                return true; // the next event begins, or another file's
-            }
-            let has = |event: &str| text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').any(|word| word == event);
-            if has("pull_request") || has("pull_request_target") {
-                return true;
-            }
-            push = has("push") && !narrows;
-        } else if narrows {
-            push = false;
+        if on && (indent == 0 || level == Some(indent)) {
+            events.push(text.to_owned());
+        } else if let Some(event) = events.last_mut().filter(|_| on) {
+            *event += "\n";
+            *event += text;
         }
     }
-    push
+    events.iter().any(|event| is_topics(event, default))
+}
+
+/// Whether that's a pull request into the default branch that is opened or gets a commit, or a push that isn't
+/// only for some branches or tags, as those are for the default branch or a release.
+fn is_topics(event: &str, default: &str) -> bool {
+    let words = |text: &'_ str| -> Vec<String> {
+        text.split(|c: char| c.is_whitespace() || "[]{},:'\"".contains(c)).map(str::to_owned).collect()
+    };
+    let (names, all) = (words(event.lines().next().unwrap_or_default()), words(event));
+    let is = |name: &str| names.iter().any(|word| word == name);
+    let only = |option: &str| event.contains(option);
+    let pull = (is("pull_request") || is("pull_request_target"))
+        && (!only("types:") || all.iter().any(|word| ["opened", "synchronize"].contains(&word.as_str())))
+        && (!only("branches:") || all.iter().any(|word| word == default || word.contains('*')));
+    pull || is("push") && !only("branches:") && !only("tags:")
 }
 
 /// What was merged into these branches last, by its last commit: when, and its title. From the merge commits,
@@ -324,6 +335,11 @@ impl Pull {
     fn take_runs(&mut self, runs: &[&Value]) {
         self.ends = latest(runs).into_iter().map(End::of_run).collect();
         self.checks = if self.ends.iter().any(|end| end.end.is_empty()) { Now } else { of_ends(&self.ends) };
+    }
+
+    /// Whether it's known to have checks. Unknown says nothing of it.
+    fn has_checks(&self) -> bool {
+        !matches!(self.checks, Later | Unknown)
     }
 
     /// Whether a workflow has several runs here: one may have replaced another, or be for another event.
@@ -467,6 +483,12 @@ mod tests {
             ("\"on\":\n  push:\njobs:\n", true),
             ("on:\n  push:\n    paths: ['src/**']\n", true),
             ("on:\n  pull_request_target:\n    types: [opened]\n", true),
+            ("on:\n  pull_request:\n    branches:\n      - 'main'\n", true),
+            ("on:\n  pull_request:\n    branches: ['**']\n    types: [labeled, synchronize]\n", true),
+            ("on:\n  pull_request:\n    types: [closed]\njobs:\n", false),
+            ("on:\n  pull_request:\n    types:\n      - closed\n    branches: [main]\n", false),
+            ("on:\n  pull_request:\n    branches: [release]\n  push:\n    branches: [main]\n", false),
+            ("on:\n  pull_request:\n    branches: [release]\n  push:\n", true),
             ("on:\n  push:\n    branches: [main]\njobs:\n", false),
             ("on:\n  push:  # a pull_request has its own\n    # all of them\n    tags: ['v*']\n", false),
             ("on:\n  schedule:\n    - cron: '0 0 * * *'\njobs:\n  a:\n    steps:\n      - run: docker push x\n", false),
@@ -478,7 +500,7 @@ mod tests {
             ("on:\n  release:\njobs:\n  a:\nname: b\non: push\n", true),
             ("", false),
         ] {
-            assert_eq!(runs_for_topics(file), runs, "{file}");
+            assert_eq!(runs_for_topics(file, "main"), runs, "{file}");
         }
     }
 }

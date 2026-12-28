@@ -210,6 +210,9 @@ only_the_last_run_counts_without_the_checks_too() {
 
 without_the_runs_either_ci_is_unknown() {
   unreadable a 1; touch "$FAKE/no-runs"
+  report 80 22   # nothing says that there's any
+  [[ $(row feat-a) == *" ●━━━━━━━●━━━━━━━◉───────○  0m  #1" ]] || fail "$out"
+  workflow "  pull_request:"
   report 80 22
   [[ $(row feat-a) == *"●━●─?─○─○  0m  #1" ]] || fail "$out"
   lacks "can't read GitHub"
@@ -467,6 +470,26 @@ a_remote_that_is_a_folder_is_not_github() {
   has "not on GitHub"; has "work    review  merged"; lacks "gh can't"
   touch "$FAKE/not-github"; rm "$FAKE/gh-down"; git remote set-url origin https://gitlab.com/example/app.git
   report 113 22; has "not on GitHub"
+}
+
+only_commits_still_on_a_branch_can_be_merged() {
+  local n tree
+  touch "$FAKE/not-github"
+  made() { git -C "$tree" commit -q --allow-empty -m "$1"; }
+  for n in 1 2 3 4 5 6; do
+    topic "w$n" "feat/t$n" idle; tree="$T/worktrees/feat-t$n"; made "one $n"
+    case $n in
+      1) made two; git -C "$tree" reset -q --hard HEAD~1; git merge -q --no-ff -m "Merge it" "feat/t$n" ;;
+      2) git -C "$tree" switch -q -C "feat/t$n" main ;;                          # thrown away, from here on
+      3) git -C "$tree" switch -q --detach; git branch -q -f "feat/t$n" main; git -C "$tree" switch -q "feat/t$n" ;;
+      4) git -C "$tree" rebase -q main; git merge -q "feat/t$n" ;;               # its commit is another one now
+      5) git -C "$tree" reset -q --hard main; git -C "$tree" rebase -q main ;;
+      6) git merge -q --no-ff -m "Merge it" "feat/t$n"; git -C "$tree" reset -q --hard main ;;   # it follows after its merge
+    esac
+  done
+  report 113 30
+  for n in 1 4 6; do [[ $(row "feat-t$n") == *" ●━━━━━━━●━━━━━━━●  0m" ]] || fail "$n isn't merged" "$out"; done
+  for n in 2 3 5; do [[ $(row "feat-t$n") == *" ◉───────○───────○  0m" ]] || fail "$n has nothing" "$out"; done
 }
 
 what_was_merged_without_github_is_from_git() {
@@ -953,6 +976,7 @@ check the_review_fills_for_the_last_commit_only
 check the_bar_fills_from_left_to_right
 check without_github_git_says_how_far_it_is
 check a_remote_that_is_a_folder_is_not_github
+check only_commits_still_on_a_branch_can_be_merged
 check what_was_merged_without_github_is_from_git
 check in_a_narrow_pane_fewer_steps_leave_room_for_the_names
 check a_row_says_more_exactly_what_goes_on
