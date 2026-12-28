@@ -317,7 +317,6 @@ if $init; then
   check_project; meet_agent; meet_github; start_herdr
 fi
 ! agent_logged_out || die "$agent_name isn't logged in, so nothing was started: in a terminal, run claude and log in, then type /exit and run this again"
-general_is_there() { herdr agent get "$gname" >/dev/null 2>&1 || { ! $no_repo && git -C "$dir" show-ref --verify --quiet "refs/heads/$gname"; }; }
 label=$coord gname=$name-general glabel=$name-general
 if $init && ! $no_repo; then label=coordinator glabel=general; fi
 # One that is there already comes back, as after a start that was stopped halfway.
@@ -353,7 +352,7 @@ for flag in coordinator lead worker; do
   [[ -z $told || $flag == coordinator ]] || echo "coh: --$flag-model: $told" >&2  # the coordinator's is said at its start
 done
 # Beside a coordinator that is back, general is only started for someone who types this: /coh is for the coordinator.
-if $back && { ! $typed || general_is_there; }; then general=false; fi
+if $back && $general && { ! $typed || general_is_back; }; then general=false; fi
 # Checked before anything is created, so init doesn't stop with half of it up.
 if $general && herdr agent get "$gname" >/dev/null 2>&1; then
   die "a live herdr agent is already named $gname (--no-general starts just the coordinator)"

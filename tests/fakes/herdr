@@ -153,6 +153,14 @@ case "${1:-} ${2:-}" in
     fi
     jq -c --arg name "$3" 'if .name == $name then .agent_status = "idle" else . end' "$FAKE/agents" >"$FAKE/agents.new"
     mv "$FAKE/agents.new" "$FAKE/agents" ;;
+  # The labels of a pane, on the agent in it. What it was told is in $FAKE/calls.
+  "pane report-metadata")
+    [[ ! -e $FAKE/no-labels ]] || { echo "unknown option" >&2; exit 2; }
+    set_label=$(option --token "$@"); clear_label=$(option --clear-token "$@")
+    [[ -z $set_label || $(option --ttl-ms "$@") -gt 0 ]] || exit 1   # a label must not stay for ever
+    jq -c --arg id "$3" --arg set "$set_label" --arg clear "$clear_label" 'if .pane_id != $id then .
+      elif $set != "" then .tokens[$set | split("=")[0]] = ($set | split("=")[1]) else del(.tokens[$clear]) end' "$FAKE/agents" >"$FAKE/agents.new"
+    mv "$FAKE/agents.new" "$FAKE/agents" ;;
   "pane list")
     if [[ -e $FAKE/panes ]]; then
       panes | jq --arg ws "$(option --workspace "$@")" '{result: {panes: map(select($ws == "" or .workspace_id == $ws))}}'

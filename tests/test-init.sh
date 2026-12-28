@@ -59,6 +59,17 @@ a_no_starts_nothing() {
     HERDR_ENV="" exits 1 typed "Trust this folder?" "$answer\\r" -- init
     has "nothing was started"; nothing_started
   done
+  # A folder that Claude has a note of, but no yes for.
+  jq -n --arg dir "$repo" '{hasCompletedOnboarding: true, projects: {($dir): {hasTrustDialogAccepted: false, lastSessionId: "old"}}}' >"$HOME/.claude.json"
+  HERDR_ENV="" exits 1 typed "Trust this folder?" 'esc\r' -- init
+  has "nothing was started"; nothing_started
+}
+
+# Below a folder that the user trusts, it asks nothing, and notes no yes for this one.
+where_claude_asks_nothing_it_goes_on() {
+  ready; new_folder
+  passes typed "Trust this folder?" 'trusted above\r' -- init
+  called "herdr agent start app-coord "
 }
 
 a_missing_claude_login_is_asked_for() {
@@ -143,6 +154,21 @@ one_that_was_stopped_halfway_is_finished() {
   passes "$coh" init "$repo"; not_called "agent start"; has "already complete"
 }
 
+# With a conversation that isn't where it's looked for, as with a CLAUDE_CONFIG_DIR.
+one_that_was_spoken_to_gets_no_second_first_message() {
+  ready; running_one; git -C "$repo" branch app-general
+  jq -c '.completion_seq = 7' "$FAKE/agents" >"$T/agents"; cat "$T/agents" >"$FAKE/agents"
+  passes typed -- init; not_called "agent prompt"
+}
+
+a_general_session_without_its_claude_comes_back() {
+  ready; running_one; talked
+  worktree app-general; workspace w2 "$path" general
+  jq -nc --arg cwd "$path" '{pane_id: "p2", workspace_id: "w2", cwd: $cwd, runs: ""}' >>"$FAKE/panes"
+  passes typed -- init
+  called "herdr agent start app-general --kind claude --pane p2"; not_called " create "
+}
+
 the_default_branch_of_a_local_repository_counts() {
   ready; git init -q "$T/trunk"; git -C "$T/trunk" symbolic-ref HEAD refs/heads/trunk; git -C "$T/trunk" commit -q --allow-empty -m first
   passes "$coh" init "$T/trunk"
@@ -164,6 +190,7 @@ check with_nothing_to_ask_it_asks_nothing
 check outside_herdr_it_starts_it_and_opens_it
 check the_users_own_answers_are_asked_by_whose_they_are
 check a_no_starts_nothing
+check where_claude_asks_nothing_it_goes_on
 check a_missing_claude_login_is_asked_for
 check github_is_logged_in_to_the_way_the_project_does
 check without_github_it_goes_on_and_says_so
@@ -171,6 +198,8 @@ check without_a_terminal_nothing_is_asked
 check what_is_no_project_is_refused
 check a_second_time_it_brings_you_back
 check one_that_was_stopped_halfway_is_finished
+check one_that_was_spoken_to_gets_no_second_first_message
+check a_general_session_without_its_claude_comes_back
 check the_default_branch_of_a_local_repository_counts
 check what_is_beside_coh_is_found_without_the_path
 finish

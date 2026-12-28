@@ -76,7 +76,8 @@ In a terminal outside herdr, `init` starts herdr if it isn't running, and opens 
 can answer comes first: a login to Claude or GitHub if there is none, and whether Claude Code may work in this folder. Those are
 their own questions, and without a yes to the last, nothing is started.
 
-Type it again whenever you like: it brings the project's coordinator back, also if you stopped it halfway the first time.
+Type it again whenever you like: it brings back what it started, also if you stopped it halfway the first time. A coordinator
+with a name you picked is another one, which `coh resume` brings back.
 
 The coordinator starts to work by itself: it starts the hourly cleanup, picks up leads that are already there, and says hello. It
 doesn't ask for [settings](settings.md): what you haven't set has a default.

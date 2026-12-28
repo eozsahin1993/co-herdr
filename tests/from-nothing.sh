@@ -13,7 +13,7 @@ root=$(cd -P "$(dirname "$0")/.." && pwd)
 while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(HERDR_(ENV|PANE|TAB|WORK|SOCK|BIN)|CLAUDE|ANTHROPIC|GIT_|GH_|GITHUB_TOKEN)')
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin SHELL=/bin/bash TERMINAL_SECONDS=100
 # shellcheck disable=SC2086  # words
-only_tools $system_tools git jq curl ssh  # git and jq where the system has them
+only_tools $system_tools git jq curl ssh apt-get dnf yum pacman zypper apk  # those that the system has
 # herdr's panes start their own shell, with what this machine puts on its PATH.
 # shellcheck disable=SC2016
 at=$(bash -lc 'command -v coh')
@@ -47,6 +47,15 @@ tar cf - -C "$root" --exclude=.git --exclude=./dashboard/bin --exclude=./dashboa
 (cd "$work/source" && git init -q . && git symbolic-ref HEAD refs/heads/main && git add -A \
   && git -c user.name=Test -c user.email=test@example.com commit -q -m co-herdr) || exit 1
 export COH_REPO="$work/source"
+# The panes' program of a change that isn't on main yet is published nowhere. Then a stand-in does.
+key=$(bash -c 'source "$1/dashboard/binary.sh"; echo "$program_key"' _ "$COH_REPO")
+if ! curl -fsSLI -o /dev/null "https://github.com/eozsahin1993/co-herdr/releases/download/panes-$key/SHA256SUMS" 2>/dev/null; then
+  echo "note  the panes' program $key isn't published, so this has a stand-in for it"
+  mkdir -p "$work/panes/panes-$key"; export COH_PANES_URL="file://$work/panes"
+  (cd "$work/panes/panes-$key" && for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
+    printf '#!/bin/sh\nexit 0\n' >"coh-panes-$name"; sha256sum "coh-panes-$name" 2>/dev/null || shasum -a 256 "coh-panes-$name"
+  done >SHA256SUMS)
+fi
 # shellcheck disable=SC2016  # that bash's own arguments
 get=(bash -c 'cat "$1" | bash -s -- --main "${@:2}"' _ "$root/get.sh")
 
