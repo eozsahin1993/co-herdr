@@ -68,7 +68,7 @@ a_first_install_can_stay_on_main() {
 }
 
 # another_machine: a home without co-herdr.
-another_machine() { HOME=$(mktemp -d "$T/home.XXXXXX") || fail "mktemp -d gave no folder"; mkdir "$HOME/.claude"; }
+another_machine() { HOME=$(mktemp -d "$T/home.XXXXXX") || fail "mktemp -d gave no folder"; mkdir -p "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.claude/skills/herdr/SKILL.md"; }
 
 without_a_release_the_install_stays_on_main() {
   co_herdr

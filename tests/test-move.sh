@@ -39,7 +39,19 @@ their_scripts_run_before_co_herdr_on_a_new_machine() {
   passes "$root/install.sh"; in_place; links_arrived; again; their_scripts; in_place; links_arrived
 }
 their_scripts_run_after_co_herdr_on_a_new_machine() {
-  places; own_repos; passes "$root/install.sh"; rmdir "$new/projects"; their_scripts; in_place; links_arrived; again
+  places; own_repos; passes "$root/install.sh"; their_scripts; in_place; links_arrived; again
+}
+# As ln does it where a folder is already, such as the empty one that an earlier installer made.
+a_link_that_ended_up_inside_projects_takes_its_place() {
+  places; own_repos; installed "$old"; mkdir "$old/projects"; their_scripts
+  [[ -L $old/projects/projects ]] || fail "the test is wrong"
+  passes "$root/install.sh"; in_place; links_arrived; again; no_file "$new/backup/from-projects"
+}
+but_not_over_settings_of_its_own() {
+  places; own_repos; installed "$old"; mkdir "$old/projects"; echo "- Merge: you" >"$old/projects/web.md"; their_scripts
+  passes "$root/install.sh"; in_place; has "has settings of its own, such as web.md"
+  equals "$("$root/skills/coh-settings/settings.sh" --project web get Merge)" you
+  equals "$(listing "$HOME/setup"; listing "$HOME/dots")" "$repos"
 }
 # It clears the old place first, which is only our link by then.
 a_script_that_starts_the_old_folder_anew_makes_no_second_set() {
@@ -173,6 +185,8 @@ checks a_plain_install_moves \
   links_into_repos_arrive_as_links \
   their_scripts_run_before_co_herdr_on_a_new_machine \
   their_scripts_run_after_co_herdr_on_a_new_machine \
+  a_link_that_ended_up_inside_projects_takes_its_place \
+  but_not_over_settings_of_its_own \
   a_script_that_starts_the_old_folder_anew_makes_no_second_set \
   the_whole_folder_as_a_link_moves_as_one \
   a_relative_link_still_leads_there \

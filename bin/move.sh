@@ -132,6 +132,8 @@ add() {
   for item in "$1"/* "$1"/.[!.]*; do
     name=${item##*/}
     if ! there "$item" || [[ $item == "$role" || $name == settings.lock || $name == *.new-* ]]; then continue; fi
+    # An empty folder is no reason to leave out a link of the user's.
+    if [[ -L $item ]] && is_folder "$2/$name"; then remove_empty "$2/$name" || true; fi
     if is_folder "$item" && { is_folder "$2/$name" || ! there "$2/$name"; }; then add "$item" "$2/$name"
     elif ! there "$2/$name"; then copy "$item" "$2/$name"
     elif same "$item" "$2/$name"; then continue
@@ -236,6 +238,25 @@ settle() {
   done
 }
 
+# A script of the user's that links their folder at projects/ makes the link inside, if projects/ is there already.
+is_inside() { inner="$new_data/projects/projects"; is_folder "$new_data/projects" && [[ -L $inner && -d $inner ]]; }
+# take_out: puts that link in the place of projects/, unless there are settings in it that the user's folder hasn't got.
+take_out() {
+  local item kept to n=1
+  while IFS= read -r item; do
+    if same "$item" "$inner/${item#"$new_data/projects/"}"; then continue; fi
+    echo "note     $new_data/projects has settings of its own, such as ${item##*/}, so your link to $(readlink "$inner") is inside it and doesn't count. Move them there, and run this again"
+    return
+  done < <(find "$new_data/projects" ! -type d ! -path "$inner")
+  to=$(readlink "$inner") kept="$new_data/backup/from-projects"
+  mkdir -p "$new_data/backup"
+  while there "$kept"; do n=$((n + 1)); kept="$new_data/backup/from-projects.$n"; done
+  swap "$new_data/projects" "$kept" "$to"
+  remove "$kept/projects"
+  remove_empty "$kept" || true
+  echo "moved    your link to $to out of projects/, into its place"
+}
+
 # What there is to do: a real folder at an old place, or a link there that isn't ours.
 from="" todo=()
 for place in "$old_data" "$older_data"; do
@@ -251,10 +272,11 @@ if [[ -L $old_data && -d $old_data && ! $old_data -ef $new_data ]]; then
   fi
 fi
 splits() { is_folder "$new_data" && ! [[ -L $new_data/state && -d $new_data/state ]]; }
-if [[ ${#todo[@]} -eq 0 && -L $old_data && $old_data -ef $new_data ]] && ! splits; then exit 0; fi
+if [[ ${#todo[@]} -eq 0 && -L $old_data && $old_data -ef $new_data ]] && ! splits && ! is_inside; then exit 0; fi
 if $dry; then
   for place in ${todo[@]+"${todo[@]}"}; do echo "would move $place to $new_data, and leave a link to it there"; done
   if [[ ${#todo[@]} -eq 0 && ! -L $old_data ]]; then echo "would link $old_data -> $new_data, for what still goes by its old place"; fi
+  if is_inside; then echo "would look whether your link in $new_data/projects can take its place"; fi
   if is_folder "$new_data/state" || is_folder "${from:-/nowhere}/state"; then echo "would move its state/ to $new_state, and leave a link to it there"; fi
   exit 0
 fi
@@ -289,3 +311,4 @@ if splits; then
   is_folder "$new_data/state" || mkdir -p "$new_state"
   settle "$new_data/state" "$new_state"
 fi
+if is_inside; then take_out; fi

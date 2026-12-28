@@ -113,14 +113,15 @@ for skill in "$here"/skills/*/; do
   link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
 done
 for theme in "$here"/themes/*.json; do link "$theme" "$HOME/.claude/themes/$(basename "$theme")"; done
-$dry || [[ -L $data/projects ]] || mkdir -p "$data/projects"  # a link to a folder that isn't there yet stays
+# projects/ is made with the first setting in it: a script of the user's that links a folder of theirs there
+# would make the link inside one that is there already.
 # Project settings used to live in ~/.claude/coordinator/projects: move them over.
 for old in "$HOME"/.claude/coordinator/projects/*.md; do
   [[ -e $old ]] || continue
   new="$data/projects/$(basename "$old")"
   if [[ -e $new ]]; then echo "note     both $old and $new exist: merge them by hand"
   elif $dry; then echo "would move $old to $new"
-  else mv "$old" "$new" && echo "moved    $old to $new"; fi
+  else mkdir -p "$data/projects"; mv "$old" "$new" && echo "moved    $old to $new"; fi
 done
 
 # Older settings: Worker model was for leads too, and a project's file has only its settings now, not its
