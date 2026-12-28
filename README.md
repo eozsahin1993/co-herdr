@@ -208,8 +208,8 @@ Control](https://code.claude.com/docs/en/remote-control). It doesn't work with a
 ### Change a setting
 
 Tell the coordinator: "review more thoroughly", "at most two leads at once". That counts for all your projects, unless
-you add "in this project". Only who merges is always for one project. Or type `/coh settings` in its chat to see
-them all. [What you can set](docs/settings.md)
+you add "in this project". Only who merges is always for one project. Or type `/coh settings` in its chat: a table
+opens to flip them in. [What you can set](docs/settings.md)
 
 ### Update
 
@@ -226,7 +226,7 @@ You mostly just talk to the coordinator. There is one name to remember: `/coh` i
 | start a project's coordinator, or bring it back | `/coh` | `coh init ~/code/website`, `coh resume` |
 | see the report, or the usage | `/coh report`, `/coh usage`: a list, also for your phone | `coh report`, `coh usage`: live in that terminal, until Ctrl-C |
 | open the report and the usage beside the coordinator again | `/coh report`, `/coh usage` | `coh layout` |
-| see the settings, and change them | `/coh settings`, then say what you want changed | `coh settings`: only shows them |
+| see the settings, and change them | `/coh settings`, then say what you want changed | `coh settings`: a table to flip them in |
 | start a lead for a task | `/coh kickoff <topic>` | |
 | clean up finished tasks | `/coh cleanup` | |
 | have the coordinator do something itself, without a lead | `/coh yourself <task>` | |

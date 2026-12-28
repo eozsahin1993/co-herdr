@@ -67,7 +67,7 @@ best there.
 `brief.md` is the template for the brief. It quotes you word for word, and says what's decided and what done looks like.
 `lead.md` holds what's the same for every lead, which each one reads itself.
 
-A lead opens a worker the same way, in a tab of its own worktree. A worker counts toward the `Workers:` limit, as leads
+A lead opens a worker the same way, in a tab of its own worktree. A worker counts toward the limit `Busy at once`, as leads
 do, can't open more, and commits only its own files:
 
 ```bash

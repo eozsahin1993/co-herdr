@@ -11,9 +11,10 @@ source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../agents/load.sh"
 # open.sh, and its name in the coh skill's SKILL.md.
 tiles="report usage"
 is_tile() { [[ -n ${1:-} && " $tiles " == *" $1 "* ]]; }
-# The names of the panes that can be beside a coordinator. An earlier version opened a terminal
-# too: one that is still there is left alone, and is never taken for the coordinator's own pane.
-beside_it="terminal $tiles"
+# The names of the panes that can be beside a coordinator. The settings are only there until the user is
+# done with them. An earlier version opened a terminal too: one that is still there is left alone, and is
+# never taken for the coordinator's own pane.
+beside_it="terminal $tiles settings"
 
 # find_coordinator <workspace id>: sets claude (its pane, or nothing if that isn't clear), dir (its
 # folder) and no_repo (true or false). If it fails, why says what's wrong.

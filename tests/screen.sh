@@ -118,25 +118,26 @@ animations_are() { "$root/skills/coh-settings/settings.sh" --project app set Ani
 # redraws: how often the screen changed, in what `live` gave.
 redraws() { grep -oF $'\033[?2026h' <<<"$out" | wc -l | tr -d ' '; }
 
-# clicks <step>...: the report, in a terminal of its own that a shell keeps. A step is `row <text>`
-# or `number <text>`: a click on the row with that text, or on the #number there. `drag <text>`,
-# `wheel <text>`, `size <columns> <rows>`, and `keys <characters>`. Then `int`, `term` or `kill` ends
-# it. What the terminal is told to copy goes to $FAKE/copied. Prints what the terminal got from then
-# on, and the settings of its input, if they aren't as before.
+# clicks <step>...: the report, or what $screen names with its flags, in a terminal of its own that a shell keeps. A
+# step is `row <text>` or `number <text>`: a click on the row with that text, or on the #number there.
+# `on <text>`: on that text itself. `drag <text>`, `wheel <text>`, `size <columns> <rows>`, `keys
+# <characters>`, and `shows <text>`, which waits for it. Then `int`, `term` or `kill` ends it, or `ends`
+# waits until it does by itself, and shows its exit status. What the terminal is told to copy goes to $FAKE/copied. Prints what the
+# terminal got from then on, and the settings of its input, if they aren't as before.
 clicks() {
-  python3 -I - "$pane" "$@" <<'PY'
+  python3 -I - "$pane" "${screen:-report}" "$@" <<'PY'
 import base64, fcntl, os, pty, re, select, signal, struct, sys, termios, time
-pane, steps = sys.argv[1], sys.argv[2:]
+pane, screen, steps = sys.argv[1], sys.argv[2], sys.argv[3:]
 file = os.path.join(os.environ['FAKE'], 'pid')
 pid, tty = pty.fork()
 if not pid:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
-    os.execvp('bash', ['bash', '-c', 'trap : INT; sh -c "echo \\$\\$ >\\"\\$1\\"; exec \\"\\$2\\" report" - "$1" "$2"; echo ended; sleep 1', '-', file, pane])
+    os.execvp('bash', ['bash', '-c', 'trap : INT; sh -c "echo \\$\\$ >\\"\\$1\\"; exec \\"\\$2\\" \\$3" - "$1" "$2" "$3"; echo "ended $?"; sleep 1', '-', file, pane, screen])
 size = lambda cols, rows: fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
 size(113, 22)
-before, rows, out, part = termios.tcgetattr(tty), {}, '', b''
+before, rows, out, part, everything = termios.tcgetattr(tty), {}, '', b'', ''
 def read(seconds):
-    global out, part
+    global out, part, everything
     end, got = time.time() + seconds, b''
     while time.time() < end:
         if select.select([tty], [], [], 0.05)[0]:
@@ -145,6 +146,7 @@ def read(seconds):
             except OSError:
                 break
     out = got.decode('utf-8', 'replace')
+    everything += out
     for text in re.findall(r'\033\]52;c;(.*?)\a', out):
         with open(os.path.join(os.environ['FAKE'], 'copied'), 'a') as f:
             f.write(base64.b64decode(text).decode() + '\n')
@@ -164,9 +166,12 @@ def mouse(button, col, row, end='M'):
     os.write(tty, f'\033[<{button};{col};{row}{end}'.encode())
 while steps:
     step = steps.pop(0)
-    if step in ('row', 'number', 'drag', 'wheel'):
-        row, line = find(steps.pop(0))
-        col = line.index('#') + 2 if step == 'number' else 3
+    if step == 'shows':
+        find(steps.pop(0))
+    elif step in ('row', 'number', 'on', 'drag', 'wheel'):
+        text = steps.pop(0)
+        row, line = find(text)
+        col = line.index('#') + 2 if step == 'number' else line.index(text) + 1 if step == 'on' else 3
         mouse(64 if step == 'wheel' else 0, col, row)
         if step != 'wheel':
             mouse(0, col + (20 if step == 'drag' else 0), row, 'm')
@@ -181,9 +186,15 @@ while steps:
     else:
         if step == 'int':
             os.write(tty, b'\x03')
+        elif step == 'ends':
+            end = time.time() + 20
+            while not re.search(r'ended \d+\r\n', everything) and time.time() < end:
+                read(0.2)
+            out = everything[-300:]
         else:
             os.kill(int(open(file).read()), {'term': signal.SIGTERM, 'kill': signal.SIGKILL}[step])
-        read(0.8)
+        if step != 'ends':
+            read(0.8)
         print(repr(out))
         if termios.tcgetattr(tty)[:4] != before[:4]:
             print('the input is not as before')
