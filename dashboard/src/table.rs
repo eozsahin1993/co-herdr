@@ -340,6 +340,9 @@ impl State {
 
     /// End the pane, once all is saved.
     fn end(&mut self, went_on: bool) -> Then {
+        if went_on && self.failed.is_some() {
+            return Then::Draw; // that enter was on its way before the user could read what went wrong
+        }
         if self.jobs.is_empty() && !self.busy {
             self.went_on = went_on;
             return Then::End;
@@ -964,6 +967,9 @@ impl Screen for Table {
 
     fn leave(&self) -> (Option<String>, i32) {
         let (mut state, end) = (self.lock(), Instant::now() + PATIENCE);
+        // With a signal, such as Ctrl-C, the user left, even if they pressed enter before: what's still being saved is
+        // waited for, but nothing starts.
+        let went_on = state.went_on;
         let mut left = PATIENCE;
         while (state.busy || !state.jobs.is_empty()) && !left.is_zero() {
             state = self.news.wait_timeout(state, left).unwrap_or_else(PoisonError::into_inner).0;
@@ -974,7 +980,7 @@ impl Screen for Table {
             Some((why, _)) => Some(format!("a change wasn't saved: {why}")),
             None => None,
         };
-        let status = match (state.start, state.went_on) {
+        let status = match (state.start, went_on) {
             (true, true) => 0,
             (true, false) => NOTHING,
             _ => i32::from(wrong.is_some()),
@@ -1232,6 +1238,12 @@ rules
             let (job, content) = (state.jobs.pop_front().unwrap(), state.content.clone());
             assert_eq!((state.saved(job, said, Some(content)), state.went_on), (goes, goes));
         }
+        // An enter that was on its way when it failed doesn't go on. Once that could be read, it does.
+        let mut state = start();
+        state.failed = Some(("no".to_owned(), Instant::now()));
+        assert_eq!((state.press(Press::Enter), state.went_on), (Then::Draw, false));
+        state.failed = Some(("no".to_owned(), Instant::now().checked_sub(SEEN * 2).unwrap()));
+        assert_eq!((state.press(Press::Enter), state.went_on), (Then::End, true));
         // A typed model has its own enter.
         let mut state = start();
         keys(&mut state, &[Press::Row(4), Press::Char('t'), Press::Char('x'), Press::Enter]);
@@ -1241,6 +1253,25 @@ rules
         assert!(lines.contains(&"  Counts from the start.".to_owned()), "{lines:#?}");
         let last = "  enter start   ↑↓ choose   ←→ change   t type a model   u undo   tab all projects   q start nothing";
         assert!(lines.contains(&last.to_owned()), "{lines:#?}");
+    }
+
+    #[test]
+    fn ctrl_c_starts_nothing_even_after_enter() {
+        let mut state = State { start: true, ..state(TABLE) };
+        keys(&mut state, &[Press::Right, Press::Enter]);
+        let (job, content) = (state.jobs.pop_front().unwrap(), state.content.clone());
+        state.busy = true;
+        let table = Arc::new(Table { state: Mutex::new(state), news: Condvar::new(), here: true });
+        let saves = Arc::clone(&table);
+        let saving = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            assert!(saves.lock().saved(job, Ok(String::new()), Some(content)));
+            saves.news.notify_all();
+        });
+        assert_eq!(table.leave(), (None, NOTHING));
+        saving.join().unwrap();
+        table.lock().went_on = true;
+        assert_eq!(table.leave(), (None, 0));
     }
 
     #[test]

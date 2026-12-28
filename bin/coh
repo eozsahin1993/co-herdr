@@ -198,7 +198,8 @@ fi
 # Claude, it opens the table in a pane and prints them as a list: see dashboard/show.sh. Two more are for scripts, in the
 # project's folder. --here: this is a project, even outside a repository and without any settings yet. --start: that too, and it's
 # the first look, before a coordinator starts. Enter starts with what it shows, q and Ctrl-C start nothing. It exits with
-#   0 if the user went on, with all that they changed saved, 3 if nothing is to start, and 1 or 2 if it couldn't be shown, and why.
+#   0 if the user went on, with all that they changed saved, 1 or 2 if it couldn't be shown, and says why, and any other status if
+#   nothing is to start: 3, or that of a signal before it was shown.
 if [[ ${1:-} == settings ]]; then
   [[ -x $settings_sh ]] || die "can't find the coh-settings skill: in a terminal, run co-herdr's install.sh again"
   case "$# ${2:-}" in

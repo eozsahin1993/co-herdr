@@ -51,8 +51,8 @@ change. `coh` gets a flag for each that is asked for at the start, and `coh help
 skill name it.
 
 A script that sets a project up can show the table first: `coh settings --start`, in the project's folder and in any terminal.
-It exits with 0 if the user went on with enter, with 3 if nothing is to start (`q` or Ctrl-C), and with 1 or 2 if it couldn't
-be shown. It writes only what the user changes.
+It exits with 0 if the user went on with enter, and with 1 or 2 if it couldn't be shown. With any other status nothing is to
+start: 3 after `q` or Ctrl-C, or that of a signal before it was shown. It writes only what the user changes.
 
 ## Making a release
 
