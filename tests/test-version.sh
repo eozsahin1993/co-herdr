@@ -79,6 +79,12 @@ a_clone_in_use_from_another_home_is_not_moved() {
   equals "$(git -C "$T/second" symbolic-ref --short HEAD)" main
 }
 
+a_clone_that_cant_be_written_to_is_linked_all_the_same() {
+  co_herdr; rm -rf "$clone/dashboard/bin"; chmod a-w "$clone/dashboard"
+  passes "$clone/install.sh" --main; chmod u+w "$clone/dashboard"
+  equals "$(readlink "$HOME/.local/bin/coh")" "$clone/bin/coh"
+}
+
 a_first_install_can_stay_on_main() {
   co_herdr; release v0.1.0; change
   git -C "$clone" pull -q
@@ -183,6 +189,7 @@ work_of_your_own_is_left_alone() {
 check the_version_says_what_is_checked_out
 check a_first_install_takes_the_latest_release
 check a_clone_in_use_from_another_home_is_not_moved
+check a_clone_that_cant_be_written_to_is_linked_all_the_same
 check a_first_install_can_stay_on_main
 check without_a_release_the_install_stays_on_main
 check an_install_on_main_stays_there

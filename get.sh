@@ -5,13 +5,15 @@
 #
 # It looks at what is there, says what it's going to do, and asks once, in the terminal, before it
 # changes anything. Then, only where it's missing:
-#   - Claude Code, herdr, gh, git and jq: with Homebrew, or else from where each is published
+#   - Claude Code, with its own installer
+#   - herdr, gh, git and jq: with Homebrew, or else from where each is published
 #   - co-herdr itself, its latest release, in ~/.local/share/co-herdr, linked in by its install.sh
 #   - herdr's hook in Claude Code's settings, by herdr itself
 #   - "onboarding = false" in herdr's config, if it has none: its welcome would cover the coordinator
 #   - ~/.local/bin on the PATH, with a line in your shell's own file
 # What is there is used as it is, and never upgraded. So running it again only does what is left, as
-# after it was stopped halfway. It never uses sudo, and sends nothing but the requests for the downloads.
+# after it was stopped halfway. It never uses sudo, and sends nothing but the requests for the downloads:
+# what it runs is told not to report anything either.
 #
 #   ... | bash -s -- --yes        don't ask: needed where there is no terminal, as in CI
 #   ... | bash -s -- --dry-run    only say what it would do
@@ -25,8 +27,10 @@
 if [ -z "${BASH_VERSION:-}" ]; then echo "co-herdr: this needs bash. Pipe it into bash, not sh" >&2; exit 1; fi
 set -uo pipefail
 
-repo_url=${COH_REPO:-https://github.com/eozsahin1993/co-herdr}  # another one for the tests
-by_hand=https://github.com/eozsahin1993/co-herdr/blob/main/docs/install.md
+# What the project is called, its command, and where it is. The rest of this script goes by these.
+name=co-herdr cmd=coh github=https://github.com/eozsahin1993/co-herdr
+repo_url=${COH_REPO:-$github}  # another one for the tests
+by_hand=$github/blob/main/docs/install.md
 
 # --- What it says ---
 
@@ -92,9 +96,12 @@ step() {
 # has <tool>
 has() {
   # A Mac has a stand-in for git, which only offers to install Apple's tools.
-  if [[ $1 == git && $system == Darwin && $(command -v git) == /usr/bin/git ]]; then xcode-select -p >/dev/null 2>&1 || return 1; fi
+  if [[ $1 == git && $system == Darwin && $(command -v git) == /usr/bin/git ]]; then has_apples_git || return 1; fi
   command -v "$1" >/dev/null 2>&1
 }
+# The folder that xcode-select names can be gone, as after an upgrade of macOS.
+has_apples_git() { local at; at=$(xcode-select -p 2>/dev/null) && [[ -n $at && -x $at/usr/bin/git ]]; }
+has_terminal() { { : </dev/tty; } 2>/dev/null; }
 # Homebrew, where this user may install with it.
 has_brew() {
   local cellar
@@ -105,22 +112,28 @@ has_brew() {
 # that was stopped before it was linked.
 clone="" from_before=false
 find_clone() {
-  local link to
+  local link to mine=""
   if $here; then
-    clone=$(cd -P "$(dirname "${BASH_SOURCE[0]:-/nowhere}")" 2>/dev/null && pwd) && [[ -x $clone/install.sh && -x $clone/bin/coh ]] \
-      || stop "--here is for the get.sh in a folder with co-herdr in it. Nothing was changed."
-    return
+    [[ -f ${BASH_SOURCE[0]:-} ]] && mine=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) && [[ -x $mine/install.sh && -x $mine/bin/$cmd ]] \
+      || stop "--here is for the get.sh in a folder with $name in it. Nothing was changed."
   fi
-  for link in "$bin/coh" "$(command -v coh)" "$bin/coordinator"; do
+  for link in "$bin/$cmd" "$(command -v "$cmd")" "$bin/coordinator"; do
     if to=$(readlink "$link" 2>/dev/null) && [[ $to == /*/bin/* && -x $to && -x ${to%/bin/*}/install.sh ]]; then
       clone=${to%/bin/*}
       [[ $link != "$bin/coordinator" ]] || from_before=true
-      return
+      break
     fi
   done
-  if [[ -x $place/bin/coh && -x $place/install.sh && -e $place/.git ]]; then clone=$place; return; fi
+  if $from_before; then return; fi
+  if $here; then
+    [[ -z $clone || $clone -ef $mine ]] \
+      || stop "$name is in $(short "$clone") already. Nothing was changed." "To use the one in $(short "$mine") instead: $(short "$mine")/install.sh --main"
+    clone=$mine
+  fi
+  if [[ -n $clone ]]; then return; fi
+  if [[ -x $place/bin/$cmd && -x $place/install.sh && -e $place/.git ]]; then clone=$place; return; fi
   [[ ! -e $place && ! -L $place ]] \
-    || stop "$(short "$place") is where co-herdr goes, but something else is there. Nothing was changed." "Move it away, then run this again."
+    || stop "$(short "$place") is where $name goes, but something else is there. Nothing was changed." "Move it away, then run this again."
 }
 # is_linked: whether install.sh has nothing left to do. It may need herdr, for herdr's own skill.
 is_linked() {
@@ -133,7 +146,7 @@ shell_file() {
   local file
   case ${SHELL##*/} in
     zsh) printf '%s' "${ZDOTDIR:-$HOME}/.zshrc" ;;
-    fish) printf '%s' "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/co-herdr.fish" ;;
+    fish) printf '%s' "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/$name.fish" ;;
     bash)
       if [[ $system != Darwin ]]; then printf '%s' "$HOME/.bashrc"; return; fi
       # A Mac's windows are login shells. They read the first of these, so a new one would hide the next.
@@ -146,6 +159,9 @@ shell_file() {
 }
 # puts_bin_on_path <file>: whether it does so already.
 puts_bin_on_path() { grep -E '^[^#]*(PATH.*\.local/bin|\.local/bin.*PATH|fish_add_path.*\.local/bin)' "$1" >/dev/null 2>&1; }
+
+# shellcheck disable=SC2016  # your shell reads $HOME, not this
+path_line() { if [[ $path_file == *.fish ]]; then printf 'fish_add_path "$HOME/.local/bin"'; else printf 'export PATH="$HOME/.local/bin:$PATH"'; fi; }
 
 # latest <repo's address>: the tag of its latest release.
 latest() {
@@ -167,10 +183,12 @@ is_whole() {
 }
 # put <file> <tool>: into ~/.local/bin, whole or not at all.
 put() {
-  chmod 755 "$1" || return 1
-  "$1" --version || { echo "this $2 doesn't run here"; return 1; }
+  local new=$bin/.$2.new
   [[ ! -e $bin/$2 && ! -L $bin/$2 ]] || { echo "$bin/$2 is in the way: move it away first"; return 1; }
-  mkdir -p "$bin" && cp "$1" "$bin/.$2.new" && mv "$bin/.$2.new" "$bin/$2"
+  mkdir -p "$bin" && rm -f "$new" && cp "$1" "$new" && chmod 755 "$new" || return 1
+  # Tried in that folder, as some systems run nothing in the one for temporary files.
+  "$new" --version || { rm -f "$new"; echo "this $2 doesn't run here"; return 1; }
+  mv "$new" "$bin/$2"
 }
 got() { hash -r; has "$1" || { echo "$1 still isn't there"; return 1; }; }
 
@@ -206,7 +224,7 @@ get_claude() { fetch https://claude.ai/install.sh "$temp/claude.sh" && bash "$te
 get_git() {
   local waited=0
   xcode-select --install || true  # it fails if its window is open already
-  until xcode-select -p >/dev/null 2>&1; do
+  until has_apples_git; do
     sleep 3; waited=$((waited + 3))
     [[ $waited -lt 3600 ]] || { echo "Apple's command line tools, which git comes with, aren't there after an hour"; return 1; }
   done
@@ -218,7 +236,7 @@ get_co_herdr() {
   mkdir -p "${place%/*}" || return 1
   find "${place%/*}" -maxdepth 1 -name "${place##*/}.new.*" -mmin +60 -exec rm -rf {} +  # of a run that was killed
   half=$(mktemp -d "$place.new.XXXXXX") || return 1
-  git clone --quiet --single-branch --branch main "$repo_url" "$half" || return 1
+  git clone --quiet --origin origin --single-branch --branch main "$repo_url" "$half" || return 1
   if ! $main; then
     git -C "$half" fetch --quiet --force origin "refs/tags/$tag:refs/tags/$tag" \
       && git -C "$half" -c advice.detachedHead=false checkout --quiet --detach "refs/tags/$tag" || return 1
@@ -227,17 +245,14 @@ get_co_herdr() {
   chmod 755 "$half" && mv "$half" "$place"
 }
 # --main: it stays at the version it has.
-link_in() { if $main || $here; then "$clone/install.sh" --main; else "$clone/install.sh"; fi && [[ -x $bin/coh ]]; }
+link_in() { if $main || $here; then "$clone/install.sh" --main; else "$clone/install.sh"; fi && [[ -x $bin/$cmd ]]; }
 add_hook() { mkdir -p "$HOME/.claude" && herdr integration install claude; }
 skip_welcome() { mkdir -p "${herdr_config%/*}" && (set -C; echo 'onboarding = false' >"$herdr_config"); }
-# shellcheck disable=SC2016  # your shell reads $HOME, not this
 add_to_path() {
-  local line='export PATH="$HOME/.local/bin:$PATH"'
-  [[ $path_file != *.fish ]] || line='fish_add_path "$HOME/.local/bin"'
   mkdir -p "${path_file%/*}" || return 1
   # Ours must not end up behind a last line without an end.
   if [[ -s $path_file && -n $(tail -c 1 "$path_file") ]]; then printf '\n' >>"$path_file" || return 1; fi
-  printf '\n# Where co-herdr puts coh\n%s\n' "$line" >>"$path_file"
+  printf '\n# Where %s puts %s\n%s\n' "$name" "$cmd" "$(path_line)" >>"$path_file"
 }
 
 # --- All of it ---
@@ -247,25 +262,31 @@ plan() { texts+=("$1"); todo+=("$2"); }
 
 look() {
   local tool brewed=() released=() version
-  have=() missing=() texts=() todo=()
+  have=() missing=() texts=() todo=() notes=()
   for tool in claude herdr gh git jq; do
     if has "$tool"; then have+=("$(name_of "$tool")"); else missing+=("$tool"); fi
   done
   find_clone
   if $from_before; then
-    stop "co-herdr is in $(short "$clone") already, from when it was called herdr-coord. Nothing was changed." \
-      "To update it there: https://github.com/eozsahin1993/co-herdr/blob/main/docs/commands.md#from-before-the-first-release"
+    stop "$name is in $(short "$clone") already, from when it was called herdr-coord. Nothing was changed." \
+      "To update it there: $github/blob/main/docs/commands.md#from-before-the-first-release"
   fi
 
-  if [[ ${#missing[@]} -gt 0 || -z $clone ]] && ! tag=$(latest https://github.com/eozsahin1993/co-herdr 2>/dev/null); then
-    stop "Can't reach GitHub, so nothing was changed. Are you online?" "Then run the same command again."
+  if [[ -n ${CLAUDE_CONFIG_DIR:-} && ! $CLAUDE_CONFIG_DIR -ef $HOME/.claude ]]; then
+    stop "Your Claude Code keeps its files in $(short "$CLAUDE_CONFIG_DIR") (CLAUDE_CONFIG_DIR), and $name only works with ~/.claude. Nothing was changed."
+  fi
+
+  if [[ ${#missing[@]} -gt 0 || -z $clone ]]; then
+    has curl || stop "curl is missing, and everything here is downloaded with it. Nothing was changed." "Install it, then run this again."
+    tag=$(latest "$github" 2>/dev/null) \
+      || stop "Can't reach GitHub, so nothing was changed. Are you online?" "Then run the same command again."
   fi
   local with_brew=false
   if [[ ${#missing[@]} -gt 0 ]] && has_brew; then with_brew=true; fi
   for tool in ${missing[@]+"${missing[@]}"}; do
     if [[ $tool == claude ]]; then continue
     elif $with_brew; then brewed+=("$tool")
-    elif [[ $tool == git && $system != Darwin ]]; then no_git
+    elif [[ $tool == git && ( $system != Darwin || -n ${SSH_CONNECTION:-} ) ]] || { [[ $tool == git ]] && ! has_terminal; }; then no_git
     elif [[ $tool == gh || $tool == jq ]]; then released+=("$tool"); fi
   done
   [[ " ${missing[*]-} " != *" claude "* ]] || plan "get Claude Code, with its own installer from claude.ai" claude
@@ -279,26 +300,31 @@ look() {
 
   if [[ -z $clone ]]; then
     version=${tag#v}; ! $main || version="from main"
-    plan "put co-herdr $version in $(short "$place")" co_herdr
-    plan "link it in: the command coh in $(short "$bin"), its skills and files in ~/.claude" link
+    plan "put $name $version in $(short "$place")" co_herdr
+    plan "link it in: the command $cmd in $(short "$bin"), its skills and files in ~/.claude" link
   else
-    version=$("$clone/bin/coh" --version 2>/dev/null) || version=co-herdr
+    version=$("$clone/bin/$cmd" --version 2>/dev/null) || version=$name
     if is_linked; then have+=("$version ($(short "$clone"))")
-    else plan "link $version in, from $(short "$clone"): the command coh in $(short "$bin"), its skills and files in ~/.claude" link; fi
+    else plan "link $version in, from $(short "$clone"): the command $cmd in $(short "$bin"), its skills and files in ~/.claude" link; fi
   fi
-  if ! has herdr || herdr integration status 2>/dev/null | grep '^claude: not installed' >/dev/null; then
-    plan "add herdr's hook to Claude Code's settings, ~/.claude/settings.json" hook
-  fi
+  local hooks="claude: not installed"
+  if has herdr && ! hooks=$(herdr integration status 2>/dev/null); then
+    notes+=("Your herdr can't say whether its hook for Claude Code is there. It may be older than $name needs, which is tested with 0.9.5: update herdr then, and run this again.")
+  elif grep '^claude: not installed' <<<"$hooks" >/dev/null; then plan "add herdr's hook to Claude Code's settings, ~/.claude/settings.json" hook; fi
   if [[ ! -e $herdr_config && ! -L $herdr_config ]]; then plan "turn off herdr's welcome screen, in $(short "$herdr_config")" welcome; fi
-  if ! $on_path && path_file=$(shell_file) && ! puts_bin_on_path "$path_file"; then
+  if $on_path; then return; fi
+  if ! path_file=$(shell_file); then notes+=("For $cmd alone to work, put $(short "$bin") on the PATH of your shell, ${SHELL##*/}.")
+  elif puts_bin_on_path "$path_file"; then return
+  elif [[ -w $path_file || ( ! -e $path_file && ! -L $path_file ) ]]; then
     plan "put $(short "$bin") on your PATH, with a line in $(short "$path_file")" path
-  fi
+  else notes+=("For $cmd alone to work, add this to your shell's settings, as $(short "$path_file") can't be written: $(path_line)"); fi
 }
-# git needs the system's own package manager, and so the user's password.
+# git needs the system's own package manager, and so the user's password. On a Mac, someone at its screen.
 no_git() {
   local how="with your system's package manager" sudo="sudo "
   [[ $(id -u) -ne 0 ]] || sudo=""
-  if command -v apt-get >/dev/null 2>&1; then how="${sudo}apt-get update && ${sudo}apt-get install -y git"
+  if [[ $system == Darwin ]]; then how="xcode-select --install   # at the Mac's own screen: it asks in a window"
+  elif command -v apt-get >/dev/null 2>&1; then how="${sudo}apt-get update && ${sudo}apt-get install -y git"
   elif command -v dnf >/dev/null 2>&1; then how="${sudo}dnf install -y git"
   elif command -v pacman >/dev/null 2>&1; then how="${sudo}pacman -S git"
   elif command -v zypper >/dev/null 2>&1; then how="${sudo}zypper install git"
@@ -311,16 +337,23 @@ show_plan() {
   [[ ${#have[@]} -eq 0 ]] || say "You have:  $(list "${have[@]}")"
   say "This will:"
   for i in "${!texts[@]}"; do say "  $((i + 1)). ${texts[$i]}"; done
-  say "No sudo, and nothing you have is upgraded."
+  case " ${todo[*]}" in
+    *" brew "*) say "No sudo, and nothing you have is upgraded, except by Homebrew: itself, and what these need." ;;
+    *) say "No sudo, and nothing you have is upgraded." ;;
+  esac
   say
 }
 
 # ask: the answer comes from the terminal, as the script itself comes through the pipe.
 ask() {
-  local answer
-  if ! { : </dev/tty; } 2>/dev/null; then
+  local answer soon=1
+  if ! has_terminal; then
     stop "There is no terminal to ask you in, so nothing was changed." "To go ahead without being asked, add --yes: curl ... | bash -s -- --yes"
   fi
+  [[ -t 1 ]] || show_plan >/dev/tty  # they have to see what they say yes to
+  # What was typed before the question is no answer to it. (bash 3.2 only waits whole seconds.)
+  [[ ${BASH_VERSINFO[0]} -lt 4 ]] || soon=0.1
+  while read -r -t "$soon" answer </dev/tty; do :; done
   while true; do
     printf 'Go ahead? [Y/n] ' >/dev/tty
     if ! read -r answer </dev/tty; then answer=n; say; fi
@@ -342,9 +375,9 @@ do_it() {
           if [[ $each == brew* ]]; then step "$tool, with Homebrew" get_with_brew "$tool"; else step "$tool" "get_$tool"; fi
           hash -r; ok "$tool$(version_of "$tool")"
         done ;;
-      git) say "Apple asks in a window of its own: click Install there."; step "waiting for Apple's installer" get_git; ok "git$(version_of git)" ;;
+      git) say "Apple asks in a window of its own: click Install there."; step "waiting for Apple's installer (to stop: Ctrl-C)" get_git; ok "git$(version_of git)" ;;
       herdr) step herdr get_herdr; hash -r; ok "herdr$(version_of herdr)" ;;
-      co_herdr) step "co-herdr" get_co_herdr; clone=$place; ok "$("$clone/bin/coh" --version 2>/dev/null || echo co-herdr)" ;;
+      co_herdr) step "$name" get_co_herdr; clone=$place; ok "$("$clone/bin/$cmd" --version 2>/dev/null || echo $name)" ;;
       link)
         step "linking it in" link_in; ok "linked in"
         # What it moved out of the way, and what it couldn't do. The rest of its notes are this script's own steps, or coh init's.
@@ -359,8 +392,8 @@ version_of() { "$1" --version 2>/dev/null | sed -nE '1s/^[^0-9]*([0-9][0-9.]*).*
 
 # next: the one thing to do now, in a form that works in this window.
 next() {
-  local coh=coh project="" where
-  $on_path || coh=$(short "$bin")/coh
+  local run=$cmd project="" where note
+  $on_path || run=$(short "$bin")/$cmd
   # Run in a project: then it's that one.
   if where=$(git rev-parse --show-toplevel 2>/dev/null) && git rev-parse --verify --quiet HEAD >/dev/null && [[ ! $where -ef $HOME && ! $where -ef $clone ]]; then
     project=$(short "$where")
@@ -368,11 +401,8 @@ next() {
   fi
   if [[ -n $project ]]; then say "Next, for the project in this folder:"; else say "Next, with the path of your project:"; fi
   say
-  say "    $coh init ${project:-~/code/website}"
-  if ! $on_path && ! path_file=$(shell_file); then
-    say
-    say "For coh alone to work, put $(short "$bin") on the PATH of your shell, ${SHELL##*/}."
-  fi
+  say "    $run init ${project:-~/code/website}"
+  for note in ${notes[@]+"${notes[@]}"}; do say; say "$note"; done
 }
 
 clean_up() {
@@ -401,29 +431,30 @@ main() {
       *) echo "usage: get.sh [--yes] [--dry-run] [--main | --here]" >&2; exit 2 ;;
     esac
   done
-  [[ -n ${HOME:-} && -d $HOME ]] || { echo "co-herdr: HOME isn't set to a folder" >&2; exit 1; }
+  [[ -n ${HOME:-} && -d $HOME ]] || { echo "$name: HOME isn't set to a folder" >&2; exit 1; }
   # As the other scripts do, for tests: never a home outside that folder.
   if [[ -n ${COH_ONLY_IN:-} && $(cd -P "$HOME" && pwd)/ != "$(cd -P "$COH_ONLY_IN" 2>/dev/null && pwd || echo /nowhere)"/* ]]; then
-    echo "co-herdr: $HOME is outside $COH_ONLY_IN (COH_ONLY_IN), so nothing was read or written" >&2; exit 1
+    echo "$name: $HOME is outside $COH_ONLY_IN (COH_ONLY_IN), so nothing was read or written" >&2; exit 1
   fi
   system=$(uname -s) arch=$(uname -m)
   case $arch in aarch64) arch=arm64 ;; amd64) arch=x86_64 ;; esac
-  [[ $system == Darwin || $system == Linux ]] || stop "co-herdr runs on a Mac or Linux, not on $system. On Windows, use WSL."
-  [[ $arch == arm64 || $arch == x86_64 ]] || stop "co-herdr runs on ARM and x86-64, not on $arch."
+  [[ $system == Darwin || $system == Linux ]] || stop "$name runs on a Mac or Linux, not on $system. On Windows, use WSL."
+  [[ $arch == arm64 || $arch == x86_64 ]] || stop "$name runs on ARM and x86-64, not on $arch."
   [[ $(id -u) -ne 0 || -z ${SUDO_USER:-} ]] || stop "Run this without sudo: it installs into your own home folder, and needs no more."
 
-  bin=$HOME/.local/bin place=$HOME/.local/share/co-herdr
+  bin=$HOME/.local/bin place=$HOME/.local/share/$name
   herdr_config=${HERDR_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml}
   path_file="" tag="" temp="" half=""
   on_path=true
   case ":$PATH:" in *":$bin:"*) ;; *) on_path=false PATH=$bin:$PATH ;; esac
   export PATH GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}"  # nothing asks but this
+  export GH_TELEMETRY=0 HOMEBREW_NO_ANALYTICS=1 DISABLE_TELEMETRY=1 DO_NOT_TRACK=1
   exec 3>&1 4>&2
   trap clean_up EXIT
   trap interrupted INT TERM HUP
 
   say
-  say "co-herdr: herdr manages your agents, co-herdr manages your tasks, with a coordinator, leads and workers."
+  say "$name: herdr manages your agents, $name manages your tasks, with a coordinator, leads and workers."
   say
   busy "looking at what you have"; look; calm
   if [[ ${#todo[@]} -eq 0 ]]; then

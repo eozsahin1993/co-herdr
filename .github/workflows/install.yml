@@ -48,3 +48,6 @@ jobs:
           persist-credentials: false
       - name: On a Mac, with Homebrew out of sight
         run: tests/from-nothing.sh
+      # checks.yml runs these with Linux's bash. A Mac's own is much older.
+      - name: With a Mac's own bash
+        run: /bin/bash tests/test-get.sh && /bin/bash tests/test-init.sh

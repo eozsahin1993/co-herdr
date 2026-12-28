@@ -60,7 +60,7 @@ if $first && ! $main && is_clone "$here" && [[ $(branch_of "$here") == main ]]; 
   if [[ ! -e $used ]]; then to_latest
   else echo "note     this clone was installed from before, so it stays on main. For the releases: coh update --release"; fi
 fi
-$dry || mkdir -p "$used"
+$dry || mkdir -p "$used" 2>/dev/null || true  # a clone this user can't write to can't be moved either
 
 link() {
   local from=$1 to=$2
@@ -154,14 +154,19 @@ if $dry; then "$here/dashboard/sidebar.sh" --update --dry-run || true; else "$he
 # The coordinator and its skills lean on herdr's own skill for the herdr CLI.
 # herdr prints the copy that matches its version.
 herdr_skill="$HOME/.claude/skills/herdr/SKILL.md"
-if [[ ! -e $herdr_skill ]]; then
+if [[ ! -s $herdr_skill ]]; then
   if ! command -v herdr >/dev/null; then
     echo "missing  herdr, so its skill too: install herdr (https://herdr.dev/tui/), then run install.sh again in a terminal"
   elif $dry; then
     echo "would install herdr's skill at $herdr_skill, from herdr --skill"
   else
     mkdir -p "$(dirname "$herdr_skill")"
-    herdr --skill >"$herdr_skill" && echo "installed herdr's skill at $herdr_skill"
+    if herdr --skill >"$herdr_skill.new" 2>/dev/null && [[ -s $herdr_skill.new ]]; then
+      mv "$herdr_skill.new" "$herdr_skill"; echo "installed herdr's skill at $herdr_skill"
+    else
+      rm -f "$herdr_skill.new"
+      echo "missing  herdr's skill: this herdr can't print it, so it may be too old. Update herdr, then run install.sh again"
+    fi
   fi
 else
   echo "ok       $herdr_skill"

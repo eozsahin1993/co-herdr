@@ -14,11 +14,11 @@ only_tools $system_tools git jq curl
 system=$(uname -s) arch=$(uname -m)
 case $arch in aarch64) arch=arm64 ;; amd64) arch=x86_64 ;; esac
 
-# machine [<tool>...]: a new, empty home, and a PATH with only the system's own tools and these.
+# machine [<tool>...]: a new, empty home, $home, and a PATH with only the system's own tools and these.
 machine() {
-  local tool
+  local tool home=${home:-machine}
   [[ -n $T && -d $T && ! -e $T/machine ]] || fail "no temp folder, or a second machine in one check"
-  export HOME="$T/machine" XDG_CONFIG_HOME="$T/machine/.config" HERDR_CONFIG_PATH="$T/machine/.config/herdr/config.toml"
+  export HOME="$T/$home" XDG_CONFIG_HOME="$T/$home/.config" HERDR_CONFIG_PATH="$T/$home/.config/herdr/config.toml"
   mkdir "$HOME" "$T/bin" "$T/web" "$T/got"
   for tool in $system_tools; do
     if [[ -n $(type -P "$tool") && $tool != xc* ]]; then ln -s "$(type -P "$tool")" "$T/bin/$tool"; fi
@@ -30,7 +30,7 @@ machine() {
   export SHELL=/bin/zsh PATH="$T/bin"
   no_other_coh
   cd "$HOME" || exit 1
-  unset ZDOTDIR
+  unset ZDOTDIR CLAUDE_CONFIG_DIR SSH_CONNECTION
 }
 
 # put_tool <name> <folder>: a stand-in, or the real one where co-herdr's own scripts need it.
@@ -51,6 +51,7 @@ case "\$*" in
 esac
 HERDR
       ;;
+    gh) printf '#!/bin/sh\n[ "$GH_TELEMETRY" = 0 ] || echo "gh $*, with telemetry" >>"%s/unknown"\necho "gh version 1.2.3"\n' "$FAKE" >"$2/gh" ;;
     *) printf '#!/bin/sh\necho "%s version 1.2.3"\n' "$1" >"$2/$1" ;;
   esac
   chmod +x "$2/$1"
@@ -61,6 +62,7 @@ homebrew() {
   cat >"$T/bin/brew" <<BREW
 #!/bin/bash
 echo "brew \$*" >>"$FAKE/calls"
+[ "\$HOMEBREW_NO_ANALYTICS" = 1 ] || echo "brew \$*, with analytics" >>"$FAKE/unknown"
 case "\$*" in
   --cellar) echo "$T/cellar" ;;
   "install --formula "*)
@@ -80,6 +82,7 @@ web() {
 #!/bin/bash
 url=\${*: -1}
 echo "curl \$url" >>"$FAKE/calls"
+[[ ! -e $FAKE/slow ]] || sleep 1
 [[ ! -e $FAKE/offline ]] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }
 case \$url in
   file://*) exec "$real_curl" "\$@" ;;
@@ -197,6 +200,12 @@ no_changes_nothing() {
   exits 2 piped --nonsense; unchanged
 }
 
+# As an impatient Enter while it still looks, or an empty line pasted along with the command.
+what_was_typed_before_the_question_is_no_answer() {
+  machine git; touch "$FAKE/slow"; local before; before=$(snapshot)
+  answers=("looking at" '\r\ry\r' "Go ahead?" 'n\r'); exits 1 piped; has "Nothing was changed."; unchanged
+}
+
 without_a_terminal_it_needs_yes() {
   machine git; local before; before=$(snapshot)
   exits 1 without_terminal; has "There is no terminal to ask you in, so nothing was changed"; has "--yes"; unchanged
@@ -260,7 +269,7 @@ stopped_while_cloning_nothing_half_is_left() {
 }
 
 # clone_at <folder>: co-herdr installed by hand there, from its main.
-clone_at() { "$real_git" clone -q "$COH_REPO" "$1"; "$1/install.sh" --main >/dev/null 2>&1; }
+clone_at() { "$real_git" clone -q "$COH_REPO" "$1"; GH_TELEMETRY=0 "$1/install.sh" --main >/dev/null 2>&1; }
 
 an_install_that_is_there_stays_as_it_is() {
   machine git jq herdr claude; homebrew
@@ -279,6 +288,8 @@ one_from_when_it_was_herdr_coord_is_pointed_out() {
   copy_checkout "$T/herdr-coord"; mkdir -p "$(bin)"; ln -s "$T/herdr-coord/bin/coordinator" "$(bin)/coordinator"
   local before; before=$(snapshot)
   exits 1 piped; has "from when it was called herdr-coord"; unchanged
+  copy_checkout "$T/plugin"
+  exits 1 "$T/plugin/get.sh" --here --yes; has "co-herdr is in $T/herdr-coord already, from when"; unchanged
 }
 
 something_else_in_its_place_is_left_alone() {
@@ -298,8 +309,12 @@ git_that_only_the_system_can_install_is_named() {
 git_on_a_mac_comes_from_apple() {
   machine jq herdr gh claude
   rm "$T/bin/uname"; printf '#!/bin/sh\n[ "$1" = -m ] && echo arm64 || echo Darwin\n' >"$T/bin/uname"
-  printf '#!/bin/sh\necho "xcode-select $*" >>"%s/calls"\ncase $1 in -p) [ -e "%s/bin/git" ] ;; --install) cp "%s/got/git" "%s/bin/git" ;; esac\n' "$FAKE" "$T" "$T" "$T" >"$T/bin/xcode-select"
+  printf '#!/bin/sh\necho "xcode-select $*" >>"%s/calls"\ncase $1 in -p) echo "%s/apple" ;; --install) mkdir -p "%s/apple/usr/bin"; cp "%s/got/git" "%s/apple/usr/bin/git"; cp "%s/got/git" "%s/bin/git" ;; esac\n' "$FAKE" "$T" "$T" "$T" "$T" "$T" "$T" >"$T/bin/xcode-select"
   chmod +x "$T/bin/uname" "$T/bin/xcode-select"
+  # Its window needs someone in front of this Mac.
+  local before; before=$(snapshot)
+  SSH_CONNECTION="1.2.3.4 5 6.7.8.9 22" exits 1 piped; has "xcode-select --install   # at the Mac's own screen"
+  exits 1 without_terminal --yes; has "at the Mac's own screen"; unchanged; not_called "xcode-select --install"
   yes_to_all; passes piped
   has "get git, with Apple's own installer"; has "Apple asks in a window of its own"
   called "xcode-select --install"; all_there
@@ -380,6 +395,42 @@ in_a_project_it_names_that_one() {
   passes piped; has "coh init $HOME/code/my\\ shop"
 }
 
+# Such as one that Nix made.
+a_shell_file_that_cant_be_written_ends_well() {
+  machine git jq herdr gh claude; yes_to_all
+  echo 'alias ll="ls -l"' >"$HOME/.zshrc"; chmod 444 "$HOME/.zshrc"
+  [[ ! -w $HOME/.zshrc ]] || return 0  # root can always
+  passes piped; lacks "on your PATH, with"
+  has "as ~/.zshrc can't be written: export PATH="; has "coh init"; again_nothing
+}
+
+a_home_with_a_space_and_git_settings_of_ones_own() {
+  home="my machine" machine git; yes_to_all
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=clone.defaultRemoteName GIT_CONFIG_VALUE_0=upstream passes piped
+  all_there; again_nothing
+}
+
+an_old_herdr_is_said_so() {
+  machine git jq gh claude; yes_to_all
+  printf '#!/bin/sh\n[ "$1" = --version ] && echo "herdr 0.1.0" || exit 2\n' >"$T/bin/herdr"; chmod +x "$T/bin/herdr"
+  passes piped; has "this herdr can't print it"; has "It may be older than co-herdr needs"; has "coh init"
+  [[ ! -e $HOME/.claude/skills/herdr/SKILL.md ]] || fail "it left an empty skill"
+  put_tool herdr "$T/bin"; passes piped; all_there; again_nothing
+}
+
+what_cant_work_is_said_first() {
+  machine git jq herdr gh claude; local before; before=$(snapshot)
+  CLAUDE_CONFIG_DIR="$HOME/elsewhere" exits 1 piped; has "co-herdr only works with ~/.claude"; unchanged
+  rm "$T/bin/curl"; exits 1 piped; has "curl is missing"; unchanged
+}
+
+# Its list goes into the file. They still see it before they're asked.
+with_its_output_in_a_file_the_list_is_shown() {
+  machine git jq herdr gh claude
+  answers=("put co-herdr 0.1.0 in" "" "Go ahead?" 'n\r')
+  exits 1 python3 -I "$root/tests/terminal.py" "${answers[@]}" -- bash -c 'cat "$1" | bash >"$2"' _ "$root/get.sh" "$T/log"
+}
+
 main_instead_of_the_release() {
   machine git jq herdr gh claude; yes_to_all
   passes piped --main; has "put co-herdr from main in"
@@ -398,8 +449,16 @@ from_the_folder_it_is_in() {
   not_called "git clone"; [[ ! -e $HOME/.local/share/co-herdr ]] || fail "it got another one"
   before=$(snapshot)
   passes python3 -I "$root/tests/terminal.py" --none -- "$get" --here --yes; has "Everything is there"; unchanged
-  # Piped, there is no such folder.
+  # Piped, there is no such folder, wherever it runs.
+  cd "$T/plugins/co-herdr" || exit 1
   exits 1 without_terminal --here --yes; has "--here is for the get.sh in a folder"; unchanged
+}
+
+the_folder_it_is_in_takes_nothing_over() {
+  machine git jq herdr gh claude; clone_at "$T/mine/co-herdr"; copy_checkout "$T/plugin"
+  local before; before=$(snapshot)
+  exits 1 "$T/plugin/get.sh" --here --yes
+  has "co-herdr is in $T/mine/co-herdr already"; has "$T/plugin/install.sh --main"; unchanged
 }
 
 if [[ $# -gt 0 ]]; then for name in "$@"; do check "$name"; done; finish; fi
@@ -407,6 +466,7 @@ check from_nothing_with_homebrew
 check from_nothing_without_homebrew
 check only_what_is_missing_is_got
 check no_changes_nothing
+check what_was_typed_before_the_question_is_no_answer
 check without_a_terminal_it_needs_yes
 check without_a_network_nothing_changes
 check a_download_that_breaks_off_runs_nothing
@@ -426,6 +486,12 @@ check the_line_is_added_once_and_to_the_file_itself
 check herdrs_own_config_is_left_alone
 check files_that_were_moved_out_of_the_way_are_named
 check in_a_project_it_names_that_one
+check a_shell_file_that_cant_be_written_ends_well
+check a_home_with_a_space_and_git_settings_of_ones_own
+check an_old_herdr_is_said_so
+check what_cant_work_is_said_first
+check with_its_output_in_a_file_the_list_is_shown
 check main_instead_of_the_release
 check from_the_folder_it_is_in
+check the_folder_it_is_in_takes_nothing_over
 finish
