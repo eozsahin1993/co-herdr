@@ -2,7 +2,7 @@
 # List the leads of the repo you run it in, for when a wait on one may have
 # been lost: at a start, a restart or a compaction. Each line: what to do, the
 # lead, its herdr status, its open pull request, if any, and whether it's held or
-# the user reviews it. Such a topic is listed even when its lead is gone.
+# the user reviews it, in their words (topic.sh). Such a topic is listed even when its lead is gone.
 #   read  its turn is over, or it's blocked, or herdr can't tell: read it
 #   wait  it's working, or a background job of its own is: wait for it again
 # Coordinators and the general session are left out, and so are a lead's workers:
@@ -26,8 +26,18 @@ agents=$(herdr agent list | jq -r '.result.agents[] | [.workspace_id, .pane_id, 
 
 # marks <branch>: what keeps that branch from being merged.
 marks() {
-  [[ $(git config --get "branch.$1.coordHold") != true ]] || printf ' on hold: the user talks with its lead'
-  [[ $(git config --get "branch.$1.coordReview") != you ]] || printf ' the user reviews it'
+  local words
+  if [[ $(git config --get "branch.$1.coordHold") == true ]]; then
+    words=$(git config --get "branch.$1.coordHoldWhy" || true)
+    printf ' on hold: %s' "${words:-the user talks with its lead}"
+  fi
+  if [[ $(git config --get "branch.$1.coordReview") == you ]]; then
+    words=$(git config --get "branch.$1.coordReviewWords" || true)
+    if [[ -n $words ]]; then printf ' the user reviews it, as they said: "%s"' "$words"
+    else printf ' the user reviews it, but nobody wrote down where they asked for that'; fi
+  fi
+  words=$(git config --get "branch.$1.coordMergeWords" || true)
+  [[ -z $words ]] || printf ' the user says it can be merged: "%s"' "$words"
 }
 listed=$'\n'
 
