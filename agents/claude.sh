@@ -232,6 +232,16 @@ agent_latest() {
   done < <(ls -t "$HOME/.claude/projects/${key:0:200}"*/*.jsonl 2>/dev/null)
 }
 
+# agent_has_typed: whether the input box of the screen on stdin, read with its colors, holds text of the user's that
+# isn't sent yet. The box is what's between the last two lines. What they type has no color, and Claude's own hints do.
+agent_has_typed() {
+  tr -d '\r' | awk '
+    { plain = $0; gsub(/\033\[[0-9;:]*m/, "", plain) }
+    index(plain, "──────────") == 1 { box = text; text = ""; next }
+    { gsub(/\033\[0?m/, "\001"); gsub(/\033\[[0-9;:]*m[^\001]*/, ""); gsub(/\001/, ""); text = text $0 }
+    END { gsub(/❯|\302\240/, "", box); exit box !~ /[^[:space:]]/ }'
+}
+
 # agent_process <info>: the Claude process in front there, as {pid, argv, cwd}, or nothing.
 agent_process() {
   jq -c '.foreground_process_group_id as $group

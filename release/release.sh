@@ -44,12 +44,15 @@ higher() {
 
 # Needs the whole history, and origin/main.
 check() {
-  local tag=$1 commit last
+  local tag=$1 commit last shown
   [[ $tag =~ $version_pattern ]] || die "$tag isn't a version: it must be like v0.1.0"
   commit=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") || die "there is no tag $tag here"
   # main itself, commit by commit: one inside a merged branch never was what main had.
   grep -qx "$commit" <<<"$(git rev-list --first-parent origin/main)" \
     || die "$tag is at ${commit:0:7}, which isn't on main: tag a commit of main"
+  # What herdr's marketplace shows, and herdr itself.
+  shown=$(git show "$commit:herdr-plugin.toml" 2>/dev/null | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)
+  [[ $shown == "${tag#v}" ]] || die "herdr-plugin.toml says version ${shown:-nothing} at ${commit:0:7}: change it to ${tag#v} on main first"
   last=$(last_release) || exit 1
   [[ $tag != "$last" ]] || die "$tag is released already"
   [[ -z $last ]] || higher "$tag" "$last" || die "$tag must be higher than the last release, $last"

@@ -5,6 +5,7 @@
 #   coh resume                   every one open in herdr that needs it
 #   coh resume <name> [--fresh]  one, or both of a project
 #   ... --workspace <id>         only in that herdr workspace: for /coh, as repos can share a name
+#   coh resume --after-restart   what herdr's plugin runs when herdr starts: see after_restart
 #
 # herdr brings the workspaces back, and Claude with a plain `claude --resume <id>`, or
 # not at all. So a complete session is one whose Claude runs with Remote Control and a
@@ -52,7 +53,8 @@ start_agent() {
 # name_its_tab <pane>
 name_its_tab() { if [[ $who == *-general ]]; then name_tab "$1" general; else name_tab "$1" coordinator; fi; }
 
-# bring_back <checkout path of its worktree, or nothing>: 1 if it still needs something.
+# bring_back <checkout path of its worktree, or nothing>. Fails with 1 if it still needs something of the user's, with 3
+# if herdr hasn't started its pane yet, and with 4 if it's in use right now.
 bring_back() {
   local place=$1 panes pane="" id="" now running="" pid="" file="" name status dir other options=() base=""
   panes=$(herdr pane list --workspace "$ws" | jq -c .result.panes)
@@ -85,7 +87,7 @@ bring_back() {
 
   # What runs there. A shell may be about to start the Claude that herdr types in, so look twice.
   for other in first second; do
-    if ! now=$(info "$pane"); then say "herdr hasn't started its pane yet: run coh resume again in a terminal in a moment"; return 1; fi
+    if ! now=$(info "$pane"); then say "herdr hasn't started its pane yet: run coh resume again in a terminal in a moment"; return 3; fi
     running=$(agent_process "$now")
     if [[ -n $running ]] || ! at_prompt "$now"; then break; fi
     if [[ $other == first ]]; then sleep 2; fi
@@ -142,8 +144,11 @@ bring_back() {
     status=$(status_of "$pane")
     case $status in
       idle | done) ;;
-      *) say "it's $status, not idle, so it was left alone: run coh resume again in a terminal when it's idle"; return 1 ;;
+      *) say "it's $status, not idle, so it was left alone: run coh resume again in a terminal when it's idle"; return 4 ;;
     esac
+    if herdr pane read "$pane" --source visible --ansi 2>/dev/null | agent_has_typed; then
+      say "you typed something there that isn't sent yet, so it was left alone: send it or delete it, then run coh resume again in a terminal"; return 4
+    fi
     if ! end_agent "$pane" "$pid"; then say "its $agent_name didn't end, so no other one was started: look at pane $pane"; return 1; fi
   fi
   if ! start_agent "$pane"; then
@@ -164,11 +169,84 @@ bring_back() {
   else send_prompt "$who" "$first_prompt"; fi
 }
 
+# bring_back_alone <the same>: not while another coh resume is at it: herdr's plugin and the user may both run it.
+bring_back_alone() {
+  local lock="$data/state/resume-$ws.lock" status=0
+  mkdir -p "$data/state"
+  if ! mkdir "$lock" 2>/dev/null; then
+    if [[ -z $(find "$lock" -maxdepth 0 -mmin +3 2>/dev/null) ]]; then say "is being brought back already"; return 4; fi
+    touch "$lock"  # left behind by one that was killed
+  fi
+  bring_back "$1" || status=$?
+  rmdir "$lock" 2>/dev/null || true
+  return "$status"
+}
+
+# sessions_open: every coordinator and general session that is open in herdr. A line each:
+# workspace|name in herdr|checkout path of its worktree, or nothing
+sessions_open() {
+  local rows ws label path who
+  rows=$(herdr workspace list 2>/dev/null | jq -r '.result.workspaces[]
+    | select((.label // "") | . == "coordinator" or . == "general" or endswith("-coord") or endswith("-general"))
+    | "\(.workspace_id)|\(.label)|\(if .worktree.is_linked_worktree == true then .worktree.checkout_path else "" end)"') || return 1
+  while IFS='|' read -r ws label path; do
+    # In a worktree the branch has the name, as the label can be plain "coordinator".
+    who=$label
+    if [[ -n $path ]]; then who=$(git -C "$path" branch --show-current 2>/dev/null || true); fi
+    [[ ! $who =~ ^[a-z][a-z0-9_-]*-(coord|general)$ ]] || echo "$ws|$who|$path"
+  done <<<"$rows"
+}
+
+# after_restart: brings back each one that was open when herdr's server stopped, side by side, except in projects with
+# the setting Resume off. herdr starts their Claude only once someone opens herdr, so this waits for that, however long
+# it takes. Who has started to use one by then isn't interrupted: after two minutes it's left as it is, and they are told.
+after_restart() {
+  local sessions ws who path folder no_repo turn
+  turn=$data/state/after-restart-$(cksum <<<"${HERDR_SOCKET_PATH:-}" | cut -d' ' -f1)
+  unset HERDR_PANE_ID  # herdr says the pane that has the focus, and this doesn't run in it
+  # Only the last one counts: herdr may stop and start again while this waits.
+  mkdir -p "$data/state"
+  echo $$ >"$turn"
+  sessions=$(sessions_open) || die "herdr didn't list its workspaces"
+  while IFS='|' read -r ws who path; do
+    [[ -n $ws ]] || continue
+    no_repo=false folder=$path
+    if [[ -z $path ]]; then
+      no_repo=true folder=$(herdr pane list --workspace "$ws" | jq -r '[.result.panes[].cwd // empty][0] // empty')
+    fi
+    if [[ -n $folder && $([[ ! -x $settings_sh ]] || "$settings_sh" --project "$(project_of "$folder")" get Resume) == off ]]; then
+      say "left as it is, as Resume is off in its settings"; continue
+    fi
+    come_back "$path" &
+  done <<<"$sessions"
+  wait
+  [[ $(cat "$turn" 2>/dev/null) != "$$" ]] || rm -f "$turn"
+}
+# come_back <checkout path, or nothing>
+come_back() {
+  local began=$SECONDS in_use="" status said fresh=false
+  while [[ $(cat "$turn" 2>/dev/null) == "$$" ]]; do
+    # Gone, with herdr or closed by the user: then there is nothing to do.
+    herdr workspace list 2>/dev/null | jq -e --arg ws "$ws" 'any(.result.workspaces[]; .workspace_id == $ws)' >/dev/null || return 0
+    status=0 said=$(bring_back_alone "$1" 2>&1) || status=$?
+    if [[ $status == 4 && $((SECONDS - ${in_use:=$SECONDS})) -ge ${COH_IN_USE_SECONDS:-120} ]]; then status=1; fi
+    case $status in
+      0) echo "$said"; return ;;
+      3 | 4) if [[ $((SECONDS - began)) -lt 60 ]]; then sleep 1; else sleep 5; fi ;;
+      *)
+        echo "$said"
+        herdr notification show "$who isn't back yet" --body "${said##*"$who: "}" >/dev/null 2>&1 || true
+        return 1 ;;
+    esac
+  done
+}
+
 resume() {
-  local wanted="" only="" fresh=false ws label path who project left=0 seen=false rows=() row
+  local wanted="" only="" fresh=false ws path who project left=0 seen=false sessions restarted=false
   while [[ $# -gt 0 ]]; do
     case $1 in
       --fresh) fresh=true ;;
+      --after-restart) restarted=true ;;
       --workspace) only=${2:-}; [[ -n $only ]] || wrong resume "--workspace needs a value"; shift ;;
       -*) wrong resume "resume doesn't know $1" ;;
       *) [[ -z $wanted ]] || wrong resume "resume takes one name, not also $1"; wanted=$1 ;;
@@ -176,19 +254,12 @@ resume() {
     shift
   done
   if $fresh && [[ -z $wanted ]]; then wrong resume "--fresh needs a name, as in coh resume <name> --fresh" 1; fi
+  if $restarted && [[ -n $wanted$only ]]; then wrong resume "--after-restart is for all of them, so it takes no name" 1; fi
   [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
-  row=$(herdr workspace list | jq -r '.result.workspaces[]
-    | select((.label // "") | . == "coordinator" or . == "general" or endswith("-coord") or endswith("-general"))
-    | "\(.workspace_id)|\(.label)|\(if .worktree.is_linked_worktree == true then .worktree.checkout_path else "" end)"') \
-    || die "herdr didn't list its workspaces"
-  while IFS= read -r label; do [[ -z $label ]] || rows+=("$label"); done <<<"$row"
-  for row in ${rows[@]+"${rows[@]}"}; do
-    IFS='|' read -r ws label path <<<"$row"
-    [[ -z $only || $ws == "$only" ]] || continue
-    # In a worktree the branch has the name, as the label can be plain "coordinator".
-    who=$label
-    if [[ -n $path ]]; then who=$(git -C "$path" branch --show-current 2>/dev/null || true); fi
-    [[ $who =~ ^[a-z][a-z0-9_-]*-(coord|general)$ ]] || continue
+  if $restarted; then after_restart; return; fi
+  sessions=$(sessions_open) || die "herdr didn't list its workspaces"
+  while IFS='|' read -r ws who path <&3; do
+    [[ -n $ws && ( -z $only || $ws == "$only" ) ]] || continue
     if [[ -n $wanted && $wanted != "$who" && $wanted != "${who%-coord}" && $wanted != "${who%-general}" ]]; then
       [[ -n $path ]] || continue
       project=$(no_repo=false; project_of "$path") || continue
@@ -196,8 +267,8 @@ resume() {
     fi
     seen=true
     in_order "$ws"
-    bring_back "$path" || left=1
-  done
+    bring_back_alone "$path" || left=1
+  done 3<<<"$sessions"
   $seen || die "no coordinator or general session${wanted:+ named $wanted} is open in herdr"
   return "$left"
 }

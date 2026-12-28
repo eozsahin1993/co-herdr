@@ -12,6 +12,7 @@ coh: start and watch co-herdr's Claude sessions
 # Start
   coh init            set up this project: coordinator and general session
   coh <name>          start only a coordinator, with a name you pick
+  coh open            go to this project's coordinator, or start it
   coh resume          bring them back after a restart of herdr
 
 # Watch, in this terminal until Ctrl-C
@@ -20,12 +21,14 @@ coh: start and watch co-herdr's Claude sessions
 
 # Arrange
   coh layout          open report and usage in panes beside the coordinator
+  coh key             a key in herdr for coh open
   coh sidebar         give herdr itself a calmer look
   coh bar             print the plan limits once: herdr's own bar runs this
 
 # co-herdr itself
   coh settings        what is set for the project in this folder
   coh update          get the latest version
+  coh uninstall       take co-herdr away, and leave your settings and work
   coh --version       say which version this is
   coh help <command>  one command and its flags: coh help init, coh help name
 
@@ -91,16 +94,30 @@ For example: coh web ~/code/website --review thorough
 TEXT
 help_settings; }
 
+help_open() { cat <<'TEXT'
+coh open [dir]
+
+Goes to the coordinator of the project you're in. If it was closed or herdr has
+restarted, it's brought back first. If there is none yet, it asks whether to
+start one. The key of coh key does the same.
+dir is optional: the project's folder, if you're not in it.
+It has no flags.
+TEXT
+}
+
 help_resume() { cat <<'TEXT'
-coh resume [name] [--fresh]
+coh resume [name] [flags]
 
 Brings coordinators and general sessions back after a restart of herdr, each
 with its conversation: all that need it.
 name is optional: only the one of that name, or those of that project.
+With co-herdr's plugin in herdr, this goes by itself.
 
 # Flags
   --fresh             start a new conversation if there is none to continue.
                       Needs a name
+  --after-restart     what the plugin runs: wait until herdr has started them,
+                      and leave out projects with the setting Resume off
 TEXT
 }
 
@@ -165,6 +182,20 @@ sidebar, and the plan limits at the right of the tabs. It changes nothing.
 TEXT
 }
 
+help_key() { cat <<'TEXT'
+coh key [flags]
+
+Shows the lines for herdr's config that give you a key for coh open: ctrl+b,
+then shift+c. It changes nothing.
+
+# Flags
+  --write             add them. The old config is kept beside it
+  --remove            take them out again
+  --ask               ask first, and only once: what the installer runs
+  --words             only say which key, if there is one
+TEXT
+}
+
 help_bar() { cat <<'TEXT'
 coh bar
 
@@ -183,6 +214,19 @@ your copy follows. It changes nothing if you changed files of co-herdr yourself.
 # Flags
   --release           follow the releases from now on
   --main              follow main from now on, for work on co-herdr itself
+TEXT
+}
+
+help_uninstall() { cat <<'TEXT'
+coh uninstall [flags]
+
+Takes co-herdr away: the command, the skills, the plugin and the key in herdr,
+and its own folder. It says what, and asks first.
+Your settings stay, and so do your projects with their branches and worktrees.
+It changes nothing while a coordinator still runs.
+
+# Flags
+  --yes               don't ask
 TEXT
 }
 
@@ -217,7 +261,7 @@ show_help() {
   local text
   case ${1:-} in
     "") text=help_list ;;
-    init | name | resume | report | usage | layout | sidebar | bar | update | help) text=help_$1 ;;
+    init | name | open | resume | report | usage | layout | sidebar | key | bar | update | uninstall | help) text=help_$1 ;;
     "<name>") text=help_name ;;
     settings) text=help_settings_shown ;;
     --version | version) text=help_version ;;

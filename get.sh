@@ -10,6 +10,7 @@
 #   - herdr's hook in Claude Code's settings, by herdr itself
 #   - "onboarding = false" in herdr's config, if it has none: its welcome would cover the coordinator
 #   - ~/.local/bin on the PATH, with a line in your shell's own file
+#   - co-herdr as a plugin in herdr, from its own folder. And a key for it, if you say yes to that too
 # What is there is used as it is, and never upgraded. So running it again only does what is left, as
 # after it was stopped halfway. It never uses sudo, and sends nothing but the requests for the downloads.
 #
@@ -18,6 +19,9 @@
 #   ... | bash -s -- --main       co-herdr's main instead of its latest release, for work on it
 #   <folder>/get.sh --here        the co-herdr this file is in, as it is, instead of getting one: for
 #                                 what brings its own, such as a herdr plugin. With --yes too, it asks nothing
+#   <folder>/get.sh --plugin      what `herdr plugin install` runs, which has asked the user already. So it
+#                                 only asks if it needs more than co-herdr itself, and gets the latest co-herdr
+#                                 if there is one. Everything ends up where it does without herdr
 #
 # The same steps by hand are in docs/install.md.
 # All of it is in functions, and the last line starts them: a download that breaks off runs nothing.
@@ -44,6 +48,8 @@ list() {
   done
   printf '%s' "$all"
 }
+# warn <what>: it didn't work, but the rest does without.
+warn() { calm; say "  $1"; }
 name_of() { if [[ $1 == claude ]]; then printf 'Claude Code'; else printf '%s' "$1"; fi; }
 
 # busy <what>: shows that this is at work, until calm. Only in a terminal does it move.
@@ -240,6 +246,17 @@ add_to_path() {
   printf '\n# Where co-herdr puts coh\n%s\n' "$line" >>"$path_file"
 }
 
+# has_plugin: whether herdr has co-herdr as a plugin, from wherever.
+plugin_id() { sed -n 's/^id = "\([^"]*\)"$/\1/p' "$1/herdr-plugin.toml" 2>/dev/null | head -n 1; }
+has_plugin() { herdr plugin list --json 2>/dev/null | grep -E "\"plugin_id\": *\"$(plugin_id "$clone")\"" >/dev/null; }
+# From co-herdr's own folder, so that `coh update` brings that up to date too.
+add_plugin() { herdr plugin link "$clone"; }
+# offer_key: a key in herdr's config, which a plugin can't bring. Only in a terminal, and only after a yes.
+offer_key() {
+  if $yes || [[ ! -r $clone/bin/key.sh ]] || ! { : </dev/tty; } 2>/dev/null; then return 0; fi
+  "$clone/bin/coh" key --ask </dev/tty >/dev/tty 2>&1 || true
+}
+
 # --- All of it ---
 
 # plan <what the user reads> <word for its step>
@@ -282,6 +299,7 @@ look() {
     plan "put co-herdr $version in $(short "$place")" co_herdr
     plan "link it in: the command coh in $(short "$bin"), its skills and files in ~/.claude" link
   else
+    ! $plugin || plan "bring co-herdr in $(short "$clone") up to date" update
     version=$("$clone/bin/coh" --version 2>/dev/null) || version=co-herdr
     if is_linked; then have+=("$version ($(short "$clone"))")
     else plan "link $version in, from $(short "$clone"): the command coh in $(short "$bin"), its skills and files in ~/.claude" link; fi
@@ -290,6 +308,10 @@ look() {
     plan "add herdr's hook to Claude Code's settings, ~/.claude/settings.json" hook
   fi
   if [[ ! -e $herdr_config && ! -L $herdr_config ]]; then plan "turn off herdr's welcome screen, in $(short "$herdr_config")" welcome; fi
+  # Not from herdr's plugin, which herdr is just about to add. One from before there was a plugin has no manifest.
+  if ! $plugin && { [[ -z $clone ]] || { [[ -e $clone/herdr-plugin.toml ]] && { ! has herdr || ! has_plugin; }; }; }; then
+    plan "add it to herdr as a plugin, so that coordinators come back by themselves after a restart" plugin
+  fi
   if ! $on_path && path_file=$(shell_file) && ! puts_bin_on_path "$path_file"; then
     plan "put $(short "$bin") on your PATH, with a line in $(short "$path_file")" path
   fi
@@ -313,6 +335,14 @@ show_plan() {
   for i in "${!texts[@]}"; do say "  $((i + 1)). ${texts[$i]}"; done
   say "No sudo, and nothing you have is upgraded."
   say
+}
+
+# needs_a_yes: whether there is more to do than what someone who installs the plugin has said yes to.
+needs_a_yes() {
+  local each
+  if ! $plugin; then return 0; fi
+  for each in "${todo[@]}"; do case $each in co_herdr|link|update) ;; *) return 0 ;; esac; done
+  return 1
 }
 
 # ask: the answer comes from the terminal, as the script itself comes through the pipe.
@@ -349,6 +379,15 @@ do_it() {
         step "linking it in" link_in; ok "linked in"
         # What it moved out of the way, and what it couldn't do. The rest of its notes are this script's own steps, or coh init's.
         grep -E '^(kept|missing|note|removed|moved) |^         ' "$temp/log" | grep -vE "gh isn't logged in|integration for Claude Code|isn't on your PATH" | sed 's/^/  /' ;;
+      update)
+        busy "the latest co-herdr"
+        if "$clone/bin/coh" update </dev/null >"$temp/log" 2>&1; then calm; ok "$("$clone/bin/coh" --version 2>/dev/null)"
+        else warn "It stays at its version: $(tail -n 1 "$temp/log" | sed 's/^coh: //')"; fi ;;
+      plugin)
+        [[ -e $clone/herdr-plugin.toml ]] || continue
+        busy "the plugin in herdr"
+        if add_plugin </dev/null >"$temp/log" 2>&1; then calm; ok "the plugin in herdr"
+        else warn "herdr didn't take the plugin, so coordinators don't come back by themselves. It said: $(tail -n 1 "$temp/log")"; fi ;;
       hook) step "herdr's hook" add_hook; ok "herdr's hook" ;;
       welcome) step "herdr's welcome screen" skip_welcome; ok "herdr's welcome screen is off" ;;
       path) step "PATH" add_to_path; ok "PATH, from your next terminal window on" ;;
@@ -360,6 +399,14 @@ version_of() { "$1" --version 2>/dev/null | sed -nE '1s/^[^0-9]*([0-9][0-9.]*).*
 # next: the one thing to do now, in a form that works in this window.
 next() {
   local coh=coh project="" where
+  if $plugin; then
+    say "Ready. In herdr, go to a pane in your project, and:"
+    say
+    $on_path || coh=$(short "$bin")/coh
+    if where=$("$clone/bin/coh" key --words 2>/dev/null); then say "    press $where"; else say "    type $coh open"; fi
+    say
+    return
+  fi
   $on_path || coh=$(short "$bin")/coh
   # Run in a project: then it's that one.
   if where=$(git rev-parse --show-toplevel 2>/dev/null) && git rev-parse --verify --quiet HEAD >/dev/null && [[ ! $where -ef $HOME && ! $where -ef $clone ]]; then
@@ -391,16 +438,21 @@ interrupted() {
 
 main() {
   local yes=false dry=false arg
-  main=false here=false
+  main=false here=false plugin=false
   for arg in "$@"; do
     case $arg in
       --yes|-y) yes=true ;;
       --dry-run) dry=true ;;
       --main) main=true ;;
       --here) here=true ;;
-      *) echo "usage: get.sh [--yes] [--dry-run] [--main | --here]" >&2; exit 2 ;;
+      --plugin) plugin=true ;;
+      *) echo "usage: get.sh [--yes] [--dry-run] [--main | --here] [--plugin]" >&2; exit 2 ;;
     esac
   done
+  # herdr keeps what a plugin's install prints to itself, unless it fails. Without a terminal, whoever ran it said yes to all.
+  if $plugin; then
+    if { : </dev/tty; } 2>/dev/null; then exec </dev/tty >/dev/tty 2>&1; else yes=true; fi
+  fi
   [[ -n ${HOME:-} && -d $HOME ]] || { echo "co-herdr: HOME isn't set to a folder" >&2; exit 1; }
   # As the other scripts do, for tests: never a home outside that folder.
   if [[ -n ${COH_ONLY_IN:-} && $(cd -P "$HOME" && pwd)/ != "$(cd -P "$COH_ONLY_IN" 2>/dev/null && pwd || echo /nowhere)"/* ]]; then
@@ -428,14 +480,16 @@ main() {
   busy "looking at what you have"; look; calm
   if [[ ${#todo[@]} -eq 0 ]]; then
     say "Everything is there: $(list "${have[@]}")."
+    offer_key
     say
     next; return
   fi
-  show_plan
+  if needs_a_yes || $dry; then show_plan; fi
   if $dry; then say "Only a look: nothing was changed."; return; fi
-  $yes || ask
+  if needs_a_yes && ! $yes; then ask; fi
   temp=$(mktemp -d) || stop "Couldn't make a temporary folder, so nothing was changed."
   do_it
+  offer_key
   say
   next
 }

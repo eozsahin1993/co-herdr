@@ -50,7 +50,7 @@ die() { echo "settings.sh: $*" >&2; exit 1; }
 # --- The settings there are ---
 
 keys=(Review Merge PRs Workers Permissions "Coordinator model" "Coordinator effort"
-  "Lead model" "Lead effort" "Worker model" "Worker effort" "Compact at" Animations "Message color" Agent)
+  "Lead model" "Lead effort" "Worker model" "Worker effort" "Compact at" Resume Animations "Message color" Agent)
 
 a_word='[A-Za-z0-9][^[:space:]]*'
 # about <Key>: what it is without a line of its own, in $default, and what it may be, in $allowed
@@ -67,6 +67,7 @@ about() {
     "Lead model"|"Worker model") allowed="$a_word" values="auto, or a model and, after it, an effort: such as opus xhigh" ;;
     "Coordinator effort"|"Lead effort"|"Worker effort") allowed="$a_word" values="an effort of its agent, such as high" ;;
     "Compact at") allowed='[1-9][0-9]{0,8}[kK]?' values="a number of tokens, such as 200k" ;;
+    Resume) default=on allowed='on|off' ;;
     Animations) default=on allowed='on|off' ;;
     # As agent_message_colors in agents/claude.sh.
     "Message color") default=off allowed='off|theme|blue|teal|purple|amber|blue-light|teal-light|purple-light|amber-light' ;;
@@ -719,6 +720,8 @@ in_words() {
     Permissions:acceptEdits) echo "acceptEdits: edits run, commands ask" ;;
     "Compact at:") echo "not set: your own /autocompact decides" ;;
     "Compact at:"*) echo "$2: its chat is summarized near $2 tokens" ;;
+    Resume:on) echo "on: comes back when herdr restarts" ;;
+    Resume:off) echo "off: after a restart, coh resume by hand" ;;
     Animations:on) echo "on: the report and usage move" ;;
     Animations:off) echo "off: the report and usage stand still" ;;
     "Message color:off") echo "off: your messages have no color" ;;

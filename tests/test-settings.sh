@@ -123,6 +123,7 @@ Lead effort||high|max
 Worker model||opus|auto
 Worker effort||low|medium
 Compact at||200k|150000
+Resume|on|off|on
 Animations|on|off|on
 Message color|off|theme|teal-light
 Agent||claude|other'
@@ -210,7 +211,7 @@ a_value_the_shared_file_has_gets_no_line_of_its_own() {
 
 wrong_values_are_refused_and_by_hand_they_are_marked() {
   local call
-  for call in 'Review deep' 'Merge them' 'PRs many' 'Workers 0' 'Workers two' 'Permissions bypassPermissions' 'Animations slow'; do
+  for call in 'Review deep' 'Merge them' 'PRs many' 'Workers 0' 'Workers two' 'Permissions bypassPermissions' 'Resume maybe' 'Animations slow'; do
     exits 1 "$settings" set "${call% *}" "${call##* }"
     has "${call% *} can be "
   done
@@ -1125,7 +1126,7 @@ every_value_has_words() {
     has "| ${key//_/ } | $value: "; lacks "wrong"
   done < <(printf '%s\n' 'Review none' 'Review skim' 'Review thorough' 'Merge you' 'Merge me' 'PRs single' 'PRs stacked' \
     'Workers none' 'Workers 2' 'Permissions auto' 'Permissions manual' 'Permissions acceptEdits' \
-    'Compact_at 200k' 'Animations on' 'Animations off' 'Message_color off' 'Message_color theme' 'Message_color teal')
+    'Compact_at 200k' 'Resume on' 'Resume off' 'Animations on' 'Animations off' 'Message_color off' 'Message_color theme' 'Message_color teal')
 }
 
 # Such as the real ones, reached with another HOME or through the link that an old install left.
