@@ -174,10 +174,16 @@ only_the_last_run_of_a_workflow_counts() {
   [[ $(row feat-e) == *"●━●━●━◉─○  0m  #5" ]] || fail "$out"
   equals "$(grep -c "^gh run list" "$FAKE/calls")" 3   # for a, b and c
   not_called "gh run view"
-  # Runs of the same workflow for another event count too, as they do for may-merge.sh. So 90 replaces none, and 81 still 80.
+  # Runs of the same workflow for another event count too, as they do for may-merge.sh. So 90 replaces none, and the
+  # cancelled 81 is the last one of the others, though a has no check of it.
   jq -c '.[0].event = "push"' "$FAKE/runs" >"$T/other"; mv "$T/other" "$FAKE/runs"
   report 80 22
-  [[ $(row feat-a) == *"●━●━●━◉─○  0m  #1" && $(row feat-b) == *"●━●━✗─○─○  0m  #2" ]] || fail "$out"
+  [[ $(row feat-a) == *"●━●━✗─○─○  0m  #1" && $(row feat-b) == *"●━●━✗─○─○  0m  #2" ]] || fail "$out"
+  # The last run may have no checks yet, or never get any. It counts all the same.
+  replaced 95 "" 90 SUCCESS 80 FAILURE
+  report 80 22; [[ $(row feat-a) == *"●━●━◉─○─○  0m  #1" ]] || fail "$out"
+  replaced 95 FAILURE 90 SUCCESS 80 FAILURE
+  report 80 22; [[ $(row feat-a) == *"●━●━✗─○─○  0m  #1" ]] || fail "$out"
   # And if gh can't say, none is taken for replaced.
   touch "$FAKE/no-runs"
   report 80 22; [[ $(row feat-a) == *"●━●━✗─○─○  0m  #1" ]] || fail "$out"
@@ -359,7 +365,7 @@ the_bar_has_the_steps_of_the_project() {
   workflow $'  pull_request:'
   report 113 22; has "work    PR      CI      review  merged"
   [[ $(row feat-b) == *" ●━━━━━━━●───────○───────○───────○  0m  #2" ]] || fail "$out"
-  touch "$FAKE/gh-down"
+  touch "$FAKE/gh-down"; git remote set-url origin https://github.com/example/app.git
   report 113 22; has "work    PR      CI      review  merged"; has "gh can't read GitHub"
 }
 
@@ -442,6 +448,15 @@ without_github_git_says_how_far_it_is() {
   has "**app** · 8 open · 1 needs you · not on GitHub"
   has "- **feat-t2**: idle"$'\n'; has "- **feat-t4**: your review · reviewed"$'\n'; has "- **feat-t7**: idle · merged"$'\n'
   has "- feat: t7"; lacks "pull request"
+}
+
+a_remote_that_is_a_folder_is_not_github() {
+  topic w1 feat/x working
+  touch "$FAKE/gh-down"   # nor can gh be asked
+  report 113 22
+  has "not on GitHub"; has "work    review  merged"; lacks "gh can't"
+  touch "$FAKE/not-github"; rm "$FAKE/gh-down"; git remote set-url origin https://gitlab.com/example/app.git
+  report 113 22; has "not on GitHub"
 }
 
 what_was_merged_without_github_is_from_git() {
@@ -597,9 +612,11 @@ titles_cannot_send_escape_codes() {
 
 github_out_of_reach_still_shows_the_topics() {
   topic w1 feat/x working
-  touch "$FAKE/gh-down"
+  touch "$FAKE/gh-down"; git remote set-url origin git@github.com:example/app.git
   report 113 22
-  has "gh can't read GitHub"; has feat-x
+  has "gh can't read GitHub"; has feat-x; lacks "not on GitHub"
+  git remote set-url origin work:example/app.git   # a name from the user's ssh settings: it may be GitHub
+  report 113 22; has "gh can't read GitHub"
 }
 
 without_a_repository_its_agents_are_listed() {
@@ -816,6 +833,7 @@ check ci_that_leaves_no_file_is_known_by_its_checks
 check the_review_fills_for_the_last_commit_only
 check the_bar_fills_from_left_to_right
 check without_github_git_says_how_far_it_is
+check a_remote_that_is_a_folder_is_not_github
 check what_was_merged_without_github_is_from_git
 check in_a_narrow_pane_fewer_steps_leave_room_for_the_names
 check a_row_says_more_exactly_what_goes_on

@@ -148,7 +148,8 @@ For a question or some research, use `general`.
 <img src="docs/pictures/report.png" width="600" alt="The report. A red topic needs you, and shows its question. A yellow one waits for your review and has the number of its pull request. A blue one is working. The merged pull requests are below.">
 
 The dots are the steps of a task, from left to right: **work → pull request → CI → review → merged**. A project without CI
-has no dot for it. The one for the review is full once another Claude has looked at the last change.
+has no dot for it. The one for the review is full once another Claude has looked at the last change, or the pull request is
+approved on GitHub.
 
 | Label | What it means | What you do |
 |---|---|---|

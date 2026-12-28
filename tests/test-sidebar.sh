@@ -261,7 +261,7 @@ github_out_of_reach_is_not_shown_as_a_stage() {
   herdr_socket
   topic w1 feat/a blocked
   github open feat/a 1 SUCCESS
-  touch "$FAKE/gh-down"
+  touch "$FAKE/gh-down"; git remote set-url origin https://github.com/example/app.git
   passes live report "$FAKE/told"
   equals "$(told w1)" "! ?─?─?─?"
 }

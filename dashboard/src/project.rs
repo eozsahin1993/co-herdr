@@ -136,9 +136,12 @@ impl Project {
     }
 }
 
-/// Whether there's no remote, or gh says that none is a GitHub it knows: then nothing is wrong with GitHub.
+/// Whether it's not on GitHub, rather than out of reach: it has no remote, or only folders, or gh says that
+/// none is a GitHub it knows. A gh that isn't logged in knows none, and says something else.
 fn elsewhere() -> bool {
-    if git(&["remote"]).is_empty() {
+    let remotes = git(&["config", "--get-regexp", r"^remote\..*\.url$"]);
+    let folder = |url: &str| ["/", ".", "~", "file:"].iter().any(|start| url.starts_with(start));
+    if remotes.lines().filter_map(|line| line.split_once(' ')).all(|(_, url)| folder(url)) {
         return true;
     }
     let said = run("sh", &["-c", "gh pr list --limit 1 2>&1 || true"]).unwrap_or_default();
@@ -247,6 +250,17 @@ struct End {
     run: Option<String>,
 }
 
+impl End {
+    fn of_run(run: &Value) -> Self {
+        let text = |name: &str| run[name].as_str().unwrap_or_default();
+        End {
+            end: if text("status") == "completed" { text("conclusion").to_uppercase() } else { String::new() },
+            workflow: text("workflowName").to_owned(),
+            run: run["databaseId"].as_i64().map(|id| id.to_string()),
+        }
+    }
+}
+
 /// A pull request, as gh lists it. Without GitHub, what git knows of a merge.
 #[derive(Clone)]
 pub struct Pull {
@@ -307,15 +321,7 @@ impl Pull {
 
     /// Its CI, from the workflow runs of its last commit.
     fn take_runs(&mut self, runs: &[&Value]) {
-        let end = |run: &&Value| End {
-            end: match run["status"].as_str() {
-                Some("completed") => run["conclusion"].as_str().unwrap_or_default().to_uppercase(),
-                _ => String::new(),
-            },
-            workflow: String::new(), // the replaced ones are gone already
-            run: run["databaseId"].as_i64().map(|id| id.to_string()),
-        };
-        self.ends = latest(runs).iter().map(end).collect();
+        self.ends = latest(runs).into_iter().map(End::of_run).collect();
         self.checks = if self.ends.iter().any(|end| end.end.is_empty()) { Now } else { of_ends(&self.ends) };
     }
 
@@ -332,10 +338,12 @@ impl Pull {
     fn settle(&mut self) {
         if self.has_reruns() {
             let runs = list_runs(&["--commit", &self.head]).unwrap_or_default();
-            let id = |run: &Value| run["databaseId"].as_i64().map(|id| id.to_string());
-            let last: Vec<_> = latest(&runs.iter().collect::<Vec<_>>()).into_iter().map(id).collect();
-            // Only what's known to be replaced goes.
-            self.ends.retain(|end| end.run.is_none() || last.contains(&end.run) || !runs.iter().any(|run| id(run) == end.run));
+            let last: Vec<End> = latest(&runs.iter().collect::<Vec<_>>()).into_iter().map(End::of_run).collect();
+            let known: Vec<_> = runs.iter().map(|run| End::of_run(run).run).collect();
+            // Only what's known to be replaced goes. What replaced it may have no checks yet, and counts all the same.
+            self.ends.retain(|end| !known.contains(&end.run) || last.iter().any(|last| last.run == end.run));
+            let new = last.into_iter().filter(|last| !self.ends.iter().any(|end| end.run == last.run)).collect::<Vec<_>>();
+            self.ends.extend(new);
             self.checks = of_ends(&self.ends);
         }
         let fine = |end: &End| PASSED.contains(&end.end.as_str());
