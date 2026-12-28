@@ -44,6 +44,31 @@ undo_goes_all_the_way_back() {
 - Workers: 3"
 }
 
+# Its line was above another one, and is there again.
+undo_leaves_the_file_as_it_was() {
+  local before
+  "$settings" set Animations off >/dev/null; "$settings" set PRs stacked >/dev/null
+  before=$(own)
+  table row "Animations" keys "$right" shows "app follows all projects again" keys u shows "it's off again" keys q ends
+  equals "$(own)" "$before"
+}
+
+undo_leaves_what_another_session_set() {
+  some_settings
+  (until [[ $(own) == *"- Review: thorough"* ]]; do sleep 0.2; done; "$settings" set Review none >/dev/null) &
+  table shows Review keys "$right" shows "It was skim." shows "‹ none ›" keys u shows "Not undone: Review was changed elsewhere" keys q ends
+  wait
+  [[ $(own) == *"- Review: none"* ]] || fail "$(own)"
+}
+
+a_model_and_an_effort_can_be_typed() {
+  some_settings
+  table shows Review keys "$down$down$down$down$down$down$down$down$down" shows "The model of leads" keys "$enter" keys "opus xhigh$enter" \
+    shows "Saved for app. It was default" shows "‹ xhigh ›" keys q ends
+  equals "$(own | grep '^- ')" "- Lead model: opus
+- Lead effort: xhigh"
+}
+
 all_projects_are_another_tab() {
   some_settings
   table shows Review keys "$tab" shows "only app" keys "$right" shows "Saved for all projects. It was skim." keys q ends
@@ -130,6 +155,9 @@ settings_that_cant_be_read_are_said() {
 check a_flip_is_saved_at_once_and_u_takes_it_back
 check flips_in_a_row_are_one_change
 check undo_goes_all_the_way_back
+check undo_leaves_the_file_as_it_was
+check undo_leaves_what_another_session_set
+check a_model_and_an_effort_can_be_typed
 check all_projects_are_another_tab
 check the_mouse_does_the_same
 check another_model_can_be_typed

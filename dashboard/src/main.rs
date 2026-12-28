@@ -20,6 +20,7 @@ mod herdr;
 mod keys;
 mod live;
 mod mouse;
+mod project;
 mod report;
 mod settings;
 mod sidebar;

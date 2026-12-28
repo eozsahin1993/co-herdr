@@ -50,14 +50,10 @@ a_flip_keeps_only_what_differs() {
   has ""; equals "$(pinned | tail -1)" "- Merge: you"
 }
 
-a_flip_for_all_projects_keeps_what_the_coordinator_asks_for() {
-  passes "$settings" --shared pick Review skim; passes "$settings" --shared pick 'Busy at once' 'no limit'; passes "$settings" --shared pick PRs single
-  equals "$(lines "$(shared)")" "- Review: skim
-- Workers: none
-- PRs: single"
-  passes "$settings" show; lacks "--shared set"
-  passes "$settings" --shared pick Animations off; passes "$settings" --shared pick Animations on
-  [[ $(lines "$(shared)") != *Animations* ]] || fail "it kept the default"
+a_flip_for_all_projects_to_the_default_keeps_no_line() {
+  passes "$settings" --shared pick Review thorough; equals "$(lines "$(shared)")" "- Review: thorough"
+  passes "$settings" --shared pick Review skim; passes "$settings" --shared pick 'Busy at once' 'no limit'
+  equals "$(lines "$(shared)" 2>/dev/null)" ""
   exits 1 "$settings" --shared pick Merge you; has "in each project"
 }
 
@@ -74,6 +70,7 @@ a_flip_says_only_what_there_is_to_know() {
 a_flip_leaves_the_words_after_a_value() {
   mkdir -p "$(data)/projects"
   printf -- '# app\n\n- PRs: stacked\n  but single for docs\n' >"$(file)"
+  passes "$settings" table; equals "$(field PRs 8)" "own-more"
   passes "$settings" pick PRs single
   is PRs single; grep -q 'but single for docs' "$(file)" || fail "$(cat "$(file)")"
 }
@@ -82,14 +79,75 @@ a_flip_leaves_the_words_after_a_value() {
 to_undo_a_flip_writes_back_what_was_there() {
   passes "$settings" set Review skim
   passes "$settings" --shared set Review skim
-  passes "$settings" pick Review none; passes "$settings" put Review skim
+  passes "$settings" pick Review none; passes "$settings" back Review none skim ""
   equals "$out" ""; equals "$(pinned)" "- Review: skim"
   # Also what it can't have, and for a role.
   by_hand Review deep
-  passes "$settings" pick Review none; passes "$settings" put Review deep; is Review deep
-  passes "$settings" --shared set 'Lead model' opus; passes "$settings" put 'Lead model' opus
+  passes "$settings" pick Review none; passes "$settings" back Review none deep ""; is Review deep
+  passes "$settings" --shared set 'Lead model' opus; passes "$settings" back 'Lead model' "" opus ""
   [[ $(lines) == *"- Lead model: opus"* ]] || fail "$(lines)"
-  passes "$settings" --shared put 'Compact at' 50k; [[ $(lines "$(shared)") == *"- Compact at: 50k"* ]] || fail "$(lines "$(shared)")"
+  passes "$settings" --shared back 'Compact at' "" 50k ""; [[ $(lines "$(shared)") == *"- Compact at: 50k"* ]] || fail "$(lines "$(shared)")"
+}
+
+# Taken out by a flip, it isn't at the end of the file then, below the rules.
+to_undo_a_flip_puts_a_line_back_in_its_place() {
+  local before
+  mkdir -p "$(data)"
+  printf -- '# All projects\n\n- Lead model: opus\n- Lead effort: high\n- PRs: stacked\n  but single for docs\n- Animations: off\n- A rule \\n of mine\n\n## Mine\n\nSome words.\n' >"$(shared)"
+  before=$(cat "$(shared)")
+  passes "$settings" --shared pick Animations on; [[ $(cat "$(shared)") != *Animations* ]] || fail "it's still there"
+  passes "$settings" --shared pick 'Lead model' 'default default'; [[ $(lines "$(shared)") != *Lead* ]] || fail "$(cat "$(shared)")"
+  passes "$settings" --shared back 'Lead effort' "" high '- PRs:' 'Lead model' "" opus '- Lead effort:'
+  passes "$settings" --shared back Animations "" off '- A rule \n of mine'
+  equals "$(cat "$(shared)")" "$before"
+  # Round and back to what it was, it has the same place.
+  passes "$settings" --shared pick Animations on; passes "$settings" --shared pick Animations off '- A rule \n of mine'
+  equals "$(cat "$(shared)")" "$before"
+  # That item is gone meanwhile: to the end of the list.
+  passes "$settings" --shared pick Animations on; passes "$settings" --shared back Animations "" off '- Gone:'
+  equals "$(lines "$(shared)" | tail -1)" "- Animations: off"
+}
+
+to_undo_a_flip_leaves_what_someone_else_changed_since() {
+  passes "$settings" set Review thorough
+  passes "$settings" pick Review none
+  passes "$settings" set Review skim  # another session
+  passes "$settings" back Review none thorough ""
+  equals "$out" "Review was changed elsewhere meanwhile, so it stays as it is now"; is Review skim
+  # It has been undone by someone else already.
+  passes "$settings" back Review none skim ""; equals "$out" ""; is Review skim
+  # Of a model and its effort, both stay.
+  passes "$settings" pick 'Lead model' 'opus xhigh'; passes "$settings" set 'Lead effort' low
+  passes "$settings" back 'Lead effort' xhigh "" "" 'Lead model' opus "" ""
+  has "Lead effort was changed elsewhere"; is 'Lead model' opus; is 'Lead effort' low
+  # An exception that someone wrote below it isn't lost either.
+  passes "$settings" pick PRs stacked; printf '  but single for docs\n' >>"$(file)"
+  passes "$settings" back PRs stacked "" ""; has "PRs was changed elsewhere"; is PRs stacked
+  exits 2 "$settings" back Review none; exits 2 "$settings" back Setup a b ""
+}
+
+a_model_and_its_effort_are_picked_together() {
+  passes "$settings" --shared set 'Lead model' 'opus high'
+  passes "$settings" pick 'Lead model' 'sonnet high'
+  is 'Lead model' sonnet; is 'Lead effort' high
+  [[ $(lines) != *"Lead effort"* ]] || fail "it has a line of its own for what all have: $(lines)"
+  passes "$settings" pick 'Lead model' 'default xhigh'; is 'Lead model' ""; is 'Lead effort' xhigh
+  # Both or none.
+  exits 1 "$settings" pick 'Lead model' 'fable hihg'; has "no effort hihg"; is 'Lead model' ""; is 'Lead effort' xhigh
+  exits 1 "$settings" pick 'Lead model' 'sonnet for now'; has "such as opus xhigh"
+}
+
+# In the words of settings.sh, whatever the commands it runs say before that.
+what_cant_be_written_is_said() {
+  passes "$settings" set Review skim
+  chmod 500 "$(data)/projects"
+  exits 1 "$settings" pick Review none
+  [[ $(tail -1 <<<"$out") == "settings.sh: couldn't write beside $(file), so it stays as it is" ]] || fail "$out"
+  chmod 700 "$(data)/projects"
+  export HOME="$T/closed" XDG_CONFIG_HOME="$T/closed/.config"; mkdir -p "$HOME/.config/heel"; chmod 500 "$HOME/.config/heel"
+  exits 1 "$settings" pick Review none
+  equals "$out" "settings.sh: can't write in $HOME/.config/heel, so nothing was changed"
+  chmod 700 "$HOME/.config/heel"
 }
 
 # A folder without a repository is a project once it has settings, or if it's said.
@@ -116,12 +174,13 @@ the_table_has_all_that_there_is() {
   has $'project\tapp'; has $'file\t'"$(file)"; has $'file\t'"$(shared)"
   equals "$(field Review 5) $(field Review 6) $(field Review 7)" "thorough skim skim"
   equals "$(field Merge 5)|$(field Merge 6)|$(field Merge 7)|$(field Merge 8)" "me||you|alone"
-  equals "$(field Workers 3)|$(field Workers 7)|$(field Workers 8)" "Busy at once|none|asked"
+  equals "$(field Workers 3)|$(field Workers 7)|$(field Workers 8)" "Busy at once|none|"
   equals "$(field 'Lead effort' 3)|$(field 'Lead effort' 4)|$(field 'Lead effort' 7)" "Lead|effort|default"
   equals "$(field 'Coordinator model' 8)" restart
   has $'choice\tme\tthe coordinator\t'; has $'choice\tnone\tno limit\t'
   has $'rule\tall\tEnglish only'; has $'rule\tproject\tSetup: npm ci'
   equals "$(tail -1 <<<"$out")" end
+  has $'place\t- Merge:\t- English only\n'
   # Every setting is there, but for the agent, which the roles have as their tool.
   while IFS= read -r key; do
     [[ $key == Agent ]] || [[ -n $(field "$key" 2) ]] || fail "not in the table: $key"
@@ -147,7 +206,7 @@ every_choice_in_the_table_can_be_set() {
 the_table_marks_what_is_wrong() {
   by_hand Review deep
   passes "$settings" table
-  equals "$(field Review 5) $(field Review 8)" "deep own-wrong asked"
+  equals "$(field Review 5) $(field Review 8)" "deep own-wrong"
 }
 
 the_table_outside_a_project_is_for_all_of_them() {
@@ -166,11 +225,16 @@ looking_at_the_table_writes_nothing() {
   equals "$(cat "$(file)")" "$(cat "$T/before")"; [[ ! -e $(notes) ]] || fail "it moved the rules"
 }
 
+# shellcheck disable=SC2016  # the ` are Claude Code's
 now_says_what_the_default_is() {
   passes "$settings" now Lead; equals "$out" $'opus\txhigh'
   passes "$settings" now Lead sonnet; equals "$out" $'sonnet\tmedium'
+  # With no model set, it says so inside the name.
+  echo 'Current model: `Opus 5.6 (default)`' >"$FAKE/runs-as"
+  passes "$settings" now Lead; equals "$out" $'opus\tmedium'
+  echo 'Current model: `Opus 4.8 (default)` (effort: low)' >"$FAKE/runs-as"
+  passes "$settings" now Lead; equals "$out" $'Opus 4.8\tlow'
   # A version without the short name that is this one: the whole name.
-  # shellcheck disable=SC2016  # the ` are Claude Code's
   echo 'Current model: `Opus 4.8` (effort: high)' >"$FAKE/runs-as"
   passes "$settings" now Coordinator; equals "$out" $'Opus 4.8\thigh'
   # What it doesn't say isn't made up.
@@ -182,10 +246,14 @@ now_says_what_the_default_is() {
 
 check the_users_names_work_as_well_as_the_files
 check a_flip_keeps_only_what_differs
-check a_flip_for_all_projects_keeps_what_the_coordinator_asks_for
+check a_flip_for_all_projects_to_the_default_keeps_no_line
 check a_flip_says_only_what_there_is_to_know
 check a_flip_leaves_the_words_after_a_value
 check to_undo_a_flip_writes_back_what_was_there
+check to_undo_a_flip_puts_a_line_back_in_its_place
+check to_undo_a_flip_leaves_what_someone_else_changed_since
+check a_model_and_its_effort_are_picked_together
+check what_cant_be_written_is_said
 check here_is_a_project_without_a_repository_too
 check the_table_has_all_that_there_is
 check every_choice_in_the_table_can_be_set

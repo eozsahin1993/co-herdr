@@ -7,6 +7,11 @@ echo "gh $*" >>"$FAKE/calls"
 
 [[ ! -e $FAKE/gh-down ]] || { echo "gh: not logged in" >&2; exit 4; }
 
+# $FAKE/not-github: no remote is a GitHub that gh knows.
+if [[ -e $FAKE/not-github && $1 != auth ]]; then
+  echo "none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use \`gh auth login\`" >&2; exit 1
+fi
+
 state="" branch="" base="" commit="" limit=20 query=.
 args=("$@")
 while [[ $# -gt 0 ]]; do
@@ -43,5 +48,11 @@ case "${args[0]:-} ${args[1]:-}" in
   "release create") printf '%s\n' "${args[@]}" >"$FAKE/created" ;;
   "api repos/"*/commits/*) cat "$FAKE/remote-commit" ;;
   "api -X"|"extension list"|"auth status") ;;
+  # $FAKE/gh-logged-out: nobody is yet. $FAKE/gh-declined: nor does the user want to.
+  "auth token") [[ ! -e $FAKE/gh-logged-out ]] || { echo "no oauth token found" >&2; exit 1; }; echo token ;;
+  "auth login")
+    if [[ "${args[*]}" == *--help* ]]; then echo "      --skip-ssh-key"; exit; fi
+    [[ ! -e $FAKE/gh-declined ]] || exit 1
+    rm -f "$FAKE/gh-logged-out" ;;
   *) echo "gh ${args[*]}" >>"$FAKE/unknown"; exit 64 ;;
 esac

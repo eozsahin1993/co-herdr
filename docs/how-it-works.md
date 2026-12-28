@@ -43,8 +43,8 @@ for it. Only `coh` is yours to type, and the others aren't in your `/` menu. You
 | Skill | What it's for | The exact part |
 |---|---|---|
 | [**coh-kickoff**](../skills/coh-kickoff/SKILL.md) | start a topic's lead, or a lead's worker, and brief it well | `start-lead.sh`, `start-worker.sh`, `brief.md`, `lead.md`, `worker-brief.md` |
-| [**coh-watch**](../skills/coh-watch/SKILL.md) | wait for a lead, a worker or a CI run, pass an answer on, and pick lost waits up again | `wait-agent.sh`, `watch-ci.sh`, `answer.sh`, `may-merge.sh`, `quiet.sh` |
-| [**coh-review**](../skills/coh-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief |
+| [**coh-watch**](../skills/coh-watch/SKILL.md) | wait for a lead, a worker or a CI run, pass an answer on, keep what you said about a topic, and pick lost waits up again | `wait-agent.sh`, `watch-ci.sh`, `answer.sh`, `topic.sh`, `may-merge.sh`, `quiet.sh` |
+| [**coh-review**](../skills/coh-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief, `reviewing.sh` |
 | [**coh-cleanup**](../skills/coh-cleanup/SKILL.md) | remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
 | [**coh-settings**](../skills/coh-settings/SKILL.md) | see and change the settings, for all projects or one | `settings.sh` |
 | [**coh**](../skills/coh/SKILL.md) | what `/coh` does | `start.sh`, `cleanup.sh` |
@@ -84,12 +84,20 @@ wait-agent.sh fix-login-timeout --commit   # ...and whether it has committed, wi
 wait-agent.sh fix-login-timeout --next     # ...it was blocked, and has gone on since
 watch-ci.sh fix/login-timeout              # returns: fix/login-timeout 3f2a1c9 success 812345
 answer.sh fix-login-timeout 'yes, 30 s'    # it was blocked on a question: your answer, passed on
+topic.sh fix/login-timeout review 'let me read it first'    # no merge until you say so
+topic.sh fix/login-timeout merge 'fine, merge it'           # you said so
 may-merge.sh fix/login-timeout 3f2a1c9     # yes, or what's in the way: your review, a hold, CI, new commits
 quiet.sh                                   # every lead: read it, or wait for it
 ```
 
 `wait-agent.sh` also waits out an agent's own background jobs, so "I'll let you know when the run ends" doesn't count as
 finished. `watch-ci.sh` waits for every workflow of the commit, and says `success` only if none went wrong. It goes through `gh run list`, which works even with tokens that can't read `gh pr checks`.
+
+Instructions get forgotten in a long chat, so scripts hold what decides over a merge. `wait-agent.sh` and `may-merge.sh`
+print the settings in force, for the coordinator to go by, and `may-merge.sh` your rules too. `topic.sh` keeps what you said about a topic, in git's config
+for its branch. Where the coordinator merges, it takes no review by you without the words you asked for it in. Where you merge,
+`may-merge.sh` says no until the words are there that it can be merged, and points out commits that came after them. They can't check that the words are yours:
+you see them in the chat, and `topic.sh <branch>` prints them.
 
 A wait can get lost when the coordinator restarts or its chat is summarized. So at those moments it runs `quiet.sh`,
 reads the leads whose turn is over, and waits again for the others.
@@ -169,6 +177,8 @@ A coordinator that already runs gets the hook at its next start: close its Claud
 
 ```
 bin/coh                  the command: starts a coordinator with Remote Control, the role and its own worktree
+bin/init.sh              what coh init sees to first: logins, trust, herdr itself
+bin/existing.sh          finds the coordinator a project has already, for coh init and /coh
 bin/resume.sh            brings coordinators back after a restart of herdr
 bin/version.sh           coh --version and coh update
 bin/installed.sh         where co-herdr's own files are: the only place that knows
@@ -179,6 +189,7 @@ skills/                  the skills above
 dashboard/               the panes beside a coordinator, in Rust, and the status line that saves the limits
 agents/                  what is special about Claude Code, and how to add another agent
 themes/                  the colors for the user's messages
+get.sh                   gets what is missing, and co-herdr itself: what people pipe into bash
 install.sh               links it all into place, and gets the panes' program
 release/release.sh       checks a version's tag, writes the notes, and publishes the release, in CI
 tests/                   every check: see developing.md

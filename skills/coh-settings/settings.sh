@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Show and change the coordinator's settings: one line per setting, "- Key: value".
 #
-#   settings.sh show                 all of it: each setting in force, the user's rules, "Next up", and what to ask
+#   settings.sh show                 all of it: each setting in force, the user's rules and "Next up"
 #   settings.sh show --chat          only the settings and the rules, in plain words, for the user to read in the chat
 #   settings.sh show --terminal      the same as an aligned table: what `coh settings` prints
+#   settings.sh line [--rules]       what decides about reviews and merges, in one line, with the rules below it: other scripts print that
 #   settings.sh get <Key>            a setting's value in force
 #   settings.sh set <Key> <value>    set it for this project alone
 #   settings.sh remove <Key>         take this project's own one out: the shared one counts again
-#   settings.sh add '<line>'         add a rule of the user's own, for this project
+#   settings.sh add '<line>'         add a rule of the user's own, for this project. Not an idea or a question, unless: add --rule '<line>'
+#   settings.sh remove '<line>'      take a rule out again
 #   settings.sh --shared set|remove|add ...    the same, for all projects
 #   settings.sh next                 this project's "Next up" list: ideas and open questions, numbered
 #   settings.sh next add '<item>'    put one on it
@@ -20,7 +22,7 @@
 # For the table that `coh settings` shows (dashboard/src/table.rs), also with --shared for the second:
 #   settings.sh table                all that it shows, in lines with tabs: see `table` below
 #   settings.sh pick <Key> <value>   as set, but what counts without a line of its own gets none. Prints only what to know about it
-#   settings.sh put <Key> <value>    to undo that: writes back what was there, unchecked, even if it's the same as for all projects
+#   settings.sh back <Key> …         undoes that: see `back` below
 #   settings.sh now <Role> [<model>] what that role's agent runs as now, with that model or with none of its own: model, tab, effort
 #
 # The project is the repo you run it in (by its main checkout's folder name),
@@ -54,15 +56,13 @@
 # shellcheck disable=SC2016  # the $0 and $1 in single quotes are awk's
 set -euo pipefail
 
-usage() { sed -n '4,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 die() { echo "settings.sh: $*" >&2; exit 1; }
 
 # --- The settings there are ---
 
 keys=(Review Merge PRs Permissions Workers "Coordinator model" "Coordinator effort"
   "Lead model" "Lead effort" "Worker model" "Worker effort" "Compact at" Animations "Message color" Agent)
-# What the coordinator asks for, once: the shared ones, and Merge in each project.
-asked=(Review PRs Workers)
 
 a_word='[A-Za-z0-9][^[:space:]]*'
 # about <Key>: what it is without a line of its own, in $default, and what it may be, in $allowed
@@ -308,6 +308,30 @@ more_in() {
     }' "$1"
 }
 
+# lines_of <file>: for each setting that it has, with tabs between: its name, `more` if the file says more about it than a value,
+# as has_more, and how the next item in the list starts, to find its place again.
+lines_of() {
+  [[ -e $1 ]] || return 0
+  awk "$awk_lib"'
+    { line[NR] = $0; in_list[NR] = next_up }
+    END {
+      for (i = 1; i <= NR; i++) {
+        if (in_list[i] || (k = key(line[i])) == "") continue
+        if (k in below) { more[k] = "more"; continue }
+        names[++n] = k; below[k] = ""
+        j = last_below(line, i, NR)
+        if (j > i) more[k] = "more"
+        for (j++; j <= NR && line[j] !~ /^#+ /; j++) {
+          if (line[j] !~ /^- /) continue
+          below[k] = key(line[j]) == "" ? line[j] : "- " key(line[j]) ":"
+          sub(/\t.*/, "", below[k])
+          break
+        }
+      }
+      for (i = 1; i <= n; i++) printf "%s\t%s\t%s\n", names[i], more[names[i]], below[names[i]]
+    }' "$1"
+}
+
 next_items() {
   [[ -e $notes ]] || return 0
   awk "$awk_lib"' next_up && /^- / { print ++n ". " substr($0, 3) }' "$notes"
@@ -331,7 +355,8 @@ take_lock() {
   [[ -z $lock ]] || return 0
   # Gone for a moment, bin/move.sh is moving it and leaves a link: made here, it would be a second one.
   until [[ -z $data_was_there || -d $data ]] && mkdir -p "$data/state" 2>/dev/null && ln -s "$$" "$path" 2>/dev/null; do
-    if [[ -d $data/state && ! -w $data/state ]] || [[ -d $data && ! -w $data && ! -e $data/state ]]; then die "can't write in $data/state, so nothing was changed"; fi
+    if [[ -d $data/state ]]; then [[ -w $data/state ]] || die "can't write in $data/state, so nothing was changed"
+    elif [[ -z $data_was_there || ( -d $data && ! -w $data ) ]]; then die "can't write in $data, so nothing was changed"; fi
     owner=$(readlink "$path" || true)
     if [[ -n $owner ]] && ! kill -0 "$owner" 2>/dev/null; then rm -f "$path"; fi
     (( ++tries < 100 )) || [[ -d $data/state ]] || die "$data/state isn't there and can't be made, so nothing was changed"
@@ -358,7 +383,7 @@ target_of() {
 put() {
   local to
   to=$(target_of "$2") || exit 1
-  mkdir -p "$(dirname "$to")"
+  mkdir -p "$(dirname "$to")" 2>/dev/null || die "can't write in $(dirname "$to"), so nothing was changed"
   half="$to.new-$$"
   # The copy is for its permissions. Checked, as a full disk must not leave half a file.
   if [[ -e $to ]] && ! cp -p "$to" "$half"; then die "couldn't write beside $to, so it stays as it is"; fi
@@ -431,7 +456,9 @@ insert() {
 count_of() { KEY=$1 awk "$awk_lib"'!next_up && index($0, "- " ENVIRON["KEY"] ":") == 1 { n++ } END { print n + 0 }'; }
 
 # set_line <file> <Key> <value>: in place of the first line for it. What is indented below that stays, and so
-# does a second line for it with something below: that would belong to another one otherwise.
+# does a second line for it with something below: that would belong to another one otherwise. A new one goes above the item
+# that starts with $below, if there is such a one, or else to the end.
+below=""
 set_line() {
   local lines=0
   if [[ -e $1 ]]; then lines=$(count_of "$2" <"$1") || die "couldn't read $1, so it stays as it is"; fi
@@ -450,7 +477,11 @@ set_line() {
   else
     printf '%s\n' "- $2: $3" >"$work/line"
     if [[ $2 == "Worker model" ]] && { [[ ! -e $1 ]] || is_older "$1"; }; then printf '%s\n' "- Lead model:" "- $2: $3" >"$work/line"; fi
-    insert "$1" "$work/line"
+    if [[ -n $below && -e $1 ]] && BELOW=$below awk "$awk_lib"'!next_up && index($0, ENVIRON["BELOW"]) == 1 { there = 1 } END { exit !there }' "$1"; then
+      BELOW=$below BLOCK="$work/line" rewrite "$1" '
+        !next_up && !done && index($0, ENVIRON["BELOW"]) == 1 { while ((getline text < ENVIRON["BLOCK"]) > 0) print text; done = 1 }
+        { print }'
+    else insert "$1" "$work/line"; fi
   fi
 }
 
@@ -464,18 +495,19 @@ part_lines() {
   set_line "$1" "$2 model" "$model$mark"
 }
 
-# drop_line <file> <Key>: takes out its lines, with what is indented below them. $work/dropped has them all. Of Lead model an
+# drop_line <file> <Key, or a whole rule>: takes out its lines, with what is indented below them. $work/dropped has them all. Of Lead model an
 # empty one stays beside a Worker model, which would be for leads too otherwise.
 drop_line() {
   : >"$work/dropped"
   [[ -e $1 ]] || return 0
   KEY=$2 DROPPED="$work/dropped" rewrite "$1" '
     { line[NR] = $0; is_it[NR] = (!next_up && index($0, "- " ENVIRON["KEY"] ":") == 1) }
+    !next_up && $0 == "- " ENVIRON["KEY"] { whole[NR] = 1; as_whole = 1 }  # then only that, not one that begins with it
     !next_up && key($0) == "Worker model" { leave = (ENVIRON["KEY"] == "Lead model") }
     END {
       printf "" > ENVIRON["DROPPED"]
       for (i = 1; i <= NR; i++) {
-        if (!is_it[i]) { print line[i]; continue }
+        if (!(as_whole ? whole[i] : is_it[i])) { print line[i]; continue }
         if (leave && !left++) print "- Lead model:"
         for (j = last_below(line, i, NR); i <= j; i++) print line[i] > ENVIRON["DROPPED"]
         i = j
@@ -708,7 +740,7 @@ row() {
 }
 
 show() {
-  local k value from rules missing=() files=("$shared" "$own" "$data/projects/notes/$project.md")
+  local k value from rules files=("$shared" "$own" "$data/projects/notes/$project.md")
   echo "Settings of $project"
   echo
   echo "| Setting | In force | From | Default |"
@@ -725,15 +757,25 @@ show() {
   rules=$(rules_in "$shared"); [[ -z $rules ]] || printf '\nRules for all projects:\n\n%s\n' "$rules"
   rules=$(rules_in "$notes"); [[ -z $rules ]] || printf '\nRules for this project:\n\n%s\n' "$rules"
   rules=$(next_items); [[ -z $rules ]] || printf '\nNext up:\n\n%s\n' "$rules"
-  for k in "${asked[@]}"; do in_force "$k"; [[ $from != default ]] || missing+=("$k"); done
-  in_force Merge
-  if [[ ${#missing[@]} -gt 0 || $from == default ]]; then
-    printf '\nNot set yet, so ask the user first, in one question:\n'
-    [[ ${#missing[@]} -eq 0 ]] || echo "- for all projects (settings.sh --shared set): ${missing[*]/%/,}" | sed 's/,$//'
-    [[ $from != default ]] || echo "- for this project alone (settings.sh set): Merge"
-  fi
   printf '\nFiles:\n'
   for k in "${files[@]}"; do [[ ! -e $k ]] || echo "- $k"; done
+}
+
+# in_short [--rules]: what decides about reviews and merges, in one line, for a coordinator at the moment it decides.
+# Short, as it reads this each time. The rules can have an exception, so before a merge it gets all of them too.
+in_short() {
+  local value from line rules
+  read_untidied
+  in_force Review; line="Review $value"
+  [[ $value != none ]] || line+=" (no agent reviews)"
+  in_force Merge
+  if [[ $value == me ]]; then line+=" · Merge me: the coordinator merges, without waiting for the user"
+  else line+=" · Merge you: the user merges, or says that it can be"; fi
+  in_force PRs; line+=" · PRs $value"
+  rules=$({ more_in "$own"; more_in "$shared"; rules_in "$notes"; rules_in "$shared"; } | as_items)
+  if [[ -z $rules ]]; then echo "in force now: $line"
+  elif [[ ${1:-} == --rules ]]; then printf '%s\n' "in force now: $line" "and the user's rules, where one can make an exception:" "$rules"
+  else echo "in force now: $line · and $(wc -l <<<"$rules" | tr -d ' ') of the user's rules: settings.sh show"; fi
 }
 
 # in_words <Key> <value>: what that value means, for the user, with the value first where it's one to say.
@@ -915,6 +957,13 @@ for_people() {
 # one_line <text>: a line break in it would start a line of its own, perhaps a setting.
 one_line() { printf '%s' "$1" | tr '\r\n' '  '; }
 
+# is_idea <line>: whether it's plain to see that it's an idea or an open question, and no rule.
+is_idea() {
+  local text question='([?][ )!.]*|^["'"'"'].*[?]["'"'"'])$' named='^(ideas?|question|open questions?|to ?do|later|next up) *:' begins='^(maybe|perhaps|some ?day|should we|could we|what if|what about)([^a-z]|$)'
+  text=$(tr '[:upper:]' '[:lower:]' <<<"$1")
+  [[ $text =~ $question || $text =~ $named || $text =~ $begins ]]
+}
+
 # check_value <Key> <value>: ends here if it can't be set to that. $note is what else to know.
 check_value() {
   local values default allowed role part said kind on model="" effort="" value from label
@@ -988,12 +1037,13 @@ set_value() {
   fi
 }
 
-# change <Key> <value>: what `set` does with a setting, checked first. $note is what else to know. If $exact, as `put` does.
-exact=false note=""
+# change <Key> <value>: what `set` does with a setting, checked first, unless it is $checked. $note is what else to know.
+# If $exact, it's what was there before: unchecked, and with a line of its own even if it's the same as for all projects.
+exact=false checked=false note=""
 change() {
   local role part said kind model="" effort="" mark
   if $is_shared && [[ $1 == Merge ]]; then die "who merges is set in each project, never for all at once: leave out --shared"; fi
-  $exact || check_value "$1" "$2"
+  $exact || $checked || check_value "$1" "$2"
   if of_role "$1"; then if $is_shared; then carry "" "$shared"; else carry "" "$own"; fi; fi
   take_lock
   split_mark "$2"
@@ -1018,18 +1068,58 @@ take_out() {
 # has_more <file> <Key>: whether it says more about that setting than a value, such as an exception.
 has_more() { local n; n=$(more_in "$1" | count_of "$2") || die "couldn't read $1"; [[ $n != 0 ]]; }
 
-# pick <Key> <value>: a flip in the table. What counts without a line of its own gets none, so that it follows what it's the
-# same as, also when that changes. But who merges, and what the coordinator asks for, is written down: it's decided then.
+# pick <Key> <value> [<below> [<below>]]: a flip in the table. What counts without a line of its own gets none, so that it follows
+# what it's the same as, also when that changes. But who merges is written down: it's decided then. A model can have its effort
+# behind it. A new line goes above the item that starts with <below>, and one for that effort above the second.
 pick() {
-  local file=$own plain value="" default values allowed
+  local role part said kind model="" effort="" mark whose
+  note=""
+  split_mark "$2"
+  if of_role "$1" && [[ $part == model ]] && split_words "$said" && [[ -n $effort ]]; then
+    mark=${2#"$said"} whose=$role
+    check_value "$1" "$2"
+    checked=true
+    flip "$1" "$model$mark" "${3:-}"
+    flip "$whose effort" "$effort$mark" "${4:-}"
+  else flip "$1" "$2" "${3:-}"; fi
+  [[ -z $note ]] || echo "$note"
+}
+flip() {
+  local file=$own plain value="" default values allowed below=$3
   if $is_shared; then file=$shared; fi
   if ! $is_shared && [[ $1 != Merge ]]; then value=$(counts_in "$shared" "$1") || die "couldn't read $shared"; fi
   about "$1"
   plain=${value:-${default:-default}}
-  note=""
-  if [[ $2 != "$plain" || $1 == Merge ]] || { $is_shared && [[ " ${asked[*]} " == *" $1 "* ]]; } || has_more "$file" "$1"; then change "$1" "$2" >/dev/null
+  if [[ $2 != "$plain" || $1 == Merge ]] || has_more "$file" "$1"; then change "$1" "$2" >/dev/null
   else take_out "$file" "$1" >/dev/null; fi
-  [[ -z $note ]] || echo "$note"
+}
+
+# back <Key> <now> <before> <below>, and the same again for the next: undoes a pick. <now> is the value that it left there and
+# <before> the one to write back, each empty if there is no line, and <below> is how the item below that line started. If anyone
+# has changed one of them since, all stay as they are, and it says so.
+back() {
+  local file=$own value label below parts=("$@")
+  if $is_shared; then file=$shared; fi
+  take_lock
+  while [[ $# -gt 0 ]]; do
+    value=$(counts_in "$file" "$1") || die "couldn't read $file"
+    label_of "$1"
+    if [[ $value != "$3" ]] && { [[ $value != "$2" ]] || { [[ -z $3 ]] && has_more "$file" "$1"; }; }; then
+      echo "$label was changed elsewhere meanwhile, so it stays as it is now"
+      return
+    fi
+    shift 4
+  done
+  set -- "${parts[@]}"
+  exact=true
+  while [[ $# -gt 0 ]]; do
+    value=$(counts_in "$file" "$1") || die "couldn't read $file"
+    below=$4
+    if [[ $value == "$3" ]]; then :
+    elif [[ -z $3 ]]; then take_out "$file" "$1" >/dev/null
+    else change "$1" "$3" >/dev/null; fi
+    shift 4
+  done
 }
 
 # help_of <Key> <value>: what the setting does, and that value of it, for who never read the docs, in $help. Without words for
@@ -1133,26 +1223,41 @@ choices_of() {
       else
         [[ $role == Coordinator ]] || choices+=(auto)
         read -ra values <<<"${agent_models:-}"
-        typed="a model" typing="Type a model that isn't in the list, by the name $tool knows it by."
+        typed="a model" typing="Type a model that isn't in the list, by the name $tool knows it by. An effort can follow: opus xhigh."
       fi
       choices+=(${values[@]+"${values[@]}"}) ;;  # the bash of macOS has no empty lists
   esac
+}
+
+# line_in <what lines_of printed> <Key>: what it says of that one, in $more and $below.
+line_in() {
+  local rest=$'\n'$1
+  more="" below=""
+  [[ $rest == *$'\n'"$2"$'\t'* ]] || return 0
+  rest=${rest#*$'\n'"$2"$'\t'}; rest=${rest%%$'\n'*}
+  more=${rest%%$'\t'*} below=${rest#*$'\t'}
 }
 
 # table: all that the table shows, in lines with tabs between:
 #   file <path>                 one that it depends on
 #   project <name>              not outside a project
 #   setting <Key> <name> <part> <this project's own value> <the shared one> <default> <flags> <from when it counts> <its values, in words>
+#   place <below> <below>       how the item below its line starts, in this project's file and in the shared one, for pick and back
 #   type <what> <help>          the last setting takes a value that is typed, too
 #   choice <value> <as the user knows it> <help>      one for each that it offers, and one without a value for any other
 #   rule <all or project> <the user's own rule>
 #   end                         without it, something went wrong
 # The flags: `own-wrong` and `shared-wrong` for a value that it can't have, `restart` if a change counts only after one,
-# `alone` for what is set in each project, and `asked` as in pick. A setting with one choice is only shown.
+# `alone` for what is set in each project, and `own-more` and `shared-more` for a line that says more than a value, which stays
+# whatever the value. A setting with one choice is only shown.
 table() {
-  local k label part role said_so choices typed typing when restart help tool on asked_agent="" mine theirs flags allowed values default line shown_role
+  local own_lines="" shared_lines more below places k label part role said_so choices typed typing when restart help tool on asked_agent="" mine theirs flags allowed values default line shown_role
   printf 'file\t%s\n' "$shared" "$own" "$data/projects/notes/$project.md"
-  $is_shared || printf 'project\t%s\n' "$project"
+  shared_lines=$(lines_of "$shared") || die "couldn't read $shared"
+  if ! $is_shared; then
+    printf 'project\t%s\n' "$project"
+    own_lines=$(lines_of "$own") || die "couldn't read $own"
+  fi
   for k in "${keys[@]}"; do
     [[ $k != Agent ]] || continue  # the roles have it
     label_of "$k"
@@ -1184,9 +1289,13 @@ table() {
     [[ -z $theirs ]] || is_allowed "$k" "$theirs" || flags+=" shared-wrong"
     ! $restart || flags+=" restart"
     [[ $k != Merge ]] || flags+=" alone"
-    [[ " ${asked[*]} " != *" $k "* ]] || flags+=" asked"
+    line_in "$own_lines" "$k"; places=$below
+    [[ -z $more ]] || flags+=" own-more"
+    line_in "$shared_lines" "$k"; places+=$'\t'$below
+    [[ -z $more ]] || flags+=" shared-more"
     printf 'setting\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$k" "$label" "${shown_role:+$part}" \
       "${mine//$'\t'/ }" "${theirs//$'\t'/ }" "${default:-default}" "${flags# }" "$when" "$values"
+    [[ $places == $'\t' ]] || printf 'place\t%s\n' "$places"
     [[ -z $typed ]] || printf 'type\t%s\t%s\n' "$typed" "$typing"
     for line in "${choices[@]}" ""; do
       said_as "$k" "$line"
@@ -1202,7 +1311,7 @@ table() {
 # --- The commands ---
 
 if $is_shared; then
-  case "${1:-} ${2:-}" in "get "*|"set "*|"add "*|"remove "*|"path "*|"check "*|"pick "*|"put "*|"show --chat"|"show --terminal") ;; *) usage ;; esac
+  case "${1:-} ${2:-}" in "get "*|"set "*|"add "*|"remove "*|"path "*|"check "*|"pick "*|"back "*|"show --chat"|"show --terminal") ;; *) usage ;; esac
 fi
 
 case ${1:-} in
@@ -1215,14 +1324,19 @@ case ${1:-} in
   carry)
     [[ $# -eq 1 || ( $# -eq 2 && $2 == --dry-run ) ]] || usage
     carry "${2:+dry}" "$shared" "$data"/projects/*.md ;;
-  check|pick|put)
+  back)
+    [[ $# -ge 5 && $(( ($# - 1) % 4 )) -eq 0 ]] || usage
+    shift
+    for (( i = 1; i <= $#; i += 4 )); do is_setting "${!i}" || usage; done
+    back "$@" ;;
+  check|pick)
     key=$(key_of "${2:-}")
-    if [[ $# -ne 3 ]] || ! is_setting "$key"; then usage; fi
+    if [[ $# -lt 3 || $# -gt 5 || ( $1 == check && $# -ne 3 ) ]] || ! is_setting "$key"; then usage; fi
     new=$(value_of "$key" "$(one_line "$3")")
-    if [[ $1 == pick ]]; then pick "$key" "$new"; exit; fi
-    if [[ $1 == put ]]; then exact=true; change "$key" "$new" >/dev/null; exit; fi
+    if [[ $1 == pick ]]; then pick "$key" "$new" "${@:4}"; exit; fi
     check_value "$key" "$new"
     [[ -z $note ]] || echo "$note" ;;
+  line) [[ $# -eq 1 || ( $# -eq 2 && $2 == --rules ) ]] || usage; in_short "${2:-}" ;;
   now)
     if [[ $# -lt 2 || $# -gt 3 || " ${roles[*]} " != *" $2 "* ]]; then usage; fi
     on=$(runs_on "$2")
@@ -1272,8 +1386,13 @@ case ${1:-} in
       echo "set: - $2: $new"
     fi ;;
   add)
+    sure=false
+    if [[ ${2:-} == --rule ]]; then sure=true; set -- add "${@:3}"; fi
     [[ $# -eq 2 && -n $2 ]] || usage
     line=$(one_line "$2")
+    if ! $sure && is_idea "$line"; then
+      die "that reads like an idea or an open question, and a rule is only what holds from now on. So nothing was added. For the list: settings.sh next add '...'. If it is a rule: settings.sh $(! $is_shared || echo "--shared ")add --rule '...'"
+    fi
     # A setting, said as a rule.
     name=$(key_of "${line%%:*}") said=${line#*:}
     said=$(value_of "$name" "${said#"${said%%[! ]*}"}")
@@ -1294,12 +1413,15 @@ case ${1:-} in
   remove)
     [[ $# -eq 2 ]] || usage
     set -- remove "$(key_of "$2")"
-    if $is_shared; then to=$shared
+    if $is_shared; then
+      to=$shared name=$(key_of "${2%%:*}")
+      if [[ $2 == *:* ]] && is_setting "$name"; then die "that is a setting: settings.sh --shared remove '$name'"; fi
     elif is_setting "$2"; then to=$own
     else tidy; to=$notes; fi
     take_out "$to" "$2"
     if is_setting "$2"; then in_force "$2"; echo "removed: $2. In force in $project now: ${value:-not set} ($from)"; from_when "$2"
-    else echo "removed: $2"; fi
+    elif [[ -s $work/dropped ]]; then echo "removed: $2"
+    else die "no rule there is: $2. Give the whole line as it is there, without the dash"; fi
     if [[ $(wc -l <"$work/dropped") -gt 1 ]]; then echo "with all of this:"; cat "$work/dropped"; fi ;;
   next)
     if [[ $# -eq 1 ]]; then tidy_to_read; else tidy; fi

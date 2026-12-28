@@ -151,12 +151,13 @@ stopped_anywhere() {
 }
 all_there() { in_place; kept_all; }
 
-# checks <name>...: as `check` for each, three at a time, as they are slow. Their output keeps the order.
+# checks <name>...: as `check` for each, three at a time, as they are slow, or as many as COH_CHECKS_AT_ONCE says. Their output
+# keeps the order.
 checks() {
   local outputs name i=0 pids=()
   outputs=$(mktemp -d) && [[ -n $outputs ]] || { echo "FAIL  $suite: mktemp -d gave no folder"; exit 1; }
   for name in "$@"; do
-    while (( $(jobs -rp | wc -l) >= 3 )); do sleep 0.1; done
+    while (( $(jobs -rp | wc -l) >= ${COH_CHECKS_AT_ONCE:-3} )); do sleep 0.1; done
     ( failures=0; check "$name"; exit "$failures" ) >"$outputs/$name" 2>&1 & pids+=($!)
   done
   for name in "$@"; do wait "${pids[$i]}" || failures=$((failures + 1)); cat "$outputs/$name"; i=$((i + 1)); done

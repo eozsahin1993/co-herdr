@@ -50,7 +50,7 @@ SHOW = 90
 # What each is, is in ROWS_OF below; what was measured is in the pull request that set it.
 REPORT = {'quiet redraws': 0, 'quiet bytes': 0, 'start redraws': 6, 'start bytes': 40_000,
           'minute redraws': 4, 'minute bytes': 30_000, 'change redraws': 2, 'change bytes': 2_000,
-          'first round': 47, 'round': 40, 'rounds': 25, 'gh': 2, 'requests': 700}
+          'first round': 35, 'round': 25, 'rounds': 25, 'gh': 2, 'requests': 700}
 LIMITS = {
     'report': REPORT,
     'report hidden': REPORT,

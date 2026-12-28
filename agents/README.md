@@ -53,7 +53,8 @@ table. Only an agent with a file here counts as a name.
 
 - **The coordinator and the general session** run only on Claude Code: they need Remote
   Control, a role as system prompt, and, if the project asks, compaction at a set size. How they
-  are started and continued is in `claude.sh` too, and `coh` always uses that file.
+  are started and continued is in `claude.sh` too, and what it asks the user the first time (`agent_meet`). `coh` always uses
+  that file.
 - **The usage pane** shows Claude Code's numbers only. The tokens come from its logs
   (`claude.rs`), the plan limits from its status line (`dashboard/status-line.sh`).
 - **`install.sh`** links the skills and the themes into `~/.claude`. The settings are in `~/.config/heel`, for any agent.
