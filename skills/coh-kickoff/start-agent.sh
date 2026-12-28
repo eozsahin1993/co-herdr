@@ -49,7 +49,7 @@ check_limit() {
   [[ $max =~ ^[0-9]+$ && $max -gt 0 ]] || return 0
   busy=$(herdr agent list | jq --argjson ours "$1" '
     [.result.agents[] | select((.workspace_id as $w | $ours | index($w)) and (.agent_status == "working" or .agent_status == "blocked"))] | length')
-  (( busy < max )) || die "$busy leads and workers are already busy, and the project allows $max at once (Workers: $max). Start this one when one finishes, or raise it with coh-settings"
+  (( busy < max )) || die "$busy leads and workers are already busy, and the project allows $max at once (Busy at once: $max). Start this one when one finishes, or raise it with coh-settings"
 }
 
 # choose_model lead|worker <model> <effort>: sets $model and $effort to those, else to what the project's

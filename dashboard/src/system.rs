@@ -4,6 +4,7 @@ use crate::herdr::Shown;
 use serde_json::Value;
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::process::CommandExt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -25,6 +26,16 @@ pub fn every(shown: &Arc<Shown>, seconds: u64, hidden: u64, mut work: impl FnMut
 
 /// What a command prints, or None if it fails or takes longer than 30 seconds.
 pub fn run(command: &str, args: &[&str]) -> Option<String> {
+    end_of(command, args).filter(|(passed, _)| *passed).map(|(_, out)| out)
+}
+
+/// What it prints, also if it fails.
+pub fn says(command: &str, args: &[&str]) -> Option<String> {
+    end_of(command, args).map(|(_, out)| out)
+}
+
+/// Whether it passed, and what it printed.
+fn end_of(command: &str, args: &[&str]) -> Option<(bool, String)> {
     let end = Instant::now() + Duration::from_secs(30);
     let mut child =
         Command::new(command).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
@@ -39,8 +50,20 @@ pub fn run(command: &str, args: &[&str]) -> Option<String> {
         let _ = child.kill();
     }
     let status = child.wait().ok()?;
-    status.success().then_some(())?;
-    Some(String::from_utf8_lossy(&out.ok()?.ok()?).into_owned())
+    Some((status.success(), String::from_utf8_lossy(&out.ok()?.ok()?).into_owned()))
+}
+
+/// What a command prints, or else what it says is wrong. However long it takes, and also if Ctrl-C is pressed in the
+/// pane meanwhile: it may be writing something. It starts no thread.
+pub fn finish(command: &str, args: &[&str]) -> Result<String, String> {
+    let done =
+        Command::new(command).args(args).stdin(Stdio::null()).process_group(0).output().map_err(|error| error.to_string())?;
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim_end().to_owned();
+    if done.status.success() {
+        Ok(text(&done.stdout))
+    } else {
+        Err(text(&done.stderr))
+    }
 }
 
 pub fn run_json(command: &str, args: &[&str]) -> Option<Value> {

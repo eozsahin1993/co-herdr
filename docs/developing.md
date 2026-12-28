@@ -15,6 +15,10 @@ It needs `git`, `jq`, `python3`, `shellcheck` and `cargo` ([Rust](https://rustup
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours. CI runs the same command on every pull request and on `main`.
 
+Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's theme: write none anywhere else.
+`tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
+`dashboard/binary.sh`.
+
 To try something by hand with made-up settings, set `HOME` and `COH_ONLY_IN` to a scratch folder, as the tests do.
 `coh` and the skills' scripts then stop with an error rather than use settings outside it. `install.sh` doesn't check it.
 
@@ -41,8 +45,14 @@ A setting is one of two things:
   becomes is up to the tool's file in [`agents/`](../agents/README.md), and a value only goes to the tool it was written for.
 
 What only one tool has belongs in that tool's own settings, not here. The settings are listed in
-`skills/coh-settings/settings.sh`, the only script that reads and writes them. `coh` gets a flag for each that
-is asked for at the start, and `coh help`, [Settings](settings.md) and the coh-settings skill name it.
+`skills/coh-settings/settings.sh`, the only script that reads and writes them. Its values, the words for them and from when a
+change counts are there too, and the table of `coh settings` (`dashboard/src/table.rs`) shows what that says, so it needs no
+change. `coh` gets a flag for each that is asked for at the start, and `coh help`, [Settings](settings.md) and the coh-settings
+skill name it.
+
+A script that sets a project up can show the table first: `coh settings --start`, in the project's folder and in any terminal.
+It exits with 0 if the user went on with enter, and with 1 or 2 if it couldn't be shown. With any other status nothing is to
+start: 3 after `q` or Ctrl-C, or that of a signal before it was shown. It writes only what the user changes.
 
 ## Making a release
 

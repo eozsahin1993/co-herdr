@@ -21,9 +21,9 @@ wrong_flag_values_are_refused_by_name() {
   refuses --merge them
   refuses --prs many
   refuses --permissions bypassPermissions
-  refuses --workers 0
-  refuses --workers -1
-  refuses --workers two
+  refuses --busy-at-once 0
+  refuses --busy-at-once -1
+  refuses --busy-at-once two
   for flag in --coordinator-model --lead-model --worker-model; do
     exits 1 "$coordinator" web "$repo" "$flag" "opus hihg"
     has "coh: $flag: Claude Code has no effort hihg, only low"
@@ -48,7 +48,7 @@ wrong_calls_exit_2() {
   exits 2 "$coordinator" web "$repo" extra
   exits 2 "$coordinator" web --nonsense
   exits 2 "$coordinator" init "$repo" extra
-  for flag in --review --merge --prs --permissions --workers --coordinator-model --lead-model --worker-model --compact-at --animations --message-color; do exits 2 "$coordinator" web "$repo" "$flag"; done
+  for flag in --review --merge --prs --permissions --busy-at-once --workers --coordinator-model --lead-model --worker-model --compact-at --animations --message-color; do exits 2 "$coordinator" web "$repo" "$flag"; done
   nothing_opened
 }
 
@@ -101,10 +101,13 @@ starts_without_flags_or_settings() {
 
 every_flag_is_written_to_the_settings() {
   role
-  passes "$coordinator" web "$repo" --review none --merge me --prs stacked --permissions manual --workers 3 --coordinator-model "opus xhigh" --lead-model "sonnet high" --worker-model auto --compact-at 150k --animations off --message-color teal
+  passes "$coordinator" web "$repo" --review none --merge coordinator --prs stacked --permissions manual --busy-at-once 3 --coordinator-model "opus xhigh" --lead-model "sonnet high" --worker-model auto --compact-at 150k --animations off --message-color teal
   has "permissions manual, model opus, effort xhigh"
   equals "$(setting "Coordinator model") $(setting "Coordinator effort"), $(setting "Lead model") $(setting "Lead effort")" "opus xhigh, sonnet high"
   equals "$(setting Review) $(setting Merge) $(setting PRs) $(setting Permissions) $(setting Workers) $(setting "Worker model") $(setting "Compact at") $(setting Animations) $(setting "Message color")" "none me stacked manual 3 auto 150k off teal"
+  # Their names from before.
+  passes "$coordinator" two "$repo" --merge me --workers 4
+  equals "$(setting Merge) $(setting Workers)" "me 4"
 }
 
 # Only one flag given: the lines for the others must not end the script.
@@ -233,7 +236,7 @@ it_compacts_at_what_the_project_says() {
 
 a_wrong_size_in_the_settings_file_sets_none() {
   role
-  "$root/skills/coh-settings/settings.sh" --project app set "Compact at" 50k >/dev/null
+  by_hand "Compact at" 50k
   passes "$coordinator" web "$repo"
   has "isn't a number of tokens of 100000 or more: 50k"
   compacts_at_no_set_size

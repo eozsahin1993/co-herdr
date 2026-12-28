@@ -22,6 +22,19 @@ the coh-settings skill's `settings.sh get Review`:
 | `thorough` | a full code review by a fresh subagent or a worker: the `code-review` skill at high effort if this Claude Code has it, or briefed as below but asked for every real bug, with file and line, and for gaps in the tests |
 | `none` | no agent review: the user reviews it. Say in your report that no agent did |
 
+## Say that it runs
+
+Run the first right before the reviewer starts, and the second as soon as you have its
+answer, before you fix anything. A second review gets both again:
+
+```bash
+<skill dir>/reviewing.sh start
+<skill dir>/reviewing.sh end
+```
+
+The topic's row in the user's report says `reviewing` in between. Without the second, it
+does so for up to half an hour, and hides that it's the user's turn.
+
 ## Skim
 
 Start one reviewer with the Agent tool: a quick model is enough, in
@@ -62,4 +75,4 @@ Then write it down in the pull request description, under "Review": the kind of
 review, the commit reviewed, and each finding with the commit that fixes it, or
 why you didn't. The coordinator checks the diff against that list.
 
-Requires `git` and a Claude Code session with the Agent tool.
+Requires `git` and a Claude Code session with the Agent tool, and for `reviewing.sh` also `herdr` and `jq`.

@@ -23,7 +23,7 @@ Arrange
   coh bar             print the plan limits once: herdr's own bar runs this
 
 co-herdr itself
-  coh settings        what is set for the project in this folder
+  coh settings        see and change what is set, for one project or for all
   coh update          get the latest version
   coh --version       say which version this is
   coh help <command>  one command and its flags: coh help init, coh help name
@@ -46,7 +46,7 @@ The two side by side:
 | **Bring them back** after a restart of herdr | `/coh`: this project's coordinator | `coh resume`: all of them |
 | **Report and usage** | `/coh report`, `/coh usage`: as a list, and [the pane](dashboard.md) opens again if it was closed | `coh report`, `coh usage`: live in this terminal, until Ctrl-C. `--once` prints it once |
 | Open the closed panes beside a coordinator | `/coh report`, `/coh usage`: that one | `coh layout`: all of them |
-| **Settings** | `/coh settings` shows them. Say what you want changed | `coh settings` only shows them. The flags of `coh init` and `coh <name>` set them |
+| **Settings** | `/coh settings`: as a list, and [the table](settings.md#the-table) opens in a pane. Or say what you want changed | `coh settings`: the table, to change them. `--once` prints them. The flags of `coh init` and `coh <name>` set them too |
 | **Start a lead** for a topic | `/coh kickoff <topic>`, in the coordinator | |
 | **Clean up** topics | [`/coh cleanup`](#cleaning-up), in a lead or in the coordinator | |
 | Have the coordinator do something itself | [`/coh yourself <task>`](#when-the-coordinator-should-do-it-itself) | |
@@ -61,7 +61,7 @@ coh init                                # the project you're in
 coh init ~/code/website                 # one in another folder: website and website-general on your phone
 coh init ~/code/website --no-general    # just the coordinator
 coh web ~/code/website                  # a name you pick: web on your phone, web-coord in herdr
-coh api ~/code/api --review thorough --merge me
+coh api ~/code/api --review thorough --merge coordinator
 coh --no-repo desk ~/Desk               # one without a repository: research, ideas, odd jobs
 ```
 
@@ -158,6 +158,9 @@ What is installed are links into the clone, so what the clone has checked out is
 If an update changed the program of the report and usage panes, the next pane you start gets the new one by itself, and
 so does [herdr's bar](dashboard.md#the-look-of-herdr-itself). A pane that is open runs the old one until you press
 Ctrl-C in it and run `coh layout`.
+
+If you used `coh sidebar --write`, `coh update` also brings those lines in herdr's config
+[up to date](dashboard.md#the-look-of-herdr-itself), and keeps a backup.
 
 The releases named `panes-…` on GitHub are only that program, not a version of co-herdr.
 
