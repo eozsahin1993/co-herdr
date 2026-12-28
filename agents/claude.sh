@@ -158,6 +158,7 @@ agent_meet() {
   before=$(agent_last_run "$1")
   # With /exit as its first prompt, it closes by itself.
   (cd "$1" && claude /exit) || return 1
+  echo
   ! agent_logged_out || return 1
   # After Esc at the question it says that all is well too. A yes is noted down. In a folder below one they
   # trust it may ask nothing: then it's enough that it ran.

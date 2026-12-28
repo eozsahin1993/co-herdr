@@ -15,7 +15,7 @@ trap leave_no_trace EXIT
 
 # What a machine has before anyone installs something on it.
 # shellcheck disable=SC2034
-system_tools="bash sh env cat cp mv rm mkdir rmdir chmod ln ls find head tail sed awk grep egrep tr cut sort uniq paste wc date sleep
+system_tools="bash sh env echo cat cp mv rm mkdir rmdir chmod ln ls find head tail sed awk grep egrep tr cut sort uniq paste wc date sleep
   touch mktemp pwd dirname basename readlink tar gzip gunzip unzip shasum sha256sum cmp diff cksum id uname kill tee xargs printf expr seq
   stat ps nohup perl setsid python3 python ldd getconf stty sysctl xcrun xcode-select"
 # only_tools <tool>...: from here on, PATH has these and nothing else, as links in the throwaway home.

@@ -13,7 +13,7 @@ root=$(cd -P "$(dirname "$0")/.." && pwd)
 while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(HERDR_(ENV|PANE|TAB|WORK|SOCK|BIN)|CLAUDE|ANTHROPIC|GIT_|GH_|GITHUB_TOKEN)')
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin SHELL=/bin/bash TERMINAL_SECONDS=100
 # shellcheck disable=SC2086  # words
-only_tools $system_tools git jq curl ssh  # git and jq where the system has them
+only_tools $system_tools git jq curl ssh apt-get dnf yum pacman zypper apk  # those that the system has
 # herdr's panes start their own shell, with what this machine puts on its PATH.
 # shellcheck disable=SC2016
 at=$(bash -lc 'command -v coh')

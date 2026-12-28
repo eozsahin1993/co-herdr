@@ -172,7 +172,7 @@ from_nothing_with_homebrew() {
 from_nothing_without_homebrew() {
   machine git; yes_to_all
   passes piped
-  has "get herdr, with its own installer from herdr.dev"; has "get gh and jq from their releases on GitHub"
+  has "get herdr, with its own installer from herdr.dev"; has "get gh and jq, as released on GitHub"
   all_there
   [[ -x $(bin)/gh && -x $(bin)/jq && -x $(bin)/herdr ]] || fail "they aren't in ~/.local/bin"
   again_nothing

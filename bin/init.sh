@@ -29,7 +29,7 @@ calm() {
 ok() {
   calm
   $typed || return 0
-  if [[ -z ${NO_COLOR:-} ]]; then printf '\033[32m✓\033[0m %s\n' "$1"; else printf '✓ %s\n' "$1"; fi
+  printf '✓ %s\n' "$1"
 }
 
 # check_project: stops where no coordinator can work: in $dir, a repository unless $no_repo.

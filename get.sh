@@ -68,7 +68,7 @@ calm() {
   spinner=""
   printf '\r\033[K'
 }
-ok() { if [[ -t 1 && -z ${NO_COLOR:-} ]]; then printf '\033[32m✓\033[0m %s\n' "$1"; else say "✓ $1"; fi; }
+ok() { say "✓ $1"; }
 
 # step <what it is while it runs> <function> [<argument>...]: its output is only shown if it fails.
 step() {
@@ -274,7 +274,7 @@ look() {
     # git first: the rest can do without Apple's window.
     [[ " ${missing[*]} " != *" git "* ]] || plan "get git, with Apple's own installer: it asks you once more, in its window" git
     [[ " ${missing[*]} " != *" herdr "* ]] || plan "get herdr, with its own installer from herdr.dev, in $(short "$bin")" herdr
-    [[ ${#released[@]} -eq 0 ]] || plan "get $(list "${released[@]}") from their releases on GitHub, in $(short "$bin")" "released ${released[*]}"
+    [[ ${#released[@]} -eq 0 ]] || plan "get $(list "${released[@]}"), as released on GitHub, in $(short "$bin")" "released ${released[*]}"
   fi
 
   if [[ -z $clone ]]; then
