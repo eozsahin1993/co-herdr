@@ -94,8 +94,9 @@ branch for that, and take it off after. Set one yourself for anything else worth
 keeping, and take off one that was left behind:
 
 ```bash
-~/.claude/skills/coh-watch/topic.sh <branch> hold '<why>'
-~/.claude/skills/coh-watch/topic.sh <branch> release
+topic=~/.claude/skills/coh-watch/topic.sh
+$topic <branch> hold '<why>'
+$topic <branch> release
 ```
 
 Sweep yourself after each merge, and at each start, restart and compaction.

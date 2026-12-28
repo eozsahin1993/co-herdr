@@ -4,7 +4,8 @@
 source "$(dirname "$0")/lib.sh"
 
 may_merge="$root/skills/coh-watch/may-merge.sh"
-topic="$root/skills/coh-watch/topic.sh"
+topic="$(dirname "$may_merge")/topic.sh"
+settings="$root/skills/coh-settings/settings.sh"
 # run_of <workflow> <status> <conclusion> <id>: a CI run.
 run_of() {
   jq -nc --arg w "$1" --arg s "$2" --arg c "$3" --argjson id "$4" \
@@ -13,7 +14,7 @@ run_of() {
 }
 # ready: a topic with nothing in the way. Its commit is in $head.
 ready() {
-  "$root/skills/coh-settings/settings.sh" set Merge me >/dev/null
+  "$settings" set Merge me >/dev/null
   worktree feat/x; commit "$path"; head=$(git rev-parse feat/x)
   pull open feat/x 7 "$head"; run_of checks completed success 1
 }
@@ -26,7 +27,7 @@ yes_when_nothing_is_in_the_way() {
   equals "$(sed 1d <<<"$out")" "yes  pull request #7, with --match-head-commit $head"
 }
 
-it_begins_with_the_settings_in_force() { ready; passes "$may_merge" feat/x "$head"; equals "$(head -1 <<<"$out")" "$("$root/skills/coh-settings/settings.sh" line)"; }
+it_begins_with_the_settings_in_force() { ready; passes "$may_merge" feat/x "$head"; equals "$(head -1 <<<"$out")" "$("$settings" line)"; }
 
 no_while_the_user_reviews_it_with_their_words() {
   ready; "$topic" feat/x review "I want to read it first" >/dev/null; refused 'the user reviews it, as they said: "I want to read it first"'
@@ -36,7 +37,7 @@ no_while_the_user_reviews_it_with_their_words() {
 # As a coordinator from before topic.sh sets it, or one that sets it by hand.
 no_for_a_review_without_words_and_how_to_take_it_off() {
   ready; git config branch.feat/x.coordReview you; refused "it's marked for the user's review, but not with the words"; has "topic.sh feat/x unreview"
-  "$root/skills/coh-settings/settings.sh" set Merge you >/dev/null; refused "the user reviews it: wait for their word"
+  "$settings" set Merge you >/dev/null; refused "the user reviews it: wait for their word"
 }
 
 no_while_on_hold() {
@@ -45,7 +46,7 @@ no_while_on_hold() {
 }
 
 where_the_user_merges_it_needs_their_word() {
-  ready; "$root/skills/coh-settings/settings.sh" set Merge you >/dev/null
+  ready; "$settings" set Merge you >/dev/null
   refused "the project's Merge setting is you, and nobody wrote down"
   "$topic" feat/x merge "yes, merge it" >/dev/null
   passes "$may_merge" feat/x "$head"; has 'if   they said to merge this one, not only that they like it: "yes, merge it"'; has "yes  pull request #7"
@@ -56,13 +57,13 @@ their_word_is_older_than_what_came_after_it() {
   "$topic" feat/x review "I'll read it" >/dev/null; "$topic" feat/x merge "merge it" >/dev/null
   commit "$path"; head=$(git rev-parse feat/x); rm "$FAKE/pulls"; pull open feat/x 7 "$head"
   for who in me you; do
-    "$root/skills/coh-settings/settings.sh" set Merge "$who" >/dev/null
+    "$settings" set Merge "$who" >/dev/null
     passes "$may_merge" feat/x "$head"; has "they said \"merge it\" at ${then:0:7}, and now it's at ${head:0:7}"
   done
 }
 
 it_prints_the_rules_as_one_can_be_an_exception() {
-  ready; "$root/skills/coh-settings/settings.sh" --shared add 'Ask me before payments are merged' >/dev/null
+  ready; "$settings" --shared add 'Ask me before payments are merged' >/dev/null
   passes "$may_merge" feat/x "$head"; has "- Ask me before payments are merged"; has "yes  pull request #7"
 }
 
@@ -88,7 +89,7 @@ leaves_to_the_coordinator_what_only_it_knows() {
 }
 
 a_shared_line_never_lets_the_coordinator_merge() {
-  ready; "$root/skills/coh-settings/settings.sh" remove Merge >/dev/null
+  ready; "$settings" remove Merge >/dev/null
   printf -- '- Merge: me\n' >"$HOME/.claude/co-herdr/settings.md"
   refused "the project's Merge setting is you"
 }

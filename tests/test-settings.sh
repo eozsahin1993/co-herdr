@@ -1167,7 +1167,7 @@ one_line_says_what_decides() {
 
 # An exception, indented below its setting.
 the_line_has_what_is_written_below_a_setting() {
-  mkdir -p "$HOME/.claude/co-herdr/projects"; printf -- '# app\n\n- Merge: me\n  but ask before payments\n' >"$HOME/.claude/co-herdr/projects/app.md"
+  "$settings" set Merge me >/dev/null; printf '  but ask before payments\n' >>"$("$settings" path)"
   passes "$settings" line; has "and 1 of the user's rules"; passes "$settings" line --rules; has "- Merge: me but ask before payments"
 }
 

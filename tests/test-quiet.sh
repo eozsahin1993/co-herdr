@@ -3,7 +3,7 @@
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-quiet="$root/skills/coh-watch/quiet.sh"
+quiet="$root/skills/coh-watch/quiet.sh" topic="$root/skills/coh-watch/topic.sh"
 # lead <status>: the one lead, on feat/x in workspace w1.
 lead() { worktree feat/x; workspace w1 "$path" feat-x; agent w1 feat-x "$1"; }
 # line <todo> <status> [<pull request>]: the one line it prints.
@@ -55,12 +55,12 @@ without_its_lead_the_workers_are_listed() {
 held_and_to_review_topics_say_so() {
   lead idle; git config branch.feat/x.coordHold true; git config branch.feat/x.coordReview you
   line read "idle on hold: the user talks with its lead the user reviews it, but nobody wrote down where they asked for that"
-  "$root/skills/coh-watch/topic.sh" feat/x hold "until Friday" >/dev/null; "$root/skills/coh-watch/topic.sh" feat/x review "I want to read it" >/dev/null
+  "$topic" feat/x hold "until Friday" >/dev/null; "$topic" feat/x review "I want to read it" >/dev/null
   passes "$quiet"; has 'on hold: until Friday the user reviews it, as they said: "I want to read it"'
 }
 
 the_users_word_to_merge_outlives_the_chat() {
-  lead idle; "$root/skills/coh-watch/topic.sh" feat/x merge "merge it once CI is green" >/dev/null
+  lead idle; "$topic" feat/x merge "merge it once CI is green" >/dev/null
   passes "$quiet"; has 'the user says it can be merged: "merge it once CI is green"'
 }
 
