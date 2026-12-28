@@ -97,8 +97,8 @@ session, leads and workers. Not in the Claude app.
 - `theme` goes by herdr's theme, such as `tokyo-night` or `nord`: a clear tint of its blue, which Claude's own accent
   gets too. Change herdr's theme, and open chats follow within seconds while a report pane is on the screen, within a
   minute while it's only open in a hidden tab, or else when the next session starts. A pane from before the update that
-  brought this doesn't do it: press Ctrl-C in it and run `coh layout`. With a theme that switches between light and dark by itself, it uses the dark one, as the panes do.
-  With herdr's theme `terminal`, it's a plain blue for a dark terminal.
+  brought this doesn't do it: press Ctrl-C in it and run `coh layout`. With a theme that switches between light and dark,
+  or the theme `terminal`, it goes by your terminal, as a pane last heard it from there.
 - `blue`, `teal`, `purple` and `amber` are fixed, for a dark terminal; `blue-light`, `teal-light`, `purple-light` and
   `amber-light` for a light one.
 - `off` leaves Claude Code as you have it.

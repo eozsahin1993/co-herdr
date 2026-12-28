@@ -32,6 +32,10 @@ has limits of its own, and a hidden one those without. CPU time and memory are o
 those of `main`, as they change from run to run. It runs the panes from outside, so it
 can't see what herdr itself spends on drawing them.
 
+Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's theme: write none anywhere else.
+`tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
+`dashboard/binary.sh`.
+
 ## Making a release
 
 A version is a tag like `v0.2.0` on a commit of `main`, higher than the last release. In a terminal, in the clone:
