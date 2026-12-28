@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install co-herdr, from nothing to the command coh:
 #
-#   curl -fsSL https://raw.githubusercontent.com/eozsahin1993/co-herdr/main/get.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/eozsahin1993/herdr-heel/main/get.sh | bash
 #
 # It looks at what is there, says what it's going to do, and asks once, in the terminal, before it
 # changes anything. Then, only where it's missing:
@@ -32,7 +32,7 @@ if [ -z "${BASH_VERSION:-}" ]; then echo "co-herdr: this needs bash. Pipe it int
 set -uo pipefail
 
 # What the project is called, its command, and where it is. The rest of this script goes by these.
-name=co-herdr cmd=coh github=https://github.com/eozsahin1993/co-herdr
+name=co-herdr cmd=coh github=https://github.com/eozsahin1993/herdr-heel
 repo_url=${COH_REPO:-$github}  # another one for the tests
 by_hand=$github/blob/main/docs/install.md
 
@@ -166,6 +166,12 @@ shell_file() {
 # puts_bin_on_path <file>: whether it does so already.
 puts_bin_on_path() { grep -E '^[^#]*(PATH.*\.local/bin|\.local/bin.*PATH|fish_add_path.*\.local/bin)' "$1" >/dev/null 2>&1; }
 
+# can_write <file>: or make it, if there is none.
+can_write() {
+  local at=$1
+  while [[ ! -e $at && ! -L $at ]]; do at=$(dirname "$at"); done
+  [[ -w $at ]]
+}
 # shellcheck disable=SC2016  # your shell reads $HOME, not this
 path_line() { if [[ $path_file == *.fish ]]; then printf 'fish_add_path "$HOME/.local/bin"'; else printf 'export PATH="$HOME/.local/bin:$PATH"'; fi; }
 
@@ -230,10 +236,11 @@ get_claude() { fetch https://claude.ai/install.sh "$temp/claude.sh" && bash "$te
 get_git() {
   local waited=0
   xcode-select --install || true  # it fails if its window is open already
-  until has_apples_git; do
+  until has_apples_git || [[ -x /Library/Developer/CommandLineTools/usr/bin/git ]]; do
     sleep 3; waited=$((waited + 3))
     [[ $waited -lt 3600 ]] || { echo "Apple's command line tools, which git comes with, aren't there after an hour"; return 1; }
   done
+  has_apples_git || { echo "Apple's tools are there, but this Mac looks for them in $(xcode-select -p). To correct that: sudo xcode-select --reset"; return 1; }
   got git
 }
 
@@ -264,10 +271,11 @@ add_to_path() {
 # lacks_plugin: whether herdr has co-herdr as a plugin from nowhere yet, and can have one. An old co-herdr has no
 # manifest, and an old herdr no plugins.
 lacks_plugin() {
-  local id plugins
-  if [[ -z $clone ]] || ! has herdr; then return 0; fi
+  local id plugins=""
+  if has herdr; then plugins=$(herdr plugin list --json 2>/dev/null) || return 1; fi
+  if [[ -z $clone ]]; then return 0; fi
   id=$(sed -n 's/^id = "\([^"]*\)"$/\1/p' "$clone/herdr-plugin.toml" 2>/dev/null | head -n 1)
-  [[ -n $id ]] && plugins=$(herdr plugin list --json 2>/dev/null) && ! grep -E "\"plugin_id\": *\"$id\"" <<<"$plugins" >/dev/null
+  [[ -n $id ]] && ! grep -E "\"plugin_id\": *\"$id\"" <<<"$plugins" >/dev/null
 }
 # offer_key: a key in herdr's config, which a plugin can't bring. Only in a terminal, and only after a yes.
 offer_key() {
@@ -293,7 +301,7 @@ look() {
       "To update it there: $github/blob/main/docs/commands.md#from-before-the-first-release"
   fi
 
-  if [[ -n ${CLAUDE_CONFIG_DIR:-} && ! $CLAUDE_CONFIG_DIR -ef $HOME/.claude ]]; then
+  if [[ -n ${CLAUDE_CONFIG_DIR:-} && ${CLAUDE_CONFIG_DIR%/} != "$HOME/.claude" && ! $CLAUDE_CONFIG_DIR -ef $HOME/.claude ]]; then
     stop "Your Claude Code keeps its files in $(short "$CLAUDE_CONFIG_DIR") (CLAUDE_CONFIG_DIR), and $name only works with ~/.claude. Nothing was changed."
   fi
 
@@ -341,7 +349,7 @@ look() {
   if $on_path; then return; fi
   if ! path_file=$(shell_file); then notes+=("For $cmd alone to work, put $(short "$bin") on the PATH of your shell, ${SHELL##*/}.")
   elif puts_bin_on_path "$path_file"; then return
-  elif [[ -w $path_file || ( ! -e $path_file && ! -L $path_file ) ]]; then
+  elif can_write "$path_file"; then
     plan "put $(short "$bin") on your PATH, with a line in $(short "$path_file")" path
   else notes+=("For $cmd alone to work, add this to your shell's settings, as $(short "$path_file") can't be written: $(path_line)"); fi
 }
@@ -359,7 +367,7 @@ no_git() {
 }
 
 show_plan() {
-  local i
+  local i note
   [[ ${#have[@]} -eq 0 ]] || say "You have:  $(list "${have[@]}")"
   say "This will:"
   for i in "${!texts[@]}"; do say "  $((i + 1)). ${texts[$i]}"; done
@@ -367,6 +375,7 @@ show_plan() {
     *" brew "*) say "No sudo, and nothing you have is upgraded, except by Homebrew: itself, and what these need." ;;
     *) say "No sudo, and nothing you have is upgraded." ;;
   esac
+  for note in ${notes[@]+"${notes[@]}"}; do say; say "$note"; done
   say
 }
 

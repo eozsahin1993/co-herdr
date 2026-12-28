@@ -81,7 +81,7 @@ a_size_in_the_callers_environment_is_not_passed_on() {
 
 a_wrong_size_in_the_settings_file_sets_none() {
   plain
-  "$root/skills/coh-settings/settings.sh" --project app set "Compact at" 50k >/dev/null
+  by_hand "Compact at" 50k
   resume
   has "isn't a number of tokens of 100000 or more: 50k"
   has "web-coord: back"
@@ -199,7 +199,7 @@ two_shells_are_not_guessed_between() {
   pane p1 w1 "$path"; pane p2 w1 "$path"
   chat c1 "$path" web
   leaves
-  has "more than one shell"
+  has "more than one shell"; has "type coh resume in the one you want it in"
   not_called "agent start"
 }
 
@@ -284,7 +284,7 @@ another_folder_ends_nothing() {
 from_its_own_pane_it_ends_nothing() {
   plain
   HERDR_PANE_ID=p1 leaves
-  has "this is its own pane: run coh resume from another one"
+  has "this runs inside its Claude, which has to end first: type /exit there, then coh resume in the same pane"
   untouched
   HERDR_PANE_ID=p2 resume
   ended
@@ -297,6 +297,58 @@ topics_are_not_looked_at() {
   pane p9 w2 "$path"
   resume
   not_called "--pane p9"
+}
+
+# typed_in <pane> [<argument>...]: coh resume as someone types it there: it's in front in that pane for as long as it runs.
+typed_in() {
+  local pane=$1; shift
+  HERDR_PANE_ID=$pane HERDR_WORKSPACE_ID=w1 python3 -I "$root/tests/terminal.py" -- bash -c '
+    jq -c --arg id "$1" --argjson pid "$$" "if .pane_id == \$id then . + {pid: \$pid, argv: [\"bash\", \"coh\"]} else . end" "$FAKE/panes" >"$FAKE/p" && mv "$FAKE/p" "$FAKE/panes"
+    exec "${@:2}"' _ "$pane" "$root/bin/coh" resume "$@"
+}
+# soon_called <text>: by what it left behind, which goes on when it has ended.
+soon_called() { local n; for ((n = 0; n < 60; n++)); do if grep -F -- "$1" "$FAKE/calls" >/dev/null; then return; fi; /bin/sleep 0.25; done; fail "never called: $1" "calls: $(cat "$FAKE/calls")"; }
+
+# As after /exit in its chat.
+typed_in_its_own_pane_it_comes_back_there() {
+  prepare
+  worktree web-coord; workspace w1 "$path" web-coord; chat c1 "$path" web
+  pane p1 w1 "$path"; pane p2 w1 "$path"
+  exits 1 typed_in p1; has "the shell in its pane is in another folder: go to $path there"; cd "$path" || exit 1
+  # In that one, even though there is another shell.
+  passes typed_in p1
+  has "web-coord: comes back in this pane in a moment, with its conversation"
+  soon_called "agent start web-coord --kind claude --pane p1"; called "--resume c1"
+  soon_called "agent prompt web-coord You have just been restarted"
+}
+
+the_others_come_back_as_before() {
+  prepare
+  worktree web-general; workspace w2 "$path" web-general; chat c2 "$path" web-general; pane p2 w2 "$path"
+  worktree web-coord; workspace w1 "$path" web-coord; chat c1 "$path" web; pane p1 w1 "$path"; cd "$path" || exit 1
+  passes typed_in p1
+  has "web-general: back, with its conversation"; has "web-coord: comes back in this pane"
+  soon_called "agent start web-coord --kind claude --pane p1"
+}
+
+what_fails_there_is_said_before_or_in_herdr() {
+  prepare
+  worktree web-coord; workspace w1 "$path" web-coord; pane p1 w1 "$path"; cd "$path" || exit 1
+  exits 1 typed_in p1
+  has "coh resume web-coord --fresh"; not_called "agent start"
+  echo "no such thing" >"$FAKE/start-errors"
+  passes typed_in p1 web --fresh
+  has "web-coord: comes back in this pane in a moment"; lacks "conversation"
+  soon_called "notification show web-coord isn't back yet"
+}
+
+# Beside a coordinator there may be a terminal of the user's own.
+a_terminal_beside_it_is_not_its_pane() {
+  prepare
+  worktree web-coord; workspace w1 "$path" web-coord; chat c1 "$path" web
+  pane p1 w1 "$path"; pane p2 w1 "$path" "" terminal
+  passes typed_in p2
+  has "web-coord: back, with its conversation"; called "agent start web-coord --kind claude --pane p1"
 }
 
 # --- After a restart of herdr, as its plugin runs it ---
@@ -370,6 +422,7 @@ no_dashboard_pane_is_taken_for_claudes() {
   called "agent start web-coord --kind claude --pane p1 "
 }
 
+if [[ $# -gt 0 ]]; then for name in "$@"; do check "$name"; done; finish; fi
 check a_plain_one_is_ended_and_continued
 check a_size_in_the_callers_environment_is_not_passed_on
 check a_wrong_size_in_the_settings_file_sets_none
@@ -390,6 +443,10 @@ check a_missing_role_ends_nothing
 check another_folder_ends_nothing
 check from_its_own_pane_it_ends_nothing
 check topics_are_not_looked_at
+check typed_in_its_own_pane_it_comes_back_there
+check the_others_come_back_as_before
+check what_fails_there_is_said_before_or_in_herdr
+check a_terminal_beside_it_is_not_its_pane
 check after_a_restart_each_comes_back_by_itself
 check with_resume_off_the_project_is_left_alone
 check text_that_isnt_sent_yet_is_not_lost

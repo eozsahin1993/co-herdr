@@ -11,13 +11,16 @@ pub struct Settings {
     read: Option<Vec<(String, Stamp)>>,
 }
 
+/// The settings.sh of the clone this program is in, at dashboard/bin/.
+pub fn script() -> String {
+    let program = env::current_exe().and_then(|path| path.canonicalize()).unwrap_or_default();
+    let clone = program.ancestors().nth(3).map(PathBuf::from).unwrap_or_default();
+    clone.join("skills/coh-settings/settings.sh").to_string_lossy().into_owned()
+}
+
 impl Settings {
-    /// With the settings.sh of the clone this program is in, at dashboard/bin/.
     pub fn new(project: &str) -> Self {
-        let program = env::current_exe().and_then(|path| path.canonicalize()).unwrap_or_default();
-        let clone = program.ancestors().nth(3).map(PathBuf::from).unwrap_or_default();
-        let script = clone.join("skills/coh-settings/settings.sh").to_string_lossy().into_owned();
-        Settings { project: project.to_owned(), script, read: None }
+        Settings { project: project.to_owned(), script: script(), read: None }
     }
 
     pub fn run(&self, args: &[&str]) -> Option<String> {

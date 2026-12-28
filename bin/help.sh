@@ -21,7 +21,7 @@ coh: start and watch co-herdr's Claude sessions
   coh layout          open these two in panes beside the coordinator
 
 # co-herdr itself
-  coh settings        what is set for the project in this folder
+  coh settings        see and change what is set, for one project or for all
   coh key             a key in herdr for coh open
   coh sidebar         give herdr itself a calmer look
   coh bar             print the plan limits once: herdr's own bar runs this
@@ -39,11 +39,11 @@ help_settings() { cat <<'TEXT'
 
 # Settings of this project alone, each with a value
   --review            how much is reviewed: skim (default), thorough or none
-  --merge             who merges: you (default), or me for the coordinator
+  --merge             who merges: you (default), or coordinator
   --prs               pull requests: single (default), or stacked small ones
   --permissions       auto (default), manual to approve each step, acceptEdits
-  --workers           how many leads and workers may be busy at once, or none
-                      for no limit (default)
+  --busy-at-once      how many leads and workers may work at the same time, or
+                      none for no limit (default)
   --coordinator-model the coordinator's model and, after it, the effort: such
                       as sonnet or 'opus xhigh', or 'default xhigh' for an
                       effort alone. By default, Claude Code's own default
@@ -56,7 +56,7 @@ help_settings() { cat <<'TEXT'
                       blue, teal, purple, amber, or one of these with -light
 
 Without a flag, what you set before counts, or else the default.
-To see or change them later, type /coh settings in Claude.
+To see or change them later: coh settings
 TEXT
 }
 
@@ -69,8 +69,8 @@ dir is optional: the project's folder, if you're not in it.
 
 It works in any terminal: it starts herdr if need be, and opens it at the
 coordinator. The first time, Claude Code and GitHub may ask you to log in, and
-Claude Code whether you trust the folder. Typed again, it brings back what it
-started.
+Claude Code whether you trust the folder. Then you see the settings: Enter
+starts with them. Typed again, it brings back what it started.
 
 # Flags
   --no-general        only the coordinator
@@ -107,7 +107,8 @@ help_resume() { cat <<'TEXT'
 coh resume [name] [flags]
 
 Brings coordinators and general sessions back after a restart of herdr, each
-with its conversation: all that need it.
+with its conversation: all that need it. Typed where one ran, as after /exit,
+it comes back in that same pane.
 name is optional: only the one of that name, or those of that project.
 With co-herdr's plugin in herdr, this goes by itself.
 
@@ -159,13 +160,17 @@ TEXT
 }
 
 help_settings_shown() { cat <<'TEXT'
-coh settings
+coh settings [flags]
 
 Shows what is set for the project in this folder, and whether that is from this
 project, for all your projects or the default. Your own rules are below it.
-Outside a project, it shows what is set for all of them.
-It changes nothing: for that, type /coh settings in Claude.
-It has no flags.
+Choose a row and flip its value: it's saved at once. Tab goes between this
+project and all projects, u takes the last change back, and q is done.
+Outside a project, it's about all of them.
+
+# Flags
+  --once              print them once, and leave the terminal free. Into a file
+                      or another command, that goes by itself
 TEXT
 }
 
@@ -261,7 +266,7 @@ show_help() {
     "") text=help_list ;;
     init | name | open | resume | report | usage | layout | sidebar | key | bar | update | uninstall | help) text=help_$1 ;;
     "<name>") text=help_name ;;
-    settings) text=help_settings_shown ;;
+    settings | config) text=help_settings_shown ;;
     --version | version) text=help_version ;;
     *) for_claude "$1"; wrong "" "there is no command $1" ;;
   esac

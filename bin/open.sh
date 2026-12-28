@@ -22,18 +22,8 @@ go_to_running() {
   return 1
 }
 
-# ask_to_start: before the first start in a project: whoever presses a key may have meant another one.
-ask_to_start() {
-  local answer yes=y choice="[Y/n]" what="It gets a branch and a folder of its own, and changes nothing in yours."
-  if $no_repo; then yes=n choice="[y/N]" what="This folder has no repository, so it would work in the folder itself."; fi
-  printf 'There is no coordinator for %s yet. %s\n\nStart one? %s ' "$(basename "$dir")" "$what" "$choice"
-  read -r answer || answer=n
-  echo
-  case ${answer:-$yes} in [yY] | [yY][eE][sS]) ;; *) echo "Nothing was started."; return 1 ;; esac
-}
-
 open_coordinator() {
-  local dir common="" no_repo=false status=0 said="" in_window=false
+  local dir project ws who common="" no_repo=false status=0 said="" in_window=false
   [[ $# -le 1 ]] || wrong open "open takes one folder, not also $2"
   [[ ${1:-} != -* ]] || wrong open "there is no flag $1"
   dir=${1:-$PWD}
@@ -59,11 +49,16 @@ open_coordinator() {
   case $status in
     0)
       if go_to_running "$dir" "$common"; then return; fi
+      IFS='|' read -r ws _ who < <(open_coordinators "$dir" "$common")
+      # Typed in its own workspace, maybe in the very pane that it now comes back in.
+      if [[ $ws == "${HERDR_WORKSPACE_ID:-}" ]]; then echo "$said" | head -n 1; return; fi
       # herdr can take a moment to see what runs there. It knows the name at once.
-      herdr agent focus "$(open_coordinators "$dir" "$common" | head -n 1 | cut -d'|' -f3)" >/dev/null || die "the coordinator is back, but herdr didn't go to it" ;;
+      herdr agent focus "$who" >/dev/null || die "the coordinator is back, but herdr didn't go to it" ;;
     2)
       check_project
-      ask_to_start || return 0
+      project=$(project_of "$dir")
+      # In a new project, the table of the settings comes first, and is the question.
+      if $no_repo || ! has_first_look; then ask_to_start || return 0; fi
       "$self" init "$dir" ;;
     *) die "${said#coh: }" ;;
   esac

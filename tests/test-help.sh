@@ -92,6 +92,24 @@ every_flag_is_in_the_help() {
   passes "$coh" help update; has "  --release "; has "  --main "
 }
 
+# What people may type out of habit, and what a flag was called before: they work, and are named nowhere.
+other_names_work_but_the_help_doesnt_name_them() {
+  local shown
+  passes "$coh" help settings; shown=$out
+  has "  --once "
+  passes "$coh" help config; equals "$out" "$shown"
+  passes "$coh" config --help; equals "$out" "$shown"
+  passes "$coh" settings --once; shown=$out
+  has "Settings of app"
+  passes "$coh" config; equals "$out" "$shown"
+  passes "$coh" config --once; equals "$out" "$shown"
+  mistake 1 "--busy-at-once is how many" "coh help name" web --workers two
+  mistake 1 "--busy-at-once is how many" "coh help name" web --busy-at-once two
+  mistake 1 "--merge is you or coordinator" "coh help name" web --merge them
+  out="$("$coh" help; "$coh" help init; "$coh" help name; cat "$root/README.md" "$root/docs/"*.md)"
+  lacks "coh config"; lacks "--workers"; lacks "--merge me"
+}
+
 the_docs_show_the_same_list() {
   out=$(cat "$root/docs/commands.md")
   has $'```\n'"$("$coh" help)"$'\n```'
@@ -131,7 +149,9 @@ a_mistake_gets_one_line() {
   mistake 2 "doesn't know --nonsense" "coh help sidebar" sidebar --nonsense
   mistake 2 "doesn't know more" "coh help sidebar" sidebar --write more
   mistake 2 "doesn't know more" "coh help bar" bar more
-  mistake 2 "type /coh settings in Claude" "coh help settings" settings Review thorough
+  mistake 2 "settings takes no Review" "coh help settings" settings Review thorough
+  mistake 2 "settings takes no Review" "coh help settings" config Review thorough
+  exits 1 "$coh" settings --start; equals "$out" "coh: there is no terminal here to show the settings in"
   mistake 2 "doesn't know --nonsense" "coh help update" update --nonsense
   mistake 2 "not also more" "coh help update" update --main more
   mistake 2 "doesn't know more" "coh help --version" --version more
@@ -170,6 +190,7 @@ check optional_parts_are_said_in_words
 check help_works_for_each_command
 check asking_for_help_starts_nothing
 check every_flag_is_in_the_help
+check other_names_work_but_the_help_doesnt_name_them
 check the_docs_show_the_same_list
 check a_mistake_gets_one_line
 check an_unknown_word_that_cant_be_a_name_is_no_command

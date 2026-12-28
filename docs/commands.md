@@ -20,7 +20,7 @@ Watch
   coh layout          open these two in panes beside the coordinator
 
 co-herdr itself
-  coh settings        what is set for the project in this folder
+  coh settings        see and change what is set, for one project or for all
   coh key             a key in herdr for coh open
   coh sidebar         give herdr itself a calmer look
   coh bar             print the plan limits once: herdr's own bar runs this
@@ -48,7 +48,7 @@ The two side by side:
 | **Bring them back** after a restart of herdr | `/coh`: this project's coordinator | `coh resume`: all of them |
 | **Report and usage** | `/coh report`, `/coh usage`: as a list, and [the pane](dashboard.md) opens again if it was closed | `coh report`, `coh usage`: live in this terminal, until Ctrl-C. `--once` prints it once |
 | Open the closed panes beside a coordinator | `/coh report`, `/coh usage`: that one | `coh layout`: all of them |
-| **Settings** | `/coh settings` shows them. Say what you want changed | `coh settings` only shows them. The flags of `coh init` and `coh <name>` set them |
+| **Settings** | `/coh settings`: as a list, and [the table](settings.md#the-table) opens in a pane. Or say what you want changed | `coh settings`: the table, to change them. `--once` prints them. The flags of `coh init` and `coh <name>` set them too |
 | **Start a lead** for a topic | `/coh kickoff <topic>`, in the coordinator | |
 | **Clean up** topics | [`/coh cleanup`](#cleaning-up), in a lead or in the coordinator | |
 | Have the coordinator do something itself | [`/coh yourself <task>`](#when-the-coordinator-should-do-it-itself) | |
@@ -63,7 +63,7 @@ coh init                                # the project you're in
 coh init ~/code/website                 # one in another folder: website and website-general on your phone
 coh init ~/code/website --no-general    # just the coordinator
 coh web ~/code/website                  # a name you pick: web on your phone, web-coord in herdr
-coh api ~/code/api --review thorough --merge me
+coh api ~/code/api --review thorough --merge coordinator
 coh --no-repo desk ~/Desk               # one without a repository: research, ideas, odd jobs
 ```
 
@@ -76,13 +76,14 @@ under the project. In a folder without a repository, both run in the folder itse
 
 In a terminal outside herdr, `init` starts herdr if it isn't running, and opens it with the coordinator in front. What only you
 can answer comes first: a login to Claude or GitHub if there is none, and whether Claude Code may work in this folder. Those are
-their own questions, and without a yes to the last, nothing is started.
+their own questions, and without a yes to the last, nothing is started. The first time in a project you also see its
+[settings](settings.md#the-table), unless you gave some in the command: Enter takes them as they are.
 
 Type it again whenever you like: it brings back what it started, also if you stopped it halfway the first time. A coordinator
 with a name you picked is another one, which `coh resume` brings back.
 
 The coordinator starts to work by itself: it starts the hourly cleanup, picks up leads that are already there, and says hello. It
-doesn't ask for [settings](settings.md): what you haven't set has a default.
+doesn't ask for settings: what you haven't set has a default.
 
 `/coh` in Claude, in a session in herdr, runs `coh init` the first time. After that it brings the project's coordinator
 back, also when its workspace was closed, or says where it already runs. Claude never runs `/coh` on its own.
@@ -148,7 +149,7 @@ coordinator and general session comes back complete, and one that you're using a
 after two minutes, herdr tells you. Each coordinator does its start routine then, which costs a turn. To turn it off, for one
 project or for all, tell the coordinator, or see [`Resume`](settings.md).
 
-By hand, in a terminal in any herdr pane:
+By hand, in a terminal in any herdr pane. After `/exit` in a coordinator, its own pane will do: it comes back there.
 
 ```bash
 coh resume                    # every coordinator and general session that needs it
@@ -165,6 +166,7 @@ coordinator with its dashboard too. `coh resume` says what it did with each:
   later.
 - **No Claude in the pane**, for example with herdr's `resume_agents_on_restore` off: the latest conversation of that
   name in that folder is continued.
+- **Several panes it could be in**: type it in the one you want it in.
 - **No conversation found**: nothing is started without `--fresh`.
 
 Claude Code may ask how to continue a long, old conversation. Answer it in the pane.

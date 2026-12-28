@@ -5,6 +5,8 @@
 #   coh resume                   every one open in herdr that needs it
 #   coh resume <name> [--fresh]  one, or both of a project
 #   ... --workspace <id>         only in that herdr workspace: for /coh, as repos can share a name
+#   ... --pane <id>              in that pane, once it's at its prompt: what this leaves behind when it's typed
+#                                in the very pane that one belongs in
 #   coh resume --after-restart   what herdr's plugin runs when herdr starts: see after_restart
 #
 # herdr brings the workspaces back, and Claude with a plain `claude --resume <id>`, or
@@ -25,6 +27,8 @@ at_prompt() {
     and .foreground_processes[0].pid == $shell
     and (.foreground_processes[0].name | IN("sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "elvish", "xonsh"))' <<<"$1" >/dev/null
 }
+# is_this <info>: whether what is in front there is this command itself, typed in that pane.
+is_this() { [[ $(jq -r .foreground_process_group_id <<<"$1") == "$(ps -o pgid= -p $$ | tr -d ' ')" ]]; }
 status_of() { herdr pane list | jq -r --arg pane "$1" '.result.panes[] | select(.pane_id == $pane) | .agent_status // "unknown"'; }
 
 # end_agent <pane> <pid>: asks it to end, as closing the terminal does, and waits for the shell.
@@ -56,7 +60,7 @@ name_its_tab() { if [[ $who == *-general ]]; then name_tab "$1" general; else na
 # bring_back <checkout path of its worktree, or nothing>. Fails with 1 if it still needs something of the user's, with 3
 # if herdr hasn't started its pane yet, and with 4 if it's in use right now.
 bring_back() {
-  local place=$1 panes pane="" id="" now running="" pid="" file="" name status dir other options=() base=""
+  local place=$1 panes pane=$into id="" now running="" pid="" file="" name status dir other options=() base="" typed_there=false
   panes=$(herdr pane list --workspace "$ws" | jq -c .result.panes)
 
   # Complete already?
@@ -67,7 +71,7 @@ bring_back() {
   done < <(jq -r --arg kind "$agent_kind" '.[] | select(.agent == $kind) | .pane_id' <<<"$panes")
 
   # Its pane: the one with its name, or with a conversation of ours.
-  pane=$(herdr agent list | jq -r --arg who "$who" --arg ws "$ws" '[.result.agents[] | select(.name == $who)][0] // empty | if .workspace_id == $ws then .pane_id else "elsewhere" end')
+  [[ -n $pane ]] || pane=$(herdr agent list | jq -r --arg who "$who" --arg ws "$ws" '[.result.agents[] | select(.name == $who)][0] // empty | if .workspace_id == $ws then .pane_id else "elsewhere" end')
   if [[ $pane == elsewhere ]]; then say "another workspace has an agent of that name: left alone"; return 1; fi
   if [[ -z $pane ]]; then
     while read -r other id; do
@@ -75,15 +79,18 @@ bring_back() {
       if [[ -n $file ]] && agent_is_ours "$file" "$who"; then pane=$other; break; fi
     done < <(jq -r --arg kind "$agent_kind" '.[] | select(.agent_session.agent == $kind) | "\(.pane_id) \(.agent_session.value)"' <<<"$panes")
   fi
-  # Or, with Claude gone, the only shell that isn't one of the dashboard's.
+  # Or, with Claude gone, the one that this is typed in, or else the only shell. Never one of the dashboard's.
+  if [[ -z $pane && -n ${HERDR_PANE_ID:-} ]] && now=$(info "$HERDR_PANE_ID") && is_this "$now" && [[ -z $(agent_process "$now") ]]; then
+    pane=$(jq -r --arg ours "$beside_it" --arg here "$HERDR_PANE_ID" '.[] | select(.pane_id == $here and ((.label // "") | IN($ours | splits(" ")) | not)) | .pane_id' <<<"$panes")
+  fi
   if [[ -z $pane ]]; then
     for other in $(jq -r --arg ours "$beside_it" '.[] | select((.label // "") | IN($ours | splits(" ")) | not) | .pane_id' <<<"$panes"); do
       if ! now=$(info "$other") || ! at_prompt "$now"; then continue; fi
-      if [[ -n $pane ]]; then say "more than one shell could be its pane: close the others in its workspace, or name them, and run coh resume again in a terminal"; return 1; fi
+      if [[ -n $pane ]]; then say "more than one shell in its workspace could be its pane: type coh resume in the one you want it in"; return 1; fi
       pane=$other
     done
   fi
-  if [[ -z $pane ]]; then say "its workspace has no pane for it: open one there, and run coh resume in a terminal in another"; return 1; fi
+  if [[ -z $pane ]]; then say "nothing in its workspace is free for it: open a new pane there, and type coh resume in that one"; return 1; fi
 
   # What runs there. A shell may be about to start the Claude that herdr types in, so look twice.
   for other in first second; do
@@ -97,8 +104,9 @@ bring_back() {
     pid=$(jq -r .pid <<<"$running")
   fi
   # Run from inside that Claude, ending it would end this too.
-  if [[ $pane == "${HERDR_PANE_ID:-}" ]]; then say "this is its own pane: run coh resume from another one"; return 1; fi
-  if [[ -z $pid ]] && ! at_prompt "$now"; then say "something else runs in its pane: left alone"; return 1; fi
+  if [[ -n $pid && $pane == "${HERDR_PANE_ID:-}" ]]; then say "this runs inside its $agent_name, which has to end first: type /exit there, then coh resume in the same pane"; return 1; fi
+  if [[ $pane == "${HERDR_PANE_ID:-}" ]] && is_this "$now"; then typed_there=true
+  elif [[ -z $pid ]] && ! at_prompt "$now"; then say "something else runs in its pane: left alone"; return 1; fi
 
   # Its conversation.
   id=""
@@ -123,7 +131,9 @@ bring_back() {
   if [[ -n $file ]] && agent_open_elsewhere "$id" "$pane" "$pid"; then say "its conversation is open in another session too: close that one first"; return 1; fi
   # Claude continues a conversation only in its folder, and starts in that of the shell, where the one before started too.
   if [[ -n $file && $(agent_folder_of "$file") != "$dir" ]]; then say "its conversation belongs to another folder than $dir: left alone"; return 1; fi
-  if [[ $(cd "$(jq -r '.cwd // "/nowhere"' <<<"${running:-$(jq -c '.foreground_processes[0]' <<<"$now")}")" 2>/dev/null && pwd -P) != "$dir" ]]; then
+  other=$PWD
+  $typed_there || other=$(jq -r '.cwd // "/nowhere"' <<<"${running:-$(jq -c '.foreground_processes[0]' <<<"$now")}")
+  if [[ $(cd "$other" 2>/dev/null && pwd -P) != "$dir" ]]; then
     say "the shell in its pane is in another folder: go to $dir there, and run coh resume again in a terminal"; return 1
   fi
   name=${who%-coord}
@@ -139,6 +149,13 @@ bring_back() {
     agent_coordinator_args "$name" "$dir" "$mode" "$(compact_of "$project")" "$(color_of "$project")" "$model" "$effort"
   fi
   if [[ -n $file ]]; then agent_args+=("${agent_resume_args[@]}" "$id"); fi
+
+  # Its pane is only free once this has ended, so another one goes on then.
+  if $typed_there; then
+    say "comes back in this pane in a moment${file:+, with its conversation}"
+    later=("$who" --workspace "$ws" --pane "$pane"); if [[ -z $file ]]; then later+=(--fresh); fi
+    return 0
+  fi
 
   if [[ -n $pid ]]; then
     status=$(status_of "$pane")
@@ -224,6 +241,8 @@ after_restart() {
   wait
   [[ $(cat "$turn" 2>/dev/null) != "$$" ]] || rm -f "$turn"
 }
+# isnt_back <what it said>: tells the user in herdr, where nobody sees what this prints.
+isnt_back() { herdr notification show "$who isn't back yet" --body "${1##*"$who: "}" >/dev/null 2>&1 || true; }
 # come_back <checkout path, or nothing>
 come_back() {
   local began=$SECONDS in_use="" status said fresh=false
@@ -239,19 +258,33 @@ come_back() {
       3 | 4) if [[ $((SECONDS - began)) -lt 60 ]]; then sleep 1; else sleep 5; fi ;;
       *)
         echo "$said"
-        herdr notification show "$who isn't back yet" --body "${said##*"$who: "}" >/dev/null 2>&1 || true
+        isnt_back "$said"
         return 1 ;;
     esac
   done
 }
 
+# into_pane <checkout path, or nothing>: brings it back in the pane $into, once whoever typed that has their prompt back.
+into_pane() {
+  local now said status=0 tries
+  for ((tries = 0; tries < 120; tries++)); do
+    if now=$(info "$into") && at_prompt "$now"; then break; fi
+    sleep 0.25
+  done
+  said=$(bring_back_alone "$1" 2>&1) || status=$?
+  echo "$said"
+  [[ $status -eq 0 ]] || isnt_back "$said"
+  return "$status"
+}
+
 resume() {
-  local wanted="" only="" fresh=false ws path who project left=0 seen=false sessions restarted=false
+  local wanted="" only="" fresh=false ws path who project left=0 seen=false sessions restarted=false into="" later=()
   while [[ $# -gt 0 ]]; do
     case $1 in
       --fresh) fresh=true ;;
       --after-restart) restarted=true ;;
       --workspace) only=${2:-}; [[ -n $only ]] || wrong resume "--workspace needs a value"; shift ;;
+      --pane) into=${2:-}; [[ -n $into ]] || wrong resume "--pane needs a value"; shift ;;
       -*) wrong resume "resume doesn't know $1" ;;
       *) [[ -z $wanted ]] || wrong resume "resume takes one name, not also $1"; wanted=$1 ;;
     esac
@@ -259,6 +292,7 @@ resume() {
   done
   if $fresh && [[ -z $wanted ]]; then wrong resume "--fresh needs a name, as in coh resume <name> --fresh" 1; fi
   if $restarted && [[ -n $wanted$only ]]; then wrong resume "--after-restart is for all of them, so it takes no name" 1; fi
+  [[ -z $into || -n $only ]] || wrong resume "--pane is only for what coh resume leaves behind" 1
   [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
   if $restarted; then after_restart; return; fi
   sessions=$(sessions_open) || die "herdr didn't list its workspaces"
@@ -271,8 +305,10 @@ resume() {
     fi
     seen=true
     in_order "$ws"
+    if [[ -n $into ]]; then into_pane "$path" || left=1; continue; fi
     bring_back_alone "$path" || left=1
   done 3<<<"$sessions"
   $seen || die "no coordinator or general session${wanted:+ named $wanted} is open in herdr"
+  if [[ ${#later[@]} -gt 0 ]]; then apart env -u HERDR_PANE_ID "$self" resume "${later[@]}"; fi
   return "$left"
 }

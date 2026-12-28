@@ -32,5 +32,5 @@ id = "open"
 title = "Coordinator"
 placement = "popup"
 width = "70%"
-height = "60%"
+height = "80%"
 command = ["sh", "-c", "exec \"$HOME/.local/bin/coh\" open"]

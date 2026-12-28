@@ -10,11 +10,14 @@ only_tools $system_tools git jq curl
 
 coh="$root/bin/coh"
 prepare() {
-  mkdir -p "$HOME/.claude/co-herdr" "$T/bin"; echo role >"$HOME/.claude/co-herdr/coordinator.md"
+  mkdir -p "$HOME/.claude/co-herdr/projects" "$T/bin"; echo role >"$HOME/.claude/co-herdr/coordinator.md"
   printf '#!/bin/sh\n:\n' >"$T/bin/sleep"; chmod +x "$T/bin/sleep"; export PATH="$T/bin:$PATH"  # no waiting
   jq -n --arg dir "$repo" '{hasCompletedOnboarding: true, projects: {($dir): {hasTrustDialogAccepted: true}}}' >"$HOME/.claude.json"
   git -C "$repo" remote set-url origin https://github.com/example/app.git
+  ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
 }
+# has_settings: of its own, so the table of the settings doesn't come first.
+has_settings() { echo "- Review: skim" >"$HOME/.claude/co-herdr/projects/app.md"; }
 # running <workspace> <folder>: a complete coordinator there. The test itself is the process.
 running() {
   jq -nc --arg ws "$1" --arg cwd "$2" --argjson pid "$$" '{pane_id: ("p-" + $ws), workspace_id: $ws, cwd: $cwd, runs: "", agent: "claude",
@@ -49,8 +52,24 @@ another_projects_doesnt_count() {
   not_called "agent focus"; called "plugin pane open"
 }
 
-the_window_asks_before_a_first_start() {
+the_first_time_the_settings_are_the_question() {
   prepare
+  passes window "how it will work here" q; lacks "Press Enter to close"; lacks "Start one?"; nothing_started
+  passes window "how it will work here" '\r'; lacks "Start one?"
+  called "agent start app-coord "; called "agent start app-general "
+}
+
+# Not even where the table can't be shown.
+nothing_starts_without_a_yes() {
+  prepare
+  cp -R "$root/dashboard" "$T/dashboard"; rm -rf "$T/dashboard/bin" "$T/dashboard/target"
+  rm "$HOME/.claude/co-herdr/dashboard"; ln -s "$T/dashboard" "$HOME/.claude/co-herdr/dashboard"
+  export COH_PANES_URL="file://$T/none"
+  passes window "Start one? [Y/n]" 'n\r'; has "can't be shown now"; has "Nothing was started."; nothing_started
+}
+
+with_settings_the_window_asks_itself() {
+  prepare; has_settings
   passes window "There is no coordinator for app yet" "" "Start one? [Y/n]" 'n\r'; has "Nothing was started."; nothing_started
   passes window "Start one? [Y/n]" '\r'
   called "agent start app-coord "; called "agent start app-general "
@@ -90,7 +109,9 @@ without_a_terminal_it_starts_nothing() {
 check the_key_goes_to_a_running_one
 check the_key_opens_the_window_if_none_runs
 check another_projects_doesnt_count
-check the_window_asks_before_a_first_start
+check the_first_time_the_settings_are_the_question
+check nothing_starts_without_a_yes
+check with_settings_the_window_asks_itself
 check without_a_repository_only_a_yes_starts_one
 check one_that_was_closed_comes_back_without_a_question
 check what_goes_wrong_stays_until_its_read
