@@ -1,6 +1,6 @@
 //! Clicks in a pane: which one is meant by what the terminal sends, and where it goes.
 
-use crate::herdr;
+use crate::{herdr, live};
 use serde_json::json;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -14,12 +14,15 @@ pub const OFF: &str = "\x1b[?1006l\x1b[?1000l";
 /// A second click on the same within this time is a double click, which goes there once.
 const DOUBLE: Duration = Duration::from_millis(500);
 
+/// The left button with Ctrl. herdr keeps those on a link and opens it, and passes on the others.
+const CTRL: i64 = 16;
+
 /// Where a click goes.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     /// The agent in that pane.
     Agent(String),
-    /// That page, in the browser. Only page() makes one.
+    /// That page, on the computer that the user sits at. Only page() makes one.
     Page(String),
 }
 
@@ -39,7 +42,17 @@ impl Target {
                     start("herdr", &["agent", "focus", &pane]);
                 }
             }
-            Target::Page(url) => start(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }, &[&url]),
+            // herdr can't have a browser opened on another computer, but the clipboard it writes to is that of
+            // whoever clicked. It doesn't say who that was: with both kinds attached, it's both.
+            Target::Page(url) => {
+                let seats = herdr::seats();
+                if seats.away {
+                    live::copied(&url);
+                }
+                if seats.here {
+                    start(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }, &[&url]);
+                }
+            }
         });
     }
 }
@@ -75,7 +88,7 @@ impl Mouse {
             at = if self.rest[end] == 0x1b { end } else { end + 1 };
             let Some((button, col, row)) = event else { continue };
             let down = self.down.take();
-            if button != 0 {
+            if button != 0 && button != CTRL {
                 continue;
             }
             let Some(target) = hit(col, row) else { continue };
@@ -130,6 +143,7 @@ mod tests {
         assert_eq!(clicks("\x1b[<0;7;4M\x1b[<0;7;4m"), agent("p3"));
         assert_eq!(clicks("\x1b[<0;7;4M\x1b[<0;8;4m"), agent("p3"), "a finger that slips");
         assert_eq!(clicks("keys\x1b[A\x1b\x1b[<0;7;4Mx\x1b[<0;7;4m"), agent("p3"), "keys between");
+        assert_eq!(clicks("\x1b[<16;7;4M\x1b[<16;7;4m"), agent("p3"), "with Ctrl");
         assert_eq!(clicks("\x1b[<0;7;9M\x1b[<0;7;9m"), []);
     }
 

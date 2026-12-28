@@ -55,6 +55,8 @@ struct Style {
     back: Option<Rgb>,
     /// Only where it can be clicked: not in what is printed.
     underlined: bool,
+    /// Whether herdr is told of the page it links to, too.
+    linked: bool,
 }
 
 impl Piece {
@@ -77,7 +79,14 @@ impl Piece {
     /// The same, and it looks like it.
     pub fn link(mut self, target: Option<Target>) -> Self {
         self.style.underlined = target.is_some();
+        self.style.linked = matches!(target, Some(Target::Page(_)));
         self.to(target)
+    }
+
+    /// It's on a line that moves: herdr draws all of its screen again for each change of a line with a link.
+    pub fn moving(mut self) -> Self {
+        self.style.linked = false;
+        self
     }
 }
 
@@ -138,25 +147,29 @@ pub fn hit(line: &[Piece], col: i64) -> Option<&Target> {
     piece.and_then(|piece| piece.target.as_ref()).or(line.first()?.target.as_ref())
 }
 
-/// One line cut to the pane's width. Neighbours in one style are one run.
-fn runs(line: &[Piece], cols: i64) -> Vec<(String, Style)> {
-    let (mut runs, mut room) = (Vec::<(String, Style)>::new(), cols);
+/// One line cut to the pane's width, with the page of what links to one. Neighbours in one style are one run.
+fn runs(line: &[Piece], cols: i64) -> Vec<(String, Style, Option<&str>)> {
+    let (mut runs, mut room) = (Vec::<(String, Style, Option<&str>)>::new(), cols);
     for piece in line {
         let (text, used) = fit(&piece.text, room);
         if text.is_empty() {
             continue;
         }
         room -= used;
+        let page = match &piece.target {
+            Some(Target::Page(url)) if piece.style.linked => Some(url.as_str()),
+            _ => None,
+        };
         match runs.last_mut() {
-            Some((before, style)) if *style == piece.style => before.push_str(text),
-            _ => runs.push((text.to_owned(), piece.style)),
+            Some((before, style, link)) if *style == piece.style && *link == page => before.push_str(text),
+            _ => runs.push((text.to_owned(), piece.style, page)),
         }
     }
     runs
 }
 
 pub fn paint_plain(line: &[Piece], cols: i64) -> String {
-    let text: String = runs(line, cols).into_iter().map(|(text, _)| text).collect();
+    let text: String = runs(line, cols).into_iter().map(|(text, ..)| text).collect();
     text.trim_end().to_owned()
 }
 
@@ -167,7 +180,11 @@ pub fn paint(line: &[Piece], cols: i64) -> String {
 
 fn styled(line: &[Piece], cols: i64, live: bool) -> String {
     let mut out = String::new();
-    for (text, Style { color, bold, back, underlined }) in runs(line, cols) {
+    for (mut text, Style { color, bold, back, underlined, .. }, page) in runs(line, cols) {
+        // A link of the terminal's own (OSC 8): herdr opens it with Ctrl-click, on the computer of whoever clicks.
+        if let Some(url) = page.filter(|_| live) {
+            text = format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\");
+        }
         let mut codes = Vec::new();
         if bold {
             codes.push("1".to_owned());
@@ -320,8 +337,13 @@ mod tests {
         assert_eq!(hit(&line[1..], 1), None);
         assert_eq!(hit(&[], 0), None);
         // Only what can be clicked is underlined.
-        assert!(changes(std::slice::from_ref(&line), None, 80, 24).contains("\x1b[4m#12"));
-        assert!(!paint(&line, 80).contains("\x1b["));
+        assert!(
+            changes(std::slice::from_ref(&line), None, 80, 24).contains("\x1b[4m\x1b]8;;https://x\x1b\\#12\x1b]8;;\x1b\\\x1b[0m")
+        );
+        assert!(!paint(&line, 80).contains("\x1b"));
+        let moving = vec![plain("#12").link(Some(page)).moving()];
+        assert_eq!(hit(&moving, 0), hit(&line, 7));
+        assert!(changes(&[moving], None, 80, 24).contains("\x1b[4m#12"));
     }
 
     #[test]

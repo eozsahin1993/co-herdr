@@ -410,12 +410,19 @@ printing_it_once_stands_still() {
 opened() { cat "$T/opened" 2>/dev/null; }
 # focused: the panes that herdr was asked to go to.
 focused() { grep agent.focus "$FAKE/told" 2>/dev/null | jq -r .params.target; }
+# attached <line>...: the processes on this computer, each with its number, its parent's and its command.
+attached() {
+  printf '%s\n' "$@" >"$T/processes"
+  printf '#!/bin/sh\ncat "%s"\n' "$T/processes" >"$T/bin/ps"
+  chmod +x "$T/bin/ps"
+}
 # clickable: two topics, one with a pull request, and a merged one whose lead is gone. The browser is a file.
 clickable() {
   animations_are off; herdr_socket
   mkdir "$T/bin"
   printf '#!/bin/sh\nprintf "%%s\\n" "$@" >>"%s"\n' "$T/opened" >"$T/bin/open"
   chmod +x "$T/bin/open"; cp "$T/bin/open" "$T/bin/xdg-open"
+  attached "9 1 herdr"
   export PATH="$T/bin:$PATH"
   topic w1 feat/x working; topic w2 fix/y idle
   worktree feat/gone; workspace w3 "$path" feat-gone
@@ -430,6 +437,21 @@ a_click_goes_to_the_lead_or_the_pull_request() {
   passes clicks row feat-x number "#12" row fix-y row "feat-gone " row "feat: gone" term
   equals "$(focused)" $'w1:p1\nw2:p1'
   equals "$(opened)" $'https://github.com/example/app/pull/12\nhttps://github.com/example/app/pull/11\nhttps://github.com/example/app/pull/11'
+}
+
+# herdr passes what is copied (OSC 52) on to the computer of the one who clicked.
+a_click_from_another_computer_copies_the_address() {
+  local url=https://github.com/example/app/pull/12
+  clickable
+  attached "9 1 /usr/bin/herdr remote-client-bridge"
+  passes clicks number "#12" row "copied: $url" term
+  equals "$(cat "$FAKE/copied")" "$url"
+  equals "$(opened)" ""
+  # Someone sits here too, and herdr doesn't say who clicked.
+  attached "9 1 /usr/bin/herdr remote-client-bridge" "10 1 herdr"
+  passes clicks number "#12" row "copied: $url" term
+  equals "$(cat "$FAKE/copied")" "$url"$'\n'"$url"
+  equals "$(opened)" "$url"
 }
 
 a_click_after_a_new_size_goes_to_what_is_there_now() {
@@ -463,6 +485,7 @@ the_usage_leaves_the_mouse_alone() {
 }
 
 check a_click_goes_to_the_lead_or_the_pull_request
+check a_click_from_another_computer_copies_the_address
 check a_click_after_a_new_size_goes_to_what_is_there_now
 check a_drag_the_wheel_keys_and_the_headings_do_nothing
 check the_mouse_is_given_back

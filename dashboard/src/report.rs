@@ -1,7 +1,7 @@
 //! The report: this repo's topics, from herdr, git and gh.
 
 use crate::claude::waits_for;
-use crate::draw::{clean, first, fit, length, mix, pill, plain, s, Line, Palette, Rgb, WHITE};
+use crate::draw::{clean, first, fit, length, mix, pill, plain, s, Line, Palette, Rgb};
 use crate::herdr::{self, Shown};
 use crate::live::Beat;
 use crate::mouse::{page, Target};
@@ -653,8 +653,7 @@ impl Screen for Report {
         let mut head = vec![plain(&self.project).bold(), s(note, p.dim)];
         if let Some(need) = need {
             let at = if cols >= 100 { 2 } else { 1 };
-            let color = if beat.is_some_and(Beat::bright) { mix(p.red, WHITE, 0.35) } else { p.red };
-            head.splice(at..at, [plain("  "), pill(color, &need, p.ink)]);
+            head.splice(at..at, [plain("  "), pill(p.red, &need, p.ink)]);
         }
         let mut out = vec![head, vec![]];
         if facts.herdr_ok.is_none() {
@@ -742,15 +741,11 @@ fn goes(topic: &Topic, far: &Far) -> Option<Target> {
 
 /// Mark, name, label, stages, time, pull request and workers, on one line.
 fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette, beat: Option<Beat>) -> Line {
-    let (mut color, word) = topic.look(far.yours, p);
+    let (color, word) = topic.look(far.yours, p);
     let (busy, mut mark) = (topic.status() == Some("working"), mark(topic.status()));
-    if let Some(beat) = beat {
-        if topic.blocked() && beat.bright() {
-            color = mix(color, WHITE, 0.5);
-        }
-        if busy {
-            mark = SPIN[(beat.step % 10) as usize];
-        }
+    // Only what works moves. What needs the user stands out by its red alone.
+    if let Some(beat) = beat.filter(|_| busy) {
+        mark = SPIN[(beat.step % 10) as usize];
     }
     let name = if length(&topic.name) <= name_width { topic.name.clone() } else { first(&topic.name, name_width - 1) + "…" };
     let mut row = vec![
@@ -765,7 +760,8 @@ fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette, beat:
     row.push(s(format!("  {}", span(now() - topic.since)), p.dim));
     if let Some(pull) = far.pull {
         row.push(s("  ", p.dim));
-        row.push(s(format!("#{pull}"), p.dim).link(far.page.clone()));
+        let number = s(format!("#{pull}"), p.dim).link(far.page.clone());
+        row.push(if busy && beat.is_some() { number.moving() } else { number });
     }
     if topic.workers > 0 {
         row.push(s(format!("  +{}", topic.workers), p.dim));
@@ -812,7 +808,7 @@ fn dots(stages: &[Stage], busy: bool, gap: usize, p: &Palette, beat: Option<Beat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::{hit, paint, paint_plain, OWN};
+    use crate::draw::{changes, hit, paint, paint_plain, OWN};
 
     #[test]
     fn a_working_topics_stage_blinks_and_light_runs_along_it() {
@@ -931,6 +927,24 @@ mod tests {
                     assert!(lines[at + 1] == [s(format!("    {doing}"), color).to(Some(goes))], "{cols} {beat:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn only_what_works_moves_and_has_no_link_for_herdr() {
+        for (status, moves) in [("working", true), ("blocked", false), ("idle", false)] {
+            let mut topic = open("a", Some("p1"), "its title");
+            topic.status = Some(status.to_owned());
+            let report = report(vec![topic]);
+            let at = |step| report.frame(113, 30, &OWN, Some(Beat { step, runs: true }));
+            // The count of those that need the user, in the title, stands still too.
+            assert_eq!((1..12).any(|step| at(step) != at(0)), moves, "{status}");
+            let linked = |lines: &[Line], number| {
+                changes(lines, None, 113, 30).contains(&format!("\x1b]8;;https://github.com/x/y/pull/{number}\x1b"))
+            };
+            assert_eq!(linked(&at(0), 7), !moves, "{status}");
+            assert!(linked(&at(0), 4), "the merged ones stand still");
+            assert!(linked(&report.frame(113, 30, &OWN, None), 7), "{status}, without animations");
         }
     }
 

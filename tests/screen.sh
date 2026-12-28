@@ -121,10 +121,11 @@ redraws() { grep -oF $'\033[?2026h' <<<"$out" | wc -l | tr -d ' '; }
 # clicks <step>...: the report, in a terminal of its own that a shell keeps. A step is `row <text>`
 # or `number <text>`: a click on the row with that text, or on the #number there. `drag <text>`,
 # `wheel <text>`, `size <columns> <rows>`, and `keys <characters>`. Then `int`, `term` or `kill` ends
-# it. Prints what the terminal got from then on, and the settings of its input, if they aren't as before.
+# it. What the terminal is told to copy goes to $FAKE/copied. Prints what the terminal got from then
+# on, and the settings of its input, if they aren't as before.
 clicks() {
   python3 -I - "$pane" "$@" <<'PY'
-import fcntl, os, pty, re, select, signal, struct, sys, termios, time
+import base64, fcntl, os, pty, re, select, signal, struct, sys, termios, time
 pane, steps = sys.argv[1], sys.argv[2:]
 file = os.path.join(os.environ['FAKE'], 'pid')
 pid, tty = pty.fork()
@@ -144,10 +145,13 @@ def read(seconds):
             except OSError:
                 break
     out = got.decode('utf-8', 'replace')
+    for text in re.findall(r'\033\]52;c;(.*?)\a', out):
+        with open(os.path.join(os.environ['FAKE'], 'copied'), 'a') as f:
+            f.write(base64.b64decode(text).decode() + '\n')
     whole, end, part = (part + got).rpartition(b'\033[?2026l')  # a frame can come in two reads
     whole = (whole + end).decode()
     for row, text in re.findall(r'\033\[(\d+);1H(.*?)(?=\033\[\d+;1H|\033\[\?2026l)', whole, re.S):
-        rows[int(row)] = re.sub(r'\033\[[0-9;?]*[a-zA-Z]', '', text)
+        rows[int(row)] = re.sub(r'\033\[[0-9;?]*[a-zA-Z]|\033\].*?(\033\\|\a)', '', text)
 def find(text):
     end = time.time() + 20
     while time.time() < end:
