@@ -135,7 +135,7 @@ if $dry; then "$here/dashboard/fetch.sh" --dry-run; else "$here/dashboard/fetch.
 herdr_skill="$HOME/.claude/skills/herdr/SKILL.md"
 if [[ ! -e $herdr_skill ]]; then
   if ! command -v herdr >/dev/null; then
-    echo "missing  herdr, so its skill too: install herdr (https://herdr.dev), then run install.sh again in a terminal"
+    echo "missing  herdr, so its skill too: install herdr (https://herdr.dev/tui/), then run install.sh again in a terminal"
   elif $dry; then
     echo "would install herdr's skill at $herdr_skill, from herdr --skill"
   else
