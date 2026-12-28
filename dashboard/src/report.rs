@@ -766,7 +766,7 @@ fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette, beat:
     if let Some(pull) = far.pull {
         row.push(s("  ", p.dim));
         let number = s(format!("#{pull}"), p.dim).link(far.page.clone());
-        row.push(if busy && beat.is_some() { number.moving() } else { number });
+        row.push(if (busy || topic.blocked()) && beat.is_some() { number.moving() } else { number });
     }
     if topic.workers > 0 {
         row.push(s(format!("  +{}", topic.workers), p.dim));
@@ -813,7 +813,7 @@ fn dots(stages: &[Stage], busy: bool, gap: usize, p: &Palette, beat: Option<Beat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::{hit, paint, paint_plain, OWN};
+    use crate::draw::{changes, hit, paint, paint_plain, OWN};
 
     #[test]
     fn a_working_topics_stage_blinks_and_light_runs_along_it() {
@@ -932,6 +932,24 @@ mod tests {
                     assert!(lines[at + 1] == [s(format!("    {doing}"), color).to(Some(goes))], "{cols} {beat:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn only_a_row_that_stands_still_has_a_link_for_herdr() {
+        let beat = Some(Beat { step: 0, runs: true });
+        for (status, beat, linked) in [
+            ("working", beat, false),
+            ("blocked", beat, false),
+            ("idle", beat, true),
+            ("working", None, true),
+            ("blocked", None, true),
+        ] {
+            let mut topic = open("a", Some("p1"), "");
+            topic.status = Some(status.to_owned());
+            let drawn = changes(&report(vec![topic]).frame(113, 30, &OWN, beat), None, 113, 30);
+            assert_eq!(drawn.contains("\x1b]8;;https://github.com/x/y/pull/7\x1b"), linked, "{status} {beat:?}");
+            assert!(drawn.contains("\x1b]8;;https://github.com/x/y/pull/4\x1b"), "the merged ones stand still");
         }
     }
 

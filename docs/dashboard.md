@@ -44,7 +44,8 @@ whole row opens the pull request. Where it opens depends on where you sit:
 - **At another one**, with `herdr --remote`, a saved machine, or herdr started over SSH: herdr can't open a browser there
   for the report. So the click copies the address to your clipboard, and for 15 seconds the report says
   `copied: https://…`, or `copied the address` in a narrow pane. If your terminal passes on Ctrl-click, that on the
-  number or on the address opens it in your browser right away. On the number of a topic that is working, it copies.
+  number or on the address opens it in your browser right away. On the number of a topic that is working or
+  blocked, it only copies while animations are on.
 - **Both are attached**: herdr doesn't say who clicked, so it does both.
 
 If you started herdr in an SSH session, your terminal has to allow programs to copy (OSC 52), and Ctrl-click opens the
