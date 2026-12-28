@@ -255,8 +255,8 @@ lines_with_fixed_colors_still_get_what_they_ask_for() {
   equals "$(told w1)" ""         # and no stages: these lines don't show them
 }
 
-# words <pane>: the last words for its status that were sent for it.
-words() { jq -c --arg pane "$1" '.params | select(.pane_id == $pane) | .state_labels // "none"' "$FAKE/told" | jq -cS . | tail -n 1; }
+# words <pane>: the words for its status that herdr has now. What says nothing of them leaves them as they are.
+words() { jq -c --arg pane "$1" '.params | select(.pane_id == $pane and (.state_labels or .clear_state_labels)) | .state_labels // "none"' "$FAKE/told" | jq -cS . | tail -n 1; }
 
 what_a_lead_waits_for_are_herdrs_words_for_its_status() {
   herdr_socket
@@ -277,9 +277,39 @@ what_a_lead_waits_for_are_herdrs_words_for_its_status() {
   equals "$(sent w5:p1 | sort -u)" ""
   equals "$(sent w5:p2)" '{"role":"worker"}'
   equals "$(sent w5:p3)$(words w5:p3)" '{"first":"1","role":null}{"blocked":"worker waits on you"}'
-  equals "$(sent w9:p1)$(words w9:p1)" '{"first":"1"}"none"'
-  # What is over is taken back, and no color is sent.
-  equals "$(jq -c '.params | select(.pane_id != null) | (.state_labels == null) == (.clear_state_labels == true)' "$FAKE/told" | sort -u)" true
+  equals "$(sent w9:p1)$(words w9:p1)" '{"first":"1"}'
+  # What is over is taken back, but only from agents of this project: the last one may have words of another's report.
+  equals "$(jq -c '.params | select(.pane_id != null and .pane_id != "w9:p1") | (.state_labels == null) == (.clear_state_labels == true)' "$FAKE/told" | sort -u)" true
+  equals "$(clears)" $'w1:p1\nw5:p2'
+}
+
+# clears: the panes whose words for their status were taken back.
+clears() { jq -r '.params | select(.clear_state_labels) | .pane_id' "$FAKE/told" | sort -u; }
+
+two_projects_leave_each_others_words_alone() {
+  export XDG_CONFIG_HOME="$HOME/.config" HERDR_CONFIG_PATH="$HOME/.config/herdr/config.toml"
+  herdr_socket
+  config $'onboarding = false\n'; sidebar --write
+  topic w1 feat/a blocked; topic w2 feat/b working
+  # Another project, with a worker that waits, and an agent that is in neither of them.
+  git clone -q "$T/origin.git" "$T/code/web"
+  (cd "$T/code/web" && repo=$PWD && topic w3 feat/c blocked && topic w4 feat/d working)
+  jq -nc '{workspace_id: "w4", tab_id: "w4:t2", pane_id: "w4:p2", name: "feat-d-tests", agent_status: "blocked"},
+    {workspace_id: "w9", tab_id: "w9:t1", pane_id: "w9:p1", name: "notes", agent_status: "blocked"}' >>"$FAKE/agents"
+  live report "$T/app-done" >/dev/null & local app=$!
+  (cd "$T/code/web" && live report "$T/web-done" >/dev/null) & local web=$!
+  both_said() { [[ -e $FAKE/told && $(words w1:p1)$(words w3:p1)$(words w4:p2) == '{"blocked":"waits on you"}{"blocked":"waits on you"}{"blocked":"worker waits on you"}' ]]; }
+  for _ in {1..100}; do ! both_said || break; sleep 0.1; done
+  sleep 6   # each line goes out again every 5 seconds
+  # One of them ends: the other goes on for its own, and doesn't touch what is left of the first.
+  touch "$T/web-done"; wait "$web"; local before; before=$(wc -l <"$FAKE/told")
+  sleep 6; touch "$T/app-done"; wait "$app"
+  both_said || fail "$(cat "$FAKE/told")"
+  equals "$(clears)" w2:p1
+  equals "$(tail -n +$((before + 1)) "$FAKE/told" | jq -r '.params | select(.state_labels) | .pane_id' | sort -u)" w1:p1
+  # Both say of every agent that waits that it goes on top, also of the one in neither.
+  equals "$(sent w9:p1)" '{"first":"1"}'
+  (( $(jq -c '.params | select(.pane_id == "w9:p1")' "$FAKE/told" | wc -l) >= 4 )) || fail "$(cat "$FAKE/told")"
 }
 
 without_the_line_for_it_working_leads_are_not_listed() {
@@ -377,6 +407,7 @@ check each_topic_gets_its_stages_on_one_line
 check leads_say_what_they_wait_for_and_workers_are_marked
 check lines_with_fixed_colors_still_get_what_they_ask_for
 check what_a_lead_waits_for_are_herdrs_words_for_its_status
+check two_projects_leave_each_others_words_alone
 check without_the_line_for_it_working_leads_are_not_listed
 check a_worker_without_its_lead_shows_as_itself
 check the_agents_list_is_only_changed_with_our_lines_in_the_config

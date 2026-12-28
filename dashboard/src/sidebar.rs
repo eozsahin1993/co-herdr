@@ -38,7 +38,7 @@ pub struct Sidebar {
 
 /// What a place was sent last.
 struct Sent {
-    /// Its tokens, and its words for each status if it has any.
+    /// Its tokens, and its words for each status, or that it has none.
     told: Value,
     /// When it was sent, and when it first was.
     at: f64,
@@ -138,9 +138,18 @@ fn due(before: Option<&Sent>, told: &Value, now: f64) -> bool {
     }
 }
 
+/// What an agent of this report's topics is told: also that it has no words, so that those from before go.
+fn ours(tokens: Value, words: Option<Value>) -> Value {
+    match words {
+        Some(words) => json!({"tokens": tokens, "state_labels": words}),
+        None => json!({"tokens": tokens, "clear_state_labels": true}),
+    }
+}
+
 /// What each place is told: its `tokens`, and in `state_labels` its words for a status.
 fn lines(facts: &Facts, asks: Asks, now: f64) -> IndexMap<Place, Value> {
-    // Of every agent, or a coordinator that asks something would be below the leads.
+    // Of every agent, or a coordinator that asks something would be below the leads. Nothing of its words: it
+    // may be in another project, whose report runs too and has the same source.
     let mut lines: IndexMap<Place, Value> =
         facts.blocked.iter().map(|pane| (("pane", pane.clone()), json!({"tokens": {"first": "1"}}))).collect();
     for topic in &facts.topics {
@@ -154,24 +163,23 @@ fn lines(facts: &Facts, asks: Asks, now: f64) -> IndexMap<Place, Value> {
             // None for a lead that works: herdr puts what has no $first last, and that may also be an
             // agent that waits, on a machine without a report. Those two are sorted by their status.
             let first = if topic.blocked() { Some("1") } else { need.as_ref().map(|_| "2") };
-            let mut lead =
-                json!({"tokens": if asks.words { json!({"first": first}) } else { json!({"need": need, "first": first}) }});
+            let mut tokens = if asks.words { json!({"first": first}) } else { json!({"need": need, "first": first}) };
             if asks.working {
-                lead["tokens"]["working"] = json!(working);
+                tokens["working"] = json!(working);
             }
             let words = |statuses: &[&str]| statuses.iter().map(|&status| (status.to_owned(), json!(need))).collect::<Value>();
             let asker = topic.asker.as_ref().filter(|_| asks.words);
             if asker.is_some() {
-                lead["tokens"]["first"] = Value::Null; // the worker is on the list instead
-            } else if asks.words && need.is_some() {
-                lead["state_labels"] = words(if topic.blocked() { &["blocked"] } else { &["idle", "done"] });
+                tokens["first"] = Value::Null; // the worker is on the list instead
             }
-            lines.insert(("pane", pane.clone()), lead);
-            let worker = json!({"tokens": {"role": "worker"}});
+            let says = (asks.words && need.is_some() && asker.is_none())
+                .then(|| words(if topic.blocked() { &["blocked"] } else { &["idle", "done"] }));
+            lines.insert(("pane", pane.clone()), ours(tokens, says));
+            let worker = ours(json!({"role": "worker"}), None);
             lines.extend(topic.worker_panes.iter().map(|pane| (("pane", pane.clone()), worker.clone())));
             if let Some(asker) = asker {
                 // It has the name of its topic there, and is red, as its lead isn't. A click on it is at the question.
-                let told = json!({"tokens": {"first": "1", "role": null}, "state_labels": words(&["blocked"])});
+                let told = ours(json!({"first": "1", "role": null}), Some(words(&["blocked"])));
                 lines.insert(("pane", asker.clone()), told);
             }
         }
@@ -231,9 +239,6 @@ fn tell((kind, id): &Place, told: &Value) -> io::Result<Option<String>> {
     params["source"] = json!("herdr-coord");
     params["ttl_ms"] = json!(KEEP as u64 * 1000);
     params[format!("{kind}_id")] = json!(id);
-    if *kind == "pane" && told["state_labels"].is_null() {
-        params["clear_state_labels"] = json!(true);
-    }
     ask(&format!("{kind}.report_metadata"), params)
 }
 
