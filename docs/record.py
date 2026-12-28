@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes docs/demo.gif, the recording at the top of the README.
+"""Makes docs/demo.gif, the recording in the README.
 
     dashboard/fetch.sh                     # the report's program, if it isn't there yet
     docs/record.py demo.cast               # takes about a minute
