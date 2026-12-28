@@ -464,11 +464,16 @@ a_file_that_is_read_only_can_still_be_read() {
     equals "$out" "1. Merge: should leads do it?
 2. After merge: in a terminal, run it (#4)"
   done
+  # Its rules stay there alone, so a change of them counts at once.
+  [[ ! -e $(notes) ]] || fail "it wrote notes"
+  chmod 700 "$T/dotfiles"; sed 's/npm ci/make setup/; s/the last rule/another rule/' "$T/dotfiles/app.md" >"$T/new"; cat "$T/new" >"$T/dotfiles/app.md"; chmod 500 "$T/dotfiles"
+  passes "$settings" show
+  has "make setup"; lacks "npm ci"; has "another rule"; lacks "the last rule"
   # And nothing at all can be written.
-  rm -r "$(data)/projects/notes"; chmod 500 "$(data)" "$(data)/projects" "$(data)/state"
+  chmod 500 "$(data)" "$(data)/projects" "$(data)/state"
   passes "$settings" show
   chmod 700 "$(data)" "$(data)/projects" "$(data)/state" "$T/dotfiles"
-  has "- the last rule"; has "1. Merge: should"; has "| Merge | me |"
+  has "- another rule"; has "1. Merge: should"; has "| Merge | me |"
 }
 
 one_that_cant_be_written_stays_and_still_counts() {

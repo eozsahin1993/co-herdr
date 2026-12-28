@@ -187,16 +187,23 @@ take_lock() {
   lock=$path
 }
 
+# target_of <file>: the file itself, or what it leads to if it's a link.
+target_of() {
+  local to=$1 link links=0
+  while [[ -L $to ]]; do
+    (( ++links < 40 )) || die "$1 is a link that leads nowhere"
+    link=$(readlink "$to")
+    case $link in /*) to=$link ;; *) to="$(dirname "$to")/$link" ;; esac
+  done
+  echo "$to"
+}
+
 # put <new> <file> [<before>]: gives the file that content, all at once, so that nobody reads half of
 # one. If it's a link, what it leads to changes and the link stays. With <before>, it fails
 # if the file no longer is what that says: someone else, who knows no lock, has just written there.
 put() {
-  local to=$2 link links=0
-  while [[ -L $to ]]; do
-    (( ++links < 40 )) || die "$2 is a link that leads nowhere"
-    link=$(readlink "$to")
-    case $link in /*) to=$link ;; *) to="$(dirname "$to")/$link" ;; esac
-  done
+  local to
+  to=$(target_of "$2") || exit 1
   mkdir -p "$(dirname "$to")"
   half="$to.new-$$"
   # The copy is for its permissions. Checked, as a full disk must not leave half a file.
@@ -367,7 +374,7 @@ back_up() {
 # of. In an order that loses nothing wherever it stops, and that can be done again: first a
 # copy, then the notes, and last the file itself, if it's still what was read. Says what it did in $did.
 tidy() {
-  local dry=${1:-} tries=0 before after backup=""
+  local dry=${1:-} tries=0 before after backup="" to
   did=""
   [[ -s $own ]] || return 0
   while :; do
@@ -377,6 +384,9 @@ tidy() {
     [[ -s $work/rules || -s $work/list || $before != "$after" ]] || return 0
     if [[ -n $dry ]]; then did="would tidy up $own, and keep a copy in $backups"; return 0; fi
     if [[ -z $lock ]]; then take_lock; continue; fi  # and look again, now that nobody else writes
+    # A file that has to stay as it is keeps its rules too: in both places, they would drift apart.
+    to=$(target_of "$own") || exit 1
+    [[ -w $to && -w $(dirname "$to") ]] || die "can't write $to, so it stays as it is"
     back_up
     if [[ -s $work/rules ]]; then insert "$notes" "$work/rules" once; fi
     if [[ -s $work/list ]]; then insert "$notes" "$work/list" list once; fi
