@@ -24,76 +24,33 @@ or from your phone.
 
 ## Install
 
-You need a Mac or Linux, a project on GitHub, and [Claude Code](https://claude.com/claude-code), logged in with a Claude
-plan. Every session counts toward that plan's usage.
+You need a Mac or Linux, a project on GitHub, and a Claude plan. Every session counts toward that plan's usage.
 
-**What may they do without asking?** All of them run in Claude Code's auto mode: ordinary steps, such as edits, tests,
-commits and pull requests, run by themselves, and risky ones are checked or blocked. You can have every step ask you
+```bash
+curl -fsSL https://raw.githubusercontent.com/eozsahin1993/co-herdr/main/get.sh | bash
+```
+
+It shows what it's going to do, and asks once before it changes anything. It gets only what you don't have yet: Claude Code,
+[herdr](https://herdr.dev/tui/), `gh`, `git` and `jq`. It never uses sudo, and reports nothing to anyone.
+
+Rather not pipe a script into your shell? [The same steps by hand](docs/install.md#by-hand).
+
+**What may the sessions do without asking?** All of them run in Claude Code's auto mode: ordinary steps, such as edits,
+tests, commits and pull requests, run by themselves, and risky ones are checked or blocked. You can have every step ask you
 instead: [permissions](docs/settings.md#permissions).
-
-**1. Get the tools.** With [Homebrew](https://brew.sh):
-
-```bash
-brew install herdr gh git jq
-gh auth login
-```
-
-On Linux without Homebrew, get herdr with `curl -fsSL https://herdr.dev/install.sh | sh`, and the others from your package
-manager. Then run `gh auth login`.
-
-This herdr is the terminal version, and co-herdr is tested with its version 0.9.5. The Herdr desktop app is a different
-program, and co-herdr isn't made for it.
-
-**2. Put `~/.local/bin` on your `PATH`,** where `coh` goes, and herdr's own Linux installer puts herdr. Skip this if
-`echo $PATH` shows it already. Else run this, and open a new terminal window:
-
-```bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
-```
-
-With bash, use `~/.bashrc` on Linux and `~/.bash_profile` on a Mac.
-
-**3. Get co-herdr.**
-
-```bash
-git clone https://github.com/eozsahin1993/co-herdr ~/co-herdr
-~/co-herdr/install.sh
-herdr integration install claude
-coh --version
-```
-
-The third line adds a small hook to Claude Code. With it, the report can show what a lead asks you. The last one only
-checks that `coh` is there.
 
 ## Your first task
 
-The project here is `~/code/website`. Use the path of yours.
-
-**1. Open herdr.** In a terminal, type:
-
-```bash
-herdr
-```
-
-The first time, press Enter at the welcome, then Esc. You now have a terminal inside herdr, called a pane.
-
-**2. Let Claude Code know your project.** Skip this if you have used it there before. In that pane:
-
-```bash
-cd ~/code/website
-claude
-```
-
-Say yes when it asks whether you trust the folder, then type `/exit`.
-
-**3. Start the coordinator.** In the same pane:
+**1. Start the coordinator,** with the path of your project:
 
 ```bash
 coh init ~/code/website
 ```
 
-This takes about a minute, and prints where the coordinator is. It's then in the list at the left, as `coordinator`.
-Click it. Later, with some tasks open, it looks like this:
+In the project's folder, `coh init` is enough. If your terminal doesn't know `coh` yet, open a new window.
+
+The first time, you may have to log in to Claude or GitHub, and say whether Claude Code may trust the folder. Then herdr
+opens, with the coordinator in front of you. Later, with some tasks open, it looks like this:
 
 ![The herdr window, with four numbered parts: the list of sessions at the left, the chat with the coordinator in the middle, and the report above the usage at the right.](docs/pictures/window.png)
 
@@ -108,18 +65,17 @@ Click it. Later, with some tasks open, it looks like this:
 3. **The report:** every task, and how far it is.
 4. **The usage:** how much of your Claude plan is used.
 
-**4. Answer its questions.** The first time, the coordinator asks four things: how much review you want, who merges, one
-or several pull requests per task, and how many sessions may work at once. The defaults are fine: every change is
-reviewed, and nothing is merged until you say so.
+It asks no questions first: every change is reviewed, each task gets one pull request, and **nothing is merged until you say
+so**. [Change that](docs/settings.md) whenever you like, by telling it.
 
-**5. Say what you want,** in your own words:
+**2. Say what you want,** in your own words:
 
 > People get logged out too often. And orders need a CSV export.
 
 It starts two leads, `fix-login-timeout` and `feat-export-csv`. They appear in the list and in the report. You can leave
 them to it.
 
-**6. Answer a lead that needs you.** The coordinator tells you, and the report shows it in red as **needs you**:
+**3. Answer a lead that needs you.** The coordinator tells you, and the report shows it in red as **needs you**:
 
 > fix-login-timeout is blocked: it waits for your answer.
 
@@ -127,7 +83,7 @@ Click its row in the report. You are now in that lead's pane, with its question.
 press Enter, or type your own. Then click `coordinator` at the left to go back. Or just tell the coordinator your
 answer, as in the recording: it passes it on.
 
-**7. Merge.** The coordinator tells you when a pull request is ready:
+**4. Merge.** The coordinator tells you when a pull request is ready:
 
 > fix-login-timeout is ready for you: #42. Reviewed, CI passed, and I had the diff checked.
 
