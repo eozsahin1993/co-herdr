@@ -56,7 +56,8 @@ if $first && ! $main && is_clone "$here" && [[ $(branch_of "$here") == main ]]; 
 
 link() {
   local from=$1 to=$2
-  if [[ -L $to && $(readlink "$to") == "$from" ]]; then echo "ok       $to"; return; fi
+  # -ef: the same place by another path, as when the clone is reached through a link.
+  if [[ -L $to && ( $(readlink "$to") == "$from" || $to -ef $from ) ]]; then echo "ok       $to"; return; fi
   # This clone's folder was renamed or moved: the link is ours, and leads nowhere now.
   if [[ -L $to && ! -e $to && $(readlink "$to") == *"${from#"$here"}" ]]; then
     if $dry; then echo "would link $to -> $from, instead of $(readlink "$to"), which is gone"; return; fi
