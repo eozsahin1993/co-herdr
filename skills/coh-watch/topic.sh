@@ -41,7 +41,7 @@ case $what in
   review)
     merge=$("$settings_sh" get Merge) || die "can't read the project's settings, so nothing was written down"
     if ! has_words; then
-      [[ $merge != me ]] || die "Merge is me in this project: the coordinator merges, and doesn't wait for the user. Only they can take a topic out of that. If they did, give the words they asked to review it in: topic.sh $branch review '<their words>'. A rule to show them something, or a text they may like to see, isn't that: show it, and go on"
+      [[ $merge != me ]] || die "Merge is me in this project: the coordinator merges, and doesn't wait for the user. Only they can take a topic out of that. If they did, give the words they asked to review it in: topic.sh $branch review '<their words>'. To show them a design or a text isn't that, unless they or a rule want to see it before it goes in: show it, and go on"
       words=""
     fi
     drop coordMergeWords coordMergeAt coordReviewWords
@@ -51,7 +51,8 @@ case $what in
   merge)
     has_words || die "give the words the user said it can be merged in: topic.sh $branch merge '<their words>'"
     put coordMergeWords "$words"
-    put coordMergeAt "$(git rev-parse "refs/heads/$branch")"
+    # As pushed: what its lead has only here, they can't have seen.
+    put coordMergeAt "$(git rev-parse --verify --quiet "refs/remotes/origin/$branch" || git rev-parse "refs/heads/$branch")"
     drop coordReview coordReviewWords
     echo "$branch can be merged, says the user: $words" ;;
   unreview)

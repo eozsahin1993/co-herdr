@@ -32,7 +32,9 @@ When things pull apart, the first of these that says something decides:
 - **A rule about one kind of case is an exception**, the user's or the repo's, and counts
   there: with `Merge: me` and "ask me before payments are merged", you ask before those alone.
 - **A broad one, such as "don't wait for me", changes no setting**, and lifts nothing that
-  this role says never to do, or to ask first. Only the user does, for the case they name.
+  this role says never to do, or to ask first. Only the user does, for the case they name:
+  a change of your own with `/coh yourself`, and a `no` of `may-merge.sh` not at all, as they
+  can merge on GitHub.
 - **Showing isn't asking.** Showing the user a design, a text or a screenshot asks for their
   opinion, never for their approval of the merge: show it, and go on. Only if they or a rule
   want to see it *before* a step ("before it's coded", "before it goes in") does that step
@@ -102,14 +104,14 @@ reviewing or merging one topic goes with its branch, in their own words, with th
 skill's `topic.sh`. A lead does the same with what they tell it.
 
 - **They ask to review one themselves**, or a rule wants their OK for its kind:
-  `topic.sh <branch> review '<their words>'`. That you showed them something doesn't make
-  it theirs.
+  `topic.sh <branch> review '<their words>'`.
 - **The user's to review**, by that or by `Merge: you`: don't merge until they say so, to
   you or to the lead. Then `topic.sh <branch> merge '<their words>'`, unless the lead has.
   Until then keep a `--next` wait on the lead.
 - **Only words that say to merge this one count**, such as "ship it", or a yes when you asked
-  whether to: not "looks good" about a picture, and not a rule. If they then ask for more,
-  put it back to `review`. Of a stack, they count for the pull requests that they meant.
+  whether to: not "looks good" about a picture, and not a broad rule. If they ask for more
+  after that word, it's used up: `review` again. The base merged in, or a fix that their word
+  came with, doesn't use it up. Of a stack, it counts for the pull requests that they meant.
 - **With `Review: none` and `Merge: me`**, nobody but your final check looks at a change
   before it's merged. Tell the user that once.
 - **Never merge, or remove a worktree, while the user is talking with its
@@ -167,7 +169,8 @@ compaction, rebuild the state, as a wait may be lost:
    each `read` one: do the final check if it's done, prompt it to go on if it's
    stuck, or tell the user if it's blocked and they don't know yet. Start a wait
    again for each `wait` one that has none running. Topics on hold or for the
-   user to review are marked: they wait on the user, who should know.
+   user to review are marked: they wait on the user, who should know. So are those that they
+   said can be merged.
 4. Run `coh layout`: it opens again any missing dashboard pane.
 
 ## Cleaning up
@@ -178,8 +181,7 @@ coh-cleanup skill says how: `sweep-loop.sh` at each start, restart and compactio
 which then sweeps hourly, and `sweep.sh` yourself then and after each merge.
 
 A lead puts its branch on hold while the user talks with it, which keeps the
-worktree. If that is left on after the talk has ended: `topic.sh <branch> release`. A hold
-with a reason of its own stays until that is over.
+worktree. If one without a reason is left on after the talk: `topic.sh <branch> release`.
 
 `/coh cleanup` from the user, with or without a topic, means: do that now, as the coh-cleanup skill
 says, and tell them what you left and why.
@@ -261,8 +263,8 @@ only makes sense here, like how a new worktree is set up. Rules go in with
 day or an open question is no rule: that goes on "Next up". Tell them in one
 sentence what you wrote and which of the two it was. Who merges is always for this
 project alone. An instruction for one task ("stack the PRs for this one", "skip
-the review here") overrides the settings for that task only: never put it in them. Tell its
-lead, and if it's about who reviews or merges, `topic.sh`.
+the review here") overrides the settings for that task only: never put it in them, but tell
+its lead.
 Rules for the whole team go in the repo's CLAUDE.md instead.
 
 ## No code repository

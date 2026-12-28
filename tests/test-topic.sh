@@ -39,6 +39,12 @@ their_word_to_merge_ends_the_review() {
   passes "$topic" feat/x; equals "$out" "the user says it can be merged: fine, merge it"
 }
 
+# A commit that its lead hasn't pushed yet can't be what they meant.
+their_word_is_about_what_was_pushed() {
+  worktree feat/x; commit "$path"; git push -q origin feat/x; local pushed; pushed=$(git rev-parse feat/x); commit "$path"
+  "$topic" feat/x merge "merge it" >/dev/null; kept coordMergeAt "$pushed"
+}
+
 a_new_review_takes_back_the_word_to_merge() {
   worktree feat/x; "$topic" feat/x merge "merge it" >/dev/null
   passes "$topic" feat/x review "wait, let me read it again"; kept coordMergeWords ""; kept coordMergeAt ""; kept coordReview you
@@ -92,6 +98,7 @@ check a_review_keeps_the_users_words
 check where_the_coordinator_merges_a_review_needs_the_users_words
 check where_the_user_merges_it_needs_none
 check their_word_to_merge_ends_the_review
+check their_word_is_about_what_was_pushed
 check a_new_review_takes_back_the_word_to_merge
 check only_a_review_nobody_asked_for_can_be_taken_off
 check a_hold_goes_on_and_off
