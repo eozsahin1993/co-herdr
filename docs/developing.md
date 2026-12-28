@@ -93,5 +93,5 @@ All of them show a made-up project.
 
 - `docs/record.py` makes `docs/demo.gif`. Its first lines say how.
 - `docs/diagram.py` writes the diagram, `docs/pictures/how-light.svg` and `how-dark.svg`.
-- `docs/pictures/window.png` and `report.png` are drawn from a screen of the real herdr and the real report, with stand-ins for
+- `docs/pictures/layout.png`, `window.png` and `report.png` are drawn from a screen of the real herdr and the real report, with stand-ins for
   Claude Code and `gh`. There is no script for them here: take new ones when the panes look different.
