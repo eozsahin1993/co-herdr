@@ -19,7 +19,7 @@ untouched() {
 without_write_it_only_shows_the_change() {
   config $'onboarding = false\n'
   sidebar
-  has '[ui.sidebar.spaces]'; has 'sidebar_width = 28'; has "Nothing is changed yet"
+  has '[ui.sidebar.spaces]'; has 'sidebar_width = 32'; has "Nothing is changed yet"
   untouched "onboarding = false"
 }
 
@@ -38,11 +38,19 @@ write_adds_it_after_the_users_lines_and_keeps_a_backup() {
 }
 
 need='  [{ token = "$need", fg = "#f7768e", rules = [{ contains = "review", fg = "#e0af68" }] }],'
-# fixed_colors: the lines as they were with colors of their own, with a setting of the user's among them. In $T/old too.
-fixed_colors() {
+machine='  ["state_icon", { token = "workspace", bold = true }, { token = "machine", dim = true, rules = [{ equals = "Local", hide = true }] }],'
+# before_project: the lines as they were with the machine behind the name in a narrower sidebar, with a setting of the user's among them. In $T/old too.
+before_project() {
   config $'onboarding = false\n'; sidebar --write
-  NEED=$need awk '/token = "state_text"/ { print ENVIRON["NEED"]; next } { print } /^sidebar_width = 28$/ { print "sidebar_max_width = 60" }' "$config" >"$T/old"
+  MACHINE=$machine awk '/"\$project"/ { print ENVIRON["MACHINE"]; next } /^sidebar_width = 32$/ { print "sidebar_width = 28"; print "sidebar_max_width = 60"; next } { print }' "$config" >"$T/old"
   rm "$config".*; cp "$T/old" "$config"
+  if grep -qF '$project' "$config" || ! grep -qF '"machine"' "$config"; then fail "$(cat "$config")"; fi
+}
+# fixed_colors: the same from when they had colors of their own.
+fixed_colors() {
+  before_project
+  NEED=$need awk '/token = "state_text"/ { print ENVIRON["NEED"]; next } { print }' "$config" >"$T/old"
+  cp "$T/old" "$config"
   if grep -q state_text "$config" || ! grep -qF '"$need"' "$config"; then fail "$(cat "$config")"; fi
 }
 # before_working: the same from before $working.
@@ -63,7 +71,7 @@ lines_with_fixed_colors_are_updated() {
   has "updated the lines in"; has "coh layout"; has "herdr server reload-config"
   cmp -s "$config.before-co-herdr" "$T/old" || fail "no backup"
   cmp -s "$config" "$FAKE/checked" || fail "herdr checked something else"
-  equals "$(diff "$T/old" "$config" | grep '^[<>]' | cut -c 1-24)" $'<   [{ token = "$need", \n>   [{ token = "state_te'
+  equals "$(diff "$T/old" "$config" | grep '^[<>]' | cut -c 1-24)" $'<   ["state_icon", { tok\n<   [{ token = "$need", \n>   ["state_icon", { tok\n>   [{ token = "state_te\n< sidebar_width = 28\n> sidebar_width = 32'
   equals "$(status_row)" 1
   sidebar --write
   has "nothing to do"
@@ -77,7 +85,7 @@ lines_from_before_the_working_leads_are_updated() {
   before_working
   sidebar --write
   cmp -s "$config.before-co-herdr" "$T/old" || fail "no backup"
-  equals "$(diff "$T/old" "$config" | grep -c '^<')" 2   # only the comment, and the row with $need
+  equals "$(diff "$T/old" "$config" | grep -c '^<')" 4   # only the comment, the names, the row with $need, and the width
   equals "$(status_row)" 1
   equals "$(grep -A 1 -F 'state_text' "$config" | tail -n 1)" '  ["$working"],'
   equals "$(grep -A 1 -F '[ui.sidebar.agents]' "$config" | tail -n 1)" "row_gap = 1"
@@ -95,6 +103,31 @@ lines_from_before_the_working_leads_are_updated() {
   config $'[ui.sidebar.agents]\nrows = [\n'"${need#  }"$'\n]\n[ui.sidebar.spaces]\nrow_gap = 2\n'
   sidebar --write
   equals "$(grep row_gap "$config")" $'row_gap = 1\nrow_gap = 2'
+}
+
+the_project_takes_the_place_of_the_machine_once() {
+  before_project
+  sidebar --update --dry-run
+  has "This would change in it"; untouched "$(cat "$T/old")"
+  sidebar --update
+  has "updated the lines in"; has "the project is now behind the name"; lacks "colors of herdr"
+  cmp -s "$config.before-co-herdr" "$T/old" || fail "no backup"
+  equals "$(diff "$T/old" "$config" | grep '^[<>]')" "< $machine"$'\n''>   ["state_icon", { token = "workspace", bold = true }, "$project"],'$'\n''< sidebar_width = 28'$'\n''> sidebar_width = 32'
+  sidebar --update; equals "$out" ""
+  sidebar --write; has "nothing to do"
+  equals "$(find "$(dirname "$config")" -type f | wc -l | tr -d ' ')" 2
+  # Another width of the user's own stays.
+  rm "$config".*; sed 's/^sidebar_width = 28$/sidebar_width = 40/' "$T/old" >"$config"
+  sidebar --update; has "updated the lines in"
+  equals "$(grep '^sidebar_width' "$config")" "sidebar_width = 40"
+  # A row that the user changed stays, and so does ours with the machine put back behind the project.
+  local own; rm "$config".*
+  for own in '["state_icon", "workspace", "machine"],' '  ["state_icon", { token = "workspace", bold = true }, "$project", "machine"],' "  # $machine"; do
+    OWN=$own MACHINE=$machine awk '$0 == ENVIRON["MACHINE"] { print ENVIRON["OWN"]; next } { print }' "$T/old" >"$config"
+    cp "$config" "$T/own"
+    sidebar --update; equals "$out" ""
+    sidebar --write; has "nothing to do"; untouched "$(cat "$T/own")"
+  done
 }
 
 changed_lines_are_left_alone() {
@@ -148,7 +181,7 @@ a_read_only_config_is_said_so_and_gets_no_backup() {
   config "onboarding = false"; chmod 444 "$config"
   sidebar --update; equals "$out" ""
   exits 1 "$root/dashboard/sidebar.sh" --write
-  has "is read-only"; has "sidebar_width = 28"; untouched "onboarding = false"
+  has "is read-only"; has "sidebar_width = 32"; untouched "onboarding = false"
 }
 
 an_earlier_backup_is_kept() {
@@ -180,7 +213,7 @@ ui_settings_of_the_users_own_are_left_alone() {
   for own in $'[ui]\nsidebar_width = 30' $'[ ui . sidebar . spaces ] # mine\nrow_gap = 1' '["ui"]' 'ui.sidebar_width = 30' 'ui = { sidebar_width = 30 }' $'[ui.sidebar.agents]\nrow_gap = 1' $'[theme.custom]\nred = "#f00"' $'[theme]\ncustom.red = "#f00"'; do
     config "$own"
     sidebar --write
-    has "stays as it is"; has "by hand"; has 'sidebar_width = 28'
+    has "stays as it is"; has "by hand"; has 'sidebar_width = 32'
     untouched "$own"
   done
 }
@@ -289,15 +322,15 @@ what_a_lead_waits_for_are_herdrs_words_for_its_status() {
     {workspace_id: "w5", tab_id: "w5:t3", pane_id: "w5:p3", name: "feat-e-tests", agent_status: "blocked"},
     {workspace_id: "w9", tab_id: "w9:t1", pane_id: "w9:p1", name: "web-coord", agent_status: "blocked"}' >>"$FAKE/agents"
   passes live report "$FAKE/ten"
-  equals "$(sent w1:p1)$(words w1:p1)" '{"first":null,"working":"working"}"none"'
-  equals "$(sent w2:p1)$(words w2:p1)" '{"first":"1","working":null}{"blocked":"waits on you"}'
+  equals "$(sent w1:p1)$(words w1:p1)" '{"first":null,"working":"working","project":"app"}"none"'
+  equals "$(sent w2:p1)$(words w2:p1)" '{"first":"1","working":null,"project":"app"}{"blocked":"waits on you"}'
   equals "$(sent w3:p1)" ""
   # In the color of its dot: teal while nobody has looked, then green.
-  equals "$(sent w4:p1)$(words w4:p1)" '{"first":"2","working":null}{"done":"#6 for your review","idle":"#6 for your review"}'
+  equals "$(sent w4:p1)$(words w4:p1)" '{"first":"2","working":null,"project":"app"}{"done":"#6 for your review","idle":"#6 for your review"}'
   # A worker that waits is on the list itself, red, in place of its lead that works.
   equals "$(sent w5:p1 | sort -u)" ""
   equals "$(sent w5:p2)" '{"role":"worker"}'
-  equals "$(sent w5:p3)$(words w5:p3)" '{"first":"1","role":null}{"blocked":"worker waits on you"}'
+  equals "$(sent w5:p3)$(words w5:p3)" '{"first":"1","role":null,"project":"app"}{"blocked":"worker waits on you"}'
   equals "$(sent w9:p1)$(words w9:p1)" '{"first":"1"}'
   # What is over is taken back, but only from agents of this project: the last one may have words of another's report.
   equals "$(jq -c '.params | select(.pane_id != null and .pane_id != "w9:p1") | (.state_labels == null) == (.clear_state_labels == true)' "$FAKE/told" | sort -u)" true
@@ -330,6 +363,10 @@ two_projects_leave_each_others_words_alone() {
   equals "$(tail -n +$((before + 1)) "$FAKE/told" | jq -r '.params | select(.state_labels) | .pane_id' | sort -u)" w1:p1
   # Both say of every agent that waits that it goes on top, also of the one in neither.
   equals "$(sent w9:p1)" '{"first":"1"}'
+  # A lead's project is that of its own report, also on the worker that waits in its place.
+  project_of() { jq -r --arg pane "$1" '.params | select(.pane_id == $pane) | .tokens.project // empty' "$FAKE/told" | sort -u; }
+  equals "$(project_of w1:p1) $(project_of w2:p1) $(project_of w3:p1) $(project_of w4:p2)" "app app web web"
+  equals "$(project_of w4:p1)$(project_of w9:p1)" ""
   (( $(jq -c '.params | select(.pane_id == "w9:p1")' "$FAKE/told" | wc -l) >= 4 )) || fail "$(cat "$FAKE/told")"
 }
 
@@ -415,6 +452,7 @@ check without_write_it_only_shows_the_change
 check write_adds_it_after_the_users_lines_and_keeps_a_backup
 check lines_with_fixed_colors_are_updated
 check lines_from_before_the_working_leads_are_updated
+check the_project_takes_the_place_of_the_machine_once
 check changed_lines_are_left_alone
 check an_update_only_puts_lines_of_ours_right
 check a_read_only_config_is_said_so_and_gets_no_backup

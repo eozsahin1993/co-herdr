@@ -179,6 +179,14 @@ pub fn mentions(text: &str) -> bool {
         .is_some_and(|config| config.lines().any(|line| line.contains(text) && !line.trim_start().starts_with('#')))
 }
 
+/// How many columns herdr's sidebar starts with. One that was dragged since isn't known here.
+pub fn sidebar_width() -> i64 {
+    let set = |line: &str| line.trim_start().strip_prefix("sidebar_width")?.trim_start().strip_prefix('=').map(str::to_owned);
+    let config = read(&config_path()).unwrap_or_default();
+    let width = config.lines().find_map(set).and_then(|value| value.split('#').next()?.trim().parse().ok());
+    width.unwrap_or(26) // herdr's own
+}
+
 /// A color as herdr's config takes it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Color {
