@@ -186,6 +186,8 @@ a_start_that_is_killed_is_not_lost() {
     equals "$(queued)" "fix/y"
     # The same once more, for the other signal.
     is fix-x gone; git worktree remove --force "$HOME/.herdr/worktrees/app/fix-x"; git branch -qD fix/x; rm "$(file)" "$T/began" "$T/end" "$FAKE/workspaces"; : >"$FAKE/calls"
+    # With its conversation: all this can be within a second, and it would count for the next one.
+    rm -r "$HOME/.claude/projects"
   done
 }
 
