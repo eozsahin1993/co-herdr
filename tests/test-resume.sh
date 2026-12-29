@@ -475,9 +475,20 @@ nor_does_the_focus_alone_stop_it() {
   resume; ended; beside p1
 }
 but_text_in_it_does() {
-  plain; echo "> {}" >"$FAKE/prompt"
-  printf '#!/bin/bash\nkill -0 %s 2>/dev/null || { jq -c "if .pane_id == \\"p2\\" then .focused = true | .typed = \\"rm -r build\\" else . end" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"; }\n' "$pid" >"$T/bin/sleep"
+  plain; echo "> {}" >"$FAKE/prompt"; they_type "! kill -0 $pid 2>/dev/null" "rm -r build"
   leaves; has "its Claude has ended, and something may be typed in pane p2 too"; not_called "agent start"
+}
+# The focus goes there by itself when the old one closes, so who then types and leaves can't be told from the shell.
+also_after_the_old_pane_has_closed() {
+  stuck; echo "> {}" >"$FAKE/prompt"; change_pane w1 '.focused = true'; name_is_taken 11
+  they_type 'grep -q "^herdr pane close w1" "$FAKE/calls"' "ls" false
+  leaves web-general --fresh; has "something may be typed in pane p2 too"; called "pane close w1"
+  equals "$(grep -c '^herdr agent start' "$FAKE/calls")" 11
+}
+a_known_prompt_can_change_too() {
+  plain; echo "DIR ❯ {}" >"$FAKE/prompt"; touch "$FAKE/children-change"  # so the first new pane stays, and the next one opens early
+  printf '#!/bin/bash\nkill -0 %s 2>/dev/null || echo "DIR main ❯ {}" >"$FAKE/prompt"\n' "$pid" >"$T/bin/sleep"
+  resume; ended; beside p1; called "--pane p3 "
 }
 a_new_pane_that_isnt_needed_is_told() {
   plain; touch "$FAKE/children-change"; echo "agent start timed out" >"$FAKE/start-errors"
@@ -568,6 +579,11 @@ the_pane_to_learn_from_closes_again() {
   printf '#!/bin/bash\n[[ $1 == 0.25 ]] || exit 0\njq -c "if .typed == \\"x\\" then .typed = \\"xargs rm\\" else . end" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"\n' >"$T/bin/sleep"
   resume; called "agent start web-coord --kind claude --pane p1"; called "pane close p2"; lacks "stays open"
   equals "$(jq -r .pane_id "$FAKE/panes")" p1
+}
+# they_type <once that is so> <text> [<whether they stay there>]: someone types that in the new pane, p2.
+they_type() {
+  printf '#!/bin/bash\n{ %s; } || exit 0\njq -c "if .pane_id == \\"p2\\" then .focused = %s | .typed = \\"%s\\" else . end" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"\n' \
+    "$1" "${3:-true}" "$2" >"$T/bin/sleep"
 }
 # used_as_it_opens <which split> <jq filter> [<what is there at the next look>]: someone goes to the pane of that split, and does
 # that there, before it has settled.
@@ -678,7 +694,7 @@ a_new_pane_gets_the_time_it_needs() {
 }
 nor_is_anything_typed_behind_text_in_that_one() {
   shell_of_its_own; typed p1 "make deploy"; name_is_taken 10
-  printf '#!/bin/bash\n! grep -q "^herdr agent start" "$FAKE/calls" || echo "me@mac web-coord %% rm -r build" >"$FAKE/screen-p2"\n' >"$T/bin/sleep"
+  they_type 'grep -q "^herdr agent start" "$FAKE/calls"' "rm -r build"
   leaves; has "something may be typed in pane p2 too, so it wasn't started there"
   equals "$(grep -c '^herdr agent start' "$FAKE/calls")" 1; not_called "pane close p1"; equals "$(jq -r .pane_id "$FAKE/panes" | tr "\n" " ")" "p1 p2 "
 }
@@ -800,6 +816,8 @@ check also_when_the_user_looks_at_it_and_the_prompt_isnt_known
 check a_new_pane_can_draw_its_prompt_again
 check nor_does_the_focus_alone_stop_it
 check but_text_in_it_does
+check also_after_the_old_pane_has_closed
+check a_known_prompt_can_change_too
 check a_new_pane_that_isnt_needed_is_told
 check where_the_name_is_lost_the_new_pane_stays
 check a_job_in_the_background_keeps_its_pane

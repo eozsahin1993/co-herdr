@@ -81,18 +81,19 @@ new_pane() {
     if is_untouched "$new" "$screen"; then opened=$screen; fi
   fi
 }
-# a_moment: a short wait, in which the focus of $new doesn't go unnoticed. If the old one is closed, it may have come from there.
+# a_moment: a short wait, in which the focus of $new doesn't go unnoticed. Once the old one is closed it may have come from there,
+# so it says nothing anymore.
 a_moment() {
   if [[ -n $new ]] && ! $old_closed; then look_at "$new"; fi
   sleep 0.25
 }
-# is_free: whether a session can start in $new: with an empty prompt, or as it was when it had just opened. A prompt that we don't
-# know can also change by itself, as when the shell is through with a slow start. It has, if the focus never was there.
+# is_free: whether a session can start in $new: with an empty prompt, or as it was when it had just opened. A prompt can also change
+# by itself, as when the shell is through with a slow start. It has, if the focus never was there.
 is_free() {
   local now
   if is_empty "$new"; then return 0; fi
   if [[ -n $opened ]] && at_prompt "$(info "$new")" && now=$(screen_of "$new") && [[ $now == "$opened" ]]; then return 0; fi
-  [[ -z $empty ]] && ! $used && settled "$new" && ! $used || return 1
+  ! $old_closed && ! $used && settled "$new" && ! $used || return 1
   opened=$screen
 }
 # put_away: closes $new again, if surely nothing is in it.
