@@ -1,12 +1,12 @@
 //! How the report looks: the words, signs and colors that its pane, its list for the chat and herdr's own sidebar have in common.
-//! Each gets what facts.rs has, and gives lines or text.
+//! Each gets what ../logic/facts.rs has, and gives lines or text.
 
 mod chat;
 mod pane;
 mod sidebar;
 
-use super::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
-use super::facts::{Ask, At, Doing, Other, Overview, Trouble, Turn, Why};
+use crate::report::logic::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
+use crate::report::logic::facts::{Ask, At, Doing, Other, Overview, Trouble, Turn, Why};
 use crate::ui::draw::Rgb;
 use crate::ui::theme::Palette;
 pub use chat::chat;
@@ -130,7 +130,7 @@ pub fn need_you(overview: &Overview) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::report::facts::{Far, Listed, Merged, Need, Review, Row, Side, Step};
+    use crate::report::logic::facts::{Far, Listed, Merged, Need, Review, Row, Side, Step};
     use crate::ui::draw::paint_plain;
     use crate::ui::theme::OWN;
 

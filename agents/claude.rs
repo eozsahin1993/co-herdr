@@ -1,9 +1,9 @@
 //! Claude Code's logs: the tokens for the usage pane, and what a session waits for. It's part of the
 //! panes' program in dashboard/.
 
-use crate::report::facts::Ask;
+use crate::report::logic::facts::Ask;
 use crate::text::clean;
-use crate::usage::facts::Total;
+use crate::usage::logic::Total;
 use indexmap::IndexMap;
 use memchr::memmem;
 use serde_json::Value;

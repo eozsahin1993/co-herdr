@@ -1,7 +1,7 @@
 //! The words for herdr's own sidebar.
 
 use super::{dot, mark};
-use crate::report::facts::{Need, Side, Turn};
+use crate::report::logic::facts::{Need, Side, Turn};
 use crate::ui::draw::{fit, span};
 
 /// The columns of a row in the agents list that no name has: its edges, the dot, herdr's " · ", and the bar that a

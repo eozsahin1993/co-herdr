@@ -1,12 +1,12 @@
 //! What the report asks herdr, git and GitHub, and what it makes of the answers: the topics.
 
-use super::facts::{Doing, Listed};
 use super::project::{Pull, Work};
 use super::testing::Shells;
-use super::topics::{Topic, Wait};
-use super::Report;
 use crate::claude::waits_for;
 use crate::herdr;
+use crate::report::logic::facts::{Doing, Listed};
+use crate::report::logic::topics::{Topic, Wait};
+use crate::report::Report;
 use crate::settings::catalog::Key;
 use crate::settings::Watch;
 use crate::system::{load, run, run_json, save};

@@ -1,7 +1,7 @@
 //! What the project is: whether it's on GitHub and has CI, its open pull requests, and what was merged.
 //! From gh, and from git what GitHub can't say.
 
-use super::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
+use crate::report::logic::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
 use crate::system::{run, run_json};
 use crate::text::clean;
 use crate::time::parse;

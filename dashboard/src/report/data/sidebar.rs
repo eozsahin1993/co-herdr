@@ -1,9 +1,9 @@
 //! What herdr's own sidebar shows of the topics while the report runs.
 
-use super::facts::{Ask, Doing, Far, Need, Side, Stage, Turn};
-use super::topics::{Known, Topic};
-use super::Report;
 use crate::herdr::{self, Shown};
+use crate::report::logic::facts::Side;
+use crate::report::logic::topics::Known;
+use crate::report::Report;
 use crate::state;
 use crate::system::again;
 use crate::time::now;
@@ -21,7 +21,7 @@ const KEEP: f64 = 15.0;
 /// A pane or a workspace, by its id.
 type Place = (&'static str, String);
 
-/// What the sidebar says of something, in words. The view's, see mod.rs.
+/// What the sidebar says of something, in words. The view's: ../mod.rs hands it over.
 pub type Words = fn(&Side) -> String;
 
 /// The report sends what herdr shows only if its config asks for it: see sidebar.sh, which writes that.
@@ -167,12 +167,12 @@ fn lines(known: &Known, project: &str, asks: Asks, now: f64, words: Words) -> In
         if let Some(place) = topic.place.as_ref().filter(|_| asks.stage) {
             lines.insert(
                 ("workspace", place.clone()),
-                json!({"tokens": {"stage": words(&Side::Far(topic.status.as_deref(), &far(known, topic)))}}),
+                json!({"tokens": {"stage": words(&Side::Far(topic.status.as_deref(), &known.far_for_sidebar(topic)))}}),
             );
         }
         if let Some(pane) = &topic.pane {
             // Without its lead, a worker that waits shows as itself.
-            let need = need(known, topic).map(|need| words(&Side::Need(need)));
+            let need = known.need(topic).map(|need| words(&Side::Need(need)));
             let works = asks.working && need.is_none() && topic.status.as_deref() == Some("working");
             let working = works.then(|| words(&Side::Working(now - topic.since)));
             // None for a lead that works: herdr puts what has no $first last, and that may also be an
@@ -212,26 +212,6 @@ fn lines(known: &Known, project: &str, asks: Asks, now: f64, words: Words) -> In
     lines
 }
 
-fn need(known: &Known, topic: &Topic) -> Option<Need> {
-    if topic.blocked() {
-        return Some(match topic.doing {
-            _ if topic.stuck => Need::Worker,
-            Doing::Asks(Ask::Question(_)) => Need::Question,
-            _ => Need::Answer,
-        });
-    }
-    let far = known.far(topic);
-    (far.turn == Some(Turn::You)).then_some(Need::Review(far.pull))
-}
-
-fn far<'a>(known: &'a Known, topic: &Topic) -> Far<'a> {
-    let mut far = known.far(topic);
-    if far.pull.is_none() && !known.github_read {
-        far.stages = vec![Stage::Unknown; far.stages.len()]; // there may be one: the pane says so, a line can't
-    }
-    far
-}
-
 /// Have herdr's agents list show what waits on the user, and below it the leads that work.
 fn view() -> io::Result<Option<String>> {
     ask(
@@ -262,7 +242,7 @@ fn ask(method: &str, params: Value) -> io::Result<Option<String>> {
 }
 
 #[cfg(test)]
-#[path = "tests/sidebar.rs"]
+#[path = "../tests/sidebar.rs"]
 mod in_a_world;
 
 #[cfg(test)]

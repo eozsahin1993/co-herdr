@@ -1,8 +1,8 @@
 //! The report in its pane: a row for each topic, and what was merged last.
 
 use super::{color, dot, mark, need_you, troubles, why, word};
-use crate::report::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
-use crate::report::facts::{Overview, Row, Step};
+use crate::report::logic::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
+use crate::report::logic::facts::{Overview, Row, Step};
 use crate::ui::draw::{first, fit, length, mix, pill, plain, s, span, Line};
 use crate::ui::live::Beat;
 use crate::ui::mouse::{page, Target};

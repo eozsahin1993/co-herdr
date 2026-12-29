@@ -1,12 +1,8 @@
-//! The report: this repo's topics, from herdr, git and gh. ask.rs finds out what is known of them, topics.rs what follows from
-//! it, and view/ draws that.
+//! The report: this repo's topics, from herdr, git and gh. data/ finds out what is known of them, logic/ what follows from it,
+//! and view/ draws that.
 
-mod ask;
-pub mod facts;
-mod project;
-mod sidebar;
-mod testing;
-mod topics;
+mod data;
+pub mod logic;
 mod view;
 
 use crate::herdr::Shown;
@@ -17,12 +13,12 @@ use crate::ui::draw::Line;
 use crate::ui::live::Beat;
 use crate::ui::theme::{self, Palette};
 use crate::Screen;
-use ask::Looks;
-use facts::Trouble;
-use sidebar::Sidebar;
+use data::sidebar::Sidebar;
+use data::topics::{listed_next, Looks};
+use logic::facts::Trouble;
+use logic::topics::Known;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use topics::Known;
 
 pub struct Report {
     pub project: String,
@@ -83,7 +79,7 @@ impl Screen for Report {
     }
 
     fn chat(&self) -> Vec<String> {
-        let listed = ask::listed_next(&self.project);
+        let listed = listed_next(&self.project);
         view::chat(&self.known().overview(&self.project), &listed, now())
     }
 
@@ -101,10 +97,10 @@ mod in_a_world;
 
 #[cfg(test)]
 mod tests {
-    use super::facts::Stage::{Finished, Later, Now, Unknown, Unrun};
-    use super::facts::{Doing, Far, Turn};
-    use super::project::{Project, Pull, Work};
-    use super::topics::{Topic, Wait};
+    use super::data::project::{Project, Pull, Work};
+    use super::logic::facts::Stage::{Finished, Later, Now, Unknown, Unrun};
+    use super::logic::facts::{Doing, Far, Turn};
+    use super::logic::topics::{Topic, Wait};
     use super::view::{dots, need_you};
     use super::*;
     use crate::ui::draw::{changes, hit, length, paint, paint_plain, s, Rgb};
@@ -120,7 +116,7 @@ mod tests {
     }
 
     fn word(turn: Turn) -> String {
-        view::word(&facts::At::Turn(turn)).to_owned()
+        view::word(&logic::facts::At::Turn(turn)).to_owned()
     }
 
     #[test]

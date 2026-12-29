@@ -1,6 +1,6 @@
 //! How the usage looks: in its pane, in the chat, and in herdr's own bar.
 
-use super::facts::{Facts, Length, Limits, Total, Used, Window};
+use super::logic::{Facts, Length, Limits, Total, Used, Window};
 use crate::ui::draw::{first, mix, plain, s, span, Line};
 use crate::ui::live::Beat;
 use crate::ui::theme::{self, Palette, WHITE};

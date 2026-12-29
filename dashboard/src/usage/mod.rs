@@ -1,7 +1,7 @@
 //! Usage: the plan limits, and the tokens today per topic.
 
-mod ask;
-pub mod facts;
+mod data;
+pub mod logic;
 mod view;
 
 use crate::claude::Tokens;
@@ -12,7 +12,7 @@ use crate::ui::draw::Line;
 use crate::ui::live::Beat;
 use crate::ui::theme::Palette;
 use crate::{bell, Screen};
-use facts::Facts;
+use logic::Facts;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 pub struct Usage {
@@ -38,9 +38,9 @@ impl Screen for Usage {
     const RESTS: bool = true;
 
     fn once(&self) {
-        let limits = ask::limits();
+        let limits = data::limits();
         self.facts().limits = limits;
-        let totals = ask::named(self.tokens.lock().unwrap_or_else(PoisonError::into_inner).look(midnight()));
+        let totals = data::named(self.tokens.lock().unwrap_or_else(PoisonError::into_inner).look(midnight()));
         self.facts().totals = Some(totals);
     }
 
@@ -54,7 +54,7 @@ impl Screen for Usage {
     }
 
     fn follow(&self) {
-        let in_bar = ask::in_bar();
+        let in_bar = data::in_bar();
         self.facts().in_bar = in_bar;
     }
 
@@ -70,5 +70,5 @@ impl Screen for Usage {
 
 /// One line for herdr's own bar.
 pub fn bar() -> String {
-    view::bar(&ask::limits(), ask::bar_width(), now())
+    view::bar(&data::limits(), data::bar_width(), now())
 }

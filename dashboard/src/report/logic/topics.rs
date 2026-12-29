@@ -1,9 +1,9 @@
 //! What is known of the topics, and what follows from it: what each is at, how far it is, whose turn it is, and their order.
-//! ask.rs finds it out.
+//! The files in ../data/ find it out.
 
 use super::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
-use super::facts::{At, Doing, Far, Merged, Other, Overview, Review, Row, Step, Trouble, Turn, Why};
-use super::project::{Project, Pull, Work};
+use super::facts::{Ask, At, Doing, Far, Merged, Need, Other, Overview, Review, Row, Step, Trouble, Turn, Why};
+use crate::report::data::project::{Project, Pull, Work};
 use crate::text::clean;
 use std::collections::{HashMap, HashSet};
 
@@ -254,6 +254,28 @@ impl Known {
                 turn => turn,
             },
         }
+    }
+
+    /// The same for herdr's sidebar, where a line can't say that there may be a pull request that isn't known yet.
+    pub fn far_for_sidebar<'a>(&'a self, topic: &Topic) -> Far<'a> {
+        let mut far = self.far(topic);
+        if far.pull.is_none() && !self.github_read {
+            far.stages = vec![Stage::Unknown; far.stages.len()];
+        }
+        far
+    }
+
+    /// What it needs from the user, if anything.
+    pub fn need(&self, topic: &Topic) -> Option<Need> {
+        if topic.blocked() {
+            return Some(match topic.doing {
+                _ if topic.stuck => Need::Worker,
+                Doing::Asks(Ask::Question(_)) => Need::Question,
+                _ => Need::Answer,
+            });
+        }
+        let far = self.far(topic);
+        (far.turn == Some(Turn::You)).then_some(Need::Review(far.pull))
     }
 
     fn row<'a>(&'a self, topic: &'a Topic) -> Row<'a> {

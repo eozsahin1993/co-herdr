@@ -1,6 +1,6 @@
 //! What the usage asks and reads.
 
-use super::facts::{Length, Limits, Total, Window};
+use super::logic::{Length, Limits, Total, Window};
 use crate::system::{load, run_json};
 use crate::text::clean;
 use crate::{herdr, state};

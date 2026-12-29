@@ -1,7 +1,7 @@
 //! The report as a short list, to post in a chat and read on a phone.
 
 use super::{need_you, of_ci, troubles, why, word};
-use crate::report::facts::{At, Doing, Listed, Merged, Overview, Review, Row, Stage::Finished, Step, Turn, Why};
+use crate::report::logic::facts::{At, Doing, Listed, Merged, Overview, Review, Row, Stage::Finished, Step, Turn, Why};
 use crate::ui::draw::span;
 
 pub fn chat(overview: &Overview, listed: &Listed, now: f64) -> Vec<String> {
