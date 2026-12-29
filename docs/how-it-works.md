@@ -192,8 +192,8 @@ whatever way, and keeps its verdict with the commit in the repo's git settings:
 | `branch.<branch>.coordChecked` | passed the coordinator's final check |
 | `branch.<branch>.coordSentBack` | the final check found something in |
 
-CI counts only where it ran on the branch itself, or on an earlier name of it. This repo first tries a commit on a branch
-`try/<commit>-<time>`, where a run never fails, so those say nothing.
+CI counts only where it ran on the branch itself, or on an earlier name of it. This repo first tries a commit on a branch under
+`try/`, where a run never fails. So no run under such a name counts, and no topic can be called that.
 
 `may-merge.sh` says no without a review, unless `Review` is `none`, and without a passed final check of the very commit to be
 merged. The coordinator's hook lets no `gh pr merge` through without its yes from the last ten minutes. A merge in any other

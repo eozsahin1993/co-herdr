@@ -302,13 +302,20 @@ the_runs_of_an_earlier_name_are_found_and_named() {
   jq -c 'last.conclusion = "failure"' "$T/all" >"$FAKE/runs"; refused "CI isn't green: checks is failure, on feat/old"
 }
 
-# On a branch try/<commit>-<time> a run ends as a success, whatever has failed in it.
+# On a branch under try/ a run ends as a success, whatever has failed in it.
 a_try_of_the_commit_is_no_run_of_its_own() {
+  local name
   ready; rm "$T/runs"; run_of checks completed success 5; cp "$FAKE/runs" "$T/all"
   jq -c 'map(.headBranch = "try/1a2b3c4-1766990000")' "$T/all" >"$FAKE/runs"; refused "CI hasn't run on feat/x at ${head:0:7}, only on a try of it"; lacks "earlier name"
   # Beside those of an earlier name only that counts, and a topic can have a name like that.
   jq -c '. + [.[0] + {headBranch: "feat/old", conclusion: "failure"}]' "$FAKE/runs" >"$T/both"; cp "$T/both" "$FAKE/runs"; refused "CI isn't green: checks is failure, on feat/old"; lacks "try/"
-  jq -c 'map(.headBranch = "try/new-colors")' "$T/all" >"$FAKE/runs"; passes "$may_merge" feat/x "$head"; has "try/new-colors is an earlier name of feat/x"
+  jq -c 'map(.headBranch = "try/mine")' "$T/all" >"$FAKE/runs"; refused "CI hasn't run on feat/x at ${head:0:7}, only on a try of it"; lacks "earlier name"
+  # Not even its own, if it's called that.
+  git branch -m feat/x try/new-colors; jq -c '.branch = "try/new-colors"' "$FAKE/pulls" >"$T/pulls"; cp "$T/pulls" "$FAKE/pulls"
+  for name in try/new-colors feat/old; do
+    jq -c --arg name "$name" 'map(.headBranch = $name)' "$T/all" >"$FAKE/runs"
+    run "$may_merge" try/new-colors "$head"; [[ $status != 0 ]] || fail "yes, with runs of $name"; has "CI says nothing on a branch called try/"; has "Give try/new-colors another name"
+  done
 }
 
 no_when_github_cant_say() { ready; touch "$FAKE/gh-down"; refused "can't read the pull requests"; }

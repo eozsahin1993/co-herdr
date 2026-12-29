@@ -46,7 +46,7 @@ skipped_checks_are_said() {
   jq -c 'map(. + {headBranch: "feat/old", conclusion: "failure", databaseId: 3})' "$FAKE/runs" >"$T/runs"; mv "$T/runs" "$FAKE/runs"; asks; ready; refused "CI isn't green: checks is failure"
   # A try before the push is none, however it went.
   jq -c 'map(. + {headBranch: "try/1a2b3c4-1766990000", conclusion: "success"})' "$FAKE/runs" >"$T/tried"; cp "$FAKE/runs" "$T/runs"; cp "$T/tried" "$FAKE/runs"
-  asks; ready; refused "CI hasn't run on feat/x at ${head:0:7} yet, only on a try of it"; mv "$T/runs" "$FAKE/runs"
+  asks; ready; refused "CI hasn't run on feat/x at ${head:0:7}, only on a try of it"; mv "$T/runs" "$FAKE/runs"
   # Even two others, and the later one is green: may-merge.sh says no as well.
   jq -c '[.[0] + {headBranch: "feat/older"}, .[0] + {headBranch: "feat/old", conclusion: "success", databaseId: 9}]' "$FAKE/runs" >"$T/runs"; mv "$T/runs" "$FAKE/runs"
   asks; ready; refused "CI isn't green: checks is failure"

@@ -43,6 +43,8 @@ done
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/start-agent.sh"
 
 [[ $branch =~ ^[a-z]+/[a-z0-9][a-z0-9._-]*$ ]] || die "branch must look like <type>/<slug>, e.g. fix/login-timeout"
+# Whatever ends well there, CI can't say so: see ci-runs.sh of coh-watch. One that already runs can still go on.
+[[ -n $again || $branch != try/* ]] || die "no topic can be called try/...: a push is tried on branches of that name, where CI never fails. Pick another type"
 name=${branch//\//-}
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "$name is too long for a herdr name (32 characters at most) or has other characters"
 [[ $name != *-coord ]] || die "a name ending in -coord is a coordinator's, and $name would be taken for one: pick another slug"

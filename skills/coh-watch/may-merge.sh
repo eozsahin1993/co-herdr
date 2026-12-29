@@ -128,7 +128,7 @@ renamed=false on=$(cut -sf4 <<<"$runs" | sort -u | grep . | paste -sd, - || true
 if [[ -z $runs ]]; then echo "if   the repo has no CI for this change: no run on ${head:0:7}"
 elif [[ $runs == tried ]]; then
   runs=""
-  no "CI hasn't run on $branch at ${head:0:7}, only on a try of it, which says nothing here: a run there is a success whatever failed in it. Wait for its own with watch-ci.sh $branch. If none comes, its lead adds a commit, without [skip ci], and pushes that"
+no "$(ci_tried "$branch" "$head")$([[ $branch == try/* ]] || echo " in the background. If none comes, its lead adds a commit, without [skip ci], and pushes that")"
 elif [[ -n $on && $on != "$branch" ]]; then
   # The branch may have had another name when they ran.
   renamed=true

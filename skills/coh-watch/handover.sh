@@ -94,7 +94,7 @@ if tree=$(turn_tree "$file") && cd "$tree"; then
         [[ $pushed == "$head" ]] || wrong+=("#$number is at ${pushed:0:7}, and the branch here at ${head:0:7}: push it")
         # One of which all was skipped, and that didn't run for the push, may have checked nothing: may-merge.sh finds that out.
         if ! runs=$(ci_runs "$branch" "$pushed" 2>/dev/null); then fact "CI couldn't be read"
-        elif [[ $runs == tried ]]; then wrong+=("CI hasn't run on $branch at ${pushed:0:7} yet, only on a try of it: wait for it with watch-ci.sh $branch in the background")
+        elif [[ $runs == tried ]]; then wrong+=("$(ci_tried "$branch" "$pushed")$([[ $branch == try/* ]] || echo " in the background")")
         elif [[ -z $runs ]]; then
           if (( $(date +%s) - $(git log -1 --format=%ct) < 120 )); then wrong+=("CI has no run for ${pushed:0:7} yet, which is new: wait for it with watch-ci.sh $branch in the background")
           else fact "no CI run"; fi

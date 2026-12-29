@@ -30,6 +30,8 @@ the_first_tab_is_the_leads() { passes "$start" fix/x; called "herdr tab rename t
 settings_of() { session_settings "$1" | jq -c 'del(.hooks, .env.TURN_FILE, .env.TURN_START)'; }
 leads_keep_their_notifications() { passes "$start" fix/x; equals "$(settings_of fix-x)" '{"env":{"COH_REVIEW_HOOK":"1"}}'; }
 
+no_topic_is_called_try() { exits 1 "$start" try/new-colors; has "no topic can be called try/"; not_called "worktree create"; }
+
 # One that ended, on another model: also after the next restart of herdr.
 a_lead_can_be_continued_on_another_model() {
   "$root/skills/coh-settings/settings.sh" set Permissions acceptEdits >/dev/null; passes "$start" fix/x --model sonnet
@@ -322,6 +324,7 @@ check starts_a_lead_on_a_new_branch
 check the_workspace_is_named_with_the_type
 check the_first_tab_is_the_leads
 check leads_keep_their_notifications
+check no_topic_is_called_try
 check a_lead_can_be_continued_on_another_model
 check a_worker_starts_no_lead
 check without_a_limit_any_number_may_be_busy
