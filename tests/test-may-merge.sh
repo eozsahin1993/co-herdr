@@ -157,10 +157,18 @@ those_of_the_push_count_beside_the_pull_requests() {
 # With [skip ci] in a commit of the push, or when GitHub loses it, only the pull request's runs are there, all skipped.
 no_when_nothing_ran_at_the_push() {
   ready; rm "$T/runs"; run_of checks completed skipped 5; run_of perf completed success 6
-  # At main's pushes alone, as for one that is only for main: it has nothing to do here.
-  jq -c '. + [{workflowName: "checks", event: "push", status: "completed", conclusion: "success", databaseId: 4, headSha: "other", headBranch: "main"}]' "$FAKE/runs" >"$T/all"
-  cp "$T/all" "$FAKE/runs"; passes "$may_merge" feat/x "$head"
-  jq -c 'last.headBranch = "feat/y"' "$T/all" >"$FAKE/runs"
+  # others <event> <branch>...: with runs of checks for another commit.
+  others() {
+    local all; all=$(jq -c --arg head "$head" 'map(.headSha //= $head)' "$T/all")
+    while [[ $# -gt 0 ]]; do
+      all=$(jq -c --arg event "$1" --arg branch "$2" '. + [{workflowName: "checks", event: $event, status: "completed", conclusion: "success", databaseId: 4, headSha: "other", headBranch: $branch}]' <<<"$all"); shift 2
+    done
+    echo "$all" >"$FAKE/runs"
+  }
+  cp "$FAKE/runs" "$T/all"
+  # One that is for main, tags or releases has nothing to do here, also if it runs for pull requests, and skips them.
+  others push main pull_request main push v1.0 push release/1 pull_request feat/y; passes "$may_merge" feat/x "$head"
+  others pull_request feat/y push feat/y
   refused "CI checked nothing in checks: all of it was skipped, and it didn't run at the push of ${head:0:7}"
 }
 

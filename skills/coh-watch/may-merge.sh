@@ -96,9 +96,11 @@ while IFS=$'\t' read -r result id workflow on; do
   case $result in
     ""|success|skipped|neutral) ;;
     unchecked)
-      # Some never have anything to do for a topic. But one that else runs when a branch is pushed didn't this time.
-      at_push=$(gh run list --workflow "$id" --event push --limit 100 --json headBranch --jq "any(.[]; .headBranch != \"${default#origin/}\")") || die "can't read the CI runs"
-      [[ $at_push != true ]] || no "CI checked nothing in $workflow: all of it was skipped, and it didn't run at the push of ${head:0:7}. Its lead adds a commit, without [skip ci], and pushes that" ;;
+      # Many never have anything to do for a topic, as those for tags, releases or bots. But one that lately ran for a commit's
+      # push and for its pull request both, on some branch, does its work at the push, and here it didn't.
+      at_push=$(gh run list --workflow "$id" --limit 100 --json event,headBranch,headSha --jq "map(select(.headBranch != \"${default#origin/}\"))"'
+        | any(group_by([.headBranch, .headSha])[]; map(.event) | contains(["push"]) and contains(["pull_request"]))') || die "can't read the CI runs"
+      [[ $at_push != true ]] || no "CI checked nothing in $workflow: all of it was skipped, and it didn't run at the push of ${head:0:7}. Its lead adds a commit, without [skip ci], and pushes that. If that changes nothing, the user merges it, on GitHub" ;;
     *)
       $renamed || on=""
       no "CI isn't green: $workflow is $result${on:+, on $on}" ;;
