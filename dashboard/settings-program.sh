@@ -1,0 +1,24 @@
+# shellcheck shell=bash
+# shellcheck source-path=SCRIPTDIR
+# Sourced: the program for skills/coh-settings/settings.sh, in $settings_program. It's the panes' one (binary.sh) under a name
+# of its own, a link, with a checksum of only the sources that know the settings. So after a change of the panes alone the
+# program from before still reads the settings, until the new one is there. One with other rules for them is never used.
+settings_dir=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+settings_key=$(cd "$settings_dir" && LC_ALL=C && cat src/setting*.rs | git hash-object --stdin) || settings_key=""
+settings_program="$settings_dir/bin/settings-${settings_key:0:12}"
+
+# link_settings: once $program is there. At once, as others may start it meanwhile.
+link_settings() {
+  local new="$settings_program.$$"
+  [[ -n $settings_key ]] || return 1
+  { ln -s "${program##*/}" "$new" && mv -f "$new" "$settings_program"; } 2>/dev/null || { rm -f "$new" 2>/dev/null; return 1; }
+}
+
+# settings_ready: whether it's there. Gets nothing.
+settings_ready() {
+  [[ ! -x $settings_program ]] || return 0
+  # shellcheck source=dashboard/binary.sh
+  source "$settings_dir/binary.sh"
+  [[ -n $program_key && -x $program ]] || return 1
+  link_settings || settings_program=$program  # a clone that this user can't write to
+}
