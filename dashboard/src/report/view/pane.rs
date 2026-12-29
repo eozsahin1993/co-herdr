@@ -2,7 +2,7 @@
 
 use super::{color, dot, mark, need_you, troubles, why, word};
 use crate::report::logic::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
-use crate::report::logic::facts::{Overview, Row, Step};
+use crate::report::logic::facts::{Facts, Row, Step};
 use crate::ui::draw::{first, fit, length, mix, pill, plain, s, span, Line};
 use crate::ui::live::Beat;
 use crate::ui::mouse::{page, Target};
@@ -25,35 +25,35 @@ fn reached(stage: Stage) -> bool {
     matches!(stage, Finished | Now | Bad | Unrun)
 }
 
-pub fn frame(overview: &Overview, (cols, rows): (i64, i64), now: f64, p: &Palette, beat: Option<Beat>) -> Vec<Line> {
-    let (topics, recent, open) = (&overview.topics, &overview.merged, overview.open);
-    let (count, need) = (topics.len() as i64, need_you(overview));
+pub fn frame(facts: &Facts, (cols, rows): (i64, i64), now: f64, p: &Palette, beat: Option<Beat>) -> Vec<Line> {
+    let (topics, recent, open) = (&facts.topics, &facts.merged, facts.open);
+    let (count, need) = (topics.len() as i64, need_you(facts));
     let recently = if recent.is_empty() { String::new() } else { format!(" · {} recently merged", recent.len()) };
-    let mut note = format!(" {open} open{recently}{}", troubles(overview));
-    if cols < length(overview.project) + length(&note) + if need.is_some() { 17 } else { 0 } {
-        note = format!(" {open} open{}", troubles(overview)); // the merged ones give way
+    let mut note = format!(" {open} open{recently}{}", troubles(facts));
+    if cols < length(facts.project) + length(&note) + if need.is_some() { 17 } else { 0 } {
+        note = format!(" {open} open{}", troubles(facts)); // the merged ones give way
     }
     // What needs the user stays in sight in a narrow pane too.
-    let mut head = vec![plain(overview.project).bold(), s(note, p.dim)];
+    let mut head = vec![plain(facts.project).bold(), s(note, p.dim)];
     if let Some(need) = need {
         let at = if cols >= 100 { 2 } else { 1 };
         head.splice(at..at, [plain("  "), pill(p.of_status(Some("blocked")), &need, p.ink)]);
     }
     let mut out = vec![head, vec![]];
-    if overview.herdr.is_none() {
+    if facts.herdr.is_none() {
         out.push(vec![s("  waiting for herdr", p.dim)]);
     } else if topics.is_empty() {
-        let none = if overview.repo { "  nothing open" } else { "  no other agents here, and no repository to report on" };
+        let none = if facts.repo { "  nothing open" } else { "  no other agents here, and no repository to report on" };
         out.push(vec![s(none, p.dim)]);
     }
     // One row per topic under one row of stage names, then a count of what's left out.
     let longest = topics.iter().map(|topic| length(topic.name)).max().unwrap_or(0).max(12);
-    let steps = overview.steps;
+    let steps = facts.steps;
     let bar = |gap: i64| (steps.len() as i64 - 1).max(0) * gap + 1;
     let name_width = longest.min((cols - 32 - bar(2)).max(12)).min(28);
     let gap = if cols >= name_width + 39 + bar(8) { 8 } else { 2 };
     let mut names: Vec<Line> = Vec::new();
-    if overview.repo && gap == 8 {
+    if facts.repo && gap == 8 {
         let stages: String = steps.iter().map(|&step| format!("{:8}", of_step(step))).collect();
         names.push(vec![s(format!("{}{stages}", " ".repeat(name_width as usize + 19)), p.dim)]);
     }

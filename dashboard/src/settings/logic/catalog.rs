@@ -359,6 +359,21 @@ pub fn split_words(text: &str) -> Option<(&str, &str)> {
     is_word(model).then_some((model, effort))
 }
 
+/// Whether the user merges, as `Merge` says: that's the default.
+pub fn user_merges(value: &str) -> bool {
+    ["you", ""].contains(&value)
+}
+
+/// Whether agents review, as `Review` says.
+pub fn agents_review(value: &str) -> bool {
+    value != "none"
+}
+
+/// How many may be busy at once, as `Workers` says. None without a limit.
+pub fn limit(value: &str) -> Option<usize> {
+    value.parse().ok().filter(|&limit| limit > 0)
+}
+
 /// Whether the panes move, as `Animations` says: they do unless it's off.
 pub fn animated(value: &str) -> bool {
     !value.eq_ignore_ascii_case("off")
