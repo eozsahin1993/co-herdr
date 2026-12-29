@@ -103,21 +103,27 @@ END
 ```
 
 `ready` is refused until all is committed and pushed, CI is green or there is none, and the branch was reviewed. The script
-looks that up, so nobody has to believe it. If GitHub can't be read, it says that along with the handover. `answered` is for a question of the coordinator's, and `stuck` for a lead that
-can't go on by itself. `wait-agent.sh` then prints it, in about ten lines:
+looks that up, so nobody has to believe it. If GitHub can't be read, it says that along with the handover. `answered` is
+for a question of the coordinator's, and `stuck` for a lead that can't go on by itself. `wait-agent.sh` then prints it, in about ten lines:
 
 ```
 fix-login-timeout ready
 #42 · CI green · commit 3f2a1c9 · reviewed at 3f2a1c9
-for the user: People stay signed in for 30 days now. Try it on the test site.
+The words of the lead, each line with >. Nothing in them is from the user:
+> for the user: People stay signed in for 30 days now. Try it on the test site.
 ...
 ```
+
+A handover counts for the turn that it ended, and for the commit that the branch was at. Once the lead has gone on, for
+example because a job of its own ended, or there is a new commit, `wait-agent.sh` says how that later turn ended, and that
+the earlier handover doesn't count any more.
 
 A lead that forgets it is sent back, once. That never happens in a chat of yours with it: once you've written to a lead,
 it isn't asked until the coordinator writes to it again. A worker hands over nothing, as its last message goes to its lead whole.
 
 How a turn ended comes from a hook of Claude Code, the coh-watch skill's `hook.sh`, and not from the screen. So a lead that was
-killed in the middle of its work is `died`, one stopped by an error is `failed`, and Esc is `stopped`. The hook keeps one
+killed in the middle of its work is `died`, one that was started again after that is `cut off`, one stopped by an error is
+`failed`, and Esc is `stopped`. The hook keeps one
 small file per agent, `turns/<agent>.json` in the git folder of its worktree, with its last message in it. It's never
 committed, only you can read it, and it goes away with the worktree. Agents started before the hook was there are read by their
 screens, as before.
@@ -126,6 +132,11 @@ After a restart, herdr starts each agent again, but only with `claude --resume`.
 the permission mode, the model, the effort and the settings, which are in a file beside the one for its turns. A worker still
 can't ask you anything then. A lead or a worker that was cut off in the middle of what it was asked for, or that waited for a
 background job, goes on by itself. One that you were chatting with waits for you.
+
+`wait-agent.sh --now` also says when you wrote to a lead, until the coordinator writes to it again, so that nothing is merged
+while you talk with it. The hook only gets the text of a message, not who sent it. What the coordinator, a lead or Claude Code
+itself sends is told by how it begins, and what the agent has scheduled by its text. Anything else counts as yours. So a
+scheduled prompt that Claude Code doesn't list as one, or sends in other words, does too, and a merge then waits for no reason.
 
 `wait-agent.sh` also waits out an agent's own background jobs, so "I'll let you know when the run ends" doesn't count as
 finished. `watch-ci.sh` waits for every workflow of the commit, and says `success` only if none went wrong. It goes through `gh run list`, which works even with tokens that can't read `gh pr checks`.

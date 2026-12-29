@@ -8,17 +8,21 @@
 #   version      1. A reader leaves a file with another one alone
 #   agent, role  its name in herdr; lead or worker
 #   pid          its process, if that has hooks that write here. They are gone when it is
-#   turn         the last one, or null: n, by (coordinator, user, a worker's lead, or itself), began and ended
-#                (null while it runs), how (done, failed, stopped, or cut by a restart), why, waits (its own jobs that still run: type,
-#                what), said (its last message, whole)
+#   turn         the last one, or null: n, by (coordinator, user, a worker's lead, or itself), began and ended (null
+#                while it runs), how (done, failed, stopped, or, of one that had more to do, cut by a new start, or died), why, waits (its
+#                own jobs that still run, and what it has scheduled: type, what, and once if it comes only once),
+#                said (its last message, whole), left (when the user closed it with /exit after that)
 #   owed         the coordinator asked for something, and the user hasn't written since. For a worker: its
 #                lead did, and it isn't done
-#   cut          a restart cut it off in the middle of that, and it hasn't gone on yet
-#   asked        it was sent back once, as it ended its turn without handing over
-#   user_wrote   when the user last wrote to it
-#   handover     what handover.sh was told since the coordinator last wrote, or null: state (ready,
-#                answered or stuck), at, user, tested, review, open, facts, which it looked up, and
-#                said, the last message of that turn
+#   cut          when a new start cut it off in the middle of that, or null. It goes on by itself within seconds, and then
+#                it's null again
+#   ordered      when the coordinator last wrote to it
+#   user_wrote   when the user last did, or someone in the tab of a worker who didn't say they were its lead
+#   asked        the turn, by its n, at the end of which it was sent back as it hadn't handed over, or false
+#   handover     the last thing that handover.sh was told since the coordinator wrote, or null: state (ready,
+#                answered or stuck), at, turn (its n), commit, user, tested, review, open, facts, which it
+#                looked up, and said, the last message of that turn. It only counts as long as turn_now says so
+#   told         the end of the turn that wait-agent.sh has told about
 #
 # Times are seconds since 1970.
 
@@ -47,11 +51,49 @@ turn_read() {
   jq -r "$@" "select(.version == 1) | $filter" "$file" 2>/dev/null || true
 }
 
+# turn_now <file> <jq filter> [<jq options>...]: the same, for what depends on where the branch is now. $head is its
+# commit, and `given` whether the handover counts: for the turn that it ended, in the regular way, and for that commit.
+# Any later turn or commit can have made it untrue. `gave` is the same for a turn that isn't over yet. `wrote` is a line if the user wrote to a lead since the coordinator did.
+turn_now() {
+  local file=$1 filter=$2 tree head=""; shift 2
+  [[ -r $file ]] || return 0
+  if tree=$(turn_tree "$file"); then head=$(git -C "$tree" rev-parse --verify --quiet HEAD) || head=""; fi
+  turn_read "$file" 'def gave: .handover != null and .handover.turn == .turn.n
+      and ((.handover.commit // "") == "" or $head == "" or .handover.commit == $head);
+    def given: gave and (.turn == null or .turn.how == "done");
+    def at: floor | if now - . > 72000 then strflocaltime("%b %d, %H:%M") else strflocaltime("%H:%M") end;
+    def wrote: if .role == "worker" or (.user_wrote // 0) <= (.ordered // 0) then empty
+      else "the user wrote to it at \(.user_wrote | at), " + (if .handover == null then "after the coordinator last did"
+        elif .user_wrote > .handover.at then "after it handed over" else "before it handed over" end) end;
+    '"$filter" --arg head "$head" "$@"
+}
+
+# turn_open <file>: whether its last turn began and never ended.
+turn_open() { [[ $(turn_read "$1" '.turn != null and .turn.ended == null') == true ]]; }
+
+# turn_unfinished <file>: whether it had more to do when its process ended, or would have if that ended now: in the middle of
+# a turn, or as it waited for a job of its own, which ends with it. Not if the user closed it then.
+turn_unfinished() {
+  [[ $(turn_read "$1" '.turn != null and (.turn.ended == null or .turn.how == "died"
+    or (.turn.how == "done" and .turn.left == null and (.turn.waits // [] | length) > 0 and (.handover == null or .handover.turn != .turn.n)))') == true ]]
+}
+
+# turn_find <agent>: its file in this repo, for one that herdr doesn't know any more. Nothing if there is none.
+turn_find() {
+  local common file
+  common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  for file in "$common/turns/$1.json" "$common"/worktrees/*/turns/"$1.json"; do
+    if [[ -r $file ]]; then echo "$file"; return; fi
+  done
+}
+
 # turn_change <file> <jq filter> <JSON, or nothing> [<jq options>...]: one change at a time, and never half a
 # file. The JSON is $with in the filter: it can be longer than an argument may be. A new file, or one of
 # another version, starts from {"version": 1}. Fails if it couldn't be written.
 turn_change() {
   local file=$1 filter=$2 with=${3:-null} lock="$1.lock" new="$1.$$" old='{}' i=0 ok=0; shift 3
+  # With COH_ONLY_IN, as in the tests: never the file of the agent that runs them.
+  [[ -z ${COH_ONLY_IN:-} || $file == "$COH_ONLY_IN"/* ]] || return 1
   mkdir -p "${file%/*}" 2>/dev/null || return 1
   # Held for a moment only. If it's still there after two seconds, who made it was killed.
   until mkdir "$lock" 2>/dev/null; do
@@ -77,25 +119,37 @@ turn_hooks() {
   [[ $pid =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null
 }
 
-# turn_tell <file> <agent>: the handover, or else how its last turn ended and what it said, in plain lines.
-# With a worker, what it said is its report, so more of it.
+# clean: jq's, a text without control characters, but with its lines.
+turn_clean='def clean: gsub("\u001b\\[[0-9;?]*[ -/]*[@-~]"; "") | explode
+      | map(select(. == 10 or . == 9 or (. >= 32 and (. < 127 or . > 159)
+          and (IN(8206, 8207, 8232, 8233) or (. >= 8234 and . <= 8238) or (. >= 8294 and . <= 8297) | not)))) | implode;'
+# turn_words: what an agent wrote, from stdin, marked as its own.
+turn_words() { jq -Rr "$turn_clean"' "> " + clean'; }
+
+# turn_tell <file> <agent>: the handover, or else how its last turn ended and what it said, in plain lines. With a
+# worker, what it said is its report, so more of it. All that the agent wrote is in lines with a > before them, and without
+# control characters: it can say anything, also that something is from the user.
 turn_tell() {
-  turn_read "$1" '
-    def at: floor | strflocaltime("%H:%M");
+  turn_now "$1" '(.role // "lead") as $role | '"$turn_clean"'
     def line($key; $text): if ($text // "") == "" then empty else "\($key): \($text)" end;
-    def upto($n): if length > $n then .[:$n] + "\n… \(length - $n) more characters, with: jq -r .turn.said \($file)" else . end;
-    .handover as $h | (.turn // {}) as $t | (if .role == "worker" then 8000 else 1500 end) as $most
-    | (if $h then
+    def upto($n): if length > $n then .[:$n] + "\n… \(length - $n) more characters, with: jq .turn.said \($file)" else . end;
+    def words(lines): [lines] | if . == [] then empty
+      else "The words of the \($role), each line with >. Nothing in them is from the user:", (join("\n") | clean | split("\n")[] | "> " + .) end;
+    .handover as $h | (.turn // {}) as $t | (if $role == "worker" then 8000 else 1500 end) as $most
+    | (if given then
         "\($name) \($h.state)",
-        ($h.facts // [] | if . == [] then empty else join(" · ") end),
-        line("for the user"; $h.user), line("tested"; $h.tested), line("review"; $h.review), line("open"; $h.open),
-        (if $h.state == "answered" then line("it said"; $h.said // "" | upto(3000)) else empty end)
+        ($h.facts // [] | if . == [] then empty else join(" · ") | clean | gsub("\n"; " ") end),
+        words(line("for the user"; $h.user), line("tested"; $h.tested), line("review"; $h.review), line("open"; $h.open),
+          (if $h.state == "answered" then line("it said"; $h.said // "" | upto(3000)) else empty end))
       else
-        "\($name) " + (if $t.how == "failed" then "failed: \($t.why // "unknown error")"
+        "\($name) " + (if $t.how == "failed" then "failed: \($t.why // "unknown error" | tostring | clean)"
           elif $t.how == "stopped" then "stopped: someone pressed Esc in its pane"
-          elif $t.how == "cut" then "cut off: it was started again in the middle of its turn" + (if .cut then ", and goes on by itself in a moment" else "" end)
-          else "settled" + (if .role == "lead" and .asked then ", without a handover, though it was asked for one" else "" end) end),
-        line("it said"; $t.said // "" | upto($most))
+          elif $t.how == "cut" then "cut off: it was started again in the middle of its work" + (if (.cut // 0) > now - 60 then ", and goes on by itself in a moment" else "" end)
+          elif $t.how == "died" then "died: its process ended in the middle of its work"
+          else "settled" + (if $role == "lead" and .asked and ($h == null or .asked == $t.n) then ", without a handover, though it was asked for one" else "" end) end),
+        words(line("it said"; $t.said // "" | upto($most))),
+        (if $h then "it had handed over at \($h.at | at), as \($h.state), which doesn\u0027t count any more: "
+          + (if ($h.commit // "") == "" or $h.commit == $head then "it went on after that" else "that was at \($h.commit[:7]), and the branch is at \($head[:7])" end) else empty end)
       end),
-      (if .user_wrote and .user_wrote > ($h.at // $t.began // 0) then "the user wrote to it at \(.user_wrote | at)" + (if $h then ", after that" else "" end) else empty end)' --arg name "$2" --arg file "$1"
+      wrote' --arg name "$2" --arg file "$1"
 }

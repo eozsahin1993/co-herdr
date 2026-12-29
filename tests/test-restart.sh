@@ -29,10 +29,11 @@ herdr_is_told_how_to_start_it_again() {
 nothing_is_told_without_all_of_it() { lead; export HERDR_PANE_ID=w1; begun startup; stays; not_called report-agent-session; }
 
 a_lead_that_was_cut_off_goes_on() {
-  lead; asks; again; wakes; equals "$(kept '[.turn.how, .cut]')" '["cut",true]'
-  passes "$wait_agent" feat-x; equals "$(head -1 <<<"$out")" "feat-x cut off: it was started again in the middle of its turn, and goes on by itself in a moment"
+  lead; asks; again; wakes; equals "$(kept '[.turn.how, .cut > 0]')" '["cut",true]'
+  passes "$wait_agent" feat-x; equals "$(head -1 <<<"$out")" "feat-x cut off: it was started again in the middle of its work, and goes on by itself in a moment"
+  jq -c '.cut -= 100' "$TURN_FILE" >"$T/n"; mv "$T/n" "$TURN_FILE"; passes "$wait_agent" feat-x --now; lacks "by itself"  # it should have by now
   again; wakes  # herdr was restarted before it could
-  prompt "<task-notification>go on"; equals "$(kept '[.cut, .turn.by, .owed]')" '[false,"itself",true]'
+  prompt "<task-notification>go on"; equals "$(kept '[.cut, .turn.by, .owed]')" '[null,"itself",true]'
   event Stop '{stop_hook_active: true, background_tasks: []}'; sent_back; stop; again; stays
 }
 
@@ -41,9 +42,33 @@ one_that_waited_for_a_job_of_its_own_goes_on_too() { lead; asks; stop "CI runs" 
 nobody_else_is_woken() {
   lead; again; stays                                       # it never had a turn
   prompt "what is this?"; again; stays                     # the user's own chat
-  asks; "$handover" answered </dev/null >/dev/null; again; stays
-  asks; git config branch.feat/x.coordHold true; again; stays
-  git config --unset branch.feat/x.coordHold; asks; begun compact; stays; begun startup; stays
+  asks; prompt "use blue instead"; again; stays; passes "$wait_agent" feat-x --now; has "feat-x cut off"; lacks "by itself"; has "the user wrote to it"
+  asks; passes "$handover" answered </dev/null; stop; again; stays; passes "$wait_agent" feat-x --now; has "feat-x answered"
+  asks; event SessionEnd '{reason: "prompt_input_exit"}'; again; stays  # they closed it, and opened it again
+  asks; begun compact; stays; begun startup; stays
+}
+
+# Nor does the wait say that it goes on.
+one_on_hold_waits() {
+  lead; asks; git config branch.feat/x.coordHold true; again; stays
+  passes "$wait_agent" feat-x --now; equals "$out" "feat-x cut off: it was started again in the middle of its work"
+}
+
+# Only a turn that is over makes a handover count, and any later one ends it.
+one_that_had_handed_over_goes_on_if_it_had_more_to_do() {
+  lead; asks; passes "$handover" answered </dev/null; again; wakes
+  itself; stop; sent_back; passes "$handover" answered </dev/null; stop; again; stays
+  itself; again; wakes; itself; stop; sent_back
+}
+
+one_that_was_told_as_dead_goes_on_too() {
+  lead; asks; killed; exits 1 "$wait_agent" feat-x; has "feat-x died"; again; wakes
+  passes "$wait_agent" feat-x --now; has "cut off"; has "goes on by itself"
+}
+
+# Claude Code brings that back itself.
+what_it_has_scheduled_wakes_it_anyway() {
+  lead; asks; event Stop '{session_crons: [{id: "a", prompt: "look at the build", recurring: true}]}'; again; stays
 }
 
 a_worker_goes_on_and_a_finished_one_does_not() {
@@ -69,6 +94,10 @@ check nothing_is_told_without_all_of_it
 check a_lead_that_was_cut_off_goes_on
 check one_that_waited_for_a_job_of_its_own_goes_on_too
 check nobody_else_is_woken
+check one_on_hold_waits
+check one_that_had_handed_over_goes_on_if_it_had_more_to_do
+check one_that_was_told_as_dead_goes_on_too
+check what_it_has_scheduled_wakes_it_anyway
 check a_worker_goes_on_and_a_finished_one_does_not
 check a_workers_lead_isnt_taken_for_the_user
 check a_worker_stays_a_worker
