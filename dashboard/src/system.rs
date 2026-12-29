@@ -15,10 +15,22 @@ use std::{fs, thread};
 /// Call work again and again, on a thread of its own, so a slow answer never stops the drawing.
 /// `hidden` is the seconds between while nobody sees the pane.
 pub fn every(shown: &Arc<Shown>, seconds: u64, hidden: u64, mut work: impl FnMut() + Send + 'static) {
-    let shown = Arc::clone(shown);
+    again(shown, (seconds, hidden), move || {
+        work();
+        (seconds, hidden)
+    });
+}
+
+/// The same for work that says itself how long to wait until the next time, or `else_wait` if it broke.
+pub fn again(shown: &Arc<Shown>, else_wait: (u64, u64), work: impl FnMut() -> (u64, u64) + Send + 'static) {
+    #[cfg(test)]
+    let Some(work) = crate::world::again(shown, work) else {
+        return;
+    };
+    let (shown, mut work) = (Arc::clone(shown), work);
     thread::spawn(move || loop {
         // Odd data must not end the thread: the next look may be fine.
-        let _ = catch_unwind(AssertUnwindSafe(&mut work));
+        let (seconds, hidden) = catch_unwind(AssertUnwindSafe(&mut work)).unwrap_or(else_wait);
         shown.rest(seconds, hidden);
     });
 }
@@ -48,6 +60,10 @@ fn end_of(command: &str, args: &[&str]) -> Option<(bool, String)> {
 }
 
 fn end_within(limit: Duration, command: &str, args: &[&str]) -> Result<Option<(bool, String)>, TooLong> {
+    #[cfg(test)]
+    if let Some(end) = crate::world::end_of(command, args) {
+        return Ok(end);
+    }
     let end = Instant::now() + limit;
     let child = Command::new(command).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let Ok(mut child) = child else { return Ok(None) };

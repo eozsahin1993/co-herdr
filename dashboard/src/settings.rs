@@ -94,6 +94,10 @@ impl Place {
 
     /// For the panes.
     pub fn here() -> &'static Self {
+        #[cfg(test)]
+        if let Some(place) = crate::world::place() {
+            return place;
+        }
         static HERE: OnceLock<Place> = OnceLock::new();
         HERE.get_or_init(|| Place::new(crate::data(), true))
     }
