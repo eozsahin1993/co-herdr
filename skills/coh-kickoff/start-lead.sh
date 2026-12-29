@@ -56,11 +56,13 @@ by=$(kept by)
 
 # A start that was cut off leaves the worktree, or also the lead: then this goes on from there.
 lead_runs=false
-if herdr agent get "$name" >/dev/null 2>&1; then lead_runs=true; fi
-if [[ -z $queued ]]; then
-  ! $lead_runs || die "a live herdr agent is already named $name"
-  [[ ! -e $path ]] || die "$path already exists"
+if herdr agent get "$name" >/dev/null 2>&1; then
+  [[ -n $queued ]] || die "a live herdr agent is already named $name"
+  our_agents | jq -e --arg name "$name" 'any(.[]; .name == $name)' >/dev/null \
+    || die "a live herdr agent is already named $name, in another project. $branch stays queued: start it once that one is gone"
+  lead_runs=true
 fi
+[[ -n $queued || ! -e $path ]] || die "$path already exists"
 choose_model lead "$given_model" "$given_effort"
 
 # take_place: keeps the topic in the queue, and marks it as being started if there's a place for it: one that is free,

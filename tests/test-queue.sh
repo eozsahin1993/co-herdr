@@ -190,6 +190,19 @@ one_that_runs_already_is_taken_off() {
   passes "$queue"; equals "$(queued)" "fix/z"
 }
 
+# herdr's names count for all projects.
+a_lead_of_another_project_with_that_name_is_not_its() {
+  full; passes "$start" fix/x --brief "$(brief x)"
+  git init -q "$T/code/other"; git -C "$T/code/other" commit -q --allow-empty -m first; git -C "$T/code/other" worktree add -q -b fix/x "$T/other-x"
+  jq -nc --arg path "$T/other-x" --arg key "$T/code/other/.git" '{workspace_id: "w9", label: "fix-x", worktree: {is_linked_worktree: true, repo_key: $key, checkout_path: $path}}' >>"$FAKE/workspaces"
+  agent w9 fix-x working
+  passes "$queue"; equals "$(queued)" fix/x
+  # Nor does it get the brief.
+  is feat-a idle; is fix-x idle
+  exits 1 "$start" fix/x; has "in another project"; equals "$(prompted fix-x)" 0; equals "$(queued)" fix/x; not_called "worktree create"
+  is fix-x gone; passes "$start" fix/x; has "lead fix-x"; equals "$(queued)" ""
+}
+
 without_a_limit_nothing_is_kept() {
   leads_run
   passes "$start" fix/x --brief "$(brief x)"; has "it has its brief"; equals "$(prompted fix-x)" 1
@@ -254,6 +267,7 @@ check a_lead_that_did_not_get_its_brief_gets_it_the_next_time
 check a_setup_that_fails_keeps_it_queued
 check one_that_never_waited_and_is_refused_is_not_queued
 check one_that_runs_already_is_taken_off
+check a_lead_of_another_project_with_that_name_is_not_its
 check without_a_limit_nothing_is_kept
 check a_brief_that_is_not_there_starts_nothing
 check a_branch_that_is_there_already_is_not_queued
