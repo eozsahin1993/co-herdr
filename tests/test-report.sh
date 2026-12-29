@@ -197,6 +197,17 @@ only_the_last_run_of_a_workflow_counts() {
   report 80 22; [[ $(row feat-a) == *"●━●━✗─○─○  0m  #1" ]] || fail "$out"
 }
 
+# As when a new branch begins at the commit of another one, and its next push ends the run there.
+another_branchs_run_of_the_same_commit_does_not_count() {
+  replaced 95 CANCELLED 90 SUCCESS
+  jq -c '.[0].headBranch = "feat/other" | .[1].headBranch = "feat/a" | map(.event = "push")' "$FAKE/runs" >"$T/other"; mv "$T/other" "$FAKE/runs"
+  checked a 1 "$(named 95 CANCELLED)" "$(named 90 SUCCESS)"
+  report 80 22; [[ $(row feat-a) == *"●━●━●━◉─○  0m  #1" ]] || fail "$out"
+  # Also for a token that can't read checks.
+  touch "$FAKE/no-checks"; workflow "  pull_request:"
+  report 80 22; [[ $(row feat-a) == *"●━●━●━◉─○  0m  #1" ]] || fail "$out"
+}
+
 only_the_last_run_counts_without_the_checks_too() {
   workflow "  pull_request:"
   unreadable a 1
@@ -1143,6 +1154,7 @@ check without_the_checks_ci_is_what_the_workflow_runs_say
 check a_run_cancelled_before_it_began_did_not_fail_and_did_not_pass
 check a_cancelled_workflow_run_is_told_apart_without_the_checks_too
 check only_the_last_run_of_a_workflow_counts
+check another_branchs_run_of_the_same_commit_does_not_count
 check only_the_last_run_counts_without_the_checks_too
 check without_the_runs_either_ci_is_unknown
 check runs_that_do_not_fit_in_one_list_are_asked_for_by_commit
