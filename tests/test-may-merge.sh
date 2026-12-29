@@ -169,6 +169,9 @@ no_when_nothing_ran_at_the_push() {
   # One that is for main, tags or releases has nothing to do here, also if it runs for pull requests, and skips them.
   others push main pull_request main push v1.0 push release/1 pull_request feat/y; passes "$may_merge" feat/x "$head"
   others pull_request feat/y push feat/y
+  # Skipped for the push as well, as one whose jobs are only for main: that's how it is meant.
+  jq -c --arg head "$head" '. + [{workflowName: "checks", event: "push", status: "completed", conclusion: "skipped", databaseId: 8, headSha: $head, headBranch: "feat/x"}]' "$FAKE/runs" >"$T/both"
+  cp "$FAKE/runs" "$T/without"; cp "$T/both" "$FAKE/runs"; passes "$may_merge" feat/x "$head"; cp "$T/without" "$FAKE/runs"
   refused "CI checked nothing in checks: all of it was skipped, and it didn't run at the push of ${head:0:7}"
 }
 

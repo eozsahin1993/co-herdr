@@ -73,11 +73,11 @@ fi
 
 # The latest run of each workflow on that commit, as watch-ci.sh waits for them. Another branch can have the commit too, and
 # its run may have been ended by its next push: that's not this one's.
-# A workflow that has only skipped runs is told as "unchecked", with its id.
+# A workflow that has only skipped runs, and none for the push, is told as "unchecked", with its id.
 runs_on_it() {
   gh run list "$@" --commit "$head" --limit 100 --json workflowName,workflowDatabaseId,event,headBranch,status,conclusion,databaseId --jq '
     group_by(.workflowName)[] | [group_by([.event, .headBranch])[] | max_by(.databaseId) | .result = if .status == "completed" then .conclusion else .status end]
-      | if all(.[]; .result == "skipped") then .[:1][] | .result = "unchecked" else .[] end
+      | if all(.[]; .result == "skipped" and .event != "push") then .[:1][] | .result = "unchecked" else .[] end
       | [.result, .workflowDatabaseId // .workflowName, .workflowName, .headBranch // ""] | map(tostring) | join("\t")'
 }
 runs=$(runs_on_it --branch "$branch") || die "can't read the CI runs"
