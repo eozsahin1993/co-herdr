@@ -59,9 +59,10 @@ trap 'exit 1' INT TERM HUP
 # In the background, or it would only notice at the end of it that it's to stop.
 pause() { sleep "$1" >/dev/null 2>&1 & wait $! || true; }
 
-echo "$short goes to GitHub as $branch first, where all checks run. That takes some minutes: give git push 10, or run it in the background"
+echo "$short goes to GitHub as $branch first, where all checks run. That takes about 4 minutes: run git push in the background, or give it 10"
 pushed=true
-git push --quiet "$remote" "$commit:refs/heads/$branch" || refuse "$branch couldn't be pushed, as said above"
+# GitHub's offer to open a pull request for it is for nobody.
+git push --quiet "$remote" "$commit:refs/heads/$branch" 2>"$said" || refuse "$branch couldn't be pushed: $(cat "$said")"
 
 began=$SECONDS failed=0 runs=""
 while :; do

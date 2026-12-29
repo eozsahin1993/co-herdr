@@ -85,6 +85,8 @@ without_an_answer_it_is_refused_with_a_way_for_a_person() {
   touch "$T/no-gh"; exits 1 tests/try.sh; has "not logged in"; has "gh can't read $T/origin.git"; has "$for_a_person"
   mkdir "$T/few"; local tool; for tool in bash git dirname grep sed cut cat mktemp rm; do ln -s "$(type -P "$tool")" "$T/few/$tool"; done
   PATH="$T/few" exits 1 tests/try.sh; has "this needs gh"; has "$for_a_person"
+  rm "$T/no-gh"; printf '#!/bin/sh\necho "not here" >&2; exit 1\n' >"$T/origin.git/hooks/pre-receive"; chmod +x "$T/origin.git/hooks/pre-receive"
+  exits 1 tests/try.sh; has "couldn't be pushed: remote: not here"; has "$for_a_person"
   git remote set-url origin "$T/nowhere"; exits 1 tests/try.sh; has "origin can't be reached"; has "$for_a_person"
 }
 
