@@ -16,11 +16,13 @@
 #   branch.<branch>.coordChecked    it passed the final check
 #   branch.<branch>.coordSentBack   its final check found something to fix
 # And one that is the folder of a worktree, without the path to it:
-#   branch.<branch>.coordLead       from where its lead had it reviewed, if that isn't where it's checked out: so sweep.sh knows whose it is
+#   branch.<branch>.coordLead       whose lead had it reviewed, if it isn't checked out there: so sweep.sh knows whose it is
 set -euo pipefail
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=bin/installed.sh
 source "$here/../../bin/installed.sh"
+# shellcheck source=skills/coh-watch/turn.sh
+source "$here/../coh-watch/turn.sh"
 open="$data/state/reviews"   # one file for each that runs
 
 usage() { sed -n '5,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -100,8 +102,11 @@ base=$(git rev-parse --verify --quiet "refs/remotes/origin/$default" || git rev-
   || die "can't find the default branch $default"
 tree=$(git worktree list --porcelain | awk -v ref="branch refs/heads/$branch" '/^worktree /{at = substr($0, 10)} $0 == ref {print at}')
 
-from=$(git rev-parse --show-toplevel)
-if [[ $kind == diff && $tree != "$from" ]]; then git config "branch.$branch.coordLead" "$(basename "$from")" 2>/dev/null || true; fi
+if [[ $kind == diff ]]; then
+  # The lead has its file in its own worktree, wherever it has gone to work: its reviewer and its workers know that too.
+  lead_tree=$(turn_tree "${TURN_FILE:-}") || lead_tree=$(git rev-parse --show-toplevel)
+  if [[ $tree != "$lead_tree" ]]; then git config "branch.$branch.coordLead" "$(basename "$lead_tree")" 2>/dev/null || true; fi
+fi
 
 # The lead's pane: the agent that kickoff named after the branch, or else one in its worktree.
 pane=$(herdr agent list 2>/dev/null | jq -r --arg name "${branch//\//-}" --arg tree "${tree:-/nowhere}" \

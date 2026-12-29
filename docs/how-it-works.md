@@ -223,7 +223,7 @@ script, so it costs no tokens. It leaves alone any worktree with a tab whose age
 only while something in it is open, including anything that waits on you.
 
 A lead can have more to do than its worktree's branch shows. So `sweep.sh` also looks at every branch that was checked out there, at those
-that the lead had reviewed from there, which `review.sh` notes as `branch.<branch>.coordLead`, and at what its hook has written
+that the lead had reviewed elsewhere, as in a clone or a second worktree, which `review.sh` notes as `branch.<branch>.coordLead`, and at what its hook has written
 down about its turns.
 
 `/coh cleanup` runs `cleanup.sh`, which finds out where you typed it. A lead that runs it is working itself, so it only checks,

@@ -111,15 +111,14 @@ merged_with() {
 }
 # more_of <path> <branch>: what else its lead has open, or nothing: "keep" and a pull request from another branch, or "read" and one with
 # commits that are in none that was merged, with a tab between. Its branches are those that were checked out in its worktree, and those
-# that it had reviewed from there, as review.sh notes. One that another topic has checked out in its workspace is that one's.
+# that it had reviewed elsewhere, as review.sh notes. One that another topic has checked out in its workspace is that one's.
 # A branch that has nothing in common with the default one, as for screenshots, is never merged. Fails if git, herdr or GitHub can't say.
 more_of() {
   local lead name names noted tip tips open other others="" unmerged="" known
   lead=$(basename "$1")
-  other=$(herdr workspace list | jq -r --arg common "$common" --arg path "$1" '.result.workspaces[].worktree
-    | select(.is_linked_worktree == true and .repo_key == $common and .checkout_path != $path) | .checkout_path') || return 1
+  other=$(worktrees | cut -f3) || return 1
   while IFS= read -r name; do
-    [[ ! -d $name ]] || others+="$(git -C "$name" branch --show-current)"$'\n' || return 1
+    [[ $name == "$1" || ! -d $name ]] || others+="$(git -C "$name" branch --show-current)"$'\n' || return 1
   done <<<"$other"
   names=$(turn_branches "$1" "$lead") || return 1
   noted=$(git config --get-regexp '^branch\..*\.coordlead$') || [[ $? == 1 ]] || return 1  # 1: there is none

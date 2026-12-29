@@ -368,7 +368,14 @@ a_branch_that_it_only_had_reviewed_is_its_own_too() {
   # The same while it has a worktree of its own for that. Not if that is another topic, with a workspace.
   git config --unset branch.feat/y.coordLead; git worktree add -q "$T/worktrees/feat-y" feat/y; verdict "done" feat/x "all in main"
   (cd "$path" && "$root/skills/coh-review/review.sh" diff feat/y >/dev/null 2>&1); verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; stays
-  workspace w2 "$T/worktrees/feat-y" feat-y; passes "$sweep"; has "in main"; lacks "from feat/y"
+  # Also when the review ran in that one: the lead's file says whose it is.
+  git config --unset branch.feat/y.coordLead
+  (cd "$T/worktrees/feat-y" && TURN_FILE="$repo/.git/worktrees/feat-x/turns/feat-x.json" "$root/skills/coh-review/review.sh" diff feat/y >/dev/null 2>&1)
+  verdict keep feat/x "its lead has pull request #8 open too, from feat/y"
+  # The coordinator is no topic.
+  workspace w2 "$T/worktrees/feat-y" app-coord; verdict keep feat/x "its lead has pull request #8 open too, from feat/y"
+  jq -c 'if .workspace_id == "w2" then .label = "feat-y" else . end' "$FAKE/workspaces" >"$T/spaces"; cp "$T/spaces" "$FAKE/workspaces"
+  passes "$sweep"; has "in main"; lacks "from feat/y"
   passes "$sweep" --remove-done; has "w1 feat-x: removed"
 }
 
