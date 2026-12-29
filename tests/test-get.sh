@@ -562,11 +562,13 @@ as_a_plugin_it_updates_nothing_without_a_yes() {
   "$real_git" -C "$there" checkout -q -f main; passes installed_plugin; lacks "Update it?"
 }
 
-# Such as 0.3.0, which has no heel open.
+# Such as 0.3.0, or a clone on main from before the name Heel, which nothing updates by itself: the plugin only runs heel.
 as_a_plugin_it_says_when_the_one_here_is_too_old() {
-  machine git jq herdr gh claude; used_before; answers=("A key for it" 'n\r'); passes installed_plugin
-  "$real_git" -C "$HOME/.local/share/heel" rm -q bin/open.sh; answers=()
-  passes installed_plugin; has "The plugin needs a newer Heel than the one in ~/.local/share/heel. To update that one: heel update"; lacks "Ready."
+  machine git jq herdr gh claude; used_before; as_before; local there="$HOME/.local/share/co-herdr"
+  "$real_git" clone -q "$HEEL_REPO" "$there"; "$real_git" -C "$there" checkout -q -B main v0.1.0
+  : >"$there/bin/open.sh"; "$real_git" -C "$there" add -A; "$real_git" -C "$there" commit -qm "coh open"
+  "$there/install.sh"; answers=()
+  passes installed_plugin; has "The plugin needs a newer Heel than the one in ~/.local/share/co-herdr. To update that one: coh update"; lacks "Ready."
 }
 
 as_a_plugin_it_asks_before_it_gets_a_tool() {

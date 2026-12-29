@@ -476,7 +476,7 @@ version_of() { "$1" --version 2>/dev/null | sed -nE '1s/^[^0-9]*([0-9][0-9.]*).*
 next() {
   local run=$cmd project="" where note
   $on_path || run=$(short "$bin")/$cmd
-  if $plugin && [[ ! -e $clone/bin/open.sh ]]; then
+  if $plugin && [[ ! -e $clone/bin/heel ]]; then
     say "The plugin needs a newer $name than the one in $(short "$clone"). To update that one: $run update"
   elif $plugin; then
     say "Ready. In herdr, go to a pane in your project, and:"
