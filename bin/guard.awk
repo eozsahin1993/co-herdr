@@ -40,7 +40,7 @@ END {
   }
   report()
 }
-function report() { if (found != "") { gsub(/[\001-\037]+/, " ", found); print substr(found, 1, 120) } exit }
+function report() { if (found != "") { gsub(/[\001-\037]+/, " ", found); print substr(found, 1, 120) } else if (merges != "") print "merge" merges; exit }
 function words(text, set,   i, n, list) { n = split(text, list, " "); for (i = 1; i <= n; i++) set[list[i]] = 1 }
 function queue(text, where) { if (text != "" && jobs < 50) { JOB[++jobs] = text; JOB_DIR[jobs] = where } }
 
@@ -374,7 +374,7 @@ function git(   i, was, sub_, refs) {
   else if (sub_ == "rev-parse" && has("^--show-toplevel$")) output = dir
   dir = was
 }
-# A merge on GitHub: guard.sh looks whether that commit may be. "merge none" if it names no commit.
+# A merge on GitHub: guard.sh looks whether each of these commits may be, if nothing else is refused. "none" for one that names none.
 function gh(   i, at, commit) {
   for (i = 2; i < n; i++) {
     if (A[i] == "pr" && A[i + 1] == "merge") at = i
@@ -385,7 +385,8 @@ function gh(   i, at, commit) {
     if (A[i] ~ /^--match-head-commit=/) commit = substr(A[i], 21)
     if (A[2] == "api" && A[i] ~ /\/pulls\/[^\/]*\/merge$/ && has("^(-X|--method)?=?PUT$")) at = i
   }
-  if (at && !has("^(--help|-h|--disable-auto)$")) found = "merge " (commit == "" ? "none" : commit)
+  if (commit !~ /^([0-9a-f]+|any)$/) commit = "none"
+  if (at && !has("^(--help|-h|--disable-auto)$")) merges = merges " " commit  # and the rest is read all the same
 }
 
 function shell_code(here, string,   i) {

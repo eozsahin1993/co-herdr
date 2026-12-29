@@ -101,8 +101,8 @@ The first of these that is true:
 | `reviewing` | a fresh reviewer looks at the lead's change, or the coordinator does its final check |
 | `fixing CI` | CI failed on the last commit, and the lead is at work, or a worker of its |
 | `running tests` | the lead, or a worker of its, runs the project's tests |
-| `working` | the lead is at work on anything else |
-| `CI running` | the lead's turn is over, and CI still runs |
+| `working` | the lead is at work on anything else, or a worker of its is |
+| `CI running` | the lead's turn is over, and CI still runs, whatever its workers do |
 | `CI failed` | CI failed, and nobody works on it |
 | `CI not run` | CI was cancelled before it began, and nobody works on it |
 | `on hold` | the lead is done, and you have the topic on hold |

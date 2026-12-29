@@ -126,7 +126,10 @@ whatever way, and keeps its verdict with the commit in the repo's git settings:
 
 `may-merge.sh` says no without a review, unless `Review` is `none`, and without a passed final check of the very commit to be
 merged. The coordinator's hook lets no `gh pr merge` through without its yes from the last ten minutes. A merge in any other
-way, such as on GitHub, isn't seen.
+way, such as on GitHub, isn't seen. A pull request from a fork is yours to review and merge there.
+
+Only an answer whose last line is a plain `verdict: ok` passes. What a reviewer quotes, such as a verdict in the pull request's
+text, doesn't.
 
 ### Cleaning up
 

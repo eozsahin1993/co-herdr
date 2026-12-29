@@ -219,9 +219,10 @@ impl Topic {
         more.filter(|_| !self.blocked()).unwrap_or(self.since)
     }
 
-    /// Whether agents are at it, so that its row moves: the lead, a reviewer, or a worker if CI isn't right.
+    /// Whether agents are at it, so that its row moves: the lead, a reviewer, or a worker. While CI runs, that is what
+    /// a lead waits for whose own turn is over.
     fn busy(&self, far: &Far) -> bool {
-        let helped = self.helped && matches!(far.ci, Bad | Unrun);
+        let helped = self.helped && far.ci != Now;
         far.turn.is_none() && (self.works() || !self.blocked() && (self.reviewing.is_some() || helped))
     }
 
@@ -297,13 +298,13 @@ impl Facts {
         if !self.repo {
             return nothing;
         }
-        let at_work = topic.works() || topic.blocked();
+        let at_work = topic.works() || topic.helped || topic.blocked();
         let turn = |commit: &str| {
             // What still runs in the background changes nothing about a commit that is checked.
             let checked = !commit.is_empty() && topic.checked == commit;
             match topic.status() {
                 Some("working" | "blocked") => None,
-                _ if topic.reviewing.is_some() || topic.testing.is_some() && !checked => None,
+                _ if topic.helped || topic.reviewing.is_some() || topic.testing.is_some() && !checked => None,
                 _ if topic.held => Some(Turn::Held),
                 _ if !checked => Some(Turn::Check),
                 _ if topic.yours => Some(Turn::You),
@@ -1191,6 +1192,10 @@ mod tests {
                 let word = if checked == "new" { turn.word() } else { "running tests" };
                 assert_eq!(facts.topics[0].look(&facts.far(&facts.topics[0]), &OWN).1, word, "{checked} {yours} {held}");
                 facts.topics[0].testing = None;
+                // But a worker that is at it can still change something.
+                facts.topics[0].helped = true;
+                assert_eq!(facts.topics[0].look(&facts.far(&facts.topics[0]), &OWN), (OWN.yellow, "working".to_owned()));
+                facts.topics[0].helped = false;
                 // Pushed since GitHub was read: what it said of CI is about another commit.
                 facts.ahead = HashSet::from(["a".to_owned()]);
                 assert_eq!(facts.topics[0].look(&facts.far(&facts.topics[0]), &OWN).1, "CI running");

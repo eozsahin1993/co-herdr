@@ -55,6 +55,11 @@ a_yes_leaves_a_mark_and_a_no_takes_it_off() {
   git config branch.feat/x.coordHold true; refused "on hold"; [[ ! -e $mark ]] || fail "the mark is still there"
 }
 
+one_from_a_fork_is_the_users_to_merge() {
+  ready; jq -c '.isCrossRepository = true' "$FAKE/pulls" >"$T/pulls"; mv "$T/pulls" "$FAKE/pulls"
+  refused "pull request #7 is from a fork"; has "the user reviews and merges it, on GitHub"
+}
+
 it_begins_with_the_settings_in_force() { ready; passes "$may_merge" feat/x "$head"; equals "$(head -1 <<<"$out")" "$("$settings" line)"; }
 
 no_while_the_user_reviews_it_with_their_words() {
@@ -157,6 +162,7 @@ check yes_when_nothing_is_in_the_way
 check no_without_a_passed_final_check_of_that_commit
 check no_without_a_review_unless_the_user_wants_none
 check a_yes_leaves_a_mark_and_a_no_takes_it_off
+check one_from_a_fork_is_the_users_to_merge
 check it_begins_with_the_settings_in_force
 check no_while_the_user_reviews_it_with_their_words
 check no_for_a_review_without_words_and_how_to_take_it_off

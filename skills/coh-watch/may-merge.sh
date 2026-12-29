@@ -15,7 +15,7 @@ set -euo pipefail
 [[ $# -eq 2 ]] || { echo "usage: may-merge.sh <branch> <checked commit>" >&2; exit 2; }
 branch=$1
 die() { echo "no   $*"; exit 1; }
-checked=$(git rev-parse --verify --quiet "$2^{commit}") || die "$2 is no commit here: fetch, and check the branch again"
+checked=$(git rev-parse --verify --quiet "$2^{commit}") || die "$2 is no commit here: fetch, and check the branch again. If it's from a fork, the user merges it, on GitHub"
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=bin/installed.sh
 source "$here/../../bin/installed.sh"
@@ -46,9 +46,10 @@ fi
 
 # A fork's branch can have the same name: that's not this topic's.
 pull=$(gh pr list --state open --head "$branch" --json number,headRefOid,isDraft,isCrossRepository \
-  --jq 'map(select(.isCrossRepository != true))[0] // empty | "\(.number) \(.headRefOid) \(.isDraft // false)"') || die "can't read the pull requests"
+  --jq '(map(select(.isCrossRepository != true)) + .)[0] // empty | "\(.number) \(.headRefOid) \(.isDraft // false) \(.isCrossRepository // false)"') || die "can't read the pull requests"
 [[ -n $pull ]] || die "no open pull request from $branch"
-read -r number head draft <<<"$pull"
+read -r number head draft fork <<<"$pull"
+[[ $fork != true ]] || die "pull request #$number is from a fork, which nothing here can check by its branch: the user reviews and merges it, on GitHub. Tell them so"
 [[ $draft != true ]] || no "pull request #$number is a draft"
 if [[ -n $told ]]; then
   at=$(of_topic coordMergeAt)

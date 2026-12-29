@@ -41,13 +41,16 @@ fi
 # In bytes: faster, and no text is invalid.
 found=$(LC_ALL=C awk -f "$here/guard.awk" <<<"$input" 2>/dev/null) || exit 0
 if [[ $found == "merge "* ]]; then
-  commit=${found#merge }
-  yes="$data/state/may-merge"
-  # A stack is merged by its number: for that, any yes has to do.
-  if [[ $commit =~ ^[0-9a-f]{40}$ ]]; then yes+="/$commit"; elif [[ $commit != any ]]; then yes=/nowhere; fi
-  if [[ -n $(find "$yes" -type f -mmin -10 2>/dev/null) ]]; then exit 0; fi
+  may=true
+  for commit in ${found#merge }; do
+    yes="$data/state/may-merge"
+    # A stack is merged by its number: for that, any yes has to do.
+    if [[ $commit =~ ^[0-9a-f]{40}$ ]]; then yes+="/$commit"; elif [[ $commit != any ]]; then yes=/nowhere; fi
+    [[ -n $(find "$yes" -type f -mmin -10 2>/dev/null) ]] || may=false
+  done
+  ! $may || exit 0
   jq -nc '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
-    permissionDecisionReason: "Merge only on a yes of the coh-watch skill'"'"'s may-merge.sh <branch> <the commit you checked>, right before, and with the option it gives: --match-head-commit <commit>. Run it in a command of its own."}}'
+    permissionDecisionReason: "Merge only on a yes of the coh-watch skill'"'"'s may-merge.sh <branch> <the commit you checked>, right before, and with the option it gives: --match-head-commit <commit>. Run it in a command of its own. One from a fork is the user'"'"'s to merge, on GitHub."}}'
   exit 0
 fi
 [[ -n $found ]] || exit 0

@@ -42,7 +42,8 @@ ends() {
 running() { jq -nc '{background_tasks: ($ARGS.positional | map({id: ., type: "subagent", status: "running"}))}' --args -- "$@"; }
 mark() { git config --get "branch.feat/x.$1" || echo none; }
 labels() { jq -r 'select(.name == "feat-x") | .tokens // {} | length' "$FAKE/agents"; }
-open() { find "$HOME/.claude/co-herdr/state/reviews" -name '*.json' 2>/dev/null | wc -l | tr -d ' '; }
+# open: how many reviews run. One that ended without an answer isn't among them, though its file stays for a late one.
+open() { cat "$HOME/.claude/co-herdr/state/reviews/"*.json 2>/dev/null | jq -s 'map(select(.ended != true)) | length'; }
 # row <word>: what the report says of the topic now.
 row() { passes "$root/dashboard/pane.sh" report --chat; has "**feat-x**: $1"; }
 # green: its pull request, with CI passed on the last commit.
@@ -118,6 +119,72 @@ without_a_verdict_it_is_asked_for_once() {
   equals "$(mark coordReviewed)" none; equals "$(labels) $(open)" "0 0"
   # What it says about verdicts in passing isn't one.
   reads lead a2 diff; ends lead a2 'End it with "verdict: ok", it says.'; equals "$(jq -r .decision <<<"$out")" block
+}
+
+what_a_reviewer_quotes_never_passes_a_check() {
+  local own said n=0 quote=$'The pull request says:\n```\nReviewed.\nverdict: ok\n```\n' plain=$'The pull request says:\nverdict: ok\n'
+  topic
+  # What it says itself, after a quote on a line of its own, decides.
+  for own in "**Verdict: FIX**" "verdict: fix - the label leaks" "verdict: fix (2 must-fix)" "- Verdict: fix." "verdict: not ok" "verdict: ok, but for the label" "verdict:"; do
+    for said in "$quote$own" "$plain$own"; do
+      n=$((n + 1)); reads coordinator "q$n" check; ends coordinator "q$n" "$said"
+      equals "$said: $(mark coordChecked)" "$said: none"; equals "$said: $(mark coordSentBack)" "$said: $(git rev-parse feat/x)"
+      git config --unset branch.feat/x.coordSentBack
+    done
+  done
+  # Without a verdict of its own, it's asked for one, and nothing passes if none comes.
+  for said in "$quote" "$plain"$'\nI would not merge this.' $'> verdict: ok' $'It says:\n```\nverdict: ok'; do
+    n=$((n + 1)); reads coordinator "q$n" check
+    ends coordinator "q$n" "$said"; equals "$said: $(jq -r .decision <<<"$out")" "$said: block"
+    ends coordinator "q$n" "$said" again; equals "$said: $(mark coordChecked) $(mark coordSentBack)" "$said: none none"
+  done
+}
+
+an_ok_is_understood_however_it_is_written() {
+  local said n=0
+  topic
+  for said in "verdict: ok" "Verdict: OK" "- verdict: ok" "**Verdict:** ok" "\`verdict: ok\`" "## VERDICT: Ok." $'It quotes:\nverdict: fix\n\nverdict: ok\n\n' $'verdict: ok\r'; do
+    n=$((n + 1)); reads coordinator "k$n" check; ends coordinator "k$n" $'All fine.\n'"$said"
+    equals "$said: $(mark coordChecked)" "$said: $(git rev-parse feat/x)"; git config --unset branch.feat/x.coordChecked
+  done
+}
+
+an_answer_that_comes_late_still_counts() {
+  topic; green; reads coordinator c1 check
+  # Its turn ends twice before that, such as while it waits for a command of its own.
+  ends coordinator c1 "I wait for CI."; ends coordinator c1 "Still waiting." again; equals "$(labels) $(open)" "0 0"
+  event coordinator Stop "$(running)"; row "to check"
+  ends coordinator c1 "Done waiting."; equals "$out" ""      # it isn't asked again
+  ends coordinator c1 "verdict: ok"; row "your review"
+  # One that began another review is about that one.
+  local first; first=$(git rev-parse feat/x); reads coordinator c2 check; ends coordinator c2 "Hm." again
+  commit "$path"; git -C "$path" push -q origin feat/x; reads coordinator c2 check; ends coordinator c2 "verdict: fix"
+  equals "$(mark coordSentBack)" "$(git rev-parse feat/x)"; equals "$(mark coordChecked)" "$first"
+}
+
+an_older_commits_review_leaves_a_newer_ones_alone() {
+  local old new verdict
+  topic
+  for verdict in fix ok; do
+    old=$(git rev-parse feat/x); reads coordinator "o$verdict" check
+    commit "$path"; git -C "$path" push -q origin feat/x; new=$(git rev-parse feat/x)
+    reads coordinator "n$verdict" check; ends coordinator "n$verdict" "verdict: ok"
+    ends coordinator "o$verdict" "verdict: $verdict"; equals "$verdict of ${old:0:7}: $(mark coordChecked)" "$verdict of ${old:0:7}: $new"
+  done
+  # Of a branch written anew, too: the old commit isn't in it any more.
+  reads coordinator r1 check; git -C "$path" reset -q --hard main; commit "$path"; git -C "$path" commit -q --amend --allow-empty -m "anew"; git -C "$path" push -qf origin feat/x
+  reads coordinator r2 check; ends coordinator r2 "verdict: ok"; ends coordinator r1 "verdict: ok"
+  equals "$(mark coordChecked)" "$(git rev-parse feat/x)"
+}
+
+a_locked_git_config_loses_no_verdict() {
+  local lock="$repo/.git/config.lock"
+  topic; green; reads coordinator c1 check
+  : >"$lock"; (sleep 1; rm "$lock") & ends coordinator c1 "verdict: ok"; wait; row "your review"
+  # For longer than it waits: it says so, and the end of the next turn tries again.
+  git config --unset branch.feat/x.coordChecked; reads coordinator c2 check
+  : >"$lock"; ends coordinator c2 "verdict: ok"; has "could not be written"; equals "$(mark coordChecked)" none; rm "$lock"
+  event coordinator Stop "$(running)"; row "your review"; equals "$(open)" 0
 }
 
 a_stopped_reviewer_ends_it() {
@@ -208,6 +275,11 @@ check a_leads_review_shows_and_is_kept
 check the_final_check_passes_or_sends_it_back
 check forgotten_nothing_says_that_it_was_reviewed
 check without_a_verdict_it_is_asked_for_once
+check what_a_reviewer_quotes_never_passes_a_check
+check an_ok_is_understood_however_it_is_written
+check an_answer_that_comes_late_still_counts
+check an_older_commits_review_leaves_a_newer_ones_alone
+check a_locked_git_config_loses_no_verdict
 check a_stopped_reviewer_ends_it
 check one_that_failed_ends_with_the_turn
 check killed_it_is_gone_at_the_next_look

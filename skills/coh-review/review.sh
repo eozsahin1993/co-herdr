@@ -31,17 +31,43 @@ if [[ ${1:-} == "done" ]]; then
   [[ -r $file ]] || die "no review $2 runs"
   { read -r kind; read -r repo; read -r branch; read -r commit; read -r pane; } \
     < <(jq -r '.kind, .repo, .branch, .commit, .pane' "$file")
-  keep() { git -C "$repo" config "branch.$branch.$1" "$commit"; }
-  drop() { git -C "$repo" config --unset-all "branch.$branch.$1" || [[ $? -eq 5 ]]; }  # 5: it wasn't set
+  [[ -z $pane ]] || label "$pane" --clear-token "review_$2" || true
+  # note <JSON>: into its file.
+  note() { jq -c --argjson more "$1" '. + $more' "$file" >"$file.new" && mv "$file.new" "$file"; }
+  # Without an answer it's over, but its reviewer may still go on and give one: then that counts. The file goes with its process.
+  if [[ $3 == none ]]; then note '{"ended": true}'; exit 0; fi
+  note "{\"said\": \"$3\"}"   # until git has it
+  in_repo() { git -C "$repo" "$@" 2>/dev/null; }
+  get() { in_repo config --get "branch.$branch.$1" || true; }
+  # config <args>: another git may have the file locked for a moment.
+  config() {
+    local status _
+    for _ in {1..25}; do
+      status=0; in_repo config "$@" || status=$?
+      [[ $status -ne 0 && $status -ne 5 ]] || return 0   # 5: what is to be taken out isn't there
+      sleep 0.2
+    done
+    die "git's config can't be written, so the verdict isn't kept yet"
+  }
+  on_branch() { in_repo merge-base --is-ancestor "$1" "refs/heads/$branch" || in_repo merge-base --is-ancestor "$1" "refs/remotes/origin/$branch"; }
+  # A review of an older commit can end after that of a newer one: the newer one stays.
+  keep() {
+    local has; has=$(get "$1")
+    if [[ -n $has && $has != "$commit" ]]; then
+      if in_repo merge-base --is-ancestor "$commit" "$has"; then return 0; fi
+      if on_branch "$has" && ! on_branch "$commit"; then return 0; fi
+    fi
+    config "branch.$branch.$1" "$commit"
+  }
+  drop() { [[ $(get "$1") != "$commit" ]] || config --unset-all "branch.$branch.$1"; }
   # A branch that is gone, here and on GitHub, leaves nothing behind.
-  if [[ $3 != none ]] && git -C "$repo" rev-parse --verify --quiet "$commit^{commit}" >/dev/null; then
+  if in_repo rev-parse --verify --quiet "$commit^{commit}" >/dev/null; then
     case $kind-$3 in
       diff-*) keep coordReviewed ;;
       check-ok) keep coordChecked; drop coordSentBack ;;
       check-fix) keep coordSentBack; drop coordChecked ;;
     esac
   fi
-  [[ -z $pane ]] || label "$pane" --clear-token "review_$2" || true
   rm -f "$file"
   exit 0
 fi
@@ -95,12 +121,12 @@ for old in "$open"/*.json; do
   [[ ! -e $old || $was == 0 ]] || kill -0 "$was" 2>/dev/null || rm -f "$old"
 done
 jq -n --arg kind "$kind" --arg branch "$branch" --arg commit "$commit" --arg pane "$pane" --arg by "${HERDR_PANE_ID:-}" \
-  --arg repo "$(git rev-parse --path-format=absolute --git-common-dir)" '$ARGS.named' >"$open/$id.json"
+  --arg repo "$(git rev-parse --path-format=absolute --git-common-dir)" '$ARGS.named + {at: (now * 1000 | floor)}' >"$open/$id.json"
 [[ -n $agent && -n $pane ]] && label "$pane" --token "review_$id=$agent $kind ${commit:0:12}" --ttl-ms 7200000 \
   || echo "note: the report won't show that this runs. Go on without it."
 
 echo "Review $id: $branch at $commit, against $default"
-echo "End your answer with a line of its own. If nothing has to be fixed before this is merged: verdict: ok"
+echo "The last line of your answer, as plain text: verdict: ok, if nothing has to be fixed before this is merged."
 echo "Otherwise: verdict: fix"
 [[ -n ${COH_REVIEW_HOOK:-} ]] || echo "Then, as your last command: $here/review.sh done $id ok (or fix)"
 if [[ $kind == diff && -n $tree && -n $(git -C "$tree" status --porcelain 2>/dev/null) ]]; then

@@ -121,6 +121,10 @@ a_merge_needs_a_yes_from_may_merge() {
   waits_for_a_yes 'gh pr merge 42 --squash' 'gh pr merge 42 --match-head-commit 1111111' "gh pr merge 42 --match-head-commit ${commit//1/5}" \
     "gh pr merge 42 --match-head-commit \$(git rev-parse fix/x)" "cd /work && gh pr merge 42 --auto" 'gh api -X PUT repos/o/r/pulls/42/merge'
   allowed 'gh api repos/o/r/pulls/42/merge' 'echo "gh pr merge 42"'
+  # A yes is for that merge alone: the rest of the command is read as ever.
+  refused "$merge && git push origin main" "$merge; rm -rf src" "git push origin main && $merge"
+  waits_for_a_yes "$merge && gh pr merge 8 --squash" "gh pr merge 8 --squash; $merge" "$merge && gh pr merge 8 --match-head-commit ${commit//1/5}" "$merge && gh -R o/r pr merge 8 --auto"
+  allowed "$merge && git fetch -q origin" "$merge && $merge"
   # An old yes says nothing any more.
   touch -t 202601010000 "$marks/$commit"; waits_for_a_yes "$merge" 'gh stack merge 3 --merge --yes'
 }
