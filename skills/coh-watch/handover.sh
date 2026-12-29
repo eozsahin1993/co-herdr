@@ -90,8 +90,10 @@ if tree=$(turn_tree "$file") && cd "$tree"; then
       fact "#$number$([[ $draft != true ]] || echo ", a draft")"
       if [[ $state == ready ]]; then
         [[ $pushed == "$head" ]] || wrong+=("#$number is at ${pushed:0:7}, and the branch here at ${head:0:7}: push it")
-        if ! runs=$(gh run list --commit "$pushed" --limit 100 --json workflowName,event,status,conclusion,databaseId \
-          --jq 'group_by([.workflowName, .event])[] | max_by(.databaseId) | "\(if .status == "completed" then .conclusion else .status end) \(.workflowName)"' 2>/dev/null); then
+        # One of which all was skipped, and that didn't run for the push, may have checked nothing: may-merge.sh finds that out.
+        if ! runs=$(gh run list --branch "$branch" --commit "$pushed" --limit 100 --json workflowName,event,status,conclusion,databaseId \
+          --jq 'group_by(.workflowName)[] | [group_by(.event)[] | max_by(.databaseId) | .result = if .status == "completed" then .conclusion else .status end]
+            | if all(.[]; .result == "skipped" and .event != "push") then .[:1][] | .result = "unchecked" else .[] end | "\(.result) \(.workflowName)"' 2>/dev/null); then
           fact "CI couldn't be read"
         elif [[ -z $runs ]]; then
           if (( $(date +%s) - $(git log -1 --format=%ct) < 120 )); then wrong+=("CI has no run for ${pushed:0:7} yet, which is new: wait for it with watch-ci.sh $branch in the background")
@@ -101,6 +103,7 @@ if tree=$(turn_tree "$file") && cd "$tree"; then
           while read -r result workflow; do
             case $result in
               success|skipped|neutral) ;;
+              unchecked) fact "all of $workflow was skipped" ;;
               queued|in_progress|waiting|pending|requested) bad=true; wrong+=("CI still runs: $workflow. Wait for it with watch-ci.sh $branch in the background") ;;
               *) bad=true; wrong+=("CI isn't green: $workflow is $result") ;;
             esac

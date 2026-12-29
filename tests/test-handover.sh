@@ -35,6 +35,13 @@ ready_is_refused_until_all_is_right() {
   stop; sent_back
 }
 
+# As may-merge.sh sees it: that one says no if it should have run.
+skipped_checks_are_said() {
+  done_topic; ci completed skipped; ready; handed_over; has "all of checks was skipped"
+  jq -c '. + [.[0] + {event: "push", conclusion: "success", databaseId: 2}]' "$FAKE/runs" >"$T/runs"; mv "$T/runs" "$FAKE/runs"
+  asks; ready; handed_over; lacks skipped; has "CI green"; called "gh run list --branch feat/x --commit $head"
+}
+
 all_that_is_missing_is_said_at_once() {
   done_topic; ready $'hello\nopen: x'; refused "no field starts with: hello"; has "user: is missing"; has "tested: is missing"; has "review: is missing"
   ready "user: $(printf 'x%.0s' {1..801})"; refused "user has 801 characters"
@@ -369,6 +376,7 @@ now_says_it_without_a_wait() {
 
 check ready_has_the_fields_and_looks_up_the_rest
 check ready_is_refused_until_all_is_right
+check skipped_checks_are_said
 check all_that_is_missing_is_said_at_once
 check without_ci_only_an_older_commit_is_ready
 check without_agents_that_review_there_is_no_review_to_name
