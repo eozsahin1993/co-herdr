@@ -65,6 +65,17 @@ one_that_the_user_changed_is_not_taken_out() {
   untouched "$before"
 }
 
+# As they're written in the config, whatever is around them.
+the_users_own_key_is_the_one_it_names() {
+  local other=$'[[keys.command]]\nkey = "prefix+x"\ncommand = "lazygit"\n'
+  config "${other}"$'[[keys.command]]\ncommand = \'heel.open\' # mine\nkey = \'ctrl+alt+c\'\r\n'"$other"
+  passes "$coh" key --words; equals "$out" "ctrl+alt+c"
+  config "[keys]"$'\nprefix = "ctrl+a"\n'"${other}"$'[[keys.command]]\nkey = "prefix+o"\ncommand = "heel.open"\n'
+  passes "$coh" key --words; equals "$out" "ctrl+a, then o"
+  # Where it can't tell, it names none.
+  config $'[[keys.command]]\nkey = ["prefix+o", "f5"]\ncommand = "heel.open"\n'; exits 1 "$coh" key --words; equals "$out" ""
+}
+
 the_installer_asks_once() {
   config $'onboarding = false\n'
   passes ask "[Y/n]" 'n\r'; has "No key. For one later: coh key --write"
@@ -92,6 +103,7 @@ check write_adds_it_once_and_remove_takes_it_out_again
 check a_key_that_does_something_else_is_left_alone
 check one_that_the_user_added_to_is_not_taken_out
 check one_that_the_user_changed_is_not_taken_out
+check the_users_own_key_is_the_one_it_names
 check the_installer_asks_once
 check a_config_that_cant_be_written_is_said_so
 check wrong_calls_are_refused

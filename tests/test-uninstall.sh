@@ -90,6 +90,14 @@ so_does_one_with_work_in_it() {
     tag) git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" tag mine; git -C "$clone" reset -q --hard HEAD~1 ;;
     stash) echo x >>"$clone/README.md"; git -C "$clone" stash -q ;;
     worktree) git -C "$clone" worktree add -q "$T/tree" -b tree ;;
+    excluded) mkdir "$clone/notes"; echo x >"$clone/notes/plan.md"; echo notes/ >>"$clone/.git/info/exclude" ;;
+    ignored) echo CLAUDE.local.md >"$T/ignore"; git config --global core.excludesFile "$T/ignore"; echo x >"$clone/CLAUDE.local.md" ;;
+    hidden) echo x >>"$clone/README.md"; git -C "$clone" update-index --assume-unchanged README.md ;;
+    version) git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" tag v0.4.0-mine; git -C "$clone" checkout -q v0.1.0 ;;
+    "release of mine") git -C "$clone" switch -q -c topic; git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" tag v9.0.0
+      git -C "$clone" checkout -q v0.1.0; git -C "$clone" branch -q -D topic ;;
+    lost) git -C "$clone" checkout -q --detach; git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" checkout -q main ;;
+    broken) echo x >"$clone/.git/index" ;;
   esac
   passes "$coh" uninstall --yes
   has "the clone in ~/.local/share/co-herdr, as you made it or worked in it"; [[ -e $clone/get.sh ]] || fail "$how: the clone is gone"
@@ -100,6 +108,22 @@ a_branch_that_isnt_pushed_keeps_it() { so_does_one_with_work_in_it branch; }
 a_tag_that_isnt_pushed_keeps_it() { so_does_one_with_work_in_it tag; }
 a_stash_keeps_it() { so_does_one_with_work_in_it stash; }
 a_worktree_keeps_it() { so_does_one_with_work_in_it worktree; }
+a_file_that_git_is_told_to_ignore_keeps_it() { so_does_one_with_work_in_it excluded; }
+one_that_the_user_ignores_everywhere_does_too() { so_does_one_with_work_in_it ignored; }
+a_change_that_git_is_told_not_to_show_keeps_it() { so_does_one_with_work_in_it hidden; }
+a_tag_that_only_looks_like_a_release_keeps_it() { so_does_one_with_work_in_it version; }
+a_release_of_the_users_own_keeps_it() { so_does_one_with_work_in_it "release of mine"; }
+a_commit_that_nothing_leads_to_keeps_it() { so_does_one_with_work_in_it lost; }
+where_git_cant_say_it_stays() { so_does_one_with_work_in_it broken; }
+
+# As coh update leaves it: that release isn't on the branch main that this clone knows.
+a_clone_at_a_later_release_goes() {
+  installed
+  git -C "$T/source" commit -q --allow-empty -m later; git -C "$T/source" tag v0.2.0
+  git -C "$clone" fetch -q --no-tags origin refs/tags/v0.2.0:refs/tags/v0.2.0; git -C "$clone" update-ref refs/remotes/origin/main v0.1.0
+  git -C "$clone" checkout -q --detach v0.2.0
+  passes "$coh" uninstall --yes; [[ ! -e $clone ]] || fail "it's still there: $out"
+}
 
 check all_of_it_goes_and_the_settings_stay
 check without_a_yes_nothing_changes
@@ -113,4 +137,12 @@ check a_branch_that_isnt_pushed_keeps_it
 check a_tag_that_isnt_pushed_keeps_it
 check a_stash_keeps_it
 check a_worktree_keeps_it
+check a_file_that_git_is_told_to_ignore_keeps_it
+check one_that_the_user_ignores_everywhere_does_too
+check a_change_that_git_is_told_not_to_show_keeps_it
+check a_tag_that_only_looks_like_a_release_keeps_it
+check a_release_of_the_users_own_keeps_it
+check a_commit_that_nothing_leads_to_keeps_it
+check where_git_cant_say_it_stays
+check a_clone_at_a_later_release_goes
 finish

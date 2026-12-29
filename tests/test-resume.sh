@@ -60,13 +60,13 @@ a_plain_one_is_ended_and_continued() {
   has "web-coord: back, with its conversation, as web on the phone"
   local start settings; start=$(start_of web-coord)
   settings=${start#* --settings }; settings=${settings% --resume c1}
-  equals "${start/"$settings"/JSON}" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.config/heel/coordinator.md --settings JSON --resume c1"
+  equals "${start/"$settings"/JSON}" "herdr agent start web-coord --kind claude --pane p2 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.config/heel/coordinator.md --settings JSON --resume c1"
   # As light as a new one.
   equals "$(jq -c '[.autoCompactWindow, .env, .enableArtifact, (.permissions.deny | length), .skillOverrides["code-review"]]' <<<"$settings")" \
     '[null,{"COH_REVIEW_HOOK":"1"},false,6,"name-only"]'
   # And held to its role by the same hook.
   equals "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$settings")" "'$root/bin/guard.sh'"
-  called "agent prompt web-coord You have just been restarted"
+  called "agent prompt web-coord You have just been restarted"; called "pane close p1"
 }
 
 a_size_in_the_callers_environment_is_not_passed_on() {
@@ -118,8 +118,9 @@ its_options_are_those_of_a_new_start() {
   chat c2 "$FAKE/worktrees/app-general" app-general
   resume app
   has "as app on the phone, model opus, effort xhigh"
-  equals "$(start_of app-coord)" "$coord --resume c1"; called "--model opus --effort xhigh --resume c1"
-  equals "$(start_of app-general)" "${general/--pane pNew /--pane pNew2 } --resume c2"
+  # Each in a pane of its own.
+  equals "$(start_of app-coord)" "${coord/--pane pNew /--pane p1 } --resume c1"; called "--model opus --effort xhigh --resume c1"
+  equals "$(start_of app-general)" "${general/--pane pNew /--pane p2 } --resume c2"
   not_called "agent prompt app-general"
   [[ $(start_of app-coord) == *'"autoCompactWindow":150000'* ]] || fail "it doesn't compact at 150k: $(start_of app-coord)"
   [[ $(start_of app-coord) == *co-herdr-teal* && $(start_of app-general) == *co-herdr-teal* ]] || fail "not both have the color"
@@ -189,7 +190,8 @@ with_claude_gone_the_conversation_is_found() {
   chat c1 "$path" web
   chat other "$path" "something else"
   resume web
-  [[ $(start_of web-coord) == *"--pane p1 "*"--resume c1" ]] || fail "$(cat "$FAKE/calls")"
+  [[ $(start_of web-coord) == *"--pane p3 "*"--resume c1" ]] || fail "$(cat "$FAKE/calls")"
+  called "pane close p1"; not_called "pane close p2"
 }
 
 two_shells_are_not_guessed_between() {
@@ -235,8 +237,9 @@ in_place_the_folder_is_shared_and_the_names_tell() {
   pane p1 w1 "$T/desk"; pane p2 w2 "$T/desk"
   chat c1 "$T/desk" desk; chat c2 "$T/desk" desk-general
   resume
-  [[ $(start_of desk-coord) == *"--pane p1 "*"--resume c1" ]] || fail "$(cat "$FAKE/calls")"
-  [[ $(start_of desk-general) == *"--pane p2 "*"--resume c2" ]] || fail "$(cat "$FAKE/calls")"
+  [[ $(start_of desk-coord) == *"--resume c1" ]] || fail "$(cat "$FAKE/calls")"
+  [[ $(start_of desk-general) == *"--resume c2" ]] || fail "$(cat "$FAKE/calls")"
+  called "pane close p1"; called "pane close p2"
   lacks "git fetch"
 }
 
@@ -252,10 +255,10 @@ a_slow_herdr_is_tried_again_and_another_error_is_told() {
   printf 'agent_name_taken\nagent_pane_busy\n' >"$FAKE/start-errors"
   resume
   equals "$(grep -c 'agent start' "$FAKE/calls")" 3
-  runs_claude p1 idle --resume c1
+  : >"$FAKE/panes"; pane p1 w1 "$path" c1; runs_claude p1 idle --resume c1
   echo timeout >"$FAKE/start-errors"
   leaves
-  has "didn't come up ready in pane p1"
+  has "didn't come up ready in pane p2"
 }
 
 a_missing_role_ends_nothing() {
@@ -315,10 +318,10 @@ typed_in_its_own_pane_it_comes_back_there() {
   worktree web-coord; workspace w1 "$path" web-coord; chat c1 "$path" web
   pane p1 w1 "$path"; pane p2 w1 "$path"
   exits 1 typed_in p1; has "the shell in its pane is in another folder: go to $path there"; cd "$path" || exit 1
-  # In that one, even though there is another shell.
+  # In that one, even though there is another shell: a new pane takes its place.
   passes typed_in p1
   has "web-coord: comes back in this pane in a moment, with its conversation"
-  soon_called "agent start web-coord --kind claude --pane p1"; called "--resume c1"
+  soon_called "agent start web-coord --kind claude --pane p3"; called "--resume c1"; called "pane close p1"; not_called "pane close p2"
   soon_called "agent prompt web-coord You have just been restarted"
 }
 
@@ -328,7 +331,7 @@ the_others_come_back_as_before() {
   worktree web-coord; workspace w1 "$path" web-coord; chat c1 "$path" web; pane p1 w1 "$path"; cd "$path" || exit 1
   passes typed_in p1
   has "web-general: back, with its conversation"; has "web-coord: comes back in this pane"
-  soon_called "agent start web-coord --kind claude --pane p1"
+  soon_called "agent start web-coord --kind claude"; called "pane close p1"
 }
 
 what_fails_there_is_said_before_or_in_herdr() {
@@ -348,7 +351,7 @@ a_terminal_beside_it_is_not_its_pane() {
   worktree web-coord; workspace w1 "$path" web-coord; chat c1 "$path" web
   pane p1 w1 "$path"; pane p2 w1 "$path" "" terminal
   passes typed_in p2
-  has "web-coord: back, with its conversation"; called "agent start web-coord --kind claude --pane p1"
+  has "web-coord: back, with its conversation"; called "pane close p1"; not_called "pane close p2"
 }
 
 # --- After a restart of herdr, as its plugin runs it ---
@@ -399,48 +402,86 @@ a_name_that_an_empty_pane_still_has_is_freed() {
   name_is_taken 4
   after_restart; has "web-general: started with a new conversation"
   called "pane close w1"; called "agent start web-general --kind claude --pane p1"
-}
-
-# Then the new pane goes again, and there is only ever one.
-where_something_changes_meanwhile_it_stays() {
-  prepare
-  worktree web-general; workspace w1 "$path" web-general; pane w1 w1 "$path"; agent w1 web-general unknown
-  name_is_taken 10; echo "me %" >"$FAKE/screen-w1"
-  # The new one takes a moment, and someone types in the old one.
-  printf '#!/bin/bash\n[[ $1 == 0.5 ]] || exit 0\necho "me %% make deploy" >"$FAKE/screen-w1"; jq -c ".runs = \\"\\"" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"\n' >"$T/bin/sleep"
-  touch "$FAKE/split-runs"
-  exits 1 "$root/bin/coh" resume web-general --fresh; has "didn't come up ready"
+  # With something typed there, that pane stays, and the new one goes again.
+  : >"$FAKE/calls"; : >"$FAKE/panes"; pane w1 w1 "$path"; typed w1 "make deploy"; name_is_taken 10
+  leaves web-general --fresh; has "something seems to be typed in its pane"
   not_called "pane close w1"; called "pane close p1"
   equals "$(grep -c '^herdr pane split' "$FAKE/calls")" 1
 }
 
-# With a conversation, that pane is left as it is.
-a_pane_with_a_conversation_is_never_closed() {
+# typed <pane> <text>: at the prompt of the shell there.
+typed() { echo "me@mac $(basename "$path") % $2" >"$FAKE/screen-$1"; }
+# herdr types the command that starts Claude, and Enter: in that pane, both would run as one.
+text_at_a_prompt_is_never_run() {
   prepare
-  worktree web-coord; workspace w1 "$path" web-coord; pane w1 w1 "$path" c1; agent w1 web-coord unknown; chat c1 "$path" web
-  name_is_taken 4
-  resume; has "web-coord: back, with its conversation"; not_called "pane close"
+  worktree web-coord; workspace w1 "$path" web-coord; pane p1 w1 "$path" c1; chat c1 "$path" web
+  typed p1 "git push --force origin main:release"
+  after_restart
+  has "web-coord: back, with its conversation"; has "Something seems to be typed in the pane it had, so that one is still open"
+  called "agent start web-coord --kind claude --pane p2"; not_called "--pane p1 --timeout"; not_called "pane close"
+}
+
+nor_what_is_typed_while_it_comes_back() {
+  prepare
+  worktree web-coord; workspace w1 "$path" web-coord; pane p1 w1 "$path"; chat c1 "$path" web; cd "$path" || exit 1
+  # In the moment that it looks twice.
+  printf '#!/bin/bash\n[[ $1 != 2 ]] || echo "me@mac web-coord %% rm -r build" >"$FAKE/screen-p1"\n' >"$T/bin/sleep"
+  passes typed_in p1
+  soon_called "agent start web-coord --kind claude --pane p2"; not_called "pane close"
+}
+
+# Another time, or another number of an exit status, is no text.
+a_clock_in_the_prompt_is_no_text() {
+  plain; echo "09:41 me@mac web-coord %" >"$FAKE/screen-p1"; echo "10:05 me@mac web-coord % " >"$FAKE/screen-p2"
+  resume; called "pane close p1"; lacks "seems to be typed"
+}
+
+without_room_for_a_new_pane_it_ends_nothing() {
+  plain; echo 1 >"$FAKE/split-fails"
+  leaves; has "herdr opened no new pane for it, so nothing was changed"; untouched
+}
+
+one_that_the_user_ended_stays_ended() {
+  prepare
+  worktree web-coord; workspace w1 "$path" web-coord; pane p1 w1 "$path"; chat c1 "$path" web
+  after_restart
+  has "web-coord: left as it is, as it had ended before"; not_called "agent start"; not_called "notification show"
+  # Typed, it still does it.
+  resume; has "web-coord: back"
+}
+
+# Without a repo, other panes there can be in other projects.
+without_a_repo_the_settings_of_its_own_folder_count() {
+  prepare
+  mkdir "$T/desk" "$T/other"
+  jq -nc '{workspace_id: "w1", label: "desk-coord"}' >>"$FAKE/workspaces"
+  pane p1 w1 "$T/other" "" notes; pane p2 w1 "$T/desk" c1; chat c1 "$T/desk" desk
+  "$root/skills/coh-settings/settings.sh" --project desk set Resume off >/dev/null
+  after_restart; has "desk-coord: left as it is, as Resume is off"; not_called "agent start"
+  "$root/skills/coh-settings/settings.sh" --project desk set Resume on >/dev/null
+  "$root/skills/coh-settings/settings.sh" --project other set Resume off >/dev/null
+  after_restart; has "desk-coord: back, with its conversation"
 }
 
 # As herdr's own claude --resume, which ends by itself where there is no conversation yet.
 what_runs_there_for_a_moment_is_waited_for() {
   prepare
-  worktree web-general; workspace w1 "$path" web-general; pane p1 w1 "$path"
+  worktree web-general; workspace w1 "$path" web-general; pane w1 w1 "$path"; agent w1 web-general unknown
   worktree web-coord; workspace w2 "$path" web-coord; pane p2 w2 "$path" c1; chat c1 "$path" web
   jq -c '.runs = "something"' "$FAKE/panes" >"$T/p"; cp "$T/p" "$FAKE/panes"
   # Typed, it doesn't wait.
-  leaves; has "web-coord: something else runs in its pane: left alone"; has "web-general: nothing in its workspace is free for it"
+  leaves; has "web-coord: something else runs in its pane: left alone"; has "web-general: something else runs in its pane: left alone"
   printf '#!/bin/bash\njq -c ".runs = \\"\\"" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"\n' >"$T/bin/sleep"
   after_restart; has "web-general: started with a new conversation"; has "web-coord: back, with its conversation"; not_called "notification show"
 }
 
 a_general_session_nobody_wrote_to_starts_again() {
   prepare
-  worktree web-general; workspace w1 "$path" web-general; pane p1 w1 "$path"
+  worktree web-general; workspace w1 "$path" web-general; pane w1 w1 "$path"; agent w1 web-general unknown
   after_restart
   has "web-general: started with a new conversation"
   # A coordinator without its conversation is for the user to decide.
-  worktree app-coord; workspace w2 "$path" app-coord; pane p2 w2 "$path"
+  worktree app-coord; workspace w2 "$path" app-coord; pane w2 w2 "$path"; agent w2 app-coord unknown
   after_restart; has "app-coord: its conversation can't be found"; not_called "agent start app-coord"
 }
 
@@ -463,7 +504,7 @@ no_dashboard_pane_is_taken_for_claudes() {
   source "$root/dashboard/workspace.sh"
   for name in $beside_it; do pane "at-$name" w1 "$path" "" "$name"; done
   resume
-  called "agent start web-coord --kind claude --pane p1 "
+  called "pane close p1"
 }
 
 if [[ $# -gt 0 ]]; then for name in "$@"; do check "$name"; done; finish; fi
@@ -496,8 +537,12 @@ check with_resume_off_the_project_is_left_alone
 check text_that_isnt_sent_yet_is_not_lost
 check one_that_is_busy_is_waited_for
 check a_name_that_an_empty_pane_still_has_is_freed
-check where_something_changes_meanwhile_it_stays
-check a_pane_with_a_conversation_is_never_closed
+check text_at_a_prompt_is_never_run
+check nor_what_is_typed_while_it_comes_back
+check a_clock_in_the_prompt_is_no_text
+check without_room_for_a_new_pane_it_ends_nothing
+check one_that_the_user_ended_stays_ended
+check without_a_repo_the_settings_of_its_own_folder_count
 check what_runs_there_for_a_moment_is_waited_for
 check a_general_session_nobody_wrote_to_starts_again
 check wrong_calls_are_refused

@@ -488,12 +488,35 @@ as_a_plugin_it_only_asks_about_the_key() {
   equals "$(readlink "$(bin)/coh")" "$HOME/.local/share/co-herdr/bin/coh"
   # herdr adds it itself.
   not_called "plugin link"; lacks "add it to herdr"
-  # An update of the plugin is one of co-herdr, and asks nothing.
-  "$real_git" -C "$COH_REPO" tag v0.2.0; echo v0.2.0 >"$T/latest"; answers=(); passes installed_plugin
-  has "co-herdr 0.2.0"; lacks "A key for it"; has "    press ctrl+b, then shift+c"
-  # What stops that one doesn't stop the plugin's.
-  echo mine >"$HOME/.local/share/co-herdr/get.sh"; passes installed_plugin
-  has "It stays at its version: "; has "Ready."; equals "$(cat "$HOME/.local/share/co-herdr/get.sh")" mine
+  # The user's own key is the one it names.
+  sed 's/^key = .*/key = "prefix+o"/' "$HOME/.config/herdr/config.toml" >"$T/config"; cp "$T/config" "$HOME/.config/herdr/config.toml"
+  answers=(); passes installed_plugin; has "    press ctrl+b, then o"
+}
+
+as_a_plugin_it_updates_nothing_without_a_yes() {
+  machine git jq herdr gh claude; used_before; answers=("A key for it" 'n\r'); passes installed_plugin
+  local there="$HOME/.local/share/co-herdr"
+  # The latest one already: then there is nothing to ask.
+  answers=(); passes installed_plugin; lacks "Update it?"
+  "$real_git" -C "$COH_REPO" tag v0.2.0; echo v0.2.0 >"$T/latest"
+  answers=("Update it? [Y/n]" 'n\r'); passes installed_plugin
+  has "co-herdr 0.1.0 is here already, in ~/.local/share/co-herdr, and 0.2.0 is out"; has "It stays at its version. To update it later: coh update"
+  equals "$("$(bin)/coh" --version)" "co-herdr 0.1.0"
+  (cd "$T/plugin" && passes python3 -I "$root/tests/terminal.py" --none -- bash get.sh --plugin) || exit 1
+  equals "$("$(bin)/coh" --version)" "co-herdr 0.1.0"
+  answers=("Update it? [Y/n]" '\r'); passes installed_plugin; has "co-herdr 0.2.0"; has "Ready."
+  equals "$("$(bin)/coh" --version)" "co-herdr 0.2.0"
+  # Nor one with something of the user's in it, or on main.
+  "$real_git" -C "$COH_REPO" tag v0.3.0; echo v0.3.0 >"$T/latest"; answers=()
+  echo mine >"$there/get.sh"; passes installed_plugin; lacks "Update it?"; equals "$(cat "$there/get.sh")" mine
+  "$real_git" -C "$there" checkout -q -f main; passes installed_plugin; lacks "Update it?"
+}
+
+# Such as 0.3.0, which has no coh open.
+as_a_plugin_it_says_when_the_one_here_is_too_old() {
+  machine git jq herdr gh claude; used_before; answers=("A key for it" 'n\r'); passes installed_plugin
+  "$real_git" -C "$HOME/.local/share/co-herdr" rm -q bin/open.sh; answers=()
+  passes installed_plugin; has "The plugin needs a newer co-herdr than the one in ~/.local/share/co-herdr. To update that one: coh update"; lacks "Ready."
 }
 
 as_a_plugin_it_asks_before_it_gets_a_tool() {
@@ -594,6 +617,8 @@ check a_home_with_a_space_and_git_settings_of_ones_own
 check an_old_herdr_is_said_so
 check with_a_yes_there_is_a_key
 check as_a_plugin_it_only_asks_about_the_key
+check as_a_plugin_it_updates_nothing_without_a_yes
+check as_a_plugin_it_says_when_the_one_here_is_too_old
 check as_a_plugin_it_asks_before_it_gets_a_tool
 check as_a_plugin_without_a_terminal_it_goes_on
 check as_a_plugin_without_a_terminal_it_gets_no_tool

@@ -8,12 +8,24 @@ source "$(dirname "$self")/key.sh"
 # shellcheck source=bin/version.sh
 source "$(dirname "$self")/version.sh"
 
-# is_only_ours <clone>: whether it's the one that get.sh made, with nothing in it that isn't on GitHub.
+# is_only_ours <clone>: whether it's the one that get.sh made, with nothing in it that isn't on GitHub. Whatever git can't
+# say counts as the user's.
 is_only_ours() {
+  local files marked commits trees published=(--remotes)
   [[ -d $HOME/.local/share/co-herdr && ! -L $HOME/.local/share/co-herdr && $1 -ef $HOME/.local/share/co-herdr ]] || return 1
-  is_clone "$1" && [[ -z $(git -C "$1" status --porcelain --untracked-files=normal) && -z $(git -C "$1" stash list) \
-    && $(git -C "$1" worktree list --porcelain | grep -c '^worktree ') == 1 \
-    && -z $(git -C "$1" log --format=%h --branches --tags HEAD --not --remotes --tags='v[0-9]*.[0-9]*.[0-9]*') ]]
+  is_clone "$1" || return 1
+  # Ignored files too, as they can be notes and settings. Only what we build there is ours.
+  files=$(git -C "$1" status --porcelain --ignored --untracked-files=normal | sed -E '/^!! dashboard\/(bin|target)\/$/d') || return 1
+  # Files whose changes git was told not to show.
+  marked=$(git -C "$1" ls-files -v | sed '/^H /d') || return 1
+  [[ -z $files$marked ]] || return 1
+  trees=$(git -C "$1" worktree list --porcelain) || return 1
+  [[ $(grep -c '^worktree ' <<<"$trees") == 1 ]] || return 1
+  # Any commit it has: of a branch, a tag, a stash, or one that nothing leads to anymore. The release that is
+  # checked out came from GitHub, and those before it are part of it.
+  [[ -z $(version_tag "$1") ]] || published+=(HEAD)
+  commits=$(git -C "$1" log --format=%h --all --reflog --not "${published[@]}") || return 1
+  [[ -z $commits ]]
 }
 
 # leads_into <link> <folder>: also where one of the two goes through another link, as with a home that is one.

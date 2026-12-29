@@ -145,11 +145,11 @@ conversation, but without the options Claude was started with. A coordinator the
 `Compact at`, loses its role when its chat is next summarized, and may be missing from your phone.
 
 With the plugin in herdr, which the installer adds, that puts itself right within half a minute after you open herdr. Each
-coordinator and general session comes back complete, and one that you're using at that moment isn't interrupted. If it still can't
-after two minutes, herdr tells you. Each coordinator does its start routine then, which costs a turn. To turn it off, for one
+coordinator and general session that was running comes back complete. One that you had ended with `/exit` stays ended, and one that
+you're using at that moment isn't interrupted. If it still can't come back after two minutes, herdr tells you. Each coordinator does its start routine then, which costs a turn. To turn it off, for one
 project or for all, tell the coordinator, or see [`Resume`](settings.md).
 
-By hand, in a terminal in any herdr pane. After `/exit` in a coordinator, its own pane will do: it comes back there.
+By hand, in a terminal in any herdr pane. After `/exit` in a coordinator, its own pane will do: it comes back in its place.
 
 ```bash
 coh resume                    # every coordinator and general session that needs it
@@ -157,7 +157,7 @@ coh resume website            # just this project's, or the one of that name
 coh resume website --fresh    # a new conversation if there is none to continue
 ```
 
-Each comes back in its pane with its conversation, its name on the phone, its role and the project's settings, and a
+Each comes back in its place with its conversation, its name on the phone, its role and the project's settings, and a
 coordinator with its dashboard too. `coh resume` says what it did with each:
 
 - **Already complete**: left alone.
@@ -167,6 +167,8 @@ coordinator with its dashboard too. `coh resume` says what it did with each:
 - **No Claude in the pane**, for example with herdr's `resume_agents_on_restore` off: the latest conversation of that
   name in that folder is continued.
 - **Several panes it could be in**: type it in the one you want it in.
+- **Something typed at the prompt of its pane**: that is never run or lost. Each one starts in a new pane, and the old one closes
+  only if its prompt is as empty as the new one's. If not, or if your prompt can look different each time, both stay open.
 - **No conversation found**: nothing is started without `--fresh`.
 
 Claude Code may ask how to continue a long, old conversation. Answer it in the pane.
@@ -221,8 +223,8 @@ next `coh update`. With the files in a repo of your own, see [Settings](settings
   on December 26, 2026, still asks for the old names. End it and run `coh resume` for a coordinator, or let a lead finish
   before you update.
 
-If herdr has co-herdr from its marketplace, `herdr plugin update` updates both the plugin and co-herdr. `coh update` alone is
-enough too: all that the plugin does is call `coh`.
+If herdr has co-herdr from its marketplace, `herdr plugin update` updates the plugin, and asks whether to update co-herdr too.
+`coh update` alone is enough: all that the plugin does is call `coh`.
 
 ## Uninstalling
 

@@ -108,7 +108,7 @@ coh resume [name] [flags]
 
 Brings coordinators and general sessions back after a restart of herdr, each
 with its conversation: all that need it. Typed where one ran, as after /exit,
-it comes back in that same pane.
+it comes back in the place of that pane.
 name is optional: only the one of that name, or those of that project.
 With co-herdr's plugin in herdr, this goes by itself.
 
@@ -116,7 +116,8 @@ With co-herdr's plugin in herdr, this goes by itself.
   --fresh             start a new conversation if there is none to continue.
                       Needs a name
   --after-restart     what the plugin runs: wait until herdr has started them,
-                      and leave out projects with the setting Resume off
+                      and leave out those that had been ended, and projects
+                      with the setting Resume off
 TEXT
 }
 

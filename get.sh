@@ -278,6 +278,25 @@ lacks_plugin() {
   id=$(sed -n 's/^id = "\([^"]*\)"$/\1/p' "$clone/herdr-plugin.toml" 2>/dev/null | head -n 1)
   [[ -n $id ]] && ! grep -E "\"plugin_id\": *\"$id\"" <<<"$plugins" >/dev/null
 }
+# offer_update: herdr has the plugin's latest version now, and the co-herdr that was here before may be older. Only one
+# that is at a release, and never without a yes.
+offer_update() {
+  local now answer newest
+  if ! $plugin || $dry || ! $was_there; then return 0; fi
+  now=$("$clone/bin/$cmd" --version 2>/dev/null) && [[ $now =~ ^"$name "[0-9.]+$ ]] || return 0
+  newest=$(latest "$github" 2>/dev/null) && [[ $now != "$name ${newest#v}" ]] || return 0
+  if ! $yes; then
+    has_terminal || return 0
+    say
+    printf '%s is here already, in %s, and %s is out. Update it? [Y/n] ' "$now" "$(short "$clone")" "${newest#v}" >/dev/tty
+    read -r answer </dev/tty || answer=n
+    case $answer in ''|[yY]|[yY][eE][sS]) ;; *) say "It stays at its version. To update it later: $cmd update"; return ;; esac
+  fi
+  [[ -n $temp ]] || temp=$(mktemp -d) || return 0
+  busy "$name ${newest#v}"
+  if "$clone/bin/$cmd" update </dev/null >"$temp/log" 2>&1; then calm; ok "$("$clone/bin/$cmd" --version 2>/dev/null)"
+  else warn "It stays at its version: $(tail -n 1 "$temp/log" | sed "s/^$cmd: //")"; fi
+}
 # offer_key: a key in herdr's config, which a plugin can't bring. Only in a terminal, and only after a yes.
 offer_key() {
   if $yes || $dry || [[ ! -r $clone/bin/key.sh ]] || ! has_terminal; then return 0; fi
@@ -292,7 +311,7 @@ plan() { texts+=("$1"); todo+=("$2"); }
 
 look() {
   local tool brewed=() released=() version
-  have=() missing=() texts=() todo=() notes=()
+  have=() missing=() texts=() todo=() notes=() was_there=false
   for tool in claude herdr gh git jq; do
     if has "$tool"; then have+=("$(name_of "$tool")"); else missing+=("$tool"); fi
   done
@@ -328,12 +347,12 @@ look() {
     [[ ${#released[@]} -eq 0 ]] || plan "get $(list "${released[@]}"), as released on GitHub, in $(short "$bin")" "released ${released[*]}"
   fi
 
-  if [[ -z $clone ]]; then
+  [[ -z $clone ]] || was_there=true
+  if ! $was_there; then
     version=${tag#v}; ! $main || version="from main"
     plan "put $name $version in $(short "$place")" co_herdr
     plan "link it in: the command $cmd in $(short "$bin"), its skills in ~/.claude, and a folder for your settings" link
   else
-    ! $plugin || plan "bring $name in $(short "$clone") up to date" update
     version=$("$clone/bin/$cmd" --version 2>/dev/null) || version=$name
     if is_linked; then have+=("$version ($(short "$clone"))")
     else plan "link $version in, from $(short "$clone"): the command $cmd in $(short "$bin"), its skills in ~/.claude, and a folder for your settings" link; fi
@@ -384,7 +403,7 @@ show_plan() {
 needs_a_yes() {
   local each
   if ! $plugin; then return 0; fi
-  for each in "${todo[@]}"; do case $each in co_herdr|link|update) ;; *) return 0 ;; esac; done
+  for each in "${todo[@]}"; do case $each in co_herdr|link) ;; *) return 0 ;; esac; done
   return 1
 }
 
@@ -426,10 +445,6 @@ do_it() {
         step "linking it in" link_in; ok "linked in"
         # What it moved out of the way, and what it couldn't do. The rest of its notes are this script's own steps, or coh init's.
         grep -E '^(kept|missing|note|removed|moved) |^         ' "$temp/log" | grep -vE "gh isn't logged in|integration for Claude Code|isn't on your PATH" | sed 's/^/  /' ;;
-      update)
-        busy "the latest co-herdr"
-        if "$clone/bin/$cmd" update </dev/null >"$temp/log" 2>&1; then calm; ok "$("$clone/bin/$cmd" --version 2>/dev/null)"
-        else warn "It stays at its version: $(tail -n 1 "$temp/log" | sed "s/^$cmd: //")"; fi ;;
       plugin)
         lacks_plugin || continue
         busy "the plugin in herdr"
@@ -448,7 +463,9 @@ version_of() { "$1" --version 2>/dev/null | sed -nE '1s/^[^0-9]*([0-9][0-9.]*).*
 next() {
   local run=$cmd project="" where note
   $on_path || run=$(short "$bin")/$cmd
-  if $plugin; then
+  if $plugin && [[ ! -e $clone/bin/open.sh ]]; then
+    say "The plugin needs a newer $name than the one in $(short "$clone"). To update that one: $run update"
+  elif $plugin; then
     say "Ready. In herdr, go to a pane in your project, and:"
     say
     if where=$("$clone/bin/$cmd" key --words 2>/dev/null); then say "    press $where"; else say "    type $run open"; fi
@@ -525,7 +542,7 @@ main() {
   busy "looking at what you have"; look; calm
   if [[ ${#todo[@]} -eq 0 ]]; then
     say "Everything is there: $(list "${have[@]}")."
-    offer_key
+    offer_update; offer_key
     say
     next; return
   fi
@@ -534,7 +551,7 @@ main() {
   if needs_a_yes && ! $yes; then ask; fi
   temp=$(mktemp -d) || stop "Couldn't make a temporary folder, so nothing was changed."
   do_it
-  offer_key
+  offer_update; offer_key
   say
   next
 }

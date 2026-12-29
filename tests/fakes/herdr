@@ -59,7 +59,10 @@ case "${1:-} ${2:-}" in
     [[ ! -e $FAKE/rename-fails ]] || exit 1
     change --arg id "$3" --arg label "$4" 'if .pane_id == $id then .label = $label else . end' ;;
   "pane run") change --arg id "$3" --arg runs "$4" 'if .pane_id == $id then .runs = $runs else . end' ;;
-  "pane close") change --arg id "$3" 'select(.pane_id != $id)' ;;
+  # An agent's name goes with its pane.
+  "pane close")
+    change --arg id "$3" 'select(.pane_id != $id)'
+    if [[ -e $FAKE/agents ]]; then jq -c --arg id "$3" 'select(.pane_id != $id)' "$FAKE/agents" >"$FAKE/agents.new"; mv "$FAKE/agents.new" "$FAKE/agents"; fi ;;
   "pane swap")
     a=$(option --source-pane "$@"); b=$(option --target-pane "$@")
     change --arg a "$a" --arg b "$b" --argjson all "$(panes)" '($all | map({(.pane_id): .rect}) | add) as $at

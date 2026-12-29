@@ -76,7 +76,7 @@ table in a pane below the chat. `coh settings --once` prints it.
 | `--message-color` | `theme`: your own messages get a background that fits herdr's theme · `blue`, `teal`, `purple`, `amber`, or one of these with `-light` · `off`. See [Your messages in color](#your-messages-in-color) | `off` |
 
 One setting has no flag: `Resume`. It's `on`: when herdr has restarted, a project's coordinator and general session [come back by
-themselves](commands.md#after-a-restart). To turn that off, tell the coordinator, for this project or for all.
+themselves](commands.md#after-a-restart), if they were running. To turn that off, tell the coordinator, for this project or for all.
 
 Anything else, tell the coordinator once, and it holds from then on: "write pull requests in English" for all projects, "run
 `make setup` in new worktrees here" for one. It tells you what it wrote down. An instruction for one task, such as "skip
