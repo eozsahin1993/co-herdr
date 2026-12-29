@@ -375,6 +375,45 @@ xdg_config_home_counts_and_is_found_without_it() {
   nothing_left "$root/install.sh"
 }
 
+# And the other way round: a later program has one.
+installed_without_xdg_config_home_it_is_found_with_one() {
+  herdrs_skill; unset XDG_CONFIG_HOME
+  passes "$root/install.sh"; passes "$HOME/.claude/skills/heel-settings/settings.sh" --shared set Review none
+  export XDG_CONFIG_HOME="$HOME/xdg"
+  equals "$("$root/bin/installed.sh")" "$HOME/.config/heel"
+  equals "$("$HOME/.claude/skills/heel-settings/settings.sh" --shared get Review)" none
+  nothing_left "$root/install.sh"; [[ ! -e $HOME/xdg/heel ]] || fail "there are two now"
+}
+
+# It would be another folder wherever a program runs.
+an_empty_or_relative_xdg_folder_doesnt_count() {
+  local place
+  mkdir "$T/here"; cd "$T/here" || exit 1
+  for place in "" conf ./conf; do
+    # A new home each time: over an install, that one is found in any case.
+    HOME=$(mktemp -d "$T/home.XXXXXX"); export XDG_CONFIG_HOME=$place XDG_STATE_HOME=$place; herdrs_skill
+    equals "$("$root/bin/installed.sh")" "$HOME/.config/heel"
+    passes "$root/install.sh"; equals "$(readlink "$HOME/.config/heel/state")" "$HOME/.local/state/heel"
+  done
+  equals "$(ls -A "$T/here")" ""
+}
+
+a_home_with_a_slash_at_its_end_works() {
+  herdrs_skill; unset XDG_CONFIG_HOME
+  equals "$(HOME="$HOME/" "$root/bin/installed.sh")" "$HOME/.config/heel"
+  HOME="$HOME/" passes "$root/install.sh"
+  equals "$(readlink "$HOME/.config/heel/state")" "$HOME/.local/state/heel"
+  no_dead_links; lacks_kept; nothing_left "$root/install.sh"
+}
+
+# As the tests set it, so that none of them gets at the user's own.
+nothing_is_installed_outside_of_heel_only_in() {
+  local before script; herdrs_skill; mkdir "$T/only"; before=$(snapshot)
+  for script in bin/installed.sh install.sh; do HEEL_ONLY_IN="$T/only" exits 1 "$root/$script"; has "$HOME/.config/heel is outside $T/only"; done
+  HEEL_ONLY_IN="$HOME" XDG_STATE_HOME="$T/real" exits 1 "$root/install.sh"; has "$T/real/heel is outside $HOME"
+  equals "$(snapshot)" "$before"; [[ ! -e $T/real ]] || fail "it made $T/real"
+}
+
 # As in a repo with all of ~/.config, where that link should have been left out.
 a_state_from_another_machine_becomes_this_ones() {
   local data="$HOME/.config/heel"
@@ -397,7 +436,27 @@ their_links_stay_and_a_dead_one_is_said() {
   nothing_left "$root/install.sh"
   mv "$T/dotfiles" "$T/elsewhere"; before=$(snapshot)
   exits 1 "$root/install.sh"; has "missing  $data is a link to $T/dotfiles/heel, and that isn't there"
-  equals "$(snapshot)" "$before"
+  # Nor does a setting make a folder there, in the place of the real one.
+  exits 1 "$root/skills/heel-settings/settings.sh" --shared set Review none
+  equals "$(snapshot)" "$before"; [[ ! -e $T/dotfiles ]] || fail "it made $T/dotfiles"
+  mv "$T/elsewhere" "$T/dotfiles"; nothing_left "$root/install.sh"
+}
+
+# On a new machine, a script of the user's own that links their settings from a repo can run first, or Heel's install.
+their_own_script_can_run_before_the_install_or_after_it() {
+  local order kept data settings="$root/skills/heel-settings/settings.sh"
+  mkdir -p "$T/dotfiles/projects"
+  printf '# All projects\n\n- Review: thorough\n' >"$T/dotfiles/settings.md"; printf '# app\n\n- Merge: me\n' >"$T/dotfiles/projects/app.md"
+  kept=$(cat "$T/dotfiles/settings.md" "$T/dotfiles/projects/app.md")
+  theirs() { mkdir -p "$data" && ln -sfn "$T/dotfiles/settings.md" "$data/settings.md" && ln -sfn "$T/dotfiles/projects" "$data/projects"; }
+  for order in before after; do
+    HOME=$(mktemp -d "$T/home.XXXXXX"); export XDG_CONFIG_HOME="$HOME/.config"; data="$HOME/.config/heel"; herdrs_skill
+    [[ $order == after ]] || theirs
+    passes "$root/install.sh"; theirs; nothing_left "$root/install.sh"
+    equals "$(readlink "$data/settings.md") $(readlink "$data/projects")" "$T/dotfiles/settings.md $T/dotfiles/projects"
+    equals "$("$settings" --project app get Review) $("$settings" --project app get Merge)" "thorough me"
+  done
+  equals "$(cat "$T/dotfiles/settings.md" "$T/dotfiles/projects/app.md")" "$kept"; equals "$(ls -A "$T/dotfiles/projects")" app.md
 }
 
 # --- From before 0.4.0 ---
@@ -524,9 +583,14 @@ check links_to_what_is_gone_are_removed
 check every_skills_description_is_whole
 check a_first_install_makes_the_folders
 check xdg_config_home_counts_and_is_found_without_it
+check installed_without_xdg_config_home_it_is_found_with_one
+check an_empty_or_relative_xdg_folder_doesnt_count
+check a_home_with_a_slash_at_its_end_works
+check nothing_is_installed_outside_of_heel_only_in
 check a_state_from_another_machine_becomes_this_ones
 check one_folder_for_both_is_no_link_into_itself
 check their_links_stay_and_a_dead_one_is_said
+check their_own_script_can_run_before_the_install_or_after_it
 check an_install_from_before_0_4_0_goes_there_first
 check so_does_one_with_the_settings_in_the_new_place
 check on_main_it_says_how_to_get_back_there
