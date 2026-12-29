@@ -100,14 +100,15 @@ our_agents() {
 }
 
 # tidy_queue: takes off those that run all the same, such as one started by hand, or whose start was killed after the
-# brief: their lead is busy, or something is committed on their branch. Under the lock.
+# brief: their lead works, or something is committed on their branch. A blocked one can be at a question at its start,
+# without its brief. Under the lock.
 tidy_queue() {
   local queue agents now branch gone='[]'
   queue=$(read_queue) && [[ $queue != '[]' ]] || return 0
   agents=$(our_agents) && now=$(starting <<<"$queue") || return 0
   while IFS= read -r branch; do
-    if jq -e --arg name "${branch//\//-}" 'any(.[]; .name == $name and (.agent_status == "working" or .agent_status == "blocked"))' \
-      <<<"$agents" >/dev/null || [[ $'\n'$(git reflog show --format=%gs "refs/heads/$branch" -- 2>/dev/null) == *$'\ncommit'* ]]; then
+    if jq -e --arg name "${branch//\//-}" 'any(.[]; .name == $name and .agent_status == "working")' <<<"$agents" >/dev/null \
+      || [[ $'\n'$(git reflog show --format=%gs "refs/heads/$branch" -- 2>/dev/null) == *$'\ncommit'* ]]; then
       gone=$(jq -c --arg branch "$branch" '. + [$branch]' <<<"$gone")
     fi
   done < <(jq -r --argjson now "$now" '.[].branch | select(gsub("/"; "-") as $name | $now | index($name) | not)' <<<"$queue")

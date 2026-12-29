@@ -171,6 +171,16 @@ a_lead_that_did_not_get_its_brief_gets_it_the_next_time() {
   equals "$(grep -c '^herdr agent start' "$FAKE/calls")" 1
 }
 
+# A question at its start, such as whether to trust the folder, stops it before it has its brief.
+a_lead_that_stops_at_a_question_keeps_its_brief_queued() {
+  full; passes "$start" fix/x --brief "$(brief x)"; is feat-a idle
+  touch "$FAKE/prompt-fails"; exits 1 "$start" fix/x; is fix-x blocked; rm "$FAKE/prompt-fails"
+  passes "$queue"; equals "$(queued)" fix/x; passes "$queue" brief fix/x; equals "$out" "$(cat "$T/x.md")"
+  # Nor is the brief typed into the question.
+  exits 1 "$start" fix/x; has "waits for an answer"; equals "$(prompted fix-x)" 1; equals "$(queued)" fix/x
+  is fix-x idle; passes "$start" fix/x; has "it has its brief"; equals "$(prompted fix-x)" 2; equals "$(queued)" ""
+}
+
 a_setup_that_fails_keeps_it_queued() {
   full; passes "$start" fix/x --brief "$(brief x)" --setup false; is feat-a idle
   exits 1 "$start" fix/x; has "the setup failed"; equals "$(queued)" fix/x
@@ -264,6 +274,7 @@ check of_two_starts_of_one_topic_only_one_goes_on
 check a_start_that_is_killed_is_not_lost
 check a_worktree_whose_workspace_was_closed_is_opened_again
 check a_lead_that_did_not_get_its_brief_gets_it_the_next_time
+check a_lead_that_stops_at_a_question_keeps_its_brief_queued
 check a_setup_that_fails_keeps_it_queued
 check one_that_never_waited_and_is_refused_is_not_queued
 check one_that_runs_already_is_taken_off

@@ -58,8 +58,10 @@ by=$(kept by)
 lead_runs=false
 if herdr agent get "$name" >/dev/null 2>&1; then
   [[ -n $queued ]] || die "a live herdr agent is already named $name"
-  our_agents | jq -e --arg name "$name" 'any(.[]; .name == $name)' >/dev/null \
-    || die "a live herdr agent is already named $name, in another project. $branch stays queued: start it once that one is gone"
+  case $(our_agents | jq -r --arg name "$name" '.[] | select(.name == $name) | .agent_status') in
+    "") die "a live herdr agent is already named $name, in another project. $branch stays queued: start it once that one is gone" ;;
+    blocked) die "the lead $name waits for an answer: look at it with herdr agent read $name. $branch stays queued until it works: if it doesn't have its brief once that is answered, run this again" ;;
+  esac
   lead_runs=true
 fi
 [[ -n $queued || ! -e $path ]] || die "$path already exists"
