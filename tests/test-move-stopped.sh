@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # bin/move.sh, killed at every step it takes: nothing is lost, and the next run ends up at the same.
-# Slow, and about one script. On a branch, CI runs it only when that has changed (tests/touched.py): bin/move.sh with dashboard/src/setting*.rs dashboard/src/main.rs
+# Slow, and about one script. On a branch, CI runs it only when that has changed (tests/touched.py): bin/move.sh with dashboard/src/settings/*.rs dashboard/src/main.rs
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/moving.sh

@@ -1,9 +1,9 @@
 //! All that the table of `heel settings` shows (table.rs), and as `settings.sh table` prints it.
 
-use crate::setting::{Key, KEYS};
-use crate::setting_agents::Agents;
-use crate::setting_files::{In, Result};
-use crate::setting_lines::as_items;
+use crate::settings::agents::Agents;
+use crate::settings::catalog::{Key, KEYS};
+use crate::settings::files::{In, Result};
+use crate::settings::lines::as_items;
 use crate::settings::Settings;
 use std::fmt::{self, Display, Formatter};
 
@@ -81,7 +81,7 @@ impl Content {
 
 /// The line above a role's model: the program that it runs in. Only one works so far, so there is nothing to choose.
 fn tool(settings: &Settings, key: Key) -> Result<Option<Row>> {
-    use crate::setting::Role::{Coordinator, Lead, Worker};
+    use crate::settings::catalog::Role::{Coordinator, Lead, Worker};
     let Key::Model(role) = key else { return Ok(None) };
     let on = settings.runs_on(role)?;
     let tool = Agents::tool(&on);

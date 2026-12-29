@@ -18,8 +18,8 @@ colors_in() {
 only_the_theme_has_colors() {
   local files
   # themes/ has the fixed values of Message color, which the user picks by name to not follow the theme. Not in
-  # dashboard/src/tests/, which has only tests.
-  mapfile_of files git -C "$root" ls-files -- 'dashboard/*.sh' 'dashboard/src/*.rs' ':!dashboard/src/tests' 'agents/*' 'bin/*' 'skills/*.sh' install.sh
+  # the folders tests/ in dashboard/src/, which have only tests.
+  mapfile_of files git -C "$root" ls-files -- 'dashboard/*.sh' 'dashboard/src/*.rs' ':!dashboard/src/*tests/*' 'agents/*' 'bin/*' 'skills/*.sh' install.sh
   equals "$(colors_in "${files[@]}")" ""
 }
 

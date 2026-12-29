@@ -20,8 +20,8 @@ and a temp home folder, so they touch nothing of yours.
 The checks of all test files run side by side, as many as half the cores, or as `HEEL_AT_ONCE` says. So a check may only look at
 what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
 
-What the report shows and sends is checked in Rust, in `dashboard/src/tests/report.rs` and `sidebar.rs`: about 70 checks in one
-second. Each one has a world of its own (`tests/world.rs` there), with made-up answers of herdr, git, `gh` and `ps`, and a clock
+What the report shows and sends is checked in Rust, in `dashboard/src/report/tests/`: about 70 checks in one
+second. Each one has a world of its own (`dashboard/src/tests/world.rs`), with made-up answers of herdr, git, `gh` and `ps`, and a clock
 that only the test moves: `w.passes(30)` does all that the report does in 30 seconds, at once. A command that the world doesn't
 know fails the test. One check compares the made-up git with the real one, so give it what else the report asks git for. A new
 check of the report belongs there. `tests/test-report.sh` and `tests/test-sidebar.sh` have only what needs the real thing: git's
@@ -84,6 +84,11 @@ Before it publishes them, `panes.yml` runs the tests of the settings and the pan
 fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by chance, run it again,
 and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
 
+In `dashboard/src/`, each window has a folder with its own code and its tests: `report/`, `usage/` and `settings/`. What more
+than one of them uses is beside those folders. Only what a setting is, and which value is in force, is in `settings/` for all:
+`main.rs` and the report take that from there. A new window gets a folder too, with a type that is a `Screen`, and `main.rs`
+starts it by its name.
+
 Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's theme: write none anywhere else.
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
 `dashboard/binary.sh`.
@@ -130,14 +135,15 @@ A setting is one of two things:
   becomes is up to the tool's file in [`agents/`](../agents/README.md), and a value only goes to the tool it was written for.
 
 What only one tool has belongs in that tool's own settings, not here. The settings are listed in
-`dashboard/src/setting.rs`: give a new one a name in `Key` there, and the compiler says what else it needs, such as its values,
-the words for them and from when a change counts. The table of `heel settings`, the chat and `settings.sh` go by that, so they
-need no change. A new one also gets a flag of `heel`, and `heel help`, [Settings](settings.md) and the heel-settings skill name it.
+`dashboard/src/settings/catalog.rs`: give a new one a name in `Key` there, and the compiler says what else it needs, such as its
+values, the words for them and from when a change counts. The table of `heel settings`, the chat and `settings.sh` go by that,
+so they need no change. A new one also gets a flag of `heel`, and `heel help`, [Settings](settings.md) and the heel-settings
+skill name it.
 
-Only the program reads and writes settings (`dashboard/src/setting*.rs`). Scripts, the skills and the coordinator call
+Only the program reads and writes settings (`dashboard/src/settings/`). Scripts, the skills and the coordinator call
 `skills/heel-settings/settings.sh`, which just starts it: after a change, run `dashboard/build.sh` first. Never read a file of
 settings in a script, and never go on without a value when `settings.sh` fails: what the user has set, such as `Permissions`,
-would then count as not set. Its checks are Rust tests in `dashboard/src/tests/settings.rs`, which take two seconds together
+would then count as not set. Its checks are Rust tests in `dashboard/src/settings/tests/`, which take two seconds together
 (`cargo test --manifest-path dashboard/Cargo.toml`). `tests/test-settings.sh` has only what needs the script itself.
 
 A script that sets a project up can show the table first, as `heel init` does: `heel settings --start`, in the project's folder
