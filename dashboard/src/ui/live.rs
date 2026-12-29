@@ -8,11 +8,28 @@ use crate::ui::mouse::{Mouse, Target, OFF, ON};
 use crate::ui::terminal::{self, Answers, QUIET};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Mutex, PoisonError};
-use std::thread;
 use std::time::{Duration, Instant};
 
 /// How long one step of the animations is, in milliseconds.
 const STEP: libc::c_int = 125;
+
+/// What is drawn, and what comes of what the terminal says. ui/ knows only the terminal: all else is asked for here.
+pub trait Pane {
+    /// Whether it's drawn only when bell::ring() says so while it's hidden.
+    const RESTS: bool;
+    /// Whether what is clicked in it is followed.
+    const CLICKS: bool;
+    fn frame(&self, cols: i64, rows: i64, beat: Option<Beat>) -> Vec<Line>;
+    fn animated(&self) -> bool;
+    fn shown(&self) -> bool;
+    /// The terminal said something new of its colors, to keep for the next pane.
+    fn heard(&self);
+    /// And this one is to be drawn in them.
+    fn recolor(&self);
+    fn press(&self, press: Press) -> Then;
+    /// A click on something that is somewhere.
+    fn go(&self, target: Target);
+}
 
 /// Where the animations are. A frame drawn without one stands still.
 #[derive(Clone, Copy, Debug)]
@@ -255,45 +272,26 @@ pub fn guard() -> Option<libc::c_int> {
     }
 }
 
-/// Draw frame(cols, rows, beat) until the pane closes or Ctrl-C: once a second, or while it's shown
-/// and animated, at each step. While it's hidden nothing moves, and one that `rests` is drawn only
-/// when bell::ring() says so. Each change on the screen costs herdr and the terminal more than it costs this.
-/// With a guard(), the terminal is asked for its colors, `recolor` is called when they're news, what is typed goes to
-/// `press`, and if it `clicks`, what is clicked in it is followed. However it ends, the terminal is given back: if drawing
-/// panicked, that's returned.
-pub fn live(
-    frame: impl Fn(i64, i64, Option<Beat>) -> Vec<Line>,
-    animated: impl Fn() -> bool,
-    shown: impl Fn() -> bool,
-    recolor: impl Fn(),
-    press: impl Fn(Press) -> Then,
-    (rests, clicks): (bool, bool),
-    guard: Option<libc::c_int>,
-) -> thread::Result<()> {
+/// Draw its frames until the pane closes or Ctrl-C: once a second, or while it's shown
+/// and animated, at each step. While it's hidden nothing moves. Each change on the screen costs herdr and the terminal more
+/// than it costs this. With a guard(), the terminal is asked for its colors, and what is typed and clicked counts. However it
+/// ends, the terminal is given back: if drawing panicked, that's returned.
+pub fn live(pane: &impl Pane, guard: Option<libc::c_int>) -> std::thread::Result<()> {
     let Some(bell) = listen() else { return Ok(()) };
     let keys = guard.and_then(Keys::take);
-    let end =
-        catch_unwind(AssertUnwindSafe(|| draw(bell, frame, animated, shown, recolor, press, (rests, clicks, keys.is_some()))));
+    let end = catch_unwind(AssertUnwindSafe(|| draw(bell, pane, keys.is_some())));
     write(&[if keys.is_some() { OFF } else { "" }, &LEAVE.concat()].concat());
     drop(keys);
     end
 }
 
-fn draw(
-    bell: libc::c_int,
-    frame: impl Fn(i64, i64, Option<Beat>) -> Vec<Line>,
-    animated: impl Fn() -> bool,
-    shown: impl Fn() -> bool,
-    recolor: impl Fn(),
-    press: impl Fn(Press) -> Then,
-    (rests, clicks, hears): (bool, bool, bool),
-) {
+fn draw<P: Pane>(bell: libc::c_int, pane: &P, hears: bool) {
     let (mut mouse, mut keys) = (Mouse::<Target>::default(), Mouse::twice());
     let (mut keyboard, mut answers) = (Keyboard::default(), Answers::default());
     let mut input = if hears { libc::STDIN_FILENO } else { -1 };
     let mut last: Option<((i64, i64), Vec<Line>)> = None;
     let (mut step, mut sent) = (0, None);
-    if write(&format!("\x1b[?1049h\x1b[?25l{}", if clicks && hears { ON } else { "" })) {
+    if write(&format!("\x1b[?1049h\x1b[?25l{}", if P::CLICKS && hears { ON } else { "" })) {
         while !bell::has_ended() {
             if hears && terminal::asked() && !write(&terminal::questions(&mut answers)) {
                 break;
@@ -301,8 +299,8 @@ fn draw(
             let Some((cols, rows)) = size() else { break };
             let news = COPIED.lock().unwrap_or_else(PoisonError::into_inner).clone().filter(|(_, at)| at.elapsed() < NOTE);
             // herdr ignores a click on an address if the pane changed meanwhile: so it stands still for the note.
-            let (animated, shown) = (animated(), shown() && news.is_none());
-            let mut lines = frame(cols, rows, animated.then_some(Beat { step, runs: shown }));
+            let (animated, shown) = (pane.animated(), pane.shown() && news.is_none());
+            let mut lines = pane.frame(cols, rows, animated.then_some(Beat { step, runs: shown }));
             lines.truncate(rows as usize);
             if let Some((url, at)) = news.filter(|_| rows > 0) {
                 // On the empty line under the title. The last row is the other free one, but herdr's own words
@@ -325,21 +323,22 @@ fn draw(
             last = Some(((cols, rows), lines));
             let most = match (shown, animated) {
                 (true, true) => STEP,
-                (false, _) if rests => -1,
+                (false, _) if P::RESTS => -1,
                 _ => 1000,
             };
             // A click is on what was drawn last, unless the pane has another size by now.
             let read = |bytes: &[u8]| {
                 if terminal::hear(&mut answers, bytes) {
-                    recolor();
+                    pane.heard();
+                    pane.recolor();
                     bell::ring();
                 }
                 let there = last.as_ref().filter(|_| size() == Some((cols, rows)));
                 let line = |row| there?.1.get(usize::try_from(row).ok()?);
-                mouse.read(bytes, |col, row| hit(line(row)?, col).cloned()).into_iter().for_each(Target::go);
+                mouse.read(bytes, |col, row| hit(line(row)?, col).cloned()).into_iter().for_each(|target| pane.go(target));
                 let clicked = keys.read(bytes, |col, row| pressed(line(row)?, col));
                 for one in keyboard.read(bytes).into_iter().chain(clicked) {
-                    match press(one) {
+                    match pane.press(one) {
                         Then::Nothing => {}
                         Then::Draw => bell::ring(),
                         Then::End => bell::end(),
@@ -353,7 +352,9 @@ fn draw(
         // Ended before a slow terminal said it all: the shell would get the rest as typed.
         while input >= 0 && answers.due() {
             wait(bell, &mut input, 50, |bytes| {
-                terminal::hear(&mut answers, bytes);
+                if terminal::hear(&mut answers, bytes) {
+                    pane.heard();
+                }
             });
         }
     }

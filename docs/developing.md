@@ -97,7 +97,9 @@ key does is logic too, and so is the selected row; what moves by itself is the v
 touches only a view. `tests/test-windows.sh` finds what is mixed, also in a new window: that gets such a folder, with a type that
 is a `Screen`, and `main.rs` starts it by its name.
 
-What more than one window uses is beside those folders, and what they draw with is in `ui/`. Only what a setting is, and which
+What more than one window uses is beside those folders, and what they draw with is in `ui/`. That knows only the terminal, and
+the same test finds what asks, writes or starts anything else there: `colors.rs` reads what the colors go by, `go.rs` does what a
+click asks for, and `agents/claude-theme.rs` writes Claude Code's theme. Only what a setting is, and which
 value is in force, is in `settings/` for all: `main.rs` and the report take that from there.
 
 Every color comes from `dashboard/src/ui/theme.rs`, so that it follows herdr's theme: write none anywhere else.

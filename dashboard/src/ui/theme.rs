@@ -1,18 +1,13 @@
 //! The colors of herdr's theme: all that Heel shows are from here, so that one change in herdr's config
 //! changes them all. tests/test-colors.sh finds one that is written anywhere else.
 //!
-//! herdr tells no program its theme, so this reads herdr's config file, and knows the colors of
+//! herdr tells no program its theme, so this goes by herdr's config file, which colors.rs reads, and knows the colors of
 //! herdr's own themes. They are from src/app/state.rs of herdr 0.9.5 (Apache-2.0). What the config leaves
 //! to the terminal, that says itself: see terminal.rs.
 
-use crate::herdr;
-use crate::system::says;
 use crate::ui::draw::Rgb;
 use crate::ui::terminal::{self, Terminal};
-use serde_json::json;
 use std::collections::HashMap;
-use std::fs;
-use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 /// What light is mixed from.
@@ -291,23 +286,6 @@ fn theme(found: &Settings, terminal: &Terminal, herdr_has: impl Fn(&str) -> bool
     theme
 }
 
-fn now() -> Settings {
-    settings(&herdr::config().unwrap_or_default())
-}
-
-/// Whether the herdr that is installed has a theme of that name, asked once for each name: `herdr config
-/// check` names those it doesn't know. If it can't be asked, the theme counts as one that it has.
-fn herdr_has(name: &str) -> bool {
-    static SAID: Mutex<Option<(String, bool)>> = Mutex::new(None);
-    let mut said = SAID.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((_, has)) = said.as_ref().filter(|(of, _)| of == name) {
-        return *has;
-    }
-    let has = !says("herdr", &["config", "check"]).unwrap_or_default().contains(&format!("= {name:?}; using "));
-    *said = Some((name.to_owned(), has));
-    has
-}
-
 fn palette_of(theme: &Theme) -> Palette {
     let [text, _, dim, off, track, ink, green, blue, pink, yellow, orange, red, teal] = theme.colors;
     let or = |color: Option<Rgb>, own| color.unwrap_or(own);
@@ -330,9 +308,9 @@ fn palette_of(theme: &Theme) -> Palette {
 static NEW: Mutex<Option<String>> = Mutex::new(None);
 
 /// What to draw in: the colors of herdr's theme, from the settings in its config. If they depend on the
-/// terminal, the pane asks it.
-pub fn palette() -> Palette {
-    let theme = theme(&now(), &terminal::known(), herdr_has);
+/// terminal, the pane asks it. `herdr_has` says whether the herdr that is installed has a theme of that name.
+pub fn palette(config: &str, herdr_has: impl Fn(&str) -> bool) -> Palette {
+    let theme = theme(&settings(config), &terminal::known(), herdr_has);
     if theme.asks {
         terminal::ask();
     }
@@ -343,8 +321,7 @@ pub fn palette() -> Palette {
 
 /// The colors as "yellow #f9e2af", one on each line: a script takes its colors from here. fetch.sh sees by it
 /// that the program runs.
-pub fn list() -> String {
-    let p = palette();
+pub fn list(p: &Palette) -> String {
     let all = [
         ("text", p.text),
         ("dim", p.dim),
@@ -365,7 +342,7 @@ pub fn unknown() -> Option<String> {
     NEW.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
-fn hex((r, g, b): Rgb) -> String {
+pub fn hex((r, g, b): Rgb) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
@@ -410,8 +387,9 @@ fn shade((r, g, b): Rgb, saturation: f64, lightness: f64) -> Rgb {
 
 /// The accent, and the background of the user's messages in Claude's chat, plain and under the
 /// mouse: the accent's hue, just far enough from the theme's own background to stand out clearly.
-fn message_colors(accent: Rgb, orange: Rgb, ground: Rgb) -> (Rgb, Rgb, Rgb) {
-    let accent = if saturation(accent) < 0.1 { orange } else { accent }; // vesper's blue is a gray
+pub fn message_colors(p: &Palette) -> (Rgb, Rgb, Rgb) {
+    let ground = p.ink;
+    let accent = if saturation(p.blue) < 0.1 { p.orange } else { p.blue }; // vesper's blue is a gray
     let light = is_light(ground);
     let (strength, enough, step) =
         if light { (saturation(accent).clamp(0.5, 0.8), 1.3, -0.01) } else { (saturation(accent).clamp(0.36, 0.45), 1.8, 0.01) };
@@ -425,81 +403,8 @@ fn message_colors(accent: Rgb, orange: Rgb, ground: Rgb) -> (Rgb, Rgb, Rgb) {
     (accent, tint(lightness), tint(lightness + 6.0 * step))
 }
 
-fn is_light(ground: Rgb) -> bool {
+pub fn is_light(ground: Rgb) -> bool {
     luminance(ground) > 0.4
-}
-
-/// What Claude's theme is called inside. By it, a file of ours is told from one of the user's.
-const CLAUDE_NAME: &str = "Heel, as herdr's theme";
-
-fn claude_theme(theme: &Theme) -> String {
-    let Palette { blue, orange, ink, .. } = palette_of(theme);
-    let (accent, message, hover) = message_colors(blue, orange, ink);
-    let theme = json!({
-        "name": CLAUDE_NAME,
-        "base": if is_light(ink) { "light" } else { "dark" },
-        "overrides": {
-            "claude": hex(accent),
-            "briefLabelYou": hex(accent),
-            "userMessageBackground": hex(message),
-            "userMessageBackgroundHover": hex(hover),
-        },
-    });
-    format!("{theme:#}")
-}
-
-/// The theme file that Claude Code sessions started with `Message color: theme` have. A session that
-/// runs takes a change of it within seconds.
-fn claude_file() -> PathBuf {
-    crate::home().join(".claude/themes/heel-theme.json")
-}
-
-fn is_ours(file: &Path) -> bool {
-    let theme = fs::read_to_string(file).ok().and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
-    theme.is_some_and(|theme| theme["name"] == CLAUDE_NAME)
-}
-
-/// Keep a file of the user's that has the same name, never over an earlier one.
-fn set_aside(file: &Path) -> std::io::Result<()> {
-    let mut kept = file.with_extension("json.before-heel");
-    let mut n = 1;
-    while kept.symlink_metadata().is_ok() {
-        n += 1;
-        kept = file.with_extension(format!("json.before-heel.{n}"));
-    }
-    fs::rename(file, kept)
-}
-
-/// For agents/claude.sh: writes that file, with the accent of herdr's theme, unless it's as it should be.
-pub fn dress_claude() -> std::io::Result<()> {
-    dress(&claude_theme(&theme(&now(), &terminal::known(), herdr_has)))
-}
-
-fn dress(theme: &str) -> std::io::Result<()> {
-    let (file, theme) = (claude_file(), format!("{theme}\n"));
-    if fs::read_to_string(&file).is_ok_and(|before| before == theme) {
-        return Ok(());
-    }
-    if file.symlink_metadata().is_ok() && !is_ours(&file) {
-        set_aside(&file)?;
-    }
-    fs::create_dir_all(file.parent().unwrap_or(Path::new("")))?;
-    // Into its place at once, as Claude Code may read it meanwhile.
-    let new = file.with_extension(format!("{}.new", std::process::id()));
-    fs::write(&new, theme).and_then(|()| fs::rename(&new, &file)).inspect_err(|_| drop(fs::remove_file(&new)))
-}
-
-/// The same for a pane, after herdr's theme or the terminal changed: only if some session has used the
-/// file, and not one of the user's. It can't tell whether one still does, so it goes on after
-/// `Message color` is off, for the sessions that are open.
-pub fn keep_claude_dressed() {
-    static LAST: Mutex<String> = Mutex::new(String::new());
-    let theme = claude_theme(&theme(&now(), &terminal::known(), herdr_has));
-    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
-    // Only what is news to this pane: one that hasn't heard yet of a change would undo another's.
-    if *last != theme && is_ours(&claude_file()) && dress(&theme).is_ok() {
-        *last = theme;
-    }
 }
 
 #[cfg(test)]
@@ -598,8 +503,8 @@ mod tests {
     #[test]
     fn the_users_messages_stand_out_in_every_theme() {
         for (name, _) in THEMES {
-            let Palette { blue, orange, ink, .. } = palette_of(&of(&format!("[theme]\nname = \"{name}\"")));
-            let (_, message, hover) = message_colors(blue, orange, ink);
+            let palette = palette_of(&of(&format!("[theme]\nname = \"{name}\"")));
+            let (ink, (_, message, hover)) = (palette.ink, message_colors(&palette));
             let (text, enough) = if is_light(ink) { ((0, 0, 0), 1.3) } else { ((255, 255, 255), 1.8) };
             assert!(contrast(message, ink) >= enough, "{name}: {message:?} is lost on {ink:?}");
             assert!(saturation(message) > 0.3, "{name}: {message:?} is gray");
@@ -610,15 +515,18 @@ mod tests {
     }
 
     #[test]
-    fn claudes_theme_is_light_or_dark_as_herdrs_is() {
-        let of = |config, light| claude_theme(&theme(&settings(config), &terminal(light), |_| false));
-        let theme = |config| of(config, false);
-        assert!(theme("[theme]\nname = \"nord\"").contains(r##""claude": "#81a1c1""##));
-        assert!(theme("[theme]\nname = \"nord\"\n[theme.custom]\npanel_bg = \"reset\"").contains(r#""base": "dark""#));
-        assert!(theme("[theme]\nname = \"tokyo-day\"").contains(r#""base": "light""#));
-        assert!(theme("[theme]\nname = \"terminal\"").contains(r#""base": "light""#), "by its background");
-        for (light, base) in [(false, r#""base": "dark""#), (true, r#""base": "light""#)] {
-            assert!(of("[theme]\nauto_switch = true\nlight_name = \"latte\"", light).contains(base));
+    fn a_theme_is_light_or_dark_by_its_background() {
+        let of = |config: &str, light| is_light(palette_of(&theme(&settings(config), &terminal(light), |_| false)).ink);
+        for (config, light) in [
+            ("[theme]\nname = \"nord\"", false),
+            ("[theme]\nname = \"nord\"\n[theme.custom]\npanel_bg = \"reset\"", false),
+            ("[theme]\nname = \"tokyo-day\"", true),
+            ("[theme]\nname = \"terminal\"", true), // the terminal's
+        ] {
+            assert_eq!(of(config, false), light, "{config}");
+        }
+        for light in [false, true] {
+            assert_eq!(of("[theme]\nauto_switch = true\nlight_name = \"latte\"", light), light);
         }
     }
 }

@@ -2,10 +2,8 @@
 //! with the theme `terminal`, and the choice between a light and a dark theme too. herdr passes these
 //! questions on to the terminal it runs in, or answers them itself.
 
-use crate::system::{load, save};
 use crate::ui::draw::Rgb;
 use serde_json::{json, Value};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -48,14 +46,14 @@ pub fn asked() -> bool {
     ASK.swap(false, Relaxed)
 }
 
-/// What a pane heard last. It's kept for the first frame of the next one, and for what has no
-/// terminal to ask, such as the start of a session.
-fn file() -> PathBuf {
-    crate::state().join("terminal.json")
+/// What it said last, as far as this program knows.
+pub fn known() -> Terminal {
+    KNOWN.lock().unwrap_or_else(PoisonError::into_inner).unwrap_or_default()
 }
 
-pub fn known() -> Terminal {
-    *KNOWN.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(|| Terminal::from(&load(&file())))
+/// What it said to another pane before: for as long as nothing is known here.
+pub fn recall(saved: impl FnOnce() -> Terminal) {
+    KNOWN.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(saved);
 }
 
 /// Take what it answered. Whether that is news.
@@ -67,12 +65,11 @@ pub fn hear(answers: &mut Answers, bytes: &[u8]) -> bool {
         return false;
     }
     *KNOWN.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
-    let _ = save(&file(), &now.json());
     true
 }
 
 impl Terminal {
-    fn from(saved: &Value) -> Self {
+    pub fn from(saved: &Value) -> Self {
         let color = |value: &Value| rgb(value.as_str()?);
         let mut terminal = Terminal {
             light: saved["light"].as_bool(),
@@ -86,7 +83,8 @@ impl Terminal {
         terminal
     }
 
-    fn json(&self) -> Value {
+    /// To save it.
+    pub fn json(&self) -> Value {
         let color = |color: Option<Rgb>| color.map(|(r, g, b)| format!("rgb:{r:02x}/{g:02x}/{b:02x}"));
         json!({"light": self.light, "text": color(self.text), "ground": color(self.ground), "colors": self.colors.map(color)})
     }
