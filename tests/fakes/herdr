@@ -139,12 +139,17 @@ case "${1:-} ${2:-}" in
   # Without --until: its turn is over at once. With --until: one already in such a
   # state returns at once. Else a prompt just sent
   # (--timeout) times out, and a wait for its next turn ends with the status in
-  # $FAKE/next-status, or says the agent is gone.
+  # $FAKE/next-status, or it's gone by then. A script in $FAKE/meanwhile runs once, as
+  # what happens during a wait with --until that would time out.
   "agent wait")
     kill_after wait
     now=$(list agents | jq -r --arg name "$3" '.[] | select(.name == $name) | .agent_status')
     if [[ $* == *--until* && "$* " != *"--until $now "* ]]; then
-      [[ $* != *--timeout* && -e $FAKE/next-status ]] || exit 1
+      if [[ $* == *--timeout* && -e $FAKE/meanwhile ]]; then mv "$FAKE/meanwhile" "$FAKE/meanwhile.ran"; bash "$FAKE/meanwhile.ran"; exit 1; fi
+      [[ $* != *--timeout* ]] || exit 1
+      if [[ ! -e $FAKE/next-status ]]; then
+        jq -c --arg name "$3" 'select(.name != $name)' "$FAKE/agents" >"$FAKE/agents.new"; mv "$FAKE/agents.new" "$FAKE/agents"; exit 1
+      fi
       jq -c --arg name "$3" --arg status "$(cat "$FAKE/next-status")" \
         'if .name == $name then .agent_status = $status else . end' "$FAKE/agents" >"$FAKE/agents.new"
       mv "$FAKE/agents.new" "$FAKE/agents"

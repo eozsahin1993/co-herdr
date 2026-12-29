@@ -9,7 +9,8 @@
 #   if   something only you know: merge only if it's so
 #   yes  the pull request, and the option that merges that commit and no later one
 # Without a yes, the coordinator's hook lets no merge through.
-# It can't see whether the user wrote to the lead since its report: read that first.
+# That the user wrote to the lead since the coordinator did is a no, whether that lead is still there or not. It goes by what
+# the lead's hook wrote down (turn.sh). For a lead without that hook it's an if.
 set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: may-merge.sh <branch> <checked commit>" >&2; exit 2; }
@@ -19,6 +20,8 @@ checked=$(git rev-parse --verify --quiet "$2^{commit}") || die "$2 is no commit 
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=bin/installed.sh
 source "$here/../../bin/installed.sh"
+# shellcheck source=skills/coh-watch/turn.sh
+source "$here/turn.sh"
 settings_sh="$here/../coh-settings/settings.sh"
 
 may=true
@@ -51,6 +54,36 @@ if ! git show-ref --verify --quiet "refs/heads/$branch"; then
   echo "if   it's no topic of yours that has another name here: there is no branch $branch here, and a review or a hold goes along with a new name${same:+. With that commit: $same}"
 fi
 
+# A word of the user to a lead is about each branch that its worktree has had. Their word that this one can be merged ends
+# that, if it came later. For any other lead that they wrote to, only you know that it has nothing to do with this.
+lead=${branch//\//-} word=$(of_topic coordMergeWhen)
+[[ $word =~ ^[0-9]+$ ]] || word=0
+while IFS=$'\t' read -r had name when line; do
+  if [[ -z $name ]] || (( when <= word )); then continue; fi
+  if [[ $name == "$lead" || " $had " == *" $branch "* ]]; then
+    no "$line. Ask the lead what came of it, with herdr agent prompt: that ends this, if its hook is still there. So does the user's word that it can be merged: topic.sh $branch merge '<their words>'"
+  else echo "if   that isn't about this topic: $name has ${had// /, }, and $line"; fi
+done <<<"$(turn_talks)"
+# An agent without the hook that can be a lead of this: one with that name, wherever it is, or in a worktree that has had
+# this branch, whatever it's called. The worktree is that of its workspace, as its shell can be in any folder.
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+if all=$({ herdr agent list && herdr workspace list; } 2>/dev/null | jq -rs --arg repo "$common" '
+    (.[1].result.workspaces | arrays | map({key: .workspace_id, value: (.worktree // {})}) | from_entries) as $of
+    | .[0].result.agents | arrays | "answered", (.[] | $of[.workspace_id // ""] as $its | select(($its.repo_key // $repo) == $repo)
+      | [.name // "-", .pane_id // "-", $its.checkout_path // .cwd // "-"] | join("\t"))' 2>/dev/null) && [[ -n $all ]]; then
+  while IFS=$'\t' read -r name pane tree; do
+    [[ -n $tree && $name != *-coord && $name != *-general ]] || continue
+    if [[ $name != "$lead" ]]; then
+      [[ " $(turn_branches "$tree" "$(basename "$tree")") " == *" $branch "* ]] || continue
+      # With the lead's own hook there, this is none.
+      file=$(turn_find "$(basename "$tree")"); if [[ -n $file ]] && turn_hooks "$file"; then continue; fi
+    fi
+    file=$(turn_find "$name"); if [[ -n $file ]] && turn_hooks "$file"; then continue; fi
+    if [[ $name == - ]]; then echo "if   the user hasn't written to the agent in pane $pane since you did: it's in a worktree of this topic, without a hook that writes that down. Look with: herdr pane read $pane"
+    else echo "if   the user hasn't written to $name since you did: it has no hook that writes that down, so look with wait-agent.sh $name --now"; fi
+  done <<<"$all"
+else echo "if   the user hasn't written to the lead of this topic since you did: herdr doesn't answer, so nobody knows whether there is one without a hook"; fi
+
 # A fork's branch can have the same name: that's not this topic's.
 pull=$(gh pr list --state open --head "$branch" --json number,headRefOid,isDraft,isCrossRepository \
   --jq '(map(select(.isCrossRepository != true)) + .)[0] // empty | "\(.number) \(.headRefOid) \(.isDraft // false) \(.isCrossRepository // false)"') || die "can't read the pull requests"
@@ -68,11 +101,16 @@ passed=$(git config --get "branch.$branch.coordChecked" || true)
 [[ $passed == "$checked" ]] || no "no final check has passed ${checked:0:7}${passed:+, only ${passed:0:7}}: have a subagent run the coh-review skill's review.sh check $branch, and do what it says"
 if [[ $("$settings_sh" get Review) != none ]]; then
   # git takes it along to a new name.
-  reviewed=""
+  reviewed="" of=""
   while read -r name; do
-    [[ -n $reviewed || -z $name ]] || reviewed=$(git config --get "branch.$name.coordReviewed" || true)
+    [[ -n $reviewed || -z $name ]] || { reviewed=$(git config --get "branch.$name.coordReviewed" || true); of=$name; }
   done <<<"$branch"$'\n'"${same//,/$'\n'}"
-  if [[ -z $reviewed ]] || ! git merge-base --is-ancestor "$reviewed" "$checked" 2>/dev/null; then
+  if [[ $of == "$branch" && -n $reviewed && $reviewed != "$checked" ]] && git merge-base --is-ancestor "$checked" "$reviewed" 2>/dev/null; then
+    # That review doesn't stand for this one: what came after can have taken back just what was wrong here.
+    back=""
+    [[ $(git rev-parse --verify --quiet "refs/heads/$branch") == "$checked" ]] || back="its lead sets it back here too, with: git reset --keep ${checked:0:7}. Then "
+    no "the review of $branch was of ${reviewed:0:7}, a later commit that it was set back from: ${back}have ${checked:0:7} reviewed with the coh-review skill"
+  elif [[ -z $reviewed ]] || ! git merge-base --is-ancestor "$reviewed" "$checked" 2>/dev/null; then
     no "no review of $branch is known${reviewed:+, only one of ${reviewed:0:7}, a commit it no longer has}: its lead, or a subagent of yours if it has none, has it reviewed with the coh-review skill"
   fi
 fi
