@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 const SIDE: [&str; 8] = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
 /// In herdr's config, if sidebar.sh put the limits in herdr's own bar.
-const BAR: &str = "coh bar";
+const BAR: &str = "heel bar";
 const TYPES: [&str; 10] = ["feat-", "fix-", "docs-", "chore-", "test-", "refactor-", "perf-", "ci-", "build-", "style-"];
 
 fn short(count: f64) -> String {

@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2154  # what it sets is for the script that sources it, which has set $data and $prompt_file
-# Claude Code: all that co-herdr's scripts know about it, except its token logs
+# Claude Code: all that Heel's scripts know about it, except its token logs
 # (claude.rs) and the status line that saves the plan limits (dashboard/status-line.sh,
 # a path that sessions already running have in their settings). Sourced by use_agent in
 # load.sh. README.md here says what each function is for.
@@ -17,7 +17,7 @@ agent_status_line() {
 }
 
 # The colors the user's own messages can have in the chat. Each is a Claude Code theme named
-# co-herdr-<color>, in the only folder it takes them from. `theme` goes by herdr's theme: the
+# heel-<color>, in the only folder it takes them from. `theme` goes by herdr's theme: the
 # panes' program writes that one, and an open report keeps it up to date. install.sh links the
 # others there, from ../themes.
 agent_message_colors="theme blue teal purple amber blue-light teal-light purple-light amber-light"
@@ -28,21 +28,21 @@ agent_has_color() { [[ -n $1 && $1 != *" "* && " $agent_message_colors " == *" $
 agent_look() {
   if [[ -z $1 || $1 == off ]]; then echo '{}'; return; fi
   if ! agent_has_color "$1"; then
-    echo "coh: Message color in the project's settings isn't off or one of ${agent_message_colors// /, }: $1. Going without" >&2
+    echo "heel: Message color in the project's settings isn't off or one of ${agent_message_colors// /, }: $1. Going without" >&2
     echo '{}'; return
   fi
   if [[ $1 == theme ]]; then
     # shellcheck source=dashboard/binary.sh
     ( source "$agents_dir/../dashboard/binary.sh" && [[ -x $program ]] && "$program" theme claude ) >&2 || true
   fi
-  if [[ ! -r $HOME/.claude/themes/co-herdr-$1.json ]]; then
-    echo "coh: the message color $1 isn't installed, so going without: in a terminal, run co-herdr's install.sh again" >&2
+  if [[ ! -r $HOME/.claude/themes/heel-$1.json ]]; then
+    echo "heel: the message color $1 isn't installed, so going without: in a terminal, run Heel's install.sh again" >&2
     echo '{}'; return
   fi
-  jq -nc --arg theme "custom:co-herdr-$1" '{theme: $theme, maxProseWidth: 90}'
+  jq -nc --arg theme "custom:heel-$1" '{theme: $theme, maxProseWidth: 90}'
 }
 
-# What the table of `coh settings` offers. Any other model can be typed there, and agent_check_model checks both.
+# What the table of `heel settings` offers. Any other model can be typed there, and agent_check_model checks both.
 agent_models="fable opus sonnet haiku"
 agent_efforts="low medium high xhigh max"
 # agent_runs_as <model, or nothing>: what a session in this folder would run as now, with that model or with none of its own,
@@ -107,7 +107,7 @@ model_args() {
 # agent_topic_args lead|worker <permission mode> <model, or nothing> <effort, or nothing> <folder> <message color, or
 # nothing> <the file for its turns>: how a lead or a worker is started, in $agent_args. The settings are for that session only, in one
 # --settings: a file beside the one for its turns, so that herdr can start it with the same again after a restart (the
-# coh-watch skill's hook.sh). A worker notifies nobody, and can't ask the user anything. That it's a worker is in there
+# heel-watch skill's hook.sh). A worker notifies nobody, and can't ask the user anything. That it's a worker is in there
 # too, as herdr doesn't give its tab the variable again.
 agent_topic_args() {
   local settings more='{}' hooks file start
@@ -118,7 +118,7 @@ agent_topic_args() {
       "agentPushNotifEnabled": false,
       "inputNeededNotifEnabled": false,
       "permissions": {"deny": ["AskUserQuestion"]},
-      "env": {"HERDR_COORD_WORKER": "1"}}'
+      "env": {"HEEL_WORKER": "1"}}'
   fi
   agent_args=(--permission-mode "$2")
   model_args "$3" "$4"
@@ -217,24 +217,24 @@ agent_lighter='{
     "docs", "docx", "google-workspace", "import-memory", "iphone-widget-builder", "morning", "pdf", "pptx",
     "skill-creator", "xlsx"] | map("anthropic-skills:" + .)) | map({(.): "name-only"}) | add)
 }'
-# agent_hooks [<the file for its turns>]: the one hook that a session gets, besides the coordinator's guard: the coh-watch
-# skill's hook.sh. It ends a review with what the reviewer said, which COH_REVIEW_HOOK tells review.sh, and, for a lead or
+# agent_hooks [<the file for its turns>]: the one hook that a session gets, besides the coordinator's guard: the heel-watch
+# skill's hook.sh. It ends a review with what the reviewer said, which HEEL_REVIEW_HOOK tells review.sh, and, for a lead or
 # a worker, writes down its turns in that file. An event that a Claude Code doesn't know is skipped.
 agent_hooks() {
-  jq -nc --arg command "${agents_dir%/*}/skills/coh-watch/hook.sh" --arg turns "${1:-}" --arg restarted "$agent_restarted" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
-    | {env: ({COH_REVIEW_HOOK: "1"} + if $turns == "" then {} else {TURN_FILE: $turns} end),
+  jq -nc --arg command "${agents_dir%/*}/skills/heel-watch/hook.sh" --arg turns "${1:-}" --arg restarted "$agent_restarted" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
+    | {env: ({HEEL_REVIEW_HOOK: "1"} + if $turns == "" then {} else {TURN_FILE: $turns} end),
       hooks: ((["SubagentStop", "Stop", "StopFailure", "Interrupt", "SessionEnd"] + if $turns == "" then [] else ["UserPromptSubmit"] end
         | map({(.): [{hooks: $hook}]}) | add) + {PostToolUse: [{matcher: (if $turns == "" then "TaskStop" else "TaskStop|AskUserQuestion" end), hooks: $hook}]}
         # The second runs beside the session, and wakes it if it was cut off.
         + if $turns == "" then {} else {SessionStart: [{hooks: ($hook + [{type: "command", command: "\($command | @sh) begun", timeout: 60, asyncRewake: true, rewakeSummary: $restarted}])}]} end)}'
 }
 # What the user sees in the chat where one goes on after a restart: without it that says "Stop hook feedback".
-agent_restarted="co-herdr: herdr was restarted, so this goes on"
+agent_restarted="Heel: herdr was restarted, so this goes on"
 # agent_tells <name in herdr>: the hook by which a coordinator or a general session tells herdr how to start it again after a
 # restart, and that sees to the rest then. The same as a lead's, but its command reads the settings of that moment.
 agent_tells() {
-  jq -nc --arg command "${agents_dir%/*}/skills/coh-watch/hook.sh" --arg who "$1" --arg restarted "$agent_restarted" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
-    | {env: {TURN_START: (["coh", "resume", $who, "--back", "<conversation>"] | tojson)},
+  jq -nc --arg command "${agents_dir%/*}/skills/heel-watch/hook.sh" --arg who "$1" --arg restarted "$agent_restarted" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
+    | {env: {TURN_START: (["heel", "resume", $who, "--back", "<conversation>"] | tojson)},
       hooks: {Stop: [{hooks: $hook}], SessionStart: [{hooks: [{type: "command", command: "\($command | @sh) begun", timeout: 180, asyncRewake: true, rewakeSummary: $restarted}]}]}}'
 }
 # agent_guard: the hooks that hold a coordinator, and its subagents, to its role: bin/guard.sh

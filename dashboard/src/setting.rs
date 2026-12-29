@@ -263,7 +263,7 @@ impl Key {
             (Key::CompactAt, "" | "default") => "not set: your own /autocompact decides",
             (Key::CompactAt, _) => return format!("{value}: its chat is summarized near {value} tokens"),
             (Key::Resume, "on") => "on: all come back when herdr restarts",
-            (Key::Resume, "off") => "off: after a restart, coh resume by hand",
+            (Key::Resume, "off") => "off: after a restart, heel resume by hand",
             (Key::Animations, "on") => "on: the report and usage move",
             (Key::Animations, "off") => "off: the report and usage stand still",
             (Key::MessageColor, "off") => "off: your messages have no color",
@@ -311,7 +311,7 @@ impl Key {
             (Key::Permissions, "manual") => " manual: nothing, you approve each step.",
             (Key::Permissions, "acceptEdits") => " acceptEdits: they change files, but ask before commands.",
             (Key::Resume, "on") => " on: they come back and go on.",
-            (Key::Resume, "off") => " off: they wait for you, or for coh resume.",
+            (Key::Resume, "off") => " off: they wait for you, or for heel resume.",
             (Key::Animations, "on") => " on: what works has a spinner.",
             (Key::Animations, "off") => " off: they stand still, which costs the computer a little less.",
             (Key::MessageColor, "off") => " off: none.",
@@ -334,10 +334,10 @@ impl Key {
             Key::PRs => ("Counts for topics started from now on.", false),
             Key::Workers => ("Counts from the next lead or worker.", false),
             Key::Permissions => {
-                ("Counts for each session from its next start. The coordinator: close its Claude, then run coh resume.", true)
+                ("Counts for each session from its next start. The coordinator: close its Claude, then run heel resume.", true)
             }
             Key::Model(Role::Coordinator) | Key::Effort(Role::Coordinator) | Key::CompactAt => {
-                ("Counts once the coordinator restarts: close its Claude, then run coh resume in a terminal.", true)
+                ("Counts once the coordinator restarts: close its Claude, then run heel resume in a terminal.", true)
             }
             Key::Model(Role::Lead) | Key::Effort(Role::Lead) => ("Counts for leads started from now on.", false),
             Key::Model(Role::Worker) | Key::Effort(Role::Worker) => ("Counts for workers started from now on.", false),

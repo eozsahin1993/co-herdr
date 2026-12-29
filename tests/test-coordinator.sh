@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# bin/coh: its flags and the name init picks. What init opens in herdr
+# bin/heel: its flags and the name init picks. What init opens in herdr
 # isn't checked here.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-coordinator="$root/bin/coh"
+coordinator="$root/bin/heel"
 role() { mkdir -p "$HOME/.config/heel"; echo role >"$HOME/.config/heel/coordinator.md"; }
-setting() { "$root/skills/coh-settings/settings.sh" --project app get "$1"; }
+setting() { "$root/skills/heel-settings/settings.sh" --project app get "$1"; }
 nothing_opened() { not_called " create "; not_called "agent start"; }
 
 # refuses <flag> <value>: exits 1 and names the flag.
 refuses() {
   exits 1 "$coordinator" web "$repo" "$1" "$2"
-  has "coh: $1 is"
+  has "heel: $1 is"
 }
 
 wrong_flag_values_are_refused_by_name() {
@@ -26,9 +26,9 @@ wrong_flag_values_are_refused_by_name() {
   refuses --busy-at-once two
   for flag in --coordinator-model --lead-model --worker-model; do
     exits 1 "$coordinator" web "$repo" "$flag" "opus hihg"
-    has "coh: $flag: Claude Code has no effort hihg, only low"
+    has "heel: $flag: Claude Code has no effort hihg, only low"
     exits 1 "$coordinator" web "$repo" "$flag" "sonnet for now"
-    has "coh: $flag: "; has "a model and, after it, an effort"
+    has "heel: $flag: "; has "a model and, after it, an effort"
   done
   refuses --compact-at 99999
   refuses --compact-at 99k
@@ -113,23 +113,23 @@ every_flag_is_written_to_the_settings() {
 # As without the program that reads them. Permissions would be auto then, whatever the user set.
 without_the_settings_program_nothing_starts() {
   role
-  rm -f "$HOME/.claude/skills/coh-settings"; mkdir -p "$HOME/.claude/skills/coh-settings"
-  printf '#!/bin/sh\necho "settings.sh: no program" >&2; exit 1\n' >"$HOME/.claude/skills/coh-settings/settings.sh"
-  chmod +x "$HOME/.claude/skills/coh-settings/settings.sh"
+  rm -f "$HOME/.claude/skills/heel-settings"; mkdir -p "$HOME/.claude/skills/heel-settings"
+  printf '#!/bin/sh\necho "settings.sh: no program" >&2; exit 1\n' >"$HOME/.claude/skills/heel-settings/settings.sh"
+  chmod +x "$HOME/.claude/skills/heel-settings/settings.sh"
   exits 1 "$coordinator" web "$repo"
   has "settings.sh: no program"; has "can't read the settings of app, so nothing was started"
   not_called "worktree create"; not_called "agent start"
   # Nor if only that one can't be.
   # shellcheck disable=SC2016  # the $4 is the script's
-  printf '#!/bin/sh\n[ "$4" != Permissions ] || exit 1\n' >"$HOME/.claude/skills/coh-settings/settings.sh"
+  printf '#!/bin/sh\n[ "$4" != Permissions ] || exit 1\n' >"$HOME/.claude/skills/heel-settings/settings.sh"
   exits 1 "$coordinator" web "$repo"; has "can't read Permissions in the settings of app"; not_called "agent start"
 }
 
 # Only one flag given: the lines for the others must not end the script.
 the_settings_for_all_projects_count() {
   role
-  "$root/skills/coh-settings/settings.sh" --shared set Permissions manual >/dev/null
-  "$root/skills/coh-settings/settings.sh" --shared set "Compact at" 150k >/dev/null
+  "$root/skills/heel-settings/settings.sh" --shared set Permissions manual >/dev/null
+  "$root/skills/heel-settings/settings.sh" --shared set "Compact at" 150k >/dev/null
   passes "$coordinator" web "$repo"
   has "permissions manual"; has "compacts at 150000 tokens"
   has "settings: $HOME/.config/heel/settings.md"
@@ -139,7 +139,7 @@ the_settings_for_all_projects_count() {
 
 the_coordinator_gets_its_own_model_and_effort() {
   role
-  "$root/skills/coh-settings/settings.sh" --shared set "Lead model" sonnet >/dev/null
+  "$root/skills/heel-settings/settings.sh" --shared set "Lead model" sonnet >/dev/null
   passes "$coordinator" init "$repo"; lacks "model"
   ! grep "agent start.* --model\|agent start.* --effort" "$FAKE/calls" || fail "it got one"
   passes "$coordinator" one "$repo" --coordinator-model "opus xhigh"
@@ -148,7 +148,7 @@ the_coordinator_gets_its_own_model_and_effort() {
   passes "$coordinator" two "$repo" --coordinator-model "default max"
   equals "$(grep '^herdr agent start two-coord ' "$FAKE/calls" | sed 's/.* --effort /--effort /')" "--effort max"
   # The general session isn't the coordinator.
-  mkdir "$T/desk"; "$root/skills/coh-settings/settings.sh" --shared set "Coordinator model" "opus max" >/dev/null
+  mkdir "$T/desk"; "$root/skills/heel-settings/settings.sh" --shared set "Coordinator model" "opus max" >/dev/null
   passes "$coordinator" init "$T/desk"
   grep -q '^herdr agent start desk-coord .* --model opus --effort max$' "$FAKE/calls" || fail "the coordinator lacks it"
   ! grep '^herdr agent start desk-general .* --model' "$FAKE/calls" || fail "general got it"
@@ -174,10 +174,10 @@ a_wrong_model_in_the_settings_file_starts_it_without() {
 
 settings_that_cant_be_read_start_nothing() {
   role
-  "$root/skills/coh-settings/settings.sh" --shared set "Coordinator model" opus >/dev/null
+  "$root/skills/heel-settings/settings.sh" --shared set "Coordinator model" opus >/dev/null
   chmod 000 "$HOME/.config/heel/settings.md"
   exits 1 "$coordinator" web "$repo"
-  has "coh: can't read $HOME/.config/heel/settings.md, so nothing was started"
+  has "heel: can't read $HOME/.config/heel/settings.md, so nothing was started"
   nothing_opened
 }
 
@@ -234,7 +234,7 @@ session_settings() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/c
 compaction() { session_settings "$1" | jq -c '{autoCompactWindow, env: (.env | del(.TURN_START))}'; }
 no_size_in_herdrs_environment() { [[ ! -s $FAKE/compact-env ]] || fail "herdr was called with $(cat "$FAKE/compact-env")"; }
 compacts_at_no_set_size() { not_called autoCompactWindow; not_called COMPACT; }
-compacts_at() { echo "{\"autoCompactWindow\":$1,\"env\":{\"COH_REVIEW_HOOK\":\"1\",\"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS\":\"$1\"}}"; }
+compacts_at() { echo "{\"autoCompactWindow\":$1,\"env\":{\"HEEL_REVIEW_HOOK\":\"1\",\"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS\":\"$1\"}}"; }
 
 it_compacts_at_what_the_project_says() {
   role
@@ -257,7 +257,7 @@ a_wrong_size_in_the_settings_file_sets_none() {
   compacts_at_no_set_size
 }
 
-# As when coh runs in a coordinator that compacts early, or the user's shell exports these.
+# As when heel runs in a coordinator that compacts early, or the user's shell exports these.
 a_size_in_the_callers_environment_is_not_passed_on() {
   role; dashboard_installed
   export CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=120000 CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000
@@ -278,11 +278,11 @@ only_the_coordinator_compacts_early() {
   # A lead that this coordinator starts, with its variable set, and that lead's worker.
   export CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=120000
   : >"$FAKE/calls"; rm -f "$FAKE/compact-env"
-  passes "$root/skills/coh-kickoff/start-lead.sh" fix/x
+  passes "$root/skills/heel-kickoff/start-lead.sh" fix/x
   called "agent start fix-x "
   cd "$HOME/.herdr/worktrees/app/fix-x" || exit 1
   workspace w1 "$PWD" fix-x; agent w1 fix-x working
-  HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
+  HERDR_WORKSPACE_ID=w1 passes "$root/skills/heel-kickoff/start-worker.sh" tests
   called "agent start fix-x-tests "
   not_called autoCompactWindow
   not_called COMPACT
@@ -297,12 +297,12 @@ no_color() { not_called '"theme"'; not_called maxProseWidth; }
 the_users_messages_get_the_color_of_the_project() {
   role; themes_installed
   passes "$coordinator" init "$repo" --message-color purple
-  equals "$(look app-coord)" '{"theme":"custom:co-herdr-purple","maxProseWidth":90}'
-  equals "$(look app-general)" '{"theme":"custom:co-herdr-purple","maxProseWidth":90}'
+  equals "$(look app-coord)" '{"theme":"custom:heel-purple","maxProseWidth":90}'
+  equals "$(look app-general)" '{"theme":"custom:heel-purple","maxProseWidth":90}'
   # Without a repository too, where general has no branch to follow.
   mkdir "$T/desk"
   passes "$coordinator" init "$T/desk" --message-color blue-light
-  equals "$(look desk-general)" '{"theme":"custom:co-herdr-blue-light","maxProseWidth":90}'
+  equals "$(look desk-general)" '{"theme":"custom:heel-blue-light","maxProseWidth":90}'
   [[ ! -e $HOME/.claude/settings.json ]] || fail "it wrote the user's settings"
 }
 
@@ -330,15 +330,15 @@ herdr_theme() { mkdir -p "$HOME/.config/herdr"; printf '[theme]\nname = "%s"\n' 
 
 the_color_theme_goes_by_herdrs() {
   role; herdr_theme nord
-  local file="$HOME/.claude/themes/co-herdr-theme.json"
+  local file="$HOME/.claude/themes/heel-theme.json"
   passes "$coordinator" init "$repo" --message-color theme
-  equals "$(look app-coord)" '{"theme":"custom:co-herdr-theme","maxProseWidth":90}'
-  equals "$(look app-general)" '{"theme":"custom:co-herdr-theme","maxProseWidth":90}'
+  equals "$(look app-coord)" '{"theme":"custom:heel-theme","maxProseWidth":90}'
+  equals "$(look app-general)" '{"theme":"custom:heel-theme","maxProseWidth":90}'
   equals "$(jq -c '[.base, .overrides.claude]' "$file")" '["dark","#81a1c1"]'
   herdr_theme tokyo-night-day
   passes "$coordinator" web "$repo"
   equals "$(jq -c '[.base, .overrides.claude]' "$file")" '["light","#2e7de9"]'
-  equals "$(ls "$HOME/.claude/themes")" co-herdr-theme.json
+  equals "$(ls "$HOME/.claude/themes")" heel-theme.json
 }
 
 a_theme_of_the_users_with_that_name_is_kept() {
@@ -346,11 +346,11 @@ a_theme_of_the_users_with_that_name_is_kept() {
   local themes="$HOME/.claude/themes" n
   mkdir -p "$themes"
   for n in one two; do
-    echo "{\"name\": \"$n\"}" >"$themes/co-herdr-theme.json"
+    echo "{\"name\": \"$n\"}" >"$themes/heel-theme.json"
     passes "$coordinator" "$n" "$repo" --message-color theme
-    equals "$(jq -r .name "$themes/co-herdr-theme.json")" "co-herdr, as herdr's theme"
+    equals "$(jq -r .name "$themes/heel-theme.json")" "Heel, as herdr's theme"
   done
-  equals "$(cat "$themes/co-herdr-theme.json.before-co-herdr" "$themes/co-herdr-theme.json.before-co-herdr.2")" '{"name": "one"}
+  equals "$(cat "$themes/heel-theme.json.before-heel" "$themes/heel-theme.json.before-heel.2")" '{"name": "one"}
 {"name": "two"}'
   passes "$coordinator" three "$repo"
   equals "$(find "$themes" -type f | wc -l | tr -d ' ')" 3  # ours isn't kept
@@ -361,9 +361,9 @@ every_color_has_a_theme() {
   # shellcheck source=agents/claude.sh
   source "$root/agents/claude.sh"
   for color in $agent_message_colors; do
-    passes "$root/skills/coh-settings/settings.sh" set "Message color" "$color"
+    passes "$root/skills/heel-settings/settings.sh" set "Message color" "$color"
     [[ $color != theme ]] || continue  # written, not linked
-    passes jq -e '(.base | IN("dark", "light")) and (.overrides.userMessageBackground | test("^#[0-9a-f]{6}$"))' "$root/themes/co-herdr-$color.json"
+    passes jq -e '(.base | IN("dark", "light")) and (.overrides.userMessageBackground | test("^#[0-9a-f]{6}$"))' "$root/themes/heel-$color.json"
   done
   equals "$(find "$root/themes" -type f | wc -l | tr -d ' ')" "$(($(wc -w <<<"$agent_message_colors") - 1))"
 }
@@ -372,7 +372,7 @@ dashboard_installed() { ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"; 
 # layout <folder> [<flag>]: exactly the calls that open the dashboard there, in order.
 layout() {
   # shellcheck disable=SC2088  # typed as it is: the pane's shell expands it
-  local pane="~/.local/bin/coh"
+  local pane="~/.local/bin/heel"
   equals "$(grep -E '^herdr pane (split|rename|run|swap|close)' "$FAKE/calls")" "herdr pane split pNew --direction right --ratio 0.55 --cwd $1 --no-focus
 herdr pane rename p1 report
 herdr pane run p1 $pane report${2:+ $2}
@@ -424,7 +424,7 @@ the_dashboard_opens_before_the_first_prompt() {
 layout_takes_a_panes_name_and_needs_the_dashboard() {
   exits 2 "$coordinator" layout web
   exits 1 "$coordinator" layout
-  has "run co-herdr's install.sh again"
+  has "run Heel's install.sh again"
   HERDR_ENV="" exits 1 "$coordinator" layout
   has "in a terminal inside herdr"
 }
@@ -461,7 +461,7 @@ a_failed_split_still_starts_the_coordinator() {
 without_the_dashboard_installed_it_says_so_and_starts() {
   role
   passes "$coordinator" web "$repo"
-  has "run co-herdr's install.sh again"
+  has "run Heel's install.sh again"
   not_called "pane split"
 }
 
@@ -490,7 +490,7 @@ the_coordinator_goes_without_what_its_role_never_uses() {
 only_the_coordinator_goes_without() {
   role; dashboard_installed
   passes "$coordinator" init "$repo"
-  passes "$root/skills/coh-kickoff/start-lead.sh" fix/x
+  passes "$root/skills/heel-kickoff/start-lead.sh" fix/x
   called "agent start app-general "
   called "agent start fix-x "
   equals "$(grep -c -e enableArtifact -e skillOverrides -e ScheduleWakeup "$FAKE/calls")" 1

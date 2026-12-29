@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one live pane of the dashboard in this terminal, or say what it's missing.
-# show.sh runs it, for `coh report`, `coh usage` and `coh settings`.
+# show.sh runs it, for `heel report`, `heel usage` and `heel settings`.
 #
 #   pane.sh report|usage [--no-repo] [--once|--chat]
 #   pane.sh settings [--here|--start]
@@ -21,7 +21,7 @@ for tool in $tools; do
 done
 if [[ -n $missing ]]; then
   echo "The $screen pane can't run without: $missing"
-  echo "Install that, then run in a terminal: coh $screen"
+  echo "Install that, then run in a terminal: heel $screen"
   exit 1
 fi
 # After a `git pull` that changed the program, it's fetched right here.

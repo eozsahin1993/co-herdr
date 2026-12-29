@@ -45,7 +45,7 @@ each_check_has_repos_of_its_own() {
     equals "$(git remote get-url origin) $(git rev-parse origin/HEAD)" "$T/origin.git $(git -C "$T/origin.git" rev-parse main)"
     git commit -q --allow-empty -m more && git push -q origin main main:other && rm -rf .git/config "$T/origin.git/objects"'
   test_file one "$looks_and_breaks" a b c; test_file two "$looks_and_breaks" a
-  COH_AT_ONCE=1 passes "$made/tests/run.sh" one two; equals "$(ran | wc -l | tr -d ' ')" 4
+  HEEL_AT_ONCE=1 passes "$made/tests/run.sh" one two; equals "$(ran | wc -l | tr -d ' ')" 4
 }
 
 # The matrix gives each machine its own, and a failed one stops no other.
@@ -74,7 +74,7 @@ one_that_is_killed_counts_as_failed() {
   test_file one 'sh -c "echo \$PPID" >"$T/me"; kill -9 "$(ps -o ppid= -p "$(cat "$T/me")" | tr -d " ")"' killed
   test_file two : a
   # Its place is free again for the next: with one alone, too.
-  COH_AT_ONCE=1 exits 1 "$made/tests/run.sh" one two; has "ok    two: a"; has $'it was killed\nFAIL  one: killed'
+  HEEL_AT_ONCE=1 exits 1 "$made/tests/run.sh" one two; has "ok    two: a"; has $'it was killed\nFAIL  one: killed'
   has $'1 failed:\n  one: killed'
 }
 
@@ -117,7 +117,7 @@ what_is_left_out_is_said() {
   printf '# shellcheck source=bin/stone.sh\n. bin/stone.sh\n' >"$made/bin/road.sh"
   echo "road() { bin/road.sh; }" >>"$made/tests/test-slow.sh"
   cd "$made" || exit 1; git init -q; save() { git add -A; git commit -qm "$1"; }; save first
-  part() { : >"$T/ran"; COH_SINCE=$since passes "$made/tests/run.sh" --part 0/1; }
+  part() { : >"$T/ran"; HEEL_SINCE=$since passes "$made/tests/run.sh" --part 0/1; }
   since=$(git rev-parse HEAD); echo new >>bin/other.sh; save other
   part; equals "$(sort "$T/ran" | paste -sd ' ' -)" "one a one b"
   has "left out: the 2 checks of tests/test-slow.sh. They are about bin/cart.sh, and nothing of that changed since ${since:0:7}. On main and for a release they run"
@@ -155,7 +155,7 @@ only_as_many_at_once_as_it_may() {
   local most
   made_up
   test_file one "echo start >>'$T/log'; sleep 0.3; echo end >>'$T/log'" a b c d e f
-  COH_AT_ONCE=2 passes "$made/tests/run.sh" one
+  HEEL_AT_ONCE=2 passes "$made/tests/run.sh" one
   most=$(awk '/start/ { n++; if (n > most) most = n } /end/ { n-- } END { print most }' "$T/log")
   equals "$most" 2
 }

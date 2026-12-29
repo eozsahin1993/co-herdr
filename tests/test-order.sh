@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# skills/coh-kickoff/order.sh, by itself and through each kind of start: general first in
+# skills/heel-kickoff/order.sh, by itself and through each kind of start: general first in
 # herdr's sidebar, then the coordinator, then the topics.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-coordinator="$root/bin/coh"
-order="$root/skills/coh-kickoff/order.sh"
+coordinator="$root/bin/heel"
+order="$root/skills/heel-kickoff/order.sh"
 
 # herdr_moves: herdr's socket. It keeps each request in $FAKE/told and does the move in $FAKE/workspaces.
 herdr_moves() {
@@ -85,7 +85,7 @@ without_a_repository_general_is_first_too() {
 a_new_topic_goes_after_them() {
   herdr_moves
   ours a; ours c coordinator; other o1; ours g general
-  passes "$root/skills/coh-kickoff/start-lead.sh" fix/x
+  passes "$root/skills/heel-kickoff/start-lead.sh" fix/x
   sidebar g c a o1 w-fix-x
 }
 
@@ -98,18 +98,18 @@ resume_orders_even_what_it_leaves_alone() {
   sidebar o1 g c a
 }
 
-slash_coh_orders_too() {
+slash_heel_orders_too() {
   role; herdr_moves
   ours a; other o1
-  passes "$root/skills/coh/start.sh"
+  passes "$root/skills/heel/start.sh"
   sidebar w-general w-coordinator a o1
 }
 
-slash_coh_orders_one_it_opens_again() {
+slash_heel_orders_one_it_opens_again() {
   role; herdr_moves
   other o1; ours g general; ours a
   worktree app-coord
-  passes "$root/skills/coh/start.sh"
+  passes "$root/skills/heel/start.sh"
   called "worktree open "
   sidebar o1 g w-coordinator a
 }
@@ -159,7 +159,7 @@ a_start_goes_on_without_the_order() {
   HERDR_SOCKET_PATH="$T/nowhere" passes "$coordinator" two "$repo"
   lacks nowhere; lacks "No such file"
   called "agent prompt two-coord"
-  HERDR_SOCKET_PATH="$T/nowhere" passes "$root/skills/coh-kickoff/start-lead.sh" fix/x
+  HERDR_SOCKET_PATH="$T/nowhere" passes "$root/skills/heel-kickoff/start-lead.sh" fix/x
   lacks "No such file"
   called "agent start fix-x"
   HERDR_SOCKET_PATH="$T/nowhere" passes "$order" a
@@ -173,8 +173,8 @@ check a_named_coordinator_goes_after_general
 check without_a_repository_general_is_first_too
 check a_new_topic_goes_after_them
 check resume_orders_even_what_it_leaves_alone
-check slash_coh_orders_too
-check slash_coh_orders_one_it_opens_again
+check slash_heel_orders_too
+check slash_heel_orders_one_it_opens_again
 check what_is_in_order_is_not_moved
 check only_two_out_of_order_stay_where_they_are
 check a_topic_named_general_is_a_topic

@@ -118,7 +118,7 @@ def left_out(since):
     if any(fnmatch.filter(changed, one) for one in HARNESS):
         return {}
     # Also those that are gone by now.
-    scripts = [path for path in {*git("ls-files").splitlines(), *changed} if re.search(r"\.sh$|^bin/coh$", path) and not path.startswith("tests/")]
+    scripts = [path for path in {*git("ls-files").splitlines(), *changed} if re.search(r"\.sh$|^bin/heel$", path) and not path.startswith("tests/")]
     found = {}
     for path in git("ls-files", "tests/test-*.sh").split():
         about = re.search(r"^# .*CI runs it only when that has changed.*: (\S+)(?: with (.+))?$", read(path), re.M)

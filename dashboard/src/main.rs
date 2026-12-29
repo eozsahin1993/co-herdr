@@ -1,13 +1,13 @@
 //! The live panes beside a coordinator, drawn from local data only: no Claude, no tokens.
 //!
-//!     coh-panes report [--no-repo] [--once|--chat]   this repo's topics, from herdr and gh
-//!     coh-panes usage [--no-repo] [--once|--chat]    the plan limits, and tokens today per topic
-//!     coh-panes settings [--here|--start]            the settings, as a table to change: see bin/coh for the flags
-//!     coh-panes bar                                  one line for herdr's own bar: the plan limits
-//!     coh-panes theme                                the colors, each by its name, for a script that shows some
-//!     coh-panes theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
-//!     coh-panes tell <request>                       sends herdr's socket that JSON, for open.sh and order.sh
-//!     coh-panes settings.sh <folder> <words>...      what skills/coh-settings/settings.sh does with those words, for the
+//!     heel-panes report [--no-repo] [--once|--chat]   this repo's topics, from herdr and gh
+//!     heel-panes usage [--no-repo] [--once|--chat]    the plan limits, and tokens today per topic
+//!     heel-panes settings [--here|--start]            the settings, as a table to change: see bin/heel for the flags
+//!     heel-panes bar                                  one line for herdr's own bar: the plan limits
+//!     heel-panes theme                                the colors, each by its name, for a script that shows some
+//!     heel-panes theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
+//!     heel-panes tell <request>                       sends herdr's socket that JSON, for open.sh and order.sh
+//!     heel-panes settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
 //!                                                    settings in that folder
 //!
 //! pane.sh runs the first three, from inside the project's folder. --no-repo is for a
@@ -74,7 +74,7 @@ pub fn clone() -> PathBuf {
     program.ancestors().find(|folder| folder.join("bin/installed.sh").is_file()).map(PathBuf::from).unwrap_or_default()
 }
 
-/// The folder of co-herdr's own files. Only bin/installed.sh knows it, so it's asked, once.
+/// The folder of Heel's own files. Only bin/installed.sh knows it, so it's asked, once.
 pub fn data() -> &'static str {
     #[cfg(test)]
     if let Some(data) = world::data() {
@@ -85,7 +85,7 @@ pub fn data() -> &'static str {
         let script = clone().join("bin/installed.sh");
         match run(&script.to_string_lossy(), &[]) {
             Some(data) if !data.trim().is_empty() => data.trim_end_matches('\n').to_owned(),
-            _ => fail(&format!("coh: {} doesn't say where co-herdr's files are", script.display())),
+            _ => fail(&format!("heel: {} doesn't say where Heel's files are", script.display())),
         }
     })
 }
@@ -240,11 +240,11 @@ fn main() {
         ["theme"] => return print(&theme::list()),
         ["theme", "claude"] => match theme::dress_claude() {
             Ok(()) => return,
-            Err(error) => fail(&format!("coh: couldn't write Claude's theme: {error}")),
+            Err(error) => fail(&format!("heel: couldn't write Claude's theme: {error}")),
         },
         ["settings"] | ["settings", "--here" | "--start"] => match Table::open(words.get(1).copied()) {
             Ok(table) => return show(Arc::new(table), &Arc::new(Shown::new()), "", false, false),
-            Err(error) => fail(&format!("coh: the settings can't be read: {error}")),
+            Err(error) => fail(&format!("heel: the settings can't be read: {error}")),
         },
         ["tell", request] => match herdr::tell(request) {
             Ok(answer) if !answer.is_empty() => return,
@@ -255,7 +255,7 @@ fn main() {
     let (options, screens): (Vec<&str>, Vec<&str>) = words.iter().partition(|word| word.starts_with("--"));
     let known = options.iter().all(|option| ["--no-repo", "--once", "--chat"].contains(option));
     if !known || (screens != ["report"] && screens != ["usage"]) {
-        fail("usage: coh report|usage [--no-repo] [--once|--chat]");
+        fail("usage: heel report|usage [--no-repo] [--once|--chat]");
     }
     let has = |option| options.contains(&option);
     let mut folder = env::current_dir().unwrap_or_default();
@@ -263,7 +263,7 @@ fn main() {
     if !has("--no-repo") {
         let found = run("git", &["rev-parse", "--path-format=absolute", "--git-common-dir"]).unwrap_or_default();
         if found.trim().is_empty() {
-            fail("coh: this folder is not in a git repository (use --no-repo for a plain folder)");
+            fail("heel: this folder is not in a git repository (use --no-repo for a plain folder)");
         }
         folder = Path::new(found.trim()).parent().unwrap_or(Path::new("")).to_owned();
         common = Some(found.trim().to_owned());

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install co-herdr, from nothing to the command coh:
+# Install Heel, from nothing to the command heel:
 #
 #   curl -fsSL https://raw.githubusercontent.com/eozsahin1993/herdr-heel/main/get.sh | bash
 #
@@ -7,33 +7,33 @@
 # changes anything. Then, only where it's missing:
 #   - Claude Code, with its own installer
 #   - herdr, gh, git and jq: with Homebrew, or else from where each is published
-#   - co-herdr itself, its latest release, in ~/.local/share/co-herdr, linked in by its install.sh
+#   - Heel itself, its latest release, in ~/.local/share/heel, linked in by its install.sh
 #   - herdr's hook in Claude Code's settings, by herdr itself
 #   - "onboarding = false" in herdr's config, if it has none: its welcome would cover the coordinator
 #   - ~/.local/bin on the PATH, with a line in your shell's own file
-#   - co-herdr as a plugin in herdr, from its own folder. And a key for it, if you say yes to that too
+#   - Heel as a plugin in herdr, from its own folder. And a key for it, if you say yes to that too
 # What is there is used as it is, and never upgraded. So running it again only does what is left, as
 # after it was stopped halfway. It never uses sudo, and sends nothing but the requests for the downloads:
 # what it runs is told not to report anything either.
 #
 #   ... | bash -s -- --yes        don't ask: needed where there is no terminal, as in CI
 #   ... | bash -s -- --dry-run    only say what it would do
-#   ... | bash -s -- --main       co-herdr's main instead of its latest release, for work on it
-#   <folder>/get.sh --here        the co-herdr this file is in, as it is, instead of getting one: for
+#   ... | bash -s -- --main       Heel's main instead of its latest release, for work on it
+#   <folder>/get.sh --here        the Heel this file is in, as it is, instead of getting one: for
 #                                 what brings its own, such as a herdr plugin. With --yes too, it asks nothing
 #   <folder>/get.sh --plugin      what `herdr plugin install` runs, which has asked the user already. So it
-#                                 only asks if it needs more than co-herdr itself, and gets the latest co-herdr
+#                                 only asks if it needs more than Heel itself, and gets the latest Heel
 #                                 if there is one. Everything ends up where it does without herdr
 #
 # The same steps by hand are in docs/install.md.
 # All of it is in functions, and the last line starts them: a download that breaks off runs nothing.
 
-if [ -z "${BASH_VERSION:-}" ]; then echo "co-herdr: this needs bash. Pipe it into bash, not sh" >&2; exit 1; fi
+if [ -z "${BASH_VERSION:-}" ]; then echo "Heel: this needs bash. Pipe it into bash, not sh" >&2; exit 1; fi
 set -uo pipefail
 
 # What the project is called, its command, and where it is. The rest of this script goes by these.
-name=co-herdr cmd=coh github=https://github.com/eozsahin1993/herdr-heel
-repo_url=${COH_REPO:-$github}  # another one for the tests
+name=Heel cmd=heel github=https://github.com/eozsahin1993/herdr-heel
+repo_url=${HEEL_REPO:-$github}  # another one for the tests
 by_hand=$github/blob/main/docs/install.md
 
 # --- What it says ---
@@ -114,7 +114,7 @@ has_brew() {
   [[ $(id -u) -ne 0 ]] && command -v brew >/dev/null 2>&1 && cellar=$(brew --cellar 2>/dev/null) && [[ -w $cellar ]]
 }
 
-# find_clone: where co-herdr is, in $clone: wherever the command leads, or in our place, from a run
+# find_clone: where Heel is, in $clone: wherever the command leads, or in our place, from a run
 # that was stopped before it was linked.
 clone="" from_before=false
 find_clone() {
@@ -245,7 +245,7 @@ get_git() {
 }
 
 # Next to its place first, so that what is in its place is always whole.
-get_co_herdr() {
+get_heel() {
   mkdir -p "${place%/*}" || return 1
   find "${place%/*}" -maxdepth 1 -name "${place##*/}.new.*" -mmin +60 -exec rm -rf {} +  # of a run that was killed
   half=$(mktemp -d "$place.new.XXXXXX") || return 1
@@ -269,7 +269,7 @@ add_to_path() {
   printf '\n# Where %s puts %s\n%s\n' "$name" "$cmd" "$(path_line)" >>"$path_file"
 }
 
-# lacks_plugin: whether herdr has co-herdr as a plugin from nowhere yet, and can have one. An old co-herdr has no
+# lacks_plugin: whether herdr has Heel as a plugin from nowhere yet, and can have one. An old Heel has no
 # manifest, and an old herdr no plugins.
 lacks_plugin() {
   local id plugins=""
@@ -278,7 +278,7 @@ lacks_plugin() {
   id=$(sed -n 's/^id = "\([^"]*\)"$/\1/p' "$clone/herdr-plugin.toml" 2>/dev/null | head -n 1)
   [[ -n $id ]] && ! grep -E "\"plugin_id\": *\"$id\"" <<<"$plugins" >/dev/null
 }
-# offer_update: herdr has the plugin's latest version now, and the co-herdr that was here before may be older. Only one
+# offer_update: herdr has the plugin's latest version now, and the Heel that was here before may be older. Only one
 # that is at a release, and never without a yes.
 offer_update() {
   local now answer newest
@@ -351,7 +351,7 @@ look() {
   [[ -z $clone ]] || was_there=true
   if ! $was_there; then
     version=${tag#v}; ! $main || version="from main"
-    plan "put $name $version in $(short "$place")" co_herdr
+    plan "put $name $version in $(short "$place")" heel
     plan "link it in: the command $cmd in $(short "$bin"), its skills in ~/.claude, and a folder for your settings" link
   else
     version=$("$clone/bin/$cmd" --version 2>/dev/null) || version=$name
@@ -404,7 +404,7 @@ show_plan() {
 needs_a_yes() {
   local each
   if ! $plugin; then return 0; fi
-  for each in "${todo[@]}"; do case $each in co_herdr|link) ;; *) return 0 ;; esac; done
+  for each in "${todo[@]}"; do case $each in heel|link) ;; *) return 0 ;; esac; done
   return 1
 }
 
@@ -441,15 +441,15 @@ do_it() {
         done ;;
       git) say "Apple asks in a window of its own: click Install there."; step "waiting for Apple's installer (to stop: Ctrl-C)" get_git; ok "git$(version_of git)" ;;
       herdr) step herdr get_herdr; hash -r; ok "herdr$(version_of herdr)" ;;
-      co_herdr) step "$name" get_co_herdr; clone=$place; ok "$("$clone/bin/$cmd" --version 2>/dev/null || echo $name)" ;;
+      heel) step "$name" get_heel; clone=$place; ok "$("$clone/bin/$cmd" --version 2>/dev/null || echo $name)" ;;
       link)
         step "linking it in" link_in; ok "linked in"
-        # What it moved out of the way, and what it couldn't do. The rest of its notes are this script's own steps, or coh init's.
+        # What it moved out of the way, and what it couldn't do. The rest of its notes are this script's own steps, or heel init's.
         grep -E '^(kept|missing|note|removed|moved) |^         ' "$temp/log" | grep -vE "gh isn't logged in|integration for Claude Code|isn't on your PATH" | sed 's/^/  /' ;;
       plugin)
         lacks_plugin || continue
         busy "the plugin in herdr"
-        # From co-herdr's own folder, so that an update of co-herdr is one of the plugin too.
+        # From Heel's own folder, so that an update of Heel is one of the plugin too.
         if herdr plugin link "$clone" </dev/null >"$temp/log" 2>&1; then calm; ok "the plugin in herdr"
         else warn "herdr didn't take the plugin, so coordinators don't come back by themselves. It said: $(tail -n 1 "$temp/log")"; fi ;;
       hook) step "herdr's hook" add_hook; ok "herdr's hook" ;;
@@ -517,8 +517,8 @@ main() {
   fi
   [[ -n ${HOME:-} && -d $HOME ]] || { echo "$name: HOME isn't set to a folder" >&2; exit 1; }
   # As the other scripts do, for tests: never a home outside that folder.
-  if [[ -n ${COH_ONLY_IN:-} && $(cd -P "$HOME" && pwd)/ != "$(cd -P "$COH_ONLY_IN" 2>/dev/null && pwd || echo /nowhere)"/* ]]; then
-    echo "$name: $HOME is outside $COH_ONLY_IN (COH_ONLY_IN), so nothing was read or written" >&2; exit 1
+  if [[ -n ${HEEL_ONLY_IN:-} && $(cd -P "$HOME" && pwd)/ != "$(cd -P "$HEEL_ONLY_IN" 2>/dev/null && pwd || echo /nowhere)"/* ]]; then
+    echo "$name: $HOME is outside $HEEL_ONLY_IN (HEEL_ONLY_IN), so nothing was read or written" >&2; exit 1
   fi
   system=$(uname -s) arch=$(uname -m)
   case $arch in aarch64) arch=arm64 ;; amd64) arch=x86_64 ;; esac

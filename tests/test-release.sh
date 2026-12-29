@@ -102,11 +102,11 @@ notes_are_grouped_with_their_pull_requests() {
 a_hyphenated_word_gets_a_capital_and_a_name_does_not() {
   merge 1 "feat: per-project settings"
   merge 2 "feat: read-only, for now"
-  merge 3 "feat: coh-watch waits"
-  merge 4 "feat: co-herdr on Linux"
+  merge 3 "feat: heel-watch waits"
+  merge 4 "feat: Heel on Linux"
   passes "$release" notes v0.1.0
   has "- Per-project settings (#1)"; has "- Read-only, for now (#2)"
-  has "- coh-watch waits (#3)"; has "- co-herdr on Linux (#4)"
+  has "- heel-watch waits (#3)"; has "- Heel on Linux (#4)"
 }
 
 the_links_lead_where_they_say() {
@@ -140,7 +140,7 @@ names_in_a_title_are_harmless() {
 the_first_release_covers_everything() {
   merge 1 "feat!: one"; merge 2 "fix: two"
   passes "$release" notes v0.1.0
-  has "The first version of co-herdr."
+  has "The first version of Heel."
   has "- One (#1)"; lacks "Breaking"; has "- Two (#2)"
   has "/commits/v0.1.0"
 }
@@ -154,10 +154,10 @@ publishing_creates_the_release() {
   version 0.1.0; merge 1 "feat: one"; push; git tag v0.1.0
   git rev-parse HEAD >"$FAKE/remote-commit"
   # Not without the panes' program.
-  COH_PANES_TRIES=1 exits 1 "$release" publish v0.1.0; has "panes-$program_key, isn't published"
+  HEEL_PANES_TRIES=1 exits 1 "$release" publish v0.1.0; has "panes-$program_key, isn't published"
   released "panes-$program_key" prerelease
   passes "$release" publish v0.1.0
-  called "gh release create v0.1.0 --verify-tag --latest --title co-herdr 0.1.0"
+  called "gh release create v0.1.0 --verify-tag --latest --title Heel 0.1.0"
   grep -qx -- "- One (#1)" "$FAKE/created" || fail "the notes aren't in it: $(cat "$FAKE/created")"
 }
 
@@ -179,15 +179,15 @@ both_mac_programs_must_start() {
   released "panes-$program_key" prerelease
   mkdir "$FAKE/programs"
   # shellcheck disable=SC2016  # those are for the program
-  for name in arm64 x86_64; do printf '#!/bin/sh\necho "%s $1" >>"$FAKE/started"\n' "$name" >"$FAKE/programs/coh-panes-macos-$name"; done
-  sums() { (cd "$FAKE/programs" && shasum -a 256 coh-panes-*) >"$T/sums"; mv "$T/sums" "$FAKE/programs/SHA256SUMS"; }
+  for name in arm64 x86_64; do printf '#!/bin/sh\necho "%s $1" >>"$FAKE/started"\n' "$name" >"$FAKE/programs/heel-panes-macos-$name"; done
+  sums() { (cd "$FAKE/programs" && shasum -a 256 heel-panes-*) >"$T/sums"; mv "$T/sums" "$FAKE/programs/SHA256SUMS"; }
   sums
-  passes "$release" start; has "coh-panes-macos-arm64 starts"; has "coh-panes-macos-x86_64 starts"
+  passes "$release" start; has "heel-panes-macos-arm64 starts"; has "heel-panes-macos-x86_64 starts"
   [[ $(cat "$FAKE/started") == $'arm64 theme\nx86_64 theme' ]] || fail "not both were started: $(cat "$FAKE/started")"
   # One that is signed wrong is killed as it starts.
-  printf '#!/bin/sh\nkill -9 $$\n' >"$FAKE/programs/coh-panes-macos-x86_64"
+  printf '#!/bin/sh\nkill -9 $$\n' >"$FAKE/programs/heel-panes-macos-x86_64"
   exits 1 "$release" start; has "isn't the one that was built"
-  sums; exits 1 "$release" start; has "coh-panes-macos-x86_64 of panes-$program_key doesn't start"
+  sums; exits 1 "$release" start; has "heel-panes-macos-x86_64 of panes-$program_key doesn't start"
   OS=Linux exits 1 "$release" start; has "needs a Mac"
 }
 

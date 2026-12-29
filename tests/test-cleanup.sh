@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# skills/coh/cleanup.sh, which /coh cleanup runs. What counts as finished is checked in test-sweep.sh.
+# skills/heel/cleanup.sh, which /heel cleanup runs. What counts as finished is checked in test-sweep.sh.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-cleanup="$root/skills/coh/cleanup.sh"
+cleanup="$root/skills/heel/cleanup.sh"
 log() { cat "$HOME/.config/heel/state/app.sweep.log" 2>/dev/null; }
 # lead [<branch>]: this is the lead of that topic, in the middle of its turn, in workspace w1.
 lead() {
@@ -57,7 +57,7 @@ fi
 HERDR
   chmod +x "$T/bin/herdr"; PATH="$T/bin:$PATH"
   passes "$cleanup"; lead_is idle
-  stays_and_says "its lead went on after /coh cleanup"
+  stays_and_says "its lead went on after /heel cleanup"
   [[ ! -e $T/goes-on ]] || fail "it didn't look while the lead was idle"
   passes "$cleanup"; worker working; lead_is "done"
   stays_and_says "an agent in it is working"
@@ -127,7 +127,7 @@ it_is_dropped_only_as_the_user_saw_it() {
 
 a_lead_cleans_up_only_its_own() {
   lead; merged
-  exits 1 "$cleanup" feat-y; has "type /coh cleanup feat-y in the coordinator's chat"
+  exits 1 "$cleanup" feat-y; has "type /heel cleanup feat-y in the coordinator's chat"
   nothing_waits
   passes "$cleanup" feat/x; has "as soon as your turn is over"
   lead_is idle; soon logged "w1 feat-x: removed"
@@ -149,7 +149,7 @@ the_coordinator_gets_the_list_or_the_one_it_names() {
 
 anywhere_else_it_says_what_to_do() {
   lead; merged
-  HERDR_COORD_WORKER=1 exits 1 "$cleanup"; has "a worker's tab"; has "first tab, lead"
+  HEEL_WORKER=1 exits 1 "$cleanup"; has "a worker's tab"; has "first tab, lead"
   HERDR_ENV="" exits 1 "$cleanup"; has "isn't in herdr"; has "coordinator's chat"
   worktree app-general; workspace w4 "$path" general
   HERDR_WORKSPACE_ID=w4 exits 1 "$cleanup"; has "the general session"; has "coordinator's chat"
@@ -168,14 +168,14 @@ without_github_nothing_goes() {
 
 # What Claude answers to a word it doesn't know, what start.sh says, and what the / menu shows.
 every_list_of_words_has_it() {
-  local skill="$root/skills/coh/SKILL.md" word
+  local skill="$root/skills/heel/SKILL.md" word
   for word in report usage settings kickoff cleanup yourself; do
-    [[ $(sed -n '/^- \*\*Anything else/,/^$/p' "$skill") == *"/coh $word"* ]] || fail "an unknown word doesn't list /coh $word"
+    [[ $(sed -n '/^- \*\*Anything else/,/^$/p' "$skill") == *"/heel $word"* ]] || fail "an unknown word doesn't list /heel $word"
     [[ $(grep '^argument-hint:' "$skill") == *"$word"* ]] || fail "the hint lacks $word"
-    exits 1 "$root/skills/coh/start.sh" nonsense; has "/coh $word"
+    exits 1 "$root/skills/heel/start.sh" nonsense; has "/heel $word"
   done
   mkdir -p "$HOME/.config/heel"; echo role >"$HOME/.config/heel/coordinator.md"
-  for word in kickoff cleanup yourself; do exits 1 "$root/bin/coh" "$word"; has "type /coh $word"; done
+  for word in kickoff cleanup yourself; do exits 1 "$root/bin/heel" "$word"; has "type /heel $word"; done
   not_called " create "
 }
 

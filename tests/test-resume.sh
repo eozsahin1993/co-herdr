@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bin/resume.sh, through `coh resume`. A "Claude" here is a real process of
+# bin/resume.sh, through `heel resume`. A "Claude" here is a real process of
 # that name, so that ending it is checked too.
 # shellcheck disable=SC2016  # the $names in single quotes are jq's
 
@@ -49,8 +49,8 @@ plain() {
 alive() { kill -0 "$pid" 2>/dev/null || fail "its Claude was ended"; }
 ended() { ! kill -0 "$pid" 2>/dev/null || fail "its Claude still runs"; }
 untouched() { alive; not_called "agent start"; not_called "agent prompt"; }
-resume() { passes "$root/bin/coh" resume "$@"; }
-leaves() { exits 1 "$root/bin/coh" resume "$@"; }
+resume() { passes "$root/bin/heel" resume "$@"; }
+leaves() { exits 1 "$root/bin/heel" resume "$@"; }
 start_of() { grep "^herdr agent start $1 " "$FAKE/calls"; }
 
 a_plain_one_is_ended_and_continued() {
@@ -63,7 +63,7 @@ a_plain_one_is_ended_and_continued() {
   equals "${start/"$settings"/JSON}" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.config/heel/coordinator.md --settings JSON --resume c1"
   # As light as a new one.
   equals "$(jq -c '[.autoCompactWindow, (.env | del(.TURN_START)), .enableArtifact, (.permissions.deny | length), .skillOverrides["code-review"]]' <<<"$settings")" \
-    '[null,{"COH_REVIEW_HOOK":"1"},false,6,"name-only"]'
+    '[null,{"HEEL_REVIEW_HOOK":"1"},false,6,"name-only"]'
   # And held to its role by the same hook.
   equals "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$settings")" "'$root/bin/guard.sh'"
   called "agent prompt web-coord You have just been restarted"; not_called "pane close p1"
@@ -91,7 +91,7 @@ a_wrong_size_in_the_settings_file_sets_none() {
 
 with_settings_that_cant_be_read_its_left_alone() {
   plain
-  "$root/skills/coh-settings/settings.sh" --shared set "Coordinator model" opus >/dev/null
+  "$root/skills/heel-settings/settings.sh" --shared set "Coordinator model" opus >/dev/null
   chmod 000 "$HOME/.config/heel/settings.md"
   leaves
   has "web-coord: can't read $HOME/.config/heel/settings.md, so it was left alone"
@@ -101,12 +101,12 @@ with_settings_that_cant_be_read_its_left_alone() {
 its_options_are_those_of_a_new_start() {
   prepare
   ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"
-  "$root/skills/coh-settings/settings.sh" --project app set Permissions manual >/dev/null
-  "$root/skills/coh-settings/settings.sh" --project app set "Compact at" 150k >/dev/null
-  "$root/skills/coh-settings/settings.sh" --project app set "Message color" teal >/dev/null
-  "$root/skills/coh-settings/settings.sh" --project app set "Coordinator model" "opus xhigh" >/dev/null
-  mkdir -p "$HOME/.claude/themes"; ln -s "$root/themes/co-herdr-teal.json" "$HOME/.claude/themes/"
-  passes "$root/bin/coh" init "$repo"
+  "$root/skills/heel-settings/settings.sh" --project app set Permissions manual >/dev/null
+  "$root/skills/heel-settings/settings.sh" --project app set "Compact at" 150k >/dev/null
+  "$root/skills/heel-settings/settings.sh" --project app set "Message color" teal >/dev/null
+  "$root/skills/heel-settings/settings.sh" --project app set "Coordinator model" "opus xhigh" >/dev/null
+  mkdir -p "$HOME/.claude/themes"; ln -s "$root/themes/heel-teal.json" "$HOME/.claude/themes/"
+  passes "$root/bin/heel" init "$repo"
   local coord general
   coord=$(start_of app-coord); general=$(start_of app-general)
   : >"$FAKE/calls"; rm -f "$FAKE/panes"
@@ -122,7 +122,7 @@ its_options_are_those_of_a_new_start() {
   equals "$(start_of app-general)" "${general/--pane pNew /--pane pNew2 } --resume c2"
   not_called "agent prompt app-general"
   [[ $(start_of app-coord) == *'"autoCompactWindow":150000'* ]] || fail "it doesn't compact at 150k: $(start_of app-coord)"
-  [[ $(start_of app-coord) == *co-herdr-teal* && $(start_of app-general) == *co-herdr-teal* ]] || fail "not both have the color"
+  [[ $(start_of app-coord) == *heel-teal* && $(start_of app-general) == *heel-teal* ]] || fail "not both have the color"
   [[ $(start_of app-general) != *autoCompactWindow* ]] || fail "general compacts early too"
   [[ $(start_of app-general) != *enableArtifact* ]] || fail "general goes without too"
 }
@@ -200,7 +200,7 @@ two_shells_are_not_guessed_between() {
   pane p1 w1 "$path"; pane p2 w1 "$path"
   chat c1 "$path" web
   leaves
-  has "more than one shell"; has "type coh resume in the one you want it in"
+  has "more than one shell"; has "type heel resume in the one you want it in"
   not_called "agent start"
 }
 
@@ -210,7 +210,7 @@ no_conversation_starts_nothing_without_fresh() {
   workspace w1 "$path" web-coord
   pane p1 w1 "$path"
   leaves
-  has "coh resume web-coord --fresh"
+  has "heel resume web-coord --fresh"
   not_called "agent start"
   resume web --fresh
   has "started with a new conversation"
@@ -263,7 +263,7 @@ a_missing_role_ends_nothing() {
   plain
   rm "$HOME/.config/heel/coordinator.md"
   leaves
-  has "run co-herdr's install.sh again"
+  has "run Heel's install.sh again"
   untouched
 }
 
@@ -285,7 +285,7 @@ another_folder_ends_nothing() {
 from_its_own_pane_it_ends_nothing() {
   plain
   HERDR_PANE_ID=p1 leaves
-  has "this runs inside its Claude, which has to end first: type /exit there, then coh resume in the same pane"
+  has "this runs inside its Claude, which has to end first: type /exit there, then heel resume in the same pane"
   untouched
   HERDR_PANE_ID=p2 resume
   ended
@@ -300,12 +300,12 @@ topics_are_not_looked_at() {
   not_called "--pane p9"
 }
 
-# typed_in <pane> [<argument>...]: coh resume as someone types it there: it's in front in that pane for as long as it runs.
+# typed_in <pane> [<argument>...]: heel resume as someone types it there: it's in front in that pane for as long as it runs.
 typed_in() {
   local pane=$1; shift
   HERDR_PANE_ID=$pane HERDR_WORKSPACE_ID=w1 python3 -I "$root/tests/terminal.py" -- bash -c '
-    jq -c --arg id "$1" --argjson pid "$$" "if .pane_id == \$id then . + {pid: \$pid, argv: [\"bash\", \"coh\"]} else . end" "$FAKE/panes" >"$FAKE/p" && mv "$FAKE/p" "$FAKE/panes"
-    exec "${@:2}"' _ "$pane" "$root/bin/coh" resume "$@"
+    jq -c --arg id "$1" --argjson pid "$$" "if .pane_id == \$id then . + {pid: \$pid, argv: [\"bash\", \"heel\"]} else . end" "$FAKE/panes" >"$FAKE/p" && mv "$FAKE/p" "$FAKE/panes"
+    exec "${@:2}"' _ "$pane" "$root/bin/heel" resume "$@"
 }
 # soon_called <text>: by what it left behind, which goes on when it has ended.
 soon_called() { local n; for ((n = 0; n < 60; n++)); do if grep -F -- "$1" "$FAKE/calls" >/dev/null; then return; fi; /bin/sleep 0.25; done; fail "never called: $1" "calls: $(cat "$FAKE/calls")"; }
@@ -336,7 +336,7 @@ what_fails_there_is_said_before_or_in_herdr() {
   prepare
   worktree web-coord; workspace w1 "$path" web-coord; pane p1 w1 "$path"; cd "$path" || exit 1
   exits 1 typed_in p1
-  has "coh resume web-coord --fresh"; not_called "agent start"
+  has "heel resume web-coord --fresh"; not_called "agent start"
   echo "no such thing" >"$FAKE/start-errors"
   passes typed_in p1 web --fresh
   has "web-coord: comes back in this pane in a moment"; lacks "conversation"
@@ -348,7 +348,7 @@ what_fails_there_is_said_before_or_in_herdr() {
 # becomes <name> <conversation>: what Claude is started with then, in $out, by the very process that herdr started.
 becomes() {
   printf '#!/bin/sh\necho "$$" "$@"\n' >"$T/bin/claude"; chmod +x "$T/bin/claude"
-  run bash -c 'echo $$; exec "$@"' _ "$root/bin/coh" resume "$1" --back "$2"
+  run bash -c 'echo $$; exec "$@"' _ "$root/bin/heel" resume "$1" --back "$2"
   equals "$status" 0; mark=$(sed -n 1p <<<"$out"); equals "$(tail -1 <<<"$out" | cut -d' ' -f1)" "$mark"; args=$(tail -1 <<<"$out" | cut -d' ' -f2-)
   mark="$HOME/.config/heel/state/back/$mark"; not_called "agent start"
 }
@@ -361,14 +361,14 @@ herdr_starts_it_once_with_the_options_of_now() {
   worktree web-general; chat g1 "$path" web-general; becomes web-general g1; [[ $args == "--remote-control web-general --name web-general "*"You are the general session for web,"*" --resume g1" ]] || fail "$args"
 }
 
-# Then it's as herdr would have started it by itself, and coh resume can do the rest.
+# Then it's as herdr would have started it by itself, and heel resume can do the rest.
 one_that_cant_or_shouldnt_be_complete_becomes_the_plain_one() {
   local mark args value; prepare; worktree web-coord; chat c1 "$path" web
   for value in off maybe; do by_hand Resume "$value"; becomes web-coord c1; equals "$args" "--resume c1"; [[ ! -e $mark ]] || fail "it counts as back"; done
   by_hand Resume on; mv "$HOME/.config/heel/coordinator.md" "$T/role"; becomes web-coord c1; equals "$args" "--resume c1"; mv "$T/role" "$HOME/.config/heel/coordinator.md"
   chmod 000 "$HOME/.config/heel/projects/app.md"; becomes web-coord c1; equals "$args" "--resume c1"; chmod 644 "$HOME/.config/heel/projects/app.md"
-  "$root/skills/coh-settings/settings.sh" --project app set Permissions auto >/dev/null; by_hand Permissions yolo; becomes web-coord c1; equals "$args" "--resume c1"
-  exits 1 "$root/bin/coh" resume web-coord --back c9; has "the conversation c9 isn't there any more"
+  "$root/skills/heel-settings/settings.sh" --project app set Permissions auto >/dev/null; by_hand Permissions yolo; becomes web-coord c1; equals "$args" "--resume c1"
+  exits 1 "$root/bin/heel" resume web-coord --back c9; has "the conversation c9 isn't there any more"
 }
 
 # --back asks Claude about the effort first, in the same pane.
@@ -385,10 +385,10 @@ what_belongs_to_it_comes_once() {
   runs_claude p1 idle --remote-control web --append-system-prompt-file role --resume c1
   jq -nc '{workspace_id: "w1", pane_id: "p1", name: "web-coord", agent: "claude", agent_status: "idle"}' >>"$FAKE/agents"
   local back="$HOME/.config/heel/state/back"; export HERDR_PANE_ID=p1 HERDR_WORKSPACE_ID=w1
-  passes "$root/bin/coh" resume web-coord --settle 4711; equals "$out" ""; not_called "pane "
-  mkdir -p "$back"; : >"$back/4711"; exits 2 "$root/bin/coh" resume web-coord --settle 4711; has "You have just been restarted"; called "pane rename"
-  not_called "agent prompt"; : >"$FAKE/calls"; passes "$root/bin/coh" resume web-coord --settle 4711; equals "$out" ""; not_called "pane "
-  : >"$back/4711"; passes "$root/bin/coh" resume web-general --settle 4711; equals "$out" ""
+  passes "$root/bin/heel" resume web-coord --settle 4711; equals "$out" ""; not_called "pane "
+  mkdir -p "$back"; : >"$back/4711"; exits 2 "$root/bin/heel" resume web-coord --settle 4711; has "You have just been restarted"; called "pane rename"
+  not_called "agent prompt"; : >"$FAKE/calls"; passes "$root/bin/heel" resume web-coord --settle 4711; equals "$out" ""; not_called "pane "
+  : >"$back/4711"; passes "$root/bin/heel" resume web-general --settle 4711; equals "$out" ""
 }
 
 # Beside a coordinator there may be a terminal of the user's own.
@@ -402,7 +402,7 @@ a_terminal_beside_it_is_not_its_pane() {
 
 # --- After a restart of herdr, as its plugin runs it ---
 
-after_restart() { passes env HERDR_PANE_ID=p1 "$root/bin/coh" resume --after-restart; }
+after_restart() { passes env HERDR_PANE_ID=p1 "$root/bin/heel" resume --after-restart; }
 
 after_a_restart_each_comes_back_by_itself() {
   plain  # herdr says the pane with the focus, which is the coordinator's here
@@ -418,7 +418,7 @@ only_a_clear_on_or_no_line_brings_it_back_by_itself() {
   for value in no Off maybe "off for now"; do
     by_hand Resume "$value"; : >"$FAKE/calls"
     after_restart
-    has "web-coord: left as it is, as Resume is neither on nor off in its settings, but: $value. To bring it back: coh resume"
+    has "web-coord: left as it is, as Resume is neither on nor off in its settings, but: $value. To bring it back: heel resume"
     called "notification show web-coord isn't back yet"; untouched
   done
   # One that can't be read isn't taken for on either.
@@ -450,7 +450,7 @@ text_that_isnt_sent_yet_is_not_lost() {
   plain; input "fix the typo in"
   leaves; has "you typed something there that isn't sent yet"; untouched
   # The plugin gives up after a while, and says so in herdr.
-  COH_IN_USE_SECONDS=0 exits 0 "$root/bin/coh" resume --after-restart
+  HEEL_IN_USE_SECONDS=0 exits 0 "$root/bin/heel" resume --after-restart
   untouched; called "notification show web-coord isn't back yet"
   input $'\033[2mTry "fix lint errors"\033[0m'
   resume; ended
@@ -505,8 +505,8 @@ a_pane_with_only_herdrs_own_in_it_gives_the_name_back() {
 }
 # As when Claude Code has deleted it, after 30 days: then it isn't there for our own command either.
 so_does_one_where_ours_found_no_conversation() {
-  stuck; run env HERDR_ENV=1 "$root/bin/coh" resume web-general --back c9; [[ $status != 0 ]] || fail "c9 is there"
-  herdrs_own w1 "coh resume web-general --back c9" "$out"
+  stuck; run env HERDR_ENV=1 "$root/bin/heel" resume web-general --back c9; [[ $status != 0 ]] || fail "c9 is there"
+  herdrs_own w1 "heel resume web-general --back c9" "$out"
   after_restart; has "web-general: started with a new conversation"
   called "pane close w1"; called "agent start web-general --kind claude --pane p2"
 }
@@ -566,13 +566,13 @@ a_new_pane_that_isnt_needed_is_told() {
 # herdr may still say so then. Without the new pane, there would be none left.
 where_the_name_is_lost_the_new_pane_stays() {
   stuck; name_is_taken 30
-  leaves web-general --fresh; has "herdr still has its name, although the pane with it is closed"; has "Pane p2 is open for it: run coh resume web-general --fresh again"
+  leaves web-general --fresh; has "herdr still has its name, although the pane with it is closed"; has "Pane p2 is open for it: run heel resume web-general --fresh again"
   called "pane close w1"; equals "$(jq -r .pane_id "$FAKE/panes")" p2
 }
 # stays <what is in the way>: that pane isn't closed, nor is a second one left there, and it says so.
 stays() {
   : >"$FAKE/calls"; leaves web-general --fresh
-  has "herdr still has its name on pane w1"; has "so it's still open: close it, then run coh resume web-general --fresh"
+  has "herdr still has its name on pane w1"; has "so it's still open: close it, then run heel resume web-general --fresh"
   not_called "pane close w1"; equals "$(jq -r .pane_id "$FAKE/panes")" w1
 }
 # herdr only says what is in front, so neither of these shows there.
@@ -698,33 +698,33 @@ nor_is_anything_typed_behind_text_from_before_it_settled() {
 }
 # small_linux: one without ps, as in a container. What runs is only in /proc then: here just the shell that each pane has.
 small_linux() {
-  touch "$FAKE/no-ps"; mkdir -p "$COH_PROC/self"; : >"$COH_PROC/self/status"
+  touch "$FAKE/no-ps"; mkdir -p "$HEEL_PROC/self"; : >"$HEEL_PROC/self/status"
   runs_there 100 1
 }
-runs_there() { mkdir -p "$COH_PROC/$1"; printf 'Name:\tzsh (a) b\nState:\tS\nPid:\t%s\nPPid:\t%s\n' "$1" "$2" >"$COH_PROC/$1/status"; }
+runs_there() { mkdir -p "$HEEL_PROC/$1"; printf 'Name:\tzsh (a) b\nState:\tS\nPid:\t%s\nPPid:\t%s\n' "$1" "$2" >"$HEEL_PROC/$1/status"; }
 without_ps_it_comes_back_too() {
   plain; small_linux
   resume; ended; has "web-coord: back, with its conversation"; lacks "stays open"; lacks "ps: "
   called "agent start web-coord --kind claude --pane p1"; called "pane close p2"
   # And a job is seen there as well.
-  : >"$FAKE/calls"; : >"$FAKE/panes"; pane p1 w1 "$path" c1; runs_there 4711 100; mv "$COH_PROC/4711" "$T/job"
+  : >"$FAKE/calls"; : >"$FAKE/panes"; pane p1 w1 "$path" c1; runs_there 4711 100; mv "$HEEL_PROC/4711" "$T/job"
   # shellcheck disable=SC2016  # for that script
-  printf '#!/bin/bash\n[[ $1 != 0.25 || ! -e $T/job ]] || ! grep -q "^herdr pane send-text p2" "$FAKE/calls" || mv "$T/job" "$COH_PROC/4711"\n' >"$T/bin/sleep"; export T
+  printf '#!/bin/bash\n[[ $1 != 0.25 || ! -e $T/job ]] || ! grep -q "^herdr pane send-text p2" "$FAKE/calls" || mv "$T/job" "$HEEL_PROC/4711"\n' >"$T/bin/sleep"; export T
   resume; has "pane p2, opened to see how an empty prompt looks here, stays open"; not_called "pane close p2"
 }
 # As this machine really says it: from /proc on Linux, even without ps, and from ps on a Mac.
 the_jobs_of_a_real_shell_are_found() {
   prepare; worktree web-general; pane w1 w1 "$path"; pane w2 w1 "$path"
   real_shell w1; real_shell w2 '/bin/sleep 300 &\n'
-  export COH_PROC=/proc; [[ ! -r /proc/self/status ]] || touch "$FAKE/no-ps"
+  export HEEL_PROC=/proc; [[ ! -r /proc/self/status ]] || touch "$FAKE/no-ps"
   # shellcheck disable=SC2016  # that bash's own arguments
   children() { bash -c 'set -euo pipefail; source "$1/bin/prompt.sh"; children_of "{\"shell_pid\": $2}"' _ "$root" "$1"; }
   passes children "$(cat "$T/shell-w1")"; equals "$out" ""
   passes children "$(cat "$T/shell-w2")"; [[ $out =~ ^[0-9]+\ $ ]] || fail "its job: $out"
   exits 1 children 99999999
-  # And which group a process is in: whether coh resume is what runs in front of a pane.
+  # And which group a process is in: whether heel resume is what runs in front of a pane.
   # shellcheck disable=SC2016
-  local script='set -euo pipefail; self=$1/bin/coh; source "$1/bin/resume.sh"; is_this "{\"foreground_process_group_id\": $2}" && ! is_this "{\"foreground_process_group_id\": 1}"'
+  local script='set -euo pipefail; self=$1/bin/heel; source "$1/bin/resume.sh"; is_this "{\"foreground_process_group_id\": $2}" && ! is_this "{\"foreground_process_group_id\": 1}"'
   passes python3 -I -c 'import os, sys; os.setpgid(0, 0); os.execvp("bash", ["bash", "-c", sys.argv[1], "_", sys.argv[2], str(os.getpid())])' "$script" "$root"
 }
 # Such as with a prompt that moves, or a machine that is very busy: the second pane would be no better.
@@ -774,7 +774,7 @@ nor_one_that_looks_like_a_line_that_goes_on() { shell_of_its_own; echo "> {}" >"
 a_name_that_herdr_keeps_is_said_so() {
   plain; echo "143 me@mac web-coord %" >"$FAKE/screen-p1"; name_is_taken 10
   leaves; ended; lacks "left alone"
-  has "its Claude has ended, and herdr still has its name on pane p1, so it couldn't be started"; has "close it, then run coh resume web-coord again"
+  has "its Claude has ended, and herdr still has its name on pane p1, so it couldn't be started"; has "close it, then run heel resume web-coord again"
   not_called "pane close p1"; equals "$(jq -r .pane_id "$FAKE/panes")" p1
 }
 
@@ -798,10 +798,10 @@ without_a_repo_the_settings_of_its_own_folder_count() {
   mkdir "$T/desk" "$T/other"
   jq -nc '{workspace_id: "w1", label: "desk-coord"}' >>"$FAKE/workspaces"
   pane p1 w1 "$T/other" "" notes; pane p2 w1 "$T/desk" c1; chat c1 "$T/desk" desk
-  "$root/skills/coh-settings/settings.sh" --project desk set Resume off >/dev/null
+  "$root/skills/heel-settings/settings.sh" --project desk set Resume off >/dev/null
   after_restart; has "desk-coord: left as it is, as Resume is off"; not_called "agent start"
-  "$root/skills/coh-settings/settings.sh" --project desk set Resume on >/dev/null
-  "$root/skills/coh-settings/settings.sh" --project other set Resume off >/dev/null
+  "$root/skills/heel-settings/settings.sh" --project desk set Resume on >/dev/null
+  "$root/skills/heel-settings/settings.sh" --project other set Resume off >/dev/null
   after_restart; has "desk-coord: back, with its conversation"
 }
 
@@ -829,7 +829,7 @@ a_general_session_nobody_wrote_to_starts_again() {
 
 wrong_calls_are_refused() {
   prepare
-  exits 2 "$root/bin/coh" resume web more
+  exits 2 "$root/bin/heel" resume web more
   leaves --fresh
   has "--fresh needs a name"
   leaves nobody

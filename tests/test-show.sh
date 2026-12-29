@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# `coh report` and `coh usage`, live and with --chat, and /coh report on top.
+# `heel report` and `heel usage`, live and with --chat, and /heel report on top.
 # shellcheck disable=SC2016  # the $names in single quotes are jq's
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/screen.sh
 source "$(dirname "$0")/screen.sh"
 
-coordinator="$root/bin/coh" start="$root/skills/coh/start.sh"
-settings() { "$root/skills/coh-settings/settings.sh" --project "${project:-app}" "$@" >/dev/null; }
+coordinator="$root/bin/heel" start="$root/skills/heel/start.sh"
+settings() { "$root/skills/heel-settings/settings.sh" --project "${project:-app}" "$@" >/dev/null; }
 installed() { mkdir -p "$HOME/.config/heel"; ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"; }
 # a_pane <id> <name> <what runs in it> <x> <y> <width> <height>
 a_pane() {
@@ -63,7 +63,7 @@ a_closed_pane_comes_back_alone_and_unfocused() {
   in_order "layout: opened report" "**app** · 0 open" "Nothing open."
   equals "$(grep -c '^herdr pane split' "$FAKE/calls")" 1
   [[ $(grep '^herdr pane split' "$FAKE/calls") == *" --no-focus" ]] || fail "$(cat "$FAKE/calls")"
-  called "/.local/bin/coh report"
+  called "/.local/bin/heel report"
   equals "$(jq -s -r 'map(select(.label)) | sort_by(.rect.y) | map(.label) | join(" ")' "$FAKE/panes")" "report usage"
   : >"$FAKE/calls"
   passes "$start" report
@@ -111,10 +111,10 @@ usage_goes_the_same_way() {
 other_arguments_start_nothing() {
   in_a_worktree; closed r
   exits 1 "$start" reports
-  has "/coh report"
+  has "/heel report"
   exits 1 "$start" report usage
   exits 1 "$start" terminal
-  lacks "/coh terminal"
+  lacks "/heel terminal"
   exits 2 "$coordinator" report --chat --once
   exits 2 "$coordinator" report nonsense
   equals "$(changes)" ""
@@ -185,7 +185,7 @@ a_coordinator_is_never_named_terminal() {
   in_a_worktree
   exits 1 "$coordinator" terminal
   has "there is no terminal pane any more"
-  lacks "coh layout"
+  lacks "heel layout"
   exits 1 "$coordinator" terminal "$repo"
   equals "$(changes)" ""
   not_called " create "
@@ -193,7 +193,7 @@ a_coordinator_is_never_named_terminal() {
 
 what_is_typed_in_claude_starts_nothing_here() {
   in_a_worktree
-  exits 1 "$coordinator" kickoff "$repo"; has "type /coh kickoff <topic> in Claude"
+  exits 1 "$coordinator" kickoff "$repo"; has "type /heel kickoff <topic> in Claude"
   equals "$(changes)" ""
   not_called " create "
 }
@@ -206,7 +206,7 @@ settings_open_below_the_chat_until_the_user_is_done() {
   passes "$start" settings
   in_order "layout: opened settings" "| Setting | Value | From |" "| Review | thorough: a full code review | **this project**"
   equals "$(changes | grep -v rename)" "herdr pane split claude --direction down --ratio 0.55 --cwd $path --no-focus
-herdr pane run p1 exec ~/.local/bin/coh settings --here"
+herdr pane run p1 exec ~/.local/bin/heel settings --here"
   equals "$(jq -r 'select(.label == "settings") | "\(.rect.x) \(.rect.width) \(.rect.height)"' "$FAKE/panes")" "0 195 36"
   : >"$FAKE/calls"
   for word in settings config; do
@@ -220,7 +220,7 @@ herdr pane run p1 exec ~/.local/bin/coh settings --here"
   jq -c 'if .label == "settings" then .runs = "" else . end' "$FAKE/panes" >"$T/panes"; mv "$T/panes" "$FAKE/panes"
   passes "$start" settings
   has "layout: started the settings again"
-  equals "$(changes)" "herdr pane run p1 exec ~/.local/bin/coh settings --here"
+  equals "$(changes)" "herdr pane run p1 exec ~/.local/bin/heel settings --here"
 }
 
 settings_that_cant_open_are_still_listed() {
@@ -243,7 +243,7 @@ every_ready_made_pane_can_be_asked_for() {
   # shellcheck source=dashboard/workspace.sh
   source "$root/dashboard/workspace.sh"
   for name in $tiles settings; do
-    grep -qF "start.sh\" $name)" "$root/skills/coh/SKILL.md" || fail "the skill may not run $name"
+    grep -qF "start.sh\" $name)" "$root/skills/heel/SKILL.md" || fail "the skill may not run $name"
   done
 }
 

@@ -1,0 +1,485 @@
+#!/usr/bin/env bash
+# Start a phone coordinator: a Claude session with Remote Control on and the
+# coordinator role, where bin/installed.sh says. In a repo it gets its
+# own herdr worktree; with --no-repo it runs in the folder itself, in its own herdr
+# workspace, for a project with no code repository: none yet, or a folder whose git
+# is something else, like a notes vault's local backup.
+# Leads and their workers are started with plain `herdr agent start` and get no
+# Remote Control, because remoteControlAtStartup is false in ~/.claude/settings.json.
+set -euo pipefail
+
+die() { calm; echo "heel: $*" >&2; exit 1; }
+
+# heel is there, and so may be herdr and the others that came with it, also before a new terminal
+# window has that folder on its PATH.
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
+
+# What a new session and `heel resume` have in common.
+self=$(readlink -f "$0" 2>/dev/null || echo "$0")
+# shellcheck source=bin/installed.sh
+source "$(dirname "$self")/installed.sh"
+# shellcheck source=bin/help.sh
+source "$(dirname "$self")/help.sh"
+# shellcheck source=bin/init.sh
+source "$(dirname "$self")/init.sh"
+# shellcheck source=agents/load.sh
+source "$(dirname "$self")/../agents/load.sh"
+use_agent "$coordinator_agent"
+# This may run in another coordinator, whose size to compact at isn't meant for whom it starts.
+agent_clean_env
+prompt_file="$data/coordinator.md"
+dashboard="$data/dashboard"
+
+# in_order <workspace>: general, coordinator, topics, in herdr's sidebar. Never stops a start.
+in_order() { "$(dirname "$self")/../skills/heel-kickoff/order.sh" "$1" || true; }
+
+# name_tab <pane> <name>: names the tab of that pane, if it still has herdr's default
+# name, its number. One the user named stays. Never stops a start.
+name_tab() {
+  local tabs tab
+  tabs=$(herdr tab list 2>/dev/null) || return 0
+  tab=$(herdr pane list 2>/dev/null | jq -r --arg pane "$1" --argjson tabs "$tabs" '
+    (.result.panes[] | select(.pane_id == $pane) | .tab_id) as $id
+    | $tabs.result.tabs[] | select(.tab_id == $id and .label == (.number | tostring)) | .tab_id' 2>/dev/null) || return 0
+  [[ -n $tab ]] || return 0
+  herdr tab rename "$tab" "$2" >/dev/null 2>&1 || echo "heel: couldn't name the tab $2" >&2
+}
+
+# project_of <folder>: the project's name, for its settings.
+project_of() {
+  if $no_repo; then basename "$(cd "$1" && pwd)"
+  else basename "$(dirname "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)")"; fi
+}
+# mode_of <project>: the permission mode it asks for, auto by default. Leads and workers get the same.
+mode_of() {
+  local mode=""
+  [[ ! -x $settings_sh ]] || mode=$("$settings_sh" --project "$1" get Permissions) || die "can't read Permissions in the settings of $1"
+  echo "${mode:-auto}"
+}
+# tokens <size>: 150000 for 150000 or 150k. Fails under the lowest the agent takes.
+tokens() {
+  [[ $1 =~ ^([1-9][0-9]{0,8})([kK]?)$ ]] || return 1
+  local n=${BASH_REMATCH[1]}
+  [[ -z ${BASH_REMATCH[2]} ]] || n=$((n * 1000))
+  (( n >= agent_least_compact )) && echo "$n"
+}
+# compact_of <project>: how large its coordinator's chat may get before it is compacted, in
+# tokens. Nothing if the project doesn't say: then the user's own /autocompact decides.
+compact_of() {
+  local at=""
+  [[ ! -x $settings_sh ]] || at=$("$settings_sh" --project "$1" get "Compact at") || die "can't read Compact at in the settings of $1"
+  [[ -n $at ]] || return 0
+  tokens "$at" && return
+  echo "heel: Compact at in the settings of $1 isn't a number of tokens of $agent_least_compact or more: $at. Going without, so your own /autocompact decides" >&2
+}
+# color_of <project>: the color of the user's messages in the chat, as the project says it, or nothing.
+color_of() { [[ ! -x $settings_sh ]] || "$settings_sh" --project "$1" get "Message color" || die "can't read Message color in the settings of $1"; }
+# can_read <project>: whether its settings can be read, where there are any. If not, prints why: nothing may start as if
+# nothing was set.
+can_read() {
+  local file files
+  [[ -x $settings_sh ]] || return 0
+  files=$("$settings_sh" --project "$1" files) || { echo "can't read the settings of $1"; return 1; }
+  while IFS= read -r file; do
+    if [[ -e $file && ! -r $file ]]; then echo "can't read $file"; return 1; fi
+  done <<<"$files"
+}
+# coordinator_model <project>: the coordinator's own model and effort, in $model and $effort, empty for Claude Code's
+# default. What Claude wouldn't do as asked is said, and it starts all the same, without that.
+coordinator_model() {
+  local told
+  model="" effort=""
+  [[ -x $settings_sh ]] || return 0
+  model=$("$settings_sh" --project "$1" get "Coordinator model") || { echo "heel: can't read Coordinator model in the settings of $1" >&2; return 1; }
+  effort=$("$settings_sh" --project "$1" get "Coordinator effort") || { echo "heel: can't read Coordinator effort in the settings of $1" >&2; return 1; }
+  if ! is_word "$model" || [[ $model == auto ]]; then  # nobody is there to pick its own
+    echo "heel: Coordinator model in the settings of $1 isn't a model: $model. Going without, so your own default decides" >&2
+    model=""
+  fi
+  if ! is_word "$effort"; then
+    echo "heel: Coordinator effort in the settings of $1 isn't an effort: $effort. Going without, so your own default decides" >&2
+    effort=""
+  fi
+  if ! told=$(agent_check_model "$model" "$effort"); then
+    echo "heel: Coordinator effort in the settings of $1: $told. Going without, so your own default decides" >&2
+    effort=""
+  elif [[ -n $told ]]; then echo "heel: $told" >&2; fi
+}
+# base_of <folder>: the default branch.
+base_of() {
+  local base
+  base=$(git -C "$1" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)
+  base=${base#origin/}
+  # A repository made here, not cloned, doesn't know which one it is.
+  if [[ -z $base ]] && ! git -C "$1" show-ref --verify --quiet refs/heads/main; then base=$(git -C "$1" symbolic-ref --quiet --short HEAD || true); fi
+  echo "${base:-main}"
+}
+first_prompt="You have just been started, and the user hasn't written yet. Do now what your role says to do at each start: read the project's settings, and if this is a repo, start the hourly cleanup, sweep once, and check on any leads already there. Then greet the user, as your role says under 'Your first message', and wait for them."
+# send_prompt <agent> <prompt>
+send_prompt() {
+  herdr agent prompt "$1" "$2" --wait --until working --until blocked --timeout 15000 >/dev/null \
+    || { calm; echo "heel: $1 is up, but its first prompt may not have gone through: if it sits idle, write to it to get it started; check it in a terminal with: herdr agent read $1" >&2; }
+}
+
+no_repo=false review="" merge="" prs="" permissions="" workers="" coordinator_model="" lead_model="" worker_model="" compact_at="" animations="" message_color="" general=false no_general=false args=()
+# for_claude <word>: these are for Claude alone, and must not start a coordinator of that name.
+for_claude() {
+  case $1 in
+    kickoff) die "to start a lead for a topic, type /heel kickoff <topic> in Claude, in the coordinator's session" ;;
+    cleanup) die "to clean up a topic, type /heel cleanup in Claude, in its lead's session, or in the coordinator's for every finished one" ;;
+    yourself) die "to have the coordinator do something itself, type /heel yourself <task> in its session, in Claude" ;;
+  esac
+}
+# People type config out of habit. The help and the docs name only settings.
+case ${1:-} in config) set -- settings "${@:2}" ;; esac
+case ${1:-} in
+  "") wrong "" "no command given" ;;
+  -h|--help) show_help; exit ;;
+  help)
+    case ${2:-} in -h|--help) show_help help; exit ;; esac
+    [[ $# -le 2 ]] || wrong "" "help takes one command"
+    show_help "${2:-}"; exit ;;
+  # Not init and a name: their flags are read below, where one can be the value of another.
+  report|usage|settings|layout|resume|open|sidebar|key|bar|update|uninstall|--version)
+    for word in "${@:2}"; do
+      case $word in -h|--help) show_help "$1"; exit ;; esac
+    done ;;
+esac
+# `heel init [dir]` sets a project up in one go: the repo opened in herdr,
+# its coordinator, named after it, and a general session beside it, like a
+# chat app's #general: a second phone session for questions and research that
+# aren't coordinator work, in a worktree of its own. --no-general leaves that
+# one out.
+# `heel report` and `heel usage` show that screen of the dashboard, live, in this
+# terminal. With --chat, for Claude, they open its pane and print a list: see dashboard/show.sh.
+# shellcheck source=dashboard/workspace.sh
+source "$(dirname "$self")/../dashboard/workspace.sh"
+if is_tile "${1:-}"; then
+  [[ -x $dashboard/show.sh ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again"
+  exec "$dashboard/show.sh" "$@"
+fi
+# This opened a pane once: it must not start a coordinator of that name.
+[[ ${1:-} != terminal ]] || die "there is no terminal pane any more, and nothing was started. For a shell beside the coordinator, split a pane with herdr's own keys"
+for_claude "${1:-}"
+# `heel layout`, from a coordinator's workspace, opens again what is missing
+# of the panes beside it, or only the one named. Run in the folder of another coordinator, as after a
+# cd there, it's about that one: its own panes being there would say nothing about those.
+layout_of_folder() {
+  local own=${HERDR_WORKSPACE_ID:-} here space
+  here=$(git rev-parse --show-toplevel 2>/dev/null) || here=$PWD
+  here=$(cd "$here" && pwd -P) || return 0
+  if find_coordinator "$own" && [[ $here == "$dir" ]]; then return 0; fi
+  while IFS= read -r space; do
+    if [[ -z $space || $space == "$own" ]] || ! find_coordinator "$space" || [[ $here != "$dir" ]]; then continue; fi
+    echo "layout: for the coordinator in $dir (herdr workspace $space)"
+    export HERDR_WORKSPACE_ID=$space
+    return 0
+  done < <(herdr workspace list 2>/dev/null | jq -r '.result.workspaces[]
+    | select((.label // "") | . == "coordinator" or endswith("-coord")) | .workspace_id' 2>/dev/null)
+}
+if [[ ${1:-} == layout ]]; then
+  [[ $# -le 2 ]] || wrong layout "layout takes one pane at most"
+  [[ $# -eq 1 ]] || is_tile "$2" || wrong layout "layout doesn't know $2"
+  [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
+  open="$dashboard/open.sh"
+  [[ -x $open ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again"
+  layout_of_folder
+  exec "$open" ${2:+--only "$2"}
+fi
+# `heel resume` brings coordinators and general sessions back after a restart of herdr.
+if [[ ${1:-} == resume ]]; then
+  shift
+  # shellcheck source=bin/resume.sh
+  source "$(dirname "$self")/resume.sh"
+  resume "$@"
+  exit
+fi
+# `heel open` goes to the project's coordinator, and brings it back or starts it if need be. `heel key` is about the key
+# for that in herdr, and `heel uninstall` takes Heel away again.
+if [[ ${1:-} == open ]]; then
+  # shellcheck source=bin/open.sh
+  source "$(dirname "$self")/open.sh"
+  open_coordinator "${@:2}"
+  exit
+fi
+if [[ ${1:-} == key ]]; then
+  # shellcheck source=bin/key.sh
+  source "$(dirname "$self")/key.sh"
+  key_command "${@:2}"
+  exit
+fi
+if [[ ${1:-} == uninstall ]]; then
+  # shellcheck source=bin/uninstall.sh
+  source "$(dirname "$self")/uninstall.sh"
+  uninstall "${@:2}"
+  exit
+fi
+# `heel bar` is for herdr's own bar, which runs it every few seconds: see dashboard/sidebar.sh.
+if [[ ${1:-} == bar ]]; then
+  [[ $# -eq 1 ]] || wrong bar "bar doesn't know $2"
+  # shellcheck source=dashboard/binary.sh
+  source "$(dirname "$self")/../dashboard/binary.sh"
+  fetch_later
+  [[ -x $program ]] || die "the panes' program isn't there yet, and is being fetched. If this stays: in a terminal, run Heel's install.sh again"
+  exec "$program" bar
+fi
+# `heel settings` is a table of the settings, to change them. Not in a terminal, or with --once, it prints them. With --chat, for
+# Claude, it opens the table in a pane and prints them as a list: see dashboard/show.sh. Two more are for scripts, in the
+# project's folder. --here: this is a project, even outside a repository and without any settings yet. --start: that too, and it's
+# the first look, before a coordinator starts. Enter starts with what it shows, q and Ctrl-C start nothing. It exits with
+#   0 if the user went on, with all that they changed saved, 1 or 2 if it couldn't be shown, and says why, and any other status if
+#   nothing is to start: 3, or that of a signal before it was shown.
+if [[ ${1:-} == settings ]]; then
+  [[ -x $settings_sh ]] || die "can't find the heel-settings skill: in a terminal, run Heel's install.sh again"
+  case "$# ${2:-}" in
+    "1 ") if [[ ! -t 0 || ! -t 1 || ${TERM:-dumb} == dumb ]]; then exec "$settings_sh" show --terminal; fi ;;
+    "2 --once") exec "$settings_sh" show --terminal ;;
+    "2 --chat"|"2 --here") ;;
+    "2 --start") [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]] || die "there is no terminal here to show the settings in" ;;
+    *) wrong settings "settings takes no ${2:-}. To change one, choose it in the table, or tell Claude" ;;
+  esac
+  [[ -x $dashboard/show.sh ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again. To only see them: heel settings --once"
+  exec "$dashboard/show.sh" settings "${@:2}"
+fi
+# `heel sidebar` shows what herdr's config needs for Heel's look.
+if [[ ${1:-} == sidebar ]]; then
+  sidebar="$dashboard/sidebar.sh"
+  [[ -x $sidebar ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again"
+  exec "$sidebar" "${@:2}"
+fi
+# `heel --version` says which version this is, and `heel update` gets the latest: see bin/version.sh.
+if [[ ${1:-} == --version || ${1:-} == update ]]; then
+  # shellcheck source=bin/version.sh
+  source "$(dirname "$self")/version.sh"
+  clone=$(cd -P "$(dirname "$self")/.." && pwd)
+  if [[ $1 == update ]]; then update "$clone" "${@:2}"; exit; fi
+  [[ $# -eq 1 ]] || wrong --version "--version doesn't know $2"
+  version_of "$clone"
+  exit
+fi
+init=false
+if [[ ${1:-} == init ]]; then init=true; shift; fi
+if $init; then about=init; else about=name; fi  # what the help on a mistake is about
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --no-repo) no_repo=true; shift ;;
+    --review) review=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --merge) merge=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --prs) prs=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --permissions) permissions=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --busy-at-once) workers=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    "--workers") workers=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;  # its name before, which goes on working
+    --coordinator-model) coordinator_model=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --lead-model) lead_model=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --worker-model) worker_model=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --compact-at) compact_at=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --animations) animations=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --message-color) message_color=${2:-}; shift 2 || wrong "$about" "$1 needs a value" ;;
+    --general) general=true; shift ;;
+    --no-general) general=false; no_general=true; shift ;;
+    -h|--help) show_help "$about"; exit ;;
+    -*) wrong "$about" "there is no flag $1" ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+if $init; then
+  [[ ${#args[@]} -le 1 ]] || wrong init "init takes one folder, not also ${args[1]}"
+  dir=$(cd "${args[0]:-$PWD}" && pwd)
+  if common=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+    dir=$(dirname "$common")
+  else
+    no_repo=true
+  fi
+  # The project's folder name, as a herdr name: lower case, other characters as -,
+  # and short enough that <name>-general fits herdr's 32 characters.
+  name=$(basename "$dir" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]/-/g; s/^[^a-z]*//' | cut -c1-24)
+else
+  [[ ${#args[@]} -ge 1 ]] || wrong name "a name for the coordinator is missing"
+  [[ ${args[0]} != help ]] || { show_help "${args[1]:-}"; exit; }  # after a flag, as in heel --no-repo help
+  [[ ${#args[@]} -le 2 ]] || wrong name "a name and one folder is all it takes, not also ${args[2]}"
+  name=${args[0]}
+  dir=${args[1]:-$PWD}
+fi
+$init && ! $no_general && general=true
+$general && ! $init && wrong name "--general goes with init" 1
+[[ -z $review || $review =~ ^(none|skim|thorough)$ ]] || wrong "$about" "--review is none, skim or thorough" 1
+[[ -z $merge || $merge =~ ^(you|me|(the\ )?coordinator)$ ]] || wrong "$about" "--merge is you or coordinator: who merges" 1
+[[ -z $prs || $prs =~ ^(single|stacked)$ ]] || wrong "$about" "--prs is single (one per task) or stacked (small ones, each on the last)" 1
+[[ -z $permissions || $permissions =~ ^(auto|manual|acceptEdits)$ ]] || wrong "$about" "--permissions is auto, manual or acceptEdits; skipping the checks is left out on purpose" 1
+[[ -z $workers || $workers =~ ^([1-9][0-9]*|none)$ ]] || wrong "$about" "--busy-at-once is how many leads and their workers may be busy at once: a number, 1 or more, or none for no limit" 1
+[[ -z $compact_at ]] || tokens "$compact_at" >/dev/null || wrong "$about" "--compact-at is a number of tokens, 100000 or more, such as 200k or 300k" 1
+[[ -z $animations || $animations =~ ^(on|off)$ ]] || wrong "$about" "--animations is on or off: whether the report and usage panes move" 1
+[[ -z $message_color || $message_color == off ]] || agent_has_color "$message_color" || wrong "$about" "--message-color is off or one of ${agent_message_colors// /, }" 1
+
+set_here=$review$merge$prs$permissions$workers$coordinator_model$lead_model$worker_model$compact_at$animations$message_color  # any of them
+
+# A word alone may well be a command typed wrong, so where it can't be a coordinator, say so.
+if ! $init && [[ ${#args[@]} -eq 1 ]]; then
+  [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || wrong "" "there is no command $name, and as a coordinator's name it must match [a-z][a-z0-9_-]{0,31}" 1
+  [[ ${HERDR_ENV:-} == 1 ]] || wrong "" "there is no command $name, and to start a coordinator of that name, run this in a terminal inside herdr" 1
+fi
+$init || [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
+[[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || wrong "$about" "name must match [a-z][a-z0-9_-]{0,31}" 1
+# In herdr its branch and agent are <name>-coord, so it stands out from the
+# leads. On the phone it is <name>. The workspace label is <name>-coord too,
+# except after init in a repo: there herdr groups the workspaces under the
+# project, so plain "coordinator" and "general" are clear.
+if $init; then coord=$name-coord; else coord=${name%-coord}-coord; fi
+[[ ${#coord} -le 32 ]] || die "$coord is too long for a herdr name (32 characters at most)"
+[[ -r $prompt_file ]] || die "missing $prompt_file"
+[[ -d $dir ]] || die "$dir is not a directory"
+$no_repo || git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || die "$dir is not a git repository (use --no-repo for a plain folder)"
+if $init; then
+  trap calm EXIT
+  trap interrupted INT
+  check_project; meet_agent; meet_github; start_herdr
+fi
+! agent_logged_out || die "$agent_name isn't logged in, so nothing was started: in a terminal, run claude and log in, then type /exit and run this again"
+label=$coord gname=$name-general glabel=$name-general
+if $init && ! $no_repo; then label=coordinator glabel=general; fi
+# One that is there already comes back, as after a start that was stopped halfway.
+back=false
+if $init; then
+  # shellcheck source=bin/existing.sh
+  source "$(dirname "$self")/existing.sh"
+  busy "the coordinator"
+  status=0 brought=$(bring_back_existing "$(cd "$dir" && pwd -P)" "$($no_repo || echo "$common")" "$coord" --fresh 2>&1) || status=$?
+  calm
+  case $status in
+    0) back=true ;;
+    1) die "${brought#heel: }" ;;
+  esac
+  if $back && [[ -n $set_here ]]; then
+    echo "heel: this project's coordinator is there already, so the settings in this command weren't used. To change one, tell the coordinator" >&2
+  fi
+fi
+if ! $back && herdr agent get "$coord" >/dev/null 2>&1; then
+  die "a live herdr agent is already named $coord"
+fi
+# The models and efforts, as settings.sh takes them: that asks the agent. Before anything is created, too.
+project=$(project_of "$dir" 2>/dev/null) || project=$name
+told=$(can_read "$project") || die "$told, so nothing was started"
+for flag in coordinator lead worker; do
+  case $flag in
+    coordinator) value=$coordinator_model key="Coordinator model" ;;
+    lead) value=$lead_model key="Lead model" ;;
+    worker) value=$worker_model key="Worker model" ;;
+  esac
+  [[ -n $value && -x $settings_sh ]] || continue
+  told=$("$settings_sh" --project "$project" check "$key" "$value" 2>&1) || wrong "$about" "--$flag-model: ${told#settings.sh: }" 1
+  [[ -z $told || $flag == coordinator ]] || echo "heel: --$flag-model: $told" >&2  # the coordinator's is said at its start
+done
+# Beside a coordinator that is back, general is only started for someone who types this: /heel is for the coordinator.
+if $back && $general && { ! $typed || general_is_back; }; then general=false; fi
+# Checked before anything is created, so init doesn't stop with half of it up.
+if $general && herdr agent get "$gname" >/dev/null 2>&1; then
+  die "a live herdr agent is already named $gname (--no-general starts just the coordinator)"
+fi
+
+start_coordinator() {
+  if $no_repo; then
+    created=$(herdr workspace create --cwd "$dir" --label "$label" --no-focus)
+    where="$dir, in place"
+  else
+    if git -C "$dir" show-ref --verify --quiet "refs/heads/$coord"; then
+      die "branch $coord already exists in $dir"
+    fi
+    if $general && git -C "$dir" show-ref --verify --quiet "refs/heads/$gname"; then
+      die "branch $gname already exists in $dir (--no-general starts just the coordinator)"
+    fi
+    if $init; then
+      # The main checkout's own herdr workspace, which the topics' worktrees hang off.
+      main_ws=$(herdr worktree list --cwd "$dir" | jq -r '
+        [.result.worktrees[] | select(.is_linked_worktree == false) | .open_workspace_id // empty][0] // empty')
+      [[ -n $main_ws ]] || herdr workspace create --cwd "$dir" --label "$name" --no-focus >/dev/null \
+        || die "couldn't open $dir in herdr"
+    fi
+    created=$(herdr worktree create --cwd "$dir" --branch "$coord" --base "$base" --label "$label" --no-focus)
+    where="branch $coord from $base, $(jq -r '.result.workspace.worktree.checkout_path' <<<"$created")"
+  fi
+  pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herdr reply: $created"
+  workspace=$(jq -r '.result.workspace.workspace_id' <<<"$created")
+  in_order "$workspace"
+  name_tab "$pane" coordinator
+
+  # The settings, which the role reads at each start. Each flag sets a line for this project alone;
+  # the rest of its file, and the settings for all projects, are kept as they are.
+  if [[ -n $set_here ]]; then
+    [[ -x $settings_sh ]] || die "can't find the heel-settings skill to write the settings: in a terminal, run Heel's install.sh again"
+    [[ -n $review ]] && "$settings_sh" --project "$project" set Review "$review" >/dev/null
+    [[ -n $merge ]] && "$settings_sh" --project "$project" set Merge "$merge" >/dev/null
+    [[ -n $prs ]] && "$settings_sh" --project "$project" set PRs "$prs" >/dev/null
+    [[ -n $permissions ]] && "$settings_sh" --project "$project" set Permissions "$permissions" >/dev/null
+    [[ -n $workers ]] && "$settings_sh" --project "$project" set Workers "$workers" >/dev/null
+    [[ -n $coordinator_model ]] && "$settings_sh" --project "$project" set "Coordinator model" "$coordinator_model" >/dev/null
+    [[ -n $lead_model ]] && "$settings_sh" --project "$project" set "Lead model" "$lead_model" >/dev/null
+    [[ -n $worker_model ]] && "$settings_sh" --project "$project" set "Worker model" "$worker_model" >/dev/null
+    [[ -n $compact_at ]] && "$settings_sh" --project "$project" set "Compact at" "$compact_at" >/dev/null
+    [[ -n $animations ]] && "$settings_sh" --project "$project" set Animations "$animations" >/dev/null
+    [[ -n $message_color ]] && "$settings_sh" --project "$project" set "Message color" "$message_color" >/dev/null
+  fi
+  mode=$(mode_of "$project")
+  color=$(color_of "$project")
+  compact=$(compact_of "$project")
+  coordinator_model "$project" || exit 1
+  # Where the session runs, and what opens beside it there.
+  if $no_repo; then place=$(cd "$dir" && pwd); else place=$(jq -r '.result.workspace.worktree.checkout_path' <<<"$created"); fi
+  agent_coordinator_args "$name" "$place" "$mode" "$compact" "$color" "$model" "$effort" "$coord"
+
+  if $init; then busy "the coordinator"; fi
+  herdr agent start "$coord" --kind "$agent_kind" --pane "$pane" --timeout 60000 -- "${agent_args[@]}" >/dev/null \
+    || die "$agent_name didn't come up ready in pane $pane (a trust or approval prompt?); check it in a terminal with: herdr agent read $coord"
+
+  # The report and the usage beside it. The coordinator works without them.
+  # Before its first prompt, as its start routine looks after the panes too.
+  if [[ ! -x $dashboard/open.sh ]]; then
+    calm; echo "heel: no dashboard beside $coord, as it isn't installed: in a terminal, run Heel's install.sh again" >&2
+  else
+    beside=("$pane" "$place")
+    if $no_repo; then beside+=(--no-repo); fi
+    "$dashboard/open.sh" "${beside[@]}" >/dev/null || { calm; echo "heel: $coord is up, but its dashboard didn't open completely" >&2; }
+  fi
+
+  # A new session waits for a first message, so send one: the coordinator then
+  # does its start routine (settings, hourly cleanup, sweep, quiet leads) without the user.
+  send_prompt "$coord" "$first_prompt"
+  ok "the coordinator"
+}
+
+start_general() {
+  if $no_repo; then
+    gcreated=$(herdr workspace create --cwd "$dir" --label "$glabel" --no-focus)
+    gwhere="$dir, in place"
+    agent_general_args "$gname" "$name" "$mode" "" "$color"
+  else
+    gcreated=$(herdr worktree create --cwd "$dir" --branch "$gname" --base "$base" --label "$glabel" --no-focus)
+    gwhere="branch $gname from $base, $(jq -r '.result.workspace.worktree.checkout_path' <<<"$gcreated")"
+    agent_general_args "$gname" "$name" "$mode" "$base" "$color"
+  fi
+  gpane=$(jq -er '.result.root_pane.pane_id' <<<"$gcreated") || die "unexpected herdr reply: $gcreated"
+  gworkspace=$(jq -r '.result.workspace.workspace_id' <<<"$gcreated")
+  in_order "$gworkspace"
+  name_tab "$gpane" general
+  if $init; then busy "general"; fi
+  herdr agent start "$gname" --kind "$agent_kind" --pane "$gpane" --timeout 60000 -- "${agent_args[@]}" >/dev/null \
+    || die "the general session didn't come up ready in pane $gpane; check it in a terminal with: herdr agent read $gname"
+  ok "general, for questions that aren't tasks"
+  # Whoever typed init goes there now. The rest is for Claude, and for other scripts.
+  if $init && $typed; then return; fi
+  echo "general $gname: workspace $gworkspace, pane $gpane, $gwhere"
+}
+
+base=""
+if ! $no_repo; then base=$(base_of "$dir"); fi
+if $back; then
+  if $typed; then busy "the coordinator"; finish_start; ok "the coordinator"; else echo "$brought"; fi
+  mode=$(mode_of "$project")
+  color=$(color_of "$project")
+else first_look; start_coordinator; fi
+if $general; then start_general; fi
+if $init; then go_there; fi
+if $back || { $init && $typed; }; then exit; fi
+echo "coordinator $name ($coord in herdr): workspace $workspace, pane $pane, $where, permissions $mode${model:+, model $model}${effort:+, effort $effort}${compact:+, compacts at $compact tokens}"
+if [[ -x $settings_sh ]]; then
+  while IFS= read -r file; do [[ ! -e $file ]] || echo "settings: $file"; done < <("$settings_sh" --project "$project" files)
+fi

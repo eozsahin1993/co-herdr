@@ -1,8 +1,8 @@
 # shellcheck shell=bash
-# Sourced by bin/coh and install.sh: which version of co-herdr a clone is at, and moving it to
+# Sourced by bin/heel and install.sh: which version of Heel a clone is at, and moving it to
 # another one. A clone follows one of two things, and which one shows in what it has checked out:
 #   the releases   a version's tag, such as v0.1.0, with no branch
-#   main           the branch main, for work on co-herdr itself
+#   main           the branch main, for work on Heel itself
 releases_url="https://github.com/eozsahin1993/herdr-heel/releases"
 version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 
@@ -19,20 +19,20 @@ version_tag() {
 }
 has_changes() { [[ -n $(git --no-optional-locks -C "$1" status --porcelain --untracked-files=no) ]]; }
 
-# version_of <clone>: what `coh --version` says of it.
+# version_of <clone>: what `heel --version` says of it.
 version_of() {
   local tag commit branch since text
-  if ! is_clone "$1"; then echo "co-herdr, version unknown: $1 isn't a git clone"; return; fi
+  if ! is_clone "$1"; then echo "Heel, version unknown: $1 isn't a git clone"; return; fi
   tag=$(version_tag "$1")
-  if [[ -n $tag ]]; then text="co-herdr ${tag#v}"
+  if [[ -n $tag ]]; then text="Heel ${tag#v}"
   else
     commit=$(git -C "$1" rev-parse --short HEAD)
     branch=$(branch_of "$1")
     tag=$(git -C "$1" describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' 2>/dev/null || true)
     if [[ -n $tag ]]; then
       since=$(git -C "$1" rev-list --count "$tag..HEAD")
-      text="co-herdr ${tag#v} and $since commit$([[ $since == 1 ]] || echo s) since"
-    else text="co-herdr, no release yet"; fi
+      text="Heel ${tag#v} and $since commit$([[ $since == 1 ]] || echo s) since"
+    else text="Heel, no release yet"; fi
     text+=" ($commit${branch:+ on $branch})"
   fi
   if has_changes "$1"; then text+=", with changes of your own"; fi
@@ -78,17 +78,17 @@ program_first() (
   esac
 )
 
-# update <clone> [--release|--main]: `coh update`. Needs die() and wrong().
+# update <clone> [--release|--main]: `heel update`. Needs die() and wrong().
 update() {
   local clone=$1 follow=${2:-} branch before tag
   [[ -z $follow || $follow == --release || $follow == --main ]] || wrong update "update doesn't know $follow"
   [[ $# -le 2 ]] || wrong update "update takes one flag, not also $3"
-  is_clone "$clone" || die "$clone isn't a git clone, so it can't be updated: install co-herdr again, with git clone"
+  is_clone "$clone" || die "$clone isn't a git clone, so it can't be updated: install Heel again, with git clone"
   branch=$(branch_of "$clone")
   if [[ -z $follow ]]; then
     if [[ $branch == main ]]; then follow=--main
     elif [[ -z $branch && -n $(version_tag "$clone") ]]; then follow=--release
-    else die "$clone is on ${branch:-a commit that is no release}, so nothing was changed. To follow the releases: coh update --release. To follow main: coh update --main"; fi
+    else die "$clone is on ${branch:-a commit that is no release}, so nothing was changed. To follow the releases: heel update --release. To follow main: heel update --main"; fi
   fi
   ! has_changes "$clone" || die "$clone has changes of your own, so nothing was changed. Commit them or undo them first: git -C $clone status"
   [[ -n $branch || -n $(git -C "$clone" for-each-ref --count=1 --contains HEAD) ]] \

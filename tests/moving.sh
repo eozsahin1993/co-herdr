@@ -28,7 +28,7 @@ another_disk() {
   PATH="$T/disk:$PATH"
 }
 without_perl() { mkdir -p "$T/noperl"; printf '#!/bin/sh\nexit 127\n' >"$T/noperl/perl"; chmod +x "$T/noperl/perl"; PATH="$T/noperl:$PATH"; }
-setting() { "$root/skills/coh-settings/settings.sh" --project app get "$1"; }
+setting() { "$root/skills/heel-settings/settings.sh" --project app get "$1"; }
 leads_to() { [[ -L $1 ]] || fail "$1 is no link"; equals "$(readlink "$1")" "$2"; }
 no_file() { [[ ! -e $1 && ! -L $1 ]] || fail "$1 is there"; }
 listing() { (cd "$1" && find . -type f -exec cksum {} + | sort; find . -type l -exec readlink {} \; | sort); }
@@ -79,15 +79,15 @@ kept_all() {
 
 # own_repos: the settings in two repos of the user's, each with a script that links them at the old place.
 own_repos() {
-  mkdir -p "$HOME/setup/my" "$HOME/dots/co-herdr/projects/notes"
-  printf '# All projects\n\n- Review: thorough\n' >"$HOME/setup/my/co-herdr.md"
-  printf '# app\n\n- Merge: me\n' >"$HOME/dots/co-herdr/projects/app.md"
-  printf '# app\n\n- a rule\n' >"$HOME/dots/co-herdr/projects/notes/app.md"
+  mkdir -p "$HOME/setup/my" "$HOME/dots/heel/projects/notes"
+  printf '# All projects\n\n- Review: thorough\n' >"$HOME/setup/my/heel.md"
+  printf '# app\n\n- Merge: me\n' >"$HOME/dots/heel/projects/app.md"
+  printf '# app\n\n- a rule\n' >"$HOME/dots/heel/projects/notes/app.md"
   cat >"$HOME/setup/install" <<'SCRIPT'
-mkdir -p "$HOME/.claude/co-herdr" && ln -sfn "$HOME/setup/my/co-herdr.md" "$HOME/.claude/co-herdr/settings.md"
+mkdir -p "$HOME/.claude/co-herdr" && ln -sfn "$HOME/setup/my/heel.md" "$HOME/.claude/co-herdr/settings.md"
 SCRIPT
   cat >"$HOME/dots/install" <<'SCRIPT'
-mkdir -p "$HOME/.claude/co-herdr" && ln -sfn "$HOME/dots/co-herdr/projects" "$HOME/.claude/co-herdr/projects"
+mkdir -p "$HOME/.claude/co-herdr" && ln -sfn "$HOME/dots/heel/projects" "$HOME/.claude/co-herdr/projects"
 SCRIPT
   repos=$(listing "$HOME/setup"; listing "$HOME/dots")
 }
@@ -96,13 +96,13 @@ their_scripts() {
   sh -e "$HOME/dots/install" || fail "a script of the user's failed"
 }
 links_arrived() {
-  leads_to "$new/settings.md" "$HOME/setup/my/co-herdr.md"; leads_to "$new/projects" "$HOME/dots/co-herdr/projects"
+  leads_to "$new/settings.md" "$HOME/setup/my/heel.md"; leads_to "$new/projects" "$HOME/dots/heel/projects"
   equals "$(listing "$HOME/setup"; listing "$HOME/dots")" "$repos"
   equals "$(setting Review) $(setting Merge)" "thorough me"
   # One set: what is written by the old path and by the new one is the same file.
-  passes "$root/skills/coh-settings/settings.sh" --project app set Review none
-  grep -qx -- '- Review: none' "$HOME/dots/co-herdr/projects/app.md" || fail "it was written elsewhere"
-  passes "$root/skills/coh-settings/settings.sh" --project app remove Review
+  passes "$root/skills/heel-settings/settings.sh" --project app set Review none
+  grep -qx -- '- Review: none' "$HOME/dots/heel/projects/app.md" || fail "it was written elsewhere"
+  passes "$root/skills/heel-settings/settings.sh" --project app remove Review
 }
 
 # --- Killed at each step: for test-move-stopped.sh and test-move-copied.sh ---
@@ -111,7 +111,7 @@ links_arrived() {
 quick_setting() { local data; data=$("$root/bin/installed.sh"); sed -n "s/^- $1: //p" "$data/projects/app.md" "$data/settings.md" | head -n 1; }
 links_there() { in_place; links_only; }
 links_only() {
-  leads_to "$new/settings.md" "$HOME/setup/my/co-herdr.md"; leads_to "$new/projects" "$HOME/dots/co-herdr/projects"
+  leads_to "$new/settings.md" "$HOME/setup/my/heel.md"; leads_to "$new/projects" "$HOME/dots/heel/projects"
   equals "$(listing "$HOME/setup"; listing "$HOME/dots")" "$repos"
 }
 
@@ -145,7 +145,7 @@ stopped_anywhere() {
     if stopped_at "$1" "$n"; then break; fi
     [[ ${early:-} == no ]] || equals "$(setting Review) $(setting Merge)" "thorough me"  # also before the next install
     # What the user sets until then counts, whatever was copied before.
-    if [[ -n ${5:-} ]]; then passes "$root/skills/coh-settings/settings.sh" --project app set Workers "$n"; fi
+    if [[ -n ${5:-} ]]; then passes "$root/skills/heel-settings/settings.sh" --project app set Workers "$n"; fi
     PATH=$next passes "$root/bin/move.sh"; "$2"
     if [[ -n ${5:-} ]]; then equals "$(setting Workers)" "$n"; fi
     (( n % 5 )) || again "$root/bin/move.sh"

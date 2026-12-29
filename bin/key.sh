@@ -1,12 +1,12 @@
-# shellcheck shell=bash disable=SC2154  # some variables are bin/coh's
-# Sourced by bin/coh for `coh key`, and by uninstall.sh: the key in herdr that opens the coordinator of the project you're in.
+# shellcheck shell=bash disable=SC2154  # some variables are bin/heel's
+# Sourced by bin/heel for `heel key`, and by uninstall.sh: the key in herdr that opens the coordinator of the project you're in.
 # A plugin can't bring a key, so it's in herdr's own config, and only goes there after a yes.
 # shellcheck source=bin/herdr-config.sh
 source "$(dirname "$self")/herdr-config.sh"
 manifest="$(cd -P "$(dirname "$self")/.." && pwd)/herdr-plugin.toml"
 plugin_id=$(sed -n 's/^id = "\([^"]*\)"$/\1/p' "$manifest" | head -n 1)
 key="prefix+shift+c"
-key_lines="# The coordinator of the project you're in: added by co-herdr.
+key_lines="# The coordinator of the project you're in: added by Heel.
 [[keys.command]]
 key = \"$key\"
 type = \"plugin_action\"
@@ -58,7 +58,7 @@ remove_key() {
   has_key || return 0
   can_change_config || return 1
   without_lines "$key_lines" "$1/without"
-  why="the key in $herdr_config isn't as co-herdr wrote it"
+  why="the key in $herdr_config isn't as Heel wrote it"
   ! grep -F "$plugin_id.open" "$1/without" >/dev/null || return 1
   change_config "$1/without"
 }
@@ -71,7 +71,7 @@ ask_key() {
   read -r answer || answer=n
   case $answer in
     '' | [yY] | [yY][eE][sS]) write_key "$1" ;;
-    *) mkdir -p "$data/state"; : >"$data/state/no-key"; echo "No key. For one later: coh key --write" ;;
+    *) mkdir -p "$data/state"; : >"$data/state/no-key"; echo "No key. For one later: heel key --write" ;;
   esac
 }
 
@@ -94,7 +94,7 @@ key_command() {
       if has_key; then echo "There is a key for it already, in $herdr_config"
       elif ! try_key "$tmp"; then echo "$why, so nothing was changed."; echo; key_by_hand; [[ -z ${1:-} ]] || return 1
       elif [[ -z ${1:-} ]]; then
-        printf '%s would open the coordinator of the project you'"'"'re in. This would go at the end of %s:\n\n%s\n\nNothing is changed yet. To add it, run in a terminal: coh key --write\n' "$(key_words "$key")" "$herdr_config" "$key_lines"
+        printf '%s would open the coordinator of the project you'"'"'re in. This would go at the end of %s:\n\n%s\n\nNothing is changed yet. To add it, run in a terminal: heel key --write\n' "$(key_words "$key")" "$herdr_config" "$key_lines"
       else
         write_key "$tmp"
         echo "Added it to $herdr_config${kept:+, and kept the old one as $kept}. In herdr, press $(key_words "$key")"

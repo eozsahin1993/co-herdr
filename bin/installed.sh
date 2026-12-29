@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034  # what it sets is for the script that sources it
-# The only place that knows where co-herdr's own files are. Every script that needs them sources
+# The only place that knows where Heel's own files are. Every script that needs them sources
 # this, and the panes' program runs it: then it prints the folder. Sets:
 #   data          the settings in settings.md and projects/, older ones in backup/, links to the role and
 #                 the dashboard, and in state/ what scripts remember
-#   settings_sh   the coh-settings skill's script, for whoever reads or changes a setting
+#   settings_sh   the heel-settings skill's script, for whoever reads or changes a setting
 # and for bin/move.sh, which brings the files there: new_data, new_state, old_data and older_data.
 #
-# The folder is ~/.config/heel, or in $XDG_CONFIG_HOME, as herdr's own. Heel is the name that co-herdr gets next. Until January 2027 it was
+# The folder is ~/.config/heel, or in $XDG_CONFIG_HOME, as herdr's own. Heel is the name that Heel gets next. Until January 2027 it was
 # ~/.claude/co-herdr, and until December 2026 ~/.claude/herdr-coord. Those are links to it now, and the
 # link counts, whatever XDG_CONFIG_HOME says: not every program that runs this has the same one.
 # A `git pull` brings these scripts at once, but only install.sh moves the folder. In between this
@@ -38,17 +38,17 @@ elif [[ ! -L $new_data/coordinator.md ]]; then
   elif [[ -d $older_data ]]; then data=$older_data; fi
 fi
 
-# keep_in <path>: with COH_ONLY_IN, as in the tests: never a folder outside that one, such as the user's
+# keep_in <path>: with HEEL_ONLY_IN, as in the tests: never a folder outside that one, such as the user's
 # real settings. Of a path that isn't there yet, the folder it would be made in counts.
 keep_in() {
   local at=$1 real only
-  [[ -n ${COH_ONLY_IN:-} ]] || return 0
-  if only=$(cd -P "$COH_ONLY_IN" 2>/dev/null && pwd); then
+  [[ -n ${HEEL_ONLY_IN:-} ]] || return 0
+  if only=$(cd -P "$HEEL_ONLY_IN" 2>/dev/null && pwd); then
     while [[ ! -d $at && $at == */* && -n ${at%/*} ]]; do at=${at%/*}; done
     real=$(cd -P "$at" 2>/dev/null && pwd) || real=$at
-  else only=$COH_ONLY_IN real=$at; fi  # neither is there: by their names
+  else only=$HEEL_ONLY_IN real=$at; fi  # neither is there: by their names
   [[ $real/ != "$only"/* ]] || return 0
-  echo "co-herdr: $1 is outside $COH_ONLY_IN (COH_ONLY_IN), so nothing was read or written" >&2
+  echo "Heel: $1 is outside $HEEL_ONLY_IN (HEEL_ONLY_IN), so nothing was read or written" >&2
   return 1
 }
 keep_in "$data" || exit 1
@@ -68,6 +68,6 @@ mend() {
   ln -sfn "${old_data%/*}/${to#../}" "$data/$1" 2>/dev/null || true
 }
 mend settings.md; mend projects
-settings_sh="$HOME/.claude/skills/coh-settings/settings.sh"
-[[ -x $settings_sh ]] || settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../skills/coh-settings/settings.sh"
+settings_sh="$HOME/.claude/skills/heel-settings/settings.sh"
+[[ -x $settings_sh ]] || settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../skills/heel-settings/settings.sh"
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then printf '%s\n' "$data"; fi

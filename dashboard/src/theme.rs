@@ -1,4 +1,4 @@
-//! The colors of herdr's theme: all that co-herdr shows are from here, so that one change in herdr's config
+//! The colors of herdr's theme: all that Heel shows are from here, so that one change in herdr's config
 //! changes them all. tests/test-colors.sh finds one that is written anywhere else.
 //!
 //! herdr tells no program its theme, so this reads herdr's config file, and knows the colors of
@@ -466,7 +466,7 @@ fn is_light(ground: Rgb) -> bool {
 }
 
 /// What Claude's theme is called inside. By it, a file of ours is told from one of the user's.
-const CLAUDE_NAME: &str = "co-herdr, as herdr's theme";
+const CLAUDE_NAME: &str = "Heel, as herdr's theme";
 
 fn claude_theme(theme: &Theme) -> String {
     let Palette { blue, orange, ink, .. } = palette_of(theme);
@@ -487,7 +487,7 @@ fn claude_theme(theme: &Theme) -> String {
 /// The theme file that Claude Code sessions started with `Message color: theme` have. A session that
 /// runs takes a change of it within seconds.
 fn claude_file() -> PathBuf {
-    crate::home().join(".claude/themes/co-herdr-theme.json")
+    crate::home().join(".claude/themes/heel-theme.json")
 }
 
 fn is_ours(file: &Path) -> bool {
@@ -497,11 +497,11 @@ fn is_ours(file: &Path) -> bool {
 
 /// Keep a file of the user's that has the same name, never over an earlier one.
 fn set_aside(file: &Path) -> std::io::Result<()> {
-    let mut kept = file.with_extension("json.before-co-herdr");
+    let mut kept = file.with_extension("json.before-heel");
     let mut n = 1;
     while kept.symlink_metadata().is_ok() {
         n += 1;
-        kept = file.with_extension(format!("json.before-co-herdr.{n}"));
+        kept = file.with_extension(format!("json.before-heel.{n}"));
     }
     fs::rename(file, kept)
 }

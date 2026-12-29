@@ -11,7 +11,7 @@ program_dir=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # git, as it's needed anyway, and fast: this runs every few seconds for herdr's bar.
 program_key=$(cd "$program_dir" && LC_ALL=C && cat Cargo.toml Cargo.lock src/*.rs ../agents/*.rs | git hash-object --stdin) || program_key=""
 program_key=${program_key:0:12}
-program="$program_dir/bin/coh-panes-$program_key"
+program="$program_dir/bin/heel-panes-$program_key"
 
 # fetch_later: for what can't wait for the program or say that it's missing, such as herdr's bar.
 # It's fetched in the background for the next time, and tried again only after two minutes.

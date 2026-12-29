@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Get co-herdr's program that belongs to this checkout, ready-made for this machine, and check its checksum: it reads the
-# settings and draws the panes. install.sh runs this, and so does settings.sh, a pane or `coh report` when the program
+# Get Heel's program that belongs to this checkout, ready-made for this machine, and check its checksum: it reads the
+# settings and draws the panes. install.sh runs this, and so does settings.sh, a pane or `heel report` when the program
 # isn't there, as after a `git pull`. With it there already, it does nothing.
 #
 #   fetch.sh [--dry-run]
@@ -16,7 +16,7 @@ source "$(dirname "$0")/settings-program.sh"
 # Those of earlier versions go: a pane that still runs one keeps it.
 clear_others() {
   local old
-  for old in "$program_dir"/bin/coh-panes-* "$program_dir"/bin/settings-*; do
+  for old in "$program_dir"/bin/heel-panes-* "$program_dir"/bin/settings-*; do
     [[ $old != "$program" && $old != "$settings_program" ]] || continue
     # A link that another process is just making (link_settings).
     if [[ $old =~ /settings-[0-9a-f]+\.([0-9]+)$ ]] && kill -0 "${BASH_REMATCH[1]}" 2>/dev/null; then continue; fi
@@ -27,7 +27,7 @@ if [[ -x $program ]]; then
   if [[ ${1:-} != --dry-run ]]; then link_settings && clear_others || true; fi
   echo "ok       $program"; exit 0
 fi
-from="${COH_PANES_URL:-https://github.com/eozsahin1993/herdr-heel/releases/download}/panes-$program_key"
+from="${HEEL_PANES_URL:-https://github.com/eozsahin1993/herdr-heel/releases/download}/panes-$program_key"
 if [[ ${1:-} == --dry-run ]]; then echo "would download $from for this machine, to $program"; exit 0; fi
 
 # fail <what happened> <what to do> [<exit status>]: 3 if this machine never gets a ready-made one.
@@ -50,7 +50,7 @@ if command -v sha256sum >/dev/null; then sum=(sha256sum); else sum=(shasum -a 25
 mkdir -p "$program_dir/bin"
 temp=$(mktemp -d "$program_dir/bin/new.XXXXXX")
 trap 'rm -rf "$temp"' EXIT
-name="coh-panes-$machine"
+name="heel-panes-$machine"
 echo "getting  the program that reads the settings and draws the panes, for $machine" >&2
 # get <file>: or it says in $why what went wrong, and in $todo what to do. 2 if it isn't there, so that no second try helps.
 get() {
@@ -94,7 +94,7 @@ download() {
 for try in 1 2 3; do
   status=0; download || status=$?
   [[ $status -eq 1 && $try -lt 3 ]] || break
-  sleep $((try * ${COH_FETCH_PAUSE:-1}))
+  sleep $((try * ${HEEL_FETCH_PAUSE:-1}))
 done
 [[ $status -eq 0 ]] || fail "$why" "$todo"
 chmod 755 "$temp/$name"

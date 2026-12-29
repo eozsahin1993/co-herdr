@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# skills/coh-review: review.sh, which every reviewer reads the change with, and hook.sh, which ends a review in
+# skills/heel-review: review.sh, which every reviewer reads the change with, and hook.sh, which ends a review in
 # Claude Code. And what the report and may-merge.sh make of a review that was forgotten, stopped or killed.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-review="$root/skills/coh-review/review.sh"
-hook="$root/skills/coh-review/hook.sh"
+review="$root/skills/heel-review/review.sh"
+hook="$root/skills/heel-review/hook.sh"
 
 # topic: the lead of feat/x in the pane w1, with a commit that is pushed, and a coordinator in w9. Its Claude, and the
 # coordinator's, are processes that live as long as the check.
@@ -20,7 +20,7 @@ topic() {
 # as lead|coordinator <command>...: in that one's Claude.
 as() {
   local pid=$lead pane=w1; [[ $1 == lead ]] || pid=$coordinator pane=w9
-  shift; CLAUDE_PID=$pid HERDR_PANE_ID=$pane COH_REVIEW_HOOK=1 "$@"
+  shift; CLAUDE_PID=$pid HERDR_PANE_ID=$pane HEEL_REVIEW_HOOK=1 "$@"
 }
 # reads lead|coordinator <subagent> diff|check: that subagent of its begins its review. The id is in $id.
 reads() {
@@ -95,7 +95,7 @@ the_final_check_passes_or_sends_it_back() {
   # A new commit: that one isn't checked.
   commit "$path"; git -C "$path" push -q origin feat/x; green; row "to check"
   # Where the coordinator merges: from one to the other and back, only by what was written down for that commit.
-  "$root/skills/coh-settings/settings.sh" --project app set Merge me >/dev/null; row "to check"
+  "$root/skills/heel-settings/settings.sh" --project app set Merge me >/dev/null; row "to check"
   reads coordinator c4 check; ends coordinator c4 "verdict: ok"; row "to merge"
   commit "$path"; git -C "$path" push -q origin feat/x; green; row "to check"
 }
@@ -256,7 +256,7 @@ two_at_once_do_not_end_each_other() {
 
 a_worker_can_be_the_reviewer() {
   topic; (cd "$path" && agent w2 feat-x-review working)
-  CLAUDE_PID=$lead HERDR_PANE_ID=w2 COH_REVIEW_HOOK=1 "$review" diff feat/x >"$T/lead.jsonl"
+  CLAUDE_PID=$lead HERDR_PANE_ID=w2 HEEL_REVIEW_HOOK=1 "$review" diff feat/x >"$T/lead.jsonl"
   HERDR_PANE_ID=w2; export HERDR_PANE_ID
   CLAUDE_PID=$lead passes "$hook" <<<"$(jq -nc --arg main "$T/lead.jsonl" '{hook_event_name: "Stop", transcript_path: $main, background_tasks: [], last_assistant_message: "verdict: ok"}')"
   equals "$(mark coordReviewed)" "$(git rev-parse feat/x)"; equals "$(labels)" 0
@@ -286,8 +286,8 @@ wrong_calls_are_refused() {
 }
 
 one_that_ran_before_this_is_told() {
-  passes "$root/skills/coh-review/reviewing.sh" start feat-x; has "review.sh check <branch>"
-  passes "$root/skills/coh-review/reviewing.sh" end; not_called herdr
+  passes "$root/skills/heel-review/reviewing.sh" start feat-x; has "review.sh check <branch>"
+  passes "$root/skills/heel-review/reviewing.sh" end; not_called herdr
 }
 
 check it_prints_the_change_and_how_to_end

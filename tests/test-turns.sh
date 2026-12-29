@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# skills/coh-watch/hook.sh and turn.sh: what is written down about the turns of a lead or a worker
+# skills/heel-watch/hook.sh and turn.sh: what is written down about the turns of a lead or a worker
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/turns.sh
@@ -118,7 +118,7 @@ an_answer_to_its_question_is_kept() {
 }
 
 what_the_user_tells_a_worker_reaches_its_lead() {
-  lead; export HERDR_COORD_WORKER=1; prompt "You are a worker of feat-x: write the tests"; stop "Written."; passes "$wait_agent" feat-x; lacks "the user wrote"
+  lead; export HEEL_WORKER=1; prompt "You are a worker of feat-x: write the tests"; stop "Written."; passes "$wait_agent" feat-x; lacks "the user wrote"
   prompt "leave the old ones"; stop "OK."; passes "$wait_agent" feat-x; has "the user wrote to it at "; has "after its lead last did"
   prompt "From your lead: go on"; stop "Done."; passes "$wait_agent" feat-x; lacks "the user wrote"
 }
@@ -158,15 +158,15 @@ the_tests_leave_the_callers_own_file_alone() {
   # the first still there, the tests would go on with the second.
   # shellcheck disable=SC2016
   local left='source "$1/tests/lib.sh"; compgen -e | grep -E "^(TURN_|CLAUDE_PID$|HERDR_|GIT_)"'
-  equals "$(HERDR_COORD_WORKER=1 HERDR_PANE_ID=w9 bash -c "$left" test-x.sh "$root")" ""
+  equals "$(HEEL_WORKER=1 HERDR_PANE_ID=w9 bash -c "$left" test-x.sh "$root")" ""
   equals "$(GIT_DIR=/nowhere/.git GIT_WORK_TREE=/nowhere bash -c "$left" test-x.sh "$root")" ""
   # Nor does anything else that runs in a test write outside its folder.
-  mkdir "$T/only"; COH_ONLY_IN="$T/only" stop; cmp "$T/kept" "$TURN_FILE" || fail "it was written to"
+  mkdir "$T/only"; HEEL_ONLY_IN="$T/only" stop; cmp "$T/kept" "$TURN_FILE" || fail "it was written to"
 }
 
 nor_a_worker_or_a_session_without_a_file_for_it() {
-  lead; export HERDR_COORD_WORKER=1; asks; stop; let_go; equals "$(kept .role)" '"worker"'
-  unset HERDR_COORD_WORKER; asks
+  lead; export HEEL_WORKER=1; asks; stop; let_go; equals "$(kept .role)" '"worker"'
+  unset HEEL_WORKER; asks
   ( unset TURN_FILE; stop; let_go ) || exit 1
 }
 
@@ -195,9 +195,9 @@ a_file_of_another_version_isnt_read() {
   passes "$wait_agent" feat-x; equals "$(head -1 <<<"$out")" "feat-x settled"; lacks "new"
 }
 
-# The one hook: what the coh-review skill's says about a reviewer comes first, and that turn goes on.
+# The one hook: what the heel-review skill's says about a reviewer comes first, and that turn goes on.
 a_reviewer_without_a_verdict_is_asked_for_it() {
-  lead; export HERDR_COORD_WORKER=1 HERDR_PANE_ID=w2; asks
+  lead; export HEEL_WORKER=1 HERDR_PANE_ID=w2; asks
   local reviews; reviews="$(bash -c 'source "$1"; echo "$data"' _ "$root/bin/installed.sh")/state/reviews"; mkdir -p "$reviews"; echo "Review $CLAUDE_PID-11:" >"$T/chat.jsonl"
   jq -nc '{kind: "diff", by: "w2", pane: "w1", branch: "feat/x", commit: "abc", repo: "x"}' >"$reviews/$CLAUDE_PID-11.json"
   event Stop "{stop_hook_active: false, last_assistant_message: \"Fine.\", background_tasks: [], transcript_path: \"$T/chat.jsonl\"}"
@@ -208,17 +208,17 @@ a_reviewer_without_a_verdict_is_asked_for_it() {
 what_both_say_is_one_answer() {
   lead; export HERDR_PANE_ID=w1; asks
   local copy="$T/copy"; mkdir -p "$copy"; cp -R "$root/bin" "$root/skills" "$copy/"
-  printf '#!/bin/sh\necho "{\\"systemMessage\\": \\"one\\"}"; echo "{\\"systemMessage\\": \\"two\\"}"\n' >"$copy/skills/coh-review/hook.sh"
-  hook="$copy/skills/coh-watch/hook.sh"; stop
+  printf '#!/bin/sh\necho "{\\"systemMessage\\": \\"one\\"}"; echo "{\\"systemMessage\\": \\"two\\"}"\n' >"$copy/skills/heel-review/hook.sh"
+  hook="$copy/skills/heel-watch/hook.sh"; stop
   sent_back; equals "$(jq -c .systemMessage <<<"$out")" '"one\ntwo"'
   stop; equals "$out" '{"systemMessage":"one\ntwo"}'; equals "$(kept .turn.how)" '"done"'
 }
 
 # start-lead.sh and start-worker.sh say which file is whose, and Claude Code gets one hook for it all.
 a_session_gets_one_hook_and_its_file() {
-  passes "$root/skills/coh-kickoff/start-lead.sh" fix/x; cd "$HOME/.herdr/worktrees/app/fix-x" || exit 1
+  passes "$root/skills/heel-kickoff/start-lead.sh" fix/x; cd "$HOME/.herdr/worktrees/app/fix-x" || exit 1
   workspace w1 "$PWD" fix-x; agent w1 fix-x working
-  HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
+  HERDR_WORKSPACE_ID=w1 passes "$root/skills/heel-kickoff/start-worker.sh" tests
   local name settings
   for name in fix-x fix-x-tests; do
     settings=$(session_settings "$name")

@@ -1,0 +1,9 @@
+{
+  "name": "Heel purple (light)",
+  "base": "light",
+  "overrides": {
+    "userMessageBackground": "#e5dbfa",
+    "userMessageBackgroundHover": "#d7c8f6",
+    "briefLabelYou": "#6238b0"
+  }
+}

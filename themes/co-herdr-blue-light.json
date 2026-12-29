@@ -1,9 +1,0 @@
-{
-  "name": "co-herdr blue (light)",
-  "base": "light",
-  "overrides": {
-    "userMessageBackground": "#d3e3fd",
-    "userMessageBackgroundHover": "#bfd5fa",
-    "briefLabelYou": "#1a56b0"
-  }
-}

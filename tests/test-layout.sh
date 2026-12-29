@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dashboard/open.sh, run again through `coh layout`
+# dashboard/open.sh, run again through `heel layout`
 # shellcheck disable=SC2016  # the $names in single quotes are jq's
 
 # shellcheck source=tests/lib.sh
@@ -30,8 +30,8 @@ closed() { local id; for id in "$@"; do change --arg id "$id" 'select(.pane_id !
 now_runs() { change --arg id "$1" --arg runs "$2" 'if .pane_id == $id then .runs = $runs else . end'; }
 change() { jq -c "$@" "$FAKE/panes" >"$T/panes"; mv "$T/panes" "$FAKE/panes"; }
 
-layout() { : >"$FAKE/calls"; passes "$root/bin/coh" layout; }
-only() { : >"$FAKE/calls"; passes "$root/bin/coh" layout "$1"; }
+layout() { : >"$FAKE/calls"; passes "$root/bin/heel" layout; }
+only() { : >"$FAKE/calls"; passes "$root/bin/heel" layout "$1"; }
 changes() { grep -E '^herdr pane (split|rename|run|swap|close|send|resize)|^herdr (agent|workspace|tab) [^l]' "$FAKE/calls"; }
 unchanged() { equals "$(changes)" ""; }
 # column: our panes from top to bottom, with what runs in them.
@@ -82,7 +82,7 @@ no_terminal_is_opened() {
   layout
   has "layout: opened report, usage"
   equals "$(column)" "report* usage*"
-  exits 2 "$root/bin/coh" layout terminal
+  exits 2 "$root/bin/heel" layout terminal
   equals "$(column)" "report* usage*"
 }
 
@@ -104,8 +104,8 @@ after_a_herdr_restart_the_screens_start_again() {
   now_runs r ""; now_runs u ""
   layout
   has "started the report again, started the usage again"
-  equals "$(changes)" "herdr pane run r ~/.local/bin/coh report
-herdr pane run u ~/.local/bin/coh usage"
+  equals "$(changes)" "herdr pane run r ~/.local/bin/heel report
+herdr pane run u ~/.local/bin/heel usage"
   layout
   unchanged
 }
@@ -133,7 +133,7 @@ left_alone() {
   for text in "$@"; do
     now_runs r ""; screen r "$text"$'\n\n'
     layout
-    [[ $out == *"something may be typed in the report pane: left alone. If not, run there: coh report"* ]] || fail "started behind: $text"
+    [[ $out == *"something may be typed in the report pane: left alone. If not, run there: heel report"* ]] || fail "started behind: $text"
     unchanged
   done
 }
@@ -151,7 +151,7 @@ a_line_that_goes_on_is_left_alone() {
     left_alone $'me@mac web-coord % rm -rf foo \\\n'"$more"
   done
   # Even where our own command came after the same before.
-  left_alone $'> ~/.local/bin/coh report\nme@mac web-coord % rm -rf foo \\\n>'
+  left_alone $'> ~/.local/bin/heel report\nme@mac web-coord % rm -rf foo \\\n>'
 }
 
 a_long_line_that_wraps_is_left_alone() {
@@ -185,7 +185,7 @@ a_usual_empty_prompt_starts_it_again() {
   local line
   for line in 'me@mac web-coord %' 'mac:web-coord me$' "me@box:$path\$" '[me@box web-coord]$' \
     '➜  web-coord' '➜  web-coord git:(main)' '➜  web-coord git:(fix/a-b) ✗'; do
-    now_runs r ""; screen r $'me@mac web-coord % coh report\n'"$line"$' \n\n'
+    now_runs r ""; screen r $'me@mac web-coord % heel report\n'"$line"$' \n\n'
     layout
     [[ $out == *"started the report again"* ]] || fail "not started at: $line"
   done
@@ -196,14 +196,14 @@ a_usual_empty_prompt_starts_it_again() {
   layout; has "started the report again"
 }
 
-# coh resume passes on how an empty prompt looks here, as it has just learned it. Nothing is typed or sent behind anything else.
+# heel resume passes on how an empty prompt looks here, as it has just learned it. Nothing is typed or sent behind anything else.
 with_any_prompt_only_an_empty_one_starts_it_again() {
   coordinator_workspace
-  export COH_EMPTY_PROMPT=$'❯\n-- INSERT --'
+  export HEEL_EMPTY_PROMPT=$'❯\n-- INSERT --'
   left_alone $'❯ git commit -m "half a\n-- INSERT --' $'web on main\n❯ ls\n-- INSERT --' '❯' $'❯\n-- NORMAL --' 'odd prompt'
   now_runs r ""; screen r $'❯ make\ndone\nweb on main took 2h\n❯ \n-- INSERT --\n\n'
   layout; has "started the report again"
-  equals "$(changes)" "herdr pane run r ~/.local/bin/coh report"
+  equals "$(changes)" "herdr pane run r ~/.local/bin/heel report"
 }
 
 # As from another coordinator: herdr's workspace is that of who runs it, and its panes are all there.
@@ -217,7 +217,7 @@ in_another_coordinators_folder_it_is_about_that_one() {
   local name
   for name in report usage; do
     jq -nc --arg name "$name" --arg cwd "$other" '{pane_id: "\($name)2", workspace_id: "w2", tab_id: "w2:t1", label: $name, cwd: $cwd,
-      runs: "bash /u/.local/bin/coh \($name)", rect: {x: 0, y: 0, width: 9, height: 9}}' >>"$FAKE/panes"
+      runs: "bash /u/.local/bin/heel \($name)", rect: {x: 0, y: 0, width: 9, height: 9}}' >>"$FAKE/panes"
   done
   export HERDR_WORKSPACE_ID=w2
   cd "$other" || exit 1
@@ -226,7 +226,7 @@ in_another_coordinators_folder_it_is_about_that_one() {
   layout
   has "layout: for the coordinator in $T/worktrees/web-coord (herdr workspace w1)"
   has "started the report again"
-  equals "$(changes)" "herdr pane run r ~/.local/bin/coh report"
+  equals "$(changes)" "herdr pane run r ~/.local/bin/heel report"
 }
 
 the_users_own_panes_are_left_alone() {
@@ -273,7 +273,7 @@ a_pane_it_cannot_name_is_closed_again() {
   coordinator_workspace
   closed u
   touch "$FAKE/rename-fails"
-  exits 1 "$root/bin/coh" layout
+  exits 1 "$root/bin/heel" layout
   has "couldn't name the usage pane"
   equals "$(column)" "terminal report*"
   equals "$(wc -l <"$FAKE/panes" | tr -d ' ')" 3
@@ -284,14 +284,14 @@ without_a_repository_the_screens_know_it() {
   jq -nc '{workspace_id: "w1", label: "desk-coord"}' >"$FAKE/workspaces"
   closed u; now_runs r ""
   layout
-  called "pane run r ~/.local/bin/coh report --no-repo"
-  called "coh usage --no-repo"
+  called "pane run r ~/.local/bin/heel report --no-repo"
+  called "heel usage --no-repo"
 }
 
 only_in_a_coordinators_workspace() {
   coordinator_workspace
   workspace w2 "$path" feat-x; agent w2 feat-x idle
-  HERDR_WORKSPACE_ID=w2 exits 1 "$root/bin/coh" layout
+  HERDR_WORKSPACE_ID=w2 exits 1 "$root/bin/heel" layout
   has "isn't a coordinator's workspace"
   unchanged
 }
@@ -325,7 +325,7 @@ one_pane_by_name_leaves_the_others_closed() {
   # And in its place among the others, in whatever order they come.
   only usage; only report
   equals "$(column)" "report* usage*"
-  exits 2 "$root/bin/coh" layout nonsense
+  exits 2 "$root/bin/heel" layout nonsense
 }
 
 # herdr_focuses: herdr's socket. It keeps the pane of each request in $FAKE/focus.
@@ -371,7 +371,7 @@ pane.focus far"
 
 the_screens_are_known_however_they_run() {
   coordinator_workspace
-  now_runs r "bash /u/.local/bin/coh report"; now_runs u "bash /x/dashboard/pane.sh usage"
+  now_runs r "bash /u/.local/bin/heel report"; now_runs u "bash /x/dashboard/pane.sh usage"
   layout
   unchanged
   now_runs r "$program report"; now_runs u "$program usage --no-repo"
@@ -385,7 +385,7 @@ a_main_checkout_named_coord_is_no_coordinators() {
   jq -nc '{workspace_id: "w1", label: "my-coord", worktree: {is_linked_worktree: false, checkout_path: "/x/my-coord"}}' >"$FAKE/workspaces"
   jq -nc '{workspace_id: "w1", pane_id: "claude", agent: "claude", agent_status: "idle"}' >"$FAKE/agents"
   closed r
-  exits 1 "$root/bin/coh" layout
+  exits 1 "$root/bin/heel" layout
   has "isn't a coordinator's workspace"
   unchanged
 }

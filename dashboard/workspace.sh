@@ -1,14 +1,14 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # what it sets is for the script that sources it
-# Sourced by open.sh, show.sh, bin/coh and the coh skill's start.sh: the ready-made
+# Sourced by open.sh, show.sh, bin/heel and the heel skill's start.sh: the ready-made
 # panes, and which coordinator a herdr workspace belongs to.
 
 # shellcheck source=agents/load.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../agents/load.sh"
 
-# Each is `coh <name>` in any terminal, and /coh <name> in Claude. To add one: its name
+# Each is `heel <name>` in any terminal, and /heel <name> in Claude. To add one: its name
 # here, its module in src/, what it needs in pane.sh, its place beside a coordinator in
-# open.sh, and its name in the coh skill's SKILL.md.
+# open.sh, and its name in the heel skill's SKILL.md.
 tiles="report usage"
 is_tile() { [[ -n ${1:-} && " $tiles " == *" $1 "* ]]; }
 # The names of the panes that can be beside a coordinator. The settings are only there until the user is

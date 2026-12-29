@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bring co-herdr's own files to where bin/installed.sh says they belong, and leave links where they
+# Bring Heel's own files to where bin/installed.sh says they belong, and leave links where they
 # were. install.sh runs this each time, and with all in place it does nothing.
 #
 #   move.sh [--dry-run]
@@ -10,11 +10,11 @@
 #                                                         no use in a repo or on another machine
 #
 # The old places stay as links, so all that goes by them works on: sessions that run, their status lines
-# and hooks, an older co-herdr, and a script of the user's that links files of their own there.
+# and hooks, an older Heel, and a script of the user's that links files of their own there.
 #
 # Nothing here deletes a file of the user's. A folder is renamed, in one step, so that whoever has a
 # file open in it keeps it. Where that can't be, as the new folder is there already or on another disk, what it
-# lacks is copied into it, and the old one is kept beside its place, as <name>.before-co-herdr. A link stays a
+# lacks is copied into it, and the old one is kept beside its place, as <name>.before-heel. A link stays a
 # link, and what it leads to isn't touched. Stopped halfway, the next run goes on from there.
 #
 # All that renames or removes goes through rename, replace, remove, remove_empty and swap below. They check each
@@ -34,18 +34,18 @@ is_folder() { [[ -d $1 && ! -L $1 ]]; }
 
 # --- Renaming and removing ---
 
-# ours <path>: ends it all unless that is a full path of co-herdr's: one of its places, something in one, or
+# ours <path>: ends it all unless that is a full path of Heel's: one of its places, something in one, or
 # what this makes beside one.
 ours() {
   local place
   if [[ $1 == /?* && $1/ != */../* && $1/ != */./* ]]; then
     for place in "$old_data" "$older_data" "$new_data" "$new_state"; do
       [[ $place == /?*/?* ]] || continue
-      case $1 in "$place"|"$place"/?*|"$place.moving"|"$place.probe"|"$place.copied"|"$place.before-co-herdr"*) return 0 ;; esac
+      case $1 in "$place"|"$place"/?*|"$place.moving"|"$place.probe"|"$place.copied"|"$place.before-heel"*) return 0 ;; esac
     done
   fi
   said=true
-  echo "move.sh: \"$1\" isn't co-herdr's, so it was left alone. Please report this" >&2
+  echo "move.sh: \"$1\" isn't Heel's, so it was left alone. Please report this" >&2
   exit 1
 }
 # remove <file or link>: never a folder. It may be gone already.
@@ -220,8 +220,8 @@ renames() {
 keep() {
   local n=1
   is_folder "$1" || return 1
-  kept="$1.before-co-herdr"
-  while there "$kept"; do n=$((n + 1)); kept="$1.before-co-herdr.$n"; done
+  kept="$1.before-heel"
+  while there "$kept"; do n=$((n + 1)); kept="$1.before-heel.$n"; done
   if [[ -n $copied ]]; then printf 'kept: %s\n' "$kept" >>"$copied" || return 1; fi
   swap "$1" "$kept" "$2" || return 1
 }
@@ -379,7 +379,7 @@ take_out() {
   echo "moved    your link to $inner out of projects/, into its place"
 }
 # is_out: whether a run was stopped in there. put_back goes on: without perl, the link may have no place yet.
-out="$new_data/projects.before-co-herdr"
+out="$new_data/projects.before-heel"
 is_out() { is_folder "$out" && [[ -L $out/projects || -z $(ls -A "$out") ]]; }
 put_back() {
   if [[ -L $out/projects ]]; then
@@ -414,7 +414,7 @@ look() {
   fi
   if [[ -L $old_data && -d $old_data && ! $old_data -ef $new_data ]]; then
     # Moved before, with another XDG_CONFIG_HOME: it stays there. Any other link is the user's own folder.
-    if [[ $(readlink "$old_data") == /?*/"${new_data##*/}" && -L $old_data/coordinator.md && -L $old_data/state ]]; then new_data=$(readlink "$old_data") out="$new_data/projects.before-co-herdr"
+    if [[ $(readlink "$old_data") == /?*/"${new_data##*/}" && -L $old_data/coordinator.md && -L $old_data/state ]]; then new_data=$(readlink "$old_data") out="$new_data/projects.before-heel"
     elif ! there "$new_data"; then todo+=("$old_data")
     else
       echo "note     $old_data is a link to $(readlink "$old_data"), and that is what counts, not $new_data: remove one of the two" >&2

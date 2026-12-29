@@ -1,6 +1,6 @@
 name: install
 
-# get.sh and coh init from nothing, with the real downloads: tests/from-nothing.sh. Only for changes
+# get.sh and heel init from nothing, with the real downloads: tests/from-nothing.sh. Only for changes
 # that can break it, as it depends on other people's servers. tests/test-get.sh and test-init.sh,
 # with stand-ins, run in checks.yml each time, and here with an old bash, as does dashboard/build.sh. Only on Linux: release.yml
 # does it on a Mac, before a version is published.
@@ -68,13 +68,13 @@ jobs:
       # python3 is only for the test. First without git, as on many a new machine.
       - name: In a clean Debian, as an ordinary user
         run: |
-          docker run --rm -v "$PWD:/co-herdr:ro" debian:stable-slim bash -ec '
+          docker run --rm -v "$PWD:/heel:ro" debian:stable-slim bash -ec '
             quietly() { "$@" >/dev/null 2>&1 || { echo "failed: $*"; exit 1; }; }
             quietly apt-get update; quietly apt-get install -y curl ca-certificates python3
             useradd -m -s /bin/bash someone
-            su - someone -c "/co-herdr/tests/from-nothing.sh --no-git"
+            su - someone -c "/heel/tests/from-nothing.sh --no-git"
             quietly apt-get install -y git
-            su - someone -c /co-herdr/tests/from-nothing.sh'
+            su - someone -c /heel/tests/from-nothing.sh'
   # As on a Mac, whose own bash is 3.2: the Linux one in checks.yml is much newer. It's the one of the
   # official image, with the C library that it was built with.
   old-bash:
@@ -98,7 +98,7 @@ jobs:
           dashboard/build.sh  # not fetch.sh, so that this one runs with the old bash too
           tests/run.sh get init
         env:  # as in checks.yml
-          COH_AT_ONCE: 4
+          HEEL_AT_ONCE: 4
           CARGO_PROFILE_RELEASE_OPT_LEVEL: 1
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16

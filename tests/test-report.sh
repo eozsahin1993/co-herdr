@@ -17,7 +17,7 @@ github() {
 }
 checks() { echo "{\"statusCheckRollup\":[{\"conclusion\":\"SUCCESS\"},{\"conclusion\":\"$1\"}]}"; }
 
-merge_is() { "$root/skills/coh-settings/settings.sh" --project app set Merge "$1" >/dev/null; }
+merge_is() { "$root/skills/heel-settings/settings.sh" --project app set Merge "$1" >/dev/null; }
 
 # labelled <workspace>: its lead's pane has the label of review.sh, for a reviewer that lives.
 labelled() {
@@ -123,9 +123,9 @@ while_tests_run_the_row_says_so() {
 # What a topic waits for is asked of the script that the coordinator goes by, and what is queued of start-lead.sh's file.
 it_goes_by_the_scripts_for_what_stands_still() {
   topic w1 feat/a working; topic w2 feat/b idle; commit "$T/worktrees/feat-a"
-  "$root/skills/coh-watch/topic.sh" feat/b waits feat/a >/dev/null
-  "$root/skills/coh-settings/settings.sh" --project app set Workers 1 >/dev/null
-  echo "do x" >"$T/x.md"; passes "$root/skills/coh-kickoff/start-lead.sh" fix/late --brief "$T/x.md"; has "queued fix/late"
+  "$root/skills/heel-watch/topic.sh" feat/b waits feat/a >/dev/null
+  "$root/skills/heel-settings/settings.sh" --project app set Workers 1 >/dev/null
+  echo "do x" >"$T/x.md"; passes "$root/skills/heel-kickoff/start-lead.sh" fix/late --brief "$T/x.md"; has "queued fix/late"
   report 113 22
   [[ $(row feat-b) == *" waiting "* && $(row fix-late) == *" queued "* ]] || fail "$out"
   in_order feat-a feat-b "    for feat-a" fix-late "    limited by Busy at once (1)"
@@ -135,7 +135,7 @@ it_goes_by_the_scripts_for_what_stands_still() {
   github merged feat/a 2 a '{"mergedAt": "2099-01-01T00:00:00Z", "closedAt": "2099-01-01T00:00:00Z", "mergeCommit": {"oid": "0123456789012345678901234567890123456789"}}'
   report 113 22; [[ $(row feat-b) == *" idle "* ]] || fail "$out"; has "    feat-a is merged, so it can go on"
   # The report only looks: that is still for the coordinator to be told.
-  passes "$root/skills/coh-watch/waiting.sh"; has "go    feat/b"
+  passes "$root/skills/heel-watch/waiting.sh"; has "go   feat/b"
 }
 
 # --- In a real terminal ---
@@ -263,7 +263,7 @@ a_pane_switches_with_the_terminal_and_only_the_report_takes_clicks() {
   equals "$(in_terminal usage)" "asked dark light told to stop"
   # What has no terminal goes by what a pane heard last.
   passes "$program" theme claude
-  equals "$(jq -r .base "$HOME/.claude/themes/co-herdr-theme.json")" light
+  equals "$(jq -r .base "$HOME/.claude/themes/heel-theme.json")" light
   equals "$("$program" theme | grep yellow)" "yellow #df8e1d"
 }
 
@@ -314,7 +314,7 @@ a_theme_that_only_herdr_knows_is_named() {
   topic w1 feat/x working
   mkdir -p "$HOME/.config/herdr"; echo $'[theme]\nname = "aurora"' >"$HOME/.config/herdr/config.toml"
   report 113 22
-  has "1 open · herdr's theme aurora is new here: coh update"
+  has "1 open · herdr's theme aurora is new here: heel update"
   # herdr doesn't know it either, and has its default then.
   echo 'unknown theme name theme.name = "aurora"; using "catppuccin"; valid themes: catppuccin' >"$FAKE/config-problem"
   report 113 22

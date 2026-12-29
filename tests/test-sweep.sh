@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# skills/coh-cleanup/sweep.sh
+# skills/heel-cleanup/sweep.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/turns.sh
 source "$root/tests/turns.sh"
 
-sweep="$root/skills/coh-cleanup/sweep.sh"
+sweep="$root/skills/heel-cleanup/sweep.sh"
 # topic [<status>]: a worktree on feat/x, open in workspace w1.
 topic() { worktree feat/x; workspace w1 "$path" feat-x "${1:-idle}"; }
 # merged_by_hand: feat/x has a commit, and main has it too.
@@ -364,17 +364,17 @@ a_branch_that_it_only_had_reviewed_is_its_own_too() {
   topic; agent w1 feat-x idle; merged_by_hand; git branch -q feat/y; git branch -q feat/z
   git worktree add -q "$T/worktrees/other" feat/y; commit "$T/worktrees/other"; git worktree remove "$T/worktrees/other"; pull open feat/y 8
   verdict "done" feat/x "all in main"
-  (cd "$path" && "$root/skills/coh-review/review.sh" diff feat/y >/dev/null 2>&1); verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; stays
+  (cd "$path" && "$root/skills/heel-review/review.sh" diff feat/y >/dev/null 2>&1); verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; stays
   # The same while it has a worktree of its own for that. Not if that is another topic, with a workspace.
   git config --unset branch.feat/y.coordLead; git worktree add -q "$T/worktrees/feat-y" feat/y; verdict "done" feat/x "all in main"
-  (cd "$path" && "$root/skills/coh-review/review.sh" diff feat/y >/dev/null 2>&1); verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; stays
+  (cd "$path" && "$root/skills/heel-review/review.sh" diff feat/y >/dev/null 2>&1); verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; stays
   # Also when the review ran in that one: the lead's file says whose it is.
   git config --unset branch.feat/y.coordLead
-  (cd "$T/worktrees/feat-y" && TURN_FILE="$repo/.git/worktrees/feat-x/turns/feat-x.json" "$root/skills/coh-review/review.sh" diff feat/y >/dev/null 2>&1)
+  (cd "$T/worktrees/feat-y" && TURN_FILE="$repo/.git/worktrees/feat-x/turns/feat-x.json" "$root/skills/heel-review/review.sh" diff feat/y >/dev/null 2>&1)
   verdict keep feat/x "its lead has pull request #8 open too, from feat/y"
   # Or in a clone, which has settings of its own.
   git config --unset branch.feat/y.coordLead; git clone -q -b feat/y "$repo" "$T/clone"
-  (cd "$T/clone" && TURN_FILE="$repo/.git/worktrees/feat-x/turns/feat-x.json" "$root/skills/coh-review/review.sh" diff feat/y >/dev/null 2>&1)
+  (cd "$T/clone" && TURN_FILE="$repo/.git/worktrees/feat-x/turns/feat-x.json" "$root/skills/heel-review/review.sh" diff feat/y >/dev/null 2>&1)
   verdict keep feat/x "its lead has pull request #8 open too, from feat/y"
   # The coordinator is no topic.
   workspace w2 "$T/worktrees/feat-y" app-coord; verdict keep feat/x "its lead has pull request #8 open too, from feat/y"

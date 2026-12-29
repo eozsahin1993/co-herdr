@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# skills/coh-kickoff/start-lead.sh
+# skills/heel-kickoff/start-lead.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-start="$root/skills/coh-kickoff/start-lead.sh"
-limit() { "$root/skills/coh-settings/settings.sh" set Workers "$1" >/dev/null; }
-lead_model() { "$root/skills/coh-settings/settings.sh" set "Lead model" "$1" >/dev/null; }
+start="$root/skills/heel-kickoff/start-lead.sh"
+limit() { "$root/skills/heel-settings/settings.sh" set Workers "$1" >/dev/null; }
+lead_model() { "$root/skills/heel-settings/settings.sh" set "Lead model" "$1" >/dev/null; }
 # busy_lead <n> <status>
 busy_lead() { workspace "w$1" "$T/worktrees/$1" "feat-$1"; agent "w$1" "feat-$1" "$2"; }
 nothing_started() { not_called "worktree create"; not_called "agent start"; }
@@ -28,18 +28,18 @@ the_first_tab_is_the_leads() { passes "$start" fix/x; called "herdr tab rename t
 
 # settings_of <agent>: what it got in --settings, which comes last. Without the hooks: see test-guard.sh.
 settings_of() { session_settings "$1" | jq -c 'del(.hooks, .env.TURN_FILE, .env.TURN_START)'; }
-leads_keep_their_notifications() { passes "$start" fix/x; equals "$(settings_of fix-x)" '{"env":{"COH_REVIEW_HOOK":"1"}}'; }
+leads_keep_their_notifications() { passes "$start" fix/x; equals "$(settings_of fix-x)" '{"env":{"HEEL_REVIEW_HOOK":"1"}}'; }
 
 no_topic_is_called_try() { exits 1 "$start" try/new-colors; has "no topic can be called try/"; not_called "worktree create"; }
 
 # One that ended, on another model: also after the next restart of herdr.
 a_lead_can_be_continued_on_another_model() {
-  "$root/skills/coh-settings/settings.sh" set Permissions acceptEdits >/dev/null; passes "$start" fix/x --model sonnet
+  "$root/skills/heel-settings/settings.sh" set Permissions acceptEdits >/dev/null; passes "$start" fix/x --model sonnet
   local turns="$repo/.git/worktrees/fix-x/turns"
   exits 1 "$start" fix/x --again w1; has "nothing says which conversation was fix-x's"
-  "$root/skills/coh-watch/hook.sh" <<<'{"hook_event_name": "SessionStart", "source": "startup", "session_id": "abc-1"}'; [[ ! -e $turns/fix-x.json ]] || fail "without TURN_FILE it wrote to $turns"
-  TURN_FILE="$turns/fix-x.json" "$root/skills/coh-watch/hook.sh" <<<'{"hook_event_name": "SessionStart", "source": "startup", "session_id": "abc-1"}'
-  "$root/skills/coh-settings/settings.sh" set Permissions manual >/dev/null; : >"$FAKE/calls"
+  "$root/skills/heel-watch/hook.sh" <<<'{"hook_event_name": "SessionStart", "source": "startup", "session_id": "abc-1"}'; [[ ! -e $turns/fix-x.json ]] || fail "without TURN_FILE it wrote to $turns"
+  TURN_FILE="$turns/fix-x.json" "$root/skills/heel-watch/hook.sh" <<<'{"hook_event_name": "SessionStart", "source": "startup", "session_id": "abc-1"}'
+  "$root/skills/heel-settings/settings.sh" set Permissions manual >/dev/null; : >"$FAKE/calls"
   jq -nc --arg cwd "$HOME/.herdr/worktrees/app/fix-x" --arg other "$repo" '{pane_id: "w1", cwd: $cwd}, {pane_id: "w2", cwd: $other} | . + {workspace_id: "wNew", tab_id: "t", runs: "", rect: {x: 0, y: 0, width: 300, height: 80}}' >"$FAKE/panes"
   exits 1 "$start" fix/x --again w2; has "pane w2 is in $repo, not in"; exits 1 "$start" fix/x --again w3; has "Nothing was started"; not_called "agent start"
   # Nothing is typed behind what the user has typed, or while something runs there.
@@ -56,7 +56,7 @@ a_lead_can_be_continued_on_another_model() {
 }
 
 a_worker_starts_no_lead() {
-  HERDR_COORD_WORKER=1 exits 1 "$start" fix/x
+  HEEL_WORKER=1 exits 1 "$start" fix/x
   has "only a lead starts workers"
   nothing_started
 }
@@ -148,14 +148,14 @@ base_picks_the_branch_to_start_from() {
 }
 
 leads_get_the_projects_permission_mode() {
-  "$root/skills/coh-settings/settings.sh" set Permissions manual >/dev/null
+  "$root/skills/heel-settings/settings.sh" set Permissions manual >/dev/null
   passes "$start" fix/x
   has "permissions manual"
   called "--permission-mode manual"
 }
 
 the_settings_for_all_projects_count_for_leads() {
-  local settings="$root/skills/coh-settings/settings.sh"
+  local settings="$root/skills/heel-settings/settings.sh"
   "$settings" --shared set Permissions manual >/dev/null
   "$settings" --shared set "Lead model" opus >/dev/null
   "$settings" --shared set Workers 1 >/dev/null
@@ -217,7 +217,7 @@ a_lead_model_of_several_words_is_refused() {
   exits 2 "$start" fix/x --effort=high
   local wrong
   for wrong in "opus (cheap)" "--continue"; do
-    "$root/skills/coh-settings/settings.sh" --shared set "Lead model" sonnet >/dev/null
+    "$root/skills/heel-settings/settings.sh" --shared set "Lead model" sonnet >/dev/null
     by_hand "Lead model" "$wrong"
     exits 1 "$start" fix/x; has "one word each"; has "not: $wrong"
   done
@@ -231,7 +231,7 @@ the_effort_goes_along() {
   passes "$start" fix/x
   has "model opus, effort xhigh"
   called "--permission-mode auto --model opus --effort xhigh"
-  lead_model default; "$root/skills/coh-settings/settings.sh" set "Lead effort" max >/dev/null
+  lead_model default; "$root/skills/heel-settings/settings.sh" set "Lead effort" max >/dev/null
   passes "$start" fix/y
   has "model default, effort max"
   called "agent start fix-y --kind claude --pane pNew -- --permission-mode auto --effort max"
@@ -249,7 +249,7 @@ a_model_or_effort_for_one_topic_wins() {
 }
 
 the_worker_model_is_not_for_leads() {
-  "$root/skills/coh-settings/settings.sh" set "Worker model" "sonnet low" >/dev/null
+  "$root/skills/heel-settings/settings.sh" set "Worker model" "sonnet low" >/dev/null
   passes "$start" fix/x
   has "model default"; not_called "agent start fix-x --kind claude --pane pNew -- --permission-mode auto --model"
 }
@@ -285,21 +285,21 @@ leads_get_the_status_line_when_it_is_installed() {
 }
 
 leads_and_workers_get_the_message_color() {
-  mkdir -p "$HOME/.claude/themes"; ln -s "$root/themes/co-herdr-teal.json" "$HOME/.claude/themes/"
-  "$root/skills/coh-settings/settings.sh" --shared set "Message color" teal >/dev/null
+  mkdir -p "$HOME/.claude/themes"; ln -s "$root/themes/heel-teal.json" "$HOME/.claude/themes/"
+  "$root/skills/heel-settings/settings.sh" --shared set "Message color" teal >/dev/null
   passes "$start" fix/x
-  equals "$(settings_of fix-x | jq -c '[.theme, .maxProseWidth]')" '["custom:co-herdr-teal",90]'
+  equals "$(settings_of fix-x | jq -c '[.theme, .maxProseWidth]')" '["custom:heel-teal",90]'
   cd "$HOME/.herdr/worktrees/app/fix-x" || exit 1
   workspace w1 "$PWD" fix-x; agent w1 fix-x working
-  HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
+  HERDR_WORKSPACE_ID=w1 passes "$root/skills/heel-kickoff/start-worker.sh" tests
   local settings; settings=$(session_settings fix-x-tests)
-  equals "$(jq -c '[.theme, .maxProseWidth, .permissions.deny]' <<<"$settings")" '["custom:co-herdr-teal",90,["AskUserQuestion"]]'
+  equals "$(jq -c '[.theme, .maxProseWidth, .permissions.deny]' <<<"$settings")" '["custom:heel-teal",90,["AskUserQuestion"]]'
 }
 
 settings_that_cant_be_read_stop_it() {
-  rm "$HOME/.claude/skills/coh-settings"; mkdir "$HOME/.claude/skills/coh-settings"
-  printf '#!/bin/sh\nexit 1\n' >"$HOME/.claude/skills/coh-settings/settings.sh"
-  chmod +x "$HOME/.claude/skills/coh-settings/settings.sh"
+  rm "$HOME/.claude/skills/heel-settings"; mkdir "$HOME/.claude/skills/heel-settings"
+  printf '#!/bin/sh\nexit 1\n' >"$HOME/.claude/skills/heel-settings/settings.sh"
+  chmod +x "$HOME/.claude/skills/heel-settings/settings.sh"
   exits 1 "$start" fix/x
   has "can't read Agent in the settings of app"
   nothing_started

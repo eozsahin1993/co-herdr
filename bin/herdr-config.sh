@@ -50,7 +50,7 @@ change_config() {
   kept=""
   mkdir -p "$(dirname "$herdr_config")" || return 1
   if [[ -e $herdr_config ]]; then
-    kept="$herdr_config.before-co-herdr"
+    kept="$herdr_config.before-heel"
     [[ ! -e $kept && ! -L $kept ]] || kept="$kept.$(date +%Y%m%d-%H%M%S)"  # never overwrite an earlier one
     cp -p "$herdr_config" "$kept" || return 1
   fi

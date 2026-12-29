@@ -1,15 +1,15 @@
 # shellcheck shell=bash
-# Sourced by skills/coh/start.sh, which /coh runs, and by bin/coh for `coh init`: brings the
+# Sourced by skills/heel/start.sh, which /heel runs, and by bin/heel for `heel init`: brings the
 # coordinator that a project has already back, however much of it is left:
-#   - its workspace is open in herdr:       coh resume, which leaves a complete one alone
-#   - its worktree is there, but not open:  opens it, then coh resume --fresh
+#   - its workspace is open in herdr:       heel resume, which leaves a complete one alone
+#   - its worktree is there, but not open:  opens it, then heel resume --fresh
 # Those with a name of their own, and those started with --no-repo, count too. Needs die().
-coh_command="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/coh"
+heel_command="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/heel"
 
 # bring_back_one <name in herdr> <workspace> <label> [--fresh]
 bring_back_one() {
-  # From outside herdr too, as coh init has it running by now.
-  HERDR_ENV=1 "$coh_command" resume "$1" --workspace "$2" ${4:+"$4"} || return 1
+  # From outside herdr too, as heel init has it running by now.
+  HERDR_ENV=1 "$heel_command" resume "$1" --workspace "$2" ${4:+"$4"} || return 1
   echo "$1 runs in herdr workspace $3 ($2), and is ${1%-coord} on the phone"
 }
 
@@ -62,7 +62,7 @@ bring_back_existing() {
   if [[ ${#closed[@]} -gt 1 ]]; then
     echo "Nothing was started: this project has more than one coordinator, and none is open in herdr. Open the one you want, in a terminal:" >&2
     for who in "${closed[@]}"; do
-      echo "  herdr worktree open --cwd $(printf %q "$dir") --branch $who --label $who --no-focus && coh resume $who --fresh" >&2
+      echo "  herdr worktree open --cwd $(printf %q "$dir") --branch $who --label $who --no-focus && heel resume $who --fresh" >&2
     done
     return 1
   fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bin/move.sh, mostly through install.sh: co-herdr's files arrive in ~/.config/heel from wherever they
+# bin/move.sh, mostly through install.sh: Heel's files arrive in ~/.config/heel from wherever they
 # were, also when they are links into the user's own repos, and nothing of them is lost on the way.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -25,7 +25,7 @@ one_that_was_moved_to_the_new_name_moves() {
 }
 a_new_machine_starts_at_the_new_place() {
   places; passes "$root/install.sh"; in_place; no_file "$older"; again
-  passes "$root/skills/coh-settings/settings.sh" --shared set Review none
+  passes "$root/skills/heel-settings/settings.sh" --shared set Review none
   [[ -f $new/settings.md ]] || fail "the settings went elsewhere"
 }
 
@@ -34,11 +34,11 @@ links_into_repos_arrive_as_links() {
   passes "$root/install.sh"; in_place; links_arrived; again
   their_scripts; in_place; links_arrived; again
 }
-their_scripts_run_before_co_herdr_on_a_new_machine() {
+their_scripts_run_before_heel_on_a_new_machine() {
   places; own_repos; their_scripts
   passes "$root/install.sh"; in_place; links_arrived; again; their_scripts; in_place; links_arrived
 }
-their_scripts_run_after_co_herdr_on_a_new_machine() {
+their_scripts_run_after_heel_on_a_new_machine() {
   places; own_repos; passes "$root/install.sh"; their_scripts; in_place; links_arrived; again
 }
 # As ln does it where a folder is already, such as the empty one that an earlier installer made.
@@ -49,14 +49,14 @@ a_link_that_ended_up_inside_projects_takes_its_place() {
   # And one made later, which the dry run tells of.
   another_home; own_repos; passes "$root/install.sh"; mkdir "$new/projects"; their_scripts
   passes "$root/bin/move.sh" --dry-run; has "would put your link to"
-  passes "$root/install.sh"; in_place; links_arrived; again; no_file "$new/projects.before-co-herdr"
+  passes "$root/install.sh"; in_place; links_arrived; again; no_file "$new/projects.before-heel"
 }
 but_not_over_settings_of_its_own() {
   places; own_repos; installed "$old"; mkdir "$old/projects"; echo "- Merge: you" >"$old/projects/web.md"; their_scripts
   passes "$root/install.sh"; in_place; has "has settings of its own, such as web.md"
   # Only the user can do that, so it's nothing that is left for an install.
   passes "$root/bin/move.sh" --dry-run; has "has settings of its own, such as web.md"; lacks would
-  equals "$("$root/skills/coh-settings/settings.sh" --project web get Merge)" you
+  equals "$("$root/skills/heel-settings/settings.sh" --project web get Merge)" you
   equals "$(listing "$HOME/setup"; listing "$HOME/dots")" "$repos"
 }
 # It clears the old place first, which is only our link by then.
@@ -65,7 +65,7 @@ a_script_that_starts_the_old_folder_anew_makes_no_second_set() {
   mv "$old" "$T/gone"; their_scripts; [[ ! -L $old ]] || fail "the test is wrong"
   equals "$(setting Review) $(setting Merge)" "thorough me"
   passes "$root/install.sh"; in_place; links_arrived; again
-  no_file "$old.before-co-herdr"
+  no_file "$old.before-heel"
 }
 the_whole_folder_as_a_link_moves_as_one() {
   places; before "$HOME/dots/all"; ln -s ../dots/all "$old"
@@ -75,7 +75,7 @@ the_whole_folder_as_a_link_moves_as_one() {
   equals "$(listing "$HOME/dots")" "$was"; equals "$(setting Review) $(setting Merge)" "thorough me"
 }
 a_relative_link_still_leads_there() {
-  places; own_repos; installed "$old"; ln -s ../../setup/my/co-herdr.md "$old/settings.md"
+  places; own_repos; installed "$old"; ln -s ../../setup/my/heel.md "$old/settings.md"
   export XDG_CONFIG_HOME="$HOME/deep/er/config"; new="$XDG_CONFIG_HOME/heel"
   passes "$root/install.sh"; in_place; equals "$(setting Review)" thorough
 }
@@ -84,7 +84,7 @@ both_places_are_joined_and_nothing_is_lost() {
   places; before "$old"; mkdir -p "$new/projects"; printf -- '- Review: none\n' >"$new/settings.md"
   passes "$root/install.sh"; in_place; has "both had settings.md"
   equals "$(setting Review) $(setting Merge)" "none me"
-  grep -qx -- '- Review: thorough' "$old.before-co-herdr/settings.md" || fail "the other one is gone"
+  grep -qx -- '- Review: thorough' "$old.before-heel/settings.md" || fail "the other one is gone"
   again
 }
 
@@ -102,28 +102,28 @@ on_another_disk_it_is_copied() {
   places; before "$old"; another_disk
   printf -- '- Merge: me\n' >"$old/projects/shop.new-site.md"  # not something half done
   passes "$root/install.sh"; in_place; kept_all; lacks "both had"; again
-  equals "$("$root/skills/coh-settings/settings.sh" --project shop.new-site get Merge)" me
-  [[ -f $old.before-co-herdr/settings.md ]] || fail "the old folder wasn't kept"
+  equals "$("$root/skills/heel-settings/settings.sh" --project shop.new-site get Merge)" me
+  [[ -f $old.before-heel/settings.md ]] || fail "the old folder wasn't kept"
 }
 without_perl_it_moves_too() { places; before "$old"; without_perl; passes "$root/install.sh"; in_place; kept_all; again; }
 
 # A link one level up means another folder from the new place, and two of the same words mean two files.
 a_link_to_beside_the_old_folder_still_leads_there() {
   places; installed "$old"; mkdir -p "$HOME/.claude/my/projects"
-  echo '- Review: thorough' >"$HOME/.claude/my/co-herdr.md"; echo '- Merge: me' >"$HOME/.claude/my/projects/app.md"
-  ln -s ../my/co-herdr.md "$old/settings.md"; ln -s ../my/projects "$old/projects"
+  echo '- Review: thorough' >"$HOME/.claude/my/heel.md"; echo '- Merge: me' >"$HOME/.claude/my/projects/app.md"
+  ln -s ../my/heel.md "$old/settings.md"; ln -s ../my/projects "$old/projects"
   passes "$root/install.sh"; in_place; equals "$(setting Review) $(setting Merge)" "thorough me"; again
   another_home; installed "$old"; mkdir -p "$HOME/.claude/my" "$HOME/.config/my" "$new"
   echo '- Review: thorough' >"$HOME/.claude/my/s.md"; echo '- Review: none' >"$HOME/.config/my/s.md"
   ln -s ../my/s.md "$old/settings.md"; ln -s ../my/s.md "$new/settings.md"
   passes "$root/install.sh"; in_place; has "both had settings.md"; equals "$(setting Review)" none
-  equals "$(cat "$old.before-co-herdr/settings.md")" "- Review: thorough"
+  equals "$(cat "$old.before-heel/settings.md")" "- Review: thorough"
 }
 a_relative_link_inside_projects_takes_its_place() {
   local link
-  for link in ../../../dots/co-herdr/projects ../../dots/co-herdr/projects; do
+  for link in ../../../dots/heel/projects ../../dots/heel/projects; do
     another_home; own_repos; installed "$old"; mkdir "$old/projects"; ln -s "$link" "$old/projects/projects"
-    passes "$root/install.sh"; in_place; [[ $new/projects -ef $HOME/dots/co-herdr/projects ]] || fail "$link leads elsewhere"
+    passes "$root/install.sh"; in_place; [[ $new/projects -ef $HOME/dots/heel/projects ]] || fail "$link leads elsewhere"
     equals "$(setting Merge)" me; again
   done
 }
@@ -132,7 +132,7 @@ a_relative_link_inside_projects_takes_its_place() {
 nothing_takes_the_place_of_a_folder_that_is_not_there_now() {
   places; ln -s "$HOME/disk/all" "$old"
   exits 1 "$root/install.sh"; has "is a link to $HOME/disk/all, and that isn't there"
-  exits 1 "$root/bin/move.sh" --dry-run; exits 1 "$root/skills/coh-settings/settings.sh" --project app set Merge me
+  exits 1 "$root/bin/move.sh" --dry-run; exits 1 "$root/skills/heel-settings/settings.sh" --project app set Merge me
   leads_to "$old" "$HOME/disk/all"; no_file "$new"; no_file "$HOME/disk"
   before "$HOME/disk/all"; passes "$root/install.sh"; leads_to "$new" "$HOME/disk/all"; equals "$(setting Merge)" me
   mv "$HOME/disk" "$T/unplugged"
@@ -160,7 +160,7 @@ a_home_with_a_slash_at_its_end_works() { unset XDG_CONFIG_HOME; places; before "
 # People clear ~/.local/state.
 a_state_folder_that_was_deleted_is_made_again() {
   places; before "$old"; passes "$root/install.sh"; mv "$state" "$T/deleted"
-  passes "$root/skills/coh-settings/settings.sh" --project app set Review none; equals "$(setting Review)" none
+  passes "$root/skills/heel-settings/settings.sh" --project app set Review none; equals "$(setting Review)" none
   mv "$state" "$T/again"
   "$new/dashboard/status-line.sh" <<<'{"rate_limits": {"five_hour": {"used_percentage": 5, "resets_at": 9999999999}}}' || fail "the status line failed"
   grep -q 9999999999 "$state/limits.json" || fail "the limits weren't saved"
@@ -168,7 +168,7 @@ a_state_folder_that_was_deleted_is_made_again() {
 state_written_at_an_old_place_made_anew_is_kept() {
   places; before "$old"; passes "$root/install.sh"
   mv "$old" "$T/gone"; mkdir -p "$old/state"; echo late >"$old/state/app.sweep.log"
-  passes "$root/install.sh"; in_place; has "$old.before-co-herdr now"; equals "$(cat "$old.before-co-herdr/state/app.sweep.log")" late
+  passes "$root/install.sh"; in_place; has "$old.before-heel now"; equals "$(cat "$old.before-heel/state/app.sweep.log")" late
 }
 
 # Who reads meanwhile always finds the settings: they lead nowhere empty.
@@ -182,17 +182,17 @@ readers_always_find_the_settings() {
   done; done
 }
 
-# Before co-herdr looks at it again, too: a coordinator may start right after the script.
+# Before Heel looks at it again, too: a coordinator may start right after the script.
 a_script_with_a_relative_link_can_run_again() {
   places; installed "$old"; mkdir -p "$HOME/.claude/my/projects"
-  echo '- Review: thorough' >"$HOME/.claude/my/co-herdr.md"; echo '- Merge: me' >"$HOME/.claude/my/projects/app.md"
-  their() { ln -sfn ../my/co-herdr.md "$old/settings.md"; ln -sfn ../my/projects "$old/projects"; }
+  echo '- Review: thorough' >"$HOME/.claude/my/heel.md"; echo '- Merge: me' >"$HOME/.claude/my/projects/app.md"
+  their() { ln -sfn ../my/heel.md "$old/settings.md"; ln -sfn ../my/projects "$old/projects"; }
   their; passes "$root/install.sh"; their
   equals "$(setting Review) $(setting Merge)" "thorough me"; in_place; again
-  passes "$root/skills/coh-settings/settings.sh" --project app set Workers 4
+  passes "$root/skills/heel-settings/settings.sh" --project app set Workers 4
   grep -qx -- '- Workers: 4' "$HOME/.claude/my/projects/app.md" || fail "it was written elsewhere"
   # On a new machine, after the install.
-  another_home; passes "$root/install.sh"; mkdir -p "$HOME/.claude/my/projects"; echo '- Review: thorough' >"$HOME/.claude/my/co-herdr.md"
+  another_home; passes "$root/install.sh"; mkdir -p "$HOME/.claude/my/projects"; echo '- Review: thorough' >"$HOME/.claude/my/heel.md"
   their; equals "$(setting Review)" thorough; in_place
 }
 # By a repo that has all of ~/.claude.
@@ -209,12 +209,12 @@ what_no_longer_counted_does_not_count_again() {
   places; before "$old"; before "$older"; echo '- Merge: me' >"$older/projects/web.md"
   passes "$root/install.sh" --dry-run; has "would put $older aside"
   passes "$root/install.sh"; in_place; kept_all; has "wasn't in use any more"; again
-  equals "$("$root/skills/coh-settings/settings.sh" --project web get Merge)" you
-  leads_to "$older" "$new"; [[ -f $older.before-co-herdr/projects/web.md ]] || fail "it's gone"
+  equals "$("$root/skills/heel-settings/settings.sh" --project web get Merge)" you
+  leads_to "$older" "$new"; [[ -f $older.before-heel/projects/web.md ]] || fail "it's gone"
   # Beside a link to the whole folder.
   another_home; before "$HOME/dots/all"; ln -s "$HOME/dots/all" "$old"; before "$older"; echo '- Merge: me' >"$older/projects/web.md"
   passes "$root/install.sh"; leads_to "$new" "$HOME/dots/all"; leads_to "$older" "$new"; again
-  equals "$("$root/skills/coh-settings/settings.sh" --project web get Merge)" you
+  equals "$("$root/skills/heel-settings/settings.sh" --project web get Merge)" you
   # A link of the user's to something else.
   another_home; before "$old"; mkdir "$HOME/else"; ln -s "$HOME/else" "$older"
   passes "$root/install.sh"; in_place; kept_all; leads_to "$older" "$HOME/else"; again
@@ -227,18 +227,18 @@ also_with_several_at_once() {
     pids=()
     for i in 1 2 3; do "$root/bin/move.sh" >"$T/at-once-$i" 2>&1 & pids+=($!); done
     for i in "${pids[@]}"; do wait "$i" || fail "one failed: $(cat "$T"/at-once-*)"; done
-    in_place; links_arrived; no_file "$older.before-co-herdr.2"
+    in_place; links_arrived; no_file "$older.before-heel.2"
   done
 }
 # From before the new name, on a new machine: no install was ever there.
 a_script_that_still_says_herdr_coord_arrives() {
   places; own_repos; passes "$root/install.sh"
-  mkdir "$older"; ln -s "$HOME/setup/my/co-herdr.md" "$older/settings.md"; ln -s "$HOME/dots/co-herdr/projects" "$older/projects"
+  mkdir "$older"; ln -s "$HOME/setup/my/heel.md" "$older/settings.md"; ln -s "$HOME/dots/heel/projects" "$older/projects"
   passes "$root/install.sh"; in_place; links_arrived; leads_to "$older" "$new"; again
 }
 # Beside the one in use: only links of the user's come out of it, whether it was an install or not.
 a_leftover_folder_brings_no_settings_back() {
-  local name place role settings="$root/skills/coh-settings/settings.sh"
+  local name place role settings="$root/skills/heel-settings/settings.sh"
   for name in co-herdr herdr-coord; do for role in with without; do
     another_home; before "$old"; mv "$old/settings.md" "$HOME/set-aside.md"; passes "$root/install.sh"
     place="$HOME/.claude/$name"
@@ -248,9 +248,9 @@ a_leftover_folder_brings_no_settings_back() {
     echo "- Review: none" >"$HOME/mine/s.md"; ln -s "$HOME/mine/s.md" "$place/settings.md"
     equals "$("$settings" --project zed get Merge)" you
     passes "$root/install.sh"; in_place
-    has "doesn't count: projects/zed.md. It's $place.before-co-herdr now"; has "moved    your link $place/settings.md"
+    has "doesn't count: projects/zed.md. It's $place.before-heel now"; has "moved    your link $place/settings.md"
     equals "$("$settings" --project zed get Merge) $(setting Merge) $(setting Review)" "you me none"
-    equals "$(cat "$place.before-co-herdr/projects/zed.md")" "- Merge: me"; no_file "$new/projects/zed.md"; leads_to "$place" "$new"
+    equals "$(cat "$place.before-heel/projects/zed.md")" "- Merge: me"; no_file "$new/projects/zed.md"; leads_to "$place" "$new"
     again
   done; done
   # With the whole folder in a repo of the user's, nothing is written there.
@@ -269,7 +269,7 @@ a_claude_folder_that_cant_be_written_is_named_at_once() {
 }
 a_working_link_wins_over_a_dead_one() {
   places; own_repos; installed "$old"; their_scripts; passes "$root/install.sh"
-  ln -sfn "$HOME/moved-away/co-herdr.md" "$new/settings.md"; ln -sfn "$HOME/moved-away/projects" "$new/projects"
+  ln -sfn "$HOME/moved-away/heel.md" "$new/settings.md"; ln -sfn "$HOME/moved-away/projects" "$new/projects"
   mv "$old" "$T/gone"; their_scripts
   passes "$root/install.sh"; has "which isn't there"; in_place; links_arrived; again
 }
@@ -281,7 +281,7 @@ files_of_finder_keep_no_link_from_its_place() {
 a_stopped_copy_never_leads_into_a_repo() {
   local half
   places; own_repos; before "$old"; half="$old/backup/before-move.new-copy"
-  mkdir -p "$half"; ln -s "$HOME/dots/co-herdr/projects" "$half/projects"; echo '- Merge: me' >"$old/projects/new.md"
+  mkdir -p "$half"; ln -s "$HOME/dots/heel/projects" "$half/projects"; echo '- Merge: me' >"$old/projects/new.md"
   passes "$root/install.sh"; in_place; kept_all; equals "$(listing "$HOME/setup"; listing "$HOME/dots")" "$repos"
   another_home; own_repos; installed "$old"; mkdir -p "$old/backup/before-move.new-copy/projects"; their_scripts
   passes "$root/install.sh"; in_place; links_arrived
@@ -290,10 +290,10 @@ a_stopped_copy_never_leads_into_a_repo() {
 an_old_folder_that_cant_be_renamed_stays_in_use() {
   places; before "$old"; mkdir -p "$new"; echo x >"$new/x"
   # shellcheck disable=SC2016  # for the scripts it writes
-  stand_in "$T/fixed" perl '[[ $* != *.before-co-herdr* ]] || exit 1'
+  stand_in "$T/fixed" perl '[[ $* != *.before-heel* ]] || exit 1'
   PATH="$T/fixed:$PATH" passes "$root/install.sh"; has "couldn't be renamed"
   equals "$("$root/bin/installed.sh")" "$old"; equals "$(setting Review) $(setting Merge)" "thorough me"
-  passes "$root/skills/coh-settings/settings.sh" --project app set Workers 7
+  passes "$root/skills/heel-settings/settings.sh" --project app set Workers 7
   passes "$root/install.sh"; in_place; kept_all; equals "$(setting Workers)" 7; again
 }
 
@@ -315,8 +315,8 @@ sessions_that_write_meanwhile_lose_nothing() {
     # It can find the folder gone for a moment, right before the link is there.
     ( for (( i = 0; i < 150; i++ )); do until { mkdir -p "$old/state" && echo "$i" >"$old/state/made-$i"; } 2>/dev/null; do :; done; done ) & made=$!
     for i in 1 2 3; do
-      "$root/skills/coh-settings/settings.sh" --project "p$i" set Merge me >/dev/null || fail "settings.sh failed"
-      "$root/skills/coh-settings/settings.sh" --project app set Workers "$i" >/dev/null || fail "settings.sh failed"
+      "$root/skills/heel-settings/settings.sh" --project "p$i" set Merge me >/dev/null || fail "settings.sh failed"
+      "$root/skills/heel-settings/settings.sh" --project app set Workers "$i" >/dev/null || fail "settings.sh failed"
     done &
     local set=$!
     passes "$root/bin/move.sh"
@@ -346,7 +346,7 @@ one_that_cant_be_moved_works_where_it_is() {
 
 never_a_folder_outside_the_one_of_the_tests() {
   places; mkdir -p "$T/real" "$T/only"
-  export COH_ONLY_IN="$T/only"
+  export HEEL_ONLY_IN="$T/only"
   exits 1 "$root/bin/installed.sh"; has "is outside $T/only"
   exits 1 "$root/install.sh"; exits 1 "$root/bin/move.sh"; no_file "$new"; no_file "$old"
   export HOME="$T/only" XDG_CONFIG_HOME="$T/real"
@@ -378,7 +378,7 @@ the_panes_and_the_status_line_use_the_new_place() {
   equals "$("$new/dashboard/status-line.sh" --settings "$T" | jq -r .statusLine.command)" "~/.config/heel/dashboard/status-line.sh"
   "$old/dashboard/status-line.sh" <<<"$limits" || fail "the status line of an open session failed"
   grep -q 9999999999 "$state/limits.json" || fail "the limits went elsewhere"
-  passes "$root/bin/coh" usage --once; has "5%"
+  passes "$root/bin/heel" usage --once; has "5%"
 }
 
 checks a_plain_install_moves \
@@ -386,8 +386,8 @@ checks a_plain_install_moves \
   one_that_was_moved_to_the_new_name_moves \
   a_new_machine_starts_at_the_new_place \
   links_into_repos_arrive_as_links \
-  their_scripts_run_before_co_herdr_on_a_new_machine \
-  their_scripts_run_after_co_herdr_on_a_new_machine \
+  their_scripts_run_before_heel_on_a_new_machine \
+  their_scripts_run_after_heel_on_a_new_machine \
   a_link_that_ended_up_inside_projects_takes_its_place \
   but_not_over_settings_of_its_own \
   a_script_that_starts_the_old_folder_anew_makes_no_second_set \

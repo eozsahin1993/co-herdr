@@ -37,7 +37,7 @@ fn items(text: &str) -> String {
 impl App {
     fn new() -> Self {
         static COUNT: AtomicUsize = AtomicUsize::new(0);
-        let name = format!("coh-settings-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+        let name = format!("heel-settings-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
         let folder = env::temp_dir().canonicalize().unwrap().join(name);
         let [agents, data] = ["agents", "heel"].map(|name| folder.join(name).to_string_lossy().into_owned());
         fs::create_dir_all(&agents).unwrap();

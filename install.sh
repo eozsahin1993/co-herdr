@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Link co-herdr into place, so a new version checked out here (`coh update`) is in use at once:
-#   bin/coh                -> ~/.local/bin/coh
+# Link Heel into place, so a new version checked out here (`heel update`) is in use at once:
+#   bin/heel               -> ~/.local/bin/heel
 #   roles/coordinator.md   -> ~/.config/heel/coordinator.md (the role)
 #   dashboard/             -> ~/.config/heel/dashboard (the panes beside a coordinator)
 #   skills/<name>/         -> ~/.claude/skills/<name>
 #   themes/<name>.json     -> ~/.claude/themes/<name>.json (the fixed values of the setting Message color)
 # and installs herdr's own skill, if it's missing, from `herdr --skill`, gets the panes' program
-# for this machine (dashboard/fetch.sh), and brings the lines that `coh sidebar --write` put in herdr's
+# for this machine (dashboard/fetch.sh), and brings the lines that `heel sidebar --write` put in herdr's
 # config up to date (dashboard/sidebar.sh).
-# co-herdr's own files were in ~/.claude/co-herdr until January 2027, and in ~/.claude/herdr-coord until
+# Heel's own files were in ~/.claude/co-herdr until January 2027, and in ~/.claude/herdr-coord until
 # December 2026, when the project was called that. bin/move.sh moves them, settings and state included, and
 # keeps those folders working as links, also for sessions that still run. The command `coordinator` goes on
 # working over an install from then. The links of skills that are gone here, such as those from before their
-# names began with coh-, are taken away.
-# A file already there that isn't this link is kept as <name>.before-co-herdr
+# names began with heel-, are taken away.
+# A file already there that isn't this link is kept as <name>.before-heel
 # (with the time added if that name is taken too).
 #
 # The first install on a machine moves a fresh clone from main to the latest release. --main keeps
-# it on main, for work on co-herdr itself. An install that is there already stays on what it follows,
+# it on main, for work on Heel itself. An install that is there already stays on what it follows,
 # and so does a clone that was ever installed from, as it may be in use from another home folder.
 #
 #   ./install.sh [--dry-run] [--main]
@@ -45,23 +45,23 @@ to_latest() {
     echo "note     this clone has work of your own, so it stays on main"; return
   fi
   if ! tag=$(latest_release); then
-    echo "note     couldn't ask GitHub for the latest release, so this clone stays on main. Later: coh update --release"; return
+    echo "note     couldn't ask GitHub for the latest release, so this clone stays on main. Later: heel update --release"; return
   fi
-  if [[ -z $tag ]]; then echo "note     there is no release yet, so this clone stays on main. Later: coh update --release"; return; fi
+  if [[ -z $tag ]]; then echo "note     there is no release yet, so this clone stays on main. Later: heel update --release"; return; fi
   if $dry; then echo "would check out $tag, the latest release (--main: stay on main)"; return; fi
-  if ! to_release "$here" "$tag"; then echo "note     couldn't check out $tag, so this clone stays on main. Later: coh update --release"; return; fi
-  echo "version  $tag, the latest release (to stay on main instead: coh update --main)"
+  if ! to_release "$here" "$tag"; then echo "note     couldn't check out $tag, so this clone stays on main. Later: heel update --release"; return; fi
+  echo "version  $tag, the latest release (to stay on main instead: heel update --main)"
   exec "$here/install.sh"
 }
 first=true
-for old in "$HOME/.local/bin/coh" "$HOME/.local/bin/coordinator" "$new_data" "$old_data" "$older_data"; do
+for old in "$HOME/.local/bin/heel" "$HOME/.local/bin/coordinator" "$new_data" "$old_data" "$older_data"; do
   [[ ! -e $old && ! -L $old ]] || first=false
 done
 # Every install leaves this folder in its clone: git ignores it, and the panes' program goes there.
 used="$here/dashboard/bin"
 if $first && ! $main && is_clone "$here" && [[ $(branch_of "$here") == main ]]; then
   if [[ ! -e $used ]]; then to_latest
-  else echo "note     this clone was installed from before, so it stays on main. For the releases: coh update --release"; fi
+  else echo "note     this clone was installed from before, so it stays on main. For the releases: heel update --release"; fi
 fi
 $dry || mkdir -p "$used" 2>/dev/null || true  # a clone this user can't write to can't be moved either
 
@@ -75,12 +75,12 @@ link() {
     rm "$to"
   fi
   if $dry; then
-    [[ -e $to || -L $to ]] && echo "would keep $to as $to.before-co-herdr"
+    [[ -e $to || -L $to ]] && echo "would keep $to as $to.before-heel"
     echo "would link $to -> $from"; return
   fi
   mkdir -p "$(dirname "$to")"
   if [[ -e $to || -L $to ]]; then
-    local keep="$to.before-co-herdr"
+    local keep="$to.before-heel"
     [[ -e $keep || -L $keep ]] && keep="$keep.$(date +%Y%m%d-%H%M%S)"  # never overwrite an earlier one
     mv "$to" "$keep"
     echo "kept     $keep"
@@ -103,7 +103,7 @@ else
 fi
 if [[ -L $data && ! -e $data ]]; then exit 1; fi  # move.sh has said what is missing
 
-link "$here/bin/coh" "$HOME/.local/bin/coh"
+link "$here/bin/heel" "$HOME/.local/bin/heel"
 if $upgrade; then link "$here/bin/coordinator" "$HOME/.local/bin/coordinator"; fi
 link "$here/roles/coordinator.md" "$data/coordinator.md"
 link "$here/dashboard" "$data/dashboard"
@@ -141,7 +141,7 @@ source "$here/dashboard/settings-program.sh"
 
 # Older settings: Worker model was for leads too, and a project's file has only its settings now, not its
 # rules and "Next up".
-settings_sh="$here/skills/coh-settings/settings.sh"
+settings_sh="$here/skills/heel-settings/settings.sh"
 ready=true
 if ! settings_ready; then
   ready=false
@@ -154,7 +154,7 @@ for file in "$data"/projects/*.md; do
   else "$settings_sh" --project "$(basename "$file" .md)" tidy || echo "note     $file stays as it is for now, and works all the same"; fi
 done
 
-# herdr's config, only if the lines of an earlier co-herdr are in it: `coh sidebar` adds them.
+# herdr's config, only if the lines of an earlier Heel are in it: `heel sidebar` adds them.
 if $dry; then "$here/dashboard/sidebar.sh" --update --dry-run || true; else "$here/dashboard/sidebar.sh" --update || true; fi
 
 # The coordinator and its skills lean on herdr's own skill for the herdr CLI.

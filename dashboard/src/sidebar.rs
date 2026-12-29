@@ -258,7 +258,7 @@ fn line(facts: &Facts, topic: &Topic) -> String {
 fn view() -> io::Result<Option<String>> {
     ask(
         "agent.view.set",
-        json!({"source": "co-herdr", "label": "active",
+        json!({"source": "heel", "label": "active",
             "sort": [{"field": {"token": "first"}}, {"field": "attention", "order": "desc"}],
             "filter": {"op": "all", "filters": [
                 {"op": "not", "filter": {"op": "eq", "field": {"token": "role"}, "value": "worker"}},

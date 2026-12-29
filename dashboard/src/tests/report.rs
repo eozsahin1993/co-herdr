@@ -1440,7 +1440,7 @@ fn an_open_pane_follows_the_setting() {
 /// The only test that has a theme of ours for Claude: which one was written last is the same for all of this process.
 #[test]
 fn an_open_pane_keeps_claudes_theme_like_herdrs() {
-    let theme = ".claude/themes/co-herdr-theme.json";
+    let theme = ".claude/themes/heel-theme.json";
     let w = World::new();
     let file = w.folder().join(theme);
     let around = Around::follow(&w.opens(), &w.shown, "app");
