@@ -283,6 +283,7 @@ lacks_plugin() {
 offer_update() {
   local now answer newest
   if ! $plugin || $dry || ! $was_there; then return 0; fi
+  if git -C "$clone" symbolic-ref --quiet HEAD >/dev/null; then return 0; fi  # on a branch, even if that's at a release
   now=$("$clone/bin/$cmd" --version 2>/dev/null) && [[ $now =~ ^"$name "[0-9.]+$ ]] || return 0
   newest=$(latest "$github" 2>/dev/null) && [[ $now != "$name ${newest#v}" ]] || return 0
   if ! $yes; then
