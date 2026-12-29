@@ -128,7 +128,7 @@ a_start_that_is_told_late_forgets_no_prompt() {
   lead; asks; event SessionStart '{source: "startup"}'; equals "$(kept '[.turn.n, .turn.by, .owed]')" '[1,"coordinator",true]'; stop; sent_back
   stop; killed; event SessionStart '{source: "startup"}'; equals "$(kept '[.turn, .owed]')" '[null,false]'
   # Another worker of the same name, after one that has had its turns.
-  CLAUDE_PID=1 asks; CLAUDE_PID=1 stop; asks; event SessionStart '{source: "startup"}'; equals "$(kept '[.turn.ended, .owed]')" '[null,true]'
+  CLAUDE_PID=1 asks; CLAUDE_PID=1 stop; CLAUDE_PID=1 stop; asks; event SessionStart '{source: "startup"}'; equals "$(kept '[.turn.ended, .owed]')" '[null,true]'
 }
 
 one_that_is_started_again_was_cut_off() {
