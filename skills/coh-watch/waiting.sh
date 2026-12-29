@@ -62,13 +62,13 @@ made_on() {
     | awk '$2 ~ /^(commit|cherry-pick|revert|am)/ || (/\(finish\)/ && $NF != $1) { print $1 }' || true
 }
 
-# default_branch: as git has noted it down from the remote, or else as the remote says now. Without a remote, what the main
-# checkout is on. Nothing if it can't be told: what is checked out there may be any topic.
+# default_branch: as git has noted it down from the remote, or else as GitHub says. Without a remote, what the main checkout is
+# on. Nothing if it can't be told: what is checked out there may be any topic.
 default_branch() {
   local ref
   if ref=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null); then echo "${ref#origin/}"; return; fi
   if [[ -z $(git remote) ]]; then git worktree list --porcelain | sed -n '/^$/q; s/^branch refs\/heads\///p'; return; fi
-  ref=$(git ls-remote --symref origin HEAD 2>/dev/null | sed -n 's/^ref: refs\/heads\/\(.*\)[[:space:]]HEAD$/\1/p') || true
+  ref=$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name // empty' 2>/dev/null) || ref=""
   if [[ -n $ref ]]; then echo "$ref"
   elif git show-ref --verify --quiet refs/remotes/origin/main; then echo main
   elif git show-ref --verify --quiet refs/remotes/origin/master; then echo master; fi
@@ -128,7 +128,8 @@ on_github() {
 landed() {
   local commit=$1 at=$2 into=$3 default said tries=0
   default=$(default_branch)
-  while [[ -n $into && -n $default && $into != "$default" ]] && (( ++tries < 20 )); do
+  [[ -n $default ]] || { echo unknown; return; }
+  while [[ -n $into && $into != "$default" ]] && (( ++tries < 20 )); do
     if git merge-base --is-ancestor "$commit" "refs/remotes/origin/$default" 2>/dev/null; then break; fi
     said=$(on_github "$into" "$at") || { echo unknown; return; }
     case $said in
