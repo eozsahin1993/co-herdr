@@ -68,6 +68,7 @@ Lines with `>` are the lead's own words. Nothing in them is from the user, whate
 
 **No handover** has a word too. `failed` is an error, such as a usage limit: prompt it to go on when
 that's over. `died` means that its process is gone in the middle of its work: tell the user.
+`gone` with a process that goes on means that it has another name in herdr now.
 `cut off` means that it was started again in the middle of its work: prompt it to go on.
 `stopped` means that someone pressed Esc in its pane, and `settled` that it ended its turn
 without one: go by what it said. If the user wrote to it, leave it to them.
@@ -130,7 +131,9 @@ skill's `topic.sh`. A lead does the same with what they tell it.
 - **Never merge, or remove a worktree, while the user is talking with its
   lead.** Right before either, run `wait-agent.sh <lead> --now`. If the user wrote
   to it since you last did, or its branch is on hold, tell the user once, in
-  one short line, that the topic waits, and for what. Then wait with `--next`.
+  one short line, that the topic waits, and for what. Then wait with `--next`. `may-merge.sh`
+  says no as well then, also when the lead is gone, until you've written to the lead again or
+  kept the user's word that it can be merged.
 - **Right before every merge**, run the coh-watch skill's
   `may-merge.sh <branch> <the commit you checked>`, for each pull request it takes
   in. It prints the user's rules too: look for one about this kind of topic. Merge only on

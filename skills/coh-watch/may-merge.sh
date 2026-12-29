@@ -9,7 +9,8 @@
 #   if   something only you know: merge only if it's so
 #   yes  the pull request, and the option that merges that commit and no later one
 # Without a yes, the coordinator's hook lets no merge through.
-# It can't see whether the user wrote to the lead since it handed over: wait-agent.sh <lead> --now says so.
+# That the user wrote to the lead since the coordinator did is a no, whether that lead is still there or not. It goes by what
+# the lead's hook wrote down (turn.sh). For a lead without that hook it's an if.
 set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: may-merge.sh <branch> <checked commit>" >&2; exit 2; }
@@ -19,6 +20,8 @@ checked=$(git rev-parse --verify --quiet "$2^{commit}") || die "$2 is no commit 
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=bin/installed.sh
 source "$here/../../bin/installed.sh"
+# shellcheck source=skills/coh-watch/turn.sh
+source "$here/turn.sh"
 settings_sh="$here/../coh-settings/settings.sh"
 
 may=true
@@ -42,6 +45,16 @@ same=""
 if ! git show-ref --verify --quiet "refs/heads/$branch"; then
   same=$(git for-each-ref --contains "$checked" --format='%(refname:short)' refs/heads | paste -sd, -)
   echo "if   it's no topic of yours that has another name here: there is no branch $branch here, and a review or a hold goes along with a new name${same:+. With that commit: $same}"
+fi
+
+# A lead is named after its branch, and can have another one checked out.
+lead=${branch//\//-}
+while IFS=$'\t' read -r on name line; do
+  [[ -n $name && ( $name == "$lead" || ",$branch,$same," == *",$on,"* ) ]] || continue
+  no "$line. Ask the lead what came of it, with herdr agent prompt, or the user. If they say it can be merged: topic.sh $branch merge '<their words>'"
+done <<<"$(turn_talks)"
+if tree=$(herdr agent get "$lead" 2>/dev/null | jq -er .result.agent.cwd 2>/dev/null) && ! turn_hooks "$(turn_file "$lead" "$tree")"; then
+  echo "if   the user hasn't written to its lead since you did: it has no hook that writes that down, so look with wait-agent.sh $lead --now"
 fi
 
 # A fork's branch can have the same name: that's not this topic's.

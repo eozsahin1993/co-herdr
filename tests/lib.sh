@@ -14,7 +14,7 @@ read -r check_part check_parts check_first <<<"${COH_PART:-0 1 0}"
 export -n COH_SLOTS COH_PART  # for this file alone, and not for what it runs
 
 # Nothing of the caller's herdr, gh or git may reach the tests. Nor the file with its own turns, if a lead runs them.
-while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(TURN_|CLAUDE_PID$|COH_REVIEW_HOOK$|HERDR_GIT_|GH_|GITHUB_|XDG_(CONFIG|STATE)_HOME$|CLAUDE_CODE_(IDLE|AUTO)_COMPACT)')
+while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(TURN_|CLAUDE_PID$|COH_REVIEW_HOOK$|HERDR_|GIT_|GH_|GITHUB_|XDG_(CONFIG|STATE)_HOME$|CLAUDE_CODE_(IDLE|AUTO)_COMPACT)')
 
 # On macOS, /usr/bin/git and python3 can be Apple's stubs, which look for the real
 # ones on every call: slowly, in a temp HOME. So look them up once, before HOME changes.

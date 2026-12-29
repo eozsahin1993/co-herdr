@@ -2,7 +2,8 @@
 # List the leads of the repo you run it in, for when a wait on one may have
 # been lost: at a start, a restart or a compaction. Each line: what to do, the
 # lead, its herdr status, its open pull request, if any, and whether it's held or
-# the user reviews it, in their words (topic.sh). Such a topic is listed even when its lead is gone.
+# the user reviews it, in their words (topic.sh), or wrote to its lead since the coordinator did. Such a topic is listed
+# even when its lead is gone.
 # One that has handed over (handover.sh) says as what.
 #   read  its turn is over, or it's blocked, or herdr can't tell: read it, with wait-agent.sh <lead> --now
 #   wait  it's working, or a background job of its own is: wait for it again
@@ -27,9 +28,11 @@ workspaces=$(herdr workspace list | jq -r --arg common "$common" --arg here "$he
   | [.workspace_id, .worktree.checkout_path] | @tsv')
 agents=$(herdr agent list | jq -r '.result.agents[] | [.workspace_id, .pane_id, (.name // "-"), .agent_status, (.agent // "-")] | @tsv')
 
+talks=$(turn_talks)
 # marks <branch>: what keeps that branch from being merged.
 marks() {
   local words
+  awk -F'\t' -v on="$1" '$1 == on { printf " %s", $3 }' <<<"$talks"
   if [[ $(git config --get "branch.$1.coordHold") == true ]]; then
     words=$(git config --get "branch.$1.coordHoldWhy" || true)
     printf ' on hold: %s' "${words:-the user talks with its lead}"
@@ -57,7 +60,7 @@ while IFS=$'\t' read -r ws path; do
       working) todo="wait" ;;
       blocked) ;;
       *) if turn_hooks "$file"; then
-          if [[ -z $gave && $(turn_read "$file" 'if .turn.how == "done" then .turn.waits // [] else [] end | length') -gt 0 ]]; then todo="wait"; fi
+          if [[ -z $gave && $(turn_read "$file" '.turn.how == "done" and holds') == true ]]; then todo="wait"; fi
         elif herdr pane read "$pane" --source visible 2>/dev/null | shows_background_job "$kind"; then todo="wait"; fi ;;
     esac
     branch=$(git -C "$path" branch --show-current 2>/dev/null || true)
@@ -69,9 +72,10 @@ while IFS=$'\t' read -r ws path; do
 done <<<"$workspaces"
 
 # git gives the setting's name in lower case.
-{ git config --name-only --get-regexp '^branch\..*\.coord(hold|review)$' || true; } |
-  sed -E 's/^branch\.//; s/\.coord(hold|review)$//' | sort -u | while IFS= read -r branch; do
+{ { git config --name-only --get-regexp '^branch\..*\.coord(hold|review)$' || true; } | sed -E 's/^branch\.//; s/\.coord(hold|review)$//' |
+    while IFS= read -r branch; do if git show-ref --verify --quiet "refs/heads/$branch"; then echo "$branch"; fi; done
+  awk -F'\t' 'NF { print $1 }' <<<"$talks"; } | sort -u | while IFS= read -r branch; do
   [[ $listed != *$'\n'"$branch"$'\n'* ]] || continue
   mark=$(marks "$branch")
-  if [[ -n $mark ]] && git show-ref --verify --quiet "refs/heads/$branch"; then printf '%-5s %-32s %-8s%s\n' read "$branch" gone "$mark"; fi
+  if [[ -n $mark ]]; then printf '%-5s %-32s %-8s%s\n' read "$branch" gone "$mark"; fi
 done

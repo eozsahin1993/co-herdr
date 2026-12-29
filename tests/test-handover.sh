@@ -178,7 +178,7 @@ one_that_is_killed_as_its_job_runs_is_dead() {
 
 one_that_the_user_closed_isnt_dead() {
   lead; asks; passes "$handover" answered </dev/null; stop "Yes." "$job"; prompt "thanks"; stop "Sure." "$job"
-  event SessionEnd '{reason: "prompt_input_exit"}'; killed; : >"$FAKE/agents"; exits 1 "$wait_agent" feat-x; has "no live agent named feat-x"; lacks died
+  event SessionEnd '{reason: "prompt_input_exit"}'; killed; : >"$FAKE/agents"; exits 1 "$wait_agent" feat-x; has "feat-x gone. Written down last, at "; has "it said: Sure."; lacks died
   # In the middle of a turn it had more to do, whoever closed it.
   now_is idle; CLAUDE_PID=$$ asks; event SessionEnd '{reason: "prompt_input_exit"}'; killed; exits 1 "$wait_agent" feat-x; has "feat-x died"
 }
@@ -194,6 +194,54 @@ one_that_herdr_drops_in_between_is_said() {
   now_is idle; CLAUDE_PID=$$ asks; stop "CI runs" "$job"; ( exit ) & gone=$!; wait "$gone"
   printf 'jq -c ".pid = %s" %q >%q; mv %q %q\n' "$gone" "$TURN_FILE" "$T/n" "$T/n" "$TURN_FILE" >"$FAKE/meanwhile"
   WAIT_START_MS=1 PATH="$T/bin:$PATH" exits 1 "$wait_agent" feat-x; has "feat-x died"
+}
+
+# Told each time, unless something runs in its pane again.
+one_that_is_dead_stays_dead_for_the_next_wait() {
+  lead; asks; killed; local how
+  for how in "" "" --now ""; do
+    # shellcheck disable=SC2086
+    exits 1 "$wait_agent" feat-x $how; has "feat-x died"
+  done
+  jq -nc --arg cwd "$path" '{pane_id: "w1", cwd: $cwd, runs: "claude"}' >"$FAKE/panes"; passes "$wait_agent" feat-x; has "feat-x settled"
+}
+
+# herdr can lose its name, or not answer, while it works on.
+one_that_lives_is_neither_dead_nor_gone() {
+  lead; local at
+  for at in turn job; do
+    now_is idle; asks; [[ $at == turn ]] || stop "CI runs" "$job"
+    printf 'jq -c ".name = \\"feat-z\\"" %q >%q; mv %q %q\n' "$FAKE/agents" "$T/n" "$T/n" "$FAKE/agents" >"$FAKE/meanwhile"
+    WAIT_START_MS=1 exits 1 "$wait_agent" feat-x; has "but its process goes on, as feat-z"; has "herdr agent rename feat-z feat-x"; lacks died
+    exits 1 "$wait_agent" feat-x --now; has "its process goes on"; lacks died
+  done
+}
+a_herdr_that_doesnt_answer_for_a_moment_ends_no_wait() {
+  lead; mkdir "$T/bin"; local at
+  printf '#!/usr/bin/env bash\n[[ ! -e %q ]] || exit 1\nexec %q "$@"\n' "$T/down" "$root/tests/fakes/herdr" >"$T/bin/herdr"
+  cat >"$T/bin/sleep" <<END
+#!/usr/bin/env bash
+[[ -e "$T/down" ]] || exit 0
+rm "$T/down"; "$handover" answered </dev/null >/dev/null
+printf '%s' '{"hook_event_name": "Stop", "last_assistant_message": "It is green.", "background_tasks": []}' | "$hook"
+END
+  chmod +x "$T/bin/herdr" "$T/bin/sleep"
+  for at in turn job; do
+    asks; [[ $at == turn ]] || { stop "CI runs" "$job"; itself; }
+    printf 'touch %q\n' "$T/down" >"$FAKE/meanwhile"
+    WAIT_START_MS=1 PATH="$T/bin:$PATH" passes "$wait_agent" feat-x; has "feat-x answered"; has "It is green."
+  done
+  asks; touch "$T/down"; PATH="$T/bin:$PATH" passes "$wait_agent" feat-x --now; has "feat-x answered"
+}
+
+# What the user wrote last outlives the lead, its pane, and its hook.
+the_users_word_outlives_the_lead() {
+  done_topic; ready; stop; prompt "don't merge yet, I want it blue"; stop "OK."; killed; : >"$FAKE/agents"
+  local how; for how in "" --now; do
+    # shellcheck disable=SC2086
+    exits 1 "$wait_agent" feat-x $how; has "feat-x gone"; has "the user wrote to it at"; has "as ready, which doesn't count any more"
+  done
+  now_is idle; CLAUDE_PID=$$ asks; event SessionStart '{source: "clear"}'; killed; passes "$wait_agent" feat-x --now; has "no hook now"; has "the user wrote to it at"
 }
 
 # With nothing left to do, it can be started again without the hook while someone waits for its next turn.
@@ -289,6 +337,10 @@ check one_that_was_started_again_waits_for_a_prompt
 check one_that_is_killed_as_its_job_runs_is_dead
 check one_that_the_user_closed_isnt_dead
 check one_that_herdr_drops_in_between_is_said
+check one_that_is_dead_stays_dead_for_the_next_wait
+check one_that_lives_is_neither_dead_nor_gone
+check a_herdr_that_doesnt_answer_for_a_moment_ends_no_wait
+check the_users_word_outlives_the_lead
 check one_that_loses_its_hook_is_waited_for_by_its_screen
 check a_commits_words_are_its_own_too
 check one_that_goes_on_without_the_hook_can_hand_over

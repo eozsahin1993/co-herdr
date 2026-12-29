@@ -64,6 +64,22 @@ a_review_of_the_one_on_top_isnt_its_own() {
   git -C "$path" checkout -q --detach; git branch -q -D feat/x; refused "no review of feat/x is known, only one of"
 }
 
+# It goes by what the lead's hook wrote down, whoever still runs a wait, and whether the lead is there or not.
+no_while_the_user_talks_with_its_lead() {
+  ready; local turns="$repo/.git/worktrees/feat-x/turns" now; now=$(date +%s); mkdir -p "$turns"
+  wrote() { jq -nc --argjson user "$1" --argjson ordered "$2" '{version: 1, role: "lead", agent: "feat-x", pid: 0, user_wrote: $user, ordered: $ordered, handover: {state: "ready", at: 5}}' >"$turns/feat-x.json"; }
+  wrote $((now - 50)) $((now - 90)); refused "the user wrote to it at "; has "after it handed over. Ask the lead what came of it"
+  git -C "$path" checkout -q --detach; refused "the user wrote to it at "; git -C "$path" checkout -q feat/x
+  wrote $((now - 50)) $((now - 40)); passes "$may_merge" feat/x "$head"; lacks "the user wrote"
+  # They've said since that it can be merged. And then something else, to its lead.
+  wrote $((now - 50)) $((now - 90)); "$topic" feat/x merge "blue it is, merge it" >/dev/null; passes "$may_merge" feat/x "$head"
+  wrote $((now + 50)) $((now - 90)); refused "the user wrote to it at "
+}
+
+a_lead_without_that_hook_is_an_if() {
+  ready; agent w1 feat-x idle; passes "$may_merge" feat/x "$head"; has "if   the user hasn't written to its lead since you did"; has "wait-agent.sh feat-x --now"
+}
+
 # bin/guard.sh lets only a commit through that has this mark.
 a_yes_leaves_a_mark_and_a_no_takes_it_off() {
   ready; local mark="$HOME/.config/heel/state/may-merge/$head"
@@ -179,6 +195,8 @@ check no_without_a_passed_final_check_of_that_commit
 check no_without_a_review_unless_the_user_wants_none
 check one_that_was_set_back_is_reviewed_again
 check a_review_of_the_one_on_top_isnt_its_own
+check no_while_the_user_talks_with_its_lead
+check a_lead_without_that_hook_is_an_if
 check a_yes_leaves_a_mark_and_a_no_takes_it_off
 check one_from_a_fork_is_the_users_to_merge
 check it_begins_with_the_settings_in_force

@@ -45,7 +45,9 @@ turn_tree() {
 turn_read() {
   local file=$1 filter=$2; shift 2
   [[ -r $file ]] || return 0
-  jq -r "$@" "select(.version == 1) | $filter" "$file" 2>/dev/null || true
+  # holds: whether its next turn comes by itself, as a job of its own runs, or a wake-up is due. What it has scheduled
+  # again and again doesn't: that never ends.
+  jq -r "$@" "def holds: .turn.waits // [] | any(.[]; .type != \"cron\" or .once); select(.version == 1) | $filter" "$file" 2>/dev/null || true
 }
 
 # turn_now <file> <jq filter> [<jq options>...]: the same, for what depends on where the branch is now. $head is its
@@ -72,7 +74,7 @@ turn_open() { [[ $(turn_read "$1" '.turn != null and .turn.ended == null') == tr
 # a turn, or as it waited for a job of its own, which ends with it. Not if the user closed it then.
 turn_unfinished() {
   [[ $(turn_read "$1" '.turn != null and (.turn.ended == null or .turn.how == "died"
-    or (.turn.how == "done" and .turn.left == null and (.turn.waits // [] | length) > 0 and (.handover == null or .handover.turn != .turn.n)))') == true ]]
+    or (.turn.how == "done" and .turn.left == null and holds and (.handover == null or .handover.turn != .turn.n)))') == true ]]
 }
 
 # turn_find <agent>: its file in this repo, for one that herdr doesn't know any more. Nothing if there is none.
@@ -81,6 +83,23 @@ turn_find() {
   common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
   for file in "$common/turns/$1.json" "$common"/worktrees/*/turns/"$1.json"; do
     if [[ -r $file ]]; then echo "$file"; return; fi
+  done
+}
+
+# turn_talks: the leads of this repo that the user wrote to since the coordinator did, whether they are still there or
+# not, and unless the user has said since that it can be merged (topic.sh). Each: branch, name and that line, with tabs.
+turn_talks() {
+  local common file name tree branch line said
+  common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  for file in "$common"/turns/*.json "$common"/worktrees/*/turns/*.json; do
+    [[ -r $file ]] && line=$(turn_now "$file" wrote) && [[ -n $line ]] || continue
+    name=${file##*/}; name=${name%.json}; branch=""
+    if tree=$(turn_tree "$file"); then branch=$(git -C "$tree" branch --show-current 2>/dev/null) || branch=""; fi
+    # None is checked out, as during a rebase: a lead is named after its own.
+    [[ -n $branch ]] || branch=$(git for-each-ref --format='%(refname:short)' refs/heads | awk -v name="$name" '{ on = $0; gsub("/", "-", on); if (on == name) { print; exit } }')
+    said=$(git config --get "branch.$branch.coordMergeWhen" 2>/dev/null) || said=0
+    [[ $(turn_read "$file" ".user_wrote > (\$said | tonumber)" --arg said "$said") == true ]] || continue
+    printf '%s\t%s\t%s\n' "${branch:-$name}" "$name" "$line"
   done
 }
 

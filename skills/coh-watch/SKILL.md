@@ -32,10 +32,11 @@ It prints one word after the agent's name, and below it what the agent said. The
   words, and a line that says what was handed over before.
 - `settled` or `done`: its turn is over without that, and no background job of its own
   still runs. One that says "I'll be notified when the run ends" isn't
-  finished, and this waits past that. A worker's last message is its report, and is printed whole.
+  finished, and this waits past that. What it has scheduled again and again holds nobody up. A worker's last message is its report, and is printed whole.
 - `failed`: an error ended its turn, such as a usage limit. `stopped`: someone pressed Esc in its pane.
 - `cut off`: it was started again in the middle of its work, and waits for a prompt: a job that it waited for is gone too.
-- `died`: its process is gone in the middle of its work. `gone`: it isn't there any more.
+- `died`: its process is gone in the middle of its work. `gone`: it isn't there any more, or not
+  by that name, with what is written down of it.
 
 When a lead's turn is over, it also prints the settings in force, for its coordinator. Go by that line
 for the settings, not by what you remember of them.
@@ -76,8 +77,10 @@ and stops if the lead shows anything but that question.
 It looks at the project's `Merge:` setting, what the user said about this topic, a hold, the open pull
 request, that its head is the commit you checked, and CI on that commit. Each
 `no` rules the merge out. Each `if` is for you to judge, and so are the user's rules, which it prints first. `yes` comes with the
-option for `gh pr merge` that takes that commit and no later one. It can't see
-whether the user wrote to the lead since you last did: `wait-agent.sh <lead> --now` says so.
+option for `gh pr merge` that takes that commit and no later one. It says `no` too if the user
+wrote to the lead since you last did, whether that lead is still there or not. Then ask the lead what came of it,
+or the user: a word of theirs that it can be merged, kept with `topic.sh`, ends that. For a lead without the
+hook that writes this down it's an `if`: look with `wait-agent.sh <lead> --now`.
 
 ## What the user said about a topic
 
@@ -139,7 +142,8 @@ request, and starts with what to do:
   unless one still runs.
 
 A topic on hold, for the user to review, or that they said can be merged, says so at the end of its line,
-in their words. The first two are listed even when the lead is gone.
+in their words, and so does one whose lead the user wrote to since you last did. All but the third are listed even when the
+lead is gone.
 
 ## Tuning
 

@@ -57,6 +57,15 @@ nor_one_that_waits_is_on_hold_or_goes_on_already() {
   asks; event Stop '{stop_hook_active: true, last_assistant_message: "x", background_tasks: []}'; let_go
 }
 
+# That never ends, so nobody waits for it. A wake-up that comes once does.
+a_schedule_doesnt_keep_it_from_being_sent_back() {
+  lead; local again='session_crons: [{id: "a", prompt: "look at the build", recurring: true}]' once='session_crons: [{id: "b", prompt: "/loop", recurring: false}]'
+  asks; event Stop "{$once}"; let_go
+  asks; event Stop "{$again}"; sent_back; event Stop "{$again}"; let_go
+  WAIT_LOOK_MS=1 passes "$wait_agent" feat-x; has "feat-x settled, without a handover, though it was asked for one"
+  itself; event Stop "{$again, background_tasks: $job}"; equals "$(kept '.turn.waits | length')" 2
+}
+
 # As Claude Code gives the hook only the text.
 what_claude_code_types_itself_isnt_the_users() {
   lead; asks; local text
@@ -79,7 +88,7 @@ one_that_is_started_again_was_cut_off() {
 # Claude Code goes on with that after a new start, but a background job is gone.
 what_it_has_scheduled_goes_on_after_a_new_start() {
   lead; local build='{id: "a", prompt: "look at the build", recurring: true}'
-  asks; event Stop "{session_crons: [$build]}"; killed; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits[].what]')" '["done","look at the build"]'
+  asks; event Stop "{session_crons: [$build]}"; sent_back; event Stop "{session_crons: [$build]}"; let_go; killed; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits[].what]')" '["done","look at the build"]'
   prompt "look at the build"; equals "$(kept '[.turn.by, .user_wrote, .owed]')" '["itself",null,true]'
   event Stop "{session_crons: [$build], background_tasks: $job}"; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits[].what]')" '["cut","look at the build"]'
   # Once only, as a wake-up of /loop: that can be lost. If it comes after all, it isn't the user's.
@@ -93,8 +102,12 @@ what_it_has_scheduled_goes_on_after_a_new_start() {
 # A lead of this repo runs these tests, and has a file of its own.
 the_tests_leave_the_callers_own_file_alone() {
   lead; asks; cp "$TURN_FILE" "$T/kept"
+  # Nor may anything of its herdr or git get in, which could be about another repo. One after the other: with
+  # the first still there, the tests would go on with the second.
   # shellcheck disable=SC2016
-  equals "$(bash -c 'source "$1/tests/lib.sh"; echo "${TURN_FILE:-none} ${CLAUDE_PID:-none}"' test-x.sh "$root")" "none none"
+  local left='source "$1/tests/lib.sh"; compgen -e | grep -E "^(TURN_|CLAUDE_PID$|HERDR_|GIT_)"'
+  equals "$(HERDR_COORD_WORKER=1 HERDR_PANE_ID=w9 bash -c "$left" test-x.sh "$root")" ""
+  equals "$(GIT_DIR=/nowhere/.git GIT_WORK_TREE=/nowhere bash -c "$left" test-x.sh "$root")" ""
   # Nor does anything else that runs in a test write outside its folder.
   mkdir "$T/only"; COH_ONLY_IN="$T/only" stop; cmp "$T/kept" "$TURN_FILE" || fail "it was written to"
 }
@@ -171,6 +184,7 @@ check one_that_goes_on_after_it_handed_over_is_asked_once_more
 check a_long_brief_counts_as_the_coordinators
 check the_users_own_chat_is_never_sent_back
 check nor_one_that_waits_is_on_hold_or_goes_on_already
+check a_schedule_doesnt_keep_it_from_being_sent_back
 check what_claude_code_types_itself_isnt_the_users
 check one_that_is_started_again_was_cut_off
 check what_it_has_scheduled_goes_on_after_a_new_start

@@ -12,7 +12,7 @@
 #
 # A lead that ends its turn without handing over is sent back, once for each time the coordinator wrote, and once more only
 # if it did hand over then and has gone on since. Never if the user wrote to it since the coordinator did, if a job of its
-# own still runs, or if the topic is on hold.
+# own still runs or a wake-up is due, or if the topic is on hold.
 # In doubt it does nothing, and it never fails: the agent goes on without it.
 set -uo pipefail
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 0
@@ -86,7 +86,7 @@ case $event in
     if [[ $role == lead && $(jq -r '.stop_hook_active // false' <<<"$input") == false ]] \
       && [[ $(turn_now "$TURN_FILE" '.owed == true and .pid != null and (gave | not)
           and ((.asked // false) == false or (.asked != .turn.n and .handover != null and .handover.turn >= .asked))') == true ]] \
-      && [[ $(jq '[.background_tasks[]? | select(.status == "running")] + (.session_crons // []) | length' <<<"$input") == 0 ]] \
+      && [[ $(jq '[.background_tasks[]? | select(.status == "running")] + [.session_crons[]? | select(.recurring == false)] | length' <<<"$input") == 0 ]] \
       && ! held && change '.asked = (.turn.n // 1)'; then
       # Only once that is written down, so that it can't go round in circles. As a note, which also has the turn go
       # on: a refusal would look like an error in the pane.

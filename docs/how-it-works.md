@@ -128,12 +128,13 @@ small file per agent, `turns/<agent>.json` in the git folder of its worktree, wi
 committed, only you can read it, and it goes away with the worktree. Agents started before the hook was there are read by their
 screens, as before.
 
-`wait-agent.sh --now` also says when you wrote to a lead, until the coordinator writes to it again, so that nothing is merged
-while you talk with it. The hook only gets the text of a message, not who sent it. What the coordinator, a lead or Claude Code
+`wait-agent.sh --now` also says when you wrote to a lead, until the coordinator writes to it again, and `may-merge.sh` says no
+until then, or until you've said that it can be merged. That holds even if the lead is gone. So nothing is merged while you
+talk with it. The hook only gets the text of a message, not who sent it. What the coordinator, a lead or Claude Code
 itself sends is told by how it begins, and what the agent has scheduled by its text. Anything else counts as yours. So a
 scheduled prompt that Claude Code doesn't list as one, or sends in other words, does too, and a merge then waits for no reason.
 
-`wait-agent.sh` also waits out an agent's own background jobs, so "I'll let you know when the run ends" doesn't count as
+`wait-agent.sh` also waits out an agent's own background jobs, and a wake-up that is due once, so "I'll let you know when the run ends" doesn't count as
 finished. `watch-ci.sh` waits for every workflow of the commit, and says `success` only if none went wrong. It goes through `gh run list`, which works even with tokens that can't read `gh pr checks`.
 
 Instructions get forgotten in a long chat, so scripts hold what decides over a merge. `wait-agent.sh` and `may-merge.sh`
