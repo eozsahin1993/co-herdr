@@ -50,7 +50,8 @@ impl App {
                      agent_check_model() { :; }\n";
         fs::write(format!("{agents}/other.sh"), other).unwrap();
         let agents = Arc::new(Agents::new(&agents, &data, false));
-        App { folder, place: Place { data, agents }, out: String::new() }
+        let queue = folder.join("queue.sh").to_string_lossy().into_owned();
+        App { folder, place: Place { data, agents, queue }, out: String::new() }
     }
 
     fn call_in(&mut self, project: &str, args: &[&str]) -> Option<Wrong> {
@@ -1452,6 +1453,40 @@ fn a_flip_says_only_what_there_is_to_know() {
     app.has("Compact at can be 100k tokens or more, not: 50k");
     app.is_no_call(&["pick", "Setup", "npm ci"]);
     app.is_no_call(&["pick", "Review"]);
+}
+
+/// No lead's turn ends then, so whoever sets it is told. The queue itself is tested in tests/test-queue.sh.
+#[test]
+fn a_new_limit_says_which_topics_can_start() {
+    let mut app = App::new();
+    let here = Project::here(false).unwrap().name;
+    // It's asked once all is written, and with nobody kept waiting.
+    let ready = |app: &App, topics: &str| {
+        let lock = format!("[[ ! -L '{}/state/settings.lock' ]] || echo 'start locked now'", app.place.data);
+        app.write(&app.place.queue, &format!("[[ $* == --next ]] || exit 1\n{lock}\nprintf '{topics}'\n"));
+    };
+    let two = "start fix/x   has a place\\nstart fix/y   has a place\\n";
+    ready(&app, two);
+    let told = "start fix/x   has a place\nstart fix/y   has a place";
+    assert_eq!(app.passes_in(&here, &["set", "Busy at once", "3"]), format!("set for {here}: - Workers: 3\n{told}"));
+    assert_eq!(
+        app.passes_in(&here, &["--shared", "set", "Workers", "4"]).split_once('\n').unwrap().1.split_once('\n').unwrap().1,
+        told
+    );
+    assert!(app.passes_in(&here, &["add", "Workers: 5"]).ends_with(told));
+    assert!(app.passes_in(&here, &["remove", "Workers"]).ends_with(told));
+    // The user, in the table, passes it on.
+    assert_eq!(app.passes_in(&here, &["pick", "Workers", "6"]), "fix/x and 1 more can start now: tell the coordinator");
+    ready(&app, "start fix/x   has a place\\n");
+    assert_eq!(app.passes_in(&here, &["pick", "Workers", "no limit"]), "fix/x can start now: tell the coordinator");
+    // Not about another project or setting, nor if nothing is queued or it can't be found out.
+    assert_eq!(app.passes("set | Workers | 3"), "set for app: - Workers: 3");
+    assert_eq!(app.passes("pick | Workers | 4"), "");
+    assert_eq!(app.passes_in(&here, &["pick", "Review", "none"]), "");
+    ready(&app, "");
+    assert_eq!(app.passes_in(&here, &["pick", "Workers", "7"]), "");
+    app.write(&app.place.queue, "echo start fix/x; exit 1\n");
+    assert_eq!(app.passes_in(&here, &["set", "Workers", "8"]), format!("set for {here}: - Workers: 8"));
 }
 
 /// More that its line says, such as an exception, isn't lost to a flip.

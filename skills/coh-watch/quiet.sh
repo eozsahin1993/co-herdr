@@ -5,6 +5,7 @@
 # the user reviews it, in their words (topic.sh). Such a topic is listed even when its lead is gone.
 #   read  its turn is over, or it's blocked, or herdr can't tell: read it
 #   wait  it's working, or a background job of its own is: wait for it again
+# Below them, what waits for another topic or for a place, and what of that can go on: see waiting.sh.
 # Coordinators and the general session are left out, and so are a lead's workers:
 # they are its own to watch. Without a live lead, all in its worktree are listed.
 #
@@ -38,6 +39,8 @@ marks() {
   fi
   words=$(git config --get "branch.$1.coordMergeWords" || true)
   [[ -z $words ]] || printf ' the user says it can be merged: "%s"' "$words"
+  words=$(git config --get "branch.$1.coordWaits" || true)
+  [[ -z $words ]] || printf ' waits for %s: see below' "$words"
 }
 listed=$'\n'
 
@@ -69,3 +72,5 @@ done <<<"$workspaces"
   mark=$(marks "$branch")
   if [[ -n $mark ]] && git show-ref --verify --quiet "refs/heads/$branch"; then printf '%-5s %-32s %-8s%s\n' read "$branch" gone "$mark"; fi
 done
+
+"$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/waiting.sh" --all
