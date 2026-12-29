@@ -34,10 +34,11 @@ is_this() {
 }
 status_of() { herdr pane list | jq -r --arg pane "$1" '.result.panes[] | select(.pane_id == $pane) | .agent_status // "unknown"'; }
 
-# end_agent <pane> <pid>: asks it to end, as closing the terminal does, and waits for the shell.
+# end_agent <pane> <pid>: asks it to end, as closing the terminal does, and waits for the shell. It may have ended by itself
+# meanwhile, as herdr's own claude --resume does a moment after it found no conversation.
 end_agent() {
   local now
-  kill -TERM "$2" 2>/dev/null || return 1
+  kill -TERM "$2" 2>/dev/null || ! kill -0 "$2" 2>/dev/null || return 1
   for _ in {1..40}; do
     if ! kill -0 "$2" 2>/dev/null && now=$(info "$1") && at_prompt "$now"; then return 0; fi
     a_moment

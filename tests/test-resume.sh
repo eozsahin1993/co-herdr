@@ -53,6 +53,11 @@ resume() { passes "$root/bin/heel" resume "$@"; }
 leaves() { exits 1 "$root/bin/heel" resume "$@"; }
 start_of() { grep "^herdr agent start $1 " "$FAKE/calls"; }
 
+one_that_ends_by_itself_meanwhile_is_continued_too() {
+  plain
+  printf '#!/bin/bash\n! grep -q "^herdr pane split" "$FAKE/calls" || kill -9 %s 2>/dev/null\nexec /bin/sleep "$@"\n' "$pid" >"$T/bin/sleep"; chmod +x "$T/bin/sleep"
+  resume; ended; has "web-coord: back, with its conversation"; lacks "didn't end"
+}
 a_plain_one_is_ended_and_continued() {
   plain
   resume
@@ -873,6 +878,7 @@ no_dashboard_pane_is_taken_for_claudes() {
 
 if [[ $# -gt 0 ]]; then for name in "$@"; do check "$name"; done; finish; fi
 check a_plain_one_is_ended_and_continued
+check one_that_ends_by_itself_meanwhile_is_continued_too
 check a_size_in_the_callers_environment_is_not_passed_on
 check a_wrong_size_in_the_settings_file_sets_none
 check with_settings_that_cant_be_read_its_left_alone
