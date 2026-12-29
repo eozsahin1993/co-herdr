@@ -87,15 +87,16 @@ and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it 
 In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings/`. In each are the same three, as a file or a
 folder of files, and `mod.rs`, which only joins them:
 
-- **`data`** asks and saves: herdr, git, GitHub, files, processes.
-- **`logic`** decides what is so, and says it as a type, without a color, a sign or a width.
+- **`data`** asks and saves: herdr, git, GitHub, files, processes. It gives what was answered, as a type.
+- **`logic`** decides what is so, and says it as a type, without a color, a sign or a width. What a window shows is its `Facts`.
 - **`view`** draws that. It asks nothing, and it only knows what time it is if it's told.
 
 For example, `report/data/project.rs` gets GitHub's `CHANGES_REQUESTED` for a pull request, `report/logic/topics.rs` makes
 `Review::ChangesRequested` of it, and `report/view/` makes that a red ✗ in the pane and "changes requested" in the chat. What a
 key does is logic too, and so is the selected row; what moves by itself is the view's. A change of how something looks then
 touches only a view. `tests/test-windows.sh` finds what is mixed, also in a new window: that gets such a folder, with a type that
-is a `Screen`, and `main.rs` starts it by its name.
+is a `Screen`, and `main.rs` starts it by its name. So that it sees where each name is from, those parts have no `use super::*`,
+and no other name for a module, as in `use crate as c`.
 
 What more than one window uses is beside those folders, and what they draw with is in `ui/`. That knows only the terminal, and
 the same test finds what asks, writes or starts anything else there: `colors.rs` reads what the colors go by, `go.rs` does what a

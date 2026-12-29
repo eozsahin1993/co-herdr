@@ -231,13 +231,15 @@ by_hand() {
 
 # commit <dir> [<message>]: a new commit there. Two on the same parent within a second are one without another message.
 commit() { git -C "$1" commit -q --allow-empty -m "${2:-work}"; }
-# without_tests <file>: its lines without the module of its tests, if it's Rust: `#[cfg(test)]`, then `mod <name> {` to its end.
-# What else is only for the tests stays, as a line of the program can come behind it.
+# without_tests <file>...: its lines without the module of its tests, if it's Rust: `#[cfg(test)]`, then `mod <name> {` to its end.
+# What else is only for the tests stays, as a line of the program can come behind it. Of several files, each begins with a line
+# "==> <file> <==", as head has it.
 without_tests() {
   awk '
+    FNR == 1 { printf "%s", held; held = ""; inside = 0; if (ARGC > 2) print "==> " FILENAME " <==" }
     inside { if ($0 == "}") inside = 0; next }
     /^#\[/ { held = held $0 "\n"; next }
     held ~ /(^|\n)#\[cfg\(test\)\]\n/ && /^mod [a-z_]+ \{$/ { held = ""; inside = 1; next }
     { printf "%s%s\n", held, $0; held = "" }
-    END { printf "%s", held }' "$1"
+    END { printf "%s", held }' "$@"
 }
