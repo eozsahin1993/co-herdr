@@ -297,6 +297,19 @@ the_queue_is_this_repositorys_alone() {
   exits 1 "$start" fix/x; has "another project's"; not_called "agent start"; equals "$(queued)" fix/x
 }
 
+# Where the queue has no name yet, or a broken one: nothing is written anywhere else.
+the_queue_gets_a_name_of_its_own() {
+  full; git config coord.queue ''; passes "$start" fix/x --brief "$(brief x)"; equals "$(queued)" fix/x
+  [[ $(git config coord.queue) =~ ^[0-9]+$ ]] || fail "its name: $(git config coord.queue)"
+  equals "$(git status --porcelain)" ""
+  # A config that can't be written, as on a full disk: then it isn't queued, and says so.
+  git config --unset coord.queue; mkdir "$T/bin"
+  # shellcheck disable=SC2016  # for the script it writes
+  printf '#!/bin/bash\n[[ "$*" != *"--replace-all coord.queue"* ]] || exit 1\nexec %q "$@"\n' "$(command -v git)" >"$T/bin/git"; chmod +x "$T/bin/git"
+  PATH="$T/bin:$PATH" exits 1 "$start" fix/y --brief "$(brief y)"; has "can't keep fix/y in the queue. Nothing was started"
+  equals "$(git status --porcelain)" ""; not_called "agent start"
+}
+
 # The folder can be renamed: the queue goes with the repository.
 the_queue_stays_when_the_folder_is_renamed() {
   full; passes "$start" fix/x --brief "$(brief x)"; is feat-a idle
@@ -388,6 +401,7 @@ check a_lead_that_works_on_something_else_still_gets_its_brief
 check a_brief_that_was_sent_is_not_sent_again
 check a_lead_that_does_not_come_up_did_not_get_its_brief
 check the_queue_is_this_repositorys_alone
+check the_queue_gets_a_name_of_its_own
 check the_queue_stays_when_the_folder_is_renamed
 check a_lead_of_another_project_with_that_name_is_not_its
 check without_a_limit_nothing_is_kept

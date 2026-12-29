@@ -32,21 +32,24 @@ busy_limit() {
   [[ ! $max =~ ^[0-9]+$ || $max -eq 0 ]] || echo "$max"
 }
 
-# find_queue [make]: this repository's file in $queue_file, or nothing if it never had one. With make it gets one.
+# queue_id: what the repository calls its queue, or nothing.
+queue_id() { git config --local --get coord.queue 2>/dev/null | grep -xE '[0-9a-z]+' || true; }
+# find_queue [make]: this repository's file in $queue_file, or nothing if it never had one. With make it gets one, or it fails.
 find_queue() {
   local id
-  id=$(git config --local --get coord.queue || true)
+  id=$(queue_id)
   if [[ -z $id && ${1:-} == make ]]; then
     locked "queue.$(repo_number)" name_queue || return 1
-    id=$(git config --local --get coord.queue) || return 1
+    id=$(queue_id)
+    [[ -n $id ]] || return 1
   fi
-  queue_file=${id:+"$data/state/queue.${id//[^0-9a-z]/}.json"}
+  queue_file=${id:+"$data/state/queue.$id.json"}
 }
 # name_queue: under a lock, so that several at once don't each make one. git refuses while anyone else writes its config.
 name_queue() {
   local tries=0
-  until git config --local --get coord.queue >/dev/null \
-    || git config --local coord.queue "$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')" 2>/dev/null; do
+  while [[ -z $(queue_id) ]]; do
+    if git config --local --replace-all coord.queue "$(date +%s)$$$RANDOM" 2>/dev/null; then return; fi
     (( ++tries < 50 )) || die "can't write to the repository's git config"
     sleep 0.1
   done
