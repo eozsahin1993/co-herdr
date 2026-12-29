@@ -6,12 +6,12 @@
 source "$(dirname "$0")/lib.sh"
 
 # paths_in <file below src>: all that it names, one a line and in full: `use super::{data, logic}` in usage/view.rs is
-# crate::usage::data and crate::usage::logic. Without comments, and without the tests at the end.
+# crate::usage::data and crate::usage::logic. Without comments, and without its tests.
 paths_in() {
   # shellcheck disable=SC2016  # it's Perl's
-  perl -0777 -ne '
-    BEGIN { @here = split m{/}, $ARGV[0] =~ s{(/mod)?\.rs$}{}r }
-    s/^#\[cfg\(test\)\].*//ms; s{(^|\s)//.*$}{$1}mg;
+  without_tests "$1" | file=$1 perl -0777 -ne '
+    BEGIN { @here = split m{/}, $ENV{file} =~ s{(/mod)?\.rs$}{}r }
+    s{(^|\s)//.*$}{$1}mg;
     1 while s{([\w:]+)::\{([^{}]*)\}}{my $of = $1; join ",", map { s/^\s+|\s+$//gr =~ s/^/${of}::/r } split /,/, $2}e;
     for (/\b[a-z_]\w*(?:::\w+)+/g) {
       my @path = split /::/;
@@ -21,7 +21,7 @@ paths_in() {
         @path = ("crate", @from, @path);
       }
       print join("::", @path), "\n";
-    }' "$1"
+    }'
 }
 
 # mixed_in <file below src>...: what each names that its part may not know.
@@ -70,7 +70,7 @@ what_is_mixed_is_found() {
   local part line
   mkdir -p "$T/src/shop/view"; cd "$T/src" || fail "no folder"
   while IFS='|' read -r part line; do
-    printf '%s\n' "// use nothing::here" "$line" >"shop/$part"
+    printf '%s\n' "// use nothing::here" "#[cfg(test)]" "pub use pane::dots;" "#[cfg(test)]" "mod tests {" "}" "$line" >"shop/$part"
     [[ -n $(mixed_in "shop/$part") ]] || fail "missed in $part: $line"
   done <<'LINES'
 view.rs|use super::data::Limits;
@@ -92,7 +92,7 @@ data.rs|use crate::ui::theme::Palette;
 data.rs|use super::view;
 LINES
   while IFS='|' read -r part line; do
-    printf '%s\n' "// use super::data, std::fs::read or crate::ui::draw" "$line" "#[cfg(test)]" "use super::data; use super::view; use crate::ui::draw;" >"shop/$part"
+    printf '%s\n' "// use super::data, std::fs::read or crate::ui::draw" "$line" "#[cfg(test)]" "mod tests {" "use super::super::data; use super::super::view; use crate::ui::draw;" "}" >"shop/$part"
     equals "$(mixed_in "shop/$part")" ""
   done <<'LINES'
 view.rs|use super::logic::{Facts, Window};
