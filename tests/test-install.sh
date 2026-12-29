@@ -272,6 +272,22 @@ the_settings_outlive_a_change_of_the_panes() {
   publish "$clone"
   equals "$("$settings" --project app get Merge 2>/dev/null)" me; fetched "$clone"
 }
+# As deep as it is: else a clone would keep the program from before, without a word.
+a_change_in_any_folder_needs_a_new_program() {
+  local clone="$T/heel" src="$T/heel/dashboard/src" was now
+  copy "$clone"; was=$(keys_of "$clone"); equals "$(wc -w <<<"$was" | tr -d ' ')" 2
+  mkdir -p "$src"/report/a/b/tests "$src"/settings/a/b/tests
+  # Those of the tests change neither.
+  echo "// new" | tee "$src/report/a/b/tests/c.rs" >"$src/settings/a/b/tests/c.rs"; equals "$(keys_of "$clone")" "$was"
+  local folder; for folder in a a/b; do
+    echo "// new" >"$src/report/$folder/c.rs"; now=$(keys_of "$clone")
+    [[ ${now% *} != "${was% *}" && ${now#* } == "${was#* }" ]] || fail "report/$folder: from $was to $now"; was=$now
+    echo "// new" >"$src/settings/$folder/c.rs"; now=$(keys_of "$clone")
+    [[ ${now% *} != "${was% *}" && ${now#* } != "${was#* }" ]] || fail "settings/$folder: from $was to $now"; was=$now
+  done
+}
+# keys_of <clone>: the checksum of its program, and the one for the settings.
+keys_of() { bash -c 'source "$1/dashboard/binary.sh"; source "$1/dashboard/settings-program.sh"; echo "$program_key $settings_key"' _ "$1"; }
 in_words() { local text; for text in "$@"; do has "$text"; done; }
 
 # In double quotes, a description is YAML when it's a JSON string: no YAML parser needed.
@@ -477,6 +493,7 @@ check a_download_that_breaks_is_tried_again
 check what_went_wrong_with_a_download_is_said
 check a_file_with_a_wrong_checksum_is_never_kept_or_run
 check the_settings_outlive_a_change_of_the_panes
+check a_change_in_any_folder_needs_a_new_program
 check only_heel_is_in_the_menu
 check gh_stack_is_found_in_a_long_list
 finish
