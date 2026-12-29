@@ -14,7 +14,7 @@ read -r check_part check_parts check_first <<<"${COH_PART:-0 1 0}"
 # With COH_ROUND, only the checks that tests/touched.py has in that one, and none begins after COH_UNTIL.
 check_round=${COH_ROUND:-} check_until=${COH_UNTIL:-} check_rounds=""
 [[ -z $check_round ]] || check_rounds=$'\n'$(grep "^$suite:" "${COH_SLOTS%/*}/rounds")$'\n'
-export -n COH_SLOTS COH_PART COH_ROUND COH_UNTIL  # for this file alone, and not for what it runs
+export -n COH_SLOTS COH_PART COH_ROUND COH_UNTIL COH_SINCE  # for this file alone, and not for what it runs
 
 # Nothing of the caller's herdr, gh or git may reach the tests. Nor the file with its own turns, if a lead runs them.
 while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(TURN_|CLAUDE_PID$|COH_REVIEW_HOOK$|HERDR_|GIT_|GH_|GITHUB_|XDG_(CONFIG|STATE)_HOME$|CLAUDE_CODE_(IDLE|AUTO)_COMPACT)')

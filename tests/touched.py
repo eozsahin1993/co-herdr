@@ -12,8 +12,18 @@ It prints "rust" if the panes' program changed, and then "<test>:<check> <round>
 
 So there is no list to keep. On the failures that CI had seen until this was written, that was better than going by which
 script calls which: tests/before-push.sh says what it's for.
+
+    touched.py --left-out <since>
+
+A slow test file that is about one script says so at its top, with "CI runs it only when that has changed" and the script. After
+"with" it can name other files that it depends on, with a *, such as the part of the panes' program behind settings.sh. This
+prints "<test> <script> <checks>" for each that has nothing to do with what changed since that commit: not the script, nor what it
+sources or calls or what calls it, nor the test file, what that sources, or another script that it runs, with what that one
+sources. They are left out by tests/run.sh, and here above.
 """
+import fnmatch
 import math
+import os.path
 import re
 import subprocess
 import sys
@@ -67,18 +77,68 @@ def whole(name, own, variables, seen):
     return text
 
 
+def name_of(path):
+    return path[len("tests/test-"):-len(".sh")]
+
+
+def sources(path):
+    """The files that one sources, and those that they do."""
+    found, more = set(), [path]
+    while more:
+        for other in re.findall(r"^\s*# shellcheck source=(\S+)", read(more.pop()), re.M):
+            if other not in found:
+                found.add(other)
+                more.append(other)
+    return found
+
+
+def read(path):
+    if not os.path.isfile(path):
+        return ""
+    with open(path, encoding="utf-8", errors="replace") as file:
+        return file.read()
+
+
+def left_out(since):
+    """Each such test file that nothing changed for, and its script."""
+    changed = set(git("diff", "--name-only", since, "HEAD").splitlines())
+    scripts = [path for path in git("ls-files", "*.sh", "bin/coh").split() if not path.startswith("tests/")]
+    found = {}
+    for path in git("ls-files", "tests/test-*.sh").split():
+        about = re.search(r"^# .*CI runs it only when that has changed.*: (\S+)(?: with (\S+))?$", read(path), re.M)
+        if not about:
+            continue
+        script = about[1]
+        # By its name in the text: too many rather than too few. lib.sh is for all tests, so what it names says nothing.
+        text = "\n".join(code(read(one)) for one in {path, script, *sources(path)} - {"tests/lib.sh"})
+        calls = {other for other in scripts if re.search(rf"\b{re.escape(os.path.basename(other))}\b", text)}
+        called = {other for other in scripts if re.search(rf"\b{re.escape(os.path.basename(script))}\b", code(read(other)))}
+        inside = {other for one in {path, script, *calls} for other in sources(one)}
+        inside.update(fnmatch.filter(changed, about[2] or ""))
+        if os.path.isfile(script) and not changed & {path, script, *calls, *called, *inside}:
+            found[path] = script
+    return found
+
+
 checks = {}
 for path in git("ls-files", "tests/test-*.sh").split():
-    with open(path, encoding="utf-8", errors="replace") as file:
-        own, outside = functions(file.read())
+    own, outside = functions(read(path))
     variables = {line.split("=")[0]: line for line in re.findall(r"^\w+=.*", outside, re.M)}
     # `check <name>`, `checks <name>...`, or `for name in <name>...; do check "$name"; done`, also over several lines.
     calls = re.findall(r"^checks? ((?:\\\n|.)*)|^for name in ([^;]*); do check", outside, re.M)
     named = set(re.findall(r"\w+", " ".join(one + " " + other for one, other in calls)))
     for name in own:
         if name in named:
-            checks[f"{path[len('tests/test-'):-len('.sh')]}:{name}"] = whole(name, own, variables, set())
+            checks[f"{name_of(path)}:{name}"] = whole(name, own, variables, set())
 
+
+if sys.argv[1] == "--left-out":
+    for path, script in left_out(sys.argv[2]).items():
+        print(name_of(path), script, sum(name.startswith(name_of(path) + ":") for name in checks))
+    sys.exit()
+
+out = {name_of(path) for path in left_out(sys.argv[2])}
+wanted = {name: text for name, text in checks.items() if name.split(":")[0] not in out}
 changed = set(git("diff", "--name-only", sys.argv[1], "HEAD").splitlines()) & set(git("diff", "--name-only", sys.argv[2], "HEAD").splitlines())
 if any(re.fullmatch(r"dashboard/(src/.*|Cargo\..*|rustfmt\.toml)|agents/.*\.rs", path) for path in changed):
     print("rust")
@@ -90,16 +150,16 @@ change = words("\n".join(lines))
 
 # One that reads files of the repo. Not one that reads a single script, which is about that, or copies the checkout to run it.
 reads = re.compile(r"\b(grep|sed|awk|cat|head|jq|cksum|cmp|diff|for \w+ in)\b[^;|&\n]*\$root\"?/(?!tests/|[\w./-]*\.sh\b)|\$root/[\w./*-]*\.md\b|ls-files(?!.*\btar\b)")
-first = [name for name, text in checks.items() if reads.search(text)]
+first = [name for name, text in wanted.items() if reads.search(text)]
 
-has = {name: words(text) for name, text in checks.items()}
+has = {name: words(text) for name, text in wanted.items()}
 often = {}
 for some in has.values():
     for word in some:
         often[word] = often.get(word, 0) + 1
 score = {name: sum(math.log(len(has) / often[word]) for word in some & change) / math.sqrt(len(some) or 1) for name, some in has.items()}
 least = AT_LEAST * max(score.values(), default=0)
-near = sorted((name for name in checks if name not in first and score[name] > least), key=lambda name: (-score[name], name))
+near = sorted((name for name in wanted if name not in first and score[name] > least), key=lambda name: (-score[name], name))
 
 for name in first:
     print(name, 0)
