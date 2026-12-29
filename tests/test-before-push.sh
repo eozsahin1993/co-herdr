@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# What goes out only after its quick checks: .githooks/pre-push, tests/before-push.sh, and what tests/touched.py picks.
+# shellcheck disable=SC2016  # for the scripts that it writes
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+
+# made_up: a repository with the real tools, four scripts and a test for each, on feat/x. ShellCheck and the panes' program are
+# stand-ins: a script with "badly" in it has a warning.
+made_up() {
+  made="$T/made"
+  git init -q "$made"; cd "$made" || exit 1; git symbolic-ref HEAD refs/heads/main
+  mkdir -p tests/fakes dashboard/src bin .githooks
+  cp "$root"/tests/{run.sh,lib.sh,touched.py,before-push.sh} tests/; cp "$root/.githooks/pre-push" .githooks/
+  echo 'program="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bin/none"' >dashboard/binary.sh
+  script dashboard/fetch.sh 'mkdir -p dashboard/bin; printf "#!/bin/sh\n" >dashboard/bin/none; chmod +x dashboard/bin/none'
+  script tests/shellcheck.sh 'echo "$PWD/tests/fakes/shellcheck"'; script tests/fakes/shellcheck '! grep -s "echo badl[y]" "${!#}"'
+  printf '/dashboard/bin/\n/dashboard/target/\n' >.gitignore
+  script bin/apple.sh 'echo from apple'; script bin/pear.sh '"$(dirname "$0")/apple.sh"'; script bin/plum.sh 'echo from plum'
+  a_test apple '[[ $("$root/bin/apple.sh") == *apple ]] || fail "apple is wrong"'
+  a_test plum '[[ $("$root/bin/plum.sh") == *plum ]] || fail "plum is wrong"'
+  a_test all '! grep forbidden "$root"/bin/* || fail "a forbidden word"'
+  save first; git remote add origin "$T/other.git"; git init -q --bare "$T/other.git"; git push -q origin main
+  git checkout -q -b feat/x
+  # As .claude/settings.json has it.
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=.githooks
+}
+script() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$1"; chmod +x "$1"; }
+a_test() { printf '#!/usr/bin/env bash\n# shellcheck source=tests/lib.sh\nsource "$(dirname "$0")/lib.sh"\nworks() {\n  %s\n}\ncheck works\nfinish\n' "$2" >"tests/test-$1.sh"; }
+save() { git add -A; git commit -q -m "$1"; }
+# there <branch> <commit, or nothing>: what is at the remote.
+there() { equals "$(git ls-remote "$T/other.git" "refs/heads/$1" | cut -f1)" "$2"; }
+
+one_that_fails_does_not_go_out() {
+  made_up; script bin/apple.sh 'echo from a tree'; save "a mistake"
+  exits 1 git push origin feat/x; there feat/x ""
+  has "FAIL  apple: works"; has "apple is wrong"; has "Not pushed: $(git rev-parse --short=7 HEAD) failed its quick checks"; has "tests/before-push.sh"
+  lacks "ok    "   # the one who reads this is told only what's wrong
+  script bin/apple.sh 'echo from apple # again'; save fixed
+  passes git push origin feat/x; there feat/x "$(git rev-parse HEAD)"; has "passed its quick checks, with main at"
+  script bin/plum.sh 'echo badly'; a_test plum :; save "a warning"
+  exits 1 git push origin feat/x; has "FAIL  shellcheck: bin/plum.sh"
+}
+
+the_commit_counts_and_not_the_folder() {
+  made_up; script bin/apple.sh 'echo from a tree'; save "a mistake"
+  script bin/apple.sh 'echo from apple'; exits 1 git push origin feat/x; has "FAIL  apple: works"
+  save fixed; script bin/apple.sh 'echo from a tree'; echo forbidden >bin/not-added.sh
+  mkdir -p docs/deep; cd docs/deep || exit 1; passes git push origin feat/x   # from any folder
+  there feat/x "$(git rev-parse HEAD)"
+  # Another branch than the one that's checked out.
+  git branch -q feat/y main; passes git push origin feat/y; there feat/y "$(git rev-parse main)"
+}
+
+it_is_checked_with_main_merged_in() {
+  made_up; script bin/new.sh 'echo strange'; save "fine alone"
+  git worktree add -q "$T/main" main; (cd "$T/main" && a_test all '! grep strange "$root"/bin/* || fail "a strange word"' && save "main forbids it" && git -c core.hooksPath=/dev/null push -q origin main) || fail "main"
+  exits 1 git push origin feat/x; has "a strange word"
+  script bin/new.sh 'echo known'; save fixed; passes git push origin feat/x
+  (cd "$T/main" && script bin/plum.sh 'echo from plum # main' && save "main's" && git -c core.hooksPath=/dev/null push -q origin main) || fail "main"
+  script bin/plum.sh 'echo from plum # mine'; save mine
+  exits 1 git push origin feat/x; has "can't be merged into $(git rev-parse --short=7 HEAD), because of bin/plum.sh"
+}
+
+one_that_has_passed_is_not_checked_again() {
+  made_up; script bin/apple.sh 'echo from apple # new'; save one
+  passes tests/before-push.sh; lacks already
+  passes git push origin feat/x; has "$(git rev-parse --short=7 HEAD) has passed its quick checks already"
+  script bin/apple.sh 'echo from a tree'; save two; exits 1 tests/before-push.sh; exits 1 tests/before-push.sh
+}
+
+only_claudes_pushes_of_branches_are_held() {
+  made_up; script bin/apple.sh 'echo from a tree'; save "a mistake"
+  git tag v1; passes git push origin v1
+  unset GIT_CONFIG_COUNT; passes git push origin feat/x; there feat/x "$(git rev-parse HEAD)"   # in a terminal
+  export GIT_CONFIG_COUNT=1; passes git push origin --delete feat/x; there feat/x ""
+  equals "$(jq -c .env "$root/.claude/settings.json")" '{"GIT_CONFIG_COUNT":"1","GIT_CONFIG_KEY_0":"core.hooksPath","GIT_CONFIG_VALUE_0":".githooks"}'
+}
+
+the_nearest_checks_come_first() {
+  made_up; script bin/apple.sh 'echo from apple # new'; save one
+  passes tests/touched.py main main; equals "$out" $'all:works 0\napple:works 1'
+  # What was there before the last push has had its turn, and what came from main too.
+  script bin/plum.sh 'echo from plum # new'; save two; passes tests/touched.py HEAD~1 main; equals "$out" $'all:works 0\nplum:works 1'
+  passes tests/touched.py main HEAD~1; equals "$out" $'all:works 0\nplum:works 1'
+  echo "apple and plum" >README.md; save docs; passes tests/touched.py HEAD~1 main; equals "$out" "all:works 0"
+  mkdir -p dashboard/src; echo "fn apple() {}" >dashboard/src/main.rs; save rust; passes tests/touched.py HEAD~1 main; has $'rust\nall:works 0'
+}
+
+# One that is written in a way that touched.py can't read would never run before a push.
+it_knows_every_check() {
+  local file
+  cd "$root" || exit 1
+  python3 - >"$T/known" <<'EOF' || fail "touched.py broke"
+import contextlib, io, runpy, sys
+sys.argv = ["touched.py", "HEAD", "HEAD"]
+with contextlib.redirect_stdout(io.StringIO()):
+    checks = runpy.run_path("tests/touched.py")["checks"]
+print("\n".join(sorted(checks)))
+EOF
+  # As bash reads them, with a `check` that only says its name.
+  for file in tests/test-*.sh; do
+    bash -c 'file=$1; shift; suite=${file#tests/test-}; suite=${suite%.sh} root=$PWD T=/nowhere FAKE=/nowhere
+      source() { [[ $1 == */lib.sh ]] || builtin source "$@"; }
+      check() { echo "$suite:$1"; }; finish() { exit; }; . "$PWD/$file"' "$PWD/$file" "$file" 2>/dev/null
+  done | LC_ALL=C sort >"$T/all"
+  equals "$(LC_ALL=C sort "$T/known" | diff - "$T/all")" ""
+}
+
+after_a_while_none_begins() {
+  made_up; script bin/apple.sh 'echo from a tree'; save "a mistake"
+  export COH_SECONDS=0; passes git push origin feat/x; has "the 0 checks nearest to the change. CI runs the rest"
+}
+
+# A check that goes on in a folder that is gone would find the real gh.
+stopped_it_leaves_nothing_running() {
+  local push temp pid
+  made_up; a_test apple "echo \"\$\$ \$root\" >'$T/runs'; sleep 60"; save "a slow one"
+  tests/before-push.sh >/dev/null 2>&1 & push=$!
+  for _ in {1..150}; do [[ ! -s $T/runs ]] || break; sleep 0.1; done
+  read -r pid temp <"$T/runs" || fail "it never began"
+  [[ -d $temp ]] || fail "$temp isn't there"
+  kill -0 "$pid" || fail "it doesn't run"
+  kill "$push"; ! wait "$push" || fail "it said that all is well"
+  for _ in {1..50}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+  ! kill -0 "$pid" 2>/dev/null || fail "the check goes on"
+  [[ ! -e $temp ]] || fail "$temp is left"
+}
+
+check one_that_fails_does_not_go_out
+check the_commit_counts_and_not_the_folder
+check it_is_checked_with_main_merged_in
+check one_that_has_passed_is_not_checked_again
+check only_claudes_pushes_of_branches_are_held
+check the_nearest_checks_come_first
+check it_knows_every_check
+check after_a_while_none_begins
+check stopped_it_leaves_nothing_running
+finish

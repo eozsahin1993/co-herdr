@@ -7,8 +7,10 @@
 #   tests/run.sh --lints              only ShellCheck and the Rust
 #   tests/run.sh --part <n>/<parts>   without those, every <parts>th check of all test files, from the <n>th on, counted
 #                                     from 0. CI runs all parts, on a machine each
+#   tests/run.sh --touched <since> <main>   ShellCheck, and what goes with the change since those two commits, the nearest
+#                                     first. After COH_SECONDS, or 40 of them, it begins no more: tests/before-push.sh runs this
 #
-# Needs bash, git, jq, python3, shellcheck and cargo, with its clippy and rustfmt. The tests use a fake herdr and gh, a temp
+# Needs bash, git, jq, python3, curl for ShellCheck (tests/shellcheck.sh) and cargo, with its clippy and rustfmt. The tests use a fake herdr and gh, a temp
 # HOME and temp git repos, so they touch nothing real and need no network.
 # The checks of all test files run side by side, and the lints beside them: as many at once as half the
 # cores, or as COH_AT_ONCE says.
@@ -16,20 +18,18 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 
+# As many scripts at once as there may be checks.
 lint() {
-  local script failures=0 args
-  if ! command -v shellcheck >/dev/null; then
-    echo "FAIL  shellcheck: not installed (brew install shellcheck, or apt install shellcheck)"
-    return 1
-  fi
-  for script in .github/*.sh get.sh bin/coh bin/*.sh agents/*.sh install.sh release/*.sh dashboard/*.sh skills/co*/*.sh tests/*.sh tests/fakes/*; do
-    args=(-x)
-    # Functions run by name, through `check` or `start`: ShellCheck can't see that.
-    [[ $script == tests/*.sh ]] && args+=("--exclude=SC2317,SC2329")
-    if shellcheck "${args[@]}" "$script"; then echo "ok    shellcheck: $script"
-    else echo "FAIL  shellcheck: $script"; failures=1; fi
-  done
-  return "$failures"
+  local shellcheck
+  shellcheck=$(tests/shellcheck.sh 2>&1) || { echo "FAIL  shellcheck: $shellcheck"; return 1; }
+  [[ $shellcheck != *$'\n'* ]] || echo "${shellcheck#*$'\n'}"
+  # shellcheck disable=SC2016  # for the bash that it's run in
+  printf '%s\n' .github/*.sh .githooks/* get.sh bin/coh bin/*.sh agents/*.sh install.sh release/*.sh dashboard/*.sh skills/co*/*.sh tests/*.sh tests/fakes/* |
+    xargs -P "$at_once" -n 1 bash -c 'args=(-x)
+      # Functions run by name, through `check` or `start`: ShellCheck cannot see that.
+      [[ $1 != tests/*.sh ]] || args+=("--exclude=SC2317,SC2329")
+      if said=$("$0" "${args[@]}" "$1" 2>&1); then echo "ok    shellcheck: $1"
+      else printf "%s\nFAIL  shellcheck: %s\n" "$said" "$1"; exit 1; fi' "${shellcheck%%$'\n'*}"
 }
 
 # The panes' program: its format, its lints and its own tests.
@@ -48,16 +48,17 @@ rust() {
 
 results=$(mktemp -d) && [[ -n $results && -d $results ]] || { echo "FAIL  run.sh: mktemp -d gave no folder"; exit 1; }
 trap 'rm -rf "$results"' EXIT
-names=() pids=() failed=()
+names=() pids=() failed=() marks=()
 at_once=${COH_AT_ONCE:-$(( $(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2) / 2 ))}
 (( at_once >= 1 )) || at_once=1
 mkfifo "$results/slots" && exec 8<>"$results/slots" || exit 1
 printf '%*s' "$at_once" '' | tr ' ' . >&8
+room=$at_once
 # start <name> <command>...: runs it in the background once there is room, its
 # output and exit status kept for later.
 start() {
   local name=$1 i=${#names[@]}; shift
-  while (( $(jobs -rp | wc -l) >= at_once )); do sleep 0.1; done
+  while (( $(jobs -rp | wc -l) >= room )); do sleep 0.1; done
   { "$@"; echo $? >"$results/$i.status"; } >"$results/$i" 2>&1 8>&- &
   pids+=($!)
   names+=("$name")
@@ -65,8 +66,9 @@ start() {
 
 start_lints() { start shellcheck lint; start rust rust; }
 # start_tests <file>...: big files first, so that none is left to run alone at the end.
+begun=0
 start_tests() {
-  local file i=0
+  local file suite
   for file in "$@"; do [[ -e $file ]] || { echo "FAIL  run.sh: there is no $file"; exit 1; }; done
   # They run the panes' program: built once here, not by each of them.
   # shellcheck source=dashboard/binary.sh
@@ -74,9 +76,28 @@ start_tests() {
   if [[ ! -x $program ]]; then dashboard/build.sh || { echo "FAIL  run.sh: couldn't build the panes' program"; exit 1; }; fi
   # shellcheck disable=SC2012  # our own names
   while IFS= read -r file; do
-    start "$file" env COH_SLOTS="$results/slots" COH_PART="$part $i" bash "$file"
-    i=$((i + 1))
+    suite=${file##*/test-}
+    marks[${#names[@]}]="$results/${suite%.sh}.$begun.finished"
+    start "$file" env COH_SLOTS="$results/slots" COH_PART="$part $begun" COH_ROUND="${round:-}" bash "$file"
+    begun=$((begun + 1))
   done < <(ls -S "$@")
+}
+
+# start_touched <since> <main>: round by round, only the checks of that one. lib.sh begins none after $COH_UNTIL.
+start_touched() {
+  local files round last
+  tests/touched.py "$@" >"$results/rounds" || { echo "FAIL  run.sh: tests/touched.py can't tell what goes with this change"; exit 1; }
+  COH_UNTIL=$(( $(date +%s) + ${COH_SECONDS:-40} )); export COH_UNTIL
+  start shellcheck lint
+  if grep -qx rust "$results/rounds"; then start rust rust; fi
+  room=$((at_once * 2))  # a test file only waits: its checks have a slot each
+  last=$(sed -n 's/.* //p' "$results/rounds" | sort -n | tail -n 1)
+  for ((round = 0; round <= ${last:--1}; round++)); do
+    (( $(date +%s) < COH_UNTIL )) || break
+    files=()
+    while IFS= read -r file; do files+=("tests/test-$file.sh"); done < <(sed -n "s/:.* $round\$//p" "$results/rounds" | sort -u)
+    [[ ${#files[@]} -eq 0 ]] || start_tests "${files[@]}"
+  done
 }
 
 part="0 1"
@@ -88,6 +109,9 @@ case ${1:-} in
       echo "run.sh: --part takes one like 0/4, up to 3/4" >&2; exit 2
     fi
     part="${2/\// }"; start_tests tests/test-*.sh ;;
+  --touched)
+    [[ $# -eq 3 ]] || { echo "run.sh: --touched takes two commits" >&2; exit 2; }
+    start_touched "$2" "$3" ;;
   *) set -- "${@/#/tests/test-}"; start_tests "${@/%/.sh}" ;;
 esac
 
@@ -100,7 +124,7 @@ for i in "${!names[@]}"; do
   # A test file that broke before it could name a check still counts, and so does one that never came to `finish`.
   why=""
   if [[ $status != 0 && ${#failed[@]} -eq $before ]]; then why="exited $status"
-  elif [[ ${names[$i]} =~ ^tests/test-(.*)\.sh$ && ! -e $results/${BASH_REMATCH[1]}.finished ]]; then
+  elif [[ -n ${marks[$i]:-} && ! -e ${marks[$i]} ]]; then
     why="ended without finish, so nothing says how its checks went"
   fi
   if [[ -n $why ]]; then echo "FAIL  ${names[$i]}: $why"; failed+=("${names[$i]}: $why"); fi

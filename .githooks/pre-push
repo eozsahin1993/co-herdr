@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# git runs this before a push, with "<local ref> <commit> <remote ref> <what's there>" on stdin for each branch. It refuses one
+# whose quick checks fail. Only Claude's sessions in this repo have it on, by .claude/settings.json: a push in a terminal of your
+# own never asks it.
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" || exit 0
+while read -r _ commit ref there; do
+  # Not for a tag, whose checks are the release's, and not when a branch is deleted.
+  [[ $ref == refs/heads/* && $commit == *[!0]* ]] || continue
+  [[ $there == *[!0]* ]] && git cat-file -e "$there" 2>/dev/null || there=""
+  if ! tests/before-push.sh "$commit" ${there:+"$there"} </dev/null >&2; then
+    printf '\nNot pushed: %s failed its quick checks, as said above. CI would fail too. Fix them, commit, and push again.\nOne test file alone: tests/run.sh <name>. All of these: tests/before-push.sh\n' "${commit:0:7}" >&2
+    exit 1
+  fi
+done
