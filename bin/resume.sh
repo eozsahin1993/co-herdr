@@ -63,11 +63,15 @@ start_beside() {
   pane=$new
   start_agent
 }
-# start_instead <conversation>: in a new pane, and $old closes, if there is only herdr's own in it. Where its claude --resume
+# back_found_nothing <conversation>: what --back says then.
+back_found_nothing() { echo "the conversation $1 isn't there any more. To start a new one, run in a terminal: coh resume $who --fresh"; }
+# start_instead <conversation>: in a new pane, and $old closes, if there is only herdr's own in it. Where its claude --resume, or our --back,
 # found no conversation, a pane keeps the name for as long as it's there.
 start_instead() {
   local taken=$reply
-  nothing_else() { only_herdrs "$old" "$(agent_resume_command "$1")" "$(agent_found_nothing "$1")"; }
+  nothing_else() {
+    only_herdrs "$old" "$(agent_resume_command "$1")" "$(agent_found_nothing "$1")" || only_herdrs "$old" "coh resume $who --back $1" "coh: $(back_found_nothing "$1")"
+  }
   nothing_else "$1" || return 1
   if [[ -z $new ]] && ! new_pane; then reply=$taken; return 1; fi
   # That took a moment. And it only closes if the new one can be used.
@@ -306,8 +310,8 @@ bring_back() {
 # once, and nothing has to be ended. Without Resume, or if something is missing, it becomes the plain one that herdr starts by itself.
 back() {
   local id=$1 place="" dir file name model="" effort="" no_repo=true mark
-  file=$(agent_transcript "$id")
-  [[ -n $file ]] || die "the conversation $id isn't there any more. To start a new one, run in a terminal: coh resume $who --fresh"
+  file=$(agent_transcript "$id") || file=""  # there is no folder with any
+  [[ -n $file ]] || die "$(back_found_nothing "$id")"
   dir=$(agent_folder_of "$file")
   cd "$dir" || die "the folder of its conversation can't be opened: $dir"
   if [[ $(git rev-parse --path-format=absolute --git-dir 2>/dev/null) != "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]]; then place=$dir no_repo=false; fi

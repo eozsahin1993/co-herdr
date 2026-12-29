@@ -465,9 +465,10 @@ one_that_is_busy_is_waited_for() {
 # name_is_taken <n>: herdr says so that many times.
 name_is_taken() { local n; for ((n = 0; n < $1; n++)); do echo '{"error":{"code":"agent_name_taken"}}'; done >"$FAKE/start-errors"; }
 # herdrs_own <pane>: what is in one where herdr's own claude --resume found no conversation.
+# Or our own, that herdr typed there: herdrs_own <pane> <command> <its answer>
 herdrs_own() {
-  local prompt; prompt="me@mac $(basename "$path") %"
-  printf '%s\n' "claude --resume c9" "$prompt claude --resume c9" "No conversation found with session ID: c9" "$prompt " >"$FAKE/screen-$1"
+  local prompt typed=${2:-claude --resume c9}; prompt="me@mac $(basename "$path") %"
+  printf '%s\n' "$typed" "$prompt $typed" "${3:-No conversation found with session ID: c9}" "$prompt " >"$FAKE/screen-$1"
 }
 # real_shell <pane> [<what is typed>...]: a real one is the shell of that pane, in a terminal of its own, for half a minute.
 real_shell() {
@@ -499,6 +500,13 @@ stuck() {
 }
 a_pane_with_only_herdrs_own_in_it_gives_the_name_back() {
   stuck
+  after_restart; has "web-general: started with a new conversation"
+  called "pane close w1"; called "agent start web-general --kind claude --pane p2"
+}
+# As when Claude Code has deleted it, after 30 days: then it isn't there for our own command either.
+so_does_one_where_ours_found_no_conversation() {
+  stuck; run env HERDR_ENV=1 "$root/bin/coh" resume web-general --back c9; [[ $status != 0 ]] || fail "c9 is there"
+  herdrs_own w1 "coh resume web-general --back c9" "$out"
   after_restart; has "web-general: started with a new conversation"
   called "pane close w1"; called "agent start web-general --kind claude --pane p2"
 }
@@ -878,6 +886,7 @@ check with_resume_off_the_project_is_left_alone
 check text_that_isnt_sent_yet_is_not_lost
 check one_that_is_busy_is_waited_for
 check a_pane_with_only_herdrs_own_in_it_gives_the_name_back
+check so_does_one_where_ours_found_no_conversation
 check also_when_the_user_looks_at_it_and_the_prompt_isnt_known
 check a_new_pane_can_draw_its_prompt_again
 check nor_does_the_focus_alone_stop_it
