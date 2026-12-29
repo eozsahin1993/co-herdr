@@ -1,6 +1,7 @@
 //! Claude Code's logs: the tokens for the usage pane, and what a session waits for. It's part of the
 //! panes' program in dashboard/.
 
+use crate::usage::facts::Total;
 use indexmap::IndexMap;
 use memchr::memmem;
 use serde_json::Value;
@@ -55,15 +56,6 @@ fn end_of(path: &Path, most: u64) -> io::Result<Vec<u8>> {
     let mut end = Vec::new();
     log.read_to_end(&mut end)?;
     Ok(end)
-}
-
-/// The tokens of one topic today, and when the last were.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Total {
-    pub topic: String,
-    pub again: f64,
-    pub new: f64,
-    pub last: f64,
 }
 
 struct Message {
