@@ -3,7 +3,7 @@
 
 use super::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
 use super::facts::{Ask, At, Doing, Facts, Far, Merged, Need, Other, Review, Row, Step, Trouble, Turn, Why};
-use crate::report::data::project::{Project, Pull, Work};
+use super::project::{Project, Pull, Work};
 use crate::text::clean;
 use std::collections::{HashMap, HashSet};
 

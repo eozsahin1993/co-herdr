@@ -2,13 +2,38 @@
 //! a topic's commits at all.
 
 use super::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
+use super::project::Pull;
 use super::topics::Topic;
-use crate::report::data::project::{End, Job, Pull, Run};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 const PASSED: [&str; 3] = ["SUCCESS", "NEUTRAL", "SKIPPED"];
 const FAILED: [&str; 6] = ["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"];
 const CANCELLED: &str = "CANCELLED";
+
+/// How a check or a workflow run ended, in GitHub's words and in capitals, "" if it hasn't. With its workflow and its run if known.
+#[derive(Clone)]
+pub struct End {
+    pub end: String,
+    pub workflow: String,
+    pub run: Option<i64>,
+}
+
+/// A workflow run.
+pub struct Run {
+    pub end: End,
+    pub event: String,
+    /// The branch that it's for, if GitHub says so.
+    pub branch: Option<String>,
+    pub commit: String,
+    pub made: Option<f64>,
+}
+
+/// A job of a run.
+pub struct Job {
+    pub end: String,
+    /// Whether a runner took it: then it has steps.
+    pub began: bool,
+}
 
 impl End {
     fn passed(&self) -> bool {

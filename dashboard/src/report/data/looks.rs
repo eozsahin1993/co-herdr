@@ -1,12 +1,12 @@
 //! One look after another at herdr, git and GitHub: what they answer goes to ../logic/, and what that makes of it into what is known.
 
 use super::branches::Branches;
-use super::herdr::{Agent, Herd, Space};
+use super::herdr::Herd;
 use super::queue::entries;
 use super::shells::Shells;
 use crate::claude::waits_for;
 use crate::herdr;
-use crate::report::logic::agents::{led, Rules, Seen, Team};
+use crate::report::logic::agents::{led, Agent, Rules, Seen, Space, Team};
 use crate::report::logic::ci::Pushed;
 use crate::report::logic::queue::queued;
 use crate::report::logic::topics::Topic;
@@ -14,6 +14,7 @@ use crate::report::Report;
 use crate::settings::data::watch::Watch;
 use crate::settings::logic::catalog::{agents_review, limit, user_merges, Key};
 use crate::system::{load, run, save};
+use crate::time::now;
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -62,7 +63,7 @@ impl Looks {
         if let Some(workers) = self.workers.news(Key::Workers) {
             self.rules.limit = limit(&workers);
         }
-        queued(&entries, topics, agents, &self.rules)
+        queued(&entries, topics, agents, &self.rules, now())
     }
 }
 
@@ -128,7 +129,7 @@ impl Report {
             let topic = |space: &Space| {
                 let (id, path) = (space.id.as_deref()?, space.path.as_deref()?);
                 let (branch, team) = (branches.of(path), Team::of(id, &tabs, &agents));
-                let topic = Topic::new(space.name(path), Some(id.to_owned()), &team, asked(&team), &running, &looks.seen);
+                let topic = Topic::new(space.name(path), Some(id.to_owned()), &team, asked(&team), &running, &looks.seen, now());
                 Some(topic.on(branch, &looks.rules))
             };
             spaces.iter().filter(|space| space.is_topic(repo)).filter_map(topic).collect()
@@ -136,7 +137,7 @@ impl Report {
             let here = herdr::space();
             let topic = |agent| {
                 let team = Team::alone(agent);
-                Topic::new(agent.shown_name(), None, &team, asked(&team), &running, &looks.seen)
+                Topic::new(agent.shown_name(), None, &team, asked(&team), &running, &looks.seen, now())
             };
             agents.iter().filter(|agent| agent.is_beside(here.as_deref())).map(topic).collect()
         };

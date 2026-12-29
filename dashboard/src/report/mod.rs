@@ -98,9 +98,9 @@ mod in_a_world;
 
 #[cfg(test)]
 mod tests {
-    use super::data::project::{Project, Pull};
     use super::logic::facts::Stage::{Finished, Later, Now, Unknown};
     use super::logic::facts::{Doing, Far, Turn};
+    use super::logic::project::{Project, Pull};
     use super::logic::topics::{Topic, Wait};
     use super::view::{dots, need_you};
     use super::*;
@@ -159,9 +159,9 @@ mod tests {
 
     fn report(topics: Vec<Topic>) -> Report {
         let report = Report::new("app", Some(String::new()), Arc::new(Shown::new()));
-        let mut project = Project::default();
-        project.pulls = Pull::list(&json!([pull(7, "a")]));
-        project.merged = Pull::list(&json!([pull(5, "gone"), pull(4, "z")]));
+        let pulls = Pull::list(&json!([pull(7, "a")]));
+        let merged = Pull::list(&json!([pull(5, "gone"), pull(4, "z")]));
+        let project = Project { pulls, merged, ..Project::default() };
         *report.known() = Known { repo: true, project, topics, herdr_ok: Some(true), ..Known::default() };
         report
     }

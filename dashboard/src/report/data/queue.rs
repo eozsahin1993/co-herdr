@@ -1,16 +1,9 @@
 //! The topics that wait for a place, from the file of the heel-kickoff skill's queue.sh.
 
+use crate::report::logic::queue::Entry;
 use crate::system::{load, run};
 use serde_json::Value;
 use std::fs;
-
-pub struct Entry {
-    pub branch: Option<String>,
-    /// Whether it was sent its brief.
-    pub sent: bool,
-    /// Since when it waits.
-    pub at: Option<f64>,
-}
 
 /// All that are in it, in its order. Without any such file, nothing is asked.
 pub fn entries() -> Vec<Entry> {

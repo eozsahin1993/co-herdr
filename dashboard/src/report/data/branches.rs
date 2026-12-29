@@ -1,31 +1,8 @@
 //! What git has of the topics' branches.
 
-use super::project::{Project, Work};
+use crate::report::logic::agents::Branch;
+use crate::report::logic::project::Project;
 use crate::system::run;
-
-/// The branch that a worktree is on, with what the skills keep with it.
-#[derive(Default)]
-pub struct Branch {
-    /// "" if it's on none.
-    pub name: String,
-    /// Its last commit.
-    pub head: String,
-    /// As it was last pushed from here.
-    pub pushed: String,
-    /// How far it is, if GitHub can't say it: see Project::work().
-    pub work: Work,
-    /// The last commit that passed the coordinator's final check, and the last one that agents have reviewed.
-    pub checked: String,
-    pub reviewed: String,
-    /// Who else reviews it.
-    pub reviewer: String,
-    /// With which words the user said that it can be merged.
-    pub merge_words: String,
-    pub hold: String,
-    /// The branch of the topic that it waits for, and since when.
-    pub waits: String,
-    pub waits_at: String,
-}
 
 /// What git says of all branches at once, a line each.
 pub struct Branches {

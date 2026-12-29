@@ -1,7 +1,8 @@
 //! What the project is: whether it's on GitHub and has CI, its open pull requests, and what was merged.
 //! From gh, and from git what GitHub can't say.
 
-use crate::report::logic::ci::{never_ran, runs_for_topics, Checks};
+use crate::report::logic::ci::{never_ran, runs_for_topics, Checks, End, Job, Run};
+use crate::report::logic::project::{Project, Pull, Work};
 use crate::system::{run, run_json};
 use crate::text::clean;
 use crate::time::parse;
@@ -14,38 +15,6 @@ const RUNS: usize = 100;
 
 fn git(args: &[&str]) -> String {
     run("git", args).unwrap_or_default().trim().to_owned()
-}
-
-#[derive(Clone)]
-pub struct Project {
-    /// Whether it's on GitHub. One whose GitHub can't be read just now is.
-    pub github: bool,
-    pub ci: bool,
-    pub pulls: Vec<Pull>,
-    pub merged: Vec<Pull>,
-    /// The branches that work is merged into: the default one, on the remote and here.
-    default: Vec<String>,
-    /// Whether a pull request was ever seen with checks.
-    checked: bool,
-    /// Whether the ones merged before were looked at for checks.
-    looked_back: bool,
-}
-
-/// Until the first look: the most steps there can be.
-impl Default for Project {
-    fn default() -> Self {
-        Project { github: true, ci: true, pulls: vec![], merged: vec![], default: vec![], checked: false, looked_back: false }
-    }
-}
-
-/// How far a branch is, as far as git knows.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Work {
-    /// Nothing is committed on it.
-    #[default]
-    Fresh,
-    Open,
-    Merged,
 }
 
 impl Project {
@@ -208,48 +177,6 @@ fn merges(default: &[String]) -> Vec<(String, String)> {
 /// The repo's worktrees, as git lists them.
 fn worktrees() -> String {
     run("git", &["worktree", "list", "--porcelain"]).unwrap_or_default()
-}
-
-/// How a check or a workflow run ended, in GitHub's words and in capitals, "" if it hasn't. With its workflow and its run if known.
-#[derive(Clone)]
-pub struct End {
-    pub end: String,
-    pub workflow: String,
-    pub run: Option<i64>,
-}
-
-/// A workflow run.
-pub struct Run {
-    pub end: End,
-    pub event: String,
-    /// The branch that it's for, if GitHub says so.
-    pub branch: Option<String>,
-    pub commit: String,
-    pub made: Option<f64>,
-}
-
-/// A job of a run.
-pub struct Job {
-    pub end: String,
-    /// Whether a runner took it: then it has steps.
-    pub began: bool,
-}
-
-/// A pull request, as gh lists it. Without GitHub, what git knows of a merge.
-#[derive(Clone)]
-pub struct Pull {
-    pub number: Option<i64>,
-    /// Its page, as GitHub gives it.
-    pub url: String,
-    pub title: String,
-    pub branch: String,
-    /// From a fork, whose branches can have the same names.
-    pub fork: bool,
-    pub review: String,
-    merged_at: String,
-    /// Its last commit.
-    pub head: String,
-    pub checks: Checks,
 }
 
 impl Pull {

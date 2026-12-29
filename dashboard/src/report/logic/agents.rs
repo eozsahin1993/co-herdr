@@ -2,13 +2,70 @@
 //! what they are at, and since when.
 
 use super::facts::{Ask, Doing};
+use super::project::Work;
 use super::testing::Running;
 use super::topics::{Topic, Wait};
-use crate::report::data::branches::Branch;
-use crate::report::data::herdr::{Agent, Space, Tab};
 use crate::text::clean;
-use crate::time::now;
+use serde_json::Value;
 use std::collections::BTreeMap;
+
+/// A workspace.
+pub struct Space {
+    pub id: Option<String>,
+    pub label: String,
+    /// The git folder of the repository that its folder is in.
+    pub repo: Option<String>,
+    /// Whether that's a worktree of its own, not the main checkout.
+    pub linked: bool,
+    pub path: Option<String>,
+}
+
+/// A tab of one.
+pub struct Tab {
+    /// Its workspace's, with a colon and more behind that.
+    pub id: Option<String>,
+    pub number: Option<i64>,
+}
+
+pub struct Agent {
+    pub space: Option<String>,
+    pub tab: Option<String>,
+    pub pane: Option<String>,
+    pub name: Option<String>,
+    pub status: Option<String>,
+    pub cwd: String,
+    pub session: String,
+    pub title: String,
+    /// How often its status changed.
+    pub changes: Value,
+    /// The processes of the agents whose reviewers read its topic now, from the labels of the heel-review
+    /// skill's review.sh. A label can stay behind, so each counts only as long as that process lives.
+    pub reviewers: Vec<String>,
+}
+
+/// The branch that a worktree is on, with what the skills keep with it.
+#[derive(Default)]
+pub struct Branch {
+    /// "" if it's on none.
+    pub name: String,
+    /// Its last commit.
+    pub head: String,
+    /// As it was last pushed from here.
+    pub pushed: String,
+    /// How far it is, if GitHub can't say it: see Project::work().
+    pub work: Work,
+    /// The last commit that passed the coordinator's final check, and the last one that agents have reviewed.
+    pub checked: String,
+    pub reviewed: String,
+    /// Who else reviews it.
+    pub reviewer: String,
+    /// With which words the user said that it can be merged.
+    pub merge_words: String,
+    pub hold: String,
+    /// The branch of the topic that it waits for, and since when.
+    pub waits: String,
+    pub waits_at: String,
+}
 
 /// The project's settings that count here.
 #[derive(Default)]
@@ -121,14 +178,22 @@ impl Seen {
     }
 
     /// When that was first seen: now, if it's new.
-    fn since(&self, key: &str) -> f64 {
-        self.0.get(key).copied().filter(|&since| since != 0.0).unwrap_or_else(now)
+    fn since(&self, key: &str, now: f64) -> f64 {
+        self.0.get(key).copied().filter(|&since| since != 0.0).unwrap_or(now)
     }
 }
 
 impl Topic {
     /// What its agents say of it, given its workspace and what its lead asks, if it does. Not yet what git says: on().
-    pub fn new(name: String, place: Option<String>, team: &Team, asks: Option<Ask>, running: &Running, seen: &Seen) -> Self {
+    pub fn new(
+        name: String,
+        place: Option<String>,
+        team: &Team,
+        asks: Option<Ask>,
+        running: &Running,
+        seen: &Seen,
+        now: f64,
+    ) -> Self {
         let (lead, workers) = (team.lead, &team.workers);
         let pane = lead.and_then(|lead| lead.pane.clone());
         let mut status = lead.and_then(|lead| lead.status.clone());
@@ -154,9 +219,9 @@ impl Topic {
         let reviewed = |agent: &Agent| agent.reviewers.iter().any(|reviewer| running.alive.contains(reviewer));
         let tests = |agent: &Agent| agent.pane.as_ref().is_some_and(|pane| running.testing.contains(pane));
         Topic {
-            since: seen.since(&key),
-            reviewing: team.any(reviewed).then(|| seen.since(&review_key)),
-            testing: team.any(tests).then(|| seen.since(&test_key)),
+            since: seen.since(&key, now),
+            reviewing: team.any(reviewed).then(|| seen.since(&review_key, now)),
+            testing: team.any(tests).then(|| seen.since(&test_key, now)),
             helped: workers.iter().any(|worker| worker.is_working()),
             stuck: workers.iter().any(|worker| worker.is_blocked()),
             asker: stuck.and_then(|worker| worker.pane.clone()),

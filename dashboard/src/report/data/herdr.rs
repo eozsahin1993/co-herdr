@@ -1,6 +1,7 @@
 //! What herdr lists: its workspaces, their tabs, and the agents.
 
 use crate::herdr;
+use crate::report::logic::agents::{Agent, Space, Tab};
 use crate::system::run_json;
 use serde_json::{json, Value};
 
@@ -22,17 +23,6 @@ impl Herd {
     }
 }
 
-/// A workspace.
-pub struct Space {
-    pub id: Option<String>,
-    pub label: String,
-    /// The git folder of the repository that its folder is in.
-    pub repo: Option<String>,
-    /// Whether that's a worktree of its own, not the main checkout.
-    pub linked: bool,
-    pub path: Option<String>,
-}
-
 impl Space {
     fn new(space: &Value) -> Self {
         let (text, tree) = (|text: &Value| text.as_str().map(str::to_owned), &space["worktree"]);
@@ -46,32 +36,10 @@ impl Space {
     }
 }
 
-pub struct Tab {
-    /// Its workspace's, with a colon and more behind that.
-    pub id: Option<String>,
-    pub number: Option<i64>,
-}
-
 impl Tab {
     fn new(tab: &Value) -> Self {
         Tab { id: tab["tab_id"].as_str().map(str::to_owned), number: tab["number"].as_i64() }
     }
-}
-
-pub struct Agent {
-    pub space: Option<String>,
-    pub tab: Option<String>,
-    pub pane: Option<String>,
-    pub name: Option<String>,
-    pub status: Option<String>,
-    pub cwd: String,
-    pub session: String,
-    pub title: String,
-    /// How often its status changed.
-    pub changes: Value,
-    /// The processes of the agents whose reviewers read its topic now, from the labels of the heel-review
-    /// skill's review.sh. A label can stay behind, so each counts only as long as that process lives.
-    pub reviewers: Vec<String>,
 }
 
 impl Agent {
