@@ -54,12 +54,14 @@ remove_empty() { ours "$1"; rmdir "$1" 2>/dev/null; }
 # rename <from> <to>: never into a folder that is there.
 rename() { ours "$1"; ours "$2"; if [[ -d $2 ]]; then stay "$2 is there already"; fi; mv "$1" "$2"; }
 # replace <new> <file or link>: puts the one in place of the other. With perl in one go, as mv would put it into the
-# folder that a link leads to.
+# folder that a link leads to. What perl says doesn't count here either, only whether the new one is still there.
 replace() {
   ours "$1"; ours "$2"
+  there "$1" || return 1
   if is_folder "$2"; then stay "$2 is a folder"; fi
   # shellcheck disable=SC2016  # perl's
-  if perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1' "$1" "$2" 2>/dev/null && ! there "$1"; then return; fi
+  { perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1' "$1" "$2" || true; } 2>/dev/null
+  there "$1" || return 0
   if [[ -L $2 ]]; then remove "$2"; fi
   rename "$1" "$2"
 }
@@ -262,7 +264,10 @@ keep() {
   local n=1
   is_folder "$1" || return 1
   kept="$1.before-heel"
-  while there "$kept"; do n=$((n + 1)); kept="$1.before-heel.$n"; done
+  while there "$kept"; do
+    if [[ -L $kept && $(readlink "$kept") == "$2" ]]; then remove "$kept"; break; fi  # of a swap that was killed
+    n=$((n + 1)); kept="$1.before-heel.$n"
+  done
   if [[ -n $copied ]]; then printf 'kept: %s\n' "$kept" >>"$copied" || return 1; fi
   swap "$1" "$kept" "$2" || return 1
 }
