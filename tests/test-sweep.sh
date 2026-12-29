@@ -340,12 +340,23 @@ a_lead_that_goes_on_in_another_branch_keeps_its_worktree() {
   goes_on; verdict keep feat/y "pull request #8 is open"; stays
   # Also when the merged one is checked out again.
   git -C "$path" switch -q feat/x; verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; stays
-  : >"$FAKE/pulls"; verdict keep feat/x "its lead has feat/y too, with commits in no merged pull request"; stays
+  # Without one, only whoever reads it can tell whether that is still wanted.
+  local more="all in main, but its lead has feat/y too, with commits in no merged pull request"
+  : >"$FAKE/pulls"; verdict "read" feat/x "$more"; passes "$sweep" --remove-done; equals "$out" ""; not_called "worktree remove"
+  passes "$sweep" --check w1; equals "$out" "feat-x: done ($more)"
+  # The user decides that, if the lead cleans up its own topic.
+  exits 1 "$sweep" --check w1 --but w1; has "feat-x: not finished ($more)"; has "state: "
   # Only GitHub has it, as when it was pushed from another folder.
-  git branch -q -D feat/y; verdict keep feat/x "its lead has feat/y too, with commits in no merged pull request"
+  git branch -q -D feat/y; verdict "read" feat/x "$more"
   touch "$FAKE/gh-down"; run "$sweep" --remove-done; not_called "worktree remove"; rm "$FAKE/gh-down"
-  pull merged feat/y 8 "$(git rev-parse origin/feat/y)"; verdict "done" feat/x "all in main"
-  passes "$sweep" --remove-done; has "w1 feat-x: removed"
+  # GitHub's "Update branch" put main into it before it was merged as one commit.
+  local tip; tip=$(git rev-parse origin/feat/y); git switch -q --detach "$tip"; commit "$repo"; git push -q origin HEAD:refs/heads/updated
+  pull merged feat/y 8 "$(git rev-parse HEAD)"; git switch -q main; verdict "done" feat/x "all in main"
+  # It pushes its screenshots to a branch that never goes into main.
+  git -C "$path" switch -q --orphan screenshots; commit "$path"; git -C "$path" switch -q feat/x; verdict "done" feat/x "all in main"
+  # Named, it goes too, and what isn't merged stays.
+  : >"$FAKE/pulls"; verdict "read" feat/x "$more"
+  passes "$sweep" --remove w1; has "w1 feat-x: removed"; equals "$(git rev-parse origin/feat/y)" "$tip"
 }
 
 # It worked on that one in a clone, so git has no trace of it in the worktree. But its reviewer read it from there.
@@ -354,8 +365,11 @@ a_branch_that_it_only_had_reviewed_is_its_own_too() {
   git worktree add -q "$T/worktrees/other" feat/y; commit "$T/worktrees/other"; git worktree remove "$T/worktrees/other"; pull open feat/y 8
   verdict "done" feat/x "all in main"
   (cd "$path" && "$root/skills/coh-review/review.sh" diff feat/y >/dev/null 2>&1); verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; stays
-  # Once another worktree has it, it's that one's.
-  git worktree add -q "$T/worktrees/feat-y" feat/y; verdict "done" feat/x "all in main"
+  # The same while it has a worktree of its own for that. Not if that is another topic, with a workspace.
+  git config --unset branch.feat/y.coordLead; git worktree add -q "$T/worktrees/feat-y" feat/y; verdict "done" feat/x "all in main"
+  (cd "$path" && "$root/skills/coh-review/review.sh" diff feat/y >/dev/null 2>&1); verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; stays
+  workspace w2 "$T/worktrees/feat-y" feat-y; passes "$sweep"; has "in main"; lacks "from feat/y"
+  passes "$sweep" --remove-done; has "w1 feat-x: removed"
 }
 
 # What its hook has written down: the hourly round leaves it, and whoever has read it can name it.
@@ -370,11 +384,23 @@ one_whose_lead_is_not_through_is_left_to_the_coordinator() {
   : >"$FAKE/agents"; passes "$sweep" --remove-done; equals "$out" ""; agent w1 feat-x idle
   # As ready it waits for the merge, and that is done.
   cp "$TURN_FILE" "$T/answered"; jq -c '.handover.state = "ready"' "$T/answered" >"$TURN_FILE"; verdict "done" feat/x "all in main"
-  prompt "one more thing"; stop; passes "$sweep"; has "but the user wrote to its lead at "; passes "$sweep" --remove-done; equals "$out" ""
+  # Also once its branch has moved on, as all of that is merged.
+  jq -c '.handover.commit = "0000000"' "$TURN_FILE" >"$T/moved"; cp "$T/moved" "$TURN_FILE"; verdict "done" feat/x "all in main"
+  # What the user wrote to a worker counts as well, until the coordinator writes to its lead.
+  jq -c '.role = "worker" | .user_wrote = .ordered + 9' "$TURN_FILE" >"${TURN_FILE%/*}/tests.json"; passes "$sweep"; has "read "; has "but the user wrote to tests, a worker of feat-x, at "
+  passes "$sweep" --remove-done; equals "$out" ""; rm "${TURN_FILE%/*}/tests.json"
+  # Nobody knows, if it can't be read.
+  local broken; cp "$TURN_FILE" "$T/ready"
+  for broken in "" '{"version": 1, "turn":' '{"version": 2}' '{"version": 1, "handover": 7}' '{"version": 1, "turn": 7}'; do
+    printf '%s' "$broken" >"$TURN_FILE"; passes "$sweep"; has "read "; has "but nobody knows whether "; passes "$sweep" --remove-done; equals "$out" ""
+  done
+  passes "$sweep"; has "nobody knows whether its lead is through"
+  cp "$T/ready" "$TURN_FILE"
+  prompt "one more thing"; stop; passes "$sweep"; has "but the user wrote to it at "; passes "$sweep" --remove-done; equals "$out" ""
   # Not if the lead asks about its own topic, as the user has just told it to, nor once they said that it can be merged.
   passes "$sweep" --check w1 --but w1; equals "$out" "feat-x: done (all in main)"
   git config branch.feat/x.coordMergeWhen "$(($(date +%s) + 5))"; verdict "done" feat/x "all in main"; git config --unset branch.feat/x.coordMergeWhen
-  passes "$sweep" --check w1; has "feat-x: done (all in main, but the user wrote to its lead"
+  passes "$sweep" --check w1; has "feat-x: done (all in main, but the user wrote to it at "
   passes "$sweep" --remove w1; has "w1 feat-x: removed"
 }
 

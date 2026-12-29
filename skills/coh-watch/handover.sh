@@ -99,16 +99,17 @@ if tree=$(turn_tree "$file") && cd "$tree"; then
           if (( $(date +%s) - $(git log -1 --format=%ct) < 120 )); then wrong+=("CI has no run for ${pushed:0:7} yet, which is new: wait for it with watch-ci.sh $branch in the background")
           else fact "no CI run"; fi
         else
-          bad=false unchecked=false
+          bad=false unchecked=false green=false
           while IFS=$'\t' read -r result _ workflow _; do
             case $result in
-              success|skipped|neutral) ;;
+              success) green=true ;;
+              skipped|neutral) ;;
               unchecked) unchecked=true; fact "all of $workflow was skipped" ;;
               queued|in_progress|waiting|pending|requested) bad=true; wrong+=("CI still runs: $workflow. Wait for it with watch-ci.sh $branch in the background") ;;
               *) bad=true; wrong+=("CI isn't green: $workflow is $result") ;;
             esac
           done <<<"$runs"
-          $bad || { $unchecked && [[ $runs != *success* ]]; } || fact "CI green"
+          $bad || { $unchecked && ! $green; } || fact "CI green"
         fi
       fi
     fi

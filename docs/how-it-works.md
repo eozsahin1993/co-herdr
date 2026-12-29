@@ -214,8 +214,8 @@ sweep-loop.sh                  # remove what's "done" every hour, until the sess
 | Verdict | Meaning |
 |---|---|
 | `done` | everything is in the default branch, or in its merged pull request |
-| `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, a branch with nothing committed yet, or another branch of its lead's that isn't merged |
-| `read` | all is merged, but its lead waits for the coordinator, was cut off, or you wrote to it: the coordinator reads that first |
+| `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, a branch with nothing committed yet, or a pull request that its lead has open from another branch |
+| `read` | its branch is merged, but its lead waits for the coordinator or was cut off, you wrote to it or a worker, or it has commits in another branch that isn't merged: the coordinator reads that first |
 | `ask` | commits in no merged pull request, so only you can say they're abandoned |
 
 The coordinator sweeps at each start and after every merge. In between, `sweep-loop.sh` does it every hour. It's a plain

@@ -118,7 +118,7 @@ A finished topic goes away by itself within the hour. To do it yourself, type `/
 | anywhere else, such as a worker's tab | nothing: it says where to type it |
 
 Finished means that everything is merged, also what its lead has gone on with in another branch, and no file is uncommitted. One whose
-lead still waits for the coordinator, or that you have just written to, doesn't go by itself. Otherwise nothing is removed, and it says what is
+lead still waits for the coordinator, or where you wrote to the lead or a worker since the coordinator did, doesn't go by itself. Otherwise nothing is removed, and it says what is
 still open. You can drop the topic anyway: it first shows what you would lose, files that git
 ignores included, and asks.
 

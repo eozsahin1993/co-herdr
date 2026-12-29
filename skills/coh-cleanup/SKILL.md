@@ -12,7 +12,7 @@ A topic's worktree stays only while something is open in it:
 - a tab whose agent, the lead or a worker, still works or is blocked;
 - uncommitted files;
 - another branch that its lead has gone on with, until that is merged too;
-- something that its lead waits for from you, or was cut off in;
+- something that its lead waits for from you, or was in the middle of;
 - a talk between the user and its lead, or anything else that waits on the user.
 
 Once nothing is open, remove it without asking. The user should never have to
@@ -31,8 +31,8 @@ It lists each topic's worktree with a verdict:
 | verdict | meaning | what to do |
 |---|---|---|
 | `done` | everything is in the default branch, or in its merged pull request | remove it, unless something from it still waits on the user |
-| `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, a branch with nothing committed yet, or another branch of its lead's that isn't merged | leave it |
-| `read` | all is merged, but its lead waits for you, was cut off, or the user wrote to it since you did | read what it says, with `wait-agent.sh <lead> --now` of the coh-watch skill. If it has more to do, tell it, and leave it. If all is settled, remove it by its name |
+| `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, a branch with nothing committed yet, or a pull request that its lead has open from another branch | leave it |
+| `read` | its branch is merged, but its lead waits for you or was cut off, the user wrote to it or a worker since you did, or it has commits in another branch that isn't merged | read what it says, with `wait-agent.sh <lead> --now` of the coh-watch skill. If it has more to do, tell it, and leave it. If all is settled, remove it by its name. Its other branches stay |
 | `ask` | commits in no merged pull request, like a pull request closed without merging | ask the user before removing it |
 
 Below the list, and after a removal, it prints the topics that can go on or start now (`go`, `ask`, `start`): the
@@ -58,8 +58,8 @@ worktrees that wait on nothing.
 In your chat, it means every finished topic, or the one they name:
 
 1. Without a name, take the list and remove the `done` ones that wait on nothing, as above. With a
-   name, `sweep.sh --check <topic>` says whether it's `done`. If so, remove it the same way. If it says that
-   its lead waits for something, tell them what, and ask first.
+   name, `sweep.sh --check <topic>` says whether it's `done`. If so, remove it the same way. If it adds a
+   "but", that is a `read`: tell them what it says, and ask first.
 2. Say in a few lines what was removed, and what you left with the reason for each. Without a name, don't
    ask about the others.
 3. If the one they named isn't finished, `--check` also says what dropping it would lose. Show all of that,

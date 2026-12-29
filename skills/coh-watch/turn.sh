@@ -56,7 +56,11 @@ turn_read() {
   [[ -r $file ]] || return 0
   # holds: whether its next turn comes by itself, as a job of its own runs, or a wake-up is due. What it has scheduled
   # again and again doesn't: that never ends.
-  jq -r "$@" "def holds: .turn.waits // [] | any(.[]; .type != \"cron\" or .once); select(.version == 1) | $filter" "$file" 2>/dev/null || true
+  # unfinished: see turn_unfinished.
+  jq -r "$@" "def holds: .turn.waits // [] | any(.[]; .type != \"cron\" or .once);
+    def unfinished: .turn != null and (.turn.ended == null or .turn.how == \"died\"
+      or (.turn.how == \"done\" and .turn.left == null and holds and (.handover == null or .handover.turn != .turn.n)));
+    select(.version == 1) | $filter" "$file" 2>/dev/null || true
 }
 
 # turn_now <file> <jq filter> [<jq options>...]: the same, for what depends on where the branch is now. $head is its
@@ -86,21 +90,21 @@ turn_open() { [[ $(turn_read "$1" '.turn != null and .turn.ended == null') == tr
 
 # turn_unfinished <file>: whether it had more to do when its process ended, or would have if that ended now: in the middle of
 # a turn, or as it waited for a job of its own, which ends with it. Not if the user closed it then.
-turn_unfinished() {
-  [[ $(turn_read "$1" '.turn != null and (.turn.ended == null or .turn.how == "died"
-    or (.turn.how == "done" and .turn.left == null and holds and (.handover == null or .handover.turn != .turn.n)))') == true ]]
-}
+turn_unfinished() { [[ $(turn_read "$1" unfinished) == true ]]; }
 
-# turn_left_open <file> <time>: why its lead isn't through, although all of its branch is merged, or nothing. It was cut off, or its
-# next turn comes by itself; the user wrote to it, after that time too, and the coordinator hasn't since; or it waits for the
-# coordinator. One that handed over that very commit as ready does not.
+# turn_left_open <file>: why its lead isn't through, although all that it did is merged, or nothing: it was cut off, or its next turn
+# comes by itself; or it waits for the coordinator, who has read what it handed over at best, but not answered. Whatever came
+# after a ready is no matter: that is merged too. One without a file is through, as nobody ever knows more of it.
 turn_left_open() {
-  if turn_unfinished "$1"; then echo "its lead was in the middle of its work, or waits for a job or a wake-up of its own"; return; fi
-  turn_now "$1" 'if (.user_wrote // 0) > ([.ordered // 0, $since] | max) then "the user wrote to its lead at \(.user_wrote | at), after the coordinator last did"
-    elif .handover.state == "ready" and at_head then empty
-    elif given then "its lead handed over as \(.handover.state) at \(.handover.at | at), and waits for the coordinator"
+  [[ -e $1 ]] || return 0
+  local why
+  why=$(turn_now "$1" 'if unfinished then "its lead was in the middle of its work, or waits for a job or a wake-up of its own"
+    elif .handover.state == "ready" then "through"
+    elif .handover != null then "its lead handed over as \(.handover.state) at \(.handover.at | at), and waits for the coordinator"
     elif .owed == true then "its lead has yet to hand over what the coordinator last asked it for"
-    else empty end' --argjson since "$2"
+    else "through" end')
+  [[ -n $why ]] || why="nobody knows whether its lead is through, as what its hook wrote down can't be read: $1"
+  [[ $why == through ]] || echo "$why"
 }
 
 # turn_find <agent>: its file in this repo, for one that herdr doesn't know any more. Nothing if there is none.

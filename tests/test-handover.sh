@@ -39,6 +39,8 @@ ready_is_refused_until_all_is_right() {
 skipped_checks_are_said() {
   done_topic; ci completed skipped; ready; handed_over; has "all of checks was skipped"; lacks "CI green"
   jq -c '. + [.[0] + {event: "push", conclusion: "success", databaseId: 2}]' "$FAKE/runs" >"$T/runs"; mv "$T/runs" "$FAKE/runs"
+  # By how they went, not by a word in the name of the branch.
+  cp "$FAKE/runs" "$T/both"; jq -c '.[:1] | map(. + {headBranch: "fix/success-toast"})' "$T/both" >"$FAKE/runs"; asks; ready; handed_over; has "all of checks was skipped"; lacks "CI green"; cp "$T/both" "$FAKE/runs"
   asks; ready; handed_over; lacks skipped; has "CI green"; called "gh run list --branch feat/x --commit $head"
   # The branch had another name when they ran.
   jq -c 'map(. + {headBranch: "feat/old", conclusion: "failure", databaseId: 3})' "$FAKE/runs" >"$T/runs"; mv "$T/runs" "$FAKE/runs"; asks; ready; refused "CI isn't green: checks is failure"
