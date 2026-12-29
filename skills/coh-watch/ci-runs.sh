@@ -1,0 +1,26 @@
+# shellcheck shell=bash
+# Sourced by handover.sh and may-merge.sh, so that both see the same: how CI went on a commit.
+
+# ci_runs <branch> <commit>: the latest run of each workflow there, one for each event, as watch-ci.sh waits for them. Each a line,
+# with tabs: how it went, the workflow's id, its name, and the branch it ran on. Fails if GitHub can't say.
+#
+# Another branch can have the commit too, and its run may have been ended by its next push: that's not this one's. Only if none ran
+# on this branch, those of others are told, as it may have had another name then. But never those of a branch
+# try/<commit>-<time>, on which a commit is checked before it's pushed: a run there ends as a success whatever has failed in it.
+# If there are only such, all it says is "tried".
+#
+# A workflow that has only skipped runs, and none for the push, is told as "unchecked".
+ci_runs() {
+  local runs query
+  # shellcheck disable=SC2016  # the $names are jq's
+  query='
+    map(select(.headBranch // "" | test("^try/[0-9a-f]{7}-[0-9]{10}$") | not)) as $its
+    | if $its == [] and . != [] then "tried" else $its
+      | group_by(.workflowName)[] | [group_by([.event, .headBranch])[] | max_by(.databaseId) | .result = if .status == "completed" then .conclusion else .status end]
+      | if all(.[]; .result == "skipped" and .event != "push") then .[:1][] | .result = "unchecked" else .[] end
+      | [.result, .workflowDatabaseId // .workflowName, .workflowName, .headBranch // ""] | map(tostring) | join("\t") end'
+  on_it() { gh run list "$@" --limit 100 --json workflowName,workflowDatabaseId,event,headBranch,status,conclusion,databaseId --jq "$query"; }
+  runs=$(on_it --branch "$1" --commit "$2") || return 1
+  if [[ -z $runs ]]; then runs=$(on_it --commit "$2") || return 1; fi
+  [[ -z $runs ]] || printf '%s\n' "$runs"
+}

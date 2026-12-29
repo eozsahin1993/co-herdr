@@ -302,6 +302,15 @@ the_runs_of_an_earlier_name_are_found_and_named() {
   jq -c 'last.conclusion = "failure"' "$T/all" >"$FAKE/runs"; refused "CI isn't green: checks is failure, on feat/old"
 }
 
+# On a branch try/<commit>-<time> a run ends as a success, whatever has failed in it.
+a_try_of_the_commit_is_no_run_of_its_own() {
+  ready; rm "$T/runs"; run_of checks completed success 5; cp "$FAKE/runs" "$T/all"
+  jq -c 'map(.headBranch = "try/1a2b3c4-1766990000")' "$T/all" >"$FAKE/runs"; refused "CI hasn't run on feat/x at ${head:0:7}, only on a try of it"; lacks "earlier name"
+  # Beside those of an earlier name only that counts, and a topic can have a name like that.
+  jq -c '. + [.[0] + {headBranch: "feat/old", conclusion: "failure"}]' "$FAKE/runs" >"$T/both"; cp "$T/both" "$FAKE/runs"; refused "CI isn't green: checks is failure, on feat/old"; lacks "try/"
+  jq -c 'map(.headBranch = "try/new-colors")' "$T/all" >"$FAKE/runs"; passes "$may_merge" feat/x "$head"; has "try/new-colors is an earlier name of feat/x"
+}
+
 no_when_github_cant_say() { ready; touch "$FAKE/gh-down"; refused "can't read the pull requests"; }
 
 leaves_to_the_coordinator_what_only_it_knows() {
@@ -354,6 +363,7 @@ check the_run_of_another_branch_on_the_same_commit_does_not_count
 check those_of_the_push_count_beside_the_pull_requests
 check no_when_nothing_ran_at_the_push
 check the_runs_of_an_earlier_name_are_found_and_named
+check a_try_of_the_commit_is_no_run_of_its_own
 check no_when_github_cant_say
 check leaves_to_the_coordinator_what_only_it_knows
 check a_shared_line_never_lets_the_coordinator_merge

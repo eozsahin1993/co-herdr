@@ -22,6 +22,8 @@ here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$here/../../bin/installed.sh"
 # shellcheck source=skills/coh-watch/turn.sh
 source "$here/turn.sh"
+# shellcheck source=skills/coh-watch/ci-runs.sh
+source "$here/ci-runs.sh"
 settings_sh="$here/../coh-settings/settings.sh"
 
 may=true
@@ -121,25 +123,16 @@ if [[ $("$settings_sh" get Review) != none ]]; then
 fi
 [[ $head == "$checked" ]] || no "pull request #$number is at ${head:0:7}, not at ${checked:0:7}, which you checked: check what's new"
 
-# The latest run of each workflow on that commit, as watch-ci.sh waits for them. Another branch can have the commit too, and
-# its run may have been ended by its next push: that's not this one's.
-# A workflow that has only skipped runs, and none for the push, is told as "unchecked", with its id.
-runs_on_it() {
-  gh run list "$@" --commit "$head" --limit 100 --json workflowName,workflowDatabaseId,event,headBranch,status,conclusion,databaseId --jq '
-    group_by(.workflowName)[] | [group_by([.event, .headBranch])[] | max_by(.databaseId) | .result = if .status == "completed" then .conclusion else .status end]
-      | if all(.[]; .result == "skipped" and .event != "push") then .[:1][] | .result = "unchecked" else .[] end
-      | [.result, .workflowDatabaseId // .workflowName, .workflowName, .headBranch // ""] | map(tostring) | join("\t")'
-}
-runs=$(runs_on_it --branch "$branch") || die "can't read the CI runs"
-renamed=false
-if [[ -z $runs ]]; then
+runs=$(ci_runs "$branch" "$head" 2>/dev/null) || die "can't read the CI runs"
+renamed=false on=$(cut -sf4 <<<"$runs" | sort -u | grep . | paste -sd, - || true)
+if [[ -z $runs ]]; then echo "if   the repo has no CI for this change: no run on ${head:0:7}"
+elif [[ $runs == tried ]]; then
+  runs=""
+  no "CI hasn't run on $branch at ${head:0:7}, only on a try of it, which says nothing here: a run there is a success whatever failed in it. Wait for its own with watch-ci.sh $branch. If none comes, its lead adds a commit, without [skip ci], and pushes that"
+elif [[ -n $on && $on != "$branch" ]]; then
   # The branch may have had another name when they ran.
-  runs=$(runs_on_it) || die "can't read the CI runs"
-  if [[ -z $runs ]]; then echo "if   the repo has no CI for this change: no run on ${head:0:7}"
-  else
-    renamed=true
-    echo "if   $(cut -f4 <<<"$runs" | sort -u | paste -sd, - | sed 's/,/, /g') is an earlier name of $branch: CI ran on ${head:0:7} only there"
-  fi
+  renamed=true
+  echo "if   ${on//,/, } is an earlier name of $branch: CI ran on ${head:0:7} only there"
 fi
 default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
 while IFS=$'\t' read -r result id workflow on; do
