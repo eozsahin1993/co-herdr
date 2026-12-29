@@ -130,7 +130,8 @@ changes.
 
 ## Making a release
 
-A version is a tag like `v0.2.0` on a commit of `main`, higher than the last release. In a terminal, in the clone:
+A version is a tag like `v0.2.0` on a commit of `main`, higher than the last release. First a pull request puts the same version
+in [`herdr-plugin.toml`](../herdr-plugin.toml): it's what herdr and its marketplace show. Then, in a terminal, in the clone:
 
 ```bash
 git fetch origin
