@@ -5,14 +5,15 @@
 //! herdr's own themes. They are from src/app/state.rs of herdr 0.9.5 (Apache-2.0). What the config leaves
 //! to the terminal, that says itself: see terminal.rs.
 
-use crate::draw::Rgb;
+use crate::herdr;
 use crate::system::says;
-use crate::terminal::{self, Terminal};
+use crate::ui::draw::Rgb;
+use crate::ui::terminal::{self, Terminal};
 use serde_json::json;
 use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
-use std::{env, fs};
 
 /// What light is mixed from.
 pub const WHITE: Rgb = (255, 255, 255);
@@ -126,21 +127,6 @@ fn alias(name: &str) -> &str {
     }
 }
 
-/// As in sidebar.sh.
-pub fn config_path() -> PathBuf {
-    #[cfg(test)]
-    if let Some(home) = crate::world::home() {
-        return home.join(".config/herdr/config.toml");
-    }
-    let set = |name| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-    set("HERDR_CONFIG_PATH")
-        .unwrap_or_else(|| set("XDG_CONFIG_HOME").unwrap_or_else(|| crate::home().join(".config")).join("herdr/config.toml"))
-}
-
-fn read(path: &Path) -> Option<String> {
-    Some(String::from_utf8_lossy(&fs::read(path).ok()?).into_owned())
-}
-
 type Settings = HashMap<String, Option<String>>;
 
 fn is_key(text: &str) -> bool {
@@ -175,33 +161,6 @@ fn settings(config: &str) -> Settings {
         }
     }
     found
-}
-
-/// Whether herdr's config has that text, other than in a comment.
-pub fn mentions(text: &str) -> bool {
-    mentions_all(&[text])
-}
-
-/// In one line.
-pub fn mentions_all(texts: &[&str]) -> bool {
-    let has = |line: &str| !line.trim_start().starts_with('#') && texts.iter().all(|text| line.contains(text));
-    read(&config_path()).is_some_and(|config| config.lines().any(has))
-}
-
-/// How many columns herdr's sidebar starts with. One that was dragged since isn't known here.
-pub fn sidebar_width() -> i64 {
-    width_in(&read(&config_path()).unwrap_or_default())
-}
-
-/// Within its bounds, as herdr draws it. What isn't set is herdr's own.
-fn width_in(config: &str) -> i64 {
-    let number = |name: &str, own: i64| {
-        let set = |line: &str| line.trim_start().strip_prefix(name)?.trim_start().strip_prefix('=').map(str::to_owned);
-        config.lines().find_map(set).and_then(|value| value.split('#').next()?.trim().parse().ok()).unwrap_or(own)
-    };
-    let (least, most) = (number("sidebar_min_width", 18), number("sidebar_max_width", 36));
-    let (least, most) = if least <= most { (least, most) } else { (18, 36) };
-    number("sidebar_width", 26).clamp(least, most)
 }
 
 /// A color as herdr's config takes it.
@@ -333,7 +292,7 @@ fn theme(found: &Settings, terminal: &Terminal, herdr_has: impl Fn(&str) -> bool
 }
 
 fn now() -> Settings {
-    settings(&read(&config_path()).unwrap_or_default())
+    settings(&herdr::config().unwrap_or_default())
 }
 
 /// Whether the herdr that is installed has a theme of that name, asked once for each name: `herdr config
@@ -574,16 +533,6 @@ mod tests {
         assert_eq!(red("theme.name = 'dracula'\n[[theme]]\nname = \"nord\""), "ff5555");
         assert_eq!(red("[ theme.custom ] # x\nred = \"rgb(1, 2, 3)\""), "010203");
         assert_eq!(red("[theme.custom]\nred = \"rgb(1, 2, 300)\""), "f38ba8");
-    }
-
-    #[test]
-    fn the_sidebar_is_as_wide_as_herdr_draws_it() {
-        assert_eq!(width_in(""), 26);
-        assert_eq!(width_in("[ui]\r\nsidebar_width = 32 # mine\r\n"), 32);
-        assert_eq!(width_in("[ui]\n# sidebar_width = 30\nsidebar_width = 40"), 36);
-        assert_eq!(width_in("[ui]\nsidebar_width = 40\nsidebar_max_width = 60"), 40);
-        assert_eq!(width_in("[ui]\nsidebar_width = 10"), 18);
-        assert_eq!(width_in("[ui]\nsidebar_width = 40\nsidebar_min_width = 50\nsidebar_max_width = 30"), 36);
     }
 
     #[test]

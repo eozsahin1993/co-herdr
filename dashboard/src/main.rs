@@ -15,30 +15,25 @@
 //! --chat prints the same as a short Markdown list, to post in a chat and read on a phone.
 
 // What is special about one kind of agent is in agents/.
+mod bell;
 #[path = "../../agents/claude.rs"]
 mod claude;
-mod draw;
 mod herdr;
-mod keys;
-mod live;
-mod mouse;
+mod press;
 mod report;
 mod settings;
 mod system;
-mod terminal;
-mod theme;
+mod text;
 mod time;
-mod unicode;
+mod ui;
 mod usage;
 
-use draw::Line;
 use herdr::Shown;
-use keys::{Press, Then};
-use live::Beat;
+use press::{Press, Then};
 use report::Report;
-use settings::catalog::Key;
-use settings::table::Table;
-use settings::Watch;
+use settings::data::watch::Watch;
+use settings::logic::catalog::{animated, Key};
+use settings::Table;
 use std::io::{IsTerminal, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -47,7 +42,9 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::{env, io};
 use system::{every, run};
-use theme::Palette;
+use ui::draw::{self, Line};
+use ui::live::{self, Beat};
+use ui::theme::{self, Palette};
 use usage::Usage;
 
 pub fn home() -> PathBuf {
@@ -148,13 +145,13 @@ impl Around {
                 return;
             }
             let Some(value) = settings.news(Key::Animations) else { return };
-            let on = settings::animated(&value);
+            let on = animated(&value);
             if on && !followed {
                 here.seen.start();
                 followed = true;
             }
             if here.animated.swap(on, Relaxed) != on {
-                live::ring();
+                bell::ring();
             }
         };
         animate(); // before the first frame, or the first bars would be there at once instead of growing
@@ -220,7 +217,7 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
 }
 
 fn main() {
-    let args: Vec<String> = env::args_os().skip(1).map(|word| settings::lines::text(word.as_bytes())).collect();
+    let args: Vec<String> = env::args_os().skip(1).map(|word| settings::logic::lines::text(word.as_bytes())).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
         // This call stays as it is: after a change of the panes alone, settings.sh still makes it to the program from before.

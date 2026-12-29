@@ -1,8 +1,8 @@
 //! Drawing: a line is a list of pieces, each a text with a color, bold and a background.
 
-use crate::keys::Press;
-use crate::mouse::Target;
-use crate::unicode;
+use crate::press::Press;
+use crate::ui::mouse::Target;
+use crate::ui::unicode;
 
 pub type Rgb = (u8, u8, u8);
 pub type Line = Vec<Piece>;
@@ -90,9 +90,14 @@ pub fn mix(a: Rgb, b: Rgb, k: f64) -> Rgb {
     (one(a.0, b.0), one(a.1, b.1), one(a.2, b.2))
 }
 
-/// Titles and names come from outside: no escape sequences from them.
-pub fn clean(text: &str) -> String {
-    text.chars().filter(|&c| unicode::printable(c)).collect()
+/// How long that is, such as 5m, 2h 05m or 3d 4h.
+pub fn span(seconds: f64) -> String {
+    let m = ((seconds / 60.0) as i64).max(0);
+    match m {
+        1440.. => format!("{}d {}h", m / 1440, m % 1440 / 60),
+        60.. => format!("{}h {:02}m", m / 60, m % 60),
+        _ => format!("{m}m"),
+    }
 }
 
 /// The part of text that fits in that many columns, and its width.
@@ -340,6 +345,5 @@ mod tests {
         assert_eq!(fit("日本語", 5), ("日本", 4));
         assert_eq!(fit("e\u{301}x", 1), ("e\u{301}", 1));
         assert_eq!(fit("abc", 0), ("", 0));
-        assert_eq!(clean("a\x1b[31m\u{200d}\u{a0}é🟢"), "a[31mé🟢");
     }
 }
