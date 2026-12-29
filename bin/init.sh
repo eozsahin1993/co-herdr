@@ -131,11 +131,12 @@ ask_to_start() {
 }
 # has_first_look: whether the table below is for this project.
 has_first_look() {
-  local file
+  local file files
   if ! $typed || [[ -n ${set_here:-} || ! -x $settings_sh ]]; then return 1; fi
+  files=$("$settings_sh" --project "$project" files) || die "can't read the settings of $project, so nothing was started"
   while IFS= read -r file; do
     if [[ $file == */projects/"$project".md && -e $file ]]; then return 1; fi
-  done < <("$settings_sh" --project "$project" files)
+  done <<<"$files"
 }
 
 # first_look: the settings, as a table to change them in, before the first coordinator of a project starts.

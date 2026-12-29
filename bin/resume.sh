@@ -169,15 +169,17 @@ bring_back() {
   fi
   name=${who%-coord}
   if [[ -n $file ]] && agent_is_ours "$file" "$who"; then name=$(agent_titles "$file" | tail -1); fi
-  local mode project told model="" effort=""
+  local mode color compact project told model="" effort=""
   if [[ -n $place ]]; then no_repo=false; base=$(base_of "$dir"); fi
   project=$(project_of "$dir") || return 1
   if ! told=$(can_read "$project"); then say "$told, so it was left alone"; return 1; fi
   mode=$(mode_of "$project") || return 1
-  if [[ $who == *-general ]]; then agent_general_args "$name" "${who%-general}" "$mode" "$base" "$(color_of "$project")"
+  color=$(color_of "$project") || return 1
+  if [[ $who == *-general ]]; then agent_general_args "$name" "${who%-general}" "$mode" "$base" "$color"
   else
-    coordinator_model "$project"
-    agent_coordinator_args "$name" "$dir" "$mode" "$(compact_of "$project")" "$(color_of "$project")" "$model" "$effort"
+    coordinator_model "$project" || return 1
+    compact=$(compact_of "$project") || return 1
+    agent_coordinator_args "$name" "$dir" "$mode" "$compact" "$color" "$model" "$effort"
   fi
   if [[ -n $file ]]; then agent_args+=("${agent_resume_args[@]}" "$id"); fi
 

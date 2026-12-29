@@ -4,7 +4,7 @@
 # this, and the panes' program runs it: then it prints the folder. Sets:
 #   data          the settings in settings.md and projects/, older ones in backup/, links to the role and
 #                 the dashboard, and in state/ what scripts remember
-#   settings_sh   the coh-settings skill's script, the only one that reads and writes settings
+#   settings_sh   the coh-settings skill's script, for whoever reads or changes a setting
 # and for bin/move.sh, which brings the files there: new_data, new_state, old_data and older_data.
 #
 # The folder is ~/.config/heel, or in $XDG_CONFIG_HOME, as herdr's own. Heel is the name that co-herdr gets next. Until January 2027 it was

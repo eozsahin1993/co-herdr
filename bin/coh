@@ -52,8 +52,8 @@ project_of() {
 }
 # mode_of <project>: the permission mode it asks for, auto by default. Leads and workers get the same.
 mode_of() {
-  local mode
-  mode=$([[ -x $settings_sh ]] && "$settings_sh" --project "$1" get Permissions || true)
+  local mode=""
+  [[ ! -x $settings_sh ]] || mode=$("$settings_sh" --project "$1" get Permissions) || die "can't read Permissions in the settings of $1"
   echo "${mode:-auto}"
 }
 # tokens <size>: 150000 for 150000 or 150k. Fails under the lowest the agent takes.
@@ -66,22 +66,23 @@ tokens() {
 # compact_of <project>: how large its coordinator's chat may get before it is compacted, in
 # tokens. Nothing if the project doesn't say: then the user's own /autocompact decides.
 compact_of() {
-  local at
-  at=$([[ -x $settings_sh ]] && "$settings_sh" --project "$1" get "Compact at" || true)
+  local at=""
+  [[ ! -x $settings_sh ]] || at=$("$settings_sh" --project "$1" get "Compact at") || die "can't read Compact at in the settings of $1"
   [[ -n $at ]] || return 0
   tokens "$at" && return
   echo "coh: Compact at in the settings of $1 isn't a number of tokens of $agent_least_compact or more: $at. Going without, so your own /autocompact decides" >&2
 }
 # color_of <project>: the color of the user's messages in the chat, as the project says it, or nothing.
-color_of() { [[ ! -x $settings_sh ]] || "$settings_sh" --project "$1" get "Message color" || true; }
+color_of() { [[ ! -x $settings_sh ]] || "$settings_sh" --project "$1" get "Message color" || die "can't read Message color in the settings of $1"; }
 # can_read <project>: whether its settings can be read, where there are any. If not, prints why: nothing may start as if
 # nothing was set.
 can_read() {
-  local file
+  local file files
   [[ -x $settings_sh ]] || return 0
+  files=$("$settings_sh" --project "$1" files) || { echo "can't read the settings of $1"; return 1; }
   while IFS= read -r file; do
     if [[ -e $file && ! -r $file ]]; then echo "can't read $file"; return 1; fi
-  done < <("$settings_sh" --project "$1" files)
+  done <<<"$files"
 }
 # coordinator_model <project>: the coordinator's own model and effort, in $model and $effort, empty for Claude Code's
 # default. What Claude wouldn't do as asked is said, and it starts all the same, without that.
@@ -89,8 +90,8 @@ coordinator_model() {
   local told
   model="" effort=""
   [[ -x $settings_sh ]] || return 0
-  model=$("$settings_sh" --project "$1" get "Coordinator model")
-  effort=$("$settings_sh" --project "$1" get "Coordinator effort")
+  model=$("$settings_sh" --project "$1" get "Coordinator model") || { echo "coh: can't read Coordinator model in the settings of $1" >&2; return 1; }
+  effort=$("$settings_sh" --project "$1" get "Coordinator effort") || { echo "coh: can't read Coordinator effort in the settings of $1" >&2; return 1; }
   if ! is_word "$model" || [[ $model == auto ]]; then  # nobody is there to pick its own
     echo "coh: Coordinator model in the settings of $1 isn't a model: $model. Going without, so your own default decides" >&2
     model=""
@@ -420,7 +421,7 @@ start_coordinator() {
   mode=$(mode_of "$project")
   color=$(color_of "$project")
   compact=$(compact_of "$project")
-  coordinator_model "$project"
+  coordinator_model "$project" || exit 1
   # Where the session runs, and what opens beside it there.
   if $no_repo; then place=$(cd "$dir" && pwd); else place=$(jq -r '.result.workspace.worktree.checkout_path' <<<"$created"); fi
   agent_coordinator_args "$name" "$place" "$mode" "$compact" "$color" "$model" "$effort"

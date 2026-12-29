@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `coh settings` in a terminal: the table, with the keys and clicks a user gives it. What each value means and what a
-# flip writes is checked in test-flip.sh, and how it looks in dashboard/src/table.rs.
+# flip writes is checked in dashboard/src/tests/settings.rs, and how it looks in dashboard/src/table.rs.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/screen.sh

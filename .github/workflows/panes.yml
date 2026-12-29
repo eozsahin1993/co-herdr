@@ -125,5 +125,5 @@ jobs:
           cat SHA256SUMS
           # A prerelease: the program of one version of the sources, and no release of co-herdr.
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "Panes $program_key" \
-            --notes "The program of the report and usage panes, for the checkouts that have these sources. install.sh gets it by itself." \
+            --notes "The program that reads the settings and draws the panes, for the checkouts that have these sources. install.sh gets it by itself." \
             coh-panes-* SHA256SUMS
