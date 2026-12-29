@@ -82,7 +82,7 @@ setup() {
   tmp=$(mktemp -d) && [[ -n $tmp && -d $tmp ]] || fail "mktemp -d gave no folder"
   T=$(cd "$tmp" && pwd -P) && [[ -n $T ]] || fail "can't enter $tmp"
   trap 'rm -rf "$T"' EXIT
-  export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" FAKE="$T/fake" COH_ONLY_IN="$T" HERDR_ENV=1 PATH="$root/tests/fakes:$PATH"
+  export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" FAKE="$T/fake" COH_ONLY_IN="$T" COH_PROC="$T/proc" HERDR_ENV=1 PATH="$root/tests/fakes:$PATH"
   git_as_test
   mkdir -p "$HOME/.claude/skills" "$FAKE" "$T/code"
   : >"$FAKE/calls"

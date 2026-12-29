@@ -131,6 +131,21 @@ a_newer_push_ends_the_older_run_but_never_on_main_or_for_a_version() {
   ! grep -q 'cancel-in-progress' "$workflows/release.yml" || fail "a release can be ended"
 }
 
+# GitHub writes a mail for each run that failed. What can't run on such a branch needs it not.
+a_failed_job_fails_no_run_of_a_try() {
+  local file
+  for file in $(those_with push); do
+    grep -qF "branches: ['**']" "$file" || continue
+    awk '
+      function told() { if (job != "" && !quiet && !only_main) { print FILENAME ": " job; bad = 1 } }
+      /^jobs:/ { inside = 1; next }
+      inside && /^  [a-z-]+:$/ { told(); job = $1; quiet = only_main = 0 }
+      $0 == "    continue-on-error: ${{ startsWith(github.ref, \047refs/heads/try/\047) }}" { quiet = 1 }
+      /^    if: .*&& github.ref == .refs\/heads\/main.$/ { only_main = 1 }
+      END { told(); exit bad }' "$file" >&2 || fail "these fail a run of tests/try.sh, as said above"
+  done
+}
+
 only_main_and_a_version_can_write() {
   local file
   for file in $(those_with push; those_with pull_request); do
@@ -152,5 +167,6 @@ check a_forks_pull_request_is_compared_with_its_base
 check every_push_runs_the_checks_and_none_runs_twice
 check a_pull_request_whose_push_ran_nothing_is_red
 check a_newer_push_ends_the_older_run_but_never_on_main_or_for_a_version
+check a_failed_job_fails_no_run_of_a_try
 check only_main_and_a_version_can_write
 finish

@@ -196,6 +196,16 @@ a_usual_empty_prompt_starts_it_again() {
   layout; has "started the report again"
 }
 
+# coh resume passes on how an empty prompt looks here, as it has just learned it. Nothing is typed or sent behind anything else.
+with_any_prompt_only_an_empty_one_starts_it_again() {
+  coordinator_workspace
+  export COH_EMPTY_PROMPT=$'❯\n-- INSERT --'
+  left_alone $'❯ git commit -m "half a\n-- INSERT --' $'web on main\n❯ ls\n-- INSERT --' '❯' $'❯\n-- NORMAL --' 'odd prompt'
+  now_runs r ""; screen r $'❯ make\ndone\nweb on main took 2h\n❯ \n-- INSERT --\n\n'
+  layout; has "started the report again"
+  equals "$(changes)" "herdr pane run r ~/.local/bin/coh report"
+}
+
 # As from another coordinator: herdr's workspace is that of who runs it, and its panes are all there.
 in_another_coordinators_folder_it_is_about_that_one() {
   coordinator_workspace
@@ -395,6 +405,7 @@ check text_that_ends_like_a_prompt_is_left_alone
 check two_spaces_or_an_unknown_prompt_are_left_alone
 check a_pane_that_is_scrolled_up_is_left_alone
 check a_usual_empty_prompt_starts_it_again
+check with_any_prompt_only_an_empty_one_starts_it_again
 check in_another_coordinators_folder_it_is_about_that_one
 check the_users_own_panes_are_left_alone
 check without_a_clear_place_nothing_opens

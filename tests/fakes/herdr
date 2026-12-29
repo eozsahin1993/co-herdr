@@ -18,8 +18,16 @@ option() {
 
 # The panes, in $FAKE/panes: name, folder, place, and what runs in it ("" is a shell at its prompt).
 panes() { list panes; }
-change() { jq -c "$@" "$FAKE/panes" >"$FAKE/panes.new"; mv "$FAKE/panes.new" "$FAKE/panes"; }
-add_pane() { jq -nc "$@" '{pane_id: $id, workspace_id: $ws, tab_id: $tab, label: null, cwd: $cwd, runs: "", rect: $rect}' >>"$FAKE/panes"; }
+# One change at a time, as several sessions can come back at once. (A test's own sleep may do nothing.)
+locked() (
+  until mkdir "$FAKE/lock" 2>/dev/null; do [[ -d $FAKE ]] || exit 1; /bin/sleep 0.02; done
+  trap 'rmdir "$FAKE/lock"' EXIT
+  "$@"
+)
+rewrite() { local file=$1; shift; jq -c "$@" "$file" >"$file.new" && mv "$file.new" "$file"; }
+change() { locked rewrite "$FAKE/panes" "$@"; }
+add_pane() { locked new_pane "$@"; }
+new_pane() { jq -nc "$@" '{pane_id: $id, workspace_id: $ws, tab_id: $tab, label: null, cwd: $cwd, runs: "", rect: $rect}' >>"$FAKE/panes"; }
 
 # created <path> [<label>]: with $FAKE/lists-new, a workspace w-<label> that is listed from then on.
 created() {
@@ -49,18 +57,28 @@ case "${1:-} ${2:-}" in
     if [[ -e $FAKE/split-fails && $(cat "$FAKE/split-fails") == "$n" ]]; then echo "no room" >&2; exit 1; fi
     while [[ $(panes | jq --arg id "p$n" 'any(.[]; .pane_id == $id)') == true ]]; do n=$((n + 1)); done
     old=$(panes | jq -ec --arg id "$3" '.[] | select(.pane_id == $id)')
-    halves=$(jq -c --arg way "$(option --direction "$@")" --argjson ratio "$(option --ratio "$@")" '.rect
+    halves=$(jq -c --arg way "$(option --direction "$@")" --argjson ratio "$(option --ratio "$@")" '(.rect // {x: 0, y: 0, width: 300, height: 80})
       | if $way == "down" then (.height * $ratio | floor) as $h | [.height = $h, (.y += $h | .height -= $h)]
         else (.width * $ratio | floor) as $w | [.width = $w, (.x += $w | .width -= $w)] end' <<<"$old")
     change --arg id "$3" --argjson rect "$(jq -c '.[0]' <<<"$halves")" 'if .pane_id == $id then .rect = $rect else . end'
     add_pane --arg id "p$n" --arg ws "$(jq -r .workspace_id <<<"$old")" --arg tab "$(jq -r .tab_id <<<"$old")" \
       --arg cwd "$(option --cwd "$@")" --argjson rect "$(jq -c '.[1]' <<<"$halves")"
+    # $FAKE/split-focus: it gets the focus all the same.
+    if [[ -e $FAKE/split-focus ]]; then change --arg id "p$n" '.focused = (.pane_id == $id)'; fi
+    # $FAKE/split-runs: its shell is still starting.
+    if [[ -e $FAKE/split-runs ]]; then change --arg id "p$n" 'if .pane_id == $id then .runs = "starting" else . end'; fi
     jq -n --arg id "p$n" '{result: {pane: {pane_id: $id}}}' ;;
   "pane rename")
     [[ ! -e $FAKE/rename-fails ]] || exit 1
     change --arg id "$3" --arg label "$4" 'if .pane_id == $id then .label = $label else . end' ;;
   "pane run") change --arg id "$3" --arg runs "$4" 'if .pane_id == $id then .runs = $runs else . end' ;;
-  "pane close") change --arg id "$3" 'select(.pane_id != $id)' ;;
+  # An agent's name goes with its pane, and the focus to another one.
+  "pane close")
+    if [[ $(panes | jq --arg id "$3" 'any(.[]; .pane_id == $id and .focused)') == true ]]; then
+      change --arg id "$(panes | jq -r --arg id "$3" 'map(select(.pane_id != $id))[-1].pane_id')" 'if .pane_id == $id then .focused = true else . end'
+    fi
+    change --arg id "$3" 'select(.pane_id != $id)'
+    if [[ -e $FAKE/agents ]]; then locked rewrite "$FAKE/agents" --arg id "$3" 'select(.pane_id != $id)'; fi ;;
   "pane swap")
     a=$(option --source-pane "$@"); b=$(option --target-pane "$@")
     change --arg a "$a" --arg b "$b" --argjson all "$(panes)" '($all | map({(.pane_id): .rect}) | add) as $at
@@ -81,8 +99,8 @@ case "${1:-} ${2:-}" in
       change --arg id "$(option --pane "$@")" 'if .pane_id == $id then del(.pid) else . end'
     fi
     panes | jq --arg id "$(option --pane "$@")" '.[] | select(.pane_id == $id)
-      | {result: {process_info: {shell_pid: (.shell // 100), foreground_process_group_id: (if .runs == "" then 100 else 200 end),
-          foreground_processes: [if .runs == "" then {pid: 100, name: "zsh", cmdline: "-zsh", cwd} else {pid: 200, name: "Python", cmdline: .runs, cwd} end]}}}' ;;
+      | {result: {process_info: {shell_pid: (.shell // 100), foreground_process_group_id: (if .runs == "" then (.shell // 100) else 200 end),
+          foreground_processes: [if .runs == "" then {pid: (.shell // 100), name: "zsh", cmdline: "-zsh", cwd} else {pid: 200, name: "Python", cmdline: .runs, cwd} end]}}}' ;;
   "workspace list") [[ ! -e $FAKE/herdr-down ]] || { echo "herdr isn't running" >&2; exit 1; }; list workspaces | jq '{result: {workspaces: .}}' ;;
   "workspace create") created "$(option --cwd "$@")" "$(option --label "$@")" ;;
   "worktree list") echo '{"result": {"worktrees": [{"is_linked_worktree": false, "open_workspace_id": "wMain"}]}}' ;;
@@ -152,6 +170,14 @@ case "${1:-} ${2:-}" in
     fi
     echo '{}' ;;
   "agent focus"|"notification show") ;;
+  # Another session of herdr, where $FAKE/agents-elsewhere run.
+  "--session default") if [[ "${*:3}" == "agent list" ]]; then list agents-elsewhere | jq '{result: {agents: .}}'; fi ;;
+  "server reload-config" | "plugin pane") ;;
+  "--skill ") echo skill ;;
+  "session list") echo '{"sessions": [{"name": "default", "running": true}, {"name": "old", "running": false}]}' ;;
+  # The ids of its plugins, one per line, are in $FAKE/plugins.
+  "plugin list") touch "$FAKE/plugins"; jq -Rnc '{result: {plugins: [inputs | {plugin_id: .}]}}' "$FAKE/plugins" ;;
+  "plugin uninstall") grep -vx "$3" "$FAKE/plugins" >"$FAKE/plugins.new" || true; mv "$FAKE/plugins.new" "$FAKE/plugins" ;;
   # $FAKE/herdr-down: it doesn't run yet.
   "server ") rm -f "$FAKE/herdr-down" ;;
   "server stop") touch "$FAKE/herdr-down" ;;
@@ -195,10 +221,13 @@ case "${1:-} ${2:-}" in
       exit
     fi
     jq -n --arg ws "$(option --workspace "$@")" '{result: {panes: [{pane_id: $ws}]}}' ;;
-  "pane get") panes | jq -e --arg id "$3" '.[] | select(.pane_id == $id) | {result: {pane: (. + {scroll: {offset_from_bottom: (.scrolled // 0)}})}}' ;;
-  # Without a screen of its own, a pane has zsh's empty prompt.
+  "pane get") panes | jq -e --arg id "$3" '.[] | select(.pane_id == $id) | {result: {pane: (. + {focused: (.focused // false), scroll: {offset_from_bottom: (.scrolled // 0), max_offset_from_bottom: (.scrolled // .scrollback // 0)}})}}' ;;
+  # Without a screen of its own, a pane has zsh's prompt, or the one in $FAKE/prompt, and at the {} what is typed.
   "pane read")
     if [[ -e $FAKE/screen-$3 ]]; then cat "$FAKE/screen-$3"; exit; fi
-    panes | jq -r --arg id "$3" '.[] | select(.pane_id == $id) | "me@mac \(.cwd | split("/") | last) % "' ;;
+    prompt='me@mac DIR % {}'; [[ ! -e $FAKE/prompt ]] || prompt=$(cat "$FAKE/prompt")
+    panes | jq -r --arg id "$3" --arg prompt "$prompt" '.[] | select(.pane_id == $id) | (.cwd | split("/") | last) as $dir | (.typed // "") as $typed
+      | $prompt | gsub("DIR"; $dir) | gsub("\\{\\}"; $typed)' ;;
+  "pane send-text") change --arg id "$3" --arg text "$4" 'if .pane_id == $id then .typed = (.typed // "") + $text else . end' ;;
   *) echo "herdr $*" >>"$FAKE/unknown"; exit 64 ;;
 esac

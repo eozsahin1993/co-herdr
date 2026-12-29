@@ -255,6 +255,9 @@ bin/coh                  the command: starts a coordinator with Remote Control, 
 bin/init.sh              what coh init sees to first: logins, trust, herdr itself
 bin/existing.sh          finds the coordinator a project has already, for coh init and /coh
 bin/resume.sh            brings coordinators back after a restart of herdr
+bin/open.sh              coh open, and what the key in herdr does
+bin/key.sh               coh key: that key, in herdr's config
+bin/uninstall.sh         coh uninstall
 bin/version.sh           coh --version and coh update
 bin/installed.sh         where co-herdr's own files are: the only place that knows
 bin/move.sh              brings them there from where they were before
@@ -266,6 +269,7 @@ agents/                  what is special about Claude Code, and how to add anoth
 themes/                  the colors for the user's messages
 get.sh                   gets what is missing, and co-herdr itself: what people pipe into bash
 install.sh               links it all into place, and gets the panes' program
+herdr-plugin.toml        what makes this repo a plugin of herdr
 release/release.sh       checks a version's tag, writes the notes, and publishes the release, in CI
 tests/                   every check: see developing.md
 docs/                    these pages, and what makes the README's recording and diagram
@@ -289,6 +293,13 @@ agents the herdr commands, as `~/.claude/skills/herdr`, if you have none.
 
 `start-helper.sh` and `wait-worker.sh` are old names of `start-worker.sh` and `wait-agent.sh`, kept so that sessions
 already running go on working.
+
+### The plugin
+
+New in 0.4.0. `herdr plugin install` clones this repo into a folder of herdr's own, and runs `get.sh --plugin` there. That installs co-herdr where it
+always goes, `~/.local/share/co-herdr`, so an update or removal of the plugin never pulls the links from under a running coordinator.
+What herdr then calls is `coh`: `coh open` for the key, and `coh resume --after-restart` when its server starts. Without the
+marketplace, `get.sh` links the plugin from co-herdr's own folder. herdr's name for it is `heel`.
 
 ### The panes' program
 

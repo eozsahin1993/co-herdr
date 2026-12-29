@@ -7,6 +7,7 @@
 #
 #   sidebar.sh            shows what would be added, and changes nothing
 #   sidebar.sh --write    adds it, and keeps the old config as <name>.before-co-herdr
+#   sidebar.sh --remove   takes them out again, if they are as they were added: for `coh uninstall`
 #   sidebar.sh --update [--dry-run]    for install.sh, so for `coh update`: only puts the lines of an
 #                         earlier co-herdr right, and says nothing if there are none
 #
@@ -20,21 +21,24 @@ set -euo pipefail
 say() { echo "sidebar: $*"; }
 die() { say "$*" >&2; exit 1; }
 
-write=false only_ours=false
+write=false only_ours=false remove=false
 case $#:$* in
   0:) ;;
   1:--write) write=true ;;
+  1:--remove) remove=true ;;
   1:--update) write=true only_ours=true ;;
   "2:--update --dry-run") only_ours=true ;;
   *)
-    if [[ $1 == --write || $1 == --update ]]; then shift; fi
+    if [[ $1 == --write || $1 == --remove || $1 == --update ]]; then shift; fi
     echo "coh: sidebar doesn't know $1. See: coh help sidebar" >&2; exit 2 ;;
 esac
 if ! command -v herdr >/dev/null; then
   ! $only_ours || exit 0
   die "herdr isn't installed"
 fi
-config=${HERDR_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml}
+# shellcheck source=bin/herdr-config.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../bin/herdr-config.sh"
+config=$herdr_config
 
 # The report writes the words for state_text and $working, and knows by them that these lines are here. herdr
 # writes state_text in the color its theme has for the agent's status. Its own words for that stay hidden.
@@ -77,6 +81,16 @@ reload="herdr server reload-config"
 by_hand() {
   printf 'To have this look, put this in %s by hand, in the tables you have:\n\n%s\n\nThen run: %s\n' "$config" "$lines" "$reload"
 }
+if $remove; then
+  if [[ ! -r $config ]] || ! grep '^# co-herdr: names only' "$config" >/dev/null; then say "co-herdr's lines aren't in $config"; exit 0; fi
+  tmp=$(mktemp -d) && [[ -n $tmp ]] || die "mktemp -d gave no folder"
+  trap 'rm -rf "$tmp"' EXIT
+  can_change_config || die "$why, so co-herdr's lines are still in it"
+  without_lines "$lines" "$tmp/config.toml"
+  ! cmp -s "$config" "$tmp/config.toml" || die "co-herdr's lines in $config were changed since, so they stay. Take them out by hand, from \"# co-herdr: names only\" on"
+  change_config "$tmp/config.toml"
+  exit 0
+fi
 row_by_hand() {
   ! $old_status || printf 'For the colors of herdr'"'"'s theme, put this in the place of the row with $need by hand:\n\n%s\n\n' "$status${adds:+$'\n'$adds}"
   ! $no_project || printf 'For the project behind the name of a lead, put this in the place of the row with the names by hand:\n\n%s\n\nBoth names fit with this in [ui]:\n\n%s\n\n' "$names" "$width"
@@ -149,16 +163,11 @@ if $update; then
     exit 0
   fi
 else
-  if [[ -s $config ]]; then
-    cat "$config" >"$new"
-    [[ -z $(tail -c 1 "$config") ]] || echo >>"$new"
-    echo >>"$new"
-  fi
-  printf '%s\n' "$lines" >>"$new"
+  with_lines "$lines" "$new"
 fi
-if ! problem=$(HERDR_CONFIG_PATH="$new" herdr config check 2>&1); then
+if ! herdr_takes "$new"; then
   say "herdr doesn't accept $config with the new lines, so it stays as it is. It says:"
-  printf '%s\n\n' "$problem"
+  printf '%s\n\n' "$why"
   if $update; then row_by_hand; else by_hand; fi
   exit 1
 fi
@@ -174,14 +183,8 @@ if ! $write; then
   printf '\n%s\n\nNothing is changed yet. To add it, run in a terminal: coh sidebar --write\n' "$lines"
   exit 0
 fi
-mkdir -p "$(dirname "$config")"
-if [[ -e $config ]]; then
-  keep="$config.before-co-herdr"
-  [[ ! -e $keep && ! -L $keep ]] || keep="$keep.$(date +%Y%m%d-%H%M%S)"  # never overwrite an earlier one
-  cp -p "$config" "$keep"
-  say "kept the old config as $keep"
-fi
-cat "$new" >"$config"  # into the file itself, which may be a link into someone's dotfiles
+change_config "$new"
+[[ -z $kept ]] || say "kept the old config as $kept"
 if $update; then
   say "updated the lines in $config."
   ! $old_status || say "They now have the colors of herdr's theme, and follow it."

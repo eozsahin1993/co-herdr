@@ -140,7 +140,7 @@ case ${1:-} in
     [[ $# -le 2 ]] || wrong "" "help takes one command"
     show_help "${2:-}"; exit ;;
   # Not init and a name: their flags are read below, where one can be the value of another.
-  report|usage|settings|layout|resume|sidebar|bar|update|--version)
+  report|usage|settings|layout|resume|open|sidebar|key|bar|update|uninstall|--version)
     for word in "${@:2}"; do
       case $word in -h|--help) show_help "$1"; exit ;; esac
     done ;;
@@ -192,6 +192,26 @@ if [[ ${1:-} == resume ]]; then
   # shellcheck source=bin/resume.sh
   source "$(dirname "$self")/resume.sh"
   resume "$@"
+  exit
+fi
+# `coh open` goes to the project's coordinator, and brings it back or starts it if need be. `coh key` is about the key
+# for that in herdr, and `coh uninstall` takes co-herdr away again.
+if [[ ${1:-} == open ]]; then
+  # shellcheck source=bin/open.sh
+  source "$(dirname "$self")/open.sh"
+  open_coordinator "${@:2}"
+  exit
+fi
+if [[ ${1:-} == key ]]; then
+  # shellcheck source=bin/key.sh
+  source "$(dirname "$self")/key.sh"
+  key_command "${@:2}"
+  exit
+fi
+if [[ ${1:-} == uninstall ]]; then
+  # shellcheck source=bin/uninstall.sh
+  source "$(dirname "$self")/uninstall.sh"
+  uninstall "${@:2}"
   exit
 fi
 # `coh bar` is for herdr's own bar, which runs it every few seconds: see dashboard/sidebar.sh.

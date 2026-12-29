@@ -10,7 +10,7 @@ made_up() {
   made="$T/made"
   git init -q "$made"; cd "$made" || exit 1; git symbolic-ref HEAD refs/heads/main
   mkdir -p tests/fakes dashboard/src bin
-  cp "$root"/tests/{run.sh,lib.sh,touched.py,before-push.sh} tests/
+  cp "$root"/tests/{run.sh,lib.sh,touched.py,before-push.sh,try.sh} tests/
   echo 'program="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bin/none"' >dashboard/binary.sh
   script dashboard/fetch.sh 'mkdir -p dashboard/bin; printf "#!/bin/sh\n" >dashboard/bin/none; chmod +x dashboard/bin/none'
   script tests/shellcheck.sh 'echo "$PWD/tests/fakes/shellcheck"'; script tests/fakes/shellcheck '! grep -s "echo badl[y]" "${!#}"'
@@ -39,6 +39,17 @@ one_that_fails_does_not_go_out() {
   passes git push origin feat/x; there feat/x "$(git rev-parse HEAD)"; has "passed its quick checks, with main at"
   script bin/plum.sh 'echo badly'; a_test plum :; save "a warning"
   exits 1 git push origin feat/x; has "FAIL  shellcheck: bin/plum.sh"
+}
+
+# How tests/try.sh does that is in test-try.sh. Main and tags go out as they did.
+all_checks_at_github_come_before_the_push() {
+  made_up; script tests/try.sh 'echo "tried $(git log -1 --format=%s "$1") for $2"; [[ $(git log -1 --format=%s "$1") != bad ]]'; save good
+  passes git push origin feat/x; has "tried good for origin"; there feat/x "$(git rev-parse HEAD)"
+  script bin/apple.sh 'echo from apple # new'; save bad; exits 1 git push origin feat/x; there feat/x "$(git rev-parse HEAD~1)"
+  has "Not pushed: $(git rev-parse --short=7 HEAD) has not passed all checks at GitHub"
+  # A branch of a try is there to be checked. A mistake here ends it before.
+  passes git push origin HEAD:refs/heads/try/some; lacks tried; passes git push origin HEAD:main; lacks tried
+  script bin/apple.sh 'echo from a tree'; save worse; exits 1 git push origin feat/x; lacks tried
 }
 
 the_commit_counts_and_not_the_folder() {
@@ -151,7 +162,7 @@ what_takes_too_long_is_left_to_ci_and_named() {
   local pid
   made_up; a_test apple "echo \$\$ >'$T/runs'; sleep 60"; a_test plum "sleep 0"; save "a slow one"
   export COH_LIMIT=6; passes git push origin feat/x; there feat/x "$(git rev-parse HEAD)"
-  has "note  not finished in the time, and left to CI: apple:works"; has "1 of the 2 checks that go with the change"
+  has "note  not finished in the time, and left to GitHub: apple:works"; has "1 of the 2 checks that go with the change"
   read -r pid <"$T/runs"; ! kill -0 "$pid" 2>/dev/null || fail "the check goes on"
   lacks "already"; passes tests/before-push.sh; lacks "already"   # so it's still not taken for passed
   a_test plum "fail 'plum is broken'"; save broken; exits 1 git push origin feat/x; has "FAIL  plum: works"; lacks "FAIL  apple"
@@ -186,7 +197,7 @@ a_process_in_a_group_of_its_own_ends_too() {
 what_has_failed_counts_also_if_the_run_never_ends() {
   made_up; script tests/run.sh 'echo "FAIL  apple: works"; sleep 60'; save "a run that hangs"
   export COH_LIMIT=1; exits 1 git push origin feat/x; has "FAIL  apple: works"
-  script tests/run.sh 'sleep 60'; save "another"; passes git push origin feat/x; has "left to CI: tests/run.sh itself"
+  script tests/run.sh 'sleep 60'; save "another"; passes git push origin feat/x; has "left to GitHub: tests/run.sh itself"
 }
 
 after_a_while_none_begins() {
@@ -273,6 +284,7 @@ nothing_is_ended_or_deleted_but_by_its_own_folder() {
 }
 
 check one_that_fails_does_not_go_out
+check all_checks_at_github_come_before_the_push
 check the_commit_counts_and_not_the_folder
 check it_is_checked_with_main_merged_in
 check one_that_has_passed_is_not_checked_again
