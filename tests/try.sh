@@ -84,10 +84,11 @@ while :; do
   (( minutes < ${COH_TRY_MINUTES:-30} )) || refuse "the checks at GitHub aren't done after $minutes minutes: $(cut -f3 <<<"$runs" | paste -sd ' ' -)"
 done
 
-# what_failed <run>: what the failed jobs of that run said, without the checks that passed and the commands of the steps.
+# what_failed <run>: what the failed jobs of that run said, without the checks that passed and the commands of the steps. Of each at
+# most 100 lines, and the beginning of a long one: all that a terminal has shown can be in one.
 what_failed() {
   gh run view "$1" -R "$repo" --log-failed 2>&1 </dev/null | sed $'s/\033\\[[0-9;?]*[A-Za-z]//g' | LC_ALL=C tr -d '\000-\010\013-\037\177' | awk -F '\t' '
-    function flush(  i) { for (i = (n > 100 ? n - 99 : 1); i <= n; i++) print "  " lines[i]; n = 0 }
+    function flush(  i) { for (i = (n > 100 ? n - 99 : 1); i <= n; i++) print "  " substr(lines[i], 1, 300); n = 0 }
     { job = NF > 2 ? $1 : ""; line = $0; if (NF > 2) { sub(/^[^\t]*\t[^\t]*\t/, "", line); sub(/^[^ ]*Z /, "", line) } }
     job != last { flush(); held = 0; quiet = 0; if (job != "") print job ":"; last = job }
     line ~ /^##\[group\]/ { quiet = 1 }
@@ -110,7 +111,7 @@ while IFS=$'\t' read -r id _ link workflow ended; do
   printf 'FAIL  %s at GitHub, with main at %s merged in: %s\n%s\n' "$workflow" "${main:0:7}" "$bad" "$link"
   what_failed "$id" | tee "$said"
   names=$(sed -n 's/^  FAIL  //p' "$said" | sort -u)
-  sed "s/^/$files /" <<<"${names:-$workflow: $bad}" >>"$by_chance"
+  while IFS= read -r name; do echo "$files $name"; done <<<"${names:-$workflow: $bad}" >>"$by_chance"
 done <<<"$runs"
 if [[ -n $red ]]; then
   echo "If that has nothing to do with the change, push once more: what passes then is named as one that fails by chance"
@@ -121,7 +122,7 @@ echo "$commit $main" >>"$passed"
 names=$(sed -n "s/^$files //p" "$by_chance" 2>/dev/null | sort -u || true)
 if [[ -n $names ]]; then
   echo "note  failed in a try of these same files before, and passed now. Unless main has changed that, it fails by chance: fix it, or name it in your report"
-  sed 's/^/        /' <<<"$names"
+  while IFS= read -r name; do echo "        $name"; done <<<"$names"
 fi
 echo "$short passed all checks at GitHub, with main at ${main:0:7} merged in, in $(( (SECONDS - began + 30) / 60 )) minutes:"
 cut -f3 <<<"$runs" | sed 's/^/  /'

@@ -59,9 +59,9 @@ a_red_job_is_what_counts() {
   made; jobs lints:success "tests (1):failure" "tests (2):timed_out" >"$T/jobs.1"
   { printf 'tests (1)\tRun tests/run.sh\t2026-01-01T00:00:00.1Z %s\n' '##[group]Run tests/run.sh' 'the command' '##[endgroup]' '      stopped up to step 3' 'ok    move: works' \
       $'      expected: \033[31mapple\033[0m' '      got:      pear' 'FAIL  fruit: is an apple' 'ok    late: works'
-    printf 'tests (2)\tRun tests/run.sh\t2026-01-01T00:00:00.1Z FAIL  other: works\n'; } >"$T/log.1"
+    printf 'tests (2)\tRun tests/run.sh\t2026-01-01T00:00:00.1Z %s\n' "$(printf '%5000s' '' | tr ' ' x)" 'FAIL  other: works'; } >"$T/log.1"
   exits 1 tests/try.sh; has "FAIL  checks at GitHub, with main at"; has "merged in: failure tests (1), timed_out tests (2)"; has "https://at.example/1"
-  has $'tests (1):\n        expected: apple\n        got:      pear\n  FAIL  fruit: is an apple\ntests (2):\n  FAIL  other: works'
+  has $'tests (1):\n        expected: apple\n        got:      pear\n  FAIL  fruit: is an apple\ntests (2):\n  xxx'; has $'xxx\n  FAIL  other: works'; (( ${#out} < 2000 )) || fail "too much: ${#out}"
   lacks "ok   "; lacks "step 3"; lacks "the command"; lacks "FAIL  install"; equals "$(tries)" ""
   exits 1 tests/try.sh; lacks already
   jobs lints:skipped tests:skipped >"$T/jobs.1"; exits 1 tests/try.sh; has "none of its jobs ran"
