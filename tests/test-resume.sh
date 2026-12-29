@@ -471,7 +471,7 @@ what_runs_there_for_a_moment_is_waited_for() {
   jq -c '.runs = "something"' "$FAKE/panes" >"$T/p"; cp "$T/p" "$FAKE/panes"
   # Typed, it doesn't wait.
   leaves; has "web-coord: something else runs in its pane: left alone"; has "web-general: something else runs in its pane: left alone"
-  printf '#!/bin/bash\njq -c ".runs = \\"\\"" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"\n' >"$T/bin/sleep"
+  printf '#!/bin/bash\nherdr pane run w1 ""; herdr pane run p2 ""\n' >"$T/bin/sleep"
   after_restart; has "web-general: started with a new conversation"; has "web-coord: back, with its conversation"; not_called "notification show"
 }
 

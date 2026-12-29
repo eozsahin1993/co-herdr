@@ -18,8 +18,16 @@ option() {
 
 # The panes, in $FAKE/panes: name, folder, place, and what runs in it ("" is a shell at its prompt).
 panes() { list panes; }
-change() { jq -c "$@" "$FAKE/panes" >"$FAKE/panes.new"; mv "$FAKE/panes.new" "$FAKE/panes"; }
-add_pane() { jq -nc "$@" '{pane_id: $id, workspace_id: $ws, tab_id: $tab, label: null, cwd: $cwd, runs: "", rect: $rect}' >>"$FAKE/panes"; }
+# One change at a time, as several sessions can come back at once. (A test's own sleep may do nothing.)
+locked() (
+  until mkdir "$FAKE/lock" 2>/dev/null; do [[ -d $FAKE ]] || exit 1; /bin/sleep 0.02; done
+  trap 'rmdir "$FAKE/lock"' EXIT
+  "$@"
+)
+rewrite() { local file=$1; shift; jq -c "$@" "$file" >"$file.new" && mv "$file.new" "$file"; }
+change() { locked rewrite "$FAKE/panes" "$@"; }
+add_pane() { locked new_pane "$@"; }
+new_pane() { jq -nc "$@" '{pane_id: $id, workspace_id: $ws, tab_id: $tab, label: null, cwd: $cwd, runs: "", rect: $rect}' >>"$FAKE/panes"; }
 
 # created <path> [<label>]: with $FAKE/lists-new, a workspace w-<label> that is listed from then on.
 created() {
@@ -62,7 +70,7 @@ case "${1:-} ${2:-}" in
   # An agent's name goes with its pane.
   "pane close")
     change --arg id "$3" 'select(.pane_id != $id)'
-    if [[ -e $FAKE/agents ]]; then jq -c --arg id "$3" 'select(.pane_id != $id)' "$FAKE/agents" >"$FAKE/agents.new"; mv "$FAKE/agents.new" "$FAKE/agents"; fi ;;
+    if [[ -e $FAKE/agents ]]; then locked rewrite "$FAKE/agents" --arg id "$3" 'select(.pane_id != $id)'; fi ;;
   "pane swap")
     a=$(option --source-pane "$@"); b=$(option --target-pane "$@")
     change --arg a "$a" --arg b "$b" --argjson all "$(panes)" '($all | map({(.pane_id): .rect}) | add) as $at
