@@ -215,7 +215,11 @@ when_it_fails_the_tool_runs() {
 }
 
 # guard_of <agent>: the hooks that Claude got in its --settings.
-guard_of() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls" | jq -c '.hooks // empty'; }
+guard_of() {
+  local given; given=$(sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls")
+  if [[ $given == /* ]]; then given=$(cat "$given"); fi  # a lead's and a worker's are in a file
+  jq -c '.hooks // empty' <<<"$given"
+}
 
 # ends_reviews <hooks>: the coh-review skill's hook is there, for all that can end a review, and runs as Claude Code runs it.
 ends_reviews() {
