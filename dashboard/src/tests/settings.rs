@@ -1762,3 +1762,46 @@ fn looking_at_the_table_writes_nothing() {
     app.has("rule\tproject\tSetup: npm ci");
     assert_eq!(app.all(), before);
 }
+
+/// It has no name in / and in a folder that is gone. An item of "Next up" was in a file ".md" then, and nobody saw it again.
+#[test]
+fn without_a_project_nothing_is_written_for_one() {
+    let mut app = App::new();
+    app.passes("--shared | set | Review | skim");
+    let before = app.all();
+    let calls = [
+        "set | Review | thorough",
+        "set | Setup | npm ci",
+        "pick | Review | thorough",
+        "back | Review | thorough |  | ",
+        "add | Two at a time",
+        "add | --rule | Later: two at a time",
+        "remove | Review",
+        "remove | Two at a time",
+        "next | add | an idea",
+        "next | remove | 1",
+        "tidy",
+        "path",
+    ];
+    for call in calls {
+        for is_one in [false, true] {
+            let settings = Settings::new(&app.place, &Project { name: String::new(), is_one });
+            let said = settings.run(&words(call));
+            assert!(matches!(app.heard(said), Some(Wrong::Said(_))), "{call}");
+            assert!(app.out.contains("so nothing was changed") && app.out.contains("--project <name>"), "{call}: {}", app.out);
+        }
+    }
+    assert_eq!(app.all(), before);
+    // Reading goes on, by what counts for all projects, and so does what is for all of them.
+    let mut call = |shared: bool, call: &str| {
+        let settings = Settings::new(&app.place, &Project { name: String::new(), is_one: false }).for_all(shared);
+        let said = settings.run(&words(call));
+        assert_eq!(app.heard(said), None, "{call}");
+        app.out.clone()
+    };
+    assert_eq!(call(false, "get | Review"), "skim");
+    assert_eq!(call(false, "next"), "nothing next up");
+    call(true, "set | Review | none");
+    assert_eq!(call(false, "get | Review"), "none");
+    assert!(!call(false, "table").contains("project\t"));
+}

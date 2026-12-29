@@ -397,7 +397,7 @@ impl Files {
     /// Whether the project's file has more than settings, or settings that the one for all projects says the same of.
     fn untidy(&self) -> Result<Option<Untidy>> {
         let before = read(&self.own)?.unwrap_or_default();
-        if before.is_empty() {
+        if before.is_empty() || self.project.is_empty() {
             return Ok(None);
         }
         let shared = read(&self.shared).ok().flatten().unwrap_or_default();

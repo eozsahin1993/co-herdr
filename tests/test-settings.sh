@@ -376,6 +376,17 @@ here_is_a_project_without_a_repository_too() {
   passes "$settings" table; has $'project\tdesk'; equals "$(field Merge 5)" me
 }
 
+# There the item was in projects/notes/.md, and nobody saw it again.
+in_no_project_next_up_is_refused() {
+  mkdir "$T/gone"; cd "$T/gone" || exit 1; rmdir "$T/gone"
+  exits 1 "$settings" next add "an idea"; has "or is gone, so nothing was changed"
+  passes "$settings" --project app next add "an idea"
+  cd / || exit 1
+  exits 1 "$settings" next add "another"; has "settings.sh --project <name>"
+  passes "$settings" next; equals "$out" "nothing next up"
+  [[ ! -e $(data)/projects/notes/.md && ! -e $(data)/projects/.md ]] || fail "it's in a file without a name"
+}
+
 # field <Key> <n>: that field of its line in the table.
 field() { awk -F'\t' -v key="$1" -v n="$2" '$1 == "setting" && $2 == key {print $n}' <<<"$out"; }
 
@@ -430,6 +441,7 @@ check wrong_calls_print_the_usage
 check an_answer_that_cannot_be_written_is_no_answer
 check what_cant_be_written_is_said
 check here_is_a_project_without_a_repository_too
+check in_no_project_next_up_is_refused
 check the_table_outside_a_project_is_for_all_of_them
 check now_says_what_the_default_is
 finish

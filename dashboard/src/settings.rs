@@ -622,7 +622,7 @@ impl Settings {
     /// Outside a repo and without any settings yet, it's about those for all projects.
     fn for_all_outside(&mut self) {
         let there = [&self.files.own, &self.files.notes].iter().any(|name| path(name).exists());
-        self.is_shared = self.is_shared || !(self.is_project || there);
+        self.is_shared = self.is_shared || self.files.project.is_empty() || !(self.is_project || there);
     }
 
     /// The table of `heel settings`.
@@ -834,6 +834,16 @@ impl Settings {
         let shows = matches!(args, ["show", "--chat" | "--terminal", ..]);
         if self.is_shared && !shows && !args.first().is_some_and(|command| FOR_ALL.contains(command)) {
             return Err(Wrong::Usage);
+        }
+        // Such as / or a folder that is gone, of a topic that was cleaned up: what is written for it would be in a file without
+        // a name, where nobody looks.
+        let writes = matches!(args, ["tidy" | "back" | "pick" | "set" | "add" | "remove" | "path", ..] | ["next", _, ..]);
+        if writes && !self.is_shared && self.files.project.is_empty() {
+            return Err(Wrong::Said(
+                "this folder has no name that a project could have, or is gone, so nothing was changed. Run it in the project's \
+                 folder, or say which one it is: settings.sh --project <name> ..."
+                    .to_owned(),
+            ));
         }
         let key = |name: &str| Key::named(meant(name)).ok_or(Wrong::Usage);
         match args {
