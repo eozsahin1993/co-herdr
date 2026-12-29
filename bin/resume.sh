@@ -27,35 +27,42 @@ source "$(dirname "$self")/prompt.sh"
 say() { echo "$who: $*"; }
 
 # is_this <info>: whether what is in front there is this command itself, typed in that pane.
-is_this() { [[ $(jq -r .foreground_process_group_id <<<"$1") == "$(ps -o pgid= -p $$ | tr -d ' ')" ]]; }
+is_this() {
+  local group
+  if [[ -r $proc/$$/stat ]]; then group=$(sed 's/.*) //' "$proc/$$/stat" | cut -d' ' -f3); else group=$(ps -o pgid= -p $$ | tr -d ' '); fi
+  [[ $(jq -r .foreground_process_group_id <<<"$1") == "$group" ]]
+}
 status_of() { herdr pane list | jq -r --arg pane "$1" '.result.panes[] | select(.pane_id == $pane) | .agent_status // "unknown"'; }
 
 # end_agent <pane> <pid>: asks it to end, as closing the terminal does, and waits for the shell.
 end_agent() {
   local now
   kill -TERM "$2" 2>/dev/null || return 1
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  for _ in {1..40}; do
     if ! kill -0 "$2" 2>/dev/null && now=$(info "$1") && at_prompt "$now"; then return 0; fi
-    sleep 0.5
+    a_moment
   done
   return 1
 }
 
 # start_agent: starts it in $pane with $agent_args. herdr can take a moment to see that the one before is gone, and until then
 # the name or the pane is taken, and the shell a moment to take a long line. What herdr last said is in $reply, or "typed" if
-# the prompt may not be empty. $new needs no prompt that we know: there it's enough that nobody has used it yet.
+# the prompt may not be empty.
 start_agent() {
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if [[ $pane == "$new" ]] && ! $focus_moved; then look_at "$new"; fi
-    if ! is_empty "$pane" && { [[ $pane != "$new" ]] || ! is_untouched "$new" "$opened"; }; then reply=typed; return 1; fi
+    if [[ $pane == "$new" ]]; then is_free; else is_empty "$pane"; fi || { reply=typed; return 1; }
     if reply=$(herdr agent start "$who" --kind "$agent_kind" --pane "$pane" --timeout 60000 -- "${agent_args[@]}" 2>&1); then return 0; fi
     [[ $reply == *agent_name_taken* || $reply == *agent_pane_busy* || $reply == *agent_start_input_failed* ]] || break
-    sleep 1
+    a_moment; a_moment; a_moment; a_moment
   done
   return 1
 }
 # start_beside: the same in a new pane next to $old, which stays open.
-start_beside() { new_pane && pane=$new && start_agent; }
+start_beside() {
+  [[ -n $new ]] || new_pane || return 1
+  pane=$new
+  start_agent
+}
 # start_instead <conversation>: in a new pane, and $old closes, if there is only herdr's own in it. Where its claude --resume
 # found no conversation, a pane keeps the name for as long as it's there.
 start_instead() {
@@ -64,16 +71,39 @@ start_instead() {
   nothing_else "$1" || return 1
   if [[ -z $new ]] && ! new_pane; then reply=$taken; return 1; fi
   # That took a moment. And it only closes if the new one can be used.
-  look_at "$new"
-  { is_empty "$new" || is_untouched "$new" "$opened"; } && nothing_else "$1" && herdr pane close "$old" >/dev/null 2>&1 || return 1
-  pane=$new focus_moved=true  # if the old one had it
+  is_free && nothing_else "$1" && herdr pane close "$old" >/dev/null 2>&1 || return 1
+  pane=$new old_closed=true  # and the focus is in the new one, if the old one had it
   start_agent
 }
 new_pane() {
   new=$(herdr pane split "$old" --direction down --ratio 0.5 --cwd "$dir" --no-focus 2>/dev/null | jq -er .result.pane.pane_id) || { new="" reply="no room"; return 1; }
   # How it looks before anyone types there, or nothing if that can't be told.
-  opened="" used=false first=""
-  if settled "$new"; then first=$children; if is_untouched "$new" "$screen"; then opened=$screen; fi; fi
+  opened="" used=false first=unknown
+  if settled "$new"; then
+    note_children "$new"
+    if is_untouched "$new" "$screen"; then opened=$screen; fi
+  fi
+}
+# a_moment: a short wait, in which the focus of $new doesn't go unnoticed. Once the old one is closed it may have come from there,
+# so it says nothing anymore.
+a_moment() {
+  if [[ -n $new ]] && ! $old_closed; then look_at "$new"; fi
+  sleep 0.25
+}
+# is_free: whether a session can start in $new: with an empty prompt, or as it was when it had just opened. A prompt can also change
+# by itself, as when the shell is through with a slow start. It has, if the focus never was there.
+is_free() {
+  local now
+  if is_empty "$new"; then return 0; fi
+  if [[ -n $opened ]] && at_prompt "$(info "$new")" && now=$(screen_of "$new") && [[ $now == "$opened" ]]; then return 0; fi
+  ! $old_closed && ! $used && settled "$new" && ! $used || return 1
+  opened=$screen
+}
+# put_away: closes $new again, if surely nothing is in it.
+put_away() {
+  look_at "$new"
+  if is_untouched "$new" "$opened" && has_no_job "$new" && herdr pane close "$new" >/dev/null 2>&1; then new=""
+  else say "pane $new, opened for it, stays open, as something may be in it"; fi
 }
 # in_use: whether the Claude in $pane works, asks something, or holds text that isn't sent. Says so.
 in_use() {
@@ -122,8 +152,8 @@ restarted_prompt="You have just been restarted, with this conversation, and the 
 # bring_back <checkout path of its worktree, or nothing>. Fails with 1 if it still needs something of the user's, with 3
 # if herdr hasn't started its pane yet, and with 4 if it or its pane is in use right now.
 bring_back() {
-  local place=$1 panes pane=$into model="" effort="" id="" now running="" pid="" file="" name dir other base="" typed_there=false
-  local no_repo=true new="" opened="" screen="" children="" first="" used=false reply="" focus_moved=false had
+  local place=$1 panes pane=$into model="" effort="" id="" now running="" pid="" file="" name dir other typed_there=false
+  local no_repo=true new="" opened="" screen="" first=unknown used=false reply="" old_closed=false learned=0 said had
   panes=$(herdr pane list --workspace "$ws" | jq -c .result.panes)
 
   # Complete already?
@@ -214,16 +244,35 @@ bring_back() {
   fi
 
   if [[ -n $pid ]] && in_use; then return 4; fi
-  if ! learn_prompt "$pane" "$dir"; then say "herdr opened no new pane beside its own, so nothing was changed: is there room for one?"; return 1; fi
+  learn_prompt "$pane" "$dir" || learned=$?
+  if [[ $learned == 1 ]]; then say "herdr opened no new pane beside its own, so nothing was changed: is there room for one?"; return 1; fi
   [[ -z $probe ]] || say "pane $probe, opened to see how an empty prompt looks here, stays open, as something may be in it"
+  # Nothing ends before another one surely has a place. It has, if a new pane has just shown a prompt that we know, and is gone
+  # again: then in the pane it had, or in one like that. If not, that one is opened first.
+  local old=$pane
+  if [[ -n $pid && ( -z $empty || -n $probe ) ]]; then
+    if [[ $learned == 2 ]] || ! new_pane || ! is_free; then
+      [[ -z $new ]] || put_away
+      say "no new pane beside its own is surely free for another $agent_name, so this one was left as it is: run coh resume again in a terminal"
+      return 1
+    fi
+  fi
   if [[ -n $pid ]]; then
-    if in_use; then return 4; fi  # that took a moment
-    if ! end_agent "$pane" "$pid"; then say "its $agent_name didn't end, so no other one was started: look at pane $pane"; return 1; fi
-    for _ in 1 2 3 4 5 6 7 8; do if is_empty "$pane"; then break; fi; sleep 0.25; done  # until the prompt is drawn
+    if said=$(in_use); then  # that took a moment
+      [[ -z $new ]] || put_away
+      echo "$said"; return 4
+    fi
+    if ! end_agent "$pane" "$pid"; then
+      [[ -z $new ]] || put_away
+      say "its $agent_name didn't end, so no other one was started: look at pane $pane"; return 1
+    fi
+    for _ in 1 2 3 4 5 6 7 8; do if is_empty "$pane"; then break; fi; a_moment; done  # until the prompt is drawn
   fi
   # In the pane it had, if its prompt is surely empty, and else beside it.
-  local started=false old=$pane beside=""
-  if start_agent; then started=true
+  local started=false beside=""
+  if start_agent; then
+    started=true
+    [[ -z $new ]] || put_away
   elif [[ $reply == typed ]] && start_beside; then
     started=true beside=". The pane it had is still open beside it, as something may be typed there"
   elif [[ $reply == *agent_name_taken* ]] && start_instead "$had"; then started=true; fi
@@ -231,11 +280,11 @@ bring_back() {
     local ended="" again=" again in a terminal"
     if [[ -n $file ]]; then again="run coh resume $who$again"; else again="run coh resume $who --fresh$again"; fi
     [[ -z $pid ]] || ended="its $agent_name has ended, and "
-    if [[ -n $new ]]; then look_at "$new"; fi
-    if [[ -n $new && $reply == *agent_name_taken* ]] && ! { is_untouched "$new" "$opened" && herdr pane close "$new" >/dev/null 2>&1; }; then
-      say "pane $new, opened for it, stays open, as something may be in it"
-    fi
+    # Not if the old one is gone: there would be none left.
+    if [[ -n $new && ( $pane != "$new" || $reply == *agent_name_taken* ) ]] && ! $old_closed; then put_away; fi
+    if $old_closed && [[ $reply == *agent_name_taken* ]]; then reply="name lost"; fi
     case $reply in
+      "name lost") say "${ended}herdr still has its name, although the pane with it is closed, so it couldn't be started. Pane $new is open for it: $again" ;;
       *agent_name_taken*) say "${ended}herdr still has its name on pane $old, so it couldn't be started. There may be something of yours in that pane, so it's still open: close it, then $again" ;;
       typed) say "${ended}something may be typed in pane $pane too, so it wasn't started there: send it or delete it, then $again" ;;
       "no room") say "${ended}something may be typed in pane $old, and there was no room for another one: make some, then $again" ;;

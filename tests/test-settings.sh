@@ -343,6 +343,16 @@ settings_outside_the_tests_are_refused() {
 
 # --- What the table asks ---
 
+# Nothing at all with exit 0 would be taken for "not set". A file that may not grow is as good as a full disk.
+an_answer_that_cannot_be_written_is_no_answer() {
+  local program; passes "$settings" set Review thorough
+  program=$(bash -c 'source "$1/dashboard/settings-program.sh"; settings_ready; echo "$settings_program"' _ "$root")
+  small() ( trap '' XFSZ; ulimit -f 0; "$program" settings.sh "$(data)" --project app "$@" >"$T/said" )
+  exits 1 small get Review; has "settings.sh: not all that it has to say could be written"; equals "$(cat "$T/said")" ""
+  # Who stops reading has what they wanted.
+  { "$settings" show; echo $? >"$T/status"; } | true; equals "$(cat "$T/status")" 0
+}
+
 # In the words of settings.sh, whatever the commands it runs say before that.
 what_cant_be_written_is_said() {
   passes "$settings" set Review skim
@@ -417,6 +427,7 @@ check a_worktree_shares_its_repos_settings
 check a_git_that_was_stopped_is_no_answer
 check project_flag_picks_another_project
 check wrong_calls_print_the_usage
+check an_answer_that_cannot_be_written_is_no_answer
 check what_cant_be_written_is_said
 check here_is_a_project_without_a_repository_too
 check the_table_outside_a_project_is_for_all_of_them

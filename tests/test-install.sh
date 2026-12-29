@@ -126,7 +126,7 @@ without_the_program_it_says_what_to_do() {
   local clone="$T/co-herdr"
   copy "$clone"; herdrs_skill
   # Not published yet, or a change of one's own. The rest is installed all the same.
-  export COH_PANES_URL="file://$T/panes"
+  export COH_PANES_URL="file://$T/panes" COH_FETCH_PAUSE=0
   passes "$clone/install.sh"
   in_words "isn't published yet" "CI builds it within minutes" "$clone/dashboard/build.sh"
   [[ -x $HOME/.local/bin/coh ]] || fail "the rest wasn't installed"
@@ -136,12 +136,68 @@ without_the_program_it_says_what_to_do() {
   passes "$clone/install.sh"; has "its checksum is wrong"
   equals "$(ls "$clone/dashboard/bin")" ""
   COH_PANES_URL="http://127.0.0.1:1" exits 1 "$clone/dashboard/fetch.sh"
-  in_words "the download failed" "Once you're online"
+  in_words "the download failed: curl: (7)" "Are you online?"
   COH_PANES_URL="http://127.0.0.1:1" has_no_settings "$clone"
   mkdir "$T/bin"; printf '#!/bin/sh\necho Plan9\n' >"$T/bin/uname"; chmod +x "$T/bin/uname"
   PATH="$T/bin:$PATH" exits 3 "$clone/dashboard/fetch.sh"
   in_words "no ready-made one for Plan9" "https://rustup.rs"
 }
+# The connection can break for a moment, and a broken file is as good as none.
+a_download_that_breaks_is_tried_again() {
+  local clone="$T/co-herdr" broken
+  copy "$clone"; publish "$clone"; export COH_FETCH_PAUSE=0
+  for broken in "35 000 TLS connect error" "22 503 The requested URL returned error: 503" "0 200 <html>log in</html>" \
+    $'-\n18 200 transfer closed with outstanding read data remaining' $'-\n0 200 half of it' \
+    $'28 000 Connection timed out\n-\n56 200 Connection reset by peer'; do
+    rm -rf "$clone/dashboard/bin"; curl_says "$broken"
+    PATH="$T/bin:$PATH" passes "$clone/dashboard/fetch.sh"; has "installed "; lacks missing; fetched "$clone"
+  done
+}
+
+what_went_wrong_with_a_download_is_said() {
+  local clone="$T/co-herdr"; copy "$clone"; publish "$clone"; export COH_FETCH_PAUSE=0
+  # Three times the same, and never that somebody is offline who isn't.
+  breaks "56 000 Recv failure: Connection reset by peer" 3 "the download failed: curl: (56) Recv failure: Connection reset by peer" "Run this again"; lacks online
+  breaks "22 503 The requested URL returned error: 503" 3 "the server answered with the error 503" "Run this again"; lacks published
+  breaks "22 403 The requested URL returned error: 403" 3 "the error 403"; lacks published
+  breaks "6 000 Could not resolve host: github.com" 3 "Could not resolve host: github.com" "Are you online?"
+  breaks "23 200 Failure writing output to destination" 3 "Failure writing output" "Is there room on the disk?"
+  breaks "0 200 <html>log in</html>" 3 "isn't the list of checksums" "want you to log in first?"
+  # That it isn't there is an answer: once is enough.
+  breaks "22 404 The requested URL returned error: 404" 1 "isn't published yet"
+}
+# breaks <what curl does> <how often it's asked> <words>...
+breaks() {
+  local times=$2; curl_says "$1" "$1" "$1" "$1"; shift 2
+  PATH="$T/bin:$PATH" exits 1 "$clone/dashboard/fetch.sh"; in_words "$@"
+  equals "$(wc -l <"$T/asked" | tr -d ' ')" "$times"; equals "$(ls "$clone/dashboard/bin")" ""
+}
+# curl_says <what>...: the next calls of the curl in $T/bin: "<exit status> <http status> <words>", with status 0 the words are the
+# file, or - for the real one, as all calls after these.
+curl_says() {
+  local real; real=$(PATH="${PATH//"$root/tests/fakes:"/}" command -v curl)
+  mkdir -p "$T/bin"; printf '%s\n' "$@" >"$T/next"; : >"$T/asked"
+  cat >"$T/bin/curl" <<END
+#!/bin/bash
+echo "\${!#}" >>"$T/asked"
+next=\$(head -n 1 "$T/next"); sed 1d "$T/next" >"$T/rest"; mv "$T/rest" "$T/next"
+[[ -n \$next && \$next != - ]] || exec "$real" "\$@"
+read -r status code words <<<"\$next"
+while [[ \$1 != -o ]]; do shift; done
+if [[ \$status == 0 ]]; then echo "\$words" >"\$2"; else echo "curl: (\$status) \$words" >&2; fi
+printf %s "\$code"; exit "\$status"
+END
+  chmod +x "$T/bin/curl"
+}
+
+a_file_with_a_wrong_checksum_is_never_kept_or_run() {
+  local clone="$T/co-herdr" file; copy "$clone"; publish "$clone" 0000; export COH_FETCH_PAUSE=0
+  for file in "$T"/panes/*/coh-panes-*; do printf '#!/bin/sh\ntouch "%s"\n' "$T/ran" >"$file"; done
+  exits 1 "$clone/dashboard/fetch.sh"; has "its checksum is wrong"
+  [[ ! -e $T/ran ]] || fail "it ran"
+  equals "$(ls -A "$clone/dashboard/bin")" ""
+}
+
 # has_no_settings <clone>: nothing is said that could be taken for a value, and nobody goes on without.
 has_no_settings() {
   local settings="$1/skills/coh-settings/settings.sh" command
@@ -371,6 +427,9 @@ check leads_keep_the_worker_model_after_an_update
 check a_renamed_clone_takes_its_links_along
 check the_program_is_fetched_and_goes_with_the_clone
 check without_the_program_it_says_what_to_do
+check a_download_that_breaks_is_tried_again
+check what_went_wrong_with_a_download_is_said
+check a_file_with_a_wrong_checksum_is_never_kept_or_run
 check the_settings_outlive_a_change_of_the_panes
 check only_coh_is_in_the_menu
 check gh_stack_is_found_in_a_long_list

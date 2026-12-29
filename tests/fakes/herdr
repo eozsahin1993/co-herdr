@@ -63,6 +63,8 @@ case "${1:-} ${2:-}" in
     change --arg id "$3" --argjson rect "$(jq -c '.[0]' <<<"$halves")" 'if .pane_id == $id then .rect = $rect else . end'
     add_pane --arg id "p$n" --arg ws "$(jq -r .workspace_id <<<"$old")" --arg tab "$(jq -r .tab_id <<<"$old")" \
       --arg cwd "$(option --cwd "$@")" --argjson rect "$(jq -c '.[1]' <<<"$halves")"
+    # $FAKE/split-focus: it gets the focus all the same.
+    if [[ -e $FAKE/split-focus ]]; then change --arg id "p$n" '.focused = (.pane_id == $id)'; fi
     # $FAKE/split-runs: its shell is still starting.
     if [[ -e $FAKE/split-runs ]]; then change --arg id "p$n" 'if .pane_id == $id then .runs = "starting" else . end'; fi
     jq -n --arg id "p$n" '{result: {pane: {pane_id: $id}}}' ;;

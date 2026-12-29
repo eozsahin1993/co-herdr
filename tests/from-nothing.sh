@@ -48,13 +48,14 @@ tar cf - -C "$root" --exclude=.git --exclude=./dashboard/bin --exclude=./dashboa
 (cd "$work/source" && git init -q . && git symbolic-ref HEAD refs/heads/main && git add -A \
   && git -c user.name=Test -c user.email=test@example.com commit -q -m co-herdr) || exit 1
 export COH_REPO="$work/source"
-# The panes' program of a change that isn't on main yet is published nowhere. Then a stand-in does.
+# The panes' program of a change that isn't on main yet is published nowhere. Then a stand-in does. It has no settings, but says
+# what Resume is without one: whatever isn't a clear on brings nothing back after a restart.
 key=$(bash -c 'source "$1/dashboard/binary.sh"; echo "$program_key"' _ "$COH_REPO")
 if ! curl -fsSLI -o /dev/null "https://github.com/eozsahin1993/herdr-heel/releases/download/panes-$key/SHA256SUMS" 2>/dev/null; then
   echo "note  the panes' program $key isn't published, so this has a stand-in for it"
   mkdir -p "$work/panes/panes-$key"; export COH_PANES_URL="file://$work/panes"
   (cd "$work/panes/panes-$key" && for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
-    printf '#!/bin/sh\n[ "$*" != "settings --start" ] || { echo "how it will work here"; read -r _; }\n' >"coh-panes-$name"; sha256sum "coh-panes-$name" 2>/dev/null || shasum -a 256 "coh-panes-$name"
+    printf '#!/bin/sh\ncase "$*" in "settings --start") echo "how it will work here"; read -r _ ;; *" get Resume") echo on ;; esac\n' >"coh-panes-$name"; sha256sum "coh-panes-$name" 2>/dev/null || shasum -a 256 "coh-panes-$name"
   done >SHA256SUMS)
 fi
 # shellcheck disable=SC2016  # that bash's own arguments
@@ -119,8 +120,18 @@ for pane in $(herdr pane list | jq -r '.result.panes[] | select(.agent == "claud
 BACK
 chmod +x "$work/both-are-back"
 "$HOME/.local/bin/herdr" server stop >/dev/null 2>&1; sleep 1
-out=$(in_terminal spaces '' "\$ $work/both-are-back" '\x02' "" q -- "$HOME/.local/bin/herdr") || fail "after a restart of herdr, the two sessions didn't come back"
-echo "ok    after a restart of herdr, both sessions come back by themselves"
+out=$(in_terminal spaces '' "\$ $work/both-are-back" '\x02' "" q -- "$HOME/.local/bin/herdr") || {
+  "$HOME/.local/bin/herdr" plugin log list --plugin heel --limit 1 | PATH="$HOME/.local/bin:$PATH" jq -r '.result.logs[] | .stdout, .stderr'
+  fail "after a restart of herdr, the two sessions didn't come back"
+}
+# herdr knows a Claude that is still starting by no name yet, and an /exit for it would be lost.
+in_herdr() { "$HOME/.local/bin/herdr" "$1" list | PATH="$HOME/.local/bin:$PATH" jq "${@:2}"; }
+rest() { in_herdr agent -e '[.result.agents[] | select(.agent_status | IN("idle", "done")) | .name] | sort == ["website-coord", "website-general"]' >/dev/null; }
+for _ in {1..60}; do ! rest || break; sleep 0.5; done
+rest || fail "after a restart of herdr, the two sessions didn't come to rest: $(in_herdr agent -c '[.result.agents[] | {name, agent_status}]')"
+left=$(in_herdr pane -r '.result.panes | group_by(.workspace_id)[] | select(any(.[]; .agent == "claude")) | .[] | select((.label // "") == "" and .agent != "claude") | .pane_id')
+[[ -z $left ]] || fail "after a restart of herdr, there are panes that nobody needs: $left"
+echo "ok    after a restart of herdr, both sessions come back by themselves, and leave no other pane open"
 
 out=$("$HOME/.local/bin/coh" uninstall --yes 2>&1) && fail "it uninstalled itself under a running coordinator"
 for name in website-coord website-general; do "$HOME/.local/bin/herdr" agent prompt "$name" /exit >/dev/null 2>&1; done

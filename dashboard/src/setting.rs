@@ -70,13 +70,10 @@ enum Can {
     Any,
 }
 
-pub fn is_space(letter: char) -> bool {
-    letter.is_ascii_whitespace() || letter == '\x0b'
-}
-
-/// Whether it can be the name of a model or an effort: one that starts with - would be an option to the tool.
+/// Whether it can be the name of a model or an effort: one that starts with - would be an option to the tool. Any space is
+/// none of a word, also one that doesn't look like it, as a no-break space in what was copied from a web page.
 pub fn is_word(text: &str) -> bool {
-    text.starts_with(|first: char| first.is_ascii_alphanumeric()) && !text.contains(is_space)
+    text.starts_with(|first: char| first.is_ascii_alphanumeric()) && !text.contains(char::is_whitespace)
 }
 
 fn is_number(text: &str) -> bool {
@@ -186,7 +183,7 @@ impl Key {
             }
             // Nobody is there to pick the coordinator's own.
             Can::Word => is_word(value) && !(self == Key::Model(Role::Coordinator) && value == "auto"),
-            Can::Any => !value.is_empty() && !value.contains(is_space),
+            Can::Any => !value.is_empty() && !value.contains(char::is_whitespace),
         }
     }
 
