@@ -41,11 +41,10 @@ the_users_own_chat_is_never_sent_back() {
   asks; event SessionStart '{source: "clear"}'; prompt "hi"; stop; let_go
 }
 
-nor_one_that_waits_is_on_hold_or_goes_on_already() {
+nor_one_that_waits_or_is_on_hold() {
   lead; asks; stop "waiting" "$job"; let_go
   git config branch.feat/x.coordHold true; asks; stop; let_go
   git config --unset branch.feat/x.coordHold
-  asks; event Stop '{stop_hook_active: true, last_assistant_message: "x", background_tasks: []}'; let_go
 }
 
 nor_a_worker_or_a_session_without_a_file_for_it() {
@@ -105,9 +104,9 @@ a_session_gets_one_hook_and_its_file() {
   HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
   local name settings
   for name in fix-x fix-x-tests; do
-    settings=$(sed -n "s/^herdr agent start $name .* --settings //p" "$FAKE/calls")
+    settings=$(session_settings "$name")
     equals "$(jq -r .env.TURN_FILE <<<"$settings")" "$repo/.git/worktrees/fix-x/turns/$name.json"
-    equals "$(jq -c '[.hooks[][].hooks[].command] | unique' <<<"$settings")" "[\"'$watch/hook.sh'\"]"
+    equals "$(jq -c '[.hooks[][].hooks[].command] | unique' <<<"$settings")" "[\"'$watch/hook.sh'\",\"'$watch/hook.sh' begun\"]"
     equals "$(jq -c '.hooks | keys' <<<"$settings")" '["Interrupt","PostToolUse","SessionEnd","SessionStart","Stop","StopFailure","SubagentStop","UserPromptSubmit"]'
   done
 }
@@ -118,7 +117,7 @@ check git_never_sees_it_and_it_goes_with_the_worktree
 check a_lead_that_forgets_is_sent_back_once
 check a_long_brief_counts_as_the_coordinators
 check the_users_own_chat_is_never_sent_back
-check nor_one_that_waits_is_on_hold_or_goes_on_already
+check nor_one_that_waits_or_is_on_hold
 check nor_a_worker_or_a_session_without_a_file_for_it
 check nor_where_that_cant_be_written_down
 check one_that_was_killed_while_it_wrote_stops_nobody

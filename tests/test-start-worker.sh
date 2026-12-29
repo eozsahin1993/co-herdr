@@ -29,7 +29,7 @@ a_worker_notifies_nobody_and_asks_only_its_lead() {
   lead
   passes "$start" tests
   # The fake writes the arguments as one line, with the settings last.
-  local settings; settings=$(sed -n 's/^herdr agent start .* --settings //p' "$FAKE/calls")
+  local settings; settings=$(session_settings feat-x-tests)
   equals "$(jq -c '[.preferredNotifChannel, .agentPushNotifEnabled, .inputNeededNotifEnabled, .permissions.deny]' <<<"$settings")" \
     '["notifications_disabled",false,false,["AskUserQuestion"]]'
   [[ ! -e $HOME/.claude/settings.json ]] || fail "it wrote the user's settings"
@@ -40,7 +40,7 @@ a_worker_gets_the_status_line_too() {
   ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"
   lead
   passes "$start" tests
-  local settings; settings=$(sed -n 's/^herdr agent start .* --settings //p' "$FAKE/calls")
+  local settings; settings=$(session_settings feat-x-tests)
   equals "$(jq -c '[.statusLine.command, .preferredNotifChannel, .permissions.deny]' <<<"$settings")" \
     '["~/.config/heel/dashboard/status-line.sh","notifications_disabled",["AskUserQuestion"]]'
 }

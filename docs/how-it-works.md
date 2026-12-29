@@ -122,6 +122,11 @@ small file per agent, `turns/<agent>.json` in the git folder of its worktree, wi
 committed, only you can read it, and it goes away with the worktree. Agents started before the hook was there are read by their
 screens, as before.
 
+After a restart, herdr starts each agent again, but only with `claude --resume`. So the same hook tells it the whole command:
+the permission mode, the model, the effort and the settings, which are in a file beside the one for its turns. A worker still
+can't ask you anything then. A lead or a worker that was cut off in the middle of what it was asked for, or that waited for a
+background job, goes on by itself. One that you were chatting with waits for you.
+
 `wait-agent.sh` also waits out an agent's own background jobs, so "I'll let you know when the run ends" doesn't count as
 finished. `watch-ci.sh` waits for every workflow of the commit, and says `success` only if none went wrong. It goes through `gh run list`, which works even with tokens that can't read `gh pr checks`.
 

@@ -140,7 +140,7 @@ case "${1:-} ${2:-}" in
       exit 1
     fi
     echo '{}' ;;
-  "agent focus"|"notification show") ;;
+  "agent focus"|"notification show"|"pane report-agent-session") ;;
   # $FAKE/herdr-down: it doesn't run yet.
   "server ") rm -f "$FAKE/herdr-down" ;;
   "server stop") touch "$FAKE/herdr-down" ;;

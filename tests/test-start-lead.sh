@@ -27,7 +27,7 @@ the_workspace_is_named_with_the_type() {
 the_first_tab_is_the_leads() { passes "$start" fix/x; called "herdr tab rename tNew lead"; }
 
 # settings_of <agent>: what it got in --settings, which comes last. Without the hooks: see test-guard.sh.
-settings_of() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls" | jq -c 'del(.hooks, .env.TURN_FILE)'; }
+settings_of() { session_settings "$1" | jq -c 'del(.hooks, .env.TURN_FILE, .env.TURN_START)'; }
 leads_keep_their_notifications() { passes "$start" fix/x; equals "$(settings_of fix-x)" '{"env":{"COH_REVIEW_HOOK":"1"}}'; }
 
 a_worker_starts_no_lead() {
@@ -267,7 +267,7 @@ leads_and_workers_get_the_message_color() {
   cd "$HOME/.herdr/worktrees/app/fix-x" || exit 1
   workspace w1 "$PWD" fix-x; agent w1 fix-x working
   HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
-  local settings; settings=$(sed -n 's/^herdr agent start fix-x-tests .* --settings //p' "$FAKE/calls")
+  local settings; settings=$(session_settings fix-x-tests)
   equals "$(jq -c '[.theme, .maxProseWidth, .permissions.deny]' <<<"$settings")" '["custom:co-herdr-teal",90,["AskUserQuestion"]]'
 }
 

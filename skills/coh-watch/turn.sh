@@ -8,10 +8,12 @@
 #   version      1. A reader leaves a file with another one alone
 #   agent, role  its name in herdr; lead or worker
 #   pid          its process, if that has hooks that write here. They are gone when it is
-#   turn         the last one, or null: n, by (coordinator, user or itself), began and ended (null while
-#                it runs), how (done, failed or stopped), why, waits (its own jobs that still run: type,
+#   turn         the last one, or null: n, by (coordinator, user, a worker's lead, or itself), began and ended
+#                (null while it runs), how (done, failed, stopped, or cut by a restart), why, waits (its own jobs that still run: type,
 #                what), said (its last message, whole)
-#   owed         the coordinator asked for something, and the user hasn't written since
+#   owed         the coordinator asked for something, and the user hasn't written since. For a worker: its
+#                lead did, and it isn't done
+#   cut          a restart cut it off in the middle of that, and it hasn't gone on yet
 #   asked        it was sent back once, as it ended its turn without handing over
 #   user_wrote   when the user last wrote to it
 #   handover     what handover.sh was told since the coordinator last wrote, or null: state (ready,
@@ -91,6 +93,7 @@ turn_tell() {
       else
         "\($name) " + (if $t.how == "failed" then "failed: \($t.why // "unknown error")"
           elif $t.how == "stopped" then "stopped: someone pressed Esc in its pane"
+          elif $t.how == "cut" then "cut off: it was started again in the middle of its turn" + (if .cut then ", and goes on by itself in a moment" else "" end)
           else "settled" + (if .role == "lead" and .asked then ", without a handover, though it was asked for one" else "" end) end),
         line("it said"; $t.said // "" | upto($most))
       end),

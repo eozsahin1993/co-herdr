@@ -106,7 +106,9 @@ model_args() {
 
 # agent_topic_args lead|worker <permission mode> <model, or nothing> <effort, or nothing> <folder> <message color, or
 # nothing> <the file for its turns>: how a lead or a worker is started, in $agent_args. The settings are for that session only, in one
-# --settings. A worker notifies nobody, and can't ask the user anything.
+# --settings: a file beside the one for its turns, so that herdr can start it with the same again after a restart (the
+# coh-watch skill's hook.sh). A worker notifies nobody, and can't ask the user anything. That it's a worker is in there
+# too, as herdr doesn't give its tab the variable again.
 agent_topic_args() {
   local settings more='{}' hooks
   hooks=$(agent_hooks "${7:-}")
@@ -115,11 +117,15 @@ agent_topic_args() {
       "preferredNotifChannel": "notifications_disabled",
       "agentPushNotifEnabled": false,
       "inputNeededNotifEnabled": false,
-      "permissions": {"deny": ["AskUserQuestion"]}}'
+      "permissions": {"deny": ["AskUserQuestion"]},
+      "env": {"HERDR_COORD_WORKER": "1"}}'
   fi
   agent_args=(--permission-mode "$2")
   model_args "$3" "$4"
   settings=$(agent_status_line "$5" | jq -c --argjson more "$more" --argjson hooks "$hooks" --argjson look "$(agent_look "${6:-}")" '. * $more * $hooks + $look')
+  if [[ -n ${7:-} ]] && mkdir -p "${7%/*}" && (umask 077; jq -c --arg start "$(printf '%s\n' "${agent_args[@]}" | jq -Rnc '[inputs]')" '.env.TURN_START = $start' <<<"$settings" >"${7%.json}.settings.json"); then
+    settings=${7%.json}.settings.json
+  fi
   agent_args+=(--settings "$settings")
 }
 # agent_clean_env: takes out of the environment what is meant for the coordinator that runs
@@ -215,8 +221,10 @@ agent_lighter='{
 agent_hooks() {
   jq -nc --arg command "${agents_dir%/*}/skills/coh-watch/hook.sh" --arg turns "${1:-}" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
     | {env: ({COH_REVIEW_HOOK: "1"} + if $turns == "" then {} else {TURN_FILE: $turns} end),
-      hooks: ((["SubagentStop", "Stop", "StopFailure", "Interrupt", "SessionEnd"] + if $turns == "" then [] else ["SessionStart", "UserPromptSubmit"] end
-        | map({(.): [{hooks: $hook}]}) | add) + {PostToolUse: [{matcher: "TaskStop", hooks: $hook}]})}'
+      hooks: ((["SubagentStop", "Stop", "StopFailure", "Interrupt", "SessionEnd"] + if $turns == "" then [] else ["UserPromptSubmit"] end
+        | map({(.): [{hooks: $hook}]}) | add) + {PostToolUse: [{matcher: "TaskStop", hooks: $hook}]}
+        # The second runs beside the session, and wakes it if it was cut off.
+        + if $turns == "" then {} else {SessionStart: [{hooks: ($hook + [{type: "command", command: "\($command | @sh) begun", timeout: 60, asyncRewake: true}])}]} end)}'
 }
 # agent_guard: the hooks that hold a coordinator, and its subagents, to its role: bin/guard.sh
 # refuses changes to files, commits and pushes. The user's own hooks run beside them.

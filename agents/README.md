@@ -44,7 +44,7 @@ Claude Code runs a hook when a turn begins and ends. For leads and workers it wr
 what still runs in the background and the last message: `skills/coh-watch/turn.sh` says in which form. An agent with
 hooks of its own can have a script beside `hook.sh` that writes the same. With none, all works in a plainer way: the end
 of a turn is what herdr sees on the screen, a lead's handover comes from `handover.sh` alone, nobody sends it back if
-it forgets that, and one that was killed can look done.
+it forgets that, and one that was killed can look done. After a restart, herdr starts it again as it knows how, and nothing has it go on.
 
 ### Whose model it is
 

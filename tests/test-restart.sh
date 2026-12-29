@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# What a restart of herdr does to a lead or a worker: how herdr is told to start it again, and that one that
+# was cut off goes on. skills/coh-watch/hook.sh and agents/claude.sh
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+# shellcheck source=tests/turns.sh
+source "$(dirname "$0")/turns.sh"
+
+export TURN_BEGUN_AFTER=0
+# begun <source>: the hook that runs beside a session that has begun.
+begun() { run "$hook" begun <<<"{\"hook_event_name\": \"SessionStart\", \"source\": \"$1\", \"session_id\": \"abc-1\"}"; }
+# again: herdr has started it again.
+again() { event SessionStart '{source: "resume", session_id: "abc-1"}'; begun resume; }
+wakes() { [[ $status -eq 2 ]] || fail "it wasn't woken: $status $out"; has "go on"; }
+stays() { equals "$status$out" 0; }
+
+herdr_is_told_how_to_start_it_again() {
+  passes "$root/skills/coh-kickoff/start-lead.sh" fix/x --model opus --effort high
+  local file="$repo/.git/worktrees/fix-x/turns/fix-x.settings.json"
+  called "herdr agent start fix-x --kind claude --pane pNew -- --permission-mode auto --model opus --effort high --settings $file"
+  [[ $(find "$file" -perm 600) ]] || fail "$(ls -l "$file")"
+  TURN_FILE=$(jq -r .env.TURN_FILE "$file"); TURN_START=$(jq -r .env.TURN_START "$file"); export TURN_FILE TURN_START HERDR_PANE_ID=w1
+  begun startup; stays
+  local told="herdr pane report-agent-session w1 --source turns --agent claude --agent-session-id abc-1 -- claude --resume abc-1 --permission-mode auto --model opus --effort high --settings $file"
+  called "$told"
+  : >"$FAKE/calls"; event Stop '{session_id: "abc-1", background_tasks: []}'; called "$told"
+}
+
+nothing_is_told_without_all_of_it() { lead; export HERDR_PANE_ID=w1; begun startup; stays; not_called report-agent-session; }
+
+a_lead_that_was_cut_off_goes_on() {
+  lead; asks; again; wakes; equals "$(kept '[.turn.how, .cut]')" '["cut",true]'
+  passes "$wait_agent" feat-x; equals "$(head -1 <<<"$out")" "feat-x cut off: it was started again in the middle of its turn, and goes on by itself in a moment"
+  again; wakes  # herdr was restarted before it could
+  prompt "<task-notification>go on"; equals "$(kept '[.cut, .turn.by, .owed]')" '[false,"itself",true]'
+  event Stop '{stop_hook_active: true, background_tasks: []}'; sent_back; stop; again; stays
+}
+
+one_that_waited_for_a_job_of_its_own_goes_on_too() { lead; asks; stop "CI runs" "$job"; again; wakes; equals "$(kept .turn.waits)" "[]"; }
+
+nobody_else_is_woken() {
+  lead; again; stays                                       # it never had a turn
+  prompt "what is this?"; again; stays                     # the user's own chat
+  asks; "$handover" answered </dev/null >/dev/null; again; stays
+  asks; git config branch.feat/x.coordHold true; again; stays
+  git config --unset branch.feat/x.coordHold; asks; begun compact; stays; begun startup; stays
+}
+
+a_worker_goes_on_and_a_finished_one_does_not() {
+  lead; export HERDR_COORD_WORKER=1; prompt "write the tests"; equals "$(kept '[.turn.by, .owed]')" '["lead",true]'
+  again; wakes; prompt "<task-notification>"; stop "All written."; again; stays
+}
+
+# herdr doesn't give the tab of a worker its variable again.
+a_worker_stays_a_worker() {
+  worktree feat/x; cd "$path" || exit 1; workspace w1 "$path" feat-x; agent w1 feat-x working
+  HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
+  equals "$(session_settings feat-x-tests | jq -c '[.env.HERDR_COORD_WORKER, .permissions.deny]')" '["1",["AskUserQuestion"]]'
+}
+
+check herdr_is_told_how_to_start_it_again
+check nothing_is_told_without_all_of_it
+check a_lead_that_was_cut_off_goes_on
+check one_that_waited_for_a_job_of_its_own_goes_on_too
+check nobody_else_is_woken
+check a_worker_goes_on_and_a_finished_one_does_not
+check a_worker_stays_a_worker
+finish

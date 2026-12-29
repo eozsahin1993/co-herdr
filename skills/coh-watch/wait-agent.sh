@@ -17,6 +17,7 @@
 #   ready, answered, stuck   a lead handed over: see handover.sh
 #   settled                  its turn is over without that; with --commit it can be "done", and the new commits
 #   failed, stopped          its turn ended by an error, such as a usage limit, or by Esc in its pane
+#   cut off                  it was started again in the middle of a turn: turn.sh says when it goes on by itself
 #   died                     its process is gone in the middle of a turn. herdr counts that as done
 #   gone                     it isn't there any more
 # How its turn ended comes from what hook.sh writes down (turn.sh). One that was started without that

@@ -31,6 +31,8 @@ It prints one word after the agent's name, and below it what the agent said:
   still runs. One that says "I'll be notified when the run ends" isn't
   finished, and this waits past that. A worker's last message is its report, and is printed whole.
 - `failed`: an error ended its turn, such as a usage limit. `stopped`: someone pressed Esc in its pane.
+- `cut off`: it was started again in the middle of a turn, as by a restart of herdr. If a coordinator or a lead had asked for
+  that turn, it goes on by itself within seconds: wait again.
 - `died`: its process is gone in the middle of a turn. `gone`: it isn't there any more.
 
 When a lead's turn is over, it also prints the settings in force, for its coordinator. Go by that line

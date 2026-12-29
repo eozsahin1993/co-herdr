@@ -67,6 +67,7 @@ what's open. Don't read its screen for that. What it handed over last is there a
 
 **No handover** has a word too. `failed` is an error, such as a usage limit: prompt it to go on when
 that's over. `died` means that its process is gone in the middle of its work: tell the user.
+`cut off` means that herdr was restarted: it goes on by itself, unless the user was talking with it.
 `stopped` means that someone pressed Esc in its pane, and `settled` that it ended its turn
 without one: go by what it said. If the user wrote to it, leave it to them.
 
