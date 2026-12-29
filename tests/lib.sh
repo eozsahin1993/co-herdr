@@ -65,13 +65,14 @@ setup() {
 }
 
 check() {
-  local i=$checks_seen output slot
+  local i=$checks_seen output slot begun
   checks_seen=$((checks_seen + 1)); check_names+=("$1")
   (( (i + check_first) % check_parts == check_part )) || return 0
   if [[ -z $COH_SLOTS ]]; then one_check "$1" || failures=$((failures + 1)); return 0; fi
   checks_run+=("$i"); output="${COH_SLOTS%/*}/$suite.$i"
   until read -r -n 1 -t 5 -u 8 slot; do lost_slots; done
-  { SECONDS=0; one_check "$1" >"$output" 8>&-; echo "$? $SECONDS $suite: ${1//_/ }" >"$output.status"; printf '%s' "$slot" >&8; } &
+  begun=$SECONDS
+  { one_check "$1" >"$output" 8>&-; echo "$? $((SECONDS - begun)) $suite: ${1//_/ }" >"$output.status"; printf '%s' "$slot" >&8; } &
   check_pids[i]=$!
 }
 # lost_slots: a check that was killed, as when memory runs out, can't put its slot back. Then this does, once.
