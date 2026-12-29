@@ -76,6 +76,20 @@ one_that_is_started_again_was_cut_off() {
   prompt "From the coordinator: go on"; stop; sent_back; stop; event SessionStart '{source: "resume"}'; equals "$(kept .turn.how)" '"done"'
 }
 
+# Claude Code goes on with that after a new start, but a background job is gone.
+what_it_has_scheduled_goes_on_after_a_new_start() {
+  lead; local build='{id: "a", prompt: "look at the build", recurring: true}'
+  asks; event Stop "{session_crons: [$build]}"; killed; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits[].what]')" '["done","look at the build"]'
+  prompt "look at the build"; equals "$(kept '[.turn.by, .user_wrote, .owed]')" '["itself",null,true]'
+  event Stop "{session_crons: [$build], background_tasks: $job}"; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits[].what]')" '["cut","look at the build"]'
+  # Once only, as a wake-up of /loop: that can be lost. If it comes after all, it isn't the user's.
+  prompt "x"; event Stop '{session_crons: [{id: "b", prompt: "/loop look again", recurring: false}]}'; event SessionStart '{source: "resume"}'; equals "$(kept .turn.how)" '"cut"'
+  prompt "/loop look again"; equals "$(kept .turn.by)" '"itself"'
+  # Closing it stops that too. A terminal that goes away doesn't count as closing it.
+  prompt "x"; event Stop "{session_crons: [$build]}"; event SessionEnd '{reason: "other"}'; equals "$(kept .turn.left)" null
+  event SessionEnd '{reason: "prompt_input_exit"}'; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits, .turn.left]')" '["cut",[],null]'
+}
+
 # A lead of this repo runs these tests, and has a file of its own.
 the_tests_leave_the_callers_own_file_alone() {
   lead; asks; cp "$TURN_FILE" "$T/kept"
@@ -159,6 +173,7 @@ check the_users_own_chat_is_never_sent_back
 check nor_one_that_waits_is_on_hold_or_goes_on_already
 check what_claude_code_types_itself_isnt_the_users
 check one_that_is_started_again_was_cut_off
+check what_it_has_scheduled_goes_on_after_a_new_start
 check the_tests_leave_the_callers_own_file_alone
 check nor_a_worker_or_a_session_without_a_file_for_it
 check nor_where_that_cant_be_written_down

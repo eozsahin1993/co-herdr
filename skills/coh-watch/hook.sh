@@ -39,16 +39,19 @@ event=$(jq -r 'if .agent_id then "" else .hook_event_name // "" end' <<<"$input"
 filter='$with as $e | .agent = $agent | .role = $role
   | .pid = (if $pid == "" then null else ($pid | tonumber) end)
   | def waits: [$e.background_tasks[]? | select(.status == "running") | {type, what: (.command // .description // .name // "")[:200]}]
-      + [$e.session_crons[]? | {type: "cron", what: (.prompt // "")[:200]}];
+      + [$e.session_crons[]? | {type: "cron", what: (.prompt // "")[:200]} + (if .recurring == false then {once: true} else {} end)];
     def over($how; $why): .turn = ((.turn // {n: 1, by: "itself", began: now}) + {ended: now, how: $how, why: $why, waits: waits, said: ($e.last_assistant_message // null)})
       | if .handover != null and .handover.turn == .turn.n then .handover.said = .turn.said else . end;
   if $e.hook_event_name == "SessionStart" then
     if $e.source == "startup" then .turn = null | .handover = null | .owed = false | .asked = false | .ordered = null | .user_wrote = null
     elif $e.source == "clear" then .turn = null | .handover = null | .owed = false | .asked = false | .user_wrote = now
     elif $e.source == "resume" and .turn != null then
-      # Its background jobs ended with its process. If it waited for one of them, nothing would ever wake it.
-      (if .turn.ended == null or .turn.how == "died" or (.turn.how == "done" and (.turn.waits // []) != [] and .handover.turn != .turn.n)
-        then .turn += {ended: now, how: "cut"} else . end) | .turn.waits = []
+      # Its background jobs ended with its process: if it waited for one of them, nothing would ever wake it. What comes
+      # again and again goes on, unless the user closed it: that stops it. What comes once can be lost, as a wake-up of /loop is.
+      (.turn.waits // []) as $all | (if .turn.left then [] else $all | map(select(.type == "cron")) end) as $on
+      | (if .turn.ended == null or .turn.how == "died"
+          or (.turn.how == "done" and ($on != $all or any($on[]; .once)) and .handover.turn != .turn.n)
+        then .turn += {ended: now, how: "cut"} else . end) | .turn.waits = $on | del(.turn.left)
     else . end
   elif $e.hook_event_name == "UserPromptSubmit" then
     (.turn.waits // [] | map(select(.type == "cron"))) as $scheduled
@@ -61,6 +64,7 @@ filter='$with as $e | .agent = $agent | .role = $role
       elif $by != "itself" then .turn.by = $by else . end
     | if $by == "coordinator" then .owed = true | .asked = false | .handover = null | .ordered = now
       elif $by == "user" then .owed = false | .user_wrote = now else . end
+  elif $e.hook_event_name == "SessionEnd" and .turn != null and $e.reason == "prompt_input_exit" then .turn.left = now
   elif $e.hook_event_name == "Stop" then over("done"; null)
   elif $e.hook_event_name == "StopFailure" then over("failed"; $e.error // null)
   elif $e.hook_event_name == "Interrupt" then over("stopped"; $e.reason // null)
@@ -77,7 +81,7 @@ held() {
 }
 
 case $event in
-  SessionStart|UserPromptSubmit|StopFailure|Interrupt) change "$filter" ;;
+  SessionStart|SessionEnd|UserPromptSubmit|StopFailure|Interrupt) change "$filter" ;;
   Stop)
     if [[ $role == lead && $(jq -r '.stop_hook_active // false' <<<"$input") == false ]] \
       && [[ $(turn_now "$TURN_FILE" '.owed == true and .pid != null and (gave | not)

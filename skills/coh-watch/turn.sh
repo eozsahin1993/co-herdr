@@ -10,7 +10,8 @@
 #   pid          its process, if that has hooks that write here. They are gone when it is
 #   turn         the last one, or null: n, by (coordinator, user, a worker's lead, or itself), began and ended (null
 #                while it runs), how (done, failed, stopped, or, of one that had more to do, cut by a new start, or died), why, waits (its
-#                own jobs that still run, and what it has scheduled: type, what), said (its last message, whole)
+#                own jobs that still run, and what it has scheduled: type, what, and once if it comes only once),
+#                said (its last message, whole), left (when the user closed it with /exit after that)
 #   owed         the coordinator asked for something, and the user hasn't written since
 #   ordered      when the coordinator last wrote to it
 #   user_wrote   when the user last did, or someone in the tab of a worker who didn't say they were its lead
@@ -68,9 +69,9 @@ turn_now() {
 turn_open() { [[ $(turn_read "$1" '.turn != null and .turn.ended == null') == true ]]; }
 
 # turn_unfinished <file>: whether it had more to do when its process ended, or would have if that ended now: in the middle of
-# a turn, or as it waited for a job of its own, which ends with it.
+# a turn, or as it waited for a job of its own, which ends with it. Not one that the user closed.
 turn_unfinished() {
-  [[ $(turn_read "$1" '.turn != null and (.turn.ended == null or .turn.how == "died"
+  [[ $(turn_read "$1" '.turn != null and .turn.left == null and (.turn.ended == null or .turn.how == "died"
     or (.turn.how == "done" and (.turn.waits // [] | length) > 0 and (.handover == null or .handover.turn != .turn.n)))') == true ]]
 }
 

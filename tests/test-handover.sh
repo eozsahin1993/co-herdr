@@ -176,6 +176,19 @@ one_that_is_killed_as_its_job_runs_is_dead() {
   WAIT_START_MS=1 exits 1 "$wait_agent" feat-x; has "feat-x died"
 }
 
+one_that_the_user_closed_isnt_dead() {
+  lead; asks; passes "$handover" answered </dev/null; stop "Yes." "$job"; prompt "thanks"; stop "Sure." "$job"
+  event SessionEnd '{reason: "prompt_input_exit"}'; killed; : >"$FAKE/agents"; exits 1 "$wait_agent" feat-x; has "no live agent named feat-x"; lacks died
+}
+
+# With nothing left to do, it can be started again without the hook while someone waits for its next turn.
+one_that_loses_its_hook_is_waited_for_by_its_screen() {
+  lead; asks; passes "$handover" answered </dev/null; stop; passes "$wait_agent" feat-x
+  local gone; ( exit ) & gone=$!; wait "$gone"
+  printf 'jq -c ".pid = %s" %q >%q; mv %q %q; echo working >%q\n' "$gone" "$TURN_FILE" "$T/n" "$T/n" "$TURN_FILE" "$FAKE/next-status" >"$FAKE/meanwhile"
+  WAIT_START_MS=1 passes "$wait_agent" feat-x --next; equals "$(head -1 <<<"$out")" "feat-x settled"
+}
+
 # What git has of it can hold anything as well.
 a_commits_words_are_its_own_too() {
   lead; asks; stop "x" "$job"
@@ -259,6 +272,8 @@ check a_killed_lead_is_dead_and_not_done
 check one_that_was_killed_before_the_wait_is_dead_too
 check one_that_was_started_again_waits_for_a_prompt
 check one_that_is_killed_as_its_job_runs_is_dead
+check one_that_the_user_closed_isnt_dead
+check one_that_loses_its_hook_is_waited_for_by_its_screen
 check a_commits_words_are_its_own_too
 check one_that_goes_on_without_the_hook_can_hand_over
 check one_that_has_gone_on_before_the_wait_is_told

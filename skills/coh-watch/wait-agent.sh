@@ -89,18 +89,26 @@ tell() {
   # shellcheck disable=SC2016  # $with is jq's
   if $hooks && [[ -n $ended ]]; then turn_change "$file" '.told = $with' "$ended" || true; fi
 }
-if ! $hooks && turn_unfinished "$file" && [[ -n $(turn 'if .turn.how == "died" then empty else .pid // empty end') ]]; then
-  # The process that its hook knew is gone. herdr takes a moment to see that, and calls it done until then.
-  sleep "${WAIT_DEAD:-1}"
-  if turn_hooks "$file"; then hooks=true; fi
-fi
-if ! $hooks && turn_unfinished "$file" && [[ -n $(turn 'if .turn.how == "died" then empty else .pid // empty end') ]]; then
+# dead [<state>...]: says that it died, unless its process ended with nothing left to do, or herdr has it in one of these states:
+# then it was started again without the hook. Told once, as nothing writes down what one like that does.
+dead() {
+  local state its
+  turn_unfinished "$file" && [[ $(turn .turn.how) != died ]] || return 0
   state=$(status)
   [[ -n $state ]] || died "$cwd"
-  # herdr still has an agent there. Told once, as nothing writes down what one without the hook does.
   turn_change "$file" '.turn += {ended: now, how: "died"}' null || true
-  # One at work was started again without the hook.
-  [[ $state == working || $state == blocked ]] || died "$cwd. herdr still has an agent in its pane: if it was started again, that was without the hook"
+  for its in "$@"; do [[ $state != "$its" ]] || return 0; done
+  died "$cwd. herdr still has an agent in its pane: if it was started again, that was without the hook"
+}
+# lost_hooks: whether the process that its hook knew is gone, for good. herdr takes a moment to see that, and calls it done until
+# then, and one that is started again takes a moment to say so.
+lost_hooks() {
+  if turn_hooks "$file"; then return 1; fi
+  sleep "${WAIT_DEAD:-1}"
+  if turn_hooks "$file"; then return 1; fi
+}
+if ! $hooks && [[ -n $(turn '.pid // empty') ]] && turn_unfinished "$file"; then
+  if lost_hooks; then dead working blocked; else hooks=true; fi
 fi
 if $now; then
   if [[ $(status) == blocked ]]; then echo "$agent blocked"; turn wrote; exit 0; fi
@@ -131,7 +139,11 @@ until_it() {
   until herdr agent wait "$agent" "${args[@]}" --timeout "${WAIT_LOOK_MS:-60000}" >/dev/null 2>&1; do
     [[ -n $(status) ]] || gone
     # Its process can be gone, and something else in its pane.
-    turn_hooks "$file" || { sleep "${WAIT_DEAD:-1}"; turn_hooks "$file" || gone; }
+    if lost_hooks; then
+      dead; hooks=false
+      herdr agent wait "$agent" "${args[@]}" >/dev/null || gone
+      return 0
+    fi
     [[ $(turn '"\(.turn.n) \(.turn.ended)"') == "$was" ]] || return 0
   done
 }
