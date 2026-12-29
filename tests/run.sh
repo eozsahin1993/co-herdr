@@ -7,7 +7,8 @@
 #   tests/run.sh <name>:<check>...    only those checks, as the functions are called
 #   tests/run.sh --lints              only ShellCheck and the Rust
 #   tests/run.sh --part <n>/<parts>   without those, every <parts>th check of all test files, from the <n>th on, counted
-#                                     from 0. CI runs all parts, on a machine each
+#                                     from 0. CI runs all parts, on a machine each. With COH_SINCE, a commit, it leaves out the
+#                                     slow test files about one script that nothing changed for since then, and says so
 #   tests/run.sh --touched <since> <main>   ShellCheck, and what goes with the change since those two commits, the nearest
 #                                     first. After COH_SECONDS, or 35 of them, it begins no more: tests/before-push.sh runs this
 #
@@ -118,7 +119,15 @@ case ${1:-} in
     if ! [[ ${2:-} =~ ^([0-9]+)/([0-9]+)$ ]] || (( BASH_REMATCH[1] >= BASH_REMATCH[2] )); then
       echo "run.sh: --part takes one like 0/4, up to 3/4" >&2; exit 2
     fi
-    part="${2/\// }"; start_tests tests/test-*.sh ;;
+    part="${2/\// }" files=()
+    if [[ -n ${COH_SINCE:-} ]] && ! tests/touched.py --left-out "$COH_SINCE" >"$results/out"; then
+      echo "run.sh: can't tell what changed since $COH_SINCE, so nothing is left out"; : >"$results/out"
+    fi
+    for file in tests/test-*.sh; do
+      name=${file#tests/test-}
+      grep -q "^${name%.sh} " "$results/out" 2>/dev/null || files+=("$file")
+    done
+    start_tests "${files[@]}" ;;
   --touched)
     [[ $# -eq 3 ]] || { echo "run.sh: --touched takes two commits" >&2; exit 2; }
     start_touched "$2" "$3" ;;
@@ -146,7 +155,14 @@ if (( ran < wanted )); then echo "FAIL  run.sh: $((wanted - ran)) of these check
 echo
 # <exit status> <seconds> <check>
 sort -k 2nr "$results"/*.*.status 2>/dev/null | awk '{ n++; if (n <= 5) { s = $2; $1 = $2 = ""; slow = slow "\n  " s " s" $0 } } END { if (n) print n " checks of the test files. The slowest:" slow }'
-if [[ ${#failed[@]} -eq 0 ]]; then echo "all checks passed"; exit 0; fi
+without=""
+if [[ -s $results/out ]]; then
+  while read -r name script count; do
+    echo "left out: the $count checks of tests/test-$name.sh. They are about $script, and nothing of that changed since ${COH_SINCE:0:7}. A release runs them"
+  done <"$results/out"
+  without=", without those left out"
+fi
+if [[ ${#failed[@]} -eq 0 ]]; then echo "all checks passed$without"; exit 0; fi
 echo "${#failed[@]} failed:"
 printf '  %s\n' "${failed[@]}"
 exit 1
