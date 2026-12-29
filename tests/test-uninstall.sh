@@ -66,6 +66,14 @@ a_clone_of_the_users_own_stays() {
   equals "$(links_into "$clone")" ""; [[ -e $clone/get.sh ]] || fail "the clone is gone"
 }
 
+# As where /home is a link to /var/home: what is linked has the one name, and what it's compared with the other.
+through_a_home_that_is_a_link_it_finds_them() {
+  mv "$HOME" "$T/real-home"; ln -s "$T/real-home" "$HOME"
+  installed
+  passes "$coh" uninstall --yes
+  [[ ! -L $coh && ! -L $HOME/.claude/skills/coh && ! -e $clone ]] || fail "it's still there: $(ls -l "$coh" "$HOME/.claude/skills")"
+}
+
 a_name_where_nothing_runs_is_no_coordinator() {
   installed; agent w1 app-general unknown
   passes "$coh" uninstall --yes; [[ ! -L $coh ]] || fail "it's still there"
@@ -76,7 +84,7 @@ so_does_one_with_work_in_it() {
   installed
   local how=$1
   case $how in
-    file) echo x >"$clone/notes" ;;
+    file) echo x >"$clone/notes"; git -C "$clone" config status.showUntrackedFiles no ;;
     commit) git -C "$clone" commit -q --allow-empty -m mine ;;
     branch) git -C "$clone" switch -q -c topic; git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" switch -q - ;;
     tag) git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" tag mine; git -C "$clone" reset -q --hard HEAD~1 ;;
@@ -96,6 +104,7 @@ a_worktree_keeps_it() { so_does_one_with_work_in_it worktree; }
 check all_of_it_goes_and_the_settings_stay
 check without_a_yes_nothing_changes
 check while_a_coordinator_runs_nothing_changes
+check through_a_home_that_is_a_link_it_finds_them
 check a_name_where_nothing_runs_is_no_coordinator
 check a_clone_of_the_users_own_stays
 check a_file_that_isnt_committed_keeps_it

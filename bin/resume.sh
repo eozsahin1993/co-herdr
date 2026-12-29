@@ -42,31 +42,34 @@ end_agent() {
   return 1
 }
 
+# last_line <pane>: of what it shows, such as the prompt with what is typed there.
+last_line() { herdr pane read "$1" --source visible 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 1 || true; }
 # free_name: a pane can still have the name, though nothing runs in it: herdr's own claude --resume found no conversation
 # there. herdr only lets go of it with the pane, so a new one takes its place, as $pane. Never one with a conversation, or
-# where something runs.
+# where something runs or changes meanwhile: then it's the new one that goes again.
 free_name() {
-  local new now
+  local new now screen ready=false
   if [[ -n $file || $(herdr agent get "$who" 2>/dev/null | jq -r '.result.agent.pane_id // empty') != "$pane" ]]; then return 0; fi
   now=$(info "$pane") && at_prompt "$now" || return 0
+  screen=$(last_line "$pane")
   new=$(herdr pane split "$pane" --direction down --ratio 0.5 --cwd "$dir" --no-focus 2>/dev/null | jq -er .result.pane.pane_id) || return 0
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-    if now=$(info "$new") && at_prompt "$now"; then
-      herdr pane close "$pane" >/dev/null 2>&1 && pane=$new
-      return 0
-    fi
+    if now=$(info "$new") && at_prompt "$now"; then ready=true; break; fi
     sleep 0.5
   done
+  if $ready && now=$(info "$pane") && at_prompt "$now" && [[ $(last_line "$pane") == "$screen" ]] \
+    && herdr pane close "$pane" >/dev/null 2>&1; then pane=$new
+  else herdr pane close "$new" >/dev/null 2>&1 || true; fi
 }
 
 # start_agent: starts it in $pane with $agent_args. herdr can take a moment to
 # see that the one before is gone, and until then the name or the pane is taken.
 start_agent() {
-  local reply
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
+  local reply try
+  for try in 1 2 3 4 5 6 7 8 9 10; do
     if reply=$(herdr agent start "$who" --kind "$agent_kind" --pane "$pane" --timeout 60000 -- "${agent_args[@]}" 2>&1); then return 0; fi
     [[ $reply == *agent_name_taken* || $reply == *agent_pane_busy* ]] || break
-    if [[ $reply == *agent_name_taken* ]]; then free_name; fi
+    if [[ $try == 4 && $reply == *agent_name_taken* ]]; then free_name; fi  # more than a moment
     sleep 1
   done
   return 1

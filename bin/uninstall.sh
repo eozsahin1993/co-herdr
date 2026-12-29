@@ -11,9 +11,17 @@ source "$(dirname "$self")/version.sh"
 # is_only_ours <clone>: whether it's the one that get.sh made, with nothing in it that isn't on GitHub.
 is_only_ours() {
   [[ -d $HOME/.local/share/co-herdr && ! -L $HOME/.local/share/co-herdr && $1 -ef $HOME/.local/share/co-herdr ]] || return 1
-  is_clone "$1" && [[ -z $(git -C "$1" status --porcelain) && -z $(git -C "$1" stash list) \
+  is_clone "$1" && [[ -z $(git -C "$1" status --porcelain --untracked-files=normal) && -z $(git -C "$1" stash list) \
     && $(git -C "$1" worktree list --porcelain | grep -c '^worktree ') == 1 \
     && -z $(git -C "$1" log --format=%h --branches --tags HEAD --not --remotes --tags='v[0-9]*.[0-9]*.[0-9]*') ]]
+}
+
+# leads_into <link> <folder>: also where one of the two goes through another link, as with a home that is one.
+leads_into() {
+  local to
+  [[ -L $1 ]] && to=$(readlink "$1") && [[ $to == /* ]] || return 1
+  while to=${to%/*}; [[ -n $to ]]; do if [[ $to -ef $2 ]]; then return 0; fi; done
+  return 1
 }
 
 uninstall() {
@@ -25,7 +33,7 @@ uninstall() {
   [[ -z $running ]] || die "these still run with it, so nothing was changed: $running. Merge or push what their leads have, end each with /exit, then run this again"
 
   for link in "$HOME/.local/bin/coh" "$HOME/.local/bin/coordinator" "$HOME"/.claude/skills/* "$HOME"/.claude/themes/*.json "$data/coordinator.md" "$data/dashboard"; do
-    if [[ -L $link && $(readlink "$link") == "$clone"/* ]]; then links+=("$link"); fi
+    if leads_into "$link" "$clone"; then links+=("$link"); fi
   done
   # From before the settings had their own folder: links to it.
   for link in "$old_data" "$older_data"; do

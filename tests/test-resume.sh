@@ -390,20 +390,35 @@ one_that_is_busy_is_waited_for() {
   after_restart; ended; has "web-coord: back"
 }
 
+# name_is_taken <n>: herdr says so that many times.
+name_is_taken() { local n; for ((n = 0; n < $1; n++)); do echo '{"error":{"code":"agent_name_taken"}}'; done >"$FAKE/start-errors"; }
 # herdr leaves it on the pane where its own claude --resume found no conversation, for as long as that pane is there.
 a_name_that_an_empty_pane_still_has_is_freed() {
   prepare
   worktree web-general; workspace w1 "$path" web-general; pane w1 w1 "$path"; agent w1 web-general unknown
-  echo '{"error":{"code":"agent_name_taken"}}' >"$FAKE/start-errors"
+  name_is_taken 4
   after_restart; has "web-general: started with a new conversation"
   called "pane close w1"; called "agent start web-general --kind claude --pane p1"
+}
+
+# Then the new pane goes again, and there is only ever one.
+where_something_changes_meanwhile_it_stays() {
+  prepare
+  worktree web-general; workspace w1 "$path" web-general; pane w1 w1 "$path"; agent w1 web-general unknown
+  name_is_taken 10; echo "me %" >"$FAKE/screen-w1"
+  # The new one takes a moment, and someone types in the old one.
+  printf '#!/bin/bash\n[[ $1 == 0.5 ]] || exit 0\necho "me %% make deploy" >"$FAKE/screen-w1"; jq -c ".runs = \\"\\"" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"\n' >"$T/bin/sleep"
+  touch "$FAKE/split-runs"
+  exits 1 "$root/bin/coh" resume web-general --fresh; has "didn't come up ready"
+  not_called "pane close w1"; called "pane close p1"
+  equals "$(grep -c '^herdr pane split' "$FAKE/calls")" 1
 }
 
 # With a conversation, that pane is left as it is.
 a_pane_with_a_conversation_is_never_closed() {
   prepare
   worktree web-coord; workspace w1 "$path" web-coord; pane w1 w1 "$path" c1; agent w1 web-coord unknown; chat c1 "$path" web
-  echo '{"error":{"code":"agent_name_taken"}}' >"$FAKE/start-errors"
+  name_is_taken 4
   resume; has "web-coord: back, with its conversation"; not_called "pane close"
 }
 
@@ -481,6 +496,7 @@ check with_resume_off_the_project_is_left_alone
 check text_that_isnt_sent_yet_is_not_lost
 check one_that_is_busy_is_waited_for
 check a_name_that_an_empty_pane_still_has_is_freed
+check where_something_changes_meanwhile_it_stays
 check a_pane_with_a_conversation_is_never_closed
 check what_runs_there_for_a_moment_is_waited_for
 check a_general_session_nobody_wrote_to_starts_again
