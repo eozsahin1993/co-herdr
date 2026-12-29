@@ -60,7 +60,7 @@ a_first_install_takes_the_latest_release() {
 
 # A clone can be in use from a home that this one knows nothing of, as when someone tries co-herdr in a
 # throwaway home: a move would change the version under everything that runs from there.
-new_home() { export HOME=$1; mkdir -p "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.claude/skills/herdr/SKILL.md"; }
+new_home() { [[ -n $1 ]] || fail "no name for the new home"; export HOME=$1 XDG_CONFIG_HOME="$1/.config"; mkdir -p "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.claude/skills/herdr/SKILL.md"; }
 a_clone_in_use_from_another_home_is_not_moved() {
   co_herdr; release v0.1.0; change
   git -C "$clone" pull -q
@@ -94,7 +94,10 @@ a_first_install_can_stay_on_main() {
 }
 
 # nothing_installed: as before the first install, from this clone or at all.
-nothing_installed() { rm "$HOME/.local/bin/coh"; rm -r "$HOME/.claude/co-herdr" "$clone/dashboard/bin"; }
+nothing_installed() {
+  new_home "$(mktemp -d "$T/home.XXXXXX")"
+  if [[ -e $clone/dashboard/bin ]]; then mv "$clone/dashboard/bin" "$(mktemp -d "$T/used.XXXXXX")/bin"; fi
+}
 without_a_release_the_install_stays_on_main() {
   co_herdr
   passes "$clone/install.sh"; has "there is no release yet"

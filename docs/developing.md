@@ -9,30 +9,41 @@ In a terminal:
 ```bash
 tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
 tests/run.sh sweep    # one test file: tests/test-sweep.sh
+tests/run.sh --lints  # only ShellCheck and the Rust
 ```
 
 It needs `git`, `jq`, `python3`, `shellcheck` and `cargo` ([Rust](https://rustup.rs)). After a change of
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
-and a temp home folder, so they touch nothing of yours. CI runs the same command on every pull request and on `main`.
+and a temp home folder, so they touch nothing of yours.
 
-CI builds the panes' program for Linux on a pull request, and for the Mac too only on `main`, where it's published: Macs are
-scarce at GitHub, and on your own Mac the tests build it anyway. For a Mac build of a branch, which publishes nothing, run
-`gh workflow run panes.yml --ref <branch>`.
+The checks of all test files run side by side, as many as half the cores, or as `COH_AT_ONCE` says. So a check may only look at
+what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
+
+CI runs all of it on every pull request and on `main`: the lints on one machine, and the checks dealt out over four, with
+`tests/run.sh --part 0/4` and so on. A new test file, or a new check, needs nothing for that.
+
+CI builds the panes' program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
+comes to `main`. A real Mac only starts both of those for a release, before it's published.
 
 Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's theme: write none anywhere else.
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
 `dashboard/binary.sh`.
 
-To try something by hand with made-up settings, set `HOME` and `COH_ONLY_IN` to a scratch folder, as the tests do.
-`coh` and the skills' scripts then stop with an error rather than use settings outside it. `install.sh` doesn't check it.
+To try something by hand with made-up settings, set `HOME` and `COH_ONLY_IN` to a scratch folder, as the tests do, and unset
+`XDG_CONFIG_HOME` and `XDG_STATE_HOME`. `coh`, `install.sh` and the skills' scripts then stop with an error rather than use
+settings outside it. In a script, do so in its first lines, before any path is made from `HOME`.
+
+Where co-herdr's own files are is only in `bin/installed.sh`. A script that needs them sources it, and the panes' program
+runs it.
 
 ```bash
 tests/from-nothing.sh               # get.sh and coh init, from nothing to a coordinator that says hello
 ```
 
 That one is for real, with the downloads, herdr and Claude Code, in a throwaway home with a herdr of its own. Only Claude's
-API is a stand-in. It takes about a minute. When something changed that can break it, CI runs it in a clean Debian, and on a
-Mac only once that's on `main`. So before such a pull request, run it on a Mac if you have one.
+API is a stand-in. It takes about a minute. When something changed that can break it, CI runs it in a clean Debian, and the
+tests of `get.sh` and `coh init` with bash 3.2, which is what a Mac has. On a real Mac it only runs for a release, before
+that's published. So before such a pull request, run it on a Mac if you have one.
 
 `tests/throwaway.sh` is what keeps such a test away from your own setup: a new home folder, only named tools on the `PATH`,
 and a stop if it still finds another `coh`. Source it first, before anything goes by `HOME`.
@@ -94,5 +105,5 @@ All of them show a made-up project.
 
 - `docs/record.py` makes `docs/demo.gif`. Its first lines say how.
 - `docs/diagram.py` writes the diagram, `docs/pictures/how-light.svg` and `how-dark.svg`.
-- `docs/pictures/window.png` and `report.png` are drawn from a screen of the real herdr and the real report, with stand-ins for
+- `docs/pictures/layout.png`, `window.png` and `report.png` are drawn from a screen of the real herdr and the real report, with stand-ins for
   Claude Code and `gh`. There is no script for them here: take new ones when the panes look different.

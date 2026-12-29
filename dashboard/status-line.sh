@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Claude Code's status line command for coordinators, leads and workers. Claude Code
 # gives the plan limits to a status line only, so this saves them for the usage
-# pane, in ~/.claude/co-herdr/state/limits.json: one file, as limits are per
+# pane, in state/limits.json of co-herdr's folder: one file, as limits are per
 # account. Then it runs the user's own status line, if they have one, with the
 # same input, and prints what that prints. It costs no tokens.
 #
@@ -27,9 +27,11 @@ own() {
 if [[ ${1:-} == --settings ]]; then
   # `--settings` replaces the whole statusLine setting, so keep the user's padding
   # and the like. The command is read at each run instead: they may change it.
-  # shellcheck disable=SC2088  # the shell Claude Code runs it in expands the ~
-  own "${2:-$PWD}" | jq -ce --arg command "~${data#"$HOME"}/dashboard/status-line.sh" \
-    '{statusLine: (. + {type: "command", command: $command})}'
+  # The shell Claude Code runs it in expands the ~. By XDG_CONFIG_HOME the folder can be elsewhere, or have a space in it.
+  command="$data/dashboard/status-line.sh"
+  # shellcheck disable=SC2088
+  if [[ $command == "$HOME"/* && ${command#"$HOME"} =~ ^[A-Za-z0-9_./-]+$ ]]; then command="~${command#"$HOME"}"; else command=$(jq -rn --arg path "$command" '$path | @sh'); fi
+  own "${2:-$PWD}" | jq -ce --arg command "$command" '{statusLine: (. + {type: "command", command: $command})}'
   exit
 fi
 

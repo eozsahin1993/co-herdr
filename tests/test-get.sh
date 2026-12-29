@@ -301,6 +301,18 @@ one_in_use_from_another_home_keeps_its_version() {
   again_nothing
 }
 
+# As it all was until January 2027. What it says must hold for a release from then, too, so it names no folder for the settings.
+files_at_their_old_place_move_when_it_is_linked_in() {
+  machine git jq herdr gh claude; clone_at "$T/mine/co-herdr"
+  local old="$HOME/.claude/co-herdr" new="$HOME/.config/heel"
+  rm "$old" "$new/state"; mv "$new" "$old"; mv "$HOME/.local/state/heel" "$old/state"
+  echo "- Review: thorough" >"$old/settings.md"
+  yes_to_all; passes piped
+  has "its skills in ~/.claude, and a folder for your settings"; has "moved    $old to $new"
+  equals "$(cat "$new/settings.md")" "- Review: thorough"; [[ -L $old && $old -ef $new ]] || fail "no link at the old place"
+  again_nothing
+}
+
 one_from_when_it_was_herdr_coord_is_pointed_out() {
   machine git jq herdr gh claude
   copy_checkout "$T/herdr-coord"; mkdir -p "$(bin)"; ln -s "$T/herdr-coord/bin/coordinator" "$(bin)/coordinator"
@@ -497,6 +509,7 @@ check it_goes_on_where_it_was_stopped
 check stopped_while_cloning_nothing_half_is_left
 check an_install_that_is_there_stays_as_it_is
 check one_in_use_from_another_home_keeps_its_version
+check files_at_their_old_place_move_when_it_is_linked_in
 check one_from_when_it_was_herdr_coord_is_pointed_out
 check something_else_in_its_place_is_left_alone
 check git_that_only_the_system_can_install_is_named

@@ -79,10 +79,11 @@ or ask again.
 
 The lead's report is a claim: check it before you merge or tell the user. Never
 open a diff, a log or a long file yourself: give the pull request and this list to
-one subagent, which returns what's off in under ten lines. Run the coh-review skill's
-`reviewing.sh start <lead>` right before it, and `reviewing.sh end <lead>` as soon as it has
-answered, whatever it says: the user's report shows `reviewing` in between, and then
-that commit as reviewed.
+one fresh subagent. Have it begin with the coh-review skill's `review.sh check <branch>`, which
+prints the pull request, its checks and the diff, and return what's off in under ten lines,
+with the verdict that the script asks for. The user's report says `reviewing` meanwhile, and
+the verdict is kept with that commit: without an `ok` for it, `may-merge.sh` says no. So
+after a new commit, check again.
 
 - CI passed on the branch's last commit. If `gh pr checks` can't read it with the
   user's token, `gh run list --branch <branch>` can.
@@ -95,7 +96,8 @@ that commit as reviewed.
 - Anything a user can see has screenshots or a recording in the pull request.
   Look at those yourself.
 
-If something is off, send it back to the lead and wait again.
+If something is off, send it back to the lead and wait again. A topic that waits for you says
+`to check` or `to merge` in the user's report.
 
 ## Merging
 

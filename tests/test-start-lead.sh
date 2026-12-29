@@ -26,7 +26,9 @@ the_workspace_is_named_with_the_type() {
 
 the_first_tab_is_the_leads() { passes "$start" fix/x; called "herdr tab rename tNew lead"; }
 
-leads_keep_their_notifications() { passes "$start" fix/x; not_called "--settings"; }
+# settings_of <agent>: what it got in --settings, which comes last. Without the hooks: see test-guard.sh.
+settings_of() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls" | jq -c 'del(.hooks)'; }
+leads_keep_their_notifications() { passes "$start" fix/x; equals "$(settings_of fix-x)" '{"env":{"COH_REVIEW_HOOK":"1"}}'; }
 
 a_worker_starts_no_lead() {
   HERDR_COORD_WORKER=1 exits 1 "$start" fix/x
@@ -99,7 +101,7 @@ a_setup_that_works_prints_nothing() {
   passes "$start" fix/x --setup 'echo installing; echo a warning >&2'
   lacks installing
   lacks warning
-  [[ -z $(ls "$HOME/.claude/co-herdr/state") ]] || fail "it left its output behind"
+  [[ -z $(ls "$HOME/.config/heel/state") ]] || fail "it left its output behind"
 }
 
 a_failed_setup_starts_no_lead() {
@@ -108,7 +110,7 @@ a_failed_setup_starts_no_lead() {
   exits 1 "$start" fix/y --setup 'seq 1000 1999; false'
   lacks 1900
   has 1999
-  equals "$(wc -l <"$HOME/.claude/co-herdr/state/app.fix-y.setup.log" | tr -d ' ')" 1000
+  equals "$(wc -l <"$HOME/.config/heel/state/app.fix-y.setup.log" | tr -d ' ')" 1000
   not_called "agent start"
 }
 
@@ -194,7 +196,7 @@ a_lead_model_of_several_words_is_refused() {
     by_hand "Lead model" "$wrong"
     exits 1 "$start" fix/x; has "one word each"; has "not: $wrong"
   done
-  chmod 000 "$HOME/.claude/co-herdr/projects/app.md"
+  chmod 000 "$HOME/.config/heel/projects/app.md"
   exits 1 "$start" fix/x; has "can't read"
   nothing_started
 }
@@ -224,7 +226,7 @@ a_model_or_effort_for_one_topic_wins() {
 the_worker_model_is_not_for_leads() {
   "$root/skills/coh-settings/settings.sh" set "Worker model" "sonnet low" >/dev/null
   passes "$start" fix/x
-  has "model default"; not_called "agent start fix-x --kind claude --pane pNew -- --permission-mode auto --"
+  has "model default"; not_called "agent start fix-x --kind claude --pane pNew -- --permission-mode auto --model"
 }
 
 one_from_before_there_was_a_lead_model_is() {
@@ -250,18 +252,18 @@ a_model_without_efforts_starts_and_says_so() {
 
 leads_get_the_status_line_when_it_is_installed() {
   passes "$start" fix/x
-  not_called "--settings"
-  mkdir -p "$HOME/.claude/co-herdr"
-  ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
+  not_called statusLine
+  mkdir -p "$HOME/.config/heel"
+  ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"
   passes "$start" fix/y
-  called '--permission-mode auto --settings {"statusLine":{"type":"command","command":"~/.claude/co-herdr/dashboard/status-line.sh"}}'
+  equals "$(settings_of fix-y | jq -c .statusLine)" '{"type":"command","command":"~/.config/heel/dashboard/status-line.sh"}'
 }
 
 leads_and_workers_get_the_message_color() {
   mkdir -p "$HOME/.claude/themes"; ln -s "$root/themes/co-herdr-teal.json" "$HOME/.claude/themes/"
   "$root/skills/coh-settings/settings.sh" --shared set "Message color" teal >/dev/null
   passes "$start" fix/x
-  called '--permission-mode auto --settings {"theme":"custom:co-herdr-teal","maxProseWidth":90}'
+  equals "$(settings_of fix-x | jq -c '[.theme, .maxProseWidth]')" '["custom:co-herdr-teal",90]'
   cd "$HOME/.herdr/worktrees/app/fix-x" || exit 1
   workspace w1 "$PWD" fix-x; agent w1 fix-x working
   HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests

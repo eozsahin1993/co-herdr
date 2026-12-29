@@ -172,13 +172,23 @@ If you used `coh sidebar --write`, `coh update` also brings those lines in herdr
 
 The releases named `panes-…` on GitHub are only that program, not a version of co-herdr.
 
+### From before January 2027
+
+co-herdr's own files were in `~/.claude/co-herdr` until then. `coh update` moves them to `~/.config/heel`, once, and leaves
+a link at the old place, so everything that is open goes on working. Links of yours arrive as links, and what they lead to
+isn't touched; one that leads out of the folder by a relative path gets its full path. Your settings as they were are in
+`~/.config/heel/backup/before-move`. Where they are links, it has only those links: the repo that they lead to is the backup
+then. An old folder that is found beside the new one later doesn't count. Only links of yours are taken out of it. The rest is
+kept as `~/.claude/co-herdr.before-co-herdr`, and the update names the settings in it. Stopped halfway, it goes on at the
+next `coh update`. With the files in a repo of your own, see [Settings](settings.md#in-a-repo-of-your-own).
+
 ### From before the first release
 
 - A clone from then is on `main`, and stays there until you say `coh update --release`. If its `coh` doesn't know
   `update` yet, run `git pull` in the clone first.
 - The project was called herdr-coord until December 2026. Coming from then, or from a version without the dashboard, run
   `git pull` and then `./install.sh` in the clone, right after each other: until then, new leads can't find their
-  instructions. That gives you `coh` and `/coh`, and moves `~/.claude/herdr-coord` to `~/.claude/co-herdr`, with your
+  instructions. That gives you `coh` and `/coh`, and moves `~/.claude/herdr-coord` to `~/.config/heel`, with your
   settings. The command `coordinator` goes on working, and the clone's folder can keep its name.
 - The skills from then, such as `/coord` and `kickoff`, are gone: an update takes their links away, and leaves a skill of
   your own with such a name alone. A coordinator, lead or worker that was started before the skills were called `coh-…`,
@@ -194,10 +204,12 @@ lines out of `~/.config/herdr/config.toml`, from `# co-herdr: names only` to `pa
 ```bash
 rm ~/.local/bin/coh ~/.claude/skills/coh{,-cleanup,-kickoff,-review,-settings,-watch}
 rm -f ~/.claude/themes/co-herdr-{theme,{blue,teal,purple,amber}{,-light}}.json
-rm -rf ~/.claude/co-herdr ~/.local/share/co-herdr
+rm -f ~/.claude/co-herdr ~/.claude/herdr-coord    # links
+rm -rf ~/.config/heel ~/.local/state/heel ~/.local/share/co-herdr
 ```
 
-If you cloned co-herdr yourself, it's where you put it, such as `~/co-herdr`, and not in `~/.local/share`.
+If you cloned co-herdr yourself, it's where you put it, such as `~/co-herdr`, and not in `~/.local/share`. If you set
+`XDG_CONFIG_HOME` or `XDG_STATE_HOME`, the two `heel` folders are in there instead.
 
 This also deletes your settings and rules, and every project's "Next up" list, and any work of your own in the clone that isn't
 pushed. If you don't use herdr without co-herdr: `herdr integration uninstall claude`, and `rm -r ~/.claude/skills/herdr`.

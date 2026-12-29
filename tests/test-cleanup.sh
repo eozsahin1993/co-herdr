@@ -4,7 +4,7 @@
 source "$(dirname "$0")/lib.sh"
 
 cleanup="$root/skills/coh/cleanup.sh"
-log() { cat "$HOME/.claude/co-herdr/state/app.sweep.log" 2>/dev/null; }
+log() { cat "$HOME/.config/heel/state/app.sweep.log" 2>/dev/null; }
 # lead [<branch>]: this is the lead of that topic, in the middle of its turn, in workspace w1.
 lead() {
   local name=${1:-feat/x}
@@ -20,7 +20,8 @@ worker() { jq -nc --arg status "$1" '{workspace_id: "w1", pane_id: "p9", name: "
 soon() { local _; cd "$T" || exit 1; for _ in {1..100}; do "$@" >/dev/null 2>&1 && return; sleep 0.1; done; fail "never came true: $*" "log: $(log)"; }
 logged() { [[ $(log) == *"$1"* ]]; }
 stays() { [[ -e $T/worktrees/feat-x ]] || fail "it's gone" "$(log)"; not_called "worktree remove"; }
-nothing_waits() { ! pgrep -f "cleanup[.]sh --later w1 w1 feat-x" >/dev/null || fail "something waits to remove it"; }
+# The log is there from when something waits. Looking for the process would find that of another check, too.
+nothing_waits() { [[ ! -e $HOME/.config/heel/state/app.sweep.log ]] || fail "something waits to remove it" "$(log)"; }
 state() { sed -n 's/^state: //p' <<<"$out"; }
 
 a_finished_topic_goes_once_its_leads_turn_is_over() {
@@ -155,7 +156,7 @@ every_list_of_words_has_it() {
     [[ $(grep '^argument-hint:' "$skill") == *"$word"* ]] || fail "the hint lacks $word"
     exits 1 "$root/skills/coh/start.sh" nonsense; has "/coh $word"
   done
-  mkdir -p "$HOME/.claude/co-herdr"; echo role >"$HOME/.claude/co-herdr/coordinator.md"
+  mkdir -p "$HOME/.config/heel"; echo role >"$HOME/.config/heel/coordinator.md"
   for word in kickoff cleanup yourself; do exits 1 "$root/bin/coh" "$word"; has "type /coh $word"; done
   not_called " create "
 }

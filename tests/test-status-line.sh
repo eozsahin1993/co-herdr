@@ -3,7 +3,7 @@
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-limits() { cat "$HOME/.claude/co-herdr/state/limits.json" 2>/dev/null; }
+limits() { cat "$HOME/.config/heel/state/limits.json" 2>/dev/null; }
 saved() { limits | jq -c .rate_limits; }
 # line <rate_limits, or nothing>: the status line, run as Claude Code does.
 line() {
@@ -21,7 +21,7 @@ both_limits_are_saved_with_the_time() {
   equals "$out" ""
   equals "$(saved)" "$both"
   (( $(date +%s) - $(limits | jq .at) < 60 )) || fail "wrong time: $(limits)"
-  equals "$(ls "$HOME/.claude/co-herdr/state")" limits.json
+  equals "$(ls "$HOME/.config/heel/state")" limits.json
 }
 
 one_limit_alone_is_saved_without_the_other() {
@@ -57,15 +57,15 @@ old_numbers_of_an_idle_session_do_not_replace_newer_ones() {
 
 after_an_hour_lower_numbers_count() {
   line "$(five 50 2000000000)"
-  local file="$HOME/.claude/co-herdr/state/limits.json"
+  local file="$HOME/.config/heel/state/limits.json"
   jq -c '.at -= 3700' "$file" >"$T/older"; cp "$T/older" "$file"
   line "$(five 30 2000000000)"
   equals "$(saved)" "$(five 30 2000000000)"
 }
 
 a_broken_file_is_replaced() {
-  mkdir -p "$HOME/.claude/co-herdr/state"
-  echo '{"at": 1' >"$HOME/.claude/co-herdr/state/limits.json"
+  mkdir -p "$HOME/.config/heel/state"
+  echo '{"at": 1' >"$HOME/.config/heel/state/limits.json"
   line "$(five 30 2000000000)"
   equals "$(saved)" "$(five 30 2000000000)"
 }
@@ -118,7 +118,7 @@ this_script_as_the_users_own_does_not_loop() {
 }
 
 the_settings_keep_the_users_other_fields() {
-  local command='"command":"~/.claude/co-herdr/dashboard/status-line.sh"'
+  local command='"command":"~/.config/heel/dashboard/status-line.sh"'
   passes "$root/dashboard/status-line.sh" --settings "$repo"
   equals "$out" "{\"statusLine\":{\"type\":\"command\",$command}}"
   status_line "$HOME/.claude/settings.json" '{"type":"command","command":"echo mine","padding":2}'
@@ -126,6 +126,18 @@ the_settings_keep_the_users_other_fields() {
   equals "$out" "{\"statusLine\":{\"type\":\"command\",$command,\"padding\":2}}"
 }
 
+# The shell Claude Code runs it in takes the command apart.
+a_folder_with_a_space_or_outside_home_works() {
+  local place command
+  for place in "$HOME/my config" "$T/else where" "$HOME/conf"; do
+    mkdir -p "$place/heel"; ln -s "$root/dashboard" "$place/heel/dashboard"
+    command=$(XDG_CONFIG_HOME=$place "$root/dashboard/status-line.sh" --settings "$T" | jq -r .statusLine.command)
+    XDG_CONFIG_HOME=$place /bin/sh -c "$command" <<<'{"rate_limits": {"five_hour": {"used_percentage": 5, "resets_at": 9999999999}}}' || fail "it doesn't run: $command"
+    grep -q 9999999999 "$place/heel/state/limits.json" || fail "the limits went elsewhere: $command"
+  done
+}
+
+check a_folder_with_a_space_or_outside_home_works
 check both_limits_are_saved_with_the_time
 check one_limit_alone_is_saved_without_the_other
 check no_limits_save_nothing_and_keep_the_last

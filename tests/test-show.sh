@@ -8,7 +8,7 @@ source "$(dirname "$0")/screen.sh"
 
 coordinator="$root/bin/coh" start="$root/skills/coh/start.sh"
 settings() { "$root/skills/coh-settings/settings.sh" --project "${project:-app}" "$@" >/dev/null; }
-installed() { mkdir -p "$HOME/.claude/co-herdr"; ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"; }
+installed() { mkdir -p "$HOME/.config/heel"; ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"; }
 # a_pane <id> <name> <what runs in it> <x> <y> <width> <height>
 a_pane() {
   jq -nc --arg id "$1" --arg label "$2" --arg runs "$3" --argjson rect "{\"x\":$4,\"y\":$5,\"width\":$6,\"height\":$7}" --arg cwd "$place" \
@@ -45,7 +45,7 @@ github() {
 }
 some_work() {
   topic w2 feat/a working; topic w3 fix/b blocked; topic w4 feat/c "done"; topic w5 feat/d "done"
-  github open feat/c 7 c '{"statusCheckRollup":[{"conclusion":"SUCCESS"}]}'
+  github open feat/c 7 c '{"statusCheckRollup":[{"conclusion":"SUCCESS"}]}'; passed feat/c
   github open feat/d 8 d '{"statusCheckRollup":[{"conclusion":"FAILURE"}]}'
   github merged feat/old 6 "feat: old"
 }
@@ -78,7 +78,7 @@ the_list_says_what_the_pane_shows() {
   equals "$(sed 1,2d <<<"$out")" "**app** · 4 open · 1 needs you
 
 - **fix-b**: needs you · no pull request yet
-- **feat-c**: your review · #7 CI passed
+- **feat-c**: your review · #7 CI passed, reviewed
 - **feat-a**: working · no pull request yet
 - **feat-d**: CI failed · #8
 

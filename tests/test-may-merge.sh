@@ -16,8 +16,10 @@ run_of() {
 ready() {
   "$settings" set Merge me >/dev/null
   worktree feat/x; commit "$path"; head=$(git rev-parse feat/x)
-  pull open feat/x 7 "$head"; run_of checks completed success 1
+  pull open feat/x 7 "$head"; run_of checks completed success 1; checked
 }
+# checked: agents have reviewed that commit, and it passed the final check, as review.sh keeps both.
+checked() { git config branch.feat/x.coordReviewed "$head"; git config branch.feat/x.coordChecked "$head"; }
 # refused <reason>
 refused() { exits 1 "$may_merge" feat/x "$head"; has "no   $1"; lacks "yes "; }
 
@@ -25,6 +27,37 @@ yes_when_nothing_is_in_the_way() {
   ready
   passes "$may_merge" feat/x "${head:0:8}"
   equals "$(sed 1d <<<"$out")" "yes  pull request #7, with --match-head-commit $head"
+}
+
+no_without_a_passed_final_check_of_that_commit() {
+  ready; git config --unset branch.feat/x.coordChecked; refused "no final check has passed ${head:0:7}: "; has "review.sh check feat/x"
+  git config branch.feat/x.coordSentBack "$head"; refused "no final check has passed"
+  git config branch.feat/x.coordChecked "$(git rev-parse main)"; refused "no final check has passed ${head:0:7}, only $(git rev-parse --short=7 main)"
+}
+
+no_without_a_review_unless_the_user_wants_none() {
+  ready; git config --unset branch.feat/x.coordReviewed; refused "no review of feat/x is known: "
+  "$settings" set Review none >/dev/null; passes "$may_merge" feat/x "$head"
+  "$settings" set Review skim >/dev/null
+  # Of an earlier commit is fine: the final check looks at what came after it. But it has to be in the branch.
+  git config branch.feat/x.coordReviewed "$head"; local reviewed=$head
+  commit "$path"; head=$(git rev-parse feat/x); git config branch.feat/x.coordChecked "$head"; rm "$FAKE/pulls"; pull open feat/x 7 "$head"
+  passes "$may_merge" feat/x "$head"
+  git -C "$path" reset -q --hard main; commit "$path" "written anew"; head=$(git rev-parse feat/x); git config branch.feat/x.coordChecked "$head"
+  rm "$FAKE/pulls"; pull open feat/x 7 "$head"
+  refused "no review of feat/x is known, only one of ${reviewed:0:7}"
+}
+
+# bin/guard.sh lets only a commit through that has this mark.
+a_yes_leaves_a_mark_and_a_no_takes_it_off() {
+  ready; local mark="$HOME/.config/heel/state/may-merge/$head"
+  passes "$may_merge" feat/x "$head"; [[ -e $mark ]] || fail "no mark"
+  git config branch.feat/x.coordHold true; refused "on hold"; [[ ! -e $mark ]] || fail "the mark is still there"
+}
+
+one_from_a_fork_is_the_users_to_merge() {
+  ready; jq -c '.isCrossRepository = true' "$FAKE/pulls" >"$T/pulls"; mv "$T/pulls" "$FAKE/pulls"
+  refused "pull request #7 is from a fork"; has "the user reviews and merges it, on GitHub"
 }
 
 it_begins_with_the_settings_in_force() { ready; passes "$may_merge" feat/x "$head"; equals "$(head -1 <<<"$out")" "$("$settings" line)"; }
@@ -55,7 +88,7 @@ where_the_user_merges_it_needs_their_word() {
 their_word_is_older_than_what_came_after_it() {
   ready; local then=$head who
   "$topic" feat/x review "I'll read it" >/dev/null; "$topic" feat/x merge "merge it" >/dev/null
-  commit "$path"; head=$(git rev-parse feat/x); rm "$FAKE/pulls"; pull open feat/x 7 "$head"
+  commit "$path"; head=$(git rev-parse feat/x); rm "$FAKE/pulls"; pull open feat/x 7 "$head"; checked
   for who in me you; do
     "$settings" set Merge "$who" >/dev/null
     passes "$may_merge" feat/x "$head"; has "they said \"merge it\" at ${then:0:7}, and now it's at ${head:0:7}"
@@ -70,6 +103,7 @@ elsewhere() {
 a_branch_that_is_only_on_github_can_be_merged() {
   ready; elsewhere fetched; "$settings" set Merge you >/dev/null
   for _ in fetched not; do
+    checked
     refused "the project's Merge setting is you"
     passes "$topic" feat/x merge "merge it"
     passes "$may_merge" feat/x "$head"; has 'not only that they like it: "merge it"'; has "if   it's no topic of yours"; has "yes  pull request #7"
@@ -80,6 +114,8 @@ a_branch_that_is_only_on_github_can_be_merged() {
 # git moves what the user said along with the new name, and the pull request keeps the old one.
 a_topic_renamed_here_is_pointed_out() {
   ready; "$topic" feat/x review "I want to read it" >/dev/null; git push -q origin feat/x; git branch -m feat/x feat/y
+  refused "no final check has passed"; lacks "no review of"
+  git config branch.feat/x.coordChecked "$head"   # as review.sh check feat/x does, of what is on GitHub
   passes "$may_merge" feat/x "$head"; has "if   it's no topic of yours that has another name here"; has "feat/y"
   passes "$topic" feat/y; has "I want to read it"
 }
@@ -113,7 +149,7 @@ leaves_to_the_coordinator_what_only_it_knows() {
 
 a_shared_line_never_lets_the_coordinator_merge() {
   ready; "$settings" remove Merge >/dev/null
-  printf -- '- Merge: me\n' >"$HOME/.claude/co-herdr/settings.md"
+  printf -- '- Merge: me\n' >"$HOME/.config/heel/settings.md"
   refused "the project's Merge setting is you"
 }
 
@@ -123,6 +159,10 @@ wrong_calls_are_refused() {
 }
 
 check yes_when_nothing_is_in_the_way
+check no_without_a_passed_final_check_of_that_commit
+check no_without_a_review_unless_the_user_wants_none
+check a_yes_leaves_a_mark_and_a_no_takes_it_off
+check one_from_a_fork_is_the_users_to_merge
 check it_begins_with_the_settings_in_force
 check no_while_the_user_reviews_it_with_their_words
 check no_for_a_review_without_words_and_how_to_take_it_off

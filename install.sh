@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Link co-herdr into place, so a new version checked out here (`coh update`) is in use at once:
 #   bin/coh                -> ~/.local/bin/coh
-#   roles/coordinator.md   -> ~/.claude/co-herdr/coordinator.md (the role)
-#   dashboard/             -> ~/.claude/co-herdr/dashboard (the panes beside a coordinator)
+#   roles/coordinator.md   -> ~/.config/heel/coordinator.md (the role)
+#   dashboard/             -> ~/.config/heel/dashboard (the panes beside a coordinator)
 #   skills/<name>/         -> ~/.claude/skills/<name>
 #   themes/<name>.json     -> ~/.claude/themes/<name>.json (the fixed values of the setting Message color)
 # and installs herdr's own skill, if it's missing, from `herdr --skill`, gets the panes' program
 # for this machine (dashboard/fetch.sh), and brings the lines that `coh sidebar --write` put in herdr's
 # config up to date (dashboard/sidebar.sh).
-# The project was called herdr-coord until December 2026. Over an install from then, it moves
-# ~/.claude/herdr-coord to ~/.claude/co-herdr, settings and state included, and keeps that folder and
-# the command `coordinator` working, also for sessions that still run. The links of skills that are gone
-# here, such as those from before their names began with coh-, are taken away.
+# co-herdr's own files were in ~/.claude/co-herdr until January 2027, and in ~/.claude/herdr-coord until
+# December 2026, when the project was called that. bin/move.sh moves them, settings and state included, and
+# keeps those folders working as links, also for sessions that still run. The command `coordinator` goes on
+# working over an install from then. The links of skills that are gone here, such as those from before their
+# names began with coh-, are taken away.
 # A file already there that isn't this link is kept as <name>.before-co-herdr
 # (with the time added if that name is taken too).
 #
@@ -33,6 +34,8 @@ done
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=bin/version.sh
 source "$here/bin/version.sh"
+# shellcheck source=bin/installed.sh
+source "$here/bin/installed.sh"
 
 # to_latest: this clone at the latest release, and that one's install.sh instead of this one. Not
 # with work of one's own in it.
@@ -51,7 +54,7 @@ to_latest() {
   exec "$here/install.sh"
 }
 first=true
-for old in "$HOME/.local/bin/coh" "$HOME/.local/bin/coordinator" "$HOME/.claude/co-herdr" "$HOME/.claude/herdr-coord"; do
+for old in "$HOME/.local/bin/coh" "$HOME/.local/bin/coordinator" "$new_data" "$old_data" "$older_data"; do
   [[ ! -e $old && ! -L $old ]] || first=false
 done
 # Every install leaves this folder in its clone: git ignores it, and the panes' program goes there.
@@ -86,24 +89,20 @@ link() {
   echo "linked   $to -> $from"
 }
 
-data="$HOME/.claude/co-herdr" old_data="$HOME/.claude/herdr-coord"
 # Only where the old names were in use: a new install doesn't get them.
 upgrade=false
-[[ ! -d $old_data && ! -d $HOME/.claude/coordinator/projects ]] || upgrade=true
-if [[ -d $old_data && ! -e $data ]]; then
-  if $dry; then echo "would move $old_data to $data, and leave a link to it there"
-  else
-    mv "$old_data" "$data"
-    ln -s "$data" "$old_data"
-    echo "moved    $old_data to $data, and left a link to it there"
-  fi
-elif [[ -d $old_data && ! $old_data -ef $data ]]; then
-  echo "note     both $old_data and $data exist, and only the second is used: move over by hand what you miss from settings.md and projects/"
-fi
-
+[[ ! -d $older_data && ! -d $HOME/.claude/coordinator/projects ]] || upgrade=true
 # Where the clone was at the last install, by the role's link: it may have been moved since.
-was=$(readlink "$data/coordinator.md" || readlink "$old_data/coordinator.md" || true)
+was=$(readlink "$data/coordinator.md" || true)
 was=${was%/roles/coordinator.md}
+if $dry; then "$here/bin/move.sh" --dry-run
+else
+  "$here/bin/move.sh" || true  # it says why, and then they are still where they were
+  # shellcheck source=bin/installed.sh
+  source "$here/bin/installed.sh"
+fi
+if [[ -L $data && ! -e $data ]]; then exit 1; fi  # move.sh has said what is missing
+
 link "$here/bin/coh" "$HOME/.local/bin/coh"
 if $upgrade; then link "$here/bin/coordinator" "$HOME/.local/bin/coordinator"; fi
 link "$here/roles/coordinator.md" "$data/coordinator.md"
@@ -123,14 +122,15 @@ for skill in "$here"/skills/*/; do
   link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
 done
 for theme in "$here"/themes/*.json; do link "$theme" "$HOME/.claude/themes/$(basename "$theme")"; done
-$dry || mkdir -p "$data/projects"
+# projects/ is made with the first setting in it: a script of the user's that links a folder of theirs there
+# would make the link inside one that is there already.
 # Project settings used to live in ~/.claude/coordinator/projects: move them over.
 for old in "$HOME"/.claude/coordinator/projects/*.md; do
   [[ -e $old ]] || continue
   new="$data/projects/$(basename "$old")"
   if [[ -e $new ]]; then echo "note     both $old and $new exist: merge them by hand"
   elif $dry; then echo "would move $old to $new"
-  else mv "$old" "$new" && echo "moved    $old to $new"; fi
+  else mkdir -p "$data/projects"; mv "$old" "$new" && echo "moved    $old to $new"; fi
 done
 
 # Older settings: Worker model was for leads too, and a project's file has only its settings now, not its
