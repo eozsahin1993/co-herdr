@@ -19,8 +19,16 @@ and a temp home folder, so they touch nothing of yours.
 The checks of all test files run side by side, as many as half the cores, or as `COH_AT_ONCE` says. So a check may only look at
 what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
 
-CI runs all of it on every pull request and on `main`: the lints on one machine, and the checks dealt out over four, with
-`tests/run.sh --part 0/4` and so on. A new test file, or a new check, needs nothing for that.
+CI runs all of it at every push to any branch, with or without a pull request: the lints on one machine, and the checks dealt out
+over four, with `tests/run.sh --part 0/4` and so on. A new test file, or a new check, needs nothing for that.
+
+- **It checks the branch with `main` merged in**, as `main` was at the push (`.github/as-merged.sh`): some mistakes only show there.
+  If that can't be merged, the run fails and says so.
+- **A newer push ends the older run** of the same branch, but never one on `main` or for a version.
+- **A pull request adds only `perf`.** The rest shows as skipped for it, as it ran at the push. Only one from a fork runs it all.
+- **A push that ran nothing** would look green in the pull request, with everything skipped. So `perf` looks for its run first, and
+  fails with what to do. That's so for a branch from before this, for `[skip ci]` in any commit of the push, and for a push that
+  GitHub lost.
 
 CI builds the panes' program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
 comes to `main`. A real Mac only starts both of those for a release, before it's published.
@@ -53,7 +61,7 @@ tests/perf.sh                       # what the report and usage panes cost, in t
 tests/perf.sh --main <checkout>     # the same, beside those of main
 ```
 
-CI runs this one on pull requests too, as the job `perf`, with the numbers on the run's
+CI runs this one on pull requests alone, as it compares with their base: as the job `perf`, with the numbers on the run's
 summary page. With 20 made-up topics, it counts what the panes redraw and write, the
 commands they start and what they send to herdr, and fails over a limit in `tests/perf.py`.
 Without animations, nothing may be redrawn when nothing changes. Nor may usage while its tab is

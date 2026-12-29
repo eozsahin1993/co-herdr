@@ -221,7 +221,8 @@ fn is_topics(event: &str, default: &str) -> bool {
     let pull = (is("pull_request") || is("pull_request_target"))
         && (!only("types:") || all.iter().any(|word| ["opened", "synchronize"].contains(&word.as_str())))
         && (!only("branches:") || all.iter().any(|word| word == default || word.contains('*')));
-    pull || is("push") && !only("branches:") && !only("tags:")
+    let all_branches = !only("branches:") || all.iter().any(|word| word == "**");
+    pull || is("push") && all_branches && !only("tags:")
 }
 
 /// What was merged into these branches last, by its last commit: when, and its title. From the merge commits,
@@ -331,9 +332,15 @@ impl Pull {
         !self.fork && trees.lines().any(|line| line.strip_prefix("branch refs/heads/") == Some(&self.branch))
     }
 
+    /// Those of its last commit's runs that are for its own branch. Another one can have the same commit, and its next
+    /// push ends the run that it had there.
+    fn own<'a>(&self, runs: &[&'a Value]) -> Vec<&'a Value> {
+        runs.iter().copied().filter(|run| run["headBranch"].as_str().is_none_or(|branch| branch == self.branch)).collect()
+    }
+
     /// Its CI, from the workflow runs of its last commit.
     fn take_runs(&mut self, runs: &[&Value]) {
-        self.ends = latest(runs).into_iter().map(End::of_run).collect();
+        self.ends = latest(&self.own(runs)).into_iter().map(End::of_run).collect();
         self.checks = if self.ends.iter().any(|end| end.end.is_empty()) { Now } else { of_ends(&self.ends) };
     }
 
@@ -355,9 +362,9 @@ impl Pull {
     fn settle(&mut self) {
         if self.has_reruns() {
             let runs = list_runs(&["--commit", &self.head]).unwrap_or_default();
-            let last: Vec<End> = latest(&runs.iter().collect::<Vec<_>>()).into_iter().map(End::of_run).collect();
+            let last: Vec<End> = latest(&self.own(&runs.iter().collect::<Vec<_>>())).into_iter().map(End::of_run).collect();
             let known: Vec<_> = runs.iter().map(|run| End::of_run(run).run).collect();
-            // Only what's known to be replaced goes. What replaced it counts as a whole too: a job that waits
+            // Only what's known to be replaced, or to be another branch's, goes. What replaced it counts as a whole too: a job that waits
             // for another one, or a run that has just begun, has no check yet.
             self.ends.retain(|end| !known.contains(&end.run) || last.iter().any(|last| last.run == end.run));
             self.ends.extend(last);
@@ -435,7 +442,7 @@ fn never_ran(run: &str) -> bool {
 
 fn list_runs(more: &[&str]) -> Option<Vec<Value>> {
     let limit = RUNS.to_string();
-    let fields = "databaseId,workflowName,event,headSha,status,conclusion,createdAt";
+    let fields = "databaseId,workflowName,event,headBranch,headSha,status,conclusion,createdAt";
     match run_json("gh", &[&["run", "list", "--limit", &limit, "--json", fields], more].concat())? {
         Value::Array(runs) => Some(runs),
         _ => None,
@@ -490,6 +497,7 @@ mod tests {
             ("on:\n  pull_request:\n    branches: [release]\n  push:\n    branches: [main]\n", false),
             ("on:\n  pull_request:\n    branches: [release]\n  push:\n", true),
             ("on:\n  push:\n    branches: [main]\njobs:\n", false),
+            ("on:\n  push:\n    branches: ['**']\njobs:\n", true),
             ("on:\n  push:  # a pull_request has its own\n    # all of them\n    tags: ['v*']\n", false),
             ("on:\n  schedule:\n    - cron: '0 0 * * *'\njobs:\n  a:\n    steps:\n      - run: docker push x\n", false),
             ("name: pull_request\non: workflow_dispatch\n", false),
