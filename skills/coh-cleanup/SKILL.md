@@ -82,7 +82,7 @@ one sweeps per repo, and a second coordinator's stands by and takes over when th
 first session ends. It leaves alone any worktree with an agent that is working,
 blocked or in a state herdr can't tell, and everything marked `ask`. A failed
 round is tried again at the next. What it did is in
-`~/.claude/co-herdr/state/<project>.sweep.log`.
+`~/.config/heel/state/<project>.sweep.log`.
 
 Don't replace it with a scheduled prompt, and don't run it with
 `run_in_background`: on some accounts, Claude Code wakes the model to check on a

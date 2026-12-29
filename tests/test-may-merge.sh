@@ -50,7 +50,7 @@ no_without_a_review_unless_the_user_wants_none() {
 
 # bin/guard.sh lets only a commit through that has this mark.
 a_yes_leaves_a_mark_and_a_no_takes_it_off() {
-  ready; local mark="$HOME/.claude/co-herdr/state/may-merge/$head"
+  ready; local mark="$HOME/.config/heel/state/may-merge/$head"
   passes "$may_merge" feat/x "$head"; [[ -e $mark ]] || fail "no mark"
   git config branch.feat/x.coordHold true; refused "on hold"; [[ ! -e $mark ]] || fail "the mark is still there"
 }
@@ -149,7 +149,7 @@ leaves_to_the_coordinator_what_only_it_knows() {
 
 a_shared_line_never_lets_the_coordinator_merge() {
   ready; "$settings" remove Merge >/dev/null
-  printf -- '- Merge: me\n' >"$HOME/.claude/co-herdr/settings.md"
+  printf -- '- Merge: me\n' >"$HOME/.config/heel/settings.md"
   refused "the project's Merge setting is you"
 }
 

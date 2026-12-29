@@ -4,7 +4,7 @@
 source "$(dirname "$0")/lib.sh"
 
 settings="$root/skills/coh-settings/settings.sh"
-data() { echo "$HOME/.claude/co-herdr"; }
+data() { echo "$HOME/.config/heel"; }
 file() { echo "$(data)/projects/app.md"; }
 notes() { echo "$(data)/projects/notes/app.md"; }
 shared() { echo "$(data)/settings.md"; }
@@ -144,10 +144,10 @@ what_cant_be_written_is_said() {
   exits 1 "$settings" pick Review none
   [[ $(tail -1 <<<"$out") == "settings.sh: couldn't write beside $(file), so it stays as it is" ]] || fail "$out"
   chmod 700 "$(data)/projects"
-  export HOME="$T/closed"; mkdir -p "$HOME/.claude/co-herdr"; chmod 500 "$HOME/.claude/co-herdr"
+  export HOME="$T/closed" XDG_CONFIG_HOME="$T/closed/.config"; mkdir -p "$HOME/.config/heel"; chmod 500 "$HOME/.config/heel"
   exits 1 "$settings" pick Review none
-  equals "$out" "settings.sh: can't write in $HOME/.claude/co-herdr, so nothing was changed"
-  chmod 700 "$HOME/.claude/co-herdr"
+  equals "$out" "settings.sh: can't write in $HOME/.config/heel, so nothing was changed"
+  chmod 700 "$HOME/.config/heel"
 }
 
 # A folder without a repository is a project once it has settings, or if it's said.

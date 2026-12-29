@@ -64,7 +64,7 @@ it_never_gets_what_was_set_for_claude() {
 
 # What is written without a name is for Claude Code, and stays so whatever else comes.
 a_model_only_counts_for_the_agent_it_was_written_for() {
-  local settings="$T/copy/skills/coh-settings/settings.sh" files="$HOME/.claude/co-herdr"
+  local settings="$T/copy/skills/coh-settings/settings.sh" files="$HOME/.config/heel"
   is() { passes "$settings" get "$1"; equals "$(grep -v '^settings.sh: ' <<<"$out")" "$2"; }
   with_other; passes "$settings" remove Agent
   passes "$settings" --shared set 'Lead model' 'sonnet high'

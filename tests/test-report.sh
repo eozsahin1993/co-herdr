@@ -674,7 +674,7 @@ without_a_lead_ci_is_still_told() {
 
 a_review_has_a_time_of_its_own() {
   topic w1 feat/x working; labelled w1
-  local file="$HOME/.claude/co-herdr/state/app.report.json"
+  local file="$HOME/.config/heel/state/app.report.json"
   passes live report "$file"
   jq 'map_values(. - 600) | ."w1 feat-x working 1" -= 3900' "$file" >"$T/earlier"; cp "$T/earlier" "$file"
   report 113 22
@@ -772,12 +772,12 @@ without_a_repository_its_agents_are_listed() {
 once_writes_nothing() {
   topic w1 feat/x working
   report 113 22
-  [[ ! -e $HOME/.claude/co-herdr ]] || fail "it wrote $(find "$HOME/.claude/co-herdr")"
+  [[ ! -e $HOME/.config/heel ]] || fail "it wrote $(find "$HOME/.config/heel")"
 }
 
 minutes_are_kept_over_a_restart() {
   topic w1 feat/x idle
-  local file="$HOME/.claude/co-herdr/state/app.report.json"
+  local file="$HOME/.config/heel/state/app.report.json"
   passes live report "$file"
   jq 'map_values(. - 4500)' "$file" >"$T/earlier"; cp "$T/earlier" "$file"
   report 113 22
@@ -977,7 +977,7 @@ a_pane_switches_with_the_terminal_and_asks_it_only_if_it_has_to() {
   local config="$HOME/.config/herdr/config.toml" which
   mkdir -p "$(dirname "$config")"; echo $'[theme]\nauto_switch = true' >"$config"
   for which in report usage; do
-    rm -rf "$HOME/.claude/co-herdr/state"
+    [[ ! -e $HOME/.config/heel/state ]] || mv "$HOME/.config/heel/state" "$T/before-$which"
     equals "$(in_terminal "$which")" "asked dark light  told to stop"
   done
   # What has no terminal goes by what a pane heard last.

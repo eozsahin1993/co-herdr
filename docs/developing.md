@@ -22,8 +22,12 @@ Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's them
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
 `dashboard/binary.sh`.
 
-To try something by hand with made-up settings, set `HOME` and `COH_ONLY_IN` to a scratch folder, as the tests do.
-`coh` and the skills' scripts then stop with an error rather than use settings outside it. `install.sh` doesn't check it.
+To try something by hand with made-up settings, set `HOME` and `COH_ONLY_IN` to a scratch folder, as the tests do, and unset
+`XDG_CONFIG_HOME` and `XDG_STATE_HOME`. `coh`, `install.sh` and the skills' scripts then stop with an error rather than use
+settings outside it. In a script, do so in its first lines, before any path is made from `HOME`.
+
+Where co-herdr's own files are is only in `bin/installed.sh`. A script that needs them sources it, and the panes' program
+runs it.
 
 ```bash
 tests/from-nothing.sh               # get.sh and coh init, from nothing to a coordinator that says hello

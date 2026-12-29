@@ -8,7 +8,7 @@ source "$(dirname "$0")/screen.sh"
 
 coordinator="$root/bin/coh" start="$root/skills/coh/start.sh"
 settings() { "$root/skills/coh-settings/settings.sh" --project "${project:-app}" "$@" >/dev/null; }
-installed() { mkdir -p "$HOME/.claude/co-herdr"; ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"; }
+installed() { mkdir -p "$HOME/.config/heel"; ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"; }
 # a_pane <id> <name> <what runs in it> <x> <y> <width> <height>
 a_pane() {
   jq -nc --arg id "$1" --arg label "$2" --arg runs "$3" --argjson rect "{\"x\":$4,\"y\":$5,\"width\":$6,\"height\":$7}" --arg cwd "$place" \
