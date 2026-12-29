@@ -329,6 +329,7 @@ settings_outside_the_tests_are_refused() {
   ln -s "$real/.config/heel" "$T/try/.config/heel"
   export HEEL_ONLY_IN="$T/try"
   for HOME in "$real" "$T/try"; do
+    export XDG_CONFIG_HOME="$HOME/.config"
     for call in "--shared set Review none" "set Merge me" "show" "show --terminal"; do
       # shellcheck disable=SC2086  # the words of a call
       exits 1 "$settings" $call
@@ -338,7 +339,7 @@ settings_outside_the_tests_are_refused() {
   equals "$(ls -A "$real/.config/heel")" ""
   # The folder itself may be reached through a link, as /tmp is on macOS.
   ln -s "$T/linked" "$T/link"; mkdir -p "$T/linked/.config/heel"
-  HOME="$T/link" HEEL_ONLY_IN="$T/link" passes "$settings" --shared set Review none
+  HOME="$T/link" XDG_CONFIG_HOME="$T/link/.config" HEEL_ONLY_IN="$T/link" passes "$settings" --shared set Review none
 }
 
 # --- What the table asks ---
