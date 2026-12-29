@@ -40,6 +40,8 @@ background, or give it 10 minutes. One that has passed isn't checked again.
   of any push: the checks, and the install and the panes if something of theirs changed. If one fails, the push is refused with what
   the failed checks said. The run itself never fails there, as GitHub writes a mail for each that does. So look at its jobs. A
   branch that was left by a kill goes with a later push, after an hour. A push to `main`, a tag, and a push to a fork aren't tried.
+  No other branch can have a name under `try/`.
+- **What fails by chance is named.** If a check failed in a try, and passes in the next one of the same files, the push says so.
 - **Without network or `gh`** such a push is refused.
 - **A busy machine holds no push up.** What hasn't finished after 55 seconds is left to GitHub, and named. What fails gets a second try
   by itself, as it may only have been too slow, and is named then too. If that has no time either, the push doesn't go out.
@@ -63,6 +65,9 @@ over three, with `tests/run.sh --part 0/3` and so on. A new test file, or a new 
   say so at their top. They run when that changes, or what it uses, what uses it, the tests, or what those run, down to the
   settings' part of the program. On `main` and for a release they always run, and so with `tests/run.sh` by hand. A run without
   them says so at its end.
+- **After a green try nothing runs twice.** The first job of each workflow finds the try of that very commit (`.github/tried.sh`). If all
+  jobs passed there, with the same `main`, the others are skipped, and that job links to the try. If `main` has moved on, or GitHub
+  doesn't answer, all runs as usual. So it does for a push without a try, such as your own.
 - **A newer push ends the older run** of the same branch, but never one on `main` or for a version.
 - **A pull request adds only `perf`.** The rest shows as skipped for it, as it ran at the push. Only one from a fork runs it all.
 - **A push that ran nothing** would look green in the pull request, with everything skipped. So `perf` looks for its run first, and

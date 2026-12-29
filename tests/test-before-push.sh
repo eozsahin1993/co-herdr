@@ -48,7 +48,13 @@ all_checks_at_github_come_before_the_push() {
   script bin/apple.sh 'echo from apple # new'; save bad; exits 1 git push origin feat/x; there feat/x "$(git rev-parse HEAD~1)"
   has "Not pushed: $(git rev-parse --short=7 HEAD) has not passed all checks at GitHub"
   # A branch of a try is there to be checked. A mistake here ends it before.
-  passes git push origin HEAD:refs/heads/try/some; lacks tried; passes git push origin HEAD:main; lacks tried
+  local name head; head=$(git rev-parse --short=7 HEAD)
+  passes git push origin "HEAD:refs/heads/try/$head-1800000000"; lacks tried; passes git push origin HEAD:main; lacks tried
+  # Nothing else goes out under such a name.
+  for name in try/some "try/$head" "try/$head-1" "try/$head-1800000000/x" try/1234567-1800000000; do
+    exits 1 git push origin "HEAD:refs/heads/$name"; has "Give $name another name"; there "$name" ""
+  done
+  passes git push origin --delete "try/$head-1800000000"
   script bin/apple.sh 'echo from a tree'; save worse; exits 1 git push origin feat/x; lacks tried
 }
 

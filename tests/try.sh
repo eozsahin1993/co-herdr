@@ -7,7 +7,7 @@
 #
 # That branch starts the same workflows as a push of the commit's own, and each sees for itself whether anything of its own has
 # changed. But there a failed job doesn't fail its run (continue-on-error), as GitHub writes the user a mail for each run that
-# failed. So what counts here is how each job went, never the run.
+# failed. So what counts here is how each job went, and not only the run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # What git sets for a hook is about the push that waits, and not for the ones here.
@@ -31,6 +31,8 @@ done < <(git ls-tree --name-only "$commit" .github/workflows/ | grep '\.yml$' ||
 main=$(git ls-remote "$remote" refs/heads/main | cut -f1) || refuse "$remote can't be reached, so nothing was checked at GitHub"
 if [[ -z $main ]]; then echo "note  $short wasn't tried at GitHub: $remote has no main to check it with"; exit 0; fi
 passed=$(git rev-parse --path-format=absolute --git-path passed-at-github)
+# "<tree> <check>" for each that failed in a try of those files: if it passes later without a change, it fails by chance.
+files=$(git rev-parse "$commit^{tree}") by_chance=${passed%/*}/failed-at-github
 if grep -qxF "$commit $main" "$passed" 2>/dev/null; then echo "$short has passed all checks at GitHub already"; exit 0; fi
 
 command -v gh >/dev/null || refuse "this needs gh, to see how the checks went at GitHub: https://cli.github.com"
@@ -69,7 +71,7 @@ while :; do
   pause "${COH_TRY_EVERY:-10}"
   minutes=$(( (SECONDS - began) / 60 ))
   if runs=$(gh api "repos/$repo/actions/runs?event=push&branch=$branch&head_sha=$commit&per_page=100" \
-    --jq '.workflow_runs[] | [.id, .status, .html_url, .path] | @tsv' 2>"$said"); then
+    --jq '.workflow_runs[] | [.id, .status, .html_url, .path, .conclusion] | @tsv' 2>"$said"); then
     failed=0
     missing=$(grep -vxF "$(cut -f4 <<<"$runs")" <<<"${expected%$'\n'}" | paste -sd, - || true)
     if [[ -n $missing ]]; then
@@ -96,18 +98,30 @@ what_failed() {
     END { flush() }'
 }
 red=""
-while IFS=$'\t' read -r id _ link workflow; do
+while IFS=$'\t' read -r id _ link workflow ended; do
   workflow=${workflow##*/} workflow=${workflow%.yml}
   jobs=$(gh api "repos/$repo/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | [.conclusion, .name] | @tsv') || refuse "GitHub doesn't say how $workflow went: $link"
   bad=$(grep -vE $'^(success|skipped|neutral)\t' <<<"$jobs" | tr '\t' ' ' | paste -sd, - | sed 's/,/, /g' || true)
   [[ -n $bad ]] || grep -q $'^success\t' <<<"$jobs" || bad="none of its jobs ran"
+  # As one that was cancelled before its last job began.
+  [[ -n $bad || $ended == success ]] || bad="the run is ${ended:-without a result}"
   [[ -n $bad ]] || continue
   red+="${red:+, }$workflow"
   printf 'FAIL  %s at GitHub, with main at %s merged in: %s\n%s\n' "$workflow" "${main:0:7}" "$bad" "$link"
-  what_failed "$id"
+  what_failed "$id" | tee "$said"
+  names=$(sed -n 's/^  FAIL  //p' "$said" | sort -u)
+  sed "s/^/$files /" <<<"${names:-$workflow: $bad}" >>"$by_chance"
 done <<<"$runs"
-[[ -z $red ]] || exit 1
+if [[ -n $red ]]; then
+  echo "If that has nothing to do with the change, push once more: what passes then is named as one that fails by chance"
+  exit 1
+fi
 
 echo "$commit $main" >>"$passed"
+names=$(sed -n "s/^$files //p" "$by_chance" 2>/dev/null | sort -u || true)
+if [[ -n $names ]]; then
+  echo "note  failed in a try of these same files before, and passed now. Unless main has changed that, it fails by chance: fix it, or name it in your report"
+  sed 's/^/        /' <<<"$names"
+fi
 echo "$short passed all checks at GitHub, with main at ${main:0:7} merged in, in $(( (SECONDS - began + 30) / 60 )) minutes:"
 cut -f3 <<<"$runs" | sed 's/^/  /'

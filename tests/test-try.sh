@@ -32,12 +32,12 @@ GH
   runs completed completed >"$T/runs"; jobs lints:success "tests (1):success" >"$T/jobs.1"; jobs touched:success linux:skipped >"$T/jobs.2"
 }
 save() { git add -A; git commit -q -m "$1"; }
-# runs <status of checks> [<status of install>]: their runs, which are never red themselves.
+# runs <status of checks> [<status of install>]: their runs, which are never red themselves. CONCLUSION is that of checks.
 runs() {
   local n=0 name json=""
   for name in checks install; do
     n=$((n + 1)); [[ -n ${!n:-} ]] || continue
-    json+=$(jq -nc --arg name "$name" --arg status "${!n}" --argjson id "$n" '{id: $id, status: $status, conclusion: "success", html_url: "https://at.example/\($id)", path: ".github/workflows/\($name).yml"}')
+    json+=$(jq -nc --arg name "$name" --arg status "${!n}" --argjson id "$n" '{id: $id, status: $status, conclusion: (if $id == 1 then env.CONCLUSION // "success" else "success" end), html_url: "https://at.example/\($id)", path: ".github/workflows/\($name).yml"}')
   done
   jq -sc '{workflow_runs: .}' <<<"$json"
 }
@@ -66,6 +66,18 @@ a_red_job_is_what_counts() {
   exits 1 tests/try.sh; lacks already
   jobs lints:skipped tests:skipped >"$T/jobs.1"; exits 1 tests/try.sh; has "none of its jobs ran"
   jobs tests:cancelled >"$T/jobs.1"; exits 1 tests/try.sh; has "cancelled tests"
+  # Ended before its last job began, which then counts as skipped.
+  jobs lints:success tests:skipped >"$T/jobs.1"; CONCLUSION=cancelled runs completed completed >"$T/runs"; exits 1 tests/try.sh; has "the run is cancelled"
+}
+
+what_fails_by_chance_is_named() {
+  made; jobs "tests (1):failure" >"$T/jobs.1"; printf 'tests (1)\tRun\t2026-01-01T00:00:00.1Z %s\n' "FAIL  fruit: is an apple" "FAIL  fruit: is an apple" >"$T/log.1"
+  exits 1 tests/try.sh; has "push once more"; lacks "by chance: fix it"
+  # A change that mends it isn't chance.
+  git commit -q --allow-empty -m "the same files"; local same; same=$(git rev-parse HEAD); echo 2 >mine; save mended
+  jobs "tests (1):success" >"$T/jobs.1"; passes tests/try.sh; lacks "fruit"
+  passes tests/try.sh "$same"; has $'fails by chance: fix it, or name it in your report\n        fruit: is an apple'
+  equals "$(grep -c "is an apple" <<<"$out")" 1
 }
 
 it_waits_for_each_workflow_that_a_push_starts() {
@@ -115,6 +127,7 @@ some_are_not_tried() {
 
 check when_all_is_green_it_passes_and_leaves_no_branch
 check a_red_job_is_what_counts
+check what_fails_by_chance_is_named
 check it_waits_for_each_workflow_that_a_push_starts
 check without_an_answer_it_is_refused_with_a_way_for_a_person
 check stopped_it_takes_its_branch_along_and_a_later_one_what_is_left
