@@ -72,10 +72,54 @@ git merge-base --is-ancestor "${since:-none}" "$commit" 2>/dev/null || since=$(g
 passed=$(git rev-parse --path-format=absolute --git-path passed-before-push)
 if grep -qxF "$commit $main" "$passed" 2>/dev/null; then echo "${commit:0:7} has passed its quick checks already"; exit 0; fi
 
-temp=$(mktemp -d) && [[ -n $temp && -d $temp ]]
+# The folder of this run, by a name of this script's own. What is ended and deleted at the end goes by it, so without one it stops
+# here, before there is a trap. In "a=$(...) && ...", set -e wouldn't stop it.
+folder=${TMPDIR:-/tmp} folder=${folder%/}
+temp=$(mktemp -d "$folder/before-push.XXXXXXXXXX") || temp=""
+readonly temp
+# its_own: whether $temp is such a folder. Asked again each time before anything is ended or deleted: with an empty name, all that
+# has "//" in its command would be taken for a part of this run, such as whatever has a web address there.
+its_own() {
+  local shape='^/(.+/)?before-push\.[A-Za-z0-9]{10}$'
+  [[ $temp =~ $shape && -d $temp && ! -L $temp && -O $temp ]]
+}
+if [[ -z $temp || ! -d $temp ]] || ! its_own; then
+  echo "FAIL  before-push.sh: mktemp -d gave no folder in $folder, so nothing was checked. Is the disk full, or TMPDIR a folder that isn't there?"
+  exit 1
+fi
 run=""
+# ours [<process>...]: those of them that still run, and all others of the run: its process group, what else has the temp folder in
+# its command, as cleanup.sh --later and its like have a group of their own, and what any of these has started.
+ours() {
+  ps -axww -o pid=,ppid=,pgid=,stat=,command= | known="$*" run="${run:-none}" of="/${temp##*/}/" awk '
+    BEGIN { n = split(ENVIRON["known"], list, " "); for (i = 1; i <= n; i++) known[list[i]] }
+    $4 ~ /^Z/ { next }
+    { parent[$1] = $2; if (($1 in known) || $3 == ENVIRON["run"] || index($0, ENVIRON["of"])) mine[$1] }
+    END {
+      do { more = 0; for (p in parent) if (!(p in mine) && (parent[p] in mine)) { mine[p]; more = 1 } } while (more)
+      for (p in mine) print p
+    }'
+}
+# end_all: first so that each check can still clear its folder away, and after a second for good.
+end_all() {
+  local all="" n
+  for ((n = 0; n < 30; n++)); do
+    its_own || break
+    # shellcheck disable=SC2086  # a word for each
+    all=$(ours $all)
+    [[ -n $all ]] || break
+    # shellcheck disable=SC2086
+    if (( n == 0 )); then kill -TERM $all 2>/dev/null || true; elif (( n >= 10 )); then kill -KILL $all 2>/dev/null || true; fi
+    sleep 0.1
+  done
+  run=""
+}
 # All that still runs goes first, also when this is stopped: in a folder that is gone, a check would find the real gh and herdr.
-trap '[[ -z $run ]] || kill -KILL -- "-$run" 2>/dev/null || true; rm -rf "$temp"' EXIT
+clean_up() {
+  end_all
+  if its_own; then rm -rf "$temp"; fi
+}
+trap clean_up EXIT
 trap 'exit 1' INT TERM HUP
 git clone --quiet --shared --no-checkout "$here" "$temp/repo"
 cd "$temp/repo"
@@ -95,8 +139,8 @@ source dashboard/binary.sh
 if [[ -x $here/dashboard/bin/${program##*/} ]]; then cp "$here/dashboard/bin/${program##*/}" "$program"
 else dashboard/fetch.sh >/dev/null 2>&1 || true; fi
 
-# tests <seconds> <argument>...: tests/run.sh with those, into $temp/said, for so long. In a process group of its own, for that trap,
-# and to end what still runs then.
+# tests <seconds> <argument>...: tests/run.sh with those, into $temp/said, for so long. In a process group of its own,
+# to end what still runs then.
 tests() {
   local status=0 last=$((SECONDS + $1 + $1 / 4 + 5)) limit=$1; shift
   set -m
@@ -113,15 +157,13 @@ tests() {
     ! grep -q '^FAIL  ' "$temp/said" || status=1
     echo "not finished: tests/run.sh itself" >>"$temp/said"
   fi
-  # First so that each check can still clear its folder away.
-  if kill -TERM -- "-$run" 2>/dev/null; then sleep 1; kill -KILL -- "-$run" 2>/dev/null || true; fi
-  run=""
+  end_all
   return "$status"
 }
 # unfinished: what it had no time for, in a line.
 unfinished() { sed -n 's/^not finished: //p' "$temp/said" | paste -sd, - | sed 's/,/, /g'; }
 
-status=0 notes=() again="" limit=${COH_LIMIT:-55}
+status=0 notes=() limit=${COH_LIMIT:-55}
 tests "$limit" --touched "$since" "$main" || status=$?
 ran=$(sed -nE 's/^([0-9]+ of the [0-9]+) checks that go with this change ran$/\1/p' "$temp/said")
 late=$(unfinished)
@@ -133,14 +175,17 @@ if [[ $status != 0 ]]; then
   if (( ${#failed[@]} >= 1 && ${#failed[@]} <= 3 )) && [[ " ${failed[*]}" != *" shellcheck:"* && " ${failed[*]}" != *" cargo_"* ]]; then
     cp "$temp/said" "$temp/first"
     if tests "$((limit < 30 ? limit : 30))" "${failed[@]}"; then
-      status=0 again=$(unfinished)
-      if [[ -z $again ]]; then notes+=("passed only at the second try: ${failed[*]}")
-      else notes+=("failed at first, and the second try had no time for all of it, so look at it in CI: ${failed[*]}"); fi
+      again=$(unfinished)
+      if [[ -z $again ]]; then status=0; notes+=("passed only at the second try: ${failed[*]}")
+      else
+        # It did fail once, and nothing says that it can pass.
+        cp "$temp/first" "$temp/said"; echo "note  the second try had no time for $again" >>"$temp/said"
+      fi
     else cp "$temp/first" "$temp/said"; fi
   fi
 fi
 if [[ $status == 0 ]]; then
-  [[ -n $late$again ]] || echo "$commit $main" >"$passed"
+  [[ -n $late ]] || echo "$commit $main" >"$passed"
   what="ShellCheck, and "
   [[ $late != *shellcheck* ]] || what=""
   echo "${commit:0:7} passed its quick checks, with main at ${main:0:7}, in $((SECONDS - began)) s: $what${ran:-none of the} checks that go with the change, the nearest first. CI runs them all"
