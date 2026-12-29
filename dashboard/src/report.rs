@@ -9,13 +9,15 @@ use crate::project::{Project, Pull, Work};
 use crate::settings::Settings;
 use crate::sidebar::Sidebar;
 use crate::system::{every, load, run, run_json, save};
+use crate::testing::Shells;
 use crate::theme::{self, Palette, OWN};
 use crate::time::{now, span};
 use crate::Screen;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// How far one stage of a topic is.
@@ -85,8 +87,33 @@ struct Agent {
     title: String,
     /// How often its status changed.
     changes: Value,
-    /// Whether its pane has the label of the coh-review skill's reviewing.sh.
-    reviewing: bool,
+    /// The processes of the agents whose reviewers read its topic now, from the labels of the coh-review
+    /// skill's review.sh. A label can stay behind, so each counts only as long as that process lives.
+    reviewers: Vec<String>,
+}
+
+/// Whose turn it is with a topic that no agent works on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Turn {
+    /// It passed the final check, and the user merges, or says that it can be.
+    You,
+    /// The coordinator's: this very commit hasn't passed its final check.
+    Check,
+    /// The coordinator's too: it has, and nothing else waits on the user.
+    Merge,
+    /// The user has it on hold.
+    Held,
+}
+
+impl Turn {
+    fn word(self) -> &'static str {
+        match self {
+            Turn::You => "your review",
+            Turn::Check => "to check",
+            Turn::Merge => "to merge",
+            Turn::Held => "on hold",
+        }
+    }
 }
 
 impl Agent {
@@ -102,7 +129,13 @@ impl Agent {
             session: agent["agent_session"]["value"].as_str().unwrap_or("None").to_owned(),
             title: text("terminal_title_stripped").unwrap_or_default(),
             changes: agent["state_change_seq"].clone(),
-            reviewing: agent["tokens"]["stage"] == "reviewing",
+            reviewers: agent["tokens"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(name, _)| name.starts_with("review_"))
+                .filter_map(|(_, label)| Some(label.as_str()?.split_whitespace().next()?.to_owned()))
+                .collect(),
         }
     }
 
@@ -123,9 +156,10 @@ impl Agent {
 }
 
 pub struct Topic {
-    /// What stays the same as long as its status does, and as long as its review does.
+    /// What stays the same as long as its status does, its review does, and its tests run.
     key: String,
     review_key: String,
+    test_key: String,
     /// Its workspace.
     pub place: Option<String>,
     pub name: String,
@@ -133,6 +167,8 @@ pub struct Topic {
     pub since: f64,
     /// Since when it's being reviewed, by its lead's reviewer or by the coordinator.
     reviewing: Option<f64>,
+    /// Since when its lead or a worker of its runs tests.
+    testing: Option<f64>,
     workers: usize,
     /// Whether a worker of its works.
     helped: bool,
@@ -142,8 +178,13 @@ pub struct Topic {
     reviewed: String,
     /// What git says of its branch, asked only if GitHub can't: see Project::work().
     work: Work,
-    /// Whether its review is the user's.
+    /// Its branch as it was last pushed from here.
+    pushed: String,
+    /// The last commit that passed the coordinator's final check.
+    checked: String,
+    /// Whether the user merges it, or says when, and hasn't said so yet.
     yours: bool,
+    held: bool,
     pub doing: String,
     /// Whether a worker of its waits for an answer.
     pub stuck: bool,
@@ -167,15 +208,22 @@ impl Topic {
         pulls.iter().find(|pull| !self.branch.is_empty() && pull.branch == self.branch && !pull.fork)
     }
 
-    /// Since when it's at what its row says.
-    fn at(&self) -> f64 {
-        self.reviewing.filter(|_| !self.blocked()).unwrap_or(self.since)
+    /// Whether its lead works. One whose turn is over does too while the tests it started go on.
+    fn works(&self) -> bool {
+        !self.blocked() && (self.status() == Some("working") || self.testing.is_some())
     }
 
-    /// Whether agents are at it, so that its row moves: the lead, a reviewer, or a worker if CI isn't right.
+    /// Since when it's at what its row says.
+    fn at(&self, far: &Far) -> f64 {
+        let more = self.reviewing.or(self.testing.filter(|_| far.ci != Bad && far.turn.is_none()));
+        more.filter(|_| !self.blocked()).unwrap_or(self.since)
+    }
+
+    /// Whether agents are at it, so that its row moves: the lead, a reviewer, or a worker. While CI runs, that is what
+    /// a lead waits for whose own turn is over.
     fn busy(&self, far: &Far) -> bool {
-        let helped = self.helped && matches!(far.ci, Bad | Unrun);
-        !self.blocked() && (self.status() == Some("working") || self.reviewing.is_some() || helped)
+        let helped = self.helped && far.ci != Now;
+        far.turn.is_none() && (self.works() || !self.blocked() && (self.reviewing.is_some() || helped))
     }
 
     /// The color and the word for its status: herdr's of its lead, or what says more than that, in the color of
@@ -185,11 +233,13 @@ impl Topic {
             (Some("blocked"), _) => ("blocked", "needs you"),
             _ if self.reviewing.is_some() => ("working", "reviewing"),
             (_, Bad) if self.busy(far) => ("working", "fixing CI"),
+            _ if self.testing.is_some() && far.turn.is_none() => ("working", "running tests"),
             _ if self.busy(far) => ("working", "working"),
             (_, Now) => ("working", Now.of_ci()),
             (_, Bad) => ("blocked", Bad.of_ci()),
             (_, Unrun) => ("", Unrun.of_ci()), // not finished, and nobody is at it
-            _ if far.yours => ("done", "your review"),
+            _ if far.turn == Some(Turn::You) => ("done", Turn::You.word()),
+            _ if far.turn.is_some() => ("", far.turn.map_or("", Turn::word)), // nobody is at it
             (None, _) => ("", "no agent"),
             (Some(status), _) => (status, status),
         };
@@ -207,8 +257,8 @@ pub struct Far {
     ci: Stage,
     /// What its review came to, or "".
     review: &'static str,
-    /// Whether it waits on the user's own review.
-    pub yours: bool,
+    /// Whose turn it is, if it's finished as far as its lead and CI go.
+    pub turn: Option<Turn>,
 }
 
 /// All that is known now. The threads fill it, and the pane is drawn from it.
@@ -225,6 +275,10 @@ pub struct Facts {
     pub github_ok: Option<bool>,
     /// Whether GitHub was ever read.
     pub github_read: bool,
+    /// Whether a coordinator of this repository runs.
+    led: bool,
+    /// The branches that were pushed since GitHub was read: what it said of their CI is about an older commit.
+    ahead: HashSet<String>,
 }
 
 impl Facts {
@@ -240,19 +294,31 @@ impl Facts {
 
     pub fn far(&self, topic: &Topic) -> Far {
         let steps = self.steps().len();
-        let nothing = Far { pull: None, page: None, stages: vec![Later; steps], ci: Later, review: "", yours: false };
+        let nothing = Far { pull: None, page: None, stages: vec![Later; steps], ci: Later, review: "", turn: None };
         if !self.repo {
             return nothing;
         }
-        let waits = topic.yours && topic.reviewing.is_none() && !matches!(topic.status(), Some("working" | "blocked"));
+        let at_work = topic.works() || topic.helped || topic.blocked();
+        let turn = |commit: &str| {
+            // What still runs in the background changes nothing about a commit that is checked.
+            let checked = !commit.is_empty() && topic.checked == commit;
+            match topic.status() {
+                Some("working" | "blocked") => None,
+                _ if topic.helped || topic.reviewing.is_some() || topic.testing.is_some() && !checked => None,
+                _ if topic.held => Some(Turn::Held),
+                _ if !checked => Some(Turn::Check),
+                _ if topic.yours => Some(Turn::You),
+                _ => Some(Turn::Merge),
+            }
+        };
         if !self.project.github {
             let reviewed = !topic.head.is_empty() && topic.reviewed == topic.head;
-            let still = !reviewed && topic.reviewing.is_none() && matches!(topic.status(), Some("working" | "blocked"));
+            let still = !reviewed && topic.reviewing.is_none() && at_work;
             return match topic.work {
                 Work::Merged => Far { stages: vec![Finished; steps], ..nothing },
                 Work::Open if !still => {
                     let (review, word) = if reviewed && topic.reviewing.is_none() { (Finished, "reviewed") } else { (Now, "") };
-                    Far { stages: vec![Finished, review, Later], review: word, yours: waits, ..nothing }
+                    Far { stages: vec![Finished, review, Later], review: word, turn: turn(&topic.head), ..nothing }
                 }
                 _ => Far { stages: vec![Now, Later, Later], ..nothing },
             };
@@ -274,7 +340,8 @@ impl Facts {
             _ if reviewed => (Finished, "reviewed"),
             _ => (Now, ""),
         };
-        let ci = if self.project.ci { pull.checks } else { Later };
+        let checks = if self.ahead.contains(&topic.branch) { Now } else { pull.checks };
+        let ci = if self.project.ci { checks } else { Later };
         let mut stages = vec![Finished, Finished, ci, review, Later];
         if !self.project.ci {
             stages.remove(2);
@@ -286,10 +353,11 @@ impl Facts {
             review: if stages[steps - 2] == review { word } else { "" },
             stages,
             ci,
-            // Not before CI is right: then it's not the user's turn yet.
-            yours: waits
-                && matches!(pull.checks, Finished | Later | Unknown)
-                && !["APPROVED", "CHANGES_REQUESTED"].contains(&pull.review.as_str()),
+            // Not before CI is right: the row says what's wrong with it then.
+            turn: match turn(&pull.head).filter(|_| matches!(ci, Finished | Later | Unknown)) {
+                Some(Turn::You | Turn::Merge) if pull.review == "CHANGES_REQUESTED" => Some(Turn::Check),
+                turn => turn,
+            },
         }
     }
 
@@ -299,7 +367,7 @@ impl Facts {
         let far = self.far(topic);
         match topic.status() {
             Some("blocked") => 0,
-            _ if far.yours => 1,
+            _ if matches!(far.turn, Some(Turn::You | Turn::Held)) => 1,
             _ if topic.busy(&far) || far.ci == Now => 2,
             _ => 3,
         }
@@ -319,7 +387,10 @@ impl Facts {
             Some(false) => " · gh can't read GitHub",
             _ => "",
         };
-        format!("{herdr}{github}")
+        // Nobody goes on with these by themselves then.
+        let left = !self.led && self.topics.iter().any(|topic| matches!(self.far(topic).turn, Some(Turn::Check | Turn::Merge)));
+        let led = if left && self.herdr_ok == Some(true) { " · no coordinator is running" } else { "" };
+        format!("{herdr}{github}{led}")
     }
 
     /// The same for the pane, which also says why its colors aren't those of herdr's theme.
@@ -364,6 +435,8 @@ pub struct Report {
     facts: Mutex<Facts>,
     /// Only the thread that asks herdr uses it.
     looks: Mutex<Looks>,
+    /// Whether GitHub was asked since the last look at herdr.
+    asked: AtomicBool,
     shown: Arc<Shown>,
 }
 
@@ -375,13 +448,44 @@ struct Looks {
     /// Not with --once, which only looks.
     keep: bool,
     user_merges: bool,
+    /// Whether the project wants no review by agents: then theirs doesn't count as one.
+    user_reviews: bool,
     settings: Settings,
+    review_settings: Settings,
+    shells: Shells,
+    /// The panes in which tests run now.
+    testing: HashSet<String>,
+    /// All processes there are.
+    alive: HashSet<String>,
+    /// Each branch as it was last pushed from here, and how often GitHub was asked about that since.
+    pushed: HashMap<String, (String, u8)>,
 }
 
 impl Looks {
     /// When that was first seen: now, if it's new.
     fn since(&self, key: &str) -> f64 {
         self.seen.get(key).copied().filter(|&since| since != 0.0).unwrap_or_else(now)
+    }
+
+    /// The branches that were pushed while this runs, until GitHub has it. It's asked six times at most, as a
+    /// pull request can be ahead of what was pushed from here.
+    fn pushes(&mut self, topics: &[Topic], pulls: &[Pull], asked: bool) -> HashSet<String> {
+        let mut ahead = HashSet::new();
+        for topic in topics.iter().filter(|topic| !topic.pushed.is_empty()) {
+            let Some((commit, left)) = self.pushed.get_mut(&topic.branch) else {
+                self.pushed.insert(topic.branch.clone(), (topic.pushed.clone(), 0));
+                continue;
+            };
+            if *commit != topic.pushed {
+                (*commit, *left) = (topic.pushed.clone(), 6);
+            } else if asked {
+                *left = left.saturating_sub(1);
+            }
+            if *left > 0 && topic.pull(pulls).is_some_and(|pull| pull.head != *commit) {
+                ahead.insert(topic.branch.clone());
+            }
+        }
+        ahead
     }
 }
 
@@ -393,7 +497,20 @@ impl Report {
             load(&file).as_object().into_iter().flatten().filter_map(|(key, at)| Some((key.clone(), at.as_f64()?))).collect();
         Report {
             facts: Mutex::new(Facts { repo: common.is_some(), ..Facts::default() }),
-            looks: Mutex::new(Looks { file, seen, keep: false, user_merges: false, settings: Settings::new(&project) }),
+            looks: Mutex::new(Looks {
+                file,
+                seen,
+                keep: false,
+                user_merges: false,
+                user_reviews: false,
+                settings: Settings::new(&project),
+                review_settings: Settings::new(&project),
+                shells: Shells::default(),
+                testing: HashSet::new(),
+                alive: HashSet::new(),
+                pushed: HashMap::new(),
+            }),
+            asked: AtomicBool::new(false),
             project,
             common,
             shown,
@@ -411,6 +528,7 @@ impl Report {
         project.ask_git();
         self.facts().project = project.clone();
         let read = project.ask_github();
+        self.asked.store(true, Relaxed);
         let mut facts = self.facts();
         facts.project = project;
         facts.github_ok = Some(read);
@@ -424,16 +542,24 @@ impl Report {
             return;
         };
         let agents: Vec<Agent> = agents.iter().map(Agent::new).collect();
+        let panes: Vec<_> = agents.iter().filter_map(|agent| Some((agent.pane.as_deref()?, agent.cwd.as_str()))).collect();
+        (looks.testing, looks.alive) = looks.shells.look(&panes);
         let topics: Vec<Topic> = if self.common.is_some() {
             // Who merges, asked again only once a settings file has changed: you is the default.
             if let Some(merge) = looks.settings.news("Merge") {
                 looks.user_merges = ["you", ""].contains(&merge.as_str());
             }
+            if let Some(review) = looks.review_settings.news("Review") {
+                looks.user_reviews = review == "none";
+            }
             let project = self.facts().project.clone();
             let merged = project.in_default();
             let work = |branch: &str| project.work(branch, &merged);
             // Of all branches at once. git gives a setting's name in lower case.
-            let marks = run("git", &["config", "--get-regexp", r"^branch\..*\.coordreview(ed)?$"]).unwrap_or_default();
+            let marks = run("git", &["config", "--get-regexp", r"^branch\..*\.coord[a-z]+$"]).unwrap_or_default();
+            let refs = ["for-each-ref", "refs/remotes/origin", "--format=%(refname:lstrip=3) %(objectname)"];
+            let pushed = run("git", &refs).unwrap_or_default();
+            let marks = Marks { marks, pushed };
             let ours = spaces.iter().filter(|space| self.ours(space));
             ours.filter_map(|space| topic(space, &agents, &tabs, &looks, work, &marks)).collect()
         } else {
@@ -446,6 +572,7 @@ impl Report {
         // herdr reports no times, so keep when each status was first seen, also over a restart.
         let mut seen: BTreeMap<String, f64> = topics.iter().map(|topic| (topic.key.clone(), topic.since)).collect();
         seen.extend(topics.iter().filter_map(|topic| Some((topic.review_key.clone(), topic.reviewing?))));
+        seen.extend(topics.iter().filter_map(|topic| Some((topic.test_key.clone(), topic.testing?))));
         if seen != looks.seen {
             looks.seen = seen;
             if looks.keep {
@@ -453,6 +580,12 @@ impl Report {
             }
         }
         let mut facts = self.facts();
+        let ahead = looks.pushes(&topics, &facts.project.pulls, self.asked.swap(false, Relaxed));
+        facts.led = spaces.iter().filter(|space| space["worktree"]["repo_key"].as_str() == self.common.as_deref()).any(|space| {
+            let named = |agent: &Agent| agent.name.as_deref().unwrap_or_default().ends_with("-coord");
+            agents.iter().any(|agent| agent.space.as_deref() == space["workspace_id"].as_str() && named(agent))
+        });
+        facts.ahead = ahead;
         facts.blocked = agents.iter().filter(|agent| agent.blocked()).filter_map(|agent| agent.pane.clone()).collect();
         facts.topics = topics;
         facts.herdr_ok = Some(true);
@@ -471,7 +604,7 @@ impl Report {
     fn item(&self, facts: &Facts, topic: &Topic, p: &Palette) -> String {
         let far = facts.far(topic);
         let word = topic.look(&far, p).1;
-        let (age, mut parts) = (now() - topic.at(), vec![word.clone()]);
+        let (age, mut parts) = (now() - topic.at(&far), vec![word.clone()]);
         if age >= 60.0 {
             parts[0] += &format!(" for {}", span(age)); // a new one has no time yet
         }
@@ -501,7 +634,7 @@ fn topic(
     tabs: &[Value],
     looks: &Looks,
     work: impl Fn(&str) -> Work,
-    marks: &str,
+    marks: &Marks,
 ) -> Option<Topic> {
     let id = space["workspace_id"].as_str()?;
     let path = space["worktree"]["checkout_path"].as_str()?;
@@ -517,17 +650,24 @@ fn topic(
     let head = git(&["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]);
     let (head, branch) = head.split_once('\n').unwrap_or_default();
     let branch = branch.strip_prefix("refs/heads/").unwrap_or_default(); // none if it's detached
-    let mark = |name: &str| {
-        let line = format!("branch.{branch}.{name} ");
-        marks.lines().find_map(|mark| mark.strip_prefix(&line)).filter(|_| !branch.is_empty()).unwrap_or_default().to_owned()
+    let of = |lines: &str, start: &str| {
+        lines.lines().find_map(|line| line.strip_prefix(start)).filter(|_| !branch.is_empty()).unwrap_or_default().to_owned()
     };
+    let mark = |name: &str| of(&marks.marks, &format!("branch.{branch}.{name} "));
     let folder = path.rsplit('/').next().unwrap_or_default();
     let name = clean(space["label"].as_str().filter(|label| !label.is_empty()).unwrap_or(folder));
     Some(Topic {
         head: head.to_owned(),
-        reviewed: mark("coordreviewed"),
+        // The final check is a look by another agent too, and often the only one at the last commit.
+        reviewed: [mark("coordchecked"), mark("coordreviewed")]
+            .into_iter()
+            .find(|commit| commit == head && !looks.user_reviews)
+            .unwrap_or_default(),
         work: work(branch),
-        yours: looks.user_merges || mark("coordreview") == "you",
+        pushed: of(&marks.pushed, &format!("{branch} ")),
+        checked: mark("coordchecked"),
+        yours: looks.user_merges && mark("coordmergewords").is_empty() || mark("coordreview") == "you",
+        held: mark("coordhold") == "true",
         branch: branch.to_owned(),
         ..card(name, lead.map(|at| inside[at]), Some(id.to_owned()), &workers, looks)
     })
@@ -558,10 +698,13 @@ fn card(name: String, agent: Option<&Agent>, place: Option<String>, workers: &[&
     };
     let at = or_none(place.as_deref().or(pane.as_deref()));
     let key = format!("{at} {name} {} {changes}", or_none(status.as_deref()));
-    let review_key = format!("{at} {name} reviewing");
+    let (review_key, test_key) = (format!("{at} {name} reviewing"), format!("{at} {name} testing"));
+    let reviewed = |agent: &Agent| agent.reviewers.iter().any(|reviewer| looks.alive.contains(reviewer));
+    let tests = |agent: &Agent| agent.pane.as_ref().is_some_and(|pane| looks.testing.contains(pane));
     Topic {
         since: looks.since(&key),
-        reviewing: agent.filter(|agent| agent.reviewing).map(|_| looks.since(&review_key)),
+        reviewing: agent.iter().chain(workers).any(|agent| reviewed(agent)).then(|| looks.since(&review_key)),
+        testing: agent.iter().chain(workers).any(|agent| tests(agent)).then(|| looks.since(&test_key)),
         helped: workers.iter().any(|worker| worker.working()),
         stuck: workers.iter().any(|worker| worker.blocked()),
         asker: stuck.and_then(|worker| worker.pane.clone()),
@@ -570,6 +713,7 @@ fn card(name: String, agent: Option<&Agent>, place: Option<String>, workers: &[&
         doing: clean(&doing),
         key,
         review_key,
+        test_key,
         place,
         name,
         status,
@@ -577,9 +721,18 @@ fn card(name: String, agent: Option<&Agent>, place: Option<String>, workers: &[&
         head: String::new(),
         reviewed: String::new(),
         work: Work::Fresh,
+        pushed: String::new(),
+        checked: String::new(),
         yours: false,
+        held: false,
         pane,
     }
+}
+
+/// What git has of all branches, a line each: settings, as "branch.<branch>.<name> <value>", and what was pushed.
+struct Marks {
+    marks: String,
+    pushed: String,
 }
 
 impl Screen for Report {
@@ -596,7 +749,13 @@ impl Screen for Report {
     fn start(self: Arc<Self>) {
         self.looks.lock().unwrap_or_else(PoisonError::into_inner).keep = true;
         let report = Arc::clone(&self);
-        every(&self.shown, 5, 5, move || report.ask_herdr());
+        every(&self.shown, 5, 5, move || {
+            report.ask_herdr();
+            // What was pushed is new to GitHub too: not only in two minutes.
+            if !report.facts().ahead.is_empty() {
+                report.ask_project();
+            }
+        });
         if self.common.is_some() {
             let report = Arc::clone(&self);
             every(&self.shown, 120, 120, move || report.ask_project());
@@ -758,11 +917,12 @@ fn row(topic: &Topic, far: &Far, name_width: i64, gap: usize, p: &Palette, beat:
         plain(" "),
         s(mark, color),
         plain(format!(" {name:0$} ", name_width as usize)).bold(),
-        pill(color, &format!("{word:11}"), p.ink),
+        // The longest word fills it from edge to edge.
+        if length(&word) > 11 { s(word, p.ink).bold().on(color) } else { pill(color, &format!("{word:11}"), p.ink) },
         plain(" "),
     ];
     row.extend(dots(&far.stages, busy, gap, p, beat));
-    row.push(s(format!("  {}", span(now() - topic.at())), p.dim));
+    row.push(s(format!("  {}", span(now() - topic.at(far))), p.dim));
     if let Some(pull) = far.pull {
         row.push(s("  ", p.dim));
         let number = s(format!("#{pull}"), p.dim).link(far.page.clone());
@@ -841,18 +1001,23 @@ mod tests {
         Topic {
             key: String::new(),
             review_key: String::new(),
+            test_key: String::new(),
             place: None,
             name: name.to_owned(),
             status: pane.map(|_| "working".to_owned()),
             since: now(),
             reviewing: None,
+            testing: None,
             workers: 1,
             helped: false,
             branch: name.to_owned(),
             head: String::new(),
             reviewed: String::new(),
             work: Work::Fresh,
+            pushed: String::new(),
+            checked: String::new(),
             yours: false,
+            held: false,
             doing: doing.to_owned(),
             stuck: false,
             asker: None,
@@ -974,8 +1139,8 @@ mod tests {
             ("done", false, "CANCELLED", OWN.dim, "CI not run"),
             ("idle", false, "CANCELLED", OWN.dim, "CI not run"),
             ("working", false, "CANCELLED", OWN.yellow, "working"),
-            ("done", false, "SUCCESS", OWN.teal, "done"),
-            ("idle", false, "SUCCESS", OWN.green, "idle"),
+            ("done", false, "SUCCESS", OWN.dim, "to check"),
+            ("idle", false, "SUCCESS", OWN.dim, "to check"),
         ] {
             let mut topic = open("a", Some("p1"), "");
             (topic.status, topic.reviewing) = (Some(status.to_owned()), reviewing.then(now));
@@ -990,6 +1155,51 @@ mod tests {
             let topic = &facts.topics[0];
             assert!(topic.look(&facts.far(topic), &OWN) == (color, says.to_owned()), "{says}");
             assert!(need_you(&facts.content().0).is_none());
+        }
+    }
+
+    /// Its lead is done and CI is green: then the row always says who goes on.
+    #[test]
+    fn a_finished_topic_says_whose_turn_it_is() {
+        use Turn::{Check, Held, Merge, You};
+        for (checked, yours, held, review, turn) in [
+            ("", true, false, "", Check),
+            ("", false, false, "", Check),
+            ("old", true, false, "", Check), // there's a new commit since
+            ("old", false, false, "", Check),
+            ("new", true, false, "", You),
+            ("new", true, false, "APPROVED", You), // it's theirs to merge
+            ("new", true, false, "CHANGES_REQUESTED", Check),
+            ("new", false, false, "CHANGES_REQUESTED", Check),
+            ("new", false, false, "", Merge),
+            ("new", true, true, "", Held),
+        ] {
+            for status in ["done", "idle"] {
+                let mut topic = open("a", Some("p1"), "");
+                (topic.status, topic.head, topic.checked) = (Some(status.to_owned()), "new".to_owned(), checked.to_owned());
+                (topic.yours, topic.held) = (yours, held);
+                let mut pull = pull(7, "a");
+                pull["statusCheckRollup"] = json!([{"conclusion": "SUCCESS"}]);
+                (pull["headRefOid"], pull["reviewDecision"]) = (json!("new"), json!(review));
+                let report = report(vec![topic]);
+                let mut facts = report.facts();
+                facts.project.pulls = Pull::list(&json!([pull]));
+                let topic = &facts.topics[0];
+                assert_eq!(facts.far(topic).turn, Some(turn), "{checked} {yours} {held} {review}");
+                assert_eq!(topic.look(&facts.far(topic), &OWN).1, turn.word());
+                // What still runs in the background hides nothing that is checked.
+                facts.topics[0].testing = Some(now());
+                let word = if checked == "new" { turn.word() } else { "running tests" };
+                assert_eq!(facts.topics[0].look(&facts.far(&facts.topics[0]), &OWN).1, word, "{checked} {yours} {held}");
+                facts.topics[0].testing = None;
+                // But a worker that is at it can still change something.
+                facts.topics[0].helped = true;
+                assert_eq!(facts.topics[0].look(&facts.far(&facts.topics[0]), &OWN), (OWN.yellow, "working".to_owned()));
+                facts.topics[0].helped = false;
+                // Pushed since GitHub was read: what it said of CI is about another commit.
+                facts.ahead = HashSet::from(["a".to_owned()]);
+                assert_eq!(facts.topics[0].look(&facts.far(&facts.topics[0]), &OWN).1, "CI running");
+            }
         }
     }
 

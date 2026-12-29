@@ -272,11 +272,11 @@ each_topic_gets_its_stages_on_one_line() {
   "$root/skills/coh-settings/settings.sh" --project app set Merge me >/dev/null
   topic w1 feat/a working; topic w2 feat/b blocked; topic w3 feat/c "done"; topic w4 feat/d idle; topic w5 feat/e "done"
   not_topics idle
-  github open feat/c 3 SUCCESS; git config branch.feat/c.coordReview you
+  github open feat/c 3 SUCCESS; passed feat/c; git config branch.feat/c.coordReview you
   github open feat/d 4 FAILURE; github merged feat/e 5 SUCCESS
   passes live report "$FAKE/ten"
   equals "$(told w2)" "! ◉─○─○─○─○"
-  equals "$(told w3)" "✓ ●─●─●─◉─○ YOUR REVIEW"
+  equals "$(told w3)" "✓ ●─●─●─●─○ YOUR REVIEW"
   equals "$(told w4)" "· ●─●─✗─○─○"
   equals "$(told w5)" "✓ ●─●─●─●─●"
   equals "$(told w1)" "▸ ◉─○─○─○─○"
@@ -293,7 +293,7 @@ leads_say_what_they_wait_for_and_workers_are_marked() {
   topic w1 feat/a working; topic w2 feat/b blocked; topic w3 feat/c idle; topic w4 feat/d working
   jq -nc '{workspace_id: "w4", tab_id: "w4:t2", pane_id: "w4:p2", name: "feat-d-docs", agent_status: "blocked"}' >>"$FAKE/agents"
   jq -nc '{workspace_id: "w9", tab_id: "w9:t1", pane_id: "w9:p1", name: "web-coord", agent_status: "blocked"}' >>"$FAKE/agents"
-  github open feat/c 3 SUCCESS
+  github open feat/c 3 SUCCESS; passed feat/c
   passes live report "$FAKE/ten"
   equals "$(sent w1:p1)" ""
   equals "$(sent w2:p1)" '{"need":"waits on you","first":"1"}'
@@ -309,7 +309,7 @@ lines_with_fixed_colors_still_get_what_they_ask_for() {
   fixed_colors
   "$root/skills/coh-settings/settings.sh" --project app set Merge you >/dev/null
   topic w1 feat/a working; topic w2 feat/b working; topic w3 feat/c idle; topic w4 feat/d blocked
-  topic w5 feat/e working; topic w6 feat/f idle; github open feat/f 6 SUCCESS
+  topic w5 feat/e working; topic w6 feat/f idle; github open feat/f 6 SUCCESS; passed feat/f
   jq -nc '{workspace_id: "w5", tab_id: "w5:t2", pane_id: "w5:p2", name: "feat-e-docs", agent_status: "blocked"}' >>"$FAKE/agents"
   jq -nc '{workspace_id: "w9", tab_id: "w9:t1", pane_id: "w9:p1", name: "web-coord", agent_status: "working"}' >>"$FAKE/agents"
   mkdir -p "$HOME/.config/heel/state"
@@ -327,14 +327,14 @@ lines_with_fixed_colors_still_get_what_they_ask_for() {
 
 a_review_without_a_pull_request_has_no_number() {
   herdr_socket; touch "$FAKE/not-github"
-  topic w1 feat/a idle; git -C "$path" commit -q --allow-empty -m "feat: a"
+  topic w1 feat/a idle; git -C "$path" commit -q --allow-empty -m "feat: a"; passed feat/a
   passes live report "$FAKE/told"
   has "not on GitHub"
   # Known to be elsewhere only once gh has said so, and its topics are asked for again 5 seconds later.
   live report "$T/done" >/dev/null & local screen=$!
   sleep 8; touch "$T/done"; wait "$screen"
   equals "$(sent w1:p1 | tail -n 1)" '{"need":"for your review","first":"2"}'
-  [[ $(told w1) == *"· ●─◉─○ YOUR REVIEW"* ]] || fail "$(told w1)"
+  [[ $(told w1) == *"· ●─●─○ YOUR REVIEW"* ]] || fail "$(told w1)"
 }
 
 # words <pane>: the words for its status that herdr has now. What says nothing of them leaves them as they are.
@@ -345,7 +345,7 @@ what_a_lead_waits_for_are_herdrs_words_for_its_status() {
   config $'onboarding = false\n'; sidebar --write
   "$root/skills/coh-settings/settings.sh" --project app set Merge you >/dev/null
   topic w1 feat/a working; topic w2 feat/b blocked; topic w3 feat/c idle; topic w4 feat/d "done"; topic w5 feat/e working
-  github open feat/d 6 SUCCESS
+  github open feat/d 6 SUCCESS; passed feat/d
   jq -nc '{workspace_id: "w5", tab_id: "w5:t2", pane_id: "w5:p2", name: "feat-e-docs", agent_status: "working"},
     {workspace_id: "w5", tab_id: "w5:t3", pane_id: "w5:p3", name: "feat-e-tests", agent_status: "blocked"},
     {workspace_id: "w9", tab_id: "w9:t1", pane_id: "w9:p1", name: "web-coord", agent_status: "blocked"}' >>"$FAKE/agents"

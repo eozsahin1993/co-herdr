@@ -54,7 +54,8 @@ those.
 ## When it works
 
 1. Have it reviewed by a reviewer that hasn't seen your reasoning, as the coh-review
-   skill says, as much as the `Review:` setting in your brief asks for. Fix
+   skill says, as much as the `Review:` setting in your brief asks for. It reads the
+   change with that skill's `review.sh diff`: without that, nothing can be merged. Fix
    what's real.
 2. Push, open the pull request, and wait for CI in the background with
    `~/.claude/skills/coh-watch/watch-ci.sh <type>/<slug>`. Fix it until it's green.

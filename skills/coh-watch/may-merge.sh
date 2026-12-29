@@ -8,14 +8,18 @@
 #   no   why it may not be merged
 #   if   something only you know: merge only if it's so
 #   yes  the pull request, and the option that merges that commit and no later one
+# Without a yes, the coordinator's hook lets no merge through.
 # It can't see whether the user wrote to the lead since its report: read that first.
 set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: may-merge.sh <branch> <checked commit>" >&2; exit 2; }
 branch=$1
 die() { echo "no   $*"; exit 1; }
-checked=$(git rev-parse --verify --quiet "$2^{commit}") || die "$2 is no commit here: fetch, and check the branch again"
-settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-settings/settings.sh"
+checked=$(git rev-parse --verify --quiet "$2^{commit}") || die "$2 is no commit here: fetch, and check the branch again. If it's from a fork, the user merges it, on GitHub"
+here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=bin/installed.sh
+source "$here/../../bin/installed.sh"
+settings_sh="$here/../coh-settings/settings.sh"
 
 may=true
 no() { echo "no   $*"; may=false; }
@@ -34,6 +38,7 @@ elif [[ $merge != me && -z $told ]]; then
   no "the project's Merge setting is you, and nobody wrote down that the user wants this one merged. If they told you or its lead: topic.sh $branch merge '<their words>'"
 fi
 [[ $(of_topic coordHold) != true ]] || no "on hold: ${why:-the user is talking with its lead}"
+same=""
 if ! git show-ref --verify --quiet "refs/heads/$branch"; then
   same=$(git for-each-ref --contains "$checked" --format='%(refname:short)' refs/heads | paste -sd, -)
   echo "if   it's no topic of yours that has another name here: there is no branch $branch here, and a review or a hold goes along with a new name${same:+. With that commit: $same}"
@@ -41,14 +46,28 @@ fi
 
 # A fork's branch can have the same name: that's not this topic's.
 pull=$(gh pr list --state open --head "$branch" --json number,headRefOid,isDraft,isCrossRepository \
-  --jq 'map(select(.isCrossRepository != true))[0] // empty | "\(.number) \(.headRefOid) \(.isDraft // false)"') || die "can't read the pull requests"
+  --jq '(map(select(.isCrossRepository != true)) + .)[0] // empty | "\(.number) \(.headRefOid) \(.isDraft // false) \(.isCrossRepository // false)"') || die "can't read the pull requests"
 [[ -n $pull ]] || die "no open pull request from $branch"
-read -r number head draft <<<"$pull"
+read -r number head draft fork <<<"$pull"
+[[ $fork != true ]] || die "pull request #$number is from a fork, which nothing here can check by its branch: the user reviews and merges it, on GitHub. Tell them so"
 [[ $draft != true ]] || no "pull request #$number is a draft"
 if [[ -n $told ]]; then
   at=$(of_topic coordMergeAt)
   if [[ $at == "$head" ]]; then echo "if   they said to merge this one, not only that they like it: \"$told\""
   else echo "if   their word covers what came after it: they said \"$told\" at ${at:0:7}, and now it's at ${head:0:7}"; fi
+fi
+# What review.sh of the coh-review skill has kept: only it writes these down.
+passed=$(git config --get "branch.$branch.coordChecked" || true)
+[[ $passed == "$checked" ]] || no "no final check has passed ${checked:0:7}${passed:+, only ${passed:0:7}}: have a subagent run the coh-review skill's review.sh check $branch, and do what it says"
+if [[ $("$settings_sh" get Review) != none ]]; then
+  # git takes it along to a new name.
+  reviewed=""
+  while read -r name; do
+    [[ -n $reviewed || -z $name ]] || reviewed=$(git config --get "branch.$name.coordReviewed" || true)
+  done <<<"$branch"$'\n'"${same//,/$'\n'}"
+  if [[ -z $reviewed ]] || ! git merge-base --is-ancestor "$reviewed" "$checked" 2>/dev/null; then
+    no "no review of $branch is known${reviewed:+, only one of ${reviewed:0:7}, a commit it no longer has}: its lead, or a subagent of yours if it has none, has it reviewed with the coh-review skill"
+  fi
 fi
 [[ $head == "$checked" ]] || no "pull request #$number is at ${head:0:7}, not at ${checked:0:7}, which you checked: check what's new"
 
@@ -61,5 +80,9 @@ while read -r result workflow; do
   case $result in ""|success|skipped|neutral) ;; *) no "CI isn't green: $workflow is $result" ;; esac
 done <<<"$runs"
 
+# The coordinator's hook, bin/guard.sh, lets no merge through without this mark.
+marks="$data/state/may-merge"
+rm -f "$marks/$head"
 $may || exit 1
+mkdir -p "$marks"; find "$marks" -type f -mmin +60 -delete; : >"$marks/$head"
 echo "yes  pull request #$number, with --match-head-commit $head"

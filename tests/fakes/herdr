@@ -73,14 +73,14 @@ case "${1:-} ${2:-}" in
     pid=$(panes | jq -r --arg id "$(option --pane "$@")" '.[] | select(.pane_id == $id) | .pid // empty')
     if [[ -n $pid ]]; then
       if kill -0 "$pid" 2>/dev/null; then
-        panes | jq --arg id "$(option --pane "$@")" '.[] | select(.pane_id == $id) | {result: {process_info: {shell_pid: 100,
+        panes | jq --arg id "$(option --pane "$@")" '.[] | select(.pane_id == $id) | {result: {process_info: {shell_pid: (.shell // 100),
           foreground_process_group_id: .pid, foreground_processes: [{pid: 300, name: "caffeinate", argv: ["caffeinate"]}, {pid, name: "2.1", argv, cwd}]}}}'
         exit
       fi
       change --arg id "$(option --pane "$@")" 'if .pane_id == $id then del(.pid) else . end'
     fi
     panes | jq --arg id "$(option --pane "$@")" '.[] | select(.pane_id == $id)
-      | {result: {process_info: {shell_pid: 100, foreground_process_group_id: (if .runs == "" then 100 else 200 end),
+      | {result: {process_info: {shell_pid: (.shell // 100), foreground_process_group_id: (if .runs == "" then 100 else 200 end),
           foreground_processes: [if .runs == "" then {pid: 100, name: "zsh", cmdline: "-zsh", cwd} else {pid: 200, name: "Python", cmdline: .runs, cwd} end]}}}' ;;
   "workspace list") [[ ! -e $FAKE/herdr-down ]] || { echo "herdr isn't running" >&2; exit 1; }; list workspaces | jq '{result: {workspaces: .}}' ;;
   "workspace create") created "$(option --cwd "$@")" "$(option --label "$@")" ;;
