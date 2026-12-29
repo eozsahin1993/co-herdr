@@ -50,16 +50,6 @@ pub fn parse(text: &str) -> Option<f64> {
     Some((days * 86400 + hour * 3600 + minute * 60 + second - offset) as f64 + format!("0.{part}").parse::<f64>().ok()?)
 }
 
-/// How long that is, such as 5m, 2h 05m or 3d 4h.
-pub fn span(seconds: f64) -> String {
-    let m = ((seconds / 60.0) as i64).max(0);
-    match m {
-        1440.. => format!("{}d {}h", m / 1440, m % 1440 / 60),
-        60.. => format!("{}h {:02}m", m / 60, m % 60),
-        _ => format!("{m}m"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

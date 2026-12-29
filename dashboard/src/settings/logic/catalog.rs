@@ -359,6 +359,11 @@ pub fn split_words(text: &str) -> Option<(&str, &str)> {
     is_word(model).then_some((model, effort))
 }
 
+/// Whether the panes move, as `Animations` says: they do unless it's off.
+pub fn animated(value: &str) -> bool {
+    !value.eq_ignore_ascii_case("off")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

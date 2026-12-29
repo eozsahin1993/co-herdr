@@ -1,6 +1,7 @@
 //! Clicks in a pane: which one is meant by what the terminal sends, and where it goes.
 
-use crate::{herdr, live};
+use crate::herdr;
+use crate::ui::live;
 use serde_json::json;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};

@@ -20,13 +20,14 @@
 #   settings.sh carry [--dry-run]    in all files: write down for leads what an older Worker model says for them too
 #
 # What the table of `heel settings` does, for its tests, also with --shared for the second:
-#   settings.sh table                all that it shows, in lines with tabs: dashboard/src/settings/rows.rs
+#   settings.sh table                all that it shows, in lines with tabs: dashboard/src/settings/view/rows.rs
 #   settings.sh pick <Key> <value>   as set, but what counts without a line of its own gets none. Prints only what to know about it
-#   settings.sh back <Key> …         undoes that: `back` in dashboard/src/settings/mod.rs
+#   settings.sh back <Key> …         undoes that: `back` in dashboard/src/settings/logic/change.rs
 #   settings.sh now <Role> [<model>] what that role's agent runs as now, with that model or with none of its own: model, tab, effort
 #
 # The project is the repo you run it in (by its main checkout's folder name),
-# or the folder itself outside a repo. --project <name> picks one instead.
+# or the folder itself outside a repo. --project <name> picks one instead. Without it, in / and in a folder that is gone, what is
+# only a project's fails, and the rest is what counts for all projects, which it says.
 # --here: this folder is a project, even outside a repo and without any settings yet.
 #
 # The files, in ~/.config/heel (bin/installed.sh):

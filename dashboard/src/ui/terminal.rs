@@ -2,8 +2,8 @@
 //! with the theme `terminal`, and the choice between a light and a dark theme too. herdr passes these
 //! questions on to the terminal it runs in, or answers them itself.
 
-use crate::draw::Rgb;
 use crate::system::{load, save};
+use crate::ui::draw::Rgb;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};

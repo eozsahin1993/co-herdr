@@ -1,10 +1,9 @@
 //! What the project is: whether it's on GitHub and has CI, its open pull requests, and what was merged.
 //! From gh, and from git what GitHub can't say.
 
-use crate::draw::clean;
-use crate::mouse::{page, Target};
-use crate::report::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
+use crate::report::logic::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
 use crate::system::{run, run_json};
+use crate::text::clean;
 use crate::time::parse;
 use serde_json::Value;
 use std::cmp::Reverse;
@@ -278,8 +277,8 @@ impl End {
 #[derive(Clone)]
 pub struct Pull {
     pub number: Option<i64>,
-    /// Its page, for a click.
-    pub page: Option<Target>,
+    /// Its page, as GitHub gives it.
+    pub url: String,
     pub title: String,
     pub branch: String,
     /// From a fork, whose branches can have the same names.
@@ -308,10 +307,9 @@ impl Pull {
             None => Unknown,
             Some(_) => of_ends(ends.as_deref().unwrap_or_default()),
         };
-        let number = pull["number"].as_i64();
         Pull {
-            number,
-            page: number.and_then(|number| page(&text("url"), number)),
+            number: pull["number"].as_i64(),
+            url: text("url"),
             title: clean(&text("title")),
             branch: text("headRefName"),
             fork: pull["isCrossRepository"].as_bool().unwrap_or_default(),

@@ -1,11 +1,12 @@
 //! What herdr's own sidebar shows of the topics while the report runs.
 
-use crate::draw::fit;
 use crate::herdr::{self, Shown};
-use crate::report::{mark, Facts, Report, Stage, Topic, Turn};
+use crate::report::logic::facts::Side;
+use crate::report::logic::topics::Known;
+use crate::report::Report;
+use crate::state;
 use crate::system::again;
-use crate::time::{now, span};
-use crate::{state, theme};
+use crate::time::now;
 use indexmap::IndexMap;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -17,14 +18,11 @@ use std::sync::Arc;
 /// Seconds herdr keeps a line that isn't sent again.
 const KEEP: f64 = 15.0;
 
-/// The columns of a row in the agents list that no name has: its edges, the dot, herdr's " · ", and the bar that a
-/// long list scrolls by.
-const AROUND: i64 = 8;
-/// What the project has at least, so that it's still known beside a long name.
-const LEAST: i64 = 4;
-
 /// A pane or a workspace, by its id.
 type Place = (&'static str, String);
+
+/// What the sidebar says of something, in words. The view's: ../mod.rs hands it over.
+pub type Words = fn(&Side) -> String;
 
 /// The report sends what herdr shows only if its config asks for it: see sidebar.sh, which writes that.
 /// What an agent waits on the user for goes out as herdr's words for its status, for the config's
@@ -35,6 +33,7 @@ type Place = (&'static str, String);
 /// Configs from before that have $need, in fixed colors, and older ones $stage, a topic's stages as one short line.
 pub struct Sidebar {
     report: Arc<Report>,
+    words: Words,
     socket: String,
     /// Held while this report is the one that sends.
     lock: Option<File>,
@@ -65,9 +64,10 @@ struct Asks {
 }
 
 impl Sidebar {
-    pub fn start(report: Arc<Report>) {
+    pub fn start(report: Arc<Report>, words: Words) {
         let Some(socket) = herdr::socket() else { return };
-        let mut sidebar = Sidebar { report, socket, lock: None, sent: IndexMap::new(), viewed: 0.0, asks: Asks::default() };
+        let mut sidebar =
+            Sidebar { report, words, socket, lock: None, sent: IndexMap::new(), viewed: 0.0, asks: Asks::default() };
         // Hidden or not: herdr's sidebar is there all the same.
         again(&Arc::new(Shown::new()), (5, 5), move || {
             let mut turn = || if sidebar.mine()? { sidebar.send() } else { Ok(5) };
@@ -101,18 +101,18 @@ impl Sidebar {
         let mut ours = false;
         if look {
             // In quotes, as the new lines have the old word in a comment.
-            let (need, working) = (theme::mentions("\"$need\""), theme::mentions("$working"));
-            let words = !need && working && theme::mentions("state_text");
+            let (need, working) = (herdr::mentions("\"$need\""), herdr::mentions("$working"));
+            let words = !need && working && herdr::mentions("state_text");
             ours = need || words;
-            let project = theme::mentions("\"$project\"").then(theme::sidebar_width);
-            self.asks = Asks { words, working: ours && working, stage: !ours || theme::mentions("$stage"), project };
+            let project = herdr::mentions("\"$project\"").then(herdr::sidebar_width);
+            self.asks = Asks { words, working: ours && working, stage: !ours || herdr::mentions("$stage"), project };
         }
         let lines = {
-            let facts = self.report.facts();
-            if facts.herdr_ok != Some(true) || facts.github_ok.is_none() {
+            let known = self.report.known();
+            if known.herdr_ok != Some(true) || known.github_ok.is_none() {
                 return Ok(1); // nothing to go by: old lines run out by themselves
             }
-            lines(&facts, &self.report.project, self.asks, now)
+            lines(&known, &self.report.project, self.asks, now, self.words)
         };
         if look {
             self.viewed = now; // again now and then: herdr forgets it at a restart
@@ -158,19 +158,23 @@ fn ours(tokens: Value, words: Option<Value>) -> Value {
 }
 
 /// What each place is told: its `tokens`, and in `state_labels` its words for a status.
-fn lines(facts: &Facts, project: &str, asks: Asks, now: f64) -> IndexMap<Place, Value> {
+fn lines(known: &Known, project: &str, asks: Asks, now: f64, words: Words) -> IndexMap<Place, Value> {
     // Of every agent, or a coordinator that asks something would be below the leads. Nothing of its words: it
     // may be in another project, whose report runs too and has the same source.
     let mut lines: IndexMap<Place, Value> =
-        facts.blocked.iter().map(|pane| (("pane", pane.clone()), json!({"tokens": {"first": "1"}}))).collect();
-    for topic in &facts.topics {
+        known.blocked.iter().map(|pane| (("pane", pane.clone()), json!({"tokens": {"first": "1"}}))).collect();
+    for topic in &known.topics {
         if let Some(place) = topic.place.as_ref().filter(|_| asks.stage) {
-            lines.insert(("workspace", place.clone()), json!({"tokens": {"stage": line(facts, topic)}}));
+            lines.insert(
+                ("workspace", place.clone()),
+                json!({"tokens": {"stage": words(&Side::Far(topic.status.as_deref(), &known.far_for_sidebar(topic)))}}),
+            );
         }
         if let Some(pane) = &topic.pane {
             // Without its lead, a worker that waits shows as itself.
-            let need = need(facts, topic);
-            let working = working(topic, now).filter(|_| asks.working && need.is_none());
+            let need = known.need(topic).map(|need| words(&Side::Need(need)));
+            let works = asks.working && need.is_none() && topic.status.as_deref() == Some("working");
+            let working = works.then(|| words(&Side::Working(now - topic.since)));
             // None for a lead that works: herdr puts what has no $first last, and that may also be an
             // agent that waits, on a machine without a report. Those two are sorted by their status.
             let first = if topic.blocked() { Some("1") } else { need.as_ref().map(|_| "2") };
@@ -178,7 +182,7 @@ fn lines(facts: &Facts, project: &str, asks: Asks, now: f64) -> IndexMap<Place, 
             if asks.working {
                 tokens["working"] = json!(working);
             }
-            let words = |statuses: &[&str]| statuses.iter().map(|&status| (status.to_owned(), json!(need))).collect::<Value>();
+            let labels = |statuses: &[&str]| statuses.iter().map(|&status| (status.to_owned(), json!(need))).collect::<Value>();
             let asker = topic.asker.as_ref().filter(|_| asks.words);
             if asker.is_some() {
                 tokens["first"] = Value::Null; // the worker is on the list instead
@@ -187,12 +191,12 @@ fn lines(facts: &Facts, project: &str, asks: Asks, now: f64) -> IndexMap<Place, 
             let add_project = |tokens: &mut Value| {
                 if let Some(width) = asks.project {
                     let listed = !tokens["first"].is_null() || !tokens["working"].is_null();
-                    tokens["project"] = json!(listed.then(|| beside(&topic.name, project, width)));
+                    tokens["project"] = json!(listed.then(|| words(&Side::Project { project, name: &topic.name, width })));
                 }
             };
             add_project(&mut tokens);
             let says = (asks.words && need.is_some() && asker.is_none())
-                .then(|| words(if topic.blocked() { &["blocked"] } else { &["idle", "done"] }));
+                .then(|| labels(if topic.blocked() { &["blocked"] } else { &["idle", "done"] }));
             lines.insert(("pane", pane.clone()), ours(tokens, says));
             let worker = ours(json!({"role": "worker"}), None);
             lines.extend(topic.worker_panes.iter().map(|pane| (("pane", pane.clone()), worker.clone())));
@@ -200,58 +204,12 @@ fn lines(facts: &Facts, project: &str, asks: Asks, now: f64) -> IndexMap<Place, 
                 // It has the name of its topic there, and is red, as its lead isn't. A click on it is at the question.
                 let mut tokens = json!({"first": "1", "role": null});
                 add_project(&mut tokens);
-                let told = ours(tokens, Some(words(&["blocked"])));
+                let told = ours(tokens, Some(labels(&["blocked"])));
                 lines.insert(("pane", asker.clone()), told);
             }
         }
     }
     lines
-}
-
-/// The project's name, in what a lead's own leaves of the sidebar. herdr cuts all names of a row alike, so it
-/// would shorten the lead's for it.
-fn beside(name: &str, project: &str, width: i64) -> String {
-    let room = (width - AROUND - fit(name, i64::MAX).1).max(LEAST);
-    if fit(project, room).0 == project {
-        return project.to_owned();
-    }
-    format!("{}…", fit(project, room - 1).0)
-}
-
-/// What a lead waits on the user for, short enough for a narrow sidebar.
-fn need(facts: &Facts, topic: &Topic) -> Option<String> {
-    if topic.blocked() {
-        let what = match () {
-            () if topic.stuck => "worker waits on you",
-            () if topic.doing.starts_with("asks: ") => "asks you a question",
-            () => "waits on you",
-        };
-        return Some(what.to_owned());
-    }
-    let far = facts.far(topic);
-    let number = far.pull.map_or(String::new(), |pull| format!("#{pull} "));
-    (far.turn == Some(Turn::You)).then(|| format!("{number}for your review"))
-}
-
-/// For how long a lead has worked, by the minute: so its line changes once a minute at most.
-fn working(topic: &Topic, now: f64) -> Option<String> {
-    let age = now - topic.since;
-    let working = || if age < 60.0 { "working".to_owned() } else { format!("working · {}", span(age)) };
-    (topic.status.as_deref() == Some("working")).then(working)
-}
-
-fn line(facts: &Facts, topic: &Topic) -> String {
-    let mut far = facts.far(topic);
-    if far.pull.is_none() && !facts.github_read {
-        far.stages = vec![Stage::Unknown; far.stages.len()]; // there may be one: the pane says so, a line can't
-    }
-    let dots: Vec<&str> = far.stages.iter().map(|stage| stage.dot()).collect();
-    format!(
-        "{} {}{}",
-        mark(topic.status.as_deref()),
-        dots.join("─"),
-        if far.turn == Some(Turn::You) { " YOUR REVIEW" } else { "" }
-    )
 }
 
 /// Have herdr's agents list show what waits on the user, and below it the leads that work.
@@ -284,22 +242,12 @@ fn ask(method: &str, params: Value) -> io::Result<Option<String>> {
 }
 
 #[cfg(test)]
-#[path = "tests/sidebar.rs"]
+#[path = "../tests/sidebar.rs"]
 mod in_a_world;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_project_has_what_the_leads_name_leaves() {
-        assert_eq!(beside("fix-login-timeout", "website", 32), "website");
-        assert_eq!(beside("fix-login-timeout", "website", 31), "websi…");
-        assert_eq!(beside("fix-login-timeout", "website", 28), "web…");
-        assert_eq!(beside("fix-a-much-longer-name", "website", 32), "web…");
-        assert_eq!(beside("fix-a-much-longer-name", "shop", 32), "shop");
-        assert_eq!(beside("fix-login-timeout", "日本語日本語", 31), "日本…");
-    }
 
     #[test]
     fn cleared_tokens_are_sent_until_herdr_dropped_the_old_ones() {
