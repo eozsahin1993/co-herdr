@@ -129,6 +129,9 @@ it_goes_by_the_scripts_for_what_stands_still() {
   report 113 22
   [[ $(row feat-b) == *" waiting "* && $(row fix-late) == *" queued "* ]] || fail "$out"
   in_order feat-a feat-b "    for feat-a" fix-late "    limited by Busy at once (1)"
+  # Renamed, it has the same row as before.
+  git -C "$T/worktrees/feat-a" branch -m feat/better; report 113 22; has "    for feat-a"
+  git -C "$T/worktrees/feat-a" branch -m feat/a
   github merged feat/a 2 a '{"mergedAt": "2099-01-01T00:00:00Z", "closedAt": "2099-01-01T00:00:00Z", "mergeCommit": {"oid": "0123456789012345678901234567890123456789"}}'
   report 113 22; [[ $(row feat-b) == *" idle "* ]] || fail "$out"; has "    feat-a is merged, so it can go on"
   # The report only looks: that is still for the coordinator to be told.

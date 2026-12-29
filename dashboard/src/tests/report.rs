@@ -829,6 +829,12 @@ fn the_wait_ends_with_the_merge_and_not_with_anything_else() {
         w.row_has("feat-b", " waiting ");
         assert!(w.out.lines().any(|line| line == below), "{below}\n{}", w.out);
     }
+    // Its branch is called something else now, and its row isn't: it goes by the name in the row.
+    w.topic("w3", "feat/better", "idle");
+    w.state().spaces[2]["label"] = json!("the-better-one");
+    w.report(113, 22);
+    w.row_has("· the-better-one", " idle ");
+    w.has("    for the-better-one");
     w.stands("feat/a", "feat/a", "merged");
     w.report(113, 22);
     w.row_has("feat-b", " idle ");
