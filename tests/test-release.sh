@@ -18,6 +18,8 @@ merge() {
 }
 direct() { git commit -q --allow-empty -m "$1"; }
 push() { git push -q origin main; }
+# version <version>: what the plugin's manifest says from then on.
+version() { printf 'id = "x"\nversion = "%s"\nmin_herdr_version = "9.9.9"\n' "$1" >herdr-plugin.toml; git add herdr-plugin.toml; direct "chore: $1"; push; }
 
 only_a_version_is_taken() {
   local tag
@@ -25,7 +27,7 @@ only_a_version_is_taken() {
     git tag "$tag" 2>/dev/null
     exits 1 "$release" check "$tag"; has "isn't a version"
   done
-  git tag v0.1.0
+  version 0.1.0; git tag v0.1.0
   passes "$release" check v0.1.0; has "after no release yet"
   exits 1 "$release" check v0.2.0; has "there is no tag v0.2.0"
 }
@@ -37,7 +39,7 @@ only_a_commit_of_main_is_taken() {
   git switch -q main; merge 1 "feat: one"; push
   git tag v0.1.1 topic-1; exits 1 "$release" check v0.1.1; has "isn't on main"
   # An annotated tag, on a commit that main has moved on from.
-  git tag -a -m "a version" v0.1.2; direct "fix: later"; push
+  version 0.1.2; git tag -a -m "a version" v0.1.2; direct "fix: later"; push
   passes "$release" check v0.1.2
 }
 
@@ -45,7 +47,7 @@ only_a_higher_version_is_taken() {
   released v0.9.0; released v0.10.0; released v0.2.0
   released v3.0.0 draft; released v3.0.0-rc.1 prerelease; released panes-0123456789ab prerelease
   local tag
-  for tag in v0.9.1 v0.10.0 v0.10.1 v1.0.0; do git tag "$tag"; done
+  for tag in v0.9.1 v0.10.0 v0.10.1 v1.0.0; do version "${tag#v}"; git tag "$tag"; done
   exits 1 "$release" check v0.9.1; has "higher than the last release, v0.10.0"
   exits 1 "$release" check v0.10.0; has "released already"
   passes "$release" check v0.10.1
@@ -53,6 +55,13 @@ only_a_higher_version_is_taken() {
   touch "$FAKE/gh-down"
   exits 1 "$release" check v1.0.0; has "couldn't ask GitHub"
   exits 1 "$release" notes v1.0.0
+}
+
+# herdr's marketplace shows the manifest's version, and so does herdr.
+only_the_plugins_version_is_taken() {
+  git tag v0.1.0; exits 1 "$release" check v0.1.0; has "herdr-plugin.toml says version nothing"
+  version 0.1.0; git tag v0.1.1; exits 1 "$release" check v0.1.1
+  has "says version 0.1.0 at"; has "change it to 0.1.1 on main first"
 }
 
 notes_are_grouped_with_their_pull_requests() {
@@ -93,11 +102,11 @@ notes_are_grouped_with_their_pull_requests() {
 a_hyphenated_word_gets_a_capital_and_a_name_does_not() {
   merge 1 "feat: per-project settings"
   merge 2 "feat: read-only, for now"
-  merge 3 "feat: coh-watch waits"
-  merge 4 "feat: co-herdr on Linux"
+  merge 3 "feat: heel-watch waits"
+  merge 4 "feat: Heel on Linux"
   passes "$release" notes v0.1.0
   has "- Per-project settings (#1)"; has "- Read-only, for now (#2)"
-  has "- coh-watch waits (#3)"; has "- co-herdr on Linux (#4)"
+  has "- heel-watch waits (#3)"; has "- Heel on Linux (#4)"
 }
 
 the_links_lead_where_they_say() {
@@ -131,7 +140,7 @@ names_in_a_title_are_harmless() {
 the_first_release_covers_everything() {
   merge 1 "feat!: one"; merge 2 "fix: two"
   passes "$release" notes v0.1.0
-  has "The first version of co-herdr."
+  has "The first version of Heel."
   has "- One (#1)"; lacks "Breaking"; has "- Two (#2)"
   has "/commits/v0.1.0"
 }
@@ -142,18 +151,18 @@ nothing_new_is_no_release() {
 }
 
 publishing_creates_the_release() {
-  merge 1 "feat: one"; push; git tag v0.1.0
+  version 0.1.0; merge 1 "feat: one"; push; git tag v0.1.0
   git rev-parse HEAD >"$FAKE/remote-commit"
   # Not without the panes' program.
-  COH_PANES_TRIES=1 exits 1 "$release" publish v0.1.0; has "panes-$program_key, isn't published"
+  HEEL_PANES_TRIES=1 exits 1 "$release" publish v0.1.0; has "panes-$program_key, isn't published"
   released "panes-$program_key" prerelease
   passes "$release" publish v0.1.0
-  called "gh release create v0.1.0 --verify-tag --latest --title co-herdr 0.1.0"
+  called "gh release create v0.1.0 --verify-tag --latest --title Heel 0.1.0"
   grep -qx -- "- One (#1)" "$FAKE/created" || fail "the notes aren't in it: $(cat "$FAKE/created")"
 }
 
 a_tag_that_moved_is_not_published() {
-  merge 1 "feat: one"; push; git tag v0.1.0
+  version 0.1.0; merge 1 "feat: one"; push; git tag v0.1.0
   released "panes-$program_key" prerelease
   echo 0000 >"$FAKE/remote-commit"
   exits 1 "$release" publish v0.1.0; has "was moved"
@@ -170,21 +179,22 @@ both_mac_programs_must_start() {
   released "panes-$program_key" prerelease
   mkdir "$FAKE/programs"
   # shellcheck disable=SC2016  # those are for the program
-  for name in arm64 x86_64; do printf '#!/bin/sh\necho "%s $1" >>"$FAKE/started"\n' "$name" >"$FAKE/programs/coh-panes-macos-$name"; done
-  sums() { (cd "$FAKE/programs" && shasum -a 256 coh-panes-*) >"$T/sums"; mv "$T/sums" "$FAKE/programs/SHA256SUMS"; }
+  for name in arm64 x86_64; do printf '#!/bin/sh\necho "%s $1" >>"$FAKE/started"\n' "$name" >"$FAKE/programs/heel-panes-macos-$name"; done
+  sums() { (cd "$FAKE/programs" && shasum -a 256 heel-panes-*) >"$T/sums"; mv "$T/sums" "$FAKE/programs/SHA256SUMS"; }
   sums
-  passes "$release" start; has "coh-panes-macos-arm64 starts"; has "coh-panes-macos-x86_64 starts"
+  passes "$release" start; has "heel-panes-macos-arm64 starts"; has "heel-panes-macos-x86_64 starts"
   [[ $(cat "$FAKE/started") == $'arm64 theme\nx86_64 theme' ]] || fail "not both were started: $(cat "$FAKE/started")"
   # One that is signed wrong is killed as it starts.
-  printf '#!/bin/sh\nkill -9 $$\n' >"$FAKE/programs/coh-panes-macos-x86_64"
+  printf '#!/bin/sh\nkill -9 $$\n' >"$FAKE/programs/heel-panes-macos-x86_64"
   exits 1 "$release" start; has "isn't the one that was built"
-  sums; exits 1 "$release" start; has "coh-panes-macos-x86_64 of panes-$program_key doesn't start"
+  sums; exits 1 "$release" start; has "heel-panes-macos-x86_64 of panes-$program_key doesn't start"
   OS=Linux exits 1 "$release" start; has "needs a Mac"
 }
 
 check only_a_version_is_taken
 check only_a_commit_of_main_is_taken
 check only_a_higher_version_is_taken
+check only_the_plugins_version_is_taken
 check notes_are_grouped_with_their_pull_requests
 check a_hyphenated_word_gets_a_capital_and_a_name_does_not
 check the_links_lead_where_they_say

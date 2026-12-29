@@ -1,4 +1,4 @@
-# Working on co-herdr
+# Working on Heel
 
 Install from a clone of yours, with its `install.sh --main`: it then stays on `main`, instead of the latest release.
 
@@ -9,21 +9,67 @@ In a terminal:
 ```bash
 tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
 tests/run.sh sweep    # one test file: tests/test-sweep.sh
+tests/run.sh run:a_single_check_can_be_run    # one check of it
 tests/run.sh --lints  # only ShellCheck and the Rust
 ```
 
-It needs `git`, `jq`, `python3`, `shellcheck` and `cargo` ([Rust](https://rustup.rs)). After a change of
+It needs `git`, `jq`, `python3` and `cargo` ([Rust](https://rustup.rs)), and gets ShellCheck itself. After a change of
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours.
 
-The checks of all test files run side by side, as many as half the cores, or as `COH_AT_ONCE` says. So a check may only look at
+The checks of all test files run side by side, as many as half the cores, or as `HEEL_AT_ONCE` says. So a check may only look at
 what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
 
+What the report shows and sends is checked in Rust, in `dashboard/src/tests/report.rs` and `sidebar.rs`: about 70 checks in one
+second. Each one has a world of its own (`tests/world.rs` there), with made-up answers of herdr, git, `gh` and `ps`, and a clock
+that only the test moves: `w.passes(30)` does all that the report does in 30 seconds, at once. A command that the world doesn't
+know fails the test. One check compares the made-up git with the real one, so give it what else the report asks git for. A new
+check of the report belongs there. `tests/test-report.sh` and `tests/test-sidebar.sh` have only what needs the real thing: git's
+history, processes, and a terminal with clicks. There, wait for what is expected, and never for a number of seconds.
+
+## Before a push
+
+When Claude pushes a branch of this repo, git first runs the quick checks on that commit, and then all checks at GitHub. The push
+goes out only if everything has passed, so nothing red gets to a topic's branch. That takes some minutes, so run `git push` in the
+background, or give it 10 minutes. One that has passed isn't checked again. Commit nothing on that branch meanwhile: the push is
+refused then, as over https git would push the new commit, which nothing has checked.
+
+- **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They are ShellCheck on every script, the Rust lints if the panes' program changed, and the checks nearest to the change:
+  first those that read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`).
+  After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many.
+- **Then all of them at GitHub**, on a branch `try/<commit>-<time>` that is gone afterwards (`tests/try.sh`). It starts the workflows
+  of any push: the checks, and the install and the panes if something of theirs changed. If one fails, the push is refused with what
+  the failed checks said. The run itself never fails there, as GitHub writes a mail for each that does. So look at its jobs. A
+  branch that was left by a kill goes with a later push, after an hour. A push to `main`, a tag, and a push to a fork aren't tried.
+  No other branch can have a name under `try/`. A try has a commit of its own, on top of the real one and with the same files, as
+  GitHub would show what failed there for the real one too, on its pull request.
+- **What fails by chance is named.** If a check failed in a try, and passes in the next one of the same files, the push says so.
+- **Without network or `gh`** such a push is refused.
+- **A busy machine holds no push up.** What hasn't finished after 55 seconds is left to GitHub, and named. What fails gets a second try
+  by itself, as it may only have been too slow, and is named then too. If that has no time either, the push doesn't go out.
+- **On the commit itself**, in a clone that is gone afterwards, with `main` merged in as CI does it. What isn't committed doesn't count.
+  A branch without any history in common with `main`, such as one of pictures, goes out as it is.
+- **Your own push in a terminal is never held up.** When a session of Claude's begins here, `.claude/settings.json` has
+  `tests/before-push.sh --install` put a `pre-push` hook in the clone's `.git/hooks`, for all its worktrees. It lets everything
+  through that isn't Claude's. If you have hooks of your own, it leaves them alone, and tells Claude to run the checks by hand. In
+  Claude's session, `git push --no-verify` is the way around it, and it's yours, not Claude's.
+- **ShellCheck has one version** here and in CI, as each warns about something else. `tests/shellcheck.sh` gets it once, by its
+  checksum, into `~/.cache`. If it can't, the installed one runs, and the lints say so.
+
+## In CI
+
 CI runs all of it at every push to any branch, with or without a pull request: the lints on one machine, and the checks dealt out
-over four, with `tests/run.sh --part 0/4` and so on. A new test file, or a new check, needs nothing for that.
+over three, with `tests/run.sh --part 0/3` and so on. A new test file, or a new check, needs nothing for that.
 
 - **It checks the branch with `main` merged in**, as `main` was at the push (`.github/as-merged.sh`): some mistakes only show there.
   If that can't be merged, the run fails and says so.
+- **Two slow test files run only when they have to:** `test-move-stopped.sh` and `test-move-copied.sh` are about `bin/move.sh`, and
+  say so at their top. They run when that changes, or what it uses, what uses it, the tests, or what those run, down to the
+  settings' part of the program. On `main` and for a release they always run, and so with `tests/run.sh` by hand. A run without
+  them says so at its end.
+- **After a green try nothing runs twice.** The first job of each workflow finds the try of that commit (`.github/tried.sh`). If all
+  jobs passed there, with the same `main`, the others are skipped, and that job links to the try. If `main` has moved on, or GitHub
+  doesn't answer, all runs as usual. So it does for a push without a try, such as your own.
 - **A newer push ends the older run** of the same branch, but never one on `main` or for a version.
 - **A pull request adds only `perf`.** The rest shows as skipped for it, as it ran at the push. Only one from a fork runs it all.
 - **A push that ran nothing** would look green in the pull request, with everything skipped. So `perf` looks for its run first, and
@@ -31,30 +77,34 @@ over four, with `tests/run.sh --part 0/4` and so on. A new test file, or a new c
   GitHub lost.
 
 CI builds the panes' program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
-comes to `main`. A real Mac only starts both of those for a release, before it's published.
+comes to `main` (`panes.yml`). A real Mac only starts both of those for a release, before it's published.
+
+Before it publishes them, `panes.yml` runs the tests of the settings and the panes with the one it built for Linux on ARM. If one
+fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by chance, run it again,
+and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
 
 Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's theme: write none anywhere else.
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
 `dashboard/binary.sh`.
 
-To try something by hand with made-up settings, set `HOME` and `COH_ONLY_IN` to a scratch folder, as the tests do, and unset
-`XDG_CONFIG_HOME` and `XDG_STATE_HOME`. `coh`, `install.sh` and the skills' scripts then stop with an error rather than use
+To try something by hand with made-up settings, set `HOME` and `HEEL_ONLY_IN` to a scratch folder, as the tests do, and unset
+`XDG_CONFIG_HOME` and `XDG_STATE_HOME`. `heel`, `install.sh` and the skills' scripts then stop with an error rather than use
 settings outside it. In a script, do so in its first lines, before any path is made from `HOME`.
 
-Where co-herdr's own files are is only in `bin/installed.sh`. A script that needs them sources it, and the panes' program
+Where Heel's own files are is only in `bin/installed.sh`. A script that needs them sources it, and the panes' program
 runs it.
 
 ```bash
-tests/from-nothing.sh               # get.sh and coh init, from nothing to a coordinator that says hello
+tests/from-nothing.sh               # get.sh and heel init, from nothing to a coordinator that says hello
 ```
 
 That one is for real, with the downloads, herdr and Claude Code, in a throwaway home with a herdr of its own. Only Claude's
 API is a stand-in. It takes about a minute. When something changed that can break it, CI runs it in a clean Debian, and the
-tests of `get.sh` and `coh init` with bash 3.2, which is what a Mac has. On a real Mac it only runs for a release, before
+tests of `get.sh` and `heel init` with bash 3.2, which is what a Mac has. On a real Mac it only runs for a release, before
 that's published. So before such a pull request, run it on a Mac if you have one.
 
 `tests/throwaway.sh` is what keeps such a test away from your own setup: a new home folder, only named tools on the `PATH`,
-and a stop if it still finds another `coh`. Source it first, before anything goes by `HOME`.
+and a stop if it still finds another `heel`. Source it first, before anything goes by `HOME`.
 
 ```bash
 tests/perf.sh                       # what the report and usage panes cost, in two minutes
@@ -80,23 +130,24 @@ A setting is one of two things:
 
 What only one tool has belongs in that tool's own settings, not here. The settings are listed in
 `dashboard/src/setting.rs`: give a new one a name in `Key` there, and the compiler says what else it needs, such as its values,
-the words for them and from when a change counts. The table of `coh settings`, the chat and `settings.sh` go by that, so they
-need no change. A new one also gets a flag of `coh`, and `coh help`, [Settings](settings.md) and the coh-settings skill name it.
+the words for them and from when a change counts. The table of `heel settings`, the chat and `settings.sh` go by that, so they
+need no change. A new one also gets a flag of `heel`, and `heel help`, [Settings](settings.md) and the heel-settings skill name it.
 
 Only the program reads and writes settings (`dashboard/src/setting*.rs`). Scripts, the skills and the coordinator call
-`skills/coh-settings/settings.sh`, which just starts it: after a change, run `dashboard/build.sh` first. Never read a file of
+`skills/heel-settings/settings.sh`, which just starts it: after a change, run `dashboard/build.sh` first. Never read a file of
 settings in a script, and never go on without a value when `settings.sh` fails: what the user has set, such as `Permissions`,
 would then count as not set. Its checks are Rust tests in `dashboard/src/tests/settings.rs`, which take two seconds together
 (`cargo test --manifest-path dashboard/Cargo.toml`). `tests/test-settings.sh` has only what needs the script itself.
 
-A script that sets a project up can show the table first, as `coh init` does: `coh settings --start`, in the project's folder
+A script that sets a project up can show the table first, as `heel init` does: `heel settings --start`, in the project's folder
 and in any terminal. It exits with 0 if the user went on with enter, and with 1 or 2 if it couldn't be shown. With any other
 status nothing is to start: 3 after `q` or Ctrl-C, or that of a signal before it was shown. It writes only what the user
 changes.
 
 ## Making a release
 
-A version is a tag like `v0.2.0` on a commit of `main`, higher than the last release. In a terminal, in the clone:
+A version is a tag like `v0.2.0` on a commit of `main`, higher than the last release. First a pull request puts the same version
+in [`herdr-plugin.toml`](../herdr-plugin.toml): it's what herdr and its marketplace show. Then, in a terminal, in the clone:
 
 ```bash
 git fetch origin

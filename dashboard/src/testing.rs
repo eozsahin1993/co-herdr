@@ -366,7 +366,7 @@ mod checks {
             "python3 -m http.server",
             "/home/me/test/app/bin/serve",
             "/home/me/tests/tool",
-            "bash /home/me/.claude/skills/coh-watch/watch-ci.sh feat/test",
+            "bash /home/me/.claude/skills/heel-watch/watch-ci.sh feat/test",
             "make build",
             "java -jar app.jar test",
             "docker build -t app-tests -f tests/Dockerfile .",

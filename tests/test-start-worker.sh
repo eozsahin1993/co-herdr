@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# skills/coh-kickoff/start-worker.sh
+# skills/heel-kickoff/start-worker.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-start="$root/skills/coh-kickoff/start-worker.sh"
-setting() { "$root/skills/coh-settings/settings.sh" --project app set "$1" "$2" >/dev/null; }
+start="$root/skills/heel-kickoff/start-worker.sh"
+setting() { "$root/skills/heel-settings/settings.sh" --project app set "$1" "$2" >/dev/null; }
 nothing_started() { not_called "tab create"; not_called "agent start"; }
 
 # lead [<branch>] [<label>]: be the working lead of a topic, in its worktree.
@@ -21,7 +21,7 @@ starts_a_worker_in_a_named_tab() {
   passes "$start" tests
   has "worker feat-x-tests: tab tNew (tests), pane pNew, permissions auto, model default"
   has "herdr tab close tNew"
-  called "herdr tab create --workspace w1 --cwd $path --label tests --env HERDR_COORD_WORKER=1 --no-focus"
+  called "herdr tab create --workspace w1 --cwd $path --label tests --env HEEL_WORKER=1 --no-focus"
   called "herdr agent start feat-x-tests --kind claude --pane pNew -- --permission-mode auto "
 }
 
@@ -29,7 +29,7 @@ a_worker_notifies_nobody_and_asks_only_its_lead() {
   lead
   passes "$start" tests
   # The fake writes the arguments as one line, with the settings last.
-  local settings; settings=$(sed -n 's/^herdr agent start .* --settings //p' "$FAKE/calls")
+  local settings; settings=$(session_settings feat-x-tests)
   equals "$(jq -c '[.preferredNotifChannel, .agentPushNotifEnabled, .inputNeededNotifEnabled, .permissions.deny]' <<<"$settings")" \
     '["notifications_disabled",false,false,["AskUserQuestion"]]'
   [[ ! -e $HOME/.claude/settings.json ]] || fail "it wrote the user's settings"
@@ -40,7 +40,7 @@ a_worker_gets_the_status_line_too() {
   ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"
   lead
   passes "$start" tests
-  local settings; settings=$(sed -n 's/^herdr agent start .* --settings //p' "$FAKE/calls")
+  local settings; settings=$(session_settings feat-x-tests)
   equals "$(jq -c '[.statusLine.command, .preferredNotifChannel, .permissions.deny]' <<<"$settings")" \
     '["~/.config/heel/dashboard/status-line.sh","notifications_disabled",["AskUserQuestion"]]'
 }
@@ -55,7 +55,7 @@ a_name_like_a_coordinators_is_refused() {
 
 a_worker_starts_no_workers() {
   lead
-  HERDR_COORD_WORKER=1 exits 1 "$start" more
+  HEEL_WORKER=1 exits 1 "$start" more
   has "only a lead starts workers"
   nothing_started
 }
@@ -105,19 +105,6 @@ a_long_lead_name_is_cut_to_fit() {
 }
 
 # Sessions from before the change of names still use the old ones.
-the_old_names_still_work() {
-  passes "$root/skills/coh-kickoff/start-worker.sh" fix/y --base main
-  has "lead fix-y: branch fix/y from origin/main"
-  lead
-  passes "$root/skills/coh-kickoff/start-helper.sh" tests
-  has "worker feat-x-tests: tab tNew (tests)"
-  : >"$FAKE/calls"
-  HERDR_COORD_HELPER=1 exits 1 "$start" more
-  has "only a lead starts workers"
-  nothing_started
-  [[ -s $root/skills/coh-kickoff/helper-brief.md ]] || fail "helper-brief.md is gone"
-}
-
 # start-worker.sh once started leads, and still does for a coordinator. For a lead a
 # name with a slash is a slip.
 a_name_with_a_slash_from_a_lead_is_refused() {
@@ -154,7 +141,6 @@ check the_lead_and_its_workers_count_toward_the_limit
 check workers_get_the_projects_permission_mode_and_model
 check a_model_for_one_worker_beats_the_setting
 check a_long_lead_name_is_cut_to_fit
-check the_old_names_still_work
 check a_name_with_a_slash_from_a_lead_is_refused
 check a_name_with_a_slash_from_a_coordinator_starts_a_lead
 check wrong_calls_are_refused

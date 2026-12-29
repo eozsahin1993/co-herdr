@@ -1,5 +1,5 @@
-//! The settings: which value is in force, and the commands of skills/coh-settings/settings.sh, which hands them on to
-//! `coh-panes settings.sh <folder of the settings> …`. The panes use them without starting anything.
+//! The settings: which value is in force, and the commands of skills/heel-settings/settings.sh, which hands them on to
+//! `heel-panes settings.sh <folder of the settings> …`. The panes use them without starting anything.
 //!
 //! This is the only place that decides which value is in force: the project's own, else the one for all projects, else the
 //! default. Only Merge is never taken from the file for all projects: a new project, perhaps with real users, would then be
@@ -18,12 +18,13 @@ use crate::setting::{meant, split_words, Key, Role, ROLES};
 use crate::setting_agents::{Agents, COORDINATOR, DEFAULT};
 use crate::setting_files::{path, readable, Files, In, Result};
 use crate::setting_lines::{bytes, text, To};
-use crate::system::{run, stamp, Stamp};
+use crate::system::{run_within, stamp, Stamp, TooLong};
 use std::cell::{Cell, RefCell};
 use std::io::{self, IsTerminal, Write};
 use std::os::unix::fs::MetadataExt;
 use std::process::{exit, Command, Stdio};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 use std::{env, fs};
 
 /// Where a value is from.
@@ -74,18 +75,29 @@ pub struct Place {
     pub data: String,
     pub agents: Arc<Agents>,
     pub queue: String,
+    /// How long that script may take: it asks herdr, which can hang.
+    pub patience: Duration,
 }
 
 impl Place {
     /// Of the clone that this program is in.
     pub fn new(data: &str, apart: bool) -> Self {
         let [agents, queue] =
-            ["agents", "skills/coh-kickoff/queue.sh"].map(|name| crate::clone().join(name).to_string_lossy().into_owned());
-        Place { data: data.to_owned(), agents: Arc::new(Agents::new(&agents, data, apart)), queue }
+            ["agents", "skills/heel-kickoff/queue.sh"].map(|name| crate::clone().join(name).to_string_lossy().into_owned());
+        Place {
+            data: data.to_owned(),
+            agents: Arc::new(Agents::new(&agents, data, apart)),
+            queue,
+            patience: Duration::from_secs(5),
+        }
     }
 
     /// For the panes.
     pub fn here() -> &'static Self {
+        #[cfg(test)]
+        if let Some(place) = crate::world::place() {
+            return place;
+        }
         static HERE: OnceLock<Place> = OnceLock::new();
         HERE.get_or_init(|| Place::new(crate::data(), true))
     }
@@ -137,6 +149,7 @@ pub struct Settings {
     pub files: Files,
     pub agents: Arc<Agents>,
     queue: String,
+    patience: Duration,
     /// Whether it's about those for all projects.
     pub is_shared: bool,
     is_project: bool,
@@ -172,6 +185,7 @@ impl Settings {
             files: Files::new(&place.data, &project.name),
             agents: Arc::clone(&place.agents),
             queue: place.queue.clone(),
+            patience: place.patience,
             is_shared: false,
             is_project: project.is_one,
             bold: false,
@@ -386,10 +400,11 @@ impl Settings {
         let (name, project) = (key.name(), self.files.project.clone());
         let mut told = Vec::new();
         if self.is_shared {
-            self.write(key, &new, how.below)?;
-            told.push(format!("set for all projects: - {name}: {new}"));
+            self.can_tell(key)?;
             // An older Worker model there is for leads too.
             let (mut differs, kind) = self.part(In::Own, key)?;
+            self.write(key, &new, how.below)?;
+            told.push(format!("set for all projects: - {name}: {new}"));
             if !differs.is_empty() && kind != "claude" {
                 differs = format!("{differs} ({kind})");
             }
@@ -479,6 +494,17 @@ impl Settings {
         self.drop(key.name())
     }
 
+    /// Whether all can be read that is looked at after a change, to say what counts now. Else it has to fail before that.
+    fn can_tell(&self, key: Key) -> Result<()> {
+        // Who merges is only in the project's own.
+        for file in [In::Own, In::Shared] {
+            if (file == In::Own || key != Key::Merge) && self.files.said(file).is_err() {
+                return Err(format!("can't read {}, so nothing was changed", self.files.path(file)));
+            }
+        }
+        Ok(())
+    }
+
     /// From when a change counts, for those that don't count at once.
     fn counts_from(&self, key: Key) -> Result<Vec<String>> {
         let part = if matches!(key, Key::Model(_)) { "model" } else { "effort" };
@@ -489,7 +515,7 @@ impl Settings {
                 vec![format!("it counts for workers started from now on, not for leads: those have Lead {part}")]
             }
             Some(Role::Coordinator) => {
-                let restart = "close its Claude, and run coh resume in a terminal";
+                let restart = "close its Claude, and run heel resume in a terminal";
                 let mut when = vec![format!("it counts once the coordinator is restarted: {restart}")];
                 if part == "model" && ["", "default"].contains(&self.now(key)?.as_str()) {
                     when.push(
@@ -504,12 +530,23 @@ impl Settings {
 
     /// The queued topics that have a place now, after a change of the limit on busy agents: no lead's turn ends then, which
     /// would tell the coordinator. Only of the repo that this runs in, as another one's can't be found by its name.
-    fn can_start(&mut self, key: Key) -> Vec<String> {
+    fn can_start(&mut self, key: Key) -> Result<Vec<String>, TooLong> {
         if key != Key::Workers || !Project::here(false).is_ok_and(|here| here.name == self.files.project) {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         self.files.unlock(); // all is written, and nobody has to wait for this
-        run("bash", &[&self.queue, "--next"]).unwrap_or_default().lines().map(str::to_owned).collect()
+        let ready = run_within(self.patience, "bash", &[&self.queue, "--next"])?;
+        Ok(ready.unwrap_or_default().lines().map(str::to_owned).collect())
+    }
+
+    fn say_what_can_start(&mut self, key: Key) {
+        match self.can_start(key) {
+            Ok(topics) => topics.into_iter().for_each(|topic| self.say(topic)),
+            Err(TooLong) => self.warn(format!(
+                "settings.sh: herdr doesn't answer, so it isn't known which queued topics can start now. Ask again later: {} --next",
+                self.queue
+            )),
+        }
     }
 
     // --- For the table ---
@@ -529,7 +566,9 @@ impl Settings {
         }
         let note = self.flip(key, value, How { below: above(0), ..How::default() })?;
         // The user changed it, so the coordinator doesn't know.
-        let ready = self.can_start(key);
+        let Ok(ready) = self.can_start(key) else {
+            return Ok("herdr doesn't answer: ask the coordinator later if a queued topic can start".to_owned());
+        };
         let Some(first) = ready.first().and_then(|line| line.split_whitespace().nth(1)) else { return Ok(note) };
         let more = if ready.len() > 1 { format!(" and {} more", ready.len() - 1) } else { String::new() };
         Ok(format!("{first}{more} can start now: tell the coordinator"))
@@ -586,7 +625,7 @@ impl Settings {
         self.is_shared = self.is_shared || !(self.is_project || there);
     }
 
-    /// The table of `coh settings`.
+    /// The table of `heel settings`.
     pub fn table(&mut self) -> Result<crate::setting_table::Content> {
         self.for_all_outside();
         if self.is_shared {
@@ -661,12 +700,13 @@ impl Settings {
         }
         let new = one_line(value);
         if let Some(key) = Key::named(meant(name)) {
+            self.can_tell(key)?;
             let note = self.set(key, key.meant(&new), How::default())?;
             if !note.is_empty() {
                 self.say(note);
             }
             self.counts_from(key)?.into_iter().for_each(|when| self.say(when));
-            self.can_start(key).into_iter().for_each(|topic| self.say(topic));
+            self.say_what_can_start(key);
         } else {
             let file = self.rules_file()?;
             self.files.change(file, |lines| lines.with_value(name, &new, ""))?;
@@ -716,6 +756,7 @@ impl Settings {
             }
             self.drop_from(In::Shared, name)?
         } else if let Some(key) = key {
+            self.can_tell(key)?;
             self.unset(key, false, "")?
         } else {
             let file = self.rules_file()?;
@@ -744,7 +785,7 @@ impl Settings {
             self.say(format!("with all of this:\n{}", gone.join("\n")));
         }
         if let Some(key) = key {
-            self.can_start(key).into_iter().for_each(|topic| self.say(topic));
+            self.say_what_can_start(key);
         }
         Ok(())
     }
@@ -907,11 +948,21 @@ pub fn script(data: &str, words: &[&str]) -> ! {
     let set = |name| env::var_os(name).unwrap_or_default();
     let bold = io::stdout().is_terminal() && set("NO_COLOR").is_empty() && !["", "dumb"].iter().any(|dumb| set("TERM") == *dumb);
     let (told, wrong) = called(&Place::new(data, false), words, bold);
-    let say = |to: &mut dyn Write, line: &str| drop(to.write_all(&bytes(&format!("{line}\n"))));
+    let write = |to: &mut dyn Write, line: &str| to.write_all(&bytes(&format!("{line}\n"))).and_then(|()| to.flush());
+    let say = |to: &mut dyn Write, line: &str| drop(write(to, line));
+    let mut unsaid = None;
     for told in told {
         match told {
-            Told::Out(line) => say(&mut io::stdout().lock(), &line),
+            Told::Out(line) if unsaid.is_none() => unsaid = write(&mut io::stdout().lock(), &line).err(),
+            Told::Out(_) => {}
             Told::Err(line) => say(&mut io::stderr(), &line),
+        }
+    }
+    // Who reads a value from a file on a full disk must not take nothing for "not set". One that stops reading has enough.
+    if let Some(error) = unsaid.filter(|error| error.kind() != io::ErrorKind::BrokenPipe) {
+        say(&mut io::stderr(), &format!("settings.sh: not all that it has to say could be written: {error}"));
+        if wrong.is_none() {
+            exit(1);
         }
     }
     match wrong {
@@ -923,7 +974,7 @@ pub fn script(data: &str, words: &[&str]) -> ! {
             exit(1)
         }
         Some(Wrong::Usage) => {
-            let script = fs::read_to_string(crate::clone().join("skills/coh-settings/settings.sh")).unwrap_or_default();
+            let script = fs::read_to_string(crate::clone().join("skills/heel-settings/settings.sh")).unwrap_or_default();
             let usage = script.lines().skip_while(|line| !line.starts_with("#   settings.sh "));
             usage.map_while(|line| line.strip_prefix("# ")).for_each(|line| say(&mut io::stderr(), line));
             exit(2)

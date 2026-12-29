@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Topics that wait until another one is merged: topic.sh waits, and skills/coh-watch/waiting.sh
+# Topics that wait until another one is merged: topic.sh waits, and skills/heel-watch/waiting.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-watch="$root/skills/coh-watch"
+watch="$root/skills/heel-watch"
 topic="$watch/topic.sh" waiting="$watch/waiting.sh"
-sweep="$root/skills/coh-cleanup/sweep.sh"
+sweep="$root/skills/heel-cleanup/sweep.sh"
 # two: feat/a and feat/b, ten minutes old, each with a worktree, a commit and an idle lead.
 two() {
   local name GIT_COMMITTER_DATE
@@ -149,6 +149,20 @@ nothing_waits_for_the_default_branch() {
   two; exits 1 "$topic" feat/b waits main; has "main is the default branch"; equals "$(marks)" ""
 }
 
+# git has no note of the default branch, as after a git remote add. Another topic is checked out, and has feat/a in it.
+what_is_checked_out_is_not_taken_for_the_default_branch() {
+  waits; touch "$FAKE/not-github"; git checkout -q -b feat/z; git merge -q --no-edit feat/a; git remote set-head origin --delete
+  state open; todo ""; passes "$waiting" --of main; equals "$out" default; passes "$waiting" --of feat/z; equals "$out" open
+  git update-ref -d refs/remotes/origin/main; state open; todo ""
+  # GitHub knows what it's called.
+  rm "$FAKE/not-github"; echo trunk >"$FAKE/default-branch"; passes "$waiting" --of trunk; equals "$out" default
+  # If that says nothing either, one merged into another topic isn't taken for merged, and nothing of it is written down.
+  pr feat/a 1 merged after "$(git rev-parse feat/a)" feat/z; pr feat/z 2 open; state open
+  : >"$FAKE/default-branch"; state unknown; todo ""; lacks_marks coordwaitsdone
+  echo trunk >"$FAKE/default-branch"; state open; todo ""
+}
+lacks_marks() { [[ $(marks) != *"$1"* ]] || fail "it has $1: $(marks)"; }
+
 two_at_once_do_not_wait_for_each_other() {
   local i
   two
@@ -257,6 +271,7 @@ check nothing_waits_for_one_that_ended_before
 check one_that_ended_before_the_branch_was_made_does_not_count
 check what_ended_while_github_could_not_be_read_is_found_later
 check nothing_waits_for_the_default_branch
+check what_is_checked_out_is_not_taken_for_the_default_branch
 check two_at_once_do_not_wait_for_each_other
 check a_fork_with_a_branch_of_that_name_does_not_count
 check while_github_cannot_be_read_it_goes_on_waiting

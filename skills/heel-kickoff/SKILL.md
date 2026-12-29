@@ -1,5 +1,5 @@
 ---
-name: coh-kickoff
+name: heel-kickoff
 description: "Start the lead of a topic: its own herdr worktree and branch, the project's setup, Claude in its first tab, and a complete brief. Or, as a lead, open a worker in a tab of your worktree. Use as a coordinator whenever work should be handed over, and as a lead for each part of the topic that can run beside the others."
 user-invocable: false
 ---
@@ -52,9 +52,9 @@ It does these steps:
 5. Sends it the brief, and waits until it works.
 
 Take the setup command from the project's CLAUDE.md, or the user's rules in
-`settings.sh show` (the coh-settings skill). What it prints is kept only if it fails, in a file the script names.
+`settings.sh show` (the heel-settings skill). What it prints is kept only if it fails, in a file the script names.
 
-Then start a wait with the `coh-watch` skill: it is what tells you that the lead is
+Then start a wait with the `heel-watch` skill: it is what tells you that the lead is
 done or blocked. The lead sends no message. It asks the user with the
 AskUserQuestion tool, which shows it as blocked, and ends its turn with its report
 as its last message.
@@ -63,7 +63,7 @@ as its last message.
 
 The user's limit `Busy at once` counts leads and workers that work or are blocked. When it's reached, or others
 were queued before, the script says `queued` and starts nothing: the topic is kept in a file, with its whole brief and
-its options, and is a gray row in the user's report. So it's safe to forget. The coh-watch skill's `wait-agent.sh` and
+its options, and is a gray row in the user's report. So it's safe to forget. The heel-watch skill's `wait-agent.sh` and
 `quiet.sh`, and `sweep.sh`, print it as `start` once there's a place. Then:
 
 ```bash
@@ -103,16 +103,14 @@ have. If it says anything else about them, such as that the model has no effort 
 With `auto`, if a lead on Sonnet struggles (it goes in circles, or its work
 keeps failing review), move it to Opus in the same worktree. Once it's idle,
 end its session with `herdr agent prompt <name> "/exit"`, then continue the
-same conversation in the same pane:
+same conversation in the same pane, and prompt it to go on:
 
 ```bash
-herdr agent start <name> --kind claude --pane <pane> -- \
-  --continue --model opus --permission-mode <the project's Permissions, or auto>    # and --effort, if Lead effort is set
+<skill dir>/start-lead.sh <type>/<slug> --again <its pane> --model opus    # and --effort, if it matters
 ```
 
-If the lead has had workers, use `--resume <session id>` instead of
-`--continue`, which takes the folder's latest conversation. Don't switch with
-`/model`: it also changes the user's own default model.
+Don't start it with `herdr agent start` yourself: a restart of herdr would bring back the old model and permission
+mode. Don't switch with `/model` either: it also changes the user's own default model.
 
 ### Where it runs
 
@@ -146,7 +144,7 @@ short.
 ```bash
 <skill dir>/start-worker.sh <tab name> [--model <model>] [--effort <effort>]     # exporter, tests, research
 herdr agent prompt <lead>-<tab name> "$(cat <filled worker-brief.md>)"
-~/.claude/skills/coh-watch/wait-agent.sh <lead>-<tab name>      # with run_in_background
+~/.claude/skills/heel-watch/wait-agent.sh <lead>-<tab name>     # with run_in_background
 ```
 
 The worker's name is cut to fit when the lead's is long: use the one the script
@@ -158,16 +156,17 @@ Workers send no notifications, can't ask the user, and can't start workers.
 - **Fill in `worker-brief.md`** from this skill's folder. Give it a part, with the
   files that are its own, or none. One that implements commits its own files on your
   branch; you review them, and push.
+- **Begin every prompt to a worker with "From your lead:"**, as its brief does. Whatever else was typed in its
+  tab is then the user's: nothing is merged until the coordinator has asked you about it. And after a restart it only goes
+  on by itself with what you asked for.
 - **Always have a wait running** in the background for each busy worker. It wakes
   you when the worker is done, and until then it keeps your own turn from looking
   finished to the coordinator.
 - **`blocked` is an approval** in the worker's tab: ask the user for it with
   AskUserQuestion, naming the tab. A question for you is its last message: answer
-  with `herdr agent prompt`, or ask the user if it's theirs.
+  with `herdr agent prompt`, beginning with "From your lead:", or ask the user if it's theirs.
 - **Its report is a claim:** check the work. Then close its tab with the command
   the script printed.
 
-Workers were once called helpers: `start-helper.sh` and `helper-brief.md` are the old
-names of the same files.
 
 Requires `herdr`, `jq`, `git` and `claude`.

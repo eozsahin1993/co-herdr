@@ -292,7 +292,7 @@ def judge(folder):
     out, over = [], []
     for pane, limits in LIMITS.items():
         this, other = load(f'judged.{pane}'), load(f'main.{pane}')
-        out += [f'### `coh {pane.split()[0]}`, 20 topics' + (', its tab hidden until 90 s' if 'hidden' in pane else '') + (', with animations' if pane.endswith(' on') else ''), '', '| | this | main | limit | |', '|---|--:|--:|--:|---|']
+        out += [f'### `heel {pane.split()[0]}`, 20 topics' + (', its tab hidden until 90 s' if 'hidden' in pane else '') + (', with animations' if pane.endswith(' on') else ''), '', '| | this | main | limit | |', '|---|--:|--:|--:|---|']
         for key, name in ROWS_OF:
             if key not in limits:
                 continue
@@ -305,7 +305,7 @@ def judge(folder):
                     more = f'. The first, {this["first"]}'
                 elif key in this['kinds']:
                     more = ': ' + ', '.join(f'{n}x {kind}' for kind, n in this['kinds'][key])
-                over.append(f'coh {pane}: {name[0].lower() + name[1:]}: {value:,}, the limit is {limit:,}{more}')
+                over.append(f'heel {pane}: {name[0].lower() + name[1:]}: {value:,}, the limit is {limit:,}{more}')
         for key, name, form in (('cpu', 'CPU time of the pane itself', lambda v: f'{v:.2f} s'),
                                 ('cpu all', 'CPU time with its commands', lambda v: f'{v:.2f} s'),
                                 ('memory', 'Memory, at most', lambda v: f'{v / 1e6:.0f} MB')):

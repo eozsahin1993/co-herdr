@@ -6,14 +6,17 @@
 die() { echo "$(basename "$0" .sh): $*" >&2; exit 1; }
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
-# start-worker.sh sets this in the tab of each worker it opens. HERDR_COORD_HELPER
-# is its old name, still set in tabs opened before the change.
-[[ -z ${HERDR_COORD_WORKER:-${HERDR_COORD_HELPER:-}} ]] || die "you are a worker, and only a lead starts workers: say in your report what else is needed"
+# shellcheck source=bin/old-names.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/old-names.sh"
+# start-worker.sh sets this in the tab of each worker it opens.
+[[ -z ${HEEL_WORKER:-} ]] || die "you are a worker, and only a lead starts workers: say in your report what else is needed"
 
 # shellcheck source=bin/installed.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/installed.sh"
 # shellcheck source=agents/load.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../agents/load.sh"
+# shellcheck source=skills/heel-watch/turn.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../heel-watch/turn.sh"
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 repo=$(basename "$(dirname "$common")")
 # shellcheck disable=SC2034  # for the scripts that source this
@@ -27,11 +30,11 @@ setting() {
 
 # Which agent leads and workers run on: the project's `Agent:`, or the default.
 kind=$(setting Agent)
-use_agent "${kind:-$default_agent}" || die "nothing was started: change Agent in the settings of $repo with coh-settings, or remove it"
+use_agent "${kind:-$default_agent}" || die "nothing was started: change Agent in the settings of $repo with heel-settings, or remove it"
 # This may run in a coordinator, whose environment isn't meant for whom it starts.
 agent_clean_env
 
-# shellcheck source=skills/coh-kickoff/queue.sh
+# shellcheck source=skills/heel-kickoff/queue.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/queue.sh"
 
 # check_limit <topics>: ends here if the project's limit on leads and workers
@@ -41,7 +44,7 @@ check_limit() {
   max=$(busy_limit)
   [[ -n $max ]] || return 0
   busy=$(busy_now "$1")
-  (( busy < max )) || die "$busy leads and workers are already busy, and the project allows $max at once (Busy at once: $max). Start this one when one finishes, or raise it with coh-settings"
+  (( busy < max )) || die "$busy leads and workers are already busy, and the project allows $max at once (Busy at once: $max). Start this one when one finishes, or raise it with heel-settings"
 }
 
 # choose_model lead|worker <model> <effort>: sets $model and $effort to those, else to what the project's
@@ -66,15 +69,16 @@ choose_model() {
   [[ -z $told ]] || echo "$(basename "$0" .sh): $told" >&2
 }
 
-# start_agent <name> <pane> lead|worker: starts the agent there, on $model at $effort and in the
-# project's permission mode, auto by default, which it puts in $mode.
+# start_agent <name> <pane> lead|worker [<conversation>]: starts the agent there, on $model at $effort and in the
+# project's permission mode, auto by default, which it puts in $mode. With the id of a conversation it continues that one.
 start_agent() {
   local color
   mode=$(setting Permissions)
   mode=${mode:-auto}
   color=$(setting "Message color")
   # A lead's new worktree is $path, and a worker shares its lead's.
-  agent_topic_args "$3" "$mode" "$model" "$effort" "${path:-$here}" "$color"
+  agent_topic_args "$3" "$mode" "$model" "$effort" "${path:-$here}" "$color" "$(turn_file "$1" "${path:-$here}")"
+  [[ -z ${4:-} ]] || agent_args=("${agent_resume_args[@]}" "$4" "${agent_args[@]}")
   herdr agent start "$1" --kind "$agent_kind" --pane "$2" -- "${agent_args[@]}" >/dev/null \
     || die "$agent_name didn't come up ready in pane $2 (a trust prompt?); check it with: herdr agent read $1${unsent:+. $unsent}"
 }

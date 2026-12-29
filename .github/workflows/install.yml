@@ -1,9 +1,9 @@
 name: install
 
-# get.sh and coh init from nothing, with the real downloads: tests/from-nothing.sh. Only for changes
+# get.sh and heel init from nothing, with the real downloads: tests/from-nothing.sh. Only for changes
 # that can break it, as it depends on other people's servers. tests/test-get.sh and test-init.sh,
-# with stand-ins, run in checks.yml each time, and here with an old bash. Only on Linux: release.yml does it on a Mac, before a
-# version is published.
+# with stand-ins, run in checks.yml each time, and here with an old bash, as does dashboard/build.sh. Only on Linux: release.yml
+# does it on a Mac, before a version is published.
 on:
   push:
     branches: ['**']
@@ -27,10 +27,11 @@ jobs:
   # with the push before that: a build that failed would be out of sight after the next one.
   touched:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      touched: ${{ steps.paths.outputs.touched }}
+      touched: ${{ steps.paths.outputs.touched == 'true' && steps.tried.outputs.green != 'true' }}  # not again after a green try
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,15 +43,21 @@ jobs:
           'install.sh'
           'bin'
           'agents/claude.sh'
+          'dashboard/build.sh'
           'tests/from-nothing.sh'
           'tests/terminal.py'
           'tests/test-get.sh'
           'tests/test-init.sh'
           '.github/workflows/install.yml'
+      - id: tried
+        run: .github/tried.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   linux:
     needs: touched
     if: needs.touched.outputs.touched == 'true'
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -61,18 +68,19 @@ jobs:
       # python3 is only for the test. First without git, as on many a new machine.
       - name: In a clean Debian, as an ordinary user
         run: |
-          docker run --rm -v "$PWD:/co-herdr:ro" debian:stable-slim bash -ec '
+          docker run --rm -v "$PWD:/heel:ro" debian:stable-slim bash -ec '
             quietly() { "$@" >/dev/null 2>&1 || { echo "failed: $*"; exit 1; }; }
             quietly apt-get update; quietly apt-get install -y curl ca-certificates python3
             useradd -m -s /bin/bash someone
-            su - someone -c "/co-herdr/tests/from-nothing.sh --no-git"
+            su - someone -c "/heel/tests/from-nothing.sh --no-git"
             quietly apt-get install -y git
-            su - someone -c /co-herdr/tests/from-nothing.sh'
+            su - someone -c /heel/tests/from-nothing.sh'
   # As on a Mac, whose own bash is 3.2: the Linux one in checks.yml is much newer. It's the one of the
   # official image, with the C library that it was built with.
   old-bash:
     needs: touched
     if: needs.touched.outputs.touched == 'true'
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -87,4 +95,10 @@ jobs:
           printf '#!/bin/sh\nexec "%s" --library-path "%s" "%s" "$@"\n' "$old/ld-musl-$(uname -m).so.1" "$old" "$old/bash" >"$old/bin/bash"
           chmod 755 "$old/bin/bash"; export PATH="$old/bin:$PATH"
           bash --version | grep 'version 3\.2\.'
-          bash tests/test-get.sh && bash tests/test-init.sh
+          dashboard/build.sh  # not fetch.sh, so that this one runs with the old bash too
+          tests/run.sh get init
+        env:  # as in checks.yml
+          HEEL_AT_ONCE: 4
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: 1
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16

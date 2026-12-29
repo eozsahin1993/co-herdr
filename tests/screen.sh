@@ -45,7 +45,7 @@ PY
 
 # herdr_socket [<answer>]: herdr's socket. It writes what is sent for the sidebar to $FAKE/told, and
 # what is asked to $FAKE/looked, and answers from the files of the fake herdr, or always with
-# <answer>. $FAKE/ten is there once ten were sent. The pane is shown unless $FAKE/hidden exists.
+# <answer>. The pane is shown unless $FAKE/hidden exists.
 herdr_socket() {
   export HERDR_SOCKET_PATH="$T/s" HERDR_PANE_ID=here:p1
   python3 -I - "$T/s" "$FAKE" "${1:-}" <<'PY' &
@@ -55,7 +55,7 @@ server = socket.socket(socket.AF_UNIX)
 server.bind(at)
 server.listen(20)
 here = lambda name: os.path.join(fake, name)
-sent, lock = [], threading.Lock()
+lock = threading.Lock()
 def rows(name):
     try:
         with open(here(name)) as f:
@@ -85,10 +85,6 @@ def serve(client):
         with lock:
             with open(here('looked' if looks else 'told'), 'ab') as f:
                 f.write(method.encode() + b'\n' if looks else line)
-            if not looks:
-                sent.append(1)
-                if len(sent) == 10:
-                    open(here('ten'), 'w').close()
         client.sendall((always or json.dumps({'result': result(method, asked.get('params') or {})})).encode() + b'\n')
         hidden = os.path.exists(here('hidden'))
         while method == 'events.subscribe' and not always:
@@ -118,16 +114,19 @@ topic() {
     '{workspace_id: $ws, tab_id: "\($ws):t1", pane_id: "\($ws):p1", name: $name, agent_status: $status}' >>"$FAKE/agents"
 }
 
-animations_are() { "$root/skills/coh-settings/settings.sh" --project app set Animations "$1" >/dev/null; }
+animations_are() { "$root/skills/heel-settings/settings.sh" --project app set Animations "$1" >/dev/null; }
 # redraws: how often the screen changed, in what `live` gave.
 redraws() { grep -oF $'\033[?2026h' <<<"$out" | wc -l | tr -d ' '; }
 
 # clicks <step>...: the report, or what $screen names with its flags, in a terminal of its own that a shell keeps. A
 # step is `row <text>` or `number <text>`: a click on the row with that text, or on the #number there.
 # `on <text>`: on that text itself. `drag <text>`, `wheel <text>`, `size <columns> <rows>`, `keys
-# <characters>`, and `shows <text>`, which waits for it. Then `int`, `term` or `kill` ends it, or `ends`
-# waits until it does by itself, and shows its exit status. What the terminal is told to copy goes to $FAKE/copied. Prints what the
-# terminal got from then on, and the settings of its input, if they aren't as before.
+# <characters>`, and `shows <text>`, which waits for it. `draws <text>` does too, also if it's there for a moment only.
+# `wrote <n> <text> <file>` waits until n lines of that file have it, `still` until the screen doesn't change for a second,
+# and `run <command>` runs that. After each click, key and size there's a pause, as the next one may be on what that changed:
+# not from `quick` on, where the steps say what to wait for. Then `int`, `term` or `kill` ends it, or `ends` waits until it
+# does by itself, and shows its exit status. What the terminal is told to copy goes to $FAKE/copied, and all that it got to
+# $FAKE/drawn. Prints what it got from the end on, and the settings of its input, if they aren't as before.
 clicks() {
   python3 -I - "$pane" "${screen:-report}" "$@" <<'PY'
 import base64, fcntl, os, pty, re, select, signal, struct, sys, termios, time
@@ -139,7 +138,7 @@ if not pid:
     os.execvp('bash', ['bash', '-c', 'trap : INT; sh -c "echo \\$\\$ >\\"\\$1\\"; exec \\"\\$2\\" \\$3" - "$1" "$2" "$3"; echo "ended $?"; sleep 1', '-', file, pane, screen])
 size = lambda cols, rows: fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
 size(113, 22)
-before, rows, out, part, everything = termios.tcgetattr(tty), {}, '', b'', ''
+before, rows, out, part, everything, pause = termios.tcgetattr(tty), {}, '', b'', '', 0.6
 def read(seconds):
     global out, part, everything
     end, got = time.time() + seconds, b''
@@ -158,20 +157,44 @@ def read(seconds):
     whole = (whole + end).decode()
     for row, text in re.findall(r'\033\[(\d+);1H(.*?)(?=\033\[\d+;1H|\033\[\?2026l)', whole, re.S):
         rows[int(row)] = re.sub(r'\033\[[0-9;?]*[a-zA-Z]|\033\].*?(\033\\|\a)', '', text)
-def find(text):
+def until(what, look):
     end = time.time() + 20
     while time.time() < end:
-        for row, line in rows.items():
-            if text in line:
-                return row, line
-        read(0.2)
-    sys.exit(f'never shown: {text}: {rows}')
+        found = look()
+        if found:
+            return found
+        read(0.05)
+    sys.exit(f'never {what}: {rows}')
+def find(text):
+    return until(f'shown: {text}', lambda: next((line for line in rows.items() if text in line[1]), None))
+def written(text, file):
+    try:
+        with open(file, encoding='utf-8') as f:
+            return sum(text in line for line in f)
+    except OSError:
+        return 0
+def stands_still():
+    redraws = everything.count('\033[?2026h')
+    read(1)
+    return everything.count('\033[?2026h') == redraws
 def mouse(button, col, row, end='M'):
     os.write(tty, f'\033[<{button};{col};{row}{end}'.encode())
 while steps:
     step = steps.pop(0)
     if step == 'shows':
         find(steps.pop(0))
+    elif step == 'draws':
+        text = steps.pop(0)
+        until(f'drawn: {text}', lambda: text in everything)
+    elif step == 'wrote':
+        n, text, name = int(steps.pop(0)), steps.pop(0), steps.pop(0)
+        until(f'written: {text}', lambda: written(text, name) >= n)
+    elif step == 'still':
+        until('still', stands_still)
+    elif step == 'run':
+        os.system(steps.pop(0))
+    elif step == 'quick':
+        pause = 0
     elif step in ('row', 'number', 'on', 'drag', 'wheel'):
         text = steps.pop(0)
         row, line = find(text)
@@ -179,14 +202,14 @@ while steps:
         mouse(64 if step == 'wheel' else 0, col, row)
         if step != 'wheel':
             mouse(0, col + (20 if step == 'drag' else 0), row, 'm')
-        read(0.6)  # a second click at once would be a double click
+        read(pause)  # a second click at once would be a double click
     elif step == 'size':
         rows.clear()
         size(int(steps.pop(0)), int(steps.pop(0)))
-        read(1)
+        read(pause and 1)
     elif step == 'keys':
         os.write(tty, steps.pop(0).encode())
-        read(0.5)
+        read(pause and 0.5)
     else:
         since = len(everything) if step != 'ends' else -300
         if step == 'int':
@@ -194,9 +217,13 @@ while steps:
         elif step != 'ends':
             os.kill(int(open(file).read()), {'term': signal.SIGTERM, 'kill': signal.SIGKILL}[step])
         end = time.time() + 30  # a busy computer takes its time
-        while not re.search(r'ended \d+\r\n', everything) and time.time() < end:
-            read(0.1)
+        # Killed, it's another process that gives the screen back, perhaps after the shell goes on.
+        back = lambda: step != 'kill' or '\033[?1049l' in everything[since:]
+        while not (re.search(r'ended \d+\r\n', everything) and back()) and time.time() < end:
+            read(0.05)
         out = everything[since:]
+        with open(os.path.join(os.environ['FAKE'], 'drawn'), 'w', encoding='utf-8') as f:
+            f.write(everything)
         print(repr(out))
         if termios.tcgetattr(tty)[:4] != before[:4]:
             print('the input is not as before')

@@ -1,4 +1,4 @@
-//! The settings as a table to change: `coh settings` in a terminal.
+//! The settings as a table to change: `heel settings` in a terminal.
 //!
 //! What there is to show, the rows, what each can be and the words for it, is from setting_table.rs, and a change is made by
 //! settings.rs, as for settings.sh. It shows at once and is saved by a thread of its own, as Claude Code is asked whether it
@@ -858,7 +858,7 @@ impl State {
         // An empty line between the groups: before the roles, and after them.
         let starts = |at: usize| at > 0 && self.content.rows[at].part.is_empty() != self.content.rows[at - 1].part.is_empty();
         let groups = (0..count).filter(|&at| starts(at)).count();
-        let intro = "This is how it will work here. Change what you like now, or later with coh settings.";
+        let intro = "This is how it will work here. Change what you like now, or later with heel settings.";
         let intro = if self.start { wrap(intro, cols - 3) } else { Vec::new() };
         // In a short pane the empty lines go first, and then the table scrolls. Who sees this for the first time has to
         // know what it is, though.
@@ -896,7 +896,7 @@ impl State {
             let (all, last) = (rules.len() <= left, left - 1);
             out.extend(rules.into_iter().take(if all { left } else { last }));
             if !all {
-                out.push(vec![s(cut("  … all of them: coh settings --once", cols), p.dim)]);
+                out.push(vec![s(cut("  … all of them: heel settings --once", cols), p.dim)]);
             }
         }
         out.truncate(rows as usize);
@@ -926,7 +926,7 @@ fn read(project: &Project) -> Result<Content, String> {
 }
 
 impl Table {
-    /// With the flag of `coh settings`, if there is one.
+    /// With the flag of `heel settings`, if there is one.
     pub fn open(flag: Option<&str>) -> Result<Self, String> {
         let project = Project::here(flag.is_some())?;
         let content = read(&project)?;
@@ -1037,7 +1037,7 @@ impl Screen for Table {
             left = end.saturating_duration_since(Instant::now());
         }
         let wrong = match &state.failed {
-            _ if left.is_zero() => Some("The last change may not be saved: see coh settings".to_owned()),
+            _ if left.is_zero() => Some("The last change may not be saved: see heel settings".to_owned()),
             Some((why, _)) => Some(why.clone()),
             None => None,
         };
@@ -1046,7 +1046,7 @@ impl Screen for Table {
             (true, false) => NOTHING,
             _ => i32::from(wrong.is_some()),
         };
-        (wrong.map(|wrong| format!("coh: {wrong}")), status)
+        (wrong.map(|wrong| format!("heel: {wrong}")), status)
     }
 }
 
@@ -1448,7 +1448,7 @@ rules
         keys(&mut state, &[Press::Row(4), Press::Char('t'), Press::Char('x'), Press::Enter]);
         assert_eq!((of(&state, "Lead model").0, state.ending), (Some("x"), None));
         let lines = shown(&state, 110, 40);
-        assert_eq!(lines[1], "This is how it will work here. Change what you like now, or later with coh settings.");
+        assert_eq!(lines[1], "This is how it will work here. Change what you like now, or later with heel settings.");
         assert!(lines.contains(&"  Counts from the start.".to_owned()), "{lines:#?}");
         let last = "  enter start   ↑↓ choose   ←→ change   t type a model   u undo   tab all projects   q start nothing";
         assert!(lines.contains(&last.to_owned()), "{lines:#?}");

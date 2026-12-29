@@ -1,0 +1,36 @@
+# Heel as a plugin of herdr, for `herdr plugin install eozsahin1993/herdr-heel`.
+# It's a thin one. The first command below is the same installer as without herdr: it gets the latest
+# release, puts it where that always goes, and updates one that is there. The rest runs the command
+# that this put in place. So nothing uses herdr's own copy of this repo, which each update replaces.
+#
+# The id must never change: herdr then no longer updates the plugin, and people's keys name it.
+# release/release.sh refuses a version's tag that isn't the version here.
+id = "heel"
+name = "Heel"
+version = "0.4.0"
+min_herdr_version = "0.9.5"
+description = "herdr manages your agents. Heel manages your tasks."
+platforms = ["linux", "macos"]
+
+[[build]]
+command = ["bash", "get.sh", "--plugin"]
+
+# Brings the coordinators back that were open. For one project it's off with the setting Resume.
+[[startup]]
+command = ["sh", "-c", "exec \"$HOME/.local/bin/heel\" resume --after-restart"]
+
+# What the key does: to the coordinator of the project you're in. bin/open.sh says when it opens the window below.
+[[actions]]
+id = "open"
+title = "Open the coordinator"
+description = "Go to the coordinator of the project you're in, or start one"
+contexts = ["global"]
+command = ["sh", "-c", "exec \"$HOME/.local/bin/heel\" open"]
+
+[[panes]]
+id = "open"
+title = "Coordinator"
+placement = "popup"
+width = "70%"
+height = "80%"
+command = ["sh", "-c", "exec \"$HOME/.local/bin/heel\" open"]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Releases of co-herdr. Pushing a version's tag, such as v0.1.0, runs this in CI
+# Releases of Heel. Pushing a version's tag, such as v0.1.0, runs this in CI
 # (.github/workflows/release.yml). Only `publish` changes anything.
 #
 #   release.sh check <tag>             may this tag become a release? Says why not
@@ -17,6 +17,8 @@ here=$(cd -P "$(dirname "$0")/.." && pwd)
 source "$here/bin/version.sh"
 # shellcheck source=dashboard/binary.sh
 source "$here/dashboard/binary.sh"
+# shellcheck source=bin/old-names.sh
+source "$here/bin/old-names.sh"
 repo_url=${releases_url%/releases}
 export GH_REPO="${GH_REPO:-${repo_url#https://github.com/}}"
 
@@ -45,12 +47,15 @@ higher() {
 
 # Needs the whole history, and origin/main.
 check() {
-  local tag=$1 commit last
+  local tag=$1 commit last shown
   [[ $tag =~ $version_pattern ]] || die "$tag isn't a version: it must be like v0.1.0"
   commit=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") || die "there is no tag $tag here"
   # main itself, commit by commit: one inside a merged branch never was what main had.
   grep -qx "$commit" <<<"$(git rev-list --first-parent origin/main)" \
     || die "$tag is at ${commit:0:7}, which isn't on main: tag a commit of main"
+  # What herdr's marketplace shows, and herdr itself.
+  shown=$(git show "$commit:herdr-plugin.toml" 2>/dev/null | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1) || true  # one from before there was a plugin has none
+  [[ $shown == "${tag#v}" ]] || die "herdr-plugin.toml says version ${shown:-nothing} at ${commit:0:7}: change it to ${tag#v} on main first"
   last=$(last_release) || exit 1
   [[ $tag != "$last" ]] || die "$tag is released already"
   [[ -z $last ]] || higher "$tag" "$last" || die "$tag must be higher than the last release, $last"
@@ -59,7 +64,7 @@ check() {
 
 # notes <tag> <commit>
 notes() {
-  local tag=$1 commit=$2 last range main_line added="" fixed="" other=""
+  local tag=$1 commit=$2 last range main_line added="" fixed="" other="" update=heel
   # || exit: inside $(notes), a failure alone doesn't stop it.
   local hash parents subject body title ref line kind breaking
   local typed='^([a-z]+)(\([^)]*\))?(!?): *(.+)$'
@@ -79,7 +84,7 @@ notes() {
     elif [[ $parents == *" "* || $main_line != *"$hash"* ]]; then continue  # a part of a pull request
     elif [[ $subject =~ $squash ]]; then title=${BASH_REMATCH[1]} ref="#${BASH_REMATCH[2]}"
     else title=$subject ref=${hash:0:7}; fi  # straight to main
-    title=$(harmless "$title")
+    title=$(harmless "$(new_words "$title")")
     kind="" breaking=""
     if [[ $title =~ $typed ]]; then
       kind=${BASH_REMATCH[1]} title=${BASH_REMATCH[4]}
@@ -97,7 +102,7 @@ notes() {
 
   if [[ -z $last ]]; then
     cat <<END
-The first version of co-herdr. You talk to one coordinator per project, also from your phone. It gives each topic a lead in its own git worktree, checks what they finish, and brings you only what needs you. All of them run in [herdr](https://herdr.dev/tui/).
+The first version of Heel. You talk to one coordinator per project, also from your phone. It gives each topic a lead in its own git worktree, checks what they finish, and brings you only what needs you. All of them run in [herdr](https://herdr.dev/tui/).
 
 Below is everything since the project began, newest first. Some of it was renamed or replaced later on: the [README]($repo_url/blob/$tag/README.md) says how it works now.
 
@@ -108,7 +113,9 @@ END
   section Other "$other"
   echo "## Get it"
   echo
-  echo "To update, in a terminal: \`coh update\`. New here? See [how to install it]($repo_url/blob/$tag/README.md#install)."
+  # With the command that the last release has.
+  [[ -z $last ]] || git cat-file -e "refs/tags/$last:bin/heel" 2>/dev/null || update=${old_commands[0]}
+  echo "To update, in a terminal: \`$update update\`. New here? See [how to install it]($repo_url/blob/$tag/README.md#install)."
   echo
   echo "The program that reads the settings and draws the panes comes by itself. This version's is [panes-$program_key]($releases_url/tag/panes-$program_key)."
   echo
@@ -129,10 +136,10 @@ harmless() {
     }
   }' <<<"$1"
 }
-# capital <title>: with a capital, unless it starts with a name such as start-lead.sh or coh-watch.
+# capital <title>: with a capital, unless it starts with a name such as start-lead.sh or heel-watch.
 capital() {
   local first=${1%% *}
-  if [[ $first =~ ^[a-z]+(-[a-z]+)*[,:]?$ && ! $first =~ ^(co-herdr|(coh|coord|herdr|gh)-) ]]; then printf '%s%s' "$(printf '%s' "${1:0:1}" | tr '[:lower:]' '[:upper:]')" "${1:1}"
+  if [[ $first =~ ^[a-z]+(-[a-z]+)*[,:]?$ && ! $first =~ ^(heel|coord|herdr|gh)- ]]; then printf '%s%s' "$(printf '%s' "${1:0:1}" | tr '[:lower:]' '[:upper:]')" "${1:1}"
   else printf '%s' "$1"; fi
 }
 section() { [[ -z $2 ]] || printf '## %s\n\n%s\n' "$1" "$2"; }
@@ -140,7 +147,7 @@ section() { [[ -z $2 ]] || printf '## %s\n\n%s\n' "$1" "$2"; }
 # The panes' program is published when a change of its sources comes to main, by panes.yml, which
 # may still be at it. Without it, the version would install without its panes.
 wait_for_panes() {
-  local tries=${COH_PANES_TRIES:-40}
+  local tries=${HEEL_PANES_TRIES:-40}
   until gh release view "panes-$program_key" >/dev/null 2>&1; do
     tries=$((tries - 1))
     (( tries > 0 )) || die "the panes' program of this version, panes-$program_key, isn't published: see the workflow panes. Once it is, run this one again"
@@ -155,8 +162,8 @@ start() {
   [[ $(uname -s)-$(uname -m) == Darwin-arm64 ]] || die "start needs a Mac with Apple silicon"
   wait_for_panes
   temp=$(mktemp -d)
-  gh release download "panes-$program_key" --dir "$temp" --pattern 'coh-panes-macos-*' --pattern SHA256SUMS
-  for name in coh-panes-macos-arm64 coh-panes-macos-x86_64; do
+  gh release download "panes-$program_key" --dir "$temp" --pattern 'heel-panes-macos-*' --pattern SHA256SUMS
+  for name in heel-panes-macos-arm64 heel-panes-macos-x86_64; do
     (cd "$temp" && grep " $name\$" SHA256SUMS | shasum -a 256 -c -) || die "$name of panes-$program_key isn't the one that was built"
     chmod 755 "$temp/$name"
     "$temp/$name" theme >/dev/null || die "$name of panes-$program_key doesn't start"
@@ -174,7 +181,7 @@ publish() {
   text=$(notes "$tag" "$commit")
   # The checks ran on this commit: a tag moved since then would release another.
   [[ $(gh api "repos/$GH_REPO/commits/$tag" --jq .sha) == "$commit" ]] || die "$tag was moved meanwhile"
-  gh release create "$tag" --verify-tag --latest --title "co-herdr ${tag#v}" --notes "$text"
+  gh release create "$tag" --verify-tag --latest --title "Heel ${tag#v}" --notes "$text"
 }
 
 case ${1:-}:$# in

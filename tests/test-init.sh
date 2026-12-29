@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# coh init, as someone types it in a terminal: what it asks, and what it leaves to others to ask; and
+# heel init, as someone types it in a terminal: what it asks, and what it leaves to others to ask; and
 # that it asks nothing where there is no terminal. The rest of what it starts is test-coordinator.sh's.
 # shellcheck source=tests/throwaway.sh
 source "$(dirname "$0")/throwaway.sh"
@@ -8,7 +8,7 @@ source "$(dirname "$0")/lib.sh"
 # shellcheck disable=SC2086  # words
 only_tools $system_tools git jq curl
 
-coh="$root/bin/coh"
+heel="$root/bin/heel"
 # ready: Claude knows the project, and GitHub the user.
 ready() {
   mkdir -p "$HOME/.config/heel/projects" "$T/bin"; echo role >"$HOME/.config/heel/coordinator.md"
@@ -20,11 +20,11 @@ ready() {
 # Its settings were looked at before, as first_time_in_a_project says.
 seen() { echo "- Review: skim" >"$HOME/.config/heel/projects/app.md"; }
 new_folder() { echo '{"hasCompletedOnboarding": true}' >"$HOME/.claude.json"; }
-# typed [<text> <keys>]... -- <argument of coh>...: in a terminal.
+# typed [<text> <keys>]... -- <argument of heel>...: in a terminal.
 typed() {
   local steps=()
   while [[ $1 != -- ]]; do steps+=("$1"); shift; done
-  python3 -I "$root/tests/terminal.py" ${steps[@]+"${steps[@]}"} -- "$coh" "${@:2}"
+  python3 -I "$root/tests/terminal.py" ${steps[@]+"${steps[@]}"} -- "$heel" "${@:2}"
 }
 nothing_started() { not_called " create "; not_called "agent start"; not_called "herdr server"; }
 
@@ -45,7 +45,7 @@ outside_herdr_it_starts_it_and_opens_it() {
   has "To leave: ctrl+b, then q"; has "herdr opened"
   # Without a terminal nobody is there to see it.
   mkdir "$T/desk"
-  HERDR_ENV="" passes "$coh" init "$T/desk"; lacks "herdr opened"; has "open herdr in a terminal: herdr"
+  HERDR_ENV="" passes "$heel" init "$T/desk"; lacks "herdr opened"; has "open herdr in a terminal: herdr"
 }
 
 the_users_own_answers_are_asked_by_whose_they_are() {
@@ -136,7 +136,7 @@ without_the_table_the_defaults_count() {
   first_time_in_a_project
   cp -R "$root/dashboard" "$T/dashboard"; rm -rf "$T/dashboard/bin" "$T/dashboard/target"
   rm "$HOME/.config/heel/dashboard"; ln -s "$T/dashboard" "$HOME/.config/heel/dashboard"
-  COH_PANES_URL="file://$T/none" passes typed -- init
+  HEEL_PANES_URL="file://$T/none" passes typed -- init
   has "can't be shown now, so what is set counts, or else the defaults"; called "herdr agent start app-coord "
 }
 settings_in_the_command_are_answer_enough() {
@@ -146,19 +146,19 @@ settings_in_the_command_are_answer_enough() {
 
 without_a_terminal_nothing_is_asked() {
   ready; new_folder; touch "$FAKE/gh-logged-out"
-  passes "$coh" init "$repo"
+  passes "$heel" init "$repo"
   not_called "claude /exit"; not_called "gh auth"
   has "coordinator app (app-coord in herdr): workspace wNew"; not_called "agent focus"
   touch "$FAKE/logged-out"; mkdir "$T/desk"; : >"$FAKE/calls"
-  exits 1 "$coh" init "$T/desk"; has "isn't logged in, so nothing was started"
+  exits 1 "$heel" init "$T/desk"; has "isn't logged in, so nothing was started"
   not_called "claude auth login"
 }
 
 what_is_no_project_is_refused() {
   ready
   cd "$HOME" || exit 1
-  exits 1 typed -- init; has "isn't a project, so nothing was started"; has "coh init ~/code/website"
-  git init -q "$T/new"; exits 1 "$coh" init "$T/new"; has "has no commit yet"
+  exits 1 typed -- init; has "isn't a project, so nothing was started"; has "heel init ~/code/website"
+  git init -q "$T/new"; exits 1 "$heel" init "$T/new"; has "has no commit yet"
   nothing_started
 }
 
@@ -188,9 +188,9 @@ one_that_was_stopped_halfway_is_finished() {
   passes typed -- init
   called "herdr agent prompt app-coord You have just been started"
   called "herdr agent start app-general "; not_called "agent start app-coord "
-  # Only for someone who types it: /coh is about the coordinator.
+  # Only for someone who types it: /heel is about the coordinator.
   : >"$FAKE/calls"; git -C "$repo" worktree prune
-  passes "$coh" init "$repo"; not_called "agent start"; has "already complete"
+  passes "$heel" init "$repo"; not_called "agent start"; has "already complete"
 }
 
 # With a conversation that isn't where it's looked for, as with a CLAUDE_CONFIG_DIR.
@@ -205,23 +205,23 @@ a_general_session_without_its_claude_comes_back() {
   worktree app-general; workspace w2 "$path" general
   jq -nc --arg cwd "$path" '{pane_id: "p2", workspace_id: "w2", cwd: $cwd, runs: ""}' >>"$FAKE/panes"
   passes typed -- init
-  called "herdr agent start app-general --kind claude --pane p2"; not_called " create "
+  called "herdr agent start app-general --kind claude --pane p2"; not_called "pane close p2"; not_called " create "
 }
 
 the_default_branch_of_a_local_repository_counts() {
   ready; git init -q "$T/trunk"; git -C "$T/trunk" symbolic-ref HEAD refs/heads/trunk; git -C "$T/trunk" commit -q --allow-empty -m first
-  passes "$coh" init "$T/trunk"
+  passes "$heel" init "$T/trunk"
   has "branch trunk-coord from trunk"
 }
 
 # As right after get.sh, in the same terminal window.
-what_is_beside_coh_is_found_without_the_path() {
+what_is_beside_heel_is_found_without_the_path() {
   ready; mkdir -p "$HOME/.local/bin"
   local tool
   for tool in herdr claude; do ln -s "$root/tests/fakes/$tool" "$HOME/.local/bin/$tool"; done
   mkdir "$T/fewer"
   for tool in gh curl; do ln -s "$root/tests/fakes/$tool" "$T/fewer/$tool"; done
-  PATH="$T/bin:$T/fewer:${PATH#*"$root/tests/fakes:"}" passes "$coh" init "$repo"
+  PATH="$T/bin:$T/fewer:${PATH#*"$root/tests/fakes:"}" passes "$heel" init "$repo"
   called "herdr agent start app-coord "
 }
 
@@ -246,5 +246,5 @@ check one_that_was_stopped_halfway_is_finished
 check one_that_was_spoken_to_gets_no_second_first_message
 check a_general_session_without_its_claude_comes_back
 check the_default_branch_of_a_local_repository_counts
-check what_is_beside_coh_is_found_without_the_path
+check what_is_beside_heel_is_found_without_the_path
 finish

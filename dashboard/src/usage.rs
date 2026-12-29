@@ -15,8 +15,8 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 const SIDE: [&str; 8] = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
-/// In herdr's config, if sidebar.sh put the limits in herdr's own bar.
-const BAR: &str = "coh bar";
+/// In a line of herdr's config, if sidebar.sh put the limits in herdr's own bar. Whatever the command was called then.
+const BAR: [&str; 2] = ["/.local/bin/", " bar\""];
 const TYPES: [&str; 10] = ["feat-", "fix-", "docs-", "chore-", "test-", "refactor-", "perf-", "ci-", "build-", "style-"];
 
 fn short(count: f64) -> String {
@@ -163,7 +163,7 @@ impl Screen for Usage {
     }
 
     fn follow(&self) {
-        self.in_bar.store(theme::mentions(BAR), Relaxed);
+        self.in_bar.store(theme::mentions_all(&BAR), Relaxed);
     }
 
     fn chat(&self) -> Vec<String> {

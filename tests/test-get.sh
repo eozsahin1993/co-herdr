@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # get.sh, the script that people pipe into their shell, on a made-up machine: what is on it is only
 # what a check puts there. Homebrew, the downloads and the tools they bring are stand-ins, and so is
-# the release of co-herdr, which is this checkout. tests/from-nothing.sh does it with the real ones.
+# the release of Heel, which is this checkout. tests/from-nothing.sh does it with the real ones.
 # shellcheck disable=SC2016,SC2088  # the $ and ~ in quotes are for the stand-ins, and as get.sh prints them
 
 # shellcheck source=tests/throwaway.sh
@@ -26,14 +26,14 @@ machine() {
   real_git=$(type -P git) real_jq=$(type -P jq) real_curl=$(PATH=${PATH#"$root/tests/fakes:"} type -P curl)
   web
   for tool in "$@"; do put_tool "$tool" "$T/bin"; done
-  co_herdr
+  heel_repo
   export SHELL=/bin/zsh PATH="$T/bin"
-  no_other_coh
+  no_other_heel
   cd "$HOME" || exit 1
   unset ZDOTDIR CLAUDE_CONFIG_DIR SSH_CONNECTION
 }
 
-# put_tool <name> <folder>: a stand-in, or the real one where co-herdr's own scripts need it.
+# put_tool <name> <folder>: a stand-in, or the real one where Heel's own scripts need it.
 put_tool() {
   case $1 in
     git) printf '#!/bin/sh\necho "git $*" >>"%s/calls"\nexec "%s" "$@"\n' "$FAKE" "$real_git" >"$2/git" ;;
@@ -46,6 +46,11 @@ case "\$*" in
   --version) echo "herdr 0.9.5" ;;
   --skill) echo skill ;;
   "integration status") if [ -e "\$HOME/.claude/hooks/herdr" ]; then echo "claude: current (v11)"; else echo "claude: not installed (x)"; fi ;;
+  "plugin list --json") echo "{\"result\":{\"plugins\":[\$(cat "$FAKE/plugins" 2>/dev/null)]}}" ;;
+  "plugin link "*) [ -e "\$3/herdr-plugin.toml" ] || exit 1; echo '{"plugin_id":"heel"}' >"$FAKE/plugins" ;;
+  "config check") echo "config: ok" ;;
+  "server reload-config" | "--session default server reload-config") ;;
+  "session list --json") echo '{"sessions":[{"name":"default","running":true}]}' ;;
   "integration install claude") [ -d "\$HOME/.claude" ] || exit 1; mkdir -p "\$HOME/.claude/hooks"; echo hook >"\$HOME/.claude/hooks/herdr" ;;
   *) echo "herdr \$*" >>"$FAKE/unknown"; exit 64 ;;
 esac
@@ -86,7 +91,7 @@ echo "curl \$url" >>"$FAKE/calls"
 [[ ! -e $FAKE/offline ]] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }
 case \$url in
   file://*) exec "$real_curl" "\$@" ;;
-  */eozsahin1993/herdr-heel/releases/latest) printf '%s' "\${url%/latest}/tag/v0.1.0"; exit ;;
+  */eozsahin1993/herdr-heel/releases/latest) printf '%s' "\${url%/latest}/tag/\$(cat "$T/latest" 2>/dev/null || echo v0.1.0)"; exit ;;
   */jqlang/jq/releases/latest) printf '%s' "\${url%/latest}/tag/jq-1.8.2"; exit ;;
   */cli/cli/releases/latest) printf '%s' "\${url%/latest}/tag/v2.108.0"; exit ;;
 esac
@@ -113,21 +118,21 @@ CURL
 }
 sums() { (cd "$1" && { sha256sum "$2" 2>/dev/null || shasum -a 256 "$2"; }); }
 
-# co_herdr: this checkout as the repository that get.sh clones, released as 0.1.0, and one commit more on main.
-co_herdr() {
-  export COH_REPO="$T/source"
-  copy_checkout "$COH_REPO"
-  "$real_git" init -q "$COH_REPO"
-  "$real_git" -C "$COH_REPO" symbolic-ref HEAD refs/heads/main
-  "$real_git" -C "$COH_REPO" add -A; "$real_git" -C "$COH_REPO" commit -q -m co-herdr
-  "$real_git" -C "$COH_REPO" tag v0.1.0
-  "$real_git" -C "$COH_REPO" commit -q --allow-empty -m more
+# heel_repo: this checkout as the repository that get.sh clones, released as 0.1.0, and one commit more on main.
+heel_repo() {
+  export HEEL_REPO="$T/source"
+  copy_checkout "$HEEL_REPO"
+  "$real_git" init -q "$HEEL_REPO"
+  "$real_git" -C "$HEEL_REPO" symbolic-ref HEAD refs/heads/main
+  "$real_git" -C "$HEEL_REPO" add -A; "$real_git" -C "$HEEL_REPO" commit -q -m Heel
+  "$real_git" -C "$HEEL_REPO" tag v0.1.0
+  "$real_git" -C "$HEEL_REPO" commit -q --allow-empty -m more
   # The panes' program, where dashboard/fetch.sh looks for it.
-  export COH_PANES_URL="file://$T/panes"
+  export HEEL_PANES_URL="file://$T/panes"
   local key folder name
   key=${program##*-} folder="$T/panes/panes-${program##*-}"; mkdir -p "$folder"
   [[ -n $key ]] || fail "the panes' program has no key"
-  for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do cp "$program" "$folder/coh-panes-$name"; sums "$folder" "coh-panes-$name"; done >"$folder/SHA256SUMS"
+  for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do cp "$program" "$folder/heel-panes-$name"; sums "$folder" "heel-panes-$name"; done >"$folder/SHA256SUMS"
 }
 copy_checkout() { mkdir -p "$1"; (cd "$root" && "$real_git" ls-files -z --cached --others --exclude-standard | xargs -0 tar cf - 2>/dev/null) | tar xf - -C "$1"; }
 
@@ -139,13 +144,15 @@ answers=()
 piped() { python3 -I "$root/tests/terminal.py" ${answers[@]+"${answers[@]}"} -- bash -c 'cat "$1" | bash -s -- "${@:2}"' _ "$root/get.sh" "$@"; }
 # without_terminal [<option>...]
 without_terminal() { python3 -I "$root/tests/terminal.py" --none -- bash -c 'cat "$1" | bash -s -- "${@:2}"' _ "$root/get.sh" "$@"; }
-yes_to_all() { answers=("Go ahead?" '\r'); }
+yes() { answers=("Go ahead?" '\r'); }
+# yes_to_all: but no key in herdr, which is a question of its own.
+yes_to_all() { yes; answers+=("A key for it" 'n\r'); }
 bin() { printf '%s' "$HOME/.local/bin"; }
 all_there() {
   local tool
-  for tool in claude herdr gh git jq coh; do PATH="$(bin):$PATH" command -v "$tool" >/dev/null || fail "no $tool" "output: $out"; done
-  equals "$(PATH="$(bin):$PATH" coh --version)" "co-herdr 0.1.0"
-  [[ -r $HOME/.claude/skills/coh/SKILL.md && -r $HOME/.claude/skills/herdr/SKILL.md ]] || fail "the skills aren't linked"
+  for tool in claude herdr gh git jq heel; do PATH="$(bin):$PATH" command -v "$tool" >/dev/null || fail "no $tool" "output: $out"; done
+  equals "$(PATH="$(bin):$PATH" heel --version)" "Heel 0.1.0"
+  [[ -r $HOME/.claude/skills/heel/SKILL.md && -r $HOME/.claude/skills/herdr/SKILL.md ]] || fail "the skills aren't linked"
   [[ -e $HOME/.claude/hooks/herdr ]] || fail "herdr's hook isn't there"
   equals "$(cat "$HOME/.config/herdr/config.toml")" "onboarding = false"
 }
@@ -162,14 +169,16 @@ from_nothing_with_homebrew() {
   passes piped
   has "You have:  git"
   has "get herdr, gh and jq, with Homebrew"; has "get Claude Code, with its own installer"
-  has "put co-herdr 0.1.0 in ~/.local/share/co-herdr"; has "with a line in ~/.zshrc"
+  has "put Heel 0.1.0 in ~/.local/share/heel"; has "with a line in ~/.zshrc"
+  has "add it to herdr as a plugin"; has "No key. For one later: heel key --write"
   all_there
-  has "✓"; has "~/.local/bin/coh init ~/code/website"
+  called "herdr plugin link $HOME/.local/share/heel"
+  has "✓"; has "~/.local/bin/heel init ~/code/website"
   equals "$(grep -c 'PATH="$HOME/.local/bin:$PATH"' "$HOME/.zshrc")" 1
   equals "$(grep '^brew install' "$FAKE/calls" | xargs -n4 | sort | paste -sd, -)" "brew install --formula gh,brew install --formula herdr,brew install --formula jq"
   again_nothing
-  # In a new window, coh is on the PATH.
-  PATH="$(bin):$PATH" passes piped; has "    coh init ~/code/website"
+  # In a new window, heel is on the PATH.
+  PATH="$(bin):$PATH" passes piped; has "    heel init ~/code/website"
 }
 
 from_nothing_without_homebrew() {
@@ -193,7 +202,7 @@ no_changes_nothing() {
   machine git; local before; before=$(snapshot)
   answers=("Go ahead?" 'n\r'); exits 1 piped; has "Nothing was changed."; unchanged
   # The next command, pasted along with this one, is no yes. Nor is the end of the input, or Ctrl-C.
-  answers=("Go ahead?" 'coh init ~/code/website\r' "y or n" 'no\r'); exits 1 piped; has "Please type y or n"; unchanged
+  answers=("Go ahead?" 'heel init ~/code/website\r' "y or n" 'no\r'); exits 1 piped; has "Please type y or n"; unchanged
   answers=("Go ahead?" '\x04'); exits 1 piped; has "Nothing was changed."; unchanged
   answers=("Go ahead?" '\x03'); exits 130 piped; has "Nothing was changed."; unchanged
   answers=(); passes piped --dry-run; has "Only a look"; unchanged
@@ -232,7 +241,7 @@ a_download_that_breaks_off_runs_nothing() {
 }
 
 a_wrong_checksum_is_not_installed() {
-  machine git; yes_to_all
+  machine git; yes
   echo "changed on the way" >>"$(find "$T/web/github.com/cli" -name 'gh_*arm64*' -o -name 'gh_*amd64*' | head -1)"
   exits 1 piped
   has "gh didn't work"; has "is wrong, so it wasn't installed"; has "it goes on from there"
@@ -242,12 +251,12 @@ a_wrong_checksum_is_not_installed() {
 }
 
 it_goes_on_where_it_was_stopped() {
-  machine git; homebrew; yes_to_all
+  machine git; homebrew; yes
   touch "$FAKE/brew-fails-gh"
   exits 1 piped
   has "Error: no bottle for gh"; has "By hand instead: "
-  [[ ! -e $HOME/.local/share/co-herdr ]] || fail "it went on without gh"
-  rm "$FAKE/brew-fails-gh"; : >"$FAKE/calls"
+  [[ ! -e $HOME/.local/share/heel ]] || fail "it went on without gh"
+  rm "$FAKE/brew-fails-gh"; : >"$FAKE/calls"; yes_to_all
   passes piped
   has "get gh and jq, with Homebrew"; lacks "get Claude Code"
   not_called "brew install --formula herdr"
@@ -258,54 +267,54 @@ it_goes_on_where_it_was_stopped() {
 stopped_while_cloning_nothing_half_is_left() {
   machine git jq herdr gh claude
   sed 's|^exec|case "$1" in clone) sleep 30 ;; esac\nexec|' "$T/bin/git" >"$T/slow" && cat "$T/slow" >"$T/bin/git"
-  answers=("Go ahead?" '\r' " co-herdr ·" '\x03'); exits 130 piped
+  answers=("Go ahead?" '\r' " Heel ·" '\x03'); exits 130 piped
   has "Stopped. Run the same command again"
   equals "$(ls -A "$HOME/.local/share")" ""
   put_tool git "$T/bin"; yes_to_all
   passes piped; all_there; again_nothing
   # Killed between the clone and the links: that clone is used.
-  mv "$(bin)/coh" "$T/old-coh"; mv "$HOME/.claude/skills" "$T/old-skills"; : >"$FAKE/calls"; yes_to_all
-  passes piped; has "link co-herdr 0.1.0 in"; not_called "git clone"; all_there
+  mv "$(bin)/heel" "$T/old-heel"; mv "$HOME/.claude/skills" "$T/old-skills"; : >"$FAKE/calls"; yes
+  passes piped; has "link Heel 0.1.0 in"; not_called "git clone"; all_there
 }
 
-# clone_at <folder>: co-herdr installed by hand there, from its main.
-clone_at() { "$real_git" clone -q "$COH_REPO" "$1"; GH_TELEMETRY=0 "$1/install.sh" --main >/dev/null 2>&1; }
+# clone_at <folder>: Heel installed by hand there, from its main.
+clone_at() { "$real_git" clone -q "$HEEL_REPO" "$1"; GH_TELEMETRY=0 "$1/install.sh" --main >/dev/null 2>&1; }
 
 an_install_that_is_there_stays_as_it_is() {
   machine git jq herdr claude; homebrew
-  clone_at "$T/mine/co-herdr"
+  clone_at "$T/mine/heel"
   yes_to_all; passes piped
-  has "co-herdr 0.1.0 and 1 commit since"; has "($T/mine/co-herdr)"
-  lacks "put co-herdr"; lacks "link "
-  [[ ! -e $HOME/.local/share/co-herdr ]] || fail "it installed a second one"
-  equals "$(readlink "$(bin)/coh")" "$T/mine/co-herdr/bin/coh"
-  equals "$("$real_git" -C "$T/mine/co-herdr" symbolic-ref --short HEAD)" main
+  has "Heel 0.1.0 and 1 commit since"; has "($T/mine/heel)"
+  lacks "put Heel"; lacks "link "; has "add it to herdr as a plugin"
+  [[ ! -e $HOME/.local/share/heel ]] || fail "it installed a second one"
+  equals "$(readlink "$(bin)/heel")" "$T/mine/heel/bin/heel"
+  equals "$("$real_git" -C "$T/mine/heel" symbolic-ref --short HEAD)" main
   again_nothing
 }
 
-# As in a throwaway home, with the coh of the real one on the PATH. That clone has an install.sh from before
+# As in a throwaway home, with the heel of the real one on the PATH. That clone has an install.sh from before
 # it left a clone in use alone: it would move this one to the release.
 one_in_use_from_another_home_keeps_its_version() {
   machine git jq herdr gh claude
-  sed 's/^  if \[\[ ! -e \$used \]\]; then to_latest$/  if true; then to_latest/' "$COH_REPO/install.sh" >"$T/older"
-  ! cmp -s "$T/older" "$COH_REPO/install.sh" || fail "install.sh has changed, so this no longer makes an older one"
-  cat "$T/older" >"$COH_REPO/install.sh"; "$real_git" -C "$COH_REPO" commit -q -am older
-  clone_at "$T/mine/co-herdr"
-  local first was; first=$(bin) was=$("$real_git" -C "$T/mine/co-herdr" rev-parse HEAD)
+  sed 's/^  if \[\[ ! -e \$used \]\]; then to_latest$/  if true; then to_latest/' "$HEEL_REPO/install.sh" >"$T/older"
+  ! cmp -s "$T/older" "$HEEL_REPO/install.sh" || fail "install.sh has changed, so this no longer makes an older one"
+  cat "$T/older" >"$HEEL_REPO/install.sh"; "$real_git" -C "$HEEL_REPO" commit -q -am older
+  clone_at "$T/mine/heel"
+  local first was; first=$(bin) was=$("$real_git" -C "$T/mine/heel" rev-parse HEAD)
   export HOME="$T/second" XDG_CONFIG_HOME="$T/second/.config" HERDR_CONFIG_PATH="$T/second/.config/herdr/config.toml"
   mkdir "$HOME"; cd "$HOME" || exit 1
   PATH="$first:$PATH" passes without_terminal --yes
-  has "link co-herdr 0.1.0 and 2 commits since ("; has "in, from $T/mine/co-herdr"
-  equals "$("$real_git" -C "$T/mine/co-herdr" symbolic-ref --short HEAD) $("$real_git" -C "$T/mine/co-herdr" rev-parse HEAD)" "main $was"
-  equals "$(readlink "$(bin)/coh")" "$T/mine/co-herdr/bin/coh"
-  again_nothing
+  has "link Heel 0.1.0 and 2 commits since ("; has "in, from $T/mine/heel"
+  equals "$("$real_git" -C "$T/mine/heel" symbolic-ref --short HEAD) $("$real_git" -C "$T/mine/heel" rev-parse HEAD)" "main $was"
+  equals "$(readlink "$(bin)/heel")" "$T/mine/heel/bin/heel"
+  answers=("A key for it" 'n\r'); passes piped; again_nothing
 }
 
 # As it all was until January 2027. What it says must hold for a release from then, too, so it names no folder for the settings.
 files_at_their_old_place_move_when_it_is_linked_in() {
-  machine git jq herdr gh claude; clone_at "$T/mine/co-herdr"
+  machine git jq herdr gh claude; clone_at "$T/mine/heel"
   local old="$HOME/.claude/co-herdr" new="$HOME/.config/heel"
-  rm "$old" "$new/state"; mv "$new" "$old"; mv "$HOME/.local/state/heel" "$old/state"
+  rm "$new/state"; mv "$new" "$old"; mv "$HOME/.local/state/heel" "$old/state"
   echo "- Review: thorough" >"$old/settings.md"
   yes_to_all; passes piped
   has "its skills in ~/.claude, and a folder for your settings"; has "moved    $old to $new"
@@ -317,15 +326,65 @@ one_from_when_it_was_herdr_coord_is_pointed_out() {
   machine git jq herdr gh claude
   copy_checkout "$T/herdr-coord"; mkdir -p "$(bin)"; ln -s "$T/herdr-coord/bin/coordinator" "$(bin)/coordinator"
   local before; before=$(snapshot)
-  exits 1 piped; has "from when it was called herdr-coord"; unchanged
+  exits 1 piped; has "from before its first release, when its command was coordinator"; unchanged
   copy_checkout "$T/plugin"
-  exits 1 "$T/plugin/get.sh" --here --yes; has "co-herdr is in $T/herdr-coord already, from when"; unchanged
+  exits 1 "$T/plugin/get.sh" --here --yes; has "Heel is in $T/herdr-coord already, from before"; unchanged
+}
+
+# as_before: the release is one from before the name Heel, which has the command coh, and 0.2.0 is this checkout.
+as_before() {
+  local at="$T/then"
+  mkdir -p "$at/bin" "$at/skills/coh" "$at/roles"; : >"$at/roles/coordinator.md"
+  cp "$root/herdr-plugin.toml" "$at/"; echo coh >"$at/skills/coh/SKILL.md"
+  cat >"$at/bin/coh" <<'COH'
+#!/bin/bash
+here=$(cd -P "$(dirname "$(readlink "$0" || echo "$0")")/.." && pwd)
+case ${1:-} in
+  --version) echo "co-herdr 0.1.0" ;;
+  update) git -C "$here" fetch -q origin tag v0.2.0 && git -C "$here" checkout -q v0.2.0 && "$here/install.sh" ;;
+esac
+COH
+  cat >"$at/install.sh" <<'THEN'
+#!/bin/bash
+here=$(cd -P "$(dirname "$0")" && pwd)
+if [[ ${1:-} == --dry-run ]]; then [[ -L $HOME/.local/bin/coh ]] || echo "would link coh"; exit; fi
+mkdir -p "$HOME/.local/bin" "$HOME/.claude/skills" "$HOME/.claude/co-herdr"
+ln -sfn "$here/bin/coh" "$HOME/.local/bin/coh"; ln -sfn "$here/skills/coh" "$HOME/.claude/skills/coh"
+ln -sfn "$here/roles/coordinator.md" "$HOME/.claude/co-herdr/coordinator.md"
+THEN
+  chmod +x "$at/bin/coh" "$at/install.sh"
+  "$real_git" -C "$HEEL_REPO" tag v0.2.0 v0.1.0
+  (cd "$at" && "$real_git" init -q && "$real_git" add -A && "$real_git" commit -qm "co-herdr 0.1.0")
+  "$real_git" -C "$HEEL_REPO" fetch -q --force "$at" HEAD:refs/tags/v0.1.0
+}
+a_release_from_before_the_name_works_until_there_is_a_newer_one() {
+  machine git jq herdr gh claude; as_before
+  yes; passes piped
+  has "the command coh in ~/.local/bin"; has "co-herdr 0.1.0"; has "coh"
+  [[ -x $(bin)/coh && ! -e $(bin)/heel && -d $HOME/.local/share/heel ]] || fail "it isn't as that release has it"
+  again_nothing
+  # Then the next one comes: it's the same install, with both names.
+  GH_TELEMETRY=0 passes "$(bin)/coh" update
+  equals "$("$(bin)/heel" --version) $("$(bin)/coh" --version)" "Heel 0.2.0 Heel 0.2.0"
+  answers=("A key for it" 'n\r'); passes piped; again_nothing
+}
+
+one_in_the_old_folder_is_found_and_updated() {
+  machine git jq herdr gh claude; as_before
+  "$real_git" clone -q "$HEEL_REPO" "$HOME/.local/share/co-herdr"; "$real_git" -C "$HOME/.local/share/co-herdr" checkout -q v0.1.0
+  "$HOME/.local/share/co-herdr/install.sh"; echo v0.2.0 >"$T/latest"
+  copy_checkout "$T/plugin"
+  answers=("Go ahead?" '\r' "Update it?" '\r' "A key for it" 'n\r')
+  passes installed_plugin
+  has "co-herdr 0.1.0 is here already, in ~/.local/share/co-herdr, and 0.2.0 is out"; has "Heel 0.2.0"
+  equals "$(readlink "$(bin)/heel")" "$HOME/.local/share/co-herdr/bin/heel"
+  [[ ! -e $HOME/.local/share/heel ]] || fail "it installed a second one"
 }
 
 something_else_in_its_place_is_left_alone() {
-  machine git jq herdr gh claude; mkdir -p "$HOME/.local/share/co-herdr"; echo mine >"$HOME/.local/share/co-herdr/notes"
+  machine git jq herdr gh claude; mkdir -p "$HOME/.local/share/heel"; echo mine >"$HOME/.local/share/heel/notes"
   local before; before=$(snapshot)
-  exits 1 piped; has "~/.local/share/co-herdr is where co-herdr goes, but something else is there"; unchanged
+  exits 1 piped; has "~/.local/share/heel is where Heel goes, but something else is there"; unchanged
 }
 
 git_that_only_the_system_can_install_is_named() {
@@ -358,7 +417,7 @@ with_sudo_it_stops() {
 
 a_home_outside_the_tests_is_refused() {
   machine git; mkdir "$T/other"
-  COH_ONLY_IN="$T/other" exits 1 piped; has "so nothing was read or written"
+  HEEL_ONLY_IN="$T/other" exits 1 piped; has "so nothing was read or written"
 }
 
 piped_into_another_shell_it_says_so() {
@@ -387,7 +446,7 @@ each_shell_gets_the_line_in_its_own_file() {
   path_line bash Darwin .bash_profile
   # A new .bash_profile would hide this one.
   touch "$HOME/.profile"; path_line bash Darwin .profile
-  path_line fish Linux .config/fish/conf.d/co-herdr.fish
+  path_line fish Linux .config/fish/conf.d/heel.fish
   SHELL=/bin/tcsh passes piped --dry-run; lacks "on your PATH, with"
 }
 
@@ -398,7 +457,7 @@ the_line_is_added_once_and_to_the_file_itself() {
   [[ -L $HOME/.zshrc ]] || fail "the link to the dotfiles is gone"
   equals "$(cat "$HOME/.zshrc")" 'alias ll="ls -l"
 
-# Where co-herdr puts coh
+# Where Heel puts heel
 export PATH="$HOME/.local/bin:$PATH"'
   again_nothing
 }
@@ -412,17 +471,17 @@ herdrs_own_config_is_left_alone() {
 
 files_that_were_moved_out_of_the_way_are_named() {
   machine git jq herdr gh claude; yes_to_all
-  mkdir -p "$(bin)"; echo mine >"$(bin)/coh"
-  passes piped; has "kept     $(bin)/coh.before-co-herdr"; all_there
+  mkdir -p "$(bin)"; echo mine >"$(bin)/heel"
+  passes piped; has "kept     $(bin)/heel.before-heel"; all_there
 }
 
 in_a_project_it_names_that_one() {
   machine git jq herdr gh claude; yes_to_all
   mkdir -p "$HOME/code"; cp -R "$repo" "$HOME/code/shop"; cp -R "$repo" "$HOME/code/my shop"
   cd "$HOME/code/shop" || exit 1
-  passes piped; has "for the project in this folder"; has "coh init ~/code/shop"
+  passes piped; has "for the project in this folder"; has "heel init ~/code/shop"
   cd "$HOME/code/my shop" || exit 1; answers=()
-  passes piped; has "coh init $HOME/code/my\\ shop"
+  passes piped; has "heel init $HOME/code/my\\ shop"
 }
 
 # Such as one that Nix made.
@@ -431,7 +490,7 @@ a_shell_file_that_cant_be_written_ends_well() {
   echo 'alias ll="ls -l"' >"$HOME/.zshrc"; chmod 444 "$HOME/.zshrc"
   [[ ! -w $HOME/.zshrc ]] || return 0  # root can always
   passes piped; lacks "on your PATH, with"
-  has "as ~/.zshrc can't be written: export PATH="; has "coh init"; again_nothing
+  has "as ~/.zshrc can't be written: export PATH="; has "heel init"; again_nothing
   # Nor if there is none, in a folder that can't be written to.
   mkdir "$T/zsh"; chmod 555 "$T/zsh"
   ZDOTDIR="$T/zsh" passes piped --dry-run; has "Everything is there"; has "/zsh/.zshrc can't be written: export PATH="
@@ -444,16 +503,99 @@ a_home_with_a_space_and_git_settings_of_ones_own() {
 }
 
 an_old_herdr_is_said_so() {
-  machine git jq gh claude; yes_to_all
+  machine git jq gh claude; yes
   printf '#!/bin/sh\n[ "$1" = --version ] && echo "herdr 0.1.0" || exit 2\n' >"$T/bin/herdr"; chmod +x "$T/bin/herdr"
-  passes piped; has "this herdr can't print it"; has "It may be older than co-herdr needs"; has "coh init"
+  passes piped; has "this herdr can't print it"; has "It may be older than Heel needs"; has "heel init"
   [[ ! -e $HOME/.claude/skills/herdr/SKILL.md ]] || fail "it left an empty skill"
-  put_tool herdr "$T/bin"; passes piped; all_there; again_nothing
+  lacks "A key for it"; lacks "as a plugin"
+  put_tool herdr "$T/bin"; yes_to_all; passes piped; all_there; again_nothing
+}
+
+with_a_yes_there_is_a_key() {
+  machine git jq herdr gh claude; answers=("Go ahead?" '\r' "A key for it, in herdr? ctrl+b, then shift+c" '\r')
+  passes piped
+  equals "$(grep -c '^command = "heel.open"$' "$HOME/.config/herdr/config.toml")" 1
+  # Only a look never asks, not even with nothing left to do.
+  PATH="$(bin):$PATH" heel key --remove >/dev/null; answers=(); passes piped --dry-run; lacks "A key for it"
+  PATH="$(bin):$PATH" heel key --write >/dev/null
+  called "herdr --session default server reload-config"
+  again_nothing
+}
+
+# installed_plugin [<option>...]: as `herdr plugin install` runs it, from a folder of herdr's, after its own question.
+installed_plugin() { (cd "$T/plugin" && python3 -I "$root/tests/terminal.py" ${answers[@]+"${answers[@]}"} -- bash get.sh --plugin); }
+# used_before: herdr with its hook and a config, and heel's folder on the PATH: nothing is needed but Heel.
+used_before() {
+  copy_checkout "$T/plugin"
+  mkdir -p "$HOME/.claude/hooks" "$HOME/.config/herdr"; touch "$HOME/.claude/hooks/herdr"
+  echo "onboarding = false" >"$HOME/.config/herdr/config.toml"; PATH="$(bin):$PATH"
+}
+
+as_a_plugin_it_only_asks_about_the_key() {
+  machine git jq herdr gh claude; used_before; answers=("A key for it" 'y\r')
+  passes installed_plugin
+  lacks "Go ahead?"; has "Ready. In herdr, go to a pane in your project"; has "    press ctrl+b, then shift+c"
+  equals "$(readlink "$(bin)/heel")" "$HOME/.local/share/heel/bin/heel"
+  # herdr adds it itself.
+  not_called "plugin link"; lacks "add it to herdr"
+  # The user's own key is the one it names.
+  sed 's/^key = .*/key = "prefix+o"/' "$HOME/.config/herdr/config.toml" >"$T/config"; cp "$T/config" "$HOME/.config/herdr/config.toml"
+  answers=(); passes installed_plugin; has "    press ctrl+b, then o"
+}
+
+as_a_plugin_it_updates_nothing_without_a_yes() {
+  machine git jq herdr gh claude; used_before; answers=("A key for it" 'n\r'); passes installed_plugin
+  local there="$HOME/.local/share/heel"
+  # The latest one already: then there is nothing to ask.
+  answers=(); passes installed_plugin; lacks "Update it?"
+  "$real_git" -C "$HEEL_REPO" tag v0.2.0; echo v0.2.0 >"$T/latest"
+  answers=("Update it? [Y/n]" 'n\r'); passes installed_plugin
+  has "Heel 0.1.0 is here already, in ~/.local/share/heel, and 0.2.0 is out"; has "It stays at its version. To update it later: heel update"
+  equals "$("$(bin)/heel" --version)" "Heel 0.1.0"
+  (cd "$T/plugin" && passes python3 -I "$root/tests/terminal.py" --none -- bash get.sh --plugin) || exit 1
+  equals "$("$(bin)/heel" --version)" "Heel 0.1.0"
+  answers=("Update it? [Y/n]" '\r'); passes installed_plugin; has "Heel 0.2.0"; has "Ready."
+  equals "$("$(bin)/heel" --version)" "Heel 0.2.0"
+  # Nor one with something of the user's in it, or on main.
+  "$real_git" -C "$HEEL_REPO" tag v0.3.0; echo v0.3.0 >"$T/latest"; answers=()
+  echo mine >"$there/get.sh"; passes installed_plugin; lacks "Update it?"; equals "$(cat "$there/get.sh")" mine
+  "$real_git" -C "$there" checkout -q -f main; passes installed_plugin; lacks "Update it?"
+}
+
+# Such as 0.3.0, or a clone on main from before the name Heel, which nothing updates by itself: the plugin only runs heel.
+as_a_plugin_it_says_when_the_one_here_is_too_old() {
+  machine git jq herdr gh claude; used_before; as_before; local there="$HOME/.local/share/co-herdr"
+  "$real_git" clone -q "$HEEL_REPO" "$there"; "$real_git" -C "$there" checkout -q -B main v0.1.0
+  : >"$there/bin/open.sh"; "$real_git" -C "$there" add -A; "$real_git" -C "$there" commit -qm "coh open"
+  "$there/install.sh"; answers=()
+  passes installed_plugin; has "The plugin needs a newer Heel than the one in ~/.local/share/co-herdr. To update that one: coh update"; lacks "Ready."
+}
+
+as_a_plugin_it_asks_before_it_gets_a_tool() {
+  machine git jq herdr claude; homebrew; used_before
+  answers=("Go ahead?" 'n\r'); exits 1 installed_plugin
+  has "get gh, with Homebrew"; has "Nothing was changed."; [[ ! -e $HOME/.local/share/heel ]] || fail "it went on after a no"
+  yes_to_all; passes installed_plugin; all_there; has "    type heel open"
+}
+
+as_a_plugin_without_a_terminal_it_goes_on() {
+  machine git jq herdr gh claude; used_before
+  cd "$T/plugin" || exit 1
+  passes python3 -I "$root/tests/terminal.py" --none -- bash get.sh --plugin
+  all_there; has "    type heel open"
+}
+
+# herdr's own question was only about Heel. herdr shows this, as the install then fails.
+as_a_plugin_without_a_terminal_it_gets_no_tool() {
+  machine git jq herdr claude; homebrew; used_before; local before; before=$(snapshot)
+  cd "$T/plugin" || exit 1
+  exits 1 python3 -I "$root/tests/terminal.py" --none -- bash get.sh --plugin
+  has "get gh, with Homebrew"; has "There is no terminal to ask you in, so nothing was changed"; unchanged
 }
 
 what_cant_work_is_said_first() {
   machine git jq herdr gh claude; local before; before=$(snapshot)
-  CLAUDE_CONFIG_DIR="$HOME/elsewhere" exits 1 piped; has "co-herdr only works with ~/.claude"; unchanged
+  CLAUDE_CONFIG_DIR="$HOME/elsewhere" exits 1 piped; has "Heel only works with ~/.claude"; unchanged
   CLAUDE_CONFIG_DIR="$HOME/.claude/" passes piped --dry-run; unchanged
   rm "$T/bin/curl"; exits 1 piped; has "curl is missing"; unchanged
 }
@@ -461,38 +603,38 @@ what_cant_work_is_said_first() {
 # Its list goes into the file. They still see it before they're asked.
 with_its_output_in_a_file_the_list_is_shown() {
   machine git jq herdr gh claude
-  answers=("put co-herdr 0.1.0 in" "" "Go ahead?" 'n\r')
+  answers=("put Heel 0.1.0 in" "" "Go ahead?" 'n\r')
   exits 1 python3 -I "$root/tests/terminal.py" "${answers[@]}" -- bash -c 'cat "$1" | bash >"$2"' _ "$root/get.sh" "$T/log"
 }
 
 main_instead_of_the_release() {
   machine git jq herdr gh claude; yes_to_all
-  passes piped --main; has "put co-herdr from main in"
-  equals "$("$real_git" -C "$HOME/.local/share/co-herdr" symbolic-ref --short HEAD)" main
+  passes piped --main; has "put Heel from main in"
+  equals "$("$real_git" -C "$HOME/.local/share/heel" symbolic-ref --short HEAD)" main
 }
 
-# As a herdr plugin would: no terminal, no questions, and co-herdr in a folder of its own choosing.
+# As a herdr plugin would: no terminal, no questions, and Heel in a folder of its own choosing.
 from_the_folder_it_is_in() {
-  machine git jq herdr gh claude; copy_checkout "$T/plugins/co-herdr"
-  local get="$T/plugins/co-herdr/get.sh" before; before=$(snapshot)
+  machine git jq herdr gh claude; copy_checkout "$T/plugins/heel"
+  local get="$T/plugins/heel/get.sh" before; before=$(snapshot)
   exits 1 python3 -I "$root/tests/terminal.py" --none -- "$get" --here; unchanged
   passes python3 -I "$root/tests/terminal.py" --none -- "$get" --here --yes
-  equals "$(readlink "$(bin)/coh")" "$T/plugins/co-herdr/bin/coh"
+  equals "$(readlink "$(bin)/heel")" "$T/plugins/heel/bin/heel"
   [[ -e $HOME/.claude/hooks/herdr ]] || fail "herdr's hook isn't there"
-  has "with a line in ~/.zshrc"; lacks "put co-herdr"
-  not_called "git clone"; [[ ! -e $HOME/.local/share/co-herdr ]] || fail "it got another one"
+  has "with a line in ~/.zshrc"; lacks "put Heel"
+  not_called "git clone"; [[ ! -e $HOME/.local/share/heel ]] || fail "it got another one"
   before=$(snapshot)
   passes python3 -I "$root/tests/terminal.py" --none -- "$get" --here --yes; has "Everything is there"; unchanged
   # Piped, there is no such folder, wherever it runs.
-  cd "$T/plugins/co-herdr" || exit 1
+  cd "$T/plugins/heel" || exit 1
   exits 1 without_terminal --here --yes; has "--here is for the get.sh in a folder"; unchanged
 }
 
 the_folder_it_is_in_takes_nothing_over() {
-  machine git jq herdr gh claude; clone_at "$T/mine/co-herdr"; copy_checkout "$T/plugin"
+  machine git jq herdr gh claude; clone_at "$T/mine/heel"; copy_checkout "$T/plugin"
   local before; before=$(snapshot)
   exits 1 "$T/plugin/get.sh" --here --yes
-  has "co-herdr is in $T/mine/co-herdr already"; has "$T/plugin/install.sh --main"; unchanged
+  has "Heel is in $T/mine/heel already"; has "$T/plugin/install.sh --main"; unchanged
 }
 
 if [[ $# -gt 0 ]]; then for name in "$@"; do check "$name"; done; finish; fi
@@ -511,6 +653,8 @@ check an_install_that_is_there_stays_as_it_is
 check one_in_use_from_another_home_keeps_its_version
 check files_at_their_old_place_move_when_it_is_linked_in
 check one_from_when_it_was_herdr_coord_is_pointed_out
+check a_release_from_before_the_name_works_until_there_is_a_newer_one
+check one_in_the_old_folder_is_found_and_updated
 check something_else_in_its_place_is_left_alone
 check git_that_only_the_system_can_install_is_named
 check git_on_a_mac_comes_from_apple
@@ -525,6 +669,13 @@ check in_a_project_it_names_that_one
 check a_shell_file_that_cant_be_written_ends_well
 check a_home_with_a_space_and_git_settings_of_ones_own
 check an_old_herdr_is_said_so
+check with_a_yes_there_is_a_key
+check as_a_plugin_it_only_asks_about_the_key
+check as_a_plugin_it_updates_nothing_without_a_yes
+check as_a_plugin_it_says_when_the_one_here_is_too_old
+check as_a_plugin_it_asks_before_it_gets_a_tool
+check as_a_plugin_without_a_terminal_it_goes_on
+check as_a_plugin_without_a_terminal_it_gets_no_tool
 check what_cant_work_is_said_first
 check with_its_output_in_a_file_the_list_is_shown
 check main_instead_of_the_release

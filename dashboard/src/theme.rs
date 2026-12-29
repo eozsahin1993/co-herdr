@@ -1,4 +1,4 @@
-//! The colors of herdr's theme: all that co-herdr shows are from here, so that one change in herdr's config
+//! The colors of herdr's theme: all that Heel shows are from here, so that one change in herdr's config
 //! changes them all. tests/test-colors.sh finds one that is written anywhere else.
 //!
 //! herdr tells no program its theme, so this reads herdr's config file, and knows the colors of
@@ -128,6 +128,10 @@ fn alias(name: &str) -> &str {
 
 /// As in sidebar.sh.
 pub fn config_path() -> PathBuf {
+    #[cfg(test)]
+    if let Some(home) = crate::world::home() {
+        return home.join(".config/herdr/config.toml");
+    }
     let set = |name| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
     set("HERDR_CONFIG_PATH")
         .unwrap_or_else(|| set("XDG_CONFIG_HOME").unwrap_or_else(|| crate::home().join(".config")).join("herdr/config.toml"))
@@ -175,8 +179,13 @@ fn settings(config: &str) -> Settings {
 
 /// Whether herdr's config has that text, other than in a comment.
 pub fn mentions(text: &str) -> bool {
-    read(&config_path())
-        .is_some_and(|config| config.lines().any(|line| line.contains(text) && !line.trim_start().starts_with('#')))
+    mentions_all(&[text])
+}
+
+/// In one line.
+pub fn mentions_all(texts: &[&str]) -> bool {
+    let has = |line: &str| !line.trim_start().starts_with('#') && texts.iter().all(|text| line.contains(text));
+    read(&config_path()).is_some_and(|config| config.lines().any(has))
 }
 
 /// How many columns herdr's sidebar starts with. One that was dragged since isn't known here.
@@ -462,7 +471,7 @@ fn is_light(ground: Rgb) -> bool {
 }
 
 /// What Claude's theme is called inside. By it, a file of ours is told from one of the user's.
-const CLAUDE_NAME: &str = "co-herdr, as herdr's theme";
+const CLAUDE_NAME: &str = "Heel, as herdr's theme";
 
 fn claude_theme(theme: &Theme) -> String {
     let Palette { blue, orange, ink, .. } = palette_of(theme);
@@ -483,7 +492,7 @@ fn claude_theme(theme: &Theme) -> String {
 /// The theme file that Claude Code sessions started with `Message color: theme` have. A session that
 /// runs takes a change of it within seconds.
 fn claude_file() -> PathBuf {
-    crate::home().join(".claude/themes/co-herdr-theme.json")
+    crate::home().join(".claude/themes/heel-theme.json")
 }
 
 fn is_ours(file: &Path) -> bool {
@@ -493,11 +502,11 @@ fn is_ours(file: &Path) -> bool {
 
 /// Keep a file of the user's that has the same name, never over an earlier one.
 fn set_aside(file: &Path) -> std::io::Result<()> {
-    let mut kept = file.with_extension("json.before-co-herdr");
+    let mut kept = file.with_extension("json.before-heel");
     let mut n = 1;
     while kept.symlink_metadata().is_ok() {
         n += 1;
-        kept = file.with_extension(format!("json.before-co-herdr.{n}"));
+        kept = file.with_extension(format!("json.before-heel.{n}"));
     }
     fs::rename(file, kept)
 }

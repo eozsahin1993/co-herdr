@@ -2,6 +2,10 @@ name: checks
 
 # Every push to a branch of this repo runs these at once, with or without a pull request, on the branch with main merged in
 # (.github/as-merged.sh). The pull request then doesn't run them again: only one from a fork does, whose pushes nobody sees here.
+#
+# A push of Claude's was on a branch try/<commit>-<time> before (tests/try.sh). There a failed job doesn't fail the run, here and in the
+# other workflows of a push, as GitHub would write a mail for each: tests/try.sh reads how the jobs went. If all were green, the push
+# itself runs nothing a second time, unless main has moved on (.github/tried.sh).
 on:
   push:
     branches: ['**']
@@ -21,8 +25,28 @@ env:
   PUSHED_AT: ${{ github.event.repository.pushed_at }}  # for .github/as-merged.sh
 
 jobs:
+  # Whether the try before this push has checked exactly this. Then the others are skipped, and the run is green by that.
+  tried:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      green: ${{ steps.tried.outputs.green }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: .github/as-merged.sh
+      - id: tried
+        run: .github/tried.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   lints:
-    if: &once github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    needs: tried
+    if: &untried needs.tried.outputs.green != 'true'
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -35,11 +59,13 @@ jobs:
 
   # The checks of all test files, dealt out one by one. For more or fewer machines, change only the length of `part`.
   tests:
-    if: *once
+    needs: tried
+    if: *untried
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3]
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -47,8 +73,12 @@ jobs:
         with:
           persist-credentials: false
       - run: .github/as-merged.sh
-      # The ready-made program goes by the checksum of its sources. A change of those has none yet: then run.sh builds it.
+      # The ready-made program goes by the checksum of its sources. A change of those has none yet: then run.sh builds it, here in
+      # half the time, as it's less optimized. With one built as it's released, panes.yml runs the tests of what it does.
       - run: dashboard/fetch.sh || rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - run: tests/run.sh --part ${{ strategy.job-index }}/${{ strategy.job-total }}
         env:
-          COH_AT_ONCE: 4  # as many as cores: the checks mostly wait
+          HEEL_AT_ONCE: 4  # as many as cores: the checks mostly wait
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: 1
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16

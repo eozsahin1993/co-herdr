@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Claude Code's status line command for coordinators, leads and workers. Claude Code
 # gives the plan limits to a status line only, so this saves them for the usage
-# pane, in state/limits.json of co-herdr's folder: one file, as limits are per
+# pane, in state/limits.json of Heel's folder: one file, as limits are per
 # account. Then it runs the user's own status line, if they have one, with the
 # same input, and prints what that prints. It costs no tokens.
 #
@@ -62,11 +62,11 @@ save() {
 save 2>/dev/null
 
 # The user's own, unless that is this script again.
-[[ -z ${HERDR_COORD_STATUS_LINE:-} ]] || exit 0
+[[ -z ${HEEL_STATUS_LINE:-} ]] || exit 0
 folder=$(jq -r '.workspace.project_dir // .cwd // empty' <<<"$input" 2>/dev/null)
 command=$(own "${folder:-$PWD}" | jq -r 'select(.type == "command") | .command // empty')
 [[ -n $command ]] || exit 0
-export HERDR_COORD_STATUS_LINE=1
+export HEEL_STATUS_LINE=1
 # Not a pipe: one that doesn't read its input would break it, and pipefail would
 # then say that it failed.
 /bin/sh -c "$command" <<<"$input"

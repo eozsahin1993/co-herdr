@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# skills/coh/cleanup.sh, which /coh cleanup runs. What counts as finished is checked in test-sweep.sh.
+# skills/heel/cleanup.sh, which /heel cleanup runs. What counts as finished is checked in test-sweep.sh.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-cleanup="$root/skills/coh/cleanup.sh"
+cleanup="$root/skills/heel/cleanup.sh"
 log() { cat "$HOME/.config/heel/state/app.sweep.log" 2>/dev/null; }
 # lead [<branch>]: this is the lead of that topic, in the middle of its turn, in workspace w1.
 lead() {
@@ -17,8 +17,16 @@ merged() { commit "$path"; git -C "$repo" merge -q -m merge feat/x; git -C "$rep
 lead_is() { jq -c --arg status "$1" 'if .pane_id == "w1" then .agent_status = $status else . end' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"
   jq -c --arg status "$1" 'if .workspace_id == "w1" then .agent_status = $status else . end' "$FAKE/workspaces" >"$T/ws"; mv "$T/ws" "$FAKE/workspaces"; }
 worker() { jq -nc --arg status "$1" '{workspace_id: "w1", pane_id: "p9", name: "feat-x-tests", agent_status: $status}' >>"$FAKE/agents"; }
-soon() { local _; cd "$T" || exit 1; for _ in {1..100}; do "$@" >/dev/null 2>&1 && return; sleep 0.1; done; fail "never came true: $*" "log: $(log)"; }
+# soon <command>...: waits until it's true. A minute is for a slow machine: here it takes a second or two.
+soon() {
+  local end=$((SECONDS + 60)); cd "$T" || exit 1
+  while (( SECONDS < end )); do "$@" >/dev/null 2>&1 && return; sleep 0.1; done
+  fail "never came true: $*" "log: $(log)" "calls: $(cat "$FAKE/calls")"
+}
 logged() { [[ $(log) == *"$1"* ]]; }
+# stays_and_says <why>: herdr shows it after it's in the log, and that is the last thing the waiting process does.
+stays_and_says() { soon logged "$1"; soon shown "$1"; called "herdr notification show feat-x wasn't cleaned up"; stays; }
+shown() { grep -qF -- "$1" "$FAKE/calls"; }
 stays() { [[ -e $T/worktrees/feat-x ]] || fail "it's gone" "$(log)"; not_called "worktree remove"; }
 # The log is there from when something waits. Looking for the process would find that of another check, too.
 nothing_waits() { [[ ! -e $HOME/.config/heel/state/app.sweep.log ]] || fail "something waits to remove it" "$(log)"; }
@@ -37,12 +45,22 @@ a_finished_topic_goes_once_its_leads_turn_is_over() {
 
 it_stays_if_the_lead_goes_on_or_something_opens_meanwhile() {
   lead; merged
-  export CLEANUP_TICK=0.5
-  passes "$cleanup"; lead_is idle; sleep 0.8; lead_is working
-  soon logged "feat-x stays: its lead went on after /coh cleanup"; stays
-  called "herdr notification show feat-x wasn't cleaned up"
+  # The lead goes on right after the first look that finds it idle.
+  mkdir "$T/bin"; touch "$T/goes-on"
+  cat >"$T/bin/herdr" <<HERDR
+#!/bin/bash
+said=\$("$root/tests/fakes/herdr" "\$@") || exit
+echo "\$said"
+if [[ "\$1 \$2" == "agent list" && \$said == *'"idle"'* && -e "$T/goes-on" ]]; then
+  rm "$T/goes-on"; sed 's/"idle"/"working"/' "$FAKE/agents" >"$T/works"; mv "$T/works" "$FAKE/agents"
+fi
+HERDR
+  chmod +x "$T/bin/herdr"; PATH="$T/bin:$PATH"
+  passes "$cleanup"; lead_is idle
+  stays_and_says "its lead went on after /heel cleanup"
+  [[ ! -e $T/goes-on ]] || fail "it didn't look while the lead was idle"
   passes "$cleanup"; worker working; lead_is "done"
-  soon logged "an agent in it is working"; stays
+  stays_and_says "an agent in it is working"
 }
 
 # A short one, that starts and ends between two looks at the lead: herdr counts the turns that ended.
@@ -57,7 +75,7 @@ GH
   chmod +x "$T/bin/gh"; PATH="$T/bin:$PATH"
   passes "$cleanup"
   turn_ended 5; lead_is idle
-  soon logged "its lead had another turn meanwhile"; stays
+  stays_and_says "its lead had another turn meanwhile"
 }
 turn_ended() { jq -c --argjson seq "$1" '.completion_seq = $seq' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"; }
 
@@ -101,7 +119,7 @@ it_is_dropped_only_as_the_user_saw_it() {
   passes "$cleanup" --drop "$(state)"
   # Another change before it goes: it stays.
   echo c >"$path/a"; lead_is idle
-  soon logged "it has changed since the user saw"; stays
+  stays_and_says "it has changed since the user saw"
   lead_is working; exits 1 "$cleanup"; passes "$cleanup" --drop "$(state)"; lead_is idle
   soon logged "w1 feat-x: removed, local branch deleted"
   [[ ! -e $path ]] || fail "still there"
@@ -109,7 +127,7 @@ it_is_dropped_only_as_the_user_saw_it() {
 
 a_lead_cleans_up_only_its_own() {
   lead; merged
-  exits 1 "$cleanup" feat-y; has "type /coh cleanup feat-y in the coordinator's chat"
+  exits 1 "$cleanup" feat-y; has "type /heel cleanup feat-y in the coordinator's chat"
   nothing_waits
   passes "$cleanup" feat/x; has "as soon as your turn is over"
   lead_is idle; soon logged "w1 feat-x: removed"
@@ -131,7 +149,7 @@ the_coordinator_gets_the_list_or_the_one_it_names() {
 
 anywhere_else_it_says_what_to_do() {
   lead; merged
-  HERDR_COORD_WORKER=1 exits 1 "$cleanup"; has "a worker's tab"; has "first tab, lead"
+  HEEL_WORKER=1 exits 1 "$cleanup"; has "a worker's tab"; has "first tab, lead"
   HERDR_ENV="" exits 1 "$cleanup"; has "isn't in herdr"; has "coordinator's chat"
   worktree app-general; workspace w4 "$path" general
   HERDR_WORKSPACE_ID=w4 exits 1 "$cleanup"; has "the general session"; has "coordinator's chat"
@@ -150,14 +168,14 @@ without_github_nothing_goes() {
 
 # What Claude answers to a word it doesn't know, what start.sh says, and what the / menu shows.
 every_list_of_words_has_it() {
-  local skill="$root/skills/coh/SKILL.md" word
+  local skill="$root/skills/heel/SKILL.md" word
   for word in report usage settings kickoff cleanup yourself; do
-    [[ $(sed -n '/^- \*\*Anything else/,/^$/p' "$skill") == *"/coh $word"* ]] || fail "an unknown word doesn't list /coh $word"
+    [[ $(sed -n '/^- \*\*Anything else/,/^$/p' "$skill") == *"/heel $word"* ]] || fail "an unknown word doesn't list /heel $word"
     [[ $(grep '^argument-hint:' "$skill") == *"$word"* ]] || fail "the hint lacks $word"
-    exits 1 "$root/skills/coh/start.sh" nonsense; has "/coh $word"
+    exits 1 "$root/skills/heel/start.sh" nonsense; has "/heel $word"
   done
   mkdir -p "$HOME/.config/heel"; echo role >"$HOME/.config/heel/coordinator.md"
-  for word in kickoff cleanup yourself; do exits 1 "$root/bin/coh" "$word"; has "type /coh $word"; done
+  for word in kickoff cleanup yourself; do exits 1 "$root/bin/heel" "$word"; has "type /heel $word"; done
   not_called " create "
 }
 

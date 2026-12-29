@@ -47,6 +47,7 @@ class Answer(http.server.BaseHTTPRequestHandler):
 
 
 server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Answer)
+server.handle_error = lambda *_: None  # a Claude that ends breaks its connections off
 with open(sys.argv[1], 'w') as port:
     port.write(str(server.server_port))
 server.serve_forever()

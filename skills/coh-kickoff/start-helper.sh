@@ -1,1 +1,1 @@
-start-worker.sh
+../../bin/old-names.sh

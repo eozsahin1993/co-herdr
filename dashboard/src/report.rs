@@ -16,7 +16,6 @@ use crate::time::{now, span};
 use crate::Screen;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -89,7 +88,7 @@ struct Agent {
     title: String,
     /// How often its status changed.
     changes: Value,
-    /// The processes of the agents whose reviewers read its topic now, from the labels of the coh-review
+    /// The processes of the agents whose reviewers read its topic now, from the labels of the heel-review
     /// skill's review.sh. A label can stay behind, so each counts only as long as that process lives.
     reviewers: Vec<String>,
 }
@@ -163,7 +162,7 @@ impl Agent {
     }
 }
 
-/// What a topic waits for, as the coh-watch skill's topic.sh keeps it with its branch.
+/// What a topic waits for, as the heel-watch skill's topic.sh keeps it with its branch.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Wait {
     branch: String,
@@ -469,7 +468,7 @@ impl Facts {
 
     /// The same for the pane, which also says why its colors aren't those of herdr's theme.
     fn troubles(&self) -> String {
-        let theme = theme::unknown().map(|name| format!(" · herdr's theme {} is new here: coh update", clean(&name)));
+        let theme = theme::unknown().map(|name| format!(" · herdr's theme {} is new here: heel update", clean(&name)));
         self.problems() + &theme.unwrap_or_default()
     }
 }
@@ -619,9 +618,9 @@ impl Report {
         }
     }
 
-    /// How what the topics wait for stands. The coh-watch skill's waiting.sh knows, for the coordinator too.
+    /// How what the topics wait for stands. The heel-watch skill's waiting.sh knows, for the coordinator too.
     fn ask_waits(&self) {
-        let script = crate::clone().join("skills/coh-watch/waiting.sh");
+        let script = crate::clone().join("skills/heel-watch/waiting.sh");
         let told = run(&script.to_string_lossy(), &["--facts"]).unwrap_or_default();
         let told: HashMap<&str, (&str, &str)> = told
             .lines()
@@ -639,13 +638,13 @@ impl Report {
         facts.waits = waits;
     }
 
-    /// The topics that wait for a place, from the file of the coh-kickoff skill's queue.sh, with the reason. Not one
+    /// The topics that wait for a place, from the file of the heel-kickoff skill's queue.sh, with the reason. Not one
     /// that has its worktree or its brief by now. Without any such file, nothing is asked.
     fn queued(&self, looks: &mut Looks, topics: &[Topic], agents: &[Agent]) -> Vec<Topic> {
         let state = crate::state();
         let is_queue = |name: &str| name.starts_with("queue.") && name.ends_with(".json");
         let some =
-            fs::read_dir(state).is_ok_and(|files| files.flatten().any(|file| is_queue(&file.file_name().to_string_lossy())));
+            fs::read_dir(&state).is_ok_and(|files| files.flatten().any(|file| is_queue(&file.file_name().to_string_lossy())));
         if !some {
             return vec![];
         }
@@ -707,7 +706,7 @@ impl Report {
             ours.filter_map(|space| topic(space, &agents, &tabs, &looks, work, &marks)).collect()
         } else {
             // No worktrees here: another agent sits beside the coordinator, in its workspace.
-            let here = env::var("HERDR_WORKSPACE_ID").ok();
+            let here = herdr::space();
             let beside = |agent: &&Agent| agent.space == here && !agent.name.as_deref().unwrap_or_default().ends_with("-coord");
             let name = |agent: &Agent| clean(agent.name.as_deref().filter(|name| !name.is_empty()).unwrap_or("unnamed"));
             agents.iter().filter(beside).map(|agent| card(name(agent), Some(agent), None, &[], &looks)).collect()
@@ -742,7 +741,7 @@ impl Report {
         }
     }
 
-    /// The filter of the coh-watch skill's quiet.sh: this repo's worktrees, but not the coordinators' or general's.
+    /// The filter of the heel-watch skill's quiet.sh: this repo's worktrees, but not the coordinators' or general's.
     fn ours(&self, space: &Value) -> bool {
         let (tree, label) = (&space["worktree"], space["label"].as_str().unwrap_or_default());
         tree["is_linked_worktree"] == true
@@ -1134,6 +1133,10 @@ fn dots(stages: &[Stage], busy: bool, gap: usize, p: &Palette, beat: Option<Beat
     }
     out
 }
+
+#[cfg(test)]
+#[path = "tests/report.rs"]
+mod in_a_world;
 
 #[cfg(test)]
 mod tests {

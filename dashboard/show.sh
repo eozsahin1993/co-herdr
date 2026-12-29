@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What `coh report`, `coh usage` and `coh settings` run: that screen of the dashboard,
+# What `heel report`, `heel usage` and `heel settings` run: that screen of the dashboard,
 # live, right in this terminal. The dashboard's own panes run the same.
 #
 #   show.sh report|usage [--no-repo] [--once]
@@ -9,7 +9,7 @@
 # It's about the project of the folder it runs in or, in a folder without a repository, that of
 # the coordinator whose workspace this is.
 # --no-repo is for a coordinator without a code repository. Without it, this looks by itself.
-# --chat is for a Claude session, and what /coh report runs: it opens the pane again if it
+# --chat is for a Claude session, and what /heel report runs: it opens the pane again if it
 # was closed, and prints what it shows as a short list, as panes can't be seen on the phone.
 # Outside a coordinator's workspace it opens nothing, and prints the list all the same.
 set -euo pipefail
@@ -40,7 +40,7 @@ case $flags in
     for flag in "${@:2}"; do
       case $flag in --no-repo|--once|--chat) ;; *) wrong="$screen doesn't know $flag"; break ;; esac
     done
-    echo "coh: ${wrong% }. See: coh help $screen" >&2; exit 2 ;;
+    echo "heel: ${wrong% }. See: heel help $screen" >&2; exit 2 ;;
 esac
 
 if [[ $flags != *" --no-repo "* ]]; then

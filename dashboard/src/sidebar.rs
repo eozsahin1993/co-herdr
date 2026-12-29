@@ -1,19 +1,18 @@
 //! What herdr's own sidebar shows of the topics while the report runs.
 
 use crate::draw::fit;
-use crate::herdr;
+use crate::herdr::{self, Shown};
 use crate::report::{mark, Facts, Report, Stage, Topic, Turn};
+use crate::system::again;
 use crate::time::{now, span};
 use crate::{state, theme};
 use indexmap::IndexMap;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::fs::{create_dir_all, File};
+use std::io;
 use std::os::fd::AsRawFd;
-use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
-use std::time::Duration;
-use std::{io, thread};
 
 /// Seconds herdr keeps a line that isn't sent again.
 const KEEP: f64 = 15.0;
@@ -69,10 +68,11 @@ impl Sidebar {
     pub fn start(report: Arc<Report>) {
         let Some(socket) = herdr::socket() else { return };
         let mut sidebar = Sidebar { report, socket, lock: None, sent: IndexMap::new(), viewed: 0.0, asks: Asks::default() };
-        thread::spawn(move || loop {
-            // Odd data must not end the thread, as in every().
-            let turn = catch_unwind(AssertUnwindSafe(|| if sidebar.mine()? { sidebar.send() } else { Ok(5) }));
-            thread::sleep(Duration::from_secs(turn.unwrap_or(Ok(5)).unwrap_or(5)));
+        // Hidden or not: herdr's sidebar is there all the same.
+        again(&Arc::new(Shown::new()), (5, 5), move || {
+            let mut turn = || if sidebar.mine()? { sidebar.send() } else { Ok(5) };
+            let wait = turn().unwrap_or(5);
+            (wait, wait)
         });
     }
 
@@ -258,7 +258,7 @@ fn line(facts: &Facts, topic: &Topic) -> String {
 fn view() -> io::Result<Option<String>> {
     ask(
         "agent.view.set",
-        json!({"source": "co-herdr", "label": "active",
+        json!({"source": "heel", "label": "active",
             "sort": [{"field": {"token": "first"}}, {"field": "attention", "order": "desc"}],
             "filter": {"op": "all", "filters": [
                 {"op": "not", "filter": {"op": "eq", "field": {"token": "role"}, "value": "worker"}},
@@ -272,8 +272,7 @@ fn view() -> io::Result<Option<String>> {
 
 fn tell((kind, id): &Place, told: &Value) -> io::Result<Option<String>> {
     let mut params = told.clone();
-    // The source keeps the project's old name: herdr would show the stage of one from before twice.
-    params["source"] = json!("herdr-coord");
+    params["source"] = json!("heel");
     params["ttl_ms"] = json!(KEEP as u64 * 1000);
     params[format!("{kind}_id")] = json!(id);
     ask(&format!("{kind}.report_metadata"), params)
@@ -283,6 +282,10 @@ fn tell((kind, id): &Place, told: &Value) -> io::Result<Option<String>> {
 fn ask(method: &str, params: Value) -> io::Result<Option<String>> {
     Ok(herdr::ask(method, params)?["error"]["code"].as_str().map(str::to_owned))
 }
+
+#[cfg(test)]
+#[path = "tests/sidebar.rs"]
+mod in_a_world;
 
 #[cfg(test)]
 mod tests {

@@ -1,1 +1,1 @@
-worker-brief.md
+../heel-kickoff/worker-brief.md

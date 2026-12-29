@@ -12,7 +12,7 @@
 BEGIN {
   U = "\001"  # stands for what can't be known, such as the output of a command
   Q = "[\"']"
-  YOURSELF = "^[ \t\n]*/coh[ \t\n]+yourself([ \t\n\001]|$)"
+  YOURSELF = "^[ \t\n]*/(heel" (old_command ? "|" old_command : "") ")[ \t\n]+yourself([ \t\n\001]|$)"  # guard.sh says that one
   home = ENVIRON["HOME"]
   free[++nfree] = "/tmp/"; free[++nfree] = "/private/tmp/"
   free[++nfree] = "/var/tmp/"; free[++nfree] = "/private/var/tmp/"
@@ -293,13 +293,13 @@ function judge(here, string,   cmd, i, into) {
   if (cmd == "guard.sh" || ((cmd in SHELL || cmd ~ /^([.]|source)$/) && has("(^|/)guard[.]sh$"))) { found = "the guard is not yours to run"; return }
   if (cmd == "herdr") {
     # Only a text that begins with it: a brief may talk about it. pane run joins its arguments.
-    for (i = 2; i <= n; i++) if ((A[i] " " A[i + 1]) ~ YOURSELF && A[i] ~ /[^ \t\n]/) found = "only the user types /coh yourself"
+    for (i = 2; i <= n; i++) if ((A[i] " " A[i + 1]) ~ YOURSELF && A[i] ~ /[^ \t\n]/) found = "only the user types /heel yourself"
     return
   }
   if (cmd ~ /^(echo|printf)$/) {
     i = 2; while (A[i] ~ /^-[neE]+$/ && i <= n) i++
     if (cmd == "printf" && A[i] ~ /^%s/) i++
-    if ((A[i] " " A[i + 1]) ~ YOURSELF) output = "/coh yourself"
+    if ((A[i] " " A[i + 1]) ~ YOURSELF) output = "/heel yourself"
     return
   }
   if (cmd == "find") {

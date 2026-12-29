@@ -1,8 +1,8 @@
-# shellcheck shell=bash disable=SC2154  # some variables are bin/coh's
-# Sourced by bin/coh for `coh init`: what has to be there before a coordinator can start, in any
+# shellcheck shell=bash disable=SC2154  # some variables are bin/heel's
+# Sourced by bin/heel for `heel init`: what has to be there before a coordinator can start, in any
 # terminal, also outside herdr. What only the user may do, such as logging in or trusting a folder, is
 # asked by the program it belongs to, and answered by them. In what isn't a terminal, as when Claude
-# runs /coh, nothing is asked: then what is missing stops the start, or is said.
+# runs /heel, nothing is asked: then what is missing stops the start, or is said.
 typed=false
 if [[ -t 0 && -t 1 ]]; then typed=true; fi
 
@@ -39,7 +39,7 @@ check_project() {
   # As Claude Code notes it down: without links, and spelled as it is, where the disk ignores upper and lower case.
   real_dir=$(cd "$dir" && env pwd -P) || die "can't open $dir"
   [[ ! $dir -ef $HOME && $dir != / ]] \
-    || die "$dir isn't a project, so nothing was started. Go to your project's folder first, or name it: coh init ~/code/website"
+    || die "$dir isn't a project, so nothing was started. Go to your project's folder first, or name it: heel init ~/code/website"
   for tool in herdr jq git "$agent_kind"; do
     command -v "$tool" >/dev/null || die "$tool isn't installed, so nothing was started. See https://github.com/eozsahin1993/herdr-heel#install"
   done
@@ -94,17 +94,23 @@ meet_github() {
   else printf "\nGoing on without it. The coordinator can't open pull requests until you run: gh auth login\n"; fi
 }
 
+# apart <command>...: runs it in the background, in a session of its own: neither Ctrl-C here nor closing the terminal is
+# meant for it, and nothing of it holds on to this terminal. A Mac has no setsid, but Perl.
+apart() {
+  local way=(nohup)
+  if command -v setsid >/dev/null; then way=(setsid)
+  elif command -v perl >/dev/null; then way=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or exit 1'); fi
+  trap '' HUP  # the terminal may close before it's in that session
+  (cd "$HOME" && exec "${way[@]}" "$@") </dev/null >/dev/null 2>&1 &
+  trap - HUP
+}
+
 # start_herdr: herdr in the background, unless it runs. It goes on when this terminal closes.
 started_herdr=false
 start_herdr() {
-  local apart=(nohup)
   if [[ ${HERDR_ENV:-} == 1 ]] || herdr workspace list >/dev/null 2>&1; then return 0; fi
   busy "starting herdr"
-  # In a session of its own: neither Ctrl-C here nor closing the terminal is meant for it, and nothing
-  # of it holds on to this terminal. A Mac has no setsid, but Perl.
-  if command -v setsid >/dev/null; then apart=(setsid)
-  elif command -v perl >/dev/null; then apart=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or exit 1'); fi
-  (cd "$HOME" && exec "${apart[@]}" herdr server) </dev/null >/dev/null 2>&1 &
+  apart herdr server
   started_herdr=true
   for _ in {1..60}; do
     if herdr workspace list >/dev/null 2>&1; then ok "herdr is running"; return 0; fi
@@ -113,15 +119,32 @@ start_herdr() {
   die "herdr didn't start, so nothing else was. Try it by itself: herdr"
 }
 
+# ask_to_start: before the first start in a project, where the table below doesn't ask: whoever pressed the key in herdr
+# may have meant another project.
+ask_to_start() {
+  local answer yes=y choice="[Y/n]" what="It gets a branch and a folder of its own, and changes nothing in yours."
+  if $no_repo; then yes=n choice="[y/N]" what="This folder has no repository, so it would work in the folder itself."; fi
+  printf 'There is no coordinator for %s yet. %s\n\nStart one? %s ' "$(basename "$dir")" "$what" "$choice"
+  read -r answer || answer=n
+  echo
+  case ${answer:-$yes} in [yY] | [yY][eE][sS]) ;; *) echo "Nothing was started."; return 1 ;; esac
+}
+# has_first_look: whether the table below is for this project.
+has_first_look() {
+  local file files
+  if ! $typed || [[ -n ${set_here:-} || ! -x $settings_sh ]]; then return 1; fi
+  files=$("$settings_sh" --project "$project" files) || die "can't read the settings of $project, so nothing was started"
+  while IFS= read -r file; do
+    if [[ $file == */projects/"$project".md && -e $file ]]; then return 1; fi
+  done <<<"$files"
+}
+
 # first_look: the settings, as a table to change them in, before the first coordinator of a project starts.
 # Enter starts with what it shows. Not for who gave some in the command, or has set some for this project.
 first_look() {
-  local file files status=0
-  if ! $typed || [[ -n $set_here || ! -x $settings_sh ]]; then return 0; fi
-  files=$("$settings_sh" --project "$project" files) || die "can't read the settings of $project, so nothing was started"
-  while IFS= read -r file; do
-    if [[ $file == */projects/"$project".md && -e $file ]]; then return 0; fi
-  done <<<"$files"
+  local status=0 in_window=false
+  has_first_look || return 0
+  [[ -z ${HERDR_PLUGIN_ENTRYPOINT_ID:-} ]] || in_window=true  # as heel open runs this, for the key in herdr
   busy "the settings"
   "$dashboard/fetch.sh" >/dev/null 2>&1 || status=1  # the program that shows them, if it isn't there
   calm
@@ -130,8 +153,10 @@ first_look() {
   trap interrupted INT
   case $status in
     0) ok "the settings" ;;
-    1|2) echo "The table of the settings can't be shown now, so what is set counts, or else the defaults. To see them later: coh settings" ;;
+    1|2) echo "The table of the settings can't be shown now, so what is set counts, or else the defaults. To see them later: heel settings"
+      if $in_window && ! $no_repo && ! ask_to_start; then exit 0; fi ;;
     *)
+      if $in_window; then exit 0; fi  # it closes, and there is no command to run again
       if $started_herdr; then herdr server stop >/dev/null 2>&1 || true; fi
       printf 'Nothing was started. To start it after all, run the same command again.\n' >&2; exit 1 ;;
   esac

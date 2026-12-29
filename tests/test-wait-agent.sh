@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# skills/coh-watch/wait-agent.sh, and background-job.sh, which it shares
+# skills/heel-watch/wait-agent.sh, and background-job.sh, which it shares
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-wait_agent="$root/skills/coh-watch/wait-agent.sh"
+wait_agent="$root/skills/heel-watch/wait-agent.sh"
 idle="⏵⏵ auto mode on (shift+tab to cycle)"
 
 settled_when_its_turn_is_over() {
@@ -71,7 +71,7 @@ text_about_shells_on_the_screen_is_no_background_job() {
 
 # What a coordinator read at its start may have changed since.
 a_coordinator_gets_the_settings_in_force_with_it() {
-  worktree feat/x; ( cd "$path" && agent w1 feat-x idle ); "$root/skills/coh-settings/settings.sh" set Merge me >/dev/null
+  worktree feat/x; ( cd "$path" && agent w1 feat-x idle ); "$root/skills/heel-settings/settings.sh" set Merge me >/dev/null
   passes "$wait_agent" feat-x; has "feat-x settled"; has "in force now: "; has "Merge me: the coordinator merges"
   passes "$wait_agent" feat-x --commit; has "Merge me"
   rm "$FAKE/agents"; ( cd "$path" && agent w1 feat-x blocked )
@@ -82,16 +82,11 @@ a_lead_that_waits_for_its_worker_does_not() {
   passes "$wait_agent" feat-x-tests; equals "$out" "feat-x-tests settled"
 }
 
-its_old_name_still_works() {
-  agent w1 feat-x blocked
-  passes "$root/skills/coh-watch/wait-worker.sh" feat-x; equals "$out" "feat-x blocked"
-}
-
 no_such_agent_is_an_error() { exits 1 "$wait_agent" feat-x; has "no live agent named feat-x"; }
 
 # job <footer>: whether the shared check sees a job in that footer.
 job() { claude_screen w1 "⏺ 1 shell still running" "$1"; shown; }
-shown() { bash -c 'source "$1"; shows_background_job' _ "$root/skills/coh-watch/background-job.sh" <"$FAKE/screen-w1"; }
+shown() { bash -c 'source "$1"; shows_background_job' _ "$root/skills/heel-watch/background-job.sh" <"$FAKE/screen-w1"; }
 every_kind_of_footer() {
   local footer
   for footer in "⏵⏵ auto mode on · 4 shells · ⧉ A page · ↓ to manage" "⏵⏵ auto mode on · 3 background tasks" \
@@ -128,7 +123,6 @@ check waits_out_a_background_job
 check text_about_shells_on_the_screen_is_no_background_job
 check a_coordinator_gets_the_settings_in_force_with_it
 check a_lead_that_waits_for_its_worker_does_not
-check its_old_name_still_works
 check no_such_agent_is_an_error
 check every_kind_of_footer
 check in_doubt_the_whole_screen_counts

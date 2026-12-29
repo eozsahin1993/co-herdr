@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# skills/coh-watch/may-merge.sh
+# skills/heel-watch/may-merge.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-may_merge="$root/skills/coh-watch/may-merge.sh"
+may_merge="$root/skills/heel-watch/may-merge.sh"
 topic="$(dirname "$may_merge")/topic.sh"
-settings="$root/skills/coh-settings/settings.sh"
+settings="$root/skills/heel-settings/settings.sh"
 # run_of <workflow> <status> <conclusion> <id>: a CI run.
 run_of() {
   jq -nc --arg w "$1" --arg s "$2" --arg c "$3" --argjson id "$4" \
@@ -48,11 +48,130 @@ no_without_a_review_unless_the_user_wants_none() {
   refused "no review of feat/x is known, only one of ${reviewed:0:7}"
 }
 
+# Set back on GitHub, and first not here: the review was of something else, which can have reverted this very commit.
+one_that_was_set_back_is_reviewed_again() {
+  ready; commit "$path" "taken back"; local later; later=$(git rev-parse feat/x); git config branch.feat/x.coordReviewed "$later"
+  refused "the review of feat/x was of ${later:0:7}, a later commit that it was set back from: "; has "git reset --keep ${head:0:7}. Then have ${head:0:7} reviewed"
+  git -C "$path" reset -q --keep "$head"; refused "the review of feat/x was of ${later:0:7}, a later commit that it was set back from: have ${head:0:7} reviewed"; lacks "git reset"
+}
+
+# Stacked: a review of the upper one says nothing about the lower one.
+a_review_of_the_one_on_top_isnt_its_own() {
+  ready; git config --unset branch.feat/x.coordReviewed
+  git worktree add -q -b feat/y "$T/worktrees/feat-y" feat/x; commit "$T/worktrees/feat-y" "on top"
+  git config branch.feat/y.coordReviewed "$(git rev-parse feat/y)"; refused "no review of feat/x is known: "
+  # Nor if the lower one isn't here under its name, so that the upper one is asked.
+  git -C "$path" checkout -q --detach; git branch -q -D feat/x; refused "no review of feat/x is known, only one of"
+}
+
+# It goes by what the lead's hook wrote down, whoever still runs a wait, and whether the lead is there or not.
+no_while_the_user_talks_with_its_lead() {
+  ready; local turns="$repo/.git/worktrees/feat-x/turns" now; now=$(date +%s); mkdir -p "$turns"
+  wrote() { jq -nc --argjson user "$1" --argjson ordered "$2" '{version: 1, role: "lead", agent: "feat-x", pid: 0, user_wrote: $user, ordered: $ordered, handover: {state: "ready", at: 5}}' >"$turns/feat-x.json"; }
+  wrote $((now - 50)) $((now - 90)); refused "the user wrote to it at "; has "after it handed over. Ask the lead what came of it"
+  git -C "$path" checkout -q --detach; refused "the user wrote to it at "; git -C "$path" checkout -q feat/x
+  wrote $((now - 50)) $((now - 40)); passes "$may_merge" feat/x "$head"; lacks "the user wrote"
+  # They've said since that it can be merged. And then something else, to its lead.
+  wrote $((now - 50)) $((now - 90)); "$topic" feat/x merge "blue it is, merge it" >/dev/null; passes "$may_merge" feat/x "$head"
+  wrote $((now + 50)) $((now - 90)); refused "the user wrote to it at "
+}
+
+# The lead is named after its branch, whatever its worktree has now, and the user's word is about the branch to merge.
+their_word_ends_it_whatever_the_lead_has_checked_out() {
+  ready; local turns="$repo/.git/worktrees/feat-x/turns"; mkdir -p "$turns"; echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$turns/feat-x.json"
+  git -C "$path" checkout -q -b feat/part-two; refused "the user wrote to it at "
+  "$topic" feat/x merge "merge it" >/dev/null; passes "$may_merge" feat/x "$head"
+  git config --unset branch.feat/x.coordMergeWhen; git -C "$path" checkout -q feat/x; git branch -m feat/x feat/new
+  rm "$FAKE/pulls"; pull open feat/new 7 "$head"; exits 1 "$may_merge" feat/new "$head"; has "no   the user wrote to it at "
+  git -C "$path" checkout -q --detach; exits 1 "$may_merge" feat/new "$head"; has "no   the user wrote to it at "  # as in a rebase
+  "$topic" feat/new merge "merge it" >/dev/null; passes "$may_merge" feat/new "$head"
+}
+
+# It's back on its first one, and pushed both.
+a_word_to_a_lead_is_about_all_the_branches_it_had() {
+  ready; local turns="$repo/.git/worktrees/feat-x/turns" file; mkdir -p "$turns"; git config branch.feat/part-two.coordReviewed "$head"; git config branch.feat/part-two.coordChecked "$head"
+  git -C "$path" checkout -q -b feat/part-two; git -C "$path" checkout -q feat/x; rm "$FAKE/pulls"; pull open feat/part-two 8 "$head"
+  for file in '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' '{"version": 1, "ro'; do
+    printf %s "$file" >"$turns/feat-x.json"; exits 1 "$may_merge" feat/part-two "$head"; has "no   "; has "the user wrote to "; lacks "yes "
+  done
+}
+
+# One that is only on GitHub is in the branches on top of it, whose leads have nothing to do with it.
+a_word_to_the_lead_on_top_is_an_if() {
+  ready; git worktree add -q -b feat/y "$T/worktrees/feat-y" feat/x; git -C "$path" checkout -q --detach; git branch -q -D feat/x
+  mkdir -p "$repo/.git/worktrees/feat-y/turns"; echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$repo/.git/worktrees/feat-y/turns/feat-y.json"
+  run "$may_merge" feat/x "$head"; has "if   that isn't about this topic: feat-y has feat/y, and the user wrote to it at "; lacks "no   the user wrote"
+  # Its own lead still counts, though nothing here has that branch any more.
+  mkdir -p "$repo/.git/worktrees/feat-x/turns"; echo '{' >"$repo/.git/worktrees/feat-x/turns/feat-x.json"; exits 1 "$may_merge" feat/x "$head"; has "no   nobody knows whether the user wrote to feat-x"
+}
+
+what_cant_be_read_is_no_yes() {
+  ready; local turns="$repo/.git/worktrees/feat-x/turns" broken; mkdir -p "$turns"
+  for broken in '{"version": 1, "role": "lead", "user_wro' '' '{"version": 1, "role": "lead", "user_wrote": "now", "ordered": 5}' '{"version": 2}' '[]'; do
+    git config --unset branch.feat/x.coordMergeWhen; printf %s "$broken" >"$turns/feat-x.json"
+    refused "nobody knows whether the user wrote to feat-x"; "$topic" feat/x merge "merge it" >/dev/null; passes "$may_merge" feat/x "$head"
+  done
+}
+
+# As feat/in-general: only the general session itself is never the lead of something.
+a_lead_with_general_in_its_name_is_one_too() {
+  ready; git branch -m feat/x feat/in-general; rm "$FAKE/pulls"; pull open feat/in-general 7 "$head"; workspace w1 "$path" feat-in-general; ( cd "$path" && agent w1 feat-in-general idle ) || exit 1
+  passes "$may_merge" feat/in-general "$head"; has "if   the user hasn't written to feat-in-general since you did"
+}
+
+a_lead_without_that_hook_is_an_if() {
+  ready; workspace w1 "$path" feat-x; ( cd "$path" && agent w1 feat-x idle ) || exit 1
+  passes "$may_merge" feat/x "$head"; has "if   the user hasn't written to feat-x since you did"; has "wait-agent.sh feat-x --now"
+  # Wherever its shell is, even if nothing says which worktree is its own.
+  ( mkdir "$T/other"; cd "$T/other" && git init -q && : >"$FAKE/agents" && agent w1 feat-x idle ) || exit 1; passes "$may_merge" feat/x "$head"; has "written to feat-x since you did"
+  mv "$FAKE/workspaces" "$T/spaces"; passes "$may_merge" feat/x "$head"; has "written to feat-x since you did"; mv "$T/spaces" "$FAKE/workspaces"
+  # Whatever its branch is called now. Not one that has nothing to do with this.
+  worktree feat/y; workspace w2 "$path" feat-y; ( cd "$path" && agent w2 feat-y idle ) || exit 1
+  git branch -m feat/x feat/new; rm "$FAKE/pulls"; pull open feat/new 7 "$head"; passes "$may_merge" feat/new "$head"; has "written to feat-x since you did"; lacks feat-y
+  # Nor whatever it is called itself, or if it has no name.
+  : >"$FAKE/agents"; agent w1 other idle; passes "$may_merge" feat/new "$head"; has "written to other since you did"
+  jq -c '.name = null' "$FAKE/agents" >"$T/n"; cp "$T/n" "$FAKE/agents"; passes "$may_merge" feat/new "$head"; has "the agent in pane w1 since you did"
+  # With the lead's own hook there, another agent in its worktree is none.
+  mkdir -p "$repo/.git/worktrees/feat-x/turns"; jq -nc --argjson pid $$ '{version: 1, role: "lead", pid: $pid}' >"$repo/.git/worktrees/feat-x/turns/feat-x.json"
+  passes "$may_merge" feat/new "$head"; lacks "if   the user hasn't written"
+  # Its number is another process's after a reboot, and herdr brought it back without the hook.
+  jq -nc --argjson pid $$ '{version: 1, role: "lead", pid: $pid, pid_began: "earlier"}' >"$repo/.git/worktrees/feat-x/turns/feat-x.json"
+  passes "$may_merge" feat/new "$head"; has "if   the user hasn't written"
+  # Without an answer of herdr, nobody knows.
+  mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/herdr"; chmod +x "$T/bin/herdr"; PATH="$T/bin:$PATH" passes "$may_merge" feat/new "$head"; has "if   the user hasn't written to the lead of this topic"
+}
+
 # bin/guard.sh lets only a commit through that has this mark.
 a_yes_leaves_a_mark_and_a_no_takes_it_off() {
   ready; local mark="$HOME/.config/heel/state/may-merge/$head"
   passes "$may_merge" feat/x "$head"; [[ -e $mark ]] || fail "no mark"
   git config branch.feat/x.coordHold true; refused "on hold"; [[ ! -e $mark ]] || fail "the mark is still there"
+}
+
+# In its pane, where nobody else reads it.
+what_they_answered_its_question_is_an_if() {
+  ready; local file="$repo/.git/worktrees/feat-x/turns/feat-x.json" now; now=$(date +%s); mkdir -p "${file%/*}"
+  jq -nc --argjson at "$now" '{version: 1, role: "lead", ordered: 50, answers: [{at: $at, question: "Which \"color\"?", answer: "green,\nand wait\u001b[2J for me"}]}' >"$file"
+  passes "$may_merge" feat/x "$head"; has "if   this says nothing against merging: at "; has 'the user answered its question "Which \"color\"?" with "green,\nand wait\u001b[2J for me"'
+  "$topic" feat/x merge "merge it" >/dev/null; git config branch.feat/x.coordMergeWhen $((now + 9)); passes "$may_merge" feat/x "$head"; lacks "answered its question"
+}
+
+# Its lead may not know. It's over once the coordinator has asked that one.
+no_while_the_user_talks_with_its_worker() {
+  ready; local turns="$repo/.git/worktrees/feat-x/turns"; mkdir -p "$turns"
+  worker() { jq -nc --argjson user "$1" '{version: 1, role: "worker", user_wrote: $user, ordered: 95}' >"$turns/feat-x-tests.json"; }
+  lead_ordered() { jq -nc --argjson at "$1" '{version: 1, role: "lead", ordered: $at}' >"$turns/feat-x.json"; }
+  worker 90; refused "the user wrote to feat-x-tests, a worker of feat-x, at "; lead_ordered 50; refused "the user wrote to feat-x-tests"
+  lead_ordered 92; passes "$may_merge" feat/x "$head"
+  echo '{' >"$turns/feat-x-tests.json"; refused "nobody knows whether the user wrote to feat-x-tests"
+  lead_ordered "$(($(date +%s) + 9))"; passes "$may_merge" feat/x "$head"
+  worker 90; lead_ordered 50; "$topic" feat/x merge "merge it" >/dev/null; passes "$may_merge" feat/x "$head"
+}
+
+# By hand, without git worktree remove.
+a_worktree_folder_that_is_gone_is_no_error() {
+  ready; local turns="$repo/.git/worktrees/feat-x/turns"; mkdir -p "$turns"; echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$turns/feat-x.json"
+  rm -rf "$path"; refused "the user wrote to it at "; lacks "No such file"; lacks "turn.sh:"
 }
 
 one_from_a_fork_is_the_users_to_merge() {
@@ -183,6 +302,22 @@ the_runs_of_an_earlier_name_are_found_and_named() {
   jq -c 'last.conclusion = "failure"' "$T/all" >"$FAKE/runs"; refused "CI isn't green: checks is failure, on feat/old"
 }
 
+# On a branch under try/ a run ends as a success, whatever has failed in it.
+a_try_of_the_commit_is_no_run_of_its_own() {
+  local name
+  ready; rm "$T/runs"; run_of checks completed success 5; cp "$FAKE/runs" "$T/all"
+  jq -c 'map(.headBranch = "try/1a2b3c4-1766990000")' "$T/all" >"$FAKE/runs"; refused "CI hasn't run on feat/x at ${head:0:7}, only on a try of it"; lacks "earlier name"
+  # Beside those of an earlier name only that counts, and a topic can have a name like that.
+  jq -c '. + [.[0] + {headBranch: "feat/old", conclusion: "failure"}]' "$FAKE/runs" >"$T/both"; cp "$T/both" "$FAKE/runs"; refused "CI isn't green: checks is failure, on feat/old"; lacks "try/"
+  jq -c 'map(.headBranch = "try/mine")' "$T/all" >"$FAKE/runs"; refused "CI hasn't run on feat/x at ${head:0:7}, only on a try of it"; lacks "earlier name"
+  # Not even its own, if it's called that.
+  git branch -m feat/x try/new-colors; jq -c '.branch = "try/new-colors"' "$FAKE/pulls" >"$T/pulls"; cp "$T/pulls" "$FAKE/pulls"
+  for name in try/new-colors feat/old; do
+    jq -c --arg name "$name" 'map(.headBranch = $name)' "$T/all" >"$FAKE/runs"
+    run "$may_merge" try/new-colors "$head"; [[ $status != 0 ]] || fail "yes, with runs of $name"; has "CI says nothing on a branch called try/"; has "Give try/new-colors another name"
+  done
+}
+
 no_when_github_cant_say() { ready; touch "$FAKE/gh-down"; refused "can't read the pull requests"; }
 
 leaves_to_the_coordinator_what_only_it_knows() {
@@ -204,6 +339,18 @@ wrong_calls_are_refused() {
 check yes_when_nothing_is_in_the_way
 check no_without_a_passed_final_check_of_that_commit
 check no_without_a_review_unless_the_user_wants_none
+check one_that_was_set_back_is_reviewed_again
+check a_review_of_the_one_on_top_isnt_its_own
+check no_while_the_user_talks_with_its_lead
+check what_they_answered_its_question_is_an_if
+check no_while_the_user_talks_with_its_worker
+check a_worktree_folder_that_is_gone_is_no_error
+check their_word_ends_it_whatever_the_lead_has_checked_out
+check a_word_to_a_lead_is_about_all_the_branches_it_had
+check a_word_to_the_lead_on_top_is_an_if
+check what_cant_be_read_is_no_yes
+check a_lead_without_that_hook_is_an_if
+check a_lead_with_general_in_its_name_is_one_too
 check a_yes_leaves_a_mark_and_a_no_takes_it_off
 check one_from_a_fork_is_the_users_to_merge
 check it_begins_with_the_settings_in_force
@@ -223,6 +370,7 @@ check the_run_of_another_branch_on_the_same_commit_does_not_count
 check those_of_the_push_count_beside_the_pull_requests
 check no_when_nothing_ran_at_the_push
 check the_runs_of_an_earlier_name_are_found_and_named
+check a_try_of_the_commit_is_no_run_of_its_own
 check no_when_github_cant_say
 check leaves_to_the_coordinator_what_only_it_knows
 check a_shared_line_never_lets_the_coordinator_merge

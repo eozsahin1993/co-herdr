@@ -4,7 +4,7 @@
 #
 #   tests/perf.sh [--main <checkout of main>] [<checkout>]
 #
-# It runs `coh report` and `coh usage` of that checkout, by default this one, each in a
+# It runs `heel report` and `heel usage` of that checkout, by default this one, each in a
 # terminal of its own, once with its tab shown and once hidden, both without and with animations,
 # and fails if one goes over a limit in tests/perf.py. With --main it also runs main's beside
 # them, without animations, to compare. Needs bash,
@@ -36,13 +36,13 @@ reply() {
 # Twenty topics in every state the panes know, each with a session, a log and tokens today.
 topics() {
   local i n status log fields checks logs=()
-  "$code/skills/coh-settings/settings.sh" --project app set Merge me >/dev/null
-  "$code/skills/coh-settings/settings.sh" --project app set Animations "$animations" >/dev/null
-  # With the agents list of `coh sidebar` in herdr's config, as the report sends what that shows. Not
+  "$code/skills/heel-settings/settings.sh" --project app set Merge me >/dev/null
+  "$code/skills/heel-settings/settings.sh" --project app set Animations "$animations" >/dev/null
+  # With the agents list of `heel sidebar` in herdr's config, as the report sends what that shows. Not
   # with its bar, which would take the limits out of the usage pane.
   mkdir -p "$HOME/.config/herdr"
   "$code/dashboard/sidebar.sh" | awk '/^\[/ { agents = /^\[ui\.sidebar\.agents\]/ } agents' >"$HOME/.config/herdr/config.toml"
-  grep -q '^rows' "$HOME/.config/herdr/config.toml" || fail "no agents list from coh sidebar"
+  grep -q '^rows' "$HOME/.config/herdr/config.toml" || fail "no agents list from heel sidebar"
   for i in {1..20}; do
     n=$(printf 'topic-%02d' "$i"); path="$HOME/.herdr/worktrees/app/feat-$n"
     case $i in [1-8]) status=working ;; 9|10) status=blocked ;; 1[1-5]) status="done" ;; *) status=idle ;; esac
@@ -119,9 +119,9 @@ measure() {
   jq -c 'if .workspace_id == "w19" then .agent_status = "done" | .state_change_seq = 2 else . end' "$FAKE/agents" >"$T/agents"
   reply topic-01 "$(($(/bin/date +%s) + 45))" 2000 >"$T/more"
   HERDR_PANE_ID=wMain:p2 python3 -I "$root/tests/perf.py" run "$kind" "$results/$1.report$end" "$T/report" "mv '$T/agents' '$FAKE/agents'" "" \
-    "$code/bin/coh" report & pids+=($!)
+    "$code/bin/heel" report & pids+=($!)
   HERDR_PANE_ID=wMain:p3 python3 -I "$root/tests/perf.py" run "usage$end" "$results/$1.usage$end" "$T/usage" "cat '$T/more' >>'$log'" "$show" \
-    "$code/bin/coh" usage & pids+=($!)
+    "$code/bin/heel" usage & pids+=($!)
   for pid in "${pids[@]}"; do wait "$pid" || status=1; done
   [[ ! -s $FAKE/unknown ]] || fail "a fake got a call it doesn't know: $(cat "$FAKE/unknown")"
   return "$status"

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# skills/coh-watch/topic.sh
+# skills/heel-watch/topic.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-topic="$root/skills/coh-watch/topic.sh"
-merge_is() { "$root/skills/coh-settings/settings.sh" set Merge "$1" >/dev/null; }
+topic="$root/skills/heel-watch/topic.sh"
+merge_is() { "$root/skills/heel-settings/settings.sh" set Merge "$1" >/dev/null; }
 # kept <name> <value, or nothing>: what git's config has for feat/x.
 kept() { equals "$(git config --get "branch.feat/x.$1")" "$2"; }
 

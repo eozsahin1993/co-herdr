@@ -37,6 +37,17 @@ in_parts_every_check_runs_once() {
   for part in 3/3 4/3 1 x/2 ""; do exits 2 "$made/tests/run.sh" --part "$part"; done
 }
 
+# Though they are made only once for a whole run.
+each_check_has_repos_of_its_own() {
+  made_up
+  # shellcheck disable=SC2016
+  local looks_and_breaks='equals "$(git rev-list --count main) $(git ls-remote origin | cut -f2 | paste -sd, -)" "1 HEAD,refs/heads/main"
+    equals "$(git remote get-url origin) $(git rev-parse origin/HEAD)" "$T/origin.git $(git -C "$T/origin.git" rev-parse main)"
+    git commit -q --allow-empty -m more && git push -q origin main main:other && rm -rf .git/config "$T/origin.git/objects"'
+  test_file one "$looks_and_breaks" a b c; test_file two "$looks_and_breaks" a
+  HEEL_AT_ONCE=1 passes "$made/tests/run.sh" one two; equals "$(ran | wc -l | tr -d ' ')" 4
+}
+
 # The matrix gives each machine its own, and a failed one stops no other.
 ci_runs_all_parts() {
   local workflow; workflow=$(cat "$root/.github/workflows/checks.yml")
@@ -63,7 +74,7 @@ one_that_is_killed_counts_as_failed() {
   test_file one 'sh -c "echo \$PPID" >"$T/me"; kill -9 "$(ps -o ppid= -p "$(cat "$T/me")" | tr -d " ")"' killed
   test_file two : a
   # Its place is free again for the next: with one alone, too.
-  COH_AT_ONCE=1 exits 1 "$made/tests/run.sh" one two; has "ok    two: a"; has $'it was killed\nFAIL  one: killed'
+  HEEL_AT_ONCE=1 exits 1 "$made/tests/run.sh" one two; has "ok    two: a"; has $'it was killed\nFAIL  one: killed'
   has $'1 failed:\n  one: killed'
 }
 
@@ -90,20 +101,74 @@ a_file_that_ends_without_finish_counts_as_failed() {
   test_file one : a; passes "$made/tests/run.sh" one two
 }
 
+# Those of the slow test files about one script. Whoever reads the end of the output has to see it.
+what_is_left_out_is_said() {
+  local since
+  made_up; cp "$root/tests/touched.py" "$made/tests/"; mkdir "$made/bin"
+  test_file one : a b; test_file slow : c d
+  sed "1i\\
+# Slow, and about one script: CI runs it only when that has changed: bin/cart.sh with bin/salt*.txt bin/pepper.txt\\
+# shellcheck source=tests/lib.sh
+" "$made/tests/test-slow.sh" >"$T/slow"; cp "$T/slow" "$made/tests/test-slow.sh"
+  # shellcheck disable=SC2016  # for the script it writes
+  echo 'source "$here/wheel.sh"; "$here/horse.sh"' >"$made/bin/cart.sh"; echo "./cart.sh" >"$made/bin/farm.sh"
+  for name in wheel horse other road stone; do echo "# cart.sh is elsewhere" >"$made/bin/$name.sh"; done
+  echo salt >"$made/bin/salt-1.txt"
+  printf '# shellcheck source=bin/stone.sh\n. bin/stone.sh\n' >"$made/bin/road.sh"
+  echo "road() { bin/road.sh; }" >>"$made/tests/test-slow.sh"
+  cd "$made" || exit 1; git init -q; save() { git add -A; git commit -qm "$1"; }; save first
+  part() { : >"$T/ran"; HEEL_SINCE=$since passes "$made/tests/run.sh" --part 0/1; }
+  since=$(git rev-parse HEAD); echo new >>bin/other.sh; save other
+  part; equals "$(sort "$T/ran" | paste -sd ' ' -)" "one a one b"
+  has "left out: the 2 checks of tests/test-slow.sh. They are about bin/cart.sh, and nothing of that changed since ${since:0:7}. On main and for a release they run"
+  has "all checks passed, without those left out"
+  # left <what>: whether they still are, after that change.
+  left() { save "$1"; passes tests/touched.py --left-out "$since"; since=$(git rev-parse HEAD); }
+  since=$(git rev-parse HEAD); mkdir -p .github/workflows
+  for name in bin/cart.sh bin/wheel.sh bin/horse.sh bin/farm.sh bin/road.sh bin/stone.sh bin/salt-1.txt bin/pepper.txt tests/test-slow.sh tests/lib.sh \
+      tests/run.sh tests/fakes/gh .github/workflows/checks.yml; do
+    echo "# new" >>"$name"; left "$name"; [[ -z $out ]] || fail "$name doesn't count" "$out"
+  done
+  # One that is gone or has another name now, though something still goes by the old one.
+  git mv bin/horse.sh bin/pony.sh; left "a new name"; [[ -z $out ]] || fail "a renamed one doesn't count" "$out"
+  git rm -q bin/farm.sh; left "a caller less"; [[ -z $out ]] || fail "a caller that is gone doesn't count" "$out"
+  echo "# new" >>bin/other.sh; left other; has "slow bin/cart.sh 2"
+  # Without a commit to compare with, as for a release, and with one that isn't there, all run.
+  since=""; part; lacks "left out"; equals "$(wc -l <"$T/ran" | tr -d ' ')" 4
+  since=1234567; part; has "nothing is left out"; equals "$(wc -l <"$T/ran" | tr -d ' ')" 4
+}
+
+# This repo's own that say so: the script is there, and they are what takes the time.
+only_slow_ones_about_one_script_are_ever_left_out() {
+  equals "$(grep -l '^# .*CI runs it only when that has changed' "$root"/tests/test-*.sh | sed 's|.*/||' | grep -v '^test-run.sh' | paste -sd ' ' -)" "test-move-copied.sh test-move-stopped.sh"
+  cd "$root" || exit 1
+  equals "$(tests/touched.py --left-out HEAD | cut -d' ' -f1,2 | paste -sd, -)" "move-copied bin/move.sh,move-stopped bin/move.sh"
+}
+
+a_single_check_can_be_run() {
+  made_up; test_file one : a b; test_file two : a b
+  passes "$made/tests/run.sh" one:b two:a; has "ok    one: b"; has "ok    two: a"; lacks "one: a"; lacks "two: b"
+  exits 1 "$made/tests/run.sh" one:b one:c; has "FAIL  run.sh: 1 of these checks aren't there"
+}
+
 only_as_many_at_once_as_it_may() {
   local most
   made_up
   test_file one "echo start >>'$T/log'; sleep 0.3; echo end >>'$T/log'" a b c d e f
-  COH_AT_ONCE=2 passes "$made/tests/run.sh" one
+  HEEL_AT_ONCE=2 passes "$made/tests/run.sh" one
   most=$(awk '/start/ { n++; if (n > most) most = n } /end/ { n-- } END { print most }' "$T/log")
   equals "$most" 2
 }
 
 check in_parts_every_check_runs_once
+check each_check_has_repos_of_its_own
 check ci_runs_all_parts
 check a_failure_shows_in_its_own_part
 check one_that_is_killed_counts_as_failed
 check a_file_that_breaks_counts_as_failed
 check a_file_that_ends_without_finish_counts_as_failed
+check what_is_left_out_is_said
+check only_slow_ones_about_one_script_are_ever_left_out
+check a_single_check_can_be_run
 check only_as_many_at_once_as_it_may
 finish

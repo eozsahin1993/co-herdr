@@ -1,1 +1,1 @@
-wait-agent.sh
+../../bin/old-names.sh

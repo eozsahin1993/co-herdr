@@ -7,7 +7,7 @@
 
 agg is https://github.com/asciinema/agg, 1.9.0 for the one in the repo.
 
-The report is the real `coh report`, on made-up topics: it asks the stand-ins for herdr and gh of the
+The report is the real `heel report`, on made-up topics: it asks the stand-ins for herdr and gh of the
 tests, in a home and a repo of its own. So nothing of this computer gets in. The chat above it is only
 text, from SCENES. Each scene is a new start of the report, with the wait for its data cut out.
 """

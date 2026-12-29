@@ -31,13 +31,14 @@ pub enum Key {
     Model(Role),
     Effort(Role),
     CompactAt,
+    Resume,
     Animations,
     MessageColor,
     Agent,
 }
 
 /// All of them, in the order they are shown in.
-pub const KEYS: [Key; 15] = [
+pub const KEYS: [Key; 16] = [
     Key::Review,
     Key::Merge,
     Key::PRs,
@@ -50,6 +51,7 @@ pub const KEYS: [Key; 15] = [
     Key::Model(Role::Worker),
     Key::Effort(Role::Worker),
     Key::CompactAt,
+    Key::Resume,
     Key::Animations,
     Key::MessageColor,
     Key::Agent,
@@ -68,13 +70,10 @@ enum Can {
     Any,
 }
 
-pub fn is_space(letter: char) -> bool {
-    letter.is_ascii_whitespace() || letter == '\x0b'
-}
-
-/// Whether it can be the name of a model or an effort: one that starts with - would be an option to the tool.
+/// Whether it can be the name of a model or an effort: one that starts with - would be an option to the tool. Any space is
+/// none of a word, also one that doesn't look like it, as a no-break space in what was copied from a web page.
 pub fn is_word(text: &str) -> bool {
-    text.starts_with(|first: char| first.is_ascii_alphanumeric()) && !text.contains(is_space)
+    text.starts_with(|first: char| first.is_ascii_alphanumeric()) && !text.contains(char::is_whitespace)
 }
 
 fn is_number(text: &str) -> bool {
@@ -97,6 +96,7 @@ impl Key {
             Key::Effort(Role::Lead) => "Lead effort",
             Key::Effort(Role::Worker) => "Worker effort",
             Key::CompactAt => "Compact at",
+            Key::Resume => "Resume",
             Key::Animations => "Animations",
             Key::MessageColor => "Message color",
             Key::Agent => "Agent",
@@ -123,7 +123,7 @@ impl Key {
             Key::PRs => "single",
             Key::Permissions => "auto",
             Key::Workers => "none",
-            Key::Animations => "on",
+            Key::Resume | Key::Animations => "on",
             Key::MessageColor => "off",
             Key::Model(_) | Key::Effort(_) | Key::CompactAt | Key::Agent => "",
         }
@@ -138,7 +138,7 @@ impl Key {
             Key::Workers => Can::Count("none"),
             Key::Model(_) | Key::Effort(_) => Can::Word,
             Key::CompactAt => Can::Tokens("default"),
-            Key::Animations => Can::OneOf(&["on", "off"]),
+            Key::Resume | Key::Animations => Can::OneOf(&["on", "off"]),
             // As agent_message_colors in agents/claude.sh.
             Key::MessageColor => Can::OneOf(&[
                 "off",
@@ -166,7 +166,7 @@ impl Key {
             Key::Effort(_) => "an effort of its agent, such as high",
             Key::CompactAt => "a number of tokens, such as 200k",
             Key::Agent => "a kind of agent, such as claude",
-            Key::Review | Key::PRs | Key::Permissions | Key::Animations | Key::MessageColor => {
+            Key::Review | Key::PRs | Key::Permissions | Key::Resume | Key::Animations | Key::MessageColor => {
                 return self.choices().join(", ");
             }
         }
@@ -183,7 +183,7 @@ impl Key {
             }
             // Nobody is there to pick the coordinator's own.
             Can::Word => is_word(value) && !(self == Key::Model(Role::Coordinator) && value == "auto"),
-            Can::Any => !value.is_empty() && !value.contains(is_space),
+            Can::Any => !value.is_empty() && !value.contains(char::is_whitespace),
         }
     }
 
@@ -262,6 +262,8 @@ impl Key {
             (Key::Permissions, "acceptEdits") => "acceptEdits: edits run, commands ask",
             (Key::CompactAt, "" | "default") => "not set: your own /autocompact decides",
             (Key::CompactAt, _) => return format!("{value}: its chat is summarized near {value} tokens"),
+            (Key::Resume, "on") => "on: all come back when herdr restarts",
+            (Key::Resume, "off") => "off: after a restart, heel resume by hand",
             (Key::Animations, "on") => "on: the report and usage move",
             (Key::Animations, "off") => "off: the report and usage stand still",
             (Key::MessageColor, "off") => "off: your messages have no color",
@@ -286,6 +288,7 @@ impl Key {
             Key::CompactAt => {
                 "How long the coordinator's chat gets, in tokens, before it's summarized. default: your own /autocompact."
             }
+            Key::Resume => "What your sessions do when herdr has restarted.",
             Key::Animations => "Whether the report and usage panes move.",
             Key::MessageColor => "The background of your own messages in Claude's chat.",
             Key::Model(Role::Coordinator) => "The model of the coordinator, the one you talk to.",
@@ -307,6 +310,8 @@ impl Key {
             (Key::Permissions, "auto") => " auto: ordinary steps run, and risky ones are checked.",
             (Key::Permissions, "manual") => " manual: nothing, you approve each step.",
             (Key::Permissions, "acceptEdits") => " acceptEdits: they change files, but ask before commands.",
+            (Key::Resume, "on") => " on: they come back and go on.",
+            (Key::Resume, "off") => " off: they wait for you, or for heel resume.",
             (Key::Animations, "on") => " on: what works has a spinner.",
             (Key::Animations, "off") => " off: they stand still, which costs the computer a little less.",
             (Key::MessageColor, "off") => " off: none.",
@@ -329,13 +334,14 @@ impl Key {
             Key::PRs => ("Counts for topics started from now on.", false),
             Key::Workers => ("Counts from the next lead or worker.", false),
             Key::Permissions => {
-                ("Counts for each session from its next start. The coordinator: close its Claude, then run coh resume.", true)
+                ("Counts for each session from its next start. The coordinator: close its Claude, then run heel resume.", true)
             }
             Key::Model(Role::Coordinator) | Key::Effort(Role::Coordinator) | Key::CompactAt => {
-                ("Counts once the coordinator restarts: close its Claude, then run coh resume in a terminal.", true)
+                ("Counts once the coordinator restarts: close its Claude, then run heel resume in a terminal.", true)
             }
             Key::Model(Role::Lead) | Key::Effort(Role::Lead) => ("Counts for leads started from now on.", false),
             Key::Model(Role::Worker) | Key::Effort(Role::Worker) => ("Counts for workers started from now on.", false),
+            Key::Resume => ("Counts from the next restart of herdr.", false),
             Key::Animations => ("Counts within seconds.", false),
             Key::MessageColor => ("Counts for each session once it restarts.", true),
             Key::Agent => ("", false),
@@ -390,6 +396,7 @@ mod tests {
             (Key::Workers, "two"),
             (Key::Workers, "2 "),
             (Key::Permissions, "bypassPermissions"),
+            (Key::Resume, "maybe"),
             (Key::Animations, "slow"),
             (Key::MessageColor, "red"),
             (Key::CompactAt, "soon"),

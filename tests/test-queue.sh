@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Topics that wait for a place: start-lead.sh at the limit, and skills/coh-kickoff/queue.sh
+# Topics that wait for a place: start-lead.sh at the limit, and skills/heel-kickoff/queue.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-start="$root/skills/coh-kickoff/start-lead.sh"
-queue="$root/skills/coh-kickoff/queue.sh"
-limit() { "$root/skills/coh-settings/settings.sh" set Workers "$1" >/dev/null; }
+start="$root/skills/heel-kickoff/start-lead.sh"
+queue="$root/skills/heel-kickoff/queue.sh"
+limit() { "$root/skills/heel-settings/settings.sh" set Workers "$1" >/dev/null; }
 # leads_run: a lead that is started runs from then on, and works once it has its brief.
 leads_run() { touch "$FAKE/lists-new" "$FAKE/leads-run"; }
 # is <name> <status>: herdr says that of an agent from now on, or "gone".
@@ -105,7 +105,7 @@ a_raised_or_lifted_limit_makes_places() {
 
 # No lead's turn ends then, so whoever sets it is told.
 a_new_limit_says_what_can_start() {
-  local n settings="$root/skills/coh-settings/settings.sh"
+  local n settings="$root/skills/heel-settings/settings.sh"
   full; for n in x y z; do passes "$start" "fix/$n" --brief "$(brief "$n")"; done
   passes "$settings" set 'Busy at once' 3; has "start fix/x"; has "start fix/y"; lacks fix/z
   passes "$settings" set Workers 1; lacks "start fix"
@@ -119,7 +119,7 @@ a_new_limit_says_what_can_start() {
 
 # A crash ends no turn either.
 a_lead_that_is_gone_says_what_can_start() {
-  local wait_agent="$root/skills/coh-watch/wait-agent.sh"
+  local wait_agent="$root/skills/heel-watch/wait-agent.sh"
   full; passes "$start" fix/x --brief "$(brief x)"; worktree web-coord; cd "$path" || exit 1
   jq -c --arg cwd "$T" '.cwd = $cwd' "$FAKE/agents" >"$T/agents"; cp "$T/agents" "$FAKE/agents"
   # It's gone while this waits for its turn to end.
@@ -218,12 +218,16 @@ a_lead_that_stops_at_a_question_keeps_its_brief_queued() {
 a_setup_that_fails_keeps_it_queued() {
   full; passes "$start" fix/x --brief "$(brief x)" --setup false; is feat-a idle
   exits 1 "$start" fix/x; has "the setup failed"; equals "$(queued)" fix/x
+  has "The brief wasn't sent. fix/x stays queued: once the setup can work, start-lead.sh fix/x goes on from there"
   passes "$start" fix/x --setup true; has "lead fix-x"; equals "$(queued)" ""
 }
 
 one_that_never_waited_and_is_refused_is_not_queued() {
   leads_run; limit 2
   exits 1 "$start" fix/x --brief "$(brief x)" --setup false; has "the setup failed"; equals "$(queued)" ""
+  has "The brief wasn't sent. To start it again, remove that worktree and the branch fix/x first"; lacks "stays queued"
+  # What it does at its end leaves no lock, on the old bash of a Mac as well.
+  no_locks
 }
 
 # typed <name> <text>: the user types that to a lead, as Claude Code records it. Its folder is in $path.
@@ -290,7 +294,7 @@ a_lead_that_does_not_come_up_did_not_get_its_brief() {
 the_queue_is_this_repositorys_alone() {
   full; passes "$start" fix/x --brief "$(brief x)"; is feat-a idle
   git clone -q "$T/origin.git" "$T/other/app"; cd "$T/other/app" || exit 1
-  passes "$queue"; equals "$out" ""; passes "$root/skills/coh-watch/quiet.sh"; lacks fix/x
+  passes "$queue"; equals "$out" ""; passes "$root/skills/heel-watch/quiet.sh"; lacks fix/x
   passes "$start" fix/x --brief "$(brief other)"; has "lead fix-x"
   equals "$(git -C "$HOME/.herdr/worktrees/app/fix-x" rev-parse --path-format=absolute --git-common-dir)" "$PWD/.git"
   # Its worktree is where this one's would be. That isn't the start of this one that was cut off.
@@ -354,7 +358,9 @@ a_branch_that_is_there_already_is_not_queued() {
 what_a_crash_leaves_behind_stops_nothing() {
   full; git config coord.queue abc; mkdir -p "$(dirname "$(file)")"
   sleep 0 & wait $!; ln -s "$! then" "$(lock)"
-  passes "$start" fix/x --brief "$(brief x)"; equals "$(queued)" fix/x
+  # Nor does one that was killed while it took such a lock away, or while it did that for that one's.
+  local dead=$!; sleep 0 & wait $!; ln -s "$! then" "$(lock).$dead"; ln -s "$dead then" "$(lock).$dead.$!"
+  passes "$start" fix/x --brief "$(brief x)"; equals "$(queued)" fix/x; no_locks
   echo '[{"branch":' >"$(file)"
   exits 1 "$start" fix/y --brief "$(brief y)"; has "can't read the queued topics"; equals "$(cat "$(file)")" '[{"branch":'
 }
@@ -371,11 +377,12 @@ a_live_lock_is_not_taken_for_the_dead_one() {
   soon test -e "$T/came"; sleep 1
   equals "$(readlink "$(lock)")" "$mine"; equals "$(queued)" fix/x
   rm "$(lock)"; wait $! || fail "$(cat "$T/out")"; equals "$(queued)" ""
-  equals "$(find "$(dirname "$(file)")" -name '*.lock*')" ""
+  no_locks
 }
+no_locks() { equals "$(find "$(dirname "$(file)")" -name '*.lock*')" ""; }
 
 workers_are_still_refused() {
-  full; HERDR_WORKSPACE_ID=w1 exits 1 "$root/skills/coh-kickoff/start-worker.sh" tests
+  full; HERDR_WORKSPACE_ID=w1 exits 1 "$root/skills/heel-kickoff/start-worker.sh" tests
   equals "$(queued)" ""
 }
 
