@@ -223,6 +223,8 @@ struct State {
     /// Whether it's the first look at them, before a coordinator starts, and whether the user went on to that.
     start: bool,
     went_on: bool,
+    /// Whether no project was found, so that there are only those for all of them.
+    lost: bool,
     /// What a tool runs as with a model, or with none of its own: that model, and the effort.
     runs_as: HashMap<(String, String), (String, String)>,
 }
@@ -858,8 +860,12 @@ impl State {
         // An empty line between the groups: before the roles, and after them.
         let starts = |at: usize| at > 0 && self.content.rows[at].part.is_empty() != self.content.rows[at - 1].part.is_empty();
         let groups = (0..count).filter(|&at| starts(at)).count();
-        let intro = "This is how it will work here. Change what you like now, or later with heel settings.";
-        let intro = if self.start { wrap(intro, cols - 3) } else { Vec::new() };
+        let intro = match (self.lost, self.start) {
+            (true, _) => Some("No project was found here, so this is only what counts for all projects."),
+            (_, true) => Some("This is how it will work here. Change what you like now, or later with heel settings."),
+            _ => None,
+        };
+        let intro = intro.map_or_else(Vec::new, |intro| wrap(intro, cols - 3));
         // In a short pane the empty lines go first, and then the table scrolls. Who sees this for the first time has to
         // know what it is, though.
         let rest = 1 + block.len() + keys.len();
@@ -930,7 +936,8 @@ impl Table {
     pub fn open(flag: Option<&str>) -> Result<Self, String> {
         let project = Project::here(flag.is_some())?;
         let content = read(&project)?;
-        let state = State { all: content.project.is_none(), content, start: flag == Some("--start"), ..State::default() };
+        let (all, start, lost) = (content.project.is_none(), flag == Some("--start"), project.name.is_empty());
+        let state = State { all, content, start, lost, ..State::default() };
         Ok(Table { state: Mutex::new(state), news: Condvar::new(), project })
     }
 
@@ -1452,6 +1459,12 @@ rules
         assert!(lines.contains(&"  Counts from the start.".to_owned()), "{lines:#?}");
         let last = "  enter start   ↑↓ choose   ←→ change   t type a model   u undo   tab all projects   q start nothing";
         assert!(lines.contains(&last.to_owned()), "{lines:#?}");
+    }
+
+    #[test]
+    fn it_says_when_no_project_was_found() {
+        let lines = shown(&State { lost: true, ..state(TABLE) }, 110, 40);
+        assert_eq!(lines[1], "No project was found here, so this is only what counts for all projects.");
     }
 
     #[test]

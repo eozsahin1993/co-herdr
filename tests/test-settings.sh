@@ -379,11 +379,12 @@ here_is_a_project_without_a_repository_too() {
 # There the item was in projects/notes/.md, and nobody saw it again.
 in_no_project_next_up_is_refused() {
   mkdir "$T/gone"; cd "$T/gone" || exit 1; rmdir "$T/gone"
-  exits 1 "$settings" next add "an idea"; has "or is gone, so nothing was changed"
+  exits 1 "$settings" next add "an idea"; has "no project was found, as this folder is gone"; has "So nothing was changed"
   passes "$settings" --project app next add "an idea"
   cd / || exit 1
   exits 1 "$settings" next add "another"; has "settings.sh --project <name>"
-  passes "$settings" next; equals "$out" "nothing next up"
+  exits 1 "$settings" next; has 'So its "Next up" isn'"'"'t known'; lacks "nothing next up"
+  passes "$settings" get Review; has "settings.sh: no project was found"; equals "$("$settings" get Review 2>/dev/null)" skim
   [[ ! -e $(data)/projects/notes/.md && ! -e $(data)/projects/.md ]] || fail "it's in a file without a name"
 }
 

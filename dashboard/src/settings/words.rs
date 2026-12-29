@@ -85,9 +85,10 @@ fn table(rows: &[Row]) -> Vec<String> {
 impl Settings {
     /// All of it: each setting in force, the user's rules and "Next up".
     pub fn shown(&self) -> Result<String> {
-        let (files, project) = (&self.files, &self.files.project);
+        let files = &self.files;
+        let whose = if self.is_shared { "all your projects" } else { &files.project };
         let shared = files.said(In::Shared)?;
-        let mut text = format!("Settings of {project}\n\n| Setting | In force | From | Default |\n|---|---|---|---|");
+        let mut text = format!("Settings of {whose}\n\n| Setting | In force | From | Default |\n|---|---|---|---|");
         for key in KEYS {
             let (value, whose) = self.in_force(key)?;
             if key == Key::Agent && whose == Whose::Default {
