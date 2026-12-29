@@ -106,7 +106,7 @@ a_setup_that_works_prints_nothing() {
 
 a_failed_setup_starts_no_lead() {
   exits 1 "$start" fix/x --setup 'false'
-  has "the setup failed"
+  has "the setup failed"; lacks "brief"
   exits 1 "$start" fix/y --setup 'seq 1000 1999; false'
   lacks 1900
   has 1999

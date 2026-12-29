@@ -1,10 +1,12 @@
 //! The report in a made-up world: what each row says, from what herdr, git and GitHub answer, and what changes as time
 //! passes. With the real git and in a real terminal it's in tests/test-report.sh.
 
+use crate::draw::{paint_plain, s};
 use crate::herdr::Shown;
 use crate::report::Report;
+use crate::theme::OWN;
 use crate::world::{and, checks, World, BEGIN, MAIN};
-use crate::Around;
+use crate::{Around, Screen};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::process::Command;
@@ -177,6 +179,23 @@ fn ci_and_review_show_as_they_are() {
     w.row_ends("feat-c", "●━●━●━✗─○  0m  #3");
     w.row_ends("feat-d", "●━●─?─○─○  0m  #4");
     w.row_ends("feat-e", "●━●━●━●━●  0m  #5");
+}
+
+/// The cross in front of the name is one too, but here it's about the line of dots.
+#[test]
+fn failed_ci_is_a_red_cross() {
+    for (end, red) in [("FAILURE", true), ("SUCCESS", false), ("", false)] {
+        let w = World::new();
+        w.topic("w1", "feat/x", "idle");
+        w.open("feat/x", 1, checks(end));
+        let report = w.opens();
+        w.passes(5);
+        let rows = report.frame(113, 22, &OWN, None);
+        let row = rows.iter().find(|row| paint_plain(row, 113).contains(" feat-x ")).unwrap();
+        let after_its_label = &row[6..];
+        let of = |dot: &str| after_its_label.iter().filter(|piece| **piece == s(dot, OWN.red)).count();
+        assert_eq!(["✗", "●", "◉", "○", "━"].map(of), [usize::from(red), 0, 0, 0, 0], "{end}");
+    }
 }
 
 #[test]
@@ -848,6 +867,27 @@ fn the_wait_ends_with_the_merge_and_not_with_anything_else() {
     w.lacks("go on");
 }
 
+/// As when the script fails, or that wait began a moment ago. It isn't asked again at each look for that.
+#[test]
+fn a_wait_that_nothing_is_known_of_goes_on() {
+    let mut w = World::new();
+    w.topic("w1", "feat/a", "idle");
+    w.topic("w2", "feat/b", "idle");
+    w.waits("feat/b", "feat/a");
+    w.stands("feat/a", "feat/a", "");
+    let report = w.opens();
+    w.passes(10);
+    w.shows(&*report, 113, 22);
+    w.row_has("feat-b", " waiting ");
+    assert!(w.out.lines().any(|line| line == "    for feat-a"), "{}", w.out);
+    w.lacks("merged, so");
+    let asked = |w: &World| w.state().calls.iter().filter(|call| call.ends_with("waiting.sh --facts")).count();
+    let before = asked(&w);
+    assert!(before > 0);
+    w.passes(8);
+    assert_eq!(asked(&w), before);
+}
+
 #[test]
 fn a_new_wait_is_looked_at_at_once_and_then_with_github() {
     let mut w = World::new();
@@ -1185,6 +1225,30 @@ fn github_out_of_reach_still_shows_the_topics() {
 }
 
 #[test]
+fn herdr_out_of_reach_is_said_and_the_topics_stay() {
+    let mut w = World::new();
+    w.topic("w1", "feat/x", "working");
+    let report = w.opens();
+    w.passes(5);
+    w.shows(&*report, 113, 22);
+    w.lacks("answering");
+    w.state().herdr_down = true;
+    w.passes(5);
+    w.shows(&*report, 113, 22);
+    w.has("1 open · herdr isn't answering");
+    w.has("feat-x");
+    w.state().herdr_down = false;
+    w.passes(5);
+    w.shows(&*report, 113, 22);
+    w.lacks("answering");
+    // From the start on, nothing is known: that isn't "nothing open".
+    w.state().herdr_down = true;
+    w.chat();
+    w.has("herdr isn't answering");
+    w.lacks("Nothing open");
+}
+
+#[test]
 fn without_a_repository_its_agents_are_listed() {
     let mut w = World::new();
     w.in_tab("wD", 1, "desk-coord", "working");
@@ -1192,7 +1256,7 @@ fn without_a_repository_its_agents_are_listed() {
     w.in_tab("wX", 1, "other", "working");
     w.state().sets.insert("HERDR_WORKSPACE_ID", "wD".to_owned());
     let report = Report::new("desk", None, Arc::new(Shown::new()));
-    crate::Screen::once(&report);
+    report.once();
     w.shows(&report, 113, 22);
     w.in_order(&["1 open", "trip-ideas", "needs you"]);
     for other in ["desk-coord", "other", "merged", "PR"] {
