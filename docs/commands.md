@@ -255,7 +255,7 @@ If herdr has Heel from its marketplace, `herdr plugin update` updates the plugin
 heel uninstall
 ```
 
-End the coordinators first, each with `/exit`, and merge or push what their leads have. It lists what it takes away and asks: the
+End the coordinators and the general sessions first, each with `/exit`, and merge or push what the leads have. It lists what it takes away and asks: the
 plugin, the key and [the look](dashboard.md#the-look-of-herdr-itself) in herdr, the command and the skills, and Heel itself in
 `~/.local/share/heel`, or where an older install put it, if all in there is surely ours.
 

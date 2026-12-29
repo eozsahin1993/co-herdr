@@ -56,9 +56,10 @@ curl -fsSL https://raw.githubusercontent.com/eozsahin1993/herdr-heel/main/get.sh
 ```
 
 It shows what it's going to do, and asks once before it changes anything. It gets only what you don't have yet: Claude Code,
-[herdr](https://herdr.dev/tui/), `gh`, `git` and `jq`. It never uses sudo, and reports nothing to anyone.
+[herdr](https://herdr.dev/tui/), `gh`, `git` and `jq`. It never uses sudo, and reports nothing to anyone. On Linux without
+Homebrew, `git` has to come from your system: if it's missing, it says how.
 
-**You have herdr already?** Then this ends in the same install, from inside it:
+**You have herdr already?** Then you can type this instead, in a terminal. It ends in the same install:
 
 ```bash
 herdr plugin install eozsahin1993/herdr-heel
@@ -181,7 +182,7 @@ so.
 ### Use it from your phone
 
 Open the Claude app, with the same account as on your computer, and go to the **Code** tab. The coordinator is there
-under your project's name, here `website` (in herdr it's `website-coord`), and `general` is `website-general`. Your
+under your project's name, here `website`, and `general` is `website-general`. Your
 computer has to stay on and awake.
 
 - **Leads aren't there.** Ask the coordinator "what does it ask?", then tell it your answer. It passes it on.
