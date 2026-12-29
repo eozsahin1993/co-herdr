@@ -19,12 +19,27 @@ Name it after its conventional-commit type: the branch is `<type>/<slug>`
 folder and workspace are `<type>-<slug>`. Keep the slug to about 15
 characters: herdr's sidebar is narrow, and its names stop at 32.
 
-## 2. Start the lead
+## 2. Write the brief
+
+Fill in `brief.md` from this skill's folder, as a file in a temporary folder. Keep it short: the goal, the
+user's words, what's decided, what done looks like. How a lead works is in `lead.md`,
+which the brief has it read: don't repeat that.
+
+A good brief:
+- **Quotes the user exactly.** They may have dictated it. Don't retell it.
+- **Says what is known and ruled out,** so the lead doesn't redo it.
+- **Says what done looks like:** behaviour, tests, numbers, screenshots.
+- **States what this topic adds to the rules:** the `Review:` setting, limits on heavy
+  work, what not to touch.
+- **Stays narrow:** one topic. What's unrelated gets a lead of its own. More on the
+  same topic goes to the lead it has.
+
+## 3. Start the lead
 
 From inside the repo:
 
 ```bash
-<skill dir>/start-lead.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>]
+<skill dir>/start-lead.sh <type>/<slug> --brief <filled brief> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>]
 ```
 
 It does these steps:
@@ -34,9 +49,42 @@ It does these steps:
 3. Runs the project's setup there: dependencies, a venv, copied env files.
    New worktrees have none of the untracked files.
 4. Starts Claude, the lead, in its first tab, `lead`.
+5. Sends it the brief, and waits until it works.
 
 Take the setup command from the project's CLAUDE.md, or the user's rules in
 `settings.sh show` (the coh-settings skill). What it prints is kept only if it fails, in a file the script names.
+
+Then start a wait with the `coh-watch` skill: it is what tells you that the lead is
+done or blocked. The lead sends no message. It asks the user with the
+AskUserQuestion tool, which shows it as blocked, and ends its turn with its report
+as its last message.
+
+### When there's no place for it
+
+The user's limit `Busy at once` counts leads and workers that work or are blocked. When it's reached, or others
+were queued before, the script says `queued` and starts nothing: the topic is kept in a file, with its whole brief and
+its options, and is a gray row in the user's report. So it's safe to forget. The coh-watch skill's `wait-agent.sh` and
+`quiet.sh`, and `sweep.sh`, print it as `start` once there's a place. Then:
+
+```bash
+<skill dir>/start-lead.sh <type>/<slug>        # it has the brief and the options. It starts from the latest default branch
+<skill dir>/queue.sh                           # all that are queued, in their order
+<skill dir>/queue.sh brief <type>/<slug>       # the brief of one
+<skill dir>/queue.sh first <type>/<slug>       # the user wants this one next
+<skill dir>/queue.sh drop <type>/<slug>        # they don't want it any more
+```
+
+To change its brief, run `start-lead.sh` with `--brief` again: it keeps its place. A start that was cut off, or whose setup
+failed, goes on with the same command. It never sends a brief twice.
+
+### When it starts without its brief
+
+A question at its start, such as whether to trust the folder, stops the lead before it has the brief. The script says so, and
+with which command it gets it. For a queued one that is `start-lead.sh <type>/<slug>` again. For any other, once it's ready:
+
+```bash
+herdr agent prompt <type>-<slug> "$(cat <filled brief>)"
+```
 
 ### Which model and effort
 
@@ -70,30 +118,6 @@ If the lead has had workers, use `--resume <session id>` instead of
 
 A lead never goes in a pane beside your own worktree, or in the main
 checkout.
-
-## 3. Brief it
-
-Fill in `brief.md` from this skill's folder, as a file in a temporary folder, and send it. Keep it short: the goal, the
-user's words, what's decided, what done looks like. How a lead works is in `lead.md`,
-which the brief has it read: don't repeat that.
-
-```bash
-herdr agent prompt <type>-<slug> "$(cat <filled brief>)"
-```
-
-A good brief:
-- **Quotes the user exactly.** They may have dictated it. Don't retell it.
-- **Says what is known and ruled out,** so the lead doesn't redo it.
-- **Says what done looks like:** behaviour, tests, numbers, screenshots.
-- **States what this topic adds to the rules:** the `Review:` setting, limits on heavy
-  work, what not to touch.
-- **Stays narrow:** one topic. What's unrelated gets a lead of its own. More on the
-  same topic goes to the lead it has.
-
-Then start a wait with the `coh-watch` skill: it is what tells you that the lead is
-done or blocked. The lead sends no message. It asks the user with the
-AskUserQuestion tool, which shows it as blocked, and ends its turn with its report
-as its last message.
 
 ## Without a code repository
 

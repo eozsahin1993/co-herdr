@@ -29,9 +29,11 @@
 # user (a design to look at, a talk with its lead) is for you to judge before
 # naming a worktree to --remove. To keep one from --remove-done too, put a hold on
 # its branch, as leads do: topic.sh <branch> hold
+# After the list, and after --remove and --drop, it says what can go on or start now: see waiting.sh of coh-watch.
 set -euo pipefail
 # shellcheck source=skills/coh-watch/background-job.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-watch/background-job.sh"
+waiting="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-watch/waiting.sh"
 
 usage() { echo "usage: sweep.sh [--remove <topic>... | --remove-done | --check <topic> [--but <pane>] | --drop <topic> <state>]" >&2; exit 2; }
 mode=list but="" agreed=""
@@ -241,6 +243,8 @@ remove() {
   if [[ $mode == remove-done ]]; then [[ $verdict == "done" && $active == 0 ]] || return 0; fi
   if [[ $verdict == "done" && $active != 0 ]]; then verdict=keep reason="an agent in it is working or blocked"; fi
   if [[ $verdict != "done" ]]; then echo "$ws $label: $verdict ($reason), left alone"; return; fi
+  # Those that wait for it keep that it's merged: its branch, which tells that, goes now.
+  "$waiting" >/dev/null 2>&1 </dev/null || true
   herdr worktree remove --workspace "$ws" ${force[@]+"${force[@]}"} >/dev/null
   msg="$ws $label: removed"
   # -D, as git doesn't know a squash merge. Only the commit that was looked at: a later one stays.
@@ -279,7 +283,8 @@ case $mode in
       IFS=$'\t' read -r verdict branch reason < <(classify "$ws" "$status" "$path") \
         || { verdict=keep branch='?' reason="can't tell what's open in it"; }
       printf '%-5s %-6s %-36s %-40s %s\n' "$verdict" "$ws" "$label" "$branch" "$reason"
-    done <<<"$listing" ;;
+    done <<<"$listing"
+    "$waiting" </dev/null || true ;;
   remove|drop|check)
     for name in "$@"; do
       line=$(find_topic "$name")
@@ -291,7 +296,8 @@ case $mode in
       IFS=$'\t' read -r ws status path label _ <<<"$line"
       if [[ $mode == check ]]; then check_topic "$ws" "$status" "$path" "$label"; exit; fi
       remove "$ws" "$status" "$path" "$label"
-    done ;;
+    done
+    "$waiting" </dev/null || true ;;
   remove-done)
     failed=0
     while IFS=$'\t' read -r ws status path label <&3; do

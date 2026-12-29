@@ -274,6 +274,26 @@ agent_latest() {
   done < <(ls -t "$HOME/.claude/projects/${key:0:200}"*/*.jsonl 2>/dev/null)
 }
 
+# agent_was_told <folder> <since> <text>: whether a session in that folder was given the text, at that time or later. Claude
+# Code writes a message down when its turn begins, or when it waits for one to end. Blanks don't count, as pasting changes them.
+agent_was_told() {
+  local folder key file text
+  folder=$(cd -P "$1" 2>/dev/null && pwd) || folder=$1
+  key=${folder//[^A-Za-z0-9]/-}
+  text=$(LC_ALL=C tr -d '\001-\040\177' <<<"$3")
+  [[ -n $text ]] || return 1
+  for file in "$HOME/.claude/projects/${key:0:200}"*/*.jsonl; do
+    [[ -e $file ]] || continue
+    # shellcheck disable=SC2016  # the $names are jq's
+    if { grep -E '"type": ?"(user|attachment)"' "$file" || true; } | jq -Rr --arg folder "$folder" --argjson since "$2" '(fromjson | select(.cwd == $folder)
+        | select((.timestamp | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) >= $since)
+        | if .type == "user" then .message.content else .attachment.prompt end
+        | if type == "array" then map(.text? // "") | join("") else strings end | split("\n") | join(""))?' \
+      | LC_ALL=C tr -d '\001-\011\013-\040\177' | LC_ALL=C grep -F -f <(printf '%s\n' "$text") >/dev/null; then return 0; fi
+  done
+  return 1
+}
+
 # agent_process <info>: the Claude process in front there, as {pid, argv, cwd}, or nothing.
 agent_process() {
   jq -c '.foreground_process_group_id as $group

@@ -41,6 +41,13 @@ elif [[ $merge != me && -z $told ]]; then
   no "the project's Merge setting is you, and nobody wrote down that the user wants this one merged. If they told you or its lead: topic.sh $branch merge '<their words>'"
 fi
 [[ $(of_topic coordHold) != true ]] || no "on hold: ${why:-the user is talking with its lead}"
+waits=$(of_topic coordWaits)
+if [[ -n $waits ]]; then
+  case $("$here/waiting.sh" --facts | awk -F'\t' -v branch="$branch" '$1 == branch { print $3 }') in
+    merged|over) ;;
+    *) no "it waits until $waits is merged. If it needs to wait no longer: topic.sh $branch go" ;;
+  esac
+fi
 same=""
 if ! git show-ref --verify --quiet "refs/heads/$branch"; then
   same=$(git for-each-ref --contains "$checked" --format='%(refname:short)' refs/heads | paste -sd, -)

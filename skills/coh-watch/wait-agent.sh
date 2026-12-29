@@ -29,7 +29,8 @@
 # hook is read by its screen: then it's blocked, settled, done or gone, and nothing about what it said.
 #
 # With a lead whose turn is over, it also prints the settings in force, for its coordinator, who may
-# have forgotten them in a long chat.
+# have forgotten them in a long chat. And below that what else can go on or start now: see waiting.sh. That also
+# after gone and died, as its place is free.
 #
 # Run it in the background and act when it returns. The agent is a lead or a lead's worker.
 # wait-worker.sh is this script's old name, which sessions from before the change still use.
@@ -55,8 +56,23 @@ done
 
 # status: nothing if herdr doesn't have it any more, which is no reason to end here without a word.
 status() { herdr agent get "$agent" 2>/dev/null | jq -r '.result.agent.agent_status // empty' 2>/dev/null || true; }
+here=$(git rev-parse --show-toplevel 2>/dev/null || true)
+can_go_on() { "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/waiting.sh" 2>/dev/null || true; }
+# in_force: not for a lead that waits for a worker in its own worktree.
+in_force() {
+  [[ -n $here && $(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) != "$here" ]] || return 0
+  "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-settings/settings.sh" line 2>/dev/null \
+    || echo "in force now: unknown, as the settings can't be read. The coh-settings skill's settings.sh show says why"
+  can_go_on
+}
+# lost: ends this for one that is gone or dead, which has left a place. A lead's own workers have its worktree's name.
+lost() {
+  if [[ -n $cwd ]]; then in_force
+  elif [[ -n $here && $agent != "${here##*/}"-* ]]; then can_go_on; fi
+  exit 1
+}
 # died <its worktree> [<more>]: exits.
-died() { echo "$agent died: its process ended in the middle of its work. What it did is in $1${2:-}"; turn_now "$file" wrote; exit 1; }
+died() { echo "$agent died: its process ended in the middle of its work. What it did is in $1${2:-}"; turn_now "$file" wrote; lost; }
 turn() { turn_now "$file" "$1"; }
 # since: when what is written down of it is from.
 since() { turn '.handover.at // .turn.ended // empty | floor | strflocaltime("%b %d, %H:%M")'; }
@@ -71,7 +87,7 @@ gone() {
     if all=$(herdr agent list 2>/dev/null) && jq -e '.result.agents | arrays' <<<"$all" >/dev/null 2>&1; then
       if jq -e --arg name "$agent" 'any(.result.agents[]; .name == $name)' <<<"$all" >/dev/null; then
         # Not without end, if herdr has it and still can't do what it's asked.
-        back=$((back + 1)); (( back <= 60 )) || { echo "$agent gone: herdr has it, but gives no answer about it"; turn wrote; exit 1; }
+        back=$((back + 1)); (( back <= 60 )) || { echo "$agent gone: herdr has it, but gives no answer about it"; turn wrote; lost; }
         sleep "${WAIT_DEAD:-1}"; return 0
       fi
       # What is in its pane now, under another name, or its pane if it has none.
@@ -80,16 +96,16 @@ gone() {
       # Right after a start, herdr may not know it yet, or not its name.
       if [[ -n $name && $name != "$pane" ]] || (( i >= 10 )); then
         echo "$agent gone: herdr has no agent of that name now, but its process goes on${name:+, as $name}. To wait for it, it needs its name back: herdr agent rename ${name:-<its pane>} $agent"
-        turn wrote; exit 1
+        turn wrote; lost
       fi
-    elif (( i >= 10 )); then echo "$agent gone: herdr doesn't answer. Wait again once it's back"; turn wrote; exit 1; fi
+    elif (( i >= 10 )); then echo "$agent gone: herdr doesn't answer. Wait again once it's back"; turn wrote; lost; fi
     i=$((i + 1)); sleep "${WAIT_DEAD:-1}"
   done
   if turn_unfinished "$file"; then died "$cwd"; fi
   if [[ -n $(since) ]]; then echo "$agent gone. Written down last, at $(since):"; turn_tell "$file" "$agent"
   elif [[ -n $file || -n $pane ]]; then echo "$agent gone"; turn wrote
   else echo "no live agent named $agent" >&2; fi
-  exit 1
+  lost
 }
 find_it() {
   found=$(herdr agent get "$agent" 2>/dev/null) || found=""
@@ -108,13 +124,6 @@ look() { while state=$(status); [[ -z $state ]]; do gone; done; }
 kind=$(jq -r '.result.agent.agent // empty' <<<"$found")
 start=$(git -C "$cwd" rev-parse HEAD 2>/dev/null || true)
 
-# in_force: not for a lead that waits for a worker in its own worktree.
-here=$(git rev-parse --show-toplevel 2>/dev/null || true)
-in_force() {
-  [[ -n $here && $(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) != "$here" ]] || return 0
-  "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-settings/settings.sh" line 2>/dev/null \
-    || echo "in force now: unknown, as the settings can't be read. The coh-settings skill's settings.sh show says why"
-}
 busy() { herdr agent read "$agent" --source visible 2>/dev/null | shows_background_job "$kind"; }
 
 file=$(turn_file "$agent" "$cwd")

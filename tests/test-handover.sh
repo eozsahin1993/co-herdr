@@ -290,6 +290,34 @@ END
   PATH="$T/bin:$PATH" passes "$wait_agent" feat-x; has "feat-x answered"; [[ ! -e $T/spun ]] || fail "it asked 40 times without a pause"
 }
 
+# Its place is free then, so the coordinator is told what else can go on: here feat/b, as what it waited for is merged.
+each_end_without_the_lead_says_what_can_go_on() {
+  lead; mkdir "$T/bin"; git branch feat/b main; git config branch.feat/b.coordWaits feat/a
+  git config branch.feat/b.coordWaitsDone "$(git commit-tree -m "feat/a" "main^{tree}")"; cd "$repo" || exit 1
+  over() { exits 1 "$wait_agent" feat-x "${@:2}"; has "$1"; has "go    feat/b"; equals "$(grep -c "^go " <<<"$out")" 1; ( cd "$path" && now_is idle ); }
+  local PATH="$T/bin:$PATH" how gone
+  # herdr <condition>: it fails if that is so.
+  herdr_fails() { printf '#!/usr/bin/env bash\nif %s; then exit 1; fi\nexec %q "$@"\n' "$1" "$root/tests/fakes/herdr" >"$T/bin/herdr"; chmod +x "$T/bin/herdr"; }
+  # shellcheck disable=SC2016
+  { asks; herdr_fails '[[ $1 == agent && $2 == get ]]'; over "gives no answer about it"; }
+  herdr_fails true; over "herdr doesn't answer"; rm "$T/bin/herdr"
+  for how in "" --next --now; do
+    # shellcheck disable=SC2086
+    { asks; killed; over "feat-x died: " $how; : >"$FAKE/agents"; over "feat-x died: " $how; }
+    asks; passes "$handover" answered </dev/null; stop "Yes."; killed; : >"$FAKE/agents"
+    # shellcheck disable=SC2086
+    over "feat-x gone. Written down last" $how
+  done
+  # During the wait.
+  asks; stop "CI runs" "$job"; ( exit ) & gone=$!; wait "$gone"
+  printf 'jq -c ".pid = %s" %q >%q; mv %q %q\n' "$gone" "$TURN_FILE" "$T/n" "$T/n" "$TURN_FILE" >"$FAKE/meanwhile"; WAIT_START_MS=1 over "feat-x died: "
+  asks; printf 'jq -c ".name = \\"feat-z\\"" %q >%q; mv %q %q\n' "$FAKE/agents" "$T/n" "$T/n" "$FAKE/agents" >"$FAKE/meanwhile"; WAIT_START_MS=1 over "goes on, as feat-z"
+  rm "$TURN_FILE"; printf ': >%q\n' "$FAKE/agents" >"$FAKE/meanwhile"; WAIT_START_MS=1 over "feat-x gone"
+  : >"$FAKE/agents"; over "no live agent named feat-x"
+  # A lead that waits for a worker in its own worktree starts no other topic.
+  cd "$path" || exit 1; asks; killed; exits 1 "$wait_agent" feat-x; has "feat-x died: "; lacks "feat/b"
+}
+
 # Every way in which a wait ends, not only --now.
 each_end_of_a_wait_says_that_the_user_wrote() {
   lead; asks; prompt "use blue"; stop "OK."; now_is blocked; passes "$wait_agent" feat-x; has "feat-x blocked"; has "the user wrote to it at"
@@ -408,6 +436,7 @@ check nor_does_it_make_one_without_the_hook_gone
 check one_that_was_started_again_and_renamed_isnt_dead
 check one_missing_answer_doesnt_make_an_old_question_a_new_one
 check a_wait_that_fails_at_once_doesnt_spin
+check each_end_without_the_lead_says_what_can_go_on
 check each_end_of_a_wait_says_that_the_user_wrote
 check the_users_word_outlives_the_lead
 check one_that_loses_its_hook_is_waited_for_by_its_screen
