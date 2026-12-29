@@ -43,11 +43,11 @@ those.
   begin with "From the coordinator:" aren't the user typing here.
 - While you two are talking, keep the pull request from being merged and this
   worktree from being removed: `~/.claude/skills/coh-watch/topic.sh <type>/<slug> hold`.
-  Once it's settled, run that with `release` and end your turn with your report.
+  Once it's settled, run that with `release` and hand over, as below.
   If `topic.sh <type>/<slug>` alone shows a hold with a reason of its own, leave that on.
 - If they ask to review this topic themselves, or to see it before it goes in, run that script with
-  `review '<their words>'`, and when they say it can be merged, with `merge '<their words>'`. Say either in
-  your report: the coordinator merges, not you.
+  `review '<their words>'`, and when they say it can be merged, with `merge '<their words>'`. Say either
+  under `open` when you hand over: the coordinator merges, not you.
 - Don't ask them to approve a design or a text that neither they nor your brief wants to see first. Put
   it in your report, and go on. Your own guess that they may like to see it is no review.
 
@@ -68,11 +68,34 @@ those.
    Push those to the repo's `screenshots` branch under `pr-<number>/` (an orphan
    branch, never merged) and embed them in the description. If you can't run the
    app, ask the user. If nobody can see the change, say so there instead.
-5. Close your workers' tabs, then end your turn with your report as your last
-   message, and don't message anyone: the coordinator waits for your turn to end
-   and reads it here. A few lines:
+5. Close your workers' tabs. Then hand over, as the next section says, and end your turn with your
+   report as your last message. The user reads it here. A few lines:
    - what changed, with the pull request link;
    - what you ran, with the results, and what you didn't run;
    - what the review found, and whether CI is green;
    - whether the user reviews this topic, or a hold is still on;
    - anything the user should decide or look at.
+
+## Handing over
+
+The coordinator waits for your turn to end, and gets only what you hand over, not your last message. So
+before you end a turn that it began with a prompt, run this, and don't message anyone:
+
+```bash
+~/.claude/skills/coh-watch/handover.sh ready <<'END'
+user: <what the user can see or do now, in plain words, as it's passed on to them>
+tested: <what you ran, with the results, and what you didn't run>
+review: <what the review found, and what you did about it>
+open: <what the user or the coordinator should decide or know, or: nothing>
+END
+```
+
+- `ready`: the topic is done. It looks up the pull request, the commit, CI and the review itself, and says
+  what's missing if one of them isn't right.
+- `answered`: it asked you something, or for something without a pull request, such as a plan. Your last
+  message goes along with it, so that one has the answer.
+- `stuck`: you can't go on by yourself, and it's nothing that the user can answer here. `open` says what's in the way.
+
+It isn't needed when you only wait for a background job of your own, such as CI: your next turn comes. Nor
+when the user wrote to you here: then hand over once what the coordinator asked for is done.
+If you forget it, you're sent back once.

@@ -9,7 +9,7 @@
 #   if   something only you know: merge only if it's so
 #   yes  the pull request, and the option that merges that commit and no later one
 # Without a yes, the coordinator's hook lets no merge through.
-# It can't see whether the user wrote to the lead since its report: read that first.
+# It can't see whether the user wrote to the lead since it handed over: wait-agent.sh <lead> --now says so.
 set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: may-merge.sh <branch> <checked commit>" >&2; exit 2; }

@@ -1,34 +1,47 @@
 #!/usr/bin/env bash
 # Wait, with herdr's own event-based wait and no polling, until an agent has finished
-# its turn: blocked on a question, or done/idle with no background shell of its
-# own still running. With --commit, also say whether it has made a new commit
-# and left a clean tree, for one whose job ends in a commit.
+# its turn: blocked on a question, or done/idle with no background job of its
+# own still running. Then say what it handed over. With --commit, also say whether it has made a
+# new commit and left a clean tree, for one whose job ends in a commit.
 #
 #   wait-agent.sh <agent> [--commit] [--next]
+#   wait-agent.sh <agent> --now
 #
 # --next is for one that waits on an answer: it first waits, however long,
 # for it to go on, whoever answers it. Without it, one still blocked
 # returns "blocked" again at once.
+# --now doesn't wait: what it handed over or said last.
 #
-# Prints "<agent> blocked", "<agent> settled" or, with --commit,
-# "<agent> done" and the new commits. Run it in the background and act when it returns.
-# For a coordinator, the settings in force are below that, as it decides next what to do with
-# the topic, and what it read at its start may be long ago, or have changed since.
+# The first line it prints is "<agent> <word>", and what the agent said is below it. The words:
+#   blocked                  it waits on an answer or an approval
+#   ready, answered, stuck   a lead handed over: see handover.sh
+#   settled                  its turn is over without that; with --commit it can be "done", and the new commits
+#   failed, stopped          its turn ended by an error, such as a usage limit, or by Esc in its pane
+#   died                     its process is gone in the middle of a turn. herdr counts that as done
+#   gone                     it isn't there any more
+# How its turn ended comes from what hook.sh writes down (turn.sh). One that was started without that
+# hook is read by its screen: then it's blocked, settled, done or gone, and nothing about what it said.
 #
-# The agent is a lead or a lead's worker. wait-worker.sh is this script's old name,
-# which sessions from before the change still use.
+# With a lead whose turn is over, it also prints the settings in force, for its coordinator, who may
+# have forgotten them in a long chat.
+#
+# Run it in the background and act when it returns. The agent is a lead or a lead's worker.
+# wait-worker.sh is this script's old name, which sessions from before the change still use.
 set -euo pipefail
 # shellcheck source=skills/coh-watch/background-job.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/background-job.sh"
+# shellcheck source=skills/coh-watch/turn.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/turn.sh"
 
-usage() { echo "usage: wait-agent.sh <agent> [--commit] [--next]" >&2; exit 2; }
+usage() { echo "usage: wait-agent.sh <agent> [--commit] [--next], or wait-agent.sh <agent> --now" >&2; exit 2; }
 [[ $# -ge 1 && $1 != -* ]] || usage
 agent=$1; shift
-commit=false next=false
+commit=false next=false now=false
 for flag in "$@"; do
   case $flag in
     --commit) commit=true ;;
     --next) next=true ;;
+    --now) now=true ;;
     *) usage ;;
   esac
 done
@@ -47,34 +60,91 @@ in_force() {
 }
 busy() { herdr agent read "$agent" --source visible 2>/dev/null | shows_background_job "$kind"; }
 
+file=$(turn_file "$agent" "$cwd")
+hooks=false; if turn_hooks "$file"; then hooks=true; fi
+turn() { turn_read "$file" "$1"; }
+earlier=$(turn '.handover.at // empty')
+# tell: what it handed over or said, with the word first. $1 is for the end of that first line.
+tell() {
+  local text; text=$(turn_tell "$file" "$agent")
+  if $commit && [[ -n $commits && $text == "$agent settled"* ]]; then text="$agent done"$'\n'"$commits${text#"${text%%$'\n'*}"}"; fi
+  printf '%s%s\n' "${text%%$'\n'*}" "${1:-}"
+  [[ $text != *$'\n'* ]] || printf '%s\n' "${text#*$'\n'}"
+}
+if $now; then
+  if [[ $(status) == blocked ]]; then echo "$agent blocked"; exit 0; fi
+  if ! $hooks && [[ -z $earlier ]]; then
+    echo "$agent has no hook that keeps what it says. The end of its screen:"
+    herdr agent read "$agent" --source recent-unwrapped --lines 40 || herdr agent read "$agent" --source visible
+  elif $hooks && [[ $(turn '.turn != null and .turn.ended == null') == true ]]; then echo "$agent is in the middle of a turn"
+  else tell; fi
+  exit 0
+fi
+
+# gone: it isn't there any more. Exits.
+gone() {
+  if $hooks && [[ $(turn '.turn != null and .turn.ended == null') == true ]]; then
+    echo "$agent died: its process ended in the middle of its turn. What it did is in $cwd"
+  else echo "$agent gone"; fi
+  exit 1
+}
+# until_it <herdr's words for a state>...: waits until it's in one of these. With hooks also until its turn is
+# another one, looked at once a minute: herdr can miss a short one.
+until_it() {
+  local state args=() was
+  for state in "$@"; do args+=(--until "$state"); done
+  if ! $hooks; then herdr agent wait "$agent" "${args[@]}" >/dev/null || gone; return; fi
+  was=$(turn '.turn.n // 0')
+  until herdr agent wait "$agent" "${args[@]}" --timeout "${WAIT_LOOK_MS:-60000}" >/dev/null 2>&1; do
+    [[ -n $(status) ]] || gone
+    [[ $(turn '.turn.n // 0') == "$was" ]] || return 0
+  done
+}
+
 # herdr's own wait blocks until the agent's state changes, so nothing polls.
 if $next; then
   # One that is blocked goes on by working, or by ending its turn there.
-  states=(--until working --until blocked)
-  [[ $(status) == blocked ]] && states=(--until working --until idle --until "done")
-  herdr agent wait "$agent" "${states[@]}" >/dev/null || { echo "$agent gone"; exit 1; }
+  states=(working blocked)
+  [[ $(status) == blocked ]] && states=(working idle "done")
+  until_it "${states[@]}"
 fi
 # A prompt just sent may not have started a turn yet: wait for it to. The same
 # goes for a question just closed, with its answer still to be sent (answer.sh).
 herdr agent wait "$agent" --until working --until blocked --timeout "${WAIT_START_MS:-30000}" >/dev/null 2>&1 || true
+looks=0
 while :; do
-  herdr agent wait "$agent" >/dev/null || { echo "$agent gone"; exit 1; }   # idle, done or blocked
+  herdr agent wait "$agent" >/dev/null || gone   # idle, done or blocked
   s=$(status)
+  [[ -n $s ]] || gone
   [[ $s == blocked ]] && { echo "$agent blocked"; exit 0; }
-  if busy; then
+  how=settled
+  if $hooks; then
+    how=$(turn 'if .turn == null then "settled" elif .turn.ended == null then "runs" elif .handover == null and (.turn.waits | length) > 0 then "waits" else "settled" end')
+    if [[ $how == runs ]]; then
+      # herdr says it's over, and the hook doesn't. Either it was killed, which herdr finds out in a moment, or the hook is late.
+      turn_hooks "$file" || gone
+      looks=$((looks + 1))
+      if (( looks <= ${WAIT_HOOK_LOOKS:-20} )); then sleep 0.5; continue; fi
+    fi
+  elif busy; then how=waits; fi
+  if [[ $how == waits ]]; then
     # Idle, but a background job of its own still runs. It takes a new turn
     # when the job ends: wait for that turn to start, then for it to end.
-    herdr agent wait "$agent" --until working --until blocked >/dev/null || { echo "$agent gone"; exit 1; }
+    until_it working blocked
+    looks=0
     continue
   fi
-  if ! $commit; then echo "$agent settled"; in_force; exit 0; fi
-  head=$(git -C "$cwd" rev-parse HEAD)
-  if [[ $head != "$start" && -z $(git -C "$cwd" status --porcelain) ]]; then
-    echo "$agent done"
-    git -C "$cwd" log --oneline "$start..$head"
-    in_force; exit 0
+  commits=""
+  if $commit; then
+    head=$(git -C "$cwd" rev-parse HEAD)
+    if [[ $head != "$start" && -z $(git -C "$cwd" status --porcelain) ]]; then commits=$(git -C "$cwd" log --oneline "$start..$head"); fi
   fi
-  # Its turn is over without one: it may have ended with a question, and this
+  # Without a commit its turn is over all the same: it may have ended with a question, and this
   # wait is the only signal.
-  echo "$agent settled, without a new commit and a clean tree"; in_force; exit 0
+  without=""; if $commit && [[ -z $commits ]]; then without=", without a new commit and a clean tree"; fi
+  if $hooks && [[ $how == runs ]]; then echo "$agent settled$without. Its hook didn't say how its turn ended, so look with: herdr agent read $agent"
+  elif $hooks || [[ $(turn '.handover.at // empty') != "$earlier" ]]; then tell "$without"
+  elif [[ -n $commits ]]; then printf '%s done\n%s\n' "$agent" "$commits"
+  else echo "$agent settled$without"; fi
+  in_force; exit 0
 done

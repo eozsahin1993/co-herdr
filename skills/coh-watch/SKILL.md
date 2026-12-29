@@ -17,29 +17,38 @@ waits with the Bash tool's `run_in_background`.
 <skill dir>/wait-agent.sh <agent>            # its turn is over
 <skill dir>/wait-agent.sh <agent> --commit   # ...and whether it has committed, with a clean tree
 <skill dir>/wait-agent.sh <agent> --next     # it was blocked: it has gone on, and that turn is over
+<skill dir>/wait-agent.sh <agent> --now      # no wait: what it handed over or said last
 ```
 
-It returns on:
+It prints one word after the agent's name, and below it what the agent said:
 
 - `blocked`: it waits on an approval or a question. As a coordinator, tell the user
   which lead is blocked, in one line and a push notification, but not what it asks:
   they read and answer it in its pane. Don't answer it yourself.
-- `settled` or `done`: it is done or idle, and no background shell of its own
+- `ready`, `answered` or `stuck`: a lead handed over, in the fields that `handover.sh` checked. The commit, the
+  pull request, CI and the review are looked up, not claimed. The rest is a claim: verify it.
+- `settled` or `done`: its turn is over without that, and no background job of its own
   still runs. One that says "I'll be notified when the run ends" isn't
-  finished, and this waits past that.
+  finished, and this waits past that. A worker's last message is its report, and is printed whole.
+- `failed`: an error ended its turn, such as a usage limit. `stopped`: someone pressed Esc in its pane.
+- `died`: its process is gone in the middle of a turn. `gone`: it isn't there any more.
 
 When a lead's turn is over, it also prints the settings in force, for its coordinator. Go by that line
 for the settings, not by what you remember of them.
 
-Then read its last message with
-`herdr agent read <agent> --source recent-unwrapped --lines 40`, and more lines only
-if its start is cut off. A report is a claim: verify it. Leads ask with the AskUserQuestion tool, so a question shows as
+One that was started before the hook for this was there only gets `blocked`, `settled`, `done` or `gone`. Then
+`--now` shows the end of its screen. Leads ask with the AskUserQuestion tool, so a question shows as
 blocked. If a lead still ended its turn with one in plain text, tell it to ask with
 that tool. A worker has no such tool: its question is for its lead.
 
 After `blocked`, wait again at once with `--next`, before any answer is passed on. It returns only once the agent has gone
 on and ended that turn, whether the user answered it in its pane or had you
 pass the answer on. The wait is the only signal: agents don't message you.
+
+## Handing over
+
+For a lead, at the end of a turn that the coordinator began: `<skill dir>/handover.sh ready`, `answered` or
+`stuck`, as the coh-kickoff skill's `lead.md` says. Workers don't: their last message goes to their lead.
 
 ## Passing an answer on
 
@@ -64,7 +73,7 @@ It looks at the project's `Merge:` setting, what the user said about this topic,
 request, that its head is the commit you checked, and CI on that commit. Each
 `no` rules the merge out. Each `if` is for you to judge, and so are the user's rules, which it prints first. `yes` comes with the
 option for `gh pr merge` that takes that commit and no later one. It can't see
-whether the user wrote to the lead since its report: read that yourself.
+whether the user wrote to the lead since it handed over: `wait-agent.sh <lead> --now` says so.
 
 ## What the user said about a topic
 
@@ -120,8 +129,8 @@ The backup for a wait that was lost: run it at each start, restart and
 compaction. Each line is one lead, with its herdr status and its open pull
 request, and starts with what to do:
 
-- `read`: its turn is over, it's blocked, or herdr can't tell. Read it, and take
-  the next step.
+- `read`: its turn is over, it's blocked, or herdr can't tell. Read it with `wait-agent.sh <lead> --now`, and take
+  the next step. If it has handed over, the line says as what.
 - `wait`: it's working, or a background job of its own is. Start a wait again,
   unless one still runs.
 
@@ -136,8 +145,11 @@ before it gives up, default 5) can be set in the environment.
 `WAIT_START_MS` (default 30000) is how long `wait-agent.sh` gives a prompt
 just sent to start a turn.
 
+How a turn ended and what was said comes from `hook.sh`, which Claude Code runs in each lead and worker. It keeps that
+in one small file per agent, in the git folder of its worktree: `turn.sh` says what's in it.
+
 `wait-agent.sh`, `quiet.sh` and the coh-cleanup skill's `sweep.sh` share
-`background-job.sh`, which finds a running background job on an agent's screen. How each
+`background-job.sh`, which finds a running background job on an agent's screen, for one without that hook and before a worktree is removed. How each
 kind of agent shows one is in `agents/`: for Claude Code in the footer, and nowhere else.
 
 Requires `herdr`, `jq`, `git` and, for CI, `gh`.

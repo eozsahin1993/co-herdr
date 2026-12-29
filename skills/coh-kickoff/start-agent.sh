@@ -14,6 +14,8 @@ die() { echo "$(basename "$0" .sh): $*" >&2; exit 1; }
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/installed.sh"
 # shellcheck source=agents/load.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../agents/load.sh"
+# shellcheck source=skills/coh-watch/turn.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-watch/turn.sh"
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 repo=$(basename "$(dirname "$common")")
 # shellcheck disable=SC2034  # for the scripts that source this
@@ -82,7 +84,7 @@ start_agent() {
   mode=${mode:-auto}
   color=$(setting "Message color")
   # A lead's new worktree is $path, and a worker shares its lead's.
-  agent_topic_args "$3" "$mode" "$model" "$effort" "${path:-$here}" "$color"
+  agent_topic_args "$3" "$mode" "$model" "$effort" "${path:-$here}" "$color" "$(turn_file "$1" "${path:-$here}")"
   herdr agent start "$1" --kind "$agent_kind" --pane "$2" -- "${agent_args[@]}" >/dev/null \
     || die "$agent_name didn't come up ready in pane $2 (a trust prompt?); check it with: herdr agent read $1"
 }

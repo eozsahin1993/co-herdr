@@ -20,6 +20,16 @@ wait_for_a_background_job() {
   line wait idle
 }
 
+# turn <JSON>: what its hook wrote down.
+turn() { mkdir -p "$repo/.git/worktrees/feat-x/turns"; jq -nc --argjson pid $$ "{version: 1, role: \"lead\", pid: \$pid} + $1" >"$repo/.git/worktrees/feat-x/turns/feat-x.json"; }
+what_the_hook_wrote_counts_and_not_the_screen() {
+  lead idle; claude_screen w1 "" "⏵⏵ auto mode on · 1 shell · ↓ to manage"
+  turn '{turn: {ended: 1, waits: []}}'; line read idle
+  claude_screen w1 "" "⏵⏵ auto mode on"
+  turn '{turn: {ended: 1, waits: [{type: "shell"}]}}'; line wait idle
+  turn '{turn: {ended: 1, waits: [{type: "shell"}]}, handover: {state: "ready"}}'; line read idle "handed over: ready"
+}
+
 text_about_shells_on_the_screen_is_no_background_job() {
   lead idle; claude_screen w1 '  screen w1 "2 shells still running"' "⏵⏵ auto mode on"
   line read idle
@@ -80,6 +90,7 @@ check read_a_blocked_one
 check read_one_herdr_cant_tell
 check wait_for_a_working_one
 check wait_for_a_background_job
+check what_the_hook_wrote_counts_and_not_the_screen
 check text_about_shells_on_the_screen_is_no_background_job
 check only_this_repos_leads_are_listed
 check coordinators_and_the_general_session_are_not_listed

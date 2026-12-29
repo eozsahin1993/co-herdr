@@ -105,11 +105,11 @@ model_args() {
 }
 
 # agent_topic_args lead|worker <permission mode> <model, or nothing> <effort, or nothing> <folder> <message color, or
-# nothing>: how a lead or a worker is started, in $agent_args. The settings are for that session only, in one
+# nothing> <the file for its turns>: how a lead or a worker is started, in $agent_args. The settings are for that session only, in one
 # --settings. A worker notifies nobody, and can't ask the user anything.
 agent_topic_args() {
-  local settings more='{}' reviews
-  reviews=$(agent_reviews)
+  local settings more='{}' hooks
+  hooks=$(agent_hooks "${7:-}")
   if [[ $1 == worker ]]; then
     more='{
       "preferredNotifChannel": "notifications_disabled",
@@ -119,7 +119,7 @@ agent_topic_args() {
   fi
   agent_args=(--permission-mode "$2")
   model_args "$3" "$4"
-  settings=$(agent_status_line "$5" | jq -c --argjson more "$more" --argjson reviews "$reviews" --argjson look "$(agent_look "${6:-}")" '. * $more * $reviews + $look')
+  settings=$(agent_status_line "$5" | jq -c --argjson more "$more" --argjson hooks "$hooks" --argjson look "$(agent_look "${6:-}")" '. * $more * $hooks + $look')
   agent_args+=(--settings "$settings")
 }
 # agent_clean_env: takes out of the environment what is meant for the coordinator that runs
@@ -209,13 +209,14 @@ agent_lighter='{
     "docs", "docx", "google-workspace", "import-memory", "iphone-widget-builder", "morning", "pdf", "pptx",
     "skill-creator", "xlsx"] | map("anthropic-skills:" + .)) | map({(.): "name-only"}) | add)
 }'
-# agent_reviews: the hooks that end a review with what it stands for, the reviewer's subagent, and keep what it
-# said: the coh-review skill's hook.sh. The variable tells review.sh that they are there. An event that a Claude
-# Code doesn't know is skipped.
-agent_reviews() {
-  jq -nc --arg command "${agents_dir%/*}/skills/coh-review/hook.sh" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
-    | {env: {COH_REVIEW_HOOK: "1"}, hooks: ((["SubagentStop", "Stop", "StopFailure", "Interrupt", "SessionEnd"] | map({(.): [{hooks: $hook}]}) | add)
-      + {PostToolUse: [{matcher: "TaskStop", hooks: $hook}]})}'
+# agent_hooks [<the file for its turns>]: the one hook that a session gets, besides the coordinator's guard: the coh-watch
+# skill's hook.sh. It ends a review with what the reviewer said, which COH_REVIEW_HOOK tells review.sh, and, for a lead or
+# a worker, writes down its turns in that file. An event that a Claude Code doesn't know is skipped.
+agent_hooks() {
+  jq -nc --arg command "${agents_dir%/*}/skills/coh-watch/hook.sh" --arg turns "${1:-}" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
+    | {env: ({COH_REVIEW_HOOK: "1"} + if $turns == "" then {} else {TURN_FILE: $turns} end),
+      hooks: ((["SubagentStop", "Stop", "StopFailure", "Interrupt", "SessionEnd"] + if $turns == "" then [] else ["SessionStart", "UserPromptSubmit"] end
+        | map({(.): [{hooks: $hook}]}) | add) + {PostToolUse: [{matcher: "TaskStop", hooks: $hook}]})}'
 }
 # agent_guard: the hooks that hold a coordinator, and its subagents, to its role: bin/guard.sh
 # refuses changes to files, commits and pushes. The user's own hooks run beside them.
@@ -233,8 +234,8 @@ agent_coordinator_args() {
   local status_line
   status_line=$(agent_status_line "$2")
   agent_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt-file "$prompt_file"
-    --settings "$(jq -c --arg at "${4:-}" --argjson look "$(agent_look "${5:-}")" --argjson guard "$(agent_guard)" --argjson reviews "$(agent_reviews)" \
-      "(. + $agent_lighter"' + $guard * $reviews + $look) * if $at == "" then {} else {autoCompactWindow: ($at | tonumber), env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: $at}} end' <<<"$status_line")")
+    --settings "$(jq -c --arg at "${4:-}" --argjson look "$(agent_look "${5:-}")" --argjson guard "$(agent_guard)" --argjson hooks "$(agent_hooks)" \
+      "(. + $agent_lighter"' + $guard * $hooks + $look) * if $at == "" then {} else {autoCompactWindow: ($at | tonumber), env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: $at}} end' <<<"$status_line")")
   model_args "${6:-}" "${7:-}"
 }
 # agent_general_args <name> <its coordinator's name> <permission mode> <default branch, or nothing outside a repo> <message color, or nothing>: the same for a general session.

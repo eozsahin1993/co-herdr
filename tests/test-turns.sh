@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# skills/coh-watch/hook.sh and turn.sh: what is written down about the turns of a lead or a worker
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+# shellcheck source=tests/turns.sh
+source "$(dirname "$0")/turns.sh"
+
+a_turn_is_written_down() {
+  lead; equals "$(kept '[.version, .agent, .role, .turn, .owed]')" '[1,"feat-x","lead",null,false]'
+  asks; equals "$(kept '[.turn.n, .turn.by, .turn.ended, .owed]')" '[1,"coordinator",null,true]'
+  stop "The tests run." "$job"
+  equals "$(kept '[.turn.how, .turn.waits, .turn.said, .turn.ended != null]')" '["done",[{"type":"shell","what":"npm test"}],"The tests run.",true]'
+  prompt "<task-notification>it ended</task-notification>"; equals "$(kept '[.turn.n, .turn.by, .owed]')" '[2,"itself",true]'
+  event StopFailure '{error: "rate_limit"}'; equals "$(kept '[.turn.how, .turn.why]')" '["failed","rate_limit"]'
+  prompt "hello"; event Interrupt '{reason: "stop"}'; equals "$(kept '[.turn.by, .turn.how, .user_wrote != null]')" '["user","stopped",true]'
+}
+
+nobody_else_can_read_it() { lead; asks; [[ $(find "$TURN_FILE" -perm 600) ]] || fail "$(ls -l "$TURN_FILE")"; }
+
+git_never_sees_it_and_it_goes_with_the_worktree() {
+  lead; asks; equals "$(git status --porcelain)" ""
+  cd "$repo" || exit 1; git worktree remove "$path"; [[ ! -e $TURN_FILE ]] || fail "it's still there"
+}
+
+a_lead_that_forgets_is_sent_back_once() {
+  lead; asks; stop; sent_back
+  equals "$(kept .turn.ended)" null  # its turn goes on
+  stop; let_go; equals "$(kept .turn.how)" '"done"'
+  prompt "<task-notification>x</task-notification>"; stop; let_go
+  asks "and this"; stop; sent_back; stop; let_go
+}
+
+a_long_brief_counts_as_the_coordinators() {
+  lead; prompt $'\n\n<pasted_content id="ab12">\nFrom the coordinator: you are the lead'; stop; sent_back
+}
+
+the_users_own_chat_is_never_sent_back() {
+  lead; prompt "what does this do?"; stop; let_go
+  asks; prompt "use blue instead"; stop; let_go
+  prompt "<task-notification>x</task-notification>"; stop; let_go
+  asks; event SessionStart '{source: "clear"}'; prompt "hi"; stop; let_go
+}
+
+nor_one_that_waits_is_on_hold_or_goes_on_already() {
+  lead; asks; stop "waiting" "$job"; let_go
+  git config branch.feat/x.coordHold true; asks; stop; let_go
+  git config --unset branch.feat/x.coordHold
+  asks; event Stop '{stop_hook_active: true, last_assistant_message: "x", background_tasks: []}'; let_go
+}
+
+nor_a_worker_or_a_session_without_a_file_for_it() {
+  lead; export HERDR_COORD_WORKER=1; asks; stop; let_go; equals "$(kept .role)" '"worker"'
+  unset HERDR_COORD_WORKER; asks
+  ( unset TURN_FILE; stop; let_go ) || exit 1
+}
+
+# Else it would be asked again and again.
+nor_where_that_cant_be_written_down() {
+  lead; asks; cp "$TURN_FILE" "$T/kept"; chmod 500 "${TURN_FILE%/*}"
+  stop; chmod 700 "${TURN_FILE%/*}"; let_go
+  cmp "$T/kept" "$TURN_FILE" || fail "it changed"
+}
+
+one_that_was_killed_while_it_wrote_stops_nobody() {
+  lead; mkdir "$TURN_FILE.lock"; asks; equals "$(kept .owed)" true
+  [[ ! -e $TURN_FILE.lock ]] || fail "the lock is still there"
+}
+
+two_at_once_lose_nothing() {
+  lead; asks; local text
+  for text in one two three four; do prompt "$text" & done
+  "$handover" answered </dev/null >/dev/null &
+  wait
+  equals "$(kept '[.version, .handover.state, .user_wrote != null, .turn.n]')" '[1,"answered",true,1]'
+}
+
+a_file_of_another_version_isnt_read() {
+  lead; asks; jq -c '.version = 2 | .turn.said = "new"' "$TURN_FILE" >"$T/new"; mv "$T/new" "$TURN_FILE"
+  passes "$wait_agent" feat-x; equals "$(head -1 <<<"$out")" "feat-x settled"; lacks "new"
+}
+
+# The one hook: what the coh-review skill's says about a reviewer comes first, and that turn goes on.
+a_reviewer_without_a_verdict_is_asked_for_it() {
+  lead; export HERDR_COORD_WORKER=1 HERDR_PANE_ID=w2; asks
+  local reviews; reviews="$(bash -c 'source "$1"; echo "$data"' _ "$root/bin/installed.sh")/state/reviews"; mkdir -p "$reviews"; echo "Review $CLAUDE_PID-11:" >"$T/chat.jsonl"
+  jq -nc '{kind: "diff", by: "w2", pane: "w1", branch: "feat/x", commit: "abc", repo: "x"}' >"$reviews/$CLAUDE_PID-11.json"
+  event Stop "{stop_hook_active: false, last_assistant_message: \"Fine.\", background_tasks: [], transcript_path: \"$T/chat.jsonl\"}"
+  equals "$(jq -r .decision <<<"$out")" block; has "verdict"; equals "$(kept .turn.ended)" null
+}
+
+# review.sh couldn't write to git, and says so: that is no reason for a turn to go on.
+what_both_say_is_one_answer() {
+  lead; export HERDR_PANE_ID=w1; asks
+  local copy="$T/copy"; mkdir -p "$copy"; cp -R "$root/bin" "$root/skills" "$copy/"
+  printf '#!/bin/sh\necho "{\\"systemMessage\\": \\"one\\"}"; echo "{\\"systemMessage\\": \\"two\\"}"\n' >"$copy/skills/coh-review/hook.sh"
+  hook="$copy/skills/coh-watch/hook.sh"; stop
+  sent_back; equals "$(jq -c .systemMessage <<<"$out")" '"one\ntwo"'
+  stop; equals "$out" '{"systemMessage":"one\ntwo"}'; equals "$(kept .turn.how)" '"done"'
+}
+
+# start-lead.sh and start-worker.sh say which file is whose, and Claude Code gets one hook for it all.
+a_session_gets_one_hook_and_its_file() {
+  passes "$root/skills/coh-kickoff/start-lead.sh" fix/x; cd "$HOME/.herdr/worktrees/app/fix-x" || exit 1
+  workspace w1 "$PWD" fix-x; agent w1 fix-x working
+  HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
+  local name settings
+  for name in fix-x fix-x-tests; do
+    settings=$(sed -n "s/^herdr agent start $name .* --settings //p" "$FAKE/calls")
+    equals "$(jq -r .env.TURN_FILE <<<"$settings")" "$repo/.git/worktrees/fix-x/turns/$name.json"
+    equals "$(jq -c '[.hooks[][].hooks[].command] | unique' <<<"$settings")" "[\"'$watch/hook.sh'\"]"
+    equals "$(jq -c '.hooks | keys' <<<"$settings")" '["Interrupt","PostToolUse","SessionEnd","SessionStart","Stop","StopFailure","SubagentStop","UserPromptSubmit"]'
+  done
+}
+
+check a_turn_is_written_down
+check nobody_else_can_read_it
+check git_never_sees_it_and_it_goes_with_the_worktree
+check a_lead_that_forgets_is_sent_back_once
+check a_long_brief_counts_as_the_coordinators
+check the_users_own_chat_is_never_sent_back
+check nor_one_that_waits_is_on_hold_or_goes_on_already
+check nor_a_worker_or_a_session_without_a_file_for_it
+check nor_where_that_cant_be_written_down
+check one_that_was_killed_while_it_wrote_stops_nobody
+check two_at_once_lose_nothing
+check a_file_of_another_version_isnt_read
+check a_reviewer_without_a_verdict_is_asked_for_it
+check what_both_say_is_one_answer
+check a_session_gets_one_hook_and_its_file
+finish

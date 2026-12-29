@@ -60,8 +60,15 @@ or in the main checkout, and never give one `--remote-control`: only the
 ## Listening
 
 Don't poll, and don't have leads message you. Run one wait per lead in the
-background, the coh-watch skill's `wait-agent.sh`, and act when it returns. Then
-read the lead's last message with `herdr agent read`.
+background, the coh-watch skill's `wait-agent.sh`, and act when it returns. It prints what the
+lead handed over: `ready`, `answered` or `stuck`, with a line for the user, what was tested and
+what's open. Don't read its screen for that. What it handed over last is there again with
+`wait-agent.sh <lead> --now`.
+
+**No handover** has a word too. `failed` is an error, such as a usage limit: prompt it to go on when
+that's over. `died` means that its process is gone in the middle of its work: tell the user.
+`stopped` means that someone pressed Esc in its pane, and `settled` that it ended its turn
+without one: go by what it said. If the user wrote to it, leave it to them.
 
 **Blocked** means the lead asked the user something, or waits on an approval.
 Wait again at once with `wait-agent.sh <lead> --next`, which returns after it has
@@ -69,7 +76,7 @@ gone on, whoever answered. Tell the user only which lead is blocked, never what
 it asks, and don't answer it yourself: they do that in its pane. Only if they ask you to, for example from
 the phone, tell them the question, or pass their answer on with the watch
 skill's `answer.sh`. A lead that ended its turn with a question in plain text shows
-as finished: tell it to ask with the AskUserQuestion tool, unless the user is
+as `settled`: tell it to ask with the AskUserQuestion tool, unless the user is
 talking with it.
 
 A decision the user gave a lead directly is in its pull request: don't undo it
@@ -77,7 +84,7 @@ or ask again.
 
 ## The final check
 
-The lead's report is a claim: check it before you merge or tell the user. Never
+What the lead hands over is a claim: check it before you merge or tell the user. Never
 open a diff, a log or a long file yourself: give the pull request and this list to
 one fresh subagent. Have it begin with the coh-review skill's `review.sh check <branch>`, which
 prints the pull request, its checks and the diff, and return what's off in under ten lines,
@@ -119,8 +126,8 @@ skill's `topic.sh`. A lead does the same with what they tell it.
 - **With `Review: none` and `Merge: me`**, nobody but your final check looks at a change
   before it's merged. Tell the user that once.
 - **Never merge, or remove a worktree, while the user is talking with its
-  lead.** Right before either, read the lead's last messages. If the user wrote
-  there since its report, or its branch is on hold, tell the user once, in
+  lead.** Right before either, run `wait-agent.sh <lead> --now`. If the user wrote
+  to it since it handed over, or its branch is on hold, tell the user once, in
   one short line, that the topic waits, and for what. Then wait with `--next`.
 - **Right before every merge**, run the coh-watch skill's
   `may-merge.sh <branch> <the commit you checked>`, for each pull request it takes
@@ -137,7 +144,7 @@ Speak only for these, each with a push notification:
 - merged, or ready for the user: the pull request link, whether CI passed, and
   that you checked the diff. Send the screenshots or recording with SendUserFile
   too, and flag any UI change "needs a device check": the user runs apps
-  themselves.
+  themselves. Say what they can see or do now, from the lead's `for the user`.
 - blocked: at once, one short line with the lead's name. The same, once, for a
   topic on hold.
 - failed: what failed and where.
@@ -170,7 +177,7 @@ compaction, rebuild the state, as a wait may be lost:
 1. Read the settings, the rules and "Next up": `settings.sh show`.
 2. Start the hourly cleanup and sweep once (see Cleaning up).
 3. Run the coh-watch skill's `quiet.sh`. It marks each lead `read` or `wait`. Read
-   each `read` one: do the final check if it's done, prompt it to go on if it's
+   each `read` one with `wait-agent.sh <lead> --now`: do the final check if it's done, prompt it to go on if it's
    stuck, or tell the user if it's blocked and they don't know yet. Start a wait
    again for each `wait` one that has none running. Topics on hold or for the
    user to review are marked: they wait on the user, who should know. So are those that they

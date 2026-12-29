@@ -3,7 +3,8 @@
 # been lost: at a start, a restart or a compaction. Each line: what to do, the
 # lead, its herdr status, its open pull request, if any, and whether it's held or
 # the user reviews it, in their words (topic.sh). Such a topic is listed even when its lead is gone.
-#   read  its turn is over, or it's blocked, or herdr can't tell: read it
+# One that has handed over (handover.sh) says as what.
+#   read  its turn is over, or it's blocked, or herdr can't tell: read it, with wait-agent.sh <lead> --now
 #   wait  it's working, or a background job of its own is: wait for it again
 # Coordinators and the general session are left out, and so are a lead's workers:
 # they are its own to watch. Without a live lead, all in its worktree are listed.
@@ -12,6 +13,8 @@
 set -euo pipefail
 # shellcheck source=skills/coh-watch/background-job.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/background-job.sh"
+# shellcheck source=skills/coh-watch/turn.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/turn.sh"
 
 [[ $# -eq 0 ]] || { echo "usage: quiet.sh" >&2; exit 2; }
 
@@ -48,16 +51,19 @@ while IFS=$'\t' read -r ws path; do
   [[ -n $(awk -F'\t' -v ws="$ws" -v lead="$lead" '$1 == ws && $3 == lead' <<<"$agents") ]] || lead=""
   while IFS=$'\t' read -r aws pane name status kind; do
     [[ $aws == "$ws" && ( -z $lead || $name == "$lead" ) ]] || continue
-    todo="read"
+    todo="read" file=$(turn_file "$name" "$path")
+    gave=$(turn_read "$file" '.handover.state // empty')
     case $status in
       working) todo="wait" ;;
       blocked) ;;
-      *) if herdr pane read "$pane" --source visible 2>/dev/null | shows_background_job "$kind"; then todo="wait"; fi ;;
+      *) if turn_hooks "$file"; then
+          if [[ -z $gave && $(turn_read "$file" '(.turn.waits // []) | length') -gt 0 ]]; then todo="wait"; fi
+        elif herdr pane read "$pane" --source visible 2>/dev/null | shows_background_job "$kind"; then todo="wait"; fi ;;
     esac
     branch=$(git -C "$path" branch --show-current 2>/dev/null || true)
     pr=""
     [[ -n $branch ]] && pr=$(gh pr list --state open --head "$branch" --json number --jq '.[0].number // empty' 2>/dev/null || true)
-    printf '%-5s %-32s %-8s %s\n' "$todo" "$name" "$status" "${pr:+#$pr}$(marks "$branch")"
+    printf '%-5s %-32s %-8s %s\n' "$todo" "$name" "$status" "${pr:+#$pr}${gave:+ handed over: $gave}$(marks "$branch")"
     listed+="$branch"$'\n'
   done <<<"$agents"
 done <<<"$workspaces"

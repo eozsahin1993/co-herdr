@@ -16,7 +16,7 @@ Write `<kind>.sh` with these, and look at `claude.sh` for how:
 | Name | What it's for |
 |---|---|
 | `agent_name` | what messages call it |
-| `agent_topic_args <lead or worker> <permission mode> <model, or nothing> <effort, or nothing> <folder> <message color, or nothing>` | sets `agent_args`, what it's started with. The modes are `auto`, `manual` and `acceptEdits`. If it has no such mode, `die` and say so: never start it with fewer checks than asked for. The model and the effort are the agent's own words, as the user wrote them: pass them on as they are, and leave out what is nothing, so that its own default counts. A worker shouldn't notify the user or ask them anything. The color is the project's `Message color`: ignore it if the agent has nothing like it |
+| `agent_topic_args <lead or worker> <permission mode> <model, or nothing> <effort, or nothing> <folder> <message color, or nothing> <the file for its turns>` | sets `agent_args`, what it's started with. The modes are `auto`, `manual` and `acceptEdits`. If it has no such mode, `die` and say so: never start it with fewer checks than asked for. The model and the effort are the agent's own words, as the user wrote them: pass them on as they are, and leave out what is nothing, so that its own default counts. A worker shouldn't notify the user or ask them anything. The color is the project's `Message color`: ignore it if the agent has nothing like it. The last one is for its hooks, if it has any: see [Hooks](#hooks) |
 | `agent_check_model <model, or nothing> <effort, or nothing>` | prints what the user should know about them, such as that the model has no effort levels. Fails, and prints why, if the agent has no such effort: nothing is started or set then. Ask the agent itself, without a prompt, rather than keep a list here. `:` if it says so itself where the user sees it |
 | `agent_models`, `agent_efforts` | the models and the efforts that the table of `coh settings` offers, with spaces between: the short names that stay current. Any other model can be typed there. Without them it offers only the default |
 | `agent_runs_as <model, or nothing>` | prints what it would run as now, with that model or with none of its own, as the user has set the agent up: the model, a tab and the effort. What it doesn't say stays empty. The table shows it after `default`. It can be left out |
@@ -37,6 +37,14 @@ Find out with the real agent, as the scripts can't make up for these:
   uses `gh`, and reaches herdr's socket.
 - **Instructions.** The skills are installed in `~/.claude/skills`, and `lead.md` and the
   briefs name Claude Code's tools, such as AskUserQuestion, and the repo's CLAUDE.md.
+
+### Hooks
+
+Claude Code runs a hook when a turn begins and ends. For leads and workers it writes down who began the turn, how it ended,
+what still runs in the background and the last message: `skills/coh-watch/turn.sh` says in which form. An agent with
+hooks of its own can have a script beside `hook.sh` that writes the same. With none, all works in a plainer way: the end
+of a turn is what herdr sees on the screen, a lead's handover comes from `handover.sh` alone, nobody sends it back if
+it forgets that, and one that was killed can look done.
 
 ### Whose model it is
 

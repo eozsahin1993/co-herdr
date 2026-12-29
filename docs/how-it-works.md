@@ -28,7 +28,7 @@ flowchart TB
 The coordinator talks only to leads, so its chat stays short. A lead is the agent in the first tab of its worktree. Each
 worker has a tab there, named after its task. Parts of a topic that share no files can go to workers side by side. The
 lead does the rest itself, briefs and checks its workers, and closes their tabs. Terminals, logs and dev servers get tabs too. Leads and workers send no
-messages when they finish: whoever started them waits in the background, without polling, and reads their report.
+messages when they finish: whoever started them waits in the background, without polling, and gets what they hand over.
 
 The coordinator never makes a change itself, and [a hook](#the-coordinator-makes-no-changes) holds it to that.
 
@@ -43,7 +43,7 @@ for it. Only `coh` is yours to type, and the others aren't in your `/` menu. You
 | Skill | What it's for | The exact part |
 |---|---|---|
 | [**coh-kickoff**](../skills/coh-kickoff/SKILL.md) | start a topic's lead, or a lead's worker, and brief it well | `start-lead.sh`, `start-worker.sh`, `brief.md`, `lead.md`, `worker-brief.md` |
-| [**coh-watch**](../skills/coh-watch/SKILL.md) | wait for a lead, a worker or a CI run, pass an answer on, keep what you said about a topic, and pick lost waits up again | `wait-agent.sh`, `watch-ci.sh`, `answer.sh`, `topic.sh`, `may-merge.sh`, `quiet.sh` |
+| [**coh-watch**](../skills/coh-watch/SKILL.md) | wait for a lead, a worker or a CI run, hand over, pass an answer on, keep what you said about a topic, and pick lost waits up again | `wait-agent.sh`, `handover.sh`, `hook.sh`, `watch-ci.sh`, `answer.sh`, `topic.sh`, `may-merge.sh`, `quiet.sh` |
 | [**coh-review**](../skills/coh-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief, `review.sh`, `hook.sh` |
 | [**coh-cleanup**](../skills/coh-cleanup/SKILL.md) | remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
 | [**coh-settings**](../skills/coh-settings/SKILL.md) | see and change the settings, for all projects or one | `settings.sh` |
@@ -79,9 +79,10 @@ It runs on `Worker model:` and `Worker effort:`, unless `--model` or `--effort` 
 ### Waiting
 
 ```bash
-wait-agent.sh fix-login-timeout            # returns: blocked, or settled
+wait-agent.sh fix-login-timeout            # returns: blocked, or what it handed over
 wait-agent.sh fix-login-timeout --commit   # ...and whether it has committed, with a clean tree
 wait-agent.sh fix-login-timeout --next     # ...it was blocked, and has gone on since
+wait-agent.sh fix-login-timeout --now      # no wait: what it handed over last
 watch-ci.sh fix/login-timeout              # returns: fix/login-timeout 3f2a1c9 success 812345
 answer.sh fix-login-timeout 'yes, 30 s'    # it was blocked on a question: your answer, passed on
 topic.sh fix/login-timeout review 'let me read it first'    # no merge until you say so
@@ -89,6 +90,37 @@ topic.sh fix/login-timeout merge 'fine, merge it'           # you said so
 may-merge.sh fix/login-timeout 3f2a1c9     # yes, or what's in the way: your review, a hold, CI, new commits
 quiet.sh                                   # every lead: read it, or wait for it
 ```
+
+A lead's last message is for you, in its pane. What the coordinator goes by is a **handover**, in fixed fields:
+
+```bash
+handover.sh ready <<'END'
+user: People stay signed in for 30 days now. Try it on the test site.
+tested: the login tests, 14 passed. The rest runs in CI
+review: two findings, both fixed
+open: nothing
+END
+```
+
+`ready` is refused until all is committed and pushed, CI is green or there is none, and the branch was reviewed. The script
+looks that up, so nobody has to believe it. `answered` is for a question of the coordinator's, and `stuck` for a lead that
+can't go on by itself. `wait-agent.sh` then prints it, in about ten lines:
+
+```
+fix-login-timeout ready
+#42 · CI green · commit 3f2a1c9 · reviewed at 3f2a1c9
+for the user: People stay signed in for 30 days now. Try it on the test site.
+...
+```
+
+A lead that forgets it is sent back, once. That never happens in a chat of yours with it: once you've written to a lead,
+it isn't asked until the coordinator writes to it again. A worker hands over nothing, as its last message goes to its lead whole.
+
+How a turn ended comes from a hook of Claude Code, the coh-watch skill's `hook.sh`, and not from the screen. So a lead that was
+killed in the middle of its work is `died`, one stopped by an error is `failed`, and Esc is `stopped`. The hook keeps one
+small file per agent, `turns/<agent>.json` in the git folder of its worktree, with its last message in it. It's never
+committed, only you can read it, and it goes away with the worktree. Agents started before the hook was there are read by their
+screens, as before.
 
 `wait-agent.sh` also waits out an agent's own background jobs, so "I'll let you know when the run ends" doesn't count as
 finished. `watch-ci.sh` waits for every workflow of the commit, and says `success` only if none went wrong. It goes through `gh run list`, which works even with tokens that can't read `gh pr checks`.
