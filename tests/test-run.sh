@@ -96,7 +96,7 @@ what_is_left_out_is_said() {
   made_up; cp "$root/tests/touched.py" "$made/tests/"; mkdir "$made/bin"
   test_file one : a b; test_file slow : c d
   sed "1i\\
-# Slow, and about one script: CI runs it only when that has changed: bin/cart.sh with bin/salt*.txt\\
+# Slow, and about one script: CI runs it only when that has changed: bin/cart.sh with bin/salt*.txt bin/pepper.txt\\
 # shellcheck source=tests/lib.sh
 " "$made/tests/test-slow.sh" >"$T/slow"; cp "$T/slow" "$made/tests/test-slow.sh"
   # shellcheck disable=SC2016  # for the script it writes
@@ -109,12 +109,19 @@ what_is_left_out_is_said() {
   part() { : >"$T/ran"; COH_SINCE=$since passes "$made/tests/run.sh" --part 0/1; }
   since=$(git rev-parse HEAD); echo new >>bin/other.sh; save other
   part; equals "$(sort "$T/ran" | paste -sd ' ' -)" "one a one b"
-  has "left out: the 2 checks of tests/test-slow.sh. They are about bin/cart.sh, and nothing of that changed since ${since:0:7}. A release runs them"
+  has "left out: the 2 checks of tests/test-slow.sh. They are about bin/cart.sh, and nothing of that changed since ${since:0:7}. On main and for a release they run"
   has "all checks passed, without those left out"
-  for name in bin/cart.sh bin/wheel.sh bin/horse.sh bin/farm.sh bin/road.sh bin/stone.sh bin/salt-1.txt tests/test-slow.sh tests/lib.sh; do
-    since=$(git rev-parse HEAD); echo "# new" >>"$name"; save "$name"
-    part; equals "$(wc -l <"$T/ran" | tr -d ' ')" 4; lacks "left out"
+  # left <what>: whether they still are, after that change.
+  left() { save "$1"; passes tests/touched.py --left-out "$since"; since=$(git rev-parse HEAD); }
+  since=$(git rev-parse HEAD); mkdir -p .github/workflows
+  for name in bin/cart.sh bin/wheel.sh bin/horse.sh bin/farm.sh bin/road.sh bin/stone.sh bin/salt-1.txt bin/pepper.txt tests/test-slow.sh tests/lib.sh \
+      tests/run.sh tests/fakes/gh .github/workflows/checks.yml; do
+    echo "# new" >>"$name"; left "$name"; [[ -z $out ]] || fail "$name doesn't count" "$out"
   done
+  # One that is gone or has another name now, though something still goes by the old one.
+  git mv bin/horse.sh bin/pony.sh; left "a new name"; [[ -z $out ]] || fail "a renamed one doesn't count" "$out"
+  git rm -q bin/farm.sh; left "a caller less"; [[ -z $out ]] || fail "a caller that is gone doesn't count" "$out"
+  echo "# new" >>bin/other.sh; left other; has "slow bin/cart.sh 2"
   # Without a commit to compare with, as for a release, and with one that isn't there, all run.
   since=""; part; lacks "left out"; equals "$(wc -l <"$T/ran" | tr -d ' ')" 4
   since=1234567; part; has "nothing is left out"; equals "$(wc -l <"$T/ran" | tr -d ' ')" 4

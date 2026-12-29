@@ -189,7 +189,7 @@ sort -k 2nr "$results"/*.*.status 2>/dev/null | awk '{ n++; if (n <= 5) { s = $2
 without=""
 if [[ -s $results/out ]]; then
   while read -r name script count; do
-    echo "left out: the $count checks of tests/test-$name.sh. They are about $script, and nothing of that changed since ${COH_SINCE:0:7}. A release runs them"
+    echo "left out: the $count checks of tests/test-$name.sh. They are about $script, and nothing of that changed since ${COH_SINCE:0:7}. On main and for a release they run"
   done <"$results/out"
   without=", without those left out"
 fi
