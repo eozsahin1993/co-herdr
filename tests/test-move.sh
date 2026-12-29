@@ -15,8 +15,8 @@ a_plain_install_moves() {
   equals "$(cat "$new/backup/before-move/projects/app.md")" "$(printf '# app\n\n- Merge: me')"
 }
 one_from_before_the_new_name_moves() {
-  places; before "$older"
-  passes "$root/install.sh"; in_place; kept_all; leads_to "$older" "$new"; again
+  places; before "$older"; old=$older older="$HOME/.claude/co-herdr"
+  passes "$root/install.sh"; in_place; kept_all; no_file "$older"; again
 }
 one_that_was_moved_to_the_new_name_moves() {
   places; before "$old"; ln -s "$old" "$older"
@@ -24,7 +24,7 @@ one_that_was_moved_to_the_new_name_moves() {
   [[ $older -ef $new ]] || fail "the oldest place leads elsewhere"
 }
 a_new_machine_starts_at_the_new_place() {
-  places; passes "$root/install.sh"; in_place; no_file "$older"; again
+  places; passes "$root/install.sh"; in_place new; again
   passes "$root/skills/heel-settings/settings.sh" --shared set Review none
   [[ -f $new/settings.md ]] || fail "the settings went elsewhere"
 }
@@ -39,7 +39,7 @@ their_scripts_run_before_heel_on_a_new_machine() {
   passes "$root/install.sh"; in_place; links_arrived; again; their_scripts; in_place; links_arrived
 }
 their_scripts_run_after_heel_on_a_new_machine() {
-  places; own_repos; passes "$root/install.sh"; their_scripts; in_place; links_arrived; again
+  places; own_repos; passes "$root/install.sh"; late_scripts; in_place; links_arrived; again
 }
 # As ln does it where a folder is already, such as the empty one that an earlier installer made.
 a_link_that_ended_up_inside_projects_takes_its_place() {
@@ -47,7 +47,7 @@ a_link_that_ended_up_inside_projects_takes_its_place() {
   [[ -L $old/projects/projects ]] || fail "the test is wrong"
   passes "$root/install.sh"; in_place; links_arrived; again
   # And one made later, which the dry run tells of.
-  another_home; own_repos; passes "$root/install.sh"; mkdir "$new/projects"; their_scripts
+  another_home; own_repos; ln -s "$new" "$old"; passes "$root/install.sh"; mkdir "$new/projects"; their_scripts
   passes "$root/bin/move.sh" --dry-run; has "would put your link to"
   passes "$root/install.sh"; in_place; links_arrived; again; no_file "$new/projects.before-heel"
 }
@@ -94,8 +94,19 @@ xdg_config_home_counts_once() {
   passes "$root/install.sh"; in_place; kept_all
   # A program without it, such as a hook, finds the same folder, and an install there moves nothing.
   unset XDG_CONFIG_HOME XDG_STATE_HOME
-  kept_all; again; no_file "$HOME/.config/heel"
+  kept_all; again; leads_to "$HOME/.config/heel" "$new"
   another_home; export XDG_CONFIG_HOME=conf; equals "$(cd "$T" && "$root/bin/installed.sh")" "$new"
+}
+# Without a link at an old place that says where it is.
+also_on_a_new_machine() {
+  places; export XDG_CONFIG_HOME="$HOME/conf"; new="$HOME/conf/heel"
+  passes "$root/install.sh"; in_place new; leads_to "$HOME/.config/heel" "$new"; again
+  passes "$root/skills/heel-settings/settings.sh" --project app set Merge me
+  unset XDG_CONFIG_HOME; equals "$(setting Merge)" me; again; in_place new
+  # And the other way round.
+  another_home; unset XDG_CONFIG_HOME; passes "$root/install.sh"; in_place new
+  passes "$root/skills/heel-settings/settings.sh" --project app set Merge me
+  export XDG_CONFIG_HOME="$HOME/conf"; equals "$(setting Merge)" me; again; no_file "$HOME/conf/heel"; in_place new
 }
 
 on_another_disk_it_is_copied() {
@@ -171,9 +182,16 @@ state_written_at_an_old_place_made_anew_is_kept() {
   passes "$root/install.sh"; in_place; has "$old.before-heel now"; equals "$(cat "$old.before-heel/state/app.sweep.log")" late
 }
 
-# Who reads meanwhile always finds the settings: they lead nowhere empty.
+# Who reads meanwhile always finds the settings: they lead nowhere empty. Also in the moment when the folder is renamed, for
+# whoever goes on by the old path: that reader is fast.
 readers_always_find_the_settings() {
   local from round i reader data
+  for round in 1 2 3 4 5 6 7 8; do
+    another_home; before "$old"
+    perl -e 'until (-e "$ARGV[0].stop") { for (1 .. 100) { open(my $file, "<", "$ARGV[0]/projects/app.md") or die } }' "$old" & reader=$!
+    passes "$root/bin/move.sh"; : >"$old.stop"
+    wait "$reader" || fail "round $round: by the old path the settings were gone for a moment"
+  done
   for from in co-herdr herdr-coord; do for round in 1 2 3; do
     another_home; before "$HOME/.claude/$from"
     ( for (( i = 0; i < 40; i++ )); do data=$("$root/bin/installed.sh"); grep -qx -- '- Merge: me' "$data/projects/app.md" || exit 1; done ) & reader=$!
@@ -192,8 +210,8 @@ a_script_with_a_relative_link_can_run_again() {
   passes "$root/skills/heel-settings/settings.sh" --project app set Workers 4
   grep -qx -- '- Workers: 4' "$HOME/.claude/my/projects/app.md" || fail "it was written elsewhere"
   # On a new machine, after the install.
-  another_home; passes "$root/install.sh"; mkdir -p "$HOME/.claude/my/projects"; echo '- Review: thorough' >"$HOME/.claude/my/heel.md"
-  their; equals "$(setting Review)" thorough; in_place
+  another_home; passes "$root/install.sh"; mkdir -p "$HOME/.claude/my/projects" "$old"; echo '- Review: thorough' >"$HOME/.claude/my/heel.md"
+  their; passes "$root/bin/heel" --version; equals "$(setting Review)" thorough; in_place
 }
 # By a repo that has all of ~/.claude.
 a_link_from_another_home_is_ours() {
@@ -234,7 +252,8 @@ also_with_several_at_once() {
 a_script_that_still_says_herdr_coord_arrives() {
   places; own_repos; passes "$root/install.sh"
   mkdir "$older"; ln -s "$HOME/setup/my/heel.md" "$older/settings.md"; ln -s "$HOME/dots/heel/projects" "$older/projects"
-  passes "$root/install.sh"; in_place; links_arrived; leads_to "$older" "$new"; again
+  old=$older older="$HOME/.claude/co-herdr"
+  passes "$root/install.sh"; in_place; links_arrived; no_file "$older"; again
 }
 # Beside the one in use: only links of the user's come out of it, whether it was an install or not.
 a_leftover_folder_brings_no_settings_back() {
@@ -297,6 +316,16 @@ an_old_folder_that_cant_be_renamed_stays_in_use() {
   passes "$root/install.sh"; in_place; kept_all; equals "$(setting Workers)" 7; again
 }
 
+# What only a kill right between two calls of the system leaves: test-move-stopped.sh can't stop it there.
+one_stopped_while_the_two_trade_places_goes_on() {
+  places; before "$old"; mkdir -p "${new%/*}" "${state%/*}"; ln -s "$new" "$new"; ln -s "$new" "$old.probe"
+  equals "$("$root/bin/installed.sh")" "$old"; passes "$root/install.sh"; in_place; kept_all; again
+  another_home; before "$old"; passes "$root/install.sh"; rm "$new/state"; mv "$state" "$new/state"; ln -s "$state" "$state"
+  passes "$root/install.sh"; in_place; kept_all; again
+  # The same without it: the link isn't there yet.
+  another_home; before "$old"; passes "$root/install.sh"; rm "$old"; ln -s "$new" "$old.probe"
+  passes "$root/install.sh"; in_place; kept_all; again
+}
 several_at_once_move_it_once() {
   places; before "$old"; ln -s 999999 "$old.moving"; ln -s 999999 "$old/state/settings.lock"  # of one that was killed
   local i pids=()
@@ -395,6 +424,7 @@ checks a_plain_install_moves \
   a_relative_link_still_leads_there \
   both_places_are_joined_and_nothing_is_lost \
   xdg_config_home_counts_once \
+  also_on_a_new_machine \
   on_another_disk_it_is_copied \
   without_perl_it_moves_too \
   a_link_to_beside_the_old_folder_still_leads_there \
@@ -417,6 +447,7 @@ checks a_plain_install_moves \
   files_of_finder_keep_no_link_from_its_place \
   a_stopped_copy_never_leads_into_a_repo \
   an_old_folder_that_cant_be_renamed_stays_in_use \
+  one_stopped_while_the_two_trade_places_goes_on \
   several_at_once_move_it_once \
   sessions_that_write_meanwhile_lose_nothing \
   also_when_it_is_copied_to_another_disk \

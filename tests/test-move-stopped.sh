@@ -8,7 +8,7 @@ source "$(dirname "$0")/moving.sh"
 setting() { quick_setting "$@"; }
 
 here_before() { before "$old"; }
-here_older() { before "$older"; }
+here_older() { old=$older older="$HOME/.claude/co-herdr"; before "$old"; }
 here_linked() { own_repos; installed "$old"; their_scripts; }
 # Relative links, to a place from where they would lead elsewhere.
 here_relative() {

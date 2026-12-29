@@ -21,7 +21,7 @@ stand_in() {
 # delete then, which must never be: it leaves a mark.
 another_disk() {
   # shellcheck disable=SC2016  # for the scripts it writes
-  stand_in "$T/disk" ln '[[ ${!#} != *.probe ]] || exit 1'
+  stand_in "$T/disk" ln '[[ $1 == -s || ${!#} != *.probe ]] || exit 1'
   # shellcheck disable=SC2016
   stand_in "$T/disk" perl '[[ $# -lt 4 || ${3%/*} == "${4%/*}" ]] || exit 1'
   stand_in "$T/disk" mv "from=\${@: -2:1} to=\${!#}; [[ \${from%/*} == \"\${to%/*}\" ]] || { echo \"\$*\" >>\"$T/crossed\"; exit 1; }"
@@ -33,12 +33,14 @@ leads_to() { [[ -L $1 ]] || fail "$1 is no link"; equals "$(readlink "$1")" "$2"
 no_file() { [[ ! -e $1 && ! -L $1 ]] || fail "$1 is there"; }
 listing() { (cd "$1" && find . -type f -exec cksum {} + | sort; find . -type l -exec readlink {} \; | sort); }
 
-# in_place: one folder with it all, the rest are links, and nothing half done is left.
+# in_place [new]: one folder with it all, the rest are links, and nothing half done is left. On a new machine there is no
+# link at an old place.
 in_place() {
-  local left
+  local left at=$old
   [[ -d $new && ! -L $new ]] || fail "$new is no folder of its own"
-  leads_to "$old" "$new"; leads_to "$new/state" "$state"
-  [[ -r $old/coordinator.md && -x $old/dashboard/status-line.sh ]] || fail "the role or the status line is gone at the old place"
+  if [[ ${1:-} == new ]]; then no_file "$old"; no_file "$older"; at=$new; else leads_to "$old" "$new"; fi
+  leads_to "$new/state" "$state"
+  [[ -r $at/coordinator.md && -x $at/dashboard/status-line.sh ]] || fail "the role or the status line is gone in $at"
   # One look at it all. A lock of a process that was killed doesn't count, and is no link to a file.
   while IFS= read -r left; do
     case $left in
@@ -95,6 +97,8 @@ their_scripts() {
   sh -e "$HOME/setup/install" || fail "a script of the user's failed"
   sh -e "$HOME/dots/install" || fail "a script of the user's failed"
 }
+# late_scripts: the same on a new machine, after the install. The next `heel` brings in what they link.
+late_scripts() { their_scripts; passes "$root/bin/heel" --version; }
 links_arrived() {
   leads_to "$new/settings.md" "$HOME/setup/my/heel.md"; leads_to "$new/projects" "$HOME/dots/heel/projects"
   equals "$(listing "$HOME/setup"; listing "$HOME/dots")" "$repos"
