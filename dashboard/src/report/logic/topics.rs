@@ -2,8 +2,8 @@
 //! The files in ../data/ find it out.
 
 use super::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
-use super::facts::{Ask, At, Doing, Far, Merged, Need, Other, Overview, Review, Row, Step, Trouble, Turn, Why};
-use crate::report::data::project::{Project, Pull, Work};
+use super::facts::{Ask, At, Doing, Facts, Far, Merged, Need, Other, Review, Row, Step, Trouble, Turn, Why};
+use super::project::{Project, Pull, Work};
 use crate::text::clean;
 use std::collections::{HashMap, HashSet};
 
@@ -20,6 +20,7 @@ pub struct Wait {
 /// How that stands, as waiting.sh finds it: what the other branch is called now, and its state.
 pub type Waits = HashMap<Wait, (String, String)>;
 
+#[derive(Default)]
 pub struct Topic {
     /// What stays the same as long as its status does, its review does, and its tests run.
     pub key: String,
@@ -90,7 +91,7 @@ impl Topic {
         more.filter(|_| !self.blocked()).unwrap_or(self.since)
     }
 
-    /// Whether agents are at it, : the lead, a reviewer, or a worker. While CI runs, that is what
+    /// Whether agents are at it: the lead, a reviewer, or a worker. A worker doesn't count while CI runs, as that is what
     /// a lead waits for whose own turn is over.
     fn busy(&self, far: &Far) -> bool {
         let helped = self.helped && far.ci != Now;
@@ -235,7 +236,7 @@ impl Known {
             _ if reviewed => (Finished, Review::Reviewed),
             _ => (Now, Review::None),
         };
-        let checks = if self.ahead.contains(&topic.branch) { Now } else { pull.checks };
+        let checks = if self.ahead.contains(&topic.branch) { Now } else { pull.checks.stage() };
         let ci = if self.project.ci { checks } else { Later };
         let mut stages = vec![Finished, Finished, ci, review, Later];
         if !self.project.ci {
@@ -294,7 +295,7 @@ impl Known {
         }
     }
 
-    pub fn overview<'a>(&'a self, project: &'a str) -> Overview<'a> {
+    pub fn facts<'a>(&'a self, project: &'a str) -> Facts<'a> {
         // A blocked topic first, then one for the user's review, and then those that go on by themselves, as agents or CI are at it.
         let order = |row: &Row| match row {
             _ if row.is_blocked() => 0,
@@ -306,10 +307,10 @@ impl Known {
         topics.sort_by_cached_key(|row| (order(row), row.name));
         topics.extend(self.queued.iter().map(|topic| self.row(topic)));
         let last = self.project.merged.iter().take(10);
-        Overview {
+        Facts {
             project,
             repo: self.repo,
-            ci: self.project.ci,
+            ci: self.repo && self.project.ci,
             steps: self.steps(),
             herdr: self.herdr_ok,
             github_read: self.github_read,

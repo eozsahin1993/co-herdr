@@ -1,5 +1,4 @@
-//! What a settings file says, line by line, and what it says after a change. Nothing here reads or writes: see
-//! files.rs for that.
+//! What a settings file says, line by line, and what it says after a change. ../data/files.rs reads and writes them.
 //!
 //! A setting is a line "- Key: value". What is indented below it belongs to it, such as an exception, also after a blank
 //! line. The list "## Next up" isn't settings or rules: an idea there may look like one. Of a setting that is there twice
@@ -8,15 +7,23 @@
 use super::catalog::{Key, Role};
 use std::collections::HashSet;
 
-pub const SHARED_WORDS: &str = "What the coordinator follows in all your projects. A project's own settings, in projects/, win \
+/// Which of the files.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum In {
+    Shared,
+    Own,
+    Notes,
+}
+
+const SHARED_WORDS: &str = "What the coordinator follows in all your projects. A project's own settings, in projects/, win \
                                 over these. Who merges is only set there.";
-pub const NOTES_WORDS: &str =
+const NOTES_WORDS: &str =
     "What the coordinator follows in this project, and what is next up. Tell it to change something, or edit this file.";
 /// The words of a project's file from when it had its rules too, until January 2027.
 const OLD_WORDS: &str = "What the coordinator follows in this project. Tell it to change something, or edit this file.";
 const OWN_WORDS: &str = "The settings of this project alone: they win ";
 
-pub fn own_words(project: &str) -> String {
+fn own_words(project: &str) -> String {
     format!(
         "{OWN_WORDS}over those for all projects, in settings.md. Its rules and \"Next up\" are in projects/notes/{project}.md."
     )
@@ -104,7 +111,7 @@ fn joined<T: AsRef<str>>(lines: impl IntoIterator<Item = T>) -> String {
 }
 
 /// A new file, with its title.
-pub fn new_file(title: &str, words: &str) -> String {
+fn new_file(title: &str, words: &str) -> String {
     format!("# {title}\n\n{words}\n\n")
 }
 
@@ -153,6 +160,16 @@ impl Lines {
             lines.listed.push(listed);
         }
         lines
+    }
+
+    /// The same, or a new file with its title if there is nothing in it.
+    pub fn started(&self, file: In, project: &str) -> Self {
+        match file {
+            _ if !self.is_empty() => self.clone(),
+            In::Shared => Lines::of(&new_file("All projects", SHARED_WORDS)),
+            In::Own => Lines::of(&new_file(project, &own_words(project))),
+            In::Notes => Lines::of(&new_file(project, NOTES_WORDS)),
+        }
     }
 
     /// Each line that isn't in the list, with its number.

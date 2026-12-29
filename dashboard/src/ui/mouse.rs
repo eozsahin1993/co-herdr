@@ -1,11 +1,5 @@
-//! Clicks in a pane: which one is meant by what the terminal sends, and where it goes.
+//! Clicks in a pane: which one is meant by what the terminal sends. go.rs goes there.
 
-use crate::herdr;
-use crate::ui::live;
-use serde_json::json;
-use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
-use std::thread;
 use std::time::{Duration, Instant};
 
 /// Have the terminal send presses, releases and the wheel, but no moves.
@@ -32,37 +26,6 @@ pub fn page(url: &str, number: i64) -> Option<Target> {
     let safe = |c: char| c.is_ascii_alphanumeric() || "-._/:".contains(c);
     let its = url.strip_prefix("https://")?.ends_with(&format!("/pull/{number}")) && url.chars().all(safe);
     its.then(|| Target::Page(url.to_owned()))
-}
-
-impl Target {
-    /// Go there, on a thread of its own. What is gone meanwhile is left alone.
-    pub fn go(self) {
-        thread::spawn(move || match self {
-            Target::Agent(pane) => {
-                if herdr::ask("agent.focus", json!({"target": pane})).is_err() {
-                    start("herdr", &["agent", "focus", &pane]);
-                }
-            }
-            // herdr can't have a browser opened on another computer, but the clipboard it writes to is that of
-            // whoever clicked. It doesn't say who that was: with both kinds attached, it's both.
-            Target::Page(url) => {
-                let seats = herdr::seats();
-                if seats.away {
-                    live::copied(&url);
-                }
-                if seats.here {
-                    start(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }, &[&url]);
-                }
-            }
-        });
-    }
-}
-
-/// Run it to its end. In a group of its own: a browser that it starts isn't ended by Ctrl-C in the pane.
-fn start(command: &str, args: &[&str]) {
-    let mut command = Command::new(command);
-    command.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
-    let _ = command.status();
 }
 
 /// What the terminal sent so far, for clicks on one kind of thing.

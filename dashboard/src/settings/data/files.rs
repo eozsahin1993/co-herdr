@@ -11,8 +11,9 @@
 //! in them at any time. So each is changed as a whole and only if it's still what was read, and a link stays one.
 
 use crate::settings::logic::catalog::{Key, Role};
-use crate::settings::logic::lines::{bytes, new_file, own_words, text, Lines, Sorted, To, NOTES_WORDS, SHARED_WORDS};
-use std::cell::OnceCell;
+use crate::settings::logic::in_force::{File, Result};
+use crate::settings::logic::lines::{bytes, text, In, Lines};
+use crate::settings::logic::tidy::{with_moved, Untidy};
 use std::ffi::OsString;
 use std::io::{ErrorKind, Write};
 use std::os::unix::ffi::OsStringExt;
@@ -22,10 +23,8 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use std::{fs, thread};
 
-pub type Result<T, E = String> = std::result::Result<T, E>;
-
 /// How often something is tried again when someone else writes at the same moment.
-const TRIES: usize = 20;
+pub const TRIES: usize = 20;
 
 pub fn path(name: &str) -> PathBuf {
     PathBuf::from(OsString::from_vec(bytes(name)))
@@ -135,22 +134,6 @@ fn take_away(state: &str, lock: &std::path::Path) {
     }
 }
 
-/// Which of the files.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum In {
-    Shared,
-    Own,
-    Notes,
-}
-
-/// What `tidy` would do with a project's file.
-struct Untidy {
-    before: String,
-    after: Sorted,
-    /// How many of its settings the file for all projects has too.
-    same: usize,
-}
-
 #[cfg(test)]
 pub type Meanwhile = Box<dyn FnMut(&str, bool)>;
 
@@ -163,8 +146,6 @@ pub struct Files {
     pub shared: String,
     pub own: String,
     pub notes: String,
-    /// What they say, once it was read.
-    said: [OnceCell<Lines>; 3],
     lock: Option<Lock>,
     /// What someone else does right before a file is looked at the last time (true), or right after.
     #[cfg(test)]
@@ -180,7 +161,6 @@ impl Files {
             shared: format!("{data}/settings.md"),
             own: format!("{data}/projects/{project}.md"),
             notes: format!("{data}/projects/notes/{project}.md"),
-            said: Default::default(),
             lock: None,
             #[cfg(test)]
             meanwhile: Default::default(),
@@ -195,38 +175,23 @@ impl Files {
         }
     }
 
-    pub fn is_there(&self, file: In) -> bool {
-        path(self.path(file)).exists()
-    }
-
-    /// Whether it's there but can't be read.
-    pub fn is_shut(&self, file: In) -> bool {
-        self.is_there(file) && !readable(self.path(file))
-    }
-
-    /// What that file says. One that isn't there says nothing. It fails if it can't be read: nothing may go on then as if it
-    /// said nothing.
-    pub fn said(&self, file: In) -> Result<&Lines> {
-        let said = &self.said[file as usize];
-        if said.get().is_none() {
-            let text = read(self.path(file))?;
-            let _ = said.set(Lines::of(&text.unwrap_or_default()));
-        }
-        Ok(said.get_or_init(Lines::default))
-    }
-
-    /// From here on, go by that instead of what the file says.
-    pub fn take_as(&mut self, file: In, lines: Lines) {
-        self.said[file as usize] = OnceCell::from(lines);
-    }
-
-    fn forget(&mut self) {
-        self.said = Default::default();
+    /// All three, as they are now.
+    pub fn read(&self) -> [File; 3] {
+        [In::Shared, In::Own, In::Notes].map(|file| {
+            let name = self.path(file);
+            let text = read(name);
+            File {
+                path: name.to_owned(),
+                is_there: path(name).exists(),
+                said: text.clone().map(|text| Lines::of(&text.unwrap_or_default())),
+                text: text.unwrap_or_default(),
+            }
+        })
     }
 
     // --- Writing ---
 
-    /// Two sessions may write at once, so this one waits for its turn. What was read before is read again after it.
+    /// Two sessions may write at once, so this one waits for its turn. What was read before has to be read again after it.
     pub fn lock(&mut self) -> Result<()> {
         if self.lock.is_some() {
             return Ok(());
@@ -241,7 +206,6 @@ impl Files {
             let there = !self.was_there || path(&data).is_dir();
             if there && fs::create_dir_all(path(&state)).is_ok() && symlink(&owner, &lock).is_ok() {
                 self.lock = Some(Lock { path: lock, owner, _calm: calm });
-                self.forget();
                 return Ok(());
             }
             drop(calm);
@@ -272,7 +236,6 @@ impl Files {
 
     pub fn unlock(&mut self) {
         self.lock = None;
-        self.forget();
     }
 
     /// For the tests: what someone else does at that moment.
@@ -286,7 +249,7 @@ impl Files {
     /// Give the file that content, all at once, so that nobody reads half of one. If it's a link, what it leads to changes and
     /// the link stays. False if it's no longer what `before` says, None for no file: someone else, who knows no lock, has just
     /// written there, and it stays as they left it.
-    fn put(&self, name: &str, content: &str, before: Option<&str>) -> Result<bool> {
+    pub fn put(&self, name: &str, content: &str, before: Option<&str>) -> Result<bool> {
         let to = target_of(name)?;
         let _calm = Calm::new();
         fs::create_dir_all(path(folder(&to))).map_err(|_| format!("can't write in {}, so nothing was changed", folder(&to)))?;
@@ -358,26 +321,6 @@ impl Files {
         Err(format!("{name} keeps changing, so it wasn't written"))
     }
 
-    /// The lines of a file, or of a new one with its title if it's empty.
-    fn started(&self, file: In, text: &str) -> Lines {
-        let project = &self.project;
-        match file {
-            _ if !text.is_empty() => Lines::of(text),
-            In::Shared => Lines::of(&new_file("All projects", SHARED_WORDS)),
-            In::Own => Lines::of(&new_file(project, &own_words(project))),
-            In::Notes => Lines::of(&new_file(project, NOTES_WORDS)),
-        }
-    }
-
-    /// Change one of the three, once it's this session's turn. It's made if it isn't there.
-    pub fn change(&mut self, file: In, change: impl Fn(&Lines) -> String) -> Result<()> {
-        self.lock()?;
-        let name = self.path(file).to_owned();
-        let changed = self.rewrite(&name, |text| change(&self.started(file, text)));
-        self.forget();
-        changed
-    }
-
     /// Keep a copy of a file with that content, never over an earlier one that differs. Gives its name.
     fn back_up(&self, name: &str, content: &str) -> Result<String> {
         let to = if name == self.shared {
@@ -404,35 +347,18 @@ impl Files {
     // Until January 2027 all of a project's was in projects/<project>.md. A coordinator from before may still write there. So
     // `tidy` runs again before each command that needs the rules or the list.
 
-    /// Whether the project's file has more than settings, or settings that the one for all projects says the same of.
-    fn untidy(&self) -> Result<Option<Untidy>> {
-        let before = read(&self.own)?.unwrap_or_default();
-        if before.is_empty() || self.project.is_empty() {
-            return Ok(None);
-        }
+    /// What is in the project's file, and what would become of it, None if it has only settings already.
+    fn untidy(&self) -> Result<(String, Option<Untidy>)> {
+        let own = read(&self.own)?.unwrap_or_default();
         let shared = read(&self.shared).ok().flatten().unwrap_or_default();
-        let lines = Lines::of(&before);
-        let after = lines.sorted(&self.project, &Lines::of(&shared));
-        let same = lines.count().saturating_sub(Lines::of(&after.own).count());
-        let is_tidy = after.rules.is_empty() && after.list.is_empty() && same == 0;
-        Ok((!is_tidy).then_some(Untidy { before, after, same }))
-    }
-
-    /// The notes with what is moved there in them.
-    fn with_moved(&self, notes: &str, moved: &Sorted) -> String {
-        let mut notes = self.started(In::Notes, notes);
-        for (block, to) in [(&moved.rules, To::Rules), (&moved.list, To::List)] {
-            if !block.is_empty() {
-                notes = Lines::of(&notes.with(block, to, true));
-            }
-        }
-        notes.text()
+        let found = Untidy::of(&self.project, &Lines::of(&own), &Lines::of(&shared));
+        Ok((own, found))
     }
 
     /// What `tidy` would do, in words.
     pub fn would_tidy(&self) -> Result<Option<String>> {
         let words = || format!("would tidy up {}, and keep a copy in {}/backup/projects", self.own, self.data);
-        Ok(self.untidy()?.map(|_| words()))
+        Ok(self.untidy()?.1.map(|_| words()))
     }
 
     /// Leave only settings in the project's file, without those that the one for all projects says the same of. In an order
@@ -440,39 +366,35 @@ impl Files {
     /// itself, if it's still what was read. Gives what it did, None if there was nothing to do.
     pub fn tidy(&mut self) -> Result<Option<String>> {
         if self.lock.is_none() {
-            if self.untidy()?.is_none() {
+            if self.untidy()?.1.is_none() {
                 return Ok(None);
             }
             self.lock()?; // and look again, now that nobody else writes
         }
-        self.forget();
-        let own = self.own.clone();
+        let own = &self.own;
         // The notes as they were before, and as this left them. If the project's file changes right after that, it starts again
         // from the first. So they end up as after one move of the last file: nothing doubled, all in order.
         let (mut base, mut mine) = (None, None);
         for _ in 0..TRIES {
-            let found = match self.untidy()? {
+            let (before, found) = self.untidy()?;
+            let Untidy { after, same } = match found {
                 Some(found) => found,
                 None if mine.is_none() => return Ok(None),
-                None => {
-                    let before = read(&own)?.unwrap_or_default();
-                    Untidy { after: Lines::of(&before).sorted(&self.project, &Lines::default()), before, same: 0 }
-                }
+                None => Untidy { after: Lines::of(&before).sorted(&self.project, &Lines::default()), same: 0 },
             };
-            let Untidy { before, after, same } = &found;
             // A file that has to stay as it is keeps its rules too: in both places, they would drift apart.
-            let to = target_of(&own)?;
+            let to = target_of(own)?;
             if !writable(&to) || !writable(folder(&to)) {
                 return Err(format!("can't write {to}, so it stays as it is"));
             }
-            let backup = self.back_up(&own, before)?;
+            let backup = self.back_up(own, &before)?;
             let moves = !after.rules.is_empty() || !after.list.is_empty();
             if moves || mine.is_some() {
                 let now = read(&self.notes)?;
                 if mine.is_none() || now != mine {
                     base.clone_from(&now);
                 }
-                let next = self.with_moved(base.as_deref().unwrap_or_default(), after);
+                let next = with_moved(&self.project, &Lines::of(base.as_deref().unwrap_or_default()), &after).text();
                 if now.as_ref() != Some(&next) && !self.put(&self.notes, &next, now.as_deref())? {
                     continue; // someone else is writing there
                 }
@@ -480,42 +402,22 @@ impl Files {
             }
             let there = [Some(after.own.clone()), read(&self.notes)?, read(&self.shared)?];
             let there: Vec<Lines> = there.iter().flatten().map(|text| Lines::of(text)).collect();
-            if !Lines::of(before).is_kept_in(&there.iter().collect::<Vec<_>>()) {
+            if !Lines::of(&before).is_kept_in(&there.iter().collect::<Vec<_>>()) {
                 return Err(format!("something of {own} would be lost, so it stays as it is. Please report this"));
             }
-            if !self.put(&own, &after.own, Some(before))? {
+            if !self.put(own, &after.own, Some(&before))? {
                 continue;
             }
             let mut did = format!("tidied up {own}");
             if moves {
                 did += &format!(": its rules and \"Next up\" are in {} now", self.notes);
             }
-            if *same > 0 {
+            if same > 0 {
                 did += &format!("; {same} of its settings are the same for all projects, and only there now");
             }
             return Ok(Some(format!("{did}. As it was: {backup}")));
         }
         Err(format!("{own} keeps changing, so it wasn't tidied up"))
-    }
-
-    /// For what may not write at all: the notes have the rules and the list of an older file too.
-    pub fn read_untidied(&mut self) -> Result<()> {
-        if let Some(found) = self.untidy()? {
-            let notes = read(&self.notes)?.unwrap_or_default();
-            self.take_as(In::Notes, Lines::of(&self.with_moved(&notes, &found.after)));
-        }
-        Ok(())
-    }
-
-    /// For what only reads. Gives why, if the file can't be tidied up, as with a read-only one: then all of it counts all the same.
-    pub fn tidy_to_read(&mut self) -> Result<Option<String>> {
-        let tidied = self.tidy();
-        self.unlock();
-        let why = tidied.err();
-        if why.is_some() {
-            self.read_untidied()?;
-        }
-        Ok(why)
     }
 
     /// Where a Worker model is from before, and so for leads too, write that down as Lead model. Nobody's leads change with
@@ -543,7 +445,6 @@ impl Files {
         let backup = self.back_up(name, &read(name)?.unwrap_or_default())?;
         // Another session may have been here first.
         self.rewrite(name, |text| Lines::of(text).carried().unwrap_or_else(|| text.to_owned()))?;
-        self.forget();
         let now = Lines::of(&read(name)?.unwrap_or_default());
         let lead = now.value(Key::Model(Role::Lead));
         let words = "Worker model is for workers only now, so";
@@ -572,7 +473,6 @@ impl Files {
             }
             old.push(name);
         }
-        self.forget();
         Ok((old, kept))
     }
 

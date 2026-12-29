@@ -6,7 +6,7 @@ mod pane;
 mod sidebar;
 
 use crate::report::logic::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
-use crate::report::logic::facts::{Ask, At, Doing, Other, Overview, Trouble, Turn, Why};
+use crate::report::logic::facts::{Ask, At, Doing, Facts, Other, Trouble, Turn, Why};
 use crate::ui::draw::Rgb;
 use crate::ui::theme::Palette;
 pub use chat::chat;
@@ -107,7 +107,7 @@ pub fn why(why: &Why) -> String {
     }
 }
 
-fn troubles(overview: &Overview) -> String {
+fn troubles(facts: &Facts) -> String {
     let word = |trouble: &Trouble| match trouble {
         Trouble::HerdrIsSilent => " · herdr isn't answering".to_owned(),
         Trouble::NotOnGithub => " · not on GitHub".to_owned(),
@@ -115,12 +115,12 @@ fn troubles(overview: &Overview) -> String {
         Trouble::NoCoordinator => " · no coordinator is running".to_owned(),
         Trouble::NewTheme(name) => format!(" · herdr's theme {name} is new here: heel update"),
     };
-    overview.troubles.iter().map(word).collect()
+    facts.troubles.iter().map(word).collect()
 }
 
 /// "2 need you", or nothing for none.
-pub fn need_you(overview: &Overview) -> Option<String> {
-    match overview.topics.iter().filter(|topic| topic.is_blocked()).count() {
+pub fn need_you(facts: &Facts) -> Option<String> {
+    match facts.topics.iter().filter(|topic| topic.is_blocked()).count() {
         0 => None,
         1 => Some("1 needs you".to_owned()),
         need => Some(format!("{need} need you")),
@@ -155,7 +155,7 @@ mod tests {
             turn: None,
         };
         let nothing = Far { pull: None, url: "", stages: vec![Later; 5], ci: Later, review: Review::None, turn: None };
-        let overview = Overview {
+        let facts = Facts {
             project: "app",
             repo: true,
             ci: true,
@@ -170,7 +170,7 @@ mod tests {
             ],
             merged: vec![Merged { number: Some(4), url: "", title: "a title" }],
         };
-        let lines = frame(&overview, (113, 30), NOW, &OWN, None);
+        let lines = frame(&facts, (113, 30), NOW, &OWN, None);
         let lines: Vec<String> = lines.iter().map(|line| paint_plain(line, 113).trim_end().to_owned()).collect();
         let shown = [
             "app 1 open · 1 recently merged · gh can't read GitHub   1 needs you",
@@ -198,8 +198,8 @@ mod tests {
             "**For you, after a merge**",
             "- set the key",
         ];
-        assert_eq!(chat(&overview, &listed, NOW), told);
-        assert_eq!(side(&Side::Far(Some("blocked"), &overview.topics[0].far)), "! ●─●─✗─○─○");
+        assert_eq!(chat(&facts, &listed, NOW), told);
+        assert_eq!(side(&Side::Far(Some("blocked"), &facts.topics[0].far)), "! ●─●─✗─○─○");
         assert_eq!(side(&Side::Need(Need::Review(Some(7)))), "#7 for your review");
         assert_eq!(side(&Side::Working(125.0)), "working · 2m");
     }

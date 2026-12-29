@@ -2,10 +2,11 @@
 //! topics.rs keeps.
 
 /// All that the report shows.
-pub struct Overview<'a> {
+pub struct Facts<'a> {
     pub project: &'a str,
     /// Whether there's a repository.
     pub repo: bool,
+    /// Whether it has CI.
     pub ci: bool,
     /// The steps that a topic goes through: the same for all of them.
     pub steps: &'static [Step],
@@ -124,6 +125,12 @@ pub enum Doing {
     Placed,
 }
 
+impl Default for Doing {
+    fn default() -> Self {
+        Doing::Title(String::new())
+    }
+}
+
 /// What an agent wants from the user.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
@@ -144,6 +151,7 @@ pub enum Stage {
     Unrun,
     Unknown,
 }
+
 /// Whose turn it is with a topic that no agent works on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Turn {
