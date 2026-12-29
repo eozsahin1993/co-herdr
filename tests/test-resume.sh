@@ -485,6 +485,18 @@ also_after_the_old_pane_has_closed() {
   leaves web-general --fresh; has "something may be typed in pane p2 too"; called "pane close w1"
   equals "$(grep -c '^herdr agent start' "$FAKE/calls")" 11
 }
+# That takes a moment longer where the children change at every look. Someone comes and goes just then.
+nor_does_that_go_unseen_while_its_children_are_told() {
+  plain; echo "> {}" >"$FAKE/prompt"; touch "$FAKE/children-change"
+  cat >"$T/bin/sleep" <<'STUB'
+#!/bin/bash
+[[ $(grep -c "^herdr pane split" "$FAKE/calls") == 2 ]] || exit 0
+echo >>"$FAKE/waits"
+case $(grep -c "" "$FAKE/waits") in 2) does='.focused = true | .typed = "ls"' ;; 4) does='.focused = false' ;; *) exit 0 ;; esac
+jq -c "if .pane_id == \"p3\" then $does else . end" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"
+STUB
+  leaves; left_running; equals "$(jq -r 'select(.pane_id == "p3") | .typed' "$FAKE/panes")" ls
+}
 a_known_prompt_can_change_too() {
   plain; echo "DIR ❯ {}" >"$FAKE/prompt"; touch "$FAKE/children-change"  # so the first new pane stays, and the next one opens early
   printf '#!/bin/bash\nkill -0 %s 2>/dev/null || echo "DIR main ❯ {}" >"$FAKE/prompt"\n' "$pid" >"$T/bin/sleep"
@@ -817,6 +829,7 @@ check a_new_pane_can_draw_its_prompt_again
 check nor_does_the_focus_alone_stop_it
 check but_text_in_it_does
 check also_after_the_old_pane_has_closed
+check nor_does_that_go_unseen_while_its_children_are_told
 check a_known_prompt_can_change_too
 check a_new_pane_that_isnt_needed_is_told
 check where_the_name_is_lost_the_new_pane_stays

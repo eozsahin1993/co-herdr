@@ -66,6 +66,7 @@ is_untouched() {
 note_children() {
   local before=none
   for _ in 1 2 3 4 5; do
+    look_at "$1"
     first=$(children_of "$(info "$1")") || break
     [[ $first != "$before" ]] || return 0
     before=$first
