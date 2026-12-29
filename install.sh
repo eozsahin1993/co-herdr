@@ -62,13 +62,17 @@ from_before() {
 # to_0_4_0: only that version knows the old name and the old places. Its own install.sh goes on.
 to_0_4_0() {
   local latest="heel update"
+  if ! is_clone "$here"; then
+    echo "missing  0.4.0: only that one can bring over an install from before it, and $here is no clone that could go there. Get Heel with git clone, and run install.sh in that one" >&2
+    exit 1
+  fi
   [[ $(branch_of "$here") != main ]] || latest+=" --main"
   if $dry; then echo "would check out v0.4.0 first: only that one can bring over an install from before it. Then, for the latest: $latest"; exit 0; fi
   if has_changes "$here" || ! to_release "$here" v0.4.0; then
     echo "missing  0.4.0: only that one can bring over an install from before it, so run: git -C $here checkout v0.4.0 && $here/install.sh && $latest" >&2
     exit 1
   fi
-  echo "version  v0.4.0 for now, as only that one can bring over an install from before it. For the latest, run this once it's done: $latest"
+  echo "version  v0.4.0 for now, as only that one can bring over an install from before it. For the latest: end the coordinators that are open with /exit once their leads are done, bring them back with heel resume, then run: $latest"
   exec "$here/install.sh"
 }
 if from_before; then to_0_4_0; fi
@@ -120,12 +124,15 @@ fi
 if ! $dry; then
   keep_in "$data" && keep_in "$new_state" || exit 1
   mkdir -p "$data"
+  # From another machine, as with a repo that has all of ~/.config: it's this one's only.
+  if [[ -L $data/state && ! -e $data/state ]]; then rm "$data/state"; fi
   if [[ ! -e $data/state && ! -L $data/state ]]; then
     # Not into itself, by an XDG_STATE_HOME that is the same as XDG_CONFIG_HOME.
     if [[ $new_state/ == "$data"/* ]]; then mkdir "$data/state"; else mkdir -p "$new_state" && ln -s "$new_state" "$data/state"; fi
   fi
   if [[ ! -e $home_data && ! -L $home_data ]]; then mkdir -p "$(dirname "$home_data")" && ln -s "$data" "$home_data"; fi
 elif [[ ! -e $data ]]; then echo "would make $data, for your settings, and $new_state, for what scripts remember"; fi
+if [[ -L $data/projects/projects ]]; then echo "note     your link $data/projects/projects is inside of projects/, where it doesn't count. It belongs in the place of that folder"; fi
 
 link "$here/bin/heel" "$HOME/.local/bin/heel"
 link "$here/roles/coordinator.md" "$data/coordinator.md"

@@ -215,8 +215,14 @@ an update from before it, such as `coh update`, stops at 0.4.0 and says so. Then
 and doesn't know `update`: run `git pull` and then `./install.sh` in it.
 
 The versions after 0.4.0 don't know the old names any more. A session that was started before 0.4.0 still goes by them: before you
-update further, end each with `/exit`, and bring the coordinators back with `heel resume`. A link that leads to `~/.config/heel` from an old
-place, `~/.claude/co-herdr` or `~/.claude/herdr-coord`, is of no use then: you can remove it, if no script of yours goes by it.
+update further, let the leads finish, end the coordinators with `/exit`, and bring them back with `heel resume`.
+
+What you have to change yourself, if you have it:
+
+- A repo or a script of yours that links your settings into the old folder, `~/.claude/co-herdr` or `~/.claude/herdr-coord`: write
+  `~/.config/heel` there. Nothing reads the old one any more. A link that leads from there to `~/.config/heel` is of no use then, and you
+  can remove it.
+- A `config.toml` of herdr's that another tool writes: it runs `heel bar` now, and not `coh bar`.
 
 ## Uninstalling
 

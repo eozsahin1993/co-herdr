@@ -312,6 +312,14 @@ xdg_config_home_counts_and_is_found_without_it() {
   nothing_left "$root/install.sh"
 }
 
+# As in a repo with all of ~/.config, where that link should have been left out.
+a_state_from_another_machine_becomes_this_ones() {
+  local data="$HOME/.config/heel"
+  herdrs_skill; mkdir -p "$data/projects"; ln -s /home/of/another/.local/state/heel "$data/state"; ln -s "$T" "$data/projects/projects"
+  passes "$root/install.sh"; equals "$(readlink "$data/state")" "$HOME/.local/state/heel"; [[ -d $data/state ]] || fail "it leads nowhere"
+  has "note     your link $data/projects/projects is inside of projects/"
+}
+
 one_folder_for_both_is_no_link_into_itself() {
   herdrs_skill; export XDG_CONFIG_HOME="$HOME/xdg" XDG_STATE_HOME="$HOME/xdg"
   passes "$root/install.sh"; [[ -d $HOME/xdg/heel/state && ! -L $HOME/xdg/heel/state ]] || fail "$(ls -l "$HOME/xdg/heel")"
@@ -355,7 +363,7 @@ an_install_from_before_0_4_0_goes_there_first() {
     had_before "$folder"; before=$(snapshot)
     passes "$clone/install.sh" --dry-run; has "would check out v0.4.0 first"; equals "$(at)" v0.5.0
     passes "$clone/install.sh"
-    has "version  v0.4.0 for now"; has "For the latest, run this once it's done: heel update"; lacks "--main"; has "0.4.0 was here: "
+    has "version  v0.4.0 for now"; has "then run: heel update"; lacks "--main"; has "0.4.0 was here: "
     equals "$(at)" v0.4.0; equals "$(snapshot)" "$before"
   done
 }
@@ -363,6 +371,13 @@ an_install_from_before_0_4_0_goes_there_first() {
 on_main_it_says_how_to_get_back_there() {
   had_before co-herdr; git -C "$clone" checkout -q main
   passes "$clone/install.sh" --main; has "heel update --main"; equals "$(at)" v0.4.0
+}
+
+# Such as one that was unpacked in another project: git there would be that project's.
+a_copy_that_is_no_clone_says_so() {
+  had_before co-herdr; local before
+  mkdir "$T/other"; git -C "$T/other" init -q; copy "$T/other/heel"; before=$(snapshot)
+  exits 1 "$T/other/heel/install.sh"; has "missing  0.4.0"; has "Get Heel with git clone"; equals "$(snapshot)" "$before"
 }
 
 where_that_cant_be_it_says_what_to_do() {
@@ -431,10 +446,12 @@ check links_to_what_is_gone_are_removed
 check every_skills_description_is_whole
 check a_first_install_makes_the_folders
 check xdg_config_home_counts_and_is_found_without_it
+check a_state_from_another_machine_becomes_this_ones
 check one_folder_for_both_is_no_link_into_itself
 check their_links_stay_and_a_dead_one_is_said
 check an_install_from_before_0_4_0_goes_there_first
 check on_main_it_says_how_to_get_back_there
+check a_copy_that_is_no_clone_says_so
 check where_that_cant_be_it_says_what_to_do
 check older_settings_files_are_tidied_up_once
 check leads_keep_the_worker_model_after_an_update

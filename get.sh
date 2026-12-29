@@ -293,7 +293,7 @@ offer_update() {
   fi
   [[ -n $temp ]] || temp=$(mktemp -d) || return 0
   busy "$name ${newest#v}"
-  if "$clone/bin/$cmd" update </dev/null >"$temp/log" 2>&1; then calm; set_cmd; ok "$("$clone/bin/$cmd" --version 2>/dev/null)"
+  if "$clone/bin/$cmd" update </dev/null >"$temp/log" 2>&1; then calm; ok "$("$clone/bin/$cmd" --version 2>/dev/null)"
   else warn "It stays at its version: $(tail -n 1 "$temp/log" | sed "s/^$cmd: //")"; fi
 }
 # offer_key: a key in herdr's config, which a plugin can't bring. Only in a terminal, and only after a yes.
@@ -435,11 +435,11 @@ do_it() {
         done ;;
       git) say "Apple asks in a window of its own: click Install there."; step "waiting for Apple's installer (to stop: Ctrl-C)" get_git; ok "git$(version_of git)" ;;
       herdr) step herdr get_herdr; hash -r; ok "herdr$(version_of herdr)" ;;
-      heel) step "$name" get_heel; clone=$place; set_cmd; ok "$("$clone/bin/$cmd" --version 2>/dev/null || echo $name)" ;;
+      heel) step "$name" get_heel; clone=$place; ok "$("$clone/bin/$cmd" --version 2>/dev/null || echo $name)" ;;
       link)
         step "linking it in" link_in; ok "linked in"
         # What it moved out of the way, and what it couldn't do. The rest of its notes are this script's own steps, or heel init's.
-        grep -E '^(kept|missing|note|removed|moved) |^         ' "$temp/log" | grep -vE "gh isn't logged in|integration for Claude Code|isn't on your PATH" | sed 's/^/  /' ;;
+        grep -E '^(version|kept|missing|note|removed|moved) |^         ' "$temp/log" | grep -vE "gh isn't logged in|integration for Claude Code|isn't on your PATH" | sed 's/^/  /' ;;
       plugin)
         lacks_plugin || continue
         busy "the plugin in herdr"
@@ -458,9 +458,7 @@ version_of() { "$1" --version 2>/dev/null | sed -nE '1s/^[^0-9]*([0-9][0-9.]*).*
 next() {
   local run=$cmd project="" where note
   $on_path || run=$(short "$bin")/$cmd
-  if $plugin && [[ ! -e $clone/bin/heel ]]; then
-    say "The plugin needs a newer $name than the one in $(short "$clone"). To update that one: $run update"
-  elif $plugin; then
+  if $plugin; then
     say "Ready. In herdr, go to a pane in your project, and:"
     say
     if where=$("$clone/bin/$cmd" key --words 2>/dev/null); then say "    press $where"; else say "    type $run open"; fi

@@ -171,6 +171,7 @@ from_nothing_with_homebrew() {
   has "get herdr, gh and jq, with Homebrew"; has "get Claude Code, with its own installer"
   has "put Heel 0.1.0 in ~/.local/share/heel"; has "with a line in ~/.zshrc"
   has "add it to herdr as a plugin"; has "No key. For one later: heel key --write"
+  lacks "command not found"
   all_there
   called "herdr plugin link $HOME/.local/share/heel"
   has "✓"; has "~/.local/bin/heel init ~/code/website"
@@ -308,6 +309,17 @@ one_in_use_from_another_home_keeps_its_version() {
   equals "$("$real_git" -C "$T/mine/heel" symbolic-ref --short HEAD) $("$real_git" -C "$T/mine/heel" rev-parse HEAD)" "main $was"
   equals "$(readlink "$(bin)/heel")" "$T/mine/heel/bin/heel"
   answers=("A key for it" 'n\r'); passes piped; again_nothing
+}
+
+# Only 0.4.0 can bring that over, so what it installs goes there first. That one is a stand-in here.
+one_from_before_0_4_0_is_said_to_need_an_update() {
+  machine git jq herdr gh claude
+  local at="$T/then"; "$real_git" clone -q "$HEEL_REPO" "$at"
+  sed 's/^if from_before; then to_0_4_0; fi$/$dry || echo "note     0.4.0 was here"/' "$root/install.sh" >"$at/install.sh"
+  "$real_git" -C "$at" commit -q -am "Heel 0.4.0"; "$real_git" -C "$HEEL_REPO" fetch -q "$at" HEAD:refs/tags/v0.4.0
+  mkdir -p "$HOME/.claude/co-herdr"; ln -s "$T/co-herdr/roles/coordinator.md" "$HOME/.claude/co-herdr/coordinator.md"
+  yes_to_all; passes piped; has "version  v0.4.0 for now"; has "then run: heel update"; has "note     0.4.0 was here"; lacks "command not found"
+  equals "$("$real_git" -C "$HOME/.local/share/heel" describe --tags --exact-match)" v0.4.0
 }
 
 something_else_in_its_place_is_left_alone() {
@@ -571,6 +583,7 @@ check it_goes_on_where_it_was_stopped
 check stopped_while_cloning_nothing_half_is_left
 check an_install_that_is_there_stays_as_it_is
 check one_in_use_from_another_home_keeps_its_version
+check one_from_before_0_4_0_is_said_to_need_an_update
 check something_else_in_its_place_is_left_alone
 check git_that_only_the_system_can_install_is_named
 check git_on_a_mac_comes_from_apple

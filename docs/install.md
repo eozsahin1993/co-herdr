@@ -34,7 +34,8 @@ no, nothing has changed. As a plugin, it only asks if it needs more than Heel it
 | `~/.local/bin` on your `PATH` | a line in the file of your shell, such as `~/.zshrc` |
 
 - **What you have stays as it is.** It upgrades nothing, though Homebrew may update itself and what the new tools need. An
-  install of Heel that is there already stays where it is, at its version. To update it: [`heel update`](commands.md#updating). As a plugin, it asks whether to update
+  install of Heel that is there already stays where it is, at its version. To update it: [`heel update`](commands.md#updating), or, if it
+  is still called co-herdr, [what that takes](commands.md#from-before-040). As a plugin, it asks whether to update
   one that is at an older release.
 - **It never uses sudo.** Without Homebrew, `git` comes with Apple's own installer on a Mac, which asks you in a window. On Linux
   only your system can install it then: it stops, and says the command.
