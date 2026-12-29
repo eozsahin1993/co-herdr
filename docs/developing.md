@@ -87,9 +87,13 @@ and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it 
 In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings/`. In each are the same three, as a file or a
 folder of files, and `mod.rs`, which only joins them:
 
-- **`data`** asks and saves: herdr, git, GitHub, files, processes. It gives what was answered, as a type.
+- **`data`** asks and saves: herdr, git, GitHub, files, processes. It gives `logic` what was answered, and writes what comes of it.
 - **`logic`** decides what is so, and says it as a type, without a color, a sign or a width. What a window shows is its `Facts`.
 - **`view`** draws that. It asks nothing, and it only knows what time it is if it's told.
+
+`data` and `mod.rs` may use `logic`, and never the other way round: `logic` asks nothing, not even the time, and goes by what it's
+given. So the types of what was answered are in `logic` too, as `logic/project.rs` in the report, and in the settings
+`data/editor.rs` reads the files, has `logic/change.rs` make the change, and writes it.
 
 For example, `report/data/project.rs` gets GitHub's `CHANGES_REQUESTED` for a pull request, `report/logic/topics.rs` makes
 `Review::ChangesRequested` of it, and `report/view/` makes that a red ✗ in the pane and "changes requested" in the chat. What a
