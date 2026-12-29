@@ -9,7 +9,7 @@ source "$(dirname "$0")/lib.sh"
 made_up() {
   made="$T/made"
   git init -q "$made"; cd "$made" || exit 1; git symbolic-ref HEAD refs/heads/main
-  mkdir -p tests/fakes dashboard/src bin
+  mkdir -p tests/fakes dashboard/src bin .github; cp "$root/.github/tried.sh" .github/
   cp "$root"/tests/{run.sh,lib.sh,touched.py,before-push.sh,try.sh} tests/
   echo 'program="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bin/none"' >dashboard/binary.sh
   script dashboard/fetch.sh 'mkdir -p dashboard/bin; printf "#!/bin/sh\n" >dashboard/bin/none; chmod +x dashboard/bin/none'
@@ -48,8 +48,24 @@ all_checks_at_github_come_before_the_push() {
   script bin/apple.sh 'echo from apple # new'; save bad; exits 1 git push origin feat/x; there feat/x "$(git rev-parse HEAD~1)"
   has "Not pushed: $(git rev-parse --short=7 HEAD) has not passed all checks at GitHub"
   # A branch of a try is there to be checked. A mistake here ends it before.
-  passes git push origin HEAD:refs/heads/try/some; lacks tried; passes git push origin HEAD:main; lacks tried
+  local name head; head=$(git rev-parse --short=7 HEAD)
+  passes git push origin "$(.github/tried.sh --commit HEAD):refs/heads/try/$head-1800000000"; lacks tried; passes git push origin HEAD:main; lacks tried
+  # Nothing else goes out under such a name.
+  for name in try/some "try/$head" "try/$head-1" "try/$head-1800000001/x" try/1234567-1800000000; do
+    exits 1 git push origin "$(.github/tried.sh --commit HEAD):refs/heads/$name"; has "Give $name another name"; there "$name" ""
+  done
+  exits 1 git push origin "HEAD:refs/heads/try/$(git rev-parse --short=7 HEAD~1)-1800000000"; has "another name"
+  passes git push origin --delete "try/$head-1800000000"
   script bin/apple.sh 'echo from a tree'; save worse; exits 1 git push origin feat/x; lacks tried
+}
+
+# Over https git would push it, as it looks the name up again after the hook.
+a_commit_made_meanwhile_does_not_go_out() {
+  made_up; script tests/try.sh 'git commit -q --allow-empty -m meanwhile'; save good
+  local good; good=$(git rev-parse HEAD)
+  exits 1 git push origin feat/x; has "Not pushed: ${good:0:7} was checked, but feat/x is at $(git rev-parse --short=7 HEAD) by now"; there feat/x ""
+  # Not by a name that moves, it's as good as ever.
+  passes git push origin "$good:refs/heads/feat/x"; there feat/x "$good"
 }
 
 the_commit_counts_and_not_the_folder() {
@@ -285,6 +301,7 @@ nothing_is_ended_or_deleted_but_by_its_own_folder() {
 
 check one_that_fails_does_not_go_out
 check all_checks_at_github_come_before_the_push
+check a_commit_made_meanwhile_does_not_go_out
 check the_commit_counts_and_not_the_folder
 check it_is_checked_with_main_merged_in
 check one_that_has_passed_is_not_checked_again

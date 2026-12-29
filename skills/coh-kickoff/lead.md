@@ -13,7 +13,9 @@ with workers for the parts that stand on their own. This holds for every lead.
   `feat:`, `test:` and so on). Push and open the pull request yourself. Never
   merge, and never push to the default branch.
 - Run only the tests your change touches; CI runs the rest. If a push is refused because
-  quick checks failed, fix what it names: never push with `--no-verify`.
+  quick checks failed, fix what it names: never push with `--no-verify`. Where a push waits for such checks
+  it can take 5 minutes, so run `git push` in the background, or give it 10, and commit nothing on that
+  branch until it's through.
 - Never put secrets, keys or private data into commits, logs or messages.
 - Stay on this topic. Anything unrelated goes in your report, not in the change.
 
