@@ -36,10 +36,15 @@ is_our_theme() {
 # has_old_theme: whether a session that is open, or the user's own settings, name one of those themes: without its file,
 # Claude Code forgets the color of the messages. In doubt they do.
 has_old_theme() {
-  local open
+  local open file
   if [[ $(cat "$HOME/.claude/settings.json" "$HOME/.claude.json" 2>/dev/null) == *"custom:$old_themes"* ]]; then return 0; fi
   open=$(ps -axww -o command= 2>/dev/null) && [[ -n $open ]] || return 0
-  [[ $open == *"custom:$old_themes"* ]]
+  if [[ $open == *"custom:$old_themes"* ]]; then return 0; fi
+  # A lead or a worker has it in the file that it was started with.
+  while IFS= read -r file; do
+    if [[ ! -r $file ]] || grep -F "custom:$old_themes" "$file" >/dev/null; then return 0; fi
+  done < <(sed -n 's|.* --settings \(/.*\.settings\.json\).*|\1|p' <<<"$open")
+  return 1
 }
 # bring_in: a script of the user's from before can link their files at an old place on a new machine, after the install. Then
 # that is a folder of its own, and what is linked in it counts, once it's in the right one.
