@@ -74,10 +74,12 @@ tell() {
 }
 if $now; then
   if [[ $(status) == blocked ]]; then echo "$agent blocked"; exit 0; fi
-  if ! $hooks && [[ -z $earlier ]]; then
-    echo "$agent has no hook that keeps what it says. The end of its screen:"
+  if ! $hooks; then
+    # What it handed over can be long out of date, and nobody wrote down who has written to it since.
+    [[ -z $earlier ]] || { echo "It handed this over at $(turn '.handover.at | floor | strflocaltime("%b %d, %H:%M")'), and may have gone on since:"; tell; echo; }
+    echo "$agent has no hook now that keeps what it says and whether the user wrote to it. The end of its screen:"
     herdr agent read "$agent" --source recent-unwrapped --lines 40 || herdr agent read "$agent" --source visible
-  elif $hooks && [[ $(turn '.turn != null and .turn.ended == null') == true ]]; then echo "$agent is in the middle of a turn"
+  elif [[ $(turn '.turn != null and .turn.ended == null') == true ]]; then echo "$agent is in the middle of a turn"
   else tell; fi
   exit 0
 fi

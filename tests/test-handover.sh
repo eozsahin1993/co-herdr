@@ -51,7 +51,13 @@ without_agents_that_review_there_is_no_review_to_name() {
   ready $'user: x\ntested: y'; handed_over; equals "$(kept .handover.review)" '"none by an agent, as the project has it"'
 }
 
-a_github_out_of_reach_is_said() { done_topic; touch "$FAKE/gh-down"; ready; handed_over; has "GitHub couldn't be read"; }
+a_github_out_of_reach_is_said() {
+  done_topic; touch "$FAKE/gh-down"; ready; refused "feat/x isn't pushed: it's at ${head:0:7} here, and at no commit in the remote"
+  git push -q origin feat/x; ready; handed_over; has "GitHub couldn't be read"; lacks "nor whether"
+  asks; git remote set-url origin "$T/nowhere"; ready; handed_over; has "nor whether it's pushed"
+}
+
+ready_is_on_a_branch() { done_topic; git checkout -q --detach; ready; refused "no branch is checked out here"; }
 
 answered_needs_nothing_and_stuck_says_why() {
   lead; asks; passes "$handover" answered </dev/null; asks
@@ -126,7 +132,10 @@ now_says_it_without_a_wait() {
   lead; asks; passes "$wait_agent" feat-x --now; equals "$out" "feat-x is in the middle of a turn"
   passes "$handover" answered </dev/null; stop "Yes."; passes "$wait_agent" feat-x --now; equals "$(head -1 <<<"$out")" "feat-x answered"
   not_called "agent wait"
-  rm "$TURN_FILE"; screen w1 "⏺ My report."; passes "$wait_agent" feat-x --now; has "no hook that keeps"; has "⏺ My report."
+  # Continued without its options, so without the hook: what is written down is old.
+  jq -c '.pid = 0' "$TURN_FILE" >"$T/old"; mv "$T/old" "$TURN_FILE"
+  screen w1 "⏺ My report."; passes "$wait_agent" feat-x --now; has "and may have gone on since:"; has "feat-x answered"; has "no hook now"; has "⏺ My report."
+  rm "$TURN_FILE"; passes "$wait_agent" feat-x --now; lacks answered; has "no hook now"; has "⏺ My report."
 }
 
 check ready_has_the_fields_and_looks_up_the_rest
@@ -135,6 +144,7 @@ check all_that_is_missing_is_said_at_once
 check without_ci_only_an_older_commit_is_ready
 check without_agents_that_review_there_is_no_review_to_name
 check a_github_out_of_reach_is_said
+check ready_is_on_a_branch
 check answered_needs_nothing_and_stuck_says_why
 check a_worker_is_told_that_its_last_message_counts
 check an_agent_without_the_hook_can_hand_over_too

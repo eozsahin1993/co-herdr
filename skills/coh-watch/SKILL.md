@@ -39,7 +39,7 @@ When a lead's turn is over, it also prints the settings in force, for its coordi
 for the settings, not by what you remember of them.
 
 One that was started before the hook for this was there only gets `blocked`, `settled`, `done` or `gone`. Then
-`--now` shows the end of its screen. Leads ask with the AskUserQuestion tool, so a question shows as
+`--now` shows the end of its screen, and says so: read there whether the user wrote to it. Leads ask with the AskUserQuestion tool, so a question shows as
 blocked. If a lead still ended its turn with one in plain text, tell it to ask with
 that tool. A worker has no such tool: its question is for its lead.
 

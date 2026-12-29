@@ -60,6 +60,7 @@ if tree=$(turn_tree "$file") && cd "$tree"; then
   branch=$(git branch --show-current)
   head=$(git rev-parse --verify --quiet HEAD) || head=""
   if [[ $state == ready ]]; then
+    [[ -n $branch ]] || wrong+=("no branch is checked out here: git switch to yours")
     changed=$(git status --porcelain | wc -l)
     (( changed == 0 )) || wrong+=("$((changed)) files have changes that aren't committed: git status")
     if [[ $review_setting != none ]]; then
@@ -74,6 +75,12 @@ if tree=$(turn_tree "$file") && cd "$tree"; then
     if ! pull=$(gh pr list --state open --head "$branch" --json number,headRefOid,isDraft,isCrossRepository \
       --jq 'map(select(.isCrossRepository != true))[0] // empty | "\(.number) \(.headRefOid) \(.isDraft // false)"' 2>/dev/null); then
       fact "GitHub couldn't be read, so neither pull request nor CI were checked"
+      if [[ $state != ready ]]; then :
+      elif ! pushed=$(git ls-remote origin "refs/heads/$branch" 2>/dev/null); then fact "nor whether it's pushed"
+      elif pushed=${pushed%%[[:space:]]*}; [[ $pushed != "$head" ]]; then
+        pushed=${pushed:0:7}
+        wrong+=("$branch isn't pushed: it's at ${head:0:7} here, and at ${pushed:-no commit} in the remote")
+      fi
     elif [[ -z $pull ]]; then
       [[ $state != ready ]] || wrong+=("there is no open pull request from $branch: open one, or hand over answered if this needs none")
     else
