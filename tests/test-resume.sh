@@ -460,6 +460,29 @@ also_when_the_user_looks_at_it_and_the_prompt_isnt_known() {
   after_restart; has "web-general: started with a new conversation"
   called "pane close w1"; equals "$(jq -r .pane_id "$FAKE/panes")" p2
 }
+# As with a slow start of the shell that only then draws its whole prompt. It's nobody's text, as nobody was there.
+a_new_pane_can_draw_its_prompt_again() {
+  plain; echo "> {}" >"$FAKE/prompt"
+  echo '{"error":{"code":"agent_start_input_failed","message":"wait for the shell prompt and retry"}}' >"$FAKE/start-errors"
+  # Once when Claude has ended, and once when the first start was refused.
+  printf '#!/bin/bash\nif grep -q "^herdr agent start" "$FAKE/calls"; then echo "web on main > {}" >"$FAKE/prompt"; elif ! kill -0 %s 2>/dev/null; then echo "web > {}" >"$FAKE/prompt"; fi\n' "$pid" >"$T/bin/sleep"
+  resume; ended; beside p1; equals "$(grep -c '^herdr agent start' "$FAKE/calls")" 2
+}
+# Who only goes there has typed nothing yet.
+nor_does_the_focus_alone_stop_it() {
+  plain; echo "> {}" >"$FAKE/prompt"
+  printf '#!/bin/bash\nkill -0 %s 2>/dev/null || { jq -c ".focused = (.pane_id == \\"p2\\")" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"; }\n' "$pid" >"$T/bin/sleep"
+  resume; ended; beside p1
+}
+but_text_in_it_does() {
+  plain; echo "> {}" >"$FAKE/prompt"
+  printf '#!/bin/bash\nkill -0 %s 2>/dev/null || { jq -c "if .pane_id == \\"p2\\" then .focused = true | .typed = \\"rm -r build\\" else . end" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"; }\n' "$pid" >"$T/bin/sleep"
+  leaves; has "its Claude has ended, and something may be typed in pane p2 too"; not_called "agent start"
+}
+a_new_pane_that_isnt_needed_is_told() {
+  plain; touch "$FAKE/children-change"; echo "agent start timed out" >"$FAKE/start-errors"
+  leaves; has "didn't come up ready in pane p1"; has "pane p3, opened for it, stays open, as something may be in it"
+}
 # herdr may still say so then. Without the new pane, there would be none left.
 where_the_name_is_lost_the_new_pane_stays() {
   stuck; name_is_taken 30
@@ -655,7 +678,7 @@ a_new_pane_gets_the_time_it_needs() {
 }
 nor_is_anything_typed_behind_text_in_that_one() {
   shell_of_its_own; typed p1 "make deploy"; name_is_taken 10
-  printf '#!/bin/bash\n[[ $1 != 1 ]] || echo "me@mac web-coord %% rm -r build" >"$FAKE/screen-p2"\n' >"$T/bin/sleep"
+  printf '#!/bin/bash\n! grep -q "^herdr agent start" "$FAKE/calls" || echo "me@mac web-coord %% rm -r build" >"$FAKE/screen-p2"\n' >"$T/bin/sleep"
   leaves; has "something may be typed in pane p2 too, so it wasn't started there"
   equals "$(grep -c '^herdr agent start' "$FAKE/calls")" 1; not_called "pane close p1"; equals "$(jq -r .pane_id "$FAKE/panes" | tr "\n" " ")" "p1 p2 "
 }
@@ -774,6 +797,10 @@ check text_that_isnt_sent_yet_is_not_lost
 check one_that_is_busy_is_waited_for
 check a_pane_with_only_herdrs_own_in_it_gives_the_name_back
 check also_when_the_user_looks_at_it_and_the_prompt_isnt_known
+check a_new_pane_can_draw_its_prompt_again
+check nor_does_the_focus_alone_stop_it
+check but_text_in_it_does
+check a_new_pane_that_isnt_needed_is_told
 check where_the_name_is_lost_the_new_pane_stays
 check a_job_in_the_background_keeps_its_pane
 check a_stopped_job_keeps_its_pane
