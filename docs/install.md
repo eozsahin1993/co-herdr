@@ -13,7 +13,7 @@ only what is missing:
 |---|---|
 | Claude Code | with its own installer |
 | herdr, `gh`, `git` and `jq` | with [Homebrew](https://brew.sh) if you have it. Otherwise in `~/.local/bin`: herdr with its own installer, and `gh` and `jq` as released on GitHub, checked against the checksums there |
-| co-herdr, its latest release | `~/.local/share/co-herdr`, linked into `~/.local/bin` and `~/.claude`: see [what the installer puts where](how-it-works.md#whats-in-the-repo) |
+| co-herdr, its latest release | `~/.local/share/co-herdr`, linked into `~/.local/bin`, `~/.claude` and `~/.config/heel`: see [what the installer puts where](how-it-works.md#whats-in-the-repo) |
 | herdr's hook, so that the report can show what a lead asks you | Claude Code's settings, `~/.claude/settings.json` |
 | herdr's welcome screen off, if you have never opened herdr | `~/.config/herdr/config.toml` |
 | `~/.local/bin` on your `PATH` | a line in the file of your shell, such as `~/.zshrc` |

@@ -242,7 +242,7 @@ a_config_herdr_does_not_accept_is_not_written() {
 the_command_passes_it_on() {
   exits 1 "$root/bin/coh" sidebar
   has "run co-herdr's install.sh again"
-  mkdir -p "$HOME/.claude/co-herdr"; ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
+  mkdir -p "$HOME/.config/heel"; ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"
   config $'onboarding = false\n'
   passes "$root/bin/coh" sidebar --write
   has "added the lines"
@@ -303,8 +303,8 @@ lines_with_fixed_colors_still_get_what_they_ask_for() {
   topic w5 feat/e working; topic w6 feat/f idle; github open feat/f 6 SUCCESS
   jq -nc '{workspace_id: "w5", tab_id: "w5:t2", pane_id: "w5:p2", name: "feat-e-docs", agent_status: "blocked"}' >>"$FAKE/agents"
   jq -nc '{workspace_id: "w9", tab_id: "w9:t1", pane_id: "w9:p1", name: "web-coord", agent_status: "working"}' >>"$FAKE/agents"
-  mkdir -p "$HOME/.claude/co-herdr/state"
-  jq -nc --argjson now "$(/bin/date +%s)" '{"w1 feat-a working None": ($now - 725)}' >"$HOME/.claude/co-herdr/state/app.report.json"
+  mkdir -p "$HOME/.config/heel/state"
+  jq -nc --argjson now "$(/bin/date +%s)" '{"w1 feat-a working None": ($now - 725)}' >"$HOME/.config/heel/state/app.report.json"
   passes live report "$FAKE/told"
   equals "$(sent w1:p1)" '{"need":null,"first":null,"working":"working · 12m"}'
   equals "$(sent w2:p1)" '{"need":null,"first":null,"working":"working"}'

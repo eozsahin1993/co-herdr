@@ -181,6 +181,8 @@ bin/init.sh              what coh init sees to first: logins, trust, herdr itsel
 bin/existing.sh          finds the coordinator a project has already, for coh init and /coh
 bin/resume.sh            brings coordinators back after a restart of herdr
 bin/version.sh           coh --version and coh update
+bin/installed.sh         where co-herdr's own files are: the only place that knows
+bin/move.sh              brings them there from where they were before
 bin/guard.sh             the hook that refuses a coordinator changes; guard.awk reads the commands
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 skills/                  the skills above
@@ -199,8 +201,13 @@ docs/                    these pages, and what makes the README's recording and 
 - `~/.local/bin/coh`: the command;
 - `~/.claude/skills/`: the skills;
 - `~/.claude/themes/`: the colors for [your messages](settings.md#your-messages-in-color);
-- `~/.claude/co-herdr/`: the role, the dashboard, your settings in `settings.md` and, where a project differs, in
-  `projects/`, older files as they were in `backup/`, and what the scripts remember in `state/`.
+- `~/.config/heel/`: the role, the dashboard, your settings in `settings.md` and, where a project differs, in
+  `projects/`, and older files as they were in `backup/`. Its `state/` is a link to `~/.local/state/heel/`, where the
+  scripts remember things: locks, logs and numbers of this machine alone, which don't belong in a repo of yours.
+
+`XDG_CONFIG_HOME` and `XDG_STATE_HOME` count, as they do for herdr. Only the skills and the themes are in Claude Code's own
+folder, as it looks for them nowhere else. `~/.claude/co-herdr`, where it all was until January 2027, is a link to the new
+folder, for sessions that are open and for [scripts of your own](settings.md#in-a-repo-of-your-own).
 
 A file that is in the way is kept, as `<name>.before-co-herdr`. The installer also adds herdr's own skill, which teaches
 agents the herdr commands, as `~/.claude/skills/herdr`, if you have none.
