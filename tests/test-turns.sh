@@ -66,6 +66,23 @@ a_schedule_doesnt_keep_it_from_being_sent_back() {
   itself; event Stop "{$again, background_tasks: $job}"; equals "$(kept '.turn.waits | length')" 2
 }
 
+# Each time that begins a turn, a handover before it is out of date: then that is said, but not asked for again.
+nor_does_a_schedule_have_it_hand_over_each_time() {
+  lead; local again='session_crons: [{id: "a", prompt: "look at the build", recurring: true}]'
+  asks; passes "$handover" answered </dev/null; event Stop "{$again}"; let_go
+  prompt "look at the build"; event Stop "{$again}"; let_go; prompt "look at the build"; event Stop "{$again}"; let_go
+  passes "$wait_agent" feat-x --now; has "feat-x settled"; has "as answered, which doesn't count any more"
+  asks; event Stop "{$again}"; sent_back  # but once if it never did
+}
+
+# Else a merge could go through that the user has just spoken against.
+what_the_user_wrote_outlives_a_new_session_and_a_broken_file() {
+  lead; asks; prompt "wait, I want it blue"; event SessionStart '{source: "startup"}'; equals "$(kept '.user_wrote > .ordered')" true
+  asks; equals "$(kept '.user_wrote > .ordered')" false
+  echo '{"version": 1, "user_wr' >"$TURN_FILE"; itself; equals "$(kept '.user_wrote > 0')" true
+  : >"$TURN_FILE"; itself; equals "$(kept '.user_wrote > 0')" true; asks; equals "$(kept '.user_wrote > .ordered')" false
+}
+
 # As Claude Code gives the hook only the text.
 what_claude_code_types_itself_isnt_the_users() {
   lead; asks; local text
@@ -185,6 +202,8 @@ check a_long_brief_counts_as_the_coordinators
 check the_users_own_chat_is_never_sent_back
 check nor_one_that_waits_is_on_hold_or_goes_on_already
 check a_schedule_doesnt_keep_it_from_being_sent_back
+check nor_does_a_schedule_have_it_hand_over_each_time
+check what_the_user_wrote_outlives_a_new_session_and_a_broken_file
 check what_claude_code_types_itself_isnt_the_users
 check one_that_is_started_again_was_cut_off
 check what_it_has_scheduled_goes_on_after_a_new_start

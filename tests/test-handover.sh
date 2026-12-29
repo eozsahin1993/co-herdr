@@ -234,6 +234,27 @@ END
   asks; touch "$T/down"; PATH="$T/bin:$PATH" passes "$wait_agent" feat-x --now; has "feat-x answered"
 }
 
+# Without the hook nothing says whether its process lives, so only an answer of herdr counts.
+nor_does_it_make_one_without_the_hook_gone() {
+  lead; asks; killed; mkdir "$T/bin"
+  printf '#!/usr/bin/env bash\n[[ ! -e %q ]] || exit 1\nexec %q "$@"\n' "$T/down" "$root/tests/fakes/herdr" >"$T/bin/herdr"
+  printf '#!/bin/sh\nrm -f "%s"\n' "$T/down" >"$T/bin/sleep"; chmod +x "$T/bin/herdr" "$T/bin/sleep"
+  # Started again without it, after that was told.
+  exits 1 "$wait_agent" feat-x; has "feat-x died"; jq -nc --arg cwd "$path" '{pane_id: "w1", cwd: $cwd, runs: "claude"}' >"$FAKE/panes"
+  touch "$T/down"; PATH="$T/bin:$PATH" passes "$wait_agent" feat-x; equals "$(head -1 <<<"$out")" "feat-x settled"
+  rm "$TURN_FILE"; touch "$T/down"; PATH="$T/bin:$PATH" passes "$wait_agent" feat-x; equals "$(head -1 <<<"$out")" "feat-x settled"
+  printf 'touch %q\n' "$T/down" >"$FAKE/meanwhile"; WAIT_START_MS=1 PATH="$T/bin:$PATH" passes "$wait_agent" feat-x; equals "$(head -1 <<<"$out")" "feat-x settled"
+  # It never answers again.
+  printf '#!/bin/sh\n' >"$T/bin/sleep"; touch "$T/down"; PATH="$T/bin:$PATH" exits 1 "$wait_agent" feat-x; has "herdr doesn't answer"
+}
+
+# Every way in which a wait ends, not only --now.
+each_end_of_a_wait_says_that_the_user_wrote() {
+  lead; asks; prompt "use blue"; stop "OK."; now_is blocked; passes "$wait_agent" feat-x; has "feat-x blocked"; has "the user wrote to it at"
+  now_is idle; prompt "and green"; WAIT_HOOK_LOOKS=1 passes "$wait_agent" feat-x; has "Its hook didn't say"; has "the user wrote to it at"
+  event SessionStart '{source: "clear"}'; killed; passes "$wait_agent" feat-x; has "feat-x settled"; has "the user wrote to it at"
+}
+
 # What the user wrote last outlives the lead, its pane, and its hook.
 the_users_word_outlives_the_lead() {
   done_topic; ready; stop; prompt "don't merge yet, I want it blue"; stop "OK."; killed; : >"$FAKE/agents"
@@ -340,6 +361,8 @@ check one_that_herdr_drops_in_between_is_said
 check one_that_is_dead_stays_dead_for_the_next_wait
 check one_that_lives_is_neither_dead_nor_gone
 check a_herdr_that_doesnt_answer_for_a_moment_ends_no_wait
+check nor_does_it_make_one_without_the_hook_gone
+check each_end_of_a_wait_says_that_the_user_wrote
 check the_users_word_outlives_the_lead
 check one_that_loses_its_hook_is_waited_for_by_its_screen
 check a_commits_words_are_its_own_too

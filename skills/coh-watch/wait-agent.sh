@@ -60,35 +60,45 @@ died() { echo "$agent died: its process ended in the middle of its work. What it
 turn() { turn_now "$file" "$1"; }
 # since: when what is written down of it is from.
 since() { turn '.handover.at // .turn.ended // empty | floor | strflocaltime("%b %d, %H:%M")'; }
-# gone: herdr doesn't have it by that name, or doesn't answer. Returns if that was only for a moment, to look again.
-# Else it says what became of it, and exits.
+# gone: to be called when herdr doesn't seem to have it. Returns if it does after all, to look again. Else it says what became
+# of the agent, and exits. Only an answer of herdr counts, and nobody is gone or dead whose process lives.
+back=0 pane="" file="" cwd=""
 gone() {
-  local i=0 name
-  # While its process lives, it's neither gone nor dead.
-  while turn_hooks "$file"; do
-    sleep "${WAIT_DEAD:-1}"
-    [[ -z $(status) ]] || return 0
-    i=$((i + 1)); (( i >= 10 )) || continue
-    if ! name=$(herdr agent list 2>/dev/null | jq -er --arg pane "$pane" '[.result.agents[] | select(.pane_id == $pane) | .name // empty][0] // ""'); then
-      echo "$agent gone: herdr doesn't answer, but its process goes on. Wait again once herdr is back"
-    else echo "$agent gone: herdr has no agent of that name now, but its process goes on${name:+, as $name}. To wait for it, it needs its name back: herdr agent rename ${name:-<its pane>} $agent"; fi
-    turn wrote; exit 1
+  local i=0 all name=""
+  while :; do
+    if all=$(herdr agent list 2>/dev/null) && jq -e '.result.agents | arrays' <<<"$all" >/dev/null 2>&1; then
+      if jq -e --arg name "$agent" 'any(.result.agents[]; .name == $name)' <<<"$all" >/dev/null; then
+        # Not without end, if herdr has it and still can't do what it's asked.
+        back=$((back + 1)); (( back <= 60 )) || { echo "$agent gone: herdr has it, but gives no answer about it"; turn wrote; exit 1; }
+        sleep "${WAIT_DEAD:-1}"; return 0
+      fi
+      turn_hooks "$file" || break
+      # Right after a start, herdr may not know it yet.
+      name=$(jq -r --arg pane "$pane" 'first(.result.agents[] | select(.pane_id == $pane) | .name // empty)' <<<"$all")
+      if (( i >= 10 )); then
+        echo "$agent gone: herdr has no agent of that name now, but its process goes on${name:+, as $name}. To wait for it, it needs its name back: herdr agent rename ${name:-<its pane>} $agent"
+        turn wrote; exit 1
+      fi
+    elif (( i >= 10 )); then echo "$agent gone: herdr doesn't answer. Wait again once it's back"; turn wrote; exit 1; fi
+    i=$((i + 1)); sleep "${WAIT_DEAD:-1}"
   done
   if turn_unfinished "$file"; then died "$cwd"; fi
-  if [[ -n $(since) ]]; then echo "$agent gone. Written down last, at $(since):"; turn_tell "$file" "$agent"; else echo "$agent gone"; turn wrote; fi
+  if [[ -n $(since) ]]; then echo "$agent gone. Written down last, at $(since):"; turn_tell "$file" "$agent"
+  elif [[ -n $file || -n $pane ]]; then echo "$agent gone"; turn wrote
+  else echo "no live agent named $agent" >&2; fi
   exit 1
 }
-pane="" file=""
 find_it() {
-  found=$(herdr agent get "$agent") || found=""
+  found=$(herdr agent get "$agent" 2>/dev/null) || found=""
   cwd=$(jq -er '.result.agent.cwd' <<<"$found" 2>/dev/null) && pane=$(jq -r '.result.agent.pane_id // empty' <<<"$found")
 }
-if ! find_it; then
+until find_it; do
   # What its hook wrote down is still there.
   file=$(turn_find "$agent")
-  if [[ -n $file ]]; then cwd=$(turn_tree "$file") || cwd=""; gone; fi
-  find_it || { echo "no live agent named $agent" >&2; exit 1; }
-fi
+  if [[ -n $file ]]; then cwd=$(turn_tree "$file") || cwd=""; fi
+  gone
+done
+back=0
 kind=$(jq -r '.result.agent.agent // empty' <<<"$found")
 start=$(git -C "$cwd" rev-parse HEAD 2>/dev/null || true)
 
@@ -121,8 +131,7 @@ goes_on() { herdr pane process-info --pane "$pane" 2>/dev/null | jq -e '.result.
 dead() {
   local state its
   turn_unfinished "$file" || return 0
-  state=$(status)
-  [[ -n $state ]] || died "$cwd"
+  while state=$(status); [[ -z $state ]]; do gone; done
   if [[ $(turn .turn.how) == died ]]; then ! goes_on || return 0
   else turn_change "$file" '.turn += {ended: now, how: "died"}' null || true; fi
   for its in "$@"; do [[ $state != "$its" ]] || return 0; done
@@ -155,14 +164,14 @@ fi
 until_it() {
   local state args=() was
   for state in "$@"; do args+=(--until "$state"); done
-  if ! $hooks; then herdr agent wait "$agent" "${args[@]}" >/dev/null || gone; return 0; fi
+  if ! $hooks; then until herdr agent wait "$agent" "${args[@]}" >/dev/null; do gone; done; return 0; fi
   was=$(turn '"\(.turn.n) \(.turn.ended)"')
   until herdr agent wait "$agent" "${args[@]}" --timeout "${WAIT_LOOK_MS:-60000}" >/dev/null 2>&1; do
     [[ -n $(status) ]] || { gone; continue; }
     # Its process can be gone, and something else in its pane.
     if lost_hooks; then
       dead; hooks=false
-      herdr agent wait "$agent" "${args[@]}" >/dev/null || gone
+      until herdr agent wait "$agent" "${args[@]}" >/dev/null; do gone; done
       return 0
     fi
     [[ $(turn '"\(.turn.n) \(.turn.ended)"') == "$was" ]] || return 0
@@ -185,7 +194,8 @@ while :; do
   herdr agent wait "$agent" >/dev/null || { gone; continue; }   # idle, done or blocked
   s=$(status)
   [[ -n $s ]] || { gone; continue; }
-  [[ $s == blocked ]] && { echo "$agent blocked"; exit 0; }
+  back=0
+  [[ $s == blocked ]] && { echo "$agent blocked"; turn wrote; exit 0; }
   how=settled
   if $hooks; then
     how=$(turn 'if .turn == null then "settled" elif .turn.ended == null then "runs" elif (given | not) and .turn.how == "done" and holds then "waits" else "settled" end')
@@ -210,9 +220,9 @@ while :; do
   # Without a commit its turn is over all the same: it may have ended with a question, and this
   # wait is the only signal.
   without=""; if $commit && [[ -z $commits ]]; then without=", without a new commit and a clean tree"; fi
-  if $hooks && [[ $how == runs ]]; then echo "$agent settled$without. Its hook didn't say how its turn ended, so look with: herdr agent read $agent"
+  if $hooks && [[ $how == runs ]]; then echo "$agent settled$without. Its hook didn't say how its turn ended, so look with: herdr agent read $agent"; turn wrote
   elif $hooks || [[ $(turn '.handover.at // empty') != "$earlier" ]]; then tell "$without"
-  elif [[ -n $commits ]]; then printf '%s done\n%s\n' "$agent" "$commits"
-  else echo "$agent settled$without"; fi
+  elif [[ -n $commits ]]; then printf '%s done\n%s\n' "$agent" "$commits"; turn wrote
+  else echo "$agent settled$without"; turn wrote; fi
   in_force; exit 0
 done

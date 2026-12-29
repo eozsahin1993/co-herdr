@@ -31,8 +31,11 @@ agents=$(herdr agent list | jq -r '.result.agents[] | [.workspace_id, .pane_id, 
 talks=$(turn_talks)
 # marks <branch>: what keeps that branch from being merged.
 marks() {
-  local words
-  awk -F'\t' -v on="$1" '$1 == on { printf " %s", $3 }' <<<"$talks"
+  local words own on name when line
+  words=$(git config --get "branch.$1.coordMergeWhen" || true); [[ $words =~ ^[0-9]+$ ]] || words=0
+  while IFS=$'\t' read -r own on name when line; do
+    if [[ $own == "$1" || $on == "$1" || $name == "$1" ]] && (( when > words )); then printf ' %s' "$line"; fi
+  done <<<"$talks"
   if [[ $(git config --get "branch.$1.coordHold") == true ]]; then
     words=$(git config --get "branch.$1.coordHoldWhy" || true)
     printf ' on hold: %s' "${words:-the user talks with its lead}"
@@ -74,7 +77,7 @@ done <<<"$workspaces"
 # git gives the setting's name in lower case.
 { { git config --name-only --get-regexp '^branch\..*\.coord(hold|review)$' || true; } | sed -E 's/^branch\.//; s/\.coord(hold|review)$//' |
     while IFS= read -r branch; do if git show-ref --verify --quiet "refs/heads/$branch"; then echo "$branch"; fi; done
-  awk -F'\t' 'NF { print $1 }' <<<"$talks"; } | sort -u | while IFS= read -r branch; do
+  awk -F'\t' 'NF { print ($1 != "-" ? $1 : $2 != "-" ? $2 : $3) }' <<<"$talks"; } | sort -u | while IFS= read -r branch; do
   [[ $listed != *$'\n'"$branch"$'\n'* ]] || continue
   mark=$(marks "$branch")
   if [[ -n $mark ]]; then printf '%-5s %-32s %-8s%s\n' read "$branch" gone "$mark"; fi

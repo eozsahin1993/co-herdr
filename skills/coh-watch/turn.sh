@@ -9,8 +9,8 @@
 #   agent, role  its name in herdr; lead or worker
 #   pid          its process, if that has hooks that write here. They are gone when it is
 #   turn         the last one, or null: n, by (coordinator, user, a worker's lead, or itself), began and ended (null
-#                while it runs), how (done, failed, stopped, or, of one that had more to do, cut by a new start, or died), why, waits (its
-#                own jobs that still run, and what it has scheduled: type, what, and once if it comes only once),
+#                while it runs), how (done, failed, stopped, or, of one that had more to do, cut by a new start, or died), why, due (true
+#                if what it had scheduled began it), waits (its own jobs that still run, and what it has scheduled: type, what, and once if it comes only once),
 #                said (its last message, whole), left (when the user closed it with /exit after that)
 #   owed         the coordinator asked for something, and the user hasn't written since
 #   ordered      when the coordinator last wrote to it
@@ -86,26 +86,37 @@ turn_find() {
   done
 }
 
-# turn_talks: the leads of this repo that the user wrote to since the coordinator did, whether they are still there or
-# not, and unless the user has said since that it can be merged (topic.sh). Each: branch, name and that line, with tabs.
+# turn_talks: the leads of this repo that the user wrote to since the coordinator did, whether they are still there or not.
+# Each a line, with tabs: the branch it's named after, the one that its worktree has now, its name, the time, and what to say. A dash
+# stands for no such branch. One whose file can't be read is among them: nobody knows then.
 turn_talks() {
-  local common file name tree branch line said
+  local common file name tree branches own on when line
   common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  branches=$(git for-each-ref --format='%(refname:short)' refs/heads)
   for file in "$common"/turns/*.json "$common"/worktrees/*/turns/*.json; do
-    [[ -r $file ]] && line=$(turn_now "$file" wrote) && [[ -n $line ]] || continue
-    name=${file##*/}; name=${name%.json}; branch=""
-    if tree=$(turn_tree "$file"); then branch=$(git -C "$tree" branch --show-current 2>/dev/null) || branch=""; fi
-    # None is checked out, as during a rebase: a lead is named after its own.
-    [[ -n $branch ]] || branch=$(git for-each-ref --format='%(refname:short)' refs/heads | awk -v name="$name" '{ on = $0; gsub("/", "-", on); if (on == name) { print; exit } }')
-    said=$(git config --get "branch.$branch.coordMergeWhen" 2>/dev/null) || said=0
-    [[ $(turn_read "$file" ".user_wrote > (\$said | tonumber)" --arg said "$said") == true ]] || continue
-    printf '%s\t%s\t%s\n' "${branch:-$name}" "$name" "$line"
+    [[ -e $file && $file != *.settings.json ]] || continue
+    line=$(jq -r 'if .version != 1 or ([.user_wrote, .ordered, .handover.at | type] - ["number", "null"]) != [] then "broken"
+      elif .role == "worker" or (.user_wrote // 0) <= (.ordered // 0) then "quiet" else "talks" end' "$file" 2>/dev/null) || line=broken
+    [[ $line != quiet ]] || continue
+    name=${file##*/}; name=${name%.json}; on=""
+    own=$(awk -v name="$name" '{ on = $0; gsub("/", "-", on); if (on == name) { print; exit } }' <<<"$branches")
+    if [[ $line == talks ]]; then
+      line=$(turn_now "$file" wrote) when=$(turn_read "$file" '.user_wrote | floor')
+      if tree=$(turn_tree "$file"); then on=$(git -C "$tree" branch --show-current 2>/dev/null) || on=""; fi
+    else
+      # Whether it's a lead's shows only in the name then.
+      [[ -n $own ]] || continue
+      when=$(stat -c %Y "$file" 2>/dev/null || stat -f %m "$file")
+      line="nobody knows whether the user wrote to its lead, as what its hook wrote down can't be read: $file"
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\n' "${own:--}" "${on:--}" "$name" "$when" "$line"
   done
 }
 
 # turn_change <file> <jq filter> <JSON, or nothing> [<jq options>...]: one change at a time, and never half a
-# file. The JSON is $with in the filter: it can be longer than an argument may be. A new file, or one of
-# another version, starts from {"version": 1}. Fails if it couldn't be written.
+# file. The JSON is $with in the filter: it can be longer than an argument may be. A new file starts
+# from {"version": 1}. So does one of another version, or that can't be read, but as if the user had just written: nobody
+# knows. Fails if it couldn't be written.
 turn_change() {
   local file=$1 filter=$2 with=${3:-null} lock="$1.lock" new="$1.$$" old='{}' i=0 ok=0; shift 3
   # With COH_ONLY_IN, as in the tests: never the file of the agent that runs them.
@@ -118,10 +129,10 @@ turn_change() {
     [[ $i -lt 100 ]] || return 1
     sleep 0.05
   done
-  if [[ -s $file ]]; then old=$(cat "$file"); fi
-  jq -e . <<<"$old" >/dev/null 2>&1 || old='{}'
+  if [[ -e $file ]]; then old=$(cat "$file"); fi
+  jq -e . <<<"$old" >/dev/null 2>&1 || old=null
   # What an agent said is nobody else's to read.
-  if (umask 077; printf '%s\n' "$old" "$with" | jq -nc "$@" "input as \$old | input as \$with | \$old | (if .version == 1 then . else {version: 1} end) | $filter" >"$new") 2>/dev/null && [[ -s $new ]]; then
+  if (umask 077; printf '%s\n' "$old" "$with" | jq -nc "$@" "input as \$old | input as \$with | \$old | (if .version == 1 then . elif . == {} then {version: 1} else {version: 1, user_wrote: now} end) | $filter" >"$new") 2>/dev/null && [[ -s $new ]]; then
     mv -f "$new" "$file" || ok=1
   else ok=1; fi
   rm -f "$new"
