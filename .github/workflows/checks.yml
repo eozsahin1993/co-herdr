@@ -2,6 +2,9 @@ name: checks
 
 # Every push to a branch of this repo runs these at once, with or without a pull request, on the branch with main merged in
 # (.github/as-merged.sh). The pull request then doesn't run them again: only one from a fork does, whose pushes nobody sees here.
+#
+# A push of Claude's was on a branch try/<commit>-<time> before (tests/try.sh). There a failed job doesn't fail the run, here and in the
+# other workflows of a push, as GitHub would write a mail for each: tests/try.sh reads how the jobs went.
 on:
   push:
     branches: ['**']
@@ -23,6 +26,7 @@ env:
 jobs:
   lints:
     if: &once github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -40,6 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2, 3]
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
