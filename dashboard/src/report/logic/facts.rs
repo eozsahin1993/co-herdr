@@ -6,6 +6,7 @@ pub struct Overview<'a> {
     pub project: &'a str,
     /// Whether there's a repository.
     pub repo: bool,
+    /// Whether it has CI.
     pub ci: bool,
     /// The steps that a topic goes through: the same for all of them.
     pub steps: &'static [Step],

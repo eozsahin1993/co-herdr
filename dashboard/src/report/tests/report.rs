@@ -1262,6 +1262,8 @@ fn without_a_repository_its_agents_are_listed() {
     for other in ["desk-coord", "other", "merged", "PR"] {
         w.lacks(other);
     }
+    let list = report.chat();
+    assert!(list.iter().any(|line| line == "- **trip-ideas**: needs you"), "{list:?}");
     assert_eq!(w.called("gh "), 0);
 }
 

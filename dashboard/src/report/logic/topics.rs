@@ -309,7 +309,7 @@ impl Known {
         Overview {
             project,
             repo: self.repo,
-            ci: self.project.ci,
+            ci: self.repo && self.project.ci,
             steps: self.steps(),
             herdr: self.herdr_ok,
             github_read: self.github_read,
