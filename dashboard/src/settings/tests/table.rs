@@ -1,11 +1,13 @@
 //! The table to change the settings in, without the files: what it shows, and what a key does.
 
 use crate::press::{Press, Then};
-use crate::settings::data::table::NOTHING;
+use crate::settings::data::place::Project;
+use crate::settings::data::saving::NOTHING;
+use crate::settings::logic::commands::Told;
 use crate::settings::logic::rows::{Choice, Content, Row};
-use crate::settings::logic::table::{Job, Note, State, SEEN};
-use crate::settings::view::table as view;
-use crate::settings::{Project, Table};
+use crate::settings::logic::table::{Facts, Job, Note, State, SEEN};
+use crate::settings::view::{pane, print};
+use crate::settings::Table;
 use crate::ui::draw::{fit, paint_plain, pressed, s};
 use crate::ui::theme::OWN;
 use crate::Screen;
@@ -102,11 +104,11 @@ fn args(job: &Job) -> Vec<String> {
 
 fn state(text: &str) -> State {
     let content = content(text);
-    State { all: content.project.is_none(), content, ..State::default() }
+    State { facts: Facts { all: content.project.is_none(), content, ..Facts::default() }, ..State::default() }
 }
 
 fn shown(state: &State, cols: i64, rows: i64) -> Vec<String> {
-    view::frame(state, (cols, rows), &OWN).iter().map(|line| paint_plain(line, 500).trim_end().to_owned()).collect()
+    pane::frame(&state.facts, (cols, rows), &OWN).iter().map(|line| paint_plain(line, 500).trim_end().to_owned()).collect()
 }
 
 fn keys(state: &mut State, keys: &[Press]) {
@@ -117,16 +119,16 @@ fn keys(state: &mut State, keys: &[Press]) {
 
 /// Its value for this project and for all of them, as it would be written.
 fn of<'a>(state: &'a State, key: &str) -> (Option<&'a str>, Option<&'a str>) {
-    let row = state.content.row(key).unwrap();
+    let row = state.facts.content.row(key).unwrap();
     (row.own.as_deref(), row.shared.as_deref())
 }
 
 /// What it says was saved.
 fn noted(state: &State) -> String {
-    if let Some(Note::Saved(done)) = &state.note {
-        view::said(done)
+    if let Some(Note::Saved(done)) = &state.facts.note {
+        pane::said(done)
     } else {
-        panic!("{:?}", state.note)
+        panic!("{:?}", state.facts.note)
     }
 }
 
@@ -134,7 +136,7 @@ fn noted(state: &State) -> String {
 fn done(state: &mut State) {
     while let Some(job) = state.jobs.pop_front() {
         state.busy = true;
-        let content = state.content.clone();
+        let content = state.facts.content.clone();
         state.saved(job, Ok(String::new()), Some(content));
     }
 }
@@ -142,7 +144,7 @@ fn done(state: &mut State) {
 #[test]
 fn it_says_what_counts_and_where_from() {
     let mut state = state(TABLE);
-    state.runs_as.insert(("Claude Code".to_owned(), "fable".to_owned()), ("fable".to_owned(), "medium".to_owned()));
+    state.facts.runs_as.insert(("Claude Code".to_owned(), "fable".to_owned()), ("fable".to_owned(), "medium".to_owned()));
     let table = "\
 Settings for  website   all projects
 
@@ -182,10 +184,10 @@ fn it_fits_any_pane_and_the_chosen_row_is_there() {
     for text in [TABLE.to_owned(), TABLE.replace("\t\tfable", &format!("\t{long}\tfable")).replace("website", &long.repeat(2))] {
         for (cols, rows) in (36..125).step_by(11).flat_map(|cols| (14..45).step_by(10).map(move |rows| (cols, rows))) {
             let mut state = state(&text);
-            for at in 0..state.content.rows.len() * 2 {
+            for at in 0..state.facts.content.rows.len() * 2 {
                 keys(&mut state, &[Press::All(at % 2 == 1), Press::Row(at / 2)]);
                 for typing in [None, Some(long.to_owned())] {
-                    state.typing = typing;
+                    state.facts.typing = typing;
                     let lines = shown(&state, cols, rows);
                     let wide = lines.iter().find(|line| fit(line, i64::MAX).1 > cols);
                     assert_eq!(wide, None, "in {cols} columns");
@@ -197,7 +199,7 @@ fn it_fits_any_pane_and_the_chosen_row_is_there() {
     }
     // However small.
     for (cols, rows) in (1..40).flat_map(|cols| (1..14).map(move |rows| (cols, rows))) {
-        assert!(view::frame(&state(TABLE), (cols, rows), &OWN).len() as i64 <= rows);
+        assert!(pane::frame(&state(TABLE).facts, (cols, rows), &OWN).len() as i64 <= rows);
     }
 }
 
@@ -216,24 +218,24 @@ fn flips_go_round_and_are_one_change() {
     assert_eq!(noted(&state), "Saved: website follows all projects again. It was thorough.");
     keys(&mut state, &[Press::Char('u')]);
     assert_eq!(of(&state, "Review"), (Some("thorough"), Some("skim")));
-    assert!(state.changes.is_empty());
+    assert!(state.facts.changes.is_empty());
 }
 
 #[test]
 fn undo_goes_back_one_change_after_another_wherever_it_was() {
     let mut state = state(TABLE);
-    let before = state.content.clone();
+    let before = state.facts.content.clone();
     keys(&mut state, &[Press::Flip(2, 1), Press::Tab, Press::Flip(0, 1), Press::Tab, Press::Down, Press::Flip(6, 1)]);
     assert_eq!(
         (of(&state, "PRs").0, of(&state, "Review").1, of(&state, "Animations").0),
         (Some("stacked"), Some("thorough"), Some("off"))
     );
-    assert_eq!(state.changes.len(), 3);
+    assert_eq!(state.facts.changes.len(), 3);
     keys(&mut state, &[Press::Char('u'), Press::Char('u')]);
-    assert_eq!((state.at, state.all), (0, true), "it goes to where that was");
+    assert_eq!((state.facts.at, state.facts.all), (0, true), "it goes to where that was");
     assert_eq!(args(state.jobs.back().unwrap()), ["--shared", "back", "Review", "thorough", "skim", "- PRs:"]);
     keys(&mut state, &[Press::Char('u'), Press::Char('u')]);
-    assert_eq!(state.content, before);
+    assert_eq!(state.facts.content, before);
     assert_eq!(args(state.jobs.back().unwrap()), ["back", "PRs", "stacked", "", ""], "there was no line, so it's taken out");
 }
 
@@ -242,7 +244,7 @@ fn a_change_that_comes_back_is_none() {
     let mut state = state(TABLE);
     keys(&mut state, &[Press::Down, Press::Right, Press::Right]);
     assert_eq!(of(&state, "Merge").0, Some("me"));
-    assert!(state.changes.is_empty());
+    assert!(state.facts.changes.is_empty());
     assert!(!shown(&state, 110, 40).join("\n").contains("undo"));
 }
 
@@ -250,7 +252,7 @@ fn a_change_that_comes_back_is_none() {
 fn a_model_can_be_typed_and_left() {
     let mut state = state(TABLE);
     keys(&mut state, &[Press::Row(4), Press::Enter, Press::Char('q'), Press::Char('u'), Press::Back, Press::Char('x')]);
-    assert_eq!(state.typing.as_deref(), Some("qx"));
+    assert_eq!(state.facts.typing.as_deref(), Some("qx"));
     keys(&mut state, &[Press::Esc]);
     assert_eq!(of(&state, "Lead model"), (None, Some("fable")));
     keys(&mut state, &[Press::Type, Press::Char('x'), Press::Enter]);
@@ -261,7 +263,7 @@ fn a_model_can_be_typed_and_left() {
     assert_eq!(of(&state, "Lead model").0, Some("default"));
     // There is nothing to type elsewhere.
     keys(&mut state, &[Press::Row(2), Press::Enter]);
-    assert_eq!((state.typing.clone(), of(&state, "PRs").0), (None, Some("stacked")));
+    assert_eq!((state.facts.typing.clone(), of(&state, "PRs").0), (None, Some("stacked")));
 }
 
 fn typed(state: &mut State, text: &str) {
@@ -273,17 +275,17 @@ fn typed(state: &mut State, text: &str) {
 #[test]
 fn a_model_typed_with_an_effort_is_both_and_one_change() {
     let mut state = state(TABLE);
-    let before = state.content.clone();
+    let before = state.facts.content.clone();
     keys(&mut state, &[Press::Row(4)]);
     typed(&mut state, "  opus   xhigh ");
     assert_eq!((of(&state, "Lead model").0, of(&state, "Lead effort").0), (Some("opus"), Some("xhigh")));
     assert_eq!(args(&state.jobs[0]), ["pick", "Lead model", "opus xhigh", "", ""]);
-    assert_eq!(state.changes.len(), 1);
+    assert_eq!(state.facts.changes.len(), 1);
     // A flip before that is saved doesn't take the effort's place.
     keys(&mut state, &[Press::Right]);
     assert_eq!(state.jobs.len(), 2);
     keys(&mut state, &[Press::Char('u'), Press::Char('u')]);
-    assert_eq!(state.content, before);
+    assert_eq!(state.facts.content, before);
     assert_eq!(args(state.jobs.back().unwrap()), ["back", "Lead effort", "xhigh", "", "", "Lead model", "opus", "", ""]);
     done(&mut state);
     assert_eq!(noted(&state), "Undone for website: it's fable and default again.");
@@ -321,13 +323,13 @@ fn what_someone_else_changed_since_is_not_undone() {
     let mut state = state(TABLE);
     keys(&mut state, &[Press::Right]);
     done(&mut state);
-    let mut theirs = state.content.clone();
+    let mut theirs = state.facts.content.clone();
     theirs.put("Review", false, Some("skim".to_owned()));
     state.renew(theirs.clone());
     // Another flip is a change of its own then: what it takes back is theirs.
     keys(&mut state, &[Press::Right]);
     assert_eq!(
-        state.changes.iter().map(|change| change.parts[0].before.as_deref()).collect::<Vec<_>>(),
+        state.facts.changes.iter().map(|change| change.parts[0].before.as_deref()).collect::<Vec<_>>(),
         [Some("thorough"), Some("skim")]
     );
     done(&mut state);
@@ -336,7 +338,7 @@ fn what_someone_else_changed_since_is_not_undone() {
     let job = state.jobs.pop_front().unwrap();
     assert_eq!(args(&job), ["back", "Review", "none", "thorough", "- Merge:"]);
     assert!(!state.saved(job, Ok("Review was changed".to_owned()), Some(theirs)));
-    assert_eq!((of(&state, "Review").0, state.changes.len()), (Some("skim"), 0));
+    assert_eq!((of(&state, "Review").0, state.facts.changes.len()), (Some("skim"), 0));
     assert!(shown(&state, 110, 40).contains(&"  ✗ Not undone: Review was changed".to_owned()));
 }
 
@@ -344,7 +346,7 @@ fn what_someone_else_changed_since_is_not_undone() {
 fn undo_goes_back_to_what_was_saved_if_a_later_flip_was_not() {
     let mut state = state(TABLE);
     keys(&mut state, &[Press::Right]);
-    let (job, one) = (state.jobs.pop_front().unwrap(), state.content.clone());
+    let (job, one) = (state.jobs.pop_front().unwrap(), state.facts.content.clone());
     state.busy = true;
     keys(&mut state, &[Press::Right]);
     state.saved(job, Ok(String::new()), Some(one.clone()));
@@ -357,38 +359,42 @@ fn undo_goes_back_to_what_was_saved_if_a_later_flip_was_not() {
 #[test]
 fn what_was_not_saved_is_said_and_shown_as_it_is() {
     let mut state = state(TABLE);
-    let before = state.content.clone();
+    let before = state.facts.content.clone();
     keys(&mut state, &[Press::Right, Press::Char('q')]);
     assert_eq!(state.ending, Some(false));
     let job = state.jobs.pop_front().unwrap();
     let ends = state.saved(job, Err("can't write it".to_owned()), Some(before.clone()));
     assert!(!ends, "the user has to see it");
-    assert_eq!((&state.content, state.changes.len()), (&before, 0));
+    assert_eq!((&state.facts.content, state.facts.changes.len()), (&before, 0));
     assert!(shown(&state, 110, 40).contains(&"  ✗ Not saved: Review: can't write it".to_owned()));
 }
 
 #[test]
 fn what_was_not_saved_is_said_although_more_is_on_its_way() {
     let mut state = state(TABLE);
-    let before = state.content.clone();
+    let before = state.facts.content.clone();
     keys(&mut state, &[Press::Right, Press::Row(2), Press::Right, Press::Char('q')]);
-    assert_eq!((state.jobs.len(), state.changes.len()), (2, 2));
+    assert_eq!((state.jobs.len(), state.facts.changes.len()), (2, 2));
     let job = state.jobs.pop_front().unwrap();
     assert!(!state.saved(job, Err("can't write it".to_owned()), Some(before.clone())));
-    assert_eq!(state.changes.iter().map(|change| change.parts[0].key.as_str()).collect::<Vec<_>>(), ["PRs"]);
+    assert_eq!(state.facts.changes.iter().map(|change| change.parts[0].key.as_str()).collect::<Vec<_>>(), ["PRs"]);
     done(&mut state);
     assert!(shown(&state, 110, 40).contains(&"  ✗ Not saved: Review: can't write it".to_owned()));
     // An undo that failed can be tried again.
     keys(&mut state, &[Press::Char('u')]);
     let job = state.jobs.pop_front().unwrap();
     state.saved(job, Err("PRs: no".to_owned()), None);
-    assert_eq!(state.changes.len(), 1);
+    assert_eq!(state.facts.changes.len(), 1);
     assert!(shown(&state, 110, 40).contains(&"  ✗ Not undone: PRs: no".to_owned()));
 }
 
 #[test]
 fn at_the_first_start_enter_goes_on_and_q_does_not() {
-    let start = || State { start: true, ..state(TABLE) };
+    let start = || {
+        let mut state = state(TABLE);
+        state.facts.start = true;
+        state
+    };
     let mut state = start();
     assert_eq!((state.press(Press::Char('q')), state.went_on), (Then::End, false));
     assert_eq!((state.press(Press::Enter), state.went_on), (Then::End, true));
@@ -397,14 +403,14 @@ fn at_the_first_start_enter_goes_on_and_q_does_not() {
         let mut state = start();
         keys(&mut state, &[Press::Right]);
         assert_eq!((state.press(Press::Enter), state.went_on), (Then::Draw, false));
-        let (job, content) = (state.jobs.pop_front().unwrap(), state.content.clone());
+        let (job, content) = (state.jobs.pop_front().unwrap(), state.facts.content.clone());
         assert_eq!((state.saved(job, said, Some(content)), state.went_on), (goes, goes));
     }
     // An enter that was on its way when it failed doesn't go on. Once that could be read, it does.
     let mut state = start();
-    state.failed = Some(("no".to_owned(), Instant::now()));
+    state.facts.failed = Some(("no".to_owned(), Instant::now()));
     assert_eq!((state.press(Press::Enter), state.went_on), (Then::Draw, false));
-    state.failed = Some(("no".to_owned(), Instant::now().checked_sub(SEEN * 2).unwrap()));
+    state.facts.failed = Some(("no".to_owned(), Instant::now().checked_sub(SEEN * 2).unwrap()));
     assert_eq!((state.press(Press::Enter), state.went_on), (Then::End, true));
     // A typed model has its own enter.
     let mut state = start();
@@ -419,9 +425,10 @@ fn at_the_first_start_enter_goes_on_and_q_does_not() {
 
 #[test]
 fn ctrl_c_starts_nothing_even_after_enter() {
-    let mut state = State { start: true, ..state(TABLE) };
+    let mut state = state(TABLE);
+    state.facts.start = true;
     keys(&mut state, &[Press::Right, Press::Enter]);
-    let (job, content) = (state.jobs.pop_front().unwrap(), state.content.clone());
+    let (job, content) = (state.jobs.pop_front().unwrap(), state.facts.content.clone());
     state.busy = true;
     let table = Arc::new(Table { state: Mutex::new(state), news: Condvar::new(), project: Project::named("website") });
     let saves = Arc::clone(&table);
@@ -442,7 +449,7 @@ fn it_ends_once_all_is_saved() {
     assert_eq!(state.press(Press::Char('q')), Then::End);
     keys(&mut state, &[Press::Right]);
     assert_eq!(state.press(Press::Char('q')), Then::Draw);
-    let (job, content) = (state.jobs.pop_front().unwrap(), state.content.clone());
+    let (job, content) = (state.jobs.pop_front().unwrap(), state.facts.content.clone());
     assert!(state.saved(job, Ok(String::new()), Some(content)));
 }
 
@@ -458,7 +465,7 @@ fn saved_is_said_only_where_it_was_changed() {
 #[test]
 fn a_wrong_value_is_red_and_says_what_it_can_be() {
     let state = state(&TABLE.replace("thorough\tskim\tskim\t", "deep\tskim\tskim\town-wrong"));
-    let frame = view::frame(&state, (110, 40), &OWN);
+    let frame = pane::frame(&state.facts, (110, 40), &OWN);
     assert!(frame[2].contains(&s("deep", OWN.red).bold().on(OWN.track)), "{:?}", frame[2]);
     assert!(shown(&state, 110, 40).contains(&"  deep is wrong here. It can be none, skim, thorough.".to_owned()));
 }
@@ -466,7 +473,7 @@ fn a_wrong_value_is_red_and_says_what_it_can_be() {
 #[test]
 fn what_looks_clickable_is() {
     let state = state(TABLE);
-    let frame = view::frame(&state, (110, 40), &OWN);
+    let frame = pane::frame(&state.facts, (110, 40), &OWN);
     let at = |row: usize, text: &str| {
         let line = paint_plain(&frame[row], 200);
         let start = line.find(text).unwrap_or_else(|| panic!("{text} isn't in {line}"));
@@ -481,5 +488,5 @@ fn what_looks_clickable_is() {
 
 #[test]
 fn it_prints_all_that_it_shows() {
-    assert_eq!(content(TABLE).to_string(), TABLE);
+    assert_eq!(print::text(&Told::Table(content(TABLE)), false), TABLE);
 }

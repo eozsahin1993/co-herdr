@@ -2,11 +2,10 @@
 //! user's rules.
 
 use super::catalog::{Key, Role, KEYS};
-use super::in_force::Whose;
+use super::in_force::{Settings, Whose};
 use super::lines::as_items;
 use crate::settings::data::agents::Agents;
 use crate::settings::data::files::{In, Result};
-use crate::settings::Settings;
 
 /// A setting in force.
 pub struct Setting {
@@ -34,7 +33,7 @@ pub struct Runs {
 
 /// All of it.
 #[derive(Default)]
-pub struct Shown {
+pub struct Facts {
     pub project: String,
     /// Whether it's only about those for all projects.
     pub for_all: bool,
@@ -72,59 +71,57 @@ fn meant<'a>(model: &'a str, effort: &'a str) -> (&'a str, &'a str) {
     }
 }
 
-impl Settings {
-    /// Outside a repo and without any settings yet, it's about those for all projects.
-    pub fn for_all_outside(&mut self) {
-        let there = [In::Own, In::Notes].into_iter().any(|file| self.files.is_there(file));
-        self.is_shared = self.is_shared || !(self.is_project || there);
-    }
-
-    fn setting(&self, key: Key) -> Result<Setting> {
-        let (value, whose) = self.in_force(key)?;
-        let others = if key == Key::Merge { "" } else { self.files.said(In::Shared)?.value(key) };
+impl Setting {
+    fn of(settings: &Settings, key: Key) -> Result<Self> {
+        let (value, whose) = settings.in_force(key)?;
+        let others = if key == Key::Merge { "" } else { settings.files.said(In::Shared)?.value(key) };
         let differs = whose == Whose::Project && !others.is_empty() && others != value;
         Ok(Setting {
             others: differs.then(|| others.to_owned()),
             wrong: !value.is_empty() && !key.allows(&value),
-            passed: self.passed_over(key)?,
+            passed: settings.passed_over(key)?,
             key,
             value,
             whose,
         })
     }
+}
 
-    fn runs(&self, role: Role) -> Result<Runs> {
-        let tool = Agents::tool(&self.runs_on(role)?).to_owned();
-        let (model, effort) = (self.setting(Key::Model(role))?, self.setting(Key::Effort(role))?);
+impl Runs {
+    fn of(settings: &Settings, role: Role) -> Result<Self> {
+        let tool = Agents::tool(&settings.runs_on(role)?).to_owned();
+        let (model, effort) = (Setting::of(settings, Key::Model(role))?, Setting::of(settings, Key::Effort(role))?);
         // The project's own if one of them is, and the default only if both are.
         let whose = if effort.whose == Whose::Project || model.whose == Whose::Default { effort.whose } else { model.whose };
         let mut others = None;
         if whose == Whose::Project {
-            let shared = (self.counts(In::Shared, model.key)?, self.counts(In::Shared, effort.key)?);
+            let shared = (settings.counts(In::Shared, model.key)?, settings.counts(In::Shared, effort.key)?);
             let theirs = meant(&shared.0, &shared.1);
             let differs = model.wrong || effort.wrong || theirs != meant(&model.value, &effort.value);
             others = (theirs != ("", "") && differs).then_some(shared);
         }
         Ok(Runs { tool, model, effort, whose, others })
     }
+}
 
-    pub fn shown(&self) -> Result<Shown> {
-        let files = &self.files;
+impl Facts {
+    pub fn of(settings: &Settings) -> Result<Self> {
+        let files = &settings.files;
         let shared = files.said(In::Shared)?;
-        let mut shown = Shown { project: files.project.clone(), for_all: self.is_shared, ..Shown::default() };
+        let mut facts = Facts { project: files.project.clone(), for_all: settings.is_shared, ..Facts::default() };
         for key in KEYS {
-            let setting = self.setting(key)?;
+            let setting = Setting::of(settings, key)?;
             if key == Key::Agent && setting.whose == Whose::Default {
                 continue; // there is only one so far
             }
             if let Key::Model(role) = key {
-                shown.runs.push(self.runs(role)?);
+                facts.runs.push(Runs::of(settings, role)?);
             }
-            shown.settings.push(setting);
+            facts.settings.push(setting);
         }
         let (own, notes) = (files.said(In::Own)?, files.said(In::Notes)?);
         let there = [In::Shared, In::Own, In::Notes].into_iter().filter(|&file| files.is_there(file));
-        Ok(Shown {
+        Ok(Facts {
             merge_for_all: (!shared.value(Key::Merge).is_empty()).then(|| files.shared.clone()),
             more: own.more(),
             more_for_all: shared.more(),
@@ -132,14 +129,16 @@ impl Settings {
             rules_for_all: shared.rules(true),
             next: notes.next(),
             files: there.map(|file| files.path(file).to_owned()).collect(),
-            ..shown
+            ..facts
         })
     }
+}
 
+impl Short {
     /// For a coordinator at the moment it decides.
-    pub fn in_short(&self) -> Result<Short> {
-        let files = &self.files;
-        let value = |key| Ok::<_, String>(self.in_force(key)?.0);
+    pub fn of(settings: &Settings) -> Result<Self> {
+        let files = &settings.files;
+        let value = |key| Ok::<_, String>(settings.in_force(key)?.0);
         let (review, merge, prs) = (value(Key::Review)?, value(Key::Merge)?, value(Key::PRs)?);
         let (shared, own, notes) = (files.said(In::Shared)?, files.said(In::Own)?, files.said(In::Notes)?);
         let rules = as_items(&[own.more(), shared.more(), notes.rules(false), shared.rules(true)].concat());

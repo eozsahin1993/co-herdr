@@ -4,11 +4,18 @@
 
 mod table;
 
-use super::*;
-use crate::settings::logic::catalog::KEYS;
+use super::data::agents::Agents;
+use super::data::place::{Place, Project};
+use super::logic::catalog::{Key, KEYS};
+use super::logic::commands::{called, Told, Wrong};
+use super::logic::in_force::Settings;
+use super::view::print;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+use std::{env, fs};
 
 const REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 
@@ -58,11 +65,11 @@ impl App {
 
     fn call_in(&mut self, project: &str, args: &[&str]) -> Option<Wrong> {
         let args: Vec<&str> = ["--project", project].iter().chain(args).copied().collect();
-        self.heard(called(&self.place, &args, false))
+        self.heard(called(&self.place, &args))
     }
 
     fn heard(&mut self, (told, wrong): (Vec<Told>, Option<Wrong>)) -> Option<Wrong> {
-        let mut lines: Vec<String> = told.into_iter().map(|(Told::Out(line) | Told::Err(line))| line).collect();
+        let mut lines: Vec<String> = told.iter().map(|told| print::text(told, false)).collect();
         if let Some(Wrong::Said(why)) = &wrong {
             lines.push(format!("settings.sh: {why}"));
         }

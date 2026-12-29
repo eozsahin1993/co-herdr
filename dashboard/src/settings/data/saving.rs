@@ -2,12 +2,13 @@
 //! whether it knows a model: the settings, which someone else can change too, and what the user's own is set to.
 
 use super::files::path;
-use super::{Place, Project};
+use super::place::{Place, Project};
 use crate::bell;
 use crate::settings::logic::catalog::{Key, ROLES};
+use crate::settings::logic::in_force::Settings;
 use crate::settings::logic::rows::{Content, Row};
-use crate::settings::logic::table::{Job, State};
-use crate::settings::{Settings, Table};
+use crate::settings::logic::table::{Facts, Job, State};
+use crate::settings::Table;
 use crate::system::{stamp, Stamp};
 use crate::text::clean;
 use std::sync::{Condvar, Mutex, PoisonError};
@@ -36,7 +37,7 @@ fn cleaned(content: Content) -> Content {
 }
 
 fn read(project: &Project) -> Result<Content, String> {
-    Settings::new(Place::here(), project).table().map(cleaned)
+    Content::of(&mut Settings::new(Place::here(), project)).map(cleaned)
 }
 
 impl Job {
@@ -60,8 +61,8 @@ impl Table {
     pub fn open(flag: Option<&str>) -> Result<Self, String> {
         let project = Project::here(flag.is_some())?;
         let content = read(&project)?;
-        let state = State { all: content.project.is_none(), content, start: flag == Some("--start"), ..State::default() };
-        Ok(Table { state: Mutex::new(state), news: Condvar::new(), project })
+        let facts = Facts { all: content.project.is_none(), content, start: flag == Some("--start"), ..Facts::default() };
+        Ok(Table { state: Mutex::new(State { facts, ..State::default() }), news: Condvar::new(), project })
     }
 
     /// Save what was changed, one after the other, and in between see what others changed.
@@ -72,7 +73,7 @@ impl Table {
             if state.jobs.is_empty() {
                 state = self.news.wait_timeout(state, LOOK).unwrap_or_else(PoisonError::into_inner).0;
             }
-            let files = state.content.files.clone();
+            let files = state.facts.content.files.clone();
             let stamps = || files.iter().map(|name| stamp(path(name))).collect::<Vec<_>>();
             if let Some(job) = state.jobs.pop_front() {
                 state.busy = true;
@@ -94,7 +95,7 @@ impl Table {
                 before = Some(now); // from before it's read, so that a change meanwhile isn't missed
                 if let Ok(content) = read(&self.project) {
                     let mut state = self.lock();
-                    if state.jobs.is_empty() && state.content != content {
+                    if state.jobs.is_empty() && state.facts.content != content {
                         state.renew(content);
                         bell::ring();
                     }
@@ -107,7 +108,7 @@ impl Table {
     pub fn ask(&self) {
         loop {
             let state = self.lock();
-            let Some((role, question)) = state.unknown() else {
+            let Some((role, question)) = state.facts.unknown() else {
                 drop(self.news.wait(state).unwrap_or_else(PoisonError::into_inner));
                 continue;
             };
@@ -119,7 +120,7 @@ impl Table {
             let place = Place::here();
             let said = on.and_then(|on| place.agents.runs_as(&on.ok()?, &question.1).ok()).unwrap_or_default();
             let (model, effort) = said.split_once('\t').unwrap_or_default();
-            self.lock().runs_as.insert(question, (clean(model), clean(effort)));
+            self.lock().facts.runs_as.insert(question, (clean(model), clean(effort)));
             bell::ring();
         }
     }
@@ -135,12 +136,12 @@ impl Table {
             state = self.news.wait_timeout(state, left).unwrap_or_else(PoisonError::into_inner).0;
             left = end.saturating_duration_since(Instant::now());
         }
-        let wrong = match &state.failed {
+        let wrong = match &state.facts.failed {
             _ if left.is_zero() => Some("The last change may not be saved: see heel settings".to_owned()),
             Some((why, _)) => Some(why.clone()),
             None => None,
         };
-        let status = match (state.start, went_on) {
+        let status = match (state.facts.start, went_on) {
             (true, true) => 0,
             (true, false) => NOTHING,
             _ => i32::from(wrong.is_some()),

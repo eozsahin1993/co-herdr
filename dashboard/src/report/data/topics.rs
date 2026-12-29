@@ -90,7 +90,7 @@ fn listed(kind: &str) -> Option<Vec<Value>> {
 /// The list "Next up".
 pub fn listed_next(project: &str) -> Listed {
     // It's "1. item" and so on, or a line that says there is none.
-    let listed = Watch::new(project).next().unwrap_or_default();
+    let listed = Watch::new(project).next().unwrap_or_default().join("\n");
     let items = listed.lines().filter_map(|line| line.split_once(". "));
     let items: Vec<String> =
         items.filter(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).map(|(_, item)| clean(item)).collect();

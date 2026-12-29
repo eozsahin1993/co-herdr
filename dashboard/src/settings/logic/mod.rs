@@ -7,5 +7,5 @@ pub mod commands;
 pub mod in_force;
 pub mod lines;
 pub mod rows;
-pub mod show;
+pub mod summary;
 pub mod table;

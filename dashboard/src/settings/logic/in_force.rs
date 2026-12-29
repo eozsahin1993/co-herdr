@@ -1,4 +1,4 @@
-//! Which value is in force: the project's own, else the one for all projects, else the default. This is the only place that
+//! The settings of a project, and which value is in force: the project's own, else the one for all projects, else the default. This is the only place that
 //! decides it. Only Merge is never taken from the file for all projects: a new project, perhaps with real users, would then be
 //! merged into without anyone having said so.
 //!
@@ -8,9 +8,10 @@
 //! for another agent ends with its name, as in "- Worker model: big (other)", and only counts where the role runs on that.
 
 use super::catalog::{split_words, Key, Role};
+use super::commands::Told;
 use crate::settings::data::agents::{COORDINATOR, DEFAULT};
-use crate::settings::data::files::{In, Result};
-use crate::settings::Settings;
+use crate::settings::data::files::{Files, In, Result};
+use crate::settings::data::place::{Place, Project};
 
 /// Where a value is from.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,13 +21,46 @@ pub enum Whose {
     Default,
 }
 
+/// The settings of a project. What is read of them is here, what changes one in change.rs, and what settings.sh does with them
+/// in commands.rs.
+pub struct Settings {
+    pub files: Files,
+    pub place: Place,
+    /// Whether it's about those for all projects.
+    pub is_shared: bool,
+    is_project: bool,
+    /// What there is to say so far.
+    pub told: Vec<Told>,
+}
+
 impl Settings {
+    pub fn new(place: &Place, project: &Project) -> Self {
+        Settings {
+            files: Files::new(&place.data, &project.name),
+            place: place.clone(),
+            is_shared: false,
+            is_project: project.is_one,
+            told: Vec::new(),
+        }
+    }
+
+    pub fn for_all(mut self, all: bool) -> Self {
+        self.is_shared = all;
+        self
+    }
+
+    /// Outside a repo and without any settings yet, it's about those for all projects.
+    pub fn for_all_outside(&mut self) {
+        let there = [In::Own, In::Notes].into_iter().any(|file| self.files.is_there(file));
+        self.is_shared = self.is_shared || !(self.is_project || there);
+    }
+
     /// A value without the agent that it names, and that agent. Other words in brackets are no agent's name: they stay, as a
     /// wrong value, and not one that quietly doesn't count.
     pub fn split_mark<'a>(&self, value: &'a str) -> (&'a str, &'a str) {
         let named = value.strip_suffix(')').and_then(|rest| rest.rsplit_once('('));
         match named.and_then(|(before, kind)| Some((before.strip_suffix(' ')?, kind))) {
-            Some((value, kind)) if self.agents.has(kind) => (value, kind),
+            Some((value, kind)) if self.place.agents.has(kind) => (value, kind),
             _ => (value, "claude"),
         }
     }

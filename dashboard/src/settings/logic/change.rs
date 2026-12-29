@@ -1,9 +1,9 @@
 //! What becomes of a setting that is changed: whether it can be that, and what is written for it, and where.
 
 use super::catalog::{split_words, Key, Role};
+use super::in_force::Settings;
 use crate::settings::data::agents::COORDINATOR;
 use crate::settings::data::files::{In, Result};
-use crate::settings::Settings;
 use std::cell::RefCell;
 
 /// How a value is written.
@@ -48,7 +48,7 @@ impl Settings {
             return Err(format!("{} can be {}, not: {value}", key.label(), key.values()));
         }
         if key == Key::CompactAt && value != "default" {
-            let least = self.agents.least_compact(COORDINATOR)?;
+            let least = self.place.agents.least_compact(COORDINATOR)?;
             let number = value.strip_suffix(['k', 'K']);
             let tokens = number.unwrap_or(value).parse().unwrap_or(0) * if number.is_some() { 1000 } else { 1 };
             if tokens < least {
@@ -84,7 +84,7 @@ impl Settings {
         if effort == "default" {
             effort.clear();
         }
-        self.agents.check(&on, &model, &effort)
+        self.place.agents.check(&on, &model, &effort)
     }
 
     /// Write a value in place of what the file says for it, or in a new line.
@@ -265,12 +265,22 @@ impl Settings {
         })
     }
 
+    /// The queued topics that have a place now, after a change of the limit on busy agents: no lead's turn ends then, which
+    /// would tell the coordinator. None if herdr doesn't answer.
+    fn can_start(&mut self, key: Key) -> Option<Vec<String>> {
+        if key != Key::Workers {
+            return Some(Vec::new());
+        }
+        self.files.unlock(); // all is written, and nobody has to wait for this
+        self.place.can_start(&self.files.project)
+    }
+
     pub fn say_what_can_start(&mut self, key: Key) {
         match self.can_start(key) {
-            Ok(topics) => topics.into_iter().for_each(|topic| self.say(topic)),
-            Err(_) => self.warn(format!(
+            Some(topics) => topics.into_iter().for_each(|topic| self.say(topic)),
+            None => self.warn(format!(
                 "settings.sh: herdr doesn't answer, so it isn't known which queued topics can start now. Ask again later: {} --next",
-                self.queue
+                self.place.queue
             )),
         }
     }
@@ -292,7 +302,7 @@ impl Settings {
         }
         let note = self.flip(key, value, How { below: above(0), ..How::default() })?;
         // The user changed it, so the coordinator doesn't know.
-        let Ok(ready) = self.can_start(key) else {
+        let Some(ready) = self.can_start(key) else {
             return Ok("herdr doesn't answer: ask the coordinator later if a queued topic can start".to_owned());
         };
         let Some(first) = ready.first().and_then(|line| line.split_whitespace().nth(1)) else { return Ok(note) };

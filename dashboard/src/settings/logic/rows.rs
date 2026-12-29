@@ -1,10 +1,10 @@
 //! All that there is to show in the table of `heel settings`: a row for each setting, what it can be, and the user's rules.
 
 use super::catalog::{Key, KEYS};
+use super::in_force::Settings;
 use super::lines::as_items;
 use crate::settings::data::agents::Agents;
 use crate::settings::data::files::{In, Result};
-use crate::settings::Settings;
 
 /// One value that a setting can have.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,22 +54,15 @@ pub struct Content {
     pub rules: Vec<(bool, String)>,
 }
 
-impl Settings {
-    /// The table of `heel settings`.
-    pub fn table(&mut self) -> Result<Content> {
-        self.for_all_outside();
-        if self.is_shared {
-            self.files.take_as(In::Notes, Default::default());
-        } else {
-            self.files.read_untidied()?;
-        }
-        Content::of(self)
-    }
-}
-
 impl Content {
-    pub fn of(settings: &Settings) -> Result<Self> {
-        let files = &settings.files;
+    pub fn of(settings: &mut Settings) -> Result<Self> {
+        settings.for_all_outside();
+        if settings.is_shared {
+            settings.files.take_as(In::Notes, Default::default());
+        } else {
+            settings.files.read_untidied()?;
+        }
+        let (settings, files) = (&*settings, &settings.files);
         let all = settings.is_shared;
         let mut content = Content {
             files: [&files.shared, &files.own, &files.notes].map(String::clone).to_vec(),
@@ -142,7 +135,7 @@ fn row(settings: &Settings, key: Key) -> Result<Row> {
     if let Some(role) = key.role() {
         let on = settings.runs_on(role)?;
         tool = Agents::tool(&on).to_owned();
-        let offers = settings.agents.offers(&on);
+        let offers = settings.place.agents.offers(&on);
         choices.extend_from_slice(if let Key::Model(_) = key { &offers.models } else { &offers.efforts });
     }
     let choice = |value: String| Choice { shown: key.said(&value).to_owned(), help: key.help(&value, &tool), value };

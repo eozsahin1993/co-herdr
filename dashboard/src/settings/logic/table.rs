@@ -1,5 +1,5 @@
 //! The table to change the settings in, as it is: what each is and where from, what is chosen, typed and just changed. And what
-//! a key does there: a change shows at once, is saved after that (../data/table.rs), and can be undone.
+//! a key does there: a change shows at once, is saved after that (../data/saving.rs), and can be undone.
 
 use super::rows::{Content, Row};
 use crate::press::{Press, Then};
@@ -81,6 +81,13 @@ impl Content {
     pub fn row(&self, key: &str) -> Option<&Row> {
         self.rows.iter().find(|row| row.key == key)
     }
+
+    /// Show that line, or none, for it.
+    pub fn put(&mut self, key: &str, all: bool, line: Option<String>) {
+        let Some(row) = self.rows.iter_mut().find(|row| row.key == key) else { return };
+        row.flags.retain(|flag| flag != if all { "shared-wrong" } else { "own-wrong" });
+        *(if all { &mut row.shared } else { &mut row.own }) = line;
+    }
 }
 
 /// What the user changed at once, to have it back: a setting, or a model with its effort.
@@ -140,8 +147,9 @@ pub enum Note {
     Warned(Done, String),
 }
 
+/// All that the table shows.
 #[derive(Default)]
-pub struct State {
+pub struct Facts {
     pub content: Content,
     /// Whether what is changed is for all projects.
     pub all: bool,
@@ -154,22 +162,15 @@ pub struct State {
     pub noted: (String, bool),
     /// What wasn't saved or undone, and since when that is said.
     pub failed: Option<(String, Instant)>,
+    /// What can be undone, one after the other from the end.
     pub changes: Vec<Change>,
-    /// Whether the last change goes on: flipping past some values to another is one change.
-    pub goes_on: bool,
-    pub jobs: VecDeque<Job>,
-    /// Whether one is being saved.
-    pub busy: bool,
-    /// Whether the pane ends once all is saved, and then with `went_on`.
-    pub ending: Option<bool>,
-    /// Whether it's the first look at them, before a coordinator starts, and whether the user went on to that.
+    /// Whether it's the first look at them, before a coordinator starts.
     pub start: bool,
-    pub went_on: bool,
     /// What a tool runs as with a model, or with none of its own: that model, and the effort.
     pub runs_as: HashMap<(String, String), (String, String)>,
 }
 
-impl State {
+impl Facts {
     pub fn row(&self) -> &Row {
         &self.content.rows[self.at]
     }
@@ -217,17 +218,23 @@ impl State {
 
 // --- What a key does ---
 
+/// The table, with what is still to be saved and how it ends.
+#[derive(Default)]
+pub struct State {
+    pub facts: Facts,
+    /// Whether the last change goes on: flipping past some values to another is one change.
+    pub goes_on: bool,
+    pub jobs: VecDeque<Job>,
+    /// Whether one is being saved.
+    pub busy: bool,
+    /// Whether the pane ends once all is saved, and then with `went_on`.
+    pub ending: Option<bool>,
+    /// Whether the user went on to the coordinator that starts after this.
+    pub went_on: bool,
+}
+
 /// How long it's said at least that something wasn't saved.
 pub const SEEN: Duration = Duration::from_secs(1);
-
-impl Content {
-    /// Show that line, or none, for it.
-    pub fn put(&mut self, key: &str, all: bool, line: Option<String>) {
-        let Some(row) = self.rows.iter_mut().find(|row| row.key == key) else { return };
-        row.flags.retain(|flag| flag != if all { "shared-wrong" } else { "own-wrong" });
-        *(if all { &mut row.shared } else { &mut row.own }) = line;
-    }
-}
 
 impl Change {
     /// Whether it's about the same settings as that one.
@@ -261,8 +268,8 @@ impl Job {
 
 impl State {
     fn go(&mut self, at: usize) {
-        if at < self.content.rows.len() && at != self.at {
-            self.at = at;
+        if at < self.facts.content.rows.len() && at != self.facts.at {
+            self.facts.at = at;
             self.still();
         }
     }
@@ -270,15 +277,15 @@ impl State {
     /// The last change is over, and what was said of it too.
     fn still(&mut self) {
         self.goes_on = false;
-        if self.note != Some(Note::Saving) {
-            self.note = None;
+        if self.facts.note != Some(Note::Saving) {
+            self.facts.note = None;
         }
     }
 
     fn step(&mut self, by: i64) {
-        let row = self.row();
-        let (count, value) = (row.choices.len() as i64, row.value(self.all));
-        if !row.changes(self.all) || count == 0 {
+        let row = self.facts.row();
+        let (count, value) = (row.choices.len() as i64, row.value(self.facts.all));
+        if !row.changes(self.facts.all) || count == 0 {
             return;
         }
         let to = match row.choices.iter().position(|choice| choice.value == value) {
@@ -291,11 +298,11 @@ impl State {
 
     /// Give the chosen row that value. A model can have an effort behind it, as in settings.sh: "opus xhigh" is both.
     fn choose(&mut self, value: String) {
-        let (all, row) = (self.all, self.row());
+        let (all, row) = (self.facts.all, self.facts.row());
         if !row.changes(all) {
             return;
         }
-        let effort = self.content.row(&row.beside("effort")).filter(|_| row.part == "model");
+        let effort = self.facts.content.row(&row.beside("effort")).filter(|_| row.part == "model");
         let picks = match (value.split_once(' '), effort) {
             (Some((model, level)), Some(effort)) if !level.contains([' ', '(']) => vec![(row, model), (effort, level)],
             _ => vec![(row, value.as_str())],
@@ -309,14 +316,14 @@ impl State {
             after: row.line(value, all),
             below: if all { &row.below.1 } else { &row.below.0 }.clone(),
         };
-        let was = picks.iter().map(|(row, _)| self.words(row, row.value(all), all)).collect::<Vec<_>>().join(" and ");
+        let was = picks.iter().map(|(row, _)| self.facts.words(row, row.value(all), all)).collect::<Vec<_>>().join(" and ");
         let mut change = Change { all, parts: picks.iter().map(part).collect(), was };
         // It goes on from the last one if nobody else changed it in between.
         let goes_on = |last: &Change| {
             last.is_like(&change) && last.parts.iter().zip(&change.parts).all(|(last, now)| last.after == now.before)
         };
-        if self.goes_on && self.changes.last().is_some_and(goes_on) {
-            if let Some(last) = self.changes.pop() {
+        if self.goes_on && self.facts.changes.last().is_some_and(goes_on) {
+            if let Some(last) = self.facts.changes.pop() {
                 let parts = last.parts.into_iter().zip(change.parts);
                 let parts = parts.map(|(last, now)| Part { after: now.after, ..last }).collect();
                 change = Change { parts, ..last };
@@ -330,19 +337,19 @@ impl State {
         } else {
             What::Changed
         };
-        let done = Done { what, project: self.project(all), was: change.was.clone() };
+        let done = Done { what, project: self.facts.project(all), was: change.was.clone() };
         self.goes_on = !as_it_was;
         if !as_it_was {
-            self.changes.push(change.clone());
+            self.facts.changes.push(change.clone());
         }
         self.save(Job { change, pick: Some(value), done });
     }
 
     fn undo(&mut self) {
-        let Some(change) = self.changes.pop() else { return };
-        let Some(at) = self.content.rows.iter().position(|row| row.key == change.parts[0].key) else { return };
-        (self.at, self.all, self.goes_on) = (at, change.all, false);
-        let done = Done { what: What::Undone, project: self.project(change.all), was: change.was.clone() };
+        let Some(change) = self.facts.changes.pop() else { return };
+        let Some(at) = self.facts.content.rows.iter().position(|row| row.key == change.parts[0].key) else { return };
+        (self.facts.at, self.facts.all, self.goes_on) = (at, change.all, false);
+        let done = Done { what: What::Undone, project: self.facts.project(change.all), was: change.was.clone() };
         self.save(Job { change, pick: None, done });
     }
 
@@ -351,7 +358,7 @@ impl State {
         let Change { all, parts, .. } = &job.change;
         for part in parts {
             let line = if job.pick.is_some() { &part.after } else { &part.before };
-            self.content.put(&part.key, *all, line.clone());
+            self.facts.content.put(&part.key, *all, line.clone());
         }
         // One that still waits for its turn is outdated, if this one is about all that it is about.
         if job.pick.is_some() {
@@ -360,14 +367,14 @@ impl State {
             };
             self.jobs.retain(|waits| !outdated(waits));
         }
-        self.noted = (parts[0].key.clone(), *all);
+        self.facts.noted = (parts[0].key.clone(), *all);
         self.jobs.push_back(job);
-        self.note = Some(Note::Saving);
+        self.facts.note = Some(Note::Saving);
     }
 
     /// End the pane, once all is saved.
     fn end(&mut self, went_on: bool) -> Then {
-        if went_on && self.failed.is_some() {
+        if went_on && self.facts.failed.is_some() {
             return Then::Draw; // that enter was on its way before the user could read what went wrong
         }
         if self.jobs.is_empty() && !self.busy {
@@ -380,26 +387,26 @@ impl State {
 
     pub fn press(&mut self, press: Press) -> Then {
         // It was there for long enough to be read, and isn't gone with a key that was already on its way.
-        self.failed.take_if(|(_, since)| since.elapsed() > SEEN);
-        if let Some(text) = &mut self.typing {
+        self.facts.failed.take_if(|(_, since)| since.elapsed() > SEEN);
+        if let Some(text) = &mut self.facts.typing {
             match press {
                 Press::Char(' ') if text.is_empty() || text.ends_with(' ') => {}
                 Press::Char(c) if printable(c) => text.push(c),
                 Press::Back => drop(text.pop()),
                 Press::Enter => {
-                    let text = self.typing.take().unwrap_or_default();
+                    let text = self.facts.typing.take().unwrap_or_default();
                     // Claude Code's models are saved without its name, also if it's typed.
                     let text = text.trim_end().trim_end_matches(" (claude)");
                     if !text.is_empty() {
                         self.goes_on = false;
                         // It may be one of them, as it's shown: "no limit".
-                        let choice = self.row().choices.iter().find(|choice| choice.shown == text);
+                        let choice = self.facts.row().choices.iter().find(|choice| choice.shown == text);
                         self.choose(choice.map_or(text, |choice| &choice.value).to_owned());
                     }
                 }
-                Press::Esc => self.typing = None,
+                Press::Esc => self.facts.typing = None,
                 Press::Row(_) | Press::Flip(..) | Press::Pick(_) | Press::All(_) => {
-                    self.typing = None;
+                    self.facts.typing = None;
                     return self.press(press);
                 }
                 _ => {}
@@ -407,25 +414,25 @@ impl State {
             return Then::Draw;
         }
         match press {
-            Press::Up => self.go(self.at.wrapping_sub(1)),
-            Press::Down => self.go(self.at + 1),
+            Press::Up => self.go(self.facts.at.wrapping_sub(1)),
+            Press::Down => self.go(self.facts.at + 1),
             Press::Left => self.step(-1),
             Press::Right => self.step(1),
-            Press::Tab => return self.press(Press::All(!self.all)),
+            Press::Tab => return self.press(Press::All(!self.facts.all)),
             Press::All(all) => {
-                if self.content.project.is_some() && all != self.all {
-                    self.all = all;
+                if self.facts.content.project.is_some() && all != self.facts.all {
+                    self.facts.all = all;
                     self.still();
                 }
             }
-            Press::Enter if self.start => return self.end(true),
+            Press::Enter if self.facts.start => return self.end(true),
             Press::Enter | Press::Type | Press::Char('t') => {
-                let row = self.row();
+                let row = self.facts.row();
                 if row.typed.is_none() {
                     self.step(1);
-                } else if row.changes(self.all) {
+                } else if row.changes(self.facts.all) {
                     self.still();
-                    self.typing = Some(String::new());
+                    self.facts.typing = Some(String::new());
                 }
             }
             Press::Row(at) => self.go(at),
@@ -434,7 +441,7 @@ impl State {
                 self.step(by);
             }
             Press::Pick(place) => {
-                if let Some(choice) = self.row().choices.get(place) {
+                if let Some(choice) = self.facts.row().choices.get(place) {
                     self.choose(choice.value.clone());
                 }
             }
@@ -466,8 +473,8 @@ impl State {
                 self.renew(content);
             }
             // That it's saved is said only where it was changed.
-            let here = self.is_noted();
-            self.note = said.filter(|_| here).map(|said| match said.as_str() {
+            let here = self.facts.is_noted();
+            self.facts.note = said.filter(|_| here).map(|said| match said.as_str() {
                 "" => Note::Saved(job.done),
                 said => Note::Warned(job.done, clean(&said.replace('\n', ". "))),
             });
@@ -481,14 +488,14 @@ impl State {
 
     /// It's said wherever the user is by now, and before the pane ends.
     fn wrong(&mut self, what: String) {
-        self.failed = Some((what, Instant::now()));
+        self.facts.failed = Some((what, Instant::now()));
         self.ending = None;
         self.goes_on = false;
     }
 
     /// It wasn't saved, and what wasn't done can't be undone.
     fn failed(&mut self, job: &Job, why: &str, content: Option<&Content>) {
-        let content = content.unwrap_or(&self.content);
+        let content = content.unwrap_or(&self.facts.content);
         let (all, key) = (job.change.all, &job.change.parts[0].key);
         let name = content.row(key).map_or(key, |row| if row.part.is_empty() { &row.label } else { &row.key });
         let what = if job.pick.is_some() { "Not saved" } else { "Not undone" };
@@ -497,7 +504,7 @@ impl State {
         let now: Vec<Option<String>> = job.change.parts.iter().map(now).collect();
         self.wrong(what);
         if job.pick.is_none() {
-            self.changes.push(job.change.clone());
+            self.facts.changes.push(job.change.clone());
             return;
         }
         if self.jobs.iter().any(|waits| waits.change.is_like(&job.change)) {
@@ -505,14 +512,14 @@ impl State {
         }
         // The changes from where it still is on didn't happen. Or else the last one got this far.
         let was = |change: &Change| change.parts.iter().map(|part| &part.before).eq(&now);
-        let from = self.changes.iter().rposition(|change| change.is_like(&job.change) && was(change));
+        let from = self.facts.changes.iter().rposition(|change| change.is_like(&job.change) && was(change));
         if let Some(from) = from {
             let mut at = 0;
-            self.changes.retain(|change| {
+            self.facts.changes.retain(|change| {
                 at += 1;
                 at <= from || !change.is_like(&job.change)
             });
-        } else if let Some(change) = self.changes.iter_mut().rev().find(|change| change.is_like(&job.change)) {
+        } else if let Some(change) = self.facts.changes.iter_mut().rev().find(|change| change.is_like(&job.change)) {
             for (part, now) in change.parts.iter_mut().zip(now) {
                 part.after = now;
             }
@@ -521,9 +528,9 @@ impl State {
 
     /// Take what the files say now, also if someone else changed them.
     pub fn renew(&mut self, content: Content) {
-        let key = self.row().key.clone();
-        self.at = content.rows.iter().position(|row| row.key == key).unwrap_or(0);
-        self.all |= content.project.is_none();
-        self.content = content;
+        let key = self.facts.row().key.clone();
+        self.facts.at = content.rows.iter().position(|row| row.key == key).unwrap_or(0);
+        self.facts.all |= content.project.is_none();
+        self.facts.content = content;
     }
 }
