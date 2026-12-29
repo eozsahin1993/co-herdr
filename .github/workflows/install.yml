@@ -87,4 +87,10 @@ jobs:
           printf '#!/bin/sh\nexec "%s" --library-path "%s" "%s" "$@"\n' "$old/ld-musl-$(uname -m).so.1" "$old" "$old/bash" >"$old/bin/bash"
           chmod 755 "$old/bin/bash"; export PATH="$old/bin:$PATH"
           bash --version | grep 'version 3\.2\.'
-          bash tests/test-get.sh && bash tests/test-init.sh
+          dashboard/fetch.sh || true  # then run.sh builds it
+          tests/run.sh get init
+        env:  # as in checks.yml
+          COH_AT_ONCE: 4
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: 1
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16

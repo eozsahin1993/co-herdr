@@ -47,8 +47,12 @@ jobs:
         with:
           persist-credentials: false
       - run: .github/as-merged.sh
-      # The ready-made program goes by the checksum of its sources. A change of those has none yet: then run.sh builds it.
+      # The ready-made program goes by the checksum of its sources. A change of those has none yet: then run.sh builds it, here in a
+      # third of the time, as it's less optimized. With one built as it's released, panes.yml runs the tests of what it does.
       - run: dashboard/fetch.sh || rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - run: tests/run.sh --part ${{ strategy.job-index }}/${{ strategy.job-total }}
         env:
           COH_AT_ONCE: 4  # as many as cores: the checks mostly wait
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: 1
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16

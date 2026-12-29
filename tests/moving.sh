@@ -134,15 +134,19 @@ TOOL
   done
 }
 # stopped_anywhere <the user's setup> <what has to be there after it> [<first step> <every how many> [<set something in between>]]
+# move.sh waits 0.2 seconds whenever it takes over the lock of one that was killed, as another may do so at the same time. Here is no
+# other, and that was a third of the time. So the next run gets a `sleep` that skips those, unless with pause=real.
 stopped_anywhere() {
-  local n
+  local n next=$PATH
   stops
+  # shellcheck disable=SC2016  # for the script it writes
+  if [[ ${pause:-} != real ]]; then stand_in "$T/awake" sleep '[[ $1 != 0.2 ]] || exit 0'; next="$T/awake:$PATH"; fi
   for (( n = ${3:-1}; n < 200; n += ${4:-1} )); do
     if stopped_at "$1" "$n"; then break; fi
     [[ ${early:-} == no ]] || equals "$(setting Review) $(setting Merge)" "thorough me"  # also before the next install
     # What the user sets until then counts, whatever was copied before.
     if [[ -n ${5:-} ]]; then passes "$root/skills/coh-settings/settings.sh" --project app set Workers "$n"; fi
-    passes "$root/bin/move.sh"; "$2"
+    PATH=$next passes "$root/bin/move.sh"; "$2"
     if [[ -n ${5:-} ]]; then equals "$(setting Workers)" "$n"; fi
     (( n % 5 )) || again "$root/bin/move.sh"
   done

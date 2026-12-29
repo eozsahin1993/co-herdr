@@ -55,6 +55,24 @@ key_of() { bash -c 'source "$1/dashboard/binary.sh"; echo "$program_key"' _ "$1"
 # outside a check fails.
 export HOME=/nowhere/home XDG_CONFIG_HOME=/nowhere/home/.config COH_ONLY_IN=/nowhere
 
+# A clone called "app" in that folder, with a bare repo as its origin.
+make_repos() {
+  local app="$1/code/app" origin="$1/origin.git"
+  git init -q --bare "$origin" && git -C "$origin" symbolic-ref HEAD refs/heads/main &&
+    git init -q "$app" && git -C "$app" symbolic-ref HEAD refs/heads/main && git -C "$app" commit -q --allow-empty -m "first" &&
+    git -C "$app" remote add origin "$origin" && git -C "$app" push -q -u origin main && git -C "$app" remote set-head origin main
+}
+export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
+export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
+# With run.sh, they are made once for all test files, in its folder, as that takes git several times as long as unpacking them. As an
+# archive: each check has files of its own, and none can change those of the next. Two files at once each make one, and any will do.
+ready_made=${COH_SLOTS:+${COH_SLOTS%/*}/repos.tar}
+if [[ -n $ready_made && ! -e $ready_made ]]; then
+  if ! { made=$(mktemp -d "$ready_made.XXXXXX") && make_repos "$made" && COPYFILE_DISABLE=1 tar -cf "$made.tar" -C "$made" code origin.git &&
+    chmod 444 "$made.tar" && mv -f "$made.tar" "$ready_made"; }; then echo "FAIL  $suite: couldn't make the repos for its checks"; exit 1; fi
+  unset made
+fi
+
 setup() {
   # mktemp first, on its own: cd "" stays where it is, and the trap would then
   # delete the checkout.
@@ -63,22 +81,13 @@ setup() {
   T=$(cd "$tmp" && pwd -P) && [[ -n $T ]] || fail "can't enter $tmp"
   trap 'rm -rf "$T"' EXIT
   export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" FAKE="$T/fake" COH_ONLY_IN="$T" HERDR_ENV=1 PATH="$root/tests/fakes:$PATH"
-  export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
-  export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
   mkdir -p "$HOME/.claude/skills" "$FAKE" "$T/code"
   : >"$FAKE/calls"
   ln -s "$root/skills/coh-settings" "$HOME/.claude/skills/coh-settings"
-  # A clone called "app", with a bare repo as its origin.
   repo="$T/code/app"
-  git init -q --bare "$T/origin.git"
-  git -C "$T/origin.git" symbolic-ref HEAD refs/heads/main
-  git init -q "$repo"
+  if [[ -z $ready_made ]]; then make_repos "$T"
+  else tar -xf "$ready_made" -C "$T" && git -C "$repo" remote set-url origin "$T/origin.git"; fi || fail "couldn't make the repos"
   cd "$repo" || exit 1
-  git symbolic-ref HEAD refs/heads/main
-  git commit -q --allow-empty -m "first"
-  git remote add origin "$T/origin.git"
-  git push -q -u origin main
-  git remote set-head origin main
 }
 
 check() {
