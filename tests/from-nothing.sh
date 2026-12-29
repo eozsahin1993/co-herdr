@@ -2,7 +2,8 @@
 # From nothing to a coordinator that says hello, with the real downloads, the real herdr and the real
 # Claude Code, in a throwaway home with a herdr of its own. Only Claude's API is a stand-in, and the
 # co-herdr that is installed is this checkout. CI runs it on a Mac and in a clean Linux
-# (.github/workflows/install.yml). It takes about a minute, and leaves nothing behind.
+# (.github/workflows/install.yml), and each week, as herdr and its plugins change. Then the same install once more as a
+# plugin of herdr. It takes about two minutes, and leaves nothing behind.
 #
 #   tests/from-nothing.sh             here, with Homebrew out of sight
 #   tests/from-nothing.sh --no-git    where git is missing on a Linux: it only has to say so
@@ -66,10 +67,13 @@ out=$(in_terminal "Go ahead?" 'n\r' -- "${get[@]}") && fail "it took n for a yes
 [[ $(snapshot) == "$before" ]] || fail "it changed something before a yes"
 echo "ok    without a yes, nothing changes"
 
-out=$(in_terminal "Go ahead?" '\r' -- "${get[@]}") || fail "it didn't install"
+out=$(in_terminal "Go ahead?" '\r' "A key for it" '\r' -- "${get[@]}") || fail "it didn't install"
 has "coh init"
 for tool in claude herdr gh jq coh; do PATH="$HOME/.local/bin:$PATH" "$tool" --version >/dev/null 2>&1 || fail "$tool doesn't run"; done
 out=$(SHELL=/bin/bash bash -ic 'command -v coh' 2>/dev/null; cat "$HOME"/.bash* 2>/dev/null); has ".local/bin"
+has_plugin() { "$HOME/.local/bin/herdr" plugin list --json | grep '"plugin_id": *"heel"' >/dev/null; }
+has_plugin || fail "herdr doesn't have the plugin"
+"$HOME/.local/bin/herdr" config check >/dev/null || fail "herdr doesn't take its config with the key"
 echo "ok    everything is installed, and runs"
 before=$(snapshot)
 out=$(in_terminal -- "${get[@]}") || fail "a second time, it failed"
@@ -103,3 +107,35 @@ echo "ok    from a plain terminal, the coordinator says hello"
 out=$(in_terminal "Opening herdr" '' spaces '' "$hello" '\x02' "" q -- "$HOME/.local/bin/coh" init) || fail "a second time, it didn't bring the coordinator back"
 [[ $(agents) == "website-coord website-general" ]] || fail "a second time, there are others: $(agents)"
 echo "ok    a second time, it brings the same one back"
+
+# herdr starts the coordinator's Claude again, but without its role, and none for general, which has no conversation
+# yet. The plugin sees to the rest.
+cat >"$work/both-are-back" <<'BACK'
+#!/bin/bash
+PATH="$HOME/.local/bin:$PATH"
+herdr agent read website-coord | grep "You have just been restarted" >/dev/null || exit 1
+for pane in $(herdr pane list | jq -r '.result.panes[] | select(.agent == "claude") | .pane_id'); do herdr pane process-info --pane "$pane"; done \
+  | jq -es '[.[].result.process_info.foreground_processes[] | select((.argv // []) | index("--remote-control"))] | length == 2' >/dev/null
+BACK
+chmod +x "$work/both-are-back"
+"$HOME/.local/bin/herdr" server stop >/dev/null 2>&1; sleep 1
+out=$(in_terminal spaces '' "\$ $work/both-are-back" '\x02' "" q -- "$HOME/.local/bin/herdr") || fail "after a restart of herdr, the two sessions didn't come back"
+echo "ok    after a restart of herdr, both sessions come back by themselves"
+
+out=$("$HOME/.local/bin/coh" uninstall --yes 2>&1) && fail "it uninstalled itself under a running coordinator"
+for name in website-coord website-general; do "$HOME/.local/bin/herdr" agent prompt "$name" /exit >/dev/null 2>&1; done
+for _ in {1..40}; do [[ -n $(agents) ]] || break; sleep 0.5; done
+out=$("$HOME/.local/bin/coh" uninstall --yes 2>&1) || fail "it didn't uninstall"
+if [[ -e $HOME/.local/bin/coh || -e $HOME/.local/share/co-herdr || -e $HOME/.claude/skills/coh ]] || has_plugin; then fail "it's still there"; fi
+echo "ok    it's uninstalled"
+
+# This checkout as the repo that herdr asks GitHub for, with the number of the latest release, as get.sh asks for that.
+latest=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/eozsahin1993/herdr-heel/releases/latest) || fail "can't reach GitHub"
+git -C "$work/source" tag "${latest##*/}"
+git config --file "$HOME/.gitconfig" "url.$work/source.insteadOf" https://github.com/eozsahin1993/herdr-heel
+git config --file "$HOME/.gitconfig" --add "url.$work/source.insteadOf" https://github.com/eozsahin1993/herdr-heel.git
+out=$(in_terminal "Install this plugin?" 'y\r' "A key for it" '\r' -- "$HOME/.local/bin/herdr" plugin install eozsahin1993/herdr-heel) || fail "the plugin didn't install"
+has "Ready. In herdr"; has_plugin || fail "herdr doesn't have the plugin"
+[[ $(readlink "$HOME/.local/bin/coh") == "$HOME/.local/share/co-herdr/bin/coh" ]] || fail "coh isn't where get.sh puts it"
+out=$("$HOME/.local/bin/coh" --version) || fail "coh doesn't run"
+echo "ok    as a plugin of herdr, it's the same install"

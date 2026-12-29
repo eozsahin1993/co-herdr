@@ -13,17 +13,14 @@ bring_back_one() {
   echo "$1 runs in herdr workspace $3 ($2), and is ${1%-coord} on the phone"
 }
 
-# bring_back_existing <folder> <git's common folder, or nothing outside a repo> [<name in herdr, or
-# nothing for any> [--fresh]]. The folder is the main checkout's, without links in its path.
-# Fails with 1 if there is one that still needs something, and says what. Fails with 2 if there is none.
-bring_back_existing() {
-  local dir=$1 common=$2 wanted=${3:-} fresh=${4:-} open ws label path who line opened pane found=false left=0 closed=()
-  # Those open in herdr: in a worktree of this repo, or in the folder itself.
+# open_coordinators <folder> <git's common folder, or nothing outside a repo>: those of that project that are
+# open in herdr: in a worktree of this repo, or in the folder itself. A line each: workspace|label|name in herdr.
+open_coordinators() {
+  local dir=$1 common=$2 open ws label path who
   open=$(herdr workspace list | jq -r --arg common "$common" '.result.workspaces[]
     | select((.label // "") | . == "coordinator" or endswith("-coord"))
     | if .worktree.is_linked_worktree == true then select(.worktree.repo_key == $common) else . end
-    | "\(.workspace_id)|\(.label)|\(if .worktree.is_linked_worktree == true then .worktree.checkout_path else "" end)"') \
-    || die "herdr didn't list its workspaces, so nothing was started."
+    | "\(.workspace_id)|\(.label)|\(if .worktree.is_linked_worktree == true then .worktree.checkout_path else "" end)"') || return 1
   while IFS='|' read -r ws label path; do
     [[ -n $ws ]] || continue
     who=$label
@@ -33,7 +30,18 @@ bring_back_existing() {
       [[ -z $common || $label != "$(basename "$dir")" ]] || continue
       herdr pane list --workspace "$ws" | jq -e --arg dir "$dir" 'any(.result.panes[]; .cwd == $dir)' >/dev/null || continue
     fi
-    [[ $who =~ ^[a-z][a-z0-9_-]*-coord$ && ( -z $wanted || $who == "$wanted" ) ]] || continue
+    [[ ! $who =~ ^[a-z][a-z0-9_-]*-coord$ ]] || echo "$ws|$label|$who"
+  done <<<"$open"
+}
+
+# bring_back_existing <folder> <git's common folder, or nothing outside a repo> [<name in herdr, or
+# nothing for any> [--fresh]]. The folder is the main checkout's, without links in its path.
+# Fails with 1 if there is one that still needs something, and says what. Fails with 2 if there is none.
+bring_back_existing() {
+  local dir=$1 common=$2 wanted=${3:-} fresh=${4:-} open ws label path who line opened pane found=false left=0 closed=()
+  open=$(open_coordinators "$dir" "$common") || die "herdr didn't list its workspaces, so nothing was started."
+  while IFS='|' read -r ws label who; do
+    [[ -n $ws && ( -z $wanted || $who == "$wanted" ) ]] || continue
     found=true
     bring_back_one "$who" "$ws" "$label" "$fresh" </dev/null || left=1
   done <<<"$open"

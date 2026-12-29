@@ -340,7 +340,7 @@ fn a_folder_may_have_any_name() {
 // --- What counts ---
 
 /// Each with its default, one for all projects and the project's own.
-const EVERY_SETTING: [(&str, [&str; 3]); 15] = [
+const EVERY_SETTING: [(&str, [&str; 3]); 16] = [
     ("Review", ["skim", "thorough", "none"]),
     ("Merge", ["you", "you", "me"]),
     ("PRs", ["single", "stacked", "single"]),
@@ -353,6 +353,7 @@ const EVERY_SETTING: [(&str, [&str; 3]); 15] = [
     ("Worker model", ["", "opus", "auto"]),
     ("Worker effort", ["", "low", "medium"]),
     ("Compact at", ["", "200k", "150000"]),
+    ("Resume", ["on", "off", "on"]),
     ("Animations", ["on", "off", "on"]),
     ("Message color", ["off", "theme", "teal-light"]),
     ("Agent", ["", "claude", "other"]),
@@ -449,6 +450,7 @@ fn wrong_values_are_refused_and_by_hand_they_are_marked() {
         ("Workers", "0"),
         ("Workers", "two"),
         ("Permissions", "bypassPermissions"),
+        ("Resume", "maybe"),
         ("Animations", "slow"),
     ];
     for (key, value) in wrong {

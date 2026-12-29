@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# The machine's own ps, and in its list of all processes also the shell that every pane of the fake herdr has: 100. What that
+# one has started is in $FAKE/children, one pid per line.
+if [[ $* == "-axo pid=,ppid=" && -n ${FAKE:-} ]]; then
+  echo "100 1"
+  [[ ! -e $FAKE/children ]] || sed 's/$/ 100/' "$FAKE/children"
+fi
+exec /bin/ps "$@"

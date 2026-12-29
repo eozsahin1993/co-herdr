@@ -46,6 +46,11 @@ case "\$*" in
   --version) echo "herdr 0.9.5" ;;
   --skill) echo skill ;;
   "integration status") if [ -e "\$HOME/.claude/hooks/herdr" ]; then echo "claude: current (v11)"; else echo "claude: not installed (x)"; fi ;;
+  "plugin list --json") echo "{\"result\":{\"plugins\":[\$(cat "$FAKE/plugins" 2>/dev/null)]}}" ;;
+  "plugin link "*) [ -e "\$3/herdr-plugin.toml" ] || exit 1; echo '{"plugin_id":"heel"}' >"$FAKE/plugins" ;;
+  "config check") echo "config: ok" ;;
+  "server reload-config" | "--session default server reload-config") ;;
+  "session list --json") echo '{"sessions":[{"name":"default","running":true}]}' ;;
   "integration install claude") [ -d "\$HOME/.claude" ] || exit 1; mkdir -p "\$HOME/.claude/hooks"; echo hook >"\$HOME/.claude/hooks/herdr" ;;
   *) echo "herdr \$*" >>"$FAKE/unknown"; exit 64 ;;
 esac
@@ -86,7 +91,7 @@ echo "curl \$url" >>"$FAKE/calls"
 [[ ! -e $FAKE/offline ]] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }
 case \$url in
   file://*) exec "$real_curl" "\$@" ;;
-  */eozsahin1993/herdr-heel/releases/latest) printf '%s' "\${url%/latest}/tag/v0.1.0"; exit ;;
+  */eozsahin1993/herdr-heel/releases/latest) printf '%s' "\${url%/latest}/tag/\$(cat "$T/latest" 2>/dev/null || echo v0.1.0)"; exit ;;
   */jqlang/jq/releases/latest) printf '%s' "\${url%/latest}/tag/jq-1.8.2"; exit ;;
   */cli/cli/releases/latest) printf '%s' "\${url%/latest}/tag/v2.108.0"; exit ;;
 esac
@@ -139,7 +144,9 @@ answers=()
 piped() { python3 -I "$root/tests/terminal.py" ${answers[@]+"${answers[@]}"} -- bash -c 'cat "$1" | bash -s -- "${@:2}"' _ "$root/get.sh" "$@"; }
 # without_terminal [<option>...]
 without_terminal() { python3 -I "$root/tests/terminal.py" --none -- bash -c 'cat "$1" | bash -s -- "${@:2}"' _ "$root/get.sh" "$@"; }
-yes_to_all() { answers=("Go ahead?" '\r'); }
+yes() { answers=("Go ahead?" '\r'); }
+# yes_to_all: but no key in herdr, which is a question of its own.
+yes_to_all() { yes; answers+=("A key for it" 'n\r'); }
 bin() { printf '%s' "$HOME/.local/bin"; }
 all_there() {
   local tool
@@ -163,7 +170,9 @@ from_nothing_with_homebrew() {
   has "You have:  git"
   has "get herdr, gh and jq, with Homebrew"; has "get Claude Code, with its own installer"
   has "put co-herdr 0.1.0 in ~/.local/share/co-herdr"; has "with a line in ~/.zshrc"
+  has "add it to herdr as a plugin"; has "No key. For one later: coh key --write"
   all_there
+  called "herdr plugin link $HOME/.local/share/co-herdr"
   has "✓"; has "~/.local/bin/coh init ~/code/website"
   equals "$(grep -c 'PATH="$HOME/.local/bin:$PATH"' "$HOME/.zshrc")" 1
   equals "$(grep '^brew install' "$FAKE/calls" | xargs -n4 | sort | paste -sd, -)" "brew install --formula gh,brew install --formula herdr,brew install --formula jq"
@@ -232,7 +241,7 @@ a_download_that_breaks_off_runs_nothing() {
 }
 
 a_wrong_checksum_is_not_installed() {
-  machine git; yes_to_all
+  machine git; yes
   echo "changed on the way" >>"$(find "$T/web/github.com/cli" -name 'gh_*arm64*' -o -name 'gh_*amd64*' | head -1)"
   exits 1 piped
   has "gh didn't work"; has "is wrong, so it wasn't installed"; has "it goes on from there"
@@ -242,12 +251,12 @@ a_wrong_checksum_is_not_installed() {
 }
 
 it_goes_on_where_it_was_stopped() {
-  machine git; homebrew; yes_to_all
+  machine git; homebrew; yes
   touch "$FAKE/brew-fails-gh"
   exits 1 piped
   has "Error: no bottle for gh"; has "By hand instead: "
   [[ ! -e $HOME/.local/share/co-herdr ]] || fail "it went on without gh"
-  rm "$FAKE/brew-fails-gh"; : >"$FAKE/calls"
+  rm "$FAKE/brew-fails-gh"; : >"$FAKE/calls"; yes_to_all
   passes piped
   has "get gh and jq, with Homebrew"; lacks "get Claude Code"
   not_called "brew install --formula herdr"
@@ -264,7 +273,7 @@ stopped_while_cloning_nothing_half_is_left() {
   put_tool git "$T/bin"; yes_to_all
   passes piped; all_there; again_nothing
   # Killed between the clone and the links: that clone is used.
-  mv "$(bin)/coh" "$T/old-coh"; mv "$HOME/.claude/skills" "$T/old-skills"; : >"$FAKE/calls"; yes_to_all
+  mv "$(bin)/coh" "$T/old-coh"; mv "$HOME/.claude/skills" "$T/old-skills"; : >"$FAKE/calls"; yes
   passes piped; has "link co-herdr 0.1.0 in"; not_called "git clone"; all_there
 }
 
@@ -276,7 +285,7 @@ an_install_that_is_there_stays_as_it_is() {
   clone_at "$T/mine/co-herdr"
   yes_to_all; passes piped
   has "co-herdr 0.1.0 and 1 commit since"; has "($T/mine/co-herdr)"
-  lacks "put co-herdr"; lacks "link "
+  lacks "put co-herdr"; lacks "link "; has "add it to herdr as a plugin"
   [[ ! -e $HOME/.local/share/co-herdr ]] || fail "it installed a second one"
   equals "$(readlink "$(bin)/coh")" "$T/mine/co-herdr/bin/coh"
   equals "$("$real_git" -C "$T/mine/co-herdr" symbolic-ref --short HEAD)" main
@@ -298,7 +307,7 @@ one_in_use_from_another_home_keeps_its_version() {
   has "link co-herdr 0.1.0 and 2 commits since ("; has "in, from $T/mine/co-herdr"
   equals "$("$real_git" -C "$T/mine/co-herdr" symbolic-ref --short HEAD) $("$real_git" -C "$T/mine/co-herdr" rev-parse HEAD)" "main $was"
   equals "$(readlink "$(bin)/coh")" "$T/mine/co-herdr/bin/coh"
-  again_nothing
+  answers=("A key for it" 'n\r'); passes piped; again_nothing
 }
 
 # As it all was until January 2027. What it says must hold for a release from then, too, so it names no folder for the settings.
@@ -444,11 +453,92 @@ a_home_with_a_space_and_git_settings_of_ones_own() {
 }
 
 an_old_herdr_is_said_so() {
-  machine git jq gh claude; yes_to_all
+  machine git jq gh claude; yes
   printf '#!/bin/sh\n[ "$1" = --version ] && echo "herdr 0.1.0" || exit 2\n' >"$T/bin/herdr"; chmod +x "$T/bin/herdr"
   passes piped; has "this herdr can't print it"; has "It may be older than co-herdr needs"; has "coh init"
   [[ ! -e $HOME/.claude/skills/herdr/SKILL.md ]] || fail "it left an empty skill"
-  put_tool herdr "$T/bin"; passes piped; all_there; again_nothing
+  lacks "A key for it"; lacks "as a plugin"
+  put_tool herdr "$T/bin"; yes_to_all; passes piped; all_there; again_nothing
+}
+
+with_a_yes_there_is_a_key() {
+  machine git jq herdr gh claude; answers=("Go ahead?" '\r' "A key for it, in herdr? ctrl+b, then shift+c" '\r')
+  passes piped
+  equals "$(grep -c '^command = "heel.open"$' "$HOME/.config/herdr/config.toml")" 1
+  # Only a look never asks, not even with nothing left to do.
+  PATH="$(bin):$PATH" coh key --remove >/dev/null; answers=(); passes piped --dry-run; lacks "A key for it"
+  PATH="$(bin):$PATH" coh key --write >/dev/null
+  called "herdr --session default server reload-config"
+  again_nothing
+}
+
+# installed_plugin [<option>...]: as `herdr plugin install` runs it, from a folder of herdr's, after its own question.
+installed_plugin() { (cd "$T/plugin" && python3 -I "$root/tests/terminal.py" ${answers[@]+"${answers[@]}"} -- bash get.sh --plugin); }
+# used_before: herdr with its hook and a config, and coh's folder on the PATH: nothing is needed but co-herdr.
+used_before() {
+  copy_checkout "$T/plugin"
+  mkdir -p "$HOME/.claude/hooks" "$HOME/.config/herdr"; touch "$HOME/.claude/hooks/herdr"
+  echo "onboarding = false" >"$HOME/.config/herdr/config.toml"; PATH="$(bin):$PATH"
+}
+
+as_a_plugin_it_only_asks_about_the_key() {
+  machine git jq herdr gh claude; used_before; answers=("A key for it" 'y\r')
+  passes installed_plugin
+  lacks "Go ahead?"; has "Ready. In herdr, go to a pane in your project"; has "    press ctrl+b, then shift+c"
+  equals "$(readlink "$(bin)/coh")" "$HOME/.local/share/co-herdr/bin/coh"
+  # herdr adds it itself.
+  not_called "plugin link"; lacks "add it to herdr"
+  # The user's own key is the one it names.
+  sed 's/^key = .*/key = "prefix+o"/' "$HOME/.config/herdr/config.toml" >"$T/config"; cp "$T/config" "$HOME/.config/herdr/config.toml"
+  answers=(); passes installed_plugin; has "    press ctrl+b, then o"
+}
+
+as_a_plugin_it_updates_nothing_without_a_yes() {
+  machine git jq herdr gh claude; used_before; answers=("A key for it" 'n\r'); passes installed_plugin
+  local there="$HOME/.local/share/co-herdr"
+  # The latest one already: then there is nothing to ask.
+  answers=(); passes installed_plugin; lacks "Update it?"
+  "$real_git" -C "$COH_REPO" tag v0.2.0; echo v0.2.0 >"$T/latest"
+  answers=("Update it? [Y/n]" 'n\r'); passes installed_plugin
+  has "co-herdr 0.1.0 is here already, in ~/.local/share/co-herdr, and 0.2.0 is out"; has "It stays at its version. To update it later: coh update"
+  equals "$("$(bin)/coh" --version)" "co-herdr 0.1.0"
+  (cd "$T/plugin" && passes python3 -I "$root/tests/terminal.py" --none -- bash get.sh --plugin) || exit 1
+  equals "$("$(bin)/coh" --version)" "co-herdr 0.1.0"
+  answers=("Update it? [Y/n]" '\r'); passes installed_plugin; has "co-herdr 0.2.0"; has "Ready."
+  equals "$("$(bin)/coh" --version)" "co-herdr 0.2.0"
+  # Nor one with something of the user's in it, or on main.
+  "$real_git" -C "$COH_REPO" tag v0.3.0; echo v0.3.0 >"$T/latest"; answers=()
+  echo mine >"$there/get.sh"; passes installed_plugin; lacks "Update it?"; equals "$(cat "$there/get.sh")" mine
+  "$real_git" -C "$there" checkout -q -f main; passes installed_plugin; lacks "Update it?"
+}
+
+# Such as 0.3.0, which has no coh open.
+as_a_plugin_it_says_when_the_one_here_is_too_old() {
+  machine git jq herdr gh claude; used_before; answers=("A key for it" 'n\r'); passes installed_plugin
+  "$real_git" -C "$HOME/.local/share/co-herdr" rm -q bin/open.sh; answers=()
+  passes installed_plugin; has "The plugin needs a newer co-herdr than the one in ~/.local/share/co-herdr. To update that one: coh update"; lacks "Ready."
+}
+
+as_a_plugin_it_asks_before_it_gets_a_tool() {
+  machine git jq herdr claude; homebrew; used_before
+  answers=("Go ahead?" 'n\r'); exits 1 installed_plugin
+  has "get gh, with Homebrew"; has "Nothing was changed."; [[ ! -e $HOME/.local/share/co-herdr ]] || fail "it went on after a no"
+  yes_to_all; passes installed_plugin; all_there; has "    type coh open"
+}
+
+as_a_plugin_without_a_terminal_it_goes_on() {
+  machine git jq herdr gh claude; used_before
+  cd "$T/plugin" || exit 1
+  passes python3 -I "$root/tests/terminal.py" --none -- bash get.sh --plugin
+  all_there; has "    type coh open"
+}
+
+# herdr's own question was only about co-herdr. herdr shows this, as the install then fails.
+as_a_plugin_without_a_terminal_it_gets_no_tool() {
+  machine git jq herdr claude; homebrew; used_before; local before; before=$(snapshot)
+  cd "$T/plugin" || exit 1
+  exits 1 python3 -I "$root/tests/terminal.py" --none -- bash get.sh --plugin
+  has "get gh, with Homebrew"; has "There is no terminal to ask you in, so nothing was changed"; unchanged
 }
 
 what_cant_work_is_said_first() {
@@ -525,6 +615,13 @@ check in_a_project_it_names_that_one
 check a_shell_file_that_cant_be_written_ends_well
 check a_home_with_a_space_and_git_settings_of_ones_own
 check an_old_herdr_is_said_so
+check with_a_yes_there_is_a_key
+check as_a_plugin_it_only_asks_about_the_key
+check as_a_plugin_it_updates_nothing_without_a_yes
+check as_a_plugin_it_says_when_the_one_here_is_too_old
+check as_a_plugin_it_asks_before_it_gets_a_tool
+check as_a_plugin_without_a_terminal_it_goes_on
+check as_a_plugin_without_a_terminal_it_gets_no_tool
 check what_cant_work_is_said_first
 check with_its_output_in_a_file_the_list_is_shown
 check main_instead_of_the_release

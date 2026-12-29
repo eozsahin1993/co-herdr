@@ -4,7 +4,7 @@
 source "$(dirname "$0")/lib.sh"
 
 coh="$root/bin/coh"
-commands="init name resume report usage settings layout sidebar bar update --version help"
+commands="init name open resume report usage settings layout key sidebar bar update uninstall --version help"
 nothing_opened() { not_called " create "; not_called "agent start"; }
 
 # fits: no line of the output is over 80 columns. The texts are plain ASCII, so bytes will do.

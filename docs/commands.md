@@ -11,25 +11,29 @@ coh: start and watch co-herdr's Claude sessions
 Start
   coh init            set up this project: coordinator and general session
   coh <name>          start only a coordinator, with a name you pick
+  coh open            go to this project's coordinator, or start it
   coh resume          bring them back after a restart of herdr
 
-Watch, in this terminal until Ctrl-C
-  coh report          your topics, and where each one stands
-  coh usage           your plan's limits, and the tokens used today
-
-Arrange
-  coh layout          open report and usage in panes beside the coordinator
-  coh sidebar         give herdr itself a calmer look
-  coh bar             print the plan limits once: herdr's own bar runs this
+Watch
+  coh report          your topics, and where each one stands, until Ctrl-C
+  coh usage           your plan's limits, and today's tokens, until Ctrl-C
+  coh layout          open these two in panes beside the coordinator
 
 co-herdr itself
   coh settings        see and change what is set, for one project or for all
+  coh key             a key in herdr for coh open
+  coh sidebar         give herdr itself a calmer look
+  coh bar             print the plan limits once: herdr's own bar runs this
   coh update          get the latest version
+  coh uninstall       take co-herdr away, and leave your settings and work
   coh --version       say which version this is
   coh help <command>  one command and its flags: coh help init, coh help name
 
 In Claude, type /coh to start or bring back the coordinator of a project.
 ```
+
+**`coh open`, `coh key` and `coh uninstall` are new in 0.4.0.** Don't type them with an older version: it takes any word it doesn't
+know for a name, and starts a coordinator called that. `coh --version` says which one you have.
 
 `coh help <command>`, or `coh <command> --help`, shows one command with a line for each of its flags. For `coh <name>`
 that's `coh help name`.
