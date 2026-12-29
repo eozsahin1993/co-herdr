@@ -29,14 +29,19 @@ history, processes, and a terminal with clicks. There, wait for what is expected
 
 ## Before a push
 
-When Claude pushes a branch of this repo, git first runs the quick checks on that commit, and a push that fails them doesn't go
-out. It takes about a minute, at low priority. By hand it's `tests/before-push.sh`. One that has passed isn't
-checked again.
+When Claude pushes a branch of this repo, git first runs the quick checks on that commit, and then all checks at GitHub. The push
+goes out only if everything has passed, so nothing red gets to a topic's branch. That takes some minutes, so run `git push` in the
+background, or give it 10 minutes. One that has passed isn't checked again.
 
-- **What it runs** is ShellCheck on every script, the Rust lints if the panes' program changed, and the checks nearest to the change:
+- **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They are ShellCheck on every script, the Rust lints if the panes' program changed, and the checks nearest to the change:
   first those that read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`).
-  After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many, and CI runs them all.
-- **A busy machine holds no push up.** What hasn't finished after 55 seconds is left to CI, and named. What fails gets a second try
+  After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many.
+- **Then all of them at GitHub**, on a branch `try/<commit>-<time>` that is gone afterwards (`tests/try.sh`). It starts the workflows
+  of any push: the checks, and the install and the panes if something of theirs changed. If one fails, the push is refused with what
+  the failed checks said. The run itself never fails there, as GitHub writes a mail for each that does. So look at its jobs. A
+  branch that was left by a kill goes with a later push, after an hour. A push to `main`, a tag, and a push to a fork aren't tried.
+- **Without network or `gh`** such a push is refused.
+- **A busy machine holds no push up.** What hasn't finished after 55 seconds is left to GitHub, and named. What fails gets a second try
   by itself, as it may only have been too slow, and is named then too. If that has no time either, the push doesn't go out.
 - **On the commit itself**, in a clone that is gone afterwards, with `main` merged in as CI does it. What isn't committed doesn't count.
   A branch without any history in common with `main`, such as one of pictures, goes out as it is.

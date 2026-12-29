@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The quick checks of a commit before it's pushed, in about a minute: ShellCheck on every script, the Rust lints if the panes'
-# program changed, the checks that read the whole repo, and those of what changed, the nearest first (tests/touched.py). CI runs
-# all of it, so what there is no time for is left to that.
+# program changed, the checks that read the whole repo, and those of what changed, the nearest first (tests/touched.py). What there
+# is no time for isn't left out: the push goes out only after all checks have passed at GitHub too (tests/try.sh).
 #
 #   tests/before-push.sh [<commit> [<since>]]    HEAD, and what changed since the last push of this branch
 #   tests/before-push.sh --install               have git run it before each push of Claude's in this repo, in all its worktrees.
@@ -9,7 +9,7 @@
 #   tests/before-push.sh --hook [<remote>]       what git then runs, with a line for each branch or tag on stdin
 #
 # It checks the commit itself, in a clone that is gone afterwards: nothing that isn't committed counts. And with main merged in,
-# as CI does it (.github/as-merged.sh). Whatever isn't done in time is left to CI, and said: a busy machine holds no push up.
+# as CI does it (.github/as-merged.sh). Whatever isn't done in time is left to GitHub, and said.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -35,12 +35,19 @@ EOF
   exit 0
 fi
 if [[ ${1:-} == --hook ]]; then
-  # "<local ref> <commit> <remote ref> <what's there>". Not for a tag, whose checks are the release's, nor to delete a branch.
+  # "<local ref> <commit> <remote ref> <what's there>". Not for a tag, whose checks are the release's, nor to delete a branch. And
+  # a branch of tests/try.sh is there to be checked.
   while read -r _ commit ref there; do
-    [[ $ref == refs/heads/* && $commit == *[!0]* ]] || continue
+    [[ $ref == refs/heads/* && $ref != refs/heads/try/* && $commit == *[!0]* ]] || continue
     if [[ $there != *[!0]* ]] || ! git cat-file -e "$there" 2>/dev/null; then there=""; fi
     if ! COH_REMOTE=${2:-} tests/before-push.sh "$commit" ${there:+"$there"} </dev/null >&2; then
       printf '\nNot pushed: %s failed its quick checks, as said above. CI would fail too. Fix them, commit, and push again.\nOne test file alone: tests/run.sh <name>. All of these: tests/before-push.sh\n' "${commit:0:7}" >&2
+      exit 1
+    fi
+    # Main itself is checked as it is there.
+    [[ $ref != refs/heads/main ]] || continue
+    if ! tests/try.sh "$commit" ${2:+"$2"} </dev/null >&2; then
+      printf '\nNot pushed: %s has not passed all checks at GitHub, as said above. Fix what failed, commit, and push again.\nOne test file alone: tests/run.sh <name>\n' "${commit:0:7}" >&2
       exit 1
     fi
   done
@@ -70,7 +77,7 @@ git merge-base --is-ancestor "${since:-none}" "$commit" 2>/dev/null || since=$(g
 
 # One that has passed needn't again. This file is the worktree's own.
 passed=$(git rev-parse --path-format=absolute --git-path passed-before-push)
-if grep -qxF "$commit $main" "$passed" 2>/dev/null; then echo "${commit:0:7} has passed its quick checks already"; exit 0; fi
+if grep -qsxF "$commit $main" "$passed" "${passed%/*}/passed-at-github"; then echo "${commit:0:7} has passed its quick checks already"; exit 0; fi
 
 # The folder of this run, by a name of this script's own. What is ended and deleted at the end goes by it, so without one it stops
 # here, before there is a trap. In "a=$(...) && ...", set -e wouldn't stop it.
@@ -188,8 +195,8 @@ if [[ $status == 0 ]]; then
   [[ -n $late ]] || echo "$commit $main" >"$passed"
   what="ShellCheck, and "
   [[ $late != *shellcheck* ]] || what=""
-  echo "${commit:0:7} passed its quick checks, with main at ${main:0:7}, in $((SECONDS - began)) s: $what${ran:-none of the} checks that go with the change, the nearest first. CI runs them all"
-  [[ -z $late ]] || echo "note  not finished in the time, and left to CI: $late"
+  echo "${commit:0:7} passed its quick checks, with main at ${main:0:7}, in $((SECONDS - began)) s: $what${ran:-none of the} checks that go with the change, the nearest first"
+  [[ -z $late ]] || echo "note  not finished in the time, and left to GitHub: $late"
   [[ ${#notes[@]} -eq 0 ]] || printf 'note  %s\n' "${notes[@]}"
 else grep -vE '^ok ' "$temp/said" || true; fi
 exit "$status"

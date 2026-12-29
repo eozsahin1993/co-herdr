@@ -27,6 +27,7 @@ jobs:
   # with the push before that: a build that failed would be out of sight after the next one.
   touched:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -51,6 +52,7 @@ jobs:
   linux:
     needs: touched
     if: needs.touched.outputs.touched == 'true'
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -73,6 +75,7 @@ jobs:
   old-bash:
     needs: touched
     if: needs.touched.outputs.touched == 'true'
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
