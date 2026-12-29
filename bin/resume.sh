@@ -40,10 +40,10 @@ end_agent() {
 
 # start_agent: starts it in $pane with $agent_args. herdr can take a moment to see that the one before is gone, and until then
 # the name or the pane is taken, and the shell a moment to take a long line. What herdr last said is in $reply, or "typed" if
-# the prompt may not be empty. In $new that's when it doesn't look as it did when it had just opened.
+# the prompt may not be empty. $new needs no prompt that we know: there it's enough that nobody has used it yet.
 start_agent() {
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if ! is_empty "$pane" && [[ $pane != "$new" || $(screen_of "$pane") != "$opened" ]]; then reply=typed; return 1; fi
+    if ! is_empty "$pane" && { [[ $pane != "$new" ]] || ! is_untouched "$new" "$opened"; }; then reply=typed; return 1; fi
     if reply=$(herdr agent start "$who" --kind "$agent_kind" --pane "$pane" --timeout 60000 -- "${agent_args[@]}" 2>&1); then return 0; fi
     [[ $reply == *agent_name_taken* || $reply == *agent_pane_busy* || $reply == *agent_start_input_failed* ]] || break
     sleep 1
@@ -65,8 +65,9 @@ start_instead() {
 }
 new_pane() {
   new=$(herdr pane split "$old" --direction down --ratio 0.5 --cwd "$dir" --no-focus 2>/dev/null | jq -er .result.pane.pane_id) || { new="" reply="no room"; return 1; }
-  settled "$new" || true
-  opened=$screen  # how it looks before anyone types there
+  # How it looks before anyone types there, or nothing if that can't be told.
+  opened=""
+  if settled "$new" && is_untouched "$new" "$screen"; then opened=$screen; fi
 }
 # in_use: whether the Claude in $pane works, asks something, or holds text that isn't sent. Says so.
 in_use() {
@@ -208,7 +209,9 @@ bring_back() {
     local ended="" again=" again in a terminal"
     if [[ -n $file ]]; then again="run coh resume $who$again"; else again="run coh resume $who --fresh$again"; fi
     [[ -z $pid ]] || ended="its $agent_name has ended, and "
-    if [[ -n $new && $reply == *agent_name_taken* ]] && is_empty "$new"; then herdr pane close "$new" >/dev/null 2>&1 || true; fi  # unused
+    if [[ -n $new && $reply == *agent_name_taken* ]] && ! { is_untouched "$new" "$opened" && herdr pane close "$new" >/dev/null 2>&1; }; then
+      say "pane $new, opened for it, stays open, as something may be in it"
+    fi
     case $reply in
       *agent_name_taken*) say "${ended}herdr still has its name on pane $old, so it couldn't be started. There may be something of yours in that pane, so it's still open: close it, then $again" ;;
       typed) say "${ended}something may be typed in pane $pane too, so it wasn't started there: send it or delete it, then $again" ;;

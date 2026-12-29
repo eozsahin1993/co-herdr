@@ -36,22 +36,33 @@ settled() {
   return 1
 }
 
+# is_untouched <pane> <screen>: whether a pane that we opened still looks like that, with only its shell in front. It opened
+# without the focus, so if it hasn't got that, nobody types there.
+is_untouched() {
+  local now
+  [[ -n $2 ]] && at_prompt "$(info "$1")" && now=$(screen_of "$1") && [[ $now == "$2" ]] || return 1
+  herdr pane get "$1" 2>/dev/null | jq -e '.result.pane.focused == false' >/dev/null
+}
+
 # learn_prompt <pane> <folder>: how an empty prompt looks there, in $empty: the line where one types, and what is below it, such
 # as a status line. A prompt can look like anything, so this types a letter in a pane of its own, as wide as that one, to see
 # which line it's on, and closes it again. If that can't be told, $empty is empty, and no prompt counts as one.
 # Fails without room for such a pane. In $probe is that pane if it's still open, as someone may have used it meanwhile.
 learn_prompt() {
-  local before after row i was=() is=()
+  local before row i was=() is=() used=false
   empty=""
   probe=$(herdr pane split "$1" --direction down --ratio 0.5 --cwd "$2" --no-focus 2>/dev/null | jq -er .result.pane.pane_id) || return 1
   if settled "$probe" && before=$screen && herdr pane send-text "$probe" x >/dev/null 2>&1; then
     # A shell can suggest the rest of the line a moment later.
     for _ in {1..6}; do
-      if settled "$probe" && [[ $screen != "$before" ]]; then break; fi
+      settled "$probe" || break
+      [[ $screen == "$before" ]] || break
       sleep 0.25
     done
     while IFS= read -r row; do was+=("$row"); done <<<"$before"
     while IFS= read -r row; do is+=("$row"); done <<<"$screen"
+    # With a prompt below what was there, something has run.
+    if [[ ${#is[@]} -gt ${#was[@]} && ${is[${#is[@]} - 1]} == "${was[${#was[@]} - 1]}" ]]; then used=true; fi
     if [[ ${#was[@]} -eq ${#is[@]} ]]; then
       for i in "${!was[@]}"; do
         if [[ ${was[i]} == "${is[i]}" ]]; then empty+=${empty:+$'\n'${was[i]}}
@@ -62,7 +73,7 @@ learn_prompt() {
     # A line that goes on can look like this too.
     [[ ${empty%%$'\n'*} != ">" ]] || empty=""
   fi
-  if after=$(screen_of "$probe") && [[ $after == "$screen" ]] && herdr pane close "$probe" >/dev/null 2>&1; then probe=""; fi
+  if ! $used && is_untouched "$probe" "$screen" && herdr pane close "$probe" >/dev/null 2>&1; then probe=""; fi
 }
 # is_with_text <prompt> <line>: whether that line is that prompt with an x typed in it, at its end or before what it has on the right.
 is_with_text() {

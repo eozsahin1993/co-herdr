@@ -189,7 +189,7 @@ case "${1:-} ${2:-}" in
       exit
     fi
     jq -n --arg ws "$(option --workspace "$@")" '{result: {panes: [{pane_id: $ws}]}}' ;;
-  "pane get") panes | jq -e --arg id "$3" '.[] | select(.pane_id == $id) | {result: {pane: (. + {scroll: {offset_from_bottom: (.scrolled // 0), max_offset_from_bottom: (.scrolled // .scrollback // 0)}})}}' ;;
+  "pane get") panes | jq -e --arg id "$3" '.[] | select(.pane_id == $id) | {result: {pane: (. + {focused: (.focused // false), scroll: {offset_from_bottom: (.scrolled // 0), max_offset_from_bottom: (.scrolled // .scrollback // 0)}})}}' ;;
   # Without a screen of its own, a pane has zsh's prompt, or the one in $FAKE/prompt, and at the {} what is typed.
   "pane read")
     if [[ -e $FAKE/screen-$3 ]]; then cat "$FAKE/screen-$3"; exit; fi

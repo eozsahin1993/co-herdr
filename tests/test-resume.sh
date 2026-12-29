@@ -519,6 +519,23 @@ the_pane_to_learn_from_closes_again() {
   resume; called "agent start web-coord --kind claude --pane p1"; called "pane close p2"; lacks "stays open"
   equals "$(jq -r .pane_id "$FAKE/panes")" p1
 }
+# used_as_it_opens <which split> <jq filter>: someone goes to the pane of that split, and does that there, before it has settled.
+used_as_it_opens() {
+  printf '%s' "$2" >"$T/does"; export T
+  printf '#!/bin/bash\n[[ $1 == 0.25 && $(grep -c "^herdr pane split" "$FAKE/calls") == %s ]] || exit 0\njq -c "if .pane_id == \\"p2\\" then .focused = true | $(cat "$T/does") else . end" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"\n' "$1" >"$T/bin/sleep"
+}
+the_pane_to_learn_from_stays_if_someone_uses_it() {
+  shell_of_its_own; used_as_it_opens 1 '.runs = "vim notes"'
+  resume; has "pane p2, opened to see how an empty prompt looks here, stays open"; not_called "pane close p2"; beside p1
+  # Without another program too: what is typed there would be gone with it.
+  shell_of_its_own; : >"$FAKE/calls"; : >"$FAKE/panes"; pane p1 w1 "$path" c1; used_as_it_opens 1 '.typed = "xrm -r build"'
+  resume; has "pane p2, opened to see how an empty prompt looks here, stays open"; not_called "pane close p2"
+}
+nor_is_anything_typed_behind_text_from_before_it_settled() {
+  shell_of_its_own; typed p1 "make deploy"; used_as_it_opens 2 '.typed = "rm -rf build"'
+  leaves; has "something may be typed in pane p2 too, so it wasn't started there"
+  not_called "agent start"; not_called "pane close p1"; equals "$(grep -c '^herdr pane close' "$FAKE/calls")" 1  # the one to learn from
+}
 # A long line, like the one that starts Claude, needs a shell that is ready.
 a_new_pane_gets_the_time_it_needs() {
   shell_of_its_own; typed p1 "make deploy"
@@ -654,6 +671,8 @@ check nor_what_is_typed_to_its_claude_meanwhile
 check a_prompt_can_look_like_anything
 check and_have_something_on_the_right
 check the_pane_to_learn_from_closes_again
+check the_pane_to_learn_from_stays_if_someone_uses_it
+check nor_is_anything_typed_behind_text_from_before_it_settled
 check a_new_pane_gets_the_time_it_needs
 check nor_is_anything_typed_behind_text_in_that_one
 check one_that_is_scrolled_up_is_not_typed_in
