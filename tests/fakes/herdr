@@ -46,7 +46,7 @@ case "${1:-} ${2:-}" in
     if [[ -e $FAKE/split-fails && $(cat "$FAKE/split-fails") == "$n" ]]; then echo "no room" >&2; exit 1; fi
     while [[ $(panes | jq --arg id "p$n" 'any(.[]; .pane_id == $id)') == true ]]; do n=$((n + 1)); done
     old=$(panes | jq -ec --arg id "$3" '.[] | select(.pane_id == $id)')
-    halves=$(jq -c --arg way "$(option --direction "$@")" --argjson ratio "$(option --ratio "$@")" '.rect
+    halves=$(jq -c --arg way "$(option --direction "$@")" --argjson ratio "$(option --ratio "$@")" '(.rect // {x: 0, y: 0, width: 300, height: 80})
       | if $way == "down" then (.height * $ratio | floor) as $h | [.height = $h, (.y += $h | .height -= $h)]
         else (.width * $ratio | floor) as $w | [.width = $w, (.x += $w | .width -= $w)] end' <<<"$old")
     change --arg id "$3" --argjson rect "$(jq -c '.[0]' <<<"$halves")" 'if .pane_id == $id then .rect = $rect else . end'

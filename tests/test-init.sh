@@ -205,7 +205,7 @@ a_general_session_without_its_claude_comes_back() {
   worktree app-general; workspace w2 "$path" general
   jq -nc --arg cwd "$path" '{pane_id: "p2", workspace_id: "w2", cwd: $cwd, runs: ""}' >>"$FAKE/panes"
   passes typed -- init
-  called "herdr agent start app-general --kind claude --pane p2"; not_called " create "
+  called "herdr agent start app-general --kind claude"; called "pane close p2"; not_called " create "
 }
 
 the_default_branch_of_a_local_repository_counts() {
