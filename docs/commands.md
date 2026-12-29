@@ -192,7 +192,8 @@ coh update --main      # and back
 What is installed are links into the clone, so what the clone has checked out is what runs on that machine.
 `coh update` changes nothing in a clone with uncommitted changes, or on a branch of your own.
 
-If an update changed the program of the report and usage panes, the next pane you start gets the new one by itself, and
+A version comes with a small program, which reads your settings and draws the panes. `coh update` gets it first, and changes
+nothing if it isn't there yet, as in the minutes after a change on `main`. The next pane you start runs the new one, and
 so does [herdr's bar](dashboard.md#the-look-of-herdr-itself). A pane that is open runs the old one until you press
 Ctrl-C in it and run `coh layout`.
 

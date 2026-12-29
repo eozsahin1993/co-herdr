@@ -32,6 +32,9 @@ It lists each topic's worktree with a verdict:
 | `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, or a branch with nothing committed yet | leave it |
 | `ask` | commits in no merged pull request, like a pull request closed without merging | ask the user before removing it |
 
+Below the list, and after a removal, it prints the topics that can go on or start now (`go`, `ask`, `start`): the
+coh-watch skill says what to do with those.
+
 Then remove the `done` ones that wait on nothing:
 
 ```bash

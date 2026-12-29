@@ -15,7 +15,7 @@ co_herdr() {
   git -C "$source_repo" add -A
   git -C "$source_repo" commit -q -m "co-herdr"
   git clone -q "$source_repo" "$clone"
-  export COH_PANES_URL="file://$T/none"  # getting the panes' program is test-install.sh's part
+  publish "$clone"
 }
 # change: a commit more on the origin's main.
 change() { echo "# changed" >>"$source_repo/roles/coordinator.md"; git -C "$source_repo" commit -q -am "change"; }
@@ -73,7 +73,8 @@ a_clone_in_use_from_another_home_is_not_moved() {
   equals "$(branch) $(git -C "$clone" rev-parse HEAD)" "main $was"
   equals "$(readlink "$HOME/.local/bin/coh")" "$clone/bin/coh"
   # Also if that install has no panes' program, as without a network.
-  git clone -q "$source_repo" "$T/second"; new_home "$T/home2"; passes "$T/second/install.sh" --main
+  git clone -q "$source_repo" "$T/second"; new_home "$T/home2"
+  COH_PANES_URL="file://$T/none" passes "$T/second/install.sh" --main; has "your settings can't be read"
   equals "$(ls "$T/second/dashboard/bin")" ""
   new_home "$T/home3"; passes "$T/second/install.sh"
   equals "$(git -C "$T/second" symbolic-ref --short HEAD)" main
@@ -189,7 +190,30 @@ work_of_your_own_is_left_alone() {
   equals "$(git -C "$clone" rev-parse --short feat/mine)" "$mine"
 }
 
+# Until CI has built it, the settings of the new version couldn't be read.
+an_update_waits_for_the_new_versions_program() {
+  local settings="$HOME/.claude/skills/coh-settings/settings.sh" was
+  co_herdr; release v0.1.0; passes "$clone/install.sh"; passes "$settings" --project app set Merge me
+  was=$(head_of)
+  echo "// changed" >>"$source_repo/dashboard/src/setting.rs"; change; release v0.2.0
+  exits 1 coh update
+  has "isn't published yet"; has "nothing was changed"; equals "$(head_of)" "$was"
+  exits 1 coh update --main
+  has "nothing was changed"; equals "$(head_of) $(branch)" "$was "
+  equals "$("$settings" --project app get Merge)" me
+  publish "$source_repo"
+  passes coh update; at "co-herdr 0.2.0"; equals "$("$settings" --project app get Merge)" me
+  # The new one, a link for the settings, and nothing else left there.
+  local bin="$clone/dashboard/bin" new; new=coh-panes-$(key_of "$clone")
+  equals "$(readlink "$bin"/settings-*)" "$new"
+  equals "$(cd "$bin" && echo *)" "$new $(cd "$bin" && echo settings-*)"
+  # One of the panes alone doesn't wait.
+  echo "// changed" >>"$source_repo/dashboard/src/report.rs"; change; release v0.3.0
+  passes coh update; at "co-herdr 0.3.0"; equals "$("$settings" --project app get Merge)" me
+}
+
 check the_version_says_what_is_checked_out
+check an_update_waits_for_the_new_versions_program
 check a_first_install_takes_the_latest_release
 check a_clone_in_use_from_another_home_is_not_moved
 check a_clone_that_cant_be_written_to_is_linked_all_the_same

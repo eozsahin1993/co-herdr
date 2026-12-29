@@ -67,7 +67,7 @@ table in a pane below the chat. `coh settings --once` prints it.
 | `--merge` | `you`: you review and merge on GitHub, or tell the coordinator to · `coordinator`: it merges by itself, once review and CI pass | `you` |
 | `--prs` | `single`: one pull request per topic · `stacked`: small ones, each built on the last, for teams that review actively. A GitHub stack where the repo allows it, else a plain chain. The GitHub stack needs `gh extension install github/gh-stack` | `single` |
 | `--permissions` | `auto`, `manual` or `acceptEdits`: see [Permissions](#permissions) | `auto` |
-| `--busy-at-once` | how many leads and workers together may work at the same time. The rest wait. Lower it when you're near your usage limit | no limit |
+| `--busy-at-once` | how many leads and workers together may work at the same time. Topics beyond that are [queued](dashboard.md#waiting-and-queued). Lower it when you're near your usage limit | no limit |
 | `--coordinator-model` | the coordinator's model and, after it, the effort: `sonnet`, `'opus xhigh'`. See [Models and effort](#models-and-effort) | Claude Code's own default |
 | `--lead-model` | the same for leads · or `auto`: picked for each topic, Sonnet for clear, mechanical work and Opus for the rest | Claude Code's own default |
 | `--worker-model` | the same for workers, or `auto` | Claude Code's own default |

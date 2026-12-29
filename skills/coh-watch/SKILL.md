@@ -73,6 +73,8 @@ whether the user wrote to the lead since its report: read that yourself.
 <skill dir>/topic.sh <branch> merge '<their words>'    # they say it can be merged
 <skill dir>/topic.sh <branch> hold ['<why>']           # they're talking with its lead, or it's to be kept
 <skill dir>/topic.sh <branch> release                  # that is over
+<skill dir>/topic.sh <branch> waits <other branch>     # it needs that topic's work: it waits until that is merged
+<skill dir>/topic.sh <branch> go                       # it needn't wait any more
 <skill dir>/topic.sh <branch>                          # what is written down
 ```
 
@@ -85,6 +87,21 @@ For coordinators and leads: whoever they said it to runs it. An apostrophe in th
   It also says if there were commits since.
 - **`unreview`** takes off a review without words of theirs. If the words that are there don't ask for one, tell
   the user in a line, and ask.
+
+## A topic that waits for another
+
+`topic.sh <branch> waits <other branch>` is for two topics of this project, one deep: not for one that waits itself.
+The user's report then says `waiting` for it, and `may-merge.sh` says `no`. Whether the other one is merged comes from
+GitHub and git each time, also if its branch was renamed or removed. `waiting.sh` prints what can go on, and what is
+queued and has a place now. You needn't run it: `wait-agent.sh` (also when it says `gone`), `quiet.sh` and the coh-cleanup
+skill's `sweep.sh` do. Its lines begin with:
+
+- `go`: the other one is merged. Tell the lead to merge the default branch in and to go on. The line is gone
+  once its branch has that work.
+- `ask`: the other one was closed or dropped without a merge. Ask the user what becomes of this one, then
+  `topic.sh <branch> go`, or `waits` for another.
+- `start`: a queued topic has a place. Run the `start-lead.sh` that it names.
+- `still`, `queue`: nothing to do. Only `quiet.sh` and `waiting.sh --all` print those.
 
 ## A branch's CI
 
@@ -126,7 +143,8 @@ request, and starts with what to do:
   unless one still runs.
 
 A topic on hold, for the user to review, or that they said can be merged, says so at the end of its line,
-in their words. The first two are listed even when the lead is gone.
+in their words. The first two are listed even when the lead is gone. Below the leads are the topics that wait
+for another one, and the queued ones.
 
 ## Tuning
 

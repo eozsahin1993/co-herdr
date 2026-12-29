@@ -42,8 +42,8 @@ for it. Only `coh` is yours to type, and the others aren't in your `/` menu. You
 
 | Skill | What it's for | The exact part |
 |---|---|---|
-| [**coh-kickoff**](../skills/coh-kickoff/SKILL.md) | start a topic's lead, or a lead's worker, and brief it well | `start-lead.sh`, `start-worker.sh`, `brief.md`, `lead.md`, `worker-brief.md` |
-| [**coh-watch**](../skills/coh-watch/SKILL.md) | wait for a lead, a worker or a CI run, pass an answer on, keep what you said about a topic, and pick lost waits up again | `wait-agent.sh`, `watch-ci.sh`, `answer.sh`, `topic.sh`, `may-merge.sh`, `quiet.sh` |
+| [**coh-kickoff**](../skills/coh-kickoff/SKILL.md) | start a topic's lead, or a lead's worker, and brief it well | `start-lead.sh`, `queue.sh`, `start-worker.sh`, `brief.md`, `lead.md`, `worker-brief.md` |
+| [**coh-watch**](../skills/coh-watch/SKILL.md) | wait for a lead, a worker or a CI run, pass an answer on, keep what you said about a topic, and pick lost waits up again | `wait-agent.sh`, `watch-ci.sh`, `answer.sh`, `topic.sh`, `waiting.sh`, `may-merge.sh`, `quiet.sh` |
 | [**coh-review**](../skills/coh-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief, `review.sh`, `hook.sh` |
 | [**coh-cleanup**](../skills/coh-cleanup/SKILL.md) | remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
 | [**coh-settings**](../skills/coh-settings/SKILL.md) | see and change the settings, for all projects or one | `settings.sh` |
@@ -52,14 +52,18 @@ for it. Only `coh` is yours to type, and the others aren't in your `/` menu. You
 ### Starting a lead
 
 ```bash
-start-lead.sh fix/login-timeout --setup 'npm ci'
-herdr agent prompt fix-login-timeout "$(cat brief.md)"
+start-lead.sh fix/login-timeout --brief brief.md --setup 'npm ci'
 ```
 
 `start-lead.sh` fetches the repo, creates a worktree on `fix/login-timeout` from the latest default branch, and runs your
 setup in it, as a new worktree has no `node_modules`, `.venv` or `.env`. Then it starts the lead in the first tab, on the
 project's `Lead model:` and `Lead effort:` if you set them. `--model opus --effort xhigh` picks others for this topic.
-Before that, it asks Claude Code whether it has such an effort, and starts nothing if not.
+Before that, it asks Claude Code whether it has such an effort, and starts nothing if not. At last it sends the lead its brief.
+
+With the limit `Busy at once` reached, it queues the topic instead, with its brief, in a file per repository: `queue.sh` shows
+that and changes it. Topics start in the order they came. Of several starts at once, only as many go through as there are
+places. One that is killed half-way stays in the file, and goes on with the worktree it had made. The brief is sent once: that
+it was sent is noted right away, and if even that was cut off, the lead's own conversation tells.
 
 The agent, its folder and its workspace are all named `fix-login-timeout`. herdr's sidebar is narrow, so short names read
 best there.
@@ -86,6 +90,8 @@ watch-ci.sh fix/login-timeout              # returns: fix/login-timeout 3f2a1c9 
 answer.sh fix-login-timeout 'yes, 30 s'    # it was blocked on a question: your answer, passed on
 topic.sh fix/login-timeout review 'let me read it first'    # no merge until you say so
 topic.sh fix/login-timeout merge 'fine, merge it'           # you said so
+topic.sh feat/export-api waits feat/orders-table            # it waits until that one is merged
+waiting.sh                                 # what waited or was queued, and can go on now
 may-merge.sh fix/login-timeout 3f2a1c9     # yes, or what's in the way: your review, a hold, CI, new commits
 quiet.sh                                   # every lead: read it, or wait for it
 ```
@@ -98,6 +104,9 @@ print the settings in force, for the coordinator to go by, and `may-merge.sh` yo
 for its branch. Where the coordinator merges, it takes no review by you without the words you asked for it in. Where you merge,
 `may-merge.sh` says no until the words are there that it can be merged, and points out commits that came after them. They can't check that the words are yours:
 you see them in the chat, and `topic.sh <branch>` prints them.
+
+That a topic can go on, no agent has to remember. `waiting.sh` finds it out from GitHub, git, herdr and the queue's file each
+time, and `wait-agent.sh`, `quiet.sh` and `sweep.sh` print it until it's done. So does `settings.sh` after a new limit.
 
 A wait can get lost when the coordinator restarts or its chat is summarized. So at those moments it runs `quiet.sh`,
 reads the leads whose turn is over, and waits again for the others.
@@ -239,8 +248,14 @@ already running go on working.
 
 ### The panes' program
 
-The report and usage panes run a small program, `dashboard/bin/coh-panes-<checksum>` in the clone. You don't need Rust:
+A small program, `dashboard/bin/coh-panes-<checksum>` in the clone, draws the report and usage panes, and reads and changes the
+settings. You don't need Rust:
 `install.sh` downloads the one for your machine (a Mac or Linux, on ARM or x86-64) from this repo's releases, and checks
 it against the checksum there. It's named after a checksum of its own sources, so every commit has the one that belongs to
 it, not only a release: CI publishes a new one within minutes when a change on `main` touches those sources. If there is
-none for you, `install.sh` and the panes say what to do. Everything else in co-herdr works without it.
+none for you, `install.sh`, the panes and `settings.sh` say what to do.
+
+Without it no setting can be read, so no coordinator, lead or worker starts and nothing is merged, rather than going by the
+defaults. So `settings.sh` gets the program itself when it isn't there, and `coh update` gets the new version's before it
+changes anything. After a change of the panes alone, the settings are read with the program from before until the new one is
+there: `dashboard/bin/settings-<checksum>` is a link to it, by a checksum of only the sources that know the settings.
