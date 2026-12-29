@@ -217,7 +217,8 @@ You mostly just talk to the coordinator. There is one name to remember: `/heel` 
 
 | | In Claude | In a terminal |
 |---|---|---|
-| start a project's coordinator, go to it, or bring it back | `/heel` | `heel init ~/code/website`, `heel open`, or in herdr `heel resume` |
+| start a project's coordinator, or bring it back | `/heel` | `heel init ~/code/website`, or in herdr `heel resume` |
+| go to it | | `heel open`, or the key in herdr |
 | see the report, or the usage | `/heel report`, `/heel usage`: a list, also for your phone | `heel report`, `heel usage`: live in that terminal, until Ctrl-C |
 | open the report and the usage beside the coordinator again | `/heel report`, `/heel usage` | in herdr: `heel layout` |
 | see the settings, and change them | `/heel settings`, then say what you want changed | `heel settings`: a table to flip them in |

@@ -36,8 +36,8 @@ no, nothing has changed. As a plugin, it only asks if it needs more than Heel it
 - **What you have stays as it is.** It upgrades nothing, though Homebrew may update itself and what the new tools need. An
   install of Heel that is there already stays where it is, at its version. To update it: [`heel update`](commands.md#updating). As a plugin, it asks whether to update
   one that is at an older release.
-- **It never uses sudo.** On a Mac without Homebrew, `git` comes with Apple's own installer, which asks you in a window. On Linux
-  only your system can install `git`: then it stops, and says the command.
+- **It never uses sudo.** Without Homebrew, `git` comes with Apple's own installer on a Mac, which asks you in a window. On Linux
+  only your system can install it then: it stops, and says the command.
 - **If something fails or you stop it,** run the same command again. It goes on from there.
 - **It reports nothing to anyone.** It only asks for the downloads, and turns off the usage reports of Homebrew, `gh` and Claude
   Code for as long as it runs.

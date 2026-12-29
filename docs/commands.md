@@ -233,7 +233,7 @@ These stay, and it says where they are:
 - your settings, rules and "Next up" lists, in `~/.config/heel`, and what the scripts remembered, in `~/.local/state/heel`: delete
   the two folders if you don't want them anymore. If you set `XDG_CONFIG_HOME` or `XDG_STATE_HOME`, they're in there instead;
 - your projects, with every branch and worktree;
-- Heel's own folder, if you cloned it yourself, or if there may be something of yours in it: a file, a git hook, or a commit, a
+- Heel's own folder, if you cloned it somewhere else, or if there may be something of yours in it: a file, a git hook, or a commit, a
   branch or a tag that GitHub doesn't have. It says which. Offline it stays too, as GitHub can't be asked;
 - a file of yours that the installer moved out of the way, as `<name>.before-heel`;
 - herdr, Claude Code and the other tools. If you don't use herdr without Heel: `herdr integration uninstall claude`, and
