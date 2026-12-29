@@ -69,10 +69,10 @@ turn_now() {
 turn_open() { [[ $(turn_read "$1" '.turn != null and .turn.ended == null') == true ]]; }
 
 # turn_unfinished <file>: whether it had more to do when its process ended, or would have if that ended now: in the middle of
-# a turn, or as it waited for a job of its own, which ends with it. Not one that the user closed.
+# a turn, or as it waited for a job of its own, which ends with it. Not if the user closed it then.
 turn_unfinished() {
-  [[ $(turn_read "$1" '.turn != null and .turn.left == null and (.turn.ended == null or .turn.how == "died"
-    or (.turn.how == "done" and (.turn.waits // [] | length) > 0 and (.handover == null or .handover.turn != .turn.n)))') == true ]]
+  [[ $(turn_read "$1" '.turn != null and (.turn.ended == null or .turn.how == "died"
+    or (.turn.how == "done" and .turn.left == null and (.turn.waits // [] | length) > 0 and (.handover == null or .handover.turn != .turn.n)))') == true ]]
 }
 
 # turn_find <agent>: its file in this repo, for one that herdr doesn't know any more. Nothing if there is none.

@@ -53,7 +53,8 @@ for flag in "$@"; do
 done
 ! $now || ! { $commit || $next; } || usage
 
-status() { herdr agent get "$agent" 2>/dev/null | jq -r '.result.agent.agent_status // empty'; }
+# status: nothing if herdr doesn't have it any more, which is no reason to end here without a word.
+status() { herdr agent get "$agent" 2>/dev/null | jq -r '.result.agent.agent_status // empty' 2>/dev/null || true; }
 # died <its worktree> [<more>]: exits.
 died() { echo "$agent died: its process ended in the middle of its work. What it did is in $1${2:-}"; turn_now "$file" wrote; exit 1; }
 found=$(herdr agent get "$agent" || true)
@@ -114,7 +115,7 @@ if $now; then
   if [[ $(status) == blocked ]]; then echo "$agent blocked"; turn wrote; exit 0; fi
   if ! $hooks; then
     echo "$agent has no hook now that keeps what it says and whether the user wrote to it. The end of its screen:"
-    { herdr agent read "$agent" --source recent-unwrapped --lines 40 || herdr agent read "$agent" --source visible; } | turn_words
+    { herdr agent read "$agent" --source recent-unwrapped --lines 40 || herdr agent read "$agent" --source visible; } | turn_words || echo "(it can't be read)"
     # That can be long out of date.
     since=$(turn '.handover.at // .turn.ended // empty | floor | strflocaltime("%b %d, %H:%M")')
     [[ -z $since ]] || { echo; echo "This was written down at $since, and it may have gone on since:"; tell; }
@@ -183,7 +184,7 @@ while :; do
     continue
   fi
   if $commit; then
-    head=$(git -C "$cwd" rev-parse HEAD)
+    head=$(git -C "$cwd" rev-parse HEAD) || head=$start
     if [[ $head != "$start" && -z $(git -C "$cwd" status --porcelain) ]]; then commits=$(git -C "$cwd" log --oneline "$start..$head" | turn_words); fi
   fi
   # Without a commit its turn is over all the same: it may have ended with a question, and this
