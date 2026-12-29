@@ -11,7 +11,7 @@ source "$(dirname "$self")/version.sh"
 # is_only_ours <clone>: whether it's the one that get.sh made, and all in it is surely ours: a file by the name that we give it,
 # and a commit because GitHub has it. If not, $theirs says why it stays. What git can't tell isn't sure either.
 is_only_ours() {
-  local files hooks trees commits known=(--remotes) id place=$HOME/.local/share/co-herdr
+  local files hooks trees github refs ref id commits known=(--remotes=origin) place=$HOME/.local/share/co-herdr
   theirs="you made it yourself"
   [[ -d $place && ! -L $place && $1 -ef $place ]] && is_clone "$1" || return 1
   theirs="it may have files of yours in it"
@@ -23,13 +23,20 @@ is_only_ours() {
   if [[ -n $hooks ]]; then theirs+=", such as .git/hooks/$(head -n 1 <<<"${hooks##*/}")"; return 1; fi
   theirs="there may be another worktree of it"
   trees=$(git -C "$1" worktree list --porcelain) && [[ $(grep -c '^worktree ' <<<"$trees") == 1 ]] || return 1
-  # Of a branch, a tag, a stash, or one that nothing leads to anymore.
-  theirs="it may have commits that GitHub doesn't have"
-  commits=$(git -C "$1" log --format=%h --all --reflog --not --remotes) || return 1
-  [[ -n $commits ]] || return 0
-  # A release that coh update got is on no branch that this clone knows, so GitHub is asked.
-  while read -r id; do known+=("$id"); done < <(GIT_TERMINAL_PROMPT=0 git -C "$1" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 ls-remote origin 2>/dev/null \
-    | cut -f 1 | git -C "$1" cat-file --batch-check='%(objecttype) %(objectname)' | sed -nE 's/^(commit|tag) //p')
+  theirs="GitHub couldn't be asked now whether it has all that is in there"
+  github=$(GIT_TERMINAL_PROMPT=0 git -C "$1" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 ls-remote origin 2>/dev/null) && [[ -n $github ]] || return 1
+  theirs="it may have a commit, a branch or a tag that GitHub doesn't have"
+  refs=$(git -C "$1" for-each-ref --format='%(objectname) %(refname)') || return 1
+  while read -r id ref; do
+    case $ref in
+      refs/remotes/origin/*) ;;
+      refs/heads/*) awk -v ref="$ref" '$2 == ref { found = 1 } END { exit !found }' <<<"$github" || return 1 ;;
+      refs/tags/*) grep -xF "$id"$'\t'"$ref" <<<"$github" >/dev/null || return 1 ;;
+      *) return 1 ;;  # such as a stash
+    esac
+  done <<<"$refs"
+  # A commit can also be one that nothing leads to anymore. A release that coh update got is on no branch that this clone knows.
+  while read -r id; do known+=("$id"); done < <(cut -f 1 <<<"$github" | git -C "$1" cat-file --batch-check='%(objecttype) %(objectname)' | sed -nE 's/^(commit|tag) //p')
   commits=$(git -C "$1" log --format=%h --all --reflog --not "${known[@]}") && [[ -z $commits ]]
 }
 

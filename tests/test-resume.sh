@@ -506,6 +506,31 @@ a_prompt_can_look_like_anything() {
   printf '%s\n' "bye" "web-coord on main took 2h" "❯" "-- INSERT -- 09:41" "" "" >"$FAKE/screen-p1"
   resume; called "agent start web-coord --kind claude --pane p1"; lacks "still open"
 }
+and_have_something_on_the_right() {
+  shell_of_its_own; echo "DIR % {}      main 09:41" >"$FAKE/prompt"
+  resume; called "agent start web-coord --kind claude --pane p1"; lacks "still open"
+  : >"$FAKE/calls"; echo "web-coord % ls   main 09:41" >"$FAKE/screen-p1"; resume; beside p1
+}
+# Some shells suggest the rest of a line, a moment after what is typed.
+the_pane_to_learn_from_closes_again() {
+  shell_of_its_own
+  # shellcheck disable=SC2016  # for that script
+  printf '#!/bin/bash\n[[ $1 == 0.25 ]] || exit 0\njq -c "if .typed == \\"x\\" then .typed = \\"xargs rm\\" else . end" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"\n' >"$T/bin/sleep"
+  resume; called "agent start web-coord --kind claude --pane p1"; called "pane close p2"; lacks "stays open"
+  equals "$(jq -r .pane_id "$FAKE/panes")" p1
+}
+# A long line, like the one that starts Claude, needs a shell that is ready.
+a_new_pane_gets_the_time_it_needs() {
+  shell_of_its_own; typed p1 "make deploy"
+  echo '{"error":{"code":"agent_start_input_failed","message":"wait for the shell prompt and retry"}}' >"$FAKE/start-errors"
+  resume; beside p1; equals "$(grep -c '^herdr agent start' "$FAKE/calls")" 2
+}
+nor_is_anything_typed_behind_text_in_that_one() {
+  shell_of_its_own; typed p1 "make deploy"; name_is_taken 10
+  printf '#!/bin/bash\n[[ $1 != 1 ]] || echo "me@mac web-coord %% rm -r build" >"$FAKE/screen-p2"\n' >"$T/bin/sleep"
+  leaves; has "something may be typed in pane p2 too, so it wasn't started there"
+  equals "$(grep -c '^herdr agent start' "$FAKE/calls")" 1; not_called "pane close p1"; equals "$(jq -r .pane_id "$FAKE/panes" | tr "\n" " ")" "p1 p2 "
+}
 one_that_is_scrolled_up_is_not_typed_in() { shell_of_its_own; change_pane p1 '.scrolled = 5'; resume; beside p1; }
 nor_one_that_looks_like_a_line_that_goes_on() { shell_of_its_own; echo "> {}" >"$FAKE/prompt"; resume; beside p1; }
 
@@ -627,6 +652,10 @@ check text_at_a_prompt_is_never_run
 check nor_what_is_typed_while_it_comes_back
 check nor_what_is_typed_to_its_claude_meanwhile
 check a_prompt_can_look_like_anything
+check and_have_something_on_the_right
+check the_pane_to_learn_from_closes_again
+check a_new_pane_gets_the_time_it_needs
+check nor_is_anything_typed_behind_text_in_that_one
 check one_that_is_scrolled_up_is_not_typed_in
 check nor_one_that_looks_like_a_line_that_goes_on
 check a_name_that_herdr_keeps_is_said_so

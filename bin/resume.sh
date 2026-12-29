@@ -39,13 +39,13 @@ end_agent() {
 }
 
 # start_agent: starts it in $pane with $agent_args. herdr can take a moment to see that the one before is gone, and until then
-# the name or the pane is taken. What it last said is in $reply, or "typed" if its prompt may not be empty: nobody but us has
-# used $new, so there that isn't asked.
+# the name or the pane is taken, and the shell a moment to take a long line. What herdr last said is in $reply, or "typed" if
+# the prompt may not be empty. In $new that's when it doesn't look as it did when it had just opened.
 start_agent() {
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if [[ $pane != "$new" ]] && ! is_empty "$pane"; then reply=typed; return 1; fi
+    if ! is_empty "$pane" && [[ $pane != "$new" || $(screen_of "$pane") != "$opened" ]]; then reply=typed; return 1; fi
     if reply=$(herdr agent start "$who" --kind "$agent_kind" --pane "$pane" --timeout 60000 -- "${agent_args[@]}" 2>&1); then return 0; fi
-    [[ $reply == *agent_name_taken* || $reply == *agent_pane_busy* ]] || break
+    [[ $reply == *agent_name_taken* || $reply == *agent_pane_busy* || $reply == *agent_start_input_failed* ]] || break
     sleep 1
   done
   return 1
@@ -64,9 +64,9 @@ start_instead() {
   start_agent
 }
 new_pane() {
-  new=$(herdr pane split "$old" --direction down --ratio 0.5 --cwd "$dir" --no-focus 2>/dev/null | jq -er .result.pane.pane_id) && return
-  new="" reply="no room"
-  return 1
+  new=$(herdr pane split "$old" --direction down --ratio 0.5 --cwd "$dir" --no-focus 2>/dev/null | jq -er .result.pane.pane_id) || { new="" reply="no room"; return 1; }
+  settled "$new" || true
+  opened=$screen  # how it looks before anyone types there
 }
 # in_use: whether the Claude in $pane works, asks something, or holds text that isn't sent. Says so.
 in_use() {
@@ -86,7 +86,7 @@ name_its_tab() { if [[ $who == *-general ]]; then name_tab "$1" general; else na
 # if herdr hasn't started its pane yet, and with 4 if it or its pane is in use right now.
 bring_back() {
   local place=$1 panes pane=$into id="" now running="" pid="" file="" name dir other base="" typed_there=false
-  local no_repo=true new="" reply="" had
+  local no_repo=true new="" opened="" screen="" reply="" had
   panes=$(herdr pane list --workspace "$ws" | jq -c .result.panes)
 
   # Complete already?
@@ -203,11 +203,13 @@ bring_back() {
     started=true beside=". The pane it had is still open beside it, as something may be typed there"
   elif [[ $reply == *agent_name_taken* ]] && start_instead "$had"; then started=true; fi
   if ! $started; then
-    local ended="" again="run coh resume $who$([[ -n $file ]] || echo " --fresh") again in a terminal"
+    local ended="" again=" again in a terminal"
+    if [[ -n $file ]]; then again="run coh resume $who$again"; else again="run coh resume $who --fresh$again"; fi
     [[ -z $pid ]] || ended="its $agent_name has ended, and "
     if [[ -n $new && $reply == *agent_name_taken* ]] && is_empty "$new"; then herdr pane close "$new" >/dev/null 2>&1 || true; fi  # unused
     case $reply in
       *agent_name_taken*) say "${ended}herdr still has its name on pane $old, so it couldn't be started. There may be something of yours in that pane, so it's still open: close it, then $again" ;;
+      typed) say "${ended}something may be typed in pane $pane too, so it wasn't started there: send it or delete it, then $again" ;;
       "no room") say "${ended}something may be typed in pane $old, and there was no room for another one: make some, then $again" ;;
       *) say "$agent_name didn't come up ready in pane $pane. If it asks something there, answer it; if there's only a shell, run coh resume again in a terminal" ;;
     esac

@@ -15,12 +15,25 @@ at_prompt() {
 }
 
 # screen_of <pane>: its latest lines, down to the last with something in it. A long one that goes over several rows is one line, as
-# what is typed can end like a prompt in the last of them. All digits are alike, as a prompt can have a clock, and so is
+# what is typed can end like a prompt in the last of them. All numbers are alike, as a prompt can have a clock, and so is
 # any width of space. Fails if it's scrolled up: then someone is reading there.
 screen_of() {
   herdr pane get "$1" 2>/dev/null | jq -e '.result.pane.scroll.offset_from_bottom == 0' >/dev/null || return 1
-  herdr pane read "$1" --source recent-unwrapped --lines 60 2>/dev/null | sed -E 's/[[:space:]]+/ /g; s/ $//; s/[0-9]/0/g' \
+  herdr pane read "$1" --source recent-unwrapped --lines 60 2>/dev/null | sed -E 's/[[:space:]]+/ /g; s/ $//; s/[0-9]+/0/g' \
     | awk 'NF { for (; blank; blank--) print ""; print; next } { blank++ }'
+}
+
+# settled <pane>: waits until a shell is in front there and draws nothing anymore, for ten seconds at most. $screen is how it
+# looks then. One that has just opened first starts its shell.
+settled() {
+  local before=""
+  screen=""
+  for _ in {1..40}; do
+    if screen=$(screen_of "$1") && [[ -n $screen && $screen == "$before" ]] && at_prompt "$(info "$1")"; then return 0; fi
+    before=$screen
+    sleep 0.25
+  done
+  return 1
 }
 
 # learn_prompt <pane> <folder>: how an empty prompt looks there, in $empty: the line where one types, and what is below it, such
@@ -28,34 +41,40 @@ screen_of() {
 # which line it's on, and closes it again. If that can't be told, $empty is empty, and no prompt counts as one.
 # Fails without room for such a pane. In $probe is that pane if it's still open, as someone may have used it meanwhile.
 learn_prompt() {
-  local before="" now="" after row i was=() is=() steady=false
+  local before after row i was=() is=()
   empty=""
   probe=$(herdr pane split "$1" --direction down --ratio 0.5 --cwd "$2" --no-focus 2>/dev/null | jq -er .result.pane.pane_id) || return 1
-  for ((i = 0; i < 40; i++)); do
-    now=$(screen_of "$probe") || now=""
-    if [[ -n $now && $now == "$before" ]] && at_prompt "$(info "$probe")"; then steady=true; break; fi
-    before=$now
-    sleep 0.25
-  done
-  if $steady && herdr pane send-text "$probe" x >/dev/null 2>&1; then
-    for ((i = 0; i < 12; i++)); do
-      now=$(screen_of "$probe") || break
-      [[ $now == "$before" ]] || break
+  if settled "$probe" && before=$screen && herdr pane send-text "$probe" x >/dev/null 2>&1; then
+    # A shell can suggest the rest of the line a moment later.
+    for _ in {1..6}; do
+      if settled "$probe" && [[ $screen != "$before" ]]; then break; fi
       sleep 0.25
     done
     while IFS= read -r row; do was+=("$row"); done <<<"$before"
-    while IFS= read -r row; do is+=("$row"); done <<<"$now"
+    while IFS= read -r row; do is+=("$row"); done <<<"$screen"
     if [[ ${#was[@]} -eq ${#is[@]} ]]; then
       for i in "${!was[@]}"; do
         if [[ ${was[i]} == "${is[i]}" ]]; then empty+=${empty:+$'\n'${was[i]}}
-        elif [[ -z $empty && -n ${was[i]} && ${is[i]} == "${was[i]}"*x* ]]; then empty=${was[i]}
+        elif [[ -z $empty ]] && is_with_text "${was[i]}" "${is[i]}"; then empty=${was[i]}
         else empty=""; break; fi
       done
     fi
     # A line that goes on can look like this too.
     [[ ${empty%%$'\n'*} != ">" ]] || empty=""
   fi
-  if after=$(screen_of "$probe") && [[ $after == "$now" ]] && herdr pane close "$probe" >/dev/null 2>&1; then probe=""; fi
+  if after=$(screen_of "$probe") && [[ $after == "$screen" ]] && herdr pane close "$probe" >/dev/null 2>&1; then probe=""; fi
+}
+# is_with_text <prompt> <line>: whether that line is that prompt with an x typed in it, at its end or before what it has on the right.
+is_with_text() {
+  local i right typed
+  for ((i = ${#1}; i > 0; i--)); do
+    right=${1:i} typed=${2#"${1:0:i}"}
+    [[ $typed != "$2" ]] || continue
+    # The Mac's own bash matches no pattern that ends in "" as a part of its own.
+    if [[ -n $right ]]; then [[ $typed == *"$right" ]] || continue; typed=${typed%"$right"}; fi
+    [[ $typed != *x* ]] || return 0
+  done
+  return 1
 }
 # is_empty <pane>: whether a shell is in front there, with nothing typed. Needs $empty.
 is_empty() {
