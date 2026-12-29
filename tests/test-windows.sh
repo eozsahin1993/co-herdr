@@ -158,9 +158,9 @@ logic.rs|use super::data::{self, Files}; use std::fmt::{Result as Written, Write
 mod.rs|use super::*; use crate::ui::draw::Line; use crate::herdr;
 ui/live.rs|use crate::{bell, ui::draw::Line}; use std::sync::{Mutex, PoisonError}; fn live() -> std::thread::Result<()> { libc::write(libc::STDOUT_FILENO, a, 1); }
 LINES
-  found=$'\n'$(mixed_in */*/src/*/*.rs */*/src/*/*/*.rs) || fail "it couldn't be looked for"
-  [[ $found != *$'\nfine/'* ]] || fail "wrong for no reason" "$found"
-  for at in "${!lines[@]}"; do [[ $found == *$'\n'"wrong/$at/"* ]] || fail "missed in ${lines[at]}"; done
+  found=$'\n'$(mixed_in ./*/*/src/*/*.rs ./*/*/src/*/*/*.rs) || fail "it couldn't be looked for"
+  [[ $found != *$'\n./fine/'* ]] || fail "wrong for no reason" "$found"
+  for at in "${!lines[@]}"; do [[ $found == *$'\n'"./wrong/$at/"* ]] || fail "missed in ${lines[at]}"; done
 }
 
 check each_part_knows_only_what_it_may
