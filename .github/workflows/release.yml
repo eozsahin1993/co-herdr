@@ -37,7 +37,7 @@ jobs:
   mac:
     needs: tag
     runs-on: ${{ github.run_attempt == 1 && 'macos-26' || 'macos-15' }}
-    timeout-minutes: 25
+    timeout-minutes: 35  # up to 20 of them until the panes' programs are published
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,7 +49,7 @@ jobs:
         run: tests/from-nothing.sh
       # checks.yml runs these with Linux's bash. A Mac's own is much older.
       - name: With a Mac's own bash
-        run: /bin/bash tests/test-get.sh && /bin/bash tests/test-init.sh
+        run: dashboard/fetch.sh && /bin/bash tests/test-get.sh && /bin/bash tests/test-init.sh
 
   publish:
     needs: [tag, checks, mac]
