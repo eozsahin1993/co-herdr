@@ -151,8 +151,8 @@ Settings for  website   all projects
   PRs                  ‹ single ›               default
 
   Lead         tool      Claude Code
-           model   ‹ fable ›                all projects
-           effort  ‹ default (medium) ›
+               model   ‹ fable ›                all projects
+               effort  ‹ default (medium) ›
 
   Animations           ‹ on ›                   default
 
