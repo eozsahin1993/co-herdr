@@ -57,9 +57,16 @@ while IFS=$'\t' read -r had name when line; do
     no "$line. Ask the lead what came of it, with herdr agent prompt: that ends this, if its hook is still there. So does the user's word that it can be merged: topic.sh $branch merge '<their words>'"
   else echo "if   that isn't about this topic: $name has ${had// /, }, and $line"; fi
 done <<<"$(turn_talks)"
-if tree=$(herdr agent get "$lead" 2>/dev/null | jq -er .result.agent.cwd 2>/dev/null) && ! turn_hooks "$(turn_file "$lead" "$tree")"; then
-  echo "if   the user hasn't written to its lead since you did: it has no hook that writes that down, so look with wait-agent.sh $lead --now"
-fi
+# A lead without the hook, in a worktree that has had this branch: a lead is named after the folder of that.
+if all=$(herdr agent list 2>/dev/null | jq -r '.result.agents | arrays | "answered", (.[] | select(.name != null and .cwd != null) | "\(.name)\t\(.cwd)")' 2>/dev/null) && [[ -n $all ]]; then
+  while IFS=$'\t' read -r name in; do
+    [[ -n $in ]] && tree=$(git -C "$in" rev-parse --show-toplevel 2>/dev/null) && [[ $name == "$(basename "$tree")" ]] || continue
+    [[ $(git -C "$in" rev-parse --path-format=absolute --git-common-dir) == "$(git rev-parse --path-format=absolute --git-common-dir)" ]] || continue
+    if turn_hooks "$(turn_file "$name" "$tree")"; then continue; fi
+    [[ $name == "$lead" || " $(turn_branches "$tree" "$name") " == *" $branch "* ]] || continue
+    echo "if   the user hasn't written to $name since you did: it has no hook that writes that down, so look with wait-agent.sh $name --now"
+  done <<<"$all"
+else echo "if   the user hasn't written to the lead of this topic since you did: herdr doesn't answer, so nobody knows whether there is one without a hook"; fi
 
 # A fork's branch can have the same name: that's not this topic's.
 pull=$(gh pr list --state open --head "$branch" --json number,headRefOid,isDraft,isCrossRepository \

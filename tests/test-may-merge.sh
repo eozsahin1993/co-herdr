@@ -116,7 +116,13 @@ what_cant_be_read_is_no_yes() {
 }
 
 a_lead_without_that_hook_is_an_if() {
-  ready; agent w1 feat-x idle; passes "$may_merge" feat/x "$head"; has "if   the user hasn't written to its lead since you did"; has "wait-agent.sh feat-x --now"
+  ready; ( cd "$path" && agent w1 feat-x idle && agent w1 feat-x-tests idle ) || exit 1
+  passes "$may_merge" feat/x "$head"; has "if   the user hasn't written to feat-x since you did"; has "wait-agent.sh feat-x --now"; lacks feat-x-tests
+  # Whatever its branch is called now. Not one that has nothing to do with this.
+  worktree feat/y; ( cd "$path" && agent w2 feat-y idle ) || exit 1
+  git branch -m feat/x feat/new; rm "$FAKE/pulls"; pull open feat/new 7 "$head"; passes "$may_merge" feat/new "$head"; has "written to feat-x since you did"; lacks feat-y
+  # Without an answer of herdr, nobody knows.
+  mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/herdr"; chmod +x "$T/bin/herdr"; PATH="$T/bin:$PATH" passes "$may_merge" feat/new "$head"; has "if   the user hasn't written to the lead of this topic"
 }
 
 # bin/guard.sh lets only a commit through that has this mark.

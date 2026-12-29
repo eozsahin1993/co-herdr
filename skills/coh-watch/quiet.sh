@@ -77,7 +77,10 @@ done <<<"$workspaces"
 # git gives the setting's name in lower case.
 { { git config --name-only --get-regexp '^branch\..*\.coord(hold|review)$' || true; } | sed -E 's/^branch\.//; s/\.coord(hold|review)$//' |
     while IFS= read -r branch; do if git show-ref --verify --quiet "refs/heads/$branch"; then echo "$branch"; fi; done
-  while IFS=$'\t' read -r had name _; do if [[ -n $name && $live != *$'\n'"$name"$'\n'* ]]; then echo "${had%% *}"; fi; done <<<"$talks"; } | sort -u | while IFS= read -r branch; do
+  while IFS=$'\t' read -r had name _; do if [[ -n $name && $live != *$'\n'"$name"$'\n'* ]]; then
+    # The first of its branches that isn't cleared.
+    for branch in $had; do if [[ -n $(marks "$branch") ]]; then echo "$branch"; break; fi; done
+  fi; done <<<"$talks"; } | sort -u | while IFS= read -r branch; do
   [[ $listed != *$'\n'"$branch"$'\n'* ]] || continue
   mark=$(marks "$branch")
   if [[ -n $mark ]]; then printf '%-5s %-32s %-8s%s\n' read "$branch" gone "$mark"; fi

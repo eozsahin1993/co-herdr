@@ -41,6 +41,8 @@ one_that_the_user_wrote_to_is_listed_though_its_lead_is_gone() {
   passes "$quiet"; has "read  feat-x"; has "the user wrote to it at"
   git -C "$path" checkout -q -b feat/part-two; passes "$quiet"; lacks gone; equals "$(wc -l <<<"$out" | xargs)" 1; git -C "$path" checkout -q feat/x
   : >"$FAKE/agents"; : >"$FAKE/workspaces"; passes "$quiet"; has "read  feat/x"; has "gone"; has "the user wrote to it at"
+  # Their word that one of its branches can be merged isn't about the others.
+  git -C "$path" checkout -q feat/part-two; "$topic" feat/x merge "merge it" >/dev/null; git config --unset branch.feat/x.coordMergeWords; passes "$quiet"; has "read  feat/part-two"; lacks "feat/x "
   turn '{user_wrote: 90, ordered: 95}'; passes "$quiet"; equals "$out" ""
 }
 

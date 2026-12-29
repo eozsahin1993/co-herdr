@@ -60,6 +60,8 @@ died() { echo "$agent died: its process ended in the middle of its work. What it
 turn() { turn_now "$file" "$1"; }
 # since: when what is written down of it is from.
 since() { turn '.handover.at // .turn.ended // empty | floor | strflocaltime("%b %d, %H:%M")'; }
+# goes_on: whether something other than the shell runs in its pane, though the process that its hook knew is gone.
+goes_on() { herdr pane process-info --pane "$pane" 2>/dev/null | jq -e '.result.process_info | .foreground_process_group_id != .shell_pid' >/dev/null 2>&1; }
 # gone: to be called when herdr doesn't seem to have it. Returns if it does after all, to look again. Else it says what became
 # of the agent, and exits. Only an answer of herdr counts, and nobody is gone or dead whose process lives.
 back=0 pane="" file="" cwd=""
@@ -74,9 +76,9 @@ gone() {
       fi
       # What is in its pane now, under another name, or its pane if it has none.
       name=$(jq -r --arg pane "$pane" 'first(.result.agents[] | select(.pane_id == $pane) | .name // $pane)' <<<"$all")
-      [[ -n $name ]] || turn_hooks "$file" || break
-      # Right after a start, herdr may not know it yet.
-      if [[ -n $name ]] || (( i >= 10 )); then
+      turn_hooks "$file" || { [[ -n $name ]] && { [[ $name != "$pane" ]] || goes_on; }; } || break
+      # Right after a start, herdr may not know it yet, or not its name.
+      if [[ -n $name && $name != "$pane" ]] || (( i >= 10 )); then
         echo "$agent gone: herdr has no agent of that name now, but its process goes on${name:+, as $name}. To wait for it, it needs its name back: herdr agent rename ${name:-<its pane>} $agent"
         turn wrote; exit 1
       fi
@@ -128,8 +130,6 @@ tell() {
   # shellcheck disable=SC2016  # $with is jq's
   if $hooks && [[ -n $ended ]]; then turn_change "$file" '.told = $with' "$ended" || true; fi
 }
-# goes_on: whether something other than the shell runs in its pane, though the process that its hook knew is gone.
-goes_on() { herdr pane process-info --pane "$pane" 2>/dev/null | jq -e '.result.process_info | .foreground_process_group_id != .shell_pid' >/dev/null 2>&1; }
 # dead [<state>...]: says that it died. Not if its process ended with nothing left to do, nor if it was started again without the
 # hook: that was told once before, as nothing writes down what one like that does, or herdr has it in one of these states.
 dead() {
@@ -175,7 +175,7 @@ until_it() {
     look
     for its in "$@"; do [[ $state != "$its" ]] || return 0; done
     # If it can't be waited for at all, this looks once a second.
-    (( SECONDS - begun >= 1 )) || sleep "${WAIT_DEAD:-1}"
+    if (( SECONDS - begun >= 1 )); then back=0; else sleep "${WAIT_DEAD:-1}"; fi
     # Its process can be gone, and something else in its pane.
     if lost_hooks; then
       dead; hooks=false

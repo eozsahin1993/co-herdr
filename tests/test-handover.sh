@@ -37,9 +37,11 @@ ready_is_refused_until_all_is_right() {
 
 # As may-merge.sh sees it: that one says no if it should have run.
 skipped_checks_are_said() {
-  done_topic; ci completed skipped; ready; handed_over; has "all of checks was skipped"
+  done_topic; ci completed skipped; ready; handed_over; has "all of checks was skipped"; lacks "CI green"
   jq -c '. + [.[0] + {event: "push", conclusion: "success", databaseId: 2}]' "$FAKE/runs" >"$T/runs"; mv "$T/runs" "$FAKE/runs"
   asks; ready; handed_over; lacks skipped; has "CI green"; called "gh run list --branch feat/x --commit $head"
+  # The branch had another name when they ran.
+  jq -c 'map(. + {headBranch: "feat/old", conclusion: "failure", databaseId: 3})' "$FAKE/runs" >"$T/runs"; mv "$T/runs" "$FAKE/runs"; asks; ready; refused "CI isn't green: checks is failure"
 }
 
 all_that_is_missing_is_said_at_once() {
