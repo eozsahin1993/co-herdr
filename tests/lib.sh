@@ -62,13 +62,15 @@ make_repos() {
     git init -q "$app" && git -C "$app" symbolic-ref HEAD refs/heads/main && git -C "$app" commit -q --allow-empty -m "first" &&
     git -C "$app" remote add origin "$origin" && git -C "$app" push -q -u origin main && git -C "$app" remote set-head origin main
 }
-export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
-export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
+git_as_test() {
+  export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
+  export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
+}
 # With run.sh, they are made once for all test files, in its folder, as that takes git several times as long as unpacking them. As an
 # archive: each check has files of its own, and none can change those of the next. Two files at once each make one, and any will do.
 ready_made=${COH_SLOTS:+${COH_SLOTS%/*}/repos.tar}
 if [[ -n $ready_made && ! -e $ready_made ]]; then
-  if ! { made=$(mktemp -d "$ready_made.XXXXXX") && make_repos "$made" && COPYFILE_DISABLE=1 tar -cf "$made.tar" -C "$made" code origin.git &&
+  if ! { made=$(mktemp -d "$ready_made.XXXXXX") && ( git_as_test; make_repos "$made" ) && COPYFILE_DISABLE=1 tar -cf "$made.tar" -C "$made" code origin.git &&
     chmod 444 "$made.tar" && mv -f "$made.tar" "$ready_made"; }; then echo "FAIL  $suite: couldn't make the repos for its checks"; exit 1; fi
   unset made
 fi
@@ -81,6 +83,7 @@ setup() {
   T=$(cd "$tmp" && pwd -P) && [[ -n $T ]] || fail "can't enter $tmp"
   trap 'rm -rf "$T"' EXIT
   export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" FAKE="$T/fake" COH_ONLY_IN="$T" HERDR_ENV=1 PATH="$root/tests/fakes:$PATH"
+  git_as_test
   mkdir -p "$HOME/.claude/skills" "$FAKE" "$T/code"
   : >"$FAKE/calls"
   ln -s "$root/skills/coh-settings" "$HOME/.claude/skills/coh-settings"
