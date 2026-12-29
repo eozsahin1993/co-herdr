@@ -65,6 +65,10 @@ uninstall() {
   if [[ -L $home_data && $(readlink "$home_data") == "$data" ]]; then links+=("$home_data"); fi
   # The one theme that the panes' program writes itself.
   file="$HOME/.claude/themes/heel-theme.json"; [[ ! -f $file || -L $file ]] || links+=("$file")
+  # What install.sh links to that one for a session that still has a fixed color.
+  for link in "$HOME/.claude/themes/"heel-{blue,teal,purple,amber}{,-light}.json; do
+    if [[ -L $link && $(readlink "$link") == heel-theme.json ]]; then links+=("$link"); fi
+  done
   for file in "$HOME"/.local/bin/*.before-heel* "$HOME"/.claude/{skills,themes}/*.before-heel* "$data"/*.before-heel*; do
     if [[ -e $file || -L $file ]]; then kept_files+=("$(short "$file")"); fi
   done

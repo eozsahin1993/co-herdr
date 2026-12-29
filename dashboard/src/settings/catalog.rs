@@ -139,19 +139,7 @@ impl Key {
             Key::Model(_) | Key::Effort(_) => Can::Word,
             Key::CompactAt => Can::Tokens("default"),
             Key::Resume | Key::Animations => Can::OneOf(&["on", "off"]),
-            // As agent_message_colors in agents/claude.sh.
-            Key::MessageColor => Can::OneOf(&[
-                "off",
-                "theme",
-                "blue",
-                "teal",
-                "purple",
-                "amber",
-                "blue-light",
-                "teal-light",
-                "purple-light",
-                "amber-light",
-            ]),
+            Key::MessageColor => Can::OneOf(&["off", "theme"]),
             Key::Agent => Can::Any,
         }
     }
@@ -184,6 +172,14 @@ impl Key {
             // Nobody is there to pick the coordinator's own.
             Can::Word => is_word(value) && !(self == Key::Model(Role::Coordinator) && value == "auto"),
             Can::Any => !value.is_empty() && !value.contains(char::is_whitespace),
+        }
+    }
+
+    /// What a file's value counts as. Until January 2027 Message color had eight fixed colors too.
+    pub fn counts_as(self, value: &str) -> &str {
+        match (self, value.strip_suffix("-light").unwrap_or(value)) {
+            (Key::MessageColor, "blue" | "teal" | "purple" | "amber") => "theme",
+            _ => value,
         }
     }
 
@@ -268,7 +264,6 @@ impl Key {
             (Key::Animations, "off") => "off: the report and usage stand still",
             (Key::MessageColor, "off") => "off: your messages have no color",
             (Key::MessageColor, "theme") => "theme: a tint that fits herdr's theme",
-            (Key::MessageColor, _) => return format!("{value}: behind your own messages"),
             _ => value,
         }
         .to_owned()
@@ -316,9 +311,6 @@ impl Key {
             (Key::Animations, "off") => " off: they stand still, which costs the computer a little less.",
             (Key::MessageColor, "off") => " off: none.",
             (Key::MessageColor, "theme") => " theme: a tint that follows herdr's theme.",
-            (Key::MessageColor, "") => "",
-            (Key::MessageColor, color) if color.ends_with("-light") => return format!("{does} {color}: for a light terminal."),
-            (Key::MessageColor, color) => return format!("{does} {color}: for a dark terminal."),
             (Key::Model(_) | Key::Effort(_), "auto") => " auto: picked for each topic.",
             (Key::Model(_) | Key::Effort(_), _) => return format!("{does} default: whatever {tool} is set to."),
             _ => "",
@@ -399,6 +391,7 @@ mod tests {
             (Key::Resume, "maybe"),
             (Key::Animations, "slow"),
             (Key::MessageColor, "red"),
+            (Key::MessageColor, "teal"),
             (Key::CompactAt, "soon"),
             (Key::CompactAt, "0k"),
             (Key::CompactAt, "k"),

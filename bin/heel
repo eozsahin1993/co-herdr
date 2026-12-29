@@ -309,7 +309,7 @@ $general && ! $init && wrong name "--general goes with init" 1
 [[ -z $workers || $workers =~ ^([1-9][0-9]*|none)$ ]] || wrong "$about" "--busy-at-once is how many leads and their workers may be busy at once: a number, 1 or more, or none for no limit" 1
 [[ -z $compact_at ]] || tokens "$compact_at" >/dev/null || wrong "$about" "--compact-at is a number of tokens, 100000 or more, such as 200k or 300k" 1
 [[ -z $animations || $animations =~ ^(on|off)$ ]] || wrong "$about" "--animations is on or off: whether the report and usage panes move" 1
-[[ -z $message_color || $message_color == off ]] || agent_has_color "$message_color" || wrong "$about" "--message-color is off or one of ${agent_message_colors// /, }" 1
+case $message_color in ""|off|theme) ;; *) wrong "$about" "--message-color is off or theme" 1 ;; esac
 
 set_here=$review$merge$prs$permissions$workers$coordinator_model$lead_model$worker_model$compact_at$animations$message_color  # any of them
 

@@ -32,7 +32,7 @@ an_empty_home_is_reported_and_left_empty() {
     skill=$(basename "$skill")
     has "would link $HOME/.claude/skills/$skill -> $root/skills/$skill"
   done
-  has "would link $HOME/.claude/themes/heel-blue.json -> $root/themes/heel-blue.json"
+  lacks "/.claude/themes"
   has "would install herdr's skill"
 }
 
@@ -94,6 +94,51 @@ links_to_what_is_gone_are_removed() {
   equals "$(cat "$claude/skills/watch/SKILL.md")" mine
   has "$claude/skills/coordinator.before-heel is yours"
   equals "$(readlink "$claude/skills/heel")" "$root/skills/heel"
+}
+
+# As an update from when Message color had fixed colors finds it: links to files that are gone from the clone.
+the_fixed_colors_are_taken_away() {
+  local clone="$T/heel" themes="$HOME/.claude/themes" color data="$HOME/.config/heel"
+  copy "$clone"; mkdir -p "$clone/dashboard/bin" "$themes" "$data/projects"; cp "$program" "$clone/dashboard/bin/"; herdrs_skill
+  for color in {blue,teal,purple,amber}{,-light}; do ln -s "$clone/themes/heel-$color.json" "$themes/heel-$color.json"; done
+  # The user's own, one of them by such a name.
+  rm "$themes/heel-amber.json"; echo '{"name": "mine"}' | tee "$themes/heel-amber.json" "$themes/heel-green.json" >"$T/heel-purple.json"
+  ln -sf "$T/heel-purple.json" "$themes/heel-purple.json"
+  printf '# All projects\n\n- Message color: teal-light\n- a rule\n' >"$data/settings.md"
+  printf '# app\n\n- Merge: me\n- Message color: blue\n  as I like it\n' >"$data/projects/app.md"
+  # A lead has one, by the file that it was started with.
+  echo "claude --settings $T/fix-x.settings.json" >"$FAKE/commands"; echo '{"theme":"custom:heel-blue-light"}' >"$T/fix-x.settings.json"
+  # Two don't run, but herdr starts them again, the second in a session of herdr by a name. The file of a third is gone.
+  herdr_has "$HOME/.config/herdr" "$T/fix-y.settings.json" "$T/gone.settings.json"; echo '{"theme":"custom:heel-teal"}' >"$T/fix-y.settings.json"
+  herdr_has "$HOME/.config/herdr/sessions/work" "$T/fix-z.settings.json"; echo '{"theme":"custom:heel-teal-light"}' >"$T/fix-z.settings.json"
+  local before; before=$(ls -l "$themes" "$data" "$data/projects")
+  passes "$clone/install.sh" --dry-run --main; has "would link $themes/heel-blue-light.json -> heel-theme.json"; has "would remove Heel's themes"
+  has "it would be theme in $data/settings.md, $data/projects/app.md"
+  equals "$(ls -l "$themes" "$data" "$data/projects")" "$before"
+  passes "$clone/install.sh" --main
+  has "so it's theme in $data/settings.md, $data/projects/app.md. As it was: $data/backup"
+  equals "$(LC_ALL=C; cd "$themes" && echo *)" "heel-amber.json heel-blue-light.json heel-green.json heel-purple.json heel-teal-light.json heel-teal.json heel-theme.json"
+  for color in blue-light teal teal-light; do equals "$(readlink "$themes/heel-$color.json")" heel-theme.json; done
+  equals "$(jq -r .name "$themes"/*)" "$(printf '%s\n' mine "Heel, as herdr's theme" mine mine "Heel, as herdr's theme"{,,})"
+  equals "$(cat "$data/settings.md" "$data/projects/app.md")" "$(printf '# All projects\n\n- Message color: theme\n- a rule\n# app\n\n- Merge: me\n- Message color: theme\n  as I like it')"
+  equals "$(cat "$data/backup/projects/app.md")" "$(printf '# app\n\n- Merge: me\n- Message color: blue\n  as I like it')"
+  # Only once, and the link goes with the lead.
+  passes "$clone/install.sh" --main; lacks "Message color"; lacks "heel-blue-light"
+  rm "$FAKE/commands"
+  passes "$clone/install.sh" --main; has "removed  Heel's themes"
+  equals "$(LC_ALL=C; cd "$themes" && echo *)" "heel-amber.json heel-green.json heel-purple.json heel-teal-light.json heel-teal.json heel-theme.json"
+  # In doubt they stay.
+  echo '{"half' >"$HOME/.config/herdr/session.json"; passes "$clone/install.sh" --main; lacks "themes"
+  rm -r "$HOME/.config/herdr"
+  passes "$clone/install.sh" --main; has "removed  Heel's themes"
+  equals "$(LC_ALL=C; cd "$themes" && echo *)" "heel-amber.json heel-green.json heel-purple.json heel-theme.json"
+  passes "$clone/install.sh" --main; lacks "themes"
+}
+# herdr_has <folder> <settings>...: herdr keeps the command of a lead for each of these files there.
+herdr_has() {
+  mkdir -p "$1"
+  jq -n '{version: 1, workspaces: [{tabs: [{panes: ($ARGS.positional | to_entries | map({(.key | tostring): {agent_resume:
+    {agent: "claude", argv: ["claude", "--resume", "1", "--settings", .value]}}}) | add)}]}]}' --args "${@:2}" >"$1/session.json"
 }
 
 # fetched <clone>: the only program there is the one that belongs to it.
@@ -471,6 +516,7 @@ check a_copy_that_is_no_clone_says_so
 check where_that_cant_be_it_says_what_to_do
 check older_settings_files_are_tidied_up_once
 check leads_keep_the_worker_model_after_an_update
+check the_fixed_colors_are_taken_away
 check a_renamed_clone_takes_its_links_along
 check the_program_is_fetched_and_goes_with_the_clone
 check without_the_program_it_says_what_to_do

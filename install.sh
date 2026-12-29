@@ -4,7 +4,6 @@
 #   roles/coordinator.md   -> ~/.config/heel/coordinator.md (the role)
 #   dashboard/             -> ~/.config/heel/dashboard (the panes beside a coordinator)
 #   skills/<name>/         -> ~/.claude/skills/<name>
-#   themes/<name>.json     -> ~/.claude/themes/<name>.json (the fixed values of the setting Message color)
 # and installs herdr's own skill, if it's missing, from `herdr --skill`, gets the panes' program
 # for this machine (dashboard/fetch.sh), and brings the lines that `heel sidebar --write` put in herdr's
 # config up to date (dashboard/sidebar.sh).
@@ -137,10 +136,18 @@ if [[ ! -L $data/projects && -L $data/projects/projects ]]; then echo "note     
 link "$here/bin/heel" "$HOME/.local/bin/heel"
 link "$here/roles/coordinator.md" "$data/coordinator.md"
 link "$here/dashboard" "$data/dashboard"
+# is_gone_theme <file>: whether it's our link to one of the fixed colors that Message color had. An open session may need it: see below.
+is_gone_theme() {
+  local name to
+  name=$(basename "$1" .json)
+  case ${name%-light} in heel-blue|heel-teal|heel-purple|heel-amber) ;; *) return 1 ;; esac
+  to=$(readlink "$1") || return 1
+  [[ $to == heel-theme.json ]] || { [[ $to == */themes/"$name.json" ]] && [[ ! -e $1 || -e ${to%/themes/*}/roles/coordinator.md ]]; }
+}
 # One that was renamed or removed here leaves its old link behind: take away those into this repo. Any other link, file or folder of
 # such a name is the user's.
 for old in "$HOME"/.local/bin/* "$HOME"/.claude/{skills,themes}/*; do
-  [[ -L $old && ! -e $old ]] || continue
+  if [[ ! -L $old || -e $old ]] || is_gone_theme "$old"; then continue; fi
   to=$(readlink "$old") what=$(basename "$(dirname "$old")")
   [[ $to == "$here/$what"/* || ( -n $was && $to == "$was/$what"/* && ! -e $here/$what/$(basename "$to") ) ]] || continue
   if $dry; then echo "would remove $old, as it's gone from Heel"
@@ -151,7 +158,6 @@ for skill in "$here"/skills/*/; do
   skill=${skill%/}
   link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
 done
-for theme in "$here"/themes/*.json; do link "$theme" "$HOME/.claude/themes/$(basename "$theme")"; done
 # projects/ is made with the first setting in it: a script of the user's that links a folder of theirs there
 # would make the link inside one that is there already.
 # Project settings used to live in ~/.claude/coordinator/projects: move them over.
@@ -169,8 +175,55 @@ if $dry; then "$here/dashboard/fetch.sh" --dry-run; else "$here/dashboard/fetch.
 # shellcheck source=dashboard/settings-program.sh
 source "$here/dashboard/settings-program.sh"
 
-# Older settings: Worker model was for leads too, and a project's file has only its settings now, not its
-# rules and "Next up".
+# Until January 2027 Message color had eight fixed colors too, each a theme that was linked from here. What names one gets
+# `theme` now. A session, or the user's own settings, can still have one: without its file, Claude Code forgets the
+# color of the messages. So until the first install without such a session, that one leads to the theme that is left.
+# themes_in_use: what names a theme in the user's own settings, the open sessions, and those that herdr starts again, as
+# custom:<name>. Fails if it can't tell.
+themes_in_use() {
+  local open file kept again files=("$HOME/.claude/settings.json" "$HOME/.claude.json")
+  open=$(ps -axww -o command= 2>/dev/null) && [[ -n $open ]] || return 1
+  # A lead or a worker has it in the file that it was started with. By bytes, as a Mac's sed stops at one that is no text, in
+  # the command of any program.
+  while IFS= read -r file; do
+    [[ -r $file ]] || return 1
+    files+=("$file")
+  done < <(LC_ALL=C sed -n 's|.* --settings \(/.*\.settings\.json\).*|\1|p' <<<"$open")
+  # herdr keeps the command of each, and starts it again with the same file, as after a restart of the Mac. Until then
+  # nothing of it runs. One whose file is gone with its worktree has no color to lose.
+  for kept in "${XDG_CONFIG_HOME:-$HOME/.config}"/herdr/{,sessions/*/}session.json; do
+    [[ -e $kept ]] || continue
+    again=$(jq -r '.. | strings | select(test("^/.*\\.settings\\.json$"))' "$kept" 2>/dev/null) || return 1
+    files+=("$kept")
+    while IFS= read -r file; do
+      [[ -r $file || ! -e $file ]] || return 1
+      files+=("$file")
+    done <<<"$again"
+  done
+  { printf '%s\n' "$open"; cat "${files[@]}" 2>/dev/null || true; } | LC_ALL=C grep -aoE 'custom:[a-z-]+' || true
+}
+gone=() removed=()
+for theme in "$HOME"/.claude/themes/*.json; do ! is_gone_theme "$theme" || gone+=("$theme"); done
+if [[ ${#gone[@]} -gt 0 ]]; then
+  in_use=$(themes_in_use) || in_use=unknown
+  for theme in "${gone[@]}"; do
+    if [[ $in_use != unknown && $'\n'$in_use$'\n' != *$'\n'"custom:$(basename "$theme" .json)"$'\n'* ]]; then removed+=("$theme")
+    elif [[ -L $theme && $(readlink "$theme") != heel-theme.json ]]; then
+      if $dry; then echo "would link $theme -> heel-theme.json, as a session still uses it"; continue; fi
+      # shellcheck source=dashboard/binary.sh
+      ( source "$here/dashboard/binary.sh" && [[ -x $program ]] && "$program" theme claude ) || true
+      rm "$theme"; ln -s heel-theme.json "$theme"
+      echo "linked   $theme -> heel-theme.json, as a session still uses it"
+    fi
+  done
+fi
+if [[ ${#removed[@]} -gt 0 ]]; then
+  if $dry; then echo "would remove Heel's themes in $HOME/.claude/themes that nothing uses any more"
+  else rm -f "${removed[@]}"; echo "removed  Heel's themes in $HOME/.claude/themes that nothing uses any more"; fi
+fi
+
+# Older settings: Worker model was for leads too, a project's file has only its settings now, not its rules and "Next up",
+# and Message color has no fixed colors.
 settings_sh="$here/skills/heel-settings/settings.sh"
 ready=true
 if ! settings_ready; then
