@@ -11,7 +11,10 @@ failures=0 checks_seen=0 checks_run=() check_names=() check_pids=()
 # back. With --part it has only every so many-th check run: which part, of how many, and where this file starts.
 if [[ -p ${COH_SLOTS:-} ]]; then exec 8<>"$COH_SLOTS"; else COH_SLOTS=""; fi
 read -r check_part check_parts check_first <<<"${COH_PART:-0 1 0}"
-export -n COH_SLOTS COH_PART  # for this file alone, and not for what it runs
+# With COH_ROUND, only the checks that tests/touched.py has in that one, and none begins after COH_UNTIL.
+check_round=${COH_ROUND:-} check_until=${COH_UNTIL:-} check_rounds=""
+[[ -z $check_round ]] || check_rounds=$'\n'$(grep "^$suite:" "${COH_SLOTS%/*}/rounds")$'\n'
+export -n COH_SLOTS COH_PART COH_ROUND COH_UNTIL  # for this file alone, and not for what it runs
 
 # Nothing of the caller's herdr, gh or git may reach the tests. Nor the file with its own turns, if a lead runs them.
 while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(TURN_|CLAUDE_PID$|COH_REVIEW_HOOK$|HERDR_|GIT_|GH_|GITHUB_|XDG_(CONFIG|STATE)_HOME$|CLAUDE_CODE_(IDLE|AUTO)_COMPACT)')
@@ -82,9 +85,12 @@ check() {
   local i=$checks_seen output slot begun
   checks_seen=$((checks_seen + 1)); check_names+=("$1")
   (( (i + check_first) % check_parts == check_part )) || return 0
+  [[ -z $check_round || $check_rounds == *$'\n'"$suite:$1 $check_round"$'\n'* ]] || return 0
   if [[ -z $COH_SLOTS ]]; then one_check "$1" || failures=$((failures + 1)); return 0; fi
-  checks_run+=("$i"); output="${COH_SLOTS%/*}/$suite.$i"
   until read -r -n 1 -t 5 -u 8 slot; do lost_slots; done
+  if [[ -n $check_round ]] && (( $(date +%s) >= check_until )); then printf '%s' "$slot" >&8; return 0; fi
+  checks_run+=("$i"); output="${COH_SLOTS%/*}/$suite.$i"
+  echo "$i $1" >>"${COH_SLOTS%/*}/$suite.$check_first.begun"
   begun=$SECONDS
   { one_check "$1" >"$output" 8>&-; echo "$? $((SECONDS - begun)) $suite: ${1//_/ }" >"$output.status"; printf '%s' "$slot" >&8; } &
   check_pids[i]=$!
@@ -92,7 +98,7 @@ check() {
 # lost_slots: a check that was killed, as when memory runs out, can't put its slot back. Then this does, once.
 lost_slots() {
   local i output
-  for i in "${checks_run[@]}"; do
+  for i in ${checks_run[@]+"${checks_run[@]}"}; do
     output="${COH_SLOTS%/*}/$suite.$i"
     if [[ -n ${check_pids[i]:-} ]] && ! kill -0 "${check_pids[i]}" 2>/dev/null && [[ ! -e $output.status ]]; then
       echo "      it was killed" >>"$output"; echo "FAIL  $suite: ${check_names[i]//_/ }" >>"$output"
@@ -119,7 +125,7 @@ finish() {
     read -r status _ <"$output.status"
     [[ $status == 0 ]] || failures=$((failures + 1))
   done
-  [[ -z $COH_SLOTS ]] || : >"${COH_SLOTS%/*}/$suite.finished"
+  [[ -z $COH_SLOTS ]] || : >"${COH_SLOTS%/*}/$suite.$check_first.finished"
   [[ $failures -eq 0 ]]; exit
 }
 
