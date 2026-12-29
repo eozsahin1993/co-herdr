@@ -170,11 +170,13 @@ nor_a_worker_or_a_session_without_a_file_for_it() {
   ( unset TURN_FILE; stop; let_go ) || exit 1
 }
 
-# Else it would be asked again and again.
+# Else it would be asked again and again. And it doesn't wait there for its turn to write, which never comes.
 nor_where_that_cant_be_written_down() {
   lead; asks; cp "$TURN_FILE" "$T/kept"; chmod 500 "${TURN_FILE%/*}"
-  stop; chmod 700 "${TURN_FILE%/*}"; let_go
+  mkdir "$T/bin"; printf '#!/bin/sh\n: >"%s"\n' "$T/slept" >"$T/bin/sleep"; chmod +x "$T/bin/sleep"
+  PATH="$T/bin:$PATH" stop; chmod 700 "${TURN_FILE%/*}"; let_go
   cmp "$T/kept" "$TURN_FILE" || fail "it changed"
+  [[ ! -e $T/slept ]] || fail "it waited"
 }
 
 one_that_was_killed_while_it_wrote_stops_nobody() {

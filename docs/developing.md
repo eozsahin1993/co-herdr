@@ -34,11 +34,11 @@ goes out only if everything has passed, so nothing red gets to a topic's branch.
 background, or give it 10 minutes. One that has passed isn't checked again. Commit nothing on that branch meanwhile: the push is
 refused then, as over https git would push the new commit, which nothing has checked.
 
-- **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They are ShellCheck on every script, the Rust lints if the panes' program changed, and the checks nearest to the change:
+- **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They are the Rust lints if the panes' program changed, and the checks nearest to the change:
   first those that read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`).
   After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many.
-- **Then all of them at GitHub**, on a branch `try/<commit>-<time>` that is gone afterwards (`tests/try.sh`). It starts the workflows
-  of any push: the checks, and the install and the panes if something of theirs changed. If one fails, the push is refused with what
+- **Then all of them at GitHub**, with ShellCheck, on a branch `try/<commit>-<time>` that is gone afterwards (`tests/try.sh`). It starts
+  the workflows of any push: the checks, and the install and the panes if something of theirs changed. If one fails, the push is refused with what
   the failed checks said. The run itself never fails there, as GitHub writes a mail for each that does. So look at its jobs. A
   branch that was left by a kill goes with a later push, after an hour. A push to `main`, a tag, and a push to a fork aren't tried.
   No other branch can have a name under `try/`. A try has a commit of its own, on top of the real one and with the same files, as
@@ -53,7 +53,8 @@ refused then, as over https git would push the new commit, which nothing has che
   `tests/before-push.sh --install` put a `pre-push` hook in the clone's `.git/hooks`, for all its worktrees. It lets everything
   through that isn't Claude's. If you have hooks of your own, it leaves them alone, and tells Claude to run the checks by hand. In
   Claude's session, `git push --no-verify` is the way around it, and it's yours, not Claude's.
-- **ShellCheck has one version** here and in CI, as each warns about something else. `tests/shellcheck.sh` gets it once, by its
+- **ShellCheck runs only at GitHub**, for a push of Claude's straight to `main` only afterwards, in `main`'s own CI, and here with
+  `tests/run.sh --lints`. It has one version in both, as each warns about something else. `tests/shellcheck.sh` gets it once, by its
   checksum, into `~/.cache`. If it can't, the installed one runs, and the lints say so.
 
 ## In CI

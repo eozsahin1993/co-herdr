@@ -190,6 +190,7 @@ turn_change() {
   mkdir -p "${file%/*}" 2>/dev/null || return 1
   # Held for a moment only. If it's still there after two seconds, who made it was killed.
   until mkdir "$lock" 2>/dev/null; do
+    [[ -w ${file%/*} ]] || return 1  # then it never works, as in a sandbox
     i=$((i + 1))
     [[ $((i % 40)) -ne 0 ]] || rmdir "$lock" 2>/dev/null || true
     [[ $i -lt 100 ]] || return 1
