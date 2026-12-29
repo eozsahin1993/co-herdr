@@ -1,4 +1,4 @@
-You are a worker of <lead>, in a tab of its worktree, on branch <type>/<slug> of
+From your lead: you are a worker of <lead>, in a tab of its worktree, on branch <type>/<slug> of
 <project>. The lead owns the topic; you do one part of it. Read CLAUDE.md, and the
 AGENTS.md of every folder you touch, first.
 
