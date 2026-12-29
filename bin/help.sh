@@ -52,8 +52,7 @@ help_settings() { cat <<'TEXT'
   --compact-at        the tokens at which its chat is summarized, from 100k.
                       By default, your own /autocompact decides
   --animations        whether the report and usage move: on (default) or off
-  --message-color     the background of your messages: off (default), theme,
-                      blue, teal, purple, amber, or one of these with -light
+  --message-color     the background of your messages: off (default) or theme
 
 Without a flag, what you set before counts, or else the default.
 To see or change them later: heel settings

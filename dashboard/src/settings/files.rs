@@ -4,6 +4,7 @@
 //!     projects/<project>.md         the settings of one project, where it differs
 //!     projects/notes/<project>.md   its rules and its "Next up" list
 //!     backup/                       files as they were before `tidy` or `carry` changed them
+//!     state/said-color              the files with a color from before that can't be written, as `carry` last said it
 //!     state/settings.lock           a link to the number of the process that writes, as older versions of Heel have it too
 //!
 //! They are the user's: some are links into a repo of theirs, and an editor or another tool that knows no lock can write
@@ -155,7 +156,7 @@ pub type Meanwhile = Box<dyn FnMut(&str, bool)>;
 
 /// The files of one project.
 pub struct Files {
-    data: String,
+    pub data: String,
     /// Whether the folder was there at the start.
     was_there: bool,
     pub project: String,
@@ -538,6 +539,44 @@ impl Files {
         let lead = now.value(Key::Model(Role::Lead));
         let words = "Worker model is for workers only now, so";
         Ok(Some(Ok(format!("{words} {name} has a line for leads too: - Lead model: {lead}. As it was: {backup}"))))
+    }
+
+    /// Write what a value from before counts as in its place: `theme` for a fixed Message color. Gives the files that have one,
+    /// and of those the ones that can't be written: they stay as they are, and count the same.
+    pub fn renew(&mut self, dry: bool) -> Result<(Vec<String>, Vec<String>)> {
+        let (mut old, mut kept) = (Vec::new(), Vec::new());
+        let is_old = |text: &String| Lines::of(text).renewed().is_some();
+        for name in self.all() {
+            if !read(&name).ok().flatten().is_some_and(|text| is_old(&text)) {
+                continue;
+            }
+            let to = target_of(&name)?;
+            if !writable(&to) || !writable(folder(&to)) {
+                kept.push(name);
+                continue;
+            }
+            if !dry {
+                self.lock()?;
+                self.back_up(&name, &read(&name)?.unwrap_or_default())?;
+                // Another session may have been here first.
+                self.rewrite(&name, |text| Lines::of(text).renewed().unwrap_or_else(|| text.to_owned()))?;
+            }
+            old.push(name);
+        }
+        self.forget();
+        Ok((old, kept))
+    }
+
+    /// Whether `what` wasn't said the last time that it was asked by that name. It's kept as said, unless it's only a look.
+    /// If that can't be written, it's news each time.
+    pub fn is_news(&self, name: &str, what: &str, look: bool) -> bool {
+        let state = format!("{}/state", self.data);
+        let said = format!("{state}/{name}");
+        let is_news = !read(&said).is_ok_and(|said| said.as_deref() == Some(what));
+        if is_news && !look {
+            let _ = fs::create_dir_all(path(&state)).and_then(|()| fs::write(path(&said), bytes(what)));
+        }
+        is_news
     }
 
     /// The files of all projects, and the one for all of them first.

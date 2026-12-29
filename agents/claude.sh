@@ -16,30 +16,23 @@ agent_status_line() {
   { [[ -x $script ]] && "$script" --settings "$1"; } || echo '{}'
 }
 
-# The colors the user's own messages can have in the chat. Each is a Claude Code theme named
-# heel-<color>, in the only folder it takes them from. `theme` goes by herdr's theme: the
-# panes' program writes that one, and an open report keeps it up to date. install.sh links the
-# others there, from ../themes.
-agent_message_colors="theme blue teal purple amber blue-light teal-light purple-light amber-light"
-agent_has_color() { [[ -n $1 && $1 != *" "* && " $agent_message_colors " == *" $1 "* ]]; }
-# agent_look <the project's Message color, or nothing>: the settings for it, with the replies
-# wrapped narrower than the messages' background. {} if it's off, or can't be used: then it says
-# why. A Claude Code that doesn't know these settings starts as usual.
+# agent_look <the project's Message color, or nothing>: the settings that give the user's own messages in the chat a
+# background, and wrap the replies narrower than that. It's a Claude Code theme named heel-theme, in the only folder it
+# takes them from: the panes' program writes it, by herdr's theme, and an open report keeps it up to date. {} if it's off,
+# or can't be used: then it says why. A Claude Code that doesn't know these settings starts as usual.
 agent_look() {
   if [[ -z $1 || $1 == off ]]; then echo '{}'; return; fi
-  if ! agent_has_color "$1"; then
-    echo "heel: Message color in the project's settings isn't off or one of ${agent_message_colors// /, }: $1. Going without" >&2
+  if [[ $1 != theme ]]; then
+    echo "heel: Message color in the project's settings isn't off or theme: $1. Going without" >&2
     echo '{}'; return
   fi
-  if [[ $1 == theme ]]; then
-    # shellcheck source=dashboard/binary.sh
-    ( source "$agents_dir/../dashboard/binary.sh" && [[ -x $program ]] && "$program" theme claude ) >&2 || true
-  fi
-  if [[ ! -r $HOME/.claude/themes/heel-$1.json ]]; then
-    echo "heel: the message color $1 isn't installed, so going without: in a terminal, run Heel's install.sh again" >&2
+  # shellcheck source=dashboard/binary.sh
+  ( source "$agents_dir/../dashboard/binary.sh" && [[ -x $program ]] && "$program" theme claude ) >&2 || true
+  if [[ ! -r $HOME/.claude/themes/heel-theme.json ]]; then
+    echo "heel: the theme for Message color isn't there, so going without: in a terminal, run Heel's install.sh again" >&2
     echo '{}'; return
   fi
-  jq -nc --arg theme "custom:heel-$1" '{theme: $theme, maxProseWidth: 90}'
+  echo '{"theme":"custom:heel-theme","maxProseWidth":90}'
 }
 
 # What the table of `heel settings` offers. Any other model can be typed there, and agent_check_model checks both.

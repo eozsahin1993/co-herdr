@@ -355,7 +355,7 @@ const EVERY_SETTING: [(&str, [&str; 3]); 16] = [
     ("Compact at", ["", "200k", "150000"]),
     ("Resume", ["on", "off", "on"]),
     ("Animations", ["on", "off", "on"]),
-    ("Message color", ["off", "theme", "teal-light"]),
+    ("Message color", ["off", "theme", "off"]),
     ("Agent", ["", "claude", "other"]),
 ];
 
@@ -628,6 +628,61 @@ fn and_only_once() {
     assert_eq!(app.passes("carry"), "");
     app.is("Lead model", "");
     app.is("Worker model", "haiku");
+}
+
+#[test]
+fn a_fixed_message_color_is_theme_now() {
+    let mut app = App::new();
+    let [shared, own] = ["# All projects\n\n- Message color: amber\n- a rule\n", "- Message color:  teal-light\n- Merge: me\n"];
+    app.write(&app.shared(), shared);
+    app.write(&app.file(), own);
+    // Already before anything is written, everywhere.
+    app.is("Message color", "theme");
+    assert_eq!(app.passes_in("web", &["get", "Message color"]), "theme");
+    assert_eq!(app.passes("--shared | get | Message color"), "theme");
+    for shows in ["show", "show | --chat", "show | --terminal", "table"] {
+        app.passes(shows);
+        app.lacks("teal");
+        app.lacks("amber");
+        app.lacks("wrong");
+    }
+    app.passes("carry | --dry-run");
+    app.has("it would be theme in");
+    assert_eq!([app.read(&app.shared()), app.read(&app.file())], [shared, own]);
+    // Told in one line, with all else as it was.
+    assert_eq!(app.passes("carry").lines().count(), 1);
+    app.has(&format!("so it's theme in {}, {}. As it was: {}/backup", app.shared(), app.file(), app.place.data));
+    assert_eq!(app.read(&app.shared()), shared.replace("amber", "theme"));
+    assert_eq!(app.read(&app.file()), own.replace(" teal-light", "theme"));
+    assert_eq!(app.read(&format!("{}/backup/projects/app.md", app.place.data)), own);
+    assert_eq!(app.passes("carry"), "");
+    assert!(app.refuses("set | Message color | teal").contains("can be off, theme, not: teal"));
+}
+
+/// It counts all the same, and an update says why it's still there, but not each one.
+#[test]
+fn a_fixed_message_color_that_cant_be_written_counts_as_theme() {
+    if is_root() {
+        return;
+    }
+    let mut app = App::new();
+    app.write(&app.shared(), "- Message color: blue\n");
+    mode(&app.shared(), 0o444);
+    let shared = format!("the one in {} counts as theme, as that can't be written", app.shared());
+    for carry in ["carry | --dry-run", "carry"] {
+        app.passes(carry);
+        app.has(&shared);
+    }
+    for carry in ["carry", "carry | --dry-run"] {
+        assert_eq!(app.passes(carry), "");
+    }
+    // Another one is news.
+    app.write(&app.file(), "- Message color: teal\n");
+    mode(&app.file(), 0o444);
+    app.passes("carry");
+    app.has(&format!("the one in {}, {} counts as theme", app.shared(), app.file()));
+    app.is("Message color", "theme");
+    assert_eq!(app.read(&app.shared()), "- Message color: blue\n");
 }
 
 #[test]

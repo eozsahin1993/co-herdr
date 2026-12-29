@@ -44,7 +44,7 @@ an_update_brings_the_new_names_and_the_old_ones_go_on_working() {
   [[ $old -ef $new && -r $old/coordinator.md && -x $old/dashboard/status-line.sh ]] || fail "the old folder leads nowhere"
   equals "$(find "$HOME/.claude/themes" -name 'co-herdr*')" ""
   equals "$(cd "$clone/dashboard/bin" && echo coh-panes-*)" "coh-panes-*"
-  equals "$(find "$HOME" -type l ! -exec test -e {} \; -print; find "$HOME" -name '*.before-*')" ""
+  equals "$(find "$HOME" -type l ! -path "$clone/themes/*" ! -exec test -e {} \; -print; find "$HOME" -name '*.before-*')" ""
   before=$(snapshot)
   passes "$clone/install.sh" --main; lacks "linked "; lacks "called Heel now"
   equals "$(snapshot)" "$before"
@@ -148,7 +148,7 @@ a_theme_stays_while_something_uses_it() {
   had_it
   echo 'claude --settings {"theme":"custom:co-herdr-blue"}' >"$FAKE/commands"
   passes "$clone/install.sh" --main
-  equals "$(jq -c .overrides "$HOME/.claude/themes/co-herdr-blue.json")" "$(jq -c .overrides "$root/themes/heel-blue.json")"
+  equals "$(cd "$HOME/.claude/themes" && echo *) $(jq -r .name "$HOME/.claude/themes/co-herdr-blue.json")" "co-herdr-blue.json heel-theme.json Heel, as herdr's theme"
   # A lead has it in a file. One with a new theme, or without any, keeps no old one.
   local file="$T/a repo/feat-x.settings.json"; mkdir "${file%/*}"
   echo "claude --permission-mode auto --settings $file" >"$FAKE/commands"
@@ -201,6 +201,7 @@ uninstall_takes_them_all() {
   git -C "$clone" remote add origin "$T/source.git"; git -C "$clone" fetch -q
   ln -s "$clone/bin/coordinator" "$HOME/.local/bin/coordinator"; ln -s "$new" "$HOME/.claude/herdr-coord"
   ln -s "$clone/themes/co-herdr-blue.json" "$HOME/.claude/themes/co-herdr-blue.json"
+  ln -s heel-theme.json "$HOME/.claude/themes/heel-teal.json"
   passes "$HOME/.local/bin/coh" uninstall --yes
   equals "$(find "$HOME" \( -name '*coh*' -o -name 'co-herdr*' -o -name herdr-coord -o -name coordinator -o -name 'heel*' \) ! -path "$new" ! -path "$HOME/.local/state/heel")" ""
   equals "$(cat "$HERDR_CONFIG_PATH")" "onboarding = false"

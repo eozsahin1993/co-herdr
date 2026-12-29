@@ -36,7 +36,7 @@ wrong_flag_values_are_refused_by_name() {
   refuses --compact-at 0100000
   refuses --animations slow
   refuses --message-color pink
-  refuses --message-color 'blue teal'
+  refuses --message-color blue; has "--message-color is off or theme"
   exits 1 "$coordinator" web "$repo" --coordinator-model auto; has "Coordinator model can be"
   nothing_opened
 }
@@ -101,10 +101,10 @@ starts_without_flags_or_settings() {
 
 every_flag_is_written_to_the_settings() {
   role
-  passes "$coordinator" web "$repo" --review none --merge coordinator --prs stacked --permissions manual --busy-at-once 3 --coordinator-model "opus xhigh" --lead-model "sonnet high" --worker-model auto --compact-at 150k --animations off --message-color teal
+  passes "$coordinator" web "$repo" --review none --merge coordinator --prs stacked --permissions manual --busy-at-once 3 --coordinator-model "opus xhigh" --lead-model "sonnet high" --worker-model auto --compact-at 150k --animations off --message-color theme
   has "permissions manual, model opus, effort xhigh"
   equals "$(setting "Coordinator model") $(setting "Coordinator effort"), $(setting "Lead model") $(setting "Lead effort")" "opus xhigh, sonnet high"
-  equals "$(setting Review) $(setting Merge) $(setting PRs) $(setting Permissions) $(setting Workers) $(setting "Worker model") $(setting "Compact at") $(setting Animations) $(setting "Message color")" "none me stacked manual 3 auto 150k off teal"
+  equals "$(setting Review) $(setting Merge) $(setting PRs) $(setting Permissions) $(setting Workers) $(setting "Worker model") $(setting "Compact at") $(setting Animations) $(setting "Message color")" "none me stacked manual 3 auto 150k off theme"
   # Their names from before.
   passes "$coordinator" two "$repo" --merge me --workers 4
   equals "$(setting Merge) $(setting Workers)" "me 4"
@@ -289,25 +289,24 @@ only_the_coordinator_compacts_early() {
   no_size_in_herdrs_environment
 }
 
-themes_installed() { mkdir -p "$HOME/.claude/themes"; ln -s "$root"/themes/*.json "$HOME/.claude/themes/"; }
 # look <agent>: the part of its settings that colors the user's messages.
 look() { session_settings "$1" | jq -c '{theme, maxProseWidth}'; }
 no_color() { not_called '"theme"'; not_called maxProseWidth; }
 
 the_users_messages_get_the_color_of_the_project() {
-  role; themes_installed
-  passes "$coordinator" init "$repo" --message-color purple
-  equals "$(look app-coord)" '{"theme":"custom:heel-purple","maxProseWidth":90}'
-  equals "$(look app-general)" '{"theme":"custom:heel-purple","maxProseWidth":90}'
-  # Without a repository too, where general has no branch to follow.
-  mkdir "$T/desk"
-  passes "$coordinator" init "$T/desk" --message-color blue-light
-  equals "$(look desk-general)" '{"theme":"custom:heel-blue-light","maxProseWidth":90}'
+  role
+  passes "$coordinator" init "$repo" --message-color theme
+  equals "$(look app-coord)" '{"theme":"custom:heel-theme","maxProseWidth":90}'
+  equals "$(look app-general)" '{"theme":"custom:heel-theme","maxProseWidth":90}'
+  # Without a repository too, where general has no branch to follow. A fixed color from before counts as this one.
+  mkdir "$T/desk"; echo "- Message color: blue-light" >"$HOME/.config/heel/projects/desk.md"
+  passes "$coordinator" init "$T/desk"; lacks "Message color"
+  equals "$(look desk-general)" '{"theme":"custom:heel-theme","maxProseWidth":90}'
   [[ ! -e $HOME/.claude/settings.json ]] || fail "it wrote the user's settings"
 }
 
 without_a_color_nothing_about_it_is_passed() {
-  role; themes_installed
+  role
   passes "$coordinator" one "$repo"
   passes "$coordinator" two "$repo" --message-color off
   equals "$(session_settings two-coord | sed 's/two-coord/one-coord/')" "$(session_settings one-coord)"
@@ -316,12 +315,14 @@ without_a_color_nothing_about_it_is_passed() {
 
 a_color_that_cant_be_used_is_named_and_left_out() {
   role
-  passes "$coordinator" one "$repo" --message-color blue
-  has "the message color blue isn't installed"
-  themes_installed
   by_hand "Message color" pink
-  passes "$coordinator" two "$repo"
-  has "blue-light, teal-light, purple-light, amber-light: pink. Going without"
+  passes "$coordinator" one "$repo"
+  has "isn't off or theme: pink. Going without"
+  no_color
+  # Where the theme can't be written.
+  echo "in the way" >"$HOME/.claude/themes"
+  passes "$coordinator" two "$repo" --message-color theme
+  has "the theme for Message color isn't there"
   no_color
 }
 
@@ -354,18 +355,6 @@ a_theme_of_the_users_with_that_name_is_kept() {
 {"name": "two"}'
   passes "$coordinator" three "$repo"
   equals "$(find "$themes" -type f | wc -l | tr -d ' ')" 3  # ours isn't kept
-}
-
-every_color_has_a_theme() {
-  local color
-  # shellcheck source=agents/claude.sh
-  source "$root/agents/claude.sh"
-  for color in $agent_message_colors; do
-    passes "$root/skills/heel-settings/settings.sh" set "Message color" "$color"
-    [[ $color != theme ]] || continue  # written, not linked
-    passes jq -e '(.base | IN("dark", "light")) and (.overrides.userMessageBackground | test("^#[0-9a-f]{6}$"))' "$root/themes/heel-$color.json"
-  done
-  equals "$(find "$root/themes" -type f | wc -l | tr -d ' ')" "$(($(wc -w <<<"$agent_message_colors") - 1))"
 }
 
 dashboard_installed() { ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"; }
@@ -536,7 +525,6 @@ check the_users_messages_get_the_color_of_the_project
 check without_a_color_nothing_about_it_is_passed
 check a_color_that_cant_be_used_is_named_and_left_out
 check a_theme_of_the_users_with_that_name_is_kept
-check every_color_has_a_theme
 check the_color_theme_goes_by_herdrs
 check init_opens_one_dashboard_and_none_for_general
 check without_a_repository_the_dashboard_knows_it
