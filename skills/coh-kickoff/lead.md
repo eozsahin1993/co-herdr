@@ -98,4 +98,5 @@ END
 
 It isn't needed when you only wait for a background job of your own, such as CI: your next turn comes. Nor
 when the user wrote to you here: then hand over once what the coordinator asked for is done.
-If you forget it, you're sent back once.
+If you forget it, you're sent back once. It counts for that turn and that commit only: when you go on after it,
+as when a job of yours ends or you push once more, hand over again.
