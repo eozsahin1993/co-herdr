@@ -124,7 +124,14 @@ out=$(in_terminal spaces '' "\$ $work/both-are-back" '\x02' "" q -- "$HOME/.loca
   "$HOME/.local/bin/herdr" plugin log list --plugin heel --limit 1 | PATH="$HOME/.local/bin:$PATH" jq -r '.result.logs[] | .stdout, .stderr'
   fail "after a restart of herdr, the two sessions didn't come back"
 }
-echo "ok    after a restart of herdr, both sessions come back by themselves"
+# herdr knows a Claude that is still starting by no name yet, and an /exit for it would be lost.
+in_herdr() { "$HOME/.local/bin/herdr" "$1" list | PATH="$HOME/.local/bin:$PATH" jq "${@:2}"; }
+rest() { in_herdr agent -e '[.result.agents[] | select(.agent_status | IN("idle", "done")) | .name] | sort == ["website-coord", "website-general"]' >/dev/null; }
+for _ in {1..60}; do ! rest || break; sleep 0.5; done
+rest || fail "after a restart of herdr, the two sessions didn't come to rest: $(in_herdr agent -c '[.result.agents[] | {name, agent_status}]')"
+left=$(in_herdr pane -r '.result.panes | group_by(.workspace_id)[] | select(any(.[]; .agent == "claude")) | .[] | select((.label // "") == "" and .agent != "claude") | .pane_id')
+[[ -z $left ]] || fail "after a restart of herdr, there are panes that nobody needs: $left"
+echo "ok    after a restart of herdr, both sessions come back by themselves, and leave no other pane open"
 
 out=$("$HOME/.local/bin/coh" uninstall --yes 2>&1) && fail "it uninstalled itself under a running coordinator"
 for name in website-coord website-general; do "$HOME/.local/bin/herdr" agent prompt "$name" /exit >/dev/null 2>&1; done

@@ -498,7 +498,8 @@ STUB
   leaves; left_running; equals "$(jq -r 'select(.pane_id == "p3") | .typed' "$FAKE/panes")" ls
 }
 a_known_prompt_can_change_too() {
-  plain; echo "DIR ❯ {}" >"$FAKE/prompt"; touch "$FAKE/children-change"  # so the first new pane stays, and the next one opens early
+  # The one it had shows the whole prompt at once. As the children change, the first new pane stays, and the next one opens early.
+  plain; echo "DIR ❯ {}" >"$FAKE/prompt"; echo "web-coord main ❯ " >"$FAKE/screen-p1"; touch "$FAKE/children-change"
   printf '#!/bin/bash\nkill -0 %s 2>/dev/null || echo "DIR main ❯ {}" >"$FAKE/prompt"\n' "$pid" >"$T/bin/sleep"
   resume; ended; beside p1; called "--pane p3 "
 }
