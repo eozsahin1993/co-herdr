@@ -15,7 +15,7 @@ env:
 jobs:
   scripts:
     runs-on: ubuntu-latest
-    timeout-minutes: 20  # all tests take about 10
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
