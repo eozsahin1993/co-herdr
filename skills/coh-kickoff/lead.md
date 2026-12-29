@@ -7,11 +7,15 @@ with workers for the parts that stand on their own. This holds for every lead.
 ## Rules
 
 - Read CLAUDE.md, and the AGENTS.md of every folder you touch, first.
+- If the topic goes on in another branch, as for a next pull request, check that one out in
+  your worktree: `git switch`. The coordinator's scripts go by it, and yours stays until it's merged too.
 - Commit on your own branch, with conventional commit messages (`fix:`,
   `feat:`, `test:` and so on). Push and open the pull request yourself. Never
   merge, and never push to the default branch.
 - Run only the tests your change touches; CI runs the rest. If a push is refused because
-  quick checks failed, fix what it names: never push with `--no-verify`.
+  quick checks failed, fix what it names: never push with `--no-verify`. Where a push waits for such checks
+  it can take 5 minutes, so run `git push` in the background, or give it 10, and commit nothing on that
+  branch until it's through.
 - Never put secrets, keys or private data into commits, logs or messages.
 - Stay on this topic. Anything unrelated goes in your report, not in the change.
 

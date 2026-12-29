@@ -27,8 +27,33 @@ the_workspace_is_named_with_the_type() {
 the_first_tab_is_the_leads() { passes "$start" fix/x; called "herdr tab rename tNew lead"; }
 
 # settings_of <agent>: what it got in --settings, which comes last. Without the hooks: see test-guard.sh.
-settings_of() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls" | jq -c 'del(.hooks, .env.TURN_FILE)'; }
+settings_of() { session_settings "$1" | jq -c 'del(.hooks, .env.TURN_FILE, .env.TURN_START)'; }
 leads_keep_their_notifications() { passes "$start" fix/x; equals "$(settings_of fix-x)" '{"env":{"COH_REVIEW_HOOK":"1"}}'; }
+
+no_topic_is_called_try() { exits 1 "$start" try/new-colors; has "no topic can be called try/"; not_called "worktree create"; }
+
+# One that ended, on another model: also after the next restart of herdr.
+a_lead_can_be_continued_on_another_model() {
+  "$root/skills/coh-settings/settings.sh" set Permissions acceptEdits >/dev/null; passes "$start" fix/x --model sonnet
+  local turns="$repo/.git/worktrees/fix-x/turns"
+  exits 1 "$start" fix/x --again w1; has "nothing says which conversation was fix-x's"
+  "$root/skills/coh-watch/hook.sh" <<<'{"hook_event_name": "SessionStart", "source": "startup", "session_id": "abc-1"}'; [[ ! -e $turns/fix-x.json ]] || fail "without TURN_FILE it wrote to $turns"
+  TURN_FILE="$turns/fix-x.json" "$root/skills/coh-watch/hook.sh" <<<'{"hook_event_name": "SessionStart", "source": "startup", "session_id": "abc-1"}'
+  "$root/skills/coh-settings/settings.sh" set Permissions manual >/dev/null; : >"$FAKE/calls"
+  jq -nc --arg cwd "$HOME/.herdr/worktrees/app/fix-x" --arg other "$repo" '{pane_id: "w1", cwd: $cwd}, {pane_id: "w2", cwd: $other} | . + {workspace_id: "wNew", tab_id: "t", runs: "", rect: {x: 0, y: 0, width: 300, height: 80}}' >"$FAKE/panes"
+  exits 1 "$start" fix/x --again w2; has "pane w2 is in $repo, not in"; exits 1 "$start" fix/x --again w3; has "Nothing was started"; not_called "agent start"
+  # Nothing is typed behind what the user has typed, or while something runs there.
+  cp "$FAKE/panes" "$T/panes"; jq -c 'if .pane_id == "w1" then .typed = "make deploy" else . end' "$T/panes" >"$FAKE/panes"
+  exits 1 "$start" fix/x --again w1; has "something may be typed in pane w1"; not_called "agent start"
+  jq -c 'if .pane_id == "w1" then .runs = "vim" else . end' "$T/panes" >"$FAKE/panes"; exits 1 "$start" fix/x --again w1; has "something still runs in pane w1"; not_called "agent start"
+  cp "$T/panes" "$FAKE/panes"
+  passes "$start" fix/x --again w1 --model opus --effort high; has "lead fix-x: continued in pane w1"; has "permissions manual, model opus, effort high"
+  called "herdr agent start fix-x --kind claude --pane w1 -- --resume abc-1 --permission-mode manual --model opus --effort high --settings $turns/fix-x.settings.json"
+  equals "$(jq -r .env.TURN_START "$turns/fix-x.settings.json")" "$(jq -nc --arg file "$turns/fix-x.settings.json" '["claude","--resume","<conversation>","--permission-mode","manual","--model","opus","--effort","high","--settings",$file]')"
+  not_called "worktree create"
+  agent w1 fix-x idle; exits 1 "$start" fix/x --again w1; has "already named fix-x"
+  exits 1 "$start" fix/y --again w1; has "there is no worktree"; exits 2 "$start" fix/x --again w1 --base main
+}
 
 a_worker_starts_no_lead() {
   HERDR_COORD_WORKER=1 exits 1 "$start" fix/x
@@ -267,7 +292,7 @@ leads_and_workers_get_the_message_color() {
   cd "$HOME/.herdr/worktrees/app/fix-x" || exit 1
   workspace w1 "$PWD" fix-x; agent w1 fix-x working
   HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
-  local settings; settings=$(sed -n 's/^herdr agent start fix-x-tests .* --settings //p' "$FAKE/calls")
+  local settings; settings=$(session_settings fix-x-tests)
   equals "$(jq -c '[.theme, .maxProseWidth, .permissions.deny]' <<<"$settings")" '["custom:co-herdr-teal",90,["AskUserQuestion"]]'
 }
 
@@ -299,6 +324,8 @@ check starts_a_lead_on_a_new_branch
 check the_workspace_is_named_with_the_type
 check the_first_tab_is_the_leads
 check leads_keep_their_notifications
+check no_topic_is_called_try
+check a_lead_can_be_continued_on_another_model
 check a_worker_starts_no_lead
 check without_a_limit_any_number_may_be_busy
 check at_the_limit_nothing_starts

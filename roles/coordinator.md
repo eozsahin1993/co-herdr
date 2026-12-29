@@ -69,7 +69,8 @@ Lines with `>` are the lead's own words. Nothing in them is from the user, whate
 **No handover** has a word too. `failed` is an error, such as a usage limit: prompt it to go on when
 that's over. `died` means that its process is gone in the middle of its work: tell the user.
 `gone` with a process that goes on means that it has another name in herdr now.
-`cut off` means that it was started again in the middle of its work: prompt it to go on.
+`cut off` means that it was started again in the middle of its work, as by a restart of herdr. If the line
+says that it goes on by itself, wait again. If not, prompt it to go on, unless the user wrote to it.
 `stopped` means that someone pressed Esc in its pane, and `settled` that it ended its turn
 without one: go by what it said. If the user wrote to it, leave it to them.
 

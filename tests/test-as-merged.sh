@@ -83,6 +83,74 @@ a_forks_pull_request_is_compared_with_its_base() {
   ref=refs/pull/7/merge passes checks pull_request merged theirs; has touched=false
 }
 
+# --- The try before a push ---
+
+# a_try <branch> <seconds of its run> <conclusion> <conclusion of a job>...: the run of checks.yml that gh tells of, for the commit
+# that is checked out.
+a_try() {
+  local branch=$1 at=$2 ended=$3; shift 3
+  jq -nc --arg branch "$branch" --arg ended "$ended" --argjson at "$((1800000000 + at))" '{workflow_runs: [{id: 7, path: ".github/workflows/checks.yml",
+    head_branch: $branch, conclusion: $ended, created_at: ($at | todateiso8601), html_url: "https://at.example/7"}]}' >"$T/runs"
+  jq -nc '{jobs: [$ARGS.positional[] | {conclusion: .}]}' --args "$@" >"$T/jobs"
+}
+# counts <true or false> <branch> [<workflow>]: what the first job of a push of that branch says, with main as it was at $PUSHED.
+counts() {
+  : >"$T/output"; : >"$T/asked"; mkdir -p "$T/gh"
+  cat >"$T/gh/gh" <<'GH'
+#!/usr/bin/env bash
+echo "$*" >>"$T/asked"
+[[ ! -e $T/no-gh ]] || { echo "no answer" >&2; exit 1; }
+case $2 in */jobs\?*) json=$T/jobs ;; *"head_sha=$TRIED&"*) json=$T/runs ;; *) exit 1 ;; esac
+jq -r "$4" "$json"
+GH
+  chmod +x "$T/gh/gh"; export T
+  # As its try made it, elsewhere and earlier.
+  TRIED=$(TZ=Asia/Tokyo GIT_AUTHOR_NAME=else "$root/.github/tried.sh" --commit HEAD); export TRIED; [[ $TRIED != "$(git rev-parse HEAD)" ]] || fail "the same"
+  [[ -n ${not_known:-} ]] || passes checks "${event:-push}" "$2"
+  passes env -C "$T/run" PATH="$T/gh:$PATH" GITHUB_EVENT_NAME="${event:-push}" GITHUB_REF="${ref:-refs/heads/$2}" GITHUB_SHA="$(git rev-parse HEAD)" GITHUB_OUTPUT="$T/output" \
+    GITHUB_REPOSITORY=me/app GITHUB_WORKFLOW_REF="me/app/.github/workflows/${3:-checks}.yml@refs/heads/$2" PUSHED_AT="$((1800000000 + ${PUSHED:-100}))" "$root/.github/tried.sh"
+  equals "$(cat "$T/output")" "green=$1"
+}
+
+a_green_try_of_the_same_with_the_same_main_counts() {
+  made; at 10; on feat/x mine 1; at 50; on main new 1; git checkout -q feat/x
+  local try; try=try/$(git rev-parse --short=7 HEAD)-1800000060
+  a_try "$try" 62 success success skipped; counts true feat/x
+  has "::notice::Nothing runs a second time: all of it has passed for $(git rev-parse --short=7 HEAD) with main at $(git rev-parse --short=7 main), in the try before this push: https://at.example/7"
+  # Main has moved on since, or had when the clock of the one who pushed was wrong, or its run was late.
+  at 80; on main newer 1; git checkout -q feat/x; counts false feat/x
+  PUSHED=70 counts true feat/x
+  a_try "${try%-*}-1800000090" 62 success success; counts false feat/x
+  a_try "$try" 90 success success; counts false feat/x
+}
+
+only_a_try_that_passed_in_each_job_counts() {
+  made; at 10; on feat/x mine 1
+  local try; try=try/$(git rev-parse --short=7 HEAD)-1800000060
+  a_try "$try" 62 success success failure; counts false feat/x
+  a_try "$try" 62 success success cancelled; counts false feat/x
+  a_try "$try" 62 success success null; counts false feat/x
+  a_try "$try" 62 success skipped; counts false feat/x
+  a_try "$try" 62 success; counts false feat/x
+  a_try "$try" 62 cancelled success skipped; counts false feat/x
+  a_try try/mine 62 success success; counts false feat/x
+  a_try feat/x 62 success success; counts false feat/x
+  a_try "$try" 62 success success; counts false feat/x install
+  echo '{"workflow_runs": []}' >"$T/runs"; counts false feat/x
+  # Before there was a main, for both.
+  a_try "${try%-*}-1700000000" 62 success success; PUSHED=-100000000 not_known=1 counts false feat/x
+  touch "$T/no-gh"; counts false feat/x; has "::notice::GitHub doesn't say whether a try has checked this already, so all of it runs"
+}
+
+elsewhere_nobody_asks_for_a_try() {
+  made; at 10; on feat/x mine 1; git push -q origin "HEAD:refs/heads/try/1234567-1800000060"
+  a_try "try/$(git rev-parse --short=7 HEAD)-1800000060" 62 success success
+  counts false try/1234567-1800000060; equals "$(cat "$T/asked")" ""
+  git checkout -q main; counts false main; equals "$(cat "$T/asked")" ""
+  ref=refs/tags/v1 counts false main; equals "$(cat "$T/asked")" ""
+  at 20; on main more 1; git merge -q --no-edit feat/x; git push -q origin main; event=pull_request ref=refs/pull/1/merge counts false main; equals "$(cat "$T/asked")" ""
+}
+
 # --- The workflows ---
 
 # those_with <event>: the workflows that it starts.
@@ -146,6 +214,17 @@ a_failed_job_fails_no_run_of_a_try() {
   done
 }
 
+# Else a job would run again, or none would.
+after_a_green_try_no_other_job_runs() {
+  local file
+  equals "$(grep -A1 '^    needs: tried$' "$workflows/checks.yml" | grep -c 'untried')" "$(( $(grep -c '^    runs-on:' "$workflows/checks.yml") - 1 ))"
+  grep -qF "if: &untried needs.tried.outputs.green != 'true'" "$workflows/checks.yml" || fail "checks.yml doesn't ask for the try"
+  for file in install panes; do
+    grep -qF "touched: \${{ steps.paths.outputs.touched == 'true' && steps.tried.outputs.green != 'true' }}" "$workflows/$file.yml" || fail "$file.yml doesn't ask for the try"
+  done
+  equals "$(grep -l 'run: .github/tried.sh' "$workflows"/*.yml | sed 's|.*/||' | paste -sd ' ' -)" "checks.yml install.yml panes.yml"
+}
+
 only_main_and_a_version_can_write() {
   local file
   for file in $(those_with push; those_with pull_request); do
@@ -164,6 +243,10 @@ check main_versions_and_pull_requests_are_checked_as_they_are
 check touched_is_all_that_the_branch_changes_and_nothing_of_mains
 check on_main_it_is_what_the_push_changed
 check a_forks_pull_request_is_compared_with_its_base
+check a_green_try_of_the_same_with_the_same_main_counts
+check only_a_try_that_passed_in_each_job_counts
+check elsewhere_nobody_asks_for_a_try
+check after_a_green_try_no_other_job_runs
 check every_push_runs_the_checks_and_none_runs_twice
 check a_pull_request_whose_push_ran_nothing_is_red
 check a_newer_push_ends_the_older_run_but_never_on_main_or_for_a_version

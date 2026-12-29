@@ -4,7 +4,8 @@ name: checks
 # (.github/as-merged.sh). The pull request then doesn't run them again: only one from a fork does, whose pushes nobody sees here.
 #
 # A push of Claude's was on a branch try/<commit>-<time> before (tests/try.sh). There a failed job doesn't fail the run, here and in the
-# other workflows of a push, as GitHub would write a mail for each: tests/try.sh reads how the jobs went.
+# other workflows of a push, as GitHub would write a mail for each: tests/try.sh reads how the jobs went. If all were green, the push
+# itself runs nothing a second time, unless main has moved on (.github/tried.sh).
 on:
   push:
     branches: ['**']
@@ -24,8 +25,27 @@ env:
   PUSHED_AT: ${{ github.event.repository.pushed_at }}  # for .github/as-merged.sh
 
 jobs:
+  # Whether the try before this push has checked exactly this. Then the others are skipped, and the run is green by that.
+  tried:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      green: ${{ steps.tried.outputs.green }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: .github/as-merged.sh
+      - id: tried
+        run: .github/tried.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   lints:
-    if: &once github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    needs: tried
+    if: &untried needs.tried.outputs.green != 'true'
     continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -39,7 +59,8 @@ jobs:
 
   # The checks of all test files, dealt out one by one. For more or fewer machines, change only the length of `part`.
   tests:
-    if: *once
+    needs: tried
+    if: *untried
     strategy:
       fail-fast: false
       matrix:

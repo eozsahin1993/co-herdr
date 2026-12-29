@@ -23,6 +23,8 @@ set -euo pipefail
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=skills/coh-watch/turn.sh
 source "$here/turn.sh"
+# shellcheck source=skills/coh-watch/ci-runs.sh
+source "$here/ci-runs.sh"
 
 usage() { sed -n '5,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 die() { echo "handover.sh: $*. Nothing was handed over" >&2; exit 1; }
@@ -91,28 +93,23 @@ if tree=$(turn_tree "$file") && cd "$tree"; then
       if [[ $state == ready ]]; then
         [[ $pushed == "$head" ]] || wrong+=("#$number is at ${pushed:0:7}, and the branch here at ${head:0:7}: push it")
         # One of which all was skipped, and that didn't run for the push, may have checked nothing: may-merge.sh finds that out.
-        runs_on_it() {
-          gh run list "$@" --commit "$pushed" --limit 100 --json workflowName,event,status,conclusion,databaseId \
-            --jq 'group_by(.workflowName)[] | [group_by(.event)[] | max_by(.databaseId) | .result = if .status == "completed" then .conclusion else .status end]
-              | if all(.[]; .result == "skipped" and .event != "push") then .[:1][] | .result = "unchecked" else .[] end | "\(.result) \(.workflowName)"' 2>/dev/null
-        }
-        # The branch may have had another name when they ran.
-        if ! runs=$(runs_on_it --branch "$branch") || { [[ -z $runs ]] && ! runs=$(runs_on_it); }; then
-          fact "CI couldn't be read"
+        if ! runs=$(ci_runs "$branch" "$pushed" 2>/dev/null); then fact "CI couldn't be read"
+        elif [[ $runs == tried ]]; then wrong+=("$(ci_tried "$branch" "$pushed")$([[ $branch == try/* ]] || echo " in the background")")
         elif [[ -z $runs ]]; then
           if (( $(date +%s) - $(git log -1 --format=%ct) < 120 )); then wrong+=("CI has no run for ${pushed:0:7} yet, which is new: wait for it with watch-ci.sh $branch in the background")
           else fact "no CI run"; fi
         else
-          bad=false unchecked=false
-          while read -r result workflow; do
+          bad=false unchecked=false green=false
+          while IFS=$'\t' read -r result _ workflow _; do
             case $result in
-              success|skipped|neutral) ;;
+              success) green=true ;;
+              skipped|neutral) ;;
               unchecked) unchecked=true; fact "all of $workflow was skipped" ;;
               queued|in_progress|waiting|pending|requested) bad=true; wrong+=("CI still runs: $workflow. Wait for it with watch-ci.sh $branch in the background") ;;
               *) bad=true; wrong+=("CI isn't green: $workflow is $result") ;;
             esac
           done <<<"$runs"
-          $bad || { $unchecked && [[ $runs != *success* ]]; } || fact "CI green"
+          $bad || { $unchecked && ! $green; } || fact "CI green"
         fi
       fi
     fi

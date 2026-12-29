@@ -7,7 +7,7 @@ source "$(dirname "$0")/lib.sh"
 # made: a commit on feat/x with try.sh and two workflows for each push. gh says of a run what is in $T/runs and $T/jobs.<run>, and
 # writes down what is at the remote each time it's asked.
 made() {
-  mkdir -p tests .github/workflows "$T/bin"; cp "$root/tests/try.sh" tests/
+  mkdir -p tests .github/workflows "$T/bin"; cp "$root/tests/try.sh" tests/; cp "$root/.github/tried.sh" .github/
   cp "$root"/.github/workflows/{checks,install,release,perf}.yml .github/workflows/; save first; git push -q origin main
   git checkout -q -b feat/x; echo 1 >mine; save mine; commit=$(git rev-parse HEAD)
   export COH_TRY_EVERY=0.05 PATH="$T/bin:$PATH" T
@@ -32,12 +32,12 @@ GH
   runs completed completed >"$T/runs"; jobs lints:success "tests (1):success" >"$T/jobs.1"; jobs touched:success linux:skipped >"$T/jobs.2"
 }
 save() { git add -A; git commit -q -m "$1"; }
-# runs <status of checks> [<status of install>]: their runs, which are never red themselves.
+# runs <status of checks> [<status of install>]: their runs, which are never red themselves. CONCLUSION is that of checks.
 runs() {
   local n=0 name json=""
   for name in checks install; do
     n=$((n + 1)); [[ -n ${!n:-} ]] || continue
-    json+=$(jq -nc --arg name "$name" --arg status "${!n}" --argjson id "$n" '{id: $id, status: $status, conclusion: "success", html_url: "https://at.example/\($id)", path: ".github/workflows/\($name).yml"}')
+    json+=$(jq -nc --arg name "$name" --arg status "${!n}" --argjson id "$n" '{id: $id, status: $status, conclusion: (if $id == 1 then env.CONCLUSION // "success" else "success" end), html_url: "https://at.example/\($id)", path: ".github/workflows/\($name).yml"}')
   done
   jq -sc '{workflow_runs: .}' <<<"$json"
 }
@@ -47,7 +47,10 @@ for_a_person="A person can push it all the same, in a terminal of their own: git
 
 when_all_is_green_it_passes_and_leaves_no_branch() {
   made; passes tests/try.sh; has "${commit:0:7} passed all checks at GitHub, with main at $(git rev-parse --short=7 main) merged in"; has "https://at.example/2"
-  equals "$(cut -f1 "$T/there")" "$commit"; [[ $(cut -f2 "$T/there") =~ ^refs/heads/try/${commit:0:7}-[0-9]{10}$ ]] || fail "it was $(cat "$T/there")"
+  # The same files on top of it, but not itself.
+  local tried; tried=$(cut -f1 "$T/there"); git fetch -q "$T/origin.git" "$tried" 2>/dev/null || true
+  equals "$(git rev-parse "$tried^" "$tried^{tree}")" "$(git rev-parse "$commit" "$commit^{tree}")"; grep -q "head_sha=$tried&" "$T/asked" || fail "it asked for another"
+  [[ $(cut -f2 "$T/there") =~ ^refs/heads/try/${commit:0:7}-[0-9]{10}$ ]] || fail "it was $(cat "$T/there")"
   equals "$(tries)" ""
   # Not again, unless main has moved on.
   : >"$T/asked"; passes tests/try.sh; has "has passed all checks at GitHub already"; equals "$(cat "$T/asked")" ""
@@ -59,13 +62,25 @@ a_red_job_is_what_counts() {
   made; jobs lints:success "tests (1):failure" "tests (2):timed_out" >"$T/jobs.1"
   { printf 'tests (1)\tRun tests/run.sh\t2026-01-01T00:00:00.1Z %s\n' '##[group]Run tests/run.sh' 'the command' '##[endgroup]' '      stopped up to step 3' 'ok    move: works' \
       $'      expected: \033[31mapple\033[0m' '      got:      pear' 'FAIL  fruit: is an apple' 'ok    late: works'
-    printf 'tests (2)\tRun tests/run.sh\t2026-01-01T00:00:00.1Z FAIL  other: works\n'; } >"$T/log.1"
+    printf 'tests (2)\tRun tests/run.sh\t2026-01-01T00:00:00.1Z %s\n' "$(printf '%5000s' '' | tr ' ' x)" 'FAIL  other: works'; } >"$T/log.1"
   exits 1 tests/try.sh; has "FAIL  checks at GitHub, with main at"; has "merged in: failure tests (1), timed_out tests (2)"; has "https://at.example/1"
-  has $'tests (1):\n        expected: apple\n        got:      pear\n  FAIL  fruit: is an apple\ntests (2):\n  FAIL  other: works'
+  has $'tests (1):\n        expected: apple\n        got:      pear\n  FAIL  fruit: is an apple\ntests (2):\n  xxx'; has $'xxx\n  FAIL  other: works'; (( ${#out} < 2000 )) || fail "too much: ${#out}"
   lacks "ok   "; lacks "step 3"; lacks "the command"; lacks "FAIL  install"; equals "$(tries)" ""
   exits 1 tests/try.sh; lacks already
   jobs lints:skipped tests:skipped >"$T/jobs.1"; exits 1 tests/try.sh; has "none of its jobs ran"
   jobs tests:cancelled >"$T/jobs.1"; exits 1 tests/try.sh; has "cancelled tests"
+  # Ended before its last job began, which then counts as skipped.
+  jobs lints:success tests:skipped >"$T/jobs.1"; CONCLUSION=cancelled runs completed completed >"$T/runs"; exits 1 tests/try.sh; has "the run is cancelled"
+}
+
+what_fails_by_chance_is_named() {
+  made; jobs "tests (1):failure" >"$T/jobs.1"; printf 'tests (1)\tRun\t2026-01-01T00:00:00.1Z %s\n' "FAIL  fruit: is an apple" "FAIL  fruit: is an apple" >"$T/log.1"
+  exits 1 tests/try.sh; has "push once more"; lacks "by chance: fix it"
+  # A change that mends it isn't chance.
+  git commit -q --allow-empty -m "the same files"; local same; same=$(git rev-parse HEAD); echo 2 >mine; save mended
+  jobs "tests (1):success" >"$T/jobs.1"; passes tests/try.sh; lacks "fruit"
+  passes tests/try.sh "$same"; has $'fails by chance: fix it, or name it in your report\n        fruit: is an apple'
+  equals "$(grep -c "is an apple" <<<"$out")" 1
 }
 
 it_waits_for_each_workflow_that_a_push_starts() {
@@ -115,6 +130,7 @@ some_are_not_tried() {
 
 check when_all_is_green_it_passes_and_leaves_no_branch
 check a_red_job_is_what_counts
+check what_fails_by_chance_is_named
 check it_waits_for_each_workflow_that_a_push_starts
 check without_an_answer_it_is_refused_with_a_way_for_a_person
 check stopped_it_takes_its_branch_along_and_a_later_one_what_is_left

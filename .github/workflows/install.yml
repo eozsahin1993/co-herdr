@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      touched: ${{ steps.paths.outputs.touched }}
+      touched: ${{ steps.paths.outputs.touched == 'true' && steps.tried.outputs.green != 'true' }}  # not again after a green try
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,6 +49,10 @@ jobs:
           'tests/test-get.sh'
           'tests/test-init.sh'
           '.github/workflows/install.yml'
+      - id: tried
+        run: .github/tried.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   linux:
     needs: touched

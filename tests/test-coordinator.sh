@@ -231,7 +231,7 @@ init_refuses_a_folder_name_without_letters() {
 # session_settings <agent>: what that Claude got in --settings, which comes last.
 session_settings() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls"; }
 # compaction <agent>: the part of it that says when to compact.
-compaction() { session_settings "$1" | jq -c '{autoCompactWindow, env}'; }
+compaction() { session_settings "$1" | jq -c '{autoCompactWindow, env: (.env | del(.TURN_START))}'; }
 no_size_in_herdrs_environment() { [[ ! -s $FAKE/compact-env ]] || fail "herdr was called with $(cat "$FAKE/compact-env")"; }
 compacts_at_no_set_size() { not_called autoCompactWindow; not_called COMPACT; }
 compacts_at() { echo "{\"autoCompactWindow\":$1,\"env\":{\"COH_REVIEW_HOOK\":\"1\",\"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS\":\"$1\"}}"; }
@@ -298,11 +298,11 @@ the_users_messages_get_the_color_of_the_project() {
   role; themes_installed
   passes "$coordinator" init "$repo" --message-color purple
   equals "$(look app-coord)" '{"theme":"custom:co-herdr-purple","maxProseWidth":90}'
-  equals "$(session_settings app-general)" '{"theme":"custom:co-herdr-purple","maxProseWidth":90}'
+  equals "$(look app-general)" '{"theme":"custom:co-herdr-purple","maxProseWidth":90}'
   # Without a repository too, where general has no branch to follow.
   mkdir "$T/desk"
   passes "$coordinator" init "$T/desk" --message-color blue-light
-  equals "$(session_settings desk-general)" '{"theme":"custom:co-herdr-blue-light","maxProseWidth":90}'
+  equals "$(look desk-general)" '{"theme":"custom:co-herdr-blue-light","maxProseWidth":90}'
   [[ ! -e $HOME/.claude/settings.json ]] || fail "it wrote the user's settings"
 }
 
@@ -310,7 +310,7 @@ without_a_color_nothing_about_it_is_passed() {
   role; themes_installed
   passes "$coordinator" one "$repo"
   passes "$coordinator" two "$repo" --message-color off
-  equals "$(session_settings two-coord)" "$(session_settings one-coord)"
+  equals "$(session_settings two-coord | sed 's/two-coord/one-coord/')" "$(session_settings one-coord)"
   no_color
 }
 
@@ -333,7 +333,7 @@ the_color_theme_goes_by_herdrs() {
   local file="$HOME/.claude/themes/co-herdr-theme.json"
   passes "$coordinator" init "$repo" --message-color theme
   equals "$(look app-coord)" '{"theme":"custom:co-herdr-theme","maxProseWidth":90}'
-  equals "$(session_settings app-general)" '{"theme":"custom:co-herdr-theme","maxProseWidth":90}'
+  equals "$(look app-general)" '{"theme":"custom:co-herdr-theme","maxProseWidth":90}'
   equals "$(jq -c '[.base, .overrides.claude]' "$file")" '["dark","#81a1c1"]'
   herdr_theme tokyo-night-day
   passes "$coordinator" web "$repo"
@@ -469,7 +469,7 @@ the_coordinator_gets_the_status_line_and_general_does_not() {
   role; dashboard_installed
   passes "$coordinator" init "$repo"
   equals "$(session_settings app-coord | jq -c .statusLine)" '{"type":"command","command":"~/.config/heel/dashboard/status-line.sh"}'
-  [[ $(grep 'agent start app-general' "$FAKE/calls") != *--settings* ]] || fail "general got it too"
+  equals "$(session_settings app-general | jq -c keys)" '["env","hooks"]'
 }
 
 the_coordinator_goes_without_what_its_role_never_uses() {

@@ -36,18 +36,35 @@ EOF
 fi
 if [[ ${1:-} == --hook ]]; then
   # "<local ref> <commit> <remote ref> <what's there>". Not for a tag, whose checks are the release's, nor to delete a branch. And
-  # a branch of tests/try.sh is there to be checked.
-  while read -r _ commit ref there; do
-    [[ $ref == refs/heads/* && $ref != refs/heads/try/* && $commit == *[!0]* ]] || continue
+  # a branch of tests/try.sh is there to be checked. No other may look like one: it would go out unchecked, and a try's runs never fail.
+  checked=()
+  while read -r from commit ref there; do
+    [[ $ref == refs/heads/* && $commit == *[!0]* ]] || continue
+    if [[ $ref == refs/heads/try/* ]]; then
+      of=$(git rev-parse --verify --quiet "$commit^" || true)
+      if [[ -n $of && $ref =~ ^refs/heads/try/([0-9a-f]{7})-[0-9]{10}$ && ${BASH_REMATCH[1]} == "${of:0:7}" && $(.github/tried.sh --commit "$of") == "$commit" ]]; then continue; fi
+      printf 'Not pushed: try/ is only for the branches that tests/try.sh makes by itself. Give %s another name\n' "${ref#refs/heads/}" >&2
+      exit 1
+    fi
     if [[ $there != *[!0]* ]] || ! git cat-file -e "$there" 2>/dev/null; then there=""; fi
     if ! COH_REMOTE=${2:-} tests/before-push.sh "$commit" ${there:+"$there"} </dev/null >&2; then
       printf '\nNot pushed: %s failed its quick checks, as said above. CI would fail too. Fix them, commit, and push again.\nOne test file alone: tests/run.sh <name>. All of these: tests/before-push.sh\n' "${commit:0:7}" >&2
       exit 1
     fi
+    checked+=("$from $commit")
     # Main itself is checked as it is there.
     [[ $ref != refs/heads/main ]] || continue
     if ! tests/try.sh "$commit" ${2:+"$2"} </dev/null >&2; then
       printf '\nNot pushed: %s has not passed all checks at GitHub, as said above. Fix what failed, commit, and push again.\nOne test file alone: tests/run.sh <name>\n' "${commit:0:7}" >&2
+      exit 1
+    fi
+  done
+  # Over https git looks up only now what the name stands for, and would push a commit that came meanwhile, with nothing checked.
+  for one in ${checked[@]+"${checked[@]}"}; do
+    from=${one% *} commit=${one##* }
+    is=$(git rev-parse --verify --quiet "$from^{commit}" || true)
+    if [[ $is != "$commit" ]]; then
+      printf '\nNot pushed: %s was checked, but %s is at %s by now, which git would push instead. Push again, and commit nothing while a push runs.\n' "${commit:0:7}" "${from#refs/heads/}" "${is:0:7}" >&2
       exit 1
     fi
   done

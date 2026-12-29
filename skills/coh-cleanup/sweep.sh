@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # List the worktrees of the topics of the repo you run it in, each marked:
 #   done  nothing open: removable
+#   read  all of its branch is merged, but its lead has commits in another one that isn't, was cut off or
+#         waits for the coordinator, or the user wrote to it or a worker: only the coordinator can say
+#         whether that is settled
 #   keep  an open pull request, or one based on its branch, a working or blocked
-#         agent or its background job, uncommitted files, a hold, or a branch with
-#         nothing committed yet
+#         agent or its background job, uncommitted files, a hold, a branch with
+#         nothing committed yet, or a pull request of its lead's from another branch
 #   ask   commits that are in no merged pull request and not in the default
 #         branch: only the user can say they're abandoned
-# and remove the ones you name, each only if it is still "done" then.
+# and remove the ones you name, each only if it is still "done" or "read" then.
 #
 #   sweep.sh                          list
 #   sweep.sh --remove <topic>...      remove: worktree, its agents, local and remote branch.
@@ -33,6 +36,8 @@
 set -euo pipefail
 # shellcheck source=skills/coh-watch/background-job.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-watch/background-job.sh"
+# shellcheck source=skills/coh-watch/turn.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-watch/turn.sh"
 waiting="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-watch/waiting.sh"
 
 usage() { echo "usage: sweep.sh [--remove <topic>... | --remove-done | --check <topic> [--but <pane>] | --drop <topic> <state>]" >&2; exit 2; }
@@ -91,6 +96,93 @@ in_use() {
   [[ -z $based ]] || echo "pull request #$based is based on it"
 }
 
+# merged_with <branch> <commit>: whether one of its merged pull requests had that commit, or more, such as from GitHub's "Update
+# branch". Fails with 2 if GitHub can't say.
+merged_with() {
+  local heads head
+  heads=$(gh pr list -R "$repo" --state merged --head "$1" --json headRefOid --jq '.[].headRefOid') || return 2
+  while IFS= read -r head; do
+    [[ -n $head ]] || continue
+    if [[ $head == "$2" ]]; then return; fi
+    git cat-file -e "$head^{commit}" 2>/dev/null || git fetch --quiet --no-write-fetch-head origin "$head" 2>/dev/null </dev/null || continue
+    if git merge-base --is-ancestor "$2" "$head" 2>/dev/null; then return; fi
+  done <<<"$heads"
+  return 1
+}
+# isnt_there <argument of gh>...: whether GitHub says that there is no such thing, and didn't just fail.
+isnt_there() { [[ $(gh "$@" 2>&1 </dev/null || true) == *"Could not resolve to a "* ]]; }
+# pulls_of <path>: the branches of the open pull requests that the sessions of the lead and the workers there have worked with.
+# Fails if GitHub can't say.
+pulls_of() {
+  local git file id of number is
+  git=$(git -C "$1" rev-parse --absolute-git-dir) || return 1
+  for file in "$git"/turns/*.json; do
+    [[ -e $file && $file != *.settings.json ]] || continue
+    id=$(turn_read "$file" '.session // empty')
+    [[ -n $id ]] || continue
+    while IFS=' ' read -r of number; do  # its caller has set IFS to a tab
+      [[ -n $number ]] || continue
+      if [[ $of != "$repo" ]]; then  # or this one, by the name that it had then
+        if ! is=$(gh repo view "$of" --json nameWithOwner --jq .nameWithOwner 2>/dev/null); then
+          if isnt_there repo view "$of" --json name; then continue; fi
+          return 1
+        fi
+        [[ $is == "$repo" ]] || continue
+      fi
+      if ! gh pr view "$number" -R "$repo" --json state,headRefName --jq 'select(.state == "OPEN") | .headRefName' 2>/dev/null; then
+        isnt_there pr view "$number" -R "$repo" --json state || return 1
+      fi
+    done <<<"$(use_agent "$default_agent" && agent_pulls "$id")"
+  done
+}
+# more_of <path> <branch>: what else its lead has open, or nothing: "keep" and a pull request from another branch, or "read" and one with
+# commits that are in none that was merged, with a tab between. Its branches are those that were checked out in its worktree, those
+# that it had reviewed elsewhere, as review.sh notes, and those of the open pull requests that its session or a worker's has worked with. One that another topic has checked out in its workspace is that one's.
+# A branch that has nothing in common with the default one, as for screenshots, is never merged. Fails if git, herdr or GitHub can't say.
+more_of() {
+  local lead name names noted tip tips open other others="" unmerged="" known
+  lead=$(basename "$1")
+  other=$(worktrees | cut -f3) || return 1
+  while IFS= read -r name; do
+    [[ $name == "$1" || ! -d $name ]] || others+="$(git -C "$name" branch --show-current)"$'\n' || return 1
+  done <<<"$other"
+  names=$(turn_branches "$1" "$lead") || return 1
+  noted=$(git config --get-regexp '^branch\..*\.coordlead$') || [[ $? == 1 ]] || return 1  # 1: there is none
+  names=$({ tr ' ' '\n' <<<"$names"; awk -v lead="$lead" '$2 == lead { sub(/^branch\./, "", $1); sub(/\.coordlead$/, "", $1); print $1 }' <<<"$noted"; } | sort -u)
+  names+=$'\n'$(pulls_of "$1") || return 1
+  while IFS= read -r name; do
+    if [[ -z $name || $name == "$2" || $name == "$default" ]] || grep -qxF -- "$name" <<<"$others"; then continue; fi
+    tips=$(git for-each-ref --format='%(objectname)' "refs/heads/$name" "refs/remotes/origin/$name") || return 1
+    [[ -n $tips ]] || continue
+    open=$(gh pr list -R "$repo" --state open --head "$name" --json number --jq '.[0].number // empty') || return 1
+    if [[ -n $open ]]; then printf 'keep\tits lead has pull request #%s open too, from %s\n' "$open" "$name"; return; fi
+    while IFS= read -r tip; do
+      if git merge-base --is-ancestor "$tip" "origin/$default"; then continue; fi
+      git merge-base "$tip" "origin/$default" >/dev/null || { [[ $? == 1 ]] || return 1; continue; }
+      known=0; merged_with "$name" "$tip" || known=$?
+      (( known != 2 )) || return 1
+      (( known == 0 )) || unmerged=${unmerged:-$name}
+    done <<<"$tips"
+  done <<<"$names"
+  [[ -z $unmerged ]] || printf 'read\tits lead has %s too, with commits in no merged pull request\n' "$unmerged"
+}
+# finished <path> <branch> <why>: the verdict on one whose branch is all merged, as its lead can have more to do.
+finished() {
+  local more lead since talks
+  more=$(more_of "$1" "$2") || return 1
+  if [[ $more == keep* ]]; then printf 'keep\t%s\t%s\n' "$2" "${more#*$'\t'}"; return; fi
+  more=${more#*$'\t'}
+  if [[ -z $but && -z $more ]]; then  # with --but, that lead asks this itself, as the user has just told it to
+    lead=$(basename "$1")
+    # What the user wrote before they said that it can be merged is settled: see may-merge.sh.
+    since=$(git config --get "branch.$2.coordMergeWhen" || true); [[ $since =~ ^[0-9]+$ ]] || since=0
+    talks=$(turn_talks) || return 1
+    more=$(awk -F'\t' -v lead="$lead" -v since="$since" '$2 == lead && $3 > since + 0 { print $4; exit }' <<<"$talks")
+    more=${more:-$(turn_left_open "$(turn_file "$lead" "$1")")}
+  fi
+  if [[ -n $more ]]; then printf 'read\t%s\t%s, but %s\n' "$2" "$3" "$more"; else printf 'done\t%s\t%s\n' "$2" "$3"; fi
+}
+
 # Prints "<verdict>\t<branch>\t<reason>" for workspace $1, whose agent status is $2, at $3.
 # Prints nothing if git or GitHub can't say: no answer must never read as "done".
 classify() {
@@ -120,12 +212,12 @@ classify() {
     if [[ $(git -C "$path" reflog show --format=%H "refs/heads/$branch" 2>/dev/null | wc -l) -le 1 ]]; then
       printf 'keep\t%s\tnothing committed yet\n' "$shown"; return
     fi
-    printf 'done\t%s\tall in %s\n' "$shown" "$default"; return
+    finished "$path" "$branch" "all in $default"; return
   fi
   if [[ -n $branch ]]; then
     merged_head=$(gh pr list -R "$repo" --state merged --head "$branch" --json number,headRefOid \
       --jq "map(select(.headRefOid == \"$head\")) | .[0].number // empty") || return 1
-    if [[ -n $merged_head ]]; then printf 'done\t%s\tpull request #%s is merged\n' "$shown" "$merged_head"; return; fi
+    if [[ -n $merged_head ]]; then finished "$path" "$branch" "pull request #$merged_head is merged"; return; fi
   fi
   printf 'ask\t%s\tcommits in no merged pull request\n' "$shown"
 }
@@ -195,7 +287,8 @@ check_topic() {
   fi
   IFS=$'\t' read -r verdict branch reason < <(classify "$ws" "$status" "$path") \
     || { echo "$label: can't tell what's open in it, so it stays"; return 1; }
-  if [[ $verdict == "done" ]]; then
+  # A lead that asks for itself has nobody to read it: the user decides, as with one that isn't finished.
+  if [[ $verdict == "done" || ( $verdict == "read" && -z $but ) ]]; then
     own=$(own_ignored "$path")
     echo "$label: done ($reason)${own:+, with ignored files that only it has: $own}"; return
   fi
@@ -229,6 +322,8 @@ remove() {
       verdict="done" force=(--force)
     fi
   fi
+  # Named, it goes: whoever does that has read what its lead waits for. The hourly round hasn't.
+  if [[ $verdict == "read" && $mode != remove-done ]]; then verdict="done"; fi
   own=$(own_ignored "$path")
   # Asked again now, for each agent in it: the list above may be minutes old, and
   # gives one status for several tabs. No agent left is fine: it's gone.

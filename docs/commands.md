@@ -117,7 +117,8 @@ A finished topic goes away by itself within the hour. To do it yourself, type `/
 | in the coordinator, `/coh cleanup fix-login` | removes only that one |
 | anywhere else, such as a worker's tab | nothing: it says where to type it |
 
-Finished means that everything is merged and no file is uncommitted. Otherwise nothing is removed, and it says what is
+Finished means that everything is merged, also what its lead has gone on with in another branch, and no file is uncommitted. One whose
+lead still waits for the coordinator, or where you wrote to the lead or a worker since the coordinator did, doesn't go by itself. Otherwise nothing is removed, and it says what is
 still open. You can drop the topic anyway: it first shows what you would lose, files that git
 ignores included, and asks.
 
@@ -126,10 +127,16 @@ its branch.
 
 ## After a restart
 
-When herdr's server restarts, as with a reboot, herdr opens the workspaces again and continues each Claude
-conversation, but without the options Claude was started with. A coordinator then has no status line, ignores
-`Compact at`, loses its role when its chat is next summarized, and may be missing from your phone. In a terminal in any
-herdr pane:
+When herdr's server restarts, as with a reboot, herdr opens the workspaces again and continues each Claude conversation.
+
+**From 0.4.0 on this goes by itself.** Everyone comes back as they were: coordinators with their role, their dashboard and on
+your phone, leads and workers with their model and settings. A coordinator does its start routine, and a lead or a worker that was in the
+middle of its work goes on. One that you had ended with `/exit` stays ended. With the setting `Resume` off, nobody goes on by
+themselves: leads and workers wait for a prompt, and the coordinator for `coh resume`.
+
+**Before 0.4.0, and for one that came back incomplete**, there is `coh resume`. Such a coordinator has no status line, ignores
+`Compact at`, loses its role when its chat is next summarized, and may be missing from your phone. That can happen to one that was
+started before the update, or that had no turn yet. In a terminal in any herdr pane:
 
 ```bash
 coh resume                    # every coordinator and general session that needs it
@@ -149,8 +156,7 @@ coordinator with its dashboard too. `coh resume` says what it did with each:
 
 Claude Code may ask how to continue a long, old conversation. Answer it in the pane.
 
-Leads and workers aren't covered: herdr continues them, without their status line and
-[message color](settings.md#your-messages-in-color).
+`coh resume` leaves leads and workers alone.
 
 `coh resume` also names the tabs of open sessions `coordinator` and `general` if they still have herdr's number for a
 name. It never renames one you named.

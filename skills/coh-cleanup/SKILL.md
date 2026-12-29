@@ -11,6 +11,8 @@ A topic's worktree stays only while something is open in it:
 - its pull request;
 - a tab whose agent, the lead or a worker, still works or is blocked;
 - uncommitted files;
+- another branch that its lead has gone on with, until that is merged too;
+- something that its lead waits for from you, or was in the middle of;
 - a talk between the user and its lead, or anything else that waits on the user.
 
 Once nothing is open, remove it without asking. The user should never have to
@@ -29,7 +31,8 @@ It lists each topic's worktree with a verdict:
 | verdict | meaning | what to do |
 |---|---|---|
 | `done` | everything is in the default branch, or in its merged pull request | remove it, unless something from it still waits on the user |
-| `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, or a branch with nothing committed yet | leave it |
+| `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, a branch with nothing committed yet, or a pull request that its lead has open from another branch | leave it |
+| `read` | its branch is merged, but its lead waits for you or was cut off, the user wrote to it or a worker since you did, or it has commits in another branch that isn't merged | read what it says, with `wait-agent.sh <lead> --now` of the coh-watch skill. If it has more to do, tell it, and leave it. If all is settled, remove it by its name. Its other branches stay |
 | `ask` | commits in no merged pull request, like a pull request closed without merging | ask the user before removing it |
 
 Below the list, and after a removal, it prints the topics that can go on or start now (`go`, `ask`, `start`): the
@@ -41,7 +44,8 @@ Then remove the `done` ones that wait on nothing:
 <skill dir>/sweep.sh --remove <topic> [<topic>...]      # its workspace id, its label or its branch
 ```
 
-It checks each one again first, and removes only those still `done`. Removing
+It checks each one again first, and removes only those still `done` or `read`. Naming one that is `read`
+says that you have read it. Removing
 one closes its workspace, every tab in it and its agents. It also deletes the
 local branch and the remote one.
 
@@ -54,7 +58,8 @@ worktrees that wait on nothing.
 In your chat, it means every finished topic, or the one they name:
 
 1. Without a name, take the list and remove the `done` ones that wait on nothing, as above. With a
-   name, `sweep.sh --check <topic>` says whether it's `done`. If so, remove it the same way.
+   name, `sweep.sh --check <topic>` says whether it's `done`. If so, remove it the same way. If it adds a
+   "but", that is a `read`: tell them what it says, and ask first.
 2. Say in a few lines what was removed, and what you left with the reason for each. Without a name, don't
    ask about the others.
 3. If the one they named isn't finished, `--check` also says what dropping it would lose. Show all of that,
@@ -83,7 +88,7 @@ once. From then on it removes what's `done` every hour, without waking you or
 costing tokens, until your session ends. Starting it again is harmless: only
 one sweeps per repo, and a second coordinator's stands by and takes over when the
 first session ends. It leaves alone any worktree with an agent that is working,
-blocked or in a state herdr can't tell, and everything marked `ask`. A failed
+blocked or in a state herdr can't tell, and everything marked `read` or `ask`. A failed
 round is tried again at the next. What it did is in
 `~/.config/heel/state/<project>.sweep.log`.
 
@@ -91,8 +96,9 @@ Don't replace it with a scheduled prompt, and don't run it with
 `run_in_background`: on some accounts, Claude Code wakes the model to check on a
 background command that stays silent.
 
-A lead that asked something shows as blocked, so its worktree stays. The loop
-can't see a talk where the user has the next word. Leads put a hold on their
+A lead that asked something shows as blocked, so its worktree stays. So does one that
+handed over as answered or stuck, until you name it. The loop
+can't see every talk where the user has the next word. Leads put a hold on their
 branch for that, and take it off after. Set one yourself for anything else worth
 keeping, and take off one that was left behind:
 
