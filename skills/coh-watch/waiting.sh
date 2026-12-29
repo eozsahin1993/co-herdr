@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# The topics that stand still on purpose, and what of them can go on now: those that wait until another topic is
+# merged (topic.sh <branch> waits <other>), and those queued because of the limit Busy at once (the coh-kickoff
+# skill's queue.sh). Each line: what to do, the topic, and why.
+#   go     what it waited for is merged: have its lead go on
+#   ask    what it waits for won't be merged any more, as it was closed or is gone: ask the user
+#   start  a queued one that there's a place for: start its lead
+#   still, queue   nothing to do yet. Only with --all
+# It asks GitHub, git and herdr each time, so nobody has to remember that a wait is over.
+#
+#   waiting.sh              what can go on; nothing if nothing can
+#   waiting.sh --all        the others too
+#   waiting.sh --facts      for the report: a line for each that waits, "<branch> <other> <state>", with tabs. Changes nothing
+#   waiting.sh --of <branch>   the state of one that a topic is to wait for
+#
+# The states: open, merged, closed (its pull request was, without a merge), gone (so is its branch), unknown (GitHub can't
+# be read), and over: it's merged, and the one that waited has that commit.
+#
+# What waits for what is in git's config, as branch.<branch>.coordWaits (the other's name), coordWaitsAt (since when) and,
+# once that is known, coordWaitsDone (the commit that has the other's work). Only topic.sh and this write it. The other has
+# its own name as branch.<other>.coordName: git takes that along when the branch is renamed. All goes with the branch.
+set -euo pipefail
+
+usage() { sed -n '11,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+mode=next one=""
+case $#:${1:-} in
+  0:) ;;
+  1:--all) mode=all ;;
+  1:--facts) mode=facts ;;
+  2:--of) mode=of one=$2 ;;
+  *) usage ;;
+esac
+skill=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+# git gives the setting's name in lower case.
+marks=$(git config --get-regexp '^branch\..*\.coord(waits|name)$' || true)
+of() { git config --get "branch.$1.$2" || true; }
+here() { git show-ref --verify --quiet "refs/heads/$1"; }
+
+# name_now <name>: what the branch is called now that had that name when something began to wait for it.
+name_now() {
+  local at name found=$1
+  while read -r at name; do
+    at=${at#branch.} at=${at%.coordname}
+    [[ $name == "$1" ]] || continue
+    if [[ $at == "$1" ]]; then echo "$1"; return; fi
+    if here "$at"; then found=$at; fi
+  done < <(grep '\.coordname ' <<<"$marks")
+  echo "$found"
+}
+
+# off_github: whether gh fails as the repo isn't on GitHub, rather than out of reach.
+off_github() {
+  local urls
+  urls=$(git config --get-regexp '^remote\..*\.url$' | cut -d' ' -f2- | grep -vE '^(/|\.|~|file:)' || true)
+  [[ -z $urls ]] || [[ $(gh pr list --limit 1 2>&1 || true) == *"point to a known GitHub host"* ]]
+}
+
+# made_on <branch>: the commits that were made on it, by its reflog. A new branch is in the default one as well.
+made_on() {
+  git reflog show --format='%H %gs' "refs/heads/$1" -- 2>/dev/null \
+    | awk '$2 ~ /^(commit|cherry-pick|revert|am)/ || (/\(finish\)/ && $NF != $1) { print $1 }' || true
+}
+
+# in_default <branch>: whether the default branch, on the remote or here, has all of it, and there was something.
+in_default() {
+  local default into made head
+  head=$(git rev-parse --verify --quiet "refs/heads/$1") || return 1
+  default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)
+  default=${default#origin/}
+  if [[ -z $default ]]; then default=$(git worktree list --porcelain | sed -n '/^$/q; s/^branch refs\/heads\///p'); fi
+  [[ -n $default && $default != "$1" ]] || return 1
+  for into in "refs/remotes/origin/$default" "refs/heads/$default"; do
+    git merge-base --is-ancestor "$head" "$into" 2>/dev/null || continue
+    while read -r made; do
+      # One that is no longer on it was thrown away.
+      if [[ -n $made ]] && git merge-base --is-ancestor "$made" "$head" 2>/dev/null; then return 0; fi
+    done < <(made_on "$1")
+  done
+  return 1
+}
+
+# state_of <name at that time> <branch> <since>: its state, and for merged the commit that has its work.
+# shellcheck disable=SC2016  # the $names are jq's
+state_of() {
+  local name head pulls state found="" other=$2
+  head=$(git rev-parse --verify --quiet "refs/heads/$other" || true)
+  while read -r name; do
+    if ! pulls=$(gh pr list --state all --head "$name" --limit 30 \
+        --json number,headRefOid,isCrossRepository,mergedAt,closedAt,mergeCommit 2>/dev/null); then
+      off_github || { echo unknown; return; }
+      break
+    fi
+    # Only what was merged or closed since then, as a branch's name can be used again. Or it's at that very commit.
+    state=$(jq -r --argjson since "${3:-0}" --arg head "$head" '
+      def at: if . then fromdateiso8601 else 0 end;
+      map(select(.isCrossRepository != true)) | [.[] | select(.mergedAt and ((.mergedAt | at) >= $since or .headRefOid == $head))] as $merged
+      | if any(.[]; (.mergedAt or .closedAt) | not) and ($merged | length) == 0 then "open"
+        elif ($merged | length) > 0 then "merged \($merged | max_by(.mergedAt) | .mergeCommit.oid // .headRefOid)"
+        elif any(.[]; (.mergedAt | not) and (.closedAt | at) >= $since) then "closed" else "" end' <<<"$pulls") || { echo unknown; return; }
+    case $state in merged*) echo "$state"; return ;; "") ;; *) found=$state ;; esac
+  done < <(printf '%s\n' "$other" "$1" | sort -u)
+  if in_default "$other"; then echo "merged $head"
+  elif [[ -n $found ]]; then echo "$found"
+  elif [[ -n $head ]]; then echo open
+  elif found=$(git ls-remote origin "refs/heads/$other" 2>/dev/null); then echo "${found:+open}" | grep . || echo gone
+  # Without a remote there is nothing else to ask.
+  elif [[ -z $(git remote) ]]; then echo gone
+  else echo unknown; fi
+}
+
+if [[ $mode == of ]]; then state=$(state_of "$one" "$one" "$(date +%s)"); echo "${state%% *}"; exit; fi
+
+# over <branch>: it waits no longer, and nothing is left of that.
+over() {
+  local key name
+  name=$(of "$1" coordWaits)
+  for key in coordWaits coordWaitsAt coordWaitsDone; do git config --unset-all "branch.$1.$key" 2>/dev/null || true; done
+  [[ -n $(git config --get-regexp '^branch\..*\.coordwaits$' | awk -v name="$name" '$2 == name') ]] \
+    || git config --unset-all "branch.$name.coordName" 2>/dev/null || true
+}
+line() { printf '%-5s %-32s %s\n' "$@"; }
+
+while read -r branch name; do
+  [[ $branch == *.coordwaits ]] || continue
+  branch=${branch#branch.} branch=${branch%.coordwaits}
+  here "$branch" || continue
+  other=$(name_now "$name")
+  # Kept as soon as it's known: the other branch goes soon after its merge, and without GitHub nothing else tells.
+  commit=$(of "$branch" coordWaitsDone)
+  if [[ -n $commit ]]; then state=merged
+  else
+    state=$(state_of "$name" "$other" "$(of "$branch" coordWaitsAt)")
+    [[ $state != merged* ]] || commit=${state#merged }
+    state=${state%% *}
+    if [[ $mode != facts ]]; then
+      if [[ -n $commit ]]; then git config "branch.$branch.coordWaitsDone" "$commit"; fi
+      if [[ $other != "$name" ]]; then git config "branch.$branch.coordWaits" "$other"; git config "branch.$other.coordName" "$other"; fi
+    fi
+  fi
+  if [[ $state == merged ]] && git merge-base --is-ancestor "$commit" "refs/heads/$branch" 2>/dev/null; then state=over; fi
+  if [[ $mode == facts ]]; then printf '%s\t%s\t%s\n' "$branch" "$other" "$state"; continue; fi
+  no_longer="if it needs to wait no longer: topic.sh $branch go"
+  case $state in
+    over) over "$branch" ;;
+    merged) line go "$branch" "it waited for $other, which is merged now: have its lead take in the latest default branch and go on. Or $no_longer" ;;
+    closed) line ask "$branch" "it waits for $other, whose pull request was closed without a merge: ask the user what to do with it. And $no_longer" ;;
+    gone) line ask "$branch" "it waits for $other, whose branch is gone without a merge: ask the user what to do with it. And $no_longer" ;;
+    *) [[ $mode != all ]] || line still "$branch" "it waits until $other is merged" ;;
+  esac
+done <<<"$marks"
+
+[[ $mode != facts ]] || exit 0
+queue="$skill/../coh-kickoff/queue.sh"
+if [[ $mode == all ]]; then "$queue"; else "$queue" --next; fi

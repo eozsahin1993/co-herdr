@@ -56,7 +56,8 @@ where you can.
 
 What waits on you comes first: blocked topics in red, then a teal `your review` for pull requests that wait on your
 own review, once the coordinator has checked them. With `Merge: you` that's every one until you say it can be merged, else
-only those on branches you said you'd review. Then those you have on hold. The last ten merged pull requests
+only those on branches you said you'd review. Then those you have on hold. Topics that [can't start yet](#waiting-and-queued)
+are at the end. The last ten merged pull requests
 are below, as far as there's room. Topics that don't fit are counted in a last line.
 
 It asks herdr every 5 seconds and GitHub every 2 minutes, also while its tab is hidden. After a push from this computer it
@@ -107,12 +108,14 @@ The first of these that is true:
 | `CI not run` | CI was cancelled before it began, and nobody works on it |
 | `on hold` | the lead is done, and you have the topic on hold |
 | `your review` | the lead is done, the last commit passed the final check, and you merge it or say when |
+| `waiting` | the lead's turn is over, and the topic waits until another one is merged: [see below](#waiting-and-queued) |
 | `to check` | the lead is done, and the last commit hasn't passed the coordinator's final check: that's still open, or it found something and the coordinator sends it back |
 | `to merge` | the lead is done, the last commit passed the final check, and the coordinator merges it. A new commit takes it back to `to check` |
 | `done`, `idle` | the lead's turn is over, and there's no pull request yet |
 | `no agent` | the lead is gone |
+| `queued` | it hasn't begun, as there's no place for it: [see below](#waiting-and-queued) |
 
-No row depends on an agent saying what it does. If a topic is `to check` or `to merge` and no coordinator runs, the title says so.
+No row depends on an agent saying what it does. If a topic is `to check`, `to merge`, `waiting` or `queued` and no coordinator runs, the title says so.
 
 That a review runs, the report knows from the script that every reviewer reads the change with, `review.sh` of the coh-review
 skill. It puts a label on the lead's pane in herdr, one for each review, with the process of the agent whose reviewer it
@@ -137,6 +140,36 @@ them. It looks every 5 seconds, and goes by the command:
 CI that was cancelled before it began, for example as no runner ever came, didn't fail and didn't pass either: its stage is
 a `⊘`. Start it again with `gh run rerun <run id>`. A run that was cancelled half-way counts as failed, as GitHub also
 cancels what takes too long.
+
+### Waiting and queued
+
+Two gray rows say why a topic stands still:
+
+```
+▌ · feat-export-api    waiting      ◉───────○───────○───────○───────○  2h 10m
+    for feat-orders-table
+▌ · fix-late-emails    queued       ○───────○───────○───────○───────○  12m
+    limited by Busy at once (5)
+```
+
+**`waiting`**: it needs the work of another topic of this project, named below it. The coordinator sets that, when you say so
+or when it sees it. It ends by itself:
+
+| The other topic | The row |
+|---|---|
+| is merged, in whatever way: on GitHub, squashed, or with git alone | back to what it was, with `feat-orders-table is merged, so it can go on` below it. The coordinator is told, until this branch has that work |
+| is closed without a merge | `waiting`, `for feat-orders-table, closed without a merge`. The coordinator asks you |
+| is dropped, and its branch is gone | `waiting`, `for feat-orders-table, whose branch is gone`. The same |
+| is renamed | `waiting`, with the new name |
+
+It's kept with the branch in the repo's git settings, as `branch.<branch>.coordWaits`, so it outlasts a restart. Until it ends,
+the coordinator doesn't merge this one either.
+
+**`queued`**: you gave the coordinator a topic while as many agents as [`Busy at once`](settings.md#what-you-can-set) allows were
+busy. It has no worktree and no agent yet, only its row. Its whole brief, with your words, is kept in a file on this computer,
+`~/.config/heel/state/<project>.queue.json`, so neither a restart nor a summarized chat loses it. The script that
+starts a lead puts it there by itself. Once there's a place, the row says so, and the coordinator starts the first one, from what is the
+latest `main` by then. To have one sooner, or not at all, tell the coordinator.
 
 ## The usage
 
@@ -176,7 +209,7 @@ A color means the same here as in herdr's sidebar:
 | red | stuck | needs you, CI failed |
 | teal | finished, take a look | done, your review |
 | green | idle | idle |
-| grey | none of these | to check, to merge, on hold, no agent, CI not run |
+| grey | none of these | to check, to merge, on hold, waiting, queued, no agent, CI not run |
 
 The stages run from blue to pink: that's how far a topic is, not its status.
 

@@ -199,9 +199,11 @@ the general session's (labelled `general`), or another repo's worktrees.
 
 The setting `Busy at once` (`Workers` in the files, no limit by default) is how many leads and
 their workers together may be busy at once, working or blocked. It's the user's dial
-between speed and tokens. `start-lead.sh` refuses one more. Queue the topic
-instead: start it when one finishes, and tell the user it's queued only if they
-asked for it now.
+between speed and tokens. At the limit, `start-lead.sh` queues the topic with its brief.
+Tell the user so only if they asked for it now.
+
+A topic that needs another one merged first waits: `topic.sh <branch> waits <other branch>`.
+For both, `wait-agent.sh`, `quiet.sh` and `sweep.sh` print what can go on: do that at once.
 
 ## Stacked pull requests
 

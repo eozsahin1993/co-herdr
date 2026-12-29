@@ -13,7 +13,8 @@
 # Prints "<agent> blocked", "<agent> settled" or, with --commit,
 # "<agent> done" and the new commits. Run it in the background and act when it returns.
 # For a coordinator, the settings in force are below that, as it decides next what to do with
-# the topic, and what it read at its start may be long ago, or have changed since.
+# the topic, and what it read at its start may be long ago, or have changed since. And so is what else can go on
+# or start now: see waiting.sh.
 #
 # The agent is a lead or a lead's worker. wait-worker.sh is this script's old name,
 # which sessions from before the change still use.
@@ -44,6 +45,7 @@ here=$(git rev-parse --show-toplevel 2>/dev/null || true)
 in_force() {
   [[ -n $here && $(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) != "$here" ]] || return 0
   "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-settings/settings.sh" line 2>/dev/null || true
+  "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/waiting.sh" 2>/dev/null || true
 }
 busy() { herdr agent read "$agent" --source visible 2>/dev/null | shows_background_job "$kind"; }
 

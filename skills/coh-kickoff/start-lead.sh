@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Start the lead of one topic: a new herdr worktree on branch <type>/<slug> from
 # the latest default branch, the project's setup run in it, and the lead
-# in its first tab, "lead", named <type>-<slug>. Then brief it with `herdr agent prompt`.
+# in its first tab, "lead", named <type>-<slug>, which then gets its brief.
 #
-#   start-lead.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>]
+#   start-lead.sh <type>/<slug> --brief <file> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>]
+#
+# If the project's limit on leads and workers at once (Busy at once) is reached, or others wait for a place already,
+# it's queued instead, with all of that: see queue.sh. Once there's a place, start-lead.sh <type>/<slug> is enough.
+# Without --brief it can't be kept, and is sent afterwards, with `herdr agent prompt`.
 #
 # Run it from inside the repo, from a herdr pane. Worktrees go to
 # ~/.herdr/worktrees/<repo>/<type>-<slug>. --setup runs in the new worktree
@@ -13,13 +17,14 @@
 # as the project's `Lead model:` says, or else the agent's default.
 set -euo pipefail
 
-usage() { echo "usage: start-lead.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>]" >&2; exit 2; }
+usage() { echo "usage: start-lead.sh <type>/<slug> --brief <file> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>]" >&2; exit 2; }
 
 [[ $# -ge 1 ]] || usage
 branch=$1; shift
-base="" setup="" given_model="" given_effort=""
+base="" setup="" given_model="" given_effort="" brief="" brief_file=""
 while [[ $# -gt 0 ]]; do
   case $1 in
+    --brief) brief_file=${2:?}; shift 2 ;;
     --base) base=${2:?}; shift 2 ;;
     --setup) setup=${2:?}; shift 2 ;;
     --model) given_model=${2:?}; shift 2 ;;
@@ -35,7 +40,83 @@ source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/start-agent.sh"
 name=${branch//\//-}
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "$name is too long for a herdr name (32 characters at most) or has other characters"
 [[ $name != *-coord ]] || die "a name ending in -coord is a coordinator's, and $name would be taken for one: pick another slug"
-herdr agent get "$name" >/dev/null 2>&1 && die "a live herdr agent is already named $name"
+path="$HOME/.herdr/worktrees/$repo/$name"
+if [[ -n $brief_file ]]; then
+  brief=$(cat "$brief_file") || die "can't read the brief in $brief_file. Nothing was started"
+  [[ $brief == *[![:space:]]* ]] || die "there is nothing in $brief_file, which should be the brief. Nothing was started"
+fi
+
+# What was kept of it, if it's queued. What is given now counts before that.
+queued=$(read_queue | jq -c --arg branch "$branch" '.[] | select(.branch == $branch)')
+kept() { if [[ -n $queued ]]; then jq -r --arg key "$1" '.[$key] // ""' <<<"$queued"; fi; }
+brief=${brief:-$(kept brief)} base=${base:-$(kept base)} setup=${setup:-$(kept setup)}
+given_model=${given_model:-$(kept model)} given_effort=${given_effort:-$(kept effort)}
+by=$(kept by)
+[[ -z $by || $(started "${by%% *}") != "${by#* }" ]] || die "$branch is being started already"
+
+# A start that was cut off leaves the worktree, or also the lead: then this goes on from there.
+lead_runs=false
+if herdr agent get "$name" >/dev/null 2>&1; then lead_runs=true; fi
+if [[ -z $queued ]]; then
+  ! $lead_runs || die "a live herdr agent is already named $name"
+  [[ ! -e $path ]] || die "$path already exists"
+fi
+choose_model lead "$given_model" "$given_effort"
+
+# take_place: keeps the topic in the queue, and marks it as being started if there's a place for it: one that is free,
+# and that no other is queued for longer. Else it says what is in the way, and returns 3. Under the queue's lock, so that
+# of several starts at once only as many find a place as there are. A coordinator's own worktree doesn't count.
+# shellcheck disable=SC2016  # the $names are jq's
+take_place() {
+  local entry ours busy=0 before by="" why=""
+  tidy_queue || return 1
+  before=$(read_queue | jq -r --arg branch "$branch" --argjson now "$(read_queue | starting)" '
+    map(.branch) | .[:index($branch) // length] | map(select(gsub("/"; "-") as $name | $now | index($name) | not))[]') || return 1
+  if [[ -n $max ]]; then
+    ours=$(topics "$here") && busy=$(busy_now "$ours") || return 1
+    if (( busy >= max )); then why="$busy leads and workers are already busy, and the project allows $max at once (Busy at once: $max)"
+    elif [[ -n $before ]] && (( busy + $(wc -l <<<"$before") >= max )); then
+      why="${before%%$'\n'*} was queued first, and there's a place for it now: start-lead.sh ${before%%$'\n'*}. Only if the user wants this one before it: queue.sh first $branch"
+    fi
+  fi
+  # A commit on its branch is what tells one that runs already.
+  if [[ -n $why && -z $queued ]] && git show-ref --verify --quiet "refs/heads/$branch"; then
+    echo "$why. It can't be queued, as there is a branch $branch already"; return 4
+  fi
+  [[ -n $why ]] || by="$$ $(started "$$")"
+  entry=$(jq -nc --arg branch "$branch" --arg brief "$brief" --arg base "$base" --arg setup "$setup" --arg model "$given_model" \
+    --arg effort "$given_effort" --arg by "$by" --argjson at "$(date +%s)" '$ARGS.named') || return 1
+  change_queue --argjson new "$entry" 'if any(.[]; .branch == $new.branch) then map(if .branch == $new.branch then $new + {at} else . end)
+    else . + [$new] end' || return 1
+  [[ -n $why ]] || return 0
+  echo "$why"
+  return 3
+}
+# Without a limit, nothing is ever queued. One that was, before it was lifted, is taken off all the same.
+max=$(busy_limit)
+if [[ -n $max || -n $queued ]]; then
+  code=0; why=$(locked take_place) || code=$?
+  case $code in
+    0) ;;
+    4) die "$why" ;;
+    3) if [[ -z $brief ]]; then
+        die "$why. $branch is queued, but its brief isn't, and would be lost with your chat. Keep it now: start-lead.sh $branch --brief <file>"
+      fi
+      echo "queued $branch, with its brief: $why. wait-agent.sh and quiet.sh say when there's a place for it: then run start-lead.sh $branch"
+      exit ;;
+    *) die "can't keep $branch in the queue. Nothing was started" ;;
+  esac
+  # It stays queued until its lead has the brief, however this ends. One that was refused right here, not.
+  briefed=false cut_off=false
+  leave() {
+    if $briefed || { [[ -z $queued ]] && ! $cut_off; }; then
+      # shellcheck disable=SC2016  # the $name is jq's
+      locked change_queue --arg branch "$branch" 'map(select(.branch != $branch))' || true
+    fi
+  }
+  trap leave EXIT
+  trap 'cut_off=true; exit 1' HUP INT TERM
+fi
 
 # The herdr workspace of the main checkout, which new worktrees hang off. herdr
 # knows it from `worktree list` even before `workspace list` shows it as git.
@@ -48,28 +129,32 @@ if [[ -z $workspace ]]; then
     || die "couldn't open a herdr workspace for the main checkout of $repo"
 fi
 
-# Not counting the worktree this runs from: the coordinator's own.
-check_limit "$(topics "$here")"
-choose_model lead "$given_model" "$given_effort"
-
 git fetch --quiet origin
 if [[ -z $base ]]; then
   base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
   base=${base#origin/}
 fi
-path="$HOME/.herdr/worktrees/$repo/$name"
-[[ -e $path ]] && die "$path already exists"
 
-created=$(herdr worktree create --workspace "$workspace" --branch "$branch" --base "origin/$base" \
-  --path "$path" --label "$name" --no-focus)
-pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herdr reply: $created"
-# After general and the coordinator in herdr's sidebar.
-"$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/order.sh" "$(jq -r '.result.workspace.workspace_id' <<<"$created")" || true
-# The lead's tab, beside those it opens for workers and terminals.
-{ tab=$(jq -er '.result.tab.tab_id' <<<"$created") && herdr tab rename "$tab" lead >/dev/null; } \
-  || echo "start-lead: couldn't name the first tab lead" >&2
+pane=""
+if [[ ! -e $path ]]; then
+  created=$(herdr worktree create --workspace "$workspace" --branch "$branch" --base "origin/$base" \
+    --path "$path" --label "$name" --no-focus)
+elif ! $lead_runs; then
+  open=$(herdr workspace list | jq -r --arg path "$path" '[.result.workspaces[] | select(.worktree.checkout_path == $path) | .workspace_id][0] // empty')
+  if [[ -n $open ]]; then
+    pane=$(herdr pane list --workspace "$open" | jq -er '.result.panes[0].pane_id') || die "the worktree of $branch is open in herdr without a pane: close its workspace, and run this again"
+  else created=$(herdr worktree open --cwd "$main_checkout" --branch "$branch" --label "$name" --no-focus); fi
+fi
+if [[ -n ${created:-} ]]; then
+  pane=$(jq -er '.result.root_pane.pane_id' <<<"$created") || die "unexpected herdr reply: $created"
+  # After general and the coordinator in herdr's sidebar.
+  "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/order.sh" "$(jq -r '.result.workspace.workspace_id' <<<"$created")" || true
+  # The lead's tab, beside those it opens for workers and terminals.
+  { tab=$(jq -er '.result.tab.tab_id' <<<"$created") && herdr tab rename "$tab" lead >/dev/null; } \
+    || echo "start-lead: couldn't name the first tab lead" >&2
+fi
 
-if [[ -n $setup ]]; then
+if [[ -n $setup ]] && ! $lead_runs; then
   # An install can print thousands of lines: they go to a file, not to the chat.
   log="$data/state/$repo.$name.setup.log"
   mkdir -p "$(dirname "$log")"
@@ -78,5 +163,16 @@ if [[ -n $setup ]]; then
   rm -f "$log"
 fi
 
-start_agent "$name" "$pane" lead
-echo "lead $name: branch $branch from origin/$base, pane $pane, $path, permissions $mode, model $model_note"
+if $lead_runs; then echo "lead $name runs already, as its start was cut off after that"
+else
+  start_agent "$name" "$pane" lead
+  echo "lead $name: branch $branch from origin/$base, pane $pane, $path, permissions $mode, model $model_note"
+fi
+if [[ -n $brief ]]; then
+  herdr agent prompt "$name" "$brief" >/dev/null || die "the lead $name runs, but didn't take its brief: look at it with herdr agent read $name, and send the brief with herdr agent prompt"
+  briefed=true
+  # Until it's at work: only then does it count as busy for the next start.
+  herdr agent wait "$name" --until working --until blocked --timeout "${WAIT_START_MS:-30000}" >/dev/null 2>&1 || true
+  echo "it has its brief: wait for it with wait-agent.sh $name"
+fi
+briefed=true
