@@ -16,6 +16,7 @@ use crate::Screen;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
+use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -638,9 +639,18 @@ impl Report {
     }
 
     /// The topics that wait for a place, from the file of the coh-kickoff skill's queue.sh, with the reason. Not one
-    /// that has its worktree by now. Without that file, nothing is asked.
+    /// that has its worktree or its brief by now. Without any such file, nothing is asked.
     fn queued(&self, looks: &mut Looks, topics: &[Topic], agents: &[Agent]) -> Vec<Topic> {
-        let list = load(&crate::state().join(format!("{}.queue.json", self.project)));
+        let state = crate::state();
+        let is_queue = |name: &str| name.starts_with("queue.") && name.ends_with(".json");
+        let some =
+            fs::read_dir(state).is_ok_and(|files| files.flatten().any(|file| is_queue(&file.file_name().to_string_lossy())));
+        if !some {
+            return vec![];
+        }
+        // Which one is this repository's, it says itself: another one can have a folder of the same name.
+        let Some(id) = run("git", &["config", "--local", "--get", "coord.queue"]) else { return vec![] };
+        let list = load(&state.join(format!("queue.{}.json", id.trim())));
         let Some(list) = list.as_array().filter(|list| !list.is_empty()) else { return vec![] };
         if let Some(limit) = looks.limit_settings.news("Workers") {
             looks.limit = limit.parse().ok().filter(|&limit| limit > 0);
@@ -649,7 +659,11 @@ impl Report {
         let ours = |agent: &&Agent| topics.iter().any(|topic| topic.place.is_some() && topic.place == agent.space);
         let busy = agents.iter().filter(|agent| agent.working() || agent.blocked()).filter(ours).count();
         let free = looks.limit.map_or(usize::MAX, |limit| limit.saturating_sub(busy));
-        let new = |entry: &&Value| !topics.iter().any(|topic| Some(topic.branch.as_str()) == entry["branch"].as_str());
+        // One that was sent its brief, or whose lead is busy, has its place already. Another can have only its worktree.
+        let own = |entry: &Value| topics.iter().find(|topic| Some(topic.branch.as_str()) == entry["branch"].as_str());
+        let is_busy =
+            |topic: &Topic| agents.iter().any(|agent| agent.space == topic.place && (agent.working() || agent.blocked()));
+        let waits = |entry: &&Value| entry["sent"] != true && !own(entry).is_some_and(is_busy);
         let row = |(i, entry): (usize, &Value)| {
             let branch = entry["branch"].as_str()?;
             let doing = match looks.limit {
@@ -660,7 +674,7 @@ impl Report {
             let since = entry["at"].as_f64().unwrap_or_else(now);
             Some(Topic { queued: true, branch: branch.to_owned(), doing, since, ..card(name, None, None, &[], looks) })
         };
-        list.iter().filter(new).enumerate().filter_map(row).collect()
+        list.iter().filter(waits).enumerate().filter(|(_, entry)| own(entry).is_none()).filter_map(row).collect()
     }
 
     fn ask_herdr(&self) {

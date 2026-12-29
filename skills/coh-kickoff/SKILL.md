@@ -75,7 +75,16 @@ its options, and is a gray row in the user's report. So it's safe to forget. The
 ```
 
 To change its brief, run `start-lead.sh` with `--brief` again: it keeps its place. A start that was cut off, or whose setup
-failed, goes on with the same command.
+failed, goes on with the same command. It never sends a brief twice.
+
+### When it starts without its brief
+
+A question at its start, such as whether to trust the folder, stops the lead before it has the brief. The script says so, and
+with which command it gets it. For a queued one that is `start-lead.sh <type>/<slug>` again. For any other, once it's ready:
+
+```bash
+herdr agent prompt <type>-<slug> "$(cat <filled brief>)"
+```
 
 ### Which model and effort
 

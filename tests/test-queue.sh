@@ -19,8 +19,8 @@ full() { leads_run; limit 1; workspace w1 "$T/worktrees/1" feat-a; agent w1 feat
 # brief <name>: a file with a brief, of several lines and with what a shell or JSON could trip over.
 # shellcheck disable=SC2016  # it's to come out as it is
 brief() { printf 'From the coordinator: %s\n\n> it'\''s "50%%" $HOME \\n off\n\n## Done' "$1" >"$T/$1.md"; echo "$T/$1.md"; }
-file() { echo "$HOME/.config/heel/state/app.queue.json"; }
-lock() { echo "$HOME/.config/heel/state/app.queue.lock"; }
+file() { echo "$HOME/.config/heel/state/queue.$(git config coord.queue).json"; }
+lock() { echo "$(dirname "$(file)")/$(basename "$(file)" .json).lock"; }
 # process: this one, as the lock has it.
 # shellcheck source=/dev/null  # it has a variable named queue too
 process() ( source "$queue"; echo "$$ $(started "$$")" )
@@ -103,6 +103,38 @@ a_raised_or_lifted_limit_makes_places() {
   passes "$start" fix/z; equals "$(queued)" "fix/x fix/y"
 }
 
+# No lead's turn ends then, so whoever sets it is told.
+a_new_limit_says_what_can_start() {
+  local n settings="$root/skills/coh-settings/settings.sh"
+  full; for n in x y z; do passes "$start" "fix/$n" --brief "$(brief "$n")"; done
+  passes "$settings" set 'Busy at once' 3; has "start fix/x"; has "start fix/y"; lacks fix/z
+  passes "$settings" set Workers 1; lacks "start fix"
+  passes "$settings" pick Workers 2; equals "$out" "fix/x can start now: tell the coordinator"
+  passes "$settings" pick Workers 'no limit'; equals "$out" "fix/x and 2 more can start now: tell the coordinator"
+  limit 1; passes "$settings" --shared set Workers 9; lacks "start fix"
+  passes "$settings" remove Workers; has "start fix/z"
+  # Not where it says nothing about this repository, or for another setting.
+  passes "$settings" --project other set Workers 5; lacks "start fix"; passes "$settings" set Review skim; lacks "start fix"
+}
+
+# A crash ends no turn either.
+a_lead_that_is_gone_says_what_can_start() {
+  local wait_agent="$root/skills/coh-watch/wait-agent.sh"
+  full; passes "$start" fix/x --brief "$(brief x)"; worktree web-coord; cd "$path" || exit 1
+  jq -c --arg cwd "$T" '.cwd = $cwd' "$FAKE/agents" >"$T/agents"; cp "$T/agents" "$FAKE/agents"
+  # It's gone while this waits for its turn to end.
+  mkdir "$T/bin"
+  # shellcheck disable=SC2016  # for the script it writes
+  printf '#!/bin/bash\n[[ "$1 $2" != "agent wait" ]] || { : >%q; exit 1; }\nexec %q "$@"\n' "$FAKE/agents" "$root/tests/fakes/herdr" >"$T/bin/herdr"
+  chmod +x "$T/bin/herdr"
+  PATH="$T/bin:$PATH" exits 1 "$wait_agent" feat-a; has "feat-a gone"; has "start fix/x"
+  cp "$T/agents" "$FAKE/agents"; PATH="$T/bin:$PATH" exits 1 "$wait_agent" feat-a --next; has "feat-a gone"; has "start fix/x"
+  # Or it was gone before.
+  exits 1 "$wait_agent" feat-a; has "no live agent named feat-a"; has "start fix/x"
+  # A lead whose worker is gone starts no other lead.
+  worktree feat/a; cd "$path" || exit 1; exits 1 "$wait_agent" feat-a-tests; equals "$out" "no live agent named feat-a-tests"
+}
+
 # Several at once, as a coordinator starts them: only as many as there are places.
 of_several_starts_at_once_only_one_finds_the_place() {
   local n
@@ -117,7 +149,7 @@ of_several_starts_at_once_only_one_finds_the_place() {
 # Both have looked before one of them has the lock: that is held here until then.
 of_two_starts_of_one_topic_only_one_goes_on() {
   local n
-  leads_run; limit 3; mkdir -p "$(dirname "$(file)")"; ln -s "$(process)" "$(lock)"
+  leads_run; limit 3; git config coord.queue abc; mkdir -p "$(dirname "$(file)")"; ln -s "$(process)" "$(lock)"
   for n in 1 2; do "$start" fix/x --brief "$(brief "$n")" --setup "touch $T/began; until [[ -e $T/end ]]; do sleep 0.1; done" >"$T/out$n" 2>&1 & done
   sleep 1; rm "$(lock)"
   soon test -e "$T/began"; soon grep -q "is being started already" "$T/out1" "$T/out2"
@@ -192,12 +224,84 @@ one_that_never_waited_and_is_refused_is_not_queued() {
   exits 1 "$start" fix/x --brief "$(brief x)" --setup false; has "the setup failed"; equals "$(queued)" ""
 }
 
+# typed <name> <text>: the user types that to a lead, as Claude Code records it. Its folder is in $path.
+typed() {
+  path="$HOME/.herdr/worktrees/app/$1"; mkdir -p "$HOME/.claude/projects/${path//[^A-Za-z0-9]/-}"
+  jq -nc --arg cwd "$path" --arg text "$2" '{type: "user", timestamp: (now | todate), cwd: $cwd, message: {content: [{type: "text", text: $text}]}}' \
+    >>"$HOME/.claude/projects/${path//[^A-Za-z0-9]/-}/two.jsonl"
+}
+
 # Its lead was started in another way, by one who forgot the queue.
-one_that_runs_already_is_taken_off() {
-  full; passes "$start" fix/x --brief "$(brief x)"; passes "$start" fix/y --brief "$(brief y)"; passes "$start" fix/z --brief "$(brief z)"
-  workspace w2 "$T/w2" fix-x; agent w2 fix-x working
-  worktree fix/y; commit "$path"
-  passes "$queue"; equals "$(queued)" "fix/z"
+one_whose_lead_has_the_brief_already_is_taken_off() {
+  local n
+  full; for n in x y z; do passes "$start" "fix/$n" --brief "$(brief "$n")"; done
+  # In other words around it, and with other blanks. The lead can be gone by now.
+  typed fix-x "Here it is: $(tr '\n' ' ' <"$T/x.md") Go on"
+  typed fix-y "From the coordinator: y, but only the start of it"
+  passes "$queue"; equals "$(queued)" "fix/y fix/z"
+}
+
+# That it works says nothing: the user answered its question at the start, and typed something else.
+a_lead_that_works_on_something_else_still_gets_its_brief() {
+  full; passes "$start" fix/x --brief "$(brief x)"; is feat-a idle
+  touch "$FAKE/prompt-fails"; exits 1 "$start" fix/x; is fix-x working; rm "$FAKE/prompt-fails"
+  typed fix-x "what is this?"; commit "$path"
+  passes "$queue"; has "queue fix/x"; has "doesn't have its brief yet"; equals "$(queued)" fix/x
+  exits 1 "$start" fix/x; has "works on something else"; has "Once fix-x is ready: start-lead.sh fix/x"; equals "$(prompted fix-x)" 1
+  is fix-x "done"; passes "$queue" --next; has "start fix/x"
+  passes "$start" fix/x; has "it has its brief"; equals "$(prompted fix-x)" 2; equals "$(queued)" ""
+}
+
+# Killed between the sending and the note of it, or after that: then its turn ends without a commit, and nobody saw it.
+a_brief_that_was_sent_is_not_sent_again() {
+  local when
+  full; passes "$start" fix/y --brief "$(brief y)"; passes "$start" fix/x --brief "$(brief x)"; passes "$queue" first fix/x; is feat-a idle
+  for when in prompt wait; do
+    echo "$when" >"$FAKE/kill-after"; run "$start" fix/x 2>/dev/null; [[ $status -eq 137 ]] || fail "it wasn't killed: $status $out"
+    equals "$(queued)" "fix/x fix/y"; is fix-x idle
+    # The note alone is enough, for an agent without a record of its own.
+    if [[ $when == wait ]]; then rm -r "$HOME/.claude/projects"; fi
+    if [[ $when == prompt ]]; then passes "$start" fix/x; has "has the brief that was queued"
+    else passes "$queue" --next; lacks fix/x; fi
+    equals "$(prompted fix-x)" 1; equals "$(queued)" "fix/y"
+    is fix-x gone; git worktree remove --force "$HOME/.herdr/worktrees/app/fix-x"; git branch -qD fix/x
+    rm "$FAKE/workspaces"; : >"$FAKE/calls"; workspace w1 "$T/worktrees/1" feat-a; rm -rf "$HOME/.claude/projects"
+    is feat-a working; passes "$start" fix/x --brief "$(brief x)"; passes "$queue" first fix/x; is feat-a idle
+  done
+}
+
+# How it gets its brief is said, with a limit and without one, and also the second time.
+a_lead_that_does_not_come_up_did_not_get_its_brief() {
+  leads_run; echo "timed out" >"$FAKE/start-errors"
+  exits 1 "$start" fix/x --brief "$(brief x)"; has "didn't come up ready"; has "This brief wasn't sent"
+  has "herdr agent prompt fix-x \"\$(cat $T/x.md)\""
+  workspace w2 "$HOME/.herdr/worktrees/app/fix-x" fix-x; agent w2 fix-x idle
+  exits 1 "$start" fix/x --brief "$T/x.md"; has "already named fix-x"; has "herdr agent prompt fix-x \"\$(cat $T/x.md)\""
+  # That is one that works.
+  eval "${out##*once it\'s ready: }" >/dev/null; called "it's \"50%\" \$HOME \n off"
+  # A queued one is still there.
+  is fix-x working; limit 1; passes "$start" fix/y --brief "$(brief y)"; is fix-x "done"
+  echo "timed out" >"$FAKE/start-errors"; exits 1 "$start" fix/y; has "fix/y stays queued"; has "Once fix-y is ready: start-lead.sh fix/y"
+}
+
+# Another repository in a folder of the same name: even a clone of this one.
+the_queue_is_this_repositorys_alone() {
+  full; passes "$start" fix/x --brief "$(brief x)"; is feat-a idle
+  git clone -q "$T/origin.git" "$T/other/app"; cd "$T/other/app" || exit 1
+  passes "$queue"; equals "$out" ""; passes "$root/skills/coh-watch/quiet.sh"; lacks fix/x
+  passes "$start" fix/x --brief "$(brief other)"; has "lead fix-x"
+  equals "$(git -C "$HOME/.herdr/worktrees/app/fix-x" rev-parse --path-format=absolute --git-common-dir)" "$PWD/.git"
+  # Its worktree is where this one's would be. That isn't the start of this one that was cut off.
+  is fix-x gone; cd "$repo" || exit 1; : >"$FAKE/calls"
+  passes "$queue" --next; has "start fix/x"; lacks "cut off"
+  exits 1 "$start" fix/x; has "another project's"; not_called "agent start"; equals "$(queued)" fix/x
+}
+
+# The folder can be renamed: the queue goes with the repository.
+the_queue_stays_when_the_folder_is_renamed() {
+  full; passes "$start" fix/x --brief "$(brief x)"; is feat-a idle
+  mv "$repo" "$T/code/better"; cd "$T/code/better" || exit 1
+  passes "$queue" --next; has "start fix/x"
 }
 
 # herdr's names count for all projects.
@@ -233,7 +337,7 @@ a_branch_that_is_there_already_is_not_queued() {
 
 # A lock left by a process that was killed doesn't count, and a broken file isn't written over.
 what_a_crash_leaves_behind_stops_nothing() {
-  full; mkdir -p "$(dirname "$(file)")"
+  full; git config coord.queue abc; mkdir -p "$(dirname "$(file)")"
   sleep 0 & wait $!; ln -s "$! then" "$(lock)"
   passes "$start" fix/x --brief "$(brief x)"; equals "$(queued)" fix/x
   echo '[{"branch":' >"$(file)"
@@ -269,6 +373,8 @@ check one_whose_brief_was_never_kept_says_so_when_it_can_start
 check they_start_in_the_order_they_came
 check the_user_can_put_one_first_or_drop_it
 check a_raised_or_lifted_limit_makes_places
+check a_new_limit_says_what_can_start
+check a_lead_that_is_gone_says_what_can_start
 check of_several_starts_at_once_only_one_finds_the_place
 check of_two_starts_of_one_topic_only_one_goes_on
 check a_start_that_is_killed_is_not_lost
@@ -277,7 +383,12 @@ check a_lead_that_did_not_get_its_brief_gets_it_the_next_time
 check a_lead_that_stops_at_a_question_keeps_its_brief_queued
 check a_setup_that_fails_keeps_it_queued
 check one_that_never_waited_and_is_refused_is_not_queued
-check one_that_runs_already_is_taken_off
+check one_whose_lead_has_the_brief_already_is_taken_off
+check a_lead_that_works_on_something_else_still_gets_its_brief
+check a_brief_that_was_sent_is_not_sent_again
+check a_lead_that_does_not_come_up_did_not_get_its_brief
+check the_queue_is_this_repositorys_alone
+check the_queue_stays_when_the_folder_is_renamed
 check a_lead_of_another_project_with_that_name_is_not_its
 check without_a_limit_nothing_is_kept
 check a_brief_that_is_not_there_starts_nothing

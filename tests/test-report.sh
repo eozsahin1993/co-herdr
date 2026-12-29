@@ -1045,7 +1045,7 @@ the_usage_leaves_the_mouse_alone() {
   lacks "[?1000h"
 }
 
-state_file() { mkdir -p "$HOME/.config/heel/state"; echo "$HOME/.config/heel/state/app.queue.json"; }
+state_file() { git -C "$repo" config coord.queue abc; mkdir -p "$HOME/.config/heel/state"; echo "$HOME/.config/heel/state/queue.abc.json"; }
 limit_is() { "$root/skills/coh-settings/settings.sh" --project app set Workers "$1" >/dev/null; }
 
 a_topic_that_waits_for_another_says_for_which() {
@@ -1102,6 +1102,20 @@ queued_topics_alone_are_no_empty_report() {
   jq -n '[{branch: "fix/late", at: now, brief: "x"}]' >"$(state_file)"
   report 113 22; has "0 open"; lacks "nothing open"; has "there's a place for it now"
   report 80 22 --chat; lacks "Nothing open."; has "- **fix-late**: queued"
+}
+
+# One whose start was cut off has a worktree, but no busy lead: the place is still its. One that has its brief waits for nothing.
+the_places_are_counted_as_the_script_does() {
+  limit_is 1; topic w1 fix/late idle
+  jq -n '[{branch: "fix/sent", at: now, brief: "x", sent: true}, {branch: "fix/late", at: now, brief: "x"}, {branch: "docs/api", at: now, brief: "y"}]' >"$(state_file)"
+  report 113 22; lacks fix-sent; equals "$(grep -c fix-late <<<"$out")" 1; in_order docs-api "limited by Busy at once (1)"; lacks "there's a place"
+}
+
+# In a folder of the same name, or with none that waits here.
+the_queue_of_another_repository_does_not_show() {
+  jq -n '[{branch: "fix/late", at: now, brief: "x"}]' >"$(state_file)"
+  git config coord.queue other; report 113 22; lacks fix-late
+  git config --unset coord.queue; report 113 22; lacks fix-late
 }
 
 nothing_shows_or_is_asked_without_a_wait_or_a_queue() {
@@ -1173,5 +1187,7 @@ check a_topic_that_waits_for_another_says_for_which
 check the_wait_ends_with_the_merge_and_not_with_anything_else
 check a_queued_topic_is_below_the_others_with_the_reason
 check queued_topics_alone_are_no_empty_report
+check the_places_are_counted_as_the_script_does
+check the_queue_of_another_repository_does_not_show
 check nothing_shows_or_is_asked_without_a_wait_or_a_queue
 finish

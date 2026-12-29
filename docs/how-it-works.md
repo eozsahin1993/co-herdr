@@ -60,9 +60,10 @@ setup in it, as a new worktree has no `node_modules`, `.venv` or `.env`. Then it
 project's `Lead model:` and `Lead effort:` if you set them. `--model opus --effort xhigh` picks others for this topic.
 Before that, it asks Claude Code whether it has such an effort, and starts nothing if not. At last it sends the lead its brief.
 
-With the limit `Busy at once` reached, it queues the topic instead, with its brief, in a file per project: `queue.sh` shows
+With the limit `Busy at once` reached, it queues the topic instead, with its brief, in a file per repository: `queue.sh` shows
 that and changes it. Topics start in the order they came. Of several starts at once, only as many go through as there are
-places. One that is killed half-way stays in the file, and goes on with the worktree it had made.
+places. One that is killed half-way stays in the file, and goes on with the worktree it had made. The brief is sent once: that
+it was sent is noted right away, and if even that was cut off, the lead's own conversation tells.
 
 The agent, its folder and its workspace are all named `fix-login-timeout`. herdr's sidebar is narrow, so short names read
 best there.
@@ -105,7 +106,7 @@ for its branch. Where the coordinator merges, it takes no review by you without 
 you see them in the chat, and `topic.sh <branch>` prints them.
 
 That a topic can go on, no agent has to remember. `waiting.sh` finds it out from GitHub, git, herdr and the queue's file each
-time, and `wait-agent.sh`, `quiet.sh` and `sweep.sh` print it until it's done.
+time, and `wait-agent.sh`, `quiet.sh` and `sweep.sh` print it until it's done. So does `settings.sh` after a new limit.
 
 A wait can get lost when the coordinator restarts or its chat is summarized. So at those moments it runs `quiet.sh`,
 reads the leads whose turn is over, and waits again for the others.

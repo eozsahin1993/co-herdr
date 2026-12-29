@@ -1007,6 +1007,13 @@ from_when() {
   esac
 }
 
+# can_start <Key>: the queued topics that have a place now, after a change of the limit on busy agents: no lead's turn ends
+# then, which would tell the coordinator. Only of the repo this runs in, as another one's can't be found by its name.
+can_start() {
+  [[ $1 == Workers && $(basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")") == "$project" ]] || return 0
+  "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-kickoff/queue.sh" --next 2>/dev/null || true
+}
+
 # set_value <Key> <value>: one setting, already checked.
 set_value() {
   local role part said kind new=$2 differs more
@@ -1333,7 +1340,13 @@ case ${1:-} in
     key=$(key_of "${2:-}")
     if [[ $# -lt 3 || $# -gt 5 || ( $1 == check && $# -ne 3 ) ]] || ! is_setting "$key"; then usage; fi
     new=$(value_of "$key" "$(one_line "$3")")
-    if [[ $1 == pick ]]; then pick "$key" "$new" "${@:4}"; exit; fi
+    if [[ $1 == pick ]]; then
+      pick "$key" "$new" "${@:4}"
+      # The user changed it, in the table: the coordinator doesn't know.
+      ready=$(can_start "$key" | awk 'NR == 1 { first = $2 } END { if (NR) print first (NR > 1 ? " and " NR - 1 " more" : "") }')
+      [[ -z $ready ]] || echo "$ready can start now: tell the coordinator"
+      exit
+    fi
     check_value "$key" "$new"
     [[ -z $note ]] || echo "$note" ;;
   line) [[ $# -eq 1 || ( $# -eq 2 && $2 == --rules ) ]] || usage; in_short "${2:-}" ;;
@@ -1378,6 +1391,7 @@ case ${1:-} in
       change "$key" "$(value_of "$key" "$new")"
       [[ -z $note ]] || echo "$note"
       from_when "$key"
+      can_start "$key"
     else
       # A rule with a name, such as Setup.
       if $is_shared; then to=$shared; else tidy; to=$notes; fi
@@ -1419,7 +1433,7 @@ case ${1:-} in
     elif is_setting "$2"; then to=$own
     else tidy; to=$notes; fi
     take_out "$to" "$2"
-    if is_setting "$2"; then in_force "$2"; echo "removed: $2. In force in $project now: ${value:-not set} ($from)"; from_when "$2"
+    if is_setting "$2"; then in_force "$2"; echo "removed: $2. In force in $project now: ${value:-not set} ($from)"; from_when "$2"; can_start "$2"
     elif [[ -s $work/dropped ]]; then echo "removed: $2"
     else die "no rule there is: $2. Give the whole line as it is there, without the dash"; fi
     if [[ $(wc -l <"$work/dropped") -gt 1 ]]; then echo "with all of this:"; cat "$work/dropped"; fi ;;

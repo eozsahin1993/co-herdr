@@ -47,22 +47,41 @@ if [[ -n $brief_file ]]; then
 fi
 
 # What was kept of it, if it's queued. What is given now counts before that.
-queued=$(read_queue | jq -c --arg branch "$branch" '.[] | select(.branch == $branch)')
+find_entry() { queued=$(read_queue | jq -c --arg branch "$branch" '.[] | select(.branch == $branch)'); }
+find_entry
 kept() { if [[ -n $queued ]]; then jq -r --arg key "$1" '.[$key] // ""' <<<"$queued"; fi; }
 brief=${brief:-$(kept brief)} base=${base:-$(kept base)} setup=${setup:-$(kept setup)}
 given_model=${given_model:-$(kept model)} given_effort=${given_effort:-$(kept effort)}
 by=$(kept by)
 [[ -z $by || $(started "${by%% *}") != "${by#* }" ]] || die "$branch is being started already"
 
+# unsent: how its brief gets to a lead that runs without it, for whoever is told of an error.
+by_hand=""
+[[ -z $brief_file ]] || by_hand="This brief wasn't sent. If it needs it, once it's ready: herdr agent prompt $name \"\$(cat $(printf %q "$brief_file"))\""
+unsent=$by_hand
+[[ -z $queued || -z $brief ]] || unsent="$branch stays queued with its brief, which wasn't sent. Once $name is ready: start-lead.sh $branch${brief_file:+ --brief $(printf %q "$brief_file")}"
+
 # A start that was cut off leaves the worktree, or also the lead: then this goes on from there.
 lead_runs=false
+lead_is() { our_agents | jq -r --arg name "$name" '.[] | select(.name == $name) | .agent_status'; }
 if herdr agent get "$name" >/dev/null 2>&1; then
-  [[ -n $queued ]] || die "a live herdr agent is already named $name"
-  case $(our_agents | jq -r --arg name "$name" '.[] | select(.name == $name) | .agent_status') in
-    "") die "a live herdr agent is already named $name, in another project. $branch stays queued: start it once that one is gone" ;;
-    blocked) die "the lead $name waits for an answer: look at it with herdr agent read $name. $branch stays queued until it works: if it doesn't have its brief once that is answered, run this again" ;;
+  [[ -n $queued ]] || die "a live herdr agent is already named $name${by_hand:+. $by_hand}"
+  [[ -n $(lead_is) ]] || die "a live herdr agent is already named $name, in another project. $branch stays queued: start it once that one is gone"
+  # That start can have sent the brief a moment ago.
+  herdr agent wait "$name" --until working --until blocked --timeout "${WAIT_SENT_MS:-5000}" >/dev/null 2>&1 || true
+  on_queue tidy_queue || die "can't read the queue. Nothing was sent to $name"
+  find_entry
+  if [[ -z $queued ]]; then
+    echo "the lead $name runs, and has the brief that was queued. $branch isn't queued any more${by_hand:+. $by_hand}"
+    exit
+  fi
+  case $(lead_is) in
+    blocked) die "the lead $name waits for an answer: look at it with herdr agent read $name${unsent:+. $unsent}" ;;
+    working) die "the lead $name works on something else${unsent:+. $unsent}. If it has all it needs by now: queue.sh drop $branch" ;;
   esac
   lead_runs=true
+elif [[ -e $path ]] && ! is_ours "$path"; then
+  die "$path is another project's, in a folder that is called $repo too. Nothing was started${queued:+, and $branch stays queued}: pick another slug, or start it once that one is gone"
 fi
 [[ -n $queued || ! -e $path ]] || die "$path already exists"
 choose_model lead "$given_model" "$given_effort"
@@ -74,7 +93,7 @@ choose_model lead "$given_model" "$given_effort"
 me="$$ $(started "$$")"
 # shellcheck disable=SC2016  # the $names are jq's
 take_place() {
-  local entry ours busy=0 before by="" why=""
+  local entry ours names='[]' busy=0 before by="" why=""
   tidy_queue || return 1
   # Another start of the same topic can have come first since the look above.
   entry=$(read_queue | jq -c --arg branch "$branch" '.[] | select(.branch == $branch)') || return 1
@@ -83,10 +102,11 @@ take_place() {
     if [[ -n $by && $(started "${by%% *}") == "${by#* }" ]]; then echo "$branch is being started already"; return 4; fi
     by=""
   elif [[ -e $path ]]; then echo "$path already exists"; return 4; fi
-  before=$(read_queue | jq -r --arg branch "$branch" --argjson now "$(read_queue | starting)" '
-    map(.branch) | .[:index($branch) // length] | map(select(gsub("/"; "-") as $name | $now | index($name) | not))[]') || return 1
   if [[ -n $max ]]; then
-    ours=$(topics "$here") && busy=$(busy_now "$ours") || return 1
+    ours=$(topics "$here") && names=$(busy_names "$ours") && busy=$(jq length <<<"$names") || return 1
+    # Those that are busy have their place already.
+    before=$(read_queue | jq -r --arg branch "$branch" --argjson names "$names" '
+      map(.branch) | .[:index($branch) // length] | map(select(gsub("/"; "-") as $name | $names | index($name) | not))[]') || return 1
     if (( busy >= max )); then why="$busy leads and workers are already busy, and the project allows $max at once (Busy at once: $max)"
     elif [[ -n $before ]] && (( busy + $(wc -l <<<"$before") >= max )); then
       why="${before%%$'\n'*} was queued first, and there's a place for it now: start-lead.sh ${before%%$'\n'*}. Only if the user wants this one before it: queue.sh first $branch"
@@ -109,7 +129,7 @@ take_place() {
 # Without a limit, nothing is ever queued. One that was, before it was lifted, is taken off all the same.
 max=$(busy_limit)
 if [[ -n $max || -n $queued ]]; then
-  code=0; why=$(locked take_place) || code=$?
+  code=0; why=$(on_queue take_place) || code=$?
   case $code in
     0) ;;
     4) die "$why" ;;
@@ -126,7 +146,7 @@ if [[ -n $max || -n $queued ]]; then
   leave() {
     if $briefed || { [[ -z $queued ]] && ! $cut_off; }; then
       # shellcheck disable=SC2016  # the $names are jq's
-      locked change_queue --arg branch "$branch" --arg me "$me" 'map(select(.branch != $branch or .by != $me))' || true
+      on_queue change_queue --arg branch "$branch" --arg me "$me" 'map(select(.branch != $branch or .by != $me))' || true
     fi
   }
   trap leave EXIT
@@ -184,8 +204,13 @@ else
   echo "lead $name: branch $branch from origin/$base, pane $pane, $path, permissions $mode, model $model_note"
 fi
 if [[ -n $brief ]]; then
-  herdr agent prompt "$name" "$brief" >/dev/null || die "the lead $name runs, but didn't take its brief: look at it with herdr agent read $name, and send the brief with herdr agent prompt"
+  herdr agent prompt "$name" "$brief" >/dev/null || die "the lead $name runs, but didn't take its brief: look at it with herdr agent read $name. $unsent"
+  # Noted at once, as this can be killed while it waits. Between the two, the lead's own record tells: see has_brief.
   briefed=true
+  # shellcheck disable=SC2016  # the $names are jq's
+  if [[ -n $max || -n $queued ]]; then
+    on_queue change_queue --arg branch "$branch" --arg me "$me" 'map(if .branch == $branch and .by == $me then .sent = true else . end)' || true
+  fi
   # Until it's at work: only then does it count as busy for the next start.
   herdr agent wait "$name" --until working --until blocked --timeout "${WAIT_START_MS:-30000}" >/dev/null 2>&1 || true
   echo "it has its brief: wait for it with wait-agent.sh $name"

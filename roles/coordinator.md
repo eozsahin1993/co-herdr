@@ -203,7 +203,7 @@ between speed and tokens. At the limit, `start-lead.sh` queues the topic with it
 Tell the user so only if they asked for it now.
 
 A topic that needs another one merged first waits: `topic.sh <branch> waits <other branch>`.
-For both, `wait-agent.sh`, `quiet.sh` and `sweep.sh` print what can go on: do that at once.
+For both, `wait-agent.sh`, `quiet.sh`, `sweep.sh` and a new limit in `settings.sh` print what can go on: do that at once.
 
 ## Stacked pull requests
 

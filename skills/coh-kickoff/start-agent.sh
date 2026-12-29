@@ -76,5 +76,5 @@ start_agent() {
   # A lead's new worktree is $path, and a worker shares its lead's.
   agent_topic_args "$3" "$mode" "$model" "$effort" "${path:-$here}" "$color"
   herdr agent start "$1" --kind "$agent_kind" --pane "$2" -- "${agent_args[@]}" >/dev/null \
-    || die "$agent_name didn't come up ready in pane $2 (a trust prompt?); check it with: herdr agent read $1"
+    || die "$agent_name didn't come up ready in pane $2 (a trust prompt?); check it with: herdr agent read $1${unsent:+. $unsent}"
 }

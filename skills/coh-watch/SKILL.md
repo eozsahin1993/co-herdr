@@ -93,7 +93,8 @@ For coordinators and leads: whoever they said it to runs it. An apostrophe in th
 `topic.sh <branch> waits <other branch>` is for two topics of this project, one deep: not for one that waits itself.
 The user's report then says `waiting` for it, and `may-merge.sh` says `no`. Whether the other one is merged comes from
 GitHub and git each time, also if its branch was renamed or removed. `waiting.sh` prints what can go on, and what is
-queued and has a place now. You needn't run it: `wait-agent.sh`, `quiet.sh` and the coh-cleanup skill's `sweep.sh` do. Its lines begin with:
+queued and has a place now. You needn't run it: `wait-agent.sh` (also when it says `gone`), `quiet.sh` and the coh-cleanup
+skill's `sweep.sh` do. Its lines begin with:
 
 - `go`: the other one is merged. Tell the lead to merge the default branch in and to go on. The line is gone
   once its branch has that work.

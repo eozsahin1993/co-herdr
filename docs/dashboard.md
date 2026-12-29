@@ -163,14 +163,18 @@ or when it sees it. It ends by itself:
 | is dropped, and its branch is gone | `waiting`, `for feat-orders-table, whose branch is gone`. The same |
 | is renamed | `waiting`, with the new name |
 
-It's kept with the branch in the repo's git settings, as `branch.<branch>.coordWaits`, so it outlasts a restart. Until it ends,
+A topic that is merged or closed already can't be waited for, nor can the default branch. It's kept with the branch in the repo's git settings, as `branch.<branch>.coordWaits`, so it outlasts a restart. Until it ends,
 the coordinator doesn't merge this one either.
 
 **`queued`**: you gave the coordinator a topic while as many agents as [`Busy at once`](settings.md#what-you-can-set) allows were
 busy. It has no worktree and no agent yet, only its row. Its whole brief, with your words, is kept in a file on this computer,
-`~/.config/heel/state/<project>.queue.json`, so neither a restart nor a summarized chat loses it. The script that
+`~/.config/heel/state/queue.<number>.json`, so neither a restart nor a summarized chat loses it. The number is in the repo's
+git settings, as `coord.queue`. The script that
 starts a lead puts it there by itself. Once there's a place, the row says so, and the coordinator starts the first one, from what is the
 latest `main` by then. To have one sooner, or not at all, tell the coordinator.
+
+It gets to know of a place when a lead ends its turn or is gone, when it cleans up, and when it changes the limit for you. If you change
+the limit yourself in the table of settings, tell it: the table says which topic can start.
 
 ## The usage
 
