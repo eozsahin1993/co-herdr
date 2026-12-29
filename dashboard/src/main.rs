@@ -211,6 +211,8 @@ fn main() {
     let args: Vec<String> = env::args_os().skip(1).map(|word| setting_lines::text(word.as_bytes())).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
+        // This call stays as it is: after a change of the panes alone, settings.sh still makes it to the program from before.
+        // See dashboard/settings-program.sh.
         ["settings.sh", data, ref words @ ..] => settings::script(data, words),
         ["bar"] => return print(&usage::bar()),
         ["theme"] => return print(&theme::list()),

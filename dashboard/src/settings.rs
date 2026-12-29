@@ -17,12 +17,12 @@
 use crate::setting::{meant, split_words, Key, Role, ROLES};
 use crate::setting_agents::{Agents, COORDINATOR, DEFAULT};
 use crate::setting_files::{path, readable, Files, In, Result};
-use crate::setting_lines::{bytes, To};
-use crate::system::{run, stamp, Stamp};
+use crate::setting_lines::{bytes, text, To};
+use crate::system::{stamp, Stamp};
 use std::cell::{Cell, RefCell};
 use std::io::{self, IsTerminal, Write};
 use std::os::unix::fs::MetadataExt;
-use std::process::exit;
+use std::process::{exit, Command, Stdio};
 use std::sync::{Arc, OnceLock};
 use std::{env, fs};
 
@@ -102,12 +102,21 @@ impl Project {
         Project { name: name.to_owned(), is_one: true }
     }
 
-    /// This folder. With `here`, it's a project even outside a repo.
-    pub fn here(here: bool) -> Self {
+    /// This folder. With `here`, it's a project even outside a repo. It fails if git can't say whether it's in one: by the
+    /// folder's name, a worktree would be another project, without the settings of its own.
+    pub fn here(here: bool) -> Result<Self> {
         let name = |path: &str| path.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned();
-        if let Some(common) = run("git", &["rev-parse", "--path-format=absolute", "--git-common-dir"]) {
-            let common = common.trim_end_matches('\n');
-            return Project::named(&name(common.rsplit_once('/').map_or("", |(folder, _)| folder)));
+        let git =
+            Command::new("git").args(["rev-parse", "--path-format=absolute", "--git-common-dir"]).stdin(Stdio::null()).output();
+        match git {
+            Ok(said) if said.status.success() => {
+                let common = text(&said.stdout);
+                let common = common.trim_end_matches('\n');
+                return Ok(Project::named(&name(common.rsplit_once('/').map_or("", |(folder, _)| folder))));
+            }
+            Ok(said) if said.status.code().is_some() => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            _ => return Err("git was stopped before it said which project this is, so nothing was done".to_owned()),
         }
         // By the name that the user reached it with, which can be a link's.
         let real = env::current_dir().unwrap_or_default();
@@ -117,7 +126,7 @@ impl Project {
                 && one.is_ok_and(|one| other.is_ok_and(|other| (one.dev(), one.ino()) == (other.dev(), other.ino())))
         };
         let folder = env::var("PWD").ok().filter(same).unwrap_or_else(|| real.to_string_lossy().into_owned());
-        Project { name: name(&folder), is_one: here }
+        Ok(Project { name: name(&folder), is_one: here })
     }
 }
 
@@ -861,7 +870,10 @@ pub fn called(place: &Place, args: &[&str], bold: bool) -> (Vec<Told>, Option<Wr
             _ => break,
         };
     }
-    let project = project.unwrap_or_else(|| Project::here(here));
+    let project = match project.map_or_else(|| Project::here(here), Ok) {
+        Ok(project) => project,
+        Err(why) => return (Vec::new(), Some(Wrong::Said(why))),
+    };
     let mut settings = Settings::new(place, &project).for_all(all);
     settings.bold = bold;
     settings.run(args)

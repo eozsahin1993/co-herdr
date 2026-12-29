@@ -928,7 +928,7 @@ fn read(project: &Project) -> Result<Content, String> {
 impl Table {
     /// With the flag of `coh settings`, if there is one.
     pub fn open(flag: Option<&str>) -> Result<Self, String> {
-        let project = Project::here(flag.is_some());
+        let project = Project::here(flag.is_some())?;
         let content = read(&project)?;
         let state = State { all: content.project.is_none(), content, start: flag == Some("--start"), ..State::default() };
         Ok(Table { state: Mutex::new(state), news: Condvar::new(), project })

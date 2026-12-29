@@ -15,8 +15,9 @@ use std::cell::OnceCell;
 use std::ffi::OsString;
 use std::io::{ErrorKind, Write};
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::{chown, symlink, MetadataExt};
+use std::os::unix::fs::symlink;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 use std::{fs, thread};
 
@@ -327,9 +328,10 @@ impl Files {
     /// Write it to `half`, a new file that anyone may read or write who may do so with `to`.
     fn fill(&self, to: &str, half: &str, content: &str, is_there: bool) -> std::io::Result<()> {
         if is_there {
-            let info = fs::metadata(path(to))?;
-            fs::copy(path(to), path(half))?;
-            let _ = chown(path(half), Some(info.uid()), Some(info.gid()));
+            // With who owns it and who may do what, also where that's a list (an ACL), which fs::copy leaves out on Linux.
+            if !Command::new("cp").arg("-p").args([path(to), path(half)]).stderr(Stdio::null()).status()?.success() {
+                return Err(ErrorKind::Other.into());
+            }
         }
         let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).open(path(half))?;
         file.write_all(&bytes(content))

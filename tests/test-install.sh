@@ -159,6 +159,12 @@ the_settings_outlive_a_change_of_the_panes() {
   passes "$settings" --project app set Merge me; equals "$("$settings" --project app get Merge)" me; fetched "$clone"
   echo "// changed" >>"$clone/dashboard/src/report.rs"; rm -r "$T/panes"
   equals "$("$settings" --project app get Merge)" me
+  # Nor does a fetch take away the link that another one is just making. One that was stopped halfway goes.
+  local key; key=$(basename "$clone"/dashboard/bin/settings-*)
+  publish "$clone"; ln -s x "$clone/dashboard/bin/$key.$$"; ln -s x "$clone/dashboard/bin/$key.999999"
+  passes "$clone/dashboard/fetch.sh"
+  [[ -L $clone/dashboard/bin/$key.$$ && ! -L $clone/dashboard/bin/$key.999999 ]] || fail "$(ls "$clone/dashboard/bin")"
+  rm "$clone/dashboard/bin/$key.$$"; rm -r "$T/panes"
   # But never one that may have other rules.
   echo "// changed" >>"$clone/dashboard/src/setting.rs"
   has_no_settings "$clone"

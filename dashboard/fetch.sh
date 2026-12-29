@@ -17,7 +17,10 @@ source "$(dirname "$0")/settings-program.sh"
 clear_others() {
   local old
   for old in "$program_dir"/bin/coh-panes-* "$program_dir"/bin/settings-*; do
-    [[ $old == "$program" || $old == "$settings_program" ]] || rm -f "$old"
+    [[ $old != "$program" && $old != "$settings_program" ]] || continue
+    # A link that another process is just making (link_settings).
+    if [[ $old =~ /settings-[0-9a-f]+\.([0-9]+)$ ]] && kill -0 "${BASH_REMATCH[1]}" 2>/dev/null; then continue; fi
+    rm -f "$old"
   done
 }
 if [[ -x $program ]]; then

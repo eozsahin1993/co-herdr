@@ -240,6 +240,16 @@ a_worktree_shares_its_repos_settings() {
   equals "$out" me
 }
 
+# A worktree would get the settings of a project named after its folder, and so none.
+# shellcheck disable=SC2016  # for the git that it makes
+a_git_that_was_stopped_is_no_answer() {
+  passes "$settings" set Merge me; worktree feat/x; cd "$path" || exit 1
+  mkdir "$T/bin"
+  printf '#!/bin/bash\n[[ $1 != rev-parse ]] || kill -9 $$\nexec "%s" "$@"\n' "$(command -v git)" >"$T/bin/git"; chmod +x "$T/bin/git"
+  PATH="$T/bin:$PATH" exits 1 "$settings" get Merge
+  equals "$out" "settings.sh: git was stopped before it said which project this is, so nothing was done"
+}
+
 project_flag_picks_another_project() {
   passes "$settings" --project other set Merge me
   [[ ! -e $(file) ]] || fail "it wrote app's settings"
@@ -404,6 +414,7 @@ check a_link_to_a_file_that_isnt_there_yet_makes_it
 check a_file_that_is_read_only_can_still_be_read
 check one_that_cant_be_written_stays_and_still_counts
 check a_worktree_shares_its_repos_settings
+check a_git_that_was_stopped_is_no_answer
 check project_flag_picks_another_project
 check wrong_calls_print_the_usage
 check what_cant_be_written_is_said
