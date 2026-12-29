@@ -110,6 +110,21 @@ every_flag_is_written_to_the_settings() {
   equals "$(setting Merge) $(setting Workers)" "me 4"
 }
 
+# As without the program that reads them. Permissions would be auto then, whatever the user set.
+without_the_settings_program_nothing_starts() {
+  role
+  rm -f "$HOME/.claude/skills/coh-settings"; mkdir -p "$HOME/.claude/skills/coh-settings"
+  printf '#!/bin/sh\necho "settings.sh: no program" >&2; exit 1\n' >"$HOME/.claude/skills/coh-settings/settings.sh"
+  chmod +x "$HOME/.claude/skills/coh-settings/settings.sh"
+  exits 1 "$coordinator" web "$repo"
+  has "settings.sh: no program"; has "can't read the settings of app, so nothing was started"
+  not_called "worktree create"; not_called "agent start"
+  # Nor if only that one can't be.
+  # shellcheck disable=SC2016  # the $4 is the script's
+  printf '#!/bin/sh\n[ "$4" != Permissions ] || exit 1\n' >"$HOME/.claude/skills/coh-settings/settings.sh"
+  exits 1 "$coordinator" web "$repo"; has "can't read Permissions in the settings of app"; not_called "agent start"
+}
+
 # Only one flag given: the lines for the others must not end the script.
 the_settings_for_all_projects_count() {
   role
@@ -497,6 +512,7 @@ check a_missing_role_is_refused
 check without_a_login_nothing_starts
 check starts_without_flags_or_settings
 check every_flag_is_written_to_the_settings
+check without_the_settings_program_nothing_starts
 check the_settings_for_all_projects_count
 check the_coordinator_gets_its_own_model_and_effort
 check a_wrong_model_in_the_settings_file_starts_it_without
