@@ -1,0 +1,41 @@
+name: perf
+
+# What the panes cost to run, compared with the base of a pull request. So it needs one, unlike the rest in checks.yml.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  actions: read  # for .github/ran-at-push.sh
+
+# As in checks.yml.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: 1.101.0  # as in panes.yml
+
+jobs:
+  # What the report and usage panes cost to run. The numbers are on the run's summary page.
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Its other checks are those of the push. Without them, all would look green.
+      - run: .github/ran-at-push.sh
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: main
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: tests/perf.sh --main main

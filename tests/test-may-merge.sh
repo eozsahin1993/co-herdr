@@ -211,6 +211,49 @@ no_unless_every_workflow_is_green() {
   run_of docs completed success 4; passes "$may_merge" feat/x "$head"
 }
 
+# A new branch begins at a commit that another one has too, and its next push ends the run on that.
+the_run_of_another_branch_on_the_same_commit_does_not_count() {
+  ready; run_of docs completed cancelled 9
+  jq -c 'last.headBranch = "feat/y"' "$FAKE/runs" >"$T/other"; mv "$T/other" "$FAKE/runs"; passes "$may_merge" feat/x "$head"
+  jq -c 'last.headBranch = "feat/x"' "$FAKE/runs" >"$T/other"; mv "$T/other" "$FAKE/runs"; refused "CI isn't green: docs is cancelled"
+}
+
+# The checks ran at the push. For the pull request they're skipped, and only perf runs.
+those_of_the_push_count_beside_the_pull_requests() {
+  ready; run_of checks completed skipped 5; run_of perf completed success 6; passes "$may_merge" feat/x "$head"
+  run_of checks completed failure 7; jq -c 'last.event = "push"' "$FAKE/runs" >"$T/other"; mv "$T/other" "$FAKE/runs"
+  refused "CI isn't green: checks is failure"
+}
+
+# With [skip ci] in a commit of the push, or when GitHub loses it, only the pull request's runs are there, all skipped.
+no_when_nothing_ran_at_the_push() {
+  ready; rm "$T/runs"; run_of checks completed skipped 5; run_of perf completed success 6
+  # others <event> <branch>...: with runs of checks for another commit.
+  others() {
+    local all; all=$(jq -c --arg head "$head" 'map(.headSha //= $head)' "$T/all")
+    while [[ $# -gt 0 ]]; do
+      all=$(jq -c --arg event "$1" --arg branch "$2" '. + [{workflowName: "checks", event: $event, status: "completed", conclusion: "success", databaseId: 4, headSha: "other", headBranch: $branch}]' <<<"$all"); shift 2
+    done
+    echo "$all" >"$FAKE/runs"
+  }
+  cp "$FAKE/runs" "$T/all"
+  # One that is for main, tags or releases has nothing to do here, also if it runs for pull requests, and skips them.
+  others push main pull_request main push v1.0 push release/1 pull_request feat/y; passes "$may_merge" feat/x "$head"
+  others pull_request feat/y push feat/y
+  # Skipped for the push as well, as one whose jobs are only for main: that's how it is meant.
+  jq -c --arg head "$head" '. + [{workflowName: "checks", event: "push", status: "completed", conclusion: "skipped", databaseId: 8, headSha: $head, headBranch: "feat/x"}]' "$FAKE/runs" >"$T/both"
+  cp "$FAKE/runs" "$T/without"; cp "$T/both" "$FAKE/runs"; passes "$may_merge" feat/x "$head"; cp "$T/without" "$FAKE/runs"
+  refused "CI checked nothing in checks: all of it was skipped, and it didn't run at the push of ${head:0:7}"
+}
+
+# After a rename, the runs are those of the old name.
+the_runs_of_an_earlier_name_are_found_and_named() {
+  ready; rm "$T/runs"; run_of checks completed success 5
+  jq -c 'last.headBranch = "feat/old"' "$FAKE/runs" >"$T/all"; cp "$T/all" "$FAKE/runs"
+  passes "$may_merge" feat/x "$head"; has "if   feat/old is an earlier name of feat/x: CI ran on ${head:0:7} only there"; lacks "the repo has no CI"
+  jq -c 'last.conclusion = "failure"' "$T/all" >"$FAKE/runs"; refused "CI isn't green: checks is failure, on feat/old"
+}
+
 no_when_github_cant_say() { ready; touch "$FAKE/gh-down"; refused "can't read the pull requests"; }
 
 leaves_to_the_coordinator_what_only_it_knows() {
@@ -255,6 +298,10 @@ check no_while_on_hold
 check no_when_commits_came_after_the_check
 check no_without_an_open_pull_request
 check no_unless_every_workflow_is_green
+check the_run_of_another_branch_on_the_same_commit_does_not_count
+check those_of_the_push_count_beside_the_pull_requests
+check no_when_nothing_ran_at_the_push
+check the_runs_of_an_earlier_name_are_found_and_named
 check no_when_github_cant_say
 check leaves_to_the_coordinator_what_only_it_knows
 check a_shared_line_never_lets_the_coordinator_merge
