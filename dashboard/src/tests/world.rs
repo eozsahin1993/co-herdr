@@ -1,0 +1,629 @@
+//! What is around the panes, made up for their tests: the time, herdr, GitHub, git, the processes, and a home folder. Each
+//! test has a world of its own, on its own thread, so they all run side by side in one process, and nothing real is asked. The
+//! time stands still until `passes` lets it go on, and then what runs again and again does, in no time.
+//!
+//! The answers are those of the shell tests' stand-ins in tests/fakes/, and of git. What isn't known here fails the test. The
+//! real git, a real terminal and herdr's real socket are in tests/test-report.sh and tests/test-sidebar.sh.
+
+use crate::herdr::Shown;
+use crate::report::Report;
+use crate::settings::Place;
+use crate::Screen;
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::Arc;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+use std::{env, fs, io};
+
+/// The commit that main is at, and with it each new branch.
+pub const MAIN: &str = "c0";
+/// When each world begins: 2026-03-10T00:00:00Z.
+pub const BEGIN: f64 = 1_773_100_800.0;
+
+#[derive(Default)]
+pub struct Branch {
+    pub name: String,
+    pub head: String,
+    pushed: bool,
+    /// What the scripts keep with it, as branch.<name>.<this>.
+    marks: BTreeMap<String, String>,
+}
+
+/// A project's repository.
+pub struct Repo {
+    pub branches: Vec<Branch>,
+    /// The address of its remote.
+    pub remote: String,
+    /// The workflows on its main branch.
+    pub workflow: String,
+}
+
+/// What the panes find when they ask. A test changes it as it likes.
+pub struct State {
+    pub now: f64,
+    /// The project that the pane runs in, and all there are.
+    here: String,
+    pub repos: HashMap<String, Repo>,
+    /// herdr's, as it lists them.
+    pub spaces: Vec<Value>,
+    pub tabs: Vec<Value>,
+    pub agents: Vec<Value>,
+    /// The shell in each pane.
+    pub shells: HashMap<String, u32>,
+    /// What herdr sets in this pane.
+    pub sets: HashMap<&'static str, String>,
+    /// Whether it's one that takes nothing for its sidebar.
+    pub refuses: bool,
+    /// A pane that was closed a moment ago: it's still in the lists.
+    pub closed: String,
+    /// What it was sent for its sidebar.
+    pub told: Vec<Value>,
+    pub processes: Vec<(u32, u32, String)>,
+    /// GitHub's, with `state` and otherwise as gh gives them. The newest run is first.
+    pub pulls: Vec<Value>,
+    pub runs: Vec<Value>,
+    pub jobs: HashMap<String, Value>,
+    /// Whether gh can't ask GitHub, or knows none of the remotes, or its token can't read checks or runs.
+    pub gh_down: bool,
+    pub elsewhere: bool,
+    pub no_checks: bool,
+    pub no_runs: bool,
+    /// Every command that was run, and every request to herdr.
+    pub calls: Vec<String>,
+    /// What git was asked, and its answer.
+    pub git: Vec<(Vec<String>, Option<String>)>,
+    /// Those with a time: commits, for git show.
+    pub made: HashMap<String, i64>,
+}
+
+/// Work that a thread would do again and again.
+struct Job {
+    here: String,
+    shown: Arc<Shown>,
+    /// When it was done last, and how long it waits since, also while nobody sees the pane.
+    last: Option<(f64, (u64, u64))>,
+    work: Box<dyn FnMut() -> (u64, u64)>,
+}
+
+#[derive(Clone)]
+struct Here {
+    folder: PathBuf,
+    data: &'static str,
+    place: &'static Place,
+    state: Rc<RefCell<State>>,
+    jobs: Rc<RefCell<Vec<Job>>>,
+}
+
+thread_local! {
+    static HERE: RefCell<Option<Here>> = const { RefCell::new(None) };
+}
+
+fn here<T>(get: impl FnOnce(&Here) -> T) -> Option<T> {
+    HERE.with(|here| here.borrow().as_ref().map(get))
+}
+
+// --- What the program asks, in place of the real ones ---
+
+pub fn now() -> Option<f64> {
+    here(|here| here.state.borrow().now)
+}
+
+pub fn home() -> Option<PathBuf> {
+    here(|here| here.folder.clone())
+}
+
+pub fn data() -> Option<&'static str> {
+    here(|here| here.data).or(Some("/nowhere"))
+}
+
+pub fn place() -> Option<&'static Place> {
+    here(|here| here.place)
+}
+
+pub fn herdr_sets(name: &str) -> Option<String> {
+    here(|here| here.state.borrow().sets.get(name).cloned())?
+}
+
+/// None in a test without a world: then the command is run.
+pub fn end_of(command: &str, args: &[&str]) -> Option<Option<(bool, String)>> {
+    here(|here| {
+        let mut state = here.state.borrow_mut();
+        state.calls.push(format!("{command} {}", args.join(" ")));
+        let out = match (command, args) {
+            ("git", _) => {
+                let answer = state.git(args);
+                state.git.push((args.iter().map(|arg| (*arg).to_owned()).collect(), answer.clone()));
+                answer
+            }
+            ("gh", _) => state.gh(args),
+            ("sh", ["-c", "gh pr list --limit 1 2>&1 || true"]) => Some(match (state.gh_down, state.elsewhere) {
+                (true, _) => "gh: not logged in".to_owned(),
+                (_, true) => "none of the git remotes configured for this repository point to a known GitHub host.".to_owned(),
+                _ => String::new(),
+            }),
+            ("ps", ["x", "-ww", "-o", "pid=,ppid=,args="]) => {
+                Some(state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n")).collect())
+            }
+            _ => panic!("not known here, or not over herdr's socket: {command} {args:?}"),
+        };
+        Some((out.is_some(), out.unwrap_or_default()))
+    })
+}
+
+/// herdr's socket. Never None: no test may reach the real one.
+pub fn herdr_answers(request: &str) -> Option<io::Result<String>> {
+    let answer = here(|here| here.state.borrow_mut().herdr(&serde_json::from_str(request).unwrap()).to_string());
+    Some(answer.ok_or_else(|| io::ErrorKind::NotFound.into()))
+}
+
+/// Takes what a thread would do, to do it when its time comes.
+pub fn again<W: FnMut() -> (u64, u64) + Send + 'static>(shown: &Arc<Shown>, work: W) -> Option<W> {
+    here(|here| {
+        let project = here.state.borrow().here.clone();
+        here.jobs.borrow_mut().push(Job { here: project, shown: Arc::clone(shown), last: None, work: Box::new(work) });
+    });
+    None
+}
+
+/// The value after that word.
+fn option<'a>(args: &[&'a str], name: &str) -> Option<&'a str> {
+    args.iter().position(|arg| *arg == name).and_then(|at| args.get(at + 1)).copied()
+}
+
+impl State {
+    fn repo(&self) -> &Repo {
+        &self.repos[&self.here]
+    }
+
+    fn git(&self, args: &[&str]) -> Option<String> {
+        let repo = self.repo();
+        let each = |line: &dyn Fn(&Branch) -> String| repo.branches.iter().map(line).collect::<String>();
+        let tree = |branch: &Branch| path(&self.here, &branch.name);
+        Some(match args {
+            ["config", "--get-regexp", r"^branch\..*\.coord[a-z]+$"] => each(&|branch| {
+                let mark =
+                    |(name, value): (&String, &String)| format!("branch.{}.{} {value}\n", branch.name, name.to_lowercase());
+                branch.marks.iter().map(mark).collect()
+            }),
+            ["config", "--get-regexp", r"^remote\..*\.url$"] => format!("remote.origin.url {}\n", repo.remote),
+            ["for-each-ref", "refs/remotes/origin", "--format=%(refname:lstrip=3) %(objectname)"] => {
+                let pushed =
+                    each(&|branch| if branch.pushed { format!("{} {}\n", branch.name, branch.head) } else { String::new() });
+                format!("HEAD {MAIN}\nmain {MAIN}\n{pushed}")
+            }
+            ["for-each-ref", "--format=%(refname) %(symref)", "refs/remotes/origin", "refs/heads"] => {
+                let pushed =
+                    each(&|branch| if branch.pushed { format!("refs/remotes/origin/{} \n", branch.name) } else { String::new() });
+                let here = each(&|branch| format!("refs/heads/{} \n", branch.name));
+                format!("refs/remotes/origin/HEAD refs/remotes/origin/main\nrefs/remotes/origin/main \n{pushed}refs/heads/main \n{here}")
+            }
+            ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads", ..] => {
+                each(&|branch| if branch.head == MAIN { format!("{}\n", branch.name) } else { String::new() }) + "main\n"
+            }
+            ["-C", path, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"] => {
+                let branch = repo.branches.iter().find(|branch| tree(branch) == *path)?;
+                format!("{}\nrefs/heads/{}\n", branch.head, branch.name)
+            }
+            ["worktree", "list", "--porcelain"] => {
+                let one =
+                    |path: &str, head: &str, name: &str| format!("worktree {path}\nHEAD {head}\nbranch refs/heads/{name}\n\n");
+                one(&format!("/code/{}", self.here), MAIN, "main")
+                    + &each(&|branch| one(&tree(branch), &branch.head, &branch.name))
+            }
+            ["grep", "-h", "-I", "", "refs/remotes/origin/main", "--", ..] => repo.workflow.clone(),
+            ["show", "-s", "--format=%ct", commit] => self.made.get(*commit)?.to_string(),
+            // Nothing is merged here, nor made on a branch: that's for the real git.
+            ["log", ..] | ["reflog", ..] => String::new(),
+            _ => panic!("not known here: git {args:?}"),
+        })
+    }
+
+    fn gh(&self, args: &[&str]) -> Option<String> {
+        let limit = option(args, "--limit").and_then(|limit| limit.parse().ok()).unwrap_or(20);
+        // Only what it's asked for, as gh does.
+        let fields: Vec<&str> = option(args, "--json").unwrap_or_default().split(',').collect();
+        let asked = |one: &Value| -> Value {
+            fields.iter().filter_map(|field| Some(((*field).to_owned(), one.get(field)?.clone()))).collect()
+        };
+        if self.gh_down || self.elsewhere || self.no_checks && fields.contains(&"statusCheckRollup") {
+            return None;
+        }
+        let found: Vec<Value> = match args {
+            ["pr", "list", "--state", state, ..] => {
+                self.pulls.iter().filter(|pull| pull["state"] == *state).take(limit).map(asked).collect()
+            }
+            ["run", "list", ..] if self.no_runs => return None,
+            ["run", "list", ..] => {
+                let of = |run: &&Value| option(args, "--commit").is_none_or(|commit| run["headSha"] == commit);
+                self.runs.iter().filter(of).take(limit).map(asked).collect()
+            }
+            ["run", "view", run, "--json", "jobs"] => return Some(json!({"jobs": self.jobs.get(*run)?}).to_string()),
+            _ => panic!("not known here: gh {args:?}"),
+        };
+        Some(json!(found).to_string())
+    }
+
+    fn herdr(&mut self, request: &Value) -> Value {
+        let method = request["method"].as_str().unwrap_or_default();
+        self.calls.push(method.to_owned());
+        let result = match method {
+            "workspace.list" => json!({"workspaces": self.spaces}),
+            "tab.list" => json!({"tabs": self.tabs}),
+            "agent.list" => json!({"agents": self.agents}),
+            "pane.process_info" => {
+                let pane = request["params"]["pane_id"].as_str().unwrap_or_default();
+                json!({"process_info": {"shell_pid": self.shells.get(pane).copied().unwrap_or(99_999_999)}})
+            }
+            "pane.report_metadata" | "workspace.report_metadata" | "agent.view.set" => {
+                self.told.push(request.clone());
+                if self.refuses {
+                    return json!({"id": "coh", "error": {"code": "invalid_request", "message": "unknown variant"}});
+                }
+                if request["params"]["pane_id"] == self.closed {
+                    return json!({"id": "coh", "error": {"code": "pane_not_found", "message": "no such pane"}});
+                }
+                json!({})
+            }
+            _ => panic!("not known here: {request}"),
+        };
+        json!({"id": "coh", "result": result})
+    }
+}
+
+/// Where a branch has its worktree.
+fn path(project: &str, branch: &str) -> String {
+    format!("/worktrees/{project}/{}", branch.replace('/', "-"))
+}
+
+// --- What a test does ---
+
+pub struct World {
+    here: Here,
+    /// Whether anybody sees its panes.
+    pub shown: Arc<Shown>,
+    /// What a pane or the chat showed last, without colors.
+    pub out: String,
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        HERE.with(|here| here.borrow_mut().take());
+        self.here.jobs.borrow_mut().clear();
+        drop(fs::remove_dir_all(&self.here.folder));
+    }
+}
+
+/// A pull request's checks: one that passed, and one that ended so, or "" if it runs.
+pub fn checks(end: &str) -> Value {
+    json!({"statusCheckRollup": [{"conclusion": "SUCCESS"}, {"conclusion": end}]})
+}
+
+/// All the fields of both.
+pub fn and(mut one: Value, other: Value) -> Value {
+    one.as_object_mut().unwrap().extend(other.as_object().unwrap().clone());
+    one
+}
+
+impl World {
+    /// A project "app" on GitHub, without topics, in a herdr with a socket.
+    pub fn new() -> Self {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let name = format!("coh-world-{}-{}", std::process::id(), COUNT.fetch_add(1, Relaxed));
+        let folder = env::temp_dir().canonicalize().unwrap().join(name);
+        let data: &'static str = folder.join("heel").to_string_lossy().into_owned().leak();
+        fs::create_dir_all(&folder).unwrap();
+        let state = State {
+            now: BEGIN,
+            here: String::new(),
+            repos: HashMap::new(),
+            spaces: vec![],
+            tabs: vec![],
+            agents: vec![],
+            shells: HashMap::new(),
+            sets: HashMap::from([("HERDR_SOCKET_PATH", "herdr.sock".to_owned())]),
+            refuses: false,
+            closed: String::new(),
+            told: vec![],
+            processes: vec![],
+            pulls: vec![],
+            runs: vec![],
+            jobs: HashMap::new(),
+            gh_down: false,
+            elsewhere: false,
+            no_checks: false,
+            no_runs: false,
+            calls: vec![],
+            git: vec![],
+            made: HashMap::new(),
+        };
+        let place = Box::leak(Box::new(Place::new(data, true)));
+        let here = Here { folder, data, place, state: Rc::new(RefCell::new(state)), jobs: Rc::default() };
+        HERE.with(|there| *there.borrow_mut() = Some(here.clone()));
+        let world = World { here, shown: Arc::new(Shown::new()), out: String::new() };
+        world.goes_to("app");
+        world
+    }
+
+    pub fn state(&self) -> std::cell::RefMut<'_, State> {
+        self.here.state.borrow_mut()
+    }
+
+    /// Its home folder.
+    pub fn folder(&self) -> &PathBuf {
+        &self.here.folder
+    }
+
+    /// From now on, what is said of topics and panes is about that project. A new one is made.
+    pub fn goes_to(&self, project: &str) {
+        let mut state = self.state();
+        project.clone_into(&mut state.here);
+        let new = || Repo { branches: vec![], remote: format!("git@github.com:example/{project}.git"), workflow: String::new() };
+        state.repos.entry(project.to_owned()).or_insert_with(new);
+    }
+
+    pub fn common(&self) -> String {
+        format!("/code/{}/.git", self.state().here)
+    }
+
+    /// Writes a file in its home folder: a new one each time, so that it's another one also within the same moment.
+    pub fn write(&self, name: &str, text: &str) {
+        let file = self.here.folder.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let new = file.with_extension("new");
+        fs::write(&new, text).unwrap();
+        fs::rename(new, file).unwrap();
+    }
+
+    /// The settings of the project app, all of them: "- Merge: me".
+    pub fn settings(&self, lines: &str) {
+        self.write("heel/projects/app.md", &format!("# app\n\n{lines}\n"));
+    }
+
+    // --- herdr ---
+
+    /// A branch with a worktree and a workspace, and nobody in it.
+    pub fn space(&self, space: &str, branch: &str) {
+        let common = self.common();
+        let mut state = self.state();
+        let new = Branch { name: branch.to_owned(), head: MAIN.to_owned(), ..Branch::default() };
+        let path = path(&state.here, branch);
+        let project = state.here.clone();
+        state.repos.get_mut(&project).unwrap().branches.push(new);
+        state.spaces.push(json!({"workspace_id": space, "label": branch.replace('/', "-"),
+            "worktree": {"is_linked_worktree": true, "repo_key": common, "checkout_path": path}}));
+        state.tabs.push(json!({"workspace_id": space, "tab_id": format!("{space}:t1"), "number": 1}));
+    }
+
+    /// The same with its lead.
+    pub fn topic(&self, space: &str, branch: &str, status: &str) {
+        self.space(space, branch);
+        self.in_tab(space, 1, &branch.replace('/', "-"), status);
+    }
+
+    /// An agent in that tab.
+    pub fn in_tab(&self, space: &str, number: i64, name: &str, status: &str) {
+        let mut state = self.state();
+        let tab = format!("{space}:t{number}");
+        if !state.tabs.iter().any(|one| one["tab_id"] == tab.as_str()) {
+            state.tabs.push(json!({"workspace_id": space, "tab_id": tab, "number": number}));
+        }
+        state.agents.push(json!({"workspace_id": space, "tab_id": tab, "pane_id": format!("{space}:p{number}"), "name": name,
+            "agent_status": status, "state_change_seq": 1}));
+    }
+
+    /// More about the agent in that pane.
+    pub fn agent(&self, pane: &str, more: Value) {
+        let mut state = self.state();
+        let agent = state.agents.iter_mut().find(|agent| agent["pane_id"] == pane).unwrap();
+        *agent = and(agent.take(), more);
+    }
+
+    /// Its lead's pane has the label of review.sh, for a reviewer of that process.
+    pub fn labelled(&self, space: &str, process: u32) {
+        self.agent(
+            &format!("{space}:p1"),
+            json!({"tokens": {"working": "working", "review_7-1": format!("{process} check 3f2a1c9")}}),
+        );
+    }
+
+    /// That process runs, below another one.
+    pub fn runs(&self, process: u32, below: u32, command: &str) {
+        self.state().processes.push((process, below, command.to_owned()));
+    }
+
+    /// An agent runs a command in that pane: its shell, the agent below it, a shell of the agent's, and the command.
+    pub fn below(&self, pane: &str, shell: u32, command: &str) {
+        self.state().shells.insert(pane.to_owned(), shell);
+        for (process, below, command) in [(shell, 1, "-zsh"), (shell + 1, shell, "claude"), (shell + 2, shell + 1, "zsh -c x")] {
+            self.runs(process, below, command);
+        }
+        self.runs(shell + 3, shell + 2, command);
+    }
+
+    // --- git and GitHub ---
+
+    fn branch<T>(&self, name: &str, change: impl FnOnce(&mut Branch) -> T) -> T {
+        let mut state = self.state();
+        let project = state.here.clone();
+        change(state.repos.get_mut(&project).unwrap().branches.iter_mut().find(|branch| branch.name == name).unwrap())
+    }
+
+    pub fn head(&self, branch: &str) -> String {
+        self.branch(branch, |branch| branch.head.clone())
+    }
+
+    /// A new commit on it, not pushed.
+    pub fn commit(&self, branch: &str) {
+        self.branch(branch, |branch| {
+            let n = branch.head.rsplit('@').next().and_then(|n| n.parse().ok()).unwrap_or(0) + 1;
+            (branch.head, branch.pushed) = (format!("{}@{n}", branch.name), false);
+        });
+    }
+
+    pub fn push(&self, branch: &str) {
+        self.branch(branch, |branch| branch.pushed = true);
+    }
+
+    /// What a script writes down with that branch.
+    pub fn mark(&self, branch: &str, name: &str, value: &str) {
+        self.branch(branch, |branch| branch.marks.insert(name.to_owned(), value.to_owned()));
+    }
+
+    /// Agents have reviewed its last commit.
+    pub fn reviewed(&self, branch: &str) {
+        self.mark(branch, "coordReviewed", &self.head(branch));
+    }
+
+    /// Its last commit passed the coordinator's final check, and its pull request has that commit.
+    pub fn passed(&self, branch: &str) {
+        let head = self.head(branch);
+        self.mark(branch, "coordChecked", &head);
+        for pull in self.state().pulls.iter_mut().filter(|pull| pull["headRefName"] == branch) {
+            pull["headRefOid"] = json!(head);
+        }
+    }
+
+    fn pull(&self, state: &str, branch: &str, number: i64, more: Value) {
+        let url = format!("https://github.com/example/app/pull/{number}");
+        let pull = json!({"state": state, "headRefName": branch, "number": number, "title": branch, "url": url});
+        self.state().pulls.push(and(pull, more));
+    }
+
+    pub fn open(&self, branch: &str, number: i64, more: Value) {
+        self.pull("open", branch, number, more);
+    }
+
+    pub fn merged(&self, branch: &str, number: i64, more: Value) {
+        self.pull("merged", branch, number, more);
+    }
+
+    // --- The time ---
+
+    /// It goes on for that many seconds, and what is due meanwhile is done.
+    pub fn passes(&self, seconds: u64) {
+        let end = self.state().now + seconds as f64;
+        loop {
+            // Work may add work.
+            let mut all = std::mem::take(&mut *self.here.jobs.borrow_mut());
+            for job in &mut all {
+                let now = self.state().now;
+                let wait = |(shown, hidden): (u64, u64)| if job.shown.now() { shown } else { hidden } as f64;
+                if job.last.is_none_or(|(last, rests)| now >= last + wait(rests)) {
+                    let before = std::mem::replace(&mut self.state().here, job.here.clone());
+                    let rests = (job.work)();
+                    self.state().here = before;
+                    job.last = Some((now, rests));
+                }
+            }
+            let new = std::mem::replace(&mut *self.here.jobs.borrow_mut(), all);
+            self.here.jobs.borrow_mut().extend(new);
+            if self.state().now >= end {
+                return;
+            }
+            self.state().now += 1.0;
+        }
+    }
+
+    /// The panes of that project are closed. Once no pane is open, no report has the lock for sending any more. One that
+    /// ends gives it up with its process, but here it's one process with other tests: a program that one of them starts
+    /// has a copy of all open files until it runs. So that is waited for.
+    pub fn closes(&self, project: &str) {
+        self.here.jobs.borrow_mut().retain(|job| job.here != project);
+        if !self.here.jobs.borrow().is_empty() {
+            return;
+        }
+        for file in fs::read_dir(crate::state()).into_iter().flatten() {
+            let path = file.unwrap().path();
+            if path.extension().is_none_or(|end| end != "lock") {
+                continue;
+            }
+            let (lock, end) = (File::open(path).unwrap(), Instant::now() + Duration::from_secs(20));
+            while lock.try_lock().is_err() {
+                assert!(Instant::now() < end, "a report that was closed still has the lock");
+                sleep(Duration::from_millis(5));
+            }
+            lock.unlock().unwrap(); // for the copies of this one too
+        }
+    }
+
+    // --- What was shown ---
+
+    fn new_report(&self) -> Arc<Report> {
+        let project = self.state().here.clone();
+        Arc::new(Report::new(&project, Some(self.common()), Arc::clone(&self.shown)))
+    }
+
+    /// The report of the project, open in a pane from now on.
+    pub fn opens(&self) -> Arc<Report> {
+        let report = self.new_report();
+        Arc::clone(&report).start();
+        report
+    }
+
+    /// `report --once`, in a pane of that size.
+    pub fn report(&mut self, cols: i64, rows: i64) {
+        let report = self.new_report();
+        report.once();
+        self.shows(&*report, cols, rows);
+    }
+
+    /// `report --chat`.
+    pub fn chat(&mut self) {
+        let report = self.new_report();
+        report.once();
+        self.out = report.chat().join("\n");
+    }
+
+    /// One frame of a pane, as --once prints it.
+    pub fn shows(&mut self, screen: &impl Screen, cols: i64, rows: i64) {
+        let lines = screen.frame(cols, rows, &crate::theme::OWN, None);
+        self.out = lines.iter().map(|line| crate::draw::paint_plain(line, cols)).collect::<Vec<_>>().join("\n");
+    }
+
+    #[track_caller]
+    pub fn has(&self, text: &str) {
+        assert!(self.out.contains(text), "not there: {text}\n{}", self.out);
+    }
+
+    #[track_caller]
+    pub fn lacks(&self, text: &str) {
+        assert!(!self.out.contains(text), "there: {text}\n{}", self.out);
+    }
+
+    /// The first line with that text.
+    #[track_caller]
+    pub fn row(&self, text: &str) -> &str {
+        self.out.lines().find(|line| line.contains(text)).unwrap_or_else(|| panic!("not there: {text}\n{}", self.out))
+    }
+
+    /// The first line with that text has the other one too.
+    #[track_caller]
+    pub fn row_has(&self, name: &str, text: &str) {
+        assert!(self.row(name).contains(text), "{name} without: {text}\n{}", self.out);
+    }
+
+    #[track_caller]
+    pub fn row_ends(&self, name: &str, text: &str) {
+        assert!(self.row(name).ends_with(text), "{name} without: {text}\n{}", self.out);
+    }
+
+    #[track_caller]
+    pub fn in_order(&self, texts: &[&str]) {
+        let mut rest = self.out.as_str();
+        for text in texts {
+            let Some((_, after)) = rest.split_once(text) else { panic!("not there, or out of order: {text}\n{}", self.out) };
+            rest = after;
+        }
+    }
+
+    /// How many commands and requests began with that.
+    pub fn called(&self, start: &str) -> usize {
+        self.state().calls.iter().filter(|call| call.starts_with(start)).count()
+    }
+}

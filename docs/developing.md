@@ -19,6 +19,13 @@ and a temp home folder, so they touch nothing of yours.
 The checks of all test files run side by side, as many as half the cores, or as `COH_AT_ONCE` says. So a check may only look at
 what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
 
+What the report shows and sends is checked in Rust, in `dashboard/src/tests/report.rs` and `sidebar.rs`: about 60 checks in one
+second. Each one has a world of its own (`tests/world.rs` there), with made-up answers of herdr, git, `gh` and `ps`, and a clock
+that only the test moves: `w.passes(30)` does all that the report does in 30 seconds, at once. A command that the world doesn't
+know fails the test. One check compares the made-up git with the real one, so give it what else the report asks git for. A new
+check of the report belongs there. `tests/test-report.sh` and `tests/test-sidebar.sh` have only what needs the real thing: git's
+history, processes, and a terminal with clicks. There, wait for what is expected, and never for a number of seconds.
+
 CI runs all of it at every push to any branch, with or without a pull request: the lints on one machine, and the checks dealt out
 over four, with `tests/run.sh --part 0/4` and so on. A new test file, or a new check, needs nothing for that.
 
