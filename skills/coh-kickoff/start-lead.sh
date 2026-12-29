@@ -57,6 +57,13 @@ if [[ -n $again ]]; then
   in=$(herdr pane get "$again" 2>/dev/null | jq -r '.result.pane | .foreground_cwd // .cwd // empty') || in=""
   [[ -n $in && $(cd "$in" 2>/dev/null && pwd -P) == "$(cd "$path" && pwd -P)" ]] || die "pane $again is in ${in:-no folder that herdr knows}, not in $path. Nothing was started"
   choose_model lead "$given_model" "$given_effort"
+  # herdr types the command there: only behind a prompt that is surely empty.
+  # shellcheck source=bin/prompt.sh
+  source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/prompt.sh"
+  at_prompt "$(info "$again")" || die "something still runs in pane $again. Nothing was started"
+  learn_prompt "$again" "$path" || true
+  [[ -z $probe ]] || echo "pane $probe, opened to see how an empty prompt looks here, stays open, as something may be in it" >&2
+  is_empty "$again" || die "something may be typed in pane $again, or it can't be told that nothing is: look there, and send it or delete it. Nothing was started"
   start_agent "$name" "$again" lead "$session"
   echo "lead $name: continued in pane $again, $path, permissions $mode, model $model_note. Prompt it to go on. Only one that had ended by itself in the middle of its work does without"
   exit 0

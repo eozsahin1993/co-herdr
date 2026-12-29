@@ -38,8 +38,13 @@ a_lead_can_be_continued_on_another_model() {
   "$root/skills/coh-watch/hook.sh" <<<'{"hook_event_name": "SessionStart", "source": "startup", "session_id": "abc-1"}'; [[ ! -e $turns/fix-x.json ]] || fail "without TURN_FILE it wrote to $turns"
   TURN_FILE="$turns/fix-x.json" "$root/skills/coh-watch/hook.sh" <<<'{"hook_event_name": "SessionStart", "source": "startup", "session_id": "abc-1"}'
   "$root/skills/coh-settings/settings.sh" set Permissions manual >/dev/null; : >"$FAKE/calls"
-  jq -nc --arg cwd "$HOME/.herdr/worktrees/app/fix-x" --arg other "$repo" '{pane_id: "w1", cwd: $cwd}, {pane_id: "w2", cwd: $other}' >"$FAKE/panes"
+  jq -nc --arg cwd "$HOME/.herdr/worktrees/app/fix-x" --arg other "$repo" '{pane_id: "w1", cwd: $cwd}, {pane_id: "w2", cwd: $other} | . + {workspace_id: "wNew", tab_id: "t", runs: "", rect: {x: 0, y: 0, width: 300, height: 80}}' >"$FAKE/panes"
   exits 1 "$start" fix/x --again w2; has "pane w2 is in $repo, not in"; exits 1 "$start" fix/x --again w3; has "Nothing was started"; not_called "agent start"
+  # Nothing is typed behind what the user has typed, or while something runs there.
+  cp "$FAKE/panes" "$T/panes"; jq -c 'if .pane_id == "w1" then .typed = "make deploy" else . end' "$T/panes" >"$FAKE/panes"
+  exits 1 "$start" fix/x --again w1; has "something may be typed in pane w1"; not_called "agent start"
+  jq -c 'if .pane_id == "w1" then .runs = "vim" else . end' "$T/panes" >"$FAKE/panes"; exits 1 "$start" fix/x --again w1; has "something still runs in pane w1"; not_called "agent start"
+  cp "$T/panes" "$FAKE/panes"
   passes "$start" fix/x --again w1 --model opus --effort high; has "lead fix-x: continued in pane w1"; has "permissions manual, model opus, effort high"
   called "herdr agent start fix-x --kind claude --pane w1 -- --resume abc-1 --permission-mode manual --model opus --effort high --settings $turns/fix-x.settings.json"
   equals "$(jq -r .env.TURN_START "$turns/fix-x.settings.json")" "$(jq -nc --arg file "$turns/fix-x.settings.json" '["claude","--resume","<conversation>","--permission-mode","manual","--model","opus","--effort","high","--settings",$file]')"
