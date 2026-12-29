@@ -19,7 +19,7 @@ and a temp home folder, so they touch nothing of yours.
 The checks of all test files run side by side, as many as half the cores, or as `COH_AT_ONCE` says. So a check may only look at
 what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
 
-What the report shows and sends is checked in Rust, in `dashboard/src/tests/report.rs` and `sidebar.rs`: about 60 checks in one
+What the report shows and sends is checked in Rust, in `dashboard/src/tests/report.rs` and `sidebar.rs`: about 70 checks in one
 second. Each one has a world of its own (`tests/world.rs` there), with made-up answers of herdr, git, `gh` and `ps`, and a clock
 that only the test moves: `w.passes(30)` does all that the report does in 30 seconds, at once. A command that the world doesn't
 know fails the test. One check compares the made-up git with the real one, so give it what else the report asks git for. A new

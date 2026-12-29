@@ -42,6 +42,8 @@ pub struct Repo {
     pub remote: String,
     /// The workflows on its main branch.
     pub workflow: String,
+    /// What it calls its file of queued topics.
+    pub queue: Option<String>,
 }
 
 /// What the panes find when they ask. A test changes it as it likes.
@@ -74,6 +76,8 @@ pub struct State {
     pub elsewhere: bool,
     pub no_checks: bool,
     pub no_runs: bool,
+    /// What waiting.sh finds of a branch that another one waits for: what it's called now, and its state. Else it's open.
+    pub stands: HashMap<String, (String, String)>,
     /// Every command that was run, and every request to herdr.
     pub calls: Vec<String>,
     /// What git was asked, and its answer.
@@ -150,6 +154,7 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Option<(bool, String)>> {
             ("ps", ["x", "-ww", "-o", "pid=,ppid=,args="]) => {
                 Some(state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n")).collect())
             }
+            (script, ["--facts"]) if script.ends_with("skills/coh-watch/waiting.sh") => Some(state.waiting()),
             _ => panic!("not known here, or not over herdr's socket: {command} {args:?}"),
         };
         Some((out.is_some(), out.unwrap_or_default()))
@@ -191,6 +196,7 @@ impl State {
                     |(name, value): (&String, &String)| format!("branch.{}.{} {value}\n", branch.name, name.to_lowercase());
                 branch.marks.iter().map(mark).collect()
             }),
+            ["config", "--local", "--get", "coord.queue"] => format!("{}\n", repo.queue.as_ref()?),
             ["config", "--get-regexp", r"^remote\..*\.url$"] => format!("remote.origin.url {}\n", repo.remote),
             ["for-each-ref", "refs/remotes/origin", "--format=%(refname:lstrip=3) %(objectname)"] => {
                 let pushed =
@@ -222,6 +228,15 @@ impl State {
             ["log", ..] | ["reflog", ..] => String::new(),
             _ => panic!("not known here: git {args:?}"),
         })
+    }
+
+    fn waiting(&self) -> String {
+        let line = |branch: &Branch| {
+            let other = branch.marks.get("coordWaits")?;
+            let (now, how) = self.stands.get(other).cloned().unwrap_or((other.clone(), "open".to_owned()));
+            Some(format!("{}\t{now}\t{how}\n", branch.name))
+        };
+        self.repo().branches.iter().filter_map(line).collect()
     }
 
     fn gh(&self, args: &[&str]) -> Option<String> {
@@ -338,6 +353,7 @@ impl World {
             elsewhere: false,
             no_checks: false,
             no_runs: false,
+            stands: HashMap::new(),
             calls: vec![],
             git: vec![],
             made: HashMap::new(),
@@ -363,7 +379,12 @@ impl World {
     pub fn goes_to(&self, project: &str) {
         let mut state = self.state();
         project.clone_into(&mut state.here);
-        let new = || Repo { branches: vec![], remote: format!("git@github.com:example/{project}.git"), workflow: String::new() };
+        let new = || Repo {
+            branches: vec![],
+            remote: format!("git@github.com:example/{project}.git"),
+            workflow: String::new(),
+            queue: None,
+        };
         state.repos.entry(project.to_owned()).or_insert_with(new);
     }
 
@@ -473,6 +494,25 @@ impl World {
     /// What a script writes down with that branch.
     pub fn mark(&self, branch: &str, name: &str, value: &str) {
         self.branch(branch, |branch| branch.marks.insert(name.to_owned(), value.to_owned()));
+    }
+
+    /// It waits from now on until that other one is merged, as topic.sh writes it down.
+    pub fn waits(&self, branch: &str, other: &str) {
+        let now = self.state().now.to_string();
+        self.mark(branch, "coordWaits", other);
+        self.mark(branch, "coordWaitsAt", &now);
+    }
+
+    /// That is how the branch stands from now on that another one waits for, and what it's called.
+    pub fn stands(&self, other: &str, now: &str, how: &str) {
+        self.state().stands.insert(other.to_owned(), (now.to_owned(), how.to_owned()));
+    }
+
+    /// The project's queued topics, as queue.sh keeps them.
+    pub fn queue(&self, all: &Value) {
+        let project = self.state().here.clone();
+        self.state().repos.get_mut(&project).unwrap().queue = Some("abc".to_owned());
+        self.write("heel/state/queue.abc.json", &all.to_string());
     }
 
     /// Agents have reviewed its last commit.

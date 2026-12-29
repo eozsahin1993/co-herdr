@@ -3,7 +3,7 @@
 
 use crate::herdr::Shown;
 use crate::report::Report;
-use crate::world::{and, checks, World, MAIN};
+use crate::world::{and, checks, World, BEGIN, MAIN};
 use crate::Around;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -116,6 +116,8 @@ fn the_made_up_git_answers_as_the_real_one() {
         w.mark("feat/x", name, value);
         main(&["config", &format!("branch.feat/x.{name}"), value]);
     }
+    main(&["config", "coord.queue", "abc"]);
+    w.queue(&json!([{"branch": "fix/late", "at": 1}]));
     // All that the report asks: with CI to look closer at, with more runs than fit in a list, and without GitHub.
     let head = w.head("feat/x");
     w.state().made.insert(head, 1_772_409_600);
@@ -775,6 +777,183 @@ fn while_tests_run_the_row_says_so() {
     w.report(113, 40);
     w.lacks("running tests");
     w.row_has("feat-c", "your review  ●");
+}
+
+// --- What stands still, and why ---
+
+// How it stands with the other topic is up to waiting.sh, and what is queued to queue.sh: tests/test-waiting.sh and
+// tests/test-queue.sh check those, and tests/test-report.sh that the report goes by them.
+
+#[test]
+fn a_topic_that_waits_for_another_says_for_which() {
+    let mut w = World::new();
+    w.topic("w1", "feat/a", "working");
+    w.topic("w2", "feat/b", "idle");
+    w.topic("w3", "feat/c", "done");
+    w.waits("feat/b", "feat/a");
+    w.report(113, 22);
+    assert_eq!(w.row("feat-b"), "▌ · feat-b        waiting      ◉───────○───────○───────○  0m");
+    w.in_order(&["feat-a", "feat-b", "    for feat-a", "feat-c"]);
+    w.report(57, 22);
+    assert!(w.row("feat-b").starts_with("▌ · feat-b        waiting      ◉─○─○─○  0m"), "{}", w.out);
+    w.has("    for feat-a");
+    w.chat();
+    w.has("- **feat-b**: waiting · for feat-a · no pull request yet");
+    w.has("- **feat-c**: done · no pull request yet");
+    // Its lead works all the same, or is gone.
+    w.agent("w2:p1", json!({"agent_status": "working"}));
+    w.report(113, 22);
+    w.row_has("feat-b", " working ");
+    w.lacks("for feat-a");
+    w.state().agents.retain(|agent| agent["pane_id"] != "w2:p1");
+    w.report(113, 22);
+    w.row_has("feat-b", " waiting ");
+    w.has("    for feat-a");
+    w.has("no coordinator is running");
+}
+
+#[test]
+fn the_wait_ends_with_the_merge_and_not_with_anything_else() {
+    let mut w = World::new();
+    w.topic("w1", "feat/a", "idle");
+    w.topic("w2", "feat/b", "idle");
+    w.waits("feat/b", "feat/a");
+    for (now, how, below) in [
+        ("feat/a", "closed", "    for feat-a, closed without a merge"),
+        ("feat/a", "gone", "    for feat-a, whose branch is gone"),
+        ("feat/a", "unknown", "    for feat-a"),
+        ("feat/better", "open", "    for feat-better"),
+    ] {
+        w.stands("feat/a", now, how);
+        w.report(113, 22);
+        w.row_has("feat-b", " waiting ");
+        assert!(w.out.lines().any(|line| line == below), "{below}\n{}", w.out);
+    }
+    w.stands("feat/a", "feat/a", "merged");
+    w.report(113, 22);
+    w.row_has("feat-b", " idle ");
+    w.has("    feat-a is merged, so it can go on");
+    w.chat();
+    w.has("- **feat-b**: idle · feat-a is merged, so it can go on · no pull request yet");
+    // And it has that work by now.
+    w.stands("feat/a", "feat/a", "over");
+    w.report(113, 22);
+    w.row_has("feat-b", " idle ");
+    w.lacks("go on");
+}
+
+#[test]
+fn a_new_wait_is_looked_at_at_once_and_then_with_github() {
+    let mut w = World::new();
+    w.topic("w1", "feat/a", "idle");
+    w.topic("w2", "feat/b", "idle");
+    let report = w.opens();
+    w.passes(600);
+    let asked = |w: &World| w.state().calls.iter().filter(|call| call.ends_with("waiting.sh --facts")).count();
+    assert_eq!(asked(&w), 0);
+    w.waits("feat/b", "feat/a");
+    w.passes(5);
+    assert_eq!(asked(&w), 1);
+    w.passes(100);
+    assert_eq!(asked(&w), 1, "not again at each look");
+    w.shows(&*report, 113, 22);
+    w.row_ends("feat-b", "  1m"); // since it waits, and not since it's idle
+    w.stands("feat/a", "feat/a", "merged");
+    w.passes(20);
+    assert_eq!(asked(&w), 2);
+    w.shows(&*report, 113, 22);
+    w.has("    feat-a is merged, so it can go on");
+}
+
+#[test]
+fn a_queued_topic_is_below_the_others_with_the_reason() {
+    let mut w = World::new();
+    w.settings("- Workers: 1");
+    w.topic("w1", "feat/z", "working");
+    w.queue(&json!([{"branch": "fix/late", "at": BEGIN - 720.0, "brief": "x"}, {"branch": "docs/api", "at": BEGIN - 60.0}]));
+    w.report(113, 22);
+    w.has("1 open");
+    assert_eq!(w.row("fix-late"), "▌ · fix-late      queued       ○───────○───────○───────○  12m");
+    // In their order, not by name.
+    w.in_order(&["feat-z", "fix-late", "    limited by Busy at once (1)", "docs-api", "    limited by Busy at once (1)"]);
+    w.report(57, 22);
+    assert!(w.row("fix-late").starts_with("▌ · fix-late      queued       ○─○─○─○  12m"), "{}", w.out);
+    w.has("    limited by Busy at once (1)");
+    w.chat();
+    w.has("- **fix-late**: queued for 12m · limited by Busy at once (1)\n");
+    // Where they don't all fit, they are counted.
+    w.report(57, 4);
+    w.has("+2 more");
+    // A place that nobody has given away yet shows, for as many as there are.
+    w.agent("w1:p1", json!({"agent_status": "done"}));
+    w.report(113, 22);
+    w.in_order(&["fix-late", "there's a place for it now", "docs-api", "limited by Busy at once (1)"]);
+    w.has("no coordinator is running");
+    // Begun, it's a topic like the others, also if it was started without the queue.
+    w.topic("w2", "fix/late", "working");
+    w.report(113, 22);
+    assert_eq!(w.out.matches("fix-late").count(), 1);
+    w.row_has("fix-late", " working ");
+}
+
+#[test]
+fn queued_topics_alone_are_no_empty_report() {
+    let mut w = World::new();
+    w.queue(&json!([{"branch": "fix/late", "at": BEGIN}]));
+    w.report(113, 22);
+    w.has("0 open");
+    w.lacks("nothing open");
+    w.has("there's a place for it now");
+    w.chat();
+    w.lacks("Nothing open.");
+    w.has("**app** · 0 open");
+    w.has("- **fix-late**: queued");
+}
+
+/// One whose start was cut off has a worktree, but no busy lead: the place is still its. One that has its brief waits
+/// for nothing.
+#[test]
+fn the_places_are_counted_as_the_script_does() {
+    let mut w = World::new();
+    w.settings("- Workers: 1");
+    w.topic("w1", "fix/late", "idle");
+    w.queue(&json!([{"branch": "fix/sent", "at": BEGIN, "sent": true}, {"branch": "fix/late", "at": BEGIN},
+        {"branch": "docs/api", "at": BEGIN}]));
+    w.report(113, 22);
+    w.lacks("fix-sent");
+    assert_eq!(w.out.matches("fix-late").count(), 1);
+    w.in_order(&["docs-api", "limited by Busy at once (1)"]);
+    w.lacks("there's a place");
+    // Once its lead is busy it has a place, and doesn't take another one.
+    w.settings("- Workers: 2");
+    w.agent("w1:p1", json!({"agent_status": "working"}));
+    w.report(113, 22);
+    w.in_order(&["docs-api", "there's a place for it now"]);
+}
+
+/// In a folder of the same name, or with none that waits here.
+#[test]
+fn the_queue_of_another_repository_does_not_show() {
+    let mut w = World::new();
+    w.queue(&json!([{"branch": "fix/late", "at": BEGIN}]));
+    for its in [Some("other".to_owned()), None] {
+        w.state().repos.get_mut("app").unwrap().queue = its;
+        w.report(113, 22);
+        w.has("0 open");
+        w.lacks("fix-late");
+    }
+}
+
+#[test]
+fn nothing_shows_or_is_asked_without_a_wait_or_a_queue() {
+    let mut w = World::new();
+    w.settings("- Workers: 3");
+    w.topic("w1", "feat/a", "idle");
+    w.report(113, 22);
+    w.lacks("waiting");
+    w.lacks("queued");
+    let calls = w.state().calls.join("\n");
+    assert!(!calls.contains("waiting.sh") && !calls.contains("coord.queue"), "{calls}");
 }
 
 // --- Which topics, and in which order ---

@@ -120,6 +120,21 @@ while_tests_run_the_row_says_so() {
   [[ $(row feat-a) == *"working      ◉"* ]] || fail "$out"
 }
 
+# What a topic waits for is asked of the script that the coordinator goes by, and what is queued of start-lead.sh's file.
+it_goes_by_the_scripts_for_what_stands_still() {
+  topic w1 feat/a working; topic w2 feat/b idle; commit "$T/worktrees/feat-a"
+  "$root/skills/coh-watch/topic.sh" feat/b waits feat/a >/dev/null
+  "$root/skills/coh-settings/settings.sh" --project app set Workers 1 >/dev/null
+  echo "do x" >"$T/x.md"; passes "$root/skills/coh-kickoff/start-lead.sh" fix/late --brief "$T/x.md"; has "queued fix/late"
+  report 113 22
+  [[ $(row feat-b) == *" waiting "* && $(row fix-late) == *" queued "* ]] || fail "$out"
+  in_order feat-a feat-b "    for feat-a" fix-late "    limited by Busy at once (1)"
+  github merged feat/a 2 a '{"mergedAt": "2099-01-01T00:00:00Z", "closedAt": "2099-01-01T00:00:00Z", "mergeCommit": {"oid": "0123456789012345678901234567890123456789"}}'
+  report 113 22; [[ $(row feat-b) == *" idle "* ]] || fail "$out"; has "    feat-a is merged, so it can go on"
+  # The report only looks: that is still for the coordinator to be told.
+  passes "$root/skills/coh-watch/waiting.sh"; has "go    feat/b"
+}
+
 # --- In a real terminal ---
 
 # What a pane that ended left behind: the shell gets no codes from the mouse, and its screen back.
@@ -299,6 +314,7 @@ check without_github_git_says_how_far_it_is
 check only_commits_still_on_a_branch_can_be_merged
 check what_was_merged_without_github_is_from_git
 check while_tests_run_the_row_says_so
+check it_goes_by_the_scripts_for_what_stands_still
 check it_moves_until_nobody_sees_it
 check a_click_goes_to_the_lead_or_the_pull_request
 check a_click_from_another_computer_copies_the_address
