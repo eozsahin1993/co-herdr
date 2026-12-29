@@ -48,13 +48,14 @@ tar cf - -C "$root" --exclude=.git --exclude=./dashboard/bin --exclude=./dashboa
 (cd "$work/source" && git init -q . && git symbolic-ref HEAD refs/heads/main && git add -A \
   && git -c user.name=Test -c user.email=test@example.com commit -q -m co-herdr) || exit 1
 export COH_REPO="$work/source"
-# The panes' program of a change that isn't on main yet is published nowhere. Then a stand-in does.
+# The panes' program of a change that isn't on main yet is published nowhere. Then a stand-in does. It has no settings, but says
+# what Resume is without one: whatever isn't a clear on brings nothing back after a restart.
 key=$(bash -c 'source "$1/dashboard/binary.sh"; echo "$program_key"' _ "$COH_REPO")
 if ! curl -fsSLI -o /dev/null "https://github.com/eozsahin1993/herdr-heel/releases/download/panes-$key/SHA256SUMS" 2>/dev/null; then
   echo "note  the panes' program $key isn't published, so this has a stand-in for it"
   mkdir -p "$work/panes/panes-$key"; export COH_PANES_URL="file://$work/panes"
   (cd "$work/panes/panes-$key" && for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
-    printf '#!/bin/sh\n[ "$*" != "settings --start" ] || { echo "how it will work here"; read -r _; }\n' >"coh-panes-$name"; sha256sum "coh-panes-$name" 2>/dev/null || shasum -a 256 "coh-panes-$name"
+    printf '#!/bin/sh\ncase "$*" in "settings --start") echo "how it will work here"; read -r _ ;; *" get Resume") echo on ;; esac\n' >"coh-panes-$name"; sha256sum "coh-panes-$name" 2>/dev/null || shasum -a 256 "coh-panes-$name"
   done >SHA256SUMS)
 fi
 # shellcheck disable=SC2016  # that bash's own arguments
