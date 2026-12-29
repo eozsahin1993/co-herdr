@@ -165,6 +165,20 @@ what_fails_once_gets_a_second_try() {
   exits 1 git push origin feat/x; has "FAIL  apple: works"; equals "$(wc -l <"$T/tries" | tr -d ' ')" 4
 }
 
+# It goes out, but isn't remembered as one that has passed.
+a_second_try_without_time_is_said_each_time() {
+  made_up; a_test apple "echo x >>'$T/tries'; (( \$(wc -l <'$T/tries') % 2 == 0 )) || fail 'too slow'; sleep 60"; save "slower still"
+  export COH_LIMIT=5
+  passes tests/before-push.sh; has "failed at first, and the second try had no time for all of it, so look at it in CI: apple:works"
+  passes tests/before-push.sh; lacks already; has "apple:works"
+}
+
+what_has_failed_counts_also_if_the_run_never_ends() {
+  made_up; script tests/run.sh 'echo "FAIL  apple: works"; sleep 60'; save "a run that hangs"
+  export COH_LIMIT=1; exits 1 git push origin feat/x; has "FAIL  apple: works"
+  script tests/run.sh 'sleep 60'; save "another"; passes git push origin feat/x; has "left to CI: tests/run.sh itself"
+}
+
 after_a_while_none_begins() {
   made_up; script bin/apple.sh 'echo from a tree'; save "a mistake"
   export COH_SECONDS=0; passes git push origin feat/x; has "0 of the 2 checks that go with the change"
@@ -198,6 +212,8 @@ check the_remote_can_have_any_name
 check another_shellcheck_is_said
 check what_takes_too_long_is_left_to_ci_and_named
 check what_fails_once_gets_a_second_try
+check a_second_try_without_time_is_said_each_time
+check what_has_failed_counts_also_if_the_run_never_ends
 check after_a_while_none_begins
 check stopped_it_leaves_nothing_running
 finish

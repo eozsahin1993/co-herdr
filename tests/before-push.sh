@@ -98,16 +98,21 @@ else dashboard/fetch.sh >/dev/null 2>&1 || true; fi
 # tests <seconds> <argument>...: tests/run.sh with those, into $temp/said, for so long. In a process group of its own, for that trap,
 # and to end what still runs then.
 tests() {
-  local status=0 last=$((SECONDS + $1 + 20)) limit=$1; shift
+  local status=0 last=$((SECONDS + $1 + $1 / 4 + 5)) limit=$1; shift
   set -m
   COH_LIMIT=$limit nice -n 10 tests/run.sh "$@" >"$temp/said" 2>&1 &
   run=$!
   set +m
   while kill -0 "$run" 2>/dev/null; do
-    if (( SECONDS > last )); then echo "not finished: tests/run.sh itself" >>"$temp/said"; break; fi
+    if (( SECONDS > last )); then break; fi
     sleep 0.5
   done
-  if (( SECONDS <= last )); then wait "$run" 2>/dev/null || status=$?; fi
+  if (( SECONDS <= last )); then wait "$run" 2>/dev/null || status=$?
+  else
+    # It should have stopped by itself. What it had said by then still holds.
+    ! grep -q '^FAIL  ' "$temp/said" || status=1
+    echo "not finished: tests/run.sh itself" >>"$temp/said"
+  fi
   # First so that each check can still clear its folder away.
   if kill -TERM -- "-$run" 2>/dev/null; then sleep 1; kill -KILL -- "-$run" 2>/dev/null || true; fi
   run=""
@@ -116,8 +121,8 @@ tests() {
 # unfinished: what it had no time for, in a line.
 unfinished() { sed -n 's/^not finished: //p' "$temp/said" | paste -sd, - | sed 's/,/, /g'; }
 
-status=0 notes=()
-tests "${COH_LIMIT:-55}" --touched "$since" "$main" || status=$?
+status=0 notes=() again="" limit=${COH_LIMIT:-55}
+tests "$limit" --touched "$since" "$main" || status=$?
 ran=$(sed -nE 's/^([0-9]+ of the [0-9]+) checks that go with this change ran$/\1/p' "$temp/said")
 late=$(unfinished)
 while IFS= read -r line; do notes+=("${line#note  }"); done < <(grep '^note  ' "$temp/said")
@@ -127,7 +132,7 @@ if [[ $status != 0 ]]; then
   while IFS= read -r name; do failed+=("$name"); done < <(sed '1,/^[0-9]* failed:$/d; s/^  //; s/: /:/; s/ /_/g' "$temp/said")
   if (( ${#failed[@]} >= 1 && ${#failed[@]} <= 3 )) && [[ " ${failed[*]}" != *" shellcheck:"* && " ${failed[*]}" != *" cargo_"* ]]; then
     cp "$temp/said" "$temp/first"
-    if tests 30 "${failed[@]}"; then
+    if tests "$((limit < 30 ? limit : 30))" "${failed[@]}"; then
       status=0 again=$(unfinished)
       if [[ -z $again ]]; then notes+=("passed only at the second try: ${failed[*]}")
       else notes+=("failed at first, and the second try had no time for all of it, so look at it in CI: ${failed[*]}"); fi
@@ -135,7 +140,7 @@ if [[ $status != 0 ]]; then
   fi
 fi
 if [[ $status == 0 ]]; then
-  [[ -n $late ]] || echo "$commit $main" >"$passed"
+  [[ -n $late$again ]] || echo "$commit $main" >"$passed"
   what="ShellCheck, and "
   [[ $late != *shellcheck* ]] || what=""
   echo "${commit:0:7} passed its quick checks, with main at ${main:0:7}, in $((SECONDS - began)) s: $what${ran:-none of the} checks that go with the change, the nearest first. CI runs them all"
