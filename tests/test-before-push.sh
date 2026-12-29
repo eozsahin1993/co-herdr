@@ -165,12 +165,22 @@ what_fails_once_gets_a_second_try() {
   exits 1 git push origin feat/x; has "FAIL  apple: works"; equals "$(wc -l <"$T/tries" | tr -d ' ')" 4
 }
 
-# It goes out, but isn't remembered as one that has passed.
-a_second_try_without_time_is_said_each_time() {
+# It did fail, and nothing says that it can pass.
+a_second_try_without_time_is_no_pass() {
   made_up; a_test apple "echo x >>'$T/tries'; (( \$(wc -l <'$T/tries') % 2 == 0 )) || fail 'too slow'; sleep 60"; save "slower still"
   export COH_LIMIT=5
-  passes tests/before-push.sh; has "failed at first, and the second try had no time for all of it, so look at it in CI: apple:works"
-  passes tests/before-push.sh; lacks already; has "apple:works"
+  exits 1 git push origin feat/x; has "FAIL  apple: works"; has "note  the second try had no time for apple:works"; lacks "passed its"; there feat/x ""
+}
+
+# As cleanup.sh --later does, which waits for its lead with herdr.
+a_process_in_a_group_of_its_own_ends_too() {
+  local pid child
+  made_up; script bin/later.sh 'sleep 60 & echo "$$ $!" >"$1"; wait'
+  a_test apple "set -m; nohup \"\$root/bin/later.sh\" '$T/runs' >/dev/null 2>&1 & until [[ -s '$T/runs' ]]; do sleep 0.1; done"; save "one that stays"
+  passes git push origin feat/x; has "passed its quick checks"
+  read -r pid child <"$T/runs"
+  ! kill -0 "$pid" 2>/dev/null || fail "it goes on"
+  ! kill -0 "$child" 2>/dev/null || fail "what it started goes on"
 }
 
 what_has_failed_counts_also_if_the_run_never_ends() {
@@ -186,17 +196,18 @@ after_a_while_none_begins() {
 
 # A check that goes on in a folder that is gone would find the real gh.
 stopped_it_leaves_nothing_running() {
-  local push temp pid
-  made_up; a_test apple "echo \"\$\$ \$root\" >'$T/runs'; sleep 60"; save "a slow one"
+  local push temp pid results own
+  # Its own temp folder, and that of the run, which is where its slots are.
+  made_up; a_test apple "echo \"\$\$ \$root \${COH_SLOTS%/*} \$T\" >'$T/runs'; sleep 60"; save "a slow one"
   tests/before-push.sh >/dev/null 2>&1 & push=$!
   for _ in {1..150}; do [[ ! -s $T/runs ]] || break; sleep 0.1; done
-  read -r pid temp <"$T/runs" || fail "it never began"
-  [[ -d $temp ]] || fail "$temp isn't there"
+  read -r pid temp results own <"$T/runs" || fail "it never began"
+  [[ -d $temp && -d $results && -d $own ]] || fail "$temp, $results or $own isn't there"
   kill -0 "$pid" || fail "it doesn't run"
   kill "$push"; ! wait "$push" || fail "it said that all is well"
   for _ in {1..50}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
   ! kill -0 "$pid" 2>/dev/null || fail "the check goes on"
-  [[ ! -e $temp ]] || fail "$temp is left"
+  for temp in "$temp" "$results" "$own"; do [[ ! -e $temp ]] || fail "$temp is left"; done
 }
 
 check one_that_fails_does_not_go_out
@@ -212,7 +223,8 @@ check the_remote_can_have_any_name
 check another_shellcheck_is_said
 check what_takes_too_long_is_left_to_ci_and_named
 check what_fails_once_gets_a_second_try
-check a_second_try_without_time_is_said_each_time
+check a_second_try_without_time_is_no_pass
+check a_process_in_a_group_of_its_own_ends_too
 check what_has_failed_counts_also_if_the_run_never_ends
 check after_a_while_none_begins
 check stopped_it_leaves_nothing_running

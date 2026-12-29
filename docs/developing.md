@@ -30,7 +30,7 @@ checked again.
   first those that read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`).
   After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many, and CI runs them all.
 - **A busy machine holds no push up.** What hasn't finished after 55 seconds is left to CI, and named. What fails gets a second try
-  by itself, as it may only have been too slow, and is named then too.
+  by itself, as it may only have been too slow, and is named then too. If that has no time either, the push doesn't go out.
 - **On the commit itself**, in a clone that is gone afterwards, with `main` merged in as CI does it. What isn't committed doesn't count.
   A branch without any history in common with `main`, such as one of pictures, goes out as it is.
 - **Your own push in a terminal is never held up.** When a session of Claude's begins here, `.claude/settings.json` has
