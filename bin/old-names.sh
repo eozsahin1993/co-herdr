@@ -40,10 +40,11 @@ has_old_theme() {
   if [[ $(cat "$HOME/.claude/settings.json" "$HOME/.claude.json" 2>/dev/null) == *"custom:$old_themes"* ]]; then return 0; fi
   open=$(ps -axww -o command= 2>/dev/null) && [[ -n $open ]] || return 0
   if [[ $open == *"custom:$old_themes"* ]]; then return 0; fi
-  # A lead or a worker has it in the file that it was started with.
+  # A lead or a worker has it in the file that it was started with. By bytes, as a Mac's sed stops at one that is no text, in
+  # the command of any program.
   while IFS= read -r file; do
     if [[ ! -r $file ]] || grep -F "custom:$old_themes" "$file" >/dev/null; then return 0; fi
-  done < <(sed -n 's|.* --settings \(/.*\.settings\.json\).*|\1|p' <<<"$open")
+  done < <(LC_ALL=C sed -n 's|.* --settings \(/.*\.settings\.json\).*|\1|p' <<<"$open")
   return 1
 }
 # bring_in: a script of the user's from before can link their files at an old place on a new machine, after the install. Then
