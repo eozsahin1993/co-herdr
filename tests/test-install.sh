@@ -405,6 +405,7 @@ their_links_stay_and_a_dead_one_is_said() {
 # had_before <folder in ~/.claude>: a home as an install from before 0.4.0 left it, from a clone in $clone, and this checkout is
 # checked out there now. Its v0.4.0 is a stand-in, which says that it ran.
 had_before() {
+  local command=coh; [[ $1 != herdr-coord ]] || command=coordinator
   clone="$T/heel"
   copy "$T/origin"
   (cd "$T/origin" && git init -q && git symbolic-ref HEAD refs/heads/main \
@@ -413,7 +414,7 @@ had_before() {
     && mv "$T/new/install.sh" . && git commit -qam "Heel 0.5.0" && git tag v0.5.0)
   git clone -q "$T/origin" "$clone"; git -C "$clone" -c advice.detachedHead=false checkout -q v0.5.0; git -C "$clone" tag -d v0.4.0 >/dev/null
   herdrs_skill; mkdir -p "$HOME/.claude/$1/projects" "$HOME/.local/bin"
-  ln -s "$clone/roles/coordinator.md" "$HOME/.claude/$1/coordinator.md"; ln -s "$clone/bin/coh" "$HOME/.local/bin/coh"
+  ln -s "$clone/roles/coordinator.md" "$HOME/.claude/$1/coordinator.md"; ln -s "$clone/bin/$command" "$HOME/.local/bin/$command"
   printf '# app\n\n- Merge: me\n' >"$HOME/.claude/$1/projects/app.md"
 }
 at() { git -C "$clone" describe --tags --exact-match; }
@@ -439,6 +440,9 @@ so_does_one_with_the_settings_in_the_new_place() {
   has "version  v0.4.0 for now"; has "0.4.0 was here: "; equals "$(at)" v0.4.0; equals "$(snapshot)" "$before"
   # With the new command 0.4.0 was here already, also while the old one is still there.
   ln -s "$clone/bin/heel" "$HOME/.local/bin/heel"; git -C "$clone" -c advice.detachedHead=false checkout -q v0.5.0
+  passes "$clone/install.sh" --dry-run; lacks "v0.4.0"; equals "$(at)" v0.5.0
+  # Another program of that name is no Heel.
+  rm "$HOME/.local/bin/heel"; mkdir -p "$T/another/bin"; touch "$T/another/bin/coh"; ln -sf "$T/another/bin/coh" "$HOME/.local/bin/coh"
   passes "$clone/install.sh" --dry-run; lacks "v0.4.0"; equals "$(at)" v0.5.0
 }
 

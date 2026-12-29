@@ -50,10 +50,11 @@ to_latest() {
   exec "$here/install.sh"
 }
 # from_before: whether an install from before 0.4.0 is in use, by its link to the role: that was in a folder in ~/.claude. A main
-# from shortly before 0.4.0 had it in $data already, but only the old command.
+# from shortly before 0.4.0 had it in $data already, but only the old command. Another program can be called coh too.
 from_before() {
-  local role bin="$HOME/.local/bin"
-  if [[ ! -L $bin/heel && -L $bin/coh && $(readlink "$bin/coh") == */bin/coh ]]; then return 0; fi
+  local role to bin="$HOME/.local/bin"
+  to=$(readlink "$bin/coh" || true)
+  if [[ ! -L $bin/heel && $to == */bin/coh ]] && [[ ! -e $to || -e ${to%/bin/coh}/roles/coordinator.md ]]; then return 0; fi
   [[ ! -L $data/coordinator.md ]] || return 1
   for role in "$HOME"/.claude/*/coordinator.md; do
     if [[ -L $role && $(readlink "$role") == */roles/coordinator.md ]]; then return 0; fi

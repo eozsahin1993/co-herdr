@@ -212,7 +212,8 @@ The releases named `panes-…` on GitHub are only that program, not a version of
 
 Until 0.4.0 Heel was called co-herdr, with the command `coh` and other folders, and 0.4.0 is the one version that brings all of that over. So
 an update from before it, such as `coh update`, stops at 0.4.0 and says so. Then `heel update` gets the latest. A clone that is older still
-and doesn't know `update`: run `git pull` and then `./install.sh` in it.
+and doesn't know `update`: run `git pull` and then `./install.sh` in it. If you have it as a plugin of herdr's, run `herdr plugin update` too:
+its key calls the old command until then.
 
 The versions after 0.4.0 don't know the old names any more. A session that was started before 0.4.0 still goes by them: before you
 update further, let the leads finish, end the coordinators and general sessions with `/exit`, and bring them back with `heel resume`.
