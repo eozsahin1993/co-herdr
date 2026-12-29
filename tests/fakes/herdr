@@ -38,6 +38,9 @@ created() {
   fi
   jq -n --arg path "$1" --arg ws "$ws" '{result: {root_pane: {pane_id: "pNew"}, tab: {tab_id: "tNew"}, workspace: {workspace_id: $ws, worktree: {checkout_path: $path}}}}'; }
 
+# kill_after <prompt or wait>: with that in $FAKE/kill-after, whoever ran this is killed right then.
+kill_after() { if [[ $(cat "$FAKE/kill-after" 2>/dev/null) == "$1" ]]; then rm "$FAKE/kill-after"; kill -9 "$PPID"; fi; }
+
 case "${1:-} ${2:-}" in
   "tab list") list tabs | jq '{result: {tabs: .}}' ;;
   # The panes it opens are p1, p2 and so on. The split numbered in $FAKE/split-fails fails.
@@ -122,6 +125,7 @@ case "${1:-} ${2:-}" in
   # (--timeout) times out, and a wait for its next turn ends with the status in
   # $FAKE/next-status, or says the agent is gone.
   "agent wait")
+    kill_after wait
     now=$(list agents | jq -r --arg name "$3" '.[] | select(.name == $name) | .agent_status')
     if [[ $* == *--until* && "$* " != *"--until $now "* ]]; then
       [[ $* != *--timeout* && -e $FAKE/next-status ]] || exit 1
@@ -137,13 +141,31 @@ case "${1:-} ${2:-}" in
       sed 1d "$FAKE/start-errors" >"$FAKE/start-errors.new"; mv "$FAKE/start-errors.new" "$FAKE/start-errors"
       exit 1
     fi
+    # With $FAKE/leads-run it's listed from then on, idle, in the workspace that $FAKE/lists-new gave its worktree.
+    if [[ -e $FAKE/leads-run ]]; then
+      jq -nc --arg name "$3" '{workspace_id: "w-\($name)", pane_id: "p-\($name)", name: $name, agent_status: "idle"}' >>"$FAKE/agents"
+    fi
     echo '{}' ;;
   "agent focus"|"notification show") ;;
   # $FAKE/herdr-down: it doesn't run yet.
   "server ") rm -f "$FAKE/herdr-down" ;;
   "server stop") touch "$FAKE/herdr-down" ;;
   " ") echo "herdr opened" ;;
-  "agent prompt") echo '{}' ;;
+  "agent prompt")
+    [[ ! -e $FAKE/prompt-fails ]] || { echo "agent_blocked" >&2; exit 1; }
+    if [[ -e $FAKE/leads-run ]]; then
+      jq -c --arg name "$3" 'if .name == $name then .agent_status = "working" else . end' "$FAKE/agents" >"$FAKE/agents.new"
+      mv "$FAKE/agents.new" "$FAKE/agents"
+      # Its own record of that, as Claude Code writes it.
+      path=$(list workspaces | jq -r --arg label "$3" '[.[] | select(.label == $label) | .worktree.checkout_path][0] // empty')
+      if [[ -n $path ]]; then
+        mkdir -p "$HOME/.claude/projects/${path//[^A-Za-z0-9]/-}"
+        jq -nc --arg cwd "$path" --arg text "$4" '{type: "user", timestamp: (now | todate), cwd: $cwd, message: {role: "user", content: $text}}' \
+          >>"$HOME/.claude/projects/${path//[^A-Za-z0-9]/-}/one.jsonl"
+      fi
+    fi
+    kill_after prompt
+    echo '{}' ;;
   # Esc closes a question, unless $FAKE/esc-fails says how many presses do nothing.
   "agent send-keys")
     left=$(cat "$FAKE/esc-fails" 2>/dev/null || echo 0)
