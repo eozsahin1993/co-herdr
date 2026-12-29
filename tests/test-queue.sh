@@ -23,6 +23,7 @@ file() { echo "$HOME/.config/heel/state/app.queue.json"; }
 lock() { echo "$HOME/.config/heel/state/app.queue.lock"; }
 # process: this one, as the lock has it.
 # shellcheck source=skills/coh-kickoff/queue.sh
+# shellcheck source=/dev/null  # it has a variable named queue too
 process() ( source "$queue"; echo "$$ $(started "$$")" )
 queued() { if [[ -e $(file) ]]; then jq -r '.[].branch' "$(file)" | paste -sd' ' -; fi; }
 prompted() { grep -cF "herdr agent prompt $1 " "$FAKE/calls" || true; }
