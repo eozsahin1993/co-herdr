@@ -134,7 +134,7 @@ A setting is one of two things:
   becomes is up to the tool's file in [`agents/`](../agents/README.md), and a value only goes to the tool it was written for.
 
 What only one tool has belongs in that tool's own settings, not here. The settings are listed in
-`dashboard/src/settings/catalog.rs`: give a new one a name in `Key` there, and the compiler says what else it needs, such as its
+`dashboard/src/settings/logic/catalog.rs`: give a new one a name in `Key` there, and the compiler says what else it needs, such as its
 values, the words for them and from when a change counts. The table of `heel settings`, the chat and `settings.sh` go by that,
 so they need no change. A new one also gets a flag of `heel`, and `heel help`, [Settings](settings.md) and the heel-settings
 skill name it.

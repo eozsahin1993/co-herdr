@@ -10,8 +10,8 @@
 //! They are the user's: some are links into a repo of theirs, and an editor or another tool that knows no lock can write
 //! in them at any time. So each is changed as a whole and only if it's still what was read, and a link stays one.
 
-use crate::settings::catalog::{Key, Role};
-use crate::settings::lines::{bytes, new_file, own_words, text, Lines, Sorted, To, NOTES_WORDS, SHARED_WORDS};
+use crate::settings::logic::catalog::{Key, Role};
+use crate::settings::logic::lines::{bytes, new_file, own_words, text, Lines, Sorted, To, NOTES_WORDS, SHARED_WORDS};
 use std::cell::OnceCell;
 use std::ffi::OsString;
 use std::io::{ErrorKind, Write};

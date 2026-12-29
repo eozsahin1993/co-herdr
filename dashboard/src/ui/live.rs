@@ -1,8 +1,9 @@
 //! The loop that keeps a pane drawn, and the terminal it draws in.
 
 use crate::bell;
+use crate::press::{Press, Then};
 use crate::ui::draw::{changes, hit, length, plain, pressed, Line};
-use crate::ui::keys::{Keyboard, Press, Then};
+use crate::ui::keys::Keyboard;
 use crate::ui::mouse::{Mouse, Target, OFF, ON};
 use crate::ui::terminal::{self, Answers, QUIET};
 use std::panic::{catch_unwind, AssertUnwindSafe};

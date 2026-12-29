@@ -1,6 +1,6 @@
 //! Drawing: a line is a list of pieces, each a text with a color, bold and a background.
 
-use crate::ui::keys::Press;
+use crate::press::Press;
 use crate::ui::mouse::Target;
 use crate::ui::unicode;
 

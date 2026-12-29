@@ -3,14 +3,14 @@
 # Sourced: the program for skills/heel-settings/settings.sh, in $settings_program. It's the panes' one (binary.sh) under a name
 # of its own, a link, with a checksum of only the sources that know the settings. So after a change of the panes alone the
 # program from before still reads the settings, until the new one is there. One with other rules for them is never used: all
-# that decides what a setting is has to be in those sources, src/settings/ without table.rs, which only shows them. How main.rs
-# is called for them never changes.
+# that decides what a setting is has to be in those sources: src/settings/ without the files table.rs, which are only about the
+# table in a terminal. How main.rs is called for them never changes.
 settings_dir=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=dashboard/sources.sh
 source "$settings_dir/sources.sh"
 settings_key=$(
   cd "$settings_dir" && LC_ALL=C && rust_in src/settings && set -- || exit 1
-  for one in "${rust[@]}"; do [[ $one == src/settings/table.rs ]] || set -- "$@" "$one"; done
+  for one in "${rust[@]}"; do [[ $one == src/settings/*/table.rs ]] || set -- "$@" "$one"; done
   cat "$@" | git hash-object --stdin
 ) || settings_key=""
 settings_program="$settings_dir/bin/settings-${settings_key:0:12}"
