@@ -48,9 +48,12 @@ if [[ -n $again ]]; then
   [[ -d $path ]] || die "there is no worktree $path"
   session=$(turn_read "$(turn_file "$name" "$path")" '.session // empty')
   [[ -n $session ]] || die "nothing says which conversation was $name's: it was started before that was written down. Look in its pane"
+  # It would go on in whatever folder that pane is in.
+  in=$(herdr pane get "$again" 2>/dev/null | jq -r '.result.pane | .foreground_cwd // .cwd // empty') || in=""
+  [[ -n $in && $(cd "$in" 2>/dev/null && pwd -P) == "$(cd "$path" && pwd -P)" ]] || die "pane $again is in ${in:-no folder that herdr knows}, not in $path. Nothing was started"
   choose_model lead "$given_model" "$given_effort"
   start_agent "$name" "$again" lead "$session"
-  echo "lead $name: continued in pane $again, $path, permissions $mode, model $model_note. It waits for a prompt"
+  echo "lead $name: continued in pane $again, $path, permissions $mode, model $model_note. Prompt it to go on. Only one that had ended by itself in the middle of its work does without"
   exit 0
 fi
 
