@@ -18,7 +18,7 @@ use crate::setting::{meant, split_words, Key, Role, ROLES};
 use crate::setting_agents::{Agents, COORDINATOR, DEFAULT};
 use crate::setting_files::{path, readable, Files, In, Result};
 use crate::setting_lines::{bytes, text, To};
-use crate::system::{stamp, Stamp};
+use crate::system::{run, stamp, Stamp};
 use std::cell::{Cell, RefCell};
 use std::io::{self, IsTerminal, Write};
 use std::os::unix::fs::MetadataExt;
@@ -68,18 +68,20 @@ struct How<'a> {
     below: &'a str,
 }
 
-/// Where all of the settings are, and the agents they are for.
+/// Where all of the settings are, the agents they are for, and the script that knows the queued topics.
 #[derive(Clone)]
 pub struct Place {
     pub data: String,
     pub agents: Arc<Agents>,
+    pub queue: String,
 }
 
 impl Place {
     /// Of the clone that this program is in.
     pub fn new(data: &str, apart: bool) -> Self {
-        let agents = crate::clone().join("agents").to_string_lossy().into_owned();
-        Place { data: data.to_owned(), agents: Arc::new(Agents::new(&agents, data, apart)) }
+        let [agents, queue] =
+            ["agents", "skills/coh-kickoff/queue.sh"].map(|name| crate::clone().join(name).to_string_lossy().into_owned());
+        Place { data: data.to_owned(), agents: Arc::new(Agents::new(&agents, data, apart)), queue }
     }
 
     /// For the panes.
@@ -134,6 +136,7 @@ impl Project {
 pub struct Settings {
     pub files: Files,
     pub agents: Arc<Agents>,
+    queue: String,
     /// Whether it's about those for all projects.
     pub is_shared: bool,
     is_project: bool,
@@ -168,6 +171,7 @@ impl Settings {
         Settings {
             files: Files::new(&place.data, &project.name),
             agents: Arc::clone(&place.agents),
+            queue: place.queue.clone(),
             is_shared: false,
             is_project: project.is_one,
             bold: false,
@@ -498,6 +502,16 @@ impl Settings {
         })
     }
 
+    /// The queued topics that have a place now, after a change of the limit on busy agents: no lead's turn ends then, which
+    /// would tell the coordinator. Only of the repo that this runs in, as another one's can't be found by its name.
+    fn can_start(&mut self, key: Key) -> Vec<String> {
+        if key != Key::Workers || !Project::here(false).is_ok_and(|here| here.name == self.files.project) {
+            return Vec::new();
+        }
+        self.files.unlock(); // all is written, and nobody has to wait for this
+        run("bash", &[&self.queue, "--next"]).unwrap_or_default().lines().map(str::to_owned).collect()
+    }
+
     // --- For the table ---
 
     /// A flip there. What counts without a line of its own gets none, so that it follows what it's the same as, also when that
@@ -513,7 +527,12 @@ impl Settings {
             self.flip(Key::Effort(role), &format!("{effort}{mark}"), How { checked: true, below: above(1), ..How::default() })?;
             return Ok(note);
         }
-        self.flip(key, value, How { below: above(0), ..How::default() })
+        let note = self.flip(key, value, How { below: above(0), ..How::default() })?;
+        // The user changed it, so the coordinator doesn't know.
+        let ready = self.can_start(key);
+        let Some(first) = ready.first().and_then(|line| line.split_whitespace().nth(1)) else { return Ok(note) };
+        let more = if ready.len() > 1 { format!(" and {} more", ready.len() - 1) } else { String::new() };
+        Ok(format!("{first}{more} can start now: tell the coordinator"))
     }
 
     fn flip(&mut self, key: Key, value: &str, how: How) -> Result<String> {
@@ -647,6 +666,7 @@ impl Settings {
                 self.say(note);
             }
             self.counts_from(key)?.into_iter().for_each(|when| self.say(when));
+            self.can_start(key).into_iter().for_each(|topic| self.say(topic));
         } else {
             let file = self.rules_file()?;
             self.files.change(file, |lines| lines.with_value(name, &new, ""))?;
@@ -722,6 +742,9 @@ impl Settings {
         }
         if gone.len() > 1 {
             self.say(format!("with all of this:\n{}", gone.join("\n")));
+        }
+        if let Some(key) = key {
+            self.can_start(key).into_iter().for_each(|topic| self.say(topic));
         }
         Ok(())
     }
