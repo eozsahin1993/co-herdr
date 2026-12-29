@@ -14,7 +14,7 @@
 #   waiting.sh --of <branch>   the state of one that a topic is to wait for
 #
 # The states: open, merged, closed (its pull request was, without a merge), gone (so is its branch), unknown (GitHub can't
-# be read), and over: it's merged, and the one that waited has that commit.
+# be read), and over: it's merged, and the one that waited has that commit. --of also knows default: that branch is never merged.
 #
 # What waits for what is in git's config, as branch.<branch>.coordWaits (the other's name), coordWaitsAt (since when) and,
 # once that is known, coordWaitsDone (the commit that has the other's work). Only topic.sh and this write it. The other has
@@ -62,13 +62,18 @@ made_on() {
     | awk '$2 ~ /^(commit|cherry-pick|revert|am)/ || (/\(finish\)/ && $NF != $1) { print $1 }' || true
 }
 
+# default_branch: as the remote says, else what the main checkout is on.
+default_branch() {
+  local ref
+  if ref=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null); then echo "${ref#origin/}"
+  else git worktree list --porcelain | sed -n '/^$/q; s/^branch refs\/heads\///p'; fi
+}
+
 # in_default <branch>: whether the default branch, on the remote or here, has all of it, and there was something.
 in_default() {
   local default into made head
   head=$(git rev-parse --verify --quiet "refs/heads/$1") || return 1
-  default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)
-  default=${default#origin/}
-  if [[ -z $default ]]; then default=$(git worktree list --porcelain | sed -n '/^$/q; s/^branch refs\/heads\///p'); fi
+  default=$(default_branch)
   [[ -n $default && $default != "$1" ]] || return 1
   for into in "refs/remotes/origin/$default" "refs/heads/$default"; do
     git merge-base --is-ancestor "$head" "$into" 2>/dev/null || continue
@@ -80,20 +85,37 @@ in_default() {
   return 1
 }
 
-# on_github <branch> <since> [<its commit here>]: what its pull requests say: nothing, open, closed, or merged with the
-# commit, when, and into which branch. Only what was merged or closed since then counts, as a branch's name can be used
-# again, or what was merged at that very commit.
+# has_all <commit> <its commit here> <when> <made>: whether a pull request that ended then, at that commit, was about the
+# branch as it is here: it had all that is here, or more, such as from GitHub's "Update branch". <made> is when the branch
+# was made here: one that ended earlier was about another branch of that name.
+has_all() {
+  [[ $1 != "$2" ]] || return 0
+  [[ -n $2 && -n $4 ]] && (( $3 >= $4 )) || return 1
+  if git cat-file -e "$1^{commit}" 2>/dev/null || git fetch --quiet --no-write-fetch-head origin "$1" 2>/dev/null; then
+    git merge-base --is-ancestor "$2" "$1" 2>/dev/null
+  # That one can't be had: then nothing newer may be here.
+  else (( $(git log -1 --format=%ct "$2" --) <= $3 )); fi
+}
+
+# on_github <branch> <since> [<its commit here> <made>]: what its pull requests say: nothing, open, closed, or merged with
+# the commit, when, and into which branch. A branch's name can be used again. So one that ended before <since> counts only if
+# it was about the branch as it is here: then nothing more comes of that.
 # shellcheck disable=SC2016  # the $names are jq's
 on_github() {
-  local pulls
+  local pulls commit at same=""
   pulls=$(gh pr list --state all --head "$1" --limit 30 \
     --json number,headRefOid,isCrossRepository,mergedAt,closedAt,mergeCommit,baseRefName 2>/dev/null) || return 1
-  jq -r --argjson since "${2:-0}" --arg head "${3:-}" '
+  while read -r commit at; do
+    if [[ -n $commit ]] && has_all "$commit" "${3:-}" "$at" "${4:-}"; then same+=" $commit"; fi
+  done < <(jq -r --argjson since "${2:-0}" '.[] | select(.isCrossRepository != true) | (.mergedAt // .closedAt // empty | fromdateiso8601) as $at
+    | select($at < $since) | "\(.headRefOid) \($at)"' <<<"$pulls")
+  jq -r --argjson since "${2:-0}" --arg same "$same" '
     def at: if . then fromdateiso8601 else 0 end;
-    map(select(.isCrossRepository != true)) | [.[] | select(.mergedAt and ((.mergedAt | at) >= $since or .headRefOid == $head))] as $merged
+    def counts($at): $at >= $since or (.headRefOid as $head | $same | split(" ") | index($head) != null);
+    map(select(.isCrossRepository != true)) | [.[] | select(.mergedAt and counts(.mergedAt | at))] as $merged
     | if any(.[]; (.mergedAt or .closedAt) | not) and ($merged | length) == 0 then "open"
       elif ($merged | length) > 0 then $merged | max_by(.mergedAt) | "merged \(.mergeCommit.oid // .headRefOid) \(.mergedAt | at) \(.baseRefName // "")"
-      elif any(.[]; (.mergedAt | not) and (.closedAt | at) >= $since) then "closed" else "" end' <<<"$pulls"
+      elif any(.[]; (.mergedAt | not) and counts(.closedAt | at)) then "closed" else "" end' <<<"$pulls"
 }
 
 # landed <commit> <when> <into>: the state of one whose pull request was merged. In a stack that can be into another topic's
@@ -116,10 +138,11 @@ landed() {
 
 # state_of <name at that time> <branch> <since>: its state, and for merged the commit that has its work.
 state_of() {
-  local name head said found="" other=$2 commit at into
+  local name head made said found="" other=$2 commit at into
   head=$(git rev-parse --verify --quiet "refs/heads/$other" || true)
+  made=$(git reflog show --date=unix --format=%gd "refs/heads/$other" -- 2>/dev/null | tail -n 1 | sed 's/.*{//; s/}.*//') || true
   while read -r name; do
-    if ! said=$(on_github "$name" "$3" "$head"); then
+    if ! said=$(on_github "$name" "$3" "${head:-$(git rev-parse --verify --quiet "refs/remotes/origin/$name" || true)}" "$made"); then
       off_github || { echo unknown; return; }
       break
     fi
@@ -138,6 +161,7 @@ state_of() {
   else echo unknown; fi
 }
 
+if [[ $mode == of && $one == "$(default_branch)" ]]; then echo default; exit; fi
 if [[ $mode == of ]]; then state=$(state_of "$one" "$one" "$(date +%s)"); echo "${state%% *}"; exit; fi
 
 # over <branch>: it waits no longer, and nothing is left of that.

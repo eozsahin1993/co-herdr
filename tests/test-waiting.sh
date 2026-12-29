@@ -6,14 +6,27 @@ source "$(dirname "$0")/lib.sh"
 watch="$root/skills/coh-watch"
 topic="$watch/topic.sh" waiting="$watch/waiting.sh"
 sweep="$root/skills/coh-cleanup/sweep.sh"
-# waits: feat/b waits for feat/a. Both have a worktree and a commit, and an idle lead.
-waits() {
-  local name
+# two: feat/a and feat/b, ten minutes old, each with a worktree, a commit and an idle lead.
+two() {
+  local name GIT_COMMITTER_DATE
+  export GIT_COMMITTER_DATE; GIT_COMMITTER_DATE="@$(($(date +%s) - 600)) +0000"
   for name in a b; do
     worktree "feat/$name"; git -C "$path" commit -q --allow-empty -m "$name"; git push -q origin "feat/$name"
     workspace "w$name" "$path" "feat-$name"; agent "w$name" "feat-$name" idle
   done
-  passes "$topic" feat/b waits feat/a; has "feat/b waits until feat/a is merged"
+}
+# waits: feat/b waits for feat/a.
+waits() { two; passes "$topic" feat/b waits feat/a; has "feat/b waits until feat/a is merged"; }
+# ended <number> <merged or closed> <commit> <seconds ago>: a pull request of feat/a, at that commit.
+ended() {
+  jq -nc --argjson number "$1" --arg state "$2" --arg head "$3" --argjson ago "$4" --arg main "$(git rev-parse main)" '(now - $ago | todate) as $at
+    | {branch: "feat/a", $number, $state, base: "main", baseRefName: "main", headRefOid: $head, isCrossRepository: false, closedAt: $at}
+    + if $state == "merged" then {mergedAt: $at, mergeCommit: {oid: $main}} else {mergedAt: null, mergeCommit: null} end' >>"$FAKE/pulls"
+}
+# updated: the commit that feat/a's pull request has on GitHub, with one more than here, in $more.
+updated() {
+  git clone -q "$T/origin.git" "$T/github"; git -C "$T/github" checkout -q feat/a; git -C "$T/github" commit -q --allow-empty -m "Merge branch main into feat/a"
+  more=$(git -C "$T/github" rev-parse HEAD); git -C "$T/github" push -q origin HEAD:refs/pull/1/head
 }
 # pr <branch> <number> open|merged|closed [<when>] [<commit it was merged as>] [<into>]: with a time after or before the wait began.
 pr() {
@@ -109,6 +122,44 @@ an_older_pull_request_from_that_branch_does_not_count() {
   pr feat/a 3 open; state open
 }
 
+nothing_waits_for_one_that_ended_before() {
+  two; ended 1 closed "$(git rev-parse feat/a)" 300
+  exits 1 "$topic" feat/b waits feat/a; has "closed without a merge"; equals "$(marks)" ""
+  no_pulls; updated; ended 1 closed "$more" 300; exits 1 "$topic" feat/b waits feat/a; has "closed without a merge"
+  no_pulls; ended 1 merged "$more" 300; exits 1 "$topic" feat/b waits feat/a; has "feat/a is merged already"; equals "$(marks)" ""
+  # Where that commit can't be fetched, the times tell.
+  no_pulls; ended 1 merged 1111111111111111111111111111111111111111 300; exits 1 "$topic" feat/b waits feat/a; has "feat/a is merged already"
+  # Open again, or with more in the works, it isn't at its end.
+  no_pulls; ended 1 closed "$more" 300; pr feat/a 2 open; passes "$topic" feat/b waits feat/a; state open
+  passes "$topic" feat/b go; no_pulls; ended 1 closed "$more" 300; commit "$T/worktrees/feat-a"; passes "$topic" feat/b waits feat/a; state open
+}
+
+# The branch was made again from the same place, after an earlier one of that name had its pull request closed.
+one_that_ended_before_the_branch_was_made_does_not_count() {
+  two; updated; ended 1 closed "$more" 900; ended 2 merged "$more" 900; passes "$topic" feat/b waits feat/a; state open; todo ""
+}
+
+what_ended_while_github_could_not_be_read_is_found_later() {
+  two; updated; commit "$repo"; ended 1 merged "$more" 300; touch "$FAKE/gh-down"; local url; url=$(git remote get-url origin)
+  git remote set-url origin https://127.0.0.1:1/x/y.git; passes "$topic" feat/b waits feat/a; state unknown
+  git remote set-url origin "$url"; rm "$FAKE/gh-down"; state merged; todo go
+}
+
+nothing_waits_for_the_default_branch() {
+  two; exits 1 "$topic" feat/b waits main; has "main is the default branch"; equals "$(marks)" ""
+}
+
+two_at_once_do_not_wait_for_each_other() {
+  local i
+  two
+  for i in {1..3}; do
+    "$topic" feat/b waits feat/a >"$T/1" 2>&1 & "$topic" feat/a waits feat/b >"$T/2" 2>&1 & wait
+    equals "$(git config --get-regexp '\.coordwaits$' | wc -l | tr -d ' ')" 1
+    equals "$(cat "$T/1" "$T/2" | grep -c "only one can wait for another")" 1
+    passes "$topic" feat/a go; passes "$topic" feat/b go
+  done
+}
+
 a_fork_with_a_branch_of_that_name_does_not_count() {
   waits; pr feat/a 1 merged; jq -c '.isCrossRepository = true' "$FAKE/pulls" >"$T/pulls"; mv "$T/pulls" "$FAKE/pulls"; state open
 }
@@ -166,6 +217,9 @@ only_one_waits_for_another() {
   exits 1 "$topic" feat/a waits feat/c; has "feat/b waits for feat/a"
   exits 2 "$topic" feat/a waits feat/a; exits 2 "$topic" feat/a waits
   passes "$topic" feat/c waits feat/a
+  # Also under another name than it had then.
+  git -C "$T/worktrees/feat-a" branch -m feat/better; worktree feat/d
+  exits 1 "$topic" feat/better waits feat/d; has "waits for feat/better"
 }
 
 only_for_an_open_topic_of_this_project() {
@@ -199,6 +253,11 @@ check one_that_is_dropped_is_for_the_user_to_decide
 check one_that_is_renamed_is_still_the_same
 check the_one_that_waits_can_be_renamed_too
 check an_older_pull_request_from_that_branch_does_not_count
+check nothing_waits_for_one_that_ended_before
+check one_that_ended_before_the_branch_was_made_does_not_count
+check what_ended_while_github_could_not_be_read_is_found_later
+check nothing_waits_for_the_default_branch
+check two_at_once_do_not_wait_for_each_other
 check a_fork_with_a_branch_of_that_name_does_not_count
 check while_github_cannot_be_read_it_goes_on_waiting
 check one_merged_into_another_topic_is_not_merged_yet

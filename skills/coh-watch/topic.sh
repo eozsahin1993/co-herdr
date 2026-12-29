@@ -36,6 +36,22 @@ drop() { local key; for key in "$@"; do git config --unset-all "branch.$branch.$
 # Anything but blanks and punctuation, in any alphabet, or a thumbs-up. Not the example from a manual, such as '<their words>'.
 has_words() { [[ -n $(LC_ALL=C tr -d '[:space:][:punct:]' <<<"$words") && ! $words =~ ^\<.*\>$ ]]; }
 
+# wait_for <other>: one step only: no chains, and so no two that wait for each other. Under a lock, as two of these at once
+# would each find nothing.
+wait_for() {
+  local other
+  other=$(git config --get "branch.$1.coordWaits" || true)
+  [[ -z $other ]] || die "$1 itself waits for $other, and only one can wait for another: see to $branch once $1 goes on"
+  # By the name it had when the other began to wait, too.
+  other=$({ git config --get-regexp '^branch\..*\.coordwaits$' || true; } | awk -v name="$branch" -v old="$(get coordName)" \
+    '$2 == name || (old != "" && $2 == old) { sub(/^branch\./, "", $1); sub(/\.coordwaits$/, "", $1); print $1; exit }')
+  [[ -z $other ]] || die "$other waits for $branch, and only one can wait for another: see to $other once $branch goes on"
+  drop coordWaitsDone
+  put coordWaitsAt "$(date +%s)"
+  put coordWaits "$1"
+  git config "branch.$1.coordName" "$1"
+}
+
 case $what in
   "")
     [[ $# -eq 1 ]] || usage
@@ -81,19 +97,18 @@ case $what in
   waits)
     [[ $# -eq 3 && -n $words && $words != "$branch" ]] || usage
     [[ -n $here ]] || die "there is no branch $branch here, so nothing of it can wait"
-    # One step only: no chains, and so no two that wait for each other.
-    other=$(git config --get "branch.$words.coordWaits" || true)
-    [[ -z $other ]] || die "$words itself waits for $other, and only one can wait for another: see to $branch once $words goes on"
-    other=$({ git config --get-regexp '^branch\..*\.coordwaits$' || true; } | awk -v name="$branch" '$2 == name { sub(/^branch\./, "", $1); sub(/\.coordwaits$/, "", $1); print $1; exit }')
-    [[ -z $other ]] || die "$other waits for $branch, and only one can wait for another: see to $other once $branch goes on"
+    # Before the lock, as GitHub takes a moment.
     case $("$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/waiting.sh" --of "$words") in
+      default) die "$words is the default branch, which is never merged. Name the topic's branch that $branch is to wait for" ;;
       gone) die "there is no branch $words, here or on GitHub" ;;
       merged) die "$words is merged already, so there is nothing to wait for. If its lead goes on with more, wait for it once that is committed" ;;
+      closed) die "the pull request of $words was closed without a merge, so $branch would wait for good: ask the user what to do with it. If $words goes on, wait for it once its pull request is open again, or more is committed" ;;
     esac
-    drop coordWaitsDone
-    put coordWaitsAt "$(date +%s)"
-    put coordWaits "$words"
-    git config "branch.$words.coordName" "$words"
+    # shellcheck source=bin/installed.sh
+    source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/installed.sh"
+    # shellcheck source=bin/lock.sh
+    source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/lock.sh"
+    locked "waits.$(repo_number)" wait_for "$words"
     echo "$branch waits until $words is merged" ;;
   go)
     [[ $# -eq 2 ]] || usage
