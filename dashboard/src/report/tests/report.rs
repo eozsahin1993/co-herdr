@@ -1,10 +1,10 @@
 //! The report in a made-up world: what each row says, from what herdr, git and GitHub answer, and what changes as time
 //! passes. With the real git and in a real terminal it's in tests/test-report.sh.
 
-use crate::draw::{paint_plain, s};
 use crate::herdr::Shown;
 use crate::report::Report;
-use crate::theme::OWN;
+use crate::ui::draw::{paint_plain, s};
+use crate::ui::theme::OWN;
 use crate::world::{and, checks, World, BEGIN, MAIN};
 use crate::{Around, Screen};
 use serde_json::{json, Value};
@@ -1450,7 +1450,7 @@ fn an_open_pane_keeps_claudes_theme_like_herdrs() {
     w.passes(10);
     assert_eq!(fs::read_to_string(&file).unwrap(), "{\"name\": \"mine\"}\n");
     fs::remove_file(&file).unwrap();
-    crate::theme::dress_claude().unwrap();
+    crate::ui::theme::dress_claude().unwrap();
     let before = around.palette();
     w.write(".config/herdr/config.toml", "[theme]\nname = \"nord\"\n");
     w.passes(5);

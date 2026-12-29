@@ -5,7 +5,7 @@
 //! line. The list "## Next up" isn't settings or rules: an idea there may look like one. Of a setting that is there twice
 //! the first line counts. Whatever a file has that isn't known here stays as it is, in its order.
 
-use crate::settings::catalog::{Key, Role};
+use super::catalog::{Key, Role};
 use std::collections::HashSet;
 
 pub const SHARED_WORDS: &str = "What the coordinator follows in all your projects. A project's own settings, in projects/, win \

@@ -201,7 +201,7 @@ an_update_waits_for_the_new_versions_program() {
   local settings="$HOME/.claude/skills/heel-settings/settings.sh" was
   heel_repo; release v0.1.0; passes "$clone/install.sh"; passes "$settings" --project app set Merge me
   was=$(head_of)
-  echo "// changed" >>"$source_repo/dashboard/src/settings/catalog.rs"; change; release v0.2.0
+  echo "// changed" >>"$source_repo/dashboard/src/settings/logic/catalog.rs"; change; release v0.2.0
   exits 1 heel update
   has "isn't published yet"; has "nothing was changed"; equals "$(head_of)" "$was"
   exits 1 heel update --main

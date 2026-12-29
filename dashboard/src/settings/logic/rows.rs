@@ -1,11 +1,10 @@
-//! All that the table of `heel settings` shows (table.rs), and as `settings.sh table` prints it.
+//! All that there is to show in the table of `heel settings`: a row for each setting, what it can be, and the user's rules.
 
-use crate::settings::agents::Agents;
-use crate::settings::catalog::{Key, KEYS};
-use crate::settings::files::{In, Result};
-use crate::settings::lines::as_items;
+use super::catalog::{Key, KEYS};
+use super::lines::as_items;
+use crate::settings::data::agents::Agents;
+use crate::settings::data::files::{In, Result};
 use crate::settings::Settings;
-use std::fmt::{self, Display, Formatter};
 
 /// One value that a setting can have.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,6 +54,19 @@ pub struct Content {
     pub rules: Vec<(bool, String)>,
 }
 
+impl Settings {
+    /// The table of `heel settings`.
+    pub fn table(&mut self) -> Result<Content> {
+        self.for_all_outside();
+        if self.is_shared {
+            self.files.take_as(In::Notes, Default::default());
+        } else {
+            self.files.read_untidied()?;
+        }
+        Content::of(self)
+    }
+}
+
 impl Content {
     pub fn of(settings: &Settings) -> Result<Self> {
         let files = &settings.files;
@@ -81,7 +93,7 @@ impl Content {
 
 /// The line above a role's model: the program that it runs in. Only one works so far, so there is nothing to choose.
 fn tool(settings: &Settings, key: Key) -> Result<Option<Row>> {
-    use crate::settings::catalog::Role::{Coordinator, Lead, Worker};
+    use super::catalog::Role::{Coordinator, Lead, Worker};
     let Key::Model(role) = key else { return Ok(None) };
     let on = settings.runs_on(role)?;
     let tool = Agents::tool(&on);
@@ -153,48 +165,4 @@ fn row(settings: &Settings, key: Key) -> Result<Row> {
         typed: key.typed(&tool).map(|(what, help)| (what.to_owned(), help)),
         help: key.help("", &tool),
     })
-}
-
-/// In lines with tabs between:
-///
-///     file <path>                 one that it depends on
-///     project <name>              not outside a project
-///     setting <Key> <name> <part> <this project's own value> <the shared one> <default> <flags> <when it counts> <its values>
-///     place <below> <below>       how the item below its line starts, in this project's file and in the shared one
-///     type <what> <help>          the last setting takes a value that is typed, too
-///     choice <value> <as the user knows it> <help>      one for each that it offers, and one without a value for any other
-///     rule <all or project> <the user's own rule>
-///     end                         without it, something went wrong
-impl Display for Content {
-    fn fmt(&self, to: &mut Formatter<'_>) -> fmt::Result {
-        let one = |text: &str| text.replace('\t', " ");
-        for file in &self.files {
-            writeln!(to, "file\t{file}")?;
-        }
-        if let Some(project) = &self.project {
-            writeln!(to, "project\t{project}")?;
-        }
-        for row in &self.rows {
-            let [own, shared] = [&row.own, &row.shared].map(|value| one(value.as_deref().unwrap_or_default()));
-            let Row { key, label, part, default, when, values, .. } = row;
-            let flags = row.flags.join(" ");
-            writeln!(to, "setting\t{key}\t{label}\t{part}\t{own}\t{shared}\t{default}\t{flags}\t{when}\t{values}")?;
-            if row.below != Default::default() {
-                writeln!(to, "place\t{}\t{}", row.below.0, row.below.1)?;
-            }
-            if let Some((what, help)) = &row.typed {
-                writeln!(to, "type\t{what}\t{help}")?;
-            }
-            for Choice { value, shown, help } in &row.choices {
-                writeln!(to, "choice\t{value}\t{shown}\t{help}")?;
-            }
-            if part != "tool" {
-                writeln!(to, "choice\t\t\t{}", row.help)?;
-            }
-        }
-        for (all, rule) in &self.rules {
-            writeln!(to, "rule\t{}\t{}", if *all { "all" } else { "project" }, one(rule))?;
-        }
-        write!(to, "end")
-    }
 }
