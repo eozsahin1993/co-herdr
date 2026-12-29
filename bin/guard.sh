@@ -39,7 +39,7 @@ if [[ -r $free ]]; then
 fi
 
 # In bytes: faster, and no text is invalid.
-found=$(LC_ALL=C awk -f "$here/guard.awk" <<<"$input" 2>/dev/null) || exit 0
+found=$(LC_ALL=C awk -v old_command="${old_commands[0]}" -f "$here/guard.awk" <<<"$input" 2>/dev/null) || exit 0
 if [[ $found == "merge "* ]]; then
   may=true
   for commit in ${found#merge }; do

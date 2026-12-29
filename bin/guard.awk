@@ -12,7 +12,7 @@
 BEGIN {
   U = "\001"  # stands for what can't be known, such as the output of a command
   Q = "[\"']"
-  YOURSELF = "^[ \t\n]*/heel[ \t\n]+yourself([ \t\n\001]|$)"
+  YOURSELF = "^[ \t\n]*/(heel" (old_command ? "|" old_command : "") ")[ \t\n]+yourself([ \t\n\001]|$)"  # guard.sh says that one
   home = ENVIRON["HOME"]
   free[++nfree] = "/tmp/"; free[++nfree] = "/private/tmp/"
   free[++nfree] = "/var/tmp/"; free[++nfree] = "/private/var/tmp/"
