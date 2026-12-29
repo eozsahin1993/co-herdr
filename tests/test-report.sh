@@ -135,7 +135,7 @@ it_goes_by_the_scripts_for_what_stands_still() {
   github merged feat/a 2 a '{"mergedAt": "2099-01-01T00:00:00Z", "closedAt": "2099-01-01T00:00:00Z", "mergeCommit": {"oid": "0123456789012345678901234567890123456789"}}'
   report 113 22; [[ $(row feat-b) == *" idle "* ]] || fail "$out"; has "    feat-a is merged, so it can go on"
   # The report only looks: that is still for the coordinator to be told.
-  passes "$root/skills/heel-watch/waiting.sh"; has "go   feat/b"
+  passes "$root/skills/heel-watch/waiting.sh"; has "go    feat/b"
 }
 
 # --- In a real terminal ---
