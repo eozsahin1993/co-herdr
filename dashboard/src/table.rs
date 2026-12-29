@@ -1,52 +1,23 @@
 //! The settings as a table to change: `coh settings` in a terminal.
 //!
-//! All of it is from the coh-settings skill's settings.sh, the only one that reads and writes them: the rows, what each
-//! can be and the words for it (its `table`), and what the user's own Claude Code is set to (its `now`). A change shows at
-//! once and is saved by a thread of its own, as settings.sh asks Claude Code whether it knows a model.
+//! What there is to show, the rows, what each can be and the words for it, is from setting_table.rs, and a change is made by
+//! settings.rs, as for settings.sh. It shows at once and is saved by a thread of its own, as Claude Code is asked whether it
+//! knows a model. What the user's own is set to is asked too.
 
 use crate::draw::{clean, fit, length, plain, s, Line, Piece, Rgb};
 use crate::keys::{Press, Then};
 use crate::live::{self, Beat};
-use crate::settings::script;
-use crate::system::{finish, stamp, Stamp};
+use crate::setting::{Key, ROLES};
+use crate::setting_files::path;
+use crate::setting_table::{Content, Row};
+use crate::settings::{Place, Project, Settings};
+use crate::system::{stamp, Stamp};
 use crate::theme::Palette;
 use crate::Screen;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
-
-/// One value that a setting can have.
-#[derive(Clone, Debug, PartialEq)]
-struct Choice {
-    value: String,
-    /// As the user knows it.
-    shown: String,
-    help: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Row {
-    key: String,
-    /// What it's called, and for a role its tool, model or effort.
-    label: String,
-    part: String,
-    /// The project's own value, and the one for all projects.
-    own: Option<String>,
-    shared: Option<String>,
-    /// How the item below its line starts, in each of the two files.
-    below: (String, String),
-    default: String,
-    flags: Vec<String>,
-    when: String,
-    /// What it can be, in words.
-    values: String,
-    choices: Vec<Choice>,
-    /// What else can be typed, and the help for that.
-    typed: Option<(String, String)>,
-    /// The help for a value that has none of its own.
-    help: String,
-}
 
 /// Where a value comes from.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -118,53 +89,22 @@ impl Row {
     }
 }
 
-/// All of it, as settings.sh has it now.
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Content {
-    files: Vec<String>,
-    /// None outside a project: there are only the settings for all of them then.
-    project: Option<String>,
-    rows: Vec<Row>,
-    /// The user's own, and whether each is for all projects.
-    rules: Vec<(bool, String)>,
+/// Text of the user's can have anything in it, and is drawn.
+fn cleaned(content: Content) -> Content {
+    let rows = content.rows.into_iter().map(|row| Row {
+        own: row.own.as_deref().map(clean),
+        shared: row.shared.as_deref().map(clean),
+        ..row
+    });
+    Content {
+        project: content.project.as_deref().map(clean),
+        rows: rows.collect(),
+        rules: content.rules.iter().map(|(all, rule)| (*all, clean(rule))).collect(),
+        ..content
+    }
 }
 
 impl Content {
-    /// From what `settings.sh table` prints: it says there what each line is.
-    fn from(text: &str) -> Option<Self> {
-        let mut content = Content::default();
-        let text = text.strip_suffix("\nend")?; // else it broke off
-        let some = |text: &str| (!text.is_empty()).then(|| clean(text));
-        for line in text.lines() {
-            match line.split('\t').collect::<Vec<_>>()[..] {
-                ["file", path] => content.files.push(path.to_owned()),
-                ["project", name] => content.project = Some(clean(name)),
-                ["setting", key, label, part, own, shared, default, flags, when, values] => content.rows.push(Row {
-                    key: key.to_owned(),
-                    label: clean(label),
-                    part: clean(part),
-                    own: some(own),
-                    shared: some(shared),
-                    default: clean(default),
-                    flags: flags.split_whitespace().map(str::to_owned).collect(),
-                    when: clean(when),
-                    values: clean(values),
-                    ..Row::default()
-                }),
-                ["place", own, shared] => content.rows.last_mut()?.below = (own.to_owned(), shared.to_owned()),
-                ["type", what, help] => content.rows.last_mut()?.typed = Some((clean(what), clean(help))),
-                ["choice", "", _, help] => content.rows.last_mut()?.help = clean(help),
-                ["choice", value, shown, help] => {
-                    let choice = Choice { value: value.to_owned(), shown: clean(shown), help: clean(help) };
-                    content.rows.last_mut()?.choices.push(choice);
-                }
-                ["rule", whose, text] => content.rules.push((whose == "all", clean(text))),
-                _ => return None, // from another version than this
-            }
-        }
-        (!content.rows.is_empty()).then_some(content)
-    }
-
     fn row(&self, key: &str) -> Option<&Row> {
         self.rows.iter().find(|row| row.key == key)
     }
@@ -211,31 +151,42 @@ impl Change {
 #[derive(Clone, Debug, PartialEq)]
 struct Job {
     change: Change,
-    /// The value that was picked, as settings.sh takes it. None undoes that change.
+    /// The value that was picked, None undoes that change.
     pick: Option<String>,
     /// What to say once it's done.
     done: String,
 }
 
 impl Job {
-    /// What to run settings.sh with.
-    fn args(&self) -> Vec<&str> {
-        let mut args = if self.change.all { vec!["--shared"] } else { vec![] };
+    /// Its settings, for Settings::back: each with the value there now, the one before, and how the item below its line
+    /// started. From below, so that the one above finds the other again.
+    fn parts(&self) -> Vec<(&str, &str, &str, &str)> {
+        let parts = &self.change.parts;
+        let mut back: Vec<_> = parts
+            .iter()
+            .map(|part| {
+                let [after, before] = [&part.after, &part.before].map(|value| value.as_deref().unwrap_or_default());
+                (part.key.as_str(), after, before, part.below.as_str())
+            })
+            .collect();
+        if !(parts.len() > 1 && parts[1].below == format!("- {}:", parts[0].key)) {
+            back.reverse();
+        }
+        back
+    }
+
+    /// Save it. Gives what to know about it, or why it wasn't saved.
+    fn save(&self, settings: Settings) -> Result<String, String> {
+        let mut settings = settings.for_all(self.change.all);
+        let key = |name: &str| Key::named(name).ok_or_else(|| format!("there is no setting {name}"));
         let parts = &self.change.parts;
         if let Some(value) = &self.pick {
-            args.extend(["pick", &parts[0].key, value]);
-            args.extend(parts.iter().map(|part| part.below.as_str()));
-            return args;
+            let below: Vec<&str> = parts.iter().map(|part| part.below.as_str()).collect();
+            let key = key(&parts[0].key)?;
+            return settings.pick(key, key.meant(value), &below);
         }
-        args.push("back");
-        // From below, so that the one above finds the other again.
-        let first_is_last = parts.len() > 1 && parts[1].below == format!("- {}:", parts[0].key);
-        let turn = |i: usize| if first_is_last { i } else { parts.len() - 1 - i };
-        for part in (0..parts.len()).map(|i| &parts[turn(i)]) {
-            let [after, before] = [&part.after, &part.before].map(|value| value.as_deref().unwrap_or_default());
-            args.extend([&part.key, after, before, &part.below]);
-        }
-        args
+        let back = self.parts().into_iter().map(|(name, now, before, below)| Ok((key(name)?, now, before, below)));
+        settings.back(&back.collect::<Result<Vec<_>, String>>()?)
     }
 }
 
@@ -243,7 +194,7 @@ impl Job {
 enum Note {
     Saving,
     Saved(String),
-    /// Saved, and what settings.sh has to say about it.
+    /// Saved, and what to know about it.
     Warned(String, String),
 }
 
@@ -505,7 +456,7 @@ impl State {
         self.busy = false;
         let said = match said {
             Err(errors) => {
-                self.failed(&job, &reason(&errors), content.as_ref());
+                self.failed(&job, &clean(&errors), content.as_ref());
                 None
             }
             // Someone else changed it since, so it was left alone.
@@ -958,8 +909,7 @@ pub struct Table {
     state: Mutex<State>,
     /// Something was pressed, or done.
     news: Condvar,
-    /// Whether this folder is a project whatever it looks like.
-    here: bool,
+    project: Project,
 }
 
 /// How long it's said at least that something wasn't saved.
@@ -971,24 +921,17 @@ const NOTHING: i32 = 3;
 /// How long the end waits for what is still being saved.
 const PATIENCE: Duration = Duration::from_secs(15);
 
-/// What settings.sh says is wrong, without what the commands it runs said before that.
-fn reason(errors: &str) -> String {
-    let own = errors.lines().rev().find_map(|line| line.strip_prefix("settings.sh: "));
-    clean(own.or(errors.lines().last()).unwrap_or_default())
-}
-
-fn read(here: bool) -> Result<Content, String> {
-    let text = finish(&script(), if here { &["--here", "table"] } else { &["table"] }).map_err(|error| reason(&error))?;
-    Content::from(&text).ok_or_else(|| "settings.sh is of another version: run coh update".to_owned())
+fn read(project: &Project) -> Result<Content, String> {
+    Settings::new(Place::here(), project).table().map(cleaned)
 }
 
 impl Table {
     /// With the flag of `coh settings`, if there is one.
     pub fn open(flag: Option<&str>) -> Result<Self, String> {
-        let here = flag.is_some();
-        let content = read(here)?;
+        let project = Project::here(flag.is_some());
+        let content = read(&project)?;
         let state = State { all: content.project.is_none(), content, start: flag == Some("--start"), ..State::default() };
-        Ok(Table { state: Mutex::new(state), news: Condvar::new(), here })
+        Ok(Table { state: Mutex::new(state), news: Condvar::new(), project })
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -1004,13 +947,13 @@ impl Table {
                 state = self.news.wait_timeout(state, LOOK).unwrap_or_else(PoisonError::into_inner).0;
             }
             let files = state.content.files.clone();
-            let stamps = || files.iter().map(|path| stamp(path)).collect::<Vec<_>>();
+            let stamps = || files.iter().map(|name| stamp(path(name))).collect::<Vec<_>>();
             if let Some(job) = state.jobs.pop_front() {
                 state.busy = true;
                 drop(state);
-                let said = finish(&script(), &job.args());
+                let said = job.save(Settings::new(Place::here(), &self.project));
                 before = Some(stamps());
-                let content = read(self.here).ok();
+                let content = read(&self.project).ok();
                 let ends = self.lock().saved(job, said, content);
                 self.news.notify_all();
                 if ends {
@@ -1023,7 +966,7 @@ impl Table {
             let now = stamps();
             if before.as_ref() != Some(&now) {
                 before = Some(now); // from before it's read, so that a change meanwhile isn't missed
-                if let Ok(content) = read(self.here) {
+                if let Ok(content) = read(&self.project) {
                     let mut state = self.lock();
                     if state.jobs.is_empty() && state.content != content {
                         state.renew(content);
@@ -1043,7 +986,12 @@ impl Table {
                 continue;
             };
             drop(state);
-            let said = finish(&script(), &["now", &role, &question.1]).unwrap_or_default();
+            let on = ROLES
+                .into_iter()
+                .find(|one| one.name() == role)
+                .map(|role| Settings::new(Place::here(), &self.project).runs_on(role));
+            let place = Place::here();
+            let said = on.and_then(|on| place.agents.runs_as(&on.ok()?, &question.1).ok()).unwrap_or_default();
             let (model, effort) = said.split_once('\t').unwrap_or_default();
             self.lock().runs_as.insert(question, (clean(model), clean(effort)));
             live::ring();
@@ -1106,6 +1054,7 @@ impl Screen for Table {
 mod tests {
     use super::*;
     use crate::draw::{paint_plain, pressed};
+    use crate::setting_table::Choice;
     use crate::theme::OWN;
 
     /// As settings.sh prints it, but shorter.
@@ -1146,8 +1095,57 @@ rule\tall\tWrite pull requests in English
 rule\tproject\tRun npm ci first
 end";
 
+    /// As it's read, from such lines.
+    fn content(text: &str) -> Content {
+        let mut content = Content::default();
+        let some = |text: &str| (!text.is_empty()).then(|| text.to_owned());
+        let own = |parts: &[&str]| parts.iter().map(|part| (*part).to_owned()).collect::<Vec<_>>();
+        for line in text.lines() {
+            let parts: Vec<&str> = line.split('\t').collect();
+            match (parts[0], &own(&parts[1..])[..], content.rows.last_mut()) {
+                ("file", [path], _) => content.files.push(path.clone()),
+                ("project", [name], _) => content.project = Some(name.clone()),
+                ("setting", [key, label, part, own, shared, default, flags, when, values], _) => content.rows.push(Row {
+                    key: key.clone(),
+                    label: label.clone(),
+                    part: part.clone(),
+                    own: some(own),
+                    shared: some(shared),
+                    default: default.clone(),
+                    flags: flags.split_whitespace().map(str::to_owned).collect(),
+                    when: when.clone(),
+                    values: values.clone(),
+                    ..Row::default()
+                }),
+                ("place", [own, shared], Some(row)) => row.below = (own.clone(), shared.clone()),
+                ("type", [what, help], Some(row)) => row.typed = Some((what.clone(), help.clone())),
+                ("choice", [value, _, help], Some(row)) if value.is_empty() => row.help = help.clone(),
+                ("choice", [value, shown, help], Some(row)) => {
+                    row.choices.push(Choice { value: value.clone(), shown: shown.clone(), help: help.clone() });
+                }
+                ("rule", [whose, rule], _) => content.rules.push((whose == "all", rule.clone())),
+                ("end", ..) => {}
+                _ => panic!("{line}"),
+            }
+        }
+        content
+    }
+
+    /// What settings.sh would be called with to save it.
+    fn args(job: &Job) -> Vec<String> {
+        let mut args = if job.change.all { vec!["--shared"] } else { vec![] };
+        if let Some(value) = &job.pick {
+            args.extend(["pick", &job.change.parts[0].key, value]);
+            args.extend(job.change.parts.iter().map(|part| part.below.as_str()));
+        } else {
+            args.push("back");
+            args.extend(job.parts().into_iter().flat_map(|(key, now, before, below)| [key, now, before, below]));
+        }
+        args.into_iter().map(str::to_owned).collect()
+    }
+
     fn state(text: &str) -> State {
-        let content = Content::from(text).unwrap();
+        let content = content(text);
         State { all: content.project.is_none(), content, ..State::default() }
     }
 
@@ -1270,10 +1268,10 @@ rules
         assert_eq!(state.changes.len(), 3);
         keys(&mut state, &[Press::Char('u'), Press::Char('u')]);
         assert_eq!((state.at, state.all), (0, true), "it goes to where that was");
-        assert_eq!(state.jobs.back().unwrap().args(), ["--shared", "back", "Review", "thorough", "skim", "- PRs:"]);
+        assert_eq!(args(state.jobs.back().unwrap()), ["--shared", "back", "Review", "thorough", "skim", "- PRs:"]);
         keys(&mut state, &[Press::Char('u'), Press::Char('u')]);
         assert_eq!(state.content, before);
-        assert_eq!(state.jobs.back().unwrap().args(), ["back", "PRs", "stacked", "", ""], "there was no line, so it's taken out");
+        assert_eq!(args(state.jobs.back().unwrap()), ["back", "PRs", "stacked", "", ""], "there was no line, so it's taken out");
     }
 
     #[test]
@@ -1316,23 +1314,23 @@ rules
         keys(&mut state, &[Press::Row(4)]);
         typed(&mut state, "  opus   xhigh ");
         assert_eq!((of(&state, "Lead model").0, of(&state, "Lead effort").0), (Some("opus"), Some("xhigh")));
-        assert_eq!(state.jobs[0].args(), ["pick", "Lead model", "opus xhigh", "", ""]);
+        assert_eq!(args(&state.jobs[0]), ["pick", "Lead model", "opus xhigh", "", ""]);
         assert_eq!(state.changes.len(), 1);
         // A flip before that is saved doesn't take the effort's place.
         keys(&mut state, &[Press::Right]);
         assert_eq!(state.jobs.len(), 2);
         keys(&mut state, &[Press::Char('u'), Press::Char('u')]);
         assert_eq!(state.content, before);
-        assert_eq!(state.jobs.back().unwrap().args(), ["back", "Lead effort", "xhigh", "", "", "Lead model", "opus", "", ""]);
+        assert_eq!(args(state.jobs.back().unwrap()), ["back", "Lead effort", "xhigh", "", "", "Lead model", "opus", "", ""]);
         done(&mut state);
         assert_eq!(state.note, Some(Note::Saved("Undone for website: it's fable and default again.".to_owned())));
         // The effort alone, and what is no pair: settings.sh says what's wrong with that.
         typed(&mut state, "fable high");
         assert_eq!((of(&state, "Lead model").0, of(&state, "Lead effort").0), (None, Some("high")));
         typed(&mut state, "opus max (claude)");
-        assert_eq!(state.jobs.back().unwrap().args(), ["pick", "Lead model", "opus max", "", ""]);
+        assert_eq!(args(state.jobs.back().unwrap()), ["pick", "Lead model", "opus max", "", ""]);
         typed(&mut state, "sonnet for now");
-        assert_eq!(state.jobs.back().unwrap().args(), ["pick", "Lead model", "sonnet for now", ""]);
+        assert_eq!(args(state.jobs.back().unwrap()), ["pick", "Lead model", "sonnet for now", ""]);
     }
 
     #[test]
@@ -1373,7 +1371,7 @@ rules
         keys(&mut state, &[Press::Char('u'), Press::Char('u'), Press::Char('q')]);
         state.jobs.pop_front();
         let job = state.jobs.pop_front().unwrap();
-        assert_eq!(job.args(), ["back", "Review", "none", "thorough", "- Merge:"]);
+        assert_eq!(args(&job), ["back", "Review", "none", "thorough", "- Merge:"]);
         assert!(!state.saved(job, Ok("Review was changed".to_owned()), Some(theirs)));
         assert_eq!((of(&state, "Review").0, state.changes.len()), (Some("skim"), 0));
         assert!(shown(&state, 110, 40).contains(&"  ✗ Not undone: Review was changed".to_owned()));
@@ -1388,9 +1386,9 @@ rules
         keys(&mut state, &[Press::Right]);
         state.saved(job, Ok(String::new()), Some(one.clone()));
         let job = state.jobs.pop_front().unwrap();
-        state.saved(job, Err("settings.sh: no".to_owned()), Some(one));
+        state.saved(job, Err("no".to_owned()), Some(one));
         keys(&mut state, &[Press::Char('u')]);
-        assert_eq!(state.jobs[0].args(), ["back", "Review", "none", "thorough", "- Merge:"]);
+        assert_eq!(args(&state.jobs[0]), ["back", "Review", "none", "thorough", "- Merge:"]);
     }
 
     #[test]
@@ -1400,8 +1398,7 @@ rules
         keys(&mut state, &[Press::Right, Press::Char('q')]);
         assert_eq!(state.ending, Some(false));
         let job = state.jobs.pop_front().unwrap();
-        let errors = "cp: /x: Permission denied\nsettings.sh: can't write it";
-        let ends = state.saved(job, Err(errors.to_owned()), Some(before.clone()));
+        let ends = state.saved(job, Err("can't write it".to_owned()), Some(before.clone()));
         assert!(!ends, "the user has to see it");
         assert_eq!((&state.content, state.changes.len()), (&before, 0));
         assert!(shown(&state, 110, 40).contains(&"  ✗ Not saved: Review: can't write it".to_owned()));
@@ -1414,14 +1411,14 @@ rules
         keys(&mut state, &[Press::Right, Press::Row(2), Press::Right, Press::Char('q')]);
         assert_eq!((state.jobs.len(), state.changes.len()), (2, 2));
         let job = state.jobs.pop_front().unwrap();
-        assert!(!state.saved(job, Err("settings.sh: can't write it".to_owned()), Some(before.clone())));
+        assert!(!state.saved(job, Err("can't write it".to_owned()), Some(before.clone())));
         assert_eq!(state.changes.iter().map(|change| change.parts[0].key.as_str()).collect::<Vec<_>>(), ["PRs"]);
         done(&mut state);
         assert!(shown(&state, 110, 40).contains(&"  ✗ Not saved: Review: can't write it".to_owned()));
         // An undo that failed can be tried again.
         keys(&mut state, &[Press::Char('u')]);
         let job = state.jobs.pop_front().unwrap();
-        state.saved(job, Err("settings.sh: PRs: no".to_owned()), None);
+        state.saved(job, Err("PRs: no".to_owned()), None);
         assert_eq!(state.changes.len(), 1);
         assert!(shown(&state, 110, 40).contains(&"  ✗ Not undone: PRs: no".to_owned()));
     }
@@ -1463,7 +1460,7 @@ rules
         keys(&mut state, &[Press::Right, Press::Enter]);
         let (job, content) = (state.jobs.pop_front().unwrap(), state.content.clone());
         state.busy = true;
-        let table = Arc::new(Table { state: Mutex::new(state), news: Condvar::new(), here: true });
+        let table = Arc::new(Table { state: Mutex::new(state), news: Condvar::new(), project: Project::named("website") });
         let saves = Arc::clone(&table);
         let saving = thread::spawn(move || {
             thread::sleep(Duration::from_millis(100));
@@ -1520,9 +1517,7 @@ rules
     }
 
     #[test]
-    fn what_another_version_prints_is_not_guessed_at() {
-        assert_eq!(Content::from(""), None);
-        assert_eq!(Content::from(&TABLE.replace("\nend", "\nnews\tx\nend")), None);
-        assert_eq!(Content::from(TABLE.trim_end_matches("\nend")), None, "it broke off");
+    fn it_prints_all_that_it_shows() {
+        assert_eq!(content(TABLE).to_string(), TABLE);
     }
 }

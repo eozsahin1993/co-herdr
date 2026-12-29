@@ -7,6 +7,8 @@
 //!     coh-panes theme                                the colors, each by its name, for a script that shows some
 //!     coh-panes theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
 //!     coh-panes tell <request>                       sends herdr's socket that JSON, for open.sh and order.sh
+//!     coh-panes settings.sh <folder> <words>...      what skills/coh-settings/settings.sh does with those words, for the
+//!                                                    settings in that folder
 //!
 //! pane.sh runs the first three, from inside the project's folder. --no-repo is for a
 //! coordinator without a code repository. --once prints one frame and ends.
@@ -22,6 +24,12 @@ mod live;
 mod mouse;
 mod project;
 mod report;
+mod setting;
+mod setting_agents;
+mod setting_files;
+mod setting_lines;
+mod setting_table;
+mod setting_words;
 mod settings;
 mod sidebar;
 mod system;
@@ -38,8 +46,10 @@ use herdr::Shown;
 use keys::{Press, Then};
 use live::Beat;
 use report::Report;
-use settings::Settings;
+use setting::Key;
+use settings::Watch;
 use std::io::{IsTerminal, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -60,19 +70,25 @@ pub fn clone() -> PathBuf {
     program.ancestors().find(|folder| folder.join("bin/installed.sh").is_file()).map(PathBuf::from).unwrap_or_default()
 }
 
-/// Where the scripts and the panes remember things. Only bin/installed.sh knows the folder, so it's asked, once.
-pub fn state() -> &'static Path {
-    static STATE: OnceLock<PathBuf> = OnceLock::new();
+/// The folder of co-herdr's own files. Only bin/installed.sh knows it, so it's asked, once.
+pub fn data() -> &'static str {
+    static DATA: OnceLock<String> = OnceLock::new();
     if cfg!(test) {
-        return Path::new("/nowhere"); // never the real one, and the tests' program is in no clone's dashboard/bin/
+        return "/nowhere"; // never the real one, and the tests' program is in no clone's dashboard/bin/
     }
-    STATE.get_or_init(|| {
+    DATA.get_or_init(|| {
         let script = clone().join("bin/installed.sh");
         match run(&script.to_string_lossy(), &[]) {
-            Some(data) if !data.trim().is_empty() => Path::new(data.trim_end_matches('\n')).join("state"),
+            Some(data) if !data.trim().is_empty() => data.trim_end_matches('\n').to_owned(),
             _ => fail(&format!("coh: {} doesn't say where co-herdr's files are", script.display())),
         }
     })
+}
+
+/// Where the scripts and the panes remember things.
+pub fn state() -> &'static Path {
+    static STATE: OnceLock<PathBuf> = OnceLock::new();
+    STATE.get_or_init(|| Path::new(data()).join("state"))
 }
 
 /// A pane's content. `Sync`, as threads of its own keep it up to date while it's drawn.
@@ -146,13 +162,12 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
     // the same, so only they follow this one, and only once they're on.
     let seen = if S::RESTS { Arc::clone(shown) } else { Arc::new(Shown::new()) };
     let animated = Arc::new(AtomicBool::new(false));
-    let (sees, animates, mut settings, mut followed) =
-        (Arc::clone(&seen), Arc::clone(&animated), Settings::new(project), S::RESTS);
+    let (sees, animates, mut settings, mut followed) = (Arc::clone(&seen), Arc::clone(&animated), Watch::new(project), S::RESTS);
     let mut animate = move || {
         if !S::MOVES {
             return;
         }
-        let Some(value) = settings.news("Animations") else { return };
+        let Some(value) = settings.news(Key::Animations) else { return };
         let on = settings::animated(&value);
         if on && !followed {
             sees.start();
@@ -193,9 +208,10 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
 }
 
 fn main() {
-    let args: Vec<String> = env::args().skip(1).collect();
+    let args: Vec<String> = env::args_os().skip(1).map(|word| setting_lines::text(word.as_bytes())).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
+        ["settings.sh", data, ref words @ ..] => settings::script(data, words),
         ["bar"] => return print(&usage::bar()),
         ["theme"] => return print(&theme::list()),
         ["theme", "claude"] => match theme::dress_claude() {
