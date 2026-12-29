@@ -71,9 +71,15 @@ A setting is one of two things:
   becomes is up to the tool's file in [`agents/`](../agents/README.md), and a value only goes to the tool it was written for.
 
 What only one tool has belongs in that tool's own settings, not here. The settings are listed in
-`skills/coh-settings/settings.sh`, the only script that reads and writes them. Its values, the words for them and from when a
-change counts are there too, and the table of `coh settings` (`dashboard/src/table.rs`) shows what that says, so it needs no
-change. A new one also gets a flag of `coh`, and `coh help`, [Settings](settings.md) and the coh-settings skill name it.
+`dashboard/src/setting.rs`: give a new one a name in `Key` there, and the compiler says what else it needs, such as its values,
+the words for them and from when a change counts. The table of `coh settings`, the chat and `settings.sh` go by that, so they
+need no change. A new one also gets a flag of `coh`, and `coh help`, [Settings](settings.md) and the coh-settings skill name it.
+
+Only the program reads and writes settings (`dashboard/src/setting*.rs`). Scripts, the skills and the coordinator call
+`skills/coh-settings/settings.sh`, which just starts it: after a change, run `dashboard/build.sh` first. Never read a file of
+settings in a script, and never go on without a value when `settings.sh` fails: what the user has set, such as `Permissions`,
+would then count as not set. Its checks are Rust tests in `dashboard/src/tests/settings.rs`, which take two seconds together
+(`cargo test --manifest-path dashboard/Cargo.toml`). `tests/test-settings.sh` has only what needs the script itself.
 
 A script that sets a project up can show the table first, as `coh init` does: `coh settings --start`, in the project's folder
 and in any terminal. It exits with 0 if the user went on with enter, and with 1 or 2 if it couldn't be shown. With any other

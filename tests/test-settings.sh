@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# skills/coh-settings/settings.sh
+# skills/coh-settings/settings.sh, as other scripts and people call it: the call itself, what the real scripts and a repo have
+# to do with it, links, the lock, and files that can't be read or written. All else about settings is checked in Rust, side by
+# side in one process: dashboard/src/tests/settings.rs.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -52,19 +54,7 @@ set_then_get() {
   equals "$out" thorough
 }
 
-set_replaces_only_its_own_line() {
-  passes "$settings" set Review skim
-  passes "$settings" set Workers 2
-  passes "$settings" add 'Review: the old way is a line of its own'
-  passes "$settings" set 'Review by' me
-  passes "$settings" set Workers 3
-  equals "$(lines)" "- Review: skim
-- Workers: 3"
-  equals "$(lines "$(notes)")" "- Review: the old way is a line of its own
-- Review by: me"
-}
-
-# awk -v would turn \n into a line break and \t into a tab.
+# On its way through the script, no \n may become a line break and no \t a tab.
 a_value_keeps_its_backslashes() {
   local value='grep "\bfoo\n\t\\" C:\new\table & done'
   passes "$settings" set Setup "$value"
@@ -74,235 +64,6 @@ a_value_keeps_its_backslashes() {
   passes "$settings" get Setup
   equals "$out" "$value again"
   equals "$(lines "$(notes)" | wc -l | tr -d ' ')" 1
-}
-
-an_added_line_keeps_its_backslashes_and_percents() {
-  passes "$settings" add 'use printf "%s\n" & never echo'
-  equals "$(lines "$(notes)")" '- use printf "%s\n" & never echo'
-}
-
-other_lines_with_backslashes_survive_a_set_and_a_remove() {
-  passes "$settings" add 'split on \t'
-  passes "$settings" set Setup x
-  passes "$settings" remove Setup
-  equals "$(lines "$(notes)")" '- split on \t'
-}
-
-a_key_with_a_backslash_matches_only_itself() {
-  passes "$settings" add 'a\tb: one'
-  passes "$settings" get 'a\tb'
-  equals "$out" one
-  passes "$settings" remove 'a\tb'
-  equals "$(lines "$(notes)")" ""
-}
-
-add_works_again_when_the_file_exists() {
-  passes "$settings" add one
-  passes "$settings" add two
-  equals "$(lines "$(notes)")" "- one
-- two"
-}
-
-remove_takes_out_one_setting() {
-  passes "$settings" set Review skim
-  passes "$settings" set Merge me
-  passes "$settings" remove Review
-  equals "$(lines)" "- Merge: me"
-}
-
-# <Key> <default> <the shared one> <the project's own>, for every setting.
-every_setting='Review|skim|thorough|none
-Merge|you|you|me
-PRs|single|stacked|single
-Permissions|auto|manual|acceptEdits
-Workers|none|3|none
-Coordinator model||opus|sonnet
-Coordinator effort||xhigh|high
-Lead model||auto|opus
-Lead effort||high|max
-Worker model||opus|auto
-Worker effort||low|medium
-Compact at||200k|150000
-Animations|on|off|on
-Message color|off|theme|teal-light
-Agent||claude|other'
-
-the_projects_own_wins_over_the_shared_one_and_that_over_the_default() {
-  local key default all one
-  equals "$(cut -d'|' -f1 <<<"$every_setting" | tr '\n' ' ')" "$(sed -n '/^keys=(/,/)$/p' "$settings" | tr -d '"\n' | tr -s ' ' | sed 's/^keys=(\(.*\))$/\1 /')"
-  while IFS='|' read -r key default all one; do
-    is "$key" "$default"
-    if [[ $key != Merge ]]; then
-      passes "$settings" --shared set "$key" "$all"
-      is "$key" "$all"
-      passes "$settings" --project other get "$key"; equals "$out" "$all"
-    fi
-    passes "$settings" set "$key" "$one"
-    is "$key" "$one"
-    passes "$settings" --project other get "$key"
-    if [[ $key == Merge ]]; then equals "$out" you; else equals "$out" "$all"; fi
-    passes "$settings" remove "$key"
-    if [[ $key == Merge ]]; then is Merge you; else is "$key" "$all"; passes "$settings" --shared remove "$key"; is "$key" "$default"; fi
-  done <<<"$every_setting"
-}
-
-each_setting_counts_by_itself() {
-  passes "$settings" --shared set Review thorough
-  passes "$settings" --shared set Workers 3
-  passes "$settings" set Workers 1
-  is Review thorough; is Workers 1; is PRs single
-}
-
-who_merges_never_comes_from_the_shared_file() {
-  exits 1 "$settings" --shared set Merge me
-  has "in each project"
-  [[ ! -e $(shared) ]] || fail "it wrote it anyway"
-  exits 1 "$settings" --shared add 'Merge: me'
-  mkdir -p "$(data)"; printf -- '- Merge: me\n' >"$(shared)"  # by hand
-  is Merge you
-  passes "$settings" show
-  has "| Merge | you | default |"; has "who merges is set in each project"
-}
-
-# Nobody has to answer anything before the first task, and nothing is merged by itself.
-with_nothing_set_the_defaults_count_and_nothing_is_asked() {
-  passes "$settings" show
-  has "| Review | skim | default |"; has "| Merge | you | default |"
-  lacks "ask the user"
-  [[ ! -e $(data)/projects && ! -e $(shared) ]] || fail "looking made files"
-  passes "$settings" set Merge me
-  passes "$settings" --project other show
-  has "| Merge | you | default |"
-}
-
-show_marks_where_the_project_differs() {
-  passes "$settings" --shared set Review skim
-  passes "$settings" --shared set PRs stacked
-  passes "$settings" --shared add 'English only'
-  passes "$settings" set Review thorough
-  passes "$settings" add 'Setup: npm ci'
-  passes "$settings" next add 'Dark mode?'
-  passes "$settings" show
-  has "| Review | thorough | **this project** (all others: skim) | skim |"
-  has "| PRs | stacked | all projects | single |"
-  has "| Workers | none | default | none |"
-  has "Rules for all projects:
-
-- English only"
-  has "Rules for this project:
-
-- Setup: npm ci"
-  has "1. Dark mode?"
-}
-
-a_value_the_shared_file_has_gets_no_line_of_its_own() {
-  passes "$settings" --shared set Review thorough
-  passes "$settings" set Review none
-  passes "$settings" set Review thorough
-  has "as for all projects"
-  equals "$(lines)" ""
-  passes "$settings" --shared set Review skim
-  is Review skim
-  passes "$settings" set Review none
-  passes "$settings" --shared set Review thorough
-  has "but app has its own"; is Review none
-}
-
-wrong_values_are_refused_and_by_hand_they_are_marked() {
-  local call
-  for call in 'Review deep' 'Merge them' 'PRs many' 'Workers 0' 'Workers two' 'Permissions bypassPermissions' 'Animations slow'; do
-    exits 1 "$settings" set "${call% *}" "${call##* }"
-    call=${call/#Workers/Busy at once}  # as the user knows it
-    has "${call% *} can be "
-  done
-  exits 1 "$settings" --shared set Review deep
-  has "Review can be none, skim, thorough, not: deep"
-  exits 1 "$settings" set 'Worker model' 'sonnet for now'
-  has "Worker model can be auto, or a model and, after it, an effort: such as opus xhigh"
-  exits 1 "$settings" set 'Lead model' 'opus hihg'
-  has "Claude Code has no effort hihg, only low, medium, high, xhigh, max"
-  exits 1 "$settings" set 'Lead model' 'opus (cluade)'; has "Lead model can be auto"
-  exits 1 "$settings" set 'Lead model' -p
-  exits 1 "$settings" set 'Coordinator model' auto; has "Coordinator model can be a model"
-  exits 1 "$settings" set 'Coordinator model' 'auto high'
-  exits 1 "$settings" set 'Worker effort' 'very high'; has "Worker effort can be an effort of its agent"
-  exits 1 "$settings" set 'Worker effort' hihg; has "Claude Code has no effort hihg"
-  exits 1 "$settings" set 'Compact at' soon
-  [[ ! -e $(file) && ! -e $(shared) ]] || fail "it wrote one"
-  mkdir -p "$(data)/projects"
-  printf -- '- Review: deep\n- PRs: stacked\n- Workers:\n' >"$(shared)"
-  printf -- '- PRs: many\n- Merge: them\n' >"$(file)"
-  passes "$settings" show
-  has "| Review | deep (wrong: it can be none, skim, thorough) |"
-  has "| PRs | many (wrong"; has "| Merge | them (wrong"
-  is Workers none  # an empty one doesn't count
-  passes "$settings" set PRs single
-  is PRs single
-}
-
-# For the user a role is one line, with the model and the effort in words.
-a_role_is_one_line_for_the_user() {
-  local value words
-  while IFS='|' read -r value words; do
-    passes "$settings" remove 'Lead model'; passes "$settings" remove 'Lead effort'
-    [[ -z $value ]] || passes "$settings" set 'Lead model' "$value"
-    passes "$settings" show --chat
-    has "| Lead model | $words"; lacks "Lead effort |"
-  done <<'END'
-|not set: Claude Code's own default | default |
-default|default: Claude Code's own | **this project** |
-opus|opus, at its default effort | **this project** |
-opus xhigh|opus, effort xhigh | **this project** |
-default high|default model, effort high | **this project** |
-auto|auto: picked for each topic | **this project** |
-auto high|auto: picked for each topic, effort high | **this project** |
-END
-  passes "$settings" remove 'Lead model'; passes "$settings" remove 'Lead effort'
-  passes "$settings" --shared set 'Lead model' 'opus xhigh'
-  passes "$settings" show --chat; has "| Lead model | opus, effort xhigh | all projects |"
-  passes "$settings" set 'Lead effort' low
-  passes "$settings" show --chat; has "| Lead model | opus, effort low | **this project** (others: opus, effort xhigh) |"
-  by_hand 'Lead model' 'opus (cheap)'
-  passes "$settings" show --chat; has "opus (cheap): wrong"
-  by_hand 'Coordinator model' auto
-  passes "$settings" show --chat; has "| Coordinator model | auto: wrong"
-  by_hand 'Lead model' 'sonnet for now'
-  passes "$settings" show --chat; has "sonnet for now: wrong, it can be auto, or a model"
-}
-
-a_model_and_its_effort_are_kept_apart() {
-  passes "$settings" set 'Lead model' 'opus xhigh'
-  equals "$(lines)" "- Lead model: opus
-- Lead effort: xhigh"
-  is 'Lead model' opus; is 'Lead effort' xhigh
-  passes "$settings" set 'Lead model' sonnet
-  is 'Lead model' sonnet; is 'Lead effort' xhigh
-  passes "$settings" remove 'Lead model'
-  is 'Lead model' ""; is 'Lead effort' xhigh
-  exits 1 "$settings" add 'Lead model: opus (cluade)'; has "Lead model can be auto"
-  exits 1 "$settings" add 'Coordinator model: auto'; has "Coordinator model can be"
-  passes "$settings" add 'Lead model: haiku low'
-  is 'Lead model' haiku; is 'Lead effort' low
-}
-
-# Each counts by itself, and `default` is a value like any other.
-each_part_has_its_own_default() {
-  passes "$settings" --shared set 'Worker model' 'opus xhigh'
-  passes "$settings" set 'Worker model' default
-  is 'Worker model' ""; is 'Worker effort' xhigh
-  passes "$settings" remove 'Worker model'; passes "$settings" set 'Worker effort' default
-  is 'Worker model' opus; is 'Worker effort' ""
-}
-
-both_on_one_line_by_hand_are_read_apart() {
-  by_hand 'Lead model' 'opus xhigh'
-  is 'Lead model' opus; is 'Lead effort' xhigh
-  passes "$settings" set 'Lead effort' low
-  equals "$(lines)" "- Lead model: opus
-- Lead effort: low"
-  by_hand 'Lead model' 'opus xhigh'
-  passes "$settings" remove 'Lead model'
-  equals "$(lines)" "- Lead effort: xhigh"
 }
 
 what_claude_would_not_do_as_asked_is_said() {
@@ -324,71 +85,6 @@ what_claude_would_not_do_as_asked_is_said() {
   passes "$settings" check 'Lead model' 'opus max'; equals "$out" ""
   exits 1 "$settings" check 'Lead model' 'opus hihg'
   is 'Lead effort' xhigh
-}
-
-# older_models: files from when Worker model was for leads too.
-older_models() {
-  mkdir -p "$(data)/projects"
-  printf '# All projects\n\n- Review: skim\n- Worker model: opus\n- a rule\n' >"$(shared)"
-  printf '# app\n\n- Worker model: sonnet\n\n  but opus for the parser\n- Merge: me\n' >"$(file)"
-  printf '# web\n\n- Merge: me\n' >"$(data)/projects/web.md"
-  cp -R "$(data)" "$T/old"
-}
-
-leads_keep_the_worker_model_they_had() {
-  older_models
-  # Already before anything is moved, and looking moves nothing.
-  is 'Lead model' sonnet; is 'Worker model' sonnet
-  passes "$settings" --project web get 'Lead model'; equals "$out" opus
-  passes "$settings" show --terminal; has "Lead model         sonnet, at its default effort"
-  passes "$settings" carry --dry-run; has "would set Lead model in $(shared)"; has "would set Lead model in $(file)"; lacks web.md
-  diff -r "$T/old" "$(data)" || fail "it changed something"
-  passes "$settings" carry
-  has "for workers only now"; has "Lead model: sonnet. As it was: $(data)/backup/projects/app.md"
-  equals "$(cat "$(shared)")" $'# All projects\n\n- Review: skim\n- Lead model: opus\n- Worker model: opus\n- a rule'
-  equals "$(cat "$(file)")" $'# app\n\n- Lead model: sonnet\n\n  but opus for the parser\n- Worker model: sonnet\n\n  but opus for the parser\n- Merge: me'
-  cmp "$T/old/settings.md" "$(data)/backup/settings.md" || fail "no copy of the shared file"
-  cmp "$T/old/projects/app.md" "$(data)/backup/projects/app.md" || fail "no copy of the project's file"
-  cmp "$T/old/projects/web.md" "$(data)/projects/web.md" || fail "it changed a file without one"
-  is 'Lead model' sonnet; passes "$settings" --project web get 'Lead model'; equals "$out" opus
-}
-
-and_only_once() {
-  older_models
-  passes "$settings" set 'Worker model' haiku  # which carries the old one over first
-  is 'Lead model' sonnet; is 'Worker model' haiku
-  passes "$settings" remove 'Lead model'
-  is 'Lead model' opus  # the shared file, which nobody has written to yet
-  passes "$settings" --shared remove 'Lead model'
-  is 'Lead model' ""
-  passes "$settings" carry; equals "$out" ""
-  is 'Lead model' ""; is 'Worker model' haiku
-}
-
-a_new_worker_model_is_not_for_leads() {
-  passes "$settings" --shared set 'Worker model' 'haiku low'
-  has "not for leads"
-  equals "$(lines "$(shared)")" "- Lead model:
-- Worker model: haiku
-- Worker effort: low"
-  passes "$settings" carry; equals "$out" ""
-  is 'Lead model' ""; is 'Lead effort' ""; is 'Worker model' haiku
-  passes "$settings" set 'Lead model' opus; passes "$settings" set 'Worker model' sonnet
-  passes "$settings" remove 'Lead model'
-  is 'Lead model' ""; is 'Worker model' sonnet
-  passes "$settings" set 'Lead model' opus
-  passes "$settings" --shared set 'Lead model' opus
-  passes "$settings" set 'Lead model' opus; has "follows the shared one"
-  passes "$settings" --shared set 'Lead model' haiku
-  is 'Lead model' haiku; is 'Worker model' sonnet
-}
-
-an_empty_worker_model_from_before_is_no_trap() {
-  mkdir -p "$(data)/projects"
-  printf -- '- Worker model:\n' >"$(shared)"; printf -- '- Worker model:\n' >"$(file)"
-  passes "$settings" --shared set 'Worker model' haiku; passes "$settings" set 'Worker model' sonnet
-  is 'Lead model' ""; is 'Worker model' sonnet
-  equals "$(cat "$(file)")" $'- Lead model:\n- Worker model: sonnet'
 }
 
 # machine <name>: from here on, on that one. Both have the same files, by links, as with dotfiles.
@@ -413,72 +109,6 @@ machines_that_share_the_files_agree() {
   [[ -L $(shared) && -L $(data)/projects ]] || fail "a link is gone"
 }
 
-the_shared_one_says_which_project_has_its_own() {
-  older_models
-  passes "$settings" --shared set 'Lead model' fable; has "app has its own, which counts there: - Lead model: sonnet"
-  passes "$settings" remove 'Lead model'; is 'Lead model' fable; is 'Worker model' sonnet
-}
-
-# Such as from a machine that wasn't updated, or a backup.
-an_old_file_that_comes_later_still_means_leads_too() {
-  passes "$settings" carry
-  older_models
-  is 'Lead model' sonnet
-  passes "$settings" carry; has "Lead model: sonnet"; has "Lead model: opus"
-  rm "$(shared)"; ln -s "$T/dotfiles.md" "$(shared)"
-  passes "$settings" carry; equals "$out" ""
-  printf -- '- Worker model: opus\n' >"$T/dotfiles.md"
-  passes "$settings" carry; has "Lead model: opus"
-  equals "$(cat "$T/dotfiles.md")" $'- Lead model: opus\n- Worker model: opus'
-}
-
-# tidy takes out what the shared file says too. That must not turn a file into one from before, or an older one's meaning.
-tidying_up_keeps_leads_and_workers_apart() {
-  mkdir -p "$(data)/projects"
-  printf -- '- Lead model: opus\n- Worker model: haiku\n' >"$(shared)"
-  printf '# app\n\n- Lead model: opus\n- Worker model: sonnet\n' >"$(file)"
-  passes "$settings" tidy; has "1 of its settings"
-  equals "$(lines)" $'- Lead model:\n- Worker model: sonnet'
-  is 'Lead model' opus
-  passes "$settings" --shared set 'Lead model' fable
-  is 'Lead model' fable; is 'Worker model' sonnet
-  printf '# app\n\n- Worker model: haiku\n' >"$(file)"  # an older one: haiku for leads too
-  passes "$settings" tidy
-  is 'Lead model' haiku
-  printf -- '- Lead model: opus xhigh\n- Lead effort: low\n' >"$(shared)"
-  printf '# app\n\n- Lead model: opus xhigh\n' >"$(file)"
-  passes "$settings" tidy
-  is 'Lead effort' xhigh
-}
-
-files_that_cant_be_changed_get_their_turn_later() {
-  older_models; chmod a-w "$(file)"
-  passes "$settings" carry; has "can't write $(file)"; has "$(shared) has a line for leads too"
-  is 'Lead model' sonnet
-  chmod 000 "$(file)"
-  passes "$settings" carry; has "can't read $(file)"
-  # Not as if it said nothing.
-  exits 1 "$settings" get 'Lead model'; exits 1 "$settings" get 'Worker effort'
-  exits 1 "$settings" --shared set 'Lead model' 'fable xhigh'; has "can't read $(file), so nothing was changed"
-  ! grep -e fable -e xhigh "$(shared)" || fail "it set half of it"
-  chmod 644 "$(file)"
-  passes "$settings" carry; has "Lead model: sonnet"
-  equals "$(grep -c 'Lead model' "$(file)")" 1
-}
-
-a_line_break_cant_add_a_setting() {
-  passes "$settings" add $'one\n- Merge: me'
-  passes "$settings" --shared add $'two\n- Review: none'
-  is Merge you; is Review skim
-}
-
-a_setting_added_as_a_line_is_a_setting() {
-  passes "$settings" add 'Merge: me'
-  is Merge me
-  passes "$settings" --shared add 'Workers: 2'
-  is Workers 2
-}
-
 path_and_files_say_where() {
   passes "$settings" path
   equals "$out" "$(file)"
@@ -487,54 +117,7 @@ path_and_files_say_where() {
 $(file)"
 }
 
-# --- An older file, with everything in one ---
-
-an_older_file_is_tidied_up_and_nothing_is_lost() {
-  old_file; cp "$(file)" "$T/old"
-  passes "$settings" tidy --dry-run
-  has "would tidy up"; cmp -s "$T/old" "$(file)" || fail "a dry run changed it"
-  is Review skim; is PRs stacked; is Merge me; is "Compact at" 200k
-  cmp -s "$T/old" "$(file)" || fail "get changed it"
-  passes "$settings" tidy
-  has "tidied up $(file)"
-  equals "$(tail -n +5 "$(file)")" "- Review: skim
-- Merge: me
-- PRs: stacked
-- Compact at: 200k
-  as the chats are long here"
-  equals "$(tail -n +5 "$(notes)")" "- Setup: npm ci && printf '%s\\n' \"\\t\"
-- Two at a time at most
-  when CI is slow
-
-## Mine
-
-Some words of my own.
-
-## Below
-
-- the last rule
-
-## Next up
-
-- Merge: should leads do it?
-- After merge: in a terminal, run it (#4)
-  and then once more"
-  is Review skim; is PRs stacked; is Merge me; is "Compact at" 200k; is Workers none
-  is Setup "npm ci && printf '%s\\n' \"\\t\""
-  passes "$settings" next
-  equals "$out" "1. Merge: should leads do it?
-2. After merge: in a terminal, run it (#4)"
-  cmp -s "$T/old" "$(data)/backup/projects/app.md" || fail "the copy isn't what it was"
-}
-
-tidying_up_twice_changes_nothing_more() {
-  old_file
-  passes "$settings" tidy
-  cp -R "$(data)" "$T/once"
-  passes "$settings" tidy; equals "$out" ""
-  passes "$settings" show; passes "$settings" next
-  diff -r "$T/once" "$(data)" >/dev/null || fail "$(diff -r "$T/once" "$(data)")"
-}
+# --- An older file, links, the lock, and files that can't be written ---
 
 # As when it was killed after it wrote the notes: the old file is still there, whole.
 one_that_was_cut_short_is_finished_without_doubles() {
@@ -547,46 +130,6 @@ one_that_was_cut_short_is_finished_without_doubles() {
   equals "$(ls "$(data)/backup/projects")" app.md
   [[ ! -L $(data)/state/settings.lock ]] || fail "the lock is still there"
 }
-
-settings_the_shared_file_says_too_are_dropped_but_never_who_merges() {
-  mkdir -p "$(data)/projects"
-  printf -- '- Review: skim\n- Merge: me\n- PRs: single\n- Workers: 2\n- Compact at: 200k\n' >"$(shared)"
-  printf -- '# app\n\n- Review: skim\n- Merge: me\n- PRs: stacked\n- Workers: 2\n- Workers: 5\n- Compact at: 200k\n  for the long chats\n' >"$(file)"
-  passes "$settings" tidy
-  has "1 of its settings"
-  equals "$(lines)" "- Merge: me
-- PRs: stacked
-- Workers: 2
-- Workers: 5
-- Compact at: 200k"
-  is Review skim; is Merge me; is PRs stacked; is Workers 2
-}
-
-settings_alone_stay_as_they_are_without_a_shared_file() {
-  mkdir -p "$(data)/projects"
-  printf '# app\n\nWhat the coordinator follows in this project. Tell it to change something, or edit this file.\n\n- Review: skim\n- Merge: me\n' >"$(file)"
-  cp "$(file)" "$T/old"
-  passes "$settings" tidy; passes "$settings" show
-  cmp -s "$T/old" "$(file)" || fail "it changed"
-  [[ ! -e $(data)/backup && ! -e $(notes) ]] || fail "it made files"
-}
-
-# A coordinator from before knows only the old file, and may write there at any time.
-what_an_older_coordinator_writes_counts_and_moves() {
-  old_file
-  passes "$settings" tidy
-  printf -- '- Workers: 4\n- a rule by an older one\n\n## Next up\n\n- an idea by an older one\n' >>"$(file)"
-  is Workers 4
-  passes "$settings" next
-  has "2. After merge"; has "3. an idea by an older one"
-  passes "$settings" show
-  has "- a rule by an older one"; has "| Workers | 4 | **this project**"
-  equals "$(grep -c 'older one' "$(notes)")" 2
-  lacks_in "$(file)" "older one"
-  [[ -e $(data)/backup/projects/app.md && -e $(data)/backup/projects/app.2.md ]] || fail "a copy is missing"
-  grep -q 'Some words' "$(data)/backup/projects/app.md" || fail "the first copy was overwritten"
-}
-lacks_in() { ! grep -qF -- "$2" "$1" || fail "$1 has: $2"; }
 
 # One that writes the whole old file again while it's being tidied up, over and over.
 nothing_is_lost_while_an_older_coordinator_writes() {
@@ -653,37 +196,6 @@ a_link_to_a_file_that_isnt_there_yet_makes_it() {
   is Review none
 }
 
-# What the user excepted must stay in sight: a coordinator goes by what `show` prints.
-show_leaves_out_nothing_about_a_setting() {
-  mkdir -p "$(data)/projects"
-  printf -- '- Merge: me\n  but never billing\n- Merge: you for db\n- Review: skim\n- Setup: npm ci\n' >"$(file)"
-  printf -- '- PRs: single\n  stacked for big ones\n- English only\n' >"$(shared)"
-  passes "$settings" show
-  has "More about the settings of this project:
-
-- Merge: me
-  but never billing
-- Merge: you for db
-
-More about the settings for all projects:
-
-- PRs: single
-  stacked for big ones
-
-Rules for all projects:
-
-- English only"
-  lacks "- Review: skim"
-}
-
-a_rule_that_starts_like_a_setting_is_shown() {
-  passes "$settings" set Merge me
-  passes "$settings" add 'Merge: never billing without me'
-  is Merge me
-  passes "$settings" show
-  has "- Merge: never billing without me"
-}
-
 a_file_that_is_read_only_can_still_be_read() {
   [[ $(id -u) != 0 ]] || return 0
   old_file; mkdir "$T/dotfiles"
@@ -707,244 +219,6 @@ a_file_that_is_read_only_can_still_be_read() {
   passes "$settings" show
   chmod 700 "$(data)" "$(data)/projects" "$(data)/state" "$T/dotfiles"
   has "- another rule"; has "1. Merge: should"; has "| Merge | me |"
-}
-
-# An exception must never end up below another setting.
-what_is_below_a_setting_never_moves_to_another() {
-  mkdir -p "$(data)/projects"
-  local before='- Merge: me
-- Review: thorough
-  - except docs
-- PRs: stacked'
-  passes "$settings" --shared set Review thorough
-  passes "$settings" --shared set PRs stacked
-  printf '%s\n' "$before" >"$(file)"
-  passes "$settings" set Review thorough
-  equals "$(cat "$(file)")" "$before"
-  passes "$settings" set PRs stacked  # nothing below it
-  equals "$(cat "$(file)")" "${before%$'\n'*}"
-  passes "$settings" remove Review
-  has "  - except docs"
-  equals "$(cat "$(file)")" "- Merge: me"
-  # Also after a blank line.
-  printf -- '- Merge: me\n- Review: thorough\n\n  - except docs\n\n- PRs: stacked\n' >"$(file)"
-  passes "$settings" set Review thorough
-  passes "$settings" tidy
-  has "1 of its settings"
-  equals "$(tail -n +5 "$(file)")" "- Merge: me
-- Review: thorough
-
-  - except docs"
-  passes "$settings" show
-  has "- Review: thorough
-
-  - except docs"
-  passes "$settings" remove Review
-  lacks_in "$(file)" "except docs"; equals "$(lines)" "- Merge: me"
-  # A second line for it, with one of its own.
-  printf -- '- Merge: me\n- Merge: you\n  for billing\n- PRs: single\n' >"$(file)"
-  passes "$settings" set Merge you
-  equals "$(cat "$(file)")" "- Merge: you
-- Merge: you
-  for billing
-- PRs: single"
-  passes "$settings" next add one
-  passes "$settings" next add two
-  printf '  more of two\n\n  and more\n' >>"$(notes)"
-  passes "$settings" next remove 2
-  equals "$(tail -n 1 "$(notes)")" "- one"
-}
-
-# writes_meanwhile <sed program>...: the next times that a move looks whether the project's file is
-# still what it read, someone has just changed it so, with one program each time.
-writes_meanwhile() {
-  mkdir -p "$T/race"; rm -f "$T/race"/[0-9]*
-  local n=0 program
-  for program in "$@"; do n=$((n + 1)); printf '%s\n' "$program" >"$T/race/$n"; done
-  cat >"$T/race/cmp" <<EOF
-#!/usr/bin/env bash
-if [[ \${!#} == "$(file)" ]]; then
-  for program in "$T/race"/[0-9]*; do
-    [[ -e \$program ]] || break
-    sed -f "\$program" "$(file)" >"$T/race/new"; cat "$T/race/new" >"$(file)"; rm "\$program"
-    break
-  done
-fi
-exec $(command -v cmp) "\$@"
-EOF
-  chmod +x "$T/race/cmp"
-}
-
-a_file_that_changes_during_the_move_gives_no_doubles() {
-  mkdir -p "$(data)/projects"
-  printf '%s\n' '# app' '' '- Merge: me' '- rule one' '  its second line' '- the same' '- the same' '' '## Mine' '' 'Some words.' '' \
-    '## Next up' '' '- idea one' '  more of it' '- idea twice' '- idea twice' '- idea last' >"$(file)"
-  # shellcheck disable=SC1003,SC2016  # a line break in a sed program
-  writes_meanwhile '$a\
-- idea new last' '/^- idea one/i\
-- idea new first' '/^- rule one/i\
-- rule new' '/^Some words/a\
-\
-- a rule below mine' '/^- idea last/i\
-- idea twice\
-- idea new\
-  more of it'
-  PATH="$T/race:$PATH" passes "$settings" tidy
-  [[ ! -e $T/race/5 ]] || fail "not every change was made"
-  equals "$(tail -n +5 "$(notes)")" '- rule new
-- rule one
-  its second line
-- the same
-- the same
-
-## Mine
-
-Some words.
-
-- a rule below mine
-
-## Next up
-
-- idea new first
-- idea one
-  more of it
-- idea twice
-- idea twice
-- idea twice
-- idea new
-  more of it
-- idea last
-- idea new last'
-  equals "$(lines)" "- Merge: me"
-}
-
-# However often the file changes, the notes are as after one move of what it was last, also for what
-# the notes and the file have in common, and for a part that grew.
-a_changed_file_moves_as_if_it_had_always_been_so() {
-  mkdir -p "$(data)/projects/notes"
-  local start='# app
-
-## Setup
-
-- run tests
-- use node 20
-
-## Next up
-
-- old idea'
-  printf '%s\n' "$start" >"$(notes)"
-  printf '%s\n' '- a' '  - x' '' '## Deploy' '' '- run tests' '- ask first' '' '```' 'make' '```' '' '## Next up' '' '- idea' >"$(file)"
-  # shellcheck disable=SC1003,SC2016  # a line break in a sed program
-  writes_meanwhile '/^  - x/a\
-  - y' '/^make/a\
-\
-make install' '/^## Deploy/i\
-## Build\
-\
-- run tests\
-' '$a\
-  more of it' '/^- ask first/d'
-  PATH="$T/race:$PATH" passes "$settings" tidy
-  equals "$(cat "$(notes)")" '# app
-
-## Setup
-
-- run tests
-- use node 20
-- a
-  - x
-  - y
-
-## Build
-
-- run tests
-
-## Deploy
-
-- run tests
-
-```
-make
-
-make install
-```
-
-## Next up
-
-- old idea
-- idea
-  more of it'
-}
-
-a_folder_may_have_any_name() {
-  local name
-  for name in 'a list b' 'a once b' '-x' "it's \$HOME & co"; do
-    printf -- '- Review: none\n- a rule\n\n## Next up\n\n- an idea\n' >"$T/old"
-    mkdir -p "$(data)/projects"; cp "$T/old" "$(data)/projects/$name.md"
-    passes "$settings" --project "$name" set Merge me
-    passes "$settings" --project "$name" add 'a rule'
-    passes "$settings" --project "$name" next
-    equals "$out" "1. an idea"
-    passes "$settings" --project "$name" get Merge; equals "$out" me
-    passes "$settings" --project "$name" get Review; equals "$out" none
-    equals "$(grep -cx -- '- a rule' "$(data)/projects/notes/$name.md")" 2
-  done
-}
-
-# failing_awk: one that stops halfway at its call number $FAIL_AT, as with a full disk. Calls are in $T/calls.
-failing_awk() {
-  mkdir "$T/bin"
-  cat >"$T/bin/awk" <<EOF
-#!/usr/bin/env bash
-echo x >>"$T/calls"
-if [[ \$(wc -l <"$T/calls") -eq \$FAIL_AT ]]; then $(command -v awk) "\$@" | head -c 40; exit 2; fi
-exec $(command -v awk) "\$@"
-EOF
-  chmod +x "$T/bin/awk"
-}
-
-an_error_while_setting_never_loses_an_exception() {
-  local n status before='- Merge: me
-- Review: none
-  - except docs'
-  failing_awk
-  passes "$settings" --shared set Review thorough
-  for n in $(seq 1 8); do
-    mkdir -p "$(data)/projects"; printf '%s\n' "$before" >"$(file)"
-    : >"$T/calls"
-    status=0; FAIL_AT=$n PATH="$T/bin:$PATH" "$settings" set Review thorough >/dev/null 2>&1 || status=$?
-    grep -q 'except docs' "$(file)" || fail "call $n: the exception is gone"
-    equals "$(grep -c '^- Review' "$(file)")" 1
-    if [[ $status -eq 0 ]]; then is Review thorough; else equals "$(cat "$(file)")" "$before"; fi
-  done
-  [[ $(wc -l <"$T/calls") -lt 8 ]] || fail "it needs more rounds than 8 to try every call"
-}
-
-notes_are_never_cut_short() {
-  local n status
-  failing_awk
-  for n in $(seq 1 14); do
-    rm -rf "$(data)"; old_file; mkdir -p "$(data)/projects/notes"
-    printf '# app\n\n- a rule that is long enough to be cut, from before\n\n## Next up\n\n- an idea from before\n' >"$(notes)"
-    : >"$T/calls"
-    status=0; FAIL_AT=$n PATH="$T/bin:$PATH" "$settings" tidy >/dev/null 2>&1 || status=$?
-    equals "$(grep -c 'from before' "$(notes)")" 2
-    [[ $(wc -l <"$T/calls") -lt $n || $status -ne 0 ]] || fail "call $n: it says it worked"
-    is Merge me
-    cat "$(file)" "$(notes)" | grep 'the last rule' >/dev/null || fail "call $n: a rule is gone"
-    passes "$settings" tidy
-    equals "$(grep -c 'npm ci' "$(notes)")" 1
-  done
-  [[ $(wc -l <"$T/calls") -lt 14 ]] || fail "it needs more rounds than 14 to try every call"
-}
-
-# The same rule below a heading isn't the same: it only counts for that.
-a_rule_that_is_below_a_heading_in_the_notes_is_still_added() {
-  mkdir -p "$(data)/projects/notes"
-  printf '# app\n\n## Deploy\n\n- ask first\n\n## Style\n\n- short\n' >"$(notes)"
-  printf -- '- ask first\n' >"$(file)"
-  passes "$settings" tidy
-  equals "$(grep -c 'ask first' "$(notes)")" 2
 }
 
 one_that_cant_be_written_stays_and_still_counts() {
@@ -971,53 +245,6 @@ project_flag_picks_another_project() {
   [[ ! -e $(file) ]] || fail "it wrote app's settings"
   passes "$settings" --project other get Merge
   equals "$out" me
-}
-
-next_up_is_a_list_of_its_own() {
-  passes "$settings" next
-  equals "$out" "nothing next up"
-  [[ ! -e $(file) ]] || fail "looking at it made a file"
-  passes "$settings" next add 'Merge: should leads do it? 50% \n'
-  passes "$settings" next add 'two
-lines'
-  passes "$settings" next
-  equals "$out" '1. Merge: should leads do it? 50% \n
-2. two lines'
-  passes "$settings" next remove 1
-  has "1. Merge: should leads"
-  passes "$settings" next
-  equals "$out" "1. two lines"
-}
-
-# An idea that reads like a setting must not become one.
-settings_and_next_up_stay_apart() {
-  passes "$settings" set Review skim
-  passes "$settings" next add 'Merge: me, some day'
-  is Merge you
-  passes "$settings" set Merge you
-  passes "$settings" add 'Setup: npm ci'
-  passes "$settings" remove Merge
-  passes "$settings" set Workers 2
-  equals "$(tail -n +5 "$(file)")" "- Review: skim
-- Workers: 2"
-  equals "$(tail -n +5 "$(notes)")" "- Setup: npm ci
-
-## Next up
-
-- Merge: me, some day"
-}
-
-next_up_may_have_the_users_own_part_below() {
-  passes "$settings" next add one
-  printf '\n## Mine\n\n- a rule\n' >>"$(notes)"
-  passes "$settings" next add two
-  passes "$settings" show
-  has "## Mine
-
-- a rule"
-  passes "$settings" next
-  equals "$out" "1. one
-2. two"
 }
 
 wrong_calls_print_the_usage() {
@@ -1085,53 +312,6 @@ coh_settings_outside_a_project_shows_those_for_all() {
   has "Settings of desk"; has "the coordinator: it merges by itself"
 }
 
-show_for_people_writes_nothing_and_still_shows_an_older_files_rules() {
-  local before form
-  old_file; before=$(cat "$(file)")
-  for form in --chat --terminal; do
-    passes "$settings" show "$form"
-    has "- Setup: npm ci"; has "- Two at a time at most when CI is slow"; has "- the last rule"
-    has "- Compact at: 200k as the chats are long here"
-    lacks "should leads do it"; lacks "## "
-  done
-  equals "$(cat "$(file)")" "$before"
-  [[ ! -e $(notes) ]] || fail "it moved the rules"
-}
-
-show_for_the_chat_is_a_narrow_table_without_a_question() {
-  passes "$settings" --shared set Review skim
-  passes "$settings" set Review thorough
-  passes "$settings" set 'Worker model' 'a|b'
-  passes "$settings" add "$(printf 'word %.0s' {1..60})"
-  passes "$settings" show --chat
-  has "| Setting | Value | From |"
-  has "| Review | thorough: a full code review | **this project** (others: skim) |"
-  has "| Merge | you: you merge | default |"
-  has '| Worker model | a\|b, at its default effort |'
-  has "word …"; has "say what you want changed"
-  lacks "ask the user"; lacks "?"
-  by_hand Review deep
-  passes "$settings" show --chat
-  has "deep: wrong, it can be none, skim, thorough"
-  exits 2 "$settings" show --nonsense
-  exits 2 "$settings" show --chat more
-}
-
-# So that a value added later isn't shown without words.
-every_value_has_words() {
-  local key value
-  while read -r key value; do
-    by_hand "${key//_/ }" "$value"
-    passes "$settings" show --chat
-    # As the user knows it.
-    case "$key $value" in "Merge me") value="the coordinator" ;; "Workers none") value="no limit" ;; esac
-    [[ $key != Workers ]] || key="Busy at once"
-    has "| ${key//_/ } | $value: "; lacks "wrong"
-  done < <(printf '%s\n' 'Review none' 'Review skim' 'Review thorough' 'Merge you' 'Merge me' 'PRs single' 'PRs stacked' \
-    'Workers none' 'Workers 2' 'Permissions auto' 'Permissions manual' 'Permissions acceptEdits' \
-    'Compact_at 200k' 'Animations on' 'Animations off' 'Message_color off' 'Message_color theme' 'Message_color teal')
-}
-
 # Such as the real ones, reached with another HOME or through the link that an old install left.
 settings_outside_the_tests_are_refused() {
   local real="$T/real" call
@@ -1151,139 +331,83 @@ settings_outside_the_tests_are_refused() {
   HOME="$T/link" COH_ONLY_IN="$T/link" passes "$settings" --shared set Review none
 }
 
-# line: what other scripts print where a review or a merge is decided.
-one_line_says_what_decides() {
-  passes "$settings" line; equals "$out" "in force now: Review skim · Merge you: the user merges, or says that it can be · PRs single"
-  "$settings" --shared set Review thorough >/dev/null; "$settings" set Merge me >/dev/null; "$settings" set PRs stacked >/dev/null
-  "$settings" --shared add 'English only' >/dev/null; "$settings" add 'Setup: npm ci' >/dev/null; "$settings" next add 'Dark mode?' >/dev/null
-  passes "$settings" line
-  equals "$out" "in force now: Review thorough · Merge me: the coordinator merges, without waiting for the user · PRs stacked · and 2 of the user's rules: settings.sh show"
-  passes "$settings" line --rules; has $'PRs stacked\nand the user'"'"'s rules'; has $'\n- Setup: npm ci\n- English only'; lacks "Dark mode"
+# --- What the table asks ---
+
+# In the words of settings.sh, whatever the commands it runs say before that.
+what_cant_be_written_is_said() {
+  passes "$settings" set Review skim
+  chmod 500 "$(data)/projects"
+  exits 1 "$settings" pick Review none
+  [[ $(tail -1 <<<"$out") == "settings.sh: couldn't write beside $(file), so it stays as it is" ]] || fail "$out"
+  chmod 700 "$(data)/projects"
+  export HOME="$T/closed" XDG_CONFIG_HOME="$T/closed/.config"; mkdir -p "$HOME/.config/heel"; chmod 500 "$HOME/.config/heel"
+  exits 1 "$settings" pick Review none
+  equals "$out" "settings.sh: can't write in $HOME/.config/heel, so nothing was changed"
+  chmod 700 "$HOME/.config/heel"
 }
 
-# An exception, indented below its setting.
-the_line_has_what_is_written_below_a_setting() {
-  "$settings" set Merge me >/dev/null; printf '  but ask before payments\n' >>"$("$settings" path)"
-  passes "$settings" line; has "and 1 of the user's rules"; passes "$settings" line --rules; has "- Merge: me but ask before payments"
+# A folder without a repository is a project once it has settings, or if it's said.
+here_is_a_project_without_a_repository_too() {
+  mkdir -p "$T/desk"; cd "$T/desk" || exit 1
+  passes "$settings" table; lacks $'project\t'
+  passes "$settings" --here table; has $'project\tdesk'
+  [[ ! -e $(data) ]] || fail "looking made files"
+  passes "$settings" --here pick Merge 'the coordinator'
+  passes "$settings" table; has $'project\tdesk'; equals "$(field Merge 5)" me
 }
 
-ideas_and_questions_are_no_rules() {
-  local idea
-  for idea in 'Dark mode?' 'Should we squash?' '"What about Windows?"' 'Maybe a dark theme' 'Idea: a plugin' 'Open question: which license' 'TODO: icons' 'someday a phone app'; do
-    exits 1 "$settings" add "$idea"; has "settings.sh next add"
-    exits 1 "$settings" --shared add "$idea"; has "settings.sh --shared add --rule"
-  done
-  passes "$settings" show; lacks "Rules for"
+# field <Key> <n>: that field of its line in the table.
+field() { awk -F'\t' -v key="$1" -v n="$2" '$1 == "setting" && $2 == key {print $n}' <<<"$out"; }
+
+the_table_outside_a_project_is_for_all_of_them() {
+  passes "$settings" --shared set Review none
+  mkdir -p "$T/desk"; cd "$T/desk" || exit 1
+  passes "$settings" table
+  lacks $'project\t'; equals "$(field Review 5)|$(field Review 6)" "|none"
+  [[ ! -e $(data)/projects ]] || fail "it made a project of it"
 }
 
-rules_that_only_sound_a_bit_like_ideas_go_in() {
-  local rule
-  for rule in 'After merge: deploy to staging' 'Questions: ask them all in one message' 'Before a release, ask me "ready to ship?"' 'Ask before you add a dependency' 'Questions go in one message' 'Later topics build on main, not on each other' 'Write "maybe" as "perhaps"' 'Todos go in issues' 'URLs like /search?q= stay as they are'; do
-    passes "$settings" add "$rule"; has "added for app"
-  done
-}
-
-a_rule_that_reads_like_a_question_goes_in_when_asked() {
-  passes "$settings" add --rule 'Ask yourself before each change: is it needed?'; passes "$settings" --shared add --rule 'Maybe is no answer'
-  passes "$settings" show; has "is it needed?"; has "- Maybe is no answer"
-  exits 2 "$settings" add --rule
-}
-
-a_whole_rule_can_be_taken_out() {
-  "$settings" add 'Write to me in English' >/dev/null; "$settings" add 'Write to me in English, always' >/dev/null; "$settings" --shared add 'No emoji' >/dev/null
-  passes "$settings" remove 'Write to me in English'; has "removed: Write to me in English"
-  passes "$settings" show; has "- Write to me in English, always"
-  equals "$(grep -c 'English$' <<<"$out")" 0
-  passes "$settings" --shared remove 'No emoji'; passes "$settings" show; lacks "No emoji"
-  exits 1 "$settings" remove 'No such rule'; has "no rule there is: No such rule"
-}
-
-a_rule_that_another_begins_with_goes_alone() {
-  "$settings" add 'Before merging' >/dev/null; "$settings" add 'Before merging: run the slow tests' >/dev/null
-  passes "$settings" remove 'Before merging'; passes "$settings" show; has "- Before merging: run the slow tests"; lacks $'- Before merging\n'
-  passes "$settings" remove 'Before merging'; passes "$settings" show; lacks "Before merging"
-}
-
-# It would say no more than "removed", and what is in force then is another value.
-a_setting_isnt_taken_out_as_a_rule() {
-  "$settings" --shared set Review thorough >/dev/null
-  exits 1 "$settings" --shared remove 'Review: thorough'; has "is a setting: settings.sh --shared remove 'Review'"
-  equals "$("$settings" get Review)" thorough
+# shellcheck disable=SC2016  # the ` are Claude Code's
+now_says_what_the_default_is() {
+  passes "$settings" now Lead; equals "$out" $'opus\txhigh'
+  passes "$settings" now Lead sonnet; equals "$out" $'sonnet\tmedium'
+  # With no model set, it says so inside the name.
+  echo 'Current model: `Opus 5.6 (default)`' >"$FAKE/runs-as"
+  passes "$settings" now Lead; equals "$out" $'opus\tmedium'
+  echo 'Current model: `Opus 4.8 (default)` (effort: low)' >"$FAKE/runs-as"
+  passes "$settings" now Lead; equals "$out" $'Opus 4.8\tlow'
+  # A version without the short name that is this one: the whole name.
+  echo 'Current model: `Opus 4.8` (effort: high)' >"$FAKE/runs-as"
+  passes "$settings" now Coordinator; equals "$out" $'Opus 4.8\thigh'
+  # What it doesn't say isn't made up.
+  echo 'Something else.' >"$FAKE/runs-as"
+  passes "$settings" now Worker; [[ $out == $'\t'* ]] || fail "$out"
+  exits 2 "$settings" now Review
+  exits 2 "$settings" now
 }
 
 check settings_outside_the_tests_are_refused
 check coh_settings_shows_a_project_with_its_own
 check coh_settings_shows_a_project_without_its_own
 check coh_settings_outside_a_project_shows_those_for_all
-check show_for_people_writes_nothing_and_still_shows_an_older_files_rules
-check show_for_the_chat_is_a_narrow_table_without_a_question
-check every_value_has_words
 check set_then_get
-check set_replaces_only_its_own_line
 check a_value_keeps_its_backslashes
-check an_added_line_keeps_its_backslashes_and_percents
-check other_lines_with_backslashes_survive_a_set_and_a_remove
-check a_key_with_a_backslash_matches_only_itself
-check add_works_again_when_the_file_exists
-check remove_takes_out_one_setting
-check the_projects_own_wins_over_the_shared_one_and_that_over_the_default
-check each_setting_counts_by_itself
-check who_merges_never_comes_from_the_shared_file
-check with_nothing_set_the_defaults_count_and_nothing_is_asked
-check show_marks_where_the_project_differs
-check a_value_the_shared_file_has_gets_no_line_of_its_own
-check wrong_values_are_refused_and_by_hand_they_are_marked
-check a_role_is_one_line_for_the_user
-check a_model_and_its_effort_are_kept_apart
-check each_part_has_its_own_default
-check both_on_one_line_by_hand_are_read_apart
 check what_claude_would_not_do_as_asked_is_said
-check leads_keep_the_worker_model_they_had
-check and_only_once
-check a_new_worker_model_is_not_for_leads
-check an_empty_worker_model_from_before_is_no_trap
 check machines_that_share_the_files_agree
-check the_shared_one_says_which_project_has_its_own
-check an_old_file_that_comes_later_still_means_leads_too
-check tidying_up_keeps_leads_and_workers_apart
-check files_that_cant_be_changed_get_their_turn_later
-check a_line_break_cant_add_a_setting
-check a_setting_added_as_a_line_is_a_setting
 check path_and_files_say_where
-check an_older_file_is_tidied_up_and_nothing_is_lost
-check tidying_up_twice_changes_nothing_more
 check one_that_was_cut_short_is_finished_without_doubles
-check settings_the_shared_file_says_too_are_dropped_but_never_who_merges
-check settings_alone_stay_as_they_are_without_a_shared_file
-check what_an_older_coordinator_writes_counts_and_moves
 check nothing_is_lost_while_an_older_coordinator_writes
 check several_at_once_lose_nothing
 check linked_files_stay_links
 check a_linked_folder_stays_a_link
 check a_link_to_a_file_that_isnt_there_yet_makes_it
-check show_leaves_out_nothing_about_a_setting
-check a_rule_that_starts_like_a_setting_is_shown
 check a_file_that_is_read_only_can_still_be_read
-check what_is_below_a_setting_never_moves_to_another
-check a_file_that_changes_during_the_move_gives_no_doubles
-check a_changed_file_moves_as_if_it_had_always_been_so
-check a_folder_may_have_any_name
-check an_error_while_setting_never_loses_an_exception
-check notes_are_never_cut_short
-check a_rule_that_is_below_a_heading_in_the_notes_is_still_added
 check one_that_cant_be_written_stays_and_still_counts
 check a_worktree_shares_its_repos_settings
 check project_flag_picks_another_project
-check next_up_is_a_list_of_its_own
-check settings_and_next_up_stay_apart
-check next_up_may_have_the_users_own_part_below
 check wrong_calls_print_the_usage
-check one_line_says_what_decides
-check the_line_has_what_is_written_below_a_setting
-check ideas_and_questions_are_no_rules
-check rules_that_only_sound_a_bit_like_ideas_go_in
-check a_rule_that_reads_like_a_question_goes_in_when_asked
-check a_whole_rule_can_be_taken_out
-check a_rule_that_another_begins_with_goes_alone
-check a_setting_isnt_taken_out_as_a_rule
+check what_cant_be_written_is_said
+check here_is_a_project_without_a_repository_too
+check the_table_outside_a_project_is_for_all_of_them
+check now_says_what_the_default_is
 finish

@@ -938,3 +938,7 @@ impl Watch {
 pub fn animated(value: &str) -> bool {
     !value.eq_ignore_ascii_case("off")
 }
+
+#[cfg(test)]
+#[path = "tests/settings.rs"]
+mod tests;
