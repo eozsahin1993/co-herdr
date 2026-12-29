@@ -100,7 +100,8 @@ fn table(rows: &[Cells]) -> Vec<String> {
 
 /// All of it: each setting in force, the user's rules and "Next up".
 fn for_agent(facts: &Facts) -> String {
-    let mut text = format!("Settings of {}\n\n| Setting | In force | From | Default |\n|---|---|---|---|", facts.project);
+    let whose = if facts.for_all { "all your projects" } else { &facts.project };
+    let mut text = format!("Settings of {whose}\n\n| Setting | In force | From | Default |\n|---|---|---|---|");
     for Setting { key, value, whose, others, wrong, passed } in &facts.settings {
         let from = match (whose, others) {
             (Whose::Project, Some(others)) => format!("**this project** (all others: {others})"),

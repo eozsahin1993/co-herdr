@@ -1826,3 +1826,85 @@ fn looking_at_the_table_writes_nothing() {
     app.has("rule\tproject\tSetup: npm ci");
     assert_eq!(app.all(), before);
 }
+
+/// It has no name in / and in a folder that is gone. An item of "Next up" was in a file ".md" then, and nobody saw it again.
+#[test]
+fn without_a_project_nothing_is_written_for_one() {
+    let mut app = App::new();
+    app.passes("--shared | set | Review | skim");
+    let before = app.all();
+    let calls = [
+        "set | Review | thorough",
+        "set | Setup | npm ci",
+        "pick | Review | thorough",
+        "back | Review | thorough |  | ",
+        "add | Two at a time",
+        "add | --rule | Later: two at a time",
+        "remove | Review",
+        "remove | Two at a time",
+        "next | add | an idea",
+        "next | remove | 1",
+        "tidy",
+        "path",
+    ];
+    for call in calls {
+        for is_one in [false, true] {
+            let settings = Settings::new(&app.place, &Project { name: String::new(), is_one });
+            let said = settings.run(&words(call));
+            assert!(matches!(app.heard(said), Some(Wrong::Said(_))), "{call}");
+            assert!(app.out.contains("So nothing was changed") && app.out.contains("--project <name>"), "{call}: {}", app.out);
+        }
+    }
+    assert_eq!(app.all(), before);
+}
+
+/// An empty list would be taken for the project's. What counts for all projects is worth reading there, but not without a word.
+#[test]
+fn without_a_project_it_says_so_when_it_reads() {
+    let mut app = App::new();
+    app.passes("--shared | set | Review | skim");
+    app.passes("--shared | add | English only");
+    let nowhere = Project { name: String::new(), is_one: false };
+    let read = |app: &App, call: &str| Settings::new(&app.place, &nowhere).run(&words(call));
+    let refused = |app: &App, call: &str| match read(app, call) {
+        (told, Some(Wrong::Said(why))) if told.is_empty() => why,
+        (told, _) => panic!("{call}: it told {} things", told.len()),
+    };
+    for is_old_file_there in [false, true] {
+        let old = format!("{}/projects/notes/.md", app.place.data);
+        if is_old_file_there {
+            fs::create_dir_all(format!("{}/projects/notes", app.place.data)).unwrap();
+            fs::write(&old, "# \n\nSetup: npm ci\n\n## Next up\n\n- an idea\n").unwrap();
+            fs::write(format!("{}/projects/.md", app.place.data), "- Review: thorough\n").unwrap();
+        }
+        let before = app.all();
+        assert!(refused(&app, "next").contains("\"Next up\" isn't known"));
+        assert!(refused(&app, "get | Setup").contains("its rules aren't known"));
+        assert_eq!(refused(&app, "next").contains(&old), is_old_file_there);
+        assert_eq!(refused(&app, "next | remove | 1").contains(&old), is_old_file_there);
+        for call in ["get | Review", "show", "show | --chat", "show | --terminal", "table", "line", "now | Lead", "files"] {
+            let (told, wrong) = read(&app, call);
+            assert_eq!(wrong, None, "{call}");
+            let [Told::Warned(note), told] = &told[..] else { panic!("{call}: it told {} things", told.len()) };
+            let out = &print::text(told, false);
+            assert!(note.starts_with("settings.sh: no project was found"), "{call}: {note}");
+            assert_eq!(note.contains(&old), is_old_file_there, "{call}: {note}");
+            // The file without a name is no project's.
+            assert!(!out.contains("thorough\tproject") && !out.contains("npm ci") && !out.contains("an idea"), "{call}: {out}");
+            match call {
+                "get | Review" => assert_eq!(out, "skim"),
+                "line" => assert!(out.contains("Review skim"), "{out}"),
+                "files" => assert_eq!(*out, format!("{}/settings.md", app.place.data)),
+                "table" => assert!(!out.contains("project\t"), "{out}"),
+                "now | Lead" => {}
+                _ => assert!(out.contains("Settings of all your projects") && out.contains("English only"), "{call}: {out}"),
+            }
+        }
+        assert_eq!(app.all(), before);
+    }
+    // What is for all of them needs none.
+    let (told, wrong) = Settings::new(&app.place, &nowhere).for_all(true).run(&words("set | Review | none"));
+    assert!(wrong.is_none() && !told.iter().any(Told::is_warning));
+    let (told, _) = read(&app, "get | Review");
+    assert!(matches!(told.last(), Some(Told::Said(value)) if value == "none"));
+}

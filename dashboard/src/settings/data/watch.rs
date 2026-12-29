@@ -22,8 +22,11 @@ impl Watch {
         Settings::new(Place::here(), &self.project)
     }
 
-    /// The items of the list "Next up", with their numbers. None if it can't be read.
+    /// The items of the list "Next up", with their numbers. None if it can't be read, or if no project was found.
     pub fn next(&self) -> Option<Vec<String>> {
+        if self.project.name.is_empty() {
+            return None;
+        }
         self.settings().next_up().ok()
     }
 

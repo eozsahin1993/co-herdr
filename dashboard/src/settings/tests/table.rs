@@ -424,6 +424,14 @@ fn at_the_first_start_enter_goes_on_and_q_does_not() {
 }
 
 #[test]
+fn it_says_when_no_project_was_found() {
+    let mut state = state(TABLE);
+    state.facts.lost = true;
+    let lines = shown(&state, 110, 40);
+    assert_eq!(lines[1], "No project was found here, so this is only what counts for all projects.");
+}
+
+#[test]
 fn ctrl_c_starts_nothing_even_after_enter() {
     let mut state = state(TABLE);
     state.facts.start = true;

@@ -166,6 +166,8 @@ pub struct Facts {
     pub changes: Vec<Change>,
     /// Whether it's the first look at them, before a coordinator starts.
     pub start: bool,
+    /// Whether no project was found, so that there are only those for all of them.
+    pub lost: bool,
     /// What a tool runs as with a model, or with none of its own: that model, and the effort.
     pub runs_as: HashMap<(String, String), (String, String)>,
 }

@@ -101,6 +101,10 @@ fn is_idea(line: &str) -> bool {
             .any(|word| line.strip_prefix(word).is_some_and(|rest| !rest.starts_with(|next: char| next.is_ascii_lowercase())))
 }
 
+/// Such as in / or in a folder that is gone, of a topic that was cleaned up. What is written for that would be in a file
+/// without a name, where nobody looks, and "nothing next up" would be taken for the project's.
+const NO_PROJECT: &str = "no project was found, as this folder is gone or has no name that one could have";
+
 impl Settings {
     /// The command in those words.
     pub fn run(mut self, words: &[&str]) -> (Vec<Told>, Option<Wrong>) {
@@ -128,6 +132,9 @@ impl Settings {
         let shows = matches!(words, ["show", "--chat" | "--terminal", ..]);
         if self.is_shared && !shows && !words.first().is_some_and(|command| FOR_ALL.contains(command)) {
             return Err(Wrong::Usage);
+        }
+        if self.files.project.is_empty() && !self.is_shared {
+            self.without_a_project(words)?;
         }
         let key = |name: &str| Key::named(meant(name)).ok_or(Wrong::Usage);
         match words {
@@ -171,6 +178,7 @@ impl Settings {
                 self.note(now);
             }
             ["path", ..] => self.say(self.files.path(self.target()).to_owned()),
+            ["files", ..] if self.files.project.is_empty() => self.say(self.files.shared.clone()),
             ["files", ..] => self.say(format!("{}\n{}", self.files.shared, self.files.own)),
             ["tidy"] => {
                 let did = self.files.tidy()?;
@@ -188,6 +196,32 @@ impl Settings {
             }
             _ => return Err(Wrong::Usage),
         }
+        Ok(())
+    }
+
+    /// No project was found: what is only a project's fails, and the rest goes by what counts for all of them, and says so.
+    fn without_a_project(&mut self, words: &[&str]) -> Result<(), Wrong> {
+        let mut help = "Run it in the project's folder, or say which one it is: settings.sh --project <name> ...".to_owned();
+        for file in [In::Own, In::Notes].into_iter().filter(|&file| self.files.is_there(file)) {
+            let name = self.files.path(file);
+            help += &format!("\nsettings.sh: What was once written without a project is still in {name}");
+        }
+        match words {
+            ["tidy" | "back" | "pick" | "set" | "add" | "remove" | "path", ..] | ["next", _, ..] => {
+                return Err(Wrong::Said(format!("{NO_PROJECT}. So nothing was changed. {help}")));
+            }
+            ["next"] => return Err(Wrong::Said(format!("{NO_PROJECT}. So its \"Next up\" isn't known. {help}"))),
+            ["get", name] if Key::named(meant(name)).is_none() => {
+                return Err(Wrong::Said(format!("{NO_PROJECT}. So its rules aren't known. {help}")));
+            }
+            ["get" | "show" | "table" | "line" | "now" | "files", ..] => {
+                self.warn(format!("settings.sh: {NO_PROJECT}. So this is what counts for all projects. {help}"));
+            }
+            _ => {}
+        }
+        self.is_shared = matches!(words, ["show", ..]);
+        self.files.take_as(In::Own, Default::default());
+        self.files.take_as(In::Notes, Default::default());
         Ok(())
     }
 
@@ -224,7 +258,8 @@ impl Settings {
             Some(key) => {
                 for passed in self.passed_over(key)? {
                     let project = &self.files.project;
-                    let text = format!("{} in the settings of {project}: {passed}, so it doesn't count here", key.name());
+                    let whose = if project.is_empty() { "all projects" } else { project };
+                    let text = format!("{} in the settings of {whose}: {passed}, so it doesn't count here", key.name());
                     self.warn(format!("settings.sh: {text}"));
                 }
                 // For scripts, that is the same as not set.
