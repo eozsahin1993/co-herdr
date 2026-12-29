@@ -26,7 +26,9 @@ trap 'echo "green=$green" >>"$GITHUB_OUTPUT"' EXIT
 file=${GITHUB_WORKFLOW_REF%%@*} file=${file#"$GITHUB_REPOSITORY/"}
 # main_at <seconds>: what main was then, as as-merged.sh has it.
 main_at() { git rev-list -1 --first-parent --min-age="$1" origin/main; }
-main=$(main_at "${PUSHED_AT:?}") tried=$(commit_of_a_try "$GITHUB_SHA")
+main=$(main_at "${PUSHED_AT:?}")
+[[ -n $main ]] || exit 0
+tried=$(commit_of_a_try "$GITHUB_SHA")
 
 # Each with the last moment that is surely before its push: the time in its name, by the clock of the one who pushed, or that of
 # its run. If main is still what it was then, it was checked with that.

@@ -106,7 +106,7 @@ GH
   chmod +x "$T/gh/gh"; export T
   # As its try made it, elsewhere and earlier.
   TRIED=$(TZ=Asia/Tokyo GIT_AUTHOR_NAME=else "$root/.github/tried.sh" --commit HEAD); export TRIED; [[ $TRIED != "$(git rev-parse HEAD)" ]] || fail "the same"
-  passes checks "${event:-push}" "$2"
+  [[ -n ${not_known:-} ]] || passes checks "${event:-push}" "$2"
   passes env -C "$T/run" PATH="$T/gh:$PATH" GITHUB_EVENT_NAME="${event:-push}" GITHUB_REF="${ref:-refs/heads/$2}" GITHUB_SHA="$(git rev-parse HEAD)" GITHUB_OUTPUT="$T/output" \
     GITHUB_REPOSITORY=me/app GITHUB_WORKFLOW_REF="me/app/.github/workflows/${3:-checks}.yml@refs/heads/$2" PUSHED_AT="$((1800000000 + ${PUSHED:-100}))" "$root/.github/tried.sh"
   equals "$(cat "$T/output")" "green=$1"
@@ -137,6 +137,8 @@ only_a_try_that_passed_in_each_job_counts() {
   a_try feat/x 62 success success; counts false feat/x
   a_try "$try" 62 success success; counts false feat/x install
   echo '{"workflow_runs": []}' >"$T/runs"; counts false feat/x
+  # Before there was a main, for both.
+  a_try "${try%-*}-1700000000" 62 success success; PUSHED=-100000000 not_known=1 counts false feat/x
   touch "$T/no-gh"; counts false feat/x; has "::notice::GitHub doesn't say whether a try has checked this already, so all of it runs"
 }
 
