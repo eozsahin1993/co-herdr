@@ -383,6 +383,23 @@ a_branch_that_it_only_had_reviewed_is_its_own_too() {
   passes "$sweep" --remove-done; has "w1 feat-x: removed"
 }
 
+# Without a review, as with Review none. Claude Code notes in a conversation which pull requests it has worked with.
+a_pull_request_of_its_session_is_its_own_too() {
+  local turns="$repo/.git/worktrees/feat-x/turns" chats="$HOME/.claude/projects/-app"
+  topic; agent w1 feat-x idle; merged_by_hand; git worktree add -q -b feat/y "$T/second"; commit "$T/second"; git -C "$T/second" push -q origin feat/y; pull open feat/y 8
+  mkdir -p "$turns" "$chats"; echo '{"version": 1, "session": "abc-1"}' >"$turns/feat-x.json"; echo '{}' >"$turns/feat-x.settings.json"
+  # linked <repo> <number>: what its conversation notes.
+  linked() { jq -nc --arg repo "$1" --argjson number "$2" '{type: "user"}, {type: "pr-link", sessionId: "abc-1", prNumber: $number, prRepository: $repo}' >"$chats/abc-1.jsonl"; }
+  verdict "done" feat/x "all in main"
+  linked example/app 8; verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; passes "$sweep" --remove-done; equals "$out" ""; not_called "worktree remove"
+  # A worker's as well, and by the name that the repo had then. Not one of another repo with that number.
+  mv "$turns/feat-x.json" "$turns/feat-x-tests.json"; linked example/earlier 8; verdict keep feat/x "its lead has pull request #8 open too, from feat/y"
+  linked example/other 8; verdict "done" feat/x "all in main"
+  # Nor one that is another topic's, or closed: what it has worked with needn't be its own.
+  linked example/app 8; workspace w2 "$T/second" feat-y; passes "$sweep"; has "in main"; lacks "from feat/y"
+  : >"$FAKE/pulls"; pull closed feat/y 8; sed -i.old '$d' "$FAKE/workspaces"; verdict "done" feat/x "all in main"
+}
+
 # What its hook has written down: the hourly round leaves it, and whoever has read it can name it.
 one_whose_lead_is_not_through_is_left_to_the_coordinator() {
   lead; cd "$repo" || exit 1; workspace w1 "$path" feat-x; merged_by_hand
@@ -461,6 +478,7 @@ check remove_done_leaves_one_on_hold
 check remove_done_goes_on_after_one_that_fails
 check a_lead_that_goes_on_in_another_branch_keeps_its_worktree
 check a_branch_that_it_only_had_reviewed_is_its_own_too
+check a_pull_request_of_its_session_is_its_own_too
 check one_whose_lead_is_not_through_is_left_to_the_coordinator
 check remove_needs_a_workspace
 finish

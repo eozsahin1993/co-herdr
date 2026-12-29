@@ -109,9 +109,26 @@ merged_with() {
   done <<<"$heads"
   return 1
 }
+# pulls_of <path>: the branches of the open pull requests that the sessions of the lead and the workers there have worked with.
+pulls_of() {
+  local git file id of number
+  git=$(git -C "$1" rev-parse --absolute-git-dir) || return 1
+  for file in "$git"/turns/*.json; do
+    [[ -e $file && $file != *.settings.json ]] || continue
+    id=$(turn_read "$file" '.session // empty')
+    [[ -n $id ]] || continue
+    while IFS=' ' read -r of number; do  # its caller has set IFS to a tab
+      [[ -n $number ]] || continue
+      # The repo may have had another name then. One that can't be read is another one.
+      [[ $of == "$repo" ]] || of=$(gh repo view "$of" --json nameWithOwner --jq .nameWithOwner 2>/dev/null) || continue
+      [[ $of == "$repo" ]] || continue
+      gh pr view "$number" -R "$repo" --json state,headRefName --jq 'select(.state == "OPEN") | .headRefName' || return 1
+    done <<<"$(use_agent "$default_agent" && agent_pulls "$id")"
+  done
+}
 # more_of <path> <branch>: what else its lead has open, or nothing: "keep" and a pull request from another branch, or "read" and one with
-# commits that are in none that was merged, with a tab between. Its branches are those that were checked out in its worktree, and those
-# that it had reviewed elsewhere, as review.sh notes. One that another topic has checked out in its workspace is that one's.
+# commits that are in none that was merged, with a tab between. Its branches are those that were checked out in its worktree, those
+# that it had reviewed elsewhere, as review.sh notes, and those of the open pull requests that its session or a worker's has worked with. One that another topic has checked out in its workspace is that one's.
 # A branch that has nothing in common with the default one, as for screenshots, is never merged. Fails if git, herdr or GitHub can't say.
 more_of() {
   local lead name names noted tip tips open other others="" unmerged="" known
@@ -123,6 +140,7 @@ more_of() {
   names=$(turn_branches "$1" "$lead") || return 1
   noted=$(git config --get-regexp '^branch\..*\.coordlead$') || [[ $? == 1 ]] || return 1  # 1: there is none
   names=$({ tr ' ' '\n' <<<"$names"; awk -v lead="$lead" '$2 == lead { sub(/^branch\./, "", $1); sub(/\.coordlead$/, "", $1); print $1 }' <<<"$noted"; } | sort -u)
+  names+=$'\n'$(pulls_of "$1") || return 1
   while IFS= read -r name; do
     if [[ -z $name || $name == "$2" || $name == "$default" ]] || grep -qxF -- "$name" <<<"$others"; then continue; fi
     tips=$(git for-each-ref --format='%(objectname)' "refs/heads/$name" "refs/remotes/origin/$name") || return 1

@@ -25,6 +25,7 @@ Write `<kind>.sh` with these, and look at `claude.sh` for how:
 | `agent_question` | prints the question that the screen on stdin shows, or fails if it's anything else, such as an approval |
 | `agent_was_told <folder> <since> <text>` | succeeds if a session in that folder was given that text at that time, in seconds, or later, by the agent's own record of its conversations. A start that was killed right after it sent the brief goes by this. Without it, or in doubt, the brief is sent again |
 | `agent_close_question` | the key that closes a question without an answer |
+| `agent_pulls <conversation>` | prints the pull requests that were opened or worked with in it, a line each: `owner/repo` and the number. Nothing if the agent doesn't note them |
 
 Then a project's leads and workers run on it with the setting `Agent`
 (`settings.sh set Agent <kind>`, or `--shared set` for all projects). Agents already running aren't affected: each is
