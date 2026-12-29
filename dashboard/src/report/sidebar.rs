@@ -1,11 +1,11 @@
 //! What herdr's own sidebar shows of the topics while the report runs.
 
-use crate::draw::fit;
 use crate::herdr::{self, Shown};
 use crate::report::{mark, Facts, Report, Stage, Topic, Turn};
+use crate::state;
 use crate::system::again;
-use crate::time::{now, span};
-use crate::{state, theme};
+use crate::time::now;
+use crate::ui::draw::{fit, span};
 use indexmap::IndexMap;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -101,11 +101,11 @@ impl Sidebar {
         let mut ours = false;
         if look {
             // In quotes, as the new lines have the old word in a comment.
-            let (need, working) = (theme::mentions("\"$need\""), theme::mentions("$working"));
-            let words = !need && working && theme::mentions("state_text");
+            let (need, working) = (herdr::mentions("\"$need\""), herdr::mentions("$working"));
+            let words = !need && working && herdr::mentions("state_text");
             ours = need || words;
-            let project = theme::mentions("\"$project\"").then(theme::sidebar_width);
-            self.asks = Asks { words, working: ours && working, stage: !ours || theme::mentions("$stage"), project };
+            let project = herdr::mentions("\"$project\"").then(herdr::sidebar_width);
+            self.asks = Asks { words, working: ours && working, stage: !ours || herdr::mentions("$stage"), project };
         }
         let lines = {
             let facts = self.report.facts();

@@ -4,15 +4,17 @@
 //! mod.rs, as for settings.sh. It shows at once and is saved by a thread of its own, as Claude Code is asked whether it
 //! knows a model. What the user's own is set to is asked too.
 
-use crate::draw::{clean, fit, length, plain, s, Line, Piece, Rgb};
-use crate::keys::{Press, Then};
-use crate::live::{self, Beat};
+use crate::bell;
 use crate::settings::catalog::{Key, ROLES};
 use crate::settings::files::path;
 use crate::settings::rows::{Content, Row};
 use crate::settings::{Place, Project, Settings};
 use crate::system::{stamp, Stamp};
-use crate::theme::Palette;
+use crate::text::clean;
+use crate::ui::draw::{fit, length, plain, s, Line, Piece, Rgb};
+use crate::ui::keys::{Press, Then};
+use crate::ui::live::Beat;
+use crate::ui::theme::Palette;
 use crate::Screen;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -390,7 +392,7 @@ impl State {
         if let Some(text) = &mut self.typing {
             match press {
                 Press::Char(' ') if text.is_empty() || text.ends_with(' ') => {}
-                Press::Char(c) if crate::unicode::printable(c) => text.push(c),
+                Press::Char(c) if crate::text::printable(c) => text.push(c),
                 Press::Back => drop(text.pop()),
                 Press::Enter => {
                     let text = self.typing.take().unwrap_or_default();
@@ -957,9 +959,9 @@ impl Table {
                 let ends = self.lock().saved(job, said, content);
                 self.news.notify_all();
                 if ends {
-                    live::end();
+                    bell::end();
                 }
-                live::ring();
+                bell::ring();
                 continue;
             }
             drop(state);
@@ -970,7 +972,7 @@ impl Table {
                     let mut state = self.lock();
                     if state.jobs.is_empty() && state.content != content {
                         state.renew(content);
-                        live::ring();
+                        bell::ring();
                     }
                 }
             }
@@ -994,7 +996,7 @@ impl Table {
             let said = on.and_then(|on| place.agents.runs_as(&on.ok()?, &question.1).ok()).unwrap_or_default();
             let (model, effort) = said.split_once('\t').unwrap_or_default();
             self.lock().runs_as.insert(question, (clean(model), clean(effort)));
-            live::ring();
+            bell::ring();
         }
     }
 }
@@ -1053,9 +1055,9 @@ impl Screen for Table {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::{paint_plain, pressed};
     use crate::settings::rows::Choice;
-    use crate::theme::OWN;
+    use crate::ui::draw::{paint_plain, pressed};
+    use crate::ui::theme::OWN;
 
     /// As settings.sh prints it, but shorter.
     const TABLE: &str = "\

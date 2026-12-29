@@ -5,18 +5,19 @@ mod sidebar;
 mod testing;
 
 use crate::claude::waits_for;
-use crate::draw::{clean, first, fit, length, mix, pill, plain, s, Line, Rgb};
 use crate::herdr::{self, Shown};
-use crate::live::Beat;
-use crate::mouse::Target;
 use crate::report::project::{Project, Pull, Work};
 use crate::report::sidebar::Sidebar;
 use crate::report::testing::Shells;
 use crate::settings::catalog::Key;
 use crate::settings::Watch;
 use crate::system::{every, load, run, run_json, save};
-use crate::theme::{self, Palette, OWN};
-use crate::time::{now, span};
+use crate::text::clean;
+use crate::time::now;
+use crate::ui::draw::{first, fit, length, mix, pill, plain, s, span, Line, Rgb};
+use crate::ui::live::Beat;
+use crate::ui::mouse::Target;
+use crate::ui::theme::{self, Palette, OWN};
 use crate::Screen;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -1145,7 +1146,7 @@ mod in_a_world;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::{changes, hit, paint, paint_plain};
+    use crate::ui::draw::{changes, hit, paint, paint_plain};
 
     #[test]
     fn a_working_topics_stage_blinks_and_light_runs_along_it() {

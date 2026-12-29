@@ -1,13 +1,14 @@
 //! Usage: the plan limits, and the tokens today per topic.
 
 use crate::claude::{Tokens, Total};
-use crate::draw::{clean, first, mix, plain, s, Line};
 use crate::herdr::Shown;
-use crate::live::Beat;
 use crate::system::{every, load, run_json};
-use crate::theme::{self, Palette, WHITE};
-use crate::time::{midnight, now, span};
-use crate::{live, state, Screen};
+use crate::text::clean;
+use crate::time::{midnight, now};
+use crate::ui::draw::{first, mix, plain, s, span, Line};
+use crate::ui::live::Beat;
+use crate::ui::theme::{self, Palette, WHITE};
+use crate::{bell, herdr, state, Screen};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::env;
@@ -158,12 +159,12 @@ impl Screen for Usage {
         shown.start();
         every(&shown, 60, 600, move || {
             self.once();
-            live::ring();
+            bell::ring();
         });
     }
 
     fn follow(&self) {
-        self.in_bar.store(theme::mentions_all(&BAR), Relaxed);
+        self.in_bar.store(herdr::mentions_all(&BAR), Relaxed);
     }
 
     fn chat(&self) -> Vec<String> {
@@ -340,8 +341,8 @@ pub fn bar() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::paint_plain;
-    use crate::theme::OWN;
+    use crate::ui::draw::paint_plain;
+    use crate::ui::theme::OWN;
 
     // After midnight the counts start again, and the bars are still on their way down from yesterday's.
     #[test]

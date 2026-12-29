@@ -1,18 +1,14 @@
 //! The loop that keeps a pane drawn, and the terminal it draws in.
 
-use crate::draw::{changes, hit, length, plain, pressed, Line};
-use crate::keys::{Keyboard, Press, Then};
-use crate::mouse::{Mouse, Target, OFF, ON};
-use crate::terminal::{self, Answers, QUIET};
+use crate::bell;
+use crate::ui::draw::{changes, hit, length, plain, pressed, Line};
+use crate::ui::keys::{Keyboard, Press, Then};
+use crate::ui::mouse::{Mouse, Target, OFF, ON};
+use crate::ui::terminal::{self, Answers, QUIET};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
-
-/// The end to write to of a pipe: a byte in it has the pane drawn.
-static BELL: AtomicI32 = AtomicI32::new(-1);
-static ENDED: AtomicBool = AtomicBool::new(false);
 
 /// How long one step of the animations is, in milliseconds.
 const STEP: libc::c_int = 125;
@@ -33,21 +29,6 @@ impl Beat {
     }
 }
 
-/// Have the pane drawn now, hidden or not.
-pub fn ring() {
-    let bell = BELL.load(Relaxed);
-    if bell >= 0 {
-        // SAFETY: one byte from a buffer of one. A full pipe refuses it, and rings already.
-        unsafe { libc::write(bell, [0u8].as_ptr().cast(), 1) };
-    }
-}
-
-/// Have the pane end, as with Ctrl-C.
-pub fn end() {
-    ENDED.store(true, Relaxed);
-    ring();
-}
-
 /// The address that was copied last, and when.
 static COPIED: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 /// How long the pane says so.
@@ -56,7 +37,7 @@ const NOTE: Duration = Duration::from_secs(15);
 /// Copy an address to the clipboard of whoever clicked, and say so in the pane.
 pub fn copied(url: &str) {
     *COPIED.lock().unwrap_or_else(PoisonError::into_inner) = Some((url.to_owned(), Instant::now()));
-    ring();
+    bell::ring();
 }
 
 /// What says so in that many columns. The address is whole or not there: many terminals, and herdr, open one
@@ -89,10 +70,11 @@ extern "C" fn on_signal(signal: libc::c_int) {
     unsafe {
         let errno = errno();
         let before = *errno;
-        if signal != libc::SIGWINCH {
-            ENDED.store(true, Relaxed);
+        if signal == libc::SIGWINCH {
+            bell::ring();
+        } else {
+            bell::end();
         }
-        ring();
         *errno = before;
     }
 }
@@ -121,7 +103,7 @@ fn write(text: &str) -> bool {
         let done = unsafe { libc::write(libc::STDOUT_FILENO, rest.as_ptr().cast(), rest.len()) };
         if done >= 0 {
             rest = &rest[done as usize..];
-        } else if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted || ENDED.load(Relaxed) {
+        } else if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted || bell::has_ended() {
             return false;
         }
     }
@@ -143,7 +125,7 @@ fn listen() -> Option<libc::c_int> {
             libc::fcntl(end, libc::F_SETFD, libc::FD_CLOEXEC); // not for the commands this starts
             libc::fcntl(end, libc::F_SETFL, libc::O_NONBLOCK);
         }
-        BELL.store(ends[1], Relaxed);
+        bell::hang(ends[1]);
         let mut action: libc::sigaction = std::mem::zeroed();
         action.sa_sigaction = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
         libc::sigemptyset(&mut action.sa_mask);
@@ -274,7 +256,7 @@ pub fn guard() -> Option<libc::c_int> {
 
 /// Draw frame(cols, rows, beat) until the pane closes or Ctrl-C: once a second, or while it's shown
 /// and animated, at each step. While it's hidden nothing moves, and one that `rests` is drawn only
-/// when ring() says so. Each change on the screen costs herdr and the terminal more than it costs this.
+/// when bell::ring() says so. Each change on the screen costs herdr and the terminal more than it costs this.
 /// With a guard(), the terminal is asked for its colors, `recolor` is called when they're news, what is typed goes to
 /// `press`, and if it `clicks`, what is clicked in it is followed. However it ends, the terminal is given back: if drawing
 /// panicked, that's returned.
@@ -311,7 +293,7 @@ fn draw(
     let mut last: Option<((i64, i64), Vec<Line>)> = None;
     let (mut step, mut sent) = (0, None);
     if write(&format!("\x1b[?1049h\x1b[?25l{}", if clicks && hears { ON } else { "" })) {
-        while !ENDED.load(Relaxed) {
+        while !bell::has_ended() {
             if hears && terminal::asked() && !write(&terminal::questions(&mut answers)) {
                 break;
             }
@@ -349,7 +331,7 @@ fn draw(
             let read = |bytes: &[u8]| {
                 if terminal::hear(&mut answers, bytes) {
                     recolor();
-                    ring();
+                    bell::ring();
                 }
                 let there = last.as_ref().filter(|_| size() == Some((cols, rows)));
                 let line = |row| there?.1.get(usize::try_from(row).ok()?);
@@ -358,8 +340,8 @@ fn draw(
                 for one in keyboard.read(bytes).into_iter().chain(clicked) {
                     match press(one) {
                         Then::Nothing => {}
-                        Then::Draw => ring(),
-                        Then::End => end(),
+                        Then::Draw => bell::ring(),
+                        Then::End => bell::end(),
                     }
                 }
             };

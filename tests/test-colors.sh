@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every color comes from herdr's theme, through dashboard/src/theme.rs, so that one change in herdr's
+# Every color comes from herdr's theme, through dashboard/src/ui/theme.rs, so that one change in herdr's
 # config changes them all. A color written anywhere else wouldn't follow it.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -27,7 +27,7 @@ mapfile_of() {
   local line; shift
   files=()
   while IFS= read -r line; do
-    [[ $line == *.md || $line == dashboard/src/theme.rs ]] || files+=("$root/$line")
+    [[ $line == *.md || $line == dashboard/src/ui/theme.rs ]] || files+=("$root/$line")
   done < <("$@")
   [[ ${#files[@]} -gt 30 ]] || fail "found only ${#files[@]} files"
 }

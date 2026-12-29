@@ -88,7 +88,7 @@ than one of them uses is beside those folders. Only what a setting is, and which
 `main.rs` and the report take that from there. A new window gets a folder too, with a type that is a `Screen`, and `main.rs`
 starts it by its name.
 
-Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's theme: write none anywhere else.
+Every color comes from `dashboard/src/ui/theme.rs`, so that it follows herdr's theme: write none anywhere else.
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
 `dashboard/binary.sh`.
 

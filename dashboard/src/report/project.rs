@@ -1,11 +1,11 @@
 //! What the project is: whether it's on GitHub and has CI, its open pull requests, and what was merged.
 //! From gh, and from git what GitHub can't say.
 
-use crate::draw::clean;
-use crate::mouse::{page, Target};
 use crate::report::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
 use crate::system::{run, run_json};
+use crate::text::clean;
 use crate::time::parse;
+use crate::ui::mouse::{page, Target};
 use serde_json::Value;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;

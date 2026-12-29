@@ -630,8 +630,8 @@ impl World {
 
     /// One frame of a pane, as --once prints it.
     pub fn shows(&mut self, screen: &impl Screen, cols: i64, rows: i64) {
-        let lines = screen.frame(cols, rows, &crate::theme::OWN, None);
-        self.out = lines.iter().map(|line| crate::draw::paint_plain(line, cols)).collect::<Vec<_>>().join("\n");
+        let lines = screen.frame(cols, rows, &crate::ui::theme::OWN, None);
+        self.out = lines.iter().map(|line| crate::ui::draw::paint_plain(line, cols)).collect::<Vec<_>>().join("\n");
     }
 
     #[track_caller]
