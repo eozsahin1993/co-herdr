@@ -2,7 +2,8 @@ name: install
 
 # get.sh and coh init from nothing, with the real downloads: tests/from-nothing.sh. Only for changes
 # that can break it, as it depends on other people's servers. tests/test-get.sh and test-init.sh,
-# with stand-ins, run in checks.yml each time.
+# with stand-ins, run in checks.yml each time. Only on Linux: release.yml does it on a Mac, before a
+# version is published.
 on:
   pull_request:
     paths: &paths
@@ -39,18 +40,3 @@ jobs:
             su - someone -c "/co-herdr/tests/from-nothing.sh --no-git"
             quietly apt-get install -y git
             su - someone -c /co-herdr/tests/from-nothing.sh'
-  # Not for a pull request, as in panes.yml: Macs are scarce at GitHub. On a Mac of your own, the commands
-  # below do the same, without touching your setup.
-  mac:
-    if: github.event_name != 'pull_request'
-    runs-on: macos-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: On a Mac, with Homebrew out of sight
-        run: tests/from-nothing.sh
-      # checks.yml runs these with Linux's bash. A Mac's own is much older.
-      - name: With a Mac's own bash
-        run: /bin/bash tests/test-get.sh && /bin/bash tests/test-init.sh
