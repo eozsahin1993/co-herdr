@@ -28,6 +28,8 @@ herdr_is_told_how_to_start_it_again() {
 
 # And not with a command that is out of date by then: heel resume reads the settings when it runs.
 a_coordinator_has_herdr_start_it_by_its_name() {
+  # shellcheck source=bin/old-names.sh
+  source "$root/bin/old-names.sh"
   mkdir -p "$HOME/.config/heel" "$T/bin"; echo role >"$HOME/.config/heel/coordinator.md"
   passes "$root/bin/heel" init "$repo"; equals "$(sed -n 's/^herdr agent start app-coord .* --settings //p' "$FAKE/calls" | jq -r '.hooks.SessionStart[0].hooks[0].rewakeSummary')" "Heel: herdr was restarted, so this goes on"
   local who told HERDR_PANE_ID=w1 TURN_START; export HERDR_PANE_ID TURN_START; unset TURN_FILE
@@ -35,8 +37,12 @@ a_coordinator_has_herdr_start_it_by_its_name() {
     TURN_START=$(sed -n "s/^herdr agent start $who .* --settings //p" "$FAKE/calls" | jq -r .env.TURN_START); told="report-agent-session w1 --source turns --agent claude --agent-session-id abc-1 -- heel resume $who --back abc-1"
     event Stop '{session_id: "abc-1"}'; not_called "-- heel resume $who"  # there is no heel that is this one
     ln -sf "$root/bin/heel" "$T/bin/heel"; PATH="$T/bin:$PATH" begun startup; stays; not_called "-- heel resume $who"  # it has no conversation yet
-    PATH="$T/bin:$PATH" event Stop '{session_id: "abc-1"}'; called "$told"; rm "$T/bin/heel"
+    PATH="$T/bin:$PATH" event Stop '{session_id: "abc-1"}'; called "$told"
+    # One that runs since before the name Heel has the old command in there, and gets the new one.
+    TURN_START=$(jq -c --arg old "${old_commands[0]}" '.[0] = $old' <<<"$TURN_START")
+    PATH="$T/bin:$PATH" event Stop '{session_id: "abc-2"}'; stays; called "${told//abc-1/abc-2}"; rm "$T/bin/heel"
   done
+  TURN_START='["other"]' event Stop '{session_id: "abc-1"}'; stays; not_called "-- other"
 }
 
 nothing_is_told_without_all_of_it() { lead; export HERDR_PANE_ID=w1; begun startup; stays; not_called report-agent-session; }

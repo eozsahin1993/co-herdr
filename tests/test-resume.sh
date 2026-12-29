@@ -510,6 +510,14 @@ so_does_one_where_ours_found_no_conversation() {
   after_restart; has "web-general: started with a new conversation"
   called "pane close w1"; called "agent start web-general --kind claude --pane p2"
 }
+# herdr was told by a session from before the name Heel.
+and_where_that_was_typed_by_its_old_name() {
+  # shellcheck source=bin/old-names.sh
+  source "$root/bin/old-names.sh"
+  stuck; run env HERDR_ENV=1 "$root/bin/${old_commands[0]}" resume web-general --back c9; [[ $status != 0 ]] || fail "c9 is there"
+  herdrs_own w1 "${old_commands[0]} resume web-general --back c9" "$out"
+  after_restart; has "web-general: started with a new conversation"; called "pane close w1"
+}
 # The focus goes to the new pane when the old one closes, without anyone having typed there.
 also_when_the_user_looks_at_it_and_the_prompt_isnt_known() {
   stuck; echo "> {}" >"$FAKE/prompt"; change_pane w1 '.focused = true'
@@ -887,6 +895,7 @@ check text_that_isnt_sent_yet_is_not_lost
 check one_that_is_busy_is_waited_for
 check a_pane_with_only_herdrs_own_in_it_gives_the_name_back
 check so_does_one_where_ours_found_no_conversation
+check and_where_that_was_typed_by_its_old_name
 check also_when_the_user_looks_at_it_and_the_prompt_isnt_known
 check a_new_pane_can_draw_its_prompt_again
 check nor_does_the_focus_alone_stop_it
