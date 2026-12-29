@@ -149,6 +149,13 @@ a_theme_stays_while_something_uses_it() {
   echo 'claude --settings {"theme":"custom:co-herdr-blue"}' >"$FAKE/commands"
   passes "$clone/install.sh" --main
   equals "$(jq -c .overrides "$HOME/.claude/themes/co-herdr-blue.json")" "$(jq -c .overrides "$root/themes/heel-blue.json")"
+  # A lead has it in a file. One with a new theme, or without any, keeps no old one.
+  local file="$T/a repo/feat-x.settings.json"; mkdir "${file%/*}"
+  echo "claude --permission-mode auto --settings $file" >"$FAKE/commands"
+  echo '{"theme":"custom:co-herdr-blue"}' >"$file"; passes "$clone/install.sh" --main; [[ -e $HOME/.claude/themes/co-herdr-blue.json ]] || fail "an open lead's theme is gone"
+  rm "$file"; passes "$clone/install.sh" --main; [[ -e $HOME/.claude/themes/co-herdr-blue.json ]] || fail "it's gone, and nobody knows whether the lead has it"
+  echo '{"theme":"custom:heel-blue"}' >"$file"; passes "$clone/install.sh" --main; equals "$(find "$HOME/.claude/themes" -name 'co-herdr*')" ""
+  ln -s "$clone/themes/co-herdr-teal.json" "$HOME/.claude/themes/co-herdr-teal.json"
   rm "$FAKE/commands"; echo '{"theme": "custom:co-herdr-teal"}' >"$HOME/.claude/settings.json"
   passes "$clone/install.sh" --main; [[ -e $HOME/.claude/themes/co-herdr-teal.json ]] || fail "the user's own theme is gone"
   echo '{}' >"$HOME/.claude/settings.json"
