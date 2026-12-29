@@ -26,8 +26,9 @@ over four, with `tests/run.sh --part 0/4` and so on. A new test file, or a new c
   If that can't be merged, the run fails and says so.
 - **A newer push ends the older run** of the same branch, but never one on `main` or for a version.
 - **A pull request adds only `perf`.** The rest shows as skipped for it, as it ran at the push. Only one from a fork runs it all.
-- **A branch whose own `checks.yml` is older than that** runs nothing at a push. In its pull request, `perf` then fails and says to
-  merge `main` in.
+- **A push that ran nothing** would look green in the pull request, with everything skipped. So `perf` looks for its run first, and
+  fails with what to do. That's so for a branch from before this, for `[skip ci]` in any commit of the push, and for a push that
+  GitHub lost.
 
 CI builds the panes' program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
 comes to `main`. A real Mac only starts both of those for a release, before it's published.

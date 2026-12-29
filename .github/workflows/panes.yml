@@ -1,7 +1,7 @@
 name: panes
 
-# The panes' program (dashboard/src, agents/*.rs), ready-made for each machine. A pull request that
-# changes it only builds it. On main it's published as the release panes-<checksum of its sources>,
+# The panes' program (dashboard/src, agents/*.rs), ready-made for each machine. A branch that
+# changes it only builds it, at each push. On main it's published as the release panes-<checksum of its sources>,
 # where dashboard/fetch.sh looks for it, unless that one is there already.
 #
 # Linux builds it for the Mac too, as Macs are scarce at GitHub. It can't start those: a release does,

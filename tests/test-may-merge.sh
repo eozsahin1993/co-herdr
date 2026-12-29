@@ -154,6 +154,24 @@ those_of_the_push_count_beside_the_pull_requests() {
   refused "CI isn't green: checks is failure"
 }
 
+# With [skip ci] in a commit of the push, or when GitHub loses it, only the pull request's runs are there, all skipped.
+no_when_nothing_ran_at_the_push() {
+  ready; rm "$T/runs"; run_of checks completed skipped 5; run_of perf completed success 6
+  # At main's pushes alone, as for one that is only for main: it has nothing to do here.
+  jq -c '. + [{workflowName: "checks", event: "push", status: "completed", conclusion: "success", databaseId: 4, headSha: "other", headBranch: "main"}]' "$FAKE/runs" >"$T/all"
+  cp "$T/all" "$FAKE/runs"; passes "$may_merge" feat/x "$head"
+  jq -c 'last.headBranch = "feat/y"' "$T/all" >"$FAKE/runs"
+  refused "CI checked nothing in checks: all of it was skipped, and it didn't run at the push of ${head:0:7}"
+}
+
+# After a rename, the runs are those of the old name.
+the_runs_of_an_earlier_name_are_found_and_named() {
+  ready; rm "$T/runs"; run_of checks completed success 5
+  jq -c 'last.headBranch = "feat/old"' "$FAKE/runs" >"$T/all"; cp "$T/all" "$FAKE/runs"
+  passes "$may_merge" feat/x "$head"; has "if   feat/old is an earlier name of feat/x: CI ran on ${head:0:7} only there"; lacks "the repo has no CI"
+  jq -c 'last.conclusion = "failure"' "$T/all" >"$FAKE/runs"; refused "CI isn't green: checks is failure, on feat/old"
+}
+
 no_when_github_cant_say() { ready; touch "$FAKE/gh-down"; refused "can't read the pull requests"; }
 
 leaves_to_the_coordinator_what_only_it_knows() {
@@ -192,6 +210,8 @@ check no_without_an_open_pull_request
 check no_unless_every_workflow_is_green
 check the_run_of_another_branch_on_the_same_commit_does_not_count
 check those_of_the_push_count_beside_the_pull_requests
+check no_when_nothing_ran_at_the_push
+check the_runs_of_an_earlier_name_are_found_and_named
 check no_when_github_cant_say
 check leaves_to_the_coordinator_what_only_it_knows
 check a_shared_line_never_lets_the_coordinator_merge

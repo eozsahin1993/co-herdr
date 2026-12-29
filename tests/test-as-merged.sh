@@ -93,8 +93,28 @@ every_push_runs_the_checks_and_none_runs_twice() {
   # What has no such condition runs only for a pull request.
   equals "$(those_with pull_request | xargs grep -LF "$once")" "$workflows/perf.yml"
   ! grep -q '^  push:' "$workflows/perf.yml" || fail "perf has nothing to compare with"
-  # An older branch, whose push ran nothing, is told by this.
-  grep -qF "grep -qF \"branches: ['**']\"" "$workflows/perf.yml" || fail "perf doesn't look whether the push ran the checks"
+  grep -q 'run: .github/ran-at-push.sh' "$workflows/perf.yml" || fail "perf doesn't look whether the push ran the checks"
+}
+
+# Only that says so when nothing ran at a push. The sleeps are for a run that is late.
+a_pull_request_whose_push_ran_nothing_is_red() {
+  local ran="$root/.github/ran-at-push.sh"
+  export HEAD_SHA=1234567890 HEAD_REF=feat/x
+  mkdir "$T/quick"; PATH="$T/quick:$PATH"
+  cat >"$T/quick/sleep" <<EOF
+#!/bin/sh
+echo "\$1" >>"$T/slept"
+[ ! -e "$T/late" ] || cp "$T/late" "$FAKE/runs"
+EOF
+  chmod +x "$T/quick/sleep"
+  runs() { jq -nc --arg event "$1" --arg branch "$2" --arg sha "$3" '[{databaseId: 1, workflowName: "checks", event: $event, headBranch: $branch, headSha: $sha}]'; }
+  runs pull_request feat/x 1234567890 >"$FAKE/runs"; exits 1 "$ran"; has "::error::No checks ran at the push of 1234567, so nothing was checked. Merge main into feat/x"
+  equals "$(paste -sd ' ' "$T/slept")" "0 5 10 15 30"
+  runs push feat/x older >"$FAKE/runs"; exits 1 "$ran"
+  runs push feat/y 1234567890 >"$FAKE/runs"; exits 1 "$ran"
+  runs push feat/x 1234567890 >"$T/late"; passes "$ran"; has "the checks ran at the push of 1234567"
+  passes "$ran"
+  touch "$FAKE/no-runs"; exits 1 "$ran"; has "::error::Can't tell whether the checks ran"
 }
 
 a_newer_push_ends_the_older_run_but_never_on_main_or_for_a_version() {
@@ -109,6 +129,7 @@ a_newer_push_ends_the_older_run_but_never_on_main_or_for_a_version() {
 only_main_and_a_version_can_write() {
   local file
   for file in $(those_with push; those_with pull_request); do
+    ! grep -E '^  [a-z-]+: write' "$file" || fail "${file##*/} may write"
     grep -q 'contents: read' <<<"$(grep -A1 '^permissions:' "$file")" || fail "${file##*/} has more rights than to read"
   done
   ! grep -lE 'secrets\.|pull_request_target' "$workflows"/*.yml || fail "a workflow has a secret"
@@ -124,6 +145,7 @@ check touched_is_all_that_the_branch_changes_and_nothing_of_mains
 check on_main_it_is_what_the_push_changed
 check a_forks_pull_request_is_compared_with_its_base
 check every_push_runs_the_checks_and_none_runs_twice
+check a_pull_request_whose_push_ran_nothing_is_red
 check a_newer_push_ends_the_older_run_but_never_on_main_or_for_a_version
 check only_main_and_a_version_can_write
 finish

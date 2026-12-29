@@ -6,7 +6,8 @@
 #                                       $GITHUB_OUTPUT: whether anything there is changed by this branch, or on main by this push
 #
 # The jobs of a run have to agree on what they check, also when main moves on meanwhile. So it's main as it was at the
-# push, by $PUSHED_AT. $BEFORE is what main was before a push to it. Both are in the workflows' env.
+# push, by $PUSHED_AT and the time of its commits. That holds as only GitHub's merges go to main, which are made when they get
+# there: a commit made earlier and pushed straight to main during a run could be in some of its jobs only. $BEFORE is what main was before a push to it. Both are in the workflows' env.
 set -euo pipefail
 
 # get <what>...: that, with all of the history, of which the checkout has only the last commit.

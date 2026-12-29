@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read  # for .github/ran-at-push.sh
 
 # As in checks.yml.
 concurrency:
@@ -24,15 +25,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # Its other checks are those of the push. An older branch has workflows that don't run then, and nothing would say so.
-      - name: This branch's own workflows run at a push
+      # Its other checks are those of the push. Without them, all would look green.
+      - run: .github/ran-at-push.sh
         if: github.event.pull_request.head.repo.full_name == github.repository
         env:
+          GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          git fetch --quiet --depth 1 origin "$HEAD_SHA"
-          git show "$HEAD_SHA:.github/workflows/checks.yml" | grep -qF "branches: ['**']" ||
-            { echo "::error::The checks didn't run: this branch is from before they ran at a push. Merge main into it, and push that."; exit 1; }
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.base.sha }}
