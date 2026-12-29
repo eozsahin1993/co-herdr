@@ -171,6 +171,9 @@ an_older_commits_review_leaves_a_newer_ones_alone() {
     reads coordinator "n$verdict" check; ends coordinator "n$verdict" "verdict: ok"
     ends coordinator "o$verdict" "verdict: $verdict"; equals "$verdict of ${old:0:7}: $(mark coordChecked)" "$verdict of ${old:0:7}: $new"
   done
+  # But one that was taken back, by setting the branch back, doesn't count any more.
+  git -C "$path" reset -q --hard HEAD~1; git -C "$path" push -qf origin feat/x
+  reads coordinator b1 check; ends coordinator b1 "verdict: ok"; equals "$(mark coordChecked)" "$(git rev-parse feat/x)"
   # Of a branch written anew, too: the old commit isn't in it any more.
   reads coordinator r1 check; git -C "$path" reset -q --hard main; commit "$path"; git -C "$path" commit -q --amend --allow-empty -m "anew"; git -C "$path" push -qf origin feat/x
   reads coordinator r2 check; ends coordinator r2 "verdict: ok"; ends coordinator r1 "verdict: ok"

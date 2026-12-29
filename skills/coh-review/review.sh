@@ -50,12 +50,11 @@ if [[ ${1:-} == "done" ]]; then
     die "git's config can't be written, so the verdict isn't kept yet"
   }
   on_branch() { in_repo merge-base --is-ancestor "$1" "refs/heads/$branch" || in_repo merge-base --is-ancestor "$1" "refs/remotes/origin/$branch"; }
-  # A review of an older commit can end after that of a newer one: the newer one stays.
+  # A review of an older commit can end after that of a newer one: the newer one stays, if it's still on the branch.
   keep() {
     local has; has=$(get "$1")
-    if [[ -n $has && $has != "$commit" ]]; then
-      if in_repo merge-base --is-ancestor "$commit" "$has"; then return 0; fi
-      if on_branch "$has" && ! on_branch "$commit"; then return 0; fi
+    if [[ -n $has && $has != "$commit" ]] && on_branch "$has"; then
+      if in_repo merge-base --is-ancestor "$commit" "$has" || ! on_branch "$commit"; then return 0; fi
     fi
     config "branch.$branch.$1" "$commit"
   }
