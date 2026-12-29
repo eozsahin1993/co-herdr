@@ -203,6 +203,9 @@ Ctrl-C in it and run `heel layout`.
 If you used `heel sidebar --write`, `heel update` also brings those lines in herdr's config
 [up to date](dashboard.md#the-look-of-herdr-itself), and keeps a backup.
 
+If you installed it with `herdr plugin install`, `herdr plugin update` updates the plugin, and asks whether to update Heel too.
+`heel update` alone is enough: all that the plugin does is call `heel`.
+
 The releases named `panes-…` on GitHub are only that program, not a version of Heel.
 
 ### From before the name Heel
@@ -246,8 +249,6 @@ the update moves the files out of it: commit that, add them where the repo keeps
   your own with such a name alone. A coordinator, lead or worker that was started before December 26, 2026, still asks for
   them. End it and run `heel resume` for a coordinator, or let a lead finish before you update.
 
-If herdr has Heel from its marketplace, `herdr plugin update` updates the plugin, and asks whether to update Heel too.
-`heel update` alone is enough: all that the plugin does is call `heel`.
 
 ## Uninstalling
 
