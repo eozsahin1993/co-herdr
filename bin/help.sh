@@ -110,14 +110,16 @@ Brings coordinators and general sessions back after a restart of herdr, each
 with its conversation: all that need it. Typed where one ran, as after /exit,
 it comes back in that pane.
 name is optional: only the one of that name, or those of that project.
-With co-herdr's plugin in herdr, this goes by itself.
+Mostly they come back by themselves, and this has nothing left to do. With the
+setting Resume off it's always by hand.
 
 # Flags
   --fresh             start a new conversation if there is none to continue.
                       Needs a name
-  --after-restart     what the plugin runs: wait until herdr has started them,
-                      and leave out those that had been ended, and projects
-                      with the setting Resume off
+  --after-restart     what co-herdr's plugin runs: wait until herdr has started
+                      them, and see to those that aren't complete. It leaves
+                      out those that had been ended, and projects with the
+                      setting Resume off
 TEXT
 }
 

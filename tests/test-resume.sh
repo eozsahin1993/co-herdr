@@ -62,7 +62,7 @@ a_plain_one_is_ended_and_continued() {
   settings=${start#* --settings }; settings=${settings% --resume c1}
   equals "${start/"$settings"/JSON}" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.config/heel/coordinator.md --settings JSON --resume c1"
   # As light as a new one.
-  equals "$(jq -c '[.autoCompactWindow, .env, .enableArtifact, (.permissions.deny | length), .skillOverrides["code-review"]]' <<<"$settings")" \
+  equals "$(jq -c '[.autoCompactWindow, (.env | del(.TURN_START)), .enableArtifact, (.permissions.deny | length), .skillOverrides["code-review"]]' <<<"$settings")" \
     '[null,{"COH_REVIEW_HOOK":"1"},false,6,"name-only"]'
   # And held to its role by the same hook.
   equals "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$settings")" "'$root/bin/guard.sh'"
@@ -343,6 +343,54 @@ what_fails_there_is_said_before_or_in_herdr() {
   soon_called "notification show web-coord isn't back yet"
 }
 
+# --- In its pane, as its hook has told herdr to ---
+
+# becomes <name> <conversation>: what Claude is started with then, in $out, by the very process that herdr started.
+becomes() {
+  printf '#!/bin/sh\necho "$$" "$@"\n' >"$T/bin/claude"; chmod +x "$T/bin/claude"
+  run bash -c 'echo $$; exec "$@"' _ "$root/bin/coh" resume "$1" --back "$2"
+  equals "$status" 0; mark=$(sed -n 1p <<<"$out"); equals "$(tail -1 <<<"$out" | cut -d' ' -f1)" "$mark"; args=$(tail -1 <<<"$out" | cut -d' ' -f2-)
+  mark="$HOME/.config/heel/state/back/$mark"; not_called "agent start"
+}
+
+herdr_starts_it_once_with_the_options_of_now() {
+  local mark args; prepare; worktree web-coord; chat c1 "$path" web; cd "$T" || exit 1
+  by_hand "Coordinator model" opus
+  becomes web-coord c1; [[ $args == "--remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.config/heel/coordinator.md --settings "*" --model opus --resume c1" ]] || fail "$args"
+  [[ -e $mark ]] || fail "nothing says that it came back"
+  worktree web-general; chat g1 "$path" web-general; becomes web-general g1; [[ $args == "--remote-control web-general --name web-general "*"You are the general session for web,"*" --resume g1" ]] || fail "$args"
+}
+
+# Then it's as herdr would have started it by itself, and coh resume can do the rest.
+one_that_cant_or_shouldnt_be_complete_becomes_the_plain_one() {
+  local mark args value; prepare; worktree web-coord; chat c1 "$path" web
+  for value in off maybe; do by_hand Resume "$value"; becomes web-coord c1; equals "$args" "--resume c1"; [[ ! -e $mark ]] || fail "it counts as back"; done
+  by_hand Resume on; mv "$HOME/.config/heel/coordinator.md" "$T/role"; becomes web-coord c1; equals "$args" "--resume c1"; mv "$T/role" "$HOME/.config/heel/coordinator.md"
+  chmod 000 "$HOME/.config/heel/projects/app.md"; becomes web-coord c1; equals "$args" "--resume c1"; chmod 644 "$HOME/.config/heel/projects/app.md"
+  "$root/skills/coh-settings/settings.sh" --project app set Permissions auto >/dev/null; by_hand Permissions yolo; becomes web-coord c1; equals "$args" "--resume c1"
+  exits 1 "$root/bin/coh" resume web-coord --back c9; has "the conversation c9 isn't there any more"
+}
+
+# --back asks Claude about the effort first, in the same pane.
+a_claude_that_only_answers_something_is_left_to_end() {
+  plain; runs_claude p1 idle --safe-mode -p "/effort status"
+  leaves; has "something else runs in its pane: left alone"; untouched
+}
+
+one_with_wrong_permissions_isnt_ended() { plain; by_hand Permissions yolo; leaves; has "Permissions is wrong in its settings: yolo"; untouched; }
+
+# Its hook runs that when it's there.
+what_belongs_to_it_comes_once() {
+  shell_of_its_own; ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"; cd "$path" || exit 1
+  runs_claude p1 idle --remote-control web --append-system-prompt-file role --resume c1
+  jq -nc '{workspace_id: "w1", pane_id: "p1", name: "web-coord", agent: "claude", agent_status: "idle"}' >>"$FAKE/agents"
+  local back="$HOME/.config/heel/state/back"; export HERDR_PANE_ID=p1 HERDR_WORKSPACE_ID=w1
+  passes "$root/bin/coh" resume web-coord --settle 4711; equals "$out" ""; not_called "pane "
+  mkdir -p "$back"; : >"$back/4711"; exits 2 "$root/bin/coh" resume web-coord --settle 4711; has "You have just been restarted"; called "pane rename"
+  not_called "agent prompt"; : >"$FAKE/calls"; passes "$root/bin/coh" resume web-coord --settle 4711; equals "$out" ""; not_called "pane "
+  : >"$back/4711"; passes "$root/bin/coh" resume web-general --settle 4711; equals "$out" ""
+}
+
 # Beside a coordinator there may be a terminal of the user's own.
 a_terminal_beside_it_is_not_its_pane() {
   prepare
@@ -417,9 +465,10 @@ one_that_is_busy_is_waited_for() {
 # name_is_taken <n>: herdr says so that many times.
 name_is_taken() { local n; for ((n = 0; n < $1; n++)); do echo '{"error":{"code":"agent_name_taken"}}'; done >"$FAKE/start-errors"; }
 # herdrs_own <pane>: what is in one where herdr's own claude --resume found no conversation.
+# Or our own, that herdr typed there: herdrs_own <pane> <command> <its answer>
 herdrs_own() {
-  local prompt; prompt="me@mac $(basename "$path") %"
-  printf '%s\n' "claude --resume c9" "$prompt claude --resume c9" "No conversation found with session ID: c9" "$prompt " >"$FAKE/screen-$1"
+  local prompt typed=${2:-claude --resume c9}; prompt="me@mac $(basename "$path") %"
+  printf '%s\n' "$typed" "$prompt $typed" "${3:-No conversation found with session ID: c9}" "$prompt " >"$FAKE/screen-$1"
 }
 # real_shell <pane> [<what is typed>...]: a real one is the shell of that pane, in a terminal of its own, for half a minute.
 real_shell() {
@@ -451,6 +500,13 @@ stuck() {
 }
 a_pane_with_only_herdrs_own_in_it_gives_the_name_back() {
   stuck
+  after_restart; has "web-general: started with a new conversation"
+  called "pane close w1"; called "agent start web-general --kind claude --pane p2"
+}
+# As when Claude Code has deleted it, after 30 days: then it isn't there for our own command either.
+so_does_one_where_ours_found_no_conversation() {
+  stuck; run env HERDR_ENV=1 "$root/bin/coh" resume web-general --back c9; [[ $status != 0 ]] || fail "c9 is there"
+  herdrs_own w1 "coh resume web-general --back c9" "$out"
   after_restart; has "web-general: started with a new conversation"
   called "pane close w1"; called "agent start web-general --kind claude --pane p2"
 }
@@ -817,6 +873,11 @@ check topics_are_not_looked_at
 check typed_in_its_own_pane_it_comes_back_there
 check the_others_come_back_as_before
 check what_fails_there_is_said_before_or_in_herdr
+check herdr_starts_it_once_with_the_options_of_now
+check one_that_cant_or_shouldnt_be_complete_becomes_the_plain_one
+check a_claude_that_only_answers_something_is_left_to_end
+check one_with_wrong_permissions_isnt_ended
+check what_belongs_to_it_comes_once
 check a_terminal_beside_it_is_not_its_pane
 check after_a_restart_each_comes_back_by_itself
 check only_a_clear_on_or_no_line_brings_it_back_by_itself
@@ -825,6 +886,7 @@ check with_resume_off_the_project_is_left_alone
 check text_that_isnt_sent_yet_is_not_lost
 check one_that_is_busy_is_waited_for
 check a_pane_with_only_herdrs_own_in_it_gives_the_name_back
+check so_does_one_where_ours_found_no_conversation
 check also_when_the_user_looks_at_it_and_the_prompt_isnt_known
 check a_new_pane_can_draw_its_prompt_again
 check nor_does_the_focus_alone_stop_it

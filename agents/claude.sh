@@ -106,20 +106,28 @@ model_args() {
 
 # agent_topic_args lead|worker <permission mode> <model, or nothing> <effort, or nothing> <folder> <message color, or
 # nothing> <the file for its turns>: how a lead or a worker is started, in $agent_args. The settings are for that session only, in one
-# --settings. A worker notifies nobody, and can't ask the user anything.
+# --settings: a file beside the one for its turns, so that herdr can start it with the same again after a restart (the
+# coh-watch skill's hook.sh). A worker notifies nobody, and can't ask the user anything. That it's a worker is in there
+# too, as herdr doesn't give its tab the variable again.
 agent_topic_args() {
-  local settings more='{}' hooks
+  local settings more='{}' hooks file start
   hooks=$(agent_hooks "${7:-}")
   if [[ $1 == worker ]]; then
     more='{
       "preferredNotifChannel": "notifications_disabled",
       "agentPushNotifEnabled": false,
       "inputNeededNotifEnabled": false,
-      "permissions": {"deny": ["AskUserQuestion"]}}'
+      "permissions": {"deny": ["AskUserQuestion"]},
+      "env": {"HERDR_COORD_WORKER": "1"}}'
   fi
   agent_args=(--permission-mode "$2")
   model_args "$3" "$4"
   settings=$(agent_status_line "$5" | jq -c --argjson more "$more" --argjson hooks "$hooks" --argjson look "$(agent_look "${6:-}")" '. * $more * $hooks + $look')
+  if [[ -n ${7:-} ]] && mkdir -p "${7%/*}"; then
+    file=${7%.json}.settings.json
+    start=$(jq -nc '["claude", "--resume", "<conversation>"] + $ARGS.positional' --args -- "${agent_args[@]}" --settings "$file")
+    if (umask 077; jq -c --arg start "$start" '.env.TURN_START = $start' <<<"$settings" >"$file"); then settings=$file; fi
+  fi
   agent_args+=(--settings "$settings")
 }
 # agent_clean_env: takes out of the environment what is meant for the coordinator that runs
@@ -213,10 +221,21 @@ agent_lighter='{
 # skill's hook.sh. It ends a review with what the reviewer said, which COH_REVIEW_HOOK tells review.sh, and, for a lead or
 # a worker, writes down its turns in that file. An event that a Claude Code doesn't know is skipped.
 agent_hooks() {
-  jq -nc --arg command "${agents_dir%/*}/skills/coh-watch/hook.sh" --arg turns "${1:-}" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
+  jq -nc --arg command "${agents_dir%/*}/skills/coh-watch/hook.sh" --arg turns "${1:-}" --arg restarted "$agent_restarted" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
     | {env: ({COH_REVIEW_HOOK: "1"} + if $turns == "" then {} else {TURN_FILE: $turns} end),
-      hooks: ((["SubagentStop", "Stop", "StopFailure", "Interrupt", "SessionEnd"] + if $turns == "" then [] else ["SessionStart", "UserPromptSubmit"] end
-        | map({(.): [{hooks: $hook}]}) | add) + {PostToolUse: [{matcher: "TaskStop", hooks: $hook}]})}'
+      hooks: ((["SubagentStop", "Stop", "StopFailure", "Interrupt", "SessionEnd"] + if $turns == "" then [] else ["UserPromptSubmit"] end
+        | map({(.): [{hooks: $hook}]}) | add) + {PostToolUse: [{matcher: (if $turns == "" then "TaskStop" else "TaskStop|AskUserQuestion" end), hooks: $hook}]}
+        # The second runs beside the session, and wakes it if it was cut off.
+        + if $turns == "" then {} else {SessionStart: [{hooks: ($hook + [{type: "command", command: "\($command | @sh) begun", timeout: 60, asyncRewake: true, rewakeSummary: $restarted}])}]} end)}'
+}
+# What the user sees in the chat where one goes on after a restart: without it that says "Stop hook feedback".
+agent_restarted="co-herdr: herdr was restarted, so this goes on"
+# agent_tells <name in herdr>: the hook by which a coordinator or a general session tells herdr how to start it again after a
+# restart, and that sees to the rest then. The same as a lead's, but its command reads the settings of that moment.
+agent_tells() {
+  jq -nc --arg command "${agents_dir%/*}/skills/coh-watch/hook.sh" --arg who "$1" --arg restarted "$agent_restarted" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
+    | {env: {TURN_START: (["coh", "resume", $who, "--back", "<conversation>"] | tojson)},
+      hooks: {Stop: [{hooks: $hook}], SessionStart: [{hooks: [{type: "command", command: "\($command | @sh) begun", timeout: 180, asyncRewake: true, rewakeSummary: $restarted}]}]}}'
 }
 # agent_guard: the hooks that hold a coordinator, and its subagents, to its role: bin/guard.sh
 # refuses changes to files, commits and pushes. The user's own hooks run beside them.
@@ -225,7 +244,7 @@ agent_guard() {
     | {hooks: {PreToolUse: [{matcher: "Bash|Monitor|Edit|Write|NotebookEdit", hooks: $guard}], UserPromptSubmit: [{hooks: $guard}]}}'
 }
 # agent_coordinator_args <name> <folder> <permission mode> <compact at, or nothing> <message color, or nothing>
-# <model, or nothing> <effort, or nothing>: how its Claude is started, in $agent_args.
+# <model, or nothing> <effort, or nothing> <name in herdr>: how its Claude is started, in $agent_args.
 agent_coordinator_args() {
   # For this session only, in one --settings: what it goes without, the guard, a status line that saves
   # the plan limits, which Claude Code gives to nothing else, and, only if the project says,
@@ -234,8 +253,8 @@ agent_coordinator_args() {
   local status_line
   status_line=$(agent_status_line "$2")
   agent_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt-file "$prompt_file"
-    --settings "$(jq -c --arg at "${4:-}" --argjson look "$(agent_look "${5:-}")" --argjson guard "$(agent_guard)" --argjson hooks "$(agent_hooks)" \
-      "(. + $agent_lighter"' + $guard * $hooks + $look) * if $at == "" then {} else {autoCompactWindow: ($at | tonumber), env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: $at}} end' <<<"$status_line")")
+    --settings "$(jq -c --arg at "${4:-}" --argjson look "$(agent_look "${5:-}")" --argjson guard "$(agent_guard)" --argjson hooks "$(agent_hooks)" --argjson tells "$(agent_tells "$8")" \
+      "(. + $agent_lighter"' + $guard * $tells * $hooks + $look) * if $at == "" then {} else {autoCompactWindow: ($at | tonumber), env: {CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: $at}} end' <<<"$status_line")")
   model_args "${6:-}" "${7:-}"
 }
 # agent_general_args <name> <its coordinator's name> <permission mode> <default branch, or nothing outside a repo> <message color, or nothing>: the same for a general session.
@@ -244,9 +263,7 @@ agent_general_args() {
   [[ -z ${4:-} ]] || update=" You run in your own worktree, which falls behind: before you answer about the code, bring it up to date by running: git fetch -q && git merge --ff-only origin/$4."
   agent_args=(--remote-control "$1" --name "$1" --permission-mode "$3" --append-system-prompt
     "You are the general session for $2, for the user's questions and research from the phone: about the project or not. Answer and look things up yourself.$update Don't change the project's files: anything to build or fix goes to the coordinator, the Claude session named $2, which you reach with ListAgents and SendMessage. Keep replies short.")
-  local look
-  look=$(agent_look "${5:-}")
-  [[ $look == '{}' ]] || agent_args+=(--settings "$look")
+  agent_args+=(--settings "$(agent_tells "$2-general" | jq -c --argjson look "$(agent_look "${5:-}")" '. + $look')")
 }
 
 # --- Continuing one after a restart ---
@@ -257,8 +274,16 @@ agent_resume_args=(--resume)  # and the conversation's id
 # What herdr types to continue one, and what Claude Code says if there is none.
 agent_resume_command() { echo "claude --resume $1"; }
 agent_found_nothing() { echo "No conversation found with session ID: $1"; }
+# agent_become <argument>...: runs it in place of the script that calls this, in the same process.
+agent_become() { exec claude "$@"; }
 # agent_transcript <id>: the file with that conversation.
 agent_transcript() { find "$HOME/.claude/projects" -mindepth 2 -maxdepth 2 -name "$1.jsonl" 2>/dev/null | head -1; }
+# agent_pulls <id>: the pull requests that were opened or worked with in that conversation, as Claude Code notes them there, also
+# some whose address was only printed. A line each: owner/repo and the number.
+agent_pulls() {
+  local file; file=$(agent_transcript "$1")
+  [[ -z $file ]] || { grep '^{"type":"pr-link"' "$file" || true; } | jq -r 'select(.prRepository and .prNumber) | "\(.prRepository) \(.prNumber)"' 2>/dev/null | sort -u
+}
 # agent_titles <transcript>: the names the conversation was given, oldest first.
 agent_titles() { grep '^{"type":"custom-title"' "$1" | jq -r '.customTitle // empty' 2>/dev/null; }
 # agent_folder_of <transcript>: where the conversation was started. Claude resumes it only there.
@@ -307,11 +332,12 @@ agent_was_told() {
   return 1
 }
 
-# agent_process <info>: the Claude process in front there, as {pid, argv, cwd}, or nothing.
+# agent_process <info>: the Claude process in front there, as {pid, argv, cwd}, or nothing. Not one that only answers something
+# and ends (-p), as when a script asks it about an effort.
 agent_process() {
   jq -c '.foreground_process_group_id as $group
     | [.foreground_processes[]? | {pid, cwd, argv: (.argv // ((.cmdline // "") | split(" ")))}
-       | select(any(.argv[:2][]; split("/")[-1] == "claude"))]
+       | select(any(.argv[:2][]; split("/")[-1] == "claude") and (.argv | index("-p") | not))]
     | (map(select(.pid == $group)) + .)[0] // empty' <<<"$1"
 }
 # agent_is_complete <process>: whether it was started as a coordinator or general session, with all its options.

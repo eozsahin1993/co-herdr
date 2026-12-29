@@ -10,7 +10,7 @@
 #   yes  the pull request, and the option that merges that commit and no later one
 # Without a yes, the coordinator's hook lets no merge through.
 # That the user wrote to the lead since the coordinator did is a no, whether that lead is still there or not. It goes by what
-# the lead's hook wrote down (turn.sh). For a lead without that hook it's an if.
+# the lead's hook wrote down (turn.sh). For a lead without that hook it's an if. So is what they answered to its questions.
 set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: may-merge.sh <branch> <checked commit>" >&2; exit 2; }
@@ -22,6 +22,8 @@ here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$here/../../bin/installed.sh"
 # shellcheck source=skills/coh-watch/turn.sh
 source "$here/turn.sh"
+# shellcheck source=skills/coh-watch/ci-runs.sh
+source "$here/ci-runs.sh"
 settings_sh="$here/../coh-settings/settings.sh"
 
 may=true
@@ -64,6 +66,11 @@ while IFS=$'\t' read -r had name when line; do
     no "$line. Ask the lead what came of it, with herdr agent prompt: that ends this, if its hook is still there. So does the user's word that it can be merged: topic.sh $branch merge '<their words>'"
   else echo "if   that isn't about this topic: $name has ${had// /, }, and $line"; fi
 done <<<"$(turn_talks)"
+# What they answered to a question of its own, in its pane, it has gone on with. Only the words can tell whether they are against this.
+while IFS=$'\t' read -r had name when line; do
+  if [[ -z $name ]] || (( when <= word )); then continue; fi
+  if [[ $name == "$lead" || " $had " == *" $branch "* ]]; then echo "if   this says nothing against merging: $line"; fi
+done <<<"$(turn_answers)"
 # An agent without the hook that can be a lead of this: one with that name, wherever it is, or in a worktree that has had
 # this branch, whatever it's called. The worktree is that of its workspace, as its shell can be in any folder.
 common=$(git rev-parse --path-format=absolute --git-common-dir)
@@ -72,7 +79,7 @@ if all=$({ herdr agent list && herdr workspace list; } 2>/dev/null | jq -rs --ar
     | .[0].result.agents | arrays | "answered", (.[] | $of[.workspace_id // ""] as $its | select(($its.repo_key // $repo) == $repo)
       | [.name // "-", .pane_id // "-", $its.checkout_path // .cwd // "-"] | join("\t"))' 2>/dev/null) && [[ -n $all ]]; then
   while IFS=$'\t' read -r name pane tree; do
-    [[ -n $tree && $name != *-coord && $name != *-general ]] || continue
+    [[ -n $tree ]] && [[ $name == "$lead" || ( $name != *-coord && $name != *-general ) ]] || continue
     if [[ $name != "$lead" ]]; then
       [[ " $(turn_branches "$tree" "$(basename "$tree")") " == *" $branch "* ]] || continue
       # With the lead's own hook there, this is none.
@@ -116,25 +123,16 @@ if [[ $("$settings_sh" get Review) != none ]]; then
 fi
 [[ $head == "$checked" ]] || no "pull request #$number is at ${head:0:7}, not at ${checked:0:7}, which you checked: check what's new"
 
-# The latest run of each workflow on that commit, as watch-ci.sh waits for them. Another branch can have the commit too, and
-# its run may have been ended by its next push: that's not this one's.
-# A workflow that has only skipped runs, and none for the push, is told as "unchecked", with its id.
-runs_on_it() {
-  gh run list "$@" --commit "$head" --limit 100 --json workflowName,workflowDatabaseId,event,headBranch,status,conclusion,databaseId --jq '
-    group_by(.workflowName)[] | [group_by([.event, .headBranch])[] | max_by(.databaseId) | .result = if .status == "completed" then .conclusion else .status end]
-      | if all(.[]; .result == "skipped" and .event != "push") then .[:1][] | .result = "unchecked" else .[] end
-      | [.result, .workflowDatabaseId // .workflowName, .workflowName, .headBranch // ""] | map(tostring) | join("\t")'
-}
-runs=$(runs_on_it --branch "$branch") || die "can't read the CI runs"
-renamed=false
-if [[ -z $runs ]]; then
+runs=$(ci_runs "$branch" "$head" 2>/dev/null) || die "can't read the CI runs"
+renamed=false on=$(cut -sf4 <<<"$runs" | sort -u | grep . | paste -sd, - || true)
+if [[ -z $runs ]]; then echo "if   the repo has no CI for this change: no run on ${head:0:7}"
+elif [[ $runs == tried ]]; then
+  runs=""
+no "$(ci_tried "$branch" "$head")$([[ $branch == try/* ]] || echo " in the background. If none comes, its lead adds a commit, without [skip ci], and pushes that")"
+elif [[ -n $on && $on != "$branch" ]]; then
   # The branch may have had another name when they ran.
-  runs=$(runs_on_it) || die "can't read the CI runs"
-  if [[ -z $runs ]]; then echo "if   the repo has no CI for this change: no run on ${head:0:7}"
-  else
-    renamed=true
-    echo "if   $(cut -f4 <<<"$runs" | sort -u | paste -sd, - | sed 's/,/, /g') is an earlier name of $branch: CI ran on ${head:0:7} only there"
-  fi
+  renamed=true
+  echo "if   ${on//,/, } is an earlier name of $branch: CI ran on ${head:0:7} only there"
 fi
 default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
 while IFS=$'\t' read -r result id workflow on; do

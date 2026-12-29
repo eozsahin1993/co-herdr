@@ -4,6 +4,7 @@
 # in its first tab, "lead", named <type>-<slug>, which then gets its brief.
 #
 #   start-lead.sh <type>/<slug> --brief <file> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>]
+#   start-lead.sh <type>/<slug> --again <pane> [--model <model>] [--effort <effort>]
 #
 # If the project's limit on leads and workers at once (Busy at once) is reached, or others wait for a place already,
 # it's queued instead, with all of that: see queue.sh. Once there's a place, start-lead.sh <type>/<slug> is enough.
@@ -15,32 +16,61 @@
 # --setup 'python3 -m venv .venv && .venv/bin/pip install -r requirements.txt'.
 # --model and --effort are for this lead, e.g. opus and xhigh. Without one of them, it's
 # as the project's `Lead model:` says, or else the agent's default.
+# --again continues the conversation of a lead that has ended, in its worktree and its pane, for example on another
+# model. A restart of herdr brings it back that way then.
 set -euo pipefail
 
-usage() { echo "usage: start-lead.sh <type>/<slug> --brief <file> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>]" >&2; exit 2; }
+usage() { echo "usage: start-lead.sh <type>/<slug> --brief <file> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>], or start-lead.sh <type>/<slug> --again <pane> [--model <model>] [--effort <effort>]" >&2; exit 2; }
 
 [[ $# -ge 1 ]] || usage
 branch=$1; shift
-base="" setup="" given_model="" given_effort="" brief="" brief_file=""
+base="" setup="" given_model="" given_effort="" brief="" brief_file="" again=""
 while [[ $# -gt 0 ]]; do
   case $1 in
     --brief) brief_file=${2:?}; shift 2 ;;
     --base) base=${2:?}; shift 2 ;;
     --setup) setup=${2:?}; shift 2 ;;
+    --again) again=${2:?}; shift 2 ;;
     --model) given_model=${2:?}; shift 2 ;;
     --effort) given_effort=${2:?}; shift 2 ;;
     *) usage ;;
   esac
 done
 
+[[ -z $again || -z $base$setup$brief_file ]] || usage
+
 # shellcheck source=skills/coh-kickoff/start-agent.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/start-agent.sh"
 
 [[ $branch =~ ^[a-z]+/[a-z0-9][a-z0-9._-]*$ ]] || die "branch must look like <type>/<slug>, e.g. fix/login-timeout"
+# Whatever ends well there, CI can't say so: see ci-runs.sh of coh-watch. One that already runs can still go on.
+[[ -n $again || $branch != try/* ]] || die "no topic can be called try/...: a push is tried on branches of that name, where CI never fails. Pick another type"
 name=${branch//\//-}
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "$name is too long for a herdr name (32 characters at most) or has other characters"
 [[ $name != *-coord ]] || die "a name ending in -coord is a coordinator's, and $name would be taken for one: pick another slug"
 path="$HOME/.herdr/worktrees/$repo/$name"
+
+if [[ -n $again ]]; then
+  if herdr agent get "$name" >/dev/null 2>&1; then die "a live herdr agent is already named $name"; fi
+  [[ -d $path ]] || die "there is no worktree $path"
+  session=$(turn_read "$(turn_file "$name" "$path")" '.session // empty')
+  [[ -n $session ]] || die "nothing says which conversation was $name's: it was started before that was written down. Look in its pane"
+  # It would go on in whatever folder that pane is in.
+  in=$(herdr pane get "$again" 2>/dev/null | jq -r '.result.pane | .foreground_cwd // .cwd // empty') || in=""
+  [[ -n $in && $(cd "$in" 2>/dev/null && pwd -P) == "$(cd "$path" && pwd -P)" ]] || die "pane $again is in ${in:-no folder that herdr knows}, not in $path. Nothing was started"
+  choose_model lead "$given_model" "$given_effort"
+  # herdr types the command there: only behind a prompt that is surely empty.
+  # shellcheck source=bin/prompt.sh
+  source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/prompt.sh"
+  at_prompt "$(info "$again")" || die "something still runs in pane $again. Nothing was started"
+  learn_prompt "$again" "$path" || true
+  [[ -z $probe ]] || echo "pane $probe, opened to see how an empty prompt looks here, stays open, as something may be in it" >&2
+  is_empty "$again" || die "something may be typed in pane $again, or it can't be told that nothing is: look there, and send it or delete it. Nothing was started"
+  start_agent "$name" "$again" lead "$session"
+  echo "lead $name: continued in pane $again, $path, permissions $mode, model $model_note. Prompt it to go on. Only one that had ended by itself in the middle of its work does without"
+  exit 0
+fi
+
 if [[ -n $brief_file ]]; then
   brief=$(cat "$brief_file") || die "can't read the brief in $brief_file. Nothing was started"
   [[ $brief == *[![:space:]]* ]] || die "there is nothing in $brief_file, which should be the brief. Nothing was started"

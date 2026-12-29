@@ -50,11 +50,10 @@ the_users_own_chat_is_never_sent_back() {
   asks; event SessionStart '{source: "clear"}'; prompt "hi"; stop; let_go
 }
 
-nor_one_that_waits_is_on_hold_or_goes_on_already() {
+nor_one_that_waits_or_is_on_hold() {
   lead; asks; stop "waiting" "$job"; let_go
   git config branch.feat/x.coordHold true; asks; stop; let_go
   git config --unset branch.feat/x.coordHold
-  asks; event Stop '{stop_hook_active: true, last_assistant_message: "x", background_tasks: []}'; let_go
 }
 
 # That never ends, so nobody waits for it. A wake-up that comes once does.
@@ -95,9 +94,41 @@ what_claude_code_types_itself_isnt_the_users() {
   done
   # What it has scheduled comes back word for word, here longer than what is kept of it.
   text="look at the build $(printf 'x%.0s' {1..300})"
-  event Stop "{stop_hook_active: true, session_crons: [{id: \"a\", prompt: \"$text\"}]}"
+  for _ in 1 2; do event Stop "{session_crons: [{id: \"a\", prompt: \"$text\"}]}"; done  # sent back once
   prompt "$text"; equals "$(kept '[.turn.by, .user_wrote]')" '["itself",null]'
   prompt "look at the build"; equals "$(kept '[.turn.by, .user_wrote != null]')" '["user",true]'
+}
+
+# A long prompt counts as pasted, whoever sends it. But only the user types something after it.
+words_after_a_paste_are_the_users() {
+  lead; local pasted=$'\n\n<pasted_content id="0bc4">\nFrom the coordinator: do this\nand that\n</pasted_content id="0bc4">\n'
+  prompt "$pasted"; equals "$(kept '[.turn.by, .user_wrote, .owed]')" '["coordinator",null,true]'
+  prompt "$pasted"$'\n but wait with the merge'; equals "$(kept '[.turn.by, .user_wrote > .ordered, .owed]')" '["user",true,false]'
+  prompt "$pasted$pasted"; equals "$(kept .turn.by)" '"coordinator"'
+}
+
+# In its pane. It goes on with what the coordinator asked for, and the coordinator is told their words.
+an_answer_to_its_question_is_kept() {
+  lead; asks
+  event PostToolUse '{tool_name: "AskUserQuestion", tool_response: {answers: {"Which color?": "green, and wait for me", "Which parts?": ["a", "b"]}, annotations: {"Which color?": {notes: "a light one"}}}}'
+  equals "$(kept '[.owed, .user_wrote, .turn.by, (.answers[] | .question, .answer)]')" '[true,null,"coordinator","Which color?","green, and wait for me · a light one","Which parts?","a, b"]'
+  event PostToolUse '{tool_name: "AskUserQuestion", tool_response: "none"}'; event PostToolUse '{tool_name: "TaskStop", tool_response: {answers: {x: "y"}}}'; equals "$(kept '.answers | length')" 2
+  passes "$handover" answered </dev/null; stop; passes "$wait_agent" feat-x; has 'the user answered its question "Which color?" with "green, and wait for me · a light one"'
+  asks; equals "$(kept .answers)" "[]"; stop; passes "$wait_agent" feat-x --now; lacks "answered its question"
+}
+
+what_the_user_tells_a_worker_reaches_its_lead() {
+  lead; export HERDR_COORD_WORKER=1; prompt "You are a worker of feat-x: write the tests"; stop "Written."; passes "$wait_agent" feat-x; lacks "the user wrote"
+  prompt "leave the old ones"; stop "OK."; passes "$wait_agent" feat-x; has "the user wrote to it at "; has "after its lead last did"
+  prompt "From your lead: go on"; stop "Done."; passes "$wait_agent" feat-x; lacks "the user wrote"
+}
+
+# start-lead.sh sends the brief as soon as herdr says that it's ready.
+a_start_that_is_told_late_forgets_no_prompt() {
+  lead; asks; event SessionStart '{source: "startup"}'; equals "$(kept '[.turn.n, .turn.by, .owed]')" '[1,"coordinator",true]'; stop; sent_back
+  stop; killed; event SessionStart '{source: "startup"}'; equals "$(kept '[.turn, .owed]')" '[null,false]'
+  # Another worker of the same name, after one that has had its turns.
+  CLAUDE_PID=1 asks; CLAUDE_PID=1 stop; CLAUDE_PID=1 stop; asks; event SessionStart '{source: "startup"}'; equals "$(kept '[.turn.ended, .owed]')" '[null,true]'
 }
 
 one_that_is_started_again_was_cut_off() {
@@ -117,7 +148,7 @@ what_it_has_scheduled_goes_on_after_a_new_start() {
   prompt "/loop look again"; equals "$(kept .turn.by)" '"itself"'
   # Closing it stops that too. A terminal that goes away doesn't count as closing it.
   prompt "x"; event Stop "{session_crons: [$build]}"; event SessionEnd '{reason: "other"}'; equals "$(kept .turn.left)" null
-  event SessionEnd '{reason: "prompt_input_exit"}'; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits, .turn.left]')" '["cut",[],null]'
+  event SessionEnd '{reason: "prompt_input_exit"}'; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits]')" '["cut",[]]'
 }
 
 # A lead of this repo runs these tests, and has a file of its own.
@@ -190,9 +221,9 @@ a_session_gets_one_hook_and_its_file() {
   HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
   local name settings
   for name in fix-x fix-x-tests; do
-    settings=$(sed -n "s/^herdr agent start $name .* --settings //p" "$FAKE/calls")
+    settings=$(session_settings "$name")
     equals "$(jq -r .env.TURN_FILE <<<"$settings")" "$repo/.git/worktrees/fix-x/turns/$name.json"
-    equals "$(jq -c '[.hooks[][].hooks[].command] | unique' <<<"$settings")" "[\"'$watch/hook.sh'\"]"
+    equals "$(jq -c '[.hooks[][].hooks[].command] | unique' <<<"$settings")" "[\"'$watch/hook.sh'\",\"'$watch/hook.sh' begun\"]"
     equals "$(jq -c '.hooks | keys' <<<"$settings")" '["Interrupt","PostToolUse","SessionEnd","SessionStart","Stop","StopFailure","SubagentStop","UserPromptSubmit"]'
   done
 }
@@ -204,11 +235,15 @@ check a_lead_that_forgets_is_sent_back_once
 check one_that_goes_on_after_it_handed_over_is_asked_once_more
 check a_long_brief_counts_as_the_coordinators
 check the_users_own_chat_is_never_sent_back
-check nor_one_that_waits_is_on_hold_or_goes_on_already
+check nor_one_that_waits_or_is_on_hold
 check a_schedule_doesnt_keep_it_from_being_sent_back
 check nor_does_a_schedule_have_it_hand_over_each_time
 check what_the_user_wrote_outlives_a_new_session_and_a_broken_file
 check what_claude_code_types_itself_isnt_the_users
+check words_after_a_paste_are_the_users
+check an_answer_to_its_question_is_kept
+check what_the_user_tells_a_worker_reaches_its_lead
+check a_start_that_is_told_late_forgets_no_prompt
 check one_that_is_started_again_was_cut_off
 check what_it_has_scheduled_goes_on_after_a_new_start
 check the_tests_leave_the_callers_own_file_alone

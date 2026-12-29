@@ -8,9 +8,12 @@
 #   ... --pane <id>              in that pane, once it's at its prompt: what this leaves behind when it's typed
 #                                in the very pane that one belongs in
 #   coh resume --after-restart   what herdr's plugin runs when herdr starts: see after_restart
+#   coh resume <name> --back <conversation>  what herdr itself runs in the pane then: see back
+#   coh resume <name> --settle <pid>         what the hook of that Claude runs once it's there: see settle_in
 #
-# herdr brings the workspaces back, and Claude with a plain `claude --resume <id>`, or
-# not at all. So a complete session is one whose Claude runs with Remote Control and a
+# herdr starts each session once after a restart, by the command that the session's own hook has told it (the coh-watch
+# skill's hook.sh). Without one, as before a session's first turn has ended, that is a plain `claude --resume <id>`, and with
+# resume_agents_on_restore off it starts nothing. So a complete session is one whose Claude runs with Remote Control and a
 # role among its arguments: that one is left alone. Any other is ended, only while it's
 # idle, and its conversation continued with the options of a new start. The
 # conversation is the one Claude or herdr says the pane has, or else the latest one of
@@ -60,11 +63,15 @@ start_beside() {
   pane=$new
   start_agent
 }
-# start_instead <conversation>: in a new pane, and $old closes, if there is only herdr's own in it. Where its claude --resume
+# back_found_nothing <conversation>: what --back says then.
+back_found_nothing() { echo "the conversation $1 isn't there any more. To start a new one, run in a terminal: coh resume $who --fresh"; }
+# start_instead <conversation>: in a new pane, and $old closes, if there is only herdr's own in it. Where its claude --resume, or our --back,
 # found no conversation, a pane keeps the name for as long as it's there.
 start_instead() {
   local taken=$reply
-  nothing_else() { only_herdrs "$old" "$(agent_resume_command "$1")" "$(agent_found_nothing "$1")"; }
+  nothing_else() {
+    only_herdrs "$old" "$(agent_resume_command "$1")" "$(agent_found_nothing "$1")" || only_herdrs "$old" "coh resume $who --back $1" "coh: $(back_found_nothing "$1")"
+  }
   nothing_else "$1" || return 1
   if [[ -z $new ]] && ! new_pane; then reply=$taken; return 1; fi
   # That took a moment. And it only closes if the new one can be used.
@@ -116,10 +123,40 @@ in_use() {
 # name_its_tab <pane>
 name_its_tab() { if [[ $who == *-general ]]; then name_tab "$1" general; else name_tab "$1" coordinator; fi; }
 
+# options: how a new start of it would be, in $agent_args, with its conversation if there is one, $id in $file. Needs $dir and
+# $place, and fills in $name, $model and $effort. Fails if the settings can't be read, and says so.
+options() {
+  local mode color compact project told base=""
+  name=${who%-coord}
+  if [[ -n $file ]] && agent_is_ours "$file" "$who"; then name=$(agent_titles "$file" | tail -1); fi
+  if [[ -n $place ]]; then no_repo=false; base=$(base_of "$dir"); fi
+  project=$(project_of "$dir") || return 1
+  if ! told=$(can_read "$project"); then say "$told, so it was left alone"; return 1; fi
+  mode=$(mode_of "$project") || return 1
+  # Only those that coh settings takes: with a wrong one Claude wouldn't start, and this one would be gone.
+  case $mode in auto | manual | acceptEdits) ;; *) say "Permissions is wrong in its settings: $mode. So it was left alone"; return 1 ;; esac
+  color=$(color_of "$project") || return 1
+  if [[ $who == *-general ]]; then agent_general_args "$name" "${who%-general}" "$mode" "$base" "$color"
+  else
+    coordinator_model "$project" || return 1
+    compact=$(compact_of "$project") || return 1
+    agent_coordinator_args "$name" "$dir" "$mode" "$compact" "$color" "$model" "$effort" "$who"
+  fi
+  if [[ -n $file ]]; then agent_args+=("${agent_resume_args[@]}" "$id"); fi
+}
+# settle <pane>: what belongs around it: the name of its tab, and a coordinator's dashboard.
+settle() {
+  name_its_tab "$1"
+  if [[ $who == *-coord && -x $dashboard/open.sh ]]; then
+    HERDR_WORKSPACE_ID=$ws COH_EMPTY_PROMPT=$empty "$dashboard/open.sh" 2>&1 | sed "s/^/$who: /" || say "its dashboard didn't open completely"
+  fi
+}
+restarted_prompt="You have just been restarted, with this conversation, and the user hasn't written since. Your background jobs and waits ended with the restart. Do now what your role says to do at each restart. Then wait for the user."
+
 # bring_back <checkout path of its worktree, or nothing>. Fails with 1 if it still needs something of the user's, with 3
 # if herdr hasn't started its pane yet, and with 4 if it or its pane is in use right now.
 bring_back() {
-  local place=$1 panes pane=$into id="" now running="" pid="" file="" name dir other base="" typed_there=false
+  local place=$1 panes pane=$into model="" effort="" id="" now running="" pid="" file="" name dir other typed_there=false
   local no_repo=true new="" opened="" screen="" first=unknown used=false reply="" old_closed=false learned=0 said had
   panes=$(herdr pane list --workspace "$ws" | jq -c .result.panes)
 
@@ -201,21 +238,7 @@ bring_back() {
   if [[ $(cd "$other" 2>/dev/null && pwd -P) != "$dir" ]]; then
     say "the shell in its pane is in another folder: go to $dir there, and run coh resume again in a terminal"; return 1
   fi
-  name=${who%-coord}
-  if [[ -n $file ]] && agent_is_ours "$file" "$who"; then name=$(agent_titles "$file" | tail -1); fi
-  local mode color compact project told model="" effort=""
-  if [[ -n $place ]]; then no_repo=false; base=$(base_of "$dir"); fi
-  project=$(project_of "$dir") || return 1
-  if ! told=$(can_read "$project"); then say "$told, so it was left alone"; return 1; fi
-  mode=$(mode_of "$project") || return 1
-  color=$(color_of "$project") || return 1
-  if [[ $who == *-general ]]; then agent_general_args "$name" "${who%-general}" "$mode" "$base" "$color"
-  else
-    coordinator_model "$project" || return 1
-    compact=$(compact_of "$project") || return 1
-    agent_coordinator_args "$name" "$dir" "$mode" "$compact" "$color" "$model" "$effort"
-  fi
-  if [[ -n $file ]]; then agent_args+=("${agent_resume_args[@]}" "$id"); fi
+  options || return 1
 
   # Its pane is only free once this has ended, so another one goes on then.
   if $typed_there; then
@@ -273,18 +296,45 @@ bring_back() {
     esac
     return 1
   fi
-  name_its_tab "$pane"
   local on="${model:+, model $model}${effort:+, effort $effort}$beside"
   if [[ -n $file ]]; then say "back, with its conversation, as $name on the phone$on"
   else say "started with a new conversation, as $name on the phone$on"; fi
 
+  settle "$pane"
   [[ $who == *-coord ]] || return 0
-  if [[ -x $dashboard/open.sh ]]; then
-    HERDR_WORKSPACE_ID=$ws COH_EMPTY_PROMPT=$empty "$dashboard/open.sh" 2>&1 | sed "s/^/$who: /" || say "its dashboard didn't open completely"
-  fi
-  if [[ -n $file ]]; then
-    send_prompt "$who" "You have just been restarted, with this conversation, and the user hasn't written since. Your background jobs and waits ended with the restart. Do now what your role says to do at each restart. Then wait for the user."
+  if [[ -n $file ]]; then send_prompt "$who" "$restarted_prompt"
   else send_prompt "$who" "$first_prompt"; fi
+}
+
+# back <conversation>: becomes the complete Claude of $who, in this very process, with the options of now. So herdr starts it
+# once, and nothing has to be ended. Without Resume, or if something is missing, it becomes the plain one that herdr starts by itself.
+back() {
+  local id=$1 place="" dir file name model="" effort="" no_repo=true mark
+  file=$(agent_transcript "$id") || true  # as when there is no folder with any
+  [[ -n $file ]] || die "$(back_found_nothing "$id")"
+  dir=$(agent_folder_of "$file")
+  cd "$dir" || die "the folder of its conversation can't be opened: $dir"
+  if [[ $(git rev-parse --path-format=absolute --git-dir 2>/dev/null) != "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]]; then place=$dir no_repo=false; fi
+  # The user is told of a Resume that can't be read by after_restart.
+  if (isnt_back() { :; }; stays_away "$dir") || [[ ! -r $prompt_file ]] || ! options; then agent_become "${agent_resume_args[@]}" "$id"; fi
+  mkdir -p "$data/state/back"
+  for mark in "$data"/state/back/*; do kill -0 "${mark##*/}" 2>/dev/null || rm -f "$mark"; done
+  : >"$data/state/back/$$"
+  agent_become "${agent_args[@]}"
+}
+# settle_in <pid>: for a Claude that came back like that, once: what belongs around it. It says then what the coordinator is to do
+# next, on stderr, and ends with 2, as a hook does that wakes it.
+settle_in() {
+  local empty="" probe="" pane=${HERDR_PANE_ID:-} ws=${HERDR_WORKSPACE_ID:-}
+  [[ $1 =~ ^[0-9]+$ ]] && rm "$data/state/back/$1" 2>/dev/null || return 0
+  if [[ -n $pane && -n $ws ]]; then
+    in_order "$ws"
+    learn_prompt "$pane" "$PWD" || true
+    settle "$pane"
+  fi >/dev/null 2>&1
+  [[ $who == *-coord ]] || return 0
+  echo "$restarted_prompt" >&2
+  return 2
 }
 
 # bring_back_alone <the same>: not while another coh resume is at it: herdr's plugin and the user may both run it.
@@ -402,12 +452,14 @@ into_pane() {
 }
 
 resume() {
-  local wanted="" only="" fresh=false ws path who project left=0 seen=false sessions restarted=false into="" later=()
+  local wanted="" only="" fresh=false ws path who project left=0 seen=false sessions restarted=false into="" later=() back="" settles=""
   while [[ $# -gt 0 ]]; do
     case $1 in
       --fresh) fresh=true ;;
       --after-restart) restarted=true ;;
       --workspace) only=${2:-}; [[ -n $only ]] || wrong resume "--workspace needs a value"; shift ;;
+      --back) back=${2:-}; [[ -n $back ]] || wrong resume "--back needs a value"; shift ;;
+      --settle) settles=${2:-}; [[ -n $settles ]] || wrong resume "--settle needs a value"; shift ;;
       --pane) into=${2:-}; [[ -n $into ]] || wrong resume "--pane needs a value"; shift ;;
       -*) wrong resume "resume doesn't know $1" ;;
       *) [[ -z $wanted ]] || wrong resume "resume takes one name, not also $1"; wanted=$1 ;;
@@ -419,6 +471,12 @@ resume() {
   [[ -z $into || -n $only ]] || wrong resume "--pane is only for what coh resume leaves behind" 1
   [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
   if $restarted; then after_restart; return; fi
+  if [[ -n $back$settles ]]; then
+    [[ $wanted =~ ^[a-z][a-z0-9_-]*-(coord|general)$ ]] || wrong resume "--back and --settle are only for herdr and its sessions" 1
+    who=$wanted
+    if [[ -n $back ]]; then back "$back"; else settle_in "$settles"; fi
+    return
+  fi
   sessions=$(sessions_open) || die "herdr didn't list its workspaces"
   while IFS='|' read -r ws who path <&3; do
     [[ -n $ws && ( -z $only || $ws == "$only" ) ]] || continue

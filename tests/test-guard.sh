@@ -216,13 +216,17 @@ when_it_fails_the_tool_runs() {
 }
 
 # guard_of <agent>: the hooks that Claude got in its --settings.
-guard_of() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls" | jq -c '.hooks // empty'; }
+guard_of() {
+  local given; given=$(sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls")
+  if [[ $given == /* ]]; then given=$(cat "$given"); fi  # a lead's and a worker's are in a file
+  jq -c '.hooks // empty' <<<"$given"
+}
 
 # ends_reviews <hooks>: the coh-review skill's hook is there, for all that can end a review, and runs as Claude Code runs it.
 ends_reviews() {
   equals "$(jq -c '[to_entries[] | select(any(.value[].hooks[]; .command | contains("/coh-watch/hook.sh"))) | .key] - ["SessionStart", "UserPromptSubmit"] | sort' <<<"$1")" \
     '["Interrupt","PostToolUse","SessionEnd","Stop","StopFailure","SubagentStop"]'
-  equals "$(jq -r '.PostToolUse[0].matcher' <<<"$1")" TaskStop
+  [[ $(jq -r '.PostToolUse[0].matcher' <<<"$1") == TaskStop* ]] || fail "it isn't told of a reviewer that was stopped"
   sh -c "$(jq -r '.Stop[0].hooks[0].command' <<<"$1")" <<<'{"hook_event_name": "Stop"}' || fail "the hook fails"
 }
 
@@ -237,7 +241,7 @@ a_coordinator_gets_it_and_the_general_session_does_not() {
   out=$(sh -c "$(jq -r '.PreToolUse[0].hooks[0].command' <<<"$hooks")" <<<'{"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": "/work", "tool_input": {"command": "rm a"}}')
   is_refused "rm a"
   called "agent start app-general"
-  equals "$(guard_of app-general)" ""
+  equals "$(guard_of app-general | jq -c 'keys')" '["SessionStart","Stop"]'  # only what has herdr start it again
 }
 
 leads_and_workers_do_not() {

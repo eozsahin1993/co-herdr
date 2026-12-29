@@ -134,11 +134,26 @@ small file per agent, `turns/<agent>.json` in the git folder of its worktree, wi
 committed, only you can read it, and it goes away with the worktree. Agents started before the hook was there are read by their
 screens, as before.
 
+After a restart, herdr starts each agent again, but by itself only with `claude --resume`. So each session has a hook that tells herdr
+beforehand what to run, and herdr starts it once, complete:
+
+- **A lead or a worker:** `claude` with the permission mode, the model, the effort and the settings of its last start, which are in a file
+  beside the one for its turns. A worker still can't ask you anything then. One that was cut off in the middle of what it was asked for,
+  or that waited for a background job, goes on by itself. One that you were chatting with waits for you.
+- **A coordinator or a general session:** `coh resume <name> --back <conversation>`. That reads the project's settings as they are
+  then, and becomes the Claude itself. Its hook opens the dashboard, and has the coordinator do its start routine.
+
+With the setting `Resume` off, that command becomes the plain Claude, and nobody goes on by themselves. A lead always comes back with its hook, as
+without that nobody would see what you write to it. Should one lack it after all, `may-merge.sh` says so.
+`coh resume` sees to a coordinator that came back plain, and so does herdr's plugin when herdr starts. They leave a complete one alone, so nobody is
+started twice.
+
 `wait-agent.sh --now` also says when you wrote to a lead, until the coordinator writes to it again, and `may-merge.sh` says no
-until then, or until you've said that it can be merged. That holds even if the lead is gone. So nothing is merged while you
-talk with it. The hook only gets the text of a message, not who sent it. What the coordinator, a lead or Claude Code
-itself sends is told by how it begins, and what the agent has scheduled by its text. Anything else counts as yours. So a
-scheduled prompt that Claude Code doesn't list as one, or sends in other words, does too, and a merge then waits for no reason.
+until then, or until you've said that it can be merged. That holds for a lead's workers too, and even if they are gone. So nothing is merged while you
+talk with one. If you answer a lead's question in its pane, the lead goes on, and the coordinator gets your words. The hook only gets the text of a message, not who sent it. What the coordinator, a lead or Claude Code
+itself sends is told by how it begins, and what the agent has scheduled by its text. Anything else counts as yours, also what you type after
+something you pasted. Only one of the coordinator's messages, pasted with nothing after it, can't be told from the real one. And a
+scheduled prompt that Claude Code doesn't list as one, or sends in other words, counts as yours, and a merge then waits for no reason.
 
 `wait-agent.sh` also waits out an agent's own background jobs, and a wake-up that is due once, so "I'll let you know when the run ends" doesn't count as
 finished. `watch-ci.sh` waits for every workflow of the commit, and says `success` only if none went wrong. It goes through `gh run list`, which works even with tokens that can't read `gh pr checks`.
@@ -177,6 +192,9 @@ whatever way, and keeps its verdict with the commit in the repo's git settings:
 | `branch.<branch>.coordChecked` | passed the coordinator's final check |
 | `branch.<branch>.coordSentBack` | the final check found something in |
 
+CI counts only where it ran on the branch itself, or on an earlier name of it. This repo first tries a commit on a branch under
+`try/`, where a run never fails. So no run under such a name counts, and no topic can be called that.
+
 `may-merge.sh` says no without a review, unless `Review` is `none`, and without a passed final check of the very commit to be
 merged. The coordinator's hook lets no `gh pr merge` through without its yes from the last ten minutes. A merge in any other
 way, such as on GitHub, isn't seen. A pull request from a fork is yours to review and merge there.
@@ -188,7 +206,7 @@ text, doesn't.
 
 ```bash
 sweep.sh                       # every topic's worktree in this repo, with a verdict
-sweep.sh --remove fix-login    # remove those still "done": worktree, agents, branches
+sweep.sh --remove fix-login    # remove those still "done" or "read": worktree, agents, branches
 sweep.sh --check fix-login     # one topic, and what would be lost if it were dropped
 sweep-loop.sh                  # remove what's "done" every hour, until the session ends
 ```
@@ -196,12 +214,17 @@ sweep-loop.sh                  # remove what's "done" every hour, until the sess
 | Verdict | Meaning |
 |---|---|
 | `done` | everything is in the default branch, or in its merged pull request |
-| `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, or a branch with nothing committed yet |
+| `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, a branch with nothing committed yet, or a pull request that its lead has open from another branch |
+| `read` | its branch is merged, but its lead waits for the coordinator or was cut off, you wrote to it or a worker, or it has commits in another branch that isn't merged: the coordinator reads that first |
 | `ask` | commits in no merged pull request, so only you can say they're abandoned |
 
 The coordinator sweeps at each start and after every merge. In between, `sweep-loop.sh` does it every hour. It's a plain
 script, so it costs no tokens. It leaves alone any worktree with a tab whose agent is working or blocked. A worktree stays
 only while something in it is open, including anything that waits on you.
+
+A lead can have more to do than its worktree's branch shows. So `sweep.sh` also looks at every branch that was checked out there, at those
+that the lead had reviewed elsewhere, as in a clone or a second worktree, which `review.sh` notes as `branch.<branch>.coordLead`, at the open pull requests that its session and its workers' have worked with, which Claude Code notes in the conversation, and at what its hook has written
+down about its turns.
 
 `/coh cleanup` runs `cleanup.sh`, which finds out where you typed it. A lead that runs it is working itself, so it only checks,
 and leaves the rest to a small process of its own. Once the lead's turn is over, that has `sweep.sh` check everything again,
@@ -254,7 +277,7 @@ A coordinator that already runs gets the hook at its next start: close its Claud
 bin/coh                  the command: starts a coordinator with Remote Control, the role and its own worktree
 bin/init.sh              what coh init sees to first: logins, trust, herdr itself
 bin/existing.sh          finds the coordinator a project has already, for coh init and /coh
-bin/resume.sh            brings coordinators back after a restart of herdr
+bin/resume.sh            coh resume: brings coordinators back after a restart of herdr
 bin/open.sh              coh open, and what the key in herdr does
 bin/key.sh               coh key: that key, in herdr's config
 bin/uninstall.sh         coh uninstall
@@ -298,7 +321,7 @@ already running go on working.
 
 New in 0.4.0. `herdr plugin install` clones this repo into a folder of herdr's own, and runs `get.sh --plugin` there. That installs co-herdr where it
 always goes, `~/.local/share/co-herdr`, so an update or removal of the plugin never pulls the links from under a running coordinator.
-What herdr then calls is `coh`: `coh open` for the key, and `coh resume --after-restart` when its server starts. Without the
+What herdr then calls is `coh`: `coh open` for the key, and `coh resume --after-restart` when its server starts, for coordinators that came back incomplete. Without the
 marketplace, `get.sh` links the plugin from co-herdr's own folder. herdr's name for it is `heel`.
 
 ### The panes' program

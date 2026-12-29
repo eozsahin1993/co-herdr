@@ -185,7 +185,7 @@ out stays the default:
   max effort for this one".
 - **They count from the next start of each**: leads and workers when they are started, the coordinator once it's restarted. For that,
   close its Claude, and run `coh resume` in a terminal. The general session always has your default. After a restart of herdr, herdr itself
-  brings leads and workers back, and without their effort: they go on at the default one.
+  brings everyone back: leads and workers with the model and the effort of their last start, the coordinator with what is set by then.
 
 co-herdr passes on what you write as it is, so everything that `claude --model` and `claude --effort` take works: `opus`, a full
 model name, `low` to `max`. It asks Claude Code what becomes of it, when you set it and at each start:

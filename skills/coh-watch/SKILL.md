@@ -34,7 +34,9 @@ It prints one word after the agent's name, and below it what the agent said. The
   still runs. One that says "I'll be notified when the run ends" isn't
   finished, and this waits past that. What it has scheduled again and again holds nobody up. A worker's last message is its report, and is printed whole.
 - `failed`: an error ended its turn, such as a usage limit. `stopped`: someone pressed Esc in its pane.
-- `cut off`: it was started again in the middle of its work, and waits for a prompt: a job that it waited for is gone too.
+- `cut off`: it was started again in the middle of its work, as by a restart of herdr. A job that it waited for is gone too.
+  If a coordinator or a lead had asked for that work, it goes on by itself within seconds, and the line says so: wait again.
+  If not, it waits for a prompt.
 - `died`: its process is gone in the middle of its work. `gone`: it isn't there any more, or not
   by that name, with what is written down of it.
 
@@ -78,9 +80,10 @@ It looks at the project's `Merge:` setting, what the user said about this topic,
 request, that its head is the commit you checked, and CI on that commit. Each
 `no` rules the merge out. Each `if` is for you to judge, and so are the user's rules, which it prints first. `yes` comes with the
 option for `gh pr merge` that takes that commit and no later one. It says `no` too if the user
-wrote to the lead since you last did, whether that lead is still there or not. Then ask the lead what came of it,
+wrote to the lead since you last did, or to a worker of that lead, whether they are still there or not. Then ask the lead what came of it,
 or the user: a word of theirs that it can be merged, kept with `topic.sh`, ends that. For a lead without the
-hook that writes this down it's an `if`: look with `wait-agent.sh <lead> --now`.
+hook that writes this down it's an `if`: look with `wait-agent.sh <lead> --now`. What they answered in its pane, to a
+question of the lead's own, is an `if` in their words: it's a no if they are against it.
 
 ## What the user said about a topic
 

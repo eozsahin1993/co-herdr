@@ -39,9 +39,17 @@ ready_is_refused_until_all_is_right() {
 skipped_checks_are_said() {
   done_topic; ci completed skipped; ready; handed_over; has "all of checks was skipped"; lacks "CI green"
   jq -c '. + [.[0] + {event: "push", conclusion: "success", databaseId: 2}]' "$FAKE/runs" >"$T/runs"; mv "$T/runs" "$FAKE/runs"
+  # By how they went, not by a word in the name of the branch.
+  cp "$FAKE/runs" "$T/both"; jq -c '.[:1] | map(. + {headBranch: "fix/success-toast"})' "$T/both" >"$FAKE/runs"; asks; ready; handed_over; has "all of checks was skipped"; lacks "CI green"; cp "$T/both" "$FAKE/runs"
   asks; ready; handed_over; lacks skipped; has "CI green"; called "gh run list --branch feat/x --commit $head"
   # The branch had another name when they ran.
   jq -c 'map(. + {headBranch: "feat/old", conclusion: "failure", databaseId: 3})' "$FAKE/runs" >"$T/runs"; mv "$T/runs" "$FAKE/runs"; asks; ready; refused "CI isn't green: checks is failure"
+  # A try before the push is none, however it went.
+  jq -c 'map(. + {headBranch: "try/1a2b3c4-1766990000", conclusion: "success"})' "$FAKE/runs" >"$T/tried"; cp "$FAKE/runs" "$T/runs"; cp "$T/tried" "$FAKE/runs"
+  asks; ready; refused "CI hasn't run on feat/x at ${head:0:7}, only on a try of it"; mv "$T/runs" "$FAKE/runs"
+  # Even two others, and the later one is green: may-merge.sh says no as well.
+  jq -c '[.[0] + {headBranch: "feat/older"}, .[0] + {headBranch: "feat/old", conclusion: "success", databaseId: 9}]' "$FAKE/runs" >"$T/runs"; mv "$T/runs" "$FAKE/runs"
+  asks; ready; refused "CI isn't green: checks is failure"
 }
 
 all_that_is_missing_is_said_at_once() {
@@ -168,12 +176,12 @@ one_that_was_killed_before_the_wait_is_dead_too() {
   exits 1 "$wait_agent" feat-y; has "no live agent named feat-y"
 }
 
-one_that_was_started_again_waits_for_a_prompt() {
+one_that_was_started_again_was_cut_off() {
   lead; asks; killed; event SessionStart '{source: "resume"}'
-  passes "$wait_agent" feat-x --now; equals "$out" "feat-x cut off: it was started again in the middle of its work"
+  passes "$wait_agent" feat-x --now; equals "$out" "feat-x cut off: it was started again in the middle of its work, and goes on by itself in a moment"
   # Also if that was told as its death before, or as it waited for CI, which can't wake it any more.
-  CLAUDE_PID=$$ asks; killed; exits 1 "$wait_agent" feat-x; has died; event SessionStart '{source: "resume"}'; says "feat-x cut off: it was started again in the middle of its work"
-  asks; stop "CI runs" "$job"; killed; event SessionStart '{source: "resume"}'; says "feat-x cut off: it was started again in the middle of its work"
+  CLAUDE_PID=$$ asks; killed; exits 1 "$wait_agent" feat-x; has died; event SessionStart '{source: "resume"}'; says "feat-x cut off: it was started again in the middle of its work, and goes on by itself in a moment"
+  asks; stop "CI runs" "$job"; killed; event SessionStart '{source: "resume"}'; says "feat-x cut off: it was started again in the middle of its work, and goes on by itself in a moment"
   asks; passes "$handover" answered </dev/null; stop "Yes." "$job"; killed; event SessionStart '{source: "resume"}'; says "feat-x answered"
 }
 
@@ -425,7 +433,7 @@ check its_words_are_marked_as_its_own
 check an_answer_comes_with_it
 check a_killed_lead_is_dead_and_not_done
 check one_that_was_killed_before_the_wait_is_dead_too
-check one_that_was_started_again_waits_for_a_prompt
+check one_that_was_started_again_was_cut_off
 check one_that_is_killed_as_its_job_runs_is_dead
 check one_that_the_user_closed_isnt_dead
 check one_that_herdr_drops_in_between_is_said

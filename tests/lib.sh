@@ -200,6 +200,9 @@ passed() {
   done
 }
 
+# session_settings <agent>: what a lead or a worker was given with --settings, which comes last: a file.
+session_settings() { cat "$(sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls")"; }
+
 # worktree <branch>: a linked worktree on a new branch from main. Its path is in $path.
 worktree() {
   path="$T/worktrees/${1//\//-}"

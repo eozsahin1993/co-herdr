@@ -169,7 +169,7 @@ case "${1:-} ${2:-}" in
       jq -nc --arg name "$3" '{workspace_id: "w-\($name)", pane_id: "p-\($name)", name: $name, agent_status: "idle"}' >>"$FAKE/agents"
     fi
     echo '{}' ;;
-  "agent focus"|"notification show") ;;
+  "agent focus"|"notification show"|"pane report-agent-session") ;;
   # Another session of herdr, where $FAKE/agents-elsewhere run.
   "--session default") if [[ "${*:3}" == "agent list" ]]; then list agents-elsewhere | jq '{result: {agents: .}}'; fi ;;
   "server reload-config" | "plugin pane") ;;
