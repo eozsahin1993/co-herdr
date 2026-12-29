@@ -215,7 +215,7 @@ an update from before it, such as `coh update`, stops at 0.4.0 and says so. Then
 and doesn't know `update`: run `git pull` and then `./install.sh` in it.
 
 The versions after 0.4.0 don't know the old names any more. A session that was started before 0.4.0 still goes by them: before you
-update further, let the leads finish, end the coordinators with `/exit`, and bring them back with `heel resume`.
+update further, let the leads finish, end the coordinators and general sessions with `/exit`, and bring them back with `heel resume`.
 
 What you have to change yourself, if you have it:
 

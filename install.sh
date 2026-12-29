@@ -72,7 +72,7 @@ to_0_4_0() {
     echo "missing  0.4.0: only that one can bring over an install from before it, so run: git -C $here checkout v0.4.0 && $here/install.sh && $latest" >&2
     exit 1
   fi
-  echo "version  v0.4.0 for now, as only that one can bring over an install from before it. For the latest: end the coordinators that are open with /exit once their leads are done, bring them back with heel resume, then run: $latest"
+  echo "version  v0.4.0 for now, as only that one can bring over an install from before it. For the latest: end the coordinators and general sessions that are open with /exit once their leads are done, bring them back with heel resume, then run: $latest"
   exec "$here/install.sh"
 }
 if from_before; then to_0_4_0; fi
@@ -132,7 +132,7 @@ if ! $dry; then
   fi
   if [[ ! -e $home_data && ! -L $home_data ]]; then mkdir -p "$(dirname "$home_data")" && ln -s "$data" "$home_data"; fi
 elif [[ ! -e $data ]]; then echo "would make $data, for your settings, and $new_state, for what scripts remember"; fi
-if [[ -L $data/projects/projects ]]; then echo "note     your link $data/projects/projects is inside of projects/, where it doesn't count. It belongs in the place of that folder"; fi
+if [[ ! -L $data/projects && -L $data/projects/projects ]]; then echo "note     your link $data/projects/projects is inside of projects/, where it doesn't count. It belongs in the place of that folder"; fi
 
 link "$here/bin/heel" "$HOME/.local/bin/heel"
 link "$here/roles/coordinator.md" "$data/coordinator.md"
