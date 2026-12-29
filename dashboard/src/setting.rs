@@ -291,7 +291,7 @@ impl Key {
             Key::CompactAt => {
                 "How long the coordinator's chat gets, in tokens, before it's summarized. default: your own /autocompact."
             }
-            Key::Resume => "What happens to your sessions when herdr has restarted.",
+            Key::Resume => "What your sessions do when herdr has restarted.",
             Key::Animations => "Whether the report and usage panes move.",
             Key::MessageColor => "The background of your own messages in Claude's chat.",
             Key::Model(Role::Coordinator) => "The model of the coordinator, the one you talk to.",
@@ -313,8 +313,8 @@ impl Key {
             (Key::Permissions, "auto") => " auto: ordinary steps run, and risky ones are checked.",
             (Key::Permissions, "manual") => " manual: nothing, you approve each step.",
             (Key::Permissions, "acceptEdits") => " acceptEdits: they change files, but ask before commands.",
-            (Key::Resume, "on") => " on: they come back by themselves, and go on.",
-            (Key::Resume, "off") => " off: you run coh resume in a terminal, and leads wait.",
+            (Key::Resume, "on") => " on: they come back and go on.",
+            (Key::Resume, "off") => " off: they wait for you, or for coh resume.",
             (Key::Animations, "on") => " on: what works has a spinner.",
             (Key::Animations, "off") => " off: they stand still, which costs the computer a little less.",
             (Key::MessageColor, "off") => " off: none.",

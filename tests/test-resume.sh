@@ -374,6 +374,7 @@ one_that_cant_or_shouldnt_be_complete_becomes_the_plain_one() {
 what_belongs_to_it_comes_once() {
   shell_of_its_own; ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"; cd "$path" || exit 1
   runs_claude p1 idle --remote-control web --append-system-prompt-file role --resume c1
+  jq -nc '{workspace_id: "w1", pane_id: "p1", name: "web-coord", agent: "claude", agent_status: "idle"}' >>"$FAKE/agents"
   local back="$HOME/.config/heel/state/back"; export HERDR_PANE_ID=p1 HERDR_WORKSPACE_ID=w1
   passes "$root/bin/coh" resume web-coord --settle 4711; equals "$out" ""; not_called "pane "
   mkdir -p "$back"; : >"$back/4711"; exits 2 "$root/bin/coh" resume web-coord --settle 4711; has "You have just been restarted"; called "pane rename"

@@ -126,11 +126,16 @@ its branch.
 
 ## After a restart
 
-When herdr's server restarts, as with a reboot, herdr opens the workspaces again and continues each Claude
-conversation. Leads and workers come back with all their options, and those in the middle of their work go on. A coordinator
-comes back without the options Claude was started with: it then has no status line, ignores
-`Compact at`, loses its role when its chat is next summarized, and may be missing from your phone. In a terminal in any
-herdr pane:
+When herdr's server restarts, as with a reboot, herdr opens the workspaces again and continues each Claude conversation.
+
+**From 0.4.0 on this goes by itself.** Everyone comes back as they were: coordinators with their role, their dashboard and on
+your phone, leads and workers with their model and settings. A coordinator does its start routine, and a lead or a worker that was in the
+middle of its work goes on. One that you had ended with `/exit` stays ended. With the setting `Resume` off, nobody goes on by
+themselves: leads and workers wait for a prompt, and the coordinator for `coh resume`.
+
+**Before 0.4.0, and for one that came back incomplete**, there is `coh resume`. Such a coordinator has no status line, ignores
+`Compact at`, loses its role when its chat is next summarized, and may be missing from your phone. That can happen to one that was
+started before the update, or that had no turn yet. In a terminal in any herdr pane:
 
 ```bash
 coh resume                    # every coordinator and general session that needs it
@@ -150,7 +155,7 @@ coordinator with its dashboard too. `coh resume` says what it did with each:
 
 Claude Code may ask how to continue a long, old conversation. Answer it in the pane.
 
-Leads and workers aren't covered, as herdr continues them itself, with all their options.
+`coh resume` leaves leads and workers alone.
 
 `coh resume` also names the tabs of open sessions `coordinator` and `general` if they still have herdr's number for a
 name. It never renames one you named.

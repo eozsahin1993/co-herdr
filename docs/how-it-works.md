@@ -134,10 +134,19 @@ small file per agent, `turns/<agent>.json` in the git folder of its worktree, wi
 committed, only you can read it, and it goes away with the worktree. Agents started before the hook was there are read by their
 screens, as before.
 
-After a restart, herdr starts each agent again, but only with `claude --resume`. So the same hook tells it the whole command:
-the permission mode, the model, the effort and the settings, which are in a file beside the one for its turns. A worker still
-can't ask you anything then. A lead or a worker that was cut off in the middle of what it was asked for, or that waited for a
-background job, goes on by itself. One that you were chatting with waits for you.
+After a restart, herdr starts each agent again, but by itself only with `claude --resume`. So each session has a hook that tells herdr
+beforehand what to run, and herdr starts it once, complete:
+
+- **A lead or a worker:** `claude` with the permission mode, the model, the effort and the settings of its last start, which are in a file
+  beside the one for its turns. A worker still can't ask you anything then. One that was cut off in the middle of what it was asked for,
+  or that waited for a background job, goes on by itself. One that you were chatting with waits for you.
+- **A coordinator or a general session:** `coh resume <name> --back <conversation>`. That reads the project's settings as they are
+  then, and becomes the Claude itself. Its hook opens the dashboard, and has the coordinator do its start routine.
+
+With the setting `Resume` off, that command becomes the plain Claude, and nobody goes on by themselves. A lead always comes back with its hook, as
+without that nobody would see what you write to it. Should one lack it after all, `may-merge.sh` says so.
+`coh resume` sees to a coordinator that came back plain, and so does herdr's plugin when herdr starts. They leave a complete one alone, so nobody is
+started twice.
 
 `wait-agent.sh --now` also says when you wrote to a lead, until the coordinator writes to it again, and `may-merge.sh` says no
 until then, or until you've said that it can be merged. That holds for a lead's workers too, and even if they are gone. So nothing is merged while you
@@ -260,7 +269,7 @@ A coordinator that already runs gets the hook at its next start: close its Claud
 bin/coh                  the command: starts a coordinator with Remote Control, the role and its own worktree
 bin/init.sh              what coh init sees to first: logins, trust, herdr itself
 bin/existing.sh          finds the coordinator a project has already, for coh init and /coh
-bin/resume.sh            brings coordinators back after a restart of herdr
+bin/resume.sh            coh resume: brings coordinators back after a restart of herdr
 bin/open.sh              coh open, and what the key in herdr does
 bin/key.sh               coh key: that key, in herdr's config
 bin/uninstall.sh         coh uninstall
@@ -304,7 +313,7 @@ already running go on working.
 
 New in 0.4.0. `herdr plugin install` clones this repo into a folder of herdr's own, and runs `get.sh --plugin` there. That installs co-herdr where it
 always goes, `~/.local/share/co-herdr`, so an update or removal of the plugin never pulls the links from under a running coordinator.
-What herdr then calls is `coh`: `coh open` for the key, and `coh resume --after-restart` when its server starts. Without the
+What herdr then calls is `coh`: `coh open` for the key, and `coh resume --after-restart` when its server starts, for coordinators that came back incomplete. Without the
 marketplace, `get.sh` links the plugin from co-herdr's own folder. herdr's name for it is `heel`.
 
 ### The panes' program
