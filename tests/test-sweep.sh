@@ -372,6 +372,10 @@ a_branch_that_it_only_had_reviewed_is_its_own_too() {
   git config --unset branch.feat/y.coordLead
   (cd "$T/worktrees/feat-y" && TURN_FILE="$repo/.git/worktrees/feat-x/turns/feat-x.json" "$root/skills/coh-review/review.sh" diff feat/y >/dev/null 2>&1)
   verdict keep feat/x "its lead has pull request #8 open too, from feat/y"
+  # Or in a clone, which has settings of its own.
+  git config --unset branch.feat/y.coordLead; git clone -q -b feat/y "$repo" "$T/clone"
+  (cd "$T/clone" && TURN_FILE="$repo/.git/worktrees/feat-x/turns/feat-x.json" "$root/skills/coh-review/review.sh" diff feat/y >/dev/null 2>&1)
+  verdict keep feat/x "its lead has pull request #8 open too, from feat/y"
   # The coordinator is no topic.
   workspace w2 "$T/worktrees/feat-y" app-coord; verdict keep feat/x "its lead has pull request #8 open too, from feat/y"
   jq -c 'if .workspace_id == "w2" then .label = "feat-y" else . end' "$FAKE/workspaces" >"$T/spaces"; cp "$T/spaces" "$FAKE/workspaces"

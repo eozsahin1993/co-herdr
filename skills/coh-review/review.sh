@@ -103,9 +103,10 @@ base=$(git rev-parse --verify --quiet "refs/remotes/origin/$default" || git rev-
 tree=$(git worktree list --porcelain | awk -v ref="branch refs/heads/$branch" '/^worktree /{at = substr($0, 10)} $0 == ref {print at}')
 
 if [[ $kind == diff ]]; then
-  # The lead has its file in its own worktree, wherever it has gone to work: its reviewer and its workers know that too.
+  # The lead has its file in its own worktree, wherever it has gone to work: its reviewer and its workers know that too. That is where
+  # sweep.sh looks, not in a clone.
   lead_tree=$(turn_tree "${TURN_FILE:-}") || lead_tree=$(git rev-parse --show-toplevel)
-  if [[ $tree != "$lead_tree" ]]; then git config "branch.$branch.coordLead" "$(basename "$lead_tree")" 2>/dev/null || true; fi
+  if [[ $tree != "$lead_tree" ]]; then git -C "$lead_tree" config "branch.$branch.coordLead" "$(basename "$lead_tree")" 2>/dev/null || true; fi
 fi
 
 # The lead's pane: the agent that kickoff named after the branch, or else one in its worktree.
