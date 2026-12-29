@@ -404,9 +404,14 @@ take_out() {
   remove_empty "$kept" || true
   echo "moved    your link to $inner out of projects/, into its place"
 }
-# is_out: whether a run was stopped in there. put_back goes on: without perl, the link may have no place yet.
-out="$new_data/projects.before-heel"
-is_out() { is_folder "$out" && [[ -L $out/projects || -z $(ls -A "$out") ]]; }
+# is_out: whether a run was stopped in there, also one from before the name Heel. put_back goes on, in $out: without perl, the
+# link may have no place yet.
+is_out() {
+  for out in "$new_data/projects.before-heel" "$new_data/projects$old_kept"; do
+    if is_folder "$out" && [[ -L $out/projects || -z $(ls -A "$out") ]]; then return 0; fi
+  done
+  return 1
+}
 put_back() {
   if [[ -L $out/projects ]]; then
     inside "$out/projects"
@@ -440,7 +445,7 @@ look() {
   fi
   if [[ -L $old_data && -d $old_data && ! $old_data -ef $new_data ]]; then
     # Moved before, with another XDG_CONFIG_HOME: it stays there. Any other link is the user's own folder.
-    if [[ $(readlink "$old_data") == /?*/"${new_data##*/}" && -L $old_data/coordinator.md && -L $old_data/state ]]; then new_data=$(readlink "$old_data") out="$new_data/projects.before-heel"
+    if [[ $(readlink "$old_data") == /?*/"${new_data##*/}" && -L $old_data/coordinator.md && -L $old_data/state ]]; then new_data=$(readlink "$old_data")
     elif ! there "$new_data"; then todo+=("$old_data")
     else
       echo "note     $old_data is a link to $(readlink "$old_data"), and that is what counts, not $new_data: remove one of the two" >&2

@@ -50,6 +50,9 @@ a_link_that_ended_up_inside_projects_takes_its_place() {
   another_home; own_repos; ln -s "$new" "$old"; passes "$root/install.sh"; mkdir "$new/projects"; their_scripts
   passes "$root/bin/move.sh" --dry-run; has "would put your link to"
   passes "$root/install.sh"; in_place; links_arrived; again; no_file "$new/projects.before-heel"
+  # And one that the version before the name Heel was stopped in.
+  mkdir "$new/projects.before-co-herdr"; mv "$new/projects" "$new/projects.before-co-herdr/"
+  passes "$root/install.sh"; in_place; links_arrived; again; no_file "$new/projects.before-co-herdr"
 }
 but_not_over_settings_of_its_own() {
   places; own_repos; installed "$old"; mkdir "$old/projects"; echo "- Merge: you" >"$old/projects/web.md"; their_scripts
