@@ -27,6 +27,16 @@ another_disk() {
   stand_in "$T/disk" mv "from=\${@: -2:1} to=\${!#}; [[ \${from%/*} == \"\${to%/*}\" ]] || { echo \"\$*\" >>\"$T/crossed\"; exit 1; }"
   PATH="$T/disk:$PATH"
 }
+# in_trouble <what>: the call of the system by which a folder and its link trade places does that instead, in perl. The link is
+# made by then. Each time leaves a mark.
+in_trouble() {
+  export TROUBLE=$1
+  [[ ! -d $T/trouble ]] || return 0
+  # shellcheck disable=SC2016  # for the script it writes
+  stand_in "$T/trouble" perl 'case ${2:-} in *"syscall("*)
+    set -- "$1" "sub trouble { open(my \$mark, \">>\", \"'"$T"'/troubled\"); close(\$mark); $TROUBLE } ${2//syscall(/trouble(}" "${@:3}" ;; esac'
+  PATH="$T/trouble:$PATH"
+}
 without_perl() { mkdir -p "$T/noperl"; printf '#!/bin/sh\nexit 127\n' >"$T/noperl/perl"; chmod +x "$T/noperl/perl"; PATH="$T/noperl:$PATH"; }
 setting() { "$root/skills/heel-settings/settings.sh" --project app get "$1"; }
 leads_to() { [[ -L $1 ]] || fail "$1 is no link"; equals "$(readlink "$1")" "$2"; }
