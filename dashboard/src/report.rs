@@ -16,7 +16,6 @@ use crate::time::{now, span};
 use crate::Screen;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -645,7 +644,7 @@ impl Report {
         let state = crate::state();
         let is_queue = |name: &str| name.starts_with("queue.") && name.ends_with(".json");
         let some =
-            fs::read_dir(state).is_ok_and(|files| files.flatten().any(|file| is_queue(&file.file_name().to_string_lossy())));
+            fs::read_dir(&state).is_ok_and(|files| files.flatten().any(|file| is_queue(&file.file_name().to_string_lossy())));
         if !some {
             return vec![];
         }
@@ -707,7 +706,7 @@ impl Report {
             ours.filter_map(|space| topic(space, &agents, &tabs, &looks, work, &marks)).collect()
         } else {
             // No worktrees here: another agent sits beside the coordinator, in its workspace.
-            let here = env::var("HERDR_WORKSPACE_ID").ok();
+            let here = herdr::space();
             let beside = |agent: &&Agent| agent.space == here && !agent.name.as_deref().unwrap_or_default().ends_with("-coord");
             let name = |agent: &Agent| clean(agent.name.as_deref().filter(|name| !name.is_empty()).unwrap_or("unnamed"));
             agents.iter().filter(beside).map(|agent| card(name(agent), Some(agent), None, &[], &looks)).collect()
@@ -1134,6 +1133,10 @@ fn dots(stages: &[Stage], busy: bool, gap: usize, p: &Palette, beat: Option<Beat
     }
     out
 }
+
+#[cfg(test)]
+#[path = "tests/report.rs"]
+mod in_a_world;
 
 #[cfg(test)]
 mod tests {
