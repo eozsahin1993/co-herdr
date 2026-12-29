@@ -43,8 +43,11 @@ relative_links_lead_there_too() { stopped_anywhere here_relative leads_there; }
 # The one with the fewest steps, so it's this one that waits as in real use.
 the_whole_folder_as_a_link_too() { pause=real stopped_anywhere here_whole whole_there; }
 without_perl_a_link_inside_projects_too() { without_perl; early=no stopped_anywhere here_inside inside_there; }
+# shellcheck disable=SC2016  # perl's
+where_the_two_cant_trade_places_too() { in_trouble 'kill "KILL", $$; sleep 1'; stopped_anywhere here_before all_there; }
 a_leftover_folder_too() { stopped_anywhere here_leftover leftover_there; }
 
 checks stopped_halfway_the_next_one_goes_on from_the_oldest_place_too links_arrive_too relative_links_lead_there_too \
-  the_whole_folder_as_a_link_too without_perl_a_link_inside_projects_too a_leftover_folder_too
+  the_whole_folder_as_a_link_too without_perl_a_link_inside_projects_too \
+  where_the_two_cant_trade_places_too a_leftover_folder_too
 finish

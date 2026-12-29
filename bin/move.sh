@@ -59,38 +59,55 @@ replace() {
   ours "$1"; ours "$2"
   if is_folder "$2"; then stay "$2 is a folder"; fi
   # shellcheck disable=SC2016  # perl's
-  if perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1' "$1" "$2" 2>/dev/null; then return; fi
+  if perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1' "$1" "$2" 2>/dev/null && ! there "$1"; then return; fi
   if [[ -L $2 ]]; then remove "$2"; fi
   rename "$1" "$2"
 }
 # swap <folder> <to> <link>: renames it, and leaves a link to <link> in its place. Fails if it can't be renamed, as when
-# it's a disk of its own. Whoever looks there in between must never find nothing. So the link is made first, at <to>,
-# and the system lets the two trade places at once: renameatx_np on a Mac, renameat2 on Linux, by their numbers, as
-# perl has no name for them. Where that doesn't go, there is a moment without either, and put_links goes on if this
-# is stopped in it.
+# it's a disk of its own. Whoever looks there in between must never find nothing. So the first way has no such moment. The
+# others have one, and put_link goes on if this is stopped in it.
+# What a way says of itself doesn't count, only whether that folder has arrived: a system can also kill who asks it for
+# the first one, or say yes and do nothing.
 swap() {
-  local status=0
+  local way status folder
   ours "$1"; ours "$2"
   if there "$2"; then stay "$2 is there already"; fi
   remove "$1.probe"; ln -s "$3" "$1.probe" 2>/dev/null || return 1
-  if perl -e 1 2>/dev/null; then
-    # shellcheck disable=SC2016  # perl's
-    perl -e '
-      use Config;
-      my ($from, $to, $link) = @ARGV;
-      my %number = (darwin => 488, "linux-x86_64" => 316, "linux-aarch64" => 276);
-      my $number = $number{$^O} || $number{"$^O-" . ($Config{archname} =~ /^([^-]+)/)[0]};
-      if ($number && symlink($link, $to)) {
-        exit 0 if syscall($number, -2, $from, -2, $to, 2) == 0;
-        unlink($to);
-      }
-      rename($from, $to) or exit 1;
-      symlink($link, $from);
-      exit 0' "$@" 2>/dev/null || status=1
-  else rename "$1" "$2" || status=1; fi
-  if (( status == 0 )); then put_link "$1"; else remove "$1.probe"; fi
-  return $status
+  folder=$(number_of "$1")
+  for way in trade_places rename_and_link move_it; do
+    status=0; "$way" "$@" || status=$?
+    # Someone may have made a new one at the old place by now, or at the new one before.
+    if is_folder "$2" && { ! is_folder "$1" || [[ $(number_of "$2") == "$folder" ]]; }; then put_link "$1"; return 0; fi
+    if [[ -L $2 && $(readlink "$2") == "$3" ]]; then remove "$2"; fi  # the link that was to trade places
+    if [[ $way == rename_and_link && $status == 1 ]]; then break; fi  # the system refuses it, so nothing else can either
+  done
+  remove "$1.probe"
+  return 1
 }
+# number_of <folder>: which one it is, whatever its name.
+number_of() { local number; read -r number _ < <(ls -di "$1" 2>/dev/null) || true; echo "${number:-}"; }
+# trade_places <folder> <to> <link>: the link is made at <to>, and the system lets the two trade places at once: renameatx_np
+# on a Mac, renameat2 on Linux, by their numbers, as perl has no name for them.
+# This and the next one are silent, also when the shell would say that perl was killed.
+trade_places() {
+  # shellcheck disable=SC2016  # perl's
+  perl -e '
+    use Config;
+    my ($from, $to, $link) = @ARGV;
+    my %number = (darwin => 488, "linux-x86_64" => 316, "linux-aarch64" => 276);
+    my $number = $number{$^O} || $number{"$^O-" . ($Config{archname} =~ /^([^-]+)/)[0]};
+    exit 1 if !$number || !symlink($link, $to);
+    exit 0 if syscall($number, -2, $from, -2, $to, 2) == 0;
+    unlink($to);
+    exit 1' "$@"
+} 2>/dev/null
+# rename_and_link <the same>: right after each other, in one program. Ends with 1 only if it can't be renamed.
+rename_and_link() {
+  # shellcheck disable=SC2016  # perl's
+  perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1; symlink($ARGV[2], $ARGV[0]); exit 0' "$@"
+} 2>/dev/null
+# move_it <the same>: where perl doesn't run. put_link makes the link. Not to another disk, where mv would copy and delete.
+move_it() { [[ $(disk "$1") == "$(disk "$(dirname "$2")")" ]] && rename "$1" "$2"; }
 # put_link <place>: the link that swap and settle make ready beside a place first, in that place, if nothing is there.
 put_link() {
   [[ -L $1.probe ]] || return 0

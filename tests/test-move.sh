@@ -329,6 +329,27 @@ one_stopped_while_the_two_trade_places_goes_on() {
   another_home; before "$old"; passes "$root/install.sh"; rm "$old"; ln -s "$new" "$old.probe"
   passes "$root/install.sh"; in_place; kept_all; again
 }
+# A system can refuse the call by which the two trade places, kill who asks for it, before it or after, or say yes and do
+# nothing. Then it goes another way at once, and the user sees nothing of it.
+it_moves_where_the_two_cant_trade_places() {
+  local what
+  # shellcheck disable=SC2016  # perl's
+  for what in 'return -1' 'kill "KILL", $$; sleep 1' 'kill "SYS", $$; sleep 1' 'return 0' 'syscall($_[0], $_[1], $_[2], $_[3], $_[4], $_[5]); kill "KILL", $$; sleep 1'; do
+    in_trouble "$what"; rm -f "$T/troubled"
+    another_home; before "$old"; before "$older"
+    passes "$root/bin/move.sh"; equals "$out" "moved    $old to $new
+note     $older wasn't in use any more, so what is in it doesn't count. It's $older.before-heel now
+moved    $new/state to $state"
+    [[ -e $T/troubled ]] || fail "it never came to that call"
+    in_place; kept_all; leads_to "$older" "$new"; [[ -f $older.before-heel/settings.md ]] || fail "what was put aside is gone"; again "$root/bin/move.sh"
+    # What such a run of an older version left: it believed the answer.
+    another_home; before "$old"; mkdir -p "${new%/*}"; ln -s "$new" "$new"
+    passes "$root/bin/move.sh"; lacks "couldn't"; in_place; kept_all; again "$root/bin/move.sh"
+  done
+  # A perl that says yes to all of it.
+  stand_in "$T/liar" perl '[[ $# -lt 4 ]] || exit 0'; PATH="$T/liar:$PATH"
+  another_home; before "$old"; passes "$root/bin/move.sh"; lacks "couldn't"; in_place; kept_all; again "$root/bin/move.sh"
+}
 several_at_once_move_it_once() {
   places; before "$old"; ln -s 999999 "$old.moving"; ln -s 999999 "$old/state/settings.lock"  # of one that was killed
   local i pids=()
@@ -451,6 +472,7 @@ checks a_plain_install_moves \
   a_stopped_copy_never_leads_into_a_repo \
   an_old_folder_that_cant_be_renamed_stays_in_use \
   one_stopped_while_the_two_trade_places_goes_on \
+  it_moves_where_the_two_cant_trade_places \
   several_at_once_move_it_once \
   sessions_that_write_meanwhile_lose_nothing \
   also_when_it_is_copied_to_another_disk \
