@@ -107,7 +107,8 @@ your rules again too.
 
 ## Where it all is
 
-In `~/.claude/co-herdr`, in plain text that you can read and edit:
+In `~/.config/heel`, or `heel` in `$XDG_CONFIG_HOME` if you set that, in plain text that you can read and edit. co-herdr will
+be called Heel, and the folder has that name already, so that your files move only once.
 
 | File | What is in it |
 |---|---|
@@ -136,8 +137,28 @@ all others.
 
 Two things have a shorter name in the files: "Busy at once" is `Workers`, and `me` for `Merge` is the coordinator.
 
+### In a repo of your own
+
 To have the same settings on every machine, keep `settings.md` in your dotfiles and link to it. `projects/` can be a link
 too, as a whole folder. co-herdr writes to what the link leads to, and leaves the link.
+
+```bash
+mkdir -p ~/.config/heel
+ln -sfn ~/dotfiles/co-herdr.md ~/.config/heel/settings.md
+ln -sfn ~/dotfiles/co-herdr-projects ~/.config/heel/projects
+```
+
+If `projects/` is a folder with settings already, move them to your repo and remove it first: `ln` would make the link inside
+it, where it doesn't count.
+
+Until January 2027 the folder was `~/.claude/co-herdr`. An update moves it, with your links as they are, and leaves a link
+there. So a script of yours that makes its links at the old place goes on working, before or after co-herdr is installed.
+When you get to it, write `~/.config/heel` there instead of `~/.claude/co-herdr`. That's all there is to change. If the
+script deletes the old folder and makes it anew, run `coh update` after it, which makes one of the two again.
+
+If the repo has all of `~/.config`, leave out `heel/state`, `heel/coordinator.md` and `heel/dashboard`: these are links that
+the installer makes on each machine. If it has all of `~/.claude`, the update moves the files out of it: commit that, add
+them where the repo keeps `~/.config`, and leave out `.claude/co-herdr`, which is such a link too.
 
 ### From before there was a shared file
 

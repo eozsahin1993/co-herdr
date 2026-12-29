@@ -331,12 +331,12 @@ look() {
   if [[ -z $clone ]]; then
     version=${tag#v}; ! $main || version="from main"
     plan "put $name $version in $(short "$place")" co_herdr
-    plan "link it in: the command $cmd in $(short "$bin"), its skills and files in ~/.claude" link
+    plan "link it in: the command $cmd in $(short "$bin"), its skills in ~/.claude, and a folder for your settings" link
   else
     ! $plugin || plan "bring $name in $(short "$clone") up to date" update
     version=$("$clone/bin/$cmd" --version 2>/dev/null) || version=$name
     if is_linked; then have+=("$version ($(short "$clone"))")
-    else plan "link $version in, from $(short "$clone"): the command $cmd in $(short "$bin"), its skills and files in ~/.claude" link; fi
+    else plan "link $version in, from $(short "$clone"): the command $cmd in $(short "$bin"), its skills in ~/.claude, and a folder for your settings" link; fi
   fi
   local hooks="claude: not installed"
   if has herdr && ! hooks=$(herdr integration status 2>/dev/null); then

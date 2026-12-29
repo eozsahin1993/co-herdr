@@ -15,16 +15,19 @@ It needs `git`, `jq`, `python3`, `shellcheck` and `cargo` ([Rust](https://rustup
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours. CI runs the same command on every pull request and on `main`.
 
-CI builds the panes' program for Linux on a pull request, and for the Mac too only on `main`, where it's published: Macs are
-scarce at GitHub, and on your own Mac the tests build it anyway. For a Mac build of a branch, which publishes nothing, run
-`gh workflow run panes.yml --ref <branch>`.
+CI builds the panes' program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
+comes to `main`. A real Mac only starts both of those once for a release, before it's published.
 
 Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's theme: write none anywhere else.
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
 `dashboard/binary.sh`.
 
-To try something by hand with made-up settings, set `HOME` and `COH_ONLY_IN` to a scratch folder, as the tests do.
-`coh` and the skills' scripts then stop with an error rather than use settings outside it. `install.sh` doesn't check it.
+To try something by hand with made-up settings, set `HOME` and `COH_ONLY_IN` to a scratch folder, as the tests do, and unset
+`XDG_CONFIG_HOME` and `XDG_STATE_HOME`. `coh`, `install.sh` and the skills' scripts then stop with an error rather than use
+settings outside it. In a script, do so in its first lines, before any path is made from `HOME`.
+
+Where co-herdr's own files are is only in `bin/installed.sh`. A script that needs them sources it, and the panes' program
+runs it.
 
 ```bash
 tests/from-nothing.sh               # get.sh and coh init, from nothing to a coordinator that says hello
@@ -95,5 +98,5 @@ All of them show a made-up project.
 
 - `docs/record.py` makes `docs/demo.gif`. Its first lines say how.
 - `docs/diagram.py` writes the diagram, `docs/pictures/how-light.svg` and `how-dark.svg`.
-- `docs/pictures/window.png` and `report.png` are drawn from a screen of the real herdr and the real report, with stand-ins for
+- `docs/pictures/layout.png`, `window.png` and `report.png` are drawn from a screen of the real herdr and the real report, with stand-ins for
   Claude Code and `gh`. There is no script for them here: take new ones when the panes look different.

@@ -126,8 +126,8 @@ mistake() {
 }
 
 a_mistake_gets_one_line() {
-  mkdir -p "$HOME/.claude/co-herdr"
-  ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
+  mkdir -p "$HOME/.config/heel"
+  ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"
   mistake 2 "no command given" "coh help"
   mistake 2 "no command nonsense" "coh help" help nonsense
   mistake 2 "one command" "coh help" help init report

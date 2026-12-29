@@ -7,8 +7,8 @@ source "$(dirname "$0")/lib.sh"
 source "$(dirname "$0")/screen.sh"
 
 settings="$root/skills/coh-settings/settings.sh"
-shared() { cat "$HOME/.claude/co-herdr/settings.md" 2>/dev/null; }
-own() { cat "$HOME/.claude/co-herdr/projects/app.md" 2>/dev/null; }
+shared() { cat "$HOME/.config/heel/settings.md" 2>/dev/null; }
+own() { cat "$HOME/.config/heel/projects/app.md" 2>/dev/null; }
 some_settings() {
   "$settings" --shared set Review skim >/dev/null
   "$settings" --shared set Workers 3 >/dev/null
@@ -111,10 +111,10 @@ the_first_look_goes_on_with_enter_and_not_with_q() {
   passes clicks shows "q start nothing" keys q ends; has "ended 3"
   passes clicks shows "q start nothing" int; has "ended 3"
   passes clicks shows "q start nothing" term; has "ended 3"
-  [[ ! -e $HOME/.claude/co-herdr ]] || fail "it wrote something: $(find "$HOME/.claude/co-herdr")"
+  [[ ! -e $HOME/.config/heel ]] || fail "it wrote something: $(find "$HOME/.config/heel")"
   # Only what was changed is written, and before it goes on.
   passes clicks shows Merge keys "$down$right$enter" ends; has "ended 0"
-  equals "$(grep '^- ' "$HOME/.claude/co-herdr/projects/desk.md")" "- Merge: me"
+  equals "$(grep '^- ' "$HOME/.config/heel/projects/desk.md")" "- Merge: me"
   [[ -z $(shared) ]] || fail "$(shared)"
 }
 
@@ -122,7 +122,7 @@ the_first_look_goes_on_with_enter_and_not_with_q() {
 it_ends_without_losing_a_flip() {
   local end
   for end in "keys q ends" int term; do
-    rm -rf "$HOME/.claude/co-herdr"; some_settings
+    [[ ! -e $HOME/.config/heel ]] || mv "$HOME/.config/heel" "$T/before-${end// /-}"; some_settings
     # shellcheck disable=SC2086  # the words of a step
     table shows Review keys "$right" $end
     [[ $(own) == *"- Review: thorough"* ]] || fail "after $end: $(own)"
@@ -142,12 +142,12 @@ outside_a_project_there_is_one_tab() {
   mkdir -p "$T/desk"; cd "$T/desk" || exit 1
   table shows "Settings for  all projects" keys "$tab$right" shows "Saved for all projects" term
   [[ $(shared) == *"- Review: thorough"* ]] || fail "$(shared)"
-  [[ ! -e $HOME/.claude/co-herdr/projects ]] || fail "it made a project of it"
+  [[ ! -e $HOME/.config/heel/projects ]] || fail "it made a project of it"
 }
 
 settings_that_cant_be_read_are_said() {
   some_settings
-  chmod 000 "$HOME/.claude/co-herdr/settings.md"
+  chmod 000 "$HOME/.config/heel/settings.md"
   exits 1 "$pane" settings
   has "coh: the settings can't be read"; has "settings.md"
 }

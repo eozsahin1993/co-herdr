@@ -26,7 +26,7 @@ no, nothing has changed. As a plugin, it only asks if it needs more than co-herd
 |---|---|
 | Claude Code | with its own installer |
 | herdr, `gh`, `git` and `jq` | with [Homebrew](https://brew.sh) if you have it. Otherwise in `~/.local/bin`: herdr with its own installer, and `gh` and `jq` as released on GitHub, checked against the checksums there |
-| co-herdr, its latest release | `~/.local/share/co-herdr`, linked into `~/.local/bin` and `~/.claude`: see [what the installer puts where](how-it-works.md#whats-in-the-repo) |
+| co-herdr, its latest release | `~/.local/share/co-herdr`, linked into `~/.local/bin`, `~/.claude` and `~/.config/heel`: see [what the installer puts where](how-it-works.md#whats-in-the-repo) |
 | herdr's hook, so that the report can show what a lead asks you | Claude Code's settings, `~/.claude/settings.json` |
 | the plugin in herdr, so that coordinators [come back by themselves](commands.md#after-a-restart) after a restart | herdr's own list: `herdr plugin list` |
 | a key in herdr that opens the coordinator, only if you say yes to that too | `~/.config/herdr/config.toml` |

@@ -113,7 +113,7 @@ leaves_to_the_coordinator_what_only_it_knows() {
 
 a_shared_line_never_lets_the_coordinator_merge() {
   ready; "$settings" remove Merge >/dev/null
-  printf -- '- Merge: me\n' >"$HOME/.claude/co-herdr/settings.md"
+  printf -- '- Merge: me\n' >"$HOME/.config/heel/settings.md"
   refused "the project's Merge setting is you"
 }
 

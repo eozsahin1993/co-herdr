@@ -10,14 +10,14 @@ only_tools $system_tools git jq curl
 
 coh="$root/bin/coh"
 prepare() {
-  mkdir -p "$HOME/.claude/co-herdr/projects" "$T/bin"; echo role >"$HOME/.claude/co-herdr/coordinator.md"
+  mkdir -p "$HOME/.config/heel/projects" "$T/bin"; echo role >"$HOME/.config/heel/coordinator.md"
   printf '#!/bin/sh\n:\n' >"$T/bin/sleep"; chmod +x "$T/bin/sleep"; export PATH="$T/bin:$PATH"  # no waiting
   jq -n --arg dir "$repo" '{hasCompletedOnboarding: true, projects: {($dir): {hasTrustDialogAccepted: true}}}' >"$HOME/.claude.json"
   git -C "$repo" remote set-url origin https://github.com/example/app.git
-  ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"
+  ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"
 }
 # has_settings: of its own, so the table of the settings doesn't come first.
-has_settings() { echo "- Review: skim" >"$HOME/.claude/co-herdr/projects/app.md"; }
+has_settings() { echo "- Review: skim" >"$HOME/.config/heel/projects/app.md"; }
 # running <workspace> <folder>: a complete coordinator there. The test itself is the process.
 running() {
   jq -nc --arg ws "$1" --arg cwd "$2" --argjson pid "$$" '{pane_id: ("p-" + $ws), workspace_id: $ws, cwd: $cwd, runs: "", agent: "claude",
@@ -63,7 +63,7 @@ the_first_time_the_settings_are_the_question() {
 nothing_starts_without_a_yes() {
   prepare
   cp -R "$root/dashboard" "$T/dashboard"; rm -rf "$T/dashboard/bin" "$T/dashboard/target"
-  rm "$HOME/.claude/co-herdr/dashboard"; ln -s "$T/dashboard" "$HOME/.claude/co-herdr/dashboard"
+  rm "$HOME/.config/heel/dashboard"; ln -s "$T/dashboard" "$HOME/.config/heel/dashboard"
   export COH_PANES_URL="file://$T/none"
   passes window "Start one? [Y/n]" 'n\r'; has "can't be shown now"; has "Nothing was started."; nothing_started
 }

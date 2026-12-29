@@ -5,6 +5,7 @@
 #   release.sh check <tag>             may this tag become a release? Says why not
 #   release.sh notes <tag> [<commit>]  its notes, to see them before the tag is there: for that
 #                                      commit, or HEAD
+#   release.sh start                   on a Mac with Apple silicon: do both Mac programs start?
 #   release.sh publish <tag>           create the release on GitHub
 #
 # The notes are made from the titles of the pull requests merged since the last release: feat: is
@@ -20,7 +21,7 @@ repo_url=${releases_url%/releases}
 export GH_REPO="${GH_REPO:-${repo_url#https://github.com/}}"
 
 die() { echo "release: $*" >&2; exit 1; }
-usage() { sed -n '5,8s/^# *//p' "$0" >&2; exit 2; }
+usage() { sed -n '5,9s/^# *//p' "$0" >&2; exit 2; }
 
 # last_release: the highest version released so far, or nothing. Not from the tags: one whose
 # checks failed was never released, so what it had is still new.
@@ -151,6 +152,22 @@ wait_for_panes() {
   done
 }
 
+# Linux builds the Mac programs, and can't start them. Apple silicon starts both kinds.
+start() {
+  local temp name
+  [[ $(uname -s)-$(uname -m) == Darwin-arm64 ]] || die "start needs a Mac with Apple silicon"
+  wait_for_panes
+  temp=$(mktemp -d)
+  gh release download "panes-$program_key" --dir "$temp" --pattern 'coh-panes-macos-*' --pattern SHA256SUMS
+  for name in coh-panes-macos-arm64 coh-panes-macos-x86_64; do
+    (cd "$temp" && grep " $name\$" SHA256SUMS | shasum -a 256 -c -) || die "$name of panes-$program_key isn't the one that was built"
+    chmod 755 "$temp/$name"
+    "$temp/$name" theme >/dev/null || die "$name of panes-$program_key doesn't start"
+    echo "$name starts"
+  done
+  rm -rf "$temp"
+}
+
 publish() {
   local tag=$1 commit text
   check "$tag"
@@ -169,6 +186,7 @@ case ${1:-}:$# in
     [[ $2 =~ $version_pattern ]] || die "$2 isn't a version: it must be like v0.1.0"
     commit=$(git rev-parse --verify --quiet "${3:-HEAD}^{commit}") || die "there is no commit $3 here"
     notes "$2" "$commit" ;;
+  start:1) start ;;
   publish:2) publish "$2" ;;
   *) usage ;;
 esac

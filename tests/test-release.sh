@@ -171,6 +171,26 @@ a_tag_that_moved_is_not_published() {
   not_called "gh release create"
 }
 
+both_mac_programs_must_start() {
+  local name
+  # shellcheck disable=SC2120  # release.sh gives them
+  uname() { case $1 in -s) echo "${OS:-Darwin}" ;; *) echo arm64 ;; esac; }
+  export -f uname
+  released "panes-$program_key" prerelease
+  mkdir "$FAKE/programs"
+  # shellcheck disable=SC2016  # those are for the program
+  for name in arm64 x86_64; do printf '#!/bin/sh\necho "%s $1" >>"$FAKE/started"\n' "$name" >"$FAKE/programs/coh-panes-macos-$name"; done
+  sums() { (cd "$FAKE/programs" && shasum -a 256 coh-panes-*) >"$T/sums"; mv "$T/sums" "$FAKE/programs/SHA256SUMS"; }
+  sums
+  passes "$release" start; has "coh-panes-macos-arm64 starts"; has "coh-panes-macos-x86_64 starts"
+  [[ $(cat "$FAKE/started") == $'arm64 theme\nx86_64 theme' ]] || fail "not both were started: $(cat "$FAKE/started")"
+  # One that is signed wrong is killed as it starts.
+  printf '#!/bin/sh\nkill -9 $$\n' >"$FAKE/programs/coh-panes-macos-x86_64"
+  exits 1 "$release" start; has "isn't the one that was built"
+  sums; exits 1 "$release" start; has "coh-panes-macos-x86_64 of panes-$program_key doesn't start"
+  OS=Linux exits 1 "$release" start; has "needs a Mac"
+}
+
 check only_a_version_is_taken
 check only_a_commit_of_main_is_taken
 check only_a_higher_version_is_taken
@@ -181,6 +201,7 @@ check the_links_lead_where_they_say
 check names_in_a_title_are_harmless
 check the_first_release_covers_everything
 check nothing_new_is_no_release
+check both_mac_programs_must_start
 check publishing_creates_the_release
 check a_tag_that_moved_is_not_published
 finish

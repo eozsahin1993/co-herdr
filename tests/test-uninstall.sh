@@ -21,7 +21,7 @@ installed() {
   coh="$HOME/.local/bin/coh"
   [[ -L $coh && -L $HOME/.claude/skills/coh ]] || fail "it isn't installed"
   echo heel >"$FAKE/plugins"
-  mkdir -p "$HOME/.claude/co-herdr/projects"; echo "- Review: thorough" >"$HOME/.claude/co-herdr/projects/app.md"
+  mkdir -p "$HOME/.config/heel/projects"; echo "- Review: thorough" >"$HOME/.config/heel/projects/app.md"
 }
 links_into() { find "$HOME" -type l -lname "$1/*"; }
 
@@ -29,13 +29,16 @@ all_of_it_goes_and_the_settings_stay() {
   installed
   "$coh" key --write >/dev/null; "$coh" sidebar --write >/dev/null
   mkdir -p "$HOME/.claude/skills/mine"; echo mine >"$HOME/.claude/skills/mine/SKILL.md"; ln -s "$T/source/skills/coh" "$HOME/.claude/skills/other"
+  # An older place of the settings, and a link of the user's own in the place of another.
+  ln -s "$HOME/.config/heel" "$HOME/.claude/co-herdr"; ln -s "$T/source" "$HOME/.claude/herdr-coord"
   passes "$coh" uninstall --yes
-  has "the plugin in herdr"; has "the key in herdr's config"; has "co-herdr's look"; has "your settings, rules and lists: ~/.claude/co-herdr"
+  has "the plugin in herdr"; has "the key in herdr's config"; has "co-herdr's look"; has "your settings, rules and lists: ~/.config/heel"
   equals "$(links_into "$clone")" ""
   [[ ! -e $clone ]] || fail "the clone is still there"
   equals "$(cat "$HERDR_CONFIG_PATH")" "onboarding = false"
   equals "$(cat "$FAKE/plugins")" ""
-  equals "$(cat "$HOME/.claude/co-herdr/projects/app.md")" "- Review: thorough"
+  equals "$(cat "$HOME/.config/heel/projects/app.md")" "- Review: thorough"
+  [[ ! -L $HOME/.claude/co-herdr && -L $HOME/.claude/herdr-coord ]] || fail "the wrong one of the two links is gone"
   [[ -e $HOME/.claude/skills/mine/SKILL.md && -L $HOME/.claude/skills/other ]] || fail "it took something of the user's"
 }
 

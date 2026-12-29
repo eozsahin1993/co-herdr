@@ -26,6 +26,10 @@ uninstall() {
   for link in "$HOME/.local/bin/coh" "$HOME/.local/bin/coordinator" "$HOME"/.claude/skills/* "$HOME"/.claude/themes/*.json "$data/coordinator.md" "$data/dashboard"; do
     if [[ -L $link && $(readlink "$link") == "$clone"/* ]]; then links+=("$link"); fi
   done
+  # From before the settings had their own folder: links to it.
+  for link in "$old_data" "$older_data"; do
+    if [[ -L $link && $link -ef $data ]] && is_own_link "$link"; then links+=("$link"); fi
+  done
   # The one theme that the panes' program writes itself.
   file="$HOME/.claude/themes/co-herdr-theme.json"; [[ ! -f $file || -L $file ]] || links+=("$file")
   for file in "$HOME"/.local/bin/*.before-co-herdr* "$HOME"/.claude/{skills,themes}/*.before-co-herdr* "$data"/*.before-co-herdr*; do

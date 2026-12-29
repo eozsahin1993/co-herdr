@@ -57,4 +57,4 @@ table. Only an agent with a file here counts as a name.
   that file.
 - **The usage pane** shows Claude Code's numbers only. The tokens come from its logs
   (`claude.rs`), the plan limits from its status line (`dashboard/status-line.sh`).
-- **`install.sh`** links the skills into `~/.claude`, where the settings are too.
+- **`install.sh`** links the skills and the themes into `~/.claude`. The settings are in `~/.config/heel`, for any agent.

@@ -11,14 +11,14 @@ only_tools $system_tools git jq curl
 coh="$root/bin/coh"
 # ready: Claude knows the project, and GitHub the user.
 ready() {
-  mkdir -p "$HOME/.claude/co-herdr/projects" "$T/bin"; echo role >"$HOME/.claude/co-herdr/coordinator.md"
+  mkdir -p "$HOME/.config/heel/projects" "$T/bin"; echo role >"$HOME/.config/heel/coordinator.md"
   printf '#!/bin/sh\n:\n' >"$T/bin/sleep"; chmod +x "$T/bin/sleep"; export PATH="$T/bin:$PATH"  # no waiting
   jq -n --arg dir "$repo" '{hasCompletedOnboarding: true, projects: {($dir): {hasTrustDialogAccepted: true}}}' >"$HOME/.claude.json"
   git -C "$repo" remote set-url origin https://github.com/example/app.git
   seen
 }
 # Its settings were looked at before, as first_time_in_a_project says.
-seen() { echo "- Review: skim" >"$HOME/.claude/co-herdr/projects/app.md"; }
+seen() { echo "- Review: skim" >"$HOME/.config/heel/projects/app.md"; }
 new_folder() { echo '{"hasCompletedOnboarding": true}' >"$HOME/.claude.json"; }
 # typed [<text> <keys>]... -- <argument of coh>...: in a terminal.
 typed() {
@@ -108,17 +108,17 @@ without_github_it_goes_on_and_says_so() {
   out=$(typed -- init 2>&1); has "isn't on GitHub yet"
 }
 
-first_time_in_a_project() { ready; rm "$HOME/.claude/co-herdr/projects/app.md"; ln -s "$root/dashboard" "$HOME/.claude/co-herdr/dashboard"; }
+first_time_in_a_project() { ready; rm "$HOME/.config/heel/projects/app.md"; ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"; }
 the_first_time_the_settings_are_shown() {
   first_time_in_a_project
   passes typed "how it will work here" '\r' -- init
   has "✓ the settings"; called "herdr agent start app-coord "
-  [[ ! -e $HOME/.claude/co-herdr/projects/app.md ]] || fail "it wrote something: $(cat "$HOME/.claude/co-herdr/projects/app.md")"
+  [[ ! -e $HOME/.config/heel/projects/app.md ]] || fail "it wrote something: $(cat "$HOME/.config/heel/projects/app.md")"
 }
 what_is_changed_there_counts() {
   first_time_in_a_project
   passes typed "how it will work here" '\x1b[B' "" '\x1b[C' "" '\r' -- init
-  equals "$(grep '^- ' "$HOME/.claude/co-herdr/projects/app.md")" "- Merge: me"
+  equals "$(grep '^- ' "$HOME/.config/heel/projects/app.md")" "- Merge: me"
   called "herdr agent start app-coord "
 }
 leaving_the_settings_starts_nothing() {
@@ -135,7 +135,7 @@ leaving_the_settings_starts_nothing() {
 without_the_table_the_defaults_count() {
   first_time_in_a_project
   cp -R "$root/dashboard" "$T/dashboard"; rm -rf "$T/dashboard/bin" "$T/dashboard/target"
-  rm "$HOME/.claude/co-herdr/dashboard"; ln -s "$T/dashboard" "$HOME/.claude/co-herdr/dashboard"
+  rm "$HOME/.config/heel/dashboard"; ln -s "$T/dashboard" "$HOME/.config/heel/dashboard"
   COH_PANES_URL="file://$T/none" passes typed -- init
   has "can't be shown now, so what is set counts, or else the defaults"; called "herdr agent start app-coord "
 }
