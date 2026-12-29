@@ -18,35 +18,14 @@ old_commands=(coh coordinator)               # in ~/.local/bin, and in bin/ here
 old_kept=.before-co-herdr                    # after the name of a file of the user's that was in the way of an install
 old_program=coh-panes                        # dashboard/bin/coh-panes-<key>, which a pane may still run
 old_label=co-herdr-review                    # the source of a review's label in herdr
-old_themes=co-herdr-                         # themes/co-herdr-<color>.json, and Claude Code's name for one: custom:co-herdr-<color>
+old_themes=co-herdr-                         # ~/.claude/themes/co-herdr-<color>.json, of which install.sh takes care
 old_lock=herdr-coord-sweep                   # in a repo's .git. A loop from before must see the lock of a new one, too
 # old_one_works <command>: which of the old names that one's user types.
 old_one_works() { echo "$1 goes on working$([[ $1 != coh ]] || echo ", and so does /coh")"; }
-# is_old_name <name>: of a skill or a theme in here, which is there only for who has it already.
-is_old_name() { [[ $1 == coh || $1 == coh-* || $1 == "$old_themes"* ]]; }
-# is_our_theme <file>: a link that install.sh made to one of those, into a clone or to where one was, or the one file that the
-# panes' program wrote itself. A theme of the user's can have such a name too.
-is_our_theme() {
-  local to
-  if [[ -L $1 ]]; then
-    to=$(readlink "$1")
-    [[ $to == */themes/"${1##*/}" && -L ${BASH_SOURCE[0]%/*}/../themes/${1##*/} ]] && [[ ! -e $1 || -e ${to%/themes/*}/roles/coordinator.md ]]
-  else [[ ${1##*/} == "${old_themes}theme.json" && -f $1 ]] && grep -F '"co-herdr, as herdr' "$1" >/dev/null; fi
-}
-# has_old_theme: whether a session that is open, or the user's own settings, name one of those themes: without its file,
-# Claude Code forgets the color of the messages. In doubt they do.
-has_old_theme() {
-  local open file
-  if [[ $(cat "$HOME/.claude/settings.json" "$HOME/.claude.json" 2>/dev/null) == *"custom:$old_themes"* ]]; then return 0; fi
-  open=$(ps -axww -o command= 2>/dev/null) && [[ -n $open ]] || return 0
-  if [[ $open == *"custom:$old_themes"* ]]; then return 0; fi
-  # A lead or a worker has it in the file that it was started with. By bytes, as a Mac's sed stops at one that is no text, in
-  # the command of any program.
-  while IFS= read -r file; do
-    if [[ ! -r $file ]] || grep -F "custom:$old_themes" "$file" >/dev/null; then return 0; fi
-  done < <(LC_ALL=C sed -n 's|.* --settings \(/.*\.settings\.json\).*|\1|p' <<<"$open")
-  return 1
-}
+# is_old_name <name>: of a skill in here, which is there only for who has it already.
+is_old_name() { [[ $1 == coh || $1 == coh-* ]]; }
+# is_our_theme <file>: co-herdr-theme.json as the panes' program wrote it. A theme of the user's can have that name too.
+is_our_theme() { [[ -f $1 && ! -L $1 ]] && grep -F '"co-herdr, as herdr' "$1" >/dev/null; }
 # bring_in: a script of the user's from before can link their files at an old place on a new machine, after the install. Then
 # that is a folder of its own, and what is linked in it counts, once it's in the right one.
 bring_in() {

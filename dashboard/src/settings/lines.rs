@@ -177,7 +177,8 @@ impl Lines {
 
     /// What it says for that name, if there is a line for it. It can be empty.
     pub fn line_for(&self, name: &str) -> Option<&str> {
-        self.unlisted().find_map(|(_, line)| value_for(line, name))
+        let value = self.unlisted().find_map(|(_, line)| value_for(line, name))?;
+        Some(Key::named(name).map_or(value, |key| key.counts_as(value)))
     }
 
     /// The same for a setting, "" without one.
@@ -389,6 +390,18 @@ impl Lines {
         let lead = format!("{}{value}", no_lead());
         let below = &self.all[at + 1..=self.last_below(at)];
         Some(joined(self.all[..at].iter().chain([&lead]).chain(below).chain(&self.all[at..])))
+    }
+
+    /// With each value that counts as another one written as that. None if there is none.
+    pub fn renewed(&self) -> Option<String> {
+        let mut lines = self.all.clone();
+        for (at, line) in self.unlisted() {
+            let Some((key, value)) = key(line).and_then(|key| Some((key, value_for(line, key.name())?))) else { continue };
+            if key.counts_as(value) != value {
+                lines[at] = format!("{} {}", start(key), key.counts_as(value));
+            }
+        }
+        (lines != self.all).then(|| joined(lines))
     }
 
     /// How many of its lines set something.

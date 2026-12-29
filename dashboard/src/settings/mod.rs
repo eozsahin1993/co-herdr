@@ -472,6 +472,24 @@ impl Settings {
         Ok(())
     }
 
+    fn renew(&mut self, dry: bool) -> Result<()> {
+        let (old, kept) = self.files.renew(dry)?;
+        let is = "Message color is theme or off now, without fixed colors, so";
+        if !old.is_empty() {
+            let files = old.join(", ");
+            let backup = format!("{}/backup", self.files.data);
+            self.say(if dry {
+                format!("{is} it would be theme in {files}")
+            } else {
+                format!("{is} it's theme in {files}. As it was: {backup}")
+            });
+        }
+        if !kept.is_empty() {
+            self.warn(format!("settings.sh: {is} the one in {} counts as theme, as that can't be written", kept.join(", ")));
+        }
+        Ok(())
+    }
+
     /// Take the lines for a setting or for a rule out of the file that is changed. Gives them, with what was below them.
     fn drop(&mut self, name: &str) -> Result<Vec<String>> {
         self.drop_from(self.target(), name)
@@ -861,6 +879,7 @@ impl Settings {
                 for file in self.files.all() {
                     self.carry(&file, args.len() > 1, false)?;
                 }
+                self.renew(args.len() > 1)?;
             }
             ["back", parts @ ..] if !parts.is_empty() && parts.len() % 4 == 0 => {
                 let parts = parts.chunks(4).map(|part| Some((Key::named(part[0])?, part[1], part[2], part[3])));

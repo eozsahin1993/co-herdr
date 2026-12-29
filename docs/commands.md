@@ -232,9 +232,9 @@ lines out of `~/.config/herdr/config.toml`, from `# Heel: names only` to `panel_
 
 ```bash
 rm ~/.local/bin/heel ~/.claude/skills/heel{,-cleanup,-kickoff,-review,-settings,-watch}
-rm -f ~/.claude/themes/heel-{theme,{blue,teal,purple,amber}{,-light}}.json
+rm -f ~/.claude/themes/{heel,co-herdr}-{theme,{blue,teal,purple,amber}{,-light}}.json
 rm -f ~/.local/bin/{coh,coordinator} ~/.claude/skills/coh{,-cleanup,-kickoff,-review,-settings,-watch}    # links from before the name Heel
-rm -f ~/.claude/themes/co-herdr-{theme,{blue,teal,purple,amber}{,-light}}.json ~/.claude/{co-herdr,herdr-coord}
+rm -f ~/.claude/{co-herdr,herdr-coord}
 rm -rf ~/.config/heel ~/.local/state/heel ~/.local/share/{heel,co-herdr}
 ```
 

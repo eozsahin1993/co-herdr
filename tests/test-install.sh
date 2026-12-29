@@ -32,7 +32,7 @@ an_empty_home_is_reported_and_left_empty() {
     skill=$(basename "$skill")
     has "would link $HOME/.claude/skills/$skill -> $root/skills/$skill"
   done
-  has "would link $HOME/.claude/themes/heel-blue.json -> $root/themes/heel-blue.json"
+  lacks "/.claude/themes"
   has "would install herdr's skill"
 }
 
@@ -89,6 +89,36 @@ a_link_to_a_skill_that_is_gone_is_removed() {
   [[ ! -L $skills/coordinator ]] || fail "the old link is still there"
   [[ -L $skills/theirs ]] || fail "it removed a link to elsewhere"
   equals "$(readlink "$skills/heel")" "$root/skills/heel"
+}
+
+# As an update from when Message color had fixed colors finds it: links to files that are gone from the clone.
+the_fixed_colors_are_taken_away() {
+  local clone="$T/heel" themes="$HOME/.claude/themes" color data="$HOME/.config/heel"
+  copy "$clone"; mkdir -p "$clone/dashboard/bin" "$themes" "$data/projects"; cp "$program" "$clone/dashboard/bin/"; herdrs_skill
+  for color in {blue,teal,purple,amber}{,-light}; do ln -s "$clone/themes/heel-$color.json" "$themes/heel-$color.json"; done
+  # The user's own, one of them by such a name.
+  rm "$themes/heel-amber.json"; echo '{"name": "mine"}' | tee "$themes/heel-amber.json" "$themes/heel-green.json" >"$T/heel-purple.json"
+  ln -sf "$T/heel-purple.json" "$themes/heel-purple.json"
+  printf '# All projects\n\n- Message color: teal-light\n- a rule\n' >"$data/settings.md"
+  printf '# app\n\n- Merge: me\n- Message color: blue\n  as I like it\n' >"$data/projects/app.md"
+  # A lead has one, by the file that it was started with.
+  echo "claude --settings $T/fix-x.settings.json" >"$FAKE/commands"; echo '{"theme":"custom:heel-blue-light"}' >"$T/fix-x.settings.json"
+  local before; before=$(ls -l "$themes" "$data" "$data/projects")
+  passes "$clone/install.sh" --dry-run --main; has "would link $themes/heel-blue-light.json -> heel-theme.json"; has "would remove Heel's themes"
+  has "it would be theme in $data/settings.md, $data/projects/app.md"
+  equals "$(ls -l "$themes" "$data" "$data/projects")" "$before"
+  passes "$clone/install.sh" --main
+  has "so it's theme in $data/settings.md, $data/projects/app.md. As it was: $data/backup"
+  equals "$(cd "$themes" && echo *)" "heel-amber.json heel-blue-light.json heel-green.json heel-purple.json heel-theme.json"
+  equals "$(jq -r .name "$themes"/*)" $'mine\nHeel, as herdr\'s theme\nmine\nmine\nHeel, as herdr\'s theme'
+  equals "$(cat "$data/settings.md" "$data/projects/app.md")" "$(printf '# All projects\n\n- Message color: theme\n- a rule\n# app\n\n- Merge: me\n- Message color: theme\n  as I like it')"
+  equals "$(cat "$data/backup/projects/app.md")" "$(printf '# app\n\n- Merge: me\n- Message color: blue\n  as I like it')"
+  # Only once, and the link goes with the lead.
+  passes "$clone/install.sh" --main; lacks "Message color"; lacks "heel-blue-light"
+  rm "$FAKE/commands"
+  passes "$clone/install.sh" --main; has "removed  Heel's themes"
+  equals "$(cd "$themes" && echo *)" "heel-amber.json heel-green.json heel-purple.json heel-theme.json"
+  passes "$clone/install.sh" --main; lacks "themes"
 }
 
 # fetched <clone>: the only program there is the one that belongs to it.
@@ -424,6 +454,7 @@ check between_the_pull_and_the_install_the_old_folder_counts
 check two_folders_with_settings_become_one
 check older_settings_files_are_tidied_up_once
 check leads_keep_the_worker_model_after_an_update
+check the_fixed_colors_are_taken_away
 check a_renamed_clone_takes_its_links_along
 check the_program_is_fetched_and_goes_with_the_clone
 check without_the_program_it_says_what_to_do
