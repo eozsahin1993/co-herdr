@@ -33,7 +33,6 @@
 # after gone and died, as its place is free.
 #
 # Run it in the background and act when it returns. The agent is a lead or a lead's worker.
-# wait-worker.sh is this script's old name, which sessions from before the change still use.
 set -euo pipefail
 # shellcheck source=skills/heel-watch/background-job.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/background-job.sh"

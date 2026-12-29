@@ -12,8 +12,7 @@
 # It sends no notifications and can't ask the user anything: it asks its lead.
 # It can't start workers.
 #
-# This was start-helper.sh, which still works, and start-worker.sh started a lead:
-# coordinators from before the change still call it with <type>/<slug>, which no tab
+# Once this started a lead: coordinators from then still call it with <type>/<slug>, which no tab
 # name can be, so that goes on to start-lead.sh. From inside a topic it's refused.
 set -euo pipefail
 

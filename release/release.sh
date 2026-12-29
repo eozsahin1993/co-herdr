@@ -17,6 +17,8 @@ here=$(cd -P "$(dirname "$0")/.." && pwd)
 source "$here/bin/version.sh"
 # shellcheck source=dashboard/binary.sh
 source "$here/dashboard/binary.sh"
+# shellcheck source=bin/old-names.sh
+source "$here/bin/old-names.sh"
 repo_url=${releases_url%/releases}
 export GH_REPO="${GH_REPO:-${repo_url#https://github.com/}}"
 
@@ -62,7 +64,7 @@ check() {
 
 # notes <tag> <commit>
 notes() {
-  local tag=$1 commit=$2 last range main_line added="" fixed="" other=""
+  local tag=$1 commit=$2 last range main_line added="" fixed="" other="" update=heel
   # || exit: inside $(notes), a failure alone doesn't stop it.
   local hash parents subject body title ref line kind breaking
   local typed='^([a-z]+)(\([^)]*\))?(!?): *(.+)$'
@@ -82,7 +84,7 @@ notes() {
     elif [[ $parents == *" "* || $main_line != *"$hash"* ]]; then continue  # a part of a pull request
     elif [[ $subject =~ $squash ]]; then title=${BASH_REMATCH[1]} ref="#${BASH_REMATCH[2]}"
     else title=$subject ref=${hash:0:7}; fi  # straight to main
-    title=$(harmless "$title")
+    title=$(harmless "$(new_words "$title")")
     kind="" breaking=""
     if [[ $title =~ $typed ]]; then
       kind=${BASH_REMATCH[1]} title=${BASH_REMATCH[4]}
@@ -111,7 +113,9 @@ END
   section Other "$other"
   echo "## Get it"
   echo
-  echo "To update, in a terminal: \`heel update\`. New here? See [how to install it]($repo_url/blob/$tag/README.md#install)."
+  # With the command that the last release has.
+  [[ -z $last ]] || git cat-file -e "refs/tags/$last:bin/heel" 2>/dev/null || update=${old_commands[0]}
+  echo "To update, in a terminal: \`$update update\`. New here? See [how to install it]($repo_url/blob/$tag/README.md#install)."
   echo
   echo "The program that reads the settings and draws the panes comes by itself. This version's is [panes-$program_key]($releases_url/tag/panes-$program_key)."
   echo
@@ -135,7 +139,7 @@ harmless() {
 # capital <title>: with a capital, unless it starts with a name such as start-lead.sh or heel-watch.
 capital() {
   local first=${1%% *}
-  if [[ $first =~ ^[a-z]+(-[a-z]+)*[,:]?$ && ! $first =~ ^(Heel|(heel|coord|herdr|gh)-) ]]; then printf '%s%s' "$(printf '%s' "${1:0:1}" | tr '[:lower:]' '[:upper:]')" "${1:1}"
+  if [[ $first =~ ^[a-z]+(-[a-z]+)*[,:]?$ && ! $first =~ ^(heel|coord|herdr|gh)- ]]; then printf '%s%s' "$(printf '%s' "${1:0:1}" | tr '[:lower:]' '[:upper:]')" "${1:1}"
   else printf '%s' "$1"; fi
 }
 section() { [[ -z $2 ]] || printf '## %s\n\n%s\n' "$1" "$2"; }

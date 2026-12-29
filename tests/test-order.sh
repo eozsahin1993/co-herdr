@@ -140,10 +140,10 @@ a_topic_named_general_is_a_topic() {
   sidebar c a d
 }
 
-# As in a clone of this repo in its old folder, herdr-coord: the main checkout's label ends like a coordinator's.
+# As in a clone of a repo called my-coord: the main checkout's label ends like a coordinator's.
 a_repo_named_coord_keeps_its_main_checkout_in_place() {
   herdr_moves
-  jq -nc --arg path "$repo" '{workspace_id: "main", label: "herdr-coord",
+  jq -nc --arg path "$repo" '{workspace_id: "main", label: "my-coord",
     worktree: {is_linked_worktree: false, repo_key: ($path + "/.git"), checkout_path: $path}}' >>"$FAKE/workspaces"
   other o1; ours a; ours c coordinator; ours g general
   passes "$order" a

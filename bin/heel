@@ -18,6 +18,7 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$P
 self=$(readlink -f "$0" 2>/dev/null || echo "$0")
 # shellcheck source=bin/installed.sh
 source "$(dirname "$self")/installed.sh"
+[[ ${1:-} == bar ]] || bring_in  # herdr asks for its bar every few seconds
 # shellcheck source=bin/help.sh
 source "$(dirname "$self")/help.sh"
 # shellcheck source=bin/init.sh

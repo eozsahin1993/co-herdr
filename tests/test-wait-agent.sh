@@ -82,11 +82,6 @@ a_lead_that_waits_for_its_worker_does_not() {
   passes "$wait_agent" feat-x-tests; equals "$out" "feat-x-tests settled"
 }
 
-its_old_name_still_works() {
-  agent w1 feat-x blocked
-  passes "$root/skills/heel-watch/wait-worker.sh" feat-x; equals "$out" "feat-x blocked"
-}
-
 no_such_agent_is_an_error() { exits 1 "$wait_agent" feat-x; has "no live agent named feat-x"; }
 
 # job <footer>: whether the shared check sees a job in that footer.
@@ -128,7 +123,6 @@ check waits_out_a_background_job
 check text_about_shells_on_the_screen_is_no_background_job
 check a_coordinator_gets_the_settings_in_force_with_it
 check a_lead_that_waits_for_its_worker_does_not
-check its_old_name_still_works
 check no_such_agent_is_an_error
 check every_kind_of_footer
 check in_doubt_the_whole_screen_counts

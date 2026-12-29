@@ -179,8 +179,13 @@ fn settings(config: &str) -> Settings {
 
 /// Whether herdr's config has that text, other than in a comment.
 pub fn mentions(text: &str) -> bool {
-    read(&config_path())
-        .is_some_and(|config| config.lines().any(|line| line.contains(text) && !line.trim_start().starts_with('#')))
+    mentions_all(&[text])
+}
+
+/// In one line.
+pub fn mentions_all(texts: &[&str]) -> bool {
+    let has = |line: &str| !line.trim_start().starts_with('#') && texts.iter().all(|text| line.contains(text));
+    read(&config_path()).is_some_and(|config| config.lines().any(has))
 }
 
 /// How many columns herdr's sidebar starts with. One that was dragged since isn't known here.

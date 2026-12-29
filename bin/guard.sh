@@ -26,7 +26,7 @@ input=$(jq -rj '(.hook_event_name, .tool_name, .cwd, (.tool_input | .file_path? 
 free="$data/state/yourself-${CLAUDE_CODE_SESSION_ID:-unknown}"
 
 if [[ $input == UserPromptSubmit* ]]; then
-  if [[ ${input#*$'\n'*$'\n'*$'\n'*$'\n'} =~ ^[[:space:]]*/heel[[:space:]]+yourself([[:space:]]|$) ]]; then
+  if [[ ${input#*$'\n'*$'\n'*$'\n'*$'\n'} =~ ^[[:space:]]*/(heel|${old_commands[0]})[[:space:]]+yourself([[:space:]]|$) ]]; then
     mkdir -p "$data/state" && echo $(($(date +%s) + 3600)) >"$free"
   fi
   exit 0

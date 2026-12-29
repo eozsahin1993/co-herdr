@@ -377,9 +377,13 @@ the_screens_are_known_however_they_run() {
   now_runs r "$program report"; now_runs u "$program usage --no-repo"
   layout
   unchanged
+  # By a name from before.
+  now_runs r "/x/dashboard/bin/coh-panes-0123456789ab report"; now_runs u "bash /u/.local/bin/coh usage"
+  layout
+  unchanged
 }
 
-# As in a clone of this repo in its old folder, herdr-coord: its own workspace is labeled like a coordinator's.
+# As in a clone of a repo called my-coord: its own workspace is labeled like a coordinator's.
 a_main_checkout_named_coord_is_no_coordinators() {
   coordinator_workspace
   jq -nc '{workspace_id: "w1", label: "my-coord", worktree: {is_linked_worktree: false, checkout_path: "/x/my-coord"}}' >"$FAKE/workspaces"

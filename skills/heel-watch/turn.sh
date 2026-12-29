@@ -31,6 +31,8 @@
 
 # shellcheck source=bin/lock.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/lock.sh"
+# shellcheck source=bin/old-names.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/old-names.sh"  # for a worker's tab from before
 
 # turn_file <agent> <a folder of its worktree>
 turn_file() {

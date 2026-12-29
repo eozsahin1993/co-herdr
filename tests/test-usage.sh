@@ -160,7 +160,7 @@ herdrs_bar_has_the_limits_instead() {
   HERDR_ACTIVE_PANE_ID=p1 passes "$program" bar
   equals "$out" "🟢 37% 2h 29m   🔴 91% 2d 2h"
   mkdir -p "$(dirname "$config")"
-  echo '# heel bar' >"$config"
+  echo '# command = "~/.local/bin/heel bar"' >"$config"
   usage 113 22; has "Claude limits"
   echo 'tab_bar_right = [{ type = "command", command = "~/.local/bin/heel bar" }]' >"$config"
   usage 113 22; lacks "Claude limits"; lacks "37%"; has "tokens today"

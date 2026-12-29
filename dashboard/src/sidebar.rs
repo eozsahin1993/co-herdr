@@ -272,8 +272,7 @@ fn view() -> io::Result<Option<String>> {
 
 fn tell((kind, id): &Place, told: &Value) -> io::Result<Option<String>> {
     let mut params = told.clone();
-    // The source keeps the project's old name: herdr would show the stage of one from before twice.
-    params["source"] = json!("herdr-coord");
+    params["source"] = json!("heel");
     params["ttl_ms"] = json!(KEEP as u64 * 1000);
     params[format!("{kind}_id")] = json!(id);
     ask(&format!("{kind}.report_metadata"), params)

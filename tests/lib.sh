@@ -17,7 +17,7 @@ check_round=${HEEL_ROUND:-} check_until=${HEEL_UNTIL:-} check_rounds=""
 export -n HEEL_SLOTS HEEL_PART HEEL_ROUND HEEL_UNTIL HEEL_SINCE  # for this file alone, and not for what it runs
 
 # Nothing of the caller's herdr, gh or git may reach the tests. Nor the file with its own turns, if a lead runs them.
-while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(TURN_|CLAUDE_PID$|HEEL_REVIEW_HOOK$|HERDR_|GIT_|GH_|GITHUB_|XDG_(CONFIG|STATE)_HOME$|CLAUDE_CODE_(IDLE|AUTO)_COMPACT)')
+while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(TURN_|CLAUDE_PID$|HEEL_REVIEW_HOOK$|COH_|HERDR_|GIT_|GH_|GITHUB_|XDG_(CONFIG|STATE)_HOME$|CLAUDE_CODE_(IDLE|AUTO)_COMPACT)')
 
 # On macOS, /usr/bin/git and python3 can be Apple's stubs, which look for the real
 # ones on every call: slowly, in a temp HOME. So look them up once, before HOME changes.

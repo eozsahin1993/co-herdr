@@ -314,7 +314,7 @@ one_in_use_from_another_home_keeps_its_version() {
 files_at_their_old_place_move_when_it_is_linked_in() {
   machine git jq herdr gh claude; clone_at "$T/mine/heel"
   local old="$HOME/.claude/co-herdr" new="$HOME/.config/heel"
-  rm "$old" "$new/state"; mv "$new" "$old"; mv "$HOME/.local/state/heel" "$old/state"
+  rm "$new/state"; mv "$new" "$old"; mv "$HOME/.local/state/heel" "$old/state"
   echo "- Review: thorough" >"$old/settings.md"
   yes_to_all; passes piped
   has "its skills in ~/.claude, and a folder for your settings"; has "moved    $old to $new"
@@ -326,9 +326,59 @@ one_from_when_it_was_herdr_coord_is_pointed_out() {
   machine git jq herdr gh claude
   copy_checkout "$T/herdr-coord"; mkdir -p "$(bin)"; ln -s "$T/herdr-coord/bin/coordinator" "$(bin)/coordinator"
   local before; before=$(snapshot)
-  exits 1 piped; has "from when it was called herdr-coord"; unchanged
+  exits 1 piped; has "from before its first release, when its command was coordinator"; unchanged
   copy_checkout "$T/plugin"
-  exits 1 "$T/plugin/get.sh" --here --yes; has "Heel is in $T/herdr-coord already, from when"; unchanged
+  exits 1 "$T/plugin/get.sh" --here --yes; has "Heel is in $T/herdr-coord already, from before"; unchanged
+}
+
+# as_before: the release is one from before the name Heel, which has the command coh, and 0.2.0 is this checkout.
+as_before() {
+  local at="$T/then"
+  mkdir -p "$at/bin" "$at/skills/coh" "$at/roles"; : >"$at/roles/coordinator.md"
+  cp "$root/herdr-plugin.toml" "$at/"; echo coh >"$at/skills/coh/SKILL.md"
+  cat >"$at/bin/coh" <<'COH'
+#!/bin/bash
+here=$(cd -P "$(dirname "$(readlink "$0" || echo "$0")")/.." && pwd)
+case ${1:-} in
+  --version) echo "co-herdr 0.1.0" ;;
+  update) git -C "$here" fetch -q origin tag v0.2.0 && git -C "$here" checkout -q v0.2.0 && "$here/install.sh" ;;
+esac
+COH
+  cat >"$at/install.sh" <<'THEN'
+#!/bin/bash
+here=$(cd -P "$(dirname "$0")" && pwd)
+if [[ ${1:-} == --dry-run ]]; then [[ -L $HOME/.local/bin/coh ]] || echo "would link coh"; exit; fi
+mkdir -p "$HOME/.local/bin" "$HOME/.claude/skills" "$HOME/.claude/co-herdr"
+ln -sfn "$here/bin/coh" "$HOME/.local/bin/coh"; ln -sfn "$here/skills/coh" "$HOME/.claude/skills/coh"
+ln -sfn "$here/roles/coordinator.md" "$HOME/.claude/co-herdr/coordinator.md"
+THEN
+  chmod +x "$at/bin/coh" "$at/install.sh"
+  "$real_git" -C "$HEEL_REPO" tag v0.2.0 v0.1.0
+  (cd "$at" && "$real_git" init -q && "$real_git" add -A && "$real_git" commit -qm "co-herdr 0.1.0")
+  "$real_git" -C "$HEEL_REPO" fetch -q --force "$at" HEAD:refs/tags/v0.1.0
+}
+a_release_from_before_the_name_works_until_there_is_a_newer_one() {
+  machine git jq herdr gh claude; as_before
+  yes; passes piped
+  has "the command coh in ~/.local/bin"; has "co-herdr 0.1.0"; has "coh"
+  [[ -x $(bin)/coh && ! -e $(bin)/heel && -d $HOME/.local/share/heel ]] || fail "it isn't as that release has it"
+  again_nothing
+  # Then the next one comes: it's the same install, with both names.
+  GH_TELEMETRY=0 passes "$(bin)/coh" update
+  equals "$("$(bin)/heel" --version) $("$(bin)/coh" --version)" "Heel 0.2.0 Heel 0.2.0"
+  answers=("A key for it" 'n\r'); passes piped; again_nothing
+}
+
+one_in_the_old_folder_is_found_and_updated() {
+  machine git jq herdr gh claude; as_before
+  "$real_git" clone -q "$HEEL_REPO" "$HOME/.local/share/co-herdr"; "$real_git" -C "$HOME/.local/share/co-herdr" checkout -q v0.1.0
+  "$HOME/.local/share/co-herdr/install.sh"; echo v0.2.0 >"$T/latest"
+  copy_checkout "$T/plugin"
+  answers=("Go ahead?" '\r' "Update it?" '\r' "A key for it" 'n\r')
+  passes installed_plugin
+  has "co-herdr 0.1.0 is here already, in ~/.local/share/co-herdr, and 0.2.0 is out"; has "Heel 0.2.0"
+  equals "$(readlink "$(bin)/heel")" "$HOME/.local/share/co-herdr/bin/heel"
+  [[ ! -e $HOME/.local/share/heel ]] || fail "it installed a second one"
 }
 
 something_else_in_its_place_is_left_alone() {
@@ -601,6 +651,8 @@ check an_install_that_is_there_stays_as_it_is
 check one_in_use_from_another_home_keeps_its_version
 check files_at_their_old_place_move_when_it_is_linked_in
 check one_from_when_it_was_herdr_coord_is_pointed_out
+check a_release_from_before_the_name_works_until_there_is_a_newer_one
+check one_in_the_old_folder_is_found_and_updated
 check something_else_in_its_place_is_left_alone
 check git_that_only_the_system_can_install_is_named
 check git_on_a_mac_comes_from_apple

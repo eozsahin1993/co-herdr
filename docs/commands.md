@@ -183,28 +183,46 @@ If you used `heel sidebar --write`, `heel update` also brings those lines in her
 
 The releases named `panes-…` on GitHub are only that program, not a version of Heel.
 
-### From before January 2027
+### From before the name Heel
 
-Heel's own files were in `~/.claude/co-herdr` until then. `heel update` moves them to `~/.config/heel`, once, and leaves
-a link at the old place, so everything that is open goes on working. Links of yours arrive as links, and what they lead to
-isn't touched; one that leads out of the folder by a relative path gets its full path. Your settings as they were are in
-`~/.config/heel/backup/before-move`. Where they are links, it has only those links: the repo that they lead to is the backup
-then. An old folder that is found beside the new one later doesn't count. Only links of yours are taken out of it. The rest is
-kept as `~/.claude/co-herdr.before-heel`, and the update names the settings in it. Stopped halfway, it goes on at the
-next `heel update`. With the files in a repo of your own, see [Settings](settings.md#in-a-repo-of-your-own).
+Until January 2027 Heel was called co-herdr. An update brings the new names, once, and what you have goes on working:
+
+| Until then | Now | The old one |
+|---|---|---|
+| `coh` in a terminal | `heel` | goes on working where it was installed, and says the new name once |
+| `/coh` in Claude Code | `/heel` | goes on working there too, and says it once |
+| the skills `coh-…` | `heel-…` | their scripts go on working for chats that are open. In Claude Code's list are only the new ones |
+| `~/.claude/co-herdr` | `~/.config/heel` | is a link to the new folder |
+| `COH_…`, the variables | `HEEL_…` | count where the new one isn't set |
+| lines and a key in herdr's config | the same, with the new name | an update changes the lines, and `heel uninstall` finds both |
+| a clone in `~/.local/share/co-herdr` | `~/.local/share/heel` for a new install | stays where it is |
+
+An install from now on has only the new names.
+
+The settings move to `~/.config/heel`, and links of yours arrive as links: what they lead to isn't touched. One that leads
+out of the folder by a relative path gets its full path. Your settings as they were are in `~/.config/heel/backup/before-move`.
+Where they are links, it has only those links: the repo that they lead to is the backup then. An old folder that is found
+beside the new one later doesn't count. Only links of yours are taken out of it. The rest is kept as
+`~/.claude/co-herdr.before-heel`, and the update names the settings in it. Stopped halfway, it goes on at the next
+`heel update`.
+
+If a repo or a script of yours links your settings to the old folder, that goes on working on a machine that has it.
+Write `~/.config/heel` there when you get to it: a new machine has no `~/.claude/co-herdr`. If the script deletes the old
+folder and makes it anew, the next `heel` brings what is in it to the right place. If your repo has all of `~/.claude`,
+the update moves the files out of it: commit that, add them where the repo keeps `~/.config`, and leave out
+`.claude/co-herdr`, which is only a link.
 
 ### From before the first release
 
-- A clone from then is on `main`, and stays there until you say `heel update --release`. If its `heel` doesn't know
+- A clone from then is on `main`, and stays there until you say `heel update --release`. If its command doesn't know
   `update` yet, run `git pull` in the clone first.
-- The project was called herdr-coord until December 2026. Coming from then, or from a version without the dashboard, run
-  `git pull` and then `./install.sh` in the clone, right after each other: until then, new leads can't find their
-  instructions. That gives you `heel` and `/heel`, and moves `~/.claude/herdr-coord` to `~/.config/heel`, with your
-  settings. The command `coordinator` goes on working, and the clone's folder can keep its name.
+- The project was called herdr-coord until December 2026, with the command `coordinator`. Coming from then, or from a
+  version without the dashboard, run `git pull` and then `./install.sh` in the clone, right after each other: until then,
+  new leads can't find their instructions. That gives you `heel` and `/heel`, and moves `~/.claude/herdr-coord` to
+  `~/.config/heel`, with your settings. The command `coordinator` goes on working, and the clone's folder can keep its name.
 - The skills from then, such as `/coord` and `kickoff`, are gone: an update takes their links away, and leaves a skill of
-  your own with such a name alone. A coordinator, lead or worker that was started before the skills were called `heel-…`,
-  on December 26, 2026, still asks for the old names. End it and run `heel resume` for a coordinator, or let a lead finish
-  before you update.
+  your own with such a name alone. A coordinator, lead or worker that was started before December 26, 2026, still asks for
+  them. End it and run `heel resume` for a coordinator, or let a lead finish before you update.
 
 ## Uninstalling
 
@@ -215,7 +233,8 @@ lines out of `~/.config/herdr/config.toml`, from `# Heel: names only` to `panel_
 ```bash
 rm ~/.local/bin/heel ~/.claude/skills/heel{,-cleanup,-kickoff,-review,-settings,-watch}
 rm -f ~/.claude/themes/heel-{theme,{blue,teal,purple,amber}{,-light}}.json
-rm -f ~/.claude/co-herdr ~/.claude/herdr-coord    # links
+rm -f ~/.local/bin/{coh,coordinator} ~/.claude/skills/coh{,-cleanup,-kickoff,-review,-settings,-watch}    # links from before the name Heel
+rm -f ~/.claude/themes/co-herdr-{theme,{blue,teal,purple,amber}{,-light}}.json ~/.claude/{co-herdr,herdr-coord}
 rm -rf ~/.config/heel ~/.local/state/heel ~/.local/share/heel
 ```
 

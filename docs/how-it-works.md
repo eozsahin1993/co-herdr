@@ -308,14 +308,13 @@ docs/                    these pages, and what makes the README's recording and 
   scripts remember things: locks, logs and numbers of this machine alone, which don't belong in a repo of yours.
 
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME` count, as they do for herdr. Only the skills and the themes are in Claude Code's own
-folder, as it looks for them nowhere else. `~/.claude/co-herdr`, where it all was until January 2027, is a link to the new
-folder, for sessions that are open and for [scripts of your own](settings.md#in-a-repo-of-your-own).
+folder, as it looks for them nowhere else.
 
 A file that is in the way is kept, as `<name>.before-heel`. The installer also adds herdr's own skill, which teaches
 agents the herdr commands, as `~/.claude/skills/herdr`, if you have none.
 
-`start-helper.sh` and `wait-worker.sh` are old names of `start-worker.sh` and `wait-agent.sh`, kept so that sessions
-already running go on working.
+Who had it before it was called Heel also keeps [the old names](commands.md#from-before-the-name-heel), as links.
+`bin/old-names.sh` has all of them.
 
 ### The plugin
 

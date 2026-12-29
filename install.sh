@@ -8,11 +8,9 @@
 # and installs herdr's own skill, if it's missing, from `herdr --skill`, gets the panes' program
 # for this machine (dashboard/fetch.sh), and brings the lines that `heel sidebar --write` put in herdr's
 # config up to date (dashboard/sidebar.sh).
-# Heel's own files were in ~/.claude/co-herdr until January 2027, and in ~/.claude/herdr-coord until
-# December 2026, when the project was called that. bin/move.sh moves them, settings and state included, and
-# keeps those folders working as links, also for sessions that still run. The command `coordinator` goes on
-# working over an install from then. The links of skills that are gone here, such as those from before their
-# names began with heel-, are taken away.
+# Over an install from when Heel had another name (bin/old-names.sh), bin/move.sh moves its files, settings and state
+# included, and keeps the old folder working as a link, also for sessions that still run. The old names of the command and
+# of the skills go on working too, only there. The links of skills that are gone here are taken away.
 # A file already there that isn't this link is kept as <name>.before-heel
 # (with the time added if that name is taken too).
 #
@@ -54,7 +52,7 @@ to_latest() {
   exec "$here/install.sh"
 }
 first=true
-for old in "$HOME/.local/bin/heel" "$HOME/.local/bin/coordinator" "$new_data" "$old_data" "$older_data"; do
+for old in "$HOME/.local/bin/heel" "${old_commands[@]/#/$HOME/.local/bin/}" "$new_data" "$old_data" "$older_data"; do
   [[ ! -e $old && ! -L $old ]] || first=false
 done
 # Every install leaves this folder in its clone: git ignores it, and the panes' program goes there.
@@ -89,9 +87,25 @@ link() {
   echo "linked   $to -> $from"
 }
 
-# Only where the old names were in use: a new install doesn't get them.
-upgrade=false
-[[ ! -d $older_data && ! -d $HOME/.claude/coordinator/projects ]] || upgrade=true
+# link_old <file or folder here> <link>: an old name goes on working for who has it, by a link of ours. It isn't given to anyone else.
+link_old() {
+  local to
+  [[ -L $2 ]] || return 0
+  to=$(readlink "$2")
+  [[ $to == *"${1#"$here"}" ]] || return 0
+  # Into another clone, where the new names have led until now too.
+  if [[ -e $to && ! $to -ef $1 ]]; then
+    [[ -e ${to%"${1#"$here"}"}/roles/coordinator.md ]] || return 0
+    if $dry; then echo "would link $2 -> $1"; return; fi
+    rm "$2"
+  fi
+  link "$1" "$2"
+}
+# The command that was in use until now, if it isn't `heel` yet.
+renamed=""
+if [[ ! -L $HOME/.local/bin/heel ]]; then
+  for old in "${old_commands[@]}"; do [[ -n $renamed || ! -L $HOME/.local/bin/$old ]] || renamed=$old; done
+fi
 # Where the clone was at the last install, by the role's link: it may have been moved since.
 was=$(readlink "$data/coordinator.md" || true)
 was=${was%/roles/coordinator.md}
@@ -104,7 +118,7 @@ fi
 if [[ -L $data && ! -e $data ]]; then exit 1; fi  # move.sh has said what is missing
 
 link "$here/bin/heel" "$HOME/.local/bin/heel"
-if $upgrade; then link "$here/bin/coordinator" "$HOME/.local/bin/coordinator"; fi
+for old in "${old_commands[@]}"; do link_old "$here/bin/$old" "$HOME/.local/bin/$old"; done
 link "$here/roles/coordinator.md" "$data/coordinator.md"
 link "$here/dashboard" "$data/dashboard"
 # A skill renamed or removed here leaves its old link behind: take away those into this repo. Any other
@@ -118,10 +132,21 @@ for old in "$HOME"/.claude/skills/*; do
   for kept in "$old".before-*; do [[ ! -e $kept ]] || echo "note     $kept is yours, moved out of the way by an earlier install: you can give it its name back"; done
 done
 for skill in "$here"/skills/*/; do
-  skill=${skill%/}
-  link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
+  skill=${skill%/} name=$(basename "$skill")
+  if is_old_name "$name"; then link_old "$skill" "$HOME/.claude/skills/$name"; else link "$skill" "$HOME/.claude/skills/$name"; fi
 done
-for theme in "$here"/themes/*.json; do link "$theme" "$HOME/.claude/themes/$(basename "$theme")"; done
+for theme in "$here"/themes/*.json; do
+  name=$(basename "$theme")
+  is_old_name "$name" || link "$theme" "$HOME/.claude/themes/$name"
+done
+# Under their old names they would be in Claude Code's list twice, so they only stay while something uses one.
+old_ones=()
+for theme in "$HOME/.claude/themes/$old_themes"*.json; do ! is_our_theme "$theme" || old_ones+=("$theme"); done
+if [[ ${#old_ones[@]} -gt 0 ]]; then
+  if has_old_theme; then for theme in "${old_ones[@]}"; do link_old "$here/themes/$(basename "$theme")" "$theme"; done
+  elif $dry; then echo "would remove $HOME/.claude/themes/$old_themes*.json, as those themes have new names"
+  else rm -f "${old_ones[@]}"; echo "removed  $HOME/.claude/themes/$old_themes*.json, as those themes have new names"; fi
+fi
 # projects/ is made with the first setting in it: a script of the user's that links a folder of theirs there
 # would make the link inside one that is there already.
 # Project settings used to live in ~/.claude/coordinator/projects: move them over.
@@ -196,4 +221,7 @@ if [[ -r $settings ]] && [[ $(jq -r '.remoteControlAtStartup // false' "$setting
   echo "note     remoteControlAtStartup is true in $settings: leads and workers would get Remote Control too. Set it to false"
 fi
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "note     ~/.local/bin isn't on your PATH" ;; esac
+if [[ -n $renamed ]] && ! $dry; then
+  echo "note     it's called Heel now: type heel in a terminal, and /heel in Claude. $(old_one_works "$renamed")"
+fi
 echo "ok       $(version_of "$here")"

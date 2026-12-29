@@ -70,7 +70,7 @@ one_in_the_folder_itself_counts() {
   nothing_started
 }
 
-# As in a clone of this repo in its old folder, herdr-coord: its own workspace is labeled like a coordinator's.
+# As in a clone of a repo called my-coord: its own workspace is labeled like a coordinator's.
 a_repo_named_coord_isnt_taken_for_a_coordinator() {
   prepare
   git clone -q "$T/origin.git" "$T/code/my-coord"; cd "$T/code/my-coord" || exit 1

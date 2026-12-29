@@ -168,7 +168,5 @@ Workers send no notifications, can't ask the user, and can't start workers.
 - **Its report is a claim:** check the work. Then close its tab with the command
   the script printed.
 
-Workers were once called helpers: `start-helper.sh` and `helper-brief.md` are the old
-names of the same files.
 
 Requires `herdr`, `jq`, `git` and `claude`.

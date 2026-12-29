@@ -6,9 +6,10 @@
 die() { echo "$(basename "$0" .sh): $*" >&2; exit 1; }
 
 [[ ${HERDR_ENV:-} == 1 ]] || die "run this from inside a herdr pane"
-# start-worker.sh sets this in the tab of each worker it opens. HEEL_HELPER
-# is its old name, still set in tabs opened before the change.
-[[ -z ${HEEL_WORKER:-${HEEL_HELPER:-}} ]] || die "you are a worker, and only a lead starts workers: say in your report what else is needed"
+# shellcheck source=bin/old-names.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/old-names.sh"
+# start-worker.sh sets this in the tab of each worker it opens.
+[[ -z ${HEEL_WORKER:-} ]] || die "you are a worker, and only a lead starts workers: say in your report what else is needed"
 
 # shellcheck source=bin/installed.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/installed.sh"

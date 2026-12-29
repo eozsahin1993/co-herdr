@@ -58,6 +58,7 @@ remove_key() {
   has_key || return 0
   can_change_config || return 1
   without_lines "$key_lines" "$1/without"
+  ! cmp -s "$herdr_config" "$1/without" || without_lines "$(old_words "$key_lines")" "$1/without"
   why="the key in $herdr_config isn't as Heel wrote it"
   ! grep -F "$plugin_id.open" "$1/without" >/dev/null || return 1
   change_config "$1/without"

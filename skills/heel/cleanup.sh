@@ -60,7 +60,7 @@ case ${1:-} in
 esac
 
 [[ ${HERDR_ENV:-} == 1 && -n ${HERDR_WORKSPACE_ID:-} ]] || nothing "this session isn't in herdr. $here_instead"
-[[ -z ${HEEL_WORKER:-${HEEL_HELPER:-}} ]] \
+[[ -z ${HEEL_WORKER:-} ]] \
   || nothing "this is a worker's tab, and the topic is its lead's. Type /heel cleanup in the first tab, lead. To close only this tab, use herdr's own keys."
 space=$(herdr workspace list | jq -ec --arg ws "$HERDR_WORKSPACE_ID" '.result.workspaces[] | select(.workspace_id == $ws)') \
   || nothing "herdr doesn't know this workspace."

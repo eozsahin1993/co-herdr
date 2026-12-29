@@ -105,19 +105,6 @@ a_long_lead_name_is_cut_to_fit() {
 }
 
 # Sessions from before the change of names still use the old ones.
-the_old_names_still_work() {
-  passes "$root/skills/heel-kickoff/start-worker.sh" fix/y --base main
-  has "lead fix-y: branch fix/y from origin/main"
-  lead
-  passes "$root/skills/heel-kickoff/start-helper.sh" tests
-  has "worker feat-x-tests: tab tNew (tests)"
-  : >"$FAKE/calls"
-  HEEL_HELPER=1 exits 1 "$start" more
-  has "only a lead starts workers"
-  nothing_started
-  [[ -s $root/skills/heel-kickoff/helper-brief.md ]] || fail "helper-brief.md is gone"
-}
-
 # start-worker.sh once started leads, and still does for a coordinator. For a lead a
 # name with a slash is a slip.
 a_name_with_a_slash_from_a_lead_is_refused() {
@@ -154,7 +141,6 @@ check the_lead_and_its_workers_count_toward_the_limit
 check workers_get_the_projects_permission_mode_and_model
 check a_model_for_one_worker_beats_the_setting
 check a_long_lead_name_is_cut_to_fit
-check the_old_names_still_work
 check a_name_with_a_slash_from_a_lead_is_refused
 check a_name_with_a_slash_from_a_coordinator_starts_a_lead
 check wrong_calls_are_refused

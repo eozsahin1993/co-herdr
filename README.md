@@ -1,11 +1,13 @@
 # Heel
 
+herdr manages your agents. Heel manages your tasks.
+
 **A structured team of AI agents, in your terminal.** You talk to one coordinator, at your computer or from your phone. Every
 task gets a lead, and workers when it's worth splitting. You see all of it live, and hear when someone needs you.
 
-[herdr](https://herdr.dev/tui/) manages your agents: panes, tabs, and who is busy. Heel manages your tasks: how one is
-split, who does it, and how it's reviewed and merged. It's opinionated: those decisions are made, so you just say what you
-want, and you can [change them](docs/settings.md). It works with Claude Code, and no other agent yet.
+[herdr](https://herdr.dev/tui/) takes care of panes, tabs, and who is busy. Heel takes care of how a task is split, who does
+it, and how it's reviewed and merged. It's opinionated: those decisions are made, so you just say what you want, and you can
+[change them](docs/settings.md). It works with Claude Code, and no other agent yet.
 
 ![The herdr window. At the left, the sessions, and below them who needs you and why. In the middle, the chat with the coordinator. At the right, the report with how far each task is, from work to merged, and below it the tokens of each task. The plan's limits are at the top.](docs/pictures/layout.png)
 

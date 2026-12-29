@@ -24,11 +24,11 @@ an_empty_home_is_reported_and_left_empty() {
   rm -rf "$HOME"; mkdir "$HOME"
   dry_run
   has "would link $HOME/.local/bin/heel -> $root/bin/heel"
-  lacks "bin/coordinator"
+  lacks "bin/coordinator"; lacks "/coh"; lacks "/co-herdr"
   has "would link $HOME/.config/heel/coordinator.md -> $root/roles/coordinator.md"
   has "would link $HOME/.config/heel/dashboard -> $root/dashboard"
   local skill
-  for skill in "$root"/skills/*/; do
+  for skill in "$root"/skills/heel*/; do
     skill=$(basename "$skill")
     has "would link $HOME/.claude/skills/$skill -> $root/skills/$skill"
   done
@@ -242,7 +242,7 @@ every_skills_description_is_whole() {
 # able to invoke those: the coordinator starts leads and changes settings on its own.
 only_heel_is_in_the_menu() {
   local file name
-  for file in "$root"/skills/*/SKILL.md; do
+  for file in "$root"/skills/heel*/SKILL.md; do
     name=$(basename "$(dirname "$file")")
     grep -qx "name: $name" "$file" || fail "$name has another name inside"
     if [[ $name == heel ]]; then
@@ -297,10 +297,10 @@ an_install_of_herdr_coord_is_upgraded() {
     equals "$(readlink "$HOME/.local/bin/heel")" "$clone/bin/heel"
     local skill
     for skill in heel heel-settings heel-kickoff heel-watch heel-review heel-cleanup; do equals "$(readlink "$skills/$skill")" "$clone/skills/$skill"; done
-    equals "$(cat "$HOME/.claude/co-herdr/state/limits.json")" '{"at": 1}'
+    equals "$(cat "$HOME/.config/heel/state/limits.json")" '{"at": 1}'
     settings_are_there "$skills/heel-settings/settings.sh"
     # The old ones, as sessions that still run use them.
-    [[ -L $HOME/.claude/herdr-coord && $HOME/.claude/herdr-coord -ef $HOME/.claude/co-herdr ]] || fail "the old folder leads nowhere"
+    [[ -L $HOME/.claude/herdr-coord && $HOME/.claude/herdr-coord -ef $HOME/.config/heel ]] || fail "the old folder leads nowhere"
     [[ -r $HOME/.claude/herdr-coord/coordinator.md && -x $HOME/.claude/herdr-coord/dashboard/status-line.sh ]] || fail "the role or the status line is gone"
     exits 2 "$HOME/.local/bin/coordinator" layout nonsense
     has "See: heel help layout"
@@ -405,7 +405,7 @@ a_renamed_clone_takes_its_links_along() {
   mv "$T/herdr-coord" "$T/heel"
   passes "$T/heel/install.sh"
   equals "$(readlink "$HOME/.claude/skills/heel-watch")" "$T/heel/skills/heel-watch"
-  equals "$(readlink "$HOME/.claude/co-herdr/dashboard")" "$T/heel/dashboard"
+  equals "$(readlink "$HOME/.claude/herdr-coord/dashboard")" "$T/heel/dashboard"
   no_old_names
   lacks_kept
 }
