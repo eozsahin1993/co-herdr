@@ -10,14 +10,22 @@
 //! lines, and one line with both, written by hand, is read as two. A line that names no agent is always for Claude Code. One
 //! for another agent ends with its name, as in "- Worker model: big (other)", and only counts where the role runs on that.
 //!
-//! The rest is in setting.rs (what there is to set, and the words for it), setting_lines.rs (what a file says),
-//! setting_files.rs (where they are, and writing them), setting_agents.rs (what an agent can do), setting_words.rs (what
-//! `show` prints) and setting_table.rs (the table to change them in). dashboard/settings-program.sh goes by those names.
+//! The rest is in catalog.rs (what there is to set, and the words for it), lines.rs (what a file says), files.rs (where
+//! they are, and writing them), agents.rs (what an agent can do), words.rs (what `show` prints), rows.rs (what the table to
+//! change them in shows) and table.rs (that table). dashboard/settings-program.sh goes by this folder.
 
-use crate::setting::{meant, split_words, Key, Role, ROLES};
-use crate::setting_agents::{Agents, COORDINATOR, DEFAULT};
-use crate::setting_files::{path, readable, Files, In, Result};
-use crate::setting_lines::{bytes, text, To};
+mod agents;
+pub mod catalog;
+mod files;
+pub mod lines;
+mod rows;
+pub mod table;
+mod words;
+
+use crate::settings::agents::{Agents, COORDINATOR, DEFAULT};
+use crate::settings::catalog::{meant, split_words, Key, Role, ROLES};
+use crate::settings::files::{path, readable, Files, In, Result};
+use crate::settings::lines::{bytes, text, To};
 use crate::system::{run_within, stamp, Stamp, TooLong};
 use std::cell::{Cell, RefCell};
 use std::io::{self, IsTerminal, Write};
@@ -626,14 +634,14 @@ impl Settings {
     }
 
     /// The table of `heel settings`.
-    pub fn table(&mut self) -> Result<crate::setting_table::Content> {
+    pub fn table(&mut self) -> Result<crate::settings::rows::Content> {
         self.for_all_outside();
         if self.is_shared {
             self.files.take_as(In::Notes, Default::default());
         } else {
             self.files.read_untidied()?;
         }
-        crate::setting_table::Content::of(self)
+        crate::settings::rows::Content::of(self)
     }
 
     fn show(&mut self, how: Option<&str>) -> Result<(), Wrong> {
@@ -1026,5 +1034,4 @@ pub fn animated(value: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "tests/settings.rs"]
 mod tests;

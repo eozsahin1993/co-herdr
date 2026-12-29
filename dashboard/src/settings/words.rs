@@ -1,9 +1,9 @@
 //! What `settings.sh show` and `line` print: for an agent, for the user in a chat, and for a terminal.
 
-use crate::setting::{Key, Role, KEYS};
-use crate::setting_agents::Agents;
-use crate::setting_files::{path, In, Result};
-use crate::setting_lines::as_items;
+use crate::settings::agents::Agents;
+use crate::settings::catalog::{Key, Role, KEYS};
+use crate::settings::files::{path, In, Result};
+use crate::settings::lines::as_items;
 use crate::settings::{Settings, Whose};
 
 /// Where the settings and the rules are shown to the user.

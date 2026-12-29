@@ -24,16 +24,9 @@ mod live;
 mod mouse;
 mod project;
 mod report;
-mod setting;
-mod setting_agents;
-mod setting_files;
-mod setting_lines;
-mod setting_table;
-mod setting_words;
 mod settings;
 mod sidebar;
 mod system;
-mod table;
 mod terminal;
 mod testing;
 mod theme;
@@ -46,7 +39,8 @@ use herdr::Shown;
 use keys::{Press, Then};
 use live::Beat;
 use report::Report;
-use setting::Key;
+use settings::catalog::Key;
+use settings::table::Table;
 use settings::Watch;
 use std::io::{IsTerminal, Write};
 use std::os::unix::ffi::OsStrExt;
@@ -56,7 +50,6 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::{env, io};
 use system::{every, run};
-use table::Table;
 use theme::Palette;
 use usage::Usage;
 
@@ -230,7 +223,7 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
 }
 
 fn main() {
-    let args: Vec<String> = env::args_os().skip(1).map(|word| setting_lines::text(word.as_bytes())).collect();
+    let args: Vec<String> = env::args_os().skip(1).map(|word| settings::lines::text(word.as_bytes())).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
         // This call stays as it is: after a change of the panes alone, settings.sh still makes it to the program from before.

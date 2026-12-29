@@ -6,7 +6,7 @@ use crate::herdr::{self, Shown};
 use crate::live::Beat;
 use crate::mouse::Target;
 use crate::project::{Project, Pull, Work};
-use crate::setting::Key;
+use crate::settings::catalog::Key;
 use crate::settings::Watch;
 use crate::sidebar::Sidebar;
 use crate::system::{every, load, run, run_json, save};
