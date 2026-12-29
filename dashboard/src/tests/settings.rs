@@ -51,7 +51,7 @@ impl App {
         fs::write(format!("{agents}/other.sh"), other).unwrap();
         let agents = Arc::new(Agents::new(&agents, &data, false));
         let queue = folder.join("queue.sh").to_string_lossy().into_owned();
-        App { folder, place: Place { data, agents, queue }, out: String::new() }
+        App { folder, place: Place { data, agents, queue, patience: Duration::from_secs(30) }, out: String::new() }
     }
 
     fn call_in(&mut self, project: &str, args: &[&str]) -> Option<Wrong> {
@@ -1487,6 +1487,76 @@ fn a_new_limit_says_which_topics_can_start() {
     assert_eq!(app.passes_in(&here, &["pick", "Workers", "7"]), "");
     app.write(&app.place.queue, "echo start fix/x; exit 1\n");
     assert_eq!(app.passes_in(&here, &["set", "Workers", "8"]), format!("set for {here}: - Workers: 8"));
+}
+
+/// The change counts all the same, and nobody waits long, or without a word at the end.
+#[test]
+fn a_herdr_that_hangs_holds_no_new_limit_up() {
+    let mut app = App::new();
+    let here = Project::here(false).unwrap().name;
+    app.write(&app.place.queue, "echo start fix/x; exec sleep 60\n");
+    app.place.patience = Duration::from_millis(200);
+    let begun = std::time::Instant::now();
+    assert!(app.passes_in(&here, &["set", "Workers", "3"]).starts_with(&format!("set for {here}: - Workers: 3\n")));
+    app.has("herdr doesn't answer, so it isn't known which queued topics can start now");
+    app.has(&format!("{} --next", app.place.queue));
+    app.lacks("start fix/x");
+    app.passes_in(&here, &["remove", "Workers"]);
+    app.has("herdr doesn't answer");
+    let told = "herdr doesn't answer: ask the coordinator later if a queued topic can start";
+    assert_eq!(app.passes_in(&here, &["pick", "Workers", "4"]), told);
+    assert_eq!(app.passes_in(&here, &["get", "Workers"]), "4");
+    assert!(begun.elapsed() < Duration::from_secs(30), "{:?}", begun.elapsed());
+}
+
+/// What is said after a change looks at both files. So it fails before that, and not with half of it done.
+#[test]
+fn a_file_that_cannot_be_read_stops_a_change_before_it_is_made() {
+    if is_root() {
+        return; // it can read them all
+    }
+    let mut app = App::new();
+    app.passes("set | PRs | stacked");
+    app.passes("set | Lead model | opus");
+    app.passes("--shared | set | Review | skim");
+    let (own, shared) = (app.file(), app.shared());
+    let before = app.read(&shared);
+    mode(&own, 0o000);
+    for call in ["set | Review | none", "set | Coordinator model | opus", "set | Lead model | opus high", "pick | Review | none"]
+    {
+        app.refuses(&format!("--shared | {call}"));
+        app.has(&format!("can't read {own}, so nothing was changed"));
+        assert_eq!(app.read(&shared), before, "{call}");
+    }
+    app.refuses("--shared | remove | Review");
+    assert_eq!(app.read(&shared), before);
+    mode(&own, 0o600);
+    // And the other way round.
+    let before = app.read(&own);
+    mode(&shared, 0o000);
+    for call in ["set | Coordinator model | opus", "remove | PRs", "remove | Lead model"] {
+        app.refuses(call);
+        app.has(&format!("can't read {shared}, so nothing was changed"));
+        assert_eq!(app.read(&own), before, "{call}");
+    }
+    mode(&shared, 0o600);
+    app.passes("--shared | set | Review | none");
+    assert_eq!(app.shared_lines(), "- Review: none");
+}
+
+/// It looks like a space, and would be part of the name.
+#[test]
+fn a_model_has_no_space_of_any_kind_in_its_name() {
+    let mut app = App::new();
+    for space in ['\u{a0}', '\u{202f}', '\u{3000}', '\t'] {
+        for key in ["Lead model", "Coordinator model", "Lead effort", "Agent"] {
+            app.refuses(&format!("set | {key} | opus{space}xhigh"));
+        }
+        app.refuses(&format!("set | Lead model | opus{space} xhigh"));
+    }
+    assert_eq!(app.lines(), "");
+    app.passes("set | Lead model | opus xhigh");
+    assert_eq!(app.pinned(), "- Lead model: opus\n- Lead effort: xhigh");
 }
 
 /// More that its line says, such as an exception, isn't lost to a flip.

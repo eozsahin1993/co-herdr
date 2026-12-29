@@ -33,12 +33,25 @@ pub fn says(command: &str, args: &[&str]) -> Option<String> {
     end_of(command, args).map(|(_, out)| out)
 }
 
+/// It took longer than it may.
+#[derive(Debug, PartialEq)]
+pub struct TooLong;
+
+/// What a command prints, or None if it fails, for one that may take only so long.
+pub fn run_within(limit: Duration, command: &str, args: &[&str]) -> Result<Option<String>, TooLong> {
+    Ok(end_within(limit, command, args)?.filter(|(passed, _)| *passed).map(|(_, out)| out))
+}
+
 /// Whether it passed, and what it printed.
 fn end_of(command: &str, args: &[&str]) -> Option<(bool, String)> {
-    let end = Instant::now() + Duration::from_secs(30);
-    let mut child =
-        Command::new(command).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let mut stdout = child.stdout.take()?;
+    end_within(Duration::from_secs(30), command, args).ok()?
+}
+
+fn end_within(limit: Duration, command: &str, args: &[&str]) -> Result<Option<(bool, String)>, TooLong> {
+    let end = Instant::now() + limit;
+    let child = Command::new(command).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let Ok(mut child) = child else { return Ok(None) };
+    let Some(mut stdout) = child.stdout.take() else { return Ok(None) };
     let (tell, told) = channel();
     thread::spawn(move || {
         let mut out = Vec::new();
@@ -48,8 +61,9 @@ fn end_of(command: &str, args: &[&str]) -> Option<(bool, String)> {
     if out.is_err() {
         let _ = child.kill();
     }
-    let status = child.wait().ok()?;
-    Some((status.success(), String::from_utf8_lossy(&out.ok()?.ok()?).into_owned()))
+    let status = child.wait();
+    let (Ok(out), Ok(status)) = (out.map_err(|_| TooLong)?, status) else { return Ok(None) };
+    Ok(Some((status.success(), String::from_utf8_lossy(&out).into_owned())))
 }
 
 pub fn run_json(command: &str, args: &[&str]) -> Option<Value> {
