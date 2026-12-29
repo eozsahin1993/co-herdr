@@ -1,0 +1,42 @@
+name: perf
+
+# What the panes cost to run, compared with the base of a pull request. So it needs one, unlike the rest in checks.yml.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# As in checks.yml.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: 1.101.0  # as in panes.yml
+
+jobs:
+  # What the report and usage panes cost to run. The numbers are on the run's summary page.
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Its other checks are those of the push. An older branch has workflows that don't run then, and nothing would say so.
+      - name: This branch's own workflows run at a push
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --quiet --depth 1 origin "$HEAD_SHA"
+          git show "$HEAD_SHA:.github/workflows/checks.yml" | grep -qF "branches: ['**']" ||
+            { echo "::error::The checks didn't run: this branch is from before they ran at a push. Merge main into it, and push that."; exit 1; }
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: main
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: tests/perf.sh --main main

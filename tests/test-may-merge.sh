@@ -140,6 +140,20 @@ no_unless_every_workflow_is_green() {
   run_of docs completed success 4; passes "$may_merge" feat/x "$head"
 }
 
+# A new branch begins at a commit that another one has too, and its next push ends the run on that.
+the_run_of_another_branch_on_the_same_commit_does_not_count() {
+  ready; run_of docs completed cancelled 9
+  jq -c 'last.headBranch = "feat/y"' "$FAKE/runs" >"$T/other"; mv "$T/other" "$FAKE/runs"; passes "$may_merge" feat/x "$head"
+  jq -c 'last.headBranch = "feat/x"' "$FAKE/runs" >"$T/other"; mv "$T/other" "$FAKE/runs"; refused "CI isn't green: docs is cancelled"
+}
+
+# The checks ran at the push. For the pull request they're skipped, and only perf runs.
+those_of_the_push_count_beside_the_pull_requests() {
+  ready; run_of checks completed skipped 5; run_of perf completed success 6; passes "$may_merge" feat/x "$head"
+  run_of checks completed failure 7; jq -c 'last.event = "push"' "$FAKE/runs" >"$T/other"; mv "$T/other" "$FAKE/runs"
+  refused "CI isn't green: checks is failure"
+}
+
 no_when_github_cant_say() { ready; touch "$FAKE/gh-down"; refused "can't read the pull requests"; }
 
 leaves_to_the_coordinator_what_only_it_knows() {
@@ -176,6 +190,8 @@ check no_while_on_hold
 check no_when_commits_came_after_the_check
 check no_without_an_open_pull_request
 check no_unless_every_workflow_is_green
+check the_run_of_another_branch_on_the_same_commit_does_not_count
+check those_of_the_push_count_beside_the_pull_requests
 check no_when_github_cant_say
 check leaves_to_the_coordinator_what_only_it_knows
 check a_shared_line_never_lets_the_coordinator_merge

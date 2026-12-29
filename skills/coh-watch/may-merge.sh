@@ -71,8 +71,9 @@ if [[ $("$settings_sh" get Review) != none ]]; then
 fi
 [[ $head == "$checked" ]] || no "pull request #$number is at ${head:0:7}, not at ${checked:0:7}, which you checked: check what's new"
 
-# The latest run of each workflow on that commit, as watch-ci.sh waits for them.
-runs=$(gh run list --commit "$head" --limit 100 --json workflowName,event,status,conclusion,databaseId \
+# The latest run of each workflow on that commit, as watch-ci.sh waits for them. Another branch can have the commit too, and
+# its run may have been ended by its next push: that's not this one's.
+runs=$(gh run list --branch "$branch" --commit "$head" --limit 100 --json workflowName,event,status,conclusion,databaseId \
   --jq 'group_by([.workflowName, .event])[] | max_by(.databaseId) | "\(if .status == "completed" then .conclusion else .status end) \(.workflowName)"') \
   || die "can't read the CI runs"
 [[ -n $runs ]] || echo "if   the repo has no CI for this change: no run on ${head:0:7}"

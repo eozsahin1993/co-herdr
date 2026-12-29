@@ -12,7 +12,7 @@ if [[ -e $FAKE/not-github && $1 != auth ]]; then
   echo "none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use \`gh auth login\`" >&2; exit 1
 fi
 
-state="" branch="" base="" commit="" limit=20 query=.
+state="" branch="" base="" commit="" on="" limit=20 query=.
 args=("$@")
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -20,6 +20,7 @@ while [[ $# -gt 0 ]]; do
     --head) branch=$2; shift ;;
     --base) base=$2; shift ;;
     --commit) commit=$2; shift ;;
+    --branch) on=$2; shift ;;
     --limit) limit=$2; shift ;;
     --jq) query=$2; shift ;;
   esac
@@ -38,12 +39,13 @@ case "${args[0]:-} ${args[1]:-}" in
     [[ ! -e $FAKE/no-checks || "${args[*]}" != *statusCheckRollup* ]] || { echo "Resource not accessible by personal access token" >&2; exit 1; }
     { cat "$FAKE/pulls" 2>/dev/null || true; } | jq -se --arg branch "${args[2]}" 'map(select(.branch == $branch) | .baseRefName //= .base) | sort_by(.state != "open")[0] // empty' \
       | jq -r "$query" | grep . || { echo "no pull requests found for branch \"${args[2]}\"" >&2; exit 1; } ;;
-  # $FAKE/runs: a JSON array, the newest first. Only runs with a headSha are told apart by commit.
+  # $FAKE/runs: a JSON array, the newest first. Only runs with a headSha are told apart by commit, and those with a
+  # headBranch by branch.
   "run list")
     [[ ! -e $FAKE/no-runs ]] || { echo "Resource not accessible by personal access token" >&2; exit 1; }
     if [[ -e $FAKE/runs ]]; then cat "$FAKE/runs"; else echo '[]'; fi |
-      jq --arg commit "$commit" --argjson limit "$limit" \
-        'map(select($commit == "" or .headSha == null or .headSha == $commit))[:$limit]' | jq -r "$query" ;;
+      jq --arg commit "$commit" --arg on "$on" --argjson limit "$limit" \
+        'map(select(($commit == "" or .headSha == null or .headSha == $commit) and ($on == "" or .headBranch == null or .headBranch == $on)))[:$limit]' | jq -r "$query" ;;
   # $FAKE/jobs-<run>: the jobs of that run, as a JSON array.
   "run view") jq '{jobs: .}' "$FAKE/jobs-${args[2]}" ;;
   # $FAKE/releases: one JSON object per line, with tagName, isDraft and isPrerelease.
