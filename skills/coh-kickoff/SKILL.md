@@ -59,8 +59,12 @@ same conversation in the same pane:
 
 ```bash
 herdr agent start <name> --kind claude --pane <pane> -- \
-  --continue --model opus --permission-mode <the project's Permissions, or auto>    # and --effort, if Lead effort is set
+  --continue --model opus --permission-mode <the project's Permissions, or auto> \
+  --settings "$(git -C <its worktree> rev-parse --absolute-git-dir)/turns/<name>.settings.json"    # and --effort, if Lead effort is set
 ```
+
+Without its settings it can't hand over as before, and you'd read its screen. After a restart of herdr it's on the model
+it was first started with.
 
 If the lead has had workers, use `--resume <session id>` instead of
 `--continue`, which takes the folder's latest conversation. Don't switch with
@@ -134,12 +138,14 @@ Workers send no notifications, can't ask the user, and can't start workers.
 - **Fill in `worker-brief.md`** from this skill's folder. Give it a part, with the
   files that are its own, or none. One that implements commits its own files on your
   branch; you review them, and push.
+- **Begin every prompt to a worker with "From your lead:"**, as its brief does. Whatever else was typed in its
+  tab is then the user's, and after a restart it only goes on by itself with what you asked for.
 - **Always have a wait running** in the background for each busy worker. It wakes
   you when the worker is done, and until then it keeps your own turn from looking
   finished to the coordinator.
 - **`blocked` is an approval** in the worker's tab: ask the user for it with
   AskUserQuestion, naming the tab. A question for you is its last message: answer
-  with `herdr agent prompt`, or ask the user if it's theirs.
+  with `herdr agent prompt`, beginning with "From your lead:", or ask the user if it's theirs.
 - **Its report is a claim:** check the work. Then close its tab with the command
   the script printed.
 

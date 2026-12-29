@@ -58,7 +58,7 @@ filter='$with as $e | .agent = $agent | .role = $role
     ($e.prompt // "" | sub("^\\s*<pasted_content[^>]*>\\s*"; "")
       | if test("^\\s*From the coordinator:") then "coordinator"
         elif test("^\\s*(<(task-notification|agent-message|system-reminder)|Another Claude session sent)") then "itself"
-        elif $role == "worker" then "lead" else "user" end) as $by
+        elif $role == "worker" and test("^\\s*(From your lead:|You are a worker of )") then "lead" else "user" end) as $by
     | if .turn == null or .turn.ended != null then .turn = {n: ((.turn.n // 0) + 1), by: $by, began: now, ended: null}
       elif $by != "itself" then .turn.by = $by else . end
     | .cut = false

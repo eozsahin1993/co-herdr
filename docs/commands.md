@@ -123,7 +123,8 @@ its branch.
 ## After a restart
 
 When herdr's server restarts, as with a reboot, herdr opens the workspaces again and continues each Claude
-conversation, but without the options Claude was started with. A coordinator then has no status line, ignores
+conversation. Leads and workers come back with all their options, and those in the middle of their work go on. A coordinator
+comes back without the options Claude was started with: it then has no status line, ignores
 `Compact at`, loses its role when its chat is next summarized, and may be missing from your phone. In a terminal in any
 herdr pane:
 

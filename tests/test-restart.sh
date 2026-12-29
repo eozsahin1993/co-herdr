@@ -47,8 +47,14 @@ nobody_else_is_woken() {
 }
 
 a_worker_goes_on_and_a_finished_one_does_not() {
-  lead; export HERDR_COORD_WORKER=1; prompt "write the tests"; equals "$(kept '[.turn.by, .owed]')" '["lead",true]'
+  lead; export HERDR_COORD_WORKER=1; prompt "From your lead: write the tests"; equals "$(kept '[.turn.by, .owed]')" '["lead",true]'
   again; wakes; prompt "<task-notification>"; stop "All written."; again; stays
+  prompt "hi, what is this about?"; equals "$(kept '[.turn.by, .owed]')" '["user",false]'; again; stays  # the user, in its tab
+}
+
+a_workers_lead_isnt_taken_for_the_user() {
+  lead; export HERDR_COORD_WORKER=1; prompt "$(sed 's/<lead>/feat-x/' "$root/skills/coh-kickoff/worker-brief.md")"; stop "Written."
+  passes "$wait_agent" feat-x; has "it said: Written."; lacks "the user wrote"
 }
 
 # herdr doesn't give the tab of a worker its variable again.
@@ -64,5 +70,6 @@ check a_lead_that_was_cut_off_goes_on
 check one_that_waited_for_a_job_of_its_own_goes_on_too
 check nobody_else_is_woken
 check a_worker_goes_on_and_a_finished_one_does_not
+check a_workers_lead_isnt_taken_for_the_user
 check a_worker_stays_a_worker
 finish
