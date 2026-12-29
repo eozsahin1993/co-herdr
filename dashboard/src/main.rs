@@ -18,6 +18,10 @@
 mod bell;
 #[path = "../../agents/claude.rs"]
 mod claude;
+#[path = "../../agents/claude-theme.rs"]
+mod claude_theme;
+mod colors;
+mod go;
 mod herdr;
 mod press;
 mod report;
@@ -43,7 +47,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::{env, io};
 use system::{every, run};
 use ui::draw::{self, Line};
-use ui::live::{self, Beat};
+use ui::live::{self, Beat, Pane};
+use ui::mouse::Target;
 use ui::theme::{self, Palette};
 use usage::Usage;
 
@@ -138,7 +143,7 @@ impl Around {
     /// As it is now, and from now on.
     fn follow<S: Screen>(screen: &Arc<S>, shown: &Arc<Shown>, project: &str) -> Arc<Self> {
         let seen = if S::RESTS { Arc::clone(shown) } else { Arc::new(Shown::new()) };
-        let around = Arc::new(Around { palette: Mutex::new(theme::palette()), animated: AtomicBool::new(false), seen });
+        let around = Arc::new(Around { palette: Mutex::new(colors::now()), animated: AtomicBool::new(false), seen });
         let (here, mut settings, mut followed) = (Arc::clone(&around), Watch::new(project), S::RESTS);
         let mut animate = move || {
             if !S::MOVES {
@@ -170,8 +175,48 @@ impl Around {
 
     /// herdr's theme, also after the user or the terminal changes it.
     fn recolor(&self) {
-        *self.palette.lock().unwrap_or_else(PoisonError::into_inner) = theme::palette();
-        theme::keep_claude_dressed();
+        let palette = colors::now();
+        *self.palette.lock().unwrap_or_else(PoisonError::into_inner) = palette;
+        claude_theme::keep(&palette);
+    }
+}
+
+/// A screen in its pane. All that ui/ finds out from the terminal goes from here to what does it.
+struct Open<S> {
+    screen: Arc<S>,
+    around: Arc<Around>,
+}
+
+impl<S: Screen> Pane for Open<S> {
+    const RESTS: bool = S::RESTS;
+    const CLICKS: bool = S::CLICKS;
+
+    fn frame(&self, cols: i64, rows: i64, beat: Option<Beat>) -> Vec<Line> {
+        self.screen.frame(cols, rows, &self.around.palette(), beat)
+    }
+
+    fn animated(&self) -> bool {
+        self.around.animated.load(Relaxed)
+    }
+
+    fn shown(&self) -> bool {
+        self.around.seen.now()
+    }
+
+    fn heard(&self) {
+        colors::keep();
+    }
+
+    fn recolor(&self) {
+        self.around.recolor();
+    }
+
+    fn press(&self, press: Press) -> Then {
+        self.screen.press(press)
+    }
+
+    fn go(&self, target: Target) {
+        go::go(target);
     }
 }
 
@@ -183,7 +228,7 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
     }
     screen.follow();
     if once {
-        let ((cols, rows), palette, tty) = (size_to_print(), theme::palette(), io::stdout().is_terminal());
+        let ((cols, rows), palette, tty) = (size_to_print(), colors::now(), io::stdout().is_terminal());
         screen.once();
         let paint = if tty { draw::paint } else { draw::paint_plain };
         let lines: Vec<String> = screen.frame(cols, rows, &palette, None).iter().map(|line| paint(line, cols)).collect();
@@ -200,11 +245,9 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
     }));
     let around = Around::follow(&screen, shown, project);
     Arc::clone(&screen).start();
-    let frame = |cols, rows, beat| screen.frame(cols, rows, &around.palette(), beat);
-    let press = |press| screen.press(press);
-    let (animated, seen) = (|| around.animated.load(Relaxed), || around.seen.now());
-    let ended = live::live(frame, animated, seen, || around.recolor(), press, (S::RESTS, S::CLICKS), guard);
-    let (left, status) = screen.leave();
+    let pane = Open { screen, around };
+    let ended = live::live(&pane, guard);
+    let (left, status) = pane.screen.leave();
     if ended.is_err() {
         fail(&words.lock().unwrap_or_else(PoisonError::into_inner));
     }
@@ -224,8 +267,8 @@ fn main() {
         // See dashboard/settings-program.sh.
         ["settings.sh", data, ref words @ ..] => settings::script(data, words),
         ["bar"] => return print(&usage::bar()),
-        ["theme"] => return print(&theme::list()),
-        ["theme", "claude"] => match theme::dress_claude() {
+        ["theme"] => return print(&theme::list(&colors::now())),
+        ["theme", "claude"] => match claude_theme::write(&colors::now()) {
             Ok(()) => return,
             Err(error) => fail(&format!("heel: couldn't write Claude's theme: {error}")),
         },

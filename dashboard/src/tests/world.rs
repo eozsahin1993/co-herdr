@@ -7,7 +7,7 @@
 
 use crate::herdr::Shown;
 use crate::report::Report;
-use crate::settings::data::Place;
+use crate::settings::data::place::Place;
 use crate::Screen;
 use serde_json::{json, Value};
 use std::cell::RefCell;

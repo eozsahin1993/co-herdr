@@ -1262,6 +1262,8 @@ fn without_a_repository_its_agents_are_listed() {
     for other in ["desk-coord", "other", "merged", "PR"] {
         w.lacks(other);
     }
+    let list = report.chat();
+    assert!(list.iter().any(|line| line == "- **trip-ideas**: needs you"), "{list:?}");
     assert_eq!(w.called("gh "), 0);
 }
 
@@ -1450,7 +1452,7 @@ fn an_open_pane_keeps_claudes_theme_like_herdrs() {
     w.passes(10);
     assert_eq!(fs::read_to_string(&file).unwrap(), "{\"name\": \"mine\"}\n");
     fs::remove_file(&file).unwrap();
-    crate::ui::theme::dress_claude().unwrap();
+    crate::claude_theme::write(&crate::colors::now()).unwrap();
     let before = around.palette();
     w.write(".config/herdr/config.toml", "[theme]\nname = \"nord\"\n");
     w.passes(5);

@@ -1,9 +1,25 @@
-//! What `settings.sh show` and `line` print: for an agent, for the user in a chat, and for a terminal.
+//! What settings.sh prints: all that is in force for an agent, for the user in a chat and for a terminal, that in short, and the
+//! table for a script.
 
 use crate::settings::logic::catalog::Key;
+use crate::settings::logic::commands::{Reader, Told};
 use crate::settings::logic::in_force::Whose;
 use crate::settings::logic::lines::as_items;
-use crate::settings::logic::show::{Runs, Setting, Short, Shown};
+use crate::settings::logic::rows::{Choice, Content, Row};
+use crate::settings::logic::summary::{Runs, Setting, Short, Summary};
+use std::fmt::{self, Display, Formatter};
+
+/// What a command has to say, in words. In a terminal, headings can be bold.
+pub fn text(told: &Told, bold: bool) -> String {
+    match told {
+        Told::Said(text) | Told::Warned(text) => text.clone(),
+        Told::All(Reader::Agent, summary) => for_agent(summary),
+        Told::All(Reader::Chat, summary) => for_people(summary, For::Chat),
+        Told::All(Reader::Terminal, summary) => for_people(summary, For::Terminal(bold)),
+        Told::Short(short, with_rules) => in_short(short, *with_rules),
+        Told::Table(content) => content.to_string(),
+    }
+}
 
 /// Where the settings and the rules are shown to the user.
 #[derive(Clone, Copy, PartialEq)]
@@ -14,7 +30,7 @@ enum For {
 }
 
 /// A line for the user: a setting, its value in words, and where that is from.
-type Row = [String; 3];
+type Cells = [String; 3];
 
 fn length(text: &str) -> usize {
     text.chars().count()
@@ -61,7 +77,7 @@ fn together(model: &str, effort: &str) -> String {
 }
 
 /// The settings in columns, within 80.
-fn table(rows: &[Row]) -> Vec<String> {
+fn table(rows: &[Cells]) -> Vec<String> {
     let pad = |text: &str, to: usize| format!("{text}{}", " ".repeat(to.saturating_sub(length(text))));
     let mut lines = Vec::new();
     for [name, value, from] in rows {
@@ -83,10 +99,10 @@ fn table(rows: &[Row]) -> Vec<String> {
 }
 
 /// All of it: each setting in force, the user's rules and "Next up".
-pub fn for_agent(shown: &Shown) -> String {
-    let whose = if shown.for_all { "all your projects" } else { &shown.project };
+fn for_agent(summary: &Summary) -> String {
+    let whose = if summary.for_all { "all your projects" } else { &summary.project };
     let mut text = format!("Settings of {whose}\n\n| Setting | In force | From | Default |\n|---|---|---|---|");
-    for Setting { key, value, whose, others, wrong, passed } in &shown.settings {
+    for Setting { key, value, whose, others, wrong, passed } in &summary.settings {
         let from = match (whose, others) {
             (Whose::Project, Some(others)) => format!("**this project** (all others: {others})"),
             (Whose::Project, None) => "**this project**".to_owned(),
@@ -103,22 +119,22 @@ pub fn for_agent(shown: &Shown) -> String {
         }
         text += &format!("\n| {} | {now} | {from} | {} |", key.name(), is(key.default()));
     }
-    if let Some(file) = &shown.merge_for_all {
+    if let Some(file) = &summary.merge_for_all {
         text += &format!("\n\nMerge in {file} does nothing: who merges is set in each project.");
     }
     for (title, lines) in [
-        ("More about the settings of this project", &shown.more),
-        ("More about the settings for all projects", &shown.more_for_all),
-        ("Rules for all projects", &shown.rules_for_all),
-        ("Rules for this project", &shown.rules),
-        ("Next up", &shown.next),
+        ("More about the settings of this project", &summary.more),
+        ("More about the settings for all projects", &summary.more_for_all),
+        ("Rules for all projects", &summary.rules_for_all),
+        ("Rules for this project", &summary.rules),
+        ("Next up", &summary.next),
     ] {
         if !lines.is_empty() {
             text += &format!("\n\n{title}:\n\n{}", lines.join("\n"));
         }
     }
     text += "\n\nFiles:";
-    for name in &shown.files {
+    for name in &summary.files {
         text += &format!("\n- {name}");
     }
     text
@@ -126,7 +142,7 @@ pub fn for_agent(shown: &Shown) -> String {
 
 /// What decides about reviews and merges, in one line, for a coordinator at the moment it decides. Short, as it reads this
 /// each time. The rules can have an exception, so before a merge it gets all of them too.
-pub fn in_short(Short { review, merge, prs, rules }: &Short, with_rules: bool) -> String {
+fn in_short(Short { review, merge, prs, rules }: &Short, with_rules: bool) -> String {
     let merge = match merge.as_str() {
         "me" => "me: the coordinator merges, without waiting for the user",
         _ => "you: the user merges, or says that it can be",
@@ -150,7 +166,7 @@ fn from(whose: Whose, others: Option<String>) -> String {
 }
 
 /// The line of a role: its model and its effort in one, as each is short.
-fn role_row(Runs { tool, model, effort, whose, others }: &Runs) -> Row {
+fn role_row(Runs { tool, model, effort, whose, others }: &Runs) -> Cells {
     let part = |setting: &Setting| if setting.wrong { setting.key.in_words(&setting.value) } else { setting.value.clone() };
     let mut words = together(&part(model), &part(effort));
     if !model.wrong && !effort.wrong {
@@ -172,15 +188,15 @@ fn role_row(Runs { tool, model, effort, whose, others }: &Runs) -> Row {
 }
 
 /// For the user, a line per setting.
-fn rows(shown: &Shown) -> Vec<Row> {
+fn rows(summary: &Summary) -> Vec<Cells> {
     let mut rows = Vec::new();
-    for Setting { key, value, whose, others, .. } in &shown.settings {
+    for Setting { key, value, whose, others, .. } in &summary.settings {
         if key.role().is_some() {
-            rows.extend(shown.runs.iter().find(|runs| runs.model.key == *key).map(role_row));
+            rows.extend(summary.runs.iter().find(|runs| runs.model.key == *key).map(role_row));
             continue;
         }
         let label = key.label().to_owned();
-        rows.push(if shown.for_all && *key == Key::Merge {
+        rows.push(if summary.for_all && *key == Key::Merge {
             [label, "set in each project".to_owned(), "each project".to_owned()]
         } else {
             [label, key.in_words(value), from(*whose, others.as_ref().map(|others| key.said(others).to_owned()))]
@@ -190,15 +206,15 @@ fn rows(shown: &Shown) -> Vec<Row> {
 }
 
 /// The settings and the rules, and how to change them.
-fn for_people(shown: &Shown, to: For) -> String {
+fn for_people(summary: &Summary, to: For) -> String {
     let heading = |text: &str| match to {
         For::Chat => format!("**{text}**"),
         For::Terminal(true) => format!("\x1b[1m{text}\x1b[0m"),
         For::Terminal(false) => text.to_owned(),
     };
-    let whose = if shown.for_all { "all your projects" } else { &shown.project };
+    let whose = if summary.for_all { "all your projects" } else { &summary.project };
     let mut lines = vec![heading(&format!("Settings of {whose}")), String::new()];
-    let rows = rows(shown);
+    let rows = rows(summary);
     if to == For::Chat {
         // The user may be on the phone: a narrow table.
         lines.extend(["| Setting | Value | From |", "|---|---|---|"].map(str::to_owned));
@@ -215,13 +231,13 @@ fn for_people(shown: &Shown, to: For) -> String {
         lines.extend(table(&[titles]).iter().map(|line| heading(line)));
         lines.extend(table(&rows));
     }
-    if shown.merge_for_all.is_some() {
+    if summary.merge_for_all.is_some() {
         lines.push("\nMerge for all projects does nothing: who merges is set in each project.".to_owned());
     }
     for (title, rules) in [
-        ("More about these settings", &[&shown.more[..], &shown.more_for_all].concat()),
-        ("Rules for all projects", &shown.rules_for_all),
-        ("Rules for this project", &shown.rules),
+        ("More about these settings", &[&summary.more[..], &summary.more_for_all].concat()),
+        ("Rules for all projects", &summary.rules_for_all),
+        ("Rules for this project", &summary.rules),
     ] {
         let items = as_items(rules);
         if items.is_empty() {
@@ -246,12 +262,48 @@ fn for_people(shown: &Shown, to: For) -> String {
     lines.join("\n")
 }
 
-pub fn for_chat(shown: &Shown) -> String {
-    for_people(shown, For::Chat)
-}
-
-pub fn for_terminal(shown: &Shown, bold: bool) -> String {
-    for_people(shown, For::Terminal(bold))
+/// The table for a script, in lines with tabs between:
+///
+///     file <path>                 one that it depends on
+///     project <name>              not outside a project
+///     setting <Key> <name> <part> <this project's own value> <the shared one> <default> <flags> <when it counts> <its values>
+///     place <below> <below>       how the item below its line starts, in this project's file and in the shared one
+///     type <what> <help>          the last setting takes a value that is typed, too
+///     choice <value> <as the user knows it> <help>      one for each that it offers, and one without a value for any other
+///     rule <all or project> <the user's own rule>
+///     end                         without it, something went wrong
+impl Display for Content {
+    fn fmt(&self, to: &mut Formatter<'_>) -> fmt::Result {
+        let one = |text: &str| text.replace('\t', " ");
+        for file in &self.files {
+            writeln!(to, "file\t{file}")?;
+        }
+        if let Some(project) = &self.project {
+            writeln!(to, "project\t{project}")?;
+        }
+        for row in &self.rows {
+            let [own, shared] = [&row.own, &row.shared].map(|value| one(value.as_deref().unwrap_or_default()));
+            let Row { key, label, part, default, when, values, .. } = row;
+            let flags = row.flags.join(" ");
+            writeln!(to, "setting\t{key}\t{label}\t{part}\t{own}\t{shared}\t{default}\t{flags}\t{when}\t{values}")?;
+            if row.below != Default::default() {
+                writeln!(to, "place\t{}\t{}", row.below.0, row.below.1)?;
+            }
+            if let Some((what, help)) = &row.typed {
+                writeln!(to, "type\t{what}\t{help}")?;
+            }
+            for Choice { value, shown, help } in &row.choices {
+                writeln!(to, "choice\t{value}\t{shown}\t{help}")?;
+            }
+            if part != "tool" {
+                writeln!(to, "choice\t\t\t{}", row.help)?;
+            }
+        }
+        for (all, rule) in &self.rules {
+            writeln!(to, "rule\t{}\t{}", if *all { "all" } else { "project" }, one(rule))?;
+        }
+        write!(to, "end")
+    }
 }
 
 #[cfg(test)]
@@ -266,7 +318,7 @@ mod tests {
     #[test]
     fn made_up_settings_are_told_to_a_chat_and_a_terminal() {
         let (model, effort) = (Key::Model(Role::Lead), Key::Effort(Role::Lead));
-        let shown = Shown {
+        let summary = Summary {
             project: "shop".to_owned(),
             settings: vec![
                 Setting { others: Some("skim".to_owned()), ..setting(Key::Review, "none", Whose::Project) },
@@ -282,7 +334,7 @@ mod tests {
                 others: None,
             }],
             rules: vec!["- Write tests".to_owned()],
-            ..Shown::default()
+            ..Summary::default()
         };
         let chat = "\
 **Settings of shop**
@@ -298,7 +350,7 @@ mod tests {
 - Write tests
 
 To change something";
-        let told = for_chat(&shown);
+        let told = for_people(&summary, For::Chat);
         assert_eq!(told.split_once(", say what").map(|(before, _)| before), Some(chat));
         let terminal = "\
 \x1b[1mSettings of shop\x1b[0m
@@ -314,7 +366,7 @@ Lead model         opus, at its default effort              all projects
 - Write tests
 
 To change them";
-        let told = for_terminal(&shown, true);
+        let told = for_people(&summary, For::Terminal(true));
         assert_eq!(told.split_once(": heel settings").map(|(before, _)| before), Some(terminal));
         let short = |review: &str, rules: &[&str]| Short {
             review: review.to_owned(),

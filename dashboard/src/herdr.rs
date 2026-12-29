@@ -1,7 +1,7 @@
 //! herdr's socket: a request costs far less than starting `herdr`, and herdr says there when another
-//! tab is shown. And what its config asks for, but for its theme: see ui/theme.rs.
+//! tab is shown. And what its config asks for, but for its theme: see colors.rs.
 
-use crate::system::run;
+use crate::system::{run, says};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -145,6 +145,19 @@ fn config_path() -> PathBuf {
 
 pub fn config() -> Option<String> {
     Some(String::from_utf8_lossy(&fs::read(config_path()).ok()?).into_owned())
+}
+
+/// Whether the herdr that is installed has a theme of that name, asked once for each name: `herdr config
+/// check` names those it doesn't know. If it can't be asked, the theme counts as one that it has.
+pub fn has_theme(name: &str) -> bool {
+    static SAID: Mutex<Option<(String, bool)>> = Mutex::new(None);
+    let mut said = SAID.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, has)) = said.as_ref().filter(|(of, _)| of == name) {
+        return *has;
+    }
+    let has = !says("herdr", &["config", "check"]).unwrap_or_default().contains(&format!("= {name:?}; using "));
+    *said = Some((name.to_owned(), has));
+    has
 }
 
 /// Whether herdr's config has that text, other than in a comment.

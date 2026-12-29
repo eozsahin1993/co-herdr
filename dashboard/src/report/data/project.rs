@@ -1,7 +1,8 @@
 //! What the project is: whether it's on GitHub and has CI, its open pull requests, and what was merged.
 //! From gh, and from git what GitHub can't say.
 
-use crate::report::logic::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
+use crate::report::logic::ci::{never_ran, runs_for_topics, Checks, End, Job, Run};
+use crate::report::logic::project::{Project, Pull, Work};
 use crate::system::{run, run_json};
 use crate::text::clean;
 use crate::time::parse;
@@ -9,45 +10,11 @@ use serde_json::Value;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-const PASSED: [&str; 3] = ["SUCCESS", "NEUTRAL", "SKIPPED"];
-const FAILED: [&str; 6] = ["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"];
-const CANCELLED: &str = "CANCELLED";
 /// How many workflow runs are asked for at once: one page of GitHub's.
 const RUNS: usize = 100;
 
 fn git(args: &[&str]) -> String {
     run("git", args).unwrap_or_default().trim().to_owned()
-}
-
-#[derive(Clone)]
-pub struct Project {
-    /// Whether it's on GitHub. One whose GitHub can't be read just now is.
-    pub github: bool,
-    pub ci: bool,
-    pub pulls: Vec<Pull>,
-    pub merged: Vec<Pull>,
-    /// The branches that work is merged into: the default one, on the remote and here.
-    default: Vec<String>,
-    /// Whether a pull request was ever seen with checks.
-    checked: bool,
-    /// Whether the ones merged before were looked at for checks.
-    looked_back: bool,
-}
-
-/// Until the first look: the most steps there can be.
-impl Default for Project {
-    fn default() -> Self {
-        Project { github: true, ci: true, pulls: vec![], merged: vec![], default: vec![], checked: false, looked_back: false }
-    }
-}
-
-/// How far a branch is, as far as git knows.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Work {
-    /// Nothing is committed on it.
-    Fresh,
-    Open,
-    Merged,
 }
 
 impl Project {
@@ -81,7 +48,7 @@ impl Project {
         let read = pulls.is_some() && last.is_some();
         if let Some(mut pulls) = pulls {
             settle(&mut pulls);
-            self.checked |= pulls.iter().any(Pull::has_checks);
+            self.checked |= pulls.iter().any(|pull| pull.checks.are_there());
             self.pulls = pulls;
         }
         if let Some(last) = last {
@@ -92,7 +59,7 @@ impl Project {
         if read && !self.ci && !self.checked && !self.looked_back {
             self.looked_back = true;
             let last = merged("5", "statusCheckRollup").map(|pulls| Pull::list(&pulls)).unwrap_or_default();
-            self.checked = last.iter().any(Pull::has_checks);
+            self.checked = last.iter().any(|pull| pull.checks.are_there());
         }
         self.ci |= self.checked;
         read
@@ -182,48 +149,6 @@ fn has_workflow(branch: &str) -> bool {
     runs_for_topics(&files, name.unwrap_or(branch))
 }
 
-/// Whether an event under `on:` in these workflows is one that a topic brings.
-fn runs_for_topics(files: &str, default: &str) -> bool {
-    let mut events: Vec<String> = vec![]; // each with its options, a line for each
-    let mut on = false;
-    let mut level = None; // how far in the events are
-    for line in files.lines().map(|line| line.split(" #").next().unwrap_or_default()) {
-        let text = line.trim();
-        if text.is_empty() || text.starts_with('#') {
-            continue;
-        }
-        let indent = line.len() - line.trim_start().len();
-        if indent == 0 && !text.starts_with('-') {
-            (on, level) = (["on:", "\"on\":", "'on':"].iter().any(|key| text.starts_with(key)), None);
-        } else if on && level.is_none() {
-            level = Some(indent);
-        }
-        if on && (indent == 0 || level == Some(indent)) {
-            events.push(text.to_owned());
-        } else if let Some(event) = events.last_mut().filter(|_| on) {
-            *event += "\n";
-            *event += text;
-        }
-    }
-    events.iter().any(|event| is_topics(event, default))
-}
-
-/// Whether that's a pull request into the default branch that is opened or gets a commit, or a push that isn't
-/// only for some branches or tags, as those are for the default branch or a release.
-fn is_topics(event: &str, default: &str) -> bool {
-    let words = |text: &'_ str| -> Vec<String> {
-        text.split(|c: char| c.is_whitespace() || "[]{},:'\"".contains(c)).map(str::to_owned).collect()
-    };
-    let (names, all) = (words(event.lines().next().unwrap_or_default()), words(event));
-    let is = |name: &str| names.iter().any(|word| word == name);
-    let only = |option: &str| event.contains(option);
-    let pull = (is("pull_request") || is("pull_request_target"))
-        && (!only("types:") || all.iter().any(|word| ["opened", "synchronize"].contains(&word.as_str())))
-        && (!only("branches:") || all.iter().any(|word| word == default || word.contains('*')));
-    let all_branches = !only("branches:") || all.iter().any(|word| word == "**");
-    pull || is("push") && all_branches && !only("tags:")
-}
-
 /// What was merged into these branches last, by its last commit: when, and its title. From the merge commits,
 /// and from the log of the branch here, as merging one that is only ahead leaves no commit.
 fn merges(default: &[String]) -> Vec<(String, String)> {
@@ -254,43 +179,6 @@ fn worktrees() -> String {
     run("git", &["worktree", "list", "--porcelain"]).unwrap_or_default()
 }
 
-/// How a check or a workflow run ended, "" if it hasn't, with its workflow and its run if known.
-#[derive(Clone)]
-struct End {
-    end: String,
-    workflow: String,
-    run: Option<String>,
-}
-
-impl End {
-    fn of_run(run: &Value) -> Self {
-        let text = |name: &str| run[name].as_str().unwrap_or_default();
-        End {
-            end: if text("status") == "completed" { text("conclusion").to_uppercase() } else { String::new() },
-            workflow: text("workflowName").to_owned(),
-            run: run["databaseId"].as_i64().map(|id| id.to_string()),
-        }
-    }
-}
-
-/// A pull request, as gh lists it. Without GitHub, what git knows of a merge.
-#[derive(Clone)]
-pub struct Pull {
-    pub number: Option<i64>,
-    /// Its page, as GitHub gives it.
-    pub url: String,
-    pub title: String,
-    pub branch: String,
-    /// From a fork, whose branches can have the same names.
-    pub fork: bool,
-    pub review: String,
-    merged_at: String,
-    /// Its last commit.
-    pub head: String,
-    pub checks: Stage,
-    ends: Vec<End>,
-}
-
 impl Pull {
     fn new(pull: &Value) -> Self {
         let text = |name: &str| pull[name].as_str().unwrap_or_default().to_owned();
@@ -302,11 +190,7 @@ impl Pull {
                 run: run_of(check),
             }
         };
-        let ends: Option<Vec<End>> = pull["statusCheckRollup"].as_array().map(|checks| checks.iter().map(end).collect());
-        let checks = match pull.get("statusCheckRollup") {
-            None => Unknown,
-            Some(_) => of_ends(ends.as_deref().unwrap_or_default()),
-        };
+        let checks = pull.get("statusCheckRollup").map(|checks| checks.as_array().into_iter().flatten().map(end).collect());
         Pull {
             number: pull["number"].as_i64(),
             url: text("url"),
@@ -316,8 +200,7 @@ impl Pull {
             review: text("reviewDecision"),
             merged_at: text("mergedAt"),
             head: text("headRefOid"),
-            checks,
-            ends: ends.unwrap_or_default(),
+            checks: checks.map(Checks::new).unwrap_or_default(),
         }
     }
 
@@ -329,122 +212,62 @@ impl Pull {
     fn is_here(&self, trees: &str) -> bool {
         !self.fork && trees.lines().any(|line| line.strip_prefix("branch refs/heads/") == Some(&self.branch))
     }
-
-    /// Those of its last commit's runs that are for its own branch. Another one can have the same commit, and its next
-    /// push ends the run that it had there.
-    fn own<'a>(&self, runs: &[&'a Value]) -> Vec<&'a Value> {
-        runs.iter().copied().filter(|run| run["headBranch"].as_str().is_none_or(|branch| branch == self.branch)).collect()
-    }
-
-    /// Its CI, from the workflow runs of its last commit.
-    fn take_runs(&mut self, runs: &[&Value]) {
-        self.ends = latest(&self.own(runs)).into_iter().map(End::of_run).collect();
-        self.checks = if self.ends.iter().any(|end| end.end.is_empty()) { Now } else { of_ends(&self.ends) };
-    }
-
-    /// Whether it's known to have checks. Unknown says nothing of it.
-    fn has_checks(&self) -> bool {
-        !matches!(self.checks, Later | Unknown)
-    }
-
-    /// Whether a workflow has several runs here: one may have replaced another, or be for another event.
-    fn has_reruns(&self) -> bool {
-        let named = |end: &&End| !end.workflow.is_empty() && end.run.is_some();
-        self.ends
-            .iter()
-            .filter(named)
-            .any(|a| self.ends.iter().any(|b| a.workflow == b.workflow && b.run.is_some() && a.run != b.run))
-    }
-
-    /// Look closer at CI that isn't right: the run may have been replaced by a later one, or cancelled before it began.
-    fn settle(&mut self) {
-        if self.has_reruns() {
-            let runs = list_runs(&["--commit", &self.head]).unwrap_or_default();
-            let last: Vec<End> = latest(&self.own(&runs.iter().collect::<Vec<_>>())).into_iter().map(End::of_run).collect();
-            let known: Vec<_> = runs.iter().map(|run| End::of_run(run).run).collect();
-            // Only what's known to be replaced, or to be another branch's, goes. What replaced it counts as a whole too: a job that waits
-            // for another one, or a run that has just begun, has no check yet.
-            self.ends.retain(|end| !known.contains(&end.run) || last.iter().any(|last| last.run == end.run));
-            self.ends.extend(last);
-            self.checks = of_ends(&self.ends);
-        }
-        let fine = |end: &End| PASSED.contains(&end.end.as_str());
-        let mut stopped: Vec<&End> = self.ends.iter().filter(|end| !fine(end)).collect();
-        stopped.sort_by_key(|end| &end.run);
-        stopped.dedup_by_key(|end| &end.run); // each job of a run is a check
-        let never = |end: &&End| end.end == CANCELLED && end.run.as_deref().is_some_and(never_ran);
-        if self.checks == Bad && stopped.iter().all(|end| end.end == CANCELLED) && stopped.iter().all(never) {
-            self.checks = Unrun;
-        }
-    }
 }
 
 /// Look closer at the pull requests whose CI isn't right. That takes calls of their own, so only at those
 /// with a worktree here.
 fn settle(pulls: &mut [Pull]) {
     let mut trees = None;
-    let unsure = |pull: &&mut Pull| pull.checks == Bad && (pull.has_reruns() || pull.ends.iter().any(|end| end.end == CANCELLED));
-    for pull in pulls.iter_mut().filter(unsure) {
-        if pull.is_here(trees.get_or_insert_with(worktrees)) {
-            pull.settle();
+    for pull in pulls.iter_mut().filter(|pull| pull.checks.are_unsure()) {
+        if !pull.is_here(trees.get_or_insert_with(worktrees)) {
+            continue;
         }
-    }
-}
-
-/// The CI that these ends make. Cancelled is Bad until Pull::settle() knows better.
-fn of_ends(ends: &[End]) -> Stage {
-    let all = |some: &[&str]| ends.iter().all(|end| some.contains(&end.end.as_str()));
-    if ends.is_empty() {
-        Later
-    } else if ends.iter().any(|end| FAILED.contains(&end.end.as_str())) {
-        Bad
-    } else if all(&PASSED) {
-        Finished
-    } else if ends.iter().all(|end| end.end == CANCELLED || PASSED.contains(&end.end.as_str())) {
-        Bad
-    } else {
-        Now
+        if pull.checks.have_reruns() {
+            let runs = list_runs(&["--commit", &pull.head]).unwrap_or_default();
+            pull.checks.without_replaced(&runs.iter().collect::<Vec<_>>(), &pull.branch);
+        }
+        let never = |run: i64| jobs_of(run).is_some_and(|jobs| never_ran(&jobs));
+        pull.checks.never_ran = pull.checks.cancelled().is_some_and(|runs| runs.into_iter().all(never));
     }
 }
 
 /// The workflow run that a check is a job of, from its page: .../actions/runs/<run>/job/<job>.
-fn run_of(check: &Value) -> Option<String> {
+fn run_of(check: &Value) -> Option<i64> {
     let (_, rest) = check["detailsUrl"].as_str()?.split_once("/actions/runs/")?;
-    let run = rest.split('/').next()?;
-    (!run.is_empty() && run.bytes().all(|b| b.is_ascii_digit())).then(|| run.to_owned())
+    rest.split('/').next()?.parse().ok()
 }
 
-/// Of a commit's runs, the last one of each workflow and event, as may-merge.sh and watch-ci.sh take them.
-fn latest<'a>(runs: &[&'a Value]) -> Vec<&'a Value> {
-    let mut last: BTreeMap<(&str, &str), &Value> = BTreeMap::new();
-    for &run in runs {
-        let kind = (run["workflowName"].as_str().unwrap_or_default(), run["event"].as_str().unwrap_or_default());
-        let kept = last.entry(kind).or_insert(run);
-        if run["databaseId"].as_i64() > kept["databaseId"].as_i64() {
-            *kept = run;
-        }
-    }
-    last.into_values().collect()
-}
-
-/// Whether a cancelled run was cancelled before a runner took it: then the jobs that didn't pass have no
-/// steps. GitHub also cancels what runs too long, and that has some.
-fn never_ran(run: &str) -> bool {
-    let fine = |job: &Value| {
-        let end = job["conclusion"].as_str().unwrap_or_default().to_uppercase();
-        PASSED.contains(&end.as_str()) || end == CANCELLED && job["steps"].as_array().is_none_or(Vec::is_empty)
+/// The jobs of that run. None if they can't be read.
+fn jobs_of(run: i64) -> Option<Vec<Job>> {
+    let job = |job: &Value| Job {
+        end: job["conclusion"].as_str().unwrap_or_default().to_uppercase(),
+        began: job["steps"].as_array().is_some_and(|steps| !steps.is_empty()),
     };
-    let jobs = run_json("gh", &["run", "view", run, "--json", "jobs"]);
-    jobs.is_some_and(|jobs| jobs["jobs"].as_array().is_some_and(|jobs| jobs.iter().all(fine)))
+    let found = run_json("gh", &["run", "view", &run.to_string(), "--json", "jobs"])?;
+    Some(found["jobs"].as_array()?.iter().map(job).collect())
 }
 
-fn list_runs(more: &[&str]) -> Option<Vec<Value>> {
+/// A workflow run, as gh lists it.
+fn run_as(found: &Value) -> Run {
+    let text = |name: &str| found[name].as_str().unwrap_or_default();
+    Run {
+        end: End {
+            end: if text("status") == "completed" { text("conclusion").to_uppercase() } else { String::new() },
+            workflow: text("workflowName").to_owned(),
+            run: found["databaseId"].as_i64(),
+        },
+        event: text("event").to_owned(),
+        branch: found["headBranch"].as_str().map(str::to_owned),
+        commit: text("headSha").to_owned(),
+        made: parse(text("createdAt")),
+    }
+}
+
+fn list_runs(more: &[&str]) -> Option<Vec<Run>> {
     let limit = RUNS.to_string();
     let fields = "databaseId,workflowName,event,headBranch,headSha,status,conclusion,createdAt";
-    match run_json("gh", &[&["run", "list", "--limit", &limit, "--json", fields], more].concat())? {
-        Value::Array(runs) => Some(runs),
-        _ => None,
-    }
+    let runs = run_json("gh", &[&["run", "list", "--limit", &limit, "--json", fields], more].concat())?;
+    Some(runs.as_array()?.iter().map(run_as).collect())
 }
 
 /// CI from the workflow runs, for a token that can't read checks. It's one call for all pull requests.
@@ -456,57 +279,19 @@ fn read_runs(pulls: &mut [Pull]) {
     }
     let Some(runs) = list_runs(&[]) else { return };
     let cut = runs.len() >= RUNS;
-    let back_to = runs.last().and_then(|run| parse(run["createdAt"].as_str()?));
+    let back_to = runs.last().and_then(|run| run.made);
     let trees = if cut { worktrees() } else { String::new() };
     for pull in pulls {
-        let its: Vec<&Value> = runs.iter().filter(|run| run["headSha"] == pull.head.as_str()).collect();
-        if !cut || its.iter().any(|run| run["status"] != "completed") {
-            pull.take_runs(&its);
+        let its: Vec<&Run> = runs.iter().filter(|run| run.commit == pull.head).collect();
+        if !cut || its.iter().any(|run| run.end.end.is_empty()) {
+            pull.checks = Checks::of_runs(&its, &pull.branch);
         } else if pull.is_here(&trees) {
             let made = git(&["show", "-s", "--format=%ct", &pull.head]).parse::<f64>().ok();
             if made.zip(back_to).is_some_and(|(made, back_to)| made > back_to) {
-                pull.take_runs(&its);
+                pull.checks = Checks::of_runs(&its, &pull.branch);
             } else if let Some(its) = list_runs(&["--commit", &pull.head]) {
-                pull.take_runs(&its.iter().collect::<Vec<_>>());
+                pull.checks = Checks::of_runs(&its.iter().collect::<Vec<_>>(), &pull.branch);
             }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_workflow_for_topics_is_told_from_one_for_main_or_a_release() {
-        for (file, runs) in [
-            ("name: a\non:\n  pull_request:\n  push:\n    branches: [main]\njobs:\n", true),
-            ("on: pull_request\njobs:\n", true),
-            ("on: [push, workflow_dispatch]\njobs:\n", true),
-            ("on:\n- push\njobs:\n", true),
-            ("on:\n  - pull_request\njobs:\n", true),
-            ("\"on\":\n  push:\njobs:\n", true),
-            ("on:\n  push:\n    paths: ['src/**']\n", true),
-            ("on:\n  pull_request_target:\n    types: [opened]\n", true),
-            ("on:\n  pull_request:\n    branches:\n      - 'main'\n", true),
-            ("on:\n  pull_request:\n    branches: ['**']\n    types: [labeled, synchronize]\n", true),
-            ("on:\n  pull_request:\n    types: [closed]\njobs:\n", false),
-            ("on:\n  pull_request:\n    types:\n      - closed\n    branches: [main]\n", false),
-            ("on:\n  pull_request:\n    branches: [release]\n  push:\n    branches: [main]\n", false),
-            ("on:\n  pull_request:\n    branches: [release]\n  push:\n", true),
-            ("on:\n  push:\n    branches: [main]\njobs:\n", false),
-            ("on:\n  push:\n    branches: ['**']\njobs:\n", true),
-            ("on:\n  push:  # a pull_request has its own\n    # all of them\n    tags: ['v*']\n", false),
-            ("on:\n  schedule:\n    - cron: '0 0 * * *'\njobs:\n  a:\n    steps:\n      - run: docker push x\n", false),
-            ("name: pull_request\non: workflow_dispatch\n", false),
-            ("on:\n  workflow_dispatch:\n    inputs:\n      push:\n        type: boolean\njobs:\n", false),
-            ("on: { push: { branches: [main] } }\njobs:\n", false),
-            ("on:\n  push:\n    branches-ignore: [main]\n  schedule:\njobs:\n", true),
-            // One file after another.
-            ("on:\n  release:\njobs:\n  a:\nname: b\non: push\n", true),
-            ("", false),
-        ] {
-            assert_eq!(runs_for_topics(file, "main"), runs, "{file}");
         }
     }
 }

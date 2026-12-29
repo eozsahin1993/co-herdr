@@ -1,9 +1,6 @@
 //! Whether an agent runs tests, from the list of processes: what it runs is below it there, in the
 //! background too. So it's true exactly as long as the tests run, whatever ends them.
 
-use crate::herdr;
-use crate::system::{run, run_json};
-use serde_json::json;
 use std::collections::{HashMap, HashSet};
 
 /// Programs that only run tests.
@@ -77,44 +74,23 @@ const LANGUAGES: [&str; 8] = ["node", "nodejs", "perl", "php", "python", "ruby",
 /// Programs that run something where its processes can't be seen from here.
 const ELSEWHERE: [&str; 7] = ["devcontainer", "docker", "docker-compose", "kubectl", "nerdctl", "podman", "ssh"];
 
-/// The shell in each pane, which herdr is asked for once. After a restart of herdr it's another one.
+/// What runs on this computer, as far as it says something of the agents.
 #[derive(Default)]
-pub struct Shells(HashMap<String, String>);
-
-impl Shells {
-    /// Those of these panes, each with the folder of its agent, in which tests run now, and all processes.
-    pub fn look(&mut self, panes: &[(&str, &str)]) -> (HashSet<String>, HashSet<String>) {
-        if panes.is_empty() {
-            return Default::default();
-        }
-        let list = run("ps", &["x", "-ww", "-o", "pid=,ppid=,args="]).unwrap_or_default();
-        let all = Processes::new(&list);
-        self.0.retain(|pane, shell| all.args.contains_key(shell.as_str()) && panes.iter().any(|(its, _)| its == pane));
-        for (pane, _) in panes {
-            if !self.0.contains_key(*pane) {
-                self.0.extend(shell(pane).map(|shell| ((*pane).to_owned(), shell)));
-            }
-        }
-        let tests = |(pane, folder): &&(&str, &str)| self.0.get(*pane).is_some_and(|shell| all.test_below(shell, folder));
-        let testing = panes.iter().filter(tests).map(|(pane, _)| (*pane).to_owned()).collect();
-        (testing, all.args.keys().map(|pid| (*pid).to_owned()).collect())
-    }
-}
-
-fn shell(pane: &str) -> Option<String> {
-    let pid = |answer: serde_json::Value| Some(answer.pointer("/result/process_info/shell_pid")?.as_i64()?.to_string());
-    let asked = herdr::ask("pane.process_info", json!({"pane_id": pane})).ok().and_then(pid);
-    asked.or_else(|| pid(run_json("herdr", &["pane", "process-info", "--pane", pane])?))
+pub struct Running {
+    /// The panes in which tests run now.
+    pub testing: HashSet<String>,
+    /// All processes there are.
+    pub alive: HashSet<String>,
 }
 
 /// A list of processes, each line with a process, its parent and its command.
-struct Processes<'a> {
+pub struct Processes<'a> {
     args: HashMap<&'a str, Vec<&'a str>>,
     below: HashMap<&'a str, Vec<&'a str>>,
 }
 
 impl<'a> Processes<'a> {
-    fn new(list: &'a str) -> Self {
+    pub fn new(list: &'a str) -> Self {
         let (mut args, mut below) = (HashMap::new(), HashMap::<_, Vec<_>>::new());
         for line in list.lines() {
             let mut words = line.split_whitespace();
@@ -124,6 +100,19 @@ impl<'a> Processes<'a> {
             }
         }
         Processes { args, below }
+    }
+
+    pub fn has(&self, pid: &str) -> bool {
+        self.args.contains_key(pid)
+    }
+
+    /// What they say of these panes, each with the folder of its agent, given the shell in each pane.
+    pub fn running(&self, panes: &[(&str, &str)], shells: &HashMap<String, String>) -> Running {
+        let tests = |(pane, folder): &&(&str, &str)| shells.get(*pane).is_some_and(|shell| self.test_below(shell, folder));
+        Running {
+            testing: panes.iter().filter(tests).map(|(pane, _)| (*pane).to_owned()).collect(),
+            alive: self.args.keys().map(|pid| (*pid).to_owned()).collect(),
+        }
     }
 
     fn test_below(&self, shell: &str, folder: &str) -> bool {

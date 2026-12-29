@@ -6,6 +6,7 @@ pub mod logic;
 mod view;
 
 use crate::herdr::Shown;
+use crate::settings::data::watch::Watch;
 use crate::system::every;
 use crate::text::clean;
 use crate::time::now;
@@ -13,9 +14,9 @@ use crate::ui::draw::Line;
 use crate::ui::live::Beat;
 use crate::ui::theme::{self, Palette};
 use crate::Screen;
+use data::looks::Looks;
 use data::sidebar::Sidebar;
-use data::topics::{listed_next, Looks};
-use logic::facts::Trouble;
+use logic::facts::{Listed, Trouble};
 use logic::topics::Known;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -79,15 +80,15 @@ impl Screen for Report {
     }
 
     fn chat(&self) -> Vec<String> {
-        let listed = listed_next(&self.project);
-        view::chat(&self.known().overview(&self.project), &listed, now())
+        let listed = Listed::of(&Watch::new(&self.project).next().unwrap_or_default());
+        view::chat(&self.known().facts(&self.project), &listed, now())
     }
 
     fn frame(&self, cols: i64, rows: i64, p: &Palette, beat: Option<Beat>) -> Vec<Line> {
         let known = self.known();
-        let mut overview = known.overview(&self.project);
-        overview.troubles.extend(theme::unknown().map(|name| Trouble::NewTheme(clean(&name))));
-        view::frame(&overview, (cols, rows), now(), p, beat)
+        let mut facts = known.facts(&self.project);
+        facts.troubles.extend(theme::unknown().map(|name| Trouble::NewTheme(clean(&name))));
+        view::frame(&facts, (cols, rows), now(), p, beat)
     }
 }
 
@@ -97,9 +98,9 @@ mod in_a_world;
 
 #[cfg(test)]
 mod tests {
-    use super::data::project::{Project, Pull, Work};
-    use super::logic::facts::Stage::{Finished, Later, Now, Unknown, Unrun};
+    use super::logic::facts::Stage::{Finished, Later, Now, Unknown};
     use super::logic::facts::{Doing, Far, Turn};
+    use super::logic::project::{Project, Pull};
     use super::logic::topics::{Topic, Wait};
     use super::view::{dots, need_you};
     use super::*;
@@ -141,32 +142,14 @@ mod tests {
     /// A topic with its lead's pane, or without a lead.
     fn open(name: &str, pane: Option<&str>, doing: &str) -> Topic {
         Topic {
-            key: String::new(),
-            review_key: String::new(),
-            test_key: String::new(),
-            place: None,
             name: name.to_owned(),
+            branch: name.to_owned(),
             status: pane.map(|_| "working".to_owned()),
             since: now(),
-            reviewing: None,
-            testing: None,
             workers: 1,
-            helped: false,
-            branch: name.to_owned(),
-            head: String::new(),
-            reviewed: String::new(),
-            work: Work::Fresh,
-            pushed: String::new(),
-            checked: String::new(),
-            yours: false,
-            held: false,
-            waits: None,
-            queued: false,
             doing: Doing::Title(doing.to_owned()),
-            stuck: false,
-            asker: None,
             pane: pane.map(str::to_owned),
-            worker_panes: vec![],
+            ..Topic::default()
         }
     }
 
@@ -176,9 +159,9 @@ mod tests {
 
     fn report(topics: Vec<Topic>) -> Report {
         let report = Report::new("app", Some(String::new()), Arc::new(Shown::new()));
-        let mut project = Project::default();
-        project.pulls = Pull::list(&json!([pull(7, "a")]));
-        project.merged = Pull::list(&json!([pull(5, "gone"), pull(4, "z")]));
+        let pulls = Pull::list(&json!([pull(7, "a")]));
+        let merged = Pull::list(&json!([pull(5, "gone"), pull(4, "z")]));
+        let project = Project { pulls, merged, ..Project::default() };
         *report.known() = Known { repo: true, project, topics, herdr_ok: Some(true), ..Known::default() };
         report
     }
@@ -291,14 +274,14 @@ mod tests {
             let mut pull = pull(7, "a");
             pull["statusCheckRollup"] = json!([{"conclusion": ci}]);
             let report = report(vec![topic]);
-            let mut facts = report.known();
-            facts.project.pulls = Pull::list(&json!([pull]));
+            let mut known = report.known();
+            known.project.pulls = Pull::list(&json!([pull]));
             if ci == "CANCELLED" {
-                facts.project.pulls[0].checks = Unrun; // as Pull::settle() finds it
+                known.project.pulls[0].checks.never_ran = true; // as settle() in data/project.rs finds it
             }
-            let topic = &facts.topics[0];
-            assert!(look(topic, &facts.far(topic)) == (color, says.to_owned()), "{says}");
-            assert!(need_you(&facts.overview("app")).is_none());
+            let topic = &known.topics[0];
+            assert!(look(topic, &known.far(topic)) == (color, says.to_owned()), "{says}");
+            assert!(need_you(&known.facts("app")).is_none());
         }
     }
 
@@ -326,23 +309,23 @@ mod tests {
                 pull["statusCheckRollup"] = json!([{"conclusion": "SUCCESS"}]);
                 (pull["headRefOid"], pull["reviewDecision"]) = (json!("new"), json!(review));
                 let report = report(vec![topic]);
-                let mut facts = report.known();
-                facts.project.pulls = Pull::list(&json!([pull]));
-                let topic = &facts.topics[0];
-                assert_eq!(facts.far(topic).turn, Some(turn), "{checked} {yours} {held} {review}");
-                assert_eq!(look(topic, &facts.far(topic)).1, word(turn));
+                let mut known = report.known();
+                known.project.pulls = Pull::list(&json!([pull]));
+                let topic = &known.topics[0];
+                assert_eq!(known.far(topic).turn, Some(turn), "{checked} {yours} {held} {review}");
+                assert_eq!(look(topic, &known.far(topic)).1, word(turn));
                 // What still runs in the background hides nothing that is checked.
-                facts.topics[0].testing = Some(now());
+                known.topics[0].testing = Some(now());
                 let says = if checked == "new" { word(turn) } else { "running tests".to_owned() };
-                assert_eq!(look(&facts.topics[0], &facts.far(&facts.topics[0])).1, says, "{checked} {yours} {held}");
-                facts.topics[0].testing = None;
+                assert_eq!(look(&known.topics[0], &known.far(&known.topics[0])).1, says, "{checked} {yours} {held}");
+                known.topics[0].testing = None;
                 // But a worker that is at it can still change something.
-                facts.topics[0].helped = true;
-                assert_eq!(look(&facts.topics[0], &facts.far(&facts.topics[0])), (OWN.yellow, "working".to_owned()));
-                facts.topics[0].helped = false;
+                known.topics[0].helped = true;
+                assert_eq!(look(&known.topics[0], &known.far(&known.topics[0])), (OWN.yellow, "working".to_owned()));
+                known.topics[0].helped = false;
                 // Pushed since GitHub was read: what it said of CI is about another commit.
-                facts.ahead = HashSet::from(["a".to_owned()]);
-                assert_eq!(look(&facts.topics[0], &facts.far(&facts.topics[0])).1, "CI running");
+                known.ahead = HashSet::from(["a".to_owned()]);
+                assert_eq!(look(&known.topics[0], &known.far(&known.topics[0])).1, "CI running");
             }
         }
     }
@@ -370,21 +353,21 @@ mod tests {
             (topic.yours, topic.held, topic.waits) = (yours, held, Some(wait.clone()));
             topic.checked = if checked { "new".to_owned() } else { String::new() };
             let report = report(vec![topic]);
-            let mut facts = report.known();
+            let mut known = report.known();
             let mut pull = pull(7, "a");
             (pull["statusCheckRollup"], pull["headRefOid"]) = (json!([{"conclusion": ci}]), json!("new"));
-            facts.project.pulls = if ci.is_some() { Pull::list(&json!([pull])) } else { vec![] };
-            let says = |facts: &Known| {
-                let far = facts.far(&facts.topics[0]);
-                (look(&facts.topics[0], &far), view::why(&facts.why(&facts.topics[0], &far)))
+            known.project.pulls = if ci.is_some() { Pull::list(&json!([pull])) } else { vec![] };
+            let says = |known: &Known| {
+                let far = known.far(&known.topics[0]);
+                (look(&known.topics[0], &far), view::why(&known.why(&known.topics[0], &far)))
             };
-            let ((color, said), why) = says(&facts);
+            let ((color, said), why) = says(&known);
             assert_eq!((said.as_str(), why.as_str()), (word, below), "{status:?} {ci:?}");
             assert!(word != "waiting" || color == OWN.dim);
             // It ends with the merge, whoever knows of it.
             for state in ["merged", "over"] {
-                facts.waits = HashMap::from([(wait.clone(), ("feat/b".to_owned(), state.to_owned()))]);
-                let ((_, said), why) = says(&facts);
+                known.waits = HashMap::from([(wait.clone(), ("feat/b".to_owned(), state.to_owned()))]);
+                let ((_, said), why) = says(&known);
                 assert_ne!(said, "waiting", "{status:?} {ci:?} {state}");
                 let stands = ci.is_none() && !matches!(status, Some("working" | "blocked"));
                 let goes_on = if stands && state == "merged" { "feat-b is merged, so it can go on" } else { "its title" };

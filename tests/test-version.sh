@@ -212,8 +212,20 @@ an_update_waits_for_the_new_versions_program() {
   passes heel update; at "Heel 0.3.0"; equals "$("$settings" --project app get Merge)" me
 }
 
+# The Mac's tar ends once it has every file. On a busy machine git is still writing the padding behind them then, and into a pipe
+# that nobody reads any more it fails.
+an_update_doesnt_fail_by_the_end_of_an_archive() {
+  heel_repo; release v0.1.0; passes "$clone/install.sh"; change; release v0.2.0
+  mkdir -p "$T/bin"
+  # shellcheck disable=SC2016  # they are the stand-in's
+  printf '#!/usr/bin/env bash\n"%s" "$@" || exit\n[[ " $* " != *" archive "* || ! -p /dev/stdout ]] || exit 141\n' "$(command -v git)" >"$T/bin/git"
+  chmod +x "$T/bin/git"
+  PATH="$T/bin:$PATH" passes heel update; at "Heel 0.2.0"
+}
+
 check the_version_says_what_is_checked_out
 check an_update_waits_for_the_new_versions_program
+check an_update_doesnt_fail_by_the_end_of_an_archive
 check a_first_install_takes_the_latest_release
 check a_clone_in_use_from_another_home_is_not_moved
 check a_clone_that_cant_be_written_to_is_linked_all_the_same

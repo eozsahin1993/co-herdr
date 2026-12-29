@@ -1,5 +1,4 @@
-//! How the settings look: as a table to change them in, as text for an agent, a chat or a terminal, and as lines for a script.
+//! How the settings look: as a table to change them in, and as what settings.sh prints.
 
-mod rows;
-pub mod show;
-pub mod table;
+pub mod pane;
+pub mod print;
