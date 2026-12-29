@@ -4,6 +4,7 @@ use crate::herdr::Shown;
 use serde_json::Value;
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::process::CommandExt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -49,24 +50,30 @@ pub fn says(command: &str, args: &[&str]) -> Option<String> {
 #[derive(Debug, PartialEq)]
 pub struct TooLong;
 
-/// What a command prints, or None if it fails, for one that may take only so long.
+/// What a command prints, or None if it fails, for one that may take only so long. Then all that it started ends with it, which
+/// would keep a lock else.
 pub fn run_within(limit: Duration, command: &str, args: &[&str]) -> Result<Option<String>, TooLong> {
-    Ok(end_within(limit, command, args)?.filter(|(passed, _)| *passed).map(|(_, out)| out))
+    Ok(end_within(limit, true, command, args)?.filter(|(passed, _)| *passed).map(|(_, out)| out))
 }
 
 /// Whether it passed, and what it printed.
 fn end_of(command: &str, args: &[&str]) -> Option<(bool, String)> {
-    end_within(Duration::from_secs(30), command, args).ok()?
+    end_within(Duration::from_secs(30), false, command, args).ok()?
 }
 
-fn end_within(limit: Duration, command: &str, args: &[&str]) -> Result<Option<(bool, String)>, TooLong> {
+/// Apart, it's in a process group of its own, which can be ended as a whole. But then Ctrl-C in this terminal doesn't reach it.
+fn end_within(limit: Duration, apart: bool, command: &str, args: &[&str]) -> Result<Option<(bool, String)>, TooLong> {
     #[cfg(test)]
     if let Some(end) = crate::world::end_of(command, args) {
         return Ok(end);
     }
     let end = Instant::now() + limit;
-    let child = Command::new(command).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
-    let Ok(mut child) = child else { return Ok(None) };
+    let mut command = Command::new(command);
+    command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    if apart {
+        command.process_group(0);
+    }
+    let Ok(mut child) = command.spawn() else { return Ok(None) };
     let Some(mut stdout) = child.stdout.take() else { return Ok(None) };
     let (tell, told) = channel();
     thread::spawn(move || {
@@ -75,6 +82,10 @@ fn end_within(limit: Duration, command: &str, args: &[&str]) -> Result<Option<(b
     });
     let out = told.recv_timeout(end.saturating_duration_since(Instant::now()));
     if out.is_err() {
+        if apart {
+            // Its number is still its own: it isn't waited for yet.
+            unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
+        }
         let _ = child.kill();
     }
     let status = child.wait();

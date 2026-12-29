@@ -1494,8 +1494,8 @@ fn a_new_limit_says_which_topics_can_start() {
 fn a_herdr_that_hangs_holds_no_new_limit_up() {
     let mut app = App::new();
     let here = Project::here(false).unwrap().name;
-    app.write(&app.place.queue, "echo start fix/x; exec sleep 60\n");
-    app.place.patience = Duration::from_millis(200);
+    app.write(&app.place.queue, "sleep 60 & echo $! >>\"$0.started\"; echo start fix/x; wait\n");
+    app.place.patience = Duration::from_millis(500);
     let begun = std::time::Instant::now();
     assert!(app.passes_in(&here, &["set", "Workers", "3"]).starts_with(&format!("set for {here}: - Workers: 3\n")));
     app.has("herdr doesn't answer, so it isn't known which queued topics can start now");
@@ -1506,6 +1506,15 @@ fn a_herdr_that_hangs_holds_no_new_limit_up() {
     let told = "herdr doesn't answer: ask the coordinator later if a queued topic can start";
     assert_eq!(app.passes_in(&here, &["pick", "Workers", "4"]), told);
     assert_eq!(app.passes_in(&here, &["get", "Workers"]), "4");
+    // Nor does anything that it started live on, which can have a lock.
+    let started = app.read(&format!("{}.started", app.place.queue));
+    assert!(!started.is_empty());
+    for process in started.lines() {
+        while unsafe { libc::kill(process.parse().unwrap(), 0) } == 0 {
+            assert!(begun.elapsed() < Duration::from_secs(30), "{process} still runs");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
     assert!(begun.elapsed() < Duration::from_secs(30), "{:?}", begun.elapsed());
 }
 
