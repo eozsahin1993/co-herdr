@@ -27,7 +27,7 @@ the_workspace_is_named_with_the_type() {
 the_first_tab_is_the_leads() { passes "$start" fix/x; called "herdr tab rename tNew lead"; }
 
 # settings_of <agent>: what it got in --settings, which comes last. Without the hooks: see test-guard.sh.
-settings_of() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls" | jq -c 'del(.hooks)'; }
+settings_of() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls" | jq -c 'del(.hooks, .env.TURN_FILE)'; }
 leads_keep_their_notifications() { passes "$start" fix/x; equals "$(settings_of fix-x)" '{"env":{"COH_REVIEW_HOOK":"1"}}'; }
 
 a_worker_starts_no_lead() {
