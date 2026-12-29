@@ -1,29 +1,54 @@
 name: panes
 
-# The panes' program (dashboard/src, agents/*.rs), ready-made for each machine. A pull request that
-# changes it only builds it. On main it's published as the release panes-<checksum of its sources>,
+# The panes' program (dashboard/src, agents/*.rs), ready-made for each machine. A branch that
+# changes it only builds it, at each push. On main it's published as the release panes-<checksum of its sources>,
 # where dashboard/fetch.sh looks for it, unless that one is there already.
 #
 # Linux builds it for the Mac too, as Macs are scarce at GitHub. It can't start those: a release does,
 # on a real one, before it's published (release.yml).
 on:
-  pull_request:
-    paths: &paths
-      - dashboard/Cargo.*
-      - dashboard/src/**
-      - dashboard/*.sh
-      - agents/*.rs
-      - .github/workflows/panes.yml
   push:
-    branches: [main]
-    paths: *paths
+    branches: ['**']
+  pull_request:
   workflow_dispatch:  # to publish one that failed, from main
 
 permissions:
   contents: read
 
+# As in checks.yml.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+env:  # for .github/as-merged.sh
+  PUSHED_AT: ${{ github.event.repository.pushed_at }}
+  BEFORE: ${{ github.event.before }}
+
 jobs:
+  # As in checks.yml, a pull request from a branch of this repo has had its run at the push. GitHub's own `paths` would compare
+  # with the push before that: a build that failed would be out of sight after the next one.
+  touched:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      touched: ${{ steps.paths.outputs.touched }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: paths
+        run: >-
+          .github/as-merged.sh
+          'dashboard/Cargo.*'
+          'dashboard/src'
+          'dashboard/*.sh'
+          'agents/*.rs'
+          '.github/workflows/panes.yml'
+
   build:
+    needs: touched
+    if: needs.touched.outputs.touched == 'true'
     strategy:
       matrix:
         include:
@@ -42,6 +67,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - run: .github/as-merged.sh
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       # Zig has what a program for the Mac is linked with, and signs it as Apple silicon wants it. From PyPI,
       # as ziglang.org can take minutes.

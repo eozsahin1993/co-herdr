@@ -71,13 +71,40 @@ if [[ $("$settings_sh" get Review) != none ]]; then
 fi
 [[ $head == "$checked" ]] || no "pull request #$number is at ${head:0:7}, not at ${checked:0:7}, which you checked: check what's new"
 
-# The latest run of each workflow on that commit, as watch-ci.sh waits for them.
-runs=$(gh run list --commit "$head" --limit 100 --json workflowName,event,status,conclusion,databaseId \
-  --jq 'group_by([.workflowName, .event])[] | max_by(.databaseId) | "\(if .status == "completed" then .conclusion else .status end) \(.workflowName)"') \
-  || die "can't read the CI runs"
-[[ -n $runs ]] || echo "if   the repo has no CI for this change: no run on ${head:0:7}"
-while read -r result workflow; do
-  case $result in ""|success|skipped|neutral) ;; *) no "CI isn't green: $workflow is $result" ;; esac
+# The latest run of each workflow on that commit, as watch-ci.sh waits for them. Another branch can have the commit too, and
+# its run may have been ended by its next push: that's not this one's.
+# A workflow that has only skipped runs, and none for the push, is told as "unchecked", with its id.
+runs_on_it() {
+  gh run list "$@" --commit "$head" --limit 100 --json workflowName,workflowDatabaseId,event,headBranch,status,conclusion,databaseId --jq '
+    group_by(.workflowName)[] | [group_by([.event, .headBranch])[] | max_by(.databaseId) | .result = if .status == "completed" then .conclusion else .status end]
+      | if all(.[]; .result == "skipped" and .event != "push") then .[:1][] | .result = "unchecked" else .[] end
+      | [.result, .workflowDatabaseId // .workflowName, .workflowName, .headBranch // ""] | map(tostring) | join("\t")'
+}
+runs=$(runs_on_it --branch "$branch") || die "can't read the CI runs"
+renamed=false
+if [[ -z $runs ]]; then
+  # The branch may have had another name when they ran.
+  runs=$(runs_on_it) || die "can't read the CI runs"
+  if [[ -z $runs ]]; then echo "if   the repo has no CI for this change: no run on ${head:0:7}"
+  else
+    renamed=true
+    echo "if   $(cut -f4 <<<"$runs" | sort -u | paste -sd, - | sed 's/,/, /g') is an earlier name of $branch: CI ran on ${head:0:7} only there"
+  fi
+fi
+default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
+while IFS=$'\t' read -r result id workflow on; do
+  case $result in
+    ""|success|skipped|neutral) ;;
+    unchecked)
+      # Many never have anything to do for a topic, as those for tags, releases or bots. But one that lately ran for a commit's
+      # push and for its pull request both, on some branch, does its work at the push, and here it didn't.
+      at_push=$(gh run list --workflow "$id" --limit 100 --json event,headBranch,headSha --jq "map(select(.headBranch != \"${default#origin/}\"))"'
+        | any(group_by([.headBranch, .headSha])[]; map(.event) | contains(["push"]) and contains(["pull_request"]))') || die "can't read the CI runs"
+      [[ $at_push != true ]] || no "CI checked nothing in $workflow: all of it was skipped, and it didn't run at the push of ${head:0:7}. Its lead adds a commit, without [skip ci], and pushes that. If that changes nothing, the user merges it, on GitHub" ;;
+    *)
+      $renamed || on=""
+      no "CI isn't green: $workflow is $result${on:+, on $on}" ;;
+  esac
 done <<<"$runs"
 
 # The coordinator's hook, bin/guard.sh, lets no merge through without this mark.
