@@ -256,6 +256,8 @@ what_the_report_sends_is_what_our_lines_show() {
   herdr_socket; animations_are off
   config $'onboarding = false\n'; sidebar --write
   topic w1 feat/a working; topic w2 feat/b blocked
+  passes "$pane" report --once
+  [[ ! -e $FAKE/told ]] || fail "--once sent: $(cat "$FAKE/told")"
   passes clicks wrote 1 '"pane_id":"w1:p1"' "$FAKE/told" wrote 1 '"pane_id":"w2:p1"' "$FAKE/told" term
   sent() { jq -c --arg pane "$1" '.params | select(.pane_id == $pane) | [.tokens, .state_labels]' "$FAKE/told" | sort -u; }
   equals "$(sent w1:p1)" '[{"first":null,"working":"working","project":"app"},null]'

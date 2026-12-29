@@ -125,16 +125,18 @@ fn leads_say_what_they_wait_for_and_workers_are_marked() {
 
 #[test]
 fn a_review_without_a_pull_request_has_no_number() {
-    let w = World::new();
+    let mut w = World::new();
     w.state().elsewhere = true;
     w.topic("w1", "feat/a", "idle");
     w.commit("feat/a");
     w.passed("feat/a");
-    w.opens();
+    let report = w.opens();
     // Known to be elsewhere only once gh has said so, and its topics are asked for again 5 seconds later.
     w.passes(8);
     assert_eq!(told(&w, "w1:p1").last().unwrap()["tokens"], json!({"need": "for your review", "first": "2"}));
     assert_eq!(told(&w, "w1").last().unwrap()["tokens"]["stage"], "· ●─●─○ YOUR REVIEW");
+    w.shows(&*report, 113, 22);
+    w.has("not on GitHub");
 }
 
 #[test]
