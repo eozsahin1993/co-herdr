@@ -52,20 +52,51 @@ temp=$(mktemp -d "$program_dir/bin/new.XXXXXX")
 trap 'rm -rf "$temp"' EXIT
 name="coh-panes-$machine"
 echo "getting  the program that reads the settings and draws the panes, for $machine" >&2
-get() { curl -fsSL --retry 2 --connect-timeout 10 --max-time 120 -o "$temp/$1" "$from/$1" 2>"$temp/problem"; }
-status=0
-{ get SHA256SUMS && get "$name"; } || status=$?
-if [[ $status -ne 0 ]]; then
-  # 22: the server answered, and hasn't got it. 37 is the same for a folder.
-  if [[ $status == 22 || $status == 37 ]]; then
-    fail "it isn't published yet for this version ($program_key)" \
-      "CI builds it within minutes of a change on main: then run $program_dir/fetch.sh. For a change of your own: $build"
+# get <file>: or it says in $why what went wrong, and in $todo what to do. 2 if it isn't there, so that no second try helps.
+get() {
+  local code status=0
+  code=$(curl -fsSL --connect-timeout 10 --max-time 120 -w '%{http_code}' -o "$temp/$1" "$from/$1" 2>"$temp/problem") || status=$?
+  [[ $status -ne 0 ]] || return 0
+  # 37: the same for a folder.
+  if [[ $code == 404 || $status == 37 ]]; then
+    why="it isn't published yet for this version ($program_key)"
+    todo="CI builds it within minutes of a change on main: then run $program_dir/fetch.sh. For a change of your own: $build"
+    return 2
   fi
-  fail "the download failed: $(tail -n 1 "$temp/problem")" "Once you're online, run this again: $program_dir/fetch.sh"
-fi
-want=$(awk -v name="$name" '$2 == name { print $1 }' "$temp/SHA256SUMS")
-got=$("${sum[@]}" <"$temp/$name" | awk '{ print $1 }')
-[[ -n $want && $got == "$want" ]] || fail "its checksum is wrong, so it wasn't installed" "Try again: $program_dir/fetch.sh. If it stays wrong, please report it"
+  todo="Run this again: $program_dir/fetch.sh"
+  if [[ $code == [45]* ]]; then why="the download failed, as the server answered with the error $code"; return 1; fi
+  why="the download failed: $(grep '^curl: ' "$temp/problem" | tail -n 1 | grep . || echo "curl ended with $status")"
+  case $status in
+    5|6|7) todo="Are you online? Then run this again: $program_dir/fetch.sh" ;;
+    23) todo="Is there room on the disk? Then run this again: $program_dir/fetch.sh" ;;
+  esac
+  return 1
+}
+# download: that and its checksum, which has to be right.
+download() {
+  local want got
+  get SHA256SUMS || return
+  want=$(awk -v name="$name" '$2 == name { print $1 }' "$temp/SHA256SUMS")
+  if [[ -z $want ]]; then
+    why="what came isn't the list of checksums, or has none for $machine"
+    todo="Does this network want you to log in first? Then run this again: $program_dir/fetch.sh"
+    return 1
+  fi
+  get "$name" || return
+  got=$("${sum[@]}" <"$temp/$name" | awk '{ print $1 }')
+  [[ $got != "$want" ]] || return 0
+  rm -f "$temp/$name"
+  why="its checksum is wrong, so it wasn't installed"
+  todo="Try again: $program_dir/fetch.sh. If it stays wrong, please report it"
+  return 1
+}
+# A connection can break for a moment. That is no reason yet to say that there is no program.
+for try in 1 2 3; do
+  status=0; download || status=$?
+  [[ $status -eq 1 && $try -lt 3 ]] || break
+  sleep $((try * ${COH_FETCH_PAUSE:-1}))
+done
+[[ $status -eq 0 ]] || fail "$why" "$todo"
 chmod 755 "$temp/$name"
 "$temp/$name" theme >/dev/null 2>&1 || fail "the ready-made one doesn't run on this machine" "$build" 3
 

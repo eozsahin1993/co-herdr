@@ -193,8 +193,14 @@ if [[ -n $setup ]] && ! $lead_runs; then
   # An install can print thousands of lines: they go to a file, not to the chat.
   log="$data/state/$repo.$name.setup.log"
   mkdir -p "$(dirname "$log")"
-  (cd "$path" && bash -c "$setup") >"$log" 2>&1 \
-    || { tail -n 15 "$log" >&2; die "the setup failed in $path; the worktree is there, without a lead. All it printed: $log"; }
+  if ! (cd "$path" && bash -c "$setup") >"$log" 2>&1; then
+    tail -n 15 "$log" >&2
+    unsent=""
+    [[ -z $brief ]] || unsent=". The brief wasn't sent"
+    if [[ -n $queued ]]; then unsent+=". $branch stays queued: once the setup can work, start-lead.sh $branch goes on from there"
+    elif [[ -n $brief ]]; then unsent+=". To start it again, remove that worktree and the branch $branch first"; fi
+    die "the setup failed in $path; the worktree is there, without a lead. All it printed: $log$unsent"
+  fi
   rm -f "$log"
 fi
 

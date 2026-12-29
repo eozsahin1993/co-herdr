@@ -218,12 +218,16 @@ a_lead_that_stops_at_a_question_keeps_its_brief_queued() {
 a_setup_that_fails_keeps_it_queued() {
   full; passes "$start" fix/x --brief "$(brief x)" --setup false; is feat-a idle
   exits 1 "$start" fix/x; has "the setup failed"; equals "$(queued)" fix/x
+  has "The brief wasn't sent. fix/x stays queued: once the setup can work, start-lead.sh fix/x goes on from there"
   passes "$start" fix/x --setup true; has "lead fix-x"; equals "$(queued)" ""
 }
 
 one_that_never_waited_and_is_refused_is_not_queued() {
   leads_run; limit 2
   exits 1 "$start" fix/x --brief "$(brief x)" --setup false; has "the setup failed"; equals "$(queued)" ""
+  has "The brief wasn't sent. To start it again, remove that worktree and the branch fix/x first"; lacks "stays queued"
+  # What it does at its end leaves no lock, on the old bash of a Mac as well.
+  no_locks
 }
 
 # typed <name> <text>: the user types that to a lead, as Claude Code records it. Its folder is in $path.
@@ -354,7 +358,9 @@ a_branch_that_is_there_already_is_not_queued() {
 what_a_crash_leaves_behind_stops_nothing() {
   full; git config coord.queue abc; mkdir -p "$(dirname "$(file)")"
   sleep 0 & wait $!; ln -s "$! then" "$(lock)"
-  passes "$start" fix/x --brief "$(brief x)"; equals "$(queued)" fix/x
+  # Nor does one that was killed while it took such a lock away, or while it did that for that one's.
+  local dead=$!; sleep 0 & wait $!; ln -s "$! then" "$(lock).$dead"; ln -s "$dead then" "$(lock).$dead.$!"
+  passes "$start" fix/x --brief "$(brief x)"; equals "$(queued)" fix/x; no_locks
   echo '[{"branch":' >"$(file)"
   exits 1 "$start" fix/y --brief "$(brief y)"; has "can't read the queued topics"; equals "$(cat "$(file)")" '[{"branch":'
 }
@@ -371,8 +377,9 @@ a_live_lock_is_not_taken_for_the_dead_one() {
   soon test -e "$T/came"; sleep 1
   equals "$(readlink "$(lock)")" "$mine"; equals "$(queued)" fix/x
   rm "$(lock)"; wait $! || fail "$(cat "$T/out")"; equals "$(queued)" ""
-  equals "$(find "$(dirname "$(file)")" -name '*.lock*')" ""
+  no_locks
 }
+no_locks() { equals "$(find "$(dirname "$(file)")" -name '*.lock*')" ""; }
 
 workers_are_still_refused() {
   full; HERDR_WORKSPACE_ID=w1 exits 1 "$root/skills/coh-kickoff/start-worker.sh" tests

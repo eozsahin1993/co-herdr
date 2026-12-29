@@ -17,8 +17,16 @@ merged() { commit "$path"; git -C "$repo" merge -q -m merge feat/x; git -C "$rep
 lead_is() { jq -c --arg status "$1" 'if .pane_id == "w1" then .agent_status = $status else . end' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"
   jq -c --arg status "$1" 'if .workspace_id == "w1" then .agent_status = $status else . end' "$FAKE/workspaces" >"$T/ws"; mv "$T/ws" "$FAKE/workspaces"; }
 worker() { jq -nc --arg status "$1" '{workspace_id: "w1", pane_id: "p9", name: "feat-x-tests", agent_status: $status}' >>"$FAKE/agents"; }
-soon() { local _; cd "$T" || exit 1; for _ in {1..100}; do "$@" >/dev/null 2>&1 && return; sleep 0.1; done; fail "never came true: $*" "log: $(log)"; }
+# soon <command>...: waits until it's true. A minute is for a slow machine: here it takes a second or two.
+soon() {
+  local end=$((SECONDS + 60)); cd "$T" || exit 1
+  while (( SECONDS < end )); do "$@" >/dev/null 2>&1 && return; sleep 0.1; done
+  fail "never came true: $*" "log: $(log)" "calls: $(cat "$FAKE/calls")"
+}
 logged() { [[ $(log) == *"$1"* ]]; }
+# stays_and_says <why>: herdr shows it after it's in the log, and that is the last thing the waiting process does.
+stays_and_says() { soon logged "$1"; soon shown "$1"; called "herdr notification show feat-x wasn't cleaned up"; stays; }
+shown() { grep -qF -- "$1" "$FAKE/calls"; }
 stays() { [[ -e $T/worktrees/feat-x ]] || fail "it's gone" "$(log)"; not_called "worktree remove"; }
 # The log is there from when something waits. Looking for the process would find that of another check, too.
 nothing_waits() { [[ ! -e $HOME/.config/heel/state/app.sweep.log ]] || fail "something waits to remove it" "$(log)"; }
@@ -37,12 +45,22 @@ a_finished_topic_goes_once_its_leads_turn_is_over() {
 
 it_stays_if_the_lead_goes_on_or_something_opens_meanwhile() {
   lead; merged
-  export CLEANUP_TICK=0.5
-  passes "$cleanup"; lead_is idle; sleep 0.8; lead_is working
-  soon logged "feat-x stays: its lead went on after /coh cleanup"; stays
-  called "herdr notification show feat-x wasn't cleaned up"
+  # The lead goes on right after the first look that finds it idle.
+  mkdir "$T/bin"; touch "$T/goes-on"
+  cat >"$T/bin/herdr" <<HERDR
+#!/bin/bash
+said=\$("$root/tests/fakes/herdr" "\$@") || exit
+echo "\$said"
+if [[ "\$1 \$2" == "agent list" && \$said == *'"idle"'* && -e "$T/goes-on" ]]; then
+  rm "$T/goes-on"; sed 's/"idle"/"working"/' "$FAKE/agents" >"$T/works"; mv "$T/works" "$FAKE/agents"
+fi
+HERDR
+  chmod +x "$T/bin/herdr"; PATH="$T/bin:$PATH"
+  passes "$cleanup"; lead_is idle
+  stays_and_says "its lead went on after /coh cleanup"
+  [[ ! -e $T/goes-on ]] || fail "it didn't look while the lead was idle"
   passes "$cleanup"; worker working; lead_is "done"
-  soon logged "an agent in it is working"; stays
+  stays_and_says "an agent in it is working"
 }
 
 # A short one, that starts and ends between two looks at the lead: herdr counts the turns that ended.
@@ -57,7 +75,7 @@ GH
   chmod +x "$T/bin/gh"; PATH="$T/bin:$PATH"
   passes "$cleanup"
   turn_ended 5; lead_is idle
-  soon logged "its lead had another turn meanwhile"; stays
+  stays_and_says "its lead had another turn meanwhile"
 }
 turn_ended() { jq -c --argjson seq "$1" '.completion_seq = $seq' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"; }
 
@@ -101,7 +119,7 @@ it_is_dropped_only_as_the_user_saw_it() {
   passes "$cleanup" --drop "$(state)"
   # Another change before it goes: it stays.
   echo c >"$path/a"; lead_is idle
-  soon logged "it has changed since the user saw"; stays
+  stays_and_says "it has changed since the user saw"
   lead_is working; exits 1 "$cleanup"; passes "$cleanup" --drop "$(state)"; lead_is idle
   soon logged "w1 feat-x: removed, local branch deleted"
   [[ ! -e $path ]] || fail "still there"
