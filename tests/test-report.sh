@@ -803,7 +803,7 @@ it_moves_unless_the_setting_is_off() {
   local value
   for value in "" on sometimes; do   # not set, on, and one it doesn't know
     [[ -z $value ]] || by_hand Animations "$value"
-    passes live report
+    LIVE_SECONDS=5 passes live report   # enough for a busy machine
     has ⠹; has ⠴
     (( $(redraws) > 8 )) || fail "$value: only $(redraws) redraws"
   done

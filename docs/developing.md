@@ -9,11 +9,18 @@ In a terminal:
 ```bash
 tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
 tests/run.sh sweep    # one test file: tests/test-sweep.sh
+tests/run.sh --lints  # only ShellCheck and the Rust
 ```
 
 It needs `git`, `jq`, `python3`, `shellcheck` and `cargo` ([Rust](https://rustup.rs)). After a change of
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
-and a temp home folder, so they touch nothing of yours. CI runs the same command on every pull request and on `main`.
+and a temp home folder, so they touch nothing of yours.
+
+The checks of all test files run side by side, as many as half the cores, or as `COH_AT_ONCE` says. So a check may only look at
+what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
+
+CI runs all of it on every pull request and on `main`: the lints on one machine, and the checks dealt out over four, with
+`tests/run.sh --part 0/4` and so on. A new test file, or a new check, needs nothing for that.
 
 CI builds the panes' program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
 comes to `main`. A real Mac only starts both of those for a release, before it's published.
