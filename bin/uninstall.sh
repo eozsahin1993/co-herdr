@@ -11,7 +11,7 @@ source "$(dirname "$self")/version.sh"
 # is_only_ours <clone>: whether it's the one that get.sh made, and all in it is surely ours: a file by the name that we give it,
 # and a commit because GitHub has it. If not, $theirs says why it stays. What git can't tell isn't sure either.
 is_only_ours() {
-  local files hooks trees github refs ref id commits known=(--remotes=origin) place=$HOME/.local/share/co-herdr
+  local files hooks trees github refs ref id commits known=(refs/remotes/origin/main) place=$HOME/.local/share/co-herdr
   theirs="you made it yourself"
   [[ -d $place && ! -L $place && $1 -ef $place ]] && is_clone "$1" || return 1
   theirs="it may have files of yours in it"
@@ -35,7 +35,8 @@ is_only_ours() {
       *) return 1 ;;  # such as a stash
     esac
   done <<<"$refs"
-  # A commit can also be one that nothing leads to anymore. A release that coh update got is on no branch that this clone knows.
+  # A commit can also be one that nothing leads to anymore, here or at GitHub, where a branch it was pushed to can be gone. So what
+  # counts is main, which only grows, and what GitHub has now. A release that coh update got is on no branch that this clone knows.
   while read -r id; do known+=("$id"); done < <(cut -f 1 <<<"$github" | git -C "$1" cat-file --batch-check='%(objecttype) %(objectname)' | sed -nE 's/^(commit|tag) //p')
   commits=$(git -C "$1" log --format=%h --all --reflog --not "${known[@]}") && [[ -z $commits ]]
 }

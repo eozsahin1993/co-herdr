@@ -43,7 +43,8 @@ end_agent() {
 # the prompt may not be empty. $new needs no prompt that we know: there it's enough that nobody has used it yet.
 start_agent() {
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if ! is_empty "$pane" && { [[ $pane != "$new" ]] || ! is_untouched "$new" "$opened" "$focus_moved"; }; then reply=typed; return 1; fi
+    if [[ $pane == "$new" ]] && ! $focus_moved; then look_at "$new"; fi
+    if ! is_empty "$pane" && { [[ $pane != "$new" ]] || ! is_untouched "$new" "$opened"; }; then reply=typed; return 1; fi
     if reply=$(herdr agent start "$who" --kind "$agent_kind" --pane "$pane" --timeout 60000 -- "${agent_args[@]}" 2>&1); then return 0; fi
     [[ $reply == *agent_name_taken* || $reply == *agent_pane_busy* || $reply == *agent_start_input_failed* ]] || break
     sleep 1
@@ -60,6 +61,7 @@ start_instead() {
   nothing_else "$1" || return 1
   if [[ -z $new ]] && ! new_pane; then reply=$taken; return 1; fi
   # That took a moment. And it only closes if the new one can be used.
+  look_at "$new"
   { is_empty "$new" || is_untouched "$new" "$opened"; } && nothing_else "$1" && herdr pane close "$old" >/dev/null 2>&1 || return 1
   pane=$new focus_moved=true  # if the old one had it
   start_agent
@@ -67,8 +69,8 @@ start_instead() {
 new_pane() {
   new=$(herdr pane split "$old" --direction down --ratio 0.5 --cwd "$dir" --no-focus 2>/dev/null | jq -er .result.pane.pane_id) || { new="" reply="no room"; return 1; }
   # How it looks before anyone types there, or nothing if that can't be told.
-  opened=""
-  if settled "$new" && is_untouched "$new" "$screen"; then opened=$screen; fi
+  opened="" used=false first=""
+  if settled "$new"; then first=$children; if is_untouched "$new" "$screen"; then opened=$screen; fi; fi
 }
 # in_use: whether the Claude in $pane works, asks something, or holds text that isn't sent. Says so.
 in_use() {
@@ -88,7 +90,7 @@ name_its_tab() { if [[ $who == *-general ]]; then name_tab "$1" general; else na
 # if herdr hasn't started its pane yet, and with 4 if it or its pane is in use right now.
 bring_back() {
   local place=$1 panes pane=$into id="" now running="" pid="" file="" name dir other base="" typed_there=false
-  local no_repo=true new="" opened="" screen="" reply="" focus_moved=false had
+  local no_repo=true new="" opened="" screen="" children="" first="" used=false reply="" focus_moved=false had
   panes=$(herdr pane list --workspace "$ws" | jq -c .result.panes)
 
   # Complete already?
@@ -142,7 +144,7 @@ bring_back() {
   dir=${place:-$(jq -r --arg pane "$pane" '.[] | select(.pane_id == $pane) | .cwd // empty' <<<"$panes")}
   if [[ -n $file && -z $place ]]; then dir=$(agent_folder_of "$file"); fi
   # Without a repo, it only shows here whose settings count.
-  if $restarted && [[ -z $place && -n $dir ]] && resume_is_off "$dir"; then say "$stays"; return 0; fi
+  if $restarted && [[ -z $place && -n $dir ]] && stays_away "$dir"; then return 0; fi
 
   # Run from inside that Claude, ending it would end this too.
   if [[ -n $pid && $pane == "${HERDR_PANE_ID:-}" ]]; then say "this runs inside its $agent_name, which has to end first: type /exit there, then coh resume in the same pane"; return 1; fi
@@ -210,6 +212,7 @@ bring_back() {
     local ended="" again=" again in a terminal"
     if [[ -n $file ]]; then again="run coh resume $who$again"; else again="run coh resume $who --fresh$again"; fi
     [[ -z $pid ]] || ended="its $agent_name has ended, and "
+    if [[ -n $new ]]; then look_at "$new"; fi
     if [[ -n $new && $reply == *agent_name_taken* ]] && ! { is_untouched "$new" "$opened" && herdr pane close "$new" >/dev/null 2>&1; }; then
       say "pane $new, opened for it, stays open, as something may be in it"
     fi
@@ -263,9 +266,23 @@ sessions_open() {
   done <<<"$rows"
 }
 
-stays="left as it is, as Resume is off in its settings"
-# resume_is_off <folder>: what the settings of the project there say. Needs $no_repo.
-resume_is_off() { [[ -x $settings_sh && $("$settings_sh" --project "$(project_of "$1")" get Resume) == off ]]; }
+# stays_away <folder>: whether the sessions of the project there don't come back by themselves, as its settings say, and says
+# why. They only do without a line for Resume, or with a clear on: who wrote something else may have meant off. Then the user is
+# told in herdr too. Needs $no_repo.
+stays_away() {
+  local value why
+  [[ -x $settings_sh ]] || return 1
+  if ! value=$("$settings_sh" --project "$(project_of "$1")" get Resume); then why="Resume can't be read in its settings"
+  else
+    case $value in
+      on) return 1 ;;
+      off) say "left as it is, as Resume is off in its settings"; return 0 ;;
+      *) why="Resume is neither on nor off in its settings${value:+, but: $value}" ;;
+    esac
+  fi
+  why="left as it is, as $why. To bring it back: coh resume"
+  say "$why"; isnt_back "$why"
+}
 # was_running: whether it still ran when herdr's server stopped. herdr then still has its name or its conversation, and
 # neither of one that the user has ended.
 was_running() {
@@ -280,7 +297,7 @@ was_running() {
 }
 
 # after_restart: brings back each one that ran when herdr's server stopped, side by side, except in projects with
-# the setting Resume off. herdr starts their Claude only once someone opens herdr, so this waits for that, however long
+# the setting Resume off, or with one that can't be told. herdr starts their Claude only once someone opens herdr, so this waits for that, however long
 # it takes. Who has started to use one by then isn't interrupted: after two minutes it's left as it is, and they are told.
 after_restart() {
   local sessions ws who path no_repo=false turn
@@ -292,7 +309,7 @@ after_restart() {
   sessions=$(sessions_open) || die "herdr didn't list its workspaces"
   while IFS='|' read -r ws who path; do
     [[ -n $ws ]] || continue
-    if [[ -n $path ]] && resume_is_off "$path"; then say "$stays"; continue; fi
+    if [[ -n $path ]] && stays_away "$path"; then continue; fi
     if ! was_running; then say "left as it is, as it had ended before"; continue; fi
     come_back "$path" &
   done <<<"$sessions"

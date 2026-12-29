@@ -364,6 +364,21 @@ after_a_restart_each_comes_back_by_itself() {
   equals "$(ls "$HOME/.config/heel/state")" ""
 }
 
+only_a_clear_on_or_no_line_brings_it_back_by_itself() {
+  local value
+  plain
+  for value in no Off maybe "off for now"; do
+    by_hand Resume "$value"; : >"$FAKE/calls"
+    after_restart
+    has "web-coord: left as it is, as Resume is neither on nor off in its settings, but: $value. To bring it back: coh resume"
+    called "notification show web-coord isn't back yet"; untouched
+  done
+  # One that can't be read isn't taken for on either.
+  chmod 000 "$HOME/.config/heel/projects/app.md"
+  after_restart; has "left as it is, as Resume can't be read in its settings"; untouched
+  chmod 644 "$HOME/.config/heel/projects/app.md"
+  by_hand Resume on; after_restart; ended; has "web-coord: back"
+}
 what_is_typed_in_the_report_stays() {
   shell_of_its_own; ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"; echo "❯ {}" >"$FAKE/prompt"
   pane p2 w1 "$path" "" report; pane p3 w1 "$path" "" usage; echo '❯ git commit -m "half a' >"$FAKE/screen-p2"
@@ -458,7 +473,7 @@ anything_else_in_it_keeps_a_pane() {
   stuck
   { echo "me@mac web-general % cat notes"; echo "call them back"; cat "$FAKE/screen-w1"; } >"$T/s"; cp "$T/s" "$FAKE/screen-w1"; stays
   herdrs_own w1; name_is_taken 10; change_pane w1 '.scrollback = 3'; stays
-  change_pane w1 'del(.scrollback)'; jq -c 'del(.shell)' "$FAKE/panes" >"$T/p"; cp "$T/p" "$FAKE/panes"; name_is_taken 10; stays  # a shell that isn't there
+  change_pane w1 'del(.scrollback)'; jq -c '.shell = 99999999' "$FAKE/panes" >"$T/p"; cp "$T/p" "$FAKE/panes"; name_is_taken 10; stays  # a shell that isn't there
 }
 change_pane() { jq -c --arg id "$1" "if .pane_id == \$id then $2 else . end" "$FAKE/panes" >"$T/p"; mv "$T/p" "$FAKE/panes"; }
 
@@ -525,16 +540,41 @@ the_pane_to_learn_from_closes_again() {
   resume; called "agent start web-coord --kind claude --pane p1"; called "pane close p2"; lacks "stays open"
   equals "$(jq -r .pane_id "$FAKE/panes")" p1
 }
-# used_as_it_opens <which split> <jq filter>: someone goes to the pane of that split, and does that there, before it has settled.
+# used_as_it_opens <which split> <jq filter> [<what is there at the next look>]: someone goes to the pane of that split, and does
+# that there, before it has settled.
 used_as_it_opens() {
-  printf '%s' "$2" >"$T/does"; export T
-  printf '#!/bin/bash\n[[ $1 == 0.25 && $(grep -c "^herdr pane split" "$FAKE/calls") == %s ]] || exit 0\njq -c "if .pane_id == \\"p2\\" then .focused = true | $(cat "$T/does") else . end" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"\n' "$1" >"$T/bin/sleep"
+  printf '%s' "$2" >"$T/does"; printf '%s' "${3:-.}" >"$T/then"; rm -f "$T/did"; export T
+  printf '#!/bin/bash\n[[ $1 == 0.25 && $(grep -c "^herdr pane split" "$FAKE/calls") == %s ]] || exit 0\n' "$1" >"$T/bin/sleep"
+  cat >>"$T/bin/sleep" <<'STUB'
+if [[ -e $T/did ]]; then does=$(cat "$T/then"); else does=".focused = true | $(cat "$T/does")"; touch "$T/did"; fi
+jq -c "if .pane_id == \"p2\" then $does else . end" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"
+STUB
 }
 the_pane_to_learn_from_stays_if_someone_uses_it() {
   shell_of_its_own; used_as_it_opens 1 '.runs = "vim notes"'
   resume; has "pane p2, opened to see how an empty prompt looks here, stays open"; not_called "pane close p2"; beside p1
   # Without another program too: what is typed there would be gone with it.
-  shell_of_its_own; : >"$FAKE/calls"; : >"$FAKE/panes"; pane p1 w1 "$path" c1; used_as_it_opens 1 '.typed = "xrm -r build"'
+  : >"$FAKE/calls"; : >"$FAKE/panes"; pane p1 w1 "$path" c1; used_as_it_opens 1 '.typed = "xrm -r build"'
+  resume; has "pane p2, opened to see how an empty prompt looks here, stays open"; not_called "pane close p2"
+}
+# In the first second, and then somewhere else again: nothing but the focus tells it from a prompt.
+also_if_they_have_left_it_again() {
+  shell_of_its_own; used_as_it_opens 1 '.typed = "rm -rf build"' '.focused = false'
+  resume; has "pane p2, opened to see how an empty prompt looks here, stays open"; not_called "pane close p2"
+  equals "$(jq -r 'select(.pane_id == "p2") | .typed' "$FAKE/panes")" "rm -rf buildx"; beside p1
+}
+nor_is_anything_typed_behind_text_in_one_they_have_left() {
+  # A prompt that can't be learned, so what the new pane shows is all there is to go by.
+  shell_of_its_own; echo "> {}" >"$FAKE/prompt"; used_as_it_opens 2 '.typed = "rm -rf build"' '.focused = false'
+  leaves; has "something may be typed in pane p2 too, so it wasn't started there"; not_called "agent start"
+}
+# Some prompts start something of their own, which is there from the beginning. What comes later can be the user's.
+a_job_in_the_pane_to_learn_from_keeps_it_open() {
+  shell_of_its_own; echo 4700 >"$FAKE/children"
+  resume; called "pane close p2"; lacks "stays open"
+  : >"$FAKE/calls"; : >"$FAKE/panes"; pane p1 w1 "$path" c1
+  # shellcheck disable=SC2016  # for that script
+  printf '#!/bin/bash\n[[ $1 != 0.25 ]] || ! grep -q "^herdr pane send-text p2" "$FAKE/calls" || printf "4700\\n4711\\n" >"$FAKE/children"\n' >"$T/bin/sleep"
   resume; has "pane p2, opened to see how an empty prompt looks here, stays open"; not_called "pane close p2"
 }
 nor_is_anything_typed_behind_text_from_before_it_settled() {
@@ -662,6 +702,7 @@ check the_others_come_back_as_before
 check what_fails_there_is_said_before_or_in_herdr
 check a_terminal_beside_it_is_not_its_pane
 check after_a_restart_each_comes_back_by_itself
+check only_a_clear_on_or_no_line_brings_it_back_by_itself
 check what_is_typed_in_the_report_stays
 check with_resume_off_the_project_is_left_alone
 check text_that_isnt_sent_yet_is_not_lost
@@ -679,6 +720,9 @@ check a_prompt_can_look_like_anything
 check and_have_something_on_the_right
 check the_pane_to_learn_from_closes_again
 check the_pane_to_learn_from_stays_if_someone_uses_it
+check also_if_they_have_left_it_again
+check nor_is_anything_typed_behind_text_in_one_they_have_left
+check a_job_in_the_pane_to_learn_from_keeps_it_open
 check nor_is_anything_typed_behind_text_from_before_it_settled
 check a_new_pane_gets_the_time_it_needs
 check nor_is_anything_typed_behind_text_in_that_one

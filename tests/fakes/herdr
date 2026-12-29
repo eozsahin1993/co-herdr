@@ -221,6 +221,6 @@ case "${1:-} ${2:-}" in
     prompt='me@mac DIR % {}'; [[ ! -e $FAKE/prompt ]] || prompt=$(cat "$FAKE/prompt")
     panes | jq -r --arg id "$3" --arg prompt "$prompt" '.[] | select(.pane_id == $id) | (.cwd | split("/") | last) as $dir | (.typed // "") as $typed
       | $prompt | gsub("DIR"; $dir) | gsub("\\{\\}"; $typed)' ;;
-  "pane send-text") change --arg id "$3" --arg text "$4" 'if .pane_id == $id then .typed = $text else . end' ;;
+  "pane send-text") change --arg id "$3" --arg text "$4" 'if .pane_id == $id then .typed = (.typed // "") + $text else . end' ;;
   *) echo "herdr $*" >>"$FAKE/unknown"; exit 64 ;;
 esac

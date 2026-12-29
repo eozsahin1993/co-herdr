@@ -103,6 +103,9 @@ so_does_one_with_work_in_it() {
     # Both on a commit that GitHub has.
     "tag with words") git -C "$clone" tag -a mine -m "long notes" ;;
     "new branch") git -C "$clone" branch idea ;;
+    # GitHub had it, on a branch that is gone now there and here.
+    "gone branch") git -C "$clone" switch -q -c topic; git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" push -q origin topic
+      git -C "$clone" switch -q main; git -C "$clone" branch -q -D topic; git -C "$T/source" branch -q -D topic ;;
     "moved version") git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" tag -f v0.1.0 >/dev/null ;;
     built) echo x >"$clone/dashboard/bin/my-notes.md" ;;
     target) mkdir -p "$clone/dashboard/target/release"; echo x >"$clone/dashboard/target/release/mine" ;;
@@ -122,6 +125,7 @@ a_worktree_keeps_it() { so_does_one_with_work_in_it worktree "there may be anoth
 two_commits_under_a_version_of_the_users_own_keep_it() { so_does_one_with_work_in_it "version of mine" "$commits"; }
 a_tag_with_words_of_the_users_keeps_it() { so_does_one_with_work_in_it "tag with words" "$commits"; }
 a_branch_without_commits_of_its_own_keeps_it() { so_does_one_with_work_in_it "new branch" "$commits"; }
+a_commit_whose_branch_is_gone_everywhere_keeps_it() { so_does_one_with_work_in_it "gone branch" "$commits"; }
 a_version_that_was_moved_keeps_it() { so_does_one_with_work_in_it "moved version" "$commits"; }
 a_file_beside_what_we_build_keeps_it() { so_does_one_with_work_in_it built "it may have files of yours in it, such as dashboard/bin/my-notes.md"; }
 a_file_where_cargo_builds_keeps_it() { so_does_one_with_work_in_it target; }
@@ -170,6 +174,7 @@ check a_clone_at_a_later_release_goes
 check two_commits_under_a_version_of_the_users_own_keep_it
 check a_tag_with_words_of_the_users_keeps_it
 check a_branch_without_commits_of_its_own_keeps_it
+check a_commit_whose_branch_is_gone_everywhere_keeps_it
 check a_version_that_was_moved_keeps_it
 check a_file_beside_what_we_build_keeps_it
 check a_file_where_cargo_builds_keeps_it
