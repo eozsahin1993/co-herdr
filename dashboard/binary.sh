@@ -4,16 +4,16 @@
 # agents/, and ready-made for each machine: fetch.sh gets it, and build.sh builds it. It reads and changes the settings too:
 # for that, see settings-program.sh.
 #
-# Its name has a checksum of its sources, also those of each window's folder in src/. The tests have folders of their own, as a
-# change of those alone needs no new program. So a clone only ever runs the program that belongs to
+# Its name has a checksum of its sources, all but the tests (sources.sh). So a clone only ever runs the program that belongs to
 # it, whatever commit it's at, and after a `git pull` that changed the sources it gets the new one.
 
 program_dir=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=dashboard/sources.sh
+source "$program_dir/sources.sh"
 # git, as it's needed anyway, and fast: this runs every few seconds for herdr's bar.
 program_key=$(
-  cd "$program_dir" && LC_ALL=C && set -- Cargo.toml Cargo.lock ../agents/*.rs || exit 1
-  for one in src/*.rs src/*/*.rs; do [[ $one == src/tests/* ]] || set -- "$@" "$one"; done
-  cat "$@" | git hash-object --stdin
+  cd "$program_dir" && LC_ALL=C && rust_in src || exit 1
+  cat Cargo.toml Cargo.lock ../agents/*.rs "${rust[@]}" | git hash-object --stdin
 ) || program_key=""
 program_key=${program_key:0:12}
 program="$program_dir/bin/heel-panes-$program_key"

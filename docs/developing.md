@@ -83,9 +83,10 @@ Before it publishes them, `panes.yml` runs the tests of the settings and the pan
 fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by chance, run it again,
 and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
 
-In `dashboard/src/`, each window has a folder with all that only it needs, and its tests: `report/`, `usage/` and `settings/`.
-What more than one of them uses is beside those folders. A new window gets a folder too, with a type that is a `Screen`, and
-`main.rs` starts it by its name.
+In `dashboard/src/`, each window has a folder with its own code and its tests: `report/`, `usage/` and `settings/`. What more
+than one of them uses is beside those folders. Only what a setting is, and which value is in force, is in `settings/` for all:
+`main.rs` and the report take that from there. A new window gets a folder too, with a type that is a `Screen`, and `main.rs`
+starts it by its name.
 
 Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's theme: write none anywhere else.
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
