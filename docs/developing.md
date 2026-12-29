@@ -20,8 +20,8 @@ and a temp home folder, so they touch nothing of yours.
 The checks of all test files run side by side, as many as half the cores, or as `HEEL_AT_ONCE` says. So a check may only look at
 what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
 
-What the report shows and sends is checked in Rust, in `dashboard/src/tests/report.rs` and `sidebar.rs`: about 70 checks in one
-second. Each one has a world of its own (`tests/world.rs` there), with made-up answers of herdr, git, `gh` and `ps`, and a clock
+What the report shows and sends is checked in Rust, in `dashboard/src/report/tests/`: about 70 checks in one
+second. Each one has a world of its own (`dashboard/src/tests/world.rs`), with made-up answers of herdr, git, `gh` and `ps`, and a clock
 that only the test moves: `w.passes(30)` does all that the report does in 30 seconds, at once. A command that the world doesn't
 know fails the test. One check compares the made-up git with the real one, so give it what else the report asks git for. A new
 check of the report belongs there. `tests/test-report.sh` and `tests/test-sidebar.sh` have only what needs the real thing: git's
@@ -82,6 +82,10 @@ comes to `main` (`panes.yml`). A real Mac only starts both of those for a releas
 Before it publishes them, `panes.yml` runs the tests of the settings and the panes with the one it built for Linux on ARM. If one
 fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by chance, run it again,
 and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
+
+In `dashboard/src/`, each window has a folder with all that only it needs, and its tests: `report/`, `usage/` and `settings/`.
+What more than one of them uses is beside those folders. A new window gets a folder too, with a type that is a `Screen`, and
+`main.rs` starts it by its name.
 
 Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's theme: write none anywhere else.
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from

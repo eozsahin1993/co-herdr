@@ -260,7 +260,7 @@ the_command_passes_it_on() {
 # --- What the report sends ---
 
 # With the lines that this script writes, and over a real socket. All that it sends, and when, is in Rust tests in
-# dashboard/src/tests/sidebar.rs.
+# dashboard/src/report/tests/sidebar.rs.
 what_the_report_sends_is_what_our_lines_show() {
   herdr_socket; animations_are off
   config $'onboarding = false\n'; sidebar --write

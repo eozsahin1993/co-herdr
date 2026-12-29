@@ -214,7 +214,7 @@ an_update_waits_for_the_new_versions_program() {
   equals "$(readlink "$bin"/settings-*)" "$new"
   equals "$(cd "$bin" && echo *)" "$new $(cd "$bin" && echo settings-*)"
   # One of the panes alone doesn't wait.
-  echo "// changed" >>"$source_repo/dashboard/src/report.rs"; change; release v0.3.0
+  echo "// changed" >>"$source_repo/dashboard/src/report/mod.rs"; change; release v0.3.0
   passes heel update; at "Heel 0.3.0"; equals "$("$settings" --project app get Merge)" me
 }
 
