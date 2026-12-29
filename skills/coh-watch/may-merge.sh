@@ -65,7 +65,8 @@ if [[ $("$settings_sh" get Review) != none ]]; then
   while read -r name; do
     [[ -n $reviewed || -z $name ]] || reviewed=$(git config --get "branch.$name.coordReviewed" || true)
   done <<<"$branch"$'\n'"${same//,/$'\n'}"
-  if [[ -z $reviewed ]] || ! git merge-base --is-ancestor "$reviewed" "$checked" 2>/dev/null; then
+  # A later commit counts too, as the branch can have been set back since: that review had this one in it.
+  if [[ -z $reviewed ]] || ! { git merge-base --is-ancestor "$reviewed" "$checked" || git merge-base --is-ancestor "$checked" "$reviewed"; } 2>/dev/null; then
     no "no review of $branch is known${reviewed:+, only one of ${reviewed:0:7}, a commit it no longer has}: its lead, or a subagent of yours if it has none, has it reviewed with the coh-review skill"
   fi
 fi

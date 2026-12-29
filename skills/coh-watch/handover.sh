@@ -65,7 +65,8 @@ if tree=$(turn_tree "$file") && cd "$tree"; then
     (( changed == 0 )) || wrong+=("$((changed)) files have changes that aren't committed: git status")
     if [[ $review_setting != none ]]; then
       reviewed=$(git config --get "branch.$branch.coordReviewed" || true)
-      if [[ -z $reviewed ]] || ! git merge-base --is-ancestor "$reviewed" HEAD 2>/dev/null; then
+      # By the same rule as may-merge.sh.
+      if [[ -z $reviewed ]] || ! { git merge-base --is-ancestor "$reviewed" HEAD || git merge-base --is-ancestor HEAD "$reviewed"; } 2>/dev/null; then
         wrong+=("no review of $branch is known${reviewed:+, only one of ${reviewed:0:7}, a commit it no longer has}: have its reviewer read it with the coh-review skill's review.sh diff")
       fi
     fi

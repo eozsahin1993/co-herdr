@@ -49,7 +49,11 @@ if [[ ${1:-} == "done" ]]; then
     done
     die "git's config can't be written, so the verdict isn't kept yet"
   }
-  on_branch() { in_repo merge-base --is-ancestor "$1" "refs/heads/$branch" || in_repo merge-base --is-ancestor "$1" "refs/remotes/origin/$branch"; }
+  # The branch as this kind of review reads it: as pushed, or as it is here. The other one can be ahead, or set back.
+  refs=("refs/heads/$branch" "refs/remotes/origin/$branch")
+  [[ $kind == diff ]] || refs=("refs/remotes/origin/$branch" "refs/heads/$branch")
+  tip=$(in_repo rev-parse --verify --quiet "${refs[0]}" || in_repo rev-parse --verify --quiet "${refs[1]}" || true)
+  on_branch() { [[ -n $tip ]] && in_repo merge-base --is-ancestor "$1" "$tip"; }
   # A review of an older commit can end after that of a newer one: the newer one stays, if it's still on the branch.
   keep() {
     local has; has=$(get "$1")

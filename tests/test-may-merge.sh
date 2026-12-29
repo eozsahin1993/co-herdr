@@ -48,6 +48,12 @@ no_without_a_review_unless_the_user_wants_none() {
   refused "no review of feat/x is known, only one of ${reviewed:0:7}"
 }
 
+# Set back on GitHub, but not here: what is to be merged was in the review.
+a_review_of_a_later_commit_counts() {
+  ready; commit "$path" "taken back"; git config branch.feat/x.coordReviewed "$(git rev-parse feat/x)"
+  passes "$may_merge" feat/x "$head"; has "yes  pull request #7, with --match-head-commit $head"
+}
+
 # bin/guard.sh lets only a commit through that has this mark.
 a_yes_leaves_a_mark_and_a_no_takes_it_off() {
   ready; local mark="$HOME/.config/heel/state/may-merge/$head"
@@ -161,6 +167,7 @@ wrong_calls_are_refused() {
 check yes_when_nothing_is_in_the_way
 check no_without_a_passed_final_check_of_that_commit
 check no_without_a_review_unless_the_user_wants_none
+check a_review_of_a_later_commit_counts
 check a_yes_leaves_a_mark_and_a_no_takes_it_off
 check one_from_a_fork_is_the_users_to_merge
 check it_begins_with_the_settings_in_force

@@ -57,6 +57,10 @@ a_github_out_of_reach_is_said() {
   asks; git remote set-url origin "$T/nowhere"; ready; handed_over; has "nor whether it's pushed"
 }
 
+a_review_of_a_commit_that_was_taken_back_counts() {
+  done_topic; commit "$path"; git config branch.feat/x.coordReviewed "$(git rev-parse HEAD)"; git reset -q --hard "$head"; ready; handed_over
+}
+
 ready_is_on_a_branch() { done_topic; git checkout -q --detach; ready; refused "no branch is checked out here"; }
 
 answered_needs_nothing_and_stuck_says_why() {
@@ -144,6 +148,7 @@ check all_that_is_missing_is_said_at_once
 check without_ci_only_an_older_commit_is_ready
 check without_agents_that_review_there_is_no_review_to_name
 check a_github_out_of_reach_is_said
+check a_review_of_a_commit_that_was_taken_back_counts
 check ready_is_on_a_branch
 check answered_needs_nothing_and_stuck_says_why
 check a_worker_is_told_that_its_last_message_counts
