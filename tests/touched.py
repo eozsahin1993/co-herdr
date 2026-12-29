@@ -19,7 +19,7 @@ A slow test file that is about one script says so at its top, with "CI runs it o
 "with" it can name other files that it depends on, with a *, such as the part of the panes' program behind settings.sh. This
 prints "<test> <script> <checks>" for each that has nothing to do with what changed since that commit: not the script, nor what it
 sources or calls or what calls it, nor the test file, what that sources, or another script that it runs, with what that one
-sources. They are left out by tests/run.sh, and here above.
+sources. Nor how all tests are run. They are left out by tests/run.sh, and here above.
 """
 import fnmatch
 import math
@@ -99,22 +99,39 @@ def read(path):
         return file.read()
 
 
+def changes(since):
+    """The files that differ from that commit. Of a renamed one both names, as something may still go by the old one."""
+    return set(git("diff", "--name-only", "--no-renames", since, "HEAD").splitlines())
+
+
+def before(since, path):
+    return subprocess.run(["git", "show", f"{since}:{path}"], capture_output=True, text=True, errors="replace").stdout
+
+
+# How any of them is run.
+HARNESS = (".github/workflows/checks.yml", ".github/as-merged.sh", "tests/run.sh", "tests/touched.py", "tests/fakes/*")
+
+
 def left_out(since):
     """Each such test file that nothing changed for, and its script."""
-    changed = set(git("diff", "--name-only", since, "HEAD").splitlines())
-    scripts = [path for path in git("ls-files", "*.sh", "bin/coh").split() if not path.startswith("tests/")]
+    changed = changes(since)
+    if any(fnmatch.filter(changed, one) for one in HARNESS):
+        return {}
+    # Also those that are gone by now.
+    scripts = [path for path in {*git("ls-files").splitlines(), *changed} if re.search(r"\.sh$|^bin/coh$", path) and not path.startswith("tests/")]
     found = {}
     for path in git("ls-files", "tests/test-*.sh").split():
-        about = re.search(r"^# .*CI runs it only when that has changed.*: (\S+)(?: with (\S+))?$", read(path), re.M)
+        about = re.search(r"^# .*CI runs it only when that has changed.*: (\S+)(?: with (.+))?$", read(path), re.M)
         if not about:
             continue
         script = about[1]
         # By its name in the text: too many rather than too few. lib.sh is for all tests, so what it names says nothing.
         text = "\n".join(code(read(one)) for one in {path, script, *sources(path)} - {"tests/lib.sh"})
         calls = {other for other in scripts if re.search(rf"\b{re.escape(os.path.basename(other))}\b", text)}
-        called = {other for other in scripts if re.search(rf"\b{re.escape(os.path.basename(script))}\b", code(read(other)))}
+        called = {other for other in scripts if re.search(rf"\b{re.escape(os.path.basename(script))}\b", code(read(other) or before(since, other)))}
         inside = {other for one in {path, script, *calls} for other in sources(one)}
-        inside.update(fnmatch.filter(changed, about[2] or ""))
+        for one in (about[2] or "").split():
+            inside.update(fnmatch.filter(changed, one))
         if os.path.isfile(script) and not changed & {path, script, *calls, *called, *inside}:
             found[path] = script
     return found
@@ -139,7 +156,7 @@ if sys.argv[1] == "--left-out":
 
 out = {name_of(path) for path in left_out(sys.argv[2])}
 wanted = {name: text for name, text in checks.items() if name.split(":")[0] not in out}
-changed = set(git("diff", "--name-only", sys.argv[1], "HEAD").splitlines()) & set(git("diff", "--name-only", sys.argv[2], "HEAD").splitlines())
+changed = changes(sys.argv[1]) & changes(sys.argv[2])
 if any(re.fullmatch(r"dashboard/(src/.*|Cargo\..*|rustfmt\.toml)|agents/.*\.rs", path) for path in changed):
     print("rust")
 lines = []
