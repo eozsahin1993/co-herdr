@@ -40,7 +40,8 @@ if [[ ${1:-} == --hook ]]; then
   while read -r _ commit ref there; do
     [[ $ref == refs/heads/* && $commit == *[!0]* ]] || continue
     if [[ $ref == refs/heads/try/* ]]; then
-      if [[ $ref =~ ^refs/heads/try/([0-9a-f]{7})-[0-9]{10}$ && ${BASH_REMATCH[1]} == "${commit:0:7}" ]]; then continue; fi
+      of=$(git rev-parse --verify --quiet "$commit^" || true)
+      if [[ -n $of && $ref =~ ^refs/heads/try/([0-9a-f]{7})-[0-9]{10}$ && ${BASH_REMATCH[1]} == "${of:0:7}" && $(.github/tried.sh --commit "$of") == "$commit" ]]; then continue; fi
       printf 'Not pushed: try/ is only for the branches that tests/try.sh makes by itself. Give %s another name\n' "${ref#refs/heads/}" >&2
       exit 1
     fi

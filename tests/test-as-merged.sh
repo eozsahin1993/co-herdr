@@ -100,10 +100,12 @@ counts() {
 #!/usr/bin/env bash
 echo "$*" >>"$T/asked"
 [[ ! -e $T/no-gh ]] || { echo "no answer" >&2; exit 1; }
-case $2 in */jobs\?*) json=$T/jobs ;; *"head_sha=$GITHUB_SHA&"*) json=$T/runs ;; *) exit 1 ;; esac
+case $2 in */jobs\?*) json=$T/jobs ;; *"head_sha=$TRIED&"*) json=$T/runs ;; *) exit 1 ;; esac
 jq -r "$4" "$json"
 GH
   chmod +x "$T/gh/gh"; export T
+  # As its try made it, elsewhere and earlier.
+  TRIED=$(TZ=Asia/Tokyo GIT_AUTHOR_NAME=else "$root/.github/tried.sh" --commit HEAD); export TRIED; [[ $TRIED != "$(git rev-parse HEAD)" ]] || fail "the same"
   passes checks "${event:-push}" "$2"
   passes env -C "$T/run" PATH="$T/gh:$PATH" GITHUB_EVENT_NAME="${event:-push}" GITHUB_REF="${ref:-refs/heads/$2}" GITHUB_SHA="$(git rev-parse HEAD)" GITHUB_OUTPUT="$T/output" \
     GITHUB_REPOSITORY=me/app GITHUB_WORKFLOW_REF="me/app/.github/workflows/${3:-checks}.yml@refs/heads/$2" PUSHED_AT="$((1800000000 + ${PUSHED:-100}))" "$root/.github/tried.sh"

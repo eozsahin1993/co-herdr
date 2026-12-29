@@ -42,6 +42,8 @@ read -r repo fork <<<"$about"
 if [[ $fork == true ]]; then echo "note  $short wasn't tried at GitHub: $repo is a fork, and its pull request runs the checks"; exit 0; fi
 
 now=$(date +%s)
+# Its own commit there, so that nothing of a try is shown for the real one.
+tried=$(.github/tried.sh --commit "$commit")
 branch=try/$short-$now
 # Those that a killed one has left. No try takes an hour.
 old=()
@@ -64,13 +66,13 @@ pause() { sleep "$1" >/dev/null 2>&1 & wait $! || true; }
 echo "$short goes to GitHub as $branch first, where all checks run. That takes about 4 minutes: run git push in the background, or give it 10"
 pushed=true
 # GitHub's offer to open a pull request for it is for nobody.
-git push --quiet "$remote" "$commit:refs/heads/$branch" 2>"$said" || refuse "$branch couldn't be pushed: $(cat "$said")"
+git push --quiet "$remote" "$tried:refs/heads/$branch" 2>"$said" || refuse "$branch couldn't be pushed: $(cat "$said")"
 
 began=$SECONDS failed=0 runs=""
 while :; do
   pause "${COH_TRY_EVERY:-10}"
   minutes=$(( (SECONDS - began) / 60 ))
-  if runs=$(gh api "repos/$repo/actions/runs?event=push&branch=$branch&head_sha=$commit&per_page=100" \
+  if runs=$(gh api "repos/$repo/actions/runs?event=push&branch=$branch&head_sha=$tried&per_page=100" \
     --jq '.workflow_runs[] | [.id, .status, .html_url, .path, .conclusion] | @tsv' 2>"$said"); then
     failed=0
     missing=$(grep -vxF "$(cut -f4 <<<"$runs")" <<<"${expected%$'\n'}" | paste -sd, - || true)

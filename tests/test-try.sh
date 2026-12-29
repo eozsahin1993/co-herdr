@@ -7,7 +7,7 @@ source "$(dirname "$0")/lib.sh"
 # made: a commit on feat/x with try.sh and two workflows for each push. gh says of a run what is in $T/runs and $T/jobs.<run>, and
 # writes down what is at the remote each time it's asked.
 made() {
-  mkdir -p tests .github/workflows "$T/bin"; cp "$root/tests/try.sh" tests/
+  mkdir -p tests .github/workflows "$T/bin"; cp "$root/tests/try.sh" tests/; cp "$root/.github/tried.sh" .github/
   cp "$root"/.github/workflows/{checks,install,release,perf}.yml .github/workflows/; save first; git push -q origin main
   git checkout -q -b feat/x; echo 1 >mine; save mine; commit=$(git rev-parse HEAD)
   export COH_TRY_EVERY=0.05 PATH="$T/bin:$PATH" T
@@ -47,7 +47,10 @@ for_a_person="A person can push it all the same, in a terminal of their own: git
 
 when_all_is_green_it_passes_and_leaves_no_branch() {
   made; passes tests/try.sh; has "${commit:0:7} passed all checks at GitHub, with main at $(git rev-parse --short=7 main) merged in"; has "https://at.example/2"
-  equals "$(cut -f1 "$T/there")" "$commit"; [[ $(cut -f2 "$T/there") =~ ^refs/heads/try/${commit:0:7}-[0-9]{10}$ ]] || fail "it was $(cat "$T/there")"
+  # The same files on top of it, but not itself.
+  local tried; tried=$(cut -f1 "$T/there"); git fetch -q "$T/origin.git" "$tried" 2>/dev/null || true
+  equals "$(git rev-parse "$tried^" "$tried^{tree}")" "$(git rev-parse "$commit" "$commit^{tree}")"; grep -q "head_sha=$tried&" "$T/asked" || fail "it asked for another"
+  [[ $(cut -f2 "$T/there") =~ ^refs/heads/try/${commit:0:7}-[0-9]{10}$ ]] || fail "it was $(cat "$T/there")"
   equals "$(tries)" ""
   # Not again, unless main has moved on.
   : >"$T/asked"; passes tests/try.sh; has "has passed all checks at GitHub already"; equals "$(cat "$T/asked")" ""
