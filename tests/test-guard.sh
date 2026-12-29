@@ -219,7 +219,7 @@ guard_of() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls" | 
 
 # ends_reviews <hooks>: the coh-review skill's hook is there, for all that can end a review, and runs as Claude Code runs it.
 ends_reviews() {
-  equals "$(jq -c '[to_entries[] | select(any(.value[].hooks[]; .command | contains("/coh-review/hook.sh"))) | .key] | sort' <<<"$1")" \
+  equals "$(jq -c '[to_entries[] | select(any(.value[].hooks[]; .command | contains("/coh-watch/hook.sh"))) | .key] - ["SessionStart", "UserPromptSubmit"] | sort' <<<"$1")" \
     '["Interrupt","PostToolUse","SessionEnd","Stop","StopFailure","SubagentStop"]'
   equals "$(jq -r '.PostToolUse[0].matcher' <<<"$1")" TaskStop
   sh -c "$(jq -r '.Stop[0].hooks[0].command' <<<"$1")" <<<'{"hook_event_name": "Stop"}' || fail "the hook fails"

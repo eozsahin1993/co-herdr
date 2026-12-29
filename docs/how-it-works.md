@@ -103,7 +103,7 @@ END
 ```
 
 `ready` is refused until all is committed and pushed, CI is green or there is none, and the branch was reviewed. The script
-looks that up, so nobody has to believe it. `answered` is for a question of the coordinator's, and `stuck` for a lead that
+looks that up, so nobody has to believe it. If GitHub can't be read, it says that along with the handover. `answered` is for a question of the coordinator's, and `stuck` for a lead that
 can't go on by itself. `wait-agent.sh` then prints it, in about ten lines:
 
 ```

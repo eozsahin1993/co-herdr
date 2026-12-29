@@ -72,7 +72,7 @@ turn_change() {
 # turn_hooks <file>: whether hooks write to it, for the agent that runs now.
 turn_hooks() {
   local pid; pid=$(turn_read "$1" '.pid // empty')
-  [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null
+  [[ $pid =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null
 }
 
 # turn_tell <file> <agent>: the handover, or else how its last turn ended and what it said, in plain lines.
