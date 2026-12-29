@@ -37,6 +37,17 @@ in_parts_every_check_runs_once() {
   for part in 3/3 4/3 1 x/2 ""; do exits 2 "$made/tests/run.sh" --part "$part"; done
 }
 
+# Though they are made only once for a whole run.
+each_check_has_repos_of_its_own() {
+  made_up
+  # shellcheck disable=SC2016
+  local looks_and_breaks='equals "$(git rev-list --count main) $(git ls-remote origin | cut -f2 | paste -sd, -)" "1 HEAD,refs/heads/main"
+    equals "$(git remote get-url origin) $(git rev-parse origin/HEAD)" "$T/origin.git $(git -C "$T/origin.git" rev-parse main)"
+    git commit -q --allow-empty -m more && git push -q origin main main:other && rm -rf .git/config "$T/origin.git/objects"'
+  test_file one "$looks_and_breaks" a b c; test_file two "$looks_and_breaks" a
+  COH_AT_ONCE=1 passes "$made/tests/run.sh" one two; equals "$(ran | wc -l | tr -d ' ')" 4
+}
+
 # The matrix gives each machine its own, and a failed one stops no other.
 ci_runs_all_parts() {
   local workflow; workflow=$(cat "$root/.github/workflows/checks.yml")
@@ -150,6 +161,7 @@ only_as_many_at_once_as_it_may() {
 }
 
 check in_parts_every_check_runs_once
+check each_check_has_repos_of_its_own
 check ci_runs_all_parts
 check a_failure_shows_in_its_own_part
 check one_that_is_killed_counts_as_failed
