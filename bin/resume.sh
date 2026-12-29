@@ -99,7 +99,7 @@ options() {
   project=$(project_of "$dir") || return 1
   if ! told=$(can_read "$project"); then say "$told, so it was left alone"; return 1; fi
   mode=$(mode_of "$project") || return 1
-  # Claude wouldn't start with another.
+  # Only those that coh settings takes: with a wrong one Claude wouldn't start, and this one would be gone.
   case $mode in auto | manual | acceptEdits) ;; *) say "Permissions is wrong in its settings: $mode. So it was left alone"; return 1 ;; esac
   color=$(color_of "$project") || return 1
   if [[ $who == *-general ]]; then agent_general_args "$name" "${who%-general}" "$mode" "$base" "$color"
