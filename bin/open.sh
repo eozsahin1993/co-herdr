@@ -1,5 +1,5 @@
-# shellcheck shell=bash disable=SC2154  # some variables are bin/coh's
-# Sourced by bin/coh for `coh open`: to the coordinator of a project, which is brought back or started if need be.
+# shellcheck shell=bash disable=SC2154  # some variables are bin/heel's
+# Sourced by bin/heel for `heel open`: to the coordinator of a project, which is brought back or started if need be.
 # herdr's plugin runs it too, twice, for the key that opens it (see ../herdr-plugin.toml):
 #   - in the background, for the folder of the pane the user is in. If the coordinator runs, that's all.
 #   - or else again in a small window, as it then takes a while, and may have to ask something.
@@ -40,7 +40,7 @@ open_coordinator() {
   if [[ -n ${HERDR_PLUGIN_ACTION_ID:-} ]]; then
     exec herdr plugin pane open --plugin "$HERDR_PLUGIN_ID" --entrypoint open --cwd "$dir" >/dev/null
   fi
-  $typed || die "no coordinator of $dir runs. To start or bring back one, type this in a terminal, or /coh in Claude"
+  $typed || die "no coordinator of $dir runs. To start or bring back one, type this in a terminal, or /heel in Claude"
   # The window goes when this ends, so what went wrong has to stay until it's read.
   ! $in_window || trap 'status=$?; calm; [[ $status -eq 0 ]] || { printf "\nPress Enter to close this. "; read -r _ || true; }' EXIT
   busy "the coordinator"
@@ -60,6 +60,6 @@ open_coordinator() {
       # In a new project, the table of the settings comes first, and is the question.
       if $no_repo || ! has_first_look; then ask_to_start || return 0; fi
       "$self" init "$dir" ;;
-    *) die "${said#coh: }" ;;
+    *) die "${said#heel: }" ;;
   esac
 }

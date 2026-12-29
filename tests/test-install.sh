@@ -23,36 +23,36 @@ dry_run() {
 an_empty_home_is_reported_and_left_empty() {
   rm -rf "$HOME"; mkdir "$HOME"
   dry_run
-  has "would link $HOME/.local/bin/coh -> $root/bin/coh"
-  lacks "bin/coordinator"
+  has "would link $HOME/.local/bin/heel -> $root/bin/heel"
+  lacks "bin/coordinator"; lacks "/coh"; lacks "/co-herdr"
   has "would link $HOME/.config/heel/coordinator.md -> $root/roles/coordinator.md"
   has "would link $HOME/.config/heel/dashboard -> $root/dashboard"
   local skill
-  for skill in "$root"/skills/*/; do
+  for skill in "$root"/skills/heel*/; do
     skill=$(basename "$skill")
     has "would link $HOME/.claude/skills/$skill -> $root/skills/$skill"
   done
-  has "would link $HOME/.claude/themes/co-herdr-blue.json -> $root/themes/co-herdr-blue.json"
+  has "would link $HOME/.claude/themes/heel-blue.json -> $root/themes/heel-blue.json"
   has "would install herdr's skill"
 }
 
 files_in_the_way_are_reported_and_left_alone() {
   mkdir -p "$HOME/.local/bin" "$HOME/.claude/skills/herdr" "$HOME/.claude/coordinator/projects"
-  echo mine >"$HOME/.local/bin/coh"
-  ln -s nowhere "$HOME/.claude/skills/coh-watch"
+  echo mine >"$HOME/.local/bin/heel"
+  ln -s nowhere "$HOME/.claude/skills/heel-watch"
   echo skill >"$HOME/.claude/skills/herdr/SKILL.md"
   echo old >"$HOME/.claude/coordinator/projects/app.md"
   dry_run
-  has "would keep $HOME/.local/bin/coh as $HOME/.local/bin/coh.before-co-herdr"
-  has "would keep $HOME/.claude/skills/coh-watch as"
+  has "would keep $HOME/.local/bin/heel as $HOME/.local/bin/heel.before-heel"
+  has "would keep $HOME/.claude/skills/heel-watch as"
   has "would move $HOME/.claude/coordinator/projects/app.md to $HOME/.config/heel/projects/app.md"
   has "ok       $HOME/.claude/skills/herdr/SKILL.md"
 }
 
 links_already_there_are_ok() {
   dry_run
-  has "ok       $HOME/.claude/skills/coh-settings"
-  lacks "would link $HOME/.claude/skills/coh-settings"
+  has "ok       $HOME/.claude/skills/heel-settings"
+  lacks "would link $HOME/.claude/skills/heel-settings"
 }
 
 remote_control_for_every_session_is_pointed_out() {
@@ -76,7 +76,7 @@ without_herdr_it_says_where_to_get_it() {
   has "missing  herdr"; has "(https://herdr.dev/tui/)"
 }
 
-# As after /coordinator became /coh. Links to elsewhere aren't ours to remove.
+# As after /coordinator became /heel. Links to elsewhere aren't ours to remove.
 a_link_to_a_skill_that_is_gone_is_removed() {
   local skills="$HOME/.claude/skills"
   mkdir -p "$skills/herdr"; echo skill >"$skills/herdr/SKILL.md"
@@ -88,33 +88,33 @@ a_link_to_a_skill_that_is_gone_is_removed() {
   passes "$root/install.sh"
   [[ ! -L $skills/coordinator ]] || fail "the old link is still there"
   [[ -L $skills/theirs ]] || fail "it removed a link to elsewhere"
-  equals "$(readlink "$skills/coh")" "$root/skills/coh"
+  equals "$(readlink "$skills/heel")" "$root/skills/heel"
 }
 
 # fetched <clone>: the only program there is the one that belongs to it.
 fetched() {
-  local name; name=coh-panes-$(key_of "$1")
+  local name; name=heel-panes-$(key_of "$1")
   equals "$(cd "$1/dashboard/bin" && echo *)" "$name $(cd "$1/dashboard/bin" && echo settings-*)"
   equals "$(readlink "$1"/dashboard/bin/settings-*)" "$name"
   "$1/dashboard/bin/$name" theme >/dev/null || fail "it doesn't run"
 }
 
 the_program_is_fetched_and_goes_with_the_clone() {
-  local clone="$T/co-herdr"
+  local clone="$T/heel"
   copy "$clone"; publish "$clone"; herdrs_skill
   dry_run_of "$clone"; has "would download file://$T/panes/panes-"
-  passes "$clone/install.sh"; has "installed $clone/dashboard/bin/coh-panes-"; fetched "$clone"
-  passes "$clone/install.sh"; has "ok       $clone/dashboard/bin/coh-panes-"
+  passes "$clone/install.sh"; has "installed $clone/dashboard/bin/heel-panes-"; fetched "$clone"
+  passes "$clone/install.sh"; has "ok       $clone/dashboard/bin/heel-panes-"
   # A git pull that changes the program: the next pane gets the new one.
   echo "// changed" >>"$clone/agents/claude.rs"; publish "$clone"
   passes "$clone/dashboard/pane.sh" usage --once
   has "getting  the program"; has "tokens today"; fetched "$clone"
   # herdr's bar can't wait for it: it's there a moment later.
   echo "// again" >>"$clone/agents/claude.rs"; publish "$clone"
-  exits 1 "$clone/bin/coh" bar; has "is being fetched"
-  local new; new="$clone/dashboard/bin/coh-panes-$(key_of "$clone")"
+  exits 1 "$clone/bin/heel" bar; has "is being fetched"
+  local new; new="$clone/dashboard/bin/heel-panes-$(key_of "$clone")"
   for _ in {1..50}; do [[ ! -x $new ]] || break; sleep 0.1; done
-  passes "$clone/bin/coh" bar
+  passes "$clone/bin/heel" bar
   # One that changes something else needs nothing new.
   echo "# changed" >>"$clone/dashboard/show.sh"; rm -r "$T/panes"
   passes "$clone/dashboard/fetch.sh"; has "ok  "
@@ -123,29 +123,29 @@ herdrs_skill() { mkdir -p "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.clau
 dry_run_of() { passes "$1/install.sh" --dry-run; [[ ! -e $1/dashboard/bin ]] || fail "it fetched something"; }
 
 without_the_program_it_says_what_to_do() {
-  local clone="$T/co-herdr"
+  local clone="$T/heel"
   copy "$clone"; herdrs_skill
   # Not published yet, or a change of one's own. The rest is installed all the same.
-  export COH_PANES_URL="file://$T/panes" COH_FETCH_PAUSE=0
+  export HEEL_PANES_URL="file://$T/panes" HEEL_FETCH_PAUSE=0
   passes "$clone/install.sh"
   in_words "isn't published yet" "CI builds it within minutes" "$clone/dashboard/build.sh"
-  [[ -x $HOME/.local/bin/coh ]] || fail "the rest wasn't installed"
+  [[ -x $HOME/.local/bin/heel ]] || fail "the rest wasn't installed"
   exits 1 "$clone/dashboard/pane.sh" usage --once; has "isn't published yet"
   has_no_settings "$clone"
   publish "$clone" 0000
   passes "$clone/install.sh"; has "its checksum is wrong"
   equals "$(ls "$clone/dashboard/bin")" ""
-  COH_PANES_URL="http://127.0.0.1:1" exits 1 "$clone/dashboard/fetch.sh"
+  HEEL_PANES_URL="http://127.0.0.1:1" exits 1 "$clone/dashboard/fetch.sh"
   in_words "the download failed: curl: (7)" "Are you online?"
-  COH_PANES_URL="http://127.0.0.1:1" has_no_settings "$clone"
+  HEEL_PANES_URL="http://127.0.0.1:1" has_no_settings "$clone"
   mkdir "$T/bin"; printf '#!/bin/sh\necho Plan9\n' >"$T/bin/uname"; chmod +x "$T/bin/uname"
   PATH="$T/bin:$PATH" exits 3 "$clone/dashboard/fetch.sh"
   in_words "no ready-made one for Plan9" "https://rustup.rs"
 }
 # The connection can break for a moment, and a broken file is as good as none.
 a_download_that_breaks_is_tried_again() {
-  local clone="$T/co-herdr" broken
-  copy "$clone"; publish "$clone"; export COH_FETCH_PAUSE=0
+  local clone="$T/heel" broken
+  copy "$clone"; publish "$clone"; export HEEL_FETCH_PAUSE=0
   for broken in "35 000 TLS connect error" "22 503 The requested URL returned error: 503" "0 200 <html>log in</html>" \
     $'-\n18 200 transfer closed with outstanding read data remaining' $'-\n0 200 half of it' \
     $'28 000 Connection timed out\n-\n56 200 Connection reset by peer'; do
@@ -155,7 +155,7 @@ a_download_that_breaks_is_tried_again() {
 }
 
 what_went_wrong_with_a_download_is_said() {
-  local clone="$T/co-herdr"; copy "$clone"; publish "$clone"; export COH_FETCH_PAUSE=0
+  local clone="$T/heel"; copy "$clone"; publish "$clone"; export HEEL_FETCH_PAUSE=0
   # Three times the same, and never that somebody is offline who isn't.
   breaks "56 000 Recv failure: Connection reset by peer" 3 "the download failed: curl: (56) Recv failure: Connection reset by peer" "Run this again"; lacks online
   breaks "22 503 The requested URL returned error: 503" 3 "the server answered with the error 503" "Run this again"; lacks published
@@ -191,8 +191,8 @@ END
 }
 
 a_file_with_a_wrong_checksum_is_never_kept_or_run() {
-  local clone="$T/co-herdr" file; copy "$clone"; publish "$clone" 0000; export COH_FETCH_PAUSE=0
-  for file in "$T"/panes/*/coh-panes-*; do printf '#!/bin/sh\ntouch "%s"\n' "$T/ran" >"$file"; done
+  local clone="$T/heel" file; copy "$clone"; publish "$clone" 0000; export HEEL_FETCH_PAUSE=0
+  for file in "$T"/panes/*/heel-panes-*; do printf '#!/bin/sh\ntouch "%s"\n' "$T/ran" >"$file"; done
   exits 1 "$clone/dashboard/fetch.sh"; has "its checksum is wrong"
   [[ ! -e $T/ran ]] || fail "it ran"
   equals "$(ls -A "$clone/dashboard/bin")" ""
@@ -200,7 +200,7 @@ a_file_with_a_wrong_checksum_is_never_kept_or_run() {
 
 # has_no_settings <clone>: nothing is said that could be taken for a value, and nobody goes on without.
 has_no_settings() {
-  local settings="$1/skills/coh-settings/settings.sh" command
+  local settings="$1/skills/heel-settings/settings.sh" command
   for command in "get Merge" "get Permissions" show line "set Merge me"; do
     # shellcheck disable=SC2086  # its words
     equals "$("$settings" --project app $command 2>/dev/null || echo "failed")" failed
@@ -209,7 +209,7 @@ has_no_settings() {
 }
 # What only changes the panes leaves the settings with the program from before.
 the_settings_outlive_a_change_of_the_panes() {
-  local clone="$T/co-herdr"; local settings="$clone/skills/coh-settings/settings.sh"
+  local clone="$T/heel"; local settings="$clone/skills/heel-settings/settings.sh"
   copy "$clone"; publish "$clone"
   # Nobody ran install.sh yet: it gets the program itself.
   passes "$settings" --project app set Merge me; equals "$("$settings" --project app get Merge)" me; fetched "$clone"
@@ -238,16 +238,16 @@ every_skills_description_is_whole() {
   done
 }
 
-# /coh is the user's alone. The rest is the agents', and stays out of the / menu. Claude must be
+# /heel is the user's alone. The rest is the agents', and stays out of the / menu. Claude must be
 # able to invoke those: the coordinator starts leads and changes settings on its own.
-only_coh_is_in_the_menu() {
+only_heel_is_in_the_menu() {
   local file name
-  for file in "$root"/skills/*/SKILL.md; do
+  for file in "$root"/skills/heel*/SKILL.md; do
     name=$(basename "$(dirname "$file")")
     grep -qx "name: $name" "$file" || fail "$name has another name inside"
-    if [[ $name == coh ]]; then
-      grep -qx 'disable-model-invocation: true' "$file" || fail "Claude could start /coh"
-      ! grep -q '^user-invocable:' "$file" || fail "/coh isn't in the menu"
+    if [[ $name == heel ]]; then
+      grep -qx 'disable-model-invocation: true' "$file" || fail "Claude could start /heel"
+      ! grep -q '^user-invocable:' "$file" || fail "/heel isn't in the menu"
     else
       grep -qx 'user-invocable: false' "$file" || fail "$name is in the menu"
       ! grep -q '^disable-model-invocation:' "$file" || fail "agents can't use $name"
@@ -294,16 +294,16 @@ an_install_of_herdr_coord_is_upgraded() {
     has "would move $HOME/.claude/herdr-coord to $HOME/.config/heel"
     passes "$clone/install.sh"
     # The new names.
-    equals "$(readlink "$HOME/.local/bin/coh")" "$clone/bin/coh"
+    equals "$(readlink "$HOME/.local/bin/heel")" "$clone/bin/heel"
     local skill
-    for skill in coh coh-settings coh-kickoff coh-watch coh-review coh-cleanup; do equals "$(readlink "$skills/$skill")" "$clone/skills/$skill"; done
-    equals "$(cat "$HOME/.claude/co-herdr/state/limits.json")" '{"at": 1}'
-    settings_are_there "$skills/coh-settings/settings.sh"
+    for skill in heel heel-settings heel-kickoff heel-watch heel-review heel-cleanup; do equals "$(readlink "$skills/$skill")" "$clone/skills/$skill"; done
+    equals "$(cat "$HOME/.config/heel/state/limits.json")" '{"at": 1}'
+    settings_are_there "$skills/heel-settings/settings.sh"
     # The old ones, as sessions that still run use them.
-    [[ -L $HOME/.claude/herdr-coord && $HOME/.claude/herdr-coord -ef $HOME/.claude/co-herdr ]] || fail "the old folder leads nowhere"
+    [[ -L $HOME/.claude/herdr-coord && $HOME/.claude/herdr-coord -ef $HOME/.config/heel ]] || fail "the old folder leads nowhere"
     [[ -r $HOME/.claude/herdr-coord/coordinator.md && -x $HOME/.claude/herdr-coord/dashboard/status-line.sh ]] || fail "the role or the status line is gone"
     exits 2 "$HOME/.local/bin/coordinator" layout nonsense
-    has "See: coh help layout"
+    has "See: heel help layout"
     # Not the skills'.
     no_old_names
     lacks_kept
@@ -322,17 +322,17 @@ no_old_names() {
 
 # Of the same name, but not from here: a folder, a link to one, and a link of theirs that leads nowhere.
 a_users_own_skills_of_the_old_names_stay() {
-  local clone="$T/co-herdr" skills="$HOME/.claude/skills" before
+  local clone="$T/heel" skills="$HOME/.claude/skills" before
   copy "$clone"; publish "$clone"; herdr_coord_installed "$clone"
   rm "$skills/review" "$skills/watch" "$skills/cleanup"
   mkdir -p "$skills/review" "$T/mine/skills/watch"; echo mine >"$skills/review/SKILL.md"
   ln -s "$T/mine/skills/watch" "$skills/watch"; ln -s "$T/gone/skills/cleanup" "$skills/cleanup"
-  mkdir "$skills/kickoff.before-co-herdr"
+  mkdir "$skills/kickoff.before-heel"
   passes "$clone/install.sh"
   equals "$(cat "$skills/review/SKILL.md")" mine
   equals "$(readlink "$skills/watch") $(readlink "$skills/cleanup")" "$T/mine/skills/watch $T/gone/skills/cleanup"
   [[ ! -L $skills/kickoff && ! -L $skills/coord ]] || fail "ours are still there"
-  has "$skills/kickoff.before-co-herdr is yours"
+  has "$skills/kickoff.before-heel is yours"
 }
 
 lacks_kept() { local kept; kept=$(find "$HOME" -name '*.before-*'); [[ -z $kept ]] || fail "it took its own links for someone else's: $kept"; }
@@ -341,8 +341,8 @@ lacks_kept() { local kept; kept=$(find "$HOME" -name '*.before-*'); [[ -z $kept 
 between_the_pull_and_the_install_the_old_folder_counts() {
   local clone="$T/herdr-coord" old="$HOME/.claude/herdr-coord"
   copy "$clone"; publish "$clone"; herdr_coord_installed "$clone"
-  settings_are_there "$clone/skills/coh-settings/settings.sh"
-  passes "$clone/skills/coh-settings/settings.sh" --project app set Review none
+  settings_are_there "$clone/skills/heel-settings/settings.sh"
+  passes "$clone/skills/heel-settings/settings.sh" --project app set Review none
   has_line "$old/projects/app.md" "- Review: none"
   # shellcheck disable=SC2088  # it prints a ~, for the shell Claude Code runs it in
   equals "$("$old/dashboard/status-line.sh" --settings "$T" | jq -r .statusLine.command)" "~/.claude/herdr-coord/dashboard/status-line.sh"
@@ -361,7 +361,7 @@ two_folders_with_settings_become_one() {
   passes "$root/install.sh"
   has "note     both had projects/app.md"
   has_line "$HOME/.config/heel/projects/app.md" "- Merge: you"
-  has_line "$HOME/.claude/herdr-coord.before-co-herdr/projects/app.md" "- Merge: me"
+  has_line "$HOME/.claude/herdr-coord.before-heel/projects/app.md" "- Merge: me"
 }
 
 older_settings_files_are_tidied_up_once() {
@@ -375,7 +375,7 @@ older_settings_files_are_tidied_up_once() {
   passes "$root/install.sh"
   data="$HOME/.config/heel"
   has "tidied up $data/projects/app.md"; has "tidied up $data/projects/my web.site.md"
-  settings_are_there "$HOME/.claude/skills/coh-settings/settings.sh"
+  settings_are_there "$HOME/.claude/skills/heel-settings/settings.sh"
   has_line "$data/projects/notes/app.md" "- Dark mode?"
   has_line "$data/projects/notes/my web.site.md" "- a rule"
   has_line "$data/projects/my web.site.md" "- PRs: stacked"
@@ -402,10 +402,10 @@ leads_keep_the_worker_model_after_an_update() {
 
 a_renamed_clone_takes_its_links_along() {
   copy "$T/herdr-coord"; publish "$T/herdr-coord"; herdr_coord_installed "$T/herdr-coord"
-  mv "$T/herdr-coord" "$T/co-herdr"
-  passes "$T/co-herdr/install.sh"
-  equals "$(readlink "$HOME/.claude/skills/coh-watch")" "$T/co-herdr/skills/coh-watch"
-  equals "$(readlink "$HOME/.claude/co-herdr/dashboard")" "$T/co-herdr/dashboard"
+  mv "$T/herdr-coord" "$T/heel"
+  passes "$T/heel/install.sh"
+  equals "$(readlink "$HOME/.claude/skills/heel-watch")" "$T/heel/skills/heel-watch"
+  equals "$(readlink "$HOME/.claude/herdr-coord/dashboard")" "$T/heel/dashboard"
   no_old_names
   lacks_kept
 }
@@ -431,6 +431,6 @@ check a_download_that_breaks_is_tried_again
 check what_went_wrong_with_a_download_is_said
 check a_file_with_a_wrong_checksum_is_never_kept_or_run
 check the_settings_outlive_a_change_of_the_panes
-check only_coh_is_in_the_menu
+check only_heel_is_in_the_menu
 check gh_stack_is_found_in_a_long_list
 finish

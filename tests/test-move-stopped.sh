@@ -8,13 +8,13 @@ source "$(dirname "$0")/moving.sh"
 setting() { quick_setting "$@"; }
 
 here_before() { before "$old"; }
-here_older() { before "$older"; }
+here_older() { old=$older older="$HOME/.claude/co-herdr"; before "$old"; }
 here_linked() { own_repos; installed "$old"; their_scripts; }
 # Relative links, to a place from where they would lead elsewhere.
 here_relative() {
   own_repos; installed "$old"
-  mkdir "$HOME/.claude/my"; printf -- '- Review: thorough\n' >"$HOME/.claude/my/co-herdr.md"
-  ln -s ../my/co-herdr.md "$old/settings.md"; ln -s ../../dots/co-herdr/projects "$old/projects"
+  mkdir "$HOME/.claude/my"; printf -- '- Review: thorough\n' >"$HOME/.claude/my/heel.md"
+  ln -s ../my/heel.md "$old/settings.md"; ln -s ../../dots/heel/projects "$old/projects"
 }
 leads_there() { in_place; equals "$(setting Review) $(setting Merge)" "thorough me"; }
 here_whole() { before "$HOME/dots/all"; ln -s "$HOME/dots/all" "$old"; }
@@ -24,7 +24,7 @@ whole_there() {
 }
 here_inside() { own_repos; installed "$old"; mkdir "$old/projects"; their_scripts; }
 # The link inside doesn't count until it has taken its place, which is what this is about: only the end is looked at.
-inside_there() { links_there; no_file "$new/projects.before-co-herdr"; }
+inside_there() { links_there; no_file "$new/projects.before-heel"; }
 
 here_leftover() {
   before "$new"; mkdir -p "$old/projects" "$HOME/mine"; echo "- Merge: me" >"$old/projects/zed.md"
@@ -32,8 +32,8 @@ here_leftover() {
 }
 leftover_there() {
   leads_there; leads_to "$new/projects/web.md" "$HOME/mine/web.md"
-  equals "$("$root/skills/coh-settings/settings.sh" --project zed get Merge)" you
-  [[ -f $old.before-co-herdr/projects/zed.md ]] || fail "what was put aside is gone"
+  equals "$("$root/skills/heel-settings/settings.sh" --project zed get Merge)" you
+  [[ -f $old.before-heel/projects/zed.md ]] || fail "what was put aside is gone"
 }
 
 stopped_halfway_the_next_one_goes_on() { stopped_anywhere here_before all_there; }

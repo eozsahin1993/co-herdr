@@ -70,20 +70,20 @@ git push --quiet "$remote" "$tried:refs/heads/$branch" 2>"$said" || refuse "$bra
 
 began=$SECONDS failed=0 runs=""
 while :; do
-  pause "${COH_TRY_EVERY:-10}"
+  pause "${HEEL_TRY_EVERY:-10}"
   minutes=$(( (SECONDS - began) / 60 ))
   if runs=$(gh api "repos/$repo/actions/runs?event=push&branch=$branch&head_sha=$tried&per_page=100" \
     --jq '.workflow_runs[] | [.id, .status, .html_url, .path, .conclusion] | @tsv' 2>"$said"); then
     failed=0
     missing=$(grep -vxF "$(cut -f4 <<<"$runs")" <<<"${expected%$'\n'}" | paste -sd, - || true)
     if [[ -n $missing ]]; then
-      (( SECONDS - began < ${COH_TRY_START:-180} )) || refuse "GitHub hasn't started $missing for $branch. It starts nothing for a commit with [skip ci] in its message"
+      (( SECONDS - began < ${HEEL_TRY_START:-180} )) || refuse "GitHub hasn't started $missing for $branch. It starts nothing for a commit with [skip ci] in its message"
     elif ! cut -f2 <<<"$runs" | grep -qvx completed; then break; fi
   else
     failed=$((failed + 1))
     (( failed < 6 )) || refuse "GitHub doesn't say how the checks went: $(head -1 "$said")"
   fi
-  (( minutes < ${COH_TRY_MINUTES:-30} )) || refuse "the checks at GitHub aren't done after $minutes minutes: $(cut -f3 <<<"$runs" | paste -sd ' ' -)"
+  (( minutes < ${HEEL_TRY_MINUTES:-30} )) || refuse "the checks at GitHub aren't done after $minutes minutes: $(cut -f3 <<<"$runs" | paste -sd ' ' -)"
 done
 
 # what_failed <run>: what the failed jobs of that run said, without the checks that passed and the commands of the steps. Of each at

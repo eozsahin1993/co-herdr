@@ -62,7 +62,7 @@ touched_is_all_that_the_branch_changes_and_nothing_of_mains() {
   passes checks push feat/x src; has touched=true
   passes checks push feat/x two nothing; has touched=false
   passes checks push feat/x one; has touched=false   # main's
-  equals "$(cat "$T/env")" "COH_SINCE=$(git rev-parse main)"
+  equals "$(cat "$T/env")" "HEEL_SINCE=$(git rev-parse main)"
 }
 
 on_main_it_is_what_the_push_changed() {

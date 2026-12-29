@@ -24,7 +24,7 @@ screen_of() {
 }
 
 # parents: each process and its parent. Linux has them in /proc, and a small one has no ps. One can end while this reads.
-proc=${COH_PROC:-/proc}  # the tests have one of their own
+proc=${HEEL_PROC:-/proc}  # the tests have one of their own
 parents() {
   if [[ -r $proc/self/status ]]; then { cat "$proc"/[0-9]*/status 2>/dev/null || true; } | awk '$1 == "Pid:" { pid = $2 } $1 == "PPid:" { print pid, $2 }'
   else ps -axo pid=,ppid=; fi

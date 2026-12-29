@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck source-path=SCRIPTDIR
-# Sourced: the program for skills/coh-settings/settings.sh, in $settings_program. It's the panes' one (binary.sh) under a name
+# Sourced: the program for skills/heel-settings/settings.sh, in $settings_program. It's the panes' one (binary.sh) under a name
 # of its own, a link, with a checksum of only the sources that know the settings. So after a change of the panes alone the
 # program from before still reads the settings, until the new one is there. One with other rules for them is never used: all
 # that decides what a setting is has to be in those sources. How main.rs is called for them never changes.

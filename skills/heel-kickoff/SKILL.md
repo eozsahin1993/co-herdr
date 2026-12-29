@@ -1,5 +1,5 @@
 ---
-name: coh-kickoff
+name: heel-kickoff
 description: "Start the lead of a topic: its own herdr worktree and branch, the project's setup, Claude in its first tab, and a complete brief. Or, as a lead, open a worker in a tab of your worktree. Use as a coordinator whenever work should be handed over, and as a lead for each part of the topic that can run beside the others."
 user-invocable: false
 ---
@@ -52,9 +52,9 @@ It does these steps:
 5. Sends it the brief, and waits until it works.
 
 Take the setup command from the project's CLAUDE.md, or the user's rules in
-`settings.sh show` (the coh-settings skill). What it prints is kept only if it fails, in a file the script names.
+`settings.sh show` (the heel-settings skill). What it prints is kept only if it fails, in a file the script names.
 
-Then start a wait with the `coh-watch` skill: it is what tells you that the lead is
+Then start a wait with the `heel-watch` skill: it is what tells you that the lead is
 done or blocked. The lead sends no message. It asks the user with the
 AskUserQuestion tool, which shows it as blocked, and ends its turn with its report
 as its last message.
@@ -63,7 +63,7 @@ as its last message.
 
 The user's limit `Busy at once` counts leads and workers that work or are blocked. When it's reached, or others
 were queued before, the script says `queued` and starts nothing: the topic is kept in a file, with its whole brief and
-its options, and is a gray row in the user's report. So it's safe to forget. The coh-watch skill's `wait-agent.sh` and
+its options, and is a gray row in the user's report. So it's safe to forget. The heel-watch skill's `wait-agent.sh` and
 `quiet.sh`, and `sweep.sh`, print it as `start` once there's a place. Then:
 
 ```bash
@@ -144,7 +144,7 @@ short.
 ```bash
 <skill dir>/start-worker.sh <tab name> [--model <model>] [--effort <effort>]     # exporter, tests, research
 herdr agent prompt <lead>-<tab name> "$(cat <filled worker-brief.md>)"
-~/.claude/skills/coh-watch/wait-agent.sh <lead>-<tab name>      # with run_in_background
+~/.claude/skills/heel-watch/wait-agent.sh <lead>-<tab name>     # with run_in_background
 ```
 
 The worker's name is cut to fit when the lead's is long: use the one the script
@@ -168,7 +168,5 @@ Workers send no notifications, can't ask the user, and can't start workers.
 - **Its report is a claim:** check the work. Then close its tab with the command
   the script printed.
 
-Workers were once called helpers: `start-helper.sh` and `helper-brief.md` are the old
-names of the same files.
 
 Requires `herdr`, `jq`, `git` and `claude`.

@@ -5,7 +5,7 @@
 #   .github/as-merged.sh [<path>...]    with paths as git takes them, it also writes touched=true or touched=false to
 #                                       $GITHUB_OUTPUT: whether anything there is changed by this branch, or on main by this push
 #
-# For the steps after it, $COH_SINCE is the commit that a branch's changes are since. There is none for main and a release, where
+# For the steps after it, $HEEL_SINCE is the commit that a branch's changes are since. There is none for main and a release, where
 # all is to be checked: if two topics clash on main, the next push there, about something else, must not look green.
 #
 # The jobs of a run have to agree on what they check, also when main moves on meanwhile. So it's main as it was at the
@@ -37,7 +37,7 @@ case $GITHUB_EVENT_NAME:$GITHUB_REF in
   pull_request:*)
     get origin "$GITHUB_SHA"; from=$(git rev-parse HEAD^1) ;;
 esac
-[[ -z $from || $GITHUB_REF == refs/heads/main ]] || echo "COH_SINCE=$from" >>"$GITHUB_ENV"
+[[ -z $from || $GITHUB_REF == refs/heads/main ]] || echo "HEEL_SINCE=$from" >>"$GITHUB_ENV"
 [[ $# -gt 0 ]] || exit 0
 # In doubt, as after a push by hand to run it, all counts as changed.
 touched=true

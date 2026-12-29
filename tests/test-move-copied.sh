@@ -13,7 +13,7 @@ here_joined() { before "$old"; mkdir -p "$new/projects"; }
 # The user's scripts were there first, and so was the new folder. Without a role, only the old folder's own place says
 # which of the two is in use.
 here_links_joined() { own_repos; their_scripts; mkdir -p "$new/state"; }
-links_joined() { links_only; no_file "$new.copied"; no_file "$old.before-co-herdr"; }
+links_joined() { links_only; no_file "$new.copied"; no_file "$old.before-heel"; }
 
 # In two halves each, side by side, as they take the most steps.
 to_another_disk_stopped_at_an_odd_step() { another_disk; stopped_anywhere here_before all_there 1 2 change; }

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# skills/coh-watch/may-merge.sh
+# skills/heel-watch/may-merge.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-may_merge="$root/skills/coh-watch/may-merge.sh"
+may_merge="$root/skills/heel-watch/may-merge.sh"
 topic="$(dirname "$may_merge")/topic.sh"
-settings="$root/skills/coh-settings/settings.sh"
+settings="$root/skills/heel-settings/settings.sh"
 # run_of <workflow> <status> <conclusion> <id>: a CI run.
 run_of() {
   jq -nc --arg w "$1" --arg s "$2" --arg c "$3" --argjson id "$4" \

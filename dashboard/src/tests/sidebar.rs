@@ -91,7 +91,7 @@ fn each_topic_gets_its_stages_on_one_line() {
     let mut methods: Vec<&str> = Vec::new();
     for request in &state.told {
         let params = &request["params"];
-        assert_eq!((&params["source"], &params["ttl_ms"]), (&json!("herdr-coord"), &json!(15000)));
+        assert_eq!((&params["source"], &params["ttl_ms"]), (&json!("heel"), &json!(15000)));
         let space = params["workspace_id"].as_str();
         assert!(!space.is_some_and(|space| space.starts_with("ws-")), "{request}");
         let method = if space.is_some() { "workspace.report_metadata" } else { "pane.report_metadata" };

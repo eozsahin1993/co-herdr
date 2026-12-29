@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# skills/coh-settings/settings.sh, as other scripts and people call it: the call itself, what the real scripts and a repo have
+# skills/heel-settings/settings.sh, as other scripts and people call it: the call itself, what the real scripts and a repo have
 # to do with it, links, the lock, and files that can't be read or written. All else about settings is checked in Rust, side by
 # side in one process: dashboard/src/tests/settings.rs.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-settings="$root/skills/coh-settings/settings.sh"
+settings="$root/skills/heel-settings/settings.sh"
 data() { echo "$HOME/.config/heel"; }
 file() { echo "$(data)/projects/app.md"; }
 notes() { echo "$(data)/projects/notes/app.md"; }
@@ -77,8 +77,8 @@ what_claude_would_not_do_as_asked_is_said() {
   passes "$settings" set 'Lead model' 'opus xhigh'
   lacks "Claude Code"; has "leads started from now on"
   passes "$settings" --shared set 'Coordinator effort' max
-  has "once the coordinator is restarted"; has "coh resume"
-  passes "$settings" --shared remove 'Coordinator effort'; has "coh resume"
+  has "once the coordinator is restarted"; has "heel resume"
+  passes "$settings" --shared remove 'Coordinator effort'; has "heel resume"
   lacks "keeps the one"
   passes "$settings" --shared set 'Coordinator model' opus; lacks "keeps the one"
   passes "$settings" --shared remove 'Coordinator model'; has "keeps the one its conversation had"
@@ -278,9 +278,9 @@ fits() {
   python3 -I -c 'import sys; sys.exit(any(len(l.rstrip("\n")) > 80 for l in open(sys.argv[1], encoding="utf-8")))' <(printf '%s\n' "$out") \
     || fail "over 80 columns: $out"
 }
-coh() { passes "$root/bin/coh" settings; fits; }
+heel() { passes "$root/bin/heel" settings; fits; }
 
-coh_settings_shows_a_project_with_its_own() {
+heel_settings_shows_a_project_with_its_own() {
   passes "$settings" --shared set Review skim
   passes "$settings" --shared set Workers 3
   passes "$settings" --shared set 'Coordinator model' 'opus xhigh'
@@ -291,7 +291,7 @@ coh_settings_shows_a_project_with_its_own() {
   passes "$settings" set 'Worker model' a-model-with-a-name-that-is-longer-than-the-column-is-wide
   passes "$settings" add 'Setup: npm ci'
   mkdir -p sub; cd sub || exit 1
-  HERDR_ENV="" coh
+  HERDR_ENV="" heel
   has "Settings of app"$'\n\n'"Setting            Value                                    From"$'\n'
   has "Review             thorough: a full code review             this project"$'\n'"$(printf '%60s' '')(others: skim)"
   has "Merge              the coordinator: it merges by itself     this project"
@@ -302,23 +302,23 @@ coh_settings_shows_a_project_with_its_own() {
   has "Compact at         not set: your own /autocompact decides   default"
   has $'Rules for all projects\n\n- Pull requests'; has $'\n  '; has $'Rules for this project\n\n- Setup: npm ci'
   lacks "|"; lacks "**"; lacks "# "
-  equals "$(tail -1 <<<"$out")" "To change them: coh settings in a terminal, or say in Claude what to change."
+  equals "$(tail -1 <<<"$out")" "To change them: heel settings in a terminal, or say in Claude what to change."
 }
 
-coh_settings_shows_a_project_without_its_own() {
-  coh
+heel_settings_shows_a_project_without_its_own() {
+  heel
   has "Settings of app"; has "Merge              you: you merge "; lacks "this project"; lacks "Rules"
   [[ ! -e $(data) ]] || fail "looking made files"
 }
 
-coh_settings_outside_a_project_shows_those_for_all() {
+heel_settings_outside_a_project_shows_those_for_all() {
   passes "$settings" --shared set Review thorough
   passes "$settings" --shared add 'English only'
   mkdir -p "$T/desk"; cd "$T/desk" || exit 1
-  coh
+  heel
   has "Settings of all your projects"; has "Merge              set in each project"; has "thorough: a full code review"; has "- English only"
   passes "$settings" set Merge me  # now it is one, without a repository
-  coh
+  heel
   has "Settings of desk"; has "the coordinator: it merges by itself"
 }
 
@@ -327,7 +327,7 @@ settings_outside_the_tests_are_refused() {
   local real="$T/real" call
   mkdir -p "$real/.claude/co-herdr" "$T/try/.claude"
   ln -s "$real/.claude/co-herdr" "$T/try/.claude/herdr-coord"
-  export COH_ONLY_IN="$T/try"
+  export HEEL_ONLY_IN="$T/try"
   for HOME in "$real" "$T/try"; do
     for call in "--shared set Review none" "set Merge me" "show" "show --terminal"; do
       # shellcheck disable=SC2086  # the words of a call
@@ -338,7 +338,7 @@ settings_outside_the_tests_are_refused() {
   equals "$(ls -A "$real/.claude/co-herdr")" ""
   # The folder itself may be reached through a link, as /tmp is on macOS.
   ln -s "$T/linked" "$T/link"; mkdir -p "$T/linked/.claude/co-herdr"
-  HOME="$T/link" COH_ONLY_IN="$T/link" passes "$settings" --shared set Review none
+  HOME="$T/link" HEEL_ONLY_IN="$T/link" passes "$settings" --shared set Review none
 }
 
 # --- What the table asks ---
@@ -407,9 +407,9 @@ now_says_what_the_default_is() {
 }
 
 check settings_outside_the_tests_are_refused
-check coh_settings_shows_a_project_with_its_own
-check coh_settings_shows_a_project_without_its_own
-check coh_settings_outside_a_project_shows_those_for_all
+check heel_settings_shows_a_project_with_its_own
+check heel_settings_shows_a_project_without_its_own
+check heel_settings_outside_a_project_shows_those_for_all
 check set_then_get
 check a_value_keeps_its_backslashes
 check what_claude_would_not_do_as_asked_is_said

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced by wait-agent.sh, quiet.sh and the coh-cleanup skill's sweep.sh, so all
+# Sourced by wait-agent.sh, quiet.sh and the heel-cleanup skill's sweep.sh, so all
 # three agree on what a running background job looks like.
 
 # shellcheck source=agents/load.sh

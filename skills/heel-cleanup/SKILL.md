@@ -1,5 +1,5 @@
 ---
-name: coh-cleanup
+name: heel-cleanup
 description: "Remove the worktrees of a repo's topics once nothing is open in them, so they don't pile up. Use as a coordinator after each merge, and at each start, restart or compaction, where it also starts the hourly cleanup."
 user-invocable: false
 ---
@@ -32,11 +32,11 @@ It lists each topic's worktree with a verdict:
 |---|---|---|
 | `done` | everything is in the default branch, or in its merged pull request | remove it, unless something from it still waits on the user |
 | `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, a branch with nothing committed yet, or a pull request that its lead has open from another branch | leave it |
-| `read` | its branch is merged, but its lead waits for you or was cut off, the user wrote to it or a worker since you did, or it has commits in another branch that isn't merged | read what it says, with `wait-agent.sh <lead> --now` of the coh-watch skill. If it has more to do, tell it, and leave it. If all is settled, remove it by its name. Its other branches stay |
+| `read` | its branch is merged, but its lead waits for you or was cut off, the user wrote to it or a worker since you did, or it has commits in another branch that isn't merged | read what it says, with `wait-agent.sh <lead> --now` of the heel-watch skill. If it has more to do, tell it, and leave it. If all is settled, remove it by its name. Its other branches stay |
 | `ask` | commits in no merged pull request, like a pull request closed without merging | ask the user before removing it |
 
 Below the list, and after a removal, it prints the topics that can go on or start now (`go`, `ask`, `start`): the
-coh-watch skill says what to do with those.
+heel-watch skill says what to do with those.
 
 Then remove the `done` ones that wait on nothing:
 
@@ -53,7 +53,7 @@ The script only knows what git, GitHub and herdr know. Whether something still
 waits on the user is your call: read the lead's last messages, and name only the
 worktrees that wait on nothing.
 
-## When the user types /coh cleanup
+## When the user types /heel cleanup
 
 In your chat, it means every finished topic, or the one they name:
 
@@ -74,7 +74,7 @@ It leaves the topic alone if anything changed since, or if it's still in use: an
 blocked, or another pull request is based on its branch. Then say so. `--drop` is only for a topic whose loss
 the user has just agreed to.
 
-In a lead's chat, `/coh cleanup` cleans up that topic without you. Its name is then gone from the
+In a lead's chat, `/heel cleanup` cleans up that topic without you. Its name is then gone from the
 list, and a wait on it ends with `gone`.
 
 ## When
@@ -103,8 +103,8 @@ branch for that, and take it off after. Set one yourself for anything else worth
 keeping, and take off one that was left behind:
 
 ```bash
-~/.claude/skills/coh-watch/topic.sh <branch> hold '<why>'
-~/.claude/skills/coh-watch/topic.sh <branch> release
+~/.claude/skills/heel-watch/topic.sh <branch> hold '<why>'
+~/.claude/skills/heel-watch/topic.sh <branch> release
 ```
 
 Sweep yourself after each merge, and at each start, restart and compaction.

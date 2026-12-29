@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# skills/coh-watch/answer.sh
+# skills/heel-watch/answer.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-answer="$root/skills/coh-watch/answer.sh"
+answer="$root/skills/heel-watch/answer.sh"
 # asks: a lead with a question open, as the AskUserQuestion tool shows it.
 asks() { agent w1 feat-x blocked; screen w1 $'Which one?\n❯ 1. Blue\n  2. Red\n\nEnter to select · ↑/↓ to navigate · Esc to\ncancel'; }
 sent() { called "herdr agent prompt feat-x From the coordinator: the user answered your question"; called "Their answer: $1"; }

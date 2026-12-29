@@ -10,7 +10,7 @@ made() {
   mkdir -p tests .github/workflows "$T/bin"; cp "$root/tests/try.sh" tests/; cp "$root/.github/tried.sh" .github/
   cp "$root"/.github/workflows/{checks,install,release,perf}.yml .github/workflows/; save first; git push -q origin main
   git checkout -q -b feat/x; echo 1 >mine; save mine; commit=$(git rev-parse HEAD)
-  export COH_TRY_EVERY=0.05 PATH="$T/bin:$PATH" T
+  export HEEL_TRY_EVERY=0.05 PATH="$T/bin:$PATH" T
   cat >"$T/bin/gh" <<'GH'
 #!/usr/bin/env bash
 echo "gh $*" >>"$T/asked"
@@ -89,8 +89,8 @@ it_waits_for_each_workflow_that_a_push_starts() {
   until [[ ! -e $T/then ]]; do sleep 0.05; done; sleep 0.3; kill -0 "$one" || fail "it was done before install was"
   runs completed completed >"$T/runs"; wait "$one" || fail "$(cat "$T/out")"
   echo 2 >mine; save more
-  runs completed >"$T/runs"; COH_TRY_START=0 exits 1 tests/try.sh; has "GitHub hasn't started .github/workflows/install.yml for try/"; has "[skip ci]"
-  runs completed queued >"$T/runs"; COH_TRY_MINUTES=0 exits 1 tests/try.sh; has "aren't done after 0 minutes: https://at.example/1 https://at.example/2"
+  runs completed >"$T/runs"; HEEL_TRY_START=0 exits 1 tests/try.sh; has "GitHub hasn't started .github/workflows/install.yml for try/"; has "[skip ci]"
+  runs completed queued >"$T/runs"; HEEL_TRY_MINUTES=0 exits 1 tests/try.sh; has "aren't done after 0 minutes: https://at.example/1 https://at.example/2"
   equals "$(tries)" ""
 }
 
@@ -109,7 +109,7 @@ stopped_it_takes_its_branch_along_and_a_later_one_what_is_left() {
   local signal one now; now=$(date +%s)
   made; runs in_progress in_progress >"$T/runs"
   for signal in TERM INT HUP; do
-    rm -f "$T/there"; ( trap - INT; COH_TRY_EVERY=0.2 exec perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' tests/try.sh ) >"$T/out" 2>&1 & one=$!
+    rm -f "$T/there"; ( trap - INT; HEEL_TRY_EVERY=0.2 exec perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' tests/try.sh ) >"$T/out" 2>&1 & one=$!
     until [[ -s $T/there ]]; do sleep 0.05; done; [[ -n $(tries) ]] || fail "there was none"
     kill -"$signal" "$one"; wait "$one" && fail "it passed"; equals "$signal: $(tries)" "$signal: "
   done

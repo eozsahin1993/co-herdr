@@ -26,9 +26,9 @@ without_write_it_only_shows_the_change() {
 write_adds_it_after_the_users_lines_and_keeps_a_backup() {
   config $'onboarding = false\n\n[ui.sound]\nenabled = false'   # no newline at the end
   sidebar --write
-  has "kept the old config as $config.before-co-herdr"; has "herdr server reload-config"
-  equals "$(cat "$config.before-co-herdr")" $'onboarding = false\n\n[ui.sound]\nenabled = false'
-  equals "$(head -n 6 "$config")" $'onboarding = false\n\n[ui.sound]\nenabled = false\n\n# co-herdr: names only, and under a lead what it waits on you for or how long it has worked, while the report runs.'
+  has "kept the old config as $config.before-heel"; has "herdr server reload-config"
+  equals "$(cat "$config.before-heel")" $'onboarding = false\n\n[ui.sound]\nenabled = false'
+  equals "$(head -n 6 "$config")" $'onboarding = false\n\n[ui.sound]\nenabled = false\n\n# Heel: names only, and under a lead what it waits on you for or how long it has worked, while the report runs.'
   grep -qF '{ token = "state_text"' "$config" || fail "$(cat "$config")"
   if grep -qF 'fg =' "$config"; then fail "a fixed color doesn't follow herdr's theme: $(cat "$config")"; fi
   cmp -s "$config" "$FAKE/checked" || fail "herdr checked something else"
@@ -68,8 +68,8 @@ lines_with_fixed_colors_are_updated() {
   has "This would change in it"; has 'state_text'; has "Nothing is changed yet"
   cmp -s "$config" "$T/old" || fail "changed without --write"
   sidebar --write
-  has "updated the lines in"; has "coh layout"; has "herdr server reload-config"
-  cmp -s "$config.before-co-herdr" "$T/old" || fail "no backup"
+  has "updated the lines in"; has "heel layout"; has "herdr server reload-config"
+  cmp -s "$config.before-heel" "$T/old" || fail "no backup"
   cmp -s "$config" "$FAKE/checked" || fail "herdr checked something else"
   equals "$(diff "$T/old" "$config" | grep '^[<>]' | cut -c 1-24)" $'<   ["state_icon", { tok\n<   [{ token = "$need", \n>   ["state_icon", { tok\n>   [{ token = "state_te\n< sidebar_width = 28\n> sidebar_width = 32'
   equals "$(status_row)" 1
@@ -84,7 +84,7 @@ lines_with_fixed_colors_are_updated() {
 lines_from_before_the_working_leads_are_updated() {
   before_working
   sidebar --write
-  cmp -s "$config.before-co-herdr" "$T/old" || fail "no backup"
+  cmp -s "$config.before-heel" "$T/old" || fail "no backup"
   equals "$(diff "$T/old" "$config" | grep -c '^<')" 4   # only the comment, the names, the row with $need, and the width
   equals "$(status_row)" 1
   equals "$(grep -A 1 -F 'state_text' "$config" | tail -n 1)" '  ["$working"],'
@@ -111,7 +111,7 @@ the_project_takes_the_place_of_the_machine_once() {
   has "This would change in it"; untouched "$(cat "$T/old")"
   sidebar --update
   has "updated the lines in"; has "the project is now behind the name"; lacks "colors of herdr"
-  cmp -s "$config.before-co-herdr" "$T/old" || fail "no backup"
+  cmp -s "$config.before-heel" "$T/old" || fail "no backup"
   equals "$(diff "$T/old" "$config" | grep '^[<>]')" "< $machine"$'\n''>   ["state_icon", { token = "workspace", bold = true }, "$project"],'$'\n''< sidebar_width = 28'$'\n''> sidebar_width = 32'
   sidebar --update; equals "$out" ""
   sidebar --write; has "nothing to do"
@@ -164,7 +164,7 @@ an_update_only_puts_lines_of_ours_right() {
   has "This would change in it"; untouched "$(cat "$T/old")"
   sidebar --update
   has "updated the lines in"; equals "$(status_row)" 1
-  cmp -s "$config.before-co-herdr" "$T/old" || fail "no backup"
+  cmp -s "$config.before-heel" "$T/old" || fail "no backup"
   sidebar --update; equals "$out" ""
   equals "$(find "$(dirname "$config")" -type f | wc -l | tr -d ' ')" 2
   exits 2 "$root/dashboard/sidebar.sh" --update more
@@ -193,10 +193,10 @@ a_read_only_config_is_said_so_and_gets_no_backup() {
 
 an_earlier_backup_is_kept() {
   config $'onboarding = false\n'
-  echo mine >"$config.before-co-herdr"
+  echo mine >"$config.before-heel"
   sidebar --write
-  equals "$(cat "$config.before-co-herdr")" mine
-  equals "$(cat "$config".before-co-herdr.*)" "onboarding = false"
+  equals "$(cat "$config.before-heel")" mine
+  equals "$(cat "$config".before-heel.*)" "onboarding = false"
 }
 
 a_config_that_is_a_link_stays_one() {
@@ -249,11 +249,11 @@ remove_takes_out_only_our_lines() {
 }
 
 the_command_passes_it_on() {
-  exits 1 "$root/bin/coh" sidebar
-  has "run co-herdr's install.sh again"
+  exits 1 "$root/bin/heel" sidebar
+  has "run Heel's install.sh again"
   mkdir -p "$HOME/.config/heel"; ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"
   config $'onboarding = false\n'
-  passes "$root/bin/coh" sidebar --write
+  passes "$root/bin/heel" sidebar --write
   has "added the lines"
 }
 

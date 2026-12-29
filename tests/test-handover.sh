@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# skills/coh-watch/handover.sh, and what wait-agent.sh says about an agent that has the hook
+# skills/heel-watch/handover.sh, and what wait-agent.sh says about an agent that has the hook
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/turns.sh
@@ -64,7 +64,7 @@ without_ci_only_an_older_commit_is_ready() {
 }
 
 without_agents_that_review_there_is_no_review_to_name() {
-  done_topic; "$root/skills/coh-settings/settings.sh" set Review none >/dev/null; git config --unset branch.feat/x.coordReviewed
+  done_topic; "$root/skills/heel-settings/settings.sh" set Review none >/dev/null; git config --unset branch.feat/x.coordReviewed
   ready $'user: x\ntested: y'; handed_over; equals "$(kept .handover.review)" '"none by an agent, as the project has it"'
 }
 
@@ -88,7 +88,7 @@ answered_needs_nothing_and_stuck_says_why() {
   equals "$(kept '[.handover.state, .handover.open]')" '["stuck","no access to the bank"]'
 }
 
-a_worker_is_told_that_its_last_message_counts() { lead; HERDR_COORD_WORKER=1 exits 1 "$handover" answered </dev/null; has "your last message is what your lead gets"; }
+a_worker_is_told_that_its_last_message_counts() { lead; HEEL_WORKER=1 exits 1 "$handover" answered </dev/null; has "your last message is what your lead gets"; }
 
 an_agent_without_the_hook_can_hand_over_too() {
   lead; rm "$TURN_FILE"; unset TURN_FILE CLAUDE_PID; HERDR_PANE_ID=w1 passes "$handover" answered <<<"open: nothing"
@@ -395,7 +395,7 @@ an_error_and_esc_are_said() {
 }
 
 a_workers_report_comes_whole() {
-  lead; export HERDR_COORD_WORKER=1; prompt "$(sed 's/<lead>/feat-x/' "$root/skills/coh-kickoff/worker-brief.md")"; equals "$(kept .turn.by)" '"lead"'; stop "$(printf 'line %s\\n' {1..149})"
+  lead; export HEEL_WORKER=1; prompt "$(sed 's/<lead>/feat-x/' "$root/skills/heel-kickoff/worker-brief.md")"; equals "$(kept .turn.by)" '"lead"'; stop "$(printf 'line %s\\n' {1..149})"
   passes "$wait_agent" feat-x; has "The words of the worker"; has "it said: line 1"; has "> line 149"; lacks "the user wrote"
   commit "$path"; passes "$wait_agent" feat-x --commit; equals "$(head -1 <<<"$out")" "feat-x settled, without a new commit and a clean tree"
 }

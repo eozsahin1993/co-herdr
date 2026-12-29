@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# skills/coh-watch/watch-ci.sh
+# skills/heel-watch/watch-ci.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-watch="$root/skills/coh-watch/watch-ci.sh"
+watch="$root/skills/heel-watch/watch-ci.sh"
 export WAIT_FIRST=0 WAIT_EVERY=0
 
 prints_a_finished_run() {

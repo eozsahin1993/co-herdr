@@ -13,13 +13,13 @@ only what is missing:
 |---|---|
 | Claude Code | with its own installer |
 | herdr, `gh`, `git` and `jq` | with [Homebrew](https://brew.sh) if you have it. Otherwise in `~/.local/bin`: herdr with its own installer, and `gh` and `jq` as released on GitHub, checked against the checksums there |
-| co-herdr, its latest release | `~/.local/share/co-herdr`, linked into `~/.local/bin`, `~/.claude` and `~/.config/heel`: see [what the installer puts where](how-it-works.md#whats-in-the-repo) |
+| Heel, its latest release | `~/.local/share/heel`, linked into `~/.local/bin`, `~/.claude` and `~/.config/heel`: see [what the installer puts where](how-it-works.md#whats-in-the-repo) |
 | herdr's hook, so that the report can show what a lead asks you | Claude Code's settings, `~/.claude/settings.json` |
 | herdr's welcome screen off, if you have never opened herdr | `~/.config/herdr/config.toml` |
 | `~/.local/bin` on your `PATH` | a line in the file of your shell, such as `~/.zshrc` |
 
 - **What you have stays as it is.** It upgrades nothing, though Homebrew may update itself and what the new tools need. An
-  install of co-herdr that is there already stays where it is, at its version. To update it: [`coh update`](commands.md#updating).
+  install of Heel that is there already stays where it is, at its version. To update it: [`heel update`](commands.md#updating).
 - **It never uses sudo.** On a Mac without Homebrew, `git` comes with Apple's own installer, which asks you in a window. On Linux
   only your system can install `git`: then it stops, and says the command.
 - **If something fails or you stop it,** run the same command again. It goes on from there.
@@ -31,10 +31,10 @@ After `bash`, add `-s -- --dry-run` to only see the list, or `-s -- --yes` where
 Then start the coordinator, with the path of your project:
 
 ```bash
-coh init ~/code/website
+heel init ~/code/website
 ```
 
-Until you open a new terminal window, that may have to be `~/.local/bin/coh init ~/code/website`.
+Until you open a new terminal window, that may have to be `~/.local/bin/heel init ~/code/website`.
 
 ## By hand
 
@@ -49,10 +49,10 @@ brew install herdr gh git jq
 On Linux without Homebrew, get herdr with `curl -fsSL https://herdr.dev/install.sh | sh`, and the others from your package
 manager.
 
-This herdr is [the terminal version](https://herdr.dev/tui/), and co-herdr is tested with its version 0.9.5. The Herdr desktop app is
-a different program, and co-herdr isn't made for it.
+This herdr is [the terminal version](https://herdr.dev/tui/), and Heel is tested with its version 0.9.5. The Herdr desktop app is
+a different program, and Heel isn't made for it.
 
-**2. Put `~/.local/bin` on your `PATH`,** where `coh` goes, and herdr's own installer puts herdr. Skip this if
+**2. Put `~/.local/bin` on your `PATH`,** where `heel` goes, and herdr's own installer puts herdr. Skip this if
 `echo $PATH` shows it already. Else run this, and open a new terminal window:
 
 ```bash
@@ -61,14 +61,14 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 
 With bash, use `~/.bashrc` on Linux and `~/.bash_profile` on a Mac.
 
-**3. Get co-herdr,** and add herdr's hook to Claude Code:
+**3. Get Heel,** and add herdr's hook to Claude Code:
 
 ```bash
-git clone https://github.com/eozsahin1993/herdr-heel ~/.local/share/co-herdr
-~/.local/share/co-herdr/install.sh
+git clone https://github.com/eozsahin1993/herdr-heel ~/.local/share/heel
+~/.local/share/heel/install.sh
 herdr integration install claude
 ```
 
-The clone can be anywhere: `coh update` finds it. `install.sh --dry-run` shows what it would link, and where.
+The clone can be anywhere: `heel update` finds it. `install.sh --dry-run` shows what it would link, and where.
 
 **4. Start the coordinator,** as above. The first time you open herdr, press Enter at its welcome, then Esc.

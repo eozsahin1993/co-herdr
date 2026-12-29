@@ -1,5 +1,5 @@
 ---
-name: coh-watch
+name: heel-watch
 description: "Wait for a lead or a worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, pass the user's answer on to a blocked lead, write down that the user wants to review a topic or says it can be merged, check that a topic may be merged, and list the leads to read or wait for again. Use as a coordinator after briefing a lead, when one is blocked, when the user says who reviews or merges a topic, right before each merge, and at each start, restart or compaction; and as a lead after briefing a worker or pushing a branch."
 user-invocable: false
 ---
@@ -55,7 +55,7 @@ pass the answer on. The wait is the only signal: agents don't message you.
 ## Handing over
 
 For a lead, at the end of a turn that the coordinator began: `<skill dir>/handover.sh ready`, `answered` or
-`stuck`, as the coh-kickoff skill's `lead.md` says. Workers don't: their last message goes to their lead.
+`stuck`, as the heel-kickoff skill's `lead.md` says. Workers don't: their last message goes to their lead.
 
 ## Passing an answer on
 
@@ -112,7 +112,7 @@ For coordinators and leads: whoever they said it to runs it. An apostrophe in th
 `topic.sh <branch> waits <other branch>` is for two topics of this project, one deep: not for one that waits itself.
 The user's report then says `waiting` for it, and `may-merge.sh` says `no`. Whether the other one is merged comes from
 GitHub and git each time, also if its branch was renamed or removed. `waiting.sh` prints what can go on, and what is
-queued and has a place now. You needn't run it: `wait-agent.sh` (also when it says `gone` or `died`), `quiet.sh` and the coh-cleanup
+queued and has a place now. You needn't run it: `wait-agent.sh` (also when it says `gone` or `died`), `quiet.sh` and the heel-cleanup
 skill's `sweep.sh` do. Its lines begin with:
 
 - `go`: the other one is merged. Tell the lead to merge the default branch in and to go on. The line is gone
@@ -176,7 +176,7 @@ just sent to start a turn.
 How a turn ended and what was said comes from `hook.sh`, which Claude Code runs in each lead and worker. It keeps that
 in one small file per agent, in the git folder of its worktree: `turn.sh` says what's in it.
 
-`wait-agent.sh`, `quiet.sh` and the coh-cleanup skill's `sweep.sh` share
+`wait-agent.sh`, `quiet.sh` and the heel-cleanup skill's `sweep.sh` share
 `background-job.sh`, which finds a running background job on an agent's screen, for one without that hook and before a worktree is removed. How each
 kind of agent shows one is in `agents/`: for Claude Code in the footer, and nowhere else.
 

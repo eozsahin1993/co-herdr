@@ -1,4 +1,4 @@
-# Working on co-herdr
+# Working on Heel
 
 Install from a clone of yours, with its `install.sh --main`: it then stays on `main`, instead of the latest release.
 
@@ -17,7 +17,7 @@ It needs `git`, `jq`, `python3` and `cargo` ([Rust](https://rustup.rs)), and get
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours.
 
-The checks of all test files run side by side, as many as half the cores, or as `COH_AT_ONCE` says. So a check may only look at
+The checks of all test files run side by side, as many as half the cores, or as `HEEL_AT_ONCE` says. So a check may only look at
 what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
 
 What the report shows and sends is checked in Rust, in `dashboard/src/tests/report.rs` and `sidebar.rs`: about 70 checks in one
@@ -87,24 +87,24 @@ Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's them
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
 `dashboard/binary.sh`.
 
-To try something by hand with made-up settings, set `HOME` and `COH_ONLY_IN` to a scratch folder, as the tests do, and unset
-`XDG_CONFIG_HOME` and `XDG_STATE_HOME`. `coh`, `install.sh` and the skills' scripts then stop with an error rather than use
+To try something by hand with made-up settings, set `HOME` and `HEEL_ONLY_IN` to a scratch folder, as the tests do, and unset
+`XDG_CONFIG_HOME` and `XDG_STATE_HOME`. `heel`, `install.sh` and the skills' scripts then stop with an error rather than use
 settings outside it. In a script, do so in its first lines, before any path is made from `HOME`.
 
-Where co-herdr's own files are is only in `bin/installed.sh`. A script that needs them sources it, and the panes' program
+Where Heel's own files are is only in `bin/installed.sh`. A script that needs them sources it, and the panes' program
 runs it.
 
 ```bash
-tests/from-nothing.sh               # get.sh and coh init, from nothing to a coordinator that says hello
+tests/from-nothing.sh               # get.sh and heel init, from nothing to a coordinator that says hello
 ```
 
 That one is for real, with the downloads, herdr and Claude Code, in a throwaway home with a herdr of its own. Only Claude's
 API is a stand-in. It takes about a minute. When something changed that can break it, CI runs it in a clean Debian, and the
-tests of `get.sh` and `coh init` with bash 3.2, which is what a Mac has. On a real Mac it only runs for a release, before
+tests of `get.sh` and `heel init` with bash 3.2, which is what a Mac has. On a real Mac it only runs for a release, before
 that's published. So before such a pull request, run it on a Mac if you have one.
 
 `tests/throwaway.sh` is what keeps such a test away from your own setup: a new home folder, only named tools on the `PATH`,
-and a stop if it still finds another `coh`. Source it first, before anything goes by `HOME`.
+and a stop if it still finds another `heel`. Source it first, before anything goes by `HOME`.
 
 ```bash
 tests/perf.sh                       # what the report and usage panes cost, in two minutes
@@ -130,16 +130,16 @@ A setting is one of two things:
 
 What only one tool has belongs in that tool's own settings, not here. The settings are listed in
 `dashboard/src/setting.rs`: give a new one a name in `Key` there, and the compiler says what else it needs, such as its values,
-the words for them and from when a change counts. The table of `coh settings`, the chat and `settings.sh` go by that, so they
-need no change. A new one also gets a flag of `coh`, and `coh help`, [Settings](settings.md) and the coh-settings skill name it.
+the words for them and from when a change counts. The table of `heel settings`, the chat and `settings.sh` go by that, so they
+need no change. A new one also gets a flag of `heel`, and `heel help`, [Settings](settings.md) and the heel-settings skill name it.
 
 Only the program reads and writes settings (`dashboard/src/setting*.rs`). Scripts, the skills and the coordinator call
-`skills/coh-settings/settings.sh`, which just starts it: after a change, run `dashboard/build.sh` first. Never read a file of
+`skills/heel-settings/settings.sh`, which just starts it: after a change, run `dashboard/build.sh` first. Never read a file of
 settings in a script, and never go on without a value when `settings.sh` fails: what the user has set, such as `Permissions`,
 would then count as not set. Its checks are Rust tests in `dashboard/src/tests/settings.rs`, which take two seconds together
 (`cargo test --manifest-path dashboard/Cargo.toml`). `tests/test-settings.sh` has only what needs the script itself.
 
-A script that sets a project up can show the table first, as `coh init` does: `coh settings --start`, in the project's folder
+A script that sets a project up can show the table first, as `heel init` does: `heel settings --start`, in the project's folder
 and in any terminal. It exits with 0 if the user went on with enter, and with 1 or 2 if it couldn't be shown. With any other
 status nothing is to start: 3 after `q` or Ctrl-C, or that of a signal before it was shown. It writes only what the user
 changes.

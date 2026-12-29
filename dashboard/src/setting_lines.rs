@@ -186,7 +186,7 @@ impl Lines {
     }
 
     /// Whether its Worker model is for leads too: until January 2027 it was, and the file itself says which it is, as several
-    /// machines can share it, some with an older co-herdr. A `Worker model` in a file without any line for `Lead model` is
+    /// machines can share it, some with an older Heel. A `Worker model` in a file without any line for `Lead model` is
     /// from before. So nothing here ever leaves one alone.
     pub fn is_older(&self) -> bool {
         self.line_for(Key::Model(Role::Lead).name()).is_none()

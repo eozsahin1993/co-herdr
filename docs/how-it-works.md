@@ -38,16 +38,16 @@ The rest is instructions for the agents, and scripts on top of the herdr, git an
 ## The skills
 
 A skill is a folder with a `SKILL.md`, and scripts for the parts that must be exact. Agents load one when the task calls
-for it. Only `coh` is yours to type, and the others aren't in your `/` menu. You don't need to run the scripts.
+for it. Only `heel` is yours to type, and the others aren't in your `/` menu. You don't need to run the scripts.
 
 | Skill | What it's for | The exact part |
 |---|---|---|
-| [**coh-kickoff**](../skills/coh-kickoff/SKILL.md) | start a topic's lead, or a lead's worker, and brief it well | `start-lead.sh`, `queue.sh`, `start-worker.sh`, `brief.md`, `lead.md`, `worker-brief.md` |
-| [**coh-watch**](../skills/coh-watch/SKILL.md) | wait for a lead, a worker or a CI run, hand over, pass an answer on, keep what you said about a topic, and pick lost waits up again | `wait-agent.sh`, `handover.sh`, `hook.sh`, `watch-ci.sh`, `answer.sh`, `topic.sh`, `waiting.sh`, `may-merge.sh`, `quiet.sh` |
-| [**coh-review**](../skills/coh-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief, `review.sh`, `hook.sh` |
-| [**coh-cleanup**](../skills/coh-cleanup/SKILL.md) | remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
-| [**coh-settings**](../skills/coh-settings/SKILL.md) | see and change the settings, for all projects or one | `settings.sh` |
-| [**coh**](../skills/coh/SKILL.md) | what `/coh` does | `start.sh`, `cleanup.sh` |
+| [**heel-kickoff**](../skills/heel-kickoff/SKILL.md) | start a topic's lead, or a lead's worker, and brief it well | `start-lead.sh`, `queue.sh`, `start-worker.sh`, `brief.md`, `lead.md`, `worker-brief.md` |
+| [**heel-watch**](../skills/heel-watch/SKILL.md) | wait for a lead, a worker or a CI run, hand over, pass an answer on, keep what you said about a topic, and pick lost waits up again | `wait-agent.sh`, `handover.sh`, `hook.sh`, `watch-ci.sh`, `answer.sh`, `topic.sh`, `waiting.sh`, `may-merge.sh`, `quiet.sh` |
+| [**heel-review**](../skills/heel-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief, `review.sh`, `hook.sh` |
+| [**heel-cleanup**](../skills/heel-cleanup/SKILL.md) | remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
+| [**heel-settings**](../skills/heel-settings/SKILL.md) | see and change the settings, for all projects or one | `settings.sh` |
+| [**heel**](../skills/heel/SKILL.md) | what `/heel` does | `start.sh`, `cleanup.sh` |
 
 ### Starting a lead
 
@@ -127,7 +127,7 @@ the earlier handover doesn't count any more.
 A lead that forgets it is sent back, once. That never happens in a chat of yours with it: once you've written to a lead,
 it isn't asked until the coordinator writes to it again. A worker hands over nothing, as its last message goes to its lead whole.
 
-How a turn ended comes from a hook of Claude Code, the coh-watch skill's `hook.sh`, and not from the screen. So a lead that was
+How a turn ended comes from a hook of Claude Code, the heel-watch skill's `hook.sh`, and not from the screen. So a lead that was
 killed in the middle of its work is `died`, one that was started again after that is `cut off`, one stopped by an error is
 `failed`, and Esc is `stopped`. The hook keeps one
 small file per agent, `turns/<agent>.json` in the git folder of its worktree, with its last message in it. It's never
@@ -140,12 +140,12 @@ beforehand what to run, and herdr starts it once, complete:
 - **A lead or a worker:** `claude` with the permission mode, the model, the effort and the settings of its last start, which are in a file
   beside the one for its turns. A worker still can't ask you anything then. One that was cut off in the middle of what it was asked for,
   or that waited for a background job, goes on by itself. One that you were chatting with waits for you.
-- **A coordinator or a general session:** `coh resume <name> --back <conversation>`. That reads the project's settings as they are
+- **A coordinator or a general session:** `heel resume <name> --back <conversation>`. That reads the project's settings as they are
   then, and becomes the Claude itself. Its hook opens the dashboard, and has the coordinator do its start routine.
 
 With the setting `Resume` off, that command becomes the plain Claude, and nobody goes on by themselves. A lead always comes back with its hook, as
 without that nobody would see what you write to it. Should one lack it after all, `may-merge.sh` says so.
-`coh resume` sees to a coordinator that came back plain, and so does herdr's plugin when herdr starts. They leave a complete one alone, so nobody is
+`heel resume` sees to a coordinator that came back plain, and so does herdr's plugin when herdr starts. They leave a complete one alone, so nobody is
 started twice.
 
 `wait-agent.sh --now` also says when you wrote to a lead, until the coordinator writes to it again, and `may-merge.sh` says no
@@ -226,7 +226,7 @@ A lead can have more to do than its worktree's branch shows. So `sweep.sh` also 
 that the lead had reviewed elsewhere, as in a clone or a second worktree, which `review.sh` notes as `branch.<branch>.coordLead`, at the open pull requests that its session and its workers' have worked with, which Claude Code notes in the conversation, and at what its hook has written
 down about its turns.
 
-`/coh cleanup` runs `cleanup.sh`, which finds out where you typed it. A lead that runs it is working itself, so it only checks,
+`/heel cleanup` runs `cleanup.sh`, which finds out where you typed it. A lead that runs it is working itself, so it only checks,
 and leaves the rest to a small process of its own. Once the lead's turn is over, that has `sweep.sh` check everything again,
 the lead included, and remove the topic. If you write to the lead before that, nothing is removed, and herdr shows a
 notification that says so.
@@ -254,7 +254,7 @@ refuses, and about 15 milliseconds per command.
 | `>`, `>>`, `tee`, `sed -i`, `perl -i`, `dd`, `patch`, `touch`, `truncate`, `find -delete` on a file | reading anything, and scratch files in a temporary folder |
 | `cp`, `ln`, `install`, `rsync` and `mv` to another folder, `rm` and `mv` of a file there | `cp` from there to a temporary folder |
 | `git commit`, `am`, `apply`, `cherry-pick`, `revert`, `rm`, `mv` and `push` | every other `git` command, taking a branch off GitHub, and pushing a version's tag, such as `v1.2.0` |
-| Python, JavaScript, Ruby or Perl in the command itself that writes a file | every script in a file: the skills' own, `coh`, `install.sh`; and `herdr` and `gh` |
+| Python, JavaScript, Ruby or Perl in the command itself that writes a file | every script in a file: the skills' own, `heel`, `install.sh`; and `herdr` and `gh` |
 
 It reads the command as a shell does, so a brief that only talks about `rm` is no problem. When it can't tell, it lets the
 command through.
@@ -264,25 +264,25 @@ what it does, such as `npm install`, a formatter, `curl -o` or an editor, text p
 through `gh api`, `git checkout`, `reset` and `merge`, a connector's tools, and a path that it doesn't know, such as one from
 a variable or from `ls | xargs rm`.
 
-**To have the coordinator do something itself,** type `/coh yourself <task>` in its chat, also from your phone. For an hour,
-nothing is refused there. It's meant for you alone: Claude can't start `/coh`, and the hook refuses a command that runs the
+**To have the coordinator do something itself,** type `/heel yourself <task>` in its chat, also from your phone. For an hour,
+nothing is refused there. It's meant for you alone: Claude can't start `/heel`, and the hook refuses a command that runs the
 hook itself, and a `herdr` command that sends a text beginning with it. That's a reminder too. It misses the text when it comes from a file or
 a variable the hook doesn't know, or is sent by a script, by another program or by another session.
 
-A coordinator that already runs gets the hook at its next start: close its Claude, and run `coh resume` in a terminal.
+A coordinator that already runs gets the hook at its next start: close its Claude, and run `heel resume` in a terminal.
 
 ## What's in the repo
 
 ```
-bin/coh                  the command: starts a coordinator with Remote Control, the role and its own worktree
-bin/init.sh              what coh init sees to first: logins, trust, herdr itself
-bin/existing.sh          finds the coordinator a project has already, for coh init and /coh
-bin/resume.sh            coh resume: brings coordinators back after a restart of herdr
-bin/open.sh              coh open, and what the key in herdr does
-bin/key.sh               coh key: that key, in herdr's config
-bin/uninstall.sh         coh uninstall
-bin/version.sh           coh --version and coh update
-bin/installed.sh         where co-herdr's own files are: the only place that knows
+bin/heel                 the command: starts a coordinator with Remote Control, the role and its own worktree
+bin/init.sh              what heel init sees to first: logins, trust, herdr itself
+bin/existing.sh          finds the coordinator a project has already, for heel init and /heel
+bin/resume.sh            heel resume: brings coordinators back after a restart of herdr
+bin/open.sh              heel open, and what the key in herdr does
+bin/key.sh               heel key: that key, in herdr's config
+bin/uninstall.sh         heel uninstall
+bin/version.sh           heel --version and heel update
+bin/installed.sh         where Heel's own files are: the only place that knows
 bin/move.sh              brings them there from where they were before
 bin/guard.sh             the hook that refuses a coordinator changes; guard.awk reads the commands
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
@@ -290,7 +290,7 @@ skills/                  the skills above
 dashboard/               the panes beside a coordinator, in Rust, and the status line that saves the limits
 agents/                  what is special about Claude Code, and how to add another agent
 themes/                  the colors for the user's messages
-get.sh                   gets what is missing, and co-herdr itself: what people pipe into bash
+get.sh                   gets what is missing, and Heel itself: what people pipe into bash
 install.sh               links it all into place, and gets the panes' program
 herdr-plugin.toml        what makes this repo a plugin of herdr
 release/release.sh       checks a version's tag, writes the notes, and publishes the release, in CI
@@ -300,7 +300,7 @@ docs/                    these pages, and what makes the README's recording and 
 
 `install.sh --dry-run` shows what the installer would do. Installed, it's linked into four places:
 
-- `~/.local/bin/coh`: the command;
+- `~/.local/bin/heel`: the command;
 - `~/.claude/skills/`: the skills;
 - `~/.claude/themes/`: the colors for [your messages](settings.md#your-messages-in-color);
 - `~/.config/heel/`: the role, the dashboard, your settings in `settings.md` and, where a project differs, in
@@ -308,25 +308,24 @@ docs/                    these pages, and what makes the README's recording and 
   scripts remember things: locks, logs and numbers of this machine alone, which don't belong in a repo of yours.
 
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME` count, as they do for herdr. Only the skills and the themes are in Claude Code's own
-folder, as it looks for them nowhere else. `~/.claude/co-herdr`, where it all was until January 2027, is a link to the new
-folder, for sessions that are open and for [scripts of your own](settings.md#in-a-repo-of-your-own).
+folder, as it looks for them nowhere else.
 
-A file that is in the way is kept, as `<name>.before-co-herdr`. The installer also adds herdr's own skill, which teaches
+A file that is in the way is kept, as `<name>.before-heel`. The installer also adds herdr's own skill, which teaches
 agents the herdr commands, as `~/.claude/skills/herdr`, if you have none.
 
-`start-helper.sh` and `wait-worker.sh` are old names of `start-worker.sh` and `wait-agent.sh`, kept so that sessions
-already running go on working.
+Who had it before it was called Heel also keeps [the old names](commands.md#from-before-the-name-heel), as links.
+`bin/old-names.sh` has all of them.
 
 ### The plugin
 
-New in 0.4.0. `herdr plugin install` clones this repo into a folder of herdr's own, and runs `get.sh --plugin` there. That installs co-herdr where it
-always goes, `~/.local/share/co-herdr`, so an update or removal of the plugin never pulls the links from under a running coordinator.
-What herdr then calls is `coh`: `coh open` for the key, and `coh resume --after-restart` when its server starts, for coordinators that came back incomplete. Without the
-marketplace, `get.sh` links the plugin from co-herdr's own folder. herdr's name for it is `heel`.
+New in 0.4.0. `herdr plugin install` clones this repo into a folder of herdr's own, and runs `get.sh --plugin` there. That installs Heel where it
+always goes, `~/.local/share/heel`, so an update or removal of the plugin never pulls the links from under a running coordinator.
+What herdr then calls is `heel`: `heel open` for the key, and `heel resume --after-restart` when its server starts, for coordinators that came back incomplete. Without the
+marketplace, `get.sh` links the plugin from Heel's own folder. herdr's name for it is `heel`.
 
 ### The panes' program
 
-A small program, `dashboard/bin/coh-panes-<checksum>` in the clone, draws the report and usage panes, and reads and changes the
+A small program, `dashboard/bin/heel-panes-<checksum>` in the clone, draws the report and usage panes, and reads and changes the
 settings. You don't need Rust:
 `install.sh` downloads the one for your machine (a Mac or Linux, on ARM or x86-64) from this repo's releases, and checks
 it against the checksum there. It's named after a checksum of its own sources, so every commit has the one that belongs to
@@ -334,6 +333,6 @@ it, not only a release: CI publishes a new one within minutes when a change on `
 none for you, `install.sh`, the panes and `settings.sh` say what to do.
 
 Without it no setting can be read, so no coordinator, lead or worker starts and nothing is merged, rather than going by the
-defaults. So `settings.sh` gets the program itself when it isn't there, and `coh update` gets the new version's before it
+defaults. So `settings.sh` gets the program itself when it isn't there, and `heel update` gets the new version's before it
 changes anything. After a change of the panes alone, the settings are read with the program from before until the new one is
 there: `dashboard/bin/settings-<checksum>` is a link to it, by a checksum of only the sources that know the settings.

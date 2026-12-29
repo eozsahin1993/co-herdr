@@ -7,18 +7,18 @@
 #   tests/run.sh <name>:<check>...    only those checks, as the functions are called
 #   tests/run.sh --lints              only ShellCheck and the Rust
 #   tests/run.sh --part <n>/<parts>   without those, every <parts>th check of all test files, from the <n>th on, counted
-#                                     from 0. CI runs all parts, on a machine each. With COH_SINCE, a commit, it leaves out the
+#                                     from 0. CI runs all parts, on a machine each. With HEEL_SINCE, a commit, it leaves out the
 #                                     slow test files about one script that nothing changed for since then, and says so
 #   tests/run.sh --touched <since> <main>   ShellCheck, and what goes with the change since those two commits, the nearest
-#                                     first. After COH_SECONDS, or 35 of them, it begins no more: tests/before-push.sh runs this
+#                                     first. After HEEL_SECONDS, or 35 of them, it begins no more: tests/before-push.sh runs this
 #
-# With COH_LIMIT it waits no longer than that many seconds, says what hadn't finished by then, and takes that for no failure. Who
+# With HEEL_LIMIT it waits no longer than that many seconds, says what hadn't finished by then, and takes that for no failure. Who
 # calls it ends what still runs.
 #
 # Needs bash, git, jq, python3, curl for ShellCheck (tests/shellcheck.sh) and cargo, with its clippy and rustfmt. The tests use a fake herdr and gh, a temp
 # HOME and temp git repos, so they touch nothing real and need no network.
 # The checks of all test files run side by side, and the lints beside them: as many at once as half the
-# cores, or as COH_AT_ONCE says.
+# cores, or as HEEL_AT_ONCE says.
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -29,7 +29,7 @@ lint() {
   shellcheck=$(tests/shellcheck.sh 2>&1) || { echo "FAIL  shellcheck: $shellcheck"; return 1; }
   [[ $shellcheck != *$'\n'* ]] || echo "${shellcheck#*$'\n'}"
   # shellcheck disable=SC2016  # for the bash that it's run in
-  printf '%s\n' .github/*.sh get.sh bin/coh bin/*.sh agents/*.sh install.sh release/*.sh dashboard/*.sh skills/co*/*.sh tests/*.sh tests/fakes/* |
+  printf '%s\n' .github/*.sh get.sh bin/heel bin/*.sh agents/*.sh install.sh release/*.sh dashboard/*.sh skills/heel*/*.sh tests/*.sh tests/fakes/* |
     xargs -P "$at_once" -n 1 bash -c 'args=(-x)
       # Functions run by name, through `check` or `start`: ShellCheck cannot see that.
       [[ $1 != tests/*.sh ]] || args+=("--exclude=SC2317,SC2329")
@@ -54,10 +54,10 @@ rust() {
 results=$(mktemp -d) && [[ -n $results && -d $results ]] || { echo "FAIL  run.sh: mktemp -d gave no folder"; exit 1; }
 trap 'rm -rf "$results"' EXIT
 names=() pids=() failed=() marks=() late=() picked=""
-limit=${COH_LIMIT:+$((SECONDS + COH_LIMIT))}
-export -n COH_LIMIT
+limit=${HEEL_LIMIT:+$((SECONDS + HEEL_LIMIT))}
+export -n HEEL_LIMIT
 time_is_up() { [[ -n $limit ]] && (( SECONDS >= limit )); }
-at_once=${COH_AT_ONCE:-$(( $(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2) / 2 ))}
+at_once=${HEEL_AT_ONCE:-$(( $(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2) / 2 ))}
 (( at_once >= 1 )) || at_once=1
 mkfifo "$results/slots" && exec 8<>"$results/slots" || exit 1
 printf '%*s' "$at_once" '' | tr ' ' . >&8
@@ -89,16 +89,16 @@ start_tests() {
   while IFS= read -r file; do
     suite=${file##*/test-}
     marks[${#names[@]}]="$results/${suite%.sh}.$begun.finished"
-    start "$file" env COH_SLOTS="$results/slots" COH_PART="$part $begun" COH_ROUND="${round:-}" bash "$file"
+    start "$file" env HEEL_SLOTS="$results/slots" HEEL_PART="$part $begun" HEEL_ROUND="${round:-}" bash "$file"
     begun=$((begun + 1))
   done < <(ls -S "$@")
 }
 
-# start_touched <since> <main>: round by round, only the checks of that one. lib.sh begins none after $COH_UNTIL.
+# start_touched <since> <main>: round by round, only the checks of that one. lib.sh begins none after $HEEL_UNTIL.
 start_touched() {
   local files round last
   tests/touched.py "$@" >"$results/rounds" || { echo "FAIL  run.sh: tests/touched.py can't tell what goes with this change"; exit 1; }
-  COH_UNTIL=$(( $(date +%s) + ${COH_SECONDS:-35} )); export COH_UNTIL
+  HEEL_UNTIL=$(( $(date +%s) + ${HEEL_SECONDS:-35} )); export HEEL_UNTIL
   picked=$(grep -c ' ' "$results/rounds")
   start shellcheck lint
   if grep -qx rust "$results/rounds"; then start rust rust; fi
@@ -112,7 +112,7 @@ start_touched() {
   room=$((at_once * 2))  # a test file only waits: its checks have a slot each
   last=$(sed -n 's/.* //p' "$results/rounds" | sort -n | tail -n 1)
   for ((round = 0; round <= ${last:--1}; round++)); do
-    (( $(date +%s) < COH_UNTIL )) || break
+    (( $(date +%s) < HEEL_UNTIL )) || break
     files=()
     while IFS= read -r file; do files+=("tests/test-$file.sh"); done < <(sed -n "s/:.* $round\$//p" "$results/rounds" | sort -u)
     [[ ${#files[@]} -eq 0 ]] || start_tests "${files[@]}"
@@ -123,7 +123,7 @@ start_touched() {
 start_checks() {
   local files=() file round=0
   printf '%s 0\n' "$@" >"$results/rounds"
-  export COH_UNTIL=9999999999
+  export HEEL_UNTIL=9999999999
   while IFS= read -r file; do files+=("tests/test-$file.sh"); done < <(printf '%s\n' "${@%%:*}" | sort -u)
   start_tests "${files[@]}"
 }
@@ -137,8 +137,8 @@ case ${1:-} in
       echo "run.sh: --part takes one like 0/4, up to 3/4" >&2; exit 2
     fi
     part="${2/\// }" files=()
-    if [[ -n ${COH_SINCE:-} ]] && ! tests/touched.py --left-out "$COH_SINCE" >"$results/out"; then
-      echo "run.sh: can't tell what changed since $COH_SINCE, so nothing is left out"; : >"$results/out"
+    if [[ -n ${HEEL_SINCE:-} ]] && ! tests/touched.py --left-out "$HEEL_SINCE" >"$results/out"; then
+      echo "run.sh: can't tell what changed since $HEEL_SINCE, so nothing is left out"; : >"$results/out"
     fi
     for file in tests/test-*.sh; do
       name=${file#tests/test-}
@@ -189,7 +189,7 @@ sort -k 2nr "$results"/*.*.status 2>/dev/null | awk '{ n++; if (n <= 5) { s = $2
 without=""
 if [[ -s $results/out ]]; then
   while read -r name script count; do
-    echo "left out: the $count checks of tests/test-$name.sh. They are about $script, and nothing of that changed since ${COH_SINCE:0:7}. On main and for a release they run"
+    echo "left out: the $count checks of tests/test-$name.sh. They are about $script, and nothing of that changed since ${HEEL_SINCE:0:7}. On main and for a release they run"
   done <"$results/out"
   without=", without those left out"
 fi

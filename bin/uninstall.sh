@@ -1,22 +1,23 @@
-# shellcheck shell=bash disable=SC2154  # some variables are bin/coh's
-# Sourced by bin/coh for `coh uninstall`: takes away what install.sh and get.sh put in place for co-herdr
+# shellcheck shell=bash disable=SC2154  # some variables are bin/heel's
+# Sourced by bin/heel for `heel uninstall`: takes away what install.sh and get.sh put in place for Heel
 # itself, after a yes. Never the user's: their settings, rules and lists stay, and so do their projects with all
-# branches and worktrees, a clone of co-herdr that isn't surely as get.sh made it, and the tools, which other
+# branches and worktrees, a clone of Heel that isn't surely as get.sh made it, and the tools, which other
 # things may use.
 # shellcheck source=bin/key.sh
 source "$(dirname "$self")/key.sh"
 # shellcheck source=bin/version.sh
 source "$(dirname "$self")/version.sh"
 
-# is_only_ours <clone>: whether it's the one that get.sh made, and all in it is surely ours: a file by the name that we give it,
-# and a commit because GitHub has it. If not, $theirs says why it stays. What git can't tell isn't sure either.
+# is_only_ours <clone>: whether it's the one that get.sh made, in $place, and all in it is surely ours: a file by the name that we
+# give it, and a commit because GitHub has it. If not, $theirs says why it stays. What git can't tell isn't sure either.
 is_only_ours() {
-  local files hooks trees github refs ref id commits known=(refs/remotes/origin/main) place=$HOME/.local/share/co-herdr
+  local files hooks trees github refs ref id commits known=(refs/remotes/origin/main)
   theirs="you made it yourself"
+  for place in "$HOME/.local/share/heel" "$old_clone"; do [[ ! $1 -ef $place ]] || break; done
   [[ -d $place && ! -L $place && $1 -ef $place ]] && is_clone "$1" || return 1
   theirs="it may have files of yours in it"
   # Also those that git ignores, and those whose changes it was told not to show.
-  files=$(git -C "$1" status --porcelain --ignored --untracked-files=all | sed -E '/^!! dashboard\/bin\/((coh-panes|settings)-[0-9a-f]{12}|tried)$/d' \
+  files=$(git -C "$1" status --porcelain --ignored --untracked-files=all | sed -E "/^!! dashboard\/bin\/((heel-panes|$old_program|settings)-[0-9a-f]{12}|tried)\$/d" \
     && git -C "$1" ls-files -v | sed -E '/^H /d; s/^. /& /') || return 1
   if [[ -n $files ]]; then theirs+=", such as $(head -n 1 <<<"${files#???}" | cut -c 1-80)"; return 1; fi
   hooks=$(find "$1/.git/hooks" -mindepth 1 ! -name '*.sample' 2>/dev/null) || [[ ! -e $1/.git/hooks ]] || return 1
@@ -36,7 +37,7 @@ is_only_ours() {
     esac
   done <<<"$refs"
   # A commit can also be one that nothing leads to anymore, here or at GitHub, where a branch it was pushed to can be gone. So what
-  # counts is main, which only grows, and what GitHub has now. A release that coh update got is on no branch that this clone knows.
+  # counts is main, which only grows, and what GitHub has now. A release that heel update got is on no branch that this clone knows.
   while read -r id; do known+=("$id"); done < <(cut -f 1 <<<"$github" | git -C "$1" cat-file --batch-check='%(objecttype) %(objectname)' | sed -nE 's/^(commit|tag) //p')
   commits=$(git -C "$1" log --format=%h --all --reflog --not "${known[@]}") && [[ -z $commits ]]
 }
@@ -50,24 +51,27 @@ leads_into() {
 }
 
 uninstall() {
-  local yes=false clone running="" tmp link links=() kept_files=() file answer keeps_clone=true theirs="" sidebar="$dashboard/sidebar.sh"
+  local yes=false clone place running="" tmp link links=() kept_files=() file answer keeps_clone=true theirs="" sidebar="$dashboard/sidebar.sh"
   case $#:${1:-} in 0:) ;; 1:--yes) yes=true ;; *) wrong uninstall "uninstall doesn't know ${2:-$1}" ;; esac
   clone=$(cd -P "$(dirname "$self")/.." && pwd)
   # A name alone can be left on a pane where nothing runs anymore.
   running=$(in_each_herdr agent list | jq -rs '[.[].result.agents[]? | select(.agent_status != "unknown" or .agent) | .name // empty | select(test("-(coord|general)$"))] | unique | join(", ")' 2>/dev/null) || running=""
   [[ -z $running ]] || die "these still run with it, so nothing was changed: $running. Merge or push what their leads have, end each with /exit, then run this again"
 
-  for link in "$HOME/.local/bin/coh" "$HOME/.local/bin/coordinator" "$HOME"/.claude/skills/* "$HOME"/.claude/themes/*.json "$data/coordinator.md" "$data/dashboard"; do
+  for link in "$HOME/.local/bin/heel" "${old_commands[@]/#/$HOME/.local/bin/}" "$HOME"/.claude/skills/* "$HOME"/.claude/themes/*.json "$data/coordinator.md" "$data/dashboard"; do
     if leads_into "$link" "$clone"; then links+=("$link"); fi
   done
-  # From before the settings had their own folder: links to it.
-  for link in "$old_data" "$older_data"; do
+  # Links to the settings, where they were before, and where they are looked for without XDG_CONFIG_HOME.
+  for link in "$old_data" "$older_data" "$home_data"; do
     if [[ -L $link && $link -ef $data ]] && is_own_link "$link"; then links+=("$link"); fi
   done
   # The one theme that the panes' program writes itself.
-  file="$HOME/.claude/themes/co-herdr-theme.json"; [[ ! -f $file || -L $file ]] || links+=("$file")
-  for file in "$HOME"/.local/bin/*.before-co-herdr* "$HOME"/.claude/{skills,themes}/*.before-co-herdr* "$data"/*.before-co-herdr*; do
-    if [[ -e $file || -L $file ]]; then kept_files+=("$(short "$file")"); fi
+  file="$HOME/.claude/themes/heel-theme.json"; [[ ! -f $file || -L $file ]] || links+=("$file")
+  file="$HOME/.claude/themes/${old_themes}theme.json"; if [[ ! -L $file ]] && is_our_theme "$file"; then links+=("$file"); fi
+  for link in .before-heel "$old_kept"; do
+    for file in "$HOME"/.local/bin/*"$link"* "$HOME"/.claude/{skills,themes}/*"$link"* "$data"/*"$link"*; do
+      if [[ -e $file || -L $file ]]; then kept_files+=("$(short "$file")"); fi
+    done
   done
   ! is_only_ours "$clone" || keeps_clone=false
   tmp=$(mktemp -d) && [[ -n $tmp ]] || die "mktemp -d gave no folder"
@@ -75,13 +79,13 @@ uninstall() {
   echo "This takes away:"
   if has_plugin; then echo "  - the plugin in herdr"; fi
   if has_key; then echo "  - the key in herdr's config"; fi
-  if has_look; then echo "  - co-herdr's look in herdr's config"; fi
-  echo "  - the command coh, its skills for Claude Code, and its other links"
-  $keeps_clone || echo "  - co-herdr itself, in $(short "$clone")"
-  ! $keeps_clone || echo "co-herdr itself stays in $(short "$clone"), as $theirs."
+  if has_look; then echo "  - Heel's look in herdr's config"; fi
+  echo "  - the command heel, its skills for Claude Code, and its other links"
+  $keeps_clone || echo "  - Heel itself, in $(short "$clone")"
+  ! $keeps_clone || echo "Heel itself stays in $(short "$clone"), as $theirs."
   echo "Your settings stay, and so do your projects, with every branch and worktree in them."
   if ! $yes; then
-    [[ -t 0 ]] || die "there is no terminal to ask you in, so nothing was changed. To go ahead without being asked: coh uninstall --yes"
+    [[ -t 0 ]] || die "there is no terminal to ask you in, so nothing was changed. To go ahead without being asked: heel uninstall --yes"
     printf 'Go ahead? [y/N] '
     read -r answer || answer=n
     case $answer in [yY] | [yY][eE][sS]) ;; *) rm -rf "$tmp"; echo "Nothing was changed."; return 1 ;; esac
@@ -95,16 +99,16 @@ uninstall() {
   if has_plugin; then herdr plugin uninstall "$plugin_id" >/dev/null || echo "herdr still has the plugin. To take it away: herdr plugin uninstall $plugin_id"; fi
   rm -rf "$tmp"
   for link in ${links[@]+"${links[@]}"}; do rm -f "$link"; done
-  if ! $keeps_clone; then rm -rf "$HOME/.local/share/co-herdr"; fi
+  if ! $keeps_clone; then rm -rf "$place"; fi
 
-  echo "co-herdr is uninstalled. Still there:"
+  echo "Heel is uninstalled. Still there:"
   echo "  - your settings, rules and lists: $(short "$data")"
-  if $keeps_clone; then echo "  - co-herdr itself, in $(short "$clone"), as $theirs"; fi
+  if $keeps_clone; then echo "  - Heel itself, in $(short "$clone"), as $theirs"; fi
   if [[ ${#kept_files[@]} -gt 0 ]]; then
     echo "  - yours, moved out of the way when it was installed. You can give them their names back:"
     printf '      %s\n' "${kept_files[@]}"
   fi
   echo "  - herdr, Claude Code and the other tools, herdr's hook and skill in Claude Code, and ~/.local/bin on your PATH"
 }
-# has_look: whether the lines of `coh sidebar --write` are in herdr's config.
-has_look() { [[ -r $herdr_config ]] && grep '^[^#]*/coh bar"' "$herdr_config" >/dev/null; }
+# has_look: whether the lines of `heel sidebar --write` are in herdr's config.
+has_look() { [[ -r $herdr_config ]] && grep -e '^[^#]*/heel bar"' -e "^[^#]*/${old_commands[0]} bar\"" "$herdr_config" >/dev/null; }

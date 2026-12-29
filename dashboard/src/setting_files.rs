@@ -4,7 +4,7 @@
 //!     projects/<project>.md         the settings of one project, where it differs
 //!     projects/notes/<project>.md   its rules and its "Next up" list
 //!     backup/                       files as they were before `tidy` or `carry` changed them
-//!     state/settings.lock           a link to the number of the process that writes, as older versions of co-herdr have it too
+//!     state/settings.lock           a link to the number of the process that writes, as older versions of Heel have it too
 //!
 //! They are the user's: some are links into a repo of theirs, and an editor or another tool that knows no lock can write
 //! in them at any time. So each is changed as a whole and only if it's still what was read, and a link stays one.

@@ -1,5 +1,5 @@
 ---
-name: coh-review
+name: heel-review
 description: "Have a topic's diff reviewed before its pull request is reported as done, as much as the project asks for: a fresh reviewer's skim for major problems (the default), a thorough code review, or none. Use as a lead once your change works."
 user-invocable: false
 ---
@@ -14,7 +14,7 @@ afterwards that this was done.
 ## How much
 
 The `Review` setting says how much, and your brief repeats it. Without one, ask
-the coh-settings skill's `settings.sh get Review`:
+the heel-settings skill's `settings.sh get Review`:
 
 | `Review:` | what happens |
 |---|---|

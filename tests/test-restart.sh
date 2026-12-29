@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What a restart of herdr does to a lead or a worker: how herdr is told to start it again, and that one that
-# was cut off goes on. skills/coh-watch/hook.sh and agents/claude.sh
+# was cut off goes on. skills/heel-watch/hook.sh and agents/claude.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/turns.sh
@@ -15,7 +15,7 @@ wakes() { [[ $status -eq 2 ]] || fail "it wasn't woken: $status $out"; has "go o
 stays() { equals "$status$out" 0; }
 
 herdr_is_told_how_to_start_it_again() {
-  passes "$root/skills/coh-kickoff/start-lead.sh" fix/x --model opus --effort high
+  passes "$root/skills/heel-kickoff/start-lead.sh" fix/x --model opus --effort high
   local file="$repo/.git/worktrees/fix-x/turns/fix-x.settings.json"
   called "herdr agent start fix-x --kind claude --pane pNew -- --permission-mode auto --model opus --effort high --settings $file"
   [[ $(find "$file" -perm 600) ]] || fail "$(ls -l "$file")"
@@ -26,17 +26,23 @@ herdr_is_told_how_to_start_it_again() {
   : >"$FAKE/calls"; event Stop '{session_id: "abc-1", background_tasks: []}'; called "$told"
 }
 
-# And not with a command that is out of date by then: coh resume reads the settings when it runs.
+# And not with a command that is out of date by then: heel resume reads the settings when it runs.
 a_coordinator_has_herdr_start_it_by_its_name() {
+  # shellcheck source=bin/old-names.sh
+  source "$root/bin/old-names.sh"
   mkdir -p "$HOME/.config/heel" "$T/bin"; echo role >"$HOME/.config/heel/coordinator.md"
-  passes "$root/bin/coh" init "$repo"; equals "$(sed -n 's/^herdr agent start app-coord .* --settings //p' "$FAKE/calls" | jq -r '.hooks.SessionStart[0].hooks[0].rewakeSummary')" "co-herdr: herdr was restarted, so this goes on"
+  passes "$root/bin/heel" init "$repo"; equals "$(sed -n 's/^herdr agent start app-coord .* --settings //p' "$FAKE/calls" | jq -r '.hooks.SessionStart[0].hooks[0].rewakeSummary')" "Heel: herdr was restarted, so this goes on"
   local who told HERDR_PANE_ID=w1 TURN_START; export HERDR_PANE_ID TURN_START; unset TURN_FILE
   for who in app-coord app-general; do
-    TURN_START=$(sed -n "s/^herdr agent start $who .* --settings //p" "$FAKE/calls" | jq -r .env.TURN_START); told="report-agent-session w1 --source turns --agent claude --agent-session-id abc-1 -- coh resume $who --back abc-1"
-    event Stop '{session_id: "abc-1"}'; not_called "-- coh resume $who"  # there is no coh that is this one
-    ln -sf "$root/bin/coh" "$T/bin/coh"; PATH="$T/bin:$PATH" begun startup; stays; not_called "-- coh resume $who"  # it has no conversation yet
-    PATH="$T/bin:$PATH" event Stop '{session_id: "abc-1"}'; called "$told"; rm "$T/bin/coh"
+    TURN_START=$(sed -n "s/^herdr agent start $who .* --settings //p" "$FAKE/calls" | jq -r .env.TURN_START); told="report-agent-session w1 --source turns --agent claude --agent-session-id abc-1 -- heel resume $who --back abc-1"
+    event Stop '{session_id: "abc-1"}'; not_called "-- heel resume $who"  # there is no heel that is this one
+    ln -sf "$root/bin/heel" "$T/bin/heel"; PATH="$T/bin:$PATH" begun startup; stays; not_called "-- heel resume $who"  # it has no conversation yet
+    PATH="$T/bin:$PATH" event Stop '{session_id: "abc-1"}'; called "$told"
+    # One that runs since before the name Heel has the old command in there, and gets the new one.
+    TURN_START=$(jq -c --arg old "${old_commands[0]}" '.[0] = $old' <<<"$TURN_START")
+    PATH="$T/bin:$PATH" event Stop '{session_id: "abc-2"}'; stays; called "${told//abc-1/abc-2}"; rm "$T/bin/heel"
   done
+  TURN_START='["other"]' event Stop '{session_id: "abc-1"}'; stays; not_called "-- other"
 }
 
 nothing_is_told_without_all_of_it() { lead; export HERDR_PANE_ID=w1; begun startup; stays; not_called report-agent-session; }
@@ -73,10 +79,10 @@ one_on_hold_waits() {
 without_resume_it_waits_for_a_prompt() {
   lead; asks; local value
   for value in off maybe; do
-    "$root/skills/coh-settings/settings.sh" set Resume off >/dev/null; sed -i.old "s/Resume:.*/Resume: $value/" "$HOME/.config/heel/projects/app.md"
+    "$root/skills/heel-settings/settings.sh" set Resume off >/dev/null; sed -i.old "s/Resume:.*/Resume: $value/" "$HOME/.config/heel/projects/app.md"
     again; stays; passes "$wait_agent" feat-x --now; equals "$out" "feat-x cut off: it was started again in the middle of its work"
   done
-  "$root/skills/coh-settings/settings.sh" set Resume on >/dev/null; asks; again; wakes
+  "$root/skills/heel-settings/settings.sh" set Resume on >/dev/null; asks; again; wakes
 }
 
 # Only a turn that is over makes a handover count, and any later one ends it.
@@ -97,21 +103,21 @@ what_it_has_scheduled_wakes_it_anyway() {
 }
 
 a_worker_goes_on_and_a_finished_one_does_not() {
-  lead; export HERDR_COORD_WORKER=1; prompt "From your lead: write the tests"; equals "$(kept '[.turn.by, .owed]')" '["lead",true]'
+  lead; export HEEL_WORKER=1; prompt "From your lead: write the tests"; equals "$(kept '[.turn.by, .owed]')" '["lead",true]'
   again; wakes; prompt "<task-notification>"; stop "All written."; again; stays
   prompt "hi, what is this about?"; equals "$(kept '[.turn.by, .owed]')" '["user",false]'; again; stays  # the user, in its tab
 }
 
 a_workers_lead_isnt_taken_for_the_user() {
-  lead; export HERDR_COORD_WORKER=1; prompt "$(sed 's/<lead>/feat-x/' "$root/skills/coh-kickoff/worker-brief.md")"; stop "Written."
+  lead; export HEEL_WORKER=1; prompt "$(sed 's/<lead>/feat-x/' "$root/skills/heel-kickoff/worker-brief.md")"; stop "Written."
   passes "$wait_agent" feat-x; has "it said: Written."; lacks "the user wrote"
 }
 
 # herdr doesn't give the tab of a worker its variable again.
 a_worker_stays_a_worker() {
   worktree feat/x; cd "$path" || exit 1; workspace w1 "$path" feat-x; agent w1 feat-x working
-  HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
-  equals "$(session_settings feat-x-tests | jq -c '[.env.HERDR_COORD_WORKER, .permissions.deny]')" '["1",["AskUserQuestion"]]'
+  HERDR_WORKSPACE_ID=w1 passes "$root/skills/heel-kickoff/start-worker.sh" tests
+  equals "$(session_settings feat-x-tests | jq -c '[.env.HEEL_WORKER, .permissions.deny]')" '["1",["AskUserQuestion"]]'
 }
 
 check herdr_is_told_how_to_start_it_again

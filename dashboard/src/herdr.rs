@@ -55,7 +55,7 @@ pub fn tell(request: &str) -> io::Result<String> {
 }
 
 fn request(method: &str, params: Value) -> String {
-    json!({"id": "coh", "method": method, "params": params}).to_string()
+    json!({"id": "heel", "method": method, "params": params}).to_string()
 }
 
 /// herdr's answer to one request, with its `result` or its `error`.

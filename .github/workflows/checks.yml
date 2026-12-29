@@ -78,7 +78,7 @@ jobs:
       - run: dashboard/fetch.sh || rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - run: tests/run.sh --part ${{ strategy.job-index }}/${{ strategy.job-total }}
         env:
-          COH_AT_ONCE: 4  # as many as cores: the checks mostly wait
+          HEEL_AT_ONCE: 4  # as many as cores: the checks mostly wait
           CARGO_PROFILE_RELEASE_OPT_LEVEL: 1
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16

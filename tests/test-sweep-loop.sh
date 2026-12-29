@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# skills/coh-cleanup/sweep-loop.sh, with rounds a second apart
+# skills/heel-cleanup/sweep-loop.sh, with rounds a second apart
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-loop="$root/skills/coh-cleanup/sweep-loop.sh"
+loop="$root/skills/heel-cleanup/sweep-loop.sh"
 log() { cat "$HOME/.config/heel/state/app.sweep.log"; }
 lock() { readlink "$repo/.git/herdr-coord-sweep"; }
 # session: a stand-in for the Claude session that starts the loop. It ends with the check.

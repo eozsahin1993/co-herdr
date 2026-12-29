@@ -1,11 +1,13 @@
-# co-herdr
+# Heel
+
+herdr manages your agents. Heel manages your tasks.
 
 **A structured team of AI agents, in your terminal.** You talk to one coordinator, at your computer or from your phone. Every
 task gets a lead, and workers when it's worth splitting. You see all of it live, and hear when someone needs you.
 
-[herdr](https://herdr.dev/tui/) manages your agents: panes, tabs, and who is busy. co-herdr manages your tasks: how one is
-split, who does it, and how it's reviewed and merged. It's opinionated: those decisions are made, so you just say what you
-want, and you can [change them](docs/settings.md). It works with Claude Code, and no other agent yet.
+[herdr](https://herdr.dev/tui/) takes care of panes, tabs, and who is busy. Heel takes care of how a task is split, who does
+it, and how it's reviewed and merged. It's opinionated: those decisions are made, so you just say what you want, and you can
+[change them](docs/settings.md). It works with Claude Code, and no other agent yet.
 
 ![The herdr window. At the left, the sessions, and below them who needs you and why. In the middle, the chat with the coordinator. At the right, the report with how far each task is, from work to merged, and below it the tokens of each task. The plan's limits are at the top.](docs/pictures/layout.png)
 
@@ -64,10 +66,10 @@ gh auth login
 On Linux without Homebrew, get herdr with `curl -fsSL https://herdr.dev/install.sh | sh`, and the others from your package
 manager. Then run `gh auth login`.
 
-This herdr is the terminal version, and co-herdr is tested with its version 0.9.5. The Herdr desktop app is a different
-program, and co-herdr isn't made for it.
+This herdr is the terminal version, and Heel is tested with its version 0.9.5. The Herdr desktop app is a different
+program, and Heel isn't made for it.
 
-**2. Put `~/.local/bin` on your `PATH`,** where `coh` goes, and herdr's own Linux installer puts herdr. Skip this if
+**2. Put `~/.local/bin` on your `PATH`,** where `heel` goes, and herdr's own Linux installer puts herdr. Skip this if
 `echo $PATH` shows it already. Else run this, and open a new terminal window:
 
 ```bash
@@ -76,17 +78,17 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 
 With bash, use `~/.bashrc` on Linux and `~/.bash_profile` on a Mac.
 
-**3. Get co-herdr.**
+**3. Get Heel.**
 
 ```bash
-git clone https://github.com/eozsahin1993/herdr-heel ~/co-herdr
-~/co-herdr/install.sh
+git clone https://github.com/eozsahin1993/herdr-heel ~/herdr-heel
+~/herdr-heel/install.sh
 herdr integration install claude
-coh --version
+heel --version
 ```
 
 The third line adds a small hook to Claude Code. With it, the report can show what a lead asks you. The last one only
-checks that `coh` is there.
+checks that `heel` is there.
 
 ## Your first task
 
@@ -112,7 +114,7 @@ Say yes when it asks whether you trust the folder, then type `/exit`.
 **3. Start the coordinator.** In the same pane:
 
 ```bash
-coh init ~/code/website
+heel init ~/code/website
 ```
 
 This takes about a minute, and prints where the coordinator is. It's then in the list at the left, as `coordinator`.
@@ -204,7 +206,7 @@ approved on GitHub.
 ### Review, and merge
 
 - **Merge:** tell the coordinator "merge #42", or merge it on GitHub. Either way, the lead is cleaned up afterwards, within the hour. To
-  do it at once, type `/coh cleanup` in the lead.
+  do it at once, type `/heel cleanup` in the lead.
 - **Ask for a change:** tell the coordinator what should be different. The lead changes it, and it comes back to you.
 - **Stop being asked:** say "from now on, merge by yourself". It then merges what passed the review and CI.
 
@@ -230,36 +232,36 @@ Control](https://code.claude.com/docs/en/remote-control). It doesn't work with a
 ### Stop, and come back
 
 - **Close herdr:** press `ctrl+b`, then `q`. Everything goes on running. `herdr` brings you back.
-- **After a reboot:** open `herdr`, click your project at the left, here `website`, and type `coh resume` there.
+- **After a reboot:** open `herdr`, click your project at the left, here `website`, and type `heel resume` there.
 - **The report or the usage is gone:** ask the coordinator to open it again.
 
 ### Change a setting
 
 Tell the coordinator: "review more thoroughly", "at most two leads at once". That counts for all your projects, unless
-you add "in this project". Only who merges is always for one project. Or type `/coh settings` in its chat: a table
+you add "in this project". Only who merges is always for one project. Or type `/heel settings` in its chat: a table
 opens to flip them in. [What you can set](docs/settings.md)
 
 ### Update
 
 ```bash
-coh update
+heel update
 ```
 
 ## The commands
 
-You mostly just talk to the coordinator. There is one name to remember: `/coh` in Claude, and `coh` in a terminal in herdr.
+You mostly just talk to the coordinator. There is one name to remember: `/heel` in Claude, and `heel` in a terminal in herdr.
 
 | | In Claude | In a terminal |
 |---|---|---|
-| start a project's coordinator, or bring it back | `/coh` | `coh init ~/code/website`, `coh resume` |
-| see the report, or the usage | `/coh report`, `/coh usage`: a list, also for your phone | `coh report`, `coh usage`: live in that terminal, until Ctrl-C |
-| open the report and the usage beside the coordinator again | `/coh report`, `/coh usage` | `coh layout` |
-| see the settings, and change them | `/coh settings`, then say what you want changed | `coh settings`: a table to flip them in |
-| start a lead for a task | `/coh kickoff <topic>` | |
-| clean up finished tasks | `/coh cleanup` | |
-| have the coordinator do something itself, without a lead | `/coh yourself <task>` | |
-| get the latest release | | `coh update` |
-| see the commands, or one with its flags | | `coh help`, `coh help init` |
+| start a project's coordinator, or bring it back | `/heel` | `heel init ~/code/website`, `heel resume` |
+| see the report, or the usage | `/heel report`, `/heel usage`: a list, also for your phone | `heel report`, `heel usage`: live in that terminal, until Ctrl-C |
+| open the report and the usage beside the coordinator again | `/heel report`, `/heel usage` | `heel layout` |
+| see the settings, and change them | `/heel settings`, then say what you want changed | `heel settings`: a table to flip them in |
+| start a lead for a task | `/heel kickoff <topic>` | |
+| clean up finished tasks | `/heel cleanup` | |
+| have the coordinator do something itself, without a lead | `/heel yourself <task>` | |
+| get the latest release | | `heel update` |
+| see the commands, or one with its flags | | `heel help`, `heel help init` |
 
 [All commands](docs/commands.md)
 
@@ -269,7 +271,7 @@ You mostly just talk to the coordinator. There is one name to remember: `/coh` i
 - [Settings](docs/settings.md): reviews, merging, permissions, models, and using fewer tokens.
 - [The dashboard](docs/dashboard.md): the report, the usage, and a calmer look for herdr itself.
 - [How it works inside](docs/how-it-works.md): workers, skills, files, and what the installer puts where.
-- [Working on co-herdr](docs/developing.md), and [running it on another agent](agents/README.md) than Claude Code.
+- [Working on Heel](docs/developing.md), and [running it on another agent](agents/README.md) than Claude Code.
 - [Releases](https://github.com/eozsahin1993/herdr-heel/releases): what's new. [Uninstall](docs/commands.md#uninstalling).
 
 [MIT license](LICENSE)

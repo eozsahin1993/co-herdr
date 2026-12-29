@@ -1,5 +1,5 @@
-//! The settings: which value is in force, and the commands of skills/coh-settings/settings.sh, which hands them on to
-//! `coh-panes settings.sh <folder of the settings> …`. The panes use them without starting anything.
+//! The settings: which value is in force, and the commands of skills/heel-settings/settings.sh, which hands them on to
+//! `heel-panes settings.sh <folder of the settings> …`. The panes use them without starting anything.
 //!
 //! This is the only place that decides which value is in force: the project's own, else the one for all projects, else the
 //! default. Only Merge is never taken from the file for all projects: a new project, perhaps with real users, would then be
@@ -83,7 +83,7 @@ impl Place {
     /// Of the clone that this program is in.
     pub fn new(data: &str, apart: bool) -> Self {
         let [agents, queue] =
-            ["agents", "skills/coh-kickoff/queue.sh"].map(|name| crate::clone().join(name).to_string_lossy().into_owned());
+            ["agents", "skills/heel-kickoff/queue.sh"].map(|name| crate::clone().join(name).to_string_lossy().into_owned());
         Place {
             data: data.to_owned(),
             agents: Arc::new(Agents::new(&agents, data, apart)),
@@ -515,7 +515,7 @@ impl Settings {
                 vec![format!("it counts for workers started from now on, not for leads: those have Lead {part}")]
             }
             Some(Role::Coordinator) => {
-                let restart = "close its Claude, and run coh resume in a terminal";
+                let restart = "close its Claude, and run heel resume in a terminal";
                 let mut when = vec![format!("it counts once the coordinator is restarted: {restart}")];
                 if part == "model" && ["", "default"].contains(&self.now(key)?.as_str()) {
                     when.push(
@@ -625,7 +625,7 @@ impl Settings {
         self.is_shared = self.is_shared || !(self.is_project || there);
     }
 
-    /// The table of `coh settings`.
+    /// The table of `heel settings`.
     pub fn table(&mut self) -> Result<crate::setting_table::Content> {
         self.for_all_outside();
         if self.is_shared {
@@ -974,7 +974,7 @@ pub fn script(data: &str, words: &[&str]) -> ! {
             exit(1)
         }
         Some(Wrong::Usage) => {
-            let script = fs::read_to_string(crate::clone().join("skills/coh-settings/settings.sh")).unwrap_or_default();
+            let script = fs::read_to_string(crate::clone().join("skills/heel-settings/settings.sh")).unwrap_or_default();
             let usage = script.lines().skip_while(|line| !line.starts_with("#   settings.sh "));
             usage.map_while(|line| line.strip_prefix("# ")).for_each(|line| say(&mut io::stderr(), line));
             exit(2)

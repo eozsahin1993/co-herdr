@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# coh open, as typed and as the key in herdr runs it. What init and resume do themselves is checked in
+# heel open, as typed and as the key in herdr runs it. What init and resume do themselves is checked in
 # test-coordinator.sh, test-init.sh and test-resume.sh.
 # shellcheck source=tests/throwaway.sh
 source "$(dirname "$0")/throwaway.sh"
@@ -8,7 +8,7 @@ source "$(dirname "$0")/lib.sh"
 # shellcheck disable=SC2086  # words
 only_tools $system_tools git jq curl
 
-coh="$root/bin/coh"
+heel="$root/bin/heel"
 prepare() {
   mkdir -p "$HOME/.config/heel/projects" "$T/bin"; echo role >"$HOME/.config/heel/coordinator.md"
   printf '#!/bin/sh\n:\n' >"$T/bin/sleep"; chmod +x "$T/bin/sleep"; export PATH="$T/bin:$PATH"  # no waiting
@@ -27,10 +27,10 @@ nothing_started() { not_called " create "; not_called "worktree open"; not_calle
 # key <folder>: what herdr runs for the key, in the folder of the pane that has the focus.
 key() {
   HERDR_PLUGIN_ID=heel HERDR_PLUGIN_ACTION_ID=open HERDR_PLUGIN_CONTEXT_JSON=$(jq -nc --arg dir "$1" '{focused_pane_cwd: $dir, workspace_cwd: "/"}') \
-    python3 -I "$root/tests/terminal.py" --none -- "$coh" open
+    python3 -I "$root/tests/terminal.py" --none -- "$heel" open
 }
 # window [<text> <keys>]...: what then runs in the small window.
-window() { HERDR_PLUGIN_ID=heel HERDR_PLUGIN_ENTRYPOINT_ID=open python3 -I "$root/tests/terminal.py" "$@" -- "$coh" open; }
+window() { HERDR_PLUGIN_ID=heel HERDR_PLUGIN_ENTRYPOINT_ID=open python3 -I "$root/tests/terminal.py" "$@" -- "$heel" open; }
 
 the_key_goes_to_a_running_one() {
   prepare; worktree app-coord; workspace w1 "$path" coordinator; running w1 "$path"
@@ -64,7 +64,7 @@ nothing_starts_without_a_yes() {
   prepare
   cp -R "$root/dashboard" "$T/dashboard"; rm -rf "$T/dashboard/bin" "$T/dashboard/target"
   rm "$HOME/.config/heel/dashboard"; ln -s "$T/dashboard" "$HOME/.config/heel/dashboard"
-  export COH_PANES_URL="file://$T/none"
+  export HEEL_PANES_URL="file://$T/none"
   passes window "Start one? [Y/n]" 'n\r'; has "can't be shown now"; has "Nothing was started."; nothing_started
 }
 
@@ -95,14 +95,14 @@ what_goes_wrong_stays_until_its_read() {
 
 typed_in_a_pane_it_does_the_same() {
   prepare; worktree app-coord; workspace w1 "$path" coordinator; running w1 "$path"
-  passes "$coh" open; called "agent focus p-w1"
-  exits 2 "$coh" open --nonsense; exits 2 "$coh" open one two
-  exits 1 "$coh" open "$T/nowhere"; has "can't open the folder"
+  passes "$heel" open; called "agent focus p-w1"
+  exits 2 "$heel" open --nonsense; exits 2 "$heel" open one two
+  exits 1 "$heel" open "$T/nowhere"; has "can't open the folder"
 }
 
 without_a_terminal_it_starts_nothing() {
   prepare
-  exits 1 python3 -I "$root/tests/terminal.py" --none -- "$coh" open
+  exits 1 python3 -I "$root/tests/terminal.py" --none -- "$heel" open
   has "no coordinator of $repo runs"; nothing_started
 }
 

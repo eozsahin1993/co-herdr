@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Topics that wait until another one is merged: topic.sh waits, and skills/coh-watch/waiting.sh
+# Topics that wait until another one is merged: topic.sh waits, and skills/heel-watch/waiting.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-watch="$root/skills/coh-watch"
+watch="$root/skills/heel-watch"
 topic="$watch/topic.sh" waiting="$watch/waiting.sh"
-sweep="$root/skills/coh-cleanup/sweep.sh"
+sweep="$root/skills/heel-cleanup/sweep.sh"
 # two: feat/a and feat/b, ten minutes old, each with a worktree, a commit and an idle lead.
 two() {
   local name GIT_COMMITTER_DATE

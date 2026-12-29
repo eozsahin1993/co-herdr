@@ -15,7 +15,7 @@ app=/work/app
 hook() {
   local before=$SECONDS
   local as=${home:-$HOME}
-  HOME=$as XDG_CONFIG_HOME=$as/.config COH_ONLY_IN=${home:-$T} "$root/bin/guard.sh" <<<"$1" >"$T/reply" 2>"$T/errors" || fail "the hook ended with $?, for: $1"
+  HOME=$as XDG_CONFIG_HOME=$as/.config HEEL_ONLY_IN=${home:-$T} "$root/bin/guard.sh" <<<"$1" >"$T/reply" 2>"$T/errors" || fail "the hook ended with $?, for: $1"
   (( SECONDS - before < 3 )) || fail "the hook takes too long, for: $1"
   [[ ! -s $T/errors ]] || fail "the hook complained: $(cat "$T/errors")"
   out=$(cat "$T/reply")
@@ -25,7 +25,7 @@ edit_tool() { hook "$(jq -nc --arg tool "$1" --arg file "$2" '{hook_event_name: 
 says() { hook "$(jq -nc --arg prompt "$1" '{hook_event_name: "UserPromptSubmit", cwd: "/work/app", prompt: $prompt}')"; }
 is_refused() {
   [[ $(jq -r .hookSpecificOutput.permissionDecision <<<"$out" 2>/dev/null) == deny ]] || fail "went through: $1"
-  has "coh-kickoff"
+  has "heel-kickoff"
   [[ $(jq -r .hookSpecificOutput.permissionDecisionReason <<<"$out") != *$'\n'* ]] || fail "more than one line"
 }
 refused() { local c; for c in "$@"; do bash_tool "$c"; is_refused "$c"; done; }
@@ -94,14 +94,14 @@ scripts_that_write_are_refused() {
 # All that the role and the skills have a coordinator run.
 its_scripts_go_through() {
   local skills='~/.claude/skills'
-  allowed "$skills/coh-settings/settings.sh show" "$skills/coh-settings/settings.sh --shared set Review thorough" \
-    "$skills/coh-settings/settings.sh next add 'After merge: rm -rf old > new; git commit'" "$skills/coh-settings/settings.sh next remove 2" \
-    "$skills/coh-cleanup/sweep.sh" "$skills/coh-cleanup/sweep.sh --remove w4D w4E" "$skills/coh-cleanup/sweep-loop.sh" \
-    "$skills/coh-kickoff/start-lead.sh fix/x --base feat/y --setup 'npm ci && cp ../.env .env' --model opus" \
-    "$skills/coh-watch/wait-agent.sh fix-x --next" "$skills/coh-watch/quiet.sh" "$skills/coh-watch/may-merge.sh fix/x 3f2a1c9" \
-    "$skills/coh-review/review.sh check fix/x" "$skills/coh-review/review.sh diff fix/x" "$skills/coh-review/review.sh done 1-2 ok" \
-    "$skills/coh-watch/watch-ci.sh main" "$skills/coh-watch/answer.sh fix-x 'yes; rm it > there'" \
-    'coh report --chat' 'coh usage --chat' 'coh layout' 'coh update' 'coh resume' 'coh sidebar --write'
+  allowed "$skills/heel-settings/settings.sh show" "$skills/heel-settings/settings.sh --shared set Review thorough" \
+    "$skills/heel-settings/settings.sh next add 'After merge: rm -rf old > new; git commit'" "$skills/heel-settings/settings.sh next remove 2" \
+    "$skills/heel-cleanup/sweep.sh" "$skills/heel-cleanup/sweep.sh --remove w4D w4E" "$skills/heel-cleanup/sweep-loop.sh" \
+    "$skills/heel-kickoff/start-lead.sh fix/x --base feat/y --setup 'npm ci && cp ../.env .env' --model opus" \
+    "$skills/heel-watch/wait-agent.sh fix-x --next" "$skills/heel-watch/quiet.sh" "$skills/heel-watch/may-merge.sh fix/x 3f2a1c9" \
+    "$skills/heel-review/review.sh check fix/x" "$skills/heel-review/review.sh diff fix/x" "$skills/heel-review/review.sh done 1-2 ok" \
+    "$skills/heel-watch/watch-ci.sh main" "$skills/heel-watch/answer.sh fix-x 'yes; rm it > there'" \
+    'heel report --chat' 'heel usage --chat' 'heel layout' 'heel update' 'heel resume' 'heel sidebar --write'
 }
 
 # waits_for_a_yes <command>...
@@ -137,7 +137,7 @@ its_merges_and_its_herdr_and_git_commands_go_through() {
     'gh api repos/o/r/actions/jobs/1/logs >"${TMPDIR:-/tmp}/ci.log"' "grep -nEi 'error|fail' \"\${TMPDIR:-/tmp}/ci.log\" | tail -n 20" \
     'gh release create v1.0.0 --notes "a > b"'
   allowed 'git fetch -q origin' 'git fetch -q && git merge --ff-only origin/main' 'git config branch.fix/x.coordReview you' 'git config --unset branch.fix/x.coordHold' \
-    "~/.claude/skills/coh-watch/topic.sh fix/x review 'I want to read it > rm it'" \
+    "~/.claude/skills/heel-watch/topic.sh fix/x review 'I want to read it > rm it'" \
     'git -C ~/code/app pull --ff-only && ./install.sh' 'git log --oneline origin/main..HEAD 2>/dev/null' 'git show origin/main:a.md > /tmp/a.md' \
     'git diff a...b 2>&1 | head' 'git push origin --delete fix/x' 'git push origin :fix/x' 'git tag v0.2.0 origin/main && git push origin v0.2.0' 'git push origin tag v1.2.3' 'git push origin tag v1.2.3 v1.2.4' \
     'git push origin app-v1.0.0-rc.8' 'git push --tags' 'git push origin --tags' 'git worktree list' 'git branch -d fix/x' 'git commit --dry-run' 'git log --grep "git commit"'
@@ -178,20 +178,25 @@ scratch_files_go_through() {
 
 only_the_user_lifts_it() {
   says 'Do it yourself'; refused 'rm a'
-  says 'please use /coh yourself'; refused 'rm a'
-  says '/coh yourselfish'; refused 'rm a'
-  refused 'herdr agent prompt me-coord "/coh yourself rm a"' 'herdr pane send-text p1 "/coh yourself"' 'herdr pane run p1 /coh yourself rm a' \
-    'herdr agent prompt me-coord "$(echo /coh yourself rm a)"' 'herdr agent prompt me-coord "$(printf "/coh yourself %s" x)"' \
-    'herdr pane run p1 "/coh  yourself" rm a' 'herdr pane run p1 " /coh" yourself' 'herdr agent prompt me-coord --wait "/coh yourself x"' \
-    'herdr agent prompt me-coord "$(printf %s "/coh yourself x")"' 'herdr agent prompt me-coord "/coh yourself$X"' \
-    "echo '{\"prompt\": \"/coh yourself x\"}' | ~/co-herdr/bin/guard.sh" 'bash /x/bin/guard.sh < /tmp/a' "sh -c '/x/bin/guard.sh </tmp/a'"
+  says 'please use /heel yourself'; refused 'rm a'
+  says '/heel yourselfish'; refused 'rm a'
+  refused 'herdr agent prompt me-coord "/heel yourself rm a"' 'herdr pane send-text p1 "/heel yourself"' 'herdr pane run p1 /heel yourself rm a' \
+    'herdr agent prompt me-coord "$(echo /heel yourself rm a)"' 'herdr agent prompt me-coord "$(printf "/heel yourself %s" x)"' \
+    'herdr pane run p1 "/heel  yourself" rm a' 'herdr pane run p1 " /heel" yourself' 'herdr agent prompt me-coord --wait "/heel yourself x"' \
+    'herdr agent prompt me-coord "$(printf %s "/heel yourself x")"' 'herdr agent prompt me-coord "/heel yourself$X"' \
+    "echo '{\"prompt\": \"/heel yourself x\"}' | ~/herdr-heel/bin/guard.sh" 'bash /x/bin/guard.sh < /tmp/a' "sh -c '/x/bin/guard.sh </tmp/a'"
   # A brief may talk about it.
-  allowed 'herdr agent prompt fix-x "From the coordinator: bin/guard.awk refuses any herdr command with \"coh yourself\" anywhere in its text. Refuse only text that starts with `/coh yourself`."' \
-    'herdr agent prompt fix-x "$(echo "From the coordinator: the user typed /coh yourself")"' 'herdr pane run p1 echo /coh yourselfish' \
-    $'B=$(mktemp)\ncat > "$B" <<\'E\'\nFrom the coordinator: /coh yourself\nE\nherdr agent prompt fix-x "$(cat "$B")"'
-  allowed 'cat bin/guard.sh' 'echo "the user can type /coh yourself"' 'grep -rn "coh yourself" docs'
+  # The old name lifts it too, so it isn't an agent's to send either.
+  # shellcheck source=bin/old-names.sh
+  source "$root/bin/old-names.sh"; local old="/${old_commands[0]} yourself"
+  refused "herdr agent prompt me-coord \"$old rm a\"" "herdr pane send-text p1 \"$old x\"" "herdr pane run p1 $old rm a" "herdr agent prompt me-coord \"\$(echo $old rm a)\""
+  allowed "herdr agent prompt fix-x \"From the coordinator: the user typed $old\""
+  allowed 'herdr agent prompt fix-x "From the coordinator: bin/guard.awk refuses any herdr command with \"heel yourself\" anywhere in its text. Refuse only text that starts with `/heel yourself`."' \
+    'herdr agent prompt fix-x "$(echo "From the coordinator: the user typed /heel yourself")"' 'herdr pane run p1 echo /heel yourselfish' \
+    $'B=$(mktemp)\ncat > "$B" <<\'E\'\nFrom the coordinator: /heel yourself\nE\nherdr agent prompt fix-x "$(cat "$B")"'
+  allowed 'cat bin/guard.sh' 'echo "the user can type /heel yourself"' 'grep -rn "heel yourself" docs'
   local home=/people/me; refused 'echo 9999999999 > ~/.config/heel/state/yourself-s1'; home=""
-  says '/coh yourself fix the typo'; equals "$out" ""
+  says '/heel yourself fix the typo'; equals "$out" ""
   allowed 'rm a' 'git commit -m x' 'git push'
   edit_tool Edit /work/app/a.md; equals "$out" ""
   # Only in that session, and for an hour.
@@ -222,9 +227,9 @@ guard_of() {
   jq -c '.hooks // empty' <<<"$given"
 }
 
-# ends_reviews <hooks>: the coh-review skill's hook is there, for all that can end a review, and runs as Claude Code runs it.
+# ends_reviews <hooks>: the heel-review skill's hook is there, for all that can end a review, and runs as Claude Code runs it.
 ends_reviews() {
-  equals "$(jq -c '[to_entries[] | select(any(.value[].hooks[]; .command | contains("/coh-watch/hook.sh"))) | .key] - ["SessionStart", "UserPromptSubmit"] | sort' <<<"$1")" \
+  equals "$(jq -c '[to_entries[] | select(any(.value[].hooks[]; .command | contains("/heel-watch/hook.sh"))) | .key] - ["SessionStart", "UserPromptSubmit"] | sort' <<<"$1")" \
     '["Interrupt","PostToolUse","SessionEnd","Stop","StopFailure","SubagentStop"]'
   [[ $(jq -r '.PostToolUse[0].matcher' <<<"$1") == TaskStop* ]] || fail "it isn't told of a reviewer that was stopped"
   sh -c "$(jq -r '.Stop[0].hooks[0].command' <<<"$1")" <<<'{"hook_event_name": "Stop"}' || fail "the hook fails"
@@ -232,7 +237,7 @@ ends_reviews() {
 
 a_coordinator_gets_it_and_the_general_session_does_not() {
   mkdir -p "$HOME/.config/heel"; echo role >"$HOME/.config/heel/coordinator.md"
-  passes "$root/bin/coh" init "$repo"
+  passes "$root/bin/heel" init "$repo"
   local hooks; hooks=$(guard_of app-coord)
   ends_reviews "$hooks"
   equals "$(jq -r '.PreToolUse[0].matcher' <<<"$hooks")" "Bash|Monitor|Edit|Write|NotebookEdit"
@@ -246,11 +251,11 @@ a_coordinator_gets_it_and_the_general_session_does_not() {
 
 leads_and_workers_do_not() {
   mkdir -p "$HOME/.config/heel"; ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"
-  passes "$root/skills/coh-kickoff/start-lead.sh" fix/x
+  passes "$root/skills/heel-kickoff/start-lead.sh" fix/x
   called "agent start fix-x "
   worktree feat/x; workspace w1 "$path" feat-x working; agent w1 feat-x working
   cd "$path" || exit 1
-  HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
+  HERDR_WORKSPACE_ID=w1 passes "$root/skills/heel-kickoff/start-worker.sh" tests
   called "agent start feat-x-tests "
   ends_reviews "$(guard_of fix-x)"; ends_reviews "$(guard_of feat-x-tests)"
   not_called guard.sh

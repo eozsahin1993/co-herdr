@@ -177,7 +177,7 @@ another_shellcheck_is_said() {
 what_takes_too_long_is_left_to_ci_and_named() {
   local pid
   made_up; a_test apple "echo \$\$ >'$T/runs'; sleep 60"; a_test plum "sleep 0"; save "a slow one"
-  export COH_LIMIT=6; passes git push origin feat/x; there feat/x "$(git rev-parse HEAD)"
+  export HEEL_LIMIT=6; passes git push origin feat/x; there feat/x "$(git rev-parse HEAD)"
   has "note  not finished in the time, and left to GitHub: apple:works"; has "1 of the 2 checks that go with the change"
   read -r pid <"$T/runs"; ! kill -0 "$pid" 2>/dev/null || fail "the check goes on"
   lacks "already"; passes tests/before-push.sh; lacks "already"   # so it's still not taken for passed
@@ -195,7 +195,7 @@ what_fails_once_gets_a_second_try() {
 # It did fail, and nothing says that it can pass.
 a_second_try_without_time_is_no_pass() {
   made_up; a_test apple "echo x >>'$T/tries'; (( \$(wc -l <'$T/tries') % 2 == 0 )) || fail 'too slow'; sleep 60"; save "slower still"
-  export COH_LIMIT=5
+  export HEEL_LIMIT=5
   exits 1 git push origin feat/x; has "FAIL  apple: works"; has "note  the second try had no time for apple:works"; lacks "passed its"; there feat/x ""
 }
 
@@ -212,20 +212,20 @@ a_process_in_a_group_of_its_own_ends_too() {
 
 what_has_failed_counts_also_if_the_run_never_ends() {
   made_up; script tests/run.sh 'echo "FAIL  apple: works"; sleep 60'; save "a run that hangs"
-  export COH_LIMIT=1; exits 1 git push origin feat/x; has "FAIL  apple: works"
+  export HEEL_LIMIT=1; exits 1 git push origin feat/x; has "FAIL  apple: works"
   script tests/run.sh 'sleep 60'; save "another"; passes git push origin feat/x; has "left to GitHub: tests/run.sh itself"
 }
 
 after_a_while_none_begins() {
   made_up; script bin/apple.sh 'echo from a tree'; save "a mistake"
-  export COH_SECONDS=0; passes git push origin feat/x; has "0 of the 2 checks that go with the change"
+  export HEEL_SECONDS=0; passes git push origin feat/x; has "0 of the 2 checks that go with the change"
 }
 
 # A check that goes on in a folder that is gone would find the real gh.
 stopped_it_leaves_nothing_running() {
   local push temp pid results own
   # Its own temp folder, and that of the run, which is where its slots are.
-  made_up; a_test apple "echo \"\$\$ \$root \${COH_SLOTS%/*} \$T\" >'$T/runs'; sleep 60"; save "a slow one"
+  made_up; a_test apple "echo \"\$\$ \$root \${HEEL_SLOTS%/*} \$T\" >'$T/runs'; sleep 60"; save "a slow one"
   tests/before-push.sh >/dev/null 2>&1 & push=$!
   for _ in {1..150}; do [[ ! -s $T/runs ]] || break; sleep 0.1; done
   read -r pid temp results own <"$T/runs" || fail "it never began"

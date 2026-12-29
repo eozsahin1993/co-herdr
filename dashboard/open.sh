@@ -8,7 +8,7 @@
 #   open.sh --only settings                     the settings, below Claude, until the user is done with them
 #   open.sh <pane id> <folder> [--no-repo]      beside that pane, for a new coordinator
 #
-# Safe to run again, as `coh layout` does. It goes by the panes' names:
+# Safe to run again, as `heel layout` does. It goes by the panes' names:
 # - a missing pane is opened in its place, never a second one of a name;
 # - the report or the usage is started again only in the pane of that name, and
 #   only while that sits at a shell prompt that is surely empty, as after a restart of herdr;
@@ -27,7 +27,7 @@ source "$(cd "$(dirname "$0")" && pwd)/binary.sh"
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../bin/installed.sh"
 # shellcheck source=bin/prompt.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../bin/prompt.sh"
-empty=${COH_EMPTY_PROMPT:-}  # as coh resume has learned it
+empty=${HEEL_EMPTY_PROMPT:-}  # as heel resume has learned it
 
 only=""
 if [[ ${1:-} == --only ]]; then
@@ -66,8 +66,12 @@ terminal=$(id_of terminal) report=$(id_of report) usage=$(id_of usage)
 flag=""; if $no_repo; then flag=" --no-repo"; fi
 
 # runs <pane> <name>: whether the pane already runs that screen of the dashboard. It was
-# dashboard.py until December 2026: one that still runs counts.
-runs() { info "$1" | jq -e --arg name "$2" 'any(.foreground_processes[]?; (.cmdline // "") | test("(dashboard\\.py|pane\\.sh|show\\.sh|/coh|/coh-panes-[0-9a-f]+|/coordinator) " + $name))' >/dev/null; }
+# dashboard.py until December 2026: one that still runs counts, and so does one by an old name.
+runs() {
+  local commands; commands=$(IFS='|'; echo "${old_commands[*]}")
+  info "$1" | jq -e --arg name "$2" --arg old "$commands" --arg program "$old_program" \
+    'any(.foreground_processes[]?; (.cmdline // "") | test("(dashboard\\.py|pane\\.sh|show\\.sh|/(heel|" + $old + ")|/(heel-panes|" + $program + ")-[0-9a-f]+) " + $name))' >/dev/null
+}
 # ready <pane>: whether its own shell, and nothing else, is in front, in the coordinator's folder.
 ready() {
   local now
@@ -94,9 +98,11 @@ nothing_typed() {
 # The one way in: what the user types in any other pane, too. With its folder, as that may
 # not be on the PATH. The pane's own shell reads the ~, whichever shell that is.
 # shellcheck disable=SC2088
-command="~/.local/bin/coh"
+command="~/.local/bin/heel"
 # shellcheck disable=SC2088
-[[ -x $HOME/.local/bin/coh || ! -x $HOME/.local/bin/coordinator ]] || command="~/.local/bin/coordinator"  # pulled, but install.sh not run yet
+for old in "${old_commands[@]}"; do  # pulled, but install.sh not run yet
+  [[ -x $HOME/.local/bin/heel || $command != */heel || ! -x $HOME/.local/bin/$old ]] || command="~/.local/bin/$old"
+done
 # start <pane> <name>: types the command, and waits until it runs, so a next look finds it.
 start() {
   herdr pane run "$1" "$command $2$flag" >/dev/null || die "herdr couldn't start the $2"
@@ -127,14 +133,14 @@ if [[ $only == settings ]]; then
     elif ready "$pane" && nothing_typed "$pane"; then
       herdr pane run "$pane" "exec $command settings --here" >/dev/null || die "herdr couldn't start the settings"
       say "started the settings again"
-    else say "the settings pane runs something else: left alone. In any terminal: coh settings"; fi
+    else say "the settings pane runs something else: left alone. In any terminal: heel settings"; fi
     exit 0
   fi
-  [[ -n $claude ]] || { say "no pane opened, as it isn't clear which one is Claude's. In any terminal: coh settings"; exit 0; }
+  [[ -n $claude ]] || { say "no pane opened, as it isn't clear which one is Claude's. In any terminal: heel settings"; exit 0; }
   # Without the panes' program, the new pane would close before anyone could read why.
   [[ -x $program ]] || "$program_dir/fetch.sh" >&2 || die "no pane opened, as the panes' program isn't there"
   layout=$(herdr pane layout --pane "$claude" | jq -ec .result.layout) || die "herdr didn't give the layout"
-  if [[ $(jq .zoomed <<<"$layout") == true ]]; then say "no pane opened, as a pane is zoomed. In any terminal: coh settings"; exit 0; fi
+  if [[ $(jq .zoomed <<<"$layout") == true ]]; then say "no pane opened, as a pane is zoomed. In any terminal: heel settings"; exit 0; fi
   # 34 rows show all of it and some rules, but Claude keeps at least a third.
   share=$(jq --arg claude "$claude" '[.panes[] | select(.pane_id == $claude) | .rect.height][0] // 0
     | if . < 1 then 0.5 else [[1 - 36 / ., 0.34] | max, 0.7] | min | . * 100 | round / 100 end' <<<"$layout")
@@ -155,7 +161,7 @@ for name in report usage; do
   [[ -n $pane ]] || continue
   if runs "$pane" "$name"; then continue; fi
   if ready "$pane" && ! nothing_typed "$pane"; then
-    say "something may be typed in the $name pane: left alone. If not, run there: coh $name$flag"
+    say "something may be typed in the $name pane: left alone. If not, run there: heel $name$flag"
   elif ready "$pane"; then
     start "$pane" "$name"
     did+="${did:+, }started the $name again"

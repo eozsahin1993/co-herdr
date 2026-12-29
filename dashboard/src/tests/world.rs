@@ -158,7 +158,7 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Option<(bool, String)>> {
             ("ps", ["x", "-ww", "-o", "pid=,ppid=,args="]) => {
                 Some(state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n")).collect())
             }
-            (script, ["--facts"]) if script.ends_with("skills/coh-watch/waiting.sh") => Some(state.waiting()),
+            (script, ["--facts"]) if script.ends_with("skills/heel-watch/waiting.sh") => Some(state.waiting()),
             _ => panic!("not known here, or not over herdr's socket: {command} {args:?}"),
         };
         Some((out.is_some(), out.unwrap_or_default()))
@@ -285,16 +285,16 @@ impl State {
             "pane.report_metadata" | "workspace.report_metadata" | "agent.view.set" => {
                 self.told.push(request.clone());
                 if self.refuses {
-                    return json!({"id": "coh", "error": {"code": "invalid_request", "message": "unknown variant"}});
+                    return json!({"id": "heel", "error": {"code": "invalid_request", "message": "unknown variant"}});
                 }
                 if request["params"]["pane_id"] == self.closed {
-                    return json!({"id": "coh", "error": {"code": "pane_not_found", "message": "no such pane"}});
+                    return json!({"id": "heel", "error": {"code": "pane_not_found", "message": "no such pane"}});
                 }
                 json!({})
             }
             _ => panic!("not known here: {request}"),
         };
-        json!({"id": "coh", "result": result})
+        json!({"id": "heel", "result": result})
     }
 }
 
@@ -336,7 +336,7 @@ impl World {
     /// A project "app" on GitHub, without topics, in a herdr with a socket.
     pub fn new() -> Self {
         static COUNT: AtomicUsize = AtomicUsize::new(0);
-        let name = format!("coh-world-{}-{}", std::process::id(), COUNT.fetch_add(1, Relaxed));
+        let name = format!("heel-world-{}-{}", std::process::id(), COUNT.fetch_add(1, Relaxed));
         let folder = env::temp_dir().canonicalize().unwrap().join(name);
         let data: &'static str = folder.join("heel").to_string_lossy().into_owned().leak();
         fs::create_dir_all(&folder).unwrap();

@@ -1,6 +1,6 @@
 # Agents
 
-What co-herdr's scripts know about one kind of agent is in one file here, `<kind>.sh`,
+What Heel's scripts know about one kind of agent is in one file here, `<kind>.sh`,
 named as herdr's `agent start --kind` calls it. `load.sh` picks the file. The rest of the
 scripts only know herdr, git and GitHub.
 
@@ -18,7 +18,7 @@ Write `<kind>.sh` with these, and look at `claude.sh` for how:
 | `agent_name` | what messages call it |
 | `agent_topic_args <lead or worker> <permission mode> <model, or nothing> <effort, or nothing> <folder> <message color, or nothing> <the file for its turns>` | sets `agent_args`, what it's started with. The modes are `auto`, `manual` and `acceptEdits`. If it has no such mode, `die` and say so: never start it with fewer checks than asked for. The model and the effort are the agent's own words, as the user wrote them: pass them on as they are, and leave out what is nothing, so that its own default counts. A worker shouldn't notify the user or ask them anything. The color is the project's `Message color`: ignore it if the agent has nothing like it. The last one is for its hooks, if it has any: see [Hooks](#hooks) |
 | `agent_check_model <model, or nothing> <effort, or nothing>` | prints what the user should know about them, such as that the model has no effort levels. Fails, and prints why, if the agent has no such effort: nothing is started or set then. Ask the agent itself, without a prompt, rather than keep a list here. `:` if it says so itself where the user sees it |
-| `agent_models`, `agent_efforts` | the models and the efforts that the table of `coh settings` offers, with spaces between: the short names that stay current. Any other model can be typed there. Without them it offers only the default |
+| `agent_models`, `agent_efforts` | the models and the efforts that the table of `heel settings` offers, with spaces between: the short names that stay current. Any other model can be typed there. Without them it offers only the default |
 | `agent_runs_as <model, or nothing>` | prints what it would run as now, with that model or with none of its own, as the user has set the agent up: the model, a tab and the effort. What it doesn't say stays empty. The table shows it after `default`. It can be left out |
 | `agent_clean_env` | takes out of the environment what is only meant for the coordinator. `:` if nothing |
 | `agent_shows_background_job` | succeeds if the screen on stdin shows a background job still running. In doubt, succeed: a missed one can get its worktree removed |
@@ -43,7 +43,7 @@ Find out with the real agent, as the scripts can't make up for these:
 ### Hooks
 
 Claude Code runs a hook when a turn begins and ends. For leads and workers it writes down who began the turn, how it ended,
-what still runs in the background and the last message: `skills/coh-watch/turn.sh` says in which form. An agent with
+what still runs in the background and the last message: `skills/heel-watch/turn.sh` says in which form. An agent with
 hooks of its own can have a script beside `hook.sh` that writes the same. With none, all works in a plainer way: the end
 of a turn is what herdr sees on the screen, a lead's handover comes from `handover.sh` alone, nobody sends it back if
 it forgets that, and one that was killed can look done. After a restart, herdr starts it again as it knows how, and nothing has it go on.
@@ -63,7 +63,7 @@ table. Only an agent with a file here counts as a name.
 
 - **The coordinator and the general session** run only on Claude Code: they need Remote
   Control, a role as system prompt, and, if the project asks, compaction at a set size. How they
-  are started and continued is in `claude.sh` too, and what it asks the user the first time (`agent_meet`). `coh` always uses
+  are started and continued is in `claude.sh` too, and what it asks the user the first time (`agent_meet`). `heel` always uses
   that file.
 - **The usage pane** shows Claude Code's numbers only. The tokens come from its logs
   (`claude.rs`), the plan limits from its status line (`dashboard/status-line.sh`).

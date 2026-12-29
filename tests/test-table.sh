@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# `coh settings` in a terminal: the table, with the keys and clicks a user gives it. What each value means and what a
+# `heel settings` in a terminal: the table, with the keys and clicks a user gives it. What each value means and what a
 # flip writes is checked in dashboard/src/tests/settings.rs, and how it looks in dashboard/src/table.rs.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/screen.sh
 source "$(dirname "$0")/screen.sh"
 
-settings="$root/skills/coh-settings/settings.sh"
+settings="$root/skills/heel-settings/settings.sh"
 shared() { cat "$HOME/.config/heel/settings.md" 2>/dev/null; }
 own() { cat "$HOME/.config/heel/projects/app.md" 2>/dev/null; }
 some_settings() {
@@ -102,7 +102,7 @@ the_defaults_say_what_they_are_now() {
   table shows "default (opus)" shows "default (xhigh)" term
 }
 
-# coh init runs it before it starts anything. Its exit status says whether to go on.
+# heel init runs it before it starts anything. Its exit status says whether to go on.
 the_first_look_goes_on_with_enter_and_not_with_q() {
   local screen="settings --start"
   mkdir -p "$T/desk"; cd "$T/desk" || exit 1  # no repository, no settings, and not in herdr
@@ -149,7 +149,7 @@ settings_that_cant_be_read_are_said() {
   some_settings
   chmod 000 "$HOME/.config/heel/settings.md"
   exits 1 "$pane" settings
-  has "coh: the settings can't be read"; has "settings.md"
+  has "heel: the settings can't be read"; has "settings.md"
 }
 
 check a_flip_is_saved_at_once_and_u_takes_it_back

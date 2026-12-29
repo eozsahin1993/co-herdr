@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# coh uninstall: takes away what the installer put there, and nothing of the user's.
+# heel uninstall: takes away what the installer put there, and nothing of the user's.
 # shellcheck source=tests/throwaway.sh
 source "$(dirname "$0")/throwaway.sh"
 # shellcheck source=tests/lib.sh
@@ -9,17 +9,17 @@ only_tools $system_tools git jq curl
 
 # installed [<folder>]: this checkout as a clone there, linked in, with the plugin, the key and herdr's look.
 installed() {
-  clone=${1:-$HOME/.local/share/co-herdr}
+  clone=${1:-$HOME/.local/share/heel}
   export HERDR_CONFIG_PATH="$HOME/.config/herdr/config.toml"
   mkdir -p "$HOME/.config/herdr" "$T/source"; printf 'onboarding = false\n' >"$HERDR_CONFIG_PATH"
-  rm "$HOME/.claude/skills/coh-settings"  # lib.sh's, which leads into this checkout
+  rm "$HOME/.claude/skills/heel-settings"  # lib.sh's, which leads into this checkout
   (cd "$root" && git ls-files -z --cached --others --exclude-standard | xargs -0 tar cf - 2>/dev/null) | tar xf - -C "$T/source"
-  (cd "$T/source" && git init -q && git symbolic-ref HEAD refs/heads/main && git add -A && git commit -qm co-herdr && git tag v0.1.0)
+  (cd "$T/source" && git init -q && git symbolic-ref HEAD refs/heads/main && git add -A && git commit -qm Heel && git tag v0.1.0)
   git clone -q "$T/source" "$clone"
   mkdir -p "$clone/dashboard/bin"; cp "$program" "$clone/dashboard/bin/"
   "$clone/install.sh" --main >/dev/null 2>&1
-  coh="$HOME/.local/bin/coh"
-  [[ -L $coh && -L $HOME/.claude/skills/coh ]] || fail "it isn't installed"
+  heel="$HOME/.local/bin/heel"
+  [[ -L $heel && -L $HOME/.claude/skills/heel ]] || fail "it isn't installed"
   echo heel >"$FAKE/plugins"
   mkdir -p "$HOME/.config/heel/projects"; echo "- Review: thorough" >"$HOME/.config/heel/projects/app.md"
 }
@@ -27,12 +27,12 @@ links_into() { find "$HOME" -type l -lname "$1/*"; }
 
 all_of_it_goes_and_the_settings_stay() {
   installed
-  "$coh" key --write >/dev/null; "$coh" sidebar --write >/dev/null
-  mkdir -p "$HOME/.claude/skills/mine"; echo mine >"$HOME/.claude/skills/mine/SKILL.md"; ln -s "$T/source/skills/coh" "$HOME/.claude/skills/other"
+  "$heel" key --write >/dev/null; "$heel" sidebar --write >/dev/null
+  mkdir -p "$HOME/.claude/skills/mine"; echo mine >"$HOME/.claude/skills/mine/SKILL.md"; ln -s "$T/source/skills/heel" "$HOME/.claude/skills/other"
   # An older place of the settings, and a link of the user's own in the place of another.
   ln -s "$HOME/.config/heel" "$HOME/.claude/co-herdr"; ln -s "$T/source" "$HOME/.claude/herdr-coord"
-  passes "$coh" uninstall --yes
-  has "the plugin in herdr"; has "the key in herdr's config"; has "co-herdr's look"; has "your settings, rules and lists: ~/.config/heel"
+  passes "$heel" uninstall --yes
+  has "the plugin in herdr"; has "the key in herdr's config"; has "Heel's look"; has "your settings, rules and lists: ~/.config/heel"
   equals "$(links_into "$clone")" ""
   [[ ! -e $clone ]] || fail "the clone is still there"
   equals "$(cat "$HERDR_CONFIG_PATH")" "onboarding = false"
@@ -44,25 +44,25 @@ all_of_it_goes_and_the_settings_stay() {
 
 without_a_yes_nothing_changes() {
   installed
-  exits 1 "$coh" uninstall </dev/null; has "nothing was changed"; has "coh uninstall --yes"
-  exits 1 python3 -I "$root/tests/terminal.py" "Go ahead? [y/N]" '\r' -- "$coh" uninstall; has "Nothing was changed."
-  [[ -L $coh && -e $clone && $(cat "$FAKE/plugins") == heel ]] || fail "it took something away"
-  exits 2 "$coh" uninstall --nonsense
+  exits 1 "$heel" uninstall </dev/null; has "nothing was changed"; has "heel uninstall --yes"
+  exits 1 python3 -I "$root/tests/terminal.py" "Go ahead? [y/N]" '\r' -- "$heel" uninstall; has "Nothing was changed."
+  [[ -L $heel && -e $clone && $(cat "$FAKE/plugins") == heel ]] || fail "it took something away"
+  exits 2 "$heel" uninstall --nonsense
 }
 
 while_a_coordinator_runs_nothing_changes() {
   installed; agent w1 app-coord idle; agent w2 feat-x idle
-  exits 1 "$coh" uninstall --yes; has "nothing was changed: app-coord."
+  exits 1 "$heel" uninstall --yes; has "nothing was changed: app-coord."
   # In another session of herdr too.
   mv "$FAKE/agents" "$FAKE/agents-elsewhere"
-  exits 1 "$coh" uninstall --yes; has "nothing was changed: app-coord."
-  [[ -L $coh && -e $clone ]] || fail "it took something away"
+  exits 1 "$heel" uninstall --yes; has "nothing was changed: app-coord."
+  [[ -L $heel && -e $clone ]] || fail "it took something away"
 }
 
 a_clone_of_the_users_own_stays() {
-  installed "$T/mine/co-herdr"
-  passes "$coh" uninstall --yes
-  has "co-herdr itself, in $T/mine/co-herdr, as you made it yourself"
+  installed "$T/mine/heel"
+  passes "$heel" uninstall --yes
+  has "Heel itself, in $T/mine/heel, as you made it yourself"
   equals "$(links_into "$clone")" ""; [[ -e $clone/get.sh ]] || fail "the clone is gone"
 }
 
@@ -70,13 +70,13 @@ a_clone_of_the_users_own_stays() {
 through_a_home_that_is_a_link_it_finds_them() {
   mv "$HOME" "$T/real-home"; ln -s "$T/real-home" "$HOME"
   installed
-  passes "$coh" uninstall --yes
-  [[ ! -L $coh && ! -L $HOME/.claude/skills/coh && ! -e $clone ]] || fail "it's still there: $(ls -l "$coh" "$HOME/.claude/skills")"
+  passes "$heel" uninstall --yes
+  [[ ! -L $heel && ! -L $HOME/.claude/skills/heel && ! -e $clone ]] || fail "it's still there: $(ls -l "$heel" "$HOME/.claude/skills")"
 }
 
 a_name_where_nothing_runs_is_no_coordinator() {
   installed; agent w1 app-general unknown
-  passes "$coh" uninstall --yes; [[ ! -L $coh ]] || fail "it's still there"
+  passes "$heel" uninstall --yes; [[ ! -L $heel ]] || fail "it's still there"
 }
 
 # Each of these is work that is nowhere else.
@@ -111,8 +111,8 @@ so_does_one_with_work_in_it() {
     target) mkdir -p "$clone/dashboard/target/release"; echo x >"$clone/dashboard/target/release/mine" ;;
     hook) echo 'exit 0' >"$clone/.git/hooks/pre-commit" ;;
   esac
-  passes "$coh" uninstall --yes
-  has "co-herdr itself stays in ~/.local/share/co-herdr, as $why"; has "  - co-herdr itself, in ~/.local/share/co-herdr, as $why"
+  passes "$heel" uninstall --yes
+  has "Heel itself stays in ~/.local/share/heel, as $why"; has "  - Heel itself, in ~/.local/share/heel, as $why"
   [[ -e $clone/get.sh ]] || fail "$how: the clone is gone"
 }
 commits="it may have a commit, a branch or a tag that GitHub doesn't have"
@@ -138,17 +138,17 @@ a_release_of_the_users_own_keeps_it() { so_does_one_with_work_in_it "release of 
 a_commit_that_nothing_leads_to_keeps_it() { so_does_one_with_work_in_it lost "$commits"; }
 where_git_cant_say_it_stays() { so_does_one_with_work_in_it broken "it may have files of yours in it"; }
 
-# As coh update leaves it: that release isn't on the branch main that this clone knows.
+# As heel update leaves it: that release isn't on the branch main that this clone knows.
 a_clone_at_a_later_release_goes() {
   installed
   git -C "$T/source" commit -q --allow-empty -m later; git -C "$T/source" tag v0.2.0
   git -C "$clone" fetch -q --no-tags origin refs/tags/v0.2.0:refs/tags/v0.2.0; git -C "$clone" update-ref refs/remotes/origin/main v0.1.0
   git -C "$clone" checkout -q --detach v0.2.0
   mv "$T/source" "$T/away"
-  passes "$coh" uninstall --yes; has "stays in ~/.local/share/co-herdr, as GitHub couldn't be asked now"; [[ -e $clone ]] || fail "it went, though GitHub couldn't be asked"
+  passes "$heel" uninstall --yes; has "stays in ~/.local/share/heel, as GitHub couldn't be asked now"; [[ -e $clone ]] || fail "it went, though GitHub couldn't be asked"
   # Then it can be.
   mv "$T/away" "$T/source"; "$clone/install.sh" --main >/dev/null 2>&1
-  passes "$coh" uninstall --yes; [[ ! -e $clone ]] || fail "it's still there: $out"
+  passes "$heel" uninstall --yes; [[ ! -e $clone ]] || fail "it's still there: $out"
 }
 
 check all_of_it_goes_and_the_settings_stay

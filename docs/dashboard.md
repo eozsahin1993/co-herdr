@@ -51,7 +51,7 @@ whole row opens the pull request. Where it opens depends on where you sit:
 If you started herdr in an SSH session, your terminal has to allow programs to copy (OSC 52), and Ctrl-click opens the
 page at the other end: use the address in the report.
 
-As the report takes the mouse for this, you can't select its text with it: `coh report --once` prints it in a shell,
+As the report takes the mouse for this, you can't select its text with it: `heel report --once` prints it in a shell,
 where you can.
 
 What waits on you comes first: blocked topics in red, then a teal `your review` for pull requests that wait on your
@@ -117,7 +117,7 @@ The first of these that is true:
 
 No row depends on an agent saying what it does. If a topic is `to check`, `to merge`, `waiting` or `queued` and no coordinator runs, the title says so.
 
-That a review runs, the report knows from the script that every reviewer reads the change with, `review.sh` of the coh-review
+That a review runs, the report knows from the script that every reviewer reads the change with, `review.sh` of the heel-review
 skill. It puts a label on the lead's pane in herdr, one for each review, with the process of the agent whose reviewer it
 is. A hook of Claude Code takes it off when the reviewer ends. The report believes it only while that process lives, so
 after a crash it's gone at the next look. A reviewer that doesn't use the script doesn't show, and counts for nothing: the
@@ -231,8 +231,8 @@ All colors are those of your herdr theme, with what you set in `[theme.custom]`.
 What can't follow:
 
 - **The dots in herdr's bar**, 🟢 🟡 🔴: herdr takes no colors there, so these are characters with colors of their own.
-- **A herdr theme that is newer than your co-herdr**: the panes use your terminal's colors, and the report names the theme.
-  `coh update` brings its colors, once a version has them.
+- **A herdr theme that is newer than your Heel**: the panes use your terminal's colors, and the report names the theme.
+  `heel update` brings its colors, once a version has them.
 - **Someone at another computer**, with `herdr --remote` and another theme there: they see herdr's sidebar in their own
   theme, and the panes in the one of the computer the panes run on.
 
@@ -243,9 +243,9 @@ moves: nothing is read more often for it, and it stops while the tab is hidden. 
 ## In any terminal
 
 ```bash
-coh report
-coh usage --once     # print it once
-coh settings         # a table to change the settings in
+heel report
+heel usage --once    # print it once
+heel settings        # a table to change the settings in
 ```
 
 They work in any folder of the project, and in its coordinator's workspace. For a project without a repository, the
@@ -253,7 +253,7 @@ report lists the agents beside the coordinator, so it only works there.
 
 ## On the phone
 
-You can't see panes there. So type `/coh report` in the coordinator's session, or ask "what did I miss?". You get the
+You can't see panes there. So type `/heel report` in the coordinator's session, or ask "what did I miss?". You get the
 same as a list, and the pane opens again if it was closed:
 
 ```
@@ -273,7 +273,7 @@ same as a list, and the pane opens again if it was closed:
 - Dark mode: wait for the new icons?
 ```
 
-The last two come from the project's ["Next up" list](settings.md#where-it-all-is), where the coordinator keeps them. `/coh usage`
+The last two come from the project's ["Next up" list](settings.md#where-it-all-is), where the coordinator keeps them. `/heel usage`
 does the same for the limits and tokens. In another Claude session, such as a lead's, no pane opens and you get just the
 list.
 
@@ -283,8 +283,8 @@ If you closed a pane, herdr's server restarted, or your coordinator is older tha
 in the coordinator's workspace. The coordinator also does it itself, each time it starts and after its chat is summarized:
 
 ```bash
-coh layout           # the report and the usage
-coh layout report    # only that one
+heel layout          # the report and the usage
+heel layout report   # only that one
 ```
 
 It opens the panes that are missing, and starts the report and the usage again where they fell back to a shell. It goes
@@ -318,34 +318,34 @@ and windows work as always.
   question. Below that, the leads that work, with for how long, by the minute. Everything else is only under Machines.
 - **Projects**: the list has the leads of all projects, so each has its project behind its name. If both don't fit, the
   project is cut to what the name leaves, but never below its first letters: `feat-order-history-p… · sho…`. That goes by
-  `sidebar_width` in herdr's config: with a sidebar you dragged wider, it stays cut. A session that isn't co-herdr's has
+  `sidebar_width` in herdr's config: with a sidebar you dragged wider, it stays cut. A session that isn't Heel's has
   only its name.
 - **No machines in the agents list**: herdr can only name the machine on every row from another one, also when all your
-  leads are there. If you want that, put this behind `"$project"` in herdr's config, and `coh update` leaves it there:
+  leads are there. If you want that, put this behind `"$project"` in herdr's config, and `heel update` leaves it there:
   `{ token = "machine", rules = [{ equals = "Local", hide = true }] }`. Without the rule, your own rows say `Local`.
 - **The bar**: both plan limits at the right of the tabs, with the time that's left. The dot turns yellow at 60% and red
   at 85%.
 - **The panes** have their names in their frames.
 
 ```bash
-coh sidebar            # shows the lines herdr's config needs, and changes nothing
-coh sidebar --write    # adds them, and keeps a backup of the config
+heel sidebar           # shows the lines herdr's config needs, and changes nothing
+heel sidebar --write   # adds them, and keeps a backup of the config
 ```
 
 A config with `[ui]`, sidebar or `[theme.custom]` settings of its own is left alone, and you get the lines to add by hand.
-With several machines, run it on each. If the lines of an earlier co-herdr are there, with fixed colors or without the
-project, `coh update` replaces them once and keeps a backup. With the project, the sidebar gets 32 columns, if it still has
+With several machines, run it on each. If the lines of an earlier Heel are there, with fixed colors or without the
+project, `heel update` replaces them once and keeps a backup. With the project, the sidebar gets 32 columns, if it still has
 our earlier 28. It changes no other line, and none of ours that you changed. If those still have the fixed colors, it says
 what to put there.
 
 All this comes from the report. While it runs, it sets the filter of herdr's agents list, called `active`, again every
 minute, in place of any other you choose there. About 15 seconds after it stops, the second lines and the leads that
 work go away, and the list only has the agents that herdr itself sees waiting. With several coordinators in a repo, one report sends
-for all, and another takes over when it stops. If you had the stages of an earlier co-herdr in the sidebar, they still
+for all, and another takes over when it stops. If you had the stages of an earlier Heel in the sidebar, they still
 work with their old lines.
 
 ## The order in herdr's sidebar
 
-Each project's group reads general, coordinator, then the topics. `coh <name>`, `coh init`, `coh resume` and each new
+Each project's group reads general, coordinator, then the topics. `heel <name>`, `heel init`, `heel resume` and each new
 topic put it back in that order, and other projects keep their place. herdr can't move worktrees by hand, so this goes
 through its socket, tested with herdr 0.9.5. If it can't be done, nothing else is affected.

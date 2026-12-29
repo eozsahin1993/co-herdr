@@ -20,7 +20,7 @@ use_agent() {
       name=$(basename "$name" .sh)
       [[ $name == load ]] || known+="${known:+, }$name"
     done
-    echo "co-herdr doesn't work with the agent $1 yet, only with: $known" >&2
+    echo "Heel doesn't work with the agent $1 yet, only with: $known" >&2
     return 1
   fi
   # Nothing of the kind before may stay: a file can leave a function out.

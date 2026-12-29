@@ -47,7 +47,7 @@ if [[ ${1:-} == --hook ]]; then
       exit 1
     fi
     if [[ $there != *[!0]* ]] || ! git cat-file -e "$there" 2>/dev/null; then there=""; fi
-    if ! COH_REMOTE=${2:-} tests/before-push.sh "$commit" ${there:+"$there"} </dev/null >&2; then
+    if ! HEEL_REMOTE=${2:-} tests/before-push.sh "$commit" ${there:+"$there"} </dev/null >&2; then
       printf '\nNot pushed: %s failed its quick checks, as said above. CI would fail too. Fix them, commit, and push again.\nOne test file alone: tests/run.sh <name>. All of these: tests/before-push.sh\n' "${commit:0:7}" >&2
       exit 1
     fi
@@ -83,7 +83,7 @@ while IFS= read -r remote; do
   git fetch --quiet "$remote" main 2>/dev/null || echo "note  main couldn't be fetched: it's checked with the one that was fetched last"
   main=$(git rev-parse --verify "refs/remotes/$remote/main")
   break
-done < <(printf '%s\norigin\n' "${COH_REMOTE:-}"; git remote)
+done < <(printf '%s\norigin\n' "${HEEL_REMOTE:-}"; git remote)
 if [[ -z $main ]]; then echo "note  ${commit:0:7} wasn't checked: no remote here has a main to check it with"; exit 0; fi
 if ! git merge-base "$main" "$commit" >/dev/null; then
   echo "note  ${commit:0:7} wasn't checked: it has nothing in common with main, like a branch of pictures"; exit 0
@@ -168,7 +168,7 @@ else dashboard/fetch.sh >/dev/null 2>&1 || true; fi
 tests() {
   local status=0 last=$((SECONDS + $1 + $1 / 4 + 5)) limit=$1; shift
   set -m
-  COH_LIMIT=$limit nice -n 10 tests/run.sh "$@" >"$temp/said" 2>&1 &
+  HEEL_LIMIT=$limit nice -n 10 tests/run.sh "$@" >"$temp/said" 2>&1 &
   run=$!
   set +m
   while kill -0 "$run" 2>/dev/null; do
@@ -187,7 +187,7 @@ tests() {
 # unfinished: what it had no time for, in a line.
 unfinished() { sed -n 's/^not finished: //p' "$temp/said" | paste -sd, - | sed 's/,/, /g'; }
 
-status=0 notes=() limit=${COH_LIMIT:-55}
+status=0 notes=() limit=${HEEL_LIMIT:-55}
 tests "$limit" --touched "$since" "$main" || status=$?
 ran=$(sed -nE 's/^([0-9]+ of the [0-9]+) checks that go with this change ran$/\1/p' "$temp/said")
 late=$(unfinished)

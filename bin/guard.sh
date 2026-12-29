@@ -4,13 +4,13 @@
 # pushes, and says to start a lead instead, so that a coordinator holds to its role. Its
 # subagents are held to it too.
 #
-# It also refuses a merge that the coh-watch skill's may-merge.sh hasn't said yes to in the last ten
+# It also refuses a merge that the heel-watch skill's may-merge.sh hasn't said yes to in the last ten
 # minutes: that script looks for the review, the final check, CI and what the user said.
 #
 #   guard.sh     Claude Code runs this, with JSON on stdin: before each tool that can change a
 #                file (PreToolUse), and with each message of the user (UserPromptSubmit)
 #
-# The way out is the user's: after they type `/coh yourself <task>`, nothing is refused for an
+# The way out is the user's: after they type `/heel yourself <task>`, nothing is refused for an
 # hour. It's a reminder, not a security barrier: guard.awk reads the common ways a shell command
 # changes a file, and docs/how-it-works.md says what it misses. In doubt, and whenever anything
 # here fails, the tool runs.
@@ -26,7 +26,7 @@ input=$(jq -rj '(.hook_event_name, .tool_name, .cwd, (.tool_input | .file_path? 
 free="$data/state/yourself-${CLAUDE_CODE_SESSION_ID:-unknown}"
 
 if [[ $input == UserPromptSubmit* ]]; then
-  if [[ ${input#*$'\n'*$'\n'*$'\n'*$'\n'} =~ ^[[:space:]]*/coh[[:space:]]+yourself([[:space:]]|$) ]]; then
+  if [[ ${input#*$'\n'*$'\n'*$'\n'*$'\n'} =~ ^[[:space:]]*/(heel|${old_commands[0]})[[:space:]]+yourself([[:space:]]|$) ]]; then
     mkdir -p "$data/state" && echo $(($(date +%s) + 3600)) >"$free"
   fi
   exit 0
@@ -39,7 +39,7 @@ if [[ -r $free ]]; then
 fi
 
 # In bytes: faster, and no text is invalid.
-found=$(LC_ALL=C awk -f "$here/guard.awk" <<<"$input" 2>/dev/null) || exit 0
+found=$(LC_ALL=C awk -v old_command="${old_commands[0]}" -f "$here/guard.awk" <<<"$input" 2>/dev/null) || exit 0
 if [[ $found == "merge "* ]]; then
   may=true
   for commit in ${found#merge }; do
@@ -50,9 +50,9 @@ if [[ $found == "merge "* ]]; then
   done
   ! $may || exit 0
   jq -nc '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
-    permissionDecisionReason: "Merge only on a yes of the coh-watch skill'"'"'s may-merge.sh <branch> <the commit you checked>, right before, and with the option it gives: --match-head-commit <commit>. Run it in a command of its own. One from a fork is the user'"'"'s to merge, on GitHub."}}'
+    permissionDecisionReason: "Merge only on a yes of the heel-watch skill'"'"'s may-merge.sh <branch> <the commit you checked>, right before, and with the option it gives: --match-head-commit <commit>. Run it in a command of its own. One from a fork is the user'"'"'s to merge, on GitHub."}}'
   exit 0
 fi
 [[ -n $found ]] || exit 0
 jq -nc --arg found "$found" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
-  permissionDecisionReason: "A coordinator and its subagents make no changes (\($found)): give it to a lead, with the coh-kickoff skill. Scratch files go in /tmp."}}'
+  permissionDecisionReason: "A coordinator and its subagents make no changes (\($found)): give it to a lead, with the heel-kickoff skill. Scratch files go in /tmp."}}'

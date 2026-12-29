@@ -94,9 +94,9 @@ jobs:
           for one in $TARGETS; do
             rustup target add "${one#*=}"
             dashboard/build.sh "${one#*=}"
-            cp dashboard/bin/coh-panes-* "out/coh-panes-${one%%=*}"
+            cp dashboard/bin/heel-panes-* "out/heel-panes-${one%%=*}"
           done
-          "out/coh-panes-${TARGETS%%=*}" theme
+          "out/heel-panes-${TARGETS%%=*}" theme
           ls -l out
       # The other tests of a change run with one that is built quicker: see checks.yml. So here those of the settings and the panes
       # run with the very one that is published, before it is. This machine is done long before the other, and builds only its own kind.
@@ -104,10 +104,10 @@ jobs:
         if: matrix.system == 'linux-arm64'
         run: tests/run.sh settings table usage report sidebar show
         env:
-          COH_AT_ONCE: 4
+          HEEL_AT_ONCE: 4
       - uses: actions/upload-artifact@v7
         with:
-          name: coh-panes-${{ matrix.system }}
+          name: heel-panes-${{ matrix.system }}
           path: out/*
           if-no-files-found: error
 
@@ -134,9 +134,9 @@ jobs:
           tag="panes-$program_key"
           if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is there already"; exit 0; fi
           cd out
-          sha256sum coh-panes-* >SHA256SUMS
+          sha256sum heel-panes-* >SHA256SUMS
           cat SHA256SUMS
-          # A prerelease: the program of one version of the sources, and no release of co-herdr.
+          # A prerelease: the program of one version of the sources, and no release of Heel.
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "Panes $program_key" \
             --notes "The program that reads the settings and draws the panes, for the checkouts that have these sources. install.sh gets it by itself." \
-            coh-panes-* SHA256SUMS
+            heel-panes-* SHA256SUMS

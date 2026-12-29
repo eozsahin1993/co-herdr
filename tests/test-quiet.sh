@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# skills/coh-watch/quiet.sh
+# skills/heel-watch/quiet.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-quiet="$root/skills/coh-watch/quiet.sh" topic="$root/skills/coh-watch/topic.sh"
+quiet="$root/skills/heel-watch/quiet.sh" topic="$root/skills/heel-watch/topic.sh"
 # lead <status>: the one lead, on feat/x in workspace w1.
 lead() { worktree feat/x; workspace w1 "$path" feat-x; agent w1 feat-x "$1"; }
 # line <todo> <status> [<pull request>]: the one line it prints.

@@ -1,8 +1,8 @@
-# shellcheck shell=bash disable=SC2154  # some variables are bin/coh's
-# Sourced by bin/coh for `coh init`: what has to be there before a coordinator can start, in any
+# shellcheck shell=bash disable=SC2154  # some variables are bin/heel's
+# Sourced by bin/heel for `heel init`: what has to be there before a coordinator can start, in any
 # terminal, also outside herdr. What only the user may do, such as logging in or trusting a folder, is
 # asked by the program it belongs to, and answered by them. In what isn't a terminal, as when Claude
-# runs /coh, nothing is asked: then what is missing stops the start, or is said.
+# runs /heel, nothing is asked: then what is missing stops the start, or is said.
 typed=false
 if [[ -t 0 && -t 1 ]]; then typed=true; fi
 
@@ -39,7 +39,7 @@ check_project() {
   # As Claude Code notes it down: without links, and spelled as it is, where the disk ignores upper and lower case.
   real_dir=$(cd "$dir" && env pwd -P) || die "can't open $dir"
   [[ ! $dir -ef $HOME && $dir != / ]] \
-    || die "$dir isn't a project, so nothing was started. Go to your project's folder first, or name it: coh init ~/code/website"
+    || die "$dir isn't a project, so nothing was started. Go to your project's folder first, or name it: heel init ~/code/website"
   for tool in herdr jq git "$agent_kind"; do
     command -v "$tool" >/dev/null || die "$tool isn't installed, so nothing was started. See https://github.com/eozsahin1993/herdr-heel#install"
   done
@@ -144,7 +144,7 @@ has_first_look() {
 first_look() {
   local status=0 in_window=false
   has_first_look || return 0
-  [[ -z ${HERDR_PLUGIN_ENTRYPOINT_ID:-} ]] || in_window=true  # as coh open runs this, for the key in herdr
+  [[ -z ${HERDR_PLUGIN_ENTRYPOINT_ID:-} ]] || in_window=true  # as heel open runs this, for the key in herdr
   busy "the settings"
   "$dashboard/fetch.sh" >/dev/null 2>&1 || status=1  # the program that shows them, if it isn't there
   calm
@@ -153,7 +153,7 @@ first_look() {
   trap interrupted INT
   case $status in
     0) ok "the settings" ;;
-    1|2) echo "The table of the settings can't be shown now, so what is set counts, or else the defaults. To see them later: coh settings"
+    1|2) echo "The table of the settings can't be shown now, so what is set counts, or else the defaults. To see them later: heel settings"
       if $in_window && ! $no_repo && ! ask_to_start; then exit 0; fi ;;
     *)
       if $in_window; then exit 0; fi  # it closes, and there is no command to run again

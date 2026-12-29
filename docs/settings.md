@@ -10,14 +10,14 @@ You set things once, for all your projects. A project only has a setting of its 
   coordinator says which of the two it did.
 
 So there are three ways to change one: say it in the chat, flip it in the table, or start a coordinator with a flag, which
-sets it for that project alone. `coh help init` lists the flags in short.
+sets it for that project alone. `heel help init` lists the flags in short.
 
 What a project says the same as all others isn't kept there, so it isn't pinned: change it for all projects, and that
 project follows. Only who merges always stays with the project.
 
 ## The table
 
-`coh settings` in a terminal shows what counts in the project of the folder you're in, or outside a project what counts
+`heel settings` in a terminal shows what counts in the project of the folder you're in, or outside a project what counts
 for all of them:
 
 ```
@@ -36,7 +36,7 @@ Settings for  website   all projects
 
   default  fable  opus  sonnet  haiku  other…
   The model of the coordinator, the one you talk to. default: whatever Claude Code is set to.
-  Counts once the coordinator restarts: close its Claude, then run coh resume in a terminal.
+  Counts once the coordinator restarts: close its Claude, then run heel resume in a terminal.
 
   ↑↓ choose   ←→ change   enter type a model   tab all projects   q done
 ```
@@ -53,11 +53,11 @@ Settings for  website   all projects
 
 Your rules are below it, only to read. To change one, tell the coordinator.
 
-The first `coh init` of a project shows the table before it starts anything: Enter starts with what it shows, `q` starts
+The first `heel init` of a project shows the table before it starts anything: Enter starts with what it shows, `q` starts
 nothing.
 
-In Claude, `/coh settings` posts the same as a list, also for your phone, and in the coordinator's session it opens the
-table in a pane below the chat. `coh settings --once` prints it.
+In Claude, `/heel settings` posts the same as a list, also for your phone, and in the coordinator's session it opens the
+table in a pane below the chat. `heel settings --once` prints it.
 
 ## What you can set
 
@@ -104,8 +104,7 @@ your rules again too.
 
 ## Where it all is
 
-In `~/.config/heel`, or `heel` in `$XDG_CONFIG_HOME` if you set that, in plain text that you can read and edit. co-herdr will
-be called Heel, and the folder has that name already, so that your files move only once.
+In `~/.config/heel`, or `heel` in `$XDG_CONFIG_HOME` if you set that, in plain text that you can read and edit.
 
 | File | What is in it |
 |---|---|
@@ -137,32 +136,27 @@ Two things have a shorter name in the files: "Busy at once" is `Workers`, and `m
 ### In a repo of your own
 
 To have the same settings on every machine, keep `settings.md` in your dotfiles and link to it. `projects/` can be a link
-too, as a whole folder. co-herdr writes to what the link leads to, and leaves the link.
+too, as a whole folder. Heel writes to what the link leads to, and leaves the link.
 
 ```bash
 mkdir -p ~/.config/heel
-ln -sfn ~/dotfiles/co-herdr.md ~/.config/heel/settings.md
-ln -sfn ~/dotfiles/co-herdr-projects ~/.config/heel/projects
+ln -sfn ~/dotfiles/heel.md ~/.config/heel/settings.md
+ln -sfn ~/dotfiles/heel-projects ~/.config/heel/projects
 ```
 
 If `projects/` is a folder with settings already, move them to your repo and remove it first: `ln` would make the link inside
 it, where it doesn't count.
 
-Until January 2027 the folder was `~/.claude/co-herdr`. An update moves it, with your links as they are, and leaves a link
-there. So a script of yours that makes its links at the old place goes on working, before or after co-herdr is installed.
-When you get to it, write `~/.config/heel` there instead of `~/.claude/co-herdr`. That's all there is to change. If the
-script deletes the old folder and makes it anew, run `coh update` after it, which makes one of the two again.
-
 If the repo has all of `~/.config`, leave out `heel/state`, `heel/coordinator.md` and `heel/dashboard`: these are links that
-the installer makes on each machine. If it has all of `~/.claude`, the update moves the files out of it: commit that, add
-them where the repo keeps `~/.config`, and leave out `.claude/co-herdr`, which is such a link too.
+the installer makes on each machine. If your repo or script is from when the folder was another one, see
+[From before the name Heel](commands.md#from-before-the-name-heel).
 
 ### From before there was a shared file
 
 Each project had all of its settings, rules and ideas in `projects/<project>.md`. An update leaves the settings there, so
 everything goes on as it was, and moves the rules and the "Next up" list to `projects/notes/`. It takes a setting out of a
 project only once `settings.md` says the same, and never who merges. The file as it was is in `backup/projects/`. If
-several machines share these files, update co-herdr on all of them.
+several machines share these files, update Heel on all of them.
 
 ## Models and effort
 
@@ -184,10 +178,10 @@ out stays the default:
 - **`auto`**, for the model of leads and workers: it's picked for each topic. For one topic you can also just say so: "take Opus at
   max effort for this one".
 - **They count from the next start of each**: leads and workers when they are started, the coordinator once it's restarted. For that,
-  close its Claude, and run `coh resume` in a terminal. The general session always has your default. After a restart of herdr, herdr itself
+  close its Claude, and run `heel resume` in a terminal. The general session always has your default. After a restart of herdr, herdr itself
   brings everyone back: leads and workers with the model and the effort of their last start, the coordinator with what is set by then.
 
-co-herdr passes on what you write as it is, so everything that `claude --model` and `claude --effort` take works: `opus`, a full
+Heel passes on what you write as it is, so everything that `claude --model` and `claude --effort` take works: `opus`, a full
 model name, `low` to `max`. It asks Claude Code what becomes of it, when you set it and at each start:
 
 - An effort that Claude Code doesn't have is refused. If it's in a file all the same, no lead or worker starts with
@@ -204,7 +198,7 @@ line for `Lead model` still means both. The update writes the `Lead model` down 
 `backup/`. From then on you change each by itself. An empty `Lead model:` beside a `Worker model` says that leads have none of their own
 there: leave it, and write one too if you set a `Worker model` by hand.
 
-**If several machines share these files, update co-herdr on all of them.** An older version takes a project's lines for
+**If several machines share these files, update Heel on all of them.** An older version takes a project's lines for
 models and efforts that it doesn't know for rules of yours, and moves them to the project's notes. There they no longer count, also
 after its update, and the project's `Worker model` is for leads again. Set them once more then, and take them off your rules. It
 also drops a project's `Worker model` that is the same as for all projects, and the leads there then follow the `Lead model` for all.
@@ -233,7 +227,7 @@ session, leads and workers. Not in the Claude app.
 - `theme` goes by herdr's theme, such as `tokyo-night` or `nord`: a clear tint of its blue, which Claude's own accent
   gets too. Change herdr's theme, and open chats follow within seconds while a report pane is on the screen, within a
   minute while it's only open in a hidden tab, or else when the next session starts. A pane from before the update that
-  brought this doesn't do it: press Ctrl-C in it and run `coh layout`. With a theme that switches between light and dark,
+  brought this doesn't do it: press Ctrl-C in it and run `heel layout`. With a theme that switches between light and dark,
   or the theme `terminal`, it goes by your terminal, as a pane last heard it from there.
 - `blue`, `teal`, `purple` and `amber` are fixed, for a dark terminal; `blue-light`, `teal-light`, `purple-light` and
   `amber-light` for a light one.
@@ -246,9 +240,9 @@ of your own, or a colorblind-friendly one, doesn't show there.
 The background of the window is your terminal's, and herdr can't set it. For a window that matches as a whole, choose
 the same theme in your terminal's own settings: most have Tokyo Night, Nord and Catppuccin, or can import them.
 
-The colors are Claude Code themes in `~/.claude/themes`, named `co-herdr-<color>.json`. co-herdr writes the one for
-`theme`, `co-herdr-theme.json`, itself. If you had a file of that name, it's kept beside it as
-`co-herdr-theme.json.before-co-herdr`. Open panes keep that theme up to date also after you turn the setting off, as chats
+The colors are Claude Code themes in `~/.claude/themes`, named `heel-<color>.json`. Heel writes the one for
+`theme`, `heel-theme.json`, itself. If you had a file of that name, it's kept beside it as
+`heel-theme.json.before-heel`. Open panes keep that theme up to date also after you turn the setting off, as chats
 that are open still use it. Once none does, you can delete the file.
 
 ## Your phone

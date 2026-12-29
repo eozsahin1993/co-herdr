@@ -1,0 +1,9 @@
+{
+  "name": "Heel teal (light)",
+  "base": "light",
+  "overrides": {
+    "userMessageBackground": "#c9ebe6",
+    "userMessageBackgroundHover": "#b3e0d9",
+    "briefLabelYou": "#0f6b64"
+  }
+}

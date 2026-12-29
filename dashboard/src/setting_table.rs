@@ -1,4 +1,4 @@
-//! All that the table of `coh settings` shows (table.rs), and as `settings.sh table` prints it.
+//! All that the table of `heel settings` shows (table.rs), and as `settings.sh table` prints it.
 
 use crate::setting::{Key, KEYS};
 use crate::setting_agents::Agents;

@@ -3,7 +3,7 @@
 # Sourced by hook.sh, handover.sh, wait-agent.sh, quiet.sh, may-merge.sh and sweep.sh: what is written down about the turns of
 # an agent, so that nobody has to read it off its screen. One small JSON file per agent, in the git
 # folder of its worktree: it's never committed, and goes away with the worktree. Only this computer
-# has it. Outside git it's in co-herdr's state folder.
+# has it. Outside git it's in Heel's state folder.
 #
 #   version      1. A reader leaves a file with another one alone
 #   agent, role  its name in herdr; lead or worker
@@ -31,6 +31,8 @@
 
 # shellcheck source=bin/lock.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/lock.sh"
+# shellcheck source=bin/old-names.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/old-names.sh"  # for a worker's tab from before
 
 # turn_file <agent> <a folder of its worktree>
 turn_file() {
@@ -185,8 +187,8 @@ turn_answers() {
 # knows. Fails if it couldn't be written.
 turn_change() {
   local file=$1 filter=$2 with=${3:-null} lock="$1.lock" new="$1.$$" old='{}' i=0 ok=0; shift 3
-  # With COH_ONLY_IN, as in the tests: never the file of the agent that runs them.
-  [[ -z ${COH_ONLY_IN:-} || $file == "$COH_ONLY_IN"/* ]] || return 1
+  # With HEEL_ONLY_IN, as in the tests: never the file of the agent that runs them.
+  [[ -z ${HEEL_ONLY_IN:-} || $file == "$HEEL_ONLY_IN"/* ]] || return 1
   mkdir -p "${file%/*}" 2>/dev/null || return 1
   # Held for a moment only. If it's still there after two seconds, who made it was killed.
   until mkdir "$lock" 2>/dev/null; do

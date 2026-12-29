@@ -289,7 +289,7 @@ impl Settings {
         }
         lines.push(match to {
             For::Chat => "\nTo change something, say what you want changed, such as \"review more thoroughly\", and add \"in this project\" if it is only for this one.",
-            For::Terminal => "\nTo change them: coh settings in a terminal, or say in Claude what to change.",
+            For::Terminal => "\nTo change them: heel settings in a terminal, or say in Claude what to change.",
         }.to_owned());
         Ok(lines.join("\n"))
     }

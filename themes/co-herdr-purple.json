@@ -1,9 +1,1 @@
-{
-  "name": "co-herdr purple",
-  "base": "dark",
-  "overrides": {
-    "userMessageBackground": "#40306b",
-    "userMessageBackgroundHover": "#514086",
-    "briefLabelYou": "#b9a3ff"
-  }
-}
+heel-purple.json

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # From nothing to a coordinator that says hello, with the real downloads, the real herdr and the real
 # Claude Code, in a throwaway home with a herdr of its own. Only Claude's API is a stand-in, and the
-# co-herdr that is installed is this checkout. CI runs it on a Mac and in a clean Linux
+# Heel that is installed is this checkout. CI runs it on a Mac and in a clean Linux
 # (.github/workflows/install.yml), and each week, as herdr and its plugins change. Then the same install once more as a
 # plugin of herdr. It takes about two minutes, and leaves nothing behind.
 #
@@ -17,8 +17,8 @@ export PATH=/usr/bin:/bin:/usr/sbin:/sbin SHELL=/bin/bash TERMINAL_SECONDS=100
 only_tools $system_tools git jq curl ssh apt-get dnf yum pacman zypper apk  # those that the system has
 # herdr's panes start their own shell, with what this machine puts on its PATH.
 # shellcheck disable=SC2016
-at=$(bash -lc 'command -v coh')
-[[ -z $at || $at == "$HOME"/* ]] || { echo "FAIL  another coh is on the PATH of every shell here, at $at"; exit 1; }
+at=$(bash -lc 'command -v heel')
+[[ -z $at || $at == "$HOME"/* ]] || { echo "FAIL  another heel is on the PATH of every shell here, at $at"; exit 1; }
 work=$(mktemp -d) && [[ -n $work && -d $work ]] || exit 1
 api=""
 # shellcheck disable=SC2329  # the trap runs it
@@ -46,16 +46,16 @@ fi
 mkdir "$work/source"
 tar cf - -C "$root" --exclude=.git --exclude=./dashboard/bin --exclude=./dashboard/target . | tar xf - -C "$work/source"
 (cd "$work/source" && git init -q . && git symbolic-ref HEAD refs/heads/main && git add -A \
-  && git -c user.name=Test -c user.email=test@example.com commit -q -m co-herdr) || exit 1
-export COH_REPO="$work/source"
+  && git -c user.name=Test -c user.email=test@example.com commit -q -m Heel) || exit 1
+export HEEL_REPO="$work/source"
 # The panes' program of a change that isn't on main yet is published nowhere. Then a stand-in does. It has no settings, but says
 # what Resume is without one: whatever isn't a clear on brings nothing back after a restart.
-key=$(bash -c 'source "$1/dashboard/binary.sh"; echo "$program_key"' _ "$COH_REPO")
+key=$(bash -c 'source "$1/dashboard/binary.sh"; echo "$program_key"' _ "$HEEL_REPO")
 if ! curl -fsSLI -o /dev/null "https://github.com/eozsahin1993/herdr-heel/releases/download/panes-$key/SHA256SUMS" 2>/dev/null; then
   echo "note  the panes' program $key isn't published, so this has a stand-in for it"
-  mkdir -p "$work/panes/panes-$key"; export COH_PANES_URL="file://$work/panes"
+  mkdir -p "$work/panes/panes-$key"; export HEEL_PANES_URL="file://$work/panes"
   (cd "$work/panes/panes-$key" && for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
-    printf '#!/bin/sh\ncase "$*" in "settings --start") echo "how it will work here"; read -r _ ;; *" get Resume") echo on ;; esac\n' >"coh-panes-$name"; sha256sum "coh-panes-$name" 2>/dev/null || shasum -a 256 "coh-panes-$name"
+    printf '#!/bin/sh\ncase "$*" in "settings --start") echo "how it will work here"; read -r _ ;; *" get Resume") echo on ;; esac\n' >"heel-panes-$name"; sha256sum "heel-panes-$name" 2>/dev/null || shasum -a 256 "heel-panes-$name"
   done >SHA256SUMS)
 fi
 # shellcheck disable=SC2016  # that bash's own arguments
@@ -69,9 +69,9 @@ out=$(in_terminal "Go ahead?" 'n\r' -- "${get[@]}") && fail "it took n for a yes
 echo "ok    without a yes, nothing changes"
 
 out=$(in_terminal "Go ahead?" '\r' "A key for it" '\r' -- "${get[@]}") || fail "it didn't install"
-has "coh init"
-for tool in claude herdr gh jq coh; do PATH="$HOME/.local/bin:$PATH" "$tool" --version >/dev/null 2>&1 || fail "$tool doesn't run"; done
-out=$(SHELL=/bin/bash bash -ic 'command -v coh' 2>/dev/null; cat "$HOME"/.bash* 2>/dev/null); has ".local/bin"
+has "heel init"
+for tool in claude herdr gh jq heel; do PATH="$HOME/.local/bin:$PATH" "$tool" --version >/dev/null 2>&1 || fail "$tool doesn't run"; done
+out=$(SHELL=/bin/bash bash -ic 'command -v heel' 2>/dev/null; cat "$HOME"/.bash* 2>/dev/null); has ".local/bin"
 has_plugin() { "$HOME/.local/bin/herdr" plugin list --json | grep '"plugin_id": *"heel"' >/dev/null; }
 has_plugin || fail "herdr doesn't have the plugin"
 "$HOME/.local/bin/herdr" config check >/dev/null || fail "herdr doesn't take its config with the key"
@@ -96,16 +96,16 @@ ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$work/port")"; export ANTHROPIC_BASE
 # drawn there in pieces, so this asks herdr what is in the coordinator's pane.
 # shellcheck disable=SC2016
 hello='$ "$HOME/.local/bin/herdr" agent read website-coord | grep "Hello-from-the-coordinator"'
-out=$(in_terminal Trust '\r' -- "$HOME/.local/bin/coh" init) && fail "it started in a folder that isn't trusted"
+out=$(in_terminal Trust '\r' -- "$HOME/.local/bin/heel" init) && fail "it started in a folder that isn't trusted"
 has "nothing was started"
 "$HOME/.local/bin/herdr" workspace list >/dev/null 2>&1 && fail "it started herdr"
 echo "ok    without trust, nothing starts"
 # Yes is the second answer. Then Enter takes the settings as they are, herdr opens on the coordinator, and ctrl+b q leaves it.
-out=$(in_terminal Trust '\x1b[B' "" '\r' "how it will work here" '\r' "Opening herdr" '' spaces '' "$hello" '\x02' "" q -- "$HOME/.local/bin/coh" init) || fail "no coordinator said hello"
+out=$(in_terminal Trust '\x1b[B' "" '\r' "how it will work here" '\r' "Opening herdr" '' spaces '' "$hello" '\x02' "" q -- "$HOME/.local/bin/heel" init) || fail "no coordinator said hello"
 agents() { "$HOME/.local/bin/herdr" agent list | PATH="$HOME/.local/bin:$PATH" jq -r '[.result.agents[].name] | sort | join(" ")'; }
 [[ $(agents) == "website-coord website-general" ]] || fail "herdr has other agents: $(agents)"
 echo "ok    from a plain terminal, the coordinator says hello"
-out=$(in_terminal "Opening herdr" '' spaces '' "$hello" '\x02' "" q -- "$HOME/.local/bin/coh" init) || fail "a second time, it didn't bring the coordinator back"
+out=$(in_terminal "Opening herdr" '' spaces '' "$hello" '\x02' "" q -- "$HOME/.local/bin/heel" init) || fail "a second time, it didn't bring the coordinator back"
 [[ $(agents) == "website-coord website-general" ]] || fail "a second time, there are others: $(agents)"
 echo "ok    a second time, it brings the same one back"
 
@@ -133,11 +133,11 @@ left=$(in_herdr pane -r '.result.panes | group_by(.workspace_id)[] | select(any(
 [[ -z $left ]] || fail "after a restart of herdr, there are panes that nobody needs: $left"
 echo "ok    after a restart of herdr, both sessions come back by themselves, and leave no other pane open"
 
-out=$("$HOME/.local/bin/coh" uninstall --yes 2>&1) && fail "it uninstalled itself under a running coordinator"
+out=$("$HOME/.local/bin/heel" uninstall --yes 2>&1) && fail "it uninstalled itself under a running coordinator"
 for name in website-coord website-general; do "$HOME/.local/bin/herdr" agent prompt "$name" /exit >/dev/null 2>&1; done
 for _ in {1..40}; do [[ -n $(agents) ]] || break; sleep 0.5; done
-out=$("$HOME/.local/bin/coh" uninstall --yes 2>&1) || fail "it didn't uninstall"
-if [[ -e $HOME/.local/bin/coh || -e $HOME/.local/share/co-herdr || -e $HOME/.claude/skills/coh ]] || has_plugin; then fail "it's still there"; fi
+out=$("$HOME/.local/bin/heel" uninstall --yes 2>&1) || fail "it didn't uninstall"
+if [[ -e $HOME/.local/bin/heel || -e $HOME/.local/share/heel || -e $HOME/.claude/skills/heel ]] || has_plugin; then fail "it's still there"; fi
 echo "ok    it's uninstalled"
 
 # This checkout as the repo that herdr asks GitHub for, with the number of the latest release, as get.sh asks for that.
@@ -147,6 +147,6 @@ git config --file "$HOME/.gitconfig" "url.$work/source.insteadOf" https://github
 git config --file "$HOME/.gitconfig" --add "url.$work/source.insteadOf" https://github.com/eozsahin1993/herdr-heel.git
 out=$(in_terminal "Install this plugin?" 'y\r' "A key for it" '\r' -- "$HOME/.local/bin/herdr" plugin install eozsahin1993/herdr-heel) || fail "the plugin didn't install"
 has "Ready. In herdr"; has_plugin || fail "herdr doesn't have the plugin"
-[[ $(readlink "$HOME/.local/bin/coh") == "$HOME/.local/share/co-herdr/bin/coh" ]] || fail "coh isn't where get.sh puts it"
-out=$("$HOME/.local/bin/coh" --version) || fail "coh doesn't run"
+[[ $(readlink "$HOME/.local/bin/heel") == "$HOME/.local/share/heel/bin/heel" ]] || fail "heel isn't where get.sh puts it"
+out=$("$HOME/.local/bin/heel" --version) || fail "heel doesn't run"
 echo "ok    as a plugin of herdr, it's the same install"

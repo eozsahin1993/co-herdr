@@ -7,4 +7,6 @@ if [[ $* == "-axo pid=,ppid=" && -n ${FAKE:-} ]]; then
   [[ ! -e $FAKE/children-change ]] || echo "7$$ 100"  # another one at each look
   [[ ! -e $FAKE/children ]] || sed 's/$/ 100/' "$FAKE/children"
 fi
+# What each process was started with, to look for one of a session: none of the machine's own.
+if [[ $* == "-axww -o command=" && -n ${FAKE:-} ]]; then echo /sbin/init; cat "$FAKE/commands" 2>/dev/null; exit 0; fi
 exec /bin/ps "$@"

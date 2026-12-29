@@ -1,17 +1,17 @@
-# shellcheck shell=bash disable=SC2154,SC2034  # some variables are bin/coh's
-# Sourced by bin/coh for `coh resume`: brings coordinators and general
+# shellcheck shell=bash disable=SC2154,SC2034  # some variables are bin/heel's
+# Sourced by bin/heel for `heel resume`: brings coordinators and general
 # sessions back after a restart of herdr's server.
 #
-#   coh resume                   every one open in herdr that needs it
-#   coh resume <name> [--fresh]  one, or both of a project
-#   ... --workspace <id>         only in that herdr workspace: for /coh, as repos can share a name
+#   heel resume                  every one open in herdr that needs it
+#   heel resume <name> [--fresh]  one, or both of a project
+#   ... --workspace <id>         only in that herdr workspace: for /heel, as repos can share a name
 #   ... --pane <id>              in that pane, once it's at its prompt: what this leaves behind when it's typed
 #                                in the very pane that one belongs in
-#   coh resume --after-restart   what herdr's plugin runs when herdr starts: see after_restart
-#   coh resume <name> --back <conversation>  what herdr itself runs in the pane then: see back
-#   coh resume <name> --settle <pid>         what the hook of that Claude runs once it's there: see settle_in
+#   heel resume --after-restart  what herdr's plugin runs when herdr starts: see after_restart
+#   heel resume <name> --back <conversation>  what herdr itself runs in the pane then: see back
+#   heel resume <name> --settle <pid>        what the hook of that Claude runs once it's there: see settle_in
 #
-# herdr starts each session once after a restart, by the command that the session's own hook has told it (the coh-watch
+# herdr starts each session once after a restart, by the command that the session's own hook has told it (the heel-watch
 # skill's hook.sh). Without one, as before a session's first turn has ended, that is a plain `claude --resume <id>`, and with
 # resume_agents_on_restore off it starts nothing. So a complete session is one whose Claude runs with Remote Control and a
 # role among its arguments: that one is left alone. Any other is ended, only while it's
@@ -64,13 +64,19 @@ start_beside() {
   start_agent
 }
 # back_found_nothing <conversation>: what --back says then.
-back_found_nothing() { echo "the conversation $1 isn't there any more. To start a new one, run in a terminal: coh resume $who --fresh"; }
+back_found_nothing() { echo "the conversation $1 isn't there any more. To start a new one, run in a terminal: heel resume $who --fresh"; }
 # start_instead <conversation>: in a new pane, and $old closes, if there is only herdr's own in it. Where its claude --resume, or our --back,
 # found no conversation, a pane keeps the name for as long as it's there.
 start_instead() {
   local taken=$reply
   nothing_else() {
-    only_herdrs "$old" "$(agent_resume_command "$1")" "$(agent_found_nothing "$1")" || only_herdrs "$old" "coh resume $who --back $1" "coh: $(back_found_nothing "$1")"
+    local name
+    if only_herdrs "$old" "$(agent_resume_command "$1")" "$(agent_found_nothing "$1")"; then return 0; fi
+    # By the old name if herdr was told by a session from before the new one.
+    for name in heel "${old_commands[0]}"; do
+      if only_herdrs "$old" "$name resume $who --back $1" "heel: $(back_found_nothing "$1")"; then return 0; fi
+    done
+    return 1
   }
   nothing_else "$1" || return 1
   if [[ -z $new ]] && ! new_pane; then reply=$taken; return 1; fi
@@ -114,10 +120,10 @@ in_use() {
   local status; status=$(status_of "$pane")
   case $status in
     idle | done) ;;
-    *) say "it's $status, not idle, so it was left alone: run coh resume again in a terminal when it's idle"; return 0 ;;
+    *) say "it's $status, not idle, so it was left alone: run heel resume again in a terminal when it's idle"; return 0 ;;
   esac
   herdr pane read "$pane" --source visible --ansi 2>/dev/null | agent_has_typed || return 1
-  say "you typed something there that isn't sent yet, so it was left alone: send it or delete it, then run coh resume again in a terminal"
+  say "you typed something there that isn't sent yet, so it was left alone: send it or delete it, then run heel resume again in a terminal"
 }
 
 # name_its_tab <pane>
@@ -133,7 +139,7 @@ options() {
   project=$(project_of "$dir") || return 1
   if ! told=$(can_read "$project"); then say "$told, so it was left alone"; return 1; fi
   mode=$(mode_of "$project") || return 1
-  # Only those that coh settings takes: with a wrong one Claude wouldn't start, and this one would be gone.
+  # Only those that heel settings takes: with a wrong one Claude wouldn't start, and this one would be gone.
   case $mode in auto | manual | acceptEdits) ;; *) say "Permissions is wrong in its settings: $mode. So it was left alone"; return 1 ;; esac
   color=$(color_of "$project") || return 1
   if [[ $who == *-general ]]; then agent_general_args "$name" "${who%-general}" "$mode" "$base" "$color"
@@ -148,7 +154,7 @@ options() {
 settle() {
   name_its_tab "$1"
   if [[ $who == *-coord && -x $dashboard/open.sh ]]; then
-    HERDR_WORKSPACE_ID=$ws COH_EMPTY_PROMPT=$empty "$dashboard/open.sh" 2>&1 | sed "s/^/$who: /" || say "its dashboard didn't open completely"
+    HERDR_WORKSPACE_ID=$ws HEEL_EMPTY_PROMPT=$empty "$dashboard/open.sh" 2>&1 | sed "s/^/$who: /" || say "its dashboard didn't open completely"
   fi
 }
 restarted_prompt="You have just been restarted, with this conversation, and the user hasn't written since. Your background jobs and waits ended with the restart. Do now what your role says to do at each restart. Then wait for the user."
@@ -183,15 +189,15 @@ bring_back() {
   if [[ -z $pane ]]; then
     for other in $(jq -r --arg ours "$beside_it" '.[] | select((.label // "") | IN($ours | splits(" ")) | not) | .pane_id' <<<"$panes"); do
       if ! now=$(info "$other") || ! at_prompt "$now"; then continue; fi
-      if [[ -n $pane ]]; then say "more than one shell in its workspace could be its pane: type coh resume in the one you want it in"; return 1; fi
+      if [[ -n $pane ]]; then say "more than one shell in its workspace could be its pane: type heel resume in the one you want it in"; return 1; fi
       pane=$other
     done
   fi
-  if [[ -z $pane ]]; then say "nothing in its workspace is free for it: open a new pane there, and type coh resume in that one"; return 4; fi
+  if [[ -z $pane ]]; then say "nothing in its workspace is free for it: open a new pane there, and type heel resume in that one"; return 4; fi
 
   # What runs there. A shell may be about to start the Claude that herdr types in, so look twice.
   for other in first second; do
-    if ! now=$(info "$pane"); then say "herdr hasn't started its pane yet: run coh resume again in a terminal in a moment"; return 3; fi
+    if ! now=$(info "$pane"); then say "herdr hasn't started its pane yet: run heel resume again in a terminal in a moment"; return 3; fi
     running=$(agent_process "$now")
     if [[ -n $running ]] || ! at_prompt "$now"; then break; fi
     if [[ $other == first ]]; then sleep 2; fi
@@ -214,7 +220,7 @@ bring_back() {
   if $restarted && [[ -z $place && -n $dir ]] && stays_away "$dir"; then return 0; fi
 
   # Run from inside that Claude, ending it would end this too.
-  if [[ -n $pid && $pane == "${HERDR_PANE_ID:-}" ]]; then say "this runs inside its $agent_name, which has to end first: type /exit there, then coh resume in the same pane"; return 1; fi
+  if [[ -n $pid && $pane == "${HERDR_PANE_ID:-}" ]]; then say "this runs inside its $agent_name, which has to end first: type /exit there, then heel resume in the same pane"; return 1; fi
   if [[ $pane == "${HERDR_PANE_ID:-}" ]] && is_this "$now"; then typed_there=true
   elif [[ -z $pid ]] && ! at_prompt "$now"; then say "something else runs in its pane: left alone"; return 4; fi
 
@@ -224,19 +230,19 @@ bring_back() {
     if [[ -n $id ]]; then file=$(agent_transcript "$id"); fi
   fi
   if [[ -z $file ]] && ! $fresh; then
-    say "its conversation can't be found, so nothing was changed. To start a new one there, run in a terminal: coh resume $who --fresh"
+    say "its conversation can't be found, so nothing was changed. To start a new one there, run in a terminal: heel resume $who --fresh"
     return 1
   fi
 
   # Nothing may go wrong between ending the plain one and starting the complete one.
-  if [[ ! -r $prompt_file ]]; then say "missing $prompt_file: in a terminal, run co-herdr's install.sh again"; return 1; fi
+  if [[ ! -r $prompt_file ]]; then say "missing $prompt_file: in a terminal, run Heel's install.sh again"; return 1; fi
   if [[ -n $file ]] && agent_open_elsewhere "$id" "$pane" "$pid"; then say "its conversation is open in another session too: close that one first"; return 1; fi
   # Claude continues a conversation only in its folder, and starts in that of the shell, where the one before started too.
   if [[ -n $file && $(agent_folder_of "$file") != "$dir" ]]; then say "its conversation belongs to another folder than $dir: left alone"; return 1; fi
   other=$PWD
   $typed_there || other=$(jq -r '.cwd // "/nowhere"' <<<"${running:-$(jq -c '.foreground_processes[0]' <<<"$now")}")
   if [[ $(cd "$other" 2>/dev/null && pwd -P) != "$dir" ]]; then
-    say "the shell in its pane is in another folder: go to $dir there, and run coh resume again in a terminal"; return 1
+    say "the shell in its pane is in another folder: go to $dir there, and run heel resume again in a terminal"; return 1
   fi
   options || return 1
 
@@ -257,7 +263,7 @@ bring_back() {
   if [[ -n $pid && ( -z $empty || -n $probe ) ]]; then
     if [[ $learned == 2 ]] || ! new_pane || ! is_free; then
       [[ -z $new ]] || put_away
-      say "no new pane beside its own is surely free for another $agent_name, so this one was left as it is: run coh resume again in a terminal"
+      say "no new pane beside its own is surely free for another $agent_name, so this one was left as it is: run heel resume again in a terminal"
       return 1
     fi
   fi
@@ -282,7 +288,7 @@ bring_back() {
   elif [[ $reply == *agent_name_taken* ]] && start_instead "$had"; then started=true; fi
   if ! $started; then
     local ended="" again=" again in a terminal"
-    if [[ -n $file ]]; then again="run coh resume $who$again"; else again="run coh resume $who --fresh$again"; fi
+    if [[ -n $file ]]; then again="run heel resume $who$again"; else again="run heel resume $who --fresh$again"; fi
     [[ -z $pid ]] || ended="its $agent_name has ended, and "
     # Not if the old one is gone: there would be none left.
     if [[ -n $new && ( $pane != "$new" || $reply == *agent_name_taken* ) ]] && ! $old_closed; then put_away; fi
@@ -292,7 +298,7 @@ bring_back() {
       *agent_name_taken*) say "${ended}herdr still has its name on pane $old, so it couldn't be started. There may be something of yours in that pane, so it's still open: close it, then $again" ;;
       typed) say "${ended}something may be typed in pane $pane too, so it wasn't started there: send it or delete it, then $again" ;;
       "no room") say "${ended}something may be typed in pane $old, and there was no room for another one: make some, then $again" ;;
-      *) say "$agent_name didn't come up ready in pane $pane. If it asks something there, answer it; if there's only a shell, run coh resume again in a terminal" ;;
+      *) say "$agent_name didn't come up ready in pane $pane. If it asks something there, answer it; if there's only a shell, run heel resume again in a terminal" ;;
     esac
     return 1
   fi
@@ -337,7 +343,7 @@ settle_in() {
   return 2
 }
 
-# bring_back_alone <the same>: not while another coh resume is at it: herdr's plugin and the user may both run it.
+# bring_back_alone <the same>: not while another heel resume is at it: herdr's plugin and the user may both run it.
 bring_back_alone() {
   local lock="$data/state/resume-$ws.lock" status=0
   mkdir -p "$data/state"
@@ -379,7 +385,7 @@ stays_away() {
       *) why="Resume is neither on nor off in its settings${value:+, but: $value}" ;;
     esac
   fi
-  why="left as it is, as $why. To bring it back: coh resume"
+  why="left as it is, as $why. To bring it back: heel resume"
   say "$why"; isnt_back "$why"
 }
 # was_running: whether it still ran when herdr's server stopped. herdr then still has its name or its conversation, and
@@ -426,7 +432,7 @@ come_back() {
     # Gone, with herdr or closed by the user: then there is nothing to do.
     herdr workspace list 2>/dev/null | jq -e --arg ws "$ws" 'any(.result.workspaces[]; .workspace_id == $ws)' >/dev/null || return 0
     status=0 said=$(bring_back_alone "$1" 2>&1) || status=$?
-    if [[ $status == 4 && $((SECONDS - ${in_use:=$SECONDS})) -ge ${COH_IN_USE_SECONDS:-120} ]]; then status=1; fi
+    if [[ $status == 4 && $((SECONDS - ${in_use:=$SECONDS})) -ge ${HEEL_IN_USE_SECONDS:-120} ]]; then status=1; fi
     case $status in
       0) echo "$said"; return ;;
       3 | 4) if [[ $((SECONDS - began)) -lt 60 ]]; then sleep 1; else sleep 5; fi ;;
@@ -466,9 +472,9 @@ resume() {
     esac
     shift
   done
-  if $fresh && [[ -z $wanted ]]; then wrong resume "--fresh needs a name, as in coh resume <name> --fresh" 1; fi
+  if $fresh && [[ -z $wanted ]]; then wrong resume "--fresh needs a name, as in heel resume <name> --fresh" 1; fi
   if $restarted && [[ -n $wanted$only ]]; then wrong resume "--after-restart is for all of them, so it takes no name" 1; fi
-  [[ -z $into || -n $only ]] || wrong resume "--pane is only for what coh resume leaves behind" 1
+  [[ -z $into || -n $only ]] || wrong resume "--pane is only for what heel resume leaves behind" 1
   [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
   if $restarted; then after_restart; return; fi
   if [[ -n $back$settles ]]; then

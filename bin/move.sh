@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Bring co-herdr's own files to where bin/installed.sh says they belong, and leave links where they
-# were. install.sh runs this each time, and with all in place it does nothing.
+# Make the folder of Heel's own files where bin/installed.sh says it belongs. One from when Heel had another
+# name is brought there, and a link stays where it was. install.sh runs this each time, and with all in place it
+# does nothing.
 #
 #   move.sh [--dry-run]
 #
-#   ~/.claude/co-herdr     -> ~/.config/heel          what the user may read, edit and keep in a repo
-#   ~/.claude/herdr-coord  -> the same                    its name until December 2026
-#   its state/             -> ~/.local/state/heel     locks, logs and numbers of this machine alone:
-#                                                         no use in a repo or on another machine
+#   $old_data, $older_data  -> ~/.config/heel         what the user may read, edit and keep in a repo
+#   its state/              -> ~/.local/state/heel    locks, logs and numbers of this machine alone:
+#                                                     no use in a repo or on another machine
 #
 # The old places stay as links, so all that goes by them works on: sessions that run, their status lines
-# and hooks, an older co-herdr, and a script of the user's that links files of their own there.
+# and hooks, an older Heel, and a script of the user's that links files of their own there.
 #
 # Nothing here deletes a file of the user's. A folder is renamed, in one step, so that whoever has a
 # file open in it keeps it. Where that can't be, as the new folder is there already or on another disk, what it
-# lacks is copied into it, and the old one is kept beside its place, as <name>.before-co-herdr. A link stays a
+# lacks is copied into it, and the old one is kept beside its place, as <name>.before-heel. A link stays a
 # link, and what it leads to isn't touched. Stopped halfway, the next run goes on from there.
 #
 # All that renames or removes goes through rename, replace, remove, remove_empty and swap below. They check each
@@ -34,18 +34,18 @@ is_folder() { [[ -d $1 && ! -L $1 ]]; }
 
 # --- Renaming and removing ---
 
-# ours <path>: ends it all unless that is a full path of co-herdr's: one of its places, something in one, or
+# ours <path>: ends it all unless that is a full path of Heel's: one of its places, something in one, or
 # what this makes beside one.
 ours() {
   local place
   if [[ $1 == /?* && $1/ != */../* && $1/ != */./* ]]; then
     for place in "$old_data" "$older_data" "$new_data" "$new_state"; do
       [[ $place == /?*/?* ]] || continue
-      case $1 in "$place"|"$place"/?*|"$place.moving"|"$place.probe"|"$place.copied"|"$place.before-co-herdr"*) return 0 ;; esac
+      case $1 in "$place"|"$place"/?*|"$place.moving"|"$place.probe"|"$place.copied"|"$place.before-heel"*|"$place$old_kept"*) return 0 ;; esac
     done
   fi
   said=true
-  echo "move.sh: \"$1\" isn't co-herdr's, so it was left alone. Please report this" >&2
+  echo "move.sh: \"$1\" isn't Heel's, so it was left alone. Please report this" >&2
   exit 1
 }
 # remove <file or link>: never a folder. It may be gone already.
@@ -63,18 +63,42 @@ replace() {
   if [[ -L $2 ]]; then remove "$2"; fi
   rename "$1" "$2"
 }
-# swap <folder> <to> <link>: renames it, and leaves a link to <link> in its place. With perl in one go, as
-# whoever looks there in between finds nothing. Fails if it can't be renamed, as when it's a disk of its own.
+# swap <folder> <to> <link>: renames it, and leaves a link to <link> in its place. Fails if it can't be renamed, as when
+# it's a disk of its own. Whoever looks there in between must never find nothing. So the link is made first, at <to>,
+# and the system lets the two trade places at once: renameatx_np on a Mac, renameat2 on Linux, by their numbers, as
+# perl has no name for them. Where that doesn't go, there is a moment without either, and put_links goes on if this
+# is stopped in it.
 swap() {
+  local status=0
   ours "$1"; ours "$2"
   if there "$2"; then stay "$2 is there already"; fi
+  remove "$1.probe"; ln -s "$3" "$1.probe" 2>/dev/null || return 1
   if perl -e 1 2>/dev/null; then
     # shellcheck disable=SC2016  # perl's
-    perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1; symlink($ARGV[2], $ARGV[0]); exit 0' "$@" 2>/dev/null; return
-  fi
-  rename "$1" "$2" || return 1
-  there "$1" || ln -s "$3" "$1" 2>/dev/null || true
+    perl -e '
+      use Config;
+      my ($from, $to, $link) = @ARGV;
+      my %number = (darwin => 488, "linux-x86_64" => 316, "linux-aarch64" => 276);
+      my $number = $number{$^O} || $number{"$^O-" . ($Config{archname} =~ /^([^-]+)/)[0]};
+      if ($number && symlink($link, $to)) {
+        exit 0 if syscall($number, -2, $from, -2, $to, 2) == 0;
+        unlink($to);
+      }
+      rename($from, $to) or exit 1;
+      symlink($link, $from);
+      exit 0' "$@" 2>/dev/null || status=1
+  else rename "$1" "$2" || status=1; fi
+  if (( status == 0 )); then put_link "$1"; else remove "$1.probe"; fi
+  return $status
 }
+# put_link <place>: the link that swap and settle make ready beside a place first, in that place, if nothing is there.
+put_link() {
+  [[ -L $1.probe ]] || return 0
+  there "$1" || ln -s "$(readlink "$1.probe")" "$1" 2>/dev/null || true
+  remove "$1.probe"
+}
+# stopped_swap <path>: whether it's what a swap leaves that was killed in there: a link to itself.
+stopped_swap() { [[ -L $1 && $(readlink "$1") == "$1" ]]; }
 
 # --- Locks ---
 
@@ -220,8 +244,8 @@ renames() {
 keep() {
   local n=1
   is_folder "$1" || return 1
-  kept="$1.before-co-herdr"
-  while there "$kept"; do n=$((n + 1)); kept="$1.before-co-herdr.$n"; done
+  kept="$1.before-heel"
+  while there "$kept"; do n=$((n + 1)); kept="$1.before-heel.$n"; done
   if [[ -n $copied ]]; then printf 'kept: %s\n' "$kept" >>"$copied" || return 1; fi
   swap "$1" "$kept" "$2" || return 1
 }
@@ -307,8 +331,10 @@ settle() {
     if [[ -L $old ]] && ! there "$new"; then
       # The whole folder is a link to one of the user's: that link moves.
       item=$(target "$old")
+      remove "$old.probe"
+      ln -s "$new" "$old.probe"
       ln -s "$item" "$new"
-      remove "$old"
+      replace "$old.probe" "$old"
       echo "moved    $old to $new, a link to $item as before"
     elif is_folder "$old"; then
       # From the last round: a link made in a folder that was just back, and not in its place.
@@ -378,9 +404,14 @@ take_out() {
   remove_empty "$kept" || true
   echo "moved    your link to $inner out of projects/, into its place"
 }
-# is_out: whether a run was stopped in there. put_back goes on: without perl, the link may have no place yet.
-out="$new_data/projects.before-co-herdr"
-is_out() { is_folder "$out" && [[ -L $out/projects || -z $(ls -A "$out") ]]; }
+# is_out: whether a run was stopped in there, also one from before the name Heel. put_back goes on, in $out: without perl, the
+# link may have no place yet.
+is_out() {
+  for out in "$new_data/projects.before-heel" "$new_data/projects$old_kept"; do
+    if is_folder "$out" && [[ -L $out/projects || -z $(ls -A "$out") ]]; then return 0; fi
+  done
+  return 1
+}
 put_back() {
   if [[ -L $out/projects ]]; then
     inside "$out/projects"
@@ -397,7 +428,7 @@ look() {
   local place
   # A link of the user's to a folder that isn't there now, such as on a disk that isn't connected: nothing takes its place.
   for place in "$old_data" "$new_data"; do
-    if [[ -L $place && ! -e $place ]] && { [[ $place == "$new_data" ]] || ! is_own_link "$place"; }; then
+    if [[ -L $place && ! -e $place ]] && ! stopped_swap "$place" && { [[ $place == "$new_data" ]] || ! is_own_link "$place"; }; then
       said=true
       echo "missing  $place is a link to $(readlink "$place"), and that isn't there. Bring it back, or remove the link to start without it, and run install.sh again" >&2
       exit 1
@@ -414,7 +445,7 @@ look() {
   fi
   if [[ -L $old_data && -d $old_data && ! $old_data -ef $new_data ]]; then
     # Moved before, with another XDG_CONFIG_HOME: it stays there. Any other link is the user's own folder.
-    if [[ $(readlink "$old_data") == /?*/"${new_data##*/}" && -L $old_data/coordinator.md && -L $old_data/state ]]; then new_data=$(readlink "$old_data") out="$new_data/projects.before-co-herdr"
+    if [[ $(readlink "$old_data") == /?*/"${new_data##*/}" && -L $old_data/coordinator.md && -L $old_data/state ]]; then new_data=$(readlink "$old_data")
     elif ! there "$new_data"; then todo+=("$old_data")
     else
       echo "note     $old_data is a link to $(readlink "$old_data"), and that is what counts, not $new_data: remove one of the two" >&2
@@ -437,12 +468,22 @@ splits() {
   is_folder "$new_data" && [[ $new_state/ != "$new_data"/* ]] && ! [[ -L $new_data/state && -d $new_data/state ]]
 }
 is_late() { [[ -e $new_data.copied || -e $new_state.copied ]]; }
-linked() { [[ -e $old_data && $old_data -ef $new_data ]]; }
-if [[ ${#todo[@]} -eq 0 && ${#stale[@]} -eq 0 ]] && linked && ! splits && ! is_inside && ! is_out && ! is_late; then exit 0; fi
+# gone: whether a link of ours at an old place leads nowhere, as when someone cleared the new one, or isn't there yet, as
+# after a run that was stopped. It's in $place then.
+gone() {
+  for place in "$old_data" "$older_data"; do
+    if [[ -L $place.probe ]] || { [[ -L $place && ! -e $place ]] && is_own_link "$place"; }; then return 0; fi
+  done
+  return 1
+}
+# is_found: whether who has no XDG_CONFIG_HOME, or another one, finds the folder too.
+is_found() { [[ $new_data == "$home_data" ]] || there "$home_data"; }
+if [[ ${#todo[@]} -eq 0 && ${#stale[@]} -eq 0 && -d $new_data ]] && ! gone && is_found && ! splits && ! is_inside && ! is_out && ! is_late; then exit 0; fi
 if $dry; then
   for place in ${todo[@]+"${todo[@]}"}; do echo "would move $place to $new_data, and leave a link to it there"; done
   for place in ${stale[@]+"${stale[@]}"}; do echo "would put $place aside, as it isn't in use any more, and take only your links out of it"; done
-  if [[ ${#todo[@]} -eq 0 ]] && ! linked; then echo "would link $old_data -> $new_data, for what still goes by its old place"; fi
+  if gone; then echo "would link $place -> $new_data, for what still goes by its old place"; fi
+  is_found || echo "would link $home_data -> $new_data, for what doesn't have your XDG_CONFIG_HOME"
   # What is only for the user to do is no "would": get.sh takes each of those for something left to do.
   if is_inside && ! has_own; then echo "would put your link to $inner in the place of $new_data/projects, which it is inside of"; fi
   if [[ $new_state/ != "$new_data"/* ]] && { is_folder "$new_data/state" || is_folder "${from:-/nowhere}/state"; }; then echo "would move its state/ to $new_state, and leave a link to it there"; fi
@@ -454,6 +495,8 @@ mkdir -p "$HOME/.claude" 2>/dev/null || true
 [[ -w $HOME/.claude ]] || stay "can't write in $HOME/.claude"
 take "$lock" 60 || stay "another install has been moving them for a minute"
 locked=true
+for place in "$new_data" "$new_state"; do if stopped_swap "$place"; then remove "$place"; fi; done
+for place in "$old_data" "$older_data" "$new_data/state" "$new_data/projects"; do put_link "$place"; done
 look
 # Nobody writes settings meanwhile, an older version neither: they all take this lock.
 for place in "$old_data/state" "$older_data/state" "$new_data/state"; do [[ ! -d $place ]] || hold "$place"; done
@@ -475,18 +518,19 @@ fi
 late "$new_data" "$old_data" "$older_data"
 # The one with the settings first: until they are there, nothing may lead to the new place.
 for place in ${todo[@]+"${todo[@]}"} "$old_data" "$older_data"; do
-  if [[ $place == "$older_data" ]] && ! there "$place"; then continue; fi
+  there "$place" || continue
   case " ${stale[*]-} " in *" $place "*) set_aside "$place"; continue ;; esac
   if [[ -L $place && ! -e $place ]]; then  # a link of ours, unless it's an old one of the user's
     is_own_link "$place" || continue
     remove "$place"
   # Another folder of the user's, which doesn't count.
   elif [[ -L $place && $place == "$older_data" && ! $place -ef $new_data ]] && there "$new_data"; then continue; fi
-  # On a new machine there is nothing yet. The link is there all the same: a script of the user's may come later.
   there "$place" || mkdir -p "$new_data"
   if [[ ! -L $place && $place -ef $new_data ]]; then continue; fi
   settle "$place" "$new_data"
 done
+there "$new_data" || mkdir -p "$new_data"  # a new install
+if ! is_found && keep_in "$home_data"; then { mkdir -p "$(dirname "$home_data")" && ln -s "$new_data" "$home_data"; } 2>/dev/null || true; fi
 late "$new_data" "$old_data" "$older_data"  # its list, if the one it was for was put aside
 if [[ -L $new_data/state && -d $new_data/state ]]; then late "$new_state" "$new_data/state"; fi
 if splits; then
