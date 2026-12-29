@@ -15,11 +15,13 @@ script calls which: tests/before-push.sh says what it's for.
 
     touched.py --left-out <since>
 
-A slow test file that is about one script says so at its top, with "CI runs it only when that has changed" and the script. This
+A slow test file that is about one script says so at its top, with "CI runs it only when that has changed" and the script. After
+"with" it can name other files that it depends on, with a *, such as the part of the panes' program behind settings.sh. This
 prints "<test> <script> <checks>" for each that has nothing to do with what changed since that commit: not the script, nor what it
 sources or calls or what calls it, nor the test file, what that sources, or another script that it runs, with what that one
 sources. They are left out by tests/run.sh, and here above.
 """
+import fnmatch
 import math
 import os.path
 import re
@@ -103,7 +105,7 @@ def left_out(since):
     scripts = [path for path in git("ls-files", "*.sh", "bin/coh").split() if not path.startswith("tests/")]
     found = {}
     for path in git("ls-files", "tests/test-*.sh").split():
-        about = re.search(r"^# .*CI runs it only when that has changed.*: (\S+)$", read(path), re.M)
+        about = re.search(r"^# .*CI runs it only when that has changed.*: (\S+)(?: with (\S+))?$", read(path), re.M)
         if not about:
             continue
         script = about[1]
@@ -112,6 +114,7 @@ def left_out(since):
         calls = {other for other in scripts if re.search(rf"\b{re.escape(os.path.basename(other))}\b", text)}
         called = {other for other in scripts if re.search(rf"\b{re.escape(os.path.basename(script))}\b", code(read(other)))}
         inside = {other for one in {path, script, *calls} for other in sources(one)}
+        inside.update(fnmatch.filter(changed, about[2] or ""))
         if os.path.isfile(script) and not changed & {path, script, *calls, *called, *inside}:
             found[path] = script
     return found

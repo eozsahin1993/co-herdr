@@ -35,6 +35,20 @@ fi
 # shellcheck source=dashboard/binary.sh
 source "$root/dashboard/binary.sh"
 if [[ ! -x $program ]]; then "$root/dashboard/build.sh" >&2 || exit 1; fi
+# publish <clone> [<checksum>]: a program for that clone, as CI publishes it, where its fetch.sh looks for it.
+publish() {
+  export COH_PANES_URL="file://$T/panes"
+  local folder machine sum
+  folder="$T/panes/panes-$(key_of "$1")"
+  mkdir -p "$folder"; : >"$folder/SHA256SUMS"
+  sum=${2:-$( (sha256sum 2>/dev/null || shasum -a 256) <"$program" | awk '{ print $1 }')}
+  for machine in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
+    cp "$program" "$folder/coh-panes-$machine"
+    echo "$sum  coh-panes-$machine" >>"$folder/SHA256SUMS"
+  done
+}
+# key_of <clone>: what its program is named after.
+key_of() { bash -c 'source "$1/dashboard/binary.sh"; echo "$program_key"' _ "$1"; }
 
 # From here on the real settings are out of reach, before any path is made from these. bin/installed.sh
 # refuses any folder outside COH_ONLY_IN. Each check sets them to its own temp folder, so what runs
@@ -76,6 +90,7 @@ check() {
   until read -r -n 1 -t 5 -u 8 slot; do lost_slots; done
   if [[ -n $check_round ]] && (( $(date +%s) >= check_until )); then printf '%s' "$slot" >&8; return 0; fi
   checks_run+=("$i"); output="${COH_SLOTS%/*}/$suite.$i"
+  echo "$i $1" >>"${COH_SLOTS%/*}/$suite.$check_first.begun"
   begun=$SECONDS
   { one_check "$1" >"$output" 8>&-; echo "$? $((SECONDS - begun)) $suite: ${1//_/ }" >"$output.status"; printf '%s' "$slot" >&8; } &
   check_pids[i]=$!

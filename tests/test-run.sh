@@ -96,12 +96,13 @@ what_is_left_out_is_said() {
   made_up; cp "$root/tests/touched.py" "$made/tests/"; mkdir "$made/bin"
   test_file one : a b; test_file slow : c d
   sed "1i\\
-# Slow, and about one script: CI runs it only when that has changed: bin/cart.sh\\
+# Slow, and about one script: CI runs it only when that has changed: bin/cart.sh with bin/salt*.txt\\
 # shellcheck source=tests/lib.sh
 " "$made/tests/test-slow.sh" >"$T/slow"; cp "$T/slow" "$made/tests/test-slow.sh"
   # shellcheck disable=SC2016  # for the script it writes
   echo 'source "$here/wheel.sh"; "$here/horse.sh"' >"$made/bin/cart.sh"; echo "./cart.sh" >"$made/bin/farm.sh"
   for name in wheel horse other road stone; do echo "# cart.sh is elsewhere" >"$made/bin/$name.sh"; done
+  echo salt >"$made/bin/salt-1.txt"
   printf '# shellcheck source=bin/stone.sh\n. bin/stone.sh\n' >"$made/bin/road.sh"
   echo "road() { bin/road.sh; }" >>"$made/tests/test-slow.sh"
   cd "$made" || exit 1; git init -q; save() { git add -A; git commit -qm "$1"; }; save first
@@ -110,7 +111,7 @@ what_is_left_out_is_said() {
   part; equals "$(sort "$T/ran" | paste -sd ' ' -)" "one a one b"
   has "left out: the 2 checks of tests/test-slow.sh. They are about bin/cart.sh, and nothing of that changed since ${since:0:7}. A release runs them"
   has "all checks passed, without those left out"
-  for name in bin/cart.sh bin/wheel.sh bin/horse.sh bin/farm.sh bin/road.sh bin/stone.sh tests/test-slow.sh tests/lib.sh; do
+  for name in bin/cart.sh bin/wheel.sh bin/horse.sh bin/farm.sh bin/road.sh bin/stone.sh bin/salt-1.txt tests/test-slow.sh tests/lib.sh; do
     since=$(git rev-parse HEAD); echo "# new" >>"$name"; save "$name"
     part; equals "$(wc -l <"$T/ran" | tr -d ' ')" 4; lacks "left out"
   done

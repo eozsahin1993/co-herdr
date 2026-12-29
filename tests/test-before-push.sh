@@ -123,17 +123,65 @@ EOF
   equals "$(LC_ALL=C sort "$T/known" | diff - "$T/all")" ""
 }
 
+# Such as those that a lead shows in a pull request. They have no history with main, whose files they don't have either.
+pictures_go_out_as_they_are() {
+  local first
+  made_up; first=$(git commit-tree "$(git rev-parse 'HEAD^{tree}')" -m pictures)
+  passes git push origin "$first:refs/heads/screenshots"; there screenshots "$first"; has "like a branch of pictures"
+  first=$(git commit-tree "$(git rev-parse 'HEAD^{tree}')" -p "$first" -m more)
+  passes git push origin "$first:refs/heads/screenshots"; there screenshots "$first"
+  git checkout -q --orphan alone; git rm -rqf .; echo one >picture; save alone; passes git push origin alone
+}
+
+the_remote_can_have_any_name() {
+  made_up; git remote rename origin github 2>/dev/null
+  script bin/apple.sh 'echo from a tree'; save "a mistake"; exits 1 git push github feat/x; has "FAIL  apple: works"
+  script bin/apple.sh 'echo from apple # new'; save fixed; passes git push github feat/x; there feat/x "$(git rev-parse HEAD)"
+  git update-ref -d refs/remotes/github/main; git config --unset-all remote.github.fetch
+  script bin/apple.sh 'echo from apple # newer'; save three; passes git push github feat/x; has "no remote here has a main"
+}
+
+another_shellcheck_is_said() {
+  made_up; script tests/shellcheck.sh 'echo "$PWD/tests/fakes/shellcheck"; echo "note  shellcheck 1 could not be got, so it is 2" >&2'; save "another one"
+  passes git push origin feat/x; has "note  shellcheck 1 could not be got, so it is 2"
+}
+
+# A busy machine holds no push up. But what has failed by then has failed.
+what_takes_too_long_is_left_to_ci_and_named() {
+  local pid
+  made_up; a_test apple "echo \$\$ >'$T/runs'; sleep 60"; a_test plum "sleep 0"; save "a slow one"
+  export COH_LIMIT=6; passes git push origin feat/x; there feat/x "$(git rev-parse HEAD)"
+  has "note  not finished in the time, and left to CI: apple:works"; has "1 of the 2 checks that go with the change"
+  read -r pid <"$T/runs"; ! kill -0 "$pid" 2>/dev/null || fail "the check goes on"
+  lacks "already"; passes tests/before-push.sh; lacks "already"   # so it's still not taken for passed
+  a_test plum "fail 'plum is broken'"; save broken; exits 1 git push origin feat/x; has "FAIL  plum: works"; lacks "FAIL  apple"
+}
+
 # As on a machine that's too busy just then.
 what_fails_once_gets_a_second_try() {
   made_up; a_test apple "echo x >>'$T/tries'; (( \$(wc -l <'$T/tries') > 1 )) || fail 'too slow'"; save "a slow one"
-  passes git push origin feat/x; has "Only at its second try passed: apple:works"; equals "$(wc -l <"$T/tries" | tr -d ' ')" 2
+  passes git push origin feat/x; has "passed only at the second try: apple:works"; equals "$(wc -l <"$T/tries" | tr -d ' ')" 2
   a_test apple "echo x >>'$T/tries'; fail 'broken'"; save broken
   exits 1 git push origin feat/x; has "FAIL  apple: works"; equals "$(wc -l <"$T/tries" | tr -d ' ')" 4
 }
 
+# It goes out, but isn't remembered as one that has passed.
+a_second_try_without_time_is_said_each_time() {
+  made_up; a_test apple "echo x >>'$T/tries'; (( \$(wc -l <'$T/tries') % 2 == 0 )) || fail 'too slow'; sleep 60"; save "slower still"
+  export COH_LIMIT=5
+  passes tests/before-push.sh; has "failed at first, and the second try had no time for all of it, so look at it in CI: apple:works"
+  passes tests/before-push.sh; lacks already; has "apple:works"
+}
+
+what_has_failed_counts_also_if_the_run_never_ends() {
+  made_up; script tests/run.sh 'echo "FAIL  apple: works"; sleep 60'; save "a run that hangs"
+  export COH_LIMIT=1; exits 1 git push origin feat/x; has "FAIL  apple: works"
+  script tests/run.sh 'sleep 60'; save "another"; passes git push origin feat/x; has "left to CI: tests/run.sh itself"
+}
+
 after_a_while_none_begins() {
   made_up; script bin/apple.sh 'echo from a tree'; save "a mistake"
-  export COH_SECONDS=0; passes git push origin feat/x; has "the 0 checks nearest to the change. CI runs the rest"
+  export COH_SECONDS=0; passes git push origin feat/x; has "0 of the 2 checks that go with the change"
 }
 
 # A check that goes on in a folder that is gone would find the real gh.
@@ -159,7 +207,13 @@ check only_claudes_pushes_of_branches_are_held
 check it_is_there_in_every_worktree_and_leaves_other_hooks_alone
 check the_nearest_checks_come_first
 check it_knows_every_check
+check pictures_go_out_as_they_are
+check the_remote_can_have_any_name
+check another_shellcheck_is_said
+check what_takes_too_long_is_left_to_ci_and_named
 check what_fails_once_gets_a_second_try
+check a_second_try_without_time_is_said_each_time
+check what_has_failed_counts_also_if_the_run_never_ends
 check after_a_while_none_begins
 check stopped_it_leaves_nothing_running
 finish

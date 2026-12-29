@@ -6,7 +6,8 @@ use crate::herdr::{self, Shown};
 use crate::live::Beat;
 use crate::mouse::Target;
 use crate::project::{Project, Pull, Work};
-use crate::settings::Settings;
+use crate::setting::Key;
+use crate::settings::Watch;
 use crate::sidebar::Sidebar;
 use crate::system::{every, load, run, run_json, save};
 use crate::testing::Shells;
@@ -450,8 +451,8 @@ struct Looks {
     user_merges: bool,
     /// Whether the project wants no review by agents: then theirs doesn't count as one.
     user_reviews: bool,
-    settings: Settings,
-    review_settings: Settings,
+    settings: Watch,
+    review_settings: Watch,
     shells: Shells,
     /// The panes in which tests run now.
     testing: HashSet<String>,
@@ -503,8 +504,8 @@ impl Report {
                 keep: false,
                 user_merges: false,
                 user_reviews: false,
-                settings: Settings::new(&project),
-                review_settings: Settings::new(&project),
+                settings: Watch::new(&project),
+                review_settings: Watch::new(&project),
                 shells: Shells::default(),
                 testing: HashSet::new(),
                 alive: HashSet::new(),
@@ -546,10 +547,10 @@ impl Report {
         (looks.testing, looks.alive) = looks.shells.look(&panes);
         let topics: Vec<Topic> = if self.common.is_some() {
             // Who merges, asked again only once a settings file has changed: you is the default.
-            if let Some(merge) = looks.settings.news("Merge") {
+            if let Some(merge) = looks.settings.news(Key::Merge) {
                 looks.user_merges = ["you", ""].contains(&merge.as_str());
             }
-            if let Some(review) = looks.review_settings.news("Review") {
+            if let Some(review) = looks.review_settings.news(Key::Review) {
                 looks.user_reviews = review == "none";
             }
             let project = self.facts().project.clone();
@@ -779,7 +780,7 @@ impl Screen for Report {
             out.extend(recent.iter().map(|pull| format!("- {}{}", number(pull), pull.title)));
         }
         // The list is "1. item" and so on, or a line that says there is none.
-        let listed = Settings::new(&self.project).run(&["next"]).unwrap_or_default();
+        let listed = Watch::new(&self.project).next().unwrap_or_default();
         let items = listed.lines().filter_map(|line| line.split_once(". "));
         let items: Vec<String> =
             items.filter(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).map(|(_, item)| clean(item)).collect();
