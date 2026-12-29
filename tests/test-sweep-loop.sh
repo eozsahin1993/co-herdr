@@ -5,7 +5,7 @@ source "$(dirname "$0")/lib.sh"
 
 loop="$root/skills/heel-cleanup/sweep-loop.sh"
 log() { cat "$HOME/.config/heel/state/app.sweep.log"; }
-lock() { readlink "$repo/.git/herdr-coord-sweep"; }
+lock() { readlink "$repo/.git/heel-sweep"; }
 # session: a stand-in for the Claude session that starts the loop. It ends with the check.
 session() {
   sleep 60 >/dev/null 2>&1 & CLAUDE_PID=$!
@@ -85,7 +85,7 @@ owned_by() { [[ $(lock) == *"|$1|"* ]]; }
 
 two_started_at_once_leave_one_sweeping() {
   session
-  ln -s "1|long ago|1|long ago" "$repo/.git/herdr-coord-sweep"
+  ln -s "1|long ago|1|long ago" "$repo/.git/heel-sweep"
   local a b
   "$loop" >/dev/null & a=$!
   "$loop" >/dev/null & b=$!
@@ -101,7 +101,7 @@ it_ends_with_its_session() {
   session; export SWEEP_EVERY=60; passes "$loop"
   kill "$CLAUDE_PID"
   soon gone
-  [[ ! -L $repo/.git/herdr-coord-sweep ]] || fail "the lock is still there"
+  [[ ! -L $repo/.git/heel-sweep ]] || fail "the lock is still there"
 }
 
 # A restart: the old loop hasn't noticed yet that its session is gone.

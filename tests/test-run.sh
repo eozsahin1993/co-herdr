@@ -138,11 +138,11 @@ what_is_left_out_is_said() {
   since=1234567; part; has "nothing is left out"; equals "$(wc -l <"$T/ran" | tr -d ' ')" 4
 }
 
-# This repo's own that say so: the script is there, and they are what takes the time.
+# This repo's own that say so: none now. One that does has to be named here, with its script.
 only_slow_ones_about_one_script_are_ever_left_out() {
-  equals "$(grep -l '^# .*CI runs it only when that has changed' "$root"/tests/test-*.sh | sed 's|.*/||' | grep -v '^test-run.sh' | paste -sd ' ' -)" "test-move-copied.sh test-move-stopped.sh"
+  equals "$(grep -l '^# .*CI runs it only when that has changed' "$root"/tests/test-*.sh | sed 's|.*/||' | grep -v '^test-run.sh' | paste -sd ' ' -)" ""
   cd "$root" || exit 1
-  equals "$(tests/touched.py --left-out HEAD | cut -d' ' -f1,2 | paste -sd, -)" "move-copied bin/move.sh,move-stopped bin/move.sh"
+  equals "$(tests/touched.py --left-out HEAD | cut -d' ' -f1,2 | paste -sd, -)" ""
 }
 
 a_single_check_can_be_run() {

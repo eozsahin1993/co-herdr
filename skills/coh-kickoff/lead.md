@@ -1,1 +1,0 @@
-../heel-kickoff/lead.md

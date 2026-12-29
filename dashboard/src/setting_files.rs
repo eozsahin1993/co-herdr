@@ -227,7 +227,7 @@ impl Files {
         let mut tries = 0;
         loop {
             let calm = Calm::new();
-            // Gone for a moment, bin/move.sh is moving it and leaves a link: made here, it would be a second one.
+            // Gone since it was read, someone is moving it: made here, it would be a second one.
             let there = !self.was_there || path(&data).is_dir();
             if there && fs::create_dir_all(path(&state)).is_ok() && symlink(&owner, &lock).is_ok() {
                 self.lock = Some(Lock { path: lock, owner, _calm: calm });
@@ -280,7 +280,7 @@ impl Files {
         let to = target_of(name)?;
         let _calm = Calm::new();
         fs::create_dir_all(path(folder(&to))).map_err(|_| format!("can't write in {}, so nothing was changed", folder(&to)))?;
-        let half = format!("{to}.new-{}", std::process::id()); // bin/move.sh knows such names
+        let half = format!("{to}.new-{}", std::process::id());
         let old = format!("{half}.old");
         let clear = |done: Result<bool>| {
             let _ = (fs::remove_file(path(&half)), fs::remove_file(path(&old)));

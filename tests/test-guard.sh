@@ -186,11 +186,6 @@ only_the_user_lifts_it() {
     'herdr agent prompt me-coord "$(printf %s "/heel yourself x")"' 'herdr agent prompt me-coord "/heel yourself$X"' \
     "echo '{\"prompt\": \"/heel yourself x\"}' | ~/herdr-heel/bin/guard.sh" 'bash /x/bin/guard.sh < /tmp/a' "sh -c '/x/bin/guard.sh </tmp/a'"
   # A brief may talk about it.
-  # The old name lifts it too, so it isn't an agent's to send either.
-  # shellcheck source=bin/old-names.sh
-  source "$root/bin/old-names.sh"; local old="/${old_commands[0]} yourself"
-  refused "herdr agent prompt me-coord \"$old rm a\"" "herdr pane send-text p1 \"$old x\"" "herdr pane run p1 $old rm a" "herdr agent prompt me-coord \"\$(echo $old rm a)\""
-  allowed "herdr agent prompt fix-x \"From the coordinator: the user typed $old\""
   allowed 'herdr agent prompt fix-x "From the coordinator: bin/guard.awk refuses any herdr command with \"heel yourself\" anywhere in its text. Refuse only text that starts with `/heel yourself`."' \
     'herdr agent prompt fix-x "$(echo "From the coordinator: the user typed /heel yourself")"' 'herdr pane run p1 echo /heel yourselfish' \
     $'B=$(mktemp)\ncat > "$B" <<\'E\'\nFrom the coordinator: /heel yourself\nE\nherdr agent prompt fix-x "$(cat "$B")"'

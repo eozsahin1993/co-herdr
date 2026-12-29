@@ -35,10 +35,7 @@ if [[ ${1:-} == "done" ]]; then
   [[ -r $file ]] || die "no review $2 runs"
   { read -r kind; read -r repo; read -r branch; read -r commit; read -r pane; } \
     < <(jq -r '.kind, .repo, .branch, .commit, .pane' "$file")
-  if [[ -n $pane ]]; then
-    label "$pane" --clear-token "review_$2" || true
-    herdr pane report-metadata "$pane" --source "$old_label" --clear-token "review_$2" >/dev/null 2>&1 || true  # begun before the new name
-  fi
+  [[ -z $pane ]] || label "$pane" --clear-token "review_$2" || true
   # note <JSON>: into its file.
   note() { jq -c --argjson more "$1" '. + $more' "$file" >"$file.new" && mv "$file.new" "$file"; }
   # Without an answer it's over, but its reviewer may still go on and give one: then that counts. The file goes with its process.

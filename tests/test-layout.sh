@@ -191,7 +191,7 @@ a_usual_empty_prompt_starts_it_again() {
   done
   # A folder in the home, as bash shows it.
   HOME=${path%/*}; export HOME
-  mkdir -p "$HOME/.claude"; ln -s "$T/home/.config/heel" "$HOME/.claude/co-herdr"
+  mkdir -p "$HOME/.claude"; mkdir -p "$HOME/.config"; ln -s "$T/home/.config/heel" "$HOME/.config/heel"
   now_runs r ""; screen r 'me@box:~/web-coord$ '
   layout; has "started the report again"
 }
@@ -375,10 +375,6 @@ the_screens_are_known_however_they_run() {
   layout
   unchanged
   now_runs r "$program report"; now_runs u "$program usage --no-repo"
-  layout
-  unchanged
-  # By a name from before.
-  now_runs r "/x/dashboard/bin/coh-panes-0123456789ab report"; now_runs u "bash /u/.local/bin/coh usage"
   layout
   unchanged
 }

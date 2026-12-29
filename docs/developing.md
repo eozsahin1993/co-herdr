@@ -63,10 +63,9 @@ over three, with `tests/run.sh --part 0/3` and so on. A new test file, or a new 
 
 - **It checks the branch with `main` merged in**, as `main` was at the push (`.github/as-merged.sh`): some mistakes only show there.
   If that can't be merged, the run fails and says so.
-- **Two slow test files run only when they have to:** `test-move-stopped.sh` and `test-move-copied.sh` are about `bin/move.sh`, and
-  say so at their top. They run when that changes, or what it uses, what uses it, the tests, or what those run, down to the
-  settings' part of the program. On `main` and for a release they always run, and so with `tests/run.sh` by hand. A run without
-  them says so at its end.
+- **A slow test file about one script can run only when it has to:** it says so at its top, as `tests/touched.py` describes. It
+  runs when that script changes, or what it uses, what uses it, the tests, or what those run. On `main` and for a release it always
+  runs, and so with `tests/run.sh` by hand. A run without it says so at its end. None does so now.
 - **After a green try nothing runs twice.** The first job of each workflow finds the try of that commit (`.github/tried.sh`). If all
   jobs passed there, with the same `main`, the others are skipped, and that job links to the try. If `main` has moved on, or GitHub
   doesn't answer, all runs as usual. So it does for a push without a try, such as your own.

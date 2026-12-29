@@ -71,13 +71,8 @@ back_found_nothing() { echo "the conversation $1 isn't there any more. To start 
 start_instead() {
   local taken=$reply
   nothing_else() {
-    local name
-    if only_herdrs "$old" "$(agent_resume_command "$1")" "$(agent_found_nothing "$1")"; then return 0; fi
-    # By the old name if herdr was told by a session from before the new one.
-    for name in heel "${old_commands[0]}"; do
-      if only_herdrs "$old" "$name resume $who --back $1" "heel: $(back_found_nothing "$1")"; then return 0; fi
-    done
-    return 1
+    only_herdrs "$old" "$(agent_resume_command "$1")" "$(agent_found_nothing "$1")" \
+      || only_herdrs "$old" "heel resume $who --back $1" "heel: $(back_found_nothing "$1")"
   }
   nothing_else "$1" || return 1
   if [[ -z $new ]] && ! new_pane; then reply=$taken; return 1; fi
