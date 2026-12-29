@@ -221,19 +221,21 @@ agent_lighter='{
 # skill's hook.sh. It ends a review with what the reviewer said, which COH_REVIEW_HOOK tells review.sh, and, for a lead or
 # a worker, writes down its turns in that file. An event that a Claude Code doesn't know is skipped.
 agent_hooks() {
-  jq -nc --arg command "${agents_dir%/*}/skills/coh-watch/hook.sh" --arg turns "${1:-}" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
+  jq -nc --arg command "${agents_dir%/*}/skills/coh-watch/hook.sh" --arg turns "${1:-}" --arg restarted "$agent_restarted" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
     | {env: ({COH_REVIEW_HOOK: "1"} + if $turns == "" then {} else {TURN_FILE: $turns} end),
       hooks: ((["SubagentStop", "Stop", "StopFailure", "Interrupt", "SessionEnd"] + if $turns == "" then [] else ["UserPromptSubmit"] end
         | map({(.): [{hooks: $hook}]}) | add) + {PostToolUse: [{matcher: (if $turns == "" then "TaskStop" else "TaskStop|AskUserQuestion" end), hooks: $hook}]}
         # The second runs beside the session, and wakes it if it was cut off.
-        + if $turns == "" then {} else {SessionStart: [{hooks: ($hook + [{type: "command", command: "\($command | @sh) begun", timeout: 60, asyncRewake: true}])}]} end)}'
+        + if $turns == "" then {} else {SessionStart: [{hooks: ($hook + [{type: "command", command: "\($command | @sh) begun", timeout: 60, asyncRewake: true, rewakeSummary: $restarted}])}]} end)}'
 }
+# What the user sees in the chat where one goes on after a restart: without it that says "Stop hook feedback".
+agent_restarted="co-herdr: herdr was restarted, so this goes on"
 # agent_tells <name in herdr>: the hook by which a coordinator or a general session tells herdr how to start it again after a
 # restart, and that sees to the rest then. The same as a lead's, but its command reads the settings of that moment.
 agent_tells() {
-  jq -nc --arg command "${agents_dir%/*}/skills/coh-watch/hook.sh" --arg who "$1" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
+  jq -nc --arg command "${agents_dir%/*}/skills/coh-watch/hook.sh" --arg who "$1" --arg restarted "$agent_restarted" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
     | {env: {TURN_START: (["coh", "resume", $who, "--back", "<conversation>"] | tojson)},
-      hooks: {Stop: [{hooks: $hook}], SessionStart: [{hooks: [{type: "command", command: "\($command | @sh) begun", timeout: 180, asyncRewake: true}]}]}}'
+      hooks: {Stop: [{hooks: $hook}], SessionStart: [{hooks: [{type: "command", command: "\($command | @sh) begun", timeout: 180, asyncRewake: true, rewakeSummary: $restarted}]}]}}'
 }
 # agent_guard: the hooks that hold a coordinator, and its subagents, to its role: bin/guard.sh
 # refuses changes to files, commits and pushes. The user's own hooks run beside them.
@@ -324,11 +326,12 @@ agent_was_told() {
   return 1
 }
 
-# agent_process <info>: the Claude process in front there, as {pid, argv, cwd}, or nothing.
+# agent_process <info>: the Claude process in front there, as {pid, argv, cwd}, or nothing. Not one that only answers something
+# and ends (-p), as when a script asks it about an effort.
 agent_process() {
   jq -c '.foreground_process_group_id as $group
     | [.foreground_processes[]? | {pid, cwd, argv: (.argv // ((.cmdline // "") | split(" ")))}
-       | select(any(.argv[:2][]; split("/")[-1] == "claude"))]
+       | select(any(.argv[:2][]; split("/")[-1] == "claude") and (.argv | index("-p") | not))]
     | (map(select(.pid == $group)) + .)[0] // empty' <<<"$1"
 }
 # agent_is_complete <process>: whether it was started as a coordinator or general session, with all its options.

@@ -29,7 +29,8 @@ herdr_is_told_how_to_start_it_again() {
 # And not with a command that is out of date by then: coh resume reads the settings when it runs.
 a_coordinator_has_herdr_start_it_by_its_name() {
   mkdir -p "$HOME/.config/heel" "$T/bin"; echo role >"$HOME/.config/heel/coordinator.md"
-  passes "$root/bin/coh" init "$repo"; local who told HERDR_PANE_ID=w1 TURN_START; export HERDR_PANE_ID TURN_START; unset TURN_FILE
+  passes "$root/bin/coh" init "$repo"; equals "$(sed -n 's/^herdr agent start app-coord .* --settings //p' "$FAKE/calls" | jq -r '.hooks.SessionStart[0].hooks[0].rewakeSummary')" "co-herdr: herdr was restarted, so this goes on"
+  local who told HERDR_PANE_ID=w1 TURN_START; export HERDR_PANE_ID TURN_START; unset TURN_FILE
   for who in app-coord app-general; do
     TURN_START=$(sed -n "s/^herdr agent start $who .* --settings //p" "$FAKE/calls" | jq -r .env.TURN_START); told="report-agent-session w1 --source turns --agent claude --agent-session-id abc-1 -- coh resume $who --back abc-1"
     event Stop '{session_id: "abc-1"}'; not_called "-- coh resume $who"  # there is no coh that is this one

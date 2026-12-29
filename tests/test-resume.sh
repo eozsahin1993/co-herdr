@@ -367,8 +367,17 @@ one_that_cant_or_shouldnt_be_complete_becomes_the_plain_one() {
   for value in off maybe; do by_hand Resume "$value"; becomes web-coord c1; equals "$args" "--resume c1"; [[ ! -e $mark ]] || fail "it counts as back"; done
   by_hand Resume on; mv "$HOME/.config/heel/coordinator.md" "$T/role"; becomes web-coord c1; equals "$args" "--resume c1"; mv "$T/role" "$HOME/.config/heel/coordinator.md"
   chmod 000 "$HOME/.config/heel/projects/app.md"; becomes web-coord c1; equals "$args" "--resume c1"; chmod 644 "$HOME/.config/heel/projects/app.md"
+  "$root/skills/coh-settings/settings.sh" --project app set Permissions auto >/dev/null; by_hand Permissions yolo; becomes web-coord c1; equals "$args" "--resume c1"
   exits 1 "$root/bin/coh" resume web-coord --back c9; has "the conversation c9 isn't there any more"
 }
+
+# --back asks Claude about the effort first, in the same pane.
+a_claude_that_only_answers_something_is_left_to_end() {
+  plain; runs_claude p1 idle --safe-mode -p "/effort status"
+  leaves; has "something else runs in its pane: left alone"; untouched
+}
+
+one_with_wrong_permissions_isnt_ended() { plain; by_hand Permissions yolo; leaves; has "Permissions is wrong in its settings: yolo"; untouched; }
 
 # Its hook runs that when it's there.
 what_belongs_to_it_comes_once() {
@@ -741,6 +750,8 @@ check the_others_come_back_as_before
 check what_fails_there_is_said_before_or_in_herdr
 check herdr_starts_it_once_with_the_options_of_now
 check one_that_cant_or_shouldnt_be_complete_becomes_the_plain_one
+check a_claude_that_only_answers_something_is_left_to_end
+check one_with_wrong_permissions_isnt_ended
 check what_belongs_to_it_comes_once
 check a_terminal_beside_it_is_not_its_pane
 check after_a_restart_each_comes_back_by_itself

@@ -74,7 +74,7 @@ filter='$with as $e | .agent = $agent | .role = $role
       | if .handover != null and .handover.turn == .turn.n then .handover.said = .turn.said else . end;
   if $e.hook_event_name == "SessionStart" then
     # Not if a prompt of this very process came first, as start-lead.sh sends the brief right after the start.
-    if $e.source == "startup" then if $same and .turn.n == 1 and .turn.ended == null then . else .turn = null | .handover = null | .owed = false | .asked = false | .cut = null end
+    if $e.source == "startup" then if $same and .turn != null and .turn.ended == null then . else .turn = null | .handover = null | .owed = false | .asked = false | .cut = null end
     elif $e.source == "clear" then .turn = null | .handover = null | .owed = false | .asked = false | .user_wrote = now | .cut = null
     elif $e.source == "resume" and .turn != null then
       # Its background jobs ended with its process: if it waited for one of them, nothing would ever wake it. What comes

@@ -108,12 +108,12 @@ out=$(in_terminal "Opening herdr" '' spaces '' "$hello" '\x02' "" q -- "$HOME/.l
 [[ $(agents) == "website-coord website-general" ]] || fail "a second time, there are others: $(agents)"
 echo "ok    a second time, it brings the same one back"
 
-# herdr starts the coordinator's Claude again, but without its role, and none for general, which has no conversation
-# yet. The plugin sees to the rest.
+# herdr starts the coordinator's Claude again as its hook has told it to, and none for general, which has no conversation
+# yet. The plugin sees to that one.
 cat >"$work/both-are-back" <<'BACK'
 #!/bin/bash
 PATH="$HOME/.local/bin:$PATH"
-herdr agent read website-coord | grep "You have just been restarted" >/dev/null || exit 1
+herdr agent read website-coord | grep "herdr was restarted, so this goes on" >/dev/null || exit 1
 for pane in $(herdr pane list | jq -r '.result.panes[] | select(.agent == "claude") | .pane_id'); do herdr pane process-info --pane "$pane"; done \
   | jq -es '[.[].result.process_info.foreground_processes[] | select((.argv // []) | index("--remote-control"))] | length == 2' >/dev/null
 BACK
