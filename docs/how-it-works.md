@@ -283,8 +283,14 @@ already running go on working.
 
 ### The panes' program
 
-The report and usage panes run a small program, `dashboard/bin/coh-panes-<checksum>` in the clone. You don't need Rust:
+A small program, `dashboard/bin/coh-panes-<checksum>` in the clone, draws the report and usage panes, and reads and changes the
+settings. You don't need Rust:
 `install.sh` downloads the one for your machine (a Mac or Linux, on ARM or x86-64) from this repo's releases, and checks
 it against the checksum there. It's named after a checksum of its own sources, so every commit has the one that belongs to
 it, not only a release: CI publishes a new one within minutes when a change on `main` touches those sources. If there is
-none for you, `install.sh` and the panes say what to do. Everything else in co-herdr works without it.
+none for you, `install.sh`, the panes and `settings.sh` say what to do.
+
+Without it no setting can be read, so no coordinator, lead or worker starts and nothing is merged, rather than going by the
+defaults. So `settings.sh` gets the program itself when it isn't there, and `coh update` gets the new version's before it
+changes anything. After a change of the panes alone, the settings are read with the program from before until the new one is
+there: `dashboard/bin/settings-<checksum>` is a link to it, by a checksum of only the sources that know the settings.

@@ -110,7 +110,7 @@ END
   echo
   echo "To update, in a terminal: \`coh update\`. New here? See [how to install it]($repo_url/blob/$tag/README.md#install)."
   echo
-  echo "The program of the report and usage panes comes by itself. This version's is [panes-$program_key]($releases_url/tag/panes-$program_key)."
+  echo "The program that reads the settings and draws the panes comes by itself. This version's is [panes-$program_key]($releases_url/tag/panes-$program_key)."
   echo
   if [[ -n $last ]]; then echo "Every change: [$last to $tag]($repo_url/compare/$last...$tag)"
   else echo "Every change: [the commits up to $tag]($repo_url/commits/$tag)"; fi

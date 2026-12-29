@@ -112,7 +112,8 @@ start=$(git -C "$cwd" rev-parse HEAD 2>/dev/null || true)
 here=$(git rev-parse --show-toplevel 2>/dev/null || true)
 in_force() {
   [[ -n $here && $(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) != "$here" ]] || return 0
-  "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-settings/settings.sh" line 2>/dev/null || true
+  "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-settings/settings.sh" line 2>/dev/null \
+    || echo "in force now: unknown, as the settings can't be read. The coh-settings skill's settings.sh show says why"
 }
 busy() { herdr agent read "$agent" --source visible 2>/dev/null | shows_background_job "$kind"; }
 
