@@ -34,8 +34,9 @@ tests/from-nothing.sh               # get.sh and coh init, from nothing to a coo
 ```
 
 That one is for real, with the downloads, herdr and Claude Code, in a throwaway home with a herdr of its own. Only Claude's
-API is a stand-in. It takes about a minute. When something changed that can break it, CI runs it in a clean Debian. On a
-Mac it only runs for a release, before that's published. So before such a pull request, run it on a Mac if you have one.
+API is a stand-in. It takes about a minute. When something changed that can break it, CI runs it in a clean Debian, and the
+tests of `get.sh` and `coh init` with bash 3.2, which is what a Mac has. On a real Mac it only runs for a release, before
+that's published. So before such a pull request, run it on a Mac if you have one.
 
 `tests/throwaway.sh` is what keeps such a test away from your own setup: a new home folder, only named tools on the `PATH`,
 and a stop if it still finds another `coh`. Source it first, before anything goes by `HOME`.
