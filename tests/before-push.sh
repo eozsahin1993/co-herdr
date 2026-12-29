@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The quick checks of a commit before it's pushed, in about a minute: the Rust lints if the panes' program changed, the checks that
 # read the whole repo, and those of what changed, the nearest first (tests/touched.py). ShellCheck, and what there is no time for,
-# aren't left out: the push goes out only after all checks have passed at GitHub too (tests/try.sh).
+# aren't left out: the push goes out only after all checks have passed at GitHub too (tests/try.sh). Only one straight to main has no
+# try, and gets them afterwards, in main's own CI.
 #
 #   tests/before-push.sh [<commit> [<since>]]    HEAD, and what changed since the last push of this branch
 #   tests/before-push.sh --install               have git run it before each push of Claude's in this repo, in all its worktrees.

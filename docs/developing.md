@@ -53,8 +53,9 @@ refused then, as over https git would push the new commit, which nothing has che
   `tests/before-push.sh --install` put a `pre-push` hook in the clone's `.git/hooks`, for all its worktrees. It lets everything
   through that isn't Claude's. If you have hooks of your own, it leaves them alone, and tells Claude to run the checks by hand. In
   Claude's session, `git push --no-verify` is the way around it, and it's yours, not Claude's.
-- **ShellCheck runs only at GitHub**, and here with `tests/run.sh --lints`. It has one version in both, as each warns about something
-  else. `tests/shellcheck.sh` gets it once, by its checksum, into `~/.cache`. If it can't, the installed one runs, and the lints say so.
+- **ShellCheck runs only at GitHub**, for a push of Claude's straight to `main` only afterwards, in `main`'s own CI, and here with
+  `tests/run.sh --lints`. It has one version in both, as each warns about something else. `tests/shellcheck.sh` gets it once, by its
+  checksum, into `~/.cache`. If it can't, the installed one runs, and the lints say so.
 
 ## In CI
 
