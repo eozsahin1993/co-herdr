@@ -46,7 +46,7 @@ over three, with `tests/run.sh --part 0/3` and so on. A new test file, or a new 
 - **It checks the branch with `main` merged in**, as `main` was at the push (`.github/as-merged.sh`): some mistakes only show there.
   If that can't be merged, the run fails and says so.
 - **Two slow test files run only when they have to:** `test-move-stopped.sh` and `test-move-copied.sh` are about `bin/move.sh`, and
-  say so at their top. They run when that changes, or what it uses, what uses it, or the tests. A release always runs them, and so
+  say so at their top. They run when that changes, or what it uses, what uses it, the tests, or what those run. A release always runs them, and so
   does `tests/run.sh` by hand. A run without them says so at its end.
 - **A newer push ends the older run** of the same branch, but never one on `main` or for a version.
 - **A pull request adds only `perf`.** The rest shows as skipped for it, as it ran at the push. Only one from a fork runs it all.

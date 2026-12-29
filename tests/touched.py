@@ -17,7 +17,8 @@ script calls which: tests/before-push.sh says what it's for.
 
 A slow test file that is about one script says so at its top, with "CI runs it only when that has changed" and the script. This
 prints "<test> <script> <checks>" for each that has nothing to do with what changed since that commit: not the script, nor what it
-sources or calls or what calls it, nor the test file and what that sources. They are left out by tests/run.sh, and here above.
+sources or calls or what calls it, nor the test file, what that sources, or another script that it runs. They are left out by
+tests/run.sh, and here above.
 """
 import math
 import os.path
@@ -106,8 +107,9 @@ def left_out(since):
         if not about:
             continue
         script = about[1]
-        # By its name in the text: too many rather than too few.
-        calls = {other for other in scripts if re.search(rf"\b{re.escape(os.path.basename(other))}\b", code(read(script)))}
+        # By its name in the text: too many rather than too few. lib.sh is for all tests, so what it names says nothing.
+        text = "\n".join(code(read(one)) for one in {path, script, *sources(path)} - {"tests/lib.sh"})
+        calls = {other for other in scripts if re.search(rf"\b{re.escape(os.path.basename(other))}\b", text)}
         called = {other for other in scripts if re.search(rf"\b{re.escape(os.path.basename(script))}\b", code(read(other)))}
         if os.path.isfile(script) and not changed & {path, script, *calls, *called, *sources(path), *sources(script)}:
             found[path] = script
