@@ -13,7 +13,8 @@
 #
 # may-merge.sh, quiet.sh, the report and the cleanup read it. It's in git's config, as
 # branch.<branch>.coordReview (you), coordReviewWords, coordMergeWords, coordMergeAt (the commit
-# it was at then), coordHold (true) and coordHoldWhy, and goes when the branch is deleted. What waits for what is there too: see waiting.sh. The branch
+# it was at then), coordMergeWhen (the time, in seconds since 1970), coordHold (true) and coordHoldWhy, and goes when the branch
+# is deleted. What waits for what is there too: see waiting.sh. The branch
 # can also be one that is only on GitHub, such as a colleague's: then it stays.
 set -euo pipefail
 
@@ -67,7 +68,7 @@ case $what in
       [[ $merge != me ]] || die "Merge is me in this project: the coordinator merges, and doesn't wait for the user. Only they can take a topic out of that. If they did, give the words they asked to review it in: topic.sh $branch review '<their words>'. To show them a design or a text isn't that, unless they or a rule want to see it before it goes in: show it, and go on"
       words=""
     fi
-    drop coordMergeWords coordMergeAt coordReviewWords
+    drop coordMergeWords coordMergeAt coordMergeWhen coordReviewWords
     [[ -z $words ]] || put coordReviewWords "$words"
     put coordReview you
     echo "$branch waits for the user's review${words:+: $words}" ;;
@@ -76,6 +77,7 @@ case $what in
     put coordMergeWords "$words"
     # As pushed: what its lead has only here, they can't have seen.
     put coordMergeAt "${pushed:-$here}"
+    put coordMergeWhen "$(date +%s)"
     drop coordReview coordReviewWords
     echo "$branch can be merged, says the user: $words" ;;
   unreview)

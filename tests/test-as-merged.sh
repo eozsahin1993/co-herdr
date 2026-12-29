@@ -17,8 +17,8 @@ made() {
 # checks <event> <branch> [<path>...]: the script for that, on a checkout of the last commit alone. PUSHED is when, in seconds.
 checks() {
   local event=$1 branch=$2; shift 2
-  rm -rf "${T:?}/run"; git clone -q --depth 1 --branch "${branch#refs/heads/}" "file://$T/origin.git" "$T/run"
-  (cd "$T/run" && env GITHUB_EVENT_NAME="$event" GITHUB_REF="${ref:-refs/heads/$branch}" GITHUB_SHA="$(git rev-parse HEAD)" GITHUB_OUTPUT="$T/output" \
+  : >"$T/env"; rm -rf "${T:?}/run"; git clone -q --depth 1 --branch "${branch#refs/heads/}" "file://$T/origin.git" "$T/run"
+  (cd "$T/run" && env GITHUB_EVENT_NAME="$event" GITHUB_REF="${ref:-refs/heads/$branch}" GITHUB_SHA="$(git rev-parse HEAD)" GITHUB_OUTPUT="$T/output" GITHUB_ENV="$T/env" \
     PUSHED_AT="$((1800000000 + ${PUSHED:-100}))" BEFORE="${BEFORE:-}" "$root/.github/as-merged.sh" "$@")
 }
 has_file() { [[ -e $T/run/$1 ]] || fail "it lacks $1: $(ls "$T/run")"; }
@@ -50,6 +50,8 @@ main_versions_and_pull_requests_are_checked_as_they_are() {
   for one in "push main refs/heads/main" "push main refs/tags/v0.1.0" "pull_request feat/x refs/pull/7/merge" "workflow_dispatch feat/x refs/heads/feat/x"; do
     read -r event branch ref <<<"$one"; head=$(git rev-parse "$branch")
     passes checks "$event" "$branch"; equals "$out" ""; equals "$(git -C "$T/run" rev-parse HEAD)" "$head"
+    # All is checked for a version, and by hand.
+    [[ $event == pull_request ]] || equals "$(cat "$T/env")" ""
   done
 }
 
@@ -60,12 +62,14 @@ touched_is_all_that_the_branch_changes_and_nothing_of_mains() {
   passes checks push feat/x src; has touched=true
   passes checks push feat/x two nothing; has touched=false
   passes checks push feat/x one; has touched=false   # main's
+  equals "$(cat "$T/env")" "COH_SINCE=$(git rev-parse main)"
 }
 
 on_main_it_is_what_the_push_changed() {
   made; git checkout -q main; local before; before=$(git rev-parse HEAD); at 10; on main three 1; on main four 1
   BEFORE=$before passes checks push main three; has touched=true
   BEFORE=$before passes checks push main two; has touched=false
+  BEFORE=$before passes checks push main; equals "$(cat "$T/env")" "COH_SINCE=$before"
   # Without what it was before, all counts.
   BEFORE=0000000000000000000000000000000000000000 passes checks push main two; has touched=true
   passes checks workflow_dispatch main two; has touched=true
