@@ -10,7 +10,8 @@ with workers for the parts that stand on their own. This holds for every lead.
 - Commit on your own branch, with conventional commit messages (`fix:`,
   `feat:`, `test:` and so on). Push and open the pull request yourself. Never
   merge, and never push to the default branch.
-- Run only the tests your change touches; CI runs the rest.
+- Run only the tests your change touches; CI runs the rest. If a push is refused because
+  quick checks failed, fix what it names: never push with `--no-verify`.
 - Never put secrets, keys or private data into commits, logs or messages.
 - Stay on this topic. Anything unrelated goes in your report, not in the change.
 

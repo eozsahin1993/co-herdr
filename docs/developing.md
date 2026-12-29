@@ -9,15 +9,38 @@ In a terminal:
 ```bash
 tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
 tests/run.sh sweep    # one test file: tests/test-sweep.sh
+tests/run.sh run:a_single_check_can_be_run    # one check of it
 tests/run.sh --lints  # only ShellCheck and the Rust
 ```
 
-It needs `git`, `jq`, `python3`, `shellcheck` and `cargo` ([Rust](https://rustup.rs)). After a change of
+It needs `git`, `jq`, `python3` and `cargo` ([Rust](https://rustup.rs)), and gets ShellCheck itself. After a change of
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours.
 
 The checks of all test files run side by side, as many as half the cores, or as `COH_AT_ONCE` says. So a check may only look at
 what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
+
+## Before a push
+
+When Claude pushes a branch of this repo, git first runs the quick checks on that commit, and a push that fails them doesn't go
+out. It takes about a minute, at low priority. By hand it's `tests/before-push.sh`. One that has passed isn't
+checked again.
+
+- **What it runs** is ShellCheck on every script, the Rust lints if the panes' program changed, and the checks nearest to the change:
+  first those that read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`).
+  After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many, and CI runs them all.
+- **A busy machine holds no push up.** What hasn't finished after 55 seconds is left to CI, and named. What fails gets a second try
+  by itself, as it may only have been too slow, and is named then too.
+- **On the commit itself**, in a clone that is gone afterwards, with `main` merged in as CI does it. What isn't committed doesn't count.
+  A branch without any history in common with `main`, such as one of pictures, goes out as it is.
+- **Your own push in a terminal is never held up.** When a session of Claude's begins here, `.claude/settings.json` has
+  `tests/before-push.sh --install` put a `pre-push` hook in the clone's `.git/hooks`, for all its worktrees. It lets everything
+  through that isn't Claude's. If you have hooks of your own, it leaves them alone, and tells Claude to run the checks by hand. In
+  Claude's session, `git push --no-verify` is the way around it, and it's yours, not Claude's.
+- **ShellCheck has one version** here and in CI, as each warns about something else. `tests/shellcheck.sh` gets it once, by its
+  checksum, into `~/.cache`. If it can't, the installed one runs, and the lints say so.
+
+## In CI
 
 CI runs all of it at every push to any branch, with or without a pull request: the lints on one machine, and the checks dealt out
 over four, with `tests/run.sh --part 0/4` and so on. A new test file, or a new check, needs nothing for that.
