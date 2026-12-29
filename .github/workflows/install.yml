@@ -2,8 +2,8 @@ name: install
 
 # get.sh and coh init from nothing, with the real downloads: tests/from-nothing.sh. Only for changes
 # that can break it, as it depends on other people's servers. tests/test-get.sh and test-init.sh,
-# with stand-ins, run in checks.yml each time, and here with an old bash. Only on Linux: release.yml does it on a Mac, before a
-# version is published.
+# with stand-ins, run in checks.yml each time, and here with an old bash, as does dashboard/build.sh. Only on Linux: release.yml
+# does it on a Mac, before a version is published.
 on:
   push:
     branches: ['**']
@@ -43,6 +43,7 @@ jobs:
           'install.sh'
           'bin'
           'agents/claude.sh'
+          'dashboard/build.sh'
           'tests/from-nothing.sh'
           'tests/terminal.py'
           'tests/test-get.sh'
@@ -90,7 +91,7 @@ jobs:
           printf '#!/bin/sh\nexec "%s" --library-path "%s" "%s" "$@"\n' "$old/ld-musl-$(uname -m).so.1" "$old" "$old/bash" >"$old/bin/bash"
           chmod 755 "$old/bin/bash"; export PATH="$old/bin:$PATH"
           bash --version | grep 'version 3\.2\.'
-          dashboard/fetch.sh || true  # then run.sh builds it
+          dashboard/build.sh  # not fetch.sh, so that this one runs with the old bash too
           tests/run.sh get init
         env:  # as in checks.yml
           COH_AT_ONCE: 4
