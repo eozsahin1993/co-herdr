@@ -10,7 +10,7 @@
 #   pid          its process, if that has hooks that write here. They are gone when it is
 #   turn         the last one, or null: n, by (coordinator, user, a worker's lead, or itself), began and ended (null
 #                while it runs), how (done, failed, stopped, or, of one that had more to do, cut by a new start, or died), why, due (true
-#                if what it had scheduled began it), waits (its own jobs that still run, and what it has scheduled: type, what, and once if it comes only once),
+#                if what it had scheduled again and again began it), waits (its own jobs that still run, and what it has scheduled: type, what, and once if it comes only once),
 #                said (its last message, whole), left (when the user closed it with /exit after that)
 #   owed         the coordinator asked for something, and the user hasn't written since
 #   ordered      when the coordinator last wrote to it
@@ -57,8 +57,8 @@ turn_now() {
   local file=$1 filter=$2 tree head=""; shift 2
   [[ -r $file ]] || return 0
   if tree=$(turn_tree "$file"); then head=$(git -C "$tree" rev-parse --verify --quiet HEAD) || head=""; fi
-  turn_read "$file" 'def gave: .handover != null and .handover.turn == .turn.n
-      and ((.handover.commit // "") == "" or $head == "" or .handover.commit == $head);
+  turn_read "$file" 'def at_head: (.handover.commit // "") == "" or $head == "" or .handover.commit == $head;
+    def gave: .handover != null and .handover.turn == .turn.n and at_head;
     def given: gave and (.turn == null or .turn.how == "done");
     def at: floor | if now - . > 72000 then strflocaltime("%b %d, %H:%M") else strflocaltime("%H:%M") end;
     def wrote: if .role == "worker" or (.user_wrote // 0) <= (.ordered // 0) then empty
@@ -86,30 +86,41 @@ turn_find() {
   done
 }
 
+# turn_branches <worktree> <agent>: the branches that it's about, in one line: the one that the agent is named after, the one that is
+# checked out, and all that were, also under an earlier name, as git's log of the worktree has them.
+turn_branches() {
+  {
+    git for-each-ref --format='%(refname:short)' refs/heads | awk -v name="$2" '{ on = $0; gsub("/", "-", on); if (on == name) print }'
+    if [[ -n $1 ]]; then
+      git -C "$1" branch --show-current
+      git -C "$1" reflog show HEAD --format=%gs | awk '/^checkout: moving from / { print $4; print $6 }
+        /^Branch: renamed / { print $3; print $5 } /returning to refs/ { print $NF }' | sed 's|^refs/heads/||'
+    fi
+  } 2>/dev/null | awk 'NF && $0 != "HEAD" && !had[$0]++' | paste -sd' ' -
+}
+
 # turn_talks: the leads of this repo that the user wrote to since the coordinator did, whether they are still there or not.
-# Each a line, with tabs: the branch it's named after, the one that its worktree has now, its name, the time, and what to say. A dash
-# stands for no such branch. One whose file can't be read is among them: nobody knows then.
+# Each a line, with tabs: its branches, its name, the time, and what to say. One whose file can't be read is among them: nobody
+# knows then.
 turn_talks() {
-  local common file name tree branches own on when line
+  local common file name tree when line
   common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
-  branches=$(git for-each-ref --format='%(refname:short)' refs/heads)
   for file in "$common"/turns/*.json "$common"/worktrees/*/turns/*.json; do
     [[ -e $file && $file != *.settings.json ]] || continue
     line=$(jq -r 'if .version != 1 or ([.user_wrote, .ordered, .handover.at | type] - ["number", "null"]) != [] then "broken"
       elif .role == "worker" or (.user_wrote // 0) <= (.ordered // 0) then "quiet" else "talks" end' "$file" 2>/dev/null) || line=broken
     [[ $line != quiet ]] || continue
-    name=${file##*/}; name=${name%.json}; on=""
-    own=$(awk -v name="$name" '{ on = $0; gsub("/", "-", on); if (on == name) { print; exit } }' <<<"$branches")
-    if [[ $line == talks ]]; then
-      line=$(turn_now "$file" wrote) when=$(turn_read "$file" '.user_wrote | floor')
-      if tree=$(turn_tree "$file"); then on=$(git -C "$tree" branch --show-current 2>/dev/null) || on=""; fi
+    name=${file##*/}; name=${name%.json}
+    tree=$(turn_tree "$file") || tree=""
+    if [[ $line == talks ]]; then line=$(turn_now "$file" wrote) when=$(turn_read "$file" '.user_wrote | floor')
     else
-      # Whether it's a lead's shows only in the name then.
-      [[ -n $own ]] || continue
+      # A lead is named after its worktree's folder. Any other name there is a worker's.
+      [[ -z $tree || $name == "$(basename "$tree")" ]] || continue
       when=$(stat -c %Y "$file" 2>/dev/null || stat -f %m "$file")
-      line="nobody knows whether the user wrote to its lead, as what its hook wrote down can't be read: $file"
+      line="nobody knows whether the user wrote to $name, as what its hook wrote down can't be read: $file"
     fi
-    printf '%s\t%s\t%s\t%s\t%s\n' "${own:--}" "${on:--}" "$name" "$when" "$line"
+    tree=$(turn_branches "$tree" "$name")
+    printf '%s\t%s\t%s\t%s\n' "${tree:-$name}" "$name" "$when" "$line"
   done
 }
 

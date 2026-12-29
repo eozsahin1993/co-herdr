@@ -47,15 +47,15 @@ if ! git show-ref --verify --quiet "refs/heads/$branch"; then
   echo "if   it's no topic of yours that has another name here: there is no branch $branch here, and a review or a hold goes along with a new name${same:+. With that commit: $same}"
 fi
 
-# A lead is named after its branch, and can have another one checked out: a word of the user to it is about both. Their word
-# that this one can be merged ends that, if it came later.
+# A word of the user to a lead is about each branch that its worktree has had. Their word that this one can be merged ends
+# that, if it came later. For any other lead that they wrote to, only you know that it has nothing to do with this.
 lead=${branch//\//-} word=$(of_topic coordMergeWhen)
 [[ $word =~ ^[0-9]+$ ]] || word=0
-while IFS=$'\t' read -r own on name when line; do
-  [[ -n $name ]] || continue
-  if [[ $name == "$lead" || $own == "$branch" || $on == "$branch" ]]; then
-    (( when <= word )) || no "$line. Ask the lead what came of it, with herdr agent prompt: that ends this, if its hook is still there. So does the user's word that it can be merged: topic.sh $branch merge '<their words>'"
-  elif [[ ",$same," == *",$own,"* || ",$same," == *",$on,"* ]]; then echo "if   $name isn't the lead of this topic: $line"; fi
+while IFS=$'\t' read -r had name when line; do
+  if [[ -z $name ]] || (( when <= word )); then continue; fi
+  if [[ $name == "$lead" || " $had " == *" $branch "* ]]; then
+    no "$line. Ask the lead what came of it, with herdr agent prompt: that ends this, if its hook is still there. So does the user's word that it can be merged: topic.sh $branch merge '<their words>'"
+  else echo "if   that isn't about this topic: $name has ${had// /, }, and $line"; fi
 done <<<"$(turn_talks)"
 if tree=$(herdr agent get "$lead" 2>/dev/null | jq -er .result.agent.cwd 2>/dev/null) && ! turn_hooks "$(turn_file "$lead" "$tree")"; then
   echo "if   the user hasn't written to its lead since you did: it has no hook that writes that down, so look with wait-agent.sh $lead --now"

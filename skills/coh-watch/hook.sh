@@ -11,7 +11,7 @@
 #   StopFailure, Interrupt   it ended by an error, or by Esc
 #
 # A lead that ends its turn without handing over is sent back, once for each time the coordinator wrote, and once more only
-# if it did hand over then and has gone on since, but not each time that a schedule of its own begins a turn. Never if the user wrote to it since the coordinator did, if a job of its
+# if it did hand over then and has gone on since, but not each time that a schedule of its own begins a turn without a new commit. Never if the user wrote to it since the coordinator did, if a job of its
 # own still runs or a wake-up is due, or if the topic is on hold.
 # In doubt it does nothing, and it never fails: the agent goes on without it.
 set -uo pipefail
@@ -55,12 +55,12 @@ filter='$with as $e | .agent = $agent | .role = $role
     else . end
   elif $e.hook_event_name == "UserPromptSubmit" then
     (.turn.waits // [] | map(select(.type == "cron"))) as $scheduled
-    | ($e.prompt // "" | sub("^\\s*<pasted_content[^>]*>\\s*"; "")) as $text | any($scheduled[]; .what == $text[:200]) as $due
+    | ($e.prompt // "" | sub("^\\s*<pasted_content[^>]*>\\s*"; "")) as $text | [$scheduled[] | select(.what == $text[:200])] as $due
     | ($text | if test("^\\s*From the coordinator:") then "coordinator"
-        elif test("^\\s*(<(task-notification|agent-message|system-reminder)|<<autonomous-loop|Another Claude session sent|Your claude\\.ai usage (limit has reset|is available again))") or $due then "itself"
+        elif test("^\\s*(<(task-notification|agent-message|system-reminder)|<<autonomous-loop|Another Claude session sent|Your claude\\.ai usage (limit has reset|is available again))") or $due != [] then "itself"
         elif $role == "worker" and test("^\\s*(From your lead:|You are a worker of )") then "lead" else "user" end) as $by
-    | if .turn == null or .turn.ended != null then .turn = {n: ((.turn.n // 0) + 1), by: $by, began: now, ended: null, due: $due, waits: $scheduled}
-      elif $by != "itself" then .turn.by = $by else . end
+    | if .turn == null or .turn.ended != null then .turn = {n: ((.turn.n // 0) + 1), by: $by, began: now, ended: null, due: any($due[]; .once | not), waits: $scheduled}
+      elif $by != "itself" then .turn += {by: $by, due: false} else . end
     | if $by == "coordinator" then .owed = true | .asked = false | .handover = null | .ordered = now
       elif $by == "user" then .owed = false | .user_wrote = now else . end
   elif $e.hook_event_name == "SessionEnd" and .turn != null and $e.reason == "prompt_input_exit" then .turn.left = now
@@ -83,7 +83,7 @@ case $event in
   SessionStart|SessionEnd|UserPromptSubmit|StopFailure|Interrupt) change "$filter" ;;
   Stop)
     if [[ $role == lead && $(jq -r '.stop_hook_active // false' <<<"$input") == false ]] \
-      && [[ $(turn_now "$TURN_FILE" '.owed == true and .pid != null and (gave | not) and ((.turn.due and .handover != null) | not)
+      && [[ $(turn_now "$TURN_FILE" '.owed == true and .pid != null and (gave | not) and ((.turn.due and .handover != null and at_head) | not)
           and ((.asked // false) == false or (.asked != .turn.n and .handover != null and .handover.turn >= .asked))') == true ]] \
       && [[ $(jq '[.background_tasks[]? | select(.status == "running")] + [.session_crons[]? | select(.recurring == false)] | length' <<<"$input") == 0 ]] \
       && ! held && change '.asked = (.turn.n // 1)'; then

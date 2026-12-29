@@ -39,6 +39,7 @@ what_the_hook_wrote_counts_and_not_the_screen() {
 one_that_the_user_wrote_to_is_listed_though_its_lead_is_gone() {
   lead idle; turn '{user_wrote: 90, ordered: 50, turn: {n: 2, how: "done", ended: 1, waits: [{type: "cron"}]}}'
   passes "$quiet"; has "read  feat-x"; has "the user wrote to it at"
+  git -C "$path" checkout -q -b feat/part-two; passes "$quiet"; lacks gone; equals "$(wc -l <<<"$out" | xargs)" 1; git -C "$path" checkout -q feat/x
   : >"$FAKE/agents"; : >"$FAKE/workspaces"; passes "$quiet"; has "read  feat/x"; has "gone"; has "the user wrote to it at"
   turn '{user_wrote: 90, ordered: 95}'; passes "$quiet"; equals "$out" ""
 }

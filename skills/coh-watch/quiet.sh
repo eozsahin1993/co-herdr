@@ -31,10 +31,10 @@ agents=$(herdr agent list | jq -r '.result.agents[] | [.workspace_id, .pane_id, 
 talks=$(turn_talks)
 # marks <branch>: what keeps that branch from being merged.
 marks() {
-  local words own on name when line
+  local words had name when line
   words=$(git config --get "branch.$1.coordMergeWhen" || true); [[ $words =~ ^[0-9]+$ ]] || words=0
-  while IFS=$'\t' read -r own on name when line; do
-    if [[ $own == "$1" || $on == "$1" || $name == "$1" ]] && (( when > words )); then printf ' %s' "$line"; fi
+  while IFS=$'\t' read -r had name when line; do
+    if [[ " $had " == *" $1 "* ]] && (( when > words )); then printf ' %s' "$line"; fi
   done <<<"$talks"
   if [[ $(git config --get "branch.$1.coordHold") == true ]]; then
     words=$(git config --get "branch.$1.coordHoldWhy" || true)
@@ -48,7 +48,7 @@ marks() {
   words=$(git config --get "branch.$1.coordMergeWords" || true)
   [[ -z $words ]] || printf ' the user says it can be merged: "%s"' "$words"
 }
-listed=$'\n'
+listed=$'\n' live=$'\n'
 
 while IFS=$'\t' read -r ws path; do
   [[ -n $ws ]] || continue
@@ -70,14 +70,14 @@ while IFS=$'\t' read -r ws path; do
     pr=""
     [[ -n $branch ]] && pr=$(gh pr list --state open --head "$branch" --json number --jq '.[0].number // empty' 2>/dev/null || true)
     printf '%-5s %-32s %-8s %s\n' "$todo" "$name" "$status" "${pr:+#$pr}${gave:+ handed over: $gave}$(marks "$branch")"
-    listed+="$branch"$'\n'
+    listed+="$branch"$'\n' live+="$name"$'\n'
   done <<<"$agents"
 done <<<"$workspaces"
 
 # git gives the setting's name in lower case.
 { { git config --name-only --get-regexp '^branch\..*\.coord(hold|review)$' || true; } | sed -E 's/^branch\.//; s/\.coord(hold|review)$//' |
     while IFS= read -r branch; do if git show-ref --verify --quiet "refs/heads/$branch"; then echo "$branch"; fi; done
-  awk -F'\t' 'NF { print ($1 != "-" ? $1 : $2 != "-" ? $2 : $3) }' <<<"$talks"; } | sort -u | while IFS= read -r branch; do
+  while IFS=$'\t' read -r had name _; do if [[ -n $name && $live != *$'\n'"$name"$'\n'* ]]; then echo "${had%% *}"; fi; done <<<"$talks"; } | sort -u | while IFS= read -r branch; do
   [[ $listed != *$'\n'"$branch"$'\n'* ]] || continue
   mark=$(marks "$branch")
   if [[ -n $mark ]]; then printf '%-5s %-32s %-8s%s\n' read "$branch" gone "$mark"; fi

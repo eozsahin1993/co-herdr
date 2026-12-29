@@ -73,6 +73,10 @@ nor_does_a_schedule_have_it_hand_over_each_time() {
   prompt "look at the build"; event Stop "{$again}"; let_go; prompt "look at the build"; event Stop "{$again}"; let_go
   passes "$wait_agent" feat-x --now; has "feat-x settled"; has "as answered, which doesn't count any more"
   asks; event Stop "{$again}"; sent_back  # but once if it never did
+  # Nor is it let go if there is more to say: a new commit, a word of the coordinator, or a wake-up that it had set itself.
+  asks; passes "$handover" answered </dev/null; event Stop "{$again}"; prompt "look at the build"; commit "$path" "fixed"; event Stop "{$again}"; sent_back
+  asks; event Stop "{$again}"; event Stop "{$again}"; prompt "look at the build"; asks "and this"; passes "$handover" answered </dev/null; commit "$path" "more"; event Stop "{$again}"; sent_back
+  asks; passes "$handover" answered </dev/null; event Stop '{session_crons: [{id: "b", prompt: "/loop go on", recurring: false}]}'; prompt "/loop go on"; stop; sent_back
 }
 
 # Else a merge could go through that the user has just spoken against.

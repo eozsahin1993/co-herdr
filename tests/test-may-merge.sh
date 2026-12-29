@@ -83,21 +83,33 @@ their_word_ends_it_whatever_the_lead_has_checked_out() {
   "$topic" feat/x merge "merge it" >/dev/null; passes "$may_merge" feat/x "$head"
   git config --unset branch.feat/x.coordMergeWhen; git -C "$path" checkout -q feat/x; git branch -m feat/x feat/new
   rm "$FAKE/pulls"; pull open feat/new 7 "$head"; exits 1 "$may_merge" feat/new "$head"; has "no   the user wrote to it at "
+  git -C "$path" checkout -q --detach; exits 1 "$may_merge" feat/new "$head"; has "no   the user wrote to it at "  # as in a rebase
   "$topic" feat/new merge "merge it" >/dev/null; passes "$may_merge" feat/new "$head"
+}
+
+# It's back on its first one, and pushed both.
+a_word_to_a_lead_is_about_all_the_branches_it_had() {
+  ready; local turns="$repo/.git/worktrees/feat-x/turns" file; mkdir -p "$turns"; git config branch.feat/part-two.coordReviewed "$head"; git config branch.feat/part-two.coordChecked "$head"
+  git -C "$path" checkout -q -b feat/part-two; git -C "$path" checkout -q feat/x; rm "$FAKE/pulls"; pull open feat/part-two 8 "$head"
+  for file in '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' '{"version": 1, "ro'; do
+    printf %s "$file" >"$turns/feat-x.json"; exits 1 "$may_merge" feat/part-two "$head"; has "no   "; has "the user wrote to "; lacks "yes "
+  done
 }
 
 # One that is only on GitHub is in the branches on top of it, whose leads have nothing to do with it.
 a_word_to_the_lead_on_top_is_an_if() {
   ready; git worktree add -q -b feat/y "$T/worktrees/feat-y" feat/x; git -C "$path" checkout -q --detach; git branch -q -D feat/x
   mkdir -p "$repo/.git/worktrees/feat-y/turns"; echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$repo/.git/worktrees/feat-y/turns/feat-y.json"
-  run "$may_merge" feat/x "$head"; has "if   feat-y isn't the lead of this topic: the user wrote to it at "; lacks "no   the user wrote"
+  run "$may_merge" feat/x "$head"; has "if   that isn't about this topic: feat-y has feat/y, and the user wrote to it at "; lacks "no   the user wrote"
+  # Its own lead still counts, though nothing here has that branch any more.
+  mkdir -p "$repo/.git/worktrees/feat-x/turns"; echo '{' >"$repo/.git/worktrees/feat-x/turns/feat-x.json"; exits 1 "$may_merge" feat/x "$head"; has "no   nobody knows whether the user wrote to feat-x"
 }
 
 what_cant_be_read_is_no_yes() {
   ready; local turns="$repo/.git/worktrees/feat-x/turns" broken; mkdir -p "$turns"
   for broken in '{"version": 1, "role": "lead", "user_wro' '' '{"version": 1, "role": "lead", "user_wrote": "now", "ordered": 5}' '{"version": 2}' '[]'; do
     git config --unset branch.feat/x.coordMergeWhen; printf %s "$broken" >"$turns/feat-x.json"
-    refused "nobody knows whether the user wrote to its lead"; "$topic" feat/x merge "merge it" >/dev/null; passes "$may_merge" feat/x "$head"
+    refused "nobody knows whether the user wrote to feat-x"; "$topic" feat/x merge "merge it" >/dev/null; passes "$may_merge" feat/x "$head"
   done
   # Of a worker, or of no topic here.
   git config --unset branch.feat/x.coordMergeWhen; rm "$turns/feat-x.json"; echo '{' >"$turns/feat-x-tests.json"; passes "$may_merge" feat/x "$head"
@@ -224,6 +236,7 @@ check one_that_was_set_back_is_reviewed_again
 check a_review_of_the_one_on_top_isnt_its_own
 check no_while_the_user_talks_with_its_lead
 check their_word_ends_it_whatever_the_lead_has_checked_out
+check a_word_to_a_lead_is_about_all_the_branches_it_had
 check a_word_to_the_lead_on_top_is_an_if
 check what_cant_be_read_is_no_yes
 check a_lead_without_that_hook_is_an_if

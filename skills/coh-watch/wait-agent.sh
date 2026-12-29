@@ -64,7 +64,7 @@ since() { turn '.handover.at // .turn.ended // empty | floor | strflocaltime("%b
 # of the agent, and exits. Only an answer of herdr counts, and nobody is gone or dead whose process lives.
 back=0 pane="" file="" cwd=""
 gone() {
-  local i=0 all name=""
+  local i=0 all name
   while :; do
     if all=$(herdr agent list 2>/dev/null) && jq -e '.result.agents | arrays' <<<"$all" >/dev/null 2>&1; then
       if jq -e --arg name "$agent" 'any(.result.agents[]; .name == $name)' <<<"$all" >/dev/null; then
@@ -72,10 +72,11 @@ gone() {
         back=$((back + 1)); (( back <= 60 )) || { echo "$agent gone: herdr has it, but gives no answer about it"; turn wrote; exit 1; }
         sleep "${WAIT_DEAD:-1}"; return 0
       fi
-      turn_hooks "$file" || break
+      # What is in its pane now, under another name, or its pane if it has none.
+      name=$(jq -r --arg pane "$pane" 'first(.result.agents[] | select(.pane_id == $pane) | .name // $pane)' <<<"$all")
+      [[ -n $name ]] || turn_hooks "$file" || break
       # Right after a start, herdr may not know it yet.
-      name=$(jq -r --arg pane "$pane" 'first(.result.agents[] | select(.pane_id == $pane) | .name // empty)' <<<"$all")
-      if (( i >= 10 )); then
+      if [[ -n $name ]] || (( i >= 10 )); then
         echo "$agent gone: herdr has no agent of that name now, but its process goes on${name:+, as $name}. To wait for it, it needs its name back: herdr agent rename ${name:-<its pane>} $agent"
         turn wrote; exit 1
       fi
@@ -99,6 +100,9 @@ until find_it; do
   gone
 done
 back=0
+# look: puts its state in $state, once herdr has answered.
+state=""
+look() { while state=$(status); [[ -z $state ]]; do gone; done; }
 kind=$(jq -r '.result.agent.agent // empty' <<<"$found")
 start=$(git -C "$cwd" rev-parse HEAD 2>/dev/null || true)
 
@@ -129,9 +133,9 @@ goes_on() { herdr pane process-info --pane "$pane" 2>/dev/null | jq -e '.result.
 # dead [<state>...]: says that it died. Not if its process ended with nothing left to do, nor if it was started again without the
 # hook: that was told once before, as nothing writes down what one like that does, or herdr has it in one of these states.
 dead() {
-  local state its
+  local its
   turn_unfinished "$file" || return 0
-  while state=$(status); [[ -z $state ]]; do gone; done
+  look
   if [[ $(turn .turn.how) == died ]]; then ! goes_on || return 0
   else turn_change "$file" '.turn += {ended: now, how: "died"}' null || true; fi
   for its in "$@"; do [[ $state != "$its" ]] || return 0; done
@@ -148,7 +152,8 @@ if ! $hooks && [[ -n $(turn '.pid // empty') ]] && turn_unfinished "$file"; then
   if lost_hooks; then dead working blocked; else hooks=true; fi
 fi
 if $now; then
-  if [[ $(status) == blocked ]]; then echo "$agent blocked"; turn wrote; exit 0; fi
+  look
+  if [[ $state == blocked ]]; then echo "$agent blocked"; turn wrote; exit 0; fi
   if ! $hooks; then
     echo "$agent has no hook now that keeps what it says and whether the user wrote to it. The end of its screen:"
     { herdr agent read "$agent" --source recent-unwrapped --lines 40 || herdr agent read "$agent" --source visible; } | turn_words || echo "(it can't be read)"
@@ -162,12 +167,15 @@ fi
 # until_it <herdr's words for a state>...: waits until it's in one of these. With hooks also until another turn has
 # begun or ended, looked at once a minute: herdr can miss a short one.
 until_it() {
-  local state args=() was
-  for state in "$@"; do args+=(--until "$state"); done
+  local its args=() was begun
+  for its in "$@"; do args+=(--until "$its"); done
   if ! $hooks; then until herdr agent wait "$agent" "${args[@]}" >/dev/null; do gone; done; return 0; fi
   was=$(turn '"\(.turn.n) \(.turn.ended)"')
-  until herdr agent wait "$agent" "${args[@]}" --timeout "${WAIT_LOOK_MS:-60000}" >/dev/null 2>&1; do
-    [[ -n $(status) ]] || { gone; continue; }
+  while begun=$SECONDS; ! herdr agent wait "$agent" "${args[@]}" --timeout "${WAIT_LOOK_MS:-60000}" >/dev/null 2>&1; do
+    look
+    for its in "$@"; do [[ $state != "$its" ]] || return 0; done
+    # If it can't be waited for at all, this looks once a second.
+    (( SECONDS - begun >= 1 )) || sleep "${WAIT_DEAD:-1}"
     # Its process can be gone, and something else in its pane.
     if lost_hooks; then
       dead; hooks=false
@@ -182,9 +190,10 @@ until_it() {
 if $next; then
   # One that is blocked goes on by working, or by ending its turn there.
   states=(working blocked)
-  [[ $(status) == blocked ]] && states=(working idle "done")
+  look
+  [[ $state == blocked ]] && states=(working idle "done")
   # Not for one that has gone on before this began: its next turn may never come.
-  if ! $hooks || [[ $(status) == blocked || $(turn '.turn.ended != null and .turn.ended != .told') != true ]]; then until_it "${states[@]}"; fi
+  if ! $hooks || [[ $state == blocked || $(turn '.turn.ended != null and .turn.ended != .told') != true ]]; then until_it "${states[@]}"; fi
 fi
 # A prompt just sent may not have started a turn yet: wait for it to. The same
 # goes for a question just closed, with its answer still to be sent (answer.sh).
@@ -192,10 +201,9 @@ herdr agent wait "$agent" --until working --until blocked --timeout "${WAIT_STAR
 looks=0
 while :; do
   herdr agent wait "$agent" >/dev/null || { gone; continue; }   # idle, done or blocked
-  s=$(status)
-  [[ -n $s ]] || { gone; continue; }
+  look
   back=0
-  [[ $s == blocked ]] && { echo "$agent blocked"; turn wrote; exit 0; }
+  [[ $state == blocked ]] && { echo "$agent blocked"; turn wrote; exit 0; }
   how=settled
   if $hooks; then
     how=$(turn 'if .turn == null then "settled" elif .turn.ended == null then "runs" elif (given | not) and .turn.how == "done" and holds then "waits" else "settled" end')

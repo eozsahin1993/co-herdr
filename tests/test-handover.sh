@@ -248,6 +248,39 @@ nor_does_it_make_one_without_the_hook_gone() {
   printf '#!/bin/sh\n' >"$T/bin/sleep"; touch "$T/down"; PATH="$T/bin:$PATH" exits 1 "$wait_agent" feat-x; has "herdr doesn't answer"
 }
 
+# Its old process is dead, and what is in its pane now is another one.
+one_that_was_started_again_and_renamed_isnt_dead() {
+  lead; asks; killed; exits 1 "$wait_agent" feat-x; has "feat-x died"; jq -nc --arg cwd "$path" '{pane_id: "w1", cwd: $cwd, runs: "claude"}' >"$FAKE/panes"
+  printf 'jq -c ".name = \\"feat-z\\"" %q >%q; mv %q %q\n' "$FAKE/agents" "$T/n" "$T/n" "$FAKE/agents" >"$FAKE/meanwhile"
+  WAIT_START_MS=1 exits 1 "$wait_agent" feat-x; has "goes on, as feat-z"; lacks died
+}
+
+# The second time that it's asked for the lead's state, herdr doesn't answer.
+one_missing_answer_doesnt_make_an_old_question_a_new_one() {
+  lead blocked; echo "done" >"$FAKE/next-status"; mkdir "$T/bin"; printf '#!/bin/sh\n' >"$T/bin/sleep"
+  # shellcheck disable=SC2016
+  printf '#!/usr/bin/env bash\nif [[ $1 == agent && $2 == get ]]; then echo x >>%q; [[ $(wc -l <%q) -ne 2 ]] || exit 1; fi\nexec %q "$@"\n' "$T/n" "$T/n" "$root/tests/fakes/herdr" >"$T/bin/herdr"
+  chmod +x "$T/bin/herdr" "$T/bin/sleep"; rm "$TURN_FILE"
+  PATH="$T/bin:$PATH" passes "$wait_agent" feat-x --next; equals "$(head -1 <<<"$out")" "feat-x settled"
+}
+
+# herdr has it, and says at once that it can't wait for it: then this looks once a second, and not as fast as it can.
+a_wait_that_fails_at_once_doesnt_spin() {
+  lead; asks; stop "CI runs" "$job"; mkdir "$T/bin"
+  cat >"$T/bin/sleep" <<END
+#!/usr/bin/env bash
+[[ ! -e "$T/slept" ]] || exit 0
+touch "$T/slept"; printf '%s' '{"hook_event_name": "UserPromptSubmit", "prompt": "<task-notification>"}' | "$hook"
+"$handover" answered </dev/null >/dev/null; printf '%s' '{"hook_event_name": "Stop", "last_assistant_message": "It is green."}' | "$hook"
+END
+  # After 40 calls without a pause, it's over all the same, for this test to end.
+  # shellcheck disable=SC2016
+  printf '#!/usr/bin/env bash\necho x >>%q\n[[ -e %q || $(wc -l <%q) -lt 40 ]] || { touch %q; %q; }\n[[ $* != "agent wait"*--timeout* ]] || exit 1\nexec %q "$@"\n' \
+    "$T/n" "$T/slept" "$T/n" "$T/spun" "$T/bin/sleep" "$root/tests/fakes/herdr" >"$T/bin/herdr"
+  chmod +x "$T/bin/herdr" "$T/bin/sleep"
+  PATH="$T/bin:$PATH" passes "$wait_agent" feat-x; has "feat-x answered"; [[ ! -e $T/spun ]] || fail "it asked 40 times without a pause"
+}
+
 # Every way in which a wait ends, not only --now.
 each_end_of_a_wait_says_that_the_user_wrote() {
   lead; asks; prompt "use blue"; stop "OK."; now_is blocked; passes "$wait_agent" feat-x; has "feat-x blocked"; has "the user wrote to it at"
@@ -362,6 +395,9 @@ check one_that_is_dead_stays_dead_for_the_next_wait
 check one_that_lives_is_neither_dead_nor_gone
 check a_herdr_that_doesnt_answer_for_a_moment_ends_no_wait
 check nor_does_it_make_one_without_the_hook_gone
+check one_that_was_started_again_and_renamed_isnt_dead
+check one_missing_answer_doesnt_make_an_old_question_a_new_one
+check a_wait_that_fails_at_once_doesnt_spin
 check each_end_of_a_wait_says_that_the_user_wrote
 check the_users_word_outlives_the_lead
 check one_that_loses_its_hook_is_waited_for_by_its_screen
