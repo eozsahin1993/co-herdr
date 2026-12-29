@@ -82,12 +82,13 @@ has_no_job() {
 
 # learn_prompt <pane> <folder>: how an empty prompt looks there, in $empty: the line where one types, and what is below it, such
 # as a status line. A prompt can look like anything, so this types a letter in a pane of its own, as wide as that one, to see
-# which line it's on, and closes it again. If that can't be told, $empty is empty, and no prompt counts as one.
+# which line it's on, and closes it again. If that can't be told, $empty is empty, and no prompt counts as one. In $above is what is
+# over that line in a new pane, such as what a Mac's own bash says when it starts.
 # Fails with 1 without room for such a pane, and with 2 if that one never came to rest: another one wouldn't either. In $probe is
 # that pane if it's still open, as someone may have used it meanwhile.
 learn_prompt() {
   local before row i was=() is=() used=false first=unknown rests=false
-  empty=""
+  empty="" above=""
   probe=$(herdr pane split "$1" --direction down --ratio 0.5 --cwd "$2" --no-focus 2>/dev/null | jq -er .result.pane.pane_id) || return 1
   if settled "$probe"; then rests=true before=$screen; note_children "$probe"; fi
   if $rests && herdr pane send-text "$probe" x >/dev/null 2>&1; then
@@ -104,7 +105,9 @@ learn_prompt() {
     if [[ ${#was[@]} -eq ${#is[@]} ]]; then
       for i in "${!was[@]}"; do
         if [[ ${was[i]} == "${is[i]}" ]]; then empty+=${empty:+$'\n'${was[i]}}
-        elif [[ -z $empty ]] && is_with_text "${was[i]}" "${is[i]}"; then empty=${was[i]}
+        elif [[ -z $empty ]] && is_with_text "${was[i]}" "${is[i]}"; then
+          empty=${was[i]}
+          if (( i > 0 )); then above=$(printf '%s\n' "${was[@]:0:i}"; echo .); fi
         else empty=""; break; fi
       done
     fi
@@ -113,6 +116,7 @@ learn_prompt() {
   fi
   look_at "$probe"
   if $used; then empty=""; fi  # what stands there can be the user's
+  [[ -n $empty ]] || above=""
   if is_untouched "$probe" "$screen" && has_no_job "$probe" && herdr pane close "$probe" >/dev/null 2>&1; then probe=""; fi
   $rests || return 2
 }
@@ -136,21 +140,29 @@ is_empty() {
 }
 
 # only_herdrs <pane> <command> <answer>: whether all there is in it comes from herdr, which typed that command there, and got
-# that answer: nothing else in view, or out of it, but the same prompt before and after. Nor may its shell have a child: a job
-# in the background, or one that was stopped, shows nowhere else.
+# that answer: nothing else in view, or out of it, but the same prompt before and after, and over the first one what a new pane
+# has there too, in $above. Nor may its shell have a child: a job in the background, or one that was stopped, shows nowhere else.
 only_herdrs() {
   local now children
   now=$(info "$1") && at_prompt "$now" && children=$(children_of "$now") && [[ -z $children ]] || return 1
   herdr pane get "$1" 2>/dev/null | jq -e '.result.pane.scroll | .offset_from_bottom == 0 and .max_offset_from_bottom == 0' >/dev/null || return 1
-  herdr pane read "$1" --source recent-unwrapped --lines 60 2>/dev/null | awk -v command="$2" -v answer="$3" '
+  herdr pane read "$1" --source recent-unwrapped --lines 60 2>/dev/null | above="${above:-}" awk -v command="$2" -v answer="$3" '
+    # as screen_of has it
+    function alike(line) { gsub(/[[:space:]]+/, " ", line); sub(/ $/, "", line); gsub(/[0-9]+/, "0", line); return line }
     { sub(/[[:space:]]+$/, ""); row[++n] = $0 }
     END {
       while (n && row[n] == "") n--
       first = row[1] == command ? 2 : 1  # typed before the prompt was there
       for (at = first; at <= n; at++) if (length(row[at]) >= length(command) && substr(row[at], length(row[at]) - length(command) + 1) == command) break
-      if (at > n || row[at + 1] != answer || n - at - 1 != at - first + 1) exit 1
+      # The prompt has as many rows as there are after the answer. What is over the first one is from the start of the shell.
+      rows = n - at - 1; top = at - rows + 1
+      if (at > n || row[at + 1] != answer || rows < 1 || top < first) exit 1
+      if (top > first) {
+        if (split(ENVIRON["above"], over, "\n") - 1 != top - first + rows - 1) exit 1
+        for (i = first; i < top; i++) if (alike(row[i]) != over[i - first + 1]) exit 1
+      }
       row[at] = substr(row[at], 1, length(row[at]) - length(command)); sub(/[[:space:]]+$/, "", row[at])
       if (row[at] == "") exit 1
-      for (i = first; i <= at; i++) if (row[i] != row[at + 2 + i - first]) exit 1
+      for (i = top; i <= at; i++) if (row[i] != row[at + 2 + i - top]) exit 1
     }'
 }

@@ -53,6 +53,11 @@ resume() { passes "$root/bin/heel" resume "$@"; }
 leaves() { exits 1 "$root/bin/heel" resume "$@"; }
 start_of() { grep "^herdr agent start $1 " "$FAKE/calls"; }
 
+one_that_ends_by_itself_meanwhile_is_continued_too() {
+  plain
+  printf '#!/bin/bash\n! grep -q "^herdr pane split" "$FAKE/calls" || kill -9 %s 2>/dev/null\nexec /bin/sleep "$@"\n' "$pid" >"$T/bin/sleep"; chmod +x "$T/bin/sleep"
+  resume; ended; has "web-coord: back, with its conversation"; lacks "didn't end"
+}
 a_plain_one_is_ended_and_continued() {
   plain
   resume
@@ -583,6 +588,20 @@ stays() {
   has "herdr still has its name on pane w1"; has "so it's still open: close it, then run heel resume web-general --fresh"
   not_called "pane close w1"; equals "$(jq -r .pane_id "$FAKE/panes")" w1
 }
+# greeted [<line>]...: every new shell says something first, as a Mac's own bash does. In the pane w1 stands that, or these lines.
+greeted() {
+  local says=("" "The default interactive shell is now zsh." "For more details, please visit HT208050.")
+  printf '%s\n' "${says[@]}" "me@mac DIR % {}" >"$FAKE/prompt"
+  [[ $# -eq 0 ]] || says=("$@")
+  { printf '%s\n' "${says[@]}"; tail -n +2 "$FAKE/screen-w1"; } >"$T/s"; cp "$T/s" "$FAKE/screen-w1"
+}
+what_the_shell_says_first_keeps_no_pane() {
+  stuck; greeted
+  after_restart; has "web-general: started with a new conversation"
+  called "pane close w1"; called "agent start web-general --kind claude --pane p2"
+}
+other_text_in_that_place_does() { stuck; greeted "" "The default interactive shell is now zsh." "call them back"; stays; }
+as_does_more_than_that() { stuck; greeted "" "The default interactive shell is now zsh." "For more details, please visit HT208050." "call them back"; stays; }
 # herdr only says what is in front, so neither of these shows there.
 a_job_in_the_background_keeps_its_pane() { stuck '/bin/sleep 300 &\n'; stays; }
 a_stopped_job_keeps_its_pane() { stuck '/bin/sleep 300\n' '\x1a'; stays; }
@@ -859,6 +878,7 @@ no_dashboard_pane_is_taken_for_claudes() {
 
 if [[ $# -gt 0 ]]; then for name in "$@"; do check "$name"; done; finish; fi
 check a_plain_one_is_ended_and_continued
+check one_that_ends_by_itself_meanwhile_is_continued_too
 check a_size_in_the_callers_environment_is_not_passed_on
 check a_wrong_size_in_the_settings_file_sets_none
 check with_settings_that_cant_be_read_its_left_alone
@@ -894,6 +914,9 @@ check with_resume_off_the_project_is_left_alone
 check text_that_isnt_sent_yet_is_not_lost
 check one_that_is_busy_is_waited_for
 check a_pane_with_only_herdrs_own_in_it_gives_the_name_back
+check what_the_shell_says_first_keeps_no_pane
+check other_text_in_that_place_does
+check as_does_more_than_that
 check so_does_one_where_ours_found_no_conversation
 check and_where_that_was_typed_by_its_old_name
 check also_when_the_user_looks_at_it_and_the_prompt_isnt_known
