@@ -157,7 +157,8 @@ or when it sees it. It ends by itself:
 
 | The other topic | The row |
 |---|---|
-| is merged, in whatever way: on GitHub, squashed, or with git alone | back to what it was, with `feat-orders-table is merged, so it can go on` below it. The coordinator is told, until this branch has that work |
+| is merged: on GitHub, in any of its ways, or with git and a push. Only a squash without GitHub looks like any other commit: then tell the coordinator | back to what it was, with `feat-orders-table is merged, so it can go on` below it. The coordinator is told, until this branch has that work |
+| is merged into another topic's branch, as in a stack | still `waiting`, until that is in the default branch |
 | is closed without a merge | `waiting`, `for feat-orders-table, closed without a merge`. The coordinator asks you |
 | is dropped, and its branch is gone | `waiting`, `for feat-orders-table, whose branch is gone`. The same |
 | is renamed | `waiting`, with the new name |

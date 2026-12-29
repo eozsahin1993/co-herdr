@@ -80,25 +80,54 @@ in_default() {
   return 1
 }
 
-# state_of <name at that time> <branch> <since>: its state, and for merged the commit that has its work.
+# on_github <branch> <since> [<its commit here>]: what its pull requests say: nothing, open, closed, or merged with the
+# commit, when, and into which branch. Only what was merged or closed since then counts, as a branch's name can be used
+# again, or what was merged at that very commit.
 # shellcheck disable=SC2016  # the $names are jq's
+on_github() {
+  local pulls
+  pulls=$(gh pr list --state all --head "$1" --limit 30 \
+    --json number,headRefOid,isCrossRepository,mergedAt,closedAt,mergeCommit,baseRefName 2>/dev/null) || return 1
+  jq -r --argjson since "${2:-0}" --arg head "${3:-}" '
+    def at: if . then fromdateiso8601 else 0 end;
+    map(select(.isCrossRepository != true)) | [.[] | select(.mergedAt and ((.mergedAt | at) >= $since or .headRefOid == $head))] as $merged
+    | if any(.[]; (.mergedAt or .closedAt) | not) and ($merged | length) == 0 then "open"
+      elif ($merged | length) > 0 then $merged | max_by(.mergedAt) | "merged \(.mergeCommit.oid // .headRefOid) \(.mergedAt | at) \(.baseRefName // "")"
+      elif any(.[]; (.mergedAt | not) and (.closedAt | at) >= $since) then "closed" else "" end' <<<"$pulls"
+}
+
+# landed <commit> <when> <into>: the state of one whose pull request was merged. In a stack that can be into another topic's
+# branch: then it's merged only once that is, into the default one.
+landed() {
+  local commit=$1 at=$2 into=$3 default said tries=0
+  default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)
+  default=${default#origin/}
+  [[ -n $default ]] || default=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null || true)
+  while [[ -n $into && -n $default && $into != "$default" ]] && (( ++tries < 20 )); do
+    if git merge-base --is-ancestor "$commit" "refs/remotes/origin/$default" 2>/dev/null; then break; fi
+    said=$(on_github "$into" "$at") || { echo unknown; return; }
+    case $said in
+      merged*) read -r _ commit at into <<<"$said" ;;
+      *) echo "${said:-open}"; return ;;
+    esac
+  done
+  echo "merged $commit"
+}
+
+# state_of <name at that time> <branch> <since>: its state, and for merged the commit that has its work.
 state_of() {
-  local name head pulls state found="" other=$2
+  local name head said found="" other=$2 commit at into
   head=$(git rev-parse --verify --quiet "refs/heads/$other" || true)
   while read -r name; do
-    if ! pulls=$(gh pr list --state all --head "$name" --limit 30 \
-        --json number,headRefOid,isCrossRepository,mergedAt,closedAt,mergeCommit 2>/dev/null); then
+    if ! said=$(on_github "$name" "$3" "$head"); then
       off_github || { echo unknown; return; }
       break
     fi
-    # Only what was merged or closed since then, as a branch's name can be used again. Or it's at that very commit.
-    state=$(jq -r --argjson since "${3:-0}" --arg head "$head" '
-      def at: if . then fromdateiso8601 else 0 end;
-      map(select(.isCrossRepository != true)) | [.[] | select(.mergedAt and ((.mergedAt | at) >= $since or .headRefOid == $head))] as $merged
-      | if any(.[]; (.mergedAt or .closedAt) | not) and ($merged | length) == 0 then "open"
-        elif ($merged | length) > 0 then "merged \($merged | max_by(.mergedAt) | .mergeCommit.oid // .headRefOid)"
-        elif any(.[]; (.mergedAt | not) and (.closedAt | at) >= $since) then "closed" else "" end' <<<"$pulls") || { echo unknown; return; }
-    case $state in merged*) echo "$state"; return ;; "") ;; *) found=$state ;; esac
+    case $said in
+      merged*) read -r _ commit at into <<<"$said"; landed "$commit" "$at" "$into"; return ;;
+      "") ;;
+      *) found=$said ;;
+    esac
   done < <(printf '%s\n' "$other" "$1" | sort -u)
   if in_default "$other"; then echo "merged $head"
   elif [[ -n $found ]]; then echo "$found"

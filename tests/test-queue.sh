@@ -20,6 +20,10 @@ full() { leads_run; limit 1; workspace w1 "$T/worktrees/1" feat-a; agent w1 feat
 # shellcheck disable=SC2016  # it's to come out as it is
 brief() { printf 'From the coordinator: %s\n\n> it'\''s "50%%" $HOME \\n off\n\n## Done' "$1" >"$T/$1.md"; echo "$T/$1.md"; }
 file() { echo "$HOME/.config/heel/state/app.queue.json"; }
+lock() { echo "$HOME/.config/heel/state/app.queue.lock"; }
+# process: this one, as the lock has it.
+# shellcheck source=skills/coh-kickoff/queue.sh
+process() ( source "$queue"; echo "$$ $(started "$$")" )
 queued() { if [[ -e $(file) ]]; then jq -r '.[].branch' "$(file)" | paste -sd' ' -; fi; }
 prompted() { grep -cF "herdr agent prompt $1 " "$FAKE/calls" || true; }
 
@@ -110,11 +114,26 @@ of_several_starts_at_once_only_one_finds_the_place() {
   equals "$(jq length "$(file)")" 4
 }
 
+# Both have looked before one of them has the lock: that is held here until then.
+of_two_starts_of_one_topic_only_one_goes_on() {
+  local n
+  leads_run; limit 3; mkdir -p "$(dirname "$(file)")"; ln -s "$(process)" "$(lock)"
+  for n in 1 2; do "$start" fix/x --brief "$(brief "$n")" --setup "touch $T/began; until [[ -e $T/end ]]; do sleep 0.1; done" >"$T/out$n" 2>&1 & done
+  sleep 1; rm "$(lock)"
+  soon test -e "$T/began"; soon grep -q "is being started already" "$T/out1" "$T/out2"
+  # The one that was refused leaves the other's brief where it is.
+  equals "$(queued)" fix/x; passes "$queue"; has "it's being started now"
+  touch "$T/end"; wait
+  equals "$(cat "$T"/out? | grep -c '^lead ')" 1; equals "$(prompted fix-x)" 1; equals "$(queued)" ""
+}
+
+# soon <command>...: waits until it succeeds.
+soon() { local n; for n in {1..300}; do ! "$@" || return 0; sleep 0.1; done; fail "not within 30 seconds: $*"; }
 # killed <signal>: a start of fix/x that ends that way during its setup, which lasts until then.
 killed() {
   "$start" fix/x --brief "$(brief x)" --setup "touch $T/began; until [[ -e $T/end ]]; do sleep 0.1; done" >/dev/null 2>&1 &
   local pid=$!
-  while [[ ! -e $T/began ]]; do sleep 0.1; done
+  soon test -e "$T/began"
   # While it runs, nobody else starts it, and it has a place.
   passes "$queue"; has "it's being started now"; passes "$queue" --next; equals "$out" ""
   exits 1 "$start" fix/x; has "fix/x is being started already"
@@ -192,10 +211,25 @@ a_branch_that_is_there_already_is_not_queued() {
 # A lock left by a process that was killed doesn't count, and a broken file isn't written over.
 what_a_crash_leaves_behind_stops_nothing() {
   full; mkdir -p "$(dirname "$(file)")"
-  sleep 0 & wait $!; ln -s "$!" "$HOME/.config/heel/state/app.queue.lock"
+  sleep 0 & wait $!; ln -s "$! then" "$(lock)"
   passes "$start" fix/x --brief "$(brief x)"; equals "$(queued)" fix/x
   echo '[{"branch":' >"$(file)"
   exits 1 "$start" fix/y --brief "$(brief y)"; has "can't read the queued topics"; equals "$(cat "$(file)")" '[{"branch":'
+}
+
+# Two see the lock of a dead process. The other one has removed it and has its own by the time that this one would.
+a_live_lock_is_not_taken_for_the_dead_one() {
+  full; passes "$start" fix/x --brief "$(brief x)"; sleep 0 & wait $!
+  local dead=$! real mine; real=$(command -v ln) mine=$(process)
+  ln -s "$dead then" "$(lock)"; mkdir "$T/slow"
+  # shellcheck disable=SC2016  # for the script it writes
+  printf '#!/bin/bash\nif [[ ${!#} == *.%s && ! -e %q ]]; then touch %q; rm %q; %q -s %q %q; fi\nexec %q "$@"\n' \
+    "$dead" "$T/came" "$T/came" "$(lock)" "$real" "$mine" "$(lock)" "$real" >"$T/slow/ln"; chmod +x "$T/slow/ln"
+  PATH="$T/slow:$PATH" "$queue" drop fix/x >"$T/out" 2>&1 &
+  soon test -e "$T/came"; sleep 1
+  equals "$(readlink "$(lock)")" "$mine"; equals "$(queued)" fix/x
+  rm "$(lock)"; wait $! || fail "$(cat "$T/out")"; equals "$(queued)" ""
+  equals "$(find "$(dirname "$(file)")" -name '*.lock*')" ""
 }
 
 workers_are_still_refused() {
@@ -213,6 +247,7 @@ check they_start_in_the_order_they_came
 check the_user_can_put_one_first_or_drop_it
 check a_raised_or_lifted_limit_makes_places
 check of_several_starts_at_once_only_one_finds_the_place
+check of_two_starts_of_one_topic_only_one_goes_on
 check a_start_that_is_killed_is_not_lost
 check a_worktree_whose_workspace_was_closed_is_opened_again
 check a_lead_that_did_not_get_its_brief_gets_it_the_next_time
@@ -223,6 +258,7 @@ check without_a_limit_nothing_is_kept
 check a_brief_that_is_not_there_starts_nothing
 check a_branch_that_is_there_already_is_not_queued
 check what_a_crash_leaves_behind_stops_nothing
+check a_live_lock_is_not_taken_for_the_dead_one
 check workers_are_still_refused
 check wrong_calls_print_the_usage
 finish

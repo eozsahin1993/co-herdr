@@ -188,7 +188,7 @@ approved on GitHub.
 | **to merge** | that check passed, and the coordinator merges it next | the same |
 | **on hold** | you're talking with its lead, or wanted it kept | say when it can go on |
 | **waiting** | it needs another task's work, named below it, and goes on once that is merged | nothing |
-| **queued** | you set how many may be [busy at once](docs/settings.md), and there's no place yet. It starts by itself | nothing |
+| **queued** | you set how many may be [busy at once](docs/settings.md), and there's no place yet. The coordinator starts it once there is one | nothing |
 | **CI running**, **fixing CI** | the lead waits for CI, or works on what it found | nothing |
 | **CI failed** | and nobody works on it yet. The coordinator sends the lead back to it | nothing |
 | **CI not run** | CI was cancelled before it began, so it neither passed nor failed | ask the coordinator to start it again |

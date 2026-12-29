@@ -66,10 +66,19 @@ choose_model lead "$given_model" "$given_effort"
 # take_place: keeps the topic in the queue, and marks it as being started if there's a place for it: one that is free,
 # and that no other is queued for longer. Else it says what is in the way, and returns 3. Under the queue's lock, so that
 # of several starts at once only as many find a place as there are. A coordinator's own worktree doesn't count.
+# Returns 4 if it can't even be queued.
+me="$$ $(started "$$")"
 # shellcheck disable=SC2016  # the $names are jq's
 take_place() {
   local entry ours busy=0 before by="" why=""
   tidy_queue || return 1
+  # Another start of the same topic can have come first since the look above.
+  entry=$(read_queue | jq -c --arg branch "$branch" '.[] | select(.branch == $branch)') || return 1
+  if [[ -n $entry ]]; then
+    by=$(jq -r '.by // ""' <<<"$entry")
+    if [[ -n $by && $(started "${by%% *}") == "${by#* }" ]]; then echo "$branch is being started already"; return 4; fi
+    by=""
+  elif [[ -e $path ]]; then echo "$path already exists"; return 4; fi
   before=$(read_queue | jq -r --arg branch "$branch" --argjson now "$(read_queue | starting)" '
     map(.branch) | .[:index($branch) // length] | map(select(gsub("/"; "-") as $name | $now | index($name) | not))[]') || return 1
   if [[ -n $max ]]; then
@@ -83,10 +92,11 @@ take_place() {
   if [[ -n $why && -z $queued ]] && git show-ref --verify --quiet "refs/heads/$branch"; then
     echo "$why. It can't be queued, as there is a branch $branch already"; return 4
   fi
-  [[ -n $why ]] || by="$$ $(started "$$")"
+  [[ -n $why ]] || by=$me
   entry=$(jq -nc --arg branch "$branch" --arg brief "$brief" --arg base "$base" --arg setup "$setup" --arg model "$given_model" \
     --arg effort "$given_effort" --arg by "$by" --argjson at "$(date +%s)" '$ARGS.named') || return 1
-  change_queue --argjson new "$entry" 'if any(.[]; .branch == $new.branch) then map(if .branch == $new.branch then $new + {at} else . end)
+  change_queue --argjson new "$entry" 'if any(.[]; .branch == $new.branch)
+    then map(if .branch == $new.branch then . + ($new | del(.at) | with_entries(select(.value != "" or .key == "by"))) else . end)
     else . + [$new] end' || return 1
   [[ -n $why ]] || return 0
   echo "$why"
@@ -106,12 +116,13 @@ if [[ -n $max || -n $queued ]]; then
       exit ;;
     *) die "can't keep $branch in the queue. Nothing was started" ;;
   esac
-  # It stays queued until its lead has the brief, however this ends. One that was refused right here, not.
+  # It stays queued until its lead has the brief, however this ends. One that was refused right here, not. Only this
+  # start's own entry, never one that is another's by now.
   briefed=false cut_off=false
   leave() {
     if $briefed || { [[ -z $queued ]] && ! $cut_off; }; then
-      # shellcheck disable=SC2016  # the $name is jq's
-      locked change_queue --arg branch "$branch" 'map(select(.branch != $branch))' || true
+      # shellcheck disable=SC2016  # the $names are jq's
+      locked change_queue --arg branch "$branch" --arg me "$me" 'map(select(.branch != $branch or .by != $me))' || true
     fi
   }
   trap leave EXIT

@@ -15,12 +15,12 @@ waits() {
   done
   passes "$topic" feat/b waits feat/a; has "feat/b waits until feat/a is merged"
 }
-# pr <branch> <number> open|merged|closed [<when>] [<commit it was merged as>]: with a time after or before the wait began.
+# pr <branch> <number> open|merged|closed [<when>] [<commit it was merged as>] [<into>]: with a time after or before the wait began.
 pr() {
   local at="2099-01-01T00:00:00Z"
   [[ ${4:-after} == after ]] || at="2001-01-01T00:00:00Z"
-  jq -nc --arg branch "$1" --argjson number "$2" --arg state "$3" --arg at "$at" --arg commit "${5:-}" --arg head "$(git rev-parse --verify --quiet "$1" || true)" '
-    {branch: $branch, number: $number, state: $state, base: "main", headRefOid: (if $at[:4] == "2001" then "older" else $head end), isCrossRepository: false,
+  jq -nc --arg branch "$1" --argjson number "$2" --arg state "$3" --arg at "$at" --arg commit "${5:-}" --arg base "${6:-main}" --arg head "$(git rev-parse --verify --quiet "$1" || true)" '
+    {branch: $branch, number: $number, state: $state, base: $base, baseRefName: $base, headRefOid: (if $at[:4] == "2001" then "older" else $head end), isCrossRepository: false,
       mergedAt: (if $state == "merged" then $at else null end), closedAt: (if $state == "open" then null else $at end),
       mergeCommit: (if $commit == "" then null else {oid: $commit} end)}' >>"$FAKE/pulls"
 }
@@ -119,6 +119,18 @@ while_github_cannot_be_read_it_goes_on_waiting() {
   passes "$waiting" --all; has "still feat/b"
 }
 
+# In a stack: its pull request is merged into the topic below it, so main doesn't have it yet.
+one_merged_into_another_topic_is_not_merged_yet() {
+  waits; pr feat/a 1 merged after "$(git rev-parse feat/a)" feat/below; state open; todo ""
+  pr feat/below 2 open; state open
+  exits 1 "$watch/may-merge.sh" feat/b "$(git rev-parse feat/b)"; has "it waits until feat/a is merged"
+  jq -c 'select(.number == 1)' "$FAKE/pulls" >"$T/a"; cp "$T/a" "$FAKE/pulls"; pr feat/below 2 closed; state closed
+  # Without git's own note of which is the default branch, GitHub is asked.
+  cp "$T/a" "$FAKE/pulls"; git remote set-head origin --delete; state open
+  git commit -q --allow-empty -m "feat: both (#2)"; git push -q origin main; pr feat/below 2 merged after "$(git rev-parse main)"; state merged; todo go
+  git -C "$T/worktrees/feat-b" merge -q --no-edit main; todo ""; equals "$(marks)" ""
+}
+
 # Each way to merge without a pull request.
 without_github_git_tells_of_the_merge() {
   waits; touch "$FAKE/not-github"; state open
@@ -189,6 +201,7 @@ check the_one_that_waits_can_be_renamed_too
 check an_older_pull_request_from_that_branch_does_not_count
 check a_fork_with_a_branch_of_that_name_does_not_count
 check while_github_cannot_be_read_it_goes_on_waiting
+check one_merged_into_another_topic_is_not_merged_yet
 check without_github_git_tells_of_the_merge
 check a_new_branch_is_not_taken_for_a_merged_one
 check its_lead_can_die_and_herdr_restart

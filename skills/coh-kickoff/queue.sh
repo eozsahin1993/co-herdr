@@ -53,13 +53,20 @@ change_queue() {
 }
 
 # locked <command>...: runs it while no other process changes the queue. The lock names its process, so one left
-# by a process that was killed doesn't count.
+# by a process that was killed doesn't count. That is this subshell: it goes on for a moment if only its script is killed.
 locked() (
   lock="$data/state/$repo.queue.lock" tries=0
   mkdir -p "$data/state" || exit 1
-  until ln -s "$$" "$lock" 2>/dev/null; do
+  # shellcheck disable=SC2016  # the $PPID is sh's
+  holder=$(exec sh -c 'echo "$PPID"') && holder="$holder $(started "$holder")"
+  until ln -s "$holder" "$lock" 2>/dev/null; do
     owner=$(readlink "$lock" || true)
-    if [[ -n $owner ]] && ! kill -0 "$owner" 2>/dev/null; then rm -f "$lock"; fi
+    # Several can see that the owner is gone. One of them alone removes the lock, and only if it's still that one's: by
+    # now it can be a live one's.
+    if [[ -n $owner && $(started "${owner%% *}") != "${owner#* }" ]] && ln -s "$holder" "$lock.${owner%% *}" 2>/dev/null; then
+      [[ $(readlink "$lock" || true) != "$owner" ]] || rm -f "$lock"
+      rm -f "$lock.${owner%% *}"
+    fi
     (( ++tries < 100 )) || die "another process has been changing the queued topics for 10 seconds. If none is: rm $lock"
     sleep 0.1
   done
