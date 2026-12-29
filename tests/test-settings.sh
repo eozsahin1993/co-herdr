@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # skills/heel-settings/settings.sh, as other scripts and people call it: the call itself, what the real scripts and a repo have
 # to do with it, links, the lock, and files that can't be read or written. All else about settings is checked in Rust, side by
-# side in one process: dashboard/src/tests/settings.rs.
+# side in one process: dashboard/src/settings/tests/mod.rs.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 

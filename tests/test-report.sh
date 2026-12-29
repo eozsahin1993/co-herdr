@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # dashboard/pane.sh report, with the real git, the real processes and in a real terminal. What each row says, and what changes
-# as time passes, are Rust tests in dashboard/src/tests/report.rs.
+# as time passes, are Rust tests in dashboard/src/report/tests/report.rs.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/screen.sh

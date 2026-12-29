@@ -1,8 +1,8 @@
 //! What a setting has to know about a kind of agent: whether there is a file for it in agents/, and what that says. Only
 //! those files know what is special about an agent, so they are asked, with the bash that they are written for.
 
-use crate::setting_files::{readable, Result};
-use crate::setting_lines::{bytes, text};
+use crate::settings::files::{readable, Result};
+use crate::settings::lines::{bytes, text};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn the_defaults_are_those_of_the_scripts() {
-        let load = include_str!("../../agents/load.sh");
+        let load = include_str!("../../../agents/load.sh");
         for line in [format!("\ndefault_agent={DEFAULT}\n"), format!("\ncoordinator_agent={COORDINATOR}\n")] {
             assert!(load.contains(&line), "{line}");
         }

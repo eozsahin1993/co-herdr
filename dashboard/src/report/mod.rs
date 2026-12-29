@@ -1,16 +1,20 @@
 //! The report: this repo's topics, from herdr, git and gh.
 
+mod project;
+mod sidebar;
+mod testing;
+
 use crate::claude::waits_for;
 use crate::draw::{clean, first, fit, length, mix, pill, plain, s, Line, Rgb};
 use crate::herdr::{self, Shown};
 use crate::live::Beat;
 use crate::mouse::Target;
-use crate::project::{Project, Pull, Work};
-use crate::setting::Key;
+use crate::report::project::{Project, Pull, Work};
+use crate::report::sidebar::Sidebar;
+use crate::report::testing::Shells;
+use crate::settings::catalog::Key;
 use crate::settings::Watch;
-use crate::sidebar::Sidebar;
 use crate::system::{every, load, run, run_json, save};
-use crate::testing::Shells;
 use crate::theme::{self, Palette, OWN};
 use crate::time::{now, span};
 use crate::Screen;

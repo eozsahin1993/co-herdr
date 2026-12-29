@@ -1,15 +1,15 @@
 //! The settings as a table to change: `heel settings` in a terminal.
 //!
-//! What there is to show, the rows, what each can be and the words for it, is from setting_table.rs, and a change is made by
-//! settings.rs, as for settings.sh. It shows at once and is saved by a thread of its own, as Claude Code is asked whether it
+//! What there is to show, the rows, what each can be and the words for it, is from rows.rs, and a change is made by
+//! mod.rs, as for settings.sh. It shows at once and is saved by a thread of its own, as Claude Code is asked whether it
 //! knows a model. What the user's own is set to is asked too.
 
 use crate::draw::{clean, fit, length, plain, s, Line, Piece, Rgb};
 use crate::keys::{Press, Then};
 use crate::live::{self, Beat};
-use crate::setting::{Key, ROLES};
-use crate::setting_files::path;
-use crate::setting_table::{Content, Row};
+use crate::settings::catalog::{Key, ROLES};
+use crate::settings::files::path;
+use crate::settings::rows::{Content, Row};
 use crate::settings::{Place, Project, Settings};
 use crate::system::{stamp, Stamp};
 use crate::theme::Palette;
@@ -1054,7 +1054,7 @@ impl Screen for Table {
 mod tests {
     use super::*;
     use crate::draw::{paint_plain, pressed};
-    use crate::setting_table::Choice;
+    use crate::settings::rows::Choice;
     use crate::theme::OWN;
 
     /// As settings.sh prints it, but shorter.

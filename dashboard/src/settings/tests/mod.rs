@@ -3,7 +3,7 @@
 //! processes or its links. In a folder of its own, so that a change of the tests alone needs no new program.
 
 use super::*;
-use crate::setting::KEYS;
+use crate::settings::catalog::KEYS;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
