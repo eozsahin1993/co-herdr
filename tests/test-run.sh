@@ -75,6 +75,21 @@ a_file_that_breaks_counts_as_failed() {
   exits 1 "$made/tests/run.sh" gone; has "there is no tests/test-gone.sh"
 }
 
+# Its checks run in the background, and only finish prints them.
+a_file_that_ends_without_finish_counts_as_failed() {
+  local end
+  made_up
+  test_file two : a
+  for end in "" "exit 0"; do
+    test_file one 'fail "not one"' a
+    sed '$d' "$made/tests/test-one.sh" >"$T/one"; { cat "$T/one"; echo "$end"; } >"$made/tests/test-one.sh"
+    exits 1 "$made/tests/run.sh" one two; has "FAIL  tests/test-one.sh: ended without finish"; has "ok    two: a"
+    # Also when no check of it is in this part.
+    exits 1 "$made/tests/run.sh" --part 0/9; exits 1 "$made/tests/run.sh" --part 8/9; has "tests/test-one.sh: ended without finish"
+  done
+  test_file one : a; passes "$made/tests/run.sh" one two
+}
+
 only_as_many_at_once_as_it_may() {
   local most
   made_up
@@ -89,5 +104,6 @@ check ci_runs_all_parts
 check a_failure_shows_in_its_own_part
 check one_that_is_killed_counts_as_failed
 check a_file_that_breaks_counts_as_failed
+check a_file_that_ends_without_finish_counts_as_failed
 check only_as_many_at_once_as_it_may
 finish

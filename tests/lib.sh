@@ -94,7 +94,8 @@ one_check() {
   return "$status"
 }
 
-# finish: those that ran side by side are printed here, in their order.
+# finish: those that ran side by side are printed here, in their order. It leaves a mark, as without this their failures
+# would show nowhere: run.sh fails a file that ends without it.
 finish() {
   local i output status
   wait; [[ -z $COH_SLOTS || ${#checks_run[@]} -eq 0 ]] || lost_slots
@@ -104,6 +105,7 @@ finish() {
     read -r status _ <"$output.status"
     [[ $status == 0 ]] || failures=$((failures + 1))
   done
+  [[ -z $COH_SLOTS ]] || : >"${COH_SLOTS%/*}/$suite.finished"
   [[ $failures -eq 0 ]]; exit
 }
 
