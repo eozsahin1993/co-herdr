@@ -117,7 +117,8 @@ A finished topic goes away by itself within the hour. To do it yourself, type `/
 | in the coordinator, `/coh cleanup fix-login` | removes only that one |
 | anywhere else, such as a worker's tab | nothing: it says where to type it |
 
-Finished means that everything is merged and no file is uncommitted. Otherwise nothing is removed, and it says what is
+Finished means that everything is merged, also what its lead has gone on with in another branch, and no file is uncommitted. One whose
+lead still waits for the coordinator, or that you have just written to, doesn't go by itself. Otherwise nothing is removed, and it says what is
 still open. You can drop the topic anyway: it first shows what you would lose, files that git
 ignores included, and asks.
 

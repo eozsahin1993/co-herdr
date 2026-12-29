@@ -15,6 +15,8 @@
 #   branch.<branch>.coordReviewed   a lead's reviewer has reviewed it, whatever it found
 #   branch.<branch>.coordChecked    it passed the final check
 #   branch.<branch>.coordSentBack   its final check found something to fix
+# And one that is the folder of a worktree, without the path to it:
+#   branch.<branch>.coordLead       whose lead had it reviewed, if no worktree has the branch checked out: so sweep.sh knows whose it is
 set -euo pipefail
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=bin/installed.sh
@@ -97,6 +99,8 @@ if [[ $kind == check ]]; then commit=${pushed:-$here_too}; else commit=${here_to
 base=$(git rev-parse --verify --quiet "refs/remotes/origin/$default" || git rev-parse --verify --quiet "refs/heads/$default") \
   || die "can't find the default branch $default"
 tree=$(git worktree list --porcelain | awk -v ref="branch refs/heads/$branch" '/^worktree /{at = substr($0, 10)} $0 == ref {print at}')
+
+if [[ $kind == diff && -z $tree ]]; then git config "branch.$branch.coordLead" "$(basename "$(git rev-parse --show-toplevel)")" 2>/dev/null || true; fi
 
 # The lead's pane: the agent that kickoff named after the branch, or else one in its worktree.
 pane=$(herdr agent list 2>/dev/null | jq -r --arg name "${branch//\//-}" --arg tree "${tree:-/nowhere}" \

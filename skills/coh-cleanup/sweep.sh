@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # List the worktrees of the topics of the repo you run it in, each marked:
 #   done  nothing open: removable
+#   read  all is merged, but its lead was cut off or waits for the coordinator, or the user wrote to
+#         it: only the coordinator can say whether that is settled
 #   keep  an open pull request, or one based on its branch, a working or blocked
-#         agent or its background job, uncommitted files, a hold, or a branch with
-#         nothing committed yet
+#         agent or its background job, uncommitted files, a hold, a branch with
+#         nothing committed yet, or another branch of its lead's that isn't merged
 #   ask   commits that are in no merged pull request and not in the default
 #         branch: only the user can say they're abandoned
-# and remove the ones you name, each only if it is still "done" then.
+# and remove the ones you name, each only if it is still "done" or "read" then.
 #
 #   sweep.sh                          list
 #   sweep.sh --remove <topic>...      remove: worktree, its agents, local and remote branch.
@@ -33,6 +35,8 @@
 set -euo pipefail
 # shellcheck source=skills/coh-watch/background-job.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-watch/background-job.sh"
+# shellcheck source=skills/coh-watch/turn.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-watch/turn.sh"
 waiting="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-watch/waiting.sh"
 
 usage() { echo "usage: sweep.sh [--remove <topic>... | --remove-done | --check <topic> [--but <pane>] | --drop <topic> <state>]" >&2; exit 2; }
@@ -91,6 +95,44 @@ in_use() {
   [[ -z $based ]] || echo "pull request #$based is based on it"
 }
 
+# more_of <path> <branch>: what else its lead has open, or nothing: a pull request from another branch, or commits there that are in none
+# that was merged. Its branches are those that were checked out in its worktree, and those that it had reviewed from there, as
+# review.sh notes. One that another worktree has checked out is that one's. Fails if GitHub can't say.
+more_of() {
+  local lead name tip open merged others
+  lead=$(basename "$1")
+  others=$(git worktree list --porcelain | sed -n 's|^branch refs/heads/||p') || return 1
+  while IFS= read -r name; do
+    if [[ -z $name || $name == "$2" || $name == "$default" ]] || grep -qxF -- "$name" <<<"$others"; then continue; fi
+    open=""
+    while IFS= read -r tip; do
+      [[ -n $tip ]] || continue
+      if [[ -z $open ]]; then
+        open=$(gh pr list -R "$repo" --state open --head "$name" --json number --jq '.[0].number // empty') || return 1
+        if [[ -n $open ]]; then echo "its lead has pull request #$open open too, from $name"; return; fi
+        open=none
+      fi
+      ! git merge-base --is-ancestor "$tip" "origin/$default" || continue
+      merged=$(gh pr list -R "$repo" --state merged --head "$name" --json number,headRefOid --jq "map(select(.headRefOid == \"$tip\")) | .[0].number // empty") || return 1
+      if [[ -z $merged ]]; then echo "its lead has $name too, with commits in no merged pull request"; return; fi
+    done < <(git for-each-ref --format='%(objectname)' "refs/heads/$name" "refs/remotes/origin/$name" | sort -u)
+  done < <({ turn_branches "$1" "$lead" | tr ' ' '\n' || true
+    git config --get-regexp '^branch\..*\.coordlead$' | awk -v lead="$lead" '$2 == lead { sub(/^branch\./, "", $1); sub(/\.coordlead$/, "", $1); print $1 }'; } | sort -u)
+}
+# finished <path> <branch> <why>: the verdict on one whose branch is all merged, as its lead can have more to do.
+finished() {
+  local more since
+  more=$(more_of "$1" "$2") || return 1
+  if [[ -n $more ]]; then printf 'keep\t%s\t%s\n' "$2" "$more"; return; fi
+  if [[ -z $but ]]; then  # or that lead asks this itself, as the user told it to
+    # What the user wrote before they said that it can be merged is settled.
+    since=$(git config --get "branch.$2.coordMergeWhen" || true); [[ $since =~ ^[0-9]+$ ]] || since=0
+    more=$(turn_left_open "$(turn_file "$(basename "$1")" "$1")" "$since")
+    if [[ -n $more ]]; then printf 'read\t%s\t%s, but %s\n' "$2" "$3" "$more"; return; fi
+  fi
+  printf 'done\t%s\t%s\n' "$2" "$3"
+}
+
 # Prints "<verdict>\t<branch>\t<reason>" for workspace $1, whose agent status is $2, at $3.
 # Prints nothing if git or GitHub can't say: no answer must never read as "done".
 classify() {
@@ -120,12 +162,12 @@ classify() {
     if [[ $(git -C "$path" reflog show --format=%H "refs/heads/$branch" 2>/dev/null | wc -l) -le 1 ]]; then
       printf 'keep\t%s\tnothing committed yet\n' "$shown"; return
     fi
-    printf 'done\t%s\tall in %s\n' "$shown" "$default"; return
+    finished "$path" "$branch" "all in $default"; return
   fi
   if [[ -n $branch ]]; then
     merged_head=$(gh pr list -R "$repo" --state merged --head "$branch" --json number,headRefOid \
       --jq "map(select(.headRefOid == \"$head\")) | .[0].number // empty") || return 1
-    if [[ -n $merged_head ]]; then printf 'done\t%s\tpull request #%s is merged\n' "$shown" "$merged_head"; return; fi
+    if [[ -n $merged_head ]]; then finished "$path" "$branch" "pull request #$merged_head is merged"; return; fi
   fi
   printf 'ask\t%s\tcommits in no merged pull request\n' "$shown"
 }
@@ -195,7 +237,7 @@ check_topic() {
   fi
   IFS=$'\t' read -r verdict branch reason < <(classify "$ws" "$status" "$path") \
     || { echo "$label: can't tell what's open in it, so it stays"; return 1; }
-  if [[ $verdict == "done" ]]; then
+  if [[ $verdict == "done" || $verdict == "read" ]]; then
     own=$(own_ignored "$path")
     echo "$label: done ($reason)${own:+, with ignored files that only it has: $own}"; return
   fi
@@ -229,6 +271,8 @@ remove() {
       verdict="done" force=(--force)
     fi
   fi
+  # Named, it goes: whoever does that has read what its lead waits for. The hourly round hasn't.
+  if [[ $verdict == "read" && $mode != remove-done ]]; then verdict="done"; fi
   own=$(own_ignored "$path")
   # Asked again now, for each agent in it: the list above may be minutes old, and
   # gives one status for several tabs. No agent left is fine: it's gone.

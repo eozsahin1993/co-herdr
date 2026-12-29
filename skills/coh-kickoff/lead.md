@@ -7,6 +7,8 @@ with workers for the parts that stand on their own. This holds for every lead.
 ## Rules
 
 - Read CLAUDE.md, and the AGENTS.md of every folder you touch, first.
+- If the topic goes on in another branch, as for a next pull request, check that one out in
+  your worktree: `git switch`. The coordinator's scripts go by it, and yours stays until it's merged too.
 - Commit on your own branch, with conventional commit messages (`fix:`,
   `feat:`, `test:` and so on). Push and open the pull request yourself. Never
   merge, and never push to the default branch.

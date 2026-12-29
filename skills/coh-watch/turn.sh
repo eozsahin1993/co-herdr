@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016  # the $names in single quotes are jq's
-# Sourced by hook.sh, handover.sh, wait-agent.sh and quiet.sh: what is written down about the turns of
+# Sourced by hook.sh, handover.sh, wait-agent.sh, quiet.sh, may-merge.sh and sweep.sh: what is written down about the turns of
 # an agent, so that nobody has to read it off its screen. One small JSON file per agent, in the git
 # folder of its worktree: it's never committed, and goes away with the worktree. Only this computer
 # has it. Outside git it's in co-herdr's state folder.
@@ -89,6 +89,18 @@ turn_open() { [[ $(turn_read "$1" '.turn != null and .turn.ended == null') == tr
 turn_unfinished() {
   [[ $(turn_read "$1" '.turn != null and (.turn.ended == null or .turn.how == "died"
     or (.turn.how == "done" and .turn.left == null and holds and (.handover == null or .handover.turn != .turn.n)))') == true ]]
+}
+
+# turn_left_open <file> <time>: why its lead isn't through, although all of its branch is merged, or nothing. It was cut off, or its
+# next turn comes by itself; the user wrote to it, after that time too, and the coordinator hasn't since; or it waits for the
+# coordinator. One that handed over that very commit as ready does not.
+turn_left_open() {
+  if turn_unfinished "$1"; then echo "its lead was in the middle of its work, or waits for a job or a wake-up of its own"; return; fi
+  turn_now "$1" 'if (.user_wrote // 0) > ([.ordered // 0, $since] | max) then "the user wrote to its lead at \(.user_wrote | at), after the coordinator last did"
+    elif .handover.state == "ready" and at_head then empty
+    elif given then "its lead handed over as \(.handover.state) at \(.handover.at | at), and waits for the coordinator"
+    elif .owed == true then "its lead has yet to hand over what the coordinator last asked it for"
+    else empty end' --argjson since "$2"
 }
 
 # turn_find <agent>: its file in this repo, for one that herdr doesn't know any more. Nothing if there is none.

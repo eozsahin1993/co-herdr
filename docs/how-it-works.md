@@ -206,7 +206,7 @@ text, doesn't.
 
 ```bash
 sweep.sh                       # every topic's worktree in this repo, with a verdict
-sweep.sh --remove fix-login    # remove those still "done": worktree, agents, branches
+sweep.sh --remove fix-login    # remove those still "done" or "read": worktree, agents, branches
 sweep.sh --check fix-login     # one topic, and what would be lost if it were dropped
 sweep-loop.sh                  # remove what's "done" every hour, until the session ends
 ```
@@ -214,12 +214,17 @@ sweep-loop.sh                  # remove what's "done" every hour, until the sess
 | Verdict | Meaning |
 |---|---|
 | `done` | everything is in the default branch, or in its merged pull request |
-| `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, or a branch with nothing committed yet |
+| `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, a branch with nothing committed yet, or another branch of its lead's that isn't merged |
+| `read` | all is merged, but its lead waits for the coordinator, was cut off, or you wrote to it: the coordinator reads that first |
 | `ask` | commits in no merged pull request, so only you can say they're abandoned |
 
 The coordinator sweeps at each start and after every merge. In between, `sweep-loop.sh` does it every hour. It's a plain
 script, so it costs no tokens. It leaves alone any worktree with a tab whose agent is working or blocked. A worktree stays
 only while something in it is open, including anything that waits on you.
+
+A lead can have more to do than its worktree's branch shows. So `sweep.sh` also looks at every branch that was checked out there, at those
+that the lead had reviewed from there, which `review.sh` notes as `branch.<branch>.coordLead`, and at what its hook has written
+down about its turns.
 
 `/coh cleanup` runs `cleanup.sh`, which finds out where you typed it. A lead that runs it is working itself, so it only checks,
 and leaves the rest to a small process of its own. Once the lead's turn is over, that has `sweep.sh` check everything again,

@@ -2,6 +2,8 @@
 # skills/coh-cleanup/sweep.sh
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
+# shellcheck source=tests/turns.sh
+source "$root/tests/turns.sh"
 
 sweep="$root/skills/coh-cleanup/sweep.sh"
 # topic [<status>]: a worktree on feat/x, open in workspace w1.
@@ -328,6 +330,54 @@ remove_done_goes_on_after_one_that_fails() {
   has "w1 feat-x: removed"
 }
 
+# goes_on: feat/x is merged, and its lead has gone on in feat/y, in the same worktree, with pull request #8.
+goes_on() {
+  topic; agent w1 feat-x idle; merged_by_hand
+  git -C "$path" switch -q -c feat/y; commit "$path"; git -C "$path" push -q origin feat/y; pull open feat/y 8
+}
+stays() { passes "$sweep" --remove-done; equals "$out" ""; passes "$sweep" --remove w1; has "left alone"; not_called "worktree remove"; }
+a_lead_that_goes_on_in_another_branch_keeps_its_worktree() {
+  goes_on; verdict keep feat/y "pull request #8 is open"; stays
+  # Also when the merged one is checked out again.
+  git -C "$path" switch -q feat/x; verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; stays
+  : >"$FAKE/pulls"; verdict keep feat/x "its lead has feat/y too, with commits in no merged pull request"; stays
+  # Only GitHub has it, as when it was pushed from another folder.
+  git branch -q -D feat/y; verdict keep feat/x "its lead has feat/y too, with commits in no merged pull request"
+  touch "$FAKE/gh-down"; run "$sweep" --remove-done; not_called "worktree remove"; rm "$FAKE/gh-down"
+  pull merged feat/y 8 "$(git rev-parse origin/feat/y)"; verdict "done" feat/x "all in main"
+  passes "$sweep" --remove-done; has "w1 feat-x: removed"
+}
+
+# It worked on that one in a clone, so git has no trace of it in the worktree. But its reviewer read it from there.
+a_branch_that_it_only_had_reviewed_is_its_own_too() {
+  topic; agent w1 feat-x idle; merged_by_hand; git branch -q feat/y; git branch -q feat/z
+  git worktree add -q "$T/worktrees/other" feat/y; commit "$T/worktrees/other"; git worktree remove "$T/worktrees/other"; pull open feat/y 8
+  verdict "done" feat/x "all in main"
+  (cd "$path" && "$root/skills/coh-review/review.sh" diff feat/y >/dev/null 2>&1); verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; stays
+  # Once another worktree has it, it's that one's.
+  git worktree add -q "$T/worktrees/feat-y" feat/y; verdict "done" feat/x "all in main"
+}
+
+# What its hook has written down: the hourly round leaves it, and whoever has read it can name it.
+one_whose_lead_is_not_through_is_left_to_the_coordinator() {
+  lead; cd "$repo" || exit 1; workspace w1 "$path" feat-x; merged_by_hand
+  left() { verdict "read" feat/x "all in main, but $1"; passes "$sweep" --remove-done; equals "$out" ""; not_called "worktree remove"; }
+  asks; left "its lead was in the middle of its work, or waits for a job or a wake-up of its own"
+  stop; stop; left "its lead has yet to hand over what the coordinator last asked it for"
+  asks; "$handover" answered <<<"" >/dev/null; stop
+  passes "$sweep"; has "but its lead handed over as answered at "; has ", and waits for the coordinator"; passes "$sweep" --remove-done; equals "$out" ""
+  # The same for one that is gone.
+  : >"$FAKE/agents"; passes "$sweep" --remove-done; equals "$out" ""; agent w1 feat-x idle
+  # As ready it waits for the merge, and that is done.
+  cp "$TURN_FILE" "$T/answered"; jq -c '.handover.state = "ready"' "$T/answered" >"$TURN_FILE"; verdict "done" feat/x "all in main"
+  prompt "one more thing"; stop; passes "$sweep"; has "but the user wrote to its lead at "; passes "$sweep" --remove-done; equals "$out" ""
+  # Not if the lead asks about its own topic, as the user has just told it to, nor once they said that it can be merged.
+  passes "$sweep" --check w1 --but w1; equals "$out" "feat-x: done (all in main)"
+  git config branch.feat/x.coordMergeWhen "$(($(date +%s) + 5))"; verdict "done" feat/x "all in main"; git config --unset branch.feat/x.coordMergeWhen
+  passes "$sweep" --check w1; has "feat-x: done (all in main, but the user wrote to its lead"
+  passes "$sweep" --remove w1; has "w1 feat-x: removed"
+}
+
 remove_needs_a_workspace() { exits 2 "$sweep" --remove; has "usage: sweep.sh"; }
 
 check keep_a_working_topic
@@ -372,5 +422,8 @@ check remove_done_leaves_any_agent_that_isnt_idle_or_done
 check remove_leaves_a_working_worker
 check remove_done_leaves_one_on_hold
 check remove_done_goes_on_after_one_that_fails
+check a_lead_that_goes_on_in_another_branch_keeps_its_worktree
+check a_branch_that_it_only_had_reviewed_is_its_own_too
+check one_whose_lead_is_not_through_is_left_to_the_coordinator
 check remove_needs_a_workspace
 finish
