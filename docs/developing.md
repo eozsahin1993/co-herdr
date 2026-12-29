@@ -31,7 +31,8 @@ history, processes, and a terminal with clicks. There, wait for what is expected
 
 When Claude pushes a branch of this repo, git first runs the quick checks on that commit, and then all checks at GitHub. The push
 goes out only if everything has passed, so nothing red gets to a topic's branch. That takes some minutes, so run `git push` in the
-background, or give it 10 minutes. One that has passed isn't checked again.
+background, or give it 10 minutes. One that has passed isn't checked again. Commit nothing on that branch meanwhile: the push is
+refused then, as over https git would push the new commit, which nothing has checked.
 
 - **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They are ShellCheck on every script, the Rust lints if the panes' program changed, and the checks nearest to the change:
   first those that read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`).

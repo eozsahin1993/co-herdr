@@ -59,6 +59,15 @@ all_checks_at_github_come_before_the_push() {
   script bin/apple.sh 'echo from a tree'; save worse; exits 1 git push origin feat/x; lacks tried
 }
 
+# Over https git would push it, as it looks the name up again after the hook.
+a_commit_made_meanwhile_does_not_go_out() {
+  made_up; script tests/try.sh 'git commit -q --allow-empty -m meanwhile'; save good
+  local good; good=$(git rev-parse HEAD)
+  exits 1 git push origin feat/x; has "Not pushed: ${good:0:7} was checked, but feat/x is at $(git rev-parse --short=7 HEAD) by now"; there feat/x ""
+  # Not by a name that moves, it's as good as ever.
+  passes git push origin "$good:refs/heads/feat/x"; there feat/x "$good"
+}
+
 the_commit_counts_and_not_the_folder() {
   made_up; script bin/apple.sh 'echo from a tree'; save "a mistake"
   script bin/apple.sh 'echo from apple'; exits 1 git push origin feat/x; has "FAIL  apple: works"
@@ -292,6 +301,7 @@ nothing_is_ended_or_deleted_but_by_its_own_folder() {
 
 check one_that_fails_does_not_go_out
 check all_checks_at_github_come_before_the_push
+check a_commit_made_meanwhile_does_not_go_out
 check the_commit_counts_and_not_the_folder
 check it_is_checked_with_main_merged_in
 check one_that_has_passed_is_not_checked_again
