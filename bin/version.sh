@@ -105,6 +105,8 @@ update() {
     tag=$(latest_release) || die "couldn't ask GitHub for the latest release: are you online?"
     [[ -n $tag ]] || die "there is no release yet, so nothing was changed"
     get_release "$clone" "$tag" || die "couldn't switch $clone to $tag: see above"
+    git -C "$clone" cat-file -e "refs/tags/$tag:bin/heel" 2>/dev/null \
+      || die "the latest release, ${tag#v}, is older than the name Heel and has no command of that name, so nothing was changed. The next one has it"
     program_first "$clone" "refs/tags/$tag" || die "$no_program"
     to_release "$clone" "$tag" || die "couldn't switch $clone to $tag: see above"
   fi

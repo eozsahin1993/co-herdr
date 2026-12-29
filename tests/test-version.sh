@@ -171,6 +171,12 @@ switching_between_main_and_the_releases() {
   passes heel update --release; at "Heel 0.1.0"
   passes heel update --main; equals "$(branch)" main; has "1 commit since"
   exits 2 heel update --nonsense
+  # One from before the name Heel would take the command away that this was typed with.
+  local before; before=$(git -C "$clone" rev-parse HEAD)
+  git -C "$source_repo" switch -q -c older; git -C "$source_repo" rm -q bin/heel; git -C "$source_repo" commit -qm older
+  git -C "$source_repo" tag v0.0.9; git -C "$source_repo" switch -q main
+  echo v0.0.9 >"$FAKE/latest"
+  exits 1 heel update --release; has "the latest release, 0.0.9, is older than the name Heel"; equals "$(branch) $(git -C "$clone" rev-parse HEAD)" "main $before"
   rm "$FAKE/latest"
   exits 1 heel update --release; has "there is no release yet"; equals "$(branch)" main
 }
