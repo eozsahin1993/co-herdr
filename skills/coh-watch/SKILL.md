@@ -34,8 +34,8 @@ It prints one word after the agent's name, and below it what the agent said. The
   still runs. One that says "I'll be notified when the run ends" isn't
   finished, and this waits past that. A worker's last message is its report, and is printed whole.
 - `failed`: an error ended its turn, such as a usage limit. `stopped`: someone pressed Esc in its pane.
-- `cut off`: it was started again in the middle of a turn, and waits for a prompt.
-- `died`: its process is gone in the middle of a turn. `gone`: it isn't there any more.
+- `cut off`: it was started again in the middle of its work, and waits for a prompt: a job that it waited for is gone too.
+- `died`: its process is gone in the middle of its work. `gone`: it isn't there any more.
 
 When a lead's turn is over, it also prints the settings in force, for its coordinator. Go by that line
 for the settings, not by what you remember of them.

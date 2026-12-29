@@ -29,6 +29,8 @@ what_the_hook_wrote_counts_and_not_the_screen() {
   turn '{turn: {n: 2, how: "done", ended: 1, waits: [{type: "shell"}]}}'; line wait idle
   turn '{turn: {n: 2, how: "failed", ended: 1, waits: [{type: "shell"}]}}'; line read idle
   turn '{turn: {n: 2, how: "done", ended: 1, waits: [{type: "shell"}]}, handover: {state: "ready", turn: 2}}'; line read idle "handed over: ready"
+  # Killed before that turn was over.
+  turn '{turn: {n: 2, ended: null}, handover: {state: "ready", turn: 2}}'; line read idle
   # Its next turn, or a commit, is after what it handed over.
   turn '{turn: {n: 3, how: "done", ended: 1, waits: [{type: "shell"}]}, handover: {state: "ready", turn: 2}}'; line wait idle
   turn '{turn: {n: 2, how: "done", ended: 1, waits: []}, handover: {state: "ready", turn: 2, commit: "1234567"}}'; line read idle

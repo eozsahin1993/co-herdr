@@ -18,8 +18,9 @@
 #   ready, answered, stuck   a lead handed over: see handover.sh
 #   settled                  its turn is over without that; with --commit it can be "done", and the new commits
 #   failed, stopped          its turn ended by an error, such as a usage limit, or by Esc in its pane
-#   cut off                  it was started again in the middle of a turn, and waits for a prompt
-#   died                     its process is gone in the middle of a turn. herdr counts that as done
+#   cut off                  it was started again in the middle of its work, and waits for a prompt
+#   died                     its process is gone in the middle of its work: in a turn, or as it waited for a job of
+#                            its own. herdr counts that as done
 #   gone                     it isn't there any more
 # A handover counts for the turn that it ended, and for the commit that the branch is at. After any later turn or
 # commit it's one of the other words, with a line that says what it had handed over.
@@ -54,12 +55,12 @@ done
 
 status() { herdr agent get "$agent" 2>/dev/null | jq -r '.result.agent.agent_status // empty'; }
 # died <its worktree> [<more>]: exits.
-died() { echo "$agent died: its process ended in the middle of its turn. What it did is in $1${2:-}"; exit 1; }
+died() { echo "$agent died: its process ended in the middle of its work. What it did is in $1${2:-}"; turn_now "$file" wrote; exit 1; }
 found=$(herdr agent get "$agent" || true)
 if ! cwd=$(jq -er '.result.agent.cwd' <<<"$found"); then
   # herdr has let go of one that was killed. What its hook wrote down is still there.
   file=$(turn_find "$agent")
-  if [[ -n $file ]] && ! turn_hooks "$file" && { turn_open "$file" || [[ $(turn_read "$file" .turn.how) == died ]]; }; then died "$(turn_tree "$file")"; fi
+  if [[ -n $file ]] && ! turn_hooks "$file" && turn_unfinished "$file"; then died "$(turn_tree "$file")"; fi
   echo "no live agent named $agent" >&2; exit 1
 fi
 kind=$(jq -r '.result.agent.agent // empty' <<<"$found")
@@ -88,9 +89,12 @@ tell() {
   # shellcheck disable=SC2016  # $with is jq's
   if $hooks && [[ -n $ended ]]; then turn_change "$file" '.told = $with' "$ended" || true; fi
 }
-if ! $hooks && turn_open "$file" && [[ -n $(turn '.pid // empty') ]]; then
+if ! $hooks && turn_unfinished "$file" && [[ -n $(turn 'if .turn.how == "died" then empty else .pid // empty end') ]]; then
   # The process that its hook knew is gone. herdr takes a moment to see that, and calls it done until then.
   sleep "${WAIT_DEAD:-1}"
+  if turn_hooks "$file"; then hooks=true; fi
+fi
+if ! $hooks && turn_unfinished "$file" && [[ -n $(turn 'if .turn.how == "died" then empty else .pid // empty end') ]]; then
   state=$(status)
   [[ -n $state ]] || died "$cwd"
   # herdr still has an agent there. Told once, as nothing writes down what one without the hook does.
@@ -102,7 +106,7 @@ if $now; then
   if [[ $(status) == blocked ]]; then echo "$agent blocked"; turn wrote; exit 0; fi
   if ! $hooks; then
     echo "$agent has no hook now that keeps what it says and whether the user wrote to it. The end of its screen:"
-    { herdr agent read "$agent" --source recent-unwrapped --lines 40 || herdr agent read "$agent" --source visible; } | sed 's/^/> /'
+    { herdr agent read "$agent" --source recent-unwrapped --lines 40 || herdr agent read "$agent" --source visible; } | turn_words
     # That can be long out of date.
     since=$(turn '.handover.at // .turn.ended // empty | floor | strflocaltime("%b %d, %H:%M")')
     [[ -z $since ]] || { echo; echo "This was written down at $since, and it may have gone on since:"; tell; }
@@ -113,8 +117,8 @@ fi
 
 # gone: it isn't there any more. Exits.
 gone() {
-  if turn_open "$file" || [[ $(turn .turn.how) == died ]]; then died "$cwd"; fi
-  echo "$agent gone"
+  if turn_unfinished "$file"; then died "$cwd"; fi
+  echo "$agent gone"; turn wrote
   exit 1
 }
 # until_it <herdr's words for a state>...: waits until it's in one of these. With hooks also until another turn has
@@ -126,6 +130,8 @@ until_it() {
   was=$(turn '"\(.turn.n) \(.turn.ended)"')
   until herdr agent wait "$agent" "${args[@]}" --timeout "${WAIT_LOOK_MS:-60000}" >/dev/null 2>&1; do
     [[ -n $(status) ]] || gone
+    # Its process can be gone, and something else in its pane.
+    turn_hooks "$file" || { sleep "${WAIT_DEAD:-1}"; turn_hooks "$file" || gone; }
     [[ $(turn '"\(.turn.n) \(.turn.ended)"') == "$was" ]] || return 0
   done
 }
@@ -166,7 +172,7 @@ while :; do
   fi
   if $commit; then
     head=$(git -C "$cwd" rev-parse HEAD)
-    if [[ $head != "$start" && -z $(git -C "$cwd" status --porcelain) ]]; then commits=$(git -C "$cwd" log --oneline "$start..$head"); fi
+    if [[ $head != "$start" && -z $(git -C "$cwd" status --porcelain) ]]; then commits=$(git -C "$cwd" log --oneline "$start..$head" | turn_words); fi
   fi
   # Without a commit its turn is over all the same: it may have ended with a question, and this
   # wait is the only signal.

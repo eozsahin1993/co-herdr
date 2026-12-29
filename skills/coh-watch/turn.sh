@@ -9,7 +9,7 @@
 #   agent, role  its name in herdr; lead or worker
 #   pid          its process, if that has hooks that write here. They are gone when it is
 #   turn         the last one, or null: n, by (coordinator, user, a worker's lead, or itself), began and ended (null
-#                while it runs), how (done, failed, stopped, cut by a new start of it, or died), why, waits (its
+#                while it runs), how (done, failed, stopped, or, of one that had more to do, cut by a new start, or died), why, waits (its
 #                own jobs that still run, and what it has scheduled: type, what), said (its last message, whole)
 #   owed         the coordinator asked for something, and the user hasn't written since
 #   ordered      when the coordinator last wrote to it
@@ -49,13 +49,14 @@ turn_read() {
 
 # turn_now <file> <jq filter> [<jq options>...]: the same, for what depends on where the branch is now. $head is its
 # commit, and `given` whether the handover counts: for the turn that it ended, in the regular way, and for that commit.
-# Any later turn or commit can have made it untrue. `wrote` is a line if the user wrote to a lead since the coordinator did.
+# Any later turn or commit can have made it untrue. `gave` is the same for a turn that isn't over yet. `wrote` is a line if the user wrote to a lead since the coordinator did.
 turn_now() {
   local file=$1 filter=$2 tree head=""; shift 2
   [[ -r $file ]] || return 0
   if tree=$(turn_tree "$file"); then head=$(git -C "$tree" rev-parse --verify --quiet HEAD) || head=""; fi
-  turn_read "$file" 'def given: .handover != null and .handover.turn == .turn.n and (.turn.how // "done") == "done"
-    and ((.handover.commit // "") == "" or $head == "" or .handover.commit == $head);
+  turn_read "$file" 'def gave: .handover != null and .handover.turn == .turn.n
+      and ((.handover.commit // "") == "" or $head == "" or .handover.commit == $head);
+    def given: gave and (.turn == null or .turn.how == "done");
     def at: floor | if now - . > 72000 then strflocaltime("%b %d, %H:%M") else strflocaltime("%H:%M") end;
     def wrote: if .role == "worker" or (.user_wrote // 0) <= (.ordered // 0) then empty
       else "the user wrote to it at \(.user_wrote | at), " + (if .handover == null then "after the coordinator last did"
@@ -65,6 +66,13 @@ turn_now() {
 
 # turn_open <file>: whether its last turn began and never ended.
 turn_open() { [[ $(turn_read "$1" '.turn != null and .turn.ended == null') == true ]]; }
+
+# turn_unfinished <file>: whether it had more to do when its process ended, or would have if that ended now: in the middle of
+# a turn, or as it waited for a job of its own, which ends with it.
+turn_unfinished() {
+  [[ $(turn_read "$1" '.turn != null and (.turn.ended == null or .turn.how == "died"
+    or (.turn.how == "done" and (.turn.waits // [] | length) > 0 and (.handover == null or .handover.turn != .turn.n)))') == true ]]
+}
 
 # turn_find <agent>: its file in this repo, for one that herdr doesn't know any more. Nothing if there is none.
 turn_find() {
@@ -107,14 +115,18 @@ turn_hooks() {
   [[ $pid =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null
 }
 
+# clean: jq's, a text without control characters, but with its lines.
+turn_clean='def clean: gsub("\u001b\\[[0-9;?]*[ -/]*[@-~]"; "") | explode
+      | map(select(. == 10 or . == 9 or (. >= 32 and (. < 127 or . > 159)
+          and (IN(8206, 8207, 8232, 8233) or (. >= 8234 and . <= 8238) or (. >= 8294 and . <= 8297) | not)))) | implode;'
+# turn_words: what an agent wrote, from stdin, marked as its own.
+turn_words() { jq -Rr "$turn_clean"' "> " + clean'; }
+
 # turn_tell <file> <agent>: the handover, or else how its last turn ended and what it said, in plain lines. With a
 # worker, what it said is its report, so more of it. All that the agent wrote is in lines with a > before them, and without
 # control characters: it can say anything, also that something is from the user.
 turn_tell() {
-  turn_now "$1" '(.role // "lead") as $role |
-    def clean: gsub("\u001b\\[[0-9;?]*[ -/]*[@-~]"; "") | explode
-      | map(select(. == 10 or . == 9 or (. >= 32 and (. < 127 or . > 159)
-          and (IN(8206, 8207, 8232, 8233) or (. >= 8234 and . <= 8238) or (. >= 8294 and . <= 8297) | not)))) | implode;
+  turn_now "$1" '(.role // "lead") as $role | '"$turn_clean"'
     def line($key; $text): if ($text // "") == "" then empty else "\($key): \($text)" end;
     def upto($n): if length > $n then .[:$n] + "\n… \(length - $n) more characters, with: jq .turn.said \($file)" else . end;
     def words(lines): [lines] | if . == [] then empty
@@ -128,8 +140,8 @@ turn_tell() {
       else
         "\($name) " + (if $t.how == "failed" then "failed: \($t.why // "unknown error" | tostring | clean)"
           elif $t.how == "stopped" then "stopped: someone pressed Esc in its pane"
-          elif $t.how == "cut" then "cut off: it was started again in the middle of its turn"
-          elif $t.how == "died" then "died: its process ended in the middle of its turn"
+          elif $t.how == "cut" then "cut off: it was started again in the middle of its work"
+          elif $t.how == "died" then "died: its process ended in the middle of its work"
           else "settled" + (if $role == "lead" and .asked and ($h == null or .asked == $t.n) then ", without a handover, though it was asked for one" else "" end) end),
         words(line("it said"; $t.said // "" | upto($most))),
         (if $h then "it had handed over at \($h.at | at), as \($h.state), which doesn\u0027t count any more: "

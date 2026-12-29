@@ -45,7 +45,10 @@ filter='$with as $e | .agent = $agent | .role = $role
   if $e.hook_event_name == "SessionStart" then
     if $e.source == "startup" then .turn = null | .handover = null | .owed = false | .asked = false | .ordered = null | .user_wrote = null
     elif $e.source == "clear" then .turn = null | .handover = null | .owed = false | .asked = false | .user_wrote = now
-    elif $e.source == "resume" and .turn != null and .turn.ended == null then .turn += {ended: now, how: "cut", waits: []}
+    elif $e.source == "resume" and .turn != null then
+      # Its background jobs ended with its process. If it waited for one of them, nothing would ever wake it.
+      (if .turn.ended == null or .turn.how == "died" or (.turn.how == "done" and (.turn.waits // []) != [] and .handover.turn != .turn.n)
+        then .turn += {ended: now, how: "cut"} else . end) | .turn.waits = []
     else . end
   elif $e.hook_event_name == "UserPromptSubmit" then
     (.turn.waits // [] | map(select(.type == "cron"))) as $scheduled
@@ -77,7 +80,7 @@ case $event in
   SessionStart|UserPromptSubmit|StopFailure|Interrupt) change "$filter" ;;
   Stop)
     if [[ $role == lead && $(jq -r '.stop_hook_active // false' <<<"$input") == false ]] \
-      && [[ $(turn_now "$TURN_FILE" '.owed == true and .pid != null and (given | not)
+      && [[ $(turn_now "$TURN_FILE" '.owed == true and .pid != null and (gave | not)
           and ((.asked // false) == false or (.asked != .turn.n and .handover != null and .handover.turn >= .asked))') == true ]] \
       && [[ $(jq '[.background_tasks[]? | select(.status == "running")] + (.session_crons // []) | length' <<<"$input") == 0 ]] \
       && ! held && change '.asked = (.turn.n // 1)'; then
