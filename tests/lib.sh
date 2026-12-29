@@ -6,7 +6,12 @@ set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 suite=$(basename "$0" .sh); suite=${suite#test-}
-failures=0
+failures=0 checks_seen=0 checks_run=() check_names=()
+# run.sh lets the checks of all files run side by side: each takes a byte from this pipe first, and puts it
+# back. With --part it has only every so many-th check run: which part, of how many, and where this file starts.
+if [[ -p ${COH_SLOTS:-} ]]; then exec 8<>"$COH_SLOTS"; else COH_SLOTS=""; fi
+read -r check_part check_parts check_first <<<"${COH_PART:-0 1 0}"
+export -n COH_SLOTS COH_PART  # for this file alone, and not for what it runs
 
 # Nothing of the caller's herdr, gh or git may reach the tests.
 while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(HERDR_|GIT_|GH_|GITHUB_|XDG_(CONFIG|STATE)_HOME$|CLAUDE_CODE_(IDLE|AUTO)_COMPACT)')
@@ -60,14 +65,34 @@ setup() {
 }
 
 check() {
+  local i=$checks_seen output slot
+  checks_seen=$((checks_seen + 1)); check_names+=("$1")
+  (( (i + check_first) % check_parts == check_part )) || return 0
+  if [[ -z $COH_SLOTS ]]; then one_check "$1" || failures=$((failures + 1)); return 0; fi
+  checks_run+=("$i"); output="${COH_SLOTS%/*}/$suite.$i"
+  read -r -n 1 -u 8 slot
+  { SECONDS=0; one_check "$1" >"$output" 8>&-; echo "$? $SECONDS $suite: ${1//_/ }" >"$output.status"; printf '%s' "$slot" >&8; } &
+}
+one_check() {
   local status
   ( setup && "$1" ) 2>&1
   status=$?
-  if [[ $status -eq 0 ]]; then echo "ok    $suite: ${1//_/ }"
-  else echo "FAIL  $suite: ${1//_/ }"; failures=$((failures + 1)); fi
+  if [[ $status -eq 0 ]]; then echo "ok    $suite: ${1//_/ }"; else echo "FAIL  $suite: ${1//_/ }"; fi
+  return "$status"
 }
 
-finish() { [[ $failures -eq 0 ]]; exit; }
+# finish: those that ran side by side are printed here, in their order.
+finish() {
+  local i output status
+  wait
+  for i in ${checks_run[@]+"${checks_run[@]}"}; do
+    output="${COH_SLOTS%/*}/$suite.$i" status=""
+    cat "$output"
+    read -r status _ 2>/dev/null <"$output.status" || echo "FAIL  $suite: ${check_names[i]//_/ }: it was killed"
+    [[ $status == 0 ]] || failures=$((failures + 1))
+  done
+  [[ $failures -eq 0 ]]; exit
+}
 
 fail() { printf '      %s\n' "$@"; exit 1; }
 

@@ -62,12 +62,13 @@ def rows(name):
             return [json.loads(line) for line in f if line.strip()]
     except OSError:
         return []
+NO_PID = 99999999  # more than any computer has: a small one can be anything, in a container even these tests
 def result(method, params):
     kind, _, what = method.partition('.')
     if what == 'list':
         return {kind + 's': rows(kind + 's')}
     if method == 'pane.process_info':
-        return {'process_info': {'shell_pid': next((pane['shell'] for pane in rows('panes') if pane['pane_id'] == params['pane_id']), 100)}}
+        return {'process_info': {'shell_pid': next((pane['shell'] for pane in rows('panes') if pane['pane_id'] == params['pane_id']), NO_PID)}}
     if method == 'pane.get':
         return {'pane': {'workspace_id': 'here', 'tab_id': 'here:t1'}}
     if method == 'workspace.get':
