@@ -152,7 +152,7 @@ if $dry; then "$here/dashboard/fetch.sh" --dry-run; else "$here/dashboard/fetch.
 source "$here/dashboard/settings-program.sh"
 
 # Until January 2027 Message color had eight fixed colors too, each a theme that was linked from here. What names one gets
-# `theme` now. An open session, or the user's own settings, can still have one: without its file, Claude Code forgets the
+# `theme` now. A session, or the user's own settings, can still have one: without its file, Claude Code forgets the
 # color of the messages. So until the first install without such a session, that one leads to the theme that is left.
 # is_gone_theme <file>: whether it's one of those and our link, also by Heel's old name, or what was `theme` by that name.
 is_gone_theme() {
@@ -163,9 +163,10 @@ is_gone_theme() {
   to=$(readlink "$1") || return 1
   [[ $to == heel-theme.json ]] || { [[ $to == */themes/"$name.json" ]] && [[ ! -e $1 || -e ${to%/themes/*}/roles/coordinator.md ]]; }
 }
-# themes_in_use: what names a theme in the open sessions and the user's own settings, as custom:<name>. Fails if it can't tell.
+# themes_in_use: what names a theme in the user's own settings, the open sessions, and those that herdr starts again, as
+# custom:<name>. Fails if it can't tell.
 themes_in_use() {
-  local open file files=("$HOME/.claude/settings.json" "$HOME/.claude.json")
+  local open file kept again files=("$HOME/.claude/settings.json" "$HOME/.claude.json")
   open=$(ps -axww -o command= 2>/dev/null) && [[ -n $open ]] || return 1
   # A lead or a worker has it in the file that it was started with. By bytes, as a Mac's sed stops at one that is no text, in
   # the command of any program.
@@ -173,6 +174,17 @@ themes_in_use() {
     [[ -r $file ]] || return 1
     files+=("$file")
   done < <(LC_ALL=C sed -n 's|.* --settings \(/.*\.settings\.json\).*|\1|p' <<<"$open")
+  # herdr keeps the command of each, and starts it again with the same file, as after a restart of the Mac. Until then
+  # nothing of it runs. One whose file is gone with its worktree has no color to lose.
+  for kept in "${XDG_CONFIG_HOME:-$HOME/.config}"/herdr/{,sessions/*/}session.json; do
+    [[ -e $kept ]] || continue
+    again=$(jq -r '.. | strings | select(test("^/.*\\.settings\\.json$"))' "$kept" 2>/dev/null) || return 1
+    files+=("$kept")
+    while IFS= read -r file; do
+      [[ -r $file || ! -e $file ]] || return 1
+      files+=("$file")
+    done <<<"$again"
+  done
   { printf '%s\n' "$open"; cat "${files[@]}" 2>/dev/null || true; } | LC_ALL=C grep -aoE 'custom:[a-z-]+' || true
 }
 gone=() removed=()
@@ -182,11 +194,11 @@ if [[ ${#gone[@]} -gt 0 ]]; then
   for theme in "${gone[@]}"; do
     if [[ $in_use != unknown && $'\n'$in_use$'\n' != *$'\n'"custom:$(basename "$theme" .json)"$'\n'* ]]; then removed+=("$theme")
     elif [[ -L $theme && $(readlink "$theme") != heel-theme.json ]]; then
-      if $dry; then echo "would link $theme -> heel-theme.json, as an open session uses it"; continue; fi
+      if $dry; then echo "would link $theme -> heel-theme.json, as a session still uses it"; continue; fi
       # shellcheck source=dashboard/binary.sh
       ( source "$here/dashboard/binary.sh" && [[ -x $program ]] && "$program" theme claude ) || true
       rm "$theme"; ln -s heel-theme.json "$theme"
-      echo "linked   $theme -> heel-theme.json, as an open session uses it"
+      echo "linked   $theme -> heel-theme.json, as a session still uses it"
     fi
   done
 fi

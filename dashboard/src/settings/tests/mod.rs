@@ -659,7 +659,7 @@ fn a_fixed_message_color_is_theme_now() {
     assert!(app.refuses("set | Message color | teal").contains("can be off, theme, not: teal"));
 }
 
-/// It counts all the same, and an update says why it's still there.
+/// It counts all the same, and an update says why it's still there, but not each one.
 #[test]
 fn a_fixed_message_color_that_cant_be_written_counts_as_theme() {
     if is_root() {
@@ -668,8 +668,19 @@ fn a_fixed_message_color_that_cant_be_written_counts_as_theme() {
     let mut app = App::new();
     app.write(&app.shared(), "- Message color: blue\n");
     mode(&app.shared(), 0o444);
+    let shared = format!("the one in {} counts as theme, as that can't be written", app.shared());
+    for carry in ["carry | --dry-run", "carry"] {
+        app.passes(carry);
+        app.has(&shared);
+    }
+    for carry in ["carry", "carry | --dry-run"] {
+        assert_eq!(app.passes(carry), "");
+    }
+    // Another one is news.
+    app.write(&app.file(), "- Message color: teal\n");
+    mode(&app.file(), 0o444);
     app.passes("carry");
-    app.has(&format!("the one in {} counts as theme, as that can't be written", app.shared()));
+    app.has(&format!("the one in {}, {} counts as theme", app.shared(), app.file()));
     app.is("Message color", "theme");
     assert_eq!(app.read(&app.shared()), "- Message color: blue\n");
 }

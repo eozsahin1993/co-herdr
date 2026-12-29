@@ -103,22 +103,37 @@ the_fixed_colors_are_taken_away() {
   printf '# app\n\n- Merge: me\n- Message color: blue\n  as I like it\n' >"$data/projects/app.md"
   # A lead has one, by the file that it was started with.
   echo "claude --settings $T/fix-x.settings.json" >"$FAKE/commands"; echo '{"theme":"custom:heel-blue-light"}' >"$T/fix-x.settings.json"
+  # Two don't run, but herdr starts them again, the second in a session of herdr by a name. The file of a third is gone.
+  herdr_has "$HOME/.config/herdr" "$T/fix-y.settings.json" "$T/gone.settings.json"; echo '{"theme":"custom:heel-teal"}' >"$T/fix-y.settings.json"
+  herdr_has "$HOME/.config/herdr/sessions/work" "$T/fix-z.settings.json"; echo '{"theme":"custom:heel-teal-light"}' >"$T/fix-z.settings.json"
   local before; before=$(ls -l "$themes" "$data" "$data/projects")
   passes "$clone/install.sh" --dry-run --main; has "would link $themes/heel-blue-light.json -> heel-theme.json"; has "would remove Heel's themes"
   has "it would be theme in $data/settings.md, $data/projects/app.md"
   equals "$(ls -l "$themes" "$data" "$data/projects")" "$before"
   passes "$clone/install.sh" --main
   has "so it's theme in $data/settings.md, $data/projects/app.md. As it was: $data/backup"
-  equals "$(cd "$themes" && echo *)" "heel-amber.json heel-blue-light.json heel-green.json heel-purple.json heel-theme.json"
-  equals "$(jq -r .name "$themes"/*)" $'mine\nHeel, as herdr\'s theme\nmine\nmine\nHeel, as herdr\'s theme'
+  equals "$(LC_ALL=C; cd "$themes" && echo *)" "heel-amber.json heel-blue-light.json heel-green.json heel-purple.json heel-teal-light.json heel-teal.json heel-theme.json"
+  for color in blue-light teal teal-light; do equals "$(readlink "$themes/heel-$color.json")" heel-theme.json; done
+  equals "$(jq -r .name "$themes"/*)" "$(printf '%s\n' mine "Heel, as herdr's theme" mine mine "Heel, as herdr's theme"{,,})"
   equals "$(cat "$data/settings.md" "$data/projects/app.md")" "$(printf '# All projects\n\n- Message color: theme\n- a rule\n# app\n\n- Merge: me\n- Message color: theme\n  as I like it')"
   equals "$(cat "$data/backup/projects/app.md")" "$(printf '# app\n\n- Merge: me\n- Message color: blue\n  as I like it')"
   # Only once, and the link goes with the lead.
   passes "$clone/install.sh" --main; lacks "Message color"; lacks "heel-blue-light"
   rm "$FAKE/commands"
   passes "$clone/install.sh" --main; has "removed  Heel's themes"
-  equals "$(cd "$themes" && echo *)" "heel-amber.json heel-green.json heel-purple.json heel-theme.json"
+  equals "$(LC_ALL=C; cd "$themes" && echo *)" "heel-amber.json heel-green.json heel-purple.json heel-teal-light.json heel-teal.json heel-theme.json"
+  # In doubt they stay.
+  echo '{"half' >"$HOME/.config/herdr/session.json"; passes "$clone/install.sh" --main; lacks "themes"
+  rm -r "$HOME/.config/herdr"
+  passes "$clone/install.sh" --main; has "removed  Heel's themes"
+  equals "$(LC_ALL=C; cd "$themes" && echo *)" "heel-amber.json heel-green.json heel-purple.json heel-theme.json"
   passes "$clone/install.sh" --main; lacks "themes"
+}
+# herdr_has <folder> <settings>...: herdr keeps the command of a lead for each of these files there.
+herdr_has() {
+  mkdir -p "$1"
+  jq -n '{version: 1, workspaces: [{tabs: [{panes: ($ARGS.positional | to_entries | map({(.key | tostring): {agent_resume:
+    {agent: "claude", argv: ["claude", "--resume", "1", "--settings", .value]}}}) | add)}]}]}' --args "${@:2}" >"$1/session.json"
 }
 
 # fetched <clone>: the only program there is the one that belongs to it.

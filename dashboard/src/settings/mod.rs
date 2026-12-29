@@ -484,8 +484,9 @@ impl Settings {
                 format!("{is} it's theme in {files}. As it was: {backup}")
             });
         }
-        if !kept.is_empty() {
-            self.warn(format!("settings.sh: {is} the one in {} counts as theme, as that can't be written", kept.join(", ")));
+        let kept = kept.join(", ");
+        if !kept.is_empty() && self.files.is_news("said-color", &kept, dry) {
+            self.warn(format!("settings.sh: {is} the one in {kept} counts as theme, as that can't be written"));
         }
         Ok(())
     }
