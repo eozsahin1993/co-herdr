@@ -153,6 +153,9 @@ a_theme_stays_while_something_uses_it() {
   local file="$T/a repo/feat-x.settings.json"; mkdir "${file%/*}"
   echo "claude --permission-mode auto --settings $file" >"$FAKE/commands"
   echo '{"theme":"custom:co-herdr-blue"}' >"$file"; passes "$clone/install.sh" --main; [[ -e $HOME/.claude/themes/co-herdr-blue.json ]] || fail "an open lead's theme is gone"
+  # Some other program's command isn't UTF-8.
+  printf 'an app \377\376\nclaude --permission-mode auto --settings %s\n' "$file" >"$FAKE/commands"
+  LC_ALL=en_US.UTF-8 passes "$clone/install.sh" --main; [[ -e $HOME/.claude/themes/co-herdr-blue.json ]] || fail "it's gone, as another program's command is no text"
   rm "$file"; passes "$clone/install.sh" --main; [[ -e $HOME/.claude/themes/co-herdr-blue.json ]] || fail "it's gone, and nobody knows whether the lead has it"
   echo '{"theme":"custom:heel-blue"}' >"$file"; passes "$clone/install.sh" --main; equals "$(find "$HOME/.claude/themes" -name 'co-herdr*')" ""
   ln -s "$clone/themes/co-herdr-teal.json" "$HOME/.claude/themes/co-herdr-teal.json"
