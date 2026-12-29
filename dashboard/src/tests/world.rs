@@ -66,6 +66,8 @@ pub struct State {
     pub closed: String,
     /// What it was sent for its sidebar.
     pub told: Vec<Value>,
+    /// Whether it doesn't answer, neither at its socket nor to its command.
+    pub herdr_down: bool,
     pub processes: Vec<(u32, u32, String)>,
     /// GitHub's, with `state` and otherwise as gh gives them. The newest run is first.
     pub pulls: Vec<Value>,
@@ -77,6 +79,7 @@ pub struct State {
     pub no_checks: bool,
     pub no_runs: bool,
     /// What waiting.sh finds of a branch that another one waits for: what it's called now, and its state. Else it's open.
+    /// With the state "", it says nothing of that wait.
     pub stands: HashMap<String, (String, String)>,
     /// Every command that was run, and every request to herdr.
     pub calls: Vec<String>,
@@ -151,6 +154,7 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Option<(bool, String)>> {
                 (_, true) => "none of the git remotes configured for this repository point to a known GitHub host.".to_owned(),
                 _ => String::new(),
             }),
+            ("herdr", _) if state.herdr_down => None,
             ("ps", ["x", "-ww", "-o", "pid=,ppid=,args="]) => {
                 Some(state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n")).collect())
             }
@@ -163,8 +167,11 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Option<(bool, String)>> {
 
 /// herdr's socket. Never None: no test may reach the real one.
 pub fn herdr_answers(request: &str) -> Option<io::Result<String>> {
-    let answer = here(|here| here.state.borrow_mut().herdr(&serde_json::from_str(request).unwrap()).to_string());
-    Some(answer.ok_or_else(|| io::ErrorKind::NotFound.into()))
+    let answer = here(|here| {
+        let mut state = here.state.borrow_mut();
+        (!state.herdr_down).then(|| state.herdr(&serde_json::from_str(request).unwrap()).to_string())
+    });
+    Some(answer.flatten().ok_or_else(|| io::ErrorKind::NotFound.into()))
 }
 
 /// Takes what a thread would do, to do it when its time comes.
@@ -234,7 +241,7 @@ impl State {
         let line = |branch: &Branch| {
             let other = branch.marks.get("coordWaits")?;
             let (now, how) = self.stands.get(other).cloned().unwrap_or((other.clone(), "open".to_owned()));
-            Some(format!("{}\t{now}\t{how}\n", branch.name))
+            (!how.is_empty()).then(|| format!("{}\t{now}\t{how}\n", branch.name))
         };
         self.repo().branches.iter().filter_map(line).collect()
     }
@@ -345,6 +352,7 @@ impl World {
             refuses: false,
             closed: String::new(),
             told: vec![],
+            herdr_down: false,
             processes: vec![],
             pulls: vec![],
             runs: vec![],
