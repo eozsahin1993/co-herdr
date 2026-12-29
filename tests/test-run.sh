@@ -90,6 +90,12 @@ a_file_that_ends_without_finish_counts_as_failed() {
   test_file one : a; passes "$made/tests/run.sh" one two
 }
 
+a_single_check_can_be_run() {
+  made_up; test_file one : a b; test_file two : a b
+  passes "$made/tests/run.sh" one:b two:a; has "ok    one: b"; has "ok    two: a"; lacks "one: a"; lacks "two: b"
+  exits 1 "$made/tests/run.sh" one:b one:c; has "FAIL  run.sh: 1 of these checks aren't there"
+}
+
 only_as_many_at_once_as_it_may() {
   local most
   made_up
@@ -105,5 +111,6 @@ check a_failure_shows_in_its_own_part
 check one_that_is_killed_counts_as_failed
 check a_file_that_breaks_counts_as_failed
 check a_file_that_ends_without_finish_counts_as_failed
+check a_single_check_can_be_run
 check only_as_many_at_once_as_it_may
 finish
