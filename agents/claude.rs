@@ -1,6 +1,8 @@
 //! Claude Code's logs: the tokens for the usage pane, and what a session waits for. It's part of the
 //! panes' program in dashboard/.
 
+use crate::report::facts::Ask;
+use crate::text::clean;
 use crate::usage::facts::Total;
 use indexmap::IndexMap;
 use memchr::memmem;
@@ -23,7 +25,7 @@ fn folder_name(path: &str) -> String {
 
 /// What a session that waits on the user asks, from the end of its log: a question's own words, or
 /// the tool it wants to use. The log may not have it yet.
-pub fn waits_for(folder: &str, session: &str) -> String {
+pub fn waits_for(folder: &str, session: &str) -> Ask {
     let path = all_logs().join(folder_name(folder)).join(format!("{session}.jsonl"));
     let mut asked = IndexMap::new();
     for line in end_of(&path, 200_000).unwrap_or_default().split(|&b| b == b'\n') {
@@ -44,10 +46,10 @@ pub fn waits_for(folder: &str, session: &str) -> String {
         }
     }
     let ask = |part: &Value| match part["name"].as_str()? {
-        "AskUserQuestion" => Some(format!("asks: {}", part.pointer("/input/questions/0/question")?.as_str()?)),
-        tool => Some(format!("asks to use {tool}")),
+        "AskUserQuestion" => Some(Ask::Question(clean(part.pointer("/input/questions/0/question")?.as_str()?))),
+        tool => Some(Ask::Tool(clean(tool))),
     };
-    asked.values().rev().find_map(ask).unwrap_or_else(|| "waits for your answer".to_owned())
+    asked.values().rev().find_map(ask).unwrap_or(Ask::Unknown)
 }
 
 fn end_of(path: &Path, most: u64) -> io::Result<Vec<u8>> {

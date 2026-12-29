@@ -1,0 +1,323 @@
+//! What is known of the topics, and what follows from it: what each is at, how far it is, whose turn it is, and their order.
+//! ask.rs finds it out.
+
+use super::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
+use super::facts::{At, Doing, Far, Merged, Other, Overview, Review, Row, Step, Trouble, Turn, Why};
+use super::project::{Project, Pull, Work};
+use crate::text::clean;
+use std::collections::{HashMap, HashSet};
+
+/// What a topic waits for, as the heel-watch skill's topic.sh keeps it with its branch.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Wait {
+    pub branch: String,
+    /// The branch of the other topic, by its name at that time.
+    pub other: String,
+    /// Since when, in seconds.
+    pub at: String,
+}
+
+/// How that stands, as waiting.sh finds it: what the other branch is called now, and its state.
+pub type Waits = HashMap<Wait, (String, String)>;
+
+pub struct Topic {
+    /// What stays the same as long as its status does, its review does, and its tests run.
+    pub key: String,
+    pub review_key: String,
+    pub test_key: String,
+    /// Its workspace.
+    pub place: Option<String>,
+    pub name: String,
+    pub status: Option<String>,
+    pub since: f64,
+    /// Since when it's being reviewed, by its lead's reviewer or by the coordinator.
+    pub reviewing: Option<f64>,
+    /// Since when its lead or a worker of its runs tests.
+    pub testing: Option<f64>,
+    pub workers: usize,
+    /// Whether a worker of its works.
+    pub helped: bool,
+    pub branch: String,
+    /// Its last commit, and the last one that agents have reviewed.
+    pub head: String,
+    pub reviewed: String,
+    /// What git says of its branch, asked only if GitHub can't: see Project::work().
+    pub work: Work,
+    /// Its branch as it was last pushed from here.
+    pub pushed: String,
+    /// The last commit that passed the coordinator's final check.
+    pub checked: String,
+    /// Whether the user merges it, or says when, and hasn't said so yet.
+    pub yours: bool,
+    pub held: bool,
+    pub waits: Option<Wait>,
+    /// Whether it hasn't begun: then it's only in the file of the queued ones.
+    pub queued: bool,
+    pub doing: Doing,
+    /// Whether a worker of its waits for an answer.
+    pub stuck: bool,
+    /// The pane of the first one that does, if the lead itself doesn't.
+    pub asker: Option<String>,
+    pub pane: Option<String>,
+    pub worker_panes: Vec<String>,
+}
+
+impl Topic {
+    fn status(&self) -> Option<&str> {
+        self.status.as_deref()
+    }
+
+    pub fn blocked(&self) -> bool {
+        self.status() == Some("blocked")
+    }
+
+    /// Its pull request among these.
+    pub fn pull<'a>(&self, pulls: &'a [Pull]) -> Option<&'a Pull> {
+        pulls.iter().find(|pull| !self.branch.is_empty() && pull.branch == self.branch && !pull.fork)
+    }
+
+    /// Whether its lead works. One whose turn is over does too while the tests it started go on.
+    fn works(&self) -> bool {
+        !self.blocked() && (self.status() == Some("working") || self.testing.is_some())
+    }
+
+    /// Since when it's at that.
+    fn at_since(&self, far: &Far) -> f64 {
+        if let (Some(Turn::Waits), Some(wait)) = (far.turn, &self.waits) {
+            return self.since.max(wait.at.parse().unwrap_or_default());
+        }
+        let more = self.reviewing.or(self.testing.filter(|_| far.ci != Bad && far.turn.is_none()));
+        more.filter(|_| !self.blocked()).unwrap_or(self.since)
+    }
+
+    /// Whether agents are at it, : the lead, a reviewer, or a worker. While CI runs, that is what
+    /// a lead waits for whose own turn is over.
+    fn busy(&self, far: &Far) -> bool {
+        let helped = self.helped && far.ci != Now;
+        far.turn.is_none() && (self.works() || !self.blocked() && (self.reviewing.is_some() || helped))
+    }
+
+    /// What it's at: herdr's status of its lead, or what says more than that.
+    pub fn at(&self, far: &Far) -> At {
+        match (self.status(), far.ci) {
+            (Some("blocked"), _) => At::Blocked,
+            _ if self.reviewing.is_some() => At::Reviewing,
+            (_, Bad) if self.busy(far) => At::FixingCi,
+            _ if self.testing.is_some() && far.turn.is_none() => At::Testing,
+            _ if self.busy(far) => At::Working,
+            (_, Now | Bad | Unrun) => At::Ci(far.ci),
+            _ if far.turn.is_some() => far.turn.map_or(At::NoAgent, At::Turn),
+            (None, _) => At::NoAgent,
+            (Some(status), _) => At::Other(clean(status)),
+        }
+    }
+}
+
+/// All that is known now. The threads fill it, and the pane is drawn from it.
+#[derive(Default)]
+pub struct Known {
+    /// Whether there's a repository, and with it pull requests.
+    pub repo: bool,
+    pub project: Project,
+    pub topics: Vec<Topic>,
+    /// The panes of all agents that wait for an answer, of other projects too.
+    pub blocked: Vec<String>,
+    /// None until the first answer.
+    pub herdr_ok: Option<bool>,
+    pub github_ok: Option<bool>,
+    /// Whether GitHub was ever read.
+    pub github_read: bool,
+    /// Whether a coordinator of this repository runs.
+    pub led: bool,
+    /// Those that can't begin yet, the first one first.
+    pub queued: Vec<Topic>,
+    pub waits: Waits,
+    /// The branches that were pushed since GitHub was read: what it said of their CI is about an older commit.
+    pub ahead: HashSet<String>,
+}
+
+impl Known {
+    fn steps(&self) -> &'static [Step] {
+        match (self.repo, self.project.github, self.project.ci) {
+            (false, ..) => &[],
+            (_, false, _) => &[Step::Work, Step::Review, Step::Merged],
+            (_, _, false) => &[Step::Work, Step::Pull, Step::Review, Step::Merged],
+            _ => &[Step::Work, Step::Pull, Step::Ci, Step::Review, Step::Merged],
+        }
+    }
+
+    /// What it waits for, as long as that isn't merged.
+    fn waits_for(&self, topic: &Topic) -> Option<(String, Other)> {
+        let wait = topic.waits.as_ref()?;
+        let (other, state) = self.waits.get(wait).map_or((wait.other.as_str(), ""), |(other, state)| (other, state));
+        let how = match state {
+            "merged" | "over" => return None,
+            "closed" => Other::Closed,
+            "gone" => Other::Gone,
+            _ => Other::Open,
+        };
+        Some((self.named(other), how))
+    }
+
+    /// The topic on that branch, by the name in its row.
+    fn named(&self, branch: &str) -> String {
+        let topic = self.topics.iter().find(|topic| topic.branch == branch);
+        topic.map_or_else(|| clean(&branch.replace('/', "-")), |topic| topic.name.clone())
+    }
+
+    /// Why it stands still, or else what its agents say of it.
+    pub fn why<'a>(&self, topic: &'a Topic, far: &Far) -> Why<'a> {
+        if let Some((other, how)) = self.waits_for(topic).filter(|_| far.turn == Some(Turn::Waits)) {
+            return Why::Waits(other, how);
+        }
+        // The wait is over, and nobody has gone on yet.
+        let idle = far.turn.is_none()
+            && !matches!(far.ci, Now | Bad | Unrun)
+            && !matches!(topic.status(), Some("working" | "blocked"))
+            && !topic.busy(far);
+        match topic.waits.as_ref().filter(|_| idle).and_then(|wait| self.waits.get(wait)) {
+            Some((other, state)) if state == "merged" => Why::GoesOn(self.named(other)),
+            _ => Why::Doing(&topic.doing),
+        }
+    }
+
+    pub fn far<'a>(&'a self, topic: &Topic) -> Far<'a> {
+        let steps = self.steps().len();
+        let nothing = Far { pull: None, url: "", stages: vec![Later; steps], ci: Later, review: Review::None, turn: None };
+        if !self.repo {
+            return nothing;
+        }
+        if topic.queued {
+            return Far { turn: Some(Turn::Queued), ..nothing };
+        }
+        let waits = self.waits_for(topic).is_some();
+        let at_work = topic.works() || topic.helped || topic.blocked();
+        let turn = |commit: &str| {
+            // What still runs in the background changes nothing about a commit that is checked.
+            let checked = !commit.is_empty() && topic.checked == commit;
+            match topic.status() {
+                Some("working" | "blocked") => None,
+                _ if topic.helped || topic.reviewing.is_some() || topic.testing.is_some() && !checked => None,
+                _ if topic.held => Some(Turn::Held),
+                _ if waits && !(checked && topic.yours) => Some(Turn::Waits),
+                _ if !checked => Some(Turn::Check),
+                _ if topic.yours => Some(Turn::You),
+                _ => Some(Turn::Merge),
+            }
+        };
+        // Without a pull request, or a commit, only that is known of whose turn it is.
+        let begun = turn("").filter(|&turn| turn == Turn::Waits);
+        if !self.project.github {
+            let reviewed = !topic.head.is_empty() && topic.reviewed == topic.head;
+            let still = !reviewed && topic.reviewing.is_none() && at_work;
+            return match topic.work {
+                Work::Merged => Far { stages: vec![Finished; steps], ..nothing },
+                Work::Open if !still => {
+                    let done = reviewed && topic.reviewing.is_none();
+                    let (review, came_to) = if done { (Finished, Review::Reviewed) } else { (Now, Review::None) };
+                    Far { stages: vec![Finished, review, Later], review: came_to, turn: turn(&topic.head), ..nothing }
+                }
+                _ => Far { stages: vec![Now, Later, Later], turn: begun, ..nothing },
+            };
+        }
+        let Some(pull) = topic.pull(&self.project.pulls) else {
+            return match topic.pull(&self.project.merged) {
+                Some(pull) => Far { pull: pull.number, url: &pull.url, stages: vec![Finished; steps], ci: Finished, ..nothing },
+                None => Far { stages: filled(vec![Now; steps]), turn: begun, ..nothing },
+            };
+        };
+        // Both are only true of that commit. The pull request may not have the last one yet, or be ahead.
+        let reviewed = !topic.head.is_empty() && topic.reviewed == topic.head && pull.head == topic.head;
+        let (review, came_to) = match pull.review.as_str() {
+            "CHANGES_REQUESTED" => (Bad, Review::ChangesRequested),
+            _ if topic.reviewing.is_some() => (Now, Review::None),
+            "APPROVED" => (Finished, Review::Approved),
+            _ if reviewed => (Finished, Review::Reviewed),
+            _ => (Now, Review::None),
+        };
+        let checks = if self.ahead.contains(&topic.branch) { Now } else { pull.checks };
+        let ci = if self.project.ci { checks } else { Later };
+        let mut stages = vec![Finished, Finished, ci, review, Later];
+        if !self.project.ci {
+            stages.remove(2);
+        }
+        let stages = filled(stages);
+        Far {
+            pull: pull.number,
+            url: &pull.url,
+            review: if stages[steps - 2] == review { came_to } else { Review::None },
+            stages,
+            ci,
+            // Not before CI is right: the row says what's wrong with it then.
+            turn: match turn(&pull.head).filter(|_| matches!(ci, Finished | Later | Unknown)) {
+                Some(Turn::You | Turn::Merge) if pull.review == "CHANGES_REQUESTED" => Some(Turn::Check),
+                turn => turn,
+            },
+        }
+    }
+
+    fn row<'a>(&'a self, topic: &'a Topic) -> Row<'a> {
+        let far = self.far(topic);
+        Row {
+            name: &topic.name,
+            lead: topic.pane.as_deref(),
+            status: topic.status(),
+            at: topic.at(&far),
+            since: topic.at_since(&far),
+            why: self.why(topic, &far),
+            busy: topic.busy(&far),
+            on_user: topic.blocked() || matches!(far.turn, Some(Turn::You | Turn::Held)),
+            workers: topic.workers,
+            far,
+        }
+    }
+
+    pub fn overview<'a>(&'a self, project: &'a str) -> Overview<'a> {
+        // A blocked topic first, then one for the user's review, and then those that go on by themselves, as agents or CI are at it.
+        let order = |row: &Row| match row {
+            _ if row.is_blocked() => 0,
+            _ if row.on_user => 1,
+            _ if row.busy || row.far.ci == Now => 2,
+            _ => 3,
+        };
+        let mut topics: Vec<Row> = self.topics.iter().map(|topic| self.row(topic)).collect();
+        topics.sort_by_cached_key(|row| (order(row), row.name));
+        topics.extend(self.queued.iter().map(|topic| self.row(topic)));
+        let last = self.project.merged.iter().take(10);
+        Overview {
+            project,
+            repo: self.repo,
+            ci: self.project.ci,
+            steps: self.steps(),
+            herdr: self.herdr_ok,
+            github_read: self.github_read,
+            troubles: self.troubles(&topics),
+            open: self.topics.len(),
+            topics,
+            merged: last.map(|pull| Merged { number: pull.number, url: &pull.url, title: &pull.title }).collect(),
+        }
+    }
+
+    fn troubles(&self, topics: &[Row]) -> Vec<Trouble> {
+        let github = match self.github_ok {
+            _ if self.repo && !self.project.github => Some(Trouble::NotOnGithub),
+            Some(false) => Some(Trouble::GithubCantBeRead),
+            _ => None,
+        };
+        // Nobody goes on with these by themselves then.
+        let its = |row: &Row| matches!(row.far.turn, Some(Turn::Check | Turn::Merge | Turn::Waits | Turn::Queued));
+        let left = !self.led && self.herdr_ok == Some(true) && topics.iter().any(its);
+        let herdr = (self.herdr_ok == Some(false)).then_some(Trouble::HerdrIsSilent);
+        [herdr, github, left.then_some(Trouble::NoCoordinator)].into_iter().flatten().collect()
+    }
+}
+
+/// The bar fills from left to right: what comes after a step that isn't finished hasn't begun, whatever was
+/// done for it already. Only what went wrong there still shows.
+fn filled(mut stages: Vec<Stage>) -> Vec<Stage> {
+    let end = stages.iter().position(|&stage| stage != Finished).map_or(stages.len(), |at| at + 1);
+    for stage in stages[end..].iter_mut().filter(|stage| **stage != Bad) {
+        *stage = Later;
+    }
+    stages
+}
