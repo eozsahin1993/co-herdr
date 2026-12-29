@@ -67,6 +67,18 @@ a_failure_shows_in_its_own_part() {
   run "$made/tests/run.sh" --part 2/3; equals "$((first + second + status))" 1
 }
 
+# With stand-ins: a ShellCheck that finds each "echo badly", and a cargo that finds nothing.
+# shellcheck disable=SC2016  # for the scripts it writes
+a_finding_of_shellcheck_fails_the_lints() {
+  made_up; mkdir "$made/bin" "$T/bin"; export PATH="$T/bin:$PATH"
+  stand_in() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$1"; chmod +x "$1"; }
+  stand_in "$made/tests/shellcheck.sh" 'echo "$PWD/tests/fakes/shellcheck"; echo "note  it is another version" >&2'
+  stand_in "$made/tests/fakes/shellcheck" '! grep -s "echo badl[y]" "${!#}"'; stand_in "$T/bin/cargo" :
+  echo "echo well" >"$made/bin/apple.sh"; echo "echo badly" >"$made/bin/plum.sh"
+  exits 1 "$made/tests/run.sh" --lints; has "ok    shellcheck: bin/apple.sh"; has $'1 failed:\n  shellcheck: bin/plum.sh'; has "note  it is another version"
+  echo "echo well" >"$made/bin/plum.sh"; passes "$made/tests/run.sh" --lints; has "ok    shellcheck: bin/plum.sh"
+}
+
 # As when memory runs out. The checks beside it are printed all the same.
 one_that_is_killed_counts_as_failed() {
   made_up
@@ -164,6 +176,7 @@ check in_parts_every_check_runs_once
 check each_check_has_repos_of_its_own
 check ci_runs_all_parts
 check a_failure_shows_in_its_own_part
+check a_finding_of_shellcheck_fails_the_lints
 check one_that_is_killed_counts_as_failed
 check a_file_that_breaks_counts_as_failed
 check a_file_that_ends_without_finish_counts_as_failed
