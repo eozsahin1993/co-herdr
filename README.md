@@ -56,6 +56,12 @@ curl -fsSL https://raw.githubusercontent.com/eozsahin1993/herdr-heel/main/get.sh
 It shows what it's going to do, and asks once before it changes anything. It gets only what you don't have yet: Claude Code,
 [herdr](https://herdr.dev/tui/), `gh`, `git` and `jq`. It never uses sudo, and reports nothing to anyone.
 
+**You have herdr already?** Then this ends in the same install, from inside it:
+
+```bash
+herdr plugin install eozsahin1993/herdr-heel
+```
+
 Rather not pipe a script into your shell? [The same steps by hand](docs/install.md#by-hand).
 
 **What may the sessions do without asking?** All of them run in Claude Code's auto mode: ordinary steps, such as edits,
@@ -70,7 +76,8 @@ instead: [permissions](docs/settings.md#permissions).
 coh init ~/code/website
 ```
 
-In the project's folder, `coh init` is enough. If your terminal doesn't know `coh` yet, open a new window.
+In the project's folder, `coh init` is enough. If your terminal doesn't know `coh` yet, open a new window. In herdr, the key that
+the installer offers does it too, in any pane of the project: ctrl+b, then shift+c.
 
 The first time, you may have to log in to Claude or GitHub, and say whether Claude Code may trust the folder. Then you see
 the settings, and Enter takes them as they are: every change is reviewed, each task gets one pull request, and **nothing is
@@ -184,7 +191,7 @@ Control](https://code.claude.com/docs/en/remote-control). It doesn't work with a
 ### Stop, and come back
 
 - **Close herdr:** press `ctrl+b`, then `q`. Everything goes on running. `herdr` brings you back.
-- **After a reboot:** open `herdr`, click your project at the left, here `website`, and type `coh resume` there.
+- **After a reboot:** open `herdr`. Coordinators that were running come back by themselves within half a minute.
 - **The report or the usage is gone:** ask the coordinator to open it again.
 
 ### Change a setting
@@ -205,14 +212,14 @@ You mostly just talk to the coordinator. There is one name to remember: `/coh` i
 
 | | In Claude | In a terminal |
 |---|---|---|
-| start a project's coordinator, or bring it back | `/coh` | `coh init ~/code/website`, `coh resume` |
+| start a project's coordinator, go to it, or bring it back | `/coh` | `coh init ~/code/website`, `coh open`, `coh resume` |
 | see the report, or the usage | `/coh report`, `/coh usage`: a list, also for your phone | `coh report`, `coh usage`: live in that terminal, until Ctrl-C |
 | open the report and the usage beside the coordinator again | `/coh report`, `/coh usage` | `coh layout` |
 | see the settings, and change them | `/coh settings`, then say what you want changed | `coh settings`: a table to flip them in |
 | start a lead for a task | `/coh kickoff <topic>` | |
 | clean up finished tasks | `/coh cleanup` | |
 | have the coordinator do something itself, without a lead | `/coh yourself <task>` | |
-| get the latest release | | `coh update` |
+| get the latest release, or take co-herdr away | | `coh update`, `coh uninstall` |
 | see the commands, or one with its flags | | `coh help`, `coh help init` |
 
 [All commands](docs/commands.md)
