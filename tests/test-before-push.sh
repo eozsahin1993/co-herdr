@@ -165,12 +165,22 @@ what_fails_once_gets_a_second_try() {
   exits 1 git push origin feat/x; has "FAIL  apple: works"; equals "$(wc -l <"$T/tries" | tr -d ' ')" 4
 }
 
-# It goes out, but isn't remembered as one that has passed.
-a_second_try_without_time_is_said_each_time() {
+# It did fail, and nothing says that it can pass.
+a_second_try_without_time_is_no_pass() {
   made_up; a_test apple "echo x >>'$T/tries'; (( \$(wc -l <'$T/tries') % 2 == 0 )) || fail 'too slow'; sleep 60"; save "slower still"
   export COH_LIMIT=5
-  passes tests/before-push.sh; has "failed at first, and the second try had no time for all of it, so look at it in CI: apple:works"
-  passes tests/before-push.sh; lacks already; has "apple:works"
+  exits 1 git push origin feat/x; has "FAIL  apple: works"; has "note  the second try had no time for apple:works"; lacks "passed its"; there feat/x ""
+}
+
+# As cleanup.sh --later does, which waits for its lead with herdr.
+a_process_in_a_group_of_its_own_ends_too() {
+  local pid child
+  made_up; script bin/later.sh 'sleep 60 & echo "$$ $!" >"$1"; wait'
+  a_test apple "set -m; nohup \"\$root/bin/later.sh\" '$T/runs' >/dev/null 2>&1 & until [[ -s '$T/runs' ]]; do sleep 0.1; done"; save "one that stays"
+  passes git push origin feat/x; has "passed its quick checks"
+  read -r pid child <"$T/runs"
+  ! kill -0 "$pid" 2>/dev/null || fail "it goes on"
+  ! kill -0 "$child" 2>/dev/null || fail "what it started goes on"
 }
 
 what_has_failed_counts_also_if_the_run_never_ends() {
@@ -186,17 +196,80 @@ after_a_while_none_begins() {
 
 # A check that goes on in a folder that is gone would find the real gh.
 stopped_it_leaves_nothing_running() {
-  local push temp pid
-  made_up; a_test apple "echo \"\$\$ \$root\" >'$T/runs'; sleep 60"; save "a slow one"
+  local push temp pid results own
+  # Its own temp folder, and that of the run, which is where its slots are.
+  made_up; a_test apple "echo \"\$\$ \$root \${COH_SLOTS%/*} \$T\" >'$T/runs'; sleep 60"; save "a slow one"
   tests/before-push.sh >/dev/null 2>&1 & push=$!
   for _ in {1..150}; do [[ ! -s $T/runs ]] || break; sleep 0.1; done
-  read -r pid temp <"$T/runs" || fail "it never began"
-  [[ -d $temp ]] || fail "$temp isn't there"
+  read -r pid temp results own <"$T/runs" || fail "it never began"
+  [[ -d $temp && -d $results && -d $own ]] || fail "$temp, $results or $own isn't there"
   kill -0 "$pid" || fail "it doesn't run"
   kill "$push"; ! wait "$push" || fail "it said that all is well"
   for _ in {1..50}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
   ! kill -0 "$pid" 2>/dev/null || fail "the check goes on"
-  [[ ! -e $temp ]] || fail "$temp is left"
+  for temp in "$temp" "$results" "$own"; do [[ ! -e $temp ]] || fail "$temp is left"; done
+}
+
+# stand_ins: for all that finds processes or ends them, so that no mistake in the script can reach a real one from here. The ones
+# that ps knows are made up, and their numbers are higher than any system's.
+stand_ins() {
+  local tool
+  export STANDS="$T/stand-ins"; mkdir "$STANDS"; export PATH="$STANDS:$PATH"
+  cat >"$STANDS/processes" <<EOF
+999999901 1 999999901 S /Applications/Browser --open https://example.com
+999999902 999999901 999999901 S its child
+999999903 1 999999903 S vi $T/x/notes
+999999904 1 999999904 S vi $T/before-push.abc/notes
+999999905 1 999999905 S vi $T/before-push.gonegone00/notes
+999999906 1 999999906 S vi $T/before-push.linkedlink/notes
+999999907 1 999999907 S bash $T/before-push.0123456789/repo/later.sh
+999999908 999999907 999999907 S sleep 60
+999999909 1 999999910 S one of the group
+EOF
+  script "$STANDS/ps" 'cat "$STANDS/processes"'
+  for tool in kill pkill killall; do script "$STANDS/$tool" 'echo "${0##*/} $*" >>"$STANDS/ended"'; done
+  # bash has a kill of its own, which only a function comes before.
+  kill() { echo "kill $*" >>"$STANDS/ended"; }; pkill() { echo "pkill $*" >>"$STANDS/ended"; }; export -f kill pkill
+  equals "$(bash -c 'type -t kill; type -t pkill; type -P ps')" $'function\nfunction\n'"$STANDS/ps"
+}
+none_ended() { [[ ! -e $STANDS/ended ]] || fail "it ended something, $1" "$(sort -u "$STANDS/ended")"; }
+
+without_a_folder_it_stops_and_ends_nothing() {
+  local how
+  made_up; script bin/apple.sh 'echo from apple # again'; save change; stand_ins
+  # A full disk, one that says nothing of it, and a folder that isn't its own.
+  for how in 'echo "mktemp: No space left on device" >&2; exit 1' : 'echo "$HOME"'; do
+    script "$STANDS/mktemp" "$how"
+    run tests/before-push.sh; none_ended "with $how"; equals "$status" 1; has "mktemp -d gave no folder in "; lacks "passed its"
+  done
+  [[ -d $HOME ]] || fail "it deleted a folder that isn't its own"
+  run git push origin feat/x; none_ended "at a push"; equals "$status" 1; has "mktemp -d gave no folder in "; there feat/x ""
+  rm "$STANDS/mktemp"
+  export TMPDIR="$T/nowhere"; run tests/before-push.sh; none_ended "without a TMPDIR"; equals "$status" 1; has "mktemp -d gave no folder in $T/nowhere"
+}
+
+# The same once more where they are ended, whatever the folder's name is by then.
+nothing_is_ended_or_deleted_but_by_its_own_folder() {
+  local parts name
+  stand_ins; cd "$T" || exit 1
+  mkdir x before-push.abc before-push.0123456789; ln -s x before-push.linkedlink
+  parts=$(for name in its_own ours end_all clean_up; do sed -n "/^$name() {\$/,/^}\$/p" "$root/tests/before-push.sh"; done)
+  # ends <temp>: what the script would end and delete with that. All of these are in this check's own folder, or nowhere.
+  ends() (
+    rm() { echo "rm $*" >>"$STANDS/ended"; }; sleep() { :; }
+    eval "$parts"
+    equals "$(type -t kill rm its_own ours end_all clean_up | sort | uniq -c | tr -d ' ')" 6function
+    # shellcheck disable=SC2034  # for what was just read
+    temp=$1 run=999999910
+    clean_up
+  )
+  for name in "" x "$T/x" "$T/x/" "$T/before-push.abc" before-push.0123456789 "$T/before-push.0123456789/" "$T/before-push.gonegone00" "$T/before-push.linkedlink"; do
+    ends "$name" || fail "with '$name'"; none_ended "with '$name'"
+  done
+  ends "$T/before-push.0123456789" || fail "with its own"
+  equals "$(sed -n 's/^kill -TERM //p' "$STANDS/ended" | tr ' ' '\n' | sort | paste -sd ' ' -)" "999999907 999999908 999999909"
+  equals "$(sed -n 's/^kill -KILL //p' "$STANDS/ended" | tr ' ' '\n' | sort -u | paste -sd ' ' -)" "999999907 999999908 999999909"
+  equals "$(grep '^rm' "$STANDS/ended")" "rm -rf $T/before-push.0123456789"
 }
 
 check one_that_fails_does_not_go_out
@@ -212,8 +285,11 @@ check the_remote_can_have_any_name
 check another_shellcheck_is_said
 check what_takes_too_long_is_left_to_ci_and_named
 check what_fails_once_gets_a_second_try
-check a_second_try_without_time_is_said_each_time
+check a_second_try_without_time_is_no_pass
+check a_process_in_a_group_of_its_own_ends_too
 check what_has_failed_counts_also_if_the_run_never_ends
 check after_a_while_none_begins
 check stopped_it_leaves_nothing_running
+check without_a_folder_it_stops_and_ends_nothing
+check nothing_is_ended_or_deleted_but_by_its_own_folder
 finish

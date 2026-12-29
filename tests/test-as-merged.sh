@@ -69,7 +69,8 @@ on_main_it_is_what_the_push_changed() {
   made; git checkout -q main; local before; before=$(git rev-parse HEAD); at 10; on main three 1; on main four 1
   BEFORE=$before passes checks push main three; has touched=true
   BEFORE=$before passes checks push main two; has touched=false
-  BEFORE=$before passes checks push main; equals "$(cat "$T/env")" "COH_SINCE=$before"
+  # But the checks are all run there, whatever the push changed.
+  BEFORE=$before passes checks push main two; equals "$(cat "$T/env")" ""
   # Without what it was before, all counts.
   BEFORE=0000000000000000000000000000000000000000 passes checks push main two; has touched=true
   passes checks workflow_dispatch main two; has touched=true
