@@ -97,11 +97,13 @@ for i in "${!names[@]}"; do
   cat "$results/$i"
   before=${#failed[@]}
   while IFS= read -r line; do failed+=("${line#FAIL  }"); done < <(grep '^FAIL  ' "$results/$i")
-  # A test file that broke before it could name a check still counts.
-  if [[ $status != 0 && ${#failed[@]} -eq $before ]]; then
-    echo "FAIL  ${names[$i]}: exited $status"
-    failed+=("${names[$i]}: exited $status")
+  # A test file that broke before it could name a check still counts, and so does one that never came to `finish`.
+  why=""
+  if [[ $status != 0 && ${#failed[@]} -eq $before ]]; then why="exited $status"
+  elif [[ ${names[$i]} =~ ^tests/test-(.*)\.sh$ && ! -e $results/${BASH_REMATCH[1]}.finished ]]; then
+    why="ended without finish, so nothing says how its checks went"
   fi
+  if [[ -n $why ]]; then echo "FAIL  ${names[$i]}: $why"; failed+=("${names[$i]}: $why"); fi
 done
 
 echo
