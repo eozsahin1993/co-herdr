@@ -15,7 +15,7 @@ in_order() {
 }
 
 # live <screen> [<file>] [<flag>]: the real loop, in a terminal of its own, ended by a signal
-# two seconds after it first draws, and not before it has written that file.
+# two seconds, or $LIVE_SECONDS, after it first draws, and not before it has written that file.
 live() {
   python3 -I - "${2:-}" "$pane" "$1" "${@:3}" <<'PY'
 import fcntl, os, pty, select, signal, struct, sys, termios, time
@@ -34,7 +34,7 @@ while True:
         if not data:
             break
         out += data
-        end = end or time.time() + 2
+        end = end or time.time() + float(os.environ.get('LIVE_SECONDS', 2))
     ready = end and time.time() > end and (not file or os.path.exists(file))
     if (ready or time.time() > give_up) and not sent:
         os.kill(pid, signal.SIGTERM); sent = True

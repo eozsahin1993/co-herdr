@@ -6,7 +6,7 @@ set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 suite=$(basename "$0" .sh); suite=${suite#test-}
-failures=0 checks_seen=0 checks_run=() check_names=()
+failures=0 checks_seen=0 checks_run=() check_names=() check_pids=()
 # run.sh lets the checks of all files run side by side: each takes a byte from this pipe first, and puts it
 # back. With --part it has only every so many-th check run: which part, of how many, and where this file starts.
 if [[ -p ${COH_SLOTS:-} ]]; then exec 8<>"$COH_SLOTS"; else COH_SLOTS=""; fi
@@ -70,8 +70,20 @@ check() {
   (( (i + check_first) % check_parts == check_part )) || return 0
   if [[ -z $COH_SLOTS ]]; then one_check "$1" || failures=$((failures + 1)); return 0; fi
   checks_run+=("$i"); output="${COH_SLOTS%/*}/$suite.$i"
-  read -r -n 1 -u 8 slot
+  until read -r -n 1 -t 5 -u 8 slot; do lost_slots; done
   { SECONDS=0; one_check "$1" >"$output" 8>&-; echo "$? $SECONDS $suite: ${1//_/ }" >"$output.status"; printf '%s' "$slot" >&8; } &
+  check_pids[i]=$!
+}
+# lost_slots: a check that was killed, as when memory runs out, can't put its slot back. Then this does, once.
+lost_slots() {
+  local i output
+  for i in "${checks_run[@]}"; do
+    output="${COH_SLOTS%/*}/$suite.$i"
+    if [[ -n ${check_pids[i]:-} ]] && ! kill -0 "${check_pids[i]}" 2>/dev/null && [[ ! -e $output.status ]]; then
+      echo "      it was killed" >>"$output"; echo "FAIL  $suite: ${check_names[i]//_/ }" >>"$output"
+      echo "137 0 $suite: ${check_names[i]//_/ }" >"$output.status"; printf . >&8
+    fi
+  done
 }
 one_check() {
   local status
@@ -84,11 +96,11 @@ one_check() {
 # finish: those that ran side by side are printed here, in their order.
 finish() {
   local i output status
-  wait
+  wait; [[ -z $COH_SLOTS || ${#checks_run[@]} -eq 0 ]] || lost_slots
   for i in ${checks_run[@]+"${checks_run[@]}"}; do
     output="${COH_SLOTS%/*}/$suite.$i" status=""
     cat "$output"
-    read -r status _ 2>/dev/null <"$output.status" || echo "FAIL  $suite: ${check_names[i]//_/ }: it was killed"
+    read -r status _ <"$output.status"
     [[ $status == 0 ]] || failures=$((failures + 1))
   done
   [[ $failures -eq 0 ]]; exit

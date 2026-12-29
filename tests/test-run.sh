@@ -62,7 +62,9 @@ one_that_is_killed_counts_as_failed() {
   # shellcheck disable=SC2016
   test_file one 'sh -c "echo \$PPID" >"$T/me"; kill -9 "$(ps -o ppid= -p "$(cat "$T/me")" | tr -d " ")"' killed
   test_file two : a
-  exits 1 "$made/tests/run.sh" one two; has "ok    two: a"; has "FAIL  one: killed: it was killed"
+  # Its place is free again for the next: with one alone, too.
+  COH_AT_ONCE=1 exits 1 "$made/tests/run.sh" one two; has "ok    two: a"; has $'it was killed\nFAIL  one: killed'
+  has $'1 failed:\n  one: killed'
 }
 
 a_file_that_breaks_counts_as_failed() {
