@@ -128,6 +128,10 @@ fn alias(name: &str) -> &str {
 
 /// As in sidebar.sh.
 pub fn config_path() -> PathBuf {
+    #[cfg(test)]
+    if let Some(home) = crate::world::home() {
+        return home.join(".config/herdr/config.toml");
+    }
     let set = |name| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
     set("HERDR_CONFIG_PATH")
         .unwrap_or_else(|| set("XDG_CONFIG_HOME").unwrap_or_else(|| crate::home().join(".config")).join("herdr/config.toml"))

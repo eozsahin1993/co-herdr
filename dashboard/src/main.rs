@@ -61,6 +61,10 @@ use theme::Palette;
 use usage::Usage;
 
 pub fn home() -> PathBuf {
+    #[cfg(test)]
+    if let Some(home) = world::home() {
+        return home;
+    }
     env::home_dir().unwrap_or_else(|| PathBuf::from("/"))
 }
 
@@ -72,10 +76,11 @@ pub fn clone() -> PathBuf {
 
 /// The folder of co-herdr's own files. Only bin/installed.sh knows it, so it's asked, once.
 pub fn data() -> &'static str {
-    static DATA: OnceLock<String> = OnceLock::new();
-    if cfg!(test) {
-        return "/nowhere"; // never the real one, and the tests' program is in no clone's dashboard/bin/
+    #[cfg(test)]
+    if let Some(data) = world::data() {
+        return data; // never the real one, and the tests' program is in no clone's dashboard/bin/
     }
+    static DATA: OnceLock<String> = OnceLock::new();
     DATA.get_or_init(|| {
         let script = clone().join("bin/installed.sh");
         match run(&script.to_string_lossy(), &[]) {
@@ -86,9 +91,8 @@ pub fn data() -> &'static str {
 }
 
 /// Where the scripts and the panes remember things.
-pub fn state() -> &'static Path {
-    static STATE: OnceLock<PathBuf> = OnceLock::new();
-    STATE.get_or_init(|| Path::new(data()).join("state"))
+pub fn state() -> PathBuf {
+    Path::new(data()).join("state")
 }
 
 /// A pane's content. `Sync`, as threads of its own keep it up to date while it's drawn.
@@ -134,6 +138,56 @@ fn size_to_print() -> (i64, i64) {
     (set("COLUMNS").unwrap_or(or(cols, 80)), set("LINES").unwrap_or(or(rows, 24)))
 }
 
+/// What a pane takes from around it while it's open: the colors, and whether it moves.
+struct Around {
+    palette: Mutex<Palette>,
+    animated: AtomicBool,
+    /// Whether anybody sees it move. A screen that never rests has `shown` always true, for what it looks at. Its
+    /// animations rest all the same, so only they follow this one, and only once they're on.
+    seen: Arc<Shown>,
+}
+
+impl Around {
+    /// As it is now, and from now on.
+    fn follow<S: Screen>(screen: &Arc<S>, shown: &Arc<Shown>, project: &str) -> Arc<Self> {
+        let seen = if S::RESTS { Arc::clone(shown) } else { Arc::new(Shown::new()) };
+        let around = Arc::new(Around { palette: Mutex::new(theme::palette()), animated: AtomicBool::new(false), seen });
+        let (here, mut settings, mut followed) = (Arc::clone(&around), Watch::new(project), S::RESTS);
+        let mut animate = move || {
+            if !S::MOVES {
+                return;
+            }
+            let Some(value) = settings.news(Key::Animations) else { return };
+            let on = settings::animated(&value);
+            if on && !followed {
+                here.seen.start();
+                followed = true;
+            }
+            if here.animated.swap(on, Relaxed) != on {
+                live::ring();
+            }
+        };
+        animate(); // before the first frame, or the first bars would be there at once instead of growing
+        let (here, screen) = (Arc::clone(&around), Arc::clone(screen));
+        every(shown, 5, 60, move || {
+            here.recolor();
+            screen.follow();
+            animate();
+        });
+        around
+    }
+
+    fn palette(&self) -> Palette {
+        *self.palette.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// herdr's theme, also after the user or the terminal changes it.
+    fn recolor(&self) {
+        *self.palette.lock().unwrap_or_else(PoisonError::into_inner) = theme::palette();
+        theme::keep_claude_dressed();
+    }
+}
+
 /// Print the screen's content, or keep it drawn until the pane closes.
 fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool, chat: bool) {
     if chat {
@@ -157,44 +211,12 @@ fn show<S: Screen>(screen: Arc<S>, shown: &Arc<Shown>, project: &str, once: bool
             *heard.lock().unwrap_or_else(PoisonError::into_inner) = panic.to_string();
         }
     }));
-    let palette = Arc::new(Mutex::new(theme::palette()));
-    // A screen that never rests has `shown` always true, for what it looks at. Its animations rest all
-    // the same, so only they follow this one, and only once they're on.
-    let seen = if S::RESTS { Arc::clone(shown) } else { Arc::new(Shown::new()) };
-    let animated = Arc::new(AtomicBool::new(false));
-    let (sees, animates, mut settings, mut followed) = (Arc::clone(&seen), Arc::clone(&animated), Watch::new(project), S::RESTS);
-    let mut animate = move || {
-        if !S::MOVES {
-            return;
-        }
-        let Some(value) = settings.news(Key::Animations) else { return };
-        let on = settings::animated(&value);
-        if on && !followed {
-            sees.start();
-            followed = true;
-        }
-        if animates.swap(on, Relaxed) != on {
-            live::ring();
-        }
-    };
-    animate(); // before the first frame, or the first bars would be there at once instead of growing
-               // herdr's theme, also after the user or the terminal changes it.
-    let wears = Arc::clone(&palette);
-    let recolor = move || {
-        *wears.lock().unwrap_or_else(PoisonError::into_inner) = theme::palette();
-        theme::keep_claude_dressed();
-    };
-    let (follows, recolors) = (Arc::clone(&screen), recolor.clone());
-    every(shown, 5, 60, move || {
-        recolors();
-        follows.follow();
-        animate();
-    });
+    let around = Around::follow(&screen, shown, project);
     Arc::clone(&screen).start();
-    let colors = || *palette.lock().unwrap_or_else(PoisonError::into_inner);
-    let frame = |cols, rows, beat| screen.frame(cols, rows, &colors(), beat);
+    let frame = |cols, rows, beat| screen.frame(cols, rows, &around.palette(), beat);
     let press = |press| screen.press(press);
-    let ended = live::live(frame, || animated.load(Relaxed), || seen.now(), recolor, press, (S::RESTS, S::CLICKS), guard);
+    let (animated, seen) = (|| around.animated.load(Relaxed), || around.seen.now());
+    let ended = live::live(frame, animated, seen, || around.recolor(), press, (S::RESTS, S::CLICKS), guard);
     let (left, status) = screen.leave();
     if ended.is_err() {
         fail(&words.lock().unwrap_or_else(PoisonError::into_inner));
@@ -260,3 +282,7 @@ fn main() {
         show(Arc::new(Usage::new(tokens, Arc::clone(&shown))), &shown, &name, has("--once"), has("--chat"));
     }
 }
+
+#[cfg(test)]
+#[path = "tests/world.rs"]
+mod world;
