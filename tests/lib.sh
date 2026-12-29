@@ -6,7 +6,12 @@ set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 suite=$(basename "$0" .sh); suite=${suite#test-}
-failures=0
+failures=0 checks_seen=0 checks_run=() check_names=() check_pids=()
+# run.sh lets the checks of all files run side by side: each takes a byte from this pipe first, and puts it
+# back. With --part it has only every so many-th check run: which part, of how many, and where this file starts.
+if [[ -p ${COH_SLOTS:-} ]]; then exec 8<>"$COH_SLOTS"; else COH_SLOTS=""; fi
+read -r check_part check_parts check_first <<<"${COH_PART:-0 1 0}"
+export -n COH_SLOTS COH_PART  # for this file alone, and not for what it runs
 
 # Nothing of the caller's herdr, gh or git may reach the tests.
 while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(HERDR_|GIT_|GH_|GITHUB_|XDG_(CONFIG|STATE)_HOME$|CLAUDE_CODE_(IDLE|AUTO)_COMPACT)')
@@ -60,14 +65,49 @@ setup() {
 }
 
 check() {
+  local i=$checks_seen output slot begun
+  checks_seen=$((checks_seen + 1)); check_names+=("$1")
+  (( (i + check_first) % check_parts == check_part )) || return 0
+  if [[ -z $COH_SLOTS ]]; then one_check "$1" || failures=$((failures + 1)); return 0; fi
+  checks_run+=("$i"); output="${COH_SLOTS%/*}/$suite.$i"
+  until read -r -n 1 -t 5 -u 8 slot; do lost_slots; done
+  begun=$SECONDS
+  { one_check "$1" >"$output" 8>&-; echo "$? $((SECONDS - begun)) $suite: ${1//_/ }" >"$output.status"; printf '%s' "$slot" >&8; } &
+  check_pids[i]=$!
+}
+# lost_slots: a check that was killed, as when memory runs out, can't put its slot back. Then this does, once.
+lost_slots() {
+  local i output
+  for i in "${checks_run[@]}"; do
+    output="${COH_SLOTS%/*}/$suite.$i"
+    if [[ -n ${check_pids[i]:-} ]] && ! kill -0 "${check_pids[i]}" 2>/dev/null && [[ ! -e $output.status ]]; then
+      echo "      it was killed" >>"$output"; echo "FAIL  $suite: ${check_names[i]//_/ }" >>"$output"
+      echo "137 0 $suite: ${check_names[i]//_/ }" >"$output.status"; printf . >&8
+    fi
+  done
+}
+one_check() {
   local status
   ( setup && "$1" ) 2>&1
   status=$?
-  if [[ $status -eq 0 ]]; then echo "ok    $suite: ${1//_/ }"
-  else echo "FAIL  $suite: ${1//_/ }"; failures=$((failures + 1)); fi
+  if [[ $status -eq 0 ]]; then echo "ok    $suite: ${1//_/ }"; else echo "FAIL  $suite: ${1//_/ }"; fi
+  return "$status"
 }
 
-finish() { [[ $failures -eq 0 ]]; exit; }
+# finish: those that ran side by side are printed here, in their order. It leaves a mark, as without this their failures
+# would show nowhere: run.sh fails a file that ends without it.
+finish() {
+  local i output status
+  wait; [[ -z $COH_SLOTS || ${#checks_run[@]} -eq 0 ]] || lost_slots
+  for i in ${checks_run[@]+"${checks_run[@]}"}; do
+    output="${COH_SLOTS%/*}/$suite.$i" status=""
+    cat "$output"
+    read -r status _ <"$output.status"
+    [[ $status == 0 ]] || failures=$((failures + 1))
+  done
+  [[ -z $COH_SLOTS ]] || : >"${COH_SLOTS%/*}/$suite.finished"
+  [[ $failures -eq 0 ]]; exit
+}
 
 fail() { printf '      %s\n' "$@"; exit 1; }
 
@@ -152,5 +192,5 @@ by_hand() {
   printf -- '# app\n\n- %s: %s\n' "$1" "$2" >"$HOME/.config/heel/projects/app.md"
 }
 
-# commit <dir>: a new commit there.
-commit() { git -C "$1" commit -q --allow-empty -m "work"; }
+# commit <dir> [<message>]: a new commit there. Two on the same parent within a second are one without another message.
+commit() { git -C "$1" commit -q --allow-empty -m "${2:-work}"; }

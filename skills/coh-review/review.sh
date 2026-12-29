@@ -39,11 +39,12 @@ if [[ ${1:-} == "done" ]]; then
   note "{\"said\": \"$3\"}"   # until git has it
   in_repo() { git -C "$repo" "$@" 2>/dev/null; }
   get() { in_repo config --get "branch.$branch.$1" || true; }
-  # config <args>: another git may have the file locked for a moment.
+  # config <args>: another git may have the file locked for a moment. A recent git waits a second for that itself, each
+  # time: with that, all tries would take longer than Claude Code gives the hook.
   config() {
     local status _
     for _ in {1..25}; do
-      status=0; in_repo config "$@" || status=$?
+      status=0; in_repo -c core.configLockTimeout=0 config "$@" || status=$?
       [[ $status -ne 0 && $status -ne 5 ]] || return 0   # 5: what is to be taken out isn't there
       sleep 0.2
     done

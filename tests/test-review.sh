@@ -201,7 +201,8 @@ a_locked_git_config_loses_no_verdict() {
   local lock="$repo/.git/config.lock"
   topic; green; reads coordinator c1 check
   : >"$lock"; (sleep 1; rm "$lock") & ends coordinator c1 "verdict: ok"; wait; row "your review"
-  # For longer than it waits: it says so, and the end of the next turn tries again.
+  # For longer than it waits, which is as many tries here, but no time: it says so, and the end of the next turn tries again.
+  mkdir "$T/bin"; printf '#!/bin/sh\n:\n' >"$T/bin/sleep"; chmod +x "$T/bin/sleep"; export PATH="$T/bin:$PATH"
   git config --unset branch.feat/x.coordChecked; reads coordinator c2 check
   : >"$lock"; ends coordinator c2 "verdict: ok"; has "could not be written"; equals "$(mark coordChecked)" none; rm "$lock"
   event coordinator Stop "$(running)"; row "your review"; equals "$(open)" 0
