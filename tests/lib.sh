@@ -152,5 +152,5 @@ by_hand() {
   printf -- '# app\n\n- %s: %s\n' "$1" "$2" >"$HOME/.config/heel/projects/app.md"
 }
 
-# commit <dir>: a new commit there.
-commit() { git -C "$1" commit -q --allow-empty -m "work"; }
+# commit <dir> [<message>]: a new commit there. Two on the same parent within a second are one without another message.
+commit() { git -C "$1" commit -q --allow-empty -m "${2:-work}"; }
