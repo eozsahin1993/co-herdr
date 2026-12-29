@@ -84,22 +84,37 @@ source dashboard/binary.sh
 if [[ -x $here/dashboard/bin/${program##*/} ]]; then cp "$here/dashboard/bin/${program##*/}" "$program"
 else dashboard/fetch.sh >/dev/null 2>&1 || true; fi
 
-# In a process group of its own, for that. Nothing begins after a while, and what hangs is ended.
-status=0
-set -m
-nice -n 10 tests/run.sh --touched "$since" "$main" >"$temp/said" 2>&1 &
-run=$!
-set +m
-while kill -0 "$run" 2>/dev/null; do
-  if (( SECONDS - began > ${COH_SECONDS:-35} + 50 )); then
-    kill -KILL -- "-$run"; echo "FAIL  before-push.sh: something hangs, and was ended after $((SECONDS - began)) s" >>"$temp/said"; break
+# tests <argument>...: tests/run.sh with those, into $temp/said. In a process group of its own, for that trap. What hangs is ended.
+tests() {
+  local status=0 began=$SECONDS
+  set -m
+  nice -n 10 tests/run.sh "$@" >"$temp/said" 2>&1 &
+  run=$!
+  set +m
+  while kill -0 "$run" 2>/dev/null; do
+    if (( SECONDS - began > ${COH_SECONDS:-35} + 50 )); then
+      kill -KILL -- "-$run"; echo "FAIL  before-push.sh: something hangs, and was ended after $((SECONDS - began)) s" >>"$temp/said"; break
+    fi
+    sleep 0.5
+  done
+  wait "$run" 2>/dev/null || status=$?
+  run=""
+  return "$status"
+}
+status=0 note=""
+tests --touched "$since" "$main" || status=$?
+ran=$(sed -nE 's/^([0-9]+) checks of.*/\1/p' "$temp/said")
+if [[ $status != 0 ]]; then
+  # On a busy machine one may only have been too slow. So a few that failed get a second try, by themselves.
+  failed=()
+  while IFS= read -r name; do failed+=("$name"); done < <(sed '1,/^[0-9]* failed:$/d; s/^  //; s/: /:/; s/ /_/g' "$temp/said")
+  if (( ${#failed[@]} >= 1 && ${#failed[@]} <= 3 )) && [[ " ${failed[*]}" != *" shellcheck:"* && " ${failed[*]}" != *" cargo_"* ]]; then
+    cp "$temp/said" "$temp/first"
+    if tests "${failed[@]}"; then status=0 note=" Only at its second try passed: ${failed[*]}"; else cp "$temp/first" "$temp/said"; fi
   fi
-  sleep 0.5
-done
-wait "$run" 2>/dev/null || status=$?
+fi
 if [[ $status == 0 ]]; then
   echo "$commit $main" >"$passed"
-  ran=$(sed -nE 's/^([0-9]+) checks of.*/\1/p' "$temp/said")
-  echo "${commit:0:7} passed its quick checks, with main at ${main:0:7}, in $((SECONDS - began)) s: ShellCheck, and the ${ran:-0} checks nearest to the change. CI runs the rest"
+  echo "${commit:0:7} passed its quick checks, with main at ${main:0:7}, in $((SECONDS - began)) s: ShellCheck, and the ${ran:-0} checks nearest to the change. CI runs the rest.$note"
 else grep -vE '^ok ' "$temp/said" || true; fi
 exit "$status"

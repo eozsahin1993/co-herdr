@@ -9,6 +9,7 @@ In a terminal:
 ```bash
 tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
 tests/run.sh sweep    # one test file: tests/test-sweep.sh
+tests/run.sh run:a_single_check_can_be_run    # one check of it
 tests/run.sh --lints  # only ShellCheck and the Rust
 ```
 
@@ -28,6 +29,7 @@ checked again.
 - **What it runs** is ShellCheck on every script, the Rust lints if the panes' program changed, and the checks nearest to the change:
   first those that read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`).
   After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many, and CI runs the rest.
+  One that fails gets a second try by itself, as it may only have been too slow. The message then names it.
 - **On the commit itself**, in a clone that is gone afterwards, with `main` merged in as CI does it. What isn't committed doesn't count.
 - **Your own push in a terminal is never held up.** When a session of Claude's begins here, `.claude/settings.json` has
   `tests/before-push.sh --install` put a `pre-push` hook in the clone's `.git/hooks`, for all its worktrees. It lets everything

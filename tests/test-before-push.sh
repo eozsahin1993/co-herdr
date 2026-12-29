@@ -123,6 +123,14 @@ EOF
   equals "$(LC_ALL=C sort "$T/known" | diff - "$T/all")" ""
 }
 
+# As on a machine that's too busy just then.
+what_fails_once_gets_a_second_try() {
+  made_up; a_test apple "echo x >>'$T/tries'; (( \$(wc -l <'$T/tries') > 1 )) || fail 'too slow'"; save "a slow one"
+  passes git push origin feat/x; has "Only at its second try passed: apple:works"; equals "$(wc -l <"$T/tries" | tr -d ' ')" 2
+  a_test apple "echo x >>'$T/tries'; fail 'broken'"; save broken
+  exits 1 git push origin feat/x; has "FAIL  apple: works"; equals "$(wc -l <"$T/tries" | tr -d ' ')" 4
+}
+
 after_a_while_none_begins() {
   made_up; script bin/apple.sh 'echo from a tree'; save "a mistake"
   export COH_SECONDS=0; passes git push origin feat/x; has "the 0 checks nearest to the change. CI runs the rest"
@@ -151,6 +159,7 @@ check only_claudes_pushes_of_branches_are_held
 check it_is_there_in_every_worktree_and_leaves_other_hooks_alone
 check the_nearest_checks_come_first
 check it_knows_every_check
+check what_fails_once_gets_a_second_try
 check after_a_while_none_begins
 check stopped_it_leaves_nothing_running
 finish

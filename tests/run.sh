@@ -4,6 +4,7 @@
 #
 #   tests/run.sh                      everything
 #   tests/run.sh <name>...            only tests/test-<name>.sh, without the rest
+#   tests/run.sh <name>:<check>...    only those checks, as the functions are called
 #   tests/run.sh --lints              only ShellCheck and the Rust
 #   tests/run.sh --part <n>/<parts>   without those, every <parts>th check of all test files, from the <n>th on, counted
 #                                     from 0. CI runs all parts, on a machine each
@@ -100,7 +101,16 @@ start_touched() {
   done
 }
 
-part="0 1"
+# start_checks <name>:<check>...
+start_checks() {
+  local files=() file round=0
+  printf '%s 0\n' "$@" >"$results/rounds"
+  export COH_UNTIL=9999999999
+  while IFS= read -r file; do files+=("tests/test-$file.sh"); done < <(printf '%s\n' "${@%%:*}" | sort -u)
+  start_tests "${files[@]}"
+}
+
+part="0 1" wanted=0
 case ${1:-} in
   "") start_lints; start_tests tests/test-*.sh ;;
   --lints) start_lints ;;
@@ -112,6 +122,7 @@ case ${1:-} in
   --touched)
     [[ $# -eq 3 ]] || { echo "run.sh: --touched takes two commits" >&2; exit 2; }
     start_touched "$2" "$3" ;;
+  *:*) wanted=$#; start_checks "$@" ;;
   *) set -- "${@/#/tests/test-}"; start_tests "${@/%/.sh}" ;;
 esac
 
@@ -130,6 +141,8 @@ for i in "${!names[@]}"; do
   if [[ -n $why ]]; then echo "FAIL  ${names[$i]}: $why"; failed+=("${names[$i]}: $why"); fi
 done
 
+ran=$(find "$results" -name '*.*.status' | wc -l)
+if (( ran < wanted )); then echo "FAIL  run.sh: $((wanted - ran)) of these checks aren't there"; failed+=("run.sh: $((wanted - ran)) of these checks aren't there"); fi
 echo
 # <exit status> <seconds> <check>
 sort -k 2nr "$results"/*.*.status 2>/dev/null | awk '{ n++; if (n <= 5) { s = $2; $1 = $2 = ""; slow = slow "\n  " s " s" $0 } } END { if (n) print n " checks of the test files. The slowest:" slow }'
