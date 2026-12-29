@@ -3,7 +3,7 @@
 use super::logic::{Facts, Length, Limits, Total, Used, Window};
 use crate::ui::draw::{first, mix, plain, s, span, Line};
 use crate::ui::live::Beat;
-use crate::ui::theme::{self, Palette, WHITE};
+use crate::ui::theme::{light, Palette, WHITE};
 use std::collections::HashMap;
 
 const SIDE: [&str; 8] = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
@@ -220,7 +220,7 @@ pub fn bar(limits: &Limits, cols: Option<f64>, now: f64) -> String {
     let show = |window: &Window| {
         let Used::Percent(used) = window.used(now) else { return None };
         let full = ((used / 10.0 + 0.5) as usize).min(10);
-        let dot = theme::light(used);
+        let dot = light(used);
         let left = window.resets.map(|resets| span(resets - now));
         Some(if narrow {
             format!("{dot} {used:.0}%{}", left.map_or(String::new(), |left| format!(" {left}")))

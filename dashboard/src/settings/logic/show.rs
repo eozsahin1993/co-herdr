@@ -5,7 +5,7 @@ use super::catalog::{Key, Role, KEYS};
 use super::in_force::Whose;
 use super::lines::as_items;
 use crate::settings::data::agents::Agents;
-use crate::settings::data::files::{path, In, Result};
+use crate::settings::data::files::{In, Result};
 use crate::settings::Settings;
 
 /// A setting in force.
@@ -75,7 +75,7 @@ fn meant<'a>(model: &'a str, effort: &'a str) -> (&'a str, &'a str) {
 impl Settings {
     /// Outside a repo and without any settings yet, it's about those for all projects.
     pub fn for_all_outside(&mut self) {
-        let there = [&self.files.own, &self.files.notes].iter().any(|name| path(name).exists());
+        let there = [In::Own, In::Notes].into_iter().any(|file| self.files.is_there(file));
         self.is_shared = self.is_shared || !(self.is_project || there);
     }
 
@@ -123,7 +123,7 @@ impl Settings {
             shown.settings.push(setting);
         }
         let (own, notes) = (files.said(In::Own)?, files.said(In::Notes)?);
-        let there = [&files.shared, &files.own, &files.notes].into_iter().filter(|name| path(name).exists());
+        let there = [In::Shared, In::Own, In::Notes].into_iter().filter(|&file| files.is_there(file));
         Ok(Shown {
             merge_for_all: (!shared.value(Key::Merge).is_empty()).then(|| files.shared.clone()),
             more: own.more(),
@@ -131,7 +131,7 @@ impl Settings {
             rules: notes.rules(false),
             rules_for_all: shared.rules(true),
             next: notes.next(),
-            files: there.cloned().collect(),
+            files: there.map(|file| files.path(file).to_owned()).collect(),
             ..shown
         })
     }

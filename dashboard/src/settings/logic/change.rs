@@ -2,9 +2,8 @@
 
 use super::catalog::{split_words, Key, Role};
 use crate::settings::data::agents::COORDINATOR;
-use crate::settings::data::files::{path, readable, In, Result};
+use crate::settings::data::files::{In, Result};
 use crate::settings::Settings;
-use crate::system::TooLong;
 use std::cell::RefCell;
 
 /// How a value is written.
@@ -59,9 +58,8 @@ impl Settings {
         let Some(role) = key.role() else { return Ok(String::new()) };
         // Both files are looked at while it's set: not half of it, then.
         for file in [In::Own, In::Shared] {
-            let name = self.files.path(file);
-            if path(name).exists() && !readable(name) {
-                return Err(format!("can't read {name}, so nothing was changed"));
+            if self.files.is_shut(file) {
+                return Err(format!("can't read {}, so nothing was changed", self.files.path(file)));
             }
         }
         let on = self.runs_on(role)?;
@@ -270,7 +268,7 @@ impl Settings {
     pub fn say_what_can_start(&mut self, key: Key) {
         match self.can_start(key) {
             Ok(topics) => topics.into_iter().for_each(|topic| self.say(topic)),
-            Err(TooLong) => self.warn(format!(
+            Err(_) => self.warn(format!(
                 "settings.sh: herdr doesn't answer, so it isn't known which queued topics can start now. Ask again later: {} --next",
                 self.queue
             )),

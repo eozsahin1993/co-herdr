@@ -195,6 +195,15 @@ impl Files {
         }
     }
 
+    pub fn is_there(&self, file: In) -> bool {
+        path(self.path(file)).exists()
+    }
+
+    /// Whether it's there but can't be read.
+    pub fn is_shut(&self, file: In) -> bool {
+        self.is_there(file) && !readable(self.path(file))
+    }
+
     /// What that file says. One that isn't there says nothing. It fails if it can't be read: nothing may go on then as if it
     /// said nothing.
     pub fn said(&self, file: In) -> Result<&Lines> {
