@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# tests/run.sh and lib.sh's check, with test files made up here: in parts, as in CI, every check runs once, and nothing that
+# goes wrong is lost.
+# shellcheck source=tests/lib.sh
+source "$(dirname "$0")/lib.sh"
+
+# made_up: the two of them in a folder of their own, with a program that needs no building.
+made_up() {
+  made="$T/made"
+  mkdir -p "$made/tests/fakes" "$made/dashboard"
+  cp "$root/tests/run.sh" "$root/tests/lib.sh" "$made/tests/"
+  echo 'program=/bin/ls' >"$made/dashboard/binary.sh"
+}
+# test_file <name> <what each check does> <check>...
+test_file() {
+  local name=$1 does=$2 check; shift 2
+  # shellcheck disable=SC2016
+  { echo 'source "$(dirname "$0")/lib.sh"'
+    for check in "$@"; do echo "$check() { echo \"$name $check\" >>'$T/ran'; $does; }"; done
+    printf 'check %s\n' "$@" finish | sed 's/^check finish$/finish/'; } >"$made/tests/test-$name.sh"
+}
+ran() { sort "$T/ran"; : >"$T/ran"; }
+
+in_parts_every_check_runs_once() {
+  local all part parts
+  made_up
+  test_file one : a b c d e f g; test_file two : a; test_file three : a b c
+  passes "$made/tests/run.sh" one two three; all=$(ran); equals "$(wc -l <<<"$all" | tr -d ' ')" 11
+  for parts in 1 2 4 13; do
+    for ((part = 0; part < parts; part++)); do passes "$made/tests/run.sh" --part "$part/$parts"; done
+    equals "$(ran)" "$all"
+  done
+  # A new file, named nowhere.
+  test_file new : x y
+  for part in 0 1 2; do passes "$made/tests/run.sh" --part "$part/3"; done
+  equals "$(ran)" "$(sort <<<"$all"$'\nnew x\nnew y')"
+  for part in 3/3 4/3 1 x/2 ""; do exits 2 "$made/tests/run.sh" --part "$part"; done
+}
+
+# The matrix gives each machine its own, and a failed one stops no other.
+ci_runs_all_parts() {
+  local workflow; workflow=$(cat "$root/.github/workflows/checks.yml")
+  # shellcheck disable=SC2016
+  [[ $workflow == *'tests/run.sh --part ${{ strategy.job-index }}/${{ strategy.job-total }}'* ]] || fail "not by the number of machines"
+  [[ $workflow == *"fail-fast: false"* ]] || fail "a failure stops the others"
+  [[ $workflow == *"tests/run.sh --lints"* ]] || fail "no lints"
+}
+
+a_failure_shows_in_its_own_part() {
+  made_up
+  test_file one : a b; test_file two 'fail "not two"' a
+  exits 1 "$made/tests/run.sh" one two
+  has "ok    one: a"; has "ok    one: b"; has "      not two"; has "FAIL  two: a"; has $'1 failed:\n  two: a'
+  run "$made/tests/run.sh" --part 0/3; local first=$status
+  run "$made/tests/run.sh" --part 1/3; local second=$status
+  run "$made/tests/run.sh" --part 2/3; equals "$((first + second + status))" 1
+}
+
+# As when memory runs out. The checks beside it are printed all the same.
+one_that_is_killed_counts_as_failed() {
+  made_up
+  # shellcheck disable=SC2016
+  test_file one 'sh -c "echo \$PPID" >"$T/me"; kill -9 "$(ps -o ppid= -p "$(cat "$T/me")" | tr -d " ")"' killed
+  test_file two : a
+  # Its place is free again for the next: with one alone, too.
+  COH_AT_ONCE=1 exits 1 "$made/tests/run.sh" one two; has "ok    two: a"; has $'it was killed\nFAIL  one: killed'
+  has $'1 failed:\n  one: killed'
+}
+
+a_file_that_breaks_counts_as_failed() {
+  made_up
+  test_file one : a; echo 'nonsense(' >"$made/tests/test-two.sh"
+  exits 1 "$made/tests/run.sh" one two; has "ok    one: a"; has "FAIL  tests/test-two.sh: exited"
+  exits 1 "$made/tests/run.sh" --part 0/2; has "FAIL  tests/test-two.sh: exited"
+  exits 1 "$made/tests/run.sh" gone; has "there is no tests/test-gone.sh"
+}
+
+only_as_many_at_once_as_it_may() {
+  local most
+  made_up
+  test_file one "echo start >>'$T/log'; sleep 0.3; echo end >>'$T/log'" a b c d e f
+  COH_AT_ONCE=2 passes "$made/tests/run.sh" one
+  most=$(awk '/start/ { n++; if (n > most) most = n } /end/ { n-- } END { print most }' "$T/log")
+  equals "$most" 2
+}
+
+check in_parts_every_check_runs_once
+check ci_runs_all_parts
+check a_failure_shows_in_its_own_part
+check one_that_is_killed_counts_as_failed
+check a_file_that_breaks_counts_as_failed
+check only_as_many_at_once_as_it_may
+finish
