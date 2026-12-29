@@ -48,10 +48,20 @@ no_without_a_review_unless_the_user_wants_none() {
   refused "no review of feat/x is known, only one of ${reviewed:0:7}"
 }
 
-# Set back on GitHub, but not here: what is to be merged was in the review.
-a_review_of_a_later_commit_counts() {
-  ready; commit "$path" "taken back"; git config branch.feat/x.coordReviewed "$(git rev-parse feat/x)"
-  passes "$may_merge" feat/x "$head"; has "yes  pull request #7, with --match-head-commit $head"
+# Set back on GitHub, and first not here: the review was of something else, which can have reverted this very commit.
+one_that_was_set_back_is_reviewed_again() {
+  ready; commit "$path" "taken back"; local later; later=$(git rev-parse feat/x); git config branch.feat/x.coordReviewed "$later"
+  refused "the review of feat/x was of ${later:0:7}, a later commit that it was set back from: "; has "git reset --keep ${head:0:7}. Then have ${head:0:7} reviewed"
+  git -C "$path" reset -q --keep "$head"; refused "the review of feat/x was of ${later:0:7}, a later commit that it was set back from: have ${head:0:7} reviewed"; lacks "git reset"
+}
+
+# Stacked: a review of the upper one says nothing about the lower one.
+a_review_of_the_one_on_top_isnt_its_own() {
+  ready; git config --unset branch.feat/x.coordReviewed
+  git worktree add -q -b feat/y "$T/worktrees/feat-y" feat/x; commit "$T/worktrees/feat-y" "on top"
+  git config branch.feat/y.coordReviewed "$(git rev-parse feat/y)"; refused "no review of feat/x is known: "
+  # Nor if the lower one isn't here under its name, so that the upper one is asked.
+  git -C "$path" checkout -q --detach; git branch -q -D feat/x; refused "no review of feat/x is known, only one of"
 }
 
 # bin/guard.sh lets only a commit through that has this mark.
@@ -167,7 +177,8 @@ wrong_calls_are_refused() {
 check yes_when_nothing_is_in_the_way
 check no_without_a_passed_final_check_of_that_commit
 check no_without_a_review_unless_the_user_wants_none
-check a_review_of_a_later_commit_counts
+check one_that_was_set_back_is_reviewed_again
+check a_review_of_the_one_on_top_isnt_its_own
 check a_yes_leaves_a_mark_and_a_no_takes_it_off
 check one_from_a_fork_is_the_users_to_merge
 check it_begins_with_the_settings_in_force

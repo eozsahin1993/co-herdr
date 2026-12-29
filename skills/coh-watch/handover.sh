@@ -53,7 +53,7 @@ if [[ -z $file ]]; then
   file=$(turn_file "${its%%$'\t'*}" "${its#*$'\t'}")
 fi
 
-facts=() review_setting=""
+facts=() review_setting="" head=""
 fact() { facts+=("$1"); }
 if tree=$(turn_tree "$file") && cd "$tree"; then
   review_setting=$("$here/../coh-settings/settings.sh" get Review 2>/dev/null) || review_setting=""
@@ -65,8 +65,9 @@ if tree=$(turn_tree "$file") && cd "$tree"; then
     (( changed == 0 )) || wrong+=("$((changed)) files have changes that aren't committed: git status")
     if [[ $review_setting != none ]]; then
       reviewed=$(git config --get "branch.$branch.coordReviewed" || true)
-      # By the same rule as may-merge.sh.
-      if [[ -z $reviewed ]] || ! { git merge-base --is-ancestor "$reviewed" HEAD || git merge-base --is-ancestor HEAD "$reviewed"; } 2>/dev/null; then
+      if [[ -n $reviewed ]] && [[ $reviewed != "$head" ]] && git merge-base --is-ancestor HEAD "$reviewed" 2>/dev/null; then
+        wrong+=("the review was of ${reviewed:0:7}, a later commit that the branch was set back from: have ${head:0:7} reviewed")
+      elif [[ -z $reviewed ]] || ! git merge-base --is-ancestor "$reviewed" HEAD 2>/dev/null; then
         wrong+=("no review of $branch is known${reviewed:+, only one of ${reviewed:0:7}, a commit it no longer has}: have its reviewer read it with the coh-review skill's review.sh diff")
       fi
     fi
@@ -129,8 +130,10 @@ fi
 said=$(jq -nc --arg state "$state" --argjson told "$fields" --arg none "$review_setting" --args '$told.fields + {state: $state, facts: $ARGS.positional}
   | if $none == "none" and $state == "ready" then .review = (.review // "none by an agent, as the project has it") else . end' ${facts[@]+"${facts[@]}"})
 name=${file##*/}
+# Without the hook, the last turn that is written down is from before, and says nothing about this one.
+of='.'; turn_hooks "$file" || of='.turn = null'
 # shellcheck disable=SC2016  # the $names are jq's
-turn_change "$file" '.agent = $agent | .role = "lead" | .handover = ($with + {at: now})' "$said" --arg agent "${name%.json}" \
+turn_change "$file" "$of"' | .agent = $agent | .role = "lead" | .handover = ($with + {at: now, turn: .turn.n, commit: $commit})' "$said" --arg commit "$head" --arg agent "${name%.json}" \
   || die "couldn't write $file"
 echo "Handed over as $state$([[ ${#facts[@]} -eq 0 ]] || printf ': %s' "$(printf '%s · ' "${facts[@]}" | sed 's/ · $//')")"
 echo "Now end your turn with your report in plain words, as your last message: the user reads it here."

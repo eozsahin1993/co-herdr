@@ -34,6 +34,15 @@ a_long_brief_counts_as_the_coordinators() {
   lead; prompt $'\n\n<pasted_content id="ab12">\nFrom the coordinator: you are the lead'; stop; sent_back
 }
 
+# What it handed over is out of date then. Each time it does that again, and no more often.
+one_that_goes_on_after_it_handed_over_is_asked_once_more() {
+  lead; asks; passes "$handover" answered </dev/null; stop; let_go
+  itself; stop; sent_back; passes "$handover" answered </dev/null; stop; let_go
+  itself; stop; sent_back; stop "I forget."; let_go
+  itself; stop; let_go; itself; stop; let_go
+  asks; passes "$handover" answered </dev/null; stop; let_go; prompt "thanks"; stop; let_go; itself; stop; let_go
+}
+
 the_users_own_chat_is_never_sent_back() {
   lead; prompt "what does this do?"; stop; let_go
   asks; prompt "use blue instead"; stop; let_go
@@ -46,6 +55,34 @@ nor_one_that_waits_is_on_hold_or_goes_on_already() {
   git config branch.feat/x.coordHold true; asks; stop; let_go
   git config --unset branch.feat/x.coordHold
   asks; event Stop '{stop_hook_active: true, last_assistant_message: "x", background_tasks: []}'; let_go
+}
+
+# As Claude Code gives the hook only the text.
+what_claude_code_types_itself_isnt_the_users() {
+  lead; asks; local text
+  for text in "Your claude.ai usage limit has reset. Continue the task you were working on" "<<autonomous-loop-dynamic>>" "<task-notification>x"; do
+    event StopFailure '{error: "rate_limit"}'; prompt "$text"; equals "$(kept '[.turn.by, .user_wrote, .owed]')" '["itself",null,true]'
+  done
+  # What it has scheduled comes back word for word, here longer than what is kept of it.
+  text="look at the build $(printf 'x%.0s' {1..300})"
+  event Stop "{stop_hook_active: true, session_crons: [{id: \"a\", prompt: \"$text\"}]}"
+  prompt "$text"; equals "$(kept '[.turn.by, .user_wrote]')" '["itself",null]'
+  prompt "look at the build"; equals "$(kept '[.turn.by, .user_wrote != null]')" '["user",true]'
+}
+
+one_that_is_started_again_was_cut_off() {
+  lead; asks; killed; event SessionStart '{source: "compact"}'; equals "$(kept .turn.ended)" null
+  event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.ended != null, .owed]')" '["cut",true,true]'
+  prompt "From the coordinator: go on"; stop; sent_back; stop; event SessionStart '{source: "resume"}'; equals "$(kept .turn.how)" '"done"'
+}
+
+# A lead of this repo runs these tests, and has a file of its own.
+the_tests_leave_the_callers_own_file_alone() {
+  lead; asks; cp "$TURN_FILE" "$T/kept"
+  # shellcheck disable=SC2016
+  equals "$(bash -c 'source "$1/tests/lib.sh"; echo "${TURN_FILE:-none} ${CLAUDE_PID:-none}"' test-x.sh "$root")" "none none"
+  # Nor does anything else that runs in a test write outside its folder.
+  mkdir "$T/only"; COH_ONLY_IN="$T/only" stop; cmp "$T/kept" "$TURN_FILE" || fail "it was written to"
 }
 
 nor_a_worker_or_a_session_without_a_file_for_it() {
@@ -116,9 +153,13 @@ check a_turn_is_written_down
 check nobody_else_can_read_it
 check git_never_sees_it_and_it_goes_with_the_worktree
 check a_lead_that_forgets_is_sent_back_once
+check one_that_goes_on_after_it_handed_over_is_asked_once_more
 check a_long_brief_counts_as_the_coordinators
 check the_users_own_chat_is_never_sent_back
 check nor_one_that_waits_is_on_hold_or_goes_on_already
+check what_claude_code_types_itself_isnt_the_users
+check one_that_is_started_again_was_cut_off
+check the_tests_leave_the_callers_own_file_alone
 check nor_a_worker_or_a_session_without_a_file_for_it
 check nor_where_that_cant_be_written_down
 check one_that_was_killed_while_it_wrote_stops_nobody

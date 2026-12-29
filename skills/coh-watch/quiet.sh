@@ -52,12 +52,12 @@ while IFS=$'\t' read -r ws path; do
   while IFS=$'\t' read -r aws pane name status kind; do
     [[ $aws == "$ws" && ( -z $lead || $name == "$lead" ) ]] || continue
     todo="read" file=$(turn_file "$name" "$path")
-    gave=$(turn_read "$file" '.handover.state // empty')
+    gave=$(turn_now "$file" 'if given then .handover.state else empty end')
     case $status in
       working) todo="wait" ;;
       blocked) ;;
       *) if turn_hooks "$file"; then
-          if [[ -z $gave && $(turn_read "$file" '(.turn.waits // []) | length') -gt 0 ]]; then todo="wait"; fi
+          if [[ -z $gave && $(turn_read "$file" 'if .turn.how == "done" then .turn.waits // [] else [] end | length') -gt 0 ]]; then todo="wait"; fi
         elif herdr pane read "$pane" --source visible 2>/dev/null | shows_background_job "$kind"; then todo="wait"; fi ;;
     esac
     branch=$(git -C "$path" branch --show-current 2>/dev/null || true)

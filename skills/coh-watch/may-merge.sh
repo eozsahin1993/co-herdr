@@ -61,12 +61,16 @@ passed=$(git config --get "branch.$branch.coordChecked" || true)
 [[ $passed == "$checked" ]] || no "no final check has passed ${checked:0:7}${passed:+, only ${passed:0:7}}: have a subagent run the coh-review skill's review.sh check $branch, and do what it says"
 if [[ $("$settings_sh" get Review) != none ]]; then
   # git takes it along to a new name.
-  reviewed=""
+  reviewed="" of=""
   while read -r name; do
-    [[ -n $reviewed || -z $name ]] || reviewed=$(git config --get "branch.$name.coordReviewed" || true)
+    [[ -n $reviewed || -z $name ]] || { reviewed=$(git config --get "branch.$name.coordReviewed" || true); of=$name; }
   done <<<"$branch"$'\n'"${same//,/$'\n'}"
-  # A later commit counts too, as the branch can have been set back since: that review had this one in it.
-  if [[ -z $reviewed ]] || ! { git merge-base --is-ancestor "$reviewed" "$checked" || git merge-base --is-ancestor "$checked" "$reviewed"; } 2>/dev/null; then
+  if [[ $of == "$branch" && -n $reviewed && $reviewed != "$checked" ]] && git merge-base --is-ancestor "$checked" "$reviewed" 2>/dev/null; then
+    # That review doesn't stand for this one: what came after can have taken back just what was wrong here.
+    back=""
+    [[ $(git rev-parse --verify --quiet "refs/heads/$branch") == "$checked" ]] || back="its lead sets it back here too, with: git reset --keep ${checked:0:7}. Then "
+    no "the review of $branch was of ${reviewed:0:7}, a later commit that it was set back from: ${back}have ${checked:0:7} reviewed with the coh-review skill"
+  elif [[ -z $reviewed ]] || ! git merge-base --is-ancestor "$reviewed" "$checked" 2>/dev/null; then
     no "no review of $branch is known${reviewed:+, only one of ${reviewed:0:7}, a commit it no longer has}: its lead, or a subagent of yours if it has none, has it reviewed with the coh-review skill"
   fi
 fi
