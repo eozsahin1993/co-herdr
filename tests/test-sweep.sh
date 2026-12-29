@@ -395,6 +395,9 @@ a_pull_request_of_its_session_is_its_own_too() {
   # A worker's as well, and by the name that the repo had then. Not one of another repo with that number.
   mv "$turns/feat-x.json" "$turns/feat-x-tests.json"; linked example/earlier 8; verdict keep feat/x "its lead has pull request #8 open too, from feat/y"
   linked example/other 8; verdict "done" feat/x "all in main"
+  # One that isn't there is none. Without an answer nobody can tell.
+  linked example/gone 8; verdict "done" feat/x "all in main"; linked example/app 99; verdict "done" feat/x "all in main"
+  linked example/down 8; verdict keep "?" "can't tell what's open in it"; passes "$sweep" --remove-done; not_called "worktree remove"
   # Nor one that is another topic's, or closed: what it has worked with needn't be its own.
   linked example/app 8; workspace w2 "$T/second" feat-y; passes "$sweep"; has "in main"; lacks "from feat/y"
   : >"$FAKE/pulls"; pull closed feat/y 8; sed -i.old '$d' "$FAKE/workspaces"; verdict "done" feat/x "all in main"

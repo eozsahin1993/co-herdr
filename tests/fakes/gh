@@ -30,7 +30,12 @@ done
 
 case "${args[0]:-} ${args[1]:-}" in
   # $FAKE/default-branch: its name, if it isn't main. Empty: it says none. example/earlier is the name that it had before.
+  # example/gone isn't there, and for example/down GitHub gives no answer.
   "repo view")
+    case ${args[2]:-} in
+      example/gone) echo "GraphQL: Could not resolve to a Repository with the name 'example/gone'. (repository)" >&2; exit 1 ;;
+      example/down) echo "HTTP 502: Bad Gateway (https://api.github.com/graphql)" >&2; exit 1 ;;
+    esac
     repo=example/app; if [[ ${args[2]:-} == */* && ${args[2]} != example/earlier ]]; then repo=${args[2]}; fi
     jq -n --arg repo "$repo" --arg name "$(cat "$FAKE/default-branch" 2>/dev/null || echo main)" \
       '{nameWithOwner: $repo, defaultBranchRef: (if $name == "" then null else {name: $name} end)}' | jq -r "$query" ;;
@@ -43,6 +48,7 @@ case "${args[0]:-} ${args[1]:-}" in
   "pr view")
     [[ ! -e $FAKE/no-checks || "${args[*]}" != *statusCheckRollup* ]] || { echo "Resource not accessible by personal access token" >&2; exit 1; }
     pull=$({ cat "$FAKE/pulls" 2>/dev/null || true; } | jq -s --arg branch "${args[2]}" 'map(select(.branch == $branch or (.number | tostring) == $branch) | .baseRefName //= .base | .headRefName //= .branch) | sort_by(.state != "open")[0] // empty | .state |= ascii_upcase')
+    [[ -n $pull || ! ${args[2]} =~ ^[0-9]+$ ]] || { echo "GraphQL: Could not resolve to a PullRequest with the number of ${args[2]}. (repository.pullRequest)" >&2; exit 1; }
     [[ -n $pull ]] || { echo "no pull requests found for branch \"${args[2]}\"" >&2; exit 1; }
     jq -r "$query" <<<"$pull" ;;
   # $FAKE/runs: a JSON array, the newest first. Only runs with a headSha are told apart by commit, and those with a

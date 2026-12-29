@@ -109,9 +109,12 @@ merged_with() {
   done <<<"$heads"
   return 1
 }
+# isnt_there <argument of gh>...: whether GitHub says that there is no such thing, and didn't just fail.
+isnt_there() { [[ $(gh "$@" 2>&1 </dev/null || true) == *"Could not resolve to a "* ]]; }
 # pulls_of <path>: the branches of the open pull requests that the sessions of the lead and the workers there have worked with.
+# Fails if GitHub can't say.
 pulls_of() {
-  local git file id of number
+  local git file id of number is
   git=$(git -C "$1" rev-parse --absolute-git-dir) || return 1
   for file in "$git"/turns/*.json; do
     [[ -e $file && $file != *.settings.json ]] || continue
@@ -119,10 +122,16 @@ pulls_of() {
     [[ -n $id ]] || continue
     while IFS=' ' read -r of number; do  # its caller has set IFS to a tab
       [[ -n $number ]] || continue
-      # The repo may have had another name then. One that can't be read is another one.
-      [[ $of == "$repo" ]] || of=$(gh repo view "$of" --json nameWithOwner --jq .nameWithOwner 2>/dev/null) || continue
-      [[ $of == "$repo" ]] || continue
-      gh pr view "$number" -R "$repo" --json state,headRefName --jq 'select(.state == "OPEN") | .headRefName' || return 1
+      if [[ $of != "$repo" ]]; then  # or this one, by the name that it had then
+        if ! is=$(gh repo view "$of" --json nameWithOwner --jq .nameWithOwner 2>/dev/null); then
+          if isnt_there repo view "$of" --json name; then continue; fi
+          return 1
+        fi
+        [[ $is == "$repo" ]] || continue
+      fi
+      if ! gh pr view "$number" -R "$repo" --json state,headRefName --jq 'select(.state == "OPEN") | .headRefName' 2>/dev/null; then
+        isnt_there pr view "$number" -R "$repo" --json state || return 1
+      fi
     done <<<"$(use_agent "$default_agent" && agent_pulls "$id")"
   done
 }

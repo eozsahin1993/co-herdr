@@ -278,8 +278,8 @@ agent_found_nothing() { echo "No conversation found with session ID: $1"; }
 agent_become() { exec claude "$@"; }
 # agent_transcript <id>: the file with that conversation.
 agent_transcript() { find "$HOME/.claude/projects" -mindepth 2 -maxdepth 2 -name "$1.jsonl" 2>/dev/null | head -1; }
-# agent_pulls <id>: the pull requests that were opened or worked with in that conversation, as Claude Code notes them there. A line
-# each: owner/repo and the number.
+# agent_pulls <id>: the pull requests that were opened or worked with in that conversation, as Claude Code notes them there, also
+# some whose address was only printed. A line each: owner/repo and the number.
 agent_pulls() {
   local file; file=$(agent_transcript "$1")
   [[ -z $file ]] || { grep '^{"type":"pr-link"' "$file" || true; } | jq -r 'select(.prRepository and .prNumber) | "\(.prRepository) \(.prNumber)"' 2>/dev/null | sort -u

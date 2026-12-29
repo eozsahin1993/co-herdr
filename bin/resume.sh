@@ -310,7 +310,7 @@ bring_back() {
 # once, and nothing has to be ended. Without Resume, or if something is missing, it becomes the plain one that herdr starts by itself.
 back() {
   local id=$1 place="" dir file name model="" effort="" no_repo=true mark
-  file=$(agent_transcript "$id") || file=""  # there is no folder with any
+  file=$(agent_transcript "$id") || true  # as when there is no folder with any
   [[ -n $file ]] || die "$(back_found_nothing "$id")"
   dir=$(agent_folder_of "$file")
   cd "$dir" || die "the folder of its conversation can't be opened: $dir"
