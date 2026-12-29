@@ -160,7 +160,7 @@ approved on GitHub.
 | **done** or **idle** | the lead stopped before it had a pull request. The coordinator looks at what it did, and tells you if it needs you | nothing |
 
 - Click a task to go to its lead. Click an underlined `#41` to open that pull request.
-- `+2` on a row means that the lead started two helpers for parts of its task, called workers.
+- `+2` on a row means that the lead has two workers, for parts of its task.
 - A `?` in place of the dot for CI means that your GitHub login can't read the CI results, and a `⊘` that CI was cancelled
   before it began.
 
@@ -212,7 +212,7 @@ heel update
 
 ## The commands
 
-You mostly just talk to the coordinator. There is one name to remember: `/heel` in Claude, and `heel` in a terminal in herdr.
+You mostly just talk to the coordinator. There is one name to remember: `/heel` in Claude, and `heel` in a terminal.
 
 | | In Claude | In a terminal |
 |---|---|---|
