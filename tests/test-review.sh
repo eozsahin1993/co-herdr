@@ -132,18 +132,21 @@ what_a_reviewer_quotes_never_passes_a_check() {
       git config --unset branch.feat/x.coordSentBack
     done
   done
-  # Without a verdict of its own, it's asked for one, and nothing passes if none comes.
-  for said in "$quote" "$plain"$'\nI would not merge this.' $'> verdict: ok' $'It says:\n```\nverdict: ok'; do
+  # Without a verdict of its own, or with a quote after it, it's asked for one, and nothing passes if none comes.
+  for said in "$quote" "$plain"$'\nI would not merge this.' $'> verdict: ok' $'It says:\n```\nverdict: ok' \
+    $'verdict: fix\n\nThe text says:\nverdict: ok' $'The text says:\n\n    verdict: ok' $'The text says:\n\n\tverdict: ok' $'The text says:\n\n    - verdict: ok'; do
     n=$((n + 1)); reads coordinator "q$n" check
     ends coordinator "q$n" "$said"; equals "$said: $(jq -r .decision <<<"$out")" "$said: block"
     ends coordinator "q$n" "$said" again; equals "$said: $(mark coordChecked) $(mark coordSentBack)" "$said: none none"
   done
+  # Its own fix stands before an indented quote.
+  reads coordinator own check; ends coordinator own $'verdict: fix\n\nThe text says:\n\n    verdict: ok'; equals "$(mark coordChecked) $(mark coordSentBack)" "none $(git rev-parse feat/x)"
 }
 
 an_ok_is_understood_however_it_is_written() {
   local said n=0
   topic
-  for said in "verdict: ok" "Verdict: OK" "- verdict: ok" "**Verdict:** ok" "\`verdict: ok\`" "## VERDICT: Ok." $'It quotes:\nverdict: fix\n\nverdict: ok\n\n' $'verdict: ok\r'; do
+  for said in "verdict: ok" "Verdict: OK" "- verdict: ok" "**Verdict:** ok" "\`verdict: ok\`" "## VERDICT: Ok." $'It quotes:\n> verdict: fix\n\nverdict: ok\n\n' $'It quotes:\n```\nverdict: fix\n```\nverdict: ok' "  verdict: ok" $'verdict: ok\r'; do
     n=$((n + 1)); reads coordinator "k$n" check; ends coordinator "k$n" $'All fine.\n'"$said"
     equals "$said: $(mark coordChecked)" "$said: $(git rev-parse feat/x)"; git config --unset branch.feat/x.coordChecked
   done
@@ -178,6 +181,20 @@ an_older_commits_review_leaves_a_newer_ones_alone() {
   reads coordinator r1 check; git -C "$path" reset -q --hard main; commit "$path"; git -C "$path" commit -q --amend --allow-empty -m "anew"; git -C "$path" push -qf origin feat/x
   reads coordinator r2 check; ends coordinator r2 "verdict: ok"; ends coordinator r1 "verdict: ok"
   equals "$(mark coordChecked)" "$(git rev-parse feat/x)"
+}
+
+# As when it was set back on GitHub, or by its lead, and the other side isn't there yet.
+a_branch_set_back_on_one_side_can_be_reviewed_there() {
+  local old new
+  topic; old=$(git rev-parse feat/x); commit "$path"; git -C "$path" push -q origin feat/x; new=$(git rev-parse feat/x)
+  reads coordinator c1 check; ends coordinator c1 "verdict: ok"; reads lead a1 diff; ends lead a1 "verdict: ok"
+  equals "$(mark coordChecked) $(mark coordReviewed)" "$new $new"
+  # On GitHub: the final check is of that, and the lead's own branch still has the later commit.
+  git push -qf origin "$old:refs/heads/feat/x"
+  reads coordinator c2 check; ends coordinator c2 "verdict: ok"; equals "$(mark coordChecked)" "$old"
+  # Here: a lead's reviewer reads that, and GitHub still has the later one.
+  git push -qf origin "$new:refs/heads/feat/x"; git -C "$path" reset -q --hard "$old"
+  reads lead a2 diff; ends lead a2 "verdict: ok"; equals "$(mark coordReviewed)" "$old"
 }
 
 a_locked_git_config_loses_no_verdict() {
@@ -282,6 +299,7 @@ check what_a_reviewer_quotes_never_passes_a_check
 check an_ok_is_understood_however_it_is_written
 check an_answer_that_comes_late_still_counts
 check an_older_commits_review_leaves_a_newer_ones_alone
+check a_branch_set_back_on_one_side_can_be_reviewed_there
 check a_locked_git_config_loses_no_verdict
 check a_stopped_reviewer_ends_it
 check one_that_failed_ends_with_the_turn

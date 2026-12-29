@@ -27,24 +27,26 @@ finish() {
     || jq -nc --arg id "$1" '{systemMessage: "co-herdr: the verdict of review \($id) could not be written to the git config yet. It is tried again at the end of the next turn."}'
 }
 # The verdict of the message that this is about. The last line that begins with "verdict:" decides, whatever markdown or
-# list dash is around it, and anything in it but a plain ok is a fix. An ok also has to be the last line of all. So what
-# a reviewer quotes from the change or the pull request, such as in a code block, never passes a check.
+# list dash is around it, and anything in it but a plain ok is a fix. An ok also has to be the last line of all, and the
+# only verdict: after another one it may be a quote, so it's asked for again. Lines in a code block, also in one that is
+# only indented, count as quotes. So what a reviewer quotes from the change or the pull request never passes a check.
 verdict() {
   get .last_assistant_message | LC_ALL=C awk '
     { line = tolower($0); sub(/\r$/, "", line) }
     line ~ /^[ \t]*(```|~~~)/ { code = !code; last = NR; next }
+    line ~ /^( ? ? ?\t|    )/ { if (line ~ /[^ \t]/) last = NR; next }
     { gsub(/[*_`]/, "", line); sub(/^[ \t#-]+/, "", line); sub(/[ \t]+$/, "", line) }
     line == "" { next }
     { last = NR }
-    !code && line ~ /^verdict[ \t]*:/ { at = NR; said = line; sub(/^verdict[ \t]*:[ \t]*/, "", said); sub(/[.!]+$/, "", said) }
-    END { if (at && said != "ok") print "fix"; else if (at && at == last) print "ok" }'
+    !code && line ~ /^verdict[ \t]*:/ { at = NR; said = line; sub(/^verdict[ \t]*:[ \t]*/, "", said); sub(/[.!]+$/, "", said); if (said != "ok") other = 1 }
+    END { if (at && said != "ok") print "fix"; else if (at && at == last && !other) print "ok" }'
 }
 # answered <id>: ends it with that verdict, or asks for one, once. Without one it has no reviewer any more, but a later
 # answer of the same one still counts.
 answered() {
   local said; said=$(verdict)
   if [[ -z $said && $(get .stop_hook_active) != true && $(jq -r .ended "$data/state/reviews/$1.json") != true ]]; then
-    jq -nc '{decision: "block", reason: "Your answer does not end with a verdict. If you are finished, give it again, and let its last line be, as plain text: verdict: ok if nothing has to be fixed before this is merged, or verdict: fix. If you are not, go on."}'
+    jq -nc '{decision: "block", reason: "Your answer does not end with a verdict. If you are finished, give it again, and let its last line be the only verdict in it, as plain text: verdict: ok if nothing has to be fixed before this is merged, or verdict: fix. If you are not, go on."}'
     exit 0
   fi
   finish "$1" "${said:-none}"
