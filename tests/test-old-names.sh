@@ -73,7 +73,11 @@ what_is_the_users_own_stays() {
   echo mine >"$HOME/.local/bin/coh"; mkdir "$HOME/.claude/skills/coh-watch"; echo mine >"$HOME/.claude/skills/coh-watch/SKILL.md"
   mkdir -p "$T/mine/skills/coh-review"; ln -s "$T/mine/skills/coh-review" "$HOME/.claude/skills/coh-review"
   echo '{"name": "mine"}' >"$HOME/.claude/themes/co-herdr-blue.json"
+  # Links of theirs: to a theme by the name of one of ours, to one that we never had, and to one on a disk that isn't there now.
+  mkdir "$T/mine/themes"; echo '{}' | tee "$T/mine/themes/co-herdr-teal.json" >"$T/mine/themes/co-herdr-mine.json"
+  local name; for name in teal mine gone; do ln -sf "$T/mine/themes/co-herdr-$name.json" "$HOME/.claude/themes/co-herdr-$name.json"; done
   passes "$clone/install.sh" --main
+  equals "$(find "$HOME/.claude/themes" -name 'co-herdr*' | sed 's/.*co-herdr-//' | sort | xargs)" "blue.json gone.json mine.json teal.json"
   equals "$(cat "$HOME/.local/bin/coh" "$HOME/.claude/skills/coh-watch/SKILL.md" "$HOME/.claude/themes/co-herdr-blue.json")" $'mine\nmine\n{"name": "mine"}'
   equals "$(readlink "$HOME/.claude/skills/coh-review")" "$T/mine/skills/coh-review"
   passes "$HOME/.local/bin/heel" uninstall --yes
@@ -101,6 +105,10 @@ each_old_script_runs_the_new_one() {
     equals "$("$T/copy/skills/coh-$file.sh" "a b" c)" "skills/heel-$to.sh a b c"
   done
   for file in start cleanup; do equals "$("$T/copy/skills/coh/$file.sh" x)" "skills/heel/$file.sh x"; done
+  # Through the link in the home, and on a macOS whose readlink knows no -f.
+  mkdir -p "$HOME/.claude/skills" "$T/older"; ln -s "$T/copy/skills/coh-watch" "$HOME/.claude/skills/coh-watch"
+  printf '#!/bin/sh\n[ "$1" != -f ] || exit 1\nexec %s "$@"\n' "$(command -v readlink)" >"$T/older/readlink"; chmod +x "$T/older/readlink"
+  equals "$(PATH="$T/older:$PATH" "$HOME/.claude/skills/coh-watch/hook.sh" x)" "skills/heel-watch/hook.sh x"
   for file in coh coordinator; do equals "$("$T/copy/bin/$file" "a b" c)" "bin/heel a b c"; done
   # And the texts that a lead or a worker was told to read.
   for file in brief lead worker-brief helper-brief; do [[ -s $root/skills/coh-kickoff/$file.md ]] || fail "$file.md is gone"; done
@@ -167,6 +175,9 @@ the_lines_in_herdrs_config_get_the_new_name() {
   # Also with only the key there. And in a config that can't be written, nothing is said: they work as they are.
   printf "# The coordinator of the project you're in: added by co-herdr.\n[[keys.command]]\ncommand = \"heel.open\"\n" >"$HERDR_CONFIG_PATH"
   passes "$root/dashboard/sidebar.sh" --update; equals "$(head -n 1 "$HERDR_CONFIG_PATH")" "# The coordinator of the project you're in: added by Heel."
+  then_config; chmod 444 "$HERDR_CONFIG_PATH"
+  passes "$root/dashboard/sidebar.sh" --update; equals "$out" ""; equals "$(grep -c 'co-herdr\|bin/coh bar' "$HERDR_CONFIG_PATH")" 3
+  chmod 644 "$HERDR_CONFIG_PATH"
 }
 lines_by_the_old_name_can_be_taken_out() {
   then_config

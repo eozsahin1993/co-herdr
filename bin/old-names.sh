@@ -24,9 +24,13 @@ old_lock=herdr-coord-sweep                   # in a repo's .git. A loop from bef
 old_one_works() { echo "$1 goes on working$([[ $1 != coh ]] || echo ", and so does /coh")"; }
 # is_old_name <name>: of a skill or a theme in here, which is there only for who has it already.
 is_old_name() { [[ $1 == coh || $1 == coh-* || $1 == "$old_themes"* ]]; }
-# is_our_theme <file>: a link that install.sh made to one of those, or the one file that the panes' program wrote itself.
+# is_our_theme <file>: a link that install.sh made to one of those, into a clone or to where one was, or the one file that the
+# panes' program wrote itself. A theme of the user's can have such a name too.
 is_our_theme() {
-  if [[ -L $1 ]]; then [[ $(readlink "$1") == */themes/"${1##*/}" ]]
+  local to
+  if [[ -L $1 ]]; then
+    to=$(readlink "$1")
+    [[ $to == */themes/"${1##*/}" && -L ${BASH_SOURCE[0]%/*}/../themes/${1##*/} ]] && [[ ! -e $1 || -e ${to%/themes/*}/roles/coordinator.md ]]
   else [[ ${1##*/} == "${old_themes}theme.json" && -f $1 ]] && grep -F '"co-herdr, as herdr' "$1" >/dev/null; fi
 }
 # has_old_theme: whether a session that is open, or the user's own settings, name one of those themes: without its file,
@@ -62,8 +66,11 @@ unset old_name new_name
 
 # --- Run by an old name ---
 set -euo pipefail
-name=${0##*/} at=$(cd "$(dirname "$0")" && pwd) self=$(readlink -f "$0" 2>/dev/null || echo "$0")
-bin=$(cd -P "$(dirname "$self")" && pwd)
+name=${0##*/} at=$(cd "$(dirname "$0")" && pwd) self=$0
+# Not by readlink -f, which an older macOS doesn't have: the hooks of an open session come through here.
+while bin=$(cd -P "$(dirname "$self")" && pwd); [[ -L $self ]]; do
+  self=$(readlink "$self"); [[ $self == /* ]] || self=$bin/$self
+done
 
 # once <name>: whether this is the first time that the new one is said for it here. If that can't be kept, it isn't said.
 once() {
