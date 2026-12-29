@@ -210,6 +210,68 @@ stopped_it_leaves_nothing_running() {
   for temp in "$temp" "$results" "$own"; do [[ ! -e $temp ]] || fail "$temp is left"; done
 }
 
+# stand_ins: for all that finds processes or ends them, so that no mistake in the script can reach a real one from here. The ones
+# that ps knows are made up, and their numbers are higher than any system's.
+stand_ins() {
+  local tool
+  export STANDS="$T/stand-ins"; mkdir "$STANDS"; export PATH="$STANDS:$PATH"
+  cat >"$STANDS/processes" <<EOF
+999999901 1 999999901 S /Applications/Browser --open https://example.com
+999999902 999999901 999999901 S its child
+999999903 1 999999903 S vi $T/x/notes
+999999904 1 999999904 S vi $T/before-push.abc/notes
+999999905 1 999999905 S vi $T/before-push.gonegone00/notes
+999999906 1 999999906 S vi $T/before-push.linkedlink/notes
+999999907 1 999999907 S bash $T/before-push.0123456789/repo/later.sh
+999999908 999999907 999999907 S sleep 60
+999999909 1 999999910 S one of the group
+EOF
+  script "$STANDS/ps" 'cat "$STANDS/processes"'
+  for tool in kill pkill killall; do script "$STANDS/$tool" 'echo "${0##*/} $*" >>"$STANDS/ended"'; done
+  # bash has a kill of its own, which only a function comes before.
+  kill() { echo "kill $*" >>"$STANDS/ended"; }; pkill() { echo "pkill $*" >>"$STANDS/ended"; }; export -f kill pkill
+  equals "$(bash -c 'type -t kill; type -t pkill; type -P ps')" $'function\nfunction\n'"$STANDS/ps"
+}
+none_ended() { [[ ! -e $STANDS/ended ]] || fail "it ended something, $1" "$(sort -u "$STANDS/ended")"; }
+
+without_a_folder_it_stops_and_ends_nothing() {
+  local how
+  made_up; script bin/apple.sh 'echo from apple # again'; save change; stand_ins
+  # A full disk, one that says nothing of it, and a folder that isn't its own.
+  for how in 'echo "mktemp: No space left on device" >&2; exit 1' : 'echo "$HOME"'; do
+    script "$STANDS/mktemp" "$how"
+    run tests/before-push.sh; none_ended "with $how"; equals "$status" 1; has "mktemp -d gave no folder in "; lacks "passed its"
+  done
+  [[ -d $HOME ]] || fail "it deleted a folder that isn't its own"
+  run git push origin feat/x; none_ended "at a push"; equals "$status" 1; has "mktemp -d gave no folder in "; there feat/x ""
+  rm "$STANDS/mktemp"
+  export TMPDIR="$T/nowhere"; run tests/before-push.sh; none_ended "without a TMPDIR"; equals "$status" 1; has "mktemp -d gave no folder in $T/nowhere"
+}
+
+# The same once more where they are ended, whatever the folder's name is by then.
+nothing_is_ended_or_deleted_but_by_its_own_folder() {
+  local parts name
+  stand_ins; cd "$T" || exit 1
+  mkdir x before-push.abc before-push.0123456789; ln -s x before-push.linkedlink
+  parts=$(for name in its_own ours end_all clean_up; do sed -n "/^$name() {\$/,/^}\$/p" "$root/tests/before-push.sh"; done)
+  # ends <temp>: what the script would end and delete with that. All of these are in this check's own folder, or nowhere.
+  ends() (
+    rm() { echo "rm $*" >>"$STANDS/ended"; }; sleep() { :; }
+    eval "$parts"
+    equals "$(type -t kill rm its_own ours end_all clean_up | sort | uniq -c | tr -d ' ')" 6function
+    # shellcheck disable=SC2034  # for what was just read
+    temp=$1 run=999999910
+    clean_up
+  )
+  for name in "" x "$T/x" "$T/x/" "$T/before-push.abc" before-push.0123456789 "$T/before-push.0123456789/" "$T/before-push.gonegone00" "$T/before-push.linkedlink"; do
+    ends "$name" || fail "with '$name'"; none_ended "with '$name'"
+  done
+  ends "$T/before-push.0123456789" || fail "with its own"
+  equals "$(sed -n 's/^kill -TERM //p' "$STANDS/ended" | tr ' ' '\n' | sort | paste -sd ' ' -)" "999999907 999999908 999999909"
+  equals "$(sed -n 's/^kill -KILL //p' "$STANDS/ended" | tr ' ' '\n' | sort -u | paste -sd ' ' -)" "999999907 999999908 999999909"
+  equals "$(grep '^rm' "$STANDS/ended")" "rm -rf $T/before-push.0123456789"
+}
+
 check one_that_fails_does_not_go_out
 check the_commit_counts_and_not_the_folder
 check it_is_checked_with_main_merged_in
@@ -228,4 +290,6 @@ check a_process_in_a_group_of_its_own_ends_too
 check what_has_failed_counts_also_if_the_run_never_ends
 check after_a_while_none_begins
 check stopped_it_leaves_nothing_running
+check without_a_folder_it_stops_and_ends_nothing
+check nothing_is_ended_or_deleted_but_by_its_own_folder
 finish

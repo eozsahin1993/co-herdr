@@ -72,7 +72,21 @@ git merge-base --is-ancestor "${since:-none}" "$commit" 2>/dev/null || since=$(g
 passed=$(git rev-parse --path-format=absolute --git-path passed-before-push)
 if grep -qxF "$commit $main" "$passed" 2>/dev/null; then echo "${commit:0:7} has passed its quick checks already"; exit 0; fi
 
-temp=$(mktemp -d) && [[ -n $temp && -d $temp ]]
+# The folder of this run, by a name of this script's own. What is ended and deleted at the end goes by it, so without one it stops
+# here, before there is a trap. In "a=$(...) && ...", set -e wouldn't stop it.
+folder=${TMPDIR:-/tmp} folder=${folder%/}
+temp=$(mktemp -d "$folder/before-push.XXXXXXXXXX") || temp=""
+readonly temp
+# its_own: whether $temp is such a folder. Asked again each time before anything is ended or deleted: with an empty name, all that
+# has "//" in its command would be taken for a part of this run, such as whatever has a web address there.
+its_own() {
+  local shape='^/(.+/)?before-push\.[A-Za-z0-9]{10}$'
+  [[ $temp =~ $shape && -d $temp && ! -L $temp && -O $temp ]]
+}
+if [[ -z $temp || ! -d $temp ]] || ! its_own; then
+  echo "FAIL  before-push.sh: mktemp -d gave no folder in $folder, so nothing was checked. Is the disk full, or TMPDIR a folder that isn't there?"
+  exit 1
+fi
 run=""
 # ours [<process>...]: those of them that still run, and all others of the run: its process group, what else has the temp folder in
 # its command, as cleanup.sh --later and its like have a group of their own, and what any of these has started.
@@ -88,20 +102,24 @@ ours() {
 }
 # end_all: first so that each check can still clear its folder away, and after a second for good.
 end_all() {
-  local all n
-  all=$(ours)
+  local all="" n
   for ((n = 0; n < 30; n++)); do
-    [[ -n $all ]] || break
+    its_own || break
     # shellcheck disable=SC2086  # a word for each
+    all=$(ours $all)
+    [[ -n $all ]] || break
+    # shellcheck disable=SC2086
     if (( n == 0 )); then kill -TERM $all 2>/dev/null || true; elif (( n >= 10 )); then kill -KILL $all 2>/dev/null || true; fi
     sleep 0.1
-    # shellcheck disable=SC2086
-    all=$(ours $all)
   done
   run=""
 }
 # All that still runs goes first, also when this is stopped: in a folder that is gone, a check would find the real gh and herdr.
-trap 'end_all; rm -rf "$temp"' EXIT
+clean_up() {
+  end_all
+  if its_own; then rm -rf "$temp"; fi
+}
+trap clean_up EXIT
 trap 'exit 1' INT TERM HUP
 git clone --quiet --shared --no-checkout "$here" "$temp/repo"
 cd "$temp/repo"
