@@ -11,10 +11,13 @@ failures=0 checks_seen=0 checks_run=() check_names=() check_pids=()
 # back. With --part it has only every so many-th check run: which part, of how many, and where this file starts.
 if [[ -p ${COH_SLOTS:-} ]]; then exec 8<>"$COH_SLOTS"; else COH_SLOTS=""; fi
 read -r check_part check_parts check_first <<<"${COH_PART:-0 1 0}"
-export -n COH_SLOTS COH_PART  # for this file alone, and not for what it runs
+# With COH_ROUND, only the checks that tests/touched.py has in that one, and none begins after COH_UNTIL.
+check_round=${COH_ROUND:-} check_until=${COH_UNTIL:-} check_rounds=""
+[[ -z $check_round ]] || check_rounds=$'\n'$(grep "^$suite:" "${COH_SLOTS%/*}/rounds")$'\n'
+export -n COH_SLOTS COH_PART COH_ROUND COH_UNTIL COH_SINCE  # for this file alone, and not for what it runs
 
 # Nothing of the caller's herdr, gh or git may reach the tests. Nor the file with its own turns, if a lead runs them.
-while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(TURN_|CLAUDE_PID$|COH_REVIEW_HOOK$|HERDR_GIT_|GH_|GITHUB_|XDG_(CONFIG|STATE)_HOME$|CLAUDE_CODE_(IDLE|AUTO)_COMPACT)')
+while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(TURN_|CLAUDE_PID$|COH_REVIEW_HOOK$|HERDR_|GIT_|GH_|GITHUB_|XDG_(CONFIG|STATE)_HOME$|CLAUDE_CODE_(IDLE|AUTO)_COMPACT)')
 
 # On macOS, /usr/bin/git and python3 can be Apple's stubs, which look for the real
 # ones on every call: slowly, in a temp HOME. So look them up once, before HOME changes.
@@ -32,6 +35,20 @@ fi
 # shellcheck source=dashboard/binary.sh
 source "$root/dashboard/binary.sh"
 if [[ ! -x $program ]]; then "$root/dashboard/build.sh" >&2 || exit 1; fi
+# publish <clone> [<checksum>]: a program for that clone, as CI publishes it, where its fetch.sh looks for it.
+publish() {
+  export COH_PANES_URL="file://$T/panes"
+  local folder machine sum
+  folder="$T/panes/panes-$(key_of "$1")"
+  mkdir -p "$folder"; : >"$folder/SHA256SUMS"
+  sum=${2:-$( (sha256sum 2>/dev/null || shasum -a 256) <"$program" | awk '{ print $1 }')}
+  for machine in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
+    cp "$program" "$folder/coh-panes-$machine"
+    echo "$sum  coh-panes-$machine" >>"$folder/SHA256SUMS"
+  done
+}
+# key_of <clone>: what its program is named after.
+key_of() { bash -c 'source "$1/dashboard/binary.sh"; echo "$program_key"' _ "$1"; }
 
 # From here on the real settings are out of reach, before any path is made from these. bin/installed.sh
 # refuses any folder outside COH_ONLY_IN. Each check sets them to its own temp folder, so what runs
@@ -68,9 +85,12 @@ check() {
   local i=$checks_seen output slot begun
   checks_seen=$((checks_seen + 1)); check_names+=("$1")
   (( (i + check_first) % check_parts == check_part )) || return 0
+  [[ -z $check_round || $check_rounds == *$'\n'"$suite:$1 $check_round"$'\n'* ]] || return 0
   if [[ -z $COH_SLOTS ]]; then one_check "$1" || failures=$((failures + 1)); return 0; fi
-  checks_run+=("$i"); output="${COH_SLOTS%/*}/$suite.$i"
   until read -r -n 1 -t 5 -u 8 slot; do lost_slots; done
+  if [[ -n $check_round ]] && (( $(date +%s) >= check_until )); then printf '%s' "$slot" >&8; return 0; fi
+  checks_run+=("$i"); output="${COH_SLOTS%/*}/$suite.$i"
+  echo "$i $1" >>"${COH_SLOTS%/*}/$suite.$check_first.begun"
   begun=$SECONDS
   { one_check "$1" >"$output" 8>&-; echo "$? $((SECONDS - begun)) $suite: ${1//_/ }" >"$output.status"; printf '%s' "$slot" >&8; } &
   check_pids[i]=$!
@@ -78,7 +98,7 @@ check() {
 # lost_slots: a check that was killed, as when memory runs out, can't put its slot back. Then this does, once.
 lost_slots() {
   local i output
-  for i in "${checks_run[@]}"; do
+  for i in ${checks_run[@]+"${checks_run[@]}"}; do
     output="${COH_SLOTS%/*}/$suite.$i"
     if [[ -n ${check_pids[i]:-} ]] && ! kill -0 "${check_pids[i]}" 2>/dev/null && [[ ! -e $output.status ]]; then
       echo "      it was killed" >>"$output"; echo "FAIL  $suite: ${check_names[i]//_/ }" >>"$output"
@@ -105,7 +125,7 @@ finish() {
     read -r status _ <"$output.status"
     [[ $status == 0 ]] || failures=$((failures + 1))
   done
-  [[ -z $COH_SLOTS ]] || : >"${COH_SLOTS%/*}/$suite.finished"
+  [[ -z $COH_SLOTS ]] || : >"${COH_SLOTS%/*}/$suite.$check_first.finished"
   [[ $failures -eq 0 ]]; exit
 }
 

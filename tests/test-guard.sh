@@ -225,7 +225,7 @@ guard_of() {
 ends_reviews() {
   equals "$(jq -c '[to_entries[] | select(any(.value[].hooks[]; .command | contains("/coh-watch/hook.sh"))) | .key] - ["SessionStart", "UserPromptSubmit"] | sort' <<<"$1")" \
     '["Interrupt","PostToolUse","SessionEnd","Stop","StopFailure","SubagentStop"]'
-  equals "$(jq -r '.PostToolUse[0].matcher' <<<"$1")" TaskStop
+  [[ $(jq -r '.PostToolUse[0].matcher' <<<"$1") == TaskStop* ]] || fail "it isn't told of a reviewer that was stopped"
   sh -c "$(jq -r '.Stop[0].hooks[0].command' <<<"$1")" <<<'{"hook_event_name": "Stop"}' || fail "the hook fails"
 }
 

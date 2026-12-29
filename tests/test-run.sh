@@ -90,6 +90,49 @@ a_file_that_ends_without_finish_counts_as_failed() {
   test_file one : a; passes "$made/tests/run.sh" one two
 }
 
+# Those of the slow test files about one script. Whoever reads the end of the output has to see it.
+what_is_left_out_is_said() {
+  local since
+  made_up; cp "$root/tests/touched.py" "$made/tests/"; mkdir "$made/bin"
+  test_file one : a b; test_file slow : c d
+  sed "1i\\
+# Slow, and about one script: CI runs it only when that has changed: bin/cart.sh with bin/salt*.txt\\
+# shellcheck source=tests/lib.sh
+" "$made/tests/test-slow.sh" >"$T/slow"; cp "$T/slow" "$made/tests/test-slow.sh"
+  # shellcheck disable=SC2016  # for the script it writes
+  echo 'source "$here/wheel.sh"; "$here/horse.sh"' >"$made/bin/cart.sh"; echo "./cart.sh" >"$made/bin/farm.sh"
+  for name in wheel horse other road stone; do echo "# cart.sh is elsewhere" >"$made/bin/$name.sh"; done
+  echo salt >"$made/bin/salt-1.txt"
+  printf '# shellcheck source=bin/stone.sh\n. bin/stone.sh\n' >"$made/bin/road.sh"
+  echo "road() { bin/road.sh; }" >>"$made/tests/test-slow.sh"
+  cd "$made" || exit 1; git init -q; save() { git add -A; git commit -qm "$1"; }; save first
+  part() { : >"$T/ran"; COH_SINCE=$since passes "$made/tests/run.sh" --part 0/1; }
+  since=$(git rev-parse HEAD); echo new >>bin/other.sh; save other
+  part; equals "$(sort "$T/ran" | paste -sd ' ' -)" "one a one b"
+  has "left out: the 2 checks of tests/test-slow.sh. They are about bin/cart.sh, and nothing of that changed since ${since:0:7}. A release runs them"
+  has "all checks passed, without those left out"
+  for name in bin/cart.sh bin/wheel.sh bin/horse.sh bin/farm.sh bin/road.sh bin/stone.sh bin/salt-1.txt tests/test-slow.sh tests/lib.sh; do
+    since=$(git rev-parse HEAD); echo "# new" >>"$name"; save "$name"
+    part; equals "$(wc -l <"$T/ran" | tr -d ' ')" 4; lacks "left out"
+  done
+  # Without a commit to compare with, as for a release, and with one that isn't there, all run.
+  since=""; part; lacks "left out"; equals "$(wc -l <"$T/ran" | tr -d ' ')" 4
+  since=1234567; part; has "nothing is left out"; equals "$(wc -l <"$T/ran" | tr -d ' ')" 4
+}
+
+# This repo's own that say so: the script is there, and they are what takes the time.
+only_slow_ones_about_one_script_are_ever_left_out() {
+  equals "$(grep -l '^# .*CI runs it only when that has changed' "$root"/tests/test-*.sh | sed 's|.*/||' | grep -v '^test-run.sh' | paste -sd ' ' -)" "test-move-copied.sh test-move-stopped.sh"
+  cd "$root" || exit 1
+  equals "$(tests/touched.py --left-out HEAD | cut -d' ' -f1,2 | paste -sd, -)" "move-copied bin/move.sh,move-stopped bin/move.sh"
+}
+
+a_single_check_can_be_run() {
+  made_up; test_file one : a b; test_file two : a b
+  passes "$made/tests/run.sh" one:b two:a; has "ok    one: b"; has "ok    two: a"; lacks "one: a"; lacks "two: b"
+  exits 1 "$made/tests/run.sh" one:b one:c; has "FAIL  run.sh: 1 of these checks aren't there"
+}
+
 only_as_many_at_once_as_it_may() {
   local most
   made_up
@@ -105,5 +148,8 @@ check a_failure_shows_in_its_own_part
 check one_that_is_killed_counts_as_failed
 check a_file_that_breaks_counts_as_failed
 check a_file_that_ends_without_finish_counts_as_failed
+check what_is_left_out_is_said
+check only_slow_ones_about_one_script_are_ever_left_out
+check a_single_check_can_be_run
 check only_as_many_at_once_as_it_may
 finish

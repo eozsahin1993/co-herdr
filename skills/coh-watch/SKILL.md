@@ -32,12 +32,13 @@ It prints one word after the agent's name, and below it what the agent said. The
   words, and a line that says what was handed over before.
 - `settled` or `done`: its turn is over without that, and no background job of its own
   still runs. One that says "I'll be notified when the run ends" isn't
-  finished, and this waits past that. A worker's last message is its report, and is printed whole.
+  finished, and this waits past that. What it has scheduled again and again holds nobody up. A worker's last message is its report, and is printed whole.
 - `failed`: an error ended its turn, such as a usage limit. `stopped`: someone pressed Esc in its pane.
 - `cut off`: it was started again in the middle of its work, as by a restart of herdr. A job that it waited for is gone too.
   If a coordinator or a lead had asked for that work, it goes on by itself within seconds, and the line says so: wait again.
   If not, it waits for a prompt.
-- `died`: its process is gone in the middle of its work. `gone`: it isn't there any more.
+- `died`: its process is gone in the middle of its work. `gone`: it isn't there any more, or not
+  by that name, with what is written down of it.
 
 When a lead's turn is over, it also prints the settings in force, for its coordinator. Go by that line
 for the settings, not by what you remember of them.
@@ -78,8 +79,11 @@ and stops if the lead shows anything but that question.
 It looks at the project's `Merge:` setting, what the user said about this topic, a hold, the open pull
 request, that its head is the commit you checked, and CI on that commit. Each
 `no` rules the merge out. Each `if` is for you to judge, and so are the user's rules, which it prints first. `yes` comes with the
-option for `gh pr merge` that takes that commit and no later one. It can't see
-whether the user wrote to the lead since you last did: `wait-agent.sh <lead> --now` says so.
+option for `gh pr merge` that takes that commit and no later one. It says `no` too if the user
+wrote to the lead since you last did, or to a worker of that lead, whether they are still there or not. Then ask the lead what came of it,
+or the user: a word of theirs that it can be merged, kept with `topic.sh`, ends that. For a lead without the
+hook that writes this down it's an `if`: look with `wait-agent.sh <lead> --now`. What they answered in its pane, to a
+question of the lead's own, is an `if` in their words: it's a no if they are against it.
 
 ## What the user said about a topic
 
@@ -88,6 +92,8 @@ whether the user wrote to the lead since you last did: `wait-agent.sh <lead> --n
 <skill dir>/topic.sh <branch> merge '<their words>'    # they say it can be merged
 <skill dir>/topic.sh <branch> hold ['<why>']           # they're talking with its lead, or it's to be kept
 <skill dir>/topic.sh <branch> release                  # that is over
+<skill dir>/topic.sh <branch> waits <other branch>     # it needs that topic's work: it waits until that is merged
+<skill dir>/topic.sh <branch> go                       # it needn't wait any more
 <skill dir>/topic.sh <branch>                          # what is written down
 ```
 
@@ -100,6 +106,21 @@ For coordinators and leads: whoever they said it to runs it. An apostrophe in th
   It also says if there were commits since.
 - **`unreview`** takes off a review without words of theirs. If the words that are there don't ask for one, tell
   the user in a line, and ask.
+
+## A topic that waits for another
+
+`topic.sh <branch> waits <other branch>` is for two topics of this project, one deep: not for one that waits itself.
+The user's report then says `waiting` for it, and `may-merge.sh` says `no`. Whether the other one is merged comes from
+GitHub and git each time, also if its branch was renamed or removed. `waiting.sh` prints what can go on, and what is
+queued and has a place now. You needn't run it: `wait-agent.sh` (also when it says `gone` or `died`), `quiet.sh` and the coh-cleanup
+skill's `sweep.sh` do. Its lines begin with:
+
+- `go`: the other one is merged. Tell the lead to merge the default branch in and to go on. The line is gone
+  once its branch has that work.
+- `ask`: the other one was closed or dropped without a merge. Ask the user what becomes of this one, then
+  `topic.sh <branch> go`, or `waits` for another.
+- `start`: a queued topic has a place. Run the `start-lead.sh` that it names.
+- `still`, `queue`: nothing to do. Only `quiet.sh` and `waiting.sh --all` print those.
 
 ## A branch's CI
 
@@ -141,7 +162,8 @@ request, and starts with what to do:
   unless one still runs.
 
 A topic on hold, for the user to review, or that they said can be merged, says so at the end of its line,
-in their words. The first two are listed even when the lead is gone.
+in their words, and so does one whose lead the user wrote to since you last did. All but the third are listed even when the
+lead is gone. Below the leads are the topics that wait for another one, and the queued ones.
 
 ## Tuning
 

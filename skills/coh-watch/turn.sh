@@ -10,14 +10,15 @@
 #   pid          its process, if that has hooks that write here. They are gone when it is
 #   session      the id of its conversation, to continue that
 #   turn         the last one, or null: n, by (coordinator, user, a worker's lead, or itself), began and ended (null
-#                while it runs), how (done, failed, stopped, or, of one that had more to do, cut by a new start, or died), why, waits (its
-#                own jobs that still run, and what it has scheduled: type, what, and once if it comes only once),
+#                while it runs), how (done, failed, stopped, or, of one that had more to do, cut by a new start, or died), why, due (true
+#                if what it had scheduled again and again began it), waits (its own jobs that still run, and what it has scheduled: type, what, and once if it comes only once),
 #                said (its last message, whole), left (when it was closed with /exit after that)
 #   owed         the coordinator asked for something, and the user hasn't written since. For a worker: its
 #                lead did, and it isn't done
 #   cut          when a new start cut it off in the middle of that, or null. It goes on by itself within seconds, and then
 #                it's null again
-#   ordered      when the coordinator last wrote to it
+#   ordered      when the coordinator last wrote to it, or a worker's lead
+#   answers      what the user answered to its questions in its pane since then: at, question, answer
 #   user_wrote   when the user last did, or someone in the tab of a worker who didn't say they were its lead
 #   asked        the turn, by its n, at the end of which it was sent back as it hadn't handed over, or false
 #   handover     the last thing that handover.sh was told since the coordinator wrote, or null: state (ready,
@@ -41,7 +42,7 @@ turn_tree() {
   local git=${1%/turns/*} tree
   [[ $1 == */turns/* && -e $git/HEAD ]] || return 1
   # A linked worktree's git folder says where the worktree is.
-  if [[ -r $git/gitdir ]]; then tree=$(cd "$git" && cd "$(dirname "$(cat gitdir)")" && pwd); else tree=$(cd "$git/.." && pwd); fi || return 1
+  if [[ -r $git/gitdir ]]; then tree=$(cd "$git" && cd "$(dirname "$(cat gitdir)")" && pwd); else tree=$(cd "$git/.." && pwd); fi 2>/dev/null || return 1  # its folder is gone
   echo "$tree"
 }
 
@@ -49,23 +50,30 @@ turn_tree() {
 turn_read() {
   local file=$1 filter=$2; shift 2
   [[ -r $file ]] || return 0
-  jq -r "$@" "select(.version == 1) | $filter" "$file" 2>/dev/null || true
+  # holds: whether its next turn comes by itself, as a job of its own runs, or a wake-up is due. What it has scheduled
+  # again and again doesn't: that never ends.
+  jq -r "$@" "def holds: .turn.waits // [] | any(.[]; .type != \"cron\" or .once); select(.version == 1) | $filter" "$file" 2>/dev/null || true
 }
 
 # turn_now <file> <jq filter> [<jq options>...]: the same, for what depends on where the branch is now. $head is its
 # commit, and `given` whether the handover counts: for the turn that it ended, in the regular way, and for that commit.
-# Any later turn or commit can have made it untrue. `gave` is the same for a turn that isn't over yet. `wrote` is a line if the user wrote to a lead since the coordinator did.
+# Any later turn or commit can have made it untrue. `gave` is the same for a turn that isn't over yet. `wrote` has a line if the user wrote to it since the
+# coordinator did, or a worker's lead, which `word` is alone, and one for each question of its own that they answered since then.
 turn_now() {
   local file=$1 filter=$2 tree head=""; shift 2
   [[ -r $file ]] || return 0
   if tree=$(turn_tree "$file"); then head=$(git -C "$tree" rev-parse --verify --quiet HEAD) || head=""; fi
-  turn_read "$file" 'def gave: .handover != null and .handover.turn == .turn.n
-      and ((.handover.commit // "") == "" or $head == "" or .handover.commit == $head);
+  turn_read "$file" 'def at_head: (.handover.commit // "") == "" or $head == "" or .handover.commit == $head;
+    def gave: .handover != null and .handover.turn == .turn.n and at_head;
     def given: gave and (.turn == null or .turn.how == "done");
     def at: floor | if now - . > 72000 then strflocaltime("%b %d, %H:%M") else strflocaltime("%H:%M") end;
-    def wrote: if .role == "worker" or (.user_wrote // 0) <= (.ordered // 0) then empty
+    def word: if (.user_wrote // 0) <= (.ordered // 0) then empty
+      elif .role == "worker" then "the user wrote to it at \(.user_wrote | at), after its lead last did. Or its lead did, without beginning with \"From your lead:\""
       else "the user wrote to it at \(.user_wrote | at), " + (if .handover == null then "after the coordinator last did"
         elif .user_wrote > .handover.at then "after it handed over" else "before it handed over" end) end;
+    # In quotes, as the question is the agent'"'"'s, and nothing in it may look like more than that.
+    def answered: .answers // [] | .[] | "at \(.at | at) the user answered its question \(.question | tostring | .[:300] | tojson) with \(.answer | tostring | .[:600] | tojson)";
+    def wrote: word, answered;
     '"$filter" --arg head "$head" "$@"
 }
 
@@ -76,7 +84,7 @@ turn_open() { [[ $(turn_read "$1" '.turn != null and .turn.ended == null') == tr
 # a turn, or as it waited for a job of its own, which ends with it. Not if the user closed it then.
 turn_unfinished() {
   [[ $(turn_read "$1" '.turn != null and (.turn.ended == null or .turn.how == "died"
-    or (.turn.how == "done" and .turn.left == null and (.turn.waits // [] | length) > 0 and (.handover == null or .handover.turn != .turn.n)))') == true ]]
+    or (.turn.how == "done" and .turn.left == null and holds and (.handover == null or .handover.turn != .turn.n)))') == true ]]
 }
 
 # turn_find <agent>: its file in this repo, for one that herdr doesn't know any more. Nothing if there is none.
@@ -88,9 +96,73 @@ turn_find() {
   done
 }
 
+# turn_branches <worktree> <agent>: the branches that it's about, in one line: the one that the agent is named after, the one that is
+# checked out, and all that were, also under an earlier name, as git's log of the worktree has them.
+turn_branches() {
+  {
+    git for-each-ref --format='%(refname:short)' refs/heads | awk -v name="$2" '{ on = $0; gsub("/", "-", on); if (on == name) print }'
+    if [[ -n $1 ]]; then
+      git -C "$1" branch --show-current
+      git -C "$1" reflog show HEAD --format=%gs | awk '/^checkout: moving from / { print $4; print $6 }
+        /^Branch: renamed / { print $3; print $5 } /returning to refs/ { print $NF }' | sed 's|^refs/heads/||'
+    fi
+  } 2>/dev/null | awk 'NF && $0 != "HEAD" && !had[$0]++' | paste -sd' ' -
+}
+
+# turn_files: the files of all agents of this repo, whether they are still there or not. Each a line, with tabs: its lead, who is
+# named after the worktree's folder, the branches of that, the agent, and the file.
+turn_files() {
+  local common file name lead tree had
+  common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  for file in "$common"/turns/*.json "$common"/worktrees/*/turns/*.json; do
+    [[ -e $file && $file != *.settings.json ]] || continue
+    name=${file##*/}; name=${name%.json}
+    tree=$(turn_tree "$file") || tree=""
+    lead=$(basename "${tree:-${file%/turns/*}}")
+    had=$(turn_branches "$tree" "$lead")
+    printf '%s\t%s\t%s\t%s\n' "$lead" "${had:-$lead}" "$name" "$file"
+  done
+}
+
+# turn_talks: to which leads of this repo the user wrote since the coordinator did, or to a worker of theirs. Each a line, with
+# tabs: the lead's branches, its name, the time, and what to say. One whose file can't be read is among them: nobody knows then.
+turn_talks() {
+  local lead had name file ordered line when
+  while IFS=$'\t' read -r lead had name file; do
+    [[ -n $file ]] || continue
+    ordered=0
+    # What the user told a worker, its lead knows at best. So it's the coordinator's word to the lead that ends it.
+    if [[ $name != "$lead" ]]; then ordered=$(turn_read "${file%/*}/$lead.json" '.ordered // 0 | numbers'); ordered=${ordered:-0}; fi
+    line=$(jq -r --argjson lead "$ordered" --arg own "$([[ $name != "$lead" ]] || echo yes)" 'if .version != 1 or ([.user_wrote, .ordered, .handover.at | type] - ["number", "null"]) != [] then "broken"
+      elif (.user_wrote // 0) <= (if $own == "" then $lead else .ordered // 0 end) then "quiet" else "talks" end' "$file" 2>/dev/null) || line=broken
+    [[ -n $line ]] || line=broken  # an empty file
+    case $line in
+      quiet) continue ;;
+      talks)
+        when=$(turn_read "$file" '.user_wrote | floor')
+        if [[ $name == "$lead" ]]; then line=$(turn_now "$file" word)
+        else line="the user wrote to $name, a worker of $lead, at $(turn_now "$file" '.user_wrote | at'), after the coordinator last wrote to $lead. Or $lead did, without beginning with \"From your lead:\""; fi ;;
+      *)
+        when=$(stat -c %Y "$file" 2>/dev/null || stat -f %m "$file")
+        if [[ $name != "$lead" ]] && (( when <= ${ordered%.*} )); then continue; fi
+        line="nobody knows whether the user wrote to $name, as what its hook wrote down can't be read: $file" ;;
+    esac
+    printf '%s\t%s\t%s\t%s\n' "$had" "$lead" "$when" "$line"
+  done <<<"$(turn_files)"
+}
+# turn_answers: what the user answered to the questions of leads, in the same form, a line for each.
+turn_answers() {
+  local lead had name file
+  while IFS=$'\t' read -r lead had name file; do
+    [[ -n $file ]] || continue
+    turn_now "$file" '.answers // [] | .[] | "\($had)\t\($lead)\t\(.at | floor)\t" + ({answers: [.]} | answered)' --arg had "$had" --arg lead "$lead"
+  done <<<"$(turn_files)"
+}
+
 # turn_change <file> <jq filter> <JSON, or nothing> [<jq options>...]: one change at a time, and never half a
-# file. The JSON is $with in the filter: it can be longer than an argument may be. A new file, or one of
-# another version, starts from {"version": 1}. Fails if it couldn't be written.
+# file. The JSON is $with in the filter: it can be longer than an argument may be. A new file starts
+# from {"version": 1}. So does one of another version, or that can't be read, but as if the user had just written: nobody
+# knows. Fails if it couldn't be written.
 turn_change() {
   local file=$1 filter=$2 with=${3:-null} lock="$1.lock" new="$1.$$" old='{}' i=0 ok=0; shift 3
   # With COH_ONLY_IN, as in the tests: never the file of the agent that runs them.
@@ -103,10 +175,10 @@ turn_change() {
     [[ $i -lt 100 ]] || return 1
     sleep 0.05
   done
-  if [[ -s $file ]]; then old=$(cat "$file"); fi
-  jq -e . <<<"$old" >/dev/null 2>&1 || old='{}'
+  if [[ -e $file ]]; then old=$(cat "$file"); fi
+  jq -e . <<<"$old" >/dev/null 2>&1 || old=null
   # What an agent said is nobody else's to read.
-  if (umask 077; printf '%s\n' "$old" "$with" | jq -nc "$@" "input as \$old | input as \$with | \$old | (if .version == 1 then . else {version: 1} end) | $filter" >"$new") 2>/dev/null && [[ -s $new ]]; then
+  if (umask 077; printf '%s\n' "$old" "$with" | jq -nc "$@" "input as \$old | input as \$with | \$old | (if .version == 1 then . elif . == {} then {version: 1} else {version: 1, user_wrote: now} end) | $filter" >"$new") 2>/dev/null && [[ -s $new ]]; then
     mv -f "$new" "$file" || ok=1
   else ok=1; fi
   rm -f "$new"

@@ -6,7 +6,8 @@ use crate::herdr::{self, Shown};
 use crate::live::Beat;
 use crate::mouse::Target;
 use crate::project::{Project, Pull, Work};
-use crate::settings::Settings;
+use crate::setting::Key;
+use crate::settings::Watch;
 use crate::sidebar::Sidebar;
 use crate::system::{every, load, run, run_json, save};
 use crate::testing::Shells;
@@ -16,6 +17,7 @@ use crate::Screen;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
+use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -103,6 +105,10 @@ pub enum Turn {
     Merge,
     /// The user has it on hold.
     Held,
+    /// Nobody's yet: it waits until another topic is merged.
+    Waits,
+    /// Nobody's yet: it hasn't begun, as there's no place for it.
+    Queued,
 }
 
 impl Turn {
@@ -112,6 +118,8 @@ impl Turn {
             Turn::Check => "to check",
             Turn::Merge => "to merge",
             Turn::Held => "on hold",
+            Turn::Waits => "waiting",
+            Turn::Queued => "queued",
         }
     }
 }
@@ -155,6 +163,19 @@ impl Agent {
     }
 }
 
+/// What a topic waits for, as the coh-watch skill's topic.sh keeps it with its branch.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Wait {
+    branch: String,
+    /// The branch of the other topic, by its name at that time.
+    other: String,
+    /// Since when, in seconds.
+    at: String,
+}
+
+/// How that stands, as waiting.sh finds it: what the other branch is called now, and its state.
+type Waits = HashMap<Wait, (String, String)>;
+
 pub struct Topic {
     /// What stays the same as long as its status does, its review does, and its tests run.
     key: String,
@@ -185,6 +206,9 @@ pub struct Topic {
     /// Whether the user merges it, or says when, and hasn't said so yet.
     yours: bool,
     held: bool,
+    waits: Option<Wait>,
+    /// Whether it hasn't begun: then it's only in the file of the queued ones.
+    queued: bool,
     pub doing: String,
     /// Whether a worker of its waits for an answer.
     pub stuck: bool,
@@ -215,6 +239,9 @@ impl Topic {
 
     /// Since when it's at what its row says.
     fn at(&self, far: &Far) -> f64 {
+        if let (Some(Turn::Waits), Some(wait)) = (far.turn, &self.waits) {
+            return self.since.max(wait.at.parse().unwrap_or_default());
+        }
         let more = self.reviewing.or(self.testing.filter(|_| far.ci != Bad && far.turn.is_none()));
         more.filter(|_| !self.blocked()).unwrap_or(self.since)
     }
@@ -277,6 +304,9 @@ pub struct Facts {
     pub github_read: bool,
     /// Whether a coordinator of this repository runs.
     led: bool,
+    /// Those that can't begin yet, the first one first.
+    queued: Vec<Topic>,
+    waits: Waits,
     /// The branches that were pushed since GitHub was read: what it said of their CI is about an older commit.
     ahead: HashSet<String>,
 }
@@ -292,12 +322,51 @@ impl Facts {
         }
     }
 
+    /// What it waits for as long as that isn't merged, in words: "for feat-a".
+    fn waits_for(&self, topic: &Topic) -> Option<String> {
+        let wait = topic.waits.as_ref()?;
+        let (other, state) = self.waits.get(wait).map_or((wait.other.as_str(), ""), |(other, state)| (other, state));
+        let why = match state {
+            "merged" | "over" => return None,
+            "closed" => ", closed without a merge",
+            "gone" => ", whose branch is gone",
+            _ => "",
+        };
+        Some(format!("for {}{why}", self.named(other)))
+    }
+
+    /// The topic on that branch, by the name in its row.
+    fn named(&self, branch: &str) -> String {
+        let topic = self.topics.iter().find(|topic| topic.branch == branch);
+        topic.map_or_else(|| clean(&branch.replace('/', "-")), |topic| topic.name.clone())
+    }
+
+    /// What goes under a topic's row: why it stands still, or else what it's at.
+    fn below(&self, topic: &Topic, far: &Far) -> String {
+        if far.turn == Some(Turn::Waits) {
+            return self.waits_for(topic).unwrap_or_default();
+        }
+        // The wait is over, and nobody has gone on yet.
+        let idle = far.turn.is_none()
+            && !matches!(far.ci, Now | Bad | Unrun)
+            && !matches!(topic.status(), Some("working" | "blocked"))
+            && !topic.busy(far);
+        match topic.waits.as_ref().filter(|_| idle).and_then(|wait| self.waits.get(wait)) {
+            Some((other, state)) if state == "merged" => format!("{} is merged, so it can go on", self.named(other)),
+            _ => topic.doing.clone(),
+        }
+    }
+
     pub fn far(&self, topic: &Topic) -> Far {
         let steps = self.steps().len();
         let nothing = Far { pull: None, page: None, stages: vec![Later; steps], ci: Later, review: "", turn: None };
         if !self.repo {
             return nothing;
         }
+        if topic.queued {
+            return Far { turn: Some(Turn::Queued), ..nothing };
+        }
+        let waits = self.waits_for(topic).is_some();
         let at_work = topic.works() || topic.helped || topic.blocked();
         let turn = |commit: &str| {
             // What still runs in the background changes nothing about a commit that is checked.
@@ -306,11 +375,14 @@ impl Facts {
                 Some("working" | "blocked") => None,
                 _ if topic.helped || topic.reviewing.is_some() || topic.testing.is_some() && !checked => None,
                 _ if topic.held => Some(Turn::Held),
+                _ if waits && !(checked && topic.yours) => Some(Turn::Waits),
                 _ if !checked => Some(Turn::Check),
                 _ if topic.yours => Some(Turn::You),
                 _ => Some(Turn::Merge),
             }
         };
+        // Without a pull request, or a commit, only that is known of whose turn it is.
+        let begun = turn("").filter(|&turn| turn == Turn::Waits);
         if !self.project.github {
             let reviewed = !topic.head.is_empty() && topic.reviewed == topic.head;
             let still = !reviewed && topic.reviewing.is_none() && at_work;
@@ -320,7 +392,7 @@ impl Facts {
                     let (review, word) = if reviewed && topic.reviewing.is_none() { (Finished, "reviewed") } else { (Now, "") };
                     Far { stages: vec![Finished, review, Later], review: word, turn: turn(&topic.head), ..nothing }
                 }
-                _ => Far { stages: vec![Now, Later, Later], ..nothing },
+                _ => Far { stages: vec![Now, Later, Later], turn: begun, ..nothing },
             };
         }
         let Some(pull) = topic.pull(&self.project.pulls) else {
@@ -328,7 +400,7 @@ impl Facts {
                 Some(pull) => {
                     Far { pull: pull.number, page: pull.page.clone(), stages: vec![Finished; steps], ci: Finished, ..nothing }
                 }
-                None => Far { stages: filled(vec![Now; steps]), ..nothing },
+                None => Far { stages: filled(vec![Now; steps]), turn: begun, ..nothing },
             };
         };
         // Both are only true of that commit. The pull request may not have the last one yet, or be ahead.
@@ -373,10 +445,11 @@ impl Facts {
         }
     }
 
-    /// The topics in their order, and the last merged pull requests.
+    /// The topics in their order, with the queued ones after them, and the last merged pull requests.
     fn content(&self) -> (Vec<&Topic>, &[Pull]) {
         let mut topics: Vec<&Topic> = self.topics.iter().collect();
         topics.sort_by_cached_key(|topic| (self.order(topic), topic.name.clone()));
+        topics.extend(&self.queued);
         (topics, &self.project.merged[..self.project.merged.len().min(10)])
     }
 
@@ -388,7 +461,8 @@ impl Facts {
             _ => "",
         };
         // Nobody goes on with these by themselves then.
-        let left = !self.led && self.topics.iter().any(|topic| matches!(self.far(topic).turn, Some(Turn::Check | Turn::Merge)));
+        let its = |topic: &Topic| matches!(self.far(topic).turn, Some(Turn::Check | Turn::Merge | Turn::Waits | Turn::Queued));
+        let left = !self.led && self.topics.iter().chain(&self.queued).any(its);
         let led = if left && self.herdr_ok == Some(true) { " · no coordinator is running" } else { "" };
         format!("{herdr}{github}{led}")
     }
@@ -450,8 +524,11 @@ struct Looks {
     user_merges: bool,
     /// Whether the project wants no review by agents: then theirs doesn't count as one.
     user_reviews: bool,
-    settings: Settings,
-    review_settings: Settings,
+    settings: Watch,
+    review_settings: Watch,
+    limit_settings: Watch,
+    /// How many leads and workers may be busy at once, if there's a limit.
+    limit: Option<usize>,
     shells: Shells,
     /// The panes in which tests run now.
     testing: HashSet<String>,
@@ -503,8 +580,10 @@ impl Report {
                 keep: false,
                 user_merges: false,
                 user_reviews: false,
-                settings: Settings::new(&project),
-                review_settings: Settings::new(&project),
+                settings: Watch::new(&project),
+                review_settings: Watch::new(&project),
+                limit_settings: Watch::new(&project),
+                limit: None,
                 shells: Shells::default(),
                 testing: HashSet::new(),
                 alive: HashSet::new(),
@@ -530,9 +609,73 @@ impl Report {
         let read = project.ask_github();
         self.asked.store(true, Relaxed);
         let mut facts = self.facts();
+        let waits = facts.topics.iter().any(|topic| topic.waits.is_some());
         facts.project = project;
         facts.github_ok = Some(read);
         facts.github_read |= read;
+        drop(facts);
+        if waits {
+            self.ask_waits();
+        }
+    }
+
+    /// How what the topics wait for stands. The coh-watch skill's waiting.sh knows, for the coordinator too.
+    fn ask_waits(&self) {
+        let script = crate::clone().join("skills/coh-watch/waiting.sh");
+        let told = run(&script.to_string_lossy(), &["--facts"]).unwrap_or_default();
+        let told: HashMap<&str, (&str, &str)> = told
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .filter_map(|(branch, rest)| Some((branch, rest.split_once('\t')?)))
+            .collect();
+        let mut facts = self.facts();
+        // Also for one that it says nothing of, as it was asked: else each look would ask again.
+        let waits = facts.topics.iter().filter_map(|topic| topic.waits.clone()).map(|wait| {
+            let (other, state) = told.get(wait.branch.as_str()).copied().unwrap_or((&wait.other, ""));
+            let found = (other.to_owned(), state.to_owned());
+            (wait, found)
+        });
+        let waits = waits.collect();
+        facts.waits = waits;
+    }
+
+    /// The topics that wait for a place, from the file of the coh-kickoff skill's queue.sh, with the reason. Not one
+    /// that has its worktree or its brief by now. Without any such file, nothing is asked.
+    fn queued(&self, looks: &mut Looks, topics: &[Topic], agents: &[Agent]) -> Vec<Topic> {
+        let state = crate::state();
+        let is_queue = |name: &str| name.starts_with("queue.") && name.ends_with(".json");
+        let some =
+            fs::read_dir(state).is_ok_and(|files| files.flatten().any(|file| is_queue(&file.file_name().to_string_lossy())));
+        if !some {
+            return vec![];
+        }
+        // Which one is this repository's, it says itself: another one can have a folder of the same name.
+        let Some(id) = run("git", &["config", "--local", "--get", "coord.queue"]) else { return vec![] };
+        let list = load(&state.join(format!("queue.{}.json", id.trim())));
+        let Some(list) = list.as_array().filter(|list| !list.is_empty()) else { return vec![] };
+        if let Some(limit) = looks.limit_settings.news(Key::Workers) {
+            looks.limit = limit.parse().ok().filter(|&limit| limit > 0);
+        }
+        // As the script counts them.
+        let ours = |agent: &&Agent| topics.iter().any(|topic| topic.place.is_some() && topic.place == agent.space);
+        let busy = agents.iter().filter(|agent| agent.working() || agent.blocked()).filter(ours).count();
+        let free = looks.limit.map_or(usize::MAX, |limit| limit.saturating_sub(busy));
+        // One that was sent its brief, or whose lead is busy, has its place already. Another can have only its worktree.
+        let own = |entry: &Value| topics.iter().find(|topic| Some(topic.branch.as_str()) == entry["branch"].as_str());
+        let is_busy =
+            |topic: &Topic| agents.iter().any(|agent| agent.space == topic.place && (agent.working() || agent.blocked()));
+        let waits = |entry: &&Value| entry["sent"] != true && !own(entry).is_some_and(is_busy);
+        let row = |(i, entry): (usize, &Value)| {
+            let branch = entry["branch"].as_str()?;
+            let doing = match looks.limit {
+                Some(limit) if i >= free => format!("limited by Busy at once ({limit})"),
+                _ => "there's a place for it now: the coordinator starts it".to_owned(),
+            };
+            let name = clean(&branch.replace('/', "-"));
+            let since = entry["at"].as_f64().unwrap_or_else(now);
+            Some(Topic { queued: true, branch: branch.to_owned(), doing, since, ..card(name, None, None, &[], looks) })
+        };
+        list.iter().filter(waits).enumerate().filter(|(_, entry)| own(entry).is_none()).filter_map(row).collect()
     }
 
     fn ask_herdr(&self) {
@@ -546,10 +689,10 @@ impl Report {
         (looks.testing, looks.alive) = looks.shells.look(&panes);
         let topics: Vec<Topic> = if self.common.is_some() {
             // Who merges, asked again only once a settings file has changed: you is the default.
-            if let Some(merge) = looks.settings.news("Merge") {
+            if let Some(merge) = looks.settings.news(Key::Merge) {
                 looks.user_merges = ["you", ""].contains(&merge.as_str());
             }
-            if let Some(review) = looks.review_settings.news("Review") {
+            if let Some(review) = looks.review_settings.news(Key::Review) {
                 looks.user_reviews = review == "none";
             }
             let project = self.facts().project.clone();
@@ -569,6 +712,7 @@ impl Report {
             let name = |agent: &Agent| clean(agent.name.as_deref().filter(|name| !name.is_empty()).unwrap_or("unnamed"));
             agents.iter().filter(beside).map(|agent| card(name(agent), Some(agent), None, &[], &looks)).collect()
         };
+        let queued = if self.common.is_some() { self.queued(&mut looks, &topics, &agents) } else { vec![] };
         // herdr reports no times, so keep when each status was first seen, also over a restart.
         let mut seen: BTreeMap<String, f64> = topics.iter().map(|topic| (topic.key.clone(), topic.since)).collect();
         seen.extend(topics.iter().filter_map(|topic| Some((topic.review_key.clone(), topic.reviewing?))));
@@ -588,7 +732,14 @@ impl Report {
         facts.ahead = ahead;
         facts.blocked = agents.iter().filter(|agent| agent.blocked()).filter_map(|agent| agent.pane.clone()).collect();
         facts.topics = topics;
+        facts.queued = queued;
         facts.herdr_ok = Some(true);
+        // A new one is looked at right away, and all of them again whenever GitHub is.
+        let new = facts.topics.iter().filter_map(|topic| topic.waits.as_ref()).any(|wait| !facts.waits.contains_key(wait));
+        drop(facts);
+        if new {
+            self.ask_waits();
+        }
     }
 
     /// The filter of the coh-watch skill's quiet.sh: this repo's worktrees, but not the coordinators' or general's.
@@ -608,6 +759,10 @@ impl Report {
         if age >= 60.0 {
             parts[0] += &format!(" for {}", span(age)); // a new one has no time yet
         }
+        let why = facts.below(topic, &far);
+        if topic.queued || why != topic.doing {
+            parts.push(why);
+        }
         let merged = far.stages.last() == Some(&Finished);
         // What the status says already isn't said twice.
         let ci = if facts.project.ci && !merged { far.ci.of_ci() } else { "" };
@@ -615,6 +770,8 @@ impl Report {
         let state = states.into_iter().filter(|state| !state.is_empty() && *state != word).collect::<Vec<_>>().join(", ");
         if let Some(pull) = far.pull {
             parts.push(format!("#{pull} {state}").trim_end().to_owned());
+        } else if topic.queued {
+            // It has none, and nothing else either.
         } else if facts.repo && facts.project.github {
             parts.push(if facts.github_read { "no pull request yet" } else { "pull request unknown" }.to_owned());
         } else if !state.is_empty() {
@@ -668,6 +825,8 @@ fn topic(
         checked: mark("coordchecked"),
         yours: looks.user_merges && mark("coordmergewords").is_empty() || mark("coordreview") == "you",
         held: mark("coordhold") == "true",
+        waits: Some(Wait { branch: branch.to_owned(), other: mark("coordwaits"), at: mark("coordwaitsat") })
+            .filter(|wait| !wait.other.is_empty()),
         branch: branch.to_owned(),
         ..card(name, lead.map(|at| inside[at]), Some(id.to_owned()), &workers, looks)
     })
@@ -725,6 +884,8 @@ fn card(name: String, agent: Option<&Agent>, place: Option<String>, workers: &[&
         checked: String::new(),
         yours: false,
         held: false,
+        waits: None,
+        queued: false,
         pane,
     }
 }
@@ -767,7 +928,8 @@ impl Screen for Report {
         let (facts, p) = (self.facts(), OWN);
         let (topics, recent) = facts.content();
         let need = need_you(&topics).map_or(String::new(), |need| format!(" · {need}"));
-        let mut out = vec![format!("**{}** · {} open{need}{}", self.project, topics.len(), facts.problems()), String::new()];
+        let mut out =
+            vec![format!("**{}** · {} open{need}{}", self.project, facts.topics.len(), facts.problems()), String::new()];
         out.extend(topics.iter().map(|topic| self.item(&facts, topic, &p)));
         if topics.is_empty() && facts.herdr_ok == Some(true) {
             let none = if facts.repo { "Nothing open." } else { "No other agents here, and no repository to report on." };
@@ -779,7 +941,7 @@ impl Screen for Report {
             out.extend(recent.iter().map(|pull| format!("- {}{}", number(pull), pull.title)));
         }
         // The list is "1. item" and so on, or a line that says there is none.
-        let listed = Settings::new(&self.project).run(&["next"]).unwrap_or_default();
+        let listed = Watch::new(&self.project).next().unwrap_or_default();
         let items = listed.lines().filter_map(|line| line.split_once(". "));
         let items: Vec<String> =
             items.filter(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).map(|(_, item)| clean(item)).collect();
@@ -798,11 +960,11 @@ impl Screen for Report {
     fn frame(&self, cols: i64, rows: i64, p: &Palette, beat: Option<Beat>) -> Vec<Line> {
         let facts = self.facts();
         let (topics, recent) = facts.content();
-        let (count, need) = (topics.len() as i64, need_you(&topics));
+        let (count, open, need) = (topics.len() as i64, facts.topics.len(), need_you(&topics));
         let recently = if recent.is_empty() { String::new() } else { format!(" · {} recently merged", recent.len()) };
-        let mut note = format!(" {count} open{recently}{}", facts.troubles());
+        let mut note = format!(" {open} open{recently}{}", facts.troubles());
         if cols < length(&self.project) + length(&note) + if need.is_some() { 17 } else { 0 } {
-            note = format!(" {count} open{}", facts.troubles()); // the merged ones give way
+            note = format!(" {open} open{}", facts.troubles()); // the merged ones give way
         }
         // What needs the user stays in sight in a narrow pane too.
         let mut head = vec![plain(&self.project).bold(), s(note, p.dim)];
@@ -843,14 +1005,15 @@ impl Screen for Report {
             out.append(&mut names);
         }
         // What each is doing goes under it, if there's room for all of them.
-        let tell = count + topics.iter().filter(|topic| !topic.doing.is_empty()).count() as i64 <= space;
-        for topic in show {
+        let below: Vec<String> = topics.iter().map(|topic| facts.below(topic, &facts.far(topic))).collect();
+        let tell = count + below.iter().filter(|text| !text.is_empty()).count() as i64 <= space;
+        for (topic, text) in show.iter().zip(&below) {
             let far = facts.far(topic);
             let color = topic.look(&far, p).0;
             out.push(row(topic, &far, name_width, gap, p, beat));
-            if tell && !topic.doing.is_empty() {
-                let mut doing = fit(&topic.doing, (cols - 5).max(1)).0.to_owned();
-                if doing != topic.doing {
+            if tell && !text.is_empty() {
+                let mut doing = fit(text, (cols - 5).max(1)).0.to_owned();
+                if doing != *text {
                     doing = format!("{}…", doing.trim_end());
                 }
                 let waits = facts.order(topic) < 2;
@@ -1018,6 +1181,8 @@ mod tests {
             checked: String::new(),
             yours: false,
             held: false,
+            waits: None,
+            queued: false,
             doing: doing.to_owned(),
             stuck: false,
             asker: None,
@@ -1199,6 +1364,52 @@ mod tests {
                 // Pushed since GitHub was read: what it said of CI is about another commit.
                 facts.ahead = HashSet::from(["a".to_owned()]);
                 assert_eq!(facts.topics[0].look(&facts.far(&facts.topics[0]), &OWN).1, "CI running");
+            }
+        }
+    }
+
+    /// It stands still for a reason: then the row gives that, instead of idle, done or a turn that isn't due yet.
+    /// But what is a fact, or the user's, comes first.
+    #[test]
+    fn a_topic_that_waits_for_another_says_so_while_nothing_else_goes_on() {
+        let wait = Wait { branch: "a".to_owned(), other: "feat/b".to_owned(), at: String::new() };
+        for (status, ci, checked, yours, held, word, below) in [
+            (Some("idle"), None, false, false, false, "waiting", "for feat-b"),
+            (Some("done"), None, false, false, false, "waiting", "for feat-b"),
+            (None, None, false, false, false, "waiting", "for feat-b"), // its lead is gone
+            (Some("working"), None, false, false, false, "working", "its title"),
+            (Some("blocked"), None, false, false, false, "needs you", "its title"),
+            (Some("done"), Some("SUCCESS"), false, false, false, "waiting", "for feat-b"),
+            (Some("done"), Some("SUCCESS"), true, false, false, "waiting", "for feat-b"),
+            (Some("done"), Some("SUCCESS"), true, true, false, "your review", "its title"),
+            (Some("done"), Some("SUCCESS"), true, false, true, "on hold", "its title"),
+            (Some("done"), Some("FAILURE"), false, false, false, "CI failed", "its title"),
+            (Some("done"), Some(""), false, false, false, "CI running", "its title"),
+        ] {
+            let mut topic = open("a", Some("p1"), "its title");
+            (topic.status, topic.head) = (status.map(str::to_owned), "new".to_owned());
+            (topic.yours, topic.held, topic.waits) = (yours, held, Some(wait.clone()));
+            topic.checked = if checked { "new".to_owned() } else { String::new() };
+            let report = report(vec![topic]);
+            let mut facts = report.facts();
+            let mut pull = pull(7, "a");
+            (pull["statusCheckRollup"], pull["headRefOid"]) = (json!([{"conclusion": ci}]), json!("new"));
+            facts.project.pulls = if ci.is_some() { Pull::list(&json!([pull])) } else { vec![] };
+            let says = |facts: &Facts| {
+                let far = facts.far(&facts.topics[0]);
+                (facts.topics[0].look(&far, &OWN), facts.below(&facts.topics[0], &far))
+            };
+            let ((color, said), why) = says(&facts);
+            assert_eq!((said.as_str(), why.as_str()), (word, below), "{status:?} {ci:?}");
+            assert!(word != "waiting" || color == OWN.dim);
+            // It ends with the merge, whoever knows of it.
+            for state in ["merged", "over"] {
+                facts.waits = HashMap::from([(wait.clone(), ("feat/b".to_owned(), state.to_owned()))]);
+                let ((_, said), why) = says(&facts);
+                assert_ne!(said, "waiting", "{status:?} {ci:?} {state}");
+                let stands = ci.is_none() && !matches!(status, Some("working" | "blocked"));
+                let goes_on = if stands && state == "merged" { "feat-b is merged, so it can go on" } else { "its title" };
+                assert_eq!(why, goes_on, "{status:?} {ci:?} {state}");
             }
         }
     }

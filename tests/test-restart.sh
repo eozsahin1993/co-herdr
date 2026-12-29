@@ -70,7 +70,7 @@ one_that_was_told_as_dead_goes_on_too() {
 
 # Claude Code brings that back itself.
 what_it_has_scheduled_wakes_it_anyway() {
-  lead; asks; event Stop '{session_crons: [{id: "a", prompt: "look at the build", recurring: true}]}'; again; stays
+  lead; asks; event Stop '{session_crons: [{id: "a", prompt: "look at the build", recurring: true}]}'; sent_back; stop "x" '[], session_crons: [{id: "a", prompt: "look at the build", recurring: true}]'; again; stays
 }
 
 a_worker_goes_on_and_a_finished_one_does_not() {

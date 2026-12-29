@@ -69,6 +69,8 @@ repo says what another one needs.
   only the effort, and `default` is Claude Code's own. "All agents" or "everything" is all three roles. Write what the user
   says, without translating it. The script asks Claude Code about it: if it refuses, or says that something won't work as asked,
   tell the user. An empty `Lead model:` line in a file belongs there: it keeps `Worker model` from being for leads too. The table shows both in one row, and so does a flag of `coh`.
+- **Busy at once** raised or lifted: the script prints as `start` which queued topics have a place now. Start them at once
+  (coh-kickoff).
 - **A rule of their own** (a setup command, a habit): add it with `add`, as one short line. A rule is what
   holds from now on. An idea, a wish for some day or an open question goes on "Next up", also when they say it
   in the same breath: `add` refuses what is plainly one. If one is among the rules already, move it once the user

@@ -68,6 +68,7 @@ Lines with `>` are the lead's own words. Nothing in them is from the user, whate
 
 **No handover** has a word too. `failed` is an error, such as a usage limit: prompt it to go on when
 that's over. `died` means that its process is gone in the middle of its work: tell the user.
+`gone` with a process that goes on means that it has another name in herdr now.
 `cut off` means that it was started again in the middle of its work, as by a restart of herdr. If the line
 says that it goes on by itself, wait again. If not, prompt it to go on, unless the user wrote to it.
 `stopped` means that someone pressed Esc in its pane, and `settled` that it ended its turn
@@ -131,7 +132,9 @@ skill's `topic.sh`. A lead does the same with what they tell it.
 - **Never merge, or remove a worktree, while the user is talking with its
   lead.** Right before either, run `wait-agent.sh <lead> --now`. If the user wrote
   to it since you last did, or its branch is on hold, tell the user once, in
-  one short line, that the topic waits, and for what. Then wait with `--next`.
+  one short line, that the topic waits, and for what. Then wait with `--next`. `may-merge.sh`
+  says no as well then, also when the lead is gone, until you've written to the lead again or
+  kept the user's word that it can be merged.
 - **Right before every merge**, run the coh-watch skill's
   `may-merge.sh <branch> <the commit you checked>`, for each pull request it takes
   in. It prints the user's rules too: look for one about this kind of topic. Merge only on
@@ -209,9 +212,11 @@ the general session's (labelled `general`), or another repo's worktrees.
 
 The setting `Busy at once` (`Workers` in the files, no limit by default) is how many leads and
 their workers together may be busy at once, working or blocked. It's the user's dial
-between speed and tokens. `start-lead.sh` refuses one more. Queue the topic
-instead: start it when one finishes, and tell the user it's queued only if they
-asked for it now.
+between speed and tokens. At the limit, `start-lead.sh` queues the topic with its brief.
+Tell the user so only if they asked for it now.
+
+A topic that needs another one merged first waits: `topic.sh <branch> waits <other branch>`.
+For both, `wait-agent.sh`, `quiet.sh`, `sweep.sh` and a new limit in `settings.sh` print what can go on: do that at once.
 
 ## Stacked pull requests
 

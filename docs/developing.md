@@ -9,18 +9,53 @@ In a terminal:
 ```bash
 tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
 tests/run.sh sweep    # one test file: tests/test-sweep.sh
+tests/run.sh run:a_single_check_can_be_run    # one check of it
 tests/run.sh --lints  # only ShellCheck and the Rust
 ```
 
-It needs `git`, `jq`, `python3`, `shellcheck` and `cargo` ([Rust](https://rustup.rs)). After a change of
+It needs `git`, `jq`, `python3` and `cargo` ([Rust](https://rustup.rs)), and gets ShellCheck itself. After a change of
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours.
 
 The checks of all test files run side by side, as many as half the cores, or as `COH_AT_ONCE` says. So a check may only look at
 what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
 
-CI runs all of it on every pull request and on `main`: the lints on one machine, and the checks dealt out over four, with
-`tests/run.sh --part 0/4` and so on. A new test file, or a new check, needs nothing for that.
+## Before a push
+
+When Claude pushes a branch of this repo, git first runs the quick checks on that commit, and a push that fails them doesn't go
+out. It takes about a minute, at low priority. By hand it's `tests/before-push.sh`. One that has passed isn't
+checked again.
+
+- **What it runs** is ShellCheck on every script, the Rust lints if the panes' program changed, and the checks nearest to the change:
+  first those that read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`).
+  After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many, and CI runs them all.
+- **A busy machine holds no push up.** What hasn't finished after 55 seconds is left to CI, and named. What fails gets a second try
+  by itself, as it may only have been too slow, and is named then too.
+- **On the commit itself**, in a clone that is gone afterwards, with `main` merged in as CI does it. What isn't committed doesn't count.
+  A branch without any history in common with `main`, such as one of pictures, goes out as it is.
+- **Your own push in a terminal is never held up.** When a session of Claude's begins here, `.claude/settings.json` has
+  `tests/before-push.sh --install` put a `pre-push` hook in the clone's `.git/hooks`, for all its worktrees. It lets everything
+  through that isn't Claude's. If you have hooks of your own, it leaves them alone, and tells Claude to run the checks by hand. In
+  Claude's session, `git push --no-verify` is the way around it, and it's yours, not Claude's.
+- **ShellCheck has one version** here and in CI, as each warns about something else. `tests/shellcheck.sh` gets it once, by its
+  checksum, into `~/.cache`. If it can't, the installed one runs, and the lints say so.
+
+## In CI
+
+CI runs all of it at every push to any branch, with or without a pull request: the lints on one machine, and the checks dealt out
+over three, with `tests/run.sh --part 0/3` and so on. A new test file, or a new check, needs nothing for that.
+
+- **It checks the branch with `main` merged in**, as `main` was at the push (`.github/as-merged.sh`): some mistakes only show there.
+  If that can't be merged, the run fails and says so.
+- **Two slow test files run only when they have to:** `test-move-stopped.sh` and `test-move-copied.sh` are about `bin/move.sh`, and
+  say so at their top. They run when that changes, or what it uses, what uses it, the tests, or what those run, down to the
+  settings' part of the program. A release always runs them, and so does `tests/run.sh` by hand. A run without them says so at its
+  end.
+- **A newer push ends the older run** of the same branch, but never one on `main` or for a version.
+- **A pull request adds only `perf`.** The rest shows as skipped for it, as it ran at the push. Only one from a fork runs it all.
+- **A push that ran nothing** would look green in the pull request, with everything skipped. So `perf` looks for its run first, and
+  fails with what to do. That's so for a branch from before this, for `[skip ci]` in any commit of the push, and for a push that
+  GitHub lost.
 
 CI builds the panes' program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
 comes to `main`. A real Mac only starts both of those for a release, before it's published.
@@ -53,7 +88,7 @@ tests/perf.sh                       # what the report and usage panes cost, in t
 tests/perf.sh --main <checkout>     # the same, beside those of main
 ```
 
-CI runs this one on pull requests too, as the job `perf`, with the numbers on the run's
+CI runs this one on pull requests alone, as it compares with their base: as the job `perf`, with the numbers on the run's
 summary page. With 20 made-up topics, it counts what the panes redraw and write, the
 commands they start and what they send to herdr, and fails over a limit in `tests/perf.py`.
 Without animations, nothing may be redrawn when nothing changes. Nor may usage while its tab is
@@ -71,9 +106,15 @@ A setting is one of two things:
   becomes is up to the tool's file in [`agents/`](../agents/README.md), and a value only goes to the tool it was written for.
 
 What only one tool has belongs in that tool's own settings, not here. The settings are listed in
-`skills/coh-settings/settings.sh`, the only script that reads and writes them. Its values, the words for them and from when a
-change counts are there too, and the table of `coh settings` (`dashboard/src/table.rs`) shows what that says, so it needs no
-change. A new one also gets a flag of `coh`, and `coh help`, [Settings](settings.md) and the coh-settings skill name it.
+`dashboard/src/setting.rs`: give a new one a name in `Key` there, and the compiler says what else it needs, such as its values,
+the words for them and from when a change counts. The table of `coh settings`, the chat and `settings.sh` go by that, so they
+need no change. A new one also gets a flag of `coh`, and `coh help`, [Settings](settings.md) and the coh-settings skill name it.
+
+Only the program reads and writes settings (`dashboard/src/setting*.rs`). Scripts, the skills and the coordinator call
+`skills/coh-settings/settings.sh`, which just starts it: after a change, run `dashboard/build.sh` first. Never read a file of
+settings in a script, and never go on without a value when `settings.sh` fails: what the user has set, such as `Permissions`,
+would then count as not set. Its checks are Rust tests in `dashboard/src/tests/settings.rs`, which take two seconds together
+(`cargo test --manifest-path dashboard/Cargo.toml`). `tests/test-settings.sh` has only what needs the script itself.
 
 A script that sets a project up can show the table first, as `coh init` does: `coh settings --start`, in the project's folder
 and in any terminal. It exits with 0 if the user went on with enter, and with 1 or 2 if it couldn't be shown. With any other

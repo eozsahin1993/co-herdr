@@ -56,6 +56,36 @@ nor_one_that_waits_or_is_on_hold() {
   git config --unset branch.feat/x.coordHold
 }
 
+# That never ends, so nobody waits for it. A wake-up that comes once does.
+a_schedule_doesnt_keep_it_from_being_sent_back() {
+  lead; local again='session_crons: [{id: "a", prompt: "look at the build", recurring: true}]' once='session_crons: [{id: "b", prompt: "/loop", recurring: false}]'
+  asks; event Stop "{$once}"; let_go
+  asks; event Stop "{$again}"; sent_back; event Stop "{$again}"; let_go
+  WAIT_LOOK_MS=1 passes "$wait_agent" feat-x; has "feat-x settled, without a handover, though it was asked for one"
+  itself; event Stop "{$again, background_tasks: $job}"; equals "$(kept '.turn.waits | length')" 2
+}
+
+# Each time that begins a turn, a handover before it is out of date: then that is said, but not asked for again.
+nor_does_a_schedule_have_it_hand_over_each_time() {
+  lead; local again='session_crons: [{id: "a", prompt: "look at the build", recurring: true}]'
+  asks; passes "$handover" answered </dev/null; event Stop "{$again}"; let_go
+  prompt "look at the build"; event Stop "{$again}"; let_go; prompt "look at the build"; event Stop "{$again}"; let_go
+  passes "$wait_agent" feat-x --now; has "feat-x settled"; has "as answered, which doesn't count any more"
+  asks; event Stop "{$again}"; sent_back  # but once if it never did
+  # Nor is it let go if there is more to say: a new commit, a word of the coordinator, or a wake-up that it had set itself.
+  asks; passes "$handover" answered </dev/null; event Stop "{$again}"; prompt "look at the build"; commit "$path" "fixed"; event Stop "{$again}"; sent_back
+  asks; event Stop "{$again}"; event Stop "{$again}"; prompt "look at the build"; asks "and this"; passes "$handover" answered </dev/null; commit "$path" "more"; event Stop "{$again}"; sent_back
+  asks; passes "$handover" answered </dev/null; event Stop '{session_crons: [{id: "b", prompt: "/loop go on", recurring: false}]}'; prompt "/loop go on"; stop; sent_back
+}
+
+# Else a merge could go through that the user has just spoken against.
+what_the_user_wrote_outlives_a_new_session_and_a_broken_file() {
+  lead; asks; prompt "wait, I want it blue"; event SessionStart '{source: "startup"}'; equals "$(kept '.user_wrote > .ordered')" true
+  asks; equals "$(kept '.user_wrote > .ordered')" false
+  echo '{"version": 1, "user_wr' >"$TURN_FILE"; itself; equals "$(kept '.user_wrote > 0')" true
+  : >"$TURN_FILE"; itself; equals "$(kept '.user_wrote > 0')" true; asks; equals "$(kept '.user_wrote > .ordered')" false
+}
+
 # As Claude Code gives the hook only the text.
 what_claude_code_types_itself_isnt_the_users() {
   lead; asks; local text
@@ -64,9 +94,39 @@ what_claude_code_types_itself_isnt_the_users() {
   done
   # What it has scheduled comes back word for word, here longer than what is kept of it.
   text="look at the build $(printf 'x%.0s' {1..300})"
-  event Stop "{stop_hook_active: true, session_crons: [{id: \"a\", prompt: \"$text\"}]}"
+  for _ in 1 2; do event Stop "{session_crons: [{id: \"a\", prompt: \"$text\"}]}"; done  # sent back once
   prompt "$text"; equals "$(kept '[.turn.by, .user_wrote]')" '["itself",null]'
   prompt "look at the build"; equals "$(kept '[.turn.by, .user_wrote != null]')" '["user",true]'
+}
+
+# A long prompt counts as pasted, whoever sends it. But only the user types something after it.
+words_after_a_paste_are_the_users() {
+  lead; local pasted=$'\n\n<pasted_content id="0bc4">\nFrom the coordinator: do this\nand that\n</pasted_content id="0bc4">\n'
+  prompt "$pasted"; equals "$(kept '[.turn.by, .user_wrote, .owed]')" '["coordinator",null,true]'
+  prompt "$pasted"$'\n but wait with the merge'; equals "$(kept '[.turn.by, .user_wrote > .ordered, .owed]')" '["user",true,false]'
+  prompt "$pasted$pasted"; equals "$(kept .turn.by)" '"coordinator"'
+}
+
+# In its pane. It goes on with what the coordinator asked for, and the coordinator is told their words.
+an_answer_to_its_question_is_kept() {
+  lead; asks
+  event PostToolUse '{tool_name: "AskUserQuestion", tool_response: {answers: {"Which color?": "green, and wait for me", "Which parts?": ["a", "b"]}, annotations: {"Which color?": {notes: "a light one"}}}}'
+  equals "$(kept '[.owed, .user_wrote, .turn.by, (.answers[] | .question, .answer)]')" '[true,null,"coordinator","Which color?","green, and wait for me · a light one","Which parts?","a, b"]'
+  event PostToolUse '{tool_name: "AskUserQuestion", tool_response: "none"}'; event PostToolUse '{tool_name: "TaskStop", tool_response: {answers: {x: "y"}}}'; equals "$(kept '.answers | length')" 2
+  passes "$handover" answered </dev/null; stop; passes "$wait_agent" feat-x; has 'the user answered its question "Which color?" with "green, and wait for me · a light one"'
+  asks; equals "$(kept .answers)" "[]"; stop; passes "$wait_agent" feat-x --now; lacks "answered its question"
+}
+
+what_the_user_tells_a_worker_reaches_its_lead() {
+  lead; export HERDR_COORD_WORKER=1; prompt "You are a worker of feat-x: write the tests"; stop "Written."; passes "$wait_agent" feat-x; lacks "the user wrote"
+  prompt "leave the old ones"; stop "OK."; passes "$wait_agent" feat-x; has "the user wrote to it at "; has "after its lead last did"
+  prompt "From your lead: go on"; stop "Done."; passes "$wait_agent" feat-x; lacks "the user wrote"
+}
+
+# start-lead.sh sends the brief as soon as herdr says that it's ready.
+a_start_that_is_told_late_forgets_no_prompt() {
+  lead; asks; event SessionStart '{source: "startup"}'; equals "$(kept '[.turn.n, .turn.by, .owed]')" '[1,"coordinator",true]'; stop; sent_back
+  stop; killed; event SessionStart '{source: "startup"}'; equals "$(kept '[.turn, .owed]')" '[null,false]'
 }
 
 one_that_is_started_again_was_cut_off() {
@@ -78,7 +138,7 @@ one_that_is_started_again_was_cut_off() {
 # Claude Code goes on with that after a new start, but a background job is gone.
 what_it_has_scheduled_goes_on_after_a_new_start() {
   lead; local build='{id: "a", prompt: "look at the build", recurring: true}'
-  asks; event Stop "{session_crons: [$build]}"; killed; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits[].what]')" '["done","look at the build"]'
+  asks; event Stop "{session_crons: [$build]}"; sent_back; event Stop "{session_crons: [$build]}"; let_go; killed; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits[].what]')" '["done","look at the build"]'
   prompt "look at the build"; equals "$(kept '[.turn.by, .user_wrote, .owed]')" '["itself",null,true]'
   event Stop "{session_crons: [$build], background_tasks: $job}"; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits[].what]')" '["cut","look at the build"]'
   # Once only, as a wake-up of /loop: that can be lost. If it comes after all, it isn't the user's.
@@ -92,8 +152,12 @@ what_it_has_scheduled_goes_on_after_a_new_start() {
 # A lead of this repo runs these tests, and has a file of its own.
 the_tests_leave_the_callers_own_file_alone() {
   lead; asks; cp "$TURN_FILE" "$T/kept"
+  # Nor may anything of its herdr or git get in, which could be about another repo. One after the other: with
+  # the first still there, the tests would go on with the second.
   # shellcheck disable=SC2016
-  equals "$(bash -c 'source "$1/tests/lib.sh"; echo "${TURN_FILE:-none} ${CLAUDE_PID:-none}"' test-x.sh "$root")" "none none"
+  local left='source "$1/tests/lib.sh"; compgen -e | grep -E "^(TURN_|CLAUDE_PID$|HERDR_|GIT_)"'
+  equals "$(HERDR_COORD_WORKER=1 HERDR_PANE_ID=w9 bash -c "$left" test-x.sh "$root")" ""
+  equals "$(GIT_DIR=/nowhere/.git GIT_WORK_TREE=/nowhere bash -c "$left" test-x.sh "$root")" ""
   # Nor does anything else that runs in a test write outside its folder.
   mkdir "$T/only"; COH_ONLY_IN="$T/only" stop; cmp "$T/kept" "$TURN_FILE" || fail "it was written to"
 }
@@ -170,7 +234,14 @@ check one_that_goes_on_after_it_handed_over_is_asked_once_more
 check a_long_brief_counts_as_the_coordinators
 check the_users_own_chat_is_never_sent_back
 check nor_one_that_waits_or_is_on_hold
+check a_schedule_doesnt_keep_it_from_being_sent_back
+check nor_does_a_schedule_have_it_hand_over_each_time
+check what_the_user_wrote_outlives_a_new_session_and_a_broken_file
 check what_claude_code_types_itself_isnt_the_users
+check words_after_a_paste_are_the_users
+check an_answer_to_its_question_is_kept
+check what_the_user_tells_a_worker_reaches_its_lead
+check a_start_that_is_told_late_forgets_no_prompt
 check one_that_is_started_again_was_cut_off
 check what_it_has_scheduled_goes_on_after_a_new_start
 check the_tests_leave_the_callers_own_file_alone

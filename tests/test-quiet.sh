@@ -36,6 +36,16 @@ what_the_hook_wrote_counts_and_not_the_screen() {
   turn '{turn: {n: 2, how: "done", ended: 1, waits: []}, handover: {state: "ready", turn: 2, commit: "1234567"}}'; line read idle
 }
 
+one_that_the_user_wrote_to_is_listed_though_its_lead_is_gone() {
+  lead idle; turn '{user_wrote: 90, ordered: 50, turn: {n: 2, how: "done", ended: 1, waits: [{type: "cron"}]}}'
+  passes "$quiet"; has "read  feat-x"; has "the user wrote to it at"
+  git -C "$path" checkout -q -b feat/part-two; passes "$quiet"; lacks gone; equals "$(wc -l <<<"$out" | xargs)" 1; git -C "$path" checkout -q feat/x
+  : >"$FAKE/agents"; : >"$FAKE/workspaces"; passes "$quiet"; has "read  feat/x"; has "gone"; has "the user wrote to it at"
+  # Their word that one of its branches can be merged isn't about the others.
+  git -C "$path" checkout -q feat/part-two; "$topic" feat/x merge "merge it" >/dev/null; passes "$quiet"; has "read  feat/part-two"; lacks "feat/x "
+  turn '{user_wrote: 90, ordered: 95}'; passes "$quiet"; equals "$out" ""
+}
+
 text_about_shells_on_the_screen_is_no_background_job() {
   lead idle; claude_screen w1 '  screen w1 "2 shells still running"' "⏵⏵ auto mode on"
   line read idle
@@ -97,6 +107,7 @@ check read_one_herdr_cant_tell
 check wait_for_a_working_one
 check wait_for_a_background_job
 check what_the_hook_wrote_counts_and_not_the_screen
+check one_that_the_user_wrote_to_is_listed_though_its_lead_is_gone
 check text_about_shells_on_the_screen_is_no_background_job
 check only_this_repos_leads_are_listed
 check coordinators_and_the_general_session_are_not_listed

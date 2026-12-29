@@ -9,7 +9,8 @@
 #   if   something only you know: merge only if it's so
 #   yes  the pull request, and the option that merges that commit and no later one
 # Without a yes, the coordinator's hook lets no merge through.
-# It can't see whether the user wrote to the lead since it handed over: wait-agent.sh <lead> --now says so.
+# That the user wrote to the lead since the coordinator did is a no, whether that lead is still there or not. It goes by what
+# the lead's hook wrote down (turn.sh). For a lead without that hook it's an if. So is what they answered to its questions.
 set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: may-merge.sh <branch> <checked commit>" >&2; exit 2; }
@@ -19,6 +20,8 @@ checked=$(git rev-parse --verify --quiet "$2^{commit}") || die "$2 is no commit 
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=bin/installed.sh
 source "$here/../../bin/installed.sh"
+# shellcheck source=skills/coh-watch/turn.sh
+source "$here/turn.sh"
 settings_sh="$here/../coh-settings/settings.sh"
 
 may=true
@@ -38,11 +41,53 @@ elif [[ $merge != me && -z $told ]]; then
   no "the project's Merge setting is you, and nobody wrote down that the user wants this one merged. If they told you or its lead: topic.sh $branch merge '<their words>'"
 fi
 [[ $(of_topic coordHold) != true ]] || no "on hold: ${why:-the user is talking with its lead}"
+waits=$(of_topic coordWaits)
+if [[ -n $waits ]]; then
+  case $("$here/waiting.sh" --facts | awk -F'\t' -v branch="$branch" '$1 == branch { print $3 }') in
+    merged|over) ;;
+    *) no "it waits until $waits is merged. If it needs to wait no longer: topic.sh $branch go" ;;
+  esac
+fi
 same=""
 if ! git show-ref --verify --quiet "refs/heads/$branch"; then
   same=$(git for-each-ref --contains "$checked" --format='%(refname:short)' refs/heads | paste -sd, -)
   echo "if   it's no topic of yours that has another name here: there is no branch $branch here, and a review or a hold goes along with a new name${same:+. With that commit: $same}"
 fi
+
+# A word of the user to a lead is about each branch that its worktree has had. Their word that this one can be merged ends
+# that, if it came later. For any other lead that they wrote to, only you know that it has nothing to do with this.
+lead=${branch//\//-} word=$(of_topic coordMergeWhen)
+[[ $word =~ ^[0-9]+$ ]] || word=0
+while IFS=$'\t' read -r had name when line; do
+  if [[ -z $name ]] || (( when <= word )); then continue; fi
+  if [[ $name == "$lead" || " $had " == *" $branch "* ]]; then
+    no "$line. Ask the lead what came of it, with herdr agent prompt: that ends this, if its hook is still there. So does the user's word that it can be merged: topic.sh $branch merge '<their words>'"
+  else echo "if   that isn't about this topic: $name has ${had// /, }, and $line"; fi
+done <<<"$(turn_talks)"
+# What they answered to a question of its own, in its pane, it has gone on with. Only the words can tell whether they are against this.
+while IFS=$'\t' read -r had name when line; do
+  if [[ -z $name ]] || (( when <= word )); then continue; fi
+  if [[ $name == "$lead" || " $had " == *" $branch "* ]]; then echo "if   this says nothing against merging: $line"; fi
+done <<<"$(turn_answers)"
+# An agent without the hook that can be a lead of this: one with that name, wherever it is, or in a worktree that has had
+# this branch, whatever it's called. The worktree is that of its workspace, as its shell can be in any folder.
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+if all=$({ herdr agent list && herdr workspace list; } 2>/dev/null | jq -rs --arg repo "$common" '
+    (.[1].result.workspaces | arrays | map({key: .workspace_id, value: (.worktree // {})}) | from_entries) as $of
+    | .[0].result.agents | arrays | "answered", (.[] | $of[.workspace_id // ""] as $its | select(($its.repo_key // $repo) == $repo)
+      | [.name // "-", .pane_id // "-", $its.checkout_path // .cwd // "-"] | join("\t"))' 2>/dev/null) && [[ -n $all ]]; then
+  while IFS=$'\t' read -r name pane tree; do
+    [[ -n $tree ]] && [[ $name == "$lead" || ( $name != *-coord && $name != *-general ) ]] || continue
+    if [[ $name != "$lead" ]]; then
+      [[ " $(turn_branches "$tree" "$(basename "$tree")") " == *" $branch "* ]] || continue
+      # With the lead's own hook there, this is none.
+      file=$(turn_find "$(basename "$tree")"); if [[ -n $file ]] && turn_hooks "$file"; then continue; fi
+    fi
+    file=$(turn_find "$name"); if [[ -n $file ]] && turn_hooks "$file"; then continue; fi
+    if [[ $name == - ]]; then echo "if   the user hasn't written to the agent in pane $pane since you did: it's in a worktree of this topic, without a hook that writes that down. Look with: herdr pane read $pane"
+    else echo "if   the user hasn't written to $name since you did: it has no hook that writes that down, so look with wait-agent.sh $name --now"; fi
+  done <<<"$all"
+else echo "if   the user hasn't written to the lead of this topic since you did: herdr doesn't answer, so nobody knows whether there is one without a hook"; fi
 
 # A fork's branch can have the same name: that's not this topic's.
 pull=$(gh pr list --state open --head "$branch" --json number,headRefOid,isDraft,isCrossRepository \
@@ -76,13 +121,40 @@ if [[ $("$settings_sh" get Review) != none ]]; then
 fi
 [[ $head == "$checked" ]] || no "pull request #$number is at ${head:0:7}, not at ${checked:0:7}, which you checked: check what's new"
 
-# The latest run of each workflow on that commit, as watch-ci.sh waits for them.
-runs=$(gh run list --commit "$head" --limit 100 --json workflowName,event,status,conclusion,databaseId \
-  --jq 'group_by([.workflowName, .event])[] | max_by(.databaseId) | "\(if .status == "completed" then .conclusion else .status end) \(.workflowName)"') \
-  || die "can't read the CI runs"
-[[ -n $runs ]] || echo "if   the repo has no CI for this change: no run on ${head:0:7}"
-while read -r result workflow; do
-  case $result in ""|success|skipped|neutral) ;; *) no "CI isn't green: $workflow is $result" ;; esac
+# The latest run of each workflow on that commit, as watch-ci.sh waits for them. Another branch can have the commit too, and
+# its run may have been ended by its next push: that's not this one's.
+# A workflow that has only skipped runs, and none for the push, is told as "unchecked", with its id.
+runs_on_it() {
+  gh run list "$@" --commit "$head" --limit 100 --json workflowName,workflowDatabaseId,event,headBranch,status,conclusion,databaseId --jq '
+    group_by(.workflowName)[] | [group_by([.event, .headBranch])[] | max_by(.databaseId) | .result = if .status == "completed" then .conclusion else .status end]
+      | if all(.[]; .result == "skipped" and .event != "push") then .[:1][] | .result = "unchecked" else .[] end
+      | [.result, .workflowDatabaseId // .workflowName, .workflowName, .headBranch // ""] | map(tostring) | join("\t")'
+}
+runs=$(runs_on_it --branch "$branch") || die "can't read the CI runs"
+renamed=false
+if [[ -z $runs ]]; then
+  # The branch may have had another name when they ran.
+  runs=$(runs_on_it) || die "can't read the CI runs"
+  if [[ -z $runs ]]; then echo "if   the repo has no CI for this change: no run on ${head:0:7}"
+  else
+    renamed=true
+    echo "if   $(cut -f4 <<<"$runs" | sort -u | paste -sd, - | sed 's/,/, /g') is an earlier name of $branch: CI ran on ${head:0:7} only there"
+  fi
+fi
+default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
+while IFS=$'\t' read -r result id workflow on; do
+  case $result in
+    ""|success|skipped|neutral) ;;
+    unchecked)
+      # Many never have anything to do for a topic, as those for tags, releases or bots. But one that lately ran for a commit's
+      # push and for its pull request both, on some branch, does its work at the push, and here it didn't.
+      at_push=$(gh run list --workflow "$id" --limit 100 --json event,headBranch,headSha --jq "map(select(.headBranch != \"${default#origin/}\"))"'
+        | any(group_by([.headBranch, .headSha])[]; map(.event) | contains(["push"]) and contains(["pull_request"]))') || die "can't read the CI runs"
+      [[ $at_push != true ]] || no "CI checked nothing in $workflow: all of it was skipped, and it didn't run at the push of ${head:0:7}. Its lead adds a commit, without [skip ci], and pushes that. If that changes nothing, the user merges it, on GitHub" ;;
+    *)
+      $renamed || on=""
+      no "CI isn't green: $workflow is $result${on:+, on $on}" ;;
+  esac
 done <<<"$runs"
 
 # The coordinator's hook, bin/guard.sh, lets no merge through without this mark.

@@ -33,24 +33,16 @@ use_agent "${kind:-$default_agent}" || die "nothing was started: change Agent in
 # This may run in a coordinator, whose environment isn't meant for whom it starts.
 agent_clean_env
 
-# topics [<path>]: the herdr workspaces of this repo's topics, as a JSON list of
-# ids, without the one at that path. Other coordinators and the general session
-# aren't topics; their labels tell.
-topics() {
-  herdr workspace list | jq -c --arg common "$common" --arg but "${1:-}" '
-    [.result.workspaces[] | select(.worktree.is_linked_worktree == true and .worktree.repo_key == $common
-      and .worktree.checkout_path != $but and ((.label // "") | (endswith("-coord") or . == "coordinator" or . == "general") | not)) | .workspace_id]'
-}
+# shellcheck source=skills/coh-kickoff/queue.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/queue.sh"
 
 # check_limit <topics>: ends here if the project's limit on leads and workers
-# at once (Workers: <n>; none by default) is reached. Both count,
-# while they are working or blocked: those hold a task.
+# at once (Workers: <n>; none by default) is reached.
 check_limit() {
   local max busy
-  max=$(setting Workers)
-  [[ $max =~ ^[0-9]+$ && $max -gt 0 ]] || return 0
-  busy=$(herdr agent list | jq --argjson ours "$1" '
-    [.result.agents[] | select((.workspace_id as $w | $ours | index($w)) and (.agent_status == "working" or .agent_status == "blocked"))] | length')
+  max=$(busy_limit)
+  [[ -n $max ]] || return 0
+  busy=$(busy_now "$1")
   (( busy < max )) || die "$busy leads and workers are already busy, and the project allows $max at once (Busy at once: $max). Start this one when one finishes, or raise it with coh-settings"
 }
 
@@ -87,5 +79,5 @@ start_agent() {
   agent_topic_args "$3" "$mode" "$model" "$effort" "${path:-$here}" "$color" "$(turn_file "$1" "${path:-$here}")"
   [[ -z ${4:-} ]] || agent_args=("${agent_resume_args[@]}" "$4" "${agent_args[@]}")
   herdr agent start "$1" --kind "$agent_kind" --pane "$2" -- "${agent_args[@]}" >/dev/null \
-    || die "$agent_name didn't come up ready in pane $2 (a trust prompt?); check it with: herdr agent read $1"
+    || die "$agent_name didn't come up ready in pane $2 (a trust prompt?); check it with: herdr agent read $1${unsent:+. $unsent}"
 }

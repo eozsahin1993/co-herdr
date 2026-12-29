@@ -133,20 +133,26 @@ for old in "$HOME"/.claude/coordinator/projects/*.md; do
   else mkdir -p "$data/projects"; mv "$old" "$new" && echo "moved    $old to $new"; fi
 done
 
+# The program that reads the settings and draws the panes, ready-made for this machine. Without it the rest is installed all
+# the same, but no coordinator, lead or worker starts, and nothing is merged: nobody can tell what is set.
+if $dry; then "$here/dashboard/fetch.sh" --dry-run; else "$here/dashboard/fetch.sh" || true; fi
+# shellcheck source=dashboard/settings-program.sh
+source "$here/dashboard/settings-program.sh"
+
 # Older settings: Worker model was for leads too, and a project's file has only its settings now, not its
-# rules and "Next up". See settings.sh.
+# rules and "Next up".
 settings_sh="$here/skills/coh-settings/settings.sh"
-if $dry; then "$settings_sh" carry --dry-run
+ready=true
+if ! settings_ready; then
+  ready=false
+  $dry || echo "missing  the program, so your settings can't be read, and nothing starts until it's there: see above"
+elif $dry; then "$settings_sh" carry --dry-run
 else "$settings_sh" carry || echo "note     your settings stay as they are for now, and work all the same"; fi
 for file in "$data"/projects/*.md; do
-  [[ -e $file ]] || continue
+  $ready && [[ -e $file ]] || continue
   if $dry; then "$settings_sh" --project "$(basename "$file" .md)" tidy --dry-run
   else "$settings_sh" --project "$(basename "$file" .md)" tidy || echo "note     $file stays as it is for now, and works all the same"; fi
 done
-
-# The report and usage panes run a program that is ready-made for this machine. Everything else
-# works without it.
-if $dry; then "$here/dashboard/fetch.sh" --dry-run; else "$here/dashboard/fetch.sh" || true; fi
 
 # herdr's config, only if the lines of an earlier co-herdr are in it: `coh sidebar` adds them.
 if $dry; then "$here/dashboard/sidebar.sh" --update --dry-run || true; else "$here/dashboard/sidebar.sh" --update || true; fi

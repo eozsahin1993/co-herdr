@@ -222,7 +222,7 @@ agent_hooks() {
   jq -nc --arg command "${agents_dir%/*}/skills/coh-watch/hook.sh" --arg turns "${1:-}" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
     | {env: ({COH_REVIEW_HOOK: "1"} + if $turns == "" then {} else {TURN_FILE: $turns} end),
       hooks: ((["SubagentStop", "Stop", "StopFailure", "Interrupt", "SessionEnd"] + if $turns == "" then [] else ["UserPromptSubmit"] end
-        | map({(.): [{hooks: $hook}]}) | add) + {PostToolUse: [{matcher: "TaskStop", hooks: $hook}]}
+        | map({(.): [{hooks: $hook}]}) | add) + {PostToolUse: [{matcher: (if $turns == "" then "TaskStop" else "TaskStop|AskUserQuestion" end), hooks: $hook}]}
         # The second runs beside the session, and wakes it if it was cut off.
         + if $turns == "" then {} else {SessionStart: [{hooks: ($hook + [{type: "command", command: "\($command | @sh) begun", timeout: 60, asyncRewake: true}])}]} end)}'
 }
@@ -280,6 +280,26 @@ agent_latest() {
   while IFS= read -r file; do
     if [[ $(agent_folder_of "$file") == "$1" ]] && agent_is_ours "$file" "$2"; then basename "$file" .jsonl; return; fi
   done < <(ls -t "$HOME/.claude/projects/${key:0:200}"*/*.jsonl 2>/dev/null)
+}
+
+# agent_was_told <folder> <since> <text>: whether a session in that folder was given the text, at that time or later. Claude
+# Code writes a message down when its turn begins, or when it waits for one to end. Blanks don't count, as pasting changes them.
+agent_was_told() {
+  local folder key file text
+  folder=$(cd -P "$1" 2>/dev/null && pwd) || folder=$1
+  key=${folder//[^A-Za-z0-9]/-}
+  text=$(LC_ALL=C tr -d '\001-\040\177' <<<"$3")
+  [[ -n $text ]] || return 1
+  for file in "$HOME/.claude/projects/${key:0:200}"*/*.jsonl; do
+    [[ -e $file ]] || continue
+    # shellcheck disable=SC2016  # the $names are jq's
+    if { grep -E '"type": ?"(user|attachment)"' "$file" || true; } | jq -Rr --arg folder "$folder" --argjson since "$2" '(fromjson | select(.cwd == $folder)
+        | select((.timestamp | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) >= $since)
+        | if .type == "user" then .message.content else .attachment.prompt end
+        | if type == "array" then map(.text? // "") | join("") else strings end | split("\n") | join(""))?' \
+      | LC_ALL=C tr -d '\001-\011\013-\040\177' | LC_ALL=C grep -F -f <(printf '%s\n' "$text") >/dev/null; then return 0; fi
+  done
+  return 1
 }
 
 # agent_process <info>: the Claude process in front there, as {pid, argv, cwd}, or nothing.

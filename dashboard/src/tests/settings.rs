@@ -1,0 +1,1683 @@
+//! The settings, side by side in one process: each check has a folder of its own and calls what settings.sh calls. They have
+//! the names that they had in tests/test-settings.sh and tests/test-flip.sh, where those stay that need the script itself, its
+//! processes or its links. In a folder of its own, so that a change of the tests alone needs no new program.
+
+use super::*;
+use crate::setting::KEYS;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+
+/// A folder with settings, and a project "app" in it.
+struct App {
+    folder: PathBuf,
+    place: Place,
+    /// What the last call printed, and what it said was wrong.
+    out: String,
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        drop(fs::remove_dir_all(&self.folder));
+    }
+}
+
+/// A call of settings.sh in one text, with " | " between its words.
+fn words(call: &str) -> Vec<&str> {
+    call.split(" | ").collect()
+}
+
+/// The settings and rules in a text.
+fn items(text: &str) -> String {
+    text.lines().filter(|line| line.starts_with("- ")).collect::<Vec<_>>().join("\n")
+}
+
+impl App {
+    fn new() -> Self {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let name = format!("coh-settings-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+        let folder = env::temp_dir().canonicalize().unwrap().join(name);
+        let [agents, data] = ["agents", "heel"].map(|name| folder.join(name).to_string_lossy().into_owned());
+        fs::create_dir_all(&agents).unwrap();
+        // The real files, with the shell tests' stand-in for claude, and a second agent as in tests/test-agents.sh.
+        fs::copy(format!("{REPO}/agents/load.sh"), format!("{agents}/load.sh")).unwrap();
+        let claude = fs::read_to_string(format!("{REPO}/agents/claude.sh")).unwrap();
+        let fake = format!("claude() {{ FAKE='{}' '{REPO}/tests/fakes/claude' \"$@\"; }}", folder.display());
+        fs::write(format!("{agents}/claude.sh"), format!("{claude}\n{fake}\n")).unwrap();
+        let other = "agent_name=Other\nagent_least_compact=100000\nagent_models='big small'\nagent_efforts=hot\n\
+                     agent_check_model() { :; }\n";
+        fs::write(format!("{agents}/other.sh"), other).unwrap();
+        let agents = Arc::new(Agents::new(&agents, &data, false));
+        let queue = folder.join("queue.sh").to_string_lossy().into_owned();
+        App { folder, place: Place { data, agents, queue }, out: String::new() }
+    }
+
+    fn call_in(&mut self, project: &str, args: &[&str]) -> Option<Wrong> {
+        let args: Vec<&str> = ["--project", project].iter().chain(args).copied().collect();
+        self.heard(called(&self.place, &args, false))
+    }
+
+    fn heard(&mut self, (told, wrong): (Vec<Told>, Option<Wrong>)) -> Option<Wrong> {
+        let mut lines: Vec<String> = told.into_iter().map(|(Told::Out(line) | Told::Err(line))| line).collect();
+        if let Some(Wrong::Said(why)) = &wrong {
+            lines.push(format!("settings.sh: {why}"));
+        }
+        self.out = lines.join("\n");
+        wrong
+    }
+
+    /// It passes with those words, for that project.
+    #[track_caller]
+    fn passes_in(&mut self, project: &str, args: &[&str]) -> &str {
+        let wrong = self.call_in(project, args);
+        assert_eq!(wrong, None, "{args:?}");
+        &self.out
+    }
+
+    #[track_caller]
+    fn passes(&mut self, call: &str) -> &str {
+        self.passes_in("app", &words(call))
+    }
+
+    #[track_caller]
+    fn refuses(&mut self, call: &str) -> &str {
+        let wrong = self.call_in("app", &words(call));
+        assert!(matches!(wrong, Some(Wrong::Said(_))), "{call}: {wrong:?} {}", self.out);
+        &self.out
+    }
+
+    #[track_caller]
+    fn is_no_call(&mut self, call: &[&str]) {
+        assert_eq!(self.call_in("app", call), Some(Wrong::Usage), "{call:?}");
+    }
+
+    #[track_caller]
+    fn is(&mut self, key: &str, value: &str) {
+        assert_eq!(self.passes_in("app", &["get", key]), value, "{key}");
+    }
+
+    #[track_caller]
+    fn has(&self, text: &str) {
+        assert!(self.out.contains(text), "no {text:?} in:\n{}", self.out);
+    }
+
+    #[track_caller]
+    fn lacks(&self, text: &str) {
+        assert!(!self.out.contains(text), "{text:?} in:\n{}", self.out);
+    }
+
+    fn file(&self) -> String {
+        format!("{}/projects/app.md", self.place.data)
+    }
+
+    fn notes(&self) -> String {
+        format!("{}/projects/notes/app.md", self.place.data)
+    }
+
+    fn shared(&self) -> String {
+        format!("{}/settings.md", self.place.data)
+    }
+
+    #[track_caller]
+    fn read(&self, path: &str) -> String {
+        fs::read_to_string(path).unwrap_or_else(|error| panic!("{path}: {error}"))
+    }
+
+    fn write(&self, path: &str, content: &str) {
+        fs::create_dir_all(PathBuf::from(path).parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+
+    /// The project's file, written by hand, as settings.sh refuses a wrong value.
+    fn by_hand(&self, key: &str, value: &str) {
+        self.write(&self.file(), &format!("- {key}: {value}\n"));
+    }
+
+    /// The settings and rules in the project's file.
+    fn lines(&self) -> String {
+        items(&fs::read_to_string(self.file()).unwrap_or_default())
+    }
+
+    fn shared_lines(&self) -> String {
+        items(&fs::read_to_string(self.shared()).unwrap_or_default())
+    }
+
+    fn noted(&self) -> String {
+        items(&fs::read_to_string(self.notes()).unwrap_or_default())
+    }
+
+    /// The project's lines, but for the empty one that says that its Worker model is for workers alone.
+    fn pinned(&self) -> String {
+        self.lines().lines().filter(|line| *line != "- Lead model:").collect::<Vec<_>>().join("\n")
+    }
+
+    /// All files there, with what is in them.
+    fn all(&self) -> Vec<(PathBuf, String)> {
+        fn look(folder: PathBuf, found: &mut Vec<(PathBuf, String)>) {
+            for entry in fs::read_dir(folder).into_iter().flatten() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    look(path, found);
+                } else {
+                    found.push((path.clone(), fs::read_to_string(path).unwrap()));
+                }
+            }
+        }
+        let mut found = Vec::new();
+        look(PathBuf::from(&self.place.data), &mut found);
+        found.retain(|(path, _)| !path.to_string_lossy().contains("/state/"));
+        found.sort();
+        found
+    }
+
+    /// The table, and a setting's fields in its line there, from 1 on.
+    #[track_caller]
+    fn field(&mut self, key: &str, number: usize) -> String {
+        self.passes("table");
+        let line = self.out.lines().find(|line| line.starts_with(&format!("setting\t{key}\t")));
+        line.unwrap_or_else(|| panic!("no {key}")).split('\t').nth(number - 1).unwrap().to_owned()
+    }
+
+    /// A project's file from before, with a bit of everything.
+    fn old_file(&self) -> &'static str {
+        self.write(&self.file(), OLD_FILE);
+        OLD_FILE
+    }
+
+    /// Files from when Worker model was for leads too.
+    fn older_models(&self) {
+        self.write(&self.shared(), "# All projects\n\n- Review: skim\n- Worker model: opus\n- a rule\n");
+        self.write(&self.file(), "# app\n\n- Worker model: sonnet\n\n  but opus for the parser\n- Merge: me\n");
+        self.write(&self.web(), "# web\n\n- Merge: me\n");
+    }
+
+    fn web(&self) -> String {
+        format!("{}/projects/web.md", self.place.data)
+    }
+
+    /// Tidy up, with someone else at work: `work` gets the file that is about to be looked at the last time, or was just now.
+    fn tidy_with(&mut self, work: impl FnMut(&str, bool) + 'static) -> Option<Wrong> {
+        let settings = Settings::new(&self.place, &Project::named("app"));
+        *settings.files.meanwhile.borrow_mut() = Some(Box::new(work));
+        self.heard(settings.run(&["tidy"]))
+    }
+}
+
+/// A text without its first lines, the title and the words below it.
+fn body(text: &str) -> String {
+    text.lines().skip(4).collect::<Vec<_>>().join("\n")
+}
+
+fn is_root() -> bool {
+    unsafe { libc::geteuid() == 0 }
+}
+
+fn mode(path: &str, mode: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+const OLD_FILE: &str = r#"# app
+
+What the coordinator follows in this project. Tell it to change something, or edit this file.
+
+- Review: skim
+- Setup: npm ci && printf '%s\n' "\t"
+- Merge: me
+- Two at a time at most
+  when CI is slow
+
+## Mine
+
+Some words of my own.
+
+- PRs: stacked
+- Compact at: 200k
+  as the chats are long here
+
+## Next up
+
+- Merge: should leads do it?
+- After merge: in a terminal, run it (#4)
+  and then once more
+
+## Below
+
+- the last rule
+"#;
+
+// --- Set, get, add, remove ---
+
+#[test]
+fn set_replaces_only_its_own_line() {
+    let mut app = App::new();
+    app.passes("set | Review | skim");
+    app.passes("set | Workers | 2");
+    app.passes("add | Review: the old way is a line of its own");
+    app.passes("set | Review by | me");
+    app.passes("set | Workers | 3");
+    assert_eq!(app.lines(), "- Review: skim\n- Workers: 3");
+    assert_eq!(app.noted(), "- Review: the old way is a line of its own\n- Review by: me");
+}
+
+#[test]
+fn an_added_line_keeps_its_backslashes_and_percents() {
+    let mut app = App::new();
+    app.passes(r#"add | use printf "%s\n" & never echo"#);
+    assert_eq!(app.noted(), r#"- use printf "%s\n" & never echo"#);
+}
+
+#[test]
+fn other_lines_with_backslashes_survive_a_set_and_a_remove() {
+    let mut app = App::new();
+    app.passes(r"add | split on \t");
+    app.passes("set | Setup | x");
+    app.passes("remove | Setup");
+    assert_eq!(app.noted(), r"- split on \t");
+}
+
+#[test]
+fn a_key_with_a_backslash_matches_only_itself() {
+    let mut app = App::new();
+    app.passes(r"add | a\tb: one");
+    app.is(r"a\tb", "one");
+    app.passes(r"remove | a\tb");
+    assert_eq!(app.noted(), "");
+}
+
+#[test]
+fn add_works_again_when_the_file_exists() {
+    let mut app = App::new();
+    app.passes("add | one");
+    app.passes("add | two");
+    assert_eq!(app.noted(), "- one\n- two");
+}
+
+#[test]
+fn remove_takes_out_one_setting() {
+    let mut app = App::new();
+    app.passes("set | Review | skim");
+    app.passes("set | Merge | me");
+    app.passes("remove | Review");
+    assert_eq!(app.lines(), "- Merge: me");
+}
+
+#[test]
+fn a_line_break_cant_add_a_setting() {
+    let mut app = App::new();
+    app.passes("add | one\n- Merge: me");
+    app.passes("--shared | add | two\n- Review: none");
+    app.is("Merge", "you");
+    app.is("Review", "skim");
+}
+
+#[test]
+fn a_setting_added_as_a_line_is_a_setting() {
+    let mut app = App::new();
+    app.passes("add | Merge: me");
+    app.is("Merge", "me");
+    app.passes("--shared | add | Workers: 2");
+    app.is("Workers", "2");
+}
+
+#[test]
+fn a_folder_may_have_any_name() {
+    let mut app = App::new();
+    for name in ["a list b", "a once b", "-x", "it's $HOME & co"] {
+        let path = |folder: &str| format!("{}/projects/{folder}{name}.md", app.place.data);
+        app.write(&path(""), "- Review: none\n- a rule\n\n## Next up\n\n- an idea\n");
+        let notes = path("notes/");
+        app.passes_in(name, &["set", "Merge", "me"]);
+        app.passes_in(name, &["add", "a rule"]);
+        assert_eq!(app.passes_in(name, &["next"]), "1. an idea");
+        assert_eq!(app.passes_in(name, &["get", "Merge"]), "me");
+        assert_eq!(app.passes_in(name, &["get", "Review"]), "none");
+        assert_eq!(app.read(&notes).lines().filter(|line| *line == "- a rule").count(), 2);
+    }
+}
+
+// --- What counts ---
+
+/// Each with its default, one for all projects and the project's own.
+const EVERY_SETTING: [(&str, [&str; 3]); 15] = [
+    ("Review", ["skim", "thorough", "none"]),
+    ("Merge", ["you", "you", "me"]),
+    ("PRs", ["single", "stacked", "single"]),
+    ("Permissions", ["auto", "manual", "acceptEdits"]),
+    ("Workers", ["none", "3", "none"]),
+    ("Coordinator model", ["", "opus", "sonnet"]),
+    ("Coordinator effort", ["", "xhigh", "high"]),
+    ("Lead model", ["", "auto", "opus"]),
+    ("Lead effort", ["", "high", "max"]),
+    ("Worker model", ["", "opus", "auto"]),
+    ("Worker effort", ["", "low", "medium"]),
+    ("Compact at", ["", "200k", "150000"]),
+    ("Animations", ["on", "off", "on"]),
+    ("Message color", ["off", "theme", "teal-light"]),
+    ("Agent", ["", "claude", "other"]),
+];
+
+#[test]
+fn the_projects_own_wins_over_the_shared_one_and_that_over_the_default() {
+    let mut app = App::new();
+    assert_eq!(EVERY_SETTING.map(|(key, _)| key), KEYS.map(Key::name), "each has to be here");
+    for (key, [default, all, own]) in EVERY_SETTING {
+        app.is(key, default);
+        let others = if key == "Merge" {
+            "you"
+        } else {
+            app.passes_in("app", &["--shared", "set", key, all]);
+            app.is(key, all);
+            assert_eq!(app.passes_in("other", &["get", key]), all);
+            all
+        };
+        app.passes_in("app", &["set", key, own]);
+        app.is(key, own);
+        assert_eq!(app.passes_in("other", &["get", key]), others);
+        app.passes_in("app", &["remove", key]);
+        app.is(key, others);
+        if key != "Merge" {
+            app.passes_in("app", &["--shared", "remove", key]);
+            app.is(key, default);
+        }
+    }
+}
+
+#[test]
+fn each_setting_counts_by_itself() {
+    let mut app = App::new();
+    app.passes("--shared | set | Review | thorough");
+    app.passes("--shared | set | Workers | 3");
+    app.passes("set | Workers | 1");
+    app.is("Review", "thorough");
+    app.is("Workers", "1");
+    app.is("PRs", "single");
+}
+
+#[test]
+fn who_merges_never_comes_from_the_shared_file() {
+    let mut app = App::new();
+    app.refuses("--shared | set | Merge | me");
+    app.has("in each project");
+    assert!(!PathBuf::from(app.shared()).exists(), "it wrote it anyway");
+    app.refuses("--shared | add | Merge: me");
+    app.write(&app.shared(), "- Merge: me\n"); // by hand
+    app.is("Merge", "you");
+    app.passes("show");
+    app.has("| Merge | you | default |");
+    app.has("who merges is set in each project");
+}
+
+/// Nobody has to answer anything before the first task, and nothing is merged by itself.
+#[test]
+fn with_nothing_set_the_defaults_count_and_nothing_is_asked() {
+    let mut app = App::new();
+    app.passes("show");
+    app.has("| Review | skim | default |");
+    app.has("| Merge | you | default |");
+    app.lacks("ask the user");
+    assert_eq!(app.all(), [], "looking made files");
+    app.passes("set | Merge | me");
+    app.passes_in("other", &["show"]);
+    app.has("| Merge | you | default |");
+}
+
+#[test]
+fn a_value_the_shared_file_has_gets_no_line_of_its_own() {
+    let mut app = App::new();
+    app.passes("--shared | set | Review | thorough");
+    app.passes("set | Review | none");
+    app.passes("set | Review | thorough");
+    app.has("as for all projects");
+    assert_eq!(app.lines(), "");
+    app.passes("--shared | set | Review | skim");
+    app.is("Review", "skim");
+    app.passes("set | Review | none");
+    app.passes("--shared | set | Review | thorough");
+    app.has("but app has its own");
+    app.is("Review", "none");
+}
+
+#[test]
+fn wrong_values_are_refused_and_by_hand_they_are_marked() {
+    let mut app = App::new();
+    let wrong = [
+        ("Review", "deep"),
+        ("Merge", "them"),
+        ("PRs", "many"),
+        ("Workers", "0"),
+        ("Workers", "two"),
+        ("Permissions", "bypassPermissions"),
+        ("Animations", "slow"),
+    ];
+    for (key, value) in wrong {
+        app.refuses(&format!("set | {key} | {value}"));
+        app.has(&format!("{} can be ", if key == "Workers" { "Busy at once" } else { key }));
+        // as the user knows it
+    }
+    let wrong = [
+        ("--shared | set | Review | deep", "Review can be none, skim, thorough, not: deep"),
+        (
+            "set | Worker model | sonnet for now",
+            "Worker model can be auto, or a model and, after it, an effort: such as opus xhigh",
+        ),
+        ("set | Lead model | opus hihg", "Claude Code has no effort hihg, only low, medium, high, xhigh, max"),
+        ("set | Lead model | opus (cluade)", "Lead model can be auto"),
+        ("set | Lead model | -p", ""),
+        ("set | Coordinator model | auto", "Coordinator model can be a model"),
+        ("set | Coordinator model | auto high", ""),
+        ("set | Worker effort | very high", "Worker effort can be an effort of its agent"),
+        ("set | Worker effort | hihg", "Claude Code has no effort hihg"),
+        ("set | Compact at | soon", ""),
+    ];
+    for (call, why) in wrong {
+        app.refuses(call);
+        app.has(why);
+    }
+    assert_eq!(app.all(), [], "it wrote one");
+    app.write(&app.shared(), "- Review: deep\n- PRs: stacked\n- Workers:\n");
+    app.write(&app.file(), "- PRs: many\n- Merge: them\n");
+    app.passes("show");
+    app.has("| Review | deep (wrong: it can be none, skim, thorough) |");
+    app.has("| PRs | many (wrong");
+    app.has("| Merge | them (wrong");
+    app.is("Workers", "none"); // an empty one doesn't count
+    app.passes("set | PRs | single");
+    app.is("PRs", "single");
+}
+
+// --- Models and efforts ---
+
+/// For the user a role is one line, with the model and the effort in words.
+#[test]
+fn a_role_is_one_line_for_the_user() {
+    let mut app = App::new();
+    let shown = [
+        ("", "not set: Claude Code's own default | default |"),
+        ("default", "default: Claude Code's own | **this project** |"),
+        ("opus", "opus, at its default effort | **this project** |"),
+        ("opus xhigh", "opus, effort xhigh | **this project** |"),
+        ("default high", "default model, effort high | **this project** |"),
+        ("auto", "auto: picked for each topic | **this project** |"),
+        ("auto high", "auto: picked for each topic, effort high | **this project** |"),
+    ];
+    for (value, words) in shown {
+        app.passes("remove | Lead model");
+        app.passes("remove | Lead effort");
+        if !value.is_empty() {
+            app.passes(&format!("set | Lead model | {value}"));
+        }
+        app.passes("show | --chat");
+        app.has(&format!("| Lead model | {words}"));
+        app.lacks("Lead effort |");
+    }
+    app.passes("remove | Lead model");
+    app.passes("remove | Lead effort");
+    app.passes("--shared | set | Lead model | opus xhigh");
+    app.passes("show | --chat");
+    app.has("| Lead model | opus, effort xhigh | all projects |");
+    app.passes("set | Lead effort | low");
+    app.passes("show | --chat");
+    app.has("| Lead model | opus, effort low | **this project** (others: opus, effort xhigh) |");
+    let wrong = [
+        ("Lead model", "opus (cheap)", "opus (cheap): wrong"),
+        ("Coordinator model", "auto", "| Coordinator model | auto: wrong"),
+        ("Lead model", "sonnet for now", "sonnet for now: wrong, it can be auto, or a model"),
+    ];
+    for (key, value, words) in wrong {
+        app.by_hand(key, value);
+        app.passes("show | --chat");
+        app.has(words);
+    }
+}
+
+#[test]
+fn a_model_and_its_effort_are_kept_apart() {
+    let mut app = App::new();
+    app.passes("set | Lead model | opus xhigh");
+    assert_eq!(app.lines(), "- Lead model: opus\n- Lead effort: xhigh");
+    app.is("Lead model", "opus");
+    app.is("Lead effort", "xhigh");
+    app.passes("set | Lead model | sonnet");
+    app.is("Lead model", "sonnet");
+    app.is("Lead effort", "xhigh");
+    app.passes("remove | Lead model");
+    app.is("Lead model", "");
+    app.is("Lead effort", "xhigh");
+    app.refuses("add | Lead model: opus (cluade)");
+    app.has("Lead model can be auto");
+    app.refuses("add | Coordinator model: auto");
+    app.has("Coordinator model can be");
+    app.passes("add | Lead model: haiku low");
+    app.is("Lead model", "haiku");
+    app.is("Lead effort", "low");
+}
+
+/// Each counts by itself, and `default` is a value like any other.
+#[test]
+fn each_part_has_its_own_default() {
+    let mut app = App::new();
+    app.passes("--shared | set | Worker model | opus xhigh");
+    app.passes("set | Worker model | default");
+    app.is("Worker model", "");
+    app.is("Worker effort", "xhigh");
+    app.passes("remove | Worker model");
+    app.passes("set | Worker effort | default");
+    app.is("Worker model", "opus");
+    app.is("Worker effort", "");
+}
+
+#[test]
+fn both_on_one_line_by_hand_are_read_apart() {
+    let mut app = App::new();
+    app.by_hand("Lead model", "opus xhigh");
+    app.is("Lead model", "opus");
+    app.is("Lead effort", "xhigh");
+    app.passes("set | Lead effort | low");
+    assert_eq!(app.lines(), "- Lead model: opus\n- Lead effort: low");
+    app.by_hand("Lead model", "opus xhigh");
+    app.passes("remove | Lead model");
+    assert_eq!(app.lines(), "- Lead effort: xhigh");
+}
+
+#[test]
+fn leads_keep_the_worker_model_they_had() {
+    let mut app = App::new();
+    app.older_models();
+    let old = app.all();
+    // Already before anything is moved, and looking moves nothing.
+    app.is("Lead model", "sonnet");
+    app.is("Worker model", "sonnet");
+    assert_eq!(app.passes_in("web", &["get", "Lead model"]), "opus");
+    app.passes("show | --terminal");
+    app.has("Lead model         sonnet, at its default effort");
+    app.passes("carry | --dry-run");
+    app.has(&format!("would set Lead model in {}", app.shared()));
+    app.has(&format!("would set Lead model in {}", app.file()));
+    app.lacks("web.md");
+    assert_eq!(app.all(), old, "it changed something");
+    app.passes("carry");
+    app.has("for workers only now");
+    app.has(&format!("Lead model: sonnet. As it was: {}/backup/projects/app.md", app.place.data));
+    let [shared, own] = [app.read(&app.shared()), app.read(&app.file())];
+    assert_eq!(shared, "# All projects\n\n- Review: skim\n- Lead model: opus\n- Worker model: opus\n- a rule\n");
+    let twice = "- Lead model: sonnet\n\n  but opus for the parser\n- Worker model: sonnet\n\n  but opus for the parser\n";
+    assert_eq!(own, format!("# app\n\n{twice}- Merge: me\n"));
+    let before = |path: &str| old.iter().find(|(name, _)| name.ends_with(path)).unwrap().1.clone();
+    assert_eq!(app.read(&format!("{}/backup/settings.md", app.place.data)), before("settings.md"));
+    assert_eq!(app.read(&format!("{}/backup/projects/app.md", app.place.data)), before("projects/app.md"));
+    assert_eq!(app.read(&app.web()), before("projects/web.md"));
+    app.is("Lead model", "sonnet");
+    assert_eq!(app.passes_in("web", &["get", "Lead model"]), "opus");
+}
+
+#[test]
+fn and_only_once() {
+    let mut app = App::new();
+    app.older_models();
+    app.passes("set | Worker model | haiku"); // which carries the old one over first
+    app.is("Lead model", "sonnet");
+    app.is("Worker model", "haiku");
+    app.passes("remove | Lead model");
+    app.is("Lead model", "opus"); // the shared file, which nobody has written to yet
+    app.passes("--shared | remove | Lead model");
+    app.is("Lead model", "");
+    assert_eq!(app.passes("carry"), "");
+    app.is("Lead model", "");
+    app.is("Worker model", "haiku");
+}
+
+#[test]
+fn a_new_worker_model_is_not_for_leads() {
+    let mut app = App::new();
+    app.passes("--shared | set | Worker model | haiku low");
+    app.has("not for leads");
+    assert_eq!(app.shared_lines(), "- Lead model:\n- Worker model: haiku\n- Worker effort: low");
+    assert_eq!(app.passes("carry"), "");
+    app.is("Lead model", "");
+    app.is("Lead effort", "");
+    app.is("Worker model", "haiku");
+    app.passes("set | Lead model | opus");
+    app.passes("set | Worker model | sonnet");
+    app.passes("remove | Lead model");
+    app.is("Lead model", "");
+    app.is("Worker model", "sonnet");
+    app.passes("set | Lead model | opus");
+    app.passes("--shared | set | Lead model | opus");
+    app.passes("set | Lead model | opus");
+    app.has("follows the shared one");
+    app.passes("--shared | set | Lead model | haiku");
+    app.is("Lead model", "haiku");
+    app.is("Worker model", "sonnet");
+}
+
+#[test]
+fn an_empty_worker_model_from_before_is_no_trap() {
+    let mut app = App::new();
+    app.write(&app.shared(), "- Worker model:\n");
+    app.write(&app.file(), "- Worker model:\n");
+    app.passes("--shared | set | Worker model | haiku");
+    app.passes("set | Worker model | sonnet");
+    app.is("Lead model", "");
+    app.is("Worker model", "sonnet");
+    assert_eq!(app.read(&app.file()), "- Lead model:\n- Worker model: sonnet\n");
+}
+
+#[test]
+fn the_shared_one_says_which_project_has_its_own() {
+    let mut app = App::new();
+    app.older_models();
+    app.passes("--shared | set | Lead model | fable");
+    app.has("app has its own, which counts there: - Lead model: sonnet");
+    app.passes("remove | Lead model");
+    app.is("Lead model", "fable");
+    app.is("Worker model", "sonnet");
+}
+
+/// Such as from a machine that wasn't updated, or a backup.
+#[test]
+fn an_old_file_that_comes_later_still_means_leads_too() {
+    let mut app = App::new();
+    app.passes("carry");
+    app.older_models();
+    app.is("Lead model", "sonnet");
+    app.passes("carry");
+    app.has("Lead model: sonnet");
+    app.has("Lead model: opus");
+    let elsewhere = app.folder.join("dotfiles.md").to_string_lossy().into_owned();
+    fs::remove_file(app.shared()).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, app.shared()).unwrap();
+    assert_eq!(app.passes("carry"), "");
+    app.write(&elsewhere, "- Worker model: opus\n");
+    app.passes("carry");
+    app.has("Lead model: opus");
+    assert_eq!(app.read(&elsewhere), "- Lead model: opus\n- Worker model: opus\n");
+}
+
+/// tidy takes out what the shared file says too. That must not turn a file into one from before, or an older one's meaning.
+#[test]
+fn tidying_up_keeps_leads_and_workers_apart() {
+    let mut app = App::new();
+    app.write(&app.shared(), "- Lead model: opus\n- Worker model: haiku\n");
+    app.write(&app.file(), "# app\n\n- Lead model: opus\n- Worker model: sonnet\n");
+    app.passes("tidy");
+    app.has("1 of its settings");
+    assert_eq!(app.lines(), "- Lead model:\n- Worker model: sonnet");
+    app.is("Lead model", "opus");
+    app.passes("--shared | set | Lead model | fable");
+    app.is("Lead model", "fable");
+    app.is("Worker model", "sonnet");
+    app.write(&app.file(), "# app\n\n- Worker model: haiku\n"); // an older one: haiku for leads too
+    app.passes("tidy");
+    app.is("Lead model", "haiku");
+    app.write(&app.shared(), "- Lead model: opus xhigh\n- Lead effort: low\n");
+    app.write(&app.file(), "# app\n\n- Lead model: opus xhigh\n");
+    app.passes("tidy");
+    app.is("Lead effort", "xhigh");
+}
+
+// --- An older file, with everything in one ---
+
+#[test]
+fn an_older_file_is_tidied_up_and_nothing_is_lost() {
+    let mut app = App::new();
+    let old = app.old_file();
+    let count = |app: &mut App| {
+        for (key, value) in [("Review", "skim"), ("PRs", "stacked"), ("Merge", "me"), ("Compact at", "200k"), ("Workers", "none")]
+        {
+            app.is(key, value);
+        }
+    };
+    app.passes("tidy | --dry-run");
+    app.has("would tidy up");
+    assert_eq!(app.read(&app.file()), old, "a dry run changed it");
+    count(&mut app);
+    assert_eq!(app.read(&app.file()), old, "get changed it");
+    app.passes("tidy");
+    app.has(&format!("tidied up {}", app.file()));
+    let own = "- Review: skim\n- Merge: me\n- PRs: stacked\n- Compact at: 200k\n  as the chats are long here";
+    assert_eq!(body(&app.read(&app.file())), own);
+    let notes = r#"- Setup: npm ci && printf '%s\n' "\t"
+- Two at a time at most
+  when CI is slow
+
+## Mine
+
+Some words of my own.
+
+## Below
+
+- the last rule
+
+## Next up
+
+- Merge: should leads do it?
+- After merge: in a terminal, run it (#4)
+  and then once more"#;
+    assert_eq!(body(&app.read(&app.notes())), notes);
+    count(&mut app);
+    app.is("Setup", r#"npm ci && printf '%s\n' "\t""#);
+    assert_eq!(app.passes("next"), "1. Merge: should leads do it?\n2. After merge: in a terminal, run it (#4)");
+    assert_eq!(app.read(&format!("{}/backup/projects/app.md", app.place.data)), old, "the copy isn't what it was");
+}
+
+#[test]
+fn tidying_up_twice_changes_nothing_more() {
+    let mut app = App::new();
+    app.old_file();
+    app.passes("tidy");
+    let once = app.all();
+    assert_eq!(app.passes("tidy"), "");
+    app.passes("show");
+    app.passes("next");
+    assert_eq!(app.all(), once);
+}
+
+#[test]
+fn settings_the_shared_file_says_too_are_dropped_but_never_who_merges() {
+    let mut app = App::new();
+    app.write(&app.shared(), "- Review: skim\n- Merge: me\n- PRs: single\n- Workers: 2\n- Compact at: 200k\n");
+    let own =
+        "- Review: skim\n- Merge: me\n- PRs: stacked\n- Workers: 2\n- Workers: 5\n- Compact at: 200k\n  for the long chats\n";
+    app.write(&app.file(), &format!("# app\n\n{own}"));
+    app.passes("tidy");
+    app.has("1 of its settings");
+    assert_eq!(app.lines(), "- Merge: me\n- PRs: stacked\n- Workers: 2\n- Workers: 5\n- Compact at: 200k");
+    for (key, value) in [("Review", "skim"), ("Merge", "me"), ("PRs", "stacked"), ("Workers", "2")] {
+        app.is(key, value);
+    }
+}
+
+#[test]
+fn settings_alone_stay_as_they_are_without_a_shared_file() {
+    let mut app = App::new();
+    let words = "What the coordinator follows in this project. Tell it to change something, or edit this file.";
+    app.write(&app.file(), &format!("# app\n\n{words}\n\n- Review: skim\n- Merge: me\n"));
+    let old = app.all();
+    app.passes("tidy");
+    app.passes("show");
+    assert_eq!(app.all(), old);
+}
+
+/// A coordinator from before knows only the old file, and may write there at any time.
+#[test]
+fn what_an_older_coordinator_writes_counts_and_moves() {
+    let mut app = App::new();
+    app.old_file();
+    app.passes("tidy");
+    let more = "- Workers: 4\n- a rule by an older one\n\n## Next up\n\n- an idea by an older one\n";
+    app.write(&app.file(), &(app.read(&app.file()) + more));
+    app.is("Workers", "4");
+    app.passes("next");
+    app.has("2. After merge");
+    app.has("3. an idea by an older one");
+    app.passes("show");
+    app.has("- a rule by an older one");
+    app.has("| Workers | 4 | **this project**");
+    assert_eq!(app.read(&app.notes()).matches("older one").count(), 2);
+    assert!(!app.read(&app.file()).contains("older one"));
+    let backup = format!("{}/backup/projects/app", app.place.data);
+    assert!(app.read(&format!("{backup}.md")).contains("Some words"), "the first copy was overwritten");
+    assert!(app.read(&format!("{backup}.2.md")).contains("a rule by an older one"));
+}
+
+/// The same rule below a heading isn't the same: it only counts for that.
+#[test]
+fn a_rule_that_is_below_a_heading_in_the_notes_is_still_added() {
+    let mut app = App::new();
+    app.write(&app.notes(), "# app\n\n## Deploy\n\n- ask first\n\n## Style\n\n- short\n");
+    app.write(&app.file(), "- ask first\n");
+    app.passes("tidy");
+    assert_eq!(app.read(&app.notes()).matches("ask first").count(), 2);
+}
+
+/// An exception must never end up below another setting.
+#[test]
+fn what_is_below_a_setting_never_moves_to_another() {
+    let mut app = App::new();
+    let before = "- Merge: me\n- Review: thorough\n  - except docs\n";
+    app.passes("--shared | set | Review | thorough");
+    app.passes("--shared | set | PRs | stacked");
+    app.write(&app.file(), &format!("{before}- PRs: stacked\n"));
+    app.passes("set | Review | thorough");
+    assert_eq!(app.read(&app.file()), format!("{before}- PRs: stacked\n"));
+    app.passes("set | PRs | stacked"); // nothing below it
+    assert_eq!(app.read(&app.file()), before);
+    app.passes("remove | Review");
+    app.has("  - except docs");
+    assert_eq!(app.read(&app.file()), "- Merge: me\n");
+    // Also after a blank line.
+    app.write(&app.file(), "- Merge: me\n- Review: thorough\n\n  - except docs\n\n- PRs: stacked\n");
+    app.passes("set | Review | thorough");
+    app.passes("tidy");
+    app.has("1 of its settings");
+    assert_eq!(body(&app.read(&app.file())), "- Merge: me\n- Review: thorough\n\n  - except docs");
+    app.passes("show");
+    app.has("- Review: thorough\n\n  - except docs");
+    app.passes("remove | Review");
+    assert!(!app.read(&app.file()).contains("except docs"));
+    assert_eq!(app.lines(), "- Merge: me");
+    // A second line for it, with one of its own.
+    app.write(&app.file(), "- Merge: me\n- Merge: you\n  for billing\n- PRs: single\n");
+    app.passes("set | Merge | you");
+    assert_eq!(app.read(&app.file()), "- Merge: you\n- Merge: you\n  for billing\n- PRs: single\n");
+    app.passes("next | add | one");
+    app.passes("next | add | two");
+    app.write(&app.notes(), &(app.read(&app.notes()) + "  more of two\n\n  and more\n"));
+    app.passes("next | remove | 2");
+    assert_eq!(app.read(&app.notes()).lines().last(), Some("- one"));
+}
+
+// --- Others at work ---
+
+/// Each time that a move looks whether the project's file is still what it read, someone has just changed it, one change
+/// each time.
+fn changes(file: String, changes: Vec<(&'static str, &'static str)>) -> (impl FnMut(&str, bool), Arc<AtomicUsize>) {
+    let made = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&made);
+    let work = move |name: &str, _first: bool| {
+        if let Some((from, to)) = changes.get(count.load(Ordering::Relaxed)).filter(|_| name == file) {
+            let before = fs::read_to_string(&file).unwrap();
+            assert!(before.contains(from), "{from:?} isn't in {before}");
+            fs::write(&file, before.replacen(from, to, 1)).unwrap();
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+    };
+    (work, made)
+}
+
+#[test]
+fn a_file_that_changes_during_the_move_gives_no_doubles() {
+    let mut app = App::new();
+    let old = "# app\n\n- Merge: me\n- rule one\n  its second line\n- the same\n- the same\n\n## Mine\n\nSome words.\n\n\
+               ## Next up\n\n- idea one\n  more of it\n- idea twice\n- idea twice\n- idea last\n";
+    app.write(&app.file(), old);
+    let (work, made) = changes(
+        app.file(),
+        vec![
+            ("- idea last\n", "- idea last\n- idea new last\n"),
+            ("- idea one\n", "- idea new first\n- idea one\n"),
+            ("- rule one\n", "- rule new\n- rule one\n"),
+            ("Some words.\n", "Some words.\n\n- a rule below mine\n"),
+            ("- idea last\n", "- idea twice\n- idea new\n  more of it\n- idea last\n"),
+        ],
+    );
+    assert_eq!(app.tidy_with(work), None);
+    assert_eq!(made.load(Ordering::Relaxed), 5, "not every change was made");
+    let notes = "- rule new
+- rule one
+  its second line
+- the same
+- the same
+
+## Mine
+
+Some words.
+
+- a rule below mine
+
+## Next up
+
+- idea new first
+- idea one
+  more of it
+- idea twice
+- idea twice
+- idea twice
+- idea new
+  more of it
+- idea last
+- idea new last";
+    assert_eq!(body(&app.read(&app.notes())), notes);
+    assert_eq!(app.lines(), "- Merge: me");
+}
+
+/// However often the file changes, the notes are as after one move of what it was last, also for what the notes and the file
+/// have in common, and for a part that grew.
+#[test]
+fn a_changed_file_moves_as_if_it_had_always_been_so() {
+    let mut app = App::new();
+    app.write(&app.notes(), "# app\n\n## Setup\n\n- run tests\n- use node 20\n\n## Next up\n\n- old idea\n");
+    let old = "- a\n  - x\n\n## Deploy\n\n- run tests\n- ask first\n\n```\nmake\n```\n\n## Next up\n\n- idea\n";
+    app.write(&app.file(), old);
+    let (work, made) = changes(
+        app.file(),
+        vec![
+            ("  - x\n", "  - x\n  - y\n"),
+            ("\nmake\n", "\nmake\n\nmake install\n"),
+            ("## Deploy\n", "## Build\n\n- run tests\n\n## Deploy\n"),
+            ("- idea\n", "- idea\n  more of it\n"),
+            ("- ask first\n", ""),
+        ],
+    );
+    assert_eq!(app.tidy_with(work), None);
+    assert_eq!(made.load(Ordering::Relaxed), 5, "not every change was made");
+    let notes = "# app
+
+## Setup
+
+- run tests
+- use node 20
+- a
+  - x
+  - y
+
+## Build
+
+- run tests
+
+## Deploy
+
+- run tests
+
+```
+make
+
+make install
+```
+
+## Next up
+
+- old idea
+- idea
+  more of it
+";
+    assert_eq!(app.read(&app.notes()), notes);
+}
+
+/// Whatever step it is that nothing can be written from, as with a full disk.
+#[test]
+fn an_error_while_setting_never_loses_an_exception() {
+    if is_root() {
+        return;
+    }
+    let before = "- Merge: me\n- Review: none\n  - except docs\n";
+    let mut ends = Vec::new();
+    for step in 0..6 {
+        let mut app = App::new();
+        app.passes("--shared | set | Review | thorough");
+        app.write(&app.file(), before);
+        let folder = format!("{}/projects", app.place.data);
+        let settings = Settings::new(&app.place, &Project::named("app"));
+        let (closed, mut at) = (folder.clone(), 0);
+        *settings.files.meanwhile.borrow_mut() = Some(Box::new(move |_: &str, _| {
+            if at == step {
+                mode(&closed, 0o500);
+            }
+            at += 1;
+        }));
+        let wrong = app.heard(settings.run(&["set", "Review", "thorough"]));
+        mode(&folder, 0o700);
+        let after = app.read(&app.file());
+        assert!(after.contains("except docs") && after.matches("- Review").count() == 1, "step {step}: {after}");
+        match wrong {
+            None => app.is("Review", "thorough"),
+            Some(_) => assert_eq!(after, before, "step {step}"),
+        }
+        ends.push(app.out.starts_with("settings.sh: "));
+    }
+    assert!(ends.contains(&true) && ends.last() == Some(&false), "some steps have to fail, and not all: {ends:?}");
+}
+
+#[test]
+fn notes_are_never_cut_short() {
+    if is_root() {
+        return;
+    }
+    let mut ends = Vec::new();
+    for step in 0..10 {
+        let mut app = App::new();
+        app.old_file();
+        app.write(&app.notes(), "# app\n\n- a rule that is long, from before\n\n## Next up\n\n- an idea from before\n");
+        let folders = ["projects", "projects/notes"].map(|name| format!("{}/{name}", app.place.data));
+        let (closed, mut at) = (folders.clone(), 0);
+        let wrong = app.tidy_with(move |_, _| {
+            if at == step {
+                closed.iter().rev().for_each(|folder| mode(folder, 0o500));
+            }
+            at += 1;
+        });
+        folders.iter().for_each(|folder| mode(folder, 0o700));
+        let notes = app.read(&app.notes());
+        assert_eq!(notes.matches("from before").count(), 2, "step {step}");
+        assert!((app.read(&app.file()) + &notes).contains("the last rule"), "step {step}: a rule is gone");
+        app.is("Merge", "me");
+        app.passes("tidy");
+        assert_eq!(app.read(&app.notes()).matches("npm ci").count(), 1, "step {step}");
+        ends.push(wrong.is_some());
+    }
+    assert!(ends.contains(&true) && ends.last() == Some(&false), "some steps have to fail, and not all: {ends:?}");
+}
+
+#[test]
+fn files_that_cant_be_changed_get_their_turn_later() {
+    if is_root() {
+        return;
+    }
+    let mut app = App::new();
+    app.older_models();
+    mode(&app.file(), 0o444);
+    app.passes("carry");
+    app.has(&format!("can't write {}", app.file()));
+    app.has(&format!("{} has a line for leads too", app.shared()));
+    app.is("Lead model", "sonnet");
+    mode(&app.file(), 0);
+    app.passes("carry");
+    app.has(&format!("can't read {}", app.file()));
+    // Not as if it said nothing.
+    app.refuses("get | Lead model");
+    app.refuses("get | Worker effort");
+    app.refuses("--shared | set | Lead model | fable xhigh");
+    app.has(&format!("can't read {}, so nothing was changed", app.file()));
+    assert!(!app.shared_lines().contains("fable") && !app.shared_lines().contains("xhigh"), "it set half of it");
+    mode(&app.file(), 0o644);
+    app.passes("carry");
+    app.has("Lead model: sonnet");
+    assert_eq!(app.read(&app.file()).matches("Lead model").count(), 1);
+}
+
+// --- What `show` prints ---
+
+#[test]
+fn show_marks_where_the_project_differs() {
+    let mut app = App::new();
+    app.passes("--shared | set | Review | skim");
+    app.passes("--shared | set | PRs | stacked");
+    app.passes("--shared | add | English only");
+    app.passes("set | Review | thorough");
+    app.passes("add | Setup: npm ci");
+    app.passes("next | add | Dark mode?");
+    app.passes("show");
+    app.has("| Review | thorough | **this project** (all others: skim) | skim |");
+    app.has("| PRs | stacked | all projects | single |");
+    app.has("| Workers | none | default | none |");
+    app.has("Rules for all projects:\n\n- English only");
+    app.has("Rules for this project:\n\n- Setup: npm ci");
+    app.has("1. Dark mode?");
+}
+
+/// What the user excepted must stay in sight: a coordinator goes by what `show` prints.
+#[test]
+fn show_leaves_out_nothing_about_a_setting() {
+    let mut app = App::new();
+    let own = "- Merge: me\n  but never billing\n- Merge: you for db\n- Review: skim\n- Setup: npm ci\n";
+    app.write(&app.file(), own);
+    app.write(&app.shared(), "- PRs: single\n  stacked for big ones\n- English only\n");
+    app.passes("show");
+    app.has(
+        "More about the settings of this project:
+
+- Merge: me
+  but never billing
+- Merge: you for db
+
+More about the settings for all projects:
+
+- PRs: single
+  stacked for big ones
+
+Rules for all projects:
+
+- English only",
+    );
+    app.lacks("- Review: skim");
+}
+
+#[test]
+fn a_rule_that_starts_like_a_setting_is_shown() {
+    let mut app = App::new();
+    app.passes("set | Merge | me");
+    app.passes("add | Merge: never billing without me");
+    app.is("Merge", "me");
+    app.passes("show");
+    app.has("- Merge: never billing without me");
+}
+
+#[test]
+fn show_for_people_writes_nothing_and_still_shows_an_older_files_rules() {
+    let mut app = App::new();
+    app.old_file();
+    let before = app.all();
+    for form in ["--chat", "--terminal"] {
+        app.passes(&format!("show | {form}"));
+        app.has("- Setup: npm ci");
+        app.has("- Two at a time at most when CI is slow");
+        app.has("- the last rule");
+        app.has("- Compact at: 200k as the chats are long here");
+        app.lacks("should leads do it");
+        app.lacks("## ");
+    }
+    assert_eq!(app.all(), before, "it moved the rules");
+}
+
+#[test]
+fn show_for_the_chat_is_a_narrow_table_without_a_question() {
+    let mut app = App::new();
+    app.passes("--shared | set | Review | skim");
+    app.passes("set | Review | thorough");
+    app.passes("set | Worker model | a|b");
+    app.passes(&format!("add | {}", "word ".repeat(60)));
+    app.passes("show | --chat");
+    app.has("| Setting | Value | From |");
+    app.has("| Review | thorough: a full code review | **this project** (others: skim) |");
+    app.has("| Merge | you: you merge | default |");
+    app.has(r"| Worker model | a\|b, at its default effort |");
+    app.has("word …");
+    app.has("say what you want changed");
+    app.lacks("ask the user");
+    app.lacks("?");
+    app.by_hand("Review", "deep");
+    app.passes("show | --chat");
+    app.has("deep: wrong, it can be none, skim, thorough");
+    app.is_no_call(&["show", "--nonsense"]);
+    app.is_no_call(&["show", "--chat", "more"]);
+}
+
+/// So that a value added later isn't shown without words.
+#[test]
+fn every_value_has_words() {
+    let mut app = App::new();
+    for key in KEYS {
+        let more = match key {
+            Key::Workers => vec!["2"],
+            Key::CompactAt => vec!["200k"],
+            Key::Model(_) | Key::Effort(_) | Key::Agent => continue, // a_role_is_one_line_for_the_user
+            _ => vec![],
+        };
+        for value in key.choices().iter().copied().filter(|value| *value != "default").chain(more) {
+            app.by_hand(key.name(), value);
+            app.passes("show | --chat");
+            app.has(&format!("| {} | {}: ", key.label(), key.said(value))); // as the user knows it
+            app.lacks("wrong");
+        }
+    }
+}
+
+/// What other scripts print where a review or a merge is decided.
+#[test]
+fn one_line_says_what_decides() {
+    let mut app = App::new();
+    let line = "in force now: Review skim · Merge you: the user merges, or says that it can be · PRs single";
+    assert_eq!(app.passes("line"), line);
+    let calls = [
+        "--shared | set | Review | thorough",
+        "set | Merge | me",
+        "set | PRs | stacked",
+        "--shared | add | English only",
+        "add | Setup: npm ci",
+        "next | add | Dark mode?",
+    ];
+    for call in calls {
+        app.passes(call);
+    }
+    let line = "in force now: Review thorough · Merge me: the coordinator merges, without waiting for the user · PRs stacked \
+                · and 2 of the user's rules: settings.sh show";
+    assert_eq!(app.passes("line"), line);
+    app.passes("line | --rules");
+    app.has("PRs stacked\nand the user's rules");
+    app.has("\n- Setup: npm ci\n- English only");
+    app.lacks("Dark mode");
+}
+
+/// An exception, indented below its setting.
+#[test]
+fn the_line_has_what_is_written_below_a_setting() {
+    let mut app = App::new();
+    app.passes("set | Merge | me");
+    app.write(&app.file(), &(app.read(&app.file()) + "  but ask before payments\n"));
+    app.passes("line");
+    app.has("and 1 of the user's rules");
+    app.passes("line | --rules");
+    app.has("- Merge: me but ask before payments");
+}
+
+// --- Next up, and rules ---
+
+#[test]
+fn next_up_is_a_list_of_its_own() {
+    let mut app = App::new();
+    assert_eq!(app.passes("next"), "nothing next up");
+    assert_eq!(app.all(), [], "looking at it made a file");
+    app.passes(r"next | add | Merge: should leads do it? 50% \n");
+    app.passes("next | add | two\nlines");
+    assert_eq!(app.passes("next"), "1. Merge: should leads do it? 50% \\n\n2. two lines");
+    app.passes("next | remove | 1");
+    app.has("1. Merge: should leads");
+    assert_eq!(app.passes("next"), "1. two lines");
+}
+
+/// An idea that reads like a setting must not become one.
+#[test]
+fn settings_and_next_up_stay_apart() {
+    let mut app = App::new();
+    app.passes("set | Review | skim");
+    app.passes("next | add | Merge: me, some day");
+    app.is("Merge", "you");
+    app.passes("set | Merge | you");
+    app.passes("add | Setup: npm ci");
+    app.passes("remove | Merge");
+    app.passes("set | Workers | 2");
+    assert_eq!(body(&app.read(&app.file())), "- Review: skim\n- Workers: 2");
+    assert_eq!(body(&app.read(&app.notes())), "- Setup: npm ci\n\n## Next up\n\n- Merge: me, some day");
+}
+
+#[test]
+fn next_up_may_have_the_users_own_part_below() {
+    let mut app = App::new();
+    app.passes("next | add | one");
+    app.write(&app.notes(), &(app.read(&app.notes()) + "\n## Mine\n\n- a rule\n"));
+    app.passes("next | add | two");
+    app.passes("show");
+    app.has("## Mine\n\n- a rule");
+    assert_eq!(app.passes("next"), "1. one\n2. two");
+}
+
+#[test]
+fn ideas_and_questions_are_no_rules() {
+    let mut app = App::new();
+    let ideas = [
+        "Dark mode?",
+        "Should we squash?",
+        r#""What about Windows?""#,
+        "Maybe a dark theme",
+        "Idea: a plugin",
+        "Open question: which license",
+        "TODO: icons",
+        "someday a phone app",
+    ];
+    for idea in ideas {
+        app.refuses(&format!("add | {idea}"));
+        app.has("settings.sh next add");
+        app.refuses(&format!("--shared | add | {idea}"));
+        app.has("settings.sh --shared add --rule");
+    }
+    app.passes("show");
+    app.lacks("Rules for");
+}
+
+#[test]
+fn rules_that_only_sound_a_bit_like_ideas_go_in() {
+    let mut app = App::new();
+    let rules = [
+        "After merge: deploy to staging",
+        "Questions: ask them all in one message",
+        r#"Before a release, ask me "ready to ship?""#,
+        "Ask before you add a dependency",
+        "Questions go in one message",
+        "Later topics build on main, not on each other",
+        r#"Write "maybe" as "perhaps""#,
+        "Todos go in issues",
+        "URLs like /search?q= stay as they are",
+    ];
+    for rule in rules {
+        app.passes(&format!("add | {rule}"));
+        app.has("added for app");
+    }
+}
+
+#[test]
+fn a_rule_that_reads_like_a_question_goes_in_when_asked() {
+    let mut app = App::new();
+    app.passes("add | --rule | Ask yourself before each change: is it needed?");
+    app.passes("--shared | add | --rule | Maybe is no answer");
+    app.passes("show");
+    app.has("is it needed?");
+    app.has("- Maybe is no answer");
+    app.is_no_call(&["add", "--rule"]);
+}
+
+#[test]
+fn a_whole_rule_can_be_taken_out() {
+    let mut app = App::new();
+    app.passes("add | Write to me in English");
+    app.passes("add | Write to me in English, always");
+    app.passes("--shared | add | No emoji");
+    app.passes("remove | Write to me in English");
+    app.has("removed: Write to me in English");
+    app.passes("show");
+    app.has("- Write to me in English, always");
+    app.lacks("English\n");
+    app.passes("--shared | remove | No emoji");
+    app.passes("show");
+    app.lacks("No emoji");
+    app.refuses("remove | No such rule");
+    app.has("no rule there is: No such rule");
+}
+
+#[test]
+fn a_rule_that_another_begins_with_goes_alone() {
+    let mut app = App::new();
+    app.passes("add | Before merging");
+    app.passes("add | Before merging: run the slow tests");
+    app.passes("remove | Before merging");
+    app.passes("show");
+    app.has("- Before merging: run the slow tests");
+    app.lacks("- Before merging\n");
+    app.passes("remove | Before merging");
+    app.passes("show");
+    app.lacks("Before merging");
+}
+
+/// It would say no more than "removed", and what is in force then is another value.
+#[test]
+fn a_setting_isnt_taken_out_as_a_rule() {
+    let mut app = App::new();
+    app.passes("--shared | set | Review | thorough");
+    app.refuses("--shared | remove | Review: thorough");
+    app.has("is a setting: settings.sh --shared remove 'Review'");
+    app.is("Review", "thorough");
+}
+
+// --- What the table asks: all there is to show, and to save a flip ---
+
+/// The user knows two things by another name than the files have.
+#[test]
+fn the_users_names_work_as_well_as_the_files() {
+    let mut app = App::new();
+    app.passes("set | Busy at once | 3");
+    app.is("Workers", "3");
+    app.is("Busy at once", "3");
+    app.passes("set | Merge | the coordinator");
+    app.is("Merge", "me");
+    assert_eq!(app.lines(), "- Workers: 3\n- Merge: me");
+    app.passes("set | busy at once | no limit");
+    app.is("Workers", "none");
+    app.passes("set | Merge | you");
+    app.passes("set | Merge | coordinator");
+    app.is("Merge", "me");
+    app.passes("add | Busy at once: 5");
+    app.is("Workers", "5");
+    app.passes("--shared | set | Busy at once | 2");
+    app.passes("show | --chat");
+    app.has("| Busy at once | 5: leads and workers together | **this project** (others: 2) |");
+    app.has("| Merge | the coordinator: it merges by itself | **this project** |");
+    app.lacks("Workers");
+    app.refuses("set | Busy at once | 0");
+    app.has("Busy at once can be no limit or a number, 1 or more, not: 0");
+    app.refuses("set | Merge | them");
+    app.has("Merge can be you or the coordinator, not: them");
+    app.passes("remove | Busy at once");
+    app.is("Workers", "2");
+}
+
+#[test]
+fn a_flip_keeps_only_what_differs() {
+    let mut app = App::new();
+    app.passes("--shared | set | Review | thorough");
+    assert_eq!(app.passes("pick | Review | skim"), "");
+    assert_eq!(app.pinned(), "- Review: skim");
+    assert_eq!(app.passes("pick | Review | thorough"), "");
+    assert_eq!(app.pinned(), "");
+    // So it follows the others again, and the default too.
+    app.passes("--shared | set | Review | none");
+    app.is("Review", "none");
+    for flips in [["PRs", "stacked", "single"], ["Worker model", "opus", "default"]] {
+        app.passes(&format!("pick | {} | {}", flips[0], flips[1]));
+        app.passes(&format!("pick | {} | {}", flips[0], flips[2]));
+        assert_eq!(app.pinned(), "", "{flips:?}");
+    }
+    app.passes("--shared | set | Worker model | sonnet");
+    app.passes("pick | Worker model | default");
+    assert_eq!(app.pinned(), "- Worker model: default");
+    app.passes("pick | Compact at | 200k");
+    app.passes("pick | Compact at | default");
+    assert_eq!(app.pinned(), "- Worker model: default");
+    // Who merges is decided, not followed.
+    app.passes("pick | Merge | the coordinator");
+    app.passes("pick | Merge | you");
+    assert_eq!(app.pinned().lines().last(), Some("- Merge: you"));
+}
+
+#[test]
+fn a_flip_for_all_projects_to_the_default_keeps_no_line() {
+    let mut app = App::new();
+    app.passes("--shared | pick | Review | thorough");
+    assert_eq!(app.shared_lines(), "- Review: thorough");
+    app.passes("--shared | pick | Review | skim");
+    app.passes("--shared | pick | Busy at once | no limit");
+    assert_eq!(app.shared_lines(), "");
+    app.refuses("--shared | pick | Merge | you");
+    app.has("in each project");
+}
+
+#[test]
+fn a_flip_says_only_what_there_is_to_know() {
+    let mut app = App::new();
+    app.passes("pick | Lead model | opsu");
+    app.has("doesn't know the model opsu");
+    app.is("Lead model", "opsu");
+    app.refuses("pick | Review | deep");
+    app.has("Review can be none, skim, thorough, not: deep");
+    app.refuses("pick | Compact at | 50k");
+    app.has("Compact at can be 100k tokens or more, not: 50k");
+    app.is_no_call(&["pick", "Setup", "npm ci"]);
+    app.is_no_call(&["pick", "Review"]);
+}
+
+/// No lead's turn ends then, so whoever sets it is told. The queue itself is tested in tests/test-queue.sh.
+#[test]
+fn a_new_limit_says_which_topics_can_start() {
+    let mut app = App::new();
+    let here = Project::here(false).unwrap().name;
+    // It's asked once all is written, and with nobody kept waiting.
+    let ready = |app: &App, topics: &str| {
+        let lock = format!("[[ ! -L '{}/state/settings.lock' ]] || echo 'start locked now'", app.place.data);
+        app.write(&app.place.queue, &format!("[[ $* == --next ]] || exit 1\n{lock}\nprintf '{topics}'\n"));
+    };
+    let two = "start fix/x   has a place\\nstart fix/y   has a place\\n";
+    ready(&app, two);
+    let told = "start fix/x   has a place\nstart fix/y   has a place";
+    assert_eq!(app.passes_in(&here, &["set", "Busy at once", "3"]), format!("set for {here}: - Workers: 3\n{told}"));
+    assert_eq!(
+        app.passes_in(&here, &["--shared", "set", "Workers", "4"]).split_once('\n').unwrap().1.split_once('\n').unwrap().1,
+        told
+    );
+    assert!(app.passes_in(&here, &["add", "Workers: 5"]).ends_with(told));
+    assert!(app.passes_in(&here, &["remove", "Workers"]).ends_with(told));
+    // The user, in the table, passes it on.
+    assert_eq!(app.passes_in(&here, &["pick", "Workers", "6"]), "fix/x and 1 more can start now: tell the coordinator");
+    ready(&app, "start fix/x   has a place\\n");
+    assert_eq!(app.passes_in(&here, &["pick", "Workers", "no limit"]), "fix/x can start now: tell the coordinator");
+    // Not about another project or setting, nor if nothing is queued or it can't be found out.
+    assert_eq!(app.passes("set | Workers | 3"), "set for app: - Workers: 3");
+    assert_eq!(app.passes("pick | Workers | 4"), "");
+    assert_eq!(app.passes_in(&here, &["pick", "Review", "none"]), "");
+    ready(&app, "");
+    assert_eq!(app.passes_in(&here, &["pick", "Workers", "7"]), "");
+    app.write(&app.place.queue, "echo start fix/x; exit 1\n");
+    assert_eq!(app.passes_in(&here, &["set", "Workers", "8"]), format!("set for {here}: - Workers: 8"));
+}
+
+/// More that its line says, such as an exception, isn't lost to a flip.
+#[test]
+fn a_flip_leaves_the_words_after_a_value() {
+    let mut app = App::new();
+    app.write(&app.file(), "# app\n\n- PRs: stacked\n  but single for docs\n");
+    assert_eq!(app.field("PRs", 8), "own-more");
+    app.passes("pick | PRs | single");
+    app.is("PRs", "single");
+    assert!(app.read(&app.file()).contains("but single for docs"));
+}
+
+/// As a change of it for all projects may have come in between.
+#[test]
+fn to_undo_a_flip_writes_back_what_was_there() {
+    let mut app = App::new();
+    app.passes("set | Review | skim");
+    app.passes("--shared | set | Review | skim");
+    app.passes("pick | Review | none");
+    assert_eq!(app.passes("back | Review | none | skim | "), "");
+    assert_eq!(app.pinned(), "- Review: skim");
+    // Also what it can't have, and for a role.
+    app.by_hand("Review", "deep");
+    app.passes("pick | Review | none");
+    app.passes("back | Review | none | deep | ");
+    app.is("Review", "deep");
+    app.passes("--shared | set | Lead model | opus");
+    app.passes_in("app", &["back", "Lead model", "", "opus", ""]);
+    assert!(app.lines().contains("- Lead model: opus"));
+    app.passes_in("app", &["--shared", "back", "Compact at", "", "50k", ""]);
+    assert!(app.shared_lines().contains("- Compact at: 50k"));
+}
+
+/// Taken out by a flip, it isn't at the end of the file then, below the rules.
+#[test]
+fn to_undo_a_flip_puts_a_line_back_in_its_place() {
+    let mut app = App::new();
+    let before = "# All projects\n\n- Lead model: opus\n- Lead effort: high\n- PRs: stacked\n  but single for docs\n\
+                  - Animations: off\n- A rule \\n of mine\n\n## Mine\n\nSome words.\n";
+    app.write(&app.shared(), before);
+    app.passes("--shared | pick | Animations | on");
+    assert!(!app.shared_lines().contains("Animations"));
+    app.passes("--shared | pick | Lead model | default default");
+    assert!(!app.shared_lines().contains("Lead"));
+    let roles = ["Lead effort", "", "high", "- PRs:", "Lead model", "", "opus", "- Lead effort:"];
+    app.passes_in("app", &[&["--shared", "back"], &roles[..]].concat());
+    app.passes_in("app", &["--shared", "back", "Animations", "", "off", r"- A rule \n of mine"]);
+    assert_eq!(app.read(&app.shared()), before);
+    // Round and back to what it was, it has the same place.
+    app.passes("--shared | pick | Animations | on");
+    app.passes(r"--shared | pick | Animations | off | - A rule \n of mine");
+    assert_eq!(app.read(&app.shared()), before);
+    // That item is gone meanwhile: to the end of the list.
+    app.passes("--shared | pick | Animations | on");
+    app.passes_in("app", &["--shared", "back", "Animations", "", "off", "- Gone:"]);
+    assert_eq!(app.shared_lines().lines().last(), Some("- Animations: off"));
+}
+
+#[test]
+fn to_undo_a_flip_leaves_what_someone_else_changed_since() {
+    let mut app = App::new();
+    app.passes("set | Review | thorough");
+    app.passes("pick | Review | none");
+    app.passes("set | Review | skim"); // another session
+    let said = "Review was changed elsewhere meanwhile, so it stays as it is now";
+    assert_eq!(app.passes("back | Review | none | thorough | "), said);
+    app.is("Review", "skim");
+    // It has been undone by someone else already.
+    assert_eq!(app.passes("back | Review | none | skim | "), "");
+    app.is("Review", "skim");
+    // Of a model and its effort, both stay.
+    app.passes("pick | Lead model | opus xhigh");
+    app.passes("set | Lead effort | low");
+    app.passes_in("app", &["back", "Lead effort", "xhigh", "", "", "Lead model", "opus", "", ""]);
+    app.has("Lead effort was changed elsewhere");
+    app.is("Lead model", "opus");
+    app.is("Lead effort", "low");
+    // An exception that someone wrote below it isn't lost either.
+    app.passes("pick | PRs | stacked");
+    app.write(&app.file(), &(app.read(&app.file()) + "  but single for docs\n"));
+    app.passes_in("app", &["back", "PRs", "stacked", "", ""]);
+    app.has("PRs was changed elsewhere");
+    app.is("PRs", "stacked");
+    app.is_no_call(&["back", "Review", "none"]);
+    app.is_no_call(&["back", "Setup", "a", "b", ""]);
+}
+
+#[test]
+fn a_model_and_its_effort_are_picked_together() {
+    let mut app = App::new();
+    app.passes("--shared | set | Lead model | opus high");
+    app.passes("pick | Lead model | sonnet high");
+    app.is("Lead model", "sonnet");
+    app.is("Lead effort", "high");
+    assert!(!app.lines().contains("Lead effort"), "it has a line of its own for what all have");
+    app.passes("pick | Lead model | default xhigh");
+    app.is("Lead model", "");
+    app.is("Lead effort", "xhigh");
+    // Both or none.
+    app.refuses("pick | Lead model | fable hihg");
+    app.has("no effort hihg");
+    app.is("Lead model", "");
+    app.is("Lead effort", "xhigh");
+    app.refuses("pick | Lead model | sonnet for now");
+    app.has("such as opus xhigh");
+}
+
+#[test]
+fn the_table_has_all_that_there_is() {
+    let mut app = App::new();
+    for call in [
+        "--shared | set | Review | skim",
+        "--shared | add | English only",
+        "set | Review | thorough",
+        "set | Merge | me",
+        "add | Setup: npm ci",
+    ] {
+        app.passes(call);
+    }
+    let fields = [
+        ("Review", vec![(5, "thorough"), (6, "skim"), (7, "skim")]),
+        ("Merge", vec![(5, "me"), (6, ""), (7, "you"), (8, "alone")]),
+        ("Workers", vec![(3, "Busy at once"), (7, "none"), (8, "")]),
+        ("Lead effort", vec![(3, "Lead"), (4, "effort"), (7, "default")]),
+        ("Coordinator model", vec![(8, "restart")]),
+    ];
+    for (key, fields) in fields {
+        for (number, value) in fields {
+            assert_eq!(app.field(key, number), value, "{key} {number}");
+        }
+    }
+    let [file, shared] = [app.file(), app.shared()];
+    for line in [
+        "project\tapp",
+        &format!("file\t{file}"),
+        &format!("file\t{shared}"),
+        "choice\tme\tthe coordinator\t",
+        "choice\tnone\tno limit\t",
+        "rule\tall\tEnglish only",
+        "rule\tproject\tSetup: npm ci",
+        "place\t- Merge:\t- English only\n",
+    ] {
+        app.has(line);
+    }
+    assert_eq!(app.out.lines().last(), Some("end"));
+    // Every setting is there, but for the agent, which the roles have as their tool.
+    for key in KEYS.into_iter().filter(|key| *key != Key::Agent) {
+        app.has(&format!("\nsetting\t{}\t", key.name()));
+    }
+    let tools = app.out.lines().filter(|line| line.split('\t').nth(1).is_some_and(|key| key.ends_with(" tool")));
+    assert_eq!(tools.count(), 3);
+}
+
+/// Each choice can be picked, and each has its own help or that for any.
+#[test]
+fn every_choice_in_the_table_can_be_set() {
+    let mut app = App::new();
+    let table = app.passes("table").to_owned();
+    let mut key = "";
+    let mut count = 0;
+    for line in table.lines() {
+        match line.split('\t').collect::<Vec<_>>()[..] {
+            ["setting", name, ..] => key = name,
+            ["choice", value, _, help, ..] if !value.is_empty() => {
+                assert!(!help.is_empty(), "no help: {key} {value}");
+                assert!(help.chars().count() <= 107, "no longer one line in a pane of 110 columns: {help}");
+                if !key.ends_with(" tool") {
+                    app.passes_in("app", &["pick", key, value]);
+                }
+                count += 1;
+            }
+            _ => {}
+        }
+    }
+    assert!(count > 30, "{count}");
+}
+
+#[test]
+fn the_table_marks_what_is_wrong() {
+    let mut app = App::new();
+    app.by_hand("Review", "deep");
+    assert_eq!((app.field("Review", 5), app.field("Review", 8)), ("deep".to_owned(), "own-wrong".to_owned()));
+}
+
+#[test]
+fn looking_at_the_table_writes_nothing() {
+    let mut app = App::new();
+    app.write(&app.file(), "# app\n\n- Review: skim\n- Setup: npm ci\n");
+    let before = app.all();
+    app.passes("table");
+    app.has("rule\tproject\tSetup: npm ci");
+    assert_eq!(app.all(), before);
+}
