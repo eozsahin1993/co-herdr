@@ -243,8 +243,8 @@ These stay, and it says where they are:
 - your settings, rules and "Next up" lists, in `~/.config/heel`, and what the scripts remembered, in `~/.local/state/heel`: delete
   the two folders if you don't want them anymore. If you set `XDG_CONFIG_HOME` or `XDG_STATE_HOME`, they're in there instead;
 - your projects, with every branch and worktree;
-- co-herdr's own folder, if you cloned it yourself, or if there may be something of yours in it: a file, a git hook, or a commit that
-  GitHub doesn't have. It says which. If GitHub can't be asked, as offline, the folder may stay too;
+- co-herdr's own folder, if you cloned it yourself, or if there may be something of yours in it: a file, a git hook, or a commit, a
+  branch or a tag that GitHub doesn't have. It says which. Offline it stays too, as GitHub can't be asked;
 - a file of yours that the installer moved out of the way, as `<name>.before-co-herdr`;
 - herdr, Claude Code and the other tools. If you don't use herdr without co-herdr: `herdr integration uninstall claude`, and
   `rm -r ~/.claude/skills/herdr`. The line for your `PATH` is in your shell's file, such as `~/.zshrc`, below "Where co-herdr puts
