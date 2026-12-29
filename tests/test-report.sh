@@ -296,6 +296,15 @@ print(*re.findall(rb'ended \d+|typed: [^.]*', out), 'echoed' if b'rgb:' in out e
 PY
 }
 
+# A plain folder, with the other agents of its herdr workspace. The flag has to reach the program, which refuses it else.
+without_a_repository_it_lists_the_other_agents() {
+  mkdir "$T/desk"; cd "$T/desk" || exit 1; export HERDR_WORKSPACE_ID=wD
+  agent wD desk-coord working; agent wD trip-ideas blocked; agent wX other working
+  report 113 22 --no-repo
+  in_order "desk" "1 open" trip-ideas "needs you"; lacks desk-coord; lacks other; lacks PR; not_called "gh "
+  exits 1 "$pane" report --once; has "use --no-repo for a plain folder"
+}
+
 a_slow_terminals_answers_are_not_typed_into_the_shell() {
   mkdir -p "$HOME/.config/herdr"; echo $'[theme]\nname = "terminal"' >"$HOME/.config/herdr/config.toml"
   equals "$(typed_after)" "b'ended 0' b\"typed: ''\" "
@@ -322,6 +331,7 @@ check it_moves_until_nobody_sees_it
 check a_click_goes_to_the_lead_or_the_pull_request
 check a_click_from_another_computer_copies_the_address
 check a_pane_switches_with_the_terminal_and_only_the_report_takes_clicks
+check without_a_repository_it_lists_the_other_agents
 check a_slow_terminals_answers_are_not_typed_into_the_shell
 check a_theme_that_only_herdr_knows_is_named
 finish

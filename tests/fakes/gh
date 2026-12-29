@@ -29,7 +29,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "${args[0]:-} ${args[1]:-}" in
-  "repo view") echo '{"nameWithOwner": "example/app", "defaultBranchRef": {"name": "main"}}' | jq -r "$query" ;;
+  # $FAKE/default-branch: its name, if it isn't main. Empty: it says none.
+  "repo view") jq -n --arg name "$(cat "$FAKE/default-branch" 2>/dev/null || echo main)" \
+      '{nameWithOwner: "example/app", defaultBranchRef: (if $name == "" then null else {name: $name} end)}' | jq -r "$query" ;;
   "pr list")
     # $FAKE/no-checks: a token that can't read checks.
     [[ ! -e $FAKE/no-checks || "${args[*]}" != *statusCheckRollup* ]] || { echo "Resource not accessible by personal access token" >&2; exit 1; }

@@ -12,6 +12,20 @@ started() {
 # repo_number: one for this repository, for the name of a lock.
 repo_number() { git rev-parse --path-format=absolute --git-common-dir | cksum | cut -d' ' -f1; }
 
+# clear_dead <lock>: takes it away if its process is gone. Several can see that. One of them alone does it, with a lock of its
+# own for that, and only if it's still that one's: by now it can be a live one's. It can be killed right there too, so that
+# second lock is cleared in the same way. For locked.
+clear_dead() {
+  local owner clearing
+  owner=$(readlink "$1" || true)
+  [[ -n $owner && $(started "${owner%% *}") != "${owner#* }" ]] || return 0
+  clearing="$1.${owner%% *}"
+  if ln -s "$holder" "$clearing" 2>/dev/null; then
+    [[ $(readlink "$1" || true) != "$owner" ]] || rm -f "$1"
+    rm -f "$clearing"
+  else clear_dead "$clearing"; fi
+}
+
 # locked <name> <command>...: runs it while no other process has the lock of that name. The lock names its process, so one
 # left by a process that was killed doesn't count. That is this subshell: it goes on for a moment if only its script is killed.
 locked() (
@@ -21,16 +35,16 @@ locked() (
   # shellcheck disable=SC2016  # the $PPID is sh's
   holder=$(exec sh -c 'echo "$PPID"') && holder="$holder $(started "$holder")"
   until ln -s "$holder" "$lock" 2>/dev/null; do
-    owner=$(readlink "$lock" || true)
-    # Several can see that the owner is gone. One of them alone removes the lock, and only if it's still that one's: by
-    # now it can be a live one's.
-    if [[ -n $owner && $(started "${owner%% *}") != "${owner#* }" ]] && ln -s "$holder" "$lock.${owner%% *}" 2>/dev/null; then
-      [[ $(readlink "$lock" || true) != "$owner" ]] || rm -f "$lock"
-      rm -f "$lock.${owner%% *}"
-    fi
+    clear_dead "$lock"
     (( ++tries < 100 )) || die "another process has been at this for 10 seconds. If none is: rm $lock"
     sleep 0.1
   done
   trap 'rm -f "$lock"' EXIT
   "$@"
+  status=$?
+  # Not left to that trap: in bash 3.2 it never runs if this was called from a trap. It goes first, as after the lock is gone
+  # it would take away the next one's.
+  trap - EXIT
+  rm -f "$lock"
+  exit "$status"
 )
