@@ -23,51 +23,73 @@ screen_of() {
     | awk 'NF { for (; blank; blank--) print ""; print; next } { blank++ }'
 }
 
+# parents: each process and its parent. Linux has them in /proc, and a small one has no ps. One can end while this reads.
+proc=${COH_PROC:-/proc}  # the tests have one of their own
+parents() {
+  if [[ -r $proc/self/status ]]; then { cat "$proc"/[0-9]*/status 2>/dev/null || true; } | awk '$1 == "Pid:" { pid = $2 } $1 == "PPid:" { print pid, $2 }'
+  else ps -axo pid=,ppid=; fi
+}
 # children_of <info>: the pids of what that shell has started and what still runs, also in the background or stopped: that shows
 # nowhere else. Fails if there is no such shell.
 children_of() {
   local shell all
-  shell=$(jq -er .shell_pid <<<"$1") && all=$(ps -axo pid=,ppid=) || return 1
+  shell=$(jq -er .shell_pid <<<"$1") && all=$(parents) || return 1
   awk -v shell="$shell" '$1 == shell { there = 1 } $2 == shell { printf "%s ", $1 } END { exit !there }' <<<"$all"
 }
 
 # A pane that we open has a shell of its own, with nothing of the user's in it. It opens without the focus, so nobody can type
-# there before it has that: $used says whether it ever had. look_at <pane> asks, so it goes with each wait. And $first is what
-# its shell has started by itself, as some prompts do.
+# there before it has that: $used says whether it ever had. look_at <pane> asks, so it goes with each wait.
 look_at() { herdr pane get "$1" 2>/dev/null | jq -e '.result.pane.focused == false' >/dev/null || used=true; }
 
-# settled <pane>: waits until a shell is in front there, and draws and starts nothing anymore, for ten seconds at most. $screen
-# is how it looks then, and $children what it has started. One that has just opened first starts its shell.
+# settled <pane>: waits until a shell is in front there and draws nothing anymore, for ten seconds at most. $screen is how it
+# looks then. One that has just opened first starts its shell.
 settled() {
-  local before="" now
-  screen="" children=""
+  local before=""
+  screen=""
   for _ in {1..40}; do
     look_at "$1"
-    if screen=$(screen_of "$1") && [[ -n $screen ]] && now=$(info "$1") && at_prompt "$now" && children=$(children_of "$now") \
-      && [[ "$children|$screen" == "$before" ]]; then return 0; fi
-    before="$children|$screen"
+    if screen=$(screen_of "$1") && [[ -n $screen && $screen == "$before" ]] && at_prompt "$(info "$1")"; then return 0; fi
+    before=$screen
     sleep 0.25
   done
   return 1
 }
-
-# is_untouched <pane> <screen>: whether a pane that we opened still looks like that, and nobody has used it.
+# is_untouched <pane> <screen>: whether a pane that we opened still looks like that, and nobody has been there. Then a command can
+# go in.
 is_untouched() {
-  local now child all
-  [[ -n $2 ]] && ! $used && now=$(info "$1") && at_prompt "$now" && all=$(children_of "$now") || return 1
+  local now
+  [[ -n $2 ]] && ! $used && at_prompt "$(info "$1")" && now=$(screen_of "$1") && [[ $now == "$2" ]]
+}
+
+# note_children <pane>: what its shell has started by itself, as some prompts do, in $first: "unknown" if that can't be told, or is
+# another one at each look. has_no_job <pane>: whether nothing has come since. Only closing a pane asks for that.
+note_children() {
+  local before=none
+  for _ in 1 2 3 4 5; do
+    first=$(children_of "$(info "$1")") || break
+    [[ $first != "$before" ]] || return 0
+    before=$first
+    sleep 0.25
+  done
+  first=unknown
+}
+has_no_job() {
+  local all child
+  [[ $first != unknown ]] && all=$(children_of "$(info "$1")") || return 1
   for child in $all; do [[ " $first" == *" $child "* ]] || return 1; done
-  now=$(screen_of "$1") && [[ $now == "$2" ]]
 }
 
 # learn_prompt <pane> <folder>: how an empty prompt looks there, in $empty: the line where one types, and what is below it, such
 # as a status line. A prompt can look like anything, so this types a letter in a pane of its own, as wide as that one, to see
 # which line it's on, and closes it again. If that can't be told, $empty is empty, and no prompt counts as one.
-# Fails without room for such a pane. In $probe is that pane if it's still open, as someone may have used it meanwhile.
+# Fails with 1 without room for such a pane, and with 2 if that one never came to rest: another one wouldn't either. In $probe is
+# that pane if it's still open, as someone may have used it meanwhile.
 learn_prompt() {
-  local before row i was=() is=() used=false first="" children=""
+  local before row i was=() is=() used=false first=unknown rests=false
   empty=""
   probe=$(herdr pane split "$1" --direction down --ratio 0.5 --cwd "$2" --no-focus 2>/dev/null | jq -er .result.pane.pane_id) || return 1
-  if settled "$probe" && before=$screen first=$children && herdr pane send-text "$probe" x >/dev/null 2>&1; then
+  if settled "$probe"; then rests=true before=$screen; note_children "$probe"; fi
+  if $rests && herdr pane send-text "$probe" x >/dev/null 2>&1; then
     # A shell can suggest the rest of the line a moment later.
     for _ in {1..6}; do
       settled "$probe" || break
@@ -90,7 +112,8 @@ learn_prompt() {
   fi
   look_at "$probe"
   if $used; then empty=""; fi  # what stands there can be the user's
-  if is_untouched "$probe" "$screen" && herdr pane close "$probe" >/dev/null 2>&1; then probe=""; fi
+  if is_untouched "$probe" "$screen" && has_no_job "$probe" && herdr pane close "$probe" >/dev/null 2>&1; then probe=""; fi
+  $rests || return 2
 }
 # is_with_text <prompt> <line>: whether that line is that prompt with an x typed in it, at its end or before what it has on the right.
 is_with_text() {

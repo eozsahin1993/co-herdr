@@ -460,6 +460,12 @@ also_when_the_user_looks_at_it_and_the_prompt_isnt_known() {
   after_restart; has "web-general: started with a new conversation"
   called "pane close w1"; equals "$(jq -r .pane_id "$FAKE/panes")" p2
 }
+# herdr may still say so then. Without the new pane, there would be none left.
+where_the_name_is_lost_the_new_pane_stays() {
+  stuck; name_is_taken 30
+  leaves web-general --fresh; has "herdr still has its name, although the pane with it is closed"; has "Pane p2 is open for it: run coh resume web-general --fresh again"
+  called "pane close w1"; equals "$(jq -r .pane_id "$FAKE/panes")" p2
+}
 # stays <what is in the way>: that pane isn't closed, nor is a second one left there, and it says so.
 stays() {
   : >"$FAKE/calls"; leaves web-general --fresh
@@ -581,6 +587,65 @@ nor_is_anything_typed_behind_text_from_before_it_settled() {
   shell_of_its_own; typed p1 "make deploy"; used_as_it_opens 2 '.typed = "rm -rf build"'
   leaves; has "something may be typed in pane p2 too, so it wasn't started there"
   not_called "agent start"; not_called "pane close p1"; equals "$(grep -c '^herdr pane close' "$FAKE/calls")" 1  # the one to learn from
+}
+# small_linux: one without ps, as in a container. What runs is only in /proc then: here just the shell that each pane has.
+small_linux() {
+  touch "$FAKE/no-ps"; mkdir -p "$COH_PROC/self"; : >"$COH_PROC/self/status"
+  runs_there 100 1
+}
+runs_there() { mkdir -p "$COH_PROC/$1"; printf 'Name:\tzsh (a) b\nState:\tS\nPid:\t%s\nPPid:\t%s\n' "$1" "$2" >"$COH_PROC/$1/status"; }
+without_ps_it_comes_back_too() {
+  plain; small_linux
+  resume; ended; has "web-coord: back, with its conversation"; lacks "stays open"; lacks "ps: "
+  called "agent start web-coord --kind claude --pane p1"; called "pane close p2"
+  # And a job is seen there as well.
+  : >"$FAKE/calls"; : >"$FAKE/panes"; pane p1 w1 "$path" c1; runs_there 4711 100; mv "$COH_PROC/4711" "$T/job"
+  # shellcheck disable=SC2016  # for that script
+  printf '#!/bin/bash\n[[ $1 != 0.25 || ! -e $T/job ]] || ! grep -q "^herdr pane send-text p2" "$FAKE/calls" || mv "$T/job" "$COH_PROC/4711"\n' >"$T/bin/sleep"; export T
+  resume; has "pane p2, opened to see how an empty prompt looks here, stays open"; not_called "pane close p2"
+}
+# As this machine really says it: from /proc on Linux, even without ps, and from ps on a Mac.
+the_jobs_of_a_real_shell_are_found() {
+  prepare; worktree web-general; pane w1 w1 "$path"; pane w2 w1 "$path"
+  real_shell w1; real_shell w2 '/bin/sleep 300 &\n'
+  export COH_PROC=/proc; [[ ! -r /proc/self/status ]] || touch "$FAKE/no-ps"
+  # shellcheck disable=SC2016  # that bash's own arguments
+  children() { bash -c 'set -euo pipefail; source "$1/bin/prompt.sh"; children_of "{\"shell_pid\": $2}"' _ "$root" "$1"; }
+  passes children "$(cat "$T/shell-w1")"; equals "$out" ""
+  passes children "$(cat "$T/shell-w2")"; [[ $out =~ ^[0-9]+\ $ ]] || fail "its job: $out"
+  exits 1 children 99999999
+  # And which group a process is in: whether coh resume is what runs in front of a pane.
+  # shellcheck disable=SC2016
+  local script='set -euo pipefail; self=$1/bin/coh; source "$1/bin/resume.sh"; is_this "{\"foreground_process_group_id\": $2}" && ! is_this "{\"foreground_process_group_id\": 1}"'
+  passes python3 -I -c 'import os, sys; os.setpgid(0, 0); os.execvp("bash", ["bash", "-c", sys.argv[1], "_", sys.argv[2], str(os.getpid())])' "$script" "$root"
+}
+# Such as with a prompt that moves, or a machine that is very busy: the second pane would be no better.
+where_a_new_pane_never_rests_nothing_ends() {
+  plain; echo "a {}" >"$FAKE/prompt"
+  # shellcheck disable=SC2016  # for that script
+  printf '#!/bin/bash\n[[ $1 == 0.25 ]] || exit 0\nif [[ $(cat "$FAKE/prompt") == a* ]]; then echo "b {}"; else echo "a {}"; fi >"$FAKE/p"; mv "$FAKE/p" "$FAKE/prompt"\n' >"$T/bin/sleep"
+  leaves; left_running
+}
+left_running() { has "no new pane beside its own is surely free for another Claude, so this one was left as it is"; untouched; }
+nor_where_a_new_pane_gets_the_focus_by_itself() {
+  plain; touch "$FAKE/split-focus"
+  leaves; left_running; not_called "pane close"
+}
+# What its shell has started only matters for closing a pane.
+children_that_cant_be_told_stop_no_start() {
+  local how
+  prepare
+  for how in no-ps children-change; do
+    worktree "$how-coord"; workspace w1 "$path" "$how-coord"; pane p1 w1 "$path" "c-$how"; chat "c-$how" "$path" "$how"; runs_claude p1 idle --resume "c-$how"; touch "$FAKE/$how"
+    resume; has "$how-coord: back, with its conversation"; has "stays open, as something may be in it"
+    called "agent start $how-coord --kind claude --pane p1"; not_called "pane close"
+    rm "$FAKE/$how"; : >"$FAKE/calls"; : >"$FAKE/panes"; : >"$FAKE/workspaces"
+  done
+}
+# With a prompt that can't be learned, there is a pane for the next one before this one ends.
+an_unknown_prompt_has_its_new_pane_first() {
+  plain; echo "> {}" >"$FAKE/prompt"
+  resume; ended; beside p1; equals "$(jq -r .pane_id "$FAKE/panes" | tr '\n' ' ')" "p1 p2 "
 }
 # A long line, like the one that starts Claude, needs a shell that is ready.
 a_new_pane_gets_the_time_it_needs() {
@@ -709,6 +774,7 @@ check text_that_isnt_sent_yet_is_not_lost
 check one_that_is_busy_is_waited_for
 check a_pane_with_only_herdrs_own_in_it_gives_the_name_back
 check also_when_the_user_looks_at_it_and_the_prompt_isnt_known
+check where_the_name_is_lost_the_new_pane_stays
 check a_job_in_the_background_keeps_its_pane
 check a_stopped_job_keeps_its_pane
 check anything_else_in_it_keeps_a_pane
@@ -724,6 +790,12 @@ check also_if_they_have_left_it_again
 check nor_is_anything_typed_behind_text_in_one_they_have_left
 check a_job_in_the_pane_to_learn_from_keeps_it_open
 check nor_is_anything_typed_behind_text_from_before_it_settled
+check without_ps_it_comes_back_too
+check the_jobs_of_a_real_shell_are_found
+check where_a_new_pane_never_rests_nothing_ends
+check nor_where_a_new_pane_gets_the_focus_by_itself
+check children_that_cant_be_told_stop_no_start
+check an_unknown_prompt_has_its_new_pane_first
 check a_new_pane_gets_the_time_it_needs
 check nor_is_anything_typed_behind_text_in_that_one
 check one_that_is_scrolled_up_is_not_typed_in

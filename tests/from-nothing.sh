@@ -119,7 +119,10 @@ for pane in $(herdr pane list | jq -r '.result.panes[] | select(.agent == "claud
 BACK
 chmod +x "$work/both-are-back"
 "$HOME/.local/bin/herdr" server stop >/dev/null 2>&1; sleep 1
-out=$(in_terminal spaces '' "\$ $work/both-are-back" '\x02' "" q -- "$HOME/.local/bin/herdr") || fail "after a restart of herdr, the two sessions didn't come back"
+out=$(in_terminal spaces '' "\$ $work/both-are-back" '\x02' "" q -- "$HOME/.local/bin/herdr") || {
+  "$HOME/.local/bin/herdr" plugin log list --plugin heel --limit 1 | PATH="$HOME/.local/bin:$PATH" jq -r '.result.logs[] | .stdout, .stderr'
+  fail "after a restart of herdr, the two sessions didn't come back"
+}
 echo "ok    after a restart of herdr, both sessions come back by themselves"
 
 out=$("$HOME/.local/bin/coh" uninstall --yes 2>&1) && fail "it uninstalled itself under a running coordinator"
