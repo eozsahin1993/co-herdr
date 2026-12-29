@@ -8,7 +8,7 @@
 #   tests/run.sh --part <n>/<parts>   without those, every <parts>th check of all test files, from the <n>th on, counted
 #                                     from 0. CI runs all parts, on a machine each
 #   tests/run.sh --touched <since> <main>   ShellCheck, and what goes with the change since those two commits, the nearest
-#                                     first. After COH_SECONDS, or 40 of them, it begins no more: tests/before-push.sh runs this
+#                                     first. After COH_SECONDS, or 35 of them, it begins no more: tests/before-push.sh runs this
 #
 # Needs bash, git, jq, python3, curl for ShellCheck (tests/shellcheck.sh) and cargo, with its clippy and rustfmt. The tests use a fake herdr and gh, a temp
 # HOME and temp git repos, so they touch nothing real and need no network.
@@ -24,7 +24,7 @@ lint() {
   shellcheck=$(tests/shellcheck.sh 2>&1) || { echo "FAIL  shellcheck: $shellcheck"; return 1; }
   [[ $shellcheck != *$'\n'* ]] || echo "${shellcheck#*$'\n'}"
   # shellcheck disable=SC2016  # for the bash that it's run in
-  printf '%s\n' .github/*.sh .githooks/* get.sh bin/coh bin/*.sh agents/*.sh install.sh release/*.sh dashboard/*.sh skills/co*/*.sh tests/*.sh tests/fakes/* |
+  printf '%s\n' .github/*.sh get.sh bin/coh bin/*.sh agents/*.sh install.sh release/*.sh dashboard/*.sh skills/co*/*.sh tests/*.sh tests/fakes/* |
     xargs -P "$at_once" -n 1 bash -c 'args=(-x)
       # Functions run by name, through `check` or `start`: ShellCheck cannot see that.
       [[ $1 != tests/*.sh ]] || args+=("--exclude=SC2317,SC2329")
@@ -87,7 +87,7 @@ start_tests() {
 start_touched() {
   local files round last
   tests/touched.py "$@" >"$results/rounds" || { echo "FAIL  run.sh: tests/touched.py can't tell what goes with this change"; exit 1; }
-  COH_UNTIL=$(( $(date +%s) + ${COH_SECONDS:-40} )); export COH_UNTIL
+  COH_UNTIL=$(( $(date +%s) + ${COH_SECONDS:-35} )); export COH_UNTIL
   start shellcheck lint
   if grep -qx rust "$results/rounds"; then start rust rust; fi
   room=$((at_once * 2))  # a test file only waits: its checks have a slot each

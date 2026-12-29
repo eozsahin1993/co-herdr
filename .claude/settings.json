@@ -1,7 +1,11 @@
 {
-  "env": {
-    "GIT_CONFIG_COUNT": "1",
-    "GIT_CONFIG_KEY_0": "core.hooksPath",
-    "GIT_CONFIG_VALUE_0": ".githooks"
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/tests/before-push.sh --install", "timeout": 10 }
+        ]
+      }
+    ]
   }
 }

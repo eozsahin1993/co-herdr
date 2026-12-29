@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What goes out only after its quick checks: .githooks/pre-push, tests/before-push.sh, and what tests/touched.py picks.
+# What goes out only after its quick checks: tests/before-push.sh, its hook, and what tests/touched.py picks.
 # shellcheck disable=SC2016  # for the scripts that it writes
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -9,8 +9,8 @@ source "$(dirname "$0")/lib.sh"
 made_up() {
   made="$T/made"
   git init -q "$made"; cd "$made" || exit 1; git symbolic-ref HEAD refs/heads/main
-  mkdir -p tests/fakes dashboard/src bin .githooks
-  cp "$root"/tests/{run.sh,lib.sh,touched.py,before-push.sh} tests/; cp "$root/.githooks/pre-push" .githooks/
+  mkdir -p tests/fakes dashboard/src bin
+  cp "$root"/tests/{run.sh,lib.sh,touched.py,before-push.sh} tests/
   echo 'program="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bin/none"' >dashboard/binary.sh
   script dashboard/fetch.sh 'mkdir -p dashboard/bin; printf "#!/bin/sh\n" >dashboard/bin/none; chmod +x dashboard/bin/none'
   script tests/shellcheck.sh 'echo "$PWD/tests/fakes/shellcheck"'; script tests/fakes/shellcheck '! grep -s "echo badl[y]" "${!#}"'
@@ -21,8 +21,8 @@ made_up() {
   a_test all '! grep forbidden "$root"/bin/* || fail "a forbidden word"'
   save first; git remote add origin "$T/other.git"; git init -q --bare "$T/other.git"; git push -q origin main
   git checkout -q -b feat/x
-  # As .claude/settings.json has it.
-  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=.githooks
+  passes tests/before-push.sh --install; equals "$out" ""
+  export CLAUDECODE=1
 }
 script() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$1"; chmod +x "$1"; }
 a_test() { printf '#!/usr/bin/env bash\n# shellcheck source=tests/lib.sh\nsource "$(dirname "$0")/lib.sh"\nworks() {\n  %s\n}\ncheck works\nfinish\n' "$2" >"tests/test-$1.sh"; }
@@ -53,10 +53,10 @@ the_commit_counts_and_not_the_folder() {
 
 it_is_checked_with_main_merged_in() {
   made_up; script bin/new.sh 'echo strange'; save "fine alone"
-  git worktree add -q "$T/main" main; (cd "$T/main" && a_test all '! grep strange "$root"/bin/* || fail "a strange word"' && save "main forbids it" && git -c core.hooksPath=/dev/null push -q origin main) || fail "main"
+  git worktree add -q "$T/main" main; (cd "$T/main" && a_test all '! grep strange "$root"/bin/* || fail "a strange word"' && save "main forbids it" && git push --no-verify -q origin main) || fail "main"
   exits 1 git push origin feat/x; has "a strange word"
   script bin/new.sh 'echo known'; save fixed; passes git push origin feat/x
-  (cd "$T/main" && script bin/plum.sh 'echo from plum # main' && save "main's" && git -c core.hooksPath=/dev/null push -q origin main) || fail "main"
+  (cd "$T/main" && script bin/plum.sh 'echo from plum # main' && save "main's" && git push --no-verify -q origin main) || fail "main"
   script bin/plum.sh 'echo from plum # mine'; save mine
   exits 1 git push origin feat/x; has "can't be merged into $(git rev-parse --short=7 HEAD), because of bin/plum.sh"
 }
@@ -71,9 +71,26 @@ one_that_has_passed_is_not_checked_again() {
 only_claudes_pushes_of_branches_are_held() {
   made_up; script bin/apple.sh 'echo from a tree'; save "a mistake"
   git tag v1; passes git push origin v1
-  unset GIT_CONFIG_COUNT; passes git push origin feat/x; there feat/x "$(git rev-parse HEAD)"   # in a terminal
-  export GIT_CONFIG_COUNT=1; passes git push origin --delete feat/x; there feat/x ""
-  equals "$(jq -c .env "$root/.claude/settings.json")" '{"GIT_CONFIG_COUNT":"1","GIT_CONFIG_KEY_0":"core.hooksPath","GIT_CONFIG_VALUE_0":".githooks"}'
+  unset CLAUDECODE; passes git push origin feat/x; there feat/x "$(git rev-parse HEAD)"   # in a terminal
+  export CLAUDECODE=1; passes git push origin --delete feat/x; there feat/x ""
+  # A commit from before there was such a script, in the same clone.
+  git rm -q --cached tests/before-push.sh; rm tests/before-push.sh; git commit -qm "an older one"; passes git push origin feat/x
+}
+
+it_is_there_in_every_worktree_and_leaves_other_hooks_alone() {
+  local hook command
+  made_up; hook=.git/hooks/pre-push
+  git worktree add -q -b feat/y "$T/other" main; cd "$T/other" || exit 1
+  script bin/apple.sh 'echo from a tree'; save "a mistake"; exits 1 git push origin feat/y; has "FAIL  apple: works"
+  cd "$made" || exit 1
+  # As .claude/settings.json has it. It sets nothing that would hold for other repos.
+  command=$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$root/.claude/settings.json")
+  equals "$(jq -c 'keys' "$root/.claude/settings.json")" '["hooks"]'
+  rm "$hook"; CLAUDE_PROJECT_DIR=$made passes sh -c "$command"; [[ -x $hook ]] || fail "no hook"
+  equals "$(git config --get core.hooksPath)" ""
+  echo "echo mine" >"$hook"; passes tests/before-push.sh --install; has "run tests/before-push.sh before each push"; equals "$(cat "$hook")" "echo mine"
+  rm "$hook"; git config core.hooksPath "$T/theirs"; passes tests/before-push.sh --install; has "before each push"
+  [[ ! -e $hook && ! -e $T/theirs ]] || fail "a hook was written"
 }
 
 the_nearest_checks_come_first() {
@@ -131,6 +148,7 @@ check the_commit_counts_and_not_the_folder
 check it_is_checked_with_main_merged_in
 check one_that_has_passed_is_not_checked_again
 check only_claudes_pushes_of_branches_are_held
+check it_is_there_in_every_worktree_and_leaves_other_hooks_alone
 check the_nearest_checks_come_first
 check it_knows_every_check
 check after_a_while_none_begins
