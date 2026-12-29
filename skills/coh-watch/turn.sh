@@ -8,10 +8,11 @@
 #   version      1. A reader leaves a file with another one alone
 #   agent, role  its name in herdr; lead or worker
 #   pid          its process, if that has hooks that write here. They are gone when it is
+#   session      the id of its conversation, to continue that
 #   turn         the last one, or null: n, by (coordinator, user, a worker's lead, or itself), began and ended (null
 #                while it runs), how (done, failed, stopped, or, of one that had more to do, cut by a new start, or died), why, waits (its
 #                own jobs that still run, and what it has scheduled: type, what, and once if it comes only once),
-#                said (its last message, whole), left (when the user closed it with /exit after that)
+#                said (its last message, whole), left (when it was closed with /exit after that)
 #   owed         the coordinator asked for something, and the user hasn't written since. For a worker: its
 #                lead did, and it isn't done
 #   cut          when a new start cut it off in the middle of that, or null. It goes on by itself within seconds, and then

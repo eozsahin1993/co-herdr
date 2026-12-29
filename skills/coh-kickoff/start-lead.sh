@@ -4,6 +4,7 @@
 # in its first tab, "lead", named <type>-<slug>. Then brief it with `herdr agent prompt`.
 #
 #   start-lead.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>]
+#   start-lead.sh <type>/<slug> --again <pane> [--model <model>] [--effort <effort>]
 #
 # Run it from inside the repo, from a herdr pane. Worktrees go to
 # ~/.herdr/worktrees/<repo>/<type>-<slug>. --setup runs in the new worktree
@@ -11,22 +12,27 @@
 # --setup 'python3 -m venv .venv && .venv/bin/pip install -r requirements.txt'.
 # --model and --effort are for this lead, e.g. opus and xhigh. Without one of them, it's
 # as the project's `Lead model:` says, or else the agent's default.
+# --again continues the conversation of a lead that has ended, in its worktree and its pane, for example on another
+# model. A restart of herdr brings it back that way then.
 set -euo pipefail
 
-usage() { echo "usage: start-lead.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>]" >&2; exit 2; }
+usage() { echo "usage: start-lead.sh <type>/<slug> [--base <branch>] [--setup '<command>'] [--model <model>] [--effort <effort>], or start-lead.sh <type>/<slug> --again <pane> [--model <model>] [--effort <effort>]" >&2; exit 2; }
 
 [[ $# -ge 1 ]] || usage
 branch=$1; shift
-base="" setup="" given_model="" given_effort=""
+base="" setup="" given_model="" given_effort="" again=""
 while [[ $# -gt 0 ]]; do
   case $1 in
     --base) base=${2:?}; shift 2 ;;
     --setup) setup=${2:?}; shift 2 ;;
+    --again) again=${2:?}; shift 2 ;;
     --model) given_model=${2:?}; shift 2 ;;
     --effort) given_effort=${2:?}; shift 2 ;;
     *) usage ;;
   esac
 done
+
+[[ -z $again || -z $base$setup ]] || usage
 
 # shellcheck source=skills/coh-kickoff/start-agent.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/start-agent.sh"
@@ -36,6 +42,17 @@ name=${branch//\//-}
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "$name is too long for a herdr name (32 characters at most) or has other characters"
 [[ $name != *-coord ]] || die "a name ending in -coord is a coordinator's, and $name would be taken for one: pick another slug"
 herdr agent get "$name" >/dev/null 2>&1 && die "a live herdr agent is already named $name"
+path="$HOME/.herdr/worktrees/$repo/$name"
+
+if [[ -n $again ]]; then
+  [[ -d $path ]] || die "there is no worktree $path"
+  session=$(turn_read "$(turn_file "$name" "$path")" '.session // empty')
+  [[ -n $session ]] || die "nothing says which conversation was $name's: it was started before that was written down. Look in its pane"
+  choose_model lead "$given_model" "$given_effort"
+  start_agent "$name" "$again" lead "$session"
+  echo "lead $name: continued in pane $again, $path, permissions $mode, model $model_note. It waits for a prompt"
+  exit 0
+fi
 
 # The herdr workspace of the main checkout, which new worktrees hang off. herdr
 # knows it from `worktree list` even before `workspace list` shows it as git.
@@ -57,7 +74,6 @@ if [[ -z $base ]]; then
   base=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
   base=${base#origin/}
 fi
-path="$HOME/.herdr/worktrees/$repo/$name"
 [[ -e $path ]] && die "$path already exists"
 
 created=$(herdr worktree create --workspace "$workspace" --branch "$branch" --base "origin/$base" \

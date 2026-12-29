@@ -30,6 +30,22 @@ the_first_tab_is_the_leads() { passes "$start" fix/x; called "herdr tab rename t
 settings_of() { session_settings "$1" | jq -c 'del(.hooks, .env.TURN_FILE, .env.TURN_START)'; }
 leads_keep_their_notifications() { passes "$start" fix/x; equals "$(settings_of fix-x)" '{"env":{"COH_REVIEW_HOOK":"1"}}'; }
 
+# One that ended, on another model: also after the next restart of herdr.
+a_lead_can_be_continued_on_another_model() {
+  "$root/skills/coh-settings/settings.sh" set Permissions acceptEdits >/dev/null; passes "$start" fix/x --model sonnet
+  local turns="$repo/.git/worktrees/fix-x/turns"
+  exits 1 "$start" fix/x --again w1; has "nothing says which conversation was fix-x's"
+  "$root/skills/coh-watch/hook.sh" <<<'{"hook_event_name": "SessionStart", "source": "startup", "session_id": "abc-1"}'; [[ ! -e $turns/fix-x.json ]] || fail "without TURN_FILE it wrote to $turns"
+  TURN_FILE="$turns/fix-x.json" "$root/skills/coh-watch/hook.sh" <<<'{"hook_event_name": "SessionStart", "source": "startup", "session_id": "abc-1"}'
+  "$root/skills/coh-settings/settings.sh" set Permissions manual >/dev/null; : >"$FAKE/calls"
+  passes "$start" fix/x --again w1 --model opus --effort high; has "lead fix-x: continued in pane w1"; has "permissions manual, model opus, effort high"
+  called "herdr agent start fix-x --kind claude --pane w1 -- --resume abc-1 --permission-mode manual --model opus --effort high --settings $turns/fix-x.settings.json"
+  equals "$(jq -r .env.TURN_START "$turns/fix-x.settings.json")" '["--permission-mode","manual","--model","opus","--effort","high"]'
+  not_called "worktree create"
+  agent w1 fix-x idle; exits 1 "$start" fix/x --again w1; has "already named fix-x"
+  exits 1 "$start" fix/y --again w1; has "there is no worktree"; exits 2 "$start" fix/x --again w1 --base main
+}
+
 a_worker_starts_no_lead() {
   HERDR_COORD_WORKER=1 exits 1 "$start" fix/x
   has "only a lead starts workers"
@@ -299,6 +315,7 @@ check starts_a_lead_on_a_new_branch
 check the_workspace_is_named_with_the_type
 check the_first_tab_is_the_leads
 check leads_keep_their_notifications
+check a_lead_can_be_continued_on_another_model
 check a_worker_starts_no_lead
 check without_a_limit_any_number_may_be_busy
 check at_the_limit_nothing_starts

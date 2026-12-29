@@ -86,7 +86,7 @@ what_it_has_scheduled_goes_on_after_a_new_start() {
   prompt "/loop look again"; equals "$(kept .turn.by)" '"itself"'
   # Closing it stops that too. A terminal that goes away doesn't count as closing it.
   prompt "x"; event Stop "{session_crons: [$build]}"; event SessionEnd '{reason: "other"}'; equals "$(kept .turn.left)" null
-  event SessionEnd '{reason: "prompt_input_exit"}'; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits, .turn.left]')" '["cut",[],null]'
+  event SessionEnd '{reason: "prompt_input_exit"}'; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits]')" '["cut",[]]'
 }
 
 # A lead of this repo runs these tests, and has a file of its own.

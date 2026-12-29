@@ -43,7 +43,7 @@ event=$(jq -r 'if .agent_id then "" else .hook_event_name // "" end' <<<"$input"
 # types goes by how it begins, or, for what the agent has scheduled, by being the same as in its list at the end of the turn before.
 # shellcheck disable=SC2016  # the $names are jq's
 filter='$with as $e | .agent = $agent | .role = $role
-  | .pid = (if $pid == "" then null else ($pid | tonumber) end)
+  | .pid = (if $pid == "" then null else ($pid | tonumber) end) | .session = ($e.session_id // .session)
   | def waits: [$e.background_tasks[]? | select(.status == "running") | {type, what: (.command // .description // .name // "")[:200]}]
       + [$e.session_crons[]? | {type: "cron", what: (.prompt // "")[:200]} + (if .recurring == false then {once: true} else {} end)];
     def over($how; $why): .turn = ((.turn // {n: 1, by: "itself", began: now}) + {ended: now, how: $how, why: $why, waits: waits, said: ($e.last_assistant_message // null)})
@@ -54,11 +54,12 @@ filter='$with as $e | .agent = $agent | .role = $role
     elif $e.source == "resume" and .turn != null then
       # Its background jobs ended with its process: if it waited for one of them, nothing would ever wake it. What comes
       # again and again goes on, unless the user closed it: that stops it. What comes once can be lost, as a wake-up of /loop is.
-      # What was cut goes on by itself, if it was asked for, and the user has neither written since nor closed it.
+      # What was cut goes on by itself, if it was asked for, and the user has not written since. Nor one that was closed, however
+      # often it is started again before its next turn.
       (.turn.waits // []) as $all | (.turn.left != null) as $left | (if $left then [] else $all | map(select(.type == "cron")) end) as $on
       | (if .turn.ended == null or .turn.how == "died"
           or (.turn.how == "done" and ($on != $all or any($on[]; .once)) and .handover.turn != .turn.n)
-        then .turn += {ended: now, how: "cut"} else . end) | .turn.waits = $on | del(.turn.left)
+        then .turn += {ended: now, how: "cut"} else . end) | .turn.waits = $on
       | .cut = (if .turn.how == "cut" and .owed == true and ($left | not) then now else null end)
     else . end
   elif $e.hook_event_name == "UserPromptSubmit" then

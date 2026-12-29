@@ -55,20 +55,14 @@ have. If it says anything else about them, such as that the model has no effort 
 With `auto`, if a lead on Sonnet struggles (it goes in circles, or its work
 keeps failing review), move it to Opus in the same worktree. Once it's idle,
 end its session with `herdr agent prompt <name> "/exit"`, then continue the
-same conversation in the same pane:
+same conversation in the same pane, and prompt it to go on:
 
 ```bash
-herdr agent start <name> --kind claude --pane <pane> -- \
-  --continue --model opus --permission-mode <the project's Permissions, or auto> \
-  --settings "$(git -C <its worktree> rev-parse --absolute-git-dir)/turns/<name>.settings.json"    # and --effort, if Lead effort is set
+<skill dir>/start-lead.sh <type>/<slug> --again <its pane> --model opus    # and --effort, if it matters
 ```
 
-Without its settings it can't hand over as before, and you'd read its screen. After a restart of herdr it's on the model
-it was first started with.
-
-If the lead has had workers, use `--resume <session id>` instead of
-`--continue`, which takes the folder's latest conversation. Don't switch with
-`/model`: it also changes the user's own default model.
+Don't start it with `herdr agent start` yourself: a restart of herdr would bring back the old model and permission
+mode. Don't switch with `/model` either: it also changes the user's own default model.
 
 ### Where it runs
 

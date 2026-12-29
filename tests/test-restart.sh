@@ -44,7 +44,9 @@ nobody_else_is_woken() {
   prompt "what is this?"; again; stays                     # the user's own chat
   asks; prompt "use blue instead"; again; stays; passes "$wait_agent" feat-x --now; has "feat-x cut off"; lacks "by itself"; has "the user wrote to it"
   asks; passes "$handover" answered </dev/null; stop; again; stays; passes "$wait_agent" feat-x --now; has "feat-x answered"
-  asks; event SessionEnd '{reason: "prompt_input_exit"}'; again; stays  # they closed it, and opened it again
+  asks; event SessionEnd '{reason: "prompt_input_exit"}'; again; stays; again; stays  # they closed it, and opened it again
+  prompt "From the coordinator: go on"; again; wakes; prompt "never mind"
+  asks; stop "CI runs" "$job"; event SessionEnd '{reason: "prompt_input_exit"}'; again; stays; again; stays
   asks; begun compact; stays; begun startup; stays
 }
 

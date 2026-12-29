@@ -76,8 +76,8 @@ choose_model() {
   [[ -z $told ]] || echo "$(basename "$0" .sh): $told" >&2
 }
 
-# start_agent <name> <pane> lead|worker: starts the agent there, on $model at $effort and in the
-# project's permission mode, auto by default, which it puts in $mode.
+# start_agent <name> <pane> lead|worker [<conversation>]: starts the agent there, on $model at $effort and in the
+# project's permission mode, auto by default, which it puts in $mode. With the id of a conversation it continues that one.
 start_agent() {
   local color
   mode=$(setting Permissions)
@@ -85,6 +85,7 @@ start_agent() {
   color=$(setting "Message color")
   # A lead's new worktree is $path, and a worker shares its lead's.
   agent_topic_args "$3" "$mode" "$model" "$effort" "${path:-$here}" "$color" "$(turn_file "$1" "${path:-$here}")"
+  [[ -z ${4:-} ]] || agent_args=("${agent_resume_args[@]}" "$4" "${agent_args[@]}")
   herdr agent start "$1" --kind "$agent_kind" --pane "$2" -- "${agent_args[@]}" >/dev/null \
     || die "$agent_name didn't come up ready in pane $2 (a trust prompt?); check it with: herdr agent read $1"
 }
