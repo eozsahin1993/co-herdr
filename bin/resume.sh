@@ -43,7 +43,7 @@ end_agent() {
 # the prompt may not be empty. $new needs no prompt that we know: there it's enough that nobody has used it yet.
 start_agent() {
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if ! is_empty "$pane" && { [[ $pane != "$new" ]] || ! is_untouched "$new" "$opened"; }; then reply=typed; return 1; fi
+    if ! is_empty "$pane" && { [[ $pane != "$new" ]] || ! is_untouched "$new" "$opened" "$focus_moved"; }; then reply=typed; return 1; fi
     if reply=$(herdr agent start "$who" --kind "$agent_kind" --pane "$pane" --timeout 60000 -- "${agent_args[@]}" 2>&1); then return 0; fi
     [[ $reply == *agent_name_taken* || $reply == *agent_pane_busy* || $reply == *agent_start_input_failed* ]] || break
     sleep 1
@@ -59,8 +59,9 @@ start_instead() {
   nothing_else() { only_herdrs "$old" "$(agent_resume_command "$1")" "$(agent_found_nothing "$1")"; }
   nothing_else "$1" || return 1
   if [[ -z $new ]] && ! new_pane; then reply=$taken; return 1; fi
-  nothing_else "$1" && herdr pane close "$old" >/dev/null 2>&1 || return 1  # that took a moment
-  pane=$new
+  # That took a moment. And it only closes if the new one can be used.
+  { is_empty "$new" || is_untouched "$new" "$opened"; } && nothing_else "$1" && herdr pane close "$old" >/dev/null 2>&1 || return 1
+  pane=$new focus_moved=true  # if the old one had it
   start_agent
 }
 new_pane() {
@@ -87,7 +88,7 @@ name_its_tab() { if [[ $who == *-general ]]; then name_tab "$1" general; else na
 # if herdr hasn't started its pane yet, and with 4 if it or its pane is in use right now.
 bring_back() {
   local place=$1 panes pane=$into id="" now running="" pid="" file="" name dir other base="" typed_there=false
-  local no_repo=true new="" opened="" screen="" reply="" had
+  local no_repo=true new="" opened="" screen="" reply="" focus_moved=false had
   panes=$(herdr pane list --workspace "$ws" | jq -c .result.panes)
 
   # Complete already?
@@ -239,7 +240,7 @@ bring_back_alone() {
   local lock="$data/state/resume-$ws.lock" status=0
   mkdir -p "$data/state"
   if ! mkdir "$lock" 2>/dev/null; then
-    if [[ -z $(find "$lock" -maxdepth 0 -mmin +3 2>/dev/null) ]]; then say "is being brought back already"; return 4; fi
+    if [[ -z $(find "$lock" -maxdepth 0 -mmin +3 2>/dev/null) ]]; then say "is being brought back already. If that was cut off, run this again in three minutes"; return 4; fi
     touch "$lock"  # left behind by one that was killed
   fi
   bring_back "$1" || status=$?

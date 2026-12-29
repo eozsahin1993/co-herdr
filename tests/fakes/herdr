@@ -70,8 +70,11 @@ case "${1:-} ${2:-}" in
     [[ ! -e $FAKE/rename-fails ]] || exit 1
     change --arg id "$3" --arg label "$4" 'if .pane_id == $id then .label = $label else . end' ;;
   "pane run") change --arg id "$3" --arg runs "$4" 'if .pane_id == $id then .runs = $runs else . end' ;;
-  # An agent's name goes with its pane.
+  # An agent's name goes with its pane, and the focus to another one.
   "pane close")
+    if [[ $(panes | jq --arg id "$3" 'any(.[]; .pane_id == $id and .focused)') == true ]]; then
+      change --arg id "$(panes | jq -r --arg id "$3" 'map(select(.pane_id != $id))[-1].pane_id')" 'if .pane_id == $id then .focused = true else . end'
+    fi
     change --arg id "$3" 'select(.pane_id != $id)'
     if [[ -e $FAKE/agents ]]; then locked rewrite "$FAKE/agents" --arg id "$3" 'select(.pane_id != $id)'; fi ;;
   "pane swap")

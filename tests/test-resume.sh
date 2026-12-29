@@ -439,6 +439,12 @@ a_pane_with_only_herdrs_own_in_it_gives_the_name_back() {
   after_restart; has "web-general: started with a new conversation"
   called "pane close w1"; called "agent start web-general --kind claude --pane p2"
 }
+# The focus goes to the new pane when the old one closes, without anyone having typed there.
+also_when_the_user_looks_at_it_and_the_prompt_isnt_known() {
+  stuck; echo "> {}" >"$FAKE/prompt"; change_pane w1 '.focused = true'
+  after_restart; has "web-general: started with a new conversation"
+  called "pane close w1"; equals "$(jq -r .pane_id "$FAKE/panes")" p2
+}
 # stays <what is in the way>: that pane isn't closed, nor is a second one left there, and it says so.
 stays() {
   : >"$FAKE/calls"; leaves web-general --fresh
@@ -661,6 +667,7 @@ check with_resume_off_the_project_is_left_alone
 check text_that_isnt_sent_yet_is_not_lost
 check one_that_is_busy_is_waited_for
 check a_pane_with_only_herdrs_own_in_it_gives_the_name_back
+check also_when_the_user_looks_at_it_and_the_prompt_isnt_known
 check a_job_in_the_background_keeps_its_pane
 check a_stopped_job_keeps_its_pane
 check anything_else_in_it_keeps_a_pane

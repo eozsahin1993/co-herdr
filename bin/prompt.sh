@@ -36,12 +36,12 @@ settled() {
   return 1
 }
 
-# is_untouched <pane> <screen>: whether a pane that we opened still looks like that, with only its shell in front. It opened
-# without the focus, so if it hasn't got that, nobody types there.
+# is_untouched <pane> <screen> [<whether the focus may be there>]: whether a pane that we opened still looks like that, with only its shell in front. It opened
+# without the focus, so if it hasn't got that, nobody types there. true if we have just moved it there ourselves.
 is_untouched() {
   local now
   [[ -n $2 ]] && at_prompt "$(info "$1")" && now=$(screen_of "$1") && [[ $now == "$2" ]] || return 1
-  herdr pane get "$1" 2>/dev/null | jq -e '.result.pane.focused == false' >/dev/null
+  ${3:-false} || herdr pane get "$1" 2>/dev/null | jq -e '.result.pane.focused == false' >/dev/null
 }
 
 # learn_prompt <pane> <folder>: how an empty prompt looks there, in $empty: the line where one types, and what is below it, such
