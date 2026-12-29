@@ -13,15 +13,10 @@ source "$(dirname "$0")/binary.sh"
 # shellcheck source=dashboard/settings-program.sh
 source "$(dirname "$0")/settings-program.sh"
 
-# In `heel update` this runs from a copy of dashboard/ alone.
-old_program=""
-# shellcheck source=bin/old-names.sh
-[[ ! -r $program_dir/../bin/old-names.sh ]] || source "$program_dir/../bin/old-names.sh"
-
 # Those of earlier versions go: a pane that still runs one keeps it.
 clear_others() {
   local old
-  for old in "$program_dir"/bin/heel-panes-* ${old_program:+"$program_dir/bin/$old_program"-*} "$program_dir"/bin/settings-*; do
+  for old in "$program_dir"/bin/heel-panes-* "$program_dir"/bin/settings-*; do
     [[ $old != "$program" && $old != "$settings_program" ]] || continue
     # A link that another process is just making (link_settings).
     if [[ $old =~ /settings-[0-9a-f]+\.([0-9]+)$ ]] && kill -0 "${BASH_REMATCH[1]}" 2>/dev/null; then continue; fi

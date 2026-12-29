@@ -24,7 +24,7 @@ an_empty_home_is_reported_and_left_empty() {
   rm -rf "$HOME"; mkdir "$HOME"
   dry_run
   has "would link $HOME/.local/bin/heel -> $root/bin/heel"
-  lacks "bin/coordinator"; lacks "/coh"; lacks "/co-herdr"
+  has "would make $HOME/.config/heel, for your settings, and $HOME/.local/state/heel, for what scripts remember"
   has "would link $HOME/.config/heel/coordinator.md -> $root/roles/coordinator.md"
   has "would link $HOME/.config/heel/dashboard -> $root/dashboard"
   local skill
@@ -76,19 +76,26 @@ without_herdr_it_says_where_to_get_it() {
   has "missing  herdr"; has "(https://herdr.dev/tui/)"
 }
 
-# As after /coordinator became /heel. Links to elsewhere aren't ours to remove.
-a_link_to_a_skill_that_is_gone_is_removed() {
-  local skills="$HOME/.claude/skills"
-  mkdir -p "$skills/herdr"; echo skill >"$skills/herdr/SKILL.md"
-  ln -s "$root/skills/coordinator" "$skills/coordinator"
-  ln -s "$T/gone" "$skills/theirs"
+# As after /coordinator became /heel. What isn't ours stays: a file, a folder, and a link to elsewhere, also one that leads nowhere.
+links_to_what_is_gone_are_removed() {
+  local claude="$HOME/.claude" bin="$HOME/.local/bin" gone theirs
+  herdrs_skill; mkdir -p "$claude/themes" "$bin" "$claude/skills/watch" "$T/mine/skills/review"; echo mine >"$claude/skills/watch/SKILL.md"
+  gone=("$claude/skills/coordinator" "$claude/themes/heel-gone.json" "$bin/coordinator")
+  theirs=("$claude/skills/theirs" "$claude/skills/review" "$bin/theirs")
+  ln -s "$root/skills/coordinator" "${gone[0]}"; ln -s "$root/themes/heel-gone.json" "${gone[1]}"; ln -s "$root/bin/coordinator" "${gone[2]}"
+  ln -s "$T/gone" "${theirs[0]}"; ln -s "$T/mine/skills/review" "${theirs[1]}"; ln -s "$T/gone/bin/theirs" "${theirs[2]}"
+  mkdir "$claude/skills/coordinator.before-heel"
   dry_run
-  has "would remove $skills/coordinator,"
-  lacks "would remove $skills/theirs"
+  for file in "${gone[@]}"; do has "would remove $file,"; done
+  lacks "theirs"; lacks "skills/review"; lacks "skills/watch"
   passes "$root/install.sh"
-  [[ ! -L $skills/coordinator ]] || fail "the old link is still there"
-  [[ -L $skills/theirs ]] || fail "it removed a link to elsewhere"
-  equals "$(readlink "$skills/heel")" "$root/skills/heel"
+  for file in "${gone[@]}"; do has "removed  $file,"; [[ ! -L $file ]] || fail "$file is still there"; done
+  has "a session that has been open since before"
+  for file in "${theirs[@]}"; do [[ -L $file ]] || fail "it removed $file, a link to elsewhere"; done
+  equals "$(cat "$claude/skills/watch/SKILL.md")" mine
+  has "$claude/skills/coordinator.before-heel is yours"
+  equals "$(readlink "$claude/skills/heel")" "$root/skills/heel"
+  passes "$root/install.sh"; lacks "open since before"
 }
 
 # As an update from when Message color had fixed colors finds it: links to files that are gone from the clone.
@@ -331,102 +338,198 @@ GH
 
 # copy <folder>: this checkout there, as a clone would be.
 copy() { mkdir -p "$1"; (cd "$root" && git ls-files -z --cached --others --exclude-standard | xargs -0 tar cf - 2>/dev/null) | tar xf - -C "$1"; }
-# herdr_coord_installed <clone>: HOME as the last install.sh of herdr-coord left it.
-old_names=(cleanup coord coord-settings kickoff review watch)
-herdr_coord_installed() {
-  rm -rf "$HOME"; mkdir -p "$HOME/.local/bin" "$HOME/.claude/skills/herdr" "$HOME/.claude/herdr-coord/projects" "$HOME/.claude/herdr-coord/state"
-  echo skill >"$HOME/.claude/skills/herdr/SKILL.md"
-  ln -s "$1/bin/coordinator" "$HOME/.local/bin/coordinator"
-  ln -s "$1/roles/coordinator.md" "$HOME/.claude/herdr-coord/coordinator.md"
-  ln -s "$1/dashboard" "$HOME/.claude/herdr-coord/dashboard"
-  local skill
-  for skill in "${old_names[@]}"; do ln -s "$1/skills/$skill" "$HOME/.claude/skills/$skill"; done
-  printf '# app\n\n- Merge: me\n' >"$HOME/.claude/herdr-coord/projects/app.md"
-  echo '{"at": 1}' >"$HOME/.claude/herdr-coord/state/limits.json"
-}
 # settings_are_there <path of settings.sh>...: each reads the project's settings.
 settings_are_there() { local s; for s in "$@"; do equals "$("$s" --project app get Merge)" me; done; }
+has_line() { grep -qxF -- "$2" "$1" || fail "$1 lacks: $2"; }
+lacks_kept() { local kept; kept=$(find "$HOME" -name '*.before-*'); [[ -z $kept ]] || fail "it took its own links for someone else's: $kept"; }
+no_dead_links() { local dead; dead=$(find "$HOME" -type l ! -exec test -e {} \; -print); [[ -z $dead ]] || fail "dead links: $dead"; }
+# nothing_left <install.sh>: once more, and it changes nothing.
+nothing_left() {
+  local before; before=$(snapshot)
+  passes "$1"; lacks "linked "; lacks "tidied"; lacks "removed "
+  equals "$(snapshot)" "$before"
+}
 
-an_install_of_herdr_coord_is_upgraded() {
-  local clone name file skills="$HOME/.claude/skills"
-  for name in herdr-coord co-herdr; do
-    clone="$T/$name"; copy "$clone"; publish "$clone"; herdr_coord_installed "$clone"
-    dry_run
-    has "would move $HOME/.claude/herdr-coord to $HOME/.config/heel"
+# --- The folder with the settings ---
+
+a_first_install_makes_the_folders() {
+  local data="$HOME/.config/heel" state="$HOME/.local/state/heel"
+  herdrs_skill
+  passes "$root/install.sh"
+  equals "$(readlink "$data/state")" "$state"; [[ -d $state && -r $data/coordinator.md && -x $data/dashboard/status-line.sh ]] || fail "$(ls -lR "$data")"
+  # Not made here: a script of the user's that links a folder of theirs there would make the link inside it.
+  [[ ! -e $data/projects ]] || fail "projects/ is there already"
+  no_dead_links; lacks_kept; nothing_left "$root/install.sh"
+  # What scripts remember can be deleted.
+  rmdir "$state"; "$HOME/.claude/skills/heel-settings/settings.sh" --shared set Review none; [[ -d $state ]] || fail "the state's folder isn't made again"
+}
+
+# Not each program that asks for the folder has the same XDG_CONFIG_HOME.
+xdg_config_home_counts_and_is_found_without_it() {
+  herdrs_skill; export XDG_CONFIG_HOME="$HOME/xdg" XDG_STATE_HOME="$HOME/xdg-state"
+  passes "$root/install.sh"
+  equals "$(readlink "$HOME/xdg/heel/state")" "$HOME/xdg-state/heel"; equals "$(readlink "$HOME/.config/heel")" "$HOME/xdg/heel"
+  passes "$HOME/.claude/skills/heel-settings/settings.sh" --shared set Review none
+  unset XDG_CONFIG_HOME XDG_STATE_HOME
+  equals "$("$HOME/.claude/skills/heel-settings/settings.sh" --shared get Review)" none
+  nothing_left "$root/install.sh"
+}
+
+# And the other way round: a later program has one.
+installed_without_xdg_config_home_it_is_found_with_one() {
+  herdrs_skill; unset XDG_CONFIG_HOME
+  passes "$root/install.sh"; passes "$HOME/.claude/skills/heel-settings/settings.sh" --shared set Review none
+  export XDG_CONFIG_HOME="$HOME/xdg"
+  equals "$("$root/bin/installed.sh")" "$HOME/.config/heel"
+  equals "$("$HOME/.claude/skills/heel-settings/settings.sh" --shared get Review)" none
+  nothing_left "$root/install.sh"; [[ ! -e $HOME/xdg/heel ]] || fail "there are two now"
+}
+
+# It would be another folder wherever a program runs.
+an_empty_or_relative_xdg_folder_doesnt_count() {
+  local place
+  mkdir "$T/here"; cd "$T/here" || exit 1
+  for place in "" conf ./conf; do
+    # A new home each time: over an install, that one is found in any case.
+    HOME=$(mktemp -d "$T/home.XXXXXX"); export XDG_CONFIG_HOME=$place XDG_STATE_HOME=$place; herdrs_skill
+    equals "$("$root/bin/installed.sh")" "$HOME/.config/heel"
+    passes "$root/install.sh"; equals "$(readlink "$HOME/.config/heel/state")" "$HOME/.local/state/heel"
+  done
+  equals "$(ls -A "$T/here")" ""
+}
+
+a_home_with_a_slash_at_its_end_works() {
+  herdrs_skill; unset XDG_CONFIG_HOME
+  equals "$(HOME="$HOME/" "$root/bin/installed.sh")" "$HOME/.config/heel"
+  HOME="$HOME/" passes "$root/install.sh"
+  equals "$(readlink "$HOME/.config/heel/state")" "$HOME/.local/state/heel"
+  no_dead_links; lacks_kept; nothing_left "$root/install.sh"
+}
+
+# As the tests set it, so that none of them gets at the user's own.
+nothing_is_installed_outside_of_heel_only_in() {
+  local before script; herdrs_skill; mkdir "$T/only"; before=$(snapshot)
+  for script in bin/installed.sh install.sh; do HEEL_ONLY_IN="$T/only" exits 1 "$root/$script"; has "$HOME/.config/heel is outside $T/only"; done
+  HEEL_ONLY_IN="$HOME" XDG_STATE_HOME="$T/real" exits 1 "$root/install.sh"; has "$T/real/heel is outside $HOME"
+  equals "$(snapshot)" "$before"; [[ ! -e $T/real ]] || fail "it made $T/real"
+}
+
+# As in a repo with all of ~/.config, where that link should have been left out.
+a_state_from_another_machine_becomes_this_ones() {
+  local data="$HOME/.config/heel"
+  herdrs_skill; mkdir -p "$data/projects"; ln -s /home/of/another/.local/state/heel "$data/state"; ln -s "$T" "$data/projects/projects"
+  passes "$root/install.sh"; equals "$(readlink "$data/state")" "$HOME/.local/state/heel"; [[ -d $data/state ]] || fail "it leads nowhere"
+  has "note     your link $data/projects/projects is inside of projects/"
+}
+
+one_folder_for_both_is_no_link_into_itself() {
+  herdrs_skill; export XDG_CONFIG_HOME="$HOME/xdg" XDG_STATE_HOME="$HOME/xdg"
+  passes "$root/install.sh"; [[ -d $HOME/xdg/heel/state && ! -L $HOME/xdg/heel/state ]] || fail "$(ls -l "$HOME/xdg/heel")"
+  nothing_left "$root/install.sh"
+}
+
+# The user's own links, as into a repo with their dotfiles.
+their_links_stay_and_a_dead_one_is_said() {
+  local data="$HOME/.config/heel" before
+  herdrs_skill; mkdir -p "$HOME/.config" "$T/dotfiles/heel"; ln -s "$T/dotfiles/heel" "$data"
+  passes "$root/install.sh"; equals "$(readlink "$data")" "$T/dotfiles/heel"; [[ -L $T/dotfiles/heel/coordinator.md ]] || fail "$(ls -l "$T/dotfiles/heel")"
+  nothing_left "$root/install.sh"
+  mv "$T/dotfiles" "$T/elsewhere"; before=$(snapshot)
+  exits 1 "$root/install.sh"; has "missing  $data is a link to $T/dotfiles/heel, and that isn't there"
+  # Nor does a setting make a folder there, in the place of the real one.
+  exits 1 "$root/skills/heel-settings/settings.sh" --shared set Review none
+  equals "$(snapshot)" "$before"; [[ ! -e $T/dotfiles ]] || fail "it made $T/dotfiles"
+  mv "$T/elsewhere" "$T/dotfiles"; nothing_left "$root/install.sh"
+}
+
+# On a new machine, a script of the user's own that links their settings from a repo can run first, or Heel's install.
+their_own_script_can_run_before_the_install_or_after_it() {
+  local order kept data settings="$root/skills/heel-settings/settings.sh"
+  mkdir -p "$T/dotfiles/projects"
+  printf '# All projects\n\n- Review: thorough\n' >"$T/dotfiles/settings.md"; printf '# app\n\n- Merge: me\n' >"$T/dotfiles/projects/app.md"
+  kept=$(cat "$T/dotfiles/settings.md" "$T/dotfiles/projects/app.md")
+  theirs() { mkdir -p "$data" && ln -sfn "$T/dotfiles/settings.md" "$data/settings.md" && ln -sfn "$T/dotfiles/projects" "$data/projects"; }
+  for order in before after; do
+    HOME=$(mktemp -d "$T/home.XXXXXX"); export XDG_CONFIG_HOME="$HOME/.config"; data="$HOME/.config/heel"; herdrs_skill
+    [[ $order == after ]] || theirs
+    passes "$root/install.sh"; theirs; nothing_left "$root/install.sh"
+    equals "$(readlink "$data/settings.md") $(readlink "$data/projects")" "$T/dotfiles/settings.md $T/dotfiles/projects"
+    equals "$("$settings" --project app get Review) $("$settings" --project app get Merge)" "thorough me"
+  done
+  equals "$(cat "$T/dotfiles/settings.md" "$T/dotfiles/projects/app.md")" "$kept"; equals "$(ls -A "$T/dotfiles/projects")" app.md
+}
+
+# --- From before 0.4.0 ---
+
+# had_before <folder in ~/.claude>: a home as an install from before 0.4.0 left it, from a clone in $clone, and this checkout is
+# checked out there now. Its v0.4.0 is a stand-in, which says that it ran.
+had_before() {
+  local command=coh; [[ $1 != herdr-coord ]] || command=coordinator
+  clone="$T/heel"
+  copy "$T/origin"
+  (cd "$T/origin" && git init -q && git symbolic-ref HEAD refs/heads/main \
+    && mkdir "$T/new" && mv install.sh "$T/new/" && printf '#!/bin/bash\necho "0.4.0 was here: $*"\n' >install.sh && chmod +x install.sh \
+    && git add -A && git commit -qm "Heel 0.4.0" && git tag v0.4.0 \
+    && mv "$T/new/install.sh" . && git commit -qam "Heel 0.5.0" && git tag v0.5.0)
+  git clone -q "$T/origin" "$clone"; git -C "$clone" -c advice.detachedHead=false checkout -q v0.5.0; git -C "$clone" tag -d v0.4.0 >/dev/null
+  herdrs_skill; mkdir -p "$HOME/.claude/$1/projects" "$HOME/.local/bin"
+  ln -s "$clone/roles/coordinator.md" "$HOME/.claude/$1/coordinator.md"; ln -s "$clone/bin/$command" "$HOME/.local/bin/$command"
+  printf '# app\n\n- Merge: me\n' >"$HOME/.claude/$1/projects/app.md"
+}
+at() { git -C "$clone" describe --tags --exact-match; }
+
+an_install_from_before_0_4_0_goes_there_first() {
+  local folder before
+  for folder in co-herdr herdr-coord; do
+    HOME=$(mktemp -d "$T/home.XXXXXX"); export XDG_CONFIG_HOME="$HOME/.config"
+    [[ ! -e $T/heel ]] || mkdir "$T/$folder"; [[ ! -e $T/heel ]] || mv "$T/heel" "$T/origin" "$T/new" "$T/$folder/"
+    had_before "$folder"; before=$(snapshot)
+    passes "$clone/install.sh" --dry-run; has "would check out v0.4.0 first"; equals "$(at)" v0.5.0
     passes "$clone/install.sh"
-    # The new names.
-    equals "$(readlink "$HOME/.local/bin/heel")" "$clone/bin/heel"
-    local skill
-    for skill in heel heel-settings heel-kickoff heel-watch heel-review heel-cleanup; do equals "$(readlink "$skills/$skill")" "$clone/skills/$skill"; done
-    equals "$(cat "$HOME/.config/heel/state/limits.json")" '{"at": 1}'
-    settings_are_there "$skills/heel-settings/settings.sh"
-    # The old ones, as sessions that still run use them.
-    [[ -L $HOME/.claude/herdr-coord && $HOME/.claude/herdr-coord -ef $HOME/.config/heel ]] || fail "the old folder leads nowhere"
-    [[ -r $HOME/.claude/herdr-coord/coordinator.md && -x $HOME/.claude/herdr-coord/dashboard/status-line.sh ]] || fail "the role or the status line is gone"
-    exits 2 "$HOME/.local/bin/coordinator" layout nonsense
-    has "See: heel help layout"
-    # Not the skills'.
-    no_old_names
-    lacks_kept
-    # And once more changes nothing.
-    local before; before=$(snapshot)
-    passes "$clone/install.sh"
-    lacks "linked "; lacks "moved "; lacks "both "
-    equals "$(snapshot)" "$before"
+    has "version  v0.4.0 for now"; has "then run: heel update"; lacks "--main"; has "0.4.0 was here: "
+    equals "$(at)" v0.4.0; equals "$(snapshot)" "$before"
   done
 }
-no_old_names() {
-  local name dead
-  for name in "${old_names[@]}"; do [[ ! -L $HOME/.claude/skills/$name ]] || fail "the old name $name is still there"; done
-  dead=$(find "$HOME" -type l ! -exec test -e {} \; -print); [[ -z $dead ]] || fail "dead links: $dead"
-}
 
-# Of the same name, but not from here: a folder, a link to one, and a link of theirs that leads nowhere.
-a_users_own_skills_of_the_old_names_stay() {
-  local clone="$T/heel" skills="$HOME/.claude/skills" before
-  copy "$clone"; publish "$clone"; herdr_coord_installed "$clone"
-  rm "$skills/review" "$skills/watch" "$skills/cleanup"
-  mkdir -p "$skills/review" "$T/mine/skills/watch"; echo mine >"$skills/review/SKILL.md"
-  ln -s "$T/mine/skills/watch" "$skills/watch"; ln -s "$T/gone/skills/cleanup" "$skills/cleanup"
-  mkdir "$skills/kickoff.before-heel"
+# Shortly before 0.4.0 main had the settings where they are now, and the old command.
+so_does_one_with_the_settings_in_the_new_place() {
+  local before
+  had_before co-herdr; mkdir -p "$HOME/.config"; mv "$HOME/.claude/co-herdr" "$HOME/.config/heel"; before=$(snapshot)
   passes "$clone/install.sh"
-  equals "$(cat "$skills/review/SKILL.md")" mine
-  equals "$(readlink "$skills/watch") $(readlink "$skills/cleanup")" "$T/mine/skills/watch $T/gone/skills/cleanup"
-  [[ ! -L $skills/kickoff && ! -L $skills/coord ]] || fail "ours are still there"
-  has "$skills/kickoff.before-heel is yours"
+  has "version  v0.4.0 for now"; has "0.4.0 was here: "; equals "$(at)" v0.4.0; equals "$(snapshot)" "$before"
+  # With the new command 0.4.0 was here already, also while the old one is still there.
+  ln -s "$clone/bin/heel" "$HOME/.local/bin/heel"; git -C "$clone" -c advice.detachedHead=false checkout -q v0.5.0
+  passes "$clone/install.sh" --dry-run; lacks "v0.4.0"; equals "$(at)" v0.5.0
+  # Another program of that name is no Heel.
+  rm "$HOME/.local/bin/heel"; mkdir -p "$T/another/bin"; touch "$T/another/bin/coh"; ln -sf "$T/another/bin/coh" "$HOME/.local/bin/coh"
+  passes "$clone/install.sh" --dry-run; lacks "v0.4.0"; equals "$(at)" v0.5.0
 }
 
-lacks_kept() { local kept; kept=$(find "$HOME" -name '*.before-*'); [[ -z $kept ]] || fail "it took its own links for someone else's: $kept"; }
-
-# A git pull brings the new scripts at once, through the links.
-between_the_pull_and_the_install_the_old_folder_counts() {
-  local clone="$T/herdr-coord" old="$HOME/.claude/herdr-coord"
-  copy "$clone"; publish "$clone"; herdr_coord_installed "$clone"
-  settings_are_there "$clone/skills/heel-settings/settings.sh"
-  passes "$clone/skills/heel-settings/settings.sh" --project app set Review none
-  has_line "$old/projects/app.md" "- Review: none"
-  # shellcheck disable=SC2088  # it prints a ~, for the shell Claude Code runs it in
-  equals "$("$old/dashboard/status-line.sh" --settings "$T" | jq -r .statusLine.command)" "~/.claude/herdr-coord/dashboard/status-line.sh"
-  local limits='{"rate_limits": {"five_hour": {"used_percentage": 5, "resets_at": 9999999999}}}'
-  "$old/dashboard/status-line.sh" <<<"$limits" || fail "the status line failed"
-  grep -q 9999999999 "$old/state/limits.json" || fail "the limits went elsewhere"
-  passes "$HOME/.local/bin/coordinator" usage --once
-  has "5%"
-  [[ ! -e $HOME/.claude/co-herdr && ! -e $HOME/.config/heel ]] || fail "it started a second folder"
+on_main_it_says_how_to_get_back_there() {
+  had_before co-herdr; git -C "$clone" checkout -q main
+  passes "$clone/install.sh" --main; has "heel update --main"; equals "$(at)" v0.4.0
 }
-has_line() { grep -qxF -- "$2" "$1" || fail "$1 lacks: $2"; }
 
-two_folders_with_settings_become_one() {
-  herdr_coord_installed "$root"
-  mkdir -p "$HOME/.claude/co-herdr/projects"; echo "- Merge: you" >"$HOME/.claude/co-herdr/projects/app.md"
-  passes "$root/install.sh"
-  has "note     both had projects/app.md"
-  has_line "$HOME/.config/heel/projects/app.md" "- Merge: you"
-  has_line "$HOME/.claude/herdr-coord.before-heel/projects/app.md" "- Merge: me"
+# Such as one that was unpacked in another project: git there would be that project's.
+a_copy_that_is_no_clone_says_so() {
+  had_before co-herdr; local before
+  mkdir "$T/other"; git -C "$T/other" init -q; copy "$T/other/heel"; before=$(snapshot)
+  exits 1 "$T/other/heel/install.sh"; has "missing  0.4.0"; has "Get Heel with git clone"; equals "$(snapshot)" "$before"
 }
+
+where_that_cant_be_it_says_what_to_do() {
+  had_before co-herdr; local before; before=$(snapshot)
+  echo "# mine" >>"$clone/get.sh"
+  exits 1 "$clone/install.sh"; has "missing  0.4.0"; has "git -C $clone checkout v0.4.0 && $clone/install.sh && heel update"
+  equals "$(at)" v0.5.0; equals "$(snapshot)" "$before"
+  git -C "$clone" checkout -q get.sh; mv "$T/origin" "$T/offline"
+  exits 1 "$clone/install.sh"; has "missing  0.4.0"; equals "$(at)" v0.5.0; equals "$(snapshot)" "$before"
+}
+
+# --- Settings files of an older Heel ---
 
 older_settings_files_are_tidied_up_once() {
-  local data="$HOME/.claude/co-herdr"
+  local data="$HOME/.config/heel"
   mkdir -p "$data/projects" "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.claude/skills/herdr/SKILL.md"
   printf '# app\n\n- Review: skim\n- Merge: me\n- Setup: npm ci\n\n## Next up\n\n- Dark mode?\n' >"$data/projects/app.md"
   printf '# my web.site\n\n- PRs: stacked\n- a rule\n' >"$data/projects/my web.site.md"
@@ -434,7 +537,6 @@ older_settings_files_are_tidied_up_once() {
   dry_run
   has "would tidy up $data/projects/app.md"
   passes "$root/install.sh"
-  data="$HOME/.config/heel"
   has "tidied up $data/projects/app.md"; has "tidied up $data/projects/my web.site.md"
   settings_are_there "$HOME/.claude/skills/heel-settings/settings.sh"
   has_line "$data/projects/notes/app.md" "- Dark mode?"
@@ -448,13 +550,12 @@ older_settings_files_are_tidied_up_once() {
 }
 
 leads_keep_the_worker_model_after_an_update() {
-  local data="$HOME/.claude/co-herdr"
+  local data="$HOME/.config/heel"
   mkdir -p "$data" "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.claude/skills/herdr/SKILL.md"
   printf '# All projects\n\n- Worker model: opus\n' >"$data/settings.md"
   dry_run
   has "would set Lead model in $data/settings.md"
   passes "$root/install.sh"
-  data="$HOME/.config/heel"
   has "$data/settings.md has a line for leads too: - Lead model: opus"
   has_line "$data/settings.md" "- Lead model: opus"; has_line "$data/settings.md" "- Worker model: opus"
   passes "$root/install.sh"
@@ -462,13 +563,14 @@ leads_keep_the_worker_model_after_an_update() {
 }
 
 a_renamed_clone_takes_its_links_along() {
-  copy "$T/herdr-coord"; publish "$T/herdr-coord"; herdr_coord_installed "$T/herdr-coord"
-  mv "$T/herdr-coord" "$T/heel"
-  passes "$T/heel/install.sh"
-  equals "$(readlink "$HOME/.claude/skills/heel-watch")" "$T/heel/skills/heel-watch"
-  equals "$(readlink "$HOME/.claude/herdr-coord/dashboard")" "$T/heel/dashboard"
-  no_old_names
-  lacks_kept
+  rm "$HOME/.claude/skills/heel-settings"  # lib.sh's, which leads into this checkout
+  copy "$T/heel"; publish "$T/heel"; herdrs_skill; mkdir "$T/heel/skills/old"; echo old >"$T/heel/skills/old/SKILL.md"
+  passes "$T/heel/install.sh"; [[ -e $HOME/.claude/skills/old/SKILL.md ]] || fail "not linked"
+  mv "$T/heel" "$T/herdr-heel"; mv "$T/herdr-heel/skills/old" "$T/gone"  # and a new version, without that one
+  passes "$T/herdr-heel/install.sh"
+  equals "$(readlink "$HOME/.claude/skills/heel-watch")" "$T/herdr-heel/skills/heel-watch"
+  equals "$(readlink "$HOME/.config/heel/dashboard")" "$T/herdr-heel/dashboard"
+  no_dead_links; lacks_kept; nothing_left "$T/herdr-heel/install.sh"
 }
 
 check an_empty_home_is_reported_and_left_empty
@@ -477,12 +579,23 @@ check links_already_there_are_ok
 check remote_control_for_every_session_is_pointed_out
 check herdrs_integration_is_pointed_out_when_missing
 check without_herdr_it_says_where_to_get_it
-check a_link_to_a_skill_that_is_gone_is_removed
+check links_to_what_is_gone_are_removed
 check every_skills_description_is_whole
-check an_install_of_herdr_coord_is_upgraded
-check a_users_own_skills_of_the_old_names_stay
-check between_the_pull_and_the_install_the_old_folder_counts
-check two_folders_with_settings_become_one
+check a_first_install_makes_the_folders
+check xdg_config_home_counts_and_is_found_without_it
+check installed_without_xdg_config_home_it_is_found_with_one
+check an_empty_or_relative_xdg_folder_doesnt_count
+check a_home_with_a_slash_at_its_end_works
+check nothing_is_installed_outside_of_heel_only_in
+check a_state_from_another_machine_becomes_this_ones
+check one_folder_for_both_is_no_link_into_itself
+check their_links_stay_and_a_dead_one_is_said
+check their_own_script_can_run_before_the_install_or_after_it
+check an_install_from_before_0_4_0_goes_there_first
+check so_does_one_with_the_settings_in_the_new_place
+check on_main_it_says_how_to_get_back_there
+check a_copy_that_is_no_clone_says_so
+check where_that_cant_be_it_says_what_to_do
 check older_settings_files_are_tidied_up_once
 check leads_keep_the_worker_model_after_an_update
 check the_fixed_colors_are_taken_away

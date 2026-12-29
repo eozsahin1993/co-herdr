@@ -152,7 +152,7 @@ it, where it doesn't count.
 
 If the repo has all of `~/.config`, leave out `heel/state`, `heel/coordinator.md` and `heel/dashboard`: these are links that
 the installer makes on each machine. If your repo or script is from when the folder was another one, see
-[From before the name Heel](commands.md#from-before-the-name-heel).
+[From before 0.4.0](commands.md#from-before-040).
 
 ### From before there was a shared file
 

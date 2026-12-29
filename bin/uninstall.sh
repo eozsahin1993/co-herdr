@@ -13,11 +13,11 @@ source "$(dirname "$self")/version.sh"
 is_only_ours() {
   local files hooks trees github refs ref id commits known=(refs/remotes/origin/main)
   theirs="you made it yourself"
-  for place in "$HOME/.local/share/heel" "$old_clone"; do [[ ! $1 -ef $place ]] || break; done
+  place=$HOME/.local/share/heel
   [[ -d $place && ! -L $place && $1 -ef $place ]] && is_clone "$1" || return 1
   theirs="it may have files of yours in it"
   # Also those that git ignores, and those whose changes it was told not to show.
-  files=$(git -C "$1" status --porcelain --ignored --untracked-files=all | sed -E "/^!! dashboard\/bin\/((heel-panes|$old_program|settings)-[0-9a-f]{12}|tried)\$/d" \
+  files=$(git -C "$1" status --porcelain --ignored --untracked-files=all | sed -E "/^!! dashboard\/bin\/((heel-panes|settings)-[0-9a-f]{12}|tried)\$/d" \
     && git -C "$1" ls-files -v | sed -E '/^H /d; s/^. /& /') || return 1
   if [[ -n $files ]]; then theirs+=", such as $(head -n 1 <<<"${files#???}" | cut -c 1-80)"; return 1; fi
   hooks=$(find "$1/.git/hooks" -mindepth 1 ! -name '*.sample' 2>/dev/null) || [[ ! -e $1/.git/hooks ]] || return 1
@@ -58,24 +58,19 @@ uninstall() {
   running=$(in_each_herdr agent list | jq -rs '[.[].result.agents[]? | select(.agent_status != "unknown" or .agent) | .name // empty | select(test("-(coord|general)$"))] | unique | join(", ")' 2>/dev/null) || running=""
   [[ -z $running ]] || die "these still run with it, so nothing was changed: $running. Merge or push what their leads have, end each with /exit, then run this again"
 
-  for link in "$HOME/.local/bin/heel" "${old_commands[@]/#/$HOME/.local/bin/}" "$HOME"/.claude/skills/* "$HOME"/.claude/themes/*.json "$data/coordinator.md" "$data/dashboard"; do
+  for link in "$HOME/.local/bin/heel" "$HOME"/.claude/skills/* "$HOME"/.claude/themes/*.json "$data/coordinator.md" "$data/dashboard"; do
     if leads_into "$link" "$clone"; then links+=("$link"); fi
   done
-  # Links to the settings, where they were before, and where they are looked for without XDG_CONFIG_HOME.
-  for link in "$old_data" "$older_data" "$home_data"; do
-    if [[ -L $link && $link -ef $data ]] && is_own_link "$link"; then links+=("$link"); fi
-  done
+  # The link to the settings, where they are looked for without XDG_CONFIG_HOME.
+  if [[ -L $home_data && $(readlink "$home_data") == "$data" ]]; then links+=("$home_data"); fi
   # The one theme that the panes' program writes itself.
   file="$HOME/.claude/themes/heel-theme.json"; [[ ! -f $file || -L $file ]] || links+=("$file")
-  file="$HOME/.claude/themes/${old_themes}theme.json"; if is_our_theme "$file"; then links+=("$file"); fi
   # What install.sh links to that one for a session that still has a fixed color.
-  for link in "$HOME/.claude/themes/"{heel-,"$old_themes"}{blue,teal,purple,amber}{,-light}.json; do
+  for link in "$HOME/.claude/themes/"heel-{blue,teal,purple,amber}{,-light}.json; do
     if [[ -L $link && $(readlink "$link") == heel-theme.json ]]; then links+=("$link"); fi
   done
-  for link in .before-heel "$old_kept"; do
-    for file in "$HOME"/.local/bin/*"$link"* "$HOME"/.claude/{skills,themes}/*"$link"* "$data"/*"$link"*; do
-      if [[ -e $file || -L $file ]]; then kept_files+=("$(short "$file")"); fi
-    done
+  for file in "$HOME"/.local/bin/*.before-heel* "$HOME"/.claude/{skills,themes}/*.before-heel* "$data"/*.before-heel*; do
+    if [[ -e $file || -L $file ]]; then kept_files+=("$(short "$file")"); fi
   done
   ! is_only_ours "$clone" || keeps_clone=false
   tmp=$(mktemp -d) && [[ -n $tmp ]] || die "mktemp -d gave no folder"
@@ -115,4 +110,4 @@ uninstall() {
   echo "  - herdr, Claude Code and the other tools, herdr's hook and skill in Claude Code, and ~/.local/bin on your PATH"
 }
 # has_look: whether the lines of `heel sidebar --write` are in herdr's config.
-has_look() { [[ -r $herdr_config ]] && grep -e '^[^#]*/heel bar"' -e "^[^#]*/${old_commands[0]} bar\"" "$herdr_config" >/dev/null; }
+has_look() { [[ -r $herdr_config ]] && grep '^[^#]*/heel bar"' "$herdr_config" >/dev/null; }

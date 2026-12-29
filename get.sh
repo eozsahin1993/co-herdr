@@ -34,11 +34,6 @@ set -uo pipefail
 # What the project is called, its command, and where it is. The rest of this script goes by these.
 name=Heel cmd=heel github=https://github.com/eozsahin1993/herdr-heel
 repo_url=${HEEL_REPO:-$github}  # another one for the tests
-# And what it was called until January 2027. bin/old-names.sh knows more, but this file comes alone.
-old_name=co-herdr old_cmd=coh oldest_cmd=coordinator
-HEEL_ONLY_IN=${HEEL_ONLY_IN:-${COH_ONLY_IN:-}}
-# set_cmd: the command of the version in $clone. One from before the new name has only the old one.
-set_cmd() { if [[ ! -e $clone/bin/heel && -x $clone/bin/$old_cmd ]]; then cmd=$old_cmd; else cmd=heel; fi; }
 by_hand=$github/blob/main/docs/install.md
 
 # --- What it says ---
@@ -121,30 +116,23 @@ has_brew() {
 
 # find_clone: where Heel is, in $clone: wherever the command leads, or in our place, from a run
 # that was stopped before it was linked.
-clone="" from_before=false
+clone=""
 find_clone() {
   local link to mine=""
   if $here; then
     [[ -f ${BASH_SOURCE[0]:-} ]] && mine=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) && [[ -x $mine/install.sh && -x $mine/bin/$cmd ]] \
       || stop "--here is for the get.sh in a folder with $name in it. Nothing was changed."
   fi
-  for link in "$bin/$cmd" "$(command -v "$cmd")" "$bin/$old_cmd" "$(command -v "$old_cmd")" "$bin/$oldest_cmd"; do
-    if to=$(readlink "$link" 2>/dev/null) && [[ $to == /*/bin/* && -x $to && -x ${to%/bin/*}/install.sh ]]; then
-      clone=${to%/bin/*}
-      [[ $link != "$bin/$oldest_cmd" ]] || from_before=true
-      break
-    fi
+  for link in "$bin/$cmd" "$(command -v "$cmd")"; do
+    if to=$(readlink "$link" 2>/dev/null) && [[ $to == /*/bin/$cmd && -x $to && -x ${to%/bin/*}/install.sh ]]; then clone=${to%/bin/*}; break; fi
   done
-  if $from_before; then return; fi
   if $here; then
     [[ -z $clone || $clone -ef $mine ]] \
       || stop "$name is in $(short "$clone") already. Nothing was changed." "To use the one in $(short "$mine") instead: $(short "$mine")/install.sh --main"
     clone=$mine
   fi
-  if [[ -n $clone ]]; then set_cmd; return; fi
-  for to in "$place" "$old_place"; do
-    if [[ ( -x $to/bin/$cmd || -x $to/bin/$old_cmd ) && -x $to/install.sh && -e $to/.git ]]; then clone=$to; set_cmd; return; fi
-  done
+  if [[ -n $clone ]]; then return; fi
+  if [[ -x $place/bin/$cmd && -x $place/install.sh && -e $place/.git ]]; then clone=$place; return; fi
   [[ ! -e $place && ! -L $place ]] \
     || stop "$(short "$place") is where $name goes, but something else is there. Nothing was changed." "Move it away, then run this again."
 }
@@ -160,8 +148,7 @@ shell_file() {
   case ${SHELL##*/} in
     zsh) printf '%s' "${ZDOTDIR:-$HOME}/.zshrc" ;;
     fish)
-      file=${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d
-      if [[ -e $file/$old_name.fish ]]; then printf '%s' "$file/$old_name.fish"; else printf '%s' "$file/heel.fish"; fi ;;
+      printf '%s' "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/heel.fish" ;;
     bash)
       if [[ $system != Darwin ]]; then printf '%s' "$HOME/.bashrc"; return; fi
       # A Mac's windows are login shells. They read the first of these, so a new one would hide the next.
@@ -270,7 +257,7 @@ get_heel() {
 # be in use from another home, with an install.sh that would move it to the latest release.
 link_in() { "$clone/install.sh" --main && [[ -x $bin/$cmd ]]; }
 # is_version <what --version says>: whether that is a release.
-is_version() { [[ $1 =~ ^("$name"|"$old_name")\ [0-9.]+$ ]]; }
+is_version() { [[ $1 =~ ^"$name"\ [0-9.]+$ ]]; }
 add_hook() { mkdir -p "$HOME/.claude" && herdr integration install claude; }
 skip_welcome() { mkdir -p "${herdr_config%/*}" && (set -C; echo 'onboarding = false' >"$herdr_config"); }
 add_to_path() {
@@ -306,7 +293,7 @@ offer_update() {
   fi
   [[ -n $temp ]] || temp=$(mktemp -d) || return 0
   busy "$name ${newest#v}"
-  if "$clone/bin/$cmd" update </dev/null >"$temp/log" 2>&1; then calm; set_cmd; ok "$("$clone/bin/$cmd" --version 2>/dev/null)"
+  if "$clone/bin/$cmd" update </dev/null >"$temp/log" 2>&1; then calm; ok "$("$clone/bin/$cmd" --version 2>/dev/null)"
   else warn "It stays at its version: $(tail -n 1 "$temp/log" | sed "s/^$cmd: //")"; fi
 }
 # offer_key: a key in herdr's config, which a plugin can't bring. Only in a terminal, and only after a yes.
@@ -328,10 +315,6 @@ look() {
     if has "$tool"; then have+=("$(name_of "$tool")"); else missing+=("$tool"); fi
   done
   find_clone
-  if $from_before; then
-    stop "$name is in $(short "$clone") already, from before its first release, when its command was $oldest_cmd. Nothing was changed." \
-      "To update it there: $github/blob/main/docs/commands.md#from-before-the-first-release"
-  fi
 
   if [[ -n ${CLAUDE_CONFIG_DIR:-} && ${CLAUDE_CONFIG_DIR%/} != "$HOME/.claude" && ! $CLAUDE_CONFIG_DIR -ef $HOME/.claude ]]; then
     stop "Your Claude Code keeps its files in $(short "$CLAUDE_CONFIG_DIR") (CLAUDE_CONFIG_DIR), and $name only works with ~/.claude. Nothing was changed."
@@ -362,7 +345,6 @@ look() {
   [[ -z $clone ]] || was_there=true
   if ! $was_there; then
     version=${tag#v}; ! $main || version="from main"
-    if ! $main && [[ $tag =~ ^v0\.[0-3]\. ]]; then cmd=$old_cmd; fi  # the last ones by the old name
     plan "put $name $version in $(short "$place")" heel
     plan "link it in: the command $cmd in $(short "$bin"), its skills in ~/.claude, and a folder for your settings" link
   else
@@ -453,11 +435,11 @@ do_it() {
         done ;;
       git) say "Apple asks in a window of its own: click Install there."; step "waiting for Apple's installer (to stop: Ctrl-C)" get_git; ok "git$(version_of git)" ;;
       herdr) step herdr get_herdr; hash -r; ok "herdr$(version_of herdr)" ;;
-      heel) step "$name" get_heel; clone=$place; set_cmd; ok "$("$clone/bin/$cmd" --version 2>/dev/null || echo $name)" ;;
+      heel) step "$name" get_heel; clone=$place; ok "$("$clone/bin/$cmd" --version 2>/dev/null || echo $name)" ;;
       link)
         step "linking it in" link_in; ok "linked in"
         # What it moved out of the way, and what it couldn't do. The rest of its notes are this script's own steps, or heel init's.
-        grep -E '^(kept|missing|note|removed|moved) |^         ' "$temp/log" | grep -vE "gh isn't logged in|integration for Claude Code|isn't on your PATH" | sed 's/^/  /' ;;
+        grep -E '^(version|kept|missing|note|removed|moved) |^         ' "$temp/log" | grep -vE "gh isn't logged in|integration for Claude Code|isn't on your PATH" | sed 's/^/  /' ;;
       plugin)
         lacks_plugin || continue
         busy "the plugin in herdr"
@@ -476,9 +458,7 @@ version_of() { "$1" --version 2>/dev/null | sed -nE '1s/^[^0-9]*([0-9][0-9.]*).*
 next() {
   local run=$cmd project="" where note
   $on_path || run=$(short "$bin")/$cmd
-  if $plugin && [[ ! -e $clone/bin/heel ]]; then
-    say "The plugin needs a newer $name than the one in $(short "$clone"). To update that one: $run update"
-  elif $plugin; then
+  if $plugin; then
     say "Ready. In herdr, go to a pane in your project, and:"
     say
     if where=$("$clone/bin/$cmd" key --words 2>/dev/null); then say "    press $where"; else say "    type $run open"; fi
@@ -538,7 +518,7 @@ main() {
   [[ $arch == arm64 || $arch == x86_64 ]] || stop "$name runs on ARM and x86-64, not on $arch."
   [[ $(id -u) -ne 0 || -z ${SUDO_USER:-} ]] || stop "Run this without sudo: it installs into your own home folder, and needs no more."
 
-  bin=$HOME/.local/bin place=$HOME/.local/share/heel old_place=$HOME/.local/share/$old_name
+  bin=$HOME/.local/bin place=$HOME/.local/share/heel
   herdr_config=${HERDR_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml}
   path_file="" tag="" temp="" half=""
   on_path=true

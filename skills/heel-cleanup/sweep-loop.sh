@@ -25,8 +25,7 @@ log="$data/state/$project.sweep.log"
 
 # The lock is a symlink, made in one step, whose target is only text: the loop
 # and its session, each as pid and start time, as a pid alone can be reused.
-# It keeps its old name: loops from before the change must see the same lock.
-lock="$common/$old_lock"
+lock="$common/heel-sweep"
 started() {
   # On Linux ps works the time out from the clock, and can be a second off.
   if [[ -r /proc/$1/stat ]]; then sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20

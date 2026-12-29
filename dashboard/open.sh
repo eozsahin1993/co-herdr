@@ -66,11 +66,10 @@ terminal=$(id_of terminal) report=$(id_of report) usage=$(id_of usage)
 flag=""; if $no_repo; then flag=" --no-repo"; fi
 
 # runs <pane> <name>: whether the pane already runs that screen of the dashboard. It was
-# dashboard.py until December 2026: one that still runs counts, and so does one by an old name.
+# dashboard.py until December 2026: one that still runs counts.
 runs() {
-  local commands; commands=$(IFS='|'; echo "${old_commands[*]}")
-  info "$1" | jq -e --arg name "$2" --arg old "$commands" --arg program "$old_program" \
-    'any(.foreground_processes[]?; (.cmdline // "") | test("(dashboard\\.py|pane\\.sh|show\\.sh|/(heel|" + $old + ")|/(heel-panes|" + $program + ")-[0-9a-f]+) " + $name))' >/dev/null
+  info "$1" | jq -e --arg name "$2" \
+    'any(.foreground_processes[]?; (.cmdline // "") | test("(dashboard\\.py|pane\\.sh|show\\.sh|/heel|/heel-panes-[0-9a-f]+) " + $name))' >/dev/null
 }
 # ready <pane>: whether its own shell, and nothing else, is in front, in the coordinator's folder.
 ready() {
@@ -99,10 +98,6 @@ nothing_typed() {
 # not be on the PATH. The pane's own shell reads the ~, whichever shell that is.
 # shellcheck disable=SC2088
 command="~/.local/bin/heel"
-# shellcheck disable=SC2088
-for old in "${old_commands[@]}"; do  # pulled, but install.sh not run yet
-  [[ -x $HOME/.local/bin/heel || $command != */heel || ! -x $HOME/.local/bin/$old ]] || command="~/.local/bin/$old"
-done
 # start <pane> <name>: types the command, and waits until it runs, so a next look finds it.
 start() {
   herdr pane run "$1" "$command $2$flag" >/dev/null || die "herdr couldn't start the $2"

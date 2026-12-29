@@ -26,7 +26,7 @@ input=$(jq -rj '(.hook_event_name, .tool_name, .cwd, (.tool_input | .file_path? 
 free="$data/state/yourself-${CLAUDE_CODE_SESSION_ID:-unknown}"
 
 if [[ $input == UserPromptSubmit* ]]; then
-  if [[ ${input#*$'\n'*$'\n'*$'\n'*$'\n'} =~ ^[[:space:]]*/(heel|${old_commands[0]})[[:space:]]+yourself([[:space:]]|$) ]]; then
+  if [[ ${input#*$'\n'*$'\n'*$'\n'*$'\n'} =~ ^[[:space:]]*/heel[[:space:]]+yourself([[:space:]]|$) ]]; then
     mkdir -p "$data/state" && echo $(($(date +%s) + 3600)) >"$free"
   fi
   exit 0
@@ -39,7 +39,7 @@ if [[ -r $free ]]; then
 fi
 
 # In bytes: faster, and no text is invalid.
-found=$(LC_ALL=C awk -v old_command="${old_commands[0]}" -f "$here/guard.awk" <<<"$input" 2>/dev/null) || exit 0
+found=$(LC_ALL=C awk -f "$here/guard.awk" <<<"$input" 2>/dev/null) || exit 0
 if [[ $found == "merge "* ]]; then
   may=true
   for commit in ${found#merge }; do

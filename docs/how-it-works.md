@@ -283,7 +283,6 @@ bin/key.sh               heel key: that key, in herdr's config
 bin/uninstall.sh         heel uninstall
 bin/version.sh           heel --version and heel update
 bin/installed.sh         where Heel's own files are: the only place that knows
-bin/move.sh              brings them there from where they were before
 bin/guard.sh             the hook that refuses a coordinator changes; guard.awk reads the commands
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 skills/                  the skills above
@@ -310,9 +309,6 @@ docs/                    these pages, and what makes the README's recording and 
 
 A file that is in the way is kept, as `<name>.before-heel`. The installer also adds herdr's own skill, which teaches
 agents the herdr commands, as `~/.claude/skills/herdr`, if you have none.
-
-Who had it before it was called Heel also keeps [the old names](commands.md#from-before-the-name-heel), as links.
-`bin/old-names.sh` has all of them.
 
 ### The plugin
 

@@ -38,8 +38,6 @@ if ! command -v herdr >/dev/null; then
 fi
 # shellcheck source=bin/herdr-config.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../bin/herdr-config.sh"
-# shellcheck source=bin/old-names.sh
-source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../bin/old-names.sh"
 config=$herdr_config
 
 # The report writes the words for state_text and $working, and knows by them that these lines are here. herdr
@@ -51,9 +49,7 @@ names='  ["state_icon", { token = "workspace", bold = true }, "$project"],'
 # With it came a wider sidebar, so that both names fit. What was there before:
 old_width='sidebar_width = 28' width='sidebar_width = 32'
 old_names='  ["state_icon", { token = "workspace", bold = true }, { token = "machine", dim = true, rules = [{ equals = "Local", hide = true }] }],'
-# How to find ours, and with old_ those from before the new name. The last one is above the key, which bin/key.sh writes.
-begins='# Heel: names only' bar='/bin/heel bar"' added='added by Heel.'
-old_begins=$(old_words "$begins") old_bar=$(old_words "$bar") old_added=$(old_words "$added")
+begins='# Heel: names only'  # how to find ours
 about="$begins, and under a lead what it waits on you for or how long it has worked, while the report runs."
 status='  [{ token = "state_text", rules = [{ equals = "blocked", hide = true }, { equals = "working", hide = true }, { equals = "done", hide = true }, { equals = "idle", hide = true }] }],  # in place of $need'
 working='  ["$working"],'
@@ -87,13 +83,12 @@ by_hand() {
   printf 'To have this look, put this in %s by hand, in the tables you have:\n\n%s\n\nThen run: %s\n' "$config" "$lines" "$reload"
 }
 if $remove; then
-  if [[ ! -r $config ]] || ! grep -e "^$begins" -e "^$old_begins" "$config" >/dev/null; then say "Heel's lines aren't in $config"; exit 0; fi
+  if [[ ! -r $config ]] || ! grep "^$begins" "$config" >/dev/null; then say "Heel's lines aren't in $config"; exit 0; fi
   tmp=$(mktemp -d) && [[ -n $tmp ]] || die "mktemp -d gave no folder"
   trap 'rm -rf "$tmp"' EXIT
   can_change_config || die "$why, so Heel's lines are still in it"
   without_lines "$lines" "$tmp/config.toml"
-  ! cmp -s "$config" "$tmp/config.toml" || without_lines "$(old_words "$lines")" "$tmp/config.toml"
-  ! cmp -s "$config" "$tmp/config.toml" || die "Heel's lines in $config were changed since, so they stay. Take them out by hand, from \"$(grep -o -m 1 -e "^$begins" -e "^$old_begins" "$config")\" on"
+  ! cmp -s "$config" "$tmp/config.toml" || die "Heel's lines in $config were changed since, so they stay. Take them out by hand, from \"$begins\" on"
   change_config "$tmp/config.toml"
   exit 0
 fi
@@ -103,17 +98,15 @@ row_by_hand() {
   printf 'Then run: %s\n' "$reload"
 }
 
-# old_status: the row with $need is there, and no_project: the one with only the names and the machine. old_name: they are from
-# before the new name.
-update=false old_status=false no_project=false old_name=false adds=""
+# old_status: the row with $need is there, and no_project: the one with only the names and the machine.
+update=false old_status=false no_project=false adds=""
 [[ ! -e $config || ( -f $config && -r $config ) ]] || die "can't read $config"
 if [[ -e $config ]]; then
   has() { grep -v '^[[:space:]]*#' "$config" | grep -F "$1" >/dev/null; }
   if ! has '"$project"' && tr -d '\r' <"$config" | grep -xF -e "$old_names" >/dev/null; then no_project=true; fi
-  if has "$old_bar" || grep "^$old_begins" "$config" >/dev/null || { $only_ours && grep "^#.*$old_added" "$config" >/dev/null; }; then old_name=true; fi
   if has '"$need"'; then
     update=true old_status=true; if ! has '$working'; then adds=$working; fi
-  elif { $no_project && has '$working' && has state_text; } || $old_name; then
+  elif $no_project && has '$working' && has state_text; then
     update=true
   elif has '$working' && has state_text; then
     if $only_ours; then exit 0; fi
@@ -131,7 +124,6 @@ fi
 if $only_ours && ! $update; then exit 0; fi
 # Such as one that a tool for dotfiles wrote. Its folder counts too, as the backup goes there.
 if $write && [[ -e $config && ! ( -w $config && -w $(dirname "$config") ) ]]; then
-  if $only_ours && ! $old_status && ! $no_project; then exit 0; fi  # by the old name it works too
   if [[ -w $config ]]; then what="the folder of $config"; else what=$config; fi
   say "$what is read-only, so nothing is changed."
   if $update; then row_by_hand; else by_hand; fi
@@ -153,11 +145,9 @@ if $update; then
   ! $old_status || want=1
   ! $no_project || old=$old_names
   if ! GAP=$gap STATUS=$status ADDS=$adds ABOUT=$about WANT=$want OLD=$old NAMES=$names \
-    OLD_WIDTH=$old_width WIDTH=$width BEGINS=$begins OLD_BEGINS=$old_begins BAR=$bar OLD_BAR=$old_bar ADDED=$added OLD_ADDED=$old_added awk '
+    OLD_WIDTH=$old_width WIDTH=$width BEGINS=$begins awk '
     { ORS = sub(/\r$/, "") ? "\r\n" : "\n" }  # each line keeps the ending it has
-    index($0, ENVIRON["BEGINS"]) == 1 || index($0, ENVIRON["OLD_BEGINS"]) == 1 { print ENVIRON["ABOUT"]; next }
-    !/^[[:space:]]*#/ && (at = index($0, ENVIRON["OLD_BAR"])) { $0 = substr($0, 1, at - 1) ENVIRON["BAR"] substr($0, at + length(ENVIRON["OLD_BAR"])) }
-    /^#/ && (at = index($0, ENVIRON["OLD_ADDED"])) { $0 = substr($0, 1, at - 1) ENVIRON["ADDED"] substr($0, at + length(ENVIRON["OLD_ADDED"])) }
+    index($0, ENVIRON["BEGINS"]) == 1 { print ENVIRON["ABOUT"]; next }
     ENVIRON["OLD"] != "" && $0 == ENVIRON["OLD"] { print ENVIRON["NAMES"]; next }
     ENVIRON["OLD"] != "" && $0 == ENVIRON["OLD_WIDTH"] { print ENVIRON["WIDTH"]; next }
     /^[[:space:]]*\[\{ token = "\$need", fg = "#[0-9a-fA-F]+", rules = \[\{ contains = "review", fg = "#[0-9a-fA-F]+" \}\] \}\],$/ {
@@ -198,7 +188,6 @@ change_config "$new"
 [[ -z $kept ]] || say "kept the old config as $kept"
 if $update; then
   say "updated the lines in $config."
-  $old_status || $no_project || exit 0
   ! $old_status || say "They now have the colors of herdr's theme, and follow it."
   ! $no_project || say "In the agents list, the project is now behind the name of each lead, and the machine is gone."
   say "To see them, press Ctrl-C in each open report and run heel layout there, then run: $reload"

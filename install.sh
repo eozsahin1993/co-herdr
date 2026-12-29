@@ -7,9 +7,8 @@
 # and installs herdr's own skill, if it's missing, from `herdr --skill`, gets the panes' program
 # for this machine (dashboard/fetch.sh), and brings the lines that `heel sidebar --write` put in herdr's
 # config up to date (dashboard/sidebar.sh).
-# Over an install from when Heel had another name (bin/old-names.sh), bin/move.sh moves its files, settings and state
-# included, and keeps the old folder working as a link, also for sessions that still run. The old names of the command and
-# of the skills go on working too, only there. The links of skills that are gone here are taken away.
+# The links of commands, skills and themes that are gone here are taken away.
+# An install from before 0.4.0, when Heel had another name, is brought to 0.4.0 first, which moves its settings.
 # A file already there that isn't this link is kept as <name>.before-heel
 # (with the time added if that name is taken too).
 #
@@ -50,8 +49,37 @@ to_latest() {
   echo "version  $tag, the latest release (to stay on main instead: heel update --main)"
   exec "$here/install.sh"
 }
+# from_before: whether an install from before 0.4.0 is in use, by its link to the role: that was in a folder in ~/.claude. A main
+# from shortly before 0.4.0 had it in $data already, but only the old command. Another program can be called coh too.
+from_before() {
+  local role to bin="$HOME/.local/bin"
+  to=$(readlink "$bin/coh" || true)
+  if [[ ! -L $bin/heel && $to == */bin/coh ]] && [[ ! -e $to || -e ${to%/bin/coh}/roles/coordinator.md ]]; then return 0; fi
+  [[ ! -L $data/coordinator.md ]] || return 1
+  for role in "$HOME"/.claude/*/coordinator.md; do
+    if [[ -L $role && $(readlink "$role") == */roles/coordinator.md ]]; then return 0; fi
+  done
+  return 1
+}
+# to_0_4_0: only that version knows the old name and the old places. Its own install.sh goes on.
+to_0_4_0() {
+  local latest="heel update"
+  if ! is_clone "$here"; then
+    echo "missing  0.4.0: only that one can bring over an install from before it, and $here is no clone that could go there. Get Heel with git clone, and run install.sh in that one" >&2
+    exit 1
+  fi
+  [[ $(branch_of "$here") != main ]] || latest+=" --main"
+  if $dry; then echo "would check out v0.4.0 first: only that one can bring over an install from before it. Then, for the latest: $latest"; exit 0; fi
+  if has_changes "$here" || ! to_release "$here" v0.4.0; then
+    echo "missing  0.4.0: only that one can bring over an install from before it, so run: git -C $here checkout v0.4.0 && $here/install.sh && $latest" >&2
+    exit 1
+  fi
+  echo "version  v0.4.0 for now, as only that one can bring over an install from before it. For the latest: end the coordinators and general sessions that are open with /exit once their leads are done, bring them back with heel resume, then run: $latest"
+  exec "$here/install.sh"
+}
+if from_before; then to_0_4_0; fi
 first=true
-for old in "$HOME/.local/bin/heel" "${old_commands[@]/#/$HOME/.local/bin/}" "$new_data" "$old_data" "$older_data"; do
+for old in "$HOME/.local/bin/heel" "$data"; do
   [[ ! -e $old && ! -L $old ]] || first=false
 done
 # Every install leaves this folder in its clone: git ignores it, and the panes' program goes there.
@@ -86,53 +114,54 @@ link() {
   echo "linked   $to -> $from"
 }
 
-# link_old <file or folder here> <link>: an old name goes on working for who has it, by a link of ours. It isn't given to anyone else.
-link_old() {
-  local to
-  [[ -L $2 ]] || return 0
-  to=$(readlink "$2")
-  [[ $to == *"${1#"$here"}" ]] || return 0
-  # Into another clone, where the new names have led until now too.
-  if [[ -e $to && ! $to -ef $1 ]]; then
-    [[ -e ${to%"${1#"$here"}"}/roles/coordinator.md ]] || return 0
-    if $dry; then echo "would link $2 -> $1"; return; fi
-    rm "$2"
-  fi
-  link "$1" "$2"
-}
-# The command that was in use until now, if it isn't `heel` yet.
-renamed=""
-if [[ ! -L $HOME/.local/bin/heel ]]; then
-  for old in "${old_commands[@]}"; do [[ -n $renamed || ! -L $HOME/.local/bin/$old ]] || renamed=$old; done
-fi
 # Where the clone was at the last install, by the role's link: it may have been moved since.
 was=$(readlink "$data/coordinator.md" || true)
 was=${was%/roles/coordinator.md}
-if $dry; then "$here/bin/move.sh" --dry-run
-else
-  "$here/bin/move.sh" || true  # it says why, and then they are still where they were
-  # shellcheck source=bin/installed.sh
-  source "$here/bin/installed.sh"
+
+# The folder with the settings, and in it state/, for what is only this machine's: locks, logs and numbers.
+if [[ -L $data && ! -e $data ]]; then
+  echo "missing  $data is a link to $(readlink "$data"), and that isn't there. Bring it back, or remove the link to start without it, and run install.sh again" >&2
+  exit 1
 fi
-if [[ -L $data && ! -e $data ]]; then exit 1; fi  # move.sh has said what is missing
+if ! $dry; then
+  keep_in "$data" && keep_in "$new_state" || exit 1
+  mkdir -p "$data"
+  # From another machine, as with a repo that has all of ~/.config: it's this one's only.
+  if [[ -L $data/state && ! -e $data/state ]]; then rm "$data/state"; fi
+  if [[ ! -e $data/state && ! -L $data/state ]]; then
+    # Not into itself, by an XDG_STATE_HOME that is the same as XDG_CONFIG_HOME.
+    if [[ $new_state/ == "$data"/* ]]; then mkdir "$data/state"; else mkdir -p "$new_state" && ln -s "$new_state" "$data/state"; fi
+  fi
+  if [[ ! -e $home_data && ! -L $home_data ]]; then mkdir -p "$(dirname "$home_data")" && ln -s "$data" "$home_data"; fi
+elif [[ ! -e $data ]]; then echo "would make $data, for your settings, and $new_state, for what scripts remember"; fi
+if [[ ! -L $data/projects && -L $data/projects/projects ]]; then echo "note     your link $data/projects/projects is inside of projects/, where it doesn't count. It belongs in the place of that folder"; fi
 
 link "$here/bin/heel" "$HOME/.local/bin/heel"
-for old in "${old_commands[@]}"; do link_old "$here/bin/$old" "$HOME/.local/bin/$old"; done
 link "$here/roles/coordinator.md" "$data/coordinator.md"
 link "$here/dashboard" "$data/dashboard"
-# A skill renamed or removed here leaves its old link behind: take away those into this repo. Any other
-# link or folder of such a name is the user's.
-for old in "$HOME"/.claude/skills/*; do
-  [[ -L $old && ! -e $old ]] || continue
-  to=$(readlink "$old")
-  [[ $to == "$here"/skills/* || ( -n $was && $to == "$was"/skills/* && ! -e $here/skills/$(basename "$to") ) ]] || continue
-  if $dry; then echo "would remove $old, as its skill is gone"
-  else rm "$old"; echo "removed  $old, as its skill is gone"; fi
+# is_gone_theme <file>: whether it's our link to one of the fixed colors that Message color had. An open session may need it: see below.
+is_gone_theme() {
+  local name to
+  name=$(basename "$1" .json)
+  case ${name%-light} in heel-blue|heel-teal|heel-purple|heel-amber) ;; *) return 1 ;; esac
+  to=$(readlink "$1") || return 1
+  [[ $to == heel-theme.json ]] || { [[ $to == */themes/"$name.json" ]] && [[ ! -e $1 || -e ${to%/themes/*}/roles/coordinator.md ]]; }
+}
+# One that was renamed or removed here leaves its old link behind: take away those into this repo. Any other link, file or folder of
+# such a name is the user's.
+took=false
+for old in "$HOME"/.local/bin/* "$HOME"/.claude/{skills,themes}/*; do
+  if [[ ! -L $old || -e $old ]] || is_gone_theme "$old"; then continue; fi
+  to=$(readlink "$old") what=$(basename "$(dirname "$old")")
+  [[ $to == "$here/$what"/* || ( -n $was && $to == "$was/$what"/* && ! -e $here/$what/$(basename "$to") ) ]] || continue
+  if $dry; then echo "would remove $old, as it's gone from Heel"
+  else rm "$old"; echo "removed  $old, as it's gone from Heel"; took=true; fi
   for kept in "$old".before-*; do [[ ! -e $kept ]] || echo "note     $kept is yours, moved out of the way by an earlier install: you can give it its name back"; done
 done
+! $took || echo "note     a session that has been open since before may still go by what was removed. Once its work is done, end it with /exit and bring it back with heel resume"
 for skill in "$here"/skills/*/; do
-  skill=${skill%/} name=$(basename "$skill")
-  if is_old_name "$name"; then link_old "$skill" "$HOME/.claude/skills/$name"; else link "$skill" "$HOME/.claude/skills/$name"; fi
+  skill=${skill%/}
+  link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
 done
 # projects/ is made with the first setting in it: a script of the user's that links a folder of theirs there
 # would make the link inside one that is there already.
@@ -154,15 +183,6 @@ source "$here/dashboard/settings-program.sh"
 # Until January 2027 Message color had eight fixed colors too, each a theme that was linked from here. What names one gets
 # `theme` now. A session, or the user's own settings, can still have one: without its file, Claude Code forgets the
 # color of the messages. So until the first install without such a session, that one leads to the theme that is left.
-# is_gone_theme <file>: whether it's one of those and our link, also by Heel's old name, or what was `theme` by that name.
-is_gone_theme() {
-  local name color to
-  name=$(basename "$1" .json)
-  case $name in "$old_themes"theme) is_our_theme "$1"; return ;; heel-*) color=${name#heel-} ;; "$old_themes"*) color=${name#"$old_themes"} ;; *) return 1 ;; esac
-  case ${color%-light} in blue|teal|purple|amber) ;; *) return 1 ;; esac
-  to=$(readlink "$1") || return 1
-  [[ $to == heel-theme.json ]] || { [[ $to == */themes/"$name.json" ]] && [[ ! -e $1 || -e ${to%/themes/*}/roles/coordinator.md ]]; }
-}
 # themes_in_use: what names a theme in the user's own settings, the open sessions, and those that herdr starts again, as
 # custom:<name>. Fails if it can't tell.
 themes_in_use() {
@@ -264,7 +284,4 @@ if [[ -r $settings ]] && [[ $(jq -r '.remoteControlAtStartup // false' "$setting
   echo "note     remoteControlAtStartup is true in $settings: leads and workers would get Remote Control too. Set it to false"
 fi
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "note     ~/.local/bin isn't on your PATH" ;; esac
-if [[ -n $renamed ]] && ! $dry; then
-  echo "note     it's called Heel now: type heel in a terminal, and /heel in Claude. $(old_one_works "$renamed")"
-fi
 echo "ok       $(version_of "$here")"

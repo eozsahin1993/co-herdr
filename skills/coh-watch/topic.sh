@@ -1,1 +1,0 @@
-../../bin/old-names.sh

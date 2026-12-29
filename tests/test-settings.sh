@@ -322,23 +322,24 @@ heel_settings_outside_a_project_shows_those_for_all() {
   has "Settings of desk"; has "the coordinator: it merges by itself"
 }
 
-# Such as the real ones, reached with another HOME or through the link that an old install left.
+# Such as the real ones, reached with another HOME or through a link.
 settings_outside_the_tests_are_refused() {
   local real="$T/real" call
-  mkdir -p "$real/.claude/co-herdr" "$T/try/.claude"
-  ln -s "$real/.claude/co-herdr" "$T/try/.claude/herdr-coord"
+  mkdir -p "$real/.config/heel" "$T/try/.config"
+  ln -s "$real/.config/heel" "$T/try/.config/heel"
   export HEEL_ONLY_IN="$T/try"
   for HOME in "$real" "$T/try"; do
+    export XDG_CONFIG_HOME="$HOME/.config"
     for call in "--shared set Review none" "set Merge me" "show" "show --terminal"; do
       # shellcheck disable=SC2086  # the words of a call
       exits 1 "$settings" $call
       has "is outside $T/try"
     done
   done
-  equals "$(ls -A "$real/.claude/co-herdr")" ""
+  equals "$(ls -A "$real/.config/heel")" ""
   # The folder itself may be reached through a link, as /tmp is on macOS.
-  ln -s "$T/linked" "$T/link"; mkdir -p "$T/linked/.claude/co-herdr"
-  HOME="$T/link" HEEL_ONLY_IN="$T/link" passes "$settings" --shared set Review none
+  ln -s "$T/linked" "$T/link"; mkdir -p "$T/linked/.config/heel"
+  HOME="$T/link" XDG_CONFIG_HOME="$T/link/.config" HEEL_ONLY_IN="$T/link" passes "$settings" --shared set Review none
 }
 
 # --- What the table asks ---

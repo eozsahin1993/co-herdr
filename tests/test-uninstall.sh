@@ -29,8 +29,6 @@ all_of_it_goes_and_the_settings_stay() {
   installed
   "$heel" key --write >/dev/null; "$heel" sidebar --write >/dev/null
   mkdir -p "$HOME/.claude/skills/mine"; echo mine >"$HOME/.claude/skills/mine/SKILL.md"; ln -s "$T/source/skills/heel" "$HOME/.claude/skills/other"
-  # An older place of the settings, and a link of the user's own in the place of another.
-  ln -s "$HOME/.config/heel" "$HOME/.claude/co-herdr"; ln -s "$T/source" "$HOME/.claude/herdr-coord"
   passes "$heel" uninstall --yes
   has "the plugin in herdr"; has "the key in herdr's config"; has "Heel's look"; has "your settings, rules and lists: ~/.config/heel"
   equals "$(links_into "$clone")" ""
@@ -38,7 +36,6 @@ all_of_it_goes_and_the_settings_stay() {
   equals "$(cat "$HERDR_CONFIG_PATH")" "onboarding = false"
   equals "$(cat "$FAKE/plugins")" ""
   equals "$(cat "$HOME/.config/heel/projects/app.md")" "- Review: thorough"
-  [[ ! -L $HOME/.claude/co-herdr && -L $HOME/.claude/herdr-coord ]] || fail "the wrong one of the two links is gone"
   [[ -e $HOME/.claude/skills/mine/SKILL.md && -L $HOME/.claude/skills/other ]] || fail "it took something of the user's"
 }
 

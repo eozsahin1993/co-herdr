@@ -43,9 +43,6 @@ how_to_start() {
   id=$(jq -r '.session_id // empty' <<<"$input")
   [[ -n $id && -n ${HERDR_PANE_ID:-} && -n $start ]] || return 0
   while IFS= read -r arg; do command+=("$arg"); done < <(jq -r --arg id "$id" '.[] | if . == "<conversation>" then $id else . end' <<<"$start")
-  # shellcheck source=bin/old-names.sh
-  source "$here/../../bin/old-names.sh"
-  if [[ ${command[0]:-} == "${old_commands[0]}" ]]; then command[0]=heel; fi  # one that runs since before the new name
   if [[ ${command[0]:-} == heel ]]; then
     # Before its first turn it has no conversation to go on with. And only for the Heel that this belongs to.
     [[ $(jq -r '.source // empty' <<<"$input") != startup && -n $(command -v heel) && $(readlink -f "$(command -v heel)" 2>/dev/null) == "$(readlink -f "$here/../../bin/heel")" ]] || return 0
