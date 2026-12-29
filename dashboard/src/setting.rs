@@ -265,7 +265,7 @@ impl Key {
             (Key::Permissions, "acceptEdits") => "acceptEdits: edits run, commands ask",
             (Key::CompactAt, "" | "default") => "not set: your own /autocompact decides",
             (Key::CompactAt, _) => return format!("{value}: its chat is summarized near {value} tokens"),
-            (Key::Resume, "on") => "on: comes back when herdr restarts",
+            (Key::Resume, "on") => "on: all come back when herdr restarts",
             (Key::Resume, "off") => "off: after a restart, coh resume by hand",
             (Key::Animations, "on") => "on: the report and usage move",
             (Key::Animations, "off") => "off: the report and usage stand still",
@@ -291,7 +291,7 @@ impl Key {
             Key::CompactAt => {
                 "How long the coordinator's chat gets, in tokens, before it's summarized. default: your own /autocompact."
             }
-            Key::Resume => "What happens to the coordinator when herdr has restarted.",
+            Key::Resume => "What happens to your sessions when herdr has restarted.",
             Key::Animations => "Whether the report and usage panes move.",
             Key::MessageColor => "The background of your own messages in Claude's chat.",
             Key::Model(Role::Coordinator) => "The model of the coordinator, the one you talk to.",
@@ -313,8 +313,8 @@ impl Key {
             (Key::Permissions, "auto") => " auto: ordinary steps run, and risky ones are checked.",
             (Key::Permissions, "manual") => " manual: nothing, you approve each step.",
             (Key::Permissions, "acceptEdits") => " acceptEdits: they change files, but ask before commands.",
-            (Key::Resume, "on") => " on: it comes back by itself.",
-            (Key::Resume, "off") => " off: you run coh resume in a terminal.",
+            (Key::Resume, "on") => " on: they come back by themselves, and go on.",
+            (Key::Resume, "off") => " off: you run coh resume in a terminal, and leads wait.",
             (Key::Animations, "on") => " on: what works has a spinner.",
             (Key::Animations, "off") => " off: they stand still, which costs the computer a little less.",
             (Key::MessageColor, "off") => " off: none.",

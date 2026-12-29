@@ -42,7 +42,7 @@ a_lead_can_be_continued_on_another_model() {
   exits 1 "$start" fix/x --again w2; has "pane w2 is in $repo, not in"; exits 1 "$start" fix/x --again w3; has "Nothing was started"; not_called "agent start"
   passes "$start" fix/x --again w1 --model opus --effort high; has "lead fix-x: continued in pane w1"; has "permissions manual, model opus, effort high"
   called "herdr agent start fix-x --kind claude --pane w1 -- --resume abc-1 --permission-mode manual --model opus --effort high --settings $turns/fix-x.settings.json"
-  equals "$(jq -r .env.TURN_START "$turns/fix-x.settings.json")" '["--permission-mode","manual","--model","opus","--effort","high"]'
+  equals "$(jq -r .env.TURN_START "$turns/fix-x.settings.json")" "$(jq -nc --arg file "$turns/fix-x.settings.json" '["claude","--resume","<conversation>","--permission-mode","manual","--model","opus","--effort","high","--settings",$file]')"
   not_called "worktree create"
   agent w1 fix-x idle; exits 1 "$start" fix/x --again w1; has "already named fix-x"
   exits 1 "$start" fix/y --again w1; has "there is no worktree"; exits 2 "$start" fix/x --again w1 --base main

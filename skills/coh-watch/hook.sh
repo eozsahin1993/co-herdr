@@ -34,7 +34,30 @@ say() {
 }
 # It sends a reviewer back: then the turn goes on.
 if [[ -n $answers && $(jq -s 'any(.[]; .decision == "block")' <<<"$answers") == true ]]; then say; fi
-[[ -n ${TURN_FILE:-} ]] || say
+
+# how_to_start: tells herdr, under a name of its own, as herdr's own hook says it without the settings. It counts until that
+# one says it again, at each beginning: so this comes after it, and again after each turn. $TURN_START is the command, as
+# JSON, with <conversation> where the id goes.
+how_to_start() {
+  local id arg command=() start=${TURN_START:-}
+  id=$(jq -r '.session_id // empty' <<<"$input")
+  [[ -n $id && -n ${HERDR_PANE_ID:-} && -n $start ]] || return 0
+  while IFS= read -r arg; do command+=("$arg"); done < <(jq -r --arg id "$id" '.[] | if . == "<conversation>" then $id else . end' <<<"$start")
+  if [[ ${command[0]:-} == coh ]]; then
+    # Before its first turn it has no conversation to go on with. And only for the co-herdr that this belongs to.
+    [[ $(jq -r '.source // empty' <<<"$input") != startup && -n $(command -v coh) && $(readlink -f "$(command -v coh)" 2>/dev/null) == "$(readlink -f "$here/../../bin/coh")" ]] || return 0
+  else [[ -r ${TURN_FILE%.json}.settings.json ]] || return 0; fi
+  herdr pane report-agent-session "$HERDR_PANE_ID" --source turns --agent claude --agent-session-id "$id" -- "${command[@]}" >/dev/null 2>&1 || true
+}
+if [[ -z ${TURN_FILE:-} ]]; then
+  if $begun; then
+    sleep "${TURN_BEGUN_AFTER:-2}"
+    how_to_start
+    exec "$here/../../bin/coh" resume "$(jq -r '.[2]' <<<"${TURN_START:-[]}")" --settle "${CLAUDE_PID:-0}"
+  fi
+  if [[ $(jq -r '.hook_event_name // empty' <<<"$input") == Stop ]]; then how_to_start; fi
+  say
+fi
 
 # shellcheck source=skills/coh-watch/turn.sh
 source "$here/turn.sh"
@@ -44,7 +67,7 @@ event=$(jq -r 'if .agent_id then "" else .hook_event_name // "" end' <<<"$input"
 # types goes by how it begins, or, for what the agent has scheduled, by being the same as in its list at the end of the turn before.
 # shellcheck disable=SC2016  # the $names are jq's
 filter='$with as $e | .agent = $agent | .role = $role
-  | ($pid != "" and (.pid | tostring) == $pid) as $same | .pid = (if $pid == "" then null else ($pid | tonumber) end) | .session = ($e.session_id // .session)
+  | ($pid != "" and (.pid | tostring) == $pid and .pid_began == $began) as $same | .pid = (if $pid == "" then null else ($pid | tonumber) end) | .pid_began = $began | .session = ($e.session_id // .session)
   | def waits: [$e.background_tasks[]? | select(.status == "running") | {type, what: (.command // .description // .name // "")[:200]}]
       + [$e.session_crons[]? | {type: "cron", what: (.prompt // "")[:200]} + (if .recurring == false then {once: true} else {} end)];
     def over($how; $why): .turn = ((.turn // {n: 1, by: "itself", began: now}) + {ended: now, how: $how, why: $why, waits: waits, said: ($e.last_assistant_message // null)})
@@ -89,7 +112,7 @@ filter='$with as $e | .agent = $agent | .role = $role
   else . end'
 agent=${TURN_FILE##*/}; agent=${agent%.json}
 role=lead; [[ -z ${HERDR_COORD_WORKER:-} ]] || role=worker
-change() { turn_change "$TURN_FILE" "$1" "$input" --arg agent "$agent" --arg role "$role" --arg pid "${CLAUDE_PID:-}"; }
+change() { turn_change "$TURN_FILE" "$1" "$input" --arg agent "$agent" --arg role "$role" --arg pid "${CLAUDE_PID:-}" --arg began "$([[ -z ${CLAUDE_PID:-} ]] || started "$CLAUDE_PID")"; }
 
 # held: whether the topic is on hold, as when the user talks with its lead.
 held() {
@@ -98,23 +121,12 @@ held() {
   [[ -n $branch && $(git -C "$tree" config --get "branch.$branch.coordHold") == true ]]
 }
 
-# how_to_start: tells herdr, under a name of its own, as herdr's own hook says it without the settings. It counts until that
-# one says it again, at each beginning: so this comes after it, and again after each turn.
-how_to_start() {
-  local id args=()
-  id=$(jq -r '.session_id // empty' <<<"$input")
-  [[ -n $id && -n ${HERDR_PANE_ID:-} && -n ${TURN_START:-} && -r ${TURN_FILE%.json}.settings.json ]] || return 0
-  while IFS= read -r arg; do args+=("$arg"); done < <(jq -r '.[]' <<<"$TURN_START")
-  herdr pane report-agent-session "$HERDR_PANE_ID" --source turns --agent claude --agent-session-id "$id" \
-    -- claude --resume "$id" ${args[@]+"${args[@]}"} --settings "${TURN_FILE%.json}.settings.json" >/dev/null 2>&1 || true
-}
-
 if $begun; then
   sleep "${TURN_BEGUN_AFTER:-2}"
   how_to_start
   [[ $(jq -r .source <<<"$input") == resume && $(turn_read "$TURN_FILE" '.cut != null') == true ]] || exit 0
-  # On hold it waits for a prompt, and wait-agent.sh says so.
-  if held; then turn_change "$TURN_FILE" '.cut = null' null; exit 0; fi
+  # On hold it waits for a prompt, and wait-agent.sh says so. So it does without the setting Resume, as the coordinator does.
+  if held || [[ $("$here/../coh-settings/settings.sh" get Resume 2>/dev/null) != on ]]; then turn_change "$TURN_FILE" '.cut = null' null; exit 0; fi
   # This wakes it, as a turn that Claude Code itself begins.
   echo "This session was started again while you were in the middle of what you were asked for. Background jobs and subagents of yours are gone, and so is a question that the user hadn't answered: ask it again. Look at what is there, and go on." >&2
   exit 2

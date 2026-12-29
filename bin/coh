@@ -424,7 +424,7 @@ start_coordinator() {
   coordinator_model "$project" || exit 1
   # Where the session runs, and what opens beside it there.
   if $no_repo; then place=$(cd "$dir" && pwd); else place=$(jq -r '.result.workspace.worktree.checkout_path' <<<"$created"); fi
-  agent_coordinator_args "$name" "$place" "$mode" "$compact" "$color" "$model" "$effort"
+  agent_coordinator_args "$name" "$place" "$mode" "$compact" "$color" "$model" "$effort" "$coord"
 
   if $init; then busy "the coordinator"; fi
   herdr agent start "$coord" --kind "$agent_kind" --pane "$pane" --timeout 60000 -- "${agent_args[@]}" >/dev/null \

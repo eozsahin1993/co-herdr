@@ -240,7 +240,7 @@ a_coordinator_gets_it_and_the_general_session_does_not() {
   out=$(sh -c "$(jq -r '.PreToolUse[0].hooks[0].command' <<<"$hooks")" <<<'{"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": "/work", "tool_input": {"command": "rm a"}}')
   is_refused "rm a"
   called "agent start app-general"
-  equals "$(guard_of app-general)" ""
+  equals "$(guard_of app-general | jq -c 'keys')" '["SessionStart","Stop"]'  # only what has herdr start it again
 }
 
 leads_and_workers_do_not() {

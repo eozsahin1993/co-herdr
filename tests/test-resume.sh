@@ -62,7 +62,7 @@ a_plain_one_is_ended_and_continued() {
   settings=${start#* --settings }; settings=${settings% --resume c1}
   equals "${start/"$settings"/JSON}" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.config/heel/coordinator.md --settings JSON --resume c1"
   # As light as a new one.
-  equals "$(jq -c '[.autoCompactWindow, .env, .enableArtifact, (.permissions.deny | length), .skillOverrides["code-review"]]' <<<"$settings")" \
+  equals "$(jq -c '[.autoCompactWindow, (.env | del(.TURN_START)), .enableArtifact, (.permissions.deny | length), .skillOverrides["code-review"]]' <<<"$settings")" \
     '[null,{"COH_REVIEW_HOOK":"1"},false,6,"name-only"]'
   # And held to its role by the same hook.
   equals "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$settings")" "'$root/bin/guard.sh'"
@@ -341,6 +341,44 @@ what_fails_there_is_said_before_or_in_herdr() {
   passes typed_in p1 web --fresh
   has "web-coord: comes back in this pane in a moment"; lacks "conversation"
   soon_called "notification show web-coord isn't back yet"
+}
+
+# --- In its pane, as its hook has told herdr to ---
+
+# becomes <name> <conversation>: what Claude is started with then, in $out, by the very process that herdr started.
+becomes() {
+  printf '#!/bin/sh\necho "$$" "$@"\n' >"$T/bin/claude"; chmod +x "$T/bin/claude"
+  run bash -c 'echo $$; exec "$@"' _ "$root/bin/coh" resume "$1" --back "$2"
+  equals "$status" 0; mark=$(sed -n 1p <<<"$out"); equals "$(tail -1 <<<"$out" | cut -d' ' -f1)" "$mark"; args=$(tail -1 <<<"$out" | cut -d' ' -f2-)
+  mark="$HOME/.config/heel/state/back/$mark"; not_called "agent start"
+}
+
+herdr_starts_it_once_with_the_options_of_now() {
+  local mark args; prepare; worktree web-coord; chat c1 "$path" web; cd "$T" || exit 1
+  by_hand "Coordinator model" opus
+  becomes web-coord c1; [[ $args == "--remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.config/heel/coordinator.md --settings "*" --model opus --resume c1" ]] || fail "$args"
+  [[ -e $mark ]] || fail "nothing says that it came back"
+  worktree web-general; chat g1 "$path" web-general; becomes web-general g1; [[ $args == "--remote-control web-general --name web-general "*"You are the general session for web,"*" --resume g1" ]] || fail "$args"
+}
+
+# Then it's as herdr would have started it by itself, and coh resume can do the rest.
+one_that_cant_or_shouldnt_be_complete_becomes_the_plain_one() {
+  local mark args value; prepare; worktree web-coord; chat c1 "$path" web
+  for value in off maybe; do by_hand Resume "$value"; becomes web-coord c1; equals "$args" "--resume c1"; [[ ! -e $mark ]] || fail "it counts as back"; done
+  by_hand Resume on; mv "$HOME/.config/heel/coordinator.md" "$T/role"; becomes web-coord c1; equals "$args" "--resume c1"; mv "$T/role" "$HOME/.config/heel/coordinator.md"
+  chmod 000 "$HOME/.config/heel/projects/app.md"; becomes web-coord c1; equals "$args" "--resume c1"; chmod 644 "$HOME/.config/heel/projects/app.md"
+  exits 1 "$root/bin/coh" resume web-coord --back c9; has "the conversation c9 isn't there any more"
+}
+
+# Its hook runs that when it's there.
+what_belongs_to_it_comes_once() {
+  shell_of_its_own; ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"; cd "$path" || exit 1
+  runs_claude p1 idle --remote-control web --append-system-prompt-file role --resume c1
+  local back="$HOME/.config/heel/state/back"; export HERDR_PANE_ID=p1 HERDR_WORKSPACE_ID=w1
+  passes "$root/bin/coh" resume web-coord --settle 4711; equals "$out" ""; not_called "pane "
+  mkdir -p "$back"; : >"$back/4711"; exits 2 "$root/bin/coh" resume web-coord --settle 4711; has "You have just been restarted"; called "pane rename"
+  not_called "agent prompt"; : >"$FAKE/calls"; passes "$root/bin/coh" resume web-coord --settle 4711; equals "$out" ""; not_called "pane "
+  : >"$back/4711"; passes "$root/bin/coh" resume web-general --settle 4711; equals "$out" ""
 }
 
 # Beside a coordinator there may be a terminal of the user's own.
@@ -700,6 +738,9 @@ check topics_are_not_looked_at
 check typed_in_its_own_pane_it_comes_back_there
 check the_others_come_back_as_before
 check what_fails_there_is_said_before_or_in_herdr
+check herdr_starts_it_once_with_the_options_of_now
+check one_that_cant_or_shouldnt_be_complete_becomes_the_plain_one
+check what_belongs_to_it_comes_once
 check a_terminal_beside_it_is_not_its_pane
 check after_a_restart_each_comes_back_by_itself
 check only_a_clear_on_or_no_line_brings_it_back_by_itself

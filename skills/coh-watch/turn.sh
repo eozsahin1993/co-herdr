@@ -8,6 +8,7 @@
 #   version      1. A reader leaves a file with another one alone
 #   agent, role  its name in herdr; lead or worker
 #   pid          its process, if that has hooks that write here. They are gone when it is
+#   pid_began    when that started, as after a reboot another process can have its number
 #   session      the id of its conversation, to continue that
 #   turn         the last one, or null: n, by (coordinator, user, a worker's lead, or itself), began and ended (null
 #                while it runs), how (done, failed, stopped, or, of one that had more to do, cut by a new start, or died), why, due (true
@@ -27,6 +28,9 @@
 #   told         the end of the turn that wait-agent.sh has told about
 #
 # Times are seconds since 1970.
+
+# shellcheck source=bin/lock.sh
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/lock.sh"
 
 # turn_file <agent> <a folder of its worktree>
 turn_file() {
@@ -188,8 +192,9 @@ turn_change() {
 
 # turn_hooks <file>: whether hooks write to it, for the agent that runs now.
 turn_hooks() {
-  local pid; pid=$(turn_read "$1" '.pid // empty')
-  [[ $pid =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null
+  local pid="" began=""
+  { read -r pid; IFS= read -r began; } <<<"$(turn_read "$1" '.pid // "", .pid_began // ""')" || true
+  [[ $pid =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null && [[ -z $began || $(started "$pid") == "$began" ]]
 }
 
 # clean: jq's, a text without control characters, but with its lines.

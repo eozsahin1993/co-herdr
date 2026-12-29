@@ -26,6 +26,18 @@ herdr_is_told_how_to_start_it_again() {
   : >"$FAKE/calls"; event Stop '{session_id: "abc-1", background_tasks: []}'; called "$told"
 }
 
+# And not with a command that is out of date by then: coh resume reads the settings when it runs.
+a_coordinator_has_herdr_start_it_by_its_name() {
+  mkdir -p "$HOME/.config/heel" "$T/bin"; echo role >"$HOME/.config/heel/coordinator.md"
+  passes "$root/bin/coh" init "$repo"; local who told HERDR_PANE_ID=w1 TURN_START; export HERDR_PANE_ID TURN_START; unset TURN_FILE
+  for who in app-coord app-general; do
+    TURN_START=$(sed -n "s/^herdr agent start $who .* --settings //p" "$FAKE/calls" | jq -r .env.TURN_START); told="report-agent-session w1 --source turns --agent claude --agent-session-id abc-1 -- coh resume $who --back abc-1"
+    event Stop '{session_id: "abc-1"}'; not_called "-- coh resume $who"  # there is no coh that is this one
+    ln -sf "$root/bin/coh" "$T/bin/coh"; PATH="$T/bin:$PATH" begun startup; stays; not_called "-- coh resume $who"  # it has no conversation yet
+    PATH="$T/bin:$PATH" event Stop '{session_id: "abc-1"}'; called "$told"; rm "$T/bin/coh"
+  done
+}
+
 nothing_is_told_without_all_of_it() { lead; export HERDR_PANE_ID=w1; begun startup; stays; not_called report-agent-session; }
 
 a_lead_that_was_cut_off_goes_on() {
@@ -54,6 +66,16 @@ nobody_else_is_woken() {
 one_on_hold_waits() {
   lead; asks; git config branch.feat/x.coordHold true; again; stays
   passes "$wait_agent" feat-x --now; equals "$out" "feat-x cut off: it was started again in the middle of its work"
+}
+
+# It comes back with its hook all the same, so what the user writes to it is seen.
+without_resume_it_waits_for_a_prompt() {
+  lead; asks; local value
+  for value in off maybe; do
+    "$root/skills/coh-settings/settings.sh" set Resume off >/dev/null; sed -i.old "s/Resume:.*/Resume: $value/" "$HOME/.config/heel/projects/app.md"
+    again; stays; passes "$wait_agent" feat-x --now; equals "$out" "feat-x cut off: it was started again in the middle of its work"
+  done
+  "$root/skills/coh-settings/settings.sh" set Resume on >/dev/null; asks; again; wakes
 }
 
 # Only a turn that is over makes a handover count, and any later one ends it.
@@ -97,6 +119,8 @@ check a_lead_that_was_cut_off_goes_on
 check one_that_waited_for_a_job_of_its_own_goes_on_too
 check nobody_else_is_woken
 check one_on_hold_waits
+check without_resume_it_waits_for_a_prompt
+check a_coordinator_has_herdr_start_it_by_its_name
 check one_that_had_handed_over_goes_on_if_it_had_more_to_do
 check one_that_was_told_as_dead_goes_on_too
 check what_it_has_scheduled_wakes_it_anyway

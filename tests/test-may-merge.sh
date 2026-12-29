@@ -134,6 +134,9 @@ a_lead_without_that_hook_is_an_if() {
   # With the lead's own hook there, another agent in its worktree is none.
   mkdir -p "$repo/.git/worktrees/feat-x/turns"; jq -nc --argjson pid $$ '{version: 1, role: "lead", pid: $pid}' >"$repo/.git/worktrees/feat-x/turns/feat-x.json"
   passes "$may_merge" feat/new "$head"; lacks "if   the user hasn't written"
+  # Its number is another process's after a reboot, and herdr brought it back without the hook.
+  jq -nc --argjson pid $$ '{version: 1, role: "lead", pid: $pid, pid_began: "earlier"}' >"$repo/.git/worktrees/feat-x/turns/feat-x.json"
+  passes "$may_merge" feat/new "$head"; has "if   the user hasn't written"
   # Without an answer of herdr, nobody knows.
   mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/herdr"; chmod +x "$T/bin/herdr"; PATH="$T/bin:$PATH" passes "$may_merge" feat/new "$head"; has "if   the user hasn't written to the lead of this topic"
 }
