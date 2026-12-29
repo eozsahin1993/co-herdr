@@ -32,9 +32,6 @@ Heel itself
 In Claude, type /heel to start or bring back the coordinator of a project.
 ```
 
-**`heel open`, `heel key` and `heel uninstall` are new in 0.4.0.** Don't type them with an older version: it takes any word it doesn't
-know for a name, and starts a coordinator called that. `heel --version` says which one you have.
-
 `heel help <command>`, or `heel <command> --help`, shows one command with a line for each of its flags. For `heel <name>`
 that's `heel help name`.
 
@@ -46,6 +43,7 @@ The two side by side:
 | | `/heel` in Claude | `heel` in a terminal |
 |---|---|---|
 | **Start** a project's coordinator and general session | `/heel`, in a session in the project's folder | `heel init`, in the project's folder |
+| **Go to it**, or start it | | `heel open`, or [the key](#the-key) in herdr |
 | Start only a coordinator, with a name you pick | | `heel <name>`, in the project's folder |
 | **Bring them back** after a restart of herdr | `/heel`: this project's coordinator | `heel resume`: all of them |
 | **Report and usage** | `/heel report`, `/heel usage`: as a list, and [the pane](dashboard.md) opens again if it was closed | `heel report`, `heel usage`: live in this terminal, until Ctrl-C. `--once` prints it once |
@@ -90,6 +88,22 @@ doesn't ask for settings: what you haven't set has a default.
 `/heel` in Claude, in a session in herdr, runs `heel init` the first time. After that it brings the project's coordinator
 back, also when its workspace was closed, or says where it already runs. Claude never runs `/heel` on its own.
 
+### The key
+
+In herdr, press ctrl+b, then shift+c, in any pane of a project. That goes to its coordinator. If none runs, a small window opens:
+one that you had comes back, and a first one is started after you say yes. `heel open` in a pane does the same.
+
+The installer asks whether you want the key, as it takes a few lines in herdr's config. For later:
+
+```bash
+heel key            # shows the lines, and changes nothing
+heel key --write    # adds them, and keeps the old config
+heel key --remove   # takes them out again
+```
+
+If ctrl+b, then shift+c does something else in your herdr already, nothing is changed: put the lines there yourself, with a key of
+your choice.
+
 ### Without a repository
 
 There the coordinator starts one other session, in a herdr workspace of its own such as `desk-work`, and gives it every
@@ -129,14 +143,16 @@ its branch.
 
 When herdr's server restarts, as with a reboot, herdr opens the workspaces again and continues each Claude conversation.
 
-**From 0.4.0 on this goes by itself.** Everyone comes back as they were: coordinators with their role, their dashboard and on
+**This goes by itself.** Everyone comes back as they were: coordinators with their role, their dashboard and on
 your phone, leads and workers with their model and settings. A coordinator does its start routine, and a lead or a worker that was in the
-middle of its work goes on. One that you had ended with `/exit` stays ended. With the setting `Resume` off, nobody goes on by
-themselves: leads and workers wait for a prompt, and the coordinator for `heel resume`.
+middle of its work goes on. One that you had ended with `/exit` stays ended. If a coordinator can't come back, herdr tells you. With the
+setting [`Resume`](settings.md#what-you-can-set) off, nobody goes on by themselves: leads and workers wait for a prompt, and the
+coordinator for `heel resume`.
 
-**Before 0.4.0, and for one that came back incomplete**, there is `heel resume`. Such a coordinator has no status line, ignores
+**For one that came back incomplete**, there is `heel resume`. Such a coordinator has no status line, ignores
 `Compact at`, loses its role when its chat is next summarized, and may be missing from your phone. That can happen to one that was
-started before the update, or that had no turn yet. In a terminal in any herdr pane:
+started with a version before 0.4.0, or that had no turn yet. Type it in a terminal in any herdr pane. After `/exit` in a coordinator,
+its own pane will do: it comes back there.
 
 ```bash
 heel resume                   # every coordinator and general session that needs it
@@ -149,9 +165,15 @@ coordinator with its dashboard too. `heel resume` says what it did with each:
 
 - **Already complete**: left alone.
 - **Continued by herdr**: that Claude is ended first, only if it's idle, and any background job it has ends with it. One
-  that is working or waits for an answer is left alone: run it again later.
+  that is working or waits for an answer is left alone, and so is one where you typed something that isn't sent yet: run it again
+  later.
 - **No Claude in the pane**, for example with herdr's `resume_agents_on_restore` off: the latest conversation of that
   name in that folder is continued.
+- **Several panes it could be in**: type it in the one you want it in.
+- **Something may be typed at the prompt of its pane**: that is never run or lost. It comes back in a new pane, and the old one stays
+  open beside it. To see how an empty prompt looks in your shell, a small pane opens for a moment and closes again. If yours looks
+  different each time, such as with how long the last command took, that counts as typed too.
+- **herdr still has its name on another pane**: it tells you which one. Close that, and run it again.
 - **No conversation found**: nothing is started without `--fresh`.
 
 Claude Code may ask how to continue a long, old conversation. Answer it in the pane.
@@ -181,6 +203,9 @@ Ctrl-C in it and run `heel layout`.
 If you used `heel sidebar --write`, `heel update` also brings those lines in herdr's config
 [up to date](dashboard.md#the-look-of-herdr-itself), and keeps a backup.
 
+If you installed it with `herdr plugin install`, `herdr plugin update` updates the plugin, and asks whether to update Heel too.
+`heel update` alone is enough: all that the plugin does is call `heel`.
+
 The releases named `panes-…` on GitHub are only that program, not a version of Heel.
 
 ### From before the name Heel
@@ -197,7 +222,7 @@ Until January 2027 Heel was called co-herdr. An update brings the new names, onc
 | lines and a key in herdr's config | the same, with the new name | an update changes the lines, and `heel uninstall` finds both |
 | a clone in `~/.local/share/co-herdr` | `~/.local/share/heel` for a new install | stays where it is |
 
-An install from now on has only the new names.
+An install from now on has only the new names. `heel uninstall` takes the old ones away too.
 
 The settings move to `~/.config/heel`, and links of yours arrive as links: what they lead to isn't touched. One that leads
 out of the folder by a relative path gets its full path. Your settings as they were are in `~/.config/heel/backup/before-move`.
@@ -224,24 +249,28 @@ the update moves the files out of it: commit that, add them where the repo keeps
   your own with such a name alone. A coordinator, lead or worker that was started before December 26, 2026, still asks for
   them. End it and run `heel resume` for a coordinator, or let a lead finish before you update.
 
+
 ## Uninstalling
 
-End the coordinators and leads first, and merge or push what you want to keep. If you used `heel sidebar --write`, take its
-lines out of `~/.config/herdr/config.toml`, from `# Heel: names only` to `panel_bg = "reset"`, and run
-`herdr server reload-config`: herdr's bar would go on calling `heel`. Then:
-
 ```bash
-rm ~/.local/bin/heel ~/.claude/skills/heel{,-cleanup,-kickoff,-review,-settings,-watch}
-rm -f ~/.claude/themes/heel-{theme,{blue,teal,purple,amber}{,-light}}.json
-rm -f ~/.local/bin/{coh,coordinator} ~/.claude/skills/coh{,-cleanup,-kickoff,-review,-settings,-watch}    # links from before the name Heel
-rm -f ~/.claude/themes/co-herdr-{theme,{blue,teal,purple,amber}{,-light}}.json ~/.claude/{co-herdr,herdr-coord}
-rm -rf ~/.config/heel ~/.local/state/heel ~/.local/share/{heel,co-herdr}
+heel uninstall
 ```
 
-If you cloned Heel yourself, it's where you put it, such as `~/herdr-heel`, and not in `~/.local/share`. If you set
-`XDG_CONFIG_HOME` or `XDG_STATE_HOME`, the two `heel` folders are in there instead.
+End the coordinators and the general sessions first, each with `/exit`, and merge or push what the leads have. It lists what it takes away and asks: the
+plugin, the key and [the look](dashboard.md#the-look-of-herdr-itself) in herdr, the command and the skills, and Heel itself in
+`~/.local/share/heel`, or where an older install put it, if all in there is surely ours.
 
-This also deletes your settings and rules, and every project's "Next up" list, and any work of your own in the clone that isn't
-pushed. If you don't use herdr without Heel: `herdr integration uninstall claude`, and `rm -r ~/.claude/skills/herdr`.
-The line for your `PATH`
-is in your shell's file, such as `~/.zshrc`, below "Where Heel puts heel". A file of yours that the installer moved out of the way is still there, as `<name>.before-heel`.
+These stay, and it says where they are:
+
+- your settings, rules and "Next up" lists, in `~/.config/heel`, and what the scripts remembered, in `~/.local/state/heel`: delete
+  the two folders if you don't want them anymore. If you set `XDG_CONFIG_HOME` or `XDG_STATE_HOME`, they're in there instead;
+- your projects, with every branch and worktree;
+- Heel's own folder, if you cloned it somewhere else, or if there may be something of yours in it: a file, a git hook, or a commit, a
+  branch or a tag that GitHub doesn't have. It says which. Offline it stays too, as GitHub can't be asked;
+- a file of yours that the installer moved out of the way, as `<name>.before-heel`;
+- herdr, Claude Code and the other tools. If you don't use herdr without Heel: `herdr integration uninstall claude`, and
+  `rm -r ~/.claude/skills/herdr`. The line for your `PATH` is in your shell's file, such as `~/.zshrc`, below "Where Heel puts
+  heel".
+
+`herdr plugin uninstall heel` only takes away the plugin: the key does nothing then, and a coordinator that came back incomplete
+stays so until you type `heel resume`.
