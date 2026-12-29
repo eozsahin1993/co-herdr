@@ -1,0 +1,87 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2034  # $empty is for the script that sources it
+# Sourced by resume.sh and by dashboard/open.sh: whether a pane is free for us. herdr types a command there, with Enter: behind
+# something that the user has typed, both would run as one. And a pane that closes takes along all it shows and all that
+# runs in it. So the rule is: a command goes only behind a prompt that is surely empty, a pane is closed only if
+# surely nothing in it is the user's, and in every doubt it stays as it is.
+
+# info <pane>: what runs there.
+info() { herdr pane process-info --pane "$1" 2>/dev/null | jq -ce '.result.process_info | objects'; }
+# at_prompt <info>: whether a shell, and nothing else, is in front.
+at_prompt() {
+  jq -e '.shell_pid as $shell | .foreground_process_group_id == $shell and (.foreground_processes | length == 1)
+    and .foreground_processes[0].pid == $shell
+    and (.foreground_processes[0].name | IN("sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "elvish", "xonsh"))' <<<"$1" >/dev/null
+}
+
+# screen_of <pane>: its latest lines, down to the last with something in it. A long one that goes over several rows is one line, as
+# what is typed can end like a prompt in the last of them. All digits are alike, as a prompt can have a clock, and so is
+# any width of space. Fails if it's scrolled up: then someone is reading there.
+screen_of() {
+  herdr pane get "$1" 2>/dev/null | jq -e '.result.pane.scroll.offset_from_bottom == 0' >/dev/null || return 1
+  herdr pane read "$1" --source recent-unwrapped --lines 60 2>/dev/null | sed -E 's/[[:space:]]+/ /g; s/ $//; s/[0-9]/0/g' \
+    | awk 'NF { for (; blank; blank--) print ""; print; next } { blank++ }'
+}
+
+# learn_prompt <pane> <folder>: how an empty prompt looks there, in $empty: the line where one types, and what is below it, such
+# as a status line. A prompt can look like anything, so this types a letter in a pane of its own, as wide as that one, to see
+# which line it's on, and closes it again. If that can't be told, $empty is empty, and no prompt counts as one.
+# Fails without room for such a pane. In $probe is that pane if it's still open, as someone may have used it meanwhile.
+learn_prompt() {
+  local before="" now="" after row i was=() is=() steady=false
+  empty=""
+  probe=$(herdr pane split "$1" --direction down --ratio 0.5 --cwd "$2" --no-focus 2>/dev/null | jq -er .result.pane.pane_id) || return 1
+  for ((i = 0; i < 40; i++)); do
+    now=$(screen_of "$probe") || now=""
+    if [[ -n $now && $now == "$before" ]] && at_prompt "$(info "$probe")"; then steady=true; break; fi
+    before=$now
+    sleep 0.25
+  done
+  if $steady && herdr pane send-text "$probe" x >/dev/null 2>&1; then
+    for ((i = 0; i < 12; i++)); do
+      now=$(screen_of "$probe") || break
+      [[ $now == "$before" ]] || break
+      sleep 0.25
+    done
+    while IFS= read -r row; do was+=("$row"); done <<<"$before"
+    while IFS= read -r row; do is+=("$row"); done <<<"$now"
+    if [[ ${#was[@]} -eq ${#is[@]} ]]; then
+      for i in "${!was[@]}"; do
+        if [[ ${was[i]} == "${is[i]}" ]]; then empty+=${empty:+$'\n'${was[i]}}
+        elif [[ -z $empty && -n ${was[i]} && ${is[i]} == "${was[i]}"*x* ]]; then empty=${was[i]}
+        else empty=""; break; fi
+      done
+    fi
+    # A line that goes on can look like this too.
+    [[ ${empty%%$'\n'*} != ">" ]] || empty=""
+  fi
+  if after=$(screen_of "$probe") && [[ $after == "$now" ]] && herdr pane close "$probe" >/dev/null 2>&1; then probe=""; fi
+}
+# is_empty <pane>: whether a shell is in front there, with nothing typed. Needs $empty.
+is_empty() {
+  local now
+  [[ -n ${empty:-} ]] && now=$(info "$1") && at_prompt "$now" && now=$(screen_of "$1") || return 1
+  [[ $(tail -n "$(grep -c '' <<<"$empty")" <<<"$now") == "$empty" ]]
+}
+
+# only_herdrs <pane> <command> <answer>: whether all there is in it comes from herdr, which typed that command there, and got
+# that answer: nothing else in view, or out of it, but the same prompt before and after. Nor may its shell have a child: a job
+# in the background, or one that was stopped, shows nowhere else.
+only_herdrs() {
+  local now shell all
+  now=$(info "$1") && at_prompt "$now" && shell=$(jq -er .shell_pid <<<"$now") || return 1
+  herdr pane get "$1" 2>/dev/null | jq -e '.result.pane.scroll | .offset_from_bottom == 0 and .max_offset_from_bottom == 0' >/dev/null || return 1
+  all=$(ps -axo pid=,ppid=) || return 1
+  awk -v shell="$shell" '$1 == shell { there = 1 } $2 == shell { child = 1 } END { exit !(there && !child) }' <<<"$all" || return 1
+  herdr pane read "$1" --source recent-unwrapped --lines 60 2>/dev/null | awk -v command="$2" -v answer="$3" '
+    { sub(/[[:space:]]+$/, ""); row[++n] = $0 }
+    END {
+      while (n && row[n] == "") n--
+      first = row[1] == command ? 2 : 1  # typed before the prompt was there
+      for (at = first; at <= n; at++) if (length(row[at]) >= length(command) && substr(row[at], length(row[at]) - length(command) + 1) == command) break
+      if (at > n || row[at + 1] != answer || n - at - 1 != at - first + 1) exit 1
+      row[at] = substr(row[at], 1, length(row[at]) - length(command)); sub(/[[:space:]]+$/, "", row[at])
+      if (row[at] == "") exit 1
+      for (i = first; i <= at; i++) if (row[i] != row[at + 2 + i - first]) exit 1
+    }'
+}

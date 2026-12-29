@@ -91,8 +91,8 @@ case "${1:-} ${2:-}" in
       change --arg id "$(option --pane "$@")" 'if .pane_id == $id then del(.pid) else . end'
     fi
     panes | jq --arg id "$(option --pane "$@")" '.[] | select(.pane_id == $id)
-      | {result: {process_info: {shell_pid: (.shell // 100), foreground_process_group_id: (if .runs == "" then 100 else 200 end),
-          foreground_processes: [if .runs == "" then {pid: 100, name: "zsh", cmdline: "-zsh", cwd} else {pid: 200, name: "Python", cmdline: .runs, cwd} end]}}}' ;;
+      | {result: {process_info: {shell_pid: (.shell // 100), foreground_process_group_id: (if .runs == "" then (.shell // 100) else 200 end),
+          foreground_processes: [if .runs == "" then {pid: (.shell // 100), name: "zsh", cmdline: "-zsh", cwd} else {pid: 200, name: "Python", cmdline: .runs, cwd} end]}}}' ;;
   "workspace list") [[ ! -e $FAKE/herdr-down ]] || { echo "herdr isn't running" >&2; exit 1; }; list workspaces | jq '{result: {workspaces: .}}' ;;
   "workspace create") created "$(option --cwd "$@")" "$(option --label "$@")" ;;
   "worktree list") echo '{"result": {"worktrees": [{"is_linked_worktree": false, "open_workspace_id": "wMain"}]}}' ;;
@@ -189,10 +189,13 @@ case "${1:-} ${2:-}" in
       exit
     fi
     jq -n --arg ws "$(option --workspace "$@")" '{result: {panes: [{pane_id: $ws}]}}' ;;
-  "pane get") panes | jq -e --arg id "$3" '.[] | select(.pane_id == $id) | {result: {pane: (. + {scroll: {offset_from_bottom: (.scrolled // 0)}})}}' ;;
-  # Without a screen of its own, a pane has zsh's empty prompt.
+  "pane get") panes | jq -e --arg id "$3" '.[] | select(.pane_id == $id) | {result: {pane: (. + {scroll: {offset_from_bottom: (.scrolled // 0), max_offset_from_bottom: (.scrolled // .scrollback // 0)}})}}' ;;
+  # Without a screen of its own, a pane has zsh's prompt, or the one in $FAKE/prompt, and at the {} what is typed.
   "pane read")
     if [[ -e $FAKE/screen-$3 ]]; then cat "$FAKE/screen-$3"; exit; fi
-    panes | jq -r --arg id "$3" '.[] | select(.pane_id == $id) | "me@mac \(.cwd | split("/") | last) % "' ;;
+    prompt='me@mac DIR % {}'; [[ ! -e $FAKE/prompt ]] || prompt=$(cat "$FAKE/prompt")
+    panes | jq -r --arg id "$3" --arg prompt "$prompt" '.[] | select(.pane_id == $id) | (.cwd | split("/") | last) as $dir | (.typed // "") as $typed
+      | $prompt | gsub("DIR"; $dir) | gsub("\\{\\}"; $typed)' ;;
+  "pane send-text") change --arg id "$3" --arg text "$4" 'if .pane_id == $id then .typed = $text else . end' ;;
   *) echo "herdr $*" >>"$FAKE/unknown"; exit 64 ;;
 esac

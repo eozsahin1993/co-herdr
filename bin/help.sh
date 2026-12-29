@@ -108,7 +108,7 @@ coh resume [name] [flags]
 
 Brings coordinators and general sessions back after a restart of herdr, each
 with its conversation: all that need it. Typed where one ran, as after /exit,
-it comes back in the place of that pane.
+it comes back in that pane.
 name is optional: only the one of that name, or those of that project.
 With co-herdr's plugin in herdr, this goes by itself.
 
@@ -225,7 +225,8 @@ help_uninstall() { cat <<'TEXT'
 coh uninstall [flags]
 
 Takes co-herdr away: the command, the skills, the plugin and the key in herdr,
-and its own folder. It says what, and asks first.
+and its own folder, unless something in there may be yours. It says what, and
+asks first.
 Your settings stay, and so do your projects with their branches and worktrees.
 It changes nothing while a coordinator still runs.
 

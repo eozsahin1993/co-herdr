@@ -1,31 +1,36 @@
 # shellcheck shell=bash disable=SC2154  # some variables are bin/coh's
 # Sourced by bin/coh for `coh uninstall`: takes away what install.sh and get.sh put in place for co-herdr
 # itself, after a yes. Never the user's: their settings, rules and lists stay, and so do their projects with all
-# branches and worktrees, a clone of co-herdr that they made themselves or worked in, and the tools, which other
+# branches and worktrees, a clone of co-herdr that isn't surely as get.sh made it, and the tools, which other
 # things may use.
 # shellcheck source=bin/key.sh
 source "$(dirname "$self")/key.sh"
 # shellcheck source=bin/version.sh
 source "$(dirname "$self")/version.sh"
 
-# is_only_ours <clone>: whether it's the one that get.sh made, with nothing in it that isn't on GitHub. Whatever git can't
-# say counts as the user's.
+# is_only_ours <clone>: whether it's the one that get.sh made, and all in it is surely ours: a file by the name that we give it,
+# and a commit because GitHub has it. If not, $theirs says why it stays. What git can't tell isn't sure either.
 is_only_ours() {
-  local files marked commits trees published=(--remotes)
-  [[ -d $HOME/.local/share/co-herdr && ! -L $HOME/.local/share/co-herdr && $1 -ef $HOME/.local/share/co-herdr ]] || return 1
-  is_clone "$1" || return 1
-  # Ignored files too, as they can be notes and settings. Only what we build there is ours.
-  files=$(git -C "$1" status --porcelain --ignored --untracked-files=normal | sed -E '/^!! dashboard\/(bin|target)\/$/d') || return 1
-  # Files whose changes git was told not to show.
-  marked=$(git -C "$1" ls-files -v | sed '/^H /d') || return 1
-  [[ -z $files$marked ]] || return 1
-  trees=$(git -C "$1" worktree list --porcelain) || return 1
-  [[ $(grep -c '^worktree ' <<<"$trees") == 1 ]] || return 1
-  # Any commit it has: of a branch, a tag, a stash, or one that nothing leads to anymore. The release that is
-  # checked out came from GitHub, and those before it are part of it.
-  [[ -z $(version_tag "$1") ]] || published+=(HEAD)
-  commits=$(git -C "$1" log --format=%h --all --reflog --not "${published[@]}") || return 1
-  [[ -z $commits ]]
+  local files hooks trees commits known=(--remotes) id place=$HOME/.local/share/co-herdr
+  theirs="you made it yourself"
+  [[ -d $place && ! -L $place && $1 -ef $place ]] && is_clone "$1" || return 1
+  theirs="it may have files of yours in it"
+  # Also those that git ignores, and those whose changes it was told not to show.
+  files=$(git -C "$1" status --porcelain --ignored --untracked-files=all | sed -E '/^!! dashboard\/bin\/((coh-panes|settings)-[0-9a-f]{12}|tried)$/d' \
+    && git -C "$1" ls-files -v | sed -E '/^H /d; s/^. /& /') || return 1
+  if [[ -n $files ]]; then theirs+=", such as $(head -n 1 <<<"${files#???}" | cut -c 1-80)"; return 1; fi
+  hooks=$(find "$1/.git/hooks" -mindepth 1 ! -name '*.sample' 2>/dev/null) || [[ ! -e $1/.git/hooks ]] || return 1
+  if [[ -n $hooks ]]; then theirs+=", such as .git/hooks/$(head -n 1 <<<"${hooks##*/}")"; return 1; fi
+  theirs="there may be another worktree of it"
+  trees=$(git -C "$1" worktree list --porcelain) && [[ $(grep -c '^worktree ' <<<"$trees") == 1 ]] || return 1
+  # Of a branch, a tag, a stash, or one that nothing leads to anymore.
+  theirs="it may have commits that GitHub doesn't have"
+  commits=$(git -C "$1" log --format=%h --all --reflog --not --remotes) || return 1
+  [[ -n $commits ]] || return 0
+  # A release that coh update got is on no branch that this clone knows, so GitHub is asked.
+  while read -r id; do known+=("$id"); done < <(GIT_TERMINAL_PROMPT=0 git -C "$1" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 ls-remote origin 2>/dev/null \
+    | cut -f 1 | git -C "$1" cat-file --batch-check='%(objecttype) %(objectname)' | sed -nE 's/^(commit|tag) //p')
+  commits=$(git -C "$1" log --format=%h --all --reflog --not "${known[@]}") && [[ -z $commits ]]
 }
 
 # leads_into <link> <folder>: also where one of the two goes through another link, as with a home that is one.
@@ -37,7 +42,7 @@ leads_into() {
 }
 
 uninstall() {
-  local yes=false clone running="" tmp link links=() kept_files=() file answer keeps_clone=true sidebar="$dashboard/sidebar.sh"
+  local yes=false clone running="" tmp link links=() kept_files=() file answer keeps_clone=true theirs="" sidebar="$dashboard/sidebar.sh"
   case $#:${1:-} in 0:) ;; 1:--yes) yes=true ;; *) wrong uninstall "uninstall doesn't know ${2:-$1}" ;; esac
   clone=$(cd -P "$(dirname "$self")/.." && pwd)
   # A name alone can be left on a pane where nothing runs anymore.
@@ -65,6 +70,7 @@ uninstall() {
   if has_look; then echo "  - co-herdr's look in herdr's config"; fi
   echo "  - the command coh, its skills for Claude Code, and its other links"
   $keeps_clone || echo "  - co-herdr itself, in $(short "$clone")"
+  ! $keeps_clone || echo "co-herdr itself stays in $(short "$clone"), as $theirs."
   echo "Your settings stay, and so do your projects, with every branch and worktree in them."
   if ! $yes; then
     [[ -t 0 ]] || die "there is no terminal to ask you in, so nothing was changed. To go ahead without being asked: coh uninstall --yes"
@@ -85,7 +91,7 @@ uninstall() {
 
   echo "co-herdr is uninstalled. Still there:"
   echo "  - your settings, rules and lists: $(short "$data")"
-  if $keeps_clone; then echo "  - the clone in $(short "$clone"), as you made it or worked in it"; fi
+  if $keeps_clone; then echo "  - co-herdr itself, in $(short "$clone"), as $theirs"; fi
   if [[ ${#kept_files[@]} -gt 0 ]]; then
     echo "  - yours, moved out of the way when it was installed. You can give them their names back:"
     printf '      %s\n' "${kept_files[@]}"

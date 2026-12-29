@@ -62,7 +62,7 @@ while_a_coordinator_runs_nothing_changes() {
 a_clone_of_the_users_own_stays() {
   installed "$T/mine/co-herdr"
   passes "$coh" uninstall --yes
-  has "the clone in $T/mine/co-herdr"
+  has "co-herdr itself, in $T/mine/co-herdr, as you made it yourself"
   equals "$(links_into "$clone")" ""; [[ -e $clone/get.sh ]] || fail "the clone is gone"
 }
 
@@ -82,7 +82,7 @@ a_name_where_nothing_runs_is_no_coordinator() {
 # Each of these is work that is nowhere else.
 so_does_one_with_work_in_it() {
   installed
-  local how=$1
+  local how=$1 why=${2:-"it may have files of yours in it, such as"}
   case $how in
     file) echo x >"$clone/notes"; git -C "$clone" config status.showUntrackedFiles no ;;
     commit) git -C "$clone" commit -q --allow-empty -m mine ;;
@@ -98,23 +98,36 @@ so_does_one_with_work_in_it() {
       git -C "$clone" checkout -q v0.1.0; git -C "$clone" branch -q -D topic ;;
     lost) git -C "$clone" checkout -q --detach; git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" checkout -q main ;;
     broken) echo x >"$clone/.git/index" ;;
+    # HEAD is at an exact version there, which GitHub doesn't have.
+    "version of mine") git -C "$clone" switch -q -c topic; git -C "$clone" commit -q --allow-empty -m one; git -C "$clone" commit -q --allow-empty -m two; git -C "$clone" tag v1.0.0 ;;
+    "moved version") git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" tag -f v0.1.0 >/dev/null ;;
+    built) echo x >"$clone/dashboard/bin/my-notes.md" ;;
+    target) mkdir -p "$clone/dashboard/target/release"; echo x >"$clone/dashboard/target/release/mine" ;;
+    hook) echo 'exit 0' >"$clone/.git/hooks/pre-commit" ;;
   esac
   passes "$coh" uninstall --yes
-  has "the clone in ~/.local/share/co-herdr, as you made it or worked in it"; [[ -e $clone/get.sh ]] || fail "$how: the clone is gone"
+  has "co-herdr itself stays in ~/.local/share/co-herdr, as $why"; has "  - co-herdr itself, in ~/.local/share/co-herdr, as $why"
+  [[ -e $clone/get.sh ]] || fail "$how: the clone is gone"
 }
+commits="it may have commits that GitHub doesn't have"
 a_file_that_isnt_committed_keeps_it() { so_does_one_with_work_in_it file; }
-a_commit_that_isnt_pushed_keeps_it() { so_does_one_with_work_in_it commit; }
-a_branch_that_isnt_pushed_keeps_it() { so_does_one_with_work_in_it branch; }
-a_tag_that_isnt_pushed_keeps_it() { so_does_one_with_work_in_it tag; }
-a_stash_keeps_it() { so_does_one_with_work_in_it stash; }
-a_worktree_keeps_it() { so_does_one_with_work_in_it worktree; }
+a_commit_that_isnt_pushed_keeps_it() { so_does_one_with_work_in_it commit "$commits"; }
+a_branch_that_isnt_pushed_keeps_it() { so_does_one_with_work_in_it branch "$commits"; }
+a_tag_that_isnt_pushed_keeps_it() { so_does_one_with_work_in_it tag "$commits"; }
+a_stash_keeps_it() { so_does_one_with_work_in_it stash "$commits"; }
+a_worktree_keeps_it() { so_does_one_with_work_in_it worktree "there may be another worktree of it"; }
+two_commits_under_a_version_of_the_users_own_keep_it() { so_does_one_with_work_in_it "version of mine" "$commits"; }
+a_version_that_was_moved_keeps_it() { so_does_one_with_work_in_it "moved version" "$commits"; }
+a_file_beside_what_we_build_keeps_it() { so_does_one_with_work_in_it built "it may have files of yours in it, such as dashboard/bin/my-notes.md"; }
+a_file_where_cargo_builds_keeps_it() { so_does_one_with_work_in_it target; }
+a_hook_keeps_it() { so_does_one_with_work_in_it hook "it may have files of yours in it, such as .git/hooks/pre-commit"; }
 a_file_that_git_is_told_to_ignore_keeps_it() { so_does_one_with_work_in_it excluded; }
 one_that_the_user_ignores_everywhere_does_too() { so_does_one_with_work_in_it ignored; }
 a_change_that_git_is_told_not_to_show_keeps_it() { so_does_one_with_work_in_it hidden; }
-a_tag_that_only_looks_like_a_release_keeps_it() { so_does_one_with_work_in_it version; }
-a_release_of_the_users_own_keeps_it() { so_does_one_with_work_in_it "release of mine"; }
-a_commit_that_nothing_leads_to_keeps_it() { so_does_one_with_work_in_it lost; }
-where_git_cant_say_it_stays() { so_does_one_with_work_in_it broken; }
+a_tag_that_only_looks_like_a_release_keeps_it() { so_does_one_with_work_in_it version "$commits"; }
+a_release_of_the_users_own_keeps_it() { so_does_one_with_work_in_it "release of mine" "$commits"; }
+a_commit_that_nothing_leads_to_keeps_it() { so_does_one_with_work_in_it lost "$commits"; }
+where_git_cant_say_it_stays() { so_does_one_with_work_in_it broken "it may have files of yours in it"; }
 
 # As coh update leaves it: that release isn't on the branch main that this clone knows.
 a_clone_at_a_later_release_goes() {
@@ -122,6 +135,10 @@ a_clone_at_a_later_release_goes() {
   git -C "$T/source" commit -q --allow-empty -m later; git -C "$T/source" tag v0.2.0
   git -C "$clone" fetch -q --no-tags origin refs/tags/v0.2.0:refs/tags/v0.2.0; git -C "$clone" update-ref refs/remotes/origin/main v0.1.0
   git -C "$clone" checkout -q --detach v0.2.0
+  mv "$T/source" "$T/away"
+  passes "$coh" uninstall --yes; has "$commits"; [[ -e $clone ]] || fail "it went, though GitHub couldn't be asked"
+  # Then it can be.
+  mv "$T/away" "$T/source"; "$clone/install.sh" --main >/dev/null 2>&1
   passes "$coh" uninstall --yes; [[ ! -e $clone ]] || fail "it's still there: $out"
 }
 
@@ -145,4 +162,9 @@ check a_release_of_the_users_own_keeps_it
 check a_commit_that_nothing_leads_to_keeps_it
 check where_git_cant_say_it_stays
 check a_clone_at_a_later_release_goes
+check two_commits_under_a_version_of_the_users_own_keep_it
+check a_version_that_was_moved_keeps_it
+check a_file_beside_what_we_build_keeps_it
+check a_file_where_cargo_builds_keeps_it
+check a_hook_keeps_it
 finish

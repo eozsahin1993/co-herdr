@@ -32,6 +32,9 @@ co-herdr itself
 In Claude, type /coh to start or bring back the coordinator of a project.
 ```
 
+**`coh open`, `coh key` and `coh uninstall` are new in 0.4.0.** Don't type them with an older version: it takes any word it doesn't
+know for a name, and starts a coordinator called that. `coh --version` says which one you have.
+
 `coh help <command>`, or `coh <command> --help`, shows one command with a line for each of its flags. For `coh <name>`
 that's `coh help name`.
 
@@ -43,7 +46,6 @@ The two side by side:
 | | `/coh` in Claude | `coh` in a terminal |
 |---|---|---|
 | **Start** a project's coordinator and general session | `/coh`, in a session in the project's folder | `coh init`, in the project's folder |
-| **Go to it**, or start it | | `coh open`, or [the key](#the-key) in herdr |
 | Start only a coordinator, with a name you pick | | `coh <name>`, in the project's folder |
 | **Bring them back** after a restart of herdr | `/coh`: this project's coordinator | `coh resume`: all of them |
 | **Report and usage** | `/coh report`, `/coh usage`: as a list, and [the pane](dashboard.md) opens again if it was closed | `coh report`, `coh usage`: live in this terminal, until Ctrl-C. `--once` prints it once |
@@ -88,22 +90,6 @@ doesn't ask for settings: what you haven't set has a default.
 `/coh` in Claude, in a session in herdr, runs `coh init` the first time. After that it brings the project's coordinator
 back, also when its workspace was closed, or says where it already runs. Claude never runs `/coh` on its own.
 
-### The key
-
-In herdr, press ctrl+b, then shift+c, in any pane of a project. That goes to its coordinator. If none runs, a small window opens:
-one that you had comes back, and a first one is started after you say yes. `coh open` in a pane does the same.
-
-The installer asks whether you want the key, as it takes a few lines in herdr's config. For later:
-
-```bash
-coh key             # shows the lines, and changes nothing
-coh key --write     # adds them, and keeps the old config
-coh key --remove    # takes them out again
-```
-
-If ctrl+b, then shift+c does something else in your herdr already, nothing is changed: put the lines there yourself, with a key of
-your choice.
-
 ### Without a repository
 
 There the coordinator starts one other session, in a herdr workspace of its own such as `desk-work`, and gives it every
@@ -142,14 +128,8 @@ its branch.
 
 When herdr's server restarts, as with a reboot, herdr opens the workspaces again and continues each Claude
 conversation, but without the options Claude was started with. A coordinator then has no status line, ignores
-`Compact at`, loses its role when its chat is next summarized, and may be missing from your phone.
-
-With the plugin in herdr, which the installer adds, that puts itself right within half a minute after you open herdr. Each
-coordinator and general session that was running comes back complete. One that you had ended with `/exit` stays ended, and one that
-you're using at that moment isn't interrupted. If it still can't come back after two minutes, herdr tells you. Each coordinator does its start routine then, which costs a turn. To turn it off, for one
-project or for all, tell the coordinator, or see [`Resume`](settings.md).
-
-By hand, in a terminal in any herdr pane. After `/exit` in a coordinator, its own pane will do: it comes back in its place.
+`Compact at`, loses its role when its chat is next summarized, and may be missing from your phone. In a terminal in any
+herdr pane:
 
 ```bash
 coh resume                    # every coordinator and general session that needs it
@@ -157,18 +137,14 @@ coh resume website            # just this project's, or the one of that name
 coh resume website --fresh    # a new conversation if there is none to continue
 ```
 
-Each comes back in its place with its conversation, its name on the phone, its role and the project's settings, and a
+Each comes back in its pane with its conversation, its name on the phone, its role and the project's settings, and a
 coordinator with its dashboard too. `coh resume` says what it did with each:
 
 - **Already complete**: left alone.
 - **Continued by herdr**: that Claude is ended first, only if it's idle, and any background job it has ends with it. One
-  that is working or waits for an answer is left alone, and so is one where you typed something that isn't sent yet: run it again
-  later.
+  that is working or waits for an answer is left alone: run it again later.
 - **No Claude in the pane**, for example with herdr's `resume_agents_on_restore` off: the latest conversation of that
   name in that folder is continued.
-- **Several panes it could be in**: type it in the one you want it in.
-- **Something typed at the prompt of its pane**: that is never run or lost. Each one starts in a new pane, and the old one closes
-  only if its prompt is as empty as the new one's. If not, or if your prompt can look different each time, both stay open.
 - **No conversation found**: nothing is started without `--fresh`.
 
 Claude Code may ask how to continue a long, old conversation. Answer it in the pane.
@@ -223,28 +199,23 @@ next `coh update`. With the files in a repo of your own, see [Settings](settings
   on December 26, 2026, still asks for the old names. End it and run `coh resume` for a coordinator, or let a lead finish
   before you update.
 
-If herdr has co-herdr from its marketplace, `herdr plugin update` updates the plugin, and asks whether to update co-herdr too.
-`coh update` alone is enough: all that the plugin does is call `coh`.
-
 ## Uninstalling
 
+End the coordinators and leads first, and merge or push what you want to keep. If you used `coh sidebar --write`, take its
+lines out of `~/.config/herdr/config.toml`, from `# co-herdr: names only` to `panel_bg = "reset"`, and run
+`herdr server reload-config`: herdr's bar would go on calling `coh`. Then:
+
 ```bash
-coh uninstall
+rm ~/.local/bin/coh ~/.claude/skills/coh{,-cleanup,-kickoff,-review,-settings,-watch}
+rm -f ~/.claude/themes/co-herdr-{theme,{blue,teal,purple,amber}{,-light}}.json
+rm -f ~/.claude/co-herdr ~/.claude/herdr-coord    # links
+rm -rf ~/.config/heel ~/.local/state/heel ~/.local/share/co-herdr
 ```
 
-End the coordinators first, each with `/exit`, and merge or push what their leads have. It lists what it takes away and asks: the
-plugin, the key and [the look](dashboard.md#the-look-of-herdr-itself) in herdr, the command and the skills, and co-herdr itself in
-`~/.local/share/co-herdr`.
+If you cloned co-herdr yourself, it's where you put it, such as `~/co-herdr`, and not in `~/.local/share`. If you set
+`XDG_CONFIG_HOME` or `XDG_STATE_HOME`, the two `heel` folders are in there instead.
 
-These stay, and it says where they are:
-
-- your settings, rules and "Next up" lists, in `~/.config/heel`, and what the scripts remembered, in `~/.local/state/heel`: delete
-  the two folders if you don't want them anymore. If you set `XDG_CONFIG_HOME` or `XDG_STATE_HOME`, they're in there instead;
-- your projects, with every branch and worktree;
-- co-herdr's own folder, if you cloned it yourself or it has work in it that isn't on GitHub;
-- a file of yours that the installer moved out of the way, as `<name>.before-co-herdr`;
-- herdr, Claude Code and the other tools. If you don't use herdr without co-herdr: `herdr integration uninstall claude`, and
-  `rm -r ~/.claude/skills/herdr`. The line for your `PATH` is in your shell's file, such as `~/.zshrc`, below "Where co-herdr puts
-  coh".
-
-`herdr plugin uninstall heel` only takes away the plugin: the key does nothing then, and coordinators don't come back by themselves.
+This also deletes your settings and rules, and every project's "Next up" list, and any work of your own in the clone that isn't
+pushed. If you don't use herdr without co-herdr: `herdr integration uninstall claude`, and `rm -r ~/.claude/skills/herdr`.
+The line for your `PATH`
+is in your shell's file, such as `~/.zshrc`, below "Where co-herdr puts coh". A file of yours that the installer moved out of the way is still there, as `<name>.before-co-herdr`.

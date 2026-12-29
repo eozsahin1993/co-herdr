@@ -60,13 +60,13 @@ a_plain_one_is_ended_and_continued() {
   has "web-coord: back, with its conversation, as web on the phone"
   local start settings; start=$(start_of web-coord)
   settings=${start#* --settings }; settings=${settings% --resume c1}
-  equals "${start/"$settings"/JSON}" "herdr agent start web-coord --kind claude --pane p2 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.config/heel/coordinator.md --settings JSON --resume c1"
+  equals "${start/"$settings"/JSON}" "herdr agent start web-coord --kind claude --pane p1 --timeout 60000 -- --remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.config/heel/coordinator.md --settings JSON --resume c1"
   # As light as a new one.
   equals "$(jq -c '[.autoCompactWindow, .env, .enableArtifact, (.permissions.deny | length), .skillOverrides["code-review"]]' <<<"$settings")" \
     '[null,{"COH_REVIEW_HOOK":"1"},false,6,"name-only"]'
   # And held to its role by the same hook.
   equals "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$settings")" "'$root/bin/guard.sh'"
-  called "agent prompt web-coord You have just been restarted"; called "pane close p1"
+  called "agent prompt web-coord You have just been restarted"; not_called "pane close p1"
 }
 
 a_size_in_the_callers_environment_is_not_passed_on() {
@@ -118,9 +118,8 @@ its_options_are_those_of_a_new_start() {
   chat c2 "$FAKE/worktrees/app-general" app-general
   resume app
   has "as app on the phone, model opus, effort xhigh"
-  # Each in a pane of its own.
-  equals "$(start_of app-coord)" "${coord/--pane pNew /--pane p1 } --resume c1"; called "--model opus --effort xhigh --resume c1"
-  equals "$(start_of app-general)" "${general/--pane pNew /--pane p2 } --resume c2"
+  equals "$(start_of app-coord)" "$coord --resume c1"; called "--model opus --effort xhigh --resume c1"
+  equals "$(start_of app-general)" "${general/--pane pNew /--pane pNew2 } --resume c2"
   not_called "agent prompt app-general"
   [[ $(start_of app-coord) == *'"autoCompactWindow":150000'* ]] || fail "it doesn't compact at 150k: $(start_of app-coord)"
   [[ $(start_of app-coord) == *co-herdr-teal* && $(start_of app-general) == *co-herdr-teal* ]] || fail "not both have the color"
@@ -190,8 +189,8 @@ with_claude_gone_the_conversation_is_found() {
   chat c1 "$path" web
   chat other "$path" "something else"
   resume web
-  [[ $(start_of web-coord) == *"--pane p3 "*"--resume c1" ]] || fail "$(cat "$FAKE/calls")"
-  called "pane close p1"; not_called "pane close p2"
+  [[ $(start_of web-coord) == *"--pane p1 "*"--resume c1" ]] || fail "$(cat "$FAKE/calls")"
+  not_called "pane close p1"
 }
 
 two_shells_are_not_guessed_between() {
@@ -237,9 +236,8 @@ in_place_the_folder_is_shared_and_the_names_tell() {
   pane p1 w1 "$T/desk"; pane p2 w2 "$T/desk"
   chat c1 "$T/desk" desk; chat c2 "$T/desk" desk-general
   resume
-  [[ $(start_of desk-coord) == *"--resume c1" ]] || fail "$(cat "$FAKE/calls")"
-  [[ $(start_of desk-general) == *"--resume c2" ]] || fail "$(cat "$FAKE/calls")"
-  called "pane close p1"; called "pane close p2"
+  [[ $(start_of desk-coord) == *"--pane p1 "*"--resume c1" ]] || fail "$(cat "$FAKE/calls")"
+  [[ $(start_of desk-general) == *"--pane p2 "*"--resume c2" ]] || fail "$(cat "$FAKE/calls")"
   lacks "git fetch"
 }
 
@@ -255,10 +253,10 @@ a_slow_herdr_is_tried_again_and_another_error_is_told() {
   printf 'agent_name_taken\nagent_pane_busy\n' >"$FAKE/start-errors"
   resume
   equals "$(grep -c 'agent start' "$FAKE/calls")" 3
-  : >"$FAKE/panes"; pane p1 w1 "$path" c1; runs_claude p1 idle --resume c1
+  runs_claude p1 idle --resume c1
   echo timeout >"$FAKE/start-errors"
   leaves
-  has "didn't come up ready in pane p2"
+  has "didn't come up ready in pane p1"
 }
 
 a_missing_role_ends_nothing() {
@@ -318,10 +316,10 @@ typed_in_its_own_pane_it_comes_back_there() {
   worktree web-coord; workspace w1 "$path" web-coord; chat c1 "$path" web
   pane p1 w1 "$path"; pane p2 w1 "$path"
   exits 1 typed_in p1; has "the shell in its pane is in another folder: go to $path there"; cd "$path" || exit 1
-  # In that one, even though there is another shell: a new pane takes its place.
+  # In that one, even though there is another shell.
   passes typed_in p1
   has "web-coord: comes back in this pane in a moment, with its conversation"
-  soon_called "agent start web-coord --kind claude --pane p3"; called "--resume c1"; called "pane close p1"; not_called "pane close p2"
+  soon_called "agent start web-coord --kind claude --pane p1"; called "--resume c1"; not_called "pane close p1"
   soon_called "agent prompt web-coord You have just been restarted"
 }
 
@@ -331,7 +329,7 @@ the_others_come_back_as_before() {
   worktree web-coord; workspace w1 "$path" web-coord; chat c1 "$path" web; pane p1 w1 "$path"; cd "$path" || exit 1
   passes typed_in p1
   has "web-general: back, with its conversation"; has "web-coord: comes back in this pane"
-  soon_called "agent start web-coord --kind claude"; called "pane close p1"
+  soon_called "agent start web-coord --kind claude --pane p1"
 }
 
 what_fails_there_is_said_before_or_in_herdr() {
@@ -351,7 +349,7 @@ a_terminal_beside_it_is_not_its_pane() {
   worktree web-coord; workspace w1 "$path" web-coord; chat c1 "$path" web
   pane p1 w1 "$path"; pane p2 w1 "$path" "" terminal
   passes typed_in p2
-  has "web-coord: back, with its conversation"; called "pane close p1"; not_called "pane close p2"
+  has "web-coord: back, with its conversation"; called "agent start web-coord --kind claude --pane p1"
 }
 
 # --- After a restart of herdr, as its plugin runs it ---
@@ -364,6 +362,14 @@ after_a_restart_each_comes_back_by_itself() {
   ended
   has "web-coord: back, with its conversation, as web on the phone"
   equals "$(ls "$HOME/.config/heel/state")" ""
+}
+
+what_is_typed_in_the_report_stays() {
+  shell_of_its_own; ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"; echo "❯ {}" >"$FAKE/prompt"
+  pane p2 w1 "$path" "" report; pane p3 w1 "$path" "" usage; echo '❯ git commit -m "half a' >"$FAKE/screen-p2"
+  after_restart; has "web-coord: back"
+  has "something may be typed in the report pane: left alone"; has "started the usage again"
+  called "pane run p3 "; not_called "pane run p2"; not_called "send-keys"
 }
 
 with_resume_off_the_project_is_left_alone() {
@@ -395,30 +401,81 @@ one_that_is_busy_is_waited_for() {
 
 # name_is_taken <n>: herdr says so that many times.
 name_is_taken() { local n; for ((n = 0; n < $1; n++)); do echo '{"error":{"code":"agent_name_taken"}}'; done >"$FAKE/start-errors"; }
-# herdr leaves it on the pane where its own claude --resume found no conversation, for as long as that pane is there.
-a_name_that_an_empty_pane_still_has_is_freed() {
+# herdrs_own <pane>: what is in one where herdr's own claude --resume found no conversation.
+herdrs_own() {
+  local prompt; prompt="me@mac $(basename "$path") %"
+  printf '%s\n' "claude --resume c9" "$prompt claude --resume c9" "No conversation found with session ID: c9" "$prompt " >"$FAKE/screen-$1"
+}
+# real_shell <pane> [<what is typed>...]: a real one is the shell of that pane, in a terminal of its own, for half a minute.
+real_shell() {
+  python3 -I -c '
+import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0: os.execvp("bash", ["bash", "--norc", "--noprofile", "-i"])
+def saw(what, seconds=15):
+    seen, end = b"", time.time() + seconds
+    while what not in seen and time.time() < end:
+        if select.select([fd], [], [], 0.2)[0]: seen += os.read(fd, 4096)
+saw(b"$ ")
+for typed in sys.argv[2:]:
+    os.write(fd, typed.encode().decode("unicode_escape").encode()); saw(b"$ ", 2)
+open(sys.argv[1] + ".new", "w").write(str(pid)); os.rename(sys.argv[1] + ".new", sys.argv[1])
+end = time.time() + 30
+while time.time() < end and os.path.exists(sys.argv[1]):
+    if select.select([fd], [], [], 0.2)[0]: os.read(fd, 4096)
+' "$T/shell-$1" "${@:2}" >/dev/null 2>&1 &
+  while [[ ! -s $T/shell-$1 ]]; do /bin/sleep 0.1; done
+  [[ $# -eq 1 || -n $(ps -axo ppid= | awk -v shell="$(cat "$T/shell-$1")" '$1 == shell') ]] || fail "the shell has no job"
+  jq -c --arg id "$1" --argjson shell "$(cat "$T/shell-$1")" 'if .pane_id == $id then .shell = $shell else . end' "$FAKE/panes" >"$T/p"; mv "$T/p" "$FAKE/panes"
+}
+# stuck [<what is typed>...]: herdr leaves the name on such a pane for as long as that is there.
+stuck() {
   prepare
-  worktree web-general; workspace w1 "$path" web-general; pane w1 w1 "$path"; agent w1 web-general unknown
-  name_is_taken 4
+  worktree web-general; workspace w1 "$path" web-general; pane w1 w1 "$path" c9; agent w1 web-general unknown
+  herdrs_own w1; real_shell w1 "$@"; name_is_taken 10
+}
+a_pane_with_only_herdrs_own_in_it_gives_the_name_back() {
+  stuck
   after_restart; has "web-general: started with a new conversation"
-  called "pane close w1"; called "agent start web-general --kind claude --pane p1"
-  # With something typed there, that pane stays, and the new one goes again.
-  : >"$FAKE/calls"; : >"$FAKE/panes"; pane w1 w1 "$path"; typed w1 "make deploy"; name_is_taken 10
-  leaves web-general --fresh; has "something seems to be typed in its pane"
-  not_called "pane close w1"; called "pane close p1"
-  equals "$(grep -c '^herdr pane split' "$FAKE/calls")" 1
+  called "pane close w1"; called "agent start web-general --kind claude --pane p2"
+}
+# stays <what is in the way>: that pane isn't closed, nor is a second one left there, and it says so.
+stays() {
+  : >"$FAKE/calls"; leaves web-general --fresh
+  has "herdr still has its name on pane w1"; has "so it's still open: close it, then run coh resume web-general --fresh"
+  not_called "pane close w1"; equals "$(jq -r .pane_id "$FAKE/panes")" w1
+}
+# herdr only says what is in front, so neither of these shows there.
+a_job_in_the_background_keeps_its_pane() { stuck '/bin/sleep 300 &\n'; stays; }
+a_stopped_job_keeps_its_pane() { stuck '/bin/sleep 300\n' '\x1a'; stays; }
+anything_else_in_it_keeps_a_pane() {
+  stuck
+  { echo "me@mac web-general % cat notes"; echo "call them back"; cat "$FAKE/screen-w1"; } >"$T/s"; cp "$T/s" "$FAKE/screen-w1"; stays
+  herdrs_own w1; name_is_taken 10; change_pane w1 '.scrollback = 3'; stays
+  change_pane w1 'del(.scrollback)'; jq -c 'del(.shell)' "$FAKE/panes" >"$T/p"; cp "$T/p" "$FAKE/panes"; name_is_taken 10; stays  # a shell that isn't there
+}
+change_pane() { jq -c --arg id "$1" "if .pane_id == \$id then $2 else . end" "$FAKE/panes" >"$T/p"; mv "$T/p" "$FAKE/panes"; }
+
+a_pane_with_a_conversation_is_never_closed() {
+  prepare
+  worktree web-coord; workspace w1 "$path" web-coord; pane w1 w1 "$path" c1; agent w1 web-coord unknown; chat c1 "$path" web
+  name_is_taken 4
+  resume; has "web-coord: back, with its conversation"; called "--pane w1 "; not_called "pane close w1"
 }
 
 # typed <pane> <text>: at the prompt of the shell there.
 typed() { echo "me@mac $(basename "$path") % $2" >"$FAKE/screen-$1"; }
+# beside <pane>: it came back next to that one, which is still as it was.
+beside() {
+  has "web-coord: back, with its conversation"; has "The pane it had is still open beside it, as something may be typed there"
+  called "agent start web-coord --kind claude --pane p"; not_called "--pane $1 --timeout"; not_called "pane close $1"
+}
 # herdr types the command that starts Claude, and Enter: in that pane, both would run as one.
 text_at_a_prompt_is_never_run() {
   prepare
   worktree web-coord; workspace w1 "$path" web-coord; pane p1 w1 "$path" c1; chat c1 "$path" web
   typed p1 "git push --force origin main:release"
-  after_restart
-  has "web-coord: back, with its conversation"; has "Something seems to be typed in the pane it had, so that one is still open"
-  called "agent start web-coord --kind claude --pane p2"; not_called "--pane p1 --timeout"; not_called "pane close"
+  after_restart; beside p1
 }
 
 nor_what_is_typed_while_it_comes_back() {
@@ -427,18 +484,42 @@ nor_what_is_typed_while_it_comes_back() {
   # In the moment that it looks twice.
   printf '#!/bin/bash\n[[ $1 != 2 ]] || echo "me@mac web-coord %% rm -r build" >"$FAKE/screen-p1"\n' >"$T/bin/sleep"
   passes typed_in p1
-  soon_called "agent start web-coord --kind claude --pane p2"; not_called "pane close"
+  soon_called "agent start web-coord --kind claude --pane p2"; not_called "pane close p1"
 }
 
-# Another time, or another number of an exit status, is no text.
-a_clock_in_the_prompt_is_no_text() {
-  plain; echo "09:41 me@mac web-coord %" >"$FAKE/screen-p1"; echo "10:05 me@mac web-coord % " >"$FAKE/screen-p2"
-  resume; called "pane close p1"; lacks "seems to be typed"
+nor_what_is_typed_to_its_claude_meanwhile() {
+  plain; input "wait, first"; mv "$FAKE/screen-p1" "$T/typed"
+  # In the moment that it learns how a prompt looks here.
+  printf '#!/bin/bash\n[[ $1 != 0.25 ]] || cp "$T/typed" "$FAKE/screen-p1"\n' >"$T/bin/sleep"; export T
+  leaves; has "you typed something there that isn't sent yet"; untouched
+}
+
+# shell_of_its_own: the coordinator web, whose Claude has ended, in p1.
+shell_of_its_own() { prepare; worktree web-coord; workspace w1 "$path" web-coord; pane p1 w1 "$path" c1; chat c1 "$path" web; }
+a_prompt_can_look_like_anything() {
+  shell_of_its_own
+  printf '%s\n' "DIR on main" "❯ {}" "-- INSERT -- 10:05" >"$FAKE/prompt"
+  # Text above a status line, and then the same prompt without, at another time and after something that took a while.
+  printf '%s\n' "web-coord on main" "❯ make deploy" "-- INSERT -- 09:41" >"$FAKE/screen-p1"
+  resume; beside p1
+  : >"$FAKE/calls"; : >"$FAKE/panes"; pane p1 w1 "$path" c1
+  printf '%s\n' "bye" "web-coord on main took 2h" "❯" "-- INSERT -- 09:41" "" "" >"$FAKE/screen-p1"
+  resume; called "agent start web-coord --kind claude --pane p1"; lacks "still open"
+}
+one_that_is_scrolled_up_is_not_typed_in() { shell_of_its_own; change_pane p1 '.scrolled = 5'; resume; beside p1; }
+nor_one_that_looks_like_a_line_that_goes_on() { shell_of_its_own; echo "> {}" >"$FAKE/prompt"; resume; beside p1; }
+
+# Its Claude has ended by then, so that has to be said, and what is there to do.
+a_name_that_herdr_keeps_is_said_so() {
+  plain; echo "143 me@mac web-coord %" >"$FAKE/screen-p1"; name_is_taken 10
+  leaves; ended; lacks "left alone"
+  has "its Claude has ended, and herdr still has its name on pane p1, so it couldn't be started"; has "close it, then run coh resume web-coord again"
+  not_called "pane close p1"; equals "$(jq -r .pane_id "$FAKE/panes")" p1
 }
 
 without_room_for_a_new_pane_it_ends_nothing() {
   plain; echo 1 >"$FAKE/split-fails"
-  leaves; has "herdr opened no new pane for it, so nothing was changed"; untouched
+  leaves; has "herdr opened no new pane beside its own, so nothing was changed"; untouched
 }
 
 one_that_the_user_ended_stays_ended() {
@@ -504,7 +585,7 @@ no_dashboard_pane_is_taken_for_claudes() {
   source "$root/dashboard/workspace.sh"
   for name in $beside_it; do pane "at-$name" w1 "$path" "" "$name"; done
   resume
-  called "pane close p1"
+  called "agent start web-coord --kind claude --pane p1 "
 }
 
 if [[ $# -gt 0 ]]; then for name in "$@"; do check "$name"; done; finish; fi
@@ -533,13 +614,22 @@ check the_others_come_back_as_before
 check what_fails_there_is_said_before_or_in_herdr
 check a_terminal_beside_it_is_not_its_pane
 check after_a_restart_each_comes_back_by_itself
+check what_is_typed_in_the_report_stays
 check with_resume_off_the_project_is_left_alone
 check text_that_isnt_sent_yet_is_not_lost
 check one_that_is_busy_is_waited_for
-check a_name_that_an_empty_pane_still_has_is_freed
+check a_pane_with_only_herdrs_own_in_it_gives_the_name_back
+check a_job_in_the_background_keeps_its_pane
+check a_stopped_job_keeps_its_pane
+check anything_else_in_it_keeps_a_pane
+check a_pane_with_a_conversation_is_never_closed
 check text_at_a_prompt_is_never_run
 check nor_what_is_typed_while_it_comes_back
-check a_clock_in_the_prompt_is_no_text
+check nor_what_is_typed_to_its_claude_meanwhile
+check a_prompt_can_look_like_anything
+check one_that_is_scrolled_up_is_not_typed_in
+check nor_one_that_looks_like_a_line_that_goes_on
+check a_name_that_herdr_keeps_is_said_so
 check without_room_for_a_new_pane_it_ends_nothing
 check one_that_the_user_ended_stays_ended
 check without_a_repo_the_settings_of_its_own_folder_count

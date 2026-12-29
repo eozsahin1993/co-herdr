@@ -253,6 +253,9 @@ agent_general_args() {
 # ~/.claude/sessions are Claude Code's own and may change: then nothing is found.
 
 agent_resume_args=(--resume)  # and the conversation's id
+# What herdr types to continue one, and what Claude Code says if there is none.
+agent_resume_command() { echo "claude --resume $1"; }
+agent_found_nothing() { echo "No conversation found with session ID: $1"; }
 # agent_transcript <id>: the file with that conversation.
 agent_transcript() { find "$HOME/.claude/projects" -mindepth 2 -maxdepth 2 -name "$1.jsonl" 2>/dev/null | head -1; }
 # agent_titles <transcript>: the names the conversation was given, oldest first.

@@ -243,7 +243,7 @@ already running go on working.
 
 ### The plugin
 
-`herdr plugin install` clones this repo into a folder of herdr's own, and runs `get.sh --plugin` there. That installs co-herdr where it
+New in 0.4.0. `herdr plugin install` clones this repo into a folder of herdr's own, and runs `get.sh --plugin` there. That installs co-herdr where it
 always goes, `~/.local/share/co-herdr`, so an update or removal of the plugin never pulls the links from under a running coordinator.
 What herdr then calls is `coh`: `coh open` for the key, and `coh resume --after-restart` when its server starts. Without the
 marketplace, `get.sh` links the plugin from co-herdr's own folder. herdr's name for it is `heel`.
