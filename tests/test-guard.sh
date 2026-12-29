@@ -98,14 +98,41 @@ its_scripts_go_through() {
     "$skills/coh-cleanup/sweep.sh" "$skills/coh-cleanup/sweep.sh --remove w4D w4E" "$skills/coh-cleanup/sweep-loop.sh" \
     "$skills/coh-kickoff/start-lead.sh fix/x --base feat/y --setup 'npm ci && cp ../.env .env' --model opus" \
     "$skills/coh-watch/wait-agent.sh fix-x --next" "$skills/coh-watch/quiet.sh" "$skills/coh-watch/may-merge.sh fix/x 3f2a1c9" \
-    "$skills/coh-review/reviewing.sh start fix-x" "$skills/coh-review/reviewing.sh end fix-x" \
+    "$skills/coh-review/review.sh check fix/x" "$skills/coh-review/review.sh diff fix/x" "$skills/coh-review/review.sh done 1-2 ok" \
     "$skills/coh-watch/watch-ci.sh main" "$skills/coh-watch/answer.sh fix-x 'yes; rm it > there'" \
     'coh report --chat' 'coh usage --chat' 'coh layout' 'coh update' 'coh resume' 'coh sidebar --write'
 }
 
+# waits_for_a_yes <command>...
+waits_for_a_yes() {
+  local c
+  for c in "$@"; do
+    bash_tool "$c"; [[ $(jq -r .hookSpecificOutput.permissionDecision <<<"$out" 2>/dev/null) == deny ]] || fail "went through: $c"
+    has "may-merge.sh"
+  done
+}
+
+a_merge_needs_a_yes_from_may_merge() {
+  local commit=1111111111222222222233333333334444444444 marks="$HOME/.config/heel/state/may-merge"
+  local merge="gh pr merge 42 --squash --match-head-commit $commit"
+  waits_for_a_yes "$merge" 'gh stack merge 3 --merge --yes'
+  mkdir -p "$marks"; : >"$marks/$commit"
+  allowed "$merge" "gh -R o/r pr merge 42 --merge --match-head-commit=$commit" 'gh stack merge 3 --merge --yes' 'gh pr merge --help' 'gh pr merge 42 --disable-auto'
+  # Without the commit, with another one, or one that can't be told.
+  waits_for_a_yes 'gh pr merge 42 --squash' 'gh pr merge 42 --match-head-commit 1111111' "gh pr merge 42 --match-head-commit ${commit//1/5}" \
+    "gh pr merge 42 --match-head-commit \$(git rev-parse fix/x)" "cd /work && gh pr merge 42 --auto" 'gh api -X PUT repos/o/r/pulls/42/merge'
+  allowed 'gh api repos/o/r/pulls/42/merge' 'echo "gh pr merge 42"'
+  # A yes is for that merge alone: the rest of the command is read as ever.
+  refused "$merge && git push origin main" "$merge; rm -rf src" "git push origin main && $merge"
+  waits_for_a_yes "$merge && gh pr merge 8 --squash" "gh pr merge 8 --squash; $merge" "$merge && gh pr merge 8 --match-head-commit ${commit//1/5}" "$merge && gh -R o/r pr merge 8 --auto"
+  allowed "$merge && git fetch -q origin" "$merge && $merge"
+  # An old yes says nothing any more.
+  touch -t 202601010000 "$marks/$commit"; waits_for_a_yes "$merge" 'gh stack merge 3 --merge --yes'
+}
+
 its_merges_and_its_herdr_and_git_commands_go_through() {
-  allowed 'gh pr merge 42 --squash --match-head-commit 3f2a1c9' 'gh pr checks 42' 'gh pr edit 42 --base main' 'gh pr view 42 --json title | jq -r .title' \
-    'gh run rerun 81 --failed' 'gh run list --branch fix/x' 'gh stack link --base main 1 2' 'gh stack merge 3 --merge --yes' \
+  allowed 'gh pr checks 42' 'gh pr edit 42 --base main' 'gh pr view 42 --json title | jq -r .title' \
+    'gh run rerun 81 --failed' 'gh run list --branch fix/x' 'gh stack link --base main 1 2' \
     'gh api repos/o/r/actions/jobs/1/logs >"${TMPDIR:-/tmp}/ci.log"' "grep -nEi 'error|fail' \"\${TMPDIR:-/tmp}/ci.log\" | tail -n 20" \
     'gh release create v1.0.0 --notes "a > b"'
   allowed 'git fetch -q origin' 'git fetch -q && git merge --ff-only origin/main' 'git config branch.fix/x.coordReview you' 'git config --unset branch.fix/x.coordHold' \
@@ -190,10 +217,19 @@ when_it_fails_the_tool_runs() {
 # guard_of <agent>: the hooks that Claude got in its --settings.
 guard_of() { sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls" | jq -c '.hooks // empty'; }
 
+# ends_reviews <hooks>: the coh-review skill's hook is there, for all that can end a review, and runs as Claude Code runs it.
+ends_reviews() {
+  equals "$(jq -c '[to_entries[] | select(any(.value[].hooks[]; .command | contains("/coh-review/hook.sh"))) | .key] | sort' <<<"$1")" \
+    '["Interrupt","PostToolUse","SessionEnd","Stop","StopFailure","SubagentStop"]'
+  equals "$(jq -r '.PostToolUse[0].matcher' <<<"$1")" TaskStop
+  sh -c "$(jq -r '.Stop[0].hooks[0].command' <<<"$1")" <<<'{"hook_event_name": "Stop"}' || fail "the hook fails"
+}
+
 a_coordinator_gets_it_and_the_general_session_does_not() {
   mkdir -p "$HOME/.config/heel"; echo role >"$HOME/.config/heel/coordinator.md"
   passes "$root/bin/coh" init "$repo"
   local hooks; hooks=$(guard_of app-coord)
+  ends_reviews "$hooks"
   equals "$(jq -r '.PreToolUse[0].matcher' <<<"$hooks")" "Bash|Monitor|Edit|Write|NotebookEdit"
   equals "$(jq -r '.PreToolUse[0].hooks[0].command, .UserPromptSubmit[0].hooks[0].command' <<<"$hooks")" "'$root/bin/guard.sh'"$'\n'"'$root/bin/guard.sh'"
   # It runs as Claude Code runs it.
@@ -211,12 +247,13 @@ leads_and_workers_do_not() {
   cd "$path" || exit 1
   HERDR_WORKSPACE_ID=w1 passes "$root/skills/coh-kickoff/start-worker.sh" tests
   called "agent start feat-x-tests "
-  not_called '"hooks"'; not_called guard.sh
+  ends_reviews "$(guard_of fix-x)"; ends_reviews "$(guard_of feat-x-tests)"
+  not_called guard.sh
 }
 
 for name in edits_are_refused_but_not_scratch_files_and_memory shell_commands_that_write_are_refused edits_in_place_are_refused \
   files_moved_and_removed_are_refused commits_and_pushes_are_refused scripts_that_write_are_refused its_scripts_go_through \
-  its_merges_and_its_herdr_and_git_commands_go_through a_brief_is_text_and_not_a_command shell_syntax_that_only_looks_like_a_write \
+  a_merge_needs_a_yes_from_may_merge its_merges_and_its_herdr_and_git_commands_go_through a_brief_is_text_and_not_a_command shell_syntax_that_only_looks_like_a_write \
   scratch_files_go_through only_the_user_lifts_it when_it_fails_the_tool_runs \
   a_coordinator_gets_it_and_the_general_session_does_not leads_and_workers_do_not; do check "$name"; done
 finish

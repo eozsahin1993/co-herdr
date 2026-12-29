@@ -62,10 +62,12 @@ def rows(name):
             return [json.loads(line) for line in f if line.strip()]
     except OSError:
         return []
-def result(method):
+def result(method, params):
     kind, _, what = method.partition('.')
     if what == 'list':
         return {kind + 's': rows(kind + 's')}
+    if method == 'pane.process_info':
+        return {'process_info': {'shell_pid': next((pane['shell'] for pane in rows('panes') if pane['pane_id'] == params['pane_id']), 100)}}
     if method == 'pane.get':
         return {'pane': {'workspace_id': 'here', 'tab_id': 'here:t1'}}
     if method == 'workspace.get':
@@ -76,8 +78,9 @@ def serve(client):
         line = client.makefile('rb').readline()
         if not line:
             return
-        method = json.loads(line)['method']
-        looks = method.split('.')[1] in ('list', 'get', 'subscribe')
+        asked = json.loads(line)
+        method = asked['method']
+        looks = method.split('.')[1] in ('list', 'get', 'subscribe', 'process_info')
         with lock:
             with open(here('looked' if looks else 'told'), 'ab') as f:
                 f.write(method.encode() + b'\n' if looks else line)
@@ -85,7 +88,7 @@ def serve(client):
                 sent.append(1)
                 if len(sent) == 10:
                     open(here('ten'), 'w').close()
-        client.sendall((always or json.dumps({'result': result(method)})).encode() + b'\n')
+        client.sendall((always or json.dumps({'result': result(method, asked.get('params') or {})})).encode() + b'\n')
         hidden = os.path.exists(here('hidden'))
         while method == 'events.subscribe' and not always:
             time.sleep(0.05)

@@ -86,7 +86,9 @@ def stage(home, repo, fake, topics, pulls, merged):
         tabs.append({'workspace_id': name, 'tab_id': f'{name}:t1', 'number': 1})
         agents.append({'workspace_id': name, 'tab_id': f'{name}:t1', 'pane_id': f'{name}:p1', 'name': name, 'cwd': path,
                        'agent_status': status, 'state_change_seq': 1, 'agent_session': {'value': 's1'},
-                       'terminal_title_stripped': WORK[branch], 'tokens': {'stage': 'reviewing'} if open_topic['reviewing'] else {}})
+                       'terminal_title_stripped': WORK[branch],
+                       # The label of review.sh, with a process that lives.
+                       'tokens': {'review_1-1': f'{os.getpid()} diff 3f2a1c9'} if open_topic['reviewing'] else {}})
         agents += [{'workspace_id': name, 'tab_id': f'{name}:t{n + 2}', 'pane_id': f'{name}:p{n + 2}', 'name': f'{name}-tests',
                     'cwd': path, 'agent_status': 'working'} for n in range(open_topic['workers'])]
         since[f'{name} {name} {"reviewing" if open_topic["reviewing"] else f"{status} 1"}'] = time.time() - open_topic['minutes'] * 60 - 10
@@ -98,11 +100,12 @@ def stage(home, repo, fake, topics, pulls, merged):
     lines(f'{fake}/tabs', tabs)
     lines(f'{fake}/agents', agents)
     rows = [{'state': 'open', 'number': n, 'statusCheckRollup': [{'conclusion': end}]} for n, end in pulls.items()]
-    # Each was reviewed before its pull request was opened, as reviewing.sh notes in git's config.
+    # Each was reviewed before its pull request was opened, and passed the final check: review.sh keeps both in git's config.
     head = subprocess.check_output(['git', '-C', repo, 'rev-parse', 'main'], text=True).strip()
     for row in rows:
         row['headRefOid'] = head
-        git('-C', repo, 'config', f"branch.{TITLES[row['number']][0]}.coordReviewed", head)
+        for mark in ('coordReviewed', 'coordChecked'):
+            git('-C', repo, 'config', f"branch.{TITLES[row['number']][0]}.{mark}", head)
     rows += [{'state': 'merged', 'number': n, 'mergedAt': f'2026-01-{n}'[:10]} for n in range(39, 39 + merged)]
     for row in rows:
         row['headRefName'], row['title'] = TITLES[row['number']]

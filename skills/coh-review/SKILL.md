@@ -22,20 +22,19 @@ the coh-settings skill's `settings.sh get Review`:
 | `thorough` | a full code review by a fresh subagent or a worker: the `code-review` skill at high effort if this Claude Code has it, or briefed as below but asked for every real bug, with file and line, and for gaps in the tests |
 | `none` | no agent review: the user reviews it. Say in your report that no agent did |
 
-## Say that it runs
+## What it reads
 
-Run the first right before the reviewer starts, and the second as soon as you have its
-answer, before you fix anything. A second review gets both again:
+Every reviewer reads the change with this script, whatever kind of review it is:
 
 ```bash
-<skill dir>/reviewing.sh start
-<skill dir>/reviewing.sh end
+<skill dir>/review.sh diff <branch>
 ```
 
-The topic's row in the user's report says `reviewing` in between. Without the second, it
-does so for up to half an hour, and hides that it's the user's turn. The second also notes
-that the commit there was at the first one is reviewed, so commit before you start. If a
-reviewer ended without an answer, run neither: start another one.
+It prints the commits and the diff, without what isn't committed, so commit first. It also
+makes the topic's row in the user's report say `reviewing` until that reviewer has ended,
+and asks it for a last line, `verdict: ok` or `verdict: fix`. With either, that commit is
+kept as reviewed, and without that nothing can be merged. There is nothing for you to
+start or end. Running it yourself is no review: only a subagent's or a worker's counts.
 
 ## Skim
 
@@ -44,8 +43,8 @@ the background, with no tests and no edits. Give it the code, not your
 verdict:
 
 ```
-Skim a git diff for major flaws only. Run
-`git -C <worktree> diff origin/<default>...HEAD` (branch <branch>: <n> commits).
+Skim a git diff for major flaws only. Run `<skill dir>/review.sh diff <branch>`
+in <worktree>: it prints the diff, and how to end your answer.
 Do not run tests or change files.
 
 Context: <what the project is, in a sentence>. <What the branch is meant to do,
@@ -77,4 +76,5 @@ Then write it down in the pull request description, under "Review": the kind of
 review, the commit reviewed, and each finding with the commit that fixes it, or
 why you didn't. The coordinator checks the diff against that list.
 
-Requires `git` and a Claude Code session with the Agent tool, and for `reviewing.sh` also `herdr` and `jq`.
+Requires `git`, `jq` and a Claude Code session with the Agent tool, and `herdr` for the report. Another kind of
+agent has no hook that ends the review: there the script tells the reviewer to do it with a last command.
