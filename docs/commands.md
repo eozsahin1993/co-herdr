@@ -235,7 +235,7 @@ rm ~/.local/bin/heel ~/.claude/skills/heel{,-cleanup,-kickoff,-review,-settings,
 rm -f ~/.claude/themes/heel-{theme,{blue,teal,purple,amber}{,-light}}.json
 rm -f ~/.local/bin/{coh,coordinator} ~/.claude/skills/coh{,-cleanup,-kickoff,-review,-settings,-watch}    # links from before the name Heel
 rm -f ~/.claude/themes/co-herdr-{theme,{blue,teal,purple,amber}{,-light}}.json ~/.claude/{co-herdr,herdr-coord}
-rm -rf ~/.config/heel ~/.local/state/heel ~/.local/share/heel
+rm -rf ~/.config/heel ~/.local/state/heel ~/.local/share/{heel,co-herdr}
 ```
 
 If you cloned Heel yourself, it's where you put it, such as `~/herdr-heel`, and not in `~/.local/share`. If you set
