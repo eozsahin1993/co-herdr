@@ -8,6 +8,10 @@ use crate::settings::data::files::{In, Result};
 use crate::settings::{Settings, Wrong};
 use std::cell::Cell;
 
+/// Such as in / or in a folder that is gone, of a topic that was cleaned up. What is written for that would be in a file
+/// without a name, where nobody looks, and "nothing next up" would be taken for the project's.
+const NO_PROJECT: &str = "no project was found, as this folder is gone or has no name that one could have";
+
 /// A line break in it would start a line of its own, perhaps a setting.
 pub fn one_line(text: &str) -> String {
     text.replace(['\r', '\n'], " ")
@@ -30,6 +34,32 @@ fn is_idea(line: &str) -> bool {
 }
 
 impl Settings {
+    /// No project was found: what is only a project's fails, and the rest goes by what counts for all of them, and says so.
+    pub fn without_a_project(&mut self, args: &[&str]) -> Result<(), Wrong> {
+        let mut help = "Run it in the project's folder, or say which one it is: settings.sh --project <name> ...".to_owned();
+        for file in [In::Own, In::Notes].into_iter().filter(|&file| self.files.is_there(file)) {
+            let name = self.files.path(file);
+            help += &format!("\nsettings.sh: What was once written without a project is still in {name}");
+        }
+        match args {
+            ["tidy" | "back" | "pick" | "set" | "add" | "remove" | "path", ..] | ["next", _, ..] => {
+                return Err(Wrong::Said(format!("{NO_PROJECT}. So nothing was changed. {help}")));
+            }
+            ["next"] => return Err(Wrong::Said(format!("{NO_PROJECT}. So its \"Next up\" isn't known. {help}"))),
+            ["get", name] if Key::named(meant(name)).is_none() => {
+                return Err(Wrong::Said(format!("{NO_PROJECT}. So its rules aren't known. {help}")));
+            }
+            ["get" | "show" | "table" | "line" | "now" | "files", ..] => {
+                self.warn(format!("settings.sh: {NO_PROJECT}. So this is what counts for all projects. {help}"));
+            }
+            _ => {}
+        }
+        self.is_shared = matches!(args, ["show", ..]);
+        self.files.take_as(In::Own, Default::default());
+        self.files.take_as(In::Notes, Default::default());
+        Ok(())
+    }
+
     /// The rules and the list are read. It says so if the project's file couldn't be tidied up.
     pub fn tidy_to_read(&mut self) -> Result<()> {
         if let Some(why) = self.files.tidy_to_read()? {
@@ -46,7 +76,8 @@ impl Settings {
             Some(key) => {
                 for passed in self.passed_over(key)? {
                     let project = &self.files.project;
-                    let text = format!("{} in the settings of {project}: {passed}, so it doesn't count here", key.name());
+                    let whose = if project.is_empty() { "all projects" } else { project };
+                    let text = format!("{} in the settings of {whose}: {passed}, so it doesn't count here", key.name());
                     self.warn(format!("settings.sh: {text}"));
                 }
                 // For scripts, that is the same as not set.

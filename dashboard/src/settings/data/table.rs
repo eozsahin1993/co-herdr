@@ -60,7 +60,8 @@ impl Table {
     pub fn open(flag: Option<&str>) -> Result<Self, String> {
         let project = Project::here(flag.is_some())?;
         let content = read(&project)?;
-        let state = State { all: content.project.is_none(), content, start: flag == Some("--start"), ..State::default() };
+        let (all, start, lost) = (content.project.is_none(), flag == Some("--start"), project.name.is_empty());
+        let state = State { all, content, start, lost, ..State::default() };
         Ok(Table { state: Mutex::new(state), news: Condvar::new(), project })
     }
 
