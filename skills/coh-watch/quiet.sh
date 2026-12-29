@@ -29,13 +29,18 @@ workspaces=$(herdr workspace list | jq -r --arg common "$common" --arg here "$he
 agents=$(herdr agent list | jq -r '.result.agents[] | [.workspace_id, .pane_id, (.name // "-"), .agent_status, (.agent // "-")] | @tsv')
 
 talks=$(turn_talks)
+# wrote_to <branch>: that the user wrote to a lead that has had it, and hasn't said since that it can be merged.
+wrote_to() {
+  local word had name when line
+  word=$(git config --get "branch.$1.coordMergeWhen" || true); [[ $word =~ ^[0-9]+$ ]] || word=0
+  while IFS=$'\t' read -r had name when line; do
+    if [[ " $had " == *" $1 "* ]] && (( when > word )); then printf ' %s' "$line"; fi
+  done <<<"$talks"
+}
 # marks <branch>: what keeps that branch from being merged.
 marks() {
-  local words had name when line
-  words=$(git config --get "branch.$1.coordMergeWhen" || true); [[ $words =~ ^[0-9]+$ ]] || words=0
-  while IFS=$'\t' read -r had name when line; do
-    if [[ " $had " == *" $1 "* ]] && (( when > words )); then printf ' %s' "$line"; fi
-  done <<<"$talks"
+  local words
+  wrote_to "$1"
   if [[ $(git config --get "branch.$1.coordHold") == true ]]; then
     words=$(git config --get "branch.$1.coordHoldWhy" || true)
     printf ' on hold: %s' "${words:-the user talks with its lead}"
@@ -79,7 +84,7 @@ done <<<"$workspaces"
     while IFS= read -r branch; do if git show-ref --verify --quiet "refs/heads/$branch"; then echo "$branch"; fi; done
   while IFS=$'\t' read -r had name _; do if [[ -n $name && $live != *$'\n'"$name"$'\n'* ]]; then
     # The first of its branches that isn't cleared.
-    for branch in $had; do if [[ -n $(marks "$branch") ]]; then echo "$branch"; break; fi; done
+    for branch in $had; do if [[ -n $(wrote_to "$branch") ]]; then echo "$branch"; break; fi; done
   fi; done <<<"$talks"; } | sort -u | while IFS= read -r branch; do
   [[ $listed != *$'\n'"$branch"$'\n'* ]] || continue
   mark=$(marks "$branch")

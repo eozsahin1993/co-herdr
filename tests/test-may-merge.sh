@@ -116,11 +116,20 @@ what_cant_be_read_is_no_yes() {
 }
 
 a_lead_without_that_hook_is_an_if() {
-  ready; ( cd "$path" && agent w1 feat-x idle && agent w1 feat-x-tests idle ) || exit 1
-  passes "$may_merge" feat/x "$head"; has "if   the user hasn't written to feat-x since you did"; has "wait-agent.sh feat-x --now"; lacks feat-x-tests
+  ready; workspace w1 "$path" feat-x; ( cd "$path" && agent w1 feat-x idle ) || exit 1
+  passes "$may_merge" feat/x "$head"; has "if   the user hasn't written to feat-x since you did"; has "wait-agent.sh feat-x --now"
+  # Wherever its shell is, even if nothing says which worktree is its own.
+  ( mkdir "$T/other"; cd "$T/other" && git init -q && : >"$FAKE/agents" && agent w1 feat-x idle ) || exit 1; passes "$may_merge" feat/x "$head"; has "written to feat-x since you did"
+  mv "$FAKE/workspaces" "$T/spaces"; passes "$may_merge" feat/x "$head"; has "written to feat-x since you did"; mv "$T/spaces" "$FAKE/workspaces"
   # Whatever its branch is called now. Not one that has nothing to do with this.
-  worktree feat/y; ( cd "$path" && agent w2 feat-y idle ) || exit 1
+  worktree feat/y; workspace w2 "$path" feat-y; ( cd "$path" && agent w2 feat-y idle ) || exit 1
   git branch -m feat/x feat/new; rm "$FAKE/pulls"; pull open feat/new 7 "$head"; passes "$may_merge" feat/new "$head"; has "written to feat-x since you did"; lacks feat-y
+  # Nor whatever it is called itself, or if it has no name.
+  : >"$FAKE/agents"; agent w1 other idle; passes "$may_merge" feat/new "$head"; has "written to other since you did"
+  jq -c '.name = null' "$FAKE/agents" >"$T/n"; cp "$T/n" "$FAKE/agents"; passes "$may_merge" feat/new "$head"; has "the agent in pane w1 since you did"
+  # With the lead's own hook there, another agent in its worktree is none.
+  mkdir -p "$repo/.git/worktrees/feat-x/turns"; jq -nc --argjson pid $$ '{version: 1, role: "lead", pid: $pid}' >"$repo/.git/worktrees/feat-x/turns/feat-x.json"
+  passes "$may_merge" feat/new "$head"; lacks "if   the user hasn't written"
   # Without an answer of herdr, nobody knows.
   mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/herdr"; chmod +x "$T/bin/herdr"; PATH="$T/bin:$PATH" passes "$may_merge" feat/new "$head"; has "if   the user hasn't written to the lead of this topic"
 }

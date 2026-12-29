@@ -57,14 +57,23 @@ while IFS=$'\t' read -r had name when line; do
     no "$line. Ask the lead what came of it, with herdr agent prompt: that ends this, if its hook is still there. So does the user's word that it can be merged: topic.sh $branch merge '<their words>'"
   else echo "if   that isn't about this topic: $name has ${had// /, }, and $line"; fi
 done <<<"$(turn_talks)"
-# A lead without the hook, in a worktree that has had this branch: a lead is named after the folder of that.
-if all=$(herdr agent list 2>/dev/null | jq -r '.result.agents | arrays | "answered", (.[] | select(.name != null and .cwd != null) | "\(.name)\t\(.cwd)")' 2>/dev/null) && [[ -n $all ]]; then
-  while IFS=$'\t' read -r name in; do
-    [[ -n $in ]] && tree=$(git -C "$in" rev-parse --show-toplevel 2>/dev/null) && [[ $name == "$(basename "$tree")" ]] || continue
-    [[ $(git -C "$in" rev-parse --path-format=absolute --git-common-dir) == "$(git rev-parse --path-format=absolute --git-common-dir)" ]] || continue
-    if turn_hooks "$(turn_file "$name" "$tree")"; then continue; fi
-    [[ $name == "$lead" || " $(turn_branches "$tree" "$name") " == *" $branch "* ]] || continue
-    echo "if   the user hasn't written to $name since you did: it has no hook that writes that down, so look with wait-agent.sh $name --now"
+# An agent without the hook that can be a lead of this: one with that name, wherever it is, or in a worktree that has had
+# this branch, whatever it's called. The worktree is that of its workspace, as its shell can be in any folder.
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+if all=$({ herdr agent list && herdr workspace list; } 2>/dev/null | jq -rs --arg repo "$common" '
+    (.[1].result.workspaces | arrays | map({key: .workspace_id, value: (.worktree // {})}) | from_entries) as $of
+    | .[0].result.agents | arrays | "answered", (.[] | $of[.workspace_id // ""] as $its | select(($its.repo_key // $repo) == $repo)
+      | [.name // "-", .pane_id // "-", $its.checkout_path // .cwd // "-"] | join("\t"))' 2>/dev/null) && [[ -n $all ]]; then
+  while IFS=$'\t' read -r name pane tree; do
+    [[ -n $tree && $name != *-coord && $name != *-general ]] || continue
+    if [[ $name != "$lead" ]]; then
+      [[ " $(turn_branches "$tree" "$(basename "$tree")") " == *" $branch "* ]] || continue
+      # With the lead's own hook there, this is none.
+      file=$(turn_find "$(basename "$tree")"); if [[ -n $file ]] && turn_hooks "$file"; then continue; fi
+    fi
+    file=$(turn_find "$name"); if [[ -n $file ]] && turn_hooks "$file"; then continue; fi
+    if [[ $name == - ]]; then echo "if   the user hasn't written to the agent in pane $pane since you did: it's in a worktree of this topic, without a hook that writes that down. Look with: herdr pane read $pane"
+    else echo "if   the user hasn't written to $name since you did: it has no hook that writes that down, so look with wait-agent.sh $name --now"; fi
   done <<<"$all"
 else echo "if   the user hasn't written to the lead of this topic since you did: herdr doesn't answer, so nobody knows whether there is one without a hook"; fi
 
