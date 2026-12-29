@@ -149,6 +149,18 @@ nothing_waits_for_the_default_branch() {
   two; exits 1 "$topic" feat/b waits main; has "main is the default branch"; equals "$(marks)" ""
 }
 
+# git has no note of the default branch, as after a git remote add. Another topic is checked out, and has feat/a in it.
+what_is_checked_out_is_not_taken_for_the_default_branch() {
+  waits; touch "$FAKE/not-github"; git checkout -q -b feat/z; git merge -q --no-edit feat/a; git remote set-head origin --delete
+  state open; todo ""; passes "$waiting" --of main; equals "$out" default; passes "$waiting" --of feat/z; equals "$out" open
+  # Nor when the remote can't be asked, with what is known of it or without.
+  git remote set-url origin "$T/nowhere"; state open; passes "$waiting" --of main; equals "$out" default
+  git update-ref -d refs/remotes/origin/main; state open; todo ""
+  # A remote says itself what it calls it.
+  git remote set-url origin "$T/origin.git"; git -C "$T/origin.git" branch -q trunk main; git -C "$T/origin.git" symbolic-ref HEAD refs/heads/trunk
+  passes "$waiting" --of trunk; equals "$out" default
+}
+
 two_at_once_do_not_wait_for_each_other() {
   local i
   two
@@ -257,6 +269,7 @@ check nothing_waits_for_one_that_ended_before
 check one_that_ended_before_the_branch_was_made_does_not_count
 check what_ended_while_github_could_not_be_read_is_found_later
 check nothing_waits_for_the_default_branch
+check what_is_checked_out_is_not_taken_for_the_default_branch
 check two_at_once_do_not_wait_for_each_other
 check a_fork_with_a_branch_of_that_name_does_not_count
 check while_github_cannot_be_read_it_goes_on_waiting

@@ -58,7 +58,8 @@ done
 status() { herdr agent get "$agent" 2>/dev/null | jq -r '.result.agent.agent_status // empty' 2>/dev/null || true; }
 here=$(git rev-parse --show-toplevel 2>/dev/null || true)
 can_go_on() { "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/waiting.sh" 2>/dev/null || true; }
-# in_force: not for a lead that waits for a worker in its own worktree.
+# in_force: not for a lead that waits for a worker in its own worktree. That one starts no other topics, and mostly goes on itself
+# now, in the place that its worker had: nobody is to be told that it's free.
 in_force() {
   [[ -n $here && $(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) != "$here" ]] || return 0
   "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../coh-settings/settings.sh" line 2>/dev/null \
