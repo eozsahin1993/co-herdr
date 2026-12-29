@@ -158,7 +158,7 @@ what_is_checked_out_is_not_taken_for_the_default_branch() {
   rm "$FAKE/not-github"; echo trunk >"$FAKE/default-branch"; passes "$waiting" --of trunk; equals "$out" default
   # If that says nothing either, one merged into another topic isn't taken for merged, and nothing of it is written down.
   pr feat/a 1 merged after "$(git rev-parse feat/a)" feat/z; pr feat/z 2 open; state open
-  : >"$FAKE/default-branch"; state unknown; todo ""; lacks_marks Done
+  : >"$FAKE/default-branch"; state unknown; todo ""; lacks_marks coordwaitsdone
   echo trunk >"$FAKE/default-branch"; state open; todo ""
 }
 lacks_marks() { [[ $(marks) != *"$1"* ]] || fail "it has $1: $(marks)"; }
