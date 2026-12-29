@@ -49,12 +49,34 @@ latest_release() {
   [[ ! $tag =~ $version_pattern ]] || echo "$tag"
 }
 
-# to_release <clone> <tag>: check that release out.
-to_release() {
-  # Forced: that tag is what GitHub released, whatever this clone has under the name.
-  git -C "$1" fetch --quiet --force origin "refs/tags/$2:refs/tags/$2" \
-    && git -C "$1" -c advice.detachedHead=false checkout --quiet --detach "refs/tags/$2"
-}
+# get_release <clone> <tag>, and to_release: check that release out.
+# Forced: that tag is what GitHub released, whatever this clone has under the name.
+get_release() { git -C "$1" fetch --quiet --force origin "refs/tags/$2:refs/tags/$2"; }
+to_release() { get_release "$1" "$2" && git -C "$1" -c advice.detachedHead=false checkout --quiet --detach "refs/tags/$2"; }
+
+# program_first <clone> <version>: gets that version's program before the clone is at it, as its settings can't be read
+# without. Fails, and says why, if there is none, as in the minutes until CI has built it. A machine that never gets a
+# ready-made one doesn't wait for it.
+program_first() (
+  bin="$1/dashboard/bin"
+  [[ $(git -C "$1" rev-parse HEAD) != $(git -C "$1" rev-parse "$2^{commit}") ]] || exit 0
+  mkdir -p "$bin" 2>/dev/null && temp=$(mktemp -d "$bin/next.XXXXXX") || exit 0
+  trap 'rm -rf "$temp"' EXIT
+  git -C "$1" archive "$2" dashboard agents | tar -xf - -C "$temp" || exit 1
+  [[ -e $temp/dashboard/settings-program.sh ]] || exit 0  # a version from before
+  # shellcheck source=dashboard/settings-program.sh
+  source "$temp/dashboard/settings-program.sh"
+  # shellcheck source=dashboard/binary.sh
+  source "$temp/dashboard/binary.sh"
+  [[ ! -x $bin/${settings_program##*/} && ! -x $bin/${program##*/} ]] || exit 0
+  status=0
+  told=$("$temp/dashboard/fetch.sh" 2>&1) || status=$?
+  case $status in
+    0) mv -f "$program" "$bin/" ;;
+    3) ;;
+    *) grep '^missing' <<<"$told" >&2 || printf '%s\n' "$told" >&2; exit 1 ;;
+  esac
+)
 
 # update <clone> [--release|--main]: `coh update`. Needs die() and wrong().
 update() {
@@ -72,13 +94,18 @@ update() {
   [[ -n $branch || -n $(git -C "$clone" for-each-ref --count=1 --contains HEAD) ]] \
     || die "$clone has commits that are on no branch, so nothing was changed. Give them one first: git -C $clone branch <name>"
   before=$(version_of "$clone")
+  local no_program="the new version can't read your settings without its program, so nothing was changed: see above. Try again in some minutes"
   if [[ $follow == --main ]]; then
-    [[ $branch == main ]] || git -C "$clone" checkout --quiet main || die "couldn't switch $clone to main"
     # Not `git pull origin main`: that leaves the new versions' tags behind.
-    { git -C "$clone" fetch --quiet origin && git -C "$clone" merge --quiet --ff-only origin/main; } || die "couldn't update main in $clone: see above"
+    git -C "$clone" fetch --quiet origin || die "couldn't update main in $clone: see above"
+    program_first "$clone" origin/main || die "$no_program"
+    [[ $branch == main ]] || git -C "$clone" checkout --quiet main || die "couldn't switch $clone to main"
+    git -C "$clone" merge --quiet --ff-only origin/main || die "couldn't update main in $clone: see above"
   else
     tag=$(latest_release) || die "couldn't ask GitHub for the latest release: are you online?"
     [[ -n $tag ]] || die "there is no release yet, so nothing was changed"
+    get_release "$clone" "$tag" || die "couldn't switch $clone to $tag: see above"
+    program_first "$clone" "refs/tags/$tag" || die "$no_program"
     to_release "$clone" "$tag" || die "couldn't switch $clone to $tag: see above"
   fi
   # What is already right isn't worth a line. Of the new version, as the links may have changed.

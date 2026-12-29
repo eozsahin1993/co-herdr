@@ -116,11 +116,12 @@ start_herdr() {
 # first_look: the settings, as a table to change them in, before the first coordinator of a project starts.
 # Enter starts with what it shows. Not for who gave some in the command, or has set some for this project.
 first_look() {
-  local file status=0
+  local file files status=0
   if ! $typed || [[ -n $set_here || ! -x $settings_sh ]]; then return 0; fi
+  files=$("$settings_sh" --project "$project" files) || die "can't read the settings of $project, so nothing was started"
   while IFS= read -r file; do
     if [[ $file == */projects/"$project".md && -e $file ]]; then return 0; fi
-  done < <("$settings_sh" --project "$project" files)
+  done <<<"$files"
   busy "the settings"
   "$dashboard/fetch.sh" >/dev/null 2>&1 || status=1  # the program that shows them, if it isn't there
   calm
