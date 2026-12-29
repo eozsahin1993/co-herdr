@@ -1,14 +1,15 @@
 //! herdr's socket: a request costs far less than starting `herdr`, and herdr says there when another
-//! tab is shown.
+//! tab is shown. And what its config asks for, but for its theme: see ui/theme.rs.
 
 use crate::system::run;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use std::{env, thread};
+use std::{env, fs, thread};
 
 const MOVES: [&str; 5] = ["workspace.focused", "tab.focused", "workspace.closed", "tab.closed", "pane.moved"];
 
@@ -131,6 +132,48 @@ fn seated(list: &str, session: Option<&str>) -> Seats {
     seats
 }
 
+/// herdr's config file, as in sidebar.sh.
+fn config_path() -> PathBuf {
+    #[cfg(test)]
+    if let Some(home) = crate::world::home() {
+        return home.join(".config/herdr/config.toml");
+    }
+    let set = |name| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    set("HERDR_CONFIG_PATH")
+        .unwrap_or_else(|| set("XDG_CONFIG_HOME").unwrap_or_else(|| crate::home().join(".config")).join("herdr/config.toml"))
+}
+
+pub fn config() -> Option<String> {
+    Some(String::from_utf8_lossy(&fs::read(config_path()).ok()?).into_owned())
+}
+
+/// Whether herdr's config has that text, other than in a comment.
+pub fn mentions(text: &str) -> bool {
+    mentions_all(&[text])
+}
+
+/// In one line.
+pub fn mentions_all(texts: &[&str]) -> bool {
+    let has = |line: &str| !line.trim_start().starts_with('#') && texts.iter().all(|text| line.contains(text));
+    config().is_some_and(|config| config.lines().any(has))
+}
+
+/// How many columns herdr's sidebar starts with. One that was dragged since isn't known here.
+pub fn sidebar_width() -> i64 {
+    width_in(&config().unwrap_or_default())
+}
+
+/// Within its bounds, as herdr draws it. What isn't set is herdr's own.
+fn width_in(config: &str) -> i64 {
+    let number = |name: &str, own: i64| {
+        let set = |line: &str| line.trim_start().strip_prefix(name)?.trim_start().strip_prefix('=').map(str::to_owned);
+        config.lines().find_map(set).and_then(|value| value.split('#').next()?.trim().parse().ok()).unwrap_or(own)
+    };
+    let (least, most) = (number("sidebar_min_width", 18), number("sidebar_max_width", 36));
+    let (least, most) = if least <= most { (least, most) } else { (18, 36) };
+    number("sidebar_width", 26).clamp(least, most)
+}
+
 /// Whether this pane's tab is the one herdr shows, so that a hidden pane can rest. herdr has one
 /// focus for all screens attached to it: a tab that only a second screen shows counts as hidden, so
 /// a pane that rests still looks now and then. Where herdr can't tell, the pane is shown.
@@ -191,7 +234,7 @@ impl Shown {
         };
         self.changed.notify_all();
         if back {
-            crate::live::ring();
+            crate::bell::ring();
         }
     }
 
@@ -247,6 +290,16 @@ mod tests {
         ] {
             assert_eq!(seated(&format!("{sshd}{list}"), session), Seats { here, away }, "{list}");
         }
+    }
+
+    #[test]
+    fn the_sidebar_is_as_wide_as_herdr_draws_it() {
+        assert_eq!(width_in(""), 26);
+        assert_eq!(width_in("[ui]\r\nsidebar_width = 32 # mine\r\n"), 32);
+        assert_eq!(width_in("[ui]\n# sidebar_width = 30\nsidebar_width = 40"), 36);
+        assert_eq!(width_in("[ui]\nsidebar_width = 40\nsidebar_max_width = 60"), 40);
+        assert_eq!(width_in("[ui]\nsidebar_width = 10"), 18);
+        assert_eq!(width_in("[ui]\nsidebar_width = 40\nsidebar_min_width = 50\nsidebar_max_width = 30"), 36);
     }
 
     #[test]

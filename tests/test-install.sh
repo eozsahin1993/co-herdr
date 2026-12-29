@@ -265,7 +265,7 @@ the_settings_outlive_a_change_of_the_panes() {
   copy "$clone"; publish "$clone"
   # Nobody ran install.sh yet: it gets the program itself.
   passes "$settings" --project app set Merge me; equals "$("$settings" --project app get Merge)" me; fetched "$clone"
-  local one; for one in report/mod.rs settings/table.rs settings/tests/mod.rs; do echo "// changed" >>"$clone/dashboard/src/$one"; done; rm -r "$T/panes"
+  local one; for one in report/mod.rs settings/view/table.rs settings/tests/mod.rs; do echo "// changed" >>"$clone/dashboard/src/$one"; done; rm -r "$T/panes"
   equals "$("$settings" --project app get Merge)" me
   # Nor does a fetch take away the link that another one is just making. One that was stopped halfway goes.
   local key; key=$(basename "$clone"/dashboard/bin/settings-*)
@@ -274,7 +274,7 @@ the_settings_outlive_a_change_of_the_panes() {
   [[ -L $clone/dashboard/bin/$key.$$ && ! -L $clone/dashboard/bin/$key.999999 ]] || fail "$(ls "$clone/dashboard/bin")"
   rm "$clone/dashboard/bin/$key.$$"; rm -r "$T/panes"
   # But never one that may have other rules.
-  echo "// changed" >>"$clone/dashboard/src/settings/catalog.rs"
+  echo "// changed" >>"$clone/dashboard/src/settings/logic/catalog.rs"
   has_no_settings "$clone"
   publish "$clone"
   equals "$("$settings" --project app get Merge 2>/dev/null)" me; fetched "$clone"

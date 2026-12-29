@@ -2,8 +2,10 @@
 //! the names that they had in tests/test-settings.sh and tests/test-flip.sh, where those stay that need the script itself, its
 //! processes or its links. In a folder of its own, so that a change of the tests alone needs no new program.
 
+mod table;
+
 use super::*;
-use crate::settings::catalog::KEYS;
+use crate::settings::logic::catalog::KEYS;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};

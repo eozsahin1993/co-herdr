@@ -83,12 +83,23 @@ Before it publishes them, `panes.yml` runs the tests of the settings and the pan
 fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by chance, run it again,
 and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
 
-In `dashboard/src/`, each window has a folder with its own code and its tests: `report/`, `usage/` and `settings/`. What more
-than one of them uses is beside those folders. Only what a setting is, and which value is in force, is in `settings/` for all:
-`main.rs` and the report take that from there. A new window gets a folder too, with a type that is a `Screen`, and `main.rs`
-starts it by its name.
+In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings/`. In each are the same three, as a file or a
+folder of files, and `mod.rs`, which only joins them:
 
-Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's theme: write none anywhere else.
+- **`data`** asks and saves: herdr, git, GitHub, files, processes.
+- **`logic`** decides what is so, and says it as a type, without a color, a sign or a width.
+- **`view`** draws that. It asks nothing, and it only knows what time it is if it's told.
+
+For example, `report/data/project.rs` gets GitHub's `CHANGES_REQUESTED` for a pull request, `report/logic/topics.rs` makes
+`Review::ChangesRequested` of it, and `report/view/` makes that a red ✗ in the pane and "changes requested" in the chat. What a
+key does is logic too, and so is the selected row; what moves by itself is the view's. A change of how something looks then
+touches only a view. `tests/test-windows.sh` finds what is mixed, also in a new window: that gets such a folder, with a type that
+is a `Screen`, and `main.rs` starts it by its name.
+
+What more than one window uses is beside those folders, and what they draw with is in `ui/`. Only what a setting is, and which
+value is in force, is in `settings/` for all: `main.rs` and the report take that from there.
+
+Every color comes from `dashboard/src/ui/theme.rs`, so that it follows herdr's theme: write none anywhere else.
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
 `dashboard/binary.sh`.
 
@@ -134,7 +145,7 @@ A setting is one of two things:
   becomes is up to the tool's file in [`agents/`](../agents/README.md), and a value only goes to the tool it was written for.
 
 What only one tool has belongs in that tool's own settings, not here. The settings are listed in
-`dashboard/src/settings/catalog.rs`: give a new one a name in `Key` there, and the compiler says what else it needs, such as its
+`dashboard/src/settings/logic/catalog.rs`: give a new one a name in `Key` there, and the compiler says what else it needs, such as its
 values, the words for them and from when a change counts. The table of `heel settings`, the chat and `settings.sh` go by that,
 so they need no change. A new one also gets a flag of `heel`, and `heel help`, [Settings](settings.md) and the heel-settings
 skill name it.
