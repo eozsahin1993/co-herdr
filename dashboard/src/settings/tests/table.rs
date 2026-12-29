@@ -1,11 +1,10 @@
 //! The table to change the settings in, without the files: what it shows, and what a key does.
 
 use crate::press::{Press, Then};
-use crate::settings::data::place::Project;
-use crate::settings::data::saving::NOTHING;
 use crate::settings::logic::commands::Told;
+use crate::settings::logic::in_force::Project;
 use crate::settings::logic::rows::{Choice, Content, Row};
-use crate::settings::logic::table::{Facts, Job, Note, State, SEEN};
+use crate::settings::logic::table::{Facts, Job, Note, State, NOTHING, SEEN};
 use crate::settings::view::{pane, print};
 use crate::settings::Table;
 use crate::ui::draw::{fit, paint_plain, pressed, s};
@@ -113,7 +112,7 @@ fn shown(state: &State, cols: i64, rows: i64) -> Vec<String> {
 
 fn keys(state: &mut State, keys: &[Press]) {
     for &key in keys {
-        state.press(key);
+        state.press(key, Instant::now());
     }
 }
 
@@ -137,7 +136,7 @@ fn done(state: &mut State) {
     while let Some(job) = state.jobs.pop_front() {
         state.busy = true;
         let content = state.facts.content.clone();
-        state.saved(job, Ok(String::new()), Some(content));
+        state.saved(job, Ok(String::new()), Some(content), Instant::now());
     }
 }
 
@@ -337,7 +336,7 @@ fn what_someone_else_changed_since_is_not_undone() {
     state.jobs.pop_front();
     let job = state.jobs.pop_front().unwrap();
     assert_eq!(args(&job), ["back", "Review", "none", "thorough", "- Merge:"]);
-    assert!(!state.saved(job, Ok("Review was changed".to_owned()), Some(theirs)));
+    assert!(!state.saved(job, Ok("Review was changed".to_owned()), Some(theirs), Instant::now()));
     assert_eq!((of(&state, "Review").0, state.facts.changes.len()), (Some("skim"), 0));
     assert!(shown(&state, 110, 40).contains(&"  ✗ Not undone: Review was changed".to_owned()));
 }
@@ -349,9 +348,9 @@ fn undo_goes_back_to_what_was_saved_if_a_later_flip_was_not() {
     let (job, one) = (state.jobs.pop_front().unwrap(), state.facts.content.clone());
     state.busy = true;
     keys(&mut state, &[Press::Right]);
-    state.saved(job, Ok(String::new()), Some(one.clone()));
+    state.saved(job, Ok(String::new()), Some(one.clone()), Instant::now());
     let job = state.jobs.pop_front().unwrap();
-    state.saved(job, Err("no".to_owned()), Some(one));
+    state.saved(job, Err("no".to_owned()), Some(one), Instant::now());
     keys(&mut state, &[Press::Char('u')]);
     assert_eq!(args(&state.jobs[0]), ["back", "Review", "none", "thorough", "- Merge:"]);
 }
@@ -363,7 +362,7 @@ fn what_was_not_saved_is_said_and_shown_as_it_is() {
     keys(&mut state, &[Press::Right, Press::Char('q')]);
     assert_eq!(state.ending, Some(false));
     let job = state.jobs.pop_front().unwrap();
-    let ends = state.saved(job, Err("can't write it".to_owned()), Some(before.clone()));
+    let ends = state.saved(job, Err("can't write it".to_owned()), Some(before.clone()), Instant::now());
     assert!(!ends, "the user has to see it");
     assert_eq!((&state.facts.content, state.facts.changes.len()), (&before, 0));
     assert!(shown(&state, 110, 40).contains(&"  ✗ Not saved: Review: can't write it".to_owned()));
@@ -376,14 +375,14 @@ fn what_was_not_saved_is_said_although_more_is_on_its_way() {
     keys(&mut state, &[Press::Right, Press::Row(2), Press::Right, Press::Char('q')]);
     assert_eq!((state.jobs.len(), state.facts.changes.len()), (2, 2));
     let job = state.jobs.pop_front().unwrap();
-    assert!(!state.saved(job, Err("can't write it".to_owned()), Some(before.clone())));
+    assert!(!state.saved(job, Err("can't write it".to_owned()), Some(before.clone()), Instant::now()));
     assert_eq!(state.facts.changes.iter().map(|change| change.parts[0].key.as_str()).collect::<Vec<_>>(), ["PRs"]);
     done(&mut state);
     assert!(shown(&state, 110, 40).contains(&"  ✗ Not saved: Review: can't write it".to_owned()));
     // An undo that failed can be tried again.
     keys(&mut state, &[Press::Char('u')]);
     let job = state.jobs.pop_front().unwrap();
-    state.saved(job, Err("PRs: no".to_owned()), None);
+    state.saved(job, Err("PRs: no".to_owned()), None, Instant::now());
     assert_eq!(state.facts.changes.len(), 1);
     assert!(shown(&state, 110, 40).contains(&"  ✗ Not undone: PRs: no".to_owned()));
 }
@@ -396,22 +395,22 @@ fn at_the_first_start_enter_goes_on_and_q_does_not() {
         state
     };
     let mut state = start();
-    assert_eq!((state.press(Press::Char('q')), state.went_on), (Then::End, false));
-    assert_eq!((state.press(Press::Enter), state.went_on), (Then::End, true));
+    assert_eq!((state.press(Press::Char('q'), Instant::now()), state.went_on), (Then::End, false));
+    assert_eq!((state.press(Press::Enter, Instant::now()), state.went_on), (Then::End, true));
     // With a change on its way, once that is saved, and not if it couldn't be.
     for (said, goes) in [(Ok(String::new()), true), (Err("no".to_owned()), false)] {
         let mut state = start();
         keys(&mut state, &[Press::Right]);
-        assert_eq!((state.press(Press::Enter), state.went_on), (Then::Draw, false));
+        assert_eq!((state.press(Press::Enter, Instant::now()), state.went_on), (Then::Draw, false));
         let (job, content) = (state.jobs.pop_front().unwrap(), state.facts.content.clone());
-        assert_eq!((state.saved(job, said, Some(content)), state.went_on), (goes, goes));
+        assert_eq!((state.saved(job, said, Some(content), Instant::now()), state.went_on), (goes, goes));
     }
     // An enter that was on its way when it failed doesn't go on. Once that could be read, it does.
     let mut state = start();
     state.facts.failed = Some(("no".to_owned(), Instant::now()));
-    assert_eq!((state.press(Press::Enter), state.went_on), (Then::Draw, false));
+    assert_eq!((state.press(Press::Enter, Instant::now()), state.went_on), (Then::Draw, false));
     state.facts.failed = Some(("no".to_owned(), Instant::now().checked_sub(SEEN * 2).unwrap()));
-    assert_eq!((state.press(Press::Enter), state.went_on), (Then::End, true));
+    assert_eq!((state.press(Press::Enter, Instant::now()), state.went_on), (Then::End, true));
     // A typed model has its own enter.
     let mut state = start();
     keys(&mut state, &[Press::Row(4), Press::Char('t'), Press::Char('x'), Press::Enter]);
@@ -442,7 +441,7 @@ fn ctrl_c_starts_nothing_even_after_enter() {
     let saves = Arc::clone(&table);
     let saving = thread::spawn(move || {
         thread::sleep(Duration::from_millis(100));
-        assert!(saves.lock().saved(job, Ok(String::new()), Some(content)));
+        assert!(saves.lock().saved(job, Ok(String::new()), Some(content), Instant::now()));
         saves.news.notify_all();
     });
     assert_eq!(table.leave(), (None, NOTHING));
@@ -454,11 +453,11 @@ fn ctrl_c_starts_nothing_even_after_enter() {
 #[test]
 fn it_ends_once_all_is_saved() {
     let mut state = state(TABLE);
-    assert_eq!(state.press(Press::Char('q')), Then::End);
+    assert_eq!(state.press(Press::Char('q'), Instant::now()), Then::End);
     keys(&mut state, &[Press::Right]);
-    assert_eq!(state.press(Press::Char('q')), Then::Draw);
+    assert_eq!(state.press(Press::Char('q'), Instant::now()), Then::Draw);
     let (job, content) = (state.jobs.pop_front().unwrap(), state.facts.content.clone());
-    assert!(state.saved(job, Ok(String::new()), Some(content)));
+    assert!(state.saved(job, Ok(String::new()), Some(content), Instant::now()));
 }
 
 #[test]

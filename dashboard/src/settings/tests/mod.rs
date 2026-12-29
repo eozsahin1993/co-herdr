@@ -5,10 +5,11 @@
 mod table;
 
 use super::data::agents::Agents;
-use super::data::place::{Place, Project};
+use super::data::editor::{called, Editor};
+use super::data::place::Place;
 use super::logic::catalog::{Key, KEYS};
-use super::logic::commands::{called, Told, Wrong};
-use super::logic::in_force::Settings;
+use super::logic::commands::{Told, Wrong};
+use super::logic::in_force::Project;
 use super::view::print;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -208,9 +209,9 @@ impl App {
 
     /// Tidy up, with someone else at work: `work` gets the file that is about to be looked at the last time, or was just now.
     fn tidy_with(&mut self, work: impl FnMut(&str, bool) + 'static) -> Option<Wrong> {
-        let settings = Settings::new(&self.place, &Project::named("app"));
-        *settings.files.meanwhile.borrow_mut() = Some(Box::new(work));
-        self.heard(settings.run(&["tidy"]))
+        let editor = Editor::new(&self.place, &Project::named("app"));
+        *editor.files.meanwhile.borrow_mut() = Some(Box::new(work));
+        self.heard(editor.run(&["tidy"]))
     }
 }
 
@@ -1065,15 +1066,15 @@ fn an_error_while_setting_never_loses_an_exception() {
         app.passes("--shared | set | Review | thorough");
         app.write(&app.file(), before);
         let folder = format!("{}/projects", app.place.data);
-        let settings = Settings::new(&app.place, &Project::named("app"));
+        let editor = Editor::new(&app.place, &Project::named("app"));
         let (closed, mut at) = (folder.clone(), 0);
-        *settings.files.meanwhile.borrow_mut() = Some(Box::new(move |_: &str, _| {
+        *editor.files.meanwhile.borrow_mut() = Some(Box::new(move |_: &str, _| {
             if at == step {
                 mode(&closed, 0o500);
             }
             at += 1;
         }));
-        let wrong = app.heard(settings.run(&["set", "Review", "thorough"]));
+        let wrong = app.heard(editor.run(&["set", "Review", "thorough"]));
         mode(&folder, 0o700);
         let after = app.read(&app.file());
         assert!(after.contains("except docs") && after.matches("- Review").count() == 1, "step {step}: {after}");
@@ -1849,8 +1850,8 @@ fn without_a_project_nothing_is_written_for_one() {
     ];
     for call in calls {
         for is_one in [false, true] {
-            let settings = Settings::new(&app.place, &Project { name: String::new(), is_one });
-            let said = settings.run(&words(call));
+            let editor = Editor::new(&app.place, &Project { name: String::new(), is_one });
+            let said = editor.run(&words(call));
             assert!(matches!(app.heard(said), Some(Wrong::Said(_))), "{call}");
             assert!(app.out.contains("So nothing was changed") && app.out.contains("--project <name>"), "{call}: {}", app.out);
         }
@@ -1865,7 +1866,7 @@ fn without_a_project_it_says_so_when_it_reads() {
     app.passes("--shared | set | Review | skim");
     app.passes("--shared | add | English only");
     let nowhere = Project { name: String::new(), is_one: false };
-    let read = |app: &App, call: &str| Settings::new(&app.place, &nowhere).run(&words(call));
+    let read = |app: &App, call: &str| Editor::new(&app.place, &nowhere).run(&words(call));
     let refused = |app: &App, call: &str| match read(app, call) {
         (told, Some(Wrong::Said(why))) if told.is_empty() => why,
         (told, _) => panic!("{call}: it told {} things", told.len()),
@@ -1903,7 +1904,7 @@ fn without_a_project_it_says_so_when_it_reads() {
         assert_eq!(app.all(), before);
     }
     // What is for all of them needs none.
-    let (told, wrong) = Settings::new(&app.place, &nowhere).for_all(true).run(&words("set | Review | none"));
+    let (told, wrong) = Editor::new(&app.place, &nowhere).for_all(true).run(&words("set | Review | none"));
     assert!(wrong.is_none() && !told.iter().any(Told::is_warning));
     let (told, _) = read(&app, "get | Review");
     assert!(matches!(told.last(), Some(Told::Said(value)) if value == "none"));

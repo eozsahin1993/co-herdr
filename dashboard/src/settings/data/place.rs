@@ -1,7 +1,7 @@
 //! Where the settings are, and whose: which project a folder is.
 
 use super::agents::Agents;
-use super::files::Result;
+use crate::settings::logic::in_force::{Project, Result};
 use crate::settings::logic::lines::text;
 use crate::system::run_within;
 use std::os::unix::fs::MetadataExt;
@@ -54,19 +54,7 @@ impl Place {
     }
 }
 
-/// Which project a folder is: the repo that it's in, by its main checkout's folder name, or the folder itself outside a repo.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Project {
-    pub name: String,
-    /// Whether it's one without any settings yet.
-    pub is_one: bool,
-}
-
 impl Project {
-    pub fn named(name: &str) -> Self {
-        Project { name: name.to_owned(), is_one: true }
-    }
-
     /// This folder. With `here`, it's a project even outside a repo. It fails if git can't say whether it's in one: by the
     /// folder's name, a worktree would be another project, without the settings of its own.
     pub fn here(here: bool) -> Result<Self> {

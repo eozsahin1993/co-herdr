@@ -1,25 +1,17 @@
 //! What a setting has to know about a kind of agent: whether there is a file for it in agents/, and what that says. Only
 //! those files know what is special about an agent, so they are asked, with the bash that they are written for.
 
-use super::files::{readable, Result};
+use super::files::{path, readable};
+use crate::settings::logic::in_force::Result;
 use crate::settings::logic::lines::{bytes, text};
+use crate::settings::logic::rows::Offers;
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::fs;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
-
-/// As in agents/load.sh: what leads and workers run on unless the setting `Agent` says otherwise, and what coordinators do.
-pub const DEFAULT: &str = "claude";
-pub const COORDINATOR: &str = "claude";
-
-/// What the table offers for one.
-#[derive(Clone, Default)]
-pub struct Offers {
-    pub models: Vec<String>,
-    pub efforts: Vec<String>,
-}
 
 pub struct Agents {
     /// The folder agents/ of the clone.
@@ -36,17 +28,15 @@ impl Agents {
         Agents { folder: folder.to_owned(), data: data.to_owned(), apart, offers: Mutex::default() }
     }
 
-    /// The tool's name as the user knows it.
-    pub fn tool(kind: &str) -> &str {
-        if kind == "claude" {
-            "Claude Code"
-        } else {
-            kind
-        }
+    /// Those that there is a file for.
+    pub fn all(&self) -> Vec<String> {
+        let files = fs::read_dir(path(&self.folder)).into_iter().flatten().flatten();
+        let kinds = files.filter_map(|file| Some(file.file_name().to_str()?.strip_suffix(".sh")?.to_owned()));
+        kinds.filter(|kind| self.has(kind)).collect()
     }
 
     /// Whether there is a file for it, as has_agent in agents/load.sh.
-    pub fn has(&self, kind: &str) -> bool {
+    fn has(&self, kind: &str) -> bool {
         let named = kind.starts_with(|first: char| first.is_ascii_lowercase())
             && kind.bytes().all(|letter| letter.is_ascii_lowercase() || letter.is_ascii_digit() || letter == b'-');
         named && kind != "load" && readable(&format!("{}/{kind}.sh", self.folder))
@@ -113,19 +103,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_defaults_are_those_of_the_scripts() {
-        let load = include_str!("../../../../agents/load.sh");
-        for line in [format!("\ndefault_agent={DEFAULT}\n"), format!("\ncoordinator_agent={COORDINATOR}\n")] {
-            assert!(load.contains(&line), "{line}");
-        }
-    }
-
-    #[test]
     fn an_agent_is_one_that_there_is_a_file_for() {
         let agents = Agents::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../agents"), "/nowhere", true);
-        assert!(agents.has("claude"));
+        assert!(agents.has("claude") && agents.all().contains(&"claude".to_owned()));
         for kind in ["", "load", "other", "Claude", "../agents/claude", "claude.sh", "9claude"] {
-            assert!(!agents.has(kind), "{kind}");
+            assert!(!agents.has(kind) && !agents.all().contains(&kind.to_owned()), "{kind}");
         }
         assert!(agents.offers("claude").models.contains(&"opus".to_owned()));
         assert!(agents.offers("claude").efforts.contains(&"high".to_owned()));

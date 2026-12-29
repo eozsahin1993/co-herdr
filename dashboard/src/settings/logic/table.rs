@@ -235,6 +235,8 @@ pub struct State {
     pub went_on: bool,
 }
 
+/// The exit status that says that no coordinator is to start.
+pub const NOTHING: i32 = 3;
 /// How long it's said at least that something wasn't saved.
 pub const SEEN: Duration = Duration::from_secs(1);
 
@@ -387,9 +389,9 @@ impl State {
         Then::Draw
     }
 
-    pub fn press(&mut self, press: Press) -> Then {
+    pub fn press(&mut self, press: Press, now: Instant) -> Then {
         // It was there for long enough to be read, and isn't gone with a key that was already on its way.
-        self.facts.failed.take_if(|(_, since)| since.elapsed() > SEEN);
+        self.facts.failed.take_if(|(_, since)| now.saturating_duration_since(*since) > SEEN);
         if let Some(text) = &mut self.facts.typing {
             match press {
                 Press::Char(' ') if text.is_empty() || text.ends_with(' ') => {}
@@ -409,7 +411,7 @@ impl State {
                 Press::Esc => self.facts.typing = None,
                 Press::Row(_) | Press::Flip(..) | Press::Pick(_) | Press::All(_) => {
                     self.facts.typing = None;
-                    return self.press(press);
+                    return self.press(press, now);
                 }
                 _ => {}
             }
@@ -420,7 +422,7 @@ impl State {
             Press::Down => self.go(self.facts.at + 1),
             Press::Left => self.step(-1),
             Press::Right => self.step(1),
-            Press::Tab => return self.press(Press::All(!self.facts.all)),
+            Press::Tab => return self.press(Press::All(!self.facts.all), now),
             Press::All(all) => {
                 if self.facts.content.project.is_some() && all != self.facts.all {
                     self.facts.all = all;
@@ -455,16 +457,16 @@ impl State {
     }
 
     /// A job is done: what it said, and all as it is now, if that could be read. Whether the pane may end.
-    pub fn saved(&mut self, job: Job, said: Result<String, String>, content: Option<Content>) -> bool {
+    pub fn saved(&mut self, job: Job, said: Result<String, String>, content: Option<Content>, now: Instant) -> bool {
         self.busy = false;
         let said = match said {
             Err(errors) => {
-                self.failed(&job, &clean(&errors), content.as_ref());
+                self.failed(&job, &clean(&errors), content.as_ref(), now);
                 None
             }
             // Someone else changed it since, so it was left alone.
             Ok(why) if job.pick.is_none() && !why.is_empty() => {
-                self.wrong(format!("Not undone: {}", clean(&why)));
+                self.wrong(format!("Not undone: {}", clean(&why)), now);
                 None
             }
             Ok(said) => Some(said),
@@ -489,22 +491,22 @@ impl State {
     }
 
     /// It's said wherever the user is by now, and before the pane ends.
-    fn wrong(&mut self, what: String) {
-        self.facts.failed = Some((what, Instant::now()));
+    fn wrong(&mut self, what: String, now: Instant) {
+        self.facts.failed = Some((what, now));
         self.ending = None;
         self.goes_on = false;
     }
 
     /// It wasn't saved, and what wasn't done can't be undone.
-    fn failed(&mut self, job: &Job, why: &str, content: Option<&Content>) {
+    fn failed(&mut self, job: &Job, why: &str, content: Option<&Content>, now: Instant) {
         let content = content.unwrap_or(&self.facts.content);
         let (all, key) = (job.change.all, &job.change.parts[0].key);
         let name = content.row(key).map_or(key, |row| if row.part.is_empty() { &row.label } else { &row.key });
         let what = if job.pick.is_some() { "Not saved" } else { "Not undone" };
         let what = if why.contains(name.as_str()) { format!("{what}: {why}") } else { format!("{what}: {name}: {why}") };
-        let now = |part: &Part| content.row(&part.key).and_then(|row| row.set(all).clone());
-        let now: Vec<Option<String>> = job.change.parts.iter().map(now).collect();
-        self.wrong(what);
+        let is = |part: &Part| content.row(&part.key).and_then(|row| row.set(all).clone());
+        let is: Vec<Option<String>> = job.change.parts.iter().map(is).collect();
+        self.wrong(what, now);
         if job.pick.is_none() {
             self.facts.changes.push(job.change.clone());
             return;
@@ -513,7 +515,7 @@ impl State {
             return; // it was changed again since
         }
         // The changes from where it still is on didn't happen. Or else the last one got this far.
-        let was = |change: &Change| change.parts.iter().map(|part| &part.before).eq(&now);
+        let was = |change: &Change| change.parts.iter().map(|part| &part.before).eq(&is);
         let from = self.facts.changes.iter().rposition(|change| change.is_like(&job.change) && was(change));
         if let Some(from) = from {
             let mut at = 0;
@@ -522,10 +524,25 @@ impl State {
                 at <= from || !change.is_like(&job.change)
             });
         } else if let Some(change) = self.facts.changes.iter_mut().rev().find(|change| change.is_like(&job.change)) {
-            for (part, now) in change.parts.iter_mut().zip(now) {
-                part.after = now;
+            for (part, is) in change.parts.iter_mut().zip(is) {
+                part.after = is;
             }
         }
+    }
+
+    /// What to say in the end, if something went wrong, and the exit status. Whether the user went on when they left, and whether
+    /// it took too long to save the rest.
+    pub fn end_with(&self, went_on: bool, is_late: bool) -> (Option<String>, i32) {
+        let wrong = match &self.facts.failed {
+            _ if is_late => Some("The last change may not be saved: see heel settings"),
+            failed => failed.as_ref().map(|(why, _)| why.as_str()),
+        };
+        let status = match (self.facts.start, went_on) {
+            (true, true) => 0,
+            (true, false) => NOTHING,
+            _ => i32::from(wrong.is_some()),
+        };
+        (wrong.map(|wrong| format!("heel: {wrong}")), status)
     }
 
     /// Take what the files say now, also if someone else changed them.

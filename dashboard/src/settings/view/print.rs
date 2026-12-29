@@ -6,16 +6,16 @@ use crate::settings::logic::commands::{Reader, Told};
 use crate::settings::logic::in_force::Whose;
 use crate::settings::logic::lines::as_items;
 use crate::settings::logic::rows::{Choice, Content, Row};
-use crate::settings::logic::summary::{Facts, Runs, Setting, Short};
+use crate::settings::logic::summary::{Runs, Setting, Short, Summary};
 use std::fmt::{self, Display, Formatter};
 
 /// What a command has to say, in words. In a terminal, headings can be bold.
 pub fn text(told: &Told, bold: bool) -> String {
     match told {
         Told::Said(text) | Told::Warned(text) => text.clone(),
-        Told::All(Reader::Agent, facts) => for_agent(facts),
-        Told::All(Reader::Chat, facts) => for_people(facts, For::Chat),
-        Told::All(Reader::Terminal, facts) => for_people(facts, For::Terminal(bold)),
+        Told::All(Reader::Agent, summary) => for_agent(summary),
+        Told::All(Reader::Chat, summary) => for_people(summary, For::Chat),
+        Told::All(Reader::Terminal, summary) => for_people(summary, For::Terminal(bold)),
         Told::Short(short, with_rules) => in_short(short, *with_rules),
         Told::Table(content) => content.to_string(),
     }
@@ -99,10 +99,10 @@ fn table(rows: &[Cells]) -> Vec<String> {
 }
 
 /// All of it: each setting in force, the user's rules and "Next up".
-fn for_agent(facts: &Facts) -> String {
-    let whose = if facts.for_all { "all your projects" } else { &facts.project };
+fn for_agent(summary: &Summary) -> String {
+    let whose = if summary.for_all { "all your projects" } else { &summary.project };
     let mut text = format!("Settings of {whose}\n\n| Setting | In force | From | Default |\n|---|---|---|---|");
-    for Setting { key, value, whose, others, wrong, passed } in &facts.settings {
+    for Setting { key, value, whose, others, wrong, passed } in &summary.settings {
         let from = match (whose, others) {
             (Whose::Project, Some(others)) => format!("**this project** (all others: {others})"),
             (Whose::Project, None) => "**this project**".to_owned(),
@@ -119,22 +119,22 @@ fn for_agent(facts: &Facts) -> String {
         }
         text += &format!("\n| {} | {now} | {from} | {} |", key.name(), is(key.default()));
     }
-    if let Some(file) = &facts.merge_for_all {
+    if let Some(file) = &summary.merge_for_all {
         text += &format!("\n\nMerge in {file} does nothing: who merges is set in each project.");
     }
     for (title, lines) in [
-        ("More about the settings of this project", &facts.more),
-        ("More about the settings for all projects", &facts.more_for_all),
-        ("Rules for all projects", &facts.rules_for_all),
-        ("Rules for this project", &facts.rules),
-        ("Next up", &facts.next),
+        ("More about the settings of this project", &summary.more),
+        ("More about the settings for all projects", &summary.more_for_all),
+        ("Rules for all projects", &summary.rules_for_all),
+        ("Rules for this project", &summary.rules),
+        ("Next up", &summary.next),
     ] {
         if !lines.is_empty() {
             text += &format!("\n\n{title}:\n\n{}", lines.join("\n"));
         }
     }
     text += "\n\nFiles:";
-    for name in &facts.files {
+    for name in &summary.files {
         text += &format!("\n- {name}");
     }
     text
@@ -188,15 +188,15 @@ fn role_row(Runs { tool, model, effort, whose, others }: &Runs) -> Cells {
 }
 
 /// For the user, a line per setting.
-fn rows(facts: &Facts) -> Vec<Cells> {
+fn rows(summary: &Summary) -> Vec<Cells> {
     let mut rows = Vec::new();
-    for Setting { key, value, whose, others, .. } in &facts.settings {
+    for Setting { key, value, whose, others, .. } in &summary.settings {
         if key.role().is_some() {
-            rows.extend(facts.runs.iter().find(|runs| runs.model.key == *key).map(role_row));
+            rows.extend(summary.runs.iter().find(|runs| runs.model.key == *key).map(role_row));
             continue;
         }
         let label = key.label().to_owned();
-        rows.push(if facts.for_all && *key == Key::Merge {
+        rows.push(if summary.for_all && *key == Key::Merge {
             [label, "set in each project".to_owned(), "each project".to_owned()]
         } else {
             [label, key.in_words(value), from(*whose, others.as_ref().map(|others| key.said(others).to_owned()))]
@@ -206,15 +206,15 @@ fn rows(facts: &Facts) -> Vec<Cells> {
 }
 
 /// The settings and the rules, and how to change them.
-fn for_people(facts: &Facts, to: For) -> String {
+fn for_people(summary: &Summary, to: For) -> String {
     let heading = |text: &str| match to {
         For::Chat => format!("**{text}**"),
         For::Terminal(true) => format!("\x1b[1m{text}\x1b[0m"),
         For::Terminal(false) => text.to_owned(),
     };
-    let whose = if facts.for_all { "all your projects" } else { &facts.project };
+    let whose = if summary.for_all { "all your projects" } else { &summary.project };
     let mut lines = vec![heading(&format!("Settings of {whose}")), String::new()];
-    let rows = rows(facts);
+    let rows = rows(summary);
     if to == For::Chat {
         // The user may be on the phone: a narrow table.
         lines.extend(["| Setting | Value | From |", "|---|---|---|"].map(str::to_owned));
@@ -231,13 +231,13 @@ fn for_people(facts: &Facts, to: For) -> String {
         lines.extend(table(&[titles]).iter().map(|line| heading(line)));
         lines.extend(table(&rows));
     }
-    if facts.merge_for_all.is_some() {
+    if summary.merge_for_all.is_some() {
         lines.push("\nMerge for all projects does nothing: who merges is set in each project.".to_owned());
     }
     for (title, rules) in [
-        ("More about these settings", &[&facts.more[..], &facts.more_for_all].concat()),
-        ("Rules for all projects", &facts.rules_for_all),
-        ("Rules for this project", &facts.rules),
+        ("More about these settings", &[&summary.more[..], &summary.more_for_all].concat()),
+        ("Rules for all projects", &summary.rules_for_all),
+        ("Rules for this project", &summary.rules),
     ] {
         let items = as_items(rules);
         if items.is_empty() {
@@ -318,7 +318,7 @@ mod tests {
     #[test]
     fn made_up_settings_are_told_to_a_chat_and_a_terminal() {
         let (model, effort) = (Key::Model(Role::Lead), Key::Effort(Role::Lead));
-        let facts = Facts {
+        let summary = Summary {
             project: "shop".to_owned(),
             settings: vec![
                 Setting { others: Some("skim".to_owned()), ..setting(Key::Review, "none", Whose::Project) },
@@ -334,7 +334,7 @@ mod tests {
                 others: None,
             }],
             rules: vec!["- Write tests".to_owned()],
-            ..Facts::default()
+            ..Summary::default()
         };
         let chat = "\
 **Settings of shop**
@@ -350,7 +350,7 @@ mod tests {
 - Write tests
 
 To change something";
-        let told = for_people(&facts, For::Chat);
+        let told = for_people(&summary, For::Chat);
         assert_eq!(told.split_once(", say what").map(|(before, _)| before), Some(chat));
         let terminal = "\
 \x1b[1mSettings of shop\x1b[0m
@@ -366,7 +366,7 @@ Lead model         opus, at its default effort              all projects
 - Write tests
 
 To change them";
-        let told = for_people(&facts, For::Terminal(true));
+        let told = for_people(&summary, For::Terminal(true));
         assert_eq!(told.split_once(": heel settings").map(|(before, _)| before), Some(terminal));
         let short = |review: &str, rules: &[&str]| Short {
             review: review.to_owned(),

@@ -1,10 +1,17 @@
 //! All that there is to show in the table of `heel settings`: a row for each setting, what it can be, and the user's rules.
 
 use super::catalog::{Key, KEYS};
-use super::in_force::Settings;
-use super::lines::as_items;
-use crate::settings::data::agents::Agents;
-use crate::settings::data::files::{In, Result};
+use super::in_force::{Result, Settings};
+use super::lines::{as_items, In};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// What an agent has to choose from.
+#[derive(Clone, Default)]
+pub struct Offers {
+    pub models: Vec<String>,
+    pub efforts: Vec<String>,
+}
 
 /// One value that a setting can have.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,19 +61,24 @@ pub struct Content {
     pub rules: Vec<(bool, String)>,
 }
 
-impl Content {
-    pub fn of(settings: &mut Settings) -> Result<Self> {
-        settings.for_all_outside();
-        if settings.is_shared {
-            settings.files.take_as(In::Notes, Default::default());
-        } else {
-            settings.files.read_untidied()?;
+impl Settings {
+    /// What the table goes by: outside a project only what is for all of them, and nothing is written for it.
+    pub fn for_the_table(&mut self) -> Result<()> {
+        self.for_all_outside();
+        if self.is_shared {
+            self.take_as(In::Notes, Default::default());
+            return Ok(());
         }
-        let (settings, files) = (&*settings, &settings.files);
-        let all = settings.is_shared;
+        self.read_untidied()
+    }
+}
+
+impl Content {
+    /// Given what each agent offers that a role runs on.
+    pub fn of(settings: &Settings, offers: &HashMap<String, Arc<Offers>>) -> Result<Self> {
         let mut content = Content {
-            files: [&files.shared, &files.own, &files.notes].map(String::clone).to_vec(),
-            project: (!all).then(|| files.project.clone()),
+            files: settings.files.iter().map(|file| file.path.clone()).collect(),
+            project: (!settings.is_shared).then(|| settings.project.name.clone()),
             ..Content::default()
         };
         for key in KEYS {
@@ -74,9 +86,9 @@ impl Content {
                 continue; // the roles have it
             }
             content.rows.extend(tool(settings, key)?);
-            content.rows.push(row(settings, key)?);
+            content.rows.push(row(settings, key, offers)?);
         }
-        let rules = [(true, files.said(In::Shared)?.rules(true)), (false, files.said(In::Notes)?.rules(false))];
+        let rules = [(true, settings.said(In::Shared)?.rules(true)), (false, settings.said(In::Notes)?.rules(false))];
         for (all, rules) in rules {
             content.rules.extend(as_items(&rules).into_iter().map(|rule| (all, rule[2..].to_owned())));
         }
@@ -89,7 +101,7 @@ fn tool(settings: &Settings, key: Key) -> Result<Option<Row>> {
     use super::catalog::Role::{Coordinator, Lead, Worker};
     let Key::Model(role) = key else { return Ok(None) };
     let on = settings.runs_on(role)?;
-    let tool = Agents::tool(&on);
+    let tool = super::catalog::tool(&on);
     let runs = match role {
         Coordinator => "the coordinator runs",
         Lead => "leads run",
@@ -106,7 +118,7 @@ fn tool(settings: &Settings, key: Key) -> Result<Option<Row>> {
     }))
 }
 
-fn row(settings: &Settings, key: Key) -> Result<Row> {
+fn row(settings: &Settings, key: Key, offers: &HashMap<String, Arc<Offers>>) -> Result<Row> {
     let mut flags = Vec::new();
     let mut set = |file: In, name: &str| -> Result<(Option<String>, String, bool)> {
         let value = settings.counts(file, key)?;
@@ -114,7 +126,7 @@ fn row(settings: &Settings, key: Key) -> Result<Row> {
         if wrong {
             flags.push(format!("{name}-wrong"));
         }
-        let place = settings.files.said(file)?.place(key);
+        let place = settings.said(file)?.place(key);
         Ok(((!value.is_empty()).then_some(value), place.below, place.more))
     };
     let nothing = (None, String::new(), false);
@@ -134,9 +146,10 @@ fn row(settings: &Settings, key: Key) -> Result<Row> {
     let mut tool = String::new();
     if let Some(role) = key.role() {
         let on = settings.runs_on(role)?;
-        tool = Agents::tool(&on).to_owned();
-        let offers = settings.place.agents.offers(&on);
-        choices.extend_from_slice(if let Key::Model(_) = key { &offers.models } else { &offers.efforts });
+        tool = super::catalog::tool(&on).to_owned();
+        if let Some(offers) = offers.get(&on) {
+            choices.extend_from_slice(if let Key::Model(_) = key { &offers.models } else { &offers.efforts });
+        }
     }
     let choice = |value: String| Choice { shown: key.said(&value).to_owned(), help: key.help(&value, &tool), value };
     Ok(Row {

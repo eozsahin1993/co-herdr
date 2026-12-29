@@ -1,6 +1,19 @@
 //! The settings there are: what each can be, what counts without a line of its own, and the words for it. To add one,
 //! give it a name in `Key` and follow the compiler: the table, the chat and the commands of settings.sh go by this.
 
+/// As in agents/load.sh: what leads and workers run on unless the setting `Agent` says otherwise, and what coordinators do.
+pub const DEFAULT: &str = "claude";
+pub const COORDINATOR: &str = "claude";
+
+/// The tool of an agent, by the name that the user knows.
+pub fn tool(kind: &str) -> &str {
+    if kind == "claude" {
+        "Claude Code"
+    } else {
+        kind
+    }
+}
+
 /// Who has a model and an effort.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -382,6 +395,14 @@ pub fn animated(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_defaults_are_those_of_the_scripts() {
+        let load = include_str!("../../../../agents/load.sh");
+        for line in [format!("\ndefault_agent={DEFAULT}\n"), format!("\ncoordinator_agent={COORDINATOR}\n")] {
+            assert!(load.contains(&line), "{line}");
+        }
+    }
 
     #[test]
     fn each_name_is_its_own_and_every_default_can_be_set() {
