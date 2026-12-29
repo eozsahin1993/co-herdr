@@ -90,10 +90,12 @@ links_to_what_is_gone_are_removed() {
   lacks "theirs"; lacks "skills/review"; lacks "skills/watch"
   passes "$root/install.sh"
   for file in "${gone[@]}"; do has "removed  $file,"; [[ ! -L $file ]] || fail "$file is still there"; done
+  has "a session that has been open since before"
   for file in "${theirs[@]}"; do [[ -L $file ]] || fail "it removed $file, a link to elsewhere"; done
   equals "$(cat "$claude/skills/watch/SKILL.md")" mine
   has "$claude/skills/coordinator.before-heel is yours"
   equals "$(readlink "$claude/skills/heel")" "$root/skills/heel"
+  passes "$root/install.sh"; lacks "open since before"
 }
 
 # As an update from when Message color had fixed colors finds it: links to files that are gone from the clone.
@@ -429,6 +431,17 @@ an_install_from_before_0_4_0_goes_there_first() {
   done
 }
 
+# Shortly before 0.4.0 main had the settings where they are now, and the old command.
+so_does_one_with_the_settings_in_the_new_place() {
+  local before
+  had_before co-herdr; mkdir -p "$HOME/.config"; mv "$HOME/.claude/co-herdr" "$HOME/.config/heel"; before=$(snapshot)
+  passes "$clone/install.sh"
+  has "version  v0.4.0 for now"; has "0.4.0 was here: "; equals "$(at)" v0.4.0; equals "$(snapshot)" "$before"
+  # With the new command 0.4.0 was here already, also while the old one is still there.
+  ln -s "$clone/bin/heel" "$HOME/.local/bin/heel"; git -C "$clone" -c advice.detachedHead=false checkout -q v0.5.0
+  passes "$clone/install.sh" --dry-run; lacks "v0.4.0"; equals "$(at)" v0.5.0
+}
+
 on_main_it_says_how_to_get_back_there() {
   had_before co-herdr; git -C "$clone" checkout -q main
   passes "$clone/install.sh" --main; has "heel update --main"; equals "$(at)" v0.4.0
@@ -511,6 +524,7 @@ check a_state_from_another_machine_becomes_this_ones
 check one_folder_for_both_is_no_link_into_itself
 check their_links_stay_and_a_dead_one_is_said
 check an_install_from_before_0_4_0_goes_there_first
+check so_does_one_with_the_settings_in_the_new_place
 check on_main_it_says_how_to_get_back_there
 check a_copy_that_is_no_clone_says_so
 check where_that_cant_be_it_says_what_to_do

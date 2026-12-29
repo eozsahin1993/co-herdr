@@ -49,9 +49,11 @@ to_latest() {
   echo "version  $tag, the latest release (to stay on main instead: heel update --main)"
   exec "$here/install.sh"
 }
-# from_before: whether an install from before 0.4.0 is in use, by its link to the role: that was in a folder in ~/.claude.
+# from_before: whether an install from before 0.4.0 is in use, by its link to the role: that was in a folder in ~/.claude. A main
+# from shortly before 0.4.0 had it in $data already, but only the old command.
 from_before() {
-  local role
+  local role bin="$HOME/.local/bin"
+  if [[ ! -L $bin/heel && -L $bin/coh && $(readlink "$bin/coh") == */bin/coh ]]; then return 0; fi
   [[ ! -L $data/coordinator.md ]] || return 1
   for role in "$HOME"/.claude/*/coordinator.md; do
     if [[ -L $role && $(readlink "$role") == */roles/coordinator.md ]]; then return 0; fi
@@ -146,14 +148,16 @@ is_gone_theme() {
 }
 # One that was renamed or removed here leaves its old link behind: take away those into this repo. Any other link, file or folder of
 # such a name is the user's.
+took=false
 for old in "$HOME"/.local/bin/* "$HOME"/.claude/{skills,themes}/*; do
   if [[ ! -L $old || -e $old ]] || is_gone_theme "$old"; then continue; fi
   to=$(readlink "$old") what=$(basename "$(dirname "$old")")
   [[ $to == "$here/$what"/* || ( -n $was && $to == "$was/$what"/* && ! -e $here/$what/$(basename "$to") ) ]] || continue
   if $dry; then echo "would remove $old, as it's gone from Heel"
-  else rm "$old"; echo "removed  $old, as it's gone from Heel"; fi
+  else rm "$old"; echo "removed  $old, as it's gone from Heel"; took=true; fi
   for kept in "$old".before-*; do [[ ! -e $kept ]] || echo "note     $kept is yours, moved out of the way by an earlier install: you can give it its name back"; done
 done
+! $took || echo "note     a session that has been open since before may still go by what was removed. Once its work is done, end it with /exit and bring it back with heel resume"
 for skill in "$here"/skills/*/; do
   skill=${skill%/}
   link "$skill" "$HOME/.claude/skills/$(basename "$skill")"

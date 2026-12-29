@@ -223,6 +223,8 @@ What you have to change yourself, if you have it:
   `~/.config/heel` there. Nothing reads the old one any more. A link that leads from there to `~/.config/heel` is of no use then, and you
   can remove it.
 - A `config.toml` of herdr's that another tool writes: it runs `heel bar` now, and not `coh bar`.
+- A theme of Claude Code's called `co-herdr-…` that you chose yourself: choose another one with `/theme`. You can remove
+  `~/.claude/themes/co-herdr-theme.json` if it's still there.
 
 ## Uninstalling
 
