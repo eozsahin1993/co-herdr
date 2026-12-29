@@ -320,8 +320,8 @@ Who had it before it was called Heel also keeps [the old names](commands.md#from
 
 New in 0.4.0. `herdr plugin install` clones this repo into a folder of herdr's own, and runs `get.sh --plugin` there. That installs Heel where it
 always goes, `~/.local/share/heel`, so an update or removal of the plugin never pulls the links from under a running coordinator.
-What herdr then calls is `heel`: `heel open` for the key, and `heel resume --after-restart` when its server starts, for coordinators that came back incomplete. Without the
-marketplace, `get.sh` links the plugin from Heel's own folder. herdr's name for it is `heel`.
+What herdr then calls is `heel`: `heel open` for the key, and `heel resume --after-restart` when its server starts, for coordinators that came back incomplete. Installed
+without herdr's command, `get.sh` links the plugin from Heel's own folder. herdr's name for it is `heel`.
 
 ### The panes' program
 

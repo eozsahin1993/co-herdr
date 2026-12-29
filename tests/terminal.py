@@ -4,7 +4,8 @@
     terminal.py [<text> <keys>]... -- <command>...    once the text is there, type the keys
     terminal.py --none -- <command>...                without any terminal, as in CI
 
-A text that starts with "$ " is a command instead: the keys are typed once it succeeds. Keys can have \\r, \\x03 and the like. Texts are waited for in order, each after the last one. It
+A text that starts with "$ " is a command instead: the keys are typed once it succeeds. They come a moment after the text, as what
+asks may still be setting the terminal up, and then they would be lost: 0.2 seconds, or $TERMINAL_PAUSE. Keys can have \\r, \\x03 and the like. Texts are waited for in order, each after the last one. It
 ends with the command's exit status, or 124 after 60 seconds ($TERMINAL_SECONDS).
 """
 import fcntl
@@ -51,7 +52,7 @@ while True:
     if waits and (succeeds(waits[0][0][2:]) if waits[0][0].startswith(b'$ ') else waits[0][0] in out[seen:]):
         text, keys = waits.pop(0)
         seen = len(out) if text.startswith(b'$ ') else out.index(text, seen) + len(text)
-        time.sleep(0.2)  # what asks may still be setting the terminal up
+        time.sleep(float(os.environ.get('TERMINAL_PAUSE', 0.2)))
         os.write(tty, keys)
     if time.time() > end:
         os.kill(pid, signal.SIGKILL)
