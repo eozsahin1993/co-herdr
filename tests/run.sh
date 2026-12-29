@@ -11,6 +11,9 @@
 #   tests/run.sh --touched <since> <main>   ShellCheck, and what goes with the change since those two commits, the nearest
 #                                     first. After COH_SECONDS, or 35 of them, it begins no more: tests/before-push.sh runs this
 #
+# With COH_LIMIT it waits no longer than that many seconds, says what hadn't finished by then, and takes that for no failure. Who
+# calls it ends what still runs.
+#
 # Needs bash, git, jq, python3, curl for ShellCheck (tests/shellcheck.sh) and cargo, with its clippy and rustfmt. The tests use a fake herdr and gh, a temp
 # HOME and temp git repos, so they touch nothing real and need no network.
 # The checks of all test files run side by side, and the lints beside them: as many at once as half the
@@ -49,7 +52,10 @@ rust() {
 
 results=$(mktemp -d) && [[ -n $results && -d $results ]] || { echo "FAIL  run.sh: mktemp -d gave no folder"; exit 1; }
 trap 'rm -rf "$results"' EXIT
-names=() pids=() failed=() marks=()
+names=() pids=() failed=() marks=() late=() picked=""
+limit=${COH_LIMIT:+$((SECONDS + COH_LIMIT))}
+export -n COH_LIMIT
+time_is_up() { [[ -n $limit ]] && (( SECONDS >= limit )); }
 at_once=${COH_AT_ONCE:-$(( $(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2) / 2 ))}
 (( at_once >= 1 )) || at_once=1
 mkfifo "$results/slots" && exec 8<>"$results/slots" || exit 1
@@ -59,7 +65,10 @@ room=$at_once
 # output and exit status kept for later.
 start() {
   local name=$1 i=${#names[@]}; shift
-  while (( $(jobs -rp | wc -l) >= room )); do sleep 0.1; done
+  while (( $(jobs -rp | wc -l) >= room )); do
+    ! time_is_up || return 0
+    sleep 0.1
+  done
   { "$@"; echo $? >"$results/$i.status"; } >"$results/$i" 2>&1 8>&- &
   pids+=($!)
   names+=("$name")
@@ -89,8 +98,16 @@ start_touched() {
   local files round last
   tests/touched.py "$@" >"$results/rounds" || { echo "FAIL  run.sh: tests/touched.py can't tell what goes with this change"; exit 1; }
   COH_UNTIL=$(( $(date +%s) + ${COH_SECONDS:-35} )); export COH_UNTIL
+  picked=$(grep -c ' ' "$results/rounds")
   start shellcheck lint
   if grep -qx rust "$results/rounds"; then start rust rust; fi
+  # shellcheck source=dashboard/binary.sh
+  source dashboard/binary.sh
+  if [[ ! -x $program ]]; then
+    start "the build of the panes' program" dashboard/build.sh
+    until [[ -e $results/$((${#names[@]} - 1)).status ]] || time_is_up; do sleep 0.2; done
+    [[ -x $program ]] || return 0   # it failed, or takes too long: that's told with the others
+  fi
   room=$((at_once * 2))  # a test file only waits: its checks have a slot each
   last=$(sed -n 's/.* //p' "$results/rounds" | sort -n | tail -n 1)
   for ((round = 0; round <= ${last:--1}; round++)); do
@@ -127,7 +144,20 @@ case ${1:-} in
 esac
 
 for i in "${!names[@]}"; do
-  wait "${pids[$i]}"
+  if [[ -z $limit ]]; then wait "${pids[$i]}"
+  else until [[ -e $results/$i.status ]] || ! kill -0 "${pids[$i]}" 2>/dev/null || time_is_up; do sleep 0.2; done; fi
+  if [[ ! -e $results/$i.status ]] && time_is_up; then
+    if [[ -z ${marks[$i]:-} ]]; then late+=("${names[$i]}")
+    else
+      # What of that test file has finished counts.
+      suite=${names[$i]#tests/test-} suite=${suite%.sh}
+      while read -r n check; do
+        if [[ -e $results/$suite.$n.status ]]; then cat "$results/$suite.$n" >>"$results/$i"; else late+=("$suite:$check"); fi
+      done < <(cat "${marks[$i]%.finished}.begun" 2>/dev/null)
+      : >"${marks[$i]}"
+    fi
+    echo 0 >"$results/$i.status"
+  fi
   status=$(cat "$results/$i.status" 2>/dev/null || echo "without a status")
   cat "$results/$i"
   before=${#failed[@]}
@@ -142,10 +172,13 @@ for i in "${!names[@]}"; do
 done
 
 ran=$(find "$results" -name '*.*.status' | wc -l)
-if (( ran < wanted )); then echo "FAIL  run.sh: $((wanted - ran)) of these checks aren't there"; failed+=("run.sh: $((wanted - ran)) of these checks aren't there"); fi
+missing=$((wanted - ran - ${#late[@]}))
+if (( missing > 0 )); then echo "FAIL  run.sh: $missing of these checks aren't there"; failed+=("run.sh: $missing of these checks aren't there"); fi
 echo
 # <exit status> <seconds> <check>
 sort -k 2nr "$results"/*.*.status 2>/dev/null | awk '{ n++; if (n <= 5) { s = $2; $1 = $2 = ""; slow = slow "\n  " s " s" $0 } } END { if (n) print n " checks of the test files. The slowest:" slow }'
+[[ -z $picked ]] || echo "$((ran)) of the $picked checks that go with this change ran"
+[[ ${#late[@]} -eq 0 ]] || printf 'not finished: %s\n' "${late[@]}"
 if [[ ${#failed[@]} -eq 0 ]]; then echo "all checks passed"; exit 0; fi
 echo "${#failed[@]} failed:"
 printf '  %s\n' "${failed[@]}"

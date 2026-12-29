@@ -21,7 +21,7 @@ if [[ -n $machine ]]; then
   temp=$(mktemp -d)
   trap 'rm -rf "$temp"' EXIT
   if command -v sha256sum >/dev/null; then sum=(sha256sum); else sum=(shasum -a 256); fi
-  if curl -fsSL --retry 2 --connect-timeout 5 --max-time 60 -o "$temp/got" \
+  if curl -fsSL --retry 1 --connect-timeout 5 --max-time 20 -o "$temp/got" \
       "https://github.com/koalaman/shellcheck/releases/download/v$version/shellcheck-v$version.$machine.tar.xz" 2>/dev/null \
       && [[ $("${sum[@]}" <"$temp/got" | awk '{ print $1 }') == "$want" ]] && tar -xJf "$temp/got" -C "$temp"; then
     mkdir -p "$folder"

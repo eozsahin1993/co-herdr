@@ -90,6 +90,7 @@ check() {
   until read -r -n 1 -t 5 -u 8 slot; do lost_slots; done
   if [[ -n $check_round ]] && (( $(date +%s) >= check_until )); then printf '%s' "$slot" >&8; return 0; fi
   checks_run+=("$i"); output="${COH_SLOTS%/*}/$suite.$i"
+  echo "$i $1" >>"${COH_SLOTS%/*}/$suite.$check_first.begun"
   begun=$SECONDS
   { one_check "$1" >"$output" 8>&-; echo "$? $((SECONDS - begun)) $suite: ${1//_/ }" >"$output.status"; printf '%s' "$slot" >&8; } &
   check_pids[i]=$!

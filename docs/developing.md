@@ -28,9 +28,11 @@ checked again.
 
 - **What it runs** is ShellCheck on every script, the Rust lints if the panes' program changed, and the checks nearest to the change:
   first those that read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`).
-  After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many, and CI runs the rest.
-  One that fails gets a second try by itself, as it may only have been too slow. The message then names it.
+  After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many, and CI runs them all.
+- **A busy machine holds no push up.** What hasn't finished after 55 seconds is left to CI, and named. What fails gets a second try
+  by itself, as it may only have been too slow, and is named then too.
 - **On the commit itself**, in a clone that is gone afterwards, with `main` merged in as CI does it. What isn't committed doesn't count.
+  A branch without any history in common with `main`, such as one of pictures, goes out as it is.
 - **Your own push in a terminal is never held up.** When a session of Claude's begins here, `.claude/settings.json` has
   `tests/before-push.sh --install` put a `pre-push` hook in the clone's `.git/hooks`, for all its worktrees. It lets everything
   through that isn't Claude's. If you have hooks of your own, it leaves them alone, and tells Claude to run the checks by hand. In

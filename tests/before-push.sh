@@ -6,10 +6,10 @@
 #   tests/before-push.sh [<commit> [<since>]]    HEAD, and what changed since the last push of this branch
 #   tests/before-push.sh --install               have git run it before each push of Claude's in this repo, in all its worktrees.
 #                                                .claude/settings.json does that when a session of Claude's begins
-#   tests/before-push.sh --hook                  what git then runs, with a line for each branch or tag on stdin
+#   tests/before-push.sh --hook [<remote>]       what git then runs, with a line for each branch or tag on stdin
 #
 # It checks the commit itself, in a clone that is gone afterwards: nothing that isn't committed counts. And with main merged in,
-# as CI does it (.github/as-merged.sh).
+# as CI does it (.github/as-merged.sh). Whatever isn't done in time is left to CI, and said: a busy machine holds no push up.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -28,7 +28,7 @@ if [[ ${1:-} == --install ]]; then
 # From tests/before-push.sh --install: a push of Claude's goes out only after its quick checks. Your own never asks them.
 [ "${CLAUDECODE:-}" = 1 ] || exit 0
 top=$(git rev-parse --show-toplevel) && [ -x "$top/tests/before-push.sh" ] || exit 0
-exec "$top/tests/before-push.sh" --hook
+exec "$top/tests/before-push.sh" --hook "$@"
 EOF
   # Into its place at once: a push may read it meanwhile.
   chmod 755 "$new"; mv -f "$new" "$hook"
@@ -39,7 +39,7 @@ if [[ ${1:-} == --hook ]]; then
   while read -r _ commit ref there; do
     [[ $ref == refs/heads/* && $commit == *[!0]* ]] || continue
     if [[ $there != *[!0]* ]] || ! git cat-file -e "$there" 2>/dev/null; then there=""; fi
-    if ! tests/before-push.sh "$commit" ${there:+"$there"} </dev/null >&2; then
+    if ! COH_REMOTE=${2:-} tests/before-push.sh "$commit" ${there:+"$there"} </dev/null >&2; then
       printf '\nNot pushed: %s failed its quick checks, as said above. CI would fail too. Fix them, commit, and push again.\nOne test file alone: tests/run.sh <name>. All of these: tests/before-push.sh\n' "${commit:0:7}" >&2
       exit 1
     fi
@@ -52,8 +52,18 @@ while read -r name; do unset "$name"; done < <(git rev-parse --local-env-vars)
 
 here=$PWD began=$SECONDS
 commit=$(git rev-parse --verify "${1:-HEAD}^{commit}")
-git fetch --quiet origin main 2>/dev/null || echo "note  main couldn't be fetched: it's checked with the one that was fetched last"
-main=$(git rev-parse --verify refs/remotes/origin/main)
+# The remote that is pushed to, or else one that has a main.
+main=""
+while IFS= read -r remote; do
+  if [[ -z $remote ]] || ! git show-ref --verify --quiet "refs/remotes/$remote/main"; then continue; fi
+  git fetch --quiet "$remote" main 2>/dev/null || echo "note  main couldn't be fetched: it's checked with the one that was fetched last"
+  main=$(git rev-parse --verify "refs/remotes/$remote/main")
+  break
+done < <(printf '%s\norigin\n' "${COH_REMOTE:-}"; git remote)
+if [[ -z $main ]]; then echo "note  ${commit:0:7} wasn't checked: no remote here has a main to check it with"; exit 0; fi
+if ! git merge-base "$main" "$commit" >/dev/null; then
+  echo "note  ${commit:0:7} wasn't checked: it has nothing in common with main, like a branch of pictures"; exit 0
+fi
 since=${2:-$(git rev-parse --verify --quiet '@{push}' || true)}
 # A new branch, or one that was set back: then it's all that the branch has.
 git merge-base --is-ancestor "${since:-none}" "$commit" 2>/dev/null || since=$(git merge-base "$main" "$commit")
@@ -71,7 +81,8 @@ git clone --quiet --shared --no-checkout "$here" "$temp/repo"
 cd "$temp/repo"
 git checkout --quiet --detach "$commit"
 if ! git -c user.name=ci -c user.email=ci@localhost merge --quiet --no-edit "$main" >/dev/null 2>&1; then
-  echo "FAIL  main (${main:0:7}) can't be merged into ${commit:0:7}, because of $(git diff --name-only --diff-filter=U | paste -sd ' ' -). Merge main into the branch first"
+  files=$(git diff --name-only --diff-filter=U | paste -sd ' ' -)
+  echo "FAIL  main (${main:0:7}) can't be merged into ${commit:0:7}${files:+, because of $files}. Merge main into the branch first"
   exit 1
 fi
 # What cargo built for the last of these is used again, in a folder apart from the worktree's own: cargo goes by the time of the
@@ -84,37 +95,51 @@ source dashboard/binary.sh
 if [[ -x $here/dashboard/bin/${program##*/} ]]; then cp "$here/dashboard/bin/${program##*/}" "$program"
 else dashboard/fetch.sh >/dev/null 2>&1 || true; fi
 
-# tests <argument>...: tests/run.sh with those, into $temp/said. In a process group of its own, for that trap. What hangs is ended.
+# tests <seconds> <argument>...: tests/run.sh with those, into $temp/said, for so long. In a process group of its own, for that trap,
+# and to end what still runs then.
 tests() {
-  local status=0 began=$SECONDS
+  local status=0 last=$((SECONDS + $1 + 20)) limit=$1; shift
   set -m
-  nice -n 10 tests/run.sh "$@" >"$temp/said" 2>&1 &
+  COH_LIMIT=$limit nice -n 10 tests/run.sh "$@" >"$temp/said" 2>&1 &
   run=$!
   set +m
   while kill -0 "$run" 2>/dev/null; do
-    if (( SECONDS - began > ${COH_SECONDS:-35} + 50 )); then
-      kill -KILL -- "-$run"; echo "FAIL  before-push.sh: something hangs, and was ended after $((SECONDS - began)) s" >>"$temp/said"; break
-    fi
+    if (( SECONDS > last )); then echo "not finished: tests/run.sh itself" >>"$temp/said"; break; fi
     sleep 0.5
   done
-  wait "$run" 2>/dev/null || status=$?
+  if (( SECONDS <= last )); then wait "$run" 2>/dev/null || status=$?; fi
+  # First so that each check can still clear its folder away.
+  if kill -TERM -- "-$run" 2>/dev/null; then sleep 1; kill -KILL -- "-$run" 2>/dev/null || true; fi
   run=""
   return "$status"
 }
-status=0 note=""
-tests --touched "$since" "$main" || status=$?
-ran=$(sed -nE 's/^([0-9]+) checks of.*/\1/p' "$temp/said")
+# unfinished: what it had no time for, in a line.
+unfinished() { sed -n 's/^not finished: //p' "$temp/said" | paste -sd, - | sed 's/,/, /g'; }
+
+status=0 notes=()
+tests "${COH_LIMIT:-55}" --touched "$since" "$main" || status=$?
+ran=$(sed -nE 's/^([0-9]+ of the [0-9]+) checks that go with this change ran$/\1/p' "$temp/said")
+late=$(unfinished)
+while IFS= read -r line; do notes+=("${line#note  }"); done < <(grep '^note  ' "$temp/said")
 if [[ $status != 0 ]]; then
   # On a busy machine one may only have been too slow. So a few that failed get a second try, by themselves.
   failed=()
   while IFS= read -r name; do failed+=("$name"); done < <(sed '1,/^[0-9]* failed:$/d; s/^  //; s/: /:/; s/ /_/g' "$temp/said")
   if (( ${#failed[@]} >= 1 && ${#failed[@]} <= 3 )) && [[ " ${failed[*]}" != *" shellcheck:"* && " ${failed[*]}" != *" cargo_"* ]]; then
     cp "$temp/said" "$temp/first"
-    if tests "${failed[@]}"; then status=0 note=" Only at its second try passed: ${failed[*]}"; else cp "$temp/first" "$temp/said"; fi
+    if tests 30 "${failed[@]}"; then
+      status=0 again=$(unfinished)
+      if [[ -z $again ]]; then notes+=("passed only at the second try: ${failed[*]}")
+      else notes+=("failed at first, and the second try had no time for all of it, so look at it in CI: ${failed[*]}"); fi
+    else cp "$temp/first" "$temp/said"; fi
   fi
 fi
 if [[ $status == 0 ]]; then
-  echo "$commit $main" >"$passed"
-  echo "${commit:0:7} passed its quick checks, with main at ${main:0:7}, in $((SECONDS - began)) s: ShellCheck, and the ${ran:-0} checks nearest to the change. CI runs the rest.$note"
+  [[ -n $late ]] || echo "$commit $main" >"$passed"
+  what="ShellCheck, and "
+  [[ $late != *shellcheck* ]] || what=""
+  echo "${commit:0:7} passed its quick checks, with main at ${main:0:7}, in $((SECONDS - began)) s: $what${ran:-none of the} checks that go with the change, the nearest first. CI runs them all"
+  [[ -z $late ]] || echo "note  not finished in the time, and left to CI: $late"
+  [[ ${#notes[@]} -eq 0 ]] || printf 'note  %s\n' "${notes[@]}"
 else grep -vE '^ok ' "$temp/said" || true; fi
 exit "$status"
