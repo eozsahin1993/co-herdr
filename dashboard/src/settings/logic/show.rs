@@ -76,7 +76,7 @@ impl Settings {
     /// Outside a repo and without any settings yet, it's about those for all projects.
     pub fn for_all_outside(&mut self) {
         let there = [In::Own, In::Notes].into_iter().any(|file| self.files.is_there(file));
-        self.is_shared = self.is_shared || !(self.is_project || there);
+        self.is_shared = self.is_shared || self.files.project.is_empty() || !(self.is_project || there);
     }
 
     fn setting(&self, key: Key) -> Result<Setting> {

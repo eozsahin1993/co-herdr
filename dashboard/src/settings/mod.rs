@@ -117,9 +117,13 @@ impl Settings {
         if self.is_shared && !shows && !args.first().is_some_and(|command| FOR_ALL.contains(command)) {
             return Err(Wrong::Usage);
         }
+        if self.files.project.is_empty() && !self.is_shared {
+            self.without_a_project(args)?;
+        }
         let key = |name: &str| Key::named(meant(name)).ok_or(Wrong::Usage);
         match args {
             ["path", ..] => self.say(self.files.path(self.target()).to_owned()),
+            ["files", ..] if self.files.project.is_empty() => self.say(self.files.shared.clone()),
             ["files", ..] => self.say(format!("{}\n{}", self.files.shared, self.files.own)),
             ["tidy"] => {
                 if let Some(did) = self.files.tidy()? {

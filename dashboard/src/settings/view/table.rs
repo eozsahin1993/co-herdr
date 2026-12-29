@@ -333,8 +333,12 @@ pub fn frame(state: &State, (cols, rows): (i64, i64), p: &Palette) -> Vec<Line> 
     // An empty line between the groups: before the roles, and after them.
     let starts = |at: usize| at > 0 && state.content.rows[at].part.is_empty() != state.content.rows[at - 1].part.is_empty();
     let groups = (0..count).filter(|&at| starts(at)).count();
-    let intro = "This is how it will work here. Change what you like now, or later with heel settings.";
-    let intro = if state.start { wrap(intro, cols - 3) } else { Vec::new() };
+    let intro = match (state.lost, state.start) {
+        (true, _) => Some("No project was found here, so this is only what counts for all projects."),
+        (_, true) => Some("This is how it will work here. Change what you like now, or later with heel settings."),
+        _ => None,
+    };
+    let intro = intro.map_or_else(Vec::new, |intro| wrap(intro, cols - 3));
     // In a short pane the empty lines go first, and then the table scrolls. Who sees this for the first time has to
     // know what it is, though.
     let rest = 1 + block.len() + keys.len();
