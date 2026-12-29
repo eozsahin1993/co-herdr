@@ -62,7 +62,8 @@ program_first() (
   [[ $(git -C "$1" rev-parse HEAD) != $(git -C "$1" rev-parse "$2^{commit}") ]] || exit 0
   mkdir -p "$bin" 2>/dev/null && temp=$(mktemp -d "$bin/next.XXXXXX") || exit 0
   trap 'rm -rf "$temp"' EXIT
-  git -C "$1" archive "$2" dashboard agents | tar -xf - -C "$temp" || exit 1
+  # Through a file: tar can end before git has written all, and into a pipe git would fail then, without a word.
+  git -C "$1" archive "$2" dashboard agents >"$temp/version.tar" && tar -xf "$temp/version.tar" -C "$temp" || exit 1
   [[ -e $temp/dashboard/settings-program.sh ]] || exit 0  # a version from before
   # shellcheck source=dashboard/settings-program.sh
   source "$temp/dashboard/settings-program.sh"
