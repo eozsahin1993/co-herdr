@@ -70,7 +70,9 @@ git_as_test() {
 # archive: each check has files of its own, and none can change those of the next. Two files at once each make one, and any will do.
 ready_made=${COH_SLOTS:+${COH_SLOTS%/*}/repos.tar}
 if [[ -n $ready_made && ! -e $ready_made ]]; then
-  if ! { made=$(mktemp -d "$ready_made.XXXXXX") && ( git_as_test; make_repos "$made" ) && COPYFILE_DISABLE=1 tar -cf "$made.tar" -C "$made" code origin.git &&
+  # Without git's own maintenance, which would go on in the background while they are packed.
+  if ! { made=$(mktemp -d "$ready_made.XXXXXX") && printf '[maintenance]\nauto = false\n[receive]\nautogc = false\n' >"$made/gitconfig" &&
+    ( git_as_test; export GIT_CONFIG_GLOBAL="$made/gitconfig"; make_repos "$made" ) && COPYFILE_DISABLE=1 tar -cf "$made.tar" -C "$made" code origin.git &&
     chmod 444 "$made.tar" && mv -f "$made.tar" "$ready_made"; }; then echo "FAIL  $suite: couldn't make the repos for its checks"; exit 1; fi
   unset made
 fi

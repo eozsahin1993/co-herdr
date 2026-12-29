@@ -79,7 +79,7 @@ over three, with `tests/run.sh --part 0/3` and so on. A new test file, or a new 
 CI builds the panes' program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
 comes to `main` (`panes.yml`). A real Mac only starts both of those for a release, before it's published.
 
-Before it publishes them, `panes.yml` runs the tests of the settings and the panes with the very program that it built. If one
+Before it publishes them, `panes.yml` runs the tests of the settings and the panes with the one it built for Linux on ARM. If one
 fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by chance, run it again,
 and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
 
