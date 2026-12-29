@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The quick checks of a commit before it's pushed, in about a minute: ShellCheck on every script, the Rust lints if the panes'
-# program changed, the checks that read the whole repo, and those of what changed, the nearest first (tests/touched.py). What there
-# is no time for isn't left out: the push goes out only after all checks have passed at GitHub too (tests/try.sh).
+# The quick checks of a commit before it's pushed, in about a minute: the Rust lints if the panes' program changed, the checks that
+# read the whole repo, and those of what changed, the nearest first (tests/touched.py). ShellCheck, and what there is no time for,
+# aren't left out: the push goes out only after all checks have passed at GitHub too (tests/try.sh).
 #
 #   tests/before-push.sh [<commit> [<since>]]    HEAD, and what changed since the last push of this branch
 #   tests/before-push.sh --install               have git run it before each push of Claude's in this repo, in all its worktrees.
@@ -191,12 +191,11 @@ status=0 notes=() limit=${HEEL_LIMIT:-55}
 tests "$limit" --touched "$since" "$main" || status=$?
 ran=$(sed -nE 's/^([0-9]+ of the [0-9]+) checks that go with this change ran$/\1/p' "$temp/said")
 late=$(unfinished)
-while IFS= read -r line; do notes+=("${line#note  }"); done < <(grep '^note  ' "$temp/said")
 if [[ $status != 0 ]]; then
   # On a busy machine one may only have been too slow. So a few that failed get a second try, by themselves.
   failed=()
   while IFS= read -r name; do failed+=("$name"); done < <(sed '1,/^[0-9]* failed:$/d; s/^  //; s/: /:/; s/ /_/g' "$temp/said")
-  if (( ${#failed[@]} >= 1 && ${#failed[@]} <= 3 )) && [[ " ${failed[*]}" != *" shellcheck:"* && " ${failed[*]}" != *" cargo_"* ]]; then
+  if (( ${#failed[@]} >= 1 && ${#failed[@]} <= 3 )) && [[ " ${failed[*]}" != *" cargo_"* ]]; then
     cp "$temp/said" "$temp/first"
     if tests "$((limit < 30 ? limit : 30))" "${failed[@]}"; then
       again=$(unfinished)
@@ -210,9 +209,7 @@ if [[ $status != 0 ]]; then
 fi
 if [[ $status == 0 ]]; then
   [[ -n $late ]] || echo "$commit $main" >"$passed"
-  what="ShellCheck, and "
-  [[ $late != *shellcheck* ]] || what=""
-  echo "${commit:0:7} passed its quick checks, with main at ${main:0:7}, in $((SECONDS - began)) s: $what${ran:-none of the} checks that go with the change, the nearest first"
+  echo "${commit:0:7} passed its quick checks, with main at ${main:0:7}, in $((SECONDS - began)) s: ${ran:-none of the} checks that go with the change, the nearest first"
   [[ -z $late ]] || echo "note  not finished in the time, and left to GitHub: $late"
   [[ ${#notes[@]} -eq 0 ]] || printf 'note  %s\n' "${notes[@]}"
 else grep -vE '^ok ' "$temp/said" || true; fi

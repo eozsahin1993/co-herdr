@@ -4,16 +4,14 @@
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-# made_up: a repository with the real tools, four scripts and a test for each, on feat/x. ShellCheck and the panes' program are
-# stand-ins: a script with "badly" in it has a warning.
+# made_up: a repository with the real tools, four scripts and a test for each, on feat/x. The panes' program is a stand-in.
 made_up() {
   made="$T/made"
   git init -q "$made"; cd "$made" || exit 1; git symbolic-ref HEAD refs/heads/main
-  mkdir -p tests/fakes dashboard/src bin .github; cp "$root/.github/tried.sh" .github/
+  mkdir -p tests dashboard/src bin .github; cp "$root/.github/tried.sh" .github/
   cp "$root"/tests/{run.sh,lib.sh,touched.py,before-push.sh,try.sh} tests/
   echo 'program="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bin/none"' >dashboard/binary.sh
   script dashboard/fetch.sh 'mkdir -p dashboard/bin; printf "#!/bin/sh\n" >dashboard/bin/none; chmod +x dashboard/bin/none'
-  script tests/shellcheck.sh 'echo "$PWD/tests/fakes/shellcheck"'; script tests/fakes/shellcheck '! grep -s "echo badl[y]" "${!#}"'
   printf '/dashboard/bin/\n/dashboard/target/\n' >.gitignore
   script bin/apple.sh 'echo from apple'; script bin/pear.sh '"$(dirname "$0")/apple.sh"'; script bin/plum.sh 'echo from plum'
   a_test apple '[[ $("$root/bin/apple.sh") == *apple ]] || fail "apple is wrong"'
@@ -37,8 +35,6 @@ one_that_fails_does_not_go_out() {
   lacks "ok    "   # the one who reads this is told only what's wrong
   script bin/apple.sh 'echo from apple # again'; save fixed
   passes git push origin feat/x; there feat/x "$(git rev-parse HEAD)"; has "passed its quick checks, with main at"
-  script bin/plum.sh 'echo badly'; a_test plum :; save "a warning"
-  exits 1 git push origin feat/x; has "FAIL  shellcheck: bin/plum.sh"
 }
 
 # How tests/try.sh does that is in test-try.sh. Main and tags go out as they did.
@@ -166,11 +162,6 @@ the_remote_can_have_any_name() {
   script bin/apple.sh 'echo from apple # new'; save fixed; passes git push github feat/x; there feat/x "$(git rev-parse HEAD)"
   git update-ref -d refs/remotes/github/main; git config --unset-all remote.github.fetch
   script bin/apple.sh 'echo from apple # newer'; save three; passes git push github feat/x; has "no remote here has a main"
-}
-
-another_shellcheck_is_said() {
-  made_up; script tests/shellcheck.sh 'echo "$PWD/tests/fakes/shellcheck"; echo "note  shellcheck 1 could not be got, so it is 2" >&2'; save "another one"
-  passes git push origin feat/x; has "note  shellcheck 1 could not be got, so it is 2"
 }
 
 # A busy machine holds no push up. But what has failed by then has failed.
@@ -311,7 +302,6 @@ check the_nearest_checks_come_first
 check it_knows_every_check
 check pictures_go_out_as_they_are
 check the_remote_can_have_any_name
-check another_shellcheck_is_said
 check what_takes_too_long_is_left_to_ci_and_named
 check what_fails_once_gets_a_second_try
 check a_second_try_without_time_is_no_pass

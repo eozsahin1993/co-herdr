@@ -1,11 +1,11 @@
 //! What a settings file says, line by line, and what it says after a change. Nothing here reads or writes: see
-//! setting_files.rs for that.
+//! files.rs for that.
 //!
 //! A setting is a line "- Key: value". What is indented below it belongs to it, such as an exception, also after a blank
 //! line. The list "## Next up" isn't settings or rules: an idea there may look like one. Of a setting that is there twice
 //! the first line counts. Whatever a file has that isn't known here stays as it is, in its order.
 
-use crate::setting::{Key, Role};
+use crate::settings::catalog::{Key, Role};
 use std::collections::HashSet;
 
 pub const SHARED_WORDS: &str = "What the coordinator follows in all your projects. A project's own settings, in projects/, win \
@@ -177,7 +177,8 @@ impl Lines {
 
     /// What it says for that name, if there is a line for it. It can be empty.
     pub fn line_for(&self, name: &str) -> Option<&str> {
-        self.unlisted().find_map(|(_, line)| value_for(line, name))
+        let value = self.unlisted().find_map(|(_, line)| value_for(line, name))?;
+        Some(Key::named(name).map_or(value, |key| key.counts_as(value)))
     }
 
     /// The same for a setting, "" without one.
@@ -389,6 +390,18 @@ impl Lines {
         let lead = format!("{}{value}", no_lead());
         let below = &self.all[at + 1..=self.last_below(at)];
         Some(joined(self.all[..at].iter().chain([&lead]).chain(below).chain(&self.all[at..])))
+    }
+
+    /// With each value that counts as another one written as that. None if there is none.
+    pub fn renewed(&self) -> Option<String> {
+        let mut lines = self.all.clone();
+        for (at, line) in self.unlisted() {
+            let Some((key, value)) = key(line).and_then(|key| Some((key, value_for(line, key.name())?))) else { continue };
+            if key.counts_as(value) != value {
+                lines[at] = format!("{} {}", start(key), key.counts_as(value));
+            }
+        }
+        (lines != self.all).then(|| joined(lines))
     }
 
     /// How many of its lines set something.

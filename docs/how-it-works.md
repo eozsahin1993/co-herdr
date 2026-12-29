@@ -289,7 +289,6 @@ roles/coordinator.md     the coordinator's role, loaded as its system prompt
 skills/                  the skills above
 dashboard/               the panes beside a coordinator, in Rust, and the status line that saves the limits
 agents/                  what is special about Claude Code, and how to add another agent
-themes/                  the colors for the user's messages
 get.sh                   gets what is missing, and Heel itself: what people pipe into bash
 install.sh               links it all into place, and gets the panes' program
 herdr-plugin.toml        what makes this repo a plugin of herdr
@@ -298,17 +297,16 @@ tests/                   every check: see developing.md
 docs/                    these pages, and what makes the README's recording and diagram
 ```
 
-`install.sh --dry-run` shows what the installer would do. Installed, it's linked into four places:
+`install.sh --dry-run` shows what the installer would do. Installed, it's linked into three places:
 
 - `~/.local/bin/heel`: the command;
 - `~/.claude/skills/`: the skills;
-- `~/.claude/themes/`: the colors for [your messages](settings.md#your-messages-in-color);
 - `~/.config/heel/`: the role, the dashboard, your settings in `settings.md` and, where a project differs, in
   `projects/`, and older files as they were in `backup/`. Its `state/` is a link to `~/.local/state/heel/`, where the
   scripts remember things: locks, logs and numbers of this machine alone, which don't belong in a repo of yours.
 
-`XDG_CONFIG_HOME` and `XDG_STATE_HOME` count, as they do for herdr. Only the skills and the themes are in Claude Code's own
-folder, as it looks for them nowhere else.
+`XDG_CONFIG_HOME` and `XDG_STATE_HOME` count, as they do for herdr. Only the skills, and the theme for
+[your messages](settings.md#your-messages-in-color), are in Claude Code's own folder, as it looks for them nowhere else.
 
 A file that is in the way is kept, as `<name>.before-heel`. The installer also adds herdr's own skill, which teaches
 agents the herdr commands, as `~/.claude/skills/herdr`, if you have none.
@@ -320,8 +318,8 @@ Who had it before it was called Heel also keeps [the old names](commands.md#from
 
 New in 0.4.0. `herdr plugin install` clones this repo into a folder of herdr's own, and runs `get.sh --plugin` there. That installs Heel where it
 always goes, `~/.local/share/heel`, so an update or removal of the plugin never pulls the links from under a running coordinator.
-What herdr then calls is `heel`: `heel open` for the key, and `heel resume --after-restart` when its server starts, for coordinators that came back incomplete. Without the
-marketplace, `get.sh` links the plugin from Heel's own folder. herdr's name for it is `heel`.
+What herdr then calls is `heel`: `heel open` for the key, and `heel resume --after-restart` when its server starts, for coordinators that came back incomplete. Installed
+without herdr's command, `get.sh` links the plugin from Heel's own folder. herdr's name for it is `heel`.
 
 ### The panes' program
 

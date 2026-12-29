@@ -9,8 +9,8 @@
 #   tests/run.sh --part <n>/<parts>   without those, every <parts>th check of all test files, from the <n>th on, counted
 #                                     from 0. CI runs all parts, on a machine each. With HEEL_SINCE, a commit, it leaves out the
 #                                     slow test files about one script that nothing changed for since then, and says so
-#   tests/run.sh --touched <since> <main>   ShellCheck, and what goes with the change since those two commits, the nearest
-#                                     first. After HEEL_SECONDS, or 35 of them, it begins no more: tests/before-push.sh runs this
+#   tests/run.sh --touched <since> <main>   what goes with the change since those two commits, the nearest first, without
+#                                     ShellCheck. After HEEL_SECONDS, or 35 of them, it begins no more: tests/before-push.sh runs this
 #
 # With HEEL_LIMIT it waits no longer than that many seconds, says what hadn't finished by then, and takes that for no failure. Who
 # calls it ends what still runs.
@@ -100,7 +100,6 @@ start_touched() {
   tests/touched.py "$@" >"$results/rounds" || { echo "FAIL  run.sh: tests/touched.py can't tell what goes with this change"; exit 1; }
   HEEL_UNTIL=$(( $(date +%s) + ${HEEL_SECONDS:-35} )); export HEEL_UNTIL
   picked=$(grep -c ' ' "$results/rounds")
-  start shellcheck lint
   if grep -qx rust "$results/rounds"; then start rust rust; fi
   # shellcheck source=dashboard/binary.sh
   source dashboard/binary.sh

@@ -1,9 +1,0 @@
-{
-  "name": "Heel amber",
-  "base": "dark",
-  "overrides": {
-    "userMessageBackground": "#5c4210",
-    "userMessageBackgroundHover": "#735416",
-    "briefLabelYou": "#f0b952"
-  }
-}

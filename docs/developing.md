@@ -20,8 +20,8 @@ and a temp home folder, so they touch nothing of yours.
 The checks of all test files run side by side, as many as half the cores, or as `HEEL_AT_ONCE` says. So a check may only look at
 what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
 
-What the report shows and sends is checked in Rust, in `dashboard/src/tests/report.rs` and `sidebar.rs`: about 70 checks in one
-second. Each one has a world of its own (`tests/world.rs` there), with made-up answers of herdr, git, `gh` and `ps`, and a clock
+What the report shows and sends is checked in Rust, in `dashboard/src/report/tests/`: about 70 checks in one
+second. Each one has a world of its own (`dashboard/src/tests/world.rs`), with made-up answers of herdr, git, `gh` and `ps`, and a clock
 that only the test moves: `w.passes(30)` does all that the report does in 30 seconds, at once. A command that the world doesn't
 know fails the test. One check compares the made-up git with the real one, so give it what else the report asks git for. A new
 check of the report belongs there. `tests/test-report.sh` and `tests/test-sidebar.sh` have only what needs the real thing: git's
@@ -34,11 +34,11 @@ goes out only if everything has passed, so nothing red gets to a topic's branch.
 background, or give it 10 minutes. One that has passed isn't checked again. Commit nothing on that branch meanwhile: the push is
 refused then, as over https git would push the new commit, which nothing has checked.
 
-- **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They are ShellCheck on every script, the Rust lints if the panes' program changed, and the checks nearest to the change:
+- **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They are the Rust lints if the panes' program changed, and the checks nearest to the change:
   first those that read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`).
   After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many.
-- **Then all of them at GitHub**, on a branch `try/<commit>-<time>` that is gone afterwards (`tests/try.sh`). It starts the workflows
-  of any push: the checks, and the install and the panes if something of theirs changed. If one fails, the push is refused with what
+- **Then all of them at GitHub**, with ShellCheck, on a branch `try/<commit>-<time>` that is gone afterwards (`tests/try.sh`). It starts
+  the workflows of any push: the checks, and the install and the panes if something of theirs changed. If one fails, the push is refused with what
   the failed checks said. The run itself never fails there, as GitHub writes a mail for each that does. So look at its jobs. A
   branch that was left by a kill goes with a later push, after an hour. A push to `main`, a tag, and a push to a fork aren't tried.
   No other branch can have a name under `try/`. A try has a commit of its own, on top of the real one and with the same files, as
@@ -53,8 +53,8 @@ refused then, as over https git would push the new commit, which nothing has che
   `tests/before-push.sh --install` put a `pre-push` hook in the clone's `.git/hooks`, for all its worktrees. It lets everything
   through that isn't Claude's. If you have hooks of your own, it leaves them alone, and tells Claude to run the checks by hand. In
   Claude's session, `git push --no-verify` is the way around it, and it's yours, not Claude's.
-- **ShellCheck has one version** here and in CI, as each warns about something else. `tests/shellcheck.sh` gets it once, by its
-  checksum, into `~/.cache`. If it can't, the installed one runs, and the lints say so.
+- **ShellCheck runs only at GitHub**, and here with `tests/run.sh --lints`. It has one version in both, as each warns about something
+  else. `tests/shellcheck.sh` gets it once, by its checksum, into `~/.cache`. If it can't, the installed one runs, and the lints say so.
 
 ## In CI
 
@@ -82,6 +82,11 @@ comes to `main` (`panes.yml`). A real Mac only starts both of those for a releas
 Before it publishes them, `panes.yml` runs the tests of the settings and the panes with the one it built for Linux on ARM. If one
 fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by chance, run it again,
 and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
+
+In `dashboard/src/`, each window has a folder with its own code and its tests: `report/`, `usage/` and `settings/`. What more
+than one of them uses is beside those folders. Only what a setting is, and which value is in force, is in `settings/` for all:
+`main.rs` and the report take that from there. A new window gets a folder too, with a type that is a `Screen`, and `main.rs`
+starts it by its name.
 
 Every color comes from `dashboard/src/theme.rs`, so that it follows herdr's theme: write none anywhere else.
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
@@ -129,14 +134,15 @@ A setting is one of two things:
   becomes is up to the tool's file in [`agents/`](../agents/README.md), and a value only goes to the tool it was written for.
 
 What only one tool has belongs in that tool's own settings, not here. The settings are listed in
-`dashboard/src/setting.rs`: give a new one a name in `Key` there, and the compiler says what else it needs, such as its values,
-the words for them and from when a change counts. The table of `heel settings`, the chat and `settings.sh` go by that, so they
-need no change. A new one also gets a flag of `heel`, and `heel help`, [Settings](settings.md) and the heel-settings skill name it.
+`dashboard/src/settings/catalog.rs`: give a new one a name in `Key` there, and the compiler says what else it needs, such as its
+values, the words for them and from when a change counts. The table of `heel settings`, the chat and `settings.sh` go by that,
+so they need no change. A new one also gets a flag of `heel`, and `heel help`, [Settings](settings.md) and the heel-settings
+skill name it.
 
-Only the program reads and writes settings (`dashboard/src/setting*.rs`). Scripts, the skills and the coordinator call
+Only the program reads and writes settings (`dashboard/src/settings/`). Scripts, the skills and the coordinator call
 `skills/heel-settings/settings.sh`, which just starts it: after a change, run `dashboard/build.sh` first. Never read a file of
 settings in a script, and never go on without a value when `settings.sh` fails: what the user has set, such as `Permissions`,
-would then count as not set. Its checks are Rust tests in `dashboard/src/tests/settings.rs`, which take two seconds together
+would then count as not set. Its checks are Rust tests in `dashboard/src/settings/tests/`, which take two seconds together
 (`cargo test --manifest-path dashboard/Cargo.toml`). `tests/test-settings.sh` has only what needs the script itself.
 
 A script that sets a project up can show the table first, as `heel init` does: `heel settings --start`, in the project's folder

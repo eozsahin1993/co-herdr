@@ -73,7 +73,10 @@ table in a pane below the chat. `heel settings --once` prints it.
 | `--worker-model` | the same for workers, or `auto` | Claude Code's own default |
 | `--compact-at` | the size in tokens at which the coordinator's chat is summarized: `100k`, the lowest Claude Code takes, or more. See [Fewer tokens](#fewer-tokens) | your own `/autocompact` decides |
 | `--animations` | `on` or `off`: whether the report and usage panes move | `on` |
-| `--message-color` | `theme`: your own messages get a background that fits herdr's theme · `blue`, `teal`, `purple`, `amber`, or one of these with `-light` · `off`. See [Your messages in color](#your-messages-in-color) | `off` |
+| `--message-color` | `theme`: your own messages get a background that fits herdr's theme · `off`. See [Your messages in color](#your-messages-in-color) | `off` |
+
+One setting has no flag: `Resume`. It's `on`: when herdr has restarted, everyone who was running [goes on by
+themselves](commands.md#after-a-restart). To turn that off, tell the coordinator, for this project or for all.
 
 Anything else, tell the coordinator once, and it holds from then on: "write pull requests in English" for all projects, "run
 `make setup` in new worktrees here" for one. It tells you what it wrote down. An instruction for one task, such as "skip
@@ -220,30 +223,29 @@ Code recommends skipping the checks only in sandboxes without internet access.
 
 ## Your messages in color
 
-In a long chat, what you wrote and what Claude answered look much alike. With `Message color` set, your messages get a
-colored background, and the replies wrap at 90 columns, in every chat of the project: the coordinator, the general
-session, leads and workers. Not in the Claude app.
+In a long chat, what you wrote and what Claude answered look much alike. With `Message color` at `theme`, your messages
+get a colored background, and the replies wrap at 90 columns, in every chat of the project: the coordinator, the general
+session, leads and workers. Not in the Claude app. `off` leaves Claude Code as you have it.
 
-- `theme` goes by herdr's theme, such as `tokyo-night` or `nord`: a clear tint of its blue, which Claude's own accent
-  gets too. Change herdr's theme, and open chats follow within seconds while a report pane is on the screen, within a
-  minute while it's only open in a hidden tab, or else when the next session starts. A pane from before the update that
-  brought this doesn't do it: press Ctrl-C in it and run `heel layout`. With a theme that switches between light and dark,
-  or the theme `terminal`, it goes by your terminal, as a pane last heard it from there.
-- `blue`, `teal`, `purple` and `amber` are fixed, for a dark terminal; `blue-light`, `teal-light`, `purple-light` and
-  `amber-light` for a light one.
-- `off` leaves Claude Code as you have it.
+The color goes by herdr's theme, such as `tokyo-night` or `nord`: a clear tint of its blue, which Claude's own accent
+gets too. Change herdr's theme, and open chats follow within seconds while a report pane is on the screen, within a
+minute while it's only open in a hidden tab, or else when the next session starts. A pane from before the update that
+brought this doesn't do it: press Ctrl-C in it and run `heel layout`. With a theme that switches between light and dark,
+or the theme `terminal`, it goes by your terminal, as a pane last heard it from there.
 
-Turning it on or off, or picking another value, counts from the next start of each session. Your settings files aren't
-changed. With a color, these sessions use Claude Code's plain dark or light theme with it. So a Claude Code theme
-of your own, or a colorblind-friendly one, doesn't show there.
+Turning it on or off counts from the next start of each session. Your settings files aren't changed. With the color, these
+sessions use Claude Code's plain dark or light theme with it. So a Claude Code theme of your own, or a colorblind-friendly
+one, doesn't show there.
 
 The background of the window is your terminal's, and herdr can't set it. For a window that matches as a whole, choose
 the same theme in your terminal's own settings: most have Tokyo Night, Nord and Catppuccin, or can import them.
 
-The colors are Claude Code themes in `~/.claude/themes`, named `heel-<color>.json`. Heel writes the one for
-`theme`, `heel-theme.json`, itself. If you had a file of that name, it's kept beside it as
-`heel-theme.json.before-heel`. Open panes keep that theme up to date also after you turn the setting off, as chats
-that are open still use it. Once none does, you can delete the file.
+The color is a Claude Code theme that Heel writes: `~/.claude/themes/heel-theme.json`. If you had a file of that name,
+it's kept beside it as `heel-theme.json.before-heel`. Open panes keep that theme up to date also after you turn the setting
+off, as chats that are open still use it. Once none does, you can delete the file.
+
+Until January 2027 there were fixed colors too, such as `blue` and `teal-light`. If you had one set, you have `theme` now,
+and an update says so once.
 
 ## Your phone
 

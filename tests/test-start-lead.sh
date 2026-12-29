@@ -285,15 +285,14 @@ leads_get_the_status_line_when_it_is_installed() {
 }
 
 leads_and_workers_get_the_message_color() {
-  mkdir -p "$HOME/.claude/themes"; ln -s "$root/themes/heel-teal.json" "$HOME/.claude/themes/"
-  "$root/skills/heel-settings/settings.sh" --shared set "Message color" teal >/dev/null
+  "$root/skills/heel-settings/settings.sh" --shared set "Message color" theme >/dev/null
   passes "$start" fix/x
-  equals "$(settings_of fix-x | jq -c '[.theme, .maxProseWidth]')" '["custom:heel-teal",90]'
+  equals "$(settings_of fix-x | jq -c '[.theme, .maxProseWidth]')" '["custom:heel-theme",90]'
   cd "$HOME/.herdr/worktrees/app/fix-x" || exit 1
   workspace w1 "$PWD" fix-x; agent w1 fix-x working
   HERDR_WORKSPACE_ID=w1 passes "$root/skills/heel-kickoff/start-worker.sh" tests
   local settings; settings=$(session_settings fix-x-tests)
-  equals "$(jq -c '[.theme, .maxProseWidth, .permissions.deny]' <<<"$settings")" '["custom:heel-teal",90,["AskUserQuestion"]]'
+  equals "$(jq -c '[.theme, .maxProseWidth, .permissions.deny]' <<<"$settings")" '["custom:heel-theme",90,["AskUserQuestion"]]'
 }
 
 settings_that_cant_be_read_stop_it() {

@@ -20,9 +20,9 @@
 #   settings.sh carry [--dry-run]    in all files: write down for leads what an older Worker model says for them too
 #
 # What the table of `heel settings` does, for its tests, also with --shared for the second:
-#   settings.sh table                all that it shows, in lines with tabs: dashboard/src/setting_table.rs
+#   settings.sh table                all that it shows, in lines with tabs: dashboard/src/settings/rows.rs
 #   settings.sh pick <Key> <value>   as set, but what counts without a line of its own gets none. Prints only what to know about it
-#   settings.sh back <Key> …         undoes that: `back` in dashboard/src/settings.rs
+#   settings.sh back <Key> …         undoes that: `back` in dashboard/src/settings/mod.rs
 #   settings.sh now <Role> [<model>] what that role's agent runs as now, with that model or with none of its own: model, tab, effort
 #
 # The project is the repo you run it in (by its main checkout's folder name),
@@ -36,7 +36,7 @@
 #   projects/notes/<project>.md      its rules and its "Next up" list
 #   backup/                          files as they were before `tidy` or `carry` changed them
 #
-# All of it is done by the program that draws the panes too (dashboard/src/setting*.rs), the only place that knows the rules.
+# All of it is done by the program that draws the panes too (dashboard/src/settings/), the only place that knows the rules.
 # This only starts it, for the folder that bin/installed.sh says. Without a program that fits these sources it gets one, and
 # if it can't, it fails and says so: nobody may take a setting for its default because it couldn't be read.
 set -euo pipefail
