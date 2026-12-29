@@ -47,9 +47,9 @@ undo_goes_all_the_way_back() {
 # Its line was above another one, and is there again.
 undo_leaves_the_file_as_it_was() {
   local before
-  "$settings" set Animations off >/dev/null; "$settings" set PRs stacked >/dev/null
+  "$settings" set Resume off >/dev/null; "$settings" set PRs stacked >/dev/null
   before=$(own)
-  table row "Animations" keys "$right" shows "app follows all projects again" keys u shows "it's off again" keys q ends
+  table row "Resume" keys "$right" shows "app follows all projects again" keys u shows "it's off again" keys q ends
   equals "$(own)" "$before"
 }
 

@@ -108,12 +108,19 @@ out=$(in_terminal "Opening herdr" '' spaces '' "$hello" '\x02' "" q -- "$HOME/.l
 [[ $(agents) == "website-coord website-general" ]] || fail "a second time, there are others: $(agents)"
 echo "ok    a second time, it brings the same one back"
 
-# herdr starts the coordinator's Claude again, but without its role. The plugin sees to the rest.
+# herdr starts the coordinator's Claude again, but without its role, and none for general, which has no conversation
+# yet. The plugin sees to the rest.
+cat >"$work/both-are-back" <<'BACK'
+#!/bin/bash
+PATH="$HOME/.local/bin:$PATH"
+herdr agent read website-coord | grep "You have just been restarted" >/dev/null || exit 1
+for pane in $(herdr pane list | jq -r '.result.panes[] | select(.agent == "claude") | .pane_id'); do herdr pane process-info --pane "$pane"; done \
+  | jq -es '[.[].result.process_info.foreground_processes[] | select((.argv // []) | index("--remote-control"))] | length == 2' >/dev/null
+BACK
+chmod +x "$work/both-are-back"
 "$HOME/.local/bin/herdr" server stop >/dev/null 2>&1; sleep 1
-# shellcheck disable=SC2016
-again='$ "$HOME/.local/bin/herdr" agent read website-coord | grep "You have just been restarted"'
-out=$(in_terminal spaces '' "$again" '\x02' "" q -- "$HOME/.local/bin/herdr") || fail "after a restart of herdr, the coordinator didn't come back"
-echo "ok    after a restart of herdr, the coordinator comes back by itself"
+out=$(in_terminal spaces '' "\$ $work/both-are-back" '\x02' "" q -- "$HOME/.local/bin/herdr") || fail "after a restart of herdr, the two sessions didn't come back"
+echo "ok    after a restart of herdr, both sessions come back by themselves"
 
 out=$("$HOME/.local/bin/coh" uninstall --yes 2>&1) && fail "it uninstalled itself under a running coordinator"
 for name in website-coord website-general; do "$HOME/.local/bin/herdr" agent prompt "$name" /exit >/dev/null 2>&1; done

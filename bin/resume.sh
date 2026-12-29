@@ -42,13 +42,31 @@ end_agent() {
   return 1
 }
 
-# start_agent <pane>: starts it there with $agent_args. herdr can take a moment to
+# free_name: a pane can still have the name, though nothing runs in it: herdr's own claude --resume found no conversation
+# there. herdr only lets go of it with the pane, so a new one takes its place, as $pane. Never one with a conversation, or
+# where something runs.
+free_name() {
+  local new now
+  if [[ -n $file || $(herdr agent get "$who" 2>/dev/null | jq -r '.result.agent.pane_id // empty') != "$pane" ]]; then return 0; fi
+  now=$(info "$pane") && at_prompt "$now" || return 0
+  new=$(herdr pane split "$pane" --direction down --ratio 0.5 --cwd "$dir" --no-focus 2>/dev/null | jq -er .result.pane.pane_id) || return 0
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    if now=$(info "$new") && at_prompt "$now"; then
+      herdr pane close "$pane" >/dev/null 2>&1 && pane=$new
+      return 0
+    fi
+    sleep 0.5
+  done
+}
+
+# start_agent: starts it in $pane with $agent_args. herdr can take a moment to
 # see that the one before is gone, and until then the name or the pane is taken.
 start_agent() {
   local reply
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if reply=$(herdr agent start "$who" --kind "$agent_kind" --pane "$1" --timeout 60000 -- "${agent_args[@]}" 2>&1); then return 0; fi
+    if reply=$(herdr agent start "$who" --kind "$agent_kind" --pane "$pane" --timeout 60000 -- "${agent_args[@]}" 2>&1); then return 0; fi
     [[ $reply == *agent_name_taken* || $reply == *agent_pane_busy* ]] || break
+    if [[ $reply == *agent_name_taken* ]]; then free_name; fi
     sleep 1
   done
   return 1
@@ -58,7 +76,7 @@ start_agent() {
 name_its_tab() { if [[ $who == *-general ]]; then name_tab "$1" general; else name_tab "$1" coordinator; fi; }
 
 # bring_back <checkout path of its worktree, or nothing>. Fails with 1 if it still needs something of the user's, with 3
-# if herdr hasn't started its pane yet, and with 4 if it's in use right now.
+# if herdr hasn't started its pane yet, and with 4 if it or its pane is in use right now.
 bring_back() {
   local place=$1 panes pane=$into id="" now running="" pid="" file="" name status dir other options=() base="" typed_there=false
   panes=$(herdr pane list --workspace "$ws" | jq -c .result.panes)
@@ -90,7 +108,7 @@ bring_back() {
       pane=$other
     done
   fi
-  if [[ -z $pane ]]; then say "nothing in its workspace is free for it: open a new pane there, and type coh resume in that one"; return 1; fi
+  if [[ -z $pane ]]; then say "nothing in its workspace is free for it: open a new pane there, and type coh resume in that one"; return 4; fi
 
   # What runs there. A shell may be about to start the Claude that herdr types in, so look twice.
   for other in first second; do
@@ -106,7 +124,7 @@ bring_back() {
   # Run from inside that Claude, ending it would end this too.
   if [[ -n $pid && $pane == "${HERDR_PANE_ID:-}" ]]; then say "this runs inside its $agent_name, which has to end first: type /exit there, then coh resume in the same pane"; return 1; fi
   if [[ $pane == "${HERDR_PANE_ID:-}" ]] && is_this "$now"; then typed_there=true
-  elif [[ -z $pid ]] && ! at_prompt "$now"; then say "something else runs in its pane: left alone"; return 1; fi
+  elif [[ -z $pid ]] && ! at_prompt "$now"; then say "something else runs in its pane: left alone"; return 4; fi
 
   # Its conversation.
   id=""
@@ -168,7 +186,7 @@ bring_back() {
     fi
     if ! end_agent "$pane" "$pid"; then say "its $agent_name didn't end, so no other one was started: look at pane $pane"; return 1; fi
   fi
-  if ! start_agent "$pane"; then
+  if ! start_agent; then
     say "$agent_name didn't come up ready in pane $pane. If it asks something there, answer it; if there's only a shell, run coh resume again in a terminal"
     return 1
   fi

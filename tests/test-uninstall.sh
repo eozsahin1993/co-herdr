@@ -66,6 +66,11 @@ a_clone_of_the_users_own_stays() {
   equals "$(links_into "$clone")" ""; [[ -e $clone/get.sh ]] || fail "the clone is gone"
 }
 
+a_name_where_nothing_runs_is_no_coordinator() {
+  installed; agent w1 app-general unknown
+  passes "$coh" uninstall --yes; [[ ! -L $coh ]] || fail "it's still there"
+}
+
 # Each of these is work that is nowhere else.
 so_does_one_with_work_in_it() {
   installed
@@ -91,6 +96,7 @@ a_worktree_keeps_it() { so_does_one_with_work_in_it worktree; }
 check all_of_it_goes_and_the_settings_stay
 check without_a_yes_nothing_changes
 check while_a_coordinator_runs_nothing_changes
+check a_name_where_nothing_runs_is_no_coordinator
 check a_clone_of_the_users_own_stays
 check a_file_that_isnt_committed_keeps_it
 check a_commit_that_isnt_pushed_keeps_it

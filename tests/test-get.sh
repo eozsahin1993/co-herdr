@@ -307,7 +307,7 @@ one_in_use_from_another_home_keeps_its_version() {
   has "link co-herdr 0.1.0 and 2 commits since ("; has "in, from $T/mine/co-herdr"
   equals "$("$real_git" -C "$T/mine/co-herdr" symbolic-ref --short HEAD) $("$real_git" -C "$T/mine/co-herdr" rev-parse HEAD)" "main $was"
   equals "$(readlink "$(bin)/coh")" "$T/mine/co-herdr/bin/coh"
-  again_nothing
+  answers=("A key for it" 'n\r'); passes piped; again_nothing
 }
 
 # As it all was until January 2027. What it says must hold for a release from then, too, so it names no folder for the settings.

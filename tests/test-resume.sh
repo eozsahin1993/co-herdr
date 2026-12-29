@@ -390,6 +390,35 @@ one_that_is_busy_is_waited_for() {
   after_restart; ended; has "web-coord: back"
 }
 
+# herdr leaves it on the pane where its own claude --resume found no conversation, for as long as that pane is there.
+a_name_that_an_empty_pane_still_has_is_freed() {
+  prepare
+  worktree web-general; workspace w1 "$path" web-general; pane w1 w1 "$path"; agent w1 web-general unknown
+  echo '{"error":{"code":"agent_name_taken"}}' >"$FAKE/start-errors"
+  after_restart; has "web-general: started with a new conversation"
+  called "pane close w1"; called "agent start web-general --kind claude --pane p1"
+}
+
+# With a conversation, that pane is left as it is.
+a_pane_with_a_conversation_is_never_closed() {
+  prepare
+  worktree web-coord; workspace w1 "$path" web-coord; pane w1 w1 "$path" c1; agent w1 web-coord unknown; chat c1 "$path" web
+  echo '{"error":{"code":"agent_name_taken"}}' >"$FAKE/start-errors"
+  resume; has "web-coord: back, with its conversation"; not_called "pane close"
+}
+
+# As herdr's own claude --resume, which ends by itself where there is no conversation yet.
+what_runs_there_for_a_moment_is_waited_for() {
+  prepare
+  worktree web-general; workspace w1 "$path" web-general; pane p1 w1 "$path"
+  worktree web-coord; workspace w2 "$path" web-coord; pane p2 w2 "$path" c1; chat c1 "$path" web
+  jq -c '.runs = "something"' "$FAKE/panes" >"$T/p"; cp "$T/p" "$FAKE/panes"
+  # Typed, it doesn't wait.
+  leaves; has "web-coord: something else runs in its pane: left alone"; has "web-general: nothing in its workspace is free for it"
+  printf '#!/bin/bash\njq -c ".runs = \\"\\"" "$FAKE/panes" >"$FAKE/p"; mv "$FAKE/p" "$FAKE/panes"\n' >"$T/bin/sleep"
+  after_restart; has "web-general: started with a new conversation"; has "web-coord: back, with its conversation"; not_called "notification show"
+}
+
 a_general_session_nobody_wrote_to_starts_again() {
   prepare
   worktree web-general; workspace w1 "$path" web-general; pane p1 w1 "$path"
@@ -451,6 +480,9 @@ check after_a_restart_each_comes_back_by_itself
 check with_resume_off_the_project_is_left_alone
 check text_that_isnt_sent_yet_is_not_lost
 check one_that_is_busy_is_waited_for
+check a_name_that_an_empty_pane_still_has_is_freed
+check a_pane_with_a_conversation_is_never_closed
+check what_runs_there_for_a_moment_is_waited_for
 check a_general_session_nobody_wrote_to_starts_again
 check wrong_calls_are_refused
 check no_dashboard_pane_is_taken_for_claudes

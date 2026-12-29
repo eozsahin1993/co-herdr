@@ -20,7 +20,8 @@ uninstall() {
   local yes=false clone running="" tmp link links=() kept_files=() file answer keeps_clone=true sidebar="$dashboard/sidebar.sh"
   case $#:${1:-} in 0:) ;; 1:--yes) yes=true ;; *) wrong uninstall "uninstall doesn't know ${2:-$1}" ;; esac
   clone=$(cd -P "$(dirname "$self")/.." && pwd)
-  running=$(in_each_herdr agent list | jq -rs '[.[].result.agents[]?.name // empty | select(test("-(coord|general)$"))] | unique | join(", ")' 2>/dev/null) || running=""
+  # A name alone can be left on a pane where nothing runs anymore.
+  running=$(in_each_herdr agent list | jq -rs '[.[].result.agents[]? | select(.agent_status != "unknown" or .agent) | .name // empty | select(test("-(coord|general)$"))] | unique | join(", ")' 2>/dev/null) || running=""
   [[ -z $running ]] || die "these still run with it, so nothing was changed: $running. Merge or push what their leads have, end each with /exit, then run this again"
 
   for link in "$HOME/.local/bin/coh" "$HOME/.local/bin/coordinator" "$HOME"/.claude/skills/* "$HOME"/.claude/themes/*.json "$data/coordinator.md" "$data/dashboard"; do
