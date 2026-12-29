@@ -12,13 +12,26 @@ use std::{env, thread};
 
 const MOVES: [&str; 5] = ["workspace.focused", "tab.focused", "workspace.closed", "tab.closed", "pane.moved"];
 
-/// herdr sets both in each of its panes.
+/// What herdr sets in each of its panes.
+fn set(name: &str) -> Option<String> {
+    #[cfg(test)]
+    let value = crate::world::herdr_sets(name); // never the herdr that the tests are run in
+    #[cfg(not(test))]
+    let value = env::var(name).ok();
+    value.filter(|value| !value.is_empty())
+}
+
 pub fn socket() -> Option<String> {
-    env::var("HERDR_SOCKET_PATH").ok().filter(|path| !path.is_empty())
+    set("HERDR_SOCKET_PATH")
 }
 
 fn pane() -> Option<String> {
-    env::var("HERDR_PANE_ID").ok().filter(|id| !id.is_empty())
+    set("HERDR_PANE_ID")
+}
+
+/// The workspace that this pane is in.
+pub fn space() -> Option<String> {
+    set("HERDR_WORKSPACE_ID")
 }
 
 /// A connection with that line sent.
@@ -32,6 +45,10 @@ fn connect(line: &str) -> io::Result<UnixStream> {
 
 /// herdr's answer to one request, as it is.
 pub fn tell(request: &str) -> io::Result<String> {
+    #[cfg(test)]
+    if let Some(answer) = crate::world::herdr_answers(request) {
+        return answer;
+    }
     let mut answer = String::new();
     BufReader::new(connect(request)?).read_line(&mut answer)?;
     Ok(answer)
@@ -165,7 +182,7 @@ impl Shown {
         }
     }
 
-    fn set(&self, now: bool) {
+    pub fn set(&self, now: bool) {
         let back = {
             let mut shown = self.lock();
             let back = now && !*shown;
