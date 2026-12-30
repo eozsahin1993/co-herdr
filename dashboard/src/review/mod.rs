@@ -68,6 +68,9 @@ fn read(kind: &Kind, branch: &str, say: Say) -> Done {
     let script = clone().join("skills/heel-review/review.sh");
     let done = set("HEEL_REVIEW_HOOK").is_none().then(|| script.to_string_lossy());
     line(&view::head(&id, branch, commit, &change.into, done.as_deref()));
+    if data::goes_elsewhere() {
+        eprintln!("{}", view::goes_elsewhere(&id, branch));
+    }
     if is_check {
         if let Some(here) = change.here.as_ref().filter(|here| *here != commit) {
             line(&view::is_elsewhere(here));
@@ -154,6 +157,9 @@ pub fn hook() -> ! {
 
 type Open = (String, Review);
 
+/// For how long a review is new, in milliseconds.
+const NEW: f64 = 60_000.0;
+
 /// What Claude Code is told, after a turn or a subagent has ended, or the user has answered something.
 fn ended(event: &Event) -> Vec<Value> {
     let open = data::open();
@@ -184,9 +190,15 @@ fn ended(event: &Event) -> Vec<Value> {
             }
             // It's over already, or it can't be told what still runs.
             "Stop" | "StopFailure" | "Interrupt" => {
-                let is_over = event.running().is_some_and(|running| !running.into_iter().any(is_of));
-                if is_over && !review.ended {
+                // One that has just begun may be about to read its first line.
+                let is_new = review.at.is_some_and(|at| data::clock() - at < NEW);
+                let is_over = |running: Vec<&str>| (running.is_empty() || !is_new) && !running.into_iter().any(is_of);
+                if event.running().is_some_and(is_over) && !review.ended {
                     told.extend(finish(id, None));
+                    // Whoever ran it alone has read it, and that counts for nothing.
+                    if event.name() == "Stop" && !data::is_in(id, event.transcript()) {
+                        told.push(json!({"decision": "block", "reason": view::nobody_said(id, review)}));
+                    }
                 }
             }
             "SessionEnd" => {

@@ -1025,6 +1025,38 @@ fn a_stopped_reviewer_ends_it() {
     assert_eq!((kept(&w), open(&w)), (NOTHING, (0, 0)));
 }
 
+/// As when all that review.sh printed went into a file.
+#[test]
+fn a_reviewer_that_never_saw_its_first_line_is_told_of() {
+    let w = topic();
+    by_lead_without_a_reader(&w);
+    let other = || running(&["a1"]);
+    // It may be about to see it.
+    assert_eq!(event(&w, Lead, "Stop", other()), [] as [Value; 0]);
+    assert_eq!(open(&w), (1, 1));
+    w.passes(60);
+    let told = event(&w, Lead, "Stop", other());
+    assert_eq!((told.len(), &told[0]["decision"]), (1, &json!("block")));
+    let why = told[0]["reason"].as_str().unwrap();
+    assert!(why.starts_with("The review of feat/x at ") && why.contains("run review.sh diff feat/x once more"), "{why}");
+    // Once, and it counts for nothing.
+    assert_eq!(event(&w, Lead, "Stop", other()), [] as [Value; 0]);
+    assert_eq!((kept(&w), open(&w)), (NOTHING, (0, 0)));
+    // Not while it runs and has seen it, nor when the user has stopped all.
+    reads(&w, Lead, "a1", "diff");
+    w.passes(60);
+    assert_eq!(event(&w, Lead, "Stop", other()), [] as [Value; 0]);
+    assert_eq!(event(&w, Lead, "Interrupt", running(&[])), [] as [Value; 0]);
+    assert_eq!(open(&w), (0, 0));
+}
+
+/// Its lead has a review, and nobody has seen its id.
+fn by_lead_without_a_reader(w: &World) {
+    Lead.is(w);
+    let (text, status) = says(&["diff", "feat/x"]);
+    assert_eq!(status, 0, "{text}");
+}
+
 #[test]
 fn one_that_failed_ends_with_the_turn() {
     let w = topic();
@@ -1034,6 +1066,7 @@ fn one_that_failed_ends_with_the_turn() {
         assert_eq!(open(&w), (1, 1), "{how}: in the background it goes on");
         event(&w, Lead, how, json!({}));
         assert_eq!(open(&w), (1, 1), "{how}: it can't tell");
+        w.passes(60);
         event(
             &w,
             Lead,

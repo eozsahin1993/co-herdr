@@ -2,7 +2,7 @@
 
 use super::logic::begins;
 use crate::shared::pull::{Outcome, Words};
-use crate::shared::review::Kind;
+use crate::shared::review::{Kind, Review};
 
 /// As at the top of review.sh.
 pub const USAGE: &str = "  review.sh diff [<branch>]     for a lead's reviewer: the commits and the diff, as they are here
@@ -43,6 +43,23 @@ pub fn head(id: &str, branch: &str, commit: &str, base: &str, done: Option<&str>
     ];
     lines.extend(done.map(|script| format!("Then, as your last command: {script} done {id} ok (or fix)")));
     lines.join("\n")
+}
+
+/// To be said beside it, for a reviewer that has all of that in a file or in another command.
+pub fn goes_elsewhere(id: &str, branch: &str) -> String {
+    format!("{} {branch}. All else that this prints goes elsewhere. Your verdict is found by this line", begins(id))
+}
+
+/// For the one that had it reviewed, once.
+pub fn nobody_said(id: &str, review: &Review) -> String {
+    let (branch, commit) = (review.branch.as_deref().unwrap_or("?"), short(review.commit.as_deref().unwrap_or_default()));
+    let kind = review.kind.as_ref().map_or("diff", Kind::word);
+    format!(
+        "The review of {branch} at {commit} is over, and no verdict of it was seen, so that commit doesn't count as reviewed. If its \
+         reviewer gave one, it had never seen the line \"{}\", which review.sh prints first, as when all of that goes into a file: have \
+         it run review.sh {kind} {branch} once more, see that line, and give its verdict again. If it failed, start another one",
+        begins(id)
+    )
 }
 
 pub fn has_more(folder: &str) -> String {

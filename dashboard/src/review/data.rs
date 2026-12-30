@@ -8,7 +8,9 @@ use crate::shared::review::{Kind, Review, Verdict};
 use crate::time::now;
 use memchr::memmem;
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{self, BufRead, BufReader};
+use std::os::fd::{AsFd, BorrowedFd};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// The branch that is checked out here, None if there is none.
@@ -65,6 +67,16 @@ pub fn note_lead(branch: &str, tree: Option<&str>) {
 /// The pane of the lead whose branch that is.
 pub fn pane_of(branch: &str, tree: Option<&str>) -> Option<String> {
     lead_pane(&herdr::agents().unwrap_or_default(), branch, tree)
+}
+
+/// Whether what this prints goes elsewhere than what it says of errors: into a file, or to another command. Claude Code has both in
+/// one file, so then a reviewer doesn't see it.
+pub fn goes_elsewhere() -> bool {
+    let place = |end: BorrowedFd| {
+        let info = File::from(end.try_clone_to_owned().ok()?).metadata().ok()?;
+        Some((info.dev(), info.ino()))
+    };
+    place(io::stdout().as_fd()) != place(io::stderr().as_fd())
 }
 
 /// Now, in milliseconds since 1970.
