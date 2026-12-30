@@ -138,6 +138,29 @@ a_locked_git_config_loses_no_verdict() {
   : >"$lock"; (sleep 1; rm "$lock") & ends coordinator c1 "verdict: ok"; wait; row "your review"
 }
 
+# This process changes the file of the review, and the program waits until it's done with that.
+what_a_reviewer_says_next_is_seen() {
+  local state="$HOME/.config/heel/state" file head pid
+  says() { jq -c "$1" "$file" >"$T/new"; mv "$T/new" "$file"; }
+  topic; head=$(git rev-parse feat/x); reads coordinator c1 check; file="$state/reviews/$id.json"
+  # Git has the ok by now, and its file is about to go.
+  says '.said = "ok" | .said_at = .at + 5000'; ln -s "$$ " "$state/review-file.lock"
+  event coordinator Stop & pid=$!
+  until [[ $(mark coordChecked) == "$head" && $(mark coordVerdict) == "$head ok "* ]]; do sleep 0.05; done; sleep 0.3
+  [[ -e $file ]] || fail "the file went while it was changed"
+  says '.said = "fix" | .said_at += 5000'; rm "$state/review-file.lock"; wait "$pid"
+  equals "$(mark coordChecked) $(mark coordSentBack)" "none $head"; [[ ! -e $file ]] || fail "it's still there"
+  # A verdict comes while something else is written there.
+  reads coordinator c2 check; file="$state/reviews/$id.json"; ln -s "$$ " "$state/review-file.lock"
+  ends coordinator c2 "verdict: fix" & pid=$!
+  sleep 0.5; equals "$(jq -r .said "$file")" null; says '.kind = "diff"'; rm "$state/review-file.lock"; wait "$pid"
+  equals "$(mark coordReviewed)" "$head"
+  # Or just as the session ends: then it waits for the next look.
+  reads coordinator c3 check; file="$state/reviews/$id.json"; ln -s "$$ " "$state/review-file.lock"
+  event coordinator SessionEnd & pid=$!
+  sleep 1; says '.said = "fix" | .said_at = .at'; rm "$state/review-file.lock"; wait "$pid"; equals "$(jq -r .said "$file")" fix
+}
+
 killed_it_is_gone_at_the_next_look() {
   topic; green; reads coordinator c1 check; row reviewing
   kill -9 "$coordinator"; while kill -0 "$coordinator" 2>/dev/null; do sleep 0.05; done
@@ -178,7 +201,9 @@ without_the_program_an_earlier_ok_does_not_count_any_more() {
   (( SECONDS < 6 )) || fail "it waited for $SECONDS seconds"
   REVIEW_WAITS=1 ends lead a "verdict: ok"; has "does not count"; has "$T/heel/dashboard/fetch.sh"; equals "$(jq -r 'keys[]' <<<"$out")" systemMessage
   equals "$(mark coordReviewed) $(mark coordChecked)" "none $head"
-  reads coordinator d check; REVIEW_WAITS=1 ends coordinator d "verdict: fix"; has "does not count"; equals "$(mark coordChecked) $(mark coordSentBack)" "none none"
+  reads coordinator d check; local waits="$HOME/.config/heel/state/reviews/1-1.json"; jq -c '.said = "ok"' "$HOME/.config/heel/state/reviews/$id.json" >"$T/said"; cp "$T/said" "$waits"
+  REVIEW_WAITS=1 ends coordinator d "verdict: fix"; has "does not count"; equals "$(mark coordChecked) $(mark coordSentBack)" "none none"
+  [[ ! -e $waits ]] || fail "an ok that git couldn't take yet would still count"
   # Also one that git couldn't take before, or can't now.
   git config branch.feat/x.coordChecked "$head"; local file="$HOME/.config/heel/state/reviews/$id.json"
   jq -c '.said = "fix"' "$file" >"$T/said"; cp "$T/said" "$file"; event coordinator Stop; equals "$(mark coordChecked)" none
@@ -218,6 +243,7 @@ check the_final_check_passes_or_sends_it_back
 check an_older_commits_review_leaves_a_newer_ones_alone
 check a_branch_set_back_on_one_side_can_be_reviewed_there
 check a_locked_git_config_loses_no_verdict
+check what_a_reviewer_says_next_is_seen
 check killed_it_is_gone_at_the_next_look
 check another_kind_of_agent_ends_it_with_a_command
 check without_a_review_the_hook_starts_no_program

@@ -6,7 +6,7 @@ use crate::shared::turn::{changed, Its, Notes, Record};
 use crate::system::{save, Calm};
 use crate::time::now;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{symlink, OpenOptionsExt};
@@ -57,7 +57,7 @@ pub fn last_known(file: &Path) -> Notes {
     load(file).map_or(Notes::None, |file| Notes::of(&file))
 }
 
-/// The conversation that it was last in: `turn_session` in turn.sh.
+/// The conversation that it was last in.
 pub fn session(file: &Path) -> Option<String> {
     last_known(file).record()?.session.clone().filter(|session| !session.is_empty())
 }
@@ -169,14 +169,22 @@ fn tree(git: &Path) -> Option<PathBuf> {
     (git.join("HEAD").exists() && tree.is_dir()).then_some(tree)
 }
 
-/// The branches that a worktree is about. If there are none, the lead's name. What git doesn't say of them is left out.
+/// The branches that a worktree is about. If there are none, the lead's name. If git can't say, it can be any of them.
 fn branches(tree: Option<&Path>, lead: &str, here: &HashSet<&str>) -> Vec<String> {
-    let tree = tree.map(Path::to_string_lossy);
-    let ask = |args: &[&str]| tree.as_ref().and_then(|tree| git::run(&[&["-C", tree], args].concat()).ok()).unwrap_or_default();
-    match had(lead, here, |args| Ok(ask(args))) {
-        Ok(all) if !all.is_empty() => all,
-        _ => vec![lead.to_owned()],
+    let ask = |args: &[&str]| tree.map_or(Ok(String::new()), |tree| git::run(&[&["-C", &tree.to_string_lossy()], args].concat()));
+    let all =
+        had(lead, here, ask).unwrap_or_else(|_| BTreeSet::from_iter(here).into_iter().map(|one| (*one).to_owned()).collect());
+    if all.is_empty() {
+        vec![lead.to_owned()]
+    } else {
+        all
     }
+}
+
+/// The same of the one in that folder, and none if there are none. What git doesn't say of them is left out.
+pub fn had_by(tree: &Path, lead: &str, here: &HashSet<&str>) -> Vec<String> {
+    let tree = tree.to_string_lossy();
+    had(lead, here, |args| Ok(git::run(&[&["-C", &tree], args].concat()).unwrap_or_default())).unwrap_or_default()
 }
 
 /// The branches that a worktree is about: the one that its lead is named after, the one that is checked out, and all that were, also
@@ -345,7 +353,7 @@ fn held(file: fs::File, limit: Duration) -> io::Result<fs::File> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shared::turn::{talks, Answer, By, Handover, How, State, Turn, Wait};
+    use crate::shared::turn::{answers, talks, Answer, By, Handover, How, State, Talk, Turn, Wait};
     use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
@@ -467,7 +475,7 @@ mod tests {
 
     /// The real git, and files of each kind.
     #[test]
-    fn both_find_the_same_talks() {
+    fn it_finds_what_the_user_wrote_and_what_that_is_about() {
         let folder = Folder::new();
         let root = folder.0.to_string_lossy().into_owned();
         let script = format!(
@@ -495,7 +503,8 @@ mod tests {
             at=$(date +%s)
             note() {{ echo "{{\"version\": 1, $2}}" >".git/$1.json"; }}
             note turns/app "\"user_wrote\": $((at - 5)).25"
-            note worktrees/feat-x/turns/feat-x "\"ordered\": $((at - 60)), \"user_wrote\": $((at - 50)).5"
+            asked="[{{\"at\": $((at - 30)).5, \"question\": \"Which \\\"blue\\\"?\", \"answer\": \"dark\"}}, {{\"question\": \"When?\", \"answer\": \"now\"}}]"
+            note worktrees/feat-x/turns/feat-x "\"ordered\": $((at - 60)), \"user_wrote\": $((at - 50)).5, \"answers\": $asked"
             note worktrees/feat-x/turns/feat-x-docs "\"role\": \"worker\", \"user_wrote\": $((at - 40))"
             note worktrees/feat-x/turns/feat-x-tests "\"role\": \"worker\", \"user_wrote\": $((at - 70))"
             echo '{{' >.git/worktrees/fix-y/turns/fix-y.json; : >.git/worktrees/fix-y/turns/fix-y-one.json
@@ -509,23 +518,61 @@ mod tests {
             : >.git/worktrees/feat-x/turns/feat-x-same.json; : >.git/worktrees/feat-x/turns/feat-x-then.json
             perl -e 'utime $ARGV[0], $ARGV[0], $ARGV[1]' $((at - 60)) .git/worktrees/feat-x/turns/feat-x-same.json
             perl -e 'utime $ARGV[0], $ARGV[0], $ARGV[1]' $((at - 61)) .git/worktrees/feat-x/turns/feat-x-then.json
-            turn_talks"#
+            # git can't say anything there.
+            git worktree add -q -b torn ../torn; mkdir -p .git/worktrees/torn/turns; note worktrees/torn/turns/torn '"user_wrote": 5'
+            echo odd >.git/worktrees/torn/HEAD
+            echo "$at""#
         );
-        let there = says(&folder.file(), &script);
-        assert_eq!(there.lines().count(), 16, "{there}");
-        assert!(there.contains("wrote to feat-x-same,") && !there.contains("wrote to feat-x-then,"), "{there}");
+        let at: f64 = says(&folder.file(), &script).parse().unwrap();
         // As `git::run` asks in the folder that the program runs in, the branches are given, and each worktree is asked itself.
         let here = ["main", "feat/x", "feat/three", "fix/y", "old", "other", "away", "based", "left"].into();
-        let here = talks(&all(&folder.0.join("app/.git"), &here), now());
-        let line = |talk: &crate::shared::turn::Talk| {
-            format!("{}\t{}\t{}\t{}", talk.branches.join(" "), talk.lead, talk.when, talk.line)
+        let git = folder.0.join("app/.git");
+        let (all, now) = (all(&git, &here), now());
+        let of = |talk: &Talk| (talk.branches.join(" "), talk.lead.clone(), talk.agent.clone(), talk.when, talk.line.clone());
+        let clock = |when: f64| crate::time::clock(when, now);
+        let line = |branches: &str, lead: &str, agent: &str, when: f64, line: String| {
+            (branches.to_owned(), lead.to_owned(), agent.to_owned(), when, line)
         };
-        assert_eq!(here.iter().map(line).collect::<Vec<_>>().join("\n"), there);
-        let of =
-            |lead: &str| here.iter().filter(|talk| talk.lead == lead).map(|talk| talk.branches.join(" ")).collect::<Vec<_>>();
-        assert_eq!(of("feat-x")[0], "feat/x feat/three feat/two");
-        assert_eq!(of("left"), ["left"]);
-        assert!(of("main").is_empty() && of("worktrees").is_empty());
+        let wrote = |branches: &str, lead: &str, when: f64| {
+            let said = format!("the user wrote to it at {}, after the coordinator last did", clock(when));
+            line(branches, lead, lead, when, said)
+        };
+        let to_worker = |branches: &str, lead: &str, agent: &str, when: f64| {
+            let at = clock(when);
+            let said =
+                format!("the user wrote to {agent}, a worker of {lead}, at {at}, after the coordinator last wrote to {lead}. ");
+            line(branches, lead, agent, when, format!("{said}Or {lead} did, without beginning with \"From your lead:\""))
+        };
+        let unknown = |branches: &str, lead: &str, agent: &str, file: &str| {
+            let file = git.join(file).join(format!("turns/{agent}.json"));
+            let when = fs::metadata(&file).unwrap().modified().unwrap().duration_since(UNIX_EPOCH).unwrap().as_secs() as f64;
+            let said = format!("nobody knows whether the user wrote to {agent}, as what its hook wrote down can't be read: ");
+            line(branches, lead, agent, when, said + &file.to_string_lossy())
+        };
+        let (feat, there) = ("feat/x feat/three feat/two", "worktrees/feat-x");
+        let expected = vec![
+            wrote("main", "app", at - 5.0),
+            unknown("main", "app", "odd-a", ""),
+            unknown("main", "app", "odd-b", ""),
+            unknown("main", "app", "odd-c", ""),
+            to_worker("main", "app", "odd-d", 5.0),
+            unknown("main", "app", "odd-e", ""),
+            unknown("main", "app", "odd-f", ""),
+            wrote("based", "based", 5.0),
+            // Nothing that was written before the coordinator wrote to its lead, as to feat-x-tests, nor feat-x-then, which can't be read.
+            to_worker(feat, "feat-x", "feat-x-docs", at - 40.0),
+            unknown(feat, "feat-x", "feat-x-same", there),
+            wrote(feat, "feat-x", at - 50.0),
+            to_worker("feat/x other", "feat-x", "feat-x1", 5.0),
+            unknown("fix/y", "fix-y", "fix-y-one", "worktrees/fix-y"),
+            unknown("fix/y", "fix-y", "fix-y", "worktrees/fix-y"),
+            wrote("left", "left", 5.0),
+            to_worker("old1", "old1", "old", 5.0),
+            wrote("away based feat/three feat/x fix/y left main old other", "torn", 5.0),
+        ];
+        assert_eq!(talks(&all, now).iter().map(of).collect::<Vec<_>>(), expected);
+        let said = format!(r#"at {} the user answered its question "Which \"blue\"?" with "dark""#, clock(at - 30.0));
+        assert_eq!(answers(&all, now).iter().map(of).collect::<Vec<_>>(), [line(feat, "feat-x", "feat-x", at - 30.0, said)]);
     }
 
     /// Whether one of those that would end this program waits.

@@ -7,7 +7,7 @@ const FAILED: [&str; 6] = ["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "
 const CANCELLED: &str = "CANCELLED";
 
 /// How a check or a workflow run ended, in GitHub's words and in capitals, "" if it hasn't. With its workflow and its run if known.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Check {
     pub end: String,
     pub workflow: String,

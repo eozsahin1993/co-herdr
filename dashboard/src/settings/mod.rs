@@ -19,6 +19,7 @@ use crate::ui::theme::Palette;
 use data::place::Place;
 use data::watch::Watch;
 use logic::catalog::Key;
+use logic::commands::Wrong;
 use logic::in_force::Project;
 use logic::table::State;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -36,6 +37,19 @@ pub fn script(folder: &str, words: &[&str]) -> ! {
 /// must not count as not set then.
 pub fn in_force(key: Key) -> Option<String> {
     Watch::new(&Project::here(false).ok()?.name).news(key)
+}
+
+/// What decides about reviews and merges in that project, with the user's rules, as `settings.sh line --rules` prints it. None if it
+/// can't be read, and why is said.
+pub fn with_rules(project: &str) -> Option<String> {
+    let (told, wrong) = data::editor::Editor::new(Place::here(), &Project::named(project)).run(&["line", "--rules"]);
+    let (warned, told): (Vec<_>, Vec<_>) = told.iter().partition(|told| told.is_warning());
+    warned.iter().for_each(|told| eprintln!("{}", view::print::text(told, false)));
+    if let Some(wrong) = wrong {
+        eprintln!("settings.sh: {}", if let Wrong::Said(why) = wrong { why } else { String::new() });
+        return None;
+    }
+    Some(told.iter().map(|told| view::print::text(told, false)).collect::<Vec<_>>().join("\n"))
 }
 
 /// The table to change them in: `heel settings` in a terminal.

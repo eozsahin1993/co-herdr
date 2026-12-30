@@ -1,6 +1,6 @@
 //! GitHub, with `gh`: pull requests, what CI says of them, workflow runs and their jobs.
 
-use super::{Failed, Result, Why};
+use super::{git, Failed, Result, Why};
 use crate::shared::ci::{is_a_try, Check, Checks, Job, Run, Went};
 use crate::shared::pull::{Outcome, Pull, Words};
 use crate::text::clean;
@@ -20,6 +20,15 @@ fn list<T>(args: &[&str], new: fn(&Value) -> T) -> Result<Vec<T>> {
 /// Pull requests: `gh pr list` with that.
 pub fn pulls(args: &[&str]) -> Result<Vec<Pull>> {
     list(&[&["pr", "list"], args].concat(), Pull::new)
+}
+
+/// Whether it's not on GitHub, rather than out of reach, given why that gave no answer: it has no remote, or only folders, or gh says
+/// that none is a GitHub it knows. It always knows github.com, and a GitHub Enterprise only once it's logged in there.
+pub fn is_elsewhere(failed: &Failed) -> bool {
+    let remotes = git::run(&["config", "--get-regexp", r"^remote\..*\.url$"]).unwrap_or_default();
+    let folder = |url: &str| ["/", ".", "~", "file:"].iter().any(|start| url.starts_with(start));
+    remotes.lines().filter_map(|line| line.split_once(' ')).all(|(_, url)| folder(url))
+        || failed.says("point to a known GitHub host")
 }
 
 /// The branch that the pull request of this one goes into. None if there is none, or it can't be told.
@@ -141,6 +150,9 @@ impl Pull {
             draft: pull["isDraft"].as_bool().unwrap_or_default(),
             review: text("reviewDecision"),
             merged_at: text("mergedAt"),
+            closed_at: text("closedAt"),
+            merged_as: pull["mergeCommit"]["oid"].as_str().unwrap_or_default().to_owned(),
+            into: text("baseRefName"),
             head: text("headRefOid"),
             checks: checks.map(Checks::new).unwrap_or_default(),
         }

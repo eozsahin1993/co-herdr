@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016  # the $names in single quotes are jq's
-# Sourced by wait-agent.sh, may-merge.sh, and hook.sh without the program: what is written down about the turns of an
+# Sourced by wait-agent.sh, and by hook.sh without the program: what is written down about the turns of an
 # agent, so that nobody has to read it off its screen. One small JSON file per agent, in the git
 # folder of its worktree: it's never committed, and goes away with the worktree. Only this computer
 # has it. Outside git it's in Heel's state folder.
@@ -76,7 +76,6 @@ turn_still() {
   [[ -r $1 ]] || return 0
   jq -rs "select(length == 1) | .[0] | select(.version == 1) | $2" "$1" 2>/dev/null || true
 }
-turn_session() { turn_still "$1" '.session // empty'; }
 
 # at: a time as people read it. word: that the user wrote to it since the coordinator did, or a worker's lead.
 turn_words_of='def at: floor | if now - . > 72000 then strflocaltime("%b %d, %H:%M") else strflocaltime("%H:%M") end;
@@ -118,74 +117,13 @@ turn_find() {
   done
 }
 
-# turn_branches <worktree> <agent>: the branches that it's about, in one line: the one that the agent is named after, the one that is
-# checked out, and all that were, also under an earlier name, as git's log of the worktree has them.
-turn_branches() {
-  {
-    git for-each-ref --format='%(refname:short)' refs/heads | awk -v name="$2" '{ on = $0; gsub("/", "-", on); if (on == name) print }'
-    if [[ -n $1 ]]; then
-      git -C "$1" branch --show-current
-      git -C "$1" reflog show HEAD --format=%gs | awk '/^checkout: moving from / { print $4; print $6 }
-        /^Branch: renamed / { print $3; print $5 } /returning to refs/ { print $NF }' | sed 's|^refs/heads/||'
-    fi
-  } 2>/dev/null | awk 'NF && $0 != "HEAD" && !had[$0]++' | paste -sd' ' -
-}
-
-# turn_files: the files of all agents of this repo, whether they are still there or not. Each a line, with tabs: its lead, who is
-# named after the worktree's folder, the branches of that, the agent, and the file.
-turn_files() {
-  local common file name lead tree had
-  common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
-  for file in "$common"/turns/*.json "$common"/worktrees/*/turns/*.json; do
-    [[ -e $file && $file != *.settings.json ]] || continue
-    name=${file##*/}; name=${name%.json}
-    tree=$(turn_tree "$file") || tree=""
-    lead=$(basename "${tree:-${file%/turns/*}}")
-    had=$(turn_branches "$tree" "$lead")
-    printf '%s\t%s\t%s\t%s\n' "$lead" "${had:-$lead}" "$name" "$file"
-  done
-}
-
-# turn_talks: to which leads of this repo the user wrote since the coordinator did, or to a worker of theirs. Each a line, with
-# tabs: the lead's branches, its name, the time, and what to say. One whose file can't be read is among them: nobody knows then.
-turn_talks() {
-  local lead had name file ordered said when line
-  while IFS=$'\t' read -r lead had name file; do
-    [[ -n $file ]] || continue
-    ordered=0
-    # What the user told a worker, its lead knows at best. So it's the coordinator's word to the lead that ends it.
-    if [[ $name != "$lead" ]]; then ordered=$(turn_read "${file%/*}/$lead.json" '.ordered // 0 | numbers'); ordered=${ordered:-0}; fi
-    # All in one look: the file, and whether it has a mark, can change at any moment. Nothing if it can't be read.
-    said=$(turn_read "$file" "$turn_words_of"'if ([.user_wrote, .ordered, .handover.at | type] - ["number", "null"]) != [] then empty
-      elif (.user_wrote // 0) <= (if $own == "" then $ordered else .ordered // 0 end) then "quiet"
-      else "\(.user_wrote | floor)\t" + (if $own != "" then word
-        else "the user wrote to \($name), a worker of \($lead), at \(.user_wrote | at), after the coordinator last wrote to \($lead). Or \($lead) did, without beginning with \"From your lead:\"" end) end' \
-      --argjson ordered "$ordered" --arg own "$([[ $name != "$lead" ]] || echo yes)" --arg name "$name" --arg lead "$lead")
-    [[ $said != quiet ]] || continue
-    when=${said%%$'\t'*} line=${said#*$'\t'}
-    if [[ -z $said ]]; then
-      when=$(turn_newest "$file" "$file".unknown.*); when=${when%%.*}
-      if [[ $name != "$lead" ]] && (( when < ${ordered%.*} )); then continue; fi
-      line="nobody knows whether the user wrote to $name, as what its hook wrote down can't be read: $file"
-    fi
-    printf '%s\t%s\t%s\t%s\n' "$had" "$lead" "$when" "$line"
-  done <<<"$(turn_files)"
-}
 # turn_newest <file>...: when the newest of these was written, or now if nothing says it. Where only whole seconds are known, it's the
 # end of that one, so that nothing looks earlier than it was.
 turn_newest() {
-  local file
+  local one
   # In many languages a number has a comma there.
-  for file in "$@"; do LC_ALL=C stat -c $'%Y\n%.9Y' "$file" 2>/dev/null || LC_ALL=C stat -f %Fm "$file" 2>/dev/null || true; done \
+  for one in "$@"; do LC_ALL=C stat -c $'%Y\n%.9Y' "$one" 2>/dev/null || LC_ALL=C stat -f %Fm "$one" 2>/dev/null || true; done \
     | jq -nR '[inputs | tonumber?] | max // now | if . == floor then . + 0.999 else . end'
-}
-# turn_answers: what the user answered to the questions of leads, in the same form, a line for each.
-turn_answers() {
-  local lead had name file
-  while IFS=$'\t' read -r lead had name file; do
-    [[ -n $file ]] || continue
-    turn_now "$file" '.answers // [] | .[] | "\($had)\t\($lead)\t\(.at | floor)\t" + ({answers: [.]} | answered)' --arg had "$had" --arg lead "$lead"
-  done <<<"$(turn_files)"
 }
 
 # turn_hold <number of an open file> <seconds>: the system's own lock on that file, once nobody else has it. It's free again as soon as

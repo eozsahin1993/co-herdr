@@ -141,7 +141,7 @@ keep_one_with_the_job_below_an_empty_line() {
 
 keep_one_whose_pane_cant_be_read() {
   topic; merged_by_hand; mkdir "$FAKE/screen-w1"  # cat fails on it
-  verdict keep feat/x "its lead or a worker has a background job running"
+  verdict keep feat/x "nobody can tell whether its lead or a worker has a background job running, as the pane w1 shows nothing or can't be read. Look at it, and close it if nothing runs there"
 }
 
 # herdr said that it could read it, and gave nothing. An agent always shows something, unlike a shell.
@@ -149,9 +149,12 @@ keep_one_whose_agent_shows_nothing() {
   topic; merged_by_hand; echo '{"workspace_id": "w1", "pane_id": "p1", "agent": "claude"}' >"$FAKE/panes"
   local nothing
   for nothing in "" $'\n  \n'; do
-    printf '%s' "$nothing" >"$FAKE/screen-p1"; verdict keep feat/x "its lead or a worker has a background job running"
+    printf '%s' "$nothing" >"$FAKE/screen-p1"; verdict keep feat/x "nobody can tell whether its lead or a worker has a background job running, as the pane p1 shows nothing or can't be read. Look at it, and close it if nothing runs there"
     passes "$sweep" --remove-done; equals "$out" ""; not_called "worktree remove"
   done
+  # A job that another one shows is a job.
+  echo '{"workspace_id": "w1", "pane_id": "p3", "agent": "claude"}' >>"$FAKE/panes"; claude_screen p3 "x" "⏵⏵ auto mode on · 1 shell"
+  verdict keep feat/x "its lead or a worker has a background job running"; claude_screen p3 "x" "⏵⏵ auto mode on"
   claude_screen p1 "x" "⏵⏵ auto mode on"; verdict "done" feat/x "all in main"
   echo '{"workspace_id": "w1", "pane_id": "p2"}' >>"$FAKE/panes"; : >"$FAKE/screen-p2"; verdict "done" feat/x "all in main"
 }
@@ -228,6 +231,35 @@ and_that_the_user_wrote_to_its_lead() {
   code; has "commits that are not in main, 1:"; has "the user wrote to it at "; has ", after it handed over"; equals "$state" "$before"
   exits 1 "$sweep" --check w1 --but w1; lacks "the user wrote"; has "state: $state"
   jq -c '.ordered = 1772410000' "$turns/feat-x.json" >"$T/answered"; cp "$T/answered" "$turns/feat-x.json"; code; lacks "the user wrote"
+}
+
+# A lead that cleans up its own topic may not know what they told its worker.
+and_to_a_worker_also_if_the_lead_asks() {
+  local turns="$repo/.git/worktrees/feat-x/turns"
+  topic; merged_by_hand; mkdir -p "$turns"; echo '{"version": 1, "ordered": 1772409600, "user_wrote": 1772409900}' >"$turns/feat-x.json"
+  passes "$sweep" --check w1 --but w1; equals "$out" "feat-x: done (all in main)"
+  echo '{"version": 1, "role": "worker", "user_wrote": 1772409700}' >"$turns/feat-x-tests.json"
+  exits 1 "$sweep" --check w1 --but w1; has "feat-x: not finished (all in main, but the user wrote to feat-x-tests, a worker of feat-x, at "; lacks "the user wrote to it"; has "state: "
+  # Between that look and the end of its turn, too. What they wrote to the lead itself was to clean up.
+  HEEL_LEAD_TURN="w1 gone" passes "$sweep" --remove w1; has "w1 feat-x: read (the user wrote to feat-x-tests, "; has "left alone, as that came after the last look at it"; not_called "worktree remove"
+  equals "$(git config branch.feat/x.coordTold)" ""  # the coordinator doesn't know yet
+  rm "$turns/feat-x-tests.json"; HEEL_LEAD_TURN="w1 gone" passes "$sweep" --remove w1; has "w1 feat-x: removed"
+}
+
+# Whoever names a topic goes by an earlier look.
+one_that_the_user_wrote_to_since_the_last_look_stays() {
+  local turns="$repo/.git/worktrees/feat-x/turns"
+  topic; merged_by_hand; mkdir -p "$turns"; echo '{"version": 1, "ordered": 1772409600}' >"$turns/feat-x.json"; passes "$sweep"; has "done "
+  wrote() { jq -nc --argjson at "$1" '{version: 1, ordered: 1772409600, user_wrote: $at}' >"$turns/feat-x.json"; }
+  stays_once() { passes "$sweep" --remove w1; has "w1 feat-x: read (the user wrote to it at "; has "), left alone, as that came after the last look at it. Once it's settled, it can go"; not_called "worktree remove"; }
+  wrote 1772409700; stays_once
+  # The list and a check are such looks, but not what comes after them.
+  after() { wrote $(($(date +%s) + 5)); stays_once; passes "$sweep" "$@"; has "the user wrote to it at "; stays_once; }
+  after; after --check w1
+  # Nor one that couldn't say it.
+  mkdir "$T/bin"; printf '#!/bin/bash\n[[ " $* " != *" --ignored "* ]] || exit 128\nexec "%s" "$@"\n' "$(command -v git)" >"$T/bin/git"; chmod +x "$T/bin/git"
+  wrote $(($(date +%s) - 5)); git config --unset branch.feat/x.coordTold; PATH="$T/bin:$PATH" exits 1 "$sweep" --check w1; lacks "the user wrote to it"; stays_once
+  wrote $(($(date +%s) - 5)); passes "$sweep"; has "read "; passes "$sweep" --remove w1; has "w1 feat-x: removed"
 }
 
 # The state doesn't tell, so the result does.
@@ -661,6 +693,8 @@ check remove_takes_a_topic_by_its_label_or_branch
 check a_name_that_two_have_removes_nothing
 check check_says_what_dropping_it_would_lose
 check and_that_the_user_wrote_to_its_lead
+check and_to_a_worker_also_if_the_lead_asks
+check one_that_the_user_wrote_to_since_the_last_look_stays
 check a_drop_says_what_the_user_wrote_there_meanwhile
 check but_not_of_a_lead_that_dropped_its_own
 check drop_takes_only_what_the_user_saw

@@ -15,6 +15,9 @@
 //!     heel handover <state>                     a lead hands over, for skills/heel-watch/handover.sh
 //!     heel watch-ci <branch>...                 waits until CI has finished on one, for skills/heel-watch/watch-ci.sh
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
+//!     heel topic <branch> <words>...            what the user said about a topic, for skills/heel-watch/topic.sh
+//!     heel waiting <words>...                   what waits for another topic or a place, for skills/heel-watch/waiting.sh
+//!     heel may-merge <branch> <commit>          whether it may be merged now, for skills/heel-watch/may-merge.sh
 //!     heel start-lead <words>...                the lead of a topic, for skills/heel-kickoff/start-lead.sh
 //!     heel start-worker <words>...              a lead's worker, for skills/heel-kickoff/start-worker.sh
 //!     heel review <words>...                    what a reviewer reads, and its verdict, for skills/heel-review/review.sh
@@ -42,6 +45,7 @@ mod handover;
 mod hook;
 mod hourly;
 mod lead;
+mod may_merge;
 mod order;
 mod pane;
 mod press;
@@ -58,8 +62,10 @@ mod sweep;
 mod system;
 mod text;
 mod time;
+mod topic;
 mod ui;
 mod usage;
+mod waiting;
 mod watch_ci;
 
 use agents::claude_theme;
@@ -151,6 +157,9 @@ fn main() {
         ["quiet", ref words @ ..] => quiet::run(words),
         ["handover", ref words @ ..] => handover::run(words),
         ["watch-ci", ref branches @ ..] => watch_ci::run(branches),
+        ["topic", ref words @ ..] => topic::run(words),
+        ["waiting", ref words @ ..] => waiting::run(words),
+        ["may-merge", ref words @ ..] => may_merge::run(words),
         ["review", ref words @ ..] => review::run(words),
         ["review-hook"] => review::hook(),
         ["start-lead", ref words @ ..] => lead::run(words),

@@ -43,7 +43,7 @@ pub fn call<'a>(words: &[&'a str]) -> Option<Call<'a>> {
 #[derive(Debug, PartialEq)]
 pub enum No {
     Branch,
-    /// A push is tried on branches of that type, where CI never fails: see ci-runs.sh of heel-watch.
+    /// A push is tried on branches of that type, where CI never fails: see ../shared/ci.rs.
     Try,
     /// herdr takes no such name.
     Name(String),

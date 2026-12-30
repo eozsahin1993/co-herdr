@@ -5,8 +5,8 @@
 #         waits for the coordinator, or the user wrote to it or a worker, or one of its conversations is about
 #         an open pull request from another branch: only the coordinator can say whether that is settled
 #   keep  an open pull request, or one based on its branch, a working or blocked
-#         agent or its background job, uncommitted files, a hold, a branch with
-#         nothing committed yet, a pull request of its lead's from another branch, or a
+#         agent or its background job, a pane that shows nothing or can't be read, uncommitted files,
+#         a hold, a branch with nothing committed yet, a pull request of its lead's from another branch, or a
 #         worker whose file can't be read. Or two of those under "read" at once: a pull request
 #         in a conversation, and a lead that isn't through or that the user wrote to, or to a worker
 #   ask   commits that are in no merged pull request and not in the default
@@ -16,11 +16,14 @@
 #
 #   sweep.sh                          list
 #   sweep.sh --remove <topic>...      remove: worktree, its agents, local and remote branch.
-#                                     A topic is its workspace's id or label, or its branch
+#                                     A topic is its workspace's id or label, or its branch.
+#                                     One stays that the user wrote to since the list or --check last
+#                                     told of it, which is branch.<branch>.coordTold in git's config
 #   sweep.sh --check <topic>          its verdict, and if it isn't "done", what would be lost
 #                                     without it, and the state that --drop takes. Fails then.
 #                                     With --but <pane>, that agent doesn't count as working:
-#                                     the lead that asks this about its own topic
+#                                     the lead that asks this about its own topic. What the user
+#                                     wrote to it doesn't count then, but what they wrote to its workers does
 #   sweep.sh --drop <topic> <state>   remove one that isn't "done", once the user has seen what
 #                                     --check says and agreed. Never one that is still in use, or
 #                                     has changed since: the state is then another. What the user

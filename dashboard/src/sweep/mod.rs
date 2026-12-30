@@ -6,8 +6,9 @@ pub mod logic;
 mod view;
 
 use crate::ask::{herdr, set, Result};
-use crate::print;
 use crate::start::Stop;
+use crate::time::now;
+use crate::{print, waiting};
 use data::Place;
 use logic::{Call, Did, Judged, Tree, Verdict};
 use std::process::exit;
@@ -42,7 +43,10 @@ pub fn sweep(words: &[&str], lead_turn: Option<&str>, say: Say) -> std::result::
     match call {
         Call::List => {
             for tree in &trees {
-                say(&view::line(tree, told(place.judge(tree)).as_ref(), &place.into));
+                let began = now();
+                let judged = told(place.judge(tree));
+                say(&view::line(tree, judged.as_ref(), &place.into));
+                judged.iter().for_each(|judged| is_told(&place, judged, began));
             }
         }
         Call::Check(name, _) => {
@@ -75,14 +79,23 @@ pub fn sweep(words: &[&str], lead_turn: Option<&str>, say: Say) -> std::result::
             return if all_well { Ok(()) } else { Err(Stop(String::new(), 1)) };
         }
     }
-    let more = data::waiting();
-    eprint!("{}", more.words);
-    String::from_utf8_lossy(&more.out).lines().for_each(say);
+    // What can go on or start now.
+    if let Err(why) = waiting::waiting(false, say) {
+        eprintln!("{why}"); // no matter here
+    }
     Ok(())
+}
+
+/// Whoever reads that a topic is `read`, and why, can then name it. Not what comes later.
+fn is_told(place: &Place, judged: &Judged, by: f64) {
+    if let (Some(branch), Verdict::Read) = (&judged.branch, judged.reason.verdict()) {
+        told(place.is_told(branch, by)); // if that fails, it's told once more before the topic goes
+    }
 }
 
 /// Whether it's done. If not, it says what would be lost without it.
 fn check(place: &Place, tree: &Tree, say: Say) -> Result<bool> {
+    let began = now();
     let Some(judged) = told(place.judge(tree)) else {
         say(&view::unknown(tree));
         return Ok(false);
@@ -92,6 +105,9 @@ fn check(place: &Place, tree: &Tree, say: Say) -> Result<bool> {
     if verdict == Verdict::Done || verdict == Verdict::Read && place.but.is_none() {
         let own = told(place.own_ignored(tree));
         say(&own.as_ref().map_or_else(|| view::unknown(tree), |own| view::is_done(tree, &why, own)));
+        if own.is_some() {
+            is_told(place, &judged, began); // else it didn't say why
+        }
         return Ok(own.is_some());
     }
     say(&view::isnt_done(tree, &why));
@@ -171,14 +187,28 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
         return Ok(Did::Busy);
     }
     let Some(branch) = judged.branch else { return Ok(Did::Left(judged)) };
+    if *why == Why::Named && verdict == Verdict::Read {
+        let began = now();
+        let Some(mut new) = told(place.untold(tree, &branch)) else { return Ok(Did::CantTell) };
+        // A lead that was told to clean up its own topic has said all but that when it looked, and what they wrote to it was just that.
+        new.retain(|talk| lead_turn.is_none() || talk.agent != talk.lead);
+        if !new.is_empty() {
+            // After a lead's own cleanup nobody reads this but the user.
+            if lead_turn.is_none() {
+                told(place.is_told(&branch, began));
+            }
+            return Ok(Did::New(new.into_iter().map(|talk| talk.line).collect()));
+        }
+    }
     // Those that wait for it keep that it's merged: its branch, which tells that, goes now.
-    data::waiting();
+    let _ = waiting::keep();
     // The user may have written there since they saw what would be lost: the state doesn't tell. Not for a lead that dropped its own topic,
     // as their yes went to that one.
     let talks = if all_the_same && lead_turn.is_none() { told(place.open_talks(tree, &branch)) } else { Some(vec![]) };
     let Some(talks) = talks else { return Ok(Did::CantTell) };
     herdr::remove_worktree(&tree.space, all_the_same)?;
     let here = place.delete(&branch, &head);
+    let talks = talks.into_iter().map(|talk| talk.line).collect();
     Ok(Did::Removed { here, there: place.delete_there(&branch, pushed.as_deref()), own, talks })
 }
 

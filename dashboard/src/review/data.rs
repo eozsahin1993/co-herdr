@@ -1,7 +1,8 @@
 //! What is asked for a review, and what it leaves: its file, the label of the lead's pane, and what git keeps with the branch.
 
-use super::logic::{begins, lead_pane, replaces, worktree_of};
+use super::logic::{begins, lead_pane, replaces, worktree_of, Told};
 use crate::ask::git::{self, At};
+use crate::ask::lock::locked;
 use crate::ask::{github, herdr, processes, reviews, set, turns, Result};
 use crate::shared::review::{Kind, Review, Verdict};
 use crate::time::now;
@@ -66,6 +67,11 @@ pub fn pane_of(branch: &str, tree: Option<&str>) -> Option<String> {
     lead_pane(&herdr::agents().unwrap_or_default(), branch, tree)
 }
 
+/// Now, in milliseconds since 1970.
+pub fn clock() -> f64 {
+    (now() * 1000.0).floor()
+}
+
 /// Writes down that it runs, and labels the lead's pane for the report. Its id, and whether it has the label.
 pub fn begin(
     kind: &Kind,
@@ -84,7 +90,7 @@ pub fn begin(
         commit: Some(commit.to_owned()),
         pane: Some(pane.unwrap_or_default()),
         by: Some(herdr::pane().unwrap_or_default()),
-        at: Some((now() * 1000.0).floor()),
+        at: Some(clock()),
         ..Review::default()
     };
     let id = reviews::begin(agent, &review)?;
@@ -112,8 +118,55 @@ pub fn has_more(tree: &str) -> bool {
     At(tree).run(&["status", "--porcelain"]).is_ok_and(|status| !status.is_empty())
 }
 
+/// What of a final check counted last, and since when: see `Told`.
+const LAST: &str = "coordVerdict";
+
+/// Has git keep what that review says now, or what it said before if git couldn't take that, unless another one counts in its place. Then
+/// its file goes. One at a time, as git can take several seconds: an ok that was looked at before a no came must not be written after it.
+pub fn settle(id: &str, now: Option<&Review>) -> Result<()> {
+    let waits = || reviews::read(id).filter(|review| review.said.is_some());
+    locked("review", || {
+        let (mut next, mut again) = (now.cloned().or_else(waits), now.is_none());
+        while let Some(review) = next {
+            if !is_outdone(&review, again)? {
+                keep(&review)?;
+            }
+            // Its reviewer can say something else meanwhile, and that waits in the same file.
+            next = reviews::end(id, |now| (&now.said, now.said_at) == (&review.said, review.said_at))?;
+            again = true;
+        }
+        Ok(())
+    })?
+}
+
+/// Whether another final check of the same commit counts in its place: one that waits for git too, or the one that git has. Or its
+/// reviewer has said something else by now.
+fn is_outdone(review: &Review, again: bool) -> Result<bool> {
+    let (told, within) = if again { (Told::of(review), 1000.0) } else { (Told::given(review), 1.0) };
+    let Some(told) = told else { return Ok(false) };
+    let about = |of: &Review| (of.repo.clone(), of.branch.clone(), of.commit.clone());
+    let all = reviews::all().into_iter().filter_map(|id| reviews::read(&id));
+    let waiting = all.filter(|other| about(other) == about(review)).filter_map(|other| Told::of(&other));
+    // A no of which nobody knows the time was there before one that is given now, or no ok would ever count again.
+    let has = kept(review)?.filter(|has| again || has.since.is_some());
+    Ok(waiting.chain(has).any(|other| told.is_outdone_by(&other, within)))
+}
+
+/// The verdict that git has of its commit.
+fn kept(review: &Review) -> Result<Option<Told>> {
+    let (Some(repo), Some(branch), Some(commit)) = (&review.repo, &review.branch, &review.commit) else { return Ok(None) };
+    let mark = |name| At(repo).surely_mark(branch, name);
+    let has = |name| mark(name).map(|has| has.as_ref() == Some(commit));
+    let said = match (has("coordSentBack")?, has("coordChecked")?) {
+        (true, _) => Verdict::Fix,
+        (_, true) => Verdict::Ok,
+        _ => return Ok(None),
+    };
+    Ok(Some(Told::kept(said, commit, mark(LAST)?.as_deref())))
+}
+
 /// Has git keep which commit was reviewed, checked or sent back. A branch that is gone, here and on GitHub, leaves nothing behind.
-pub fn keep(review: &Review, said: &Verdict) -> Result<()> {
+fn keep(review: &Review) -> Result<()> {
     let (Some(kind), Some(repo), Some(branch), Some(commit)) = (&review.kind, &review.repo, &review.branch, &review.commit)
     else {
         return Ok(());
@@ -130,22 +183,26 @@ pub fn keep(review: &Review, said: &Verdict) -> Result<()> {
     let tip = refs.iter().find_map(|name| git.commit(name));
     let on_branch = |commit: &str| tip.as_deref().is_some_and(|tip| git.is_in(commit, tip));
     let keep = |name| {
-        let has = git.mark(branch, name);
+        let has = git.surely_mark(branch, name)?;
         if !replaces(commit, has.as_deref(), on_branch, |older, newer| git.is_in(older, newer)) {
             return Ok(());
         }
         git.surely_set_mark(branch, name, Some(commit))
     };
-    let drop = |name| match git.mark(branch, name) {
+    let drop = |name| match git.surely_mark(branch, name)? {
         Some(has) if has == *commit => git.surely_set_mark(branch, name, None),
         _ => Ok(()),
     };
-    match (kind, said) {
-        (Kind::Diff, _) => keep("coordReviewed"),
-        (Kind::Check, Verdict::Ok) => keep("coordChecked").and_then(|()| drop("coordSentBack")),
-        (Kind::Check, Verdict::Fix) => keep("coordSentBack").and_then(|()| drop("coordChecked")),
-        _ => Ok(()),
+    match (kind, &review.said) {
+        (Kind::Diff, _) => return keep("coordReviewed"),
+        (Kind::Check, Some(Verdict::Ok)) => keep("coordChecked").and_then(|()| drop("coordSentBack"))?,
+        // It can end in between: then the ok is gone, and never the no.
+        (Kind::Check, Some(Verdict::Fix)) => drop("coordChecked").and_then(|()| keep("coordSentBack"))?,
+        _ => return Ok(()),
     }
+    // Last: as long as it isn't there, the marks count as a verdict of which nobody knows the time.
+    let last = Told::of(review).map(|told| told.line(commit));
+    git.surely_set_mark(branch, LAST, last.as_deref())
 }
 
 /// Those that the Claude Code has done which runs this.

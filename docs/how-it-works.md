@@ -192,6 +192,10 @@ whatever way, and keeps its verdict with the commit in the repo's git settings:
 | `branch.<branch>.coordChecked` | passed the coordinator's final check |
 | `branch.<branch>.coordSentBack` | the final check found something in |
 
+If git can't take a verdict, as when something else is writing its settings, it waits in a file, and the end of the next turn
+tries again. So does `may-merge.sh`, which says no until that has worked. By then the same commit can have been checked once more:
+the later verdict counts, and a no wherever it can't be told which one is later. `branch.<branch>.coordVerdict` has the time for that.
+
 CI counts only where it ran on the branch itself, or on an earlier name of it. This repo first tries a commit on a branch under
 `try/`, where a run never fails. So no run under such a name counts, and no topic can be called that.
 

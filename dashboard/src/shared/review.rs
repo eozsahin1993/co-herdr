@@ -35,6 +35,8 @@ object! {
         pub ended: bool,
         /// Its verdict, until git has it.
         pub said: Option<Verdict>,
+        /// When it gave that, as `at`.
+        pub said_at: Option<f64>,
     }
 }
 
