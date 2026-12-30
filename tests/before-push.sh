@@ -89,6 +89,14 @@ if [[ -z $main ]]; then echo "note  ${commit:0:7} wasn't checked: no remote here
 if ! git merge-base "$main" "$commit" >/dev/null; then
   echo "note  ${commit:0:7} wasn't checked: it has nothing in common with main, like a branch of pictures"; exit 0
 fi
+# Once it's pushed, a message is public for good, and git writes a folder into that of a merge by itself: "Merge branch 'x' of /..."
+if [[ ${HOME:-/} != / ]]; then
+  names=$(git log --format='      %h %s' --fixed-strings --grep "$HOME" "$main..$commit")
+  if [[ -n $names ]]; then
+    printf "FAIL  these messages name your home folder. Write them anew, as with a rebase, and merge a branch by its name (origin/<branch>):\n%s\n" "$names"
+    exit 1
+  fi
+fi
 since=${2:-$(git rev-parse --verify --quiet '@{push}' || true)}
 # A new branch, or one that was set back: then it's all that the branch has.
 git merge-base --is-ancestor "${since:-none}" "$commit" 2>/dev/null || since=$(git merge-base "$main" "$commit")
