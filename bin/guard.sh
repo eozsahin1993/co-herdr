@@ -11,48 +11,25 @@
 #                file (PreToolUse), and with each message of the user (UserPromptSubmit)
 #
 # The way out is the user's: after they type `/heel yourself <task>`, nothing is refused for an
-# hour. It's a reminder, not a security barrier: guard.awk reads the common ways a shell command
+# hour. It's a reminder, not a security barrier: it reads the common ways a shell command
 # changes a file, and docs/how-it-works.md says what it misses. In doubt, and whenever anything
 # here fails, the tool runs.
+#
+# The program does it: dashboard/src/guard/.
 set -uo pipefail
-ulimit -t 3  # seconds of work: a command that sends guard.awk round in circles never holds a coordinator up
-here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 0
-# shellcheck source=bin/installed.sh
-source "$here/installed.sh"
+dashboard="${BASH_SOURCE[0]%/*}/../dashboard"
 
-# The event, the tool, its folder and the file it edits, a line each. Then the command or the message.
-input=$(jq -rj '(.hook_event_name, .tool_name, .cwd, (.tool_input | .file_path? // .notebook_path?) | . // "" | tostring | gsub("\n"; " ") + "\n"),
-  (.tool_input.command? // .prompt // "" | tostring)' 2>/dev/null) || exit 0
-free="$data/state/yourself-${CLAUDE_CODE_SESSION_ID:-unknown}"
+# Claude waits for this before each tool. So it takes the newest program that is there: to work out which one belongs to this commit, as
+# binary.sh does, takes longer than all the rest. After a `git pull` that changed the program, the one from before holds the coordinator
+# to its role until the new one has come. fetch.sh removes it only then.
+newest=""
+for program in "$dashboard"/bin/heel-*; do
+  [[ ! -f $program || ! -x $program || ( -n $newest && ! $program -nt $newest ) ]] || newest=$program
+done
+# ulimit: seconds of work, so that a command that sends it round in circles never holds a coordinator up.
+if [[ -n $newest ]] && (ulimit -t 3; exec "$newest" guard 2>/dev/null); then exit 0; fi
 
-if [[ $input == UserPromptSubmit* ]]; then
-  if [[ ${input#*$'\n'*$'\n'*$'\n'*$'\n'} =~ ^[[:space:]]*/heel[[:space:]]+yourself([[:space:]]|$) ]]; then
-    mkdir -p "$data/state" && echo $(($(date +%s) + 3600)) >"$free"
-  fi
-  exit 0
-fi
-
-if [[ -r $free ]]; then
-  read -r until <"$free"
-  if [[ $until =~ ^[0-9]+$ ]] && (( $(date +%s) < until )); then exit 0; fi
-  rm -f "$free"
-fi
-
-# In bytes: faster, and no text is invalid.
-found=$(LC_ALL=C awk -f "$here/guard.awk" <<<"$input" 2>/dev/null) || exit 0
-if [[ $found == "merge "* ]]; then
-  may=true
-  for commit in ${found#merge }; do
-    yes="$data/state/may-merge"
-    # A stack is merged by its number: for that, any yes has to do.
-    if [[ $commit =~ ^[0-9a-f]{40}$ ]]; then yes+="/$commit"; elif [[ $commit != any ]]; then yes=/nowhere; fi
-    [[ -n $(find "$yes" -type f -mmin -10 2>/dev/null) ]] || may=false
-  done
-  ! $may || exit 0
-  jq -nc '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
-    permissionDecisionReason: "Merge only on a yes of the heel-watch skill'"'"'s may-merge.sh <branch> <the commit you checked>, right before, and with the option it gives: --match-head-commit <commit>. Run it in a command of its own. One from a fork is the user'"'"'s to merge, on GitHub."}}'
-  exit 0
-fi
-[[ -n $found ]] || exit 0
-jq -nc --arg found "$found" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
-  permissionDecisionReason: "A coordinator and its subagents make no changes (\($found)): give it to a lead, with the heel-kickoff skill. Scratch files go in /tmp."}}'
+# There is none, or only one from before it could do this. It's fetched for the next time.
+# shellcheck source=dashboard/binary.sh
+source "$dashboard/binary.sh" 2>/dev/null && fetch_later
+exit 0  # never 2, which refuses the tool

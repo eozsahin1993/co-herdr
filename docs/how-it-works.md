@@ -268,7 +268,7 @@ The branch on GitHub is deleted only if nobody pushed to it since it was checked
 Its role says so: every change goes to a lead, however small it is, and also outside the project. A hook, `bin/guard.sh`,
 reminds it when it forgets. Claude Code runs it before each command and each edit of a coordinator, whether started or
 resumed, and of its subagents. Leads, workers and the general session don't have it. It costs no tokens unless it
-refuses, and about 15 milliseconds per command.
+refuses, and about 6 milliseconds per command.
 
 | Refused, wherever it is | Goes through |
 |---|---|
@@ -307,7 +307,7 @@ bin/key.sh               heel key: that key, in herdr's config
 bin/uninstall.sh         heel uninstall
 bin/version.sh           heel --version and heel update
 bin/installed.sh         where Heel's own files are, for all the scripts
-bin/guard.sh             the hook that refuses a coordinator changes; guard.awk reads the commands
+bin/guard.sh             the hook that refuses a coordinator changes
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 skills/                  the skills above
 dashboard/               the panes beside a coordinator, in Rust, and the status line that saves the limits
