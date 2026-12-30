@@ -26,13 +26,15 @@ set -euo pipefail
 # shellcheck source=dashboard/binary.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../dashboard/binary.sh"
 
-# Without the program, as after a `git pull` that changed it, nobody writes down that the user wrote, and a merge goes by that. So
-# until it's here, the file says that nobody knows, also if this is ended before that.
-if [[ ! -x $program && -s ${TURN_FILE:-} ]]; then
-  input=$(cat) kept=$(cat "$TURN_FILE")
-  if [[ $input == *UserPromptSubmit* ]]; then : >"$TURN_FILE"; fi
-  "$program_dir/fetch.sh" >&2 || exit 1
-  if [[ ! -s $TURN_FILE ]]; then printf '%s\n' "$kept" >"$TURN_FILE"; fi
+# Without the program, as after a `git pull` that changed it, nobody can write down what the user says until it's fetched. That takes a
+# while and can fail, and a merge goes by it. So first of all the file is emptied: that says that nobody knows. Nothing puts it back, as
+# another hook may have emptied it as well meanwhile. The program goes on from there as if the user had just written.
+if [[ ! -x $program && -n ${TURN_FILE:-} && ${1:-} != begun && ( -z ${HEEL_ONLY_IN:-} || $TURN_FILE == "$HEEL_ONLY_IN"/* ) ]]; then
+  input=$(cat)
+  if [[ $(jq '(.hook_event_name == "UserPromptSubmit" and (.prompt | test("^\\s*(<task-notification|From the coordinator:)") | not))
+      or .tool_name == "AskUserQuestion" or .source == "clear"' <<<"$input" 2>/dev/null) != false ]]; then
+    ( umask 077; mkdir -p "${TURN_FILE%/*}" && : >"$TURN_FILE" ) || true
+  fi
   run_program hook "$@" <<<"$input"
 fi
 run_program hook "$@"

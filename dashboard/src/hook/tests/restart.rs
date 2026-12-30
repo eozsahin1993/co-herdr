@@ -208,6 +208,13 @@ fn herdr_is_told_how_to_start_it_again() {
     assert_eq!(told(&its).0, 2);
     its.stops(json!({})); // without the id there is nothing to tell
     assert_eq!(told(&its).0, 2);
+    // Where its socket doesn't answer, its command is told the same.
+    its.w.says("socket-says", "x");
+    its.stops(json!({"session_id": "abc-1"}));
+    let words =
+        "herdr pane report-agent-session w1:p1 --source turns --agent claude --agent-session-id abc-1 -- claude --resume abc-1";
+    assert_eq!(its.w.calls().last().unwrap(), &format!("{words} --model opus"));
+    its.w.without("socket-says");
     // A coordinator has no file, and is told of by its name: only if the command `heel` is this one, and tests/test-restart.sh has one.
     let mut hook = its.hook(&json!({"hook_event_name": "Stop", "session_id": "abc-1"}));
     (hook.file, hook.start) = (None, ["heel-no-such-command", "resume", "app-coord"].map(str::to_owned).to_vec());

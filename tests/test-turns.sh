@@ -26,10 +26,29 @@ without_the_program_nobody_knows_who_wrote() {
   local copy="$T/copy"; mkdir -p "$copy/dashboard"; cp -R "$root/agents" "$root/bin" "$root/skills" "$copy/"
   cp -R "$root"/dashboard/{*.sh,Cargo.*,src} "$copy/dashboard/"; hook="$copy/skills/heel-watch/hook.sh"
   export HEEL_FETCH_PAUSE=0 HEEL_PANES_URL="file://$T/none"
-  exits 1 "$hook" <<<'{"hook_event_name": "Stop"}'; cmp "$T/kept" "$TURN_FILE" || fail "it changed"
-  exits 1 "$hook" <<<'{"hook_event_name": "UserPromptSubmit", "prompt": "wait"}'; [[ -e $TURN_FILE && ! -s $TURN_FILE ]] || fail "$(cat "$TURN_FILE")"
-  cp "$T/kept" "$TURN_FILE"; publish "$copy"
-  run "$hook" <<<'{"hook_event_name": "UserPromptSubmit", "prompt": "wait"}'; equals "$status $(kept '[.turn.n, .turn.by, .user_wrote > .ordered]')" '0 [1,"user",true]'
+  local one wrote='{"hook_event_name": "UserPromptSubmit", "prompt": "wait"}'
+  # What isn't the user's word changes nothing.
+  for one in '{"hook_event_name": "Stop", "last_assistant_message": "UserPromptSubmit"}' '{"hook_event_name": "SessionStart", "source": "resume"}' \
+    '{"hook_event_name": "UserPromptSubmit", "prompt": "<task-notification>it ended"}' '{"hook_event_name": "UserPromptSubmit", "prompt": "From the coordinator: go on"}'; do
+    exits 1 "$hook" <<<"$one"; cmp "$T/kept" "$TURN_FILE" || fail "it changed: $one"
+  done
+  nobody_knows() { [[ -e $TURN_FILE && ! -s $TURN_FILE ]] || fail "$1: $(cat "$TURN_FILE")"; }
+  for one in "$wrote" '{"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion"}' '{"hook_event_name": "SessionStart", "source": "clear"}' '{"hook_event_name": "UserPromptSubmit"' ""; do
+    cp "$T/kept" "$TURN_FILE"; exits 1 "$hook" <<<"$one"; nobody_knows "$one"
+  done
+  # shellcheck disable=SC2016
+  talks() { ( cd "$repo" && bash -c 'set -euo pipefail; source "$0"; turn_talks' "$watch/turn.sh" ); }
+  [[ $(talks) == *"nobody knows whether the user wrote to feat-x"* ]] || fail "$(talks)"
+  rm "$TURN_FILE"; exits 1 "$hook" <<<"$wrote"; nobody_knows "without a file"
+  cp "$T/kept" "$TURN_FILE"; HEEL_ONLY_IN=/nowhere exits 1 "$hook" <<<"$wrote"; cmp "$T/kept" "$TURN_FILE" || fail "it changed one that isn't its own"
+  # Beside a session that a restart had cut off: it isn't woken into the old work, and what the user wrote meanwhile stays.
+  jq -c '.cut = 5' "$T/kept" >"$TURN_FILE"; cp "$TURN_FILE" "$T/cut"; TURN_BEGUN_AFTER=0 exits 1 "$hook" begun <<<'{"hook_event_name": "SessionStart", "source": "resume"}'; cmp "$T/cut" "$TURN_FILE" || fail "it changed"
+  exits 1 "$hook" <<<"$wrote"; publish "$copy"; TURN_BEGUN_AFTER=0 passes "$hook" begun <<<'{"hook_event_name": "SessionStart", "source": "resume"}'; nobody_knows begun
+  passes "$hook" <<<'{"hook_event_name": "Stop"}'; [[ $(talks) == *"the user wrote to it at"* ]] || fail "$(talks)"
+  rm "$copy"/dashboard/bin/heel-*; cp "$T/kept" "$TURN_FILE"
+  passes "$hook" <<<"$wrote"; equals "$(kept '[.turn.n, .turn.by, .user_wrote > .ordered]')" '[1,"user",true]'
+  # The coordinator's next word ends that, as ever.
+  asks; equals "$(talks)" ""
 }
 
 # That never ends, so nobody waits for it.

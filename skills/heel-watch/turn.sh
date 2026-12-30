@@ -21,7 +21,7 @@
 #   ordered      when the coordinator last wrote to it, or a worker's lead
 #   answers      what the user answered to its questions in its pane since then: at, question, answer
 #   user_wrote   when the user last did, or someone in the tab of a worker who didn't say they were its lead
-#   asked        the turn, by its n, at the end of which it was sent back as it hadn't handed over, or false
+#   asked        the turn, by its n, at the end of which it was sent back as it hadn't handed over. Else it isn't there, or false
 #   handover     the last thing that handover.sh was told since the coordinator wrote, or null: state (ready,
 #                answered or stuck), at, turn (its n), commit, user, tested, review, open, facts, which it
 #                looked up, and said, the last message of that turn. It only counts as long as turn_now says so
