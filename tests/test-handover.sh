@@ -375,6 +375,18 @@ one_that_has_gone_on_before_the_wait_is_told() {
   done
 }
 
+# Its turn is over, and a subagent of its own asks for something. Else each wait for what comes next would say "blocked" at once.
+one_that_is_blocked_after_its_turn_is_waited_for() {
+  lead; asks; passes "$handover" answered </dev/null; stop
+  local how; for how in "" mark; do
+    $how; now_is blocked; passes "$wait_agent" feat-x; has "feat-x blocked"
+    # They answer it, and it goes on.
+    printf 'jq -c ".agent_status = \\"idle\\"" %q >%q; mv %q %q\n' "$FAKE/agents" "$T/n" "$T/n" "$FAKE/agents" >"$FAKE/meanwhile"
+    WAIT_START_MS=1 passes "$wait_agent" feat-x --next; lacks blocked; [[ -e $FAKE/meanwhile.ran ]] || fail "it didn't wait"
+    rm "$FAKE/meanwhile.ran"
+  done
+}
+
 a_job_of_its_own_is_waited_for() {
   lead; asks; stop "CI runs" "$job"
   # The screen shows no job, and its next turn is too short for herdr to see.
@@ -451,6 +463,7 @@ check one_that_loses_its_hook_is_waited_for_by_its_screen
 check a_commits_words_are_its_own_too
 check one_that_goes_on_without_the_hook_can_hand_over
 check one_that_has_gone_on_before_the_wait_is_told
+check one_that_is_blocked_after_its_turn_is_waited_for
 check a_job_of_its_own_is_waited_for
 check a_server_that_goes_on_doesnt_hide_a_handover
 check an_error_and_esc_are_said

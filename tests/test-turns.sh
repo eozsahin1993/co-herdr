@@ -133,7 +133,6 @@ nor_where_that_cant_be_written_down() {
   (( SECONDS - began < 30 )) || fail "it waited"
 }
 nobody_knows() { [[ $(bash -c 'source "$0"; turn_wrote "$1"' "$watch/turn.sh" "$TURN_FILE") == "nobody knows"* ]] || fail "it's known, after: ${1:-}" "$(cat "$TURN_FILE")"; }
-mark() { bash -c 'source "$0"; turn_unknown "$1"' "$watch/turn.sh" "${1:-$TURN_FILE}"; }
 is_known() { ! ( nobody_knows ) >/dev/null 2>&1 || fail "nobody knows"; }
 talks() { ( cd "$repo" && bash -c 'set -euo pipefail; source "$0"; turn_talks' "$watch/turn.sh" ); }
 # locked: someone has the lock, until `kill "$has"`.
