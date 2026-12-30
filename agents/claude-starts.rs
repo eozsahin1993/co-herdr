@@ -450,7 +450,8 @@ mod tests {
     #[test]
     fn a_coordinator_has_its_hooks_whatever_its_status_line_says() {
         let w = World::new();
-        for line in ["exit 0", "exit 3", "echo no JSON", "echo '[1]'"] {
+        let twice = "echo '{}'; echo '{}'";
+        for line in ["exit 0", "exit 3", "echo '{}'; exit 3", "echo no JSON", "echo '{} no JSON'", "echo '[1]'", twice] {
             has_status_line(&w, line);
             let its = Coordinator {
                 name: "a",

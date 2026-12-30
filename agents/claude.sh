@@ -14,8 +14,9 @@ agent_name=Claude
 agent_status_line() {
   local script="$data/dashboard/status-line.sh" told=""
   [[ ! -x $script ]] || told=$("$script" --settings "$1") || told=""
-  # With anything else than settings, all the others would be lost with it, and so the guard and the hooks.
-  jq -ce objects <<<"$told" 2>/dev/null || echo '{}'
+  # With anything else than one object, all the others would be lost with it, and so the guard and the hooks. An older jq, such as 1.6,
+  # is content with nothing at all, unless it's asked for a list of all that is there.
+  jq -cs 'if length == 1 and (.[0] | type) == "object" then .[0] else {} end' <<<"$told" 2>/dev/null || echo '{}'
 }
 
 # agent_look <the project's Message color, or nothing>: the settings that give the user's own messages in the chat a
