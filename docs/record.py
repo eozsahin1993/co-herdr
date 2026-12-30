@@ -9,7 +9,8 @@ agg is https://github.com/asciinema/agg, 1.9.0 for the one in the repo.
 
 The report is the real `heel report`, on made-up topics: it asks the stand-ins for herdr and gh of the
 tests, in a home and a repo of its own. So nothing of this computer gets in. The chat above it is only
-text, from SCENES. Each scene is a new start of the report, with the wait for its data cut out.
+text, from SCENES. Each scene is a new start of the report, with the wait for its data cut out. If a stand-in fails, or a topic
+isn't there, it stops and says so. The stand-ins are built first, which needs cargo.
 """
 import fcntl
 import json
@@ -117,7 +118,24 @@ def stage(home, repo, fake, topics, pulls, merged):
         json.dump(since, f)
 
 
-def play(repo, env, seconds):
+def stand_ins(folder, fake):
+    """Those of the tests, each behind a script that keeps in $FAKE/failed what went wrong: the report itself goes on without."""
+    os.makedirs(folder)
+    for name in ('herdr', 'gh'):
+        with open(f'{folder}/{name}', 'w', encoding='utf-8') as f:
+            f.write(f'''#!/bin/sh
+words=$(mktemp "$FAKE/words.XXXXXX")
+"{ROOT}/tests/fakes/{name}" "$@" 2>"$words" && exit
+status=$?
+{{ echo "{name} $* ended with $status:"; cat "$words"; }} >>"$FAKE/failed"
+exit $status
+''')
+        os.chmod(f'{folder}/{name}', 0o755)
+    program = subprocess.run([f'{ROOT}/tests/stand-in.sh'], check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
+    return {'FAKE': fake, 'HEEL_STAND_IN': program, 'PATH': f'{folder}:{ROOT}/tests/fakes:{os.environ["PATH"]}'}
+
+
+def play(repo, env, topics, seconds):
     """What the report writes: [second, text], with all until it has its data as one piece at 0."""
     pid, tty = pty.fork()
     if not pid:
@@ -140,6 +158,12 @@ def play(repo, env, seconds):
     os.kill(pid, signal.SIGTERM)
     os.close(tty)
     os.waitpid(pid, 0)
+    if os.path.exists(f'{env["FAKE"]}/failed'):
+        with open(f'{env["FAKE"]}/failed', encoding='utf-8') as f:
+            sys.exit('a stand-in failed: ' + f.read())
+    for name in [open_topic['branch'].replace('/', '-') for open_topic in topics]:
+        if not any(name in text for _, text in pieces):
+            sys.exit(f"the report doesn't show {name}")
     # The report is drawn below the chat, so its rows move down. It may not leave its own screen.
     below = CHAT + 3
     return [[at, re.sub(r'\033\[(\d+);1H', lambda m: f'\033[{int(m[1]) + below};1H', re.sub(r'\033\[\?(1049|25)[hl]', '', text))]
@@ -178,10 +202,10 @@ def main():
             f.write('on: pull_request\n')
         git('-C', repo, 'add', '.github')
         git('-C', repo, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', 'commit', '-m', 'first')
-        env = {'HOME': home, 'FAKE': fake, 'PATH': f'{ROOT}/tests/fakes:{os.environ["PATH"]}', 'TERM': 'xterm-256color', 'LANG': 'en_US.UTF-8'}
+        env = {'HOME': home, **stand_ins(f'{temp}/bin', fake), 'TERM': 'xterm-256color', 'LANG': 'en_US.UTF-8'}
         for seconds, topics, pulls, merged, lines_said in SCENES:
             stage(home, repo, fake, topics, pulls, merged)
-            events += [[start + at, text] for at, text in play(repo, env, seconds)]
+            events += [[start + at, text] for at, text in play(repo, env, topics, seconds)]
             for at, who, text in lines_said:
                 # You type; the coordinator's words are there at once.
                 for n in range(3, len(text), 3) if who == 'you' else ():
