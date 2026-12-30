@@ -63,7 +63,12 @@ pub fn clone() -> &'static Path {
     static CLONE: OnceLock<PathBuf> = OnceLock::new();
     CLONE.get_or_init(|| {
         let program = env::current_exe().and_then(|path| path.canonicalize()).unwrap_or_default();
-        program.ancestors().find(|folder| folder.join("bin/installed.sh").is_file()).map(PathBuf::from).unwrap_or_default()
+        match program.ancestors().find(|folder| folder.join("bin/installed.sh").is_file()) {
+            Some(clone) => clone.to_owned(),
+            None if cfg!(test) => PathBuf::new(), // their program can be anywhere
+            // Never the folder it's run in instead: that can have scripts of the same names.
+            None => fail("heel: this program isn't in Heel's folder any more, as after an update. Run it again"),
+        }
     })
 }
 

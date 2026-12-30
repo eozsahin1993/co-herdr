@@ -6,6 +6,7 @@ mod logic;
 mod view;
 
 use crate::print;
+use crate::system::json;
 use crate::time::now;
 use std::process::exit;
 
@@ -34,7 +35,7 @@ fn settings(folder: &str) -> String {
 
 /// Keeps the limits that Claude Code gives with that, and says which command is the user's own status line.
 fn line(given: &[u8]) -> Option<String> {
-    let given = serde_json::from_slice(given).unwrap_or_default();
+    let given = json(given).unwrap_or_default();
     if let Some(told) = logic::told(&given) {
         if let Some(new) = logic::newer(data::kept(), told, now()) {
             data::keep(&new);

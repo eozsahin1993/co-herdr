@@ -108,6 +108,22 @@ fn after_an_hour_lower_numbers_count() {
     w.state().now = BEGIN + 3600.0;
     given(&w, &five(30.0, 2_000_000_000));
     assert_eq!(saved(&w), five(30.0, 2_000_000_000));
+    // The same ones again are as new as they come: the usage pane says how old they are.
+    w.state().now = BEGIN + 5000.0;
+    given(&w, &five(30.0, 2_000_000_000));
+    assert_eq!(serde_json::from_str::<Value>(&file(&w)).unwrap()["at"], BEGIN + 5000.0);
+}
+
+#[test]
+fn a_name_that_was_cut_within_an_emoji_hides_nothing() {
+    let w = World::new();
+    w.write("code/app/.claude/settings.json", r#"{"more":"\ud83d","statusLine":{"type":"command","command":"echo mine"}}"#);
+    let given = format!(
+        r#"{{"session_name":"cut \ud83d","cwd":"{}","rate_limits":{{"five_hour":{{"used_percentage":5}}}}}}"#,
+        project(&w)
+    );
+    assert_eq!(line(given.as_bytes()).as_deref(), Some("echo mine"));
+    assert_eq!(saved(&w), json!({"five_hour": {"used_percentage": 5}}));
 }
 
 #[test]

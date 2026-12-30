@@ -207,7 +207,7 @@ Heel use it at the same time:
   before.
 - **A field can be added.** None may ever mean something else, be of another kind, or go while an older Heel still reads it.
 - **It's only changed in one place**, as with `change` in `ask/turns.rs`: one at a time, with the same lock as in shell, and never
-  half a file.
+  half a file. Only `state/limits.json` has no lock: each session writes all of it, with numbers it was just told.
 - **Test it from both sides:** what the shell writes and the program reads, the other way round, and both at once.
 
 ## Adding a setting

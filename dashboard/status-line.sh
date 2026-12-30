@@ -9,10 +9,17 @@
 #   status-line.sh --settings <folder>   prints what to pass to `claude --settings`
 #                                        for a session started in that folder
 #
-# The program does it: dashboard/src/status_line/. If that isn't there, as after a `git pull` that changed it, there is no line this
-# time: Claude Code waits for it, so it's fetched in the background.
+# The program does it: dashboard/src/status_line/. If that isn't there, as after a `git pull` that changed it, it's fetched in the
+# background, as Claude Code waits for the line, and a session that starts for its settings. Until then there is no line, and such a
+# session gets this one without the user's own padding: it keeps its settings for as long as it's open.
 set -uo pipefail
 # shellcheck source=dashboard/binary.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/binary.sh"
-if [[ ${1:-} != --settings && ! -x $program ]]; then fetch_later; exit 0; fi
+if [[ ! -x $program ]]; then
+  fetch_later
+  [[ ${1:-} == --settings ]] || exit 0
+  # shellcheck source=bin/installed.sh
+  source "$program_dir/../bin/installed.sh"
+  exec jq -nc --arg script "$data/dashboard/status-line.sh" '{statusLine: {type: "command", command: ($script | @sh)}}'
+fi
 run_program status-line "$@"
