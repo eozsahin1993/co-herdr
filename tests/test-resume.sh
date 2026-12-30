@@ -231,6 +231,8 @@ stuck() {
   for ((n = 0; n < 10; n++)); do echo '{"error":{"code":"agent_name_taken"}}'; done >"$FAKE/start-errors"
   # As this machine really says what a shell has started: from /proc on Linux, even without ps, and from ps on a Mac.
   export HEEL_PROC=/proc; [[ ! -r /proc/self/status ]] || touch "$FAKE/no-ps"
+  # So the shell of a new pane has to be there too, and has started nothing.
+  claude_process; echo "$pid" >"$FAKE/other-shells"
 }
 a_pane_with_nothing_of_the_users_gives_the_name_back() {
   stuck

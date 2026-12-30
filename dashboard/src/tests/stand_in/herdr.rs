@@ -4,6 +4,7 @@
 //! - `workspaces`, `tabs` and `agents`, as it lists them. The label of an agent's pane, its `tokens`, are kept with the agent
 //! - `panes`: `pane_id`, `workspace_id`, `tab_id`, `label`, `cwd`, `rect`, `focused`, and what it's told by the tests: what `runs` in it, ""
 //!   for a shell at its prompt, the number of that `shell`, what is `typed` there, and with a `pid` Claude, as that process
+//! - `other-shells`: the number of the shell in each pane that says none, for a test that looks at real processes. Else it's 100
 //! - `screen-<pane>`: what is on its screen. Else there is zsh's prompt, or that in `prompt`, and at the {} what is typed
 //!
 //! What makes something go wrong, or another way, is a file that is there or not. Each is said where it counts.
@@ -414,7 +415,8 @@ fn layout(files: &Files, id: &str) -> Said {
 /// A pane with a `pid` runs Claude with its `argv`, as that process, and is a shell once that is gone.
 fn processes(files: &mut Files, id: &str) -> Said {
     let Some(mut pane) = pane(files, id) else { return Said::nothing() };
-    let shell = if pane["shell"].is_null() { json!(100) } else { pane["shell"].clone() };
+    let other = files.text("other-shells").and_then(|process| process.trim().parse::<i64>().ok()).unwrap_or(100);
+    let shell = if pane["shell"].is_null() { json!(other) } else { pane["shell"].clone() };
     if let Some(pid) = pane["pid"].as_i64() {
         if files.runs(pid) {
             return Said::json(&json!({"result": {"process_info": {"shell_pid": shell, "foreground_process_group_id": pid,
