@@ -20,6 +20,9 @@ object! {
         pub by: Option<String>,
         /// Whether its lead was given the brief.
         pub sent: bool,
+        /// It's no topic but a worker of that name, which is being started: so that two at once don't both take the last place. It's here
+        /// only while `by` runs.
+        pub worker: Option<String>,
     }
 }
 
@@ -30,6 +33,9 @@ impl Entry {
 
     /// What its lead is called, and its worktree.
     pub fn name(&self) -> String {
+        if let Some(worker) = &self.worker {
+            return worker.clone();
+        }
         self.branch.as_deref().unwrap_or_default().replace('/', "-")
     }
 

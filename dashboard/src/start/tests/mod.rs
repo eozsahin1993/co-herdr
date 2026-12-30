@@ -1,7 +1,9 @@
 //! start-worker.sh in a made-up world. What goes on as another script, and what the words do that a shell gives it, is in
 //! tests/test-start-worker.sh.
 
+use super::data::Place;
 use super::{logic, start_worker, Stop};
+use crate::ask::{herdr, lock, queue};
 use crate::world::World;
 use serde_json::{json, Value};
 use std::fs;
@@ -127,6 +129,29 @@ fn the_lead_and_its_workers_count_toward_the_limit() {
     assert_eq!(refused(&w, &["docs"]), (why.to_owned(), 1));
     w.agent("w1:p2", json!({"agent_status": "idle"}));
     starts(&["docs"]);
+}
+
+/// Nobody works yet while another one starts, but it has the last place.
+#[test]
+fn two_at_once_dont_both_take_the_last_place() {
+    let w = lead("feat/x");
+    w.agent("w1:p1", json!({"agent_status": "idle"}));
+    w.settings("- Workers: 1");
+    let (place, spaces) = (Place::here().unwrap(), herdr::spaces().unwrap());
+    let first = place.takes_place("feat-x-first", &spaces).unwrap();
+    assert!(first.is_ok() && refused(&w, &["tests"]).0.starts_with("1 leads and workers are already busy"));
+    // It's no topic, for whoever lists those.
+    assert!(queue::entries().is_empty() && crate::queue::list(&place.repo, false).unwrap().is_empty());
+    drop(first);
+    starts(&["tests"]);
+    assert!(queue::read().unwrap().is_empty());
+    // One that was killed has none. This process has another time.
+    let entry = |by: &str| json!([{"worker": "feat-x-old", "by": by}, {"branch": "feat/y"}]);
+    w.queue(&entry(&lock::me()));
+    refused(&w, &["docs"]);
+    w.queue(&entry(&format!("{} then", std::process::id())));
+    starts(&["docs"]);
+    assert_eq!(queue::read().unwrap().iter().map(|entry| entry.name()).collect::<Vec<_>>(), ["feat-y"]);
 }
 
 /// A limit that can't be read may be reached.

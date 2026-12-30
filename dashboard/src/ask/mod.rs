@@ -116,18 +116,20 @@ fn apart(command: &mut Command) {
     unsafe { command.pre_exec(begins) };
 }
 
-/// How long one word of a command can be, in bytes. Linux has a limit for each. Elsewhere it's one for all of them and the environment,
-/// of which this leaves some for the others.
+/// How long one word of a command can be, in bytes. On Linux each may have so many, and all of them together far more: that much isn't
+/// asked for, as a program built with musl is told too little, whatever the kernel takes.
+#[cfg(target_os = "linux")]
+pub fn longest_word() -> usize {
+    128 * 1024 - 1
+}
+
+/// How long one word of a command can be, in bytes. The limit is for all of them and the environment, and this leaves some for the others.
+#[cfg(not(target_os = "linux"))]
 pub fn longest_word() -> usize {
     // SAFETY: it only asks for a number.
     let all = usize::try_from(unsafe { libc::sysconf(libc::_SC_ARG_MAX) }).unwrap_or(256 * 1024);
     let environment: usize = std::env::vars_os().map(|(name, value)| name.len() + value.len() + 10).sum();
-    let left = all.saturating_sub(environment + 16 * 1024);
-    if cfg!(target_os = "linux") {
-        left.min(128 * 1024 - 1)
-    } else {
-        left
-    }
+    all.saturating_sub(environment + 16 * 1024)
 }
 
 /// How a command ended.
@@ -509,6 +511,7 @@ mod tests {
 
     #[test]
     fn the_longest_word_fits_into_a_command() {
+        assert!(longest_word() >= 128 * 1024 - 1, "whatever the environment has");
         let most = longest_word();
         assert!(most > 100_000, "{most}");
         run("true", &["agent", "prompt", &"a".repeat(most)]).unwrap();

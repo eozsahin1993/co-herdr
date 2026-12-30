@@ -24,13 +24,14 @@ fn was_told(repo: &Repo, entry: &Entry, brief: &str) -> bool {
     repo.seen_agent().was_told(&repo.worktree(&entry.name()), entry.at.unwrap_or_default(), brief)
 }
 
-/// Takes off those whose lead has the brief, though the start that sent it was killed.
+/// Takes off those whose lead has the brief, though the start that sent it was killed, and the workers whose start was.
 pub fn tidy(repo: &Repo) -> Result<()> {
     queue::change(|all| tidy_up(repo, all))
 }
 
 /// The same within another change of them.
 pub fn tidy_up(repo: &Repo, all: &mut Vec<Entry>) {
+    all.retain(|entry| entry.worker.is_none() || entry.by.as_deref().is_some_and(runs));
     if all.is_empty() {
         return;
     }

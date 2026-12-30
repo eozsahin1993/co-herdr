@@ -10,14 +10,16 @@ use std::path::PathBuf;
 use std::time::{Duration, UNIX_EPOCH};
 use std::{fs, io, process};
 
-/// All that are in it, in its order, for who only shows them: none if they can't be read. Without any such file, nothing is asked.
+/// All topics that are in it, in its order, for who only shows them: none if they can't be read. Without any such file, nothing is asked.
 pub fn entries() -> Vec<Entry> {
     let is_queue = |name: &str| name.starts_with("queue.") && name.ends_with(".json");
     let files = fs::read_dir(crate::state()).into_iter().flatten().flatten();
     if !files.into_iter().any(|file| is_queue(&file.file_name().to_string_lossy())) {
         return vec![];
     }
-    file().and_then(|file| listed(&load(&file))).unwrap_or_default()
+    let mut all = file().and_then(|file| listed(&load(&file))).unwrap_or_default();
+    all.retain(|entry| entry.worker.is_none());
+    all
 }
 
 fn listed(all: &Value) -> Option<Vec<Entry>> {
