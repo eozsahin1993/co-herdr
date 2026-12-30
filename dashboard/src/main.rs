@@ -60,6 +60,9 @@ pub fn clone() -> &'static Path {
     static CLONE: OnceLock<PathBuf> = OnceLock::new();
     CLONE.get_or_init(|| {
         let program = env::current_exe().and_then(|path| path.canonicalize()).unwrap_or_default();
+        // That of the tests can be anywhere, as where several clones are built into one folder.
+        #[cfg(test)]
+        let program = Path::new(env!("CARGO_MANIFEST_DIR")).canonicalize().unwrap_or(program);
         program.ancestors().find(|folder| folder.join("bin/installed.sh").is_file()).map(PathBuf::from).unwrap_or_default()
     })
 }
