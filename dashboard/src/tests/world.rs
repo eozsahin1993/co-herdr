@@ -69,6 +69,10 @@ pub struct State {
     pub told: Vec<Value>,
     /// Whether it doesn't answer, neither at its socket nor to its command.
     pub herdr_down: bool,
+    /// What it says to everything at its socket, in place of its own answers.
+    pub herdr_says: Option<&'static str>,
+    /// A command, or herdr's socket, that nobody is ready for: whoever asks it breaks off, as at a mistake in the program.
+    pub breaks: &'static str,
     pub processes: Vec<(u32, u32, String)>,
     /// GitHub's, with `state` and otherwise as gh gives them. The newest run is first.
     pub pulls: Vec<Value>,
@@ -143,6 +147,7 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
     here(|here| {
         let mut state = here.state.borrow_mut();
         state.calls.push(format!("{command} {}", args.join(" ")));
+        assert!(state.breaks != command, "it breaks off here");
         let out = match (command, args) {
             ("git", _) => {
                 let answer = state.git(args);
@@ -151,6 +156,12 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
             }
             ("gh", _) => state.gh(args),
             ("herdr", _) if state.herdr_down => None,
+            ("herdr", [kind @ ("workspace" | "tab" | "agent"), "list"]) => {
+                Some(state.herdr(&json!({"method": format!("{kind}.list")})).to_string())
+            }
+            ("herdr", ["pane", "process-info", "--pane", pane]) => {
+                Some(state.herdr(&json!({"method": "pane.process_info", "params": {"pane_id": pane}})).to_string())
+            }
             ("ps", ["x", "-ww", "-o", "pid=,ppid=,args="]) => {
                 Some(state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n")).collect())
             }
@@ -171,9 +182,16 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
 pub fn herdr_answers(request: &str) -> Option<io::Result<String>> {
     let answer = here(|here| {
         let mut state = here.state.borrow_mut();
-        (!state.herdr_down).then(|| state.herdr(&serde_json::from_str(request).unwrap()).to_string())
+        assert!(state.breaks != "herdr", "it breaks off here");
+        let says = state.herdr_says.map(str::to_owned);
+        (!state.herdr_down).then(|| says.unwrap_or_else(|| state.herdr(&serde_json::from_str(request).unwrap()).to_string()))
     });
     Some(answer.flatten().ok_or_else(|| io::ErrorKind::NotFound.into()))
+}
+
+/// Whether a look may break off here: only in a test that wants it. Everywhere else, the test is to fail by it.
+pub fn may_break() -> bool {
+    here(|here| !here.state.borrow().breaks.is_empty()).unwrap_or(false)
 }
 
 /// Takes what a thread would do, to do it when its time comes.
@@ -355,6 +373,8 @@ impl World {
             closed: String::new(),
             told: vec![],
             herdr_down: false,
+            herdr_says: None,
+            breaks: "",
             processes: vec![],
             pulls: vec![],
             runs: vec![],

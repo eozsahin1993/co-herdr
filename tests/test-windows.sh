@@ -76,19 +76,31 @@ each_part_knows_only_what_it_may() {
   equals "$(mixed_in "${files[@]}")" ""
 }
 
+# asks <file>...: which of them run herdr, git or gh, or start anything by themselves, however that is broken into lines.
+asks() {
+  local file code
+  for file in "$@"; do
+    code=$(without_tests "$file" | tr -s '[:space:]' ' ')
+    ! grep -qE '\( ?"(git|gh|herdr)"' <<<"$code" || echo "$file runs it"
+    ! grep -qE 'process::(\{[^}]*)?Command|UnixStream' <<<"$code" || echo "$file starts something"
+  done
+}
+
 # Only ask/ runs herdr, git and gh, and reaches herdr's socket. And nobody else starts a command by itself but for these three: a
-# browser, which is not waited for, an agent's file, whose words are for the user, and cp, for a path that is no text.
+# browser, which is not waited for, and an agent's file and cp, given a path that can be no text.
 only_one_place_asks() {
-  local file found="" on_its_own="go.rs settings/data/agents.rs settings/data/files.rs"
+  local file files=()
   cd "$root/dashboard/src" || fail "no sources"
-  while IFS= read -r file; do
-    file=${file#./}
-    without_tests "$file" | grep -qE '\("(git|gh|herdr)"' && found+="$file runs it"$'\n'
-    [[ " $on_its_own " == *" $file "* ]] && continue
-    without_tests "$file" | grep -qE 'process::(\{[^}]*)?Command|UnixStream' && found+="$file starts something"$'\n'
-  done < <(find . -name '*.rs' ! -path '*/tests/*' ! -path './ask/*')
-  equals "$found" ""
-  for file in $on_its_own ask/mod.rs; do grep -q 'process::{.*Command' "$file" || fail "$file starts nothing now"; done
+  while IFS= read -r file; do files+=("${file#./}"); done < <(find . -name '*.rs' ! -path '*/tests/*' ! -path './ask/*' | LC_ALL=C sort)
+  equals "$(asks "${files[@]}" ../../agents/*.rs)" "go.rs starts something
+settings/data/agents.rs starts something
+settings/data/files.rs starts something"
+  equals "$(asks ask/git.rs ask/mod.rs)" "ask/git.rs runs it
+ask/mod.rs starts something"
+  printf 'let out = run(\n    "git",\n    &["status"],\n);\n' >"$T/broken.rs"
+  printf 'use std::process::{\n    Stdio,\n    Command,\n};\n' >"$T/used.rs"
+  equals "$(cd "$T" && asks broken.rs used.rs)" "broken.rs runs it
+used.rs starts something"
 }
 
 # ui/ is what the views draw with, ask/ and shared/ are for all who ask, and tests/ is for all of them. Every other folder is a

@@ -14,7 +14,7 @@ use crate::settings::data::watch::Watch;
 use crate::settings::logic::catalog::{agents_review, limit, user_merges, Key};
 use crate::shared::agent::Agent;
 use crate::shared::topic::{Team, Topic};
-use crate::system::{load, save};
+use crate::system::{load, save, whole};
 use crate::time::now;
 use serde_json::json;
 use std::collections::HashMap;
@@ -69,17 +69,26 @@ impl Looks {
 }
 
 impl Report {
-    /// What the project is, its pull requests, and what was merged. What git knows by itself is there at
-    /// once, as gh takes a second.
-    pub fn ask_project(&self) {
-        let mut project = self.known().project.clone();
-        project.ask_git();
-        self.known().project = project.clone();
-        let read = project.ask_github();
+    /// What the project is, its pull requests, and what was merged.
+    pub fn ask_remote(&self) {
+        let broke = whole(|| self.look_at_remote()).is_none();
+        let mut known = self.known();
+        known.remote_broke = broke;
+        if broke {
+            known.github_ok = Some(false);
+        }
+    }
+
+    /// What git knows by itself is there at once, as gh takes a second.
+    fn look_at_remote(&self) {
+        let mut remote = self.known().remote.clone();
+        remote.ask_git();
+        self.known().remote = remote.clone();
+        let read = remote.ask_github();
         self.asked.store(true, Relaxed);
         let mut known = self.known();
         let waits = known.topics.iter().any(|topic| topic.waits.is_some());
-        known.project = project;
+        known.remote = remote;
         known.github_ok = Some(read);
         known.github_read |= read;
         drop(known);
@@ -108,7 +117,17 @@ impl Report {
         known.waits = waits;
     }
 
+    /// What is open, and who works at it. herdr's sidebar gets nothing more after a look that broke off: its lines run out.
     pub fn ask_herdr(&self) {
+        let broke = whole(|| self.look_at_herdr()).is_none();
+        let mut known = self.known();
+        known.herdr_broke = broke;
+        if broke {
+            known.herdr_ok = Some(false);
+        }
+    }
+
+    fn look_at_herdr(&self) {
         let mut looks = self.looks.lock().unwrap_or_else(PoisonError::into_inner);
         let Ok(herd) = herdr::herd() else {
             self.known().herdr_ok = Some(false);
@@ -127,7 +146,7 @@ impl Report {
             if let Some(review) = looks.review.news(Key::Review) {
                 looks.rules.no_review = !agents_review(&review);
             }
-            let project = self.known().project.clone();
+            let project = self.known().remote.clone();
             let (merged, branches) = (project.in_default(), Branches::ask());
             let watched = |topic: Topic| {
                 let (place, team) = (topic.space.id.clone(), &topic.team);
@@ -154,7 +173,7 @@ impl Report {
             }
         }
         let mut known = self.known();
-        known.ahead = looks.pushed.ahead(&topics, &known.project.pulls, self.asked.swap(false, Relaxed));
+        known.ahead = looks.pushed.ahead(&topics, &known.remote.pulls, self.asked.swap(false, Relaxed));
         known.led = herd.is_led(repo);
         known.blocked = agents.iter().filter(|agent| agent.is_blocked()).filter_map(|agent| agent.pane.clone()).collect();
         known.topics = topics;

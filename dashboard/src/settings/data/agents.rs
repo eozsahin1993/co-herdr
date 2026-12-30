@@ -2,6 +2,7 @@
 //! those files know what is special about an agent, so they are asked, with the bash that they are written for.
 
 use super::files::{path, readable};
+use crate::ask::{end_of, Failed};
 use crate::settings::logic::in_force::Result;
 use crate::settings::logic::lines::{bytes, text};
 use crate::settings::logic::rows::Offers;
@@ -9,9 +10,12 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+/// How long it may take: it can start the agent itself up to three times, each time for some seconds.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 pub struct Agents {
     /// The folder agents/ of the clone.
@@ -52,15 +56,18 @@ impl Agents {
         let word = |word: &str| OsString::from_vec(bytes(word));
         let mut command = Command::new("bash");
         command.arg("-c").arg(script).arg("settings.sh").args([&self.data, &self.folder, kind].map(word));
-        command.args(args.iter().map(|arg| word(arg))).stdin(Stdio::null()).stderr(Stdio::inherit());
-        if self.apart {
-            command.process_group(0).stderr(Stdio::null());
+        command.args(args.iter().map(|arg| word(arg)));
+        let done = end_of(command, PATIENCE, self.apart).map_err(|why| {
+            let failed = Failed { what: format!("agents/{kind}.sh"), why };
+            format!("{failed}, so nothing was set")
+        })?;
+        if !self.apart {
+            eprint!("{}", done.words);
         }
-        let done = command.output().map_err(|error| format!("couldn't run bash: {error}"))?;
-        if done.status.code() == Some(9) {
+        if done.status == Some(9) {
             return Err("nothing was set".to_owned());
         }
-        Ok((done.status.success(), text(&done.stdout).trim_end_matches('\n').to_owned()))
+        Ok((done.status == Some(0), text(&done.out).trim_end_matches('\n').to_owned()))
     }
 
     /// The models and efforts to choose from. None for a kind that there is no file for.

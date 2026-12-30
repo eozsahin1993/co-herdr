@@ -12,6 +12,7 @@ mod view;
 
 use crate::pane::Screen;
 use crate::press::{Press, Then};
+use crate::system::goes_on;
 use crate::ui::draw::Line;
 use crate::ui::live::Beat;
 use crate::ui::theme::Palette;
@@ -19,7 +20,6 @@ use data::place::Place;
 use logic::in_force::Project;
 use logic::table::State;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::thread;
 use std::time::Instant;
 
 /// settings.sh itself.
@@ -53,8 +53,8 @@ impl Screen for Table {
 
     fn start(self: Arc<Self>) {
         let table = Arc::clone(&self);
-        thread::spawn(move || table.keep());
-        thread::spawn(move || self.ask());
+        goes_on(move || table.keep());
+        goes_on(move || self.ask());
     }
 
     fn chat(&self) -> Vec<String> {

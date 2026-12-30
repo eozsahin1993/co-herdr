@@ -1,10 +1,10 @@
 //! What is known of the project itself: whether it's on GitHub and has CI, its pull requests, and how far a branch is.
-//! ../data/project.rs asks for it.
+//! ../data/remote.rs asks for it.
 
 use crate::shared::pull::Pull;
 
 #[derive(Clone)]
-pub struct Project {
+pub struct Remote {
     /// Whether it's on GitHub. One whose GitHub can't be read just now is.
     pub github: bool,
     pub ci: bool,
@@ -19,9 +19,9 @@ pub struct Project {
 }
 
 /// Until the first look: the most steps there can be.
-impl Default for Project {
+impl Default for Remote {
     fn default() -> Self {
-        Project { github: true, ci: true, pulls: vec![], merged: vec![], default: vec![], checked: false, looked_back: false }
+        Remote { github: true, ci: true, pulls: vec![], merged: vec![], default: vec![], checked: false, looked_back: false }
     }
 }
 

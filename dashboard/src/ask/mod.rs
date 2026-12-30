@@ -140,15 +140,21 @@ fn end_within(limit: Duration, apart: bool, command: &str, args: &[&str]) -> Res
     if let Some(end) = crate::world::end_of(command, args) {
         return end.map_err(|why| Failed::new(named(command, args), why));
     }
-    let failed = |why| Failed::new(named(command, args), why);
-    let until = Instant::now() + limit;
     let mut started = Command::new(command);
-    started.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    started.args(args);
+    end_of(started, limit, apart).map_err(|why| Failed::new(named(command, args), why))
+}
+
+/// The same for a command with words that are no text, as a name of a folder can be. No test's made-up world knows of it.
+pub fn end_of(mut started: Command, limit: Duration, apart: bool) -> std::result::Result<End, Why> {
+    let until = Instant::now() + limit;
+    started.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if apart {
         started.process_group(0);
     }
-    let mut child = started.spawn().map_err(|error| {
-        failed(if error.kind() == io::ErrorKind::NotFound { Why::NotThere } else { Why::Broken(error.to_string()) })
+    let mut child = started.spawn().map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => Why::NotThere,
+        _ => Why::Broken(error.to_string()),
     })?;
     let heard = listen(&mut child, until);
     if heard.is_none() {
@@ -159,8 +165,8 @@ fn end_within(limit: Duration, apart: bool, command: &str, args: &[&str]) -> Res
         let _ = child.kill();
     }
     let status: io::Result<ExitStatus> = child.wait();
-    let (out, words) = heard.ok_or_else(|| failed(Why::TooLong(limit)))?;
-    let status = status.map_err(|error| failed(Why::Broken(error.to_string())))?;
+    let (out, words) = heard.ok_or(Why::TooLong(limit))?;
+    let status = status.map_err(|error| Why::Broken(error.to_string()))?;
     Ok(End { status: status.code(), out, words: text(&words) })
 }
 

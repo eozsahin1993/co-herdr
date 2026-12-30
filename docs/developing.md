@@ -102,16 +102,19 @@ Two folders are for all of them:
 - **`ask/`** is the one place that asks herdr, git and GitHub: `ask/herdr.rs`, `ask/git.rs` and `ask/github.rs`. What you need of them
   belongs there, as a function that gives a type. Each command has 30 seconds, or what `run_within` is given. What gives no answer
   is a `Failed`, which says so in one line: `gh pr list: not logged in`. It names a command only by its first words, as the rest can
-  be long or private.
+  be long or private. An answer that isn't what it should be is one too, `Why::Odd`, and never a panic.
 - **`shared/`** has those types: `Topic`, `Agent`, `Pull`, `Checks`, the queue's `Entry`. Each is there once, so look there before you
   make one. Like `logic`, they ask nothing.
 
-For example, `report/data/project.rs` gets GitHub's `CHANGES_REQUESTED` for a pull request, `report/logic/topics.rs` makes
+For example, `report/data/remote.rs` gets GitHub's `CHANGES_REQUESTED` for a pull request, `report/logic/topics.rs` makes
 `Review::ChangesRequested` of it, and `report/view/` makes that a red ✗ in the pane and "changes requested" in the chat. What a
 key does is logic too, and so is the selected row; what moves by itself is the view's. A change of how something looks then
 touches only a view. `tests/test-windows.sh` finds what is mixed, also in a new window: that gets such a folder, with a type that
 is a `Screen`, and `pane.rs` opens it, for its line in `main.rs`. So that it sees where each name is from, those parts have no
 `use super::*`, and no other name for a module, as in `use crate as c`.
+
+A window that stands still must say so. Should a look break off all the same, `whole` in `system.rs` gives `None`, and the window
+says that what it shows can be old. A thread for good is started with `every`, `again` or `goes_on` from there, which begin again.
 
 What else more than one window uses is beside those folders, and what they draw with is in `ui/`. That knows only the terminal, and
 the same test finds what asks, writes or starts anything else there: `colors.rs` reads what the colors go by, `go.rs` does what a

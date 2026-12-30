@@ -7,7 +7,26 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 use std::{fs, thread};
+
+/// None if it broke off, by something odd that nobody thought of. Whoever goes by what it finds has to say so then: what was
+/// found before stays there, and looks as if it were so now.
+pub fn whole<T>(work: impl FnOnce() -> T) -> Option<T> {
+    #[cfg(test)]
+    if !crate::world::may_break() {
+        return Some(work()); // so that a test fails by it
+    }
+    catch_unwind(AssertUnwindSafe(work)).ok()
+}
+
+/// A thread for what goes on by itself for as long as the program runs. If it breaks off, it begins again a moment later.
+pub fn goes_on(mut work: impl FnMut() + Send + 'static) {
+    thread::spawn(move || loop {
+        let _ = catch_unwind(AssertUnwindSafe(&mut work));
+        thread::sleep(Duration::from_secs(1));
+    });
+}
 
 /// Call work again and again, on a thread of its own, so a slow answer never stops the drawing.
 /// `hidden` is the seconds between while nobody sees the pane.
@@ -58,4 +77,22 @@ pub fn save(path: &Path, data: &Value) -> io::Result<()> {
         .open(&temp)?
         .write_all(data.to_string().as_bytes())?;
     fs::rename(&temp, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    #[test]
+    fn what_breaks_off_begins_again() {
+        let ((told, heard), mut times) = (channel(), 0);
+        goes_on(move || {
+            times += 1;
+            let _ = told.send(times);
+            assert!(times > 1, "it breaks off here");
+        });
+        let next = || heard.recv_timeout(Duration::from_secs(20));
+        assert_eq!((next(), next()), (Ok(1), Ok(2)));
+    }
 }

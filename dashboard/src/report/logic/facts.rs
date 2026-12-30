@@ -35,6 +35,8 @@ pub enum Step {
 /// What the whole report suffers from.
 pub enum Trouble {
     HerdrIsSilent,
+    /// The last look broke off, so what is shown can be old.
+    LookBroke,
     NotOnGithub,
     GithubCantBeRead,
     /// Topics are the coordinator's to go on with, and none runs.

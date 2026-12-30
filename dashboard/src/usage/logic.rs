@@ -7,6 +7,8 @@ pub struct Facts {
     pub in_bar: bool,
     /// The biggest first. None until the logs are read.
     pub totals: Option<Vec<Total>>,
+    /// Whether the last look broke off, so that these can be old.
+    pub broke: bool,
 }
 
 /// The plan limits.
