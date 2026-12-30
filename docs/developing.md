@@ -1,5 +1,7 @@
 # Working on Heel
 
+New to the code? [A map of it](map.md) is one page: which part does what, and which files the sessions talk through.
+
 Install from a clone of yours, with its `install.sh --main`: it then stays on `main`, instead of the latest release.
 
 ## Checks
@@ -87,12 +89,22 @@ In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings
 folder of files, and `mod.rs`, which only joins them:
 
 - **`data`** asks and saves: herdr, git, GitHub, files, processes. It gives `logic` what was answered, and writes what comes of it.
+  The first three it asks with `ask/`, below.
 - **`logic`** decides what is so, and says it as a type, without a color, a sign or a width. What a window shows is its `Facts`.
 - **`view`** draws that. It asks nothing, and it only knows what time it is if it's told.
 
 `data` and `mod.rs` may use `logic`, and never the other way round: `logic` asks nothing, not even the time, and goes by what it's
-given. So the types of what was answered are in `logic` too, as `logic/project.rs` in the report, and in the settings
+given. So the types of what was answered are in `logic` too, as `logic/testing.rs` in the report, or in `shared/`. In the settings,
 `data/editor.rs` reads the files, has `logic/change.rs` make the change, and writes it.
+
+Two folders are for all of them:
+
+- **`ask/`** is the one place that asks herdr, git and GitHub: `ask/herdr.rs`, `ask/git.rs` and `ask/github.rs`. What you need of them
+  belongs there, as a function that gives a type. Each command has 30 seconds, or what `run_within` is given. What gives no answer
+  is a `Failed`, which says so in one line: `gh pr list: not logged in`. It names a command only by its first words, as the rest can
+  be long or private.
+- **`shared/`** has those types: `Topic`, `Agent`, `Pull`, `Checks`, the queue's `Entry`. Each is there once, so look there before you
+  make one. Like `logic`, they ask nothing.
 
 For example, `report/data/project.rs` gets GitHub's `CHANGES_REQUESTED` for a pull request, `report/logic/topics.rs` makes
 `Review::ChangesRequested` of it, and `report/view/` makes that a red ✗ in the pane and "changes requested" in the chat. What a
@@ -101,7 +113,7 @@ touches only a view. `tests/test-windows.sh` finds what is mixed, also in a new 
 is a `Screen`, and `main.rs` starts it by its name. So that it sees where each name is from, those parts have no `use super::*`,
 and no other name for a module, as in `use crate as c`.
 
-What more than one window uses is beside those folders, and what they draw with is in `ui/`. That knows only the terminal, and
+What else more than one window uses is beside those folders, and what they draw with is in `ui/`. That knows only the terminal, and
 the same test finds what asks, writes or starts anything else there: `colors.rs` reads what the colors go by, `go.rs` does what a
 click asks for, and `agents/claude-theme.rs` writes Claude Code's theme. Only what a setting is, and which
 value is in force, is in `settings/` for all: `main.rs` and the report take that from there.

@@ -5,8 +5,8 @@ mod data;
 pub mod logic;
 mod view;
 
-use crate::herdr::Shown;
 use crate::settings::data::watch::Watch;
+use crate::shown::Shown;
 use crate::system::every;
 use crate::text::clean;
 use crate::time::now;
@@ -100,10 +100,11 @@ mod in_a_world;
 mod tests {
     use super::logic::facts::Stage::{Finished, Later, Now, Unknown};
     use super::logic::facts::{Doing, Far, Turn};
-    use super::logic::project::{Project, Pull};
-    use super::logic::topics::{Topic, Wait};
+    use super::logic::project::Project;
+    use super::logic::topics::{Wait, Watched};
     use super::view::{dots, need_you};
     use super::*;
+    use crate::shared::pull::Pull;
     use crate::ui::draw::{changes, hit, length, paint, paint_plain, s, Rgb};
     use crate::ui::mouse::Target;
     use crate::ui::theme::OWN;
@@ -111,7 +112,7 @@ mod tests {
     use std::collections::{HashMap, HashSet};
 
     /// The color and the word in a topic's row.
-    fn look(topic: &Topic, far: &Far) -> (Rgb, String) {
+    fn look(topic: &Watched, far: &Far) -> (Rgb, String) {
         let at = topic.at(far);
         (view::color(&at, &OWN), view::word(&at).to_owned())
     }
@@ -140,8 +141,8 @@ mod tests {
     }
 
     /// A topic with its lead's pane, or without a lead.
-    fn open(name: &str, pane: Option<&str>, doing: &str) -> Topic {
-        Topic {
+    fn open(name: &str, pane: Option<&str>, doing: &str) -> Watched {
+        Watched {
             name: name.to_owned(),
             branch: name.to_owned(),
             status: pane.map(|_| "working".to_owned()),
@@ -149,7 +150,7 @@ mod tests {
             workers: 1,
             doing: Doing::Title(doing.to_owned()),
             pane: pane.map(str::to_owned),
-            ..Topic::default()
+            ..Watched::default()
         }
     }
 
@@ -157,10 +158,15 @@ mod tests {
         json!({"number": number, "headRefName": branch, "title": "a title", "url": format!("https://github.com/x/y/pull/{number}")})
     }
 
-    fn report(topics: Vec<Topic>) -> Report {
+    /// As gh lists them.
+    fn listed(pulls: Value) -> Vec<Pull> {
+        pulls.as_array().unwrap().iter().map(Pull::new).collect()
+    }
+
+    fn report(topics: Vec<Watched>) -> Report {
         let report = Report::new("app", Some(String::new()), Arc::new(Shown::new()));
-        let pulls = Pull::list(&json!([pull(7, "a")]));
-        let merged = Pull::list(&json!([pull(5, "gone"), pull(4, "z")]));
+        let pulls = listed(json!([pull(7, "a")]));
+        let merged = listed(json!([pull(5, "gone"), pull(4, "z")]));
         let project = Project { pulls, merged, ..Project::default() };
         *report.known() = Known { repo: true, project, topics, herdr_ok: Some(true), ..Known::default() };
         report
@@ -275,7 +281,7 @@ mod tests {
             pull["statusCheckRollup"] = json!([{"conclusion": ci}]);
             let report = report(vec![topic]);
             let mut known = report.known();
-            known.project.pulls = Pull::list(&json!([pull]));
+            known.project.pulls = listed(json!([pull]));
             if ci == "CANCELLED" {
                 known.project.pulls[0].checks.never_ran = true; // as settle() in data/project.rs finds it
             }
@@ -310,7 +316,7 @@ mod tests {
                 (pull["headRefOid"], pull["reviewDecision"]) = (json!("new"), json!(review));
                 let report = report(vec![topic]);
                 let mut known = report.known();
-                known.project.pulls = Pull::list(&json!([pull]));
+                known.project.pulls = listed(json!([pull]));
                 let topic = &known.topics[0];
                 assert_eq!(known.far(topic).turn, Some(turn), "{checked} {yours} {held} {review}");
                 assert_eq!(look(topic, &known.far(topic)).1, word(turn));
@@ -356,7 +362,7 @@ mod tests {
             let mut known = report.known();
             let mut pull = pull(7, "a");
             (pull["statusCheckRollup"], pull["headRefOid"]) = (json!([{"conclusion": ci}]), json!("new"));
-            known.project.pulls = if ci.is_some() { Pull::list(&json!([pull])) } else { vec![] };
+            known.project.pulls = if ci.is_some() { listed(json!([pull])) } else { vec![] };
             let says = |known: &Known| {
                 let far = known.far(&known.topics[0]);
                 (look(&known.topics[0], &far), view::why(&known.why(&known.topics[0], &far)))
@@ -397,7 +403,7 @@ mod tests {
     #[test]
     fn without_a_page_a_number_is_only_part_of_its_row() {
         let report = report(vec![open("a", Some("p1"), "")]);
-        report.known().project.pulls = Pull::list(&json!([{"number": 7, "headRefName": "a", "url": "file:///x/pull/7"}]));
+        report.known().project.pulls = listed(json!([{"number": 7, "headRefName": "a", "url": "file:///x/pull/7"}]));
         assert_eq!(on(&clicks(&report, 100, 30), "▌ ▸ a"), "p1 p1 p1 p1 p1");
     }
 }

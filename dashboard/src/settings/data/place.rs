@@ -1,14 +1,13 @@
 //! Where the settings are, and whose: which project a folder is.
 
 use super::agents::Agents;
+use crate::ask::{git, run_within, Why};
 use crate::settings::logic::in_force::{Project, Result};
 use crate::settings::logic::lines::text;
-use crate::system::run_within;
 use std::os::unix::fs::MetadataExt;
-use std::process::{Command, Stdio};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
-use std::{env, fs, io};
+use std::{env, fs};
 
 /// Where all of the settings are, the agents they are for, and the script that knows the queued topics.
 #[derive(Clone)]
@@ -49,8 +48,10 @@ impl Place {
         if !Project::here(false).is_ok_and(|here| here.name == project) {
             return Some(Vec::new());
         }
-        let ready = run_within(self.patience, "bash", &[&self.queue, "--next"]).ok()?;
-        Some(ready.unwrap_or_default().lines().map(str::to_owned).collect())
+        match run_within(self.patience, "bash", &[&self.queue, "--next"]) {
+            Err(failed) if matches!(failed.why, Why::TooLong(_)) => None,
+            ready => Some(ready.unwrap_or_default().lines().map(str::to_owned).collect()),
+        }
     }
 }
 
@@ -59,17 +60,10 @@ impl Project {
     /// folder's name, a worktree would be another project, without the settings of its own.
     pub fn here(here: bool) -> Result<Self> {
         let name = |path: &str| path.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned();
-        let git =
-            Command::new("git").args(["rev-parse", "--path-format=absolute", "--git-common-dir"]).stdin(Stdio::null()).output();
-        match git {
-            Ok(said) if said.status.success() => {
-                let common = text(&said.stdout);
-                let common = common.trim_end_matches('\n');
-                return Ok(Project::named(&name(common.rsplit_once('/').map_or("", |(folder, _)| folder))));
-            }
-            Ok(said) if said.status.code().is_some() => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            _ => return Err("git was stopped before it said which project this is, so nothing was done".to_owned()),
+        match git::common().map_err(|failed| failed.why) {
+            Ok(common) => return Ok(Project::named(&name(text(&common).rsplit_once('/').map_or("", |(folder, _)| folder)))),
+            Err(Why::Ended(Some(_), _) | Why::NotThere) => {}
+            Err(_) => return Err("git was stopped before it said which project this is, so nothing was done".to_owned()),
         }
         // By the name that the user reached it with, which can be a link's.
         let real = env::current_dir().unwrap_or_default();

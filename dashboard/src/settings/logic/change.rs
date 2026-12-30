@@ -29,7 +29,7 @@ pub enum Ask {
 
 /// A setting to undo: its key, the value that the pick left there, the one to write back, each "" if there is no line, and how
 /// the item below that line started.
-pub type Part<'a> = (Key, &'a str, &'a str, &'a str);
+pub type Undo<'a> = (Key, &'a str, &'a str, &'a str);
 
 /// Fails if that is fewer tokens than the agent can compact at.
 pub fn is_enough(key: Key, value: &str, least: u64) -> Result<()> {
@@ -286,7 +286,7 @@ impl Settings {
     }
 
     /// The first of them that anyone has changed since the pick.
-    fn changed_since(&self, parts: &[Part]) -> Result<Option<Key>> {
+    fn changed_since(&self, parts: &[Undo]) -> Result<Option<Key>> {
         let file = self.target();
         for &(key, now, before, _) in parts {
             let value = self.counts(file, key)?;
@@ -298,7 +298,7 @@ impl Settings {
     }
 
     /// Whether back() changes the model or the effort of a role.
-    pub fn puts_a_role_back(&self, parts: &[Part]) -> Result<bool> {
+    pub fn puts_a_role_back(&self, parts: &[Undo]) -> Result<bool> {
         if self.changed_since(parts)?.is_some() {
             return Ok(false);
         }
@@ -311,7 +311,7 @@ impl Settings {
     }
 
     /// Undo a pick. If anyone has changed one of them since, all stay as they are, and it says so.
-    pub fn back(&mut self, parts: &[Part]) -> Result<String> {
+    pub fn back(&mut self, parts: &[Undo]) -> Result<String> {
         if let Some(key) = self.changed_since(parts)? {
             return Ok(format!("{} was changed elsewhere meanwhile, so it stays as it is now", key.label()));
         }

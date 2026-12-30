@@ -126,7 +126,7 @@ pub enum To {
 
 /// How an item of a list starts, to find its place again, and whether a setting's line says more than its value.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Place {
+pub struct Spot {
     pub more: bool,
     pub below: String,
 }
@@ -271,15 +271,15 @@ impl Lines {
     }
 
     /// Where a setting's line is.
-    pub fn place(&self, key: Key) -> Place {
+    pub fn place(&self, key: Key) -> Spot {
         let settings = self.settings();
-        let Some((_, _, last, _)) = settings.iter().find(|(one, ..)| *one == key) else { return Place::default() };
+        let Some((_, _, last, _)) = settings.iter().find(|(one, ..)| *one == key) else { return Spot::default() };
         let after = self.all[last + 1..].iter().take_while(|line| !is_heading(line)).find(|line| is_item(line));
         let below = after.map(|line| match self::key(line) {
             Some(key) => start(key),
             None => line.split('\t').next().unwrap_or_default().to_owned(),
         });
-        Place { more: self.has_more(key), below: below.unwrap_or_default() }
+        Spot { more: self.has_more(key), below: below.unwrap_or_default() }
     }
 
     /// The items of the list "Next up", with their numbers.

@@ -1,7 +1,8 @@
 //! The topics that wait for a place, from the file of the heel-kickoff skill's queue.sh.
 
-use crate::report::logic::queue::Entry;
-use crate::system::{load, run};
+use super::git;
+use crate::shared::queue::Entry;
+use crate::system::load;
 use serde_json::Value;
 use std::fs;
 
@@ -14,7 +15,7 @@ pub fn entries() -> Vec<Entry> {
         return vec![];
     }
     // Which one is this repository's, it says itself: another one can have a folder of the same name.
-    let Some(id) = run("git", &["config", "--local", "--get", "coord.queue"]) else { return vec![] };
+    let Ok(id) = git::run(&["config", "--local", "--get", "coord.queue"]) else { return vec![] };
     let entry = |entry: &Value| Entry {
         branch: entry["branch"].as_str().map(str::to_owned),
         sent: entry["sent"] == true,

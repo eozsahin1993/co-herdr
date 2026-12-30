@@ -5,9 +5,10 @@
 //! The answers are those of the shell tests' stand-ins in tests/fakes/, and of git. What isn't known here fails the test. The
 //! real git, a real terminal and herdr's real socket are in tests/test-report.sh and tests/test-sidebar.sh.
 
-use crate::herdr::Shown;
+use crate::ask::{End, Why};
 use crate::report::Report;
 use crate::settings::data::place::Place;
+use crate::shown::Shown;
 use crate::Screen;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -138,7 +139,7 @@ pub fn herdr_sets(name: &str) -> Option<String> {
 }
 
 /// None in a test without a world: then the command is run.
-pub fn end_of(command: &str, args: &[&str]) -> Option<Option<(bool, String)>> {
+pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
     here(|here| {
         let mut state = here.state.borrow_mut();
         state.calls.push(format!("{command} {}", args.join(" ")));
@@ -149,11 +150,6 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Option<(bool, String)>> {
                 answer
             }
             ("gh", _) => state.gh(args),
-            ("sh", ["-c", "gh pr list --limit 1 2>&1 || true"]) => Some(match (state.gh_down, state.elsewhere) {
-                (true, _) => "gh: not logged in".to_owned(),
-                (_, true) => "none of the git remotes configured for this repository point to a known GitHub host.".to_owned(),
-                _ => String::new(),
-            }),
             ("herdr", _) if state.herdr_down => None,
             ("ps", ["x", "-ww", "-o", "pid=,ppid=,args="]) => {
                 Some(state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n")).collect())
@@ -161,7 +157,13 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Option<(bool, String)>> {
             (script, ["--facts"]) if script.ends_with("skills/heel-watch/waiting.sh") => Some(state.waiting()),
             _ => panic!("not known here, or not over herdr's socket: {command} {args:?}"),
         };
-        Some((out.is_some(), out.unwrap_or_default()))
+        let words = match (command, state.gh_down, state.elsewhere) {
+            ("gh", true, _) => "gh: not logged in",
+            ("gh", _, true) => "none of the git remotes configured for this repository point to a known GitHub host.",
+            _ => "",
+        };
+        let status = Some(i32::from(out.is_none()));
+        Ok(End { status, out: out.unwrap_or_default().into_bytes(), words: words.to_owned() })
     })
 }
 

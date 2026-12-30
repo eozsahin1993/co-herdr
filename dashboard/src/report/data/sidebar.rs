@@ -1,9 +1,10 @@
 //! What herdr's own sidebar shows of the topics while the report runs.
 
-use crate::herdr::{self, Shown};
+use crate::ask::{herdr, Failed, Result, Why};
 use crate::report::logic::facts::Side;
 use crate::report::logic::topics::Known;
 use crate::report::Report;
+use crate::shown::Shown;
 use crate::state;
 use crate::system::again;
 use crate::time::now;
@@ -19,7 +20,7 @@ use std::sync::Arc;
 const KEEP: f64 = 15.0;
 
 /// A pane or a workspace, by its id.
-type Place = (&'static str, String);
+type Id = (&'static str, String);
 
 /// What the sidebar says of something, in words. The view's: ../mod.rs hands it over.
 pub type Words = fn(&Side) -> String;
@@ -37,7 +38,7 @@ pub struct Sidebar {
     socket: String,
     /// Held while this report is the one that sends.
     lock: Option<File>,
-    sent: IndexMap<Place, Sent>,
+    sent: IndexMap<Id, Sent>,
     viewed: f64,
     asks: Asks,
 }
@@ -70,8 +71,7 @@ impl Sidebar {
             Sidebar { report, words, socket, lock: None, sent: IndexMap::new(), viewed: 0.0, asks: Asks::default() };
         // Hidden or not: herdr's sidebar is there all the same.
         again(&Arc::new(Shown::new()), (5, 5), move || {
-            let mut turn = || if sidebar.mine()? { sidebar.send() } else { Ok(5) };
-            let wait = turn().unwrap_or(5);
+            let wait = if sidebar.mine().unwrap_or(false) { sidebar.send().unwrap_or(5) } else { 5 };
             (wait, wait)
         });
     }
@@ -95,7 +95,7 @@ impl Sidebar {
     }
 
     /// Send each line that changed, or that herdr would drop soon. Returns the seconds to wait.
-    fn send(&mut self) -> io::Result<u64> {
+    fn send(&mut self) -> Result<u64> {
         let now = now();
         let look = now - self.viewed > 60.0;
         let mut ours = false;
@@ -117,7 +117,7 @@ impl Sidebar {
         if look {
             self.viewed = now; // again now and then: herdr forgets it at a restart
             if ours {
-                view()?; // without the lines of sidebar.sh, the agents list stays the user's
+                refused(view())?; // without the lines of sidebar.sh, the agents list stays the user's
             }
         }
         self.sent.retain(|place, _| lines.contains_key(place));
@@ -127,8 +127,7 @@ impl Sidebar {
                 continue;
             }
             let since = before.filter(|before| before.told == told).map_or(now, |before| before.since);
-            let error = tell(&place, &told)?;
-            if error.is_some_and(|error| !error.ends_with("_not_found")) {
+            if refused(tell(&place, &told))?.is_some_and(|code| !code.ends_with("_not_found")) {
                 return Ok(60); // a herdr without this request, most likely. Not found: that one was just closed
             }
             self.sent.insert(place, Sent { told, at: now, since });
@@ -158,10 +157,10 @@ fn ours(tokens: Value, words: Option<Value>) -> Value {
 }
 
 /// What each place is told: its `tokens`, and in `state_labels` its words for a status.
-fn lines(known: &Known, project: &str, asks: Asks, now: f64, words: Words) -> IndexMap<Place, Value> {
+fn lines(known: &Known, project: &str, asks: Asks, now: f64, words: Words) -> IndexMap<Id, Value> {
     // Of every agent, or a coordinator that asks something would be below the leads. Nothing of its words: it
     // may be in another project, whose report runs too and has the same source.
-    let mut lines: IndexMap<Place, Value> =
+    let mut lines: IndexMap<Id, Value> =
         known.blocked.iter().map(|pane| (("pane", pane.clone()), json!({"tokens": {"first": "1"}}))).collect();
     for topic in &known.topics {
         if let Some(place) = topic.place.as_ref().filter(|_| asks.stage) {
@@ -212,9 +211,18 @@ fn lines(known: &Known, project: &str, asks: Asks, now: f64, words: Words) -> In
     lines
 }
 
+/// herdr's code for it if it said no. Fails if it said nothing.
+fn refused(answer: Result<Value>) -> Result<Option<String>> {
+    match answer {
+        Ok(_) => Ok(None),
+        Err(Failed { why: Why::Refused(code, _), .. }) => Ok(Some(code)),
+        Err(failed) => Err(failed),
+    }
+}
+
 /// Have herdr's agents list show what waits on the user, and below it the leads that work.
-fn view() -> io::Result<Option<String>> {
-    ask(
+fn view() -> Result<Value> {
+    herdr::ask(
         "agent.view.set",
         json!({"source": "heel", "label": "active",
             "sort": [{"field": {"token": "first"}}, {"field": "attention", "order": "desc"}],
@@ -228,17 +236,12 @@ fn view() -> io::Result<Option<String>> {
     )
 }
 
-fn tell((kind, id): &Place, told: &Value) -> io::Result<Option<String>> {
+fn tell((kind, id): &Id, told: &Value) -> Result<Value> {
     let mut params = told.clone();
     params["source"] = json!("heel");
     params["ttl_ms"] = json!(KEEP as u64 * 1000);
     params[format!("{kind}_id")] = json!(id);
-    ask(&format!("{kind}.report_metadata"), params)
-}
-
-/// Returns herdr's error code, if any.
-fn ask(method: &str, params: Value) -> io::Result<Option<String>> {
-    Ok(herdr::ask(method, params)?["error"]["code"].as_str().map(str::to_owned))
+    herdr::ask(&format!("{kind}.report_metadata"), params)
 }
 
 #[cfg(test)]

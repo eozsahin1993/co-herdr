@@ -1,19 +1,20 @@
 //! One look after another at herdr, git and GitHub: what they answer goes to ../logic/, and what that makes of it into what is known.
 
-use super::branches::Branches;
-use super::herdr::Herd;
-use super::queue::entries;
 use super::shells::Shells;
+use crate::ask::git::Branches;
+use crate::ask::queue::entries;
+use crate::ask::{herdr, run};
 use crate::claude::waits_for;
-use crate::herdr;
-use crate::report::logic::agents::{led, Agent, Rules, Seen, Space, Team};
+use crate::report::logic::agents::{Rules, Seen};
 use crate::report::logic::ci::Pushed;
 use crate::report::logic::queue::queued;
-use crate::report::logic::topics::Topic;
+use crate::report::logic::topics::Watched;
 use crate::report::Report;
 use crate::settings::data::watch::Watch;
 use crate::settings::logic::catalog::{agents_review, limit, user_merges, Key};
-use crate::system::{load, run, save};
+use crate::shared::agent::Agent;
+use crate::shared::topic::{Team, Topic};
+use crate::system::{load, save};
 use crate::time::now;
 use serde_json::json;
 use std::collections::HashMap;
@@ -55,7 +56,7 @@ impl Looks {
     }
 
     /// The topics that wait for a place. The limit is only asked for if some do.
-    fn queued(&mut self, topics: &[Topic], agents: &[Agent]) -> Vec<Topic> {
+    fn queued(&mut self, topics: &[Watched], agents: &[Agent]) -> Vec<Watched> {
         let entries = entries();
         if entries.is_empty() {
             return vec![];
@@ -109,15 +110,16 @@ impl Report {
 
     pub fn ask_herdr(&self) {
         let mut looks = self.looks.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(Herd { spaces, tabs, agents }) = Herd::ask() else {
+        let Ok(herd) = herdr::herd() else {
             self.known().herdr_ok = Some(false);
             return;
         };
+        let agents = &herd.agents;
         let panes: Vec<_> = agents.iter().filter_map(|agent| Some((agent.pane.as_deref()?, agent.cwd.as_str()))).collect();
         let running = looks.shells.look(&panes);
         let asked = |team: &Team| team.asks().map(|lead| waits_for(&lead.cwd, &lead.session));
         let repo = self.common.as_deref();
-        let topics: Vec<Topic> = if repo.is_some() {
+        let topics: Vec<Watched> = if repo.is_some() {
             // Asked again only once a settings file has changed.
             if let Some(merge) = looks.merge.news(Key::Merge) {
                 looks.rules.user_merges = user_merges(&merge);
@@ -125,23 +127,24 @@ impl Report {
             if let Some(review) = looks.review.news(Key::Review) {
                 looks.rules.no_review = !agents_review(&review);
             }
-            let branches = Branches::ask(self.known().project.clone());
-            let topic = |space: &Space| {
-                let (id, path) = (space.id.as_deref()?, space.path.as_deref()?);
-                let (branch, team) = (branches.of(path), Team::of(id, &tabs, &agents));
-                let topic = Topic::new(space.name(path), Some(id.to_owned()), &team, asked(&team), &running, &looks.seen, now());
-                Some(topic.on(branch, &looks.rules))
+            let project = self.known().project.clone();
+            let (merged, branches) = (project.in_default(), Branches::ask());
+            let watched = |topic: Topic| {
+                let (place, team) = (topic.space.id.clone(), &topic.team);
+                let work = project.work(&topic.branch.name, &merged);
+                let watched = Watched::new(topic.name(), place, team, asked(team), &running, &looks.seen, now());
+                watched.on(topic.branch, work, &looks.rules)
             };
-            spaces.iter().filter(|space| space.is_topic(repo)).filter_map(topic).collect()
+            herd.topics(repo, |path| branches.of(path)).into_iter().map(watched).collect()
         } else {
             let here = herdr::space();
-            let topic = |agent| {
+            let watched = |agent| {
                 let team = Team::alone(agent);
-                Topic::new(agent.shown_name(), None, &team, asked(&team), &running, &looks.seen, now())
+                Watched::new(agent.shown_name(), None, &team, asked(&team), &running, &looks.seen, now())
             };
-            agents.iter().filter(|agent| agent.is_beside(here.as_deref())).map(topic).collect()
+            agents.iter().filter(|agent| agent.is_beside(here.as_deref())).map(watched).collect()
         };
-        let queued = if repo.is_some() { looks.queued(&topics, &agents) } else { vec![] };
+        let queued = if repo.is_some() { looks.queued(&topics, agents) } else { vec![] };
         // Also over a restart.
         let seen = Seen::of(&topics);
         if seen != looks.seen {
@@ -152,7 +155,7 @@ impl Report {
         }
         let mut known = self.known();
         known.ahead = looks.pushed.ahead(&topics, &known.project.pulls, self.asked.swap(false, Relaxed));
-        known.led = led(&spaces, &agents, repo);
+        known.led = herd.is_led(repo);
         known.blocked = agents.iter().filter(|agent| agent.is_blocked()).filter_map(|agent| agent.pane.clone()).collect();
         known.topics = topics;
         known.queued = queued;

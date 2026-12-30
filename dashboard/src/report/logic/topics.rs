@@ -3,7 +3,8 @@
 
 use super::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
 use super::facts::{Ask, At, Doing, Facts, Far, Merged, Need, Other, Review, Row, Step, Trouble, Turn, Why};
-use super::project::{Project, Pull, Work};
+use super::project::{Project, Work};
+use crate::shared::pull::Pull;
 use crate::text::clean;
 use std::collections::{HashMap, HashSet};
 
@@ -20,8 +21,9 @@ pub struct Wait {
 /// How that stands, as waiting.sh finds it: what the other branch is called now, and its state.
 pub type Waits = HashMap<Wait, (String, String)>;
 
+/// A topic as the report follows it, or an agent beside the coordinator where there are no worktrees.
 #[derive(Default)]
-pub struct Topic {
+pub struct Watched {
     /// What stays the same as long as its status does, its review does, and its tests run.
     pub key: String,
     pub review_key: String,
@@ -63,7 +65,7 @@ pub struct Topic {
     pub worker_panes: Vec<String>,
 }
 
-impl Topic {
+impl Watched {
     fn status(&self) -> Option<&str> {
         self.status.as_deref()
     }
@@ -74,7 +76,7 @@ impl Topic {
 
     /// Its pull request among these.
     pub fn pull<'a>(&self, pulls: &'a [Pull]) -> Option<&'a Pull> {
-        pulls.iter().find(|pull| !self.branch.is_empty() && pull.branch == self.branch && !pull.fork)
+        Pull::of(&self.branch, pulls)
     }
 
     /// Whether its lead works. One whose turn is over does too while the tests it started go on.
@@ -120,7 +122,7 @@ pub struct Known {
     /// Whether there's a repository, and with it pull requests.
     pub repo: bool,
     pub project: Project,
-    pub topics: Vec<Topic>,
+    pub topics: Vec<Watched>,
     /// The panes of all agents that wait for an answer, of other projects too.
     pub blocked: Vec<String>,
     /// None until the first answer.
@@ -131,7 +133,7 @@ pub struct Known {
     /// Whether a coordinator of this repository runs.
     pub led: bool,
     /// Those that can't begin yet, the first one first.
-    pub queued: Vec<Topic>,
+    pub queued: Vec<Watched>,
     pub waits: Waits,
     /// The branches that were pushed since GitHub was read: what it said of their CI is about an older commit.
     pub ahead: HashSet<String>,
@@ -148,7 +150,7 @@ impl Known {
     }
 
     /// What it waits for, as long as that isn't merged.
-    fn waits_for(&self, topic: &Topic) -> Option<(String, Other)> {
+    fn waits_for(&self, topic: &Watched) -> Option<(String, Other)> {
         let wait = topic.waits.as_ref()?;
         let (other, state) = self.waits.get(wait).map_or((wait.other.as_str(), ""), |(other, state)| (other, state));
         let how = match state {
@@ -167,7 +169,7 @@ impl Known {
     }
 
     /// Why it stands still, or else what its agents say of it.
-    pub fn why<'a>(&self, topic: &'a Topic, far: &Far) -> Why<'a> {
+    pub fn why<'a>(&self, topic: &'a Watched, far: &Far) -> Why<'a> {
         if let Some((other, how)) = self.waits_for(topic).filter(|_| far.turn == Some(Turn::Waits)) {
             return Why::Waits(other, how);
         }
@@ -182,7 +184,7 @@ impl Known {
         }
     }
 
-    pub fn far<'a>(&'a self, topic: &Topic) -> Far<'a> {
+    pub fn far<'a>(&'a self, topic: &Watched) -> Far<'a> {
         let steps = self.steps().len();
         let nothing = Far { pull: None, url: "", stages: vec![Later; steps], ci: Later, review: Review::None, turn: None };
         if !self.repo {
@@ -236,7 +238,7 @@ impl Known {
             _ if reviewed => (Finished, Review::Reviewed),
             _ => (Now, Review::None),
         };
-        let checks = if self.ahead.contains(&topic.branch) { Now } else { pull.checks.stage() };
+        let checks = if self.ahead.contains(&topic.branch) { Now } else { pull.checks.come_to().into() };
         let ci = if self.project.ci { checks } else { Later };
         let mut stages = vec![Finished, Finished, ci, review, Later];
         if !self.project.ci {
@@ -258,7 +260,7 @@ impl Known {
     }
 
     /// The same for herdr's sidebar, where a line can't say that there may be a pull request that isn't known yet.
-    pub fn far_for_sidebar<'a>(&'a self, topic: &Topic) -> Far<'a> {
+    pub fn far_for_sidebar<'a>(&'a self, topic: &Watched) -> Far<'a> {
         let mut far = self.far(topic);
         if far.pull.is_none() && !self.github_read {
             far.stages = vec![Stage::Unknown; far.stages.len()];
@@ -267,7 +269,7 @@ impl Known {
     }
 
     /// What it needs from the user, if anything.
-    pub fn need(&self, topic: &Topic) -> Option<Need> {
+    pub fn need(&self, topic: &Watched) -> Option<Need> {
         if topic.blocked() {
             return Some(match topic.doing {
                 _ if topic.stuck => Need::Worker,
@@ -279,7 +281,7 @@ impl Known {
         (far.turn == Some(Turn::You)).then_some(Need::Review(far.pull))
     }
 
-    fn row<'a>(&'a self, topic: &'a Topic) -> Row<'a> {
+    fn row<'a>(&'a self, topic: &'a Watched) -> Row<'a> {
         let far = self.far(topic);
         Row {
             name: &topic.name,

@@ -4,8 +4,9 @@ mod data;
 pub mod logic;
 mod view;
 
+use crate::ask::herdr;
 use crate::claude::Tokens;
-use crate::herdr::Shown;
+use crate::shown::Shown;
 use crate::system::every;
 use crate::time::{midnight, now};
 use crate::ui::draw::Line;
@@ -70,5 +71,5 @@ impl Screen for Usage {
 
 /// One line for herdr's own bar.
 pub fn bar() -> String {
-    view::bar(&data::limits(), data::bar_width(), now())
+    view::bar(&data::limits(), herdr::width(), now())
 }

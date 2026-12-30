@@ -1,0 +1,70 @@
+# A map of the code
+
+For someone who hasn't read it: which part does what, who calls whom, and which files the sessions talk through. What Heel does for
+you is in [How it works inside](how-it-works.md), and how to change it in [Working on Heel](developing.md).
+
+## The parts
+
+Heel is instructions for agents, shell scripts that those run, and one program in Rust, which draws the panes and knows the
+settings. The scripts are moving into that program, one after another.
+
+| Where | What it does | Who runs it |
+|---|---|---|
+| `bin/heel` | the command: starts a coordinator, or hands on to the script for `init`, `resume`, `open`, `update` and so on | you, and herdr's key |
+| `roles/`, `skills/*/SKILL.md` | what an agent is told | the agents read them |
+| `skills/heel-kickoff/` | starts leads and workers, and keeps the queue | the coordinator, and a lead for its workers |
+| `skills/heel-watch/` | waits for turns and CI, hands over, keeps what you said of a topic, and says whether it may be merged | the coordinator and the leads. `hook.sh`: Claude Code, at each turn |
+| `skills/heel-review/` | gives a reviewer the diff, and keeps the verdict | the reviewer. `hook.sh`: Claude Code, when it ends |
+| `skills/heel-cleanup/` | removes worktrees with nothing open in them | the coordinator, and each hour by itself |
+| `bin/guard.sh` | refuses a coordinator changes, and a merge without a yes | Claude Code, before each tool of a coordinator |
+| `agents/` | all that is special about Claude Code: how it's started, its hooks, its log, its theme | every script that starts or reads an agent |
+| `dashboard/*.sh` | opens the panes, and gets or builds the program | `bin/heel`, `install.sh` |
+| `dashboard/src/` | the program: `heel report`, `usage` and `settings`, herdr's bar, and `settings.sh` | the panes, and every script that needs a setting |
+| `install.sh`, `get.sh`, `bin/version.sh` | install and update | you |
+
+For one topic, that goes like this:
+
+```
+coordinator ── start-lead.sh ──> lead ── start-worker.sh ──> workers
+     │                            │
+     │                            ├─ hook.sh writes down each turn      ─┐
+     │                            ├─ review.sh keeps the review          ├─ files, below
+     │                            └─ handover.sh writes what it hands over ─┘
+     ├─ wait-agent.sh waits, and prints that
+     ├─ topic.sh writes down what you said of it
+     └─ may-merge.sh looks at all of it, and guard.sh lets the merge through
+```
+
+## The files that sessions talk through
+
+No session sends another one a message when it's done. Each writes down what is so, and the other one looks. So these files count
+most: sessions of an older and of a newer Heel use them at the same time, during an update. `state/` is `~/.local/state/heel/`.
+
+| File | What's in it | Written by | Read by |
+|---|---|---|---|
+| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, and what it handed over | `hook.sh`, `handover.sh`, `wait-agent.sh`, all with `turn.sh` | `wait-agent.sh`, `quiet.sh`, `may-merge.sh`, `sweep.sh` |
+| git's settings, `branch.<branch>.coord…` | what is so of a topic: held, you review it or said it can be merged, it waits for another one, which commit was reviewed | `topic.sh`, `review.sh` | `may-merge.sh`, `quiet.sh`, `waiting.sh`, `sweep.sh`, the report |
+| `state/queue.<id>.json` | the topics that wait for a place, each with its brief | `queue.sh`, `start-lead.sh` | the same, and the report |
+| `state/reviews/<id>.json` | a review that runs, and its verdict | `review.sh` | `review.sh`, the review's `hook.sh` |
+| `state/may-merge/<commit>` | the yes for a merge, good for ten minutes | `may-merge.sh` | `guard.sh` |
+| `state/limits.json` | the plan limits | `status-line.sh` | the usage, herdr's bar |
+| `settings.md`, `projects/<repo>.md` in `~/.config/heel/` | your settings and rules | only the program | only the program: a script asks `settings.sh` |
+
+herdr knows the rest: which workspaces, tabs and agents there are, and whether an agent works, waits for you or is done. While a
+review runs, the lead's pane there has a label `review_<id>`.
+
+## The program
+
+`dashboard/src/main.rs` starts what it's called for. The rest is in folders, and each may know only some of the others:
+`tests/test-windows.sh` finds what goes against that.
+
+| Folder | What it does | May use |
+|---|---|---|
+| `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does | `shared/` |
+| `shared/` | what they answer, as types: a topic, its agents, its pull request, its CI | nothing that asks |
+| `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
+| `ui/` | what the views draw with: lines, colors, the mouse, the terminal | only the terminal |
+| `tests/` | a made-up herdr, git and GitHub for the tests | |
+
+A look of the report, for example: `report/data/looks.rs` has `ask/herdr.rs` list what's open, which gives `shared/topic.rs` its
+topics. `report/logic/` makes of each what it's at and whose turn it is, and `report/view/` draws a row of that.

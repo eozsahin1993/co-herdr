@@ -1,20 +1,25 @@
 //! What the project is: whether it's on GitHub and has CI, its open pull requests, and what was merged.
 //! From gh, and from git what GitHub can't say.
 
-use crate::report::logic::ci::{never_ran, runs_for_topics, Checks, End, Job, Run};
-use crate::report::logic::project::{Project, Pull, Work};
-use crate::system::{run, run_json};
+use crate::ask::github::{self, RUNS};
+use crate::ask::{git, Result};
+use crate::report::logic::ci::runs_for_topics;
+use crate::report::logic::project::{Project, Work};
+use crate::shared::ci::{never_ran, Checks, Run};
+use crate::shared::pull::Pull;
 use crate::text::clean;
 use crate::time::parse;
 use serde_json::Value;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-/// How many workflow runs are asked for at once: one page of GitHub's.
-const RUNS: usize = 100;
-
 fn git(args: &[&str]) -> String {
-    run("git", args).unwrap_or_default().trim().to_owned()
+    git::run(args).unwrap_or_default().trim().to_owned()
+}
+
+/// The repo's worktrees, or "".
+fn worktrees() -> String {
+    git::worktrees().unwrap_or_default()
 }
 
 impl Project {
@@ -27,14 +32,14 @@ impl Project {
     /// Its pull requests, and whether it's on GitHub at all. Returns whether all of it could be read.
     pub fn ask_github(&mut self) -> bool {
         let fields = "number,url,headRefName,headRefOid,isCrossRepository,reviewDecision";
-        let open = |fields: &str| run_json("gh", &["pr", "list", "--state", "open", "--limit", "100", "--json", fields]);
+        let open = |fields: &str| github::pulls(&["--state", "open", "--limit", "100", "--json", fields]);
         // Some tokens can't read checks: then CI is what the workflow runs say.
-        let pulls = open(&format!("{fields},statusCheckRollup")).map(|pulls| Pull::list(&pulls)).or_else(|| {
-            let mut pulls = Pull::list(&open(fields)?);
+        let pulls = open(&format!("{fields},statusCheckRollup")).or_else(|_| {
+            let mut pulls = open(fields)?;
             read_runs(&mut pulls);
-            Some(pulls)
+            Ok(pulls)
         });
-        if pulls.is_none() && elsewhere() {
+        if elsewhere(&pulls) {
             self.leave_github();
             return true;
         }
@@ -42,23 +47,23 @@ impl Project {
         // gh lists by creation. The last updated ones hold those merged last, whenever they were opened.
         let merged = |limit: &str, fields: &str| {
             let search = ["--search", "sort:updated-desc", "--limit", limit, "--json", fields];
-            run_json("gh", &[&["pr", "list", "--state", "merged"], &search[..]].concat())
+            github::pulls(&[&["--state", "merged"], &search[..]].concat())
         };
         let last = merged("50", "number,url,title,headRefName,isCrossRepository,mergedAt");
-        let read = pulls.is_some() && last.is_some();
-        if let Some(mut pulls) = pulls {
+        let read = pulls.is_ok() && last.is_ok();
+        if let Ok(mut pulls) = pulls {
             settle(&mut pulls);
             self.checked |= pulls.iter().any(|pull| pull.checks.are_there());
             self.pulls = pulls;
         }
-        if let Some(last) = last {
-            self.merged = Pull::list(&last);
+        if let Ok(last) = last {
+            self.merged = last;
             self.merged.sort_by_key(|pull| Reverse(pull.merged_at.clone()));
         }
         // CI of another kind than GitHub's own leaves no file here, only checks. Looked for once.
         if read && !self.ci && !self.checked && !self.looked_back {
             self.looked_back = true;
-            let last = merged("5", "statusCheckRollup").map(|pulls| Pull::list(&pulls)).unwrap_or_default();
+            let last = merged("5", "statusCheckRollup").unwrap_or_default();
             self.checked = last.iter().any(|pull| pull.checks.are_there());
         }
         self.ci |= self.checked;
@@ -95,8 +100,8 @@ impl Project {
             let log = git(&["reflog", "show", "--format=%H %gs", &branch, "--"]);
             let made: Vec<&str> = log.lines().filter_map(made_here).collect();
             // Those that are no longer in it were thrown away.
-            let gone = || run("git", &[&["rev-list"], &made[..], &["--not", &branch, "--"]].concat());
-            if !made.is_empty() && gone().is_some_and(|gone| made.iter().any(|made| !gone.lines().any(|line| line == *made))) {
+            let gone = || git::run(&[&["rev-list"], &made[..], &["--not", &branch, "--"]].concat());
+            if !made.is_empty() && gone().is_ok_and(|gone| made.iter().any(|made| !gone.lines().any(|line| line == *made))) {
                 Work::Merged
             } else {
                 Work::Fresh
@@ -115,14 +120,14 @@ fn made_here(line: &str) -> Option<&str> {
 
 /// Whether it's not on GitHub, rather than out of reach: it has no remote, or only folders, or gh says that
 /// none is a GitHub it knows. It always knows github.com, and a GitHub Enterprise only once it's logged in there.
-fn elsewhere() -> bool {
+fn elsewhere(pulls: &Result<Vec<Pull>>) -> bool {
+    let Err(failed) = pulls else { return false };
     let remotes = git(&["config", "--get-regexp", r"^remote\..*\.url$"]);
     let folder = |url: &str| ["/", ".", "~", "file:"].iter().any(|start| url.starts_with(start));
     if remotes.lines().filter_map(|line| line.split_once(' ')).all(|(_, url)| folder(url)) {
         return true;
     }
-    let said = run("sh", &["-c", "gh pr list --limit 1 2>&1 || true"]).unwrap_or_default();
-    said.contains("point to a known GitHub host")
+    failed.says("point to a known GitHub host")
 }
 
 /// The default branch: the remote's, and the one here of the same name. Without a remote, what the main checkout is on.
@@ -174,44 +179,9 @@ fn merges(default: &[String]) -> Vec<(String, String)> {
     found
 }
 
-/// The repo's worktrees, as git lists them.
-fn worktrees() -> String {
-    run("git", &["worktree", "list", "--porcelain"]).unwrap_or_default()
-}
-
-impl Pull {
-    fn new(pull: &Value) -> Self {
-        let text = |name: &str| pull[name].as_str().unwrap_or_default().to_owned();
-        let end = |check: &Value| {
-            let set = |name: &str| check[name].as_str().filter(|end| !end.is_empty());
-            End {
-                end: set("conclusion").or_else(|| set("state")).unwrap_or_default().to_uppercase(),
-                workflow: set("workflowName").unwrap_or_default().to_owned(),
-                run: run_of(check),
-            }
-        };
-        let checks = pull.get("statusCheckRollup").map(|checks| checks.as_array().into_iter().flatten().map(end).collect());
-        Pull {
-            number: pull["number"].as_i64(),
-            url: text("url"),
-            title: clean(&text("title")),
-            branch: text("headRefName"),
-            fork: pull["isCrossRepository"].as_bool().unwrap_or_default(),
-            review: text("reviewDecision"),
-            merged_at: text("mergedAt"),
-            head: text("headRefOid"),
-            checks: checks.map(Checks::new).unwrap_or_default(),
-        }
-    }
-
-    pub fn list(found: &Value) -> Vec<Pull> {
-        found.as_array().into_iter().flatten().map(Pull::new).collect()
-    }
-
-    /// Whether its branch has one of these worktrees.
-    fn is_here(&self, trees: &str) -> bool {
-        !self.fork && trees.lines().any(|line| line.strip_prefix("branch refs/heads/") == Some(&self.branch))
-    }
+/// Whether its branch has one of these worktrees.
+fn is_here(pull: &Pull, trees: &str) -> bool {
+    !pull.fork && trees.lines().any(|line| line.strip_prefix("branch refs/heads/") == Some(&pull.branch))
 }
 
 /// Look closer at the pull requests whose CI isn't right. That takes calls of their own, so only at those
@@ -219,55 +189,16 @@ impl Pull {
 fn settle(pulls: &mut [Pull]) {
     let mut trees = None;
     for pull in pulls.iter_mut().filter(|pull| pull.checks.are_unsure()) {
-        if !pull.is_here(trees.get_or_insert_with(worktrees)) {
+        if !is_here(pull, trees.get_or_insert_with(worktrees)) {
             continue;
         }
         if pull.checks.have_reruns() {
-            let runs = list_runs(&["--commit", &pull.head]).unwrap_or_default();
+            let runs = github::runs(&["--commit", &pull.head]).unwrap_or_default();
             pull.checks.without_replaced(&runs.iter().collect::<Vec<_>>(), &pull.branch);
         }
-        let never = |run: i64| jobs_of(run).is_some_and(|jobs| never_ran(&jobs));
+        let never = |run: i64| github::jobs(run).is_ok_and(|jobs| never_ran(&jobs));
         pull.checks.never_ran = pull.checks.cancelled().is_some_and(|runs| runs.into_iter().all(never));
     }
-}
-
-/// The workflow run that a check is a job of, from its page: .../actions/runs/<run>/job/<job>.
-fn run_of(check: &Value) -> Option<i64> {
-    let (_, rest) = check["detailsUrl"].as_str()?.split_once("/actions/runs/")?;
-    rest.split('/').next()?.parse().ok()
-}
-
-/// The jobs of that run. None if they can't be read.
-fn jobs_of(run: i64) -> Option<Vec<Job>> {
-    let job = |job: &Value| Job {
-        end: job["conclusion"].as_str().unwrap_or_default().to_uppercase(),
-        began: job["steps"].as_array().is_some_and(|steps| !steps.is_empty()),
-    };
-    let found = run_json("gh", &["run", "view", &run.to_string(), "--json", "jobs"])?;
-    Some(found["jobs"].as_array()?.iter().map(job).collect())
-}
-
-/// A workflow run, as gh lists it.
-fn run_as(found: &Value) -> Run {
-    let text = |name: &str| found[name].as_str().unwrap_or_default();
-    Run {
-        end: End {
-            end: if text("status") == "completed" { text("conclusion").to_uppercase() } else { String::new() },
-            workflow: text("workflowName").to_owned(),
-            run: found["databaseId"].as_i64(),
-        },
-        event: text("event").to_owned(),
-        branch: found["headBranch"].as_str().map(str::to_owned),
-        commit: text("headSha").to_owned(),
-        made: parse(text("createdAt")),
-    }
-}
-
-fn list_runs(more: &[&str]) -> Option<Vec<Run>> {
-    let limit = RUNS.to_string();
-    let fields = "databaseId,workflowName,event,headBranch,headSha,status,conclusion,createdAt";
-    let runs = run_json("gh", &[&["run", "list", "--limit", &limit, "--json", fields], more].concat())?;
-    Some(runs.as_array()?.iter().map(run_as).collect())
 }
 
 /// CI from the workflow runs, for a token that can't read checks. It's one call for all pull requests.
@@ -277,7 +208,7 @@ fn read_runs(pulls: &mut [Pull]) {
     if pulls.is_empty() {
         return;
     }
-    let Some(runs) = list_runs(&[]) else { return };
+    let Ok(runs) = github::runs(&[]) else { return };
     let cut = runs.len() >= RUNS;
     let back_to = runs.last().and_then(|run| run.made);
     let trees = if cut { worktrees() } else { String::new() };
@@ -285,11 +216,11 @@ fn read_runs(pulls: &mut [Pull]) {
         let its: Vec<&Run> = runs.iter().filter(|run| run.commit == pull.head).collect();
         if !cut || its.iter().any(|run| run.end.end.is_empty()) {
             pull.checks = Checks::of_runs(&its, &pull.branch);
-        } else if pull.is_here(&trees) {
+        } else if is_here(pull, &trees) {
             let made = git(&["show", "-s", "--format=%ct", &pull.head]).parse::<f64>().ok();
             if made.zip(back_to).is_some_and(|(made, back_to)| made > back_to) {
                 pull.checks = Checks::of_runs(&its, &pull.branch);
-            } else if let Some(its) = list_runs(&["--commit", &pull.head]) {
+            } else if let Ok(its) = github::runs(&["--commit", &pull.head]) {
                 pull.checks = Checks::of_runs(&its.iter().collect::<Vec<_>>(), &pull.branch);
             }
         }

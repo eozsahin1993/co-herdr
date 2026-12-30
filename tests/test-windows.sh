@@ -2,7 +2,8 @@
 # Each window of the panes' program, a folder in dashboard/src/, has data, which asks and saves, logic, which decides what is
 # so from what it's given, and view, which draws it. So a change of how something looks touches only a view, and a change of what
 # is true none. data may use logic, and never the other way round.
-# That holds by the names, so a new window is covered by itself. And ui/, which they are all drawn with, knows only the terminal.
+# That holds by the names, so a new window is covered by itself. ui/, which they are all drawn with, knows only the terminal. ask/,
+# the one place that asks herdr, git and GitHub, knows no window, and shared/, the types of what it's told, asks nothing.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -23,18 +24,19 @@ mixed_in() {
     my $plain = qr/borrow|cmp|collections|fmt|iter|mem|ops/;  # of Rust
     # ui/ and a view may have only what is named here, of the program and of Rust: so nothing that asks, not even for the theme of herdr.
     my $in_ui = qr/^crate::(?:ui|press|text|bell)(?:::|$)|^serde_json::|^libc::(?:$terminal)$|^std::(?:$plain|panic|ptr|str|sync|time)(?:::|$)|^std::io::Error(?:Kind)?(?:::|$)|^std::thread::Result$/;
-    my $in_view = qr/^crate::(?:ui::(?:draw|live::Beat|mouse::(?:page|Target)|theme::(?:light|Palette|OWN|WHITE))|press|text|\w+::(?:logic|view))(?:::|$)|^std::(?:$plain|time::Duration)(?:::|$)/;
+    my $in_view = qr/^crate::(?:ui::(?:draw|live::Beat|mouse::(?:page|Target)|theme::(?:light|Palette|OWN|WHITE))|press|text|shared|\w+::(?:logic|view))(?:::|$)|^std::(?:$plain|time::Duration)(?:::|$)/;
     # Nor what time it is, which it is told.
     my $now = qr/^crate::time(?:::now)?$|^std::time$|^(?:std::time::)?(?:Instant|SystemTime)::now$/;
-    my $not_in_logic = qr/$now|^crate::(?:ui|herdr|claude|claude_theme|colors|go|system|bell|state|data|clone)(?:::|$)|^std::(?:env|fs|io|net|os|process|thread)(?:::|$)|^libc::/;
+    my $not_in_logic = qr/$now|^crate::(?:ui|ask|claude|claude_theme|colors|go|shown|system|bell|state|data|clone)(?:::|$)|^std::(?:env|fs|io|net|os|process|thread)(?:::|$)|^libc::/;
     my $not_in_data = qr/^crate::ui(?:::|$)|^crate::\w+::view(?:::|$)/;
+    my $in_ask = qr/^crate::(?:ask|shared|system|text|time|home|state|world)(?:::|$)/;
 
     my (@files, %text);
     while (<STDIN>) { if (/^==> (.*) <==$/) { push @files, $1; $text{$1} = "" } else { $text{$files[-1]} .= $_ } }
     my %window = map { m{(?:^|/src/)(\w+)/(?:data|logic|view)\b} ? ("crate::$1" => 1) : () } @files;
     for my $file (@files) {
       my ($name, $text, %wrong) = ($file =~ s{^.*/src/}{}r, $text{$file});
-      my $part = $name =~ m{^ui/} ? "ui" : $name =~ m{^(\w+)/(data|logic|view)(?:\.rs$|/)} ? $2 : next;
+      my $part = $name =~ m{^(ui|ask|shared)/} ? $1 : $name =~ m{^(\w+)/(data|logic|view)(?:\.rs$|/)} ? $2 : next;
       my @here = split m{/}, $name =~ s{(/mod)?\.rs$}{}r;
       $text =~ s{(^|\s)//.*$}{$1}mg;
       1 while $text =~ s{([\w:]+)::\{([^{}]*)\}}{my $of = $1; join ",", map { s/^\s+|\s+$//gr =~ s/^/${of}::/r } split /,/, $2}e;
@@ -56,6 +58,8 @@ mixed_in() {
           : $part eq "view" ? $path =~ /$outside|^(?:Instant|SystemTime)::/ && $path !~ $in_view
           # A whole window has its view in it.
           : $part eq "data" ? $window{$path} || $path =~ $not_in_data
+          : $part eq "ask" ? $path =~ /^crate::/ && $path !~ $in_ask
+          : $part eq "shared" ? $path =~ $not_in_logic || $path =~ /^(crate::\w+)/ && $window{$1}
           # Of a window, its own too, only the logic: not what is asked there, nor what joins the three.
           : $path =~ $not_in_logic || $path =~ /^(crate::\w+)/ && $window{$1} && $path !~ /^crate::\w+::logic(?:::|$)/;
         $wrong{$path} = 1 if $is_wrong;
@@ -72,12 +76,28 @@ each_part_knows_only_what_it_may() {
   equals "$(mixed_in "${files[@]}")" ""
 }
 
-# ui/ is what the views draw with, and tests/ is for all of them. Every other folder is a window.
+# Only ask/ runs herdr, git and gh, and reaches herdr's socket. And nobody else starts a command by itself but for these three: a
+# browser, which is not waited for, an agent's file, whose words are for the user, and cp, for a path that is no text.
+only_one_place_asks() {
+  local file found="" on_its_own="go.rs settings/data/agents.rs settings/data/files.rs"
+  cd "$root/dashboard/src" || fail "no sources"
+  while IFS= read -r file; do
+    file=${file#./}
+    without_tests "$file" | grep -qE '\("(git|gh|herdr)"' && found+="$file runs it"$'\n'
+    [[ " $on_its_own " == *" $file "* ]] && continue
+    without_tests "$file" | grep -qE 'process::(\{[^}]*)?Command|UnixStream' && found+="$file starts something"$'\n'
+  done < <(find . -name '*.rs' ! -path '*/tests/*' ! -path './ask/*')
+  equals "$found" ""
+  for file in $on_its_own ask/mod.rs; do grep -q 'process::{.*Command' "$file" || fail "$file starts nothing now"; done
+}
+
+# ui/ is what the views draw with, ask/ and shared/ are for all who ask, and tests/ is for all of them. Every other folder is a
+# window.
 each_window_has_the_same_three() {
   cd "$root/dashboard/src" || fail "no sources"
   local window part windows=0
   for window in */; do
-    window=${window%/}; case $window in ui | tests) continue ;; esac
+    window=${window%/}; case $window in ui | ask | shared | tests) continue ;; esac
     [[ $window =~ ^[A-Za-z0-9_]+$ ]] || fail "$window can't be the name of a module"
     windows=$((windows + 1))
     for part in data logic view; do
@@ -88,9 +108,9 @@ each_window_has_the_same_three() {
   (( windows >= 3 )) || fail "found only $windows windows"
 }
 
-# made_up <folder> <part> <lines>: that file of a made-up window, or of ui/, in a src/ of its own.
+# made_up <folder> <part> <lines>: that file of a made-up window, or of ui/, ask/ or shared/, in a src/ of its own.
 made_up() {
-  local file; case $2 in ui/* | shop2/*) file=$1/src/$2 ;; *) file=$1/src/shop/$2 ;; esac
+  local file; case $2 in ui/* | ask/* | shared/* | shop2/*) file=$1/src/$2 ;; *) file=$1/src/shop/$2 ;; esac
   mkdir -p "${file%/*}"; printf '%s\n' "$3" >"$file"
 }
 
@@ -109,7 +129,7 @@ $line"
   done <<'LINES'
 view.rs|use super::data::Limits;
 view.rs|use super::{data, logic};
-view.rs|use crate::{herdr, text::clean};
+view.rs|use crate::{ask::herdr, text::clean};
 view.rs|use crate::report::{logic::facts, data::{project, topics::Known}};
 view/pane.rs|use super::super::data;
 view/pane.rs|let now = crate::time::now();
@@ -120,7 +140,8 @@ view/pane.rs|use crate::ui::theme::{self, Palette};
 view/pane.rs|let p = crate::ui::theme::palette();
 logic.rs|use crate::ui::draw::Rgb;
 logic.rs|use super::view::color;
-logic.rs|use crate::{herdr, text};
+logic.rs|use crate::{ask, text};
+logic.rs|use crate::shown::Shown;
 logic.rs|use std::process::Command;
 data.rs|use crate::ui::theme::Palette;
 data.rs|use super::view;
@@ -147,19 +168,20 @@ view.rs|use crate as _c; let now = _c::time::now();
 view.rs|use super::logic::Facts; use crate as c; let now = c::time::now();
 view.rs|#[rustfmt::skip] use crate as c;
 view.rs|use crate::{self as C, text}; let now = C::time::now();
-shop2/view.rs|use crate::herdr;
+shop2/view.rs|use crate::ask::herdr;
 shop2/view/pane.rs|use super::super::data;
-shop2/logic.rs|use crate::herdr;
+shop2/logic.rs|use crate::ask::git::Branches;
 shop2/logic.rs|use super::data::Files;
 shop2/data.rs|use crate::ui::draw::Rgb;
 shop2/data.rs|use crate::shop2;
 data.rs|use crate::shop2::view::color;
 data.rs|use crate::*;
-ui/mouse.rs|use crate::herdr;
+ui/mouse.rs|use crate::ask::herdr;
+ui/mouse.rs|use crate::shared::topic::Topic;
 ui/mouse.rs|use crate::{go, press::Press};
 ui/mouse.rs|use std::process::{Command, Stdio};
 ui/mouse.rs|use crate::*;
-ui/theme.rs|let config = crate::herdr::config();
+ui/theme.rs|let config = crate::ask::herdr::config();
 ui/theme.rs|use std::{collections::HashMap, fs};
 ui/theme.rs|let home = std::env::home_dir();
 ui/theme.rs|use crate::report::logic::facts::Row;
@@ -168,6 +190,14 @@ ui/terminal.rs|let file = crate::state().join("terminal.json");
 ui/live.rs|use std::thread;
 ui/live.rs|let file = libc::open(path, 0);
 ui/live.rs|use std::io::{self, Write};
+ask/herdr.rs|use crate::ui::draw::Line;
+ask/herdr.rs|use crate::report::logic::facts::Turn;
+ask/github.rs|use crate::shop::logic::Key;
+ask/github.rs|use crate::*;
+shared/topic.rs|use crate::ask::git;
+shared/topic.rs|use crate::shop::logic::Key;
+shared/topic.rs|let now = crate::time::now();
+shared/topic.rs|use std::fs;
 LINES
   while IFS='|' read -r part line; do
     made_up "fine/$((at++))" "$part" "// use super::data, std::fs::read or crate::ui::draw
@@ -182,11 +212,15 @@ view/pane.rs|use super::super::logic; use super::{color, dot}; use crate::{press
 view/pane.rs|use std::{collections::HashMap, fmt::{self, Display}, time::Duration};
 logic.rs|use crate::{press::Press, text::clean, time::parse}; use std::time::{Duration, Instant}; fn since(now: Instant) {}
 logic/rows.rs|use super::super::logic::In; use super::lines::Lines; use crate::shop2::logic::Key; let key = self::key();
-data.rs|use super::logic::facts; use crate::{herdr, state}; use std::fs; let now = crate::time::now();
+data.rs|use super::logic::facts; use crate::{ask::herdr, shared::topic::Topic, state}; use std::fs; let now = crate::time::now();
 data/files.rs|use crate::shop::logic::In; use crate::shop::Table; use crate::shop2::data::Watch; use super::place::Place;
 logic.rs|use std::fmt::{Result as Written, Write as _}; let width = 3 as usize; use Stage::*;
 shop2/view.rs|use super::logic::Facts; use crate::shop::logic::Key; use crate::ui::draw::fit;
-mod.rs|use super::*; use crate::ui::draw::Line; use crate::herdr;
+mod.rs|use super::*; use crate::ui::draw::Line; use crate::ask::herdr;
+view.rs|use crate::shared::pull::Pull;
+logic/rows.rs|use crate::shared::{agent::Agent, topic::Topic};
+ask/github.rs|use super::{Failed, Result}; use crate::shared::pull::Pull; use crate::time::parse; use std::process::Command;
+shared/topic.rs|use super::agent::Agent; use crate::text::clean; use serde_json::Value;
 ui/live.rs|use crate::{bell, ui::draw::Line}; use std::sync::{Mutex, PoisonError}; fn live() -> std::thread::Result<()> { libc::write(libc::STDOUT_FILENO, a, 1); }
 LINES
   found=$'\n'$(mixed_in ./*/*/src/*/*.rs ./*/*/src/*/*/*.rs) || fail "it couldn't be looked for"
@@ -195,6 +229,7 @@ LINES
 }
 
 check each_part_knows_only_what_it_may
+check only_one_place_asks
 check each_window_has_the_same_three
 check what_is_mixed_is_found
 finish
