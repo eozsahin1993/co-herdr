@@ -200,7 +200,7 @@ an_update_waits_for_the_new_versions_program() {
   has "isn't published yet"; has "nothing was changed"; equals "$(head_of)" "$was"
   # Following main, it stays where it is, and that is no failure.
   passes heel update --main
-  has "still at Heel 0.1.0. A newer one is still being built"; lacks missing; equals "$(head_of) $(branch)" "$was main"
+  has "still at Heel 0.1.0. There is a newer one, but its program isn't there yet: run heel update again in a few minutes"; lacks missing; equals "$(head_of) $(branch)" "$was main"
   git -C "$clone" checkout -q v0.1.0
   equals "$("$settings" --project app get Merge)" me
   publish "$source_repo"
@@ -215,8 +215,13 @@ an_update_waits_for_the_new_versions_program() {
   publish "$source_repo"; passes heel update; at "Heel 0.3.0"
 }
 
-# merged <what>: a merge that changes the program, which isn't built yet.
-merged() { echo "// $1" >>"$source_repo/dashboard/src/report/mod.rs"; change; newest=$(git -C "$source_repo" rev-parse --short HEAD); }
+# builds [<commit> <status> <conclusion>]: the one build of the program at GitHub, or none.
+builds() {
+  jq -nc '[$ARGS.positional | select(length > 0) | {head_sha: .[0], status: .[1], conclusion: .[2]}] | {workflow_runs: .}' --args "$@" >"$FAKE/builds"
+}
+# merged <what>: a merge that changes the program, which GitHub begins to build.
+merged() { echo "// $1" >>"$source_repo/dashboard/src/report/mod.rs"; change; newest=$(git -C "$source_repo" rev-parse --short HEAD)
+  builds "$(git -C "$source_repo" rev-parse HEAD)" in_progress ""; }
 
 # Two merges, and only the program of the first is built.
 an_update_of_main_takes_the_newest_commit_with_a_program() {
@@ -232,6 +237,35 @@ an_update_of_main_takes_the_newest_commit_with_a_program() {
   # GitHub can't be reached: that says so, and doesn't count as not built yet.
   merged third
   HEEL_FETCH_PAUSE=0 HEEL_PANES_URL="http://127.0.0.1:1" exits 1 heel update; has "the download failed"; has "nothing was changed"
+}
+
+# Waiting helps only while GitHub builds it.
+an_update_says_if_a_newer_program_wont_come() {
+  local newest commit
+  heel_repo; passes "$clone/install.sh" --main; merged first; commit=$(git -C "$source_repo" rev-parse HEAD)
+  passes heel update; has "still at"; has "A newer one is still being built"
+  builds "$commit" completed failure
+  passes heel update; has "still at"; has "GitHub couldn't build its program"; lacks "minutes"
+  # Also for a merge after that which has nothing to build, and is fine by itself.
+  echo "# new" >>"$source_repo/README.md"; git -C "$source_repo" commit -qam docs
+  passes heel update; has "GitHub couldn't build its program"
+  builds
+  passes heel update; has "it has no program, and GitHub isn't building one"; lacks "minutes"
+  echo "a page to log in at" >"$FAKE/builds"
+  passes heel update; has "run heel update again in a few minutes"
+  # And where nothing older will do.
+  git -C "$clone" checkout -q -b feat/mine; git -C "$clone" commit -q --allow-empty -m mine
+  builds "$commit" completed failure; exits 1 heel update --main; has "nothing was changed"; has "GitHub couldn't build it"; lacks "minutes."
+  builds "$commit" queued ""; exits 1 heel update --main; has "Try again in some minutes"
+}
+
+# However many came after it that aren't built.
+an_update_finds_a_program_from_long_ago() {
+  local newest first n
+  heel_repo; passes "$clone/install.sh" --main
+  merged first; publish "$source_repo"; first=$newest
+  for n in {1..12}; do merged "later $n"; done
+  passes heel update; has "updated to"; equals "$(head_of)" "$first"
 }
 
 # Whoever works on Heel gets a commit with git, and has exactly that, whether its program is built or not.
@@ -274,6 +308,8 @@ an_update_doesnt_fail_by_the_end_of_an_archive() {
 check the_version_says_what_is_checked_out
 check an_update_waits_for_the_new_versions_program
 check an_update_of_main_takes_the_newest_commit_with_a_program
+check an_update_says_if_a_newer_program_wont_come
+check an_update_finds_a_program_from_long_ago
 check an_update_never_goes_back
 check an_update_doesnt_fail_by_the_end_of_an_archive
 check a_first_install_takes_the_latest_release

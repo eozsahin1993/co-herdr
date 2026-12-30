@@ -197,7 +197,8 @@ What is installed are links into the clone, so what the clone has checked out is
 
 A version comes with a small program, which reads your settings and draws the panes. `heel update` gets it first, and changes
 nothing if it isn't there. On `main` it isn't for some minutes after a change. So it takes the newest commit that has one, and says
-if a newer one is still being built: run it again a few minutes later to get that. The next pane you start runs the new one, and
+if a newer one is still being built: run it again a few minutes later to get that. If GitHub couldn't build it, it says that too,
+and you get the next one that has its program. The next pane you start runs the new one, and
 so does [herdr's bar](dashboard.md#the-look-of-herdr-itself). A pane that is open runs the old one until you press
 Ctrl-C in it and run `heel layout`.
 
