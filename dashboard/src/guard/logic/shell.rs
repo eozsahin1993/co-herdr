@@ -43,10 +43,12 @@ pub struct Reader<'a> {
     is_quiet: bool,
     /// What the last command prints, as far as that can be told.
     pub output: Text,
-    /// Whether one before it, in the same $(...), has printed something: a message begins with that.
-    pub has_printed: bool,
-    /// Whether what this one prints goes into a file or to the next command.
-    is_elsewhere: bool,
+    /// Whether no command of this $(...) was read yet.
+    is_first: bool,
+    /// Whether this one is that, and what it prints surely goes there.
+    is_beginning: bool,
+    /// Whether that one has printed something. Then nothing after it is the beginning of the message.
+    pub has_begun: bool,
     pub depth: usize,
 }
 
@@ -64,8 +66,8 @@ pub enum ReadBy {
     #[default]
     Other,
     Shell,
-    /// cat, as in "$(cat <<E ...)", where it's the text of a message.
-    Printed,
+    /// cat, as in "$(cat <<E ...)", where it's the text of a message, and whether it's the beginning.
+    Printed(bool),
     /// Python and the like, with these arguments, in quotes.
     Script(Text),
 }
@@ -115,8 +117,9 @@ impl<'a> Reader<'a> {
             is_literal: false,
             is_quiet: false,
             output: Text::new(),
-            has_printed: false,
-            is_elsewhere: false,
+            is_first: false,
+            is_beginning: false,
+            has_begun: false,
             depth: 0,
         }
     }
@@ -179,15 +182,22 @@ impl<'a> Reader<'a> {
 
     /// Only a text that begins with /heel yourself counts.
     pub fn prints(&mut self, text: &[u8]) {
-        if !self.has_printed && says_yourself(text) {
+        if !self.has_begun && says_yourself(text) {
             self.output = b"/heel yourself".to_vec();
         }
-        self.has_printed |= !self.is_elsewhere && !text.iter().all(|&c| is_blank(c) || c == UNKNOWN);
+        self.has_begun |= self.is_beginning && !text.iter().all(|&c| is_blank(c) || c == UNKNOWN);
     }
 
-    /// The same for a file, or a here-document, whose text comes later.
-    pub fn prints_later(&mut self) {
-        self.has_printed |= !self.is_elsewhere;
+    /// The same for a file.
+    pub fn prints_a_file(&mut self) {
+        self.has_begun |= self.is_beginning;
+    }
+
+    /// The same for a here-document, whose text comes later.
+    pub fn prints_later(&mut self, document: Option<usize>) {
+        if !self.has_begun {
+            self.reads(document, ReadBy::Printed(self.is_beginning));
+        }
     }
 
     pub fn set(&mut self, name: &[u8], value: Text) {
@@ -258,6 +268,7 @@ impl<'a> Reader<'a> {
                 (b'(', _) if line.begins() => {
                     self.at += 1;
                     self.subshell();
+                    self.is_first = false;
                 }
                 // f() { ...; }
                 (b'(', _) => {
@@ -293,9 +304,10 @@ impl<'a> Reader<'a> {
     }
 
     fn subshell(&mut self) {
-        let folder = self.folder.clone();
+        let (folder, has_begun) = (self.folder.clone(), take(&mut self.has_begun));
+        let is_first = std::mem::replace(&mut self.is_first, true);
         self.list(true);
-        self.folder = folder;
+        (self.folder, self.has_begun, self.is_first) = (folder, has_begun, is_first);
     }
 
     /// Past ((...)).
@@ -372,9 +384,11 @@ impl<'a> Reader<'a> {
                 body.push(b'\n');
             }
             match read_by {
-                ReadBy::Printed if says_yourself(&body) => self.output = b"/heel yourself".to_vec(),
-                ReadBy::Printed if body.iter().all(|&c| is_blank(c)) => self.has_printed = false,
-                ReadBy::Other | ReadBy::Printed => {}
+                ReadBy::Printed(is_beginning) => {
+                    self.is_beginning = is_beginning;
+                    self.prints(&body);
+                }
+                ReadBy::Other => {}
                 ReadBy::Shell => self.queue(body),
                 ReadBy::Script(args) => self.script(&body, &args),
             }
@@ -483,11 +497,10 @@ impl<'a> Reader<'a> {
             }
             (Some(b'('), _) => {
                 self.at += 1;
-                self.output = vec![UNKNOWN];
-                let was = take(&mut self.has_printed);
+                let before = std::mem::replace(&mut self.output, vec![UNKNOWN]);
                 self.subshell();
-                self.has_printed = was;
-                std::mem::replace(&mut self.output, vec![UNKNOWN])
+                // What the $(...) around this one begins with stays.
+                std::mem::replace(&mut self.output, if says_yourself(&before) { before } else { vec![UNKNOWN] })
             }
             (Some(b'{'), _) => {
                 let inside = self.in_braces();
@@ -554,7 +567,7 @@ impl<'a> Reader<'a> {
         let words = take(&mut line.words);
         let (document, input) = (line.document.take(), take(&mut line.input));
         line.is_test = false;
-        self.is_elsewhere = take(&mut line.is_elsewhere);
+        let is_elsewhere = take(&mut line.is_elsewhere);
         let mut begins = words.len();
         for (at, word) in words.iter().enumerate() {
             match &word[..] {
@@ -584,6 +597,10 @@ impl<'a> Reader<'a> {
                     }
                 }
             }
+        }
+        if !words.is_empty() {
+            // Not in { }, an if and the like, where it's not sure that it runs, and that it prints there.
+            self.is_beginning = take(&mut self.is_first) && begins == 0 && !is_elsewhere;
         }
         if begins < words.len() && !self.is_quiet && self.found.is_none() {
             self.judge(words[begins..].to_vec(), document, &input);

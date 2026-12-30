@@ -140,12 +140,9 @@ impl Reader<'_> {
                     if name == b"printf" { formatted(words.at(at), args.get(1..).unwrap_or_default()) } else { args.join(&b' ') };
                 self.prints(&unescaped(&said));
             }
-            b"cat" if words.args().iter().any(|arg| arg != b"-") => self.prints_later(), // a file
+            b"cat" if words.has(|arg| !is_one_of(arg, &["-", "/dev/null"])) => self.prints_a_file(),
             b"cat" if document.is_none() => self.prints(input),
-            b"cat" if !self.has_printed => {
-                self.reads(document, ReadBy::Printed);
-                self.prints_later();
-            }
+            b"cat" => self.prints_later(document),
             b"find" => self.find(words),
             b"cd" | b"pushd" => {
                 let to = words.plain(1);
