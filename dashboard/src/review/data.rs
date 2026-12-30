@@ -150,12 +150,8 @@ pub fn keep(review: &Review, said: &Verdict) -> Result<()> {
 
 /// Those that the Claude Code has done which runs this.
 pub fn open() -> Vec<(String, Review)> {
-    processes::claude().map(open_of).unwrap_or_default()
-}
-
-/// The same for the one with that process, which can be gone by now.
-pub fn open_of(process: i64) -> Vec<(String, Review)> {
-    reviews::of(process).into_iter().filter_map(|id| reviews::read(&id).map(|review| (id, review))).collect()
+    let ids = processes::claude().map(reviews::of).unwrap_or_default();
+    ids.into_iter().filter_map(|id| reviews::read(&id).map(|review| (id, review))).collect()
 }
 
 /// Whether that transcript is one of its reviewer, or of whoever else has read the change with it.

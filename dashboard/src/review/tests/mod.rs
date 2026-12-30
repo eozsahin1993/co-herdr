@@ -86,18 +86,10 @@ fn reads(w: &World, by: By, agent: &str, kind: &str) -> String {
 /// Claude Code runs the hook there: its answers.
 fn event(w: &World, by: By, name: &str, more: Value) -> Vec<Value> {
     by.is(w);
-    ended(&Event(&input(w, by, name, more)))
-}
-
-/// What Claude Code gives it.
-fn input(w: &World, by: By, name: &str, more: Value) -> Value {
     let main = w.folder().join(format!("{}.jsonl", by.folder()));
-    crate::world::and(json!({"hook_event_name": name, "transcript_path": main.to_string_lossy()}), more)
-}
-
-/// The hook ran there without the program, and has kept that: hook.sh.
-fn keeps(w: &World, process: u32, number: u32, input: &Value) {
-    w.write(&format!("heel/state/reviews/{process}.{number}.late"), &format!("{input}\n"));
+    let mut event = json!({"hook_event_name": name, "transcript_path": main.to_string_lossy()});
+    event.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    ended(&Event(&event))
 }
 
 /// A subagent has said that, and `again` after it was asked for a verdict.
@@ -584,15 +576,6 @@ fn a_worker_can_be_the_reviewer() {
         let stop = json!({"hook_event_name": "Stop", "transcript_path": main, "background_tasks": [], "last_assistant_message": "verdict: ok"});
         assert_eq!(ended(&Event(&stop)), [] as [Value; 0]);
         assert_eq!((kept(&w), open(&w)), ([then, false, false], (0, 0)), "{by} {kind}");
-        // The same if it's taken later, by a hook in another pane.
-        let w = topic();
-        Lead.is(&w);
-        w.state().sets.insert("HERDR_PANE_ID", by.to_owned());
-        w.write("lead.jsonl", &says(&[kind, "feat/x"]).0);
-        let main = w.folder().join("lead.jsonl").to_string_lossy().into_owned();
-        keeps(&w, std::process::id(), 1, &crate::world::and(stop, json!({"transcript_path": main})));
-        event(&w, Coordinator, "Stop", json!({}));
-        assert_eq!((kept(&w), open(&w).1), ([then, false, false], usize::from(!then)), "{by} {kind}, later");
     }
 }
 
@@ -652,45 +635,4 @@ fn after_a_restart_of_herdr_the_verdict_is_still_kept() {
     w.agent("w1:p1", json!({"tokens": {}}));
     answers(&w, Coordinator, "c1", "verdict: ok", false);
     assert_eq!((kept(&w), open(&w)), ([false, true, false], (0, 0)));
-}
-
-#[test]
-fn a_verdict_from_before_the_program_was_there_counts() {
-    let w = topic();
-    let said = |by, agent, said| {
-        let more = json!({"agent_transcript_path": transcript(&w, by, agent), "last_assistant_message": said});
-        input(&w, by, "SubagentStop", more)
-    };
-    // SAFETY: it only asks for a number.
-    let coordinator = unsafe { libc::getppid() } as u32;
-    reads(&w, Coordinator, "c1", "check");
-    reads(&w, Coordinator, "c2", "check");
-    reads(&w, Coordinator, "c3", "check");
-    // In that order, also from ten on. What has no verdict can't be asked for one any more, and one is no JSON at all.
-    keeps(&w, coordinator, 2, &said(Coordinator, "c1", "verdict: ok"));
-    keeps(&w, coordinator, 3, &said(Coordinator, "c3", "no verdict yet"));
-    keeps(&w, coordinator, 4, &said(Coordinator, "none", "verdict: ok"));
-    w.write(&format!("heel/state/reviews/{coordinator}.5.late"), "verdict");
-    keeps(&w, coordinator, 10, &said(Coordinator, "c2", "verdict: fix"));
-    // Whoever comes next takes them, here the lead at the end of a turn.
-    assert_eq!(event(&w, Lead, "Stop", json!({})), Vec::<Value>::new());
-    assert_eq!((kept(&w), open(&w)), ([false, false, true], (1, 1)));
-    let left = files(&w);
-    assert_eq!(left.len(), 1, "that of c3: {left:?}");
-}
-
-/// Its reviews go when the next one begins. What it has kept is taken before.
-#[test]
-fn a_verdict_of_an_agent_that_is_gone_counts_too() {
-    let w = topic();
-    let id = reads(&w, Lead, "a1", "diff");
-    let gone = 999_999_999;
-    let folder = w.folder().join("heel/state/reviews");
-    fs::rename(folder.join(format!("{id}.json")), folder.join(format!("{gone}-1.json"))).unwrap();
-    w.write("gone.jsonl", &format!("Review {gone}-1: feat/x"));
-    let transcript = w.folder().join("gone.jsonl").to_string_lossy().into_owned();
-    let said = json!({"agent_transcript_path": transcript, "last_assistant_message": "verdict: ok"});
-    keeps(&w, gone, 1, &input(&w, Lead, "SubagentStop", said));
-    reads(&w, Coordinator, "c1", "check");
-    assert_eq!((kept(&w), files(&w).len()), ([true, false, false], 1));
 }

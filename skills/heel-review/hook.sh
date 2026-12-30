@@ -25,24 +25,36 @@ files=("$reviews/${CLAUDE_PID:-none}"-*.json)
 source "$here/../../dashboard/binary.sh"
 if [[ -x $program ]]; then run_program review-hook; fi
 
-# It isn't there, as after an update, and getting it can take longer than Claude Code gives a hook. So an answer that can have a
-# verdict is kept first, as nothing else would tell that later. The next run of the program takes it: ask/reviews.rs.
+# It isn't there, as after an update, and getting it can take longer than Claude Code gives a hook.
 input=$(cat)
-keep() {
-  local new n=1
-  new=$(mktemp "$reviews/late.XXXXXX") || return
-  if printf '%s\n' "$input" >"$new"; then until ln "$new" "$reviews/$CLAUDE_PID.$n.late" 2>/dev/null || (( ++n > 100 )); do :; done; else n=101; fi
-  rm -f "$new"
-  (( n <= 100 ))
-}
-if ! grep -qi verdict <<<"$input"; then told=""
-elif keep; then told="It is kept, and counts once the program was fetched and a later turn has ended. Until then, an earlier verdict stands."
-else told="It could not be kept either: have it reviewed again."; fi
 fetch_later
-for _ in {1..40}; do
-  if [[ -x $program || -z $(jobs -r) ]]; then break; fi
-  sleep 0.2
+# asks <filter>: of what Claude Code says.
+asks() { jq -r "$1 // empty" <<<"$input" 2>/dev/null; }
+event=$(asks .hook_event_name) transcript=""
+case $event in
+  SubagentStop) transcript=$(asks .agent_transcript_path) ;;
+  Stop) transcript=$(asks .transcript_path) ;;
+esac
+# Those whose reviewer has ended now: a subagent, or a worker that does it itself.
+ended=()
+for file in "${files[@]}"; do
+  id=${file##*/} id=${id%.json}
+  if [[ ! -r $transcript ]] || ! grep -qF "Review $id:" "$transcript"; then continue; fi
+  [[ $event == SubagentStop || $(jq --arg by "${HERDR_PANE_ID:-}" '.kind == "diff" and $by != "" and .by == $by and .pane != $by' "$file" 2>/dev/null) == true ]] || continue
+  ended+=("$file")
 done
+(( ${#ended[@]} )) || exit 0
+for (( n = 0; n < ${REVIEW_WAITS:-40}; n++ )); do [[ ! -x $program ]] || break; sleep 0.2; done
 if [[ -x $program ]]; then run_program review-hook <<<"$input"; fi
-[[ -z $told ]] || printf '{"systemMessage": "Heel: its program is missing, so the verdict of a reviewer that has just ended does not count yet. %s"}\n' "$told"
+
+# So nobody knows what this one has said, and it may be a no: an earlier ok for the same commit doesn't count any more.
+for file in "${ended[@]}"; do
+  { IFS= read -r kind; IFS= read -r repo; IFS= read -r branch; IFS= read -r commit; } < <(jq -r '.kind, .repo, .branch, .commit' "$file" 2>/dev/null)
+  [[ ${kind:-} == check ]] || continue
+  for _ in {1..20}; do
+    [[ $(git --git-dir "$repo" config --get "branch.$branch.coordChecked") == "$commit" ]] || break
+    git --git-dir "$repo" config --unset-all "branch.$branch.coordChecked" 2>/dev/null || sleep 0.1
+  done
+done
+jq -nc --arg fetch "$program_dir/fetch.sh" '{systemMessage: "Heel: its program is missing, so the verdict of the reviewer that has just ended does not count. Get it with \($fetch), then have it reviewed again."}'
 exit 0

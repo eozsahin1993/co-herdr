@@ -59,7 +59,6 @@ fn read(kind: &Kind, branch: &str, say: Say) -> Done {
     if is_check && pane.is_some() && pane == crate::ask::herdr::pane() {
         return Err(view::is_coordinators(branch).into());
     }
-    take_late(); // as it forgets those of agents that are gone
     let label = |agent| view::label(agent, kind, commit);
     let (id, shows) = data::begin(kind, branch, commit, change.repo.clone(), pane, label)?;
     let mut line = |text: &str| say(format!("{text}\n").as_bytes());
@@ -125,13 +124,12 @@ type Open = (String, Review);
 
 /// What Claude Code is told, after a turn or a subagent has ended, or the user has answered something.
 fn ended(event: &Event) -> Vec<Value> {
-    let mut told = take_late();
     let open = data::open();
     if event.name() == "SubagentStop" {
         let its = latest(&open, event.subagents_transcript());
-        told.extend(its.and_then(|its| answered(its, event)));
-        return told;
+        return its.and_then(|its| answered(its, event)).into_iter().collect();
     }
+    let mut told = vec![];
     for one in &open {
         let (id, review) = one;
         if let Some(said) = &review.said {
@@ -159,28 +157,6 @@ fn ended(event: &Event) -> Vec<Value> {
             }
             _ => {}
         }
-    }
-    told
-}
-
-/// The verdicts of reviewers that ended while this program wasn't there, of all agents. None of them can be asked for one any more.
-fn take_late() -> Vec<Value> {
-    let take = |late: &reviews::Late| {
-        let input = text::json(&late.text).unwrap_or_default();
-        let event = Event(&input);
-        let said = event.verdict()?;
-        let open = data::open_of(late.process);
-        let its = match event.name() {
-            "SubagentStop" => latest(&open, event.subagents_transcript()),
-            "Stop" => latest(&open, event.transcript()).filter(|(_, review)| review.is_by_worker(review.by.as_deref())),
-            _ => None,
-        };
-        finish(&its?.0, Some(said))
-    };
-    let mut told = vec![];
-    for late in reviews::late() {
-        told.extend(take(&late));
-        reviews::drop_late(&late);
     }
     told
 }

@@ -1,5 +1,5 @@
 //! The reviews that run, a file for each: `<process>-<number>.json`, with the process of the agent that has it done, or 0. The type is
-//! in shared/review.rs. And `<process>.<number>.late`: what its hook was told while this program wasn't there. hook.sh keeps that.
+//! in shared/review.rs.
 
 use super::{Failed, Result, Why};
 use crate::shared::kept::One;
@@ -54,31 +54,6 @@ pub fn begin(process: Option<i64>, review: &Review) -> Result<String> {
 
 pub fn end(id: &str) {
     let _ = fs::remove_file(file(id));
-}
-
-/// What the hook of the agent with that process was told, as Claude Code gave it, while this program wasn't there.
-pub struct Late {
-    pub process: i64,
-    number: u32,
-    pub text: String,
-}
-
-/// All of those, of each agent the oldest first.
-pub fn late() -> Vec<Late> {
-    let read = |file: fs::DirEntry| {
-        let name = file.file_name().to_str()?.strip_suffix(".late")?.to_owned();
-        let (process, number) = name.split_once('.')?;
-        let (process, number) = (process.parse().ok()?, number.parse().ok()?);
-        Some(Late { process, number, text: String::from_utf8_lossy(&fs::read(file.path()).ok()?).into_owned() })
-    };
-    let mut all: Vec<_> = fs::read_dir(folder()).into_iter().flatten().flatten().filter_map(read).collect();
-    all.sort_unstable_by_key(|late| (late.process, late.number));
-    all
-}
-
-/// It was taken. Two can take the same one: the second time it does nothing.
-pub fn drop_late(late: &Late) {
-    let _ = fs::remove_file(folder().join(format!("{}.{}.late", late.process, late.number)));
 }
 
 /// Those of agents that were killed go. Of one whose process isn't known, nobody can tell.
