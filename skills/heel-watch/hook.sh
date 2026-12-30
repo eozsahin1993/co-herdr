@@ -19,7 +19,8 @@
 # once more only if it did hand over then and has gone on since, but not each time that a schedule of its own
 # begins a turn without a new commit. Never if the user wrote to it since the coordinator did, if a job of its
 # own still runs or a wake-up is due, or if the topic is on hold.
-# In doubt it does nothing, and the agent goes on without it. It fails only if the program is missing and can't be fetched.
+# In doubt it does nothing, and the agent goes on without it. It fails only if the program is missing and can't be fetched. It says so
+# once in two minutes. In between it doesn't ask for it again, unless a session begins, and only leaves its marks.
 #
 # The program does it: dashboard/src/hook/.
 set -euo pipefail
@@ -43,15 +44,34 @@ if [[ ! -x $program && ${1:-} != begun ]]; then
     else "turn" end' <<<"$input" 2>/dev/null) || what=""
   case $what in nothing|turn) ;; *) unknown ;; esac
   failed() { [[ $what != turn ]] || unknown; }
-  # The download can take longer than Claude Code waits. In the background, as bash hears a signal only between two commands.
-  pid=""; trap 'failed; [[ -z $pid ]] || kill "$pid" 2>/dev/null || true; exit 1' HUP INT TERM
+  # The download can take longer than Claude Code waits. So it runs in the background, as bash hears a signal only between two commands,
+  # and in a group of its own (set -m), so that all of it can be ended. If the program runs by then, it finishes in a moment, and what it
+  # asks isn't ended before that: without an answer it would write down something else.
+  # shellcheck disable=SC2329  # the trap calls it
+  ends() {
+    trap '' HUP INT TERM
+    pid=${pid:-${!:-}}  # it may have just begun
+    if [[ -n $pid ]]; then
+      kill "$pid" 2>/dev/null || true
+      local how=0; wait "$pid" 2>/dev/null || how=$?
+      kill -- "-$pid" 2>/dev/null || true
+      [[ $how -ne 0 ]] || exit 0
+    fi
+    failed
+    exit 1
+  }
+  pid=""; trap ends HUP INT TERM
+  set -m
   ( # A review comes first, as with the program: if that is missing, an earlier ok must not count any more.
     answer=$("$here/../heel-review/hook.sh" <<<"$input" 2>/dev/null) || answer=""
     if [[ -n $answer ]]; then
       [[ $(jq -r .decision <<<"$answer" 2>/dev/null) == block ]] || failed  # if it sends a reviewer back, the turn goes on
       printf '%s\n' "$answer"; exit 0
     fi
+    # Not as a session begins, which is only once: one that a restart has cut off would never go on.
+    if [[ $input != *'"SessionStart"'* ]] && fetch_failed; then failed; exit 0; fi
     run_program hook "$@" <<<"$input" ) & pid=$!
+  set +m
   wait "$pid" && exit 0 || status=$?
   failed
   exit "$status"

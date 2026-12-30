@@ -186,7 +186,7 @@ without_the_program_it_says_what_to_do() {
   has_no_settings "$clone"
   publish "$clone" 0000
   passes "$clone/install.sh"; has "its checksum is wrong"
-  equals "$(ls "$clone/dashboard/bin")" ""
+  equals "$(ls "$clone/dashboard/bin")" failed
   HEEL_PANES_URL="http://127.0.0.1:1" exits 1 "$clone/dashboard/fetch.sh"
   in_words "the download failed: curl: (7)" "Are you online?"
   HEEL_PANES_URL="http://127.0.0.1:1" has_no_settings "$clone"
@@ -222,7 +222,7 @@ what_went_wrong_with_a_download_is_said() {
 breaks() {
   local times=$2; curl_says "$1" "$1" "$1" "$1"; shift 2
   PATH="$T/bin:$PATH" exits "${ends:-1}" "$clone/dashboard/fetch.sh"; in_words "$@"
-  equals "$(wc -l <"$T/asked" | tr -d ' ')" "$times"; equals "$(ls "$clone/dashboard/bin")" ""
+  equals "$(wc -l <"$T/asked" | tr -d ' ')" "$times"; equals "$(ls "$clone/dashboard/bin")" failed
 }
 # curl_says <what>...: the next calls of the curl in $T/bin: "<exit status> <http status> <words>", with status 0 the words are the
 # file, or - for the real one, as all calls after these.
@@ -247,7 +247,7 @@ a_file_with_a_wrong_checksum_is_never_kept_or_run() {
   for file in "$T"/panes/*/heel-*; do printf '#!/bin/sh\ntouch "%s"\n' "$T/ran" >"$file"; done
   exits 1 "$clone/dashboard/fetch.sh"; has "its checksum is wrong"
   [[ ! -e $T/ran ]] || fail "it ran"
-  equals "$(ls -A "$clone/dashboard/bin")" ""
+  equals "$(ls -A "$clone/dashboard/bin")" failed
 }
 
 # has_no_settings <clone>: nothing is said that could be taken for a value, and nobody goes on without.

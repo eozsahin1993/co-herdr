@@ -2,7 +2,7 @@
 
 use std::ffi::CStr;
 use std::mem::MaybeUninit;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub fn now() -> f64 {
     #[cfg(test)]
@@ -47,6 +47,12 @@ fn here(at: f64, format: &CStr) -> String {
         libc::strftime(text.as_mut_ptr().cast(), text.len(), format.as_ptr(), day.as_ptr())
     };
     String::from_utf8_lossy(&text[..length]).into_owned()
+}
+
+/// How long to wait: that many seconds, or what this variable says.
+pub fn pause(name: &str, seconds: u64) -> Duration {
+    let set = std::env::var(name).ok().and_then(|said| Duration::try_from_secs_f64(said.parse().ok()?).ok());
+    set.unwrap_or(Duration::from_secs(seconds))
 }
 
 /// That time as C has it, in UTC: "Tue Mar 10 00:00:00 2026".

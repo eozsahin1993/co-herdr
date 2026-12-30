@@ -134,7 +134,7 @@ the line is about one that did, with its workflow's name at the end: `cancelled`
 mean that no runner ever came, so start that one again with `gh run rerun <run id>`. It
 prints `no CI run` with exit status 1 if none has shown up
 after a few looks: the repo may have no CI for that change, or the pull request a
-conflict. For the failing jobs and their logs, which are long, so search the file:
+conflict. Nor does it wait for a branch called `try/...`: a run there always ends as a success. For the failing jobs and their logs, which are long, so search the file:
 
 ```bash
 gh run view <run id> --json jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'

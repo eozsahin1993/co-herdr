@@ -3,7 +3,7 @@
 
 use super::{git, lock, Failed, Result, Why};
 use crate::shared::turn::{changed, Its, Notes, Record};
-use crate::system::save;
+use crate::system::{save, Calm};
 use crate::time::now;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -277,6 +277,8 @@ struct Lock {
     /// there for two seconds, whoever has it by then. It can do neither with a link.
     link: PathBuf,
     _lock: fs::File,
+    /// As turn.sh does, from when it has the lock: ended in the middle of it, what it was called for would be lost, or half of it written.
+    _calm: Calm,
 }
 
 impl Lock {
@@ -286,7 +288,7 @@ impl Lock {
         let folder = file.parent().ok_or(io::ErrorKind::NotFound)?;
         fs::create_dir_all(folder)?;
         let lock = fs::OpenOptions::new().append(true).create(true).mode(0o600).open(folder.join(".lock"))?;
-        let lock = held(lock, limit)?;
+        let (lock, calm) = (held(lock, limit)?, Calm::new());
         let marks = marks(file);
         let mut link = file.as_os_str().to_owned();
         link.push(".lock");
@@ -295,7 +297,7 @@ impl Lock {
         loop {
             match symlink("held", &link) {
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                _ => return Ok((Lock { link, _lock: lock }, marks)), // some disks have no links: then it goes without
+                _ => return Ok((Lock { link, _lock: lock, _calm: calm }, marks)), // some disks have no links: then it goes without
             }
             // A link there is from somebody who was killed. A folder is from such a script, and is gone within a moment, unless that was
             // killed.
@@ -323,6 +325,8 @@ impl Drop for Lock {
 fn held(file: fs::File, limit: Duration) -> io::Result<fs::File> {
     let (tell, hear) = channel();
     thread::spawn(move || {
+        // The one that waits for this hears them, also in the moment in which this isn't over yet and that goes on.
+        std::mem::forget(Calm::new());
         // SAFETY: a file that stays open during the call.
         while unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
             let error = io::Error::last_os_error();
@@ -522,6 +526,25 @@ mod tests {
         assert_eq!(of("feat-x")[0], "feat/x feat/three feat/two");
         assert_eq!(of("left"), ["left"]);
         assert!(of("main").is_empty() && of("worktrees").is_empty());
+    }
+
+    /// Whether one of those that would end this program waits.
+    fn is_calm() -> bool {
+        // SAFETY: a set that is filled before it's read. Nothing is changed.
+        unsafe {
+            let mut now = std::mem::zeroed();
+            libc::pthread_sigmask(libc::SIG_BLOCK, std::ptr::null(), &mut now);
+            [libc::SIGHUP, libc::SIGINT, libc::SIGTERM].iter().all(|signal| libc::sigismember(&now, *signal) == 1)
+        }
+    }
+
+    /// Also a handover, which has no hook to see to that.
+    #[test]
+    fn nothing_ends_a_change_halfway() {
+        let folder = Folder::new();
+        let mut calm = false;
+        change(&folder.file(), |_| calm = is_calm()).unwrap();
+        assert!(calm && !is_calm());
     }
 
     /// What one writes the other reads, and keeps what it doesn't know of.

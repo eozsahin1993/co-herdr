@@ -143,6 +143,12 @@ pub struct End {
     pub words: String,
 }
 
+/// From now on this program is in that folder, and so is all that it asks: gh, and the settings. False if it can't go there. In a
+/// test's made-up world it's one project that all is asked of.
+pub fn goes_to(folder: &Path) -> bool {
+    cfg!(test) && folder.is_dir() || std::env::set_current_dir(folder).is_ok()
+}
+
 /// What a command prints. It fails if that does.
 pub fn run(command: &str, args: &[&str]) -> Result<String> {
     Ok(text(&output(command, args)?))
