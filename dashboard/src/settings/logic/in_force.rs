@@ -117,7 +117,8 @@ impl Settings {
 
     /// Whether a file says that agent, which this program may not know: an older one can have set it.
     fn is_set_to(&self, kind: &str) -> bool {
-        [In::Own, In::Shared].into_iter().any(|file| self.said(file).is_ok_and(|lines| lines.value(Key::Agent) == kind))
+        let says = |file| self.said(file).is_ok_and(|lines| lines.value(Key::Agent) == kind);
+        !kind.is_empty() && [In::Own, In::Shared].into_iter().any(says)
     }
 
     /// What a role runs on: here, or for all projects where one doesn't say. Leads and workers share one setting so far.

@@ -51,7 +51,7 @@ pub enum Why {
 pub type Result<T> = std::result::Result<T, Failed>;
 
 impl Failed {
-    fn new(what: impl Into<String>, why: Why) -> Self {
+    pub fn new(what: impl Into<String>, why: Why) -> Self {
         Failed { what: what.into(), why }
     }
 

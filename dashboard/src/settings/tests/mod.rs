@@ -661,6 +661,9 @@ fn one_that_is_there_already_keeps_its_models() {
     }
     app.refuses("set | Lead model | bigger");
     app.has("nothing was set");
+    // Without an Agent, empty brackets name none.
+    app.write(&app.file(), "- Lead model: big ()\n");
+    app.is("Lead model", "big ()");
 }
 
 /// Each counts by itself, and `default` is a value like any other.

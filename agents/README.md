@@ -40,7 +40,7 @@ place in the list `ALL`. The compiler says what is missing. What has an answer i
 | `question` | the question that the screen shows, or none if it's anything else, such as an approval |
 | `closes_question` | the key that closes a question without an answer |
 | `was_told` | whether a session in that folder was given that text at that time, in seconds, or later, by the agent's own record of its conversations. A start that was killed right after it sent the brief goes by this. It can be left out: then, as in doubt, the brief is sent again |
-| `pulls` | the pull requests that were opened or worked with in a conversation. It can be left out if the agent doesn't note them |
+| `pulls` | the pull requests that were opened or worked with in a conversation. If that can't be told, as when the conversation isn't there, fail: then its worktree stays. It can be left out if the agent doesn't note them |
 | `least_compact` | only for what a coordinator runs on: the fewest tokens to compact at |
 
 It asks the agent with what `dashboard/src/ask/` has, which ends it after a while.

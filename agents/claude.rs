@@ -2,7 +2,7 @@
 
 use super::claude_talks::{was_told, Talk};
 use super::{claude_starts, Agent, Pull, Runs, Start, Topic};
-use crate::ask::{end_within, End, Group, Result, Why};
+use crate::ask::{end_within, End, Failed, Group, Result, Why};
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
@@ -135,8 +135,9 @@ impl Agent for Claude {
         was_told(folder, since, text)
     }
 
-    fn pulls(&self, talk: &str) -> BTreeSet<Pull> {
-        Talk::of(talk).map(|talk| talk.pulls()).unwrap_or_default()
+    fn pulls(&self, talk: &str) -> Result<BTreeSet<Pull>> {
+        let none = || Failed::new(format!("the conversation {talk}"), Why::Broken("Claude Code has no record of it".to_owned()));
+        Talk::of(talk).ok_or_else(none)?.pulls()
     }
 }
 
@@ -145,7 +146,7 @@ impl Agent for Claude {
 #[cfg_attr(not(test), allow(dead_code, reason = "for bin/resume.sh, once that has moved"))]
 pub fn has_typed(screen: &str) -> bool {
     let (mut inside, mut text) = (String::new(), String::new());
-    for line in screen.lines() {
+    for line in screen.replace('\r', "").lines() {
         let (all, plain) = without_colors(line);
         if all.starts_with(RULE) {
             inside = std::mem::take(&mut text);
@@ -324,6 +325,9 @@ mod tests {
             for (screen, typed) in [
                 (format!("said before\n{rule}\n{inside}\n{rule}\n{below}\n"), typed),
                 (format!("{rule}\nin an older box\n{rule}\ntext\n{rule}\n{inside}\n{rule}\n"), typed),
+                // Before the line that begins the box, or in the middle of one.
+                (format!("said\n\r{rule}\n{inside}\n\r{rule}\n{below}"), typed),
+                (format!("said\r\n{rule}\r\n{}\r\n{rule}\r\n", inside.replace(' ', "\r ")), typed),
                 (format!("no box\n{inside}\n"), false),
             ] {
                 assert_eq!(has_typed(&screen), typed, "{screen:?}");

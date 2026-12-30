@@ -106,10 +106,11 @@ pub trait Agent: Sync {
         false
     }
 
-    /// The pull requests that were opened or worked with in the conversation with that id. None if the agent doesn't note them.
+    /// The pull requests that were opened or worked with in the conversation with that id. None if the agent doesn't note them. Fails if
+    /// that can't be told, as when the conversation isn't there: then the worktree stays, as one of them may still be open.
     #[cfg_attr(not(test), expect(dead_code, reason = "sweep.sh is the first that needs it, once that has moved"))]
-    fn pulls(&self, _talk: &str) -> BTreeSet<Pull> {
-        BTreeSet::new()
+    fn pulls(&self, _talk: &str) -> Result<BTreeSet<Pull>> {
+        Ok(BTreeSet::new())
     }
 }
 
