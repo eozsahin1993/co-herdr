@@ -382,7 +382,7 @@ one_that_is_blocked_after_its_turn_is_waited_for() {
     $how; now_is blocked; passes "$wait_agent" feat-x; has "feat-x blocked"
     # They answer it, and it goes on.
     printf 'jq -c ".agent_status = \\"idle\\"" %q >%q; mv %q %q\n' "$FAKE/agents" "$T/n" "$T/n" "$FAKE/agents" >"$FAKE/meanwhile"
-    WAIT_START_MS=1 passes "$wait_agent" feat-x --next; lacks blocked; [[ -e $FAKE/meanwhile.ran ]] || fail "it didn't wait"
+    WAIT_START_MS=1 passes "$wait_agent" feat-x --next; has "feat-x $([[ -n $how ]] && echo settled || echo answered)"; lacks blocked; [[ -e $FAKE/meanwhile.ran ]] || fail "it didn't wait"
     rm "$FAKE/meanwhile.ran"
   done
 }

@@ -135,8 +135,8 @@ pulls_of() {
     done <<<"$(use_agent "$default_agent" && agent_pulls "$id")"
   done
 }
-# unread_of <path>: the file of a worker there that is empty or broken: nobody knows then which session it was. If the lead's own is,
-# turn_talks or turn_left_open says so.
+# unread_of <path>: the file of a worker there that is empty or broken: nobody knows then which session it was, nor what the user wrote
+# to it, and once the file is gone nothing asks for that any more. If the lead's own is, turn_talks or turn_left_open says so.
 unread_of() {
   local git file
   git=$(git -C "$1" rev-parse --absolute-git-dir) || return 1
@@ -161,7 +161,7 @@ more_of() {
   names=$({ tr ' ' '\n' <<<"$names"; awk -v lead="$lead" '$2 == lead { sub(/^branch\./, "", $1); sub(/\.coordlead$/, "", $1); print $1 }' <<<"$noted"; } | sort -u)
   unread=$(unread_of "$1") || return 1
   if [[ -n $unread ]]; then
-    printf "keep\\ta worker's file can't be read, so nobody knows which pull requests it has open. If it has none, delete the file: %s\\n" "$unread"; return
+    printf "keep\\tnobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are settled, delete that: %s\\n" "$unread"; return
   fi
   names+=$'\n'$(pulls_of "$1") || return 1
   while IFS= read -r name; do

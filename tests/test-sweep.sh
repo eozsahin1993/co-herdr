@@ -398,11 +398,15 @@ a_pull_request_of_its_session_is_its_own_too() {
   echo '{"version": 1, "ordered": 4000000000}' >"$turns/feat-x.json"; bash -c 'source "$0"; turn_unknown "$1"' "$root/skills/heel-watch/turn.sh" "$turns/feat-x-tests.json"
   verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; rm "$turns/feat-x.json" "$turns"/*.unknown.*
   # A worker's file had to be emptied, as nothing else could be written there: what it has open nobody can tell.
-  linked example/app 8; mv "$turns/feat-x-tests.json" "$T/kept"; : >"$turns/feat-x-tests.json"
-  verdict keep feat/x "a worker's file can't be read, so nobody knows which pull requests it has open. If it has none, delete the file: $turns/feat-x-tests.json"
-  passes "$sweep" --remove-done; equals "$out" ""; not_called "worktree remove"; exits 1 "$sweep" --check feat-x; has "delete the file: $turns/feat-x-tests.json"
+  linked example/app 8; mv "$turns/feat-x-tests.json" "$T/kept"
+  # Nor what the user wrote to it, and once the file is gone nothing says so any more.
+  local how why="nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are settled, delete that: $turns/feat-x-tests.json"
+  for how in : mark; do
+    : >"$turns/feat-x-tests.json"; $how "$turns/feat-x-tests.json"; verdict keep feat/x "$why"
+    passes "$sweep" --remove-done; equals "$out" ""; passes "$sweep" --remove feat-x; not_called "worktree remove"; exits 1 "$sweep" --check feat-x; has "not finished ($why)"
+  done
   # As it says.
-  rm "$turns/feat-x-tests.json"; verdict "done" feat/x "all in main"; mv "$T/kept" "$turns/feat-x-tests.json"
+  rm "$turns"/feat-x-tests.json*; verdict "done" feat/x "all in main"; mv "$T/kept" "$turns/feat-x-tests.json"
   linked example/other 8; verdict "done" feat/x "all in main"
   # One that isn't there is none. Without an answer nobody can tell.
   linked example/gone 8; verdict "done" feat/x "all in main"; linked example/app 99; verdict "done" feat/x "all in main"
