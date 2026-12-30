@@ -168,6 +168,20 @@ no_while_the_user_talks_with_its_worker() {
   worker 90; lead_ordered 50; "$topic" feat/x merge "merge it" >/dev/null; passes "$may_merge" feat/x "$head"
 }
 
+# Its hook couldn't write something down, just as this looks: whatever it has read by then, it never says yes.
+no_if_that_becomes_unknown_while_it_looks() {
+  ready; local turns="$repo/.git/worktrees/feat-x/turns" real i; mkdir -p "$turns" "$T/bin"; real=$(command -v jq)
+  echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$turns/feat-x.json"
+  # The mark comes after the first look at that file, or the second and so on.
+  # shellcheck disable=SC2016  # for the jq that it writes
+  printf '#!/usr/bin/env bash\n"%s" "$@"; s=$?\n[[ ${!#} != */feat-x.json ]] || { echo >>"%s"; (( $(wc -l <"%s") != LOOK )) || : >"%s"; }\nexit "$s"\n' \
+    "$real" "$T/looks" "$T/looks" "$turns/feat-x.json.unknown.a" >"$T/bin/jq"; chmod +x "$T/bin/jq"
+  for i in 1 2 3; do
+    LOOK=$i PATH="$T/bin:$PATH" exits 1 "$may_merge" feat/x "$head"; lacks "yes "; [[ $out == *"the user wrote to it at "* || $out == *"nobody knows whether the user wrote to feat-x"* ]] || fail "$out"
+    rm -f "$turns/feat-x.json.unknown.a" "$T/looks"
+  done
+}
+
 # By hand, without git worktree remove.
 a_worktree_folder_that_is_gone_is_no_error() {
   ready; local turns="$repo/.git/worktrees/feat-x/turns"; mkdir -p "$turns"; echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$turns/feat-x.json"
@@ -344,6 +358,7 @@ check a_review_of_the_one_on_top_isnt_its_own
 check no_while_the_user_talks_with_its_lead
 check what_they_answered_its_question_is_an_if
 check no_while_the_user_talks_with_its_worker
+check no_if_that_becomes_unknown_while_it_looks
 check a_worktree_folder_that_is_gone_is_no_error
 check their_word_ends_it_whatever_the_lead_has_checked_out
 check a_word_to_a_lead_is_about_all_the_branches_it_had

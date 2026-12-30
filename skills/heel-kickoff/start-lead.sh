@@ -53,7 +53,7 @@ path="$HOME/.herdr/worktrees/$repo/$name"
 if [[ -n $again ]]; then
   if herdr agent get "$name" >/dev/null 2>&1; then die "a live herdr agent is already named $name"; fi
   [[ -d $path ]] || die "there is no worktree $path"
-  session=$(turn_read "$(turn_file "$name" "$path")" '.session // empty')
+  session=$(turn_session "$(turn_file "$name" "$path")")
   [[ -n $session ]] || die "nothing says which conversation was $name's: it was started before that was written down. Look in its pane"
   # It would go on in whatever folder that pane is in.
   in=$(herdr pane get "$again" 2>/dev/null | jq -r '.result.pane | .foreground_cwd // .cwd // empty') || in=""

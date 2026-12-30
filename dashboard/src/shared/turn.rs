@@ -290,7 +290,7 @@ pub fn talks(all: &[Its], now: f64) -> Vec<Talk> {
                 );
                 (when, line)
             }
-            Notes::Broken if is_lead || its.changed.floor() > to_lead(its).unwrap_or_default().floor() => {
+            Notes::Broken if is_lead || its.changed.floor() >= to_lead(its).unwrap_or_default().floor() => {
                 let why = format!("as what its hook wrote down can't be read: {}", its.file);
                 (its.changed, format!("nobody knows whether the user wrote to {agent}, {why}"))
             }

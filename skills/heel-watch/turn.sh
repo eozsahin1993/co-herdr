@@ -27,7 +27,9 @@
 #                looked up, and said, the last message of that turn. It only counts as long as turn_now says so
 #   told         the end of the turn that wait-agent.sh has told about
 #
-# Times are seconds since 1970.
+# Times are seconds since 1970. Beside the files is .lock, which turn_change has while it changes one: it stays there. And
+# <agent>.json.unknown.<any>, a mark that something had to be written down and couldn't. Until the next change nobody knows then what
+# is so, whatever the file says, as with one that can't be read.
 #
 # The program has the same for the scripts that have moved into it, such as hook.sh: the types in dashboard/src/shared/turn.rs, and how the files are
 # read and changed in dashboard/src/ask/turns.rs. A test there holds both to the same, so change both. Sessions of an older and of
@@ -54,18 +56,32 @@ turn_tree() {
   echo "$tree"
 }
 
-# turn_read <file> <jq filter> [<jq options>...]: nothing if there is no file, or one of another version.
+# turn_read <file> <jq filter> [<jq options>...]: nothing if there is no file, one of another version or that can't be read, also if
+# that is so only behind its first JSON, or if nobody knows (turn_unknown).
 turn_read() {
   local file=$1 filter=$2; shift 2
-  [[ -r $file ]] || return 0
+  [[ -r $file ]] && ! turn_unsure "$file" || return 0
   # holds: whether its next turn comes by itself, as a job of its own runs, or a wake-up is due. What it has scheduled
   # again and again doesn't: that never ends.
   # unfinished: see turn_unfinished.
-  jq -r "$@" "def holds: .turn.waits // [] | any(.[]; .type != \"cron\" or .once);
+  jq -rs "$@" "def holds: .turn.waits // [] | any(.[]; .type != \"cron\" or .once);
     def unfinished: .turn != null and (.turn.ended == null or .turn.how == \"died\"
       or (.turn.how == \"done\" and .turn.left == null and holds and (.handover == null or .handover.turn != .turn.n)));
-    select(.version == 1) | $filter" "$file" 2>/dev/null || true
+    select(length == 1) | .[0] | select(.version == 1) | $filter" "$file" 2>/dev/null || true
 }
+
+# turn_session <file>: the conversation that it was last in. That is so also if nobody knows the rest.
+turn_session() {
+  [[ -r $1 ]] || return 0
+  jq -rs 'select(length == 1) | .[0] | select(.version == 1) | .session // empty' "$1" 2>/dev/null || true
+}
+
+# at: a time as people read it. word: that the user wrote to it since the coordinator did, or a worker's lead.
+turn_words_of='def at: floor | if now - . > 72000 then strflocaltime("%b %d, %H:%M") else strflocaltime("%H:%M") end;
+  def word: if (.user_wrote // 0) <= (.ordered // 0) then empty
+    elif .role == "worker" then "the user wrote to it at \(.user_wrote | at), after its lead last did. Or its lead did, without beginning with \"From your lead:\""
+    else "the user wrote to it at \(.user_wrote | at), " + (if .handover == null then "after the coordinator last did"
+      elif .user_wrote > .handover.at then "after it handed over" else "before it handed over" end) end;'
 
 # turn_now <file> <jq filter> [<jq options>...]: the same, for what depends on where the branch is now. $head is its
 # commit, and `given` whether the handover counts: for the turn that it ended, in the regular way, and for that commit.
@@ -75,14 +91,9 @@ turn_now() {
   local file=$1 filter=$2 tree head=""; shift 2
   [[ -r $file ]] || return 0
   if tree=$(turn_tree "$file"); then head=$(git -C "$tree" rev-parse --verify --quiet HEAD) || head=""; fi
-  turn_read "$file" 'def at_head: (.handover.commit // "") == "" or $head == "" or .handover.commit == $head;
+  turn_read "$file" "$turn_words_of"'def at_head: (.handover.commit // "") == "" or $head == "" or .handover.commit == $head;
     def gave: .handover != null and .handover.turn == .turn.n and at_head;
     def given: gave and (.turn == null or .turn.how == "done");
-    def at: floor | if now - . > 72000 then strflocaltime("%b %d, %H:%M") else strflocaltime("%H:%M") end;
-    def word: if (.user_wrote // 0) <= (.ordered // 0) then empty
-      elif .role == "worker" then "the user wrote to it at \(.user_wrote | at), after its lead last did. Or its lead did, without beginning with \"From your lead:\""
-      else "the user wrote to it at \(.user_wrote | at), " + (if .handover == null then "after the coordinator last did"
-        elif .user_wrote > .handover.at then "after it handed over" else "before it handed over" end) end;
     # In quotes, as the question is the agent'"'"'s, and nothing in it may look like more than that.
     def answered: .answers // [] | .[] | "at \(.at | at) the user answered its question \(.question | tostring | .[:300] | tojson) with \(.answer | tostring | .[:600] | tojson)";
     def wrote: word, answered;
@@ -151,28 +162,35 @@ turn_files() {
 # turn_talks: to which leads of this repo the user wrote since the coordinator did, or to a worker of theirs. Each a line, with
 # tabs: the lead's branches, its name, the time, and what to say. One whose file can't be read is among them: nobody knows then.
 turn_talks() {
-  local lead had name file ordered line when
+  local lead had name file ordered said when line
   while IFS=$'\t' read -r lead had name file; do
     [[ -n $file ]] || continue
     ordered=0
     # What the user told a worker, its lead knows at best. So it's the coordinator's word to the lead that ends it.
     if [[ $name != "$lead" ]]; then ordered=$(turn_read "${file%/*}/$lead.json" '.ordered // 0 | numbers'); ordered=${ordered:-0}; fi
-    line=$(jq -r --argjson lead "$ordered" --arg own "$([[ $name != "$lead" ]] || echo yes)" 'if .version != 1 or ([.user_wrote, .ordered, .handover.at | type] - ["number", "null"]) != [] then "broken"
-      elif (.user_wrote // 0) <= (if $own == "" then $lead else .ordered // 0 end) then "quiet" else "talks" end' "$file" 2>/dev/null) || line=broken
-    [[ -n $line ]] || line=broken  # an empty file
-    case $line in
-      quiet) continue ;;
-      talks)
-        when=$(turn_read "$file" '.user_wrote | floor')
-        if [[ $name == "$lead" ]]; then line=$(turn_now "$file" word)
-        else line="the user wrote to $name, a worker of $lead, at $(turn_now "$file" '.user_wrote | at'), after the coordinator last wrote to $lead. Or $lead did, without beginning with \"From your lead:\""; fi ;;
-      *)
-        when=$(stat -c %Y "$file" 2>/dev/null || stat -f %m "$file")
-        if [[ $name != "$lead" ]] && (( when <= ${ordered%.*} )); then continue; fi
-        line="nobody knows whether the user wrote to $name, as what its hook wrote down can't be read: $file" ;;
-    esac
+    # All in one look: the file, and whether it has a mark, can change at any moment. Nothing if it can't be read.
+    said=$(turn_read "$file" "$turn_words_of"'if ([.user_wrote, .ordered, .handover.at | type] - ["number", "null"]) != [] then empty
+      elif (.user_wrote // 0) <= (if $own == "" then $ordered else .ordered // 0 end) then "quiet"
+      else "\(.user_wrote | floor)\t" + (if $own != "" then word
+        else "the user wrote to \($name), a worker of \($lead), at \(.user_wrote | at), after the coordinator last wrote to \($lead). Or \($lead) did, without beginning with \"From your lead:\"" end) end' \
+      --argjson ordered "$ordered" --arg own "$([[ $name != "$lead" ]] || echo yes)" --arg name "$name" --arg lead "$lead")
+    [[ $said != quiet ]] || continue
+    when=${said%%$'\t'*} line=${said#*$'\t'}
+    if [[ -z $said ]]; then
+      when=$(turn_newest "$file" "$file".unknown.*); when=${when%%.*}
+      if [[ $name != "$lead" ]] && (( when < ${ordered%.*} )); then continue; fi
+      line="nobody knows whether the user wrote to $name, as what its hook wrote down can't be read: $file"
+    fi
     printf '%s\t%s\t%s\t%s\n' "$had" "$lead" "$when" "$line"
   done <<<"$(turn_files)"
+}
+# turn_newest <file>...: when the newest of these was written, or now if nothing says it. Where only whole seconds are known, it's the
+# end of that one, so that nothing looks earlier than it was.
+turn_newest() {
+  local file
+  # In many languages a number has a comma there.
+  for file in "$@"; do LC_ALL=C stat -c $'%Y\n%.9Y' "$file" 2>/dev/null || LC_ALL=C stat -f %Fm "$file" 2>/dev/null || true; done \
+    | jq -nR '[inputs | tonumber?] | max // now | if . == floor then . + 0.999 else . end'
 }
 # turn_answers: what the user answered to the questions of leads, in the same form, a line for each.
 turn_answers() {
@@ -183,32 +201,81 @@ turn_answers() {
   done <<<"$(turn_files)"
 }
 
+# turn_hold <number of an open file> <seconds>: the system's own lock on that file, once nobody else has it. It's free again as soon as
+# nobody has the file open any more, also if who had it is killed. So nobody has to guess whether a lock still counts. Fails after
+# those seconds.
+turn_hold() {
+  if command -v perl >/dev/null; then
+    perl -e 'open(my $file, ">>&=", $ARGV[0]) or exit 1; $SIG{ALRM} = sub { exit 1 }; alarm $ARGV[1]; flock($file, 2) or exit 1' "$1" "$2"
+    return
+  fi
+  local end=$((SECONDS + $2))
+  until flock -n "$1"; do (( SECONDS < end )) || return 1; sleep 0.05; done
+}
+
 # turn_change <file> <jq filter> <JSON, or nothing> [<jq options>...]: one change at a time, and never half a
 # file. The JSON is $with in the filter: it can be longer than an argument may be. A new file starts
 # from {"version": 1}. So does one of another version, or that can't be read, but as if the user had just written: nobody
-# knows. Fails if it couldn't be written.
-turn_change() {
-  local file=$1 filter=$2 with=${3:-null} lock="$1.lock" new="$1.$$" old='{}' i=0 ok=0; shift 3
+# knows. And one with a mark of turn_unknown, as if they had written when the newest of the marks and the file was: what is in it can
+# be newer, if someone was killed before the mark was gone. Fails if it couldn't be written, after 15 seconds at
+# most: a hook has 20.
+turn_change() (
+  into=$1 filter=$2 with=${3:-null} folder=${1%/*} link="$1.lock" new="$1.$$" old='{}' unsure=() tries=0 ok=1; shift 3
   # With HEEL_ONLY_IN, as in the tests: never the file of the agent that runs them.
-  [[ -z ${HEEL_ONLY_IN:-} || $file == "$HEEL_ONLY_IN"/* ]] || return 1
-  mkdir -p "${file%/*}" 2>/dev/null || return 1
-  # Held for a moment only. If it's still there after two seconds, who made it was killed.
-  until mkdir "$lock" 2>/dev/null; do
-    [[ -w ${file%/*} ]] || return 1  # then it never works, as in a sandbox
-    i=$((i + 1))
-    [[ $((i % 40)) -ne 0 ]] || rmdir "$lock" 2>/dev/null || true
-    [[ $i -lt 100 ]] || return 1
-    sleep 0.05
+  [[ -z ${HEEL_ONLY_IN:-} || $into == "$HEEL_ONLY_IN"/* ]] || exit 1
+  mkdir -p "$folder" 2>/dev/null && [[ -w $folder ]] || exit 1  # then it never works, as in a sandbox
+  umask 077  # what an agent said is nobody else's to read
+  { exec 9>>"$folder/.lock"; } 2>/dev/null && turn_hold 9 "${TURN_LOCK:-8}" || exit 1
+  # Only these marks are done with after it. One that comes meanwhile stays.
+  for mark in "$into".unknown.*; do [[ ! -e $mark ]] || unsure+=("$mark"); done
+  trap '' HUP INT TERM  # it's over in a moment, and nothing ends it halfway
+  # A script that began before there was this lock goes by a folder at that place: it makes one, and takes away one that has been there
+  # for two seconds, whoever has it by then. It can do neither with a link. One that is there now is from somebody who was killed. A
+  # folder there is from such a script, and is gone within a moment, unless that was killed.
+  [[ ! -L $link ]] || rm -f "$link"
+  from=$SECONDS
+  until [[ ! -d $link ]] && ln -s held "$link" 2>/dev/null && [[ -L $link ]]; do
+    if [[ -d $link ]]; then
+      rm -f "$link/held" 2>/dev/null || true  # made in the folder of one that has just begun
+      (( SECONDS - from < 5 )) || rmdir "$link" 2>/dev/null || true
+      (( SECONDS - from < 7 )) || exit 1
+      sleep 0.05
+    else tries=$((tries + 1)); (( tries < 5 )) || break; fi  # some disks have no links: then it goes without
   done
-  if [[ -e $file ]]; then old=$(cat "$file"); fi
-  jq -e objects <<<"$old" >/dev/null 2>&1 || old=null
-  # What an agent said is nobody else's to read.
-  if (umask 077; printf '%s\n' "$old" "$with" | jq -nc "$@" "input as \$old | input as \$with | \$old | (if .version == 1 then . elif . == {} then {version: 1} else {version: 1, user_wrote: now} end) | $filter" >"$new") 2>/dev/null && [[ -s $new ]]; then
-    mv -f "$new" "$file" || ok=1
-  else ok=1; fi
-  rm -f "$new"
-  rmdir "$lock" 2>/dev/null || true
-  return "$ok"
+  if (( ${#unsure[@]} )); then
+    old=$(jq -nc --argjson at "$(turn_newest "$into" "${unsure[@]}")" --arg session "$(turn_session "$into")" \
+      '{version: 1, user_wrote: $at} + if $session == "" then {} else {session: $session} end')
+  elif [[ -e $into ]]; then old=$(cat "$into"); fi
+  jq -es 'length == 1 and (.[0] | type) == "object"' <<<"$old" >/dev/null 2>&1 || old=null
+  if printf '%s\n' "$old" "$with" | jq -nc "$@" "input as \$old | input as \$with | \$old | (if .version == 1 then . elif . == {} then {version: 1} else {version: 1, user_wrote: now} end) | $filter" >"$new" 2>/dev/null \
+    && [[ -s $new ]] && mv -f "$new" "$into"; then
+    ok=0; (( ! ${#unsure[@]} )) || rm -f "${unsure[@]}"
+  fi
+  rm -f "$new" "$link" 2>/dev/null
+  exit "$ok"
+)
+
+# turn_unknown <file>: for one that had to write something down there and couldn't, so that it isn't dropped in silence. It leaves a
+# mark beside the file, for which it needs no lock. As long as that is there, nobody knows what is so.
+turn_unknown() (
+  [[ -z ${HEEL_ONLY_IN:-} || $1 == "$HEEL_ONLY_IN"/* ]] || exit 0
+  umask 077
+  { mktemp "$1.unknown.XXXXXX" >/dev/null && : >>"$1"; } 2>/dev/null && exit 0
+  { : >"$1"; } 2>/dev/null || true  # nor can it leave a mark, as in a sandbox or on a full disk
+)
+
+# turn_unsure <file>: whether such a mark is there. To be asked before the file is read: who changes it takes the marks away after that.
+turn_unsure() {
+  local mark
+  for mark in "$1".unknown.*; do [[ ! -e $mark ]] || return 0; done
+  return 1
+}
+
+# turn_wrote <file>: turn_now's `wrote`, or that nobody knows.
+turn_wrote() {
+  local said; said=$(turn_now "$1" '"known", wrote')
+  if [[ -n $said ]]; then [[ $said == known ]] || printf '%s\n' "${said#*$'\n'}"
+  elif [[ -e $1 ]]; then echo "nobody knows whether the user wrote to it, as what its hook wrote down can't be read: $1"; fi
 }
 
 # turn_hooks <file>: whether hooks write to it, for the agent that runs now.
@@ -229,7 +296,7 @@ turn_words() { jq -Rr "$turn_clean"' "> " + clean'; }
 # worker, what it said is its report, so more of it. All that the agent wrote is in lines with a > before them, and without
 # control characters: it can say anything, also that something is from the user.
 turn_tell() {
-  turn_now "$1" '(.role // "lead") as $role | '"$turn_clean"'
+  local said; said=$(turn_now "$1" '(.role // "lead") as $role | '"$turn_clean"'
     def line($key; $text): if ($text // "") == "" then empty else "\($key): \($text)" end;
     def upto($n): if length > $n then .[:$n] + "\n… \(length - $n) more characters, with: jq .turn.said \($file)" else . end;
     def words(lines): [lines] | if . == [] then empty
@@ -250,5 +317,7 @@ turn_tell() {
         (if $h then "it had handed over at \($h.at | at), as \($h.state), which doesn\u0027t count any more: "
           + (if ($h.commit // "") == "" or $h.commit == $head then "it went on after that" else "that was at \($h.commit[:7]), and the branch is at \($head[:7])" end) else empty end)
       end),
-      wrote' --arg name "$2" --arg file "$1"
+      wrote' --arg name "$2" --arg file "$1")
+  if [[ -n $said ]]; then printf '%s\n' "$said"
+  elif [[ -e $1 ]]; then printf '%s\n' "$2 settled" "nobody knows how its turn ended"; turn_wrote "$1"; fi
 }

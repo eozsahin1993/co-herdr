@@ -132,6 +132,25 @@ pub fn go_on_as(command: &str, args: &[&str]) -> Failed {
     Failed::new(named(command, args), broken(&Command::new(command).args(args).exec()))
 }
 
+/// Has it talk with the user, in this terminal, in that folder if there is one, and for as long as they take. Fails if that does.
+pub fn in_terminal(folder: Option<&str>, command: &str, args: &[&str]) -> Result<()> {
+    let status = |status| match status {
+        Some(0) => Ok(()),
+        status => Err(Failed::new(named(command, args), Why::Ended(status, String::new()))),
+    };
+    #[cfg(test)]
+    if let Some(ended) = crate::world::in_terminal(folder, command, args) {
+        return status(Some(ended));
+    }
+    let _ = io::stdout().flush();
+    let mut started = Command::new(command);
+    started.args(args);
+    if let Some(folder) = folder {
+        started.current_dir(folder).env("PWD", folder); // as a shell does that has gone there
+    }
+    status(started.status().map_err(|error| Failed::new(named(command, args), broken(&error)))?.code())
+}
+
 /// Why it couldn't be started.
 fn broken(error: &io::Error) -> Why {
     match error.kind() {
@@ -320,6 +339,15 @@ mod tests {
             [status("sh", &["-c", "exit 4"]), status("sh", &["-c", "kill -9 $$"]), status("/no/such/thing", &[])],
             [4, 1, 127]
         );
+    }
+
+    #[test]
+    fn one_in_the_terminal_has_all_of_it() {
+        let there = env!("CARGO_MANIFEST_DIR");
+        assert_eq!(in_terminal(Some(there), "sh", &["-c", "[ -f Cargo.toml ] && [ \"$PWD\" = \"$0\" ]", there]), Ok(()));
+        assert_eq!(in_terminal(None, "sh", &["-c", "exit 4"]).unwrap_err().status(), 4);
+        let gone = format!("{there}/gone");
+        assert!(in_terminal(Some(&gone), "sh", &["-c", "exit 0"]).is_err());
     }
 
     #[test]

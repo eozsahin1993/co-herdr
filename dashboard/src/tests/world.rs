@@ -9,7 +9,7 @@
 mod agents;
 mod stand_in;
 
-pub use self::agents::MADE_UP;
+pub use self::agents::{shell, MADE_UP};
 use self::stand_in::{claude, files::Files, github, herdr, said::Said};
 use crate::ask::{End, Why};
 use crate::pane::Screen;
@@ -134,7 +134,8 @@ pub fn herdr_sets(name: &str) -> Option<String> {
 /// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
 pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
     here(|here| {
-        if command == "bash" && args.first().is_some_and(|script| Path::new(script).starts_with(&here.folder)) {
+        let script = if command == "bash" { args.first().copied().unwrap_or_default() } else { command };
+        if Path::new(script).starts_with(&here.folder) {
             return None;
         }
         let mut state = here.state.borrow_mut();
@@ -157,6 +158,10 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
                 let all = state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n"));
                 Some(Said::text(&all.collect::<String>()))
             }
+            ("ps", ["-p", process, "-o", "args="]) => {
+                let its = state.processes.iter().find(|(pid, ..)| pid.to_string() == *process);
+                Some(its.map_or_else(|| Said::fails(1, ""), |(.., args)| Said::text(&format!("{args}\n"))))
+            }
             (script, ["--facts"]) if script.ends_with("skills/heel-watch/waiting.sh") => Some(Said::text(&state.waiting())),
             (script, []) if script.ends_with("skills/heel-review/hook.sh") => Some(Said::text(&state.review_hook)),
             _ => None,
@@ -164,6 +169,21 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
         let said = said.unwrap_or_else(|| panic!("not known here: {command} {args:?}"));
         Some(Ok(End { status: Some(said.status), out: said.out.into_bytes(), words: said.words }))
     })?
+}
+
+/// The status that a command ends with which has the terminal: claude, whose questions get what is in `answers`.
+pub fn in_terminal(folder: Option<&str>, command: &str, args: &[&str]) -> Option<i32> {
+    here(|here| {
+        let mut state = here.state.borrow_mut();
+        let answer = state.files.text("answers");
+        let said = match (command, args, folder) {
+            ("claude", ["auth", "login"], None) if answer.is_none() => Some(Said::fails(1, "")),
+            ("claude", ["auth", "login"], None) => claude::run(&mut state.files, args),
+            ("claude", ["/exit"], Some(folder)) => Some(claude::meets(&mut state.files, folder, &here.folder, answer.as_deref())),
+            _ => None,
+        };
+        said.unwrap_or_else(|| panic!("not known here, in the terminal: {command} {args:?}")).status
+    })
 }
 
 /// herdr's socket. Never None: no test may reach the real one.

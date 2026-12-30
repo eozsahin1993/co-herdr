@@ -33,6 +33,7 @@ pub fn answer(files: &mut Files, request: &Value) -> Option<Value> {
         "workspace.list" => json!({"workspaces": files.list("workspaces")}),
         "tab.list" => json!({"tabs": files.list("tabs")}),
         "agent.list" => json!({"agents": files.list("agents")}),
+        "pane.list" => json!({"panes": files.list("panes")}),
         "pane.process_info" => {
             let shell = pane(files, text(&params["pane_id"])).and_then(|pane| pane.get("shell").cloned());
             json!({"process_info": {"shell_pid": shell.unwrap_or(json!(NOBODY))}})
