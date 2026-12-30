@@ -2,8 +2,8 @@
 //! the heel-watch skill's wait-agent.sh, which runs it.
 
 mod data;
-mod logic;
-mod view;
+pub mod logic;
+pub mod view;
 
 use crate::ask::pause;
 use crate::time::now;

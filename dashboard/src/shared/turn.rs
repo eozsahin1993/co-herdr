@@ -286,7 +286,7 @@ impl Record {
 }
 
 /// What a file says.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Notes {
     /// There is none, as nobody has written one yet.
     None,

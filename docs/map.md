@@ -32,7 +32,7 @@ coordinator ── start-lead.sh ──> lead ── start-worker.sh ──> wor
      │                            ├─ review.sh keeps the review          ├─ files, below
      │                            └─ handover.sh writes what it hands over ─┘
      ├─ tell-agent.sh tells it more, and whether it has read that
-     ├─ wait-agent.sh waits, and prints that
+     ├─ listen.sh waits for all leads at once, and prints that. wait-agent.sh does it for one
      ├─ topic.sh writes down what you said of it
      └─ may-merge.sh looks at all of it, and guard.sh lets the merge through
 ```
@@ -44,7 +44,8 @@ most: sessions of an older and of a newer Heel use them at the same time, during
 
 | File | What's in it | Written by | Read by |
 |---|---|---|---|
-| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, what it handed over, and what it was told and hasn't read | `hook.sh`, `handover.sh`, `wait-agent.sh` and `tell-agent.sh`, all with `ask/turns.rs` | the same four, and `may-merge.sh`, `quiet.sh`, `start-lead.sh` and `sweep.sh` |
+| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, what it handed over, and what it was told and hasn't read | `hook.sh`, `handover.sh`, `wait-agent.sh`, `listen.sh` and `tell-agent.sh`, which `start-lead.sh` sends the brief with, all with `ask/turns.rs` | the same five, and `may-merge.sh`, `quiet.sh`, `start-lead.sh` and `sweep.sh` |
+| `heel-listen.json` in the repo's git folder | what `listen.sh` has told of each lead, for which branches' CI it waits, and its last news. `heel-listen.lock` beside it is the lock of the one that runs | `listen.sh` | the same |
 | git's settings, `branch.<branch>.coord…` | what is so of a topic: held, you review it or said it can be merged, it waits for another one, which commit was reviewed, when the coordinator was last told what you wrote there | `topic.sh`, `review.sh`, `waiting.sh` for how the wait stands, and `sweep.sh` for what it told | the same four, `may-merge.sh`, `quiet.sh`, `handover.sh`, `hook.sh`, the report |
 | `state/queue.<id>.json` | the topics that wait for a place, each with its brief | `queue.sh`, `start-lead.sh`, both with `ask/queue.rs` | the same, and the report |
 | `state/reviews/<id>.json` | a review that runs, and its verdict until git has it. That of a final check stays a while, for a later no | `review.sh` and the review's `hook.sh`, both with `ask/reviews.rs` | the same two |
@@ -67,7 +68,7 @@ drawn. The rest is in folders, and each may know only some of the others: `tests
 | `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does. It reads and changes the files `turns/`, `state/queue.<id>.json` and `state/reviews/` too, and starts what goes on beside the program | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs` |
 | `shared/` | what they answer, and what is in those files, as types: a topic, its agents, its pull request, its CI, a turn, a handover | nothing that asks |
 | `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
-| `quiet/`, `hook/`, `handover/`, `watch_ci/`, `queue/`, `start/`, `lead/`, `order/`, `review/`, `sweep/`, `hourly/`, `cleanup/`, `topic/`, `waiting/`, `may_merge/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
+| `quiet/`, `listen/`, `hook/`, `handover/`, `watch_ci/`, `queue/`, `start/`, `lead/`, `order/`, `review/`, `sweep/`, `hourly/`, `cleanup/`, `topic/`, `waiting/`, `may_merge/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
 | `repo.rs` | the repository that a script runs in: what is set for it, its worktrees, and who is busy there | `ask/`, `agents/` and the settings |
 | `agents/`, beside `dashboard/` | what is special about each kind of agent, with a list of them in `mod.rs`: how it's started, its models, how its screen is read, its conversations. [How to add one](../agents/README.md) | `ask/` |
 | `ui/` | what the views draw with: lines, colors, the mouse, the terminal | only the terminal |

@@ -6,6 +6,7 @@ pub mod logic;
 pub mod view;
 
 use crate::print;
+pub use data::is_a_lead;
 use data::Its;
 use logic::{No, Told};
 use std::io::{stdin, Read};
@@ -21,7 +22,7 @@ pub fn run(words: &[&str]) -> ! {
     if agent.is_empty() || agent.starts_with('-') || text.trim().is_empty() {
         usage()
     }
-    match tells(agent, &logic::from(data::is_a_lead(), &text)) {
+    match tells(agent, &logic::from(is_a_lead(), &text)) {
         Ok(told) => print(&view::told(agent, told)),
         Err(no) => {
             eprintln!("tell-agent: {}", view::why_not(agent, &no));

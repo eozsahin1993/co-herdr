@@ -1,8 +1,8 @@
 //! `heel watch-ci <branch>...`: waits until CI has finished on one of them. What it's for and what it prints is at the top of the
 //! heel-watch skill's watch-ci.sh, which runs it.
 
-mod data;
-mod logic;
+pub mod data;
+pub mod logic;
 pub mod view;
 
 use crate::ask::Result;

@@ -12,9 +12,9 @@ pub struct Wait {
     repo: String,
     branches: Vec<String>,
     /// How long it waits before the next look: before the first one a moment, as a push takes that to start its runs.
-    rest: Duration,
+    pub rest: Duration,
     /// And before each later one.
-    every: Duration,
+    pub every: Duration,
     looks: Looks,
     /// Why the last look didn't find out all that it asked, if that's so.
     pub failed: Option<Failed>,
