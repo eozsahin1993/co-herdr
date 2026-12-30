@@ -48,34 +48,15 @@ tar cf - -C "$root" --exclude=.git --exclude=./dashboard/bin --exclude=./dashboa
 (cd "$work/source" && git init -q . && git symbolic-ref HEAD refs/heads/main && git add -A \
   && git -c user.name=Test -c user.email=test@example.com commit -q -m Heel) || exit 1
 export HEEL_REPO="$work/source"
-# The program of a change that isn't on main yet is published nowhere. Then a stand-in does. It has no settings, but says what Resume is
-# without one: whatever isn't a clear on brings nothing back after a restart. And of the hook it does what a coordinator needs for that,
-# as dashboard/src/hook/data.rs: it tells herdr how to start this one again, and has it go on.
-cat >"$work/stand-in" <<'PROGRAM'
-#!/bin/sh
-tell() {
-  [ -n "$id" ] && [ -n "$HERDR_PANE_ID" ] && [ -n "$TURN_START" ] || return 0
-  eval "set -- $(printf %s "$TURN_START" | jq -r --arg id "$id" 'map(if . == "<conversation>" then $id else . end) | @sh')"
-  herdr pane report-agent-session "$HERDR_PANE_ID" --source turns --agent claude --agent-session-id "$id" -- "$@" >/dev/null 2>&1
-}
-case "$*" in
-  "settings --start") echo "how it will work here"; read -r _ ;;
-  *" get Resume") echo on ;;
-  hook|"hook begun")
-    input=$(cat); of() { printf %s "$input" | jq -r "$1 // empty"; }
-    id=$(of .session_id)
-    if [ "$*" = hook ]; then [ "$(of .hook_event_name)" != Stop ] || tell; exit 0; fi
-    sleep 2
-    [ "$(of .source)" = startup ] || tell
-    exec "$(dirname "$0")/../../bin/heel" resume "$(printf %s "$TURN_START" | jq -r '.[2]')" --settle "${CLAUDE_PID:-0}" ;;
-esac
-PROGRAM
+# The program of a change that isn't on main yet is published nowhere. Then it's the one that dashboard/build.sh has built from it.
 key=$(bash -c 'source "$1/dashboard/binary.sh"; echo "$program_key"' _ "$HEEL_REPO")
 if ! curl -fsSLI -o /dev/null "https://github.com/eozsahin1993/herdr-heel/releases/download/panes-$key/SHA256SUMS" 2>/dev/null; then
-  echo "note  the panes' program $key isn't published, so this has a stand-in for it"
+  built="$root/dashboard/bin/heel-$key" out=""
+  [[ -x $built ]] || fail "the program $key isn't published, and not built here either: run dashboard/build.sh first"
+  echo "note  the program $key isn't published, so this has the one that was built here"
   mkdir -p "$work/panes/panes-$key"; export HEEL_PANES_URL="file://$work/panes"
   (cd "$work/panes/panes-$key" && for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
-    cp "$work/stand-in" "heel-$name"; sha256sum "heel-$name" 2>/dev/null || shasum -a 256 "heel-$name"
+    cp "$built" "heel-$name"; sha256sum "heel-$name" 2>/dev/null || shasum -a 256 "heel-$name"
   done >SHA256SUMS)
 fi
 # shellcheck disable=SC2016  # that bash's own arguments

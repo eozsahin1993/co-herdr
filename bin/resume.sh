@@ -23,6 +23,9 @@
 # shellcheck source=bin/prompt.sh
 source "$(dirname "$self")/prompt.sh"
 
+# The names of the panes that can be beside a coordinator, and are never its own. An earlier version opened a terminal too.
+beside_it="terminal report usage settings"
+
 # In the functions below, for the session at hand: $who is its name in herdr, $ws its workspace.
 say() { echo "$who: $*"; }
 

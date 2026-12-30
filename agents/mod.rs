@@ -25,6 +25,9 @@ use std::path::Path;
 /// A pull request at GitHub: its repository, as in owner/repo, and its number.
 pub type Pull = (String, i64);
 
+/// What coordinators and general sessions run on. Not a setting: see README.md. load.sh has the same.
+pub const COORDINATORS: &str = "claude";
+
 /// Every kind there is. A new one gets a file here, its `mod` above, and its place in this list.
 const ALL: &[&dyn Agent] = &[&claude::Claude];
 

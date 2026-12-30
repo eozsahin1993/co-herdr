@@ -3,6 +3,7 @@
 
 use super::{run, says, set, Failed, Result, Why};
 use crate::shared::agent::Agent;
+use crate::shared::pane::{Layout, Pane, Rect};
 use crate::shared::topic::{Herd, Space, Tab};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -175,13 +176,60 @@ pub fn open_worktree(checkout: &str, branch: &str, name: &str) -> Result<Opened>
     opens(&["worktree", "open", "--cwd", checkout, "--branch", branch, "--label", name, "--no-focus"])
 }
 
-/// The panes there, each with the kind of the agent that runs in it, if one does.
-pub fn panes(space: &str) -> Result<Vec<(String, Option<String>)>> {
-    let args = ["pane", "list", "--workspace", space];
-    let answer = ask_or_run("pane.list", json!({"workspace_id": space}), &args)?;
-    let pane = |pane: &Value| Some((pane["pane_id"].as_str()?.to_owned(), pane["agent"].as_str().map(str::to_owned)));
-    let all = answer["panes"].as_array().and_then(|panes| panes.iter().map(pane).collect());
+/// The panes there.
+pub fn panes(space: &str) -> Result<Vec<Pane>> {
+    panes_of(json!({"workspace_id": space}), &["pane", "list", "--workspace", space])
+}
+
+/// Those of all workspaces.
+pub fn all_panes() -> Result<Vec<Pane>> {
+    panes_of(json!({}), &["pane", "list"])
+}
+
+fn panes_of(which: Value, args: &[&str]) -> Result<Vec<Pane>> {
+    let answer = ask_or_run("pane.list", which, args)?;
+    let all = answer["panes"].as_array().and_then(|panes| panes.iter().map(Pane::new).collect());
     all.ok_or_else(|| Failed::new("herdr pane list", Why::Odd))
+}
+
+/// How the panes lie in the tab of that one.
+pub fn layout(pane: &str) -> Result<Layout> {
+    let args = ["pane", "layout", "--pane", pane];
+    let answer = super::json("herdr", &args)?;
+    let layout = answer.pointer("/result/layout").and_then(Layout::new);
+    layout.ok_or_else(|| Failed::new(super::named("herdr", &args), Why::Odd))
+}
+
+/// Opens a pane in that folder, below another one or at its right, which keeps that share of its room. Without the focus.
+pub fn split(pane: &str, direction: &str, share: f64, folder: &str) -> Result<String> {
+    let share = share.to_string();
+    let args = ["pane", "split", pane, "--direction", direction, "--ratio", &share, "--cwd", folder, "--no-focus"];
+    let new = super::json("herdr", &args)?;
+    let id = new.pointer("/result/pane/pane_id").and_then(Value::as_str).map(str::to_owned);
+    id.ok_or_else(|| Failed::new("herdr pane split", Why::Odd))
+}
+
+pub fn name_pane(pane: &str, name: &str) -> Result<()> {
+    run("herdr", &["pane", "rename", pane, name]).map(drop)
+}
+
+pub fn close_pane(pane: &str) -> Result<()> {
+    run("herdr", &["pane", "close", pane]).map(drop)
+}
+
+/// The two change places. The first one gets the focus, from wherever that is.
+pub fn swap(pane: &str, other: &str) -> Result<()> {
+    run("herdr", &["pane", "swap", "--source-pane", pane, "--target-pane", other]).map(drop)
+}
+
+/// Gives a pane the focus. Only its socket can do that. This waits for its answer, so that it's done by then.
+pub fn focus(pane: &str) -> bool {
+    tell(&request("pane.focus", json!({"pane_id": pane}))).is_ok_and(|answer| !answer.is_empty())
+}
+
+/// Types that command in a pane, with Enter. Only where surely nothing else is typed: see prompt.rs.
+pub fn run_in(pane: &str, command: &str) -> Result<()> {
+    run("herdr", &["pane", "run", pane, command]).map(drop)
 }
 
 /// Removes the worktree of that workspace, with its tabs and whoever runs in them. git refuses one with files that aren't committed,
@@ -301,6 +349,36 @@ impl Space {
             path: text(&tree["checkout_path"]),
             status: text(&space["agent_status"]),
         }
+    }
+}
+
+impl Pane {
+    /// None for one without a name of herdr's.
+    fn new(pane: &Value) -> Option<Self> {
+        let text = |name: &str| pane[name].as_str().map(str::to_owned);
+        Some(Pane {
+            id: text("pane_id")?,
+            space: text("workspace_id"),
+            label: text("label"),
+            cwd: text("cwd"),
+            agent: text("agent"),
+            focused: pane["focused"] == true,
+        })
+    }
+}
+
+impl Layout {
+    fn new(layout: &Value) -> Option<Self> {
+        let pane = |pane: &Value| {
+            let side = |name: &str| pane["rect"][name].as_f64().unwrap_or_default();
+            let rect = Rect { x: side("x"), y: side("y"), width: side("width"), height: side("height") };
+            Some((pane["pane_id"].as_str()?.to_owned(), rect))
+        };
+        Some(Layout {
+            zoomed: layout["zoomed"] == true,
+            focused: layout["focused_pane_id"].as_str().map(str::to_owned),
+            panes: layout["panes"].as_array()?.iter().filter_map(pane).collect(),
+        })
     }
 }
 

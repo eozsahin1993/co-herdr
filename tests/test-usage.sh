@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dashboard/pane.sh usage, and what pane.sh checks first
+# dashboard/show.sh usage, and what it does without the tools it needs
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/screen.sh
@@ -223,8 +223,9 @@ without_herdrs_events_the_pane_counts_as_shown() {
 wrong_calls_print_the_usage() {
   exits 2 "$pane"
   exits 2 "$pane" graph
-  exits 1 "$pane" report --nonsense
-  has "usage: heel report|usage"
+  has "usage: show.sh report|usage"
+  exits 2 "$pane" report --nonsense
+  has "report doesn't know --nonsense"
 }
 
 the_chat_gets_the_same_as_a_list() {

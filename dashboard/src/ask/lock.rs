@@ -30,10 +30,20 @@ const TRIES: u32 = 100;
 /// Does that while no other process has the lock of that name. The lock is a link that names its process, so one that is left by a
 /// process that was killed doesn't count.
 pub fn locked<T>(name: &str, work: impl FnOnce() -> T) -> Result<T> {
-    locked_within(TRIES, name, work)
+    locked_within(TRIES, name, work)?.map_err(|lock| is_held(&lock))
 }
 
-fn locked_within<T>(most: u32, name: &str, work: impl FnOnce() -> T) -> Result<T> {
+fn is_held(lock: &Path) -> Failed {
+    Failed::new("another process has been at this for 10 seconds. If none is", Why::Broken(format!("rm {}", lock.display())))
+}
+
+/// The same, but it doesn't wait: None if another process is at it.
+pub fn unless_locked<T>(name: &str, work: impl FnOnce() -> T) -> Result<Option<T>> {
+    locked_within(2, name, work).map(std::result::Result::ok) // twice, as the first look can find the lock of one that was killed
+}
+
+/// If others have it all that time, which lock it is.
+fn locked_within<T>(most: u32, name: &str, work: impl FnOnce() -> T) -> Result<std::result::Result<T, PathBuf>> {
     let state = crate::state();
     let lock = state.join(format!("{name}.lock"));
     let failed = |error: io::Error| Failed::new(lock.to_string_lossy(), Why::Broken(error.to_string()));
@@ -44,14 +54,14 @@ fn locked_within<T>(most: u32, name: &str, work: impl FnOnce() -> T) -> Result<T
             let held = Held(lock);
             let done = work();
             drop(held);
-            return Ok(done);
+            return Ok(Ok(done));
         }
         clear_dead(&lock, &me);
         if tries < most {
             thread::sleep(Duration::from_millis(100));
         }
     }
-    Err(Failed::new("another process has been at this for 10 seconds. If none is", Why::Broken(format!("rm {}", lock.display()))))
+    Ok(Err(lock))
 }
 
 /// This process, by its number and when it started.
@@ -362,8 +372,19 @@ mod tests {
     #[test]
     fn one_that_is_held_for_long_is_said() {
         let _w = World::new();
-        let failed = locked("a", || locked_within(3, "a", || ()).unwrap_err().to_string()).unwrap();
-        let lock = crate::state().join("a.lock");
+        let lock = locked("a", || locked_within(3, "a", || ()).unwrap()).unwrap().unwrap_err();
+        assert_eq!(lock, crate::state().join("a.lock"));
+        let failed = is_held(&lock).to_string();
         assert_eq!(failed, format!("another process has been at this for 10 seconds. If none is: rm {}", lock.display()));
+    }
+    /// One that doesn't wait. A lock that was left behind doesn't count.
+    #[test]
+    fn it_can_do_without() {
+        let _w = World::new();
+        assert_eq!(locked("a", || unless_locked("a", || 1).unwrap()).unwrap(), None);
+        assert_eq!(unless_locked("a", || 1).unwrap(), Some(1));
+        std::os::unix::fs::symlink(gone(), crate::state().join("a.lock")).unwrap();
+        assert_eq!(unless_locked("a", || 1).unwrap(), Some(1));
+        assert!(left().is_empty());
     }
 }

@@ -13,9 +13,7 @@ die() { echo "$*" >&2; exit 1; }
 coordinator="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/heel"
 [[ -x $coordinator ]] || die "Can't find the heel command beside this skill: in a terminal, run Heel's install.sh again."
 if [[ $# -gt 0 ]]; then
-  # shellcheck source=dashboard/workspace.sh
-  source "$(dirname "$coordinator")/../dashboard/workspace.sh"
-  if [[ $# -eq 1 ]] && { is_tile "$1" || [[ $1 == settings || $1 == config ]]; }; then exec "$coordinator" "$1" --chat; fi
+  case $* in report|usage|settings|config) exec "$coordinator" "$1" --chat ;; esac
   die "Nothing was started: in Claude, type /heel to start the coordinator, /heel report or /heel usage for a pane of its dashboard, /heel settings, /heel kickoff <topic>, /heel cleanup or, to a coordinator, /heel yourself <task>."
 fi
 [[ ${HERDR_ENV:-} == 1 ]] || die "Nothing was started: this session isn't in herdr. Open the project in herdr, start claude in a pane there, and type /heel in Claude."

@@ -22,9 +22,9 @@ use serde_json::Value;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fmt};
@@ -84,9 +84,14 @@ impl Failed {
 
 impl fmt::Display for Failed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: ", self.what)?;
+        write!(f, "{}: {}", self.what, self.why)
+    }
+}
+
+impl fmt::Display for Why {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let first = |words: &str| crate::text::clean(words.lines().find(|line| !line.trim().is_empty()).unwrap_or_default());
-        match &self.why {
+        match self {
             Why::NotThere => write!(f, "that isn't installed, or not on the PATH"),
             Why::Broken(error) => write!(f, "{error}"),
             Why::TooLong(limit) => write!(f, "no answer within {} seconds", limit.as_secs()),
@@ -177,6 +182,37 @@ pub fn enter(folder: &str) -> Result<()> {
         return Ok(());
     }
     std::env::set_current_dir(folder).map_err(|error| Failed::new(format!("cd {folder}"), Why::Broken(error.to_string())))
+}
+
+/// The folder that this program is in, without a link in its path. None if it's gone.
+pub fn folder() -> Option<String> {
+    #[cfg(test)]
+    if let Some(folder) = crate::world::folder() {
+        return Some(folder);
+    }
+    let folder = std::env::current_dir().and_then(std::fs::canonicalize).ok()?;
+    Some(folder.to_string_lossy().into_owned())
+}
+
+/// Whether there is such a command.
+pub fn has(command: &str) -> bool {
+    #[cfg(test)]
+    if let Some(has) = crate::world::has(command) {
+        return has;
+    }
+    path_of(command).is_some()
+}
+
+/// Where that command is, by the PATH.
+pub fn path_of(command: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let found = std::env::split_paths(&path).map(|folder| folder.join(command)).find(|file| is_program(file));
+    found
+}
+
+/// Whether that file is there and can be run.
+pub fn is_program(file: &Path) -> bool {
+    std::fs::metadata(file).is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
 }
 
 /// From here on, whoever is started doesn't get these from the environment. For a script, before it does anything else.

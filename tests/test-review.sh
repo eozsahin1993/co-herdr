@@ -45,7 +45,7 @@ labels() { jq -r 'select(.name == "feat-x") | .tokens // {} | length' "$FAKE/age
 # open: how many reviews run. One that ended without an answer isn't among them, though its file stays for a late one.
 open() { cat "$HOME/.config/heel/state/reviews/"*.json 2>/dev/null | jq -s 'map(select(.ended != true)) | length'; }
 # row <word>: what the report says of the topic now.
-row() { passes "$root/dashboard/pane.sh" report --chat; has "**feat-x**: $1"; }
+row() { passes "$root/dashboard/show.sh" report --chat; has "**feat-x**: $1"; }
 # green: its pull request, with CI passed on the last commit.
 green() {
   jq -nc --arg head "$(git rev-parse feat/x)" '{state: "open", branch: "feat/x", headRefName: "feat/x", number: 7, title: "feat: x", body: "Why it is so",
