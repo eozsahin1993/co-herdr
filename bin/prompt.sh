@@ -18,11 +18,12 @@ at_prompt() {
 
 # screen_of <pane>: its latest lines, down to the last with something in it. A long one that goes over several rows is one line, as
 # what is typed can end like a prompt in the last of them. All numbers are alike, as a prompt can have a clock, and so is
-# any width of space. Fails if it's scrolled up: then someone is reading there.
+# any width of space. Fails if it's scrolled up: then someone is reading there. In the C locale, as a no-break space is something, too,
+# and as a Mac's awk takes some symbols for the same in another one, such as those of two prompts.
 screen_of() {
   herdr pane get "$1" 2>/dev/null | jq -e '.result.pane.scroll.offset_from_bottom == 0' >/dev/null || return 1
-  herdr pane read "$1" --source recent-unwrapped --lines 60 2>/dev/null | sed -E 's/[[:space:]]+/ /g; s/ $//; s/[0-9]+/0/g' \
-    | awk 'NF { for (; blank; blank--) print ""; print; next } { blank++ }'
+  herdr pane read "$1" --source recent-unwrapped --lines 60 2>/dev/null | LC_ALL=C sed -E 's/[[:space:]]+/ /g; s/ $//; s/[0-9]+/0/g' \
+    | LC_ALL=C awk 'NF { for (; blank; blank--) print ""; print; next } { blank++ }'
 }
 
 # parents: each process and its parent. Linux has them in /proc, and a small one has no ps. One can end while this reads.
@@ -148,7 +149,7 @@ only_herdrs() {
   local now children
   now=$(info "$1") && at_prompt "$now" && children=$(children_of "$now") && [[ -z $children ]] || return 1
   herdr pane get "$1" 2>/dev/null | jq -e '.result.pane.scroll | .offset_from_bottom == 0 and .max_offset_from_bottom == 0' >/dev/null || return 1
-  herdr pane read "$1" --source recent-unwrapped --lines 60 2>/dev/null | above="${above:-}" awk -v command="$2" -v answer="$3" '
+  herdr pane read "$1" --source recent-unwrapped --lines 60 2>/dev/null | above="${above:-}" LC_ALL=C awk -v command="$2" -v answer="$3" '
     # as screen_of has it
     function alike(line) { gsub(/[[:space:]]+/, " ", line); sub(/ $/, "", line); gsub(/[0-9]+/, "0", line); return line }
     { sub(/[[:space:]]+$/, ""); row[++n] = $0 }
