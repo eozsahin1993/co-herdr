@@ -127,6 +127,8 @@ Two folders are for all of them:
 - **`shared/`** has those types: `Topic`, `Agent`, `Pull`, `Checks`, `Turn`, `Handover`, the queue's `Entry`. Each is there once, so
   look there before you make one. Like `logic`, they ask nothing.
 
+Before Heel types a command in a pane, or closes one, it asks `ask/prompt.rs` whether that pane is surely free.
+
 For example, `report/data/remote.rs` gets GitHub's `CHANGES_REQUESTED` for a pull request, `report/logic/topics.rs` makes
 `Review::ChangesRequested` of it, and `report/view/` makes that a red ✗ in the pane and "changes requested" in the chat. What a
 key does is logic too, and so is the selected row; what moves by itself is the view's. A change of how something looks then

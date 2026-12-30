@@ -4,6 +4,8 @@
 # something that the user has typed, both would run as one. And a pane that closes takes along all it shows and all that
 # runs in it. So the rule is: a command goes only behind a prompt that is surely empty, a pane is closed only if
 # surely nothing in it is the user's, and in every doubt it stays as it is.
+#
+# For what has moved into the program, dashboard/src/ask/prompt.rs does the same: change both.
 
 # info <pane>: what runs there.
 info() { herdr pane process-info --pane "$1" 2>/dev/null | jq -ce '.result.process_info | objects'; }

@@ -5,6 +5,8 @@
 pub mod agent;
 pub mod ci;
 pub mod kept;
+#[cfg_attr(not(test), allow(dead_code, reason = "for start-lead.sh and bin/resume.sh, once they have moved"))]
+pub mod prompt;
 pub mod pull;
 pub mod queue;
 pub mod topic;
