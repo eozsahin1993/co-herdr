@@ -6,7 +6,7 @@ use crate::report::logic::topics::Known;
 use crate::report::Report;
 use crate::shown::Shown;
 use crate::state;
-use crate::system::again;
+use crate::system::{again, Breaks};
 use crate::time::now;
 use indexmap::IndexMap;
 use serde_json::{json, Value};
@@ -70,9 +70,11 @@ impl Sidebar {
         let mut sidebar =
             Sidebar { report, words, socket, lock: None, sent: IndexMap::new(), viewed: 0.0, asks: Asks::default() };
         // Hidden or not: herdr's sidebar is there all the same.
+        let mut breaks = Breaks::default();
         again(&Arc::new(Shown::new()), (5, 5), move || {
-            let wait = if sidebar.mine().unwrap_or(false) { sidebar.send().unwrap_or(5) } else { 5 };
-            (wait, wait)
+            let wait = breaks.watch(|| if sidebar.mine().unwrap_or(false) { sidebar.send().unwrap_or(5) } else { 5 });
+            sidebar.report.known().sidebar_broke = breaks.again();
+            (wait.unwrap_or(5), wait.unwrap_or(5))
         });
     }
 

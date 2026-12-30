@@ -4,6 +4,7 @@
 #   the releases   a version's tag, such as v0.1.0, with no branch
 #   main           the branch main, for work on Heel itself
 releases_url="https://github.com/eozsahin1993/herdr-heel/releases"
+builds_url="https://api.github.com/repos/eozsahin1993/herdr-heel/actions/workflows/panes.yml/runs?branch=main&per_page=50"
 version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 
 # is_clone <folder>: a git clone of its own, not a plain copy that sits in some other repo.
@@ -79,14 +80,19 @@ program_first() (
 
 # newest_ready <clone>: prints the newest commit of main that has its program, and gets that. In the minutes after a merge that is
 # one before the last, and at the least the one that is checked out. It never goes back: not from there, and not on a main that is
-# further, as after a `git pull`. Fails, and says why, if there is none, as from a branch of one's own.
+# further, as after a `git pull`. Fails, and says why, if there is none, as from a branch of one's own: with 4 if none is
+# published yet, and then it prints why in place of the commit, as that can change within a moment.
 newest_ready() {
-  local commits commit told status why="" main_here=refs/heads/main not=(--not HEAD)
+  local commits commit told status sources asked=" " why="" main_here=refs/heads/main not=(--not HEAD)
   if ! git -C "$1" show-ref --quiet --verify "$main_here" || git -C "$1" merge-base --is-ancestor "$main_here" HEAD; then main_here=""
   else not+=("$main_here^@"); fi
-  commits=$(git -C "$1" rev-list --first-parent --max-count=10 origin/main "${not[@]}") || return 1
+  commits=$(git -C "$1" rev-list --first-parent origin/main "${not[@]}") || return 1
   [[ -n $commits ]] || commits=$(git -C "$1" rev-parse origin/main) || return 1  # HEAD has all of it, as a branch of one's own can
   for commit in $commits; do
+    # With the same files as one that has none, it has none either.
+    sources=$(git -C "$1" rev-parse "$commit:dashboard" "$commit:agents" 2>/dev/null | paste -sd + -)
+    [[ $asked != *" $sources "* ]] || continue
+    asked+="$sources "
     status=0; told=$(program_first "$1" "$commit" 2>&1) || status=$?
     case $status in
       0) echo "$commit"; return ;;
@@ -95,13 +101,27 @@ newest_ready() {
     esac
   done
   if [[ -z $main_here ]] && git -C "$1" merge-base --is-ancestor HEAD origin/main; then git -C "$1" rev-parse HEAD; return; fi
-  printf '%s\n' "$why" >&2
-  return 1
+  printf '%s\n' "$why"
+  return 4
+}
+
+# build_after <clone> <commit>: how it stands with the programs of what main has since that commit, which has none yet: `builds`
+# while GitHub works at one, `failed`, or `none`. Nothing if GitHub doesn't say.
+build_after() {
+  local runs commits
+  # Without a second try: it would begin the 15 seconds anew, for a sentence that is only a bit less exact without this.
+  runs=$(curl -fsSL --connect-timeout 5 --max-time 15 "$builds_url" 2>/dev/null) || return 0
+  commits=$(git -C "$1" rev-list --first-parent "$2..origin/main") || return 0
+  [[ -n $commits ]] || commits=$(git -C "$1" rev-parse origin/main) || return 0  # that commit has all of it
+  jq -r --arg commits "$commits" '($commits | split("\n")) as $new | [.workflow_runs[] | select(.head_sha as $its | $new | index($its))] |
+    if any(.[]; .status != "completed") then "builds" elif any(.[]; .conclusion != "success" and .conclusion != "skipped") then "failed"
+    else "none" end' \
+    <<<"$runs" 2>/dev/null || true
 }
 
 # update <clone> [--release|--main]: `heel update`. Needs die() and wrong().
 update() {
-  local clone=$1 follow=${2:-} branch before now tag to="" coming=""
+  local clone=$1 follow=${2:-} branch before now tag to="" coming="" how="" why="" status=0
   [[ -z $follow || $follow == --release || $follow == --main ]] || wrong update "update doesn't know $follow"
   [[ $# -le 2 ]] || wrong update "update takes one flag, not also $3"
   is_clone "$clone" || die "$clone isn't a git clone, so it can't be updated: install Heel again, with git clone"
@@ -115,11 +135,28 @@ update() {
   [[ -n $branch || -n $(git -C "$clone" for-each-ref --count=1 --contains HEAD) ]] \
     || die "$clone has commits that are on no branch, so nothing was changed. Give them one first: git -C $clone branch <name>"
   before=$(version_of "$clone")
-  local no_program="the new version can't read your settings without its program, so nothing was changed: see above. Try again in some minutes"
+  local no_program="the new version can't read your settings without its program, so nothing was changed: see above"
   if [[ $follow == --main ]]; then
     # Not `git pull origin main`: that leaves the new versions' tags behind.
     git -C "$clone" fetch --quiet origin || die "couldn't update main in $clone: see above"
-    to=$(newest_ready "$clone") || die "$no_program"
+    to=$(newest_ready "$clone") || status=$?
+    if [[ $status == 4 ]]; then why=$to; to=""; fi
+    if [[ $status == 4 || $status == 0 && $to != $(git -C "$clone" rev-parse origin/main) ]]; then
+      how=$(build_after "$clone" "${to:-HEAD}")
+      # The build may have ended since the look for its program: then that is there now.
+      if [[ $how == none || $how == failed ]]; then
+        if now=$(newest_ready "$clone" 2>/dev/null); then status=0; to=$now
+        else [[ $? == 4 ]] || how=""; fi  # it's there now, but can't be had: the next time will tell
+      fi
+    fi
+    if [[ $status != 0 ]]; then
+      [[ -z $why ]] || printf '%s\n' "$why" >&2
+      case $how in
+        failed) die "$no_program. GitHub couldn't build it, so that takes another change of main" ;;
+        none) die "$no_program. GitHub isn't building it" ;;
+        *) die "$no_program. Try again in some minutes" ;;
+      esac
+    fi
     # Without a main here, git would make one at origin/main.
     git -C "$clone" show-ref --quiet --verify refs/heads/main || git -C "$clone" branch --quiet main "$to"
     [[ $branch == main ]] || git -C "$clone" checkout --quiet main || die "couldn't switch $clone to main"
@@ -128,7 +165,7 @@ update() {
     tag=$(latest_release) || die "couldn't ask GitHub for the latest release: are you online?"
     [[ -n $tag ]] || die "there is no release yet, so nothing was changed"
     get_release "$clone" "$tag" || die "couldn't switch $clone to $tag: see above"
-    program_first "$clone" "refs/tags/$tag" || die "$no_program"
+    program_first "$clone" "refs/tags/$tag" || die "$no_program. Try again in some minutes"
     to_release "$clone" "$tag" || die "couldn't switch $clone to $tag: see above"
   fi
   # What is already right isn't worth a line. Of the new version, as the links may have changed.
@@ -136,7 +173,12 @@ update() {
   if [[ $follow == --main ]]; then "$clone/install.sh" --main; else "$clone/install.sh"; fi | sed '/^ok  /d'
   now=$(version_of "$clone")
   if [[ -n $to && $to != $(git -C "$clone" rev-parse origin/main) ]]; then
-    coming="A newer one is still being built: run heel update again in a few minutes to get it"
+    case $how in
+      builds) coming="A newer one is still being built: run heel update again in a few minutes to get it" ;;
+      failed) coming="There is a newer one, but GitHub couldn't build its program. heel update gets the next one that has one" ;;
+      none) coming="There is a newer one, but it has no program, and GitHub isn't building one. heel update gets the next one that has one" ;;
+      *) coming="There is a newer one, but its program isn't there yet: run heel update again in a few minutes" ;;
+    esac
   fi
   if [[ $now == "$before" ]]; then
     if [[ -n $coming ]]; then echo "still at $before. $coming"; else echo "up to date: $before"; fi

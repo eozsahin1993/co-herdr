@@ -44,6 +44,20 @@ the_table_offers_what_each_agent_has() {
   passes "$settings" now Worker; equals "$out" $'small\thot'
 }
 
+# The agent runs apart from settings.sh, so that a time limit can end all of it. It doesn't outlive that all the same.
+what_ends_the_settings_ends_the_agent_they_ask() {
+  local asked shell
+  with_other
+  # shellcheck disable=SC2016  # its own text
+  printf 'agent_check_model() { sleep 300 & echo "$!" >"%s"; wait; }\n' "$T/asked" >>"$copy/agents/other.sh"
+  "$copy/skills/heel-settings/settings.sh" --project app set "Lead model" big >/dev/null 2>&1 & shell=$!
+  until [[ -s $T/asked ]]; do kill -0 "$shell" || fail "it didn't ask"; sleep 0.05; done
+  asked=$(cat "$T/asked"); kill -0 "$asked"
+  kill "$shell"; wait "$shell"; equals "$?" 143
+  for _ in {1..40}; do kill -0 "$asked" 2>/dev/null || return 0; sleep 0.05; done
+  kill "$asked"; fail "it went on"
+}
+
 the_setting_picks_the_agent_of_a_lead() {
   with_other; setting "Lead model" "big hot"
   passes "$copy/skills/heel-kickoff/start-lead.sh" fix/x
@@ -168,6 +182,7 @@ a_missing_file_never_reads_as_no_job() {
   has "background job running"
 }
 
+check what_ends_the_settings_ends_the_agent_they_ask
 check the_setting_picks_the_agent_of_a_lead
 check the_table_offers_what_each_agent_has
 check it_never_gets_what_was_set_for_claude

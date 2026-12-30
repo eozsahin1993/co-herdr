@@ -109,7 +109,8 @@ def before(since, path):
 
 
 # How any of them is run.
-HARNESS = (".github/workflows/checks.yml", ".github/as-merged.sh", "tests/run.sh", "tests/touched.py", "tests/fakes/*")
+HARNESS = (".github/workflows/checks.yml", ".github/as-merged.sh", "tests/run.sh", "tests/touched.py", "tests/fakes/*", "tests/stand-in.sh",
+           "dashboard/src/tests/stand_in/*")
 
 
 def left_out(since):

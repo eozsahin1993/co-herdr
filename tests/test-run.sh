@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # tests/run.sh and lib.sh's check, with test files made up here: in parts, as in CI, every check runs once, and nothing that
-# goes wrong is lost.
+# goes wrong is lost. And that the made-up gh and herdr let no mistake through that the real ones would stop.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-# made_up: the two of them in a folder of their own, with a program that needs no building.
+# made_up: the two of them in a folder of their own, with programs that need no building.
 made_up() {
   made="$T/made"
   mkdir -p "$made/tests/fakes" "$made/dashboard"
   cp "$root/tests/run.sh" "$root/tests/lib.sh" "$made/tests/"
   echo 'program=/bin/ls' >"$made/dashboard/binary.sh"
+  printf '#!/bin/sh\necho /bin/ls\n' >"$made/tests/stand-in.sh"; chmod +x "$made/tests/stand-in.sh"
 }
 # test_file <name> <what each check does> <check>...
 test_file() {
@@ -136,9 +137,9 @@ what_is_left_out_is_said() {
   has "all checks passed, without those left out"
   # left <what>: whether they still are, after that change.
   left() { save "$1"; passes tests/touched.py --left-out "$since"; since=$(git rev-parse HEAD); }
-  since=$(git rev-parse HEAD); mkdir -p .github/workflows
+  since=$(git rev-parse HEAD); mkdir -p .github/workflows dashboard/src/tests/stand_in
   for name in bin/cart.sh bin/wheel.sh bin/horse.sh bin/farm.sh bin/road.sh bin/stone.sh bin/salt-1.txt bin/pepper.txt tests/test-slow.sh tests/lib.sh \
-      tests/run.sh tests/fakes/gh .github/workflows/checks.yml; do
+      tests/run.sh tests/fakes/gh tests/stand-in.sh dashboard/src/tests/stand_in/gh.rs .github/workflows/checks.yml; do
     echo "# new" >>"$name"; left "$name"; [[ -z $out ]] || fail "$name doesn't count" "$out"
   done
   # One that is gone or has another name now, though something still goes by the old one.
@@ -172,6 +173,25 @@ only_as_many_at_once_as_it_may() {
   equals "$most" 2
 }
 
+the_made_up_commands_are_strict() {
+  pull open feat/a 1; pull merged feat/b 2
+  equals "$(gh pr list --json number --jq 'map(.number) | join(" ")')" 1  # gh gives only the open ones, unless it's told otherwise
+  equals "$(gh pr list --state all --json number --jq 'map(.number) | join(" ")')" "1 2"
+  mkdir "$T/to" "$FAKE/programs"
+  exits 1 gh release download v1 --dir "$T/to"; has "release not found"
+  echo '{"tagName": "v1"}' >"$FAKE/releases"
+  exits 1 gh release download v1 --dir "$T/to"; has "no assets to download"
+  touch "$FAKE/programs/heel-a" "$FAKE/programs/heel-b" "$FAKE/programs/sums" "$FAKE/programs/other"
+  exits 1 gh release download v1 --dir "$T/to" --pattern 'none-*'; has "no assets match the file pattern"
+  exits 1 gh release download v1 --dir "$T/none"
+  passes gh release download v1 --dir "$T/to" --pattern 'heel-*' --pattern sums
+  equals "$(cd "$T/to" && echo *)" "heel-a heel-b sums"
+  # The one thing where the real herdr takes more: a config that isn't there is ok to it.
+  HERDR_CONFIG_PATH="$T/none" exits 1 herdr config check; has "$T/none"
+  echo "onboarding = false" >"$T/config"
+  HERDR_CONFIG_PATH="$T/config" passes herdr config check; equals "$(cat "$FAKE/checked")" "onboarding = false"
+}
+
 check in_parts_every_check_runs_once
 check each_check_has_repos_of_its_own
 check ci_runs_all_parts
@@ -184,4 +204,5 @@ check what_is_left_out_is_said
 check only_slow_ones_about_one_script_are_ever_left_out
 check a_single_check_can_be_run
 check only_as_many_at_once_as_it_may
+check the_made_up_commands_are_strict
 finish

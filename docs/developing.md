@@ -16,18 +16,35 @@ tests/run.sh --lints  # only ShellCheck and the Rust
 ```
 
 It needs `git`, `jq`, `python3` and `cargo` ([Rust](https://rustup.rs)), and gets ShellCheck itself. After a change of
-the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a fake `herdr` and `gh`
+the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a made-up `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours.
 
 The checks of all test files run side by side, as many as half the cores, or as `HEEL_AT_ONCE` says. So a check may only look at
 what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
 
 What the report shows and sends is checked in Rust, in `dashboard/src/report/tests/`: about 70 checks in one
-second. Each one has a world of its own (`dashboard/src/tests/world.rs`), with made-up answers of herdr, git, `gh` and `ps`, and a clock
+second. Each one has a world of its own (`dashboard/src/tests/world.rs`), with a made-up herdr, git, `gh` and `ps`, and a clock
 that only the test moves: `w.passes(30)` does all that the report does in 30 seconds, at once. A command that the world doesn't
 know fails the test. One check compares the made-up git with the real one, so give it what else the report asks git for. A new
 check of the report belongs there. `tests/test-report.sh` and `tests/test-sidebar.sh` have only what needs the real thing: git's
 history, processes, and a terminal with clicks. There, wait for what is expected, and never for a number of seconds.
+
+**The made-up herdr and GitHub are there once**, in `dashboard/src/tests/stand_in/`, for the tests in Rust and in shell. They go by
+lists and marks with names: `agents` and `pulls` say what there is, and `gh-down` that GitHub can't be asked. Each name is said in
+`herdr.rs` or `github.rs` there, where it counts. What they were asked is in `calls`, and what herdr was told in `told`.
+
+| | In Rust | In shell |
+|---|---|---|
+| kept | in memory, by the test's `World` | in the check's folder `$FAKE` |
+| a topic, a pull request | `w.topic("w1", "feat/a", "working")`, `w.open("feat/a", 1, …)` | `workspace w1 …`, `pull open feat/a …` (`tests/lib.sh`) |
+| any other one | `w.list("agents").push(…)` | `echo … >>"$FAKE/agents"` |
+| something goes wrong | `w.with("gh-down")` | `touch "$FAKE/gh-down"` |
+| what was asked | `w.called("gh pr list")` | `called "gh pr list …"` |
+
+The shell tests run them as commands: `tests/fakes/herdr` and `gh` call one small program for both, and `listening` in
+`tests/lib.sh` has it answer at herdr's socket. `tests/stand-in.sh` builds that after a change. It's no part of `heel`. A command or
+a request that they don't know fails the test, so give it to them there, and both kinds of tests have it. Only what the shell tests
+have for real is made up for Rust alone: git, `ps` and the time, in `world.rs`.
 
 ## Before a push
 
@@ -115,6 +132,7 @@ is a `Screen`, and `pane.rs` opens it, for its line in `main.rs`. So that it see
 
 A window that stands still must say so. Should a look break off all the same, `whole` in `system.rs` gives `None`, and the window
 says that what it shows can be old. A thread for good is started with `every`, `again` or `goes_on` from there, which begin again.
+`Breaks` counts for one that nobody would miss, such as for the colors: if it breaks off each time, the window says that too.
 
 What else more than one window uses is beside those folders, and what they draw with is in `ui/`. That knows only the terminal, and
 the same test finds what asks, writes or starts anything else there: `colors.rs` reads what the colors go by, `go.rs` does what a

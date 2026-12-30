@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # A stand-in for curl where the latest release is looked up: $FAKE/latest has its tag, and without
-# that file there is none. Anything else, such as a file:// address, goes to the real curl.
+# that file there is none. And where the builds of Heel's program are looked up: $FAKE/builds has the
+# answer, and without that file GitHub gives none. With $FAKE/built, a program is published right then: that is moved to where the file
+# says. Anything else, such as a file:// address, goes to the real curl.
 set -euo pipefail
 : "${FAKE:?the fake curl only runs inside the tests}"
 url=${*: -1}
@@ -9,6 +11,12 @@ if [[ $url == */releases/latest ]]; then
   [[ ! -e $FAKE/offline ]] || exit 6
   # As GitHub does: on to the release, or to the list if there is none.
   if [[ -e $FAKE/latest ]]; then printf '%s' "${url%/latest}/tag/$(cat "$FAKE/latest")"; else printf '%s' "${url%/latest}"; fi
+  exit
+fi
+if [[ $url == https://api.github.com/*/runs\?* ]]; then
+  echo "curl $url" >>"$FAKE/calls"
+  if [[ -e $FAKE/built ]]; then mv "$(cat "$FAKE/built").later" "$(cat "$FAKE/built")"; rm "$FAKE/built"; fi
+  cat "$FAKE/builds" 2>/dev/null || exit 22
   exit
 fi
 here=$(cd "$(dirname "$0")" && pwd)

@@ -15,8 +15,8 @@
 # With HEEL_LIMIT it waits no longer than that many seconds, says what hadn't finished by then, and takes that for no failure. Who
 # calls it ends what still runs.
 #
-# Needs bash, git, jq, python3, curl for ShellCheck (tests/shellcheck.sh) and cargo, with its clippy and rustfmt. The tests use a fake herdr and gh, a temp
-# HOME and temp git repos, so they touch nothing real and need no network.
+# Needs bash, git, jq, python3, curl for ShellCheck (tests/shellcheck.sh) and cargo, with its clippy and rustfmt. The tests
+# use a made-up herdr and gh (tests/stand-in.sh), a temp HOME and temp git repos, so they touch nothing real and need no network.
 # The checks of all test files run side by side, and the lints beside them: as many at once as half the
 # cores, or as HEEL_AT_ONCE says.
 set -uo pipefail
@@ -85,6 +85,7 @@ start_tests() {
   # shellcheck source=dashboard/binary.sh
   source dashboard/binary.sh
   if [[ ! -x $program ]]; then dashboard/build.sh || { echo "FAIL  run.sh: couldn't build the panes' program"; exit 1; }; fi
+  tests/stand-in.sh >/dev/null || { echo "FAIL  run.sh: couldn't build the made-up herdr and gh"; exit 1; }
   # shellcheck disable=SC2012  # our own names
   while IFS= read -r file; do
     suite=${file##*/test-}

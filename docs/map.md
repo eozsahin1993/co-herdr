@@ -64,7 +64,7 @@ drawn. The rest is in folders, and each may know only some of the others: `tests
 | `shared/` | what they answer, as types: a topic, its agents, its pull request, its CI | nothing that asks |
 | `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
 | `ui/` | what the views draw with: lines, colors, the mouse, the terminal | only the terminal |
-| `tests/` | a made-up herdr, git and GitHub for the tests | |
+| `tests/` | the made-up world of the tests. Its herdr and GitHub, in `stand_in/`, are those of the shell tests in `tests/` too | |
 
 A look of the report, for example: `report/data/looks.rs` has `ask/herdr.rs` list what's open, which gives `shared/topic.rs` its
 topics. `report/logic/` makes of each what it's at and whose turn it is, and `report/view/` draws a row of that.

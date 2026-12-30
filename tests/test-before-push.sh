@@ -12,6 +12,7 @@ made_up() {
   cp "$root"/tests/{run.sh,lib.sh,touched.py,before-push.sh,try.sh} tests/
   echo 'program="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bin/none"' >dashboard/binary.sh
   script dashboard/fetch.sh 'mkdir -p dashboard/bin; printf "#!/bin/sh\n" >dashboard/bin/none; chmod +x dashboard/bin/none'
+  script tests/stand-in.sh 'echo /bin/ls'
   printf '/dashboard/bin/\n/dashboard/target/\n' >.gitignore
   script bin/apple.sh 'echo from apple'; script bin/pear.sh '"$(dirname "$0")/apple.sh"'; script bin/plum.sh 'echo from plum'
   a_test apple '[[ $("$root/bin/apple.sh") == *apple ]] || fail "apple is wrong"'
