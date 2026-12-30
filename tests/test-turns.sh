@@ -116,6 +116,7 @@ unlocked() { kill "$has"; wait "$has" 2>/dev/null || true; }
 # full <event> [<jq object>]: the hook gets that on a disk that has room for a new name, but for nothing in it.
 full() {
   jq -nc --arg name "$1" "{hook_event_name: \$name} + ${2:-{\}}" >"$T/input"
+  # shellcheck disable=SC2016  # for the bash that it's run in
   passes bash -c 'trap "" XFSZ; ulimit -f 0; exec "$0" <"$1"' "$hook" "$T/input"
 }
 
