@@ -91,7 +91,16 @@ pub fn ask_or_run(method: &str, params: Value, command: &[&str]) -> Result<Value
 
 /// Its workspaces, their tabs, and the agents.
 pub fn herd() -> Result<Herd> {
-    Ok(Herd { spaces: listed("workspace", Space::new)?, tabs: listed("tab", Tab::new)?, agents: listed("agent", Agent::new)? })
+    Ok(Herd { spaces: spaces()?, tabs: listed("tab", Tab::new)?, agents: agents()? })
+}
+
+/// Its workspaces, in the order of its sidebar.
+pub fn spaces() -> Result<Vec<Space>> {
+    listed("workspace", Space::new)
+}
+
+pub fn agents() -> Result<Vec<Agent>> {
+    listed("agent", Agent::new)
 }
 
 fn listed<T>(kind: &str, new: fn(&Value) -> T) -> Result<Vec<T>> {

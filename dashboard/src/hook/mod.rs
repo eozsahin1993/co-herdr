@@ -14,7 +14,16 @@ use std::process::exit;
 pub fn run(words: &[&str]) -> ! {
     let begun = words.first() == Some(&"begun");
     let note = view::sent_back(&clone().join("skills/heel-watch/handover.sh").to_string_lossy());
-    match whole(|| data::Hook::called(note).then(begun)).unwrap_or(Then::Nothing) {
+    let hook = data::Hook::called(note);
+    if !begun {
+        data::stays();
+    }
+    // If it breaks off, it's as if it had never been called: then nobody knows what has happened.
+    let then = whole(|| hook.then(begun)).unwrap_or_else(|| {
+        hook.is_lost(begun);
+        Then::Nothing
+    });
+    match then {
         Then::Nothing => {}
         Then::Say(answer) => print(&answer.to_string()),
         Then::Wake => {

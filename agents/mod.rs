@@ -11,7 +11,7 @@ pub mod claude_meets;
 #[cfg_attr(not(test), allow(dead_code, reason = "for start-agent.sh, bin/heel and bin/resume.sh, once they have moved"))]
 pub mod claude_starts;
 #[path = "claude-talks.rs"]
-#[cfg_attr(not(test), allow(dead_code, reason = "for queue.sh, sweep.sh and bin/resume.sh, once they have moved"))]
+#[cfg_attr(not(test), allow(dead_code, reason = "for sweep.sh and bin/resume.sh, once they have moved"))]
 pub mod claude_talks;
 #[path = "claude-theme.rs"]
 pub mod claude_theme;
@@ -101,15 +101,15 @@ pub trait Agent: Sync {
 
     /// Whether a session in that folder was given the text, at that time or later, in seconds, by the agent's own record of its
     /// conversations. A start that was killed right after it sent the brief goes by this. In doubt no: then it's sent again.
-    #[cfg_attr(not(test), expect(dead_code, reason = "queue.sh is the first that needs it, once that has moved"))]
     fn was_told(&self, _folder: &str, _since: f64, _text: &str) -> bool {
         false
     }
 
-    /// The pull requests that were opened or worked with in the conversation with that id. None if the agent doesn't note them.
+    /// The pull requests that were opened or worked with in the conversation with that id. None if the agent doesn't note them. Fails if
+    /// that can't be told, as when the conversation isn't there: then the worktree stays, as one of them may still be open.
     #[cfg_attr(not(test), expect(dead_code, reason = "sweep.sh is the first that needs it, once that has moved"))]
-    fn pulls(&self, _talk: &str) -> BTreeSet<Pull> {
-        BTreeSet::new()
+    fn pulls(&self, _talk: &str) -> Result<BTreeSet<Pull>> {
+        Ok(BTreeSet::new())
     }
 }
 
@@ -178,12 +178,13 @@ mod tests {
         for agent in ALL {
             assert_eq!(of(agent.kind()).unwrap().kind(), agent.kind());
         }
-        for kind in ["", "load", "codex", "Claude", "../agents/claude", "claude.sh"] {
-            let why = format!("Heel doesn't work with the agent {kind} yet, only with: claude");
+        let known = ALL.iter().map(|agent| agent.kind()).collect::<Vec<_>>().join(", ");
+        for kind in ["", "load", "nobody", "Claude", "../agents/claude", "claude.sh"] {
+            let why = format!("Heel doesn't work with the agent {kind} yet, only with: {known}");
             assert_eq!(of(kind).err(), Some(why));
         }
         assert_eq!(
-            [Some("claude"), Some("other"), Some("codex"), None].map(|kind| seen(kind).kind()),
+            [Some("claude"), Some("other"), Some("nobody"), None].map(|kind| seen(kind).kind()),
             ["claude", "other", "claude", "claude"]
         );
     }

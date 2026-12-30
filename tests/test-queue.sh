@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Topics that wait for a place: start-lead.sh at the limit, and skills/heel-kickoff/queue.sh
+# Topics that wait for a place: start-lead.sh at the limit, and skills/heel-kickoff/queue.sh with it. What queue.sh says of each and
+# does by itself is in dashboard/src/queue/tests/, in a made-up world, and the lock and the file in dashboard/src/ask/.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -65,11 +66,6 @@ without_its_brief_it_is_queued_all_the_same_and_says_so() {
   passes "$start" fix/x; passes "$queue" brief fix/x; equals "$out" "$(cat "$T/x.md")"
 }
 
-one_whose_brief_was_never_kept_says_so_when_it_can_start() {
-  full; exits 1 "$start" fix/x; is feat-a idle
-  passes "$queue" --next; has "its brief was never kept"; has "ask the user again"
-}
-
 they_start_in_the_order_they_came() {
   local n
   full; for n in x y z; do passes "$start" "fix/$n" --brief "$(brief "$n")"; done
@@ -84,15 +80,6 @@ they_start_in_the_order_they_came() {
   passes "$queue" --next; equals "$out" ""
   passes "$start" fix/y; has "are already busy"
   is fix-x "done"; passes "$start" fix/y; has "lead fix-y"; equals "$(queued)" "fix/z fix/new"
-}
-
-the_user_can_put_one_first_or_drop_it() {
-  local n
-  full; for n in x y; do passes "$start" "fix/$n" --brief "$(brief "$n")"; done
-  passes "$queue" first fix/y; equals "$(queued)" "fix/y fix/x"
-  passes "$queue" drop fix/y; equals "$(queued)" "fix/x"
-  exits 1 "$queue" drop fix/y; has "fix/y isn't queued"
-  passes "$queue" drop fix/x; [[ ! -e $(file) ]] || fail "the file is still there"
 }
 
 a_raised_or_lifted_limit_makes_places() {
@@ -365,7 +352,8 @@ what_a_crash_leaves_behind_stops_nothing() {
   exits 1 "$start" fix/y --brief "$(brief y)"; has "can't read the queued topics"; equals "$(cat "$(file)")" '[{"branch":'
 }
 
-# Two see the lock of a dead process. The other one has removed it and has its own by the time that this one would.
+# Two see the lock of a dead process. The other one has removed it and has its own by the time that this one would. This is the
+# lock of the shell, which start-lead.sh has.
 a_live_lock_is_not_taken_for_the_dead_one() {
   full; passes "$start" fix/x --brief "$(brief x)"; sleep 0 & wait $!
   local dead=$! real mine; real=$(command -v ln) mine=$(process)
@@ -373,7 +361,9 @@ a_live_lock_is_not_taken_for_the_dead_one() {
   # shellcheck disable=SC2016  # for the script it writes
   printf '#!/bin/bash\nif [[ ${!#} == *.%s && ! -e %q ]]; then touch %q; rm %q; %q -s %q %q; fi\nexec %q "$@"\n' \
     "$dead" "$T/came" "$T/came" "$(lock)" "$real" "$mine" "$(lock)" "$real" >"$T/slow/ln"; chmod +x "$T/slow/ln"
-  PATH="$T/slow:$PATH" "$queue" drop fix/x >"$T/out" 2>&1 &
+  # shellcheck source=/dev/null disable=SC2034  # $data is for what it sources
+  ( source "$queue"; export PATH="$T/slow:$PATH"; data="$HOME/.config/heel"; die() { echo "$*"; exit 1; }
+    on_queue change_queue 'map(select(.branch != "fix/x"))' ) >"$T/out" 2>&1 &
   soon test -e "$T/came"; sleep 1
   equals "$(readlink "$(lock)")" "$mine"; equals "$(queued)" fix/x
   rm "$(lock)"; wait $! || fail "$(cat "$T/out")"; equals "$(queued)" ""
@@ -386,14 +376,24 @@ workers_are_still_refused() {
   equals "$(queued)" ""
 }
 
-wrong_calls_print_the_usage() { exits 2 "$queue" --nonsense; exits 2 "$queue" drop; has "queue.sh drop <branch>"; }
+wrong_calls_print_the_usage() {
+  exits 2 "$queue" --nonsense; exits 2 "$queue" drop; has "queue.sh drop <branch>"
+  exits 1 "$queue" drop fix/x; equals "$out" "queue.sh: fix/x isn't queued"
+  # As git says it, outside of any repository.
+  cd "$T" || exit 1; exits 128 "$queue"; has "not a git repository"
+}
+
+# Another one can have the place then.
+what_can_start_is_said_after_a_change() {
+  full; for n in x y; do passes "$start" "fix/$n" --brief "$(brief "$n")"; done
+  passes "$queue" first fix/y; equals "$out" "fix/y goes first"; is feat-a idle
+  passes "$queue" drop fix/y; equals "${out%%$'\n'*}" "fix/y isn't queued any more"; has "start fix/x"; equals "$(wc -l <<<"$out" | xargs)" 2
+}
 
 check at_the_limit_a_topic_is_queued_with_its_brief
 check it_starts_with_all_of_that_once_there_is_a_place
 check without_its_brief_it_is_queued_all_the_same_and_says_so
-check one_whose_brief_was_never_kept_says_so_when_it_can_start
 check they_start_in_the_order_they_came
-check the_user_can_put_one_first_or_drop_it
 check a_raised_or_lifted_limit_makes_places
 check a_new_limit_says_what_can_start
 check a_lead_that_is_gone_says_what_can_start
@@ -420,4 +420,5 @@ check what_a_crash_leaves_behind_stops_nothing
 check a_live_lock_is_not_taken_for_the_dead_one
 check workers_are_still_refused
 check wrong_calls_print_the_usage
+check what_can_start_is_said_after_a_change
 finish

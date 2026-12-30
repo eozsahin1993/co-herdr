@@ -1,7 +1,7 @@
 //! What the hook is given and asks for: Claude Code's event, what agents/claude.sh and herdr have set for the session, git for the
 //! branch, and what is written down. It's also what writes that, and what tells herdr.
 
-use super::logic::{after, as_one, event, is_sent_back, may_owe, seconds, sends_back, words, Event, Then, Who};
+use super::logic::{after, as_one, event, is_sent_back, may_owe, read, seconds, sends_back, words, Event, Then, Who};
 use crate::ask::{git, herdr, run_on, turns};
 use crate::settings::{in_force, logic::catalog::Key};
 use crate::shared::turn::Role;
@@ -50,7 +50,7 @@ impl Hook {
     }
 
     pub fn then(&self, begun: bool) -> Then {
-        let input: Value = serde_json::from_str(&self.input).unwrap_or_default();
+        let input = read(&self.input);
         if begun {
             return self.begun(&input);
         }
@@ -83,6 +83,10 @@ impl Hook {
 
     /// Writes down what has happened, and has a lead that hasn't handed over go on, if the coordinator waits for that.
     fn writes_down(&self, file: &Path, input: &Value) -> Option<Value> {
+        if !input.is_object() {
+            turns::unknown(file);
+            return None;
+        }
         let event = event(input)?;
         let who = Who {
             agent: file.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
@@ -103,14 +107,26 @@ impl Hook {
                 after(record, &who, input["session_id"].as_str(), &event, now());
             }
         });
-        // Only once that is written down, so that it can't go round in circles.
-        if goes_on && written.is_ok() {
-            return Some(sends_back(&self.note));
+        match written {
+            // Only once that is written down, so that it can't go round in circles.
+            Ok(()) if goes_on => return Some(sends_back(&self.note)),
+            Ok(()) => {}
+            // Any other end of a session changes nothing that somebody goes by.
+            Err(_) if matches!(event, Event::Ended { by_the_user: false }) => {}
+            // Nobody is to go by what is there: it isn't so any more. It isn't tried again: the first time may have taken long.
+            Err(_) => turns::unknown(file),
         }
         if input["hook_event_name"] == "Stop" {
             self.tells_how_to_start(input);
         }
         None
+    }
+
+    /// It broke off before it was through.
+    pub fn is_lost(&self, begun: bool) {
+        if let Some(file) = self.file.as_ref().filter(|_| !begun) {
+            turns::unknown(file);
+        }
     }
 
     /// Beside a session that has just begun: herdr is told how to start it again, and one that a restart has cut off goes on.
@@ -145,8 +161,42 @@ impl Hook {
             self.file.as_ref().is_some_and(settings)
         };
         if can {
+            ends_again(); // herdr may not answer
             let command: Vec<&str> = self.start.iter().map(|word| if word == "<conversation>" { id } else { word }).collect();
             let _ = herdr::starts_again_with(&pane, id, &command);
+        }
+    }
+}
+
+const ENDS: [libc::c_int; 3] = [libc::SIGHUP, libc::SIGINT, libc::SIGTERM];
+
+extern "C" fn goes_on(_: libc::c_int) {}
+
+/// From now on nothing ends this program halfway, as when the session ends: it's over in a moment, and what has happened is to be written
+/// down. What it starts can still be ended: a handler isn't passed on, as it would be that a signal is ignored.
+pub fn stays() {
+    // SAFETY: plain system calls, on what is filled before it's read. The handler does nothing.
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = goes_on as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        action.sa_flags = libc::SA_RESTART;
+        libc::sigemptyset(&mut action.sa_mask);
+        for signal in ENDS {
+            libc::sigaction(signal, &action, std::ptr::null_mut());
+        }
+    }
+}
+
+/// Undoes that, and nothing where it wasn't so.
+fn ends_again() {
+    // SAFETY: as there.
+    unsafe {
+        for signal in ENDS {
+            let mut now: libc::sigaction = std::mem::zeroed();
+            libc::sigaction(signal, std::ptr::null(), &mut now);
+            if now.sa_sigaction == goes_on as extern "C" fn(libc::c_int) as libc::sighandler_t {
+                libc::signal(signal, libc::SIG_DFL);
+            }
         }
     }
 }

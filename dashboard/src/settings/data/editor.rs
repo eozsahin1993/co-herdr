@@ -217,6 +217,7 @@ impl Editor {
     fn check(&self, key: Key, value: &str) -> Result<String> {
         match self.now.check(key, value)? {
             Ask::Nothing => Ok(String::new()),
+            Ask::Kind(kind) => self.place.agents.works_with(&kind).map(|()| String::new()),
             Ask::Least(on) => is_enough(key, value, self.place.agents.least_compact(on)?).map(|()| String::new()),
             Ask::Runs { on, model, effort } => self.place.agents.check(&on, &model, &effort),
         }

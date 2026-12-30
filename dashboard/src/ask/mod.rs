@@ -7,6 +7,7 @@
 pub mod git;
 pub mod github;
 pub mod herdr;
+pub mod lock;
 pub mod queue;
 mod tied;
 pub mod turns;
@@ -51,7 +52,7 @@ pub enum Why {
 pub type Result<T> = std::result::Result<T, Failed>;
 
 impl Failed {
-    fn new(what: impl Into<String>, why: Why) -> Self {
+    pub fn new(what: impl Into<String>, why: Why) -> Self {
         Failed { what: what.into(), why }
     }
 
@@ -120,7 +121,6 @@ fn output(command: &str, args: &[&str]) -> Result<Vec<u8>> {
 
 /// What a command prints that reads this. What is on a screen and the like is never among its words: those can be seen by anyone on
 /// this computer.
-#[cfg_attr(not(test), allow(dead_code, reason = "hook.sh gives its input on with it, once that has moved"))]
 pub fn run_on(input: &str, command: &str, args: &[&str]) -> Result<String> {
     Ok(text(&passed(command, args, end_within(LIMIT, Group::Ours, Some(input), command, args)?)?))
 }

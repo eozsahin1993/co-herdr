@@ -1,7 +1,7 @@
 //! What is written down about the turns of the agents: where each file is, what it says, and how it's changed while others may do
 //! that too. The types are in shared/turn.rs. The same is in the heel-watch skill's turn.sh for the scripts that haven't moved.
 
-use super::{git, run, Failed, Result, Why};
+use super::{git, lock, Failed, Result, Why};
 use crate::shared::turn::{changed, Its, Notes, Record};
 use crate::system::save;
 use crate::time::now;
@@ -12,8 +12,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{symlink, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
-use std::time::{Duration, Instant, UNIX_EPOCH};
-use std::{env, fs, io, thread};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::{env, fs, io, process, thread};
 
 /// The file of an agent, given a folder of its worktree. Outside git it's in Heel's own folder.
 pub fn file(agent: &str, folder: &str) -> PathBuf {
@@ -169,36 +169,35 @@ fn number(pid: i64) -> Option<libc::pid_t> {
     libc::pid_t::try_from(pid).ok().filter(|pid| *pid > 0)
 }
 
-/// When that process started, in the words of `started` in bin/lock.sh.
+/// When that process started, as it's written down for `has_hooks`.
 pub fn started(pid: i64) -> Option<String> {
-    #[cfg(target_os = "macos")]
-    if let Some(began) = number(pid).and_then(began) {
-        return Some(began);
-    }
-    let pid = pid.to_string();
-    if let Ok(stat) = fs::read(format!("/proc/{pid}/stat")) {
-        let stat = String::from_utf8_lossy(&stat).into_owned();
-        return stat.trim_end().rsplit_once(") ")?.1.split(' ').nth(19).map(str::to_owned);
-    }
-    let began = run("env", &["TZ=UTC", "LC_ALL=C", "ps", "-o", "lstart=", "-p", &pid]).ok()?;
-    Some(began.trim_end().to_owned())
+    lock::started(number(pid)?)
 }
 
-/// The same as `ps -o lstart=` says it, without starting that: a hook asks at each turn. None for a process of someone else.
-#[cfg(target_os = "macos")]
-fn began(pid: libc::pid_t) -> Option<String> {
-    let mut about = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
-    let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
-    // SAFETY: it has room for as much as it says, and is only read if all of it was written. Zeros are fine in it as well.
-    let about = unsafe {
-        let got = libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, about.as_mut_ptr().cast(), size);
-        (got == size).then(|| about.assume_init())?
-    };
-    crate::time::in_utc(about.pbi_start_tvsec)
+/// With HEEL_ONLY_IN, as in the tests: never the file of the agent that runs them.
+fn is_outside(file: &Path) -> bool {
+    env::var_os("HEEL_ONLY_IN").filter(|only| !only.is_empty()).is_some_and(|only| !file.starts_with(only))
 }
 
-/// How long one waits for the others at most, and then for a script from before there was this lock. A hook has 20 seconds for all that
-/// it does.
+/// For one that had to write something down there and couldn't, so that it isn't dropped in silence. It leaves a mark beside the file, for
+/// which it needs no lock. As long as that is there, nobody knows what is so.
+pub fn unknown(file: &Path) {
+    let Some(folder) = file.parent().filter(|_| !is_outside(file)) else { return };
+    let open = |how: &mut fs::OpenOptions, path: &Path| how.create(true).mode(0o600).open(path).map(drop);
+    let mut mark = file.as_os_str().to_owned();
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    mark.push(format!(".unknown.{}-{nanos}", process::id()));
+    let marked = fs::create_dir_all(folder)
+        .and_then(|()| open(fs::OpenOptions::new().append(true).create_new(true), Path::new(&mark)))
+        .and_then(|()| open(fs::OpenOptions::new().append(true), file));
+    if marked.is_err() {
+        // Nor can it leave a mark, as in a sandbox or on a full disk. An empty file says the same.
+        let _ = open(fs::OpenOptions::new().write(true).truncate(true), file);
+    }
+}
+
+/// How long one waits for the others at most, unless $TURN_LOCK says how many seconds, and then for a script from before there was this
+/// lock. A hook has 20 seconds for all that it does.
 const LIMIT: Duration = Duration::from_secs(8);
 const OLDER: Duration = Duration::from_secs(5);
 
@@ -206,15 +205,12 @@ const OLDER: Duration = Duration::from_secs(5);
 pub fn change(file: &Path, change: impl FnOnce(&mut Record)) -> Result<()> {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let failed = |why: String| Failed::new(format!("turns/{name}"), Why::Broken(why));
-    // With HEEL_ONLY_IN, as in the tests: never the file of the agent that runs them.
-    let only = env::var_os("HEEL_ONLY_IN").filter(|only| !only.is_empty());
-    if only.is_some_and(|only| !file.starts_with(only)) {
+    if is_outside(file) {
         return Err(failed("it's outside HEEL_ONLY_IN".to_owned()));
     }
     let said = |error: io::Error| failed(error.to_string());
-    let _lock = Lock::take(file, LIMIT).map_err(said)?;
-    // Only these marks are done with after it. One that comes meanwhile stays.
-    let marks = marks(file);
+    let limit = env::var("TURN_LOCK").ok().and_then(|limit| limit.parse().ok()).map_or(LIMIT, Duration::from_secs);
+    let (_lock, marks) = Lock::take(file, limit).map_err(said)?;
     let old = if marks.is_empty() { load(file) } else { Some(unsure(load(file), newest(file, &marks))) };
     save(file, &changed(old, now(), change)).map_err(said)?;
     for mark in marks {
@@ -233,11 +229,14 @@ struct Lock {
 }
 
 impl Lock {
-    fn take(file: &Path, limit: Duration) -> io::Result<Self> {
+    /// With the marks that are done with after the change. One that comes meanwhile stays, also while this waits for an older script: what
+    /// is written down then has a later time than the mark, so what the user said would count as answered.
+    fn take(file: &Path, limit: Duration) -> io::Result<(Self, Vec<PathBuf>)> {
         let folder = file.parent().ok_or(io::ErrorKind::NotFound)?;
         fs::create_dir_all(folder)?;
         let lock = fs::OpenOptions::new().append(true).create(true).mode(0o600).open(folder.join(".lock"))?;
         let lock = held(lock, limit)?;
+        let marks = marks(file);
         let mut link = file.as_os_str().to_owned();
         link.push(".lock");
         let link = PathBuf::from(link);
@@ -245,7 +244,7 @@ impl Lock {
         loop {
             match symlink("held", &link) {
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                _ => return Ok(Lock { link, _lock: lock }), // some disks have no links: then it goes without
+                _ => return Ok((Lock { link, _lock: lock }, marks)), // some disks have no links: then it goes without
             }
             // A link there is from somebody who was killed. A folder is from such a script, and is gone within a moment, unless that was
             // killed.
@@ -716,6 +715,78 @@ mod tests {
             assert_eq!(its("no file"), ("broken".to_owned(), true, "no file".to_owned()));
             assert!(file.exists());
         }
+    }
+
+    /// The coordinator's prompt waits for a script from before there was this lock, and the user's comes and can't be written down.
+    #[test]
+    fn a_mark_that_comes_while_it_waits_for_an_older_script_stays() {
+        for in_shell in [true, false] {
+            let folder = Folder::new();
+            let (file, older) = (folder.file(), folder.0.join("turns/feat-x.json.lock"));
+            fs::create_dir(&older).unwrap();
+            thread::scope(|scope| {
+                scope.spawn(|| {
+                    if in_shell {
+                        says(&file, r#"turn_change "$file" '.ordered = now' ''"#);
+                    } else {
+                        change(&file, |record| record.ordered = Some(now())).unwrap();
+                    }
+                });
+                let lock = folder.0.join("turns/.lock");
+                comes(&lock);
+                let is_free = || held(fs::File::open(&lock).unwrap(), Duration::from_millis(20)).is_ok();
+                while is_free() {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                // It looks for marks right after it has the lock.
+                thread::sleep(Duration::from_millis(500));
+                unknown(&file);
+                fs::remove_dir(&older).unwrap();
+            });
+            assert!(load(&file).unwrap()["ordered"].is_number());
+            assert_eq!(notes(&file), Notes::Broken, "in shell: {in_shell}");
+        }
+    }
+
+    /// As on a disk that knows no more of a time.
+    #[test]
+    fn a_mark_of_a_whole_second_counts_until_its_end() {
+        let folder = Folder::new();
+        let mark = folder.0.join("turns/feat-x.json.unknown.a");
+        let newest_in_shell = || says(&mark, r#"turn_newest "$file""#).parse::<f64>().unwrap();
+        for (nanos, counts) in [(0, 1_700_000_000.999), (250_000_000, 1_700_000_000.25)] {
+            fs::File::create(&mark).unwrap().set_modified(UNIX_EPOCH + Duration::new(1_700_000_000, nanos)).unwrap();
+            for at in [newest(&folder.file(), std::slice::from_ref(&mark)), newest_in_shell()] {
+                assert!((at - counts).abs() < 0.0001, "{at} {counts}");
+            }
+        }
+    }
+
+    /// Nobody has to have the lock for it, and what is in the file stays, unless there can be no mark.
+    #[test]
+    fn a_mark_is_the_same_in_both() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = Folder::new();
+        let file = folder.0.join("turns/new/feat-x.json");
+        unknown(&file);
+        assert!(file.exists() && notes(&file) == Notes::Broken);
+        change(&file, |record| record.told = Some(5.0)).unwrap();
+        let (_lock, _) = Lock::take(&file, LIMIT).unwrap();
+        let before = fs::read(&file).unwrap();
+        unknown(&file);
+        assert_eq!(says(&file, r#"turn_wrote "$file" | cut -c1-12"#), "nobody knows");
+        assert_eq!((fs::read(&file).unwrap(), marks(&file).len()), (before.clone(), 1));
+        assert_eq!(fs::metadata(&marks(&file)[0]).unwrap().permissions().mode() & 0o777, 0o600);
+        fs::remove_file(&marks(&file)[0]).unwrap();
+        let turns = file.parent().unwrap();
+        fs::set_permissions(turns, fs::Permissions::from_mode(0o500)).unwrap();
+        // Root may write anywhere.
+        if fs::write(turns.join("a"), "").is_err() {
+            assert_eq!(fs::read(&file).unwrap(), before);
+            unknown(&file);
+            assert_eq!((notes(&file), fs::read(&file).unwrap()), (Notes::Broken, vec![]));
+        }
+        fs::set_permissions(turns, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     #[test]

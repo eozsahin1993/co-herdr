@@ -14,6 +14,8 @@ pub struct Lead {
     pub hooks: bool,
     /// Whether its screen shows that a job of its own runs. That is only asked for if `needs_screen` says so.
     pub job: bool,
+    /// The kind of agent that it is, if its screen was read and Heel doesn't know how that kind shows a job.
+    pub unknown: Option<String>,
     /// Its open pull request.
     pub pull: Option<i64>,
 }
@@ -49,6 +51,8 @@ pub enum What {
         status: String,
         pull: Option<i64>,
         gave: Option<State>,
+        /// The kind of agent that it is, if that leaves open whether a job of its own runs.
+        unknown: Option<String>,
     },
     /// A branch without a lead.
     Gone(String),
@@ -116,7 +120,13 @@ impl Lead {
 
 pub fn rows(seen: &Seen) -> Vec<Row> {
     let lead = |lead: &Lead| {
-        let what = What::Lead { name: lead.name.clone(), status: lead.status.clone(), pull: lead.pull, gave: lead.gave() };
+        let what = What::Lead {
+            name: lead.name.clone(),
+            status: lead.status.clone(),
+            pull: lead.pull,
+            gave: lead.gave(),
+            unknown: lead.unknown.clone(),
+        };
         Row { todo: lead.todo(), what, marks: Marks::of(&lead.branch, &seen.talks) }
     };
     let mut rows: Vec<Row> = seen.leads.iter().map(lead).collect();

@@ -77,6 +77,35 @@ pub fn seconds(said: Option<&str>) -> Duration {
     said.and_then(|said| Duration::try_from_secs_f64(said.parse().ok()?).ok()).unwrap_or(Duration::from_secs(2))
 }
 
+/// What Claude Code gives the hook, or null if that can't be read. In a text that was cut in the middle of an emoji there is half of one,
+/// such as \ud83d. serde refuses that, but the rest is fine.
+pub fn read(input: &str) -> Value {
+    serde_json::from_str(input).or_else(|_| serde_json::from_str(&without_halves(input))).unwrap_or_default()
+}
+
+/// That JSON with the sign for an unknown letter in place of each half.
+fn without_halves(json: &str) -> String {
+    let unit = |text: &str| u32::from_str_radix(text.strip_prefix("\\u")?.get(..4)?, 16).ok();
+    let (mut new, mut rest) = (String::new(), json);
+    while let Some(at) = rest.find('\\') {
+        new.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let long = match unit(rest) {
+            Some(0xD800..=0xDBFF) if matches!(unit(&rest[6..]), Some(0xDC00..=0xDFFF)) => 12,
+            Some(0xD800..=0xDFFF) => {
+                new.push_str("\\ufffd");
+                rest = &rest[6..];
+                continue;
+            }
+            Some(_) => 6,
+            None => 1 + rest[1..].chars().next().map_or(0, char::len_utf8), // as with \\ or \"
+        };
+        new.push_str(&rest[..long]);
+        rest = &rest[long..];
+    }
+    new + rest
+}
+
 /// What happened, by what Claude Code gives the hook. None if nothing of that is written down, as with a subagent's.
 pub fn event(input: &Value) -> Option<Event> {
     if !(input["agent_id"].is_null() || input["agent_id"] == false) {

@@ -631,9 +631,39 @@ fn a_model_only_counts_for_the_agent_it_was_written_for() {
     is(&mut app, "Lead model", "");
     is(&mut app, "Lead effort", "");
     is(&mut app, "Worker model", "big");
-    app.passes("set | Agent | nobody");
-    app.refuses("set | Lead model | big");
+}
+
+/// Its leads would start, and nobody could read their screens.
+#[test]
+fn an_agent_that_heel_doesnt_know_is_refused() {
+    let mut app = App::new();
+    app.passes("set | Agent | other");
+    app.passes("check | Agent | claude");
+    let before = app.lines();
+    for refused in ["set | Agent | nobody", "--shared | set | Agent | nobody", "check | Agent | nobody", "set | Agent | default"]
+    {
+        app.refuses(refused);
+        app.has("nothing was set");
+    }
+    assert_eq!((app.lines(), app.shared_lines()), (before, String::new()));
+}
+
+/// As from an older Heel, that took any, or by hand. What was set for it is still its own, and never taken for Claude's.
+#[test]
+fn one_that_is_there_already_keeps_its_models() {
+    let mut app = App::new();
+    app.write(&app.file(), "- Agent: nobody\n- Lead model: big (nobody)\n- Worker model: big (none)\n- Worker effort: high\n");
+    app.is("Lead model", "big");
+    app.lacks("is for");
+    for (key, said) in [("Worker model", "big (none) is for claude"), ("Worker effort", "high is for claude")] {
+        let out = app.passes_in("app", &["get", key]).to_owned();
+        assert_eq!(out, format!("settings.sh: {key} in the settings of app: {said}, so it doesn't count here\n"));
+    }
+    app.refuses("set | Lead model | bigger");
     app.has("nothing was set");
+    // Without an Agent, empty brackets name none.
+    app.write(&app.file(), "- Lead model: big ()\n");
+    app.is("Lead model", "big ()");
 }
 
 /// Each counts by itself, and `default` is a value like any other.

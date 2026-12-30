@@ -1,8 +1,8 @@
 //! What is written down of a turn, and who is sent back at its end.
 
-use super::{cron, files, job, lead, worker, ITSELF, ORDER};
-use crate::hook::logic::Then;
-use crate::shared::turn::{By, How, Record, Role};
+use super::{cron, files, job, lead, worker, Hook, ITSELF, ORDER};
+use crate::hook::logic::{read, Then};
+use crate::shared::turn::{By, How, Notes, Record, Role};
 use serde_json::{json, Value};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -383,16 +383,76 @@ fn a_start_that_is_told_late_forgets_no_prompt() {
 fn nobody_is_sent_back_where_that_cant_be_written_down() {
     let its = lead();
     its.prompt(ORDER);
-    let (before, folder) = (fs::read_to_string(&its.file).unwrap(), its.file.parent().unwrap());
+    let folder = its.file.parent().unwrap();
     fs::set_permissions(folder, fs::Permissions::from_mode(0o500)).unwrap();
     // Root may write anywhere.
     if fs::write(folder.join("a"), "").is_err() {
         let begun = Instant::now();
         its.is_told("Stop", json!({}));
         assert!(begun.elapsed().as_millis() < 1500);
-        assert_eq!(fs::read_to_string(&its.file).unwrap(), before);
+        // What is there isn't so any more, and says so.
+        assert_eq!(files::notes(&its.file), Notes::Broken);
     }
     fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+/// A merge goes by what the file says, so nothing is dropped in silence.
+#[test]
+fn what_cant_be_written_down_leaves_nobody_knowing() {
+    let its = lead();
+    let (file, kept) = (&its.file, its.file.with_extension("kept"));
+    let fails = |name: &str, more: Value| {
+        its.prompt(ORDER);
+        // Nothing takes the place of a folder.
+        fs::rename(file, &kept).unwrap();
+        fs::create_dir(file).unwrap();
+        its.is_told(name, more);
+        fs::remove_dir(file).unwrap();
+        fs::rename(&kept, file).unwrap();
+        files::notes(file)
+    };
+    for (name, more) in [
+        ("UserPromptSubmit", json!({"prompt": "use blue"})),
+        ("SessionStart", json!({"source": "clear"})),
+        ("PostToolUse", json!({"tool_name": "AskUserQuestion"})),
+        ("Stop", json!({})),
+        ("StopFailure", json!({"error": "overloaded"})),
+        ("Interrupt", json!({})),
+        ("SessionEnd", json!({"reason": "prompt_input_exit"})),
+    ] {
+        assert_eq!(fails(name, more), Notes::Broken, "{name}");
+    }
+    // That is nothing to go by, unless the user closed it.
+    assert!(fails("SessionEnd", json!({"reason": "other"})).record().is_some());
+    // From the next turn on it's known again, but for that.
+    fails("UserPromptSubmit", json!({"prompt": "use blue"}));
+    its.is_told("Stop", json!({}));
+    assert!(its.talks() && its.turn().ended.is_some());
+}
+
+/// Nor is one that it can't even read, or where it breaks off itself.
+#[test]
+fn nor_does_anybody_know_what_it_couldnt_read() {
+    let its = lead();
+    let gets = |input: &str| {
+        its.prompt(ORDER);
+        let hook = Hook { input: input.to_owned(), ..its.hook(&json!({})) };
+        assert_eq!(hook.then(false), Then::Nothing);
+        files::notes(&its.file)
+    };
+    for input in ["", "5", r#"{"hook_event_name": "UserPromptSubmit", "prompt": "do not merge"#] {
+        assert_eq!(gets(input), Notes::Broken, "{input}");
+    }
+    // An emoji that was cut in two is no reason for it.
+    let halves =
+        r#"{"hook_event_name": "UserPromptSubmit", "prompt": "a\\ud83d \ud83d\ude00 \ude00\ud83d\ud83d\ude00 \"\u00fc\ud83d"}"#;
+    assert!(gets(halves).record().is_some_and(|record| !record.owed));
+    assert_eq!(read(halves)["prompt"], "a\\ud83d \u{1f600} \u{fffd}\u{fffd}\u{1f600} \"ü\u{fffd}");
+    for (begun, broken) in [(true, false), (false, true)] {
+        its.prompt(ORDER);
+        its.hook(&json!({})).is_lost(begun);
+        assert_eq!(files::notes(&its.file) == Notes::Broken, broken);
+    }
 }
 
 /// review.sh couldn't write to git, and says so: that is no reason for a turn to go on.

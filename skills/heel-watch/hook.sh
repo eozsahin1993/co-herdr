@@ -23,18 +23,24 @@
 #
 # The program does it: dashboard/src/hook/.
 set -euo pipefail
+here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=dashboard/binary.sh
-source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../dashboard/binary.sh"
+source "$here/../../dashboard/binary.sh"
 
 # Without the program, as after a `git pull` that changed it, nobody can write down what the user says until it's fetched. That takes a
-# while and can fail, and a merge goes by it. So first of all the file is emptied: that says that nobody knows. Nothing puts it back, as
-# another hook may have emptied it as well meanwhile. The program goes on from there as if the user had just written.
-if [[ ! -x $program && -n ${TURN_FILE:-} && ${1:-} != begun && ( -z ${HEEL_ONLY_IN:-} || $TURN_FILE == "$HEEL_ONLY_IN"/* ) ]]; then
+# while and can fail, and a merge goes by it. So first of all that leaves a mark: nobody knows. The program goes on from there as if the
+# user had just written. Anything else that it would have written down leaves one only if the program can't be had.
+if [[ ! -x $program && -n ${TURN_FILE:-} && ${1:-} != begun ]]; then
+  # shellcheck source=skills/heel-watch/turn.sh
+  source "$here/turn.sh"
   input=$(cat)
-  if [[ $(jq '(.hook_event_name == "UserPromptSubmit" and (.prompt | test("^\\s*(<task-notification|From the coordinator:)") | not))
-      or .tool_name == "AskUserQuestion" or .source == "clear"' <<<"$input" 2>/dev/null) != false ]]; then
-    ( umask 077; mkdir -p "${TURN_FILE%/*}" && : >"$TURN_FILE" ) || true
-  fi
-  run_program hook "$@" <<<"$input"
+  unknown() { ( umask 077; mkdir -p "${TURN_FILE%/*}" ) 2>/dev/null || true; turn_unknown "$TURN_FILE"; }
+  what=$(jq -r 'if .agent_id or (.hook_event_name == "SessionEnd" and .reason != "prompt_input_exit") then "nothing"
+    elif (.hook_event_name == "UserPromptSubmit" and (.prompt | test("^\\s*<task-notification") | not)) or .tool_name == "AskUserQuestion" or .source == "clear" then "word"
+    else "turn" end' <<<"$input" 2>/dev/null) || what=""
+  case $what in nothing|turn) ;; *) unknown ;; esac
+  ( run_program hook "$@" <<<"$input" ) && exit 0 || status=$?
+  [[ $what != turn ]] || unknown
+  exit "$status"
 fi
 run_program hook "$@"

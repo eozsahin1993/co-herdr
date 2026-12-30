@@ -226,7 +226,8 @@ turn_change() (
   mkdir -p "$folder" 2>/dev/null && [[ -w $folder ]] || exit 1  # then it never works, as in a sandbox
   umask 077  # what an agent said is nobody else's to read
   { exec 9>>"$folder/.lock"; } 2>/dev/null && turn_hold 9 "${TURN_LOCK:-8}" || exit 1
-  # Only these marks are done with after it. One that comes meanwhile stays.
+  # Only these marks are done with after it. One that comes meanwhile stays, also while this waits for an older script: what is written
+  # down then has a later time than the mark, so what the user said would count as answered.
   for mark in "$into".unknown.*; do [[ ! -e $mark ]] || unsure+=("$mark"); done
   trap '' HUP INT TERM  # it's over in a moment, and nothing ends it halfway
   # A script that began before there was this lock goes by a folder at that place: it makes one, and takes away one that has been there

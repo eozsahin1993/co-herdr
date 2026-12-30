@@ -139,6 +139,10 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
             return None;
         }
         let mut state = here.state.borrow_mut();
+        // When a process started is asked of the real ones, as on Linux, where that is in a file.
+        if let ("env", ["TZ=UTC", "LC_ALL=C", "ps", "-o", "lstart=", ..]) = (command, args) {
+            return state.files.has("no-ps").then_some(Err(Why::NotThere));
+        }
         assert!(state.breaks != command, "it breaks off here");
         // These keep their own calls.
         if !matches!(command, "herdr" | "gh" | "claude") {
@@ -158,6 +162,8 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
                 let all = state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n"));
                 Some(Said::text(&all.collect::<String>()))
             }
+            // `no-ps`: it's not on the PATH.
+            ("ps", _) if state.files.has("no-ps") => return Some(Err(Why::NotThere)),
             ("ps", ["-p", process, "-o", "args="]) => {
                 let its = state.processes.iter().find(|(pid, ..)| pid.to_string() == *process);
                 Some(its.map_or_else(|| Said::fails(1, ""), |(.., args)| Said::text(&format!("{args}\n"))))
@@ -289,6 +295,14 @@ impl State {
             }
             ["grep", "-h", "-I", "", "refs/remotes/origin/main", "--", ..] => repo.workflow.clone(),
             ["show", "-s", "--format=%ct", commit] => self.made.get(*commit)?.to_string(),
+            // A worktree where herdr makes them, if the test has made that folder.
+            ["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"] => {
+                Path::new(path).is_dir().then_some(main + "/.git\n")?
+            }
+            ["reflog", "show", "--format=%gs", name, "--"] => {
+                let its = repo.branches.iter().find(|branch| name.strip_prefix("refs/heads/") == Some(&branch.name))?;
+                its.log.iter().map(|line| format!("{line}\n")).collect()
+            }
             // Nothing is merged here, nor made on a branch: that's for the real git.
             ["log", ..] | ["reflog", ..] => String::new(),
             _ => panic!("not known here: git {args:?}"),

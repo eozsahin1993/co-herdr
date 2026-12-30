@@ -2,13 +2,13 @@
 //! its own and may change: then nothing is found.
 
 use super::Pull;
-use crate::ask::{herdr, says};
+use crate::ask::{herdr, run, Failed, Result, Why};
 use crate::time;
-use memchr::memmem;
+use memchr::{memchr, memmem};
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 /// A conversation: the file that Claude Code keeps it in.
@@ -43,14 +43,14 @@ impl Talk {
     /// The names it was given, the oldest first.
     pub fn names(&self) -> Vec<String> {
         let entries = entries(&self.0, |line| line.starts_with(br#"{"type":"custom-title""#));
-        entries.filter_map(|entry| Some(entry["customTitle"].as_str()?.to_owned())).collect()
+        entries.flatten().filter_map(|entry| Some(entry["customTitle"].as_str()?.to_owned())).collect()
     }
 
     /// Where it was started. Claude Code goes on with it only there.
     pub fn folder(&self) -> Option<String> {
         let has = memmem::Finder::new(r#""cwd""#);
-        let found = entries(&self.0, |line| has.find(line).is_some()).find_map(|entry| Some(entry["cwd"].as_str()?.to_owned()));
-        found
+        let mut entries = entries(&self.0, |line| has.find(line).is_some()).flatten();
+        entries.find_map(|entry| Some(entry["cwd"].as_str()?.to_owned()))
     }
 
     /// Whether it ever had that name in herdr. On the phone, web-coord is web, or web-coord if it was started by that name.
@@ -59,36 +59,67 @@ impl Talk {
         self.names().iter().any(|its| its == name || its == short)
     }
 
-    /// The pull requests that were opened or worked with in it, also some whose address was only printed.
-    pub fn pulls(&self) -> BTreeSet<Pull> {
+    /// The pull requests that were opened or worked with in it, also some whose address was only printed. Fails if one can be missing.
+    pub fn pulls(&self) -> Result<BTreeSet<Pull>> {
         let entries = entries(&self.0, |line| line.starts_with(br#"{"type":"pr-link""#));
-        entries.filter_map(|entry| Some((entry["prRepository"].as_str()?.to_owned(), entry["prNumber"].as_i64()?))).collect()
+        let pull = |entry: Value| Some((entry["prRepository"].as_str()?.to_owned(), entry["prNumber"].as_i64()?));
+        let odd = || {
+            Failed::new(
+                format!("the conversation {}", self.id()),
+                Why::Broken("it names a pull request in another way".to_owned()),
+            )
+        };
+        entries.map(|entry| pull(entry?).ok_or_else(odd)).collect()
     }
 }
 
-/// Its entries on the lines that can be about what is looked for, by a quick look at their bytes. One that is no JSON is left out: the
-/// last one may only be half written.
-fn entries(file: &Path, may: impl Fn(&[u8]) -> bool) -> impl Iterator<Item = Value> {
-    let mut lines = File::open(file).ok().map(BufReader::new);
-    let mut line = Vec::new();
+/// Its entries on the lines that can be about what is looked for, by a quick look at their bytes. A failure stands for one of those that
+/// is broken, as the last one may only be half written, or for all the rest if the file can't be read. Where a computer went down, there
+/// can be NUL bytes, and the next entry goes on right after them.
+fn entries(file: &Path, may: impl Fn(&[u8]) -> bool) -> impl Iterator<Item = Result<Value>> {
+    let name = format!("the conversation {}", file.file_stem().unwrap_or_default().to_string_lossy());
+    let failed = move |why: &str| Err(Failed::new(&name, Why::Broken(why.to_owned())));
+    let mut lines = File::open(file).map(BufReader::new);
+    let (mut line, mut found, mut ended) = (Vec::new(), VecDeque::new(), false);
     std::iter::from_fn(move || loop {
-        line.clear();
-        if lines.as_mut()?.read_until(b'\n', &mut line).ok()? == 0 {
-            return None;
+        if ended || !found.is_empty() {
+            return found.pop_front();
         }
-        if may(&line) {
-            if let Ok(entry) = serde_json::from_slice(&line) {
-                return Some(entry);
+        line.clear();
+        let read = match &mut lines {
+            Ok(lines) => lines.read_until(b'\n', &mut line).map_err(|error| error.to_string()),
+            Err(error) => Err(error.to_string()),
+        };
+        match read {
+            Ok(length) => ended = length == 0,
+            Err(why) => {
+                ended = true;
+                found.push_back(failed(&why));
             }
+        }
+        let mut rest = line.as_slice();
+        while !rest.is_empty() {
+            let end = memchr(0, rest).unwrap_or(rest.len());
+            if may(&rest[..end]) {
+                found.push_back(serde_json::from_slice(&rest[..end]).or_else(|_| failed("a line of it is broken")));
+            }
+            rest = rest.get(end + 1..).unwrap_or_default();
         }
     })
 }
 
+/// A folder's name there, before it's cut short: a dash for all but letters and digits, and two for an emoji and the like, as it
+/// counts in UTF-16.
+fn kept_as(folder: &str) -> String {
+    folder.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_string() } else { "-".repeat(c.len_utf16()) }).collect()
+}
+
 /// The conversations that can be of that folder: Claude Code keeps them in one named after it, which it cuts short if that is long.
 fn in_folder(folder: &str) -> Vec<PathBuf> {
-    let name: String = folder.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).take(200).collect();
+    let name = kept_as(folder);
+    let name = &name[..name.len().min(200)];
     let all = fs::read_dir(crate::home().join(".claude/projects")).into_iter().flatten().flatten();
-    let its = all.filter(|one| one.file_name().to_string_lossy().starts_with(&name));
+    let its = all.filter(|one| one.file_name().to_string_lossy().starts_with(name));
     let files = its.flat_map(|one| fs::read_dir(one.path())).flatten().flatten().map(|file| file.path());
     files.filter(|file| file.extension().is_some_and(|end| end == "jsonl")).collect()
 }
@@ -104,7 +135,7 @@ pub fn was_told(folder: &str, since: f64, text: &str) -> bool {
     let folder = fs::canonicalize(folder).map_or(folder.to_owned(), |real| real.to_string_lossy().into_owned());
     let has = memmem::Finder::new(r#""type""#);
     in_folder(&folder).iter().any(|file| {
-        entries(file, |line| has.find(line).is_some()).any(|entry| {
+        entries(file, |line| has.find(line).is_some()).flatten().any(|entry| {
             let said = match entry["type"].as_str() {
                 Some("user") => &entry["message"]["content"],
                 _ => &entry["attachment"]["prompt"],
@@ -159,19 +190,62 @@ impl Process {
     }
 }
 
-/// Whether another live Claude Code has that conversation open, and not the one in that pane, or that process.
-pub fn is_open_elsewhere(id: &str, pane: &str, process: Option<i64>) -> bool {
-    let has = |other: &Value| other["pane_id"] != pane && other["agent"] == "claude" && other["agent_session"]["value"] == id;
-    let panes = herdr::ask_or_run("pane.list", json!({}), &["pane", "list"]).unwrap_or_default();
-    if panes["panes"].as_array().is_some_and(|panes| panes.iter().any(has)) {
-        return true;
+/// Whether another live Claude Code has that conversation open, and not the one in that pane, or that process. Fails if nobody is known
+/// to and someone can't be asked: then leave the conversation alone, as two sessions on one would mix it up.
+pub fn is_open_elsewhere(id: &str, pane: &str, process: Option<i64>) -> Result<bool> {
+    let its_files = match fs::read_dir(crate::home().join(SESSIONS)).and_then(Iterator::collect::<io::Result<Vec<_>>>) {
+        Ok(files) => files.into_iter().map(|file| file.path()).collect(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => vec![],
+        Err(error) => return Err(Failed::new(SESSIONS, Why::Broken(error.to_string()))),
+    };
+    // Next to them are others, with keys: those are none of ours to read.
+    let its_files = its_files.iter().filter(|file| file.extension().is_some_and(|end| end == "json"));
+    let mut unknown = None;
+    for has in std::iter::once_with(|| is_in_pane(id, pane)).chain(its_files.map(|file| is_in_process(id, file, process))) {
+        match has {
+            Ok(true) => return has,
+            Ok(false) => {}
+            Err(failed) => drop(unknown.get_or_insert(failed)),
+        }
     }
-    let files = fs::read_dir(crate::home().join(".claude/sessions")).into_iter().flatten().flatten();
-    files.map(|file| crate::system::load(&file.path())).any(|session| {
-        let its = session["pid"].as_i64().filter(|its| session["sessionId"] == id && Some(*its) != process);
-        // A file can outlive its process, and another program then gets the number.
-        its.is_some_and(|its| says("ps", &["-p", &its.to_string(), "-o", "args="]).is_ok_and(|words| words.contains("claude")))
-    })
+    unknown.map_or(Ok(false), Err)
+}
+
+/// Where Claude Code has a file for each of its processes that runs.
+const SESSIONS: &str = ".claude/sessions";
+
+/// Whether herdr knows that conversation in another pane than that one.
+fn is_in_pane(id: &str, but: &str) -> Result<bool> {
+    let has = |other: &Value| other["pane_id"] != but && other["agent"] == "claude" && other["agent_session"]["value"] == id;
+    let panes = herdr::ask_or_run("pane.list", json!({}), &["pane", "list"])?;
+    let panes = panes["panes"].as_array().ok_or_else(|| Failed::new("herdr pane list", Why::Odd))?;
+    Ok(panes.iter().any(has))
+}
+
+/// Whether the process with that file has the conversation open, if it's another one than that.
+fn is_in_process(id: &str, file: &Path, but: Option<i64>) -> Result<bool> {
+    let session: Option<Value> = match fs::read(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false), // it ended just now
+        text => text.ok().and_then(|text| serde_json::from_slice(&text).ok()),
+    };
+    let session = session.filter(|session| session["sessionId"].is_string());
+    if session.as_ref().is_some_and(|session| session["sessionId"] != id) {
+        return Ok(false);
+    }
+    // The file is named after its process too, which says whose one is that can't be read.
+    let name = || file.file_stem()?.to_str()?.parse().ok();
+    let its = session.as_ref().and_then(|session| session["pid"].as_i64()).or_else(name);
+    let Some(its) = its.filter(|its| Some(*its) != but) else { return Ok(false) };
+    // A file can outlive its process, and another program then gets the number.
+    let runs = match run("ps", &["-p", &its.to_string(), "-o", "args="]) {
+        Ok(words) => words.contains("claude"),
+        Err(Failed { why: Why::Ended(Some(1), words), .. }) if words.trim().is_empty() => false,
+        Err(failed) => return Err(failed),
+    };
+    match session {
+        None if runs => Err(Failed::new(format!("{SESSIONS}/{its}.json"), Why::Odd)),
+        _ => Ok(runs),
+    }
 }
 
 /// claude.sh has all of this too, for bin/ and the scripts that haven't moved. Both are asked the same here, about the same files.
@@ -252,17 +326,112 @@ mod tests {
             link(json!("me/app"), json!(7)),
             link(json!("me/app"), json!(3)),
             link(json!("me/app"), json!(7)),
-            link(json!(null), json!(9)),
             link(json!("you/web"), json!(1)),
             json!({"type": "user", "prNumber": 5, "prRepository": "me/app"}),
         ];
         talk(&w, "a1", "/code/app", 100, &lines);
         talk(&w, "a2", "/code/app", 100, &[]);
-        for (id, pulls) in [("a1", "me/app 3\nme/app 7\nyou/web 1"), ("a2", ""), ("none", "")] {
-            let here: Vec<String> = Claude.pulls(id).into_iter().map(|(repo, number)| format!("{repo} {number}")).collect();
-            assert_eq!(here.join("\n"), pulls);
+        for (id, pulls) in [("a1", "me/app 3\nme/app 7\nyou/web 1"), ("a2", "")] {
+            assert_eq!(pulls_of(id).unwrap(), pulls);
             assert_eq!(shell(r#"agent_pulls "$1""#, &[id], "").1, pulls);
         }
+    }
+
+    fn pulls_of(id: &str) -> std::result::Result<String, String> {
+        let pulls = Claude.pulls(id).map_err(|failed| failed.to_string())?;
+        Ok(pulls.into_iter().map(|(repo, number)| format!("{repo} {number}")).collect::<Vec<_>>().join("\n"))
+    }
+
+    /// Its worktree would be removed, with a pull request open. The shell says none there.
+    #[test]
+    fn where_a_pull_request_can_be_missing_it_says_so() {
+        let w = World::new();
+        let link = r#"{"type":"pr-link","prNumber":7,"prRepository":"me/app"}"#;
+        w.write(".claude/projects/-code-app/a1.jsonl", &format!("{link}\n{}", &link[..30]));
+        fs::create_dir_all(w.folder().join(".claude/projects/-code-app/a2.jsonl")).unwrap();
+        w.write(".claude/projects/-code-app/a3.jsonl", &format!("{link}\n{}\n", link.replace("prRepository", "repo")));
+        for (id, why) in [
+            ("a1", "the conversation a1: a line of it is broken"),
+            ("a2", "the conversation a2: Is a directory"),
+            ("a3", "the conversation a3: it names a pull request in another way"),
+            ("none", "the conversation none: Claude Code has no record of it"),
+            ("", "the conversation : Claude Code has no record of it"),
+        ] {
+            let said = pulls_of(id).unwrap_err();
+            assert!(said.starts_with(why), "{said}");
+        }
+    }
+
+    /// As when Claude Code is writing it right now, or the computer went down while it did. The shell loses what comes after such a line.
+    #[test]
+    fn what_is_broken_in_a_conversation_hides_nothing_else() {
+        let w = World::new();
+        let (from, title) =
+            (r#"{"type":"user","cwd":"/code/app"}"#, |name: &str| format!(r#"{{"type":"custom-title","customTitle":"{name}"}}"#));
+        let link = r#"{"type":"pr-link","prNumber":7,"prRepository":"me/app"}"#;
+        let half = &title("app")[..30];
+        for lines in [
+            format!("{from}\n{}\n{link}\n{half}", title("app")),
+            format!("{from}\n{half}\n{}\n{link}\n", title("app")),
+            format!("{{\"type\":\"user\",\"cwd\":\"/co\n{from}\n{}\n{link}\n", title("app")),
+            format!("{half}{}{from}\n\0\0{}\n\0{link}\0\n", "\0".repeat(5000), title("app")),
+        ] {
+            w.write(".claude/projects/-code-app/a1.jsonl", &lines);
+            let talk = Talk::latest("/code/app", "app-coord").unwrap_or_else(|| panic!("not found: {lines:?}"));
+            assert_eq!((talk.names(), pulls_of("a1")), (vec!["app".to_owned()], Ok("me/app 7".to_owned())), "{lines:?}");
+        }
+        let told = r#"{"type":"user","cwd":"/code/app","timestamp":"2026-03-01T12:00:00Z","message":{"content":"Fix it"}}"#;
+        w.write(".claude/projects/-code-app/a1.jsonl", &format!("{{\"type\":\n\0\0{told}\n{half}"));
+        assert!(Claude.was_told("/code/app", 0.0, "Fix it"));
+    }
+
+    /// Named as Claude Code 2 did it when it was tried. The shell goes by the locale there: without one of UTF-8, it takes an umlaut for two.
+    #[test]
+    fn a_folder_with_more_than_ascii_in_its_name_is_found() {
+        let w = World::new();
+        let deep = format!("/code/{}/{}", "\u{1f980}".repeat(20), "d".repeat(180));
+        for (id, folder, kept) in [
+            ("a1", "/code/\u{fc}ml\u{e4}ut", "-code--ml-ut".to_owned()),
+            ("a2", "/code/a\u{1f980}b", "-code-a--b".to_owned()),
+            ("a3", "/code/\u{65e5}\u{672c}", "-code---".to_owned()),
+            ("a4", &deep, format!("-code-{}-{}-mwmz0y", "-".repeat(40), "d".repeat(153))),
+        ] {
+            let lines = format!("{}\n{}\n", json!({"type": "user", "cwd": folder}), json!({"type": "x"}));
+            w.write(&format!(".claude/projects/{kept}/{id}.jsonl"), &format!("{lines}{}\n", named("app")));
+            assert_eq!(Talk::latest(folder, "app").map(|talk| talk.id()).as_deref(), Some(id), "{folder}");
+        }
+    }
+
+    /// After /clear a session has a new conversation, without a name at first. One that is gone on with under a new id begins with what
+    /// was said before.
+    #[test]
+    fn a_chat_that_was_cleared_or_goes_on_under_a_new_id_is_found() {
+        let w = World::new();
+        let folder = "/code/app";
+        let told = |text: &str| json!({"type": "user", "cwd": folder, "timestamp": "2026-03-01T12:00:00Z", "message": {"content": text}});
+        let link = |number: i64| json!({"type": "pr-link", "prNumber": number, "prRepository": "me/app"});
+        let latest = |id: &str| {
+            assert_eq!(Talk::latest(folder, "app").map(|talk| talk.id()).as_deref(), Some(id));
+            assert_eq!(shell(r#"agent_latest "$1" app"#, &[folder], "").1, id);
+        };
+        talk(&w, "a1", folder, 100, &[named("app"), told("the brief"), link(7)]);
+        w.write(".claude/sessions/21.json", r#"{"pid": 21, "sessionId": "a1"}"#);
+        w.runs(21, 1, "claude --name app");
+        assert_eq!(is_open_elsewhere("a1", "w1:p1", None), Ok(true));
+
+        w.write(".claude/sessions/21.json", r#"{"pid": 21, "sessionId": "a2"}"#);
+        talk(&w, "a2", folder, 200, &[told("/clear"), link(8)]);
+        latest("a1");
+        assert_eq!((is_open_elsewhere("a1", "w1:p1", None), is_open_elsewhere("a2", "w1:p1", None)), (Ok(false), Ok(true)));
+        talk(&w, "a2", folder, 200, &[told("/clear"), link(8), named("app")]);
+        latest("a2");
+        // Each has only its own: who wants all of a session has to know both ids.
+        assert_eq!((pulls_of("a1").unwrap(), pulls_of("a2").unwrap()), ("me/app 7".to_owned(), "me/app 8".to_owned()));
+        assert!(Claude.was_told(folder, 0.0, "the brief"));
+
+        talk(&w, "a3", folder, 300, &[named("app"), told("the brief"), link(7), told("go on"), link(9)]);
+        latest("a3");
+        assert_eq!(pulls_of("a3").unwrap(), "me/app 7\nme/app 9");
     }
 
     #[test]
@@ -378,9 +547,54 @@ mod tests {
             ("a4", "w1:p1", None, false),
             ("a5", "w1:p1", None, false),
         ] {
-            assert_eq!(is_open_elsewhere(id, pane, process), open, "{id} {pane} {process:?}");
+            assert_eq!(is_open_elsewhere(id, pane, process), Ok(open), "{id} {pane} {process:?}");
             let process = process.map(|pid| pid.to_string()).unwrap_or_default();
             assert_eq!(shell(there, &[id, pane, &process], &panes).0, open, "in shell: {id} {pane} {process}");
         }
+    }
+
+    /// A second session on it would mix up both. The shell says no there.
+    #[test]
+    fn whether_it_is_open_can_be_unknown() {
+        let w = World::new();
+        let open = |id: &str| is_open_elsewhere(id, "w1:p1", Some(20)).map_err(|failed| failed.to_string());
+        let unknown = |id: &str, why: &str| {
+            let said = open(id).unwrap_err();
+            assert!(said.starts_with(why), "{id}: {said}");
+        };
+        w.runs(20, 1, "claude");
+        w.runs(21, 1, "claude --resume a1");
+        w.runs(22, 1, "vi notes");
+        assert_eq!(open("a1"), Ok(false)); // without any file of its own
+        w.write(".claude/sessions/21.json", r#"{"pid": 21, "sessionId": "a1"}"#);
+        w.with("herdr-down");
+        // What is known counts, also if someone else can't say.
+        assert_eq!(open("a1"), Ok(true));
+        unknown("a2", "herdr pane list: ");
+        w.without("herdr-down");
+        w.says("socket-says", r#"{"id": "heel", "result": {"rooms": []}}"#);
+        unknown("a2", "herdr pane list: its answer can't be read");
+        w.without("socket-says");
+        assert_eq!(open("a2"), Ok(false));
+
+        w.with("no-ps");
+        unknown("a1", "ps: that isn't installed");
+        assert_eq!(open("a2"), Ok(false)); // nobody is to be asked about
+        w.without("no-ps");
+
+        // One that is only half written, of this process, of none, and of one that isn't Claude Code. And a key, which isn't read.
+        for name in ["20.json", "22.json", "23.json", "21.key", "x.json"] {
+            w.write(&format!(".claude/sessions/{name}"), r#"{"pid": 2"#);
+        }
+        assert_eq!(open("a2"), Ok(false));
+        w.write(".claude/sessions/21.json", r#"{"pid": 21, "sess"#);
+        unknown("a2", ".claude/sessions/21.json: its answer can't be read");
+        w.write(".claude/sessions/21.json", r#"{"pid": 21, "session": "a2"}"#);
+        unknown("a2", ".claude/sessions/21.json: its answer can't be read");
+        w.write(".claude/sessions/21.json", r#"{"sessionId": "a2"}"#);
+        assert_eq!(open("a2"), Ok(true));
+        fs::remove_dir_all(w.folder().join(".claude/sessions")).unwrap();
+        w.write(".claude/sessions", "a file");
+        unknown("a2", ".claude/sessions: ");
     }
 }

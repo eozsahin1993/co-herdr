@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# skills/heel-kickoff/order.sh, by itself and through each kind of start: general first in
-# herdr's sidebar, then the coordinator, then the topics.
+# skills/heel-kickoff/order.sh through each kind of start: general first in herdr's sidebar, then the coordinator, then the
+# topics. What it moves is in dashboard/src/order/tests/ too, in a made-up world.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -14,7 +14,6 @@ other() { workspace "$1" "$T/elsewhere/$1" "${2:-$1}" idle "$T/code/other/.git";
 ours() { workspace "$1" "$T/worktrees/$1" "${2:-$1}"; }
 # sidebar <id>...: the workspaces, in that order.
 sidebar() { equals "$(jq -r .workspace_id "$FAKE/workspaces" | xargs)" "$*"; }
-moves() { equals "$(wc -l <"$FAKE/told" | xargs)" "$1"; }
 
 init_orders_a_new_project() {
   role; herdr_moves
@@ -84,43 +83,6 @@ slash_heel_orders_one_it_opens_again() {
   sidebar o1 g w-coordinator a
 }
 
-what_is_in_order_is_not_moved() {
-  herdr_moves
-  other o1; ours g general; other o2; ours c coordinator; ours a
-  passes "$order" a
-  moves 0
-  # Neither for a workspace that is no project's, or isn't there.
-  jq -nc '{workspace_id: "plain", label: "notes"}' >>"$FAKE/workspaces"
-  passes "$order" plain
-  passes "$order" gone
-  moves 0
-}
-
-only_two_out_of_order_stay_where_they_are() {
-  herdr_moves
-  other o1; ours c coordinator; ours g general; other o2
-  passes "$order" c
-  sidebar o1 g c o2
-}
-
-a_topic_named_general_is_a_topic() {
-  herdr_moves
-  ours a; ours d docs-foo-general; ours c coordinator
-  passes "$order" d
-  sidebar c a d
-}
-
-# As in a clone of a repo called my-coord: the main checkout's label ends like a coordinator's.
-a_repo_named_coord_keeps_its_main_checkout_in_place() {
-  herdr_moves
-  jq -nc --arg path "$repo" '{workspace_id: "main", label: "my-coord",
-    worktree: {is_linked_worktree: false, repo_key: ($path + "/.git"), checkout_path: $path}}' >>"$FAKE/workspaces"
-  other o1; ours a; ours c coordinator; ours g general
-  passes "$order" a
-  sidebar main o1 g c a
-  equals "$(jq -c .params.workspace_ids "$FAKE/told")" '["g","c"]'
-}
-
 a_start_goes_on_without_the_order() {
   role
   touch "$FAKE/lists-new"
@@ -136,6 +98,21 @@ a_start_goes_on_without_the_order() {
   equals "$out" ""
 }
 
+# As after a `git pull` that changed the program: it comes in the background, for the next time.
+without_the_program_nothing_waits_for_it() {
+  local clone="$T/clone"
+  mkdir -p "$clone/skills/heel-kickoff" "$clone/dashboard"
+  cp "$order" "$clone/skills/heel-kickoff/"; cp "$root/dashboard/binary.sh" "$root/dashboard/sources.sh" "$clone/dashboard/"
+  printf '#!/bin/bash\necho "it is fetched"; touch %q; sleep 5\n' "$T/fetched" >"$clone/dashboard/fetch.sh"; chmod +x "$clone/dashboard/fetch.sh"
+  SECONDS=0
+  passes "$clone/skills/heel-kickoff/order.sh" a 2>/dev/null; lacks "it is fetched"
+  (( SECONDS < 4 )) || fail "it waited for it"
+  for _ in {1..50}; do [[ ! -e $T/fetched ]] || return 0; sleep 0.1; done
+  fail "it isn't fetched"
+}
+
+a_wrong_call_prints_the_usage() { exits 2 "$order"; equals "$out" "usage: order.sh <workspace id>"; exits 2 "$order" a b; }
+
 check init_orders_a_new_project
 check init_orders_a_project_that_has_worktrees
 check without_general_the_coordinator_is_first
@@ -145,9 +122,7 @@ check a_new_topic_goes_after_them
 check resume_orders_even_what_it_leaves_alone
 check slash_heel_orders_too
 check slash_heel_orders_one_it_opens_again
-check what_is_in_order_is_not_moved
-check only_two_out_of_order_stay_where_they_are
-check a_topic_named_general_is_a_topic
-check a_repo_named_coord_keeps_its_main_checkout_in_place
 check a_start_goes_on_without_the_order
+check without_the_program_nothing_waits_for_it
+check a_wrong_call_prints_the_usage
 finish
