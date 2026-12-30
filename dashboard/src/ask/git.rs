@@ -200,6 +200,17 @@ impl At<'_> {
         Ok(common.trim_end_matches('\n').to_owned())
     }
 
+    /// Whether there is a branch of that name here.
+    pub fn has(&self, branch: &str) -> bool {
+        self.run(&["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok()
+    }
+
+    /// Where it gets from what others did. None if it was made here.
+    pub fn origin(&self) -> Option<String> {
+        let url = self.run(&["remote", "get-url", "origin"]).ok()?;
+        Some(url.trim_end_matches('\n').to_owned())
+    }
+
     /// The branch of its remote that new ones begin at. A repository made here, not cloned, doesn't know which one it is: then it's
     /// main, or the one that is checked out where there is no main.
     pub fn default_branch(&self) -> String {
@@ -208,8 +219,7 @@ impl At<'_> {
             let branch = branch.trim_end_matches('\n');
             Some(branch.strip_prefix("origin/").unwrap_or(branch).to_owned()).filter(|branch| !branch.is_empty())
         };
-        let has_main = || self.run(&["show-ref", "--verify", "--quiet", "refs/heads/main"]).is_ok();
-        let known = of("refs/remotes/origin/HEAD").or_else(|| if has_main() { None } else { of("HEAD") });
+        let known = of("refs/remotes/origin/HEAD").or_else(|| if self.has("main") { None } else { of("HEAD") });
         known.unwrap_or("main".to_owned())
     }
 

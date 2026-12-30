@@ -322,9 +322,10 @@ fn a_repository_made_here_has_a_branch_to_begin_at_too() {
     w.with("no-remote");
     passes(&["web-general", "--fresh"]);
     has(&start_of(&w, "web-general"), &["origin/main"]);
+    // Without a main, it's what the main checkout is on, and not its own branch.
     w.with("no-main");
     passes(&["web-general", "--fresh"]);
-    has(&start_of(&w, "web-general"), &["origin/web-general"]);
+    has(&start_of(&w, "web-general"), &["origin/main"]);
 }
 
 #[test]

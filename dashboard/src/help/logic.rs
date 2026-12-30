@@ -45,3 +45,22 @@ impl Page {
         })
     }
 }
+
+/// What is typed in Claude, and is no command here, nor the name of a coordinator.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Claudes {
+    Kickoff,
+    Cleanup,
+    Yourself,
+}
+
+impl Claudes {
+    pub fn of(word: &str) -> Option<Self> {
+        match word {
+            "kickoff" => Some(Claudes::Kickoff),
+            "cleanup" => Some(Claudes::Cleanup),
+            "yourself" => Some(Claudes::Yourself),
+            _ => None,
+        }
+    }
+}

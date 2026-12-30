@@ -68,35 +68,6 @@ a_plain_one_is_ended_and_continued() {
   not_called COMPACT; [[ ! -s $FAKE/compact-env ]] || fail "herdr was called with $(cat "$FAKE/compact-env")"
 }
 
-# init is still in shell, and this is not: both start it in the same way.
-its_options_are_those_of_a_new_start() {
-  prepare
-  ln -s "$root/dashboard" "$HOME/.config/heel/dashboard"
-  "$root/skills/heel-settings/settings.sh" --project app set Permissions manual >/dev/null
-  "$root/skills/heel-settings/settings.sh" --project app set "Compact at" 150k >/dev/null
-  "$root/skills/heel-settings/settings.sh" --project app set "Message color" theme >/dev/null
-  "$root/skills/heel-settings/settings.sh" --project app set "Coordinator model" "opus xhigh" >/dev/null
-  passes "$root/bin/heel" init "$repo"
-  local coord general
-  coord=$(start_of app-coord); general=$(start_of app-general)
-  : >"$FAKE/calls"; rm -f "$FAKE/panes"
-  workspace w1 "$FAKE/worktrees/app-coord" coordinator
-  workspace w2 "$FAKE/worktrees/app-general" general
-  pane pNew w1 "$FAKE/worktrees/app-coord" c1
-  pane pNew2 w2 "$FAKE/worktrees/app-general" c2
-  chat c1 "$FAKE/worktrees/app-coord" app
-  chat c2 "$FAKE/worktrees/app-general" app-general
-  resume app
-  has "as app on the phone, model opus, effort xhigh"
-  equals "$(start_of app-coord)" "$coord --resume c1"; called "--model opus --effort xhigh --resume c1"
-  equals "$(start_of app-general)" "${general/--pane pNew /--pane pNew2 } --resume c2"
-  not_called "agent prompt app-general"
-  [[ $(start_of app-coord) == *'"autoCompactWindow":150000'* ]] || fail "it doesn't compact at 150k: $(start_of app-coord)"
-  [[ $(start_of app-coord) == *heel-theme* && $(start_of app-general) == *heel-theme* ]] || fail "not both have the color"
-  [[ $(start_of app-general) != *autoCompactWindow* ]] || fail "general compacts early too"
-  [[ $(start_of app-general) != *enableArtifact* ]] || fail "general goes without too"
-}
-
 # --- Typed in the pane that it belongs in ---
 
 # typed_in <pane> [<argument>...]: heel resume as someone types it there: it's in front in that pane for as long as it runs.
@@ -274,7 +245,6 @@ one_that_waits_holds_up_no_other() {
 
 if [[ $# -gt 0 ]]; then for name in "$@"; do check "$name"; done; finish; fi
 check a_plain_one_is_ended_and_continued
-check its_options_are_those_of_a_new_start
 check typed_in_its_own_pane_it_comes_back_there
 check the_others_come_back_as_before
 check what_fails_there_is_said_before_or_in_herdr

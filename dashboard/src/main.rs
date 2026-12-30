@@ -23,7 +23,8 @@
 //!     heel resume <words>...                    brings sessions back after a restart of herdr, for bin/heel
 //!     heel open [<folder>]                      goes to a project's coordinator, or starts one, for bin/heel
 //!     heel start-coordinator [<word>]           what /heel does, for skills/heel/start.sh
-//!     heel bring-back <words>...                the coordinator that a project has already, for bin/init.sh
+//!     heel init <words>...                      starts a project's coordinator, and what it needs for that, for bin/heel
+//!     heel coordinator <name> <words>...        starts one of that name: `heel <name>`, for bin/heel
 //!     heel sidebar [<flag>]                     the lines in herdr's config for Heel's look, for dashboard/sidebar.sh
 //!     heel key [<flag>]                         the key in herdr's config that opens the coordinator, for bin/heel
 //!     heel guard                                Claude Code's hook for coordinators, for bin/guard.sh
@@ -62,6 +63,7 @@ mod help;
 mod herdr_config;
 mod hook;
 mod hourly;
+mod init;
 mod installed;
 mod layout;
 mod lead;
@@ -96,6 +98,7 @@ mod waiting;
 mod watch_ci;
 
 use agents::claude_theme;
+use init::By;
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -187,7 +190,8 @@ fn main() {
         ["resume", ref words @ ..] => resume::run(words),
         ["open", ref words @ ..] => open::run(words),
         ["start-coordinator", ref words @ ..] => open::skill(words),
-        ["bring-back", ref words @ ..] => open::bring_back(words),
+        ["init", ref words @ ..] => init::run(By::Init, words),
+        ["coordinator", ref words @ ..] => init::run(By::Name, words),
         ["sidebar", ref words @ ..] => herdr_config::run_sidebar(words),
         ["key", ref words @ ..] => herdr_config::run_key(words),
         ["order", ref words @ ..] => order::run(words),

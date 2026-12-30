@@ -4,7 +4,6 @@
 
 # show_help [<command>]: shows it, and ends there.
 show_help() {
-  for_claude "${1:-}"
   # shellcheck source=dashboard/binary.sh
   source "$(dirname "$self")/../dashboard/binary.sh"
   run_program help "$@"

@@ -298,8 +298,7 @@ A coordinator that already runs gets the hook at its next start: close its Claud
 Who calls whom, and which files the sessions talk through, is on [a page of its own](map.md).
 
 ```
-bin/heel                 the command: starts a coordinator with Remote Control, the role and its own worktree
-bin/init.sh              what heel init sees to first: logins, trust, herdr itself
+bin/heel                 the command: hands on to the program, which starts a coordinator, or to the scripts beside it
 bin/key.sh               takes that key out of herdr's config, for heel uninstall
 bin/uninstall.sh         heel uninstall
 bin/version.sh           heel --version and heel update
@@ -308,6 +307,7 @@ bin/guard.sh             the hook that refuses a coordinator changes
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 skills/                  the skills above
 dashboard/               the panes beside a coordinator, in Rust, and the status line that saves the limits
+dashboard/src/init/      heel init and heel <name>: logins, trust, the settings, herdr itself, and the start
 dashboard/src/open/      heel open, /heel, and what the key in herdr does
 dashboard/src/resume/    heel resume: brings coordinators back after a restart of herdr
 agents/                  what is special about Claude Code, and how to add another agent

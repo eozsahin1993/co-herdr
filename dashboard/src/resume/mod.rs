@@ -18,14 +18,14 @@
 
 pub mod data;
 pub mod logic;
-mod view;
+pub mod view;
 
 use crate::agents::claude_starts::resumes;
 use crate::agents::claude_talks::{is_open_elsewhere, Process, Talk};
 use crate::agents::{self, Agent, COORDINATORS};
 use crate::ask::beside::side_by_side;
 use crate::ask::prompt::{self, Ended};
-use crate::ask::{self, forget, git, go_on_as, herdr, lock, pause, Result as Asked, Why};
+use crate::ask::{self, forget, git, go_on_as, herdr, lock, pause, Failed, Result as Asked, Why};
 use crate::shared::pane::Pane;
 use crate::shared::prompt::Empty;
 use crate::start::Stop;
@@ -111,6 +111,13 @@ impl Said {
         self.lines.push(line);
     }
 
+    /// What a command said, before it's said here what failed with it.
+    pub fn words_of(&mut self, failed: &Failed) {
+        if matches!(&failed.why, Why::Ended(_, words) if !words.trim().is_empty()) {
+            self.note(failed.why.to_string());
+        }
+    }
+
     /// All of it, as a message begins that has `heel: ` in front.
     pub fn all(&self) -> String {
         let all = self.lines.join("\n");
@@ -139,9 +146,9 @@ pub fn run(words: &[&str]) -> ! {
     }))
 }
 
-/// Brings back the one of that name in that workspace, for another command. False if it isn't back, as that says then.
-pub fn one(who: &str, space: &str, fresh: bool, said: &mut Said) -> bool {
-    let its = Typed { wanted: Some(who), only: Some(space), into: None, fresh };
+/// Brings back the one of that name, in that workspace if one is given, for another command. False if it isn't back, as that says then.
+pub fn one(who: &str, space: Option<&str>, fresh: bool, said: &mut Said) -> bool {
+    let its = Typed { wanted: Some(who), only: space, into: None, fresh };
     let ended = typed(&its, said).and_then(|last| match last {
         Last::Ends(status) => Ok(status),
         Last::Leaves(words, status) => Ok(data::leaves(&words).map(|()| status)?),
@@ -611,15 +618,17 @@ impl One<'_> {
         self.says(view::back(its.with_talk, &options.name, &options.model, &options.effort, at));
         settle(self.session, &pane, to.empty.as_ref(), self.said);
         if !self.session.is_general() {
-            let text = if its.with_talk { view::RESTARTED } else { view::STARTED };
-            if let Err(failed) = herdr::sets_going(who, text) {
-                if matches!(&failed.why, Why::Ended(_, words) if !words.trim().is_empty()) {
-                    self.said.note(failed.why.to_string());
-                }
-                self.said.note(view::not_told(who));
-            }
+            sets_going(who, if its.with_talk { view::RESTARTED } else { view::STARTED }, self.said);
         }
         Ok(Back::There)
+    }
+}
+
+/// Tells a coordinator that has just come up what to do first.
+pub fn sets_going(who: &str, text: &str, said: &mut Said) {
+    if let Err(failed) = herdr::sets_going(who, text) {
+        said.words_of(&failed);
+        said.note(view::not_told(who));
     }
 }
 
