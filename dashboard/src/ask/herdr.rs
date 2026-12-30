@@ -105,6 +105,13 @@ pub fn screen(pane: &str) -> Result<String> {
     run("herdr", &["pane", "read", pane, "--source", "visible"])
 }
 
+/// From now on it starts the Claude in that pane again with that command, once herdr was started again itself.
+pub fn starts_again_with(pane: &str, id: &str, command: &[&str]) -> Result<Value> {
+    let said = json!({"pane_id": pane, "source": "turns", "agent": "claude", "agent_session_id": id, "resume_argv": command});
+    let words = ["pane", "report-agent-session", pane, "--source", "turns", "--agent", "claude", "--agent-session-id", id, "--"];
+    ask_or_run("pane.report_agent_session", said, &[&words, command].concat())
+}
+
 /// How wide it is, for its own bar, which it sets these for.
 pub fn width() -> Option<f64> {
     let command = set("HERDR_BIN_PATH").unwrap_or("herdr".to_owned());

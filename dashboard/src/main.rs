@@ -8,6 +8,7 @@
 //!     heel theme                                the colors, each by its name, for a script that shows some
 //!     heel theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
 //!     heel tell <request>                       sends herdr's socket that JSON, for open.sh and order.sh
+//!     heel hook [begun]                         writes down the turns of a lead or a worker, for skills/heel-watch/hook.sh
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
 //!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
 //!                                               settings in that folder
@@ -25,6 +26,7 @@ mod claude;
 mod claude_theme;
 mod colors;
 mod go;
+mod hook;
 mod pane;
 mod press;
 mod quiet;
@@ -65,20 +67,24 @@ pub fn clone() -> &'static Path {
     })
 }
 
-/// The folder of Heel's own files. Only bin/installed.sh knows it, so it's asked, once.
+/// The folder of Heel's own files.
 pub fn data() -> &'static str {
+    let script = || clone().join("bin/installed.sh");
+    known_data().unwrap_or_else(|| fail(&format!("heel: {} doesn't say where Heel's files are", script().display())))
+}
+
+/// The same, for what goes on without it. Only bin/installed.sh knows it, so it's asked, once.
+pub fn known_data() -> Option<&'static str> {
     #[cfg(test)]
     if let Some(data) = world::data() {
-        return data; // never the real one, and the tests' program is in no clone's dashboard/bin/
+        return Some(data); // never the real one, and the tests' program is in no clone's dashboard/bin/
     }
-    static DATA: OnceLock<String> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let script = clone().join("bin/installed.sh");
-        match run(&script.to_string_lossy(), &[]) {
-            Ok(data) if !data.trim().is_empty() => data.trim_end_matches('\n').to_owned(),
-            _ => fail(&format!("heel: {} doesn't say where Heel's files are", script.display())),
-        }
-    })
+    static DATA: OnceLock<Option<String>> = OnceLock::new();
+    let ask = || {
+        let data = run(&clone().join("bin/installed.sh").to_string_lossy(), &[]).ok()?;
+        Some(data.trim_end_matches('\n').to_owned()).filter(|data| !data.trim().is_empty())
+    };
+    DATA.get_or_init(ask).as_deref()
 }
 
 /// Where the scripts and the panes remember things.
@@ -113,6 +119,7 @@ fn main() {
                 fail(&format!("heel: couldn't write Claude's theme: {error}"))
             }
         }
+        ["hook", ref words @ ..] => hook::run(words),
         ["quiet", ref words @ ..] => quiet::run(words),
         ["tell", request] => {
             if !herdr::tell(request).is_ok_and(|answer| !answer.is_empty()) {

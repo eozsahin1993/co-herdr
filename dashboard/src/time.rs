@@ -40,6 +40,21 @@ pub fn clock(at: f64, now: f64) -> String {
     String::from_utf8_lossy(&text[..length]).into_owned()
 }
 
+/// That time as C has it, in UTC: "Tue Mar 10 00:00:00 2026".
+#[cfg(any(target_os = "macos", test))]
+pub fn in_utc(seconds: u64) -> Option<String> {
+    let seconds = libc::time_t::try_from(seconds).ok()?;
+    let (mut day, mut text) = (MaybeUninit::<libc::tm>::uninit(), [0_u8; 32]);
+    // SAFETY: each gets valid pointers, and the tm is only read once it's set. The text has room for it.
+    let length = unsafe {
+        if libc::gmtime_r(&seconds, day.as_mut_ptr()).is_null() {
+            return None;
+        }
+        libc::strftime(text.as_mut_ptr().cast(), text.len(), c"%a %b %e %H:%M:%S %Y".as_ptr(), day.as_ptr())
+    };
+    (length > 0).then(|| String::from_utf8_lossy(&text[..length]).into_owned())
+}
+
 /// Seconds of a time such as 2026-03-01T12:00:00.000Z, or with an offset such as +01:00 at its end.
 pub fn parse(text: &str) -> Option<f64> {
     let (date, time) = text.split_once('T')?;
@@ -78,6 +93,12 @@ mod tests {
         assert_eq!(parse("2000-03-01T00:00:00Z"), Some(951_868_800.0));
         assert_eq!(parse("yesterday"), None);
         assert_eq!(parse("2026-12-26T01:00"), None);
+    }
+
+    #[test]
+    fn a_time_in_utc_is_as_ps_says_it() {
+        assert_eq!(in_utc(0).as_deref(), Some("Thu Jan  1 00:00:00 1970"));
+        assert_eq!(in_utc(1_709_251_199).as_deref(), Some("Thu Feb 29 23:59:59 2024"));
     }
 
     #[test]

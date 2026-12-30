@@ -62,6 +62,12 @@ pub fn all(common: &Path, here: &HashSet<&str>) -> Vec<Its> {
     found
 }
 
+/// The worktree that such a file is about. None if that isn't in git, or gone.
+pub fn tree_of(file: &Path) -> Option<PathBuf> {
+    let turns = file.parent().filter(|folder| folder.ends_with("turns"))?;
+    tree(turns.parent()?)
+}
+
 /// When it was written, in seconds since 1970.
 fn written(file: &Path) -> Option<f64> {
     Some(fs::metadata(file).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs_f64())
@@ -113,15 +119,24 @@ fn in_log(line: &str) -> Vec<&str> {
 
 /// Whether hooks write to its file, for the agent that runs now: they do as long as that process runs.
 pub fn has_hooks(record: &Record) -> bool {
-    let Some(pid) = record.pid.filter(|pid| *pid > 0).and_then(|pid| libc::pid_t::try_from(pid).ok()) else { return false };
+    let Some((pid, number)) = record.pid.and_then(|pid| Some((pid, number(pid)?))) else { return false };
     // SAFETY: with the signal 0 it only says whether it could be sent.
-    let runs = unsafe { libc::kill(pid, 0) } == 0;
+    let runs = unsafe { libc::kill(number, 0) } == 0;
     let same = |began: &str| began.is_empty() || started(pid).as_deref() == Some(began);
     runs && record.pid_began.as_deref().is_none_or(same)
 }
 
+/// As a number that a process can have.
+fn number(pid: i64) -> Option<libc::pid_t> {
+    libc::pid_t::try_from(pid).ok().filter(|pid| *pid > 0)
+}
+
 /// When that process started, in the words of `started` in bin/lock.sh.
-fn started(pid: libc::pid_t) -> Option<String> {
+pub fn started(pid: i64) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    if let Some(began) = number(pid).and_then(began) {
+        return Some(began);
+    }
     let pid = pid.to_string();
     if let Ok(stat) = fs::read(format!("/proc/{pid}/stat")) {
         let stat = String::from_utf8_lossy(&stat).into_owned();
@@ -131,8 +146,20 @@ fn started(pid: libc::pid_t) -> Option<String> {
     Some(began.trim_end().to_owned())
 }
 
+/// The same as `ps -o lstart=` says it, without starting that: a hook asks at each turn. None for a process of someone else.
+#[cfg(target_os = "macos")]
+fn began(pid: libc::pid_t) -> Option<String> {
+    let mut about = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
+    let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: it has room for as much as it says, and is only read if all of it was written. Zeros are fine in it as well.
+    let about = unsafe {
+        let got = libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, about.as_mut_ptr().cast(), size);
+        (got == size).then(|| about.assume_init())?
+    };
+    crate::time::in_utc(about.pbi_start_tvsec)
+}
+
 /// One change at a time, and never half a file: others read it at any moment, and nobody else on this computer may.
-#[cfg_attr(not(test), expect(dead_code, reason = "hook.sh is the first that writes with it, once that has moved"))]
 pub fn change(file: &Path, change: impl FnOnce(&mut Record)) -> Result<()> {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let failed = |why: String| Failed::new(format!("turns/{name}"), Why::Broken(why));

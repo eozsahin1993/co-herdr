@@ -132,6 +132,12 @@ fn the_made_up_git_answers_as_the_real_one() {
     // All that quiet.sh and the report ask: with CI to look closer at, with more runs than fit in a list, and without GitHub.
     w.notes("feat/x", "feat-x", r#"{"version": 1, "user_wrote": 1}"#);
     assert_eq!(crate::quiet::lines().unwrap().len(), 3);
+    // And the hook: one that is held, and one that isn't, or has other marks.
+    for (branch, held) in [("feat/new", Some("true")), ("feat/x", None), ("fix/y", None)] {
+        let path = format!("{root}/worktrees/app/{}", branch.replace('/', "-"));
+        assert_eq!(crate::ask::git::kept(&path, branch, "coordHold").as_deref(), held);
+        assert_eq!(crate::ask::git::at(&path).0, branch);
+    }
     let head = w.head("feat/x");
     w.state().made.insert(head, 1_772_409_600);
     w.open("feat/x", 1, at_head(&w, "feat/x", checks("CANCELLED")));

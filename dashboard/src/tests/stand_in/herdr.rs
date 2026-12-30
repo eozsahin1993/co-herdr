@@ -56,7 +56,12 @@ pub fn answer(files: &mut Files, request: &Value) -> Option<Value> {
         "pane.report_metadata" if files.text("closed").is_some_and(|closed| params["pane_id"] == closed.trim_end()) => {
             return error("pane_not_found", "no such pane");
         }
-        "pane.report_metadata" | "workspace.report_metadata" | "agent.view.set" | "agent.focus" | "pane.focus" => json!({}),
+        "pane.report_metadata"
+        | "workspace.report_metadata"
+        | "agent.view.set"
+        | "agent.focus"
+        | "pane.focus"
+        | "pane.report_agent_session" => json!({}),
         "events.subscribe" => json!({}),
         _ => return None,
     };

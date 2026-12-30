@@ -73,6 +73,8 @@ pub struct State {
     /// What waiting.sh finds of a branch that another one waits for: what it's called now, and its state. Else it's open.
     /// With the state "", it says nothing of that wait.
     pub stands: HashMap<String, (String, String)>,
+    /// What the heel-review skill's hook.sh answers.
+    pub review_hook: String,
     /// What git was asked, and its answer.
     pub git: Vec<(Vec<String>, Option<String>)>,
     /// Those with a time: commits, for git show.
@@ -154,6 +156,7 @@ pub fn end_of(command: &str, args: &[&str], input: Option<&str>) -> Option<Resul
                 Some(if input.is_some_and(|screen| screen.contains(" shell ·")) { Said::nothing() } else { Said::fails(1, "") })
             }
             (script, ["--facts"]) if script.ends_with("skills/heel-watch/waiting.sh") => Some(Said::text(&state.waiting())),
+            (script, []) if script.ends_with("skills/heel-review/hook.sh") => Some(Said::text(&state.review_hook)),
             _ => None,
         };
         let said = said.unwrap_or_else(|| panic!("not known here: {command} {args:?}"));
@@ -223,6 +226,11 @@ impl State {
                     |(name, value): (&String, &String)| format!("branch.{}.{} {value}\n", branch.name, name.to_lowercase());
                 branch.marks.iter().map(mark).collect()
             }),
+            ["-C", _, "config", "--get", name] => {
+                let (branch, mark) = name.strip_prefix("branch.")?.rsplit_once('.')?;
+                let marks = &repo.branches.iter().find(|one| one.name == branch)?.marks;
+                marks.iter().find(|(name, _)| name.eq_ignore_ascii_case(mark))?.1.clone() + "\n"
+            }
             ["config", "--local", "--get", "coord.queue"] => format!("{}\n", repo.queue.as_ref()?),
             ["config", "--get-regexp", r"^remote\..*\.url$"] => format!("remote.origin.url {}\n", repo.remote),
             ["for-each-ref", "refs/remotes/origin", "--format=%(refname:lstrip=3) %(objectname)"] => {
@@ -327,6 +335,7 @@ impl World {
             breaks: "",
             processes: vec![],
             stands: HashMap::new(),
+            review_hook: String::new(),
             git: vec![],
             made: HashMap::new(),
         };
