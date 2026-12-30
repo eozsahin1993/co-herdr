@@ -231,6 +231,12 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             ("gh", _) => github::run(&mut state.files, args),
             ("claude", _) => claude::run(&mut state.files, args),
             ("herdr", _) if state.files.has("herdr-down") && args != ["server"] => Some(Said::fails(1, "")),
+            // `herdr-slow`: it's there, but the socket gives no answer, nor the first command that begins with that.
+            ("herdr", _) if state.files.text("herdr-slow").is_some_and(|slow| args.join(" ").starts_with(&slow)) => {
+                state.files.remove("herdr-slow");
+                state.now += limit.as_secs_f64();
+                return Some(Err(Why::TooLong(limit)));
+            }
             // `herdr-hangs`: it's there, but gives no answer from that call on.
             ("herdr", _) if state.files.text("herdr-hangs").is_some_and(|from| args.join(" ").starts_with(&from)) => {
                 state.files.put("herdr-hangs", "");
@@ -373,7 +379,7 @@ pub fn herdr_answers(request: &str) -> Option<io::Result<String>> {
         let mut state = here.state.borrow_mut();
         let request: Value = serde_json::from_str(request).unwrap();
         assert!(state.breaks != "herdr" && request["method"] != state.breaks, "it breaks off here");
-        if state.files.has("herdr-down") {
+        if state.files.has("herdr-down") || state.files.has("herdr-slow") {
             return None; // and nobody heard it
         }
         let says = state.files.text("socket-says");

@@ -32,23 +32,32 @@ pub fn is_there() -> bool {
     set("HERDR_ENV").as_deref() == Some("1")
 }
 
+/// One that this program began, and whether it's gone again. It is at once if there was one already.
+pub struct Begun(Box<dyn FnMut() -> bool>);
+
 /// Starts it in the background, at home, where it goes on when this terminal closes. It takes a moment until it answers.
-pub fn begins() -> Result<()> {
+pub fn begins() -> Result<Begun> {
     let args = ["server"];
     if cfg!(test) {
-        return run("herdr", &args).map(drop); // the made-up one
+        let is_gone = run("herdr", &args).is_err(); // the made-up one
+        return Ok(Begun(Box::new(move || is_gone)));
     }
-    super::beside::outlives_in(Some(&crate::home()), Path::new("/dev/null"), "herdr", &args).map(drop)
+    let mut its = super::beside::outlives_in(Some(&crate::home()), Path::new("/dev/null"), "herdr", &args)?;
+    Ok(Begun(Box::new(move || its.is_over())))
+}
+
+impl Begun {
+    /// Ends it, with all that runs in it. Never another one, which herdr's own command would end too.
+    pub fn ends(mut self) {
+        if !self.0() {
+            let _ = run("herdr", &["server", "stop"]);
+        }
+    }
 }
 
 /// This program becomes herdr, in this terminal. Gives why that failed: else it never returns.
 pub fn takes_over() -> Failed {
     super::go_on_as("herdr", &[])
-}
-
-/// Ends it, with all that runs in it.
-pub fn ends() -> Result<()> {
-    run("herdr", &["server", "stop"]).map(drop)
 }
 
 /// Whether this runs in the tab of a worker, where start-worker.sh has herdr set that.

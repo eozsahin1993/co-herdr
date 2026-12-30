@@ -94,7 +94,7 @@ fn init(by: By, words: &[&str], said: &mut Said) -> Result<Last, Stop> {
         project: data::name_of(&place.folder, !no_repo, &name),
         base: None,
         in_terminal: ask::is_in_terminal(),
-        started_herdr: false,
+        herdr: None,
         busy: None,
         agent,
         start,
@@ -153,8 +153,8 @@ struct Starts<'a> {
     agent: &'static dyn Agent,
     /// Whether there is a user to ask, who sees how it goes.
     in_terminal: bool,
-    /// Whether herdr didn't run before.
-    started_herdr: bool,
+    /// The herdr that this has begun, if none ran before.
+    herdr: Option<herdr::Begun>,
     busy: Option<Busy>,
     said: &'a mut Said,
 }
@@ -327,10 +327,7 @@ impl Starts<'_> {
             return Ok(());
         }
         self.busy(view::STARTS_HERDR);
-        self.started_herdr = true;
-        if !data::starts_herdr() {
-            return Err(view::NO_HERDR.to_owned().into());
-        }
+        self.herdr = Some(data::starts_herdr().ok_or_else(|| view::NO_HERDR.to_owned())?);
         self.done(view::HERDR_RUNS);
         Ok(())
     }
@@ -447,8 +444,8 @@ impl Starts<'_> {
             // It closes, and there is no command to run again.
             Look::Left if in_window => Ok(Some(Last::Ends)),
             Look::Left => {
-                if self.started_herdr {
-                    let _ = herdr::ends();
+                if let Some(begun) = self.herdr.take() {
+                    begun.ends();
                 }
                 self.note(view::LEFT);
                 Err(Stop(String::new(), 1))

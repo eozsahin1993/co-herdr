@@ -55,18 +55,16 @@ pub fn has_dashboard() -> bool {
     ask::is_program(&Path::new(crate::data()).join("dashboard/open.sh"))
 }
 
-/// Starts herdr in the background, and waits until it answers. False if it doesn't.
-pub fn starts_herdr() -> bool {
-    if herdr::begins().is_err() {
-        return false;
-    }
+/// Starts herdr in the background, and waits until it answers. None if it doesn't.
+pub fn starts_herdr() -> Option<herdr::Begun> {
+    let begun = herdr::begins().ok()?;
     for _ in 0..60 {
         if herdr::spaces().is_ok() {
-            return true;
+            return Some(begun);
         }
         ask::pause(Duration::from_millis(250));
     }
-    false
+    None
 }
 
 /// Shows the user the table of the settings, in the terminal, and says how they left it.

@@ -199,6 +199,13 @@ fn leaving_the_settings_starts_nothing() {
     w.says("table-ends", "130");
     let (ended, _) = heel(By::Init, &[&app(&w)]);
     assert_eq!((ended, calls(&w, "herdr server")), (Err(1), vec!["herdr server".to_owned(), "herdr server stop".to_owned()]));
+    // But not one that was there before, and only took too long to answer: all that runs in it would end.
+    let w = first_time();
+    w.state().sets.remove("HERDR_ENV");
+    w.says("herdr-slow", "workspace list");
+    w.says("table-ends", "130");
+    let (ended, _) = heel(By::Init, &[&app(&w)]);
+    assert_eq!((ended, calls(&w, "herdr server")), (Err(1), vec!["herdr server".to_owned()]));
     // In the window of herdr's key there is no command to run again.
     let w = first_time();
     w.state().sets.insert("HERDR_PLUGIN_ENTRYPOINT_ID", "open".to_owned());
