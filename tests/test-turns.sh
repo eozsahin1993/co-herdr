@@ -190,6 +190,15 @@ locked() {
 }
 unlocked() { kill "$has"; wait "$has" 2>/dev/null || true; }
 
+# ended_at <file> <command>...: that gets $T/input, and TERM with all that it has started as soon as that file is there.
+ended_at() {
+  local at=$1; shift
+  # shellcheck disable=SC2016  # perl's
+  PATH="$T/bin:$PATH" "${real:-perl}" -e 'setpgrp(0, 0); exec @ARGV' "$@" <"$T/input" >/dev/null 2>&1 & local pid=$!
+  until [[ -e $at ]]; do sleep 0.02; done
+  kill -TERM -- "-$pid"; wait "$pid" 2>/dev/null || true
+}
+
 # A turn that can't be written down isn't dropped in silence: a merge goes by what the file says.
 what_cant_be_written_down_leaves_nobody_knowing() {
   lead; asks; stop "Done."; equals "$(talks)" ""; cp "$TURN_FILE" "$T/kept"
@@ -211,6 +220,24 @@ what_cant_be_written_down_leaves_nobody_knowing() {
   # The end of a session is nothing to go by, unless the user closed it.
   asks; stop; PATH="$T/bin:$PATH" event SessionEnd '{reason: "other"}'; is_known
   PATH="$T/bin:$PATH" event SessionEnd '{reason: "prompt_input_exit"}'; nobody_knows
+  # What the user wrote is in the file, but its hook was killed before the older mark was gone.
+  rm "$T/bin/mv"; asks; mark; sleep 0.2; local at; at=$(jq -n 'now - 0.1')
+  printf '#!/bin/sh\ncase "$*" in *.unknown.*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v rm)" >"$T/bin/rm"; chmod +x "$T/bin/rm"
+  PATH="$T/bin:$PATH" prompt "wait, not yet"; nobody_knows; stop; is_known; equals "$(kept ".user_wrote > $at")" true
+}
+
+# In many languages a number has a comma, also in what stat says.
+when_a_mark_was_made_is_known_in_each_language() {
+  lead; mark; local own; own=$(command -v stat); mkdir "$T/bin"
+  newest() { bash -c 'source "$0"; turn_newest "$1".unknown.*' "$watch/turn.sh" "$TURN_FILE"; }
+  local at; at=$(newest); [[ $at == *.* ]] || fail "$at"
+  cat >"$T/bin/stat" <<EOF
+#!/usr/bin/env bash
+[[ \$1 == -c ]] || exit 1
+at=\$(LC_ALL=C "$own" -c %.9Y "\$3" 2>/dev/null || "$own" -f %Fm "\$3") || exit 1
+echo "\${at%.*}"; if [[ \${LC_ALL:-} == C ]]; then echo "\$at"; else echo "\${at/./,}"; fi
+EOF
+  chmod +x "$T/bin/stat"; sleep 0.1; equals "$(unset LC_ALL; PATH="$T/bin:$PATH" newest)" "$at"
 }
 
 # What a worker's hook couldn't write down counts from then on, and not from when its file was last written.
@@ -231,14 +258,6 @@ a_hook_waits_only_once_and_nothing_ends_it_halfway() {
   PATH="$T/bin:$PATH" TURN_LOCK=1 stop; let_go; equals "$(cat "$T/waits")" waits; nobody_knows
   unlocked; rm "$T/has"; asks; is_known; locked; rm "$T/waits"
   jq -nc '{hook_event_name: "UserPromptSubmit", prompt: "use blue"}' >"$T/input"
-  # ended_at <file> <command>...: that gets the prompt, and TERM with all that it has started as soon as that file is there.
-  ended_at() {
-    local at=$1; shift
-    # shellcheck disable=SC2016  # perl's
-    PATH="$T/bin:$PATH" "$real" -e 'setpgrp(0, 0); exec @ARGV' "$@" <"$T/input" >/dev/null 2>&1 & local pid=$!
-    until [[ -e $at ]]; do sleep 0.02; done
-    kill -TERM -- "-$pid"; wait "$pid" 2>/dev/null || true
-  }
   export TURN_LOCK=2; ended_at "$T/waits" "$hook"; nobody_knows; unlocked; asks; is_known
   # In the middle of writing.
   printf '#!/bin/sh\n: >"%s"\nsleep 0.5\nexec "%s" "$@"\n' "$T/writes" "$(command -v mv)" >"$T/bin/mv"; chmod +x "$T/bin/mv"
@@ -250,6 +269,18 @@ a_hook_waits_only_once_and_nothing_ends_it_halfway() {
   local i; for (( i = 0; i < 200; i++ )); do [[ $(kept .told) != 5 || -L $TURN_FILE.lock ]] || break; sleep 0.05; done
   equals "$(kept .told)" 5
   equals "$(ls -A "${TURN_FILE%/*}")" $'.lock\nfeat-x.json'
+}
+
+# Both the review's hook and what tells herdr how to start it again ask herdr.
+a_herdr_that_doesnt_answer_keeps_no_hook_going() {
+  lead; prompt "hello"; mkdir "$T/bin"; printf '#!/bin/sh\n: >"%s"\nexec sleep 30\n' "$T/hangs" >"$T/bin/herdr"; chmod +x "$T/bin/herdr"
+  export HERDR_PANE_ID=w1; local reviews; reviews="$(bash -c 'source "$1"; echo "$data"' _ "$root/bin/installed.sh")/state/reviews"; mkdir -p "$reviews"
+  jq -nc '{kind: "diff", by: "", pane: "w1", branch: "feat/x", commit: "abc", repo: "x"}' >"$reviews/$CLAUDE_PID-11.json"
+  jq -nc '{hook_event_name: "Stop", session_id: "abc-1", last_assistant_message: "Done.", background_tasks: []}' >"$T/input"
+  local began=$SECONDS; ended_at "$T/hangs" "$hook"; equals "$(kept .turn.how)" '"done"'
+  rm "$T/hangs" "$reviews/$CLAUDE_PID-11.json"; prompt "hello"; echo '{}' >"${TURN_FILE%.json}.settings.json"
+  TURN_START='["claude", "--resume", "<conversation>"]' ended_at "$T/hangs" "$hook"; equals "$(kept .turn.how)" '"done"'
+  (( SECONDS - began < 25 )) || fail "it went on for $((SECONDS - began)) seconds"
 }
 
 # It's over, and that is all that anybody can say.
@@ -340,7 +371,9 @@ check nor_a_worker_or_a_session_without_a_file_for_it
 check nor_where_that_cant_be_written_down
 check what_cant_be_written_down_leaves_nobody_knowing
 check nor_what_a_worker_couldnt_write_down
+check when_a_mark_was_made_is_known_in_each_language
 check a_hook_waits_only_once_and_nothing_ends_it_halfway
+check a_herdr_that_doesnt_answer_keeps_no_hook_going
 check wait_agent_says_that_nobody_knows
 check one_that_was_killed_while_it_wrote_stops_nobody
 check two_at_once_lose_nothing

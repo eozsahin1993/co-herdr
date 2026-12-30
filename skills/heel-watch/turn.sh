@@ -56,23 +56,24 @@ turn_tree() {
   echo "$tree"
 }
 
-# turn_read <file> <jq filter> [<jq options>...]: nothing if there is no file, one of another version, or if nobody knows (turn_unknown).
+# turn_read <file> <jq filter> [<jq options>...]: nothing if there is no file, one of another version or that can't be read, also if
+# that is so only behind its first JSON, or if nobody knows (turn_unknown).
 turn_read() {
   local file=$1 filter=$2; shift 2
   [[ -r $file ]] && ! turn_unsure "$file" || return 0
   # holds: whether its next turn comes by itself, as a job of its own runs, or a wake-up is due. What it has scheduled
   # again and again doesn't: that never ends.
   # unfinished: see turn_unfinished.
-  jq -r "$@" "def holds: .turn.waits // [] | any(.[]; .type != \"cron\" or .once);
+  jq -rs "$@" "def holds: .turn.waits // [] | any(.[]; .type != \"cron\" or .once);
     def unfinished: .turn != null and (.turn.ended == null or .turn.how == \"died\"
       or (.turn.how == \"done\" and .turn.left == null and holds and (.handover == null or .handover.turn != .turn.n)));
-    select(.version == 1) | $filter" "$file" 2>/dev/null || true
+    select(length == 1) | .[0] | select(.version == 1) | $filter" "$file" 2>/dev/null || true
 }
 
 # turn_session <file>: the conversation that it was last in. That is so also if nobody knows the rest.
 turn_session() {
   [[ -r $1 ]] || return 0
-  jq -r 'select(.version == 1) | .session // empty' "$1" 2>/dev/null || true
+  jq -rs 'select(length == 1) | .[0] | select(.version == 1) | .session // empty' "$1" 2>/dev/null || true
 }
 
 # at: a time as people read it. word: that the user wrote to it since the coordinator did, or a worker's lead.
@@ -183,10 +184,13 @@ turn_talks() {
     printf '%s\t%s\t%s\t%s\n' "$had" "$lead" "$when" "$line"
   done <<<"$(turn_files)"
 }
-# turn_newest <file>...: when the newest of these was written, or now if nothing says it.
+# turn_newest <file>...: when the newest of these was written, or now if nothing says it. Where only whole seconds are known, it's the
+# end of that one, so that nothing looks earlier than it was.
 turn_newest() {
   local file
-  for file in "$@"; do stat -c %.9Y "$file" 2>/dev/null || stat -f %Fm "$file" 2>/dev/null || true; done | jq -nR '[inputs | tonumber?] | max // now'
+  # In many languages a number has a comma there.
+  for file in "$@"; do LC_ALL=C stat -c $'%Y\n%.9Y' "$file" 2>/dev/null || LC_ALL=C stat -f %Fm "$file" 2>/dev/null || true; done \
+    | jq -nR '[inputs | tonumber?] | max // now | if . == floor then . + 0.999 else . end'
 }
 # turn_answers: what the user answered to the questions of leads, in the same form, a line for each.
 turn_answers() {
@@ -212,7 +216,8 @@ turn_hold() {
 # turn_change <file> <jq filter> <JSON, or nothing> [<jq options>...]: one change at a time, and never half a
 # file. The JSON is $with in the filter: it can be longer than an argument may be. A new file starts
 # from {"version": 1}. So does one of another version, or that can't be read, but as if the user had just written: nobody
-# knows. And one with a mark of turn_unknown, as if they had written then. Fails if it couldn't be written, after 15 seconds at
+# knows. And one with a mark of turn_unknown, as if they had written when the newest of the marks and the file was: what is in it can
+# be newer, if someone was killed before the mark was gone. Fails if it couldn't be written, after 15 seconds at
 # most: a hook has 20.
 turn_change() (
   into=$1 filter=$2 with=${3:-null} folder=${1%/*} link="$1.lock" new="$1.$$" old='{}' unsure=() tries=0 ok=1; shift 3
@@ -238,10 +243,10 @@ turn_change() (
     else tries=$((tries + 1)); (( tries < 5 )) || break; fi  # some disks have no links: then it goes without
   done
   if (( ${#unsure[@]} )); then
-    old=$(jq -nc --argjson at "$(turn_newest "${unsure[@]}")" --arg session "$(turn_session "$into")" \
+    old=$(jq -nc --argjson at "$(turn_newest "$into" "${unsure[@]}")" --arg session "$(turn_session "$into")" \
       '{version: 1, user_wrote: $at} + if $session == "" then {} else {session: $session} end')
   elif [[ -e $into ]]; then old=$(cat "$into"); fi
-  jq -e objects <<<"$old" >/dev/null 2>&1 || old=null
+  jq -es 'length == 1 and (.[0] | type) == "object"' <<<"$old" >/dev/null 2>&1 || old=null
   if printf '%s\n' "$old" "$with" | jq -nc "$@" "input as \$old | input as \$with | \$old | (if .version == 1 then . elif . == {} then {version: 1} else {version: 1, user_wrote: now} end) | $filter" >"$new" 2>/dev/null \
     && [[ -s $new ]] && mv -f "$new" "$into"; then
     ok=0; (( ! ${#unsure[@]} )) || rm -f "${unsure[@]}"

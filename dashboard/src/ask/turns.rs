@@ -71,15 +71,15 @@ pub fn all(common: &Path, here: &HashSet<&str>) -> Vec<Its> {
             branches: branches.clone(),
             agent: file.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
             notes: notes(&file),
-            changed: newest(marks(&file).iter().chain([&file])),
+            changed: newest(&file, &marks(&file)),
             file: file.to_string_lossy().into_owned(),
         }));
     }
     found
 }
 
-/// What a change begins anew from if there are marks: as if the user had written when the newest was made. Only which conversation it was
-/// last in is still so.
+/// What a change begins anew from if there are marks: as if the user had written when the newest of them and the file was written. What
+/// is in it can be newer, if someone was killed before the mark was gone. Only which conversation it was last in is still so.
 fn unsure(old: Option<Value>, marked: f64) -> Value {
     let mut new = json!({"version": 1, "user_wrote": marked});
     if let Some(session) = Notes::of(&old.unwrap_or_default()).record().and_then(|record| record.session.as_ref()) {
@@ -88,9 +88,16 @@ fn unsure(old: Option<Value>, marked: f64) -> Value {
     new
 }
 
-/// When the newest of these was written, in seconds since 1970.
-fn newest<'a>(files: impl IntoIterator<Item = &'a PathBuf>) -> f64 {
-    files.into_iter().filter_map(|file| written(file)).fold(0.0, f64::max)
+/// When the newest of a file and its marks was written, in seconds since 1970, or now if nothing says it. Where only whole seconds are
+/// known, it's the end of that one, so that nothing looks earlier than it was.
+fn newest(file: &Path, marks: &[PathBuf]) -> f64 {
+    let times = marks.iter().map(PathBuf::as_path).chain([file]).filter_map(written);
+    let newest = times.max_by(f64::total_cmp).unwrap_or_else(now);
+    if newest.fract() == 0.0 {
+        newest + 0.999
+    } else {
+        newest
+    }
 }
 
 /// When it was written, in seconds since 1970.
@@ -181,7 +188,7 @@ pub fn change(file: &Path, change: impl FnOnce(&mut Record)) -> Result<()> {
     let _lock = Lock::take(file, LIMIT).map_err(said)?;
     // Only these marks are done with after it. One that comes meanwhile stays.
     let marks = marks(file);
-    let old = if marks.is_empty() { load(file) } else { Some(unsure(load(file), newest(&marks))) };
+    let old = if marks.is_empty() { load(file) } else { Some(unsure(load(file), newest(file, &marks))) };
     save(file, &changed(old, now(), change)).map_err(said)?;
     for mark in marks {
         let _ = fs::remove_file(mark);
@@ -416,10 +423,16 @@ mod tests {
             # What no version of either writes.
             note turns/odd-a '"handover": "x"'; note turns/odd-b '"handover": []'; note turns/odd-c '"ordered": "today"'
             echo '{{"version": 1.0, "user_wrote": 5, "asked": true, "cut": "odd"}}' >.git/turns/odd-d.json
+            echo '{{"version": 1}} x' >.git/turns/odd-e.json; echo '{{"version": 1}} {{"version": 1}}' >.git/turns/odd-f.json
+            # In the same second in which the coordinator wrote to its lead, nobody knows which came first.
+            : >.git/worktrees/feat-x/turns/feat-x-same.json; : >.git/worktrees/feat-x/turns/feat-x-then.json
+            perl -e 'utime $ARGV[0], $ARGV[0], $ARGV[1]' $((at - 60)) .git/worktrees/feat-x/turns/feat-x-same.json
+            perl -e 'utime $ARGV[0], $ARGV[0], $ARGV[1]' $((at - 61)) .git/worktrees/feat-x/turns/feat-x-then.json
             turn_talks"#
         );
         let there = says(&folder.file(), &script);
-        assert_eq!(there.lines().count(), 13, "{there}");
+        assert_eq!(there.lines().count(), 16, "{there}");
+        assert!(there.contains("wrote to feat-x-same,") && !there.contains("wrote to feat-x-then,"), "{there}");
         // As `git::run` asks in the folder that the program runs in, the branches are given, and each worktree is asked itself.
         let here = ["main", "feat/x", "feat/three", "fix/y", "old", "other", "away", "based", "left"].into();
         let here = talks(&all(&folder.0.join("app/.git"), &here), now());
@@ -471,7 +484,8 @@ mod tests {
     fn both_begin_anew_in_the_same_way() {
         let folder = Folder::new();
         let file = folder.file();
-        for old in [None, Some("{}"), Some(""), Some("{"), Some(r#"{"version": 2, "agent": "a"}"#), Some("[1]")] {
+        let two = r#"{"version": 1, "told": 5} {"version": 1}"#;
+        for old in [None, Some("{}"), Some(""), Some("{"), Some(r#"{"version": 2, "agent": "a"}"#), Some("[1]"), Some(two)] {
             let mut after = vec![];
             for in_shell in [false, true] {
                 let _ = fs::remove_file(&file);
@@ -659,6 +673,16 @@ mod tests {
             assert!(before - 0.1 < wrote && wrote <= after, "{before} {wrote} {after}");
             assert_eq!(record.session.as_deref(), Some("abc-1"));
             assert_eq!(left(&folder), [".lock", "feat-x.json"]);
+            // What came into the file after the mark isn't older for that.
+            says(&file, unknown);
+            thread::sleep(Duration::from_millis(200));
+            let later = now() - 0.1;
+            for there in [r#"{"version": 1, "user_wrote": 5}"#, ""] {
+                fs::write(&file, there).unwrap();
+                change_it(8, "true");
+                assert!(notes(&file).record().unwrap().user_wrote.unwrap() > later, "{there}");
+                says(&file, unknown);
+            }
             // Also without a file, as it's by those that all agents are found.
             fs::remove_file(&file).unwrap();
             says(&file, unknown);

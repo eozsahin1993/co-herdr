@@ -27,7 +27,7 @@ input=$(cat)
 $begun || trap '' HUP INT TERM
 
 answers=""
-$begun || answers=$("$here/../heel-review/hook.sh" <<<"$input" 2>/dev/null) || answers=""
+$begun || answers=$(trap - HUP INT TERM; "$here/../heel-review/hook.sh" <<<"$input" 2>/dev/null) || answers=""  # it asks herdr, which may not answer
 # say [<JSON>]: all the answers as one, as Claude Code reads only one. Exits.
 say() {
   answers+=${1:-}
