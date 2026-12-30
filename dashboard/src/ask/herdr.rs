@@ -86,12 +86,19 @@ fn result(mut answer: Value) -> std::result::Result<Value, Why> {
 /// request, as a newer one can: its own command knows that. If herdr says no to anything else, that's its answer.
 pub fn ask_or_run(method: &str, params: Value, command: &[&str]) -> Result<Value> {
     let answer = ask(method, params);
-    match answer.as_ref().map_err(|failed| &failed.why) {
-        Err(Why::Broken(_) | Why::Odd) => {}
-        Err(Why::Refused(code, _)) if code == "invalid_request" => {}
-        _ => return answer,
+    if !has_no_socket(&answer) {
+        return answer;
     }
     result(super::json("herdr", command)?).map_err(|why| Failed::new(super::named("herdr", command), why))
+}
+
+/// Whether only the command can tell: there is no socket, or herdr doesn't know that there.
+fn has_no_socket(answer: &Result<Value>) -> bool {
+    match answer.as_ref().map_err(|failed| &failed.why) {
+        Err(Why::Broken(_) | Why::Odd) => true,
+        Err(Why::Refused(code, _)) => code == "invalid_request",
+        _ => false,
+    }
 }
 
 pub fn agents() -> Result<Vec<Agent>> {
@@ -229,6 +236,18 @@ pub fn swap(pane: &str, other: &str) -> Result<()> {
 /// Gives a pane the focus. Only its socket can do that. This waits for its answer, so that it's done by then.
 pub fn focus(pane: &str) -> bool {
     tell(&request("pane.focus", json!({"pane_id": pane}))).is_ok_and(|answer| !answer.is_empty())
+}
+
+/// Shows an agent, by its name or its pane.
+pub fn goes_to(agent: &str) -> Result<()> {
+    let answer = ask("agent.focus", json!({"target": agent}));
+    // What the command prints doesn't matter.
+    if has_no_socket(&answer) { run("herdr", &["agent", "focus", agent]) } else { answer.map(|_| String::new()) }.map(drop)
+}
+
+/// Opens that window of a plugin of herdr's, in that folder.
+pub fn opens_window(plugin: &str, window: &str, folder: &str) -> Result<()> {
+    run("herdr", &["plugin", "pane", "open", "--plugin", plugin, "--entrypoint", window, "--cwd", folder]).map(drop)
 }
 
 /// Types that command in a pane, with Enter. Only where surely nothing else is typed: see prompt.rs.

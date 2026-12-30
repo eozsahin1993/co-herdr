@@ -528,16 +528,11 @@ mod tests {
             (json!({}), None, false),
         ] {
             let here = Process::in_front(&info);
-            let there = shell(r#"agent_process "$1""#, &[&info.to_string()], "").1;
             assert_eq!(here.as_ref().map(|one| one.pid), pid, "{info}");
-            assert_eq!(
-                here.as_ref().map(|one| json!({"pid": one.pid, "cwd": one.cwd, "argv": one.words})),
-                serde_json::from_str(&there).ok(),
-                "{info}"
-            );
             let Some(here) = here else { continue };
+            assert!(here.words.len() > 1 || pid == Some(5), "{info}");
+            assert_eq!(here.cwd, "/x", "{info}");
             assert_eq!(here.is_complete(), is_complete, "{info}");
-            assert_eq!(shell(r#"agent_is_complete "$1""#, &[&there], "").0, is_complete, "{info}");
             assert_eq!(here.talk(), talk(here.pid), "{info}");
         }
     }

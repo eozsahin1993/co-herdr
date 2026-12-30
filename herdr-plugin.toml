@@ -19,7 +19,7 @@ command = ["bash", "get.sh", "--plugin"]
 [[startup]]
 command = ["sh", "-c", "exec \"$HOME/.local/bin/heel\" resume --after-restart"]
 
-# What the key does: to the coordinator of the project you're in. bin/open.sh says when it opens the window below.
+# What the key does: to the coordinator of the project you're in. It opens the window below if that one has to come back or start first.
 [[actions]]
 id = "open"
 title = "Open the coordinator"

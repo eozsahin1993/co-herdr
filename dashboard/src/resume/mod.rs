@@ -16,7 +16,7 @@
 //! new start. The conversation is the one Claude or herdr says the pane has, or else the latest one of that name in that folder. --fresh
 //! starts a new one where there is none. How to find a conversation and a running session is the agent's: agents/claude-talks.rs.
 
-mod data;
+pub mod data;
 pub mod logic;
 mod view;
 
@@ -81,14 +81,14 @@ struct Way<'a> {
 }
 
 /// What it says.
-struct Said {
+pub struct Said {
     /// Whether that is printed line by line. Else it's kept, to be printed as a whole.
     at_once: bool,
-    lines: Vec<String>,
+    pub lines: Vec<String>,
 }
 
 impl Said {
-    fn new(at_once: bool) -> Self {
+    pub fn new(at_once: bool) -> Self {
         Said { at_once, lines: vec![] }
     }
 
@@ -96,7 +96,7 @@ impl Said {
         self.adds(view::line(who, &text.to_string()));
     }
 
-    fn adds(&mut self, line: String) {
+    pub fn adds(&mut self, line: String) {
         if self.at_once {
             print(&line);
         }
@@ -104,11 +104,17 @@ impl Said {
     }
 
     /// Something to know that isn't about how it went: that goes where errors go.
-    fn note(&mut self, line: String) {
+    pub fn note(&mut self, line: String) {
         if self.at_once {
             eprintln!("{line}");
         }
         self.lines.push(line);
+    }
+
+    /// All of it, as a message begins that has `heel: ` in front.
+    pub fn all(&self) -> String {
+        let all = self.lines.join("\n");
+        all.strip_prefix("heel: ").map(str::to_owned).unwrap_or(all)
     }
 
     /// Tells the user in herdr, where nobody sees what this prints: what it said last of that one.
@@ -131,6 +137,20 @@ pub fn run(words: &[&str]) -> ! {
         eprintln!("heel: {why}");
         status
     }))
+}
+
+/// Brings back the one of that name in that workspace, for another command. False if it isn't back, as that says then.
+pub fn one(who: &str, space: &str, fresh: bool, said: &mut Said) -> bool {
+    let its = Typed { wanted: Some(who), only: Some(space), into: None, fresh };
+    let ended = typed(&its, said).and_then(|last| match last {
+        Last::Ends(status) => Ok(status),
+        Last::Leaves(words, status) => Ok(data::leaves(&words).map(|()| status)?),
+        Last::Becomes(_) => Ok(1), // which only herdr asks for
+    });
+    ended.unwrap_or_else(|Stop(why, status)| {
+        said.note(format!("heel: {why}"));
+        status
+    }) == 0
 }
 
 fn resume(words: &[&str], said: &mut Said) -> Result<Last, Stop> {

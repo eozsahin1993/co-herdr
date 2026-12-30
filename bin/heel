@@ -189,10 +189,20 @@ fi
 # `heel open` goes to the project's coordinator, and brings it back or starts it if need be. `heel key` is about the key
 # for that in herdr, and `heel uninstall` takes Heel away again.
 if [[ ${1:-} == open ]]; then
-  # shellcheck source=bin/open.sh
-  source "$(dirname "$self")/open.sh"
-  open_coordinator "${@:2}"
-  exit
+  # shellcheck source=dashboard/binary.sh
+  source "$(dirname "$self")/../dashboard/binary.sh"
+  if [[ ! -x $program ]]; then
+    # It has to be fetched first. For the key, that is only seen in the window, which goes when this ends.
+    if [[ -n ${HERDR_PLUGIN_ACTION_ID:-} ]]; then
+      dir=$(jq -r '.focused_pane_cwd // .workspace_cwd // empty' <<<"${HERDR_PLUGIN_CONTEXT_JSON:-null}")
+      exec herdr plugin pane open --plugin "${HERDR_PLUGIN_ID:-heel}" --entrypoint open --cwd "${dir:-$HOME}" >/dev/null
+    fi
+    if ! "$program_dir/fetch.sh" >&2; then
+      if [[ -n ${HERDR_PLUGIN_ENTRYPOINT_ID:-} ]]; then printf '\nPress Enter to close this. '; read -r _ || true; fi
+      exit 1
+    fi
+  fi
+  run_program "$@"
 fi
 if [[ ${1:-} == key ]]; then
   # shellcheck source=dashboard/binary.sh
@@ -331,10 +341,11 @@ if $init && ! $no_repo; then label=coordinator glabel=general; fi
 # One that is there already comes back, as after a start that was stopped halfway.
 back=false
 if $init; then
-  # shellcheck source=bin/existing.sh
-  source "$(dirname "$self")/existing.sh"
+  # shellcheck source=dashboard/binary.sh
+  source "$(dirname "$self")/../dashboard/binary.sh"
+  [[ -x $program ]] || "$program_dir/fetch.sh" >&2 || exit 1
   busy "the coordinator"
-  status=0 brought=$(bring_back_existing "$(cd "$dir" && pwd -P)" "$($no_repo || echo "$common")" "$coord" --fresh 2>&1) || status=$?
+  status=0 brought=$(run_program bring-back "$(cd "$dir" && pwd -P)" "$($no_repo || echo "$common")" "$coord" --fresh 2>&1) || status=$?
   calm
   case $status in
     0) back=true ;;

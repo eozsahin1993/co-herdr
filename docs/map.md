@@ -11,7 +11,7 @@ still there under its old name, as a line that calls the program: `quiet.sh` is 
 
 | Where | What it does | Who runs it |
 |---|---|---|
-| `bin/heel` | the command: starts a coordinator, or hands on to the script for `init`, `resume`, `open`, `update` and so on | you, and herdr's key |
+| `bin/heel` | the command: starts a coordinator, or hands on to the program or a script for `init`, `resume`, `open`, `update` and so on | you, and herdr's key |
 | `roles/`, `skills/*/SKILL.md` | what an agent is told | the agents read them |
 | `skills/heel-kickoff/` | starts leads and workers, and keeps the queue | the coordinator, and a lead for its workers |
 | `skills/heel-watch/` | waits for turns and CI, hands over, keeps what you said of a topic, and says whether it may be merged | the coordinator and the leads. `hook.sh`: Claude Code, at each turn |

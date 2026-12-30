@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 use std::{fs, thread};
 
@@ -42,6 +42,39 @@ impl Drop for Calm {
     fn drop(&mut self) {
         // SAFETY: the set that new() was given.
         unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &self.0, std::ptr::null_mut()) };
+    }
+}
+
+/// Shows in a terminal that this is at work, for as long as it's there.
+pub struct Busy(Option<(mpsc::Sender<()>, thread::JoinHandle<()>)>);
+
+impl Busy {
+    pub fn new(what: &'static str) -> Self {
+        if cfg!(test) || !crate::ask::is_in_terminal() {
+            return Busy(None);
+        }
+        let (ends, ended) = mpsc::channel();
+        let shows = move || {
+            let say = |text: &str| {
+                let _ = io::stdout().write_all(text.as_bytes()).and_then(|()| io::stdout().flush());
+            };
+            for sign in ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'].into_iter().cycle() {
+                say(&format!("\r\x1b[K{sign} {what}"));
+                if ended.recv_timeout(Duration::from_millis(100)) != Err(mpsc::RecvTimeoutError::Timeout) {
+                    return say("\r\x1b[K");
+                }
+            }
+        };
+        Busy(Some((ends, thread::spawn(shows))))
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        if let Some((ends, shows)) = self.0.take() {
+            drop(ends);
+            let _ = shows.join();
+        }
     }
 }
 

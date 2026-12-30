@@ -21,6 +21,9 @@
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
 //!     heel help [<command>]                     what bin/heel says of a command and its flags, for bin/help.sh
 //!     heel resume <words>...                    brings sessions back after a restart of herdr, for bin/heel
+//!     heel open [<folder>]                      goes to a project's coordinator, or starts one, for bin/heel
+//!     heel start-coordinator [<word>]           what /heel does, for skills/heel/start.sh
+//!     heel bring-back <words>...                the coordinator that a project has already, for bin/init.sh
 //!     heel sidebar [<flag>]                     the lines in herdr's config for Heel's look, for dashboard/sidebar.sh
 //!     heel key [<flag>]                         the key in herdr's config that opens the coordinator, for bin/heel
 //!     heel guard                                Claude Code's hook for coordinators, for bin/guard.sh
@@ -64,6 +67,7 @@ mod layout;
 mod lead;
 mod listen;
 mod may_merge;
+mod open;
 mod order;
 mod pane;
 mod press;
@@ -181,6 +185,9 @@ fn main() {
         ["guard"] => guard::run(),
         ["help", ref words @ ..] => help::run(words),
         ["resume", ref words @ ..] => resume::run(words),
+        ["open", ref words @ ..] => open::run(words),
+        ["start-coordinator", ref words @ ..] => open::skill(words),
+        ["bring-back", ref words @ ..] => open::bring_back(words),
         ["sidebar", ref words @ ..] => herdr_config::run_sidebar(words),
         ["key", ref words @ ..] => herdr_config::run_key(words),
         ["order", ref words @ ..] => order::run(words),
