@@ -57,7 +57,7 @@ pub fn note_lead(branch: &str, tree: Option<&str>) {
     let here = || Some(PathBuf::from(git::run(&["rev-parse", "--show-toplevel"]).ok()?.trim_end_matches('\n')));
     let Some(leads) = leads.or_else(here).filter(|leads| Some(leads.as_path()) != tree.map(Path::new)) else { return };
     if let Some(name) = leads.file_name() {
-        let _ = At(&leads.to_string_lossy()).set_mark(branch, "coordLead", Some(&name.to_string_lossy()));
+        let _ = At(&leads.to_string_lossy()).surely_set_mark(branch, "coordLead", Some(&name.to_string_lossy()));
     }
 }
 
@@ -150,8 +150,12 @@ pub fn keep(review: &Review, said: &Verdict) -> Result<()> {
 
 /// Those that the Claude Code has done which runs this.
 pub fn open() -> Vec<(String, Review)> {
-    let ids = processes::claude().map(reviews::of).unwrap_or_default();
-    ids.into_iter().filter_map(|id| reviews::read(&id).map(|review| (id, review))).collect()
+    processes::claude().map(open_of).unwrap_or_default()
+}
+
+/// The same for the one with that process, which can be gone by now.
+pub fn open_of(process: i64) -> Vec<(String, Review)> {
+    reviews::of(process).into_iter().filter_map(|id| reviews::read(&id).map(|review| (id, review))).collect()
 }
 
 /// Whether that transcript is one of its reviewer, or of whoever else has read the change with it.

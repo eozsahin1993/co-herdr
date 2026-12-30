@@ -165,6 +165,28 @@ without_a_review_the_hook_starts_no_program() {
   equals "$(git config --get branch.feat/x.coordReviewed) $(open)" " 0"; row "to check"
 }
 
+# As after an update, before the new program is there.
+without_the_program_a_verdict_is_kept_for_later() {
+  topic; local with=$hook; mkdir -p "$T/heel/skills"
+  cp -R "$root/bin" "$root/agents" "$T/heel/"; cp -R "$root/skills/heel-review" "$T/heel/skills/"
+  mkdir "$T/heel/dashboard"; cp -R "$root"/dashboard/{*.sh,Cargo.*,src} "$T/heel/dashboard/"
+  reads coordinator c check; ends coordinator c "verdict: ok"; equals "$(mark coordChecked)" "$(git rev-parse feat/x)"
+  reads coordinator d check; hook="$T/heel/skills/heel-review/hook.sh"
+  event coordinator SubagentStop '{"last_assistant_message": "nothing yet"}'; equals "$out" ""
+  ends coordinator d "It breaks. verdict: fix"$'\n'"verdict: fix"; has "does not count yet"; has "It is kept"
+  equals "$(jq -r 'keys[]' <<<"$out") $(mark coordSentBack)" "systemMessage none"
+  hook=$with; event coordinator Stop '{"background_tasks": []}'; equals "$out" ""
+  equals "$(mark coordChecked) $(mark coordSentBack)" "none $(git rev-parse feat/x)"
+  equals "$(ls "$HOME/.config/heel/state/reviews")" ""
+  # It comes while the hook waits for it.
+  rm -r "$T/heel/dashboard/bin"; ln -s "$(bash -c 'source "$1"; echo "$program"' _ "$root/dashboard/binary.sh")" "$T/program"
+  # shellcheck disable=SC2016  # it's for that script
+  printf '%s\n' '#!/usr/bin/env bash' 'source "${0%/*}/binary.sh"; sleep 0.5; mv "${0%/*}/../../program" "$program"' >"$T/heel/dashboard/fetch.sh"
+  reads coordinator e check; hook="$T/heel/skills/heel-review/hook.sh"
+  ends coordinator e "well"; has '"decision":"block"'
+  ends coordinator e "verdict: ok" again; equals "$out" ""; equals "$(mark coordChecked)" "$(git rev-parse feat/x)"
+}
+
 one_that_ran_before_this_is_told() {
   passes "$root/skills/heel-review/reviewing.sh" start feat-x; has "review.sh check <branch>"
   passes "$root/skills/heel-review/reviewing.sh" end; not_called herdr
@@ -180,5 +202,6 @@ check a_locked_git_config_loses_no_verdict
 check killed_it_is_gone_at_the_next_look
 check another_kind_of_agent_ends_it_with_a_command
 check without_a_review_the_hook_starts_no_program
+check without_the_program_a_verdict_is_kept_for_later
 check one_that_ran_before_this_is_told
 finish
