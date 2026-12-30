@@ -149,7 +149,7 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
             all_the_same = true;
         }
     }
-    let goes = all_the_same || verdict == Verdict::Done || verdict == Verdict::Read && *why != Why::Done;
+    let goes = all_the_same || verdict == Verdict::Done || verdict == Verdict::Read && *why == Why::Named;
     let Some(own) = told(place.own_ignored(tree)) else { return Ok(Did::CantTell) };
     let agents = data::agents()?;
     if lead_turn.is_some_and(|turn| logic::turn_of(&agents, turn.split(' ').next().unwrap_or_default()) != turn) {

@@ -103,6 +103,11 @@ remove_takes_a_done_worktree_and_its_branches() {
   ! git -C "$T/origin.git" show-ref --verify --quiet refs/heads/feat/x || fail "the branch is still on GitHub"
 }
 
+the_address_of_the_remote_can_begin_at_the_worktree() {
+  topic; merged_by_hand; git remote set-url origin ../../origin.git
+  passes "$sweep" --remove w1; has "w1 feat-x: removed, local branch deleted, remote branch deleted"
+}
+
 remove_leaves_keep_and_ask_alone() {
   topic working
   worktree feat/y; workspace w2 "$path" feat-y; commit "$path"
@@ -217,6 +222,21 @@ drop_takes_only_what_the_user_saw() {
 
 # code: the state that --check gives for w1 now.
 code() { exits 1 "$sweep" --check w1; state=$(sed -n 's/^state: //p' <<<"$out"); [[ -n $state ]] || fail "no state" "$out"; }
+
+# Only its lead has to say whether that pull request is its own, and starts a job right after the first look.
+drop_leaves_one_that_is_in_use_by_now() {
+  local turns chats
+  with_a_conversation; linked example/app 8; claude_screen w1 "x" "⏵⏵ auto mode on · 1 shell"; cp -R "$FAKE" "$T/busy"; claude_screen w1 "x" "⏵⏵ auto mode on"
+  mkdir "$T/bin"
+  cat >"$T/bin/herdr" <<HERDR
+#!/bin/bash
+if [[ \$1 == pane && \$2 == read ]]; then echo >>"$T/looks"; [[ \$(wc -l <"$T/looks") -lt 2 ]] || cp "$T/busy/"screen* "$FAKE/"; fi
+exec "$root/tests/fakes/herdr" "\$@"
+HERDR
+  chmod +x "$T/bin/herdr"
+  PATH="$T/bin:$PATH" passes "$sweep" --drop w1 123456789abc; has "left alone"; not_called "worktree remove"
+  [[ $(wc -l <"$T/looks") -ge 2 ]] || fail "it looked only once"
+}
 
 # Each of these came after the user saw what would be lost.
 drop_stops_at_anything_that_came_since() {
@@ -527,6 +547,7 @@ check only_this_repos_other_worktrees_are_listed
 check coordinators_and_the_general_session_are_not_listed
 check a_topic_named_like_general_is_listed
 check remove_takes_a_done_worktree_and_its_branches
+check the_address_of_the_remote_can_begin_at_the_worktree
 check remove_leaves_keep_and_ask_alone
 check remove_goes_on_after_one_it_leaves_alone
 check keep_one_with_the_job_below_an_empty_line
@@ -540,6 +561,7 @@ check a_name_that_two_have_removes_nothing
 check check_says_what_dropping_it_would_lose
 check drop_takes_only_what_the_user_saw
 check drop_stops_at_anything_that_came_since
+check drop_leaves_one_that_is_in_use_by_now
 check a_commit_pushed_meanwhile_stays_on_github
 check and_with_remove_done
 check and_when_the_branch_is_new_there

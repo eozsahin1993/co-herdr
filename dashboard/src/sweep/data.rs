@@ -46,8 +46,9 @@ impl Place {
         Ok(Place { repo, folder, name, into, but: but.map(str::to_owned) })
     }
 
+    /// Not in its git folder: the address of the remote can begin at the worktree, as in "../app.git".
     fn git(&self) -> At<'_> {
-        At(&self.repo.common)
+        At(&self.folder)
     }
 
     /// The default branch as the remote has it.
