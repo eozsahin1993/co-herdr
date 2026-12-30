@@ -188,7 +188,7 @@ mod tests {
         assert!(left().is_empty());
     }
 
-    /// It counted as gone then, and its lock went while it was at work. On Linux nothing has to be asked for that.
+    /// It counted as gone then, and its lock went while it was at work. On Linux the program needs no ps.
     #[test]
     fn a_live_one_keeps_it_when_ps_fails() {
         let w = World::new();
@@ -199,12 +199,31 @@ mod tests {
         w.with("no-ps");
         clear_dead(&lock, "1 then");
         assert!(runs(&me) && !runs(&format!("{} then", gone())));
-        in_shell(r#"started() { :; }; holder="1 then"; clear_dead "$1""#, &[&lock.to_string_lossy()]);
+        let path = lock.to_string_lossy().into_owned();
+        let shell_clears = |ps: &str| in_shell(&format!(r#"{ps}holder="1 then"; clear_dead "$1""#), &[&path]);
+        let ps_fails = "started() { return 1; }; ";
+        shell_clears(ps_fails);
         assert_eq!(owner(&lock), Some(me));
         fs::remove_file(&lock).unwrap();
-        assert!(take(&lock, &format!("{} then", gone())).unwrap());
-        in_shell(r#"started() { :; }; holder="1 then"; clear_dead "$1""#, &[&lock.to_string_lossy()]);
-        assert!(left().is_empty());
+        // It failed for the one that has it, too, so that nothing says when that one started.
+        let me = format!("{} ", process::id());
+        assert!(take(&lock, &me).unwrap());
+        for ps in ["", ps_fails] {
+            shell_clears(ps);
+        }
+        clear_dead(&lock, "1 then");
+        w.without("no-ps");
+        clear_dead(&lock, "1 then");
+        assert_eq!(owner(&lock), Some(me));
+        fs::remove_file(&lock).unwrap();
+        for its in [format!("{} then", gone()), format!("{} ", gone())] {
+            assert!(take(&lock, &its).unwrap());
+            shell_clears(ps_fails);
+            assert!(left().is_empty(), "{its:?}");
+            assert!(take(&lock, &its).unwrap());
+            clear_dead(&lock, "1 then");
+            assert!(left().is_empty(), "{its:?}");
+        }
     }
 
     /// One was killed while it took a dead one's lock away, and another one while it did that for this one's.

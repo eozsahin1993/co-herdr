@@ -89,7 +89,7 @@ change_queue() {
 starting() {
   local name by
   while IFS=$'\t' read -r name by; do
-    [[ -z $by || ${by%% *} == "$$" || $(started "${by%% *}") != "${by#* }" ]] || echo "$name"
+    [[ -z $by || ${by%% *} == "$$" ]] || is_gone "$by" || echo "$name"
   done < <(jq -r '.[] | [(.branch | gsub("/"; "-")), .by // ""] | @tsv') | jq -Rnc '[inputs]'
 }
 
