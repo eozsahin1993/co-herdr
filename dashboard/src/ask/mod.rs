@@ -7,6 +7,8 @@
 pub mod git;
 pub mod github;
 pub mod herdr;
+#[cfg_attr(not(test), allow(dead_code, reason = "for start-lead.sh and bin/resume.sh, once they have moved"))]
+pub mod prompt;
 pub mod queue;
 mod tied;
 pub mod turns;

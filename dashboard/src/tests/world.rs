@@ -10,7 +10,8 @@ mod agents;
 mod stand_in;
 
 pub use self::agents::{shell, MADE_UP};
-use self::stand_in::{claude, files::Files, github, herdr, said::Said};
+pub use self::stand_in::files::Files;
+use self::stand_in::{claude, github, herdr, said::Said};
 use crate::ask::{End, Why};
 use crate::pane::Screen;
 use crate::report::Report;
@@ -79,7 +80,11 @@ pub struct State {
     pub git: Vec<(Vec<String>, Option<String>)>,
     /// Those with a time: commits, for git show.
     pub made: HashMap<String, i64>,
+    /// What happens in each moment that the program waits: see World::meanwhile.
+    meanwhile: Option<Happens>,
 }
+
+type Happens = Box<dyn FnMut(&mut Files)>;
 
 /// Work that a thread would do again and again.
 struct Job {
@@ -129,6 +134,19 @@ pub fn herdr_sets(name: &str) -> Option<String> {
     here(|here| here.state.borrow().sets.get(name).cloned())?
 }
 
+/// The program waits that long. False in a test without a world: then it really does.
+pub fn waits(moment: Duration) -> bool {
+    here(|here| {
+        let mut state = here.state.borrow_mut();
+        state.now += moment.as_secs_f64();
+        if let Some(mut happens) = state.meanwhile.take() {
+            happens(&mut state.files);
+            state.meanwhile = Some(happens);
+        }
+    })
+    .is_some()
+}
+
 /// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
 pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
     here(|here| {
@@ -152,6 +170,19 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
             ("claude", _) => claude::run(&mut state.files, args),
             ("herdr", _) if state.files.has("herdr-down") => Some(Said::fails(1, "")),
             ("herdr", _) => herdr::run(&mut state.files, args),
+            // Every pane has the shell 100 here. What it has started is in `children`, a line for each. `children-change`: there is another
+            // one at each look.
+            ("ps", ["-axo", "pid=,ppid="]) if state.files.has("no-ps") => return Some(Err(Why::NotThere)),
+            ("ps", ["-axo", "pid=,ppid="]) => {
+                let mut all: Vec<String> =
+                    state.files.text("children").iter().flat_map(|all| all.lines()).map(str::to_owned).collect();
+                if state.files.has("children-change") {
+                    let looks =
+                        state.files.text("calls").unwrap_or_default().lines().filter(|line| line.starts_with("ps ")).count();
+                    all.push((7000 + looks).to_string());
+                }
+                Some(Said::text(&(" 100 1\n".to_owned() + &all.iter().map(|one| format!("{one} 100\n")).collect::<String>())))
+            }
             ("ps", ["x", "-ww", "-o", "pid=,ppid=,args="]) => {
                 let all = state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n"));
                 Some(Said::text(&all.collect::<String>()))
@@ -351,6 +382,7 @@ impl World {
             stands: HashMap::new(),
             git: vec![],
             made: HashMap::new(),
+            meanwhile: None,
         };
         let place = Box::leak(Box::new(Place::new(data, true)));
         let here = Here { folder, data, place, state: Rc::new(RefCell::new(state)), jobs: Rc::default() };
@@ -362,6 +394,11 @@ impl World {
 
     pub fn state(&self) -> RefMut<'_, State> {
         self.here.state.borrow_mut()
+    }
+
+    /// What herdr and GitHub go by.
+    pub fn files(&self) -> RefMut<'_, Files> {
+        RefMut::map(self.state(), |state| &mut state.files)
     }
 
     /// herdr's or GitHub's list of that name, such as `agents` or `pulls`: see stand_in/.
@@ -381,6 +418,11 @@ impl World {
 
     pub fn without(&self, name: &str) {
         self.state().files.remove(name);
+    }
+
+    /// From now on that happens in each moment that the program waits: someone types, or a program starts.
+    pub fn meanwhile(&self, happens: impl FnMut(&mut Files) + 'static) {
+        self.state().meanwhile = Some(Box::new(happens));
     }
 
     /// Its home folder.

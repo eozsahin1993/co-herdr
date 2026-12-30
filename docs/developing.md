@@ -121,7 +121,8 @@ Two folders are for all of them:
   belongs there, as a function that gives a type. Each command has 30 seconds, or what `run_within` is given. What gives no answer
   is a `Failed`, which says so in one line: `gh pr list: not logged in`. It names a command only by its first words, as the rest can
   be long or private. An answer that isn't what it should be is one too, `Why::Odd`, and never a panic.
-  `ask/turns.rs` has the files with the turns of the agents.
+  `ask/turns.rs` has the files with the turns of the agents, and `ask/prompt.rs` says whether a pane is free: before Heel types a
+  command somewhere, or closes a pane, that's asked there.
 - **`shared/`** has those types: `Topic`, `Agent`, `Pull`, `Checks`, `Turn`, `Handover`, the queue's `Entry`. Each is there once, so
   look there before you make one. Like `logic`, they ask nothing.
 
