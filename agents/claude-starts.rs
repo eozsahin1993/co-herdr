@@ -448,6 +448,31 @@ mod tests {
     }
 
     #[test]
+    fn a_coordinator_has_its_hooks_whatever_its_status_line_says() {
+        let w = World::new();
+        let twice = "echo '{}'; echo '{}'";
+        for line in ["exit 0", "exit 3", "echo '{}'; exit 3", "echo no JSON", "echo '{} no JSON'", "echo '[1]'", twice] {
+            has_status_line(&w, line);
+            let its = Coordinator {
+                name: "a",
+                agent: "a-coord",
+                folder: "/code/x",
+                mode: "auto",
+                role: "r",
+                compact: None,
+                color: "",
+                model: "",
+                effort: "",
+            };
+            let start = coordinator(&its);
+            assert!(start.args.iter().any(|arg| arg.contains("bin/guard.sh")), "{line}: {:?}", start.args);
+            let shell =
+                in_shell(r#"prompt_file=r; agent_coordinator_args "$@""#, &["a", "/code/x", "auto", "", "", "", "", "a-coord"]);
+            assert_eq!(start, shell, "{line}");
+        }
+    }
+
+    #[test]
     fn a_general_session_starts_as_from_the_shell() {
         let _w = World::new();
         for (name, of, base, color) in [("web-general", "web", "main", "theme"), ("a", "b", "", ""), ("a", "b", "x/y", "pink")] {
