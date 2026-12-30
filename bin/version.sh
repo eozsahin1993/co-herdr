@@ -144,7 +144,10 @@ update() {
     if [[ $status == 4 || $status == 0 && $to != $(git -C "$clone" rev-parse origin/main) ]]; then
       how=$(build_after "$clone" "${to:-HEAD}")
       # The build may have ended since the look for its program: then that is there now.
-      if [[ $how == none ]] && now=$(newest_ready "$clone" 2>/dev/null); then status=0; to=$now; fi
+      if [[ $how == none || $how == failed ]]; then
+        if now=$(newest_ready "$clone" 2>/dev/null); then status=0; to=$now
+        else [[ $? == 4 ]] || how=""; fi  # it's there now, but can't be had: the next time will tell
+      fi
     fi
     if [[ $status != 0 ]]; then
       [[ -z $why ]] || printf '%s\n' "$why" >&2

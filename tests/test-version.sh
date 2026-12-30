@@ -261,7 +261,7 @@ an_update_says_if_a_newer_program_wont_come() {
 
 # A build can end between the look for its program and the question whether GitHub still builds it.
 an_update_takes_a_program_that_comes_during_it() {
-  local newest folder
+  local newest folder commit
   # comes_during: the build of what was merged last ends as GitHub is asked for it.
   comes_during() {
     publish "$source_repo"; folder="$T/panes/panes-$(key_of "$source_repo")"
@@ -270,9 +270,15 @@ an_update_takes_a_program_that_comes_during_it() {
   heel_repo; passes "$clone/install.sh" --main
   merged first; comes_during
   passes heel update; has "updated to"; lacks "newer one"; lacks missing; equals "$(head_of)" "$newest"
+  # Also if the one before it couldn't be built.
+  merged second; commit=$(git -C "$source_repo" rev-parse HEAD); merged third; comes_during; builds "$commit" completed failure
+  passes heel update; has "updated to"; lacks "newer one"; equals "$(head_of)" "$newest"
+  # It's there, but broken: that is no word on whether it's built.
+  merged fourth; comes_during; echo broken >"$folder.later/SHA256SUMS"
+  passes heel update; has "still at"; has "run heel update again in a few minutes"; rm -r "$folder"
   # And where nothing older will do.
   git -C "$clone" checkout -q -b feat/mine; git -C "$clone" commit -q --allow-empty -m mine
-  merged second; comes_during
+  merged fifth; comes_during
   passes heel update --main; has "updated to"; lacks "newer one"; lacks missing; equals "$(head_of) $(branch)" "$newest main"
 }
 
