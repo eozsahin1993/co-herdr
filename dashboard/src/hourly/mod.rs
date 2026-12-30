@@ -2,8 +2,8 @@
 //! it does with which words is at the top of the heel-cleanup skill's sweep-loop.sh, which runs it. The word is that script's name,
 //! as those that look for a loop go by its command line.
 
-mod data;
-mod logic;
+pub mod data;
+pub mod logic;
 mod view;
 
 use crate::ask::beside::{Beside, Ends};

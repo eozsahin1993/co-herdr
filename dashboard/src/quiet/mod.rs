@@ -1,7 +1,7 @@
 //! `heel quiet`: the leads of the repository it's run in, each to read or to wait for. What it's for and what it prints is at the
 //! top of the heel-watch skill's quiet.sh, which runs it.
 
-mod data;
+pub mod data;
 mod logic;
 mod view;
 

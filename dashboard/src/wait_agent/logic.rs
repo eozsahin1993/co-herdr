@@ -30,6 +30,7 @@ pub fn call<'a>(words: &[&'a str]) -> Option<Call<'a>> {
 }
 
 /// What is written down of it, and the commit that its worktree is at now, or "".
+#[derive(Clone)]
 pub struct Seen {
     pub notes: Notes,
     pub head: String,

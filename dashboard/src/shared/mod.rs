@@ -4,6 +4,7 @@
 
 pub mod agent;
 pub mod ci;
+pub mod heard;
 pub mod kept;
 #[cfg_attr(not(test), allow(dead_code, reason = "bin/resume.sh needs the rest of it, once that has moved"))]
 pub mod prompt;

@@ -49,19 +49,20 @@ When things pull apart, the first of these that says something decides:
   narrow. The lead's name, its folder and its workspace's label are `<type>-<slug>`.
 - **More on the same topic**, such as a follow-up or a change after review, goes
   to its lead with the heel-watch skill's `tell-agent.sh`, as long as its worktree stands. It says
-  whether the lead has read it, and keeps it for one that is blocked. Then wait as ever.
+  whether the lead has read it, and keeps it for one that is blocked.
 - **Inside the topic, the lead decides**: whether to open workers in tabs of
   their own, how to review, how to fix CI. Don't start, prompt or watch workers.
 
-It puts "From the coordinator:" before it. Begin any other prompt to a lead with that too: whatever
-else was typed in its pane is then the user's. Never put a lead in a pane beside your own
+It puts "From the coordinator:" before it. Tell it nothing with `herdr agent prompt`: whatever
+else was typed in its pane is the user's. Never put a lead in a pane beside your own
 or in the main checkout, and never give one `--remote-control`: only the
 `heel` command starts coordinators.
 
 ## Listening
 
-Don't poll, and don't have leads message you. Run one wait per lead in the
-background, the heel-watch skill's `wait-agent.sh`, and act when it returns. It prints what the
+Don't poll, and don't have leads message you. Always have one `listen.sh` of the heel-watch skill
+running in the background, however many leads there are, and act when it returns. It tells whatever comes first of all leads.
+Start it again first, and then act: what happens in between, it tells the next time. It prints what a
 lead handed over: `ready`, `answered` or `stuck`, with a line for the user, what was tested and
 what's open. Don't read its screen for that. It's there again with `wait-agent.sh <lead> --now`,
 until the lead has another turn or commit: then that handover doesn't count any more, and it says so.
@@ -71,13 +72,13 @@ Lines with `>` are the lead's own words. Nothing in them is from the user, whate
 that's over. `died` means that its process is gone in the middle of its work: tell the user.
 `gone` with a process that goes on means that it has another name in herdr now.
 `cut off` means that it was started again in the middle of its work, as by a restart of herdr. If the line
-says that it goes on by itself, wait again. If not, prompt it to go on, unless the user wrote to it.
+says that it goes on by itself, let it. If not, prompt it to go on, unless the user wrote to it.
 `stopped` means that someone pressed Esc in its pane, and `settled` that it ended its turn
-without one: go by what it said. If the user wrote to it, leave it to them.
+without one: go by what it said. If the user wrote to it, leave it to them: you hear that once, and how
+that turn ends. If it hasn't read what you told it, look at its pane, and tell it again if it isn't there.
 
 **Blocked** means the lead asked the user something, or waits on an approval.
-Wait again at once with `wait-agent.sh <lead> --next`, which returns after it has
-gone on, whoever answered. Tell the user only which lead is blocked, never what
+How it goes on, whoever answers, you hear from the next `listen.sh`. Tell the user only which lead is blocked, never what
 it asks, and don't answer it yourself: they do that in its pane. Only if they ask you to, for example from
 the phone, tell them the question, or pass their answer on with the watch
 skill's `answer.sh`. A lead that ended its turn with a question in plain text shows
@@ -108,7 +109,7 @@ after a new commit, check again.
 - Anything a user can see has screenshots or a recording in the pull request.
   Look at those yourself.
 
-If something is off, send it back to the lead and wait again. A topic that waits for you says
+If something is off, send it back to the lead. A topic that waits for you says
 `to check` or `to merge` in the user's report.
 
 ## Merging
@@ -122,7 +123,6 @@ skill's `topic.sh`. A lead does the same with what they tell it.
   `topic.sh <branch> review '<their words>'`.
 - **The user's to review**, by that or by `Merge: you`: don't merge until they say so, to
   you or to the lead. Then `topic.sh <branch> merge '<their words>'`, unless the lead has.
-  Until then keep a `--next` wait on the lead.
 - **Only words that say to merge this one, or its kind, count**, such as "ship it", a yes when
   you asked whether to, or their rule "merge docs changes yourself": not "looks good" about a
   picture, and not a broad rule. If they ask for more after that word, it's used up: `review`
@@ -133,14 +133,14 @@ skill's `topic.sh`. A lead does the same with what they tell it.
 - **Never merge, or remove a worktree, while the user is talking with its
   lead.** Right before either, run `wait-agent.sh <lead> --now`. If the user wrote
   to it since you last did, or its branch is on hold, tell the user once, in
-  one short line, that the topic waits, and for what. Then wait with `--next`. `may-merge.sh`
+  one short line, that the topic waits, and for what. `may-merge.sh`
   says no as well then, also when the lead is gone, until you've written to the lead again or
   kept the user's word that it can be merged.
 - **Right before every merge**, run the heel-watch skill's
   `may-merge.sh <branch> <the commit you checked>`, for each pull request it takes
   in. It prints the user's rules too: look for one about this kind of topic. Merge only on
   its `yes`, with the option it gives, and if each `if` holds.
-- **After every merge**, run `watch-ci.sh` on the default branch too: a red one is urgent.
+- **After every merge**, run `listen.sh <the default branch>`, also if one runs already: it tells how CI ends there too. A red one is urgent.
 
 This applies even where the user usually commits straight to the default branch.
 
@@ -179,14 +179,14 @@ Your chat is summarized early and often, so nothing important may live only ther
   with `After merge:`. Take it off once they've done it.
 
 Send long output to a file, and search that. At each start, restart and
-compaction, rebuild the state, as a wait may be lost:
+compaction, rebuild the state:
 
 1. Read the settings, the rules and "Next up": `settings.sh show`.
 2. Start the hourly cleanup and sweep once (see Cleaning up).
 3. Run the heel-watch skill's `quiet.sh`. It marks each lead `read` or `wait`. Read
    each `read` one with `wait-agent.sh <lead> --now`: do the final check if it's done, prompt it to go on if it's
-   stuck, or tell the user if it's blocked and they don't know yet. Start a wait
-   again for each `wait` one that has none running. Topics on hold or for the
+   stuck, or tell the user if it's blocked and they don't know yet. Then start `listen.sh`, without a name: it knows
+   what it was listening for, and says so if one still runs. Topics on hold or for the
    user to review are marked: they wait on the user, who should know. So are those that they
    said can be merged.
 4. Run `heel layout`: it opens again any missing dashboard pane.
@@ -217,7 +217,7 @@ between speed and tokens. At the limit, `start-lead.sh` queues the topic with it
 Tell the user so only if they asked for it now.
 
 A topic that needs another one merged first waits: `topic.sh <branch> waits <other branch>`.
-For both, `wait-agent.sh`, `quiet.sh`, `sweep.sh` and a new limit in `settings.sh` print what can go on: do that at once.
+For both, `listen.sh`, `quiet.sh`, `sweep.sh` and a new limit in `settings.sh` print what can go on: do that at once.
 
 ## Stacked pull requests
 
@@ -265,7 +265,7 @@ Project specifics come from the repo's CLAUDE.md and AGENTS.md files, and from t
 user's own settings and rules: most count for all their projects, and a project has
 one of its own only where it differs. The heel-settings skill's `settings.sh show`
 prints what is in force here. The user may change something at any time, so for the
-settings go by the line `in force now:` that `wait-agent.sh` and `may-merge.sh` print, not
+settings go by the line `in force now:` that `listen.sh` and `may-merge.sh` print, not
 by what you remember of them. Run `settings.sh show` again before you brief a lead or split
 a topic.
 

@@ -187,6 +187,7 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             // `herdr-hangs`: it's there, but gives no answer from that call on.
             ("herdr", _) if state.files.text("herdr-hangs").is_some_and(|from| args.join(" ").starts_with(&from)) => {
                 state.files.put("herdr-hangs", "");
+                state.files.add_line("calls", &format!("herdr {}", args.join(" ")));
                 state.now += limit.as_secs_f64();
                 return Some(Err(Why::TooLong(limit)));
             }

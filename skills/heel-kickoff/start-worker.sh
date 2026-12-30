@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Open a worker: a session of its own in a new tab of the lead's worktree,
 # for a part of the topic that can run beside the lead's own work. Then brief it
-# with `herdr agent prompt`, from worker-brief.md.
+# with the heel-watch skill's tell-agent.sh, from worker-brief.md.
 #
 #   start-worker.sh <tab name> [--model <model>] [--effort <effort>]
 #

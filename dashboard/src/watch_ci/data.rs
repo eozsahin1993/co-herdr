@@ -12,9 +12,9 @@ pub struct Wait {
     repo: String,
     branches: Vec<String>,
     /// How long it waits before the next look: before the first one a moment, as a push takes that to start its runs.
-    rest: Duration,
+    pub rest: Duration,
     /// And before each later one.
-    every: Duration,
+    pub every: Duration,
     looks: Looks,
     /// Why the last look didn't find out all that it asked, if that's so.
     pub failed: Option<Failed>,
@@ -22,15 +22,20 @@ pub struct Wait {
 
 impl Wait {
     pub fn begins(branches: &[&str]) -> Result<Self> {
+        Ok(Wait { repo: github::repo()?, ..Self::later(branches) })
+    }
+
+    /// The same, but it asks nothing before its first look. So it goes on if GitHub gives no answer now.
+    pub fn later(branches: &[&str]) -> Self {
         let most = env::var("WAIT_LOOKS").ok().and_then(|looks| looks.parse().ok()).unwrap_or(5);
-        Ok(Wait {
-            repo: github::repo()?,
+        Wait {
+            repo: String::new(),
             branches: branches.iter().map(|branch| (*branch).to_owned()).collect(),
             rest: pause("WAIT_FIRST", 30),
             every: pause("WAIT_EVERY", 90),
             looks: Looks::new(most),
             failed: None,
-        })
+        }
     }
 
     pub fn rests(&mut self) {
@@ -39,6 +44,15 @@ impl Wait {
     }
 
     pub fn looks(&mut self) -> Next {
+        if self.repo.is_empty() {
+            match github::repo() {
+                Ok(repo) => self.repo = repo,
+                Err(failed) => {
+                    self.failed = Some(failed);
+                    return self.looks.after(vec![]);
+                }
+            }
+        }
         let found: Vec<Result<Option<Its<Comes>>>> = self.branches.iter().map(|branch| self.of(branch)).collect();
         self.failed = found.iter().find_map(|end| end.as_ref().err().cloned());
         self.looks.after(found.into_iter().filter_map(|end| end.ok().flatten()).collect())

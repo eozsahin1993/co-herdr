@@ -15,6 +15,7 @@
 //!     heel handover <state>                     a lead hands over, for skills/heel-watch/handover.sh
 //!     heel tell-agent <agent> <text>            tells it that, for skills/heel-watch/tell-agent.sh
 //!     heel wait-agent <agent> <words>...        waits until its turn is over, for skills/heel-watch/wait-agent.sh
+//!     heel listen [<branch>...]                 waits for whatever comes first of all leads, for skills/heel-watch/listen.sh
 //!     heel answer <agent> <answer>              the user's answer to its question, for skills/heel-watch/answer.sh
 //!     heel watch-ci <branch>...                 waits until CI has finished on one, for skills/heel-watch/watch-ci.sh
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
@@ -49,6 +50,7 @@ mod handover;
 mod hook;
 mod hourly;
 mod lead;
+mod listen;
 mod may_merge;
 mod order;
 mod pane;
@@ -163,6 +165,7 @@ fn main() {
         ["quiet", ref words @ ..] => quiet::run(words),
         ["handover", ref words @ ..] => handover::run(words),
         ["tell-agent", ref words @ ..] => tell_agent::run(words),
+        ["listen", ref branches @ ..] => listen::run(branches),
         ["wait-agent", ref words @ ..] => wait_agent::run(words),
         ["answer", ref words @ ..] => answer::run(words),
         ["watch-ci", ref branches @ ..] => watch_ci::run(branches),

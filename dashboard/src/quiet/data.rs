@@ -35,7 +35,7 @@ pub fn look() -> Result<Seen> {
 }
 
 /// Its lead alone, as the workers are its own to watch, or without a live lead all that are there.
-fn watched<'a>(topic: &Topic, agents: &'a [Agent]) -> Vec<&'a Agent> {
+pub fn watched<'a>(topic: &Topic, agents: &'a [Agent]) -> Vec<&'a Agent> {
     let there: Vec<&Agent> = agents.iter().filter(|agent| agent.space == topic.space.id).collect();
     let lead: Vec<&Agent> = there.iter().copied().filter(|agent| agent.name.as_deref() == Some(topic.lead_name())).collect();
     if lead.is_empty() {

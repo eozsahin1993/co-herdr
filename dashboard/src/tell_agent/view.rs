@@ -8,9 +8,9 @@ pub fn told(agent: &str, how: Told) -> String {
     match how {
         Told::Read => format!("{agent} has read it"),
         Told::Queued => {
-            format!("{agent} is working, and reads it between two steps or right after this turn. wait-agent.sh says so if not")
+            format!("{agent} is working, and reads it between two steps or right after this turn. wait-agent.sh and listen.sh say so if not")
         }
-        Told::Kept => format!("{agent} is blocked, so it's kept: it gets it with the user's answer, or at the end of its turn. wait-agent.sh says so if not"),
+        Told::Kept => format!("{agent} is blocked, so it's kept: it gets it with the user's answer, or at the end of its turn. wait-agent.sh and listen.sh say so if not"),
         Told::Typed => format!("typed into the pane of {agent}. It has no hook that says whether it was read"),
     }
 }

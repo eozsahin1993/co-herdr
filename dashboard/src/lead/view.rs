@@ -91,7 +91,7 @@ impl Unsent<'_> {
     /// "" if there is none.
     pub fn by_hand(&self) -> String {
         let Some(file) = self.file else { return String::new() };
-        let command = format!("herdr agent prompt {} \"$(cat {})\"", self.name, quoted(file));
+        let command = format!("tell-agent.sh {} - < {}", self.name, quoted(file));
         format!("This brief wasn't sent. If it needs it, once it's ready: {command}")
     }
 
@@ -169,7 +169,7 @@ pub fn has_branch(why: &Full, branch: &str) -> String {
 
 pub fn is_queued(why: &Full, branch: &str) -> String {
     let why = full(why, branch);
-    let then = format!("wait-agent.sh and quiet.sh say when there's a place for it: then run start-lead.sh {branch}");
+    let then = format!("listen.sh and quiet.sh say when there's a place for it: then run start-lead.sh {branch}");
     format!("queued {branch}, with its brief: {why}. {then}")
 }
 
@@ -226,6 +226,4 @@ pub fn didnt_take_it(name: &str) -> String {
     format!("the lead {name} runs, but didn't take its brief: look at it with herdr agent read {name}")
 }
 
-pub fn has_brief(name: &str) -> String {
-    format!("it has its brief: wait for it with wait-agent.sh {name}")
-}
+pub const HAS_BRIEF: &str = "it has its brief. Have listen.sh running: that tells when it's done or needs you";

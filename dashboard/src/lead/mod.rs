@@ -16,6 +16,7 @@ use crate::start::data::Place;
 use crate::start::logic::Model;
 use crate::start::view as both;
 use crate::start::{end, here, model, Stop};
+use crate::tell_agent::{self, logic::No};
 use data::Wants;
 use logic::{Call, Topic};
 use view::Unsent;
@@ -242,10 +243,11 @@ impl Lead<'_> {
         if topic.brief.is_empty() {
             return Ok(());
         }
-        herdr::prompt(name, &topic.brief).map_err(|failed| {
-            warn(&failed.to_string());
-            view::and(view::didnt_take_it(name), unsent)
-        })?;
+        // One that was typed and isn't read at once counts as sent: listen.sh says so if it never is.
+        if let Err(no @ (No::Gone | No::Failed(_))) = tell_agent::tells(name, &topic.brief) {
+            warn(&tell_agent::view::why_not(name, &no));
+            return Err(view::and(view::didnt_take_it(name), unsent).into());
+        }
         // Noted at once, as this can be killed while it waits. Between the two, the lead's own record tells: see was_told of its agent.
         *has_brief = true;
         if let Some(me) = me {
@@ -253,7 +255,7 @@ impl Lead<'_> {
         }
         // Until it's at work: only then does it count as busy for the next start.
         herdr::until_busy(name, &data::patience("WAIT_START_MS", "30000"));
-        say(&view::has_brief(name));
+        say(view::HAS_BRIEF);
         Ok(())
     }
 

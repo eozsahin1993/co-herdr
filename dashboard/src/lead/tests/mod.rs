@@ -363,13 +363,13 @@ fn a_lead_that_doesnt_come_up_didnt_get_its_brief() {
     let begin = "Claude didn't come up ready in pane pNew (a trust prompt?); check it with: herdr agent read fix-x. \
                  This brief wasn't sent. If it needs it, once it's ready: ";
     let command = why.strip_prefix(begin).unwrap_or_else(|| panic!("{why}"));
-    let ran = shell(&format!("herdr() {{ printf '%s|' \"$@\"; }}; {command}"), &[], "");
-    assert_eq!(ran, (true, format!("agent|prompt|fix-x|{}|", text("it's $x"))));
+    let ran = shell(&format!("tell-agent.sh() {{ printf '%s|' \"$@\"; cat; }}; {command}"), &[], "");
+    assert_eq!(ran, (true, format!("fix-x|-|{}", text("it's $x"))));
     assert_eq!(w.called("herdr agent prompt"), 0);
     // The same for one whose name is taken by then.
     w.topic("w2", "fix/y", "idle");
     let file = brief(&w, "y");
-    let how = format!("This brief wasn't sent. If it needs it, once it's ready: herdr agent prompt fix-y \"$(cat {file})\"");
+    let how = format!("This brief wasn't sent. If it needs it, once it's ready: tell-agent.sh fix-y - < {file}");
     assert_eq!(refused(&w, &["fix/y", "--brief", &file]), format!("a live herdr agent is already named fix-y. {how}"));
     assert_eq!(refused(&w, &["fix/y"]), "a live herdr agent is already named fix-y");
 }
@@ -401,6 +401,7 @@ fn a_brief_that_isnt_there_starts_nothing() {
 #[test]
 fn a_brief_that_no_command_can_have_starts_nothing() {
     let w = world();
+    w.with("leads-run");
     let most = crate::ask::longest_word();
     w.write("long", &"ü".repeat(most / 2 + 1));
     let long = w.folder().join("long").to_string_lossy().into_owned();

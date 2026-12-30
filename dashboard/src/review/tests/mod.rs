@@ -1,6 +1,6 @@
 //! review.sh and its hook in a made-up world. With the real git, real processes and the report they are in tests/test-review.sh.
 
-use super::logic::{call, lead_pane, replaces, verdict, worktree_of, Call, Event, Told};
+use super::logic::{call, in_one, lead_pane, replaces, verdict, worktree_of, Call, Event, Told};
 use super::{data, ended, is_all_kept, review, view};
 use crate::ask::{herdr, processes, reviews};
 use crate::shared::kept::One;
@@ -365,13 +365,16 @@ fn a_verdict_is_kept_before_herdr_is_asked_for_anything() {
     let w = topic();
     reads(&w, Coordinator, "a1", "check");
     answers(&w, Coordinator, "a1", "verdict: ok", false);
+    // It had it twice, and each has a label.
+    reads(&w, Coordinator, "a2", "check");
     reads(&w, Coordinator, "a2", "check");
     let before = w.state().now;
     let calls = w.calls().len();
     w.says("herdr-hangs", "pane report-metadata");
     assert_eq!(answers(&w, Coordinator, "a2", "verdict: fix", false), Vec::<Value>::new());
-    assert_eq!((kept(&w), w.state().now - before), ([false, false, true], 5.0));
+    assert_eq!((kept(&w), w.state().now - before), ([false, false, true], 10.0));
     let calls = w.calls().split_off(calls);
+    assert!(calls.iter().any(|call| call.starts_with("herdr ")), "{calls:?}");
     let git_has = calls.iter().rposition(|call| call.contains(" config ")).unwrap();
     assert!(!calls[..=git_has].iter().any(|call| call.starts_with("herdr ")), "{calls:?}");
 }
@@ -1025,6 +1028,92 @@ fn a_stopped_reviewer_ends_it() {
     assert_eq!((kept(&w), open(&w)), (NOTHING, (0, 0)));
 }
 
+/// As when all that review.sh printed went into a file.
+#[test]
+fn a_reviewer_that_never_saw_its_first_line_is_told_of() {
+    let w = topic();
+    by_lead_without_a_reader(&w);
+    let other = || running(&["a1"]);
+    // It may be about to see it.
+    assert_eq!(event(&w, Lead, "Stop", other()), [] as [Value; 0]);
+    assert_eq!(open(&w), (1, 1));
+    w.passes(60);
+    let told = event(&w, Lead, "Stop", other());
+    assert_eq!((told.len(), &told[0]["decision"]), (1, &json!("block")));
+    let why = told[0]["reason"].as_str().unwrap();
+    assert!(why.starts_with("The review of feat/x at ") && why.contains("run review.sh diff feat/x once more"), "{why}");
+    // Once, and it counts for nothing.
+    assert_eq!(event(&w, Lead, "Stop", other()), [] as [Value; 0]);
+    assert_eq!((kept(&w), open(&w)), (NOTHING, (0, 0)));
+    // It would be told at the end of each turn, if it can't be written down that it was.
+    by_lead_without_a_reader(&w);
+    let folder = w.folder().join("heel/state/reviews");
+    let may_write = |mode| fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+    may_write(0o500);
+    let told = event(&w, Lead, "Stop", running(&[]));
+    may_write(0o700);
+    assert!(told.iter().all(|told| told["decision"] != "block"), "{told:?}");
+    assert_eq!(event(&w, Lead, "Stop", running(&[]))[0]["decision"], "block");
+    // Not while it runs and has seen it, nor when the user has stopped all.
+    reads(&w, Lead, "a1", "diff");
+    w.passes(60);
+    assert_eq!(event(&w, Lead, "Stop", other()), [] as [Value; 0]);
+    assert_eq!(event(&w, Lead, "Interrupt", running(&[])), [] as [Value; 0]);
+    assert_eq!(open(&w), (0, 0));
+}
+
+/// As when it didn't see all of it at first. Whatever its verdict, there is one.
+#[test]
+fn a_reviewer_that_had_it_twice_has_said_it() {
+    for verdict in ["ok", "fix"] {
+        let w = topic();
+        reads(&w, Lead, "a1", "diff");
+        reads(&w, Lead, "a1", "diff");
+        w.passes(60);
+        // It's asked for a verdict, and the older one is still open.
+        assert_eq!(answers(&w, Lead, "a1", "Done.", false)[0]["decision"], "block");
+        assert_eq!(answers(&w, Lead, "a1", &format!("verdict: {verdict}"), true), [] as [Value; 0]);
+        assert_eq!(event(&w, Lead, "Stop", running(&[])), [] as [Value; 0], "{verdict}");
+        assert_eq!(open(&w).1, 0);
+    }
+}
+
+/// As when the first one failed, or never saw its line and began again by itself.
+#[test]
+fn a_verdict_of_another_reviewer_counts_too() {
+    for (by, kind, verdict) in
+        [(Lead, "diff", "ok"), (Lead, "diff", "fix"), (Coordinator, "check", "ok"), (Coordinator, "check", "fix")]
+    {
+        let w = topic();
+        by.is(&w);
+        assert_eq!(says(&[kind, "feat/x"]).1, 0);
+        reads(&w, by, "a2", kind);
+        assert_eq!(answers(&w, by, "a2", &format!("verdict: {verdict}"), false), [] as [Value; 0]);
+        w.passes(60);
+        assert_eq!(event(&w, by, "Stop", running(&[])), [] as [Value; 0], "{kind} {verdict}");
+        assert_eq!(open(&w).1, 0);
+        // Not for the commit after it.
+        w.commit("feat/x");
+        assert_eq!(says(&[kind, "feat/x"]).1, 0);
+        assert_eq!(event(&w, by, "Stop", running(&[]))[0]["decision"], "block", "{kind} {verdict}");
+    }
+}
+
+#[test]
+fn what_is_told_comes_in_one_answer() {
+    let one = json!({"decision": "block", "reason": "a"});
+    let all = in_one(vec![one.clone(), json!({"systemMessage": "b"}), json!({"decision": "block", "reason": "c"})]);
+    assert_eq!(all, Some(json!({"decision": "block", "reason": "a\nc", "systemMessage": "b"})));
+    assert_eq!((in_one(vec![one.clone()]), in_one(vec![])), (Some(one), None));
+}
+
+/// Its lead has a review, and nobody has seen its id.
+fn by_lead_without_a_reader(w: &World) {
+    Lead.is(w);
+    let (text, status) = says(&["diff", "feat/x"]);
+    assert_eq!(status, 0, "{text}");
+}
+
 #[test]
 fn one_that_failed_ends_with_the_turn() {
     let w = topic();
@@ -1034,6 +1123,7 @@ fn one_that_failed_ends_with_the_turn() {
         assert_eq!(open(&w), (1, 1), "{how}: in the background it goes on");
         event(&w, Lead, how, json!({}));
         assert_eq!(open(&w), (1, 1), "{how}: it can't tell");
+        w.passes(60);
         event(
             &w,
             Lead,

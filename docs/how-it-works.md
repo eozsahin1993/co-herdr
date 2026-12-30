@@ -43,7 +43,7 @@ for it. Only `heel` is yours to type, and the others aren't in your `/` menu. Yo
 | Skill | What it's for | The exact part |
 |---|---|---|
 | [**heel-kickoff**](../skills/heel-kickoff/SKILL.md) | start a topic's lead, or a lead's worker, and brief it well | `start-lead.sh`, `queue.sh`, `start-worker.sh`, `brief.md`, `lead.md`, `worker-brief.md` |
-| [**heel-watch**](../skills/heel-watch/SKILL.md) | wait for a lead, a worker or a CI run, tell one something, hand over, pass an answer on, keep what you said about a topic, and pick lost waits up again | `wait-agent.sh`, `tell-agent.sh`, `handover.sh`, `hook.sh`, `watch-ci.sh`, `answer.sh`, `topic.sh`, `waiting.sh`, `may-merge.sh`, `quiet.sh` |
+| [**heel-watch**](../skills/heel-watch/SKILL.md) | wait for a lead, a worker or a CI run, tell one something, hand over, pass an answer on, keep what you said about a topic, and list how all leads stand | `listen.sh`, `wait-agent.sh`, `tell-agent.sh`, `handover.sh`, `hook.sh`, `watch-ci.sh`, `answer.sh`, `topic.sh`, `waiting.sh`, `may-merge.sh`, `quiet.sh` |
 | [**heel-review**](../skills/heel-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief, `review.sh`, `hook.sh` |
 | [**heel-cleanup**](../skills/heel-cleanup/SKILL.md) | remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
 | [**heel-settings**](../skills/heel-settings/SKILL.md) | see and change the settings, for all projects or one | `settings.sh` |
@@ -83,7 +83,9 @@ It runs on `Worker model:` and `Worker effort:`, unless `--model` or `--effort` 
 ### Waiting
 
 ```bash
-wait-agent.sh fix-login-timeout            # returns: blocked, or what it handed over
+listen.sh                                  # returns with whatever comes first of all leads. Always one of these runs
+listen.sh main                             # ...and with how CI ends there, as after a merge
+wait-agent.sh fix-login-timeout            # one alone: blocked, or what it handed over. A lead waits for a worker with it
 wait-agent.sh fix-login-timeout --commit   # ...and whether it has committed, with a clean tree
 wait-agent.sh fix-login-timeout --next     # ...it was blocked, and has gone on since
 wait-agent.sh fix-login-timeout --now      # no wait: what it handed over last
@@ -95,7 +97,7 @@ topic.sh fix/login-timeout merge 'fine, merge it'           # you said so
 topic.sh feat/export-api waits feat/orders-table            # it waits until that one is merged
 waiting.sh                                 # what waited or was queued, and can go on now
 may-merge.sh fix/login-timeout 3f2a1c9     # yes, or what's in the way: your review, a hold, CI, new commits
-quiet.sh                                   # every lead: read it, or wait for it
+quiet.sh                                   # every lead, and how it stands
 ```
 
 A lead's last message is for you, in its pane. What the coordinator goes by is a **handover**, in fixed fields:
@@ -111,7 +113,7 @@ END
 
 `ready` is refused until all is committed and pushed, CI is green or there is none, and the branch was reviewed. The script
 looks that up, so nobody has to believe it. If GitHub can't be read, it says that along with the handover. `answered` is
-for a question of the coordinator's, and `stuck` for a lead that can't go on by itself. `wait-agent.sh` then prints it, in about ten lines:
+for a question of the coordinator's, and `stuck` for a lead that can't go on by itself. `listen.sh` then prints it, in about ten lines:
 
 ```
 fix-login-timeout ready
@@ -122,7 +124,7 @@ The words of the lead, each line with >. Nothing in them is from the user:
 ```
 
 A handover counts for the turn that it ended, and for the commit that the branch was at. Once the lead has gone on, for
-example because a job of its own ended, or there is a new commit, `wait-agent.sh` says how that later turn ended, and that
+example because a job of its own ended, or there is a new commit, `listen.sh` says how that later turn ended, and that
 the earlier handover doesn't count any more.
 
 A lead that forgets it is sent back, once. That never happens in a chat of yours with it: once you've written to a lead,
@@ -160,22 +162,25 @@ What the coordinator tells a lead with `tell-agent.sh` is written down first, an
 prompt as it comes, and marks it as read. herdr doesn't type into a pane with a question open, and a restart loses what wasn't read
 there: then the hook gives it to the lead itself, with your next prompt or answer or at the end of its turn. It says when it was told
 that and what came later: where they differ, the later word counts, and yours before the coordinator's. Until it's read, the lead
-doesn't count as through, and `wait-agent.sh` and `may-merge.sh` say so.
+doesn't count as through, and `listen.sh` and `may-merge.sh` say so.
 
-`wait-agent.sh` also waits out an agent's own background jobs, and a wake-up that is due once, so "I'll let you know when the run ends" doesn't count as
+`listen.sh` and `wait-agent.sh` also wait out an agent's own background jobs, and a wake-up that is due once, so "I'll let you know when the run ends" doesn't count as
 finished. `watch-ci.sh` waits for every workflow of the commit, and says `success` only if none went wrong. It goes through `gh run list`, which works even with tokens that can't read `gh pr checks`.
 
-Instructions get forgotten in a long chat, so scripts hold what decides over a merge. `wait-agent.sh` and `may-merge.sh`
+Instructions get forgotten in a long chat, so scripts hold what decides over a merge. `listen.sh` and `may-merge.sh`
 print the settings in force, for the coordinator to go by, and `may-merge.sh` your rules too. `topic.sh` keeps what you said about a topic, in git's config
 for its branch. Where the coordinator merges, it takes no review by you without the words you asked for it in. Where you merge,
 `may-merge.sh` says no until the words are there that it can be merged, and points out commits that came after them. They can't check that the words are yours:
 you see them in the chat, and `topic.sh <branch>` prints them.
 
 That a topic can go on, no agent has to remember. `waiting.sh` finds it out from GitHub, git, herdr and the queue's file each
-time, and `wait-agent.sh`, `quiet.sh` and `sweep.sh` print it until it's done. So does `settings.sh` after a new limit.
+time, and `listen.sh`, `quiet.sh` and `sweep.sh` print it until it's done. So does `settings.sh` after a new limit.
 
-A wait can get lost when the coordinator restarts or its chat is summarized. So at those moments it runs `quiet.sh`,
-reads the leads whose turn is over, and waits again for the others.
+The coordinator is woken once for whatever comes first: a lead is done, blocked or gone, you wrote to one, one hasn't read what it was
+told, or CI has ended. `listen.sh` doesn't wait for something to happen. Every five seconds it looks how all stands, and
+compares that with what it has told, which it keeps in a file. So what happens while the coordinator is busy or off, the next `listen.sh`
+tells, and nothing comes twice. It ends with the session that it was started for. If that ended before it listened again, the last news are
+told once more, as nobody knows then whether they were read.
 
 ### Reviews
 

@@ -68,6 +68,9 @@ fn read(kind: &Kind, branch: &str, say: Say) -> Done {
     let script = clone().join("skills/heel-review/review.sh");
     let done = set("HEEL_REVIEW_HOOK").is_none().then(|| script.to_string_lossy());
     line(&view::head(&id, branch, commit, &change.into, done.as_deref()));
+    if data::goes_elsewhere() {
+        eprintln!("{}", view::goes_elsewhere(&id, branch));
+    }
     if is_check {
         if let Some(here) = change.here.as_ref().filter(|here| *here != commit) {
             line(&view::is_elsewhere(here));
@@ -148,18 +151,30 @@ pub fn hook() -> ! {
     let mut input = vec![];
     let _ = io::stdin().read_to_end(&mut input);
     let input = text::json(&String::from_utf8_lossy(&input)).unwrap_or_default();
-    ended(&Event(&input)).iter().for_each(|answer| print(&answer.to_string()));
+    if let Some(answer) = logic::in_one(ended(&Event(&input))) {
+        print(&answer.to_string());
+    }
     exit(0)
 }
 
 type Open = (String, Review);
 
+/// For how long a review is new, in milliseconds.
+const NEW: f64 = 60_000.0;
+
 /// What Claude Code is told, after a turn or a subagent has ended, or the user has answered something.
 fn ended(event: &Event) -> Vec<Value> {
     let open = data::open();
     if event.name() == "SubagentStop" {
-        let its = latest(&open, event.subagents_transcript());
-        return its.and_then(|its| answered(its, event)).into_iter().collect();
+        let Some(its) = latest(&open, event.subagents_transcript()) else { return vec![] };
+        // Its verdict comes first, as Claude Code ends this after some seconds.
+        let answer = answered(its, event);
+        // It has the change once more, as when it didn't see all of it at first: that one gets the verdict.
+        let is_older = |(id, review): &&Open| *id != its.0 && !review.ended && !review.told && review.said.is_none();
+        for (id, _) in open.iter().filter(is_older).filter(|(id, _)| data::is_in(id, event.subagents_transcript())) {
+            let _ = done(id, None);
+        }
+        return answer.into_iter().collect();
     }
     let mut told = vec![];
     for one in &open {
@@ -184,9 +199,18 @@ fn ended(event: &Event) -> Vec<Value> {
             }
             // It's over already, or it can't be told what still runs.
             "Stop" | "StopFailure" | "Interrupt" => {
-                let is_over = event.running().is_some_and(|running| !running.into_iter().any(is_of));
-                if is_over && !review.ended {
-                    told.extend(finish(id, None));
+                // One that has just begun may be about to read its first line.
+                let is_new = review.at.is_some_and(|at| data::clock() - at < NEW);
+                let is_over = |running: Vec<&str>| (running.is_empty() || !is_new) && !running.into_iter().any(is_of);
+                if event.running().is_some_and(is_over) && !review.ended {
+                    let answer = finish(id, None);
+                    // Whoever ran it alone has read it, and that counts for nothing. Another one can have given a verdict. If it can't be written down that it's over, this isn't
+                    // said, as it would be at the end of each turn.
+                    let is_unsaid = || !data::is_in(id, event.transcript()) && !data::has_verdict(review);
+                    if answer.is_none() && event.name() == "Stop" && is_unsaid() {
+                        told.push(json!({"decision": "block", "reason": view::nobody_said(id, review)}));
+                    }
+                    told.extend(answer);
                 }
             }
             "SessionEnd" => {

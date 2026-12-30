@@ -1,8 +1,9 @@
 //! Whether there's a place for it, and what the queue has of it meanwhile.
 
 use super::{brief, fails, made, path, queued, refused, started, starts, text, world};
-use crate::ask::{lock, queue};
+use crate::ask::{lock, queue, turns};
 use crate::lead::logic::{is_full, keep, Full, Topic};
+use crate::lead::view::HAS_BRIEF;
 use crate::queue::{brief as kept_brief, list};
 use crate::repo::Repo;
 use crate::shared::queue::Entry;
@@ -62,7 +63,7 @@ fn at_the_limit_a_topic_is_queued_with_all_that_it_needs() {
     assert_eq!(
         starts(&words),
         ["queued fix/x, with its brief: 1 leads and workers are already busy, and the project allows 1 at once (Busy at once: 1). \
-          wait-agent.sh and quiet.sh say when there's a place for it: then run start-lead.sh fix/x"]
+          listen.sh and quiet.sh say when there's a place for it: then run start-lead.sh fix/x"]
     );
     assert_eq!(made(&w), before);
     let file = queue::file().unwrap();
@@ -80,7 +81,7 @@ fn at_the_limit_a_topic_is_queued_with_all_that_it_needs() {
     assert_eq!(todo(true), ["start fix/x"]);
     let said = starts(&["fix/x"]);
     assert!(said[0].starts_with("lead fix-x: ") && said[0].ends_with("model opus, effort high"), "{said:?}");
-    assert_eq!(said[1..], ["it has its brief: wait for it with wait-agent.sh fix-x"]);
+    assert_eq!(said[1..], ["it has its brief. Have listen.sh running: that tells when it's done or needs you"]);
     assert!(fs::exists(path(&w, "fix-x") + "/ready").unwrap(), "its setup didn't run");
     assert!(w.calls().join("\n").contains(&format!("herdr agent prompt fix-x {}\n", text("x"))));
     assert_eq!((queued(), file.exists()), (vec![], false));
@@ -135,7 +136,7 @@ fn they_start_in_the_order_they_came() {
     let first = |branch: &str| {
         format!(
             "queued {branch}, with its brief: fix/x was queued first, and there's a place for it now: start-lead.sh fix/x. Only if the \
-             user wants this one before it: queue.sh first {branch}. wait-agent.sh and quiet.sh say when there's a place for it: then \
+             user wants this one before it: queue.sh first {branch}. listen.sh and quiet.sh say when there's a place for it: then \
              run start-lead.sh {branch}"
         )
     };
@@ -231,6 +232,23 @@ fn a_queued_one_whose_lead_doesnt_come_up_stays_queued() {
     assert_eq!(kept_brief("fix/y").unwrap(), text("y"));
 }
 
+/// Its hook runs, and hasn't seen the brief: as when its first prompt got lost.
+#[test]
+fn a_brief_that_isnt_read_is_known() {
+    let w = full();
+    queues(&w, &["x"]);
+    is(&w, "feat-a", "idle");
+    fails_at_setup(&["fix/x", "--setup", "false"]);
+    let file = turns::file("fix-x", &path(&w, "fix-x"));
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, json!({"version": 1, "agent": "fix-x", "role": "lead", "pid": std::process::id()}).to_string()).unwrap();
+    let said = starts(&["fix/x", "--setup", "true"]);
+    assert_eq!((said.last().unwrap().as_str(), prompted(&w, "fix-x"), queued()), (HAS_BRIEF, 1, vec![]));
+    let notes = turns::notes(&file);
+    let unread: Vec<_> = notes.record().unwrap().unread().map(|order| (order.text.clone().unwrap(), order.kept)).collect();
+    assert_eq!(unread, [(text("x"), false)]);
+}
+
 #[test]
 fn a_lead_that_didnt_get_its_brief_gets_it_the_next_time() {
     let w = full();
@@ -260,7 +278,7 @@ fn a_lead_that_didnt_get_its_brief_gets_it_the_next_time() {
     assert_eq!((prompted(&w, "fix-x"), queued()), (before, vec!["fix/x".to_owned()]));
     is(&w, "fix-x", "idle");
     let started = w.called("herdr agent start");
-    let has_it = "it has its brief: wait for it with wait-agent.sh fix-x";
+    let has_it = "it has its brief. Have listen.sh running: that tells when it's done or needs you";
     assert_eq!(starts(&["fix/x"]), ["lead fix-x runs already, as its start was cut off after that", has_it]);
     assert_eq!((prompted(&w, "fix-x"), w.called("herdr agent start"), queued()), (before + 1, started, vec![]));
 }
@@ -281,7 +299,7 @@ fn a_brief_that_was_sent_isnt_sent_again() {
     // With a brief of its own, that one wasn't sent.
     w.queue(&all);
     let file = brief(&w, "x");
-    let more = format!("This brief wasn't sent. If it needs it, once it's ready: herdr agent prompt fix-x \"$(cat {file})\"");
+    let more = format!("This brief wasn't sent. If it needs it, once it's ready: tell-agent.sh fix-x - < {file}");
     assert_eq!(starts(&["fix/x", "--brief", &file]), [format!("{has_it}. {more}")]);
 }
 
@@ -338,7 +356,10 @@ fn a_branch_that_is_there_already_isnt_queued() {
 fn without_a_limit_nothing_is_kept() {
     let w = full();
     w.settings("- Workers: none");
-    assert_eq!(starts(&["fix/x", "--brief", &brief(&w, "x")])[1..], ["it has its brief: wait for it with wait-agent.sh fix-x"]);
+    assert_eq!(
+        starts(&["fix/x", "--brief", &brief(&w, "x")])[1..],
+        ["it has its brief. Have listen.sh running: that tells when it's done or needs you"]
+    );
     assert_eq!(prompted(&w, "fix-x"), 1);
     assert_eq!(starts(&["fix/y"]).len(), 1);
     assert_eq!((prompted(&w, "fix-y"), queue::file()), (0, None));
