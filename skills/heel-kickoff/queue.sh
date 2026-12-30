@@ -13,7 +13,7 @@
 # Which file it is, the repository says itself, as coord.queue in its git config: another one can be in a folder of the
 # same name, and a folder can be renamed.
 #
-# The program does it: dashboard/src/queue/. The functions below are for start-agent.sh and start-lead.sh, which source this. They
+# The program does it: dashboard/src/queue/. The functions below are for start-lead.sh and its start-agent.sh, which source this. They
 # need $common, $repo, $data and $settings_sh. dashboard/src/ask/ has the same lock and the same change of the file.
 # shellcheck disable=SC2154  # those four
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

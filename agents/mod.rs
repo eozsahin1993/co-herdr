@@ -8,7 +8,7 @@ pub mod claude_logs;
 #[cfg_attr(not(test), allow(dead_code, reason = "for bin/heel and bin/init.sh, once they have moved"))]
 pub mod claude_meets;
 #[path = "claude-starts.rs"]
-#[cfg_attr(not(test), allow(dead_code, reason = "for start-agent.sh, bin/heel and bin/resume.sh, once they have moved"))]
+#[cfg_attr(not(test), allow(dead_code, reason = "for start-lead.sh, bin/heel and bin/resume.sh, once they have moved"))]
 pub mod claude_starts;
 #[path = "claude-talks.rs"]
 #[cfg_attr(not(test), allow(dead_code, reason = "for sweep.sh and bin/resume.sh, once they have moved"))]
@@ -34,7 +34,6 @@ pub trait Agent: Sync {
     fn kind(&self) -> &'static str;
 
     /// What messages call it.
-    #[cfg_attr(not(test), expect(dead_code, reason = "start-agent.sh is the first that needs it, once that has moved"))]
     fn name(&self) -> &'static str;
 
     // --- Its models, for the settings ---
@@ -68,17 +67,15 @@ pub trait Agent: Sync {
 
     /// What it's started with for a lead or a worker. If it has no such permission mode, fail and say so: never start it with fewer
     /// checks than asked for.
-    #[cfg_attr(not(test), expect(dead_code, reason = "start-agent.sh is the first that needs it, once that has moved"))]
     fn starts(&self, topic: &Topic) -> std::result::Result<Start, String>;
 
     /// The same to go on with a conversation of its own: what comes before the rest then. None if it can't.
-    #[cfg_attr(not(test), expect(dead_code, reason = "start-agent.sh is the first that needs it, once that has moved"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "start-lead.sh is the first that needs it, once that has moved"))]
     fn resumes(&self, _talk: &str) -> Option<Vec<String>> {
         None
     }
 
     /// The names in the environment that are only for a coordinator that runs on it. They are taken out before one starts another.
-    #[cfg_attr(not(test), expect(dead_code, reason = "start-agent.sh is the first that needs it, once that has moved"))]
     fn not_for_others(&self) -> &'static [&'static str] {
         &[]
     }
@@ -114,7 +111,6 @@ pub trait Agent: Sync {
 }
 
 /// A lead or a worker to start.
-#[cfg_attr(not(test), allow(dead_code, reason = "for start-agent.sh, once that has moved"))]
 pub struct Topic<'a> {
     pub role: Role,
     /// The project's `Permissions`: auto, manual or acceptEdits.

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# skills/heel-kickoff/start-worker.sh
+# skills/heel-kickoff/start-worker.sh with the real git and its real words and exit status. What it does with which settings is tested
+# in dashboard/src/start/tests/.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
 start="$root/skills/heel-kickoff/start-worker.sh"
-setting() { "$root/skills/heel-settings/settings.sh" --project app set "$1" "$2" >/dev/null; }
 nothing_started() { not_called "tab create"; not_called "agent start"; }
 
 # lead [<branch>] [<label>]: be the working lead of a topic, in its worktree.
@@ -45,63 +45,11 @@ a_worker_gets_the_status_line_too() {
     '["~/.config/heel/dashboard/status-line.sh","notifications_disabled",["AskUserQuestion"]]'
 }
 
-a_name_like_a_coordinators_is_refused() {
-  lead
-  exits 1 "$start" coord
-  has "is a coordinator's"
-  exits 1 "$start" web-coord
-  nothing_started
-}
-
 a_worker_starts_no_workers() {
   lead
   HEEL_WORKER=1 exits 1 "$start" more
   has "only a lead starts workers"
   nothing_started
-}
-
-only_a_lead_starts_workers() {
-  lead web-coord/x web-coord
-  exits 1 "$start" tests
-  has "only the lead of a topic starts workers"
-  cd "$repo" || exit 1
-  HERDR_WORKSPACE_ID=wMain exits 1 "$start" tests
-  has "only the lead of a topic starts workers"
-  nothing_started
-}
-
-the_lead_and_its_workers_count_toward_the_limit() {
-  lead; setting Workers 2
-  passes "$start" tests
-  agent w1 feat-x-tests working
-  : >"$FAKE/calls"
-  exits 1 "$start" docs
-  has "2 leads and workers are already busy"
-  nothing_started
-}
-
-workers_get_the_projects_permission_mode_and_model() {
-  lead; setting Permissions manual; setting "Worker model" "sonnet low"; setting "Lead model" "opus max"
-  passes "$start" tests
-  has "permissions manual, model sonnet, effort low"
-  called "--permission-mode manual --model sonnet --effort low --settings"
-}
-
-a_model_for_one_worker_beats_the_setting() {
-  lead; setting "Worker model" sonnet
-  passes "$start" tests --model opus
-  called "--permission-mode auto --model opus"; not_called "--permission-mode auto --model sonnet"
-  passes "$start" docs --effort high
-  called "--model sonnet --effort high"
-  : >"$FAKE/calls"
-  exits 1 "$start" more --effort hihg
-  has "no effort hihg"; nothing_started
-}
-
-a_long_lead_name_is_cut_to_fit() {
-  lead feat/a-slug-much-longer-than-asked
-  passes "$start" tests
-  called "agent start feat-a-slug-much-longer-th-tests "
 }
 
 # Sessions from before the change of names still use the old ones.
@@ -123,10 +71,9 @@ a_name_with_a_slash_from_a_coordinator_starts_a_lead() {
 
 wrong_calls_are_refused() {
   lead
-  exits 2 "$start"; exits 2 "$start" tests --nonsense
-  local bad; for bad in Tests "my tests" a-name-that-is-too-long; do exits 1 "$start" "$bad"; has "one short word"; done
-  agent w1 feat-x-tests idle
-  exits 1 "$start" tests; has "already named feat-x-tests"
+  exits 2 "$start"; equals "$out" "usage: start-worker.sh <tab name> [--model <model>] [--effort <effort>]"
+  exits 2 "$start" tests --nonsense
+  exits 1 "$start" "my tests"; equals "$out" "start-worker: a tab name is one short word, such as tests or review: at most 15 of a-z, 0-9 and -"
   HERDR_ENV="" exits 1 "$start" docs; has "from inside a herdr pane"
   nothing_started
 }
@@ -134,13 +81,7 @@ wrong_calls_are_refused() {
 check starts_a_worker_in_a_named_tab
 check a_worker_notifies_nobody_and_asks_only_its_lead
 check a_worker_gets_the_status_line_too
-check a_name_like_a_coordinators_is_refused
 check a_worker_starts_no_workers
-check only_a_lead_starts_workers
-check the_lead_and_its_workers_count_toward_the_limit
-check workers_get_the_projects_permission_mode_and_model
-check a_model_for_one_worker_beats_the_setting
-check a_long_lead_name_is_cut_to_fit
 check a_name_with_a_slash_from_a_lead_is_refused
 check a_name_with_a_slash_from_a_coordinator_starts_a_lead
 check wrong_calls_are_refused

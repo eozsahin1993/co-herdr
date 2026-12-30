@@ -15,9 +15,11 @@ repo_number() { git rev-parse --path-format=absolute --git-common-dir | cksum | 
 # is_gone <pid and when it started>: whether that process is. If ps doesn't say when it started, now or then, the pid alone decides:
 # what a live one has is never taken from it.
 is_gone() {
-  local now
-  kill -0 "${1%% *}" 2>/dev/null || return 0
-  [[ -n ${1#* } ]] && now=$(started "${1%% *}") && [[ -n $now && $now != "${1#* }" ]]
+  local now said began=${1#* }
+  now=$(started "${1%% *}") || now=""
+  if [[ -n $now ]]; then [[ -n $began && $now != "$began" ]]; return; fi
+  # kill fails for a live one too, if it may not be signalled.
+  ! said=$(LC_ALL=C; kill -0 "${1%% *}" 2>&1) && [[ $said != *"not permitted"* ]]
 }
 
 # clear_dead <lock>: takes it away if its process is gone. Several can see that. One of them alone does it, with a lock of its
