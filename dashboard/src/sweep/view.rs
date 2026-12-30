@@ -56,6 +56,10 @@ fn in_use(why: &Use) -> String {
         Use::Blocked { others } => format!("{} is blocked: it waits on an answer", who(*others)),
         Use::Unknown => "herdr can't tell what another agent in it is doing".to_owned(),
         Use::Job => "its lead or a worker has a background job running".to_owned(),
+        Use::Dark(pane) => format!(
+            "nobody can tell whether its lead or a worker has a background job running, as the pane {pane} shows nothing or can't be \
+             read. Look at it, and close it if nothing runs there"
+        ),
         Use::Base(number) => format!("pull request #{number} is based on it"),
     }
 }
@@ -177,6 +181,10 @@ pub fn did(tree: &Tree, did: &Did, into: &str) -> String {
             format!("removed{here}{there}{own}{talks}")
         }
         Did::Left(judged) => format!("{} ({}), left alone", verdict(judged.reason.verdict()), reason(&judged.reason, into)),
+        Did::New(talks) => {
+            let talks = all_of(talks.iter().map(|line| clean(line)));
+            format!("read ({talks}), left alone, as that came after the last look at it. Once it's settled, it can go")
+        }
         Did::Busy => "keep (an agent in it is working or blocked), left alone".to_owned(),
         Did::Turned => "its lead had another turn meanwhile, left alone".to_owned(),
         Did::Changed => "it has changed since the user saw what would be lost, left alone".to_owned(),

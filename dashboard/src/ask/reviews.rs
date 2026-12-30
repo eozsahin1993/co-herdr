@@ -22,7 +22,7 @@ fn failed(error: io::Error) -> Failed {
 }
 
 /// The ids of all that run.
-fn all() -> Vec<String> {
+pub fn all() -> Vec<String> {
     let files = fs::read_dir(folder()).into_iter().flatten().flatten();
     let mut all: Vec<_> = files.filter_map(|file| file.file_name().to_str()?.strip_suffix(".json").map(str::to_owned)).collect();
     all.sort_unstable();

@@ -117,6 +117,15 @@ fn concluded(id: &str, review: &Review, said: Option<Verdict>) -> Result<(), Str
     Ok(())
 }
 
+/// Whether git has the verdict of each review of that branch that has ended with one. One that it couldn't take before, it gets now.
+pub fn is_all_kept(repo: &str, branch: &str) -> bool {
+    let its = |review: &Review| review.repo.as_deref() == Some(repo) && review.branch.as_deref() == Some(branch);
+    reviews::all().iter().all(|id| match reviews::read(id).filter(its) {
+        Some(Review { said: Some(said), .. }) => done(id, Some(said)).is_ok(),
+        _ => true,
+    })
+}
+
 /// In doubt it does nothing. A session that is killed runs no hook: then the label ends with it.
 pub fn hook() -> ! {
     let mut input = vec![];

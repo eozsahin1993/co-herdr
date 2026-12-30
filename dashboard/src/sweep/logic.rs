@@ -110,6 +110,8 @@ pub enum Use {
     /// herdr can't tell what another agent there does.
     Unknown,
     Job,
+    /// Nobody can tell whether it has one: that pane of an agent shows nothing, or it can't be read.
+    Dark(String),
     /// GitHub closes a pull request whose base branch is deleted.
     Base(i64),
 }
@@ -196,12 +198,6 @@ pub fn turn_of(agents: &[Agent], pane: &str) -> String {
     format!("{pane} {turns}")
 }
 
-/// Since when what the user wrote to a lead is open: what they wrote before they said that it can be merged is settled. See may-merge.sh.
-pub fn since(merge_when: Option<&str>) -> f64 {
-    let is_number = |when: &&str| when.bytes().all(|c| c.is_ascii_digit());
-    merge_when.filter(is_number).and_then(|when| when.parse().ok()).unwrap_or_default()
-}
-
 /// What goes with a topic that is dropped.
 #[derive(Debug, Default, PartialEq)]
 pub struct Lost {
@@ -239,6 +235,8 @@ pub enum Did {
     },
     /// It's left alone, as it's that.
     Left(Judged),
+    /// The user wrote there, as these say, and whoever named it can't have known that.
+    New(Vec<String>),
     Busy,
     /// Its lead had another turn than cleanup.sh saw.
     Turned,

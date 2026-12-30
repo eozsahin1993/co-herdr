@@ -11,6 +11,7 @@ pub struct Herd {
 }
 
 /// A workspace.
+#[derive(Default)]
 pub struct Space {
     pub id: Option<String>,
     pub label: String,
@@ -54,8 +55,9 @@ pub struct Branch {
     /// Who else reviews it: "you" is the user. And with which words they asked for that.
     pub reviewer: String,
     pub review_words: String,
-    /// With which words the user said that it can be merged, and when, in seconds since 1970.
+    /// With which words the user said that it can be merged, at which commit it was then, and when, in seconds since 1970.
     pub merge_words: String,
+    pub merge_at: String,
     pub merge_when: String,
     /// "true" if it's on hold, and why.
     pub hold: String,

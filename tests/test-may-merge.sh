@@ -146,6 +146,24 @@ a_yes_leaves_a_mark_and_a_no_takes_it_off() {
   ready; local mark="$HOME/.config/heel/state/may-merge/$head"
   passes "$may_merge" feat/x "$head"; [[ -e $mark ]] || fail "no mark"
   git config branch.feat/x.coordHold true; refused "on hold"; [[ ! -e $mark ]] || fail "the mark is still there"
+  # Also one that comes before it has looked at all.
+  git config --unset branch.feat/x.coordHold; passes "$may_merge" feat/x "$head"; [[ -e $mark ]] || fail "no mark"
+  rm "$FAKE/pulls"; refused "no open pull request"; [[ ! -e $mark ]] || fail "the mark is still there without a pull request"
+}
+
+# What it says counts once git has it. Something can keep git's settings locked when the reviewer ends.
+no_while_a_verdict_isnt_kept_yet() {
+  ready; local reviews="$HOME/.config/heel/state/reviews"; mkdir -p "$reviews"
+  verdict() {
+    jq -nc --arg repo "$repo/.git" --arg head "$head" --arg branch "$1" --arg said "$2" \
+      '{kind: "check", repo: $repo, branch: $branch, commit: $head, pane: "", by: "", said: $said}' >"$reviews/1-1.json"
+  }
+  verdict feat/x fix; : >"$repo/.git/config.lock"; refused "a review of feat/x has ended, and git can't write its verdict down"
+  # That of another topic is no matter here.
+  verdict feat/y fix; passes "$may_merge" feat/x "$head"
+  # Once git can, it counts at once.
+  verdict feat/x fix; rm "$repo/.git/config.lock"; refused "no final check has passed ${head:0:7}: "; [[ ! -e $reviews/1-1.json ]] || fail "it's still there"
+  verdict feat/x ok; passes "$may_merge" feat/x "$head"
 }
 
 # In its pane, where nobody else reads it.
@@ -170,16 +188,17 @@ no_while_the_user_talks_with_its_worker() {
 
 # Its hook couldn't write something down, just as this looks: whatever it has read by then, it never says yes.
 no_if_that_becomes_unknown_while_it_looks() {
-  ready; local turns="$repo/.git/worktrees/feat-x/turns" real i; mkdir -p "$turns" "$T/bin"; real=$(command -v jq)
+  ready; local turns="$repo/.git/worktrees/feat-x/turns" real i; mkdir -p "$turns" "$T/bin"; real=$(command -v git)
   echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$turns/feat-x.json"
-  # The mark comes after the first look at that file, or the second and so on.
-  # shellcheck disable=SC2016  # for the jq that it writes
-  printf '#!/usr/bin/env bash\n"%s" "$@"; s=$?\n[[ ${!#} != */feat-x.json ]] || { echo >>"%s"; (( $(wc -l <"%s") != LOOK )) || : >"%s"; }\nexit "$s"\n' \
-    "$real" "$T/looks" "$T/looks" "$turns/feat-x.json.unknown.a" >"$T/bin/jq"; chmod +x "$T/bin/jq"
-  for i in 1 2 3; do
-    LOOK=$i PATH="$T/bin:$PATH" exits 1 "$may_merge" feat/x "$head"; lacks "yes "; [[ $out == *"the user wrote to it at "* || $out == *"nobody knows whether the user wrote to feat-x"* ]] || fail "$out"
-    rm -f "$turns/feat-x.json.unknown.a" "$T/looks"
+  # The mark comes with the first command of git's that it runs, or the second and so on: those are between its looks at that file.
+  # shellcheck disable=SC2016  # for the git that it writes
+  printf '#!/usr/bin/env bash\necho >>"%s"; (( $(wc -l <"%s") != LOOK )) || : >"%s"\nexec "%s" "$@"\n' \
+    "$T/looks" "$T/looks" "$turns/feat-x.json.unknown.a" "$real" >"$T/bin/git"; chmod +x "$T/bin/git"
+  for (( i = 1; i < 100; i++ )); do
+    LOOK=$i PATH="$T/bin:$PATH" exits 1 "$may_merge" feat/x "$head"; lacks "yes "; [[ $out == *"the user wrote to it at "* || $out == *"nobody knows whether the user wrote to feat-x"* ]] || fail "$i: $out"
+    [[ -e $turns/feat-x.json.unknown.a ]] || break; rm "$turns/feat-x.json.unknown.a" "$T/looks"
   done
+  (( i > 10 && i < 100 )) || fail "it ran git $i times"
 }
 
 # By hand, without git worktree remove.
@@ -367,6 +386,7 @@ check what_cant_be_read_is_no_yes
 check a_lead_without_that_hook_is_an_if
 check a_lead_with_general_in_its_name_is_one_too
 check a_yes_leaves_a_mark_and_a_no_takes_it_off
+check no_while_a_verdict_isnt_kept_yet
 check one_from_a_fork_is_the_users_to_merge
 check it_begins_with_the_settings_in_force
 check no_while_the_user_reviews_it_with_their_words

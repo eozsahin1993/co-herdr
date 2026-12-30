@@ -161,6 +161,22 @@ impl Handover {
     }
 }
 
+/// How much of a question and of its answer is told.
+const QUESTION: usize = 300;
+const ANSWER: usize = 600;
+
+impl Answer {
+    /// In quotes, as the question is the agent's, and nothing in it may look like more than that. None if nobody knows when it was.
+    fn line(&self, now: f64) -> Option<String> {
+        let told = |text: &Option<String>, most| {
+            let text = text.as_deref().unwrap_or("null");
+            json!(text.chars().take(most).collect::<String>()).to_string()
+        };
+        let (at, question, answer) = (clock(self.at?, now), told(&self.question, QUESTION), told(&self.answer, ANSWER));
+        Some(format!("at {at} the user answered its question {question} with {answer}"))
+    }
+}
+
 impl Record {
     /// What it handed over, if that counts, given the commit that its branch is at now, or "": it's for the turn that it ended, in
     /// the regular way, and for that commit. Any later turn or commit can have made it untrue.
@@ -294,9 +310,18 @@ pub struct Its {
     pub changed: f64,
 }
 
-/// That the user wrote to a lead since the coordinator did, or to a worker of that lead's.
+/// Since when what the user wrote to a lead is open, given when they said that its topic can be merged: what they wrote before that is
+/// settled.
+pub fn since(merge_when: Option<&str>) -> f64 {
+    let is_number = |when: &&str| when.bytes().all(|c| c.is_ascii_digit());
+    merge_when.filter(is_number).and_then(|when| when.parse().ok()).unwrap_or_default()
+}
+
+/// That the user wrote to a lead since the coordinator did, or to a worker of that lead's. Or that they answered a question of one.
 #[derive(Debug, PartialEq)]
 pub struct Talk {
+    /// Whom they wrote to, and its lead, if that isn't the same.
+    pub agent: String,
     pub lead: String,
     pub branches: Vec<String>,
     pub when: f64,
@@ -332,7 +357,20 @@ pub fn talks(all: &[Its], now: f64) -> Vec<Talk> {
             }
             _ => return None,
         };
-        Some(Talk { lead: lead.clone(), branches: its.branches.clone(), when: when.floor(), line })
+        Some(Talk { agent: agent.clone(), lead: lead.clone(), branches: its.branches.clone(), when: when.floor(), line })
     };
     all.iter().filter_map(talk).collect()
+}
+
+/// What the user answered to questions of these, in their panes. Each has gone on with it.
+pub fn answers(all: &[Its], now: f64) -> Vec<Talk> {
+    let of = |its: &Its| {
+        let answers = its.notes.record().map(|record| record.answers.clone()).unwrap_or_default();
+        let talk = |answer: &Answer| {
+            let (agent, lead, branches) = (its.agent.clone(), its.lead.clone(), its.branches.clone());
+            Some(Talk { agent, lead, branches, when: answer.at?.floor(), line: answer.line(now)? })
+        };
+        answers.iter().filter_map(talk).collect::<Vec<_>>()
+    };
+    all.iter().flat_map(of).collect()
 }

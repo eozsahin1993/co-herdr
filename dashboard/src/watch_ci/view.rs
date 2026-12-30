@@ -27,7 +27,7 @@ pub fn only_tried(branch: &str, commit: &str) -> String {
     )
 }
 
-/// And of a branch that is one. Both are the words of `ci_tried` in ci-runs.sh.
+/// And of a branch that is one. may-merge.sh says both too.
 pub fn tried(branch: &str) -> String {
     format!(
         "CI says nothing on a branch called try/...: each run there ends as a success, whatever failed in it. Give {branch} another \

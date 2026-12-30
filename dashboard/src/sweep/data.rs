@@ -1,15 +1,14 @@
 //! What is found of a topic: herdr is asked for its agents, git for its commits and files, GitHub for its pull requests, and its
 //! agents' notes for what is open beside them. Where one of them gives no answer, it fails: that must never look like nothing.
 
-use super::logic::{since, status_without, How, Judged, Lost, More, Reason, There, Tree, Unknown, Use};
+use super::logic::{status_without, How, Judged, Lost, More, Reason, There, Tree, Unknown, Use};
 use crate::agents;
 use crate::ask::git::At;
-use crate::ask::{git, github, herdr, to_its_end, turns, End, Failed, Result, Why};
-use crate::clone;
+use crate::ask::{git, github, herdr, turns, Failed, Result, Why};
 use crate::repo::Repo;
 use crate::shared::agent::Agent;
 use crate::shared::pull::Pull;
-use crate::shared::turn::{talks, Its, Notes};
+use crate::shared::turn::{since, talks, Its, Notes, Talk};
 use crate::text::clean;
 use crate::time::now;
 use sha2::{Digest, Sha256};
@@ -113,8 +112,7 @@ impl Place {
             "working" => Some(Use::Working { others }),
             "blocked" => Some(Use::Blocked { others }),
             "unknown" if others => Some(Use::Unknown),
-            _ if has_job(space) => Some(Use::Job),
-            _ => None,
+            _ => job(space)?,
         };
         if why.is_some() {
             return Ok(why);
@@ -271,34 +269,42 @@ impl Place {
         Ok(found)
     }
 
-    /// What the user wrote to it, and what it hasn't finished.
+    /// What the user wrote to it, and what it hasn't finished. That isn't asked by a lead of itself: it's working right now.
     fn left(&self, branch: &str, agents: &[Its]) -> Result<Vec<More>> {
-        if self.but.is_some() {
-            return Ok(vec![]);
-        }
-        let mut all = self.talks(branch, agents)?;
+        let mut all: Vec<String> = self.talks(branch, agents)?.into_iter().map(|talk| talk.line).collect();
         let lead = agents.iter().find(|its| its.agent == its.lead);
         // If its file can't be read, one line says that.
-        if let Some(its) = lead.filter(|its| all.is_empty() || its.notes != Notes::Broken) {
+        if let Some(its) = lead.filter(|its| self.but.is_none() && (all.is_empty() || its.notes != Notes::Broken)) {
             all.extend(its.notes.left_open(&its.file, now()));
         }
         Ok(all.into_iter().map(More::Left).collect())
     }
 
-    /// What the user wrote to its agents that nobody has dealt with yet. Not for a lead that asks for itself: it does so as the user has
-    /// just told it to.
-    fn talks(&self, branch: &str, agents: &[Its]) -> Result<Vec<String>> {
-        if self.but.is_some() {
-            return Ok(vec![]);
-        }
+    /// What the user wrote to its agents that nobody has dealt with yet. If a lead asks for itself, not what they wrote to that one: it
+    /// asks as they have just told it to.
+    fn talks(&self, branch: &str, agents: &[Its]) -> Result<Vec<Talk>> {
         let since = since(self.git().surely_mark(branch, "coordMergeWhen")?.as_deref());
-        Ok(talks(agents, now()).into_iter().filter(|talk| talk.when > since).map(|talk| talk.line).collect())
+        let is_open = |talk: &Talk| talk.when > since && (self.but.is_none() || talk.agent != talk.lead);
+        Ok(talks(agents, now()).into_iter().filter(is_open).collect())
     }
 
     /// The same of a topic, as it is now.
-    pub fn open_talks(&self, tree: &Tree, branch: &str) -> Result<Vec<String>> {
+    pub fn open_talks(&self, tree: &Tree, branch: &str) -> Result<Vec<Talk>> {
         let (_, agents) = turns::in_tree(&tree.path, tree.lead(), &HashSet::new())?;
         self.talks(branch, &agents)
+    }
+
+    // --- Who has seen that ---
+
+    /// Notes that all of it that was written by then is told now, to whoever reads what this says.
+    pub fn is_told(&self, branch: &str, by: f64) -> Result<()> {
+        self.git().surely_set_mark(branch, "coordTold", Some(&format!("{:.0}", by.floor())))
+    }
+
+    /// Those that were written since that was last noted. Of the same second nobody knows.
+    pub fn untold(&self, tree: &Tree, branch: &str) -> Result<Vec<Talk>> {
+        let told = since(self.git().surely_mark(branch, "coordTold")?.as_deref());
+        Ok(self.open_talks(tree, branch)?.into_iter().filter(|talk| talk.when >= told).collect())
     }
 
     // --- What goes with it ---
@@ -315,7 +321,7 @@ impl Place {
             all.push(&pushed);
         }
         let commits = at.commits_beyond(&[&self.into()], &all)?;
-        let talks = self.open_talks(tree, branch)?;
+        let talks = self.open_talks(tree, branch)?.into_iter().map(|talk| talk.line).collect();
         Ok(Lost { files, ignored, commits, pull: self.open(branch)?, hold: self.is_on_hold(branch)?, talks })
     }
 
@@ -410,21 +416,17 @@ fn there(branch: &str) -> String {
     format!("refs/remotes/origin/{branch}")
 }
 
-/// Whether one of its panes shows an agent with a background job, or can't be read. An agent always shows something: with nothing on its
-/// screen, nobody can tell.
-fn has_job(space: &str) -> bool {
-    let shows = |(pane, kind): &(String, Option<String>)| {
-        let is_blank = |screen: &str| kind.is_some() && screen.trim().is_empty();
-        herdr::screen(pane).map_or(true, |screen| is_blank(&screen) || agents::seen(kind.as_deref()).shows_job(&screen))
-    };
-    herdr::panes(space).map_or(true, |panes| panes.iter().any(shows))
-}
-
-/// What can go on or start now, as the heel-watch skill's waiting.sh says it. It keeps that a branch is merged for those that wait for
-/// it, too. If it fails, that is no matter here.
-pub fn waiting() -> End {
-    let script = clone().join("skills/heel-watch/waiting.sh");
-    to_its_end(&script.to_string_lossy(), &[]).unwrap_or_default()
+/// Whether one of its panes shows an agent with a background job, or nobody can tell. An agent always shows something, unlike a shell.
+fn job(space: &str) -> Result<Option<Use>> {
+    let mut dark = None;
+    for (pane, kind) in herdr::panes(space)? {
+        match herdr::screen(&pane) {
+            Ok(screen) if agents::seen(kind.as_deref()).shows_job(&screen) => return Ok(Some(Use::Job)),
+            Ok(screen) if kind.is_none() || !screen.trim().is_empty() => {}
+            _ => dark = dark.or(Some(Use::Dark(pane))),
+        }
+    }
+    Ok(dark)
 }
 
 /// The agents in all worktrees, right now.

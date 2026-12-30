@@ -68,10 +68,13 @@ without_the_program_it_asks_only_now_and_then() {
   rm "$TURN_FILE".unknown.*; passes "$hook" <<<'{"hook_event_name": "Stop", "agent_id": "a"}'; let_go; is_known; asked 1
   # Two minutes later, or for another version, it asks again.
   touch -t 200001010000 "$copy/dashboard/bin/failed"; exits 1 "$hook" <<<"$stop"; asked 2; passes "$hook" <<<"$stop"; asked 2
-  echo "// new" >>"$copy/dashboard/src/main.rs"; exits 1 "$hook" <<<"$stop"; asked 3
+  # Nor does it wait until a clock that was set back has caught up.
+  touch -t 203501010000 "$copy/dashboard/bin/failed"; exits 1 "$hook" <<<"$stop"; asked 3; passes "$hook" <<<"$stop"; asked 3
+  echo "// new" >>"$copy/dashboard/src/main.rs"; exits 1 "$hook" <<<"$stop"; asked 4
   # What fetches it in the background goes by its own tries, and says too when one failed.
   fetches() { bash -c 'source "$1"; fetch_later; wait; ! fetch_failed || echo failed' _ "$copy/dashboard/binary.sh"; }
-  equals "$(fetches)" failed; asked 4; equals "$(fetches)" failed; asked 4
+  equals "$(fetches)" failed; asked 5; equals "$(fetches)" failed; asked 5
+  touch -t 203501010000 "$copy/dashboard/bin/tried"; equals "$(fetches)" failed; asked 6
   rm "$copy/dashboard/bin/tried"; publish "$copy"; equals "$(fetches)" ""; again; passes "$hook" <<<"$stop"; has '"hookEventName":"Stop"'
 }
 
@@ -226,7 +229,13 @@ nobody_knows() { [[ $(bash -c 'source "$0"; turn_wrote "$1"' "$watch/turn.sh" "$
 # writes: a script that isn't in the program yet writes there, such as wait-agent.sh.
 writes() { bash -c 'source "$0"; turn_change "$1" ".told = 5" ""' "$watch/turn.sh" "$TURN_FILE"; }
 is_known() { ! ( nobody_knows ) >/dev/null 2>&1 || fail "nobody knows"; }
-talks() { ( cd "$repo" && bash -c 'set -euo pipefail; source "$0"; turn_talks' "$watch/turn.sh" ); }
+# talks: what may-merge.sh says of what the user wrote to a lead or its workers.
+talks() {
+  local said; said=$(cd "$repo" && "$watch/may-merge.sh" feat/x feat/x 2>&1) || true
+  # Else it didn't come to that, and nothing would mean nothing.
+  [[ $said == *"no open pull request from feat/x"* ]] || fail "it stopped before that" "$said"
+  grep -E "the user wrote to|nobody knows whether the user wrote to" <<<"$said" || true
+}
 # locked: someone has the lock, until `kill "$has"`.
 locked() {
   bash -c 'source "$1"; exec 9>>"${2%/*}/.lock"; turn_hold 9 5; : >"$3"; exec sleep 60' _ "$watch/turn.sh" "$TURN_FILE" "$T/has" & has=$!

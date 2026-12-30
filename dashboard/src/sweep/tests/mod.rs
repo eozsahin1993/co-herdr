@@ -2,12 +2,12 @@
 //! real git: no made-up one would show what a worktree or a branch really loses.
 
 use super::logic::{
-    call, find, is_free, since, status_without, turn_of, Call, How, Judged, Lost, More, Reason, There, Tree, Unknown, Use,
-    Verdict,
+    call, find, is_free, status_without, turn_of, Call, How, Judged, Lost, More, Reason, There, Tree, Unknown, Use, Verdict,
 };
 use super::logic::{Did, Did::Removed};
 use super::view;
 use crate::shared::agent::Agent;
+use crate::shared::turn::since;
 use crate::world::World;
 use serde_json::{json, Value};
 
@@ -176,6 +176,15 @@ fn each_topic_has_a_line() {
     };
     let columns = |verdict: &str, branch: &str, why: &str| format!("{verdict:<5} w1     {:<36} {branch:<40} {why}", "feat-x");
     assert_eq!(line(Reason::Merged(How::AllIn, vec![]), Some("feat/x")), columns("done", "feat/x", "all in main"));
+    assert_eq!(
+        line(Reason::InUse(Use::Dark("w1-2".into())), Some("feat/x")),
+        columns(
+            "keep",
+            "feat/x",
+            "nobody can tell whether its lead or a worker has a background job running, as the pane w1-2 shows nothing or can't be read. \
+             Look at it, and close it if nothing runs there"
+        )
+    );
     assert_eq!(line(Reason::Detached, None), columns("keep", "(detached)", "detached HEAD: look at it yourself"));
     assert_eq!(view::line(&tree("w1", "feat-x"), None, "main"), columns("keep", "?", "can't tell what's open in it"));
     let unknown = More::Unknown(Unknown::Lead("feat-x".into(), "/turns/feat-x.json".into()));
@@ -242,5 +251,10 @@ fn it_says_what_became_of_it() {
     assert_eq!(
         said(Did::Left(left)),
         "w1 feat-x: read (all in main, but its lead has feat/y too, with commits in no merged pull request), left alone"
+    );
+    assert_eq!(
+        said(Did::New(vec!["the user wrote to it: \u{1b}[31mwait".into(), "the user wrote to a worker".into()])),
+        "w1 feat-x: read (the user wrote to it: [31mwait. Also, the user wrote to a worker), left alone, as that came after the last \
+         look at it. Once it's settled, it can go"
     );
 }

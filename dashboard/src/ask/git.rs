@@ -97,6 +97,9 @@ const MOMENT: Duration = Duration::from_millis(200);
 /// A repository, by its git folder or one of its worktrees, wherever this runs.
 pub struct At<'a>(pub &'a str);
 
+/// The one that this runs in.
+pub const HERE: At = At(".");
+
 impl At<'_> {
     pub fn run(&self, args: &[&str]) -> Result<String> {
         run(&[&["-C", self.0], args].concat())
@@ -155,6 +158,24 @@ impl At<'_> {
     pub fn was_at(&self, branch: &str) -> Result<Vec<String>> {
         let log = self.run(&["reflog", "show", "--format=%H", &format!("refs/heads/{branch}")])?;
         Ok(log.lines().map(str::to_owned).collect())
+    }
+
+    /// The commits that were made on a branch here, by the same log. A new branch has those of the default one as well.
+    pub fn made_on(&self, branch: &str) -> Vec<String> {
+        let log = self.run(&["reflog", "show", "--format=%H %gs", &format!("refs/heads/{branch}"), "--"]);
+        log.unwrap_or_default().lines().filter_map(made_here).map(str::to_owned).collect()
+    }
+
+    /// When a branch here was made, or got its name, as far as that log goes.
+    pub fn began(&self, branch: &str) -> Option<f64> {
+        let log = self.run(&["reflog", "show", "--date=unix", "--format=%gd", &format!("refs/heads/{branch}"), "--"]).ok()?;
+        log.lines().last()?.rsplit_once('{')?.1.split('}').next()?.parse().ok()
+    }
+
+    /// The branches here that have that commit.
+    pub fn with_commit(&self, commit: &str) -> Vec<String> {
+        let all = self.run(&["for-each-ref", "--contains", commit, "--format=%(refname:lstrip=2)", "refs/heads"]);
+        all.unwrap_or_default().lines().map(str::to_owned).collect()
     }
 
     /// The commits of these that aren't in those, a line for each with what it's called.
@@ -275,19 +296,40 @@ fn said_or_no(said: Result<String>) -> Result<Option<String>> {
     }
 }
 
+/// The commit that a line of a branch's log made, if it did, given as "<commit> <how>". A rebase says what it went onto: that's the
+/// commit itself if there was nothing to take along.
+pub fn made_here(line: &str) -> Option<&str> {
+    let (commit, how) = line.split_once(' ')?;
+    let made = ["commit", "cherry-pick", "revert", "am"].iter().any(|made| how.starts_with(made));
+    (made || how.contains("(finish)") && !how.ends_with(commit)).then_some(commit)
+}
+
 /// What the skills keep with all branches, as "branch.<branch>.<name> <value>". git gives a setting's name in lower case.
-fn marks() -> Result<String> {
-    Ok(said_or_no(run(&["config", "--get-regexp", r"^branch\..*\.coord[a-z]+$"]))?.unwrap_or_default())
+pub struct Marks(String);
+
+impl Marks {
+    pub fn ask() -> Result<Self> {
+        Ok(Marks(said_or_no(run(&["config", "--get-regexp", r"^branch\..*\.coord[a-z]+$"]))?.unwrap_or_default()))
+    }
+
+    /// Each branch with that one, there or gone, and what it says.
+    pub fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+        self.0.lines().filter_map(move |line| {
+            let (its, value) = line.split_once(' ')?;
+            let (branch, mark) = its.strip_prefix("branch.")?.rsplit_once('.')?;
+            mark.eq_ignore_ascii_case(name).then_some((branch, value))
+        })
+    }
+
+    /// The one of that branch. Of several, the last one counts.
+    pub fn of<'a>(&'a self, branch: &str, name: &'a str) -> Option<&'a str> {
+        self.all(name).filter(|(its, value)| *its == branch && !value.is_empty()).map(|(_, value)| value).last()
+    }
 }
 
 /// The branches that a lead has had reviewed from elsewhere, as in a clone: see heel-review's review.sh.
 pub fn reviewed_for(lead: &str) -> Result<Vec<String>> {
-    let of = |line: &str| {
-        let (name, its) = line.split_once(' ')?;
-        let branch = name.strip_prefix("branch.")?.strip_suffix(".coordlead")?;
-        (its == lead).then(|| branch.to_owned())
-    };
-    Ok(marks()?.lines().filter_map(of).collect())
+    Ok(Marks::ask()?.all("coordLead").filter(|(_, its)| *its == lead).map(|(branch, _)| branch.to_owned()).collect())
 }
 
 /// The commit that the remote has of that branch now, or None if it hasn't.
@@ -303,15 +345,22 @@ pub fn made(commit: &str) -> Option<f64> {
 
 /// What git says of all branches at once, a line each.
 pub struct Branches {
-    /// Settings, as "branch.<branch>.<name> <value>".
-    marks: String,
+    marks: Marks,
     /// As "<branch> <commit>".
     pushed: String,
 }
 
 impl Branches {
     pub fn ask() -> Self {
-        let marks = marks().unwrap_or_default();
+        Branches::with(Marks::ask().unwrap_or(Marks(String::new())))
+    }
+
+    /// The same, where what git can't say may not look like nothing.
+    pub fn surely_ask() -> Result<Self> {
+        Marks::ask().map(Branches::with)
+    }
+
+    fn with(marks: Marks) -> Self {
         let refs = ["for-each-ref", "refs/remotes/origin", "--format=%(refname:lstrip=3) %(objectname)"];
         let pushed = run(&refs).unwrap_or_default();
         Branches { marks, pushed }
@@ -325,7 +374,7 @@ impl Branches {
 
     /// The names of all that one of these is kept with, such as coordhold. The branch can be gone.
     pub fn marked(&self, marks: &[&str]) -> Vec<&str> {
-        let its = self.marks.lines().filter_map(|line| line.split(' ').next()?.strip_prefix("branch.")?.rsplit_once('.'));
+        let its = self.marks.0.lines().filter_map(|line| line.split(' ').next()?.strip_prefix("branch.")?.rsplit_once('.'));
         its.filter(|(_, mark)| marks.contains(mark)).map(|(name, _)| name).collect()
     }
 
@@ -336,7 +385,7 @@ impl Branches {
             let its = lines.lines().rev().find_map(|line| line.strip_prefix(start));
             its.filter(|_| !name.is_empty()).unwrap_or_default().to_owned()
         };
-        let mark = |mark: &str| of(&self.marks, &format!("branch.{name}.{mark} "));
+        let mark = |mark: &str| of(&self.marks.0, &format!("branch.{name}.{mark} "));
         Branch {
             name: name.to_owned(),
             head: String::new(),
@@ -346,6 +395,7 @@ impl Branches {
             reviewer: mark("coordreview"),
             review_words: mark("coordreviewwords"),
             merge_words: mark("coordmergewords"),
+            merge_at: mark("coordmergeat"),
             merge_when: mark("coordmergewhen"),
             hold: mark("coordhold"),
             hold_why: mark("coordholdwhy"),

@@ -3,6 +3,7 @@
 use crate::text::clean;
 use serde_json::Value;
 
+#[derive(Default)]
 pub struct Agent {
     pub space: Option<String>,
     pub tab: Option<String>,

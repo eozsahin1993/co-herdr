@@ -16,6 +16,12 @@ pub struct Pull {
     pub review: String,
     /// When, as GitHub or git writes it.
     pub merged_at: String,
+    /// The same of its end, merged or not. "" if it's open.
+    pub closed_at: String,
+    /// The commit that it was merged as, or "".
+    pub merged_as: String,
+    /// The branch that it goes into.
+    pub into: String,
     /// Its last commit.
     pub head: String,
     pub checks: Checks,
