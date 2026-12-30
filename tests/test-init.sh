@@ -28,6 +28,23 @@ typed() {
 }
 nothing_started() { not_called " create "; not_called "agent start"; not_called "herdr server"; }
 
+# Not as if there was no coordinator yet.
+if_the_program_breaks_off_nothing_starts() {
+  local program
+  ready; mkdir "$T/clone"
+  cp -R "$root/agents" "$root/bin" "$root/skills" "$root/dashboard" "$T/clone/"; rm -rf "$T/clone/dashboard/target"
+  program=$(bash -c "source '$T/clone/dashboard/binary.sh'; echo \"\$program\""); mv "$program" "$T/whole"
+  cat >"$program" <<END
+#!/bin/sh
+[ "\$1" != bring-back ] || { echo "it broke off" >&2; exit 101; }
+exec "$T/whole" "\$@"
+END
+  chmod +x "$program"
+  exits 1 "$T/clone/bin/heel" init
+  has "it broke off"; has "can't be told whether the project has a coordinator already (status 101), so no other was started"
+  nothing_started
+}
+
 with_nothing_to_ask_it_asks_nothing() {
   ready
   passes typed -- init
@@ -227,6 +244,7 @@ what_is_beside_heel_is_found_without_the_path() {
 
 if [[ $# -gt 0 ]]; then for name in "$@"; do check "$name"; done; finish; fi
 check with_nothing_to_ask_it_asks_nothing
+check if_the_program_breaks_off_nothing_starts
 check outside_herdr_it_starts_it_and_opens_it
 check the_users_own_answers_are_asked_by_whose_they_are
 check a_no_starts_nothing

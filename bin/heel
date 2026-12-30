@@ -350,6 +350,8 @@ if $init; then
   case $status in
     0) back=true ;;
     1) die "${brought#heel: }" ;;
+    2) ;;  # there is none
+    *) die "${brought:+${brought#heel: }$'\n'}it can't be told whether the project has a coordinator already (status $status), so no other was started" ;;
   esac
   if $back && [[ -n $set_here ]]; then
     echo "heel: this project's coordinator is there already, so the settings in this command weren't used. To change one, tell the coordinator" >&2
