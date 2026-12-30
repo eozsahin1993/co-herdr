@@ -1,6 +1,7 @@
 //! The reviews that run, a file for each: `<process>-<number>.json`, with the process of the agent that has it done, or 0. The type is
 //! in shared/review.rs.
 
+use super::git::At;
 use super::{lock, Failed, Result, Why};
 use crate::shared::kept::One;
 use crate::shared::review::Review;
@@ -75,13 +76,13 @@ pub fn remove(id: &str) {
 }
 
 /// Those of agents that were killed go. Of one whose process isn't known, nobody can tell. And one with a verdict waits until git has
-/// that: it can be a no to a commit that passed before.
+/// that: it can be a no to a commit that passed before. But not for a repository that is gone.
 pub fn clear() {
     let is_gone = |id: &str| {
         let process = id.split('-').next().and_then(|process| process.parse::<libc::pid_t>().ok()).unwrap_or(-1);
         // SAFETY: signal 0 only asks whether there is such a process, and only one is asked for.
         process != 0 && (process < 0 || unsafe { libc::kill(process, 0) } != 0)
     };
-    let waits = |id: &str| read(id).is_some_and(|review| review.said.is_some());
+    let waits = |id: &str| read(id).is_some_and(|review| review.said.is_some() && !At(review.repo()).is_gone());
     let _ = alone(|| all().iter().filter(|id| is_gone(id) && !waits(id)).for_each(|id| remove(id)));
 }

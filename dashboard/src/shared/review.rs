@@ -47,6 +47,11 @@ impl Review {
         about(self) == about(other)
     }
 
+    /// The git folder that it's about, or "".
+    pub fn repo(&self) -> &str {
+        self.repo.as_deref().unwrap_or_default()
+    }
+
     /// Whether a worker does it, in that pane. A lead or a coordinator is never the reviewer itself.
     pub fn is_by_worker(&self, pane: Option<&str>) -> bool {
         let by = self.by.as_deref().filter(|by| !by.is_empty() && Some(*by) != self.pane.as_deref());

@@ -46,6 +46,7 @@ fn topic() -> World {
     w.topic("w9", "app-coord", "idle");
     w.commit("feat/x");
     w.push("feat/x");
+    fs::create_dir_all(w.common()).unwrap();
     w
 }
 
@@ -734,6 +735,28 @@ fn a_reviewer_can_say_something_else_while_git_is_asked() {
     });
     assert_eq!(answers(&w, Coordinator, "c1", "verdict: ok", false).len(), 1);
     assert_eq!(files(&w)[0].1["said"], "fix");
+}
+
+/// The user has deleted it. Else its session would say after each turn that it can't be written down.
+#[test]
+fn nothing_waits_for_a_repository_that_is_gone() {
+    let dead = |w: &World| w.folder().join("heel/state/reviews/999999-2.json");
+    for said in [OK, FIX] {
+        let w = topic();
+        waits(&w, 1, &(said.clone(), 10_000, 20_000));
+        w.with("config-locked");
+        assert_eq!(event(&w, Coordinator, "Stop", running(&[])).len(), 1);
+        // One of a session that is gone, too, once the next review clears up.
+        w.write("heel/state/reviews/999999-2.json", &files(&w)[0].1.to_string());
+        reads(&w, Lead, "a1", "diff");
+        assert!(dead(&w).exists());
+        fs::remove_dir_all(w.common()).unwrap();
+        assert_eq!(event(&w, Coordinator, "Stop", running(&[])), [] as [Value; 0]);
+        reads(&w, Lead, "a2", "diff");
+        assert!(!dead(&w).exists());
+        assert!(files(&w).iter().all(|(_, review)| review["kind"] == "diff"));
+        assert_eq!(kept(&w), NOTHING);
+    }
 }
 
 /// Then a time can lie ahead, and that says nothing about what came first.

@@ -110,6 +110,11 @@ impl At<'_> {
         super::run_to_its_end("git", &[&["-C", self.0], args].concat())
     }
 
+    /// Whether nothing is there any more, so that no git can ever answer for it. In doubt it isn't gone.
+    pub fn is_gone(&self) -> bool {
+        !self.0.is_empty() && matches!(std::fs::exists(self.0), Ok(false))
+    }
+
     /// The commit that a name stands for, if there is one.
     pub fn commit(&self, name: &str) -> Option<String> {
         self.surely_commit(name).ok().flatten()

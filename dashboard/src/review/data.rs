@@ -128,7 +128,8 @@ pub fn settle(id: &str, now: Option<&Review>) -> Result<()> {
     locked("review", || {
         let (mut next, mut again) = (now.cloned().or_else(waits), now.is_none());
         while let Some(review) = next {
-            if !is_outdone(&review, again)? {
+            // Where the repository is gone, nothing can be merged, and git would never take it.
+            if !At(review.repo()).is_gone() && !is_outdone(&review, again)? {
                 keep(&review)?;
             }
             // Its reviewer can say something else meanwhile, and that waits in the same file.
