@@ -2,12 +2,12 @@
 //! scripts, and for install.sh, with the same words for the same folder: see the test here.
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::{env, fs};
 
 /// What that depends on.
 struct Around {
-    home: PathBuf,
+    home: Option<OsString>,
     config: Option<OsString>,
     state: Option<OsString>,
     /// Never a folder outside this one, as in the tests: such as the user's real settings.
@@ -17,30 +17,34 @@ struct Around {
 /// The folder, or why there is none.
 pub fn folder() -> Result<PathBuf, String> {
     let set = |name| env::var_os(name).filter(|set| !set.is_empty());
-    Around { home: crate::home(), config: set("XDG_CONFIG_HOME"), state: set("XDG_STATE_HOME"), only: set("HEEL_ONLY_IN") }
-        .folder()
+    Around { home: set("HOME"), config: set("XDG_CONFIG_HOME"), state: set("XDG_STATE_HOME"), only: set("HEEL_ONLY_IN") }.folder()
 }
 
 impl Around {
     fn folder(&self) -> Result<PathBuf, String> {
+        // Never the one that the system knows for this user: who tries something without a HOME means none of theirs.
+        let home = self.home.as_ref().filter(|home| !home.is_empty()).map(Path::new);
+        let home = home.ok_or("Heel: HOME isn't set, so nobody can tell where Heel's files are")?;
         // Not every program that runs this has the same XDG_CONFIG_HOME, so the one at home is a link to it then, and counts
         // without one of its own. The role's link is there once install.sh is done: a folder without it isn't in use yet.
-        let at_home = self.home.join(".config/heel");
+        let at_home = home.join(".config/heel");
         let is_used = |folder: &Path| folder.join("coordinator.md").is_symlink();
         let set = in_set(&self.config).filter(|folder| is_used(folder) || !is_used(&at_home));
         let folder = set.unwrap_or(at_home);
         self.keep_in(&folder)?;
-        self.make_state(&folder.join("state"));
-        Ok(folder)
-    }
-
-    /// People clear such folders, and nobody makes one that a link leads to.
-    fn make_state(&self, state: &Path) {
-        let Ok(place) = fs::read_link(state) else { return };
-        let new = in_set(&self.state).unwrap_or_else(|| self.home.join(".local/state/heel"));
-        if !state.exists() && (place == new || place.starts_with(&self.home)) && self.keep_in(&place).is_ok() {
-            let _ = fs::create_dir_all(place);
+        let state = folder.join("state");
+        if state.exists() {
+            self.keep_in(&state)?;
+        } else if let Ok(place) = fs::read_link(&state) {
+            // People clear such folders, and nobody makes one that a link leads to.
+            let new = in_set(&self.state).unwrap_or_else(|| home.join(".local/state/heel"));
+            let goes_back = place.components().any(|part| part == Component::ParentDir);
+            if (place == new || place.starts_with(home)) && !goes_back {
+                self.keep_in(&place)?;
+                let _ = fs::create_dir_all(place);
+            }
         }
+        Ok(folder)
     }
 
     /// Of a path that isn't there yet, the folder it would be made in counts.
@@ -86,10 +90,12 @@ mod tests {
         };
         let shell = look(&|around| {
             let mut script = Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("../bin/installed.sh"));
-            script.env("HOME", &around.home);
-            for (name, set) in
-                [("XDG_CONFIG_HOME", &around.config), ("XDG_STATE_HOME", &around.state), ("HEEL_ONLY_IN", &around.only)]
-            {
+            for (name, set) in [
+                ("HOME", &around.home),
+                ("XDG_CONFIG_HOME", &around.config),
+                ("XDG_STATE_HOME", &around.state),
+                ("HEEL_ONLY_IN", &around.only),
+            ] {
                 match set {
                     Some(set) => script.env(name, set),
                     None => script.env_remove(name),
@@ -109,7 +115,7 @@ mod tests {
     }
 
     fn at(root: &Path) -> Around {
-        Around { home: root.join("home"), config: None, state: None, only: None }
+        Around { home: Some(root.join("home").into()), config: None, state: None, only: None }
     }
 
     /// A folder of that name with the role's link, as install.sh leaves it.
@@ -125,7 +131,7 @@ mod tests {
         let set = Ok(PathBuf::from("config/heel"));
         assert_eq!(both("at home", at), home);
         assert_eq!(both("elsewhere", |root| config(root, "config")), set);
-        assert_eq!(both("with a slash", |root| Around { home: root.join("home/"), ..config(root, "config/") }), set);
+        assert_eq!(both("with a slash", |root| Around { home: Some(root.join("home/").into()), ..config(root, "config/") }), set);
         for odd in ["", "a/folder", "."] {
             assert_eq!(both(odd, |root| Around { config: Some(odd.into()), state: Some(odd.into()), ..at(root) }), home);
         }
@@ -138,6 +144,9 @@ mod tests {
         assert_eq!(in_use(&["home/.config/heel"]), home);
         assert_eq!(in_use(&["config/heel"]), set);
         assert_eq!(in_use(&["config/heel", "home/.config/heel"]), set);
+        for home in [None, Some("".into())] {
+            assert!(both("no home", |root| Around { home: home.clone(), ..config(root, "config") }).is_err());
+        }
     }
 
     #[test]
@@ -155,11 +164,12 @@ mod tests {
             ("home/mine", None, None),
             ("state/heel", Some("state"), None),
             ("else", None, None), // such as another machine's
-            ("state/heel", Some("state"), Some("home")),
+            ("home/none/../../else", None, None),
             ("home/mine", Some("state"), Some("home")),
         ] {
-            assert!(leads(to, state, only).is_ok());
+            assert!(leads(to, state, only).is_ok(), "{to}");
         }
+        assert!(leads("state/heel", Some("state"), Some("home")).unwrap_err().contains("/state/heel is outside "));
     }
 
     #[test]
@@ -168,7 +178,7 @@ mod tests {
             both(only, move |root| {
                 fs::create_dir_all(root.join("home2")).unwrap();
                 symlink(root.join("home"), root.join("link")).unwrap();
-                Around { home: root.join(home), only: Some(root.join(only).into()), ..at(root) }
+                Around { home: Some(root.join(home).into()), only: Some(root.join(only).into()), ..at(root) }
             })
         };
         assert!(only("home", "home").is_ok() && only("home", ".").is_ok());
@@ -178,5 +188,15 @@ mod tests {
             assert!(only(home, folder).unwrap_err().contains("is outside "), "{home} {folder}");
         }
         assert!(only("none/home", "none").is_ok());
+        // As in a copy of the real folder: its state/ is a link to the real one.
+        for (state, is_fine) in [("real", false), ("home/real", true)] {
+            let copied = both(state, |root| {
+                fs::create_dir_all(root.join(state)).unwrap();
+                fs::create_dir_all(root.join("home/.config/heel")).unwrap();
+                symlink(root.join(state), root.join("home/.config/heel/state")).unwrap();
+                Around { only: Some(root.join("home").into()), ..at(root) }
+            });
+            assert_eq!(copied.is_ok(), is_fine, "{copied:?}");
+        }
     }
 }

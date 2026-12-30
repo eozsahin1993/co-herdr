@@ -67,7 +67,7 @@ pub fn clone() -> &'static Path {
     CLONE.get_or_init(|| {
         let program = env::current_exe().unwrap_or_default();
         let program = program.canonicalize().unwrap_or(program);
-        let clone = program.ancestors().find(|folder| folder.join("bin/installed.sh").is_file());
+        let clone = program.ancestors().find(|folder| folder.is_absolute() && folder.join("bin/installed.sh").is_file());
         clone.or(program.parent()).unwrap_or(Path::new("/")).to_owned()
     })
 }

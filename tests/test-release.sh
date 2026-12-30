@@ -187,8 +187,10 @@ both_mac_programs_must_start() {
   # A real one is in no clone there. And the folder it's run in can have scripts of the same names: none of them runs.
   mv "$FAKE/programs/heel-macos-arm64" "$T/arm64"; cp "$program" "$FAKE/programs/heel-macos-arm64"; sums
   passes "$release" start; has "heel-macos-arm64 starts"
-  mkdir -p "$T/else/bin"; printf '#!/bin/sh\ntouch "%s/ran"\n' "$T" >"$T/else/bin/installed.sh"; chmod +x "$T/else/bin/installed.sh"
-  (cd "$T/else" && passes "$FAKE/programs/heel-macos-arm64" theme) || fail "it doesn't run elsewhere"
+  local script="$T/else/skills/heel-watch/waiting.sh"
+  mkdir -p "$T/else/bin" "${script%/*}"; printf '#!/bin/sh\ntouch "%s/ran"\n' "$T" | tee "$script" >"$T/else/bin/installed.sh"
+  chmod +x "$script" "$T/else/bin/installed.sh"; git init -q "$T/else"
+  (cd "$T/else" && passes "$FAKE/programs/heel-macos-arm64" theme && exits 127 "$FAKE/programs/heel-macos-arm64" quiet) || fail "not as it should be elsewhere"
   [[ ! -e $T/ran ]] || fail "it ran a script of the folder it's in"
   mv "$T/arm64" "$FAKE/programs/heel-macos-arm64"
   # One that is signed wrong is killed as it starts.

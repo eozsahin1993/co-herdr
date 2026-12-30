@@ -50,7 +50,7 @@ fn clear_dead(lock: &Path, holder: &str) {
     let name = owner.to_string_lossy();
     let (pid, began) = name.split_once(' ').unwrap_or((&name, &name));
     match pid.parse().map(started) {
-        Ok(Ok(now)) if now.as_deref().unwrap_or_default() == began => return,
+        Ok(Ok(Some(now))) if now == began => return,
         Ok(Err(_)) => return, // in doubt it runs
         Ok(Ok(_)) | Err(_) => {}
     }
@@ -70,7 +70,13 @@ fn clear_dead(lock: &Path, holder: &str) {
 /// When that process started, in the words of `started` in bin/lock.sh. None if there is none, and it fails if that can't be told.
 pub fn started(pid: u32) -> Result<Option<String>> {
     if Path::new("/proc/self/stat").exists() {
-        let stat = fs::read(format!("/proc/{pid}/stat")).unwrap_or_default();
+        let file = format!("/proc/{pid}/stat");
+        let stat = match fs::read(&file) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound || error.raw_os_error() == Some(libc::ESRCH) => {
+                return Ok(None)
+            }
+            stat => stat.map_err(|error| Failed::new(file, Why::Broken(error.to_string())))?,
+        };
         let stat = String::from_utf8_lossy(&stat).into_owned();
         // Its name comes before, and can have anything in it.
         return Ok(stat.trim_end().rsplit_once(") ").and_then(|(_, rest)| rest.split(' ').nth(19)).map(str::to_owned));
@@ -169,6 +175,7 @@ mod tests {
         let gone = [
             format!("{} Thu Jan  1 00:00:00 1970", process::id()),
             "9999999 Mon Jan  1 00:00:00 2024".to_owned(),
+            "9999999 ".to_owned(),
             "odd".to_owned(),
         ];
         for owner in &gone {
@@ -178,6 +185,8 @@ mod tests {
             symlink("9999998 Mon Jan  1 00:00:00 2024", clearing).unwrap();
             drop(Lock::take(lock.clone()).unwrap());
             assert_eq!(fs::read_dir(folder.0.join("state")).unwrap().count(), 0, "{owner}");
+            symlink(owner, &lock).unwrap();
+            assert_eq!(folder.says("locked count echo done"), "done", "{owner}");
         }
         // One that a script left there as it was killed.
         let mut killed = folder.shell("die_there() { kill -9 $(exec sh -c 'echo $PPID'); }; locked count die_there");

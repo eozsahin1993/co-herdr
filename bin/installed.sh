@@ -9,6 +9,7 @@
 #
 # The folder is ~/.config/heel, or in $XDG_CONFIG_HOME, as herdr's own. Not every program that runs this has the same
 # XDG_CONFIG_HOME, so ~/.config/heel is a link to it then, and counts without one of its own.
+[[ -n ${HOME:-} ]] || { echo "Heel: HOME isn't set, so nobody can tell where Heel's files are" >&2; exit 1; }
 home_data="${HOME%/}/.config/heel"
 # An empty or a relative one doesn't count: it would be another folder wherever this runs.
 data=$home_data new_state="${HOME%/}/.local/state/heel"
@@ -31,10 +32,14 @@ keep_in() {
   return 1
 }
 keep_in "$data" || exit 1
-# People clear such folders, and mkdir -p doesn't make one that a link leads to.
-if [[ -L $data/state && ! -e $data/state ]]; then
+if [[ -e $data/state ]]; then keep_in "$data/state" || exit 1
+elif [[ -L $data/state ]]; then
+  # People clear such folders, and mkdir -p doesn't make one that a link leads to.
   state_place=$(readlink "$data/state")
-  if [[ $state_place == "$new_state" || $state_place == "${HOME%/}"/* ]] && keep_in "$state_place"; then mkdir -p "$state_place" 2>/dev/null || true; fi
+  if [[ ( $state_place == "$new_state" || $state_place == "${HOME%/}"/* ) && $state_place/ != */../* ]]; then
+    keep_in "$state_place" || exit 1
+    mkdir -p "$state_place" 2>/dev/null || true
+  fi
   unset state_place
 fi
 settings_sh="$HOME/.claude/skills/heel-settings/settings.sh"
