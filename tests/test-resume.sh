@@ -168,10 +168,17 @@ herdr_starts_it_once_with_the_options_of_now() {
   by_hand "Coordinator model" opus
   becomes web-coord c1; [[ $args == "--remote-control web --name web --permission-mode auto --append-system-prompt-file $HOME/.config/heel/coordinator.md --settings "*" --model opus --resume c1" ]] || fail "$args"
   [[ -e $mark ]] || fail "nothing says that it came back"
+  # The hook of that Claude goes by the status, and gives it what goes where errors go.
+  settles() { "$root/bin/heel" resume web-coord --settle "${mark##*/}" >"$T/out" 2>"$T/err"; }
+  status=0; settles || status=$?; equals "$status" 2; equals "$(cat "$T/out")" ""; out=$(cat "$T/err")
+  [[ $out == "You have just been restarted, with this conversation"* ]] || fail "$out"
+  settles || fail "it settles twice"; equals "$(cat "$T/out" "$T/err")" ""
   worktree web-general; chat g1 "$path" web-general; becomes web-general g1; [[ $args == "--remote-control web-general --name web-general "*"You are the general session for web,"*" --resume g1" ]] || fail "$args"
   # Then it's as herdr would have started it by itself, and heel resume can do the rest.
   by_hand Resume off; becomes web-general g1; equals "$args" "--resume g1"; [[ ! -e $mark ]] || fail "it counts as back"
-  exits 1 "$root/bin/heel" resume web-coord --back c9; has "the conversation c9 isn't there any more"
+  exits 1 "$root/bin/heel" resume web-coord --back c9
+  # By these words it knows a pane with nothing else in it.
+  equals "$out" "heel: the conversation c9 isn't there any more. To start a new one, run in a terminal: heel resume web-coord --fresh"
 }
 
 # As after an update, whose program isn't there yet, and can't be fetched either. The chat comes back all the same.
@@ -182,6 +189,11 @@ without_the_program_it_becomes_the_plain_one() {
   becomes web-coord c1 "$T/clone/bin/heel"; equals "$args" "--resume c1"; [[ ! -e $mark ]] || fail "it counts as back"
   # Any other says why it can't.
   run "$T/clone/bin/heel" resume; [[ $status -ne 0 && -n $out ]] || fail "status $status: $out"
+  # herdr's plugin says it where the user sees it, if there is anyone to bring back.
+  not_called "notification show"
+  exits 1 "$T/clone/bin/heel" resume --after-restart; not_called "notification show"
+  workspace w1 "$path" web-coord
+  exits 1 "$T/clone/bin/heel" resume --after-restart; called "notification show Coordinators aren't back yet"
 }
 
 # --- Where herdr keeps the name ---
@@ -246,6 +258,18 @@ after_a_restart_each_comes_back_by_itself() {
   equals "$(find "$HOME/.config/heel/state" -type f)" ""
 }
 
+# herdr starts a pane only when someone looks at it, which can be hours later.
+one_that_waits_holds_up_no_other() {
+  prepare
+  worktree app-coord; workspace w0 "$path" app-coord; agent w0 app-coord unknown
+  worktree web-coord; workspace w1 "$path" web-coord; pane p1 w1 "$path" c1; chat c1 "$path" web
+  "$root/bin/heel" resume --after-restart >"$T/said" 2>&1 & local waits=$!
+  soon_called "agent start web-coord --kind claude --pane p1"
+  kill "$waits" 2>/dev/null || fail "it didn't wait for the other one: $(cat "$T/said")"
+  wait "$waits" 2>/dev/null || true
+  not_called "agent start app-coord"; not_called "notification show"
+}
+
 if [[ $# -gt 0 ]]; then for name in "$@"; do check "$name"; done; finish; fi
 check a_plain_one_is_ended_and_continued
 check its_options_are_those_of_a_new_start
@@ -259,4 +283,5 @@ check a_pane_with_nothing_of_the_users_gives_the_name_back
 check a_job_in_the_background_keeps_its_pane
 check a_stopped_job_keeps_its_pane
 check after_a_restart_each_comes_back_by_itself
+check one_that_waits_holds_up_no_other
 finish

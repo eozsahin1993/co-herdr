@@ -58,6 +58,9 @@ pub fn write(p: &Palette) -> io::Result<()> {
 }
 
 fn put(theme: &str) -> io::Result<()> {
+    // Several sessions can start at once, each in a thread.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let file = file();
     if fs::read_to_string(&file).is_ok_and(|before| before == theme) {
         return Ok(());

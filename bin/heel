@@ -174,9 +174,15 @@ fi
 if [[ ${1:-} == resume ]]; then
   # shellcheck source=dashboard/binary.sh
   source "$(dirname "$self")/../dashboard/binary.sh"
-  # With --back it's what herdr starts in place of Claude, so if the program can't be had, that has to come back at least.
-  if [[ $# -eq 4 && $3 == --back && ! -x $program ]] && ! "$program_dir/fetch.sh" >&2; then
-    agent_become "${agent_resume_args[@]}" "$4"
+  if [[ ! -x $program ]] && ! "$program_dir/fetch.sh" >&2; then
+    # With --back it's what herdr starts in place of Claude, so that has to come back at least.
+    if [[ $# -eq 4 && $3 == --back ]]; then agent_become "${agent_resume_args[@]}" "$4"; fi
+    # herdr's plugin runs this one, where nobody sees what it prints.
+    ours='(-coord|-general|"coordinator|"general)"'
+    if [[ ${2:-} == --after-restart && $(herdr workspace list 2>/dev/null) =~ $ours ]]; then
+      herdr notification show "Coordinators aren't back yet" --body "Heel's program is missing and couldn't be fetched, so any that run have no Remote Control and no role. To bring them back: heel resume" >/dev/null 2>&1 || true
+    fi
+    exit 1
   fi
   run_program "$@"
 fi

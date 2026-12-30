@@ -2,7 +2,7 @@
 //! its own and may change: then nothing is found.
 
 use super::Pull;
-use crate::ask::{herdr, run, Failed, Result, Why};
+use crate::ask::{herdr, processes, run, Failed, Result, Why};
 use crate::time;
 use memchr::{memchr, memmem};
 use serde_json::{json, Value};
@@ -250,6 +250,8 @@ fn is_in_process(id: &str, file: &Path, but: Option<i64>) -> Result<bool> {
     let runs = match run("ps", &["-p", &its.to_string(), "-o", "args="]) {
         Ok(words) => words.contains("claude"),
         Err(Failed { why: Why::Ended(Some(1), words), .. }) if words.trim().is_empty() => false,
+        // A small Linux has no ps. One that is gone has nothing open all the same.
+        Err(_) if !processes::is_there(its) => false,
         Err(failed) => return Err(failed),
     };
     match session {
@@ -591,7 +593,11 @@ mod tests {
 
         w.with("no-ps");
         unknown("a1", "ps: that isn't installed");
-        assert_eq!(open("a2"), Ok(false)); // nobody is to be asked about
+        // Of this one, nobody is to be asked about.
+        assert_eq!(open("a2"), Ok(false));
+        // One that was killed leaves its file behind.
+        w.write(".claude/sessions/24.json", r#"{"pid": 24, "sessionId": "a4"}"#);
+        assert_eq!(open("a4"), Ok(false));
         w.without("no-ps");
 
         // One that is only half written, of this process, of none, and of one that isn't Claude Code. And a key, which isn't read.

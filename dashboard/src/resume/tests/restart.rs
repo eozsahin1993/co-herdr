@@ -5,6 +5,7 @@ use crate::ask::lock;
 use crate::resume::come_back;
 use crate::resume::data::{takes_mark, Turn};
 use crate::resume::logic::Session;
+use std::os::unix::fs::symlink;
 
 /// As its plugin runs it. herdr says the pane with the focus then, which is the coordinator's here.
 #[track_caller]
@@ -214,6 +215,28 @@ fn nor_does_it_wait_for_a_workspace_that_is_gone() {
     assert_eq!(come_back(&session, &Turn::begin().unwrap()).lines, [""; 0]);
 }
 
+/// Such as while another session is only just writing down which conversation it has.
+#[test]
+fn one_that_may_be_open_elsewhere_is_looked_at_again() {
+    let w = plain("idle");
+    let file = w.folder().join(".claude/sessions/4999.json");
+    w.write(".claude/sessions/4999.json", r#"{"pid": 49"#);
+    w.runs(4999, 1, "claude");
+    has(&leaves(&[]), &["web-coord: can't tell whether its conversation is open in another session too"]);
+    untouched(&w);
+    let began = w.state().now;
+    w.meanwhile(move |files| {
+        if files.text("later").is_none() {
+            files.put("later", "");
+        } else {
+            fs::write(&file, r#"{"pid": 4999, "sessionId": "c2"}"#).unwrap();
+        }
+    });
+    has(&after_restart(&w), &["web-coord: back, with its conversation"]);
+    assert!(w.state().now - began < 60.0);
+    not_called(&w, &["notification show"]);
+}
+
 /// herdr's plugin and the user may both run it.
 #[test]
 fn only_one_is_at_it() {
@@ -221,6 +244,12 @@ fn only_one_is_at_it() {
     let done = lock::unless_locked("bring-back-w1", || leaves(&[])).unwrap();
     assert_eq!(done.as_deref(), Some("web-coord: is being brought back already"));
     untouched(&w);
+    // After a restart it looks again, as that other one may not get far.
+    let lock = crate::state().join("bring-back-w1.lock");
+    symlink(lock::me(), &lock).unwrap();
+    w.meanwhile(move |_| drop(fs::remove_file(&lock)));
+    has(&after_restart(&w), &["web-coord: back, with its conversation"]);
+    not_called(&w, &["notification show"]);
 }
 
 #[test]
@@ -329,7 +358,8 @@ fn one_that_cant_or_shouldnt_be_complete_becomes_the_plain_one() {
     cant_read(&w, "heel/projects/app.md", false);
     w.settings("- Resume: on");
     fs::remove_file(w.folder().join("heel/coordinator.md")).unwrap();
-    is_plain("");
+    assert_eq!(becomes("web-coord", "c1"), (vec!["--resume".to_owned(), "c1".to_owned()], String::new()));
+    assert!(!is_marked());
     // The plugin says it in herdr.
     not_called(&w, &["notification show"]);
 

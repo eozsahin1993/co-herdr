@@ -149,6 +149,27 @@ fn an_unknown_prompt_has_its_new_pane_first() {
     assert_eq!(panes(&w), ["p1", "p2"]);
 }
 
+/// Which is closed again if the plain one stays after all.
+#[test]
+fn a_new_pane_goes_again_if_nothing_ends() {
+    let w = plain("idle");
+    w.says("prompt", "> {}");
+    w.with("goes-on");
+    has(&leaves(&[]), &["web-coord: its Claude didn't end, so no other one was started"]);
+    assert_eq!((panes(&w), w.called("herdr pane split")), (vec!["p1".to_owned()], 2));
+    // It was given something to do while that pane opened.
+    let w = plain("idle");
+    w.says("prompt", "> {}");
+    w.meanwhile(|files| {
+        if has_split(files, 2) {
+            set(files, "p1", &json!({"agent_status": "working"}));
+        }
+    });
+    has(&leaves(&[]), &["web-coord: it's working, not idle, so it was left alone"]);
+    untouched(&w);
+    assert_eq!((panes(&w), w.called("herdr pane split")), (vec!["p1".to_owned()], 2));
+}
+
 /// As with a slow start of the shell that only then draws its whole prompt. It's nobody's text, as nobody was there.
 #[test]
 fn a_new_pane_can_draw_its_prompt_again() {
@@ -465,6 +486,8 @@ fn without_ps_it_comes_back_too() {
         w.with("no-ps");
         w.write("proc/self/status", "");
         there(&w, 100, 1);
+        // One that was killed with this conversation leaves its file behind.
+        w.write(".claude/sessions/4999.json", &json!({"pid": 4999, "sessionId": "c1"}).to_string());
         w
     };
     let w = small();

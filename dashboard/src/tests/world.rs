@@ -176,12 +176,13 @@ pub fn group() -> Option<i64> {
     here(|here| here.state.borrow().group)
 }
 
-/// Whether that process, one of a pane, is there and can be told that. SIGTERM ends it, but for one in `goes-on`. What was sent is in
+/// Whether that process, one of a pane or of `World::runs`, is there and can be told that. SIGTERM ends it, but for one in `goes-on`. What was sent is in
 /// `signals`.
 pub fn hears(process: i32, signal: i32) -> Option<bool> {
     here(|here| {
         let mut state = here.state.borrow_mut();
-        let is_there = state.files.list("panes").iter().any(|pane| pane["pid"] == process) && state.files.runs(process.into());
+        let is_there = state.processes.iter().any(|(one, ..)| i64::from(*one) == i64::from(process))
+            || state.files.list("panes").iter().any(|pane| pane["pid"] == process) && state.files.runs(process.into());
         if signal != 0 {
             state.files.add_line("signals", &format!("{signal} {process}"));
             if is_there && !state.files.has("goes-on") {

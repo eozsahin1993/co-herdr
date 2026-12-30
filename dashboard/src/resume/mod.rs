@@ -440,7 +440,7 @@ impl One<'_> {
             match is_open_elsewhere(&talk.id(), &pane, process) {
                 Ok(false) => {}
                 Ok(true) => return self.left(view::IS_OPEN, Left::Needs),
-                Err(failed) => return self.left(view::may_be_open(&failed), Left::Needs),
+                Err(failed) => return self.left(view::may_be_open(&failed), Left::InUse),
             }
             if talk.folder().as_ref() != Some(&folder) {
                 return self.left(view::another_folder(&folder), Left::Needs);
