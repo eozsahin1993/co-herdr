@@ -2,7 +2,7 @@
 //! with which words is at the top of the heel-cleanup skill's sweep.sh, which runs it.
 
 mod data;
-mod logic;
+pub mod logic;
 mod view;
 
 use crate::ask::{herdr, set, Result};

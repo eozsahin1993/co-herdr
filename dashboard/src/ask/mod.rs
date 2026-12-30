@@ -4,6 +4,7 @@
 //! herdr.rs, git.rs and github.rs give what they were told as the types of ../shared/. Nobody else runs these three:
 //! tests/test-windows.sh looks for it.
 
+pub mod beside;
 pub mod git;
 pub mod github;
 pub mod herdr;
@@ -161,6 +162,15 @@ pub fn set(name: &str) -> Option<String> {
     value.filter(|value| !value.is_empty())
 }
 
+/// From here on, this program is in that folder. For a script, as `cd`.
+pub fn enter(folder: &str) -> Result<()> {
+    #[cfg(test)]
+    if crate::world::enters(folder) {
+        return Ok(());
+    }
+    std::env::set_current_dir(folder).map_err(|error| Failed::new(format!("cd {folder}"), broken(&error)))
+}
+
 /// From here on, whoever is started doesn't get these from the environment. For a script, before it does anything else.
 pub fn forget(names: &[&str]) {
     #[cfg(test)]
@@ -234,7 +244,7 @@ pub fn printed_to(file: &Path, folder: &str, command: &str, args: &[&str]) -> Re
 }
 
 /// Before it asks once more.
-fn pause(moment: Duration) {
+pub fn pause(moment: Duration) {
     #[cfg(test)]
     if crate::world::waits(moment) {
         return;

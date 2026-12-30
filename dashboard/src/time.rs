@@ -1,5 +1,6 @@
 //! The time: now, today's midnight here, and what a log's timestamp says.
 
+use std::ffi::CStr;
 use std::mem::MaybeUninit;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -27,10 +28,18 @@ pub fn midnight() -> f64 {
 
 /// That time in the user's time zone, as 14:05, and with its day, as Mar 09, 14:05, if it was longer than 20 hours ago.
 pub fn clock(at: f64, now: f64) -> String {
+    here(at, if now - at.floor() > 72000.0 { c"%b %d, %H:%M" } else { c"%H:%M" })
+}
+
+/// The same as 2026-03-09 14:05, for a log.
+pub fn stamp(at: f64) -> String {
+    here(at, c"%Y-%m-%d %H:%M")
+}
+
+fn here(at: f64, format: &CStr) -> String {
     let seconds = at.floor() as libc::time_t;
     let (mut day, mut text) = (MaybeUninit::<libc::tm>::uninit(), [0_u8; 32]);
-    let format = if now - at.floor() > 72000.0 { c"%b %d, %H:%M" } else { c"%H:%M" };
-    // SAFETY: each gets valid pointers, and the tm is only read once it's set. The text has room for either.
+    // SAFETY: each gets valid pointers, and the tm is only read once it's set. The text has room for each format.
     let length = unsafe {
         if libc::localtime_r(&seconds, day.as_mut_ptr()).is_null() {
             return String::new();

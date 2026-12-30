@@ -137,6 +137,16 @@ pub fn sets(name: &str) -> Option<String> {
     here(|here| here.state.borrow().sets.get(name).cloned())?
 }
 
+/// The program goes to that folder. False in a test without a world.
+pub fn enters(folder: &str) -> bool {
+    here(|here| {
+        let mut state = here.state.borrow_mut();
+        let its = state.repo().branches.iter().find(|branch| state.tree(&branch.name) == folder);
+        state.on = its.map(|branch| branch.name.clone()).unwrap_or_default();
+    })
+    .is_some()
+}
+
 /// False in a test without a world.
 pub fn forgets(names: &[&str]) -> bool {
     here(|here| here.state.borrow_mut().forgot.extend(names.iter().map(|name| (*name).to_owned()))).is_some()
