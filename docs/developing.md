@@ -196,7 +196,7 @@ The shell scripts move into the program one after another. `skills/heel-watch/qu
 5. **Compare before it goes out.** Run the old and the new one on the same made-up worlds, and see that they print the same to the
    last character, and which one is faster.
 6. **What other scripts source stays in shell** until the last of them has moved. Until then a test holds both to the same, as the
-   one in `ask/turns.rs` does with `turn.sh`, and those in `agents/claude.rs` with `claude.sh`.
+   one in `ask/turns.rs` does with `turn.sh`, and those in `agents/` with `claude.sh`.
 
 A [file that sessions talk through](map.md#the-files-that-sessions-talk-through) needs more care, as sessions of an older and of a newer
 Heel use it at the same time:
