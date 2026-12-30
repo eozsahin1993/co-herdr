@@ -315,13 +315,15 @@ mod tests {
         let args = all.concat();
         let script = format!("{IN_SHELL} while (($#)); do {script}; printf '\\036'; shift {}; done", all[0].len());
         let (_, out) = shell(&script, &args, "");
-        out.split_terminator('\u{1e}').map(str::to_owned).collect()
+        let said: Vec<String> = out.split_terminator('\u{1e}').map(str::to_owned).collect();
+        assert_eq!(said.len(), all.len(), "it ended before the last one: {out}");
+        said
     }
 
     #[test]
     fn a_prompt_can_look_like_anything() {
         // What a new pane shows, what it shows with an x typed, and what of that is an empty prompt.
-        let all: [[&str; 3]; 15] = [
+        let all: [[&str; 3]; 16] = [
             ["me@mac app % ", "me@mac app % x", "me@mac app %"],
             ["app on main\n❯ \n-- INSERT -- 10:05", "app on main\n❯ x\n-- INSERT -- 10:06", "❯\n-- INSERT -- 0:0"],
             ["app %       main 09:41", "app % x     main 09:41", "app % main 0:0"],
@@ -330,6 +332,7 @@ mod tests {
             ["max $ ", "max $ x", "max $"],
             ["ä \u{1f980}❯ \t ", "ä \u{1f980}❯ xargs rm", "ä \u{1f980}❯"], // the shell suggests the rest
             ["$ \n\n \n", "$ x\n", "$"],
+            ["❯\u{a0}", "❯\u{a0}x", "❯\u{a0}"],
             // Like a line that goes on.
             ["> ", "> x", ""],
             // Nothing shows, or something else.
@@ -354,7 +357,7 @@ mod tests {
             let learned = learned();
             assert_eq!(learned.empty.map(|empty| empty.text()).unwrap_or_default(), empty, "{before:?}");
             assert_eq!((learned.ended, learned.left), (Ended::AtRest, None));
-            assert_eq!(same.trim_end(), format!(":{empty}"), "in shell: {before:?}");
+            assert_eq!(same.trim_end_matches('\n'), format!(":{empty}"), "in shell: {before:?}");
         }
     }
 
@@ -367,6 +370,8 @@ mod tests {
             (two, "❯   \n--  INSERT -- 9:41", true),
             (two, "app on main\n❯ make deploy\n-- INSERT -- 09:41", false),
             (two, "app on main\n❯\n-- NORMAL -- 09:41", false),
+            (two, "app on main\n❯ \u{a0}\n-- INSERT -- 09:41", false),
+            (two, "app on main\n➜\n-- INSERT -- 09:41", false),
             (two, "-- INSERT -- 09:41", false),
             (two, "", false),
             (two, "❯\n-- INSERT -- 09:41\nbye", false),
@@ -533,6 +538,10 @@ mod tests {
             (greeted, "\nCall them.\nmac app % go --back c9\nnot there\nmac app %", false),
             (greeted, "\nHello 1.\nCall them.\nmac app % go --back c9\nnot there\nmac app %", false),
             (greeted, "Hello 1.\nmac app % go --back c9\nnot there\nmac app %", false),
+            // Symbols that a Mac takes for the same when it sorts.
+            (none, "❯ go --back c9\nnot there\n➜", false),
+            (none, "❯go --back c9\nnot there\n❯", true),
+            (none, "mac app % go --back c9\nnot there\nmac app % \u{a0}", false),
             (none, "mac app % go --back c9\nnot there\nmac app % ls", false),
             (none, "mac app % go --back c9\nnot there\nls\nmac app %", false),
             (none, "mac app % go --back c9\nnot here\nmac app %", false),

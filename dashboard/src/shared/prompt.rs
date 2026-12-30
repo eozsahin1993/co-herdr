@@ -2,7 +2,7 @@
 //! anything, so that is learned from one that surely has nothing in it, and in every doubt something is typed there.
 
 /// The latest lines of a pane, down to the last one with something in it. All numbers are alike, as a prompt can have a clock, and so
-/// is any width of space.
+/// is any width of space. One that a keyboard hardly types, such as a no-break space, isn't space here: it's something, in doubt.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rows(Vec<String>);
 
@@ -23,16 +23,20 @@ impl Rows {
     }
 }
 
+fn is_space(c: char) -> bool {
+    matches!(c, ' ' | '\t'..='\r')
+}
+
 fn alike(line: &str) -> String {
     let mut same = String::with_capacity(line.len());
     for c in line.chars() {
-        let c = if c.is_whitespace() { ' ' } else { c };
+        let c = if is_space(c) { ' ' } else { c };
         let c = if c.is_ascii_digit() { '0' } else { c };
         if !(matches!(c, ' ' | '0') && same.ends_with(c)) {
             same.push(c);
         }
     }
-    same.truncate(same.trim_end().len());
+    same.truncate(same.trim_end_matches(' ').len());
     same
 }
 
@@ -85,7 +89,7 @@ fn is_with_x(prompt: &str, line: &str) -> bool {
 /// Whether all there is in a pane comes from herdr, which typed that command there, and got that answer: nothing else, but the same
 /// prompt before and after, and over the first one what a new pane has there too.
 pub fn is_only(text: &str, command: &str, answer: &str, empty: Option<&Empty>) -> bool {
-    let mut rows: Vec<&str> = text.lines().map(str::trim_end).collect();
+    let mut rows: Vec<&str> = text.lines().map(|row| row.trim_end_matches(is_space)).collect();
     rows.truncate(rows.iter().rposition(|row| !row.is_empty()).map_or(0, |last| last + 1));
     // It can have been typed before the prompt was there.
     let rows = rows.strip_prefix(&[command]).unwrap_or(&rows);
@@ -102,7 +106,7 @@ pub fn is_only(text: &str, command: &str, answer: &str, empty: Option<&Empty>) -
         // There, what is over the line where one types has the other rows of the prompt too.
         above.len() == until.len() - 1 && over.iter().zip(above).all(|(row, known)| alike(row) == *known)
     };
-    let bare = typed[typed.len() - 1].strip_suffix(command).unwrap_or_default().trim_end();
+    let bare = typed[typed.len() - 1].strip_suffix(command).unwrap_or_default().trim_end_matches(is_space);
     (over.is_empty() || is_known())
         && !bare.is_empty()
         && bare == prompt[prompt.len() - 1]
