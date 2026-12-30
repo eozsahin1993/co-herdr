@@ -7,6 +7,7 @@ use crate::report::logic::ci::runs_for_topics;
 use crate::report::logic::remote::{Remote, Work};
 use crate::shared::ci::{never_ran, Checks, Run};
 use crate::shared::pull::Pull;
+use crate::shared::topic::Branch;
 use crate::text::clean;
 use crate::time::parse;
 use serde_json::Value;
@@ -90,13 +91,14 @@ impl Remote {
 
     /// How far a branch is, given those. A new one is in the default branch as well, and so is one that was
     /// set back to it: only the branch's reflog tells what was committed on it.
-    pub fn work(&self, branch: &str, in_default: &[String]) -> Work {
-        if self.github || branch.is_empty() {
+    pub fn work(&self, branch: &Branch, in_default: &[String]) -> Work {
+        // One without a commit has nothing to look at either.
+        if self.github || branch.name.is_empty() || branch.head.is_empty() {
             Work::Fresh
-        } else if !in_default.iter().any(|merged| merged == branch) {
+        } else if !in_default.contains(&branch.name) {
             Work::Open
         } else {
-            let branch = format!("refs/heads/{branch}");
+            let branch = format!("refs/heads/{}", branch.name);
             let log = git(&["reflog", "show", "--format=%H %gs", &branch, "--"]);
             let made: Vec<&str> = log.lines().filter_map(made_here).collect();
             // Those that are no longer in it were thrown away.

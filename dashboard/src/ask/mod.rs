@@ -225,7 +225,7 @@ fn end_on(input: Option<&str>, mut started: Command, limit: Duration, group: Gro
 }
 
 /// All that it prints, and the beginning of what it says on the side. None if that takes too long. It's over once it has printed
-/// all and has ended: what it left running, as ssh does, can hold the other pipe for ever.
+/// all and has ended: what it left running, as ssh does, can hold the other pipe for ever, and it can close both and go on itself.
 fn listen(child: &mut Child, until: Instant) -> Option<(Vec<u8>, Vec<u8>)> {
     let (mut stdout, mut stderr) = (child.stdout.take()?, child.stderr.take()?);
     let on = |pipe| libc::pollfd { fd: pipe, events: libc::POLLIN, revents: 0 };
@@ -256,6 +256,14 @@ fn listen(child: &mut Child, until: Instant) -> Option<(Vec<u8>, Vec<u8>)> {
         out.extend_from_slice(&part[..length]);
         let length = read(&mut stderr, &mut pipes[1], &mut part);
         words.extend_from_slice(&part[..length.min(WORDS - words.len())]);
+    }
+    let mut pause = Duration::from_micros(50); // mostly it has ended by now, or does in a moment
+    while matches!(child.try_wait(), Ok(None)) {
+        if Instant::now() >= until {
+            return None;
+        }
+        std::thread::sleep(pause);
+        pause = (pause * 2).min(Duration::from_millis(10));
     }
     Some((out, words))
 }
@@ -336,6 +344,12 @@ mod tests {
         let mut tied = Command::new("sh");
         tied.args(["-c", &script]);
         assert_eq!(end_of(tied, limit, Group::Tied).err(), Some(Why::TooLong(limit)));
+        // One that has closed all and goes on, and one that never reads what it's given.
+        let failed = run_within(limit, "sh", &["-c", "exec >&- 2>&-; sleep 60"]).unwrap_err();
+        assert_eq!(failed.why, Why::TooLong(limit));
+        let mut deaf = Command::new("sleep");
+        deaf.arg("60");
+        assert_eq!(end_on(Some(&"a".repeat(1_000_000)), deaf, limit, Group::Own).err(), Some(Why::TooLong(limit)));
         assert!(begun.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(2500));
         assert!(!mark.exists());

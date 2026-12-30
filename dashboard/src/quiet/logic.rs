@@ -70,7 +70,7 @@ pub struct Marks {
 
 impl Marks {
     fn of(branch: &Branch, talks: &[(Talk, Vec<Branch>)]) -> Self {
-        let of = |talk: &&(Talk, Vec<Branch>)| talk.0.branches.contains(&branch.name) && counts(&talk.0, branch);
+        let of = |talk: &&(Talk, Vec<Branch>)| counts(&talk.0, branch);
         Marks {
             wrote: talks.iter().filter(of).map(|(talk, _)| talk.line.clone()).collect(),
             held: (branch.hold == "true").then(|| branch.hold_why.clone()),
@@ -84,7 +84,7 @@ impl Marks {
 /// Whether what the user wrote then still counts for that branch: not if they have said since that it can be merged.
 fn counts(talk: &Talk, branch: &Branch) -> bool {
     let digits = !branch.merge_when.is_empty() && branch.merge_when.bytes().all(|c| c.is_ascii_digit());
-    talk.when > if digits { branch.merge_when.parse().unwrap_or_default() } else { 0.0 }
+    talk.branches.contains(&branch.name) && talk.when > if digits { branch.merge_when.parse().unwrap_or_default() } else { 0.0 }
 }
 
 /// Whether only its screen can tell if a job of its own runs.
@@ -123,8 +123,8 @@ pub fn rows(seen: &Seen) -> Vec<Row> {
     // What the user said stays with a branch, also when its lead is gone.
     let left = |(talk, branches): &'_ (Talk, Vec<Branch>)| {
         let live = seen.leads.iter().any(|lead| lead.name == talk.lead);
-        // The first of its branches that isn't cleared.
-        branches.iter().position(|branch| !live && counts(talk, branch))
+        // The first of its branches that isn't cleared of all that the user wrote about it.
+        branches.iter().position(|branch| !live && seen.talks.iter().any(|(talk, _)| counts(talk, branch)))
     };
     let left = seen.talks.iter().filter_map(|talk| Some(&talk.1[left(talk)?]));
     let mut gone: Vec<&Branch> = seen.kept.iter().chain(left).collect();

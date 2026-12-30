@@ -61,7 +61,9 @@ a_branch_is_known_by_its_name_alone() {
   lead idle; git -C "$path" checkout -q --orphan feat/new; git config branch.feat/new.coordHold true
   line read "idle on hold: the user talks with its lead"
   git branch Feat/held; git config branch.Feat/held.coordHold true
-  passes "$quiet"; has "read  Feat/held"; equals "$(wc -l <<<"$out" | xargs)" 2
+  # Of a setting that is there twice, the last one counts.
+  git config branch.Feat/held.coordHoldWhy before; git config --add branch.Feat/held.coordHoldWhy "until Friday"
+  passes "$quiet"; has "read  Feat/held"; has "gone     on hold: until Friday"; equals "$(wc -l <<<"$out" | xargs)" 2
   git -C "$path" checkout -q feat/x; git -C "$path" checkout -q --detach; git branch -D Feat/held >/dev/null
   passes "$quiet"; equals "$(xargs <<<"$out")" "read feat-x idle"
 }

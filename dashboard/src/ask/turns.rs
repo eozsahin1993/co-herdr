@@ -338,10 +338,13 @@ mod tests {
             echo '{{' >.git/worktrees/fix-y/turns/fix-y.json; : >.git/worktrees/fix-y/turns/fix-y-one.json
             echo '{{"hooks": 1}}' >.git/worktrees/fix-y/turns/fix-y.settings.json
             note worktrees/old/turns/old "\"ordered\": $((at + 60)), \"user_wrote\": $at"; echo '{{}}' >.git/worktrees/old/turns/old-one.json
+            # What no version of either writes.
+            note turns/odd-a '"handover": "x"'; note turns/odd-b '"handover": []'; note turns/odd-c '"ordered": "today"'
+            echo '{{"version": 1.0, "user_wrote": 5, "asked": true, "cut": "odd"}}' >.git/turns/odd-d.json
             turn_talks"#
         );
         let there = says(&folder.file(), &script);
-        assert_eq!(there.lines().count(), 9, "{there}");
+        assert_eq!(there.lines().count(), 13, "{there}");
         // As `git::run` asks in the folder that the program runs in, the branches are given, and each worktree is asked itself.
         let here = ["main", "feat/x", "feat/three", "fix/y", "old", "other", "away", "based", "left"].into();
         let here = talks(&all(&folder.0.join("app/.git"), &here), now());
@@ -415,6 +418,12 @@ mod tests {
             assert_eq!(after[0], after[1], "{old:?}");
             assert_eq!(after[0]["user_wrote"], if [None, Some("{}")].contains(&old) { json!(null) } else { json!("now") });
         }
+        // One of this version with something else for a time stays unreadable in shell. A merge waits for the user's or the
+        // coordinator's next word either way.
+        fs::write(&file, r#"{"version": 1, "agent": "a", "user_wrote": "today"}"#).unwrap();
+        change(&file, |record| record.agent = Some("feat-x".to_owned())).unwrap();
+        let Notes::Some(record) = notes(&file) else { panic!("{}", fs::read_to_string(&file).unwrap()) };
+        assert!(record.agent.as_deref() == Some("feat-x") && record.user_wrote.is_some_and(|at| (now() - at).abs() < 60.0));
     }
 
     /// Several sessions, of which some have the older Heel in shell.

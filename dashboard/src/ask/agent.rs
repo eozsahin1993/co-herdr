@@ -30,5 +30,11 @@ mod tests {
             assert!(!says_a_job(&script, kind, &screen("auto mode on")), "{kind:?}");
         }
         assert!(says_a_job(Path::new("/no/such/script"), Some("claude"), &screen("auto mode on")));
+        // Each kind has its own look, and an agent that herdr knows no kind of has "-".
+        let script = std::env::temp_dir().join(format!("heel-look-{}", std::process::id()));
+        std::fs::write(&script, "shows_background_job() { [ \"$1\" = codex ] || [ \"$1\" = - ]; }").unwrap();
+        let said = [Some("codex"), None, Some("claude")].map(|kind| says_a_job(&script, kind, ""));
+        std::fs::remove_file(script).unwrap();
+        assert_eq!(said, [true, true, false]);
     }
 }

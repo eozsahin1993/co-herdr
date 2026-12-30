@@ -133,6 +133,27 @@ fn what_the_user_wrote_is_about_each_branch_that_its_lead_has_had() {
     assert_eq!(quiet().len(), 1);
 }
 
+/// With a worker there that the user wrote to later on: it's about the same branches, and one line says it all.
+#[test]
+fn one_branch_is_enough_to_say_what_the_user_wrote() {
+    let w = world("idle");
+    notes(&w, json!({"user_wrote": BEGIN - 90.0}));
+    let worker = json!({"version": 1, "role": "worker", "user_wrote": BEGIN - 50.0});
+    w.notes("feat/x", "feat-x-tests", &worker.to_string());
+    w.topic("w2", "feat/two", "idle");
+    w.branch("feat/x", |branch| branch.log = vec!["checkout: moving from feat/x to feat/two".to_owned()]);
+    w.list("agents").clear();
+    w.list("workspaces").clear();
+    w.mark("feat/x", "coordMergeWhen", &(BEGIN - 70.0).to_string());
+    let lines = quiet();
+    assert!(lines.len() == 1 && lines[0].starts_with("read feat/x gone the user wrote to feat-x-tests, "), "{lines:?}");
+    // Once all that is about it is cleared, the next one says it.
+    w.mark("feat/x", "coordMergeWhen", &BEGIN.to_string());
+    let lines = quiet();
+    assert!(lines.len() == 1 && lines[0].starts_with("read feat/two gone the user wrote to feat-x-tests, "), "{lines:?}");
+    assert!(lines[0].contains(" the user wrote to it at "), "{lines:?}");
+}
+
 /// It was removed while its session went on, and a hook wrote there again: git would answer for the main checkout there.
 #[test]
 fn what_is_left_of_a_removed_worktree_is_about_its_own_branch() {
@@ -215,6 +236,14 @@ fn what_the_user_said_of_a_topic_is_there() {
     let end = "on hold: until Friday the user reviews it, as they said: \"I want to read it\" \
                the user says it can be merged: \"merge it once CI is green\" waits for feat/y: see below";
     assert_eq!(quiet(), [format!("read feat-x idle {end}")]);
+}
+
+#[test]
+fn a_branch_without_a_commit_has_its_marks_too() {
+    let w = world("idle");
+    w.branch("feat/x", |branch| branch.head.clear());
+    w.mark("feat/x", "coordHold", "true");
+    assert_eq!(quiet(), ["read feat-x idle on hold: the user talks with its lead"]);
 }
 
 #[test]

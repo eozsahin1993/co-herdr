@@ -201,9 +201,10 @@ The shell scripts move into the program one after another. `skills/heel-watch/qu
 A [file that sessions talk through](map.md#the-files-that-sessions-talk-through) needs more care, as sessions of an older and of a newer
 Heel use it at the same time:
 
-- **Its type is made with `object!` and `words!`** of `shared/kept.rs`, as in `shared/turn.rs`. So a field or a word that a newer Heel
-  wrote is no mistake, and is still there after a change. What is missing or odd reads as nothing. To change an object, change its
-  fields: a new one in its place, such as the next turn, has nothing of the one before.
+- **Its type is made with `object!` and `words!`** of `shared/kept.rs`, as in `shared/turn.rs`. So a field or a word that a newer
+  Heel wrote is no mistake, and is still there after a change. What is missing or odd reads as nothing, and what is odd goes with
+  the next change. To change an object, change its fields: a new one in its place, such as the next turn, has nothing of the one
+  before.
 - **A field can be added.** None may ever mean something else, be of another kind, or go while an older Heel still reads it.
 - **It's only changed in one place**, as with `change` in `ask/turns.rs`: one at a time, with the same lock as in shell, and never
   half a file.

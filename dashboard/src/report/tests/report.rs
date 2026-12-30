@@ -111,6 +111,14 @@ fn the_made_up_git_answers_as_the_real_one() {
         let path = format!("{root}/worktrees/app/{}", branch.replace('/', "-"));
         main(&["worktree", "add", "-q", "-b", branch, &path]);
     }
+    // One without a commit yet.
+    w.topic("w3", "feat/new", "idle");
+    w.branch("feat/new", |branch| branch.head.clear());
+    let path = format!("{root}/worktrees/app/feat-new");
+    main(&["worktree", "add", "-q", "--detach", &path]);
+    git(&path, &["checkout", "-q", "--orphan", "feat/new"]).unwrap();
+    w.mark("feat/new", "coordHold", "true");
+    main(&["config", "branch.feat/new.coordHold", "true"]);
     w.commit("feat/x");
     w.push("feat/x");
     git(&format!("{root}/worktrees/app/feat-x"), &["commit", "-q", "--allow-empty", "-m", "work"]).unwrap();
@@ -123,7 +131,7 @@ fn the_made_up_git_answers_as_the_real_one() {
     w.queue(&json!([{"branch": "fix/late", "at": 1}]));
     // All that quiet.sh and the report ask: with CI to look closer at, with more runs than fit in a list, and without GitHub.
     w.notes("feat/x", "feat-x", r#"{"version": 1, "user_wrote": 1}"#);
-    assert_eq!(crate::quiet::lines().unwrap().len(), 2);
+    assert_eq!(crate::quiet::lines().unwrap().len(), 3);
     let head = w.head("feat/x");
     w.state().made.insert(head, 1_772_409_600);
     w.open("feat/x", 1, at_head(&w, "feat/x", checks("CANCELLED")));
@@ -157,6 +165,21 @@ fn the_made_up_git_answers_as_the_real_one() {
         assert_eq!(sorted(made_up), sorted(real), "git {args:?}");
     }
     assert!(asked.len() >= 16, "{asked:?}");
+}
+
+/// Without GitHub, what is committed on a branch is there to check. A new one can have no commit at all.
+#[test]
+fn a_branch_without_a_commit_has_nothing_to_check() {
+    let mut w = World::new();
+    w.with("not-github");
+    for (space, branch) in [("w1", "feat/x"), ("w2", "feat/new")] {
+        w.topic(space, branch, "idle");
+        w.commit(branch);
+    }
+    w.branch("feat/new", |branch| branch.head.clear());
+    w.report(80, 22);
+    w.row_has("feat-x", "to check ");
+    w.row_has("feat-new", "idle ");
 }
 
 // --- CI ---

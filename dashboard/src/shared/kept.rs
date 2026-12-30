@@ -2,7 +2,8 @@
 //! files at the same time, as during an update, so this holds for all of them:
 //!
 //! - What isn't known here, such as a field or a word of a newer Heel, is no mistake, and stays in the file as it is.
-//! - What isn't there reads as nothing, and so does what is something else than it should be. It stays too, until it's changed.
+//! - What isn't there reads as nothing, and so does what is something else than it should be. That goes with the next change of the
+//!   object it's in.
 //!
 //! So a type may get more fields, and none may ever mean something else than before. `object!` and `words!` make such types.
 //!
@@ -88,6 +89,11 @@ impl One for i64 {
     }
 }
 
+/// Whether that says nothing, whatever it's for.
+pub fn nothing(value: &Value) -> bool {
+    value.is_null() || *value == false || value.as_array().is_some_and(Vec::is_empty)
+}
+
 /// What a field is called in the file: as it is here. One that is a word of Rust itself has r# before it here.
 pub fn called(field: &str) -> &str {
     field.trim_start_matches("r#")
@@ -111,13 +117,15 @@ macro_rules! object {
                 Some($name { $($field: Kept::read(&from[called(stringify!($field))]),)* was: was.clone() })
             }
 
-            /// As it was, but for the fields that have changed.
+            /// As it was, but for the fields that have changed, and for those that couldn't be read: nobody could end what they say.
             fn written(&self) -> serde_json::Value {
-                use $crate::shared::kept::{called, Kept};
-                let mut new = self.was.clone();
+                use $crate::shared::kept::{called, nothing, Kept};
+                let (null, mut new) = (serde_json::Value::Null, self.was.clone());
                 $(
                     let name = called(stringify!($field));
-                    if self.$field != <$kind as Kept>::read(new.get(name).unwrap_or(&serde_json::Value::Null)) {
+                    let old = new.get(name).unwrap_or(&null);
+                    let odd = self.$field == <$kind as Kept>::read(&null) && !nothing(old);
+                    if odd || self.$field != <$kind as Kept>::read(old) {
                         new.insert(name.to_owned(), Kept::written(&self.$field));
                     }
                 )*
@@ -216,12 +224,21 @@ mod tests {
     /// Whatever it is, to the last digit and in its order.
     #[test]
     fn what_is_not_changed_stays_as_it_is() {
-        let bag =
-            json!({"new": [1], "name": 7, "first": {"color": "teal", "weight": 3}, "size": 1773100800.1234567, "balls": "none"});
+        let bag = json!({"new": [1], "name": false, "first": {"color": "teal", "weight": 3}, "size": 1773100800.1234567, "balls": null});
         assert_eq!(changed(bag.clone(), |_| ()).to_string(), bag.to_string());
         let named = changed(bag, |bag| bag.name = Some("a".to_owned()));
-        let new = r#"{"new":[1],"name":"a","first":{"color":"teal","weight":3},"size":1773100800.1234567,"balls":"none"}"#;
+        let new = r#"{"new":[1],"name":"a","first":{"color":"teal","weight":3},"size":1773100800.1234567,"balls":null}"#;
         assert_eq!(named.to_string(), new);
+    }
+
+    /// As a script that hasn't moved can take it for a yes.
+    #[test]
+    fn what_cannot_be_read_goes_with_the_next_change() {
+        let odd = json!({"name": true, "first": "red", "balls": {"a": 1}, "new": "odd"});
+        assert_eq!(changed(odd, |_| ()), json!({"name": null, "first": null, "balls": [], "new": "odd"}));
+        let odd = json!({"first": {"flat": "yes", "size": "big"}});
+        let new = changed(odd, |bag| bag.first.as_mut().unwrap().size = Some(2.0));
+        assert_eq!(new, json!({"first": {"flat": false, "size": 2.0}}));
     }
 
     #[test]

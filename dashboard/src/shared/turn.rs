@@ -201,8 +201,9 @@ const VERSION: i64 = 1;
 impl Notes {
     /// Of a file with that, which is null if it can't be read.
     pub fn of(file: &Value) -> Self {
-        let times = [&file["user_wrote"], &file["ordered"], &file["handover"]["at"]];
-        let known = file["version"] == VERSION && times.iter().all(|at| at.is_number() || at.is_null());
+        let (handover, of_this) = (&file["handover"], file["version"].as_f64() == Some(VERSION as f64));
+        let times = [&file["user_wrote"], &file["ordered"], &handover["at"]].iter().all(|at| at.is_number() || at.is_null());
+        let known = of_this && times && (handover.is_object() || handover.is_null());
         let record = known.then(|| One::read(file)).flatten();
         record.map_or(Notes::Broken, |record| Notes::Some(Box::new(record)))
     }
@@ -219,9 +220,10 @@ impl Notes {
 /// is of another version, begins anew, but as if the user had just written: nobody knows.
 pub fn changed(old: Option<Value>, now: f64, change: impl FnOnce(&mut Record)) -> Value {
     let old = match old {
-        Some(old) if old["version"] == VERSION => old,
-        Some(old) if old != json!({}) => json!({"version": VERSION, "user_wrote": now}),
-        _ => json!({"version": VERSION}),
+        None => json!({"version": VERSION}),
+        Some(old) if old == json!({}) => json!({"version": VERSION}),
+        Some(old) if Notes::of(&old) == Notes::Broken => json!({"version": VERSION, "user_wrote": now}),
+        Some(old) => old,
     };
     let mut record: Record = One::read(&old).unwrap_or_default();
     change(&mut record);

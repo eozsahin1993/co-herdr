@@ -34,6 +34,7 @@ pub const BEGIN: f64 = 1_773_100_800.0;
 #[derive(Default)]
 pub struct Branch {
     pub name: String,
+    /// The commit it's at, or "" if it has none yet.
     pub head: String,
     pushed: bool,
     /// What the scripts keep with it, as branch.<name>.<this>.
@@ -199,6 +200,9 @@ impl State {
     fn git(&self, args: &[&str]) -> Option<String> {
         let repo = self.repo();
         let each = |line: &dyn Fn(&Branch) -> String| repo.branches.iter().map(line).collect::<String>();
+        // git lists no branch that has no commit yet.
+        let made =
+            |line: &dyn Fn(&Branch) -> String| each(&|branch| if branch.head.is_empty() { String::new() } else { line(branch) });
         let tree = |branch: &Branch| self.tree(&branch.name);
         let main = format!("{}/code/{}", self.root, self.here);
         let on = |path: &str| repo.branches.iter().find(|branch| tree(branch) == path);
@@ -229,27 +233,29 @@ impl State {
             ["for-each-ref", "--format=%(refname) %(symref)", "refs/remotes/origin", "refs/heads"] => {
                 let pushed =
                     each(&|branch| if branch.pushed { format!("refs/remotes/origin/{} \n", branch.name) } else { String::new() });
-                let here = each(&|branch| format!("refs/heads/{} \n", branch.name));
+                let here = made(&|branch| format!("refs/heads/{} \n", branch.name));
                 format!("refs/remotes/origin/HEAD refs/remotes/origin/main\nrefs/remotes/origin/main \n{pushed}refs/heads/main \n{here}")
             }
             ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"] => {
-                each(&|branch| format!("{}\n", branch.name)) + "main\n"
+                made(&|branch| format!("{}\n", branch.name)) + "main\n"
             }
             ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads", ..] => {
                 each(&|branch| if branch.head == MAIN { format!("{}\n", branch.name) } else { String::new() }) + "main\n"
             }
             ["show-ref", "--verify", "--quiet", name] => {
-                repo.branches.iter().find(|branch| name.strip_prefix("refs/heads/") == Some(&branch.name))?;
-                String::new()
+                let is = |branch: &&Branch| name.strip_prefix("refs/heads/") == Some(&branch.name) && !branch.head.is_empty();
+                repo.branches.iter().find(is).map(|_| String::new())?
             }
             ["-C", path, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"] => {
-                let branch = on(path)?;
+                let branch = on(path).filter(|branch| !branch.head.is_empty())?;
                 format!("{}\nrefs/heads/{}\n", branch.head, branch.name)
             }
             ["worktree", "list", "--porcelain"] => {
                 let one =
                     |path: &str, head: &str, name: &str| format!("worktree {path}\nHEAD {head}\nbranch refs/heads/{name}\n\n");
-                one(&main, MAIN, "main") + &each(&|branch| one(&tree(branch), &branch.head, &branch.name))
+                let none = "0".repeat(40);
+                let head = |branch: &Branch| if branch.head.is_empty() { none.clone() } else { branch.head.clone() };
+                one(&main, MAIN, "main") + &each(&|branch| one(&tree(branch), &head(branch), &branch.name))
             }
             ["grep", "-h", "-I", "", "refs/remotes/origin/main", "--", ..] => repo.workflow.clone(),
             ["show", "-s", "--format=%ct", commit] => self.made.get(*commit)?.to_string(),
