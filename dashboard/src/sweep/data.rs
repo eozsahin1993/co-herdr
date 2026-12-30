@@ -172,8 +172,9 @@ impl Place {
         let (path, lead) = (&tree.path, tree.lead());
         let here = git::branches()?;
         let (mut had, agents) = turns::in_tree(path, lead, &here.lines().collect())?;
-        let unread = |its: &&Its| its.agent != its.lead && matches!(turns::last_known(Path::new(&its.file)), Notes::Broken);
-        if let Some(its) = agents.iter().find(unread) {
+        // Read once for all that follows: a file can break at any moment.
+        let known: Vec<(&Its, Notes)> = agents.iter().map(|its| (its, turns::last_known(Path::new(&its.file)))).collect();
+        if let Some((its, _)) = known.iter().find(|(its, notes)| its.agent != its.lead && matches!(notes, Notes::Broken)) {
             return Ok(Some(More::Unread(its.file.clone())));
         }
         // Those that it worked on elsewhere, as in a clone, and had reviewed from here.
@@ -201,7 +202,7 @@ impl Place {
                 }
             }
         }
-        let linked = match self.linked(&agents, merged, &done)? {
+        let linked = match self.linked(&known, merged, &done)? {
             Ok(linked) => linked,
             Err(unknown) => return Ok(Some(More::Unknown(unknown))),
         };
@@ -235,11 +236,10 @@ impl Place {
 
     /// An open pull request from another branch than those, which the conversation of one of these agents is about: Claude Code notes
     /// each that it has worked with, or that was only named. Or why that can't be told: as nobody can say it later either, the user has to.
-    fn linked(&self, agents: &[Its], merged: Option<i64>, done: &HashSet<&str>) -> Result<Told> {
+    fn linked(&self, agents: &[(&Its, Notes)], merged: Option<i64>, done: &HashSet<&str>) -> Result<Told> {
         let mut all = BTreeSet::new();
-        for its in agents {
-            let known = turns::last_known(Path::new(&its.file));
-            let record = match &known {
+        for (its, notes) in agents {
+            let record = match notes {
                 Notes::Some(record) => record,
                 Notes::None => continue,
                 // It's the lead's. `left` says so, but not to that one itself.
