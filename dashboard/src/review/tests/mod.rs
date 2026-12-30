@@ -791,6 +791,28 @@ fn a_reviewer_can_say_something_else_while_git_is_asked() {
         let left = if opens { vec![] } else { vec![(name, no)] };
         assert_eq!((kept(&w), files(&w)), ([false, false, opens], left));
     }
+    // An ok ends the no that waited before it, but not what that one's reviewer says while git is asked.
+    for comes in [true, false] {
+        let w = topic();
+        waits(&w, 1, &(OK, 30_000, 40_000));
+        waits(&w, 2, &(FIX, 10_000, 20_000));
+        let (name, mut no) = files(&w).into_iter().find(|(_, one)| one["said"] == "fix").unwrap();
+        no["said_at"] = json!(50_000);
+        let (file, text) = (w.folder().join("heel/state/reviews").join(&name), no.to_string());
+        w.with("config-locked");
+        let mut tries = 0;
+        w.meanwhile(move |files| {
+            tries += 1;
+            if tries == 3 && comes {
+                fs::write(&file, &text).unwrap();
+            }
+            if tries == 5 {
+                files.remove("config-locked");
+            }
+        });
+        assert!(is_all_kept(&w.common(), "feat/x"));
+        assert_eq!((kept(&w), files(&w)), ([false, !comes, comes], vec![]));
+    }
     // Git takes neither. The one that came first is not written over the other.
     let w = topic();
     let id = reads(&w, Coordinator, "c1", "check");
