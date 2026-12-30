@@ -23,7 +23,7 @@ use tied::Tied;
 /// How long a command may take.
 const LIMIT: Duration = Duration::from_secs(30);
 /// How much is kept of what a command says went wrong.
-const WORDS: usize = 4096;
+const WORDS: usize = 65_536;
 
 /// What gave no answer, and why.
 #[derive(Clone, Debug, PartialEq)]

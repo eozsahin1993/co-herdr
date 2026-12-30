@@ -2,9 +2,9 @@
 
 use super::{Agent, Runs};
 use crate::ask::{end_within, End, Group, Result, Why};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// How long it may take to say something about itself.
+/// How long it may take to say something about itself, with all that it's asked for that.
 const PATIENCE: Duration = Duration::from_secs(60);
 const MODELS: &[&str] = &["fable", "opus", "sonnet", "haiku"];
 /// What the lines above and below its input box begin with.
@@ -37,14 +37,16 @@ impl Agent for Claude {
                 options.extend([option, value]);
             }
         }
-        let told = says(group, &options, "/effort status")?;
+        let told = says(PATIENCE, group, &options, "/effort status")?;
         Ok(becomes(model, effort, &format!("{}\n{}", String::from_utf8_lossy(&told.out), told.words)))
     }
 
     fn runs_as(&self, group: Group, model: &str) -> Result<Option<(String, String)>> {
+        let until = Instant::now() + PATIENCE;
         let ask = |model: &str, command: &str| {
             let options = if model.is_empty() { vec![] } else { vec!["--model", model] };
-            says(group, &options, command).map(|told| String::from_utf8_lossy(&told.out).into_owned())
+            says(until.saturating_duration_since(Instant::now()), group, &options, command)
+                .map(|told| String::from_utf8_lossy(&told.out).into_owned())
         };
         let (mut name, mut effort) = (model.to_owned(), String::new());
         if model.is_empty() {
@@ -114,9 +116,9 @@ impl Agent for Claude {
 
 /// What Claude Code says to a command of its own. That is quick and local: no prompt is sent, and none of the user's hooks or servers
 /// run. If it isn't there, or doesn't know that, it says nothing. Fails only if it takes too long.
-fn says(group: Group, options: &[&str], command: &str) -> Result<End> {
+fn says(limit: Duration, group: Group, options: &[&str], command: &str) -> Result<End> {
     let words = [&["--safe-mode", "--no-session-persistence"], options, &["-p", command]].concat();
-    match end_within(PATIENCE, group, None, "claude", &words) {
+    match end_within(limit, group, None, "claude", &words) {
         Err(failed) if !matches!(failed.why, Why::TooLong(_)) => Ok(End::default()),
         end => end,
     }
