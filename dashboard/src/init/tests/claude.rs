@@ -1,6 +1,7 @@
 //! What the Claude of each is started with, by the settings.
 
 use super::*;
+use std::os::unix::fs::PermissionsExt;
 
 fn shared(w: &World, lines: &str) {
     w.write("heel/settings.md", &format!("{lines}\n"));

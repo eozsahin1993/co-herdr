@@ -314,9 +314,7 @@ mod tests {
 
     /// The script of the status line, or one that fails.
     fn has_status_line(w: &World, script: &str) {
-        w.write("heel/dashboard/status-line.sh", &format!("#!/bin/sh\n{script}\n"));
-        let file = w.folder().join("heel/dashboard/status-line.sh");
-        fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+        w.script("heel/dashboard/status-line.sh", &format!("#!/bin/sh\n{script}\n"));
     }
 
     const ITS_LINE: &str = r#"[ "$1" = --settings ] || exit 1
