@@ -1,7 +1,7 @@
 //! The reviews that run, a file for each: `<process>-<number>.json`, with the process of the agent that has it done, or 0. The type is
 //! in shared/review.rs.
 
-use super::{Failed, Result, Why};
+use super::{lock, Failed, Result, Why};
 use crate::shared::kept::One;
 use crate::shared::review::Review;
 use crate::system::{load, save};
@@ -40,6 +40,12 @@ pub fn read(id: &str) -> Option<Review> {
     Review::read(&load(&file(id)))
 }
 
+/// What is in such a file by now is changed only under this, and the file goes only under this. Else a verdict that has just come could go
+/// with the one before it, or have an older one written over it. Nothing that takes long belongs in here.
+pub fn alone<T>(work: impl FnOnce() -> T) -> Result<T> {
+    lock::locked("review-file", work)
+}
+
 pub fn write(id: &str, review: &Review) -> Result<()> {
     save(&file(id), &review.written()).map_err(failed)
 }
@@ -52,7 +58,18 @@ pub fn begin(process: Option<i64>, review: &Review) -> Result<String> {
     Ok(id)
 }
 
-pub fn end(id: &str) {
+/// Its file goes, if that is so of what is in it by now. Else that is left, and told.
+pub fn end(id: &str, is_over: impl Fn(&Review) -> bool) -> Result<Option<Review>> {
+    alone(|| {
+        let left = read(id).filter(|review| !is_over(review));
+        if left.is_none() {
+            remove(id);
+        }
+        left
+    })
+}
+
+fn remove(id: &str) {
     let _ = fs::remove_file(file(id));
 }
 
@@ -65,5 +82,5 @@ pub fn clear() {
         process != 0 && (process < 0 || unsafe { libc::kill(process, 0) } != 0)
     };
     let waits = |id: &str| read(id).is_some_and(|review| review.said.is_some());
-    all().iter().filter(|id| is_gone(id) && !waits(id)).for_each(|id| end(id));
+    let _ = alone(|| all().iter().filter(|id| is_gone(id) && !waits(id)).for_each(|id| remove(id)));
 }

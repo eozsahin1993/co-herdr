@@ -128,16 +128,13 @@ pub fn settle(id: &str, now: Option<&Review>) -> Result<()> {
     locked("review", || {
         let (mut next, mut again) = (now.cloned().or_else(waits), now.is_none());
         while let Some(review) = next {
-            let done = is_outdone(&review, again).and_then(|is_over| if is_over { Ok(()) } else { keep(&review) });
-            if done.is_err() && !again {
-                let _ = reviews::write(id, &review); // the file can have gone with what it said before, just as this came
+            if !is_outdone(&review, again)? {
+                keep(&review)?;
             }
-            done?;
             // Its reviewer can say something else meanwhile, and that waits in the same file.
-            next = waits().filter(|then| (&then.said, then.said_at) != (&review.said, review.said_at));
+            next = reviews::end(id, |now| (&now.said, now.said_at) == (&review.said, review.said_at))?;
             again = true;
         }
-        reviews::end(id);
         Ok(())
     })?
 }

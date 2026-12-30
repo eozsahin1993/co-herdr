@@ -98,19 +98,26 @@ fn read(kind: &Kind, branch: &str, say: Say) -> Done {
 // --- How it ends ---
 
 fn done(id: &str, said: Option<Verdict>) -> Result<(), String> {
-    let review = reviews::read(id).ok_or_else(|| view::runs_not(id))?;
-    if said.is_none() {
-        // Its reviewer may still go on and give a verdict: then that counts. The file goes with its process.
-        let written = reviews::write(id, &Review { ended: true, ..review.clone() });
-        data::unlabel(id, &review);
-        return written.map_err(|failed| failed.to_string());
+    let is_verdict = said.is_some();
+    let changed = reviews::alone(|| {
+        let review = reviews::read(id)?;
+        // As when a reviewer without the hook runs its command once more, since that failed.
+        let again = review.said == said;
+        let review = match said {
+            // Its reviewer may still go on and give a verdict: then that counts. The file goes with its process.
+            None => Review { ended: true, ..review },
+            said => Review { said, said_at: Some(data::clock()), ..review },
+        };
+        let written = reviews::write(id, &review);
+        Some((review, again, written))
+    });
+    let (review, again, written) = changed.map_err(|failed| failed.to_string())?.ok_or_else(|| view::runs_not(id))?;
+    if is_verdict {
+        // It's in the file until git has it. If git takes it at once, it's no matter whether it could be written there.
+        return settle(id, &review, again);
     }
-    // As when a reviewer without the hook runs its command once more, since that failed.
-    let again = review.said == said;
-    let review = Review { said, said_at: Some(data::clock()), ..review };
-    // Until git has it. If that works at once, it's no matter whether this did.
-    let _ = reviews::write(id, &review);
-    settle(id, &review, again)
+    data::unlabel(id, &review);
+    written.map_err(|failed| failed.to_string())
 }
 
 /// `again`: what is in its file by now, as git couldn't take it before.
@@ -170,7 +177,7 @@ fn ended(event: &Event) -> Vec<Value> {
             }
             "SessionEnd" => {
                 told.extend(finish(id, None));
-                reviews::end(id);
+                let _ = reviews::end(id, |review| review.said.is_none()); // a verdict that has just come waits for the next look
             }
             _ => {}
         }

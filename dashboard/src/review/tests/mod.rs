@@ -722,13 +722,17 @@ fn a_reviewer_can_say_something_else_while_git_is_asked() {
         let left = if opens { vec![] } else { vec![(name, no)] };
         assert_eq!((kept(&w), files(&w)), ([false, false, opens], left));
     }
-    // What it said before is seen to just as this comes.
+    // Git takes neither. The one that came first is not written over the other.
     let w = topic();
     let id = reads(&w, Coordinator, "c1", "check");
     let file = w.folder().join(format!("heel/state/reviews/{id}.json"));
     w.with("config-locked");
-    w.meanwhile(move |_| drop(fs::remove_file(&file)));
-    assert_eq!(answers(&w, Coordinator, "c1", "verdict: fix", false).len(), 1);
+    w.meanwhile(move |_| {
+        let mut no: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        (no["said"], no["said_at"]) = (json!("fix"), json!(9e15));
+        fs::write(&file, no.to_string()).unwrap();
+    });
+    assert_eq!(answers(&w, Coordinator, "c1", "verdict: ok", false).len(), 1);
     assert_eq!(files(&w)[0].1["said"], "fix");
 }
 
