@@ -92,6 +92,7 @@ pub fn unescaped(text: &[u8]) -> Text {
             }
         };
         rest = after;
+        let code = if c == b'u' || c == b'U' { code } else { code & 0xff }; // as \440, which has more than fit
         match u8::try_from(code) {
             Ok(0 | UNKNOWN) => {} // they mean something else here
             Ok(code) if code < 128 || c != b'u' && c != b'U' => said.push(code),

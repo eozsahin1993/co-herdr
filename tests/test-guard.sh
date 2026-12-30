@@ -99,16 +99,21 @@ without_the_program_the_one_from_before_does_it() {
   out=$("$clone/bin/guard.sh" <<<"$change" 2>&1) || fail "it ended with $?"
   is_refused "rm a"
   # Without that, the newest that can do it, and the right one is asked for.
-  mv "$own" "$clone/dashboard/bin/heel-000000000000"
+  local works="$clone/dashboard/bin/heel-111111111111" oldest="$clone/dashboard/bin/heel-000000000000"
+  mv "$own" "$works"
   mkdir "$clone/dashboard/bin/heel-333333333333"; touch -t 203101010000 "$clone/dashboard/bin/heel-333333333333"
-  printf '#!/usr/bin/env bash\necho older\n' >"$clone/dashboard/bin/heel-111111111111"; chmod +x "$clone/dashboard/bin/heel-111111111111"
-  touch -t 202601010000 "$clone/dashboard/bin/heel-111111111111"
+  printf '#!/usr/bin/env bash\necho older\n' >"$oldest"; chmod +x "$oldest"; touch -t 202601010000 "$oldest"
   rm -f "$clone/dashboard/bin/tried" "$T/fetched"
   out=$("$clone/bin/guard.sh" <<<"$change" 2>&1) || fail "it ended with $?"
   is_refused "rm a"
   for _ in {1..50}; do [[ ! -s $T/fetched ]] || break; sleep 0.1; done
   [[ -s $T/fetched ]] || fail "nobody asked for the right program"
-  rm -r "$old" "$clone/dashboard/bin/heel-111111111111" "$clone/dashboard/bin/heel-333333333333"
+  # Also when nobody can tell which one that is.
+  mv "$clone/dashboard/binary.sh" "$T/binary.sh"
+  out=$("$clone/bin/guard.sh" <<<"$change" 2>&1) || fail "it ended with $?"
+  is_refused "rm a"
+  mv "$T/binary.sh" "$clone/dashboard/binary.sh"
+  rm -r "$old" "$works" "$clone/dashboard/bin/heel-333333333333"
   # One from before that doesn't know it lets it through, and says nothing.
   printf '#!/usr/bin/env bash\necho "usage: heel report" >&2; exit 2\n' >"$clone/dashboard/bin/heel-000000000000"; chmod +x "$clone/dashboard/bin/heel-000000000000"
   out=$("$clone/bin/guard.sh" <<<"$change" 2>&1) || fail "it ended with $?"

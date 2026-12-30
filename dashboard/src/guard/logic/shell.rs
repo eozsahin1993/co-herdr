@@ -1,6 +1,6 @@
 //! Reads a command as a shell does, and has judge.rs look at each one in it.
 
-use super::bytes::{assignment, is_in_name, name, split, unescaped};
+use super::bytes::{assignment, is_blank, is_in_name, name, split, unescaped};
 use super::paths::{full, Places};
 use super::{says_yourself, Commit, Env, Found, Text, UNKNOWN};
 use std::collections::VecDeque;
@@ -43,6 +43,10 @@ pub struct Reader<'a> {
     is_quiet: bool,
     /// What the last command prints, as far as that can be told.
     pub output: Text,
+    /// Whether one before it, in the same $(...), has printed something: a message begins with that.
+    pub has_printed: bool,
+    /// Whether what this one prints goes into a file or to the next command.
+    is_elsewhere: bool,
     pub depth: usize,
 }
 
@@ -73,6 +77,8 @@ struct Line {
     /// The here-document and the <<< that it reads.
     document: Option<usize>,
     input: Text,
+    /// With a > or a |.
+    is_elsewhere: bool,
     /// Within [[ ]].
     is_test: bool,
     /// How many `case` there are without their esac: their ) end no subshell.
@@ -109,6 +115,8 @@ impl<'a> Reader<'a> {
             is_literal: false,
             is_quiet: false,
             output: Text::new(),
+            has_printed: false,
+            is_elsewhere: false,
             depth: 0,
         }
     }
@@ -169,6 +177,19 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// Only a text that begins with /heel yourself counts.
+    pub fn prints(&mut self, text: &[u8]) {
+        if !self.has_printed && says_yourself(text) {
+            self.output = b"/heel yourself".to_vec();
+        }
+        self.has_printed |= !self.is_elsewhere && !text.iter().all(|&c| is_blank(c) || c == UNKNOWN);
+    }
+
+    /// The same for a file, or a here-document, whose text comes later.
+    pub fn prints_later(&mut self) {
+        self.has_printed |= !self.is_elsewhere;
+    }
+
     pub fn set(&mut self, name: &[u8], value: Text) {
         self.variables.insert(name.to_vec(), value);
     }
@@ -224,10 +245,12 @@ impl<'a> Reader<'a> {
                 (b'#', _) => self.skip_to(|c| c == b'\n'),
                 (b'&', Some(b'>')) => {
                     self.at += if self.next(2) == Some(b'>') { 3 } else { 2 };
+                    line.is_elsewhere = true;
                     let file = self.next_word();
                     self.change(&file, b">");
                 }
-                (b';' | b'|' | b'&', _) => {
+                (b';' | b'|' | b'&', next) => {
+                    line.is_elsewhere |= self.text[self.at] == b'|' && next != Some(b'|');
                     self.finish(&mut line);
                     self.at += 1;
                 }
@@ -251,7 +274,10 @@ impl<'a> Reader<'a> {
                     }
                 }
                 (b'<', after) if after != Some(b'(') => self.input(&mut line),
-                (b'>', after) if after != Some(b'(') => self.output_to(),
+                (b'>', after) if after != Some(b'(') => {
+                    line.is_elsewhere = true;
+                    self.output_to();
+                }
                 _ => {
                     let word = self.word();
                     if word.iter().all(u8::is_ascii_digit) && !word.is_empty() && matches!(self.next(0), Some(b'<' | b'>')) {
@@ -347,6 +373,7 @@ impl<'a> Reader<'a> {
             }
             match read_by {
                 ReadBy::Printed if says_yourself(&body) => self.output = b"/heel yourself".to_vec(),
+                ReadBy::Printed if body.iter().all(|&c| is_blank(c)) => self.has_printed = false,
                 ReadBy::Other | ReadBy::Printed => {}
                 ReadBy::Shell => self.queue(body),
                 ReadBy::Script(args) => self.script(&body, &args),
@@ -457,7 +484,9 @@ impl<'a> Reader<'a> {
             (Some(b'('), _) => {
                 self.at += 1;
                 self.output = vec![UNKNOWN];
+                let was = take(&mut self.has_printed);
                 self.subshell();
+                self.has_printed = was;
                 std::mem::replace(&mut self.output, vec![UNKNOWN])
             }
             (Some(b'{'), _) => {
@@ -525,6 +554,7 @@ impl<'a> Reader<'a> {
         let words = take(&mut line.words);
         let (document, input) = (line.document.take(), take(&mut line.input));
         line.is_test = false;
+        self.is_elsewhere = take(&mut line.is_elsewhere);
         let mut begins = words.len();
         for (at, word) in words.iter().enumerate() {
             match &word[..] {

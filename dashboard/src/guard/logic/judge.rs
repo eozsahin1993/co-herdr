@@ -4,7 +4,6 @@ use super::bytes::{after, assignment, ends_in, is_blank, is_letter_option, is_op
 use super::paths::full;
 use super::shell::{ReadBy, Reader, DEEPEST};
 use super::{says_yourself, Commit, Text, UNKNOWN};
-use memchr::memmem;
 
 /// They run the command that comes after them.
 const WRAPPERS: [&[u8]; 11] =
@@ -52,16 +51,25 @@ fn is_one_of(word: &[u8], all: &[&str]) -> bool {
     all.iter().any(|one| one.as_bytes() == word)
 }
 
-/// What printf prints, as far as %s goes.
+/// What printf prints, as far as %s and %b go. It begins again while there are arguments left, but only the beginning of a message counts.
 fn formatted(format: &[u8], args: &[Text]) -> Text {
-    let (mut text, mut rest, mut args) = (Text::new(), format, args.iter());
-    while let Some(at) = memmem::find(rest, b"%s") {
-        text.extend(&rest[..at]);
-        text.extend(args.next().into_iter().flatten());
-        rest = &rest[at + 2..];
+    let (mut text, mut args) = (Text::new(), args.iter());
+    loop {
+        let (left, mut rest) = (args.len(), format);
+        while let Some(at) = rest.iter().position(|&c| c == b'%') {
+            text.extend(&rest[..at]);
+            match rest.get(at + 1) {
+                Some(b's' | b'b') => text.extend(args.next().into_iter().flatten()),
+                Some(b'%') | None => text.push(b'%'),
+                Some(&other) => text.extend([b'%', other]),
+            }
+            rest = rest.get(at + 2..).unwrap_or_default();
+        }
+        text.extend(rest);
+        if args.len() == 0 || args.len() == left || text.len() > LONGEST {
+            return text;
+        }
     }
-    text.extend(rest);
-    text
 }
 
 /// The value of `<name>=<value>` for an option such as --file.
@@ -130,11 +138,14 @@ impl Reader<'_> {
                 let args = words.0.get(at..).unwrap_or_default();
                 let said =
                     if name == b"printf" { formatted(words.at(at), args.get(1..).unwrap_or_default()) } else { args.join(&b' ') };
-                if says_yourself(&unescaped(&said)) {
-                    self.output = b"/heel yourself".to_vec();
-                }
+                self.prints(&unescaped(&said));
             }
-            b"cat" if words.args().is_empty() => self.reads(document, ReadBy::Printed),
+            b"cat" if words.args().iter().any(|arg| arg != b"-") => self.prints_later(), // a file
+            b"cat" if document.is_none() => self.prints(input),
+            b"cat" if !self.has_printed => {
+                self.reads(document, ReadBy::Printed);
+                self.prints_later();
+            }
             b"find" => self.find(words),
             b"cd" | b"pushd" => {
                 let to = words.plain(1);

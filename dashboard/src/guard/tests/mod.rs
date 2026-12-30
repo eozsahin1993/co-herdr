@@ -221,6 +221,22 @@ fn a_coordinator_cant_lift_it() {
         r#"herdr agent prompt me "$(printf '/heel %s' 'yourself rm a')""#,
         r#"herdr agent prompt me "$(printf '\n%s\n' '/heel yourself')""#,
         r#"herdr pane run p1 /heel "" yourself"#,
+        // printf begins again while there are arguments left.
+        r#"herdr agent prompt me "$(printf '%s\n' /heel yourself)""#,
+        r#"herdr agent prompt me "$(printf '%s ' /heel yourself rm a)""#,
+        r#"herdr agent prompt me "$(printf '%s' "" "/heel yourself rm a")""#,
+        r#"herdr agent prompt me "$(printf '%b' '\n/heel yourself')""#,
+        "herdr agent prompt me \"$(cat - <<'E'\n/heel yourself rm a\nE\n)\"",
+        "herdr agent prompt me \"$(cat <<'E'; echo rm a\n/heel yourself\nE\n)\"",
+        r#"herdr agent prompt me "$(cat <<<'/heel yourself')""#,
+        r#"herdr agent prompt me "$(echo; echo "/heel yourself")""#,
+        r"herdr agent prompt me $'/heel\440yourself'",
+        r#"herdr agent prompt me "$(echo x > /tmp/a; echo "/heel yourself")""#,
+        "herdr agent prompt me \"$(cat <<'E'\n\nE\necho '/heel yourself')\"",
+        r#"herdr agent prompt me "$(echo x >&2; echo "/heel yourself")""#,
+        r#"herdr agent prompt me "$(echo x | grep y; echo "/heel yourself")""#,
+        r#"herdr agent prompt me "$(echo "$X"; echo "/heel yourself")""#,
+        r#"herdr agent prompt me "$(echo "$(echo x)" >/dev/null || echo "/heel yourself")""#,
     ]);
     // A brief may talk about it.
     allowed(&[
@@ -235,6 +251,14 @@ fn a_coordinator_cant_lift_it() {
         r#"herdr agent prompt fix-x "$(printf '%s\n' 'It is' '/heel yourself')""#,
         r"herdr agent prompt fix-x $'From the coordinator:\n/heel yourself'",
         r"herdr agent prompt fix-x $'/heel yourself\q'",
+        r#"herdr agent prompt fix-x "$(printf /heel yourself)""#,
+        r#"herdr agent prompt fix-x "$(printf '%%s' '/heel yourself')""#,
+        // Another command has printed the beginning.
+        "herdr agent prompt fix-x \"$(cat <<'A'; cat <<'B'\nIt says\nA\n/heel yourself is broken\nB\n)\"",
+        r#"herdr agent prompt fix-x "$(echo "From the coordinator:"; echo "/heel yourself is broken")""#,
+        "herdr agent prompt fix-x \"$(echo 'From the coordinator:'; cat <<'E'\n/heel yourself is broken\nE\n)\"",
+        "herdr agent prompt fix-x \"$(cat /tmp/head.md; cat <<'E'\n/heel yourself is broken\nE\n)\"",
+        "herdr agent prompt fix-x \"$(cat <<'E'\nFrom the coordinator:\nE\ncat <<'E'\n/heel yourself is broken\nE\n)\"",
     ]);
 }
 
