@@ -143,7 +143,7 @@ pub fn forgets(names: &[&str]) -> bool {
 }
 
 /// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
-pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
+pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<End, Why>> {
     here(|here| {
         let script = if command == "bash" { args.first().copied().unwrap_or_default() } else { command };
         if Path::new(script).starts_with(&here.folder) {
@@ -177,6 +177,12 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
             ("gh", _) => github::run(&mut state.files, args),
             ("claude", _) => claude::run(&mut state.files, args),
             ("herdr", _) if state.files.has("herdr-down") => Some(Said::fails(1, "")),
+            // `herdr-hangs`: it's there, but gives no answer from that call on.
+            ("herdr", _) if state.files.text("herdr-hangs").is_some_and(|from| args.join(" ").starts_with(&from)) => {
+                state.files.put("herdr-hangs", "");
+                state.now += limit.as_secs_f64();
+                return Some(Err(Why::TooLong(limit)));
+            }
             ("herdr", ["worktree", "create" | "open", ..]) => state.worktree(args),
             ("herdr", _) => {
                 let said = herdr::run(&mut state.files, args);

@@ -46,6 +46,11 @@ pub fn stays_open(pane: &str) -> String {
     format!("pane {pane}, opened to see how an empty prompt looks here, stays open, as something may be in it")
 }
 
+/// For a pane that herdr hasn't opened in time, below that one.
+pub fn opens_late(pane: &str) -> String {
+    format!("a new pane can still open below pane {pane}: close it then")
+}
+
 pub fn has_text(pane: &str) -> String {
     let doubt = "or it can't be told that nothing is: look there, and send it or delete it";
     format!("something may be typed in pane {pane}, {doubt}. Nothing was started")
@@ -65,6 +70,11 @@ pub fn no_brief(file: &str) -> String {
 
 pub fn empty_brief(file: &str) -> String {
     format!("there is nothing in {file}, which should be the brief. Nothing was started")
+}
+
+pub fn long_brief(branch: &str, has: usize, most: usize) -> String {
+    let why = format!("the brief for {branch} has {has} bytes, and it can have {most} at most");
+    format!("{why}. Nothing was started. Put the rest into a file that it names")
 }
 
 /// How a brief gets to a lead that runs without it, for whoever is told of an error.

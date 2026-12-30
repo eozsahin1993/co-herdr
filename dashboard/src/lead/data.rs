@@ -6,15 +6,17 @@ use crate::queue::data::{starting, tidy_up};
 use crate::queue::logic::who_is_busy;
 use crate::repo::Repo;
 use crate::shared::queue::Entry;
-use crate::shared::turn::Notes;
 use crate::time::now;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
-/// The text in that file, as a shell reads it: without the line ends after it.
+/// The text in that file, as a shell reads it: without the line ends after it. A lead can only be given UTF-8.
 pub fn brief(file: &str) -> io::Result<String> {
-    let text = fs::read(file)?;
-    Ok(String::from_utf8_lossy(&text).replace('\0', "").trim_end_matches('\n').to_owned())
+    let text = String::from_utf8(fs::read(file)?).map_err(|error| {
+        let at = error.as_bytes()[..error.utf8_error().valid_up_to()].iter().filter(|c| **c == b'\n').count() + 1;
+        io::Error::new(io::ErrorKind::InvalidData, format!("line {at} isn't UTF-8"))
+    })?;
+    Ok(text.replace('\0', "").trim_end_matches('\n').to_owned())
 }
 
 /// What the queue has kept of it.
@@ -37,10 +39,7 @@ pub fn is_same(one: &str, other: &str) -> bool {
 
 /// Which conversation was that lead's, as its hooks wrote it down.
 pub fn talk(name: &str, path: &str) -> Option<String> {
-    match turns::notes(&turns::file(name, path)) {
-        Notes::Some(record) => record.session.filter(|talk| !talk.is_empty()),
-        _ => None,
-    }
+    turns::session(&turns::file(name, path))
 }
 
 /// What becomes of a topic that is to start.

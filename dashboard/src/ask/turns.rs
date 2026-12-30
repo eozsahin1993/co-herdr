@@ -31,6 +31,11 @@ pub fn notes(file: &Path) -> Notes {
     load(file).map_or(Notes::None, |file| Notes::of(&file))
 }
 
+/// The conversation that it was last in. That is so also if nobody knows the rest: `turn_session` in turn.sh.
+pub fn session(file: &Path) -> Option<String> {
+    Notes::of(&load(file)?).record()?.session.clone().filter(|session| !session.is_empty())
+}
+
 /// The files of all agents of the repository with that git folder, whether they are still there or not, given its branches.
 pub fn all(common: &Path, here: &HashSet<&str>) -> Vec<Its> {
     let in_folder = |folder: &Path, end: &str| {

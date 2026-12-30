@@ -29,6 +29,8 @@ fn pane(w: &World, id: &str, cwd: &str, more: Value) {
 #[test]
 fn it_goes_on_on_another_model() {
     let w = ended();
+    // What its last turn did couldn't be written down. Which conversation it was is known all the same.
+    w.write("code/app/.git/worktrees/fix-x/turns/fix-x.json.unknown.1", "");
     w.settings("- Permissions: manual");
     let before = w.called("herdr worktree create");
     let folder = path(&w, "fix-x");
@@ -76,6 +78,14 @@ fn it_needs_a_free_pane_in_its_worktree() {
     assert_eq!(again("w1"), why);
     // What was opened to see how a prompt looks is closed again.
     assert_eq!(w.list("panes").iter().filter(|pane| pane["cwd"] == folder.as_str()).count(), 2, "with the one it was started in");
+}
+
+/// Then no prompt is known to be empty.
+#[test]
+fn it_starts_nothing_if_herdr_hangs() {
+    let w = ended();
+    w.says("herdr-hangs", "pane split");
+    assert!(refused(&w, &["fix/x", "--again", "w1"]).starts_with("something may be typed in pane w1, or it can't be told"));
 }
 
 #[test]

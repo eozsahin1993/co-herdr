@@ -6,7 +6,7 @@ mod logic;
 mod view;
 
 use crate::agents::Agent;
-use crate::ask::{git, herdr, lock, prompt, Failed};
+use crate::ask::{self, git, herdr, lock, prompt, Failed, Why};
 use crate::order::in_order;
 use crate::print;
 use crate::queue::data::tidy;
@@ -92,6 +92,12 @@ impl Lead<'_> {
             return Err(view::still_runs(pane).into());
         }
         let learned = prompt::learn(pane, path);
+        if let prompt::Ended::Failed(failed) = &learned.ended {
+            warn(&failed.to_string());
+            if matches!(failed.why, Why::TooLong(_)) {
+                warn(&view::opens_late(pane));
+            }
+        }
         if let Some(left) = &learned.left {
             eprintln!("{}", view::stays_open(left));
         }
@@ -122,6 +128,11 @@ impl Lead<'_> {
         let brief = call.file.map(given_brief).transpose()?;
         let kept = data::queued(branch)?;
         let topic = Topic::of(call, brief, kept.as_ref());
+        // It's given to the lead in a command. One in the queue can be from before this was asked.
+        let most = ask::longest_word();
+        if topic.brief.len() > most {
+            return Err(view::long_brief(branch, topic.brief.len(), most).into());
+        }
         if kept.as_ref().is_some_and(is_starting) {
             return Err(view::is_starting(branch).into());
         }

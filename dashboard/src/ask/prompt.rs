@@ -4,8 +4,9 @@
 //!
 //! For the scripts that haven't moved, bin/prompt.sh does the same. The tests below hold both to it.
 
-use super::{json, run};
+use super::{json, output_within, run, Failed, Result, Why};
 use crate::shared::prompt::{is_only, Empty, Rows};
+use crate::time::now;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::fs;
@@ -15,6 +16,10 @@ use std::time::Duration;
 const SHELLS: [&str; 11] = ["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "elvish", "xonsh"];
 /// Between two looks at a pane.
 const MOMENT: Duration = Duration::from_millis(250);
+/// How long a new pane has until it's at rest, in seconds, and how long herdr has for each answer about one. It has them at once, or it
+/// hangs, and then nothing is known of the pane.
+const PATIENCE: f64 = 10.0;
+const ANSWER: Duration = Duration::from_secs(5);
 
 /// How an empty prompt looks in a pane, as far as it can be told: see learn.
 #[derive(Debug, PartialEq)]
@@ -33,13 +38,20 @@ pub enum Ended {
     NoRoom,
     /// The new pane never came to rest. Another one wouldn't either.
     Restless,
+    /// herdr opened none, for another reason than the room. If it only took too long, one can still open later, which nobody closes.
+    Failed(Failed),
 }
 
 /// A prompt can look like anything, so this types a letter in a pane of its own, as wide as that one, to see which line it's on, and
 /// closes it again.
 pub fn learn(pane: &str, folder: &str) -> Learned {
-    let Some(mut probe) = Opened::below(pane, folder) else {
-        return Learned { empty: None, ended: Ended::NoRoom, left: None };
+    let mut probe = match Opened::below(pane, folder) {
+        Ok(probe) => probe,
+        Err(failed) => {
+            // It says no in the same way if it isn't there at all.
+            let has_no_room = matches!(failed.why, Why::Ended(Some(_), _) | Why::Refused(..)) && look(pane).is_some();
+            return Learned { empty: None, ended: if has_no_room { Ended::NoRoom } else { Ended::Failed(failed) }, left: None };
+        }
     };
     let mut empty = None;
     let rests = probe.settles();
@@ -99,10 +111,12 @@ pub struct Opened {
 
 impl Opened {
     /// Below that one, with half of its room, if it has enough.
-    pub fn below(pane: &str, folder: &str) -> Option<Self> {
+    pub fn below(pane: &str, folder: &str) -> Result<Self> {
         let args = ["pane", "split", pane, "--direction", "down", "--ratio", "0.5", "--cwd", folder, "--no-focus"];
-        let pane = json("herdr", &args).ok()?.pointer("/result/pane/pane_id")?.as_str()?.to_owned();
-        Some(Opened { pane, was_used: false, screen: Rows::default(), own: None })
+        let new = json("herdr", &args)?;
+        let pane = new.pointer("/result/pane/pane_id").and_then(Value::as_str);
+        let pane = pane.ok_or_else(|| Failed::new("herdr pane split", Why::Odd))?.to_owned();
+        Ok(Opened { pane, was_used: false, screen: Rows::default(), own: None })
     }
 
     /// Whether it has the focus now.
@@ -110,11 +124,16 @@ impl Opened {
         self.was_used |= look(&self.pane).is_none_or(|seen| seen["focused"] != false);
     }
 
-    /// Waits until a shell is in front there and draws nothing anymore, for ten seconds at most. One that has just opened first starts
-    /// its shell.
+    /// Waits until a shell is in front there and draws nothing anymore, for ten seconds, or the one look longer that it's at by then. One
+    /// that has just opened first starts its shell.
     pub fn settles(&mut self) -> bool {
         let mut before = Rows::default();
+        let until = now() + PATIENCE;
+        // The clock can be set back meanwhile, but there are never more looks than fit into that time.
         for _ in 0..40 {
+            if now() >= until {
+                break;
+            }
             self.look();
             self.screen = latest(&self.pane).unwrap_or_default();
             if !self.screen.is_blank() && self.screen == before && is_at_prompt(&self.pane) {
@@ -156,7 +175,7 @@ impl Opened {
     }
 
     /// Closes it if it still looks like that, and surely nothing is in it. Else it stays: that is the pane.
-    pub fn close_if_like(self, screen: &Rows) -> Result<(), String> {
+    pub fn close_if_like(self, screen: &Rows) -> std::result::Result<(), String> {
         let closes = self.is_untouched(screen) && self.has_no_job() && run("herdr", &["pane", "close", &self.pane]).is_ok();
         if closes {
             Ok(())
@@ -166,9 +185,14 @@ impl Opened {
     }
 }
 
+/// Its answer about a pane, None if there is none soon.
+fn asked(args: &[&str]) -> Option<Value> {
+    serde_json::from_slice(&output_within(ANSWER, "herdr", args).ok()?).ok()
+}
+
 /// What herdr says of a pane, such as its focus and how far it's scrolled up.
 fn look(pane: &str) -> Option<Value> {
-    json("herdr", &["pane", "get", pane]).ok()?.pointer_mut("/result/pane").map(Value::take)
+    asked(&["pane", "get", pane])?.pointer_mut("/result/pane").map(Value::take)
 }
 
 fn is_at_end(seen: &Value) -> bool {
@@ -177,7 +201,8 @@ fn is_at_end(seen: &Value) -> bool {
 
 /// Its latest lines. One that goes over several rows is one line, as what is typed can end like a prompt in the last of them.
 fn read(pane: &str) -> Option<String> {
-    run("herdr", &["pane", "read", pane, "--source", "recent-unwrapped", "--lines", "60"]).ok()
+    let text = output_within(ANSWER, "herdr", &["pane", "read", pane, "--source", "recent-unwrapped", "--lines", "60"]).ok()?;
+    Some(String::from_utf8_lossy(&text).into_owned())
 }
 
 /// None if it's scrolled up: then someone is reading there.
@@ -188,7 +213,7 @@ fn latest(pane: &str) -> Option<Rows> {
 
 /// What runs there.
 fn front(pane: &str) -> Option<Value> {
-    json("herdr", &["pane", "process-info", "--pane", pane]).ok()?.pointer_mut("/result/process_info").map(Value::take)
+    asked(&["pane", "process-info", "--pane", pane])?.pointer_mut("/result/process_info").map(Value::take)
 }
 
 /// The shell there, if it and nothing else is in front.
@@ -404,7 +429,29 @@ mod tests {
         assert!(is_empty("p1", &empty) && !is_empty("p9", &empty));
         w.with("herdr-down");
         assert!(!is_at_prompt("p1") && !is_empty("p1", &empty) && !is_only_herdrs("p1", "a", "b", Some(&empty)));
+        let Ended::Failed(failed) = learned().ended else { panic!("it's no matter of the room") };
+        assert_eq!(failed.what, "herdr pane split");
+        w.without("herdr-down");
+        w.says("split-fails", "2"); // the second that it hears of
         assert_eq!(learned(), Learned { empty: None, ended: Ended::NoRoom, left: None });
+    }
+
+    /// Each question would wait for as long as any command may take, and there are many.
+    #[test]
+    fn a_herdr_that_hangs_isnt_waited_for() {
+        for (from, most) in [("pane split", 30.0), ("pane get", 40.0), ("pane process-info", 40.0)] {
+            let w = world("DIR % {}");
+            w.says("herdr-hangs", from);
+            let before = w.state().now;
+            let learned = learned();
+            let took = w.state().now - before;
+            assert!(took <= most, "{from}: {took} seconds");
+            if from == "pane split" {
+                assert!(matches!(learned.ended, Ended::Failed(Failed { why: Why::TooLong(_), .. })), "{learned:?}");
+            } else {
+                assert_eq!(learned, Learned { empty: None, ended: Ended::Restless, left: Some("p2".to_owned()) }, "{from}");
+            }
+        }
     }
 
     #[test]

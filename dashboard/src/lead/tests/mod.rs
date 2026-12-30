@@ -4,7 +4,7 @@
 mod again;
 mod place;
 
-use super::data::set_up;
+use super::data::{self, set_up};
 use super::{start_lead, view, Stop};
 use crate::ask::queue;
 use crate::repo::Repo;
@@ -390,6 +390,35 @@ fn a_brief_that_isnt_there_starts_nothing() {
     let empty = w.folder().join("empty").to_string_lossy().into_owned();
     let why = format!("there is nothing in {empty}, which should be the brief. Nothing was started");
     assert_eq!(refused(&w, &["fix/x", "--brief", &empty]), why);
+    // What a lead would get with a sign in place of a letter.
+    fs::write(w.folder().join("latin"), b"one\nf\xfcr\n").unwrap();
+    let latin = w.folder().join("latin").to_string_lossy().into_owned();
+    assert_eq!(data::brief(&latin).unwrap_err().to_string(), "line 2 isn't UTF-8");
+    assert_eq!(refused(&w, &["fix/x", "--brief", &latin]), format!("can't read the brief in {latin}. Nothing was started"));
+}
+
+/// It would be known only once the worktree and the lead are there, and each retry would end the same.
+#[test]
+fn a_brief_that_no_command_can_have_starts_nothing() {
+    let w = world();
+    let most = crate::ask::longest_word();
+    w.write("long", &"ü".repeat(most / 2 + 1));
+    let long = w.folder().join("long").to_string_lossy().into_owned();
+    let has = 2 * (most / 2 + 1);
+    let why = |branch: &str| {
+        let why = format!("the brief for {branch} has {has} bytes, and it can have {most} at most");
+        format!("{why}. Nothing was started. Put the rest into a file that it names")
+    };
+    assert_eq!(refused(&w, &["fix/x", "--brief", &long]), why("fix/x"));
+    assert_eq!(queued(), Vec::<String>::new());
+    // Also one that an older Heel has queued. With another brief, it starts.
+    w.queue(&json!([{"branch": "fix/late", "at": 1, "brief": "ü".repeat(most / 2 + 1)}]));
+    assert_eq!(refused(&w, &["fix/late"]), why("fix/late"));
+    assert_eq!(queued(), ["fix/late"]);
+    w.write("most", &"a".repeat(most));
+    let fits = w.folder().join("most").to_string_lossy().into_owned();
+    assert_eq!(starts(&["fix/late", "--brief", &fits]).len(), 2);
+    assert_eq!(queued(), Vec::<String>::new());
 }
 
 #[test]
