@@ -124,6 +124,11 @@ impl Told {
         Told { said, since: since.filter(|since| since.is_finite()) }
     }
 
+    /// The clock can have been set back since. A time that lies ahead tells nothing then.
+    pub fn known_at(self, now: f64) -> Self {
+        Told { since: self.since.filter(|since| *since <= now), ..self }
+    }
+
     /// That line.
     pub fn line(&self, commit: &str) -> String {
         let since = self.since.map(|since| since.to_string()).unwrap_or_default();

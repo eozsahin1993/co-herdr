@@ -664,9 +664,9 @@ fn one_that_waited_doesnt_undo_what_came_meanwhile() {
         answers(&w, Coordinator, "c2", &format!("verdict: {}", then.word()), false);
         let expected = [false, then == OK, then == FIX];
         assert_eq!(kept(&w), expected);
-        // A reviewer without the hook runs its command once more, as that has failed.
+        // A reviewer without the hook runs its command once more, as that has failed. Its ok is over with the no.
         if first == OK {
-            assert_eq!(says(&["done", &id, "ok"]), (String::new(), 0));
+            assert_eq!(says(&["done", &id, "ok"]), (view::runs_not(&id), 1));
         }
         assert_eq!(event(&w, Coordinator, "Stop", running(&[])), [] as [Value; 0]);
         assert_eq!((kept(&w), files(&w)), (expected, vec![]), "{first:?}");
@@ -734,6 +734,50 @@ fn a_reviewer_can_say_something_else_while_git_is_asked() {
     });
     assert_eq!(answers(&w, Coordinator, "c1", "verdict: ok", false).len(), 1);
     assert_eq!(files(&w)[0].1["said"], "fix");
+}
+
+/// Then a time can lie ahead, and that says nothing about what came first.
+#[test]
+fn after_the_clock_was_set_back_the_last_answer_counts() {
+    let ahead = |w: &World| (w.state().now as i64 + 3600) * 1000;
+    for said in [OK, FIX] {
+        for other in [OK, FIX] {
+            let w = topic();
+            let (its, name) = (w.head("feat/x"), if other == OK { "coordChecked" } else { "coordSentBack" });
+            w.mark("feat/x", name, &its);
+            w.mark("feat/x", "coordVerdict", &format!("{its} {} {}", other.word(), ahead(&w)));
+            reads(&w, Coordinator, "c1", "check");
+            assert_eq!(answers(&w, Coordinator, "c1", &format!("verdict: {}", said.word()), false), [] as [Value; 0]);
+            assert_eq!(kept(&w), [false, said == OK, said == FIX], "{other:?}");
+        }
+    }
+    // An ok that waits from before that is over with the no, also once the clock is where it was.
+    for locked in [true, false] {
+        let w = topic();
+        let at = ahead(&w);
+        waits(&w, 1, &(OK, at, at + 9));
+        reads(&w, Coordinator, "c1", "check");
+        if locked {
+            w.with("config-locked");
+        }
+        answers(&w, Coordinator, "c1", "verdict: fix", false);
+        w.without("config-locked");
+        w.state().now += 7200.0;
+        assert!(is_all_kept(&w.common(), "feat/x"));
+        assert_eq!((kept(&w), files(&w)), ([false, false, true], vec![]), "{locked}");
+    }
+    // Of two that wait, nobody knows which one was first: the no counts. The next check passes.
+    for (ok, no) in [(0, 1), (1, 0)] {
+        let w = topic();
+        let ahead = ahead(&w);
+        waits(&w, 1, &(OK, 10_000 + ok * ahead, 20_000 + ok * ahead));
+        waits(&w, 2, &(FIX, 10_000 + no * ahead, 20_000 + no * ahead));
+        assert!(is_all_kept(&w.common(), "feat/x"));
+        assert_eq!((kept(&w), files(&w)), ([false, false, true], vec![]), "{ok}");
+        reads(&w, Coordinator, "c1", "check");
+        answers(&w, Coordinator, "c1", "verdict: ok", false);
+        assert_eq!(kept(&w), [false, true, false], "{ok}");
+    }
 }
 
 /// An older Heel doesn't say since when what git has counts.

@@ -142,14 +142,25 @@ pub fn settle(id: &str, now: Option<&Review>) -> Result<()> {
 /// Whether another final check of the same commit counts in its place: one that waits for git too, or the one that git has. Or its
 /// reviewer has said something else by now.
 fn is_outdone(review: &Review, again: bool) -> Result<bool> {
-    let (told, within) = if again { (Told::of(review), 1000.0) } else { (Told::given(review), 1.0) };
+    if !again && review.said == Some(Verdict::Fix) {
+        return Ok(false); // whatever the others say of their time
+    }
+    let now = clock();
+    let of = |review: &Review| Told::of(review).map(|told| told.known_at(now));
+    let (told, within) = if again { (of(review), 1000.0) } else { (Told::given(review), 1.0) };
     let Some(told) = told else { return Ok(false) };
-    let about = |of: &Review| (of.repo.clone(), of.branch.clone(), of.commit.clone());
     let all = reviews::all().into_iter().filter_map(|id| reviews::read(&id));
-    let waiting = all.filter(|other| about(other) == about(review)).filter_map(|other| Told::of(&other));
+    let waiting = all.filter(|other| other.is_like(review)).filter_map(|other| of(&other));
     // A no of which nobody knows the time was there before one that is given now, or no ok would ever count again.
-    let has = kept(review)?.filter(|has| again || has.since.is_some());
+    let has = kept(review)?.map(|has| has.known_at(now)).filter(|has| again || has.since.is_some());
     Ok(waiting.chain(has).any(|other| told.is_outdone_by(&other, within)))
+}
+
+/// The oks for the same commit that git couldn't take yet are over with a no: they were there before it, whatever they say of their time.
+/// To be called under `reviews::alone`.
+pub fn end_oks(no: &Review) {
+    let is_ok = |id: &String| reviews::read(id).is_some_and(|one| one.said == Some(Verdict::Ok) && one.is_like(no));
+    reviews::all().iter().filter(|id| is_ok(id)).for_each(|id| reviews::remove(id));
 }
 
 /// The verdict that git has of its commit.

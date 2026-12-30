@@ -109,6 +109,9 @@ fn done(id: &str, said: Option<Verdict>) -> Result<(), String> {
             said => Review { said, said_at: Some(data::clock()), ..review },
         };
         let written = reviews::write(id, &review);
+        if review.said == Some(Verdict::Fix) && written.is_ok() {
+            data::end_oks(&review);
+        }
         Some((review, again, written))
     });
     let (review, again, written) = changed.map_err(|failed| failed.to_string())?.ok_or_else(|| view::runs_not(id))?;

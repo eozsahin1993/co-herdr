@@ -69,7 +69,8 @@ pub fn end(id: &str, is_over: impl Fn(&Review) -> bool) -> Result<Option<Review>
     })
 }
 
-fn remove(id: &str) {
+/// To be called under `alone`.
+pub fn remove(id: &str) {
     let _ = fs::remove_file(file(id));
 }
 
