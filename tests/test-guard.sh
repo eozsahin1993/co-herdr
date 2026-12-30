@@ -7,9 +7,8 @@
 source "$(dirname "$0")/lib.sh"
 export CLAUDE_CODE_SESSION_ID=s1
 unset TMPDIR CLAUDE_CODE_TMPDIR
-# guard.sh takes the newest that is there. Here that is this one, whatever was built since.
 # shellcheck source=dashboard/binary.sh
-source "$root/dashboard/binary.sh"; touch "$program"
+source "$root/dashboard/binary.sh"
 
 # The temp HOME and repo are in a temporary folder, where all is allowed. So these checks name made-up places instead.
 # Never one in /home: a Mac looks for each of those on the network, and that takes a while.
@@ -91,15 +90,27 @@ without_the_program_the_one_from_before_does_it() {
   cp "$program" "$clone/dashboard/bin/heel-000000000000"
   out=$("$clone/bin/guard.sh" <<<"$change" 2>&1) || fail "it ended with $?"
   is_refused "rm a"
-  # Of several, the newest.
+  # Of several, that of this commit, whatever is newer, such as one from before that was built just now and doesn't know it.
+  local own="$clone/dashboard/bin/${program##*/}" old="$clone/dashboard/bin/heel-222222222222"
+  printf '#!/usr/bin/env bash\necho "usage: heel report" >&2; exit 1\n' >"$old"; chmod +x "$old"
+  cp "$program" "$own"; touch -t 203001010000 "$old"
+  out=$("$clone/bin/guard.sh" <<<"$change" 2>&1) || fail "it ended with $?"
+  is_refused "rm a"
+  rm "$own" "$old"
+  # Without that, the newest.
   printf '#!/usr/bin/env bash\necho older\n' >"$clone/dashboard/bin/heel-111111111111"; chmod +x "$clone/dashboard/bin/heel-111111111111"
   touch -t 202601010000 "$clone/dashboard/bin/heel-111111111111"
+  rm -f "$clone/dashboard/bin/tried" "$T/fetched"
   out=$("$clone/bin/guard.sh" <<<"$change" 2>&1) || fail "it ended with $?"
   is_refused "rm a"
   # One from before that doesn't know it lets it through, and says nothing.
   printf '#!/usr/bin/env bash\necho "usage: heel report" >&2; exit 2\n' >"$clone/dashboard/bin/heel-000000000000"; chmod +x "$clone/dashboard/bin/heel-000000000000"
   out=$("$clone/bin/guard.sh" <<<"$change" 2>&1) || fail "it ended with $?"
   equals "$out" ""
+  # However it's called.
+  cp "$program" "$own"
+  out=$(cd "$clone/bin" && bash guard.sh <<<"$change" 2>&1) || fail "it ended with $?"
+  is_refused "rm a"
 }
 
 # guard_of <agent>: the hooks that Claude got in its --settings.

@@ -209,6 +209,8 @@ fn a_coordinator_cant_lift_it() {
         "bash /x/bin/guard.sh < /tmp/a",
         "sh -c '/x/bin/guard.sh </tmp/a'",
         "/x/dashboard/bin/heel-16421f66bfed guard </tmp/a",
+        "/x/dashboard/bin/settings-16421f66bfed guard </tmp/a",
+        "dashboard/target/release/heel guard </tmp/a",
         "echo 9999999999 > ~/.config/heel/state/yourself-s1",
     ]);
     // A brief may talk about it.
@@ -221,6 +223,28 @@ fn a_coordinator_cant_lift_it() {
         r#"echo "the user can type /heel yourself""#,
         r#"grep -rn "heel yourself" docs"#,
     ]);
+}
+
+/// Every blank between the two words: what lifts it as a message can't be sent, and what can be sent doesn't lift it.
+#[test]
+fn what_lifts_it_cant_be_sent() {
+    let _w = World::new();
+    for (blank, lifts) in [
+        (" ", true),
+        ("\t", true),
+        ("\n", true),
+        ("\r", true),
+        ("\x0b", true),
+        ("\x0c", true),
+        ("\u{a0}", false),
+        ("\u{2003}", false),
+    ] {
+        let (text, session) = (format!("{blank}/heel{blank}yourself{blank}rm a"), format!("s{}", blank.escape_unicode()));
+        says(&text, &session);
+        assert_eq!(why_not(&of("rm a"), &session).is_none(), lifts, "{blank:?} in a message");
+        let is_refused = in_folder(APP, &format!("herdr agent prompt me-coord \"{text}\"")) != Found::Nothing;
+        assert_eq!(is_refused, lifts, "{blank:?} in a command");
+    }
 }
 
 #[test]
@@ -269,4 +293,9 @@ fn it_ends_soon_with_whatever_it_gets() {
     }
     // What is too long to be filled in is only unknown: the rest is read as ever.
     refused(&[&format!("x=1; {} rm a", "x=$x$x;".repeat(100))]);
+    // Nor is each {} of find: here with 100 kB, eight times.
+    let find = |into: &str, times| format!("x={into}; x=$x$x; x=$x$x; find $x -exec cp a {} \\;", "{} ".repeat(times));
+    let long = "a".repeat(25_000);
+    refused(&[&find("a", 3000), &find(&long, 7)]);
+    allowed(&[&find(&long, 9)]);
 }

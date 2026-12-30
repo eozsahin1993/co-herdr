@@ -1,6 +1,6 @@
 //! Says of one command what it changes.
 
-use super::bytes::{after, assignment, ends_in, is_letter_option, is_option, last_part};
+use super::bytes::{after, assignment, ends_in, is_blank, is_letter_option, is_option, last_part};
 use super::paths::full;
 use super::shell::{ReadBy, Reader, DEEPEST};
 use super::{says_yourself, Commit, Text, UNKNOWN};
@@ -48,8 +48,7 @@ impl<'a> Words<'a> {
 
     /// Whether the user's /heel yourself is there, also in two words.
     fn says_yourself(self, at: usize) -> bool {
-        let text: String = [self.at(at), b" ", self.at(at + 1)].concat().iter().map(|&c| char::from(c)).collect();
-        says_yourself(&text, |c| " \t\n".contains(c))
+        says_yourself(&[self.at(at), b" ", self.at(at + 1)].concat())
     }
 }
 
@@ -101,15 +100,16 @@ impl Reader<'_> {
         let (name, is_shell) = (&name[..], SHELLS.contains(&&name[..]));
         // Lifting the guard is the user's: not by giving it a message, nor by typing one in a pane.
         let is_guard = |word: &[u8]| last_part(word) == b"guard.sh";
-        let is_program = name.starts_with(b"heel-") && words.at(1) == b"guard";
+        let is_ours = name == b"heel" || name.starts_with(b"heel-") || name.starts_with(b"settings-"); // that is a link to it
+        let is_program = is_ours && words.at(1) == b"guard";
         if is_guard(name) || is_program || (is_shell || is_one_of(name, &[".", "source"])) && words.has(is_guard) {
             return self.refuse("the guard is not yours to run");
         }
         match name {
             // Only a text that begins with it: a brief may talk about it. pane run joins its arguments.
             b"herdr" => {
-                let is_blank = |word: &[u8]| after(word, |c| b" \t\n".contains(&c)).is_empty();
-                if (1..words.0.len()).any(|at| !is_blank(words.at(at)) && words.says_yourself(at)) {
+                let is_nothing = |word: &[u8]| word.iter().all(|&c| is_blank(c));
+                if (1..words.0.len()).any(|at| !is_nothing(words.at(at)) && words.says_yourself(at)) {
                     self.refuse("only the user types /heel yourself");
                 }
             }
@@ -166,17 +166,17 @@ impl Reader<'_> {
 
     fn find(&mut self, words: Words) {
         let into = if words.at(1).starts_with(b"-") { b"." } else { words.at(1) };
-        if words.has_one_of(&["-delete"]) {
-            self.change(into, b"find -delete");
-        }
         let runs = |word: &Text| is_one_of(word, &["-exec", "-execdir", "-ok", "-okdir"]);
-        let Some(at) = words.args().iter().position(runs) else { return };
-        let command = words.0[at + 2..].iter().take_while(|word| *word != b";" && *word != b"+");
-        let command: Vec<Text> = command.map(|word| if word == b"{}" { into.to_vec() } else { word.clone() }).collect();
+        let command = words.args().iter().position(runs).map_or(&[][..], |at| &words.0[at + 2..]);
+        let command = command.iter().take_while(|word| *word != b";" && *word != b"+");
+        let command: Vec<Text> = command.map(|word| if word == b"{}" { self.fill_in(into) } else { word.clone() }).collect();
         if !command.is_empty() && self.depth < DEEPEST {
             self.depth += 1;
             self.judge(command, None, b"");
             self.depth -= 1;
+        }
+        if words.has_one_of(&["-delete"]) {
+            self.change(into, b"find -delete");
         }
     }
 

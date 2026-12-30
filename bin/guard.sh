@@ -17,19 +17,27 @@
 #
 # The program does it: dashboard/src/guard/.
 set -uo pipefail
-dashboard="${BASH_SOURCE[0]%/*}/../dashboard"
+case ${BASH_SOURCE[0]} in
+  */*) dashboard="${BASH_SOURCE[0]%/*}/../dashboard" ;;
+  *) dashboard="../dashboard" ;;
+esac
 
-# Claude waits for this before each tool. So it takes the newest program that is there: to work out which one belongs to this commit, as
-# binary.sh does, takes longer than all the rest. After a `git pull` that changed the program, the one from before holds the coordinator
-# to its role until the new one has come. fetch.sh removes it only then.
-newest=""
-for program in "$dashboard"/bin/heel-*; do
-  [[ ! -f $program || ! -x $program || ( -n $newest && ! $program -nt $newest ) ]] || newest=$program
-done
+# guards <program>: gives it the call, and Claude its answer. Fails if it can't do that, such as one from before the guard was in it.
 # ulimit: seconds of work, so that a command that sends it round in circles never holds a coordinator up.
-if [[ -n $newest ]] && (ulimit -t 3; exec "$newest" guard 2>/dev/null); then exit 0; fi
+guards() { [[ -f $1 && -x $1 ]] && (ulimit -t 3; exec "$1" guard 2>/dev/null); }
 
-# There is none, or only one from before it could do this. It's fetched for the next time.
+# Claude waits for this before each tool. So if there is only one program, as wherever fetch.sh gets it, that one does it: to work out
+# which one belongs to this commit, as binary.sh does, takes longer than all the rest. After a `git pull` that changed the program, the
+# one from before holds the coordinator to its role until the new one has come. fetch.sh removes it only then.
+all=("$dashboard"/bin/heel-*)
+if [[ ${#all[@]} -eq 1 ]] && guards "${all[0]}"; then exit 0; fi
+
+# There are several, as in a clone that builds its own, or none that can do it.
 # shellcheck source=dashboard/binary.sh
-source "$dashboard/binary.sh" 2>/dev/null && fetch_later
-exit 0  # never 2, which refuses the tool
+source "$dashboard/binary.sh" 2>/dev/null || exit 0
+if [[ -x $program ]]; then guards "$program"; exit 0; fi  # never 2, which refuses the tool
+fetch_later
+newest=""
+for one in "${all[@]}"; do [[ -n $newest && ! $one -nt $newest ]] || newest=$one; done
+guards "$newest"
+exit 0

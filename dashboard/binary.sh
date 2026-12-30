@@ -5,7 +5,8 @@
 # changes the settings too: for that, see settings-program.sh.
 #
 # Its name has a checksum of its sources, all but the tests (sources.sh). So a clone only ever runs the program that belongs to
-# it, whatever commit it's at, and after a `git pull` that changed the sources it gets the new one.
+# it, whatever commit it's at, and after a `git pull` that changed the sources it gets the new one. Only bin/guard.sh, which can't wait
+# for that, goes on with the one from before until then.
 
 program_dir=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=dashboard/sources.sh

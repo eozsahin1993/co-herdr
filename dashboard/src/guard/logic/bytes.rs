@@ -6,6 +6,11 @@ pub fn is_quote(c: u8) -> bool {
     matches!(c, b'"' | b'\'')
 }
 
+/// As [[:space:]] says it.
+pub fn is_blank(c: u8) -> bool {
+    c.is_ascii_whitespace() || c == b'\x0b'
+}
+
 /// In a name of a variable. A digit can't be its first one.
 pub fn is_in_name(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_'

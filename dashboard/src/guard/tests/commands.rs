@@ -267,7 +267,15 @@ fn scratch_files_go_through() {
     ]);
     // The folder is known from where Claude is.
     assert_eq!(in_folder("/tmp/w", "echo x > a"), Found::Nothing);
-    for command in [r#"rm -f "$unknown""#, "cd /tmp/w && patch -p1 <a.diff"] {
+    // Its memory, and a temporary folder from the session's own variables.
+    allowed(&[
+        r#"rm -f "$unknown""#,
+        "cd /tmp/w && patch -p1 <a.diff",
+        "echo x >> ~/.claude/projects/-work-app/memory/a.md",
+        "M=~/.claude/projects/-work-app/memory; rm $M/a.md",
+    ]);
+    refused(&["echo x > /scratch/me/a"]);
+    for command in ["echo x > $TMPDIR/a", "echo x > /scratch/me/a"] {
         assert_eq!(found(&of(command), &with(&[("TMPDIR", "/scratch/me/")])), Found::Nothing, "{command}");
     }
 }

@@ -12,8 +12,12 @@ const RESERVED: [&[u8]; 14] =
 const MOST_TEXTS: usize = 50;
 /// So deep can one command be in another, as in $(a $(b)). What is deeper isn't read.
 pub const DEEPEST: usize = 200;
-/// So many bytes are filled in for variables. After that they count as unknown: `x=$x$x` a few times over is more than any computer has.
+/// So many bytes are filled in for variables, and for the {} of find. After that they count as unknown: `x=$x$x` a few times over is more than any computer has.
 const MOST_FILLED_IN: usize = 1_000_000;
+
+fn fits(value: &[u8], filled_in: usize) -> bool {
+    value.len() <= MOST_FILLED_IN - filled_in
+}
 
 pub struct Reader<'a> {
     env: &'a Env,
@@ -169,9 +173,18 @@ impl<'a> Reader<'a> {
 
     fn value(&mut self, name: &[u8]) -> Text {
         let known = if name == b"PWD" { Some(&self.folder) } else { self.variables.get(name).or_else(|| self.env.get(name)) };
-        let Some(value) = known.filter(|value| value.len() <= MOST_FILLED_IN - self.filled_in) else { return vec![UNKNOWN] };
+        let Some(value) = known.filter(|value| fits(value, self.filled_in)) else { return vec![UNKNOWN] };
         self.filled_in += value.len();
         value.clone()
+    }
+
+    /// The same for a text that find puts in a command.
+    pub fn fill_in(&mut self, value: &[u8]) -> Text {
+        if !fits(value, self.filled_in) {
+            return vec![UNKNOWN];
+        }
+        self.filled_in += value.len();
+        value.to_vec()
     }
 
     fn goes_on(&self) -> bool {

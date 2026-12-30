@@ -13,6 +13,7 @@ mod paths;
 mod script;
 mod shell;
 
+use bytes::{after, is_blank};
 use paths::Places;
 use serde_json::{json, Value};
 use shell::Reader;
@@ -61,14 +62,15 @@ impl Call {
 
     /// Whether it's the user's `/heel yourself <task>`, after which nothing is refused for a while.
     pub fn lifts_the_guard(&self) -> bool {
-        self.is_message && says_yourself(&self.text, char::is_whitespace)
+        self.is_message && says_yourself(self.text.as_bytes())
     }
 }
 
-fn says_yourself(text: &str, is_blank: impl Fn(char) -> bool) -> bool {
-    let words = text.trim_start_matches(&is_blank).strip_prefix("/heel").filter(|rest| rest.starts_with(&is_blank));
-    let after = words.and_then(|rest| rest.trim_start_matches(&is_blank).strip_prefix("yourself"));
-    after.is_some_and(|rest| rest.is_empty() || rest.starts_with(|c| is_blank(c) || c == char::from(UNKNOWN)))
+/// Whether a text begins with that. The same for a message as for what a coordinator would send: else it could send one that counts.
+fn says_yourself(text: &[u8]) -> bool {
+    let words = after(text, is_blank).strip_prefix(b"/heel").filter(|rest| rest.first().is_some_and(|&c| is_blank(c)));
+    let rest = words.and_then(|rest| after(rest, is_blank).strip_prefix(b"yourself"));
+    rest.is_some_and(|rest| rest.first().is_none_or(|&c| is_blank(c) || c == UNKNOWN))
 }
 
 /// What a tool call would do.
