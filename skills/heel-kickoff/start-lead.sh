@@ -83,7 +83,7 @@ kept() { if [[ -n $queued ]]; then jq -r --arg key "$1" '.[$key] // ""' <<<"$que
 brief=${brief:-$(kept brief)} base=${base:-$(kept base)} setup=${setup:-$(kept setup)}
 given_model=${given_model:-$(kept model)} given_effort=${given_effort:-$(kept effort)}
 by=$(kept by)
-[[ -z $by || $(started "${by%% *}") != "${by#* }" ]] || die "$branch is being started already"
+[[ -z $by ]] || is_gone "$by" || die "$branch is being started already"
 
 # unsent: how its brief gets to a lead that runs without it, for whoever is told of an error.
 by_hand=""
@@ -129,7 +129,7 @@ take_place() {
   entry=$(read_queue | jq -c --arg branch "$branch" '.[] | select(.branch == $branch)') || return 1
   if [[ -n $entry ]]; then
     by=$(jq -r '.by // ""' <<<"$entry")
-    if [[ -n $by && $(started "${by%% *}") == "${by#* }" ]]; then echo "$branch is being started already"; return 4; fi
+    if [[ -n $by ]] && ! is_gone "$by"; then echo "$branch is being started already"; return 4; fi
     by=""
   elif [[ -e $path ]]; then echo "$path already exists"; return 4; fi
   if [[ -n $max ]]; then

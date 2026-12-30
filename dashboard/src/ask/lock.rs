@@ -1,0 +1,277 @@
+//! One at a time, across all processes on this computer: for a change that others may be making at that moment. bin/lock.sh has the
+//! same in shell, for the scripts that haven't moved.
+
+use super::{run, Failed, Result, Why};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use std::{fs, io, process, thread};
+
+/// A tenth of a second apart.
+const TRIES: u32 = 100;
+
+/// Does that while no other process has the lock of that name. The lock is a link that names its process, so one that is left by a
+/// process that was killed doesn't count.
+pub fn locked<T>(name: &str, work: impl FnOnce() -> T) -> Result<T> {
+    locked_within(TRIES, name, work)
+}
+
+fn locked_within<T>(most: u32, name: &str, work: impl FnOnce() -> T) -> Result<T> {
+    let state = crate::state();
+    let lock = state.join(format!("{name}.lock"));
+    let failed = |error: io::Error| Failed::new(lock.to_string_lossy(), Why::Broken(error.to_string()));
+    fs::create_dir_all(&state).map_err(failed)?;
+    let me = libc::pid_t::try_from(process::id()).unwrap_or_default();
+    let me = format!("{me} {}", started(me).unwrap_or_default());
+    for tries in 1..=most {
+        if take(&lock, &me).map_err(failed)? {
+            let held = Held(lock);
+            let done = work();
+            drop(held);
+            return Ok(done);
+        }
+        clear_dead(&lock, &me);
+        if tries < most {
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+    Err(Failed::new("another process has been at this for 10 seconds. If none is", Why::Broken(format!("rm {}", lock.display()))))
+}
+
+/// It goes with this, also when what is done under it breaks off.
+struct Held(PathBuf);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// False if someone has it.
+fn take(lock: &Path, me: &str) -> io::Result<bool> {
+    match std::os::unix::fs::symlink(me, lock) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        made => made.map(|()| true),
+    }
+}
+
+fn owner(lock: &Path) -> Option<String> {
+    Some(fs::read_link(lock).ok()?.to_string_lossy().into_owned())
+}
+
+/// Takes it away if its process is gone. Several can see that. One of them alone does it, with a lock of its own for that, and only if
+/// it's still that one's: by now it can be a live one's. It can be killed right there too, so that second lock is cleared in the same
+/// way.
+fn clear_dead(lock: &Path, me: &str) {
+    if let Some(its) = owner(lock) {
+        clear(lock, &its, me);
+    }
+}
+
+/// The same, once it was seen whose it is.
+fn clear(lock: &Path, its: &str, me: &str) {
+    if !is_gone(its) {
+        return;
+    }
+    let pid = its.split(' ').next().unwrap_or(its);
+    let mut clearing = lock.as_os_str().to_owned();
+    clearing.push(format!(".{pid}"));
+    let clearing = PathBuf::from(clearing);
+    match take(&clearing, me) {
+        Ok(true) => {
+            let held = Held(clearing);
+            if owner(lock).as_deref() == Some(its) {
+                let _ = fs::remove_file(lock);
+            }
+            drop(held);
+        }
+        Ok(false) => clear_dead(&clearing, me),
+        Err(_) => {}
+    }
+}
+
+/// When that process started, as a number alone is used again later. In the words of `started` in bin/lock.sh. None if it's gone.
+pub fn started(pid: libc::pid_t) -> Option<String> {
+    let pid = pid.to_string();
+    if let Ok(stat) = fs::read(format!("/proc/{pid}/stat")) {
+        let stat = String::from_utf8_lossy(&stat).into_owned();
+        return stat.trim_end().rsplit_once(") ")?.1.split(' ').nth(19).map(str::to_owned);
+    }
+    let began = run("env", &["TZ=UTC", "LC_ALL=C", "ps", "-o", "lstart=", "-p", &pid]).ok()?;
+    Some(began.trim_end().to_owned())
+}
+
+/// Whether the process that names itself so, by its number and when it started, still runs. In doubt it does.
+pub fn runs(who: &str) -> bool {
+    who.contains(' ') && !is_gone(who)
+}
+
+/// If only its number can be told, as when ps fails, that decides: what a live one has is never taken from it.
+fn is_gone(who: &str) -> bool {
+    let (pid, began) = who.split_once(' ').unwrap_or((who, ""));
+    let Some(pid) = pid.parse().ok().filter(|pid| *pid > 0) else { return true };
+    // SAFETY: signal 0 only asks whether there is such a process.
+    let is_there = unsafe { libc::kill(pid, 0) } == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
+    !is_there || (!began.is_empty() && started(pid).is_some_and(|now| now != began))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{shell, World};
+
+    /// lock.sh, sourced as scripts do it.
+    fn in_shell(script: &str, args: &[&str]) -> String {
+        let lock = concat!(env!("CARGO_MANIFEST_DIR"), "/../bin/lock.sh");
+        let script = format!("die() {{ echo \"$*\"; exit 1; }}; source '{lock}'; data=$1; shift; {script}");
+        let args: Vec<&str> = [crate::data()].into_iter().chain(args.iter().copied()).collect();
+        shell(&script, &args, "").1
+    }
+
+    fn me() -> String {
+        format!("{} {}", process::id(), started(process::id().try_into().unwrap()).unwrap())
+    }
+
+    /// A process that has ended.
+    fn gone() -> String {
+        let mut gone = process::Command::new("true").spawn().unwrap();
+        gone.wait().unwrap();
+        gone.id().to_string()
+    }
+
+    fn left() -> Vec<String> {
+        let all = fs::read_dir(crate::state()).unwrap().map(|file| file.unwrap().file_name().to_string_lossy().into_owned());
+        all.filter(|name| name.contains(".lock")).collect()
+    }
+
+    #[test]
+    fn both_say_the_same_of_a_process() {
+        let _w = World::new();
+        assert_eq!(
+            in_shell(r#"started "$1""#, &[&process::id().to_string()]),
+            started(process::id().try_into().unwrap()).unwrap()
+        );
+        let gone = gone();
+        assert_eq!(in_shell(r#"started "$1" || true"#, &[&gone]), "");
+        assert_eq!(started(gone.parse().unwrap()), None);
+        assert!(runs(&me()));
+        for other in
+            [format!("{gone} then"), format!("{gone} "), format!("{} then", process::id()), String::new(), "x".to_owned()]
+        {
+            assert!(!runs(&other), "{other}");
+        }
+    }
+
+    /// Who has it is found to be alive from the other side, and one that is gone counts for nothing.
+    #[test]
+    fn each_keeps_to_the_other_ones_lock() {
+        let _w = World::new();
+        let lock = crate::state().join("a.lock");
+        let path = lock.to_string_lossy().into_owned();
+        locked("a", || {
+            assert_eq!(owner(&lock).unwrap(), me());
+            in_shell(r#"holder="$$ $(started "$$")"; clear_dead "$1"; clear_dead "$1""#, &[&path]);
+            assert_eq!(owner(&lock).unwrap(), me());
+        })
+        .unwrap();
+        assert!(left().is_empty());
+        let mut there = process::Command::new("sleep").arg("60").spawn().unwrap();
+        let its = format!("{} {}", there.id(), in_shell(r#"started "$1""#, &[&there.id().to_string()]));
+        assert!(take(&lock, &its).unwrap());
+        clear_dead(&lock, &me());
+        assert_eq!(owner(&lock).unwrap(), its);
+        there.kill().unwrap();
+        there.wait().unwrap();
+        assert_eq!(locked("a", || 1).unwrap(), 1);
+        assert!(left().is_empty());
+        assert!(take(&lock, &its).unwrap());
+        assert_eq!(in_shell("locked a echo done", &[]), "done");
+        assert!(left().is_empty());
+    }
+
+    /// It counted as gone then, and its lock went while it was at work. On Linux the program needs no ps.
+    #[test]
+    fn a_live_one_keeps_it_when_ps_fails() {
+        let w = World::new();
+        fs::create_dir_all(crate::state()).unwrap();
+        let lock = crate::state().join("a.lock");
+        let me = me();
+        assert!(take(&lock, &me).unwrap());
+        w.with("no-ps");
+        clear_dead(&lock, "1 then");
+        assert!(runs(&me) && !runs(&format!("{} then", gone())));
+        let path = lock.to_string_lossy().into_owned();
+        let shell_clears = |ps: &str| in_shell(&format!(r#"{ps}holder="1 then"; clear_dead "$1""#), &[&path]);
+        let ps_fails = "started() { return 1; }; ";
+        shell_clears(ps_fails);
+        assert_eq!(owner(&lock), Some(me));
+        fs::remove_file(&lock).unwrap();
+        // It failed for the one that has it, too, so that nothing says when that one started.
+        let me = format!("{} ", process::id());
+        assert!(take(&lock, &me).unwrap());
+        for ps in ["", ps_fails] {
+            shell_clears(ps);
+        }
+        clear_dead(&lock, "1 then");
+        w.without("no-ps");
+        clear_dead(&lock, "1 then");
+        assert_eq!(owner(&lock), Some(me));
+        fs::remove_file(&lock).unwrap();
+        for its in [format!("{} then", gone()), format!("{} ", gone())] {
+            assert!(take(&lock, &its).unwrap());
+            shell_clears(ps_fails);
+            assert!(left().is_empty(), "{its:?}");
+            assert!(take(&lock, &its).unwrap());
+            clear_dead(&lock, "1 then");
+            assert!(left().is_empty(), "{its:?}");
+        }
+    }
+
+    /// One was killed while it took a dead one's lock away, and another one while it did that for this one's.
+    #[test]
+    fn what_is_left_of_the_clearing_is_cleared_too() {
+        let _w = World::new();
+        fs::create_dir_all(crate::state()).unwrap();
+        let lock = crate::state().join("a.lock");
+        let (one, two) = (gone(), gone());
+        let link = |end: &str, whose: &str| {
+            assert!(take(Path::new(&format!("{}{end}", lock.display())), &format!("{whose} then")).unwrap());
+        };
+        link("", &one);
+        link(&format!(".{one}"), &two);
+        link(&format!(".{one}.{two}"), &one);
+        assert_eq!(locked("a", || 1).unwrap(), 1);
+        assert!(left().is_empty(), "{:?}", left());
+    }
+
+    /// Two see the lock of a dead process, and by the time that this one would remove it, it's the other one's.
+    #[test]
+    fn a_live_lock_is_not_taken_for_the_dead_one() {
+        let _w = World::new();
+        fs::create_dir_all(crate::state()).unwrap();
+        let lock = crate::state().join("a.lock");
+        assert!(take(&lock, &me()).unwrap());
+        clear(&lock, &format!("{} then", gone()), &me());
+        assert_eq!((owner(&lock).unwrap(), left().len()), (me(), 1));
+    }
+
+    /// What is done under it breaks off, or the folder can't be written.
+    #[test]
+    fn it_never_stays_and_says_what_is_wrong() {
+        let w = World::new();
+        assert!(std::panic::catch_unwind(|| locked("a", || panic!("it breaks off here"))).is_err());
+        assert!(left().is_empty());
+        fs::remove_dir(crate::state()).unwrap();
+        w.write("heel/state", "a file");
+        let failed = locked("a", || ()).unwrap_err().to_string();
+        assert!(failed.contains("heel/state/a.lock: "), "{failed}");
+    }
+
+    /// In the words of the shell, which tell what to do.
+    #[test]
+    fn one_that_is_held_for_long_is_said() {
+        let _w = World::new();
+        let failed = locked("a", || locked_within(3, "a", || ()).unwrap_err().to_string()).unwrap();
+        let lock = crate::state().join("a.lock");
+        assert_eq!(failed, format!("another process has been at this for 10 seconds. If none is: rm {}", lock.display()));
+    }
+}

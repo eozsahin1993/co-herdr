@@ -7,6 +7,7 @@
 pub mod git;
 pub mod github;
 pub mod herdr;
+pub mod lock;
 pub mod queue;
 mod tied;
 pub mod turns;
