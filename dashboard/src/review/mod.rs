@@ -99,31 +99,33 @@ fn read(kind: &Kind, branch: &str, say: Say) -> Done {
 
 fn done(id: &str, said: Option<Verdict>) -> Result<(), String> {
     let review = reviews::read(id).ok_or_else(|| view::runs_not(id))?;
-    let done = concluded(id, &review, said);
-    // Last: herdr can take longer than Claude Code gives the hook.
-    data::unlabel(id, &review);
-    done
+    if said.is_none() {
+        // Its reviewer may still go on and give a verdict: then that counts. The file goes with its process.
+        let written = reviews::write(id, &Review { ended: true, ..review.clone() });
+        data::unlabel(id, &review);
+        return written.map_err(|failed| failed.to_string());
+    }
+    // As when a reviewer without the hook runs its command once more, since that failed.
+    let again = review.said == said;
+    let review = Review { said, said_at: Some(data::clock()), ..review };
+    // Until git has it. If that works at once, it's no matter whether this did.
+    let _ = reviews::write(id, &review);
+    settle(id, &review, again)
 }
 
-fn concluded(id: &str, review: &Review, said: Option<Verdict>) -> Result<(), String> {
-    let Some(said) = said else {
-        // Its reviewer may still go on and give a verdict: then that counts. The file goes with its process.
-        return reviews::write(id, &Review { ended: true, ..review.clone() }).map_err(|failed| failed.to_string());
-    };
-    // Until git has it. If that works at once, it's no matter whether this did.
-    let _ = reviews::write(id, &Review { said: Some(said.clone()), ..review.clone() });
-    data::keep(review, &said).map_err(|_| view::ISNT_KEPT)?;
-    reviews::end(id);
-    Ok(())
+/// Its file goes once git has the verdict that is in it, or another one that counts in its place.
+fn settle(id: &str, review: &Review, again: bool) -> Result<(), String> {
+    let done = data::settle(review, again).map(|()| reviews::end(id));
+    // Last: herdr can take longer than Claude Code gives the hook.
+    data::unlabel(id, review);
+    done.map_err(|_| view::ISNT_KEPT.to_owned())
 }
 
 /// Whether git has the verdict of each review of that branch that has ended with one. One that it couldn't take before, it gets now.
 pub fn is_all_kept(repo: &str, branch: &str) -> bool {
     let its = |review: &Review| review.repo.as_deref() == Some(repo) && review.branch.as_deref() == Some(branch);
-    reviews::all().iter().all(|id| match reviews::read(id).filter(its) {
-        Some(Review { said: Some(said), .. }) => done(id, Some(said)).is_ok(),
-        _ => true,
-    })
+    let waits = |id| reviews::read(id).filter(its).filter(|review| review.said.is_some());
+    reviews::all().iter().all(|id| waits(id).is_none_or(|review| settle(id, &review, true).is_ok()))
 }
 
 /// In doubt it does nothing. A session that is killed runs no hook: then the label ends with it.
@@ -147,8 +149,8 @@ fn ended(event: &Event) -> Vec<Value> {
     let mut told = vec![];
     for one in &open {
         let (id, review) = one;
-        if let Some(said) = &review.said {
-            told.extend(finish(id, Some(said.clone()))); // git couldn't take it before
+        if review.said.is_some() {
+            told.extend(or_later(id, settle(id, review, true))); // git couldn't take it before
             continue;
         }
         let is_of = |agent: &str| data::is_in(id, &event.transcript_of(agent));
@@ -192,9 +194,13 @@ fn answered((id, review): &Open, event: &Event) -> Option<Value> {
     finish(id, said)
 }
 
-/// If git can't take it now, it's kept in its file, and the end of the next turn tries again.
 fn finish(id: &str, said: Option<Verdict>) -> Option<Value> {
-    done(id, said).err().map(|_| json!({"systemMessage": view::isnt_kept_yet(id)}))
+    or_later(id, done(id, said))
+}
+
+/// If git can't take it now, it's kept in its file, and the end of the next turn tries again.
+fn or_later(id: &str, done: Result<(), String>) -> Option<Value> {
+    done.err().map(|_| json!({"systemMessage": view::isnt_kept_yet(id)}))
 }
 
 #[cfg(test)]

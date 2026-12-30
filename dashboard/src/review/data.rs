@@ -1,7 +1,8 @@
 //! What is asked for a review, and what it leaves: its file, the label of the lead's pane, and what git keeps with the branch.
 
-use super::logic::{begins, lead_pane, replaces, worktree_of};
+use super::logic::{begins, lead_pane, replaces, worktree_of, Told};
 use crate::ask::git::{self, At};
+use crate::ask::lock::locked;
 use crate::ask::{github, herdr, processes, reviews, set, turns, Result};
 use crate::shared::review::{Kind, Review, Verdict};
 use crate::time::now;
@@ -66,6 +67,11 @@ pub fn pane_of(branch: &str, tree: Option<&str>) -> Option<String> {
     lead_pane(&herdr::agents().unwrap_or_default(), branch, tree)
 }
 
+/// Now, in milliseconds since 1970.
+pub fn clock() -> f64 {
+    (now() * 1000.0).floor()
+}
+
 /// Writes down that it runs, and labels the lead's pane for the report. Its id, and whether it has the label.
 pub fn begin(
     kind: &Kind,
@@ -84,7 +90,7 @@ pub fn begin(
         commit: Some(commit.to_owned()),
         pane: Some(pane.unwrap_or_default()),
         by: Some(herdr::pane().unwrap_or_default()),
-        at: Some((now() * 1000.0).floor()),
+        at: Some(clock()),
         ..Review::default()
     };
     let id = reviews::begin(agent, &review)?;
@@ -112,8 +118,40 @@ pub fn has_more(tree: &str) -> bool {
     At(tree).run(&["status", "--porcelain"]).is_ok_and(|status| !status.is_empty())
 }
 
+/// What of a final check counted last, and since when: see `Told`.
+const LAST: &str = "coordVerdict";
+
+/// Has git keep what that review said. `again`: git couldn't take it before, so by now another one can count in its place. One at a time,
+/// as git can take several seconds: an ok that was looked at before a no came must not be written after it.
+pub fn settle(review: &Review, again: bool) -> Result<()> {
+    locked("review", || if again && is_outdone(review)? { Ok(()) } else { keep(review) })?
+}
+
+/// Whether another final check of the same commit counts in its place: one that waits for git too, or the one that git has. Or its
+/// reviewer has said something else by now.
+fn is_outdone(review: &Review) -> Result<bool> {
+    let Some(told) = Told::of(review) else { return Ok(false) };
+    let about = |of: &Review| (of.repo.clone(), of.branch.clone(), of.commit.clone());
+    let all = reviews::all().into_iter().filter_map(|id| reviews::read(&id));
+    let waiting = all.filter(|other| about(other) == about(review)).filter_map(|other| Told::of(&other));
+    Ok(waiting.chain(kept(review)?).any(|other| told.is_outdone_by(&other)))
+}
+
+/// The verdict that git has of its commit.
+fn kept(review: &Review) -> Result<Option<Told>> {
+    let (Some(repo), Some(branch), Some(commit)) = (&review.repo, &review.branch, &review.commit) else { return Ok(None) };
+    let mark = |name| At(repo).surely_mark(branch, name);
+    let has = |name| mark(name).map(|has| has.as_ref() == Some(commit));
+    let said = match (has("coordSentBack")?, has("coordChecked")?) {
+        (true, _) => Verdict::Fix,
+        (_, true) => Verdict::Ok,
+        _ => return Ok(None),
+    };
+    Ok(Some(Told::kept(said, commit, mark(LAST)?.as_deref())))
+}
+
 /// Has git keep which commit was reviewed, checked or sent back. A branch that is gone, here and on GitHub, leaves nothing behind.
-pub fn keep(review: &Review, said: &Verdict) -> Result<()> {
+fn keep(review: &Review) -> Result<()> {
     let (Some(kind), Some(repo), Some(branch), Some(commit)) = (&review.kind, &review.repo, &review.branch, &review.commit)
     else {
         return Ok(());
@@ -140,12 +178,15 @@ pub fn keep(review: &Review, said: &Verdict) -> Result<()> {
         Some(has) if has == *commit => git.surely_set_mark(branch, name, None),
         _ => Ok(()),
     };
-    match (kind, said) {
-        (Kind::Diff, _) => keep("coordReviewed"),
-        (Kind::Check, Verdict::Ok) => keep("coordChecked").and_then(|()| drop("coordSentBack")),
-        (Kind::Check, Verdict::Fix) => keep("coordSentBack").and_then(|()| drop("coordChecked")),
-        _ => Ok(()),
+    match (kind, &review.said) {
+        (Kind::Diff, _) => return keep("coordReviewed"),
+        (Kind::Check, Some(Verdict::Ok)) => keep("coordChecked").and_then(|()| drop("coordSentBack"))?,
+        (Kind::Check, Some(Verdict::Fix)) => keep("coordSentBack").and_then(|()| drop("coordChecked"))?,
+        _ => return Ok(()),
     }
+    // Last: as long as it isn't there, the marks count as a verdict of which nobody knows the time.
+    let last = Told::of(review).map(|told| told.line(commit));
+    git.surely_set_mark(branch, LAST, last.as_deref())
 }
 
 /// Those that the Claude Code has done which runs this.

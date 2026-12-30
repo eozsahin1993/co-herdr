@@ -1,7 +1,7 @@
 //! What the words mean, what an answer says, and which review of a branch counts.
 
 use crate::shared::agent::Agent;
-use crate::shared::review::{Kind, Verdict};
+use crate::shared::review::{Kind, Review, Verdict};
 use serde_json::Value;
 
 #[derive(Debug, PartialEq)]
@@ -94,6 +94,46 @@ pub fn replaces(
     is_older: impl Fn(&str, &str) -> bool,
 ) -> bool {
     has.is_none_or(|has| has == commit || !on_branch(has) || !is_older(commit, has) && on_branch(commit))
+}
+
+/// What a final check has said of a commit, and since when that counts, in milliseconds since 1970. A no counts from when it was given,
+/// an ok from when its review began: so an ok counts over a no only if that was there before its reviewer looked.
+#[derive(Debug, PartialEq)]
+pub struct Told {
+    pub said: Verdict,
+    pub since: Option<f64>,
+}
+
+impl Told {
+    /// None for a review of another kind, or one that has said nothing yet.
+    pub fn of(review: &Review) -> Option<Self> {
+        let said = review.said.clone().filter(|_| review.kind == Some(Kind::Check))?;
+        let since = if said == Verdict::Ok { review.at } else { review.said_at.or(review.at) };
+        Some(Told { said, since })
+    }
+
+    /// What git has of that commit, given the verdict that its marks stand for, and the line about the last one. That can be about
+    /// another one, as an older Heel doesn't write it: then nobody knows since when.
+    pub fn kept(said: Verdict, commit: &str, last: Option<&str>) -> Self {
+        let since = last.and_then(|last| last.strip_prefix(&format!("{commit} {} ", said.word()))?.parse::<f64>().ok());
+        Told { said, since: since.filter(|since| since.is_finite()) }
+    }
+
+    /// That line.
+    pub fn line(&self, commit: &str) -> String {
+        let since = self.since.map(|since| since.to_string()).unwrap_or_default();
+        format!("{commit} {} {since}", self.said.word())
+    }
+
+    /// Whether the other one counts in its place, as it's later. If both are of the same second, or nobody knows which is later, a no does.
+    pub fn is_outdone_by(&self, other: &Told) -> bool {
+        let when = |told: &Told| {
+            let is_no = told.said != Verdict::Ok;
+            let unknown = if is_no { f64::INFINITY } else { f64::NEG_INFINITY };
+            (told.since.map_or(unknown, |since| (since / 1000.0).floor()), is_no)
+        };
+        when(self) < when(other)
+    }
 }
 
 /// What Claude Code gives its hook.

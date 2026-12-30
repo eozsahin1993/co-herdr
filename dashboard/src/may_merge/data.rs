@@ -36,9 +36,10 @@ pub struct Agents {
 }
 
 impl Agents {
-    pub fn look(common: &str) -> Result<Self> {
+    pub fn look(common: &str, branch: &str) -> Result<Self> {
         let here = git::branches()?;
-        let all = turns::all(Path::new(common), &here.lines().collect());
+        // It can be only on GitHub.
+        let all = turns::all(Path::new(common), &here.lines().chain([branch]).collect());
         Ok(Agents { common: common.to_owned(), here, all })
     }
 

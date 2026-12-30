@@ -178,7 +178,9 @@ without_the_program_an_earlier_ok_does_not_count_any_more() {
   (( SECONDS < 6 )) || fail "it waited for $SECONDS seconds"
   REVIEW_WAITS=1 ends lead a "verdict: ok"; has "does not count"; has "$T/heel/dashboard/fetch.sh"; equals "$(jq -r 'keys[]' <<<"$out")" systemMessage
   equals "$(mark coordReviewed) $(mark coordChecked)" "none $head"
-  reads coordinator d check; REVIEW_WAITS=1 ends coordinator d "verdict: fix"; has "does not count"; equals "$(mark coordChecked) $(mark coordSentBack)" "none none"
+  reads coordinator d check; local waits="$HOME/.config/heel/state/reviews/1-1.json"; jq -c '.said = "ok"' "$HOME/.config/heel/state/reviews/$id.json" >"$T/said"; cp "$T/said" "$waits"
+  REVIEW_WAITS=1 ends coordinator d "verdict: fix"; has "does not count"; equals "$(mark coordChecked) $(mark coordSentBack)" "none none"
+  [[ ! -e $waits ]] || fail "an ok that git couldn't take yet would still count"
   # Also one that git couldn't take before, or can't now.
   git config branch.feat/x.coordChecked "$head"; local file="$HOME/.config/heel/state/reviews/$id.json"
   jq -c '.said = "fix"' "$file" >"$T/said"; cp "$T/said" "$file"; event coordinator Stop; equals "$(mark coordChecked)" none

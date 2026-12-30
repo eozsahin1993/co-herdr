@@ -82,6 +82,14 @@ a_lead_that_waits_for_its_worker_does_not() {
   passes "$wait_agent" feat-x-tests; equals "$out" "feat-x-tests settled"
 }
 
+# As after an update, before the new program is there. The place that this one had can be what another topic waits for.
+without_the_program_it_says_what_it_cant_tell() {
+  local heel="$T/heel"; mkdir -p "$heel/dashboard"; cp -R "$root"/{bin,agents,skills} "$heel/"; cp -R "$root"/dashboard/{*.sh,Cargo.*,src} "$heel/dashboard/"
+  worktree feat/x; ( cd "$path" && agent w1 feat-x idle )
+  HEEL_PANES_URL="file://$T/none" passes "$heel/skills/heel-watch/wait-agent.sh" feat-x
+  has "feat-x settled"; has "in force now: unknown"; has "what else can go on or start now: unknown, as that can't be looked up"
+}
+
 no_such_agent_is_an_error() { exits 1 "$wait_agent" feat-x; has "no live agent named feat-x"; }
 
 # job <footer>: whether the shared check sees a job in that footer.
@@ -123,6 +131,7 @@ check waits_out_a_background_job
 check text_about_shells_on_the_screen_is_no_background_job
 check a_coordinator_gets_the_settings_in_force_with_it
 check a_lead_that_waits_for_its_worker_does_not
+check without_the_program_it_says_what_it_cant_tell
 check no_such_agent_is_an_error
 check every_kind_of_footer
 check in_doubt_the_whole_screen_counts

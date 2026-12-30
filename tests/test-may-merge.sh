@@ -157,18 +157,45 @@ a_yes_leaves_a_mark_and_a_no_takes_it_off() {
 # What it says counts once git has it. Something can keep git's settings locked when the reviewer ends.
 no_while_a_verdict_isnt_kept_yet() {
   ready; local reviews="$HOME/.config/heel/state/reviews"; mkdir -p "$reviews"
+  # verdict <branch> <verdict> [<since when> [<id>]]
   verdict() {
-    jq -nc --arg repo "$repo/.git" --arg head "$head" --arg branch "$1" --arg said "$2" \
-      '{kind: "check", repo: $repo, branch: $branch, commit: $head, pane: "", by: "", said: $said}' >"$reviews/1-1.json"
+    jq -nc --arg repo "$repo/.git" --arg head "$head" --arg branch "$1" --arg said "$2" --arg at "${3:-0}" \
+      '{kind: "check", repo: $repo, branch: $branch, commit: $head, pane: "", by: "", at: ($at | tonumber * 1000), said: $said}' >"$reviews/${4:-1-1}.json"
   }
   verdict feat/x fix; : >"$repo/.git/config.lock"; refused "a review of feat/x has ended, and git can't write its verdict down"
   # That of another topic is no matter here.
   verdict feat/y fix; passes "$may_merge" feat/x "$head"
   # Once git can, it counts at once.
   verdict feat/x fix; rm "$repo/.git/config.lock"; refused "no final check has passed ${head:0:7}: "; [[ ! -e $reviews/1-1.json ]] || fail "it's still there"
-  verdict feat/x ok; passes "$may_merge" feat/x "$head"
+  verdict feat/x ok 5; passes "$may_merge" feat/x "$head"
+  # Two of the same commit: the later one counts, whichever has the first id.
+  verdict feat/x ok 6 1-2; verdict feat/x fix 7 1-1; refused "no final check has passed"
+  verdict feat/x ok 8 1-2; verdict feat/x fix 7 1-1; passes "$may_merge" feat/x "$head"
+  verdict feat/x fix 9 1-2; verdict feat/x ok 10 1-1; passes "$may_merge" feat/x "$head"
+  verdict feat/x fix 12 1-2; verdict feat/x ok 11 1-1; refused "no final check has passed"
+  verdict feat/x ok 13; passes "$may_merge" feat/x "$head"
   # Also under the name that the branch has here now.
-  git branch -m feat/x feat/y; verdict feat/y fix; : >"$repo/.git/config.lock"; refused "a review of feat/x has ended, and git can't write its verdict down"
+  git branch -m feat/x feat/y; verdict feat/y fix 14; : >"$repo/.git/config.lock"; refused "a review of feat/x has ended, and git can't write its verdict down"
+}
+
+# With the scripts themselves: git couldn't take the ok, and then it could take the no of the next check.
+an_ok_that_waited_doesnt_undo_a_later_no() {
+  ready; local review="$root/skills/heel-review/review.sh" lock="$repo/.git/config.lock" id first
+  git push -q origin feat/x; git config --unset branch.feat/x.coordChecked
+  begins() { passes env CLAUDE_PID=$$ "$review" check feat/x; id=$(sed -n 's/^Review \([0-9-]*\):.*/\1/p' <<<"$out"); }
+  begins; first=$id; : >"$lock"; exits 1 "$review" "done" "$first" ok; has "the verdict isn't kept yet"; rm "$lock"
+  begins; passes "$review" "done" "$id" fix; [[ -e $HOME/.config/heel/state/reviews/$first.json ]] || fail "the first doesn't wait any more"
+  refused "no final check has passed ${head:0:7}: "; equals "$(git config --get branch.feat/x.coordSentBack)" "$head"
+}
+
+# git can't say which branches that worktree has had: it can be this one.
+no_if_nobody_knows_what_a_lead_is_about() {
+  ready; worktree fix/y; local turns="$repo/.git/worktrees/fix-y/turns"; mkdir -p "$turns"
+  echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$turns/fix-y.json"
+  passes "$may_merge" feat/x "$head"; has "if   that isn't about this topic: fix-y has fix/y, and the user wrote to it at "
+  echo odd >"$repo/.git/worktrees/fix-y/HEAD"; refused "the user wrote to it at "
+  # Nor if this one is only on GitHub.
+  elsewhere fetched; checked; refused "the user wrote to it at "
 }
 
 # In its pane, where nobody else reads it.
@@ -402,6 +429,8 @@ check a_lead_without_that_hook_is_an_if
 check a_lead_with_general_in_its_name_is_one_too
 check a_yes_leaves_a_mark_and_a_no_takes_it_off
 check no_while_a_verdict_isnt_kept_yet
+check an_ok_that_waited_doesnt_undo_a_later_no
+check no_if_nobody_knows_what_a_lead_is_about
 check no_as_long_as_its_a_draft
 check one_from_a_fork_beside_its_own_is_no_matter
 check one_from_a_fork_is_the_users_to_merge

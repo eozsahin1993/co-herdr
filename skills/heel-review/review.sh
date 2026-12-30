@@ -15,6 +15,8 @@
 #   branch.<branch>.coordReviewed   a lead's reviewer has reviewed it, whatever it found
 #   branch.<branch>.coordChecked    it passed the final check
 #   branch.<branch>.coordSentBack   its final check found something to fix
+# Only this reads the next one, for a verdict that git can't take at once, and that another one can follow meanwhile:
+#   branch.<branch>.coordVerdict    of the final check that counted last: its commit, ok or fix, and since when that counts
 # And one that is the folder of a worktree, without the path to it:
 #   branch.<branch>.coordLead       whose lead had it reviewed, if it isn't checked out there: so sweep.sh knows whose it is
 #

@@ -6,7 +6,7 @@ use crate::shared::turn::{changed, Its, Notes, Record};
 use crate::system::{save, Calm};
 use crate::time::now;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{symlink, OpenOptionsExt};
@@ -169,9 +169,11 @@ fn tree(git: &Path) -> Option<PathBuf> {
     (git.join("HEAD").exists() && tree.is_dir()).then_some(tree)
 }
 
-/// The branches that a worktree is about. If there are none, the lead's name.
+/// The branches that a worktree is about. If there are none, the lead's name. If git can't say, it can be any of them.
 fn branches(tree: Option<&Path>, lead: &str, here: &HashSet<&str>) -> Vec<String> {
-    let all = tree.map_or_else(|| had(lead, here, |_| Ok(String::new())).unwrap_or_default(), |tree| had_by(tree, lead, here));
+    let ask = |args: &[&str]| tree.map_or(Ok(String::new()), |tree| git::run(&[&["-C", &tree.to_string_lossy()], args].concat()));
+    let all =
+        had(lead, here, ask).unwrap_or_else(|_| BTreeSet::from_iter(here).into_iter().map(|one| (*one).to_owned()).collect());
     if all.is_empty() {
         vec![lead.to_owned()]
     } else {
@@ -516,6 +518,9 @@ mod tests {
             : >.git/worktrees/feat-x/turns/feat-x-same.json; : >.git/worktrees/feat-x/turns/feat-x-then.json
             perl -e 'utime $ARGV[0], $ARGV[0], $ARGV[1]' $((at - 60)) .git/worktrees/feat-x/turns/feat-x-same.json
             perl -e 'utime $ARGV[0], $ARGV[0], $ARGV[1]' $((at - 61)) .git/worktrees/feat-x/turns/feat-x-then.json
+            # git can't say anything there.
+            git worktree add -q -b torn ../torn; mkdir -p .git/worktrees/torn/turns; note worktrees/torn/turns/torn '"user_wrote": 5'
+            echo odd >.git/worktrees/torn/HEAD
             echo "$at""#
         );
         let at: f64 = says(&folder.file(), &script).parse().unwrap();
@@ -563,6 +568,7 @@ mod tests {
             unknown("fix/y", "fix-y", "fix-y", "worktrees/fix-y"),
             wrote("left", "left", 5.0),
             to_worker("old1", "old1", "old", 5.0),
+            wrote("away based feat/three feat/x fix/y left main old other", "torn", 5.0),
         ];
         assert_eq!(talks(&all, now).iter().map(of).collect::<Vec<_>>(), expected);
         let said = format!(r#"at {} the user answered its question "Which \"blue\"?" with "dark""#, clock(at - 30.0));

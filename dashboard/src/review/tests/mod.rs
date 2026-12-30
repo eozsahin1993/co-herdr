@@ -1,7 +1,7 @@
 //! review.sh and its hook in a made-up world. With the real git, real processes and the report they are in tests/test-review.sh.
 
-use super::logic::{call, lead_pane, replaces, verdict, worktree_of, Call, Event};
-use super::{ended, review, view};
+use super::logic::{call, lead_pane, replaces, verdict, worktree_of, Call, Event, Told};
+use super::{ended, is_all_kept, review, view};
 use crate::ask::{herdr, processes, reviews};
 use crate::shared::kept::One;
 use crate::shared::review::{Kind, Review, Verdict};
@@ -320,11 +320,13 @@ fn it_has_a_file_and_a_label() {
     for old in ["99999999-1", "x-1", "0-5"] {
         w.write(&format!("heel/state/reviews/{old}.json"), "{}");
     }
+    w.write("heel/state/reviews/99999999-2.json", r#"{"said": "fix"}"#);
     reads(&w, Lead, "a2", "diff");
     let mut left: Vec<String> =
         files(&w).into_iter().map(|(name, _)| name).filter(|name| !name.starts_with(&me.to_string())).collect();
     left.sort();
-    assert_eq!(left, ["0-5.json"]);
+    // A verdict that git doesn't have yet can be a no to a commit that passed before.
+    assert_eq!(left, ["0-5.json", "99999999-2.json"]);
 }
 
 /// Sessions of an older Heel have files here too, of review.sh in shell, and read those of this one.
@@ -553,7 +555,9 @@ fn a_verdict_that_git_cant_take_waits() {
     reads(&w, Coordinator, "c2", "check");
     w.with("config-locked");
     let mut tries = 0;
+    let lock = w.folder().join("heel/state/review.lock");
     w.meanwhile(move |files| {
+        assert!(lock.is_symlink(), "another verdict can come in between");
         tries += 1;
         if tries == 3 {
             files.remove("config-locked");
@@ -561,6 +565,132 @@ fn a_verdict_that_git_cant_take_waits() {
     });
     assert_eq!(answers(&w, Coordinator, "c2", "verdict: fix", false), [] as [Value; 0]);
     assert_eq!(kept(&w), [false, false, true]);
+}
+
+const OK: Verdict = Verdict::Ok;
+const FIX: Verdict = Verdict::Fix;
+
+#[test]
+fn an_ok_counts_over_a_no_only_if_it_surely_came_later() {
+    let told = |said: Verdict, since: Option<f64>| Told { said, since };
+    // A no since that second, and an ok since then.
+    for (no, ok, passes) in [
+        (Some(1000.0), Some(2000.0), true),
+        (Some(1999.0), Some(2000.0), true),
+        (Some(2000.0), Some(2999.0), false),
+        (Some(3000.0), Some(2000.0), false),
+        (None, Some(2000.0), false),
+        (Some(1000.0), None, false),
+        (None, None, false),
+    ] {
+        let (no, ok) = (told(FIX, no), told(OK, ok));
+        assert_eq!((no.is_outdone_by(&ok), ok.is_outdone_by(&no)), (passes, !passes), "{no:?} {ok:?}");
+    }
+    // A no counts from when it was given, an ok from when its review began. One of an older Heel doesn't say the first.
+    let review = |kind, said, said_at| Review { kind: Some(kind), said, said_at, at: Some(1000.0), ..Review::default() };
+    let of = |said, said_at| Told::of(&review(Kind::Check, Some(said), said_at));
+    assert_eq!((of(FIX, Some(5000.0)), of(FIX, None)), (Some(told(FIX, Some(5000.0))), Some(told(FIX, Some(1000.0)))));
+    assert_eq!(of(OK, Some(5000.0)), Some(told(OK, Some(1000.0))));
+    assert_eq!((Told::of(&review(Kind::Diff, Some(OK), None)), Told::of(&review(Kind::Check, None, None))), (None, None));
+    // What git has comes back as it was. Anything else is one of which nobody knows the time.
+    let kept = |last: Option<&str>| Told::kept(FIX, "abc", last).since;
+    assert_eq!(kept(Some(&told(FIX, Some(1_772_409_600_123.0)).line("abc"))), Some(1_772_409_600_123.0));
+    for last in [None, Some(""), Some("abc fix "), Some("abc ok 5"), Some("abcd fix 5"), Some("abc fix inf"), Some("abc fix NaN")]
+    {
+        assert_eq!(kept(last), None, "{last:?}");
+    }
+    assert_eq!(kept(Some(&told(FIX, None).line("abc"))), None);
+}
+
+/// A final check of what is at feat/x by now that waits for git: when it began, and when it said that.
+fn waits(w: &World, number: usize, (said, at, said_at): &(Verdict, i64, i64)) {
+    let common = w.common();
+    let review = json!({"kind": "check", "repo": common, "branch": "feat/x", "commit": w.head("feat/x"), "pane": "", "by": "",
+        "at": at, "said": said.word(), "said_at": said_at});
+    w.write(&format!("heel/state/reviews/{}-{number}.json", unsafe { libc::getppid() }), &review.to_string());
+}
+
+/// Each of them can be the first that git gets, and the ids are in any order. The hook does it at the end of a turn, and may-merge.sh.
+#[test]
+fn of_those_that_waited_the_later_one_counts() {
+    let by_hook = |w: &World| assert_eq!(event(w, Coordinator, "Stop", running(&[])), [] as [Value; 0]);
+    let at_a_merge = |w: &World| assert!(is_all_kept(&w.common(), "feat/x"));
+    let ways: [&dyn Fn(&World); 2] = [&by_hook, &at_a_merge];
+    for (all, passes) in [
+        (vec![(OK, 10_000, 20_000), (FIX, 30_000, 40_000)], false),
+        (vec![(FIX, 10_000, 20_000), (OK, 30_000, 40_000)], true),
+        (vec![(OK, 10_000, 30_000), (FIX, 11_000, 20_000)], false),
+        (vec![(OK, 11_000, 20_000), (FIX, 10_000, 30_000)], false),
+        (vec![(FIX, 10_000, 20_100), (OK, 20_900, 30_000)], false),
+        (vec![(OK, 10_000, 20_000), (FIX, 30_000, 40_000), (OK, 50_000, 60_000)], true),
+        (vec![(FIX, 10_000, 20_000), (OK, 30_000, 40_000), (FIX, 35_000, 50_000)], false),
+    ] {
+        for way in ways {
+            for turn in 0..all.len() * 2 {
+                let mut order = all.clone();
+                order.rotate_left(turn % all.len());
+                if turn >= all.len() {
+                    order.reverse();
+                }
+                // First so many wait together, and the others come one by one when git has those.
+                for together in 1..=order.len() {
+                    let w = topic();
+                    order[..together].iter().enumerate().for_each(|(number, one)| waits(&w, number, one));
+                    way(&w);
+                    for (number, one) in order.iter().enumerate().skip(together) {
+                        waits(&w, number, one);
+                        way(&w);
+                    }
+                    assert_eq!((kept(&w), files(&w)), ([false, passes, !passes], vec![]), "{together} of {order:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn one_that_waited_doesnt_undo_what_came_meanwhile() {
+    for (first, then) in [(OK, FIX), (FIX, OK)] {
+        let w = topic();
+        let id = reads(&w, Coordinator, "c1", "check");
+        w.with("config-locked");
+        assert_eq!(answers(&w, Coordinator, "c1", &format!("verdict: {}", first.word()), false).len(), 1);
+        w.without("config-locked");
+        w.state().now += 1.0;
+        reads(&w, Coordinator, "c2", "check");
+        answers(&w, Coordinator, "c2", &format!("verdict: {}", then.word()), false);
+        let expected = [false, then == OK, then == FIX];
+        assert_eq!(kept(&w), expected);
+        // A reviewer without the hook runs its command once more, as that has failed.
+        if first == OK {
+            assert_eq!(says(&["done", &id, "ok"]), (String::new(), 0));
+        }
+        assert_eq!(event(&w, Coordinator, "Stop", running(&[])), [] as [Value; 0]);
+        assert_eq!((kept(&w), files(&w)), (expected, vec![]), "{first:?}");
+    }
+}
+
+/// An older Heel doesn't say since when what git has counts.
+#[test]
+fn an_ok_that_waited_doesnt_undo_a_no_of_an_unknown_time() {
+    let w = topic();
+    w.mark("feat/x", "coordSentBack", &w.head("feat/x"));
+    waits(&w, 1, &(OK, 10_000, 20_000));
+    assert!(is_all_kept(&w.common(), "feat/x"));
+    assert_eq!((kept(&w), files(&w)), ([false, false, true], vec![]));
+}
+
+#[test]
+fn one_of_another_commit_or_branch_is_no_matter() {
+    for (name, other) in [("commit", "feat/x@0"), ("branch", "feat/y"), ("kind", "diff"), ("repo", "/other")] {
+        let w = topic();
+        waits(&w, 1, &(OK, 10_000, 20_000));
+        let mut no = files(&w).remove(0).1;
+        (no["said"], no["said_at"], no[name]) = (json!("fix"), json!(40_000), json!(other));
+        w.write("heel/state/reviews/0-2.json", &no.to_string());
+        event(&w, Coordinator, "Stop", running(&[]));
+        assert_eq!(kept(&w), [false, true, false], "{name}");
+    }
 }
 
 // --- How it ends without one ---

@@ -36,11 +36,14 @@ case $event in
   SubagentStop) transcript=$(asks .agent_transcript_path) ;;
   Stop) transcript=$(asks .transcript_path) ;;
 esac
-# no_ok <file>: takes the ok of a check back, for that commit. Fails if git's settings stay locked for some seconds.
+# no_ok <file>: takes the ok of a check back, for that commit, also one that git couldn't take yet. Fails if git's settings stay locked
+# for some seconds.
 no_ok() {
-  local kind repo branch commit name
+  local kind repo branch commit name waits
   { IFS= read -r kind; IFS= read -r repo; IFS= read -r branch; IFS= read -r commit; } < <(jq -r '.kind, .repo, .branch, .commit' "$1" 2>/dev/null)
   [[ $kind == check ]] || return 0
+  while IFS= read -r waits; do rm -f "$waits"; done < <(jq -r --slurpfile of "$1" \
+    'def about: [.kind, .repo, .branch, .commit]; select(.said == "ok" and about == ($of[0] | about)) | input_filename' "$reviews"/*.json 2>/dev/null)
   name="branch.$branch.coordChecked"
   for _ in {1..40}; do
     [[ $(git --git-dir "$repo" config --get "$name") == "$commit" ]] || return 0

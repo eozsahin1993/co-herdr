@@ -74,7 +74,7 @@ fn judge(commit: &str, found: &mut Found) -> Result<(), No> {
 
     // A word of the user to a lead is about each branch that its worktree has had. Their word that this one can be merged ends that, if it
     // came later.
-    let agents = data::Agents::look(&repo.common).map_err(failed)?;
+    let agents = data::Agents::look(&repo.common, branch).map_err(failed)?;
     for talk in logic::by_talks(agents.talks(), &topic) {
         match talk {
             Ok(only) => found.only_if(&only),

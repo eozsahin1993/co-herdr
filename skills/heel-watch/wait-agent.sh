@@ -56,7 +56,10 @@ done
 # status: nothing if herdr doesn't have it any more, which is no reason to end here without a word.
 status() { herdr agent get "$agent" 2>/dev/null | jq -r '.result.agent.agent_status // empty' 2>/dev/null || true; }
 here=$(git rev-parse --show-toplevel 2>/dev/null || true)
-can_go_on() { "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/waiting.sh" 2>/dev/null || true; }
+can_go_on() {
+  "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/waiting.sh" 2>/dev/null \
+    || echo "what else can go on or start now: unknown, as that can't be looked up. The heel-watch skill's waiting.sh says why"
+}
 # in_force: not for a lead that waits for a worker in its own worktree. That one starts no other topics, and mostly goes on itself
 # now, in the place that its worker had: nobody is to be told that it's free.
 in_force() {

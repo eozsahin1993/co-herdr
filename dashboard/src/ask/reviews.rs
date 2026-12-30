@@ -56,12 +56,14 @@ pub fn end(id: &str) {
     let _ = fs::remove_file(file(id));
 }
 
-/// Those of agents that were killed go. Of one whose process isn't known, nobody can tell.
+/// Those of agents that were killed go. Of one whose process isn't known, nobody can tell. And one with a verdict waits until git has
+/// that: it can be a no to a commit that passed before.
 pub fn clear() {
     let is_gone = |id: &str| {
         let process = id.split('-').next().and_then(|process| process.parse::<libc::pid_t>().ok()).unwrap_or(-1);
         // SAFETY: signal 0 only asks whether there is such a process, and only one is asked for.
         process != 0 && (process < 0 || unsafe { libc::kill(process, 0) } != 0)
     };
-    all().iter().filter(|id| is_gone(id)).for_each(|id| end(id));
+    let waits = |id: &str| read(id).is_some_and(|review| review.said.is_some());
+    all().iter().filter(|id| is_gone(id) && !waits(id)).for_each(|id| end(id));
 }
