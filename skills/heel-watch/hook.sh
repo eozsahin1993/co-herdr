@@ -23,6 +23,8 @@ set -uo pipefail
 begun=false; if [[ ${1:-} == begun ]]; then begun=true; fi
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 0
 input=$(cat)
+# Nothing ends it halfway, as when the session ends: it's over in a moment, and what has happened is to be written down.
+$begun || trap '' HUP INT TERM
 
 answers=""
 $begun || answers=$("$here/../heel-review/hook.sh" <<<"$input" 2>/dev/null) || answers=""
@@ -40,6 +42,7 @@ if [[ -n $answers && $(jq -s 'any(.[]; .decision == "block")' <<<"$answers") == 
 # JSON, with <conversation> where the id goes.
 how_to_start() {
   local id arg command=() start=${TURN_START:-}
+  trap - HUP INT TERM  # herdr may not answer
   id=$(jq -r '.session_id // empty' <<<"$input")
   [[ -n $id && -n ${HERDR_PANE_ID:-} && -n $start ]] || return 0
   while IFS= read -r arg; do command+=("$arg"); done < <(jq -r --arg id "$id" '.[] | if . == "<conversation>" then $id else . end' <<<"$start")
@@ -118,13 +121,9 @@ change() {
     || { failed=true; return 1; }
 }
 
-# note: what has happened goes into the file. If that can't be done, or this is ended before it is, nobody is to go by what is there: it
-# isn't so any more. It isn't tried a second time: the first may have waited long, and there are 20 seconds for all.
-note() {
-  trap 'turn_unknown "$TURN_FILE"; exit 1' HUP INT TERM
-  { ! $failed && change "$filter"; } || turn_unknown "$TURN_FILE"
-  trap - HUP INT TERM
-}
+# note: what has happened goes into the file. If that can't be done, nobody is to go by what is there: it isn't so any more. It isn't
+# tried a second time: the first may have waited long, and there are 20 seconds for all.
+note() { { ! $failed && change "$filter"; } || turn_unknown "$TURN_FILE"; }
 
 # held: whether the topic is on hold, as when the user talks with its lead.
 held() {
@@ -145,7 +144,9 @@ if $begun; then
 fi
 
 case $event in
-  SessionStart|SessionEnd|UserPromptSubmit|StopFailure|Interrupt) note ;;
+  SessionStart|UserPromptSubmit|StopFailure|Interrupt) note ;;
+  # Any other end of a session changes nothing that somebody goes by.
+  SessionEnd) if [[ $(jq -r .reason <<<"$input") == prompt_input_exit ]]; then note; else change "$filter" || true; fi ;;
   PostToolUse) if [[ $(jq -r .tool_name <<<"$input") == AskUserQuestion ]]; then note; fi ;;
   Stop)
     # Not by stop_hook_active, which is also true for a turn that a hook began, as after a restart.

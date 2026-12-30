@@ -118,7 +118,7 @@ pulls_of() {
   git=$(git -C "$1" rev-parse --absolute-git-dir) || return 1
   for file in "$git"/turns/*.json; do
     [[ -e $file && $file != *.settings.json ]] || continue
-    id=$(turn_read "$file" '.session // empty')
+    id=$(turn_session "$file")
     [[ -n $id ]] || continue
     while IFS=' ' read -r of number; do  # its caller has set IFS to a tab
       [[ -n $number ]] || continue

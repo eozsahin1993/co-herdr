@@ -5,7 +5,7 @@ use super::{git, run, Failed, Result, Why};
 use crate::shared::turn::{changed, Its, Notes, Record};
 use crate::system::save;
 use crate::time::now;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
@@ -71,11 +71,26 @@ pub fn all(common: &Path, here: &HashSet<&str>) -> Vec<Its> {
             branches: branches.clone(),
             agent: file.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
             notes: notes(&file),
-            changed: marks(&file).iter().chain([&file]).filter_map(|file| written(file)).fold(0.0, f64::max),
+            changed: newest(marks(&file).iter().chain([&file])),
             file: file.to_string_lossy().into_owned(),
         }));
     }
     found
+}
+
+/// What a change begins anew from if there are marks: as if the user had written when the newest was made. Only which conversation it was
+/// last in is still so.
+fn unsure(old: Option<Value>, marked: f64) -> Value {
+    let mut new = json!({"version": 1, "user_wrote": marked});
+    if let Some(session) = Notes::of(&old.unwrap_or_default()).record().and_then(|record| record.session.as_ref()) {
+        new["session"] = json!(session);
+    }
+    new
+}
+
+/// When the newest of these was written, in seconds since 1970.
+fn newest<'a>(files: impl IntoIterator<Item = &'a PathBuf>) -> f64 {
+    files.into_iter().filter_map(|file| written(file)).fold(0.0, f64::max)
 }
 
 /// When it was written, in seconds since 1970.
@@ -166,7 +181,7 @@ pub fn change(file: &Path, change: impl FnOnce(&mut Record)) -> Result<()> {
     let _lock = Lock::take(file, LIMIT).map_err(said)?;
     // Only these marks are done with after it. One that comes meanwhile stays.
     let marks = marks(file);
-    let old = if marks.is_empty() { load(file) } else { Some(Value::Null) };
+    let old = if marks.is_empty() { load(file) } else { Some(unsure(load(file), newest(&marks))) };
     save(file, &changed(old, now(), change)).map_err(said)?;
     for mark in marks {
         let _ = fs::remove_file(mark);
@@ -243,7 +258,6 @@ fn held(file: fs::File, limit: Duration) -> io::Result<fs::File> {
 mod tests {
     use super::*;
     use crate::shared::turn::{talks, Answer, By, Handover, How, State, Turn, Wait};
-    use serde_json::json;
     use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
@@ -604,7 +618,10 @@ mod tests {
             let file = folder.file();
             let its = |what: &str| {
                 (
-                    says(&file, r#"if turn_broken "$file"; then echo broken; else turn_read "$file" ".told | floor"; fi"#),
+                    says(
+                        &file,
+                        r#"[[ $(turn_wrote "$file") != "nobody knows"* ]] || echo broken; turn_read "$file" ".told | floor""#,
+                    ),
                     notes(&file) == Notes::Broken,
                     what.to_owned(),
                 )
@@ -622,16 +639,25 @@ mod tests {
                 }
             };
             let unknown = r#"turn_unknown "$file""#;
+            change(&file, |record| record.session = Some("abc-1".to_owned())).unwrap();
             change_it(5, "true");
+            let before = now();
             assert_eq!(its("before"), ("5".to_owned(), false, "before".to_owned()));
             says(&file, unknown);
             assert_eq!(its("a mark"), ("broken".to_owned(), true, "a mark".to_owned()));
             // The next change begins anew, as if the user had just written. But not for a mark that came after it began.
             change_it(6, unknown);
+            let after = now();
+            thread::sleep(Duration::from_millis(2100));
             assert_eq!(its("another"), ("broken".to_owned(), true, "another".to_owned()));
             change_it(7, "true");
             assert_eq!(its("after"), ("7".to_owned(), false, "after".to_owned()));
-            assert!(notes(&file).record().unwrap().user_wrote.is_some());
+            // Not later than that, or a word of theirs that came since then wouldn't count. And its conversation is still known.
+            let record = notes(&file);
+            let record = record.record().unwrap();
+            let wrote = record.user_wrote.unwrap();
+            assert!(before - 0.1 < wrote && wrote <= after, "{before} {wrote} {after}");
+            assert_eq!(record.session.as_deref(), Some("abc-1"));
             assert_eq!(left(&folder), [".lock", "feat-x.json"]);
             // Also without a file, as it's by those that all agents are found.
             fs::remove_file(&file).unwrap();

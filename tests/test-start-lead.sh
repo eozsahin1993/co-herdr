@@ -47,6 +47,7 @@ a_lead_can_be_continued_on_another_model() {
   exits 1 "$start" fix/x --again w1; has "something may be typed in pane w1"; not_called "agent start"
   jq -c 'if .pane_id == "w1" then .runs = "vim" else . end' "$T/panes" >"$FAKE/panes"; exits 1 "$start" fix/x --again w1; has "something still runs in pane w1"; not_called "agent start"
   cp "$T/panes" "$FAKE/panes"
+  bash -c 'source "$0"; turn_unknown "$1"' "$root/skills/heel-watch/turn.sh" "$turns/fix-x.json"  # its last turn couldn't be written down
   passes "$start" fix/x --again w1 --model opus --effort high; has "lead fix-x: continued in pane w1"; has "permissions manual, model opus, effort high"
   called "herdr agent start fix-x --kind claude --pane w1 -- --resume abc-1 --permission-mode manual --model opus --effort high --settings $turns/fix-x.settings.json"
   equals "$(jq -r .env.TURN_START "$turns/fix-x.settings.json")" "$(jq -nc --arg file "$turns/fix-x.settings.json" '["claude","--resume","<conversation>","--permission-mode","manual","--model","opus","--effort","high","--settings",$file]')"
