@@ -86,11 +86,9 @@ pub trait Agent: Sync {
     fn shows_job(&self, screen: &str) -> bool;
 
     /// The question with its options that the screen shows. None if it's anything else, such as an approval.
-    #[cfg_attr(not(test), expect(dead_code, reason = "answer.sh is the first that needs it, once that has moved"))]
     fn question(&self, screen: &str) -> Option<String>;
 
     /// The key that closes a question without an answer, as herdr calls it.
-    #[cfg_attr(not(test), expect(dead_code, reason = "answer.sh is the first that needs it, once that has moved"))]
     fn closes_question(&self) -> &'static str;
 
     // --- Its conversations ---

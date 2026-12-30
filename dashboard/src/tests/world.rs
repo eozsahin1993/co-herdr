@@ -190,6 +190,18 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
                 state.now += limit.as_secs_f64();
                 return Some(Err(Why::TooLong(limit)));
             }
+            ("herdr", ["agent", "get", _]) if state.misses() => Some(Said::fails(1, "")),
+            ("herdr", ["agent", "wait", _, .., "--timeout", limit]) => {
+                let mut said = herdr::run(&mut state.files, args);
+                // `cant-wait`: herdr says so at once. Else that much time goes by, and then it looks once more.
+                if said.as_ref().is_some_and(|said| said.status != 0) && !state.files.has("cant-wait") {
+                    state.goes_on(limit.parse::<f64>().unwrap() / 1000.0);
+                    let calls = state.files.text("calls").unwrap_or_default();
+                    said = herdr::run(&mut state.files, args);
+                    state.files.put("calls", &calls);
+                }
+                said
+            }
             ("herdr", ["worktree", "create" | "open", ..]) => state.worktree(args),
             ("herdr", _) => {
                 let said = herdr::run(&mut state.files, args);
@@ -235,12 +247,7 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
 /// The program waits that long. False in a test without a world: then it really does.
 pub fn waits(moment: Duration) -> bool {
     here(|here| {
-        let mut state = here.state.borrow_mut();
-        state.now += moment.as_secs_f64();
-        if let Some(mut happens) = state.meanwhile.take() {
-            happens(&mut state.files);
-            state.meanwhile = Some(happens);
-        }
+        here.state.borrow_mut().goes_on(moment.as_secs_f64());
     })
     .is_some()
 }
@@ -297,6 +304,26 @@ pub fn again<W: FnMut() -> (u64, u64) + Send + 'static>(shown: &Arc<Shown>, work
 }
 
 impl State {
+    /// So many seconds go by.
+    fn goes_on(&mut self, seconds: f64) {
+        self.now += seconds;
+        if let Some(mut happens) = self.meanwhile.take() {
+            happens(&mut self.files);
+            self.meanwhile = Some(happens);
+        }
+    }
+
+    /// `herdr-misses`: after so many questions about an agent, one gets no answer. Or none does, if it isn't a number.
+    fn misses(&mut self) -> bool {
+        let Some(after) = self.files.text("herdr-misses") else { return false };
+        match after.parse::<u32>() {
+            Ok(0) => self.files.remove("herdr-misses"),
+            Ok(after) => self.files.put("herdr-misses", &(after - 1).to_string()),
+            Err(_) => return true,
+        }
+        after == "0"
+    }
+
     fn repo(&self) -> &Repo {
         &self.repos[&self.here]
     }
@@ -315,6 +342,7 @@ impl State {
         Some(match args {
             ["rev-parse", "--show-toplevel"] if self.on.is_empty() => main + "\n",
             ["rev-parse", "--show-toplevel"] => self.tree(&self.on) + "\n",
+            ["-C", path, "rev-parse", "--show-toplevel"] => tree(on(path)?) + "\n",
             ["rev-parse", "--path-format=absolute", "--git-common-dir"] => main + "/.git\n",
             ["-C", path, "rev-parse", "--absolute-git-dir"] => {
                 on(path)?;
@@ -394,7 +422,9 @@ impl State {
             }
             // What is in a branch is made up in `diff`, `commits` and `uncommitted`.
             ["diff", ..] => self.files.text("diff").unwrap_or_default().to_owned(),
-            ["log", "--oneline", "--no-decorate", _] => self.files.text("commits").unwrap_or_default().to_owned(),
+            ["log", "--oneline", "--no-decorate", _] | ["-C", _, "log", "--oneline", _, "--not", _] => {
+                self.files.text("commits").unwrap_or_default().to_owned()
+            }
             ["-C", path, "status", "--porcelain"] => {
                 on(path).map(|_| self.files.text("uncommitted").unwrap_or_default().to_owned())?
             }
