@@ -43,8 +43,19 @@ if [[ ! -x $program && ${1:-} != begun ]]; then
     else "turn" end' <<<"$input" 2>/dev/null) || what=""
   case $what in nothing|turn) ;; *) unknown ;; esac
   failed() { [[ $what != turn ]] || unknown; }
-  # The download can take longer than Claude Code waits. In the background, as bash hears a signal only between two commands.
-  pid=""; trap 'failed; [[ -z $pid ]] || kill "$pid" 2>/dev/null || true; exit 1' HUP INT TERM
+  # The download can take longer than Claude Code waits. So it runs in the background, as bash hears a signal only between two commands,
+  # and in a group of its own (set -m), so that all of it can be ended. If the program runs by then, it isn't: it finishes in a moment.
+  ends() {
+    trap '' HUP INT TERM
+    if [[ -n $pid ]]; then
+      kill -- "-$pid" 2>/dev/null || true
+      if wait "$pid" 2>/dev/null; then exit 0; fi
+    fi
+    failed
+    exit 1
+  }
+  pid=""; trap ends HUP INT TERM
+  set -m
   ( # A review comes first, as with the program: if that is missing, an earlier ok must not count any more.
     answer=$("$here/../heel-review/hook.sh" <<<"$input" 2>/dev/null) || answer=""
     if [[ -n $answer ]]; then
@@ -52,6 +63,7 @@ if [[ ! -x $program && ${1:-} != begun ]]; then
       printf '%s\n' "$answer"; exit 0
     fi
     run_program hook "$@" <<<"$input" ) & pid=$!
+  set +m
   wait "$pid" && exit 0 || status=$?
   failed
   exit "$status"

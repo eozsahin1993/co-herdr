@@ -26,10 +26,11 @@ without_the_program() {
   cp -R "$root"/dashboard/{*.sh,Cargo.*,src} "$copy/dashboard/"; hook="$copy/skills/heel-watch/hook.sh"
   export HEEL_FETCH_PAUSE=0 HEEL_PANES_URL="file://$T/none"
 }
+# again: its file is as it was kept.
+again() { rm -f "$TURN_FILE" "$TURN_FILE".unknown.*; cp "$T/kept" "$TURN_FILE"; }
 without_the_program_nobody_knows_who_wrote() {
   lead; asks; cp "$TURN_FILE" "$T/kept"; local copy; without_the_program
   local one wrote='{"hook_event_name": "UserPromptSubmit", "prompt": "wait"}'
-  again() { rm -f "$TURN_FILE" "$TURN_FILE".unknown.*; cp "$T/kept" "$TURN_FILE"; }
   # What it wouldn't have written down either changes nothing.
   for one in '{"hook_event_name": "SessionEnd", "reason": "other"}' '{"hook_event_name": "Stop", "agent_id": "a"}' '{"hook_event_name": "PostToolUse", "tool_name": "TaskStop"}'; do
     exits 1 "$hook" <<<"$one"; is_known; cmp "$T/kept" "$TURN_FILE" || fail "it changed: $one"
@@ -51,12 +52,26 @@ without_the_program_nobody_knows_who_wrote() {
   rm "$copy"/dashboard/bin/heel-*; again; passes "$hook" <<<"$wrote"; is_known; equals "$(kept '[.turn.n, .turn.by, .user_wrote > .ordered]')" '[1,"user",true]'
   # The coordinator's next word ends that, as ever.
   asks; equals "$(talks)" ""
-  # It's ended while that is still on its way.
-  rm "$copy"/dashboard/bin/heel-*; again; is_known; mkdir "$T/bin"
-  printf '#!/bin/sh\n: >"%s"\nexec sleep 30\n' "$T/hangs" >"$T/bin/curl"; chmod +x "$T/bin/curl"; echo '{"hook_event_name": "Stop"}' >"$T/input"
-  local began=$SECONDS
-  for one in 1 ""; do again; rm -f "$T/hangs"; alone=$one ended_at "$T/hangs" "$hook"; nobody_knows "with alone=$one"; done
-  (( SECONDS - began < 15 )) || fail "it waited for the download"
+}
+
+# The session ends, or Claude Code's time for a hook is over, while the program is still on its way.
+a_hook_is_ended_while_it_gets_the_program() {
+  lead; asks; cp "$TURN_FILE" "$T/kept"; local copy how began=$SECONDS its i; without_the_program; mkdir "$T/bin"; echo '{"hook_event_name": "Stop"}' >"$T/input"
+  printf '#!/bin/sh\necho $$ >"%s.new"; mv "%s.new" "%s"\nexec sleep 30\n' "$T/hangs" "$T/hangs" "$T/hangs" >"$T/bin/curl"; chmod +x "$T/bin/curl"
+  # By itself, with all that it has started, and twice in a row. Then the download is over too.
+  for how in alone=1 alone= again=0.003 again=0.003 again=0.003; do
+    again; is_known; rm -f "$T/hangs"; ( export "${how?}"; ended_at "$T/hangs" "$hook" ); nobody_knows "$how"
+    its=$(cat "$T/hangs"); for (( i = 0; i < 40; i++ )); do kill -0 "$its" 2>/dev/null || break; sleep 0.05; done
+    ! kill -0 "$its" 2>/dev/null || fail "the download goes on: $how"
+  done
+  (( SECONDS - began < 20 )) || fail "it waited for the download"
+  # Once the program is there, it writes that down by itself.
+  rm "$T/bin/curl"; publish "$copy"; again; local has program; locked
+  program=$(bash -c 'source "$1"; echo "$program"' _ "$copy/dashboard/binary.sh"); [[ ! -e $program ]] || fail "it's there"
+  "$hook" <"$T/input" >"$T/answer" 2>&1 & its=$!
+  until [[ -x $program ]]; do sleep 0.05; done; sleep 0.7
+  kill -TERM "$its"; sleep 0.2; unlocked; wait "$its" || fail "it failed" "$(cat "$T/answer")"
+  is_known; equals "$(kept .asked)" 1; [[ $(cat "$T/answer") == *'"hookEventName":"Stop"'* ]] || fail "$(cat "$T/answer")"
 }
 
 # A review ends without the program too, as heel-review's hook.sh says it, and that comes before the download.
@@ -361,6 +376,7 @@ check two_at_once_lose_nothing
 check a_file_of_another_version_isnt_read
 check a_reviewer_without_a_verdict_is_asked_for_it
 check without_the_program_a_review_ends_first
+check a_hook_is_ended_while_it_gets_the_program
 check nothing_ends_it_before_the_program_runs
 check a_session_gets_one_hook_and_its_file
 finish
