@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016  # the $names in single quotes are jq's
-# Sourced by handover.sh, wait-agent.sh, may-merge.sh, sweep.sh, start-agent.sh and review.sh: what is written down about the turns of
-# an agent, so that nobody has to read it off its screen. One small JSON file per agent, in the git
+# Sourced by handover.sh, wait-agent.sh, may-merge.sh, and hook.sh without the program: what is written down about the turns of an
+# agent, so that nobody has to read it off its screen. One small JSON file per agent, in the git
 # folder of its worktree: it's never committed, and goes away with the worktree. Only this computer
 # has it. Outside git it's in Heel's state folder.
 #

@@ -176,8 +176,8 @@ just sent to start a turn.
 How a turn ended and what was said comes from `hook.sh`, which Claude Code runs in each lead and worker. It keeps that
 in one small file per agent, in the git folder of its worktree: `turn.sh` says what's in it.
 
-`wait-agent.sh`, `quiet.sh` and the heel-cleanup skill's `sweep.sh` share
-`background-job.sh`, which finds a running background job on an agent's screen, for one without that hook and before a worktree is removed. How each
-kind of agent shows one is in `agents/`: for Claude Code in the footer, and nowhere else.
+`wait-agent.sh`, `quiet.sh` and the heel-cleanup skill's `sweep.sh` look for a running background job on an agent's screen, for one
+without that hook and before a worktree is removed. How each kind of agent shows one is in `agents/`: for Claude Code in the footer,
+and nowhere else.
 
 Requires `herdr`, `jq`, `git` and, for CI, `gh`.
