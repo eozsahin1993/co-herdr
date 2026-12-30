@@ -163,6 +163,15 @@ pub fn settle(id: &str, now: Option<&Review>) -> Result<()> {
     })?
 }
 
+/// Whether there is a verdict for that commit, whoever gave it: git has it, or it waits for that.
+pub fn has_verdict(review: &Review) -> bool {
+    let marks: &[&str] = if review.kind == Some(Kind::Check) { &["coordChecked", "coordSentBack"] } else { &["coordReviewed"] };
+    let (repo, branch) = (At(review.repo()), review.branch.as_deref().unwrap_or_default());
+    let waits = |id: &String| reviews::read(id).is_some_and(|other| other.said.is_some() && other.is_like(review));
+    review.commit.is_some() && marks.iter().any(|name| repo.mark(branch, name) == review.commit)
+        || reviews::all().iter().any(waits)
+}
+
 /// The final checks of the same commit that wait for git too. Its own is among them, with what its reviewer has said by now.
 fn others(review: &Review) -> Vec<(String, Review)> {
     let all = reviews::all().into_iter().filter_map(|id| reviews::read(&id).map(|one| (id, one)));

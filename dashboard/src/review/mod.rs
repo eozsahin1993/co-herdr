@@ -167,12 +167,14 @@ fn ended(event: &Event) -> Vec<Value> {
     let open = data::open();
     if event.name() == "SubagentStop" {
         let Some(its) = latest(&open, event.subagents_transcript()) else { return vec![] };
+        // Its verdict comes first, as Claude Code ends this after some seconds.
+        let answer = answered(its, event);
         // It has the change once more, as when it didn't see all of it at first: that one gets the verdict.
         let is_older = |(id, review): &&Open| *id != its.0 && !review.ended && !review.told && review.said.is_none();
         for (id, _) in open.iter().filter(is_older).filter(|(id, _)| data::is_in(id, event.subagents_transcript())) {
             let _ = done(id, None);
         }
-        return answered(its, event).into_iter().collect();
+        return answer.into_iter().collect();
     }
     let mut told = vec![];
     for one in &open {
@@ -202,9 +204,10 @@ fn ended(event: &Event) -> Vec<Value> {
                 let is_over = |running: Vec<&str>| (running.is_empty() || !is_new) && !running.into_iter().any(is_of);
                 if event.running().is_some_and(is_over) && !review.ended {
                     let answer = finish(id, None);
-                    // Whoever ran it alone has read it, and that counts for nothing. If it can't be written down that it's over, this isn't
+                    // Whoever ran it alone has read it, and that counts for nothing. Another one can have given a verdict. If it can't be written down that it's over, this isn't
                     // said, as it would be at the end of each turn.
-                    if answer.is_none() && event.name() == "Stop" && !data::is_in(id, event.transcript()) {
+                    let is_unsaid = || !data::is_in(id, event.transcript()) && !data::has_verdict(review);
+                    if answer.is_none() && event.name() == "Stop" && is_unsaid() {
                         told.push(json!({"decision": "block", "reason": view::nobody_said(id, review)}));
                     }
                     told.extend(answer);

@@ -365,13 +365,16 @@ fn a_verdict_is_kept_before_herdr_is_asked_for_anything() {
     let w = topic();
     reads(&w, Coordinator, "a1", "check");
     answers(&w, Coordinator, "a1", "verdict: ok", false);
+    // It had it twice, and each has a label.
+    reads(&w, Coordinator, "a2", "check");
     reads(&w, Coordinator, "a2", "check");
     let before = w.state().now;
     let calls = w.calls().len();
     w.says("herdr-hangs", "pane report-metadata");
     assert_eq!(answers(&w, Coordinator, "a2", "verdict: fix", false), Vec::<Value>::new());
-    assert_eq!((kept(&w), w.state().now - before), ([false, false, true], 5.0));
+    assert_eq!((kept(&w), w.state().now - before), ([false, false, true], 10.0));
     let calls = w.calls().split_off(calls);
+    assert!(calls.iter().any(|call| call.starts_with("herdr ")), "{calls:?}");
     let git_has = calls.iter().rposition(|call| call.contains(" config ")).unwrap();
     assert!(!calls[..=git_has].iter().any(|call| call.starts_with("herdr ")), "{calls:?}");
 }
@@ -1072,6 +1075,27 @@ fn a_reviewer_that_had_it_twice_has_said_it() {
         assert_eq!(answers(&w, Lead, "a1", &format!("verdict: {verdict}"), true), [] as [Value; 0]);
         assert_eq!(event(&w, Lead, "Stop", running(&[])), [] as [Value; 0], "{verdict}");
         assert_eq!(open(&w).1, 0);
+    }
+}
+
+/// As when the first one failed, or never saw its line and began again by itself.
+#[test]
+fn a_verdict_of_another_reviewer_counts_too() {
+    for (by, kind, verdict) in
+        [(Lead, "diff", "ok"), (Lead, "diff", "fix"), (Coordinator, "check", "ok"), (Coordinator, "check", "fix")]
+    {
+        let w = topic();
+        by.is(&w);
+        assert_eq!(says(&[kind, "feat/x"]).1, 0);
+        reads(&w, by, "a2", kind);
+        assert_eq!(answers(&w, by, "a2", &format!("verdict: {verdict}"), false), [] as [Value; 0]);
+        w.passes(60);
+        assert_eq!(event(&w, by, "Stop", running(&[])), [] as [Value; 0], "{kind} {verdict}");
+        assert_eq!(open(&w).1, 0);
+        // Not for the commit after it.
+        w.commit("feat/x");
+        assert_eq!(says(&[kind, "feat/x"]).1, 0);
+        assert_eq!(event(&w, by, "Stop", running(&[]))[0]["decision"], "block", "{kind} {verdict}");
     }
 }
 
