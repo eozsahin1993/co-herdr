@@ -145,7 +145,7 @@ herdr_has() {
 
 # fetched <clone>: the only program there is the one that belongs to it.
 fetched() {
-  local name; name=heel-panes-$(key_of "$1")
+  local name; name=heel-$(key_of "$1")
   equals "$(cd "$1/dashboard/bin" && echo *)" "$name $(cd "$1/dashboard/bin" && echo settings-*)"
   equals "$(readlink "$1"/dashboard/bin/settings-*)" "$name"
   "$1/dashboard/bin/$name" theme >/dev/null || fail "it doesn't run"
@@ -155,8 +155,8 @@ the_program_is_fetched_and_goes_with_the_clone() {
   local clone="$T/heel"
   copy "$clone"; publish "$clone"; herdrs_skill
   dry_run_of "$clone"; has "would download file://$T/panes/panes-"
-  passes "$clone/install.sh"; has "installed $clone/dashboard/bin/heel-panes-"; fetched "$clone"
-  passes "$clone/install.sh"; has "ok       $clone/dashboard/bin/heel-panes-"
+  passes "$clone/install.sh"; has "installed $clone/dashboard/bin/heel-"; fetched "$clone"
+  passes "$clone/install.sh"; has "ok       $clone/dashboard/bin/heel-"
   # A git pull that changes the program: the next pane gets the new one.
   echo "// changed" >>"$clone/agents/claude.rs"; publish "$clone"
   passes "$clone/dashboard/pane.sh" usage --once
@@ -164,7 +164,7 @@ the_program_is_fetched_and_goes_with_the_clone() {
   # herdr's bar can't wait for it: it's there a moment later.
   echo "// again" >>"$clone/agents/claude.rs"; publish "$clone"
   exits 1 "$clone/bin/heel" bar; has "is being fetched"
-  local new; new="$clone/dashboard/bin/heel-panes-$(key_of "$clone")"
+  local new; new="$clone/dashboard/bin/heel-$(key_of "$clone")"
   for _ in {1..50}; do [[ ! -x $new ]] || break; sleep 0.1; done
   passes "$clone/bin/heel" bar
   # One that changes something else needs nothing new.
@@ -216,12 +216,12 @@ what_went_wrong_with_a_download_is_said() {
   breaks "23 200 Failure writing output to destination" 3 "Failure writing output" "Is there room on the disk?"
   breaks "0 200 <html>log in</html>" 3 "isn't the list of checksums" "want you to log in first?"
   # That it isn't there is an answer: once is enough.
-  breaks "22 404 The requested URL returned error: 404" 1 "isn't published yet"
+  ends=4 breaks "22 404 The requested URL returned error: 404" 1 "isn't published yet"
 }
 # breaks <what curl does> <how often it's asked> <words>...
 breaks() {
   local times=$2; curl_says "$1" "$1" "$1" "$1"; shift 2
-  PATH="$T/bin:$PATH" exits 1 "$clone/dashboard/fetch.sh"; in_words "$@"
+  PATH="$T/bin:$PATH" exits "${ends:-1}" "$clone/dashboard/fetch.sh"; in_words "$@"
   equals "$(wc -l <"$T/asked" | tr -d ' ')" "$times"; equals "$(ls "$clone/dashboard/bin")" ""
 }
 # curl_says <what>...: the next calls of the curl in $T/bin: "<exit status> <http status> <words>", with status 0 the words are the
@@ -244,7 +244,7 @@ END
 
 a_file_with_a_wrong_checksum_is_never_kept_or_run() {
   local clone="$T/heel" file; copy "$clone"; publish "$clone" 0000; export HEEL_FETCH_PAUSE=0
-  for file in "$T"/panes/*/heel-panes-*; do printf '#!/bin/sh\ntouch "%s"\n' "$T/ran" >"$file"; done
+  for file in "$T"/panes/*/heel-*; do printf '#!/bin/sh\ntouch "%s"\n' "$T/ran" >"$file"; done
   exits 1 "$clone/dashboard/fetch.sh"; has "its checksum is wrong"
   [[ ! -e $T/ran ]] || fail "it ran"
   equals "$(ls -A "$clone/dashboard/bin")" ""

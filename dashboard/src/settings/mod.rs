@@ -1,5 +1,5 @@
 //! The settings: which are in force, the table to change them in, and the commands of skills/heel-settings/settings.sh, which
-//! hands them on to `heel-panes settings.sh <folder of the settings> …`. The panes use them without starting anything.
+//! hands them on to `heel settings.sh <folder of the settings> …`. The panes use them without starting anything.
 //!
 //! data/ has their files and the agents they are for, who reads and writes them for a command or for the table, and how
 //! settings.sh prints and ends. logic/ has what there is to set, what a file says, which value is in force, what becomes of a
@@ -10,11 +10,11 @@ pub mod data;
 pub mod logic;
 mod view;
 
+use crate::pane::Screen;
 use crate::press::{Press, Then};
 use crate::ui::draw::Line;
 use crate::ui::live::Beat;
 use crate::ui::theme::Palette;
-use crate::Screen;
 use data::place::Place;
 use logic::in_force::Project;
 use logic::table::State;

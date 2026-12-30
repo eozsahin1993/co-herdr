@@ -7,6 +7,7 @@
 #
 # CI builds it for each change of its sources on main (.github/workflows/panes.yml), and
 # publishes it as the release panes-<checksum of the sources>.
+# It exits with 3 if this machine never gets a ready-made one, and with 4 if it isn't published yet.
 set -euo pipefail
 # shellcheck source=dashboard/binary.sh
 source "$(dirname "$0")/binary.sh"
@@ -16,7 +17,7 @@ source "$(dirname "$0")/settings-program.sh"
 # Those of earlier versions go: a pane that still runs one keeps it.
 clear_others() {
   local old
-  for old in "$program_dir"/bin/heel-panes-* "$program_dir"/bin/settings-*; do
+  for old in "$program_dir"/bin/heel-* "$program_dir"/bin/settings-*; do
     [[ $old != "$program" && $old != "$settings_program" ]] || continue
     # A link that another process is just making (link_settings).
     if [[ $old =~ /settings-[0-9a-f]+\.([0-9]+)$ ]] && kill -0 "${BASH_REMATCH[1]}" 2>/dev/null; then continue; fi
@@ -30,7 +31,7 @@ fi
 from="${HEEL_PANES_URL:-https://github.com/eozsahin1993/herdr-heel/releases/download}/panes-$program_key"
 if [[ ${1:-} == --dry-run ]]; then echo "would download $from for this machine, to $program"; exit 0; fi
 
-# fail <what happened> <what to do> [<exit status>]: 3 if this machine never gets a ready-made one.
+# fail <what happened> <what to do> [<exit status>]
 fail() {
   printf 'missing  the program that reads the settings and draws the panes: %s\n         %s\n' "$1" "$2" >&2
   exit "${3:-1}"
@@ -50,9 +51,9 @@ if command -v sha256sum >/dev/null; then sum=(sha256sum); else sum=(shasum -a 25
 mkdir -p "$program_dir/bin"
 temp=$(mktemp -d "$program_dir/bin/new.XXXXXX")
 trap 'rm -rf "$temp"' EXIT
-name="heel-panes-$machine"
+name="heel-$machine"
 echo "getting  the program that reads the settings and draws the panes, for $machine" >&2
-# get <file>: or it says in $why what went wrong, and in $todo what to do. 2 if it isn't there, so that no second try helps.
+# get <file>: or it says in $why what went wrong, and in $todo what to do. 4 if it isn't there, so that no second try helps.
 get() {
   local code status=0
   code=$(curl -fsSL --connect-timeout 10 --max-time 120 -w '%{http_code}' -o "$temp/$1" "$from/$1" 2>"$temp/problem") || status=$?
@@ -61,7 +62,7 @@ get() {
   if [[ $code == 404 || $status == 37 ]]; then
     why="it isn't published yet for this version ($program_key)"
     todo="CI builds it within minutes of a change on main: then run $program_dir/fetch.sh. For a change of your own: $build"
-    return 2
+    return 4
   fi
   todo="Run this again: $program_dir/fetch.sh"
   if [[ $code == [45]* ]]; then why="the download failed, as the server answered with the error $code"; return 1; fi
@@ -96,7 +97,7 @@ for try in 1 2 3; do
   [[ $status -eq 1 && $try -lt 3 ]] || break
   sleep $((try * ${HEEL_FETCH_PAUSE:-1}))
 done
-[[ $status -eq 0 ]] || fail "$why" "$todo"
+[[ $status -eq 0 ]] || fail "$why" "$todo" "$status"
 chmod 755 "$temp/$name"
 "$temp/$name" theme >/dev/null 2>&1 || fail "the ready-made one doesn't run on this machine" "$build" 3
 

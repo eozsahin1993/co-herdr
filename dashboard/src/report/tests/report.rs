@@ -1,12 +1,12 @@
 //! The report in a made-up world: what each row says, from what herdr, git and GitHub answer, and what changes as time
 //! passes. With the real git and in a real terminal it's in tests/test-report.sh.
 
+use crate::pane::{Around, Screen};
 use crate::report::Report;
 use crate::shown::Shown;
 use crate::ui::draw::{paint_plain, s};
 use crate::ui::theme::OWN;
 use crate::world::{and, checks, World, BEGIN, MAIN};
-use crate::{Around, Screen};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::process::Command;

@@ -78,7 +78,7 @@ over three, with `tests/run.sh --part 0/3` and so on. A new test file, or a new 
   fails with what to do. That's so for a branch from before this, for `[skip ci]` in any commit of the push, and for a push that
   GitHub lost.
 
-CI builds the panes' program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
+CI builds the program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
 comes to `main` (`panes.yml`). A real Mac only starts both of those for a release, before it's published.
 
 Before it publishes them, `panes.yml` runs the tests of the settings and the panes with the one it built for Linux on ARM. If one
@@ -110,13 +110,13 @@ For example, `report/data/project.rs` gets GitHub's `CHANGES_REQUESTED` for a pu
 `Review::ChangesRequested` of it, and `report/view/` makes that a red ✗ in the pane and "changes requested" in the chat. What a
 key does is logic too, and so is the selected row; what moves by itself is the view's. A change of how something looks then
 touches only a view. `tests/test-windows.sh` finds what is mixed, also in a new window: that gets such a folder, with a type that
-is a `Screen`, and `main.rs` starts it by its name. So that it sees where each name is from, those parts have no `use super::*`,
-and no other name for a module, as in `use crate as c`.
+is a `Screen`, and `pane.rs` opens it, for its line in `main.rs`. So that it sees where each name is from, those parts have no
+`use super::*`, and no other name for a module, as in `use crate as c`.
 
 What else more than one window uses is beside those folders, and what they draw with is in `ui/`. That knows only the terminal, and
 the same test finds what asks, writes or starts anything else there: `colors.rs` reads what the colors go by, `go.rs` does what a
 click asks for, and `agents/claude-theme.rs` writes Claude Code's theme. Only what a setting is, and which
-value is in force, is in `settings/` for all: `main.rs` and the report take that from there.
+value is in force, is in `settings/` for all: `pane.rs` and the report take that from there.
 
 Every color comes from `dashboard/src/ui/theme.rs`, so that it follows herdr's theme: write none anywhere else.
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from

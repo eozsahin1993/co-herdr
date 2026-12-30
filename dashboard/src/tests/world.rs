@@ -6,10 +6,10 @@
 //! real git, a real terminal and herdr's real socket are in tests/test-report.sh and tests/test-sidebar.sh.
 
 use crate::ask::{End, Why};
+use crate::pane::Screen;
 use crate::report::Report;
 use crate::settings::data::place::Place;
 use crate::shown::Shown;
-use crate::Screen;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};

@@ -5,6 +5,7 @@ mod data;
 pub mod logic;
 mod view;
 
+use crate::pane::Screen;
 use crate::settings::data::watch::Watch;
 use crate::shown::Shown;
 use crate::system::every;
@@ -13,7 +14,6 @@ use crate::time::now;
 use crate::ui::draw::Line;
 use crate::ui::live::Beat;
 use crate::ui::theme::{self, Palette};
-use crate::Screen;
 use data::looks::Looks;
 use data::sidebar::Sidebar;
 use logic::facts::{Listed, Trouble};

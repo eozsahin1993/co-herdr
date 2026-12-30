@@ -66,10 +66,10 @@ terminal=$(id_of terminal) report=$(id_of report) usage=$(id_of usage)
 flag=""; if $no_repo; then flag=" --no-repo"; fi
 
 # runs <pane> <name>: whether the pane already runs that screen of the dashboard. It was
-# dashboard.py until December 2026: one that still runs counts.
+# dashboard.py until December 2026, and then heel-panes-<checksum>: one that still runs counts.
 runs() {
   info "$1" | jq -e --arg name "$2" \
-    'any(.foreground_processes[]?; (.cmdline // "") | test("(dashboard\\.py|pane\\.sh|show\\.sh|/heel|/heel-panes-[0-9a-f]+) " + $name))' >/dev/null
+    'any(.foreground_processes[]?; (.cmdline // "") | test("(dashboard\\.py|pane\\.sh|show\\.sh|/heel|/heel(-panes)?-[0-9a-f]+) " + $name))' >/dev/null
 }
 # ready <pane>: whether its own shell, and nothing else, is in front, in the coordinator's folder.
 ready() {

@@ -43,8 +43,8 @@ publish() {
   mkdir -p "$folder"; : >"$folder/SHA256SUMS"
   sum=${2:-$( (sha256sum 2>/dev/null || shasum -a 256) <"$program" | awk '{ print $1 }')}
   for machine in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
-    cp "$program" "$folder/heel-panes-$machine"
-    echo "$sum  heel-panes-$machine" >>"$folder/SHA256SUMS"
+    cp "$program" "$folder/heel-$machine"
+    echo "$sum  heel-$machine" >>"$folder/SHA256SUMS"
   done
 }
 # key_of <clone>: what its program is named after.

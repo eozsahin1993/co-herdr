@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # what it sets is for the script that sources it
-# Sourced: where the panes' program is, in $program. It's written in Rust, in src/ here and in
-# agents/, and ready-made for each machine: fetch.sh gets it, and build.sh builds it. It reads and changes the settings too:
-# for that, see settings-program.sh.
+# Sourced: where Heel's program is, in $program. It draws the panes, and does what has moved into it from the scripts. It's written
+# in Rust, in src/ here and in agents/, and ready-made for each machine: fetch.sh gets it, and build.sh builds it. It reads and
+# changes the settings too: for that, see settings-program.sh.
 #
 # Its name has a checksum of its sources, all but the tests (sources.sh). So a clone only ever runs the program that belongs to
 # it, whatever commit it's at, and after a `git pull` that changed the sources it gets the new one.
@@ -16,7 +16,14 @@ program_key=$(
   cat Cargo.toml Cargo.lock ../agents/*.rs "${rust[@]}" | git hash-object --stdin
 ) || program_key=""
 program_key=${program_key:0:12}
-program="$program_dir/bin/heel-panes-$program_key"
+program="$program_dir/bin/heel-$program_key"
+
+# run_program <words>: the program, in place of the script that calls this. If it isn't there, as after a `git pull` that changed it,
+# it's fetched right here.
+run_program() {
+  if [[ ! -x $program ]]; then "$program_dir/fetch.sh" >&2 || exit 1; fi
+  exec "$program" "$@"
+}
 
 # fetch_later: for what can't wait for the program or say that it's missing, such as herdr's bar.
 # It's fetched in the background for the next time, and tried again only after two minutes.

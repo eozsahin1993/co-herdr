@@ -55,7 +55,7 @@ if ! curl -fsSLI -o /dev/null "https://github.com/eozsahin1993/herdr-heel/releas
   echo "note  the panes' program $key isn't published, so this has a stand-in for it"
   mkdir -p "$work/panes/panes-$key"; export HEEL_PANES_URL="file://$work/panes"
   (cd "$work/panes/panes-$key" && for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
-    printf '#!/bin/sh\ncase "$*" in "settings --start") echo "how it will work here"; read -r _ ;; *" get Resume") echo on ;; esac\n' >"heel-panes-$name"; sha256sum "heel-panes-$name" 2>/dev/null || shasum -a 256 "heel-panes-$name"
+    printf '#!/bin/sh\ncase "$*" in "settings --start") echo "how it will work here"; read -r _ ;; *" get Resume") echo on ;; esac\n' >"heel-$name"; sha256sum "heel-$name" 2>/dev/null || shasum -a 256 "heel-$name"
   done >SHA256SUMS)
 fi
 # shellcheck disable=SC2016  # that bash's own arguments

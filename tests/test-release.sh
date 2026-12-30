@@ -179,15 +179,15 @@ both_mac_programs_must_start() {
   released "panes-$program_key" prerelease
   mkdir "$FAKE/programs"
   # shellcheck disable=SC2016  # those are for the program
-  for name in arm64 x86_64; do printf '#!/bin/sh\necho "%s $1" >>"$FAKE/started"\n' "$name" >"$FAKE/programs/heel-panes-macos-$name"; done
-  sums() { (cd "$FAKE/programs" && shasum -a 256 heel-panes-*) >"$T/sums"; mv "$T/sums" "$FAKE/programs/SHA256SUMS"; }
+  for name in arm64 x86_64; do printf '#!/bin/sh\necho "%s $1" >>"$FAKE/started"\n' "$name" >"$FAKE/programs/heel-macos-$name"; done
+  sums() { (cd "$FAKE/programs" && shasum -a 256 heel-*) >"$T/sums"; mv "$T/sums" "$FAKE/programs/SHA256SUMS"; }
   sums
-  passes "$release" start; has "heel-panes-macos-arm64 starts"; has "heel-panes-macos-x86_64 starts"
+  passes "$release" start; has "heel-macos-arm64 starts"; has "heel-macos-x86_64 starts"
   [[ $(cat "$FAKE/started") == $'arm64 theme\nx86_64 theme' ]] || fail "not both were started: $(cat "$FAKE/started")"
   # One that is signed wrong is killed as it starts.
-  printf '#!/bin/sh\nkill -9 $$\n' >"$FAKE/programs/heel-panes-macos-x86_64"
+  printf '#!/bin/sh\nkill -9 $$\n' >"$FAKE/programs/heel-macos-x86_64"
   exits 1 "$release" start; has "isn't the one that was built"
-  sums; exits 1 "$release" start; has "heel-panes-macos-x86_64 of panes-$program_key doesn't start"
+  sums; exits 1 "$release" start; has "heel-macos-x86_64 of panes-$program_key doesn't start"
   OS=Linux exits 1 "$release" start; has "needs a Mac"
 }
 

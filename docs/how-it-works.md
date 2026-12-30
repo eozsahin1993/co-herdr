@@ -321,8 +321,8 @@ without herdr's command, `get.sh` links the plugin from Heel's own folder. herdr
 
 ### The panes' program
 
-A small program, `dashboard/bin/heel-panes-<checksum>` in the clone, draws the report and usage panes, and reads and changes the
-settings. You don't need Rust:
+A small program, `dashboard/bin/heel-<checksum>` in the clone, draws the report and usage panes, and reads and changes the
+settings. The scripts move into it one by one. You don't need Rust:
 `install.sh` downloads the one for your machine (a Mac or Linux, on ARM or x86-64) from this repo's releases, and checks
 it against the checksum there. It's named after a checksum of its own sources, so every commit has the one that belongs to
 it, not only a release: CI publishes a new one within minutes when a change on `main` touches those sources. If there is
@@ -330,5 +330,8 @@ none for you, `install.sh`, the panes and `settings.sh` say what to do.
 
 Without it no setting can be read, so no coordinator, lead or worker starts and nothing is merged, rather than going by the
 defaults. So `settings.sh` gets the program itself when it isn't there, and `heel update` gets the new version's before it
-changes anything. After a change of the panes alone, the settings are read with the program from before until the new one is
+changes anything. On `main` it takes the newest commit that has one, so in the minutes after a merge the one before. It never goes
+back: whoever works on Heel and gets a commit with git has exactly that, and builds its program with `dashboard/build.sh`.
+
+After a `git pull` that changed the panes alone, the settings are read with the program from before until the new one is
 there: `dashboard/bin/settings-<checksum>` is a link to it, by a checksum of only the sources that know the settings.
