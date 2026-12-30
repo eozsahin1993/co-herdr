@@ -40,6 +40,15 @@ fn usage() -> ! {
 /// being typed, its hook has it. Never both: whoever gives it says so first, under the lock of that file.
 pub fn tells(agent: &str, text: &str) -> Result<Told, No> {
     let its = Its::find(agent)?;
+    // One after the other, as its hook goes by that: if a later one came, an earlier one is lost.
+    match data::alone(|| sends(&its, text))? {
+        Err(No::Unread) if its.reads(text) => Ok(Told::Read),
+        told => told,
+    }
+}
+
+/// It's unread if it was typed just now, and can be read any moment.
+fn sends(its: &Its, text: &str) -> Result<Told, No> {
     if !its.has_hooks() {
         return its.types(text).map(|()| Told::Typed);
     }
@@ -61,10 +70,7 @@ pub fn tells(agent: &str, text: &str) -> Result<Told, No> {
         return if its.state().is_ok_and(|state| state == "blocked") { Ok(Told::Kept) } else { its.has_no(n, no) };
     }
     if state == "working" {
-        return Ok(Told::Queued);
-    }
-    if its.reads(n) {
-        Ok(Told::Read)
+        Ok(Told::Queued)
     } else {
         Err(No::Unread)
     }

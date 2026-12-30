@@ -57,16 +57,57 @@ fn what_comes_as_it_was_typed_is_read() {
 /// Claude Code can make one prompt of two.
 #[test]
 fn two_can_come_at_once() {
+    let pasted = format!("<pasted_content id=\"a\">{MORE}</pasted_content id=\"a\">\n{ORDER}\n{ORDER}");
     let both = format!(
         "<pasted_content id=\"a\">{ORDER}</pasted_content id=\"a\">\n<pasted_content id=\"b\">{MORE}</pasted_content id=\"b\">"
     );
-    for prompt in [format!("{ORDER}\n{MORE}"), both] {
+    for prompt in [format!("{ORDER}\n{MORE}"), both, pasted] {
         let its = lead();
         told(&its, &[(ORDER, false), (MORE, false)]);
         its.prompt(&prompt);
         assert_eq!((unread(&its), its.talks()), (vec![], false), "{prompt}");
         its.is_by(By::Coordinator, true);
     }
+}
+
+/// The first one was lost, or it's still to come.
+#[test]
+fn one_can_begin_with_another() {
+    let longer = format!("{ORDER} on the branch");
+    let its = lead();
+    told(&its, &[(ORDER, false), (&longer, false)]);
+    is_given(&its, "UserPromptSubmit", json!({"prompt": longer}), &[ORDER]);
+    assert!(!its.talks());
+    its.is_by(By::Coordinator, true);
+    let its = lead();
+    told(&its, &[(&longer, false), (ORDER, false)]);
+    its.prompt(&longer);
+    assert_eq!((unread(&its), its.talks()), (vec![(2, false)], false));
+}
+
+/// The user wrote in between. So it's about the later one, whichever comes first.
+#[test]
+fn an_earlier_one_never_takes_back_what_a_later_one_says() {
+    let its = lead();
+    told(&its, &[(MORE, false)]);
+    its.w.passes(1);
+    its.prompt("what does this do?");
+    its.stops(json!({}));
+    its.w.passes(1);
+    told(&its, &[(ORDER, false)]);
+    let at = its.w.state().now;
+    is_given(&its, "UserPromptSubmit", json!({"prompt": ORDER}), &[MORE]);
+    assert_eq!((its.record().ordered, its.talks()), (Some(at), false));
+    its.is_by(By::Coordinator, true);
+    its.is_sent_back(json!({}));
+    // Nor is it from a time to come, if the clock was set back: what the user writes now is later.
+    let its = lead();
+    its.prompt(ORDER);
+    let now = its.w.state().now;
+    its.change(|record| record.ordered = Some(now + 600.0));
+    told(&its, &[(MORE, true)]);
+    is_given(&its, "Stop", json!({}), &[MORE]);
+    assert_eq!(its.record().ordered, Some(its.w.state().now));
 }
 
 /// What the user had begun to type there is sent with it.

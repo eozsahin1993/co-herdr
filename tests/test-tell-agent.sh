@@ -12,7 +12,8 @@ pane() {
   export ITS_FILE=$TURN_FILE ITS_HOOK=$hook; unset TURN_FILE; mkdir "$T/bin"
   # shellcheck disable=SC2016  # for the script that it writes
   printf '%s\n' '#!/usr/bin/env bash' 'if [[ "$1 $2" == "agent prompt" ]]; then' \
-    '  jq -nc --arg text "$4" "{hook_event_name: \"UserPromptSubmit\", prompt: \$text}" | TURN_FILE=$ITS_FILE "$ITS_HOOK" >/dev/null' \
+    '  [[ $4 != *slowly* ]] || { : >"$ITS_FILE.typing"; sleep 0.7; }' \
+    '  jq -nc --arg text "$4" "{hook_event_name: \"UserPromptSubmit\", prompt: \$text}" | TURN_FILE=$ITS_FILE "$ITS_HOOK" >>"$ITS_FILE.given"' \
     'fi' "exec \"$root/tests/fakes/herdr\" \"\$@\"" >"$T/bin/herdr"
   chmod +x "$T/bin/herdr"; export PATH="$T/bin:$PATH"
 }
@@ -27,6 +28,14 @@ an_idle_lead_says_that_it_has_read_it() {
   passes "$tell" feat-x - <<<$'one\n\ntwo'; equals "$out" "feat-x has read it"
   equals "$(jq -r '.orders[-1].text' "$ITS_FILE")" $'From the coordinator: one\n\ntwo'
   TURN_FILE="$T/mine" passes "$tell" feat-x "go on"; called "herdr agent prompt feat-x From your lead: go on"
+}
+
+# Else its hook would take the first for lost, and give it that besides.
+two_at_once_come_one_after_the_other() {
+  lead; pane; "$tell" feat-x "slowly" >"$T/first" & local first=$!
+  until [[ -e $ITS_FILE.typing ]]; do kill -0 "$first" 2>/dev/null || fail "it was never typed"; sleep 0.05; done
+  passes "$tell" feat-x "and that"; equals "$out" "feat-x has read it"; wait "$first"; equals "$(cat "$T/first")" "feat-x has read it"
+  equals "$(cat "$ITS_FILE.given")" ""; equals "$(orders)" '[[2,false,true]]'
 }
 
 one_that_doesnt_read_it_is_named() {
@@ -63,6 +72,7 @@ wrong_calls_are_refused() {
 }
 
 check an_idle_lead_says_that_it_has_read_it
+check two_at_once_come_one_after_the_other
 check one_that_doesnt_read_it_is_named
 check a_blocked_one_gets_it_with_the_users_answer
 check or_at_the_end_of_its_turn

@@ -41,8 +41,6 @@ pub enum Stands {
     Runs,
     /// Its next turn comes by itself, as a job of its own runs or a wake-up is due.
     Waits,
-    /// Its next turn comes any moment, as it was told something and hasn't read it yet. If it doesn't come, its last one is over.
-    Unread,
     /// It can't be read.
     Unknown,
 }
@@ -61,10 +59,14 @@ impl Seen {
         let Some(record) = self.record() else { return Stands::Unknown };
         match &record.turn {
             Some(turn) if turn.ended.is_none() => Stands::Runs,
-            _ if record.unread().next().is_some() => Stands::Unread,
             Some(turn) if turn.is_done() && turn.holds() && self.given().is_none() => Stands::Waits,
             _ => Stands::Over,
         }
+    }
+
+    /// Whether its next turn comes any moment, as something was typed into its pane that it hasn't read. If it doesn't come, that's lost.
+    pub fn has_unread(&self) -> bool {
+        self.record().is_some_and(|record| record.unread().any(|order| !order.kept))
     }
 
     pub fn is_unfinished(&self) -> bool {

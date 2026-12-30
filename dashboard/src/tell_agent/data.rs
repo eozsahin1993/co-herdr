@@ -1,7 +1,7 @@
 //! The agent that is told something: its state in herdr, and what is written down about its turns.
 
 use super::logic::{No, Told};
-use crate::ask::{herdr, pause, set, turns};
+use crate::ask::{herdr, lock::locked, pause, set, turns};
 use crate::shared::turn::{Order, Record};
 use crate::time::now;
 use std::path::PathBuf;
@@ -14,6 +14,11 @@ const LOOK: Duration = Duration::from_millis(100);
 /// Whether a lead or a worker asks for this. A coordinator has no such file.
 pub fn is_a_lead() -> bool {
     set("TURN_FILE").is_some_and(|file| !file.is_empty())
+}
+
+/// Does that while nobody else tells an agent something.
+pub fn alone<T>(work: impl FnOnce() -> T) -> Result<T, No> {
+    locked("tell-agent", work).map_err(|failed| No::Failed(failed.to_string()))
 }
 
 pub struct Its<'a> {
@@ -81,7 +86,7 @@ impl<'a> Its<'a> {
     }
 
     /// Waits until its hook has seen that one.
-    pub fn reads(&self, n: i64) -> bool {
+    pub fn reads(&self, text: &str) -> bool {
         let limit = set("TELL_WAIT").and_then(|limit| limit.parse().ok()).unwrap_or(LIMIT);
         let looks = (limit / LOOK.as_secs_f64()).ceil() as u32;
         (0..=looks).any(|look| {
@@ -89,7 +94,7 @@ impl<'a> Its<'a> {
                 pause(LOOK);
             }
             let notes = turns::last_known(&self.file);
-            notes.record().is_some_and(|record| record.unread().all(|order| order.n != Some(n)))
+            notes.record().is_some_and(|record| record.unread().all(|order| order.text.as_deref() != Some(text)))
         })
     }
 }

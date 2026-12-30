@@ -2,6 +2,7 @@
 
 use crate::shared::turn::{comes_by_itself, Answer, By, How, Order, Record, Role, Turn, Wait};
 use serde_json::{json, Map, Value};
+use std::cmp::Reverse;
 
 /// How much is kept of what it waits for.
 const WHAT: usize = 200;
@@ -240,29 +241,27 @@ fn bare(text: &str) -> String {
     bare
 }
 
-/// What a prompt has brought of what was typed for it.
-struct Came {
-    /// Nothing else is in it.
-    alone: bool,
-}
-
 /// Those of its orders that this prompt has in it are read. One that was typed before those and isn't is lost, as its pane takes one
-/// after the other: the hook has to give it that.
-fn comes(record: &mut Record, role: &Role, prompt: &str, now: f64) -> Option<Came> {
+/// after the other: the hook has to give it that. Whoever wrote the prompt then, if it has any: what else is in it is the user's.
+fn comes(record: &mut Record, role: &Role, prompt: &str, now: f64) -> Option<By> {
     let mut left = bare(prompt);
+    let text = |order: &Order| order.text.clone().unwrap_or_default();
+    let mut all: Vec<_> =
+        record.orders.iter_mut().filter(|order| order.read.is_none()).map(|order| (bare(&text(order)), order)).collect();
+    // One can begin with all of another. And each can be there twice, if it was sent again.
+    all.sort_by_key(|(its, _)| Reverse(its.len()));
     let mut read = vec![];
-    for order in record.orders.iter_mut().filter(|order| order.read.is_none()) {
-        let its = bare(order.text.as_deref().unwrap_or_default());
-        if let Some(at) = left.find(&its).filter(|_| !its.is_empty()) {
-            left.replace_range(at..at + its.len(), "");
+    for (its, order) in all.into_iter().filter(|(its, _)| !its.is_empty()) {
+        if left.contains(&its) {
+            left = left.replace(&its, "");
             order.read = Some(now);
             read.push(order.clone());
         }
     }
-    let last = read.iter().filter_map(|order| order.n).max()?;
-    record.orders.iter_mut().filter(|order| order.read.is_none() && order.n < Some(last)).for_each(|order| order.kept = true);
+    let last = read.iter().max_by_key(|order| order.n)?;
+    record.orders.iter_mut().filter(|order| order.read.is_none() && order.n < last.n).for_each(|order| order.kept = true);
     read.iter().for_each(|order| was_told(record, role, order, now));
-    Some(Came { alone: left.is_empty() })
+    Some(if left.is_empty() { writer(role, &text(last), false) } else { By::User })
 }
 
 /// What only the hook can give it is read with that.
@@ -276,9 +275,13 @@ fn gives(record: &mut Record, role: &Role, now: f64) -> Vec<String> {
     given.into_iter().filter_map(|order| order.text).collect()
 }
 
-/// It counts from when it was told that, as the user can have written or answered since. The turn is about that from now on.
+/// It counts from when it was told that, as the user can have written or answered since, but not from before what it was told last. The
+/// turn is about that from now on.
 fn was_told(record: &mut Record, role: &Role, order: &Order, now: f64) {
-    let (at, by) = (order.at.unwrap_or(now), writer(role, order.text.as_deref().unwrap_or_default(), false));
+    let (at, by) = (
+        order.at.unwrap_or(now).max(record.ordered.unwrap_or_default()).min(now),
+        writer(role, order.text.as_deref().unwrap_or_default(), false),
+    );
     if let Some(turn) = record.turn.as_mut().filter(|turn| turn.ended.is_none()) {
         (turn.by, turn.due) = (Some(by.clone()), false);
     }
@@ -382,16 +385,12 @@ fn unpasted(prompt: &str) -> (&str, &str) {
     (text.trim_start(), end.map_or("", |(_, more)| more))
 }
 
-fn prompted(record: &mut Record, role: &Role, prompt: &str, told: Option<Came>, now: f64) {
+fn prompted(record: &mut Record, role: &Role, prompt: &str, told: Option<By>, now: f64) {
     let waits = record.turn.iter().flat_map(|turn| &turn.waits);
     let scheduled: Vec<Wait> = waits.filter(|wait| is_scheduled(wait)).cloned().collect();
     let text = kept(unpasted(prompt).0);
     let came: Vec<&Wait> = scheduled.iter().filter(|wait| wait.what.as_deref() == Some(&text)).collect();
-    // What is typed beside what it was told is the user's.
-    let by = match told {
-        Some(Came { alone: false }) => By::User,
-        _ => writer(role, prompt, !came.is_empty()),
-    };
+    let by = told.clone().unwrap_or_else(|| writer(role, prompt, !came.is_empty()));
     match &mut record.turn {
         Some(turn) if turn.ended.is_none() => {
             if by != By::Itself {

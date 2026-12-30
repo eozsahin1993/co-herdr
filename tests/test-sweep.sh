@@ -561,6 +561,7 @@ a_named_pull_request_hides_nothing_else() {
   jq -c '.ordered = 1772410000' "$T/through" >"$turns/feat-x.json"; verdict "read" feat/x "all in main, but $named"; rm "$turns/feat-x-tests.json"
   jq -c '.handover = {state: "stuck", at: 1772409600, turn: 1}' "$T/through" >"$turns/feat-x.json"; stays_with "its lead handed over as stuck at "
   jq -c '.turn.how = "died"' "$T/through" >"$turns/feat-x.json"; stays_with "its lead was in the middle of its work, or waits for a job"
+  jq -c '.orders = [{n: 1, at: 1772409600, text: "do it"}]' "$T/through" >"$turns/feat-x.json"; stays_with "its lead hasn't read yet what it was told last"
   : >"$turns/feat-x.json"; echo '{"version": 1, "session": "abc-1", "ordered": 1772409600}' >"$turns/feat-x-tests.json"; stays_with "nobody knows whether the user wrote to feat-x, "; rm "$turns/feat-x-tests.json"
   # Nor does it hide another pull request, or that nobody can tell the rest.
   cp "$T/through" "$turns/feat-x.json"; git branch -q feat/z; git push -q origin feat/z; pull open feat/z 9

@@ -21,10 +21,10 @@ As a coordinator to a lead, and as a lead to a worker. It puts before it who it'
 
 - `has read it`.
 - `is working`: it reads it between two steps, or right after this turn.
-- `is blocked`: its question stays open, and it gets this as soon as it goes on. Don't send it again.
+- `is blocked`: its question stays open, and it gets this with the user's answer, or at the end of its turn. Don't send it again.
 
-If it fails, it says whether to look at its pane or to send it again. In each of these cases start a wait: it goes on until the
-turn after that is over, and says so if the agent never read it. The brief itself goes with `herdr agent prompt`.
+If it fails, it says whether to look at its pane or to send it again. Otherwise start a wait, with `--next` for a blocked one: it
+returns when the turn after that is over, and names what the agent hasn't read. The brief itself goes with `herdr agent prompt`.
 
 ## A lead or a worker
 

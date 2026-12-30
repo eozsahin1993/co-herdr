@@ -206,9 +206,12 @@ impl Order {
     fn line(&self, now: f64) -> String {
         let at = self.at.map_or("some time".to_owned(), |at| clock(at, now));
         let text = json!(self.text.as_deref().unwrap_or_default().chars().take(ORDER).collect::<String>());
-        format!(
-            "it hasn't read what it was told at {at}: {text}. It gets that once it goes on, or along with what you tell it next"
-        )
+        let then = if self.kept {
+            "It gets that with its next prompt, with the user's answer or at the end of its turn"
+        } else {
+            "Look whether it's still in its pane. If not, it gets that along with what you tell it next"
+        };
+        format!("it hasn't read what it was told at {at}: {text}. {then}")
     }
 }
 
@@ -296,7 +299,7 @@ impl Notes {
         record.map_or(Notes::Broken, |record| Notes::Some(Box::new(record)))
     }
 
-    /// Why its lead isn't through, although all that it did is merged: it was cut off, or its next turn comes by itself; or it waits for
+    /// Why its lead isn't through, although all that it did is merged: it was cut off, its next turn comes by itself, or it hasn't read what it was told; or it waits for
     /// the coordinator, who has read what it handed over at best, but not answered. Whatever came after a ready is no matter: that is
     /// merged too. One without a file is through, as nobody ever knows more of it.
     pub fn left_open(&self, file: &str, now: f64) -> Option<String> {

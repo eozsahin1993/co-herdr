@@ -8,8 +8,8 @@
 # agent's pane. It says what came of that:
 #   has read it        its hook has seen it
 #   is working         it reads it between two steps, or right after this turn
-#   is blocked         herdr can't type there now. It's kept, and the agent gets it as soon as it goes on, such as
-#                      with the user's answer to its question, which stays open until then
+#   is blocked         herdr can't type there now. It's kept, and the agent gets it with the user's answer to its question,
+#                      which stays open until then, or at the end of its turn
 # It fails if the agent isn't there, if herdr can't do it, or if an idle agent hasn't read it after 10 seconds.
 # Until it's read, wait-agent.sh waits for that too, and says so if it doesn't come.
 #

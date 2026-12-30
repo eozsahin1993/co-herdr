@@ -30,7 +30,7 @@ pub fn no(no: &No, branch: &str) -> String {
         No::Hold(why) => format!("on hold: {why}"),
         No::Waits(other) => format!("it waits until {other} is merged. If it needs to wait no longer: topic.sh {branch} go"),
         No::Talk(line) => format!(
-            "{line}. Ask the lead what came of it, with herdr agent prompt: that ends this, if its hook is still there. So does the user's \
+            "{line}. Ask the lead what came of it, with tell-agent.sh: that ends this, if its hook is still there. So does the user's \
              word that it can be merged: {word}"
         ),
         No::Unopened => format!("no open pull request from {branch}"),
