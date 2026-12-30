@@ -194,19 +194,20 @@ an_ok_that_waited_doesnt_undo_a_later_no() {
 a_verdict_that_was_cut_off_still_counts() {
   ready; local review="$root/skills/heel-review/review.sh" real id said name how mark other; real=$(command -v git); mkdir -p "$T/bin"; git push -q origin feat/x
   # shellcheck disable=SC2016  # for the git that it writes
-  printf '#!/usr/bin/env bash\nif [[ "$*" == *" $AT" || "$*" == *" $AT "* ]]; then if [[ "$*" == *" --get "* ]]; then [[ $HOW != unread ]] || exit 128; elif [[ $HOW == killed ]]; then kill -9 $PPID; exit 9; fi; fi\nexec "%s" "$@"\n' "$real" >"$T/bin/git"
-  chmod +x "$T/bin/git"
+  printf '#!/usr/bin/env bash\nif [[ "$*" == *" $AT" || "$*" == *" $AT "* ]]; then if [[ "$*" == *" --get "* ]]; then echo >>"$READ"; [[ $HOW != unread && $HOW != "unread $(wc -l <"$READ" | tr -d " ")" ]] || exit 128; elif [[ $HOW == killed ]]; then kill -9 $PPID; exit 9; fi; fi\nexec "%s" "$@"\n' "$real" >"$T/bin/git"
+  chmod +x "$T/bin/git"; export READ="$T/looks"
+  AT=branch.feat/x.coordSentBack HOW=unread PATH="$T/bin:$PATH" refused "no final check has passed ${head:0:7}: "
   for said in fix ok; do
-    for how in killed unread; do
+    for how in killed unread "unread 2"; do
       for name in coordChecked coordSentBack coordVerdict; do
         # Git has the other one, of long ago.
         for mark in coordChecked coordSentBack; do git config --unset "branch.feat/x.$mark" || true; done
         if [[ $said == fix ]]; then mark=coordChecked other=ok; else mark=coordSentBack other=fix; fi
         git config "branch.feat/x.$mark" "$head"; git config branch.feat/x.coordVerdict "$head $other 5000"
         CLAUDE_PID=$$ "$review" check feat/x >"$T/read"; id=$(sed -n 's/^Review \([0-9-]*\):.*/\1/p' "$T/read")
-        { AT="branch.feat/x.$name" HOW=$how PATH="$T/bin:$PATH" "$review" "done" "$id" "$said" || true; } >"$T/said" 2>&1
+        : >"$READ"; { AT="branch.feat/x.$name" HOW=$how PATH="$T/bin:$PATH" "$review" "done" "$id" "$said" || true; } >"$T/said" 2>&1
         run "$may_merge" feat/x "$head"
-        if [[ $said == fix ]]; then lacks "yes "; equals "$(git config --get branch.feat/x.coordSentBack)" "$head"
+        if [[ $said == fix ]]; then lacks "yes "; equals "$(git config --get branch.feat/x.coordSentBack) $(git config --get branch.feat/x.coordChecked)" "$head "
         elif [[ $out != *"yes  pull"* ]]; then fail "$how at $name: $out"; fi
         [[ ! -e $HOME/.config/heel/state/reviews/$id.json ]] || fail "$said, $how at $name: it still waits"
       done
