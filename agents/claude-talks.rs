@@ -260,13 +260,12 @@ fn is_in_process(id: &str, file: &Path, but: Option<i64>) -> Result<bool> {
     }
 }
 
-/// claude.sh has all of this too, for bin/ and the scripts that haven't moved. Both are asked the same here, about the same files.
 #[cfg(test)]
 mod tests {
     use super::super::claude::Claude;
     use super::super::Agent as _;
     use super::*;
-    use crate::world::{shell, World};
+    use crate::world::World;
     use std::time::{Duration, UNIX_EPOCH};
 
     /// A conversation of that folder, last written to at that time.
@@ -314,17 +313,21 @@ mod tests {
             (&long, "app", Some("b1")),
         ] {
             assert_eq!(Talk::latest(folder, name).map(|talk| talk.id()).as_deref(), id, "{folder} {name}");
-            assert_eq!(shell(r#"agent_latest "$1" "$2""#, &[folder, name], "").1, id.unwrap_or_default(), "{folder} {name}");
         }
         for id in ["none", "a", "*", ""] {
             assert_eq!(Talk::of(id), None, "{id}");
         }
-        for id in ["a1", "a2", "a3", "a6", "a7", "b1"] {
-            let here = Talk::of(id).unwrap();
-            assert_eq!(here.id(), id);
-            let there = here.0.to_string_lossy().into_owned();
-            assert_eq!(here.names().join("\n"), shell(r#"agent_titles "$1" || true"#, &[&there], "").1, "{id}");
-            assert_eq!(here.folder().unwrap_or_default(), shell(r#"agent_folder_of "$1" || true"#, &[&there], "").1, "{id}");
+        for (id, names, folder) in [
+            ("a1", vec!["app", "app two"], Some("/code/app")),
+            ("a2", vec!["web-coord"], Some("/code/app")),
+            ("a3", vec!["app-coord"], Some("/code/app")),
+            ("a6", vec![], Some("/code/app")),
+            ("a7", vec![], None),
+            ("b1", vec!["app"], Some(long.as_str())),
+        ] {
+            let its = Talk::of(id).unwrap();
+            assert_eq!((its.id().as_str(), its.names()), (id, names.into_iter().map(str::to_owned).collect()));
+            assert_eq!(its.folder().as_deref(), folder, "{id}");
         }
     }
 
@@ -439,7 +442,6 @@ mod tests {
         let link = |number: i64| json!({"type": "pr-link", "prNumber": number, "prRepository": "me/app"});
         let latest = |id: &str| {
             assert_eq!(Talk::latest(folder, "app").map(|talk| talk.id()).as_deref(), Some(id));
-            assert_eq!(shell(r#"agent_latest "$1" app"#, &[folder], "").1, id);
         };
         talk(&w, "a1", folder, 100, &[named("app"), told("the brief"), link(7)]);
         w.write(".claude/sessions/21.json", r#"{"pid": 21, "sessionId": "a1"}"#);

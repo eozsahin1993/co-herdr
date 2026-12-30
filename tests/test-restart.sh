@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What a restart of herdr does to a lead or a worker: how herdr is told to start it again, and that one that
-# was cut off goes on. skills/heel-watch/hook.sh and agents/claude.sh
+# was cut off goes on. skills/heel-watch/hook.sh and agents/claude-starts.rs
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/turns.sh

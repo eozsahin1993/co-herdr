@@ -202,11 +202,11 @@ The shell scripts move into the program one after another. `skills/heel-watch/qu
    commit as long as there is only one.
 4. **Move its tests** to `quiet/tests/`, with a `World` each, by the table above. What the world doesn't know of git goes into `world.rs`,
    and into the check in `report/tests/report.rs` that compares it with the real one. In `tests/test-quiet.sh` stays what needs the
-   real git, real processes, or a file in `agents/` for a script that hasn't moved.
+   real git or real processes.
 5. **Compare before it goes out.** Run the old and the new one on the same made-up worlds, and see that they print the same to the
    last character, and which one is faster.
-6. **What other scripts source stays in shell** until the last of them has moved. Until then a test holds both to the same, as those
-   in `agents/` do with `claude.sh`.
+6. **What other scripts source stays in shell** until the last of them has moved. Until then a test holds both to the same, as
+   the one in `installed.rs` does with `bin/installed.sh`.
 
 A [file that sessions talk through](map.md#the-files-that-sessions-talk-through) needs more care, as sessions of an older and of a newer
 Heel use it at the same time:
