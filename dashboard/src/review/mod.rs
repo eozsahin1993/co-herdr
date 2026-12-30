@@ -151,7 +151,7 @@ pub fn hook() -> ! {
     let mut input = vec![];
     let _ = io::stdin().read_to_end(&mut input);
     let input = text::json(&String::from_utf8_lossy(&input)).unwrap_or_default();
-    if let Some(answer) = view::in_one(ended(&Event(&input))) {
+    if let Some(answer) = logic::in_one(ended(&Event(&input))) {
         print(&answer.to_string());
     }
     exit(0)

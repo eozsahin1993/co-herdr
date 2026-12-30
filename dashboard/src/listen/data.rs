@@ -21,6 +21,7 @@ use std::ffi::OsStr;
 use std::io::{Read, Seek, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::thread::sleep;
 use std::time::Duration;
 use std::{fs, io};
 
@@ -75,6 +76,11 @@ impl Place {
             let mut its = String::new();
             lock.rewind().and_then(|()| lock.read_to_string(&mut its)).map_err(failed)?;
             let is_mine = its == self.me();
+            // One that was just killed can seem to have it for a moment more.
+            if is_mine && tries < 30 {
+                sleep(Duration::from_millis(10));
+                continue;
+            }
             // One whose session is gone ends after its look, and that can take as long as git and GitHub do.
             let patience = if has_ended(&its) { 300 } else { 15 };
             if is_mine || tries >= patience {

@@ -3,7 +3,6 @@
 use super::logic::begins;
 use crate::shared::pull::{Outcome, Words};
 use crate::shared::review::{Kind, Review};
-use serde_json::{json, Value};
 
 /// As at the top of review.sh.
 pub const USAGE: &str = "  review.sh diff [<branch>]     for a lead's reviewer: the commits and the diff, as they are here
@@ -44,19 +43,6 @@ pub fn head(id: &str, branch: &str, commit: &str, base: &str, done: Option<&str>
     ];
     lines.extend(done.map(|script| format!("Then, as your last command: {script} done {id} ok (or fix)")));
     lines.join("\n")
-}
-
-/// Claude Code takes only one answer of a hook.
-pub fn in_one(answers: Vec<Value>) -> Option<Value> {
-    answers.into_iter().reduce(|mut all, answer| {
-        for (key, new) in answer.as_object().into_iter().flatten() {
-            all[key] = match (all[key].as_str(), new.as_str()) {
-                (Some(old), Some(new)) if old != new => json!(format!("{old}\n{new}")),
-                _ => new.clone(),
-            };
-        }
-        all
-    })
 }
 
 /// To be said beside it, for a reviewer that has all of that in a file or in another command.

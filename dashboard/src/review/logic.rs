@@ -2,7 +2,7 @@
 
 use crate::shared::agent::Agent;
 use crate::shared::review::{Kind, Review, Verdict};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 #[derive(Debug, PartialEq)]
 pub enum Call<'a> {
@@ -194,4 +194,17 @@ impl<'a> Event<'a> {
         let tasks = self.0.get("background_tasks")?.as_array().into_iter().flatten();
         Some(tasks.filter(|task| task["status"] == "running").filter_map(|task| task["id"].as_str()).collect())
     }
+}
+
+/// Claude Code takes only one answer of a hook.
+pub fn in_one(answers: Vec<Value>) -> Option<Value> {
+    answers.into_iter().reduce(|mut all, answer| {
+        for (key, new) in answer.as_object().into_iter().flatten() {
+            all[key] = match (all[key].as_str(), new.as_str()) {
+                (Some(old), Some(new)) if old != new => json!(format!("{old}\n{new}")),
+                _ => new.clone(),
+            };
+        }
+        all
+    })
 }

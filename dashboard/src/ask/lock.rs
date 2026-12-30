@@ -9,21 +9,14 @@ use std::time::Duration;
 use std::{fs, io, process, thread};
 
 /// That file, and whether this process has the system's own lock on it now, as long as the file is open. It's free as soon as that ends,
-/// also if it's killed. A command that it starts has it for the moment until it runs, so this doesn't give up at once.
+/// also if it's killed. But a command that it starts has it too, for the moment until that runs.
 pub fn alone(path: &Path) -> io::Result<(fs::File, bool)> {
     let file = fs::OpenOptions::new().read(true).append(true).create(true).mode(0o600).open(path)?;
-    let mut error = io::Error::from(io::ErrorKind::WouldBlock);
-    for _ in 0..30 {
-        // SAFETY: a file that stays open during the call.
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-            return Ok((file, true));
-        }
-        error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::WouldBlock {
-            break;
-        }
-        super::pause(Duration::from_millis(10));
+    // SAFETY: a file that stays open during the call.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok((file, true));
     }
+    let error = io::Error::last_os_error();
     if error.kind() == io::ErrorKind::WouldBlock {
         Ok((file, false))
     } else {

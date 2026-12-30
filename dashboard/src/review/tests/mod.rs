@@ -1,6 +1,6 @@
 //! review.sh and its hook in a made-up world. With the real git, real processes and the report they are in tests/test-review.sh.
 
-use super::logic::{call, lead_pane, replaces, verdict, worktree_of, Call, Event, Told};
+use super::logic::{call, in_one, lead_pane, replaces, verdict, worktree_of, Call, Event, Told};
 use super::{data, ended, is_all_kept, review, view};
 use crate::ask::{herdr, processes, reviews};
 use crate::shared::kept::One;
@@ -1069,9 +1069,9 @@ fn a_reviewer_that_had_it_twice_has_said_it() {
 #[test]
 fn what_is_told_comes_in_one_answer() {
     let one = json!({"decision": "block", "reason": "a"});
-    let all = view::in_one(vec![one.clone(), json!({"systemMessage": "b"}), json!({"decision": "block", "reason": "c"})]);
+    let all = in_one(vec![one.clone(), json!({"systemMessage": "b"}), json!({"decision": "block", "reason": "c"})]);
     assert_eq!(all, Some(json!({"decision": "block", "reason": "a\nc", "systemMessage": "b"})));
-    assert_eq!((view::in_one(vec![one.clone()]), view::in_one(vec![])), (Some(one), None));
+    assert_eq!((in_one(vec![one.clone()]), in_one(vec![])), (Some(one), None));
 }
 
 /// Its lead has a review, and nobody has seen its id.
