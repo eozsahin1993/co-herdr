@@ -31,15 +31,22 @@ pub fn reason(reason: &Reason, into: &str) -> String {
         Reason::NothingYet => "nothing committed yet".to_owned(),
         Reason::MoreOnGitHub => format!("commits on GitHub that are neither here nor in {into}"),
         Reason::NotMerged => "commits in no merged pull request".to_owned(),
-        Reason::Merged(_, Some(more @ (More::Unread(_) | More::Pull(..)))) => open(more),
         Reason::Merged(how, more) => {
             let how = match how {
                 How::AllIn => format!("all in {into}"),
                 How::Pull(number) => format!("pull request #{number} is merged"),
             };
-            more.as_ref().map_or(how.clone(), |more| format!("{how}, but {}", open(more)))
+            match &more[..] {
+                [] => how,
+                [more @ (More::Unread(_) | More::Pull(..))] => open(more),
+                more => format!("{how}, but {}", all_of(more.iter().map(open))),
+            }
         }
     }
+}
+
+fn all_of(what: impl Iterator<Item = String>) -> String {
+    what.collect::<Vec<_>>().join(". Also, ")
 }
 
 fn in_use(why: &Use) -> String {
@@ -68,13 +75,12 @@ fn open(more: &More) -> String {
         More::Linked(number, branch) => {
             format!("pull request #{number} from {branch} is open, which its lead or a worker has worked with, or only named")
         }
-        More::Unknown(why, also) => {
+        More::Unknown(why) => {
             let why = match why {
                 Unknown::Lead(lead, file) => format!("what the hook of {lead} wrote down can't be read: {file}"),
                 Unknown::Asked(why) => why.clone(),
             };
-            let also: String = also.iter().map(|also| format!(". Also, {}", open(also))).collect();
-            format!("nobody can tell whether its lead has another pull request open: {why}{also}")
+            format!("nobody can tell whether its lead has another pull request open: {why}")
         }
         More::Left(why) => why.clone(),
     }
@@ -153,7 +159,7 @@ fn named(files: &[String]) -> String {
 
 pub fn did(tree: &Tree, did: &Did, into: &str) -> String {
     let what = match did {
-        Did::Removed { here, there, own } => {
+        Did::Removed { here, there, own, talks } => {
             let here = if *here { ", local branch deleted" } else { "" };
             let there = match there {
                 There::Not => "",
@@ -162,7 +168,13 @@ pub fn did(tree: &Tree, did: &Did, into: &str) -> String {
                 There::Newer => ", remote branch kept: it got new commits meanwhile",
             };
             let own = if own.is_empty() { String::new() } else { format!(", ignored files that only it had: {}", named(own)) };
-            format!("removed{here}{there}{own}")
+            let talks = if talks.is_empty() {
+                String::new()
+            } else {
+                let talks = all_of(talks.iter().map(|line| clean(line)));
+                format!("\n{} {}: this went with it, and nobody had dealt with it: {talks}", tree.space, tree.label)
+            };
+            format!("removed{here}{there}{own}{talks}")
         }
         Did::Left(judged) => format!("{} ({}), left alone", verdict(judged.reason.verdict()), reason(&judged.reason, into)),
         Did::Busy => "keep (an agent in it is working or blocked), left alone".to_owned(),

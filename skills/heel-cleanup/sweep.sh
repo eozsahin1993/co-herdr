@@ -7,7 +7,8 @@
 #   keep  an open pull request, or one based on its branch, a working or blocked
 #         agent or its background job, uncommitted files, a hold, a branch with
 #         nothing committed yet, a pull request of its lead's from another branch, or a
-#         worker whose file can't be read
+#         worker whose file can't be read. Or two of those under "read" at once: a pull request
+#         in a conversation, and a lead that isn't through or that the user wrote to, or to a worker
 #   ask   commits that are in no merged pull request and not in the default
 #         branch: only the user can say they're abandoned. Or nobody can tell whether its lead has another
 #         pull request open, as when Claude Code has deleted its conversation
@@ -22,7 +23,8 @@
 #                                     the lead that asks this about its own topic
 #   sweep.sh --drop <topic> <state>   remove one that isn't "done", once the user has seen what
 #                                     --check says and agreed. Never one that is still in use, or
-#                                     has changed since: the state is then another
+#                                     has changed since: the state is then another. What the user
+#                                     writes there doesn't change it, so the result says that
 # With HEEL_LEAD_TURN="<pane> <completion_seq>", from cleanup.sh, it leaves a topic alone if herdr
 # counts another turn of that agent by now.
 #   sweep.sh --remove-done            remove every "done" one whose agents are

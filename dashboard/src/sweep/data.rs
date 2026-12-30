@@ -19,9 +19,6 @@ use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-/// What the conversations tell of an open pull request, or why they can't.
-type Told = std::result::Result<Option<More>, Unknown>;
-
 /// Where it's run, as it is at the start.
 pub struct Place {
     repo: Repo,
@@ -166,15 +163,15 @@ impl Place {
 
     // --- What else its lead has open ---
 
-    /// The first thing that it has beside its branch, which is all merged, by that pull request if there was one. What keeps the
-    /// worktree goes first, then what nobody can tell, and then what only has to be read.
-    fn more(&self, tree: &Tree, branch: &str, merged: Option<i64>) -> Result<Option<More>> {
+    /// What it has beside its branch, which is all merged, by that pull request if there was one. The first thing that surely keeps the
+    /// worktree, or else all that there is: none of it may stand in front of another, as somebody goes by what they read here.
+    fn more(&self, tree: &Tree, branch: &str, merged: Option<i64>) -> Result<Vec<More>> {
         let (path, lead) = (&tree.path, tree.lead());
         let here = git::branches()?;
         let (mut had, agents) = turns::in_tree(path, lead, &here.lines().collect())?;
         let known = known(&agents);
         if let Some(file) = unread(&known) {
-            return Ok(Some(More::Unread(file)));
+            return Ok(vec![More::Unread(file)]);
         }
         // Those that it worked on elsewhere, as in a clone, and had reviewed from here.
         had.extend(git::reviewed_for(lead)?);
@@ -193,7 +190,7 @@ impl Place {
                 continue;
             }
             if let Some(number) = self.open(name)? {
-                return Ok(Some(More::Pull(number, name.clone())));
+                return Ok(vec![More::Pull(number, name.clone())]);
             }
             for tip in tips {
                 if unmerged.is_none() && !self.is_through(name, &tip)? {
@@ -201,17 +198,10 @@ impl Place {
                 }
             }
         }
-        let linked = match self.linked(&known, merged, &done)? {
-            Ok(linked) => linked,
-            Err(unknown) => {
-                let also = unmerged.into_iter().chain(self.left(branch, &agents)?).collect();
-                return Ok(Some(More::Unknown(unknown, also)));
-            }
-        };
-        if linked.is_some() || unmerged.is_some() {
-            return Ok(linked.or(unmerged));
-        }
-        self.left(branch, &agents)
+        let mut more = self.linked(&known, merged, &done)?;
+        more.extend(unmerged);
+        more.extend(self.left(branch, &agents)?);
+        Ok(more)
     }
 
     /// The branches that the other topics are on.
@@ -236,9 +226,10 @@ impl Place {
         Ok(self.git().is_surely_in(tip, &into)? || !self.git().are_related(tip, &into)? || self.is_merged(branch, tip)?)
     }
 
-    /// An open pull request from another branch than those, which the conversation of one of these agents is about: Claude Code notes
-    /// each that it has worked with, or that was only named. Or why that can't be told: as nobody can say it later either, the user has to.
-    fn linked(&self, agents: &[(&Its, Notes)], merged: Option<i64>, done: &HashSet<&str>) -> Result<Told> {
+    /// The open pull requests from other branches than those, which the conversations of these agents are about: Claude Code notes each
+    /// that it has worked with, or that was only named. First why that can't be told, or not of all: as nobody can say it later either, the
+    /// user has to.
+    fn linked(&self, agents: &[(&Its, Notes)], merged: Option<i64>, done: &HashSet<&str>) -> Result<Vec<More>> {
         let mut all = BTreeSet::new();
         for (its, notes) in agents {
             let record = match notes {
@@ -246,23 +237,27 @@ impl Place {
                 Notes::None => continue,
                 // It's the lead's. `left` says so, but not to that one itself.
                 Notes::Broken if self.but.is_none() => continue,
-                Notes::Broken => return Ok(Err(Unknown::Lead(its.agent.clone(), its.file.clone()))),
+                Notes::Broken => return Ok(vec![More::Unknown(Unknown::Lead(its.agent.clone(), its.file.clone()))]),
             };
             let Some(talk) = record.session.as_deref().filter(|talk| !talk.is_empty()) else { continue };
             match agents::seen(None).pulls(talk) {
                 Ok(pulls) => all.extend(pulls),
                 // It has none yet, as a worker's that nobody has told anything.
                 Err(_) if record.turn.is_none() && record.user_wrote.is_none() && record.ordered.is_none() => {}
-                Err(failed) => return Ok(Err(Unknown::Asked(failed.to_string()))),
+                Err(failed) => return Ok(vec![More::Unknown(Unknown::Asked(failed.to_string()))]),
             }
         }
+        let mut found = vec![];
         for (of, number) in all {
             // Or it's this repository, by the name that it had then.
             if of != self.name {
                 match github::now_called(&of) {
                     Ok(now) if now.as_ref() == Some(&self.name) => {}
                     Ok(_) => continue,
-                    Err(failed) => return Ok(Err(Unknown::Asked(format!("{of}, {failed}")))),
+                    Err(failed) => {
+                        found.insert(0, More::Unknown(Unknown::Asked(format!("{of}, {failed}"))));
+                        return Ok(found);
+                    }
                 }
             }
             if Some(number) == merged {
@@ -270,22 +265,24 @@ impl Place {
             }
             let Some(branch) = github::open_branch(&self.name, number)? else { continue };
             if !done.contains(branch.as_str()) && !self.tips(&branch)?.is_empty() {
-                return Ok(Ok(Some(More::Linked(number, branch))));
+                found.push(More::Linked(number, branch));
             }
         }
-        Ok(Ok(None))
+        Ok(found)
     }
 
     /// What the user wrote to it, and what it hasn't finished.
-    fn left(&self, branch: &str, agents: &[Its]) -> Result<Option<More>> {
+    fn left(&self, branch: &str, agents: &[Its]) -> Result<Vec<More>> {
         if self.but.is_some() {
-            return Ok(None);
+            return Ok(vec![]);
         }
-        if let Some(talk) = self.talks(branch, agents)?.into_iter().next() {
-            return Ok(Some(More::Left(talk)));
+        let mut all = self.talks(branch, agents)?;
+        let lead = agents.iter().find(|its| its.agent == its.lead);
+        // If its file can't be read, one line says that.
+        if let Some(its) = lead.filter(|its| all.is_empty() || its.notes != Notes::Broken) {
+            all.extend(its.notes.left_open(&its.file, now()));
         }
-        let its = agents.iter().find(|its| its.agent == its.lead);
-        Ok(its.and_then(|its| its.notes.left_open(&its.file, now())).map(More::Left))
+        Ok(all.into_iter().map(More::Left).collect())
     }
 
     /// What the user wrote to its agents that nobody has dealt with yet. Not for a lead that asks for itself: it does so as the user has
@@ -296,6 +293,12 @@ impl Place {
         }
         let since = since(self.git().surely_mark(branch, "coordMergeWhen")?.as_deref());
         Ok(talks(agents, now()).into_iter().filter(|talk| talk.when > since).map(|talk| talk.line).collect())
+    }
+
+    /// The same of a topic, as it is now.
+    pub fn open_talks(&self, tree: &Tree, branch: &str) -> Result<Vec<String>> {
+        let (_, agents) = turns::in_tree(&tree.path, tree.lead(), &HashSet::new())?;
+        self.talks(branch, &agents)
     }
 
     // --- What goes with it ---
@@ -312,8 +315,7 @@ impl Place {
             all.push(&pushed);
         }
         let commits = at.commits_beyond(&[&self.into()], &all)?;
-        let (_, agents) = turns::in_tree(&tree.path, tree.lead(), &HashSet::new())?;
-        let talks = self.talks(branch, &agents)?;
+        let talks = self.open_talks(tree, branch)?;
         Ok(Lost { files, ignored, commits, pull: self.open(branch)?, hold: self.is_on_hold(branch)?, talks })
     }
 
@@ -408,10 +410,12 @@ fn there(branch: &str) -> String {
     format!("refs/remotes/origin/{branch}")
 }
 
-/// Whether one of its panes shows an agent with a background job, or can't be read.
+/// Whether one of its panes shows an agent with a background job, or can't be read. An agent always shows something: with nothing on its
+/// screen, nobody can tell.
 fn has_job(space: &str) -> bool {
     let shows = |(pane, kind): &(String, Option<String>)| {
-        herdr::screen(pane).map_or(true, |screen| agents::seen(kind.as_deref()).shows_job(&screen))
+        let is_blank = |screen: &str| kind.is_some() && screen.trim().is_empty();
+        herdr::screen(pane).map_or(true, |screen| is_blank(&screen) || agents::seen(kind.as_deref()).shows_job(&screen))
     };
     herdr::panes(space).map_or(true, |panes| panes.iter().any(shows))
 }

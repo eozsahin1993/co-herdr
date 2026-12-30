@@ -144,6 +144,18 @@ keep_one_whose_pane_cant_be_read() {
   verdict keep feat/x "its lead or a worker has a background job running"
 }
 
+# herdr said that it could read it, and gave nothing. An agent always shows something, unlike a shell.
+keep_one_whose_agent_shows_nothing() {
+  topic; merged_by_hand; echo '{"workspace_id": "w1", "pane_id": "p1", "agent": "claude"}' >"$FAKE/panes"
+  local nothing
+  for nothing in "" $'\n  \n'; do
+    printf '%s' "$nothing" >"$FAKE/screen-p1"; verdict keep feat/x "its lead or a worker has a background job running"
+    passes "$sweep" --remove-done; equals "$out" ""; not_called "worktree remove"
+  done
+  claude_screen p1 "x" "⏵⏵ auto mode on"; verdict "done" feat/x "all in main"
+  echo '{"workspace_id": "w1", "pane_id": "p2"}' >>"$FAKE/panes"; : >"$FAKE/screen-p2"; verdict "done" feat/x "all in main"
+}
+
 never_done_when_github_cant_say() {
   topic; commit "$path"; pull merged feat/x 7 "$(git rev-parse feat/x)"; pull open feat/x 8
   # gh answers the first question, about the repo, and then no more.
@@ -216,6 +228,20 @@ and_that_the_user_wrote_to_its_lead() {
   code; has "commits that are not in main, 1:"; has "the user wrote to it at "; has ", after it handed over"; equals "$state" "$before"
   exits 1 "$sweep" --check w1 --but w1; lacks "the user wrote"; has "state: $state"
   jq -c '.ordered = 1772410000' "$turns/feat-x.json" >"$T/answered"; cp "$T/answered" "$turns/feat-x.json"; code; lacks "the user wrote"
+}
+
+# The state doesn't tell, so the result does.
+a_drop_says_what_the_user_wrote_there_meanwhile() {
+  local state turns="$repo/.git/worktrees/feat-x/turns"
+  topic; commit "$path"; mkdir -p "$turns"; echo '{"version": 1, "ordered": 1772409600}' >"$turns/feat-x.json"
+  code; lacks "the user wrote"; echo '{"version": 1, "ordered": 1772409600, "user_wrote": 1772409900}' >"$turns/feat-x.json"
+  passes "$sweep" --drop w1 "$state"; has "w1 feat-x: removed"; has $'\nw1 feat-x: this went with it, and nobody had dealt with it: the user wrote to it at '
+}
+# Not if that lead dropped its own topic: the user's yes was that.
+but_not_of_a_lead_that_dropped_its_own() {
+  local state turns="$repo/.git/worktrees/feat-x/turns"
+  topic; agent w1 feat-x idle; commit "$path"; mkdir -p "$turns"; echo '{"version": 1, "ordered": 1772409600, "user_wrote": 1772409900}' >"$turns/feat-x.json"
+  code; HEEL_LEAD_TURN="w1 none" passes "$sweep" --drop w1 "$state"; has "w1 feat-x: removed"; lacks "the user wrote"
 }
 
 drop_takes_only_what_the_user_saw() {
@@ -483,6 +509,45 @@ a_pull_request_in_its_conversation_is_left_to_the_coordinator() {
   passes "$sweep" --remove w1; has "w1 feat-x: removed"; git -C "$T/origin.git" show-ref --verify --quiet refs/heads/feat/y || fail "feat/y is gone on GitHub"
 }
 
+# Nobody hears of the rest otherwise: whoever reads that line, and then names the topic, goes by it.
+a_named_pull_request_hides_nothing_else() {
+  local turns chats named="pull request #8 from feat/y is open, which its lead or a worker has worked with, or only named"
+  with_a_conversation; linked example/app 8; cp "$turns/feat-x.json" "$T/through"
+  # stays_with <what the line says too>: neither the hourly round removes it, nor whoever names it.
+  stays_with() {
+    passes "$sweep"; has "keep "; has "all in main, but $named. Also, $1"
+    stays; exits 1 "$sweep" --check w1; has "feat-x: not finished (all in main, but $named. Also, $1"
+  }
+  # What the user wrote to a worker is in no file of its lead's, which is all that wait-agent.sh reads.
+  jq -c '.ordered = 1772409600' "$T/through" >"$turns/feat-x.json"; echo '{"version": 1, "role": "worker", "user_wrote": 1772409900}' >"$turns/feat-x-tests.json"
+  stays_with "the user wrote to feat-x-tests, a worker of feat-x, at "
+  # To the lead as well: then it's both.
+  jq -c '.ordered = 1772409600 | .user_wrote = 1772409700' "$T/through" >"$turns/feat-x.json"; stays_with "the user wrote to feat-x-tests, "; has ". Also, the user wrote to it at "
+  # The user can still drop it.
+  has "dropping it would lose:"; has "state: "
+  # Once the coordinator has written to the lead, it's as before.
+  jq -c '.ordered = 1772410000' "$T/through" >"$turns/feat-x.json"; verdict "read" feat/x "all in main, but $named"; rm "$turns/feat-x-tests.json"
+  jq -c '.handover = {state: "stuck", at: 1772409600, turn: 1}' "$T/through" >"$turns/feat-x.json"; stays_with "its lead handed over as stuck at "
+  jq -c '.turn.how = "died"' "$T/through" >"$turns/feat-x.json"; stays_with "its lead was in the middle of its work, or waits for a job"
+  : >"$turns/feat-x.json"; echo '{"version": 1, "session": "abc-1", "ordered": 1772409600}' >"$turns/feat-x-tests.json"; stays_with "nobody knows whether the user wrote to feat-x, "; rm "$turns/feat-x-tests.json"
+  # Nor does it hide another pull request, or that nobody can tell the rest.
+  cp "$T/through" "$turns/feat-x.json"; git branch -q feat/z; git push -q origin feat/z; pull open feat/z 9
+  linked example/app 8; cp "$chats/abc-1.jsonl" "$T/one"; linked example/app 9; cat "$T/one" >>"$chats/abc-1.jsonl"
+  verdict "read" feat/x "all in main, but $named. Also, ${named//8 from feat\/y/9 from feat/z}"
+  linked example/down 8; cat "$T/one" >>"$chats/abc-1.jsonl"
+  verdict ask feat/x "all in main, but nobody can tell whether its lead has another pull request open: example/down, gh repo view: HTTP 502: Bad Gateway (https://api.github.com/graphql). Also, $named"
+  passes "$sweep" --remove w1; has "left alone"; not_called "worktree remove"
+}
+
+# With no pull request it's for the coordinator to read, as before, but all of it.
+nor_does_another_branch() {
+  local turns chats
+  with_a_conversation; linked example/other 8; git -C "$path" switch -q -c feat/z; commit "$path"; git -C "$path" switch -q feat/x
+  jq -c '.ordered = 1772409600 | .user_wrote = 1772409700 | .handover = {state: "stuck", at: 1772409600, turn: 1}' "$turns/feat-x.json" >"$T/wrote"; cp "$T/wrote" "$turns/feat-x.json"
+  passes "$sweep"; has "read "; has "all in main, but its lead has feat/z too, with commits in no merged pull request. Also, the user wrote to it at "; has ". Also, its lead handed over as stuck at "
+  passes "$sweep" --remove-done; equals "$out" ""; not_called "worktree remove"
+}
+
 # A worktree is never taken for one with nothing open then, and yet can go: with what the user saw and agreed to.
 what_nobody_can_tell_of_its_conversations_is_left_to_the_user() {
   local turns chats state nobody="all in main, but nobody can tell whether its lead has another pull request open"
@@ -587,6 +652,7 @@ check remove_leaves_keep_and_ask_alone
 check remove_goes_on_after_one_it_leaves_alone
 check keep_one_with_the_job_below_an_empty_line
 check keep_one_whose_pane_cant_be_read
+check keep_one_whose_agent_shows_nothing
 check never_done_when_github_cant_say
 check keep_one_that_others_build_on
 check ask_when_github_has_commits_that_are_not_here
@@ -595,6 +661,8 @@ check remove_takes_a_topic_by_its_label_or_branch
 check a_name_that_two_have_removes_nothing
 check check_says_what_dropping_it_would_lose
 check and_that_the_user_wrote_to_its_lead
+check a_drop_says_what_the_user_wrote_there_meanwhile
+check but_not_of_a_lead_that_dropped_its_own
 check drop_takes_only_what_the_user_saw
 check drop_stops_at_anything_that_came_since
 check drop_leaves_one_that_is_in_use_by_now
@@ -614,6 +682,8 @@ check a_lead_that_goes_on_in_another_branch_keeps_its_worktree
 check whatever_fails_nothing_open_goes
 check a_branch_that_it_only_had_reviewed_is_its_own_too
 check a_pull_request_in_its_conversation_is_left_to_the_coordinator
+check a_named_pull_request_hides_nothing_else
+check nor_does_another_branch
 check what_nobody_can_tell_of_its_conversations_is_left_to_the_user
 check the_file_of_a_worker_that_cannot_be_read_keeps_it
 check one_whose_lead_is_not_through_is_left_to_the_coordinator

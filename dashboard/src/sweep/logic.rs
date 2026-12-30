@@ -86,8 +86,8 @@ pub enum Reason {
     /// Pushed from elsewhere: they would go with the branch there.
     MoreOnGitHub,
     NotMerged,
-    /// All of its branch is merged, and maybe there is more.
-    Merged(How, Option<More>),
+    /// All of its branch is merged. With all that there is beside it: whoever reads that and then names the topic goes by it.
+    Merged(How, Vec<More>),
 }
 
 /// How a branch was merged: all of its commits are in the default one, or it's that pull request.
@@ -126,8 +126,8 @@ pub enum More {
     Branch(String),
     /// Its conversation has that open pull request, or a worker's has: it can have opened it, or only named it.
     Linked(i64, String),
-    /// Its conversations can't be asked for any. With what else there is: the user decides by all of it.
-    Unknown(Unknown, Vec<More>),
+    /// Its conversations can't be asked for any, or not for all.
+    Unknown(Unknown),
     /// It isn't through, or the user has the last word with it, as those words say.
     Left(String),
 }
@@ -145,13 +145,23 @@ impl Reason {
     pub fn verdict(&self) -> Verdict {
         match self {
             Reason::MoreOnGitHub | Reason::NotMerged => Verdict::Ask,
-            Reason::Merged(_, None) => Verdict::Done,
-            Reason::Merged(_, Some(More::Unread(_) | More::Pull(..))) => Verdict::Keep,
-            // Whoever names a topic to remove may do so by an earlier look, at which nothing was unknown.
-            Reason::Merged(_, Some(More::Unknown(..))) => Verdict::Ask,
-            Reason::Merged(..) => Verdict::Read,
+            Reason::Merged(_, more) => beside(more),
             _ => Verdict::Keep,
         }
+    }
+}
+
+/// By all that there is beside a branch that is merged, the strictest first.
+fn beside(more: &[More]) -> Verdict {
+    let has = |is: fn(&More) -> bool| more.iter().any(is);
+    match () {
+        () if more.is_empty() => Verdict::Done,
+        () if has(|more| matches!(more, More::Unread(_) | More::Pull(..))) => Verdict::Keep,
+        // Whoever names a topic to remove may do so by an earlier look, at which nothing was unknown.
+        () if has(|more| matches!(more, More::Unknown(_))) => Verdict::Ask,
+        // That pull request can be its own, and then it goes on. Only of a lead that is through is it left to whoever reads this.
+        () if has(|more| matches!(more, More::Linked(..))) && has(|more| matches!(more, More::Left(_))) => Verdict::Keep,
+        () => Verdict::Read,
     }
 }
 
@@ -220,11 +230,12 @@ pub enum There {
 /// What was done to a topic.
 #[derive(Debug, PartialEq)]
 pub enum Did {
-    /// With the files that only it had.
+    /// With the files that only it had. `talks`: what the user wrote there and nobody has dealt with, if it was dropped.
     Removed {
         here: bool,
         there: There,
         own: Vec<String>,
+        talks: Vec<String>,
     },
     /// It's left alone, as it's that.
     Left(Judged),

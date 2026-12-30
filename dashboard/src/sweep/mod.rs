@@ -173,9 +173,13 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
     let Some(branch) = judged.branch else { return Ok(Did::Left(judged)) };
     // Those that wait for it keep that it's merged: its branch, which tells that, goes now.
     data::waiting();
+    // The user may have written there since they saw what would be lost: the state doesn't tell. Not for a lead that dropped its own topic,
+    // as their yes went to that one.
+    let talks = if all_the_same && lead_turn.is_none() { told(place.open_talks(tree, &branch)) } else { Some(vec![]) };
+    let Some(talks) = talks else { return Ok(Did::CantTell) };
     herdr::remove_worktree(&tree.space, all_the_same)?;
     let here = place.delete(&branch, &head);
-    Ok(Did::Removed { here, there: place.delete_there(&branch, pushed.as_deref()), own })
+    Ok(Did::Removed { here, there: place.delete_there(&branch, pushed.as_deref()), own, talks })
 }
 
 #[cfg(test)]

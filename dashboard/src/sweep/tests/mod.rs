@@ -67,10 +67,9 @@ fn a_name_finds_one_topic_or_none() {
 /// Only one of all of these goes by itself.
 #[test]
 fn what_is_open_decides() {
-    let all = || Reason::Merged(How::AllIn, None);
-    let but = |more: More| Reason::Merged(How::AllIn, Some(more));
-    assert_eq!(all().verdict(), Verdict::Done);
-    assert_eq!(Reason::Merged(How::Pull(7), None).verdict(), Verdict::Done);
+    let but = |more: More| Reason::Merged(How::AllIn, vec![more]);
+    assert_eq!(Reason::Merged(How::AllIn, vec![]).verdict(), Verdict::Done);
+    assert_eq!(Reason::Merged(How::Pull(7), vec![]).verdict(), Verdict::Done);
     for keep in [
         Reason::InUse(Use::Working { others: false }),
         Reason::InUse(Use::Base(8)),
@@ -84,12 +83,40 @@ fn what_is_open_decides() {
     ] {
         assert_eq!(keep.verdict(), Verdict::Keep, "{keep:?}");
     }
-    for ask in [Reason::MoreOnGitHub, Reason::NotMerged, but(More::Unknown(Unknown::Asked("no answer".into()), vec![]))] {
+    for ask in [Reason::MoreOnGitHub, Reason::NotMerged, but(More::Unknown(Unknown::Asked("no answer".into())))] {
         assert_eq!(ask.verdict(), Verdict::Ask, "{ask:?}");
     }
     for read in [More::Branch("feat/y".into()), More::Linked(8, "feat/y".into()), More::Left("it was cut off".into())] {
         assert_eq!(but(read).verdict(), Verdict::Read);
     }
+}
+
+/// Whatever comes first: a pull request that was only named, or a branch, must not stand in front of what the user wrote.
+#[test]
+fn the_strictest_of_all_that_is_open_wins() {
+    let linked = || More::Linked(8, "feat/y".into());
+    let left = || More::Left("the user wrote to it".into());
+    let branch = || More::Branch("feat/z".into());
+    let unknown = || More::Unknown(Unknown::Asked("no answer".into()));
+    for (one, other, verdict) in [
+        (linked(), left(), Verdict::Keep),
+        (linked(), branch(), Verdict::Read),
+        (branch(), left(), Verdict::Read),
+        (unknown(), linked(), Verdict::Ask),
+        (unknown(), left(), Verdict::Ask),
+        (More::Pull(9, "feat/z".into()), left(), Verdict::Keep),
+    ] {
+        let mut all = vec![one, other];
+        for _ in 0..2 {
+            let reason = Reason::Merged(How::AllIn, all);
+            assert_eq!(reason.verdict(), verdict, "{reason:?}");
+            let Reason::Merged(_, mut more) = reason else { unreachable!() };
+            more.reverse();
+            all = more;
+        }
+    }
+    assert_eq!(Reason::Merged(How::AllIn, vec![linked(), branch(), left()]).verdict(), Verdict::Keep);
+    assert_eq!(Reason::Merged(How::AllIn, vec![unknown(), linked(), left()]).verdict(), Verdict::Ask);
 }
 
 #[test]
@@ -148,12 +175,13 @@ fn each_topic_has_a_line() {
         view::line(&tree("w1", "feat-x"), Some(&Judged { branch: branch.map(str::to_owned), reason }), "main")
     };
     let columns = |verdict: &str, branch: &str, why: &str| format!("{verdict:<5} w1     {:<36} {branch:<40} {why}", "feat-x");
-    assert_eq!(line(Reason::Merged(How::AllIn, None), Some("feat/x")), columns("done", "feat/x", "all in main"));
+    assert_eq!(line(Reason::Merged(How::AllIn, vec![]), Some("feat/x")), columns("done", "feat/x", "all in main"));
     assert_eq!(line(Reason::Detached, None), columns("keep", "(detached)", "detached HEAD: look at it yourself"));
     assert_eq!(view::line(&tree("w1", "feat-x"), None, "main"), columns("keep", "?", "can't tell what's open in it"));
-    let unknown = Unknown::Lead("feat-x".into(), "/turns/feat-x.json".into());
+    let unknown = More::Unknown(Unknown::Lead("feat-x".into(), "/turns/feat-x.json".into()));
+    let more = vec![unknown, More::Branch("feat/y".into()), More::Left("it was cut off".into())];
     assert_eq!(
-        line(Reason::Merged(How::Pull(7), Some(More::Unknown(unknown, vec![More::Branch("feat/y".into()), More::Left("it was cut off".into())]))), Some("feat/x")),
+        line(Reason::Merged(How::Pull(7), more), Some("feat/x")),
         columns(
             "ask",
             "feat/x",
@@ -197,12 +225,20 @@ fn it_says_what_became_of_it() {
     let said = |did: Did| view::did(&tree("w1", "feat-x"), &did, "main");
     let own: Vec<String> = (1..=12).map(|n| format!("n{n}")).collect();
     assert_eq!(
-        said(Removed { here: true, there: There::Newer, own }),
+        said(Removed { here: true, there: There::Newer, own, talks: vec![] }),
         "w1 feat-x: removed, local branch deleted, remote branch kept: it got new commits meanwhile, ignored files that only it had: \
          n1, n2, n3, n4, n5, n6, n7, n8, n9, n10 and 2 more"
     );
-    assert_eq!(said(Removed { here: false, there: There::Not, own: vec![] }), "w1 feat-x: removed");
-    let left = Judged { branch: Some("feat/x".into()), reason: Reason::Merged(How::AllIn, Some(More::Branch("feat/y".into()))) };
+    let talks = |talks: &[&str]| {
+        let talks = talks.iter().map(|line| line.to_string()).collect();
+        said(Removed { here: false, there: There::Not, own: vec![], talks })
+    };
+    assert_eq!(talks(&[]), "w1 feat-x: removed");
+    assert_eq!(
+        talks(&["the user wrote to it", "the user wrote to a worker"]),
+        "w1 feat-x: removed\nw1 feat-x: this went with it, and nobody had dealt with it: the user wrote to it. Also, the user wrote to a worker"
+    );
+    let left = Judged { branch: Some("feat/x".into()), reason: Reason::Merged(How::AllIn, vec![More::Branch("feat/y".into())]) };
     assert_eq!(
         said(Did::Left(left)),
         "w1 feat-x: read (all in main, but its lead has feat/y too, with commits in no merged pull request), left alone"
