@@ -43,12 +43,11 @@ sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) if hasattr(os, 'waitst
 PY
 }
 
-# herdr_socket [<answer>]: herdr's socket. It writes what is sent for the sidebar to $FAKE/told, and
+# herdr_socket: herdr's socket. It writes what is sent for the sidebar to $FAKE/told, and
 # what is asked to $FAKE/looked, and answers from the files of the fake herdr, or always with
-# <answer>. The pane is shown unless $FAKE/hidden exists.
+# what is in $FAKE/socket-says. The pane is shown unless $FAKE/hidden exists.
 herdr_socket() {
   export HERDR_PANE_ID=here:p1
-  [[ -z ${1:-} ]] || echo "$1" >"$FAKE/socket-says"
   listening
 }
 

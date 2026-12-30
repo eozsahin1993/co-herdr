@@ -213,7 +213,7 @@ a_hidden_pane_rests_and_catches_up_when_it_is_shown() {
 }
 
 without_herdrs_events_the_pane_counts_as_shown() {
-  herdr_socket '{"error":{"code":"invalid_request"}}'
+  echo '{"error":{"code":"invalid_request"}}' >"$FAKE/socket-says"; herdr_socket
   animations_are off   # or the number would still be on its way
   limits 1 '{"five_hour":{"used_percentage":55}}'
   passes live usage
