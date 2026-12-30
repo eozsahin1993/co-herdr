@@ -85,7 +85,7 @@ newest_ready() {
   if ! git -C "$1" show-ref --quiet --verify "$main_here" || git -C "$1" merge-base --is-ancestor "$main_here" HEAD; then main_here=""
   else not+=("$main_here^@"); fi
   commits=$(git -C "$1" rev-list --first-parent --max-count=10 origin/main "${not[@]}") || return 1
-  [[ -n $commits ]] || { git -C "$1" rev-parse origin/main; return; }
+  [[ -n $commits ]] || commits=$(git -C "$1" rev-parse origin/main) || return 1  # HEAD has all of it, as a branch of one's own can
   for commit in $commits; do
     status=0; told=$(program_first "$1" "$commit" 2>&1) || status=$?
     case $status in

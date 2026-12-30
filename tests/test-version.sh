@@ -251,6 +251,10 @@ an_update_never_goes_back() {
   git -C "$clone" checkout -q main; git -C "$clone" checkout -q -b feat/mine; git -C "$clone" commit -q --allow-empty -m mine; mine=$(head_of)
   exits 1 heel update --main; has "nothing was changed"; equals "$(head_of) $(branch)" "$mine feat/mine"
   equals "$(git -C "$clone" rev-parse --short main)" "$pulled"
+  # Not even if all that is new in main is in that branch already: main waits for the program.
+  git -C "$clone" fetch -q; git -C "$clone" merge -q --no-edit origin/main; mine=$(head_of)
+  exits 1 heel update --main; has "nothing was changed"; equals "$(head_of) $(branch)" "$mine feat/mine"
+  equals "$(git -C "$clone" rev-parse --short main)" "$pulled"
   # A commit by its name.
   git -C "$clone" checkout -q --detach "$pulled"
   exits 1 heel update; has "nothing was changed"; equals "$(head_of)" "$pulled"
