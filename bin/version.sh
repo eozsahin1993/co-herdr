@@ -81,7 +81,7 @@ program_first() (
 # newest_ready <clone>: prints the newest commit of main that has its program, and gets that. In the minutes after a merge that is
 # one before the last, and at the least the one that is checked out. It never goes back: not from there, and not on a main that is
 # further, as after a `git pull`. Fails, and says why, if there is none, as from a branch of one's own: with 4 if none is
-# published yet.
+# published yet, and then it prints why in place of the commit, as that can change within a moment.
 newest_ready() {
   local commits commit told status sources asked=" " why="" main_here=refs/heads/main not=(--not HEAD)
   if ! git -C "$1" show-ref --quiet --verify "$main_here" || git -C "$1" merge-base --is-ancestor "$main_here" HEAD; then main_here=""
@@ -101,7 +101,7 @@ newest_ready() {
     esac
   done
   if [[ -z $main_here ]] && git -C "$1" merge-base --is-ancestor HEAD origin/main; then git -C "$1" rev-parse HEAD; return; fi
-  printf '%s\n' "$why" >&2
+  printf '%s\n' "$why"
   return 4
 }
 
@@ -109,7 +109,8 @@ newest_ready() {
 # while GitHub works at one, `failed`, or `none`. Nothing if GitHub doesn't say.
 build_after() {
   local runs commits
-  runs=$(curl -fsSL --retry 1 --connect-timeout 5 --max-time 15 "$builds_url" 2>/dev/null) || return 0
+  # Without a second try: it would begin the 15 seconds anew, for a sentence that is only a bit less exact without this.
+  runs=$(curl -fsSL --connect-timeout 5 --max-time 15 "$builds_url" 2>/dev/null) || return 0
   commits=$(git -C "$1" rev-list --first-parent "$2..origin/main") || return 0
   [[ -n $commits ]] || commits=$(git -C "$1" rev-parse origin/main) || return 0  # that commit has all of it
   jq -r --arg commits "$commits" '($commits | split("\n")) as $new | [.workflow_runs[] | select(.head_sha as $its | $new | index($its))] |
@@ -120,7 +121,7 @@ build_after() {
 
 # update <clone> [--release|--main]: `heel update`. Needs die() and wrong().
 update() {
-  local clone=$1 follow=${2:-} branch before now tag to="" coming="" how="" status=0
+  local clone=$1 follow=${2:-} branch before now tag to="" coming="" how="" why="" status=0
   [[ -z $follow || $follow == --release || $follow == --main ]] || wrong update "update doesn't know $follow"
   [[ $# -le 2 ]] || wrong update "update takes one flag, not also $3"
   is_clone "$clone" || die "$clone isn't a git clone, so it can't be updated: install Heel again, with git clone"
@@ -139,8 +140,14 @@ update() {
     # Not `git pull origin main`: that leaves the new versions' tags behind.
     git -C "$clone" fetch --quiet origin || die "couldn't update main in $clone: see above"
     to=$(newest_ready "$clone") || status=$?
+    if [[ $status == 4 ]]; then why=$to; to=""; fi
+    if [[ $status == 4 || $status == 0 && $to != $(git -C "$clone" rev-parse origin/main) ]]; then
+      how=$(build_after "$clone" "${to:-HEAD}")
+      # The build may have ended since the look for its program: then that is there now.
+      if [[ $how == none ]] && now=$(newest_ready "$clone" 2>/dev/null); then status=0; to=$now; fi
+    fi
     if [[ $status != 0 ]]; then
-      [[ $status != 4 ]] || how=$(build_after "$clone" HEAD)
+      [[ -z $why ]] || printf '%s\n' "$why" >&2
       case $how in
         failed) die "$no_program. GitHub couldn't build it, so that takes another change of main" ;;
         none) die "$no_program. GitHub isn't building it" ;;
@@ -163,7 +170,7 @@ update() {
   if [[ $follow == --main ]]; then "$clone/install.sh" --main; else "$clone/install.sh"; fi | sed '/^ok  /d'
   now=$(version_of "$clone")
   if [[ -n $to && $to != $(git -C "$clone" rev-parse origin/main) ]]; then
-    case $(build_after "$clone" "$to") in
+    case $how in
       builds) coming="A newer one is still being built: run heel update again in a few minutes to get it" ;;
       failed) coming="There is a newer one, but GitHub couldn't build its program. heel update gets the next one that has one" ;;
       none) coming="There is a newer one, but it has no program, and GitHub isn't building one. heel update gets the next one that has one" ;;

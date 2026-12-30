@@ -259,6 +259,23 @@ an_update_says_if_a_newer_program_wont_come() {
   builds "$commit" queued ""; exits 1 heel update --main; has "Try again in some minutes"
 }
 
+# A build can end between the look for its program and the question whether GitHub still builds it.
+an_update_takes_a_program_that_comes_during_it() {
+  local newest folder
+  # comes_during: the build of what was merged last ends as GitHub is asked for it.
+  comes_during() {
+    publish "$source_repo"; folder="$T/panes/panes-$(key_of "$source_repo")"
+    mv "$folder" "$folder.later"; echo "$folder" >"$FAKE/built"; builds
+  }
+  heel_repo; passes "$clone/install.sh" --main
+  merged first; comes_during
+  passes heel update; has "updated to"; lacks "newer one"; lacks missing; equals "$(head_of)" "$newest"
+  # And where nothing older will do.
+  git -C "$clone" checkout -q -b feat/mine; git -C "$clone" commit -q --allow-empty -m mine
+  merged second; comes_during
+  passes heel update --main; has "updated to"; lacks "newer one"; lacks missing; equals "$(head_of) $(branch)" "$newest main"
+}
+
 # However many came after it that aren't built.
 an_update_finds_a_program_from_long_ago() {
   local newest first n
@@ -309,6 +326,7 @@ check the_version_says_what_is_checked_out
 check an_update_waits_for_the_new_versions_program
 check an_update_of_main_takes_the_newest_commit_with_a_program
 check an_update_says_if_a_newer_program_wont_come
+check an_update_takes_a_program_that_comes_during_it
 check an_update_finds_a_program_from_long_ago
 check an_update_never_goes_back
 check an_update_doesnt_fail_by_the_end_of_an_archive
