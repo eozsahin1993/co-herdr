@@ -63,7 +63,13 @@ impl Talk {
     pub fn pulls(&self) -> Result<BTreeSet<Pull>> {
         let entries = entries(&self.0, |line| line.starts_with(br#"{"type":"pr-link""#));
         let pull = |entry: Value| Some((entry["prRepository"].as_str()?.to_owned(), entry["prNumber"].as_i64()?));
-        entries.filter_map(|entry| entry.map(pull).transpose()).collect()
+        let odd = || {
+            Failed::new(
+                format!("the conversation {}", self.id()),
+                Why::Broken("it names a pull request in another way".to_owned()),
+            )
+        };
+        entries.map(|entry| pull(entry?).ok_or_else(odd)).collect()
     }
 }
 
@@ -222,6 +228,7 @@ fn is_in_process(id: &str, file: &Path, but: Option<i64>) -> Result<bool> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false), // it ended just now
         text => text.ok().and_then(|text| serde_json::from_slice(&text).ok()),
     };
+    let session = session.filter(|session| session["sessionId"].is_string());
     if session.as_ref().is_some_and(|session| session["sessionId"] != id) {
         return Ok(false);
     }
@@ -319,7 +326,6 @@ mod tests {
             link(json!("me/app"), json!(7)),
             link(json!("me/app"), json!(3)),
             link(json!("me/app"), json!(7)),
-            link(json!(null), json!(9)),
             link(json!("you/web"), json!(1)),
             json!({"type": "user", "prNumber": 5, "prRepository": "me/app"}),
         ];
@@ -343,9 +349,11 @@ mod tests {
         let link = r#"{"type":"pr-link","prNumber":7,"prRepository":"me/app"}"#;
         w.write(".claude/projects/-code-app/a1.jsonl", &format!("{link}\n{}", &link[..30]));
         fs::create_dir_all(w.folder().join(".claude/projects/-code-app/a2.jsonl")).unwrap();
+        w.write(".claude/projects/-code-app/a3.jsonl", &format!("{link}\n{}\n", link.replace("prRepository", "repo")));
         for (id, why) in [
             ("a1", "the conversation a1: a line of it is broken"),
             ("a2", "the conversation a2: Is a directory"),
+            ("a3", "the conversation a3: it names a pull request in another way"),
             ("none", "the conversation none: Claude Code has no record of it"),
             ("", "the conversation : Claude Code has no record of it"),
         ] {
@@ -580,6 +588,8 @@ mod tests {
         }
         assert_eq!(open("a2"), Ok(false));
         w.write(".claude/sessions/21.json", r#"{"pid": 21, "sess"#);
+        unknown("a2", ".claude/sessions/21.json: its answer can't be read");
+        w.write(".claude/sessions/21.json", r#"{"pid": 21, "session": "a2"}"#);
         unknown("a2", ".claude/sessions/21.json: its answer can't be read");
         w.write(".claude/sessions/21.json", r#"{"sessionId": "a2"}"#);
         assert_eq!(open("a2"), Ok(true));
