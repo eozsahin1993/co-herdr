@@ -8,6 +8,7 @@ pub mod git;
 pub mod github;
 pub mod herdr;
 pub mod queue;
+mod tied;
 
 use serde_json::Value;
 use std::fmt;
@@ -16,6 +17,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
+use tied::Tied;
 
 /// How long a command may take.
 const LIMIT: Duration = Duration::from_secs(30);
@@ -75,6 +77,17 @@ impl fmt::Display for Failed {
     }
 }
 
+/// The process group of a command. Only one of its own can be ended as a whole, with all that the command started.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Group {
+    /// The one of this program, so that Ctrl-C in the terminal reaches both.
+    Ours,
+    /// One of its own, which goes on when Ctrl-C is pressed.
+    Own,
+    /// One of its own, and what ends this program ends it too. Only for one command at a time.
+    Tied,
+}
+
 /// How a command ended.
 pub struct End {
     /// None if it was stopped.
@@ -91,17 +104,17 @@ pub fn run(command: &str, args: &[&str]) -> Result<String> {
 
 /// The same, as it is: a name of a folder can be in no encoding at all.
 fn output(command: &str, args: &[&str]) -> Result<Vec<u8>> {
-    passed(command, args, end_within(LIMIT, false, command, args)?)
+    passed(command, args, end_within(LIMIT, Group::Ours, command, args)?)
 }
 
 /// What it prints, also if it fails.
 pub fn says(command: &str, args: &[&str]) -> Result<String> {
-    Ok(text(&end_within(LIMIT, false, command, args)?.out))
+    Ok(text(&end_within(LIMIT, Group::Ours, command, args)?.out))
 }
 
 /// What it prints, for one that may take only so long. Then all that it started ends with it, which would keep a lock else.
 pub fn run_within(limit: Duration, command: &str, args: &[&str]) -> Result<String> {
-    Ok(text(&passed(command, args, end_within(limit, true, command, args)?)?))
+    Ok(text(&passed(command, args, end_within(limit, Group::Own, command, args)?)?))
 }
 
 /// What it prints, as JSON.
@@ -134,31 +147,34 @@ fn named(command: &str, args: &[&str]) -> String {
     name
 }
 
-/// Apart, it's in a process group of its own, which can be ended as a whole. But then Ctrl-C in this terminal doesn't reach it.
-fn end_within(limit: Duration, apart: bool, command: &str, args: &[&str]) -> Result<End> {
+fn end_within(limit: Duration, group: Group, command: &str, args: &[&str]) -> Result<End> {
     #[cfg(test)]
     if let Some(end) = crate::world::end_of(command, args) {
         return end.map_err(|why| Failed::new(named(command, args), why));
     }
     let mut started = Command::new(command);
     started.args(args);
-    end_of(started, limit, apart).map_err(|why| Failed::new(named(command, args), why))
+    end_of(started, limit, group).map_err(|why| Failed::new(named(command, args), why))
 }
 
 /// The same for a command with words that are no text, as a name of a folder can be. No test's made-up world knows of it.
-pub fn end_of(mut started: Command, limit: Duration, apart: bool) -> std::result::Result<End, Why> {
+pub fn end_of(mut started: Command, limit: Duration, group: Group) -> std::result::Result<End, Why> {
     let until = Instant::now() + limit;
     started.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    if apart {
+    if group != Group::Ours {
         started.process_group(0);
     }
+    let tied = (group == Group::Tied).then(Tied::new);
     let mut child = started.spawn().map_err(|error| match error.kind() {
         io::ErrorKind::NotFound => Why::NotThere,
         _ => Why::Broken(error.to_string()),
     })?;
+    if let Some(tied) = &tied {
+        tied.to(child.id() as libc::pid_t);
+    }
     let heard = listen(&mut child, until);
     if heard.is_none() {
-        if apart {
+        if group != Group::Ours {
             // Its number is still its own: it isn't waited for yet.
             unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
         }
@@ -270,6 +286,9 @@ mod tests {
         let script = format!("(sleep 2; touch {}) & sleep 60", mark.display());
         let failed = run_within(limit, "sh", &["-c", &script]).unwrap_err();
         assert_eq!(failed.why, Why::TooLong(limit));
+        let mut tied = Command::new("sh");
+        tied.args(["-c", &script]);
+        assert_eq!(end_of(tied, limit, Group::Tied).err(), Some(Why::TooLong(limit)));
         assert!(begun.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(2500));
         assert!(!mark.exists());

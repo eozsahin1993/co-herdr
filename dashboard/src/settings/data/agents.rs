@@ -2,7 +2,7 @@
 //! those files know what is special about an agent, so they are asked, with the bash that they are written for.
 
 use super::files::{path, readable};
-use crate::ask::{end_of, Failed};
+use crate::ask::{end_of, Failed, Group};
 use crate::settings::logic::in_force::Result;
 use crate::settings::logic::lines::{bytes, text};
 use crate::settings::logic::rows::Offers;
@@ -57,7 +57,9 @@ impl Agents {
         let mut command = Command::new("bash");
         command.arg("-c").arg(script).arg("settings.sh").args([&self.data, &self.folder, kind].map(word));
         command.args(args.iter().map(|arg| word(arg)));
-        let done = end_of(command, PATIENCE, self.apart).map_err(|why| {
+        // What it starts ends with it: an agent would go on after the time limit.
+        let group = if self.apart { Group::Own } else { Group::Tied };
+        let done = end_of(command, PATIENCE, group).map_err(|why| {
             let failed = Failed { what: format!("agents/{kind}.sh"), why };
             format!("{failed}, so nothing was set")
         })?;
