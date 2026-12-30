@@ -121,10 +121,25 @@ pub fn has_more(tree: &str) -> bool {
 /// What of a final check counted last, and since when: see `Told`.
 const LAST: &str = "coordVerdict";
 
-/// Has git keep what that review said, unless another one counts in its place. `again`: git couldn't take it before. One at a time, as git
-/// can take several seconds: an ok that was looked at before a no came must not be written after it.
-pub fn settle(review: &Review, again: bool) -> Result<()> {
-    locked("review", || if is_outdone(review, again)? { Ok(()) } else { keep(review) })?
+/// Has git keep what that review says now, or what it said before if git couldn't take that, unless another one counts in its place. Then
+/// its file goes. One at a time, as git can take several seconds: an ok that was looked at before a no came must not be written after it.
+pub fn settle(id: &str, now: Option<&Review>) -> Result<()> {
+    let waits = || reviews::read(id).filter(|review| review.said.is_some());
+    locked("review", || {
+        let (mut next, mut again) = (now.cloned().or_else(waits), now.is_none());
+        while let Some(review) = next {
+            let done = is_outdone(&review, again).and_then(|is_over| if is_over { Ok(()) } else { keep(&review) });
+            if done.is_err() && !again {
+                let _ = reviews::write(id, &review); // the file can have gone with what it said before, just as this came
+            }
+            done?;
+            // Its reviewer can say something else meanwhile, and that waits in the same file.
+            next = waits().filter(|then| (&then.said, then.said_at) != (&review.said, review.said_at));
+            again = true;
+        }
+        reviews::end(id);
+        Ok(())
+    })?
 }
 
 /// Whether another final check of the same commit counts in its place: one that waits for git too, or the one that git has. Or its

@@ -113,9 +113,9 @@ fn done(id: &str, said: Option<Verdict>) -> Result<(), String> {
     settle(id, &review, again)
 }
 
-/// Its file goes once git has the verdict that is in it, or another one that counts in its place.
+/// `again`: what is in its file by now, as git couldn't take it before.
 fn settle(id: &str, review: &Review, again: bool) -> Result<(), String> {
-    let done = data::settle(review, again).map(|()| reviews::end(id));
+    let done = data::settle(id, (!again).then_some(review));
     // Last: herdr can take longer than Claude Code gives the hook.
     data::unlabel(id, review);
     done.map_err(|_| view::ISNT_KEPT.to_owned())

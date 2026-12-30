@@ -684,7 +684,7 @@ fn of_two_that_are_given_at_once_the_last_one_counts() {
             let no = Review { said: Some(FIX), said_at: Some(f64::from(no)), ..ok.clone() };
             fs::remove_dir_all(w.folder().join("heel/state/reviews")).unwrap();
             for one in if is_ok_first { [&ok, &no] } else { [&no, &ok] } {
-                data::settle(one, false).unwrap();
+                data::settle("0-1", Some(one)).unwrap();
             }
             // The no counts if that one's reviewer looked before it was there.
             assert_eq!(kept(&w), [false, passes && !is_ok_first, !passes || is_ok_first], "{ok:?}");
@@ -696,6 +696,40 @@ fn of_two_that_are_given_at_once_the_last_one_counts() {
     reads(&w, Coordinator, "c1", "check");
     answers(&w, Coordinator, "c1", "verdict: ok", false);
     assert_eq!(kept(&w), [false, true, false]);
+}
+
+/// Its file is there until then, and what it says next must not go with that.
+#[test]
+fn a_reviewer_can_say_something_else_while_git_is_asked() {
+    for opens in [true, false] {
+        let w = topic();
+        waits(&w, 1, &(OK, 10_000, 20_000));
+        let (name, mut no) = files(&w).remove(0);
+        (no["said"], no["said_at"]) = (json!("fix"), json!(40_000));
+        let (file, text) = (w.folder().join("heel/state/reviews").join(&name), no.to_string());
+        w.with("config-locked");
+        let mut tries = 0;
+        w.meanwhile(move |files| {
+            tries += 1;
+            if tries == 3 {
+                fs::write(&file, &text).unwrap();
+            }
+            if tries == 5 && opens {
+                files.remove("config-locked");
+            }
+        });
+        assert_eq!(is_all_kept(&w.common(), "feat/x"), opens);
+        let left = if opens { vec![] } else { vec![(name, no)] };
+        assert_eq!((kept(&w), files(&w)), ([false, false, opens], left));
+    }
+    // What it said before is seen to just as this comes.
+    let w = topic();
+    let id = reads(&w, Coordinator, "c1", "check");
+    let file = w.folder().join(format!("heel/state/reviews/{id}.json"));
+    w.with("config-locked");
+    w.meanwhile(move |_| drop(fs::remove_file(&file)));
+    assert_eq!(answers(&w, Coordinator, "c1", "verdict: fix", false).len(), 1);
+    assert_eq!(files(&w)[0].1["said"], "fix");
 }
 
 /// An older Heel doesn't say since when what git has counts.
