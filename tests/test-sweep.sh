@@ -656,6 +656,7 @@ one_whose_lead_is_not_through_is_left_to_the_coordinator() {
   # Not if the lead asks about its own topic, as the user has just told it to, nor once they said that it can be merged.
   passes "$sweep" --check w1 --but w1; equals "$out" "feat-x: done (all in main)"
   git config branch.feat/x.coordMergeWhen "$(($(date +%s) + 5))"; verdict "done" feat/x "all in main"; git config --unset branch.feat/x.coordMergeWhen
+  sleep 1  # of the same second nobody knows what came first
   passes "$sweep" --check w1; has "feat-x: done (all in main, but the user wrote to it at "
   passes "$sweep" --remove w1; has "w1 feat-x: removed"
 }
