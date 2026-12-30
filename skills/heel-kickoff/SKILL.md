@@ -54,8 +54,8 @@ It does these steps:
 Take the setup command from the project's CLAUDE.md, or the user's rules in
 `settings.sh show` (the heel-settings skill). What it prints is kept only if it fails, in a file the script names.
 
-Then start a wait with the `heel-watch` skill: it is what tells you that the lead is
-done or blocked. The lead sends no message. It asks the user with the
+Then have the heel-watch skill's `listen.sh` running: it is what tells you that the lead is
+done or blocked. One that runs already listens for this one too. The lead sends no message. It asks the user with the
 AskUserQuestion tool, which shows it as blocked, and ends its turn with its report
 as its last message.
 
@@ -63,7 +63,7 @@ as its last message.
 
 The user's limit `Busy at once` counts leads and workers that work or are blocked. When it's reached, or others
 were queued before, the script says `queued` and starts nothing: the topic is kept in a file, with its whole brief and
-its options, and is a gray row in the user's report. So it's safe to forget. The heel-watch skill's `wait-agent.sh` and
+its options, and is a gray row in the user's report. So it's safe to forget. The heel-watch skill's `listen.sh` and
 `quiet.sh`, and `sweep.sh`, print it as `start` once there's a place. Then:
 
 ```bash
@@ -83,7 +83,7 @@ A question at its start, such as whether to trust the folder, stops the lead bef
 with which command it gets it. For a queued one that is `start-lead.sh <type>/<slug>` again. For any other, once it's ready:
 
 ```bash
-herdr agent prompt <type>-<slug> "$(cat <filled brief>)"
+~/.claude/skills/heel-watch/tell-agent.sh <type>-<slug> - < <filled brief>
 ```
 
 ### Which model and effort
@@ -125,10 +125,13 @@ session makes all changes there. It gets a herdr workspace of its own, and no Re
 ```bash
 herdr workspace create --cwd "$PWD" --label <project>-work --no-focus   # prints its root_pane's pane_id
 herdr agent start <project>-work --kind claude --pane <pane id> -- --permission-mode <the project's Permissions, or auto>
-herdr agent prompt <project>-work "From the coordinator: <the task, with the user's words, what's decided and what done looks like>"
+~/.claude/skills/heel-watch/tell-agent.sh <project>-work - <<'END'
+<the task, with the user's words, what's decided and what done looks like>
+END
 ```
 
-Add `--model` and `--effort` if `Lead model:` and `Lead effort:` name them. Wait for it like for a lead, and check its report. Keep it for the
+Add `--model` and `--effort` if `Lead model:` and `Lead effort:` name them. Wait for it with
+`wait-agent.sh <project>-work`, and check its report. Keep it for the
 next tasks: `herdr agent list` shows whether it still runs. Start another beside it only for
 work in a separate subfolder that can run at the same time.
 
@@ -143,7 +146,7 @@ short.
 
 ```bash
 <skill dir>/start-worker.sh <tab name> [--model <model>] [--effort <effort>]     # exporter, tests, research
-herdr agent prompt <lead>-<tab name> "$(cat <filled worker-brief.md>)"
+~/.claude/skills/heel-watch/tell-agent.sh <lead>-<tab name> - < <filled worker-brief.md>
 ~/.claude/skills/heel-watch/wait-agent.sh <lead>-<tab name>     # with run_in_background
 ```
 
@@ -156,7 +159,8 @@ Workers send no notifications, can't ask the user, and can't start workers.
 - **Fill in `worker-brief.md`** from this skill's folder. Give it a part, with the
   files that are its own, or none. One that implements commits its own files on your
   branch; you review them, and push.
-- **Begin every prompt to a worker with "From your lead:"**, as its brief does. Whatever else was typed in its
+- **Tell it more with the heel-watch skill's `tell-agent.sh <worker> '<text>'`.** It says whether it was read, and puts
+  "From your lead:" before it, as its brief has it. Whatever else was typed in its
   tab is then the user's: nothing is merged until the coordinator has asked you about it. And after a restart it only goes
   on by itself with what you asked for.
 - **Always have a wait running** in the background for each busy worker. It wakes
@@ -164,7 +168,7 @@ Workers send no notifications, can't ask the user, and can't start workers.
   finished to the coordinator.
 - **`blocked` is an approval** in the worker's tab: ask the user for it with
   AskUserQuestion, naming the tab. A question for you is its last message: answer
-  with `herdr agent prompt`, beginning with "From your lead:", or ask the user if it's theirs.
+  with `tell-agent.sh`, or ask the user if it's theirs.
 - **Its report is a claim:** check the work. Then close its tab with the command
   the script printed.
 

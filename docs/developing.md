@@ -29,9 +29,9 @@ know fails the test. One check compares the made-up git with the real one, so gi
 check of the report belongs there. `tests/test-report.sh` and `tests/test-sidebar.sh` have only what needs the real thing: git's
 history, processes, and a terminal with clicks. There, wait for what is expected, and never for a number of seconds.
 
-**The made-up herdr and GitHub are there once**, in `dashboard/src/tests/stand_in/`, for the tests in Rust and in shell. They go by
+**The made-up herdr, GitHub and Claude Code are there once**, in `dashboard/src/tests/stand_in/`, for the tests in Rust and in shell. They go by
 lists and marks with names: `agents` and `pulls` say what there is, and `gh-down` that GitHub can't be asked. Each name is said in
-`herdr.rs` or `github.rs` there, where it counts. What they were asked is in `calls`, and what herdr was told in `told`.
+`herdr.rs`, `github.rs` or `claude.rs` there, where it counts. What they were asked is in `calls`, and what herdr was told in `told`.
 
 | | In Rust | In shell |
 |---|---|---|
@@ -41,7 +41,7 @@ lists and marks with names: `agents` and `pulls` say what there is, and `gh-down
 | something goes wrong | `w.with("gh-down")` | `touch "$FAKE/gh-down"` |
 | what was asked | `w.called("gh pr list")` | `called "gh pr list …"` |
 
-The shell tests run them as commands: `tests/fakes/herdr` and `gh` call one small program for both, and `listening` in
+The shell tests run them as commands: `tests/fakes/herdr`, `gh` and `claude` call one small program for all, and `listening` in
 `tests/lib.sh` has it answer at herdr's socket. `tests/stand-in.sh` builds that after a change. It's no part of `heel`. A command or
 a request that they don't know fails the test, so give it to them there, and both kinds of tests have it. Only what the shell tests
 have for real is made up for Rust alone: git, `ps` and the time, in `world.rs`.
@@ -64,6 +64,8 @@ refused then, as over https git would push the new commit, which nothing has che
   GitHub would show what failed there for the real one too, on its pull request.
 - **What fails by chance is named.** If a check failed in a try, and passes in the next one of the same files, the push says so.
 - **Without network or `gh`** such a push is refused.
+- **A message that names this Mac's home folder is refused**, as git writes a path into that of a merge by path: the repo is public. Merge a
+  branch by its name.
 - **A busy machine holds no push up.** What hasn't finished after 55 seconds is left to GitHub, and named. What fails gets a second try
   by itself, as it may only have been too slow, and is named then too. If that has no time either, the push doesn't go out.
 - **On the commit itself**, in a clone that is gone afterwards, with `main` merged in as CI does it. What isn't committed doesn't count.
@@ -103,7 +105,7 @@ fails on `main`, nothing is published, and `install.sh` finds no program for tho
 and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
 
 In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings/`. So has each script that has
-[moved in](#moving-a-script), such as `quiet/`. In each are the same three, as a file or a folder of files, and `mod.rs`, which only
+[moved in](#moving-a-script), such as `quiet/` and `hook/`. In each are the same three, as a file or a folder of files, and `mod.rs`, which only
 joins them:
 
 - **`data`** asks and saves: herdr, git, GitHub, files, processes. It gives `logic` what was answered, and writes what comes of it.
@@ -121,9 +123,13 @@ Two folders are for all of them:
   belongs there, as a function that gives a type. Each command has 30 seconds, or what `run_within` is given. What gives no answer
   is a `Failed`, which says so in one line: `gh pr list: not logged in`. It names a command only by its first words, as the rest can
   be long or private. An answer that isn't what it should be is one too, `Why::Odd`, and never a panic.
-  `ask/turns.rs` has the files with the turns of the agents.
+  `ask/turns.rs` has the files with the turns of the agents, `ask/queue.rs` the one with the queued topics, and `ask/lock.rs` the
+  lock across processes, which is the same as that of `bin/lock.sh`. What takes as long as it takes, as the start of an agent, has
+  `run_to_its_end`.
 - **`shared/`** has those types: `Topic`, `Agent`, `Pull`, `Checks`, `Turn`, `Handover`, the queue's `Entry`. Each is there once, so
   look there before you make one. Like `logic`, they ask nothing.
+
+Before Heel types a command in a pane, or closes one, it asks `ask/prompt.rs` whether that pane is surely free.
 
 For example, `report/data/remote.rs` gets GitHub's `CHANGES_REQUESTED` for a pull request, `report/logic/topics.rs` makes
 `Review::ChangesRequested` of it, and `report/view/` makes that a red ✗ in the pane and "changes requested" in the chat. What a
@@ -189,14 +195,16 @@ The shell scripts move into the program one after another. `skills/heel-watch/qu
    is asked like any other command, or takes over at the end with `go_on_as`.
 3. **Leave the script as a thin line.** Open sessions, the skills and Claude Code's hooks know its path. Its text at the top stays, and
    then it's only `run_program quiet "$@"`. Its words, its exit status and what it prints stay as they were. That line costs
-   about 20 ms, most of it for finding the program.
+   about 20 ms, most of it for finding the program. If the program isn't there, as after a `git pull`, that line fetches it, which
+   takes a while and can fail. So where others go by what it writes down, it says first that nobody knows, as `heel-watch/hook.sh` does.
+   And what runs all the time asks for it only once in two minutes (`fetch_failed` in `dashboard/binary.sh`), but not what comes only once.
 4. **Move its tests** to `quiet/tests/`, with a `World` each, by the table above. What the world doesn't know of git goes into `world.rs`,
    and into the check in `report/tests/report.rs` that compares it with the real one. In `tests/test-quiet.sh` stays what needs the
-   real git, real processes, or a file in `agents/`.
+   real git, real processes, or a file in `agents/` for a script that hasn't moved.
 5. **Compare before it goes out.** Run the old and the new one on the same made-up worlds, and see that they print the same to the
    last character, and which one is faster.
-6. **What other scripts source stays in shell** until the last of them has moved. Until then a test holds both to the same, as the
-   one in `ask/turns.rs` does with `turn.sh`.
+6. **What other scripts source stays in shell** until the last of them has moved. Until then a test holds both to the same, as those
+   in `agents/` do with `claude.sh`.
 
 A [file that sessions talk through](map.md#the-files-that-sessions-talk-through) needs more care, as sessions of an older and of a newer
 Heel use it at the same time:
@@ -207,7 +215,11 @@ Heel use it at the same time:
   before.
 - **A field can be added.** None may ever mean something else, be of another kind, or go while an older Heel still reads it.
 - **It's only changed in one place**, as with `change` in `ask/turns.rs`: one at a time, with the same lock as in shell, and never
-  half a file. Only `state/limits.json` has no lock: each session writes all of it, with numbers it was just told.
+  half a file. The lock is the system's own (`flock`), which is free as soon as its process ends. Never one that is taken away after some
+  time: on a slow computer two have it then, and a change is lost. Only `state/limits.json` has none: each session writes all of it,
+  with numbers it was just told.
+- **A turn that a hook can't write down isn't dropped in silence:** it leaves a mark beside the file, and everyone who reads that says that
+  nobody knows, until the next change.
 - **Test it from both sides:** what the shell writes and the program reads, the other way round, and both at once.
 
 ## Adding a setting

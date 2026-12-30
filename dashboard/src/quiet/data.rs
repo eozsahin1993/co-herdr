@@ -1,7 +1,8 @@
 //! What is asked for it: herdr for the leads, git for their branches, GitHub for their pull requests, and their notes.
 
 use super::logic::{needs_screen, Lead, Seen};
-use crate::ask::{agent, git, github, herdr, turns, Result};
+use crate::agents;
+use crate::ask::{git, github, herdr, turns, Result};
 use crate::shared::agent::Agent;
 use crate::shared::topic::Topic;
 use crate::shared::turn::talks;
@@ -34,7 +35,7 @@ pub fn look() -> Result<Seen> {
 }
 
 /// Its lead alone, as the workers are its own to watch, or without a live lead all that are there.
-fn watched<'a>(topic: &Topic, agents: &'a [Agent]) -> Vec<&'a Agent> {
+pub fn watched<'a>(topic: &Topic, agents: &'a [Agent]) -> Vec<&'a Agent> {
     let there: Vec<&Agent> = agents.iter().filter(|agent| agent.space == topic.space.id).collect();
     let lead: Vec<&Agent> = there.iter().copied().filter(|agent| agent.name.as_deref() == Some(topic.lead_name())).collect();
     if lead.is_empty() {
@@ -51,9 +52,12 @@ fn lead(topic: &Topic, agent: &Agent) -> Lead {
     let hooks = notes.record().is_some_and(turns::has_hooks);
     // A pane that can't be read shows nothing.
     let screen = || agent.pane.as_deref().and_then(|pane| herdr::screen(pane).ok());
-    let job = needs_screen(&status, hooks) && screen().is_some_and(|screen| agent::shows_job(agent.kind.as_deref(), &screen));
+    let needs_screen = needs_screen(&status, hooks);
+    let kind = agents::seen(agent.kind.as_deref());
+    let job = needs_screen && screen().is_some_and(|screen| kind.shows_job(&screen));
+    let unknown = agent.kind.clone().filter(|kind| needs_screen && !kind.is_empty() && agents::of(kind).is_err());
     let branch = topic.branch.clone();
     let open = |branch: &str| github::pulls(&["--state", "open", "--head", branch, "--json", "number"]).ok()?.first()?.number;
     let pull = Some(branch.name.as_str()).filter(|name| !name.is_empty()).and_then(open);
-    Lead { name, status, branch, notes, hooks, job, pull }
+    Lead { name, status, branch, notes, hooks, job, unknown, pull }
 }

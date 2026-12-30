@@ -33,6 +33,7 @@ pub fn answer(files: &mut Files, request: &Value) -> Option<Value> {
         "workspace.list" => json!({"workspaces": files.list("workspaces")}),
         "tab.list" => json!({"tabs": files.list("tabs")}),
         "agent.list" => json!({"agents": files.list("agents")}),
+        "pane.list" => json!({"panes": files.list("panes")}),
         "pane.process_info" => {
             let shell = pane(files, text(&params["pane_id"])).and_then(|pane| pane.get("shell").cloned());
             json!({"process_info": {"shell_pid": shell.unwrap_or(json!(NOBODY))}})
@@ -56,7 +57,12 @@ pub fn answer(files: &mut Files, request: &Value) -> Option<Value> {
         "pane.report_metadata" if files.text("closed").is_some_and(|closed| params["pane_id"] == closed.trim_end()) => {
             return error("pane_not_found", "no such pane");
         }
-        "pane.report_metadata" | "workspace.report_metadata" | "agent.view.set" | "agent.focus" | "pane.focus" => json!({}),
+        "pane.report_metadata"
+        | "workspace.report_metadata"
+        | "agent.view.set"
+        | "agent.focus"
+        | "pane.focus"
+        | "pane.report_agent_session" => json!({}),
         "events.subscribe" => json!({}),
         _ => return None,
     };
@@ -98,8 +104,8 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
         ("workspace", "list") if files.has("herdr-down") => Said::fails(1, "herdr isn't running"),
         ("workspace", "list") => listed(files, "workspaces"),
         ("tab", "list") => listed(files, "tabs"),
-        ("workspace", "create") => created(files, named("--cwd"), named("--label")),
-        ("tab", "create") => created(files, named("--cwd"), ""),
+        ("workspace", "create") => created(files, named("--cwd"), named("--label"), &common),
+        ("tab", "create") => created(files, named("--cwd"), "", &common),
         ("tab", "rename") if files.has("tab-rename-fails") => Said::fails(1, ""),
         ("tab", "rename") => {
             files.change("tabs", |tabs| each(tabs, "tab_id", id, |tab| tab["label"] = json!(word(3))));
@@ -115,7 +121,7 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
                 path => path.to_owned(),
             };
             match git(files, &["-C", cwd, "worktree", "add", "-q", "-b", branch, &path, named("--base")]) {
-                Ok(_) => created(files, &path, named("--label")),
+                Ok(_) => created(files, &path, named("--label"), &common),
                 Err(words) => Said::fails(1, &words),
             }
         }
@@ -127,7 +133,7 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
                 return Some(Said::fails(1, ""));
             };
             files.put("lists-new", ""); // resume has to find it
-            created(files, path, named("--label"))
+            created(files, path, named("--label"), &common)
         }
         // Its workspace closes with it.
         ("worktree", "remove") => {
@@ -311,14 +317,19 @@ fn listed(files: &Files, what: &str) -> Said {
     Said::json(&json!({"result": {what: files.list(what)}}))
 }
 
+/// The git folder of the one that is there, if it's one of git.
+fn common(files: &Files, path: &str) -> Option<String> {
+    git(files, &["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"]).ok()
+}
+
 /// A new workspace or tab there. With `lists-new` it's a workspace w-<label>, which is listed from then on. Its tab has herdr's own
 /// name. Each new one is the same pane and tab here.
-fn created(files: &mut Files, path: &str, label: &str) -> Said {
+pub fn created(files: &mut Files, path: &str, label: &str, common: &dyn Fn(&Files, &str) -> Option<String>) -> Said {
     let mut space = "wNew".to_owned();
     if files.has("lists-new") {
         space = format!("w-{label}");
         let mut new = json!({"workspace_id": space, "label": label});
-        if let Ok(key) = git(files, &["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"]) {
+        if let Some(key) = common(files, path) {
             let key = key.trim_end();
             new["worktree"] =
                 json!({"is_linked_worktree": key != format!("{path}/.git"), "repo_key": key, "checkout_path": path});
@@ -463,39 +474,51 @@ fn start(files: &mut Files, name: &str) -> Said {
         return Said::fails(1, first);
     }
     if files.has("leads-run") {
-        let new =
-            json!({"workspace_id": format!("w-{name}"), "pane_id": format!("p-{name}"), "name": name, "agent_status": "idle"});
+        let at = format!("w-{name}");
+        let tree = files
+            .list("workspaces")
+            .iter()
+            .find(|space| space["workspace_id"] == at)
+            .map(|space| space["worktree"]["checkout_path"].clone());
+        let new = json!({"workspace_id": at, "pane_id": format!("p-{name}"), "name": name, "agent_status": "idle", "cwd": tree});
         files.change("agents", |agents| agents.push(new));
     }
     Said::json(&json!({}))
 }
 
-/// `prompt-fails`: it asks something just now. With `leads-run` the agent works from then on, and keeps its own record of that prompt, as
+/// `prompt-fails`: it asks something just now, and herdr says so from then on if there is `blocked` in it. With `leads-run` the agent works from then on, and keeps its own record of that prompt, as
 /// Claude Code writes it.
 fn prompt(files: &mut Files, name: &str, said: &str) -> Said {
-    if files.has("prompt-fails") {
+    if let Some(how) = files.text("prompt-fails") {
+        if how == "blocked" {
+            files.change("agents", |agents| each(agents, "name", name, |agent| agent["agent_status"] = json!("blocked")));
+        }
         return Said::fails(1, "agent_blocked");
     }
     if files.has("leads-run") {
         files.change("agents", |agents| each(agents, "name", name, |agent| agent["agent_status"] = json!("working")));
-        let spaces = files.list("workspaces");
-        let path =
-            spaces.iter().filter(|space| space["label"] == name).find_map(|space| space["worktree"]["checkout_path"].as_str());
-        if let Some(path) = path {
-            let folder: String = path.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-            files.only_in_shell();
-            let folder = Path::new(&files.set()["HOME"]).join(".claude/projects").join(folder);
+        // Around a test in Rust, the home folder and the time are that of its world, which calls `records` itself.
+        if let Some(home) = files.set().get("HOME") {
             let now = Command::new("/bin/date").args(["-u", "+%Y-%m-%dT%H:%M:%SZ"]).output().expect("no date");
-            let now = String::from_utf8_lossy(&now.stdout).trim_end().to_owned();
-            let line = json!({"type": "user", "timestamp": now, "cwd": path, "message": {"role": "user", "content": said}});
-            fs::create_dir_all(&folder).expect("can't make the folder of its log");
-            let mut log = fs::read_to_string(folder.join("one.jsonl")).unwrap_or_default();
-            log.push_str(&format!("{line}\n"));
-            fs::write(folder.join("one.jsonl"), log).expect("can't write its log");
+            records(files, Path::new(home), name, said, String::from_utf8_lossy(&now.stdout).trim_end());
         }
     }
     kill_after(files, "prompt");
     Said::json(&json!({}))
+}
+
+/// The agent of that name keeps a record of what it was told, if its workspace is listed.
+pub fn records(files: &Files, home: &Path, name: &str, said: &str, now: &str) {
+    let spaces = files.list("workspaces");
+    let mut its = spaces.iter().filter(|space| space["label"] == name);
+    let Some(path) = its.find_map(|space| space["worktree"]["checkout_path"].as_str()) else { return };
+    let folder: String = path.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let folder = home.join(".claude/projects").join(folder);
+    let line = json!({"type": "user", "timestamp": now, "cwd": path, "message": {"role": "user", "content": said}});
+    fs::create_dir_all(&folder).expect("can't make the folder of its log");
+    let mut log = fs::read_to_string(folder.join("one.jsonl")).unwrap_or_default();
+    log.push_str(&format!("{line}\n"));
+    fs::write(folder.join("one.jsonl"), log).expect("can't write its log");
 }
 
 /// `kill-after`: with that word in it, whoever ran this is killed right then.

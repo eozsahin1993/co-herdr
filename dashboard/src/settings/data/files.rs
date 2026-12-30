@@ -15,6 +15,7 @@ use crate::settings::logic::catalog::{Key, Role};
 use crate::settings::logic::in_force::{File, Result};
 use crate::settings::logic::lines::{bytes, text, In, Lines};
 use crate::settings::logic::tidy::{with_moved, Untidy};
+use crate::system::Calm;
 use std::ffi::OsString;
 use std::io::{ErrorKind, Write};
 use std::os::unix::ffi::OsStringExt;
@@ -73,31 +74,6 @@ fn target_of(name: &str) -> Result<String> {
         to = if link.starts_with('/') { link } else { format!("{}/{link}", folder(&to)) };
     }
     Err(format!("{name} is a link that leads nowhere"))
-}
-
-/// While it's there, Ctrl-C and the like wait: nothing may stop halfway.
-struct Calm(libc::sigset_t);
-
-impl Calm {
-    fn new() -> Self {
-        // SAFETY: sets of signals that are filled before they are read, and only this thread's are changed.
-        unsafe {
-            let (mut wait, mut before) = (std::mem::zeroed(), std::mem::zeroed());
-            libc::sigemptyset(&mut wait);
-            for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT] {
-                libc::sigaddset(&mut wait, signal);
-            }
-            libc::pthread_sigmask(libc::SIG_BLOCK, &wait, &mut before);
-            Calm(before)
-        }
-    }
-}
-
-impl Drop for Calm {
-    fn drop(&mut self) {
-        // SAFETY: the set that new() was given.
-        unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &self.0, std::ptr::null_mut()) };
-    }
 }
 
 /// Only one session writes at a time.

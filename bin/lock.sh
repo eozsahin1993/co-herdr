@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # Sourced by scripts that change something which others may be changing at that moment. Needs $data, from
-# bin/installed.sh, and die. The program has the same in dashboard/src/ask/lock.rs, with a test that holds both to it.
+# bin/installed.sh, and die.
 # shellcheck disable=SC2154  # that $data
 
-# started <pid>: when that process started, as a pid alone is used again later. As in sweep-loop.sh.
+# started <pid>: when that process started, as a pid alone is used again later. As in dashboard/src/ask/lock.rs.
 started() {
   if [[ -r /proc/$1/stat ]]; then sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20
   else TZ=UTC LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | sed 's/ *$//'; fi
@@ -12,14 +12,23 @@ started() {
 # repo_number: one for this repository, for the name of a lock.
 repo_number() { git rev-parse --path-format=absolute --git-common-dir | cksum | cut -d' ' -f1; }
 
+# is_gone <pid and when it started>: whether that process is. If ps doesn't say when it started, now or then, the pid alone decides:
+# what a live one has is never taken from it.
+is_gone() {
+  local now said began=${1#* }
+  now=$(started "${1%% *}") || now=""
+  if [[ -n $now ]]; then [[ -n $began && $now != "$began" ]]; return; fi
+  # kill fails for a live one too, if it may not be signalled.
+  ! said=$(LC_ALL=C; kill -0 "${1%% *}" 2>&1) && [[ $said != *"not permitted"* ]]
+}
+
 # clear_dead <lock>: takes it away if its process is gone. Several can see that. One of them alone does it, with a lock of its
 # own for that, and only if it's still that one's: by now it can be a live one's. It can be killed right there too, so that
 # second lock is cleared in the same way. For locked.
 clear_dead() {
-  local owner clearing now
+  local owner clearing
   owner=$(readlink "$1" || true)
-  now=$(started "${owner%% *}" || true)
-  [[ -n $owner && ( -z $now || $now != "${owner#* }" ) ]] || return 0
+  [[ -n $owner ]] && is_gone "$owner" || return 0
   clearing="$1.${owner%% *}"
   if ln -s "$holder" "$clearing" 2>/dev/null; then
     [[ $(readlink "$1" || true) != "$owner" ]] || rm -f "$1"
@@ -35,14 +44,11 @@ locked() (
   mkdir -p "$data/state" || exit 1
   # shellcheck disable=SC2016  # the $PPID is sh's
   holder=$(exec sh -c 'echo "$PPID"') && holder="$holder $(started "$holder" || true)"
-  [[ $holder == *" "?* ]] || die "nobody can tell when this process started"  # others would take it for one that is gone
   until ln -s "$holder" "$lock" 2>/dev/null; do
     clear_dead "$lock"
     (( ++tries < 100 )) || die "another process has been at this for 10 seconds. If none is: rm $lock"
     sleep 0.1
   done
-  # rm is a process of its own. If this one is killed just as that starts, it can take away the next one's lock: the program, which
-  # does it by itself, has no such moment.
   trap 'rm -f "$lock"' EXIT
   "$@"
   status=$?

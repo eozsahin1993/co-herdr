@@ -18,9 +18,9 @@ still there under its old name, as a line that calls the program: `quiet.sh` is 
 | `skills/heel-review/` | gives a reviewer the diff, and keeps the verdict | the reviewer. `hook.sh`: Claude Code, when it ends |
 | `skills/heel-cleanup/` | removes worktrees with nothing open in them | the coordinator, and each hour by itself |
 | `bin/guard.sh` | refuses a coordinator changes, and a merge without a yes | Claude Code, before each tool of a coordinator |
-| `agents/` | all that is special about Claude Code: how it's started, its hooks, its log, its theme | every script that starts or reads an agent |
+| `agents/` | all that is special about Claude Code: how it's started, its hooks, its models, its screen, its log, its theme. `.rs` is part of the program, and `.sh` is for the scripts that haven't moved | the program, and every script that starts or reads an agent |
 | `dashboard/*.sh` | opens the panes, and gets or builds the program | `bin/heel`, `install.sh` |
-| `dashboard/src/` | the program: `heel report`, `usage` and `settings`, herdr's bar, `settings.sh`, and `quiet.sh` | the panes, every script that needs a setting, and the scripts that have moved |
+| `dashboard/src/` | the program: `heel report`, `usage` and `settings`, herdr's bar, `settings.sh`, and the scripts that have moved | the panes, every script that needs a setting, and the scripts that have moved |
 | `install.sh`, `get.sh`, `bin/version.sh` | install and update | you |
 
 For one topic, that goes like this:
@@ -31,7 +31,8 @@ coordinator ── start-lead.sh ──> lead ── start-worker.sh ──> wor
      │                            ├─ hook.sh writes down each turn      ─┐
      │                            ├─ review.sh keeps the review          ├─ files, below
      │                            └─ handover.sh writes what it hands over ─┘
-     ├─ wait-agent.sh waits, and prints that
+     ├─ tell-agent.sh tells it more, and whether it has read that
+     ├─ listen.sh waits for all leads at once, and prints that. wait-agent.sh does it for one
      ├─ topic.sh writes down what you said of it
      └─ may-merge.sh looks at all of it, and guard.sh lets the merge through
 ```
@@ -43,11 +44,14 @@ most: sessions of an older and of a newer Heel use them at the same time, during
 
 | File | What's in it | Written by | Read by |
 |---|---|---|---|
-| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, and what it handed over | `hook.sh`, `handover.sh`, `wait-agent.sh`, all with `turn.sh` | the same three, `may-merge.sh`, `sweep.sh`, `start-lead.sh`, and `quiet.sh` with `ask/turns.rs` |
-| git's settings, `branch.<branch>.coord…` | what is so of a topic: held, you review it or said it can be merged, it waits for another one, which commit was reviewed | `topic.sh`, `review.sh`, and `waiting.sh` for how the wait stands | the same three, `may-merge.sh`, `quiet.sh`, `handover.sh`, `hook.sh`, `sweep.sh`, the report |
-| `state/queue.<id>.json` | the topics that wait for a place, each with its brief | `queue.sh`, `start-lead.sh` | the same, and the report |
-| `state/reviews/<id>.json` | a review that runs, and its verdict | `review.sh` | `review.sh`, the review's `hook.sh` |
+| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, what it handed over, and what it was told and hasn't read | `hook.sh`, `handover.sh`, `wait-agent.sh`, `listen.sh` and `tell-agent.sh`, which `start-lead.sh` sends the brief with, all with `ask/turns.rs` | the same five, and `may-merge.sh`, `quiet.sh`, `start-lead.sh` and `sweep.sh` |
+| `heel-listen.json` in the repo's git folder | what `listen.sh` has told of each lead, for which branches' CI it waits, and its last news. `heel-listen.lock` beside it is the lock of the one that runs | `listen.sh` | the same |
+| git's settings, `branch.<branch>.coord…` | what is so of a topic: held, you review it or said it can be merged, it waits for another one, which commit was reviewed, when the coordinator was last told what you wrote there | `topic.sh`, `review.sh`, `waiting.sh` for how the wait stands, and `sweep.sh` for what it told | the same four, `may-merge.sh`, `quiet.sh`, `handover.sh`, `hook.sh`, the report |
+| `state/queue.<id>.json` | the topics that wait for a place, each with its brief | `queue.sh`, `start-lead.sh`, both with `ask/queue.rs` | the same, and the report |
+| `state/reviews/<id>.json` | a review that runs, and its verdict until git has it. That of a final check stays a while, for a later no | `review.sh` and the review's `hook.sh`, both with `ask/reviews.rs` | the same two |
 | `state/may-merge/<commit>` | the yes for a merge, good for ten minutes | `may-merge.sh` | `guard.sh` |
+| `heel-sweep` in the repo's git folder, a link that leads nowhere | which loop does the hourly cleanup, and for which session | `sweep-loop.sh` | the same |
+| `state/<project>.sweep.log` | what was cleaned up without anybody looking | `sweep-loop.sh`, and `cleanup.sh` once the lead's turn is over | you, and the coordinator |
 | `state/limits.json` | the plan limits, as `shared/limits.rs` has them | `status-line.sh` of every session | the usage, herdr's bar |
 | `settings.md`, `projects/<repo>.md` in `~/.config/heel/` | your settings and rules | only the program | only the program: a script asks `settings.sh` |
 
@@ -61,12 +65,14 @@ drawn. The rest is in folders, and each may know only some of the others: `tests
 
 | Folder | What it does | May use |
 |---|---|---|
-| `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does. It reads and changes the files `turns/` too, and has the lock for what several change at once | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs`. Where Heel's files are is in `installed.rs` |
+| `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does. It reads and changes the files `turns/`, `state/queue.<id>.json` and `state/reviews/` too, and starts what goes on beside the program | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs`. Where Heel's files are is in `installed.rs` |
 | `shared/` | what they answer, and what is in those files, as types: a topic, its agents, its pull request, its CI, a turn, a handover, the plan limits | nothing that asks |
 | `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
-| `quiet/`, `status_line/` | a script that has moved, each with the same three: its `view` is what it prints | the same |
+| `quiet/`, `listen/`, `hook/`, `handover/`, `watch_ci/`, `queue/`, `start/`, `lead/`, `order/`, `review/`, `sweep/`, `hourly/`, `cleanup/`, `topic/`, `waiting/`, `may_merge/`, `status_line/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
+| `repo.rs` | the repository that a script runs in: what is set for it, its worktrees, and who is busy there | `ask/`, `agents/` and the settings |
+| `agents/`, beside `dashboard/` | what is special about each kind of agent, with a list of them in `mod.rs`: how it's started, its models, how its screen is read, its conversations. [How to add one](../agents/README.md) | `ask/` |
 | `ui/` | what the views draw with: lines, colors, the mouse, the terminal | only the terminal |
-| `tests/` | the made-up world of the tests. Its herdr and GitHub, in `stand_in/`, are those of the shell tests in `tests/` too | |
+| `tests/` | the made-up world of the tests. Its herdr, GitHub and Claude Code, in `stand_in/`, are those of the shell tests in `tests/` too. `agents.rs` has made-up kinds of agents | |
 
 A look of the report, for example: `report/data/looks.rs` has `ask/herdr.rs` list what's open, which gives `shared/topic.rs` its
 topics. `report/logic/` makes of each what it's at and whose turn it is, and `report/view/` draws a row of that.

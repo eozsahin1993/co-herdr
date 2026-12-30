@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2154  # what it sets is for the script that sources it, which has set $data and $prompt_file
-# Claude Code: all that Heel's scripts know about it, except its token logs
-# (claude.rs) and the status line that saves the plan limits (dashboard/status-line.sh,
-# a path that sessions already running have in their settings). Sourced by use_agent in
-# load.sh. README.md here says what each function is for.
+# Claude Code, for the scripts that haven't moved into the program yet: all that they know about it, except the status line
+# that saves the plan limits (dashboard/status-line.sh, a path that sessions already running have in their settings). Sourced
+# by use_agent in load.sh. README.md here says what each function is for, and claude.rs is what has moved. What is in both does
+# the same, which the tests in claude.rs see to: change both.
 
 agent_name=Claude
 
@@ -35,33 +35,6 @@ agent_look() {
   echo '{"theme":"custom:heel-theme","maxProseWidth":90}'
 }
 
-# What the table of `heel settings` offers. Any other model can be typed there, and agent_check_model checks both.
-agent_models="fable opus sonnet haiku"
-agent_efforts="low medium high xhigh max"
-# agent_runs_as <model, or nothing>: what a session in this folder would run as now, with that model or with none of its own,
-# as the user has set up Claude Code: the model, a tab and the effort. Empty is what it doesn't say. Asked as in agent_check_model.
-# shellcheck disable=SC2016  # the ` are Claude Code's
-agent_runs_as() {
-  local name=${1:-} effort="" short told now like='Current model: `([^`]+)`( \(effort: ([a-z]+)\))?'
-  ask() { claude --safe-mode --no-session-persistence ${1:+--model "$1"} -p "$2" </dev/null 2>/dev/null || true; }
-  if [[ -z $name && $(ask "" /model) =~ $like ]]; then
-    name=${BASH_REMATCH[1]} effort=${BASH_REMATCH[3]:-}
-    name=${name% \(default\)}  # what it says of its own default, with no model set
-    # "Opus 5.6" is `opus` in short, but only if that is this one, and not a newer.
-    short=$(tr '[:upper:]' '[:lower:]' <<<"${name%% *}")
-    if [[ " $agent_models " == *" $short "* ]]; then
-      now=$(ask "$short" /model)
-      if [[ $now == *"Current model: \`$name\`"* || $now == *"Current model: \`$name (default)\`"* ]]; then name=$short; fi
-    fi
-  fi
-  if [[ -z $effort ]]; then
-    told=$(ask "${1:-}" '/effort status')
-    # "Effort level: auto (currently medium)", or "Current effort level: high (some words)"
-    if [[ $told != *"Effort isn't used on"* ]] && [[ $told =~ \(currently\ ([a-z]+)\) || $told =~ level:\ ([a-z]+) ]]; then effort=${BASH_REMATCH[1]}; fi
-  fi
-  unset -f ask
-  printf '%s\t%s\n' "$name" "$effort"
-}
 # agent_check_model <model, or nothing> <effort, or nothing>: asks Claude Code itself what becomes of them, as
 # levels and models change with its versions. That is quick and local: no prompt is sent, and none of the user's
 # hooks or servers run. Prints what the user should know. Fails if it has no such effort: it would start on its
@@ -96,39 +69,14 @@ model_args() {
   [[ -z $1 ]] || agent_args+=(--model "$1")
   [[ -z $2 ]] || agent_args+=(--effort "$2")
 }
-
-# agent_topic_args lead|worker <permission mode> <model, or nothing> <effort, or nothing> <folder> <message color, or
-# nothing> <the file for its turns>: how a lead or a worker is started, in $agent_args. The settings are for that session only, in one
-# --settings: a file beside the one for its turns, so that herdr can start it with the same again after a restart (the
-# heel-watch skill's hook.sh). A worker notifies nobody, and can't ask the user anything. That it's a worker is in there
-# too, as herdr doesn't give its tab the variable again.
-agent_topic_args() {
-  local settings more='{}' hooks file start
-  hooks=$(agent_hooks "${7:-}")
-  if [[ $1 == worker ]]; then
-    more='{
-      "preferredNotifChannel": "notifications_disabled",
-      "agentPushNotifEnabled": false,
-      "inputNeededNotifEnabled": false,
-      "permissions": {"deny": ["AskUserQuestion"]},
-      "env": {"HEEL_WORKER": "1"}}'
-  fi
-  agent_args=(--permission-mode "$2")
-  model_args "$3" "$4"
-  settings=$(agent_status_line "$5" | jq -c --argjson more "$more" --argjson hooks "$hooks" --argjson look "$(agent_look "${6:-}")" '. * $more * $hooks + $look')
-  if [[ -n ${7:-} ]] && mkdir -p "${7%/*}"; then
-    file=${7%.json}.settings.json
-    start=$(jq -nc '["claude", "--resume", "<conversation>"] + $ARGS.positional' --args -- "${agent_args[@]}" --settings "$file")
-    if (umask 077; jq -c --arg start "$start" '.env.TURN_START = $start' <<<"$settings" >"$file"); then settings=$file; fi
-  fi
-  agent_args+=(--settings "$settings")
-}
 # agent_clean_env: takes out of the environment what is meant for the coordinator that runs
 # this, not for whom it starts: compacting early.
 agent_clean_env() { unset CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS CLAUDE_CODE_AUTO_COMPACT_WINDOW; }
 
 # --- Its screen ---
 
+# Only for a wait-agent.sh that began before an update and still waits: it reads this file at each look. The program has it in
+# claude.rs. It can go with the next release.
 # agent_shows_background_job: whether the Claude Code screen on stdin shows a
 # background job still running: an agent can be idle while its long job runs.
 # Only what's below the input box counts, as in
@@ -145,19 +93,6 @@ agent_shows_background_job() {
     END { printf "%s", text ? footer : screen }' |
     grep -E '(^ *|· |, )[0-9]+ (shell|monitor|MCP task|background)' >/dev/null
 }
-
-# agent_question: the options of the question that the screen on stdin shows. Fails if it
-# shows none, such as an approval. A question's last lines say "Enter to select ·
-# ↑/↓ to navigate · Esc to cancel".
-agent_question() {
-  local screen footer
-  screen=$(cat)
-  footer=$(grep '[^[:space:]]' <<<"$screen" | tail -n 12 | tr -s '[:space:]' ' ')
-  grep -qi 'enter to select' <<<"$footer" || return 1
-  ! grep -qiE 'do you want to proceed|tab to amend' <<<"$footer" || return 1
-  grep -E '^[^0-9]*[0-9]+\. ' <<<"$screen" | sed 's/^[^0-9]*//'
-}
-agent_close_question=esc  # the key that closes a question without an answer
 
 # --- Coordinators and general sessions ---
 
@@ -210,16 +145,13 @@ agent_lighter='{
     "docs", "docx", "google-workspace", "import-memory", "iphone-widget-builder", "morning", "pdf", "pptx",
     "skill-creator", "xlsx"] | map("anthropic-skills:" + .)) | map({(.): "name-only"}) | add)
 }'
-# agent_hooks [<the file for its turns>]: the one hook that a session gets, besides the coordinator's guard: the heel-watch
-# skill's hook.sh. It ends a review with what the reviewer said, which HEEL_REVIEW_HOOK tells review.sh, and, for a lead or
-# a worker, writes down its turns in that file. An event that a Claude Code doesn't know is skipped.
+# agent_hooks: the hook that a coordinator gets besides its guard: the heel-watch skill's hook.sh. It ends a review with what the
+# reviewer said, which HEEL_REVIEW_HOOK tells review.sh. An event that a Claude Code doesn't know is skipped.
 agent_hooks() {
-  jq -nc --arg command "${agents_dir%/*}/skills/heel-watch/hook.sh" --arg turns "${1:-}" --arg restarted "$agent_restarted" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
-    | {env: ({HEEL_REVIEW_HOOK: "1"} + if $turns == "" then {} else {TURN_FILE: $turns} end),
-      hooks: ((["SubagentStop", "Stop", "StopFailure", "Interrupt", "SessionEnd"] + if $turns == "" then [] else ["UserPromptSubmit"] end
-        | map({(.): [{hooks: $hook}]}) | add) + {PostToolUse: [{matcher: (if $turns == "" then "TaskStop" else "TaskStop|AskUserQuestion" end), hooks: $hook}]}
-        # The second runs beside the session, and wakes it if it was cut off.
-        + if $turns == "" then {} else {SessionStart: [{hooks: ($hook + [{type: "command", command: "\($command | @sh) begun", timeout: 60, asyncRewake: true, rewakeSummary: $restarted}])}]} end)}'
+  jq -nc --arg command "${agents_dir%/*}/skills/heel-watch/hook.sh" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
+    | {env: {HEEL_REVIEW_HOOK: "1"},
+      hooks: ((["SubagentStop", "Stop", "StopFailure", "Interrupt", "SessionEnd"] | map({(.): [{hooks: $hook}]}) | add)
+        + {PostToolUse: [{matcher: "TaskStop", hooks: $hook}]})}'
 }
 # What the user sees in the chat where one goes on after a restart: without it that says "Stop hook feedback".
 agent_restarted="Heel: herdr was restarted, so this goes on"
@@ -271,12 +203,6 @@ agent_found_nothing() { echo "No conversation found with session ID: $1"; }
 agent_become() { exec claude "$@"; }
 # agent_transcript <id>: the file with that conversation.
 agent_transcript() { find "$HOME/.claude/projects" -mindepth 2 -maxdepth 2 -name "$1.jsonl" 2>/dev/null | head -1; }
-# agent_pulls <id>: the pull requests that were opened or worked with in that conversation, as Claude Code notes them there, also
-# some whose address was only printed. A line each: owner/repo and the number.
-agent_pulls() {
-  local file; file=$(agent_transcript "$1")
-  [[ -z $file ]] || { grep '^{"type":"pr-link"' "$file" || true; } | jq -r 'select(.prRepository and .prNumber) | "\(.prRepository) \(.prNumber)"' 2>/dev/null | sort -u
-}
 # agent_titles <transcript>: the names the conversation was given, oldest first.
 agent_titles() { grep '^{"type":"custom-title"' "$1" | jq -r '.customTitle // empty' 2>/dev/null; }
 # agent_folder_of <transcript>: where the conversation was started. Claude resumes it only there.
@@ -303,26 +229,6 @@ agent_has_typed() {
     index(plain, "──────────") == 1 { box = text; text = ""; next }
     { gsub(/\033\[(0|22|39)?(;(0|22|39))*m/, "\001"); gsub(/\033\[[0-9;:]*m[^\001]*/, ""); gsub(/\001/, ""); text = text $0 }
     END { gsub(/❯|\302\240/, "", box); exit box !~ /[^[:space:]]/ }'
-}
-
-# agent_was_told <folder> <since> <text>: whether a session in that folder was given the text, at that time or later. Claude
-# Code writes a message down when its turn begins, or when it waits for one to end. Blanks don't count, as pasting changes them.
-agent_was_told() {
-  local folder key file text
-  folder=$(cd -P "$1" 2>/dev/null && pwd) || folder=$1
-  key=${folder//[^A-Za-z0-9]/-}
-  text=$(LC_ALL=C tr -d '\001-\040\177' <<<"$3")
-  [[ -n $text ]] || return 1
-  for file in "$HOME/.claude/projects/${key:0:200}"*/*.jsonl; do
-    [[ -e $file ]] || continue
-    # shellcheck disable=SC2016  # the $names are jq's
-    if { grep -E '"type": ?"(user|attachment)"' "$file" || true; } | jq -Rr --arg folder "$folder" --argjson since "$2" '(fromjson | select(.cwd == $folder)
-        | select((.timestamp | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) >= $since)
-        | if .type == "user" then .message.content else .attachment.prompt end
-        | if type == "array" then map(.text? // "") | join("") else strings end | split("\n") | join(""))?' \
-      | LC_ALL=C tr -d '\001-\011\013-\040\177' | LC_ALL=C grep -F -f <(printf '%s\n' "$text") >/dev/null; then return 0; fi
-  done
-  return 1
 }
 
 # agent_process <info>: the Claude process in front there, as {pid, argv, cwd}, or nothing. Not one that only answers something

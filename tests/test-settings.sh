@@ -66,25 +66,31 @@ a_value_keeps_its_backslashes() {
   equals "$(lines "$(notes)" | wc -l | tr -d ' ')" 1
 }
 
-what_claude_would_not_do_as_asked_is_said() {
-  passes "$settings" set 'Lead model' 'claude-haiku-4-5 high'
-  has "claude-haiku-4-5 has no effort levels, so the effort high does nothing"
-  passes "$settings" set 'Lead effort' low; has "claude-haiku-4-5 has no effort levels"
-  passes "$settings" set 'Lead model' opsu
-  has "doesn't know the model opsu"
-  FAKE_EFFORT=low passes "$settings" set 'Lead model' 'opus xhigh'
-  has "would run at the effort low, not xhigh"; has "CLAUDE_CODE_EFFORT_LEVEL"
+# What it says is checked in Rust: agents/claude.rs.
+claude_itself_is_asked() {
+  echo low >"$FAKE/effort-set"
   passes "$settings" set 'Lead model' 'opus xhigh'
-  lacks "Claude Code"; has "leads started from now on"
-  passes "$settings" --shared set 'Coordinator effort' max
-  has "once the coordinator is restarted"; has "heel resume"
-  passes "$settings" --shared remove 'Coordinator effort'; has "heel resume"
-  lacks "keeps the one"
-  passes "$settings" --shared set 'Coordinator model' opus; lacks "keeps the one"
-  passes "$settings" --shared remove 'Coordinator model'; has "keeps the one its conversation had"
-  passes "$settings" check 'Lead model' 'opus max'; equals "$out" ""
-  exits 1 "$settings" check 'Lead model' 'opus hihg'
-  is 'Lead effort' xhigh
+  has "would run at the effort low, not xhigh"; has "CLAUDE_CODE_EFFORT_LEVEL"
+  rm "$FAKE/effort-set"
+  exits 1 "$settings" set 'Lead effort' hihg; has "Claude Code has no effort hihg, only low, medium, high, xhigh, max"
+  passes "$settings" now Lead sonnet; equals "$out" $'sonnet\tmedium'
+  exits 2 "$settings" now Review
+  exits 2 "$settings" now
+}
+
+# It runs apart from the settings, so that a time limit can end all of it. It doesn't outlive them all the same.
+what_ends_the_settings_ends_the_agent_they_ask() {
+  local asked shell
+  mkdir "$T/slow"
+  # shellcheck disable=SC2016  # its own text
+  printf '#!/bin/sh\nsleep 300 &\necho "$!" >"%s.new"; mv "%s.new" "%s"\nwait\n' "$T/asked" "$T/asked" "$T/asked" >"$T/slow/claude"
+  chmod +x "$T/slow/claude"
+  PATH="$T/slow:$PATH" "$settings" set "Lead model" opus >/dev/null 2>&1 & shell=$!
+  until [[ -s $T/asked ]]; do kill -0 "$shell" || fail "it didn't ask"; sleep 0.05; done
+  asked=$(cat "$T/asked"); kill -0 "$asked"
+  kill "$shell"; { wait "$shell"; } 2>/dev/null; equals "$?" 143
+  for _ in {1..40}; do kill -0 "$asked" 2>/dev/null || return 0; sleep 0.05; done
+  kill "$asked"; fail "it went on"
 }
 
 # machine <name>: from here on, on that one. Both have the same files, by links, as with dotfiles.
@@ -400,32 +406,14 @@ the_table_outside_a_project_is_for_all_of_them() {
   [[ ! -e $(data)/projects ]] || fail "it made a project of it"
 }
 
-# shellcheck disable=SC2016  # the ` are Claude Code's
-now_says_what_the_default_is() {
-  passes "$settings" now Lead; equals "$out" $'opus\txhigh'
-  passes "$settings" now Lead sonnet; equals "$out" $'sonnet\tmedium'
-  # With no model set, it says so inside the name.
-  echo 'Current model: `Opus 5.6 (default)`' >"$FAKE/runs-as"
-  passes "$settings" now Lead; equals "$out" $'opus\tmedium'
-  echo 'Current model: `Opus 4.8 (default)` (effort: low)' >"$FAKE/runs-as"
-  passes "$settings" now Lead; equals "$out" $'Opus 4.8\tlow'
-  # A version without the short name that is this one: the whole name.
-  echo 'Current model: `Opus 4.8` (effort: high)' >"$FAKE/runs-as"
-  passes "$settings" now Coordinator; equals "$out" $'Opus 4.8\thigh'
-  # What it doesn't say isn't made up.
-  echo 'Something else.' >"$FAKE/runs-as"
-  passes "$settings" now Worker; [[ $out == $'\t'* ]] || fail "$out"
-  exits 2 "$settings" now Review
-  exits 2 "$settings" now
-}
-
 check settings_outside_the_tests_are_refused
 check heel_settings_shows_a_project_with_its_own
 check heel_settings_shows_a_project_without_its_own
 check heel_settings_outside_a_project_shows_those_for_all
 check set_then_get
 check a_value_keeps_its_backslashes
-check what_claude_would_not_do_as_asked_is_said
+check claude_itself_is_asked
+check what_ends_the_settings_ends_the_agent_they_ask
 check machines_that_share_the_files_agree
 check path_and_files_say_where
 check one_that_was_cut_short_is_finished_without_doubles
@@ -445,5 +433,4 @@ check what_cant_be_written_is_said
 check here_is_a_project_without_a_repository_too
 check in_no_project_next_up_is_refused
 check the_table_outside_a_project_is_for_all_of_them
-check now_says_what_the_default_is
 finish

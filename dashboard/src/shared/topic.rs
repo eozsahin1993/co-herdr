@@ -11,6 +11,7 @@ pub struct Herd {
 }
 
 /// A workspace.
+#[derive(Default)]
 pub struct Space {
     pub id: Option<String>,
     pub label: String,
@@ -19,6 +20,8 @@ pub struct Space {
     /// Whether that's a worktree of its own, not the main checkout.
     pub linked: bool,
     pub path: Option<String>,
+    /// herdr's one status for all agents in it.
+    pub status: Option<String>,
 }
 
 /// A tab of one.
@@ -52,8 +55,9 @@ pub struct Branch {
     /// Who else reviews it: "you" is the user. And with which words they asked for that.
     pub reviewer: String,
     pub review_words: String,
-    /// With which words the user said that it can be merged, and when, in seconds since 1970.
+    /// With which words the user said that it can be merged, at which commit it was then, and when, in seconds since 1970.
     pub merge_words: String,
+    pub merge_at: String,
     pub merge_when: String,
     /// "true" if it's on hold, and why.
     pub hold: String,
@@ -94,7 +98,7 @@ impl Topic<'_> {
 
 impl Space {
     /// This repo's worktrees, but not the coordinators' or general's.
-    fn is_topic(&self, repo: Option<&str>) -> bool {
+    pub fn is_topic(&self, repo: Option<&str>) -> bool {
         self.linked
             && self.repo.as_deref() == repo
             && !self.label.ends_with("-coord")

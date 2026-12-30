@@ -115,6 +115,17 @@ a_new_session_takes_over_from_a_dead_one() {
   soon loops_are "$CLAUDE_PID" 1
 }
 
+# With all that the round has started, and the lock is free for the next one.
+it_ends_when_it_is_told_to() {
+  session
+  mkdir "$T/bin"; printf '#!/bin/sh\necho $$ >>"%s/hung"\nexec sleep 60\n' "$T" >"$T/bin/gh"; chmod +x "$T/bin/gh"
+  PATH="$T/bin:$PATH" passes "$loop"; soon test -s "$T/hung"
+  kill -HUP "$(pgrep -f "sweep-loop[.]sh --run $CLAUDE_PID ")"; sleep 0.3; ! gone || fail "it ended with its terminal"
+  kill "$(pgrep -f "sweep-loop[.]sh --run $CLAUDE_PID ")"
+  soon gone; soon ended "$(head -n 1 "$T/hung")"
+  [[ ! -L $repo/.git/heel-sweep ]] || fail "the lock is still there"
+}
+
 it_needs_a_claude_session() {
   unset CLAUDE_PID
   exits 1 "$loop"; has "CLAUDE_PID names no live process"
@@ -129,5 +140,6 @@ check a_second_session_stands_by_and_takes_over
 check two_started_at_once_leave_one_sweeping
 check it_ends_with_its_session
 check a_new_session_takes_over_from_a_dead_one
+check it_ends_when_it_is_told_to
 check it_needs_a_claude_session
 finish

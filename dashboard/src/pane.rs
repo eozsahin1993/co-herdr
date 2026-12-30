@@ -1,5 +1,6 @@
 //! Opens a pane, and keeps it drawn until it closes: what is the same for each `Screen`, whatever it shows.
 
+use crate::agents::{claude_logs, claude_theme};
 use crate::ask::git;
 use crate::press::{Press, Then};
 use crate::report::Report;
@@ -13,7 +14,7 @@ use crate::ui::live::{self, Beat, Pane};
 use crate::ui::mouse::Target;
 use crate::ui::theme::Palette;
 use crate::usage::Usage;
-use crate::{bell, claude, claude_theme, colors, fail, go, home, print};
+use crate::{bell, colors, fail, go, home, print};
 use std::io::IsTerminal;
 use std::path::Path;
 use std::process::exit;
@@ -237,7 +238,7 @@ pub fn beside_a_coordinator(words: &[&str]) {
             Some(_) => (home().join(".herdr/worktrees").join(project), true),
             None => (folder, false),
         };
-        let tokens = claude::Tokens::new(&root, worktrees);
+        let tokens = claude_logs::Tokens::new(&root, worktrees);
         show(Arc::new(Usage::new(tokens, Arc::clone(&shown))), &shown, &name, has("--once"), has("--chat"));
     }
 }

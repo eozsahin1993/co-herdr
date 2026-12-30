@@ -1,7 +1,8 @@
 //! The time: now, today's midnight here, and what a log's timestamp says.
 
+use std::ffi::CStr;
 use std::mem::MaybeUninit;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub fn now() -> f64 {
     #[cfg(test)]
@@ -27,10 +28,23 @@ pub fn midnight() -> f64 {
 
 /// That time in the user's time zone, as 14:05, and with its day, as Mar 09, 14:05, if it was longer than 20 hours ago.
 pub fn clock(at: f64, now: f64) -> String {
+    here(at, if now - at.floor() > 72000.0 { c"%b %d, %H:%M" } else { c"%H:%M" })
+}
+
+/// The same always with its day.
+pub fn dated(at: f64) -> String {
+    here(at, c"%b %d, %H:%M")
+}
+
+/// The same as 2026-03-09 14:05, for a log.
+pub fn stamp(at: f64) -> String {
+    here(at, c"%Y-%m-%d %H:%M")
+}
+
+fn here(at: f64, format: &CStr) -> String {
     let seconds = at.floor() as libc::time_t;
     let (mut day, mut text) = (MaybeUninit::<libc::tm>::uninit(), [0_u8; 32]);
-    let format = if now - at.floor() > 72000.0 { c"%b %d, %H:%M" } else { c"%H:%M" };
-    // SAFETY: each gets valid pointers, and the tm is only read once it's set. The text has room for either.
+    // SAFETY: each gets valid pointers, and the tm is only read once it's set. The text has room for each format.
     let length = unsafe {
         if libc::localtime_r(&seconds, day.as_mut_ptr()).is_null() {
             return String::new();
@@ -38,6 +52,27 @@ pub fn clock(at: f64, now: f64) -> String {
         libc::strftime(text.as_mut_ptr().cast(), text.len(), format.as_ptr(), day.as_ptr())
     };
     String::from_utf8_lossy(&text[..length]).into_owned()
+}
+
+/// How long to wait: that many seconds, or what this variable says.
+pub fn pause(name: &str, seconds: u64) -> Duration {
+    let set = std::env::var(name).ok().and_then(|said| Duration::try_from_secs_f64(said.parse().ok()?).ok());
+    set.unwrap_or(Duration::from_secs(seconds))
+}
+
+/// That time as C has it, in UTC: "Tue Mar 10 00:00:00 2026".
+#[cfg(any(target_os = "macos", test))]
+pub fn in_utc(seconds: u64) -> Option<String> {
+    let seconds = libc::time_t::try_from(seconds).ok()?;
+    let (mut day, mut text) = (MaybeUninit::<libc::tm>::uninit(), [0_u8; 32]);
+    // SAFETY: each gets valid pointers, and the tm is only read once it's set. The text has room for it.
+    let length = unsafe {
+        if libc::gmtime_r(&seconds, day.as_mut_ptr()).is_null() {
+            return None;
+        }
+        libc::strftime(text.as_mut_ptr().cast(), text.len(), c"%a %b %e %H:%M:%S %Y".as_ptr(), day.as_ptr())
+    };
+    (length > 0).then(|| String::from_utf8_lossy(&text[..length]).into_owned())
 }
 
 /// Seconds of a time such as 2026-03-01T12:00:00.000Z, or with an offset such as +01:00 at its end.
@@ -78,6 +113,12 @@ mod tests {
         assert_eq!(parse("2000-03-01T00:00:00Z"), Some(951_868_800.0));
         assert_eq!(parse("yesterday"), None);
         assert_eq!(parse("2026-12-26T01:00"), None);
+    }
+
+    #[test]
+    fn a_time_in_utc_is_as_ps_says_it() {
+        assert_eq!(in_utc(0).as_deref(), Some("Thu Jan  1 00:00:00 1970"));
+        assert_eq!(in_utc(1_709_251_199).as_deref(), Some("Thu Feb 29 23:59:59 2024"));
     }
 
     #[test]

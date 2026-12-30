@@ -7,8 +7,29 @@
 //!     heel bar                                  one line for herdr's own bar: the plan limits
 //!     heel theme                                the colors, each by its name, for a script that shows some
 //!     heel theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
-//!     heel tell <request>                       sends herdr's socket that JSON, for open.sh and order.sh
+//!     heel tell <request>                       sends herdr's socket that JSON, for open.sh
+//!     heel order <workspace>                    general and the coordinator first in herdr's sidebar, for
+//!                                               skills/heel-kickoff/order.sh
+//!     heel queue <words>...                     the topics that wait for a place, for skills/heel-kickoff/queue.sh
+//!     heel hook [begun]                         writes down the turns of a lead or a worker, for skills/heel-watch/hook.sh
+//!     heel handover <state>                     a lead hands over, for skills/heel-watch/handover.sh
+//!     heel tell-agent <agent> <text>            tells it that, for skills/heel-watch/tell-agent.sh
+//!     heel wait-agent <agent> <words>...        waits until its turn is over, for skills/heel-watch/wait-agent.sh
+//!     heel listen [<branch>...]                 waits for whatever comes first of all leads, for skills/heel-watch/listen.sh
+//!     heel answer <agent> <answer>              the user's answer to its question, for skills/heel-watch/answer.sh
+//!     heel watch-ci <branch>...                 waits until CI has finished on one, for skills/heel-watch/watch-ci.sh
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
+//!     heel topic <branch> <words>...            what the user said about a topic, for skills/heel-watch/topic.sh
+//!     heel waiting <words>...                   what waits for another topic or a place, for skills/heel-watch/waiting.sh
+//!     heel may-merge <branch> <commit>          whether it may be merged now, for skills/heel-watch/may-merge.sh
+//!     heel start-lead <words>...                the lead of a topic, for skills/heel-kickoff/start-lead.sh
+//!     heel start-worker <words>...              a lead's worker, for skills/heel-kickoff/start-worker.sh
+//!     heel review <words>...                    what a reviewer reads, and its verdict, for skills/heel-review/review.sh
+//!     heel review-hook                          ends a review in Claude Code, for skills/heel-review/hook.sh
+//!     heel sweep <words>...                     which topics are finished, and their removal, for
+//!                                               skills/heel-cleanup/sweep.sh
+//!     heel sweep-loop.sh <words>...             the same every hour, for skills/heel-cleanup/sweep-loop.sh
+//!     heel cleanup <words>...                   what /heel cleanup says and does, for skills/heel/cleanup.sh
 //!     heel status-line                          Claude Code's status line, for dashboard/status-line.sh
 //!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
 //!                                               settings in that folder
@@ -17,30 +38,48 @@
 //! coordinator without a code repository. --once prints one frame and ends.
 //! --chat prints the same as a short Markdown list, to post in a chat and read on a phone.
 
-// What is special about one kind of agent is in agents/.
+// What is special about one kind of agent is in there.
+#[path = "../../agents/mod.rs"]
+mod agents;
+mod answer;
 mod ask;
 mod bell;
-#[path = "../../agents/claude.rs"]
-mod claude;
-#[path = "../../agents/claude-theme.rs"]
-mod claude_theme;
+mod cleanup;
 mod colors;
 mod go;
+mod handover;
+mod hook;
+mod hourly;
 mod installed;
+mod lead;
+mod listen;
+mod may_merge;
+mod order;
 mod pane;
 mod press;
+mod queue;
 mod quiet;
+mod repo;
 mod report;
+mod review;
 mod settings;
 mod shared;
 mod shown;
+mod start;
 mod status_line;
+mod sweep;
 mod system;
+mod tell_agent;
 mod text;
 mod time;
+mod topic;
 mod ui;
 mod usage;
+mod wait_agent;
+mod waiting;
+mod watch_ci;
 
+use agents::claude_theme;
 use ask::herdr;
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
@@ -67,22 +106,33 @@ pub fn clone() -> &'static Path {
     CLONE.get_or_init(|| {
         let program = env::current_exe().unwrap_or_default();
         let program = program.canonicalize().unwrap_or(program);
+        // That of the tests can be anywhere, as where several clones are built into one folder.
+        #[cfg(test)]
+        let program = Path::new(env!("CARGO_MANIFEST_DIR")).canonicalize().unwrap_or(program);
         let clone = program.ancestors().find(|folder| folder.is_absolute() && folder.join("bin/installed.sh").is_file());
         clone.or(program.parent()).unwrap_or(Path::new("/")).to_owned()
     })
 }
 
-/// The folder of Heel's own files. It's looked up once.
+/// The folder of Heel's own files.
 pub fn data() -> &'static str {
+    looked_up().unwrap_or_else(|why| fail(why))
+}
+
+/// The same, for what goes on without it.
+pub fn known_data() -> Option<&'static str> {
+    looked_up().ok()
+}
+
+/// That's done once, and else it's why there is none.
+fn looked_up() -> Result<&'static str, &'static str> {
     #[cfg(test)]
     if let Some(data) = world::data() {
-        return data; // never the real one, and the tests' program is in no clone's dashboard/bin/
+        return Ok(data); // never the real one, and the tests' program is in no clone's dashboard/bin/
     }
-    static DATA: OnceLock<String> = OnceLock::new();
-    DATA.get_or_init(|| match installed::folder() {
-        Ok(folder) => folder.to_string_lossy().into_owned(),
-        Err(why) => fail(&why),
-    })
+    static DATA: OnceLock<Result<String, String>> = OnceLock::new();
+    let folder = DATA.get_or_init(|| installed::folder().map(|folder| folder.to_string_lossy().into_owned()));
+    folder.as_deref().map_err(String::as_str)
 }
 
 /// Where the scripts and the panes remember things.
@@ -117,8 +167,27 @@ fn main() {
                 fail(&format!("heel: couldn't write Claude's theme: {error}"))
             }
         }
+        ["order", ref words @ ..] => order::run(words),
+        ["queue", ref words @ ..] => queue::run(words),
+        ["hook", ref words @ ..] => hook::run(words),
         ["quiet", ref words @ ..] => quiet::run(words),
         ["status-line", ref words @ ..] => status_line::run(words),
+        ["handover", ref words @ ..] => handover::run(words),
+        ["tell-agent", ref words @ ..] => tell_agent::run(words),
+        ["listen", ref branches @ ..] => listen::run(branches),
+        ["wait-agent", ref words @ ..] => wait_agent::run(words),
+        ["answer", ref words @ ..] => answer::run(words),
+        ["watch-ci", ref branches @ ..] => watch_ci::run(branches),
+        ["topic", ref words @ ..] => topic::run(words),
+        ["waiting", ref words @ ..] => waiting::run(words),
+        ["may-merge", ref words @ ..] => may_merge::run(words),
+        ["review", ref words @ ..] => review::run(words),
+        ["review-hook"] => review::hook(),
+        ["start-lead", ref words @ ..] => lead::run(words),
+        ["start-worker", ref words @ ..] => start::worker(words),
+        ["sweep", ref words @ ..] => sweep::run(words),
+        ["cleanup", ref words @ ..] => cleanup::run(words),
+        ["sweep-loop.sh", ref words @ ..] => hourly::run(words),
         ["tell", request] => {
             if !herdr::tell(request).is_ok_and(|answer| !answer.is_empty()) {
                 exit(1)

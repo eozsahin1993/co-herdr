@@ -10,10 +10,13 @@ pub fn line(row: &Row) -> String {
     };
     let marks = marks(&row.marks);
     match &row.what {
-        What::Lead { name, status, pull, gave } => {
+        What::Lead { name, status, pull, gave, unknown } => {
             let pull = pull.map_or_else(String::new, |number| format!("#{number}"));
             let gave = gave.as_ref().map_or_else(String::new, |state| format!(" handed over: {}", state.word()));
-            format!("{todo:<5} {name:<32} {status:<8} {pull}{gave}{marks}")
+            let unknown = unknown.as_ref().map_or_else(String::new, |kind| {
+                format!(" runs on {kind}, which Heel doesn't know: see in its pane whether a job of its own still runs")
+            });
+            format!("{todo:<5} {name:<32} {status:<8} {pull}{gave}{unknown}{marks}")
         }
         What::Gone(branch) => format!("{todo:<5} {branch:<32} {:<8}{marks}", "gone"),
     }

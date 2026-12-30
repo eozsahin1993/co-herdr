@@ -106,7 +106,7 @@ start_touched() {
   source dashboard/binary.sh
   if [[ ! -x $program ]]; then
     start "the build of the panes' program" dashboard/build.sh
-    until [[ -e $results/$((${#names[@]} - 1)).status ]] || time_is_up; do sleep 0.2; done
+    until [[ -s $results/$((${#names[@]} - 1)).status ]] || time_is_up; do sleep 0.2; done
     [[ -x $program ]] || return 0   # it failed, or takes too long: that's told with the others
   fi
   room=$((at_once * 2))  # a test file only waits: its checks have a slot each
@@ -152,16 +152,17 @@ case ${1:-} in
   *) set -- "${@/#/tests/test-}"; start_tests "${@/%/.sh}" ;;
 esac
 
+# A status that is there but empty is just being written.
 for i in "${!names[@]}"; do
   if [[ -z $limit ]]; then wait "${pids[$i]}"
-  else until [[ -e $results/$i.status ]] || ! kill -0 "${pids[$i]}" 2>/dev/null || time_is_up; do sleep 0.2; done; fi
-  if [[ ! -e $results/$i.status ]] && time_is_up; then
+  else until [[ -s $results/$i.status ]] || ! kill -0 "${pids[$i]}" 2>/dev/null || time_is_up; do sleep 0.2; done; fi
+  if [[ ! -s $results/$i.status ]] && time_is_up; then
     if [[ -z ${marks[$i]:-} ]]; then late+=("${names[$i]}")
     else
       # What of that test file has finished counts.
       suite=${names[$i]#tests/test-} suite=${suite%.sh}
       while read -r n check; do
-        if [[ -e $results/$suite.$n.status ]]; then cat "$results/$suite.$n" >>"$results/$i"; else late+=("$suite:$check"); fi
+        if [[ -s $results/$suite.$n.status ]]; then cat "$results/$suite.$n" >>"$results/$i"; else late+=("$suite:$check"); fi
       done < <(cat "${marks[$i]%.finished}.begun" 2>/dev/null)
       : >"${marks[$i]}"
     fi

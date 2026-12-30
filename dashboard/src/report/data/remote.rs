@@ -1,8 +1,8 @@
 //! What the project is: whether it's on GitHub and has CI, its open pull requests, and what was merged.
 //! From gh, and from git what GitHub can't say.
 
+use crate::ask::git;
 use crate::ask::github::{self, RUNS};
-use crate::ask::{git, Result};
 use crate::report::logic::ci::runs_for_topics;
 use crate::report::logic::remote::{Remote, Work};
 use crate::shared::ci::{never_ran, Checks, Run};
@@ -40,7 +40,7 @@ impl Remote {
             read_runs(&mut pulls);
             Ok(pulls)
         });
-        if elsewhere(&pulls) {
+        if pulls.as_ref().is_err_and(github::is_elsewhere) {
             self.leave_github();
             return true;
         }
@@ -100,7 +100,7 @@ impl Remote {
         } else {
             let branch = format!("refs/heads/{}", branch.name);
             let log = git(&["reflog", "show", "--format=%H %gs", &branch, "--"]);
-            let made: Vec<&str> = log.lines().filter_map(made_here).collect();
+            let made: Vec<&str> = log.lines().filter_map(git::made_here).collect();
             // Those that are no longer in it were thrown away.
             let gone = || git::run(&[&["rev-list"], &made[..], &["--not", &branch, "--"]].concat());
             if !made.is_empty() && gone().is_ok_and(|gone| made.iter().any(|made| !gone.lines().any(|line| line == *made))) {
@@ -110,26 +110,6 @@ impl Remote {
             }
         }
     }
-}
-
-/// The commit that a line of a branch's reflog made, if it did. A rebase says what it went onto: that's the
-/// commit itself if there was nothing to take along.
-fn made_here(line: &str) -> Option<&str> {
-    let (commit, how) = line.split_once(' ')?;
-    let made = ["commit", "cherry-pick", "revert", "am"].iter().any(|made| how.starts_with(made));
-    (made || how.contains("(finish)") && !how.ends_with(commit)).then_some(commit)
-}
-
-/// Whether it's not on GitHub, rather than out of reach: it has no remote, or only folders, or gh says that
-/// none is a GitHub it knows. It always knows github.com, and a GitHub Enterprise only once it's logged in there.
-fn elsewhere(pulls: &Result<Vec<Pull>>) -> bool {
-    let Err(failed) = pulls else { return false };
-    let remotes = git(&["config", "--get-regexp", r"^remote\..*\.url$"]);
-    let folder = |url: &str| ["/", ".", "~", "file:"].iter().any(|start| url.starts_with(start));
-    if remotes.lines().filter_map(|line| line.split_once(' ')).all(|(_, url)| folder(url)) {
-        return true;
-    }
-    failed.says("point to a known GitHub host")
 }
 
 /// The default branch: the remote's, and the one here of the same name. Without a remote, what the main checkout is on.

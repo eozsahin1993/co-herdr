@@ -1,7 +1,7 @@
 //! The settings there are: what each can be, what counts without a line of its own, and the words for it. To add one,
 //! give it a name in `Key` and follow the compiler: the table, the chat and the commands of settings.sh go by this.
 
-/// As in agents/load.sh: what leads and workers run on unless the setting `Agent` says otherwise, and what coordinators do.
+/// What leads and workers run on unless the setting `Agent` says otherwise, and what coordinators do, as in agents/load.sh.
 pub const DEFAULT: &str = "claude";
 pub const COORDINATOR: &str = "claude";
 
@@ -397,11 +397,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_defaults_are_those_of_the_scripts() {
+    fn a_coordinator_runs_on_what_the_scripts_start_it_on() {
         let load = include_str!("../../../../agents/load.sh");
-        for line in [format!("\ndefault_agent={DEFAULT}\n"), format!("\ncoordinator_agent={COORDINATOR}\n")] {
-            assert!(load.contains(&line), "{line}");
-        }
+        assert!(load.contains(&format!("\ncoordinator_agent={COORDINATOR}\n")));
     }
 
     #[test]

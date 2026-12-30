@@ -11,27 +11,20 @@ use super::logic::catalog::{Key, KEYS};
 use super::logic::commands::{Told, Wrong};
 use super::logic::in_force::Project;
 use super::view::print;
+use crate::world::World;
+use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use std::{env, fs};
 
-const REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
-
-/// A folder with settings, and a project "app" in it.
+/// A made-up world with settings, and a project "app" in it. The one that this runs in is another.
 struct App {
-    folder: PathBuf,
+    world: World,
     place: Place,
     /// What the last call printed, and what it said was wrong.
     out: String,
-}
-
-impl Drop for App {
-    fn drop(&mut self) {
-        drop(fs::remove_dir_all(&self.folder));
-    }
 }
 
 /// A call of settings.sh in one text, with " | " between its words.
@@ -46,22 +39,11 @@ fn items(text: &str) -> String {
 
 impl App {
     fn new() -> Self {
-        static COUNT: AtomicUsize = AtomicUsize::new(0);
-        let name = format!("heel-settings-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
-        let folder = env::temp_dir().canonicalize().unwrap().join(name);
-        let [agents, data] = ["agents", "heel"].map(|name| folder.join(name).to_string_lossy().into_owned());
-        fs::create_dir_all(&agents).unwrap();
-        // The real files, with the shell tests' stand-in for claude, and a second agent as in tests/test-agents.sh.
-        fs::copy(format!("{REPO}/agents/load.sh"), format!("{agents}/load.sh")).unwrap();
-        let claude = fs::read_to_string(format!("{REPO}/agents/claude.sh")).unwrap();
-        let fake = format!("claude() {{ FAKE='{}' '{REPO}/tests/fakes/claude' \"$@\"; }}", folder.display());
-        fs::write(format!("{agents}/claude.sh"), format!("{claude}\n{fake}\n")).unwrap();
-        let other = "agent_name=Other\nagent_least_compact=100000\nagent_models='big small'\nagent_efforts=hot\n\
-                     agent_check_model() { :; }\n";
-        fs::write(format!("{agents}/other.sh"), other).unwrap();
-        let agents = Arc::new(Agents::new(&agents, &data, false));
-        let queue = folder.join("queue.sh").to_string_lossy().into_owned();
-        App { folder, place: Place { data, agents, queue, patience: Duration::from_secs(30) }, out: String::new() }
+        let world = World::new();
+        world.goes_to("here");
+        let [data, queue] = ["heel", "queue.sh"].map(|name| world.folder().join(name).to_string_lossy().into_owned());
+        let place = Place { data, agents: Agents { apart: false }, queue, patience: Duration::from_secs(30) };
+        App { world, place, out: String::new() }
     }
 
     fn call_in(&mut self, project: &str, args: &[&str]) -> Option<Wrong> {
@@ -566,6 +548,124 @@ fn a_model_and_its_effort_are_kept_apart() {
     app.is("Lead effort", "low");
 }
 
+#[test]
+fn what_claude_would_not_do_as_asked_is_said() {
+    let mut app = App::new();
+    app.passes("set | Lead model | claude-haiku-4-5 high");
+    app.has("claude-haiku-4-5 has no effort levels, so the effort high does nothing");
+    app.passes("set | Lead effort | low");
+    app.has("claude-haiku-4-5 has no effort levels");
+    app.passes("set | Lead model | opsu");
+    app.has("doesn't know the model opsu");
+    app.world.says("effort-set", "low");
+    app.passes("set | Lead model | opus xhigh");
+    app.has("would run at the effort low, not xhigh: is CLAUDE_CODE_EFFORT_LEVEL set?");
+    app.world.without("effort-set");
+    app.passes("set | Lead model | opus xhigh");
+    app.lacks("Claude Code");
+    app.has("leads started from now on");
+    app.passes("--shared | set | Coordinator effort | max");
+    app.has("once the coordinator is restarted");
+    app.has("heel resume");
+    app.passes("--shared | remove | Coordinator effort");
+    app.has("heel resume");
+    app.lacks("keeps the one");
+    app.passes("--shared | set | Coordinator model | opus");
+    app.lacks("keeps the one");
+    app.passes("--shared | remove | Coordinator model");
+    app.has("keeps the one its conversation had");
+    // Only asked, nothing is set.
+    assert_eq!(app.passes("check | Lead model | opus max"), "");
+    app.refuses("check | Lead model | opus hihg");
+    app.is("Lead effort", "xhigh");
+}
+
+/// What is written without a name is for Claude Code, and stays so whatever else comes.
+#[test]
+fn a_model_only_counts_for_the_agent_it_was_written_for() {
+    let mut app = App::new();
+    app.passes("--shared | set | Lead model | sonnet high");
+    app.passes("--shared | set | Worker model | sonnet");
+    app.passes("--shared | set | Coordinator model | opus max");
+    app.passes("set | Agent | other");
+    // It says so on the side, and gives nothing.
+    let is = |app: &mut App, key: &str, value: &str| {
+        let out = app.passes_in("app", &["get", key]).to_owned();
+        let lines: Vec<&str> = out.lines().filter(|line| !line.contains("so it doesn't count here")).collect();
+        assert_eq!(lines.join("\n"), value, "{key}: {out}");
+    };
+    is(&mut app, "Lead model", "");
+    app.has("Lead model in the settings of app: sonnet is for claude, so it doesn't count here");
+    for (key, value) in [("Lead effort", ""), ("Worker model", ""), ("Coordinator model", "opus"), ("Coordinator effort", "max")]
+    {
+        is(&mut app, key, value);
+    }
+    app.passes("show | --chat");
+    app.has("| Lead model | not set: other's own default. sonnet is for claude | default |");
+    app.passes("show");
+    app.has("| Lead model | not set (sonnet is for claude) | default |");
+    app.refuses("set | Lead model | big cold");
+    app.has("Other has no effort cold");
+    app.passes("set | Worker model | big hot");
+    is(&mut app, "Worker model", "big");
+    is(&mut app, "Worker effort", "hot");
+    assert_eq!(app.lines(), "- Agent: other\n- Lead model:\n- Worker model: big (other)\n- Worker effort: hot (other)");
+    app.refuses("set | Lead model | sonnet (claude)");
+    app.has("Lead model can't be for claude");
+    assert_eq!(app.passes_in("web", &["get", "Worker model"]), "sonnet");
+    app.passes("set | Agent | claude");
+    is(&mut app, "Worker model", "sonnet");
+    app.has("big is for other");
+    is(&mut app, "Worker effort", "");
+    is(&mut app, "Lead model", "sonnet");
+    app.lacks("is for");
+    is(&mut app, "Lead effort", "high");
+    app.lacks("is for");
+    app.passes("show | --chat");
+    app.has("| Worker model | sonnet, at its default effort. big is for other | all projects |");
+    app.passes("set | Lead model | opus (claude)");
+    assert!(app.lines().lines().any(|line| line == "- Lead model: opus"), "{}", app.lines());
+    // All projects run on it now: still not with Claude's.
+    app.passes("remove | Agent");
+    app.passes("--shared | set | Agent | other");
+    is(&mut app, "Lead model", "");
+    is(&mut app, "Lead effort", "");
+    is(&mut app, "Worker model", "big");
+}
+
+/// Its leads would start, and nobody could read their screens.
+#[test]
+fn an_agent_that_heel_doesnt_know_is_refused() {
+    let mut app = App::new();
+    app.passes("set | Agent | other");
+    app.passes("check | Agent | claude");
+    let before = app.lines();
+    for refused in ["set | Agent | nobody", "--shared | set | Agent | nobody", "check | Agent | nobody", "set | Agent | default"]
+    {
+        app.refuses(refused);
+        app.has("nothing was set");
+    }
+    assert_eq!((app.lines(), app.shared_lines()), (before, String::new()));
+}
+
+/// As from an older Heel, that took any, or by hand. What was set for it is still its own, and never taken for Claude's.
+#[test]
+fn one_that_is_there_already_keeps_its_models() {
+    let mut app = App::new();
+    app.write(&app.file(), "- Agent: nobody\n- Lead model: big (nobody)\n- Worker model: big (none)\n- Worker effort: high\n");
+    app.is("Lead model", "big");
+    app.lacks("is for");
+    for (key, said) in [("Worker model", "big (none) is for claude"), ("Worker effort", "high is for claude")] {
+        let out = app.passes_in("app", &["get", key]).to_owned();
+        assert_eq!(out, format!("settings.sh: {key} in the settings of app: {said}, so it doesn't count here\n"));
+    }
+    app.refuses("set | Lead model | bigger");
+    app.has("nothing was set. Set another Agent first, as with: settings.sh set Agent claude");
+    // Without an Agent, empty brackets name none.
+    app.write(&app.file(), "- Lead model: big ()\n");
+    app.is("Lead model", "big ()");
+}
+
 /// Each counts by itself, and `default` is a value like any other.
 #[test]
 fn each_part_has_its_own_default() {
@@ -752,7 +852,7 @@ fn an_old_file_that_comes_later_still_means_leads_too() {
     app.passes("carry");
     app.has("Lead model: sonnet");
     app.has("Lead model: opus");
-    let elsewhere = app.folder.join("dotfiles.md").to_string_lossy().into_owned();
+    let elsewhere = app.world.folder().join("dotfiles.md").to_string_lossy().into_owned();
     fs::remove_file(app.shared()).unwrap();
     std::os::unix::fs::symlink(&elsewhere, app.shared()).unwrap();
     assert_eq!(app.passes("carry"), "");
@@ -1788,6 +1888,36 @@ fn the_table_has_all_that_there_is() {
 }
 
 /// Each choice can be picked, and each has its own help or that for any.
+#[test]
+fn the_table_offers_what_each_agent_has() {
+    let mut app = App::new();
+    let choices = |app: &App, key: &str| {
+        let rows = app.out.split("\nsetting\t");
+        let row = rows.filter(|row| row.starts_with(&format!("{key}\t"))).last().unwrap_or_else(|| panic!("no {key}"));
+        let values = row.lines().filter_map(|line| line.strip_prefix("choice\t")?.split('\t').next());
+        values.filter(|value| !value.is_empty()).map(str::to_owned).collect::<Vec<_>>()
+    };
+    app.passes("set | Agent | other");
+    app.passes("table");
+    assert_eq!([choices(&app, "Coordinator tool"), choices(&app, "Lead tool")], [["Claude Code"], ["other"]]);
+    app.has("choice\topus\topus\tThe model of the coordinator");
+    assert_eq!(choices(&app, "Lead model"), ["default", "auto", "big", "small"]);
+    assert_eq!(choices(&app, "Worker effort"), ["default", "hot"]);
+    assert_eq!(app.passes("now | Worker"), "small\thot");
+    assert_eq!(app.passes("now | Worker | big"), "big\thot");
+    app.passes("pick | Lead model | big");
+    app.passes("table");
+    app.has("\nsetting\tLead model\tLead\tmodel\tbig\t\tdefault\t");
+    // One that says nothing of its own. Any model can be typed all the same.
+    app.passes("set | Agent | bare");
+    app.passes("table");
+    assert_eq!([choices(&app, "Lead model"), choices(&app, "Lead effort")], [vec!["default", "auto"], vec!["default"]]);
+    app.has("Type a model that isn't in the list, by the name bare knows it by.");
+    assert_eq!(app.passes("now | Lead"), "");
+    app.passes("pick | Lead model | huge");
+    app.is("Lead model", "huge");
+}
+
 #[test]
 fn every_choice_in_the_table_can_be_set() {
     let mut app = App::new();
