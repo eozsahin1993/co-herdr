@@ -31,6 +31,11 @@ impl Agents {
         })
     }
 
+    /// Fails if Heel doesn't work with that kind: leads would be started on it, and nothing here could read their screens.
+    pub fn works_with(self, kind: &str) -> Result<()> {
+        self.of(kind).map(|_| ())
+    }
+
     /// What it starts ends with it: an agent would go on after the time limit.
     fn group(self) -> Group {
         if self.apart {

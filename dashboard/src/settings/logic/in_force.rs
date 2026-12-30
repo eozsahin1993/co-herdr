@@ -105,14 +105,19 @@ impl Settings {
         self.is_shared = self.is_shared || self.project.name.is_empty() || !(self.project.is_one || there);
     }
 
-    /// A value without the agent that it names, and that agent. Other words in brackets are no agent's name: they stay, as a
-    /// wrong value, and not one that quietly doesn't count.
+    /// A value without the agent that it names, and that agent: one that is known here, or that `Agent` says. Other words in brackets
+    /// are no agent's name: they stay, as a wrong value, and not one that quietly doesn't count.
     pub fn split_mark<'a>(&self, value: &'a str) -> (&'a str, &'a str) {
         let named = value.strip_suffix(')').and_then(|rest| rest.rsplit_once('('));
         match named.and_then(|(before, kind)| Some((before.strip_suffix(' ')?, kind))) {
-            Some((value, kind)) if self.agents.iter().any(|agent| agent == kind) => (value, kind),
+            Some((value, kind)) if self.agents.iter().any(|agent| agent == kind) || self.is_set_to(kind) => (value, kind),
             _ => (value, "claude"),
         }
+    }
+
+    /// Whether a file says that agent, which this program may not know: an older one can have set it.
+    fn is_set_to(&self, kind: &str) -> bool {
+        [In::Own, In::Shared].into_iter().any(|file| self.said(file).is_ok_and(|lines| lines.value(Key::Agent) == kind))
     }
 
     /// What a role runs on: here, or for all projects where one doesn't say. Leads and workers share one setting so far.

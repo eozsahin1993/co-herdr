@@ -17,6 +17,8 @@ pub struct How<'a> {
 /// What an agent has to be asked before a setting can be that.
 pub enum Ask {
     Nothing,
+    /// Whether Heel works with that kind of agent at all.
+    Kind(String),
     /// The least that this one can compact at.
     Least(&'static str),
     /// Whether it can run with that model and that effort, each "" for none.
@@ -71,6 +73,9 @@ impl Settings {
         }
         if key == Key::CompactAt && value != "default" {
             return Ok(Ask::Least(COORDINATOR));
+        }
+        if key == Key::Agent {
+            return Ok(Ask::Kind(value.to_owned()));
         }
         let Some(role) = key.role() else { return Ok(Ask::Nothing) };
         // Both files are looked at while it's set: not half of it, then.

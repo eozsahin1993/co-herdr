@@ -178,12 +178,13 @@ mod tests {
         for agent in ALL {
             assert_eq!(of(agent.kind()).unwrap().kind(), agent.kind());
         }
-        for kind in ["", "load", "codex", "Claude", "../agents/claude", "claude.sh"] {
-            let why = format!("Heel doesn't work with the agent {kind} yet, only with: claude");
+        let known = ALL.iter().map(|agent| agent.kind()).collect::<Vec<_>>().join(", ");
+        for kind in ["", "load", "nobody", "Claude", "../agents/claude", "claude.sh"] {
+            let why = format!("Heel doesn't work with the agent {kind} yet, only with: {known}");
             assert_eq!(of(kind).err(), Some(why));
         }
         assert_eq!(
-            [Some("claude"), Some("other"), Some("codex"), None].map(|kind| seen(kind).kind()),
+            [Some("claude"), Some("other"), Some("nobody"), None].map(|kind| seen(kind).kind()),
             ["claude", "other", "claude", "claude"]
         );
     }

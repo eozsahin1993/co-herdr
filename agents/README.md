@@ -16,13 +16,15 @@ could run leads and workers, but not the coordinator: see [what else is Claude C
 
 ## Adding one, for leads and workers
 
-Nothing else in Heel has to change for it. As the program knows the kinds, it has to be built again: `dashboard/build.sh` does that
-in a clone of yours, and CI for everyone once it's on `main`. Two files dropped into an installed Heel are not enough.
+It takes its two files and two lines in `mod.rs`, and nothing else in Heel has to change. As the program knows the kinds, it has to
+be built again: `dashboard/build.sh` does that in a clone of yours, and CI for everyone once it's on `main`. Two files dropped into
+an installed Heel are not enough: `settings.sh set Agent <kind>` and the start of a lead refuse a kind that the program doesn't know,
+and `quiet.sh` says so of a lead that already runs on one.
 
 ### In the program
 
-Write `<kind>.rs` with a type that is an `Agent`, and look at `claude.rs` for how. Then put it into the list `ALL` in `mod.rs`. The
-compiler says what is missing. What has an answer in `mod.rs` can be left out.
+Write `<kind>.rs` with a type that is an `Agent`, and look at `claude.rs` for how. In `mod.rs` it needs its line `mod <kind>;` and its
+place in the list `ALL`. The compiler says what is missing. What has an answer in `mod.rs` can be left out.
 
 | Name | What it's for |
 |---|---|
@@ -88,7 +90,8 @@ A model or an effort belongs to the agent it was written for, and never goes to 
 that names no agent is Claude Code's: `- Worker model: sonnet`. One for another agent ends with its name:
 `- Worker model: big (other)`. `settings.sh set` adds that name in a project whose leads and workers run on another agent, and
 `settings.sh get` gives the value without it. Where the role runs on something else, it gives nothing and says so, and so does the
-table. Only an agent with a file here counts as a name.
+table. Only a kind that the program knows counts as a name, or the one that `Agent` already
+says, as from an older Heel.
 
 `Agent` is one setting for leads and workers together. The files leave room for a line like `Worker tool:` beside
 `Worker model:` and `Worker effort:`, so that each role can have its own. What people have by then keeps its meaning.
