@@ -45,7 +45,7 @@ without_the_program_nobody_knows_who_wrote() {
   exits 1 "$hook" <<<"$wrote"; publish "$copy"; TURN_BEGUN_AFTER=0 passes "$hook" begun <<<'{"hook_event_name": "SessionStart", "source": "resume"}'; nobody_knows begun; lacks "started again"
   passes "$hook" <<<'{"hook_event_name": "Stop"}'; [[ $(talks) == *"the user wrote to it at"* ]] || fail "$(talks)"
   # Where it comes right away, what isn't the user's word is written down as ever.
-  rm "$copy"/dashboard/bin/heel-*; again; passes "$hook" <<<'{"hook_event_name": "Stop"}'; sent_back
+  rm "$copy"/dashboard/bin/heel-*; again; passes "$hook" <<<'{"hook_event_name": "Stop"}'; has '"hookEventName":"Stop"'
   rm "$copy"/dashboard/bin/heel-*; again; passes "$hook" <<<"$wrote"; is_known; equals "$(kept '[.turn.n, .turn.by, .user_wrote > .ordered]')" '[1,"user",true]'
   # The coordinator's next word ends that, as ever.
   asks; equals "$(talks)" ""
@@ -193,12 +193,12 @@ a_hook_waits_only_once_and_nothing_ends_it_halfway() {
   lead; asks; local has; locked; local began=$SECONDS
   # It has yet to hand over, so both that it was asked to and its turn are to be written down.
   TURN_LOCK=5 stop; let_go; nobody_knows; (( SECONDS - began < 10 )) || fail "it waited more than once"
-  unlocked; rm "$T/has"; asks; is_known; locked
+  unlocked; rm "$T/has"; prompt "hello"; is_known; locked
   # The review's hook asks herdr, so it's known then that this one has begun.
   mkdir "$T/bin"; printf '#!/bin/sh\n: >"%s"\nexec sleep 30\n' "$T/hangs" >"$T/bin/herdr"; chmod +x "$T/bin/herdr"
   a_review "" w1; export HERDR_PANE_ID=w1
   jq -nc '{hook_event_name: "Stop", last_assistant_message: "Done.", background_tasks: []}' >"$T/input"
-  TURN_LOCK=2 again=0.7 ended_at "$T/hangs" "$hook"; nobody_knows; unlocked; asks; is_known; rm "$T/hangs"
+  TURN_LOCK=2 again=0.7 ended_at "$T/hangs" "$hook"; nobody_knows; unlocked; prompt "hello"; is_known; rm "$T/hangs"
   again=0 ended_at "$T/hangs" "$hook"; is_known; equals "$(kept .turn.how)" '"done"'
   # Nor whoever else writes there, such as handover.sh, in the middle of it.
   printf '#!/bin/sh\n: >"%s"\nsleep 0.5\nexec "%s" "$@"\n' "$T/writes" "$(command -v mv)" >"$T/bin/mv"; chmod +x "$T/bin/mv"
@@ -224,12 +224,33 @@ a_herdr_that_doesnt_answer_keeps_no_hook_going() {
 wait_agent_says_that_nobody_knows() {
   lead; asks; mark
   passes "$wait_agent" feat-x; has "feat-x settled"; has "nobody knows whether the user wrote to it"
-  passes "$wait_agent" feat-x --now; has "nobody knows whether the user wrote to it"
+  passes "$wait_agent" feat-x --now; has "nobody knows whether the user wrote to it"; has "feat-x has a hook, but that couldn't write down how its last turn went"; lacks "no hook"
+  # It may have ended before this began, so nobody waits for its next turn.
+  passes "$wait_agent" feat-x --next; has "feat-x settled"; has "nobody knows whether the user wrote to it"
   # Or the mark comes while it waits.
   asks; mkdir "$T/bin"
   printf '#!/usr/bin/env bash\n[[ $* != *--timeout* ]] || ( source "%s"; turn_unknown "%s" )\nexec "%s" "$@"\n' "$watch/turn.sh" "$TURN_FILE" "$(command -v herdr)" >"$T/bin/herdr"; chmod +x "$T/bin/herdr"
   PATH="$T/bin:$PATH" passes "$wait_agent" feat-x; has "feat-x settled. Nobody knows how its turn ended, so look with: herdr agent read feat-x"; has "nobody knows whether the user wrote to it"
 }
+
+# It handed over in the very turn whose beginning was lost.
+a_handover_after_a_lost_prompt_counts() {
+  lead; asks; stop; mark; passes "$handover" answered </dev/null; is_known; stop "Here is the list."
+  passes "$wait_agent" feat-x; has "feat-x answered"; lacks "doesn't count"; has "the user wrote to it at"
+  # Not for the next one.
+  prompt "and in blue?"; stop "Blue."; passes "$wait_agent" feat-x; has "feat-x settled"; has "it had handed over at"
+}
+
+# On a computer with neither, whoever writes in shell says so at once. The hook needs none of them.
+without_perl_and_flock_it_says_what_is_missing() {
+  lead; asks; mkdir "$T/bin"; local name
+  while IFS= read -r name; do ln -sf "$name" "$T/bin/"; done < <(for name in bash env jq git mkdir mktemp mv rm ln cat stat ps readlink dirname basename cksum cut sed tr sleep date; do command -v "$name"; done)
+  local began=$SECONDS; PATH="$T/bin" exits 1 "$handover" answered </dev/null; has "it needs perl or flock"; (( SECONDS - began < 6 )) || fail "it waited"
+  is_known; prompt "use blue"; equals "$(kept .turn.by)" '"user"'
+}
+
+# Else perl says so on each call.
+an_unknown_language_is_no_matter() { lead; asks; LC_ALL=xx_XX.UTF-8 LANG=xx_XX.UTF-8 passes "$handover" answered </dev/null; lacks "perl"; lacks "locale"; }
 
 one_that_was_killed_while_it_wrote_stops_nobody() {
   # One of today leaves a link, and one from before there were links a folder.
@@ -290,6 +311,9 @@ check when_a_mark_was_made_is_known_in_each_language
 check a_hook_waits_only_once_and_nothing_ends_it_halfway
 check a_herdr_that_doesnt_answer_keeps_no_hook_going
 check wait_agent_says_that_nobody_knows
+check a_handover_after_a_lost_prompt_counts
+check without_perl_and_flock_it_says_what_is_missing
+check an_unknown_language_is_no_matter
 check one_that_was_killed_while_it_wrote_stops_nobody
 check two_at_once_lose_nothing
 check a_file_of_another_version_isnt_read

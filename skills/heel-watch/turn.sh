@@ -70,11 +70,13 @@ turn_read() {
     select(length == 1) | .[0] | select(.version == 1) | $filter" "$file" 2>/dev/null || true
 }
 
-# turn_session <file>: the conversation that it was last in. That is so also if nobody knows the rest.
-turn_session() {
+# turn_still <file> <jq filter>: the same for what is so also if nobody knows the rest: its process, and the conversation that it was
+# last in. Nothing if the file can't be read.
+turn_still() {
   [[ -r $1 ]] || return 0
-  jq -rs 'select(length == 1) | .[0] | select(.version == 1) | .session // empty' "$1" 2>/dev/null || true
+  jq -rs "select(length == 1) | .[0] | select(.version == 1) | $2" "$1" 2>/dev/null || true
 }
+turn_session() { turn_still "$1" '.session // empty'; }
 
 # at: a time as people read it. word: that the user wrote to it since the coordinator did, or a worker's lead.
 turn_words_of='def at: floor | if now - . > 72000 then strflocaltime("%b %d, %H:%M") else strflocaltime("%H:%M") end;
@@ -206,9 +208,11 @@ turn_answers() {
 # those seconds.
 turn_hold() {
   if command -v perl >/dev/null; then
-    perl -e 'open(my $file, ">>&=", $ARGV[0]) or exit 1; $SIG{ALRM} = sub { exit 1 }; alarm $ARGV[1]; flock($file, 2) or exit 1' "$1" "$2"
+    # In a language that perl doesn't know it would warn each time.
+    LC_ALL=C perl -e 'open(my $file, ">>&=", $ARGV[0]) or exit 1; $SIG{ALRM} = sub { exit 1 }; alarm $ARGV[1]; flock($file, 2) or exit 1' "$1" "$2"
     return
   fi
+  if ! command -v flock >/dev/null; then echo "Heel can't write to ${into:-that file} here: for that it needs perl or flock, and neither is installed" >&2; return 1; fi
   local end=$((SECONDS + $2))
   until flock -n "$1"; do (( SECONDS < end )) || return 1; sleep 0.05; done
 }
@@ -244,8 +248,8 @@ turn_change() (
     else tries=$((tries + 1)); (( tries < 5 )) || break; fi  # some disks have no links: then it goes without
   done
   if (( ${#unsure[@]} )); then
-    old=$(jq -nc --argjson at "$(turn_newest "$into" "${unsure[@]}")" --arg session "$(turn_session "$into")" \
-      '{version: 1, user_wrote: $at} + if $session == "" then {} else {session: $session} end')
+    old=$(turn_still "$into" '{session, pid, pid_began} | with_entries(select(.value != null))')
+    old=$(jq -nc --argjson at "$(turn_newest "$into" "${unsure[@]}")" --argjson still "${old:-null}" '{version: 1, user_wrote: $at} + $still')
   elif [[ -e $into ]]; then old=$(cat "$into"); fi
   jq -es 'length == 1 and (.[0] | type) == "object"' <<<"$old" >/dev/null 2>&1 || old=null
   if printf '%s\n' "$old" "$with" | jq -nc "$@" "input as \$old | input as \$with | \$old | (if .version == 1 then . elif . == {} then {version: 1} else {version: 1, user_wrote: now} end) | $filter" >"$new" 2>/dev/null \
@@ -282,7 +286,7 @@ turn_wrote() {
 # turn_hooks <file>: whether hooks write to it, for the agent that runs now.
 turn_hooks() {
   local pid="" began=""
-  { read -r pid; IFS= read -r began; } <<<"$(turn_read "$1" '.pid // "", .pid_began // ""')" || true
+  { read -r pid; IFS= read -r began; } <<<"$(turn_still "$1" '.pid // "", .pid_began // ""')" || true
   [[ $pid =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null && [[ -z $began || $(started "$pid") == "$began" ]]
 }
 

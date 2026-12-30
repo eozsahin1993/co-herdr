@@ -397,6 +397,9 @@ a_pull_request_of_its_session_is_its_own_too() {
   # Also if nobody knows what became of its last turn.
   echo '{"version": 1, "ordered": 4000000000}' >"$turns/feat-x.json"; bash -c 'source "$0"; turn_unknown "$1"' "$root/skills/heel-watch/turn.sh" "$turns/feat-x-tests.json"
   verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; rm "$turns/feat-x.json" "$turns"/*.unknown.*
+  # A worker's file had to be emptied, as nothing else could be written there: what it has open nobody can tell.
+  linked example/app 8; mv "$turns/feat-x-tests.json" "$T/kept"; : >"$turns/feat-x-tests.json"; verdict keep "?" "can't tell what's open in it"
+  mv "$T/kept" "$turns/feat-x-tests.json"
   linked example/other 8; verdict "done" feat/x "all in main"
   # One that isn't there is none. Without an answer nobody can tell.
   linked example/gone 8; verdict "done" feat/x "all in main"; linked example/app 99; verdict "done" feat/x "all in main"

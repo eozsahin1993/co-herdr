@@ -128,6 +128,8 @@ busy() { herdr agent read "$agent" --source visible 2>/dev/null | shows_backgrou
 
 file=$(turn_file "$agent" "$cwd")
 hooks=false; if turn_hooks "$file"; then hooks=true; fi
+# unsure: whether nobody knows what is so, as its hook couldn't write that down.
+unsure() { [[ $(turn_wrote "$file") == "nobody knows"* ]]; }
 earlier=$(turn '.handover.at // empty')
 commits=""
 # tell: what it handed over or said, with the word first. $1 is for the end of that first line. That end of a turn is
@@ -164,8 +166,9 @@ fi
 if $now; then
   look
   if [[ $state == blocked ]]; then echo "$agent blocked"; turn_wrote "$file"; exit 0; fi
-  if ! $hooks; then
-    echo "$agent has no hook now that keeps what it says and whether the user wrote to it. The end of its screen:"
+  if ! $hooks || unsure; then
+    if unsure; then echo "$agent has a hook, but that couldn't write down how its last turn went. The end of its screen:"
+    else echo "$agent has no hook now that keeps what it says and whether the user wrote to it. The end of its screen:"; fi
     { herdr agent read "$agent" --source recent-unwrapped --lines 40 || herdr agent read "$agent" --source visible; } | turn_words || echo "(it can't be read)"
     # That can be long out of date.
     if [[ -n $(since) ]]; then echo; echo "This was written down at $(since), and it may have gone on since:"; tell; else turn_wrote "$file"; fi
@@ -202,8 +205,8 @@ if $next; then
   states=(working blocked)
   look
   [[ $state == blocked ]] && states=(working idle "done")
-  # Not for one that has gone on before this began: its next turn may never come.
-  if ! $hooks || [[ $state == blocked || $(turn '.turn.ended != null and .turn.ended != .told') != true ]]; then until_it "${states[@]}"; fi
+  # Not for one that has gone on before this began, or may have: its next turn may never come.
+  if [[ $state == blocked ]] || ! unsure && { ! $hooks || [[ $(turn '.turn.ended != null and .turn.ended != .told') != true ]]; }; then until_it "${states[@]}"; fi
 fi
 # A prompt just sent may not have started a turn yet: wait for it to. The same
 # goes for a question just closed, with its answer still to be sent (answer.sh).

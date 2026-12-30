@@ -112,14 +112,17 @@ merged_with() {
 # isnt_there <argument of gh>...: whether GitHub says that there is no such thing, and didn't just fail.
 isnt_there() { [[ $(gh "$@" 2>&1 </dev/null || true) == *"Could not resolve to a "* ]]; }
 # pulls_of <path>: the branches of the open pull requests that the sessions of the lead and the workers there have worked with.
-# Fails if GitHub can't say.
+# Fails if GitHub can't say, or a file of theirs is empty or broken: then nobody knows which session it was.
 pulls_of() {
   local git file id of number is
   git=$(git -C "$1" rev-parse --absolute-git-dir) || return 1
   for file in "$git"/turns/*.json; do
     [[ -e $file && $file != *.settings.json ]] || continue
     id=$(turn_session "$file")
-    [[ -n $id ]] || continue
+    if [[ -z $id ]]; then
+      [[ $(turn_still "$file" true) == true ]] || return 1
+      continue
+    fi
     while IFS=' ' read -r of number; do  # its caller has set IFS to a tab
       [[ -n $number ]] || continue
       if [[ $of != "$repo" ]]; then  # or this one, by the name that it had then

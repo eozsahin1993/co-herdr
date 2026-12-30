@@ -85,11 +85,16 @@ pub fn tree_of(file: &Path) -> Option<PathBuf> {
 }
 
 /// What a change begins anew from if there are marks: as if the user had written when the newest of them and the file was written. What
-/// is in it can be newer, if someone was killed before the mark was gone. Only which conversation it was last in is still so.
+/// is in it can be newer, if someone was killed before the mark was gone. Only its process is still so, and which conversation it was last in.
 fn unsure(old: Option<Value>, marked: f64) -> Value {
     let mut new = json!({"version": 1, "user_wrote": marked});
-    if let Some(session) = Notes::of(&old.unwrap_or_default()).record().and_then(|record| record.session.as_ref()) {
-        new["session"] = json!(session);
+    let old = old.unwrap_or_default();
+    if Notes::of(&old).record().is_some() {
+        for still in ["session", "pid", "pid_began"] {
+            if !old[still].is_null() {
+                new[still] = old[still].clone();
+            }
+        }
     }
     new
 }
@@ -539,6 +544,37 @@ mod tests {
         change(&file, |record| record.agent = Some("feat-x".to_owned())).unwrap();
         let Notes::Some(record) = notes(&file) else { panic!("{}", fs::read_to_string(&file).unwrap()) };
         assert!(record.agent.as_deref() == Some("feat-x") && record.user_wrote.is_some_and(|at| (now() - at).abs() < 60.0));
+    }
+
+    /// With a mark there, its process and its conversation are all that is still so.
+    #[test]
+    fn both_keep_the_same_beside_a_mark() {
+        let folder = Folder::new();
+        let file = folder.file();
+        let whole =
+            r#"{"version": 1, "session": "abc-1", "pid": 7, "pid_began": "then", "owed": true, "turn": {"n": 4}, "ordered": 5}"#;
+        for (old, kept) in [
+            (whole, json!({"session": "abc-1", "pid": 7, "pid_began": "then"})),
+            (r#"{"version": 1, "pid": 7, "session": null}"#, json!({"pid": 7})),
+            (r#"{"version": 2, "pid": 7}"#, json!({})),
+            ("", json!({})),
+        ] {
+            for in_shell in [false, true] {
+                fs::write(&file, old).unwrap();
+                unknown(&file);
+                if in_shell {
+                    says(&file, r#"turn_change "$file" '.agent = "feat-x"' ''"#);
+                } else {
+                    change(&file, |record| record.agent = Some("feat-x".to_owned())).unwrap();
+                }
+                let mut new = load(&file).unwrap();
+                assert!((now() - new["user_wrote"].as_f64().unwrap()).abs() < 60.0);
+                for known in ["version", "agent", "user_wrote"] {
+                    new.as_object_mut().unwrap().remove(known);
+                }
+                assert_eq!(new, kept, "{old} in shell: {in_shell}");
+            }
+        }
     }
 
     /// Several sessions, of which some have the older Heel in shell.

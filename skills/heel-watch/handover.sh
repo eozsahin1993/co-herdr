@@ -135,7 +135,8 @@ said=$(jq -nc --arg state "$state" --argjson told "$fields" --arg none "$review_
   | if $none == "none" and $state == "ready" then .review = (.review // "none by an agent, as the project has it") else . end' ${facts[@]+"${facts[@]}"})
 name=${file##*/}
 # Without the hook, the last turn that is written down is from before, and says nothing about this one.
-of='.'; turn_hooks "$file" || of='.turn = null'
+# With it this is a turn, also if its beginning couldn't be written down: this must not look as if it came before that turn.
+of='.turn = null'; if turn_hooks "$file"; then of='.turn //= {n: 1, by: "itself", began: now, ended: null}'; fi
 # shellcheck disable=SC2016  # the $names are jq's
 turn_change "$file" "$of"' | .agent = $agent | .role = "lead" | .handover = ($with + {at: now, turn: .turn.n, commit: $commit})' "$said" --arg commit "$head" --arg agent "${name%.json}" \
   || die "couldn't write $file"
