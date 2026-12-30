@@ -34,9 +34,10 @@ fetch_later() {
   "$program_dir/fetch.sh" </dev/null >/dev/null 2>&1 &
 }
 
-# fetch_failed: whether this version of it couldn't be had in the last two minutes, whoever tried. For what runs again and again and
-# would fetch it right here each time, as Claude Code's hooks would until CI has published it.
+# fetch_failed: whether it isn't there, and this version of it couldn't be had in the last two minutes, whoever tried. For what runs again
+# and again and would fetch it right here each time, as Claude Code's hooks would until CI has published it. Not for what runs only once,
+# such as when a session begins: there is no next time then.
 fetch_failed() {
-  local tried="$program_dir/bin/tried"
-  [[ $(cat "$tried" 2>/dev/null) == "failed $program_key" && -n $(find "$tried" -mmin -2 2>/dev/null) ]]
+  local failed="$program_dir/bin/failed"
+  [[ ! -x $program && $(cat "$failed" 2>/dev/null) == "$program_key" && -n $(find "$failed" -mmin -2 2>/dev/null) ]]
 }

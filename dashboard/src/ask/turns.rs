@@ -288,8 +288,8 @@ impl Drop for Lock {
 fn held(file: fs::File, limit: Duration) -> io::Result<fs::File> {
     let (tell, hear) = channel();
     thread::spawn(move || {
-        // The one that waits for this hears them, and it may not be over yet when that goes on.
-        let _calm = Calm::new();
+        // The one that waits for this hears them, also in the moment in which this isn't over yet and that goes on.
+        std::mem::forget(Calm::new());
         // SAFETY: a file that stays open during the call.
         while unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
             let error = io::Error::last_os_error();

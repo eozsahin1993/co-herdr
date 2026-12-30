@@ -20,7 +20,7 @@
 # begins a turn without a new commit. Never if the user wrote to it since the coordinator did, if a job of its
 # own still runs or a wake-up is due, or if the topic is on hold.
 # In doubt it does nothing, and the agent goes on without it. It fails only if the program is missing and can't be fetched. It says so
-# once in two minutes. In between it doesn't ask for it again, and only leaves its marks.
+# once in two minutes. In between it doesn't ask for it again, unless a session begins, and only leaves its marks.
 #
 # The program does it: dashboard/src/hook/.
 set -euo pipefail
@@ -68,12 +68,12 @@ if [[ ! -x $program && ${1:-} != begun ]]; then
       [[ $(jq -r .decision <<<"$answer" 2>/dev/null) == block ]] || failed  # if it sends a reviewer back, the turn goes on
       printf '%s\n' "$answer"; exit 0
     fi
-    if fetch_failed; then failed; exit 0; fi
+    # Not as a session begins, which is only once: one that a restart has cut off would never go on.
+    if [[ $input != *'"SessionStart"'* ]] && fetch_failed; then failed; exit 0; fi
     run_program hook "$@" <<<"$input" ) & pid=$!
   set +m
   wait "$pid" && exit 0 || status=$?
   failed
   exit "$status"
 fi
-if [[ ! -x $program ]] && fetch_failed; then exit 0; fi
 run_program hook "$@"
