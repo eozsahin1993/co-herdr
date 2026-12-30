@@ -79,6 +79,7 @@ fn what_is_open_decides() {
         Reason::Open(7),
         Reason::Detached,
         Reason::NothingYet,
+        but(More::Unread("/turns/feat-x-tests.json".into())),
         but(More::Pull(8, "feat/y".into())),
     ] {
         assert_eq!(keep.verdict(), Verdict::Keep, "{keep:?}");
@@ -150,14 +151,14 @@ fn each_topic_has_a_line() {
     assert_eq!(line(Reason::Merged(How::AllIn, None), Some("feat/x")), columns("done", "feat/x", "all in main"));
     assert_eq!(line(Reason::Detached, None), columns("keep", "(detached)", "detached HEAD: look at it yourself"));
     assert_eq!(view::line(&tree("w1", "feat-x"), None, "main"), columns("keep", "?", "can't tell what's open in it"));
-    let unknown = Unknown::Agent("feat-x-tests".into(), "/turns/feat-x-tests.json".into());
+    let unknown = Unknown::Lead("feat-x".into(), "/turns/feat-x.json".into());
     assert_eq!(
         line(Reason::Merged(How::Pull(7), Some(More::Unknown(unknown))), Some("feat/x")),
         columns(
             "ask",
             "feat/x",
             "pull request #7 is merged, but nobody can tell whether its lead has another pull request open: what the hook of \
-             feat-x-tests wrote down can't be read: /turns/feat-x-tests.json"
+             feat-x wrote down can't be read: /turns/feat-x.json"
         )
     );
 }

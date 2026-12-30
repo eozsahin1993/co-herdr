@@ -117,6 +117,9 @@ pub enum Use {
 /// What a lead has open beside its branch.
 #[derive(Debug, PartialEq)]
 pub enum More {
+    /// That file of a worker can't be read: nobody knows whether the user wrote to it, nor which conversation it had. Once the file is
+    /// gone, nothing asks for that any more.
+    Unread(String),
     /// From another branch of its own.
     Pull(i64, String),
     /// Another branch of its own, with commits that are in no merged pull request.
@@ -132,8 +135,8 @@ pub enum More {
 /// Why nobody can tell which pull requests a conversation is about.
 #[derive(Debug, PartialEq)]
 pub enum Unknown {
-    /// What that agent's hook wrote down can't be read, and only that says which conversation it had. With the file.
-    Agent(String, String),
+    /// What its own hook wrote down can't be read, and only that says which conversation it had: the lead, and the file.
+    Lead(String, String),
     /// That went wrong.
     Asked(String),
 }
@@ -143,7 +146,7 @@ impl Reason {
         match self {
             Reason::MoreOnGitHub | Reason::NotMerged => Verdict::Ask,
             Reason::Merged(_, None) => Verdict::Done,
-            Reason::Merged(_, Some(More::Pull(..))) => Verdict::Keep,
+            Reason::Merged(_, Some(More::Unread(_) | More::Pull(..))) => Verdict::Keep,
             // Whoever names a topic to remove may do so by an earlier look, at which nothing was unknown.
             Reason::Merged(_, Some(More::Unknown(_))) => Verdict::Ask,
             Reason::Merged(..) => Verdict::Read,

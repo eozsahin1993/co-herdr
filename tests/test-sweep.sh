@@ -453,13 +453,26 @@ what_nobody_can_tell_of_its_conversations_is_left_to_the_user() {
   rm "$turns"/feat-x-spare.json*
   printf '{"type":"pr-link","prNumber":8,"prRepo' >>"$chats/abc-1.jsonl"; is_asked "the conversation abc-1: a line of it is broken"
   linked example/down 8; is_asked "example/down, gh repo view: HTTP 502: Bad Gateway (https://api.github.com/graphql)"
-  # A worker's file had to be emptied, as nothing else could be written there: which conversation it had nobody knows.
-  linked example/other 8; : >"$turns/feat-x-tests.json"; is_asked "what the hook of feat-x-tests wrote down can't be read: $turns/feat-x-tests.json"
-  # The same of a lead's that asks for itself. Of any other the verdict says so anyway.
-  mv "$turns/feat-x-tests.json" "$turns/feat-x.json"; passes "$sweep"; has "read "; has "but nobody knows whether the user wrote to feat-x"
+  # The same of a lead's own file, if that lead asks for itself. Of any other the verdict says so anyway.
+  linked example/other 8; : >"$turns/feat-x.json"; passes "$sweep"; has "read "; has "but nobody knows whether the user wrote to feat-x"
   exits 1 "$sweep" --check w1 --but w1; has "feat-x: not finished ($nobody: what the hook of feat-x wrote down can't be read"
   has "dropping it would lose:"; state=$(sed -n 's/^state: //p' <<<"$out")
   passes "$sweep" --drop w1 "$state"; has "w1 feat-x: removed"
+}
+
+# It had to be emptied, as nothing else could be written there: what it has open nobody can tell. Nor what the user wrote to it, and once
+# the file is gone nothing says so any more.
+the_file_of_a_worker_that_cannot_be_read_keeps_it() {
+  local how turns chats
+  mark() { bash -c 'source "$0"; turn_unknown "$1"' "$root/skills/heel-watch/turn.sh" "$1"; }
+  with_a_conversation; linked example/other 8
+  local why="nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are settled, delete that: $turns/feat-x-tests.json"
+  for how in : mark; do
+    : >"$turns/feat-x-tests.json"; $how "$turns/feat-x-tests.json"; verdict keep feat/x "$why"
+    passes "$sweep" --remove-done; equals "$out" ""; passes "$sweep" --remove feat-x; not_called "worktree remove"; exits 1 "$sweep" --check feat-x; has "not finished ($why)"
+  done
+  # As it says.
+  rm "$turns"/feat-x-tests.json*; verdict "done" feat/x "all in main"
 }
 
 # What its hook has written down: the hourly round leaves it, and whoever has read it can name it.
@@ -543,6 +556,7 @@ check whatever_fails_nothing_open_goes
 check a_branch_that_it_only_had_reviewed_is_its_own_too
 check a_pull_request_in_its_conversation_is_left_to_the_coordinator
 check what_nobody_can_tell_of_its_conversations_is_left_to_the_user
+check the_file_of_a_worker_that_cannot_be_read_keeps_it
 check one_whose_lead_is_not_through_is_left_to_the_coordinator
 check remove_needs_a_workspace
 finish

@@ -171,6 +171,10 @@ impl Place {
         let (path, lead) = (&tree.path, tree.lead());
         let here = git::branches()?;
         let (mut had, agents) = turns::in_tree(path, lead, &here.lines().collect())?;
+        let unread = |its: &&Its| its.agent != its.lead && matches!(turns::last_known(Path::new(&its.file)), Notes::Broken);
+        if let Some(its) = agents.iter().find(unread) {
+            return Ok(Some(More::Unread(its.file.clone())));
+        }
         // Those that it worked on elsewhere, as in a clone, and had reviewed from here.
         had.extend(git::reviewed_for(lead)?);
         had.sort();
@@ -237,9 +241,9 @@ impl Place {
             let record = match &known {
                 Notes::Some(record) => record,
                 Notes::None => continue,
-                // `left` says so for its lead, but not to that one itself.
-                Notes::Broken if its.agent == its.lead && self.but.is_none() => continue,
-                Notes::Broken => return Ok(Err(Unknown::Agent(its.agent.clone(), its.file.clone()))),
+                // It's the lead's. `left` says so, but not to that one itself.
+                Notes::Broken if self.but.is_none() => continue,
+                Notes::Broken => return Ok(Err(Unknown::Lead(its.agent.clone(), its.file.clone()))),
             };
             let Some(talk) = record.session.as_deref().filter(|talk| !talk.is_empty()) else { continue };
             match agents::seen(None).pulls(talk) {

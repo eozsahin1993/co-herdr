@@ -6,7 +6,8 @@
 #         an open pull request from another branch: only the coordinator can say whether that is settled
 #   keep  an open pull request, or one based on its branch, a working or blocked
 #         agent or its background job, uncommitted files, a hold, a branch with
-#         nothing committed yet, or a pull request of its lead's from another branch
+#         nothing committed yet, a pull request of its lead's from another branch, or a
+#         worker whose file can't be read
 #   ask   commits that are in no merged pull request and not in the default
 #         branch: only the user can say they're abandoned. Or nobody can tell whether its lead has another
 #         pull request open, as when Claude Code has deleted its conversation

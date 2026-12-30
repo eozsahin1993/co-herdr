@@ -31,9 +31,7 @@ pub fn reason(reason: &Reason, into: &str) -> String {
         Reason::NothingYet => "nothing committed yet".to_owned(),
         Reason::MoreOnGitHub => format!("commits on GitHub that are neither here nor in {into}"),
         Reason::NotMerged => "commits in no merged pull request".to_owned(),
-        Reason::Merged(_, Some(More::Pull(number, branch))) => {
-            format!("its lead has pull request #{number} open too, from {branch}")
-        }
+        Reason::Merged(_, Some(more @ (More::Unread(_) | More::Pull(..)))) => open(more),
         Reason::Merged(how, more) => {
             let how = match how {
                 How::AllIn => format!("all in {into}"),
@@ -57,6 +55,10 @@ fn in_use(why: &Use) -> String {
 
 fn open(more: &More) -> String {
     match more {
+        More::Unread(file) => format!(
+            "nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both \
+             are settled, delete that: {file}"
+        ),
         More::Pull(number, branch) => format!("its lead has pull request #{number} open too, from {branch}"),
         More::Branch(branch) => format!("its lead has {branch} too, with commits in no merged pull request"),
         More::Linked(number, branch) => {
@@ -64,7 +66,7 @@ fn open(more: &More) -> String {
         }
         More::Unknown(why) => {
             let why = match why {
-                Unknown::Agent(agent, file) => format!("what the hook of {agent} wrote down can't be read: {file}"),
+                Unknown::Lead(lead, file) => format!("what the hook of {lead} wrote down can't be read: {file}"),
                 Unknown::Asked(why) => why.clone(),
             };
             format!("nobody can tell whether its lead has another pull request open: {why}")
