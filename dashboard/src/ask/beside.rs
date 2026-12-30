@@ -77,6 +77,19 @@ pub fn outlives(log: &Path, command: &str, args: &[&str]) -> Result<Beside> {
     starts(&mut command, what)
 }
 
+/// Does that with each of them, all at the same time, and waits until it's done with the last one.
+pub fn side_by_side<T: Send>(all: Vec<T>, work: impl Fn(T) + Sync) {
+    // The made-up world of a test is that of its own thread, so there it's one after the other.
+    if cfg!(test) {
+        return all.into_iter().for_each(work);
+    }
+    std::thread::scope(|scope| {
+        for one in all {
+            scope.spawn(|| work(one));
+        }
+    });
+}
+
 fn starts(command: &mut Command, what: String) -> Result<Beside> {
     apart(command.stdin(Stdio::null()));
     command.spawn().map(Beside).map_err(|error| Failed::new(what, broken(&error)))

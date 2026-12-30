@@ -30,6 +30,8 @@ pub fn answer(files: &mut Files, request: &Value) -> Option<Value> {
     }
     let error = |code: &str, message: &str| Some(json!({"id": "heel", "error": {"code": code, "message": message}}));
     let result = match method {
+        // `no-list`: it doesn't list these, such as `agent.list`.
+        _ if files.text("no-list").is_some_and(|no| no == method) => return error("internal_error", "not now"),
         "workspace.list" => json!({"workspaces": files.list("workspaces")}),
         "tab.list" => json!({"tabs": files.list("tabs")}),
         "agent.list" => json!({"agents": files.list("agents")}),
@@ -414,8 +416,7 @@ fn processes(files: &mut Files, id: &str) -> Said {
     let Some(mut pane) = pane(files, id) else { return Said::nothing() };
     let shell = if pane["shell"].is_null() { json!(100) } else { pane["shell"].clone() };
     if let Some(pid) = pane["pid"].as_i64() {
-        // SAFETY: signal 0 only asks whether it's there.
-        if unsafe { libc::kill(pid as libc::pid_t, 0) } == 0 {
+        if files.runs(pid) {
             return Said::json(&json!({"result": {"process_info": {"shell_pid": shell, "foreground_process_group_id": pid,
                 "foreground_processes": [{"pid": 300, "name": "caffeinate", "argv": ["caffeinate"]},
                     {"pid": pid, "name": "2.1", "argv": pane["argv"], "cwd": pane["cwd"]}]}}}));

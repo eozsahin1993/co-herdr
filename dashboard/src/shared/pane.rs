@@ -5,11 +5,16 @@
 pub struct Pane {
     pub id: String,
     pub space: Option<String>,
+    pub tab: Option<String>,
     pub label: Option<String>,
     /// The folder that it was opened in.
     pub cwd: Option<String>,
     /// The kind of the agent that runs in it, if one does.
     pub agent: Option<String>,
+    /// What herdr says of that one, such as `idle`.
+    pub status: Option<String>,
+    /// The conversation that herdr knows of there, also of one that has ended: of which kind of agent, and its id.
+    pub talk: Option<(String, String)>,
     pub focused: bool,
 }
 

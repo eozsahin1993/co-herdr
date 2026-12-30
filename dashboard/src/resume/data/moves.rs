@@ -1,0 +1,198 @@
+//! From one Claude to the next: the plain one ends, and a complete one starts in its pane, or in a new one beside it. herdr types the
+//! command there, with Enter, so that is done only where surely nothing is typed: see ../../ask/prompt.rs. In every doubt the user's
+//! panes stay as they are.
+
+use super::MOMENT;
+use crate::agents::{claude_starts, COORDINATORS};
+use crate::ask::prompt::{self, Opened};
+use crate::ask::{herdr, pause, processes};
+use crate::resume::logic::{found_nothing, Cant, Where};
+use crate::shared::prompt::{Empty, Rows};
+
+pub struct Move<'a> {
+    pub who: &'a str,
+    pub folder: &'a str,
+    /// The pane it had.
+    pub old: &'a str,
+    pub old_closed: bool,
+    /// How an empty prompt looks here, if that can be told.
+    pub empty: Option<Empty>,
+    pub new: Option<New>,
+    /// What it's started with.
+    pub args: Vec<String>,
+}
+
+/// A pane that was opened for it.
+pub struct New {
+    pane: Opened,
+    /// How it looked before anyone could type there. Blank if that can't be told.
+    as_opened: Rows,
+}
+
+/// Why it didn't start in a pane.
+enum No {
+    /// The prompt may not be empty.
+    Typed,
+    NameTaken,
+    Other,
+}
+
+impl Move<'_> {
+    /// Opens a pane below the one it had. False if herdr doesn't.
+    pub fn opens(&mut self) -> bool {
+        let Ok(mut pane) = Opened::below(self.old, self.folder) else { return false };
+        let mut as_opened = Rows::default();
+        if pane.settles() {
+            pane.note_jobs();
+            if pane.is_untouched(&pane.screen) {
+                as_opened = pane.screen.clone();
+            }
+        }
+        self.new = Some(New { pane, as_opened });
+        true
+    }
+
+    /// Whether it can start in the new one: with an empty prompt, or as it was when it had just opened. A prompt can also change by itself,
+    /// as when the shell is through with a slow start. It has, if the focus never was there.
+    pub fn is_free(&mut self) -> bool {
+        let Some(New { pane, as_opened }) = &mut self.new else { return false };
+        if self.empty.as_ref().is_some_and(|empty| prompt::is_empty(&pane.pane, empty)) || pane.looks_like(as_opened) {
+            return true;
+        }
+        // Once the old one is closed, the focus can have come from there, so it says nothing any more.
+        if self.old_closed || pane.was_used || !pane.settles() || pane.was_used {
+            return false;
+        }
+        as_opened.clone_from(&pane.screen);
+        true
+    }
+
+    /// Closes the new one again, if surely nothing is in it. Else it stays: that is the pane.
+    pub fn puts_away(&mut self) -> Option<String> {
+        let New { mut pane, as_opened } = self.new.take()?;
+        pane.look();
+        pane.close_if_like(&as_opened).err()
+    }
+
+    /// Asks its Claude to end, and waits for the shell. It may have ended by itself meanwhile, as herdr's own claude --resume does a moment
+    /// after it found no conversation. False if it goes on.
+    pub fn ends(&mut self, process: i64) -> bool {
+        if !processes::end(process) && processes::is_there(process) {
+            return false;
+        }
+        for _ in 0..40 {
+            if !processes::is_there(process) && prompt::is_at_prompt(self.old) {
+                return true;
+            }
+            self.waits();
+        }
+        false
+    }
+
+    /// Until the prompt in the old one is drawn, but only so long.
+    pub fn awaits_prompt(&mut self) {
+        for _ in 0..8 {
+            if self.is_old_empty() {
+                break;
+            }
+            self.waits();
+        }
+    }
+
+    fn is_old_empty(&self) -> bool {
+        self.empty.as_ref().is_some_and(|empty| prompt::is_empty(self.old, empty))
+    }
+
+    /// A short wait, in which the focus of the new one doesn't go unnoticed.
+    fn waits(&mut self) {
+        if let Some(new) = self.new.as_mut().filter(|_| !self.old_closed) {
+            new.pane.look();
+        }
+        pause(MOMENT);
+    }
+
+    /// In the pane it had, if its prompt is surely empty, and else beside it. `had` is the conversation that herdr knows of that pane.
+    pub fn starts(&mut self, had: Option<&str>) -> Result<Where, Cant> {
+        let mut no = match self.starts_in(false) {
+            Ok(()) => return Ok(Where::There),
+            Err(no) => no,
+        };
+        let mut is_new = false;
+        if matches!(no, No::Typed) {
+            if self.new.is_none() && !self.opens() {
+                return Err(Cant::NoRoom(self.old.to_owned()));
+            }
+            is_new = true;
+            no = match self.starts_in(true) {
+                Ok(()) => return Ok(Where::Beside),
+                Err(no) => no,
+            };
+        }
+        if matches!(no, No::NameTaken) && had.is_some_and(|had| self.closes_old(had)) {
+            is_new = true;
+            no = match self.starts_in(true) {
+                Ok(()) => return Ok(Where::Instead),
+                Err(no) => no,
+            };
+        }
+        let new = self.new.as_ref().filter(|_| is_new).map(|new| new.pane.pane.clone());
+        Err(match (no, new) {
+            (No::NameTaken, Some(new)) if self.old_closed => Cant::NameLost(new),
+            (No::NameTaken, _) => Cant::NameTaken(self.old.to_owned()),
+            (No::Typed, new) => Cant::Typed(new.unwrap_or(self.old.to_owned())),
+            (No::Other, new) => Cant::NotReady(new.unwrap_or(self.old.to_owned())),
+        })
+    }
+
+    /// herdr can take a moment to see that the one before is gone, and until then the name or the pane is taken, and the shell a moment to
+    /// take a long line.
+    fn starts_in(&mut self, new: bool) -> Result<(), No> {
+        let mut no = No::Other;
+        for _ in 0..10 {
+            if !(if new { self.is_free() } else { self.is_old_empty() }) {
+                return Err(No::Typed);
+            }
+            let pane = self.new.as_ref().filter(|_| new).map_or(self.old, |new| &new.pane.pane);
+            let Err(failed) = herdr::start(self.who, COORDINATORS, pane, Some("60000"), &self.args) else { return Ok(()) };
+            let says = |code: &str| failed.says(code);
+            no = if says("agent_name_taken") { No::NameTaken } else { No::Other };
+            if !(says("agent_name_taken") || says("agent_pane_busy") || says("agent_start_input_failed")) {
+                break;
+            }
+            (0..4).for_each(|_| self.waits());
+        }
+        Err(no)
+    }
+
+    /// Closes the old one if there is only herdr's own in it, and a new one can be used. Where its claude --resume, or our --back, found no
+    /// conversation, a pane keeps the name for as long as it's there.
+    fn closes_old(&mut self, had: &str) -> bool {
+        if !self.has_only_herdrs(had) || self.new.is_none() && !self.opens() {
+            return false;
+        }
+        // That took a moment. And it only closes if the new one can be used.
+        self.old_closed = self.is_free() && self.has_only_herdrs(had) && herdr::close_pane(self.old).is_ok();
+        self.old_closed
+    }
+
+    fn has_only_herdrs(&self, had: &str) -> bool {
+        let is_only = |command: &str, answer: &str| prompt::is_only_herdrs(self.old, command, answer, self.empty.as_ref());
+        is_only(&claude_starts::resume_command(had), &claude_starts::found_nothing(had))
+            || is_only(&format!("heel resume {} --back {had}", self.who), &format!("heel: {}", found_nothing(had, self.who)))
+    }
+
+    /// The one where it is then.
+    pub fn pane(&self, at: Where) -> String {
+        let new = self.new.as_ref().filter(|_| at != Where::There);
+        new.map_or(self.old, |new| &new.pane.pane).to_owned()
+    }
+
+    /// Whether the new one is of no use when it has failed so. It is where it's the only one left, or where something is typed or asked.
+    pub fn leaves_new_unused(&self, cant: &Cant) -> bool {
+        match cant {
+            Cant::NameTaken(_) | Cant::NoRoom(_) => true,
+            Cant::NameLost(_) => false,
+            Cant::Typed(pane) | Cant::NotReady(pane) => pane == self.old,
+        }
+    }
+}

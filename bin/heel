@@ -14,7 +14,7 @@ die() { calm; echo "heel: $*" >&2; exit 1; }
 # window has that folder on its PATH.
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
 
-# What a new session and `heel resume` have in common.
+# What a new session needs.
 self=$(readlink -f "$0" 2>/dev/null || echo "$0")
 # shellcheck source=bin/installed.sh
 source "$(dirname "$self")/installed.sh"
@@ -172,11 +172,13 @@ if [[ ${1:-} == layout ]]; then
 fi
 # `heel resume` brings coordinators and general sessions back after a restart of herdr.
 if [[ ${1:-} == resume ]]; then
-  shift
-  # shellcheck source=bin/resume.sh
-  source "$(dirname "$self")/resume.sh"
-  resume "$@"
-  exit
+  # shellcheck source=dashboard/binary.sh
+  source "$(dirname "$self")/../dashboard/binary.sh"
+  # With --back it's what herdr starts in place of Claude, so if the program can't be had, that has to come back at least.
+  if [[ $# -eq 4 && $3 == --back && ! -x $program ]] && ! "$program_dir/fetch.sh" >&2; then
+    agent_become "${agent_resume_args[@]}" "$4"
+  fi
+  run_program "$@"
 fi
 # `heel open` goes to the project's coordinator, and brings it back or starts it if need be. `heel key` is about the key
 # for that in herdr, and `heel uninstall` takes Heel away again.

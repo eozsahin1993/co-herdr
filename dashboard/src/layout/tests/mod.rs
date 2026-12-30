@@ -1,8 +1,9 @@
 //! open.sh in a made-up world. That `heel layout` runs it, with the real git and real processes, is in tests/test-layout.sh.
 
-use super::lay_out;
 use super::logic::{is_screen, is_usual_prompt, share_above_settings, Screen};
+use super::{again, lay_out};
 use crate::ask::lock;
+use crate::shared::prompt::Empty;
 use crate::start::Stop;
 use crate::world::World;
 use serde_json::{json, Value};
@@ -328,13 +329,29 @@ fn a_prompt_has_the_folder_as_its_shell_shows_it() {
 #[test]
 fn with_any_prompt_only_an_empty_one_starts_it_again() {
     let w = coordinator();
-    w.state().sets.insert("HEEL_EMPTY_PROMPT", "❯\n-- INSERT --".to_owned());
-    let screens =
-        ["❯ git commit -m \"half a\n-- INSERT --", "web on main\n❯ ls\n-- INSERT --", "❯", "❯\n-- NORMAL --", "odd prompt"];
-    left_alone(&w, &screens);
+    let empty = Empty::of("❯\n-- INSERT --");
+    // Also as the program sees it that is asked for the other workspace.
+    w.state().sets.insert("HERDR_WORKSPACE_ID", "w7".to_owned());
+    let layout = || {
+        let mut said = vec![];
+        assert!(again("w1", Some(&empty), &mut |line| said.push(line.to_owned())), "{said:?}");
+        said.join("\n")
+    };
+    for screen in
+        ["❯ git commit -m \"half a\n-- INSERT --", "web on main\n❯ ls\n-- INSERT --", "❯", "❯\n-- NORMAL --", "odd prompt"]
+    {
+        shows(&w, "r", &format!("{screen}\n\n"));
+        assert!(layout().contains("layout: something may be typed in the report pane: left alone"), "started behind: {screen}");
+        unchanged(&w);
+    }
     shows(&w, "r", "❯ make\ndone\nweb on main took 2h\n❯ \n-- INSERT --\n\n");
-    assert!(layout().contains("started the report again"));
+    let said = layout();
+    assert!(said.starts_with("layout: ") && said.contains("started the report again"), "{said}");
     assert_eq!(changes(&w), ["herdr pane run r ~/.local/bin/heel report"]);
+    // What stops it is said too.
+    let mut said = vec![];
+    assert!(!again("w9", None, &mut |line| said.push(line.to_owned())));
+    assert!(said.len() == 1 && said[0].starts_with("layout: "), "{said:?}");
 }
 
 /// As from another coordinator: herdr's workspace is that of who runs it, and its panes are all there.

@@ -1,13 +1,13 @@
-# shellcheck shell=bash disable=SC2154  # some variables are bin/heel's
+# shellcheck shell=bash disable=SC2154,SC2034  # some variables are bin/heel's
 # Sourced by bin/heel for `heel open`: to the coordinator of a project, which is brought back or started if need be.
 # herdr's plugin runs it too, twice, for the key that opens it (see ../herdr-plugin.toml):
 #   - in the background, for the folder of the pane the user is in. If the coordinator runs, that's all.
 #   - or else again in a small window, as it then takes a while, and may have to ask something.
 # shellcheck source=bin/existing.sh
 source "$(dirname "$self")/existing.sh"
-# shellcheck source=bin/resume.sh
-source "$(dirname "$self")/resume.sh"
 
+# info <pane>: what runs there.
+info() { herdr pane process-info --pane "$1" 2>/dev/null | jq -ce '.result.process_info | objects'; }
 # go_to_running <folder> <git's common folder, or nothing>: to the project's coordinator, if one is complete.
 go_to_running() {
   local open ws label who pane running
