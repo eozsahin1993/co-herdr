@@ -118,7 +118,9 @@ a_hook_is_ended_as_the_download_begins() {
   printf '#!/bin/sh\necho $$ >"%s"\nexec sleep 30\n' "$T/hangs" >"$T/bin/curl"; chmod +x "$T/bin/curl"
   # shellcheck disable=SC2016  # for the hook's own bash
   echo 'trap '\''[[ $BASH_COMMAND != "pid=\$!" ]] || { : >"$ENDED"; kill -TERM $$; }'\'' DEBUG' >"$T/env"
-  ENDED="$T/ended" BASH_ENV="$T/env" PATH="$T/bin:$PATH" exits 1 "$hook" <<<'{"hook_event_name": "Stop"}'; [[ -e $T/ended ]] || fail "it wasn't ended then"
+  # Its answer goes to a file, as a download that goes on would keep a pipe open.
+  ! ENDED="$T/ended" BASH_ENV="$T/env" PATH="$T/bin:$PATH" "$hook" <<<'{"hook_event_name": "Stop"}' >"$T/answer" 2>&1 || fail "it didn't fail"
+  [[ -e $T/ended ]] || fail "it wasn't ended then"
   nobody_knows; sleep 1; [[ ! -e $T/hangs ]] || ! kill "$(cat "$T/hangs")" 2>/dev/null || fail "the download goes on"
 }
 
