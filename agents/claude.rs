@@ -1,7 +1,9 @@
 //! Claude Code, for what has moved into the program. Its logs and its theme are in files of their own beside this one.
 
-use super::{Agent, Runs};
+use super::claude_talks::{was_told, Talk};
+use super::{Agent, Pull, Runs};
 use crate::ask::{end_within, End, Group, Result, Why};
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 /// How long it may take to say something about itself, with all that it's asked for that.
@@ -112,6 +114,55 @@ impl Agent for Claude {
     fn closes_question(&self) -> &'static str {
         "esc"
     }
+
+    fn was_told(&self, folder: &str, since: f64, text: &str) -> bool {
+        was_told(folder, since, text)
+    }
+
+    fn pulls(&self, talk: &str) -> BTreeSet<Pull> {
+        Talk::of(talk).map(|talk| talk.pulls()).unwrap_or_default()
+    }
+}
+
+/// Whether its input box, on a screen read with its colors, holds text of the user's that isn't sent yet. The box is what's between
+/// the last two lines. What they type has no color, and Claude's own hints do.
+#[cfg_attr(not(test), allow(dead_code, reason = "for bin/resume.sh, once that has moved"))]
+pub fn has_typed(screen: &str) -> bool {
+    let (mut inside, mut text) = (String::new(), String::new());
+    for line in screen.lines() {
+        let (all, plain) = without_colors(line);
+        if all.starts_with(RULE) {
+            inside = std::mem::take(&mut text);
+        } else {
+            text += &plain;
+        }
+    }
+    inside.chars().any(|c| !c.is_whitespace() && c != '❯')
+}
+
+/// What a line of a screen says, and what of it has no color or other look.
+fn without_colors(line: &str) -> (String, String) {
+    let (mut all, mut plain, mut colored) = (String::new(), String::new(), false);
+    let mut rest = line;
+    while let Some(c) = rest.chars().next() {
+        let look = rest.strip_prefix("\u{1b}[").and_then(|look| {
+            let end = look.find(|c: char| !c.is_ascii_digit() && c != ';' && c != ':')?;
+            look[end..].starts_with('m').then(|| (&look[..end], &look[end + 1..]))
+        });
+        if let Some((look, after)) = look {
+            let mut parts = look.split(';');
+            colored =
+                !(matches!(parts.next(), Some("" | "0" | "22" | "39")) && parts.all(|part| matches!(part, "0" | "22" | "39")));
+            rest = after;
+            continue;
+        }
+        all.push(c);
+        if !colored {
+            plain.push(c);
+        }
+        rest = &rest[c.len_utf8()..];
+    }
+    (all, plain)
 }
 
 /// What Claude Code says to a command of its own. That is quick and local: no prompt is sent, and none of the user's hooks or servers
@@ -193,15 +244,7 @@ fn option(line: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// How that ends in shell, with the functions of claude.sh there, `args` from $1 on, and that to read.
-    fn shell(script: &str, args: &[&str], input: &str) -> (bool, String) {
-        let load = concat!(env!("CARGO_MANIFEST_DIR"), "/../agents/load.sh");
-        let script = format!("set -euo pipefail; source \"$0\"; use_agent claude; {script}");
-        let end = end_within(PATIENCE, Group::Ours, Some(input), "bash", &[&["-c", &script, load], args].concat()).unwrap();
-        assert_eq!(end.words, "", "{script}");
-        (end.status == Some(0), String::from_utf8(end.out).unwrap().trim_end().to_owned())
-    }
+    use crate::world::shell;
 
     /// A screen with that above its input box, in it, and below it.
     fn screen(above: &str, typed: &str, footer: &str) -> String {
@@ -241,6 +284,35 @@ mod tests {
             let end = &screen[screen.char_indices().rev().nth(300).map_or(0, |(at, _)| at)..];
             assert_eq!(Claude.shows_job(&screen), runs, "{end}");
             assert_eq!(shell("agent_shows_background_job", &[], &screen).0, runs, "in shell: {end}");
+        }
+    }
+
+    #[test]
+    fn what_the_user_has_typed_has_no_color() {
+        let rule = format!("\x1b[38;5;244m{}\x1b[39m", "─".repeat(80));
+        for (inside, typed) in [
+            ("❯ ", false),
+            ("❯\u{a0}", false),
+            ("❯ fix it", true),
+            ("\x1b[2m❯ \x1b[0mfix it\r", true),
+            ("❯ \x1b[2mTry \"fix it\"\x1b[22m", false),
+            ("❯ \x1b[7mT\x1b[0;2mry it\x1b[0m", false),
+            ("❯ \x1b[7mT\x1b[0mry it", true),
+            ("❯ \x1b[38;2;1;2;3mhint \x1b[1mmore\x1b[m \r", false),
+            ("❯ \x1b[38:5:1mhint\x1b[0;39m", false),
+            ("❯ \x1b[2Khint", true),
+            ("❯\n  second line", true),
+            ("", false),
+        ] {
+            let below = "\x1b[2m  ⏵⏵ auto mode on\x1b[0m plain";
+            for (screen, typed) in [
+                (format!("said before\n{rule}\n{inside}\n{rule}\n{below}\n"), typed),
+                (format!("{rule}\nin an older box\n{rule}\ntext\n{rule}\n{inside}\n{rule}\n"), typed),
+                (format!("no box\n{inside}\n"), false),
+            ] {
+                assert_eq!(has_typed(&screen), typed, "{screen:?}");
+                assert_eq!(shell("agent_has_typed", &[], &screen).0, typed, "in shell: {screen:?}");
+            }
         }
     }
 

@@ -1,14 +1,21 @@
 //! What Heel knows about each kind of agent. All that is special about one is in its own file here, and nowhere else: README.md
 //! says how to add one. The scripts that haven't moved into the program have the same from claude.sh, by load.sh.
 
-mod claude;
+pub mod claude;
 #[path = "claude-logs.rs"]
 pub mod claude_logs;
+#[path = "claude-talks.rs"]
+#[cfg_attr(not(test), allow(dead_code, reason = "for queue.sh, sweep.sh and bin/resume.sh, once they have moved"))]
+pub mod claude_talks;
 #[path = "claude-theme.rs"]
 pub mod claude_theme;
 
 use crate::ask::{Group, Result};
 use crate::settings::logic::catalog::DEFAULT;
+use std::collections::BTreeSet;
+
+/// A pull request at GitHub: its repository, as in owner/repo, and its number.
+pub type Pull = (String, i64);
 
 /// Every kind there is. A new one gets a file here, its `mod` above, and its place in this list.
 const ALL: &[&dyn Agent] = &[&claude::Claude];
@@ -58,6 +65,21 @@ pub trait Agent: Sync {
     /// The key that closes a question without an answer, as herdr calls it.
     #[cfg_attr(not(test), expect(dead_code, reason = "answer.sh is the first that needs it, once that has moved"))]
     fn closes_question(&self) -> &'static str;
+
+    // --- Its conversations ---
+
+    /// Whether a session in that folder was given the text, at that time or later, in seconds, by the agent's own record of its
+    /// conversations. A start that was killed right after it sent the brief goes by this. In doubt no: then it's sent again.
+    #[cfg_attr(not(test), expect(dead_code, reason = "queue.sh is the first that needs it, once that has moved"))]
+    fn was_told(&self, _folder: &str, _since: f64, _text: &str) -> bool {
+        false
+    }
+
+    /// The pull requests that were opened or worked with in the conversation with that id. None if the agent doesn't note them.
+    #[cfg_attr(not(test), expect(dead_code, reason = "sweep.sh is the first that needs it, once that has moved"))]
+    fn pulls(&self, _talk: &str) -> BTreeSet<Pull> {
+        BTreeSet::new()
+    }
 }
 
 /// What becomes of a model and an effort.

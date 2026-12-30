@@ -33,6 +33,8 @@ compiler says what is missing. What has an answer in `mod.rs` can be left out.
 | `shows_job` | whether that screen shows a background job still running. In doubt, yes: a missed one can get its worktree removed |
 | `question` | the question that the screen shows, or none if it's anything else, such as an approval |
 | `closes_question` | the key that closes a question without an answer |
+| `was_told` | whether a session in that folder was given that text at that time, in seconds, or later, by the agent's own record of its conversations. A start that was killed right after it sent the brief goes by this. It can be left out: then, as in doubt, the brief is sent again |
+| `pulls` | the pull requests that were opened or worked with in a conversation. It can be left out if the agent doesn't note them |
 | `least_compact` | only for what a coordinator runs on: the fewest tokens to compact at |
 
 It asks the agent with what `dashboard/src/ask/` has, which ends it after a while.
@@ -50,8 +52,8 @@ Write `<kind>.sh` with these, and look at `claude.sh`. What is in both files has
 | `agent_shows_background_job` | as `shows_job`: succeeds if the screen on stdin shows one |
 | `agent_question` | as `question`: prints the question that the screen on stdin shows, or fails |
 | `agent_close_question` | as `closes_question` |
-| `agent_was_told <folder> <since> <text>` | succeeds if a session in that folder was given that text at that time, in seconds, or later, by the agent's own record of its conversations. A start that was killed right after it sent the brief goes by this. Without it, or in doubt, the brief is sent again |
-| `agent_pulls <conversation>` | prints the pull requests that were opened or worked with in it, a line each: `owner/repo` and the number. Nothing if the agent doesn't note them |
+| `agent_was_told <folder> <since> <text>` | as `was_told`: succeeds if it was |
+| `agent_pulls <conversation>` | as `pulls`: prints them, a line each: `owner/repo` and the number |
 
 ### With the real one
 
@@ -92,7 +94,7 @@ table. Only an agent with a file here counts as a name.
 - **The coordinator and the general session** run only on Claude Code: they need Remote
   Control, a role as system prompt, and, if the project asks, compaction at a set size. How they
   are started and continued is in `claude.sh` too, and what it asks the user the first time (`agent_meet`). `heel` always uses
-  that file.
+  that file. For the program, `claude-talks.rs` finds their conversations, and the sessions that have them open.
 - **The usage pane** shows Claude Code's numbers only. The tokens come from its logs
   (`claude-logs.rs`), the plan limits from its status line (`dashboard/status-line.sh`).
 - **`install.sh`** links the skills into `~/.claude`. The settings are in `~/.config/heel`, for any agent.
