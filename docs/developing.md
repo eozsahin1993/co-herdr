@@ -149,8 +149,8 @@ To try something by hand with made-up settings, set `HOME` and `HEEL_ONLY_IN` to
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME`. `heel`, `install.sh` and the skills' scripts then stop with an error rather than use
 settings outside it. In a script, do so in its first lines, before any path is made from `HOME`.
 
-Where Heel's own files are is only in `bin/installed.sh`. A script that needs them sources it, and the panes' program
-runs it.
+Where Heel's own files are is only in `bin/installed.sh`, which a script that needs them sources, and in `dashboard/src/installed.rs` for
+the program. A test there holds both to the same.
 
 ```bash
 tests/from-nothing.sh               # get.sh and heel init, from nothing to a coordinator that says hello

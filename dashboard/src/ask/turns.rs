@@ -1,7 +1,8 @@
 //! What is written down about the turns of the agents: where each file is, what it says, and how it's changed while others may do
 //! that too. The types are in shared/turn.rs. The same is in the heel-watch skill's turn.sh for the scripts that haven't moved.
 
-use super::{git, run, Failed, Result, Why};
+use super::lock::started;
+use super::{git, Failed, Result, Why};
 use crate::shared::turn::{changed, Its, Notes, Record};
 use crate::system::save;
 use crate::time::now;
@@ -116,19 +117,10 @@ pub fn has_hooks(record: &Record) -> bool {
     let Some(pid) = record.pid.filter(|pid| *pid > 0).and_then(|pid| libc::pid_t::try_from(pid).ok()) else { return false };
     // SAFETY: with the signal 0 it only says whether it could be sent.
     let runs = unsafe { libc::kill(pid, 0) } == 0;
-    let same = |began: &str| began.is_empty() || started(pid).as_deref() == Some(began);
+    let same = |began: &str| {
+        began.is_empty() || u32::try_from(pid).is_ok_and(|pid| started(pid).is_ok_and(|now| now.as_deref() == Some(began)))
+    };
     runs && record.pid_began.as_deref().is_none_or(same)
-}
-
-/// When that process started, in the words of `started` in bin/lock.sh.
-fn started(pid: libc::pid_t) -> Option<String> {
-    let pid = pid.to_string();
-    if let Ok(stat) = fs::read(format!("/proc/{pid}/stat")) {
-        let stat = String::from_utf8_lossy(&stat).into_owned();
-        return stat.trim_end().rsplit_once(") ")?.1.split(' ').nth(19).map(str::to_owned);
-    }
-    let began = run("env", &["TZ=UTC", "LC_ALL=C", "ps", "-o", "lstart=", "-p", &pid]).ok()?;
-    Some(began.trim_end().to_owned())
 }
 
 /// One change at a time, and never half a file: others read it at any moment, and nobody else on this computer may.

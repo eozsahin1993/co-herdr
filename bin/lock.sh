@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Sourced by scripts that change something which others may be changing at that moment. Needs $data, from
-# bin/installed.sh, and die.
+# bin/installed.sh, and die. The program has the same in dashboard/src/ask/lock.rs, with a test that holds both to it.
 # shellcheck disable=SC2154  # that $data
 
 # started <pid>: when that process started, as a pid alone is used again later. As in sweep-loop.sh.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034  # what it sets is for the script that sources it
-# The only place that knows where Heel's own files are. Every script that needs them sources
-# this, and the panes' program runs it: then it prints the folder. Sets:
+# Where Heel's own files are. Every script that needs them sources this. The program has the same in dashboard/src/installed.rs, with
+# a test that holds both to it, and nobody else knows it. Run by itself, this prints the folder. Sets:
 #   data          the settings in settings.md and projects/, older ones in backup/, links to the role and
 #                 the dashboard, and in state/ what scripts remember
 #   settings_sh   the heel-settings skill's script, for whoever reads or changes a setting

@@ -26,6 +26,7 @@ mod claude;
 mod claude_theme;
 mod colors;
 mod go;
+mod installed;
 mod pane;
 mod press;
 mod quiet;
@@ -40,7 +41,7 @@ mod time;
 mod ui;
 mod usage;
 
-use ask::{herdr, run};
+use ask::herdr;
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -58,28 +59,29 @@ pub fn home() -> PathBuf {
 }
 
 /// The clone this program is in: at dashboard/bin/, or in a folder there while fetch.sh tries it out. It's looked up as the program
-/// starts, and kept: an update removes the program of the version before, and then its place can't be told any more.
+/// starts, and kept: an update removes the program of the version before, and then its place can't be told for sure any more. For
+/// one that is in no clone, as when a release tries it out, it's the folder with the program: never the one it's run in, which can
+/// have scripts of the same names.
 pub fn clone() -> &'static Path {
     static CLONE: OnceLock<PathBuf> = OnceLock::new();
     CLONE.get_or_init(|| {
-        let program = env::current_exe().and_then(|path| path.canonicalize()).unwrap_or_default();
-        program.ancestors().find(|folder| folder.join("bin/installed.sh").is_file()).map(PathBuf::from).unwrap_or_default()
+        let program = env::current_exe().unwrap_or_default();
+        let program = program.canonicalize().unwrap_or(program);
+        let clone = program.ancestors().find(|folder| folder.join("bin/installed.sh").is_file());
+        clone.or(program.parent()).unwrap_or(Path::new("/")).to_owned()
     })
 }
 
-/// The folder of Heel's own files. Only bin/installed.sh knows it, so it's asked, once.
+/// The folder of Heel's own files. It's looked up once.
 pub fn data() -> &'static str {
     #[cfg(test)]
     if let Some(data) = world::data() {
         return data; // never the real one, and the tests' program is in no clone's dashboard/bin/
     }
     static DATA: OnceLock<String> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let script = clone().join("bin/installed.sh");
-        match run(&script.to_string_lossy(), &[]) {
-            Ok(data) if !data.trim().is_empty() => data.trim_end_matches('\n').to_owned(),
-            _ => fail(&format!("heel: {} doesn't say where Heel's files are", script.display())),
-        }
+    DATA.get_or_init(|| match installed::folder() {
+        Ok(folder) => folder.to_string_lossy().into_owned(),
+        Err(why) => fail(&why),
     })
 }
 

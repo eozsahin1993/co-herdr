@@ -27,7 +27,7 @@ mixed_in() {
     my $in_view = qr/^crate::(?:ui::(?:draw|live::Beat|mouse::(?:page|Target)|theme::(?:light|Palette|OWN|WHITE))|press|text|shared|\w+::(?:logic|view))(?:::|$)|^std::(?:$plain|time::Duration)(?:::|$)/;
     # Nor what time it is, which it is told.
     my $now = qr/^crate::time(?:::now)?$|^std::time$|^(?:std::time::)?(?:Instant|SystemTime)::now$/;
-    my $not_in_logic = qr/$now|^crate::(?:ui|ask|claude|claude_theme|colors|go|shown|system|bell|state|data|clone)(?:::|$)|^std::(?:env|fs|io|net|os|process|thread)(?:::|$)|^libc::/;
+    my $not_in_logic = qr/$now|^crate::(?:ui|ask|claude|claude_theme|colors|go|installed|shown|system|bell|state|data|clone)(?:::|$)|^std::(?:env|fs|io|net|os|process|thread)(?:::|$)|^libc::/;
     my $not_in_data = qr/^crate::ui(?:::|$)|^crate::\w+::view(?:::|$)/;
     my $in_ask = qr/^crate::(?:ask|shared|system|text|time|home|state|clone|world)(?:::|$)/;
 

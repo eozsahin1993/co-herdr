@@ -61,7 +61,7 @@ drawn. The rest is in folders, and each may know only some of the others: `tests
 
 | Folder | What it does | May use |
 |---|---|---|
-| `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does. It reads and changes the files `turns/` too | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs` |
+| `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does. It reads and changes the files `turns/` too, and has the lock for what several change at once | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs`. Where Heel's files are is in `installed.rs` |
 | `shared/` | what they answer, and what is in those files, as types: a topic, its agents, its pull request, its CI, a turn, a handover, the plan limits | nothing that asks |
 | `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
 | `quiet/`, `status_line/` | a script that has moved, each with the same three: its `view` is what it prints | the same |
