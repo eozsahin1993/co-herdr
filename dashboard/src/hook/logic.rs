@@ -2,7 +2,6 @@
 
 use crate::shared::turn::{comes_by_itself, Answer, By, How, Record, Role, Turn, Wait};
 use serde_json::{json, Map, Value};
-use std::time::Duration;
 
 /// How much is kept of what it waits for.
 const WHAT: usize = 200;
@@ -70,11 +69,6 @@ pub enum Then {
 /// The words of a command, from a list in JSON. There are none in anything else.
 pub fn words(list: &str) -> Vec<String> {
     serde_json::from_str(list).unwrap_or_default()
-}
-
-/// How long to wait before a look at a session that has just begun: two seconds if nothing else is said.
-pub fn seconds(said: Option<&str>) -> Duration {
-    said.and_then(|said| Duration::try_from_secs_f64(said.parse().ok()?).ok()).unwrap_or(Duration::from_secs(2))
 }
 
 /// What Claude Code gives the hook, or null if that can't be read. In a text that was cut in the middle of an emoji there is half of one,

@@ -299,6 +299,7 @@ impl State {
         let tree = |branch: &Branch| self.tree(&branch.name);
         let main = format!("{}/code/{}", self.root, self.here);
         let on = |path: &str| repo.branches.iter().find(|branch| tree(branch) == path || self.new_tree(&branch.name) == path);
+        let on_remote = |name: &str| repo.branches.iter().find(|one| one.name == name && one.pushed).map(|one| one.head.clone());
         Some(match args {
             ["rev-parse", "--show-toplevel"] if self.on.is_empty() => main + "\n",
             ["rev-parse", "--show-toplevel"] => self.tree(&self.on) + "\n",
@@ -323,6 +324,10 @@ impl State {
             ["remote", "get-url", "origin"] => format!("{}\n", repo.remote),
             ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"] => "origin/main\n".to_owned(),
             ["config", "--local", "--get", "coord.queue"] => format!("{}\n", repo.queue.as_ref()?),
+            ["ls-remote", "origin", name] => {
+                let of = |name: &str| if name == "main" { Some(MAIN.to_owned()) } else { on_remote(name) };
+                of(name.strip_prefix("refs/heads/")?).map_or_else(String::new, |commit| format!("{commit}\t{name}\n"))
+            }
             ["config", "--get-regexp", r"^remote\..*\.url$"] => format!("remote.origin.url {}\n", repo.remote),
             ["for-each-ref", "refs/remotes/origin", "--format=%(refname:lstrip=3) %(objectname)"] => {
                 let pushed =

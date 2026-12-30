@@ -32,7 +32,7 @@ pub struct Job {
 }
 
 impl Check {
-    fn passed(&self) -> bool {
+    pub fn passed(&self) -> bool {
         PASSED.contains(&self.end.as_str())
     }
 }
@@ -145,9 +145,15 @@ impl Checks {
     }
 }
 
+/// Whether that's a branch on which a commit is only checked before it's pushed: a run there ends as a success whatever has failed
+/// in it, and says so to whoever pushes. So nobody else may go by one.
+pub fn is_a_try(branch: &str) -> bool {
+    branch.starts_with("try/")
+}
+
 /// How the last run of each workflow and event ended, as may-merge.sh and watch-ci.sh take them. Of those that are for that branch:
 /// another one can have the same commit, and its next push ends the run that it had there.
-fn latest(runs: &[&Run], branch: &str) -> Vec<Check> {
+pub fn latest(runs: &[&Run], branch: &str) -> Vec<Check> {
     let mut last: BTreeMap<(&str, &str), &Run> = BTreeMap::new();
     for &run in runs.iter().filter(|run| run.branch.as_deref().is_none_or(|its| its == branch)) {
         let kept = last.entry((&run.check.workflow, &run.event)).or_insert(run);

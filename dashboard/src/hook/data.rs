@@ -1,11 +1,11 @@
 //! What the hook is given and asks for: Claude Code's event, what agents/claude.sh and herdr have set for the session, git for the
 //! branch, and what is written down. It's also what writes that, and what tells herdr.
 
-use super::logic::{after, as_one, event, is_sent_back, may_owe, read, seconds, sends_back, words, Event, Then, Who};
+use super::logic::{after, as_one, event, is_sent_back, may_owe, read, sends_back, words, Event, Then, Who};
 use crate::ask::{git, herdr, run_on, turns};
 use crate::settings::{in_force, logic::catalog::Key};
 use crate::shared::turn::Role;
-use crate::time::now;
+use crate::time::{now, pause};
 use crate::{clone, known_data};
 use serde_json::{Deserializer, Value};
 use std::io::{self, Read};
@@ -44,7 +44,7 @@ impl Hook {
             start: words(&set("TURN_START").unwrap_or_default()),
             pid: set("CLAUDE_PID").and_then(|pid| pid.parse().ok()),
             role: if set("HEEL_WORKER").is_some() { Role::Worker } else { Role::Lead },
-            pause: seconds(set("TURN_BEGUN_AFTER").as_deref()),
+            pause: pause("TURN_BEGUN_AFTER", 2),
             note,
         }
     }

@@ -48,6 +48,13 @@ fn view(branch: &str, fields: &str) -> Result<Value> {
     super::json("gh", &["pr", "view", branch, "--json", fields])
 }
 
+/// The repository that this folder belongs to: "owner/name".
+pub fn repo() -> Result<String> {
+    let args = ["repo", "view", "--json", "nameWithOwner"];
+    let odd = || Failed::new(super::named("gh", &args), Why::Odd);
+    super::json("gh", &args)?["nameWithOwner"].as_str().map(str::to_owned).ok_or_else(odd)
+}
+
 /// Workflow runs, the last ones first.
 pub fn runs(more: &[&str]) -> Result<Vec<Run>> {
     let limit = RUNS.to_string();

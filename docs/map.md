@@ -64,7 +64,7 @@ drawn. The rest is in folders, and each may know only some of the others: `tests
 | `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does. It reads and changes the files `turns/`, `state/queue.<id>.json` and `state/reviews/` too | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs` |
 | `shared/` | what they answer, and what is in those files, as types: a topic, its agents, its pull request, its CI, a turn, a handover | nothing that asks |
 | `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
-| `quiet/`, `hook/`, `queue/`, `start/`, `lead/`, `order/`, `review/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
+| `quiet/`, `hook/`, `watch_ci/`, `queue/`, `start/`, `lead/`, `order/`, `review/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
 | `repo.rs` | the repository that a script runs in: what is set for it, its worktrees, and who is busy there | `ask/`, `agents/` and the settings |
 | `agents/`, beside `dashboard/` | what is special about each kind of agent, with a list of them in `mod.rs`: how it's started, its models, how its screen is read, its conversations. [How to add one](../agents/README.md) | `ask/` |
 | `ui/` | what the views draw with: lines, colors, the mouse, the terminal | only the terminal |

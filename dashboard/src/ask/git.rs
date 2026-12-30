@@ -134,6 +134,12 @@ impl At<'_> {
     }
 }
 
+/// The commit that the remote has of that branch now, or None if it hasn't.
+pub fn pushed(branch: &str) -> Result<Option<String>> {
+    let said = run(&["ls-remote", "origin", &format!("refs/heads/{branch}")])?;
+    Ok(said.split('\t').next().filter(|commit| !commit.is_empty()).map(str::to_owned))
+}
+
 /// What git says of all branches at once, a line each.
 pub struct Branches {
     /// Settings, as "branch.<branch>.<name> <value>".

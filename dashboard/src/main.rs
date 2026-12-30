@@ -12,6 +12,7 @@
 //!                                               skills/heel-kickoff/order.sh
 //!     heel queue <words>...                     the topics that wait for a place, for skills/heel-kickoff/queue.sh
 //!     heel hook [begun]                         writes down the turns of a lead or a worker, for skills/heel-watch/hook.sh
+//!     heel watch-ci <branch>...                 waits until CI has finished on one, for skills/heel-watch/watch-ci.sh
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
 //!     heel start-lead <words>...                the lead of a topic, for skills/heel-kickoff/start-lead.sh
 //!     heel start-worker <words>...              a lead's worker, for skills/heel-kickoff/start-worker.sh
@@ -50,6 +51,7 @@ mod text;
 mod time;
 mod ui;
 mod usage;
+mod watch_ci;
 
 use agents::claude_theme;
 use ask::{herdr, run};
@@ -138,6 +140,7 @@ fn main() {
         ["queue", ref words @ ..] => queue::run(words),
         ["hook", ref words @ ..] => hook::run(words),
         ["quiet", ref words @ ..] => quiet::run(words),
+        ["watch-ci", ref branches @ ..] => watch_ci::run(branches),
         ["review", ref words @ ..] => review::run(words),
         ["review-hook"] => review::hook(),
         ["start-lead", ref words @ ..] => lead::run(words),
