@@ -31,6 +31,11 @@ fn file() -> PathBuf {
     crate::home().join(".claude/themes/heel-theme.json")
 }
 
+/// Whether Claude Code can read one there, ours or not.
+pub fn is_there() -> bool {
+    fs::File::open(file()).is_ok()
+}
+
 fn is_ours(file: &Path) -> bool {
     let theme = fs::read_to_string(file).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
     theme.is_some_and(|theme| theme["name"] == NAME)
