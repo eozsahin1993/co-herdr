@@ -13,6 +13,7 @@
 //!     heel queue <words>...                     the topics that wait for a place, for skills/heel-kickoff/queue.sh
 //!     heel hook [begun]                         writes down the turns of a lead or a worker, for skills/heel-watch/hook.sh
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
+//!     heel start-worker <words>...              a lead's worker, for skills/heel-kickoff/start-worker.sh
 //!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
 //!                                               settings in that folder
 //!
@@ -33,10 +34,12 @@ mod pane;
 mod press;
 mod queue;
 mod quiet;
+mod repo;
 mod report;
 mod settings;
 mod shared;
 mod shown;
+mod start;
 mod system;
 mod text;
 mod time;
@@ -130,6 +133,7 @@ fn main() {
         ["queue", ref words @ ..] => queue::run(words),
         ["hook", ref words @ ..] => hook::run(words),
         ["quiet", ref words @ ..] => quiet::run(words),
+        ["start-worker", ref words @ ..] => start::worker(words),
         ["tell", request] => {
             if !herdr::tell(request).is_ok_and(|answer| !answer.is_empty()) {
                 exit(1)

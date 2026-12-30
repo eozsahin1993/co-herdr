@@ -55,14 +55,6 @@ it_never_gets_what_was_set_for_claude() {
   called "herdr agent start fix-x --kind other --pane pNew -- --as=lead --checks=auto"; not_called --brain; not_called --heat
 }
 
-and_of_a_worker() {
-  with_other; setting Permissions manual
-  worktree feat/x; workspace w1 "$path" feat-x working; agent w1 feat-x working
-  cd "$path" || exit 1
-  HERDR_WORKSPACE_ID=w1 passes "$copy/skills/heel-kickoff/start-worker.sh" tests
-  called "herdr agent start feat-x-tests --kind other --pane pNew -- --as=worker --checks=manual"
-}
-
 without_the_setting_its_claude() {
   with_other; "$root/skills/heel-settings/settings.sh" --project app remove Agent >/dev/null
   passes "$copy/skills/heel-kickoff/start-lead.sh" fix/x
@@ -79,12 +71,17 @@ an_agent_without_a_file_starts_nothing() {
   done
 }
 
-# Its file alone was enough once.
+# Its file alone was enough once. What the program starts a worker of another kind with is tested in dashboard/src/start/tests/.
 nor_does_one_that_the_program_doesnt_know() {
   with_other; rm -r "$HOME/.claude/skills/heel-settings"; ln -s "$copy/skills/heel-settings" "$HOME/.claude/skills/heel-settings"
   exits 1 "$copy/skills/heel-kickoff/start-lead.sh" fix/x
   has "doesn't work with the agent other yet, only with: "; has "Nothing was started: change Agent in the settings of app"
   lacks "nothing was set"; not_called "worktree create"; not_called "agent start"
+  worktree feat/x; workspace w1 "$path" feat-x working; agent w1 feat-x working
+  cd "$path" || exit 1
+  HERDR_WORKSPACE_ID=w1 exits 1 "$copy/skills/heel-kickoff/start-worker.sh" tests
+  has "doesn't work with the agent other yet, only with: "; has "Nothing was started: change Agent in the settings of app"
+  not_called "tab create"; not_called "agent start"
 }
 
 its_own_screen_says_whether_a_job_runs() {
@@ -124,7 +121,6 @@ a_missing_file_never_reads_as_no_job() {
 
 check the_setting_picks_the_agent_of_a_lead
 check it_never_gets_what_was_set_for_claude
-check and_of_a_worker
 check without_the_setting_its_claude
 check an_agent_without_a_file_starts_nothing
 check nor_does_one_that_the_program_doesnt_know

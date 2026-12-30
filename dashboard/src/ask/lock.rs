@@ -243,6 +243,32 @@ mod tests {
         }
     }
 
+    /// Such as another user's, or any in a sandbox: kill fails for it as for one that is gone. The first process of all is one, but for
+    /// root.
+    #[test]
+    fn one_that_may_not_be_signalled_keeps_it() {
+        let w = World::new();
+        fs::create_dir_all(crate::state()).unwrap();
+        let lock = crate::state().join("a.lock");
+        let me = me();
+        let path = lock.to_string_lossy().into_owned();
+        let shell_clears = |ps: &str| in_shell(&format!(r#"{ps}holder="1 then"; clear_dead "$1""#), &[&path]);
+        for its in [format!("1 {}", started(1).unwrap()), "1 ".to_owned()] {
+            assert!(take(&lock, &its).unwrap());
+            shell_clears("");
+            shell_clears("started() { return 1; }; ");
+            clear_dead(&lock, &me);
+            w.with("no-ps");
+            clear_dead(&lock, &me);
+            w.without("no-ps");
+            assert_eq!(owner(&lock), Some(its));
+            fs::remove_file(&lock).unwrap();
+        }
+        assert!(take(&lock, "1 then").unwrap());
+        shell_clears("");
+        assert!(left().is_empty(), "its number is another one's by now");
+    }
+
     /// One was killed while it took a dead one's lock away, and another one while it did that for this one's.
     #[test]
     fn what_is_left_of_the_clearing_is_cleared_too() {

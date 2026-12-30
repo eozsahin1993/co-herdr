@@ -65,6 +65,7 @@ drawn. The rest is in folders, and each may know only some of the others: `tests
 | `shared/` | what they answer, and what is in those files, as types: a topic, its agents, its pull request, its CI, a turn, a handover | nothing that asks |
 | `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
 | `quiet/`, `hook/` | a script each that has moved, with the same three: its `view` is what it prints | the same |
+| `repo.rs` | the repository that a script runs in: what is set for it, its worktrees, and who is busy there | `ask/`, `agents/` and the settings |
 | `agents/`, beside `dashboard/` | what is special about each kind of agent, with a list of them in `mod.rs`: how it's started, its models, how its screen is read, its conversations. [How to add one](../agents/README.md) | `ask/` |
 | `ui/` | what the views draw with: lines, colors, the mouse, the terminal | only the terminal |
 | `tests/` | the made-up world of the tests. Its herdr, GitHub and Claude Code, in `stand_in/`, are those of the shell tests in `tests/` too. `agents.rs` has made-up kinds of agents | |

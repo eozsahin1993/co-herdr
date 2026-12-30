@@ -61,13 +61,16 @@ pub struct State {
     pub now: f64,
     /// Where the repositories and their worktrees are, though there is nothing in them but what agents write down.
     root: String,
-    /// The project that the pane runs in, and all there are.
+    /// The project that the pane runs in, and all there are. And the branch in whose worktree it is, "" in the main checkout.
     here: String,
+    pub on: String,
     pub repos: HashMap<String, Repo>,
     /// What herdr and GitHub go by, and what they were asked: see stand_in/.
     files: Files,
     /// What herdr sets in this pane.
     pub sets: HashMap<&'static str, String>,
+    /// What was taken out of the environment for whoever is started.
+    pub forgot: Vec<String>,
     /// A command, or herdr's socket or a request there, that nobody is ready for: whoever asks it breaks off, as at a mistake in the
     /// program.
     pub breaks: &'static str,
@@ -129,6 +132,11 @@ pub fn place() -> Option<&'static Place> {
 
 pub fn herdr_sets(name: &str) -> Option<String> {
     here(|here| here.state.borrow().sets.get(name).cloned())?
+}
+
+/// False in a test without a world.
+pub fn forgets(names: &[&str]) -> bool {
+    here(|here| here.state.borrow_mut().forgot.extend(names.iter().map(|name| (*name).to_owned()))).is_some()
 }
 
 /// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
@@ -238,7 +246,8 @@ impl State {
         let main = format!("{}/code/{}", self.root, self.here);
         let on = |path: &str| repo.branches.iter().find(|branch| tree(branch) == path);
         Some(match args {
-            ["rev-parse", "--show-toplevel"] => main + "\n",
+            ["rev-parse", "--show-toplevel"] if self.on.is_empty() => main + "\n",
+            ["rev-parse", "--show-toplevel"] => self.tree(&self.on) + "\n",
             ["rev-parse", "--path-format=absolute", "--git-common-dir"] => main + "/.git\n",
             ["-C", path, "rev-parse", "--absolute-git-dir"] => {
                 on(path)?;
@@ -365,9 +374,11 @@ impl World {
             now: BEGIN,
             root: folder.to_string_lossy().into_owned(),
             here: String::new(),
+            on: String::new(),
             repos: HashMap::new(),
             files: Files::default(),
             sets: HashMap::from([("HERDR_SOCKET_PATH", "herdr.sock".to_owned())]),
+            forgot: vec![],
             breaks: "",
             processes: vec![],
             stands: HashMap::new(),
