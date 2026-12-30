@@ -6,7 +6,7 @@ mod logic;
 mod view;
 
 use crate::agents::Agent;
-use crate::ask::{git, herdr, prompt, Failed};
+use crate::ask::{git, herdr, lock, prompt, Failed};
 use crate::order::in_order;
 use crate::print;
 use crate::queue::data::tidy;
@@ -61,8 +61,8 @@ struct Begun<'a> {
     model: &'a Model,
     /// It was queued before.
     was_queued: bool,
-    /// The queue has it.
-    is_kept: bool,
+    /// The process that the queue has as the one that starts it, if it's in there: this one.
+    me: Option<&'a str>,
     /// Its start was cut off after the lead ran.
     runs: bool,
     /// How its brief gets to it, if that goes wrong.
@@ -149,9 +149,10 @@ impl Lead<'_> {
 
         // Without a limit, nothing is ever queued. One that was, before it was lifted, is taken off all the same.
         let max = repo.limit()?;
-        let is_kept = max.is_some() || was_queued;
-        if is_kept {
-            let wants = Wants { branch, path, topic: &topic, max, was_queued, here: &place.folder };
+        let me = (max.is_some() || was_queued).then(lock::me);
+        let me = me.as_deref();
+        if let Some(me) = me {
+            let wants = Wants { branch, path, topic: &topic, max, was_queued, here: &place.folder, me };
             let its = data::take_place(repo, &wants).map_err(|failed| {
                 warn(&failed.to_string());
                 view::cant_queue(branch)
@@ -173,10 +174,10 @@ impl Lead<'_> {
         // It stays queued until its lead has the brief, however this ends: also if this is killed, as then its process is gone. One that
         // was refused right here, not.
         let mut has_brief = false;
-        let begun = Begun { topic: &topic, model: &model, was_queued, is_kept, runs, unsent: &unsent };
+        let begun = Begun { topic: &topic, model: &model, was_queued, me, runs, unsent: &unsent };
         let done = self.begins(&begun, &mut has_brief, say);
-        if is_kept && (has_brief || done.is_ok() || !was_queued) {
-            data::leave_queue(branch).unwrap_or_else(|failed| warn(&failed.to_string()));
+        if let Some(me) = me.filter(|_| has_brief || done.is_ok() || !was_queued) {
+            data::leave_queue(branch, me).unwrap_or_else(|failed| warn(&failed.to_string()));
         }
         done
     }
@@ -208,7 +209,7 @@ impl Lead<'_> {
     /// Its worktree, the setup in it, the lead, and its brief.
     fn begins(&self, begun: &Begun, has_brief: &mut bool, say: Say) -> Done {
         let Lead { name, path, .. } = *self;
-        let Begun { topic, model, was_queued, is_kept, runs, unsent } = *begun;
+        let Begun { topic, model, was_queued, me, runs, unsent } = *begun;
         let repo = &self.place.repo;
         let base = self.opens(topic, runs)?;
         if !topic.setup.is_empty() && !runs {
@@ -236,8 +237,8 @@ impl Lead<'_> {
         })?;
         // Noted at once, as this can be killed while it waits. Between the two, the lead's own record tells: see was_told of its agent.
         *has_brief = true;
-        if is_kept {
-            data::note_sent(self.call.branch).unwrap_or_else(|failed| warn(&failed.to_string()));
+        if let Some(me) = me {
+            data::note_sent(self.call.branch, me).unwrap_or_else(|failed| warn(&failed.to_string()));
         }
         // Until it's at work: only then does it count as busy for the next start.
         herdr::until_busy(name, &data::patience("WAIT_START_MS", "30000"));
@@ -292,7 +293,7 @@ fn is_named(name: &str) -> Result<bool, Failed> {
 
 /// Whether another process does that right now.
 fn is_starting(entry: &Entry) -> bool {
-    entry.by.as_deref().is_some_and(crate::ask::lock::runs)
+    entry.by.as_deref().is_some_and(lock::runs)
 }
 
 fn given_brief(file: &str) -> Result<String, Stop> {

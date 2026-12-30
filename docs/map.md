@@ -20,7 +20,7 @@ still there under its old name, as a line that calls the program: `quiet.sh` is 
 | `bin/guard.sh` | refuses a coordinator changes, and a merge without a yes | Claude Code, before each tool of a coordinator |
 | `agents/` | all that is special about Claude Code: how it's started, its hooks, its models, its screen, its log, its theme. `.rs` is part of the program, and `.sh` is for the scripts that haven't moved | the program, and every script that starts or reads an agent |
 | `dashboard/*.sh` | opens the panes, and gets or builds the program | `bin/heel`, `install.sh` |
-| `dashboard/src/` | the program: `heel report`, `usage` and `settings`, herdr's bar, `settings.sh`, and `quiet.sh` | the panes, every script that needs a setting, and the scripts that have moved |
+| `dashboard/src/` | the program: `heel report`, `usage` and `settings`, herdr's bar, `settings.sh`, and the scripts that have moved | the panes, every script that needs a setting, and the scripts that have moved |
 | `install.sh`, `get.sh`, `bin/version.sh` | install and update | you |
 
 For one topic, that goes like this:
@@ -64,7 +64,7 @@ drawn. The rest is in folders, and each may know only some of the others: `tests
 | `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does. It reads and changes the files `turns/` too | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs` |
 | `shared/` | what they answer, and what is in those files, as types: a topic, its agents, its pull request, its CI, a turn, a handover | nothing that asks |
 | `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
-| `quiet/` | a script that has moved, with the same three: its `view` is what it prints | the same |
+| `quiet/`, `queue/`, `start/`, `lead/`, `order/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
 | `repo.rs` | the repository that a script runs in: what is set for it, its worktrees, and who is busy there | `ask/`, `agents/` and the settings |
 | `agents/`, beside `dashboard/` | what is special about each kind of agent, with a list of them in `mod.rs`: how it's started, its models, how its screen is read, its conversations. [How to add one](../agents/README.md) | `ask/` |
 | `ui/` | what the views draw with: lines, colors, the mouse, the terminal | only the terminal |

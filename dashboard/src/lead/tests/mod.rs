@@ -4,8 +4,10 @@
 mod again;
 mod place;
 
+use super::data::set_up;
 use super::{start_lead, view, Stop};
 use crate::ask::queue;
+use crate::repo::Repo;
 use crate::world::{shell, World};
 use serde_json::{json, Value};
 use std::fs;
@@ -210,6 +212,20 @@ fn a_failed_setup_starts_no_lead() {
     let then = ". The brief wasn't sent. To start it again, remove that worktree and the branch fix/z first";
     assert_eq!(fails(&["fix/z", "--setup", "kill -9 $$", "--brief", &brief(&w, "z")]), there("fix-z") + then);
     assert_eq!((w.called("herdr agent start"), queued()), (0, vec![]));
+}
+
+/// They can be thousands of lines, of which the last ones say what went wrong.
+#[test]
+fn only_the_last_lines_of_a_failed_setup_are_shown() {
+    let w = world();
+    let shown = |command: &str| {
+        let folder = w.folder().to_string_lossy();
+        set_up(&Repo::here().unwrap(), "fix-x", &folder, command).unwrap_err().1
+    };
+    let last: Vec<String> = (1985..2000).map(|line| line.to_string()).collect();
+    assert_eq!(shown("seq 1000 1999; exit 7"), last.join("\n"));
+    assert_eq!(shown("echo out; echo err >&2; printf 'no end'; exit 1"), "out\nerr\nno end");
+    assert_eq!(shown("false"), "");
 }
 
 // --- What it runs on ---

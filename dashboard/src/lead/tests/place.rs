@@ -218,6 +218,20 @@ fn one_that_never_waited_and_is_refused_isnt_queued() {
 }
 
 #[test]
+fn a_queued_one_whose_lead_doesnt_come_up_stays_queued() {
+    let w = full();
+    queues(&w, &["y"]);
+    is(&w, "feat-a", "idle");
+    w.says("start-errors", "timed out\n");
+    let why = fails(&["fix/y"]);
+    let begin = "Claude didn't come up ready in pane pNew (a trust prompt?); check it with: herdr agent read fix-y. ";
+    let stays = "fix/y stays queued with its brief, which wasn't sent. Once fix-y is ready: start-lead.sh fix/y";
+    assert_eq!(why, format!("{begin}{stays}"));
+    assert_eq!((queued(), prompted(&w, "fix-y")), (vec!["fix/y".to_owned()], 0));
+    assert_eq!(kept_brief("fix/y").unwrap(), text("y"));
+}
+
+#[test]
 fn a_lead_that_didnt_get_its_brief_gets_it_the_next_time() {
     let w = full();
     queues(&w, &["x"]);

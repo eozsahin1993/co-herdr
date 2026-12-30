@@ -67,6 +67,8 @@ pub struct Wants<'a> {
     pub was_queued: bool,
     /// The worktree that this runs in. A coordinator's own doesn't count.
     pub here: &'a str,
+    /// This process, as the lock knows it. The queue names it as the one that starts the topic, and that is how it's found again.
+    pub me: &'a str,
 }
 
 /// Takes a place for it, if there is one that no other is queued for longer. Of several starts at once, only as many find one as there
@@ -84,7 +86,7 @@ pub fn take_place(repo: &Repo, wants: &Wants) -> Result<Place> {
         Ok(match full {
             Some(full) if !wants.was_queued && git::has(wants.branch) => Place::HasBranch(full),
             full => {
-                let by = full.is_none().then(lock::me);
+                let by = full.is_none().then(|| wants.me.to_owned());
                 keep(all, wants.branch, wants.topic, by, now());
                 full.map_or(Place::Taken, Place::Queued)
             }
@@ -105,15 +107,13 @@ fn is_ours(entry: &Entry, branch: &str, me: &str) -> bool {
 }
 
 /// Notes that its lead was given the brief.
-pub fn note_sent(branch: &str) -> Result<()> {
-    let me = lock::me();
-    queue::change(|all| all.iter_mut().filter(|entry| is_ours(entry, branch, &me)).for_each(|entry| entry.sent = true))
+pub fn note_sent(branch: &str, me: &str) -> Result<()> {
+    queue::change(|all| all.iter_mut().filter(|entry| is_ours(entry, branch, me)).for_each(|entry| entry.sent = true))
 }
 
 /// It waits for nothing any more.
-pub fn leave_queue(branch: &str) -> Result<()> {
-    let me = lock::me();
-    queue::change(|all| all.retain(|entry| !is_ours(entry, branch, &me)))
+pub fn leave_queue(branch: &str, me: &str) -> Result<()> {
+    queue::change(|all| all.retain(|entry| !is_ours(entry, branch, me)))
 }
 
 /// Has the project's own command run in a new worktree. What it prints can be thousands of lines, so that goes to a file, which is gone
