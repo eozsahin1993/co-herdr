@@ -35,7 +35,7 @@ fi
 # shellcheck source=dashboard/binary.sh
 source "$root/dashboard/binary.sh"
 if [[ ! -x $program ]]; then "$root/dashboard/build.sh" >&2 || exit 1; fi
-# And the made-up herdr and gh, which the fakes call.
+# And the made-up herdr, gh and claude, which the fakes call.
 HEEL_STAND_IN=$("$root/tests/stand-in.sh") || exit 1
 export HEEL_STAND_IN
 # publish <clone> [<checksum>]: a program for that clone, as CI publishes it, where its fetch.sh looks for it.

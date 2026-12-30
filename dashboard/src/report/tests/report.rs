@@ -1527,7 +1527,7 @@ fn an_open_pane_keeps_claudes_theme_like_herdrs() {
     w.passes(10);
     assert_eq!(fs::read_to_string(&file).unwrap(), "{\"name\": \"mine\"}\n");
     fs::remove_file(&file).unwrap();
-    crate::claude_theme::write(&crate::colors::now()).unwrap();
+    crate::agents::claude_theme::write(&crate::colors::now()).unwrap();
     let before = around.palette();
     w.write(".config/herdr/config.toml", "[theme]\nname = \"nord\"\n");
     w.passes(5);

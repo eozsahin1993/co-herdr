@@ -17,13 +17,11 @@
 //! coordinator without a code repository. --once prints one frame and ends.
 //! --chat prints the same as a short Markdown list, to post in a chat and read on a phone.
 
-// What is special about one kind of agent is in agents/.
+// What is special about one kind of agent is in there.
+#[path = "../../agents/mod.rs"]
+mod agents;
 mod ask;
 mod bell;
-#[path = "../../agents/claude.rs"]
-mod claude;
-#[path = "../../agents/claude-theme.rs"]
-mod claude_theme;
 mod colors;
 mod go;
 mod hook;
@@ -40,6 +38,7 @@ mod time;
 mod ui;
 mod usage;
 
+use agents::claude_theme;
 use ask::{herdr, run};
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;

@@ -1,9 +1,10 @@
-//! The made-up herdr and gh as commands, for the shell tests: tests/lib.sh builds this, and tests/fakes/ calls it. It's only for the
+//! The made-up herdr, gh and claude as commands, for the shell tests: tests/lib.sh builds this, and tests/fakes/ calls it. It's only for the
 //! tests, and never a part of the program.
 //!
-//!     stand-in herdr|gh <words>...   what that command does. It goes by the files in $FAKE
+//!     stand-in herdr|gh|claude <words>...   what that command does. It goes by the files in $FAKE
 //!     stand-in socket <path>         herdr's socket there, until it's stopped. With `socket-says`, that's its answer to everything
 
+mod claude;
 mod files;
 mod github;
 mod herdr;
@@ -29,6 +30,7 @@ fn main() -> ExitCode {
     let said = match args[..] {
         ["herdr", ref words @ ..] => herdr::run(&mut files, words),
         ["gh", ref words @ ..] => github::run(&mut files, words),
+        ["claude", ref words @ ..] => claude::run(&mut files, words),
         ["socket", path] => {
             serve(path, files);
             return ExitCode::SUCCESS;
