@@ -248,9 +248,11 @@ contents() {
 }
 
 # state_of <path> <branch>: a short sum of all that lost says, which changes with any commit, there or on
-# GitHub, with what is in its files, with a hold, and with its pull request.
+# GitHub, with what is in its files, with a hold, and with its pull request. Fails with a worker's file that can't be read: that is
+# the reason then, and what else speaks for the topic isn't said, such as what the user wrote to its lead.
 state_of() {
-  local open
+  local open unread
+  unread=$(unread_of "$1") && [[ -z $unread ]] || return 1
   open=$(gh pr list -R "$repo" --state open --head "$2" --json number --jq '.[0].number // empty') || return 1
   { git -C "$1" rev-parse HEAD && git -C "$1" status --porcelain -uall && git -C "$1" diff --no-ext-diff --no-textconv --binary HEAD \
     && contents "$1" && ignored "$1" && contents "$1" --ignored --directory \
