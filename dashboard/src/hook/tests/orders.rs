@@ -138,6 +138,12 @@ fn of_two_the_later_one_reads_as_the_later_one() {
     told(&its, &[(BLUE, false), (RED, false)]);
     is_given(&its, "UserPromptSubmit", json!({"prompt": RED}), &[new(&its, BLUE), here(&its, RED)]);
 
+    // Also if the clock was set back in between.
+    let its = lead();
+    told(&its, &[(BLUE, false), (RED, false)]);
+    its.change(|record| record.orders[0].at = record.orders[0].at.map(|at| at + 600.0));
+    is_given(&its, "UserPromptSubmit", json!({"prompt": RED}), &[new(&its, BLUE), here(&its, RED)]);
+
     let its = lead();
     its.prompt(ORDER);
     told(&its, &[(BLUE, false), (RED, true)]);
@@ -224,7 +230,9 @@ fn a_prompt_from_nobody_counts_last() {
     let all = [Word::Own, new(&its, RED)];
     is_given(&its, "UserPromptSubmit", json!({"prompt": "go on with blue"}), &all);
     its.is_by(By::Coordinator, true);
-    let own = "\n\n1. the prompt that this comes with. It came by itself, so all of the others count before it\n\n2. told at ";
+    assert!(!its.turn().due, "it's about that now");
+    let own =
+        "\n\n1. the prompt that this comes with. It came by itself, so all of the others take precedence over it\n\n2. told at ";
     assert!(kept(&all).contains(own));
 }
 
@@ -233,10 +241,13 @@ fn a_prompt_from_nobody_counts_last() {
 fn what_the_coordinator_pasted_beside_it_isnt_the_users() {
     let paste = |text: &str| format!("<pasted_content id=\"a\">\n{text}\n</pasted_content id=\"a\">");
     let brief = paste("From the coordinator: build it\nas said");
+    let quotes = format!("From the coordinator: they sent {} and more", paste("the log"));
     for (prompt, by) in [
         (format!("{ORDER}\n{brief}"), By::Coordinator),
         (format!("{brief}\n{ORDER}\n{brief}"), By::Coordinator),
         (format!("<pasted_content id=\"a\">\n{ORDER}"), By::Coordinator),
+        // Who one is from doesn't go by what is in it.
+        (quotes.clone(), By::Coordinator),
         (format!("{brief}\n{}", paste(ORDER)), By::Coordinator),
         (format!("{ORDER}\n{brief}\nno, wait"), By::User),
         (format!("no, wait {brief}{ORDER}"), By::User),
@@ -249,7 +260,7 @@ fn what_the_coordinator_pasted_beside_it_isnt_the_users() {
         (format!("{ORDER}\nFrom the coordinator: build it no, wait"), By::User),
     ] {
         let its = lead();
-        told(&its, &[(ORDER, false)]);
+        told(&its, &[(if prompt == quotes { &quotes } else { ORDER }, false)]);
         its.prompt(&prompt);
         assert_eq!((unread(&its), its.talks()), (vec![], by == By::User), "{prompt}");
     }

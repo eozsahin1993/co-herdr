@@ -26,7 +26,9 @@ pub fn kept(words: &[Word]) -> String {
             Word::Prompt => "the prompt that this comes with".to_owned(),
             Word::Rest => "what else is in the prompt that this comes with".to_owned(),
             Word::Answer => "the user's answer that this comes with".to_owned(),
-            Word::Own => "the prompt that this comes with. It came by itself, so all of the others count before it".to_owned(),
+            Word::Own => {
+                "the prompt that this comes with. It came by itself, so all of the others take precedence over it".to_owned()
+            }
         };
         format!("\n\n{}. {what}", n + 1)
     };

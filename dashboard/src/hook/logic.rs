@@ -206,7 +206,7 @@ pub fn after(record: &mut Record, who: &Who, session: Option<&str>, event: &Even
             // One that is from nobody brings what it's given: the turn is about that.
             let new = given.iter().rev().find_map(|word| if let Word::New(_, text) = word { Some(text) } else { None });
             let (by, is_told) = match new {
-                Some(new) if by == By::Itself => (writer(&who.role, new, false), true),
+                Some(new) if by == By::Itself => (writer(&who.role, begin(new), false), true),
                 _ => (by, is_told),
             };
             prompted(record, text, by, is_told, now);
@@ -300,6 +300,11 @@ fn are_pastes(mut left: &str, start: &str) -> bool {
     left.is_empty()
 }
 
+/// Who an order is from, as it begins with that.
+fn begin(order: &str) -> &str {
+    order.split_inclusive(':').next().unwrap_or_default()
+}
+
 /// Those of its orders that this prompt has in it are read. One that was typed before those and isn't is lost, as its pane takes one
 /// after the other: the hook has to give it that. Whoever wrote the prompt then, if it has any, and whether there is more in it: that is
 /// the user's, unless it's all in pastes that begin as an order does.
@@ -321,8 +326,7 @@ fn comes(record: &mut Record, role: &Role, prompt: &str, now: f64) -> Option<(By
     let last = last?;
     record.orders.iter_mut().filter(|order| order.read.is_none() && order.n < last.n).for_each(|order| order.kept = true);
     let text = text(&last);
-    let is_theirs = are_pastes(&left, text.split_inclusive(':').next().unwrap_or_default());
-    let by = if is_theirs { writer(role, &text, false) } else { By::User };
+    let by = if are_pastes(&left, begin(&text)) { writer(role, begin(&text), false) } else { By::User };
     Some((by, left.contains(|c| !PASTED.contains(&c)).then_some(Word::Rest)))
 }
 
@@ -370,7 +374,7 @@ fn gives(record: &mut Record, role: &Role, along: Option<Word>, now: f64) -> Vec
 fn was_told(record: &mut Record, role: &Role, order: &Order, now: f64) {
     let (at, by) = (
         order.at.unwrap_or(now).max(record.ordered.unwrap_or_default()).min(now),
-        writer(role, order.text.as_deref().unwrap_or_default(), false),
+        writer(role, begin(order.text.as_deref().unwrap_or_default()), false),
     );
     if let Some(turn) = record.turn.as_mut().filter(|turn| turn.ended.is_none()) {
         (turn.by, turn.due) = (Some(by.clone()), false);
@@ -443,12 +447,12 @@ fn resumed(record: &mut Record, now: f64) {
 /// goes by how it begins, or, for what the agent has scheduled, by being the same as in its list at the end of the turn before.
 fn writer(role: &Role, prompt: &str, is_scheduled: bool) -> By {
     let (text, more) = unpasted(prompt);
+    let begin = |starts: &[&'static str]| starts.iter().copied().find(|start| text.trim_start().starts_with(start));
     // Words typed after something pasted are always from the user: a prompt sent through herdr has none, but there can be another one.
-    let begins =
-        |starts: &[&str]| starts.iter().any(|start| text.trim_start().starts_with(start) && are_pastes(&bare(more), start));
-    if begins(&["From the coordinator:"]) {
-        By::Coordinator
-    } else if begins(&[
+    let has_tag = prompt.trim_start().starts_with("<pasted_content");
+    let after = if has_tag { more } else { prompt.find("<pasted_content").map_or("", |at| &prompt[at..]) };
+    let is_from = |starts| begin(starts).is_some_and(|start| are_pastes(&bare(after), start));
+    let itself = [
         "<task-notification",
         "<agent-message",
         "<system-reminder",
@@ -456,10 +460,12 @@ fn writer(role: &Role, prompt: &str, is_scheduled: bool) -> By {
         "Another Claude session sent",
         "Your claude.ai usage limit has reset",
         "Your claude.ai usage is available again",
-    ]) || (is_scheduled && more.trim().is_empty())
-    {
+    ];
+    if is_from(&["From the coordinator:"]) {
+        By::Coordinator
+    } else if more.trim().is_empty() && (is_scheduled || begin(&itself).is_some()) {
         By::Itself
-    } else if *role == Role::Worker && begins(&["From your lead:", "You are a worker of "]) {
+    } else if *role == Role::Worker && is_from(&["From your lead:", "You are a worker of "]) {
         By::Lead
     } else {
         By::User
