@@ -1,7 +1,7 @@
 //! herdr: what it lists and does, who sits at it, and what its config asks for, but for its theme: see colors.rs. It's asked over
 //! its socket, which costs far less than starting `herdr`, and with its command where that doesn't answer.
 
-use super::{run, says, Failed, Result, Why};
+use super::{run, says, set, Failed, Result, Why};
 use crate::shared::agent::Agent;
 use crate::shared::topic::{Herd, Space, Tab};
 use serde_json::{json, Value};
@@ -12,15 +12,6 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use std::{env, fs};
-
-/// What herdr sets in each of its panes.
-fn set(name: &str) -> Option<String> {
-    #[cfg(test)]
-    let value = crate::world::herdr_sets(name); // never the herdr that the tests are run in
-    #[cfg(not(test))]
-    let value = env::var(name).ok();
-    value.filter(|value| !value.is_empty())
-}
 
 pub fn socket() -> Option<String> {
     set("HERDR_SOCKET_PATH")
@@ -44,6 +35,9 @@ pub fn is_there() -> bool {
 pub fn is_workers() -> bool {
     set("HEEL_WORKER").is_some()
 }
+
+/// Who sets the labels, as herdr knows them.
+const LABELS: &str = "heel-review";
 
 /// A connection with that request sent.
 pub fn connect(line: &str) -> io::Result<UnixStream> {
@@ -207,6 +201,26 @@ pub fn start(name: &str, kind: &str, pane: &str, args: &[String]) -> Result<()> 
     let mut words = vec!["agent", "start", name, "--kind", kind, "--pane", pane, "--"];
     words.extend(args.iter().map(String::as_str));
     super::run_to_its_end("herdr", &words).map(drop)
+}
+
+/// What runs in a pane now.
+pub fn front(pane: &str) -> Option<Value> {
+    front_within(super::LIMIT, pane)
+}
+
+pub fn front_within(limit: Duration, pane: &str) -> Option<Value> {
+    let answer = super::output_within(limit, "herdr", &["pane", "process-info", "--pane", pane]).ok()?;
+    serde_json::from_slice::<Value>(&answer).ok()?.pointer_mut("/result/process_info").map(Value::take)
+}
+
+/// Gives a pane a label for two hours: one of a process that is killed must not stay for ever.
+pub fn label(pane: &str, name: &str, text: &str) -> Result<()> {
+    let label = format!("{name}={text}");
+    run("herdr", &["pane", "report-metadata", pane, "--source", LABELS, "--token", &label, "--ttl-ms", "7200000"]).map(drop)
+}
+
+pub fn drop_label(pane: &str, name: &str) -> Result<()> {
+    run("herdr", &["pane", "report-metadata", pane, "--source", LABELS, "--clear-token", name]).map(drop)
 }
 
 /// What a pane shows now.

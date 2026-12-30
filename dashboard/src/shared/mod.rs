@@ -9,5 +9,6 @@ pub mod kept;
 pub mod prompt;
 pub mod pull;
 pub mod queue;
+pub mod review;
 pub mod topic;
 pub mod turn;

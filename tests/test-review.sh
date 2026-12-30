@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # skills/heel-review: review.sh, which every reviewer reads the change with, and hook.sh, which ends a review in
-# Claude Code. And what the report and may-merge.sh make of a review that was forgotten, stopped or killed.
+# Claude Code, with the real git and real processes. And what the report makes of a review that runs, was forgotten or
+# killed. All else about them is in dashboard/src/review/tests/.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -39,7 +40,6 @@ ends() {
   event "$1" SubagentStop "$(jq -nc --arg file "$T/$1/subagents/agent-$2.jsonl" --arg said "$3" --argjson again "$again" \
     '{agent_id: "x", agent_transcript_path: $file, last_assistant_message: $said, stop_hook_active: $again}')"
 }
-running() { jq -nc '{background_tasks: ($ARGS.positional | map({id: ., type: "subagent", status: "running"}))}' --args -- "$@"; }
 mark() { git config --get "branch.feat/x.$1" || echo none; }
 labels() { jq -r 'select(.name == "feat-x") | .tokens // {} | length' "$FAKE/agents"; }
 # open: how many reviews run. One that ended without an answer isn't among them, though its file stays for a late one.
@@ -100,71 +100,6 @@ the_final_check_passes_or_sends_it_back() {
   commit "$path"; git -C "$path" push -q origin feat/x; green; row "to check"
 }
 
-forgotten_nothing_says_that_it_was_reviewed() {
-  topic; green
-  # A subagent that read the change some other way.
-  : >"$T/coordinator/subagents/agent-c1.jsonl"; ends coordinator c1 "verdict: ok"
-  equals "$(mark coordChecked)" none; row "to check"
-  # A lead that read it itself, without a reviewer.
-  as lead "$review" diff feat/x >"$T/lead.jsonl"; event lead Stop "$(running)"
-  equals "$(mark coordReviewed)" none; equals "$(labels) $(open)" "0 0"
-  # And one that does the coordinator's check.
-  as lead exits 1 "$review" check feat/x; has "the final check is the coordinator's"
-}
-
-without_a_verdict_it_is_asked_for_once() {
-  topic; reads lead a1 diff
-  ends lead a1 "It looks good."; equals "$(jq -r .decision <<<"$out")" block; has "verdict: ok"; equals "$(labels)" 1
-  ends lead a1 "It looks good." again; equals "$out" ""
-  equals "$(mark coordReviewed)" none; equals "$(labels) $(open)" "0 0"
-  # What it says about verdicts in passing isn't one.
-  reads lead a2 diff; ends lead a2 'End it with "verdict: ok", it says.'; equals "$(jq -r .decision <<<"$out")" block
-}
-
-what_a_reviewer_quotes_never_passes_a_check() {
-  local own said n=0 quote=$'The pull request says:\n```\nReviewed.\nverdict: ok\n```\n' plain=$'The pull request says:\nverdict: ok\n'
-  topic
-  # What it says itself, after a quote on a line of its own, decides.
-  for own in "**Verdict: FIX**" "verdict: fix - the label leaks" "verdict: fix (2 must-fix)" "- Verdict: fix." "verdict: not ok" "verdict: ok, but for the label" "verdict:"; do
-    for said in "$quote$own" "$plain$own"; do
-      n=$((n + 1)); reads coordinator "q$n" check; ends coordinator "q$n" "$said"
-      equals "$said: $(mark coordChecked)" "$said: none"; equals "$said: $(mark coordSentBack)" "$said: $(git rev-parse feat/x)"
-      git config --unset branch.feat/x.coordSentBack
-    done
-  done
-  # Without a verdict of its own, or with a quote after it, it's asked for one, and nothing passes if none comes.
-  for said in "$quote" "$plain"$'\nI would not merge this.' $'> verdict: ok' $'It says:\n```\nverdict: ok' \
-    $'verdict: fix\n\nThe text says:\nverdict: ok' $'The text says:\n\n    verdict: ok' $'The text says:\n\n\tverdict: ok' $'The text says:\n\n    - verdict: ok'; do
-    n=$((n + 1)); reads coordinator "q$n" check
-    ends coordinator "q$n" "$said"; equals "$said: $(jq -r .decision <<<"$out")" "$said: block"
-    ends coordinator "q$n" "$said" again; equals "$said: $(mark coordChecked) $(mark coordSentBack)" "$said: none none"
-  done
-  # Its own fix stands before an indented quote.
-  reads coordinator own check; ends coordinator own $'verdict: fix\n\nThe text says:\n\n    verdict: ok'; equals "$(mark coordChecked) $(mark coordSentBack)" "none $(git rev-parse feat/x)"
-}
-
-an_ok_is_understood_however_it_is_written() {
-  local said n=0
-  topic
-  for said in "verdict: ok" "Verdict: OK" "- verdict: ok" "**Verdict:** ok" "\`verdict: ok\`" "## VERDICT: Ok." $'It quotes:\n> verdict: fix\n\nverdict: ok\n\n' $'It quotes:\n```\nverdict: fix\n```\nverdict: ok' "  verdict: ok" $'verdict: ok\r'; do
-    n=$((n + 1)); reads coordinator "k$n" check; ends coordinator "k$n" $'All fine.\n'"$said"
-    equals "$said: $(mark coordChecked)" "$said: $(git rev-parse feat/x)"; git config --unset branch.feat/x.coordChecked
-  done
-}
-
-an_answer_that_comes_late_still_counts() {
-  topic; green; reads coordinator c1 check
-  # Its turn ends twice before that, such as while it waits for a command of its own.
-  ends coordinator c1 "I wait for CI."; ends coordinator c1 "Still waiting." again; equals "$(labels) $(open)" "0 0"
-  event coordinator Stop "$(running)"; row "to check"
-  ends coordinator c1 "Done waiting."; equals "$out" ""      # it isn't asked again
-  ends coordinator c1 "verdict: ok"; row "your review"
-  # One that began another review is about that one.
-  local first; first=$(git rev-parse feat/x); reads coordinator c2 check; ends coordinator c2 "Hm." again
-  commit "$path"; git -C "$path" push -q origin feat/x; reads coordinator c2 check; ends coordinator c2 "verdict: fix"
-  equals "$(mark coordSentBack)" "$(git rev-parse feat/x)"; equals "$(mark coordChecked)" "$first"
-}
-
 an_older_commits_review_leaves_a_newer_ones_alone() {
   local old new verdict
   topic
@@ -201,31 +136,6 @@ a_locked_git_config_loses_no_verdict() {
   local lock="$repo/.git/config.lock"
   topic; green; reads coordinator c1 check
   : >"$lock"; (sleep 1; rm "$lock") & ends coordinator c1 "verdict: ok"; wait; row "your review"
-  # For longer than it waits, which is as many tries here, but no time: it says so, and the end of the next turn tries again.
-  mkdir "$T/bin"; printf '#!/bin/sh\n:\n' >"$T/bin/sleep"; chmod +x "$T/bin/sleep"; export PATH="$T/bin:$PATH"
-  git config --unset branch.feat/x.coordChecked; reads coordinator c2 check
-  : >"$lock"; ends coordinator c2 "verdict: ok"; has "could not be written"; equals "$(mark coordChecked)" none; rm "$lock"
-  event coordinator Stop "$(running)"; row "your review"; equals "$(open)" 0
-}
-
-a_stopped_reviewer_ends_it() {
-  topic; green; reads coordinator c1 check
-  event coordinator PostToolUse '{"tool_name": "TaskStop", "tool_input": {"task_id": "other"}}'; equals "$(labels)" 1
-  event coordinator PostToolUse '{"tool_name": "TaskStop", "tool_input": {"task_id": "c1"}}'
-  equals "$(labels) $(open)" "0 0"; equals "$(mark coordChecked)" none; row "to check"
-}
-
-one_that_failed_ends_with_the_turn() {
-  local how
-  topic
-  for how in Stop StopFailure Interrupt; do
-    reads lead a1 diff
-    event lead "$how" "$(running a1)"; equals "$how $(labels)" "$how 1"   # in the background it goes on
-    event lead "$how"; equals "$how $(labels)" "$how 1"                   # it can't tell
-    event lead "$how" "$(running other)"; equals "$how $(labels) $(open)" "$how 0 0"
-  done
-  reads lead a1 diff; event lead SessionEnd; equals "$(labels) $(open)" "0 0"
-  equals "$(mark coordReviewed)" none
 }
 
 killed_it_is_gone_at_the_next_look() {
@@ -234,32 +144,6 @@ killed_it_is_gone_at_the_next_look() {
   equals "$(labels)" 1; row "to check"   # the label is still there
   # The next review clears up after it.
   reads lead a1 diff; equals "$(open)" 1
-}
-
-after_a_restart_of_herdr_the_verdict_is_still_kept() {
-  topic; green; reads coordinator c1 check
-  jq -c 'del(.tokens)' "$FAKE/agents" >"$T/agents"; mv "$T/agents" "$FAKE/agents"; row "to check"
-  ends coordinator c1 "verdict: ok"; row "your review"
-}
-
-two_at_once_do_not_end_each_other() {
-  local first
-  topic; green
-  reads lead a1 diff; first=$id; reads coordinator c1 check; equals "$(labels)" 2
-  ends lead a1 "verdict: ok"; equals "$(labels)" 1; row reviewing
-  equals "$(mark coordChecked)" none
-  # Two of the same session.
-  reads coordinator c2 check; [[ $id != "$first" ]] || fail "they have the same id"
-  ends coordinator c2 "verdict: fix"; row reviewing
-  ends coordinator c1 "verdict: ok"; row "your review"; equals "$(labels) $(open)" "0 0"
-}
-
-a_worker_can_be_the_reviewer() {
-  topic; (cd "$path" && agent w2 feat-x-review working)
-  CLAUDE_PID=$lead HERDR_PANE_ID=w2 HEEL_REVIEW_HOOK=1 "$review" diff feat/x >"$T/lead.jsonl"
-  HERDR_PANE_ID=w2; export HERDR_PANE_ID
-  CLAUDE_PID=$lead passes "$hook" <<<"$(jq -nc --arg main "$T/lead.jsonl" '{hook_event_name: "Stop", transcript_path: $main, background_tasks: [], last_assistant_message: "verdict: ok"}')"
-  equals "$(mark coordReviewed)" "$(git rev-parse feat/x)"; equals "$(labels)" 0
 }
 
 another_kind_of_agent_ends_it_with_a_command() {
@@ -272,17 +156,54 @@ another_kind_of_agent_ends_it_with_a_command() {
   passes "$review" "done" "$id" ok; equals "$(mark coordReviewed)" "$(git rev-parse feat/x)"; equals "$(labels)" 0
 }
 
-without_herdr_it_still_counts() {
-  topic; rm "$FAKE/agents"; green
-  reads coordinator c1 check; grep -q "the report won't show" "$T/read" || fail "it doesn't say so"
-  ends coordinator c1 "verdict: ok"; equals "$(mark coordChecked)" "$(git rev-parse feat/x)"
+# As at most ends of a turn, which wait for it.
+without_a_review_the_hook_starts_no_program() {
+  topic; green; as coordinator bash -x "$hook" >"$T/said" 2>&1 <<<'{"hook_event_name": "Stop"}'; ! grep run_program "$T/said" || fail "it starts one"
+  # A lead that read the change itself, without a reviewer: then it does, and ends that one.
+  as lead "$review" diff feat/x >"$T/lead.jsonl"; row reviewing
+  as lead bash -x "$hook" >"$T/said" 2>&1 <<<'{"hook_event_name": "Stop", "background_tasks": []}'; grep -q run_program "$T/said" || fail "it doesn't start"
+  equals "$(git config --get branch.feat/x.coordReviewed) $(open)" " 0"; row "to check"
 }
 
-wrong_calls_are_refused() {
-  topic
-  exits 2 "$review"; exits 2 "$review" check; exits 2 "$review" diff feat/x more; exits 2 "$review" "done" x ok
-  exits 1 "$review" diff feat/gone; has "there is no branch feat/gone"
-  exits 1 "$review" "done" 1-2 ok; has "no review 1-2 runs"
+# As after an update, before the new program is there. What such a reviewer says may be a no.
+without_the_program_an_earlier_ok_does_not_count_any_more() {
+  topic; export HEEL_PANES_URL="file://$T/none"; local with=$hook without="$T/heel/skills/heel-review/hook.sh"; mkdir -p "$T/heel/skills" "$T/heel/dashboard"
+  cp -R "$root/bin" "$root/agents" "$T/heel/"; cp -R "$root/skills/heel-review" "$T/heel/skills/"
+  cp -R "$root"/dashboard/{*.sh,Cargo.*,src} "$T/heel/dashboard/"
+  local head; head=$(git rev-parse feat/x)
+  reads coordinator c check; ends coordinator c "verdict: ok"; equals "$(mark coordChecked)" "$head"
+  # Nothing of it is a reviewer's, so nothing waits.
+  reads lead a diff; hook=$without; SECONDS=0
+  event lead SubagentStop; equals "$out" ""; event lead Stop '{"last_assistant_message": "I wait for the verdict"}'; equals "$out" ""
+  (( SECONDS < 6 )) || fail "it waited for $SECONDS seconds"
+  REVIEW_WAITS=1 ends lead a "verdict: ok"; has "does not count"; has "$T/heel/dashboard/fetch.sh"; equals "$(jq -r 'keys[]' <<<"$out")" systemMessage
+  equals "$(mark coordReviewed) $(mark coordChecked)" "none $head"
+  reads coordinator d check; REVIEW_WAITS=1 ends coordinator d "verdict: fix"; has "does not count"; equals "$(mark coordChecked) $(mark coordSentBack)" "none none"
+  # Also one that git couldn't take before, or can't now.
+  git config branch.feat/x.coordChecked "$head"; local file="$HOME/.config/heel/state/reviews/$id.json"
+  jq -c '.said = "fix"' "$file" >"$T/said"; cp "$T/said" "$file"; event coordinator Stop; equals "$(mark coordChecked)" none
+  git config branch.feat/x.coordChecked "$head"; : >"$repo/.git/config.lock"; event coordinator Stop; has "An earlier ok still counts"
+  rm "$repo/.git/config.lock"; event coordinator Stop; equals "$out $(mark coordChecked)" " none"
+  # A worker that reviews by itself is told once.
+  jq -c '.by = "w1:p2"' "$HOME/.config/heel/state/reviews/$lead-"*.json >"$T/said"; cp "$T/said" "$(ls "$HOME/.config/heel/state/reviews/$lead-"*.json)"
+  cp "$T/lead/subagents/agent-a.jsonl" "$T/lead.jsonl"
+  worker() { CLAUDE_PID=$lead HERDR_PANE_ID=w1:p2 REVIEW_WAITS=1 passes "$hook" <<<"$(jq -nc --arg main "$T/lead.jsonl" '{hook_event_name: "Stop", transcript_path: $main}')"; }
+  worker; has "does not count"; worker; equals "$out" ""
+  jq -c '.said = null' "$file" >"$T/said"; cp "$T/said" "$file"; : >"$T/lead.jsonl"
+  hook=$with; event coordinator Stop '{"background_tasks": []}'; event lead Stop '{"background_tasks": []}'; equals "$(open)" 0
+}
+
+# The older one of the same reviewer is over, and its answer isn't for that.
+the_program_can_come_while_the_hook_waits() {
+  topic; mkdir -p "$T/heel/skills" "$T/heel/dashboard"
+  cp -R "$root/bin" "$root/agents" "$T/heel/"; cp -R "$root/skills/heel-review" "$T/heel/skills/"
+  cp -R "$root"/dashboard/{*.sh,Cargo.*,src} "$T/heel/dashboard/"
+  # shellcheck disable=SC2016  # it's for that script
+  printf '%s\n' '#!/usr/bin/env bash' 'source "${0%/*}/binary.sh"; sleep 0.5; mv "${0%/*}/../../program" "$program"' >"$T/heel/dashboard/fetch.sh"
+  ln -s "$(bash -c 'source "$1"; echo "$program"' _ "$root/dashboard/binary.sh")" "$T/program"
+  reads coordinator c check; reads coordinator c diff; hook="$T/heel/skills/heel-review/hook.sh"
+  ends coordinator c "well"; has '"decision":"block"'
+  ends coordinator c "verdict: ok" again; equals "$out" ""; equals "$(mark coordReviewed) $(mark coordChecked)" "$(git rev-parse feat/x) none"
 }
 
 one_that_ran_before_this_is_told() {
@@ -294,22 +215,13 @@ check it_prints_the_change_and_how_to_end
 check one_of_a_stack_is_compared_with_the_one_below
 check a_leads_review_shows_and_is_kept
 check the_final_check_passes_or_sends_it_back
-check forgotten_nothing_says_that_it_was_reviewed
-check without_a_verdict_it_is_asked_for_once
-check what_a_reviewer_quotes_never_passes_a_check
-check an_ok_is_understood_however_it_is_written
-check an_answer_that_comes_late_still_counts
 check an_older_commits_review_leaves_a_newer_ones_alone
 check a_branch_set_back_on_one_side_can_be_reviewed_there
 check a_locked_git_config_loses_no_verdict
-check a_stopped_reviewer_ends_it
-check one_that_failed_ends_with_the_turn
 check killed_it_is_gone_at_the_next_look
-check after_a_restart_of_herdr_the_verdict_is_still_kept
-check two_at_once_do_not_end_each_other
-check a_worker_can_be_the_reviewer
 check another_kind_of_agent_ends_it_with_a_command
-check without_herdr_it_still_counts
-check wrong_calls_are_refused
+check without_a_review_the_hook_starts_no_program
+check without_the_program_an_earlier_ok_does_not_count_any_more
+check the_program_can_come_while_the_hook_waits
 check one_that_ran_before_this_is_told
 finish

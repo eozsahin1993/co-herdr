@@ -135,7 +135,7 @@ fn the_made_up_git_answers_as_the_real_one() {
     // And the hook: one that is held, and one that isn't, or has other marks.
     for (branch, held) in [("feat/new", Some("true")), ("feat/x", None), ("fix/y", None)] {
         let path = format!("{root}/worktrees/app/{}", branch.replace('/', "-"));
-        assert_eq!(crate::ask::git::kept(&path, branch, "coordHold").as_deref(), held);
+        assert_eq!(crate::ask::git::At(&path).mark(branch, "coordHold").as_deref(), held);
         assert_eq!(crate::ask::git::at(&path).0, branch);
     }
     let head = w.head("feat/x");
@@ -147,6 +147,35 @@ fn the_made_up_git_answers_as_the_real_one() {
     w.report(80, 22);
     w.with("not-github");
     w.report(80, 22);
+    // And that a review asks, and has it keep. What a branch changes is for tests/test-review.sh.
+    let common = w.common();
+    let repo = crate::ask::git::At(&common);
+    for name in [
+        "refs/heads/main",
+        "refs/heads/feat/x",
+        "refs/remotes/origin/feat/x",
+        "refs/heads/fix/y",
+        "refs/remotes/origin/fix/y",
+        "refs/heads/no",
+    ] {
+        repo.commit(name);
+    }
+    for commit in ["feat/x@1", MAIN, "0123456789012345678901234567890123456789"] {
+        repo.has_commit(commit).unwrap();
+        repo.is_in(MAIN, commit);
+        repo.is_in(commit, MAIN);
+    }
+    for name in ["feat/x", "a b", "a..b", "-x", "x~1", "a:b", "ü"] {
+        crate::ask::git::is_name(name);
+    }
+    for (name, value) in [("coordChecked", Some("feat/x@1")), ("coordReview", None), ("coordHold", None)] {
+        repo.set_mark("feat/x", name, value).unwrap();
+        repo.mark("feat/x", name);
+    }
+    crate::ask::git::At(&w.tree("feat/x")).set_mark("fix/y", "coordLead", Some("feat-x")).unwrap();
+    repo.mark("fix/y", "coordlead");
+    repo.run(&["remote", "get-url", "origin"]).unwrap();
+    crate::ask::git::run(&["branch", "--show-current"]).unwrap();
     let commits = [(MAIN, main(&["rev-parse", "main"])), ("feat/x@1", main(&["rev-parse", "feat/x"]))];
     let sorted = |text: Option<String>| -> Option<Vec<String>> {
         let mut lines: Vec<String> = text?.lines().map(str::to_owned).collect();
@@ -159,7 +188,10 @@ fn the_made_up_git_answers_as_the_real_one() {
         if args.iter().any(|arg| arg == "reflog") || !asked.insert(args.clone()) {
             continue;
         }
-        let real = |arg: &String| commits.iter().find(|(name, _)| arg == name).map_or(arg, |(_, commit)| commit).clone();
+        let real = |arg: &String| {
+            let name = arg.strip_suffix("^{commit}").unwrap_or(arg);
+            commits.iter().find(|(its, _)| name == *its).map_or(arg.clone(), |(_, commit)| arg.replace(name, commit))
+        };
         let args: Vec<String> = args.iter().map(real).collect();
         let real = git(&app, &args.iter().map(String::as_str).collect::<Vec<_>>());
         let real = real.map(|real| commits.iter().fold(real, |real, (name, commit)| real.replace(commit, name)));
@@ -170,7 +202,7 @@ fn the_made_up_git_answers_as_the_real_one() {
         assert_eq!(first(&made_up), first(&real));
         assert_eq!(sorted(made_up), sorted(real), "git {args:?}");
     }
-    assert!(asked.len() >= 16, "{asked:?}");
+    assert!(asked.len() >= 50, "{asked:?}");
 }
 
 /// Without GitHub, what is committed on a branch is there to check. A new one can have no commit at all.

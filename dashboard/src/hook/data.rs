@@ -207,7 +207,7 @@ fn unheld(file: &Path) -> Option<String> {
     let Some(tree) = turns::tree_of(file) else { return Some(String::new()) };
     let tree = tree.to_string_lossy();
     let (branch, head) = git::at(&tree);
-    let held = !branch.is_empty() && git::kept(&tree, &branch, "coordHold").as_deref() == Some("true");
+    let held = !branch.is_empty() && git::At(&tree).mark(&branch, "coordHold").as_deref() == Some("true");
     (!held).then_some(head)
 }
 

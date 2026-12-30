@@ -1,0 +1,638 @@
+//! review.sh and its hook in a made-up world. With the real git, real processes and the report they are in tests/test-review.sh.
+
+use super::logic::{call, lead_pane, replaces, verdict, worktree_of, Call, Event};
+use super::{ended, review, view};
+use crate::ask::{herdr, processes, reviews};
+use crate::shared::kept::One;
+use crate::shared::review::{Kind, Review, Verdict};
+use crate::start::Stop;
+use crate::world::{World, MAIN};
+use serde_json::{json, Value};
+use std::fs;
+use std::io::Write;
+
+/// Who reads and answers here, each in a pane and with a Claude Code of its own. These processes surely run: this one, and the one
+/// that started it.
+#[derive(Clone, Copy)]
+enum By {
+    Lead,
+    Coordinator,
+}
+use By::{Coordinator, Lead};
+
+impl By {
+    fn is(self, w: &World) {
+        // SAFETY: it only asks for a number.
+        let (pane, process) =
+            if matches!(self, Lead) { ("w1:p1", std::process::id()) } else { ("w9:p1", unsafe { libc::getppid() } as u32) };
+        for (name, value) in [("HERDR_PANE_ID", pane), ("CLAUDE_PID", &process.to_string()), ("HEEL_REVIEW_HOOK", "1")] {
+            w.state().sets.insert(name, value.to_owned());
+        }
+    }
+
+    fn folder(self) -> &'static str {
+        if matches!(self, Lead) {
+            "lead"
+        } else {
+            "coordinator"
+        }
+    }
+}
+
+/// The lead of feat/x, with a commit that is pushed, and a coordinator.
+fn topic() -> World {
+    let w = World::new();
+    w.topic("w1", "feat/x", "done");
+    w.topic("w9", "app-coord", "idle");
+    w.commit("feat/x");
+    w.push("feat/x");
+    w
+}
+
+/// What it says, and the last of that is why it ended, if that wasn't as it should.
+fn says(words: &[&str]) -> (String, i32) {
+    let mut said = vec![];
+    let status = match review(words, &mut |text| said.extend_from_slice(text)) {
+        Ok(()) => 0,
+        Err(Stop(why, status)) => {
+            said.extend(why.into_bytes());
+            status
+        }
+    };
+    (String::from_utf8(said).unwrap(), status)
+}
+
+fn id_in(text: &str) -> String {
+    let line = text.lines().find(|line| line.starts_with("Review ")).unwrap_or_else(|| panic!("it has no id: {text}"));
+    line["Review ".len()..line.find(':').unwrap()].to_owned()
+}
+
+fn transcript(w: &World, by: By, agent: &str) -> String {
+    w.folder().join(by.folder()).join(format!("subagents/agent-{agent}.jsonl")).to_string_lossy().into_owned()
+}
+
+/// That subagent of theirs begins its review: its id.
+fn reads(w: &World, by: By, agent: &str, kind: &str) -> String {
+    by.is(w);
+    let (text, status) = says(&[kind, "feat/x"]);
+    assert_eq!(status, 0, "{text}");
+    let file = transcript(w, by, agent);
+    fs::create_dir_all(w.folder().join(by.folder()).join("subagents")).unwrap();
+    let mut file = fs::OpenOptions::new().append(true).create(true).open(file).unwrap();
+    writeln!(file, "{}", json!({"type": "user", "message": {"content": text}})).unwrap();
+    id_in(&text)
+}
+
+/// Claude Code runs the hook there: its answers.
+fn event(w: &World, by: By, name: &str, more: Value) -> Vec<Value> {
+    by.is(w);
+    let main = w.folder().join(format!("{}.jsonl", by.folder()));
+    let mut event = json!({"hook_event_name": name, "transcript_path": main.to_string_lossy()});
+    event.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    ended(&Event(&event))
+}
+
+/// A subagent has said that, and `again` after it was asked for a verdict.
+fn answers(w: &World, by: By, agent: &str, said: &str, again: bool) -> Vec<Value> {
+    let file = transcript(w, by, agent);
+    event(
+        w,
+        by,
+        "SubagentStop",
+        json!({"agent_transcript_path": file, "last_assistant_message": said, "stop_hook_active": again}),
+    )
+}
+
+fn running(agents: &[&str]) -> Value {
+    json!({"background_tasks": agents.iter().map(|id| json!({"id": id, "status": "running"})).collect::<Vec<_>>()})
+}
+
+/// What git keeps with the branch: reviewed, checked, sent back.
+fn kept(w: &World) -> [bool; 3] {
+    let head = w.head("feat/x");
+    ["coordReviewed", "coordChecked", "coordSentBack"].map(|name| w.marked("feat/x", name).as_ref() == Some(&head))
+}
+
+const NOTHING: [bool; 3] = [false; 3];
+
+/// How many labels the lead's pane has, and how many reviews run. One that ended without an answer isn't among them, though its file
+/// stays for a late one.
+fn open(w: &World) -> (usize, usize) {
+    let labels = w.list("agents")[0]["tokens"].as_object().map_or(0, serde_json::Map::len);
+    let files = files(w).into_iter().filter(|(_, review)| review["ended"] != true).count();
+    (labels, files)
+}
+
+fn files(w: &World) -> Vec<(String, Value)> {
+    let files = fs::read_dir(w.folder().join("heel/state/reviews")).into_iter().flatten().flatten();
+    files
+        .map(|file| (file.file_name().into_string().unwrap(), serde_json::from_slice(&fs::read(file.path()).unwrap()).unwrap()))
+        .collect()
+}
+
+// --- What a reviewer reads ---
+
+#[test]
+fn only_these_words_mean_something() {
+    for (words, meant) in [
+        (vec!["diff"], Call::Read(Kind::Diff, None)),
+        (vec!["diff", "feat/x"], Call::Read(Kind::Diff, Some("feat/x"))),
+        (vec!["check", "feat/x"], Call::Read(Kind::Check, Some("feat/x"))),
+        (vec!["check", ""], Call::Read(Kind::Check, None)),
+        (vec!["done", "1-2", "ok"], Call::Done("1-2", Some(Verdict::Ok))),
+        (vec!["done", "0-2", "fix"], Call::Done("0-2", Some(Verdict::Fix))),
+        (vec!["done", "1-2", "none"], Call::Done("1-2", None)),
+    ] {
+        assert_eq!(call(&words), Some(meant), "{words:?}");
+    }
+    for words in [
+        "",
+        "check",
+        "diff a b",
+        "diff -x",
+        "check --help",
+        "done",
+        "done 1-2",
+        "done x ok",
+        "done 1- ok",
+        "done 1-2 yes",
+        "done 1-2-3 ok",
+        "done ../1-2 ok",
+        "DIFF x",
+        "hook",
+    ] {
+        let words: Vec<&str> = words.split_whitespace().collect();
+        assert_eq!(call(&words), None, "{words:?}");
+        assert_eq!(says(&words), (view::USAGE.to_owned(), 2));
+    }
+    // As it's written down at the top of the script.
+    let script = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../skills/heel-review/review.sh")).unwrap();
+    let there: Vec<&str> = script.lines().skip(4).take(4).map(|line| line.strip_prefix("# ").unwrap()).collect();
+    assert_eq!(there.join("\n"), view::USAGE);
+}
+
+#[test]
+fn a_leads_reviewer_reads_what_is_here() {
+    let w = topic();
+    w.says("diff", "+text\n");
+    w.says("commits", "abc1234 feat: a new file\n");
+    w.says("uncommitted", " M later.txt\n");
+    Lead.is(&w);
+    let (text, status) = says(&["diff", "feat/x"]);
+    let (id, tree) = (id_in(&text), w.tree("feat/x"));
+    let head = format!(
+        "Review {id}: feat/x at feat/x@1, against main
+The last line of your answer, as plain text: verdict: ok, if nothing has to be fixed before this is merged.
+Otherwise: verdict: fix
+note: {tree} has changes that aren't committed. They aren't in this review.
+
+=== Commits
+abc1234 feat: a new file
+
+=== Files
++text
+
+=== Diff
++text
+"
+    );
+    assert_eq!((text, status), (head, 0));
+    // The same without a name, in its worktree.
+    w.state().on = "feat/x".to_owned();
+    assert!(says(&["diff"]).0.contains(": feat/x at feat/x@1, against main\n"));
+}
+
+#[test]
+fn a_long_diff_is_read_in_parts() {
+    let w = topic();
+    for (lines, is_there) in [(2500, true), (2501, false)] {
+        w.says("diff", &"+a\n".repeat(lines));
+        Lead.is(&w);
+        let text = says(&["diff", "feat/x"]).0;
+        assert_eq!(text.contains("=== Diff\n+a\n"), is_there);
+        let parts = format!("\nThe diff has {lines} lines. Read it in parts: git diff {MAIN}...feat/x@1 -- <file>\n");
+        assert_eq!(text.ends_with(&parts), !is_there);
+    }
+}
+
+#[test]
+fn the_final_check_has_the_pull_request_too() {
+    let w = topic();
+    Coordinator.is(&w);
+    let check = || {
+        let text = says(&["check", "feat/x"]).0;
+        let from = text.find("Reviewed by").unwrap();
+        text[from..text.find("\n=== Commits").unwrap()].to_owned()
+    };
+    let run = "gh run list --commit feat/x@1";
+    assert_eq!(
+        check(),
+        format!(
+            "Reviewed by the lead's reviewer: nothing\n\n=== The pull request\ncan't be read, or there is none\n\n=== Its checks
+can't be read. The workflow runs may be: {run}\n"
+        )
+    );
+    w.mark("feat/x", "coordReviewed", "abc");
+    w.open("feat/x", 7, json!({"title": "feat: x", "body": "Why\nso", "isDraft": true, "statusCheckRollup": [
+        {"name": "tests", "conclusion": "SUCCESS"}, {"name": "lints", "conclusion": ""}, {"context": "old", "state": "PENDING"},
+    ]}));
+    let pull = "Reviewed by the lead's reviewer: abc\n\n=== The pull request\n#7 feat: x (draft)\n\nWhy\nso\n\n=== Its checks\n";
+    assert_eq!(check(), format!("{pull}tests: SUCCESS\nlints: not finished\nold: PENDING\n"));
+    w.list("pulls")[0]["statusCheckRollup"] = json!([]);
+    assert_eq!(check(), format!("{pull}none\n"));
+    w.with("no-checks");
+    assert_eq!(check(), format!("{pull}can't be read. The workflow runs may be: {run}\n"));
+}
+
+#[test]
+fn what_cant_be_reviewed_is_refused() {
+    let w = topic();
+    Lead.is(&w);
+    for (words, why) in [
+        (["diff", "feat/gone"], "there is no branch feat/gone, here or on GitHub"),
+        (["diff", "a b"], "a b is no name of a branch"),
+        // A lead that does the coordinator's check.
+        (["check", "feat/x"], "the final check is the coordinator's: a lead has its change reviewed with: review.sh diff feat/x"),
+        (["done", "1-2 ok"], view::USAGE),
+    ] {
+        assert_eq!(says(&words).0, why, "{words:?}");
+    }
+    assert_eq!(says(&["done", "1-2", "ok"]), ("no review 1-2 runs".to_owned(), 1));
+    assert_eq!((kept(&w), open(&w)), (NOTHING, (0, 0)));
+}
+
+#[test]
+fn the_leads_pane_is_found_by_its_name_or_its_worktree() {
+    let w = World::new();
+    let agent = |pane: &str, name: &str, cwd: &str| {
+        w.list("agents").push(json!({"pane_id": pane, "name": name, "cwd": cwd}));
+        herdr::agents().unwrap().pop().unwrap()
+    };
+    let all = [agent("p1", "other", "/t"), agent("p2", "feat-x", "/u"), agent("p3", "third", "")];
+    assert_eq!(lead_pane(&all, "feat/x", Some("/t")).as_deref(), Some("p2"));
+    assert_eq!(lead_pane(&all, "feat/y", Some("/t")).as_deref(), Some("p1"));
+    assert_eq!(lead_pane(&all, "feat/y", None), None);
+    let list = "worktree /a b\nHEAD 1\nbranch refs/heads/feat/x-1\n\nworktree /c\nHEAD 2\ndetached\n\nworktree /d\nbranch refs/heads/feat/x\n\n";
+    assert_eq!(
+        [worktree_of(list, "feat/x"), worktree_of(list, "feat/x-1"), worktree_of(list, "x")],
+        [Some("/d"), Some("/a b"), None]
+    );
+}
+
+/// Whose lead had it reviewed is kept if it's not in that one's worktree: sweep.sh goes by it.
+#[test]
+fn a_branch_that_is_elsewhere_is_kept_as_that_leads() {
+    let w = topic();
+    w.topic("w2", "feat/y", "idle");
+    w.notes("feat/x", "feat-x", "{}");
+    w.state().on = "feat/x".to_owned();
+    let lead_of = |branch: &str| w.marked(branch, "coordLead");
+    Lead.is(&w);
+    says(&["diff", "feat/x"]);
+    assert_eq!(lead_of("feat/x"), None);
+    says(&["diff", "feat/y"]);
+    assert_eq!(lead_of("feat/y").as_deref(), Some("feat-x"));
+    // Its own file says it wherever this runs.
+    w.mark("feat/y", "coordLead", "");
+    w.state().on = "feat/y".to_owned();
+    let file = w.folder().join("code/app/.git/worktrees/feat-x/turns/feat-x.json");
+    w.state().sets.insert("TURN_FILE", file.to_string_lossy().into_owned());
+    says(&["diff", "feat/y"]);
+    assert_eq!(lead_of("feat/y").as_deref(), Some("feat-x"));
+}
+
+// --- What is written down meanwhile ---
+
+#[test]
+fn it_has_a_file_and_a_label() {
+    let w = topic();
+    let id = reads(&w, Lead, "a1", "diff");
+    let me = std::process::id();
+    assert!(id.starts_with(&format!("{me}-")), "{id}");
+    let common = w.folder().join("code/app/.git").to_string_lossy().into_owned();
+    let mut file = files(&w).remove(0);
+    assert!(file.1["at"].is_i64(), "as the hook of an older Heel compares it as a whole number: {}", file.1["at"]);
+    file.1["at"].take();
+    let all = json!({"kind": "diff", "repo": common, "branch": "feat/x", "commit": "feat/x@1", "pane": "w1:p1", "by": "w1:p1", "at": null});
+    assert_eq!(file, (format!("{id}.json"), all));
+    assert_eq!(w.list("agents")[0]["tokens"], json!({format!("review_{id}"): format!("{me} diff feat/x@1")}));
+    // One that was killed has left some, and nobody can tell of the one without a process.
+    for old in ["99999999-1", "x-1", "0-5"] {
+        w.write(&format!("heel/state/reviews/{old}.json"), "{}");
+    }
+    reads(&w, Lead, "a2", "diff");
+    let mut left: Vec<String> =
+        files(&w).into_iter().map(|(name, _)| name).filter(|name| !name.starts_with(&me.to_string())).collect();
+    left.sort();
+    assert_eq!(left, ["0-5.json"]);
+}
+
+/// Sessions of an older Heel have files here too, of review.sh in shell, and read those of this one.
+#[test]
+fn a_file_of_the_shell_is_read_and_what_it_doesnt_know_stays() {
+    let old = json!({"kind": "check", "branch": "feat/x", "commit": "abc", "pane": "", "by": "w9", "repo": "/r", "at": 1_772_409_600_123_i64,
+        "ended": true, "said": "fix", "newer": [1]});
+    let review = Review::read(&old).unwrap();
+    assert_eq!((&review.kind, &review.said, review.ended), (&Some(Kind::Check), &Some(Verdict::Fix), true));
+    assert_eq!(review.written(), old);
+    let again = Review { said: Some(Verdict::Ok), ..review }.written();
+    assert_eq!((&again["said"], &again["newer"]), (&json!("ok"), &json!([1])));
+}
+
+#[test]
+fn without_herdr_it_still_counts() {
+    let w = topic();
+    w.with("herdr-down");
+    Coordinator.is(&w);
+    let (text, _) = says(&["check", "feat/x"]);
+    assert!(text.starts_with(&format!("{}\nReview ", view::NO_LABEL)), "{text}");
+    assert_eq!(says(&["done", &id_in(&text), "ok"]), (String::new(), 0));
+    assert_eq!(kept(&w), [false, true, false]);
+}
+
+/// Without the hook it's told how. Its process is the one below its pane's shell, which has the number 100 here.
+#[test]
+fn another_kind_of_agent_ends_it_with_a_command() {
+    let w = topic();
+    Lead.is(&w);
+    w.state().sets.retain(|name, _| *name == "HERDR_PANE_ID");
+    w.list("panes").push(json!({"pane_id": "w1:p1", "shell": 100}));
+    let (text, _) = says(&["diff", "feat/x"]);
+    let script = crate::clone().join("skills/heel-review/review.sh");
+    assert!(text.starts_with(view::NO_LABEL) && id_in(&text).starts_with("0-"), "its process isn't below that shell: {text}");
+    w.says("children", &std::process::id().to_string());
+    assert_eq!(processes::agent(), Some(std::process::id().into()));
+    let (text, _) = says(&["diff", "feat/x"]);
+    let id = id_in(&text);
+    let how = format!("\nThen, as your last command: {} done {id} ok (or fix)\n", script.display());
+    assert!(text.contains(&how) && open(&w).0 == 1, "{text}");
+    assert_eq!(says(&["done", &id, "fix"]), (String::new(), 0));
+    assert_eq!((kept(&w), open(&w).0), ([true, false, false], 0));
+}
+
+// --- The verdict ---
+
+#[test]
+fn an_ok_is_understood_however_it_is_written() {
+    for said in [
+        "verdict: ok",
+        "Verdict: OK",
+        "- verdict: ok",
+        "**Verdict:** ok",
+        "`verdict: ok`",
+        "## VERDICT: Ok.",
+        "  verdict: ok",
+        "verdict: ok\r",
+        "verdict:ok",
+        "Verdict : ok!!",
+        "It quotes:\n> verdict: fix\n\nverdict: ok\n\n \t\n",
+        "It quotes:\n```\nverdict: fix\n```\nverdict: ok",
+        "   verdict: ok",
+        "verdict: ok\nverdict: ok",
+        "verdict: ok\n***\n    \n",
+    ] {
+        assert_eq!(verdict(&format!("All fine.\n{said}")), Some(Verdict::Ok), "{said}");
+    }
+}
+
+#[test]
+fn what_a_reviewer_quotes_never_passes_a_check() {
+    let (block, plain) = ("The pull request says:\n```\nReviewed.\nverdict: ok\n```\n", "The pull request says:\nverdict: ok\n");
+    // What it says itself, after a quote on a line of its own, decides.
+    for own in [
+        "**Verdict: FIX**",
+        "verdict: fix - the label leaks",
+        "verdict: fix (2 must-fix)",
+        "- Verdict: fix.",
+        "verdict: not ok",
+        "verdict: ok, but for the label",
+        "verdict:",
+        "verdict: okay",
+        "verdict: ok .",
+        "verdict: ok ✓",
+        "verdict: fix\n\nThe text says:\n\n    verdict: ok",
+    ] {
+        for quote in [block, plain, ""] {
+            assert_eq!(verdict(&format!("{quote}{own}")), Some(Verdict::Fix), "{quote}{own}");
+        }
+    }
+    // Without a verdict of its own, or with a quote after it, it's asked for one.
+    for said in [
+        "",
+        block,
+        "The pull request says:\nverdict: ok\n\nI would not merge this.",
+        "> verdict: ok",
+        "It says:\n```\nverdict: ok",
+        "It says:\n~~~\nverdict: ok\n~~~",
+        "verdict: fix\n\nThe text says:\nverdict: ok",
+        "It says:\n\n    verdict: ok",
+        "It says:\n\n\tverdict: ok",
+        "It says:\n\n  \tverdict: ok",
+        "It says:\n\n    - verdict: ok",
+        "1. verdict: ok",
+        "End it with \"verdict: ok\", it says.",
+        "verdict: ok\n    more",
+        "ü verdict: ok",
+    ] {
+        assert_eq!(verdict(said), None, "{said}");
+    }
+}
+
+#[test]
+fn a_verdict_is_kept_for_that_kind_of_review() {
+    let w = topic();
+    reads(&w, Lead, "a1", "diff");
+    assert_eq!(open(&w), (1, 1));
+    assert_eq!(answers(&w, Lead, "a1", "Two things.\n\n**verdict: fix**", false), [] as [Value; 0]);
+    assert_eq!((kept(&w), open(&w)), ([true, false, false], (0, 0)));
+    for (agent, said, then) in
+        [("c1", "ok", [true, true, false]), ("c2", "fix", [true, false, true]), ("c3", "ok", [true, true, false])]
+    {
+        reads(&w, Coordinator, agent, "check");
+        answers(&w, Coordinator, agent, &format!("verdict: {said}"), false);
+        assert_eq!((kept(&w), open(&w)), (then, (0, 0)), "{agent}");
+    }
+}
+
+#[test]
+fn without_a_verdict_it_is_asked_for_once() {
+    let w = topic();
+    reads(&w, Lead, "a1", "diff");
+    let asked = answers(&w, Lead, "a1", "It looks good.", false);
+    assert_eq!(asked, [json!({"decision": "block", "reason": view::NO_VERDICT})]);
+    assert_eq!(open(&w), (1, 1));
+    assert_eq!(answers(&w, Lead, "a1", "It looks good.", true), [] as [Value; 0]);
+    assert_eq!((kept(&w), open(&w)), (NOTHING, (0, 0)));
+    // As its turn can end while it waits for a command of its own: a later answer still counts, and it isn't asked again.
+    assert_eq!(answers(&w, Lead, "a1", "Done waiting.", false), [] as [Value; 0]);
+    answers(&w, Lead, "a1", "verdict: ok", false);
+    assert_eq!((kept(&w), files(&w)), ([true, false, false], vec![]));
+}
+
+#[test]
+fn a_reviewer_that_began_another_one_answers_for_that() {
+    let w = topic();
+    let first = w.head("feat/x");
+    reads(&w, Coordinator, "c1", "check");
+    answers(&w, Coordinator, "c1", "verdict: ok", false);
+    reads(&w, Coordinator, "c2", "check");
+    answers(&w, Coordinator, "c2", "Hm.", true);
+    w.commit("feat/x");
+    w.push("feat/x");
+    w.state().now += 1.0;
+    reads(&w, Coordinator, "c2", "check");
+    answers(&w, Coordinator, "c2", "verdict: fix", false);
+    assert_eq!((kept(&w), w.marked("feat/x", "coordChecked")), ([false, false, true], Some(first)));
+}
+
+/// Of a review of an older commit, which can end after that of a newer one.
+#[test]
+fn the_newer_commit_stays_if_it_is_still_on_the_branch() {
+    // Each branch as the commits that are on it, in their order, or beside it.
+    let becomes = |new: &str, has: Option<&str>, branch: &str| {
+        let at = |commit: &str| branch.split(' ').position(|one| one == commit);
+        replaces(new, has, |commit| at(commit).is_some(), |older, newer| at(older).zip(at(newer)).is_some_and(|(a, b)| a <= b))
+    };
+    assert!(becomes("2", None, "1 2") && becomes("2", Some("2"), "1 2") && becomes("2", Some("1"), "1 2"));
+    assert!(!becomes("1", Some("2"), "1 2"));
+    // The branch was set back, or written anew.
+    assert!(becomes("1", Some("2"), "1") && becomes("3", Some("2"), "1 3"));
+    assert!(!becomes("2", Some("3"), "1 3"));
+    // Without a branch, nobody can tell: the last one counts.
+    assert!(becomes("1", Some("2"), ""));
+}
+
+#[test]
+fn nothing_is_kept_of_a_branch_that_is_gone() {
+    let w = topic();
+    let id = reads(&w, Lead, "a1", "diff");
+    let mut review = reviews::read(&id).unwrap();
+    review.commit = Some("gone@1".to_owned());
+    reviews::write(&id, &review).unwrap();
+    assert_eq!(answers(&w, Lead, "a1", "verdict: ok", false), [] as [Value; 0]);
+    assert_eq!((w.marked("feat/x", "coordReviewed"), files(&w)), (None, vec![]));
+}
+
+/// It says so, keeps the verdict in its file, and the end of the next turn tries again.
+#[test]
+fn a_verdict_that_git_cant_take_waits() {
+    let w = topic();
+    let id = reads(&w, Coordinator, "c1", "check");
+    w.with("config-locked");
+    let told = json!({"systemMessage": view::isnt_kept_yet(&id)});
+    let before = w.state().now;
+    assert_eq!(answers(&w, Coordinator, "c1", "verdict: ok", false), std::slice::from_ref(&told));
+    assert_eq!(
+        (w.state().now - before).round(),
+        5.0,
+        "it has tried for five seconds, as Claude Code gives a hook no more than some"
+    );
+    assert_eq!(event(&w, Coordinator, "Stop", running(&[])), [told]);
+    assert_eq!((kept(&w), files(&w)[0].1["said"].clone()), (NOTHING, json!("ok")));
+    w.without("config-locked");
+    assert_eq!(event(&w, Coordinator, "Stop", running(&[])), [] as [Value; 0]);
+    assert_eq!((kept(&w), files(&w)), ([false, true, false], vec![]));
+    // Locked for a moment only, it's kept at once.
+    reads(&w, Coordinator, "c2", "check");
+    w.with("config-locked");
+    let mut tries = 0;
+    w.meanwhile(move |files| {
+        tries += 1;
+        if tries == 3 {
+            files.remove("config-locked");
+        }
+    });
+    assert_eq!(answers(&w, Coordinator, "c2", "verdict: fix", false), [] as [Value; 0]);
+    assert_eq!(kept(&w), [false, false, true]);
+}
+
+// --- How it ends without one ---
+
+#[test]
+fn forgotten_nothing_says_that_it_was_reviewed() {
+    let w = topic();
+    // A subagent that read the change some other way.
+    w.write("coordinator/subagents/agent-c1.jsonl", "{}\n");
+    answers(&w, Coordinator, "c1", "verdict: ok", false);
+    // A lead that read it itself, without a reviewer.
+    Lead.is(&w);
+    let text = says(&["diff", "feat/x"]).0;
+    w.write("lead.jsonl", &text);
+    let mut said = running(&[]);
+    said["last_assistant_message"] = json!("verdict: ok");
+    event(&w, Lead, "Stop", said);
+    assert_eq!((kept(&w), open(&w)), (NOTHING, (0, 0)));
+}
+
+#[test]
+fn a_worker_can_be_the_reviewer() {
+    for (by, kind, then) in [("w2:p1", "diff", true), ("w1:p1", "diff", false), ("", "diff", false), ("w2:p1", "check", false)] {
+        let w = topic();
+        Lead.is(&w);
+        w.state().sets.insert("HERDR_PANE_ID", by.to_owned());
+        let text = says(&[kind, "feat/x"]).0;
+        w.write("lead.jsonl", &text);
+        let main = w.folder().join("lead.jsonl").to_string_lossy().into_owned();
+        let stop = json!({"hook_event_name": "Stop", "transcript_path": main, "background_tasks": [], "last_assistant_message": "verdict: ok"});
+        assert_eq!(ended(&Event(&stop)), [] as [Value; 0]);
+        assert_eq!((kept(&w), open(&w)), ([then, false, false], (0, 0)), "{by} {kind}");
+    }
+}
+
+#[test]
+fn a_stopped_reviewer_ends_it() {
+    let w = topic();
+    reads(&w, Coordinator, "c1", "check");
+    let stop =
+        |agent: &str| event(&w, Coordinator, "PostToolUse", json!({"tool_name": "TaskStop", "tool_input": {"task_id": agent}}));
+    stop("other");
+    event(&w, Coordinator, "PostToolUse", json!({"tool_name": "AskUserQuestion", "tool_input": {"questions": []}}));
+    assert_eq!(open(&w), (1, 1));
+    stop("c1");
+    assert_eq!((kept(&w), open(&w)), (NOTHING, (0, 0)));
+}
+
+#[test]
+fn one_that_failed_ends_with_the_turn() {
+    let w = topic();
+    for how in ["Stop", "StopFailure", "Interrupt"] {
+        reads(&w, Lead, "a1", "diff");
+        event(&w, Lead, how, running(&["a1"]));
+        assert_eq!(open(&w), (1, 1), "{how}: in the background it goes on");
+        event(&w, Lead, how, json!({}));
+        assert_eq!(open(&w), (1, 1), "{how}: it can't tell");
+        event(
+            &w,
+            Lead,
+            how,
+            json!({"background_tasks": [{"id": "a1", "status": "completed"}, {"id": "other", "status": "running"}]}),
+        );
+        assert_eq!(open(&w), (0, 0), "{how}");
+    }
+    reads(&w, Lead, "a1", "diff");
+    event(&w, Lead, "SessionEnd", json!({}));
+    assert_eq!((kept(&w), open(&w)), (NOTHING, (0, 0)));
+    assert_eq!(files(&w), []);
+}
+
+#[test]
+fn two_at_once_do_not_end_each_other() {
+    let w = topic();
+    let ids = [("a1", Lead, "diff"), ("c1", Coordinator, "check"), ("c2", Coordinator, "check")];
+    let ids = ids.map(|(agent, by, kind)| reads(&w, by, agent, kind));
+    assert!(ids[1] != ids[2] && open(&w) == (3, 3));
+    answers(&w, Lead, "a1", "verdict: ok", false);
+    assert_eq!((kept(&w), open(&w)), ([true, false, false], (2, 2)));
+    answers(&w, Coordinator, "c2", "verdict: fix", false);
+    answers(&w, Coordinator, "c1", "verdict: ok", false);
+    assert_eq!((kept(&w), open(&w)), ([true, true, false], (0, 0)));
+}
+
+#[test]
+fn after_a_restart_of_herdr_the_verdict_is_still_kept() {
+    let w = topic();
+    reads(&w, Coordinator, "c1", "check");
+    w.agent("w1:p1", json!({"tokens": {}}));
+    answers(&w, Coordinator, "c1", "verdict: ok", false);
+    assert_eq!((kept(&w), open(&w)), ([false, true, false], (0, 0)));
+}

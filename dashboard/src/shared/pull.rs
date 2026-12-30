@@ -20,6 +20,21 @@ pub struct Pull {
     pub checks: Checks,
 }
 
+/// What it says, for whoever reviews it.
+pub struct Words {
+    pub number: i64,
+    pub title: String,
+    pub body: String,
+    pub is_draft: bool,
+}
+
+/// One of its checks, as people read them.
+pub struct Outcome {
+    pub name: String,
+    /// As GitHub has it, or "" if it isn't finished.
+    pub end: String,
+}
+
 impl Pull {
     /// The one of that branch.
     pub fn of<'a>(branch: &str, pulls: &'a [Pull]) -> Option<&'a Pull> {

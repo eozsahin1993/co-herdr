@@ -22,6 +22,12 @@ pub fn file(agent: &str, folder: &str) -> PathBuf {
     place.join("turns").join(format!("{agent}.json"))
 }
 
+/// The worktree that a file is about, if that is still there.
+pub fn tree_of(file: &Path) -> Option<PathBuf> {
+    let turns = file.parent().filter(|folder| folder.ends_with("turns"))?;
+    tree(turns.parent()?)
+}
+
 /// What is in it, null if that can't be read, and None if there is no such file.
 fn load(file: &Path) -> Option<Value> {
     match fs::read(file) {
@@ -83,12 +89,6 @@ pub fn all(common: &Path, here: &HashSet<&str>) -> Vec<Its> {
     found
 }
 
-/// The worktree that such a file is about. None if that isn't in git, or gone.
-pub fn tree_of(file: &Path) -> Option<PathBuf> {
-    let turns = file.parent().filter(|folder| folder.ends_with("turns"))?;
-    tree(turns.parent()?)
-}
-
 /// What a change begins anew from if there are marks: as if the user had written when the newest of them and the file was written. What
 /// is in it can be newer, if someone was killed before the mark was gone. Only its process is still so, and which conversation it was last in.
 fn unsure(old: Option<Value>, marked: f64) -> Value {
@@ -125,7 +125,11 @@ fn written(file: &Path) -> Option<f64> {
 /// wrote there after that. git isn't asked there then: from such a folder it would answer for the main checkout.
 fn tree(git: &Path) -> Option<PathBuf> {
     let tree = match fs::read_to_string(git.join("gitdir")) {
-        Ok(link) => git.join(Path::new(link.trim_end_matches('\n')).parent().unwrap_or(Path::new(""))),
+        // It can be written as seen from there.
+        Ok(link) => match Path::new(link.trim_end_matches('\n')).parent()? {
+            tree if tree.is_absolute() => tree.to_owned(),
+            tree => git.join(tree).canonicalize().ok()?,
+        },
         Err(_) => git.parent()?.to_owned(),
     };
     (git.join("HEAD").exists() && tree.is_dir()).then_some(tree)

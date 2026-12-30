@@ -59,14 +59,18 @@ without_the_program_nobody_knows_who_wrote() {
   (( SECONDS - began < 15 )) || fail "it waited for the download"
 }
 
-# A review ends without the program too.
-without_the_program_a_reviewer_is_asked_for_a_verdict() {
+# A review ends without the program too, as heel-review's hook.sh says it, and that comes before the download.
+without_the_program_a_review_ends_first() {
   lead; export HEEL_WORKER=1 HERDR_PANE_ID=w2; asks; local copy reviews one; without_the_program
   a_review w2 w1; echo "Review $CLAUDE_PID-11:" >"$T/chat.jsonl"
+  mkdir "$T/bin"; printf '#!/bin/sh\nexec sleep 30\n' >"$T/bin/curl"; chmod +x "$T/bin/curl"
+  local began=$SECONDS file=$TURN_FILE
   for one in "$TURN_FILE" ""; do
-    TURN_FILE=$one passes "$hook" <<<"{\"hook_event_name\": \"Stop\", \"stop_hook_active\": false, \"last_assistant_message\": \"Fine.\", \"transcript_path\": \"$T/chat.jsonl\"}"
-    has '"decision":"block"'; has "verdict"
+    jq -c '.ended = null' "$reviews/$CLAUDE_PID-11.json" >"$T/again"; cp "$T/again" "$reviews/$CLAUDE_PID-11.json"
+    PATH="$T/bin:$PATH" REVIEW_WAITS=1 TURN_FILE=$one passes "$hook" <<<"{\"hook_event_name\": \"Stop\", \"last_assistant_message\": \"verdict: ok\", \"transcript_path\": \"$T/chat.jsonl\"}"
+    has "does not count"; equals "$(jq -r 'keys[]' <<<"$out")" systemMessage
   done
+  (( SECONDS - began < 10 )) || fail "it waited for the download"; TURN_FILE=$file nobody_knows "a review that ended"
 }
 
 # What the user wrote isn't lost either if the session ends while hook.sh still looks for the program.
@@ -356,7 +360,7 @@ check one_that_was_killed_while_it_wrote_stops_nobody
 check two_at_once_lose_nothing
 check a_file_of_another_version_isnt_read
 check a_reviewer_without_a_verdict_is_asked_for_it
-check without_the_program_a_reviewer_is_asked_for_a_verdict
+check without_the_program_a_review_ends_first
 check nothing_ends_it_before_the_program_runs
 check a_session_gets_one_hook_and_its_file
 finish

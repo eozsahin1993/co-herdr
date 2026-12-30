@@ -45,13 +45,15 @@ if [[ ! -x $program && ${1:-} != begun ]]; then
   failed() { [[ $what != turn ]] || unknown; }
   # The download can take longer than Claude Code waits. In the background, as bash hears a signal only between two commands.
   pid=""; trap 'failed; [[ -z $pid ]] || kill "$pid" 2>/dev/null || true; exit 1' HUP INT TERM
-  ( run_program hook "$@" <<<"$input" ) & pid=$!
+  ( # A review comes first, as with the program: if that is missing, an earlier ok must not count any more.
+    answer=$("$here/../heel-review/hook.sh" <<<"$input" 2>/dev/null) || answer=""
+    if [[ -n $answer ]]; then
+      [[ $(jq -r .decision <<<"$answer" 2>/dev/null) == block ]] || failed  # if it sends a reviewer back, the turn goes on
+      printf '%s\n' "$answer"; exit 0
+    fi
+    run_program hook "$@" <<<"$input" ) & pid=$!
   wait "$pid" && exit 0 || status=$?
   failed
-  trap - HUP INT TERM
-  # A review needs no program, and nobody else asks its reviewer for a verdict.
-  answer=$("$here/../heel-review/hook.sh" <<<"$input" 2>/dev/null) || answer=""
-  [[ -z $answer ]] || { printf '%s\n' "$answer"; exit 0; }
   exit "$status"
 fi
 run_program hook "$@"

@@ -1,6 +1,8 @@
 //! Text from outside, such as a title or a name, before it's shown or kept. The table is from Unicode 17.0.0, made with
 //! Python's `unicodedata`: what `str.isprintable` refuses, unassigned ones too.
 
+use serde_json::Value;
+
 pub type Ranges = &'static [(u32, u32)];
 
 pub fn within(table: Ranges, c: char) -> bool {
@@ -20,6 +22,34 @@ pub fn printable(c: char) -> bool {
 /// Titles and names come from outside: no escape sequences from them.
 pub fn clean(text: &str) -> String {
     text.chars().filter(|&c| printable(c)).collect()
+}
+
+/// JSON of a program that counts in halves of some characters, as Claude Code does: where it cuts a text short, one half can be left.
+/// That isn't valid, and is read as what stands for any character that can't be.
+pub fn json(text: &str) -> Option<Value> {
+    serde_json::from_str(text).or_else(|_| serde_json::from_str(&whole(text))).ok()
+}
+
+/// Without halves of a character, which are written as `\ud83d`: a first one, and after it a second one.
+fn whole(text: &str) -> String {
+    let half = |text: &str| {
+        let code = text.strip_prefix("\\u")?.get(..4)?;
+        u32::from_str_radix(code, 16).ok().filter(|code| (0xd800..0xe000).contains(code))
+    };
+    let (mut done, mut rest) = (String::with_capacity(text.len()), text);
+    while let Some(at) = rest.find('\\') {
+        done.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let has_both = || half(rest).is_some_and(|code| code < 0xdc00) && half(&rest[6..]).is_some_and(|code| code >= 0xdc00);
+        let (length, is_half) = match half(rest) {
+            None => (1 + rest[1..].chars().next().map_or(0, char::len_utf8), false),
+            Some(_) if has_both() => (12, false),
+            Some(_) => (6, true),
+        };
+        done.push_str(if is_half { "\\ufffd" } else { &rest[..length] });
+        rest = &rest[length..];
+    }
+    done + rest
 }
 
 /// As a word for a shell, in the way of bash's `printf %q`.
@@ -202,6 +232,22 @@ mod tests {
         assert_eq!(words, all.map(|(_, its)| its));
         let (_, read) = crate::world::shell(&format!("printf '%s\\036' {}", words.join(" ")), &[], "");
         assert_eq!(read.split_terminator('\u{1e}').collect::<Vec<_>>(), all.map(|(word, _)| word));
+    }
+
+    #[test]
+    fn half_a_character_doesnt_make_the_rest_unreadable() {
+        for (text, read) in [
+            (r#""a\ud83d\ude00b""#, "a😀b"),
+            (r#""cut \ud83d""#, "cut \u{fffd}"),
+            (r#""\ude00 \ud83d\ud83d\ude00 \ud83dx\n""#, "\u{fffd} \u{fffd}😀 \u{fffd}x\n"),
+            // A backslash that is one itself, before what only looks like a half.
+            (r#""\\ud83d \\\ud83d ü\"""#, "\\ud83d \\\u{fffd} ü\""),
+        ] {
+            assert_eq!(json(text), Some(Value::from(read)), "{text}");
+        }
+        for text in ["", "{", r#""\ud83"#, r#""\ud83d"#, r#""\"#, r#""\ud8ü0""#] {
+            assert_eq!(json(text), None, "{text}");
+        }
     }
 
     #[test]
