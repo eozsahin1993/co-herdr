@@ -8,6 +8,7 @@
 //!     heel theme                                the colors, each by its name, for a script that shows some
 //!     heel theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
 //!     heel tell <request>                       sends herdr's socket that JSON, for open.sh and order.sh
+//!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
 //!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
 //!                                               settings in that folder
 //!
@@ -26,6 +27,7 @@ mod colors;
 mod go;
 mod pane;
 mod press;
+mod quiet;
 mod report;
 mod settings;
 mod shared;
@@ -106,6 +108,7 @@ fn main() {
                 fail(&format!("heel: couldn't write Claude's theme: {error}"))
             }
         }
+        ["quiet", ref words @ ..] => quiet::run(words),
         ["tell", request] => {
             if !herdr::tell(request).is_ok_and(|answer| !answer.is_empty()) {
                 exit(1)

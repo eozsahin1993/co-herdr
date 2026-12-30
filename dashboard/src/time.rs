@@ -1,5 +1,6 @@
 //! The time: now, today's midnight here, and what a log's timestamp says.
 
+use std::mem::MaybeUninit;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn now() -> f64 {
@@ -22,6 +23,21 @@ pub fn midnight() -> f64 {
         (day.tm_hour, day.tm_min, day.tm_sec, day.tm_isdst) = (0, 0, 0, -1);
         libc::mktime(&mut day) as f64
     }
+}
+
+/// That time in the user's time zone, as 14:05, and with its day, as Mar 09, 14:05, if it was longer than 20 hours ago.
+pub fn clock(at: f64, now: f64) -> String {
+    let seconds = at.floor() as libc::time_t;
+    let (mut day, mut text) = (MaybeUninit::<libc::tm>::uninit(), [0_u8; 32]);
+    let format = if now - at.floor() > 72000.0 { c"%b %d, %H:%M" } else { c"%H:%M" };
+    // SAFETY: each gets valid pointers, and the tm is only read once it's set. The text has room for either.
+    let length = unsafe {
+        if libc::localtime_r(&seconds, day.as_mut_ptr()).is_null() {
+            return String::new();
+        }
+        libc::strftime(text.as_mut_ptr().cast(), text.len(), format.as_ptr(), day.as_ptr())
+    };
+    String::from_utf8_lossy(&text[..length]).into_owned()
 }
 
 /// Seconds of a time such as 2026-03-01T12:00:00.000Z, or with an offset such as +01:00 at its end.
@@ -62,6 +78,15 @@ mod tests {
         assert_eq!(parse("2000-03-01T00:00:00Z"), Some(951_868_800.0));
         assert_eq!(parse("yesterday"), None);
         assert_eq!(parse("2026-12-26T01:00"), None);
+    }
+
+    #[test]
+    fn a_time_of_another_day_has_its_day() {
+        let now = midnight() + 86_300.0; // a day of 23 hours has that too
+        let at = clock(midnight() + 60.5, midnight() + 3600.0);
+        assert_eq!(at, "00:01");
+        let day = clock(midnight() + 60.5, now);
+        assert!(day.ends_with(", 00:01") && day.len() == "Mar 09, 00:01".len(), "{day}");
     }
 
     #[test]

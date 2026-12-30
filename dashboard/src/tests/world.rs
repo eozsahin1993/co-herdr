@@ -38,6 +38,8 @@ pub struct Branch {
     pushed: bool,
     /// What the scripts keep with it, as branch.<name>.<this>.
     marks: BTreeMap<String, String>,
+    /// What git's log of its worktree has, such as "checkout: moving from feat/x to feat/y".
+    pub log: Vec<String>,
 }
 
 /// A project's repository.
@@ -54,6 +56,8 @@ pub struct Repo {
 /// What the panes find when they ask. A test changes it as it likes.
 pub struct State {
     pub now: f64,
+    /// Where the repositories and their worktrees are, though there is nothing in them but what agents write down.
+    root: String,
     /// The project that the pane runs in, and all there are.
     here: String,
     pub repos: HashMap<String, Repo>,
@@ -144,6 +148,10 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
                 let all = state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n"));
                 Some(Said::text(&all.collect::<String>()))
             }
+            // Its own look at a screen, in agents/.
+            ("bash", ["-c", _, "bash", script, _, screen]) if script.ends_with("skills/heel-watch/background-job.sh") => {
+                Some(if screen.contains(" shell ·") { Said::nothing() } else { Said::fails(1, "") })
+            }
             (script, ["--facts"]) if script.ends_with("skills/heel-watch/waiting.sh") => Some(Said::text(&state.waiting())),
             _ => None,
         };
@@ -191,8 +199,21 @@ impl State {
     fn git(&self, args: &[&str]) -> Option<String> {
         let repo = self.repo();
         let each = |line: &dyn Fn(&Branch) -> String| repo.branches.iter().map(line).collect::<String>();
-        let tree = |branch: &Branch| path(&self.here, &branch.name);
+        let tree = |branch: &Branch| self.tree(&branch.name);
+        let main = format!("{}/code/{}", self.root, self.here);
+        let on = |path: &str| repo.branches.iter().find(|branch| tree(branch) == path);
         Some(match args {
+            ["rev-parse", "--show-toplevel"] => main + "\n",
+            ["rev-parse", "--path-format=absolute", "--git-common-dir"] => main + "/.git\n",
+            ["-C", path, "rev-parse", "--absolute-git-dir"] => {
+                on(path)?;
+                format!("{main}/.git/worktrees/{}\n", path.rsplit('/').next()?)
+            }
+            ["-C", path, "branch", "--show-current"] if *path == main => "main\n".to_owned(),
+            ["-C", path, "branch", "--show-current"] => on(path)?.name.clone() + "\n",
+            ["-C", path, "reflog", "show", "HEAD", "--format=%gs"] => {
+                on(path).map(|branch| branch.log.join("\n")).unwrap_or_default()
+            }
             ["config", "--get-regexp", r"^branch\..*\.coord[a-z]+$"] => each(&|branch| {
                 let mark =
                     |(name, value): (&String, &String)| format!("branch.{}.{} {value}\n", branch.name, name.to_lowercase());
@@ -211,18 +232,20 @@ impl State {
                 let here = each(&|branch| format!("refs/heads/{} \n", branch.name));
                 format!("refs/remotes/origin/HEAD refs/remotes/origin/main\nrefs/remotes/origin/main \n{pushed}refs/heads/main \n{here}")
             }
+            ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"] => {
+                each(&|branch| format!("{}\n", branch.name)) + "main\n"
+            }
             ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads", ..] => {
                 each(&|branch| if branch.head == MAIN { format!("{}\n", branch.name) } else { String::new() }) + "main\n"
             }
             ["-C", path, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"] => {
-                let branch = repo.branches.iter().find(|branch| tree(branch) == *path)?;
+                let branch = on(path)?;
                 format!("{}\nrefs/heads/{}\n", branch.head, branch.name)
             }
             ["worktree", "list", "--porcelain"] => {
                 let one =
                     |path: &str, head: &str, name: &str| format!("worktree {path}\nHEAD {head}\nbranch refs/heads/{name}\n\n");
-                one(&format!("/code/{}", self.here), MAIN, "main")
-                    + &each(&|branch| one(&tree(branch), &branch.head, &branch.name))
+                one(&main, MAIN, "main") + &each(&|branch| one(&tree(branch), &branch.head, &branch.name))
             }
             ["grep", "-h", "-I", "", "refs/remotes/origin/main", "--", ..] => repo.workflow.clone(),
             ["show", "-s", "--format=%ct", commit] => self.made.get(*commit)?.to_string(),
@@ -240,11 +263,11 @@ impl State {
         };
         self.repo().branches.iter().filter_map(line).collect()
     }
-}
 
-/// Where a branch has its worktree.
-fn path(project: &str, branch: &str) -> String {
-    format!("/worktrees/{project}/{}", branch.replace('/', "-"))
+    /// Where a branch of the project has its worktree.
+    fn tree(&self, branch: &str) -> String {
+        format!("{}/worktrees/{}/{}", self.root, self.here, branch.replace('/', "-"))
+    }
 }
 
 // --- What a test does ---
@@ -286,6 +309,7 @@ impl World {
         fs::create_dir_all(&folder).unwrap();
         let state = State {
             now: BEGIN,
+            root: folder.to_string_lossy().into_owned(),
             here: String::new(),
             repos: HashMap::new(),
             files: Files::default(),
@@ -346,7 +370,8 @@ impl World {
     }
 
     pub fn common(&self) -> String {
-        format!("/code/{}/.git", self.state().here)
+        let state = self.state();
+        format!("{}/code/{}/.git", state.root, state.here)
     }
 
     /// Writes a file in its home folder: a new one each time, so that it's another one also within the same moment.
@@ -370,7 +395,7 @@ impl World {
         let common = self.common();
         let mut state = self.state();
         let new = Branch { name: branch.to_owned(), head: MAIN.to_owned(), ..Branch::default() };
-        let path = path(&state.here, branch);
+        let path = state.tree(branch);
         let project = state.here.clone();
         state.repos.get_mut(&project).unwrap().branches.push(new);
         state.files.push(
@@ -428,9 +453,19 @@ impl World {
         self.runs(shell + 3, shell + 2, command);
     }
 
+    /// What is written down about the turns of an agent in the worktree of that branch, as its hook does it.
+    pub fn notes(&self, branch: &str, agent: &str, text: &str) {
+        let (state, tree) = (self.state(), branch.replace('/', "-"));
+        let git = format!("code/{}/.git/worktrees/{tree}", state.here);
+        let link = state.tree(branch) + "/.git\n";
+        drop(state);
+        self.write(&format!("{git}/gitdir"), &link);
+        self.write(&format!("{git}/turns/{agent}.json"), text);
+    }
+
     // --- git and GitHub ---
 
-    fn branch<T>(&self, name: &str, change: impl FnOnce(&mut Branch) -> T) -> T {
+    pub fn branch<T>(&self, name: &str, change: impl FnOnce(&mut Branch) -> T) -> T {
         let mut state = self.state();
         let project = state.here.clone();
         change(state.repos.get_mut(&project).unwrap().branches.iter_mut().find(|branch| branch.name == name).unwrap())

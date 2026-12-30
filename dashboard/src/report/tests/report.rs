@@ -92,10 +92,11 @@ fn the_made_up_git_answers_as_the_real_one() {
             git.env(format!("GIT_{name}"), value);
         }
         let me = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
-        let said = git.args(me).args(args).current_dir(format!("{root}{folder}")).output().unwrap();
+        let said = git.args(me).args(args).current_dir(folder).output().unwrap();
         said.status.success().then(|| String::from_utf8(said.stdout).unwrap())
     };
-    let main = |args: &[&str]| git("/code/app", args).unwrap_or_else(|| panic!("git {args:?}")).trim().to_owned();
+    let app = format!("{root}/code/app");
+    let main = |args: &[&str]| git(&app, args).unwrap_or_else(|| panic!("git {args:?}")).trim().to_owned();
     workflow(&w, "  pull_request:");
     w.write("code/app/.github/workflows/checks.yml", &w.state().repos["app"].workflow);
     main(&["init", "-q"]);
@@ -112,7 +113,7 @@ fn the_made_up_git_answers_as_the_real_one() {
     }
     w.commit("feat/x");
     w.push("feat/x");
-    git("/worktrees/app/feat-x", &["commit", "-q", "--allow-empty", "-m", "work"]).unwrap();
+    git(&format!("{root}/worktrees/app/feat-x"), &["commit", "-q", "--allow-empty", "-m", "work"]).unwrap();
     main(&["update-ref", "refs/remotes/origin/feat/x", "feat/x"]);
     for (name, value) in [("coordMergeWords", "ship it"), ("coordReview", "you")] {
         w.mark("feat/x", name, value);
@@ -120,7 +121,9 @@ fn the_made_up_git_answers_as_the_real_one() {
     }
     main(&["config", "coord.queue", "abc"]);
     w.queue(&json!([{"branch": "fix/late", "at": 1}]));
-    // All that the report asks: with CI to look closer at, with more runs than fit in a list, and without GitHub.
+    // All that quiet.sh and the report ask: with CI to look closer at, with more runs than fit in a list, and without GitHub.
+    w.notes("feat/x", "feat-x", r#"{"version": 1, "user_wrote": 1}"#);
+    assert_eq!(crate::quiet::lines().unwrap().len(), 2);
     let head = w.head("feat/x");
     w.state().made.insert(head, 1_772_409_600);
     w.open("feat/x", 1, at_head(&w, "feat/x", checks("CANCELLED")));
@@ -139,17 +142,13 @@ fn the_made_up_git_answers_as_the_real_one() {
     let mut asked = HashSet::new();
     for (args, made_up) in std::mem::take(&mut w.state().git) {
         // What was committed on a branch is only told from one made up in tests/test-report.sh.
-        if args[0] == "reflog" || !asked.insert(args.clone()) {
+        if args.iter().any(|arg| arg == "reflog") || !asked.insert(args.clone()) {
             continue;
         }
-        let real = |arg: &String| match arg.strip_prefix("/worktrees") {
-            Some(rest) => format!("{root}/worktrees{rest}"),
-            None => commits.iter().fold(arg.clone(), |arg, (name, commit)| if arg == *name { commit.clone() } else { arg }),
-        };
+        let real = |arg: &String| commits.iter().find(|(name, _)| arg == name).map_or(arg, |(_, commit)| commit).clone();
         let args: Vec<String> = args.iter().map(real).collect();
-        let real = git("/code/app", &args.iter().map(String::as_str).collect::<Vec<_>>());
-        let real =
-            real.map(|real| commits.iter().fold(real.replace(&root, ""), |real, (name, commit)| real.replace(commit, name)));
+        let real = git(&app, &args.iter().map(String::as_str).collect::<Vec<_>>());
+        let real = real.map(|real| commits.iter().fold(real, |real, (name, commit)| real.replace(commit, name)));
         // The first worktree is the main checkout. The order of all else says nothing.
         let first = |text: &Option<String>| {
             text.as_ref().filter(|_| args[0] == "worktree").map(|text| text.lines().next().map(str::to_owned))
@@ -157,7 +156,7 @@ fn the_made_up_git_answers_as_the_real_one() {
         assert_eq!(first(&made_up), first(&real));
         assert_eq!(sorted(made_up), sorted(real), "git {args:?}");
     }
-    assert!(asked.len() >= 10, "{asked:?}");
+    assert!(asked.len() >= 16, "{asked:?}");
 }
 
 // --- CI ---

@@ -9,6 +9,8 @@ pub struct Agent {
     pub pane: Option<String>,
     pub name: Option<String>,
     pub status: Option<String>,
+    /// Which one it is, such as claude.
+    pub kind: Option<String>,
     pub cwd: String,
     pub session: String,
     pub title: String,

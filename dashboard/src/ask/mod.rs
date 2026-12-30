@@ -4,15 +4,17 @@
 //! herdr.rs, git.rs and github.rs give what they were told as the types of ../shared/. Nobody else runs these three:
 //! tests/test-windows.sh looks for it.
 
+pub mod agent;
 pub mod git;
 pub mod github;
 pub mod herdr;
 pub mod queue;
 mod tied;
+pub mod turns;
 
 use serde_json::Value;
 use std::fmt;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -107,6 +109,21 @@ fn output(command: &str, args: &[&str]) -> Result<Vec<u8>> {
     passed(command, args, end_within(LIMIT, Group::Ours, command, args)?)
 }
 
+/// Goes on as that command, in place of this program: it prints for itself, and ends as it likes. Returns only if that can't be
+/// started. No test's made-up world knows of it.
+pub fn go_on_as(command: &str, args: &[&str]) -> Failed {
+    let _ = io::stdout().flush();
+    Failed::new(named(command, args), broken(&Command::new(command).args(args).exec()))
+}
+
+/// Why it couldn't be started.
+fn broken(error: &io::Error) -> Why {
+    match error.kind() {
+        io::ErrorKind::NotFound => Why::NotThere,
+        _ => Why::Broken(error.to_string()),
+    }
+}
+
 /// What it prints, also if it fails.
 pub fn says(command: &str, args: &[&str]) -> Result<String> {
     Ok(text(&end_within(LIMIT, Group::Ours, command, args)?.out))
@@ -165,10 +182,7 @@ pub fn end_of(mut started: Command, limit: Duration, group: Group) -> std::resul
         started.process_group(0);
     }
     let tied = (group == Group::Tied).then(Tied::new);
-    let mut child = started.spawn().map_err(|error| match error.kind() {
-        io::ErrorKind::NotFound => Why::NotThere,
-        _ => Why::Broken(error.to_string()),
-    })?;
+    let mut child = started.spawn().map_err(|error| broken(&error))?;
     if let Some(tied) = &tied {
         tied.to(child.id() as libc::pid_t);
     }

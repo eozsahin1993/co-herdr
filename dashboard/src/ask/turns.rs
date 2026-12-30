@@ -1,0 +1,439 @@
+//! What is written down about the turns of the agents: where each file is, what it says, and how it's changed while others may do
+//! that too. The types are in shared/turn.rs. The same is in the heel-watch skill's turn.sh for the scripts that haven't moved.
+
+use super::{git, run, Failed, Result, Why};
+use crate::shared::turn::{changed, Its, Notes, Record};
+use crate::system::save;
+use crate::time::now;
+use serde_json::Value;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, UNIX_EPOCH};
+use std::{env, fs, io, thread};
+
+/// The file of an agent, given a folder of its worktree. Outside git it's in Heel's own folder.
+pub fn file(agent: &str, folder: &str) -> PathBuf {
+    let git = git::run(&["-C", folder, "rev-parse", "--absolute-git-dir"]);
+    let place = git.map_or_else(|_| crate::state(), |git| PathBuf::from(git.trim_end_matches('\n')));
+    place.join("turns").join(format!("{agent}.json"))
+}
+
+/// What is in it, null if that can't be read, and None if there is no such file.
+fn load(file: &Path) -> Option<Value> {
+    match fs::read(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        text => Some(text.ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default()),
+    }
+}
+
+pub fn notes(file: &Path) -> Notes {
+    load(file).map_or(Notes::None, |file| Notes::of(&file))
+}
+
+/// The files of all agents of the repository with that git folder, whether they are still there or not, given its branches.
+pub fn all(common: &Path, here: &HashSet<&str>) -> Vec<Its> {
+    let in_folder = |folder: &Path, end: &str| {
+        let files = fs::read_dir(folder).into_iter().flatten().flatten().map(|file| file.path());
+        let mut files: Vec<PathBuf> = files.filter(|file| file.to_string_lossy().ends_with(end)).collect();
+        files.sort();
+        files
+    };
+    let mut places = vec![common.to_owned()];
+    places.extend(in_folder(&common.join("worktrees"), ""));
+    let mut found = vec![];
+    for place in places {
+        let files = in_folder(&place.join("turns"), ".json");
+        let files: Vec<_> = files.into_iter().filter(|file| !file.to_string_lossy().ends_with(".settings.json")).collect();
+        if files.is_empty() {
+            continue;
+        }
+        let tree = tree(&place);
+        let lead = tree.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let branches = branches(&tree.to_string_lossy(), &lead, here);
+        found.extend(files.into_iter().map(|file| Its {
+            lead: lead.clone(),
+            branches: branches.clone(),
+            agent: file.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+            notes: notes(&file),
+            changed: written(&file).unwrap_or_default(),
+            file: file.to_string_lossy().into_owned(),
+        }));
+    }
+    found
+}
+
+/// When it was written, in seconds since 1970.
+fn written(file: &Path) -> Option<f64> {
+    Some(fs::metadata(file).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs_f64())
+}
+
+/// The worktree with that git folder, there or not any more. A linked one's says where it is.
+fn tree(git: &Path) -> PathBuf {
+    let link = fs::read_to_string(git.join("gitdir")).map(|link| git.join(link.trim_end_matches('\n')));
+    link.as_deref().unwrap_or(git).parent().unwrap_or(git).to_owned()
+}
+
+/// The branches that a worktree is about: the one that its lead is named after, the one that is checked out, and all that were, also
+/// under an earlier name, as git's log of it has them. If there are none, the lead's name.
+fn branches(tree: &str, lead: &str, here: &HashSet<&str>) -> Vec<String> {
+    let of = |args: &[&str]| git::run(&[&["-C", tree], args].concat()).unwrap_or_default();
+    let mut named: Vec<&str> = here.iter().copied().filter(|branch| branch.replace('/', "-") == lead).collect();
+    named.sort_unstable();
+    let (now, log) = (of(&["branch", "--show-current"]), of(&["reflog", "show", "HEAD", "--format=%gs"]));
+    let mut seen = HashSet::new();
+    let all = named
+        .into_iter()
+        .chain(now.lines())
+        .chain(log.lines().flat_map(in_log))
+        .filter(|branch| !branch.is_empty() && *branch != "HEAD");
+    let all: Vec<String> = all.filter(|branch| seen.insert(*branch)).map(str::to_owned).collect();
+    if all.is_empty() {
+        vec![lead.to_owned()]
+    } else {
+        all
+    }
+}
+
+/// The branches in a line of that log.
+fn in_log(line: &str) -> Vec<&str> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let found = match words[..] {
+        ["checkout:", "moving", "from", from, _, to, ..] => vec![from, to],
+        ["Branch:", "renamed", from, _, to, ..] => vec![from, to],
+        [.., "returning", "to", to] => vec![to],
+        _ => vec![],
+    };
+    found.into_iter().map(|branch| branch.strip_prefix("refs/heads/").unwrap_or(branch)).collect()
+}
+
+/// Whether hooks write to its file, for the agent that runs now: they do as long as that process runs.
+pub fn has_hooks(record: &Record) -> bool {
+    let Some(pid) = record.pid.filter(|pid| *pid > 0).and_then(|pid| libc::pid_t::try_from(pid).ok()) else { return false };
+    // SAFETY: with the signal 0 it only says whether it could be sent.
+    let runs = unsafe { libc::kill(pid, 0) } == 0;
+    let same = |began: &str| began.is_empty() || started(pid).as_deref() == Some(began);
+    runs && record.pid_began.as_deref().is_none_or(same)
+}
+
+/// When that process started, in the words of `started` in bin/lock.sh.
+fn started(pid: libc::pid_t) -> Option<String> {
+    let pid = pid.to_string();
+    if let Ok(stat) = fs::read(format!("/proc/{pid}/stat")) {
+        let stat = String::from_utf8_lossy(&stat).into_owned();
+        return stat.trim_end().rsplit_once(") ")?.1.split(' ').nth(19).map(str::to_owned);
+    }
+    let began = run("env", &["TZ=UTC", "LC_ALL=C", "ps", "-o", "lstart=", "-p", &pid]).ok()?;
+    Some(began.trim_end().to_owned())
+}
+
+/// One change at a time, and never half a file: others read it at any moment, and nobody else on this computer may.
+#[cfg_attr(not(test), expect(dead_code, reason = "hook.sh is the first that writes with it, once that has moved"))]
+pub fn change(file: &Path, change: impl FnOnce(&mut Record)) -> Result<()> {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let failed = |why: String| Failed::new(format!("turns/{name}"), Why::Broken(why));
+    // With HEEL_ONLY_IN, as in the tests: never the file of the agent that runs them.
+    let only = env::var_os("HEEL_ONLY_IN").filter(|only| !only.is_empty());
+    if only.is_some_and(|only| !file.starts_with(only)) {
+        return Err(failed("it's outside HEEL_ONLY_IN".to_owned()));
+    }
+    let said = |error: io::Error| failed(error.to_string());
+    fs::create_dir_all(file.parent().unwrap_or(file)).map_err(said)?;
+    let mut lock = file.as_os_str().to_owned();
+    lock.push(".lock");
+    let lock = Lock::take(PathBuf::from(lock)).map_err(said)?;
+    let done = save(file, &changed(load(file), now(), change)).map_err(said);
+    drop(lock);
+    done
+}
+
+/// A folder that is there while someone changes the file: turn.sh takes the same one.
+struct Lock(PathBuf);
+
+impl Lock {
+    /// It's held for a moment only. If it's still there after two seconds, who made it was killed.
+    fn take(lock: PathBuf) -> io::Result<Self> {
+        for tries in 1..=100 {
+            match fs::create_dir(&lock) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                made => return made.map(|()| Lock(lock)),
+            }
+            if tries % 40 == 0 {
+                let _ = fs::remove_dir(&lock);
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        Err(io::ErrorKind::TimedOut.into())
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir(&self.0);
+    }
+}
+
+/// turn.sh has the same in shell, for the scripts that haven't moved. Both are held to the same here, on the same files.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared::turn::{talks, Answer, By, Handover, How, State, Turn, Wait};
+    use serde_json::json;
+    use std::process::{Command, Stdio};
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+    /// A folder for one test, which is gone after it.
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new() -> Self {
+            static COUNT: AtomicUsize = AtomicUsize::new(0);
+            let name = format!("heel-turns-{}-{}", std::process::id(), COUNT.fetch_add(1, Relaxed));
+            let folder = env::temp_dir().canonicalize().unwrap().join(name);
+            fs::create_dir_all(folder.join("turns")).unwrap();
+            Folder(folder)
+        }
+
+        fn file(&self) -> PathBuf {
+            self.0.join("turns/feat-x.json")
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            drop(fs::remove_dir_all(&self.0));
+        }
+    }
+
+    /// What turn.sh's functions do with that file, which is $1.
+    fn shell(file: &Path, script: &str) -> Command {
+        let turn = Path::new(env!("CARGO_MANIFEST_DIR")).join("../skills/heel-watch/turn.sh");
+        let mut bash = Command::new("bash");
+        let script = format!("set -euo pipefail; source \"$0\"; file=$1; {script}");
+        bash.args(["-c", &script]).arg(turn).arg(file).env_remove("HEEL_ONLY_IN").stdin(Stdio::null());
+        bash
+    }
+
+    fn says(file: &Path, script: &str) -> String {
+        let end = shell(file, script).output().unwrap();
+        assert!(end.status.success(), "{script}: {}", String::from_utf8_lossy(&end.stderr));
+        String::from_utf8(end.stdout).unwrap().trim_end().to_owned()
+    }
+
+    /// Records as hook.sh and handover.sh write them, and odd ones.
+    fn samples() -> Vec<String> {
+        let now = now();
+        let turn = |how: Value, waits: Value| json!({"n": 3, "by": "coordinator", "began": now - 90.0, "ended": now - 9.5, "how": how, "waits": waits});
+        let all = [
+            json!({}),
+            json!({"role": "lead", "turn": null, "handover": null, "ordered": null, "user_wrote": null, "asked": false}),
+            json!({"role": "lead", "user_wrote": now - 50.25, "ordered": now - 60.0, "turn": turn(json!("done"), json!([]))}),
+            json!({"role": "lead", "user_wrote": now - 60.0, "ordered": now - 60.0}),
+            json!({"role": "worker", "user_wrote": now - 90_000.0}),
+            json!({"user_wrote": now - 50.0, "handover": {"state": "ready", "at": now - 70.0, "turn": 3}, "turn": turn(json!("done"), json!([]))}),
+            json!({"user_wrote": now - 50.0, "handover": {"state": "stuck", "at": now - 40.0, "turn": 3}, "turn": turn(json!("cut"), json!([]))}),
+            json!({"handover": {"state": "ready", "turn": 2}, "turn": turn(json!("done"), json!([{"type": "shell", "what": "make"}]))}),
+            json!({"handover": {"state": "ready", "turn": 3, "commit": "abc"}, "turn": turn(json!("done"), json!([{"type": "cron"}]))}),
+            json!({"handover": {"state": "ready", "turn": 3, "commit": ""}, "turn": turn(json!("done"), json!([{"type": "cron", "once": true}]))}),
+            json!({"handover": {"state": "ready"}, "turn": null}),
+            json!({"handover": {"state": "ready", "turn": 1}, "turn": null}),
+            json!({"turn": turn(json!("paused"), json!([{"type": "rocket"}, {"new": 1}])), "handover": {"state": "half", "turn": 3}}),
+            json!({"turn": {"n": 3, "ended": null}, "handover": {"state": "ready", "turn": 3}}),
+        ];
+        let whole = |mut one: Value| {
+            one.as_object_mut().unwrap().insert("version".to_owned(), json!(1));
+            one.to_string()
+        };
+        all.into_iter().map(whole).collect()
+    }
+
+    #[test]
+    fn both_read_the_same() {
+        let folder = Folder::new();
+        let file = folder.file();
+        let script = r#"turn_now "$file" '[holds, if given then .handover.state else null end, ([word] | .[0])] | tojson'"#;
+        for sample in samples() {
+            fs::write(&file, &sample).unwrap();
+            let Notes::Some(record) = notes(&file) else { panic!("{sample}") };
+            // Without git, turn.sh knows no commit that the branch is at.
+            let gave = record.given("").and_then(|handover| Some(handover.state.as_ref()?.word().to_owned()));
+            let here = json!([record.turn.as_ref().is_some_and(Turn::holds), gave, record.word(now())]);
+            assert_eq!(says(&file, script), here.to_string(), "{sample}");
+        }
+        let given = |commit: &str, head: &str| {
+            let handover = Handover { commit: Some(commit.to_owned()), ..Handover::default() };
+            Record { handover: Some(handover), ..Record::default() }.given(head).is_some()
+        };
+        assert_eq!([given("a", "a"), given("a", "b"), given("a", ""), given("", "b")], [true, false, true, true]);
+    }
+
+    #[test]
+    fn both_say_the_same_of_an_agent_that_runs() {
+        let folder = Folder::new();
+        let file = folder.file();
+        let me = i64::from(std::process::id());
+        let began = says(&file, &format!("started {me}"));
+        assert!(!began.is_empty());
+        // The last one has ended, and is waited for.
+        let mut gone = Command::new("true").spawn().unwrap();
+        gone.wait().unwrap();
+        for (pid, began, runs) in [
+            (json!(me), json!(began), true),
+            (json!(me), json!(null), true),
+            (json!(me), json!(""), true),
+            (json!(me), json!("another time"), false),
+            (json!(gone.id()), json!(null), false),
+            (json!(0), json!(null), false),
+            (json!(-1), json!(null), false),
+            (json!(null), json!(null), false),
+        ] {
+            let sample = json!({"version": 1, "pid": pid, "pid_began": began}).to_string();
+            fs::write(&file, &sample).unwrap();
+            assert_eq!(notes(&file).record().is_some_and(has_hooks), runs, "{sample}");
+            assert_eq!(
+                says(&file, r#"if turn_hooks "$file"; then echo true; else echo false; fi"#),
+                runs.to_string(),
+                "{sample}"
+            );
+        }
+    }
+
+    /// The real git, and files of each kind.
+    #[test]
+    fn both_find_the_same_talks() {
+        let folder = Folder::new();
+        let root = folder.0.to_string_lossy().into_owned();
+        let script = format!(
+            r#"
+            export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+            git() {{ command git -c user.name=Test -c user.email=test@example.com "$@"; }}
+            mkdir -p '{root}/app' && cd '{root}/app' && git init -q -b main && git commit -q --allow-empty -m first
+            git worktree add -q -b feat/x ../feat-x; git worktree add -q -b fix/y ../fix-y; git worktree add -q -b old ../old
+            git -C ../feat-x checkout -q -b feat/two; git -C ../feat-x branch -m feat/two feat/three
+            git -C ../fix-y checkout -q --detach
+            mkdir -p .git/turns .git/worktrees/feat-x/turns .git/worktrees/fix-y/turns .git/worktrees/old/turns
+            at=$(date +%s)
+            note() {{ echo "{{\"version\": 1, $2}}" >".git/$1.json"; }}
+            note turns/app "\"user_wrote\": $((at - 5)).25"
+            note worktrees/feat-x/turns/feat-x "\"ordered\": $((at - 60)), \"user_wrote\": $((at - 50)).5"
+            note worktrees/feat-x/turns/feat-x-docs "\"role\": \"worker\", \"user_wrote\": $((at - 40))"
+            note worktrees/feat-x/turns/feat-x-tests "\"role\": \"worker\", \"user_wrote\": $((at - 70))"
+            echo '{{' >.git/worktrees/fix-y/turns/fix-y.json; : >.git/worktrees/fix-y/turns/fix-y-one.json
+            echo '{{"hooks": 1}}' >.git/worktrees/fix-y/turns/fix-y.settings.json
+            note worktrees/old/turns/old "\"ordered\": $((at + 60)), \"user_wrote\": $at"; echo '{{}}' >.git/worktrees/old/turns/old-one.json
+            turn_talks"#
+        );
+        let there = says(&folder.file(), &script);
+        assert_eq!(there.lines().count(), 5, "{there}");
+        // As `git::run` asks in the folder that the program runs in, the branches are given, and each worktree is asked itself.
+        let here = ["main", "feat/x", "feat/three", "fix/y", "old"].into();
+        let here = talks(&all(&folder.0.join("app/.git"), &here), now());
+        let line = |talk: &crate::shared::turn::Talk| {
+            format!("{}\t{}\t{}\t{}", talk.branches.join(" "), talk.lead, talk.when, talk.line)
+        };
+        assert_eq!(here.iter().map(line).collect::<Vec<_>>().join("\n"), there);
+        assert_eq!(here[1].branches, ["feat/x", "feat/three", "feat/two"]);
+    }
+
+    /// What one writes the other reads, and keeps what it doesn't know of.
+    #[test]
+    fn a_change_keeps_what_a_newer_one_wrote() {
+        let folder = Folder::new();
+        let file = folder.file();
+        let old = r#"{"version":1,"agent":"feat-x","turn":{"n":1,"ended":1773100800.1234567,"waits":[{"type":"shell","id":7}],"new":[1]},"mood":"good","told":1773100800.1234567}"#;
+        fs::write(&file, old).unwrap();
+        change(&file, |_| ()).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), format!("{old}\n"));
+        change(&file, |record| {
+            assert_eq!(record.told, record.turn.as_ref().unwrap().ended);
+            let turn = record.turn.as_mut().unwrap();
+            (turn.n, turn.how) = (Some(2), Some(How::Done));
+            turn.waits.push(Wait { r#type: Some("cron".to_owned()), what: None, once: true });
+            record.told = None;
+            record.answers.push(Answer { at: Some(2.5), question: Some("a?".to_owned()), answer: Some("b".to_owned()) });
+        })
+        .unwrap();
+        let new = r#"{"version":1,"agent":"feat-x","turn":{"n":2,"ended":1773100800.1234567,"waits":[{"type":"shell","id":7},{"type":"cron","once":true}],"new":[1],"how":"done"},"mood":"good","told":null,"answers":[{"at":2.5,"question":"a?","answer":"b"}]}"#;
+        assert_eq!(fs::read_to_string(&file).unwrap(), format!("{new}\n"));
+        says(&file, r#"turn_change "$file" '.turn.by = "itself" | .handover = $with' '{"state": "stuck", "at": 5, "turn": 2}'"#);
+        let Notes::Some(record) = notes(&file) else { panic!("{}", fs::read_to_string(&file).unwrap()) };
+        assert_eq!(record.turn.as_ref().unwrap().by, Some(By::Itself));
+        assert_eq!(record.given("").unwrap().state, Some(State::Stuck));
+        assert_eq!(says(&file, r#"turn_read "$file" .mood"#), "good");
+    }
+
+    #[test]
+    fn both_begin_anew_in_the_same_way() {
+        let folder = Folder::new();
+        let file = folder.file();
+        for old in [None, Some("{}"), Some(""), Some("{"), Some(r#"{"version": 2, "agent": "a"}"#), Some("[1]")] {
+            let mut after = vec![];
+            for in_shell in [false, true] {
+                let _ = fs::remove_file(&file);
+                if let Some(old) = old {
+                    fs::write(&file, old).unwrap();
+                }
+                if in_shell {
+                    says(&file, r#"turn_change "$file" '.agent = "feat-x"' ''"#);
+                } else {
+                    change(&file, |record| record.agent = Some("feat-x".to_owned())).unwrap();
+                }
+                let mut new = load(&file).unwrap();
+                // At which moment is no matter.
+                if new["user_wrote"].as_f64().is_some_and(|at| (now() - at).abs() < 60.0) {
+                    new["user_wrote"] = json!("now");
+                }
+                after.push(new);
+            }
+            assert_eq!(after[0], after[1], "{old:?}");
+            assert_eq!(after[0]["user_wrote"], if [None, Some("{}")].contains(&old) { json!(null) } else { json!("now") });
+        }
+    }
+
+    /// Several sessions, of which some have the older Heel in shell.
+    #[test]
+    fn both_can_write_at_once() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = Folder::new();
+        let file = folder.file();
+        let there = r#"for _ in 1 2 3 4 5 6 7 8 9 10; do turn_change "$file" '.turn.n = (.turn.n // 0) + 1' ''; done"#;
+        let mut shells: Vec<_> = (0..3).map(|_| shell(&file, there).spawn().unwrap()).collect();
+        let writes = || {
+            for _ in 0..40 {
+                let more = |record: &mut Record| {
+                    let turn = record.turn.get_or_insert_with(Turn::default);
+                    turn.n = Some(turn.n.unwrap_or(0) + 1);
+                };
+                change(&file, more).unwrap();
+                assert!(notes(&file).record().is_some(), "half a file");
+            }
+        };
+        thread::scope(|scope| {
+            for _ in 0..3 {
+                scope.spawn(writes);
+            }
+        });
+        assert!(shells.iter_mut().all(|shell| shell.wait().unwrap().success()));
+        assert_eq!(notes(&file).record().unwrap().turn.as_ref().unwrap().n, Some(150));
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::read_dir(folder.0.join("turns")).unwrap().count(), 1, "something was left there");
+    }
+
+    #[test]
+    fn a_lock_that_was_left_there_goes_and_one_that_cant_be_taken_fails() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = Folder::new();
+        let (file, lock) = (folder.file(), folder.0.join("turns/feat-x.json.lock"));
+        fs::create_dir(&lock).unwrap();
+        change(&file, |record| record.owed = true).unwrap();
+        assert!(notes(&file).record().unwrap().owed && !lock.exists());
+        let turns = folder.0.join("turns");
+        fs::set_permissions(&turns, fs::Permissions::from_mode(0o500)).unwrap();
+        // Root may write anywhere.
+        if fs::write(turns.join("a"), "").is_err() {
+            let failed = change(&file, |record| record.owed = false).unwrap_err().to_string();
+            assert!(failed.starts_with("turns/feat-x.json: ") && failed.contains("denied"), "{failed}");
+        }
+        fs::set_permissions(&turns, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(notes(&file).record().unwrap().owed);
+    }
+}

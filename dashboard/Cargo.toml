@@ -10,7 +10,8 @@ license = "MIT"
 indexmap = "2"
 libc = "0.2"
 memchr = "2"
-serde_json = { version = "1", features = ["preserve_order"] }
+# Times are kept to the last digit, as two of them that are the same must stay so.
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 sha2 = "0.10"
 
 # herdr and gh for the shell tests. Not a part of the program: only `cargo build --example stand-in` builds it.

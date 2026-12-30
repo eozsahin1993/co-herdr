@@ -100,6 +100,11 @@ fn listed<T>(kind: &str, new: fn(&Value) -> T) -> Result<Vec<T>> {
     Ok(rows.ok_or_else(|| Failed::new(format!("herdr {kind} list"), Why::Odd))?.iter().map(new).collect())
 }
 
+/// What a pane shows now.
+pub fn screen(pane: &str) -> Result<String> {
+    run("herdr", &["pane", "read", pane, "--source", "visible"])
+}
+
 /// How wide it is, for its own bar, which it sets these for.
 pub fn width() -> Option<f64> {
     let command = set("HERDR_BIN_PATH").unwrap_or("herdr".to_owned());
@@ -135,6 +140,7 @@ impl Agent {
             pane: text("pane_id"),
             name: text("name"),
             status: text("agent_status"),
+            kind: text("agent"),
             cwd: text("cwd").unwrap_or_default(),
             session: agent["agent_session"]["value"].as_str().unwrap_or("None").to_owned(),
             title: text("terminal_title_stripped").unwrap_or_default(),
