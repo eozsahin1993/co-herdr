@@ -54,7 +54,9 @@ without_the_program_nobody_knows_who_wrote() {
   # It's ended while that is still on its way.
   rm "$copy"/dashboard/bin/heel-*; again; is_known; mkdir "$T/bin"
   printf '#!/bin/sh\n: >"%s"\nexec sleep 30\n' "$T/hangs" >"$T/bin/curl"; chmod +x "$T/bin/curl"; echo '{"hook_event_name": "Stop"}' >"$T/input"
+  local began=$SECONDS
   for one in 1 ""; do again; rm -f "$T/hangs"; alone=$one ended_at "$T/hangs" "$hook"; nobody_knows "with alone=$one"; done
+  (( SECONDS - began < 15 )) || fail "it waited for the download"
 }
 
 # A review ends without the program too.
@@ -265,6 +267,8 @@ wait_agent_says_that_nobody_knows() {
   # One that goes on without the hook has none, mark or not.
   asks; stop; stop; jq -c '.pid_began = "earlier"' "$TURN_FILE" >"$T/other"; cp "$T/other" "$TURN_FILE"; mark
   passes "$wait_agent" feat-x --now; has "feat-x has no hook now"; has "nobody knows whether the user wrote to it"
+  # So its next turn is waited for, as ever: the fake says then that it's gone.
+  exits 1 "$wait_agent" feat-x --next; has "feat-x gone"
 }
 
 # It handed over in the very turn whose beginning was lost.
