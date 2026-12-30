@@ -26,15 +26,21 @@ fn was_told(repo: &Repo, entry: &Entry, brief: &str) -> bool {
 
 /// Takes off those whose lead has the brief, though the start that sent it was killed.
 pub fn tidy(repo: &Repo) -> Result<()> {
-    queue::change(|all| {
-        let Ok(agents) = repo.agents() else { return };
-        let starting = starting(all);
-        all.retain(|entry| {
-            let works = || agents.iter().any(|agent| agent.is_working() && agent.name.as_ref() == Some(&entry.name()));
-            let is_over = || is_over(entry, |brief| was_told(repo, entry, brief), || works() || has_commits(entry));
-            starting.contains(&entry.name()) || !is_over()
-        });
-    })
+    queue::change(|all| tidy_up(repo, all))
+}
+
+/// The same within another change of them.
+pub fn tidy_up(repo: &Repo, all: &mut Vec<Entry>) {
+    if all.is_empty() {
+        return;
+    }
+    let Ok(agents) = repo.agents() else { return };
+    let starting = starting(all);
+    all.retain(|entry| {
+        let works = || agents.iter().any(|agent| agent.is_working() && agent.name.as_ref() == Some(&entry.name()));
+        let is_over = || is_over(entry, |brief| was_told(repo, entry, brief), || works() || has_commits(entry));
+        starting.contains(&entry.name()) || !is_over()
+    });
 }
 
 /// Whether something was committed on its branch.

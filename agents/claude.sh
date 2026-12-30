@@ -69,33 +69,6 @@ model_args() {
   [[ -z $1 ]] || agent_args+=(--model "$1")
   [[ -z $2 ]] || agent_args+=(--effort "$2")
 }
-
-# agent_topic_args lead|worker <permission mode> <model, or nothing> <effort, or nothing> <folder> <message color, or
-# nothing> <the file for its turns>: how a lead or a worker is started, in $agent_args. The settings are for that session only, in one
-# --settings: a file beside the one for its turns, so that herdr can start it with the same again after a restart (the
-# heel-watch skill's hook.sh). A worker notifies nobody, and can't ask the user anything. That it's a worker is in there
-# too, as herdr doesn't give its tab the variable again.
-agent_topic_args() {
-  local settings more='{}' hooks file start
-  hooks=$(agent_hooks "${7:-}")
-  if [[ $1 == worker ]]; then
-    more='{
-      "preferredNotifChannel": "notifications_disabled",
-      "agentPushNotifEnabled": false,
-      "inputNeededNotifEnabled": false,
-      "permissions": {"deny": ["AskUserQuestion"]},
-      "env": {"HEEL_WORKER": "1"}}'
-  fi
-  agent_args=(--permission-mode "$2")
-  model_args "$3" "$4"
-  settings=$(agent_status_line "$5" | jq -c --argjson more "$more" --argjson hooks "$hooks" --argjson look "$(agent_look "${6:-}")" '. * $more * $hooks + $look')
-  if [[ -n ${7:-} ]] && mkdir -p "${7%/*}"; then
-    file=${7%.json}.settings.json
-    start=$(jq -nc '["claude", "--resume", "<conversation>"] + $ARGS.positional' --args -- "${agent_args[@]}" --settings "$file")
-    if (umask 077; jq -c --arg start "$start" '.env.TURN_START = $start' <<<"$settings" >"$file"); then settings=$file; fi
-  fi
-  agent_args+=(--settings "$settings")
-}
 # agent_clean_env: takes out of the environment what is meant for the coordinator that runs
 # this, not for whom it starts: compacting early.
 agent_clean_env() { unset CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS CLAUDE_CODE_AUTO_COMPACT_WINDOW; }
@@ -183,16 +156,13 @@ agent_lighter='{
     "docs", "docx", "google-workspace", "import-memory", "iphone-widget-builder", "morning", "pdf", "pptx",
     "skill-creator", "xlsx"] | map("anthropic-skills:" + .)) | map({(.): "name-only"}) | add)
 }'
-# agent_hooks [<the file for its turns>]: the one hook that a session gets, besides the coordinator's guard: the heel-watch
-# skill's hook.sh. It ends a review with what the reviewer said, which HEEL_REVIEW_HOOK tells review.sh, and, for a lead or
-# a worker, writes down its turns in that file. An event that a Claude Code doesn't know is skipped.
+# agent_hooks: the hook that a coordinator gets besides its guard: the heel-watch skill's hook.sh. It ends a review with what the
+# reviewer said, which HEEL_REVIEW_HOOK tells review.sh. An event that a Claude Code doesn't know is skipped.
 agent_hooks() {
-  jq -nc --arg command "${agents_dir%/*}/skills/heel-watch/hook.sh" --arg turns "${1:-}" --arg restarted "$agent_restarted" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
-    | {env: ({HEEL_REVIEW_HOOK: "1"} + if $turns == "" then {} else {TURN_FILE: $turns} end),
-      hooks: ((["SubagentStop", "Stop", "StopFailure", "Interrupt", "SessionEnd"] + if $turns == "" then [] else ["UserPromptSubmit"] end
-        | map({(.): [{hooks: $hook}]}) | add) + {PostToolUse: [{matcher: (if $turns == "" then "TaskStop" else "TaskStop|AskUserQuestion" end), hooks: $hook}]}
-        # The second runs beside the session, and wakes it if it was cut off.
-        + if $turns == "" then {} else {SessionStart: [{hooks: ($hook + [{type: "command", command: "\($command | @sh) begun", timeout: 60, asyncRewake: true, rewakeSummary: $restarted}])}]} end)}'
+  jq -nc --arg command "${agents_dir%/*}/skills/heel-watch/hook.sh" '[{type: "command", command: ($command | @sh), timeout: 20}] as $hook
+    | {env: {HEEL_REVIEW_HOOK: "1"},
+      hooks: ((["SubagentStop", "Stop", "StopFailure", "Interrupt", "SessionEnd"] | map({(.): [{hooks: $hook}]}) | add)
+        + {PostToolUse: [{matcher: "TaskStop", hooks: $hook}]})}'
 }
 # What the user sees in the chat where one goes on after a restart: without it that says "Stop hook feedback".
 agent_restarted="Heel: herdr was restarted, so this goes on"
@@ -276,26 +246,6 @@ agent_has_typed() {
     index(plain, "──────────") == 1 { box = text; text = ""; next }
     { gsub(/\033\[(0|22|39)?(;(0|22|39))*m/, "\001"); gsub(/\033\[[0-9;:]*m[^\001]*/, ""); gsub(/\001/, ""); text = text $0 }
     END { gsub(/❯|\302\240/, "", box); exit box !~ /[^[:space:]]/ }'
-}
-
-# agent_was_told <folder> <since> <text>: whether a session in that folder was given the text, at that time or later. Claude
-# Code writes a message down when its turn begins, or when it waits for one to end. Blanks don't count, as pasting changes them.
-agent_was_told() {
-  local folder key file text
-  folder=$(cd -P "$1" 2>/dev/null && pwd) || folder=$1
-  key=${folder//[^A-Za-z0-9]/-}
-  text=$(LC_ALL=C tr -d '\001-\040\177' <<<"$3")
-  [[ -n $text ]] || return 1
-  for file in "$HOME/.claude/projects/${key:0:200}"*/*.jsonl; do
-    [[ -e $file ]] || continue
-    # shellcheck disable=SC2016  # the $names are jq's
-    if { grep -E '"type": ?"(user|attachment)"' "$file" || true; } | jq -Rr --arg folder "$folder" --argjson since "$2" '(fromjson | select(.cwd == $folder)
-        | select((.timestamp | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) >= $since)
-        | if .type == "user" then .message.content else .attachment.prompt end
-        | if type == "array" then map(.text? // "") | join("") else strings end | split("\n") | join(""))?' \
-      | LC_ALL=C tr -d '\001-\011\013-\040\177' | LC_ALL=C grep -F -f <(printf '%s\n' "$text") >/dev/null; then return 0; fi
-  done
-  return 1
 }
 
 # agent_process <info>: the Claude process in front there, as {pid, argv, cwd}, or nothing. Not one that only answers something

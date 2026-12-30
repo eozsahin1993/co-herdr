@@ -18,8 +18,12 @@ pub fn is_taken(name: &str) -> String {
     format!("a live herdr agent is already named {name}")
 }
 
+pub fn all_are_busy(busy: usize, max: usize) -> String {
+    format!("{busy} leads and workers are already busy, and the project allows {max} at once (Busy at once: {max})")
+}
+
 pub fn no_place(busy: usize, max: usize) -> String {
-    let all = format!("{busy} leads and workers are already busy, and the project allows {max} at once (Busy at once: {max})");
+    let all = all_are_busy(busy, max);
     format!("{all}. Start this one when one finishes, or raise it with heel-settings")
 }
 

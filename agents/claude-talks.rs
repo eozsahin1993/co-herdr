@@ -476,11 +476,6 @@ mod tests {
             (noon, "", false),
         ] {
             assert_eq!(Claude.was_told(folder, since as f64, text), was, "{since} {text}");
-            assert_eq!(
-                shell(r#"agent_was_told "$1" "$2" "$3""#, &[folder, &since.to_string(), text], "").0,
-                was,
-                "in shell: {since} {text}"
-            );
         }
     }
 

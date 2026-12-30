@@ -1,9 +1,9 @@
 //! `heel start-worker`: a lead's worker, in a new tab of its worktree. What it does with which words is at the top of the heel-kickoff
-//! skill's start-worker.sh, which runs it.
+//! skill's start-worker.sh, which runs it. What the start of a lead has in common with that is here too: see ../lead/.
 
-mod data;
-mod logic;
-mod view;
+pub mod data;
+pub mod logic;
+pub mod view;
 
 use crate::agents::Agent;
 use crate::ask::{forget, go_on_as, herdr, Failed};
@@ -13,7 +13,7 @@ use data::Place;
 use std::process::exit;
 
 /// Why it ends here, as it's said, and with which status.
-struct Stop(String, i32);
+pub struct Stop(pub String, pub i32);
 
 impl From<String> for Stop {
     fn from(why: String) -> Self {
@@ -27,14 +27,14 @@ impl From<Failed> for Stop {
     }
 }
 
-type Done = Result<Vec<String>, Stop>;
+pub type Done = Result<Vec<String>, Stop>;
 
 pub fn worker(words: &[&str]) -> ! {
     end("start-worker", start_worker(words))
 }
 
 /// What it says goes to the coordinator or the lead that ran the script of that name.
-fn end(script: &str, done: Done) -> ! {
+pub fn end(script: &str, done: Done) -> ! {
     match done {
         Ok(lines) => {
             lines.iter().for_each(|line| print(line));
@@ -89,7 +89,7 @@ fn start_worker(words: &[&str]) -> Done {
 }
 
 /// Where this runs, and what agents run on there.
-fn here() -> Result<(Place, &'static dyn Agent), Stop> {
+pub fn here() -> Result<(Place, &'static dyn Agent), Stop> {
     if !herdr::is_there() {
         return Err(view::NO_HERDR.to_owned().into());
     }
@@ -104,7 +104,7 @@ fn here() -> Result<(Place, &'static dyn Agent), Stop> {
 }
 
 /// What one is to run on. Nothing is made before that is known to be fine.
-fn model(place: &Place, agent: &dyn Agent, script: &str, role: Role, given: logic::Given) -> Result<logic::Model, Stop> {
+pub fn model(place: &Place, agent: &dyn Agent, script: &str, role: Role, given: logic::Given) -> Result<logic::Model, Stop> {
     let model = place.model(role, given)?.map_err(|word| view::no_word(role, &word))?;
     let note = data::check(agent, &model).map_err(|why| view::refused(&why))?;
     if !note.is_empty() {

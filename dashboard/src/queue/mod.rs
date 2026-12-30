@@ -45,7 +45,7 @@ pub fn run(words: &[&str]) -> ! {
 }
 
 /// Each with whether it can start now, or what it waits for. With `next`, only those that can.
-fn list(repo: &Repo, next: bool) -> Said<Vec<String>> {
+pub fn list(repo: &Repo, next: bool) -> Said<Vec<String>> {
     if !data::is_there() {
         return Ok(vec![]);
     }
@@ -64,7 +64,7 @@ fn found(branch: &str) -> Said<Entry> {
     all.into_iter().find(|entry| entry.is(branch)).ok_or_else(|| view::isnt_queued(branch))
 }
 
-fn brief(branch: &str) -> Said<String> {
+pub fn brief(branch: &str) -> Said<String> {
     found(branch)?.brief().map(str::to_owned).ok_or_else(|| view::has_no_brief(branch))
 }
 

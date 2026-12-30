@@ -8,7 +8,7 @@ pub mod claude_logs;
 #[cfg_attr(not(test), allow(dead_code, reason = "for bin/heel and bin/init.sh, once they have moved"))]
 pub mod claude_meets;
 #[path = "claude-starts.rs"]
-#[cfg_attr(not(test), allow(dead_code, reason = "for start-lead.sh, bin/heel and bin/resume.sh, once they have moved"))]
+#[cfg_attr(not(test), allow(dead_code, reason = "for bin/heel and bin/resume.sh, once they have moved"))]
 pub mod claude_starts;
 #[path = "claude-talks.rs"]
 #[cfg_attr(not(test), allow(dead_code, reason = "for sweep.sh and bin/resume.sh, once they have moved"))]
@@ -70,7 +70,6 @@ pub trait Agent: Sync {
     fn starts(&self, topic: &Topic) -> std::result::Result<Start, String>;
 
     /// The same to go on with a conversation of its own: what comes before the rest then. None if it can't.
-    #[cfg_attr(not(test), expect(dead_code, reason = "start-lead.sh is the first that needs it, once that has moved"))]
     fn resumes(&self, _talk: &str) -> Option<Vec<String>> {
         None
     }

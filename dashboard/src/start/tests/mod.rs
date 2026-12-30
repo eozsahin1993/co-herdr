@@ -156,6 +156,14 @@ fn it_gets_the_projects_permission_mode_and_model() {
 }
 
 #[test]
+fn it_gets_the_message_color() {
+    let w = lead("feat/x");
+    w.settings("- Message color: theme");
+    starts(&["tests"]);
+    assert_eq!(started(&w).1["theme"], "custom:heel-theme");
+}
+
+#[test]
 fn a_model_for_one_beats_the_setting() {
     let w = lead("feat/x");
     w.settings("- Worker model: sonnet high");
