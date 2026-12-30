@@ -2,6 +2,7 @@
 //! tests/test-handover.sh.
 
 use super::data::Lead;
+use super::logic::{weigh, Fields, Pull, Pushed};
 use super::{hands_over, view};
 use crate::shared::turn::{Handover, Notes, State};
 use crate::world::{and, World, BEGIN, MAIN};
@@ -267,6 +268,14 @@ fn a_github_out_of_reach_is_said() {
     its.w.commit("fix/y");
     its.w.reviewed("fix/y");
     its.isnt_ready("fix/y isn't pushed: it's at fix/y@2 here, and at no commit in the remote");
+    // Or at an earlier one.
+    let mut topic = its.lead.topic(&State::Ready).ok().flatten().unwrap();
+    topic.pull = Pull::Unread(Pushed::At(Some("fix/y@1".to_owned())));
+    let (wrong, _) = weigh(&State::Ready, &Fields::read(FIELDS), Some(&topic));
+    assert_eq!(
+        view::wrong(&wrong),
+        "Nothing was handed over:\n- fix/y isn't pushed: it's at fix/y@2 here, and at fix/y@1 in the remote"
+    );
 }
 
 #[test]
