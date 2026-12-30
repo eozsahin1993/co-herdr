@@ -100,7 +100,8 @@ fn read(kind: &Kind, branch: &str, say: Say) -> Done {
 fn done(id: &str, said: Option<Verdict>) -> Result<(), String> {
     let is_verdict = said.is_some();
     let changed = reviews::alone(|| {
-        let review = reviews::read(id)?;
+        let is_no = said == Some(Verdict::Fix);
+        let review = reviews::read(id).filter(|review| !review.told || is_no)?;
         // As when a reviewer without the hook runs its command once more, since that failed.
         let again = review.said == said;
         let review = match said {
@@ -109,7 +110,7 @@ fn done(id: &str, said: Option<Verdict>) -> Result<(), String> {
             said => Review { said, said_at: Some(data::clock()), ..review },
         };
         let written = reviews::write(id, &review);
-        if review.said == Some(Verdict::Fix) && written.is_ok() {
+        if is_no && written.is_ok() {
             data::end_oks(&review);
         }
         Some((review, again, written))
@@ -163,6 +164,12 @@ fn ended(event: &Event) -> Vec<Value> {
             told.extend(or_later(id, settle(id, review, true))); // git couldn't take it before
             continue;
         }
+        if review.told {
+            if event.name() == "SessionEnd" {
+                reviews::end(id);
+            }
+            continue;
+        }
         let is_of = |agent: &str| data::is_in(id, &event.transcript_of(agent));
         match event.name() {
             "PostToolUse" if is_of(event.stopped()) => told.extend(finish(id, None)),
@@ -180,7 +187,7 @@ fn ended(event: &Event) -> Vec<Value> {
             }
             "SessionEnd" => {
                 told.extend(finish(id, None));
-                let _ = reviews::end(id, |review| review.said.is_none()); // a verdict that has just come waits for the next look
+                reviews::end(id);
             }
             _ => {}
         }
@@ -191,13 +198,18 @@ fn ended(event: &Event) -> Vec<Value> {
 /// The review that was begun last in that transcript. Of a reviewer that began another one, the older is over.
 fn latest<'a>(open: &'a [Open], transcript: &str) -> Option<&'a Open> {
     let at = |one: &&Open| one.1.at.unwrap_or_default();
-    open.iter().filter(|(id, _)| data::is_in(id, transcript)).max_by(|one, other| at(one).total_cmp(&at(other)))
+    let mut newest: Vec<_> = open.iter().collect();
+    newest.sort_by(|one, other| at(other).total_cmp(&at(one)));
+    newest.into_iter().find(|(id, _)| data::is_in(id, transcript))
 }
 
 /// Ends it with that verdict, or asks for one, once. Without one it has no reviewer any more, but a later answer of the same one still
 /// counts.
 fn answered((id, review): &Open, event: &Event) -> Option<Value> {
     let said = event.verdict();
+    if review.told && said != Some(Verdict::Fix) {
+        return None;
+    }
     if said.is_none() && !event.is_again() && !review.ended {
         return Some(json!({"decision": "block", "reason": view::NO_VERDICT}));
     }

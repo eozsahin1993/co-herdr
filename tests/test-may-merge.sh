@@ -156,6 +156,9 @@ a_yes_leaves_a_mark_and_a_no_takes_it_off() {
   exits 1 "$may_merge" feat/x main; has "no   pull request #7 is at ${head:0:7}"; [[ ! -e $mark ]] || fail "the mark is still there after a no about another commit"
 }
 
+# waits <file of a review>: whether git still has to take its verdict. The file of a check stays after that.
+waits() { [[ $(jq -r .said "$1" 2>/dev/null || true) == [of]* ]]; }
+
 # What it says counts once git has it. Something can keep git's settings locked when the reviewer ends.
 no_while_a_verdict_isnt_kept_yet() {
   ready; local reviews="$HOME/.config/heel/state/reviews"; mkdir -p "$reviews"
@@ -168,7 +171,7 @@ no_while_a_verdict_isnt_kept_yet() {
   # That of another topic is no matter here.
   verdict feat/y fix; passes "$may_merge" feat/x "$head"
   # Once git can, it counts at once.
-  verdict feat/x fix; rm "$repo/.git/config.lock"; refused "no final check has passed ${head:0:7}: "; [[ ! -e $reviews/1-1.json ]] || fail "it's still there"
+  verdict feat/x fix; rm "$repo/.git/config.lock"; refused "no final check has passed ${head:0:7}: "; waits "$reviews/1-1.json" \&\& fail "it still waits"
   verdict feat/x ok 5; passes "$may_merge" feat/x "$head"
   # Two of the same commit: the later one counts, whichever has the first id.
   verdict feat/x ok 6 1-2; verdict feat/x fix 7 1-1; refused "no final check has passed"
@@ -186,7 +189,7 @@ an_ok_that_waited_doesnt_undo_a_later_no() {
   git push -q origin feat/x; git config --unset branch.feat/x.coordChecked
   begins() { passes env CLAUDE_PID=$$ "$review" check feat/x; id=$(sed -n 's/^Review \([0-9-]*\):.*/\1/p' <<<"$out"); }
   begins; first=$id; : >"$lock"; exits 1 "$review" "done" "$first" ok; has "the verdict isn't kept yet"; rm "$lock"
-  begins; passes "$review" "done" "$id" fix; [[ -e $HOME/.config/heel/state/reviews/$first.json ]] || fail "the first doesn't wait any more"
+  begins; passes "$review" "done" "$id" fix; ! waits "$HOME/.config/heel/state/reviews/$first.json" || fail "the first still waits"
   refused "no final check has passed ${head:0:7}: "; equals "$(git config --get branch.feat/x.coordSentBack)" "$head"
 }
 
@@ -209,7 +212,7 @@ a_verdict_that_was_cut_off_still_counts() {
         run "$may_merge" feat/x "$head"
         if [[ $said == fix ]]; then lacks "yes "; equals "$(git config --get branch.feat/x.coordSentBack) $(git config --get branch.feat/x.coordChecked)" "$head "
         elif [[ $out != *"yes  pull"* ]]; then fail "$how at $name: $out"; fi
-        [[ ! -e $HOME/.config/heel/state/reviews/$id.json ]] || fail "$said, $how at $name: it still waits"
+        ! waits "$HOME/.config/heel/state/reviews/$id.json" || fail "$said, $how at $name: it still waits"
       done
     done
   done

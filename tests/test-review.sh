@@ -89,6 +89,9 @@ the_final_check_passes_or_sends_it_back() {
   reads coordinator c1 check; row reviewing
   ends coordinator c1 $'All fine.\nverdict: ok'
   equals "$(mark coordChecked)" "$(git rev-parse feat/x)"; equals "$(mark coordReviewed)" none; row "your review"
+  # That one is asked something, and finds a mistake.
+  ends coordinator c1 "Because of that test."; equals "$(mark coordChecked)" "$(git rev-parse feat/x)"
+  ends coordinator c1 $'It never runs.\nverdict: fix'; equals "$(mark coordChecked) $(mark coordSentBack)" "none $(git rev-parse feat/x)"
   reads coordinator c2 check; ends coordinator c2 $'CI is red.\nVerdict: fix.'
   equals "$(mark coordSentBack)" "$(git rev-parse feat/x)"; equals "$(mark coordChecked)" none; row "to check"
   reads coordinator c3 check; ends coordinator c3 "verdict: ok"; equals "$(mark coordSentBack)" none
@@ -149,7 +152,7 @@ what_a_reviewer_says_next_is_seen() {
   until [[ $(mark coordChecked) == "$head" && $(mark coordVerdict) == "$head ok "* ]]; do sleep 0.05; done; sleep 0.3
   [[ -e $file ]] || fail "the file went while it was changed"
   says '.said = "fix" | .said_at += 5000'; rm "$state/review-file.lock"; wait "$pid"
-  equals "$(mark coordChecked) $(mark coordSentBack)" "none $head"; [[ ! -e $file ]] || fail "it's still there"
+  equals "$(mark coordChecked) $(mark coordSentBack)" "none $head"; equals "$(jq -c '[.told, .said]' "$file")" "[true,null]"
   # A verdict comes while something else is written there.
   reads coordinator c2 check; file="$state/reviews/$id.json"; ln -s "$$ " "$state/review-file.lock"
   ends coordinator c2 "verdict: fix" & pid=$!

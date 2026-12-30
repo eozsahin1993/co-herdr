@@ -4,7 +4,7 @@
 use super::git::At;
 use super::{lock, Failed, Result, Why};
 use crate::shared::kept::One;
-use crate::shared::review::Review;
+use crate::shared::review::{Kind, Review};
 use crate::system::{load, save};
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
@@ -59,24 +59,31 @@ pub fn begin(process: Option<i64>, review: &Review) -> Result<String> {
     Ok(id)
 }
 
-/// Its file goes, if that is so of what is in it by now. Else that is left, and told.
-pub fn end(id: &str, is_over: impl Fn(&Review) -> bool) -> Result<Option<Review>> {
-    alone(|| {
-        let left = read(id).filter(|review| !is_over(review));
-        if left.is_none() {
-            remove(id);
+/// The review of a session that ends. A verdict that has just come stays, for the next look.
+pub fn end(id: &str) {
+    let _ = alone(|| {
+        if read(id).is_none_or(|review| review.said.is_none()) {
+            remove(id)
         }
-        left
-    })
+    });
 }
 
-/// To be called under `alone`.
-pub fn remove(id: &str) {
+fn remove(id: &str) {
     let _ = fs::remove_file(file(id));
+}
+
+/// Its verdict is no matter any more, as git has it or another one counts. Of a final check the file stays for a later no, as long as its
+/// commit is the one that git has. To be called under `alone`.
+pub fn put_away(id: &str, review: &Review) {
+    let told = Review { ended: true, told: true, said: None, said_at: None, ..review.clone() };
+    if review.kind != Some(Kind::Check) || At(review.repo()).is_gone() || write(id, &told).is_err() {
+        remove(id);
+    }
 }
 
 /// Those of agents that were killed go. Of one whose process isn't known, nobody can tell. And one with a verdict waits until git has
 /// that: it can be a no to a commit that passed before. But not for a repository that is gone.
+/// Nor does one that is told, once its commit is no matter to git any more.
 pub fn clear() {
     let is_gone = |id: &str| {
         let process = id.split('-').next().and_then(|process| process.parse::<libc::pid_t>().ok()).unwrap_or(-1);
@@ -84,5 +91,14 @@ pub fn clear() {
         process != 0 && (process < 0 || unsafe { libc::kill(process, 0) } != 0)
     };
     let waits = |id: &str| read(id).is_some_and(|review| review.said.is_some() && !At(review.repo()).is_gone());
-    let _ = alone(|| all().iter().filter(|id| is_gone(id) && !waits(id)).for_each(|id| remove(id)));
+    let is_other = |review: &Review, name| {
+        let mark = At(review.repo()).surely_mark(review.branch.as_deref().unwrap_or_default(), name);
+        mark.is_ok_and(|mark| mark != review.commit)
+    };
+    let is_old = |id: &str| {
+        let told = read(id).filter(|review| review.told);
+        told.is_some_and(|review| ["coordChecked", "coordSentBack"].iter().all(|name| is_other(&review, name)))
+    };
+    let over: Vec<_> = all().into_iter().filter(|id| is_gone(id) || is_old(id)).collect();
+    let _ = alone(|| over.iter().filter(|id| !waits(id)).for_each(|id| remove(id)));
 }

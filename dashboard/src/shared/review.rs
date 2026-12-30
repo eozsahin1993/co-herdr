@@ -37,6 +37,8 @@ object! {
         pub said: Option<Verdict>,
         /// When it gave that, as `at`.
         pub said_at: Option<f64>,
+        /// Git has had its verdict. Its reviewer can still take that back with a no, for which they needn't read the change again.
+        pub told: bool,
     }
 }
 

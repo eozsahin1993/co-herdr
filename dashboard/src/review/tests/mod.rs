@@ -125,7 +125,12 @@ fn open(w: &World) -> (usize, usize) {
     (labels, files)
 }
 
+/// Without those of which git has had the verdict: they only wait for a later no.
 fn files(w: &World) -> Vec<(String, Value)> {
+    all_files(w).into_iter().filter(|(_, review)| review["told"] != true).collect()
+}
+
+fn all_files(w: &World) -> Vec<(String, Value)> {
     let files = fs::read_dir(w.folder().join("heel/state/reviews")).into_iter().flatten().flatten();
     files
         .map(|file| (file.file_name().into_string().unwrap(), serde_json::from_slice(&fs::read(file.path()).unwrap()).unwrap()))
@@ -488,6 +493,65 @@ fn without_a_verdict_it_is_asked_for_once() {
     assert_eq!(answers(&w, Lead, "a1", "Done waiting.", false), [] as [Value; 0]);
     answers(&w, Lead, "a1", "verdict: ok", false);
     assert_eq!((kept(&w), files(&w)), ([true, false, false], vec![]));
+}
+
+/// As when it's asked something, and finds a mistake then. An ok needs another look at the change.
+#[test]
+fn a_reviewer_can_take_its_ok_back() {
+    let w = topic();
+    let id = reads(&w, Coordinator, "c1", "check");
+    let says_so = |w: &World, said: &str| {
+        let told = answers(w, Coordinator, "c1", said, false);
+        assert_eq!((told, open(w), files(w)), (vec![], (0, 0), vec![]), "{said}");
+        kept(w)
+    };
+    assert_eq!(says_so(&w, "verdict: ok"), [false, true, false]);
+    // Nothing else that it says matters, nor what else happens in that session.
+    for said in ["Because of the test.", "verdict: ok"] {
+        assert_eq!(says_so(&w, said), [false, true, false]);
+    }
+    for name in ["Stop", "StopFailure", "Interrupt"] {
+        assert_eq!(event(&w, Coordinator, name, running(&[])), [] as [Value; 0], "{name}");
+    }
+    assert_eq!(says(&["done", &id, "ok"]), (view::runs_not(&id), 1));
+    assert_eq!(says_so(&w, "On second thought, no.\nverdict: fix"), [false, false, true]);
+    assert_eq!(says_so(&w, "verdict: ok"), [false, false, true]);
+    // Nor does its ok of before come back after another one's.
+    reads(&w, Coordinator, "c2", "check");
+    answers(&w, Coordinator, "c2", "verdict: ok", false);
+    assert_eq!(kept(&w), [false, true, false]);
+    // Without the hook, with git's settings locked first.
+    w.with("config-locked");
+    assert_eq!(says(&["done", &id, "fix"]).1, 1);
+    w.without("config-locked");
+    assert_eq!(event(&w, Coordinator, "Stop", running(&[])), [] as [Value; 0]);
+    assert_eq!((kept(&w), files(&w)), ([false, false, true], vec![]));
+    // It goes with the session.
+    assert_eq!(all_files(&w).len(), 2);
+    event(&w, Coordinator, "SessionEnd", json!({}));
+    assert_eq!(all_files(&w), []);
+}
+
+/// Else they would become more and more in a session that goes on for weeks, and its hook reads them at each turn.
+#[test]
+fn one_that_was_told_goes_once_its_commit_is_no_matter() {
+    let w = topic();
+    let ids = [("c1", "ok"), ("c2", "fix")].map(|(agent, said)| {
+        let id = reads(&w, Coordinator, agent, "check");
+        answers(&w, Coordinator, agent, &format!("verdict: {said}"), false);
+        id
+    });
+    let has = |w: &World| ids.each_ref().map(|id| all_files(w).iter().any(|(name, _)| name.starts_with(id.as_str())));
+    reads(&w, Lead, "a1", "diff");
+    assert_eq!(has(&w), [true, true]);
+    w.commit("feat/x");
+    w.push("feat/x");
+    reads(&w, Coordinator, "c3", "check");
+    assert_eq!(has(&w), [true, true]);
+    answers(&w, Coordinator, "c3", "verdict: ok", false);
+    w.mark("feat/x", "coordSentBack", "");
+    reads(&w, Lead, "a2", "diff");
+    assert_eq!((has(&w), kept(&w)), ([false, false], [false, true, false]));
 }
 
 #[test]

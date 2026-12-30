@@ -196,6 +196,9 @@ If git can't take a verdict, as when something else is writing its settings, it 
 tries again. So does `may-merge.sh`, which says no until that has worked. By then the same commit can have been checked once more:
 the later verdict counts, and a no wherever it can't be told which one is later. `branch.<branch>.coordVerdict` has the time for that.
 
+The reviewer of a final check can take its ok back later, as when it finds a mistake while it's asked something: a `verdict: fix` counts as
+long as its session runs. For an ok it has to read the change again.
+
 CI counts only where it ran on the branch itself, or on an earlier name of it. This repo first tries a commit on a branch under
 `try/`, where a run never fails. So no run under such a name counts, and no topic can be called that.
 

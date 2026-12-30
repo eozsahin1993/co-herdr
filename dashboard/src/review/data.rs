@@ -122,7 +122,7 @@ pub fn has_more(tree: &str) -> bool {
 const LAST: &str = "coordVerdict";
 
 /// Has git keep what that review says now, or what it said before if git couldn't take that, unless another one counts in its place. Then
-/// its file goes. One at a time, as git can take several seconds: an ok that was looked at before a no came must not be written after it.
+/// its file is put away. One at a time, as git can take several seconds: an ok that was looked at before a no came must not be written after it.
 pub fn settle(id: &str, now: Option<&Review>) -> Result<()> {
     let waits = || reviews::read(id).filter(|review| review.said.is_some());
     locked("review", || {
@@ -133,7 +133,14 @@ pub fn settle(id: &str, now: Option<&Review>) -> Result<()> {
                 keep(&review)?;
             }
             // Its reviewer can say something else meanwhile, and that waits in the same file.
-            next = reviews::end(id, |now| (&now.said, now.said_at) == (&review.said, review.said_at))?;
+            next = reviews::alone(|| {
+                let now = reviews::read(id)?;
+                let is_same = (&now.said, now.said_at) == (&review.said, review.said_at);
+                if is_same {
+                    reviews::put_away(id, &now);
+                }
+                (!is_same).then_some(now)
+            })?;
             again = true;
         }
         Ok(())
@@ -160,8 +167,8 @@ fn is_outdone(review: &Review, again: bool) -> Result<bool> {
 /// The oks for the same commit that git couldn't take yet are over with a no: they were there before it, whatever they say of their time.
 /// To be called under `reviews::alone`.
 pub fn end_oks(no: &Review) {
-    let is_ok = |id: &String| reviews::read(id).is_some_and(|one| one.said == Some(Verdict::Ok) && one.is_like(no));
-    reviews::all().iter().filter(|id| is_ok(id)).for_each(|id| reviews::remove(id));
+    let all = reviews::all().into_iter().filter_map(|id| reviews::read(&id).map(|one| (id, one)));
+    all.filter(|(_, one)| one.said == Some(Verdict::Ok) && one.is_like(no)).for_each(|(id, one)| reviews::put_away(&id, &one));
 }
 
 /// The verdict that git has of its commit.
