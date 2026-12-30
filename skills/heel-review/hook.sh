@@ -27,7 +27,8 @@ source "$here/../../dashboard/binary.sh"
 if [[ -x $program ]]; then run_program review-hook; fi
 
 # It isn't there, as after an update, and getting it can take longer than Claude Code gives a hook. Then no verdict is taken. That
-# must never help a commit through: an earlier ok for the same one doesn't count any more.
+# must never help a commit through: an earlier ok for the same one doesn't count any more. Nor does its own, if its reviewer had said ok
+# before and only answers something else now: nobody can tell that here from one that has just found something.
 input=$(cat)
 fetch_later
 # asks <filter>: of what Claude Code says.

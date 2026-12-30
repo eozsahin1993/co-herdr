@@ -95,7 +95,8 @@ a_hook_is_ended_while_it_gets_the_program() {
   rm "$T/bin/curl" "$T/bin/mktemp"; publish "$copy"; again; local has program; locked
   program=$(bash -c 'source "$1"; echo "$program"' _ "$copy/dashboard/binary.sh"); [[ ! -e $program ]] || fail "it's there"
   "$hook" <"$T/input" >"$T/answer" 2>&1 & its=$!
-  until [[ -x $program ]]; do sleep 0.05; done; sleep 0.7
+  # The hook ends by itself if it never comes, or if this test's folder is gone.
+  until [[ -x $program ]]; do kill -0 "$its" 2>/dev/null || fail "it never got the program" "$(cat "$T/answer")"; sleep 0.05; done; sleep 0.7
   kill -TERM "$its"; sleep 0.2; unlocked; wait "$its" || fail "it failed" "$(cat "$T/answer")"
   is_known; equals "$(kept .asked)" 1; [[ $(cat "$T/answer") == *'"hookEventName":"Stop"'* ]] || fail "$(cat "$T/answer")"
 }
