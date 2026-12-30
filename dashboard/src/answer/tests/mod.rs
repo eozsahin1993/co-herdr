@@ -3,6 +3,7 @@
 use super::answers;
 use super::logic::No;
 use super::view::why_not;
+use crate::tell_agent::logic::Told;
 use crate::world::World;
 use serde_json::json;
 
@@ -32,7 +33,7 @@ fn done(w: &World) -> (usize, usize) {
 #[test]
 fn it_closes_the_question_and_sends_the_answer() {
     let w = asks();
-    assert_eq!(answers("feat-x", "blue, but darker"), Ok(()));
+    assert_eq!(answers("feat-x", "blue, but darker"), Ok(Told::Typed));
     assert_eq!(done(&w), (1, 1));
     let said = "herdr agent prompt feat-x From the coordinator: the user answered your question through me. I closed it only to get this \
                 to you; they didn't decline it. Their answer: blue, but darker";
@@ -45,7 +46,7 @@ fn a_question_is_closed_with_the_key_of_its_kind() {
     let w = lead("blocked");
     w.agent("w1:p1", json!({"agent": "other"}));
     w.says("screen-w1:p1", "PICK ONE: blue, red\n");
-    assert_eq!(answers("feat-x", "blue"), Ok(()));
+    assert_eq!(answers("feat-x", "blue"), Ok(Told::Typed));
     assert_eq!((w.called("herdr agent send-keys feat-x ctrl+x"), done(&w)), (1, (0, 1)));
 }
 
@@ -54,7 +55,7 @@ fn a_question_is_closed_with_the_key_of_its_kind() {
 fn it_presses_again_if_the_first_did_nothing() {
     let w = asks();
     w.says("esc-fails", "1");
-    assert_eq!(answers("feat-x", "blue"), Ok(()));
+    assert_eq!(answers("feat-x", "blue"), Ok(Told::Typed));
     assert_eq!(done(&w), (2, 1));
     let w = asks();
     w.says("esc-fails", "9");
@@ -95,7 +96,7 @@ fn it_never_closes_an_approval() {
 fn an_idle_one_just_gets_the_answer() {
     for status in ["idle", "done"] {
         let w = lead(status);
-        assert_eq!(answers("feat-x", "blue"), Ok(()));
+        assert_eq!(answers("feat-x", "blue"), Ok(Told::Typed));
         assert_eq!(done(&w), (0, 1));
         assert_eq!(
             w.called("herdr agent prompt feat-x From the coordinator: the user answered your question through me. Their"),
@@ -118,7 +119,14 @@ fn an_answer_that_doesnt_arrive_is_said() {
     let w = asks();
     w.with("prompt-fails");
     let no = answers("feat-x", "blue").unwrap_err();
-    let said = "answer: herdr agent prompt: agent_blocked. feat-x may not have the answer: look with herdr agent read feat-x";
+    let failed = "answer: herdr agent prompt: agent_blocked. feat-x didn't get it";
+    let said = format!("{failed}. Its question is closed now, but it doesn't have the answer: run answer.sh again");
     assert_eq!(why_not("feat-x", &no), said);
+    assert_eq!(done(&w).0, 1);
+    // Then it's idle, so that only tells it.
+    let no = answers("feat-x", "blue").unwrap_err();
+    assert_eq!(why_not("feat-x", &no), format!("{failed}. It doesn't have the answer: run answer.sh again"));
+    w.without("prompt-fails");
+    assert_eq!(answers("feat-x", "blue"), Ok(Told::Typed));
     assert_eq!(done(&w).0, 1);
 }

@@ -561,6 +561,7 @@ a_named_pull_request_hides_nothing_else() {
   jq -c '.ordered = 1772410000' "$T/through" >"$turns/feat-x.json"; verdict "read" feat/x "all in main, but $named"; rm "$turns/feat-x-tests.json"
   jq -c '.handover = {state: "stuck", at: 1772409600, turn: 1}' "$T/through" >"$turns/feat-x.json"; stays_with "its lead handed over as stuck at "
   jq -c '.turn.how = "died"' "$T/through" >"$turns/feat-x.json"; stays_with "its lead was in the middle of its work, or waits for a job"
+  jq -c '.orders = [{n: 1, at: 1772409600, text: "do it"}]' "$T/through" >"$turns/feat-x.json"; stays_with "its lead hasn't read yet what it was told last"
   : >"$turns/feat-x.json"; echo '{"version": 1, "session": "abc-1", "ordered": 1772409600}' >"$turns/feat-x-tests.json"; stays_with "nobody knows whether the user wrote to feat-x, "; rm "$turns/feat-x-tests.json"
   # Nor does it hide another pull request, or that nobody can tell the rest.
   cp "$T/through" "$turns/feat-x.json"; git branch -q feat/z; git push -q origin feat/z; pull open feat/z 9
@@ -655,6 +656,7 @@ one_whose_lead_is_not_through_is_left_to_the_coordinator() {
   # Not if the lead asks about its own topic, as the user has just told it to, nor once they said that it can be merged.
   passes "$sweep" --check w1 --but w1; equals "$out" "feat-x: done (all in main)"
   git config branch.feat/x.coordMergeWhen "$(($(date +%s) + 5))"; verdict "done" feat/x "all in main"; git config --unset branch.feat/x.coordMergeWhen
+  sleep 1  # of the same second nobody knows what came first
   passes "$sweep" --check w1; has "feat-x: done (all in main, but the user wrote to it at "
   passes "$sweep" --remove w1; has "w1 feat-x: removed"
 }

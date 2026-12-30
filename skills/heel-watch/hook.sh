@@ -19,6 +19,8 @@
 # once more only if it did hand over then and has gone on since, but not each time that a schedule of its own
 # begins a turn without a new commit. Never if the user wrote to it since the coordinator did, if a job of its
 # own still runs or a wake-up is due, or if the topic is on hold.
+# What the agent was told with tell-agent.sh counts as read once it's in a prompt. If it couldn't be typed into its pane, or was lost
+# there, the agent gets it from here: with the next prompt or answer, or at the end of the turn, which goes on with it then.
 # In doubt it does nothing, and the agent goes on without it. It fails only if the program is missing and can't be fetched. It says so
 # once in two minutes. In between it doesn't ask for it again, unless a session begins, and only leaves its marks.
 #

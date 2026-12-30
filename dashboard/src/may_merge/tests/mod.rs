@@ -1,7 +1,9 @@
 //! What may-merge.sh goes by, and how it says it. What it finds in a repository, with the reviews and the CI runs, is in
 //! tests/test-may-merge.sh, with the real git.
 
-use super::logic::{by_answers, by_talks, by_their_word, earlier_names, maybe_leads, not_green, told, works_at_push, If, No};
+use super::logic::{
+    by_answers, by_talks, by_their_word, by_unread, earlier_names, maybe_leads, not_green, told, works_at_push, If, No,
+};
 use super::view;
 use crate::shared::agent::Agent;
 use crate::shared::ci::{Check, Last, LastEnd, Run};
@@ -44,6 +46,10 @@ fn a_word_to_a_lead_is_about_all_that_its_worktree_has_had() {
     // What they answered is no more than an if, and only about this one.
     let answered = |lead: &str| If::Answered(format!("the user wrote to {lead}"));
     assert_eq!(by_answers(all(), &topic()), [answered("feat-x"), answered("feat-y")]);
+    // Nor is what the lead hasn't read, also if the user said since then that this can be merged.
+    let unread = |lead: &str| If::Unread(lead.into(), format!("the user wrote to {lead}"));
+    let merge = Branch { merge_when: "200".into(), ..topic() };
+    assert_eq!(by_unread(all(), &merge), [unread("feat-x"), unread("feat-y")]);
 }
 
 #[test]

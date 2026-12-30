@@ -1,6 +1,6 @@
 ---
 name: heel-watch
-description: "Wait for a lead or a worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, pass the user's answer on to a blocked lead, write down that the user wants to review a topic or says it can be merged, check that a topic may be merged, and list the leads to read or wait for again. Use as a coordinator after briefing a lead, when one is blocked, when the user says who reviews or merges a topic, right before each merge, and at each start, restart or compaction; and as a lead after briefing a worker or pushing a branch."
+description: "Wait for a lead or a worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, tell one of them something and hear whether it was read, pass the user's answer on to a blocked lead, write down that the user wants to review a topic or says it can be merged, check that a topic may be merged, and list the leads to read or wait for again. Use as a coordinator after briefing a lead, when one is blocked, when the user says who reviews or merges a topic, right before each merge, and at each start, restart or compaction; and as a lead after briefing a worker or pushing a branch."
 user-invocable: false
 ---
 
@@ -10,6 +10,21 @@ Don't poll. After each prompt to an agent and each push, start one background
 wait and act when it returns. A coordinator waits for its leads, and a lead for its
 own workers and its branch's CI. The scripts are in this skill's folder; run the two
 waits with the Bash tool's `run_in_background`.
+
+## Telling one something
+
+```bash
+<skill dir>/tell-agent.sh <agent> '<text>'        # or - for a text from stdin
+```
+
+As a coordinator to a lead, and as a lead to a worker. It puts before it who it's from, and says what came of it:
+
+- `has read it`.
+- `is working`: it reads it between two steps, or right after this turn.
+- `is blocked`: its question stays open, and it gets this with the user's answer, or at the end of its turn. Don't send it again.
+
+If it fails, it says whether to look at its pane or to send it again. Otherwise start a wait, with `--next` for a blocked one: it
+returns when the turn after that is over, and names what the agent hasn't read. The brief itself goes with `herdr agent prompt`.
 
 ## A lead or a worker
 
@@ -83,7 +98,8 @@ option for `gh pr merge` that takes that commit and no later one. It says `no` t
 wrote to the lead since you last did, or to a worker of that lead, whether they are still there or not. Then ask the lead what came of it,
 or the user: a word of theirs that it can be merged, kept with `topic.sh`, ends that. For a lead without the
 hook that writes this down it's an `if`: look with `wait-agent.sh <lead> --now`. What they answered in its pane, to a
-question of the lead's own, is an `if` in their words: it's a no if they are against it.
+question of the lead's own, is an `if` in their words: it's a no if they are against it. What you told the lead and it hasn't read
+yet is an `if` too: if it matters for this merge, wait until it has.
 
 ## What the user said about a topic
 

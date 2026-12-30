@@ -10,7 +10,8 @@
 #   yes  the pull request, and the option that merges that commit and no later one
 # Without a yes, the coordinator's hook lets no merge through.
 # That the user wrote to the lead since the coordinator did is a no, whether that lead is still there or not. It goes by what
-# the lead's hook wrote down (dashboard/src/shared/turn.rs). For a lead without that hook it's an if. So is what they answered to its questions.
+# the lead's hook wrote down (dashboard/src/shared/turn.rs). For a lead without that hook it's an if. So is what they answered to its questions, and what
+# that lead was told and hasn't read.
 #
 # The program does it: dashboard/src/may_merge/.
 set -euo pipefail

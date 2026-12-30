@@ -13,6 +13,7 @@
 //!     heel queue <words>...                     the topics that wait for a place, for skills/heel-kickoff/queue.sh
 //!     heel hook [begun]                         writes down the turns of a lead or a worker, for skills/heel-watch/hook.sh
 //!     heel handover <state>                     a lead hands over, for skills/heel-watch/handover.sh
+//!     heel tell-agent <agent> <text>            tells it that, for skills/heel-watch/tell-agent.sh
 //!     heel wait-agent <agent> <words>...        waits until its turn is over, for skills/heel-watch/wait-agent.sh
 //!     heel answer <agent> <answer>              the user's answer to its question, for skills/heel-watch/answer.sh
 //!     heel watch-ci <branch>...                 waits until CI has finished on one, for skills/heel-watch/watch-ci.sh
@@ -63,6 +64,7 @@ mod shown;
 mod start;
 mod sweep;
 mod system;
+mod tell_agent;
 mod text;
 mod time;
 mod topic;
@@ -160,6 +162,7 @@ fn main() {
         ["hook", ref words @ ..] => hook::run(words),
         ["quiet", ref words @ ..] => quiet::run(words),
         ["handover", ref words @ ..] => handover::run(words),
+        ["tell-agent", ref words @ ..] => tell_agent::run(words),
         ["wait-agent", ref words @ ..] => wait_agent::run(words),
         ["answer", ref words @ ..] => answer::run(words),
         ["watch-ci", ref branches @ ..] => watch_ci::run(branches),

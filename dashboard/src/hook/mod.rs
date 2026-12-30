@@ -14,7 +14,7 @@ use std::process::exit;
 pub fn run(words: &[&str]) -> ! {
     let begun = words.first() == Some(&"begun");
     let note = view::sent_back(&clone().join("skills/heel-watch/handover.sh").to_string_lossy());
-    let hook = data::Hook::called(note);
+    let hook = data::Hook::called(note, view::kept);
     if !begun {
         data::stays();
     }

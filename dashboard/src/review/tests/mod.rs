@@ -927,6 +927,28 @@ fn a_no_takes_a_yes_for_a_merge_back() {
     }
 }
 
+/// The later one counts, and ends a no that still waits for git, also if its reviewer began before that was said. But if git can't take
+/// it at once either, nobody knows that it came after the no was read: then the no does.
+#[test]
+fn an_ok_after_the_no_of_another_reviewer_counts_if_git_takes_it() {
+    for is_locked in [true, false] {
+        let w = topic();
+        reads(&w, Coordinator, "b", "check");
+        reads(&w, Coordinator, "a", "check");
+        w.with("config-locked");
+        answers(&w, Coordinator, "a", "verdict: fix", false);
+        assert_eq!(kept(&w), [false, false, false]);
+        if !is_locked {
+            w.without("config-locked");
+        }
+        w.state().now += 60.0;
+        answers(&w, Coordinator, "b", "verdict: ok", false);
+        w.without("config-locked");
+        assert!(is_all_kept(&w.common(), "feat/x"));
+        assert_eq!((kept(&w), files(&w)), ([false, !is_locked, is_locked], vec![]), "{is_locked}");
+    }
+}
+
 /// An older Heel doesn't say since when what git has counts.
 #[test]
 fn an_ok_that_waited_doesnt_undo_a_no_of_an_unknown_time() {

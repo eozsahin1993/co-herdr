@@ -1,7 +1,7 @@
 //! What the hook is given and asks for: Claude Code's event, what agents/claude.sh and herdr have set for the session, git for the
 //! branch, and what is written down. It's also what writes that, and what tells herdr.
 
-use super::logic::{after, as_one, event, is_sent_back, may_owe, read, sends_back, words, Event, Then, Who};
+use super::logic::{after, along, as_one, event, is_sent_back, may_owe, read, words, Event, Then, Who, Word};
 use crate::ask::{git, herdr, run_on, turns};
 use crate::settings::{in_force, logic::catalog::Key};
 use crate::shared::turn::Role;
@@ -30,11 +30,13 @@ pub struct Hook {
     pub pause: Duration,
     /// What one that is sent back is told.
     pub note: String,
+    /// How it's given what it was told and couldn't read in its pane.
+    pub kept: fn(&[Word]) -> String,
 }
 
 impl Hook {
     /// As it's called now.
-    pub fn called(note: String) -> Self {
+    pub fn called(note: String, kept: fn(&[Word]) -> String) -> Self {
         let set = |name| env::var(name).ok().filter(|value| !value.is_empty());
         let mut input = vec![];
         let _ = io::stdin().read_to_end(&mut input);
@@ -46,6 +48,7 @@ impl Hook {
             role: if set("HEEL_WORKER").is_some() { Role::Worker } else { Role::Lead },
             pause: pause("TURN_BEGUN_AFTER", 2),
             note,
+            kept,
         }
     }
 
@@ -98,18 +101,22 @@ impl Hook {
         // git is asked only if the rest of it is so, and before the file is locked.
         let may = |over| self.role == Role::Lead && turns::notes(file).record().is_some_and(|record| may_owe(record, over));
         let head = over.filter(|over| may(over)).and_then(|_| unheld(file));
-        let mut goes_on = false;
+        let (mut goes_on, mut given) = (false, vec![]);
         let written = turns::change(file, |record| {
             goes_on = over.zip(head.as_deref()).is_some_and(|(over, head)| is_sent_back(record, over, head));
             if goes_on {
                 record.asked = Some(record.turn.as_ref().and_then(|turn| turn.n).unwrap_or(1));
             } else {
-                after(record, &who, input["session_id"].as_str(), &event, now());
+                given = after(record, &who, input["session_id"].as_str(), &event, now());
             }
         });
         match written {
             // Only once that is written down, so that it can't go round in circles.
-            Ok(()) if goes_on => return Some(sends_back(&self.note)),
+            Ok(()) if goes_on => return Some(along("Stop", &self.note)),
+            Ok(()) if !given.is_empty() => {
+                let name = input["hook_event_name"].as_str().unwrap_or_default();
+                return Some(along(name, &(self.kept)(&given)));
+            }
             Ok(()) => {}
             // Any other end of a session changes nothing that somebody goes by.
             Err(_) if matches!(event, Event::Ended { by_the_user: false }) => {}

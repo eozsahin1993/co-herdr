@@ -481,10 +481,13 @@ fn start(files: &mut Files, name: &str) -> Said {
     Said::json(&json!({}))
 }
 
-/// `prompt-fails`: it asks something just now. With `leads-run` the agent works from then on, and keeps its own record of that prompt, as
+/// `prompt-fails`: it asks something just now, and herdr says so from then on if there is `blocked` in it. With `leads-run` the agent works from then on, and keeps its own record of that prompt, as
 /// Claude Code writes it.
 fn prompt(files: &mut Files, name: &str, said: &str) -> Said {
-    if files.has("prompt-fails") {
+    if let Some(how) = files.text("prompt-fails") {
+        if how == "blocked" {
+            files.change("agents", |agents| each(agents, "name", name, |agent| agent["agent_status"] = json!("blocked")));
+        }
         return Said::fails(1, "agent_blocked");
     }
     if files.has("leads-run") {

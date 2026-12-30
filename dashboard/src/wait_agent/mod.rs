@@ -265,13 +265,13 @@ impl Wait<'_> {
                 return Ok(());
             }
             let mut stands = if self.hooks { self.its.seen().stands() } else { Stands::Over };
-            if stands == Stands::Runs {
-                // herdr says it's over, and the hook doesn't. Either it was killed, which herdr finds out in a moment, or the hook is late.
-                if self.lost_hooks() {
-                    self.dead(&[])?;
-                    self.hooks = false;
-                    continue;
-                }
+            // herdr says it's over, and the hook doesn't. Either it was killed, which herdr finds out in a moment, or the hook is late.
+            if stands == Stands::Runs && self.lost_hooks() {
+                self.dead(&[])?;
+                self.hooks = false;
+                continue;
+            }
+            if stands == Stands::Runs || self.hooks && self.its.seen().has_unread() {
                 looks += 1;
                 if looks <= data::hook_looks() {
                     pause(data::HOOK_PAUSE);

@@ -64,6 +64,11 @@ impl Seen {
         }
     }
 
+    /// Whether its next turn comes any moment, as something was typed into its pane that it hasn't read. If it doesn't come, that's lost.
+    pub fn has_unread(&self) -> bool {
+        self.record().is_some_and(|record| record.unread().any(|order| !order.kept))
+    }
+
     pub fn is_unfinished(&self) -> bool {
         self.record().is_some_and(Record::is_unfinished)
     }

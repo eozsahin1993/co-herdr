@@ -87,6 +87,7 @@ fn judge(commit: &str, found: &mut Found) -> Result<(), No> {
         }
     }
     logic::by_answers(agents.answers(), &topic).iter().for_each(|only| found.only_if(only));
+    logic::by_unread(agents.unread(), &topic).iter().for_each(|only| found.only_if(only));
     agents.without_hook(branch).iter().for_each(|only| found.only_if(only));
 
     let pull = data::pull(branch)?;

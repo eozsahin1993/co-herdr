@@ -48,12 +48,13 @@ When things pull apart, the first of these that says something decides:
   conventional-commit type, with a slug of about 15 characters, as the sidebar is
   narrow. The lead's name, its folder and its workspace's label are `<type>-<slug>`.
 - **More on the same topic**, such as a follow-up or a change after review, goes
-  to its lead with `herdr agent prompt`, as long as its worktree stands.
+  to its lead with the heel-watch skill's `tell-agent.sh`, as long as its worktree stands. It says
+  whether the lead has read it, and keeps it for one that is blocked. Then wait as ever.
 - **Inside the topic, the lead decides**: whether to open workers in tabs of
   their own, how to review, how to fix CI. Don't start, prompt or watch workers.
 
-Begin every prompt to a lead with "From the coordinator:". Whatever else was
-typed in its pane is then the user's. Never put a lead in a pane beside your own
+It puts "From the coordinator:" before it. Begin any other prompt to a lead with that too: whatever
+else was typed in its pane is then the user's. Never put a lead in a pane beside your own
 or in the main checkout, and never give one `--remote-control`: only the
 `heel` command starts coordinators.
 

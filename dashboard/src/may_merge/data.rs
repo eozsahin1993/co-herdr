@@ -7,7 +7,7 @@ use crate::ask::{github, herdr, turns, Failed, Result};
 use crate::shared::ci::{Last, Went};
 use crate::shared::pull::Pull;
 use crate::shared::topic::Branch;
-use crate::shared::turn::{answers, talks, Its, Talk};
+use crate::shared::turn::{answers, talks, unread, Its, Talk};
 use crate::time::now;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -49,6 +49,10 @@ impl Agents {
 
     pub fn answers(&self) -> Vec<Talk> {
         answers(&self.all, now())
+    }
+
+    pub fn unread(&self) -> Vec<Talk> {
+        unread(&self.all, now())
     }
 
     fn has_hooks(&self, agent: &str) -> bool {

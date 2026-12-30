@@ -1,12 +1,13 @@
 //! hook.sh in a made-up world, with a real file for the turns. With the real git, handover.sh and wait-agent.sh it's in
 //! tests/test-turns.sh, and what agents/claude.sh starts and herdr is told in tests/test-restart.sh.
 
+mod orders;
 mod restart;
 mod turns;
 
 use super::data::Hook;
 use super::logic::Then;
-use super::view::sent_back;
+use super::view::{kept, sent_back};
 use crate::ask::turns as files;
 use crate::shared::turn::{By, Handover, How, Notes, Record, Role, State};
 use crate::world::{and, World};
@@ -56,7 +57,7 @@ impl Its {
         let (file, start) = (Some(self.file.clone()), self.start.clone());
         let pid = Some(i64::from(std::process::id()));
         let note = sent_back("/heel/skills/heel-watch/handover.sh");
-        Hook { input: input.to_string(), file, start, pid, role: self.role.clone(), pause: Duration::ZERO, note }
+        Hook { input: input.to_string(), file, start, pid, role: self.role.clone(), pause: Duration::ZERO, note, kept }
     }
 
     /// The hook gets that event, a second after the one before.
