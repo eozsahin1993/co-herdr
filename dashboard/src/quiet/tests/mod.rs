@@ -59,7 +59,7 @@ fn without_notes_its_screen_says_whether_a_job_runs() {
     assert_eq!(quiet(), ["read feat-x blocked"]);
 }
 
-/// By the kind that herdr says it is. One that it knows and Heel doesn't is read as Claude Code.
+/// By the kind that herdr says it is. One that it knows and Heel doesn't is read as Claude Code, which can be wrong, so that is said.
 #[test]
 fn leads_of_all_kinds_are_each_read_their_own_way() {
     let w = World::new();
@@ -68,14 +68,21 @@ fn leads_of_all_kinds_are_each_read_their_own_way() {
         ("w2", "other", "auto mode on · 1 shell · ↓ to manage"),
         ("w3", "claude", "auto mode on · 1 shell · ↓ to manage"),
         ("w4", "claude", "jobs: 1"),
-        ("w5", "codex", "auto mode on · 1 shell · ↓ to manage"),
+        ("w5", "nobody", "auto mode on · 1 shell · ↓ to manage"),
+        ("w6", "nobody", "its own way to say that a job runs"),
+        ("w7", "", "nothing"),
     ] {
         w.topic(space, &format!("feat/{space}"), "idle");
         w.agent(&format!("{space}:p1"), json!({"agent": kind}));
         w.says(&format!("screen-{space}:p1"), screen);
     }
-    let lines = ["wait feat-w1 idle", "read feat-w2 idle", "wait feat-w3 idle", "read feat-w4 idle", "wait feat-w5 idle"];
-    assert_eq!(quiet(), lines);
+    let unknown = "idle runs on nobody, which Heel doesn't know: see in its pane whether a job of its own still runs";
+    let lines = ["wait feat-w1 idle", "read feat-w2 idle", "wait feat-w3 idle", "read feat-w4 idle"].map(str::to_owned);
+    let of_nobody = [format!("wait feat-w5 {unknown}"), format!("read feat-w6 {unknown}"), "read feat-w7 idle".to_owned()];
+    assert_eq!(quiet(), [&lines[..], &of_nobody].concat());
+    // What herdr says of it needs no screen.
+    w.agent("w6:p1", json!({"agent_status": "blocked"}));
+    assert_eq!(quiet()[5], "read feat-w6 blocked");
 }
 
 #[test]

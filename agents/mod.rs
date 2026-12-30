@@ -106,10 +106,11 @@ pub trait Agent: Sync {
         false
     }
 
-    /// The pull requests that were opened or worked with in the conversation with that id. None if the agent doesn't note them.
+    /// The pull requests that were opened or worked with in the conversation with that id. None if the agent doesn't note them. Fails if
+    /// that can't be told, as when the conversation isn't there: then the worktree stays, as one of them may still be open.
     #[cfg_attr(not(test), expect(dead_code, reason = "sweep.sh is the first that needs it, once that has moved"))]
-    fn pulls(&self, _talk: &str) -> BTreeSet<Pull> {
-        BTreeSet::new()
+    fn pulls(&self, _talk: &str) -> Result<BTreeSet<Pull>> {
+        Ok(BTreeSet::new())
     }
 }
 
@@ -178,12 +179,13 @@ mod tests {
         for agent in ALL {
             assert_eq!(of(agent.kind()).unwrap().kind(), agent.kind());
         }
-        for kind in ["", "load", "codex", "Claude", "../agents/claude", "claude.sh"] {
-            let why = format!("Heel doesn't work with the agent {kind} yet, only with: claude");
+        let known = ALL.iter().map(|agent| agent.kind()).collect::<Vec<_>>().join(", ");
+        for kind in ["", "load", "nobody", "Claude", "../agents/claude", "claude.sh"] {
+            let why = format!("Heel doesn't work with the agent {kind} yet, only with: {known}");
             assert_eq!(of(kind).err(), Some(why));
         }
         assert_eq!(
-            [Some("claude"), Some("other"), Some("codex"), None].map(|kind| seen(kind).kind()),
+            [Some("claude"), Some("other"), Some("nobody"), None].map(|kind| seen(kind).kind()),
             ["claude", "other", "claude", "claude"]
         );
     }

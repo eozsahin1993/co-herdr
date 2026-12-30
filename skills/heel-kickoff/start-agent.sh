@@ -29,6 +29,10 @@ setting() {
 # Which agent leads and workers run on: the project's `Agent:`, or the default.
 kind=$(setting Agent)
 use_agent "${kind:-$default_agent}" || die "nothing was started: change Agent in the settings of $repo with heel-settings, or remove it"
+# The program has to know it too: else nobody could read what its leads do, however well they start.
+if [[ $agent_kind != "$default_agent" ]] && ! told=$("$settings_sh" --project "$repo" check Agent "$agent_kind" 2>&1); then
+  die "${told%%$'\n'*}. Nothing was started: change Agent in the settings of $repo with heel-settings, or remove it"
+fi
 # This may run in a coordinator, whose environment isn't meant for whom it starts.
 agent_clean_env
 
