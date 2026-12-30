@@ -84,7 +84,7 @@ fn what_is_open_decides() {
     ] {
         assert_eq!(keep.verdict(), Verdict::Keep, "{keep:?}");
     }
-    for ask in [Reason::MoreOnGitHub, Reason::NotMerged, but(More::Unknown(Unknown::Asked("no answer".into()), None))] {
+    for ask in [Reason::MoreOnGitHub, Reason::NotMerged, but(More::Unknown(Unknown::Asked("no answer".into()), vec![]))] {
         assert_eq!(ask.verdict(), Verdict::Ask, "{ask:?}");
     }
     for read in [More::Branch("feat/y".into()), More::Linked(8, "feat/y".into()), More::Left("it was cut off".into())] {
@@ -153,12 +153,12 @@ fn each_topic_has_a_line() {
     assert_eq!(view::line(&tree("w1", "feat-x"), None, "main"), columns("keep", "?", "can't tell what's open in it"));
     let unknown = Unknown::Lead("feat-x".into(), "/turns/feat-x.json".into());
     assert_eq!(
-        line(Reason::Merged(How::Pull(7), Some(More::Unknown(unknown, Some(Box::new(More::Branch("feat/y".into())))))), Some("feat/x")),
+        line(Reason::Merged(How::Pull(7), Some(More::Unknown(unknown, vec![More::Branch("feat/y".into()), More::Left("it was cut off".into())]))), Some("feat/x")),
         columns(
             "ask",
             "feat/x",
             "pull request #7 is merged, but nobody can tell whether its lead has another pull request open: what the hook of \
-             feat-x wrote down can't be read: /turns/feat-x.json. Also, its lead has feat/y too, with commits in no merged pull request"
+             feat-x wrote down can't be read: /turns/feat-x.json. Also, its lead has feat/y too, with commits in no merged pull request. Also, it was cut off"
         )
     );
 }

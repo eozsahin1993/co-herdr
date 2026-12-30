@@ -53,12 +53,16 @@ fn in_use(why: &Use) -> String {
     }
 }
 
+fn unread(file: &str) -> String {
+    format!(
+        "nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are \
+         settled, delete that: {file}"
+    )
+}
+
 fn open(more: &More) -> String {
     match more {
-        More::Unread(file) => format!(
-            "nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both \
-             are settled, delete that: {file}"
-        ),
+        More::Unread(file) => unread(file),
         More::Pull(number, branch) => format!("its lead has pull request #{number} open too, from {branch}"),
         More::Branch(branch) => format!("its lead has {branch} too, with commits in no merged pull request"),
         More::Linked(number, branch) => {
@@ -69,7 +73,7 @@ fn open(more: &More) -> String {
                 Unknown::Lead(lead, file) => format!("what the hook of {lead} wrote down can't be read: {file}"),
                 Unknown::Asked(why) => why.clone(),
             };
-            let also = also.as_ref().map_or(String::new(), |also| format!(". Also, {}", open(also)));
+            let also: String = also.iter().map(|also| format!(". Also, {}", open(also))).collect();
             format!("nobody can tell whether its lead has another pull request open: {why}{also}")
         }
         More::Left(why) => why.clone(),
@@ -104,7 +108,15 @@ pub fn unknown(tree: &Tree) -> String {
 }
 
 pub const NEVER: &str = "it can't be dropped while that is so";
-pub const CANT_LIST: &str = "can't tell all that would be lost, so it can't be dropped";
+
+/// `file`: the one of a worker, if that is why. `reason`: what was said already.
+pub fn cant_drop(file: Option<&str>, reason: &str) -> String {
+    match file.map(unread) {
+        None => "can't tell all that would be lost, so it can't be dropped".to_owned(),
+        Some(why) if why == reason => "it can't be dropped before that".to_owned(),
+        Some(why) => format!("it can't be dropped yet: {why}"),
+    }
+}
 
 pub fn would_lose(lost: &Lost, into: &str, state: &str) -> String {
     let lines = |what: &str, all: &[String], limit: usize| {
@@ -155,6 +167,10 @@ pub fn did(tree: &Tree, did: &Did, into: &str) -> String {
         Did::Busy => "keep (an agent in it is working or blocked), left alone".to_owned(),
         Did::Turned => "its lead had another turn meanwhile, left alone".to_owned(),
         Did::Changed => "it has changed since the user saw what would be lost, left alone".to_owned(),
+        Did::CantDrop(file) => {
+            let why = file.as_deref().map_or("can't tell all that would be lost".to_owned(), unread);
+            format!("it can't be dropped ({why}), left alone")
+        }
         Did::CantRead => "can't read its commits, left alone".to_owned(),
         Did::CantTell => "can't tell what's open in it, left alone".to_owned(),
     };

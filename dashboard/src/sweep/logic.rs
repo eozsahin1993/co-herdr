@@ -127,7 +127,7 @@ pub enum More {
     /// Its conversation has that open pull request, or a worker's has: it can have opened it, or only named it.
     Linked(i64, String),
     /// Its conversations can't be asked for any. With what else there is: the user decides by all of it.
-    Unknown(Unknown, Option<Box<More>>),
+    Unknown(Unknown, Vec<More>),
     /// It isn't through, or the user has the last word with it, as those words say.
     Left(String),
 }
@@ -231,6 +231,8 @@ pub enum Did {
     Turned,
     /// It isn't as the user saw it any more.
     Changed,
+    /// Nobody can tell the user all that they would lose. With that file of a worker, if that is why.
+    CantDrop(Option<String>),
     CantRead,
     CantTell,
 }

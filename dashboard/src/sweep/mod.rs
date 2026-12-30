@@ -100,11 +100,19 @@ fn check(place: &Place, tree: &Tree, say: Say) -> Result<bool> {
         return Ok(false);
     };
     // The state first: what changes while the rest is listed then stops the drop.
-    match told(place.state(tree, branch).and_then(|state| Ok((state, place.lost(tree, branch)?)))) {
-        Some((state, lost)) => say(&view::would_lose(&lost, &place.into, &state)),
-        None => say(view::CANT_LIST),
+    match state(place, tree, branch).and_then(|state| Ok((state, told(place.lost(tree, branch)).ok_or(None)?))) {
+        Ok((state, lost)) => say(&view::would_lose(&lost, &place.into, &state)),
+        Err(file) => say(&view::cant_drop(file.as_deref(), &why)),
     }
     Ok(false)
+}
+
+/// What the user can agree to lose. If nobody can tell that, it fails, with the file of a worker if that is why.
+fn state(place: &Place, tree: &Tree, branch: &str) -> std::result::Result<String, Option<String>> {
+    match told(place.unread(tree)).ok_or(None)? {
+        Some(file) => Err(Some(file)),
+        None => told(place.state(tree, branch)).ok_or(None),
+    }
 }
 
 /// Its branch, if it can go with the user's yes.
@@ -143,10 +151,11 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
     if let (Why::Dropped(seen), true) = (why, verdict != Verdict::Done) {
         let Some(branch) = told(can_be_dropped(place, tree, &judged)) else { return Ok(Did::CantTell) };
         if let Some(branch) = branch {
-            if told(place.state(tree, branch)).as_deref() != Some(*seen) {
-                return Ok(Did::Changed);
+            match state(place, tree, branch) {
+                Ok(now) if now == *seen => all_the_same = true,
+                Ok(_) => return Ok(Did::Changed),
+                Err(file) => return Ok(Did::CantDrop(file)),
             }
-            all_the_same = true;
         }
     }
     let goes = all_the_same || verdict == Verdict::Done || verdict == Verdict::Read && *why == Why::Named;

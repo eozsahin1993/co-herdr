@@ -204,8 +204,8 @@ impl Place {
         let linked = match self.linked(&known, merged, &done)? {
             Ok(linked) => linked,
             Err(unknown) => {
-                let also = unmerged.map_or_else(|| self.left(branch, &agents), |unmerged| Ok(Some(unmerged)))?;
-                return Ok(Some(More::Unknown(unknown, also.map(Box::new))));
+                let also = unmerged.into_iter().chain(self.left(branch, &agents)?).collect();
+                return Ok(Some(More::Unknown(unknown, also)));
             }
         };
         if linked.is_some() || unmerged.is_some() {
@@ -306,14 +306,16 @@ impl Place {
         Ok(Lost { files, ignored, commits, pull: self.open(branch)?, hold: self.is_on_hold(branch)? })
     }
 
-    /// A short sum of all that `lost` says, which changes with any commit, there or on GitHub, with what is in its files, with a hold,
-    /// and with its pull request. Fails while a worker's file can't be read: that is the reason then, and what else speaks for the topic
-    /// isn't said, such as what the user wrote to its lead.
-    pub fn state(&self, tree: &Tree, branch: &str) -> Result<String> {
+    /// The file of a worker there that can't be read. What the user wrote, to that one or to the lead, may be lost then too, and `lost`
+    /// doesn't say so.
+    pub fn unread(&self, tree: &Tree) -> Result<Option<String>> {
         let (_, agents) = turns::in_tree(&tree.path, tree.lead(), &HashSet::new())?;
-        if let Some(file) = unread(&known(&agents)) {
-            return Err(Failed::new(file, Why::Broken("this file of a worker can't be read".to_owned())));
-        }
+        Ok(unread(&known(&agents)))
+    }
+
+    /// A short sum of all that `lost` says, which changes with any commit, there or on GitHub, with what is in its files, with a hold,
+    /// and with its pull request.
+    pub fn state(&self, tree: &Tree, branch: &str) -> Result<String> {
         let at = At(&tree.path);
         let mut sum = Sum(Sha256::new());
         sum.add(at.head()?.as_bytes());

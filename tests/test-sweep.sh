@@ -287,6 +287,20 @@ and_when_the_branch_is_new_there() {
   passes "$sweep" --remove w1; still_on_github
 }
 
+# A topic isn't dropped while a worker's file in it can't be read. That is said whatever else is open there, or the user is stuck.
+a_file_that_keeps_a_topic_is_named_whatever_else_is_open() {
+  local state open file="$repo/.git/worktrees/feat-x/turns/feat-x-tests.json" why="nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are settled, delete that:"
+  topic; commit "$path"; mkdir -p "${file%/*}"
+  for open in "commits in no merged pull request" "pull request #7 is open" "on hold" "uncommitted files"; do
+    case $open in pull*) pull open feat/x 7 ;; "on hold") git config branch.feat/x.coordHold true ;; uncommitted*) touch "$path/new" ;; esac
+    rm -f "$file"; code; : >"$file"
+    exits 1 "$sweep" --check w1; has "feat-x: not finished ($open)"; has "it can't be dropped yet: $why $file"; lacks "state:"
+    passes "$sweep" --drop w1 "$state"; has "w1 feat-x: it can't be dropped ($why $file), left alone"; not_called "worktree remove"
+  done
+  # As it says.
+  rm "$file"; code; passes "$sweep" --drop w1 "$state"; has "w1 feat-x: removed"
+}
+
 a_drop_names_the_ignored_files() {
   topic; commit "$path"; printf '.env\nbuilt/\n' >"$path/.gitignore"
   mkdir "$path/built"; touch "$path/built/a" "$path/built/b" "$path/.env"
@@ -491,12 +505,13 @@ the_file_of_a_worker_that_cannot_be_read_keeps_it() {
   with_a_conversation; linked example/other 8
   # It can't be dropped before that, also not as the user has seen it earlier.
   commit "$path"; exits 1 "$sweep" --check feat-x; local state=${out##*state: }; [[ $state =~ ^[0-9a-f]{12}$ ]] || fail "no state: $out"
-  : >"$turns/feat-x-tests.json"; passes "$sweep" --drop feat-x "$state"; has "left alone"; not_called "worktree remove"; git merge -q feat/x; git push -q origin main feat/x
+  git merge -q feat/x; git push -q origin main feat/x
   local why="nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are settled, delete that: $turns/feat-x-tests.json"
   for how in : mark; do
     : >"$turns/feat-x-tests.json"; $how "$turns/feat-x-tests.json"; verdict keep feat/x "$why"
     passes "$sweep" --remove-done; equals "$out" ""; passes "$sweep" --remove feat-x; not_called "worktree remove"; exits 1 "$sweep" --check feat-x; has "not finished ($why)"
-    has "so it can't be dropped"; lacks "state:"
+    has "it can't be dropped before that"; lacks "state:"
+    passes "$sweep" --drop feat-x "$state"; has "feat-x: it can't be dropped ($why), left alone"; not_called "worktree remove"
   done
   # As it says.
   rm "$turns"/feat-x-tests.json*; verdict "done" feat/x "all in main"
@@ -572,6 +587,7 @@ check drop_leaves_one_that_is_in_use_by_now
 check a_commit_pushed_meanwhile_stays_on_github
 check and_with_remove_done
 check and_when_the_branch_is_new_there
+check a_file_that_keeps_a_topic_is_named_whatever_else_is_open
 check a_drop_names_the_ignored_files
 check a_finished_topic_goes_and_names_only_the_ignored_files_of_its_own
 check remove_done_takes_only_the_done_ones
