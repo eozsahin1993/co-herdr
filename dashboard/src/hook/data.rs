@@ -187,7 +187,14 @@ pub fn stays() {
     }
 }
 
-/// Undoes that, and nothing where it wasn't so.
+/// Only what is allowed in a signal handler.
+extern "C" fn is_over(_: libc::c_int) {
+    // SAFETY: it ends this program, whatever that does.
+    unsafe { libc::_exit(0) }
+}
+
+/// Undoes that, and nothing where it wasn't so. All is written down by then, so whoever ends it is told that nothing failed: hook.sh would
+/// leave a mark else.
 fn ends_again() {
     // SAFETY: as there.
     unsafe {
@@ -195,7 +202,7 @@ fn ends_again() {
             let mut now: libc::sigaction = std::mem::zeroed();
             libc::sigaction(signal, std::ptr::null(), &mut now);
             if now.sa_sigaction == goes_on as extern "C" fn(libc::c_int) as libc::sighandler_t {
-                libc::signal(signal, libc::SIG_DFL);
+                libc::signal(signal, is_over as extern "C" fn(libc::c_int) as libc::sighandler_t);
             }
         }
     }

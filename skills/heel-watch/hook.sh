@@ -45,13 +45,17 @@ if [[ ! -x $program && ${1:-} != begun ]]; then
   case $what in nothing|turn) ;; *) unknown ;; esac
   failed() { [[ $what != turn ]] || unknown; }
   # The download can take longer than Claude Code waits. So it runs in the background, as bash hears a signal only between two commands,
-  # and in a group of its own (set -m), so that all of it can be ended. If the program runs by then, it isn't: it finishes in a moment.
+  # and in a group of its own (set -m), so that all of it can be ended. If the program runs by then, it finishes in a moment, and what it
+  # asks isn't ended before that: without an answer it would write down something else.
   # shellcheck disable=SC2329  # the trap calls it
   ends() {
     trap '' HUP INT TERM
+    pid=${pid:-${!:-}}  # it may have just begun
     if [[ -n $pid ]]; then
+      kill "$pid" 2>/dev/null || true
+      local how=0; wait "$pid" 2>/dev/null || how=$?
       kill -- "-$pid" 2>/dev/null || true
-      if wait "$pid" 2>/dev/null; then exit 0; fi
+      [[ $how -ne 0 ]] || exit 0
     fi
     failed
     exit 1

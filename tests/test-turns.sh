@@ -98,6 +98,30 @@ a_hook_is_ended_while_it_gets_the_program() {
   is_known; equals "$(kept .asked)" 1; [[ $(cat "$T/answer") == *'"hookEventName":"Stop"'* ]] || fail "$(cat "$T/answer")"
 }
 
+# Then too it's ended as with the program there from the start: what it asks goes on, and what it has written down counts.
+one_that_got_the_program_is_ended_as_ever() {
+  lead; asks; cp "$TURN_FILE" "$T/kept"; local copy its; without_the_program; publish "$copy"; mkdir "$T/bin"
+  # On hold, a lead isn't sent back. The hook alone is ended while the program asks git for that.
+  git config branch.feat/x.coordHold true
+  printf '#!/bin/sh\ncase "$*" in *coordHold*) : >"%s"; sleep 0.7 ;; esac\nexec "%s" "$@"\n' "$T/asks" "$(command -v git)" >"$T/bin/git"; chmod +x "$T/bin/git"
+  echo '{"hook_event_name": "Stop"}' >"$T/input"; alone=1 ended_at "$T/asks" "$hook"; is_known; equals "$(kept '[.asked, .turn.how]')" '[null,"done"]'
+  # And while herdr, which is told how to start it again, gives no answer.
+  rm "$T/bin/git" "$copy"/dashboard/bin/heel-*; again; printf '#!/bin/sh\necho $$ >"%s"\nexec sleep 30\n' "$T/hangs" >"$T/bin/herdr"; chmod +x "$T/bin/herdr"
+  echo '{"hook_event_name": "Stop", "session_id": "abc-1"}' >"$T/input"; echo '{}' >"${TURN_FILE%.json}.settings.json"
+  HERDR_PANE_ID=w1 TURN_START='["claude", "--resume", "<conversation>"]' alone=1 ended_at "$T/hangs" "$hook"; is_known; equals "$(kept .turn.how)" '"done"'
+  its=$(cat "$T/hangs"); sleep 0.1; ! kill -0 "$its" 2>/dev/null || fail "what it asks herdr goes on"
+}
+
+# At the very moment at which the download begins, when the hook doesn't have its number yet.
+a_hook_is_ended_as_the_download_begins() {
+  lead; asks; local copy; without_the_program; mkdir "$T/bin"
+  printf '#!/bin/sh\necho $$ >"%s"\nexec sleep 30\n' "$T/hangs" >"$T/bin/curl"; chmod +x "$T/bin/curl"
+  # shellcheck disable=SC2016  # for the hook's own bash
+  echo 'trap '\''[[ $BASH_COMMAND != "pid=\$!" ]] || { : >"$ENDED"; kill -TERM $$; }'\'' DEBUG' >"$T/env"
+  ENDED="$T/ended" BASH_ENV="$T/env" PATH="$T/bin:$PATH" exits 1 "$hook" <<<'{"hook_event_name": "Stop"}'; [[ -e $T/ended ]] || fail "it wasn't ended then"
+  nobody_knows; sleep 1; [[ ! -e $T/hangs ]] || ! kill "$(cat "$T/hangs")" 2>/dev/null || fail "the download goes on"
+}
+
 # A review ends without the program too, as heel-review's hook.sh says it, and that comes before the download.
 without_the_program_a_review_ends_first() {
   lead; export HEEL_WORKER=1 HERDR_PANE_ID=w2; asks; local copy reviews one; without_the_program
@@ -410,6 +434,8 @@ check a_reviewer_without_a_verdict_is_asked_for_it
 check without_the_program_a_review_ends_first
 check without_the_program_it_asks_only_now_and_then
 check a_hook_is_ended_while_it_gets_the_program
+check one_that_got_the_program_is_ended_as_ever
+check a_hook_is_ended_as_the_download_begins
 check nothing_ends_it_before_the_program_runs
 check a_session_gets_one_hook_and_its_file
 finish

@@ -3,8 +3,13 @@
 use super::data::Wait;
 use super::logic::Next;
 use super::view;
+use crate::ask::github;
+use crate::shared::ci::{Last, LastEnd, Went};
 use crate::world::{and, World, MAIN};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 /// What GitHub has of a commit: each a workflow, how far it is, its number and what it ran for.
 fn runs(w: &World, all: &[(&str, &str, i64, &str)]) {
@@ -147,4 +152,87 @@ fn without_github_it_says_so_at_once() {
     w.with("not-github");
     let failed = Wait::begins(&["main"]).err().unwrap();
     assert!(failed.to_string().starts_with("gh repo view: none of the git remotes"), "{failed}");
+}
+
+/// may-merge.sh goes by ci-runs.sh, and handover.sh by `Went`: what one takes as green the other must too. On made-up runs, always the
+/// same ones.
+#[test]
+fn the_shell_sees_how_ci_went_as_the_program_does() {
+    let w = World::new();
+    let mut last: u64 = 7;
+    let mut any = |most: usize| {
+        last = (last * 1_103_515_245 + 12345) % (1 << 31);
+        usize::try_from(last >> 16).unwrap() % most
+    };
+    let hows = [
+        ("completed", "success"),
+        ("completed", "success"),
+        ("completed", "skipped"),
+        ("completed", "skipped"),
+        ("completed", "neutral"),
+        ("completed", "failure"),
+        ("completed", "cancelled"),
+        ("completed", "timed_out"),
+        ("in_progress", ""),
+        ("queued", ""),
+    ];
+    let on = [json!("feat/x"), json!("feat/x"), json!("feat/x"), json!("feat/other"), json!("try/x"), Value::Null];
+    let all: Vec<Vec<Value>> = (0..150)
+        .map(|_| {
+            // In some no run is for the branch itself.
+            let (many, from) = (any(5), [0, 0, 3, 4][any(4)]);
+            let run = |id: usize| {
+                let (how, on) = (hows[any(hows.len())], &on[from + any(5 - from)]);
+                let (event, name) = (["push", "pull_request", "schedule"][any(3)], ["checks", "docs"][any(2)]);
+                let (on, of) = (if any(12) == 0 { &Value::Null } else { on }, [json!(5), Value::Null][any(2)].clone());
+                json!({"workflowName": name, "workflowDatabaseId": of, "event": event, "headBranch": on, "status": how.0,
+                    "conclusion": how.1, "databaseId": any(90) * 10 + id})
+            };
+            (0..many).map(run).collect()
+        })
+        .collect();
+    let said = |last: &Last| {
+        let end = match &last.end {
+            LastEnd::Passed => "success",
+            LastEnd::Nothing => "nothing",
+            LastEnd::Unchecked => "unchecked",
+            LastEnd::Runs(how) | LastEnd::Wrong(how) => how,
+        };
+        format!("{end}\t{}\t{}\t{}\n", last.of, last.workflow, last.branch)
+    };
+    let mut here = String::new();
+    for runs in &all {
+        w.list("runs").clone_from(runs);
+        here += &match github::went("feat/x", MAIN).unwrap() {
+            Went::OnlyTried => "tried\n".to_owned(),
+            Went::Runs(runs) => runs.iter().map(said).collect(),
+        };
+        here += "--\n";
+    }
+    here += &format!("{}\n{}\n", view::only_tried("feat/x", MAIN), view::tried("try/x"));
+    assert_eq!(github::went("try/x", MAIN).unwrap(), Went::OnlyTried);
+    here += "tried\n";
+
+    let script = r#"set -euo pipefail; source "$0"
+        gh() {
+            local on="" query=""
+            while (( $# )); do case $1 in --branch) on=$2 ;; --jq) query=$2 ;; esac; shift; done
+            jq -r --arg on "$on" "map(select(\$on == \"\" or .headBranch == null or .headBranch == \$on)) | $query" <<<"$runs_there"
+        }
+        while IFS= read -r runs_there; do ci_runs feat/x "$1" | sed -E $'s/^(skipped|neutral)\t/nothing\t/'; echo --; done
+        ci_tried feat/x "$1"; ci_tried try/x "$1"; ci_runs try/x "$1""#;
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../skills/heel-watch/ci-runs.sh");
+    let mut bash = Command::new("bash");
+    let mut bash = bash.args(["-c", script, file, MAIN]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let lines: String = all.iter().map(|runs| format!("{}\n", json!(runs))).collect();
+    let mut stdin = bash.stdin.take().unwrap();
+    std::thread::spawn(move || stdin.write_all(lines.as_bytes()).unwrap());
+    let there = bash.wait_with_output().unwrap();
+    assert!(there.status.success());
+    assert_eq!(here, String::from_utf8(there.stdout).unwrap());
+    // Each kind was among them.
+    let kinds: BTreeSet<&str> = here.lines().map(|line| line.split('\t').next().unwrap()).collect();
+    for kind in ["success", "nothing", "unchecked", "failure", "cancelled", "timed_out", "in_progress", "queued", "tried"] {
+        assert!(kinds.contains(kind), "none was {kind}");
+    }
 }
