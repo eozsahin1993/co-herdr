@@ -3,11 +3,14 @@
 
 use super::{git, run, Failed, Result, Why};
 use crate::shared::turn::{changed, Its, Notes, Record};
-use crate::system::save;
+use crate::system::save_if;
 use crate::time::now;
 use serde_json::Value;
 use std::collections::HashSet;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{symlink, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::channel;
 use std::time::{Duration, UNIX_EPOCH};
 use std::{env, fs, io, thread};
 
@@ -18,16 +21,21 @@ pub fn file(agent: &str, folder: &str) -> PathBuf {
     place.join("turns").join(format!("{agent}.json"))
 }
 
-/// What is in it, null if that can't be read, and None if there is no such file.
-fn load(file: &Path) -> Option<Value> {
+/// What is in it, nothing if that can't be read, and None if there is no such file.
+fn text(file: &Path) -> Option<Vec<u8>> {
     match fs::read(file) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        text => Some(text.ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default()),
+        text => Some(text.unwrap_or_default()),
     }
 }
 
+/// What that says, or null.
+fn json(text: &[u8]) -> Value {
+    serde_json::from_slice(text).unwrap_or_default()
+}
+
 pub fn notes(file: &Path) -> Notes {
-    load(file).map_or(Notes::None, |file| Notes::of(&file))
+    text(file).map_or(Notes::None, |text| Notes::of(&json(&text)))
 }
 
 /// The files of all agents of the repository with that git folder, whether they are still there or not, given its branches.
@@ -131,9 +139,12 @@ fn started(pid: libc::pid_t) -> Option<String> {
     Some(began.trim_end().to_owned())
 }
 
+/// How long one waits for the others at most. A hook has 20 seconds for all that it does.
+const LIMIT: Duration = Duration::from_secs(10);
+
 /// One change at a time, and never half a file: others read it at any moment, and nobody else on this computer may.
 #[cfg_attr(not(test), expect(dead_code, reason = "hook.sh is the first that writes with it, once that has moved"))]
-pub fn change(file: &Path, change: impl FnOnce(&mut Record)) -> Result<()> {
+pub fn change(file: &Path, mut change: impl FnMut(&mut Record)) -> Result<()> {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let failed = |why: String| Failed::new(format!("turns/{name}"), Why::Broken(why));
     // With HEEL_ONLY_IN, as in the tests: never the file of the agent that runs them.
@@ -142,30 +153,49 @@ pub fn change(file: &Path, change: impl FnOnce(&mut Record)) -> Result<()> {
         return Err(failed("it's outside HEEL_ONLY_IN".to_owned()));
     }
     let said = |error: io::Error| failed(error.to_string());
-    fs::create_dir_all(file.parent().unwrap_or(file)).map_err(said)?;
-    let mut lock = file.as_os_str().to_owned();
-    lock.push(".lock");
-    let lock = Lock::take(PathBuf::from(lock)).map_err(said)?;
-    let done = save(file, &changed(load(file), now(), change)).map_err(said);
-    drop(lock);
-    done
+    let _lock = Lock::take(file, LIMIT).map_err(said)?;
+    // Who can't write something down empties the file, if need be without the lock. That counts, so it's looked at again.
+    for _ in 0..10 {
+        let was = text(file);
+        let new = changed(was.as_deref().map(json), now(), &mut change);
+        if save_if(file, &new, || text(file) == was).map_err(said)? {
+            return Ok(());
+        }
+    }
+    Err(failed("it changes again and again".to_owned()))
 }
 
-/// A folder that is there while someone changes the file: turn.sh takes the same one.
-struct Lock(PathBuf);
+/// Held by one that changes a file: turn.sh takes the same one. It's the system's own, on a file in that folder: it's free again as soon
+/// as that is closed, also if who had it is killed. So nobody has to guess whether a lock still counts.
+struct Lock {
+    /// A script that began before there was this lock goes by a folder at that place: it makes one, and takes away one that has been
+    /// there for two seconds, whoever has it by then. It can do neither with a link.
+    link: PathBuf,
+    _lock: fs::File,
+}
 
 impl Lock {
-    /// It's held for a moment only. If it's still there after two seconds, who made it was killed.
-    fn take(lock: PathBuf) -> io::Result<Self> {
-        for tries in 1..=100 {
-            match fs::create_dir(&lock) {
+    fn take(file: &Path, limit: Duration) -> io::Result<Self> {
+        let folder = file.parent().ok_or(io::ErrorKind::NotFound)?;
+        fs::create_dir_all(folder)?;
+        let lock = fs::OpenOptions::new().append(true).create(true).mode(0o600).open(folder.join(".lock"))?;
+        let lock = held(lock, limit)?;
+        let mut link = file.as_os_str().to_owned();
+        link.push(".lock");
+        let link = PathBuf::from(link);
+        for tries in 1..=200 {
+            match symlink("held", &link) {
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                made => return made.map(|()| Lock(lock)),
+                _ => return Ok(Lock { link, _lock: lock }), // some disks have no links: then it goes without
             }
-            if tries % 40 == 0 {
-                let _ = fs::remove_dir(&lock);
+            // A link there is from somebody who was killed. A folder is from such a script, and is gone within a moment, unless that was
+            // killed.
+            if fs::remove_file(&link).is_err() {
+                if tries % 100 == 0 {
+                    let _ = fs::remove_dir(&link);
+                }
+                thread::sleep(Duration::from_millis(50));
             }
-            thread::sleep(Duration::from_millis(50));
         }
         Err(io::ErrorKind::TimedOut.into())
     }
@@ -173,8 +203,26 @@ impl Lock {
 
 impl Drop for Lock {
     fn drop(&mut self) {
-        let _ = fs::remove_dir(&self.0);
+        let _ = fs::remove_file(&self.link);
     }
+}
+
+/// That file, once nobody else has the lock on it. The system lets those who wait have it one after the other.
+fn held(file: fs::File, limit: Duration) -> io::Result<fs::File> {
+    let (tell, hear) = channel();
+    thread::spawn(move || {
+        // SAFETY: a file that stays open during the call.
+        while unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                let _ = tell.send(Err(error));
+                return;
+            }
+        }
+        // If nobody waits for it any more, this closes it.
+        let _ = tell.send(Ok(file));
+    });
+    hear.recv_timeout(limit).map_err(|_| io::ErrorKind::TimedOut)?
 }
 
 /// turn.sh has the same in shell, for the scripts that haven't moved. Both are held to the same here, on the same files.
@@ -185,6 +233,7 @@ mod tests {
     use serde_json::json;
     use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    use std::time::Instant;
 
     /// A folder for one test, which is gone after it.
     struct Folder(PathBuf);
@@ -408,7 +457,7 @@ mod tests {
                 } else {
                     change(&file, |record| record.agent = Some("feat-x".to_owned())).unwrap();
                 }
-                let mut new = load(&file).unwrap();
+                let mut new = json(&text(&file).unwrap());
                 // At which moment is no matter.
                 if new["user_wrote"].as_f64().is_some_and(|at| (now() - at).abs() < 60.0) {
                     new["user_wrote"] = json!("now");
@@ -452,17 +501,138 @@ mod tests {
         assert!(shells.iter_mut().all(|shell| shell.wait().unwrap().success()));
         assert_eq!(notes(&file).record().unwrap().turn.as_ref().unwrap().n, Some(150));
         assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(fs::read_dir(folder.0.join("turns")).unwrap().count(), 1, "something was left there");
+        assert_eq!(left(&folder), [".lock", "feat-x.json"]);
+    }
+
+    /// What is in the folder after all of it.
+    fn left(folder: &Folder) -> Vec<String> {
+        let files = fs::read_dir(folder.0.join("turns")).unwrap();
+        let mut names: Vec<_> = files.map(|file| file.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    }
+
+    /// turn.sh's change with a jq that takes that long, as on a computer with too much to do.
+    fn slowly(folder: &Folder, seconds: &str, filter: &str) -> Command {
+        let script = r#"jq() { if [[ $* == *-nc* ]]; then : >"$file.began"; sleep "$SLOW"; fi; command jq "$@"; }"#;
+        let mut slow = shell(&folder.file(), &format!("{script}\nturn_change \"$file\" '{filter}' ''"));
+        slow.env("SLOW", seconds);
+        slow
+    }
+
+    /// Waits until that is there.
+    fn comes(path: &Path) {
+        let began = Instant::now();
+        while fs::symlink_metadata(path).is_err() {
+            assert!(began.elapsed() < Duration::from_secs(60), "{} never came", path.display());
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Who had waited for two seconds took the lock from whoever had it by then, and one of the two changes was lost.
+    #[test]
+    fn nobody_takes_the_lock_from_a_slow_one() {
+        for slow_in_shell in [true, false] {
+            let folder = Folder::new();
+            let file = folder.file();
+            let slow = || {
+                if slow_in_shell {
+                    assert!(slowly(&folder, "3", ".owed = true").status().unwrap().success());
+                } else {
+                    let slowly = |record: &mut Record| {
+                        fs::write(folder.0.join("turns/feat-x.json.began"), "").unwrap();
+                        thread::sleep(Duration::from_secs(3));
+                        record.owed = true;
+                    };
+                    change(&file, slowly).unwrap();
+                }
+            };
+            thread::scope(|scope| {
+                scope.spawn(slow);
+                comes(&folder.0.join("turns/feat-x.json.began"));
+                scope.spawn(|| says(&file, r#"turn_change "$file" '.told = 5' ''"#));
+                scope.spawn(|| change(&file, |record| record.ordered = Some(6.0)).unwrap());
+                // One that began before there was this lock, as in turn.sh then.
+                let older = r#"for i in {1..45}; do ! mkdir "$file.lock" 2>/dev/null || echo in; (( i % 40 )) || rmdir "$file.lock" 2>/dev/null || true; sleep 0.05; done"#;
+                scope.spawn(|| assert_eq!(says(&file, older), ""));
+            });
+            let its = notes(&file);
+            let its = its.record().unwrap();
+            assert_eq!((its.owed, its.told, its.ordered), (true, Some(5.0), Some(6.0)), "slow in shell: {slow_in_shell}");
+        }
+    }
+
+    /// The system frees the lock, and nobody waits for one that is dead.
+    #[test]
+    fn one_that_was_killed_as_it_wrote_stops_nobody() {
+        let folder = Folder::new();
+        let file = folder.file();
+        for in_shell in [true, false] {
+            // It gets no further than the link, and is one process then, but for that which waits for the lock.
+            let script = r#"ln() { command ln "$@"; exec sleep 100; }"#;
+            let mut slow = shell(&file, &format!("{script}\nturn_change \"$file\" '.owed = true' ''"));
+            let mut slow = std::os::unix::process::CommandExt::process_group(&mut slow, 0).spawn().unwrap();
+            comes(&folder.0.join("turns/feat-x.json.lock"));
+            // SAFETY: the group of the process that was just started.
+            unsafe { libc::killpg(slow.id() as libc::pid_t, libc::SIGKILL) };
+            slow.wait().unwrap();
+            assert!(fs::symlink_metadata(folder.0.join("turns/feat-x.json.lock")).is_ok(), "its link is left there");
+            // It would give up on one that still had the lock.
+            if in_shell {
+                says(&file, r#"turn_change "$file" '.told = 5' ''"#);
+            } else {
+                change(&file, |record| record.told = Some(6.0)).unwrap();
+            }
+            let its = notes(&file);
+            assert_eq!((its.record().unwrap().owed, its.record().unwrap().told), (false, Some(if in_shell { 5.0 } else { 6.0 })));
+            assert_eq!(left(&folder), [".lock", "feat-x.json"]);
+        }
+    }
+
+    /// One that can't write empties the file, and may have to do so without the lock. Who writes just then begins anew with that.
+    #[test]
+    fn what_was_emptied_meanwhile_stays_unknown() {
+        for in_shell in [true, false] {
+            let folder = Folder::new();
+            let file = folder.file();
+            change(&file, |record| record.ordered = Some(5.0)).unwrap();
+            if in_shell {
+                let empties =
+                    r#"jq() { if [[ $* == *-nc* && ! -e $file.did ]]; then : >"$file.did"; : >"$file"; fi; command jq "$@"; }"#;
+                says(&file, &format!("{empties}\nturn_change \"$file\" '.owed = true' ''"));
+            } else {
+                let mut times = 0;
+                change(&file, |record| {
+                    times += 1;
+                    if times == 1 {
+                        fs::write(&file, "").unwrap();
+                    }
+                    record.owed = true;
+                })
+                .unwrap();
+                assert_eq!(times, 2);
+            }
+            let its = notes(&file);
+            let its = its.record().unwrap();
+            assert!(its.owed && its.ordered.is_none() && its.user_wrote.is_some(), "in shell: {in_shell}: {its:?}");
+        }
     }
 
     #[test]
-    fn a_lock_that_was_left_there_goes_and_one_that_cant_be_taken_fails() {
+    fn a_folder_that_an_older_one_left_there_goes_and_a_lock_that_cant_be_taken_fails() {
         use std::os::unix::fs::PermissionsExt;
         let folder = Folder::new();
         let (file, lock) = (folder.file(), folder.0.join("turns/feat-x.json.lock"));
         fs::create_dir(&lock).unwrap();
         change(&file, |record| record.owed = true).unwrap();
         assert!(notes(&file).record().unwrap().owed && !lock.exists());
+        // While someone else has it.
+        let has = Lock::take(&file, LIMIT).unwrap();
+        assert_eq!(Lock::take(&file, Duration::from_millis(50)).err().map(|error| error.kind()), Some(io::ErrorKind::TimedOut));
+        let gives_up = r#"TURN_LOCK=1 turn_change "$file" '.owed = false' '' || echo "gave up""#;
+        assert_eq!(says(&file, gives_up), "gave up");
+        drop(has);
+        assert!(notes(&file).record().unwrap().owed);
         let turns = folder.0.join("turns");
         fs::set_permissions(&turns, fs::Permissions::from_mode(0o500)).unwrap();
         // Root may write anywhere.

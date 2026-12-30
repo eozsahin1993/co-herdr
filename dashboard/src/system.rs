@@ -84,13 +84,22 @@ pub fn stamp(path: impl AsRef<Path>) -> Stamp {
 
 /// Write it to a file beside that one, which then takes its place at once.
 pub fn save(path: &Path, data: &Value) -> io::Result<()> {
+    save_if(path, data, || true).map(drop)
+}
+
+/// The same, if that is still so right before it takes its place. Else it's false.
+pub fn save_if(path: &Path, data: &Value, still: impl Fn() -> bool) -> io::Result<bool> {
     let (folder, name) = path.parent().zip(path.file_name()).ok_or(io::ErrorKind::NotFound)?;
     fs::create_dir_all(folder)?;
     let temp = folder.join(format!("{}.tmp-{}", name.to_string_lossy(), std::process::id()));
     let written = || {
         let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&temp)?;
         file.write_all(format!("{data}\n").as_bytes())?;
-        fs::rename(&temp, path)
+        if still() {
+            fs::rename(&temp, path)?;
+            return Ok(true);
+        }
+        fs::remove_file(&temp).map(|()| false)
     };
     written().inspect_err(|_| drop(fs::remove_file(&temp)))
 }

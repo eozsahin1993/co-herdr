@@ -175,13 +175,34 @@ nor_where_that_cant_be_written_down() {
   lead; asks; cp "$TURN_FILE" "$T/kept"; chmod 500 "${TURN_FILE%/*}"
   mkdir "$T/bin"; printf '#!/bin/sh\n: >"%s"\n' "$T/slept" >"$T/bin/sleep"; chmod +x "$T/bin/sleep"
   PATH="$T/bin:$PATH" stop; chmod 700 "${TURN_FILE%/*}"; let_go
-  cmp "$T/kept" "$TURN_FILE" || fail "it changed"
+  # What is there isn't so any more, and says so.
+  nobody_knows
   [[ ! -e $T/slept ]] || fail "it waited"
+}
+nobody_knows() { [[ -e $TURN_FILE && ! -s $TURN_FILE ]] || fail "it says: $(cat "$TURN_FILE")"; }
+
+# A turn that can't be written down isn't dropped in silence: a merge goes by what the file says.
+what_cant_be_written_down_leaves_nobody_knowing() {
+  lead; asks; stop "Done."
+  talks() { ( cd "$repo" && bash -c 'set -euo pipefail; source "$0"; turn_talks' "$root/skills/heel-watch/turn.sh" ); }
+  equals "$(talks)" ""
+  # Someone keeps the lock for good.
+  bash -c 'source "$1"; exec 9>>"${2%/*}/.lock"; turn_hold 9 5; : >"$3"; exec sleep 60' _ "$root/skills/heel-watch/turn.sh" "$TURN_FILE" "$T/has" & local has=$!
+  until [[ -e $T/has ]]; do sleep 0.05; done
+  TURN_LOCK=1 prompt "use blue"; nobody_knows; [[ $(talks) == *"nobody knows whether the user wrote to feat-x"* ]] || fail "$(talks)"
+  kill "$has"; wait "$has" 2>/dev/null || true
+  # From the next turn on it's known again, but for that.
+  stop "Blue."; equals "$(kept '[.turn.how, .turn.said, .user_wrote != null]')" '["done","Blue.",true]'
+  # Nor does a full disk keep what was so before.
+  asks; equals "$(talks)" ""; mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/mv"; chmod +x "$T/bin/mv"
+  PATH="$T/bin:$PATH" prompt "use red"; nobody_knows
 }
 
 one_that_was_killed_while_it_wrote_stops_nobody() {
-  lead; mkdir "$TURN_FILE.lock"; asks; equals "$(kept .owed)" true
-  [[ ! -e $TURN_FILE.lock ]] || fail "the lock is still there"
+  # One of today leaves a link, and one from before there were links a folder.
+  lead; ln -s held "$TURN_FILE.lock"; asks; equals "$(kept .owed)" true
+  mkdir "$TURN_FILE.lock"; prompt "use blue"; equals "$(kept .owed)" false
+  [[ ! -e $TURN_FILE.lock && ! -L $TURN_FILE.lock ]] || fail "the lock is still there"
 }
 
 two_at_once_lose_nothing() {
@@ -251,6 +272,7 @@ check what_it_has_scheduled_goes_on_after_a_new_start
 check the_tests_leave_the_callers_own_file_alone
 check nor_a_worker_or_a_session_without_a_file_for_it
 check nor_where_that_cant_be_written_down
+check what_cant_be_written_down_leaves_nobody_knowing
 check one_that_was_killed_while_it_wrote_stops_nobody
 check two_at_once_lose_nothing
 check a_file_of_another_version_isnt_read

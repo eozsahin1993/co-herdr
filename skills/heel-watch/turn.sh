@@ -27,7 +27,8 @@
 #                looked up, and said, the last message of that turn. It only counts as long as turn_now says so
 #   told         the end of the turn that wait-agent.sh has told about
 #
-# Times are seconds since 1970.
+# Times are seconds since 1970. An empty file says that nobody knows: something had to be written there and couldn't. Beside the files
+# is .lock, which turn_change has while it changes one. It stays there.
 #
 # The program has the same for the scripts that have moved into it: the types in dashboard/src/shared/turn.rs, and how the files are
 # read and changed in dashboard/src/ask/turns.rs. A test there holds both to the same, so change both. Sessions of an older and of
@@ -183,33 +184,61 @@ turn_answers() {
   done <<<"$(turn_files)"
 }
 
+# turn_hold <number of an open file> <seconds>: the system's own lock on that file, once nobody else has it. It's free again as soon as
+# the file is closed, also if who had it is killed. So nobody has to guess whether a lock still counts. Fails after those seconds.
+turn_hold() {
+  if command -v flock >/dev/null && command -v timeout >/dev/null; then timeout "$2" flock "$1"
+  else perl -e 'open(my $file, ">>&=", $ARGV[0]) or exit 1; $SIG{ALRM} = sub { exit 1 }; alarm $ARGV[1]; flock($file, 2) or exit 1' "$1" "$2"; fi
+}
+
 # turn_change <file> <jq filter> <JSON, or nothing> [<jq options>...]: one change at a time, and never half a
 # file. The JSON is $with in the filter: it can be longer than an argument may be. A new file starts
 # from {"version": 1}. So does one of another version, or that can't be read, but as if the user had just written: nobody
 # knows. Fails if it couldn't be written.
-turn_change() {
-  local file=$1 filter=$2 with=${3:-null} lock="$1.lock" new="$1.$$" old='{}' i=0 ok=0; shift 3
+turn_change() (
+  into=$1 filter=$2 with=${3:-null} folder=${1%/*} link="$1.lock" new="$1.$$" i=0; shift 3
   # With HEEL_ONLY_IN, as in the tests: never the file of the agent that runs them.
-  [[ -z ${HEEL_ONLY_IN:-} || $file == "$HEEL_ONLY_IN"/* ]] || return 1
-  mkdir -p "${file%/*}" 2>/dev/null || return 1
-  # Held for a moment only. If it's still there after two seconds, who made it was killed.
-  until mkdir "$lock" 2>/dev/null; do
-    [[ -w ${file%/*} ]] || return 1  # then it never works, as in a sandbox
-    i=$((i + 1))
-    [[ $((i % 40)) -ne 0 ]] || rmdir "$lock" 2>/dev/null || true
-    [[ $i -lt 100 ]] || return 1
+  [[ -z ${HEEL_ONLY_IN:-} || $into == "$HEEL_ONLY_IN"/* ]] || exit 1
+  mkdir -p "$folder" 2>/dev/null && [[ -w $folder ]] || exit 1  # then it never works, as in a sandbox
+  umask 077  # what an agent said is nobody else's to read
+  { exec 9>>"$folder/.lock"; } 2>/dev/null && turn_hold 9 "${TURN_LOCK:-10}" || exit 1
+  # A script that began before there was this lock goes by a folder at that place: it makes one, and takes away one that has been there
+  # for two seconds, whoever has it by then. It can do neither with a link. One that is there now is from somebody who was killed. A
+  # folder there is from such a script, and is gone within a moment, unless that was killed.
+  [[ ! -L $link ]] || rm -f "$link"
+  while (( i < 200 )); do
+    [[ -d $link ]] || ln -s held "$link" 2>/dev/null || i=$((i + 50))  # some disks have no links: then it goes without
+    [[ ! -L $link ]] || break
+    [[ -d $link ]] || continue
+    rm -f "$link/held" 2>/dev/null || true  # it was made in the folder of one that has just begun
     sleep 0.05
+    i=$((i + 1))
+    (( i % 100 )) || rmdir "$link" 2>/dev/null || true
   done
-  if [[ -e $file ]]; then old=$(cat "$file"); fi
-  jq -e objects <<<"$old" >/dev/null 2>&1 || old=null
-  # What an agent said is nobody else's to read.
-  if (umask 077; printf '%s\n' "$old" "$with" | jq -nc "$@" "input as \$old | input as \$with | \$old | (if .version == 1 then . elif . == {} then {version: 1} else {version: 1, user_wrote: now} end) | $filter" >"$new") 2>/dev/null && [[ -s $new ]]; then
-    mv -f "$new" "$file" || ok=1
-  else ok=1; fi
-  rm -f "$new"
-  rmdir "$lock" 2>/dev/null || true
-  return "$ok"
-}
+  [[ ! -d $link ]] || exit 1
+  is_there() { if [[ -e $into ]]; then printf 'yes '; cat "$into"; fi; }
+  ok=1
+  for (( i = 0; i < 10; i++ )); do
+    was=$(is_there) old='{}'
+    [[ -z $was ]] || old=${was#yes }
+    jq -e objects <<<"$old" >/dev/null 2>&1 || old=null
+    printf '%s\n' "$old" "$with" | jq -nc "$@" "input as \$old | input as \$with | \$old | (if .version == 1 then . elif . == {} then {version: 1} else {version: 1, user_wrote: now} end) | $filter" >"$new" 2>/dev/null \
+      && [[ -s $new ]] || break
+    # Who can't write something down empties the file, if need be without the lock. That counts.
+    if [[ $(is_there) == "$was" ]]; then mv -f "$new" "$into" && ok=0; break; fi
+  done
+  rm -f "$new" "$link"
+  exit "$ok"
+)
+
+# turn_unknown <file>: for one that had to write something down there and couldn't. From now on the file says that nobody knows, as
+# an empty one does, until something is written there again.
+turn_unknown() (
+  [[ -z ${HEEL_ONLY_IN:-} || $1 == "$HEEL_ONLY_IN"/* ]] || exit 0
+  umask 077
+  { exec 9>>"${1%/*}/.lock" && turn_hold 9 1; } 2>/dev/null || true
+  { : >"$1"; } 2>/dev/null || true
+)
 
 # turn_hooks <file>: whether hooks write to it, for the agent that runs now.
 turn_hooks() {

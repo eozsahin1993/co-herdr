@@ -207,7 +207,9 @@ Heel use it at the same time:
   before.
 - **A field can be added.** None may ever mean something else, be of another kind, or go while an older Heel still reads it.
 - **It's only changed in one place**, as with `change` in `ask/turns.rs`: one at a time, with the same lock as in shell, and never
-  half a file.
+  half a file. The lock is the system's own (`flock`), which is free as soon as its process ends. Never one that is taken away after some
+  time: on a slow computer two have it then, and a change is lost.
+- **What can't be written isn't dropped in silence:** then the file is emptied, and everyone who reads it says that nobody knows.
 - **Test it from both sides:** what the shell writes and the program reads, the other way round, and both at once.
 
 ## Adding a setting

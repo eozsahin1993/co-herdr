@@ -102,7 +102,7 @@ filter='$with as $e | .agent = $agent | .role = $role
       elif $by == "lead" then .owed = true | .ordered = now
       elif $by == "user" then .owed = false | .user_wrote = now else . end
   elif $e.hook_event_name == "PostToolUse" then
-    ($e.tool_response | objects | .annotations) as $notes
+    ([$e.tool_response | objects | .annotations][0]) as $notes
     | .answers = ((.answers // []) + [$e.tool_response | objects | .answers | objects | to_entries[] | .key as $q
         | {at: now, question: .key, answer: ([(.value | if type == "array" then join(", ") else tostring end), ($notes | objects | .[$q]? | objects | .notes // empty)] | join(" · "))}])[-20:]
   elif $e.hook_event_name == "SessionEnd" and .turn != null and $e.reason == "prompt_input_exit" then .turn.left = now
@@ -113,6 +113,9 @@ filter='$with as $e | .agent = $agent | .role = $role
 agent=${TURN_FILE##*/}; agent=${agent%.json}
 role=lead; [[ -z ${HEEL_WORKER:-} ]] || role=worker
 change() { turn_change "$TURN_FILE" "$1" "$input" --arg agent "$agent" --arg role "$role" --arg pid "${CLAUDE_PID:-}" --arg began "$([[ -z ${CLAUDE_PID:-} ]] || started "$CLAUDE_PID")"; }
+
+# note: what has happened goes into the file. If that can't be done, nobody is to go by what is there: it isn't so any more.
+note() { change "$filter" || turn_unknown "$TURN_FILE"; }
 
 # held: whether the topic is on hold, as when the user talks with its lead.
 held() {
@@ -133,8 +136,8 @@ if $begun; then
 fi
 
 case $event in
-  SessionStart|SessionEnd|UserPromptSubmit|StopFailure|Interrupt) change "$filter" ;;
-  PostToolUse) if [[ $(jq -r .tool_name <<<"$input") == AskUserQuestion ]]; then change "$filter"; fi ;;
+  SessionStart|SessionEnd|UserPromptSubmit|StopFailure|Interrupt) note ;;
+  PostToolUse) if [[ $(jq -r .tool_name <<<"$input") == AskUserQuestion ]]; then note; fi ;;
   Stop)
     # Not by stop_hook_active, which is also true for a turn that a hook began, as after a restart.
     if [[ $role == lead ]] \
@@ -146,7 +149,7 @@ case $event in
       # on: a refusal would look like an error in the pane.
       say "$(jq -nc --arg handover "$here/handover.sh" '{hookSpecificOutput: {hookEventName: "Stop", additionalContext: "The coordinator waits for this topic, and only hears what you hand over at the end of a turn: an earlier handover no longer counts once you had another turn or commit. Run \($handover) ready, answered or stuck: without anything else it says what each needs. Then end your turn with your report in plain words again, as the user reads it here. If you aren'"'"'t finished, go on. If the user has to decide something, ask with the AskUserQuestion tool."}}')"
     fi
-    change "$filter"
+    note
     how_to_start ;;
 esac
 say
