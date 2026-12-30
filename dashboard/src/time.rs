@@ -31,6 +31,11 @@ pub fn clock(at: f64, now: f64) -> String {
     here(at, if now - at.floor() > 72000.0 { c"%b %d, %H:%M" } else { c"%H:%M" })
 }
 
+/// The same always with its day.
+pub fn dated(at: f64) -> String {
+    here(at, c"%b %d, %H:%M")
+}
+
 /// The same as 2026-03-09 14:05, for a log.
 pub fn stamp(at: f64) -> String {
     here(at, c"%Y-%m-%d %H:%M")

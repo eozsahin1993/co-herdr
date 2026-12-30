@@ -54,9 +54,6 @@ Write `<kind>.sh` with these, and look at `claude.sh`. What is in both files has
 | `agent_name` | as `name` |
 | `agent_check_model <model, or nothing> <effort, or nothing>` | as `check`: prints what the user should know, and fails with the reason if the agent has no such effort. Nothing is started then |
 | `agent_clean_env` | as `not_for_others`: takes them out. `:` if nothing |
-| `agent_shows_background_job` | as `shows_job`: succeeds if the screen on stdin shows one |
-| `agent_question` | as `question`: prints the question that the screen on stdin shows, or fails |
-| `agent_close_question` | as `closes_question` |
 
 ### With the real one
 
@@ -76,7 +73,7 @@ Find out with the real agent, as the scripts can't make up for these:
 ### Hooks
 
 Claude Code runs a hook when a turn begins and ends. For leads and workers it writes down who began the turn, how it ended,
-what still runs in the background and the last message: `skills/heel-watch/turn.sh` says in which form. An agent with
+what still runs in the background and the last message: `dashboard/src/shared/turn.rs` says in which form. An agent with
 hooks of its own can have a script beside `hook.sh` that writes the same. With none, all works in a plainer way: the end
 of a turn is what herdr sees on the screen, a lead's handover comes from `handover.sh` alone, nobody sends it back if
 it forgets that, and one that was killed can look done. After a restart, herdr starts it again as it knows how, and nothing has it go on.

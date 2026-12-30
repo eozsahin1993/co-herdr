@@ -7,6 +7,9 @@
 #   review.sh done <id> <verdict> ends it with ok or fix, or with none if there was no answer. In Claude
 #                                 Code hook.sh does that. Elsewhere the reviewer: `diff` and `check` say so
 #
+# After its verdict, the reviewer of a check can still say fix, as when it finds a mistake while it's asked something. An ok counts only
+# for what it has read since.
+#
 # While it runs, the lead's pane has a label in herdr, with the reviewer's process: the report believes
 # it only as long as that one lives, and herdr drops it after two hours. Each has a label of its own.
 #

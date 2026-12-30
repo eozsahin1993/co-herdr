@@ -52,6 +52,13 @@ pub fn with_rules(project: &str) -> Option<String> {
     Some(told.iter().map(|told| view::print::text(told, false)).collect::<Vec<_>>().join("\n"))
 }
 
+/// The same without their rules, for the project that this runs in, as `settings.sh line` prints it. None if it can't be read.
+pub fn line() -> Option<String> {
+    let (told, wrong) = data::editor::called(Place::here(), &["line"]);
+    let told = told.iter().filter(|told| !told.is_warning()).map(|told| view::print::text(told, false));
+    wrong.is_none().then(|| told.collect::<Vec<_>>().join("\n"))
+}
+
 /// The table to change them in: `heel settings` in a terminal.
 pub struct Table {
     state: Mutex<State>,

@@ -75,6 +75,8 @@ agent_clean_env() { unset CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS CLAUDE_CODE_AUTO_C
 
 # --- Its screen ---
 
+# Only for a wait-agent.sh that began before an update and still waits: it reads this file at each look. The program has it in
+# claude.rs. It can go with the next release.
 # agent_shows_background_job: whether the Claude Code screen on stdin shows a
 # background job still running: an agent can be idle while its long job runs.
 # Only what's below the input box counts, as in
@@ -91,19 +93,6 @@ agent_shows_background_job() {
     END { printf "%s", text ? footer : screen }' |
     grep -E '(^ *|· |, )[0-9]+ (shell|monitor|MCP task|background)' >/dev/null
 }
-
-# agent_question: the options of the question that the screen on stdin shows. Fails if it
-# shows none, such as an approval. A question's last lines say "Enter to select ·
-# ↑/↓ to navigate · Esc to cancel".
-agent_question() {
-  local screen footer
-  screen=$(cat)
-  footer=$(grep '[^[:space:]]' <<<"$screen" | tail -n 12 | tr -s '[:space:]' ' ')
-  grep -qi 'enter to select' <<<"$footer" || return 1
-  ! grep -qiE 'do you want to proceed|tab to amend' <<<"$footer" || return 1
-  grep -E '^[^0-9]*[0-9]+\. ' <<<"$screen" | sed 's/^[^0-9]*//'
-}
-agent_close_question=esc  # the key that closes a question without an answer
 
 # --- Coordinators and general sessions ---
 

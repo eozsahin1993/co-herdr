@@ -1,13 +1,20 @@
-//! What is written down about the turns of an agent, so that nobody has to read it off its screen: one small file per agent, in the
-//! git folder of its worktree. ask/turns.rs reads and changes it. The scripts that haven't moved yet do so with the heel-watch
-//! skill's turn.sh, and a test in there holds both to the same. Times are seconds since 1970.
+//! What is written down about the turns of an agent, so that nobody has to read it off its screen: one small file per agent,
+//! `turns/<agent>.json` in the git folder of its worktree. It's never committed, and goes away with the worktree. Only this computer has
+//! it. Outside git it's in Heel's state folder. ask/turns.rs reads and changes it. Times are seconds since 1970.
+//!
+//! Beside the files is .lock, which one that changes them has meanwhile: it stays there. And <agent>.json.unknown.<any>, a mark that
+//! something had to be written down and couldn't. Until the next change nobody knows then what is so, whatever the file says, as with one
+//! that can't be read.
+//!
+//! Sessions of an older and of a newer Heel use the files at the same time: a field can be added, but none may ever mean something else, or
+//! be of another kind.
 
 use super::kept::{nothing, object, words, One};
 use crate::time::clock;
 use serde_json::{json, Value};
 
 object! {
-    /// The whole file. It has the number of its version too: see `Notes`.
+    /// The whole file. It has the number of its version too, 1, and a reader leaves one with another alone: see `Notes`.
     pub struct Record {
         /// Its name in herdr.
         pub agent: Option<String>,
@@ -219,6 +226,11 @@ impl Record {
             Some(_) => "before it handed over",
         };
         Some(format!("the user wrote to it at {at}, {after}"))
+    }
+
+    /// The same, and a line for each question of its own that they answered since then.
+    pub fn wrote(&self, now: f64) -> Vec<String> {
+        self.word(now).into_iter().chain(self.answers.iter().filter_map(|answer| answer.line(now))).collect()
     }
 }
 

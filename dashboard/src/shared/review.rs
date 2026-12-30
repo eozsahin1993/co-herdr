@@ -37,10 +37,23 @@ object! {
         pub said: Option<Verdict>,
         /// When it gave that, as `at`.
         pub said_at: Option<f64>,
+        /// Git has had its verdict. Its reviewer can still take that back with a no, for which they needn't read the change again.
+        pub told: bool,
     }
 }
 
 impl Review {
+    /// Whether the other one is of the same commit, and of the same kind.
+    pub fn is_like(&self, other: &Review) -> bool {
+        let about = |of: &Self| (of.kind.clone(), of.repo.clone(), of.branch.clone(), of.commit.clone());
+        about(self) == about(other)
+    }
+
+    /// The git folder that it's about, or "".
+    pub fn repo(&self) -> &str {
+        self.repo.as_deref().unwrap_or_default()
+    }
+
     /// Whether a worker does it, in that pane. A lead or a coordinator is never the reviewer itself.
     pub fn is_by_worker(&self, pane: Option<&str>) -> bool {
         let by = self.by.as_deref().filter(|by| !by.is_empty() && Some(*by) != self.pane.as_deref());

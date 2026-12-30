@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# skills/heel-watch/hook.sh and turn.sh: what is written down about the turns of a lead or a worker
+# skills/heel-watch/hook.sh: what is written down about the turns of a lead or a worker
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/turns.sh
@@ -225,9 +225,8 @@ nor_where_that_cant_be_written_down() {
   nobody_knows
   (( SECONDS - began < 30 )) || fail "it waited"
 }
-nobody_knows() { [[ $(bash -c 'source "$0"; turn_wrote "$1"' "$watch/turn.sh" "$TURN_FILE") == "nobody knows"* ]] || fail "it's known, after: ${1:-}" "$(cat "$TURN_FILE")"; }
-# writes: a script that isn't in the program yet writes there, such as wait-agent.sh.
-writes() { bash -c 'source "$0"; turn_change "$1" ".told = 5" ""' "$watch/turn.sh" "$TURN_FILE"; }
+# There is a mark beside it, or it can't be read.
+nobody_knows() { compgen -G "$TURN_FILE.unknown.*" >/dev/null || ! jq -es 'length == 1 and .[0].version == 1' "$TURN_FILE" >/dev/null 2>&1 || fail "it's known, after: ${1:-}" "$(cat "$TURN_FILE")"; }
 is_known() { ! ( nobody_knows ) >/dev/null 2>&1 || fail "nobody knows"; }
 # talks: what may-merge.sh says of what the user wrote to a lead or its workers.
 talks() {
@@ -238,8 +237,9 @@ talks() {
 }
 # locked: someone has the lock, until `kill "$has"`.
 locked() {
-  bash -c 'source "$1"; exec 9>>"${2%/*}/.lock"; turn_hold 9 5; : >"$3"; exec sleep 60' _ "$watch/turn.sh" "$TURN_FILE" "$T/has" & has=$!
-  until [[ -e $T/has ]]; do sleep 0.05; done
+  # shellcheck disable=SC2016  # perl's
+  perl -e 'open(LOCK, ">>", $ARGV[0]) && flock(LOCK, 2) && open(HAS, ">", $ARGV[1]) or exit 1; sleep 60' "${TURN_FILE%/*}/.lock" "$T/has" & has=$!
+  until [[ -e $T/has ]]; do kill -0 "$has" 2>/dev/null || fail "nobody has the lock"; sleep 0.05; done
 }
 unlocked() { kill "$has"; wait "$has" 2>/dev/null || true; }
 # full <event> [<jq object>]: the hook gets that on a disk that has room for a new name, but for nothing in it.
@@ -285,29 +285,13 @@ what_cant_be_written_down_leaves_nobody_knowing() {
   # Nor one that can't even be read.
   asks; is_known; run "$hook" <<<'{"hook_event_name": "UserPromptSubmit", "prompt": "do not merge'; equals "$status$out" 0; nobody_knows
   # A change that fails takes no mark away.
-  mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/mv"; chmod +x "$T/bin/mv"
   asks; mark; full UserPromptSubmit '{prompt: "From the coordinator: go on"}'; nobody_knows
-  asks; mark; PATH="$T/bin:$PATH" bash -c 'source "$0"; ! turn_change "$1" ".told = 5" ""' "$watch/turn.sh" "$TURN_FILE" || fail "it was written"; nobody_knows
   # The end of a session is nothing to go by, unless the user closed it.
   asks; stop; full SessionEnd '{reason: "other"}'; is_known
   full SessionEnd '{reason: "prompt_input_exit"}'; nobody_knows
   # What the user wrote is in the file, but its hook was killed before the older mark was gone.
   asks; mark; local at old; old=$(find "${TURN_FILE%/*}" -name '*.unknown.*'); touch -r "$old" "$T/then"; sleep 0.2; at=$(jq -n 'now - 0.1')
   prompt "wait, not yet"; is_known; : >"$old"; touch -r "$T/then" "$old"; nobody_knows; stop; is_known; equals "$(kept ".user_wrote > $at")" true
-}
-
-# In many languages a number has a comma, also in what stat says.
-when_a_mark_was_made_is_known_in_each_language() {
-  lead; mark; local own; own=$(command -v stat); mkdir "$T/bin"
-  newest() { bash -c 'source "$0"; turn_newest "$1".unknown.*' "$watch/turn.sh" "$TURN_FILE"; }
-  local at; at=$(newest); [[ $at == *.* ]] || fail "$at"
-  cat >"$T/bin/stat" <<EOF
-#!/usr/bin/env bash
-[[ \$1 == -c ]] || exit 1
-at=\$(LC_ALL=C "$own" -c %.9Y "\$3" 2>/dev/null || "$own" -f %Fm "\$3") || exit 1
-echo "\${at%.*}"; if [[ \${LC_ALL:-} == C ]]; then echo "\$at"; else echo "\${at/./,}"; fi
-EOF
-  chmod +x "$T/bin/stat"; sleep 0.1; equals "$(unset LC_ALL; PATH="$T/bin:$PATH" newest)" "$at"
 }
 
 # What a worker's hook couldn't write down counts from then on, and not from when its file was last written.
@@ -333,12 +317,6 @@ a_hook_waits_only_once_and_nothing_ends_it_halfway() {
   TURN_LOCK=2 again=0.7 ended_at "$T/hangs" "$hook"; nobody_knows; unlocked; prompt "hello"; is_known; rm "$T/hangs"
   # That review is over, as it's written down before herdr is asked.
   a_review "" w1; again=0 ended_at "$T/hangs" "$hook"; is_known; equals "$(kept .turn.how)" '"done"'
-  # Nor whoever else writes there, such as wait-agent.sh, in the middle of it.
-  printf '#!/bin/sh\n: >"%s"\nsleep 0.5\nexec "%s" "$@"\n' "$T/writes" "$(command -v mv)" >"$T/bin/mv"; chmod +x "$T/bin/mv"
-  # shellcheck disable=SC2016  # for the bash that it's run in
-  ended_at "$T/writes" bash -c 'source "$0"; turn_change "$1" ".told = 5" ""' "$watch/turn.sh" "$TURN_FILE"
-  local i; for (( i = 0; i < 200; i++ )); do [[ $(kept .told) != 5 || -L $TURN_FILE.lock ]] || break; sleep 0.05; done
-  equals "$(kept .told)" 5
   equals "$(ls -A "${TURN_FILE%/*}")" $'.lock\nfeat-x.json'
 }
 
@@ -362,7 +340,7 @@ wait_agent_says_that_nobody_knows() {
   passes "$wait_agent" feat-x --next; has "feat-x settled"; has "nobody knows whether the user wrote to it"
   # Or the mark comes while it waits.
   asks; mkdir "$T/bin"
-  printf '#!/usr/bin/env bash\n[[ $* != *--timeout* ]] || ( source "%s"; turn_unknown "%s" )\nexec "%s" "$@"\n' "$watch/turn.sh" "$TURN_FILE" "$(command -v herdr)" >"$T/bin/herdr"; chmod +x "$T/bin/herdr"
+  printf '#!/usr/bin/env bash\n[[ $* != *--timeout* ]] || : >"%s.unknown.a"\nexec "%s" "$@"\n' "$TURN_FILE" "$(command -v herdr)" >"$T/bin/herdr"; chmod +x "$T/bin/herdr"
   PATH="$T/bin:$PATH" passes "$wait_agent" feat-x; has "feat-x settled. Nobody knows how its turn ended, so look with: herdr agent read feat-x"; has "nobody knows whether the user wrote to it"
   # A job of its own that still runs is waited for, as without a mark.
   asks; mark; claude_screen w1 "" "⏵⏵ auto mode on · 1 shell · ↓ to manage"
@@ -385,16 +363,12 @@ a_handover_after_a_lost_prompt_counts() {
   prompt "and in blue?"; stop "Blue."; passes "$wait_agent" feat-x; has "feat-x settled"; has "it had handed over at"
 }
 
-# On a computer with neither, whoever writes in shell says so at once. The hook needs none of them.
-without_perl_and_flock_it_says_what_is_missing() {
+# What was in shell needed one of them for the lock.
+it_needs_neither_perl_nor_flock() {
   lead; asks; mkdir "$T/bin"; local name
   while IFS= read -r name; do ln -sf "$name" "$T/bin/"; done < <(for name in bash env jq git mkdir mktemp mv rm ln cat stat ps readlink dirname basename cksum cut sed tr sleep date; do command -v "$name"; done)
-  local began=$SECONDS; PATH="$T/bin" exits 1 writes; has "it needs perl or flock"; (( SECONDS - began < 6 )) || fail "it waited"
-  is_known; prompt "use blue"; equals "$(kept .turn.by)" '"user"'
+  PATH="$T/bin" prompt "use blue"; is_known; equals "$(kept .turn.by)" '"user"'
 }
-
-# Else perl says so on each call, as bash does on Linux, whatever the script.
-an_unknown_language_is_no_matter() { lead; asks; LC_ALL=xx_XX.UTF-8 LANG=xx_XX.UTF-8 passes writes; lacks "perl:"; equals "$(kept .told)" 5; }
 
 one_that_was_killed_while_it_wrote_stops_nobody() {
   # One of today leaves a link, and one from before there were links a folder.
@@ -408,9 +382,8 @@ two_at_once_lose_nothing() {
   lead; asks; local text
   for text in one two three four; do prompt "$text" & done
   "$handover" answered </dev/null >/dev/null &
-  writes &
   wait
-  equals "$(kept '[.version, .handover.state, .user_wrote != null, .turn.n, .told]')" '[1,"answered",true,1,5]'
+  equals "$(kept '[.version, .handover.state, .user_wrote != null, .turn.n]')" '[1,"answered",true,1]'
 }
 
 a_file_of_another_version_isnt_read() {
@@ -452,13 +425,11 @@ check nor_a_worker_or_a_session_without_a_file_for_it
 check nor_where_that_cant_be_written_down
 check what_cant_be_written_down_leaves_nobody_knowing
 check nor_what_a_worker_couldnt_write_down
-check when_a_mark_was_made_is_known_in_each_language
 check a_hook_waits_only_once_and_nothing_ends_it_halfway
 check a_herdr_that_doesnt_answer_keeps_no_hook_going
 check wait_agent_says_that_nobody_knows
 check a_handover_after_a_lost_prompt_counts
-check without_perl_and_flock_it_says_what_is_missing
-check an_unknown_language_is_no_matter
+check it_needs_neither_perl_nor_flock
 check one_that_was_killed_while_it_wrote_stops_nobody
 check two_at_once_lose_nothing
 check a_file_of_another_version_isnt_read

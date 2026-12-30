@@ -97,6 +97,13 @@ pub fn agents() -> Result<Vec<Agent>> {
     listed("agent", Agent::new)
 }
 
+/// The one of that name.
+pub fn agent(name: &str) -> Result<Agent> {
+    let args = ["agent", "get", name];
+    let answer = super::json("herdr", &args)?;
+    answer.pointer("/result/agent").map(Agent::new).ok_or_else(|| Failed::new(super::named("herdr", &args), Why::Odd))
+}
+
 /// Its workspaces, their tabs, and the agents.
 pub fn herd() -> Result<Herd> {
     Ok(Herd { spaces: spaces()?, tabs: listed("tab", Tab::new)?, agents: agents()? })
@@ -211,10 +218,28 @@ pub fn prompt(name: &str, text: &str) -> Result<()> {
     super::run_to_its_end("herdr", &["agent", "prompt", name, text]).map(drop)
 }
 
-/// Waits until that agent works or asks something, but only so long, in milliseconds. If it doesn't, that says nothing.
+/// Presses that key there.
+pub fn press(name: &str, key: &str) -> Result<()> {
+    run("herdr", &["agent", "send-keys", name, key]).map(drop)
+}
+
+/// What an agent shows, or that much of what it showed.
+pub fn read(name: &str, how: &[&str]) -> Result<String> {
+    run("herdr", &[&["agent", "read", name], how].concat())
+}
+
+/// Waits until that agent is in one of these states, or if there are none, until its turn is over: idle, done or blocked. If need be
+/// only so long, in milliseconds. herdr says when it is, so nothing is asked again and again. False if it isn't, or if that can't be told.
+pub fn waits(name: &str, states: &[&str], patience: Option<&str>) -> bool {
+    let mut args = vec!["agent", "wait", name];
+    args.extend(states.iter().flat_map(|state| ["--until", state]));
+    args.extend(patience.iter().flat_map(|limit| ["--timeout", limit]));
+    super::run_to_its_end("herdr", &args).is_ok()
+}
+
+/// Waits until that agent works or asks something, but only so long. If it doesn't, that says nothing.
 pub fn until_busy(name: &str, patience: &str) {
-    let args = ["agent", "wait", name, "--until", "working", "--until", "blocked", "--timeout", patience];
-    let _ = super::run_to_its_end("herdr", &args);
+    waits(name, &["working", "blocked"], Some(patience));
 }
 
 /// Starts an agent of that kind and name in a pane, and waits until it's ready.

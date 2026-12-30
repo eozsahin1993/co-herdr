@@ -22,7 +22,7 @@ a_lead_that_ended_can_go_on() {
   exits 1 "$start" fix/x --again w1; has "nothing says which conversation was fix-x's"
   TURN_FILE="$turns/fix-x.json" "$root/skills/heel-watch/hook.sh" <<<"$began"
   jq -nc --arg cwd "$HOME/.herdr/worktrees/app/fix-x" '{pane_id: "w1", cwd: $cwd, workspace_id: "wNew", tab_id: "t", runs: "", rect: {x: 0, y: 0, width: 300, height: 80}}' >"$FAKE/panes"
-  bash -c 'source "$0"; turn_unknown "$1"' "$root/skills/heel-watch/turn.sh" "$turns/fix-x.json"  # its last turn couldn't be written down
+  : >"$turns/fix-x.json.unknown.a"  # its last turn couldn't be written down
   passes "$start" fix/x --again w1 --model opus; has "lead fix-x: continued in pane w1"
   called "herdr agent start fix-x --kind claude --pane w1 -- --resume abc-1 --permission-mode auto --model opus --settings $turns/fix-x.settings.json"
 }

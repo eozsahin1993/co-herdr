@@ -4,7 +4,8 @@
 # written down which reviews run, and printed the id of each: the subagent that has it in its transcript
 # is the reviewer. So one that a lead does by itself, without a reviewer, counts for nothing.
 #
-#   SubagentStop           it has answered: its verdict is kept. Without one it's asked for it, once
+#   SubagentStop           it has answered: its verdict is kept. Without one it's asked for it, once. After a final check it can
+#                          still take its ok back, as long as this session runs
 #   PostToolUse, TaskStop  it was stopped
 #   Stop, StopFailure,     the turn is over: a review whose subagent doesn't run any more has failed
 #   Interrupt

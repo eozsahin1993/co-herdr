@@ -2,7 +2,7 @@
 # Claude Code's hook for the turns of a lead or a worker, and the only one it gets from Heel besides
 # the coordinator's guard: agents/claude.sh gives it to each session it starts. It reads JSON on stdin.
 # First the heel-review skill's hook.sh has its say, as a review may have ended. Then it writes down
-# what turn.sh describes, in $TURN_FILE. Without that, as in a coordinator, there is only the first.
+# what dashboard/src/shared/turn.rs describes, in $TURN_FILE. Without that, as in a coordinator, there is only the first.
 #
 #   SessionStart             which process it is
 #   UserPromptSubmit         a turn begins, or someone writes during one: the coordinator, the user, or
@@ -34,10 +34,13 @@ source "$here/../../dashboard/binary.sh"
 # while and can fail, and a merge goes by it. So first of all that leaves a mark: nobody knows. The program goes on from there as if the
 # user had just written. Anything else that it would have written down leaves one only if the program can't be had, or this is ended before.
 if [[ ! -x $program && ${1:-} != begun ]]; then
-  # shellcheck source=skills/heel-watch/turn.sh
-  source "$here/turn.sh"
   input=$(cat)
-  unknown() { [[ -n ${TURN_FILE:-} ]] || return 0; ( umask 077; mkdir -p "${TURN_FILE%/*}" ) 2>/dev/null || true; turn_unknown "$TURN_FILE"; }
+  # As in dashboard/src/ask/turns.rs: a file beside it, for which it needs no lock. If that can't be either, as on a full disk, it's emptied.
+  unknown() (
+    [[ -n ${TURN_FILE:-} && ( -z ${HEEL_ONLY_IN:-} || $TURN_FILE == "$HEEL_ONLY_IN"/* ) ]] || exit 0
+    umask 077; mkdir -p "${TURN_FILE%/*}" 2>/dev/null || true
+    { mktemp "$TURN_FILE.unknown.XXXXXX" >/dev/null && : >>"$TURN_FILE"; } 2>/dev/null || { : >"$TURN_FILE"; } 2>/dev/null || true
+  )
   what=$(jq -r 'if .agent_id or .hook_event_name == "SubagentStop" or (.hook_event_name == "PostToolUse" and .tool_name != "AskUserQuestion")
       or (.hook_event_name == "SessionEnd" and .reason != "prompt_input_exit") then "nothing"
     elif (.hook_event_name == "UserPromptSubmit" and (.prompt | test("^\\s*<task-notification") | not)) or .tool_name == "AskUserQuestion" or .source == "clear" then "word"

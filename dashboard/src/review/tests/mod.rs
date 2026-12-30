@@ -46,6 +46,7 @@ fn topic() -> World {
     w.topic("w9", "app-coord", "idle");
     w.commit("feat/x");
     w.push("feat/x");
+    fs::create_dir_all(w.common()).unwrap();
     w
 }
 
@@ -124,7 +125,12 @@ fn open(w: &World) -> (usize, usize) {
     (labels, files)
 }
 
+/// Without those of which git has had the verdict: they only wait for a later no.
 fn files(w: &World) -> Vec<(String, Value)> {
+    all_files(w).into_iter().filter(|(_, review)| review["told"] != true).collect()
+}
+
+fn all_files(w: &World) -> Vec<(String, Value)> {
     let files = fs::read_dir(w.folder().join("heel/state/reviews")).into_iter().flatten().flatten();
     files
         .map(|file| (file.file_name().into_string().unwrap(), serde_json::from_slice(&fs::read(file.path()).unwrap()).unwrap()))
@@ -489,6 +495,65 @@ fn without_a_verdict_it_is_asked_for_once() {
     assert_eq!((kept(&w), files(&w)), ([true, false, false], vec![]));
 }
 
+/// As when it's asked something, and finds a mistake then. An ok needs another look at the change.
+#[test]
+fn a_reviewer_can_take_its_ok_back() {
+    let w = topic();
+    let id = reads(&w, Coordinator, "c1", "check");
+    let says_so = |w: &World, said: &str| {
+        let told = answers(w, Coordinator, "c1", said, false);
+        assert_eq!((told, open(w), files(w)), (vec![], (0, 0), vec![]), "{said}");
+        kept(w)
+    };
+    assert_eq!(says_so(&w, "verdict: ok"), [false, true, false]);
+    // Nothing else that it says matters, nor what else happens in that session.
+    for said in ["Because of the test.", "verdict: ok"] {
+        assert_eq!(says_so(&w, said), [false, true, false]);
+    }
+    for name in ["Stop", "StopFailure", "Interrupt"] {
+        assert_eq!(event(&w, Coordinator, name, running(&[])), [] as [Value; 0], "{name}");
+    }
+    assert_eq!(says(&["done", &id, "ok"]), (view::runs_not(&id), 1));
+    assert_eq!(says_so(&w, "On second thought, no.\nverdict: fix"), [false, false, true]);
+    assert_eq!(says_so(&w, "verdict: ok"), [false, false, true]);
+    // Nor does its ok of before come back after another one's.
+    reads(&w, Coordinator, "c2", "check");
+    answers(&w, Coordinator, "c2", "verdict: ok", false);
+    assert_eq!(kept(&w), [false, true, false]);
+    // Without the hook, with git's settings locked first.
+    w.with("config-locked");
+    assert_eq!(says(&["done", &id, "fix"]).1, 1);
+    w.without("config-locked");
+    assert_eq!(event(&w, Coordinator, "Stop", running(&[])), [] as [Value; 0]);
+    assert_eq!((kept(&w), files(&w)), ([false, false, true], vec![]));
+    // It goes with the session.
+    assert_eq!(all_files(&w).len(), 2);
+    event(&w, Coordinator, "SessionEnd", json!({}));
+    assert_eq!(all_files(&w), []);
+}
+
+/// Else they would become more and more in a session that goes on for weeks, and its hook reads them at each turn.
+#[test]
+fn one_that_was_told_goes_once_its_commit_is_no_matter() {
+    let w = topic();
+    let ids = [("c1", "ok"), ("c2", "fix")].map(|(agent, said)| {
+        let id = reads(&w, Coordinator, agent, "check");
+        answers(&w, Coordinator, agent, &format!("verdict: {said}"), false);
+        id
+    });
+    let has = |w: &World| ids.each_ref().map(|id| all_files(w).iter().any(|(name, _)| name.starts_with(id.as_str())));
+    reads(&w, Lead, "a1", "diff");
+    assert_eq!(has(&w), [true, true]);
+    w.commit("feat/x");
+    w.push("feat/x");
+    reads(&w, Coordinator, "c3", "check");
+    assert_eq!(has(&w), [true, true]);
+    answers(&w, Coordinator, "c3", "verdict: ok", false);
+    w.mark("feat/x", "coordSentBack", "");
+    reads(&w, Lead, "a2", "diff");
+    assert_eq!((has(&w), kept(&w)), ([false, false], [false, true, false]));
+}
+
 #[test]
 fn a_reviewer_that_began_another_one_answers_for_that() {
     let w = topic();
@@ -636,16 +701,20 @@ fn of_those_that_waited_the_later_one_counts() {
                 if turn >= all.len() {
                     order.reverse();
                 }
-                // First so many wait together, and the others come one by one when git has those.
+                // All wait together, or first some of them, and the others come when git has those. No one comes before an earlier one.
                 for together in 1..=order.len() {
+                    let mut comes = order.clone();
+                    if together < order.len() {
+                        comes.sort_by_key(|(_, _, said_at)| *said_at);
+                    }
                     let w = topic();
-                    order[..together].iter().enumerate().for_each(|(number, one)| waits(&w, number, one));
+                    comes[..together].iter().enumerate().for_each(|(number, one)| waits(&w, number, one));
                     way(&w);
-                    for (number, one) in order.iter().enumerate().skip(together) {
+                    for (number, one) in comes.iter().enumerate().skip(together) {
                         waits(&w, number, one);
                         way(&w);
                     }
-                    assert_eq!((kept(&w), files(&w)), ([false, passes, !passes], vec![]), "{together} of {order:?}");
+                    assert_eq!((kept(&w), files(&w)), ([false, passes, !passes], vec![]), "{together} of {comes:?}");
                 }
             }
         }
@@ -664,9 +733,9 @@ fn one_that_waited_doesnt_undo_what_came_meanwhile() {
         answers(&w, Coordinator, "c2", &format!("verdict: {}", then.word()), false);
         let expected = [false, then == OK, then == FIX];
         assert_eq!(kept(&w), expected);
-        // A reviewer without the hook runs its command once more, as that has failed.
+        // A reviewer without the hook runs its command once more, as that has failed. Its ok is over with the no.
         if first == OK {
-            assert_eq!(says(&["done", &id, "ok"]), (String::new(), 0));
+            assert_eq!(says(&["done", &id, "ok"]), (view::runs_not(&id), 1));
         }
         assert_eq!(event(&w, Coordinator, "Stop", running(&[])), [] as [Value; 0]);
         assert_eq!((kept(&w), files(&w)), (expected, vec![]), "{first:?}");
@@ -722,6 +791,28 @@ fn a_reviewer_can_say_something_else_while_git_is_asked() {
         let left = if opens { vec![] } else { vec![(name, no)] };
         assert_eq!((kept(&w), files(&w)), ([false, false, opens], left));
     }
+    // An ok ends the no that waited before it, but not what that one's reviewer says while git is asked.
+    for comes in [true, false] {
+        let w = topic();
+        waits(&w, 1, &(OK, 30_000, 40_000));
+        waits(&w, 2, &(FIX, 10_000, 20_000));
+        let (name, mut no) = files(&w).into_iter().find(|(_, one)| one["said"] == "fix").unwrap();
+        no["said_at"] = json!(50_000);
+        let (file, text) = (w.folder().join("heel/state/reviews").join(&name), no.to_string());
+        w.with("config-locked");
+        let mut tries = 0;
+        w.meanwhile(move |files| {
+            tries += 1;
+            if tries == 3 && comes {
+                fs::write(&file, &text).unwrap();
+            }
+            if tries == 5 {
+                files.remove("config-locked");
+            }
+        });
+        assert!(is_all_kept(&w.common(), "feat/x"));
+        assert_eq!((kept(&w), files(&w)), ([false, !comes, comes], vec![]));
+    }
     // Git takes neither. The one that came first is not written over the other.
     let w = topic();
     let id = reads(&w, Coordinator, "c1", "check");
@@ -734,6 +825,106 @@ fn a_reviewer_can_say_something_else_while_git_is_asked() {
     });
     assert_eq!(answers(&w, Coordinator, "c1", "verdict: ok", false).len(), 1);
     assert_eq!(files(&w)[0].1["said"], "fix");
+}
+
+/// The user has deleted it. Else its session would say after each turn that it can't be written down.
+#[test]
+fn nothing_waits_for_a_repository_that_is_gone() {
+    let dead = |w: &World| w.folder().join("heel/state/reviews/999999-2.json");
+    for said in [OK, FIX] {
+        let w = topic();
+        waits(&w, 1, &(said.clone(), 10_000, 20_000));
+        w.with("config-locked");
+        assert_eq!(event(&w, Coordinator, "Stop", running(&[])).len(), 1);
+        // One of a session that is gone, too, once the next review clears up.
+        w.write("heel/state/reviews/999999-2.json", &files(&w)[0].1.to_string());
+        reads(&w, Lead, "a1", "diff");
+        assert!(dead(&w).exists());
+        fs::remove_dir_all(w.common()).unwrap();
+        assert_eq!(event(&w, Coordinator, "Stop", running(&[])), [] as [Value; 0]);
+        reads(&w, Lead, "a2", "diff");
+        assert!(!dead(&w).exists());
+        assert!(files(&w).iter().all(|(_, review)| review["kind"] == "diff"));
+        assert_eq!(kept(&w), NOTHING);
+    }
+}
+
+/// Then a time can lie ahead, and that says nothing about what came first.
+#[test]
+fn after_the_clock_was_set_back_the_last_answer_counts() {
+    let ahead = |w: &World| (w.state().now as i64 + 3600) * 1000;
+    for said in [OK, FIX] {
+        for other in [OK, FIX] {
+            let w = topic();
+            let (its, name) = (w.head("feat/x"), if other == OK { "coordChecked" } else { "coordSentBack" });
+            w.mark("feat/x", name, &its);
+            w.mark("feat/x", "coordVerdict", &format!("{its} {} {}", other.word(), ahead(&w)));
+            reads(&w, Coordinator, "c1", "check");
+            assert_eq!(answers(&w, Coordinator, "c1", &format!("verdict: {}", said.word()), false), [] as [Value; 0]);
+            assert_eq!(kept(&w), [false, said == OK, said == FIX], "{other:?}");
+        }
+    }
+    // An ok that waits from before that is over with the no, also once the clock is where it was.
+    for locked in [true, false] {
+        let w = topic();
+        let at = ahead(&w);
+        waits(&w, 1, &(OK, at, at + 9));
+        reads(&w, Coordinator, "c1", "check");
+        if locked {
+            w.with("config-locked");
+        }
+        answers(&w, Coordinator, "c1", "verdict: fix", false);
+        w.without("config-locked");
+        w.state().now += 7200.0;
+        assert!(is_all_kept(&w.common(), "feat/x"));
+        assert_eq!((kept(&w), files(&w)), ([false, false, true], vec![]), "{locked}");
+    }
+    // What git has from before that never counts over a no that waits, either.
+    let w = topic();
+    let (its, at) = (w.head("feat/x"), ahead(&w));
+    w.mark("feat/x", "coordChecked", &its);
+    w.mark("feat/x", "coordVerdict", &format!("{its} ok {at}"));
+    reads(&w, Coordinator, "c1", "check");
+    w.with("config-locked");
+    assert_eq!(answers(&w, Coordinator, "c1", "verdict: fix", false).len(), 1);
+    w.without("config-locked");
+    w.state().now += 7200.0;
+    assert!(is_all_kept(&w.common(), "feat/x"));
+    assert_eq!((kept(&w), files(&w)), ([false, false, true], vec![]));
+    // Nor over one that came while an ok waited for its turn, and the clock was set back in between.
+    let w = topic();
+    waits(&w, 1, &(OK, ahead(&w), ahead(&w) + 9));
+    let ok = Review::read(&files(&w).remove(0).1).unwrap();
+    waits(&w, 2, &(FIX, 10_000, 20_000));
+    data::settle("0-1", Some(&ok)).unwrap();
+    assert!(is_all_kept(&w.common(), "feat/x"));
+    assert_eq!((kept(&w), files(&w)), ([false, false, true], vec![]));
+    // Of two that wait, nobody knows which one was first: the no counts. The next check passes.
+    for (ok, no) in [(0, 1), (1, 0)] {
+        let w = topic();
+        let ahead = ahead(&w);
+        waits(&w, 1, &(OK, 10_000 + ok * ahead, 20_000 + ok * ahead));
+        waits(&w, 2, &(FIX, 10_000 + no * ahead, 20_000 + no * ahead));
+        assert!(is_all_kept(&w.common(), "feat/x"));
+        assert_eq!((kept(&w), files(&w)), ([false, false, true], vec![]), "{ok}");
+        reads(&w, Coordinator, "c1", "check");
+        answers(&w, Coordinator, "c1", "verdict: ok", false);
+        assert_eq!(kept(&w), [false, true, false], "{ok}");
+    }
+}
+
+/// may-merge.sh can have said yes a moment before.
+#[test]
+fn a_no_takes_a_yes_for_a_merge_back() {
+    for (kind, said, stays) in [("check", FIX, false), ("check", OK, true), ("diff", FIX, true)] {
+        let w = topic();
+        let yes = format!("heel/state/may-merge/{}", w.head("feat/x"));
+        w.write(&yes, "");
+        reads(&w, Coordinator, "c1", kind);
+        w.with("config-locked");
+        answers(&w, Coordinator, "c1", &format!("verdict: {}", said.word()), false);
+        assert_eq!(w.folder().join(&yes).exists(), stays, "{kind} {said:?}");
+    }
 }
 
 /// An older Heel doesn't say since when what git has counts.
