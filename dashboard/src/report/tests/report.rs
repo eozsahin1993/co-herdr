@@ -1,12 +1,12 @@
 //! The report in a made-up world: what each row says, from what herdr, git and GitHub answer, and what changes as time
 //! passes. With the real git and in a real terminal it's in tests/test-report.sh.
 
+use crate::pane::{Around, Screen};
 use crate::report::Report;
 use crate::shown::Shown;
 use crate::ui::draw::{paint_plain, s};
 use crate::ui::theme::OWN;
 use crate::world::{and, checks, World, BEGIN, MAIN};
-use crate::{Around, Screen};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::process::Command;
@@ -1246,6 +1246,52 @@ fn herdr_out_of_reach_is_said_and_the_topics_stay() {
     w.chat();
     w.has("herdr isn't answering");
     w.lacks("Nothing open");
+}
+
+#[test]
+fn an_odd_answer_of_herdrs_is_no_answer() {
+    let mut w = World::new();
+    w.topic("w1", "feat/x", "working");
+    let report = w.opens();
+    w.passes(5);
+    for says in ["[]", "\"x\"", "3", "null", "{}", "{\"result\": 3}", "no JSON"] {
+        w.state().herdr_says = Some(says);
+        w.state().herdr_down = false;
+        w.passes(5); // herdr's command still knows
+        w.shows(&*report, 113, 22);
+        assert_eq!(w.out.contains("herdr isn't answering"), says.contains("result"), "{says}\n{}", w.out);
+        w.has("feat-x");
+    }
+    // A newer herdr that has another name for what is asked at the socket.
+    w.state().herdr_says = Some(r#"{"error": {"code": "invalid_request", "message": "unknown variant"}}"#);
+    w.passes(5);
+    w.shows(&*report, 113, 22);
+    w.lacks("answering");
+    w.state().herdr_says = Some(r#"{"error": {"code": "internal", "message": "no"}}"#);
+    w.passes(5);
+    w.shows(&*report, 113, 22);
+    w.has("herdr isn't answering");
+}
+
+#[test]
+fn a_look_that_breaks_off_is_said_until_one_is_whole_again() {
+    let mut w = World::new();
+    w.topic("w1", "feat/x", "working");
+    let report = w.opens();
+    w.passes(5);
+    for (breaks, seconds) in [("herdr", 5), ("gh", 120)] {
+        w.state().breaks = breaks;
+        w.passes(seconds);
+        w.shows(&*report, 113, 22);
+        w.has("1 open · the last look broke off, so this can be old");
+        w.lacks("answering");
+        w.lacks("can't read");
+        w.has("feat-x");
+        w.state().breaks = "";
+        w.passes(seconds);
+        w.shows(&*report, 113, 22);
+        w.lacks("broke off");
+    }
 }
 
 #[test]

@@ -110,6 +110,7 @@ pub fn why(why: &Why) -> String {
 fn troubles(facts: &Facts) -> String {
     let word = |trouble: &Trouble| match trouble {
         Trouble::HerdrIsSilent => " · herdr isn't answering".to_owned(),
+        Trouble::LookBroke => " · the last look broke off, so this can be old".to_owned(),
         Trouble::NotOnGithub => " · not on GitHub".to_owned(),
         Trouble::GithubCantBeRead => " · gh can't read GitHub".to_owned(),
         Trouble::NoCoordinator => " · no coordinator is running".to_owned(),

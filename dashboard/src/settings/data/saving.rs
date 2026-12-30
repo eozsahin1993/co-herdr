@@ -10,7 +10,7 @@ use crate::settings::logic::in_force::Project;
 use crate::settings::logic::rows::{Content, Row};
 use crate::settings::logic::table::{Facts, Job, State};
 use crate::settings::Table;
-use crate::system::{stamp, Stamp};
+use crate::system::{stamp, whole, Stamp};
 use crate::text::clean;
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -78,9 +78,11 @@ impl Table {
             if let Some(job) = state.jobs.pop_front() {
                 state.busy = true;
                 drop(state);
-                let said = job.save(&self.project);
+                // Whatever happens there, the end doesn't wait for this one any more, and the table says that it isn't saved.
+                let said = whole(|| job.save(&self.project))
+                    .unwrap_or_else(|| Err("saving broke off by a mistake in Heel, so look at what is set now".to_owned()));
                 before = Some(stamps());
-                let content = read(&self.project).ok();
+                let content = whole(|| read(&self.project).ok()).flatten();
                 let ends = self.lock().saved(job, said, content, Instant::now());
                 self.news.notify_all();
                 if ends {
@@ -115,7 +117,7 @@ impl Table {
             drop(state);
             let role = ROLES.into_iter().find(|one| one.name() == role);
             let ask = |role| Editor::new(Place::here(), &self.project).runs_as(role, &question.1).ok();
-            let said = role.and_then(ask).unwrap_or_default();
+            let said = whole(|| role.and_then(ask)).flatten().unwrap_or_default(); // broken off too, or it would be asked for ever
             let (model, effort) = said.split_once('\t').unwrap_or_default();
             self.lock().facts.runs_as.insert(question, (clean(model), clean(effort)));
             bell::ring();

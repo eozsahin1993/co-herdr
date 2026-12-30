@@ -42,8 +42,8 @@ most: sessions of an older and of a newer Heel use them at the same time, during
 
 | File | What's in it | Written by | Read by |
 |---|---|---|---|
-| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, and what it handed over | `hook.sh`, `handover.sh`, `wait-agent.sh`, all with `turn.sh` | `wait-agent.sh`, `quiet.sh`, `may-merge.sh`, `sweep.sh` |
-| git's settings, `branch.<branch>.coord…` | what is so of a topic: held, you review it or said it can be merged, it waits for another one, which commit was reviewed | `topic.sh`, `review.sh` | `may-merge.sh`, `quiet.sh`, `waiting.sh`, `sweep.sh`, the report |
+| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, and what it handed over | `hook.sh`, `handover.sh`, `wait-agent.sh`, all with `turn.sh` | the same three, `quiet.sh`, `may-merge.sh`, `sweep.sh`, `start-lead.sh` |
+| git's settings, `branch.<branch>.coord…` | what is so of a topic: held, you review it or said it can be merged, it waits for another one, which commit was reviewed | `topic.sh`, `review.sh`, and `waiting.sh` for how the wait stands | the same three, `may-merge.sh`, `quiet.sh`, `handover.sh`, `hook.sh`, `sweep.sh`, the report |
 | `state/queue.<id>.json` | the topics that wait for a place, each with its brief | `queue.sh`, `start-lead.sh` | the same, and the report |
 | `state/reviews/<id>.json` | a review that runs, and its verdict | `review.sh` | `review.sh`, the review's `hook.sh` |
 | `state/may-merge/<commit>` | the yes for a merge, good for ten minutes | `may-merge.sh` | `guard.sh` |
@@ -55,12 +55,12 @@ review runs, the lead's pane there has a label `review_<id>`.
 
 ## The program
 
-`dashboard/src/main.rs` starts what it's called for. The rest is in folders, and each may know only some of the others:
-`tests/test-windows.sh` finds what goes against that.
+`dashboard/src/main.rs` is the list of what it's called for, with a line for each, and `pane.rs` opens a pane and keeps it
+drawn. The rest is in folders, and each may know only some of the others: `tests/test-windows.sh` finds what goes against that.
 
 | Folder | What it does | May use |
 |---|---|---|
-| `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does | `shared/` |
+| `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs` |
 | `shared/` | what they answer, as types: a topic, its agents, its pull request, its CI | nothing that asks |
 | `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
 | `ui/` | what the views draw with: lines, colors, the mouse, the terminal | only the terminal |

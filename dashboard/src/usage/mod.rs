@@ -5,14 +5,15 @@ pub mod logic;
 mod view;
 
 use crate::ask::herdr;
+use crate::bell;
 use crate::claude::Tokens;
+use crate::pane::Screen;
 use crate::shown::Shown;
-use crate::system::every;
+use crate::system::{every, whole};
 use crate::time::{midnight, now};
 use crate::ui::draw::Line;
 use crate::ui::live::Beat;
 use crate::ui::theme::Palette;
-use crate::{bell, Screen};
 use logic::Facts;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -33,16 +34,21 @@ impl Usage {
     fn facts(&self) -> MutexGuard<'_, Facts> {
         self.facts.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    fn look(&self) {
+        let limits = data::limits();
+        self.facts().limits = limits;
+        let totals = data::named(self.tokens.lock().unwrap_or_else(PoisonError::into_inner).look(midnight()));
+        self.facts().totals = Some(totals);
+    }
 }
 
 impl Screen for Usage {
     const RESTS: bool = true;
 
     fn once(&self) {
-        let limits = data::limits();
-        self.facts().limits = limits;
-        let totals = data::named(self.tokens.lock().unwrap_or_else(PoisonError::into_inner).look(midnight()));
-        self.facts().totals = Some(totals);
+        let broke = whole(|| self.look()).is_none();
+        self.facts().broke = broke;
     }
 
     fn start(self: Arc<Self>) {

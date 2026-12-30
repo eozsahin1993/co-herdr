@@ -5,6 +5,7 @@ mod data;
 pub mod logic;
 mod view;
 
+use crate::pane::Screen;
 use crate::settings::data::watch::Watch;
 use crate::shown::Shown;
 use crate::system::every;
@@ -13,7 +14,6 @@ use crate::time::now;
 use crate::ui::draw::Line;
 use crate::ui::live::Beat;
 use crate::ui::theme::{self, Palette};
-use crate::Screen;
 use data::looks::Looks;
 use data::sidebar::Sidebar;
 use logic::facts::{Listed, Trouble};
@@ -57,7 +57,7 @@ impl Screen for Report {
 
     fn once(&self) {
         if self.common.is_some() {
-            self.ask_project(); // first: what git is asked of a branch depends on it
+            self.ask_remote(); // first: what git is asked of a branch depends on it
         }
         self.ask_herdr();
     }
@@ -69,12 +69,12 @@ impl Screen for Report {
             report.ask_herdr();
             // What was pushed is new to GitHub too: not only in two minutes.
             if !report.known().ahead.is_empty() {
-                report.ask_project();
+                report.ask_remote();
             }
         });
         if self.common.is_some() {
             let report = Arc::clone(&self);
-            every(&self.shown, 120, 120, move || report.ask_project());
+            every(&self.shown, 120, 120, move || report.ask_remote());
             Sidebar::start(self, view::side);
         }
     }
@@ -100,7 +100,7 @@ mod in_a_world;
 mod tests {
     use super::logic::facts::Stage::{Finished, Later, Now, Unknown};
     use super::logic::facts::{Doing, Far, Turn};
-    use super::logic::project::Project;
+    use super::logic::remote::Remote;
     use super::logic::topics::{Wait, Watched};
     use super::view::{dots, need_you};
     use super::*;
@@ -167,8 +167,8 @@ mod tests {
         let report = Report::new("app", Some(String::new()), Arc::new(Shown::new()));
         let pulls = listed(json!([pull(7, "a")]));
         let merged = listed(json!([pull(5, "gone"), pull(4, "z")]));
-        let project = Project { pulls, merged, ..Project::default() };
-        *report.known() = Known { repo: true, project, topics, herdr_ok: Some(true), ..Known::default() };
+        let remote = Remote { pulls, merged, ..Remote::default() };
+        *report.known() = Known { repo: true, remote, topics, herdr_ok: Some(true), ..Known::default() };
         report
     }
 
@@ -281,9 +281,9 @@ mod tests {
             pull["statusCheckRollup"] = json!([{"conclusion": ci}]);
             let report = report(vec![topic]);
             let mut known = report.known();
-            known.project.pulls = listed(json!([pull]));
+            known.remote.pulls = listed(json!([pull]));
             if ci == "CANCELLED" {
-                known.project.pulls[0].checks.never_ran = true; // as settle() in data/project.rs finds it
+                known.remote.pulls[0].checks.never_ran = true; // as settle() in data/remote.rs finds it
             }
             let topic = &known.topics[0];
             assert!(look(topic, &known.far(topic)) == (color, says.to_owned()), "{says}");
@@ -316,7 +316,7 @@ mod tests {
                 (pull["headRefOid"], pull["reviewDecision"]) = (json!("new"), json!(review));
                 let report = report(vec![topic]);
                 let mut known = report.known();
-                known.project.pulls = listed(json!([pull]));
+                known.remote.pulls = listed(json!([pull]));
                 let topic = &known.topics[0];
                 assert_eq!(known.far(topic).turn, Some(turn), "{checked} {yours} {held} {review}");
                 assert_eq!(look(topic, &known.far(topic)).1, word(turn));
@@ -362,7 +362,7 @@ mod tests {
             let mut known = report.known();
             let mut pull = pull(7, "a");
             (pull["statusCheckRollup"], pull["headRefOid"]) = (json!([{"conclusion": ci}]), json!("new"));
-            known.project.pulls = if ci.is_some() { listed(json!([pull])) } else { vec![] };
+            known.remote.pulls = if ci.is_some() { listed(json!([pull])) } else { vec![] };
             let says = |known: &Known| {
                 let far = known.far(&known.topics[0]);
                 (look(&known.topics[0], &far), view::why(&known.why(&known.topics[0], &far)))
@@ -403,7 +403,7 @@ mod tests {
     #[test]
     fn without_a_page_a_number_is_only_part_of_its_row() {
         let report = report(vec![open("a", Some("p1"), "")]);
-        report.known().project.pulls = listed(json!([{"number": 7, "headRefName": "a", "url": "file:///x/pull/7"}]));
+        report.known().remote.pulls = listed(json!([{"number": 7, "headRefName": "a", "url": "file:///x/pull/7"}]));
         assert_eq!(on(&clicks(&report, 100, 30), "▌ ▸ a"), "p1 p1 p1 p1 p1");
     }
 }

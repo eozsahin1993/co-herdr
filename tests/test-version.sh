@@ -198,18 +198,66 @@ an_update_waits_for_the_new_versions_program() {
   echo "// changed" >>"$source_repo/dashboard/src/settings/logic/catalog.rs"; change; release v0.2.0
   exits 1 heel update
   has "isn't published yet"; has "nothing was changed"; equals "$(head_of)" "$was"
-  exits 1 heel update --main
-  has "nothing was changed"; equals "$(head_of) $(branch)" "$was "
+  # Following main, it stays where it is, and that is no failure.
+  passes heel update --main
+  has "still at Heel 0.1.0. A newer one is still being built"; lacks missing; equals "$(head_of) $(branch)" "$was main"
+  git -C "$clone" checkout -q v0.1.0
   equals "$("$settings" --project app get Merge)" me
   publish "$source_repo"
   passes heel update; at "Heel 0.2.0"; equals "$("$settings" --project app get Merge)" me
   # The new one, a link for the settings, and nothing else left there.
-  local bin="$clone/dashboard/bin" new; new=heel-panes-$(key_of "$clone")
+  local bin="$clone/dashboard/bin" new; new=heel-$(key_of "$clone")
   equals "$(readlink "$bin"/settings-*)" "$new"
   equals "$(cd "$bin" && echo *)" "$new $(cd "$bin" && echo settings-*)"
-  # One of the panes alone doesn't wait.
+  # One of the panes alone waits too, as scripts need the program.
   echo "// changed" >>"$source_repo/dashboard/src/report/mod.rs"; change; release v0.3.0
-  passes heel update; at "Heel 0.3.0"; equals "$("$settings" --project app get Merge)" me
+  exits 1 heel update; has "nothing was changed"; at "Heel 0.2.0"
+  publish "$source_repo"; passes heel update; at "Heel 0.3.0"
+}
+
+# merged <what>: a merge that changes the program, which isn't built yet.
+merged() { echo "// $1" >>"$source_repo/dashboard/src/report/mod.rs"; change; newest=$(git -C "$source_repo" rev-parse --short HEAD); }
+
+# Two merges, and only the program of the first is built.
+an_update_of_main_takes_the_newest_commit_with_a_program() {
+  local newest first
+  heel_repo; passes "$clone/install.sh" --main
+  merged first; publish "$source_repo"; first=$newest; merged second
+  passes heel update; lacks missing; equals "$(head_of) $(branch)" "$first main"
+  equals "$(grep -c "^updated to .*$first on main.* A newer one is still being built: run heel update again in a few minutes to get it\$" <<<"$out")" 1
+  passes heel update; has "still at Heel"; has "run heel update again in a few minutes"; lacks missing; equals "$(head_of)" "$first"
+  publish "$source_repo"
+  passes heel update; has "updated to"; lacks "a few minutes"; equals "$(head_of)" "$newest"
+  passes heel update; has "up to date"
+  # GitHub can't be reached: that says so, and doesn't count as not built yet.
+  merged third
+  HEEL_FETCH_PAUSE=0 HEEL_PANES_URL="http://127.0.0.1:1" exits 1 heel update; has "the download failed"; has "nothing was changed"
+}
+
+# Whoever works on Heel gets a commit with git, and has exactly that, whether its program is built or not.
+an_update_never_goes_back() {
+  local newest pulled mine
+  heel_repo; release v0.1.0; passes "$clone/install.sh" --main
+  merged pulled; pulled=$newest; git -C "$clone" pull -q
+  passes "$clone/install.sh" --main; equals "$(head_of) $(branch)" "$pulled main"
+  passes heel update; has "up to date"; equals "$(head_of) $(branch)" "$pulled main"
+  merged newer
+  passes heel update; has "still at"; equals "$(head_of) $(branch)" "$pulled main"
+  # From a release, main is still where it was left. None of its commits is built, so there is nothing to go to.
+  git -C "$clone" checkout -q v0.1.0
+  exits 1 heel update --main; has "nothing was changed"; equals "$(branch)" ""
+  equals "$(git -C "$clone" rev-parse --short main)" "$pulled"
+  # From a branch of one's own, main never gets what is on that.
+  git -C "$clone" checkout -q main; git -C "$clone" checkout -q -b feat/mine; git -C "$clone" commit -q --allow-empty -m mine; mine=$(head_of)
+  exits 1 heel update --main; has "nothing was changed"; equals "$(head_of) $(branch)" "$mine feat/mine"
+  equals "$(git -C "$clone" rev-parse --short main)" "$pulled"
+  # Not even if all that is new in main is in that branch already: main waits for the program.
+  git -C "$clone" fetch -q; git -C "$clone" merge -q --no-edit origin/main; mine=$(head_of)
+  exits 1 heel update --main; has "nothing was changed"; equals "$(head_of) $(branch)" "$mine feat/mine"
+  equals "$(git -C "$clone" rev-parse --short main)" "$pulled"
+  # A commit by its name.
+  git -C "$clone" checkout -q --detach "$pulled"
+  exits 1 heel update; has "nothing was changed"; equals "$(head_of)" "$pulled"
 }
 
 # The Mac's tar ends once it has every file. On a busy machine git is still writing the padding behind them then, and into a pipe
@@ -225,6 +273,8 @@ an_update_doesnt_fail_by_the_end_of_an_archive() {
 
 check the_version_says_what_is_checked_out
 check an_update_waits_for_the_new_versions_program
+check an_update_of_main_takes_the_newest_commit_with_a_program
+check an_update_never_goes_back
 check an_update_doesnt_fail_by_the_end_of_an_archive
 check a_first_install_takes_the_latest_release
 check a_clone_in_use_from_another_home_is_not_moved

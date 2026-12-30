@@ -363,7 +363,7 @@ fn the_agents_list_is_asked_for_again_each_minute() {
 
 #[test]
 fn once_and_a_folder_without_a_repository_send_nothing() {
-    use crate::{report::Report, Screen};
+    use crate::{pane::Screen, report::Report};
     use std::sync::Arc;
     let mut w = World::new();
     w.topic("w1", "feat/a", "working");

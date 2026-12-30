@@ -1,5 +1,5 @@
 [package]
-name = "heel-panes"
+name = "heel"
 version = "0.0.0" # not used: binary.sh names each build after its sources
 edition = "2021"
 rust-version = "1.82"

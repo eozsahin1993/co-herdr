@@ -1,5 +1,6 @@
 //! The table to change the settings in, without the files: what it shows, and what a key does.
 
+use crate::pane::Screen;
 use crate::press::{Press, Then};
 use crate::settings::logic::commands::Told;
 use crate::settings::logic::in_force::Project;
@@ -9,7 +10,6 @@ use crate::settings::view::{pane, print};
 use crate::settings::Table;
 use crate::ui::draw::{fit, paint_plain, pressed, s};
 use crate::ui::theme::OWN;
-use crate::Screen;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};

@@ -4,7 +4,7 @@
 use crate::ask::github::{self, RUNS};
 use crate::ask::{git, Result};
 use crate::report::logic::ci::runs_for_topics;
-use crate::report::logic::project::{Project, Work};
+use crate::report::logic::remote::{Remote, Work};
 use crate::shared::ci::{never_ran, Checks, Run};
 use crate::shared::pull::Pull;
 use crate::text::clean;
@@ -22,7 +22,7 @@ fn worktrees() -> String {
     git::worktrees().unwrap_or_default()
 }
 
-impl Project {
+impl Remote {
     /// What git knows of it without GitHub.
     pub fn ask_git(&mut self) {
         self.default = default_branches();
@@ -214,7 +214,7 @@ fn read_runs(pulls: &mut [Pull]) {
     let trees = if cut { worktrees() } else { String::new() };
     for pull in pulls {
         let its: Vec<&Run> = runs.iter().filter(|run| run.commit == pull.head).collect();
-        if !cut || its.iter().any(|run| run.end.end.is_empty()) {
+        if !cut || its.iter().any(|run| run.check.end.is_empty()) {
             pull.checks = Checks::of_runs(&its, &pull.branch);
         } else if is_here(pull, &trees) {
             let made = git(&["show", "-s", "--format=%ct", &pull.head]).parse::<f64>().ok();

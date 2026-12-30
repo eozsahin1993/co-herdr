@@ -61,22 +61,32 @@ pub fn request(method: &str, params: Value) -> String {
 
 /// What its socket answers to one request.
 pub fn ask(method: &str, params: Value) -> Result<Value> {
-    let failed = |why| Failed::new(format!("herdr {}", method.replace('.', " ")), why);
-    let told = tell(&request(method, params)).map_err(|error| failed(Why::Broken(error.to_string())))?;
-    let mut told: Value = serde_json::from_str(&told).map_err(|_| failed(Why::Odd))?;
-    if !told["error"].is_null() {
-        let said = |name: &str| told["error"][name].as_str().unwrap_or_default().to_owned();
-        return Err(failed(Why::Refused(said("code"), said("message"))));
-    }
-    Ok(told["result"].take())
+    tell(&request(method, params))
+        .map_err(|error| Why::Broken(error.to_string()))
+        .and_then(|told| result(serde_json::from_str(&told).map_err(|_| Why::Odd)?))
+        .map_err(|why| Failed::new(format!("herdr {}", method.replace('.', " ")), why))
 }
 
-/// The same, or what its command answers with those words if the socket doesn't. If herdr says no, that's its answer.
-pub fn ask_or_run(method: &str, params: Value, command: &[&str]) -> Result<Value> {
-    match ask(method, params) {
-        Err(Failed { why: Why::Broken(_) | Why::Odd, .. }) => Ok(super::json("herdr", command)?["result"].take()),
-        answer => answer,
+/// What is in an answer of its, whatever that is: valid JSON can also be a list, or a word.
+fn result(mut answer: Value) -> std::result::Result<Value, Why> {
+    let error = &answer["error"];
+    if !error.is_null() {
+        let said = |name: &str| error[name].as_str().unwrap_or_default().to_owned();
+        return Err(Why::Refused(said("code"), said("message")));
     }
+    answer.get_mut("result").map(Value::take).ok_or(Why::Odd)
+}
+
+/// The same, or what its command answers with those words if the socket doesn't, or if the herdr there has another name for the
+/// request, as a newer one can: its own command knows that. If herdr says no to anything else, that's its answer.
+pub fn ask_or_run(method: &str, params: Value, command: &[&str]) -> Result<Value> {
+    let answer = ask(method, params);
+    match answer.as_ref().map_err(|failed| &failed.why) {
+        Err(Why::Broken(_) | Why::Odd) => {}
+        Err(Why::Refused(code, _)) if code == "invalid_request" => {}
+        _ => return answer,
+    }
+    result(super::json("herdr", command)?).map_err(|why| Failed::new(super::named("herdr", command), why))
 }
 
 /// Its workspaces, their tabs, and the agents.

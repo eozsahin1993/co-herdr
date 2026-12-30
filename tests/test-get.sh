@@ -132,7 +132,7 @@ heel_repo() {
   local key folder name
   key=${program##*-} folder="$T/panes/panes-${program##*-}"; mkdir -p "$folder"
   [[ -n $key ]] || fail "the panes' program has no key"
-  for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do cp "$program" "$folder/heel-panes-$name"; sums "$folder" "heel-panes-$name"; done >"$folder/SHA256SUMS"
+  for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do cp "$program" "$folder/heel-$name"; sums "$folder" "heel-$name"; done >"$folder/SHA256SUMS"
 }
 copy_checkout() { mkdir -p "$1"; (cd "$root" && "$real_git" ls-files -z --cached --others --exclude-standard | xargs -0 tar cf - 2>/dev/null) | tar xf - -C "$1"; }
 

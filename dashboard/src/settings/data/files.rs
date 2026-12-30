@@ -10,6 +10,7 @@
 //! They are the user's: some are links into a repo of theirs, and an editor or another tool that knows no lock can write
 //! in them at any time. So each is changed as a whole and only if it's still what was read, and a link stays one.
 
+use crate::ask::end_of;
 use crate::settings::logic::catalog::{Key, Role};
 use crate::settings::logic::in_force::{File, Result};
 use crate::settings::logic::lines::{bytes, text, In, Lines};
@@ -19,7 +20,7 @@ use std::io::{ErrorKind, Write};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::Duration;
 use std::{fs, thread};
 
@@ -302,7 +303,9 @@ impl Files {
     fn fill(&self, to: &str, half: &str, content: &str, is_there: bool) -> std::io::Result<()> {
         if is_there {
             // With who owns it and who may do what, also where that's a list (an ACL), which fs::copy leaves out on Linux.
-            if !Command::new("cp").arg("-p").args([path(to), path(half)]).stderr(Stdio::null()).status()?.success() {
+            let mut copy = Command::new("cp");
+            copy.arg("-p").args([path(to), path(half)]);
+            if !end_of(copy, Duration::from_secs(10), false).is_ok_and(|end| end.status == Some(0)) {
                 return Err(ErrorKind::Other.into());
             }
         }

@@ -1,6 +1,7 @@
 //! Whether anybody sees this pane, which herdr says on its socket.
 
 use crate::ask::herdr;
+use crate::system::{goes_on, whole};
 use serde_json::{json, Value};
 use std::io::{self, Read};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -34,8 +35,10 @@ impl Shown {
     pub fn start(self: &Arc<Self>) {
         let (Some(_), Some(pane)) = (herdr::socket(), herdr::pane()) else { return };
         let shown = Arc::clone(self);
-        thread::spawn(move || loop {
-            let _ = shown.follow(&pane); // it ends when herdr restarts, or is too old for this
+        goes_on(move || {
+            // It ends when herdr restarts, or is too old for this. However it ends, the pane counts as shown: one that is taken for
+            // hidden rests.
+            let _ = whole(|| shown.follow(&pane));
             shown.set(true);
             thread::sleep(Duration::from_secs(30));
         });

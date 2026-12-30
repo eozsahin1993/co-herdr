@@ -1,7 +1,7 @@
 //! What follows from what herdr lists, and from what the skills keep with a branch: what a topic is at, and since when.
 
 use super::facts::{Ask, Doing};
-use super::project::Work;
+use super::remote::Work;
 use super::testing::Running;
 use super::topics::{Wait, Watched};
 use crate::shared::agent::Agent;

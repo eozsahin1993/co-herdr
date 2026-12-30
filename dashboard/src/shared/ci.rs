@@ -8,7 +8,7 @@ const CANCELLED: &str = "CANCELLED";
 
 /// How a check or a workflow run ended, in GitHub's words and in capitals, "" if it hasn't. With its workflow and its run if known.
 #[derive(Clone)]
-pub struct End {
+pub struct Check {
     pub end: String,
     pub workflow: String,
     pub run: Option<i64>,
@@ -16,7 +16,7 @@ pub struct End {
 
 /// A workflow run.
 pub struct Run {
-    pub end: End,
+    pub check: Check,
     pub event: String,
     /// The branch that it's for, if GitHub says so.
     pub branch: Option<String>,
@@ -31,7 +31,7 @@ pub struct Job {
     pub began: bool,
 }
 
-impl End {
+impl Check {
     fn passed(&self) -> bool {
         PASSED.contains(&self.end.as_str())
     }
@@ -47,7 +47,7 @@ pub fn never_ran(jobs: &[Job]) -> bool {
 #[derive(Clone, Default)]
 pub struct Checks {
     /// None if it couldn't be read.
-    ends: Option<Vec<End>>,
+    ends: Option<Vec<Check>>,
     /// Whether that's from the workflow runs, for a token that can't read checks.
     from_runs: bool,
     /// Whether all that was cancelled there never ran.
@@ -69,7 +69,7 @@ pub enum Ci {
 }
 
 impl Checks {
-    pub fn new(ends: Vec<End>) -> Self {
+    pub fn new(ends: Vec<Check>) -> Self {
         Checks { ends: Some(ends), ..Checks::default() }
     }
 
@@ -78,20 +78,20 @@ impl Checks {
         Checks { from_runs: true, ..Checks::new(latest(runs, branch)) }
     }
 
-    fn ends(&self) -> &[End] {
+    fn ends(&self) -> &[Check] {
         self.ends.as_deref().unwrap_or_default()
     }
 
     pub fn come_to(&self) -> Ci {
         let Some(ends) = &self.ends else { return Ci::Unknown };
-        let hasnt_ended = |end: &End| end.end.is_empty();
+        let hasnt_ended = |end: &Check| end.end.is_empty();
         if ends.is_empty() {
             Ci::NoneYet
         } else if self.from_runs && ends.iter().any(hasnt_ended) {
             Ci::Runs // what failed there may be tried again by the one that runs
         } else if ends.iter().any(|end| FAILED.contains(&end.end.as_str())) {
             Ci::Failed
-        } else if ends.iter().all(End::passed) {
+        } else if ends.iter().all(Check::passed) {
             Ci::Passed
         } else if ends.iter().all(|end| end.end == CANCELLED || end.passed()) {
             if self.never_ran {
@@ -116,8 +116,8 @@ impl Checks {
 
     /// Whether a workflow has several runs here: one may have replaced another, or be for another event.
     pub fn have_reruns(&self) -> bool {
-        let named = |end: &&End| !end.workflow.is_empty() && end.run.is_some();
-        let another = |a: &End| self.ends().iter().any(|b| a.workflow == b.workflow && b.run.is_some() && a.run != b.run);
+        let named = |end: &&Check| !end.workflow.is_empty() && end.run.is_some();
+        let another = |a: &Check| self.ends().iter().any(|b| a.workflow == b.workflow && b.run.is_some() && a.run != b.run);
         self.ends().iter().filter(named).any(another)
     }
 
@@ -127,7 +127,7 @@ impl Checks {
         let mut ends = self.ends.take().unwrap_or_default();
         // Only what's known to be replaced, or to be another branch's, goes. What replaced it counts as a whole too: a job that waits
         // for another one, or a run that has just begun, has no check yet.
-        ends.retain(|end| !runs.iter().any(|run| run.end.run == end.run) || last.iter().any(|last| last.run == end.run));
+        ends.retain(|end| !runs.iter().any(|run| run.check.run == end.run) || last.iter().any(|last| last.run == end.run));
         ends.extend(last);
         *self = Checks::new(ends);
     }
@@ -147,13 +147,13 @@ impl Checks {
 
 /// How the last run of each workflow and event ended, as may-merge.sh and watch-ci.sh take them. Of those that are for that branch:
 /// another one can have the same commit, and its next push ends the run that it had there.
-fn latest(runs: &[&Run], branch: &str) -> Vec<End> {
+fn latest(runs: &[&Run], branch: &str) -> Vec<Check> {
     let mut last: BTreeMap<(&str, &str), &Run> = BTreeMap::new();
     for &run in runs.iter().filter(|run| run.branch.as_deref().is_none_or(|its| its == branch)) {
-        let kept = last.entry((&run.end.workflow, &run.event)).or_insert(run);
-        if run.end.run > kept.end.run {
+        let kept = last.entry((&run.check.workflow, &run.event)).or_insert(run);
+        if run.check.run > kept.check.run {
             *kept = run;
         }
     }
-    last.into_values().map(|run| run.end.clone()).collect()
+    last.into_values().map(|run| run.check.clone()).collect()
 }

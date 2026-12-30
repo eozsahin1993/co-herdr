@@ -17,7 +17,7 @@ is_only_ours() {
   [[ -d $place && ! -L $place && $1 -ef $place ]] && is_clone "$1" || return 1
   theirs="it may have files of yours in it"
   # Also those that git ignores, and those whose changes it was told not to show.
-  files=$(git -C "$1" status --porcelain --ignored --untracked-files=all | sed -E "/^!! dashboard\/bin\/((heel-panes|settings)-[0-9a-f]{12}|tried)\$/d" \
+  files=$(git -C "$1" status --porcelain --ignored --untracked-files=all | sed -E "/^!! dashboard\/bin\/((heel|heel-panes|settings)-[0-9a-f]{12}|tried)\$/d" \
     && git -C "$1" ls-files -v | sed -E '/^H /d; s/^. /& /') || return 1
   if [[ -n $files ]]; then theirs+=", such as $(head -n 1 <<<"${files#???}" | cut -c 1-80)"; return 1; fi
   hooks=$(find "$1/.git/hooks" -mindepth 1 ! -name '*.sample' 2>/dev/null) || [[ ! -e $1/.git/hooks ]] || return 1

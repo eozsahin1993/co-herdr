@@ -1,5 +1,5 @@
 //! The settings: which are in force, the table to change them in, and the commands of skills/heel-settings/settings.sh, which
-//! hands them on to `heel-panes settings.sh <folder of the settings> …`. The panes use them without starting anything.
+//! hands them on to `heel settings.sh <folder of the settings> …`. The panes use them without starting anything.
 //!
 //! data/ has their files and the agents they are for, who reads and writes them for a command or for the table, and how
 //! settings.sh prints and ends. logic/ has what there is to set, what a file says, which value is in force, what becomes of a
@@ -10,16 +10,16 @@ pub mod data;
 pub mod logic;
 mod view;
 
+use crate::pane::Screen;
 use crate::press::{Press, Then};
+use crate::system::goes_on;
 use crate::ui::draw::Line;
 use crate::ui::live::Beat;
 use crate::ui::theme::Palette;
-use crate::Screen;
 use data::place::Place;
 use logic::in_force::Project;
 use logic::table::State;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::thread;
 use std::time::Instant;
 
 /// settings.sh itself.
@@ -53,8 +53,8 @@ impl Screen for Table {
 
     fn start(self: Arc<Self>) {
         let table = Arc::clone(&self);
-        thread::spawn(move || table.keep());
-        thread::spawn(move || self.ask());
+        goes_on(move || table.keep());
+        goes_on(move || self.ask());
     }
 
     fn chat(&self) -> Vec<String> {

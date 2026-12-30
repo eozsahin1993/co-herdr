@@ -158,8 +158,8 @@ start() {
   [[ $(uname -s)-$(uname -m) == Darwin-arm64 ]] || die "start needs a Mac with Apple silicon"
   wait_for_panes
   temp=$(mktemp -d)
-  gh release download "panes-$program_key" --dir "$temp" --pattern 'heel-panes-macos-*' --pattern SHA256SUMS
-  for name in heel-panes-macos-arm64 heel-panes-macos-x86_64; do
+  gh release download "panes-$program_key" --dir "$temp" --pattern 'heel-macos-*' --pattern SHA256SUMS
+  for name in heel-macos-arm64 heel-macos-x86_64; do
     (cd "$temp" && grep " $name\$" SHA256SUMS | shasum -a 256 -c -) || die "$name of panes-$program_key isn't the one that was built"
     chmod 755 "$temp/$name"
     "$temp/$name" theme >/dev/null || die "$name of panes-$program_key doesn't start"

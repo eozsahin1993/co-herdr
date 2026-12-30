@@ -1,8 +1,8 @@
 name: panes
 
-# The panes' program (dashboard/src, agents/*.rs), ready-made for each machine. A branch that
+# Heel's program (dashboard/src, agents/*.rs), which also draws the panes, ready-made for each machine. A branch that
 # changes it only builds it, at each push. On main it's published as the release panes-<checksum of its sources>,
-# where dashboard/fetch.sh looks for it, unless that one is there already.
+# where dashboard/fetch.sh looks for it, unless that one is there already. Until then `heel update` stays at the commit before.
 #
 # Linux builds it for the Mac too, as Macs are scarce at GitHub. It can't start those: a release does,
 # on a real one, before it's published (release.yml).
@@ -94,9 +94,9 @@ jobs:
           for one in $TARGETS; do
             rustup target add "${one#*=}"
             dashboard/build.sh "${one#*=}"
-            cp dashboard/bin/heel-panes-* "out/heel-panes-${one%%=*}"
+            cp dashboard/bin/heel-* "out/heel-${one%%=*}"
           done
-          "out/heel-panes-${TARGETS%%=*}" theme
+          "out/heel-${TARGETS%%=*}" theme
           ls -l out
       # The other tests of a change run with one that is built quicker: see checks.yml. So here those of the settings and the panes
       # run with the very one that is published, before it is. This machine is done long before the other, and builds only its own kind.
@@ -107,7 +107,7 @@ jobs:
           HEEL_AT_ONCE: 4
       - uses: actions/upload-artifact@v7
         with:
-          name: heel-panes-${{ matrix.system }}
+          name: heel-${{ matrix.system }}
           path: out/*
           if-no-files-found: error
 
@@ -134,9 +134,9 @@ jobs:
           tag="panes-$program_key"
           if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is there already"; exit 0; fi
           cd out
-          sha256sum heel-panes-* >SHA256SUMS
+          sha256sum heel-* >SHA256SUMS
           cat SHA256SUMS
           # A prerelease: the program of one version of the sources, and no release of Heel.
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "Panes $program_key" \
             --notes "The program that reads the settings and draws the panes, for the checkouts that have these sources. install.sh gets it by itself." \
-            heel-panes-* SHA256SUMS
+            heel-* SHA256SUMS

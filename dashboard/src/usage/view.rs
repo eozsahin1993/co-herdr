@@ -6,6 +6,7 @@ use crate::ui::live::Beat;
 use crate::ui::theme::{light, Palette, WHITE};
 use std::collections::HashMap;
 
+const BROKE: &str = "the last look broke off, so this can be old";
 const SIDE: [&str; 8] = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
 
 fn short(count: f64) -> String {
@@ -64,7 +65,8 @@ fn together(rest: &[Total]) -> Total {
 
 pub fn chat(facts: &Facts, now: f64) -> Vec<String> {
     let note = facts.limits.at.map_or("no numbers yet".to_owned(), |at| format!("updated {} ago", span(now - at)));
-    let mut out = vec![format!("**Claude limits** · {note}"), String::new()];
+    let broke = if facts.broke { format!(" · {BROKE}") } else { String::new() };
+    let mut out = vec![format!("**Claude limits** · {note}{broke}"), String::new()];
     if facts.limits.at.is_some() {
         for window in &facts.limits.windows {
             let resets = window.resets.map_or(String::new(), |resets| format!(", resets in {}", span(resets - now)));
@@ -88,8 +90,17 @@ pub fn chat(facts: &Facts, now: f64) -> Vec<String> {
     out
 }
 
-/// The limits always, then the biggest topics that fit, then the rest as one line.
 pub fn frame(facts: &Facts, (cols, rows): (i64, i64), now: f64, p: &Palette, beat: Option<Beat>, bars: &mut Bars) -> Vec<Line> {
+    if !facts.broke {
+        return numbers(facts, (cols, rows), now, p, beat, bars);
+    }
+    let mut lines = vec![vec![s(BROKE, p.dim)]];
+    lines.extend(numbers(facts, (cols, rows - 1), now, p, beat, bars));
+    lines
+}
+
+/// The limits always, then the biggest topics that fit, then the rest as one line.
+fn numbers(facts: &Facts, (cols, rows): (i64, i64), now: f64, p: &Palette, beat: Option<Beat>, bars: &mut Bars) -> Vec<Line> {
     let (space, totals) = (rows - 1, facts.totals.as_deref());
     let topics = totals.map_or(0, <[Total]>::len).max(1) as i64;
     let in_bar = facts.in_bar && facts.limits.at.is_some();
@@ -277,12 +288,15 @@ mod tests {
         assert_eq!(bar(&facts.limits, Some(100.0), NOW), "🟢 42% 2h 05m");
         facts.in_bar = true;
         assert_eq!(drawn(&facts, 80, 24)[0], "tokens today");
+        facts.broke = true;
+        assert_eq!(drawn(&facts, 80, 24)[..2], ["the last look broke off, so this can be old", "tokens today"]);
+        assert_eq!(chat(&facts, NOW)[0], "**Claude limits** · updated 2m ago · the last look broke off, so this can be old");
     }
 
     #[test]
     fn topics_without_room_are_told_as_one() {
         let total = |n: u32| Total { topic: format!("t{n}"), again: 1000.0, new: 0.0, last: if n == 1 { NOW } else { 0.0 } };
-        let facts = Facts { totals: Some((1..=12).map(total).collect()), in_bar: true, limits: limits(Some(NOW)) };
+        let facts = Facts { totals: Some((1..=12).map(total).collect()), in_bar: true, limits: limits(Some(NOW)), broke: false };
         let lines = drawn(&facts, 60, 10);
         assert!(lines[1].starts_with("● t1 ") && lines[2].starts_with("  t2 "), "{lines:?}");
         assert!(lines.iter().any(|line| line.contains(" others ")), "{lines:?}");

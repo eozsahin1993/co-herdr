@@ -78,7 +78,7 @@ over three, with `tests/run.sh --part 0/3` and so on. A new test file, or a new 
   fails with what to do. That's so for a branch from before this, for `[skip ci]` in any commit of the push, and for a push that
   GitHub lost.
 
-CI builds the panes' program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
+CI builds the program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
 comes to `main` (`panes.yml`). A real Mac only starts both of those for a release, before it's published.
 
 Before it publishes them, `panes.yml` runs the tests of the settings and the panes with the one it built for Linux on ARM. If one
@@ -102,21 +102,24 @@ Two folders are for all of them:
 - **`ask/`** is the one place that asks herdr, git and GitHub: `ask/herdr.rs`, `ask/git.rs` and `ask/github.rs`. What you need of them
   belongs there, as a function that gives a type. Each command has 30 seconds, or what `run_within` is given. What gives no answer
   is a `Failed`, which says so in one line: `gh pr list: not logged in`. It names a command only by its first words, as the rest can
-  be long or private.
+  be long or private. An answer that isn't what it should be is one too, `Why::Odd`, and never a panic.
 - **`shared/`** has those types: `Topic`, `Agent`, `Pull`, `Checks`, the queue's `Entry`. Each is there once, so look there before you
   make one. Like `logic`, they ask nothing.
 
-For example, `report/data/project.rs` gets GitHub's `CHANGES_REQUESTED` for a pull request, `report/logic/topics.rs` makes
+For example, `report/data/remote.rs` gets GitHub's `CHANGES_REQUESTED` for a pull request, `report/logic/topics.rs` makes
 `Review::ChangesRequested` of it, and `report/view/` makes that a red ✗ in the pane and "changes requested" in the chat. What a
 key does is logic too, and so is the selected row; what moves by itself is the view's. A change of how something looks then
 touches only a view. `tests/test-windows.sh` finds what is mixed, also in a new window: that gets such a folder, with a type that
-is a `Screen`, and `main.rs` starts it by its name. So that it sees where each name is from, those parts have no `use super::*`,
-and no other name for a module, as in `use crate as c`.
+is a `Screen`, and `pane.rs` opens it, for its line in `main.rs`. So that it sees where each name is from, those parts have no
+`use super::*`, and no other name for a module, as in `use crate as c`.
+
+A window that stands still must say so. Should a look break off all the same, `whole` in `system.rs` gives `None`, and the window
+says that what it shows can be old. A thread for good is started with `every`, `again` or `goes_on` from there, which begin again.
 
 What else more than one window uses is beside those folders, and what they draw with is in `ui/`. That knows only the terminal, and
 the same test finds what asks, writes or starts anything else there: `colors.rs` reads what the colors go by, `go.rs` does what a
 click asks for, and `agents/claude-theme.rs` writes Claude Code's theme. Only what a setting is, and which
-value is in force, is in `settings/` for all: `main.rs` and the report take that from there.
+value is in force, is in `settings/` for all: `pane.rs` and the report take that from there.
 
 Every color comes from `dashboard/src/ui/theme.rs`, so that it follows herdr's theme: write none anywhere else.
 `tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from

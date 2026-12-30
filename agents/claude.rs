@@ -274,7 +274,7 @@ mod tests {
     // The only test that sets HOME.
     #[test]
     fn only_what_was_added_is_read() {
-        let home = std::env::temp_dir().join(format!("heel-panes-test-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("heel-test-{}", std::process::id()));
         std::env::set_var("HOME", &home);
         let root = home.join(".herdr/worktrees/app");
         let cwd = root.join("feat-x").to_string_lossy().into_owned();

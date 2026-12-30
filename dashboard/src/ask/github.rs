@@ -1,7 +1,7 @@
 //! GitHub, with `gh`: pull requests, what CI says of them, workflow runs and their jobs.
 
 use super::{Failed, Result, Why};
-use crate::shared::ci::{Checks, End, Job, Run};
+use crate::shared::ci::{Check, Checks, Job, Run};
 use crate::shared::pull::Pull;
 use crate::text::clean;
 use crate::time::parse;
@@ -45,7 +45,7 @@ impl Pull {
         let text = |name: &str| pull[name].as_str().unwrap_or_default().to_owned();
         let end = |check: &Value| {
             let set = |name: &str| check[name].as_str().filter(|end| !end.is_empty());
-            End {
+            Check {
                 end: set("conclusion").or_else(|| set("state")).unwrap_or_default().to_uppercase(),
                 workflow: set("workflowName").unwrap_or_default().to_owned(),
                 run: run_of(check),
@@ -70,7 +70,7 @@ impl Run {
     fn new(found: &Value) -> Self {
         let text = |name: &str| found[name].as_str().unwrap_or_default();
         Run {
-            end: End {
+            check: Check {
                 end: if text("status") == "completed" { text("conclusion").to_uppercase() } else { String::new() },
                 workflow: text("workflowName").to_owned(),
                 run: found["databaseId"].as_i64(),

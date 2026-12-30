@@ -3,7 +3,7 @@
 
 use super::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
 use super::facts::{Ask, At, Doing, Facts, Far, Merged, Need, Other, Review, Row, Step, Trouble, Turn, Why};
-use super::project::{Project, Work};
+use super::remote::{Remote, Work};
 use crate::shared::pull::Pull;
 use crate::text::clean;
 use std::collections::{HashMap, HashSet};
@@ -44,7 +44,7 @@ pub struct Watched {
     /// Its last commit, and the last one that agents have reviewed.
     pub head: String,
     pub reviewed: String,
-    /// What git says of its branch, asked only if GitHub can't: see Project::work().
+    /// What git says of its branch, asked only if GitHub can't: see Remote::work().
     pub work: Work,
     /// Its branch as it was last pushed from here.
     pub pushed: String,
@@ -121,13 +121,16 @@ impl Watched {
 pub struct Known {
     /// Whether there's a repository, and with it pull requests.
     pub repo: bool,
-    pub project: Project,
+    pub remote: Remote,
     pub topics: Vec<Watched>,
     /// The panes of all agents that wait for an answer, of other projects too.
     pub blocked: Vec<String>,
     /// None until the first answer.
     pub herdr_ok: Option<bool>,
     pub github_ok: Option<bool>,
+    /// Whether the last look at herdr, or at the project, broke off, by a mistake in here and not as nobody answered.
+    pub herdr_broke: bool,
+    pub remote_broke: bool,
     /// Whether GitHub was ever read.
     pub github_read: bool,
     /// Whether a coordinator of this repository runs.
@@ -141,7 +144,7 @@ pub struct Known {
 
 impl Known {
     fn steps(&self) -> &'static [Step] {
-        match (self.repo, self.project.github, self.project.ci) {
+        match (self.repo, self.remote.github, self.remote.ci) {
             (false, ..) => &[],
             (_, false, _) => &[Step::Work, Step::Review, Step::Merged],
             (_, _, false) => &[Step::Work, Step::Pull, Step::Review, Step::Merged],
@@ -210,7 +213,7 @@ impl Known {
         };
         // Without a pull request, or a commit, only that is known of whose turn it is.
         let begun = turn("").filter(|&turn| turn == Turn::Waits);
-        if !self.project.github {
+        if !self.remote.github {
             let reviewed = !topic.head.is_empty() && topic.reviewed == topic.head;
             let still = !reviewed && topic.reviewing.is_none() && at_work;
             return match topic.work {
@@ -223,8 +226,8 @@ impl Known {
                 _ => Far { stages: vec![Now, Later, Later], turn: begun, ..nothing },
             };
         }
-        let Some(pull) = topic.pull(&self.project.pulls) else {
-            return match topic.pull(&self.project.merged) {
+        let Some(pull) = topic.pull(&self.remote.pulls) else {
+            return match topic.pull(&self.remote.merged) {
                 Some(pull) => Far { pull: pull.number, url: &pull.url, stages: vec![Finished; steps], ci: Finished, ..nothing },
                 None => Far { stages: filled(vec![Now; steps]), turn: begun, ..nothing },
             };
@@ -239,9 +242,9 @@ impl Known {
             _ => (Now, Review::None),
         };
         let checks = if self.ahead.contains(&topic.branch) { Now } else { pull.checks.come_to().into() };
-        let ci = if self.project.ci { checks } else { Later };
+        let ci = if self.remote.ci { checks } else { Later };
         let mut stages = vec![Finished, Finished, ci, review, Later];
-        if !self.project.ci {
+        if !self.remote.ci {
             stages.remove(2);
         }
         let stages = filled(stages);
@@ -308,11 +311,11 @@ impl Known {
         let mut topics: Vec<Row> = self.topics.iter().map(|topic| self.row(topic)).collect();
         topics.sort_by_cached_key(|row| (order(row), row.name));
         topics.extend(self.queued.iter().map(|topic| self.row(topic)));
-        let last = self.project.merged.iter().take(10);
+        let last = self.remote.merged.iter().take(10);
         Facts {
             project,
             repo: self.repo,
-            ci: self.repo && self.project.ci,
+            ci: self.repo && self.remote.ci,
             steps: self.steps(),
             herdr: self.herdr_ok,
             github_read: self.github_read,
@@ -325,15 +328,16 @@ impl Known {
 
     fn troubles(&self, topics: &[Row]) -> Vec<Trouble> {
         let github = match self.github_ok {
-            _ if self.repo && !self.project.github => Some(Trouble::NotOnGithub),
-            Some(false) => Some(Trouble::GithubCantBeRead),
+            _ if self.repo && !self.remote.github => Some(Trouble::NotOnGithub),
+            Some(false) if !self.remote_broke => Some(Trouble::GithubCantBeRead),
             _ => None,
         };
         // Nobody goes on with these by themselves then.
         let its = |row: &Row| matches!(row.far.turn, Some(Turn::Check | Turn::Merge | Turn::Waits | Turn::Queued));
         let left = !self.led && self.herdr_ok == Some(true) && topics.iter().any(its);
-        let herdr = (self.herdr_ok == Some(false)).then_some(Trouble::HerdrIsSilent);
-        [herdr, github, left.then_some(Trouble::NoCoordinator)].into_iter().flatten().collect()
+        let herdr = (self.herdr_ok == Some(false) && !self.herdr_broke).then_some(Trouble::HerdrIsSilent);
+        let broke = (self.herdr_broke || self.remote_broke).then_some(Trouble::LookBroke);
+        [herdr, broke, github, left.then_some(Trouble::NoCoordinator)].into_iter().flatten().collect()
     }
 }
 

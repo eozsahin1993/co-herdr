@@ -377,6 +377,10 @@ the_screens_are_known_however_they_run() {
   now_runs r "$program report"; now_runs u "$program usage --no-repo"
   layout
   unchanged
+  # Open since before the program was called heel.
+  now_runs r "/x/dashboard/bin/heel-panes-0123456789ab report"; now_runs u "/x/dashboard/bin/heel-panes-0123456789ab usage"
+  layout
+  unchanged
 }
 
 # As in a clone of a repo called my-coord: its own workspace is labeled like a coordinator's.

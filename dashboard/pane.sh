@@ -24,6 +24,4 @@ if [[ -n $missing ]]; then
   echo "Install that, then run in a terminal: heel $screen"
   exit 1
 fi
-# After a `git pull` that changed the program, it's fetched right here.
-if [[ ! -x $program ]]; then "$program_dir/fetch.sh" >&2 || exit 1; fi
-exec "$program" "$@"
+run_program "$@"

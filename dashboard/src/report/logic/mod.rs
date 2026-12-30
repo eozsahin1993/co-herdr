@@ -3,7 +3,7 @@
 pub mod agents;
 pub mod ci;
 pub mod facts;
-pub mod project;
 pub mod queue;
+pub mod remote;
 pub mod testing;
 pub mod topics;

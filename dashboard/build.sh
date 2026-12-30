@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the panes' program from this checkout, with cargo: for work on Heel itself. To use
+# Build Heel's program from this checkout, with cargo: for work on Heel itself. To use
 # Heel, fetch.sh gets a ready-made one.
 #
 #   build.sh [<target>]   for this machine, or for that Rust target
@@ -24,7 +24,7 @@ CARGO_TARGET_DIR="$program_dir/target" cargo "$build" --release --locked --quiet
 mkdir -p bin
 # Into its place at once: a pane may start meanwhile.
 new=$(mktemp "bin/new.XXXXXX")
-cp "target/${1:+$1/}release/heel-panes" "$new"
+cp "target/${1:+$1/}release/heel" "$new"
 chmod 755 "$new"
 mv -f "$new" "$program"
 link_settings

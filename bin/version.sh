@@ -55,8 +55,8 @@ get_release() { git -C "$1" fetch --quiet --force origin "refs/tags/$2:refs/tags
 to_release() { get_release "$1" "$2" && git -C "$1" -c advice.detachedHead=false checkout --quiet --detach "refs/tags/$2"; }
 
 # program_first <clone> <version>: gets that version's program before the clone is at it, as its settings can't be read
-# without. Fails, and says why, if there is none, as in the minutes until CI has built it. A machine that never gets a
-# ready-made one doesn't wait for it.
+# without, and the scripts that have moved into it can't run. Fails, and says why, if there is none: with 4 if it isn't published
+# yet. A machine that never gets a ready-made one doesn't wait for it.
 program_first() (
   bin="$1/dashboard/bin"
   [[ $(git -C "$1" rev-parse HEAD) != $(git -C "$1" rev-parse "$2^{commit}") ]] || exit 0
@@ -65,23 +65,43 @@ program_first() (
   # Through a file: tar can end before git has written all, and into a pipe git would fail then, without a word.
   git -C "$1" archive "$2" dashboard agents >"$temp/version.tar" && tar -xf "$temp/version.tar" -C "$temp" || exit 1
   [[ -e $temp/dashboard/settings-program.sh ]] || exit 0  # a version from before
-  # shellcheck source=dashboard/settings-program.sh
-  source "$temp/dashboard/settings-program.sh"
   # shellcheck source=dashboard/binary.sh
   source "$temp/dashboard/binary.sh"
-  [[ ! -x $bin/${settings_program##*/} && ! -x $bin/${program##*/} ]] || exit 0
+  [[ ! -x $bin/${program##*/} ]] || exit 0
   status=0
   told=$("$temp/dashboard/fetch.sh" 2>&1) || status=$?
   case $status in
     0) mv -f "$program" "$bin/" ;;
     3) ;;
-    *) grep '^missing' <<<"$told" >&2 || printf '%s\n' "$told" >&2; exit 1 ;;
+    *) grep '^missing' <<<"$told" >&2 || printf '%s\n' "$told" >&2; exit "$status" ;;
   esac
 )
 
+# newest_ready <clone>: prints the newest commit of main that has its program, and gets that. In the minutes after a merge that is
+# one before the last, and at the least the one that is checked out. It never goes back: not from there, and not on a main that is
+# further, as after a `git pull`. Fails, and says why, if there is none, as from a branch of one's own.
+newest_ready() {
+  local commits commit told status why="" main_here=refs/heads/main not=(--not HEAD)
+  if ! git -C "$1" show-ref --quiet --verify "$main_here" || git -C "$1" merge-base --is-ancestor "$main_here" HEAD; then main_here=""
+  else not+=("$main_here^@"); fi
+  commits=$(git -C "$1" rev-list --first-parent --max-count=10 origin/main "${not[@]}") || return 1
+  [[ -n $commits ]] || commits=$(git -C "$1" rev-parse origin/main) || return 1  # HEAD has all of it, as a branch of one's own can
+  for commit in $commits; do
+    status=0; told=$(program_first "$1" "$commit" 2>&1) || status=$?
+    case $status in
+      0) echo "$commit"; return ;;
+      4) why=${why:-$told} ;;
+      *) printf '%s\n' "$told" >&2; return 1 ;;
+    esac
+  done
+  if [[ -z $main_here ]] && git -C "$1" merge-base --is-ancestor HEAD origin/main; then git -C "$1" rev-parse HEAD; return; fi
+  printf '%s\n' "$why" >&2
+  return 1
+}
+
 # update <clone> [--release|--main]: `heel update`. Needs die() and wrong().
 update() {
-  local clone=$1 follow=${2:-} branch before tag
+  local clone=$1 follow=${2:-} branch before now tag to="" coming=""
   [[ -z $follow || $follow == --release || $follow == --main ]] || wrong update "update doesn't know $follow"
   [[ $# -le 2 ]] || wrong update "update takes one flag, not also $3"
   is_clone "$clone" || die "$clone isn't a git clone, so it can't be updated: install Heel again, with git clone"
@@ -99,9 +119,11 @@ update() {
   if [[ $follow == --main ]]; then
     # Not `git pull origin main`: that leaves the new versions' tags behind.
     git -C "$clone" fetch --quiet origin || die "couldn't update main in $clone: see above"
-    program_first "$clone" origin/main || die "$no_program"
+    to=$(newest_ready "$clone") || die "$no_program"
+    # Without a main here, git would make one at origin/main.
+    git -C "$clone" show-ref --quiet --verify refs/heads/main || git -C "$clone" branch --quiet main "$to"
     [[ $branch == main ]] || git -C "$clone" checkout --quiet main || die "couldn't switch $clone to main"
-    git -C "$clone" merge --quiet --ff-only origin/main || die "couldn't update main in $clone: see above"
+    git -C "$clone" merge --quiet --ff-only "$to" || die "couldn't update main in $clone: see above"
   else
     tag=$(latest_release) || die "couldn't ask GitHub for the latest release: are you online?"
     [[ -n $tag ]] || die "there is no release yet, so nothing was changed"
@@ -112,9 +134,14 @@ update() {
   # What is already right isn't worth a line. Of the new version, as the links may have changed.
   # --main: without it, a first install would go to the latest release.
   if [[ $follow == --main ]]; then "$clone/install.sh" --main; else "$clone/install.sh"; fi | sed '/^ok  /d'
-  if [[ $(version_of "$clone") == "$before" ]]; then echo "up to date: $before"
+  now=$(version_of "$clone")
+  if [[ -n $to && $to != $(git -C "$clone" rev-parse origin/main) ]]; then
+    coming="A newer one is still being built: run heel update again in a few minutes to get it"
+  fi
+  if [[ $now == "$before" ]]; then
+    if [[ -n $coming ]]; then echo "still at $before. $coming"; else echo "up to date: $before"; fi
   else
-    echo "updated to $(version_of "$clone"), from: $before"
+    echo "updated to $now, from: $before${coming:+. $coming}"
     [[ $follow == --main ]] || echo "what's new: $releases_url/tag/$tag"
   fi
 }
