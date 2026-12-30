@@ -1,9 +1,10 @@
 //! wait-agent.sh in a made-up world. With the real git, hook.sh and handover.sh it's in tests/test-wait-agent.sh and
 //! tests/test-handover.sh.
 
-use super::logic::{call, is_worker_of, Call};
+use super::logic::{call, is_worker_of, Call, Seen, Stands};
 use super::view::theirs;
 use super::{waits, Lost};
+use crate::shared::turn::Notes;
 use crate::world::{and, World, BEGIN};
 use serde_json::{json, Value};
 use std::fs;
@@ -98,6 +99,32 @@ fn only_these_words_mean_something() {
     for wrong in [&[][..], &["--next"], &["feat-x", "--odd"], &["feat-x", "--now", "--next"], &["feat-x", "--commit", "--now"]] {
         assert_eq!(call(wrong), None, "{wrong:?}");
     }
+}
+
+/// By what its hook wrote down.
+#[test]
+fn how_a_turn_stands() {
+    let (job, once, daily) = (json!([{"type": "shell"}]), json!([{"type": "cron", "once": true}]), json!([{"type": "cron"}]));
+    let given = json!({"state": "ready", "at": BEGIN - 40.0, "turn": 1, "commit": "abc"});
+    for (turn, handover, stands) in [
+        (Value::Null, Value::Null, Stands::Over),
+        (runs(), Value::Null, Stands::Runs),
+        (over(json!({})), Value::Null, Stands::Over),
+        (over(json!({"waits": job})), Value::Null, Stands::Waits),
+        (over(json!({"waits": once})), Value::Null, Stands::Waits),
+        (over(json!({"waits": daily})), Value::Null, Stands::Over),
+        // What it handed over counts, but not that of another turn, or of a commit that it has gone on from.
+        (over(json!({"waits": job})), given.clone(), Stands::Over),
+        (over(json!({"waits": job, "n": 2})), given.clone(), Stands::Waits),
+        (over(json!({"waits": job})), and(given.clone(), json!({"commit": "abd"})), Stands::Waits),
+        // After an error or Esc nothing that still runs brings it back to its work.
+        (over(json!({"waits": job, "how": "failed"})), Value::Null, Stands::Over),
+        (over(json!({"waits": job, "how": "stopped"})), Value::Null, Stands::Over),
+    ] {
+        let record = json!({"version": 1, "turn": turn, "handover": handover});
+        assert_eq!(Seen { notes: Notes::of(&record), head: "abc".to_owned() }.stands(), stands, "{record}");
+    }
+    assert_eq!(Seen { notes: Notes::Broken, head: String::new() }.stands(), Stands::Unknown);
 }
 
 // --- Without the hook, by its screen ---
@@ -247,7 +274,13 @@ fn what_cant_be_read_is_said() {
     assert_eq!((lines[0].as_str(), lines.last()), (failed, Some(&nobody)));
     // Its screen is the only one that knows of a job.
     shows(&w, &["⏺ CI runs.", JOB]);
-    w.meanwhile(|files| files.in_memory("agents").clear());
+    let mut looks = 0;
+    w.meanwhile(move |files| {
+        looks += 1;
+        if looks == 3 {
+            files.in_memory("agents").clear();
+        }
+    });
     is_lost(&w, &[], "feat-x gone: herdr has no agent of that name now, but its process goes on");
 }
 
@@ -343,6 +376,18 @@ fn one_that_has_another_name_now_can_be_named_again() {
     w.meanwhile(move |files| *files.in_memory("agents") = vec![agent.clone()]);
     let lines = is_lost(&w, &[], "feat-x gone: herdr has no agent of that name now, but its process goes on, as feat-z. ");
     assert!(lines[0].ends_with("To wait for it, it needs its name back: herdr agent rename feat-z feat-x"), "{lines:?}");
+}
+
+/// Without the hook, what runs in its pane says whether it goes on, for one that has lost its name.
+#[test]
+fn one_without_a_name_goes_on_as_long_as_its_pane_does() {
+    for (runs, said) in [("claude", ": herdr has no agent of that name now, but its process goes on, as w1:p1. "), ("", "")] {
+        let w = lead("idle");
+        *w.list("panes") = vec![json!({"pane_id": "w1:p1", "runs": runs})];
+        w.meanwhile(|files| files.in_memory("agents")[0]["name"] = json!(""));
+        let lines = is_lost(&w, &[], &format!("feat-x gone{said}"));
+        assert_eq!(lines[0] == "feat-x gone", said.is_empty(), "{lines:?}");
+    }
 }
 
 #[test]

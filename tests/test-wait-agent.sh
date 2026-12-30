@@ -27,8 +27,9 @@ with_commit() {
 }
 commit_lists_the_new_commits() { with_commit 'git commit -q --allow-empty -m "the fix"'; has "feat-x done"; has "the fix"; }
 
-# It may have ended its turn with a question: that must not go unheard.
+# It may have ended its turn with a question: that must not go unheard. Nor that it left something behind.
 commit_returns_for_a_turn_without_one() { with_commit :; equals "$out" "feat-x settled, without a new commit and a clean tree"; }
+commit_says_if_the_tree_isnt_clean() { with_commit 'git commit -q --allow-empty -m "half"; echo x >more'; equals "$out" "feat-x settled, without a new commit and a clean tree"; }
 
 # As after an update, before the new program is there. Whoever waits is told so, and how to get it.
 without_the_program_it_fails_and_says_so() {
@@ -43,6 +44,7 @@ check settled_when_its_turn_is_over
 check wrong_calls_print_the_usage
 check commit_lists_the_new_commits
 check commit_returns_for_a_turn_without_one
+check commit_says_if_the_tree_isnt_clean
 check without_the_program_it_fails_and_says_so
 check no_such_agent_is_an_error
 finish

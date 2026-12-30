@@ -73,6 +73,16 @@ fn it_stops_if_something_else_comes_up_after_the_first() {
     }
 }
 
+/// The question can still be on its screen when it has gone on.
+#[test]
+fn nor_does_it_press_again_if_it_has_gone_on() {
+    let w = asks();
+    w.says("esc-fails", "9");
+    w.meanwhile(|files| files.in_memory("agents")[0]["agent_status"] = json!("working"));
+    assert_eq!(answers("feat-x", "blue"), Err(No::Another));
+    assert_eq!(done(&w), (1, 0));
+}
+
 #[test]
 fn it_never_closes_an_approval() {
     let w = asks();

@@ -27,7 +27,7 @@ pub struct Its {
     /// Its worktree, or "".
     pub tree: String,
     kind: Option<String>,
-    /// Where its turns are written down, and whether hooks do that for the process that runs now.
+    /// Where its turns are written down.
     pub file: Option<PathBuf>,
     /// The commit that it was at as the wait began, or "".
     start: String,
