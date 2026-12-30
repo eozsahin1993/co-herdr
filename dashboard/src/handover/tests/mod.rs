@@ -101,7 +101,7 @@ fn ready_has_the_fields_and_looks_up_the_rest() {
     let x = its.w.head("fix/y");
     its.is_ready("#7 · CI green");
     let told = json!({
-        "state": "ready", "at": BEGIN, "turn": 3, "commit": x, "user": "People stay signed in.\nThey can try it on the test site.",
+        "state": "ready", "at": BEGIN as i64, "turn": 3, "commit": x, "user": "People stay signed in.\nThey can try it on the test site.",
         "tested": "login tests: 14 passed", "review": "two findings, both fixed", "open": "nothing",
         "facts": ["#7", "CI green", format!("commit {x}"), format!("reviewed at {x}")]
     });

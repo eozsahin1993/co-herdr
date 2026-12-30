@@ -200,10 +200,11 @@ fn the_made_up_git_answers_as_the_real_one() {
         if args.iter().any(|arg| arg == "reflog") || !asked.insert(args.clone()) {
             continue;
         }
-        let real = |arg: &String| {
+        let real = |arg: &str| {
             let name = arg.strip_suffix("^{commit}").unwrap_or(arg);
-            commits.iter().find(|(its, _)| name == *its).map_or(arg.clone(), |(_, commit)| arg.replace(name, commit))
+            commits.iter().find(|(its, _)| name == *its).map_or(arg.to_owned(), |(_, commit)| arg.replace(name, commit))
         };
+        let real = |arg: &String| arg.split("..").map(real).collect::<Vec<_>>().join(".."); // also from one to the other
         let args: Vec<String> = args.iter().map(real).collect();
         let real = git(&app, &args.iter().map(String::as_str).collect::<Vec<_>>());
         let real = real.map(|real| commits.iter().fold(real, |real, (name, commit)| real.replace(commit, name)));

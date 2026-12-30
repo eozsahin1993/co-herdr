@@ -45,6 +45,7 @@ if [[ ! -x $program && ${1:-} != begun ]]; then
   failed() { [[ $what != turn ]] || unknown; }
   # The download can take longer than Claude Code waits. So it runs in the background, as bash hears a signal only between two commands,
   # and in a group of its own (set -m), so that all of it can be ended. If the program runs by then, it isn't: it finishes in a moment.
+  # shellcheck disable=SC2329  # the trap calls it
   ends() {
     trap '' HUP INT TERM
     if [[ -n $pid ]]; then
