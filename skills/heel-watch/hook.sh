@@ -19,28 +19,39 @@
 # once more only if it did hand over then and has gone on since, but not each time that a schedule of its own
 # begins a turn without a new commit. Never if the user wrote to it since the coordinator did, if a job of its
 # own still runs or a wake-up is due, or if the topic is on hold.
-# In doubt it does nothing, and it never fails: the agent goes on without it.
+# In doubt it does nothing, and the agent goes on without it. It fails only if the program is missing and can't be fetched.
 #
 # The program does it: dashboard/src/hook/.
 set -euo pipefail
+# Nothing ends it halfway, as when the session ends. The program sees to that itself as soon as it runs.
+[[ ${1:-} == begun ]] || trap '' HUP INT TERM
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=dashboard/binary.sh
 source "$here/../../dashboard/binary.sh"
 
 # Without the program, as after a `git pull` that changed it, nobody can write down what the user says until it's fetched. That takes a
 # while and can fail, and a merge goes by it. So first of all that leaves a mark: nobody knows. The program goes on from there as if the
-# user had just written. Anything else that it would have written down leaves one only if the program can't be had.
-if [[ ! -x $program && -n ${TURN_FILE:-} && ${1:-} != begun ]]; then
+# user had just written. Anything else that it would have written down leaves one only if the program can't be had, or this is ended before.
+if [[ ! -x $program && ${1:-} != begun ]]; then
   # shellcheck source=skills/heel-watch/turn.sh
   source "$here/turn.sh"
   input=$(cat)
-  unknown() { ( umask 077; mkdir -p "${TURN_FILE%/*}" ) 2>/dev/null || true; turn_unknown "$TURN_FILE"; }
-  what=$(jq -r 'if .agent_id or (.hook_event_name == "SessionEnd" and .reason != "prompt_input_exit") then "nothing"
+  unknown() { [[ -n ${TURN_FILE:-} ]] || return 0; ( umask 077; mkdir -p "${TURN_FILE%/*}" ) 2>/dev/null || true; turn_unknown "$TURN_FILE"; }
+  what=$(jq -r 'if .agent_id or .hook_event_name == "SubagentStop" or (.hook_event_name == "PostToolUse" and .tool_name != "AskUserQuestion")
+      or (.hook_event_name == "SessionEnd" and .reason != "prompt_input_exit") then "nothing"
     elif (.hook_event_name == "UserPromptSubmit" and (.prompt | test("^\\s*<task-notification") | not)) or .tool_name == "AskUserQuestion" or .source == "clear" then "word"
     else "turn" end' <<<"$input" 2>/dev/null) || what=""
   case $what in nothing|turn) ;; *) unknown ;; esac
-  ( run_program hook "$@" <<<"$input" ) && exit 0 || status=$?
-  [[ $what != turn ]] || unknown
+  failed() { [[ $what != turn ]] || unknown; }
+  # The download can take longer than Claude Code waits. In the background, as bash hears a signal only between two commands.
+  pid=""; trap 'failed; [[ -z $pid ]] || kill "$pid" 2>/dev/null || true; exit 1' HUP INT TERM
+  ( run_program hook "$@" <<<"$input" ) & pid=$!
+  wait "$pid" && exit 0 || status=$?
+  failed
+  trap - HUP INT TERM
+  # A review needs no program, and nobody else asks its reviewer for a verdict.
+  answer=$("$here/../heel-review/hook.sh" <<<"$input" 2>/dev/null) || answer=""
+  [[ -z $answer ]] || { printf '%s\n' "$answer"; exit 0; }
   exit "$status"
 fi
 run_program hook "$@"

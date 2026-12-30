@@ -21,15 +21,17 @@ git_never_sees_it_and_it_goes_with_the_worktree() {
 }
 
 # After a `git pull` that changed the program, until the new one is here: a merge goes by what the user wrote.
-without_the_program_nobody_knows_who_wrote() {
-  lead; asks; cp "$TURN_FILE" "$T/kept"
-  local copy="$T/copy"; mkdir -p "$copy/dashboard"; cp -R "$root/agents" "$root/bin" "$root/skills" "$copy/"
+without_the_program() {
+  copy="$T/copy"; mkdir -p "$copy/dashboard"; cp -R "$root/agents" "$root/bin" "$root/skills" "$copy/"
   cp -R "$root"/dashboard/{*.sh,Cargo.*,src} "$copy/dashboard/"; hook="$copy/skills/heel-watch/hook.sh"
   export HEEL_FETCH_PAUSE=0 HEEL_PANES_URL="file://$T/none"
+}
+without_the_program_nobody_knows_who_wrote() {
+  lead; asks; cp "$TURN_FILE" "$T/kept"; local copy; without_the_program
   local one wrote='{"hook_event_name": "UserPromptSubmit", "prompt": "wait"}'
   again() { rm -f "$TURN_FILE" "$TURN_FILE".unknown.*; cp "$T/kept" "$TURN_FILE"; }
   # What it wouldn't have written down either changes nothing.
-  for one in '{"hook_event_name": "SessionEnd", "reason": "other"}' '{"hook_event_name": "Stop", "agent_id": "a"}'; do
+  for one in '{"hook_event_name": "SessionEnd", "reason": "other"}' '{"hook_event_name": "Stop", "agent_id": "a"}' '{"hook_event_name": "PostToolUse", "tool_name": "TaskStop"}'; do
     exits 1 "$hook" <<<"$one"; is_known; cmp "$T/kept" "$TURN_FILE" || fail "it changed: $one"
   done
   for one in "$wrote" '{"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion"}' '{"hook_event_name": "SessionStart", "source": "clear"}' '{"hook_event_name": "UserPromptSubmit"' "" \
@@ -49,6 +51,27 @@ without_the_program_nobody_knows_who_wrote() {
   rm "$copy"/dashboard/bin/heel-*; again; passes "$hook" <<<"$wrote"; is_known; equals "$(kept '[.turn.n, .turn.by, .user_wrote > .ordered]')" '[1,"user",true]'
   # The coordinator's next word ends that, as ever.
   asks; equals "$(talks)" ""
+  # It's ended while that is still on its way.
+  rm "$copy"/dashboard/bin/heel-*; again; is_known; mkdir "$T/bin"
+  printf '#!/bin/sh\n: >"%s"\nexec sleep 30\n' "$T/hangs" >"$T/bin/curl"; chmod +x "$T/bin/curl"; echo '{"hook_event_name": "Stop"}' >"$T/input"
+  for one in 1 ""; do again; rm -f "$T/hangs"; alone=$one ended_at "$T/hangs" "$hook"; nobody_knows "with alone=$one"; done
+}
+
+# A review ends without the program too.
+without_the_program_a_reviewer_is_asked_for_a_verdict() {
+  lead; export HEEL_WORKER=1 HERDR_PANE_ID=w2; asks; local copy reviews one; without_the_program
+  a_review w2 w1; echo "Review $CLAUDE_PID-11:" >"$T/chat.jsonl"
+  for one in "$TURN_FILE" ""; do
+    TURN_FILE=$one passes "$hook" <<<"{\"hook_event_name\": \"Stop\", \"stop_hook_active\": false, \"last_assistant_message\": \"Fine.\", \"transcript_path\": \"$T/chat.jsonl\"}"
+    has '"decision":"block"'; has "verdict"
+  done
+}
+
+# What the user wrote isn't lost either if the session ends while hook.sh still looks for the program.
+nothing_ends_it_before_the_program_runs() {
+  lead; asks; mkdir "$T/bin"; printf '#!/bin/sh\n: >"%s"\nsleep 0.5\nexec "%s" "$@"\n' "$T/looks" "$(command -v git)" >"$T/bin/git"; chmod +x "$T/bin/git"
+  echo '{"hook_event_name": "UserPromptSubmit", "prompt": "use blue"}' >"$T/input"
+  ended_at "$T/looks" "$hook"; is_known; equals "$(kept '[.turn.by, .user_wrote > .ordered]')" '["user",true]'
 }
 
 # That never ends, so nobody waits for it.
@@ -233,6 +256,15 @@ wait_agent_says_that_nobody_knows() {
   asks; mkdir "$T/bin"
   printf '#!/usr/bin/env bash\n[[ $* != *--timeout* ]] || ( source "%s"; turn_unknown "%s" )\nexec "%s" "$@"\n' "$watch/turn.sh" "$TURN_FILE" "$(command -v herdr)" >"$T/bin/herdr"; chmod +x "$T/bin/herdr"
   PATH="$T/bin:$PATH" passes "$wait_agent" feat-x; has "feat-x settled. Nobody knows how its turn ended, so look with: herdr agent read feat-x"; has "nobody knows whether the user wrote to it"
+  # A job of its own that still runs is waited for, as without a mark.
+  asks; mark; claude_screen w1 "" "⏵⏵ auto mode on · 1 shell · ↓ to manage"
+  WAIT_LOOK_MS=1 WAIT_DEAD=0.1 "$wait_agent" feat-x >"$T/waits" 2>&1 & local waits=$!
+  sleep 2; kill -0 "$waits" 2>/dev/null || fail "it didn't wait for the job" "$(cat "$T/waits")"
+  claude_screen w1 "" "⏵⏵ auto mode on"; asks; stop "The job is through."; stop "The job is through."
+  wait "$waits" || fail "it failed" "$(cat "$T/waits")"; [[ $(cat "$T/waits") == "feat-x settled"* ]] || fail "$(cat "$T/waits")"
+  # One that goes on without the hook has none, mark or not.
+  asks; stop; stop; jq -c '.pid_began = "earlier"' "$TURN_FILE" >"$T/other"; cp "$T/other" "$TURN_FILE"; mark
+  passes "$wait_agent" feat-x --now; has "feat-x has no hook now"; has "nobody knows whether the user wrote to it"
 }
 
 # It handed over in the very turn whose beginning was lost.
@@ -320,5 +352,7 @@ check one_that_was_killed_while_it_wrote_stops_nobody
 check two_at_once_lose_nothing
 check a_file_of_another_version_isnt_read
 check a_reviewer_without_a_verdict_is_asked_for_it
+check without_the_program_a_reviewer_is_asked_for_a_verdict
+check nothing_ends_it_before_the_program_runs
 check a_session_gets_one_hook_and_its_file
 finish

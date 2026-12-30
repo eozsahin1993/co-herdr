@@ -129,7 +129,7 @@ busy() { herdr agent read "$agent" --source visible 2>/dev/null | shows_backgrou
 file=$(turn_file "$agent" "$cwd")
 hooks=false; if turn_hooks "$file"; then hooks=true; fi
 # unsure: whether nobody knows what is so, as its hook couldn't write that down.
-unsure() { [[ $(turn_wrote "$file") == "nobody knows"* ]]; }
+unsure() { $hooks && [[ $(turn_wrote "$file") == "nobody knows"* ]]; }
 earlier=$(turn '.handover.at // empty')
 commits=""
 # tell: what it handed over or said, with the word first. $1 is for the end of that first line. That end of a turn is
@@ -167,7 +167,7 @@ if $now; then
   look
   if [[ $state == blocked ]]; then echo "$agent blocked"; turn_wrote "$file"; exit 0; fi
   if ! $hooks || unsure; then
-    if unsure; then echo "$agent has a hook, but that couldn't write down how its last turn went. The end of its screen:"
+    if $hooks; then echo "$agent has a hook, but that couldn't write down how its last turn went. The end of its screen:"
     else echo "$agent has no hook now that keeps what it says and whether the user wrote to it. The end of its screen:"; fi
     { herdr agent read "$agent" --source recent-unwrapped --lines 40 || herdr agent read "$agent" --source visible; } | turn_words || echo "(it can't be read)"
     # That can be long out of date.
@@ -226,7 +226,8 @@ while :; do
       looks=$((looks + 1))
       if (( looks <= ${WAIT_HOOK_LOOKS:-20} )); then sleep 0.5; continue; fi
     fi
-  elif busy; then how=waits; fi
+  fi
+  if { ! $hooks || [[ -z $how ]]; } && busy; then how=waits; fi
   if [[ $how == waits ]]; then
     # Idle, but a background job of its own still runs. It takes a new turn
     # when the job ends: wait for that turn to start, then for it to end.
