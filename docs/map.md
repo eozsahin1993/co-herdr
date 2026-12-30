@@ -48,7 +48,7 @@ most: sessions of an older and of a newer Heel use them at the same time, during
 | `state/queue.<id>.json` | the topics that wait for a place, each with its brief | `queue.sh`, `start-lead.sh` | the same, and the report |
 | `state/reviews/<id>.json` | a review that runs, and its verdict | `review.sh` | `review.sh`, the review's `hook.sh` |
 | `state/may-merge/<commit>` | the yes for a merge, good for ten minutes | `may-merge.sh` | `guard.sh` |
-| `state/limits.json` | the plan limits | `status-line.sh` | the usage, herdr's bar |
+| `state/limits.json` | the plan limits, as `shared/limits.rs` has them | `status-line.sh` of every session | the usage, herdr's bar |
 | `settings.md`, `projects/<repo>.md` in `~/.config/heel/` | your settings and rules | only the program | only the program: a script asks `settings.sh` |
 
 herdr knows the rest: which workspaces, tabs and agents there are, and whether an agent works, waits for you or is done. While a
@@ -64,7 +64,7 @@ drawn. The rest is in folders, and each may know only some of the others: `tests
 | `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does. It reads and changes the files `turns/` too | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs` |
 | `shared/` | what they answer, and what is in those files, as types: a topic, its agents, its pull request, its CI, a turn, a handover | nothing that asks |
 | `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
-| `quiet/` | a script that has moved, with the same three: its `view` is what it prints | the same |
+| `quiet/`, `status_line/` | a script that has moved, each with the same three: its `view` is what it prints | the same |
 | `ui/` | what the views draw with: lines, colors, the mouse, the terminal | only the terminal |
 | `tests/` | the made-up world of the tests. Its herdr and GitHub, in `stand_in/`, are those of the shell tests in `tests/` too | |
 

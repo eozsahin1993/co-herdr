@@ -10,7 +10,7 @@
 //! What stays goes with the object that it was read with, in `was`. So to change an object, change its fields. A new one in its
 //! place, such as the next turn, has nothing of the one before.
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Map, Number, Value};
 
 /// What a file can have at a place where something may be missing: one thing, a list, or a yes.
 pub trait Kept: PartialEq + Sized {
@@ -86,6 +86,17 @@ impl One for i64 {
 
     fn written(&self) -> Value {
         json!(self)
+    }
+}
+
+/// One that stays as it was written: 12 doesn't become 12.0.
+impl One for Number {
+    fn read(from: &Value) -> Option<Self> {
+        from.as_number().cloned()
+    }
+
+    fn written(&self) -> Value {
+        Value::Number(self.clone())
     }
 }
 

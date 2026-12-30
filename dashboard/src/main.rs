@@ -9,6 +9,7 @@
 //!     heel theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
 //!     heel tell <request>                       sends herdr's socket that JSON, for open.sh and order.sh
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
+//!     heel status-line                          Claude Code's status line, for dashboard/status-line.sh
 //!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
 //!                                               settings in that folder
 //!
@@ -32,6 +33,7 @@ mod report;
 mod settings;
 mod shared;
 mod shown;
+mod status_line;
 mod system;
 mod text;
 mod time;
@@ -114,6 +116,7 @@ fn main() {
             }
         }
         ["quiet", ref words @ ..] => quiet::run(words),
+        ["status-line", ref words @ ..] => status_line::run(words),
         ["tell", request] => {
             if !herdr::tell(request).is_ok_and(|answer| !answer.is_empty()) {
                 exit(1)

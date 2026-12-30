@@ -5,6 +5,7 @@
 pub mod agent;
 pub mod ci;
 pub mod kept;
+pub mod limits;
 pub mod pull;
 pub mod queue;
 pub mod topic;

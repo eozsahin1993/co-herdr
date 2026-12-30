@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# dashboard/status-line.sh
+# dashboard/status-line.sh, as Claude Code and the user's shell have to do with it. Which limits count, which line is the user's own and
+# what the setting says is in dashboard/src/status_line/tests/.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -15,61 +16,6 @@ five() { echo "{\"five_hour\":{\"used_percentage\":$1,\"resets_at\":$2}}"; }
 # status_line <settings file> <statusLine as JSON>
 status_line() { mkdir -p "$(dirname "$1")"; echo "{\"statusLine\": $2}" >"$1"; }
 
-both_limits_are_saved_with_the_time() {
-  local both='{"five_hour":{"used_percentage":12.5,"resets_at":2000000000},"seven_day":{"used_percentage":40,"resets_at":2000500000}}'
-  line "$both"
-  equals "$out" ""
-  equals "$(saved)" "$both"
-  (( $(date +%s) - $(limits | jq .at) < 60 )) || fail "wrong time: $(limits)"
-  equals "$(ls "$HOME/.config/heel/state")" limits.json
-}
-
-one_limit_alone_is_saved_without_the_other() {
-  line "$(five 12 2000000000)"
-  equals "$(saved)" "$(five 12 2000000000)"
-  line '{"seven_day":{"used_percentage":3,"resets_at":2000500000},"five_hour":{}}'
-  equals "$(saved)" '{"seven_day":{"used_percentage":3,"resets_at":2000500000}}'
-}
-
-no_limits_save_nothing_and_keep_the_last() {
-  line
-  equals "$(limits)" ""
-  line "$(five 12 2000000000)"
-  line
-  line '{}'
-  equals "$(saved)" "$(five 12 2000000000)"
-}
-
-nothing_else_of_the_input_is_saved() {
-  line '{"five_hour":{"used_percentage":1,"resets_at":2000000000,"more":"x"},"spend_limit":{"used_percentage":9}}'
-  equals "$(saved)" "$(five 1 2000000000)"
-}
-
-old_numbers_of_an_idle_session_do_not_replace_newer_ones() {
-  line "$(five 50 2000000000)"
-  line "$(five 30 2000000000)"
-  equals "$(saved)" "$(five 50 2000000000)"
-  line "$(five 90 1999980000)"
-  equals "$(saved)" "$(five 50 2000000000)"
-  line "$(five 2 2000018000)"
-  equals "$(saved)" "$(five 2 2000018000)"
-}
-
-after_an_hour_lower_numbers_count() {
-  line "$(five 50 2000000000)"
-  local file="$HOME/.config/heel/state/limits.json"
-  jq -c '.at -= 3700' "$file" >"$T/older"; cp "$T/older" "$file"
-  line "$(five 30 2000000000)"
-  equals "$(saved)" "$(five 30 2000000000)"
-}
-
-a_broken_file_is_replaced() {
-  mkdir -p "$HOME/.config/heel/state"
-  echo '{"at": 1' >"$HOME/.config/heel/state/limits.json"
-  line "$(five 30 2000000000)"
-  equals "$(saved)" "$(five 30 2000000000)"
-}
-
 the_users_own_line_gets_the_input_and_shows() {
   # shellcheck disable=SC2016  # the status line's own shell expands it
   status_line "$HOME/.claude/settings.json" '{"type":"command","command":"cat >\"$HOME/got\"; printf \"\\033[32mmine\\033[0m\\ntwo\""}'
@@ -77,12 +23,6 @@ the_users_own_line_gets_the_input_and_shows() {
   equals "$out" $'\033[32mmine\033[0m\ntwo'
   equals "$(cat "$HOME/got")" "$(cat "$T/input")"
   equals "$(saved)" "$(five 12 2000000000)"
-}
-
-the_users_own_line_shows_without_limits_too() {
-  status_line "$HOME/.claude/settings.json" '{"type":"command","command":"echo mine"}'
-  line
-  equals "$out" mine
 }
 
 # The input is larger than a pipe holds, so writing it to one that nobody reads
@@ -103,27 +43,10 @@ a_failing_line_still_fails() {
   exits 3 "$root/dashboard/status-line.sh" <"$T/input"
 }
 
-the_projects_line_comes_before_the_users() {
-  status_line "$HOME/.claude/settings.json" '{"type":"command","command":"echo user"}'
-  status_line "$repo/.claude/settings.json" '{"type":"command","command":"echo shared"}'
-  line; equals "$out" shared
-  status_line "$repo/.claude/settings.local.json" '{"type":"command","command":"echo local"}'
-  line; equals "$out" "local"
-}
-
 this_script_as_the_users_own_does_not_loop() {
   status_line "$HOME/.claude/settings.json" "{\"type\":\"command\",\"command\":\"'$root/dashboard/status-line.sh'\"}"
   line "$(five 12 2000000000)"
   equals "$out" ""
-}
-
-the_settings_keep_the_users_other_fields() {
-  local command='"command":"~/.config/heel/dashboard/status-line.sh"'
-  passes "$root/dashboard/status-line.sh" --settings "$repo"
-  equals "$out" "{\"statusLine\":{\"type\":\"command\",$command}}"
-  status_line "$HOME/.claude/settings.json" '{"type":"command","command":"echo mine","padding":2}'
-  passes "$root/dashboard/status-line.sh" --settings "$repo"
-  equals "$out" "{\"statusLine\":{\"type\":\"command\",$command,\"padding\":2}}"
 }
 
 # The shell Claude Code runs it in takes the command apart.
@@ -137,19 +60,26 @@ a_folder_with_a_space_or_outside_home_works() {
   done
 }
 
+# As after a `git pull` that changed the program. Claude Code waits for the line, but a session that starts needs the setting.
+without_the_program_there_is_no_line_until_it_is_fetched() {
+  local clone="$T/clone/dashboard"
+  mkdir -p "$clone"; cp "$root"/dashboard/{status-line,binary,sources}.sh "$clone/"; cp -R "$root/dashboard/src" "$root/dashboard/"Cargo.* "$clone/"
+  cp -R "$root/agents" "$T/clone/"
+  status_line "$HOME/.claude/settings.json" '{"type":"command","command":"echo mine"}'
+  printf '#!/bin/sh\ntouch "%s/fetched"\n' "$T" >"$clone/fetch.sh"; chmod +x "$clone/fetch.sh"
+  passes "$clone/status-line.sh" <<<'{}'
+  equals "$out" ""
+  for _ in {1..100}; do [[ ! -e $T/fetched ]] || break; sleep 0.05; done
+  [[ -e $T/fetched ]] || fail "it isn't fetched for the next time"
+  printf '#!/bin/sh\necho "not here" >&2; exit 1\n' >"$clone/fetch.sh"
+  exits 1 "$clone/status-line.sh" --settings "$repo"
+  has "not here"
+}
+
+check without_the_program_there_is_no_line_until_it_is_fetched
 check a_folder_with_a_space_or_outside_home_works
-check both_limits_are_saved_with_the_time
-check one_limit_alone_is_saved_without_the_other
-check no_limits_save_nothing_and_keep_the_last
-check nothing_else_of_the_input_is_saved
-check old_numbers_of_an_idle_session_do_not_replace_newer_ones
-check after_an_hour_lower_numbers_count
-check a_broken_file_is_replaced
 check the_users_own_line_gets_the_input_and_shows
-check the_users_own_line_shows_without_limits_too
 check a_line_that_reads_none_of_its_input_shows_too
 check a_failing_line_still_fails
-check the_projects_line_comes_before_the_users
 check this_script_as_the_users_own_does_not_loop
-check the_settings_keep_the_users_other_fields
 finish

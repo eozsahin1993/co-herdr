@@ -13,12 +13,14 @@ mod tied;
 pub mod turns;
 
 use serde_json::Value;
-use std::fmt;
-use std::io::{self, Read, Write};
+use std::fs::{self, File};
+use std::io::{self, Read, Seek, Write};
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
+use std::{env, fmt};
 use tied::Tied;
 
 /// How long a command may take.
@@ -129,6 +131,26 @@ pub fn run_on(input: &str, command: &str, args: &[&str]) -> Result<String> {
 pub fn go_on_as(command: &str, args: &[&str]) -> Failed {
     let _ = io::stdout().flush();
     Failed::new(named(command, args), broken(&Command::new(command).args(args).exec()))
+}
+
+/// The same with that to read, and with that variable set. What it reads is in a file that has no name any more, not in a pipe: that holds only so
+/// much, and nobody is left to fill it.
+pub fn go_on_with(input: &[u8], (name, value): (&str, &str), command: &str, args: &[&str]) -> Failed {
+    let failed = |error: io::Error| Failed::new(named(command, args), broken(&error));
+    match unnamed(input) {
+        Ok(input) => failed(Command::new(command).args(args).env(name, value).stdin(input).exec()),
+        Err(error) => failed(error),
+    }
+}
+
+/// A file that has that in it and no name, at its beginning.
+fn unnamed(text: &[u8]) -> io::Result<File> {
+    let path = env::temp_dir().join(format!("heel-{}", std::process::id()));
+    let mut file = File::options().read(true).write(true).create_new(true).mode(0o600).open(&path)?;
+    fs::remove_file(&path)?;
+    file.write_all(text)?;
+    file.rewind()?;
+    Ok(file)
 }
 
 /// Why it couldn't be started.
@@ -286,6 +308,7 @@ fn read(pipe: &mut impl Read, on: &mut libc::pollfd, part: &mut [u8]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::MetadataExt;
 
     fn why(command: &str, args: &[&str]) -> String {
         run(command, args).unwrap_err().to_string()
@@ -303,6 +326,19 @@ mod tests {
         let input = "a\n".repeat(300_000);
         assert_eq!(run_on(&input, "sh", &["-c", "echo b; cat"]).unwrap().len(), 600_002);
         assert_eq!(run_on(&input, "echo", &["a"]).as_deref(), Ok("a\n"));
+    }
+
+    /// Whatever its length, and nobody finds it by a name.
+    #[test]
+    fn what_another_goes_on_with_is_read_from_its_beginning() {
+        let mut much = b"a\0b\xff\n".repeat(50_000);
+        let mut file = unnamed(&much).unwrap();
+        assert_eq!(file.metadata().unwrap().nlink(), 0);
+        let mut read = Vec::new();
+        file.read_to_end(&mut read).unwrap();
+        assert!(read == much);
+        much.clear();
+        assert_eq!(unnamed(&much).unwrap().read_to_end(&mut read).unwrap(), 0); // and the next one has the same name
     }
 
     #[test]
