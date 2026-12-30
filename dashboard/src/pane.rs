@@ -7,8 +7,8 @@ use crate::settings::data::watch::Watch;
 use crate::settings::logic::catalog::{animated, Key};
 use crate::settings::Table;
 use crate::shown::Shown;
-use crate::system::every;
-use crate::ui::draw::{self, Line};
+use crate::system::{every, Breaks};
+use crate::ui::draw::{self, s, Line};
 use crate::ui::live::{self, Beat, Pane};
 use crate::ui::mouse::Target;
 use crate::ui::theme::Palette;
@@ -59,6 +59,8 @@ fn size_to_print() -> (i64, i64) {
 pub struct Around {
     palette: Mutex<Palette>,
     pub animated: AtomicBool,
+    /// Whether looking at these breaks off each time, by a mistake in here.
+    broke: AtomicBool,
     /// Whether anybody sees it move. A screen that never rests has `shown` always true, for what it looks at. Its
     /// animations rest all the same, so only they follow this one, and only once they're on.
     seen: Arc<Shown>,
@@ -68,7 +70,8 @@ impl Around {
     /// As it is now, and from now on.
     pub fn follow<S: Screen>(screen: &Arc<S>, shown: &Arc<Shown>, project: &str) -> Arc<Self> {
         let seen = if S::RESTS { Arc::clone(shown) } else { Arc::new(Shown::new()) };
-        let around = Arc::new(Around { palette: Mutex::new(colors::now()), animated: AtomicBool::new(false), seen });
+        let palette = Mutex::new(colors::now());
+        let around = Arc::new(Around { palette, animated: AtomicBool::new(false), broke: AtomicBool::new(false), seen });
         let (here, mut settings, mut followed) = (Arc::clone(&around), Watch::new(project), S::RESTS);
         let mut animate = move || {
             if !S::MOVES {
@@ -85,17 +88,27 @@ impl Around {
             }
         };
         animate(); // before the first frame, or the first bars would be there at once instead of growing
-        let (here, screen) = (Arc::clone(&around), Arc::clone(screen));
+        let (here, screen, mut breaks) = (Arc::clone(&around), Arc::clone(screen), Breaks::default());
         every(shown, 5, 60, move || {
-            here.recolor();
-            screen.follow();
-            animate();
+            breaks.watch(|| {
+                here.recolor();
+                screen.follow();
+                animate();
+            });
+            if here.broke.swap(breaks.again(), Relaxed) != breaks.again() {
+                bell::ring();
+            }
         });
         around
     }
 
     pub fn palette(&self) -> Palette {
         *self.palette.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What to say above the screen, if there is something wrong with these.
+    pub fn trouble(&self) -> Option<&'static str> {
+        self.broke.load(Relaxed).then_some("the last look at the colors broke off, so they can be old")
     }
 
     /// herdr's theme, also after the user or the terminal changes it.
@@ -117,7 +130,11 @@ impl<S: Screen> Pane for Open<S> {
     const CLICKS: bool = S::CLICKS;
 
     fn frame(&self, cols: i64, rows: i64, beat: Option<Beat>) -> Vec<Line> {
-        self.screen.frame(cols, rows, &self.around.palette(), beat)
+        let palette = self.around.palette();
+        let Some(trouble) = self.around.trouble() else { return self.screen.frame(cols, rows, &palette, beat) };
+        let mut lines = vec![vec![s(trouble, palette.dim)]];
+        lines.extend(self.screen.frame(cols, rows - 1, &palette, beat));
+        lines
     }
 
     fn animated(&self) -> bool {
@@ -222,5 +239,49 @@ pub fn beside_a_coordinator(words: &[&str]) {
         };
         let tokens = claude::Tokens::new(&root, worktrees);
         show(Arc::new(Usage::new(tokens, Arc::clone(&shown))), &shown, &name, has("--once"), has("--chat"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::World;
+
+    /// A screen that can break off when it looks at herdr's config.
+    struct Odd(AtomicBool);
+
+    impl Screen for Odd {
+        const RESTS: bool = true;
+        fn once(&self) {}
+        fn start(self: Arc<Self>) {}
+        fn chat(&self) -> Vec<String> {
+            vec![]
+        }
+        fn frame(&self, _: i64, rows: i64, palette: &Palette, _: Option<Beat>) -> Vec<Line> {
+            vec![vec![s("content", palette.dim)]; rows as usize]
+        }
+        fn follow(&self) {
+            assert!(!self.0.load(Relaxed), "it breaks off here");
+        }
+    }
+
+    #[test]
+    fn a_pane_that_cant_follow_the_colors_any_more_says_so() {
+        let w = World::new();
+        let screen = Arc::new(Odd(AtomicBool::new(false)));
+        let around = Around::follow(&screen, &w.shown, "app");
+        let pane = Open { screen, around };
+        let lines = || -> Vec<String> { pane.frame(80, 3, None).iter().map(|line| draw::paint_plain(line, 80)).collect() };
+        w.passes(5);
+        assert_eq!(lines(), ["content"; 3]);
+        w.state().breaks = "the colors";
+        pane.screen.0.store(true, Relaxed);
+        w.passes(5);
+        assert_eq!(lines(), ["content"; 3], "once can be by chance");
+        w.passes(5);
+        assert_eq!(lines(), ["the last look at the colors broke off, so they can be old", "content", "content"]);
+        pane.screen.0.store(false, Relaxed);
+        w.passes(5);
+        assert_eq!(lines(), ["content"; 3]);
     }
 }

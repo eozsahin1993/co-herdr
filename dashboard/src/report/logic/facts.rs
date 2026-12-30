@@ -37,6 +37,8 @@ pub enum Trouble {
     HerdrIsSilent,
     /// The last look broke off, so what is shown can be old.
     LookBroke,
+    /// herdr's sidebar gets nothing any more, and what it had runs out.
+    SidebarBroke,
     NotOnGithub,
     GithubCantBeRead,
     /// Topics are the coordinator's to go on with, and none runs.

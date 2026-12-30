@@ -350,6 +350,27 @@ fn a_pane_that_was_just_closed_holds_nothing_up() {
     assert_eq!(tokens(&w, "w2:p1")["first"], "1");
 }
 
+/// What it had runs out by itself.
+#[test]
+fn a_report_that_cant_send_any_more_says_so() {
+    let mut w = World::new();
+    w.topic("w1", "feat/a", "working");
+    let report = w.opens();
+    w.passes(5);
+    w.state().breaks = "workspace.report_metadata";
+    w.passes(6);
+    w.shows(&*report, 113, 22);
+    w.lacks("broke off"); // once can be by chance
+    w.passes(5);
+    w.shows(&*report, 113, 22);
+    w.has("1 open · herdr's sidebar gets no lines, as sending them broke off");
+    w.has("feat-a");
+    w.state().breaks = "";
+    w.passes(5);
+    w.shows(&*report, 113, 22);
+    w.lacks("broke off");
+}
+
 /// As herdr forgets it when it's restarted.
 #[test]
 fn the_agents_list_is_asked_for_again_each_minute() {

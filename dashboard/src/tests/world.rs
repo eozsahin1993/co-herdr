@@ -61,7 +61,8 @@ pub struct State {
     files: Files,
     /// What herdr sets in this pane.
     pub sets: HashMap<&'static str, String>,
-    /// A command, or herdr's socket, that nobody is ready for: whoever asks it breaks off, as at a mistake in the program.
+    /// A command, or herdr's socket or a request there, that nobody is ready for: whoever asks it breaks off, as at a mistake in the
+    /// program.
     pub breaks: &'static str,
     pub processes: Vec<(u32, u32, String)>,
     /// What waiting.sh finds of a branch that another one waits for: what it's called now, and its state. Else it's open.
@@ -155,9 +156,9 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
 pub fn herdr_answers(request: &str) -> Option<io::Result<String>> {
     let answer = here(|here| {
         let mut state = here.state.borrow_mut();
-        assert!(state.breaks != "herdr", "it breaks off here");
-        let says = state.files.text("socket-says");
         let request: Value = serde_json::from_str(request).unwrap();
+        assert!(state.breaks != "herdr" && request["method"] != state.breaks, "it breaks off here");
+        let says = state.files.text("socket-says");
         let mut answer =
             || herdr::answer(&mut state.files, &request).unwrap_or_else(|| panic!("not known here: {request}")).to_string();
         let says = says.unwrap_or_else(&mut answer);

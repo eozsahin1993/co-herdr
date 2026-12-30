@@ -20,6 +20,24 @@ pub fn whole<T>(work: impl FnOnce() -> T) -> Option<T> {
     catch_unwind(AssertUnwindSafe(work)).ok()
 }
 
+/// For work that is done again and again: whether it breaks off each time. Once can be by chance, and the next time it's fine.
+#[derive(Default)]
+pub struct Breaks(u32);
+
+impl Breaks {
+    /// What that gives, and None if it broke off, as `whole`.
+    pub fn watch<T>(&mut self, work: impl FnOnce() -> T) -> Option<T> {
+        let done = whole(work);
+        self.0 = if done.is_some() { 0 } else { self.0.saturating_add(1) };
+        done
+    }
+
+    /// Whether it did the last two times, so that somebody has to be told.
+    pub fn again(&self) -> bool {
+        self.0 >= 2
+    }
+}
+
 /// A thread for what goes on by itself for as long as the program runs. If it breaks off, it begins again a moment later.
 pub fn goes_on(mut work: impl FnMut() + Send + 'static) {
     thread::spawn(move || loop {

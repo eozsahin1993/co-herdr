@@ -132,6 +132,7 @@ is a `Screen`, and `pane.rs` opens it, for its line in `main.rs`. So that it see
 
 A window that stands still must say so. Should a look break off all the same, `whole` in `system.rs` gives `None`, and the window
 says that what it shows can be old. A thread for good is started with `every`, `again` or `goes_on` from there, which begin again.
+`Breaks` counts for one that nobody would miss, such as for the colors: if it breaks off each time, the window says that too.
 
 What else more than one window uses is beside those folders, and what they draw with is in `ui/`. That knows only the terminal, and
 the same test finds what asks, writes or starts anything else there: `colors.rs` reads what the colors go by, `go.rs` does what a

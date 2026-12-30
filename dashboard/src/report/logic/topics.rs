@@ -131,6 +131,8 @@ pub struct Known {
     /// Whether the last look at herdr, or at the project, broke off, by a mistake in here and not as nobody answered.
     pub herdr_broke: bool,
     pub remote_broke: bool,
+    /// Whether what is sent to herdr's sidebar breaks off each time.
+    pub sidebar_broke: bool,
     /// Whether GitHub was ever read.
     pub github_read: bool,
     /// Whether a coordinator of this repository runs.
@@ -337,7 +339,8 @@ impl Known {
         let left = !self.led && self.herdr_ok == Some(true) && topics.iter().any(its);
         let herdr = (self.herdr_ok == Some(false) && !self.herdr_broke).then_some(Trouble::HerdrIsSilent);
         let broke = (self.herdr_broke || self.remote_broke).then_some(Trouble::LookBroke);
-        [herdr, broke, github, left.then_some(Trouble::NoCoordinator)].into_iter().flatten().collect()
+        let sidebar = self.sidebar_broke.then_some(Trouble::SidebarBroke);
+        [herdr, broke, sidebar, github, left.then_some(Trouble::NoCoordinator)].into_iter().flatten().collect()
     }
 }
 
