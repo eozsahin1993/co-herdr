@@ -22,7 +22,7 @@ pub fn alone(path: &Path) -> io::Result<(fs::File, bool)> {
         if error.kind() != io::ErrorKind::WouldBlock {
             break;
         }
-        thread::sleep(Duration::from_millis(10));
+        super::pause(Duration::from_millis(10));
     }
     if error.kind() == io::ErrorKind::WouldBlock {
         Ok((file, false))

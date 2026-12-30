@@ -151,7 +151,9 @@ pub fn hook() -> ! {
     let mut input = vec![];
     let _ = io::stdin().read_to_end(&mut input);
     let input = text::json(&String::from_utf8_lossy(&input)).unwrap_or_default();
-    ended(&Event(&input)).iter().for_each(|answer| print(&answer.to_string()));
+    if let Some(answer) = view::in_one(ended(&Event(&input))) {
+        print(&answer.to_string());
+    }
     exit(0)
 }
 
@@ -164,8 +166,16 @@ const NEW: f64 = 60_000.0;
 fn ended(event: &Event) -> Vec<Value> {
     let open = data::open();
     if event.name() == "SubagentStop" {
-        let its = latest(&open, event.subagents_transcript());
-        return its.and_then(|its| answered(its, event)).into_iter().collect();
+        let Some(its) = latest(&open, event.subagents_transcript()) else { return vec![] };
+        let answer = answered(its, event);
+        if answer.as_ref().is_none_or(|answer| answer["decision"] != "block") {
+            // It has the change once more, as when it didn't see all of it at first: that one has the verdict.
+            let is_older = |(id, review): &&Open| *id != its.0 && !review.ended && !review.told && review.said.is_none();
+            for (id, _) in open.iter().filter(is_older).filter(|(id, _)| data::is_in(id, event.subagents_transcript())) {
+                let _ = done(id, None);
+            }
+        }
+        return answer.into_iter().collect();
     }
     let mut told = vec![];
     for one in &open {
@@ -194,11 +204,13 @@ fn ended(event: &Event) -> Vec<Value> {
                 let is_new = review.at.is_some_and(|at| data::clock() - at < NEW);
                 let is_over = |running: Vec<&str>| (running.is_empty() || !is_new) && !running.into_iter().any(is_of);
                 if event.running().is_some_and(is_over) && !review.ended {
-                    told.extend(finish(id, None));
-                    // Whoever ran it alone has read it, and that counts for nothing.
-                    if event.name() == "Stop" && !data::is_in(id, event.transcript()) {
+                    let answer = finish(id, None);
+                    // Whoever ran it alone has read it, and that counts for nothing. If it can't be written down that it's over, this isn't
+                    // said, as it would be at the end of each turn.
+                    if answer.is_none() && event.name() == "Stop" && !data::is_in(id, event.transcript()) {
                         told.push(json!({"decision": "block", "reason": view::nobody_said(id, review)}));
                     }
+                    told.extend(answer);
                 }
             }
             "SessionEnd" => {

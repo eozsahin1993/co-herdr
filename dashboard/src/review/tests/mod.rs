@@ -1050,6 +1050,30 @@ fn a_reviewer_that_never_saw_its_first_line_is_told_of() {
     assert_eq!(open(&w), (0, 0));
 }
 
+/// As when it didn't see all of it at first. Whatever its verdict, there is one.
+#[test]
+fn a_reviewer_that_had_it_twice_has_said_it() {
+    for verdict in ["ok", "fix"] {
+        let w = topic();
+        reads(&w, Lead, "a1", "diff");
+        reads(&w, Lead, "a1", "diff");
+        w.passes(60);
+        // It's asked for a verdict, and the older one is still open.
+        assert_eq!(answers(&w, Lead, "a1", "Done.", false)[0]["decision"], "block");
+        assert_eq!(answers(&w, Lead, "a1", &format!("verdict: {verdict}"), true), [] as [Value; 0]);
+        assert_eq!(event(&w, Lead, "Stop", running(&[])), [] as [Value; 0], "{verdict}");
+        assert_eq!(open(&w).1, 0);
+    }
+}
+
+#[test]
+fn what_is_told_comes_in_one_answer() {
+    let one = json!({"decision": "block", "reason": "a"});
+    let all = view::in_one(vec![one.clone(), json!({"systemMessage": "b"}), json!({"decision": "block", "reason": "c"})]);
+    assert_eq!(all, Some(json!({"decision": "block", "reason": "a\nc", "systemMessage": "b"})));
+    assert_eq!((view::in_one(vec![one.clone()]), view::in_one(vec![])), (Some(one), None));
+}
+
 /// Its lead has a review, and nobody has seen its id.
 fn by_lead_without_a_reader(w: &World) {
     Lead.is(w);

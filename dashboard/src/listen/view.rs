@@ -34,10 +34,14 @@ pub fn news(lead: &Lead, news: &News, now: f64) -> Vec<String> {
 pub fn ended(its: &Ci) -> Vec<String> {
     let mut lines: Vec<String> = its.ends.iter().map(line).collect();
     if lines.is_empty() {
-        let why = its.failed.as_ref().map_or_else(String::new, |why| format!(": {why}"));
-        lines.push(none(&[its.asked.name.as_deref().unwrap_or_default()]) + &why);
+        let branch = its.asked.name.as_deref().unwrap_or_default();
+        lines.push(its.failed.as_ref().map_or_else(|| none(&[branch]), |why| nobody_knows_ci(branch, why)));
     }
     lines
+}
+
+fn nobody_knows_ci(branch: &str, why: &str) -> String {
+    format!("nobody knows how CI ended on {branch}, after a few looks: {why}. Once that is over, run listen.sh {branch}")
 }
 
 /// Before what was told then.
@@ -55,4 +59,4 @@ pub fn others(session: &str) -> String {
     format!("another session of this repository listens, process {pid}")
 }
 
-pub const ONLY_ONE: &str = "there can be only one, as each thing is told once";
+pub const ONLY_ONE: &str = "there can be only one, as each thing is told once. Wait for a lead of your own with wait-agent.sh";

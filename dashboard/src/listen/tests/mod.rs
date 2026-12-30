@@ -278,6 +278,37 @@ fn one_that_herdr_has_no_more() {
     }
 }
 
+/// Its workers are its own to watch, also while herdr doesn't have it for a moment, as after a restart.
+#[test]
+fn the_workers_of_a_lead_are_not_told() {
+    let w = lead("working");
+    notes(&w, runs(1), json!({}));
+    let worker = json!({"workspace_id": "w1", "pane_id": "w1:p2", "name": "feat-x-tests", "agent_status": "blocked", "cwd": w.tree("feat/x")});
+    w.list("agents").push(worker);
+    nothing(&w);
+    let all = w.list("agents").clone();
+    w.list("agents").retain(|agent| agent["name"] != "feat-x");
+    assert_eq!(hears(&w, 20), [""; 0]);
+    first(&w, 30, "feat-x gone");
+    nothing(&w);
+    // One that was seen before its lead was isn't told any more once that is there.
+    let place = Place::find().unwrap();
+    place.change(|heard| heard.leads.clear()).unwrap();
+    first(&w, 0, "feat-x-tests blocked");
+    *w.list("agents") = all;
+    w.list("agents").iter_mut().for_each(|agent| agent["state_change_seq"] = json!(99));
+    nothing(&w);
+    assert_eq!(place.heard().leads.len(), 1);
+}
+
+/// A coordinator in a worktree of its own.
+#[test]
+fn whoever_listens_isnt_told_of_itself() {
+    let w = lead("blocked");
+    "feat/x".clone_into(&mut w.state().on);
+    nothing(&w);
+}
+
 /// Its topic was cleaned up: whoever does that has said it.
 #[test]
 fn one_without_its_worktree_is_forgotten() {
@@ -330,6 +361,39 @@ fn ci_is_told_once_for_each_time_that_it_was_asked_for() {
     assert_eq!(hears(&w, 380), [""; 0]);
     assert_eq!(hears(&w, 400), ["no CI run for main"]);
     nothing(&w);
+    // Twice before it was told is once.
+    ci(&w, "success");
+    asks("main");
+    asks("main");
+    assert_eq!(hears(&w, 30), [format!("main {MAIN} success 7")]);
+    nothing(&w);
+}
+
+/// As without a network for a moment.
+#[test]
+fn ci_isnt_forgotten_if_github_gives_no_answer() {
+    let w = World::new();
+    ci(&w, "failure");
+    asks("main");
+    w.with("gh-down");
+    let place = Place::find().unwrap();
+    let (mut looks, mut runs, mut lines) = (Looks::default(), Runs::default(), vec![]);
+    let mut looks_for = |seconds: u64| {
+        (0..seconds / 5).any(|_| {
+            w.passes(5);
+            look(&place, &mut looks, &mut runs, &mut |line| lines.push(line.to_owned())).unwrap()
+        })
+    };
+    assert!(!looks_for(60));
+    w.without("gh-down");
+    assert!(looks_for(95));
+    assert_eq!(lines, [format!("main {MAIN} failure 7 checks")]);
+    // Not for good.
+    asks("main");
+    w.with("gh-down");
+    let lines = hears(&w, 400);
+    assert!(lines[0].starts_with("nobody knows how CI ended on main, after a few looks: gh "), "{lines:?}");
+    assert!(lines[0].ends_with(". Once that is over, run listen.sh main"), "{lines:?}");
 }
 
 /// As with the next merge, right as the CI of the one before is told.
@@ -368,6 +432,79 @@ fn what_a_session_was_told_before_it_ended_is_told_again() {
     assert_eq!(lines[1..], ["feat-x blocked"]);
     is_now(&w, "blocked");
     assert_eq!(all(&w), ["feat-x blocked"]);
+    // It has listened again since, so it had read that.
+    place.change(|heard| heard.last = None).unwrap();
+    is_now(&w, "working");
+    is_now(&w, "blocked");
+    assert_eq!(all(&w), ["feat-x blocked"]);
+    // One that still lives reads it itself.
+    let here = std::process::id();
+    let began = crate::ask::turns::started(here.into()).unwrap();
+    place.change(|heard| heard.last.as_mut().unwrap().to = Some(format!("{here} {began}"))).unwrap();
+    is_now(&w, "blocked");
+    assert_eq!(all(&w), ["feat-x blocked"]);
+}
+
+/// With what it told first, the next one of the same session clears that away, before there is any other news.
+#[test]
+fn what_a_session_has_read_isnt_told_to_the_next_one() {
+    let w = lead("blocked");
+    all(&w);
+    w.with("herdr-down");
+    assert!(listens(&[], &mut |_| {}).is_err());
+    assert_eq!(Place::find().unwrap().heard().last, None);
+}
+
+/// It would wake nobody.
+#[test]
+fn without_its_session_it_tells_nothing() {
+    let w = lead("blocked");
+    let mut its = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+    w.state().sets.insert("CLAUDE_PID", its.id().to_string());
+    let place = Place::find().unwrap();
+    assert!(place.is_heard());
+    its.kill().unwrap();
+    its.wait().unwrap();
+    let told = look(&place, &mut Looks::default(), &mut Runs::default(), &mut |line| panic!("{line}")).unwrap();
+    assert!(!told && !place.is_heard());
+    assert_eq!(place.heard().told("feat-x"), [""; 0]);
+}
+
+/// One whose session is gone ends by itself, but its look can take a while.
+#[test]
+fn it_waits_longer_for_one_that_is_about_to_end() {
+    let w = lead("working");
+    let place = Place::find().unwrap();
+    let mut lock = place.alone().unwrap().unwrap();
+    let here = std::process::id();
+    let lives = format!("{here} {}", crate::ask::turns::started(here.into()).unwrap());
+    for (its, least, most) in [(lives.as_str(), 15.0, 30.0), ("7 then", 300.0, 500.0)] {
+        use std::io::Write;
+        lock.set_len(0).unwrap();
+        lock.write_all(its.as_bytes()).unwrap();
+        let before = w.state().now;
+        assert_eq!(place.alone().unwrap().unwrap_err(), (its.to_owned(), false));
+        let took = w.state().now - before;
+        assert!((least..most).contains(&took), "{its}: {took}");
+    }
+}
+
+/// It would be said at each look.
+#[test]
+fn what_cant_be_written_down_is_said_once() {
+    let w = lead("blocked");
+    let place = Place::find().unwrap();
+    place.change(|heard| heard.knows(&[("feat-x", &w.tree("feat/x"), true)])).unwrap();
+    let mut lines = vec![];
+    let file = std::path::PathBuf::from(w.common()).join("heel-listen.json");
+    let failed = listens(&[], &mut |line| {
+        lines.push(line.to_owned());
+        // From now on it can't take the place of that.
+        let _ = std::fs::remove_file(&file);
+        std::fs::create_dir_all(file.join("in the way")).unwrap();
+    });
+    assert!(failed.is_err());
+    assert_eq!(lines, ["feat-x blocked"]);
 }
 
 #[test]

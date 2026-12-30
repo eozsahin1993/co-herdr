@@ -59,12 +59,18 @@ fn listens(branches: &[&str], say: &mut dyn FnMut(&str)) -> Result<()> {
     place.change(|heard| heard.last = None)?;
     let (mut looks, mut runs, mut misses) = (Looks::default(), Runs::default(), 0);
     while place.is_heard() {
-        match look(&place, &mut looks, &mut runs, say) {
+        let mut has_said = false;
+        let done = look(&place, &mut looks, &mut runs, &mut |line| {
+            has_said = true;
+            say(line);
+        });
+        match done {
             Ok(true) => break,
             Ok(false) => misses = 0,
             Err(failed) => {
                 misses += 1;
-                if misses >= MISSES {
+                // What was said and can't be written down would only be said again.
+                if has_said || misses >= MISSES {
                     return Err(failed);
                 }
             }

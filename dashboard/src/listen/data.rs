@@ -7,7 +7,7 @@ use crate::ask::{git, herdr, pause, turns, Failed, Result, Why};
 use crate::hourly::data::{lives, session};
 use crate::hourly::logic::Who;
 use crate::quiet::data::watched;
-use crate::shared::heard::{Asked, Heard, Last, GONE};
+use crate::shared::heard::{Asked, Heard, Last, Of, GONE};
 use crate::shared::kept::One;
 use crate::shared::topic::Branch;
 use crate::system::{load, save};
@@ -16,6 +16,7 @@ use crate::wait_agent::logic::Seen;
 use crate::watch_ci::data::Wait;
 use crate::watch_ci::logic::Next;
 use serde_json::json;
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io::{Read, Seek, Write};
 use std::os::unix::ffi::OsStrExt;
@@ -74,7 +75,9 @@ impl Place {
             let mut its = String::new();
             lock.rewind().and_then(|()| lock.read_to_string(&mut its)).map_err(failed)?;
             let is_mine = its == self.me();
-            if is_mine || tries >= 15 {
+            // One whose session is gone ends after its look, and that can take as long as git and GitHub do.
+            let patience = if has_ended(&its) { 300 } else { 15 };
+            if is_mine || tries >= patience {
                 return Ok(Err((its, is_mine)));
             }
             pause(Duration::from_secs(1));
@@ -110,10 +113,9 @@ impl Place {
         done.map_err(|error| Failed::new(file.to_string_lossy(), Why::Broken(error.to_string())))
     }
 
-    /// What was told to another session, which is gone, or it would have the lock: so nobody knows whether that was read. What was told to
-    /// this one was, as it begins anew.
+    /// What was told to a session that is gone: so nobody knows whether that was read. What was told to this one was, as it begins anew.
     pub fn lost(&self) -> Option<Last> {
-        self.heard().last.filter(|last| last.to.as_deref() != Some(&self.me()))
+        self.heard().last.filter(|last| last.to.as_deref().is_some_and(has_ended))
     }
 
     /// All that was told now, to this session.
@@ -142,21 +144,39 @@ impl Place {
         let repo = self.common.to_string_lossy();
         let topics = herd.topics(Some(&repo), |_| Branch::default());
         let mut all: Vec<Lead> = vec![];
+        // Whose lead is there, or was: its workers are its own to watch, also while herdr doesn't list it for a moment.
+        let mut led = HashMap::new();
         for topic in topics.iter().filter(|topic| topic.path != self.here) {
-            for agent in watched(topic, &herd.agents) {
+            let its = topic.lead_name();
+            let was_there = |of: &Of| of.name.as_deref() == Some(its) && of.tree.as_deref() == Some(topic.path);
+            let there = watched(topic, &herd.agents);
+            if there.iter().any(|agent| agent.name.as_deref() == Some(its)) || heard.leads.iter().any(was_there) {
+                led.insert(topic.path, its);
+            }
+            for agent in there {
                 let Some(name) = agent.name.as_deref().filter(|name| !name.is_empty()) else { continue };
+                if led.get(topic.path).is_some_and(|its| *its != name) {
+                    continue;
+                }
                 all.push(Lead::seen(name, topic.path, Some(agent), heard));
             }
         }
         for of in &heard.leads {
             let (Some(name), Some(tree)) = (of.name.as_deref(), of.tree.as_deref()) else { continue };
-            if !all.iter().any(|lead| lead.name == name) && Path::new(tree).is_dir() {
+            let is_worker = led.get(tree).is_some_and(|its| *its != name);
+            if !is_worker && !all.iter().any(|lead| lead.name == name) && Path::new(tree).is_dir() {
                 let agent = herd.agents.iter().find(|agent| agent.name.as_deref() == Some(name));
                 all.push(Lead::seen(name, tree, agent, heard));
             }
         }
         Ok(all)
     }
+}
+
+/// Whether that session, as it's written down, is gone. One that isn't in Claude Code has no process that could be.
+fn has_ended(its: &str) -> bool {
+    let who = its.split_once(' ').and_then(|(pid, began)| Some(Who { pid: pid.parse().ok()?, began: began.to_owned() }));
+    who.is_some_and(|who| !lives(&who))
 }
 
 impl Lead {
@@ -199,10 +219,7 @@ impl Runs {
         let mut all = vec![];
         for asked in branches {
             if !self.0.iter().any(|(one, ..)| one == asked) {
-                match Wait::begins(&[asked.name.as_deref().unwrap_or_default()]) {
-                    Ok(wait) => self.0.push((asked.clone(), wait, now())),
-                    Err(failed) => all.push(Ci { asked: asked.clone(), ends: vec![], failed: Some(failed.to_string()) }),
-                }
+                self.0.push((asked.clone(), Wait::later(&[asked.name.as_deref().unwrap_or_default()]), now()));
             }
         }
         for (asked, wait, last) in &mut self.0 {

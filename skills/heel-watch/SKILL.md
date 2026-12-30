@@ -43,7 +43,8 @@ missed in between and nothing told twice. It knows by itself which leads there a
 - `<lead> idle`: it has never begun a turn, so its brief may have got lost.
 - `Told at … to a session that has ended since`: the last news before a restart, as you may not have read them.
 
-If one runs already, it says so, and takes the new branches: that one will wake you. In a folder without a code repository there is
+If one runs already, it says so, and takes the new branches: that one will wake you. If it's another session's, that one hears of all
+leads: wait for each of your own with `wait-agent.sh`. In a folder without a code repository there is
 nothing that it could find: wait there with `wait-agent.sh`.
 
 ## One lead or worker
