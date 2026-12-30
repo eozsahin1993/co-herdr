@@ -216,7 +216,8 @@ Heel use it at the same time:
 - **A field can be added.** None may ever mean something else, be of another kind, or go while an older Heel still reads it.
 - **It's only changed in one place**, as with `change` in `ask/turns.rs`: one at a time, with the same lock as in shell, and never
   half a file. The lock is the system's own (`flock`), which is free as soon as its process ends. Never one that is taken away after some
-  time: on a slow computer two have it then, and a change is lost.
+  time: on a slow computer two have it then, and a change is lost. Only `state/limits.json` has none: each session writes all of it,
+  with numbers it was just told.
 - **A turn that a hook can't write down isn't dropped in silence:** it leaves a mark beside the file, and everyone who reads that says that
   nobody knows, until the next change.
 - **Test it from both sides:** what the shell writes and the program reads, the other way round, and both at once.

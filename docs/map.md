@@ -52,7 +52,7 @@ most: sessions of an older and of a newer Heel use them at the same time, during
 | `state/may-merge/<commit>` | the yes for a merge, good for ten minutes | `may-merge.sh` | `guard.sh` |
 | `heel-sweep` in the repo's git folder, a link that leads nowhere | which loop does the hourly cleanup, and for which session | `sweep-loop.sh` | the same |
 | `state/<project>.sweep.log` | what was cleaned up without anybody looking | `sweep-loop.sh`, and `cleanup.sh` once the lead's turn is over | you, and the coordinator |
-| `state/limits.json` | the plan limits | `status-line.sh` | the usage, herdr's bar |
+| `state/limits.json` | the plan limits, as `shared/limits.rs` has them | `status-line.sh` of every session | the usage, herdr's bar |
 | `settings.md`, `projects/<repo>.md` in `~/.config/heel/` | your settings and rules | only the program | only the program: a script asks `settings.sh` |
 
 herdr knows the rest: which workspaces, tabs and agents there are, and whether an agent works, waits for you or is done. While a
@@ -66,9 +66,9 @@ drawn. The rest is in folders, and each may know only some of the others: `tests
 | Folder | What it does | May use |
 |---|---|---|
 | `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does. It reads and changes the files `turns/`, `state/queue.<id>.json` and `state/reviews/` too, and starts what goes on beside the program | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs` |
-| `shared/` | what they answer, and what is in those files, as types: a topic, its agents, its pull request, its CI, a turn, a handover | nothing that asks |
+| `shared/` | what they answer, and what is in those files, as types: a topic, its agents, its pull request, its CI, a turn, a handover, the plan limits | nothing that asks |
 | `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
-| `quiet/`, `listen/`, `hook/`, `handover/`, `watch_ci/`, `queue/`, `start/`, `lead/`, `order/`, `review/`, `sweep/`, `hourly/`, `cleanup/`, `topic/`, `waiting/`, `may_merge/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
+| `quiet/`, `listen/`, `hook/`, `handover/`, `watch_ci/`, `queue/`, `start/`, `lead/`, `order/`, `review/`, `sweep/`, `hourly/`, `cleanup/`, `topic/`, `waiting/`, `may_merge/`, `status_line/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
 | `repo.rs` | the repository that a script runs in: what is set for it, its worktrees, and who is busy there | `ask/`, `agents/` and the settings |
 | `agents/`, beside `dashboard/` | what is special about each kind of agent, with a list of them in `mod.rs`: how it's started, its models, how its screen is read, its conversations. [How to add one](../agents/README.md) | `ask/` |
 | `ui/` | what the views draw with: lines, colors, the mouse, the terminal | only the terminal |

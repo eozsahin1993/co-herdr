@@ -30,6 +30,7 @@
 //!                                               skills/heel-cleanup/sweep.sh
 //!     heel sweep-loop.sh <words>...             the same every hour, for skills/heel-cleanup/sweep-loop.sh
 //!     heel cleanup <words>...                   what /heel cleanup says and does, for skills/heel/cleanup.sh
+//!     heel status-line                          Claude Code's status line, for dashboard/status-line.sh
 //!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
 //!                                               settings in that folder
 //!
@@ -64,6 +65,7 @@ mod settings;
 mod shared;
 mod shown;
 mod start;
+mod status_line;
 mod sweep;
 mod system;
 mod tell_agent;
@@ -163,6 +165,7 @@ fn main() {
         ["queue", ref words @ ..] => queue::run(words),
         ["hook", ref words @ ..] => hook::run(words),
         ["quiet", ref words @ ..] => quiet::run(words),
+        ["status-line", ref words @ ..] => status_line::run(words),
         ["handover", ref words @ ..] => handover::run(words),
         ["tell-agent", ref words @ ..] => tell_agent::run(words),
         ["listen", ref branches @ ..] => listen::run(branches),

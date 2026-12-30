@@ -19,13 +19,15 @@ pub mod turns;
 pub mod prompt;
 
 use serde_json::Value;
-use std::io::{self, Read, Write};
+use std::fs::{self, File};
+use std::io::{self, Read, Seek, Write};
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
-use std::{fmt, fs};
+use std::{env, fmt};
 use tied::Tied;
 
 /// How long a command may take.
@@ -206,6 +208,37 @@ pub fn run_on(input: &str, command: &str, args: &[&str]) -> Result<String> {
 pub fn go_on_as(command: &str, args: &[&str]) -> Failed {
     let _ = io::stdout().flush();
     Failed::new(named(command, args), broken(&Command::new(command).args(args).exec()))
+}
+
+/// The same with that to read, and with that variable set. What it reads is in a file that has no name any more, not in a pipe: that holds only so
+/// much, and nobody is left to fill it.
+pub fn go_on_with(input: &[u8], (name, value): (&str, &str), command: &str, args: &[&str]) -> Failed {
+    match unnamed(&env::temp_dir(), input) {
+        Ok(input) => {
+            let failed = Command::new(command).args(args).env(name, value).stdin(input).exec();
+            Failed::new(named(command, args), broken(&failed))
+        }
+        Err(error) => Failed::new("a temporary file", Why::Broken(error.to_string())),
+    }
+}
+
+/// A file that has that in it and no name, at its beginning. If that folder can't be used, it's in one that each computer has, as
+/// for a shell.
+fn unnamed(folder: &Path, text: &[u8]) -> io::Result<File> {
+    let within = |folder: &Path| {
+        // Another program can have one of that name there, or have left it.
+        let open = |n: u32| {
+            let path = folder.join(format!("heel-{}-{n}", std::process::id()));
+            let file = File::options().read(true).write(true).create_new(true).mode(0o600).open(&path)?;
+            fs::remove_file(&path).map(|()| file)
+        };
+        let is_free = |made: &io::Result<File>| !matches!(made, Err(error) if error.kind() == io::ErrorKind::AlreadyExists);
+        let mut file = (0..100).map(open).find(is_free).unwrap_or_else(|| Err(io::ErrorKind::AlreadyExists.into()))?;
+        file.write_all(text)?;
+        file.rewind()?;
+        Ok(file)
+    };
+    within(folder).or_else(|_| within(Path::new("/tmp"))).or_else(|_| within(Path::new("/var/tmp")))
 }
 
 /// Has it talk with the user, in this terminal, in that folder if there is one, and for as long as they take. Fails if that does.
@@ -413,6 +446,7 @@ fn read(pipe: &mut impl Read, on: &mut libc::pollfd, part: &mut [u8]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::MetadataExt;
 
     fn why(command: &str, args: &[&str]) -> String {
         run(command, args).unwrap_err().to_string()
@@ -430,6 +464,37 @@ mod tests {
         let input = "a\n".repeat(300_000);
         assert_eq!(run_on(&input, "sh", &["-c", "echo b; cat"]).unwrap().len(), 600_002);
         assert_eq!(run_on(&input, "echo", &["a"]).as_deref(), Ok("a\n"));
+    }
+
+    /// Whatever its length, and nobody finds it by a name.
+    #[test]
+    fn what_another_goes_on_with_is_read_from_its_beginning() {
+        let mut much = b"a\0b\xff\n".repeat(50_000);
+        let folder = env::temp_dir();
+        let mut file = unnamed(&folder, &much).unwrap();
+        assert_eq!(file.metadata().unwrap().nlink(), 0);
+        let mut read = Vec::new();
+        file.read_to_end(&mut read).unwrap();
+        assert!(read == much);
+        much.clear();
+        assert_eq!(unnamed(&folder, &much).unwrap().read_to_end(&mut read).unwrap(), 0);
+        // and the next one has the same name
+    }
+
+    #[test]
+    fn it_is_there_too_if_that_name_is_taken_or_the_folder_cant_be_used() {
+        let folder = env::temp_dir().join(format!("heel-taken-{}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join(format!("heel-{}-0", std::process::id())), "another's").unwrap();
+        let text = |mut file: File| {
+            let mut text = String::new();
+            file.read_to_string(&mut text).unwrap();
+            text
+        };
+        assert_eq!(text(unnamed(&folder, b"a").unwrap()), "a");
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(text(unnamed(&folder, b"b").unwrap()), "b");
     }
 
     #[test]

@@ -96,7 +96,38 @@ pub fn again(shown: &Arc<Shown>, else_wait: (u64, u64), work: impl FnMut() -> (u
 
 /// A file's JSON, or null.
 pub fn load(path: &Path) -> Value {
-    fs::read(path).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default()
+    fs::read(path).ok().and_then(|text| json(&text)).unwrap_or_default()
+}
+
+/// The JSON in that, also if there is half a character in it, as where a name was cut within an emoji: as with jq, a � takes its
+/// place.
+pub fn json(text: &[u8]) -> Option<Value> {
+    serde_json::from_slice(text).or_else(|_| serde_json::from_str(&mended(text))).ok()
+}
+
+fn mended(text: &[u8]) -> String {
+    // Of a \u1234 at the beginning. Some characters are written as two of those, a first and a second half.
+    let number = |text: &str| u16::from_str_radix(text.strip_prefix("\\u")?.get(..4)?, 16).ok();
+    let is = |half: std::ops::Range<u16>, text: Option<&str>| text.and_then(number).is_some_and(|number| half.contains(&number));
+    let text = String::from_utf8_lossy(text);
+    let mut rest = text.trim_start_matches('\u{feff}');
+    let mut mended = String::with_capacity(rest.len());
+    while let Some(at) = rest.find('\\') {
+        let (before, escape) = rest.split_at(at);
+        mended += before;
+        let whole = if is(0xd800..0xdc00, Some(escape)) && is(0xdc00..0xe000, escape.get(6..)) {
+            12
+        } else if is(0xd800..0xe000, Some(escape)) {
+            mended.push('\u{fffd}');
+            rest = &escape[6..];
+            continue;
+        } else {
+            1 + escape[1..].chars().next().map_or(0, char::len_utf8)
+        };
+        mended += &escape[..whole];
+        rest = &escape[whole..];
+    }
+    mended + rest
 }
 
 /// What tells a changed file from the same one, and None without the file.
@@ -135,5 +166,23 @@ mod tests {
         });
         let next = || heard.recv_timeout(Duration::from_secs(20));
         assert_eq!((next(), next()), (Ok(1), Ok(2)));
+    }
+
+    #[test]
+    fn half_a_character_doesnt_make_json_unreadable() {
+        let read = |text: &[u8]| json(text).map(|json| json["a"].as_str().unwrap_or_default().to_owned());
+        for (text, a) in [
+            (&br#"{"a": "b\u00e9\ud83d\ude00"}"#[..], "b\u{e9}\u{1f600}"),
+            (br#"{"a": "b\ud83d"}"#, "b\u{fffd}"),
+            (br#"{"a": "\ude00b\\ud83d\"\ud83d\ude00"}"#, "\u{fffd}b\\ud83d\"\u{1f600}"),
+            (br#"{"a": "\ud83d\ud83d\ude00\ud83d\n"}"#, "\u{fffd}\u{1f600}\u{fffd}\n"),
+            (b"{\"a\": \"b\xff\"}", "b\u{fffd}"),
+            (b"\xef\xbb\xbf{\"a\": \"b\"}", "b"),
+        ] {
+            assert_eq!(read(text).as_deref(), Some(a), "{}", String::from_utf8_lossy(text));
+        }
+        for none in [&b""[..], b"{", br#"{"a": "\ud83d"#, br#"{"a": "\"#, br#"{"a": "\ud8"}"#] {
+            assert_eq!(read(none), None);
+        }
     }
 }
