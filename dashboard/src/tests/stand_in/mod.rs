@@ -21,7 +21,6 @@ fn nothing_real_is_touched_for_a_test_in_rust() {
     files.put("lists-new", "");
     files.put("meanwhile", "exit");
     for words in [
-        "herdr agent prompt a go",
         "herdr agent wait a --until idle --timeout 1",
         "herdr workspace create --cwd /nowhere --label b",
         "herdr worktree create --cwd /nowhere --branch b",

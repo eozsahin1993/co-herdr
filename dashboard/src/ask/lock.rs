@@ -1,7 +1,7 @@
 //! One at a time, across all processes on this computer: for a change that others may be making at that moment. bin/lock.sh has the
 //! same in shell, for the scripts that haven't moved.
 
-use super::{run, Failed, Result, Why};
+use super::{git, run, Failed, Result, Why};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, io, process, thread};
@@ -20,8 +20,7 @@ fn locked_within<T>(most: u32, name: &str, work: impl FnOnce() -> T) -> Result<T
     let lock = state.join(format!("{name}.lock"));
     let failed = |error: io::Error| Failed::new(lock.to_string_lossy(), Why::Broken(error.to_string()));
     fs::create_dir_all(&state).map_err(failed)?;
-    let me = libc::pid_t::try_from(process::id()).unwrap_or_default();
-    let me = format!("{me} {}", started(me).unwrap_or_default());
+    let me = me();
     for tries in 1..=most {
         if take(&lock, &me).map_err(failed)? {
             let held = Held(lock);
@@ -35,6 +34,29 @@ fn locked_within<T>(most: u32, name: &str, work: impl FnOnce() -> T) -> Result<T
         }
     }
     Err(Failed::new("another process has been at this for 10 seconds. If none is", Why::Broken(format!("rm {}", lock.display()))))
+}
+
+/// This process, by its number and when it started.
+pub fn me() -> String {
+    let me = libc::pid_t::try_from(process::id()).unwrap_or_default();
+    format!("{me} {}", started(me).unwrap_or_default())
+}
+
+/// One for this repository, for the name of a lock: `repo_number` in bin/lock.sh, which has it of cksum.
+pub fn repo_number() -> Result<u32> {
+    let mut path = git::common()?;
+    path.push(b'\n');
+    Ok(checksum(&path))
+}
+
+/// As POSIX says it for cksum.
+fn checksum(text: &[u8]) -> u32 {
+    let length =
+        std::iter::successors(Some(text.len()), |left| Some(left >> 8)).take_while(|left| *left > 0).map(|left| left as u8);
+    let add = |sum: u32, byte: u8| {
+        (0..8).fold(sum ^ u32::from(byte) << 24, |sum, _| if sum >> 31 == 1 { sum << 1 ^ 0x04c1_1db7 } else { sum << 1 })
+    };
+    !text.iter().copied().chain(length).fold(0, add)
 }
 
 /// It goes with this, also when what is done under it breaks off.
@@ -144,10 +166,6 @@ mod tests {
         shell(&script, &args, "").1
     }
 
-    fn me() -> String {
-        format!("{} {}", process::id(), started(process::id().try_into().unwrap()).unwrap())
-    }
-
     /// A process that has ended.
     fn gone() -> String {
         let mut gone = process::Command::new("true").spawn().unwrap();
@@ -175,6 +193,18 @@ mod tests {
             [format!("{gone} then"), format!("{gone} "), format!("{} then", process::id()), String::new(), "x".to_owned()]
         {
             assert!(!runs(&other), "{other}");
+        }
+    }
+
+    /// Else a repository would have two locks of one name.
+    #[test]
+    fn both_have_the_same_number_for_a_repository() {
+        let w = World::new();
+        let git = format!("git() {{ echo '{}'; }}", w.common());
+        assert_eq!(in_shell(&format!("{git}; repo_number"), &[]), repo_number().unwrap().to_string());
+        for text in ["", "a", "/home/ä b/.git\n", &"long".repeat(100)] {
+            let theirs = in_shell(r#"printf %s "$1" | cksum | cut -d' ' -f1"#, &[text]);
+            assert_eq!(theirs, checksum(text.as_bytes()).to_string(), "{text:?}");
         }
     }
 

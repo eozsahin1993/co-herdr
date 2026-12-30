@@ -10,7 +10,8 @@ mod agents;
 mod stand_in;
 
 pub use self::agents::{shell, MADE_UP};
-use self::stand_in::{claude, files::Files, github, herdr, said::Said};
+pub use self::stand_in::files::Files;
+use self::stand_in::{claude, github, herdr, said::Said};
 use crate::ask::{End, Why};
 use crate::pane::Screen;
 use crate::report::Report;
@@ -84,7 +85,11 @@ pub struct State {
     pub git: Vec<(Vec<String>, Option<String>)>,
     /// Those with a time: commits, for git show.
     pub made: HashMap<String, i64>,
+    /// What happens in each moment that the program waits: see World::meanwhile.
+    meanwhile: Option<Happens>,
 }
+
+type Happens = Box<dyn FnMut(&mut Files)>;
 
 /// Work that a thread would do again and again.
 struct Job {
@@ -140,7 +145,7 @@ pub fn forgets(names: &[&str]) -> bool {
 }
 
 /// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
-pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
+pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<End, Why>> {
     here(|here| {
         let script = if command == "bash" { args.first().copied().unwrap_or_default() } else { command };
         if Path::new(script).starts_with(&here.folder) {
@@ -157,6 +162,15 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
             state.files.add_line("calls", &format!("{command} {}", args.join(" ")));
         }
         let said = match (command, args) {
+            // `config-locked`: git can't write it.
+            ("git", ["config", "--local", "--replace-all", "coord.queue", id]) => {
+                let is_locked = state.files.has("config-locked");
+                if !is_locked {
+                    let project = state.here.clone();
+                    state.repos.get_mut(&project)?.queue = Some((*id).to_owned());
+                }
+                Some(if is_locked { Said::fails(255, "error: could not lock config file") } else { Said::nothing() })
+            }
             ("git", _) => {
                 let answer = state.git(args);
                 state.git.push((args.iter().map(|arg| (*arg).to_owned()).collect(), answer.clone()));
@@ -165,7 +179,35 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
             ("gh", _) => github::run(&mut state.files, args),
             ("claude", _) => claude::run(&mut state.files, args),
             ("herdr", _) if state.files.has("herdr-down") => Some(Said::fails(1, "")),
-            ("herdr", _) => herdr::run(&mut state.files, args),
+            // `herdr-hangs`: it's there, but gives no answer from that call on.
+            ("herdr", _) if state.files.text("herdr-hangs").is_some_and(|from| args.join(" ").starts_with(&from)) => {
+                state.files.put("herdr-hangs", "");
+                state.now += limit.as_secs_f64();
+                return Some(Err(Why::TooLong(limit)));
+            }
+            ("herdr", ["worktree", "create" | "open", ..]) => state.worktree(args),
+            ("herdr", _) => {
+                let said = herdr::run(&mut state.files, args);
+                if let (["agent", "prompt", name, text], true) = (args, state.files.has("leads-run")) {
+                    if said.as_ref().is_some_and(|said| said.status == 0) {
+                        herdr::records(&state.files, &here.folder, name, text, &state.stamp());
+                    }
+                }
+                said
+            }
+            // Every pane has the shell 100 here. What it has started is in `children`, a line for each. `children-change`: there is another
+            // one at each look.
+            ("ps", ["-axo", "pid=,ppid="]) if state.files.has("no-ps") => return Some(Err(Why::NotThere)),
+            ("ps", ["-axo", "pid=,ppid="]) => {
+                let mut all: Vec<String> =
+                    state.files.text("children").iter().flat_map(|all| all.lines()).map(str::to_owned).collect();
+                if state.files.has("children-change") {
+                    let looks =
+                        state.files.text("calls").unwrap_or_default().lines().filter(|line| line.starts_with("ps ")).count();
+                    all.push((7000 + looks).to_string());
+                }
+                Some(Said::text(&(" 100 1\n".to_owned() + &all.iter().map(|one| format!("{one} 100\n")).collect::<String>())))
+            }
             ("ps", ["x", "-ww", "-o", "pid=,ppid=,args="]) => {
                 let all = state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n"));
                 Some(Said::text(&all.collect::<String>()))
@@ -183,6 +225,19 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
         let said = said.unwrap_or_else(|| panic!("not known here: {command} {args:?}"));
         Some(Ok(End { status: Some(said.status), out: said.out.into_bytes(), words: said.words }))
     })?
+}
+
+/// The program waits that long. False in a test without a world: then it really does.
+pub fn waits(moment: Duration) -> bool {
+    here(|here| {
+        let mut state = here.state.borrow_mut();
+        state.now += moment.as_secs_f64();
+        if let Some(mut happens) = state.meanwhile.take() {
+            happens(&mut state.files);
+            state.meanwhile = Some(happens);
+        }
+    })
+    .is_some()
 }
 
 /// The status that a command ends with which has the terminal: claude, whose questions get what is in `answers`.
@@ -217,6 +272,11 @@ pub fn herdr_answers(request: &str) -> Option<io::Result<String>> {
     Some(answer.flatten().ok_or_else(|| io::ErrorKind::NotFound.into()))
 }
 
+/// A test may have a command run only in its own home folder.
+pub fn is_in(folder: &str) {
+    assert!(here(|here| Path::new(folder).starts_with(&here.folder)) == Some(true), "not in its home folder: {folder}");
+}
+
 /// Whether a look may break off here: only in a test that wants it. Everywhere else, the test is to fail by it.
 pub fn may_break() -> bool {
     here(|here| !here.state.borrow().breaks.is_empty()).unwrap_or(false)
@@ -244,7 +304,7 @@ impl State {
             |line: &dyn Fn(&Branch) -> String| each(&|branch| if branch.head.is_empty() { String::new() } else { line(branch) });
         let tree = |branch: &Branch| self.tree(&branch.name);
         let main = format!("{}/code/{}", self.root, self.here);
-        let on = |path: &str| repo.branches.iter().find(|branch| tree(branch) == path);
+        let on = |path: &str| repo.branches.iter().find(|branch| tree(branch) == path || self.new_tree(&branch.name) == path);
         Some(match args {
             ["rev-parse", "--show-toplevel"] if self.on.is_empty() => main + "\n",
             ["rev-parse", "--show-toplevel"] => self.tree(&self.on) + "\n",
@@ -268,6 +328,9 @@ impl State {
                 let marks = &repo.branches.iter().find(|one| one.name == branch)?.marks;
                 marks.iter().find(|(name, _)| name.eq_ignore_ascii_case(mark))?.1.clone() + "\n"
             }
+            // `offline`: it can't reach its remote.
+            ["fetch", "--quiet", "origin"] => (!self.files.has("offline")).then(String::new)?,
+            ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"] => "origin/main\n".to_owned(),
             ["config", "--local", "--get", "coord.queue"] => format!("{}\n", repo.queue.as_ref()?),
             ["config", "--get-regexp", r"^remote\..*\.url$"] => format!("remote.origin.url {}\n", repo.remote),
             ["for-each-ref", "refs/remotes/origin", "--format=%(refname:lstrip=3) %(objectname)"] => {
@@ -304,9 +367,10 @@ impl State {
             }
             ["grep", "-h", "-I", "", "refs/remotes/origin/main", "--", ..] => repo.workflow.clone(),
             ["show", "-s", "--format=%ct", commit] => self.made.get(*commit)?.to_string(),
-            // A worktree where herdr makes them, if the test has made that folder.
+            // A worktree where herdr makes them, if the test has made that folder. It's another repository's if a file .git there says so.
             ["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"] => {
-                Path::new(path).is_dir().then_some(main + "/.git\n")?
+                let its = fs::read_to_string(Path::new(path).join(".git")).unwrap_or(main + "/.git\n");
+                Path::new(path).is_dir().then_some(its)?
             }
             ["reflog", "show", "--format=%gs", name, "--"] => {
                 let its = repo.branches.iter().find(|branch| name.strip_prefix("refs/heads/") == Some(&branch.name))?;
@@ -316,6 +380,45 @@ impl State {
             ["log", ..] | ["reflog", ..] => String::new(),
             _ => panic!("not known here: git {args:?}"),
         })
+    }
+
+    /// Opens a workspace for a worktree of the project, as herdr does, with a new branch or for the one that is there.
+    fn worktree(&mut self, args: &[&str]) -> Option<Said> {
+        self.files.add_line("calls", &format!("herdr {}", args.join(" ")));
+        let named = |name: &str| args.windows(2).find(|words| words[0] == name).map_or("", |words| words[1]);
+        let branch = named("--branch");
+        let path = self.new_tree(branch);
+        let is_there = self.repo().branches.iter().any(|one| one.name == branch);
+        if args[1] == "create" {
+            assert_eq!(named("--path"), path);
+            let base = named("--base").strip_prefix("origin/")?;
+            let of = self.repo().branches.iter().find(|one| one.name == base && one.pushed).map(|one| one.head.clone());
+            let Some(head) = of.or((base == "main").then(|| MAIN.to_owned())).filter(|_| !is_there) else {
+                return Some(Said::fails(1, "git refuses it"));
+            };
+            let project = self.here.clone();
+            let new = Branch { name: branch.to_owned(), head, ..Branch::default() };
+            self.repos.get_mut(&project)?.branches.push(new);
+            fs::create_dir_all(&path).unwrap();
+        } else if !is_there || !Path::new(&path).is_dir() {
+            return Some(Said::fails(1, ""));
+        } else {
+            self.files.put("lists-new", "");
+        }
+        let common = format!("{}/code/{}/.git", self.root, self.here);
+        Some(herdr::created(&mut self.files, &path, named("--label"), &|_, _| Some(common.clone())))
+    }
+
+    /// Where herdr makes the worktree of a branch when a lead is started.
+    fn new_tree(&self, branch: &str) -> String {
+        format!("{}/.herdr/worktrees/{}/{}", self.root, self.here, branch.replace('/', "-"))
+    }
+
+    /// The time, as an agent writes it down.
+    fn stamp(&self) -> String {
+        let since = (self.now - BEGIN) as i64;
+        assert!((0..86400).contains(&since), "a test within one day only");
+        format!("2026-03-10T{:02}:{:02}:{:02}Z", since / 3600, since / 60 % 60, since % 60)
     }
 
     fn waiting(&self) -> String {
@@ -385,6 +488,7 @@ impl World {
             review_hook: String::new(),
             git: vec![],
             made: HashMap::new(),
+            meanwhile: None,
         };
         let place = Box::leak(Box::new(Place::new(data, true)));
         let here = Here { folder, data, place, state: Rc::new(RefCell::new(state)), jobs: Rc::default() };
@@ -396,6 +500,11 @@ impl World {
 
     pub fn state(&self) -> RefMut<'_, State> {
         self.here.state.borrow_mut()
+    }
+
+    /// What herdr and GitHub go by.
+    pub fn files(&self) -> RefMut<'_, Files> {
+        RefMut::map(self.state(), |state| &mut state.files)
     }
 
     /// herdr's or GitHub's list of that name, such as `agents` or `pulls`: see stand_in/.
@@ -415,6 +524,11 @@ impl World {
 
     pub fn without(&self, name: &str) {
         self.state().files.remove(name);
+    }
+
+    /// From now on that happens in each moment that the program waits: someone types, or a program starts.
+    pub fn meanwhile(&self, happens: impl FnMut(&mut Files) + 'static) {
+        self.state().meanwhile = Some(Box::new(happens));
     }
 
     /// Its home folder.

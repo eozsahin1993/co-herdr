@@ -335,41 +335,67 @@ mod tests {
     const ITS_LINE: &str = r#"[ "$1" = --settings ] || exit 1
         jq -nc --arg folder "$2" '{statusLine: {padding: 1, type: "command", command: $folder}}'"#;
 
+    /// The settings of a lead or a worker that has nothing special, with that file for its turns.
+    fn plain(turns: &str) -> Value {
+        let script = |words: &str| format!("'{}/skills/heel-watch/hook.sh'{words}", crate::clone().display());
+        let its = json!({"type": "command", "command": script(""), "timeout": 20});
+        let begun = json!({"type": "command", "command": script(" begun"), "timeout": 60, "asyncRewake": true, "rewakeSummary": RESTARTED});
+        let on = json!([{"hooks": [its]}]);
+        json!({
+            "env": {"HEEL_REVIEW_HOOK": "1", "TURN_FILE": turns},
+            "hooks": {
+                "SubagentStop": on, "Stop": on, "StopFailure": on, "Interrupt": on, "SessionEnd": on, "UserPromptSubmit": on,
+                "PostToolUse": [{"matcher": "TaskStop|AskUserQuestion", "hooks": [its]}],
+                "SessionStart": [{"hooks": [its, begun]}],
+            },
+        })
+    }
+
+    const LEAD: Topic =
+        Topic { role: Role::Lead, mode: "auto", model: "", effort: "", folder: "/code/x", color: "", turns: None };
+
+    /// herdr starts it again after a restart by what is in there, so nobody else may read or write it.
     #[test]
-    fn a_topic_starts_as_from_the_shell() {
+    fn a_topics_settings_are_kept_beside_its_turns() {
         let w = World::new();
+        has_status_line(&w, ITS_LINE);
         let turns = w.folder().join("a repo/turns/feat-x.json");
-        let (turns, kept) = (turns.to_str().unwrap(), w.folder().join("a repo/turns/feat-x.settings.json"));
-        let mut started = 0;
-        for (line, role, mode, model, effort, folder, color, turns) in [
-            ("", Role::Lead, "auto", "", "", "/code/x", "", turns),
-            (ITS_LINE, Role::Lead, "manual", "opus", "xhigh", "/code/x y", "theme", turns),
-            (ITS_LINE, Role::Worker, "acceptEdits", "opus[1m]", "", "/code/\u{e4}'\"\\", "off", turns),
-            ("exit 1", Role::Worker, "auto", "", "low", "/code/x", "theme", turns),
-            (ITS_LINE, Role::Lead, "auto", "a \"b\"", "", "/code/x", "pink", ""),
-            (ITS_LINE, Role::Worker, "auto", "opus", "high", "/code/x", "theme", ""),
-        ] {
-            has_status_line(&w, line);
-            if line.is_empty() {
-                fs::remove_file(w.folder().join("heel/dashboard/status-line.sh")).unwrap();
-            }
-            let _ = fs::remove_file(&kept);
-            let topic =
-                Topic { role, mode, model, effort, folder, color, turns: (!turns.is_empty()).then_some(Path::new(turns)) };
-            let start = Claude.starts(&topic).unwrap();
-            let settings = fs::read_to_string(&kept).ok();
-            let _ = fs::remove_file(&kept);
-            let shell = in_shell(r#"agent_topic_args "$@""#, &[topic.role.word(), mode, model, effort, folder, color, turns]);
-            assert_eq!(start, shell);
-            assert_eq!(settings, fs::read_to_string(&kept).ok());
-            assert_eq!(settings.is_some(), !turns.is_empty());
-            if settings.is_some() {
-                assert_eq!(fs::metadata(&kept).unwrap().permissions().mode() & 0o777, 0o600);
-                assert_eq!(start.args.last().unwrap(), kept.to_str().unwrap());
-            }
-            started += usize::from(start.notes.is_empty());
+        let kept = w.folder().join("a repo/turns/feat-x.settings.json");
+        let kept = kept.to_str().unwrap();
+        let worker = json!({
+            "preferredNotifChannel": "notifications_disabled",
+            "agentPushNotifEnabled": false,
+            "inputNeededNotifEnabled": false,
+            "permissions": {"deny": ["AskUserQuestion"]},
+            "env": {"HEEL_WORKER": "1"},
+        });
+        let theme = json!({"theme": "custom:heel-theme", "maxProseWidth": 90});
+        let all = [
+            (LEAD, vec!["--permission-mode", "auto"], json!({})),
+            (
+                Topic { mode: "manual", model: "opus", effort: "xhigh", folder: "/code/\u{e4} y'\"\\", color: "theme", ..LEAD },
+                vec!["--permission-mode", "manual", "--model", "opus", "--effort", "xhigh"],
+                theme,
+            ),
+            (
+                Topic { role: Role::Worker, mode: "acceptEdits", model: "a \"b\"[1m]", color: "off", ..LEAD },
+                vec!["--permission-mode", "acceptEdits", "--model", "a \"b\"[1m]"],
+                worker,
+            ),
+        ];
+        for (topic, mut args, more) in all {
+            args.extend(["--settings", kept]);
+            let start = Claude.starts(&Topic { turns: Some(&turns), ..topic }).unwrap();
+            assert_eq!((start.args, start.notes), (words(&args), vec![]));
+            let mut settings = plain(turns.to_str().unwrap());
+            merge(&mut settings, json!({"statusLine": {"padding": 1, "type": "command", "command": topic.folder}}));
+            merge(&mut settings, more);
+            let again: Vec<&str> = ["claude", "--resume", "<conversation>"].into_iter().chain(args).collect();
+            settings["env"]["TURN_START"] = json!(json!(again).to_string());
+            assert_eq!(serde_json::from_str::<Value>(&fs::read_to_string(kept).unwrap()).unwrap(), settings);
+            assert_eq!(fs::metadata(kept).unwrap().permissions().mode() & 0o777, 0o600);
+            fs::remove_file(kept).unwrap();
         }
-        assert_eq!(started, 5, "only one has a color that there isn't");
     }
 
     #[test]
@@ -377,20 +403,29 @@ mod tests {
         let w = World::new();
         w.write("turns", "a file");
         let turns = w.folder().join("turns/feat-x.json");
-        let topic =
-            Topic { role: Role::Worker, mode: "auto", model: "", effort: "", folder: "/x", color: "", turns: Some(&turns) };
-        let start = topic_args(&topic);
-        assert_eq!(
-            start,
-            in_shell(r#"agent_topic_args "$@""#, &["worker", "auto", "", "", "/x", "", turns.to_str().unwrap()]).args
-        );
-        let settings: Value = serde_json::from_str(start.last().unwrap()).unwrap();
-        assert_eq!(settings["env"], json!({"HEEL_WORKER": "1", "HEEL_REVIEW_HOOK": "1", "TURN_FILE": turns.to_str().unwrap()}));
-        assert_eq!(settings["permissions"]["deny"], json!(["AskUserQuestion"]));
+        let settings = |topic: &Topic| -> Value {
+            let start = Claude.starts(topic).unwrap();
+            assert_eq!(start.args[..3], words(&["--permission-mode", "auto", "--settings"]));
+            serde_json::from_str(&start.args[3]).unwrap()
+        };
+        assert_eq!(settings(&Topic { turns: Some(&turns), ..LEAD }), plain(turns.to_str().unwrap()));
+        // As without such a file: only the review's hook is in there then.
+        let without = settings(&LEAD);
+        assert_eq!(without["env"], json!({"HEEL_REVIEW_HOOK": "1"}));
+        assert_eq!((&without["hooks"]["SessionStart"], &without["hooks"]["UserPromptSubmit"]), (&Value::Null, &Value::Null));
     }
 
-    fn topic_args(topic: &Topic) -> Vec<String> {
-        super::topic(topic).args
+    #[test]
+    fn a_topic_starts_all_the_same_without_a_status_line_or_that_color() {
+        let w = World::new();
+        for line in ["exit 1", "echo no JSON", "echo '[1]'"] {
+            has_status_line(&w, line);
+            let start = Claude.starts(&Topic { color: "pink", ..LEAD }).unwrap();
+            let settings: Value = serde_json::from_str(start.args.last().unwrap()).unwrap();
+            assert_eq!((&settings["statusLine"], &settings["theme"]), (&Value::Null, &Value::Null), "{line}");
+            let why = "heel: Message color in the project's settings isn't off or theme: pink. Going without";
+            assert_eq!(start.notes, [why]);
+        }
     }
 
     #[test]

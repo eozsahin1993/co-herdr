@@ -7,7 +7,7 @@ you is in [How it works inside](how-it-works.md), and how to change it in [Worki
 
 Heel is instructions for agents, shell scripts that those run, and one program in Rust, which draws the panes and knows the
 settings. The scripts are [moving into that program](developing.md#moving-a-script), one after another. One that has moved is
-still there under its old name, as a line that calls the program: so far `quiet.sh`, and the `hook.sh` of `heel-watch`.
+still there under its old name, as a line that calls the program: `quiet.sh` is the first.
 
 | Where | What it does | Who runs it |
 |---|---|---|
@@ -20,7 +20,7 @@ still there under its old name, as a line that calls the program: so far `quiet.
 | `bin/guard.sh` | refuses a coordinator changes, and a merge without a yes | Claude Code, before each tool of a coordinator |
 | `agents/` | all that is special about Claude Code: how it's started, its hooks, its models, its screen, its log, its theme. `.rs` is part of the program, and `.sh` is for the scripts that haven't moved | the program, and every script that starts or reads an agent |
 | `dashboard/*.sh` | opens the panes, and gets or builds the program | `bin/heel`, `install.sh` |
-| `dashboard/src/` | the program: `heel report`, `usage` and `settings`, herdr's bar, `settings.sh`, `quiet.sh`, and the hook at each turn | the panes, every script that needs a setting, and the scripts that have moved |
+| `dashboard/src/` | the program: `heel report`, `usage` and `settings`, herdr's bar, `settings.sh`, and the scripts that have moved | the panes, every script that needs a setting, and the scripts that have moved |
 | `install.sh`, `get.sh`, `bin/version.sh` | install and update | you |
 
 For one topic, that goes like this:
@@ -43,9 +43,9 @@ most: sessions of an older and of a newer Heel use them at the same time, during
 
 | File | What's in it | Written by | Read by |
 |---|---|---|---|
-| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, and what it handed over | `hook.sh` with `ask/turns.rs`; `handover.sh` and `wait-agent.sh` with `turn.sh` | the same three, `may-merge.sh`, `sweep.sh`, `start-lead.sh`, and `quiet.sh` |
+| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, and what it handed over | `hook.sh` with `ask/turns.rs`, `handover.sh` and `wait-agent.sh` with `turn.sh` | the same three, `may-merge.sh`, `sweep.sh`, and `quiet.sh` and `start-lead.sh` with `ask/turns.rs` |
 | git's settings, `branch.<branch>.coord…` | what is so of a topic: held, you review it or said it can be merged, it waits for another one, which commit was reviewed | `topic.sh`, `review.sh`, and `waiting.sh` for how the wait stands | the same three, `may-merge.sh`, `quiet.sh`, `handover.sh`, `hook.sh`, `sweep.sh`, the report |
-| `state/queue.<id>.json` | the topics that wait for a place, each with its brief | `queue.sh`, `start-lead.sh` | the same, and the report |
+| `state/queue.<id>.json` | the topics that wait for a place, each with its brief | `queue.sh`, `start-lead.sh`, both with `ask/queue.rs` | the same, and the report |
 | `state/reviews/<id>.json` | a review that runs, and its verdict | `review.sh` | `review.sh`, the review's `hook.sh` |
 | `state/may-merge/<commit>` | the yes for a merge, good for ten minutes | `may-merge.sh` | `guard.sh` |
 | `state/limits.json` | the plan limits | `status-line.sh` | the usage, herdr's bar |
@@ -64,7 +64,7 @@ drawn. The rest is in folders, and each may know only some of the others: `tests
 | `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does. It reads and changes the files `turns/` too | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs` |
 | `shared/` | what they answer, and what is in those files, as types: a topic, its agents, its pull request, its CI, a turn, a handover | nothing that asks |
 | `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
-| `quiet/`, `hook/` | a script each that has moved, with the same three: its `view` is what it prints | the same |
+| `quiet/`, `hook/`, `queue/`, `start/`, `lead/`, `order/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
 | `repo.rs` | the repository that a script runs in: what is set for it, its worktrees, and who is busy there | `ask/`, `agents/` and the settings |
 | `agents/`, beside `dashboard/` | what is special about each kind of agent, with a list of them in `mod.rs`: how it's started, its models, how its screen is read, its conversations. [How to add one](../agents/README.md) | `ask/` |
 | `ui/` | what the views draw with: lines, colors, the mouse, the terminal | only the terminal |

@@ -128,6 +128,80 @@ pub fn new_workers_tab(space: &str, folder: &str, name: &str) -> Result<(String,
     its.ok_or_else(|| Failed::new(super::named("herdr", &args), Why::Broken(format!("unexpected reply: {new}"))))
 }
 
+/// A workspace that has just opened, with its first tab and pane.
+pub struct Opened {
+    pub space: Option<String>,
+    pub tab: Option<String>,
+    pub pane: String,
+}
+
+/// Has it open a workspace, for as long as that takes: with a new worktree, all of its files are written.
+fn opens(args: &[&str]) -> Result<Opened> {
+    let odd = |told: &str| Failed::new("unexpected herdr reply", Why::Broken(told.trim_end().to_owned()));
+    let told = super::run_to_its_end("herdr", args)?;
+    let new: Value = serde_json::from_str(&told).map_err(|_| odd(&told))?;
+    let id = |path: &str| new.pointer(path)?.as_str().map(str::to_owned);
+    let (space, tab) = (id("/result/workspace/workspace_id"), id("/result/tab/tab_id"));
+    Ok(Opened { space, tab, pane: id("/result/root_pane/pane_id").ok_or_else(|| odd(&told))? })
+}
+
+/// The workspace of that main checkout, which its new worktrees hang off, if it's open. herdr knows it from the list of its worktrees
+/// even before that of the workspaces says that it's one of git.
+pub fn main_space(checkout: &str) -> Result<Option<String>> {
+    let trees = super::json("herdr", &["worktree", "list", "--cwd", checkout])?;
+    let mut all = trees.pointer("/result/worktrees").and_then(Value::as_array).into_iter().flatten();
+    let open = all.find_map(|tree| tree["open_workspace_id"].as_str().filter(|_| tree["is_linked_worktree"] == false));
+    Ok(open.map(str::to_owned))
+}
+
+/// Opens one for that folder, without the focus.
+pub fn new_space(checkout: &str, name: &str) -> Result<String> {
+    let args = ["workspace", "create", "--cwd", checkout, "--label", name, "--no-focus"];
+    let new = super::json("herdr", &args)?;
+    let id = new.pointer("/result/workspace/workspace_id").and_then(Value::as_str).map(str::to_owned);
+    id.ok_or_else(|| Failed::new(super::named("herdr", &args), Why::Odd))
+}
+
+/// A new worktree there, on a new branch that begins at what the remote has of that other one, and a workspace for it.
+pub fn new_worktree(space: &str, branch: &str, base: &str, folder: &str, name: &str) -> Result<Opened> {
+    let base = format!("origin/{base}");
+    let place = ["--workspace", space, "--branch", branch, "--base", &base, "--path", folder];
+    opens(&[&["worktree", "create"], &place[..], &["--label", name, "--no-focus"]].concat())
+}
+
+/// A workspace for a worktree that is there.
+pub fn open_worktree(checkout: &str, branch: &str, name: &str) -> Result<Opened> {
+    opens(&["worktree", "open", "--cwd", checkout, "--branch", branch, "--label", name, "--no-focus"])
+}
+
+pub fn first_pane(space: &str) -> Result<Option<String>> {
+    let all = super::json("herdr", &["pane", "list", "--workspace", space])?;
+    Ok(all.pointer("/result/panes/0/pane_id").and_then(Value::as_str).map(str::to_owned))
+}
+
+/// The folder that a pane is in: that of what runs there, or else its own.
+pub fn folder_of(pane: &str) -> Option<String> {
+    let told = super::json("herdr", &["pane", "get", pane]).ok()?;
+    let its = told.pointer("/result/pane")?;
+    let folder = [&its["foreground_cwd"], &its["cwd"]].into_iter().find(|folder| !folder.is_null())?;
+    folder.as_str().filter(|folder| !folder.is_empty()).map(str::to_owned)
+}
+
+pub fn rename_tab(tab: &str, name: &str) -> Result<()> {
+    run("herdr", &["tab", "rename", tab, name]).map(drop)
+}
+
+/// Tells an agent that, as if it was typed there.
+pub fn prompt(name: &str, text: &str) -> Result<()> {
+    super::run_to_its_end("herdr", &["agent", "prompt", name, text]).map(drop)
+}
+
+/// Waits until that agent works or asks something, but only so long, in milliseconds. If it doesn't, that says nothing.
+pub fn until_busy(name: &str, patience: &str) {
+    let args = ["agent", "wait", name, "--until", "working", "--until", "blocked", "--timeout", patience];
+    let _ = super::run_to_its_end("herdr", &args);
+}
+
 /// Starts an agent of that kind and name in a pane, and waits until it's ready.
 pub fn start(name: &str, kind: &str, pane: &str, args: &[String]) -> Result<()> {
     let mut words = vec!["agent", "start", name, "--kind", kind, "--pane", pane, "--"];

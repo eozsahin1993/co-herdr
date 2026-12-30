@@ -42,6 +42,18 @@ pub fn kept(path: &str, branch: &str, name: &str) -> Option<String> {
     Some(value.trim_end_matches('\n').to_owned())
 }
 
+/// Gets all that its remote has by now, for as long as that takes.
+pub fn fetch() -> Result<()> {
+    super::run_to_its_end("git", &["fetch", "--quiet", "origin"]).map(drop)
+}
+
+/// The branch of its remote that new ones begin at.
+pub fn default_branch() -> String {
+    let head = run(&["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]).unwrap_or("main".to_owned());
+    let head = head.trim_end_matches('\n');
+    head.strip_prefix("origin/").unwrap_or(head).to_owned()
+}
+
 /// What git says of all branches at once, a line each.
 pub struct Branches {
     /// Settings, as "branch.<branch>.<name> <value>".

@@ -67,14 +67,18 @@ impl One for String {
     }
 }
 
-/// Such as a time, in seconds since 1970.
+/// Such as a time, in seconds since 1970. A whole one is written as such, as jq does it.
 impl One for f64 {
     fn read(from: &Value) -> Option<Self> {
         from.as_f64()
     }
 
     fn written(&self) -> Value {
-        json!(self)
+        if self.fract() == 0.0 && self.abs() < 1e15 {
+            json!(*self as i64)
+        } else {
+            json!(self)
+        }
     }
 }
 
@@ -238,7 +242,7 @@ mod tests {
         assert_eq!(changed(odd, |_| ()), json!({"name": null, "first": null, "balls": [], "new": "odd"}));
         let odd = json!({"first": {"flat": "yes", "size": "big"}});
         let new = changed(odd, |bag| bag.first.as_mut().unwrap().size = Some(2.0));
-        assert_eq!(new, json!({"first": {"flat": false, "size": 2.0}}));
+        assert_eq!(new, json!({"first": {"flat": false, "size": 2}}));
     }
 
     #[test]
