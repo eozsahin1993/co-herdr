@@ -99,22 +99,28 @@ fn judge(commit: &str, found: &mut Found) -> Result<(), No> {
     }
     logic::told(&topic, head).iter().for_each(|only| found.only_if(only));
 
-    // Before the marks are read: one that git couldn't take yet can have taken an earlier ok back.
-    if !names.iter().all(|name| review::is_all_kept(&repo.common, name)) {
-        found.no(&No::Unkept);
-    }
-    data::not_checked(branch, &checked).iter().for_each(|no| found.no(no));
+    let by_final_check = || {
+        // Before the marks are read: one that git couldn't take yet can have taken an earlier ok back.
+        let is_kept = names.iter().all(|name| review::is_all_kept(&repo.common, name));
+        [(!is_kept).then_some(No::Unkept), data::not_checked(branch, &checked)]
+    };
+    by_final_check().iter().flatten().for_each(|no| found.no(no));
     if repo.setting(Key::Review).ok().as_deref() != Some("none") {
         data::not_reviewed(branch, &names, &checked).iter().for_each(|no| found.no(no));
     }
     if head != checked {
-        found.no(&No::Elsewhere { number, head: head.to_owned(), checked });
+        found.no(&No::Elsewhere { number, head: head.to_owned(), checked: checked.clone() });
     }
     ci(head, found)?;
 
     data::forget(head).map_err(failed)?;
     if found.may {
         data::let_through(head).map_err(failed)?;
+        // GitHub can take a while, and a reviewer that found something meanwhile had no yes to take back.
+        by_final_check().iter().flatten().for_each(|no| found.no(no));
+        if !found.may {
+            return data::forget(head).map_err(failed);
+        }
         (found.say)(&view::yes(number, head));
     }
     Ok(())

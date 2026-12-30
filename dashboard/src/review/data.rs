@@ -173,7 +173,7 @@ fn is_outdone(review: &Review, others: &[(String, Review)], again: bool) -> Resu
     }
     let now = clock();
     let of = |review: &Review| Told::of(review).map(|told| told.known_at(now));
-    let (told, within) = if again { (of(review), 1000.0) } else { (Told::given(review), 1.0) };
+    let (told, within) = if again { (of(review), 1000.0) } else { (Told::given(review).map(|told| told.known_at(now)), 1.0) };
     let Some(told) = told else { return Ok(false) };
     let waiting = others.iter().filter_map(|(_, other)| of(other));
     // A no of which nobody knows the time was there before one that is given now, or no ok would ever count again.

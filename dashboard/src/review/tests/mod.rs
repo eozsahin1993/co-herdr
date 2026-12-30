@@ -891,6 +891,14 @@ fn after_the_clock_was_set_back_the_last_answer_counts() {
     w.state().now += 7200.0;
     assert!(is_all_kept(&w.common(), "feat/x"));
     assert_eq!((kept(&w), files(&w)), ([false, false, true], vec![]));
+    // Nor over one that came while an ok waited for its turn, and the clock was set back in between.
+    let w = topic();
+    waits(&w, 1, &(OK, ahead(&w), ahead(&w) + 9));
+    let ok = Review::read(&files(&w).remove(0).1).unwrap();
+    waits(&w, 2, &(FIX, 10_000, 20_000));
+    data::settle("0-1", Some(&ok)).unwrap();
+    assert!(is_all_kept(&w.common(), "feat/x"));
+    assert_eq!((kept(&w), files(&w)), ([false, false, true], vec![]));
     // Of two that wait, nobody knows which one was first: the no counts. The next check passes.
     for (ok, no) in [(0, 1), (1, 0)] {
         let w = topic();

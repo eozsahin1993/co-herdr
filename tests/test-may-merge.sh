@@ -263,6 +263,22 @@ no_if_that_becomes_unknown_while_it_looks() {
   (( i > 10 && i < 100 )) || fail "it ran git $i times"
 }
 
+# While GitHub is asked, its final check ends with something else: before, between or after what this has read of it by then.
+no_if_a_reviewer_finds_something_while_it_looks() {
+  ready; local review="$root/skills/heel-review/review.sh" mark="$HOME/.config/heel/state/may-merge/$head" i; mkdir -p "$T/bin"; git push -q origin feat/x
+  # shellcheck disable=SC2016  # for the gh that it writes
+  printf '#!/usr/bin/env bash\necho >>"%s"; (( $(wc -l <"%s") != LOOK )) || "%s" "done" "$(<"%s")" fix >/dev/null 2>&1\nexec "%s" "$@"\n' \
+    "$T/looks" "$T/looks" "$review" "$T/id" "$(command -v gh)" >"$T/bin/gh"; chmod +x "$T/bin/gh"
+  for (( i = 1; i < 20; i++ )); do
+    git config --unset branch.feat/x.coordSentBack || true; checked; : >"$T/looks"
+    CLAUDE_PID=$$ "$review" check feat/x | sed -n 's/^Review \([0-9-]*\):.*/\1/p' >"$T/id"
+    LOOK=$i PATH="$T/bin:$PATH" run "$may_merge" feat/x "$head"
+    (( $(wc -l <"$T/looks") >= i )) || break
+    lacks "yes "; has "no   no final check has passed ${head:0:7}: "; [[ ! -e $mark ]] || fail "$i: a merge still gets through"
+  done
+  has "yes "; (( i > 2 && i < 20 )) || fail "it asked GitHub $i times"
+}
+
 # By hand, without git worktree remove.
 a_worktree_folder_that_is_gone_is_no_error() {
   ready; local turns="$repo/.git/worktrees/feat-x/turns"; mkdir -p "$turns"; echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$turns/feat-x.json"
@@ -450,6 +466,7 @@ check no_while_the_user_talks_with_its_lead
 check what_they_answered_its_question_is_an_if
 check no_while_the_user_talks_with_its_worker
 check no_if_that_becomes_unknown_while_it_looks
+check no_if_a_reviewer_finds_something_while_it_looks
 check a_worktree_folder_that_is_gone_is_no_error
 check their_word_ends_it_whatever_the_lead_has_checked_out
 check a_word_to_a_lead_is_about_all_the_branches_it_had
