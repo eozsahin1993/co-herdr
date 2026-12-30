@@ -91,10 +91,12 @@ fn cant_read(what: Source, why: &Failed) -> No {
     No::CantRead(what)
 }
 
-/// What the heel-review skill's review.sh has kept: only it writes these down.
+/// What the heel-review skill's review.sh has kept: only it writes these down. If it was cut off, both can be there: then it's no.
 pub fn not_checked(branch: &str, checked: &str) -> Option<No> {
     let passed = HERE.mark(branch, "coordChecked");
-    (passed.as_deref() != Some(checked)).then(|| No::NotChecked { checked: checked.to_owned(), passed })
+    let is_sent_back = HERE.surely_mark(branch, "coordSentBack").map_or(true, |back| back.as_deref() == Some(checked));
+    let other = passed.clone().filter(|passed| passed != checked);
+    (is_sent_back || passed.is_none() || other.is_some()).then(|| No::NotChecked { checked: checked.to_owned(), passed: other })
 }
 
 /// The same of the lead's review, under the first of these names that has one.

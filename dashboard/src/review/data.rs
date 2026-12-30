@@ -121,20 +121,23 @@ pub fn has_more(tree: &str) -> bool {
 /// What of a final check counted last, and since when: see `Told`.
 const LAST: &str = "coordVerdict";
 
-/// Has git keep what that review said. `again`: git couldn't take it before, so by now another one can count in its place. One at a time,
-/// as git can take several seconds: an ok that was looked at before a no came must not be written after it.
+/// Has git keep what that review said, unless another one counts in its place. `again`: git couldn't take it before. One at a time, as git
+/// can take several seconds: an ok that was looked at before a no came must not be written after it.
 pub fn settle(review: &Review, again: bool) -> Result<()> {
-    locked("review", || if again && is_outdone(review)? { Ok(()) } else { keep(review) })?
+    locked("review", || if is_outdone(review, again)? { Ok(()) } else { keep(review) })?
 }
 
 /// Whether another final check of the same commit counts in its place: one that waits for git too, or the one that git has. Or its
 /// reviewer has said something else by now.
-fn is_outdone(review: &Review) -> Result<bool> {
-    let Some(told) = Told::of(review) else { return Ok(false) };
+fn is_outdone(review: &Review, again: bool) -> Result<bool> {
+    let (told, within) = if again { (Told::of(review), 1000.0) } else { (Told::given(review), 1.0) };
+    let Some(told) = told else { return Ok(false) };
     let about = |of: &Review| (of.repo.clone(), of.branch.clone(), of.commit.clone());
     let all = reviews::all().into_iter().filter_map(|id| reviews::read(&id));
     let waiting = all.filter(|other| about(other) == about(review)).filter_map(|other| Told::of(&other));
-    Ok(waiting.chain(kept(review)?).any(|other| told.is_outdone_by(&other)))
+    // A no of which nobody knows the time was there before one that is given now, or no ok would ever count again.
+    let has = kept(review)?.filter(|has| again || has.since.is_some());
+    Ok(waiting.chain(has).any(|other| told.is_outdone_by(&other, within)))
 }
 
 /// The verdict that git has of its commit.
@@ -168,20 +171,21 @@ fn keep(review: &Review) -> Result<()> {
     let tip = refs.iter().find_map(|name| git.commit(name));
     let on_branch = |commit: &str| tip.as_deref().is_some_and(|tip| git.is_in(commit, tip));
     let keep = |name| {
-        let has = git.mark(branch, name);
+        let has = git.surely_mark(branch, name)?;
         if !replaces(commit, has.as_deref(), on_branch, |older, newer| git.is_in(older, newer)) {
             return Ok(());
         }
         git.surely_set_mark(branch, name, Some(commit))
     };
-    let drop = |name| match git.mark(branch, name) {
+    let drop = |name| match git.surely_mark(branch, name)? {
         Some(has) if has == *commit => git.surely_set_mark(branch, name, None),
         _ => Ok(()),
     };
     match (kind, &review.said) {
         (Kind::Diff, _) => return keep("coordReviewed"),
         (Kind::Check, Some(Verdict::Ok)) => keep("coordChecked").and_then(|()| drop("coordSentBack"))?,
-        (Kind::Check, Some(Verdict::Fix)) => keep("coordSentBack").and_then(|()| drop("coordChecked"))?,
+        // It can end in between: then the ok is gone, and never the no.
+        (Kind::Check, Some(Verdict::Fix)) => drop("coordChecked").and_then(|()| keep("coordSentBack"))?,
         _ => return Ok(()),
     }
     // Last: as long as it isn't there, the marks count as a verdict of which nobody knows the time.

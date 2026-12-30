@@ -96,8 +96,7 @@ pub fn replaces(
     has.is_none_or(|has| has == commit || !on_branch(has) || !is_older(commit, has) && on_branch(commit))
 }
 
-/// What a final check has said of a commit, and since when that counts, in milliseconds since 1970. A no counts from when it was given,
-/// an ok from when its review began: so an ok counts over a no only if that was there before its reviewer looked.
+/// What a final check has said of a commit, and since when that counts, in milliseconds since 1970.
 #[derive(Debug, PartialEq)]
 pub struct Told {
     pub said: Verdict,
@@ -105,11 +104,17 @@ pub struct Told {
 }
 
 impl Told {
-    /// None for a review of another kind, or one that has said nothing yet.
+    /// Of one that waited for git, a no counts from when it was given, and an ok from when its review began: so it counts over a no only
+    /// if that was there before its reviewer looked. None for a review of another kind, or one that has said nothing yet.
     pub fn of(review: &Review) -> Option<Self> {
         let said = review.said.clone().filter(|_| review.kind == Some(Kind::Check))?;
         let since = if said == Verdict::Ok { review.at } else { review.said_at.or(review.at) };
         Some(Told { said, since })
+    }
+
+    /// Of one that is given right now, the last answer counts. Only another one can have come meanwhile, as they are kept one by one.
+    pub fn given(review: &Review) -> Option<Self> {
+        Some(Told { since: review.said_at, ..Told::of(review)? })
     }
 
     /// What git has of that commit, given the verdict that its marks stand for, and the line about the last one. That can be about
@@ -125,12 +130,13 @@ impl Told {
         format!("{commit} {} {since}", self.said.word())
     }
 
-    /// Whether the other one counts in its place, as it's later. If both are of the same second, or nobody knows which is later, a no does.
-    pub fn is_outdone_by(&self, other: &Told) -> bool {
+    /// Whether the other one counts in its place, as it's later. If both are `within` so many milliseconds, or nobody knows which is later,
+    /// a no does.
+    pub fn is_outdone_by(&self, other: &Told, within: f64) -> bool {
         let when = |told: &Told| {
             let is_no = told.said != Verdict::Ok;
             let unknown = if is_no { f64::INFINITY } else { f64::NEG_INFINITY };
-            (told.since.map_or(unknown, |since| (since / 1000.0).floor()), is_no)
+            (told.since.map_or(unknown, |since| (since / within).floor()), is_no)
         };
         when(self) < when(other)
     }

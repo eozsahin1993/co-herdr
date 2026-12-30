@@ -1,7 +1,7 @@
 //! review.sh and its hook in a made-up world. With the real git, real processes and the report they are in tests/test-review.sh.
 
 use super::logic::{call, lead_pane, replaces, verdict, worktree_of, Call, Event, Told};
-use super::{ended, is_all_kept, review, view};
+use super::{data, ended, is_all_kept, review, view};
 use crate::ask::{herdr, processes, reviews};
 use crate::shared::kept::One;
 use crate::shared::review::{Kind, Review, Verdict};
@@ -74,6 +74,7 @@ fn transcript(w: &World, by: By, agent: &str) -> String {
 /// That subagent of theirs begins its review: its id.
 fn reads(w: &World, by: By, agent: &str, kind: &str) -> String {
     by.is(w);
+    w.state().now += 1.0;
     let (text, status) = says(&[kind, "feat/x"]);
     assert_eq!(status, 0, "{text}");
     let file = transcript(w, by, agent);
@@ -584,13 +585,16 @@ fn an_ok_counts_over_a_no_only_if_it_surely_came_later() {
         (None, None, false),
     ] {
         let (no, ok) = (told(FIX, no), told(OK, ok));
-        assert_eq!((no.is_outdone_by(&ok), ok.is_outdone_by(&no)), (passes, !passes), "{no:?} {ok:?}");
+        assert_eq!((no.is_outdone_by(&ok, 1000.0), ok.is_outdone_by(&no, 1000.0)), (passes, !passes), "{no:?} {ok:?}");
     }
+    let (no, ok) = (told(FIX, Some(2000.0)), told(OK, Some(2001.0)));
+    assert!(no.is_outdone_by(&ok, 1.0) && !ok.is_outdone_by(&no, 1.0));
     // A no counts from when it was given, an ok from when its review began. One of an older Heel doesn't say the first.
     let review = |kind, said, said_at| Review { kind: Some(kind), said, said_at, at: Some(1000.0), ..Review::default() };
     let of = |said, said_at| Told::of(&review(Kind::Check, Some(said), said_at));
     assert_eq!((of(FIX, Some(5000.0)), of(FIX, None)), (Some(told(FIX, Some(5000.0))), Some(told(FIX, Some(1000.0)))));
     assert_eq!(of(OK, Some(5000.0)), Some(told(OK, Some(1000.0))));
+    assert_eq!(Told::given(&review(Kind::Check, Some(OK), Some(5000.0))), Some(told(OK, Some(5000.0))));
     assert_eq!((Told::of(&review(Kind::Diff, Some(OK), None)), Told::of(&review(Kind::Check, None, None))), (None, None));
     // What git has comes back as it was. Anything else is one of which nobody knows the time.
     let kept = |last: Option<&str>| Told::kept(FIX, "abc", last).since;
@@ -656,7 +660,6 @@ fn one_that_waited_doesnt_undo_what_came_meanwhile() {
         w.with("config-locked");
         assert_eq!(answers(&w, Coordinator, "c1", &format!("verdict: {}", first.word()), false).len(), 1);
         w.without("config-locked");
-        w.state().now += 1.0;
         reads(&w, Coordinator, "c2", "check");
         answers(&w, Coordinator, "c2", &format!("verdict: {}", then.word()), false);
         let expected = [false, then == OK, then == FIX];
@@ -670,6 +673,31 @@ fn one_that_waited_doesnt_undo_what_came_meanwhile() {
     }
 }
 
+/// Two can wait for each other, and then the later one can be the first that git gets.
+#[test]
+fn of_two_that_are_given_at_once_the_last_one_counts() {
+    for (ok, no, passes) in [(20_000, 20_001, false), (20_000, 20_000, false), (20_001, 20_000, true)] {
+        for is_ok_first in [true, false] {
+            let w = topic();
+            waits(&w, 1, &(OK, 10_000, ok));
+            let ok = Review::read(&files(&w).remove(0).1).unwrap();
+            let no = Review { said: Some(FIX), said_at: Some(f64::from(no)), ..ok.clone() };
+            fs::remove_dir_all(w.folder().join("heel/state/reviews")).unwrap();
+            for one in if is_ok_first { [&ok, &no] } else { [&no, &ok] } {
+                data::settle(one, false).unwrap();
+            }
+            // The no counts if that one's reviewer looked before it was there.
+            assert_eq!(kept(&w), [false, passes && !is_ok_first, !passes || is_ok_first], "{ok:?}");
+        }
+    }
+    // One given now counts whatever git has of an older Heel.
+    let w = topic();
+    w.mark("feat/x", "coordSentBack", &w.head("feat/x"));
+    reads(&w, Coordinator, "c1", "check");
+    answers(&w, Coordinator, "c1", "verdict: ok", false);
+    assert_eq!(kept(&w), [false, true, false]);
+}
+
 /// An older Heel doesn't say since when what git has counts.
 #[test]
 fn an_ok_that_waited_doesnt_undo_a_no_of_an_unknown_time() {
@@ -680,16 +708,23 @@ fn an_ok_that_waited_doesnt_undo_a_no_of_an_unknown_time() {
     assert_eq!((kept(&w), files(&w)), ([false, false, true], vec![]));
 }
 
+/// The no is one of another session, so this one's hook leaves that to it.
 #[test]
-fn one_of_another_commit_or_branch_is_no_matter() {
-    for (name, other) in [("commit", "feat/x@0"), ("branch", "feat/y"), ("kind", "diff"), ("repo", "/other")] {
+fn an_ok_that_waited_doesnt_count_while_a_later_no_waits_too() {
+    for (name, other, passes) in [
+        ("at", json!(30_000), false),
+        ("commit", json!("feat/x@0"), true),
+        ("branch", json!("feat/y"), true),
+        ("kind", json!("diff"), true),
+        ("repo", json!("/other"), true),
+    ] {
         let w = topic();
         waits(&w, 1, &(OK, 10_000, 20_000));
         let mut no = files(&w).remove(0).1;
-        (no["said"], no["said_at"], no[name]) = (json!("fix"), json!(40_000), json!(other));
+        (no["said"], no["said_at"], no[name]) = (json!("fix"), json!(40_000), other);
         w.write("heel/state/reviews/0-2.json", &no.to_string());
         event(&w, Coordinator, "Stop", running(&[]));
-        assert_eq!(kept(&w), [false, true, false], "{name}");
+        assert_eq!((kept(&w), files(&w)), ([false, passes, false], vec![("0-2.json".to_owned(), no)]), "{name}");
     }
 }
 
@@ -771,6 +806,7 @@ fn two_at_once_do_not_end_each_other() {
     answers(&w, Lead, "a1", "verdict: ok", false);
     assert_eq!((kept(&w), open(&w)), ([true, false, false], (2, 2)));
     answers(&w, Coordinator, "c2", "verdict: fix", false);
+    w.state().now += 1.0;
     answers(&w, Coordinator, "c1", "verdict: ok", false);
     assert_eq!((kept(&w), open(&w)), ([true, true, false], (0, 0)));
 }

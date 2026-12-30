@@ -32,6 +32,8 @@ yes_when_nothing_is_in_the_way() {
 no_without_a_passed_final_check_of_that_commit() {
   ready; git config --unset branch.feat/x.coordChecked; refused "no final check has passed ${head:0:7}: "; has "review.sh check feat/x"
   git config branch.feat/x.coordSentBack "$head"; refused "no final check has passed"
+  # Only half of it was written down.
+  git config branch.feat/x.coordChecked "$head"; refused "no final check has passed ${head:0:7}: "; git config --unset branch.feat/x.coordSentBack; passes "$may_merge" feat/x "$head"
   git config branch.feat/x.coordChecked "$(git rev-parse main)"; refused "no final check has passed ${head:0:7}, only $(git rev-parse --short=7 main)"
 }
 
@@ -188,14 +190,38 @@ an_ok_that_waited_doesnt_undo_a_later_no() {
   refused "no final check has passed ${head:0:7}: "; equals "$(git config --get branch.feat/x.coordSentBack)" "$head"
 }
 
+# Its process is killed, or git fails, at any of the settings that it reads or writes. The next one that looks ends it.
+a_verdict_that_was_cut_off_still_counts() {
+  ready; local review="$root/skills/heel-review/review.sh" real id said name how mark other; real=$(command -v git); mkdir -p "$T/bin"; git push -q origin feat/x
+  # shellcheck disable=SC2016  # for the git that it writes
+  printf '#!/usr/bin/env bash\nif [[ "$*" == *" $AT" || "$*" == *" $AT "* ]]; then if [[ "$*" == *" --get "* ]]; then [[ $HOW != unread ]] || exit 128; elif [[ $HOW == killed ]]; then kill -9 $PPID; exit 9; fi; fi\nexec "%s" "$@"\n' "$real" >"$T/bin/git"
+  chmod +x "$T/bin/git"
+  for said in fix ok; do
+    for how in killed unread; do
+      for name in coordChecked coordSentBack coordVerdict; do
+        # Git has the other one, of long ago.
+        for mark in coordChecked coordSentBack; do git config --unset "branch.feat/x.$mark" || true; done
+        if [[ $said == fix ]]; then mark=coordChecked other=ok; else mark=coordSentBack other=fix; fi
+        git config "branch.feat/x.$mark" "$head"; git config branch.feat/x.coordVerdict "$head $other 5000"
+        CLAUDE_PID=$$ "$review" check feat/x >"$T/read"; id=$(sed -n 's/^Review \([0-9-]*\):.*/\1/p' "$T/read")
+        { AT="branch.feat/x.$name" HOW=$how PATH="$T/bin:$PATH" "$review" "done" "$id" "$said" || true; } >"$T/said" 2>&1
+        run "$may_merge" feat/x "$head"
+        if [[ $said == fix ]]; then lacks "yes "; equals "$(git config --get branch.feat/x.coordSentBack)" "$head"
+        elif [[ $out != *"yes  pull"* ]]; then fail "$how at $name: $out"; fi
+        [[ ! -e $HOME/.config/heel/state/reviews/$id.json ]] || fail "$said, $how at $name: it still waits"
+      done
+    done
+  done
+}
+
 # git can't say which branches that worktree has had: it can be this one.
 no_if_nobody_knows_what_a_lead_is_about() {
-  ready; worktree fix/y; local turns="$repo/.git/worktrees/fix-y/turns"; mkdir -p "$turns"
+  worktree fix/y; ready; local turns="$repo/.git/worktrees/fix-y/turns"; mkdir -p "$turns"
   echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$turns/fix-y.json"
   passes "$may_merge" feat/x "$head"; has "if   that isn't about this topic: fix-y has fix/y, and the user wrote to it at "
   echo odd >"$repo/.git/worktrees/fix-y/HEAD"; refused "the user wrote to it at "
   # Nor if this one is only on GitHub.
-  elsewhere fetched; checked; refused "the user wrote to it at "
+  elsewhere fetched; checked; refused "the user wrote to it at "; has "it's no topic of yours"
 }
 
 # In its pane, where nobody else reads it.
@@ -430,6 +456,7 @@ check a_lead_with_general_in_its_name_is_one_too
 check a_yes_leaves_a_mark_and_a_no_takes_it_off
 check no_while_a_verdict_isnt_kept_yet
 check an_ok_that_waited_doesnt_undo_a_later_no
+check a_verdict_that_was_cut_off_still_counts
 check no_if_nobody_knows_what_a_lead_is_about
 check no_as_long_as_its_a_draft
 check one_from_a_fork_beside_its_own_is_no_matter
