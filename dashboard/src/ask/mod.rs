@@ -168,7 +168,7 @@ pub fn enter(folder: &str) -> Result<()> {
     if crate::world::enters(folder) {
         return Ok(());
     }
-    std::env::set_current_dir(folder).map_err(|error| Failed::new(format!("cd {folder}"), broken(&error)))
+    std::env::set_current_dir(folder).map_err(|error| Failed::new(format!("cd {folder}"), Why::Broken(error.to_string())))
 }
 
 /// From here on, whoever is started doesn't get these from the environment. For a script, before it does anything else.

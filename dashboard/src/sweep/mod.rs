@@ -28,6 +28,11 @@ pub fn said(why: &str) {
     }
 }
 
+/// What was found, or it says on the side what gave no answer.
+fn told<T>(found: Result<T>) -> Option<T> {
+    found.map_err(|failed| said(&failed.to_string())).ok()
+}
+
 /// `lead_turn`: that agent's last turn, as cleanup.sh saw it. If it had another one by now, its topic stays.
 pub fn sweep(words: &[&str], lead_turn: Option<&str>, say: Say) -> std::result::Result<(), Stop> {
     let call = logic::call(words).ok_or_else(|| Stop(view::USAGE.to_owned(), 2))?;
@@ -37,7 +42,7 @@ pub fn sweep(words: &[&str], lead_turn: Option<&str>, say: Say) -> std::result::
     match call {
         Call::List => {
             for tree in &trees {
-                say(&view::line(tree, place.judge(tree).ok().as_ref(), &place.into));
+                say(&view::line(tree, told(place.judge(tree)).as_ref(), &place.into));
             }
         }
         Call::Check(name, _) => {
@@ -58,8 +63,9 @@ pub fn sweep(words: &[&str], lead_turn: Option<&str>, say: Say) -> std::result::
             for tree in &trees {
                 // One that fails must not keep the others from being cleaned up.
                 match remove(&place, tree, &Why::Done, lead_turn) {
-                    Ok(did @ Did::Removed { .. }) => say(&view::did(tree, &did, &place.into)),
-                    Ok(_) => {}
+                    // Those stay as they should.
+                    Ok(Did::Left(_) | Did::Busy) => {}
+                    Ok(did) => say(&view::did(tree, &did, &place.into)),
                     Err(failed) => {
                         said(&failed.to_string());
                         all_well = false;
@@ -77,16 +83,16 @@ pub fn sweep(words: &[&str], lead_turn: Option<&str>, say: Say) -> std::result::
 
 /// Whether it's done. If not, it says what would be lost without it.
 fn check(place: &Place, tree: &Tree, say: Say) -> Result<bool> {
-    let Ok(judged) = place.judge(tree) else {
+    let Some(judged) = told(place.judge(tree)) else {
         say(&view::unknown(tree));
         return Ok(false);
     };
     let (verdict, why) = (judged.reason.verdict(), view::reason(&judged.reason, &place.into));
     // A lead that asks for itself has nobody to read it: the user decides, as with one that isn't finished.
     if verdict == Verdict::Done || verdict == Verdict::Read && place.but.is_none() {
-        let own = place.own_ignored(tree);
-        say(&own.as_ref().map_or_else(|_| view::unknown(tree), |own| view::is_done(tree, &why, own)));
-        return Ok(own.is_ok());
+        let own = told(place.own_ignored(tree));
+        say(&own.as_ref().map_or_else(|| view::unknown(tree), |own| view::is_done(tree, &why, own)));
+        return Ok(own.is_some());
     }
     say(&view::isnt_done(tree, &why));
     let Some(branch) = can_be_dropped(place, tree, &judged)? else {
@@ -94,9 +100,9 @@ fn check(place: &Place, tree: &Tree, say: Say) -> Result<bool> {
         return Ok(false);
     };
     // The state first: what changes while the rest is listed then stops the drop.
-    match place.state(tree, branch).and_then(|state| Ok((state, place.lost(tree, branch)?))) {
-        Ok((state, lost)) => say(&view::would_lose(&lost, &place.into, &state)),
-        Err(_) => say(view::CANT_LIST),
+    match told(place.state(tree, branch).and_then(|state| Ok((state, place.lost(tree, branch)?)))) {
+        Some((state, lost)) => say(&view::would_lose(&lost, &place.into, &state)),
+        None => say(view::CANT_LIST),
     }
     Ok(false)
 }
@@ -130,21 +136,21 @@ fn name_goes(place: &Place, tree: Option<&Tree>, name: &str, why: Why, lead_turn
 /// went by can be minutes old.
 fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Result<Did> {
     // First of all: only these commits go, and not any that comes meanwhile.
-    let Ok((head, pushed)) = place.commits(tree) else { return Ok(Did::CantRead) };
-    let Ok(judged) = place.judge(tree) else { return Ok(Did::CantTell) };
+    let Some((head, pushed)) = told(place.commits(tree)) else { return Ok(Did::CantRead) };
+    let Some(judged) = told(place.judge(tree)) else { return Ok(Did::CantTell) };
     let verdict = judged.reason.verdict();
     let mut all_the_same = false;
     if let (Why::Dropped(seen), true) = (why, verdict != Verdict::Done) {
-        let Ok(branch) = can_be_dropped(place, tree, &judged) else { return Ok(Did::CantTell) };
+        let Some(branch) = told(can_be_dropped(place, tree, &judged)) else { return Ok(Did::CantTell) };
         if let Some(branch) = branch {
-            if place.state(tree, branch).ok().as_deref() != Some(*seen) {
+            if told(place.state(tree, branch)).as_deref() != Some(*seen) {
                 return Ok(Did::Changed);
             }
             all_the_same = true;
         }
     }
     let goes = all_the_same || verdict == Verdict::Done || verdict == Verdict::Read && *why != Why::Done;
-    let Ok(own) = place.own_ignored(tree) else { return Ok(Did::CantTell) };
+    let Some(own) = told(place.own_ignored(tree)) else { return Ok(Did::CantTell) };
     let agents = data::agents()?;
     if lead_turn.is_some_and(|turn| logic::turn_of(&agents, turn.split(' ').next().unwrap_or_default()) != turn) {
         return Ok(Did::Turned);

@@ -15,7 +15,7 @@ pub enum Call<'a> {
 
 pub fn call<'a>(words: &[&'a str]) -> Option<Call<'a>> {
     Some(match *words {
-        [] | [""] => Call::List,
+        [] | ["", ..] => Call::List,
         ["--remove", ref topics @ ..] if !topics.is_empty() => Call::Remove(topics.to_vec()),
         ["--remove-done"] => Call::RemoveDone,
         ["--check", topic] => Call::Check(topic, None),
