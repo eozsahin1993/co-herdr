@@ -2,11 +2,11 @@
 //! its folder $FAKE. A test in Rust has them in memory, so that each has its own. What each file is for is said where it's read.
 
 use serde_json::{Deserializer, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use std::{fs, thread};
+use std::{env, fs, thread};
 
 #[derive(Default)]
 pub struct Files {
@@ -20,6 +20,30 @@ impl Files {
     #[allow(dead_code)] // only the shell tests' program has one
     pub fn of(folder: impl Into<PathBuf>) -> Self {
         Files { folder: Some(folder.into()), ..Files::default() }
+    }
+
+    /// Before whatever touches the home folder, git or a process. A shell test has a home and repos of its own, and scripts that it
+    /// runs itself. Around a test in Rust all of these are real, so it fails here.
+    pub fn only_in_shell(&self) {
+        assert!(
+            self.folder.is_some(),
+            "only a shell test may do that: around one in Rust, the home, git and the processes are real"
+        );
+    }
+
+    /// $FAKE, which only a shell test has.
+    pub fn folder(&self) -> &Path {
+        self.only_in_shell();
+        self.folder.as_deref().expect("it's there")
+    }
+
+    /// The environment of a shell test. Empty in a test in Rust, where it would be that of whoever runs the tests.
+    pub fn set(&self) -> BTreeMap<String, String> {
+        if self.folder.is_some() {
+            env::vars().collect()
+        } else {
+            BTreeMap::new()
+        }
     }
 
     pub fn text(&self, name: &str) -> Option<String> {

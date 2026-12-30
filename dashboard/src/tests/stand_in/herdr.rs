@@ -11,9 +11,9 @@
 use super::files::Files;
 use super::said::Said;
 use serde_json::{json, Value};
+use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::{env, fs};
 
 /// More than any computer has: a small one can be anything's, in a container even one of the tests.
 const NOBODY: u32 = 99_999_999;
@@ -42,7 +42,10 @@ pub fn answer(files: &mut Files, request: &Value) -> Option<Value> {
         "workspace.get" => json!({"workspace": {"focused": !files.has("hidden"), "active_tab_id": "here:t1"}}),
         "workspace.move_block" => {
             let ids: Vec<&str> = params["workspace_ids"].as_array()?.iter().map(text).collect();
-            files.change("workspaces", |all| move_before(all, &ids, params["before_workspace_id"].as_str()));
+            let before = params["before_workspace_id"].as_str();
+            if let Err((code, why)) = files.change("workspaces", |all| move_before(all, &ids, before)) {
+                return error(code, &why);
+            }
             json!({})
         }
         // `refuses`: an older one, that takes nothing for its sidebar.
@@ -60,13 +63,21 @@ pub fn answer(files: &mut Files, request: &Value) -> Option<Value> {
     Some(json!({"id": "heel", "result": result}))
 }
 
-fn move_before(all: &mut Vec<Value>, ids: &[&str], before: Option<&str>) {
+/// Before that one, or to the end without one. If not, herdr's code for it, and why.
+fn move_before(all: &mut Vec<Value>, ids: &[&str], before: Option<&str>) -> Result<(), (&'static str, String)> {
     let id = |space: &Value| space["workspace_id"].as_str().unwrap_or_default().to_owned();
+    if let Some(unknown) = ids.iter().chain(&before).find(|one| !all.iter().any(|space| id(space) == **one)) {
+        return Err(("workspace_not_found", format!("workspace {unknown} not found")));
+    }
+    if ids.is_empty() || before.is_some_and(|before| ids.contains(&before)) {
+        return Err(("workspace_move_block_failed", "none to move, or one before itself".to_owned()));
+    }
     let (moved, mut rest): (Vec<Value>, _) = all.drain(..).partition(|space| ids.contains(&id(space).as_str()));
     let at = rest.iter().position(|space| Some(id(space).as_str()) == before).unwrap_or(rest.len());
     let in_order = ids.iter().filter_map(|one| moved.iter().find(|space| id(space) == *one).cloned());
     rest.splice(at..at, in_order);
     *all = rest;
+    Ok(())
 }
 
 // --- Its command ---
@@ -77,7 +88,7 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
     let named = |name: &str| option(args, name);
     files.add_line("calls", &format!("herdr {}", args.join(" ")));
     let compacts = |name: &str| ["CLAUDE_CODE_IDLE_COMPACT", "CLAUDE_CODE_AUTO_COMPACT"].iter().any(|one| name.starts_with(one));
-    for (name, value) in env::vars().filter(|(name, _)| compacts(name)) {
+    for (name, value) in files.set().into_iter().filter(|(name, _)| compacts(name)) {
         files.add_line("compact-env", &format!("{} {} {name}={value}", word(0), word(1)));
     }
     let id = word(2);
@@ -99,18 +110,18 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
         }
         ("worktree", "create") => {
             let (cwd, branch) = (or(named("--cwd"), "."), named("--branch"));
-            let path = match (named("--path"), env::var("FAKE")) {
-                ("", folder) => format!("{}/worktrees/{branch}", folder.unwrap_or_default()),
-                (path, _) => path.to_owned(),
+            let path = match named("--path") {
+                "" => format!("{}/worktrees/{branch}", files.folder().display()),
+                path => path.to_owned(),
             };
-            match git(&["-C", cwd, "worktree", "add", "-q", "-b", branch, &path, named("--base")]) {
+            match git(files, &["-C", cwd, "worktree", "add", "-q", "-b", branch, &path, named("--base")]) {
                 Ok(_) => created(files, &path, named("--label")),
                 Err(words) => Said::fails(1, &words),
             }
         }
         ("worktree", "open") => {
             let of = format!("branch refs/heads/{}", named("--branch"));
-            let trees = git(&["-C", named("--cwd"), "worktree", "list", "--porcelain"]).unwrap_or_default();
+            let trees = git(files, &["-C", named("--cwd"), "worktree", "list", "--porcelain"]).unwrap_or_default();
             let its = trees.split("\n\n").find(|tree| tree.lines().any(|line| line == of));
             let Some(path) = its.and_then(|tree| tree.lines().next()?.strip_prefix("worktree ")) else {
                 return Some(Said::fails(1, ""));
@@ -126,7 +137,7 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
                 return Some(Said::fails(1, ""));
             };
             let force: &[&str] = if word(4).is_empty() { &[] } else { &[word(4)] };
-            match git(&[&["worktree", "remove", path], force].concat()) {
+            match git(files, &[&["worktree", "remove", path], force].concat()) {
                 Ok(_) => {
                     files.change("workspaces", |all| all.retain(|space| space["worktree"]["checkout_path"] != path));
                     Said::nothing()
@@ -243,12 +254,14 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
         ("agent", "focus") | ("notification", "show") | ("pane", "report-agent-session") => Said::nothing(),
 
         // --- herdr itself ---
-        // The config that it was asked about is kept in `checked`. `config-problem` is what it finds wrong.
+        // The config that it was asked about is kept in `checked`. `config-problem` is what it finds wrong. The real one says ok to a
+        // file that isn't there. Here that fails, as it's a mistake in the script.
         ("config", "check") => {
-            if let Ok(config) =
-                env::var("HERDR_CONFIG_PATH").and_then(|path| fs::read_to_string(path).map_err(|_| env::VarError::NotPresent))
-            {
-                files.put("checked", &config);
+            if let Some(config) = files.set().get("HERDR_CONFIG_PATH") {
+                match fs::read_to_string(config) {
+                    Ok(text) => files.put("checked", &text),
+                    Err(error) => return Some(Said::fails(1, &format!("{config}: {error}"))),
+                }
             }
             match files.text("config-problem") {
                 Some(problem) => Said { out: problem, words: String::new(), status: 1 },
@@ -257,7 +270,7 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
         }
         ("integration", "status") => {
             let claude = if files.has("no-integration") { "not installed" } else { "current (v11)" };
-            let home = env::var("HOME").unwrap_or_default();
+            let home = files.set().remove("HOME").unwrap_or_default();
             Said::text(&format!("pi: not installed (x)\nclaude: {claude} ({home}/.claude/hooks/herdr-agent-state.sh)\n"))
         }
         // Another session of herdr, where `agents-elsewhere` run.
@@ -305,7 +318,7 @@ fn created(files: &mut Files, path: &str, label: &str) -> Said {
     if files.has("lists-new") {
         space = format!("w-{label}");
         let mut new = json!({"workspace_id": space, "label": label});
-        if let Ok(key) = git(&["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"]) {
+        if let Ok(key) = git(files, &["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"]) {
             let key = key.trim_end();
             new["worktree"] =
                 json!({"is_linked_worktree": key != format!("{path}/.git"), "repo_key": key, "checkout_path": path});
@@ -420,6 +433,7 @@ fn wait(files: &mut Files, name: &str, args: &[&str]) -> Said {
         if let Some(meanwhile) = files.text("meanwhile") {
             files.remove("meanwhile");
             files.put("meanwhile.ran", &meanwhile);
+            files.only_in_shell();
             let _ = Command::new("bash").arg("-c").arg(meanwhile).status();
         }
         return Said::fails(1, "");
@@ -469,7 +483,8 @@ fn prompt(files: &mut Files, name: &str, said: &str) -> Said {
             spaces.iter().filter(|space| space["label"] == name).find_map(|space| space["worktree"]["checkout_path"].as_str());
         if let Some(path) = path {
             let folder: String = path.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-            let folder = Path::new(&env::var("HOME").unwrap_or_default()).join(".claude/projects").join(folder);
+            files.only_in_shell();
+            let folder = Path::new(&files.set()["HOME"]).join(".claude/projects").join(folder);
             let now = Command::new("/bin/date").args(["-u", "+%Y-%m-%dT%H:%M:%SZ"]).output().expect("no date");
             let now = String::from_utf8_lossy(&now.stdout).trim_end().to_owned();
             let line = json!({"type": "user", "timestamp": now, "cwd": path, "message": {"role": "user", "content": said}});
@@ -487,6 +502,7 @@ fn prompt(files: &mut Files, name: &str, said: &str) -> Said {
 fn kill_after(files: &mut Files, word: &str) {
     if files.text("kill-after").is_some_and(|after| after.trim_end() == word) {
         files.remove("kill-after");
+        files.only_in_shell();
         // SAFETY: the script that called this, as nothing is between the two.
         unsafe { libc::kill(libc::getppid(), libc::SIGKILL) };
     }
@@ -539,8 +555,9 @@ fn on_pane(files: &mut Files, id: &str, change: impl Fn(&mut Value)) -> Said {
     Said::nothing()
 }
 
-/// The real git. What it says, or what it says went wrong.
-fn git(args: &[&str]) -> Result<String, String> {
+/// The real git, for a shell test. What it says, or what it says went wrong.
+fn git(files: &Files, args: &[&str]) -> Result<String, String> {
+    files.only_in_shell();
     let done = Command::new("git").args(args).output().map_err(|error| error.to_string())?;
     let text = |out: &[u8]| String::from_utf8_lossy(out).into_owned();
     if done.status.success() {

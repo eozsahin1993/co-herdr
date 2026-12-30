@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/run.sh and lib.sh's check, with test files made up here: in parts, as in CI, every check runs once, and nothing that
-# goes wrong is lost.
+# goes wrong is lost. And that the made-up gh and herdr let no mistake through that the real ones would stop.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -173,6 +173,25 @@ only_as_many_at_once_as_it_may() {
   equals "$most" 2
 }
 
+the_made_up_commands_are_strict() {
+  pull open feat/a 1; pull merged feat/b 2
+  equals "$(gh pr list --json number --jq 'map(.number) | join(" ")')" 1  # gh gives only the open ones, unless it's told otherwise
+  equals "$(gh pr list --state all --json number --jq 'map(.number) | join(" ")')" "1 2"
+  mkdir "$T/to" "$FAKE/programs"
+  exits 1 gh release download v1 --dir "$T/to"; has "release not found"
+  echo '{"tagName": "v1"}' >"$FAKE/releases"
+  exits 1 gh release download v1 --dir "$T/to"; has "no assets to download"
+  touch "$FAKE/programs/heel-a" "$FAKE/programs/heel-b" "$FAKE/programs/sums" "$FAKE/programs/other"
+  exits 1 gh release download v1 --dir "$T/to" --pattern 'none-*'; has "no assets match the file pattern"
+  exits 1 gh release download v1 --dir "$T/none"
+  passes gh release download v1 --dir "$T/to" --pattern 'heel-*' --pattern sums
+  equals "$(cd "$T/to" && echo *)" "heel-a heel-b sums"
+  # The one thing where the real herdr takes more: a config that isn't there is ok to it.
+  HERDR_CONFIG_PATH="$T/none" exits 1 herdr config check; has "$T/none"
+  echo "onboarding = false" >"$T/config"
+  HERDR_CONFIG_PATH="$T/config" passes herdr config check; equals "$(cat "$FAKE/checked")" "onboarding = false"
+}
+
 check in_parts_every_check_runs_once
 check each_check_has_repos_of_its_own
 check ci_runs_all_parts
@@ -185,4 +204,5 @@ check what_is_left_out_is_said
 check only_slow_ones_about_one_script_are_ever_left_out
 check a_single_check_can_be_run
 check only_as_many_at_once_as_it_may
+check the_made_up_commands_are_strict
 finish

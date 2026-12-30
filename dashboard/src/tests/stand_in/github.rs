@@ -11,9 +11,9 @@
 use super::files::Files;
 use super::said::Said;
 use serde_json::{json, Map, Value};
+use std::fs;
 use std::io::Write as _;
 use std::process::{Command, Stdio};
-use std::{env, fs};
 
 const NOT_ALLOWED: &str = "Resource not accessible by personal access token";
 
@@ -37,7 +37,9 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
         ("pr", "list" | "view") if asks_checks => Said::fails(1, NOT_ALLOWED),
         ("run", "list") if files.has("no-runs") => Said::fails(1, NOT_ALLOWED),
         ("pr", "list") => {
-            let (state, branch, base) = (option(args, "--state"), option(args, "--head"), option(args, "--base"));
+            // Only those that are open, unless it's told otherwise.
+            let state = option(args, "--state").or(Some("open"));
+            let (branch, base) = (option(args, "--head"), option(args, "--base"));
             let is = |pull: &Value, name: &str, wanted: Option<&str>| wanted.is_none_or(|wanted| pull[name] == wanted);
             let its = pulls(files).into_iter().filter(|pull| {
                 is(pull, "state", state.filter(|state| *state != "all"))
@@ -98,17 +100,11 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
             let is_out = |one: &Value| one["isDraft"] != true && one["isPrerelease"] != true;
             answer(args, files.list("releases").into_iter().filter(is_out).collect())
         }
-        ("release", "view") if files.list("releases").iter().any(|one| one["tagName"] == id) => Said::nothing(),
-        ("release", "view") => Said::fails(1, "release not found"),
-        ("release", "download") if word(3) == "--dir" => {
-            let folder = env::var("FAKE").unwrap_or_default() + "/programs";
-            for file in fs::read_dir(folder).into_iter().flatten().flatten() {
-                if fs::copy(file.path(), format!("{}/{}", word(4), file.file_name().to_string_lossy())).is_err() {
-                    return Some(Said::fails(1, "it can't be written there"));
-                }
-            }
-            Said::nothing()
+        ("release", "view" | "download") if !files.list("releases").iter().any(|one| one["tagName"] == id) => {
+            Said::fails(1, "release not found")
         }
+        ("release", "view") => Said::nothing(),
+        ("release", "download") if word(3) == "--dir" => download(files, word(4), args),
         ("release", "create") => {
             files.put("created", &args.iter().map(|arg| format!("{arg}\n")).collect::<String>());
             Said::nothing()
@@ -128,6 +124,23 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
         }
         _ => return None,
     })
+}
+
+/// The files in `programs` whose names are like a --pattern, which can end with *. Without one, all of them.
+fn download(files: &Files, to: &str, args: &[&str]) -> Said {
+    let patterns: Vec<&str> = args.windows(2).filter(|words| words[0] == "--pattern").map(|words| words[1]).collect();
+    let is_like = |name: &str, pattern: &str| pattern.strip_suffix('*').map_or(name == pattern, |begin| name.starts_with(begin));
+    let is_wanted = |name: &str| patterns.is_empty() || patterns.iter().any(|pattern| is_like(name, pattern));
+    let all = fs::read_dir(files.folder().join("programs")).into_iter().flatten().flatten();
+    let all: Vec<_> = all.map(|file| (file.path(), file.file_name().to_string_lossy().into_owned())).collect();
+    let wanted: Vec<_> = all.iter().filter(|(_, name)| is_wanted(name)).collect();
+    if wanted.is_empty() {
+        return Said::fails(1, if all.is_empty() { "no assets to download" } else { "no assets match the file pattern" });
+    }
+    if wanted.iter().any(|(file, name)| fs::copy(file, format!("{to}/{name}")).is_err()) {
+        return Said::fails(1, "it can't be written there");
+    }
+    Said::nothing()
 }
 
 /// Only the fields that are asked for, as gh does, and with --jq what that makes of them.
