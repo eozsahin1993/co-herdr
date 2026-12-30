@@ -19,6 +19,8 @@ pub struct Space {
     /// Whether that's a worktree of its own, not the main checkout.
     pub linked: bool,
     pub path: Option<String>,
+    /// herdr's one status for all agents in it.
+    pub status: Option<String>,
 }
 
 /// A tab of one.

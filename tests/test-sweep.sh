@@ -383,27 +383,59 @@ a_branch_that_it_only_had_reviewed_is_its_own_too() {
   passes "$sweep" --remove-done; has "w1 feat-x: removed"
 }
 
-# Without a review, as with Review none. Claude Code notes in a conversation which pull requests it has worked with.
-a_pull_request_of_its_session_is_its_own_too() {
-  local turns="$repo/.git/worktrees/feat-x/turns" chats="$HOME/.claude/projects/-app"
+# with_a_conversation: feat/x is merged, and its lead has the conversation abc-1. feat/y has an open pull request, #8, and no workspace.
+with_a_conversation() {
+  turns="$repo/.git/worktrees/feat-x/turns" chats="$HOME/.claude/projects/-app"
   topic; agent w1 feat-x idle; merged_by_hand; git worktree add -q -b feat/y "$T/second"; commit "$T/second"; git -C "$T/second" push -q origin feat/y; pull open feat/y 8
-  mkdir -p "$turns" "$chats"; echo '{"version": 1, "session": "abc-1"}' >"$turns/feat-x.json"; echo '{}' >"$turns/feat-x.settings.json"
-  # linked <repo> <number>: what its conversation notes.
-  linked() { jq -nc --arg repo "$1" --argjson number "$2" '{type: "user"}, {type: "pr-link", sessionId: "abc-1", prNumber: $number, prRepository: $repo}' >"$chats/abc-1.jsonl"; }
-  verdict "done" feat/x "all in main"
-  linked example/app 8; verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; passes "$sweep" --remove-done; equals "$out" ""; not_called "worktree remove"
+  mkdir -p "$turns" "$chats"; echo '{"version": 1, "session": "abc-1", "turn": {"n": 1, "ended": 5, "how": "done"}}' >"$turns/feat-x.json"; echo '{}' >"$turns/feat-x.settings.json"
+}
+# linked <repo> <number>: what its conversation notes.
+linked() { jq -nc --arg repo "$1" --argjson number "$2" '{type: "user"}, {type: "pr-link", sessionId: "abc-1", prNumber: $number, prRepository: $repo}' >"$chats/abc-1.jsonl"; }
+
+# Without a review, as with Review none. Claude Code notes in a conversation which pull requests it has worked with, or only named: so
+# whose it is, only somebody who looks can tell.
+a_pull_request_in_its_conversation_is_left_to_the_coordinator() {
+  local turns chats more="all in main, but pull request #8 from feat/y is open, which its lead or a worker has worked with, or only named"
+  with_a_conversation
+  linked example/app 8; verdict "read" feat/x "$more"; passes "$sweep" --remove-done; equals "$out" ""; not_called "worktree remove"
   # A worker's as well, and by the name that the repo had then. Not one of another repo with that number.
-  mv "$turns/feat-x.json" "$turns/feat-x-tests.json"; linked example/earlier 8; verdict keep feat/x "its lead has pull request #8 open too, from feat/y"
+  mv "$turns/feat-x.json" "$turns/feat-x-tests.json"; linked example/earlier 8; verdict "read" feat/x "$more"
   # Also if nobody knows what became of its last turn.
   echo '{"version": 1, "ordered": 4000000000}' >"$turns/feat-x.json"; bash -c 'source "$0"; turn_unknown "$1"' "$root/skills/heel-watch/turn.sh" "$turns/feat-x-tests.json"
-  verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; rm "$turns/feat-x.json" "$turns"/*.unknown.*
+  verdict "read" feat/x "$more"; rm "$turns/feat-x.json" "$turns"/*.unknown.*
   linked example/other 8; verdict "done" feat/x "all in main"
-  # One that isn't there is none. Without an answer nobody can tell.
+  # One that isn't there is none.
   linked example/gone 8; verdict "done" feat/x "all in main"; linked example/app 99; verdict "done" feat/x "all in main"
-  linked example/down 8; verdict keep "?" "can't tell what's open in it"; passes "$sweep" --remove-done; not_called "worktree remove"
-  # Nor one that is another topic's, or closed: what it has worked with needn't be its own.
+  # Nor one that is another topic's, or closed.
   linked example/app 8; workspace w2 "$T/second" feat-y; passes "$sweep"; has "in main"; lacks "from feat/y"
   : >"$FAKE/pulls"; pull closed feat/y 8; sed -i.old '$d' "$FAKE/workspaces"; verdict "done" feat/x "all in main"
+  # Named, it goes, and that pull request stays.
+  : >"$FAKE/pulls"; pull open feat/y 8; verdict "read" feat/x "$more"
+  passes "$sweep" --remove w1; has "w1 feat-x: removed"; git -C "$T/origin.git" show-ref --verify --quiet refs/heads/feat/y || fail "feat/y is gone on GitHub"
+}
+
+# A worktree is never taken for one with nothing open then, and yet can go: with what the user saw and agreed to.
+what_nobody_can_tell_of_its_conversations_is_left_to_the_user() {
+  local turns chats state nobody="all in main, but nobody can tell whether its lead has another pull request open"
+  with_a_conversation
+  is_asked() {
+    verdict ask feat/x "$nobody: $1"; passes "$sweep" --remove-done; equals "$out" ""
+    passes "$sweep" --remove w1; has "w1 feat-x: ask ($nobody: $1), left alone"; not_called "worktree remove"
+  }
+  # Claude Code deletes them after a while.
+  is_asked "the conversation abc-1: Claude Code has no record of it"
+  # Not if nobody has told it anything, as a worker's in a tab that was never used.
+  jq -c 'del(.turn)' "$turns/feat-x.json" >"$turns/feat-x-spare.json"; linked example/other 8; sed -i.old s/abc-1/abc-2/ "$turns/feat-x-spare.json"; verdict "done" feat/x "all in main"
+  rm "$turns"/feat-x-spare.json*
+  printf '{"type":"pr-link","prNumber":8,"prRepo' >>"$chats/abc-1.jsonl"; is_asked "the conversation abc-1: a line of it is broken"
+  linked example/down 8; is_asked "example/down, gh repo view: HTTP 502: Bad Gateway (https://api.github.com/graphql)"
+  # A worker's file had to be emptied, as nothing else could be written there: which conversation it had nobody knows.
+  linked example/other 8; : >"$turns/feat-x-tests.json"; is_asked "what the hook of feat-x-tests wrote down can't be read: $turns/feat-x-tests.json"
+  # The same of a lead's that asks for itself. Of any other the verdict says so anyway.
+  mv "$turns/feat-x-tests.json" "$turns/feat-x.json"; passes "$sweep"; has "read "; has "but nobody knows whether the user wrote to feat-x"
+  exits 1 "$sweep" --check w1 --but w1; has "feat-x: not finished ($nobody: what the hook of feat-x wrote down can't be read"
+  has "dropping it would lose:"; state=$(sed -n 's/^state: //p' <<<"$out")
+  passes "$sweep" --drop w1 "$state"; has "w1 feat-x: removed"
 }
 
 # What its hook has written down: the hourly round leaves it, and whoever has read it can name it.
@@ -484,7 +516,8 @@ check remove_done_leaves_one_on_hold
 check remove_done_goes_on_after_one_that_fails
 check a_lead_that_goes_on_in_another_branch_keeps_its_worktree
 check a_branch_that_it_only_had_reviewed_is_its_own_too
-check a_pull_request_of_its_session_is_its_own_too
+check a_pull_request_in_its_conversation_is_left_to_the_coordinator
+check what_nobody_can_tell_of_its_conversations_is_left_to_the_user
 check one_whose_lead_is_not_through_is_left_to_the_coordinator
 check remove_needs_a_workspace
 finish

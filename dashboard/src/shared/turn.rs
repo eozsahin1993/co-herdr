@@ -2,7 +2,7 @@
 //! git folder of its worktree. ask/turns.rs reads and changes it. The scripts that haven't moved yet do so with the heel-watch
 //! skill's turn.sh, and a test in there holds both to the same. Times are seconds since 1970.
 
-use super::kept::{object, words, One};
+use super::kept::{nothing, object, words, One};
 use crate::time::clock;
 use serde_json::{json, Value};
 
@@ -161,6 +161,15 @@ impl Record {
         })
     }
 
+    /// Whether it had more to do when its process ended, or would have if that ended now: in the middle of a turn, or as it waited for a
+    /// job of its own, which ends with it. Not if the user closed it then.
+    pub fn is_unfinished(&self) -> bool {
+        let Some(turn) = &self.turn else { return false };
+        let handed_over = self.handover.as_ref().is_some_and(|handover| handover.turn == turn.n);
+        let waits = turn.is_done() && turn.left.is_none() && turn.holds() && !handed_over;
+        turn.ended.is_none() || turn.how == Some(How::Died) || waits
+    }
+
     /// Whether the user wrote to it after that, or since the coordinator last did, or a worker's lead.
     fn wrote_after(&self, ordered: Option<f64>) -> bool {
         self.user_wrote.unwrap_or_default() > ordered.unwrap_or_default()
@@ -206,6 +215,33 @@ impl Notes {
         let known = of_this && times && (handover.is_object() || handover.is_null());
         let record = known.then(|| One::read(file)).flatten();
         record.map_or(Notes::Broken, |record| Notes::Some(Box::new(record)))
+    }
+
+    /// Why its lead isn't through, although all that it did is merged: it was cut off, or its next turn comes by itself; or it waits for
+    /// the coordinator, who has read what it handed over at best, but not answered. Whatever came after a ready is no matter: that is
+    /// merged too. One without a file is through, as nobody ever knows more of it.
+    pub fn left_open(&self, file: &str, now: f64) -> Option<String> {
+        let unknown = || format!("nobody knows whether its lead is through, as what its hook wrote down can't be read: {file}");
+        let record = match self {
+            Notes::None => return None,
+            Notes::Broken => return Some(unknown()),
+            Notes::Some(record) => record,
+        };
+        if record.turn.is_none() && record.was.get("turn").is_some_and(|turn| !nothing(turn)) {
+            return Some(unknown());
+        }
+        if record.is_unfinished() {
+            return Some("its lead was in the middle of its work, or waits for a job or a wake-up of its own".to_owned());
+        }
+        match record.handover.as_ref().map(|handover| (&handover.state, handover.at)) {
+            Some((Some(State::Ready), _)) => None,
+            Some((Some(state), Some(at))) => {
+                let at = clock(at, now);
+                Some(format!("its lead handed over as {} at {at}, and waits for the coordinator", state.word()))
+            }
+            Some(_) => Some(unknown()),
+            None => record.owed.then(|| "its lead has yet to hand over what the coordinator last asked it for".to_owned()),
+        }
     }
 
     pub fn record(&self) -> Option<&Record> {

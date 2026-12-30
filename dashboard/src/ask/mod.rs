@@ -290,6 +290,11 @@ fn named(command: &str, args: &[&str]) -> String {
     name
 }
 
+/// How it ends, with all that it says, also if it fails, and however long that takes.
+pub fn to_its_end(command: &str, args: &[&str]) -> Result<End> {
+    end_within(DAY, Group::Ours, None, command, args)
+}
+
 /// How it ends, with all that it says, also if it fails. For one that may take only so long.
 pub fn end_within(limit: Duration, group: Group, input: Option<&str>, command: &str, args: &[&str]) -> Result<End> {
     #[cfg(test)]

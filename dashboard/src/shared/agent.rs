@@ -16,6 +16,8 @@ pub struct Agent {
     pub title: String,
     /// How often its status changed.
     pub changes: Value,
+    /// How many of its turns are over, as herdr counts them.
+    pub turns: Option<i64>,
     /// The processes of the agents whose reviewers read its topic now, from the labels of the heel-review
     /// skill's review.sh. A label can stay behind, so each counts only as long as that process lives.
     pub reviewers: Vec<String>,

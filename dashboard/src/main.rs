@@ -16,6 +16,8 @@
 //!     heel start-worker <words>...              a lead's worker, for skills/heel-kickoff/start-worker.sh
 //!     heel review <words>...                    what a reviewer reads, and its verdict, for skills/heel-review/review.sh
 //!     heel review-hook                          ends a review in Claude Code, for skills/heel-review/hook.sh
+//!     heel sweep <words>...                     which topics are finished, and their removal, for
+//!                                               skills/heel-cleanup/sweep.sh
 //!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
 //!                                               settings in that folder
 //!
@@ -43,6 +45,7 @@ mod settings;
 mod shared;
 mod shown;
 mod start;
+mod sweep;
 mod system;
 mod text;
 mod time;
@@ -135,6 +138,7 @@ fn main() {
         ["review-hook"] => review::hook(),
         ["start-lead", ref words @ ..] => lead::run(words),
         ["start-worker", ref words @ ..] => start::worker(words),
+        ["sweep", ref words @ ..] => sweep::run(words),
         ["tell", request] => {
             if !herdr::tell(request).is_ok_and(|answer| !answer.is_empty()) {
                 exit(1)

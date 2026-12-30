@@ -44,6 +44,48 @@ pub fn outcomes_of(branch: &str) -> Result<Vec<Outcome>> {
     Ok(pull["statusCheckRollup"].as_array().into_iter().flatten().map(outcome).collect())
 }
 
+/// What the repository that this runs in is called there: owner/name.
+pub fn repo() -> Result<String> {
+    name_in(&super::json("gh", &["repo", "view", "--json", "nameWithOwner"])?)
+}
+
+/// What the one is called now that had that name once, or has it. None if there is none.
+pub fn now_called(repo: &str) -> Result<Option<String>> {
+    let found = there(super::json("gh", &["repo", "view", repo, "--json", "nameWithOwner"]))?;
+    found.map(|found| name_in(&found)).transpose()
+}
+
+fn name_in(repo: &Value) -> Result<String> {
+    let name = repo["nameWithOwner"].as_str().filter(|name| !name.is_empty()).map(str::to_owned);
+    name.ok_or_else(|| Failed::new("gh repo view", Why::Odd))
+}
+
+/// The branch that new ones begin at, for a clone in which git doesn't know it.
+pub fn default_branch() -> Result<String> {
+    let found = super::json("gh", &["repo", "view", "--json", "defaultBranchRef"])?;
+    let name = found.pointer("/defaultBranchRef/name").and_then(Value::as_str).filter(|name| !name.is_empty());
+    name.map(str::to_owned).ok_or_else(|| Failed::new("gh repo view", Why::Odd))
+}
+
+/// The branch of the pull request with that number in that repository, if it's open. None if it isn't, or there is none.
+pub fn open_branch(repo: &str, number: i64) -> Result<Option<String>> {
+    let args = ["pr", "view", &number.to_string(), "-R", repo, "--json", "state,headRefName"];
+    let Some(found) = there(super::json("gh", &args))? else { return Ok(None) };
+    match (found["state"].as_str(), found["headRefName"].as_str()) {
+        (Some("OPEN"), Some(branch)) => Ok(Some(branch.to_owned())),
+        (Some("OPEN") | None, _) => Err(Failed::new("gh pr view", Why::Odd)),
+        _ => Ok(None),
+    }
+}
+
+/// None if GitHub says that there is no such thing. No answer at all isn't that.
+fn there<T>(found: Result<T>) -> Result<Option<T>> {
+    match found {
+        Err(failed) if failed.says("Could not resolve to a ") => Ok(None),
+        found => found.map(Some),
+    }
+}
+
 fn view(branch: &str, fields: &str) -> Result<Value> {
     super::json("gh", &["pr", "view", branch, "--json", fields])
 }
