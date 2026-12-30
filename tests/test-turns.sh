@@ -287,8 +287,8 @@ without_perl_and_flock_it_says_what_is_missing() {
   is_known; prompt "use blue"; equals "$(kept .turn.by)" '"user"'
 }
 
-# Else perl says so on each call.
-an_unknown_language_is_no_matter() { lead; asks; LC_ALL=xx_XX.UTF-8 LANG=xx_XX.UTF-8 passes "$handover" answered </dev/null; lacks "perl"; lacks "locale"; }
+# Else perl says so on each call, as bash does on Linux, whatever the script.
+an_unknown_language_is_no_matter() { lead; asks; LC_ALL=xx_XX.UTF-8 LANG=xx_XX.UTF-8 passes "$handover" answered </dev/null; lacks "perl:"; }
 
 one_that_was_killed_while_it_wrote_stops_nobody() {
   # One of today leaves a link, and one from before there were links a folder.
