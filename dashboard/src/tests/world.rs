@@ -155,6 +155,10 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
                 let all = state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n"));
                 Some(Said::text(&all.collect::<String>()))
             }
+            ("ps", ["-p", process, "-o", "args="]) => {
+                let its = state.processes.iter().find(|(pid, ..)| pid.to_string() == *process);
+                Some(its.map_or_else(|| Said::fails(1, ""), |(.., args)| Said::text(&format!("{args}\n"))))
+            }
             (script, ["--facts"]) if script.ends_with("skills/heel-watch/waiting.sh") => Some(Said::text(&state.waiting())),
             _ => None,
         };

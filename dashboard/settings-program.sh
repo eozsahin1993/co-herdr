@@ -4,14 +4,15 @@
 # of its own, a link, with a checksum of only the sources that know the settings. So after a change of the panes alone the
 # program from before still reads the settings, until the new one is there. One with other rules for them is never used: all
 # that decides what a setting is has to be in those sources: src/settings/ without the three files that are only about the
-# table in a terminal, and agents/, which knows the models of each agent, without its logs and its theme. How main.rs is called
-# for them never changes.
+# table in a terminal, and agents/, which knows the models of each agent, without what is only about its logs, its theme and
+# its conversations. How main.rs is called for them never changes.
 settings_dir=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=dashboard/sources.sh
 source "$settings_dir/sources.sh"
 settings_key=$(
   cd "$settings_dir" && LC_ALL=C && rust_in src/settings && set -- || exit 1
-  others=" src/settings/data/saving.rs src/settings/logic/table.rs src/settings/view/pane.rs ../agents/claude-logs.rs ../agents/claude-theme.rs "
+  others=" src/settings/data/saving.rs src/settings/logic/table.rs src/settings/view/pane.rs "
+  others+="../agents/claude-logs.rs ../agents/claude-talks.rs ../agents/claude-theme.rs "
   for one in "${rust[@]}" ../agents/*.rs; do [[ $others == *" $one "* ]] || set -- "$@" "$one"; done
   cat "$@" | git hash-object --stdin
 ) || settings_key=""
