@@ -19,6 +19,7 @@
 //!     heel answer <agent> <answer>              the user's answer to its question, for skills/heel-watch/answer.sh
 //!     heel watch-ci <branch>...                 waits until CI has finished on one, for skills/heel-watch/watch-ci.sh
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
+//!     heel help [<command>]                     what bin/heel says of a command and its flags, for bin/help.sh
 //!     heel guard                                Claude Code's hook for coordinators, for bin/guard.sh
 //!     heel topic <branch> <words>...            what the user said about a topic, for skills/heel-watch/topic.sh
 //!     heel waiting <words>...                   what waits for another topic or a place, for skills/heel-watch/waiting.sh
@@ -50,6 +51,7 @@ mod colors;
 mod go;
 mod guard;
 mod handover;
+mod help;
 mod hook;
 mod hourly;
 mod installed;
@@ -170,6 +172,7 @@ fn main() {
             }
         }
         ["guard"] => guard::run(),
+        ["help", ref words @ ..] => help::run(words),
         ["order", ref words @ ..] => order::run(words),
         ["queue", ref words @ ..] => queue::run(words),
         ["hook", ref words @ ..] => hook::run(words),

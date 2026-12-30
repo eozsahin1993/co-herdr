@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# heel help: the list, one command with its flags, and the line that a mistake gets.
+# heel help, as the command bin/heel has it: that each way to ask for it shows it and starts nothing, and the line that a mistake gets.
+# What it says is tested in dashboard/src/help/tests/.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -7,43 +8,10 @@ heel="$root/bin/heel"
 commands="init name open resume report usage settings layout key sidebar bar update uninstall --version help"
 nothing_opened() { not_called " create "; not_called "agent start"; }
 
-# fits: no line of the output is over 80 columns. The texts are plain ASCII, so bytes will do.
-fits() {
-  local long
-  long=$(LC_ALL=C awk 'length > 80' <<<"$out")
-  [[ -z $long ]] || fail "over 80 columns: $long"
-  ! LC_ALL=C grep -q '[^ -~]' <<<"$out" || fail "not plain ASCII: $out"
-}
-
-the_list_has_every_command_and_fits_a_screen() {
-  passes "$heel" help
-  fits
-  (( $(wc -l <<<"$out") <= 24 )) || fail "more than 24 lines"
-  local command
-  # What bin/heel itself compares its first word with, so a new command can't be left out.
-  # shellcheck disable=SC2016  # the script's own text
-  for command in $(grep -oE '\$\{1:-\} == [a-z-]+' "$heel" | sed 's/.* //') update report usage help; do
-    has "  heel $command "
-    [[ " $commands " == *" $command "* ]] || fail "not in this test: $command"
-  done
-  has "  heel <name> "
-  has "type /heel"
-  lacks "["  # what is optional is for the help of that command
-}
-
-optional_parts_are_said_in_words() {
-  local command
-  for command in init name resume layout help; do
-    passes "$heel" help "$command"
-    has " is optional: "
-  done
-}
-
 help_works_for_each_command() {
   local command shown
   for command in $commands; do
     passes "$heel" help "$command"
-    fits
     has "heel ${command/#name/<name>}"
     [[ $command == help ]] || lacks "  heel init "
     shown=$out
@@ -71,27 +39,6 @@ asking_for_help_starts_nothing() {
   nothing_opened
 }
 
-# Not --general, which init does anyway, and not what only Claude's own scripts pass.
-every_flag_is_in_the_help() {
-  local flag init name
-  init=$("$heel" help init) name=$("$heel" help name)
-  while IFS= read -r flag; do
-    [[ $flag != --general ]] || continue
-    [[ $init == *"  $flag "* ]] || fail "heel help init lacks $flag"
-    [[ $flag == --no-general || $name == *"  $flag "* ]] || fail "heel help name lacks $flag"
-    case $flag in
-      --no-general | --no-repo) grep -qF -- "$flag" "$root/docs/commands.md" || fail "docs/commands.md lacks $flag" ;;
-      *) grep -qF -- "| \`$flag\` |" "$root/docs/settings.md" || fail "docs/settings.md lacks $flag" ;;
-    esac
-  done < <(sed -nE 's/^    (--[a-z-]+)\).*/\1/p' "$heel")
-  [[ $init == *--message-color* ]] || fail "found no flags in bin/heel"
-  passes "$heel" help report; has "  --once "; has "  --no-repo "; has "heel layout"; has "Ctrl-C"
-  passes "$heel" help usage; has "  --once "; has "  --no-repo "; has "heel layout"; has "Ctrl-C"
-  passes "$heel" help resume; has "  --fresh "
-  passes "$heel" help sidebar; has "  --write "
-  passes "$heel" help update; has "  --release "; has "  --main "
-}
-
 # What people may type out of habit, and what a flag was called before: they work, and are named nowhere.
 other_names_work_but_the_help_doesnt_name_them() {
   local shown
@@ -108,11 +55,6 @@ other_names_work_but_the_help_doesnt_name_them() {
   mistake 1 "--merge is you or coordinator" "heel help name" web --merge them
   out="$("$heel" help; "$heel" help init; "$heel" help name; cat "$root/README.md" "$root/docs/"*.md)"
   lacks "heel config"; lacks "--workers"; lacks "--merge me"
-}
-
-the_docs_show_the_same_list() {
-  out=$(cat "$root/docs/commands.md")
-  has $'```\n'"$("$heel" help)"$'\n```'
 }
 
 # mistake <status> <what it says> <where it points> <word>...
@@ -185,13 +127,9 @@ color_only_in_a_terminal_and_not_with_NO_COLOR() {
   NO_COLOR=1 passes in_a_terminal "$heel" help; lacks "$esc"; has "  heel init  "
 }
 
-check the_list_has_every_command_and_fits_a_screen
-check optional_parts_are_said_in_words
 check help_works_for_each_command
 check asking_for_help_starts_nothing
-check every_flag_is_in_the_help
 check other_names_work_but_the_help_doesnt_name_them
-check the_docs_show_the_same_list
 check a_mistake_gets_one_line
 check an_unknown_word_that_cant_be_a_name_is_no_command
 check what_is_for_claude_says_so
