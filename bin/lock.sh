@@ -16,9 +16,11 @@ repo_number() { git rev-parse --path-format=absolute --git-common-dir | cksum | 
 # own for that, and only if it's still that one's: by now it can be a live one's. It can be killed right there too, so that
 # second lock is cleared in the same way. For locked.
 clear_dead() {
-  local owner clearing
+  local owner began clearing
   owner=$(readlink "$1" || true)
-  [[ -n $owner && $(started "${owner%% *}") != "${owner#* }" ]] || return 0
+  [[ -n $owner ]] && began=$(started "${owner%% *}" || true) && [[ $began != "${owner#* }" ]] || return 0
+  # Without a word from ps, the pid alone decides.
+  [[ -n $began ]] || ! kill -0 "${owner%% *}" 2>/dev/null || return 0
   clearing="$1.${owner%% *}"
   if ln -s "$holder" "$clearing" 2>/dev/null; then
     [[ $(readlink "$1" || true) != "$owner" ]] || rm -f "$1"

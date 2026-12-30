@@ -69,10 +69,10 @@ fn clear_dead(lock: &Path, me: &str) {
 
 /// The same, once it was seen whose it is.
 fn clear(lock: &Path, its: &str, me: &str) {
-    let (pid, began) = its.split_once(' ').unwrap_or((its, its));
-    if pid.parse().ok().and_then(started).unwrap_or_default() == began {
+    if !is_gone(its) {
         return;
     }
+    let pid = its.split(' ').next().unwrap_or(its);
     let mut clearing = lock.as_os_str().to_owned();
     clearing.push(format!(".{pid}"));
     let clearing = PathBuf::from(clearing);
@@ -100,9 +100,18 @@ pub fn started(pid: libc::pid_t) -> Option<String> {
     Some(began.trim_end().to_owned())
 }
 
-/// Whether the process that names itself so, by its number and when it started, still runs.
+/// Whether the process that names itself so, by its number and when it started, still runs. In doubt it does.
 pub fn runs(who: &str) -> bool {
-    who.split_once(' ').is_some_and(|(pid, began)| pid.parse().ok().and_then(started).as_deref() == Some(began))
+    who.contains(' ') && !is_gone(who)
+}
+
+/// If only its number can be told, as when ps fails, that decides: what a live one has is never taken from it.
+fn is_gone(who: &str) -> bool {
+    let (pid, began) = who.split_once(' ').unwrap_or((who, ""));
+    let Some(pid) = pid.parse().ok().filter(|pid| *pid > 0) else { return true };
+    // SAFETY: signal 0 only asks whether there is such a process.
+    let is_there = unsafe { libc::kill(pid, 0) } == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
+    !is_there || (!began.is_empty() && started(pid).is_some_and(|now| now != began))
 }
 
 #[cfg(test)]
@@ -176,6 +185,25 @@ mod tests {
         assert!(left().is_empty());
         assert!(take(&lock, &its).unwrap());
         assert_eq!(in_shell("locked a echo done", &[]), "done");
+        assert!(left().is_empty());
+    }
+
+    /// It counted as gone then, and its lock went while it was at work. On Linux nothing has to be asked for that.
+    #[test]
+    fn a_live_one_keeps_it_when_ps_fails() {
+        let w = World::new();
+        fs::create_dir_all(crate::state()).unwrap();
+        let lock = crate::state().join("a.lock");
+        let me = me();
+        assert!(take(&lock, &me).unwrap());
+        w.with("no-ps");
+        clear_dead(&lock, "1 then");
+        assert!(runs(&me) && !runs(&format!("{} then", gone())));
+        in_shell(r#"started() { :; }; holder="1 then"; clear_dead "$1""#, &[&lock.to_string_lossy()]);
+        assert_eq!(owner(&lock), Some(me));
+        fs::remove_file(&lock).unwrap();
+        assert!(take(&lock, &format!("{} then", gone())).unwrap());
+        in_shell(r#"started() { :; }; holder="1 then"; clear_dead "$1""#, &[&lock.to_string_lossy()]);
         assert!(left().is_empty());
     }
 

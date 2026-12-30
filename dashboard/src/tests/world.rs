@@ -136,11 +136,11 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
         if Path::new(script).starts_with(&here.folder) {
             return None;
         }
+        let mut state = here.state.borrow_mut();
         // When a process started is asked of the real ones, as on Linux, where that is in a file.
         if let ("env", ["TZ=UTC", "LC_ALL=C", "ps", "-o", "lstart=", ..]) = (command, args) {
-            return None;
+            return state.files.has("no-ps").then_some(Err(Why::NotThere));
         }
-        let mut state = here.state.borrow_mut();
         assert!(state.breaks != command, "it breaks off here");
         // These keep their own calls.
         if !matches!(command, "herdr" | "gh" | "claude") {
