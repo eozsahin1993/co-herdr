@@ -528,7 +528,7 @@ a_pull_request_in_its_conversation_is_left_to_the_coordinator() {
   # A worker's as well, and by the name that the repo had then. Not one of another repo with that number.
   mv "$turns/feat-x.json" "$turns/feat-x-tests.json"; linked example/earlier 8; verdict "read" feat/x "$more"
   # Also if nobody knows what became of its last turn.
-  echo '{"version": 1, "ordered": 4000000000}' >"$turns/feat-x.json"; bash -c 'source "$0"; turn_unknown "$1"' "$root/skills/heel-watch/turn.sh" "$turns/feat-x-tests.json"
+  echo '{"version": 1, "ordered": 4000000000}' >"$turns/feat-x.json"; : >"$turns/feat-x-tests.json.unknown.a"
   verdict "read" feat/x "$more"; rm "$turns/feat-x.json" "$turns"/*.unknown.*
   linked example/other 8; verdict "done" feat/x "all in main"
   # One that isn't there is none.

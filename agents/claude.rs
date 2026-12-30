@@ -287,6 +287,9 @@ mod tests {
             (screen("", "", "a1 shell"), false),
             (screen("", "", " · 1  shell"), false),
             (screen("", "", " · x1 shell"), false),
+            (screen("", "", "⏵⏵ auto mode on · ⧉ Fix 2 shells"), false),
+            (screen("", "", "⏵⏵ auto mode on\n\n  ◯ reviewer  · 1 shell"), true),
+            (screen("", "", "a status line of the user's own\n  ⏵⏵ auto mode on · 1 shell"), true),
             // With nothing below, it can't be told what is old.
             (screen("ran it · 1 shell", "", " "), true),
             (screen("ran it", "", ""), false),
@@ -300,7 +303,6 @@ mod tests {
         ] {
             let end = &screen[screen.char_indices().rev().nth(300).map_or(0, |(at, _)| at)..];
             assert_eq!(Claude.shows_job(&screen), runs, "{end}");
-            assert_eq!(shell("agent_shows_background_job", &[], &screen).0, runs, "in shell: {end}");
         }
     }
 
@@ -355,13 +357,7 @@ mod tests {
             (String::new(), None),
         ] {
             assert_eq!(Claude.question(&screen).as_deref(), options, "{screen}");
-            assert_eq!(
-                shell("agent_question", &[], &screen),
-                (options.is_some(), options.unwrap_or_default().to_owned()),
-                "{screen}"
-            );
         }
-        assert_eq!(shell("echo $agent_close_question", &[], "").1, Claude.closes_question());
     }
 
     #[test]

@@ -266,7 +266,7 @@ no_if_that_becomes_unknown_while_it_looks() {
 # By hand, without git worktree remove.
 a_worktree_folder_that_is_gone_is_no_error() {
   ready; local turns="$repo/.git/worktrees/feat-x/turns"; mkdir -p "$turns"; echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$turns/feat-x.json"
-  rm -rf "$path"; refused "the user wrote to it at "; lacks "No such file"; lacks "turn.sh:"
+  rm -rf "$path"; refused "the user wrote to it at "; lacks "No such file"
 }
 
 no_as_long_as_its_a_draft() {

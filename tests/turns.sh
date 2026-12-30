@@ -21,7 +21,7 @@ itself() { prompt "<task-notification>it ended</task-notification>"; }  # a job 
 # killed: its process is gone, and nothing wrote that down.
 killed() { ( exit ) & local gone=$!; wait "$gone"; jq -c --argjson pid "$gone" '.pid = $pid' "$TURN_FILE" >"$T/killed"; mv "$T/killed" "$TURN_FILE"; }
 # mark: something had to be written down and couldn't.
-mark() { bash -c 'source "$0"; turn_unknown "$1"' "$watch/turn.sh" "${1:-$TURN_FILE}"; }
+mark() { : >"${1:-$TURN_FILE}.unknown.a$RANDOM"; : >>"${1:-$TURN_FILE}"; }
 asks() { prompt "From the coordinator: ${1:-do it}"; }
 stop() { event Stop "{stop_hook_active: false, last_assistant_message: \"${1:-All done.}\", background_tasks: ${2:-[]}, session_crons: []}"; }
 sent_back() { [[ $(jq -r .hookSpecificOutput.hookEventName <<<"$out" 2>/dev/null) == Stop ]] || fail "it wasn't sent back: $out"; has "handover.sh ready, answered or stuck"; }
