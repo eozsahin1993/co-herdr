@@ -42,14 +42,14 @@ impl Talk {
 
     /// The names it was given, the oldest first.
     pub fn names(&self) -> Vec<String> {
-        let entries = entries(&self.0, |line| line.starts_with(br#"{"type":"custom-title""#));
+        let entries = entries(&self.0, |line| line.starts_with(br#"{"type":"custom-title""#).then_some(0));
         entries.flatten().filter_map(|entry| Some(entry["customTitle"].as_str()?.to_owned())).collect()
     }
 
     /// Where it was started. Claude Code goes on with it only there.
     pub fn folder(&self) -> Option<String> {
         let has = memmem::Finder::new(r#""cwd""#);
-        let mut entries = entries(&self.0, |line| has.find(line).is_some()).flatten();
+        let mut entries = entries(&self.0, |line| has.find(line).map(|_| 0)).flatten();
         entries.find_map(|entry| Some(entry["cwd"].as_str()?.to_owned()))
     }
 
@@ -61,7 +61,16 @@ impl Talk {
 
     /// The pull requests that were opened or worked with in it, also some whose address was only printed. Fails if one can be missing.
     pub fn pulls(&self) -> Result<BTreeSet<Pull>> {
-        let entries = entries(&self.0, |line| line.starts_with(br#"{"type":"pr-link""#));
+        const LINK: &[u8] = br#"{"type":"pr-link""#;
+        let link = memmem::Finder::new(LINK);
+        let is_whole = |line: &[u8]| serde_json::from_slice::<Value>(line).is_ok();
+        let entries = entries(&self.0, |line| match link.find(line) {
+            Some(0) => Some(0),
+            // It goes on right after a line that is only half written. One in the middle of a whole one is something that was said.
+            Some(at) => (!is_whole(line)).then_some(at),
+            // This one may be half of it.
+            None => (!line.is_empty() && LINK.starts_with(line)).then_some(0),
+        });
         let pull = |entry: Value| Some((entry["prRepository"].as_str()?.to_owned(), entry["prNumber"].as_i64()?));
         let odd = || {
             Failed::new(
@@ -73,10 +82,11 @@ impl Talk {
     }
 }
 
-/// Its entries on the lines that can be about what is looked for, by a quick look at their bytes. A failure stands for one of those that
+/// Its entries on the lines that can be about what is looked for, by a quick look at their bytes, which says where on the line one
+/// begins. A failure stands for one of those that
 /// is broken, as the last one may only be half written, or for all the rest if the file can't be read. Where a computer went down, there
 /// can be NUL bytes, and the next entry goes on right after them.
-fn entries(file: &Path, may: impl Fn(&[u8]) -> bool) -> impl Iterator<Item = Result<Value>> {
+fn entries(file: &Path, may: impl Fn(&[u8]) -> Option<usize>) -> impl Iterator<Item = Result<Value>> {
     let name = format!("the conversation {}", file.file_stem().unwrap_or_default().to_string_lossy());
     let failed = move |why: &str| Err(Failed::new(&name, Why::Broken(why.to_owned())));
     let mut lines = File::open(file).map(BufReader::new);
@@ -100,8 +110,8 @@ fn entries(file: &Path, may: impl Fn(&[u8]) -> bool) -> impl Iterator<Item = Res
         let mut rest = line.as_slice();
         while !rest.is_empty() {
             let end = memchr(0, rest).unwrap_or(rest.len());
-            if may(&rest[..end]) {
-                found.push_back(serde_json::from_slice(&rest[..end]).or_else(|_| failed("a line of it is broken")));
+            if let Some(at) = may(&rest[..end]) {
+                found.push_back(serde_json::from_slice(&rest[at..end]).or_else(|_| failed("a line of it is broken")));
             }
             rest = rest.get(end + 1..).unwrap_or_default();
         }
@@ -135,7 +145,7 @@ pub fn was_told(folder: &str, since: f64, text: &str) -> bool {
     let folder = fs::canonicalize(folder).map_or(folder.to_owned(), |real| real.to_string_lossy().into_owned());
     let has = memmem::Finder::new(r#""type""#);
     in_folder(&folder).iter().any(|file| {
-        entries(file, |line| has.find(line).is_some()).flatten().any(|entry| {
+        entries(file, |line| has.find(line).map(|_| 0)).flatten().any(|entry| {
             let said = match entry["type"].as_str() {
                 Some("user") => &entry["message"]["content"],
                 _ => &entry["attachment"]["prompt"],
@@ -333,7 +343,6 @@ mod tests {
         talk(&w, "a2", "/code/app", 100, &[]);
         for (id, pulls) in [("a1", "me/app 3\nme/app 7\nyou/web 1"), ("a2", "")] {
             assert_eq!(pulls_of(id).unwrap(), pulls);
-            assert_eq!(shell(r#"agent_pulls "$1""#, &[id], "").1, pulls);
         }
     }
 
@@ -342,23 +351,41 @@ mod tests {
         Ok(pulls.into_iter().map(|(repo, number)| format!("{repo} {number}")).collect::<Vec<_>>().join("\n"))
     }
 
-    /// Its worktree would be removed, with a pull request open. The shell says none there.
+    /// Its worktree would be removed, with a pull request open.
     #[test]
     fn where_a_pull_request_can_be_missing_it_says_so() {
         let w = World::new();
         let link = r#"{"type":"pr-link","prNumber":7,"prRepository":"me/app"}"#;
         w.write(".claude/projects/-code-app/a1.jsonl", &format!("{link}\n{}", &link[..30]));
         fs::create_dir_all(w.folder().join(".claude/projects/-code-app/a2.jsonl")).unwrap();
+        w.write(".claude/projects/-code-app/a4.jsonl", &link[..12]);
+        w.write(".claude/projects/-code-app/a5.jsonl", &format!("{}{link}\n", &link[..30]));
+        w.write(".claude/projects/-code-app/a6.jsonl", &format!("{{\"type\":\"user\",\"te{}{link}\n", &link[..30]));
         w.write(".claude/projects/-code-app/a3.jsonl", &format!("{link}\n{}\n", link.replace("prRepository", "repo")));
         for (id, why) in [
             ("a1", "the conversation a1: a line of it is broken"),
             ("a2", "the conversation a2: Is a directory"),
             ("a3", "the conversation a3: it names a pull request in another way"),
+            ("a4", "the conversation a4: a line of it is broken"),
+            ("a5", "the conversation a5: a line of it is broken"),
+            ("a6", "the conversation a6: a line of it is broken"),
             ("none", "the conversation none: Claude Code has no record of it"),
             ("", "the conversation : Claude Code has no record of it"),
         ] {
             let said = pulls_of(id).unwrap_err();
             assert!(said.starts_with(why), "{said}");
+        }
+    }
+
+    /// Claude Code was killed while it wrote the line before.
+    #[test]
+    fn one_that_goes_on_after_half_a_line_is_found() {
+        let w = World::new();
+        let link = r#"{"type":"pr-link","prNumber":7,"prRepository":"me/app"}"#;
+        let said = json!({"type": "user", "message": {"content": link}, "result": {"type": "pr-link", "prNumber": 9, "prRepository": "me/app"}});
+        for half in [r#"{"type":"user","cwd":"/co"#, r#"{"type":"user","message":{"content":"see \u"#, "{"] {
+            w.write(".claude/projects/-code-app/a1.jsonl", &format!("{said}\n{half}{link}\n{said}\n"));
+            assert_eq!(pulls_of("a1").unwrap(), "me/app 7", "{half}");
         }
     }
 

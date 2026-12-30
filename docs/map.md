@@ -43,11 +43,13 @@ most: sessions of an older and of a newer Heel use them at the same time, during
 
 | File | What's in it | Written by | Read by |
 |---|---|---|---|
-| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, and what it handed over | `hook.sh` and `handover.sh` with `ask/turns.rs`, `wait-agent.sh` with `turn.sh` | the same three, `may-merge.sh`, `sweep.sh`, and `quiet.sh` and `start-lead.sh` with `ask/turns.rs` |
+| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, and what it handed over | `hook.sh` and `handover.sh` with `ask/turns.rs`, `wait-agent.sh` with `turn.sh` | the same three, `may-merge.sh`, and `quiet.sh`, `start-lead.sh` and `sweep.sh` with `ask/turns.rs` |
 | git's settings, `branch.<branch>.coord…` | what is so of a topic: held, you review it or said it can be merged, it waits for another one, which commit was reviewed | `topic.sh`, `review.sh`, and `waiting.sh` for how the wait stands | the same three, `may-merge.sh`, `quiet.sh`, `handover.sh`, `hook.sh`, `sweep.sh`, the report |
 | `state/queue.<id>.json` | the topics that wait for a place, each with its brief | `queue.sh`, `start-lead.sh`, both with `ask/queue.rs` | the same, and the report |
 | `state/reviews/<id>.json` | a review that runs, and its verdict | `review.sh` and the review's `hook.sh`, both with `ask/reviews.rs` | the same two |
 | `state/may-merge/<commit>` | the yes for a merge, good for ten minutes | `may-merge.sh` | `guard.sh` |
+| `heel-sweep` in the repo's git folder, a link that leads nowhere | which loop does the hourly cleanup, and for which session | `sweep-loop.sh` | the same |
+| `state/<project>.sweep.log` | what was cleaned up without anybody looking | `sweep-loop.sh`, and `cleanup.sh` once the lead's turn is over | you, and the coordinator |
 | `state/limits.json` | the plan limits | `status-line.sh` | the usage, herdr's bar |
 | `settings.md`, `projects/<repo>.md` in `~/.config/heel/` | your settings and rules | only the program | only the program: a script asks `settings.sh` |
 
@@ -61,10 +63,10 @@ drawn. The rest is in folders, and each may know only some of the others: `tests
 
 | Folder | What it does | May use |
 |---|---|---|
-| `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does. It reads and changes the files `turns/`, `state/queue.<id>.json` and `state/reviews/` too | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs` |
+| `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does. It reads and changes the files `turns/`, `state/queue.<id>.json` and `state/reviews/` too, and starts what goes on beside the program | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs` |
 | `shared/` | what they answer, and what is in those files, as types: a topic, its agents, its pull request, its CI, a turn, a handover | nothing that asks |
 | `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
-| `quiet/`, `hook/`, `handover/`, `watch_ci/`, `queue/`, `start/`, `lead/`, `order/`, `review/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
+| `quiet/`, `hook/`, `handover/`, `watch_ci/`, `queue/`, `start/`, `lead/`, `order/`, `review/`, `sweep/`, `hourly/`, `cleanup/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
 | `repo.rs` | the repository that a script runs in: what is set for it, its worktrees, and who is busy there | `ask/`, `agents/` and the settings |
 | `agents/`, beside `dashboard/` | what is special about each kind of agent, with a list of them in `mod.rs`: how it's started, its models, how its screen is read, its conversations. [How to add one](../agents/README.md) | `ask/` |
 | `ui/` | what the views draw with: lines, colors, the mouse, the terminal | only the terminal |

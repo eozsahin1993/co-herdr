@@ -31,9 +31,9 @@ It lists each topic's worktree with a verdict:
 | verdict | meaning | what to do |
 |---|---|---|
 | `done` | everything is in the default branch, or in its merged pull request | remove it, unless something from it still waits on the user |
-| `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, a branch with nothing committed yet, or a pull request that its lead has open from another branch | leave it |
-| `read` | its branch is merged, but its lead waits for you or was cut off, the user wrote to it or a worker since you did, or it has commits in another branch that isn't merged | read what it says, with `wait-agent.sh <lead> --now` of the heel-watch skill. If it has more to do, tell it, and leave it. If all is settled, remove it by its name. Its other branches stay |
-| `ask` | commits in no merged pull request, like a pull request closed without merging | ask the user before removing it |
+| `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, a branch with nothing committed yet, a pull request that its lead has open from another branch, or what a worker's hook wrote down can't be read. Or it's a `read` with two things at once: its conversation names an open pull request, and the lead isn't through or the user has the last word | leave it. The last two go once they are settled, as the line says |
+| `read` | its branch is merged, but its lead waits for you or was cut off, the user wrote to it or a worker since you did, it has commits in another branch that isn't merged, or its conversation names an open pull request from another branch | read the whole line, and what the lead says, with `wait-agent.sh <lead> --now` of the heel-watch skill. That says nothing of what the user wrote to a worker: the line does. If it has more to do, tell it, and leave it. If all is settled, remove it by its name. Its other branches stay |
+| `ask` | commits in no merged pull request, like a pull request closed without merging. Or nobody can tell whether its lead has another one open, as when its conversation is gone | ask the user before removing it: only `--drop` does that, as below |
 
 Below the list, and after a removal, it prints the topics that can go on or start now (`go`, `ask`, `start`): the
 heel-watch skill says what to do with those.
@@ -71,7 +71,8 @@ In your chat, it means every finished topic, or the one they name:
 ```
 
 It leaves the topic alone if anything changed since, or if it's still in use: an agent in it works or is
-blocked, or another pull request is based on its branch. Then say so. `--drop` is only for a topic whose loss
+blocked, or another pull request is based on its branch. Then say so. If the user wrote to an agent there and nobody has dealt with that,
+a line of the result says it: tell them. `--drop` is only for a topic whose loss
 the user has just agreed to.
 
 In a lead's chat, `/heel cleanup` cleans up that topic without you. Its name is then gone from the

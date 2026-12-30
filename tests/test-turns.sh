@@ -252,7 +252,8 @@ ended_at() {
   local at=$1; shift
   # shellcheck disable=SC2016  # perl's
   PATH="$T/bin:$PATH" perl -e 'setpgrp(0, 0); exec @ARGV' "$@" <"$T/input" >/dev/null 2>&1 & local pid=$!
-  until [[ -e $at ]]; do sleep 0.02; done
+  local i; for (( i = 0; i < 1000; i++ )); do [[ ! -e $at ]] || break; sleep 0.02; done
+  if (( i == 1000 )); then kill -TERM -- "-$pid" 2>/dev/null || true; fail "it never came to $at"; fi
   if [[ -n ${alone:-} ]]; then kill -TERM "$pid"; wait "$pid" 2>/dev/null || true; fi
   kill -TERM -- "-$pid" 2>/dev/null || true
   if [[ -n ${again:-} ]]; then sleep "$again"; kill -TERM -- "-$pid" 2>/dev/null || true; fi
@@ -321,7 +322,8 @@ a_hook_waits_only_once_and_nothing_ends_it_halfway() {
   a_review "" w1; export HERDR_PANE_ID=w1
   jq -nc '{hook_event_name: "Stop", last_assistant_message: "Done.", background_tasks: []}' >"$T/input"
   TURN_LOCK=2 again=0.7 ended_at "$T/hangs" "$hook"; nobody_knows; unlocked; prompt "hello"; is_known; rm "$T/hangs"
-  again=0 ended_at "$T/hangs" "$hook"; is_known; equals "$(kept .turn.how)" '"done"'
+  # That review is over, as it's written down before herdr is asked.
+  a_review "" w1; again=0 ended_at "$T/hangs" "$hook"; is_known; equals "$(kept .turn.how)" '"done"'
   # Nor whoever else writes there, such as wait-agent.sh, in the middle of it.
   printf '#!/bin/sh\n: >"%s"\nsleep 0.5\nexec "%s" "$@"\n' "$T/writes" "$(command -v mv)" >"$T/bin/mv"; chmod +x "$T/bin/mv"
   # shellcheck disable=SC2016  # for the bash that it's run in

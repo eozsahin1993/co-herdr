@@ -11,7 +11,7 @@ pub mod claude_meets;
 #[cfg_attr(not(test), allow(dead_code, reason = "for bin/heel and bin/resume.sh, once they have moved"))]
 pub mod claude_starts;
 #[path = "claude-talks.rs"]
-#[cfg_attr(not(test), allow(dead_code, reason = "for sweep.sh and bin/resume.sh, once they have moved"))]
+#[cfg_attr(not(test), allow(dead_code, reason = "for bin/resume.sh, once that has moved"))]
 pub mod claude_talks;
 #[path = "claude-theme.rs"]
 pub mod claude_theme;
@@ -103,7 +103,6 @@ pub trait Agent: Sync {
 
     /// The pull requests that were opened or worked with in the conversation with that id. None if the agent doesn't note them. Fails if
     /// that can't be told, as when the conversation isn't there: then the worktree stays, as one of them may still be open.
-    #[cfg_attr(not(test), expect(dead_code, reason = "sweep.sh is the first that needs it, once that has moved"))]
     fn pulls(&self, _talk: &str) -> Result<BTreeSet<Pull>> {
         Ok(BTreeSet::new())
     }

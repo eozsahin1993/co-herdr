@@ -52,41 +52,75 @@ pub fn notes(file: &Path) -> Notes {
     load(file).map_or(Notes::None, |file| Notes::of(&file))
 }
 
-/// The conversation that it was last in. That is so also if nobody knows the rest: `turn_session` in turn.sh.
+/// What it said last, also if there are marks. Only its process and its conversation are still so then.
+pub fn last_known(file: &Path) -> Notes {
+    load(file).map_or(Notes::None, |file| Notes::of(&file))
+}
+
+/// The conversation that it was last in: `turn_session` in turn.sh.
 pub fn session(file: &Path) -> Option<String> {
-    Notes::of(&load(file)?).record()?.session.clone().filter(|session| !session.is_empty())
+    last_known(file).record()?.session.clone().filter(|session| !session.is_empty())
 }
 
 /// The files of all agents of the repository with that git folder, whether they are still there or not, given its branches.
 pub fn all(common: &Path, here: &HashSet<&str>) -> Vec<Its> {
-    let in_folder = |folder: &Path, end: &str| {
-        let files = fs::read_dir(folder).into_iter().flatten().flatten().map(|file| file.path());
-        let mut files: Vec<PathBuf> = files.filter(|file| file.to_string_lossy().ends_with(end)).collect();
-        files.sort();
-        files
-    };
     let mut places = vec![common.to_owned()];
-    places.extend(in_folder(&common.join("worktrees"), ""));
+    places.extend(in_folder(&common.join("worktrees"), "").unwrap_or_default());
     let mut found = vec![];
     for place in places {
-        let files = in_folder(&place.join("turns"), ".json");
-        let files: Vec<_> = files.into_iter().filter(|file| !file.to_string_lossy().ends_with(".settings.json")).collect();
+        let files = files(&place).unwrap_or_default();
         if files.is_empty() {
             continue;
         }
         let tree = tree(&place);
         let lead = tree.as_ref().unwrap_or(&place).file_name().unwrap_or_default().to_string_lossy().into_owned();
         let branches = branches(tree.as_deref(), &lead, here);
-        found.extend(files.into_iter().map(|file| Its {
-            lead: lead.clone(),
-            branches: branches.clone(),
-            agent: file.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
-            notes: notes(&file),
-            changed: newest(&file, &marks(&file)),
-            file: file.to_string_lossy().into_owned(),
-        }));
+        found.extend(files.into_iter().map(|file| its(file, &lead, &branches)));
     }
     found
+}
+
+/// The branches that the worktree in that folder is about, given its lead and those that are there, and the files of the agents that are
+/// or were in it. Fails if one of that can't be told, where `all` leaves it out.
+pub fn in_tree(folder: &str, lead: &str, here: &HashSet<&str>) -> Result<(Vec<String>, Vec<Its>)> {
+    let ask = |args: &[&str]| git::run(&[&["-C", folder], args].concat());
+    let place = ask(&["rev-parse", "--absolute-git-dir"])?;
+    let had = had(lead, here, ask)?;
+    let files = files(Path::new(place.trim_end_matches('\n')));
+    let files =
+        files.map_err(|error| Failed::new(format!("the files about the turns of {lead}"), Why::Broken(error.to_string())))?;
+    let all = files.into_iter().map(|file| its(file, lead, &had)).collect();
+    Ok((had, all))
+}
+
+/// What is in a folder whose name ends like that. Nothing if there is no such folder.
+fn in_folder(folder: &Path, end: &str) -> io::Result<Vec<PathBuf>> {
+    let there = match fs::read_dir(folder) {
+        Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => return Ok(vec![]),
+        there => there?,
+    };
+    let mut files = there.map(|file| Ok(file?.path())).collect::<io::Result<Vec<_>>>()?;
+    files.retain(|file| file.to_string_lossy().ends_with(end));
+    files.sort();
+    Ok(files)
+}
+
+/// Those of the agents of one worktree, given its git folder.
+fn files(place: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut files = in_folder(&place.join("turns"), ".json")?;
+    files.retain(|file| !file.to_string_lossy().ends_with(".settings.json"));
+    Ok(files)
+}
+
+fn its(file: PathBuf, lead: &str, branches: &[String]) -> Its {
+    Its {
+        lead: lead.to_owned(),
+        branches: branches.to_owned(),
+        agent: file.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+        notes: notes(&file),
+        changed: newest(&file, &marks(&file)),
+        file: file.to_string_lossy().into_owned(),
+    }
 }
 
 /// What a change begins anew from if there are marks: as if the user had written when the newest of them and the file was written. What
@@ -135,26 +169,29 @@ fn tree(git: &Path) -> Option<PathBuf> {
     (git.join("HEAD").exists() && tree.is_dir()).then_some(tree)
 }
 
-/// The branches that a worktree is about: the one that its lead is named after, the one that is checked out, and all that were, also
-/// under an earlier name, as git's log of it has them. If there are none, the lead's name.
+/// The branches that a worktree is about. If there are none, the lead's name. What git doesn't say of them is left out.
 fn branches(tree: Option<&Path>, lead: &str, here: &HashSet<&str>) -> Vec<String> {
     let tree = tree.map(Path::to_string_lossy);
-    let of = |args: &[&str]| tree.as_ref().and_then(|tree| git::run(&[&["-C", tree], args].concat()).ok()).unwrap_or_default();
+    let ask = |args: &[&str]| tree.as_ref().and_then(|tree| git::run(&[&["-C", tree], args].concat()).ok()).unwrap_or_default();
+    match had(lead, here, |args| Ok(ask(args))) {
+        Ok(all) if !all.is_empty() => all,
+        _ => vec![lead.to_owned()],
+    }
+}
+
+/// The branches that a worktree is about: the one that its lead is named after, the one that is checked out, and all that were, also
+/// under an earlier name, as git's log of it has them. `ask` asks git there.
+fn had(lead: &str, here: &HashSet<&str>, ask: impl Fn(&[&str]) -> Result<String>) -> Result<Vec<String>> {
     let mut named: Vec<&str> = here.iter().copied().filter(|branch| branch.replace('/', "-") == lead).collect();
     named.sort_unstable();
-    let (now, log) = (of(&["branch", "--show-current"]), of(&["reflog", "show", "HEAD", "--format=%gs"]));
+    let (now, log) = (ask(&["branch", "--show-current"])?, ask(&["reflog", "show", "HEAD", "--format=%gs"])?);
     let mut seen = HashSet::new();
     let all = named
         .into_iter()
         .chain(now.lines())
         .chain(log.lines().flat_map(in_log))
         .filter(|branch| !branch.is_empty() && *branch != "HEAD");
-    let all: Vec<String> = all.filter(|branch| seen.insert(*branch)).map(str::to_owned).collect();
-    if all.is_empty() {
-        vec![lead.to_owned()]
-    } else {
-        all
-    }
+    Ok(all.filter(|branch| seen.insert(*branch)).map(str::to_owned).collect())
 }
 
 /// The branches in a line of that log. The end of a rebase names one with refs/. Without that it's the text of a commit, or a commit.

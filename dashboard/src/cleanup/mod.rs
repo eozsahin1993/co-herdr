@@ -1,0 +1,161 @@
+//! `heel cleanup`: what /heel cleanup runs. What it does where is at the top of the heel skill's cleanup.sh, which runs it. What counts
+//! as finished, and what goes, is all in ../sweep/.
+
+mod data;
+mod logic;
+mod view;
+
+use crate::ask::pause;
+use crate::print;
+use crate::start::Stop;
+use crate::sweep::{said, sweep};
+use crate::time::{now, stamp};
+use logic::{is_named, kind, Call, Kind, Then, Turn};
+use std::process::exit;
+
+/// How long a turn may go on, in seconds.
+const LIMIT: f64 = 600.0;
+
+pub fn run(words: &[&str]) -> ! {
+    let done = match logic::call(words) {
+        None => Err(Stop(view::USAGE.to_owned(), 2)),
+        Some(Call::Later { space, pane, label, state }) => later(space, pane, label, state),
+        Some(Call::Several) => nothing(view::SEVERAL),
+        Some(Call::Typed { topic, state }) => typed(topic, state),
+    };
+    let Err(Stop(why, status)) = done else { exit(0) };
+    if !why.is_empty() {
+        eprintln!("{}{why}", if why == view::USAGE { "" } else { "cleanup.sh: " });
+    }
+    exit(status)
+}
+
+type Done = Result<(), Stop>;
+
+/// It says why, to the lead that ran it, and fails.
+fn nothing(why: &str) -> Done {
+    print(&view::nothing(why));
+    Err(Stop(String::new(), 1))
+}
+
+fn typed(topic: &str, state: &str) -> Done {
+    let Some(id) = data::space_id() else { return nothing(&view::no_herdr()) };
+    if data::is_workers() {
+        return nothing(view::WORKERS_TAB);
+    }
+    let space = data::space(&id).unwrap_or_else(|failed| {
+        eprintln!("cleanup.sh: {failed}");
+        None
+    });
+    let Some(space) = space else { return nothing(view::NO_SUCH_SPACE) };
+    match kind(&space) {
+        Kind::Coordinator(path) => in_coordinator(path, topic, state),
+        Kind::Topic(path) => in_topic(&id, path, &space.label, topic, state),
+        other => nothing(&view::no_topic(&other)),
+    }
+}
+
+fn in_coordinator(path: &str, topic: &str, state: &str) -> Done {
+    data::goes_to(path)?;
+    if !state.is_empty() {
+        return nothing(view::NOT_FROM_HERE);
+    }
+    print(view::COORDINATOR);
+    let words: &[&str] = if topic.is_empty() { &[] } else { &["--check", topic] };
+    let mut is_empty = true;
+    let done = sweep(words, None, &mut |line| {
+        is_empty = false;
+        print(line);
+    });
+    if let Err(Stop(why, status)) = done {
+        said(&why);
+        return Err(Stop(String::new(), status));
+    }
+    if is_empty {
+        print(view::NO_TOPICS);
+    }
+    Ok(())
+}
+
+/// The lead that runs this is working, and no topic goes while an agent in it works. So this only looks, and leaves the rest to a
+/// process of its own.
+fn in_topic(id: &str, path: &str, label: &str, topic: &str, state: &str) -> Done {
+    data::goes_to(path)?;
+    let branch = data::branch(path)?;
+    if !topic.is_empty() && !is_named(topic, label, branch.as_deref()) {
+        return nothing(&view::only_its_own(label, topic));
+    }
+    let repo = data::goes_to_main()?;
+    let Some(pane) = data::pane() else { return nothing(view::NO_PANE) };
+    let mut open: Vec<String> = vec![];
+    let done = sweep(&["--check", id, "--but", &pane], None, &mut |line| open.push(line.to_owned()));
+    let open = open.join("\n");
+    let mut words = vec!["--later", id, &pane, label];
+    if let Err(Stop(why, _)) = done {
+        said(&why);
+        if open.is_empty() {
+            return nothing(view::CANT_LOOK);
+        }
+        if state.is_empty() || !open.ends_with(&format!("\nstate: {state}")) {
+            print(&if state.is_empty() { view::NOTHING.to_owned() } else { view::nothing(view::IS_ANOTHER) });
+            print(&open);
+            return Err(Stop(String::new(), 1));
+        }
+        words.push(state);
+    }
+    data::goes_on(&repo, &words)?;
+    print(open.lines().next().unwrap_or_default());
+    print(view::LATER);
+    Ok(())
+}
+
+/// Once the turn is over, all of it is looked at again. What it says goes to the log.
+fn later(space: &str, pane: &str, label: &str, state: &str) -> Done {
+    let done = is_over(pane).and_then(|turn| goes(space, state, &turn));
+    match done {
+        Ok(did) => {
+            print(&view::did(&stamp(now()), &did));
+            Ok(())
+        }
+        // Nobody reads this session any more, so herdr shows it.
+        Err(why) => {
+            print(&view::stays(&stamp(now()), label, &why));
+            data::notify(&view::title(label), &why);
+            Err(Stop(String::new(), 1))
+        }
+    }
+}
+
+/// Waits until the lead's turn is over, and says which that was. Or why the topic stays.
+fn is_over(pane: &str) -> Result<String, String> {
+    let (begin, tick, mut turn) = (now(), data::tick(), Turn::default());
+    loop {
+        if now() - begin >= LIMIT {
+            return Err(view::WORKS_ON.to_owned());
+        }
+        pause(tick);
+        match turn.look(data::agents().ok().as_deref(), pane) {
+            Then::Again => {}
+            Then::Over(last) => return Ok(last),
+            Then::WentOn => return Err(view::WENT_ON.to_owned()),
+        }
+    }
+}
+
+/// What was removed, or why it wasn't.
+fn goes(space: &str, state: &str, turn: &str) -> Result<String, String> {
+    let words: &[&str] = if state.is_empty() { &["--remove", space] } else { &["--drop", space, state] };
+    let mut did: Vec<String> = vec![];
+    let done = sweep(words, Some(turn), &mut |line| did.push(line.to_owned()));
+    did.extend(done.err().map(|Stop(why, _)| why).filter(|why| !why.is_empty()));
+    let is_gone = did.iter().any(|line| line.contains(": removed"));
+    let did = did.join("\n");
+    if is_gone {
+        Ok(did)
+    } else {
+        Err(if did.is_empty() { view::FAILED.to_owned() } else { did })
+    }
+}
+
+#[cfg(test)]
+mod tests;

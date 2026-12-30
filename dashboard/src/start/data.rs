@@ -2,12 +2,15 @@
 
 use super::logic::{Given, Model};
 use crate::agents::{self, Agent, Runs, Topic};
-use crate::ask::{git, queue, turns, Group, Result};
-use crate::queue::data::starting;
+use crate::ask::{git, herdr, lock, queue, turns, Group, Result};
+use crate::queue::data::{starting, tidy_up};
 use crate::queue::logic::busy;
 use crate::repo::Repo;
 use crate::settings::logic::catalog::{Key, Role, DEFAULT};
-use crate::shared::{agent, turn};
+use crate::shared::queue::Entry;
+use crate::shared::topic::Space;
+use crate::shared::turn;
+use crate::time::now;
 
 type Said<T> = std::result::Result<T, String>;
 
@@ -24,6 +27,17 @@ pub struct Start {
     pub args: Vec<String>,
 }
 
+/// The place of a worker that is being started, by its name and this process. None without a limit.
+pub struct Taken(Option<(String, String)>);
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        let Some((name, me)) = &self.0 else { return };
+        let is_it = |entry: &Entry| entry.worker.as_ref() == Some(name) && entry.by.as_ref() == Some(me);
+        let _ = queue::change(|all| all.retain(|entry| !is_it(entry))); // else it counts until this process has ended
+    }
+}
+
 impl Place {
     pub fn here() -> Result<Self> {
         let repo = Repo::here()?;
@@ -37,12 +51,22 @@ impl Place {
         Ok(agents::of(if kind.is_empty() { DEFAULT } else { &kind }))
     }
 
-    /// How many are busy, if that is as many as may be: with that.
-    pub fn is_full(&self, agents: &[agent::Agent]) -> Said<Option<(usize, usize)>> {
-        let Some(max) = self.repo.limit()? else { return Ok(None) };
-        let queued = queue::read().map_err(|failed| failed.to_string())?;
-        let busy = busy(agents, &starting(&queued));
-        Ok((busy >= max).then_some((busy, max)))
+    /// Takes a place for a worker of that name. It's counted as busy from here on, until what comes back is dropped, or this process is
+    /// gone. If all are taken: how many are busy, and how many may be.
+    pub fn takes_place(&self, name: &str, spaces: &[Space]) -> Said<std::result::Result<Taken, (usize, usize)>> {
+        let Some(max) = self.repo.limit()? else { return Ok(Ok(Taken(None))) };
+        let me = lock::me();
+        let taken = queue::change_or_begin(|all| {
+            tidy_up(&self.repo, all);
+            let busy = busy(&self.repo.of_its(spaces, herdr::agents()?), &starting(all));
+            if busy >= max {
+                return Ok(Err((busy, max)));
+            }
+            let (worker, at) = (Some(name.to_owned()), Some(now().floor()));
+            all.push(Entry { worker, by: Some(me.clone()), at, ..Entry::default() });
+            Ok(Ok(Taken(Some((name.to_owned(), me)))))
+        });
+        taken.and_then(|taken| taken).map_err(|failed| failed.to_string())
     }
 
     /// What one is to run on: what was given, or else what the settings say. If one of them can't be a name, it's that one.

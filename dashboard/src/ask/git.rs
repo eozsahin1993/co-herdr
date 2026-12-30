@@ -2,6 +2,9 @@
 
 use super::{Result, Why, DAY};
 use crate::shared::topic::Branch;
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// What git prints for that.
@@ -19,6 +22,11 @@ pub fn common() -> Result<Vec<u8>> {
 /// The repository's worktrees, as git lists them: the first one is the main checkout.
 pub fn worktrees() -> Result<String> {
     run(&["worktree", "list", "--porcelain"])
+}
+
+/// The names of its branches here, a line each.
+pub fn branches() -> Result<String> {
+    run(&["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"])
 }
 
 /// Whether there is a branch of that name. A list of them can have it in other letters where files are found in both, as on a Mac.
@@ -42,6 +50,11 @@ pub fn fetch() -> Result<()> {
     super::run_to_its_end("git", &["fetch", "--quiet", "origin"]).map(drop)
 }
 
+/// The same, and forgets the branches that it doesn't have any more.
+pub fn fetch_all() -> Result<()> {
+    super::run_to_its_end("git", &["fetch", "--quiet", "--prune", "origin"]).map(drop)
+}
+
 /// Gets one branch of its remote. Nothing is said if that has none of the name.
 pub fn fetch_one(branch: &str) {
     let what = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
@@ -50,9 +63,14 @@ pub fn fetch_one(branch: &str) {
 
 /// The branch of its remote that new ones begin at.
 pub fn default_branch() -> String {
-    let head = run(&["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]).unwrap_or("main".to_owned());
+    known_default().unwrap_or("main".to_owned())
+}
+
+/// The same, if git knows it.
+pub fn known_default() -> Option<String> {
+    let head = run(&["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]).ok()?;
     let head = head.trim_end_matches('\n');
-    head.strip_prefix("origin/").unwrap_or(head).to_owned()
+    Some(head.strip_prefix("origin/").unwrap_or(head).to_owned()).filter(|branch| !branch.is_empty())
 }
 
 /// Whether a branch could be called that.
@@ -84,9 +102,20 @@ impl At<'_> {
         run(&[&["-C", self.0], args].concat())
     }
 
+    /// What it prints there, however long that takes: for what goes through all files, or asks the remote.
+    pub fn run_to_its_end(&self, args: &[&str]) -> Result<String> {
+        super::run_to_its_end("git", &[&["-C", self.0], args].concat())
+    }
+
     /// The commit that a name stands for, if there is one.
     pub fn commit(&self, name: &str) -> Option<String> {
-        Some(self.run(&["rev-parse", "--verify", "--quiet", name]).ok()?.trim_end().to_owned())
+        self.surely_commit(name).ok().flatten()
+    }
+
+    /// The same, where "there is none" may not be said of what nobody could look up: it fails then.
+    pub fn surely_commit(&self, name: &str) -> Result<Option<String>> {
+        let found = said_or_no(self.run(&["rev-parse", "--verify", "--quiet", name]))?;
+        Ok(found.map(|commit| commit.trim_end().to_owned()))
     }
 
     /// Whether it has that commit. Fails if it can't be told.
@@ -97,9 +126,70 @@ impl At<'_> {
         }
     }
 
+    /// Gets that one from its remote, which has more than its branches. If that has it no more, nothing is said.
+    pub fn fetch_commit(&self, commit: &str) {
+        let _ = self.run_to_its_end(&["fetch", "--quiet", "--no-write-fetch-head", "origin", commit]);
+    }
+
     /// Whether the later commit has the earlier one in it, or is the same.
     pub fn is_in(&self, earlier: &str, later: &str) -> bool {
-        self.run(&["merge-base", "--is-ancestor", earlier, later]).is_ok()
+        self.is_surely_in(earlier, later).unwrap_or(false)
+    }
+
+    /// The same, and it fails if that can't be told.
+    pub fn is_surely_in(&self, earlier: &str, later: &str) -> Result<bool> {
+        Ok(said_or_no(self.run(&["merge-base", "--is-ancestor", earlier, later]))?.is_some())
+    }
+
+    /// Whether they have anything in common. Fails if it can't be told.
+    pub fn are_related(&self, one: &str, other: &str) -> Result<bool> {
+        Ok(said_or_no(self.run(&["merge-base", one, other]))?.is_some())
+    }
+
+    /// The commit that a worktree is at.
+    pub fn head(&self) -> Result<String> {
+        Ok(self.run(&["rev-parse", "HEAD"])?.trim_end().to_owned())
+    }
+
+    /// The commits that a branch here has had, the last one first, as far as git's log of it goes: also the one that it began at.
+    pub fn was_at(&self, branch: &str) -> Result<Vec<String>> {
+        let log = self.run(&["reflog", "show", "--format=%H", &format!("refs/heads/{branch}")])?;
+        Ok(log.lines().map(str::to_owned).collect())
+    }
+
+    /// The commits of these that aren't in those, a line for each with what it's called.
+    pub fn commits_beyond(&self, those: &[&str], these: &[&str]) -> Result<Vec<String>> {
+        let log = self.run(&[&["log", "--oneline"], these, &["--not"], those].concat())?;
+        Ok(log.lines().map(str::to_owned).collect())
+    }
+
+    /// The branch that a worktree is on, and None on none.
+    pub fn branch(&self) -> Result<Option<String>> {
+        let name = self.run(&["branch", "--show-current"])?;
+        Ok(Some(name.trim_end_matches('\n').to_owned()).filter(|name| !name.is_empty()))
+    }
+
+    /// What isn't committed there, a line for each file, and with `each` also for each one in a new folder. Whatever the user has set
+    /// for `git status`: with their status.showUntrackedFiles, new files could be missing.
+    pub fn uncommitted(&self, each: bool) -> Result<String> {
+        let new = if each { "--untracked-files=all" } else { "--untracked-files=normal" };
+        self.run_to_its_end(&["status", "--porcelain", new])
+    }
+
+    /// The files that aren't git's there, by their names from there: those that it ignores, with a / behind a folder that it ignores as a
+    /// whole, or all the others.
+    pub fn others(&self, ignored: bool) -> Result<Vec<PathBuf>> {
+        let which: &[&str] = if ignored { &["--ignored", "--directory"] } else { &[] };
+        let list = ["-C", self.0, "ls-files", "-z", "--others", "--exclude-standard"];
+        let list = super::output_within(DAY, "git", &[&list, which].concat())?;
+        let names = list.split(|byte| *byte == 0).filter(|name| !name.is_empty());
+        Ok(names.map(|name| PathBuf::from(OsStr::from_bytes(name))).collect())
+    }
+
+    /// All that has changed in git's files there since the last commit.
+    pub fn changes(&self) -> Result<Vec<u8>> {
+        let args = ["-C", self.0, "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"];
+        super::output_within(DAY, "git", &args)
     }
 
     /// How many commits the later one has that the earlier one hasn't.
@@ -120,8 +210,35 @@ impl At<'_> {
 
     /// What is kept with a branch under that name, such as coordReviewed.
     pub fn mark(&self, branch: &str, name: &str) -> Option<String> {
-        let mark = self.run(&["config", "--get", &format!("branch.{branch}.{name}")]).ok()?;
-        Some(mark.trim_end_matches('\n').to_owned()).filter(|mark| !mark.is_empty())
+        self.surely_mark(branch, name).ok().flatten()
+    }
+
+    /// The same, and it fails if git can't say.
+    pub fn surely_mark(&self, branch: &str, name: &str) -> Result<Option<String>> {
+        let mark = said_or_no(self.run(&["config", "--get", &format!("branch.{branch}.{name}")]))?;
+        Ok(mark.map(|mark| mark.trim_end_matches('\n').to_owned()).filter(|mark| !mark.is_empty()))
+    }
+
+    // --- Its remote ---
+
+    /// The commit that the remote has as that branch right now, and None if it has none.
+    pub fn at_remote(&self, branch: &str) -> Result<Option<String>> {
+        let name = format!("refs/heads/{branch}");
+        let there = self.run_to_its_end(&["ls-remote", "--heads", "origin", &name])?;
+        // It lists every one whose name ends like that.
+        let mut all = there.lines().filter_map(|line| line.split_once('\t'));
+        Ok(all.find(|(_, its)| *its == name).map(|(commit, _)| commit.to_owned()))
+    }
+
+    /// Deletes a branch here, whatever is in it: git doesn't know a squash merge.
+    pub fn delete(&self, branch: &str) -> Result<()> {
+        self.run(&["branch", "-D", branch]).map(drop)
+    }
+
+    /// Deletes a branch at the remote, but only if that is still at this commit. Without the hook that looks at each push.
+    pub fn delete_at_remote(&self, branch: &str, commit: &str) -> Result<()> {
+        let only = format!("--force-with-lease=refs/heads/{branch}:{commit}");
+        self.run_to_its_end(&["push", "--quiet", "--no-verify", &only, "origin", &format!(":refs/heads/{branch}")]).map(drop)
     }
 
     /// Keeps that with it, or nothing any more.
@@ -150,6 +267,29 @@ impl At<'_> {
     }
 }
 
+/// What git printed, or None if it said no: its status 1, where another one says that it couldn't look.
+fn said_or_no(said: Result<String>) -> Result<Option<String>> {
+    match said {
+        Err(failed) if matches!(failed.why, Why::Ended(Some(1), _)) => Ok(None),
+        said => said.map(Some),
+    }
+}
+
+/// What the skills keep with all branches, as "branch.<branch>.<name> <value>". git gives a setting's name in lower case.
+fn marks() -> Result<String> {
+    Ok(said_or_no(run(&["config", "--get-regexp", r"^branch\..*\.coord[a-z]+$"]))?.unwrap_or_default())
+}
+
+/// The branches that a lead has had reviewed from elsewhere, as in a clone: see heel-review's review.sh.
+pub fn reviewed_for(lead: &str) -> Result<Vec<String>> {
+    let of = |line: &str| {
+        let (name, its) = line.split_once(' ')?;
+        let branch = name.strip_prefix("branch.")?.strip_suffix(".coordlead")?;
+        (its == lead).then(|| branch.to_owned())
+    };
+    Ok(marks()?.lines().filter_map(of).collect())
+}
+
 /// The commit that the remote has of that branch now, or None if it hasn't.
 pub fn pushed(branch: &str) -> Result<Option<String>> {
     let said = run(&["ls-remote", "origin", &format!("refs/heads/{branch}")])?;
@@ -171,8 +311,7 @@ pub struct Branches {
 
 impl Branches {
     pub fn ask() -> Self {
-        // git gives a setting's name in lower case, and fails if there is none.
-        let marks = run(&["config", "--get-regexp", r"^branch\..*\.coord[a-z]+$"]).unwrap_or_default();
+        let marks = marks().unwrap_or_default();
         let refs = ["for-each-ref", "refs/remotes/origin", "--format=%(refname:lstrip=3) %(objectname)"];
         let pushed = run(&refs).unwrap_or_default();
         Branches { marks, pushed }

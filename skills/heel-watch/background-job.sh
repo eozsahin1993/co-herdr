@@ -1,6 +1,5 @@
 # shellcheck shell=bash
-# Sourced by wait-agent.sh and the heel-cleanup skill's sweep.sh, so both agree on what a running background job looks like.
-# The program knows it from agents/ too, for quiet.sh.
+# Sourced by wait-agent.sh. The program knows from agents/ too what a running background job looks like, for quiet.sh and sweep.sh.
 
 # shellcheck source=agents/load.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../agents/load.sh"

@@ -168,6 +168,27 @@ pub fn open_worktree(checkout: &str, branch: &str, name: &str) -> Result<Opened>
     opens(&["worktree", "open", "--cwd", checkout, "--branch", branch, "--label", name, "--no-focus"])
 }
 
+/// The panes there, each with the kind of the agent that runs in it, if one does.
+pub fn panes(space: &str) -> Result<Vec<(String, Option<String>)>> {
+    let args = ["pane", "list", "--workspace", space];
+    let answer = ask_or_run("pane.list", json!({"workspace_id": space}), &args)?;
+    let pane = |pane: &Value| Some((pane["pane_id"].as_str()?.to_owned(), pane["agent"].as_str().map(str::to_owned)));
+    let all = answer["panes"].as_array().and_then(|panes| panes.iter().map(pane).collect());
+    all.ok_or_else(|| Failed::new("herdr pane list", Why::Odd))
+}
+
+/// Removes the worktree of that workspace, with its tabs and whoever runs in them. git refuses one with files that aren't committed,
+/// unless it's told to go on all the same.
+pub fn remove_worktree(space: &str, all_the_same: bool) -> Result<()> {
+    let force: &[&str] = if all_the_same { &["--force"] } else { &[] };
+    super::run_to_its_end("herdr", &[&["worktree", "remove", "--workspace", space], force].concat()).map(drop)
+}
+
+/// Shows the user a message, wherever they are in herdr.
+pub fn notify(title: &str, text: &str) -> Result<()> {
+    run("herdr", &["notification", "show", title, "--body", text]).map(drop)
+}
+
 pub fn first_pane(space: &str) -> Result<Option<String>> {
     let all = super::json("herdr", &["pane", "list", "--workspace", space])?;
     Ok(all.pointer("/result/panes/0/pane_id").and_then(Value::as_str).map(str::to_owned))
@@ -219,8 +240,10 @@ pub fn label(pane: &str, name: &str, text: &str) -> Result<()> {
     run("herdr", &["pane", "report-metadata", pane, "--source", LABELS, "--token", &label, "--ttl-ms", "7200000"]).map(drop)
 }
 
+/// It goes by itself some day, so this waits only for a moment: Claude Code gives a hook 20 seconds, for all that it does.
 pub fn drop_label(pane: &str, name: &str) -> Result<()> {
-    run("herdr", &["pane", "report-metadata", pane, "--source", LABELS, "--clear-token", name]).map(drop)
+    let args = ["pane", "report-metadata", pane, "--source", LABELS, "--clear-token", name];
+    super::output_within(Duration::from_secs(5), "herdr", &args).map(drop)
 }
 
 /// What a pane shows now.
@@ -251,6 +274,7 @@ impl Space {
             repo: text(&tree["repo_key"]),
             linked: tree["is_linked_worktree"] == true,
             path: text(&tree["checkout_path"]),
+            status: text(&space["agent_status"]),
         }
     }
 }
@@ -275,6 +299,7 @@ impl Agent {
             session: agent["agent_session"]["value"].as_str().unwrap_or("None").to_owned(),
             title: text("terminal_title_stripped").unwrap_or_default(),
             changes: agent["state_change_seq"].clone(),
+            turns: agent["completion_seq"].as_i64(),
             reviewers: agent["tokens"]
                 .as_object()
                 .into_iter()

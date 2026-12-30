@@ -1,0 +1,186 @@
+//! `heel sweep`: the worktrees of the repository's topics, each with whether it can go, and the removal of those that can. What it does
+//! with which words is at the top of the heel-cleanup skill's sweep.sh, which runs it.
+
+mod data;
+pub mod logic;
+mod view;
+
+use crate::ask::{herdr, set, Result};
+use crate::print;
+use crate::start::Stop;
+use data::Place;
+use logic::{Call, Did, Judged, Tree, Verdict};
+use std::process::exit;
+
+/// It says each thing as soon as it's so: all of them can take a while, and what was removed is gone, whatever comes after it.
+type Say<'a> = &'a mut dyn FnMut(&str);
+
+pub fn run(words: &[&str]) -> ! {
+    let Err(Stop(why, status)) = sweep(words, set("HEEL_LEAD_TURN").as_deref(), &mut print) else { exit(0) };
+    said(&why);
+    exit(status)
+}
+
+/// What went wrong, if there is more to say than what was printed.
+pub fn said(why: &str) {
+    if !why.is_empty() {
+        eprintln!("{}{why}", if why == view::USAGE { "" } else { "sweep.sh: " });
+    }
+}
+
+/// What was found, or it says on the side what gave no answer.
+fn told<T>(found: Result<T>) -> Option<T> {
+    found.map_err(|failed| said(&failed.to_string())).ok()
+}
+
+/// `lead_turn`: that agent's last turn, as cleanup.sh saw it. If it had another one by now, its topic stays.
+pub fn sweep(words: &[&str], lead_turn: Option<&str>, say: Say) -> std::result::Result<(), Stop> {
+    let call = logic::call(words).ok_or_else(|| Stop(view::USAGE.to_owned(), 2))?;
+    let place = Place::here(if let Call::Check(_, but) = call { but } else { None })?;
+    let trees = place.trees()?;
+    let find = |name: &str| logic::find(&trees, name, data::branch);
+    match call {
+        Call::List => {
+            for tree in &trees {
+                say(&view::line(tree, told(place.judge(tree)).as_ref(), &place.into));
+            }
+        }
+        Call::Check(name, _) => {
+            let Some(tree) = find(name) else {
+                say(&view::no_topic(name));
+                return Err(Stop(String::new(), 1));
+            };
+            return if check(&place, tree, say)? { Ok(()) } else { Err(Stop(String::new(), 1)) };
+        }
+        Call::Remove(ref names) => {
+            for name in names {
+                name_goes(&place, find(name), name, Why::Named, lead_turn, say)?;
+            }
+        }
+        Call::Drop(name, state) => name_goes(&place, find(name), name, Why::Dropped(state), lead_turn, say)?,
+        Call::RemoveDone => {
+            let mut all_well = true;
+            for tree in &trees {
+                // One that fails must not keep the others from being cleaned up.
+                match remove(&place, tree, &Why::Done, lead_turn) {
+                    // Those stay as they should.
+                    Ok(Did::Left(_) | Did::Busy) => {}
+                    Ok(did) => say(&view::did(tree, &did, &place.into)),
+                    Err(failed) => {
+                        said(&failed.to_string());
+                        all_well = false;
+                    }
+                }
+            }
+            return if all_well { Ok(()) } else { Err(Stop(String::new(), 1)) };
+        }
+    }
+    let more = data::waiting();
+    eprint!("{}", more.words);
+    String::from_utf8_lossy(&more.out).lines().for_each(say);
+    Ok(())
+}
+
+/// Whether it's done. If not, it says what would be lost without it.
+fn check(place: &Place, tree: &Tree, say: Say) -> Result<bool> {
+    let Some(judged) = told(place.judge(tree)) else {
+        say(&view::unknown(tree));
+        return Ok(false);
+    };
+    let (verdict, why) = (judged.reason.verdict(), view::reason(&judged.reason, &place.into));
+    // A lead that asks for itself has nobody to read it: the user decides, as with one that isn't finished.
+    if verdict == Verdict::Done || verdict == Verdict::Read && place.but.is_none() {
+        let own = told(place.own_ignored(tree));
+        say(&own.as_ref().map_or_else(|| view::unknown(tree), |own| view::is_done(tree, &why, own)));
+        return Ok(own.is_some());
+    }
+    say(&view::isnt_done(tree, &why));
+    let Some(branch) = can_be_dropped(place, tree, &judged)? else {
+        say(view::NEVER);
+        return Ok(false);
+    };
+    // The state first: what changes while the rest is listed then stops the drop.
+    match state(place, tree, branch).and_then(|state| Ok((state, told(place.lost(tree, branch)).ok_or(None)?))) {
+        Ok((state, lost)) => say(&view::would_lose(&lost, &place.into, &state)),
+        Err(file) => say(&view::cant_drop(file.as_deref(), &why)),
+    }
+    Ok(false)
+}
+
+/// What the user can agree to lose. If nobody can tell that, it fails, with the file of a worker if that is why.
+fn state(place: &Place, tree: &Tree, branch: &str) -> std::result::Result<String, Option<String>> {
+    match told(place.unread(tree)).ok_or(None)? {
+        Some(file) => Err(Some(file)),
+        None => told(place.state(tree, branch)).ok_or(None),
+    }
+}
+
+/// Its branch, if it can go with the user's yes.
+fn can_be_dropped<'a>(place: &Place, tree: &Tree, judged: &'a Judged) -> Result<Option<&'a str>> {
+    Ok(if place.in_use(tree, judged.branch.as_deref())?.is_some() { None } else { judged.branch.as_deref() })
+}
+
+/// Why a topic goes.
+#[derive(PartialEq)]
+enum Why<'a> {
+    /// Somebody has named it, and with that has read what its lead waits for.
+    Named,
+    /// The hourly round found that nothing is open.
+    Done,
+    /// The user has agreed to lose all that it had in this state.
+    Dropped(&'a str),
+}
+
+fn name_goes(place: &Place, tree: Option<&Tree>, name: &str, why: Why, lead_turn: Option<&str>, say: Say) -> Result<()> {
+    let Some(tree) = tree else {
+        say(&view::no_topic(name));
+        return Ok(());
+    };
+    say(&view::did(tree, &remove(place, tree, &why, lead_turn)?, &place.into));
+    Ok(())
+}
+
+/// Removes it with its branches if it's done, or as the user has seen it. All of that is looked at again now: the look that somebody
+/// went by can be minutes old.
+fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Result<Did> {
+    // First of all: only these commits go, and not any that comes meanwhile.
+    let Some((head, pushed)) = told(place.commits(tree)) else { return Ok(Did::CantRead) };
+    let Some(judged) = told(place.judge(tree)) else { return Ok(Did::CantTell) };
+    let verdict = judged.reason.verdict();
+    let mut all_the_same = false;
+    if let (Why::Dropped(seen), true) = (why, verdict != Verdict::Done) {
+        let Some(branch) = told(can_be_dropped(place, tree, &judged)) else { return Ok(Did::CantTell) };
+        if let Some(branch) = branch {
+            match state(place, tree, branch) {
+                Ok(now) if now == *seen => all_the_same = true,
+                Ok(_) => return Ok(Did::Changed),
+                Err(file) => return Ok(Did::CantDrop(file)),
+            }
+        }
+    }
+    let goes = all_the_same || verdict == Verdict::Done || verdict == Verdict::Read && *why == Why::Named;
+    let Some(own) = told(place.own_ignored(tree)) else { return Ok(Did::CantTell) };
+    let agents = data::agents()?;
+    if lead_turn.is_some_and(|turn| logic::turn_of(&agents, turn.split(' ').next().unwrap_or_default()) != turn) {
+        return Ok(Did::Turned);
+    }
+    if !goes {
+        return Ok(Did::Left(judged));
+    }
+    if !logic::is_free(&agents, &tree.space, *why != Why::Done) {
+        return Ok(Did::Busy);
+    }
+    let Some(branch) = judged.branch else { return Ok(Did::Left(judged)) };
+    // Those that wait for it keep that it's merged: its branch, which tells that, goes now.
+    data::waiting();
+    // The user may have written there since they saw what would be lost: the state doesn't tell. Not for a lead that dropped its own topic,
+    // as their yes went to that one.
+    let talks = if all_the_same && lead_turn.is_none() { told(place.open_talks(tree, &branch)) } else { Some(vec![]) };
+    let Some(talks) = talks else { return Ok(Did::CantTell) };
+    herdr::remove_worktree(&tree.space, all_the_same)?;
+    let here = place.delete(&branch, &head);
+    Ok(Did::Removed { here, there: place.delete_there(&branch, pushed.as_deref()), own, talks })
+}
+
+#[cfg(test)]
+mod tests;

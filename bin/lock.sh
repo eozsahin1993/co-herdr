@@ -3,7 +3,7 @@
 # bin/installed.sh, and die.
 # shellcheck disable=SC2154  # that $data
 
-# started <pid>: when that process started, as a pid alone is used again later. As in sweep-loop.sh.
+# started <pid>: when that process started, as a pid alone is used again later. As in dashboard/src/ask/lock.rs.
 started() {
   if [[ -r /proc/$1/stat ]]; then sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20
   else TZ=UTC LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | sed 's/ *$//'; fi

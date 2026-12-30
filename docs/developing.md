@@ -64,6 +64,8 @@ refused then, as over https git would push the new commit, which nothing has che
   GitHub would show what failed there for the real one too, on its pull request.
 - **What fails by chance is named.** If a check failed in a try, and passes in the next one of the same files, the push says so.
 - **Without network or `gh`** such a push is refused.
+- **A message that names this Mac's home folder is refused**, as git writes a path into that of a merge by path: the repo is public. Merge a
+  branch by its name.
 - **A busy machine holds no push up.** What hasn't finished after 55 seconds is left to GitHub, and named. What fails gets a second try
   by itself, as it may only have been too slow, and is named then too. If that has no time either, the push doesn't go out.
 - **On the commit itself**, in a clone that is gone afterwards, with `main` merged in as CI does it. What isn't committed doesn't count.

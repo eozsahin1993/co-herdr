@@ -4,6 +4,7 @@
 //! herdr.rs, git.rs and github.rs give what they were told as the types of ../shared/. Nobody else runs these three:
 //! tests/test-windows.sh looks for it.
 
+pub mod beside;
 pub mod git;
 pub mod github;
 pub mod herdr;
@@ -116,18 +117,20 @@ fn apart(command: &mut Command) {
     unsafe { command.pre_exec(begins) };
 }
 
-/// How long one word of a command can be, in bytes. Linux has a limit for each. Elsewhere it's one for all of them and the environment,
-/// of which this leaves some for the others.
+/// How long one word of a command can be, in bytes. On Linux each may have so many, and all of them together far more: that much isn't
+/// asked for, as a program built with musl is told too little, whatever the kernel takes.
+#[cfg(target_os = "linux")]
+pub fn longest_word() -> usize {
+    128 * 1024 - 1
+}
+
+/// How long one word of a command can be, in bytes. The limit is for all of them and the environment, and this leaves some for the others.
+#[cfg(not(target_os = "linux"))]
 pub fn longest_word() -> usize {
     // SAFETY: it only asks for a number.
     let all = usize::try_from(unsafe { libc::sysconf(libc::_SC_ARG_MAX) }).unwrap_or(256 * 1024);
     let environment: usize = std::env::vars_os().map(|(name, value)| name.len() + value.len() + 10).sum();
-    let left = all.saturating_sub(environment + 16 * 1024);
-    if cfg!(target_os = "linux") {
-        left.min(128 * 1024 - 1)
-    } else {
-        left
-    }
+    all.saturating_sub(environment + 16 * 1024)
 }
 
 /// How a command ended.
@@ -163,6 +166,15 @@ pub fn set(name: &str) -> Option<String> {
     #[cfg(not(test))]
     let value = std::env::var(name).ok();
     value.filter(|value| !value.is_empty())
+}
+
+/// From here on, this program is in that folder. For a script, as `cd`.
+pub fn enter(folder: &str) -> Result<()> {
+    #[cfg(test)]
+    if crate::world::enters(folder) {
+        return Ok(());
+    }
+    std::env::set_current_dir(folder).map_err(|error| Failed::new(format!("cd {folder}"), Why::Broken(error.to_string())))
 }
 
 /// From here on, whoever is started doesn't get these from the environment. For a script, before it does anything else.
@@ -237,7 +249,7 @@ pub fn printed_to(file: &Path, folder: &str, command: &str, args: &[&str]) -> Re
 }
 
 /// Before it asks once more.
-fn pause(moment: Duration) {
+pub fn pause(moment: Duration) {
     #[cfg(test)]
     if crate::world::waits(moment) {
         return;
@@ -291,6 +303,11 @@ fn named(command: &str, args: &[&str]) -> String {
         name = name + " " + word;
     }
     name
+}
+
+/// How it ends, with all that it says, also if it fails, and however long that takes.
+pub fn to_its_end(command: &str, args: &[&str]) -> Result<End> {
+    end_within(DAY, Group::Ours, None, command, args)
 }
 
 /// How it ends, with all that it says, also if it fails. For one that may take only so long.
@@ -514,6 +531,7 @@ mod tests {
 
     #[test]
     fn the_longest_word_fits_into_a_command() {
+        assert!(longest_word() >= 128 * 1024 - 1, "whatever the environment has");
         let most = longest_word();
         assert!(most > 100_000, "{most}");
         run("true", &["agent", "prompt", &"a".repeat(most)]).unwrap();

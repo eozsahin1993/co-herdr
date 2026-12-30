@@ -350,6 +350,23 @@ fn without_herdr_it_still_counts() {
     assert_eq!(kept(&w), [false, true, false]);
 }
 
+/// Claude Code ends the hook after 20 seconds. A no that is lost then would leave an earlier ok.
+#[test]
+fn a_verdict_is_kept_before_herdr_is_asked_for_anything() {
+    let w = topic();
+    reads(&w, Coordinator, "a1", "check");
+    answers(&w, Coordinator, "a1", "verdict: ok", false);
+    reads(&w, Coordinator, "a2", "check");
+    let before = w.state().now;
+    let calls = w.calls().len();
+    w.says("herdr-hangs", "pane report-metadata");
+    assert_eq!(answers(&w, Coordinator, "a2", "verdict: fix", false), Vec::<Value>::new());
+    assert_eq!((kept(&w), w.state().now - before), ([false, false, true], 5.0));
+    let calls = w.calls().split_off(calls);
+    let git_has = calls.iter().rposition(|call| call.contains(" config ")).unwrap();
+    assert!(!calls[..=git_has].iter().any(|call| call.starts_with("herdr ")), "{calls:?}");
+}
+
 /// Without the hook it's told how. Its process is the one below its pane's shell, which has the number 100 here.
 #[test]
 fn another_kind_of_agent_ends_it_with_a_command() {

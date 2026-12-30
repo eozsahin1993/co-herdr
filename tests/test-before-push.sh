@@ -147,6 +147,14 @@ EOF
   equals "$(LC_ALL=C sort "$T/known" | diff - "$T/all")" ""
 }
 
+# git does that by itself where a branch is merged by its path.
+a_message_names_no_home_folder() {
+  made_up; script bin/apple.sh 'echo from apple # new'; git add -A
+  git commit -qm "Merge branch 'feat/y' of $HOME/worktrees/feat-y into feat/x"; script bin/pear.sh 'echo from pear'; save "more of it"
+  exits 1 git push origin feat/x; there feat/x ""; has "these messages name your home folder"; has "$(git rev-parse --short HEAD~1) Merge branch 'feat/y'"; lacks "more of it"
+  git reset -q --soft main; git commit -qm $'the same\n\nIt was in ~/worktrees before.'; passes git push origin feat/x; there feat/x "$(git rev-parse HEAD)"
+}
+
 # Such as those that a lead shows in a pull request. They have no history with main, whose files they don't have either.
 pictures_go_out_as_they_are() {
   local first
@@ -301,6 +309,7 @@ check only_claudes_pushes_of_branches_are_held
 check it_is_there_in_every_worktree_and_leaves_other_hooks_alone
 check the_nearest_checks_come_first
 check it_knows_every_check
+check a_message_names_no_home_folder
 check pictures_go_out_as_they_are
 check the_remote_can_have_any_name
 check what_takes_too_long_is_left_to_ci_and_named

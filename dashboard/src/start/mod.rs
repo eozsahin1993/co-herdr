@@ -74,9 +74,7 @@ fn start_worker(words: &[&str]) -> Done {
     if agents.iter().any(|agent| agent.name.as_ref() == Some(&name)) {
         return Err(view::is_taken(&name).into());
     }
-    if let Some((busy, max)) = place.is_full(&place.repo.of_its(&spaces, agents))? {
-        return Err(view::no_place(busy, max).into());
-    }
+    let _place = place.takes_place(&name, &spaces)?.map_err(|(busy, max)| view::no_place(busy, max))?;
     let model = model(&place, agent, "start-worker", Role::Worker, call.given)?;
     let start = place.starts(agent, &name, Role::Worker, &model, &place.folder).map_err(|why| view::refused(&why))?;
     let (tab, pane) = herdr::new_workers_tab(&space, &place.folder, call.tab)?;
