@@ -11,7 +11,7 @@ pub mod claude_meets;
 #[cfg_attr(not(test), allow(dead_code, reason = "for start-agent.sh, bin/heel and bin/resume.sh, once they have moved"))]
 pub mod claude_starts;
 #[path = "claude-talks.rs"]
-#[cfg_attr(not(test), allow(dead_code, reason = "for queue.sh, sweep.sh and bin/resume.sh, once they have moved"))]
+#[cfg_attr(not(test), allow(dead_code, reason = "for sweep.sh and bin/resume.sh, once they have moved"))]
 pub mod claude_talks;
 #[path = "claude-theme.rs"]
 pub mod claude_theme;
@@ -101,7 +101,6 @@ pub trait Agent: Sync {
 
     /// Whether a session in that folder was given the text, at that time or later, in seconds, by the agent's own record of its
     /// conversations. A start that was killed right after it sent the brief goes by this. In doubt no: then it's sent again.
-    #[cfg_attr(not(test), expect(dead_code, reason = "queue.sh is the first that needs it, once that has moved"))]
     fn was_told(&self, _folder: &str, _since: f64, _text: &str) -> bool {
         false
     }
