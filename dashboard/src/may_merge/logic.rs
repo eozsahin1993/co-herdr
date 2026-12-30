@@ -81,6 +81,8 @@ pub enum If {
     Other(Talk),
     /// What they answered to a question of its own.
     Answered(String),
+    /// Its lead was told something that it hasn't read.
+    Unread(String, String),
     /// An agent that can be its lead has no hook that writes down what the user wrote: its name, or else its pane.
     NoHook(Result<String, String>),
     NoHerdr,
@@ -132,6 +134,11 @@ pub fn by_talks(all: Vec<Talk>, topic: &Branch) -> Vec<Result<If, No>> {
 /// Its lead has gone on with those. Only the words can tell whether they are against this.
 pub fn by_answers(all: Vec<Talk>, topic: &Branch) -> Vec<If> {
     open(all, topic).filter(|talk| is_about(talk, &topic.name)).map(|talk| If::Answered(talk.line)).collect()
+}
+
+/// Only the coordinator knows whether that is for this merge, or for what comes after it.
+pub fn by_unread(all: Vec<Talk>, topic: &Branch) -> Vec<If> {
+    all.into_iter().filter(|talk| is_about(talk, &topic.name)).map(|talk| If::Unread(talk.agent, talk.line)).collect()
 }
 
 /// An agent that can be a lead of this repository, and the folder of its workspace: its shell can be in any other.

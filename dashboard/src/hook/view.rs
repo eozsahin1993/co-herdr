@@ -1,5 +1,7 @@
 //! What the hook says to the agent.
 
+use super::logic::Word;
+
 /// To one that is sent back, given where handover.sh is. As a note, which also has its turn go on: a refusal would look like an error
 /// in its pane.
 pub fn sent_back(handover: &str) -> String {
@@ -11,10 +13,25 @@ pub fn sent_back(handover: &str) -> String {
     )
 }
 
-/// Before what it was told and couldn't read in its pane.
-pub const KEPT: &str =
-    "This was sent to you, but couldn't be typed into your pane, or was lost there. It counts as if it had been typed \
-                        now:";
+/// What it was told and couldn't read in its pane, in the order in which it was told all of that. It must not take an older word for the
+/// newest one, only because it reads that last.
+pub fn kept(words: &[Word]) -> String {
+    let line = |(n, word): (usize, &Word)| {
+        let what = match word {
+            Word::New(at, text) => format!("told at {at}, and new to you:\n{text}"),
+            Word::Known(at, start) => format!("told at {at}, and you have it already: {start}"),
+            Word::Prompt => "the prompt that this comes with".to_owned(),
+            Word::Answer => "the user's answer that this comes with".to_owned(),
+        };
+        format!("\n\n{}. {what}", n + 1)
+    };
+    let lines: String = words.iter().enumerate().map(line).collect();
+    format!(
+        "Not all that you were told has reached you in that order: some of it couldn't be typed into your pane, or was lost there. Here it \
+         is, the oldest first. What is new to you counts like a prompt. But where two of these differ, the later one counts, and what \
+         the user has said counts before anything from the coordinator or your lead, whenever they said it.{lines}"
+    )
+}
 
 /// To one that is woken.
 pub const CUT_OFF: &str = "This session was started again while you were in the middle of what you were asked for. Background jobs \

@@ -133,6 +133,14 @@ fn the_same_again_takes_the_place_of_the_first() {
     }
 }
 
+/// It was kept, and so came before the first one. When that comes, its hook has to say which was later.
+#[test]
+fn what_was_read_stays_while_an_earlier_one_can_come() {
+    let (_w, file) = lead("working", &json!([{"n": 1, "read": 5}, {"n": 2, "text": "a"}, {"n": 3, "text": "b", "read": 6}]));
+    assert_eq!(tells("feat-x", TEXT), Ok(Told::Queued));
+    assert_eq!(all(&file), [(2, false, false), (3, false, true), (4, false, false)]);
+}
+
 /// Then nobody would ever say that it was read.
 #[test]
 fn without_a_hook_its_just_typed() {

@@ -50,12 +50,15 @@ impl<'a> Its<'a> {
         turns::change(&self.file, change).map_err(|failed| No::Failed(failed.to_string()))
     }
 
-    /// Writes that down for its hook, in place of those that it has read, and of the same one if it's sent again. Its number.
+    /// Writes that down for its hook, in place of those that it has read, and of the same one if it's sent again. But one that it has read
+    /// before an earlier one stays until that has come, as its hook then says which was later. Its number.
     pub fn writes(&self, text: &str) -> Result<i64, No> {
         let mut n = 1;
         self.changes(|record| {
             n += record.orders.iter().filter_map(|order| order.n).max().unwrap_or(0);
-            record.orders.retain(|order| order.read.is_none() && order.text.as_deref() != Some(text));
+            record.orders.retain(|order| order.read.is_some() || order.text.as_deref() != Some(text));
+            let first = record.unread().filter_map(|order| order.n).min();
+            record.orders.retain(|order| first.is_some_and(|first| order.n >= Some(first)));
             let new = Order { n: Some(n), at: Some(now()), text: Some(text.to_owned()), kept: true, ..Order::default() };
             record.orders.push(new);
         })?;

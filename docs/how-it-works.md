@@ -158,8 +158,9 @@ scheduled prompt that Claude Code doesn't list as one, or sends in other words, 
 
 What the coordinator tells a lead with `tell-agent.sh` is written down first, and then typed into its pane. The lead's hook sees each
 prompt as it comes, and marks it as read. herdr doesn't type into a pane with a question open, and a restart loses what wasn't read
-there: then the hook gives it to the lead itself, with your next prompt or answer or at the end of its turn. Until it's read, the lead doesn't
-count as through, and `wait-agent.sh` says so.
+there: then the hook gives it to the lead itself, with your next prompt or answer or at the end of its turn. It says when it was told
+that and what came later: where they differ, the later word counts, and yours before the coordinator's. Until it's read, the lead
+doesn't count as through, and `wait-agent.sh` and `may-merge.sh` say so.
 
 `wait-agent.sh` also waits out an agent's own background jobs, and a wake-up that is due once, so "I'll let you know when the run ends" doesn't count as
 finished. `watch-ci.sh` waits for every workflow of the commit, and says `success` only if none went wrong. It goes through `gh run list`, which works even with tokens that can't read `gh pr checks`.

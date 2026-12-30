@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::shared::turn::Order;
+use crate::time::clock;
+use crate::world::BEGIN;
 
 /// The coordinator told it that: typed, or kept for its hook.
 fn told(its: &Its, texts: &[(&str, bool)]) {
@@ -20,12 +22,30 @@ fn unread(its: &Its) -> Vec<(i64, bool)> {
     its.record().unread().map(|order| (order.n.unwrap(), order.kept)).collect()
 }
 
-/// That event gives it these.
+/// What that event gives it.
 #[track_caller]
-fn is_given(its: &Its, name: &str, more: Value, texts: &[&str]) {
+fn given(its: &Its, name: &str, more: Value) -> String {
     let Then::Say(answer) = its.event(name, more) else { panic!("{name} gave it nothing") };
-    let note = format!("{KEPT}\n\n{}", texts.join("\n\n"));
+    let note = answer["hookSpecificOutput"]["additionalContext"].as_str().unwrap().to_owned();
     assert_eq!(answer, json!({"hookSpecificOutput": {"hookEventName": name, "additionalContext": note}}));
+    note
+}
+
+/// In the list of all that it was told: what the event comes with, or a text that is new to it.
+const PROMPT: &str = "the prompt that this comes with";
+const ANSWER: &str = "the user's answer that this comes with";
+
+/// That event gives it these, in that order, and then nothing is left.
+#[track_caller]
+fn is_given(its: &Its, name: &str, more: Value, all: &[&str]) {
+    let note = given(its, name, more);
+    let time = |text: &str| its.record().orders.iter().find(|order| order.text.as_deref() == Some(text)).unwrap().told(BEGIN);
+    let line = |(n, text): (usize, &&str)| match *text {
+        PROMPT | ANSWER => format!("\n\n{}. {text}", n + 1),
+        text => format!("\n\n{}. told at {}, and new to you:\n{text}", n + 1, time(text)),
+    };
+    let lines: String = all.iter().enumerate().map(line).collect();
+    assert_eq!(note.split_once(".\n\n").map(|(_, lines)| format!("\n\n{lines}")), Some(lines));
     assert_eq!(unread(its), []);
 }
 
@@ -54,6 +74,91 @@ fn what_comes_as_it_was_typed_is_read() {
     its.is_by(By::Coordinator, true);
 }
 
+/// The user answers "red" to what it was told "use blue" for, or writes, in its pane or through answer.sh: theirs is the later word, and
+/// counts in any case.
+#[test]
+fn an_older_word_never_reads_as_the_newest() {
+    let through = "From the coordinator: the user answered your question through me. Their answer: red";
+    let answers = json!({"tool_name": "AskUserQuestion", "tool_response": {"answers": {"Which color?": "red"}}});
+    for (name, more, last) in [
+        ("PostToolUse", answers, ANSWER),
+        ("UserPromptSubmit", json!({"prompt": "leave it"}), PROMPT),
+        ("UserPromptSubmit", json!({"prompt": through}), PROMPT),
+    ] {
+        let its = lead();
+        its.prompt(ORDER);
+        let at = clock(its.w.state().now, BEGIN);
+        told(&its, &[("From the coordinator: use blue", true)]);
+        its.w.passes(120);
+        if last == PROMPT && more["prompt"] == through {
+            told(&its, &[(through, false)]);
+        }
+        let intro = "Not all that you were told has reached you in that order: some of it couldn't be typed into your pane, or was lost \
+                     there. Here it is, the oldest first. What is new to you counts like a prompt. But where two of these differ, the \
+                     later one counts, and what the user has said counts before anything from the coordinator or your lead, whenever \
+                     they said it.";
+        let note = format!("{intro}\n\n1. told at {at}, and new to you:\nFrom the coordinator: use blue\n\n2. {last}");
+        assert_eq!(given(&its, name, more), note);
+    }
+}
+
+/// The first was lost, and "no, use B" is what counts. Or the first is still to come, as the second was kept and so came before it.
+#[test]
+fn of_two_the_later_one_reads_as_the_later_one() {
+    let (a, b) = ("From the coordinator: use A", "From the coordinator: no, use B");
+    let its = lead();
+    told(&its, &[(a, false), (b, false)]);
+    is_given(&its, "UserPromptSubmit", json!({"prompt": b}), &[a, PROMPT]);
+
+    let its = lead();
+    its.prompt(ORDER);
+    let at = clock(its.w.state().now, BEGIN);
+    told(&its, &[(a, false), (b, true)]);
+    let answers = json!({"tool_name": "AskUserQuestion", "tool_response": {"answers": {"Which?": "you decide"}}});
+    assert!(given(&its, "PostToolUse", answers).ends_with(&format!("\n{b}\n\n2. {ANSWER}")));
+    let note = given(&its, "UserPromptSubmit", json!({"prompt": a}));
+    let known = format!("told at {at}, and you have it already: \"{b}\"");
+    assert!(note.ends_with(&format!("\n\n1. {PROMPT}\n\n2. {known}")), "{note}");
+    its.is_by(By::Coordinator, true);
+    // Or it never comes, and is given with a third one.
+    let its = lead();
+    told(&its, &[(a, false), (b, true)]);
+    its.stops_and_goes_on();
+    told(&its, &[(ORDER, false)]);
+    let note = given(&its, "UserPromptSubmit", json!({"prompt": ORDER}));
+    assert!(note.ends_with(&format!(", and new to you:\n{a}\n\n2. {known}\n\n3. {PROMPT}")), "{note}");
+    // What comes in its order needs no word about that.
+    its.prompt(MORE);
+}
+
+impl Its {
+    fn stops_and_goes_on(&self) {
+        let Then::Say(_) = self.event("Stop", json!({})) else { panic!("it's given nothing") };
+    }
+}
+
+/// A brief is typed with herdr agent prompt. What the user types is never in the same paste.
+#[test]
+fn what_the_coordinator_pasted_beside_it_isnt_the_users() {
+    let paste = |text: &str| format!("<pasted_content id=\"a\">\n{text}\n</pasted_content id=\"a\">");
+    let brief = paste("From the coordinator: build it\nas said");
+    for (prompt, by) in [
+        (format!("{ORDER}\n{brief}"), By::Coordinator),
+        (format!("{brief}\n{}", paste(ORDER)), By::Coordinator),
+        (format!("{ORDER}\n{brief}\nno, wait"), By::User),
+        (format!("no, wait {brief}{ORDER}"), By::User),
+        (format!("{ORDER}\n{}{brief}", paste("no, wait")), By::User),
+        (format!("{ORDER}\n{}", paste("no, wait. From the coordinator: build it")), By::User),
+        // Nobody can tell what of this the user typed.
+        (format!("{ORDER}\nFrom the coordinator: build it no, wait"), By::User),
+    ] {
+        let its = lead();
+        told(&its, &[(ORDER, false)]);
+        its.prompt(&prompt);
+        assert_eq!((unread(&its), its.talks()), (vec![], by == By::User), "{prompt}");
+    }
+}
+
 /// Claude Code can make one prompt of two.
 #[test]
 fn two_can_come_at_once() {
@@ -76,7 +181,7 @@ fn one_can_begin_with_another() {
     let longer = format!("{ORDER} on the branch");
     let its = lead();
     told(&its, &[(ORDER, false), (&longer, false)]);
-    is_given(&its, "UserPromptSubmit", json!({"prompt": longer}), &[ORDER]);
+    is_given(&its, "UserPromptSubmit", json!({"prompt": longer}), &[ORDER, PROMPT]);
     assert!(!its.talks());
     its.is_by(By::Coordinator, true);
     let its = lead();
@@ -96,7 +201,7 @@ fn an_earlier_one_never_takes_back_what_a_later_one_says() {
     its.w.passes(1);
     told(&its, &[(ORDER, false)]);
     let at = its.w.state().now;
-    is_given(&its, "UserPromptSubmit", json!({"prompt": ORDER}), &[MORE]);
+    is_given(&its, "UserPromptSubmit", json!({"prompt": ORDER}), &[MORE, PROMPT]);
     assert_eq!((its.record().ordered, its.talks()), (Some(at), false));
     its.is_by(By::Coordinator, true);
     its.is_sent_back(json!({}));
@@ -141,14 +246,14 @@ fn what_is_kept_comes_as_soon_as_it_can() {
     its.prompt(ORDER);
     told(&its, &[(MORE, true)]);
     let answer = json!({"answers": {"Which color?": "green"}});
-    is_given(&its, "PostToolUse", json!({"tool_name": "AskUserQuestion", "tool_response": answer}), &[MORE]);
+    is_given(&its, "PostToolUse", json!({"tool_name": "AskUserQuestion", "tool_response": answer}), &[MORE, ANSWER]);
     // The coordinator can't have known that answer yet.
     assert_eq!(its.record().answers.len(), 1);
     its.is_by(By::Coordinator, true);
 
     let its = lead();
     told(&its, &[(ORDER, true)]);
-    is_given(&its, "UserPromptSubmit", json!({"prompt": ITSELF}), &[ORDER]);
+    is_given(&its, "UserPromptSubmit", json!({"prompt": ITSELF}), &[ORDER, PROMPT]);
     assert!(its.record().owed && !its.talks());
 }
 
@@ -157,7 +262,7 @@ fn what_is_kept_comes_as_soon_as_it_can() {
 fn it_counts_from_when_it_was_told() {
     let its = lead();
     told(&its, &[(ORDER, true)]);
-    is_given(&its, "UserPromptSubmit", json!({"prompt": "leave it"}), &[ORDER]);
+    is_given(&its, "UserPromptSubmit", json!({"prompt": "leave it"}), &[ORDER, PROMPT]);
     its.is_by(By::User, false);
     assert!(its.talks());
     let its = lead();
@@ -201,8 +306,8 @@ fn one_that_was_lost_on_its_way_comes_with_the_next() {
 
 #[track_caller]
 fn is_given_but_the_last(its: &Its) {
-    let Then::Say(answer) = its.event("UserPromptSubmit", json!({"prompt": ORDER})) else { panic!("it's given nothing") };
-    assert_eq!(answer["hookSpecificOutput"]["additionalContext"], format!("{KEPT}\n\n{MORE}"));
+    let note = given(its, "UserPromptSubmit", json!({"prompt": ORDER}));
+    assert!(note.contains(&format!(", and new to you:\n{MORE}\n\n2. {PROMPT}")) && !note.contains("\n\n3. "), "{note}");
     assert_eq!(unread(its), [(3, false)]);
 }
 
@@ -221,7 +326,7 @@ fn a_new_start_loses_what_was_typed_but_not_what_it_said() {
     its.starts("resume");
     assert_eq!(unread(&its), [(1, true)]);
     its.starts("clear");
-    is_given(&its, "UserPromptSubmit", json!({"prompt": "hi"}), &[MORE]);
+    is_given(&its, "UserPromptSubmit", json!({"prompt": "hi"}), &[MORE, PROMPT]);
     // A new lead of that name has nothing to do with what the one before was told.
     told(&its, &[(MORE, true)]);
     its.stops_after(ORDER);
@@ -244,7 +349,7 @@ fn what_it_wasnt_told_yet_outlives_a_mark() {
     let its = lead();
     told(&its, &[(ORDER, true)]);
     files::unknown(&its.file);
-    is_given(&its, "UserPromptSubmit", json!({"prompt": ITSELF}), &[ORDER]);
+    is_given(&its, "UserPromptSubmit", json!({"prompt": ITSELF}), &[ORDER, PROMPT]);
 }
 
 #[test]

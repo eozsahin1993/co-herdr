@@ -106,6 +106,7 @@ pub fn only_if(only: &If, branch: &str) -> String {
             format!("that isn't about this topic: {} has {}, and {}", talk.lead, talk.branches.join(", "), talk.line)
         }
         If::Answered(line) => format!("this says nothing against merging: {line}"),
+        If::Unread(name, line) => format!("{name} needn't read this before the merge: {line}"),
         If::NoHook(Ok(name)) => format!(
             "the user hasn't written to {name} since you did: it has no hook that writes that down, so look with wait-agent.sh {name} \
              --now"

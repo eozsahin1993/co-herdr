@@ -1,7 +1,7 @@
 //! What the hook is given and asks for: Claude Code's event, what agents/claude.sh and herdr have set for the session, git for the
 //! branch, and what is written down. It's also what writes that, and what tells herdr.
 
-use super::logic::{after, along, as_one, event, is_sent_back, may_owe, read, words, Event, Then, Who};
+use super::logic::{after, along, as_one, event, is_sent_back, may_owe, read, words, Event, Then, Who, Word};
 use crate::ask::{git, herdr, run_on, turns};
 use crate::settings::{in_force, logic::catalog::Key};
 use crate::shared::turn::Role;
@@ -30,13 +30,13 @@ pub struct Hook {
     pub pause: Duration,
     /// What one that is sent back is told.
     pub note: String,
-    /// What comes before that what it was told and couldn't read in its pane.
-    pub kept: &'static str,
+    /// How it's given what it was told and couldn't read in its pane.
+    pub kept: fn(&[Word]) -> String,
 }
 
 impl Hook {
     /// As it's called now.
-    pub fn called(note: String, kept: &'static str) -> Self {
+    pub fn called(note: String, kept: fn(&[Word]) -> String) -> Self {
         let set = |name| env::var(name).ok().filter(|value| !value.is_empty());
         let mut input = vec![];
         let _ = io::stdin().read_to_end(&mut input);
@@ -115,7 +115,7 @@ impl Hook {
             Ok(()) if goes_on => return Some(along("Stop", &self.note)),
             Ok(()) if !given.is_empty() => {
                 let name = input["hook_event_name"].as_str().unwrap_or_default();
-                return Some(along(name, &format!("{}\n\n{}", self.kept, given.join("\n\n"))));
+                return Some(along(name, &(self.kept)(&given)));
             }
             Ok(()) => {}
             // Any other end of a session changes nothing that somebody goes by.

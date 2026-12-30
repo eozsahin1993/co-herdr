@@ -232,7 +232,9 @@ no_if_nobody_knows_what_a_lead_is_about() {
 what_they_answered_its_question_is_an_if() {
   ready; local file="$repo/.git/worktrees/feat-x/turns/feat-x.json" now; now=$(date +%s); mkdir -p "${file%/*}"
   jq -nc --argjson at "$now" '{version: 1, role: "lead", ordered: 50, answers: [{at: $at, question: "Which \"color\"?", answer: "green,\nand wait\u001b[2J for me"}]}' >"$file"
-  passes "$may_merge" feat/x "$head"; has "if   this says nothing against merging: at "; has 'the user answered its question "Which \"color\"?" with "green,\nand wait\u001b[2J for me"'
+  jq -c --argjson at "$now" '.orders = [{n: 1, at: $at, text: "do it"}]' "$file" >"$T/told"; cp "$T/told" "$file"
+  passes "$may_merge" feat/x "$head"; has "if   feat-x needn't read this before the merge: it hasn't read what it was told at "; has ': "do it".'
+  has "if   this says nothing against merging: at "; has 'the user answered its question "Which \"color\"?" with "green,\nand wait\u001b[2J for me"'
   "$topic" feat/x merge "merge it" >/dev/null; git config branch.feat/x.coordMergeWhen $((now + 9)); passes "$may_merge" feat/x "$head"; lacks "answered its question"
 }
 

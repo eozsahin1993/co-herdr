@@ -50,7 +50,7 @@ a_blocked_one_gets_it_with_the_users_answer() {
   passes "$tell" feat-x "use blue"; has "feat-x is blocked, so it's kept"; not_called "agent prompt"
   its event PostToolUse '{tool_name: "AskUserQuestion", tool_response: {answers: {"Which one?": "red"}}}'
   equals "$(jq -r .hookSpecificOutput.hookEventName <<<"$out")" PostToolUse
-  [[ $(jq -r .hookSpecificOutput.additionalContext <<<"$out") == *$'\n\nFrom the coordinator: use blue' ]] || fail "$out"
+  [[ $(jq -r .hookSpecificOutput.additionalContext <<<"$out") == *$', and new to you:\nFrom the coordinator: use blue\n\n2. the user\'s answer that this comes with' ]] || fail "$out"
   equals "$(orders)" '[[1,true,true]]'
 }
 
@@ -64,7 +64,12 @@ an_answer_goes_the_same_way() {
   lead; asks; now_is blocked; pane
   screen w1 $'Which one?\n❯ 1. Blue\n  2. Red\n\nEnter to select · ↑/↓ to navigate · Esc to\ncancel'
   passes "$watch/answer.sh" feat-x "blue"; equals "$out" "feat-x has the answer"
-  equals "$(orders)" '[[1,false,true]]'
+  equals "$(orders)" '[[1,false,true]]'; equals "$(cat "$ITS_FILE.given")" ""
+  # What was kept for it is older than that.
+  now_is blocked; passes "$tell" feat-x "use blue"
+  screen w1 $'Which one?\n❯ 1. Blue\n  2. Red\n\nEnter to select · ↑/↓ to navigate · Esc to\ncancel'
+  passes "$watch/answer.sh" feat-x "red"; equals "$out" "feat-x has the answer"
+  [[ $(jq -r .hookSpecificOutput.additionalContext "$ITS_FILE.given") == *$', and new to you:\nFrom the coordinator: use blue\n\n2. the prompt that this comes with' ]] || fail "$(cat "$ITS_FILE.given")"
 }
 
 wrong_calls_are_refused() {

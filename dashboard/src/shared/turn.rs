@@ -203,9 +203,18 @@ impl Answer {
 }
 
 impl Order {
+    /// When it was told that, as people read it.
+    pub fn told(&self, now: f64) -> String {
+        self.at.map_or("some time".to_owned(), |at| clock(at, now))
+    }
+
+    /// How it begins, in quotes.
+    pub fn start(&self) -> String {
+        json!(self.text.as_deref().unwrap_or_default().chars().take(ORDER).collect::<String>()).to_string()
+    }
+
     fn line(&self, now: f64) -> String {
-        let at = self.at.map_or("some time".to_owned(), |at| clock(at, now));
-        let text = json!(self.text.as_deref().unwrap_or_default().chars().take(ORDER).collect::<String>());
+        let (at, text) = (self.told(now), self.start());
         let then = if self.kept {
             "It gets that with its next prompt, with the user's answer or at the end of its turn"
         } else {
@@ -416,6 +425,19 @@ pub fn talks(all: &[Its], now: f64) -> Vec<Talk> {
         Some(Talk { agent: agent.clone(), lead: lead.clone(), branches: its.branches.clone(), when: when.floor(), line })
     };
     all.iter().filter_map(talk).collect()
+}
+
+/// What each lead of these was told and hasn't read yet.
+pub fn unread(all: &[Its], now: f64) -> Vec<Talk> {
+    let of = |its: &Its| {
+        let lines = its.notes.record().map(|record| record.unread_lines(now)).unwrap_or_default();
+        let talk = |line| {
+            let (agent, lead, branches) = (its.agent.clone(), its.lead.clone(), its.branches.clone());
+            Talk { agent, lead, branches, when: now, line }
+        };
+        lines.into_iter().map(talk).collect::<Vec<_>>()
+    };
+    all.iter().filter(|its| its.agent == its.lead).flat_map(of).collect()
 }
 
 /// What the user answered to questions of these, in their panes. Each has gone on with it.
