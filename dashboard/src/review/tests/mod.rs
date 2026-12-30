@@ -1042,6 +1042,15 @@ fn a_reviewer_that_never_saw_its_first_line_is_told_of() {
     // Once, and it counts for nothing.
     assert_eq!(event(&w, Lead, "Stop", other()), [] as [Value; 0]);
     assert_eq!((kept(&w), open(&w)), (NOTHING, (0, 0)));
+    // It would be told at the end of each turn, if it can't be written down that it was.
+    by_lead_without_a_reader(&w);
+    let folder = w.folder().join("heel/state/reviews");
+    let may_write = |mode| fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+    may_write(0o500);
+    let told = event(&w, Lead, "Stop", running(&[]));
+    may_write(0o700);
+    assert!(told.iter().all(|told| told["decision"] != "block"), "{told:?}");
+    assert_eq!(event(&w, Lead, "Stop", running(&[]))[0]["decision"], "block");
     // Not while it runs and has seen it, nor when the user has stopped all.
     reads(&w, Lead, "a1", "diff");
     w.passes(60);

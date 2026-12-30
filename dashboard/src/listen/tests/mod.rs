@@ -388,6 +388,8 @@ fn ci_isnt_forgotten_if_github_gives_no_answer() {
     w.without("gh-down");
     assert!(looks_for(95));
     assert_eq!(lines, [format!("main {MAIN} failure 7 checks")]);
+    assert_eq!((w.called("gh run list "), w.called("gh run list -R ")), (1, 0));
+    assert!(w.calls().iter().any(|call| call.contains(" -R example/app --branch main ")), "{:?}", w.calls());
     // Not for good.
     asks("main");
     w.with("gh-down");
@@ -505,6 +507,7 @@ fn what_cant_be_written_down_is_said_once() {
     });
     assert!(failed.is_err());
     assert_eq!(lines, ["feat-x blocked"]);
+    assert!(w.state().now - BEGIN < 10.0, "it went on");
 }
 
 #[test]

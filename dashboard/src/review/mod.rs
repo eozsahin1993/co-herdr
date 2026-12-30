@@ -167,15 +167,12 @@ fn ended(event: &Event) -> Vec<Value> {
     let open = data::open();
     if event.name() == "SubagentStop" {
         let Some(its) = latest(&open, event.subagents_transcript()) else { return vec![] };
-        let answer = answered(its, event);
-        if answer.as_ref().is_none_or(|answer| answer["decision"] != "block") {
-            // It has the change once more, as when it didn't see all of it at first: that one has the verdict.
-            let is_older = |(id, review): &&Open| *id != its.0 && !review.ended && !review.told && review.said.is_none();
-            for (id, _) in open.iter().filter(is_older).filter(|(id, _)| data::is_in(id, event.subagents_transcript())) {
-                let _ = done(id, None);
-            }
+        // It has the change once more, as when it didn't see all of it at first: that one gets the verdict.
+        let is_older = |(id, review): &&Open| *id != its.0 && !review.ended && !review.told && review.said.is_none();
+        for (id, _) in open.iter().filter(is_older).filter(|(id, _)| data::is_in(id, event.subagents_transcript())) {
+            let _ = done(id, None);
         }
-        return answer.into_iter().collect();
+        return answered(its, event).into_iter().collect();
     }
     let mut told = vec![];
     for one in &open {
