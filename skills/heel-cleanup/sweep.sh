@@ -135,14 +135,17 @@ pulls_of() {
     done <<<"$(use_agent "$default_agent" && agent_pulls "$id")"
   done
 }
-# unread_of <path>: the file of a worker there that is empty or broken: nobody knows then which session it was, nor what the user wrote
-# to it, and once the file is gone nothing asks for that any more. If the lead's own is, turn_talks or turn_left_open says so.
+# unread_of <path>: what to do about the file of a worker there that is empty or broken, or nothing. Nobody knows then which session it was,
+# nor what the user wrote to it, and once the file is gone nothing asks for that any more. If the lead's own is, turn_talks or
+# turn_left_open says so.
 unread_of() {
   local git file
   git=$(git -C "$1" rev-parse --absolute-git-dir) || return 1
   for file in "$git"/turns/*.json; do
     [[ -e $file && $file != *.settings.json && $file != */"$(basename "$1").json" ]] || continue
-    [[ $(turn_still "$file" true) == true ]] || { echo "$file"; return; }
+    [[ $(turn_still "$file" true) == true ]] || {
+      echo "nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are settled, delete that: $file"; return
+    }
   done
 }
 # more_of <path> <branch>: what else its lead has open, or nothing: "keep" and a pull request from another branch or that a worker's
@@ -160,9 +163,7 @@ more_of() {
   noted=$(git config --get-regexp '^branch\..*\.coordlead$') || [[ $? == 1 ]] || return 1  # 1: there is none
   names=$({ tr ' ' '\n' <<<"$names"; awk -v lead="$lead" '$2 == lead { sub(/^branch\./, "", $1); sub(/\.coordlead$/, "", $1); print $1 }' <<<"$noted"; } | sort -u)
   unread=$(unread_of "$1") || return 1
-  if [[ -n $unread ]]; then
-    printf "keep\\tnobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are settled, delete that: %s\\n" "$unread"; return
-  fi
+  if [[ -n $unread ]]; then printf 'keep\t%s\n' "$unread"; return; fi
   names+=$'\n'$(pulls_of "$1") || return 1
   while IFS= read -r name; do
     if [[ -z $name || $name == "$2" || $name == "$default" ]] || grep -qxF -- "$name" <<<"$others"; then continue; fi
@@ -248,8 +249,8 @@ contents() {
 }
 
 # state_of <path> <branch>: a short sum of all that lost says, which changes with any commit, there or on
-# GitHub, with what is in its files, with a hold, and with its pull request. Fails with a worker's file that can't be read: that is
-# the reason then, and what else speaks for the topic isn't said, such as what the user wrote to its lead.
+# GitHub, with what is in its files, with a hold, and with its pull request. Fails with a worker's file that can't be read: what the
+# user wrote, to that or to the lead, may be lost then too, and nothing here says so.
 state_of() {
   local open unread
   unread=$(unread_of "$1") && [[ -z $unread ]] || return 1
@@ -294,7 +295,7 @@ lost() {
 
 # check_topic <workspace> <agent status> <path> <label>: see --check above.
 check_topic() {
-  local ws=$1 status=$2 path=$3 label=$4 verdict branch reason used gone state own
+  local ws=$1 status=$2 path=$3 label=$4 verdict branch reason used gone state own unread
   if [[ -n $but ]]; then
     status=$(herdr agent list | jq -r --arg ws "$ws" --arg but "$but" '
       [.result.agents[] | select(.workspace_id == $ws and .pane_id != $but) | .agent_status]
@@ -313,7 +314,11 @@ check_topic() {
   if [[ -n $used || $branch == "(detached)" ]]; then echo "it can't be dropped while that is so"; return 1; fi
   # The state first: what changes while the rest is listed then stops the drop.
   if ! state=$(state_of "$path" "$branch") || ! gone=$(lost "$path" "$branch"); then
-    echo "can't tell all that would be lost, so it can't be dropped"; return 1
+    unread=$(unread_of "$path") || unread=""
+    if [[ -z $unread ]]; then echo "can't tell all that would be lost, so it can't be dropped"
+    elif [[ $unread == "$reason" ]]; then echo "it can't be dropped before that"
+    else echo "it can't be dropped yet: $unread"; fi
+    return 1
   fi
   printf 'dropping it would lose:\n%s\nstate: %s\n' "${gone:-nothing}" "$state"
   return 1
@@ -325,7 +330,7 @@ turn_of() { jq -r --arg pane "$1" '[.result.agents[] | select(.pane_id == $pane)
 # remove <workspace> <agent status> <path> <label>: removes it if it's "done", or with --drop if it's as
 # the user saw it, and says what it did. With --remove-done, says nothing of one it leaves alone.
 remove() {
-  local ws=$1 status=$2 path=$3 label=$4 verdict branch reason active msg head used tip agents own force=()
+  local ws=$1 status=$2 path=$3 label=$4 verdict branch reason active msg head used tip agents own state unread force=()
   head=$(git -C "$path" rev-parse HEAD) || { echo "$ws $label: can't read its commits, left alone"; return; }
   # Its commit on GitHub as it is judged here. Deleted is only that one.
   tip=$(git rev-parse --quiet --verify "refs/remotes/origin/$(git -C "$path" branch --show-current)" || true)
@@ -334,7 +339,11 @@ remove() {
   if [[ $mode == drop && $verdict != "done" ]]; then
     used=$(in_use "$ws" "$status" "$branch") || { echo "$ws $label: can't tell what's open in it, left alone"; return; }
     if [[ -z $used && $branch != "(detached)" ]]; then
-      [[ $(state_of "$path" "$branch") == "$agreed" ]] || { echo "$ws $label: it has changed since the user saw what would be lost, left alone"; return; }
+      state=$(state_of "$path" "$branch") || {
+        unread=$(unread_of "$path") || unread=""
+        echo "$ws $label: it can't be dropped (${unread:-"can't tell all that would be lost"}), left alone"; return
+      }
+      [[ $state == "$agreed" ]] || { echo "$ws $label: it has changed since the user saw what would be lost, left alone"; return; }
       verdict="done" force=(--force)
     fi
   fi
