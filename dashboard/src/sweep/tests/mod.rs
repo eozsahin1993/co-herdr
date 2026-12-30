@@ -169,7 +169,14 @@ fn it_says_all_that_would_be_lost() {
     let many = |what: &str, n: usize| (1..=n).map(|n| format!("{what}{n}")).collect::<Vec<_>>();
     let mut ignored = vec!["built/".to_owned()];
     ignored.extend(many("i", 41));
-    let lost = Lost { files: many("?? f", 21), ignored, commits: vec!["abc one\u{1b}[31m".into()], pull: Some(7), hold: true };
+    let lost = Lost {
+        files: many("?? f", 21),
+        ignored,
+        commits: vec!["abc one\u{1b}[31m".into()],
+        pull: Some(7),
+        hold: true,
+        talks: vec!["the user wrote to it".into()],
+    };
     let said = view::would_lose(&lost, "main", "0123456789ab");
     let lines: Vec<&str> = said.lines().collect();
     assert_eq!(lines[..3], ["dropping it would lose:", "uncommitted files, 21:", "  ?? f1"]);
@@ -178,9 +185,10 @@ fn it_says_all_that_would_be_lost() {
     let end = [
         "pull request #7: GitHub closes it, as its branch goes",
         "it's on hold: the user is talking with its lead, or wants it kept",
+        "the user wrote to it",
         "state: 0123456789ab",
     ];
-    assert_eq!(lines[lines.len() - 3..], end);
+    assert_eq!(lines[lines.len() - end.len()..], end);
     assert_eq!(view::would_lose(&Lost::default(), "main", "0"), "dropping it would lose:\nnothing\nstate: 0");
 }
 

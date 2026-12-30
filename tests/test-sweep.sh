@@ -207,6 +207,17 @@ check_says_what_dropping_it_would_lose() {
   not_called "worktree remove"
 }
 
+# Whatever else is open. Not once the coordinator wrote to it, nor to a lead that asks for itself. The state doesn't change with it, as the
+# user's yes to a drop can go to that lead.
+and_that_the_user_wrote_to_its_lead() {
+  local state before turns="$repo/.git/worktrees/feat-x/turns"
+  topic; commit "$path"; code; before=$state; lacks "the user wrote"; mkdir -p "$turns"
+  echo '{"version": 1, "ordered": 1772409000, "user_wrote": 1772409900, "handover": {"state": "ready", "at": 1772409600, "turn": 1}, "turn": {"n": 2, "ended": 1772409950, "how": "done"}}' >"$turns/feat-x.json"
+  code; has "commits that are not in main, 1:"; has "the user wrote to it at "; has ", after it handed over"; equals "$state" "$before"
+  exits 1 "$sweep" --check w1 --but w1; lacks "the user wrote"; has "state: $state"
+  jq -c '.ordered = 1772410000' "$turns/feat-x.json" >"$T/answered"; cp "$T/answered" "$turns/feat-x.json"; code; lacks "the user wrote"
+}
+
 drop_takes_only_what_the_user_saw() {
   topic; commit "$path"
   exits 1 "$sweep" --check w1
@@ -583,6 +594,7 @@ check a_squash_merged_branch_goes_too
 check remove_takes_a_topic_by_its_label_or_branch
 check a_name_that_two_have_removes_nothing
 check check_says_what_dropping_it_would_lose
+check and_that_the_user_wrote_to_its_lead
 check drop_takes_only_what_the_user_saw
 check drop_stops_at_anything_that_came_since
 check drop_leaves_one_that_is_in_use_by_now

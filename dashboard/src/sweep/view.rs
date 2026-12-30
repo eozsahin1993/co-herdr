@@ -132,6 +132,7 @@ pub fn would_lose(lost: &Lost, into: &str, state: &str) -> String {
         lines(&format!("commits that are not in {into}"), &lost.commits, LINES),
         lost.pull.map(|number| format!("pull request #{number}: GitHub closes it, as its branch goes")),
         lost.hold.then(|| "it's on hold: the user is talking with its lead, or wants it kept".to_owned()),
+        (!lost.talks.is_empty()).then(|| lost.talks.iter().map(|line| clean(line)).collect::<Vec<_>>().join("\n")),
     ];
     let all: Vec<String> = all.into_iter().flatten().collect();
     let all = if all.is_empty() { "nothing".to_owned() } else { all.join("\n") };

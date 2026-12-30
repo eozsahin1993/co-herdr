@@ -276,17 +276,26 @@ impl Place {
         Ok(Ok(None))
     }
 
-    /// What the user wrote to it, and what it hasn't finished. A lead that asks for itself does so as the user has just told it to.
+    /// What the user wrote to it, and what it hasn't finished.
     fn left(&self, branch: &str, agents: &[Its]) -> Result<Option<More>> {
         if self.but.is_some() {
             return Ok(None);
         }
-        let (now, since) = (now(), since(self.git().surely_mark(branch, "coordMergeWhen")?.as_deref()));
-        if let Some(talk) = talks(agents, now).into_iter().find(|talk| talk.when > since) {
-            return Ok(Some(More::Left(talk.line)));
+        if let Some(talk) = self.talks(branch, agents)?.into_iter().next() {
+            return Ok(Some(More::Left(talk)));
         }
         let its = agents.iter().find(|its| its.agent == its.lead);
-        Ok(its.and_then(|its| its.notes.left_open(&its.file, now)).map(More::Left))
+        Ok(its.and_then(|its| its.notes.left_open(&its.file, now())).map(More::Left))
+    }
+
+    /// What the user wrote to its agents that nobody has dealt with yet. Not for a lead that asks for itself: it does so as the user has
+    /// just told it to.
+    fn talks(&self, branch: &str, agents: &[Its]) -> Result<Vec<String>> {
+        if self.but.is_some() {
+            return Ok(vec![]);
+        }
+        let since = since(self.git().surely_mark(branch, "coordMergeWhen")?.as_deref());
+        Ok(talks(agents, now()).into_iter().filter(|talk| talk.when > since).map(|talk| talk.line).collect())
     }
 
     // --- What goes with it ---
@@ -303,18 +312,19 @@ impl Place {
             all.push(&pushed);
         }
         let commits = at.commits_beyond(&[&self.into()], &all)?;
-        Ok(Lost { files, ignored, commits, pull: self.open(branch)?, hold: self.is_on_hold(branch)? })
+        let (_, agents) = turns::in_tree(&tree.path, tree.lead(), &HashSet::new())?;
+        let talks = self.talks(branch, &agents)?;
+        Ok(Lost { files, ignored, commits, pull: self.open(branch)?, hold: self.is_on_hold(branch)?, talks })
     }
 
-    /// The file of a worker there that can't be read. What the user wrote, to that one or to the lead, may be lost then too, and `lost`
-    /// doesn't say so.
+    /// The file of a worker there that can't be read. What the user wrote to that one may be lost then too, and `lost` can't say so.
     pub fn unread(&self, tree: &Tree) -> Result<Option<String>> {
         let (_, agents) = turns::in_tree(&tree.path, tree.lead(), &HashSet::new())?;
         Ok(unread(&known(&agents)))
     }
 
     /// A short sum of all that `lost` says, which changes with any commit, there or on GitHub, with what is in its files, with a hold,
-    /// and with its pull request.
+    /// and with its pull request. Not with what the user writes: their yes to a drop can go to that lead.
     pub fn state(&self, tree: &Tree, branch: &str) -> Result<String> {
         let at = At(&tree.path);
         let mut sum = Sum(Sha256::new());

@@ -202,6 +202,8 @@ pub struct Lost {
     pub commits: Vec<String>,
     pub pull: Option<i64>,
     pub hold: bool,
+    /// That the user wrote to its lead or a worker, and nobody has dealt with that yet.
+    pub talks: Vec<String>,
 }
 
 /// What became of a topic's branch at the remote.
