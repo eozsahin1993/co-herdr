@@ -201,7 +201,6 @@ nor_where_that_cant_be_written_down() {
   (( SECONDS - began < 30 )) || fail "it waited"
 }
 nobody_knows() { [[ $(bash -c 'source "$0"; turn_wrote "$1"' "$watch/turn.sh" "$TURN_FILE") == "nobody knows"* ]] || fail "it's known, after: ${1:-}" "$(cat "$TURN_FILE")"; }
-mark() { bash -c 'source "$0"; turn_unknown "$1"' "$watch/turn.sh" "${1:-$TURN_FILE}"; }
 # writes: a script that isn't in the program yet writes there, such as wait-agent.sh.
 writes() { bash -c 'source "$0"; turn_change "$1" ".told = 5" ""' "$watch/turn.sh" "$TURN_FILE"; }
 is_known() { ! ( nobody_knows ) >/dev/null 2>&1 || fail "nobody knows"; }

@@ -205,8 +205,9 @@ if $next; then
   states=(working blocked)
   look
   [[ $state == blocked ]] && states=(working idle "done")
-  # Not for one that has gone on before this began, or may have: its next turn may never come.
-  if [[ $state == blocked ]] || ! unsure && { ! $hooks || [[ $(turn '.turn.ended != null and .turn.ended != .told') != true ]]; }; then until_it "${states[@]}"; fi
+  # Not for one that has gone on before this began, or may have: its next turn may never come. But for one that is blocked in any case,
+  # also after its turn, by a subagent of its own: this was called because that was told.
+  if [[ $state == blocked ]] || { ! unsure && { ! $hooks || [[ $(turn '.turn.ended != null and .turn.ended != .told') != true ]]; }; }; then until_it "${states[@]}"; fi
 fi
 # A prompt just sent may not have started a turn yet: wait for it to. The same
 # goes for a question just closed, with its answer still to be sent (answer.sh).

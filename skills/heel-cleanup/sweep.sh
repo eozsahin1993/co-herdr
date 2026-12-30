@@ -112,18 +112,14 @@ merged_with() {
 # isnt_there <argument of gh>...: whether GitHub says that there is no such thing, and didn't just fail.
 isnt_there() { [[ $(gh "$@" 2>&1 </dev/null || true) == *"Could not resolve to a "* ]]; }
 # pulls_of <path>: the branches of the open pull requests that the sessions of the lead and the workers there have worked with.
-# Fails if GitHub can't say, or a worker's file is empty or broken: then nobody knows which session it was. If it's the lead's, turn_talks
-# or turn_left_open says so.
+# Fails if GitHub can't say.
 pulls_of() {
   local git file id of number is
   git=$(git -C "$1" rev-parse --absolute-git-dir) || return 1
   for file in "$git"/turns/*.json; do
     [[ -e $file && $file != *.settings.json ]] || continue
     id=$(turn_session "$file")
-    if [[ -z $id ]]; then
-      [[ $(turn_still "$file" true) == true || $file == */"$(basename "$1").json" ]] || return 1
-      continue
-    fi
+    [[ -n $id ]] || continue
     while IFS=' ' read -r of number; do  # its caller has set IFS to a tab
       [[ -n $number ]] || continue
       if [[ $of != "$repo" ]]; then  # or this one, by the name that it had then
@@ -139,12 +135,22 @@ pulls_of() {
     done <<<"$(use_agent "$default_agent" && agent_pulls "$id")"
   done
 }
-# more_of <path> <branch>: what else its lead has open, or nothing: "keep" and a pull request from another branch, or "read" and one with
-# commits that are in none that was merged, with a tab between. Its branches are those that were checked out in its worktree, those
+# unread_of <path>: the file of a worker there that is empty or broken: nobody knows then which session it was, nor what the user wrote
+# to it, and once the file is gone nothing asks for that any more. If the lead's own is, turn_talks or turn_left_open says so.
+unread_of() {
+  local git file
+  git=$(git -C "$1" rev-parse --absolute-git-dir) || return 1
+  for file in "$git"/turns/*.json; do
+    [[ -e $file && $file != *.settings.json && $file != */"$(basename "$1").json" ]] || continue
+    [[ $(turn_still "$file" true) == true ]] || { echo "$file"; return; }
+  done
+}
+# more_of <path> <branch>: what else its lead has open, or nothing: "keep" and a pull request from another branch or that a worker's
+# file can't be read, or "read" and one with commits that are in none that was merged, with a tab between. Its branches are those that were checked out in its worktree, those
 # that it had reviewed elsewhere, as review.sh notes, and those of the open pull requests that its session or a worker's has worked with. One that another topic has checked out in its workspace is that one's.
 # A branch that has nothing in common with the default one, as for screenshots, is never merged. Fails if git, herdr or GitHub can't say.
 more_of() {
-  local lead name names noted tip tips open other others="" unmerged="" known
+  local lead name names noted tip tips open other others="" unmerged="" known unread
   lead=$(basename "$1")
   other=$(worktrees | cut -f3) || return 1
   while IFS= read -r name; do
@@ -153,6 +159,10 @@ more_of() {
   names=$(turn_branches "$1" "$lead") || return 1
   noted=$(git config --get-regexp '^branch\..*\.coordlead$') || [[ $? == 1 ]] || return 1  # 1: there is none
   names=$({ tr ' ' '\n' <<<"$names"; awk -v lead="$lead" '$2 == lead { sub(/^branch\./, "", $1); sub(/\.coordlead$/, "", $1); print $1 }' <<<"$noted"; } | sort -u)
+  unread=$(unread_of "$1") || return 1
+  if [[ -n $unread ]]; then
+    printf "keep\\tnobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are settled, delete that: %s\\n" "$unread"; return
+  fi
   names+=$'\n'$(pulls_of "$1") || return 1
   while IFS= read -r name; do
     if [[ -z $name || $name == "$2" || $name == "$default" ]] || grep -qxF -- "$name" <<<"$others"; then continue; fi
@@ -238,9 +248,11 @@ contents() {
 }
 
 # state_of <path> <branch>: a short sum of all that lost says, which changes with any commit, there or on
-# GitHub, with what is in its files, with a hold, and with its pull request.
+# GitHub, with what is in its files, with a hold, and with its pull request. Fails with a worker's file that can't be read: that is
+# the reason then, and what else speaks for the topic isn't said, such as what the user wrote to its lead.
 state_of() {
-  local open
+  local open unread
+  unread=$(unread_of "$1") && [[ -z $unread ]] || return 1
   open=$(gh pr list -R "$repo" --state open --head "$2" --json number --jq '.[0].number // empty') || return 1
   { git -C "$1" rev-parse HEAD && git -C "$1" status --porcelain -uall && git -C "$1" diff --no-ext-diff --no-textconv --binary HEAD \
     && contents "$1" && ignored "$1" && contents "$1" --ignored --directory \
