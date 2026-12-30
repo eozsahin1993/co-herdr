@@ -158,11 +158,11 @@ the_program_is_fetched_and_goes_with_the_clone() {
   passes "$clone/install.sh"; has "installed $clone/dashboard/bin/heel-"; fetched "$clone"
   passes "$clone/install.sh"; has "ok       $clone/dashboard/bin/heel-"
   # A git pull that changes the program: the next pane gets the new one.
-  echo "// changed" >>"$clone/agents/claude.rs"; publish "$clone"
+  echo "// changed" >>"$clone/agents/claude-logs.rs"; publish "$clone"
   passes "$clone/dashboard/pane.sh" usage --once
   has "getting  the program"; has "tokens today"; fetched "$clone"
   # herdr's bar can't wait for it: it's there a moment later.
-  echo "// again" >>"$clone/agents/claude.rs"; publish "$clone"
+  echo "// again" >>"$clone/agents/claude-logs.rs"; publish "$clone"
   exits 1 "$clone/bin/heel" bar; has "is being fetched"
   local new; new="$clone/dashboard/bin/heel-$(key_of "$clone")"
   for _ in {1..50}; do [[ ! -x $new ]] || break; sleep 0.1; done
@@ -186,7 +186,7 @@ without_the_program_it_says_what_to_do() {
   has_no_settings "$clone"
   publish "$clone" 0000
   passes "$clone/install.sh"; has "its checksum is wrong"
-  equals "$(ls "$clone/dashboard/bin")" ""
+  equals "$(ls "$clone/dashboard/bin")" failed
   HEEL_PANES_URL="http://127.0.0.1:1" exits 1 "$clone/dashboard/fetch.sh"
   in_words "the download failed: curl: (7)" "Are you online?"
   HEEL_PANES_URL="http://127.0.0.1:1" has_no_settings "$clone"
@@ -222,7 +222,7 @@ what_went_wrong_with_a_download_is_said() {
 breaks() {
   local times=$2; curl_says "$1" "$1" "$1" "$1"; shift 2
   PATH="$T/bin:$PATH" exits "${ends:-1}" "$clone/dashboard/fetch.sh"; in_words "$@"
-  equals "$(wc -l <"$T/asked" | tr -d ' ')" "$times"; equals "$(ls "$clone/dashboard/bin")" ""
+  equals "$(wc -l <"$T/asked" | tr -d ' ')" "$times"; equals "$(ls "$clone/dashboard/bin")" failed
 }
 # curl_says <what>...: the next calls of the curl in $T/bin: "<exit status> <http status> <words>", with status 0 the words are the
 # file, or - for the real one, as all calls after these.
@@ -247,7 +247,7 @@ a_file_with_a_wrong_checksum_is_never_kept_or_run() {
   for file in "$T"/panes/*/heel-*; do printf '#!/bin/sh\ntouch "%s"\n' "$T/ran" >"$file"; done
   exits 1 "$clone/dashboard/fetch.sh"; has "its checksum is wrong"
   [[ ! -e $T/ran ]] || fail "it ran"
-  equals "$(ls -A "$clone/dashboard/bin")" ""
+  equals "$(ls -A "$clone/dashboard/bin")" failed
 }
 
 # has_no_settings <clone>: nothing is said that could be taken for a value, and nobody goes on without.
@@ -265,7 +265,9 @@ the_settings_outlive_a_change_of_the_panes() {
   copy "$clone"; publish "$clone"
   # Nobody ran install.sh yet: it gets the program itself.
   passes "$settings" --project app set Merge me; equals "$("$settings" --project app get Merge)" me; fetched "$clone"
-  local one; for one in report/mod.rs settings/view/pane.rs settings/tests/mod.rs; do echo "// changed" >>"$clone/dashboard/src/$one"; done; rm -r "$T/panes"
+  local one; for one in report/mod.rs settings/view/pane.rs settings/tests/mod.rs ../../agents/claude-logs.rs; do
+    echo "// changed" >>"$clone/dashboard/src/$one"
+  done; rm -r "$T/panes"
   equals "$("$settings" --project app get Merge)" me
   # Nor does a fetch take away the link that another one is just making. One that was stopped halfway goes.
   local key; key=$(basename "$clone"/dashboard/bin/settings-*)
@@ -273,7 +275,10 @@ the_settings_outlive_a_change_of_the_panes() {
   passes "$clone/dashboard/fetch.sh"
   [[ -L $clone/dashboard/bin/$key.$$ && ! -L $clone/dashboard/bin/$key.999999 ]] || fail "$(ls "$clone/dashboard/bin")"
   rm "$clone/dashboard/bin/$key.$$"; rm -r "$T/panes"
-  # But never one that may have other rules.
+  # But never one that may have other rules, or know an agent's models otherwise.
+  cp "$clone/agents/claude.rs" "$T/claude.rs"; echo "// changed" >>"$clone/agents/claude.rs"
+  has_no_settings "$clone"
+  cp "$T/claude.rs" "$clone/agents/claude.rs"; equals "$("$settings" --project app get Merge)" me
   echo "// changed" >>"$clone/dashboard/src/settings/logic/catalog.rs"
   has_no_settings "$clone"
   publish "$clone"

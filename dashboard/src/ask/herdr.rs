@@ -1,7 +1,7 @@
 //! herdr: what it lists and does, who sits at it, and what its config asks for, but for its theme: see colors.rs. It's asked over
 //! its socket, which costs far less than starting `herdr`, and with its command where that doesn't answer.
 
-use super::{run, says, Failed, Result, Why};
+use super::{run, says, set, Failed, Result, Why};
 use crate::shared::agent::Agent;
 use crate::shared::topic::{Herd, Space, Tab};
 use serde_json::{json, Value};
@@ -12,15 +12,6 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use std::{env, fs};
-
-/// What herdr sets in each of its panes.
-fn set(name: &str) -> Option<String> {
-    #[cfg(test)]
-    let value = crate::world::herdr_sets(name); // never the herdr that the tests are run in
-    #[cfg(not(test))]
-    let value = env::var(name).ok();
-    value.filter(|value| !value.is_empty())
-}
 
 pub fn socket() -> Option<String> {
     set("HERDR_SOCKET_PATH")
@@ -34,6 +25,19 @@ pub fn pane() -> Option<String> {
 pub fn space() -> Option<String> {
     set("HERDR_WORKSPACE_ID")
 }
+
+/// Whether this runs in one of its panes.
+pub fn is_there() -> bool {
+    set("HERDR_ENV").as_deref() == Some("1")
+}
+
+/// Whether this runs in the tab of a worker, where start-worker.sh has herdr set that.
+pub fn is_workers() -> bool {
+    set("HEEL_WORKER").is_some()
+}
+
+/// Who sets the labels, as herdr knows them.
+const LABELS: &str = "heel-review";
 
 /// A connection with that request sent.
 pub fn connect(line: &str) -> io::Result<UnixStream> {
@@ -89,9 +93,25 @@ pub fn ask_or_run(method: &str, params: Value, command: &[&str]) -> Result<Value
     result(super::json("herdr", command)?).map_err(|why| Failed::new(super::named("herdr", command), why))
 }
 
+pub fn agents() -> Result<Vec<Agent>> {
+    listed("agent", Agent::new)
+}
+
+/// The one of that name.
+pub fn agent(name: &str) -> Result<Agent> {
+    let args = ["agent", "get", name];
+    let answer = super::json("herdr", &args)?;
+    answer.pointer("/result/agent").map(Agent::new).ok_or_else(|| Failed::new(super::named("herdr", &args), Why::Odd))
+}
+
 /// Its workspaces, their tabs, and the agents.
 pub fn herd() -> Result<Herd> {
-    Ok(Herd { spaces: listed("workspace", Space::new)?, tabs: listed("tab", Tab::new)?, agents: listed("agent", Agent::new)? })
+    Ok(Herd { spaces: spaces()?, tabs: listed("tab", Tab::new)?, agents: agents()? })
+}
+
+/// Its workspaces, in the order of its sidebar.
+pub fn spaces() -> Result<Vec<Space>> {
+    listed("workspace", Space::new)
 }
 
 fn listed<T>(kind: &str, new: fn(&Value) -> T) -> Result<Vec<T>> {
@@ -100,9 +120,167 @@ fn listed<T>(kind: &str, new: fn(&Value) -> T) -> Result<Vec<T>> {
     Ok(rows.ok_or_else(|| Failed::new(format!("herdr {kind} list"), Why::Odd))?.iter().map(new).collect())
 }
 
+/// A new tab there with that name, for a worker, without the focus: its number and its pane.
+pub fn new_workers_tab(space: &str, folder: &str, name: &str) -> Result<(String, String)> {
+    let args = ["tab", "create", "--workspace", space, "--cwd", folder, "--label", name, "--env", "HEEL_WORKER=1", "--no-focus"];
+    let new = super::json("herdr", &args)?;
+    let id = |path: &str| new.pointer(path)?.as_str().map(str::to_owned);
+    let its = id("/result/tab/tab_id").zip(id("/result/root_pane/pane_id"));
+    its.ok_or_else(|| Failed::new(super::named("herdr", &args), Why::Broken(format!("unexpected reply: {new}"))))
+}
+
+/// A workspace that has just opened, with its first tab and pane.
+pub struct Opened {
+    pub space: Option<String>,
+    pub tab: Option<String>,
+    pub pane: String,
+}
+
+/// Has it open a workspace, for as long as that takes: with a new worktree, all of its files are written.
+fn opens(args: &[&str]) -> Result<Opened> {
+    let odd = |told: &str| Failed::new("unexpected herdr reply", Why::Broken(told.trim_end().to_owned()));
+    let told = super::run_to_its_end("herdr", args)?;
+    let new: Value = serde_json::from_str(&told).map_err(|_| odd(&told))?;
+    let id = |path: &str| new.pointer(path)?.as_str().map(str::to_owned);
+    let (space, tab) = (id("/result/workspace/workspace_id"), id("/result/tab/tab_id"));
+    Ok(Opened { space, tab, pane: id("/result/root_pane/pane_id").ok_or_else(|| odd(&told))? })
+}
+
+/// The workspace of that main checkout, which its new worktrees hang off, if it's open. herdr knows it from the list of its worktrees
+/// even before that of the workspaces says that it's one of git.
+pub fn main_space(checkout: &str) -> Result<Option<String>> {
+    let trees = super::json("herdr", &["worktree", "list", "--cwd", checkout])?;
+    let mut all = trees.pointer("/result/worktrees").and_then(Value::as_array).into_iter().flatten();
+    let open = all.find_map(|tree| tree["open_workspace_id"].as_str().filter(|_| tree["is_linked_worktree"] == false));
+    Ok(open.map(str::to_owned))
+}
+
+/// Opens one for that folder, without the focus.
+pub fn new_space(checkout: &str, name: &str) -> Result<String> {
+    let args = ["workspace", "create", "--cwd", checkout, "--label", name, "--no-focus"];
+    let new = super::json("herdr", &args)?;
+    let id = new.pointer("/result/workspace/workspace_id").and_then(Value::as_str).map(str::to_owned);
+    id.ok_or_else(|| Failed::new(super::named("herdr", &args), Why::Odd))
+}
+
+/// A new worktree there, on a new branch that begins at what the remote has of that other one, and a workspace for it.
+pub fn new_worktree(space: &str, branch: &str, base: &str, folder: &str, name: &str) -> Result<Opened> {
+    let base = format!("origin/{base}");
+    let place = ["--workspace", space, "--branch", branch, "--base", &base, "--path", folder];
+    opens(&[&["worktree", "create"], &place[..], &["--label", name, "--no-focus"]].concat())
+}
+
+/// A workspace for a worktree that is there.
+pub fn open_worktree(checkout: &str, branch: &str, name: &str) -> Result<Opened> {
+    opens(&["worktree", "open", "--cwd", checkout, "--branch", branch, "--label", name, "--no-focus"])
+}
+
+/// The panes there, each with the kind of the agent that runs in it, if one does.
+pub fn panes(space: &str) -> Result<Vec<(String, Option<String>)>> {
+    let args = ["pane", "list", "--workspace", space];
+    let answer = ask_or_run("pane.list", json!({"workspace_id": space}), &args)?;
+    let pane = |pane: &Value| Some((pane["pane_id"].as_str()?.to_owned(), pane["agent"].as_str().map(str::to_owned)));
+    let all = answer["panes"].as_array().and_then(|panes| panes.iter().map(pane).collect());
+    all.ok_or_else(|| Failed::new("herdr pane list", Why::Odd))
+}
+
+/// Removes the worktree of that workspace, with its tabs and whoever runs in them. git refuses one with files that aren't committed,
+/// unless it's told to go on all the same.
+pub fn remove_worktree(space: &str, all_the_same: bool) -> Result<()> {
+    let force: &[&str] = if all_the_same { &["--force"] } else { &[] };
+    super::run_to_its_end("herdr", &[&["worktree", "remove", "--workspace", space], force].concat()).map(drop)
+}
+
+/// Shows the user a message, wherever they are in herdr.
+pub fn notify(title: &str, text: &str) -> Result<()> {
+    run("herdr", &["notification", "show", title, "--body", text]).map(drop)
+}
+
+pub fn first_pane(space: &str) -> Result<Option<String>> {
+    let all = super::json("herdr", &["pane", "list", "--workspace", space])?;
+    Ok(all.pointer("/result/panes/0/pane_id").and_then(Value::as_str).map(str::to_owned))
+}
+
+/// The folder that a pane is in: that of what runs there, or else its own.
+pub fn folder_of(pane: &str) -> Option<String> {
+    let told = super::json("herdr", &["pane", "get", pane]).ok()?;
+    let its = told.pointer("/result/pane")?;
+    let folder = [&its["foreground_cwd"], &its["cwd"]].into_iter().find(|folder| !folder.is_null())?;
+    folder.as_str().filter(|folder| !folder.is_empty()).map(str::to_owned)
+}
+
+pub fn rename_tab(tab: &str, name: &str) -> Result<()> {
+    run("herdr", &["tab", "rename", tab, name]).map(drop)
+}
+
+/// Tells an agent that, as if it was typed there.
+pub fn prompt(name: &str, text: &str) -> Result<()> {
+    super::run_to_its_end("herdr", &["agent", "prompt", name, text]).map(drop)
+}
+
+/// Presses that key there.
+pub fn press(name: &str, key: &str) -> Result<()> {
+    run("herdr", &["agent", "send-keys", name, key]).map(drop)
+}
+
+/// What an agent shows, or that much of what it showed.
+pub fn read(name: &str, how: &[&str]) -> Result<String> {
+    run("herdr", &[&["agent", "read", name], how].concat())
+}
+
+/// Waits until that agent is in one of these states, or if there are none, until its turn is over: idle, done or blocked. If need be
+/// only so long, in milliseconds. herdr says when it is, so nothing is asked again and again. False if it isn't, or if that can't be told.
+pub fn waits(name: &str, states: &[&str], patience: Option<&str>) -> bool {
+    let mut args = vec!["agent", "wait", name];
+    args.extend(states.iter().flat_map(|state| ["--until", state]));
+    args.extend(patience.iter().flat_map(|limit| ["--timeout", limit]));
+    super::run_to_its_end("herdr", &args).is_ok()
+}
+
+/// Waits until that agent works or asks something, but only so long. If it doesn't, that says nothing.
+pub fn until_busy(name: &str, patience: &str) {
+    waits(name, &["working", "blocked"], Some(patience));
+}
+
+/// Starts an agent of that kind and name in a pane, and waits until it's ready.
+pub fn start(name: &str, kind: &str, pane: &str, args: &[String]) -> Result<()> {
+    let mut words = vec!["agent", "start", name, "--kind", kind, "--pane", pane, "--"];
+    words.extend(args.iter().map(String::as_str));
+    super::run_to_its_end("herdr", &words).map(drop)
+}
+
+/// What runs in a pane now.
+pub fn front(pane: &str) -> Option<Value> {
+    front_within(super::LIMIT, pane)
+}
+
+pub fn front_within(limit: Duration, pane: &str) -> Option<Value> {
+    let answer = super::output_within(limit, "herdr", &["pane", "process-info", "--pane", pane]).ok()?;
+    serde_json::from_slice::<Value>(&answer).ok()?.pointer_mut("/result/process_info").map(Value::take)
+}
+
+/// Gives a pane a label for two hours: one of a process that is killed must not stay for ever.
+pub fn label(pane: &str, name: &str, text: &str) -> Result<()> {
+    let label = format!("{name}={text}");
+    run("herdr", &["pane", "report-metadata", pane, "--source", LABELS, "--token", &label, "--ttl-ms", "7200000"]).map(drop)
+}
+
+/// It goes by itself some day, so this waits only for a moment: Claude Code gives a hook 20 seconds, for all that it does.
+pub fn drop_label(pane: &str, name: &str) -> Result<()> {
+    let args = ["pane", "report-metadata", pane, "--source", LABELS, "--clear-token", name];
+    super::output_within(Duration::from_secs(5), "herdr", &args).map(drop)
+}
+
 /// What a pane shows now.
 pub fn screen(pane: &str) -> Result<String> {
     run("herdr", &["pane", "read", pane, "--source", "visible"])
+}
+
+/// From now on it starts the Claude in that pane again with that command, once herdr was started again itself.
+pub fn starts_again_with(pane: &str, id: &str, command: &[&str]) -> Result<Value> {
+    let said = json!({"pane_id": pane, "source": "turns", "agent": "claude", "agent_session_id": id, "resume_argv": command});
+    let words = ["pane", "report-agent-session", pane, "--source", "turns", "--agent", "claude", "--agent-session-id", id, "--"];
+    ask_or_run("pane.report_agent_session", said, &[&words, command].concat())
 }
 
 /// How wide it is, for its own bar, which it sets these for.
@@ -121,6 +299,7 @@ impl Space {
             repo: text(&tree["repo_key"]),
             linked: tree["is_linked_worktree"] == true,
             path: text(&tree["checkout_path"]),
+            status: text(&space["agent_status"]),
         }
     }
 }
@@ -145,6 +324,7 @@ impl Agent {
             session: agent["agent_session"]["value"].as_str().unwrap_or("None").to_owned(),
             title: text("terminal_title_stripped").unwrap_or_default(),
             changes: agent["state_change_seq"].clone(),
+            turns: agent["completion_seq"].as_i64(),
             reviewers: agent["tokens"]
                 .as_object()
                 .into_iter()

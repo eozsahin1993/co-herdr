@@ -4,13 +4,19 @@
 //! herdr.rs, git.rs and github.rs give what they were told as the types of ../shared/. Nobody else runs these three:
 //! tests/test-windows.sh looks for it.
 
-pub mod agent;
+pub mod beside;
 pub mod git;
 pub mod github;
 pub mod herdr;
+pub mod lock;
+pub mod processes;
 pub mod queue;
+pub mod reviews;
 mod tied;
 pub mod turns;
+
+#[cfg_attr(not(test), allow(dead_code, reason = "bin/resume.sh needs the rest of it, once that has moved"))]
+pub mod prompt;
 
 use serde_json::Value;
 use std::fs::{self, File};
@@ -26,8 +32,10 @@ use tied::Tied;
 
 /// How long a command may take.
 const LIMIT: Duration = Duration::from_secs(30);
+/// The same for one that has no limit.
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// How much is kept of what a command says went wrong.
-const WORDS: usize = 4096;
+const WORDS: usize = 65_536;
 
 /// What gave no answer, and why.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,7 +63,7 @@ pub enum Why {
 pub type Result<T> = std::result::Result<T, Failed>;
 
 impl Failed {
-    fn new(what: impl Into<String>, why: Why) -> Self {
+    pub fn new(what: impl Into<String>, why: Why) -> Self {
         Failed { what: what.into(), why }
     }
 
@@ -91,7 +99,8 @@ impl fmt::Display for Failed {
     }
 }
 
-/// The process group of a command. Only one of its own can be ended as a whole, with all that the command started.
+/// The process group of a command. Only one of its own can be ended as a whole, with all that the command started. Such a one has no
+/// terminal either: see apart.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Group {
     /// The one of this program, so that Ctrl-C in the terminal reaches both.
@@ -102,7 +111,32 @@ pub enum Group {
     Tied,
 }
 
+/// Gives a command a session, and so a process group, of its own. In a group that isn't in front, one that asks something on the terminal
+/// would be stopped by the system, and whoever waits for it would wait for ever. Without a terminal, asking fails at once.
+fn apart(command: &mut Command) {
+    let begins = || if unsafe { libc::setsid() } < 0 { Err(io::Error::last_os_error()) } else { Ok(()) };
+    // SAFETY: setsid is allowed between fork and exec, and nothing else is done there.
+    unsafe { command.pre_exec(begins) };
+}
+
+/// How long one word of a command can be, in bytes. On Linux each may have so many, and all of them together far more: that much isn't
+/// asked for, as a program built with musl is told too little, whatever the kernel takes.
+#[cfg(target_os = "linux")]
+pub fn longest_word() -> usize {
+    128 * 1024 - 1
+}
+
+/// How long one word of a command can be, in bytes. The limit is for all of them and the environment, and this leaves some for the others.
+#[cfg(not(target_os = "linux"))]
+pub fn longest_word() -> usize {
+    // SAFETY: it only asks for a number.
+    let all = usize::try_from(unsafe { libc::sysconf(libc::_SC_ARG_MAX) }).unwrap_or(256 * 1024);
+    let environment: usize = std::env::vars_os().map(|(name, value)| name.len() + value.len() + 10).sum();
+    all.saturating_sub(environment + 16 * 1024)
+}
+
 /// How a command ended.
+#[derive(Default)]
 pub struct End {
     /// None if it was stopped.
     pub status: Option<i32>,
@@ -111,14 +145,56 @@ pub struct End {
     pub words: String,
 }
 
+/// From now on this program is in that folder, and so is all that it asks: gh, and the settings. False if it can't go there. In a
+/// test's made-up world it's one project that all is asked of.
+pub fn goes_to(folder: &Path) -> bool {
+    cfg!(test) && folder.is_dir() || std::env::set_current_dir(folder).is_ok()
+}
+
 /// What a command prints. It fails if that does.
 pub fn run(command: &str, args: &[&str]) -> Result<String> {
     Ok(text(&output(command, args)?))
 }
 
-/// The same, as it is: a name of a folder can be in no encoding at all.
+/// The same for one that takes as long as it takes, as when an agent starts, and ends by itself.
+pub fn run_to_its_end(command: &str, args: &[&str]) -> Result<String> {
+    Ok(text(&output_within(DAY, command, args)?))
+}
+
+/// What the environment has under that name, as herdr and whoever starts an agent set it. None if that is empty.
+pub fn set(name: &str) -> Option<String> {
+    #[cfg(test)]
+    let value = crate::world::sets(name); // never those of the session that the tests are run in
+    #[cfg(not(test))]
+    let value = std::env::var(name).ok();
+    value.filter(|value| !value.is_empty())
+}
+
+/// From here on, this program is in that folder. For a script, as `cd`.
+pub fn enter(folder: &str) -> Result<()> {
+    #[cfg(test)]
+    if crate::world::enters(folder) {
+        return Ok(());
+    }
+    std::env::set_current_dir(folder).map_err(|error| Failed::new(format!("cd {folder}"), Why::Broken(error.to_string())))
+}
+
+/// From here on, whoever is started doesn't get these from the environment. For a script, before it does anything else.
+pub fn forget(names: &[&str]) {
+    #[cfg(test)]
+    if crate::world::forgets(names) {
+        return;
+    }
+    names.iter().for_each(|name| std::env::remove_var(name));
+}
+
+/// What it prints, as it is: a name of a folder can be in no encoding at all.
 fn output(command: &str, args: &[&str]) -> Result<Vec<u8>> {
-    passed(command, args, end_within(LIMIT, Group::Ours, None, command, args)?)
+    output_within(LIMIT, command, args)
+}
+
+fn output_within(limit: Duration, command: &str, args: &[&str]) -> Result<Vec<u8>> {
+    passed(command, args, end_within(limit, Group::Ours, None, command, args)?)
 }
 
 /// What a command prints that reads this. What is on a screen and the like is never among its words: those can be seen by anyone on
@@ -163,6 +239,55 @@ fn unnamed(folder: &Path, text: &[u8]) -> io::Result<File> {
         Ok(file)
     };
     within(folder).or_else(|_| within(Path::new("/tmp"))).or_else(|_| within(Path::new("/var/tmp")))
+}
+
+/// Has it talk with the user, in this terminal, in that folder if there is one, and for as long as they take. Fails if that does.
+pub fn in_terminal(folder: Option<&str>, command: &str, args: &[&str]) -> Result<()> {
+    let status = |status| match status {
+        Some(0) => Ok(()),
+        status => Err(Failed::new(named(command, args), Why::Ended(status, String::new()))),
+    };
+    #[cfg(test)]
+    if let Some(ended) = crate::world::in_terminal(folder, command, args) {
+        return status(Some(ended));
+    }
+    let _ = io::stdout().flush();
+    let mut started = Command::new(command);
+    started.args(args);
+    if let Some(folder) = folder {
+        started.current_dir(folder).env("PWD", folder); // as a shell does that has gone there
+    }
+    status(started.status().map_err(|error| Failed::new(named(command, args), broken(&error)))?.code())
+}
+
+/// Has it write all that it prints to that file, and do its work in that folder, for as long as it takes. What ends this program ends
+/// it too. It has no terminal, so one that asks something there fails and says so. Fails if it does.
+pub fn printed_to(file: &Path, folder: &str, command: &str, args: &[&str]) -> Result<()> {
+    #[cfg(test)]
+    crate::world::is_in(folder);
+    let failed = |why| Failed::new(named(command, args), why);
+    let both = fs::File::create(file).and_then(|file| Ok((file.try_clone()?, file)));
+    let (out, words) = both.map_err(|error| Failed::new(file.to_string_lossy(), Why::Broken(error.to_string())))?;
+    let mut started = Command::new(command);
+    started.args(args).current_dir(folder).env("PWD", folder).stdin(Stdio::null()).stdout(out).stderr(words);
+    apart(&mut started);
+    let tied = Tied::new();
+    let mut child = started.spawn().map_err(|error| failed(broken(&error)))?;
+    tied.to(child.id() as libc::pid_t);
+    match child.wait().map(|status| status.code()) {
+        Ok(Some(0)) => Ok(()),
+        Ok(status) => Err(failed(Why::Ended(status, String::new()))),
+        Err(error) => Err(failed(Why::Broken(error.to_string()))),
+    }
+}
+
+/// Before it asks once more.
+pub fn pause(moment: Duration) {
+    #[cfg(test)]
+    if crate::world::waits(moment) {
+        return;
+    }
+    std::thread::sleep(moment);
 }
 
 /// Why it couldn't be started.
@@ -213,9 +338,10 @@ fn named(command: &str, args: &[&str]) -> String {
     name
 }
 
-fn end_within(limit: Duration, group: Group, input: Option<&str>, command: &str, args: &[&str]) -> Result<End> {
+/// How it ends, with all that it says, also if it fails. For one that may take only so long.
+pub fn end_within(limit: Duration, group: Group, input: Option<&str>, command: &str, args: &[&str]) -> Result<End> {
     #[cfg(test)]
-    if let Some(end) = crate::world::end_of(command, args, input) {
+    if let Some(end) = crate::world::end_of(command, args, limit) {
         return end.map_err(|why| Failed::new(named(command, args), why));
     }
     let mut started = Command::new(command);
@@ -233,7 +359,7 @@ fn end_on(input: Option<&str>, mut started: Command, limit: Duration, group: Gro
     let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
     started.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
     if group != Group::Ours {
-        started.process_group(0);
+        apart(&mut started);
     }
     let tied = (group == Group::Tied).then(Tied::new);
     let mut child = started.spawn().map_err(|error| broken(&error))?;
@@ -387,6 +513,15 @@ mod tests {
     }
 
     #[test]
+    fn one_in_the_terminal_has_all_of_it() {
+        let there = env!("CARGO_MANIFEST_DIR");
+        assert_eq!(in_terminal(Some(there), "sh", &["-c", "[ -f Cargo.toml ] && [ \"$PWD\" = \"$0\" ]", there]), Ok(()));
+        assert_eq!(in_terminal(None, "sh", &["-c", "exit 4"]).unwrap_err().status(), 4);
+        let gone = format!("{there}/gone");
+        assert!(in_terminal(Some(&gone), "sh", &["-c", "exit 0"]).is_err());
+    }
+
+    #[test]
     fn a_name_has_no_more_than_its_first_words() {
         for (args, name) in [
             (&["-C", "/a b", "rev-parse", "HEAD"][..], "git rev-parse"),
@@ -419,6 +554,49 @@ mod tests {
         assert!(begun.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(2500));
         assert!(!mark.exists());
+    }
+
+    /// In a group that isn't in front, the system stops one that reads from the terminal. In a session of its own it has none.
+    #[test]
+    fn one_that_can_be_ended_as_a_whole_has_no_terminal() {
+        // It asks, as ssh does for a password, and then waits until it was looked at.
+        let script = r#"read -r x </dev/tty || echo "can't ask"; echo $$ >"$0.new"; mv "$0.new" "$0"; until [ -e "$0.go" ]; do sleep 0.01; done"#;
+        let has_its_own = |file: &Path, runs: &dyn Fn(&str)| {
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let began = Instant::now();
+                    while !file.exists() {
+                        assert!(began.elapsed() < Duration::from_secs(20), "it waits for the terminal");
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    let process: libc::pid_t = fs::read_to_string(file).unwrap().trim().parse().unwrap();
+                    // SAFETY: it only asks for a number.
+                    let session = unsafe { libc::getsid(process) };
+                    fs::write(file.with_extension("go"), "").unwrap();
+                    assert_eq!(session, process, "{}", file.display());
+                });
+                runs(&file.to_string_lossy());
+            });
+        };
+        let file = std::env::temp_dir().join(format!("heel-apart-{}", std::process::id()));
+        has_its_own(&file, &|file| drop(run_within(LIMIT, "sh", &["-c", script, file]).unwrap()));
+        for file in [file.with_extension("go"), file] {
+            fs::remove_file(file).unwrap();
+        }
+        let w = crate::world::World::new();
+        let (here, says) = (w.folder().to_string_lossy(), w.folder().join("says"));
+        has_its_own(&w.folder().join("setup"), &|file| printed_to(&says, &here, "sh", &["-c", script, file]).unwrap());
+        assert!(fs::read_to_string(&says).unwrap().ends_with("can't ask\n"));
+    }
+
+    #[test]
+    fn the_longest_word_fits_into_a_command() {
+        assert!(longest_word() >= 128 * 1024 - 1, "whatever the environment has");
+        let most = longest_word();
+        assert!(most > 100_000, "{most}");
+        run("true", &["agent", "prompt", &"a".repeat(most)]).unwrap();
+        let failed = run("true", &["agent", "prompt", &"a".repeat(most + 64 * 1024)]).unwrap_err();
+        assert!(matches!(failed.why, Why::Broken(_)), "{failed}");
     }
 
     #[test]

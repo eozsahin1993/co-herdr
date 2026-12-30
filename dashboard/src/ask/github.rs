@@ -1,8 +1,8 @@
 //! GitHub, with `gh`: pull requests, what CI says of them, workflow runs and their jobs.
 
-use super::{Failed, Result, Why};
-use crate::shared::ci::{Check, Checks, Job, Run};
-use crate::shared::pull::Pull;
+use super::{git, Failed, Result, Why};
+use crate::shared::ci::{is_a_try, Check, Checks, Job, Run, Went};
+use crate::shared::pull::{Outcome, Pull, Words};
 use crate::text::clean;
 use crate::time::parse;
 use serde_json::Value;
@@ -22,11 +22,100 @@ pub fn pulls(args: &[&str]) -> Result<Vec<Pull>> {
     list(&[&["pr", "list"], args].concat(), Pull::new)
 }
 
+/// Whether it's not on GitHub, rather than out of reach, given why that gave no answer: it has no remote, or only folders, or gh says
+/// that none is a GitHub it knows. It always knows github.com, and a GitHub Enterprise only once it's logged in there.
+pub fn is_elsewhere(failed: &Failed) -> bool {
+    let remotes = git::run(&["config", "--get-regexp", r"^remote\..*\.url$"]).unwrap_or_default();
+    let folder = |url: &str| ["/", ".", "~", "file:"].iter().any(|start| url.starts_with(start));
+    remotes.lines().filter_map(|line| line.split_once(' ')).all(|(_, url)| folder(url))
+        || failed.says("point to a known GitHub host")
+}
+
+/// The branch that the pull request of this one goes into. None if there is none, or it can't be told.
+pub fn base_of(branch: &str) -> Option<String> {
+    view(branch, "baseRefName").ok()?["baseRefName"].as_str().filter(|base| !base.is_empty()).map(str::to_owned)
+}
+
+/// What the pull request of a branch says.
+pub fn words_of(branch: &str) -> Result<Words> {
+    let pull = view(branch, "number,title,body,isDraft")?;
+    let text = |name: &str| pull[name].as_str().unwrap_or_default().to_owned();
+    let number = pull["number"].as_i64().ok_or_else(|| Failed::new("gh pr view", Why::Odd))?;
+    Ok(Words { number, title: text("title"), body: text("body"), is_draft: pull["isDraft"] == true })
+}
+
+/// Its checks. A token can be good for the rest and not for these.
+pub fn outcomes_of(branch: &str) -> Result<Vec<Outcome>> {
+    let pull = view(branch, "statusCheckRollup")?;
+    let first =
+        |check: &Value, names: [&str; 2]| names.iter().find_map(|name| check[name].as_str()).unwrap_or_default().to_owned();
+    let outcome = |check| Outcome { name: first(check, ["name", "context"]), end: first(check, ["conclusion", "state"]) };
+    Ok(pull["statusCheckRollup"].as_array().into_iter().flatten().map(outcome).collect())
+}
+
+/// What the repository that this runs in is called there: owner/name.
+pub fn repo() -> Result<String> {
+    name_in(&super::json("gh", &["repo", "view", "--json", "nameWithOwner"])?)
+}
+
+/// What the one is called now that had that name once, or has it. None if there is none.
+pub fn now_called(repo: &str) -> Result<Option<String>> {
+    let found = there(super::json("gh", &["repo", "view", repo, "--json", "nameWithOwner"]))?;
+    found.map(|found| name_in(&found)).transpose()
+}
+
+fn name_in(repo: &Value) -> Result<String> {
+    let name = repo["nameWithOwner"].as_str().filter(|name| !name.is_empty()).map(str::to_owned);
+    name.ok_or_else(|| Failed::new("gh repo view", Why::Odd))
+}
+
+/// The branch that new ones begin at, for a clone in which git doesn't know it.
+pub fn default_branch() -> Result<String> {
+    let found = super::json("gh", &["repo", "view", "--json", "defaultBranchRef"])?;
+    let name = found.pointer("/defaultBranchRef/name").and_then(Value::as_str).filter(|name| !name.is_empty());
+    name.map(str::to_owned).ok_or_else(|| Failed::new("gh repo view", Why::Odd))
+}
+
+/// The branch of the pull request with that number in that repository, if it's open. None if it isn't, or there is none.
+pub fn open_branch(repo: &str, number: i64) -> Result<Option<String>> {
+    let args = ["pr", "view", &number.to_string(), "-R", repo, "--json", "state,headRefName"];
+    let Some(found) = there(super::json("gh", &args))? else { return Ok(None) };
+    match (found["state"].as_str(), found["headRefName"].as_str()) {
+        (Some("OPEN"), Some(branch)) => Ok(Some(branch.to_owned())),
+        (Some("OPEN") | None, _) => Err(Failed::new("gh pr view", Why::Odd)),
+        _ => Ok(None),
+    }
+}
+
+/// None if GitHub says that there is no such thing. No answer at all isn't that.
+fn there<T>(found: Result<T>) -> Result<Option<T>> {
+    match found {
+        Err(failed) if failed.says("Could not resolve to a ") => Ok(None),
+        found => found.map(Some),
+    }
+}
+
+fn view(branch: &str, fields: &str) -> Result<Value> {
+    super::json("gh", &["pr", "view", branch, "--json", fields])
+}
+
 /// Workflow runs, the last ones first.
 pub fn runs(more: &[&str]) -> Result<Vec<Run>> {
     let limit = RUNS.to_string();
-    let fields = "databaseId,workflowName,event,headBranch,headSha,status,conclusion,createdAt";
+    let fields = "databaseId,workflowName,workflowDatabaseId,event,headBranch,headSha,status,conclusion,createdAt";
     list(&[&["run", "list", "--limit", &limit, "--json", fields], more].concat(), Run::new)
+}
+
+/// How CI went on that commit of a branch.
+pub fn went(branch: &str, commit: &str) -> Result<Went> {
+    if is_a_try(branch) {
+        return Ok(Went::OnlyTried);
+    }
+    let mut found = runs(&["--branch", branch, "--commit", commit])?;
+    if found.is_empty() {
+        found = runs(&["--commit", commit])?;
+    }
+    Ok(Went::of(&found, branch))
 }
 
 /// The jobs of a run.
@@ -58,8 +147,12 @@ impl Pull {
             title: clean(&text("title")),
             branch: text("headRefName"),
             fork: pull["isCrossRepository"].as_bool().unwrap_or_default(),
+            draft: pull["isDraft"].as_bool().unwrap_or_default(),
             review: text("reviewDecision"),
             merged_at: text("mergedAt"),
+            closed_at: text("closedAt"),
+            merged_as: pull["mergeCommit"]["oid"].as_str().unwrap_or_default().to_owned(),
+            into: text("baseRefName"),
             head: text("headRefOid"),
             checks: checks.map(Checks::new).unwrap_or_default(),
         }
@@ -75,6 +168,8 @@ impl Run {
                 workflow: text("workflowName").to_owned(),
                 run: found["databaseId"].as_i64(),
             },
+            of: found["workflowDatabaseId"].as_i64().map_or_else(|| text("workflowName").to_owned(), |id| id.to_string()),
+            status: text("status").to_owned(),
             event: text("event").to_owned(),
             branch: found["headBranch"].as_str().map(str::to_owned),
             commit: text("headSha").to_owned(),

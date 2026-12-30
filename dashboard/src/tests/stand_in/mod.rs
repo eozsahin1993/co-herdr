@@ -1,6 +1,7 @@
-//! The made-up herdr and GitHub of all tests. Those in Rust have them in their world: ../world.rs. Those in shell run them as
+//! The made-up herdr, GitHub and Claude Code of all tests. Those in Rust have them in their world: ../world.rs. Those in shell run them as
 //! commands: main.rs.
 
+pub mod claude;
 pub mod files;
 pub mod github;
 pub mod herdr;
@@ -20,17 +21,21 @@ fn nothing_real_is_touched_for_a_test_in_rust() {
     files.put("lists-new", "");
     files.put("meanwhile", "exit");
     for words in [
-        "herdr agent prompt a go",
         "herdr agent wait a --until idle --timeout 1",
         "herdr workspace create --cwd /nowhere --label b",
         "herdr worktree create --cwd /nowhere --branch b",
         "herdr worktree open --cwd /nowhere --branch b",
         "herdr worktree remove --workspace w1",
         "gh release download v1 --dir /nowhere",
+        "claude /exit",
     ] {
         files.push("releases", json!({"tagName": "v1"}));
         let words: Vec<&str> = words.split(' ').collect();
-        let run = if words[0] == "gh" { github::run } else { herdr::run };
+        let run = match words[0] {
+            "gh" => github::run,
+            "claude" => claude::run,
+            _ => herdr::run,
+        };
         let stopped = catch_unwind(AssertUnwindSafe(|| run(&mut files, &words[1..]).is_some()));
         let why = stopped.expect_err(&words.join(" "));
         assert!(why.downcast_ref::<&str>().is_some_and(|why| why.starts_with("only a shell test")), "{words:?}");

@@ -1,306 +1,454 @@
-//! Claude Code's logs: the tokens for the usage pane, and what a session waits for. It's part of the
-//! panes' program in dashboard/.
+//! Claude Code, for what has moved into the program. Its logs and its theme are in files of their own beside this one.
 
-use crate::report::logic::facts::Ask;
-use crate::text::clean;
-use crate::usage::logic::Total;
-use indexmap::IndexMap;
-use memchr::memmem;
-use serde_json::Value;
-use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
-use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use super::claude_talks::{was_told, Talk};
+use super::{claude_starts, Agent, Pull, Runs, Start, Topic};
+use crate::ask::{end_within, End, Failed, Group, Result, Why};
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 
-fn all_logs() -> PathBuf {
-    crate::home().join(".claude/projects")
-}
+/// How long it may take to say something about itself, with all that it's asked for that.
+const PATIENCE: Duration = Duration::from_secs(60);
+const MODELS: &[&str] = &["fable", "opus", "sonnet", "haiku"];
+/// What the lines above and below its input box begin with.
+const RULE: &str = "──────────";
 
-/// The folder Claude Code keeps the logs of a session started in path in.
-fn folder_name(path: &str) -> String {
-    path.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
-}
+pub struct Claude;
 
-/// What a session that waits on the user asks, from the end of its log: a question's own words, or
-/// the tool it wants to use. The log may not have it yet.
-pub fn waits_for(folder: &str, session: &str) -> Ask {
-    let path = all_logs().join(folder_name(folder)).join(format!("{session}.jsonl"));
-    let mut asked = IndexMap::new();
-    for line in end_of(&path, 200_000).unwrap_or_default().split(|&b| b == b'\n') {
-        let Ok(mut entry) = serde_json::from_slice::<Value>(line) else { continue };
-        let Some(Value::Array(parts)) = entry.pointer_mut("/message/content").map(Value::take) else { continue };
-        for part in parts {
-            match part["type"].as_str() {
-                Some("tool_use") => {
-                    let Some(id) = part["id"].as_str() else { break };
-                    asked.insert(id.to_owned(), part);
-                }
-                Some("tool_result") => {
-                    let Some(id) = part["tool_use_id"].as_str() else { break };
-                    asked.shift_remove(id);
-                }
-                _ => {}
+impl Agent for Claude {
+    fn kind(&self) -> &'static str {
+        "claude"
+    }
+
+    fn name(&self) -> &'static str {
+        "Claude"
+    }
+
+    fn starts(&self, topic: &Topic) -> std::result::Result<Start, String> {
+        Ok(claude_starts::topic(topic))
+    }
+
+    fn resumes(&self, talk: &str) -> Option<Vec<String>> {
+        Some(claude_starts::resumes(talk))
+    }
+
+    fn not_for_others(&self) -> &'static [&'static str] {
+        claude_starts::NOT_FOR_OTHERS
+    }
+
+    fn models(&self) -> &'static [&'static str] {
+        MODELS
+    }
+
+    fn efforts(&self) -> &'static [&'static str] {
+        &["low", "medium", "high", "xhigh", "max"]
+    }
+
+    /// Levels and models change with its versions. With an effort that it doesn't have it would start on its default, with a warning
+    /// that nobody sees. One too old to say anything counts as fine.
+    fn check(&self, group: Group, model: &str, effort: &str) -> Result<Runs> {
+        if model.is_empty() && effort.is_empty() {
+            return Ok(Runs::Yes(String::new()));
+        }
+        let mut options = Vec::new();
+        for (option, value) in [("--model", model), ("--effort", effort)] {
+            if !value.is_empty() {
+                options.extend([option, value]);
             }
         }
-    }
-    let ask = |part: &Value| match part["name"].as_str()? {
-        "AskUserQuestion" => Some(Ask::Question(clean(part.pointer("/input/questions/0/question")?.as_str()?))),
-        tool => Some(Ask::Tool(clean(tool))),
-    };
-    asked.values().rev().find_map(ask).unwrap_or(Ask::Unknown)
-}
-
-fn end_of(path: &Path, most: u64) -> io::Result<Vec<u8>> {
-    let mut log = File::open(path)?;
-    log.seek(SeekFrom::Start(log.metadata()?.len().saturating_sub(most)))?;
-    let mut end = Vec::new();
-    log.read_to_end(&mut end)?;
-    Ok(end)
-}
-
-struct Message {
-    topic: Arc<str>,
-    at: f64,
-    again: f64,
-    new: f64,
-}
-
-/// Tokens today, from Claude Code's logs. Each look reads only what was added since the
-/// last. Nothing of the logs is kept but the counts, by message id, and only in memory.
-pub struct Tokens {
-    /// The project's worktrees are the folders in these. Without a repository, it's one of them itself.
-    roots: Vec<String>,
-    worktrees: bool,
-    read: HashMap<PathBuf, u64>,
-    topic_of: HashMap<PathBuf, Option<Arc<str>>>,
-    messages: IndexMap<String, Message>,
-    #[cfg(test)]
-    parsed: usize,
-}
-
-impl Tokens {
-    pub fn new(root: &Path, worktrees: bool) -> Self {
-        let mut roots = vec![root.to_string_lossy().into_owned()];
-        let real = real(root).to_string_lossy().into_owned();
-        if real != roots[0] {
-            roots.push(real);
-        }
-        Tokens {
-            roots,
-            worktrees,
-            read: HashMap::new(),
-            topic_of: HashMap::new(),
-            messages: IndexMap::new(),
-            #[cfg(test)]
-            parsed: 0,
-        }
+        let told = says(PATIENCE, group, &options, "/effort status")?;
+        Ok(becomes(model, effort, &format!("{}\n{}", String::from_utf8_lossy(&told.out), told.words)))
     }
 
-    /// The topic a log belongs to, or None if it isn't this project's.
-    fn topic(&mut self, folder: &str, path: &Path) -> Option<Arc<str>> {
-        let place = all_logs().join(folder);
-        let mut within = path.strip_prefix(&place).ok()?.components();
-        let mut session = place.join(within.next()?);
-        if within.next().is_some() {
-            // A subagent's log, in a folder named after its session.
-            session.as_mut_os_string().push(".jsonl");
-        }
-        if let Some(topic) = self.topic_of.get(&session) {
-            return topic.clone();
-        }
-        // Without one, it's maybe not written yet: look again next time.
-        let cwd = session_folder(folder, &[&session, path])?;
-        let mut topic = None;
-        for root in &self.roots {
-            if !self.worktrees && cwd == *root {
-                topic = Path::new(root).file_name().map(|name| name.to_string_lossy().into());
-            } else if let Some(below) =
-                cwd.strip_prefix(root.as_str()).filter(|_| self.worktrees).and_then(|rest| rest.strip_prefix('/'))
-            {
-                // As the log folder spells it: the encoding keeps the length.
-                let name = below.split('/').next().unwrap_or_default().chars().count();
-                topic = Some(folder.chars().skip(root.chars().count() + 1).take(name).collect::<String>().into());
-            }
-        }
-        self.topic_of.insert(session, topic.clone());
-        topic
-    }
-
-    fn logs(&self) -> Vec<(String, PathBuf)> {
-        let names: Vec<String> = self.roots.iter().map(|root| folder_name(root)).collect();
-        let mut found = Vec::new();
-        for folder in fs::read_dir(all_logs()).into_iter().flatten().flatten() {
-            let Ok(folder) = folder.file_name().into_string() else { continue };
-            let ours = |name: &String| match folder.strip_prefix(name.as_str()) {
-                Some(rest) => {
-                    if self.worktrees {
-                        rest.starts_with('-')
-                    } else {
-                        rest.is_empty()
+    fn runs_as(&self, group: Group, model: &str) -> Result<Option<(String, String)>> {
+        let until = Instant::now() + PATIENCE;
+        let ask = |model: &str, command: &str| {
+            let options = if model.is_empty() { vec![] } else { vec!["--model", model] };
+            says(until.saturating_duration_since(Instant::now()), group, &options, command)
+                .map(|told| String::from_utf8_lossy(&told.out).into_owned())
+        };
+        let (mut name, mut effort) = (model.to_owned(), String::new());
+        if model.is_empty() {
+            if let Some((now, its)) = current(&ask("", "/model")?) {
+                // What it says of its own default, with no model set.
+                (name, effort) = (now.strip_suffix(" (default)").unwrap_or(&now).to_owned(), its);
+                // "Opus 5.6" is `opus` in short, but only if that is this one, and not a newer.
+                let short = name.split(' ').next().unwrap_or_default().to_lowercase();
+                if MODELS.contains(&short.as_str()) {
+                    let now = ask(&short, "/model")?;
+                    if ["", " (default)"].iter().any(|end| now.contains(&format!("Current model: `{name}{end}`"))) {
+                        name = short;
                     }
                 }
-                None => false,
-            };
-            if names.iter().any(ours) {
-                let mut paths = Vec::new();
-                walk(&all_logs().join(&folder), &mut paths);
-                found.extend(paths.into_iter().map(|path| (folder.clone(), path)));
             }
         }
-        found
+        if effort.is_empty() {
+            // "Effort level: auto (currently medium)", or "Current effort level: high (some words)"
+            let told = ask(model, "/effort status")?;
+            if !told.contains("Effort isn't used on") {
+                let its = word_after(&told, "(currently ", ")").or_else(|| word_after(&told, "level: ", ""));
+                effort = its.unwrap_or_default().to_owned();
+            }
+        }
+        Ok(Some((name, effort)))
     }
 
-    /// The totals since that time, which is midnight, the biggest first.
-    pub fn look(&mut self, day: f64) -> Vec<Total> {
-        for (folder, path) in self.logs() {
-            let Ok(info) = fs::metadata(&path) else { continue };
-            let changed = info.mtime() as f64 + info.mtime_nsec() as f64 / 1e9;
-            if changed < day || self.read.get(&path) == Some(&info.len()) {
-                continue;
-            }
-            if let Some(topic) = self.topic(&folder, &path).filter(|topic| !topic.is_empty()) {
-                let _ = self.read_log(&path, info.len(), &topic, day);
-            }
-        }
-        self.messages.retain(|_, message| message.at >= day);
-        let mut sums = IndexMap::<&str, Total>::new();
-        for Message { topic, at, again, new } in self.messages.values() {
-            let sum = sums.entry(topic).or_insert_with(|| Total { topic: topic.to_string(), again: 0.0, new: 0.0, last: 0.0 });
-            sum.again += again;
-            sum.new += new;
-            sum.last = sum.last.max(*at);
-        }
-        let mut totals: Vec<Total> = sums.into_values().collect();
-        totals.sort_by(|a, b| (b.again + b.new).total_cmp(&(a.again + a.new)));
-        totals
+    fn least_compact(&self) -> Option<u64> {
+        Some(100_000)
     }
 
-    fn read_log(&mut self, path: &Path, size: u64, topic: &Arc<str>, day: f64) -> io::Result<()> {
-        // More was read than there is: another file is in its place.
-        let mut at = self.read.get(path).copied().filter(|&at| at <= size).unwrap_or(0);
-        let mut log = BufReader::new(File::open(path)?);
-        log.seek(SeekFrom::Start(at))?;
-        let (has_usage, mut line) = (memmem::Finder::new("\"usage\""), Vec::new());
-        loop {
-            line.clear();
-            log.read_until(b'\n', &mut line)?;
-            if line.last() != Some(&b'\n') {
-                break; // the end, or still being written
-            }
-            at += line.len() as u64;
-            if has_usage.find(&line).is_none() {
-                continue;
-            }
-            #[cfg(test)]
-            {
-                self.parsed += 1;
-            }
-            // One message is logged several times, once per part, each with the usage so far.
-            if let Some((id, message)) = reply(&line, topic).filter(|(_, message)| message.at >= day) {
-                self.messages.insert(id.unwrap_or_else(|| format!("{}:{at}", path.display())), message);
+    /// Only what's below the input box counts, as in "auto mode on · 1 shell · ↓ to manage", with or without empty lines before it.
+    /// The same words higher up may be a test, a diff, or an earlier turn's "done" line, long out of date. With nothing below an input
+    /// box, the whole screen counts.
+    fn shows_job(&self, screen: &str) -> bool {
+        let mut footer = Vec::new();
+        for line in screen.lines() {
+            if line.starts_with(RULE) {
+                footer.clear();
+            } else {
+                footer.push(line);
             }
         }
-        self.read.insert(path.to_owned(), at);
-        Ok(())
+        if footer.iter().all(|line| line.trim().is_empty()) {
+            return screen.lines().any(counts_jobs);
+        }
+        footer.into_iter().any(counts_jobs)
+    }
+
+    /// A question's last lines say "Enter to select · ↑/↓ to navigate · Esc to cancel". What it gives are its options.
+    fn question(&self, screen: &str) -> Option<String> {
+        let full: Vec<&str> = screen.lines().filter(|line| !line.trim().is_empty()).collect();
+        let footer = full[full.len().saturating_sub(12)..].join(" ");
+        let footer = footer.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        let says = |words: &str| footer.contains(words);
+        if !says("enter to select") || says("do you want to proceed") || says("tab to amend") {
+            return None;
+        }
+        let options: Vec<&str> = full.into_iter().filter_map(option).collect();
+        (!options.is_empty()).then(|| options.join("\n"))
+    }
+
+    fn closes_question(&self) -> &'static str {
+        "esc"
+    }
+
+    fn was_told(&self, folder: &str, since: f64, text: &str) -> bool {
+        was_told(folder, since, text)
+    }
+
+    fn pulls(&self, talk: &str) -> Result<BTreeSet<Pull>> {
+        let none = || Failed::new(format!("the conversation {talk}"), Why::Broken("Claude Code has no record of it".to_owned()));
+        Talk::of(talk).ok_or_else(none)?.pulls()
     }
 }
 
-/// A line's message id and its tokens, if it's a reply of Claude's.
-fn reply(line: &[u8], topic: &Arc<str>) -> Option<(Option<String>, Message)> {
-    let entry: Value = serde_json::from_slice(line).ok()?;
-    if entry["type"] != "assistant" {
-        return None;
-    }
-    let message = &entry["message"];
-    let usage = message["usage"].as_object()?;
-    let count = |name: &str| usage.get(name).and_then(Value::as_f64).unwrap_or(0.0);
-    let id = message["id"].as_str().filter(|id| !id.is_empty()).map(str::to_owned);
-    let new = count("input_tokens") + count("cache_creation_input_tokens") + count("output_tokens");
-    let at = crate::time::parse(entry["timestamp"].as_str()?)?;
-    Some((id, Message { topic: Arc::clone(topic), at, again: count("cache_read_input_tokens"), new }))
-}
-
-/// The folder a session started in, from the first of its logs that says. `folder`
-/// alone can't tell app's worktree two-x from app-two's x: both are ...-app-two-x.
-fn session_folder(folder: &str, logs: &[&Path]) -> Option<String> {
-    let has_cwd = memmem::Finder::new("\"cwd\"");
-    let mut seen = HashSet::new();
-    for path in logs.iter().filter(|path| seen.insert(**path)) {
-        let Ok(file) = File::open(path) else { continue };
-        let (mut log, mut line) = (BufReader::new(file), Vec::new());
-        while log.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
-            if has_cwd.find(&line).is_some() {
-                let cwd = serde_json::from_slice::<Value>(&line).ok().and_then(|entry| Some(entry["cwd"].as_str()?.to_owned()));
-                if let Some(cwd) = cwd.filter(|cwd| folder_name(cwd) == folder) {
-                    return Some(cwd);
-                }
-            }
-            line.clear();
+/// Whether its input box, on a screen read with its colors, holds text of the user's that isn't sent yet. The box is what's between
+/// the last two lines. What they type has no color, and Claude's own hints do.
+#[cfg_attr(not(test), allow(dead_code, reason = "for bin/resume.sh, once that has moved"))]
+pub fn has_typed(screen: &str) -> bool {
+    let (mut inside, mut text) = (String::new(), String::new());
+    for line in screen.replace('\r', "").lines() {
+        let (all, plain) = without_colors(line);
+        if all.starts_with(RULE) {
+            inside = std::mem::take(&mut text);
+        } else {
+            text += &plain;
         }
     }
-    None
+    inside.chars().any(|c| !c.is_whitespace() && c != '❯')
 }
 
-/// Every log in a folder and those below it, but not through links.
-fn walk(folder: &Path, found: &mut Vec<PathBuf>) {
-    let mut below = Vec::new();
-    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            below.push(path);
-        } else if path.as_os_str().as_encoded_bytes().ends_with(b".jsonl") && !path.is_dir() {
-            found.push(path);
+/// What a line of a screen says, and what of it has no color or other look.
+fn without_colors(line: &str) -> (String, String) {
+    let (mut all, mut plain, mut colored) = (String::new(), String::new(), false);
+    let mut rest = line;
+    while let Some(c) = rest.chars().next() {
+        let look = rest.strip_prefix("\u{1b}[").and_then(|look| {
+            let end = look.find(|c: char| !c.is_ascii_digit() && c != ';' && c != ':')?;
+            look[end..].starts_with('m').then(|| (&look[..end], &look[end + 1..]))
+        });
+        if let Some((look, after)) = look {
+            let mut parts = look.split(';');
+            colored =
+                !(matches!(parts.next(), Some("" | "0" | "22" | "39")) && parts.all(|part| matches!(part, "0" | "22" | "39")));
+            rest = after;
+            continue;
         }
+        all.push(c);
+        if !colored {
+            plain.push(c);
+        }
+        rest = &rest[c.len_utf8()..];
     }
-    below.iter().for_each(|folder| walk(folder, found));
+    (all, plain)
 }
 
-/// The path without links, also where the end of it isn't there yet.
-fn real(path: &Path) -> PathBuf {
-    match (path.canonicalize(), path.parent(), path.file_name()) {
-        (Ok(path), _, _) => path,
-        (_, Some(parent), Some(name)) => real(parent).join(name),
-        _ => path.to_owned(),
+/// What Claude Code says to a command of its own. That is quick and local: no prompt is sent, and none of the user's hooks or servers
+/// run. If it isn't there, or doesn't know that, it says nothing. Fails only if it takes too long.
+fn says(limit: Duration, group: Group, options: &[&str], command: &str) -> Result<End> {
+    let words = [&["--safe-mode", "--no-session-persistence"], options, &["-p", command]].concat();
+    match end_within(limit, group, None, "claude", &words) {
+        Err(failed) if !matches!(failed.why, Why::TooLong(_)) => Ok(End::default()),
+        end => end,
     }
 }
 
+/// What it told about that model and that effort.
+fn becomes(model: &str, effort: &str, told: &str) -> Runs {
+    if told.contains("Unknown --effort value") {
+        let levels = told.split_once("Valid values: ").map(|(_, levels)| levels.split('.').next().unwrap_or_default());
+        let only = levels.filter(|levels| !levels.is_empty()).map(|levels| format!(", only {levels}"));
+        return Runs::No(format!("Claude Code has no effort {effort}{}", only.unwrap_or_default()));
+    }
+    let mut notes = Vec::new();
+    if told.contains("doesn't recognize the model") {
+        notes.push(format!(
+            "Claude Code doesn't know the model {model}, so it may not work. An effort alone is written like: default xhigh"
+        ));
+    }
+    // CLAUDE_CODE_EFFORT_LEVEL, in the shell or in a settings file, beats what a session is started with.
+    let now = told.lines().find_map(|line| Some(word(line.rsplit_once("Current effort level: ")?.1)));
+    let asked = effort.to_lowercase();
+    if effort.is_empty() {
+    } else if told.contains("Effort isn't used on") {
+        let model = if model.is_empty() { "the default model" } else { model };
+        notes.push(format!("{model} has no effort levels, so the effort {effort} does nothing"));
+    } else if let Some(now) = now.filter(|now| !now.is_empty() && *now != asked && asked != "ultracode") {
+        notes.push(format!("Claude Code would run at the effort {now}, not {effort}: is CLAUDE_CODE_EFFORT_LEVEL set?"));
+    }
+    Runs::Yes(notes.join("\n"))
+}
+
+/// The model that it says is the current one, and the effort if it says that too: "Current model: `Opus 5.6` (effort: xhigh)".
+fn current(told: &str) -> Option<(String, String)> {
+    told.split("Current model: `").skip(1).find_map(|rest| {
+        let (name, rest) = rest.split_once('`').filter(|(name, _)| !name.is_empty())?;
+        let effort = rest.strip_prefix(" (effort: ").and_then(|rest| Some(rest.split_once(')')?.0));
+        let effort = effort.filter(|effort| effort.bytes().all(|letter| letter.is_ascii_lowercase()));
+        Some((name.to_owned(), effort.unwrap_or_default().to_owned()))
+    })
+}
+
+/// The small letters that it begins with.
+fn word(text: &str) -> &str {
+    &text[..text.find(|letter: char| !letter.is_ascii_lowercase()).unwrap_or(text.len())]
+}
+
+/// The first word in small letters that stands right after that, and right before this.
+fn word_after<'a>(text: &'a str, before: &str, after: &str) -> Option<&'a str> {
+    text.split(before).skip(1).find_map(|rest| {
+        let word = word(rest);
+        (!word.is_empty() && rest[word.len()..].starts_with(after)).then_some(word)
+    })
+}
+
+/// Whether the line counts background jobs: "· 2 shells", ", 1 monitor", or with nothing before it.
+fn counts_jobs(line: &str) -> bool {
+    [" shell", " monitor", " MCP task", " background"].iter().flat_map(|job| line.match_indices(job)).any(|(at, _)| {
+        let count = &line[..at];
+        let before = count.trim_end_matches(|c: char| c.is_ascii_digit());
+        before.len() < count.len()
+            && (before.ends_with("· ") || before.ends_with(", ") || before.bytes().all(|letter| letter == b' '))
+    })
+}
+
+/// An option of a question, from its number on: "2. Blue".
+fn option(line: &str) -> Option<&str> {
+    let from = &line[line.find(|c: char| c.is_ascii_digit())?..];
+    from.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(". ").then_some(from)
+}
+
+/// claude.sh has some of the same in shell, for the scripts that haven't moved. Both are held to the same here.
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
+    use crate::world::shell;
 
-    // The only test that sets HOME.
+    /// A screen with that above its input box, in it, and below it.
+    fn screen(above: &str, typed: &str, footer: &str) -> String {
+        let rule = "─".repeat(80);
+        format!("{above}\n\n{rule}\n❯ {typed}\n{rule}\n{footer}\n")
+    }
+
     #[test]
-    fn only_what_was_added_is_read() {
-        let home = std::env::temp_dir().join(format!("heel-test-{}", std::process::id()));
-        std::env::set_var("HOME", &home);
-        let root = home.join(".herdr/worktrees/app");
-        let cwd = root.join("feat-x").to_string_lossy().into_owned();
-        let path = all_logs().join(folder_name(&cwd)).join("s1.jsonl");
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let line = |id| {
-            format!(
-                "{}\n",
-                serde_json::json!({"type": "assistant", "cwd": cwd, "timestamp": "2026-03-01T12:00:00.000Z",
-                    "message": {"id": id, "usage": {"input_tokens": 1000}}})
-            )
-        };
-        let add = |text: &str| {
-            fs::OpenOptions::new().create(true).append(true).open(&path).unwrap().write_all(text.as_bytes()).unwrap()
-        };
-        let (mut tokens, second) = (Tokens::new(&root, true), line("m2"));
-        add(&line("m1"));
-        assert_eq!(tokens.look(0.0)[0].new, 1000.0);
-        tokens.parsed = 0;
-        add(&second[..40]);
-        tokens.look(0.0);
-        assert_eq!(tokens.parsed, 0);
-        add(&second[40..]);
-        tokens.look(0.0);
-        let totals = tokens.look(0.0);
-        assert_eq!((tokens.parsed, totals.len(), totals[0].new, totals[0].topic.as_str()), (1, 1, 2000.0, "feat-x"));
-        fs::remove_dir_all(&home).unwrap();
+    fn only_a_job_that_is_counted_below_the_input_box_runs() {
+        let long = "2 shells\n".repeat(20_000);
+        for (screen, runs) in [
+            (screen("", "", "  ⏵⏵ auto mode on · 1 shell · ↓ to manage"), true),
+            (screen("", "", "\n\n  ⏵⏵ auto mode on · 12 shells"), true),
+            (screen("", "", "  2 monitors"), true),
+            (screen("", "", "1 background task"), true),
+            (screen("", "", "auto mode on · 1 shell, 1 monitor"), true),
+            (screen("", "", "auto mode on · no shell, 3 MCP tasks"), true),
+            (screen(&long, "", "auto mode on · 1 shell"), true),
+            (screen(&long, "", "auto mode on"), false),
+            (screen("· 1 shell", "2 shells", "auto mode on (shift+tab to cycle)"), false),
+            (screen("", "", "auto mode on · 1 shelf · a shell"), false),
+            (screen("", "", "took 2 shells"), false),
+            (screen("", "", "a1 shell"), false),
+            (screen("", "", " · 1  shell"), false),
+            (screen("", "", " · x1 shell"), false),
+            (screen("", "", "⏵⏵ auto mode on · ⧉ Fix 2 shells"), false),
+            (screen("", "", "⏵⏵ auto mode on\n\n  ◯ reviewer  · 1 shell"), true),
+            (screen("", "", "a status line of the user's own\n  ⏵⏵ auto mode on · 1 shell"), true),
+            // With nothing below, it can't be told what is old.
+            (screen("ran it · 1 shell", "", " "), true),
+            (screen("ran it", "", ""), false),
+            ("· 1 shell still running".to_owned(), true),
+            ("· 1 shell\n──────────\n".to_owned(), true),
+            ("· 1 shell\n──────────\nbash$".to_owned(), false),
+            // A line that is shorter, or begins with something else, is none of the box.
+            ("· 1 shell\n─────────\nbash$".to_owned(), true),
+            ("· 1 shell\n ──────────\nbash$".to_owned(), true),
+            (String::new(), false),
+        ] {
+            let end = &screen[screen.char_indices().rev().nth(300).map_or(0, |(at, _)| at)..];
+            assert_eq!(Claude.shows_job(&screen), runs, "{end}");
+            assert_eq!(shell("agent_shows_background_job", &[], &screen).0, runs, "in shell: {end}");
+        }
+    }
+
+    #[test]
+    fn what_the_user_has_typed_has_no_color() {
+        let rule = format!("\x1b[38;5;244m{}\x1b[39m", "─".repeat(80));
+        for (inside, typed) in [
+            ("❯ ", false),
+            ("❯\u{a0}", false),
+            ("❯ fix it", true),
+            ("\x1b[2m❯ \x1b[0mfix it\r", true),
+            ("❯ \x1b[2mTry \"fix it\"\x1b[22m", false),
+            ("❯ \x1b[7mT\x1b[0;2mry it\x1b[0m", false),
+            ("❯ \x1b[7mT\x1b[0mry it", true),
+            ("❯ \x1b[38;2;1;2;3mhint \x1b[1mmore\x1b[m \r", false),
+            ("❯ \x1b[38:5:1mhint\x1b[0;39m", false),
+            ("❯ \x1b[2Khint", true),
+            ("❯\n  second line", true),
+            ("", false),
+        ] {
+            let below = "\x1b[2m  ⏵⏵ auto mode on\x1b[0m plain";
+            for (screen, typed) in [
+                (format!("said before\n{rule}\n{inside}\n{rule}\n{below}\n"), typed),
+                (format!("{rule}\nin an older box\n{rule}\ntext\n{rule}\n{inside}\n{rule}\n"), typed),
+                // Before the line that begins the box, or in the middle of one.
+                (format!("said\n\r{rule}\n{inside}\n\r{rule}\n{below}"), typed),
+                (format!("said\r\n{rule}\r\n{}\r\n{rule}\r\n", inside.replace(' ', "\r ")), typed),
+                (format!("no box\n{inside}\n"), false),
+            ] {
+                assert_eq!(has_typed(&screen), typed, "{screen:?}");
+                assert_eq!(shell("agent_has_typed", &[], &screen).0, typed, "in shell: {screen:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_question_is_one_with_options_to_choose_from() {
+        let footer = "Enter to select · ↑/↓ to navigate · Esc to cancel";
+        let asked = "Which color?\n\n❯ 1. Blue\n     as the sky is\n  2. Red 3. or so\n  10. Type something.\n────\n  11. Chat about this\n";
+        let options = "1. Blue\n2. Red 3. or so\n10. Type something.\n11. Chat about this";
+        let narrow = "Enter to\n select · ↑/↓ to\n navigate";
+        let far = format!("{asked}{footer}\n{}", "more\n".repeat(12));
+        for (screen, options) in [
+            (format!("{asked}\n{footer}\n\n"), Some(options)),
+            (format!("{asked}\n{}", footer.to_uppercase()), Some(options)),
+            (format!("{asked}{narrow}"), Some(options)),
+            (format!("Which one?\n{footer}"), None),
+            (format!("{asked}{footer}\nDo you want to proceed?"), None),
+            (format!("{asked}{footer} · Tab to amend"), None),
+            (asked.to_owned(), None),
+            (far, None),
+            (String::new(), None),
+        ] {
+            assert_eq!(Claude.question(&screen).as_deref(), options, "{screen}");
+        }
+    }
+
+    #[test]
+    fn what_becomes_of_a_model_and_an_effort_is_said_the_same() {
+        let yes = |note: &str| Runs::Yes(note.to_owned());
+        let no = |why: &str| Runs::No(why.to_owned());
+        let unknown = "Warning: Unknown --effort value 'hihg' — ignoring it and using the default effort.";
+        let recognize = "Claude Code doesn't recognize the model \"opsu\". Did you mean \"opus\"?";
+        let new = "Claude Code doesn't know the model opsu, so it may not work. An effort alone is written like: default xhigh";
+        let set = "Claude Code would run at the effort low, not High: is CLAUDE_CODE_EFFORT_LEVEL set?";
+        for (model, effort, told, runs) in [
+            ("opus", "high", "Current effort level: high (some words)", yes("")),
+            ("opus", "High", "Current effort level: high", yes("")),
+            ("opus", "High", "Current effort level: low (some words)", yes(set)),
+            ("opus", "ultracode", "Current effort level: xhigh", yes("")),
+            ("opus", "high", "Current effort level: ", yes("")),
+            ("opus", "", "Current effort level: low", yes("")),
+            ("opus", "high", "claude: command not found", yes("")),
+            (
+                "",
+                "hihg",
+                &format!("{unknown} Valid values: low, high. Or so."),
+                no("Claude Code has no effort hihg, only low, high"),
+            ),
+            ("", "hihg", unknown, no("Claude Code has no effort hihg")),
+            ("", "hihg", &format!("{unknown} Valid values: ."), no("Claude Code has no effort hihg")),
+            ("opsu", "", recognize, yes(new)),
+            ("opsu", "High", &format!("{recognize}\nCurrent effort level: low"), yes(&format!("{new}\n{set}"))),
+            (
+                "haiku",
+                "low",
+                "Effort level: auto · Effort isn't used on haiku",
+                yes("haiku has no effort levels, so the effort low does nothing"),
+            ),
+            ("", "low", "Effort isn't used on it", yes("the default model has no effort levels, so the effort low does nothing")),
+            ("haiku", "", "Effort isn't used on haiku", yes("")),
+        ] {
+            assert_eq!(becomes(model, effort, told), runs, "{told}");
+            let script = "claude() { printf '%s\\n' \"$ANSWER\" >&2; }; ANSWER=$3; agent_check_model \"$1\" \"$2\"";
+            let (Runs::Yes(words) | Runs::No(words)) = &runs;
+            assert_eq!(shell(script, &[model, effort, told], ""), (matches!(runs, Runs::Yes(_)), words.clone()), "{told}");
+        }
+        let least = shell("echo $agent_least_compact", &[], "").1;
+        assert_eq!(least.parse().ok(), Claude.least_compact());
+    }
+
+    /// Nobody waits for a session that isn't answered, nor is anything asked that could cost tokens.
+    #[test]
+    fn it_is_asked_only_what_it_answers_by_itself() {
+        let w = crate::world::World::new();
+        let asked = |model: &str, effort: &str| Claude.check(Group::Ours, model, effort).unwrap();
+        assert_eq!(asked("", ""), Runs::Yes(String::new()));
+        assert!(w.calls().is_empty());
+        asked("opus", "high");
+        asked("", "low");
+        Claude.runs_as(Group::Ours, "").unwrap();
+        let safe = "claude --safe-mode --no-session-persistence";
+        assert_eq!(
+            w.calls(),
+            [
+                format!("{safe} --model opus --effort high -p /effort status"),
+                format!("{safe} --effort low -p /effort status"),
+                format!("{safe} -p /model"),
+                format!("{safe} --model opus -p /model"),
+            ]
+        );
+    }
+
+    #[test]
+    fn what_it_runs_as_is_what_it_says_itself() {
+        let w = crate::world::World::new();
+        let now = |model: &str| Claude.runs_as(Group::Ours, model).unwrap().unwrap();
+        let is = |model: &str, effort: &str| (model.to_owned(), effort.to_owned());
+        assert_eq!(now(""), is("opus", "xhigh"));
+        assert_eq!(now("sonnet"), is("sonnet", "medium"));
+        assert_eq!(now("claude-haiku-4-5"), is("claude-haiku-4-5", ""));
+        for (says, model, effort) in [
+            // With no model set, it says so inside the name.
+            ("Current model: `Opus 5.6 (default)`", "opus", "medium"),
+            ("Current model: `Opus 4.8 (default)` (effort: low)", "Opus 4.8", "low"),
+            // A version without the short name that is this one: the whole name.
+            ("Current model: `Opus 4.8` (effort: high)", "Opus 4.8", "high"),
+            ("Current model: `Newt 1` (effort: high)", "Newt 1", "high"),
+            ("Current model: `Newt 1` (effort: 3)", "Newt 1", "medium"),
+            ("Current model: `` Current model: `Newt 1`", "Newt 1", "medium"),
+            // What it doesn't say isn't made up.
+            ("Something else.", "", "medium"),
+        ] {
+            w.says("runs-as", says);
+            assert_eq!(now(""), is(model, effort), "{says}");
+        }
     }
 }

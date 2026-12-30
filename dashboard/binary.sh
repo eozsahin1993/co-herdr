@@ -25,11 +25,27 @@ run_program() {
   exec "$program" "$@"
 }
 
+# is_recent <note>: whether it was made in the last two minutes. One from the future isn't, as when the clock was set back: nothing would
+# be tried again until it has caught up.
+is_recent() {
+  local at
+  at=$(LC_ALL=C stat -c %Y "$1" 2>/dev/null || LC_ALL=C stat -f %m "$1" 2>/dev/null) || return 1
+  at=$(($(date +%s) - at)); ((at >= 0 && at < 120))
+}
+
 # fetch_later: for what can't wait for the program or say that it's missing, such as herdr's bar.
 # It's fetched in the background for the next time, and tried again only after two minutes.
 fetch_later() {
   local tried="$program_dir/bin/tried"
-  [[ ! -x $program && -z $(find "$tried" -mmin -2 2>/dev/null) ]] || return 0
-  mkdir -p "$program_dir/bin" && touch "$tried" || return 0
+  if [[ -x $program ]] || is_recent "$tried"; then return 0; fi
+  mkdir -p "$program_dir/bin" && : >"$tried" || return 0
   "$program_dir/fetch.sh" </dev/null >/dev/null 2>&1 &
+}
+
+# fetch_failed: whether it isn't there, and this version of it couldn't be had in the last two minutes, whoever tried. For what runs again
+# and again and would fetch it right here each time, as Claude Code's hooks would until CI has published it. Not for what runs only once,
+# such as when a session begins: there is no next time then.
+fetch_failed() {
+  local failed="$program_dir/bin/failed"
+  [[ ! -x $program && $(cat "$failed" 2>/dev/null) == "$program_key" ]] && is_recent "$failed"
 }

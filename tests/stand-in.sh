@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints where the made-up herdr and gh of the tests are, one program for both, which tests/fakes/ calls. They are in Rust, in
+# Prints where the made-up herdr, gh and claude of the tests are, one program for all, which tests/fakes/ calls. They are in Rust, in
 # dashboard/src/tests/stand_in/, as the tests of Heel's own program use them too. After a change of them, or in a new checkout, it's built
 # here first, with cargo.
 set -euo pipefail

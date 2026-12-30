@@ -1,6 +1,7 @@
 //! Who reads the settings, has ../logic/ decide what becomes of them, and writes that. All that is asked of an agent or of herdr
 //! on the way is asked here too.
 
+use super::agents::Agents;
 use super::files::{Files, TRIES};
 use super::place::Place;
 use crate::settings::logic::catalog::{Key, Role, ROLES};
@@ -36,7 +37,7 @@ pub struct Editor {
 impl Editor {
     pub fn new(place: &Place, project: &Project) -> Self {
         let files = Files::new(&place.data, &project.name);
-        let now = Settings::new(project, files.read(), place.agents.all());
+        let now = Settings::new(project, files.read(), Agents::all());
         Editor { files, place: place.clone(), now, told: Vec::new() }
     }
 
@@ -52,7 +53,7 @@ impl Editor {
 
     fn read(&mut self) {
         let is_shared = self.now.is_shared;
-        self.now = Settings::new(&self.now.project, self.files.read(), self.place.agents.all());
+        self.now = Settings::new(&self.now.project, self.files.read(), Agents::all());
         self.now.is_shared = is_shared;
     }
 
@@ -199,13 +200,13 @@ impl Editor {
         let mut offers = HashMap::new();
         for role in ROLES {
             let on = self.now.runs_on(role)?;
-            let offered = self.place.agents.offers(&on);
+            let offered = Agents::offers(&on);
             offers.insert(on, offered);
         }
         Content::of(&self.now, &offers)
     }
 
-    /// What a role would run as now with that model, or with "" for none. Without a file for its agent, load.sh has said so.
+    /// What a role would run as now with that model, or with "" for none. If its agent isn't known here, that has been said.
     pub fn runs_as(&self, role: Role, model: &str) -> Result<String> {
         self.place.agents.runs_as(&self.now.runs_on(role)?, model).map_err(|_| String::new())
     }
@@ -216,6 +217,7 @@ impl Editor {
     fn check(&self, key: Key, value: &str) -> Result<String> {
         match self.now.check(key, value)? {
             Ask::Nothing => Ok(String::new()),
+            Ask::Kind(kind) => self.place.agents.works_with(&kind).map(|()| String::new()),
             Ask::Least(on) => is_enough(key, value, self.place.agents.least_compact(on)?).map(|()| String::new()),
             Ask::Runs { on, model, effort } => self.place.agents.check(&on, &model, &effort),
         }

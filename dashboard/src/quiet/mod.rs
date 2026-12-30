@@ -1,12 +1,12 @@
 //! `heel quiet`: the leads of the repository it's run in, each to read or to wait for. What it's for and what it prints is at the
 //! top of the heel-watch skill's quiet.sh, which runs it.
 
-mod data;
+pub mod data;
 mod logic;
 mod view;
 
-use crate::ask::{self, Result};
-use crate::{clone, print};
+use crate::ask::Result;
+use crate::{print, waiting};
 use std::process::exit;
 
 pub fn run(words: &[&str]) -> ! {
@@ -18,7 +18,7 @@ pub fn run(words: &[&str]) -> ! {
         Ok(lines) => {
             lines.iter().for_each(|line| print(line));
             // What waits for another topic or for a place comes below them.
-            ask::go_on_as(&clone().join("skills/heel-watch/waiting.sh").to_string_lossy(), &["--all"])
+            waiting::run(&["--all"])
         }
         Err(failed) => failed,
     };

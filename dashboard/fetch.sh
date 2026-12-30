@@ -33,6 +33,7 @@ if [[ ${1:-} == --dry-run ]]; then echo "would download $from for this machine, 
 
 # fail <what happened> <what to do> [<exit status>]
 fail() {
+  { mkdir -p "$program_dir/bin" && echo "$program_key" >"$program_dir/bin/failed"; } 2>/dev/null || true  # see fetch_failed
   printf 'missing  the program that reads the settings and draws the panes: %s\n         %s\n' "$1" "$2" >&2
   exit "${3:-1}"
 }
@@ -104,4 +105,5 @@ chmod 755 "$temp/$name"
 mv -f "$temp/$name" "$program"  # into its place at once
 link_settings
 clear_others
+rm -f "$program_dir/bin/failed"
 echo "installed $program"

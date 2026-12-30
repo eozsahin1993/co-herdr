@@ -32,6 +32,8 @@ yes_when_nothing_is_in_the_way() {
 no_without_a_passed_final_check_of_that_commit() {
   ready; git config --unset branch.feat/x.coordChecked; refused "no final check has passed ${head:0:7}: "; has "review.sh check feat/x"
   git config branch.feat/x.coordSentBack "$head"; refused "no final check has passed"
+  # Only half of it was written down.
+  git config branch.feat/x.coordChecked "$head"; refused "no final check has passed ${head:0:7}: "; git config --unset branch.feat/x.coordSentBack; passes "$may_merge" feat/x "$head"
   git config branch.feat/x.coordChecked "$(git rev-parse main)"; refused "no final check has passed ${head:0:7}, only $(git rev-parse --short=7 main)"
 }
 
@@ -146,14 +148,96 @@ a_yes_leaves_a_mark_and_a_no_takes_it_off() {
   ready; local mark="$HOME/.config/heel/state/may-merge/$head"
   passes "$may_merge" feat/x "$head"; [[ -e $mark ]] || fail "no mark"
   git config branch.feat/x.coordHold true; refused "on hold"; [[ ! -e $mark ]] || fail "the mark is still there"
+  # Also one that comes before it has looked at all.
+  git config --unset branch.feat/x.coordHold; passes "$may_merge" feat/x "$head"; [[ -e $mark ]] || fail "no mark"
+  rm "$FAKE/pulls"; refused "no open pull request"; [[ ! -e $mark ]] || fail "the mark is still there without a pull request"
+  # Also that of the commit which would be merged, if another one is asked about.
+  pull open feat/x 7 "$head"; passes "$may_merge" feat/x "$head"; [[ -e $mark ]] || fail "no mark"
+  exits 1 "$may_merge" feat/x main; has "no   pull request #7 is at ${head:0:7}"; [[ ! -e $mark ]] || fail "the mark is still there after a no about another commit"
+}
+
+# waits <file of a review>: whether git still has to take its verdict. The file of a check stays after that.
+waits() { [[ $(jq -r .said "$1" 2>/dev/null || true) == [of]* ]]; }
+
+# What it says counts once git has it. Something can keep git's settings locked when the reviewer ends.
+no_while_a_verdict_isnt_kept_yet() {
+  ready; local reviews="$HOME/.config/heel/state/reviews"; mkdir -p "$reviews"
+  # verdict <branch> <verdict> [<since when> [<id>]]
+  verdict() {
+    jq -nc --arg repo "$repo/.git" --arg head "$head" --arg branch "$1" --arg said "$2" --arg at "${3:-0}" \
+      '{kind: "check", repo: $repo, branch: $branch, commit: $head, pane: "", by: "", at: ($at | tonumber * 1000), said: $said}' >"$reviews/${4:-1-1}.json"
+  }
+  verdict feat/x fix; : >"$repo/.git/config.lock"; refused "a review of feat/x has ended, and git can't write its verdict down"
+  # That of another topic is no matter here.
+  verdict feat/y fix; passes "$may_merge" feat/x "$head"
+  # Once git can, it counts at once.
+  verdict feat/x fix; rm "$repo/.git/config.lock"; refused "no final check has passed ${head:0:7}: "; ! waits "$reviews/1-1.json" || fail "it still waits"
+  verdict feat/x ok 5; passes "$may_merge" feat/x "$head"
+  # Two of the same commit: the later one counts, whichever has the first id.
+  verdict feat/x ok 6 1-2; verdict feat/x fix 7 1-1; refused "no final check has passed"
+  verdict feat/x ok 8 1-2; verdict feat/x fix 7 1-1; passes "$may_merge" feat/x "$head"
+  verdict feat/x fix 9 1-2; verdict feat/x ok 10 1-1; passes "$may_merge" feat/x "$head"
+  verdict feat/x fix 12 1-2; verdict feat/x ok 11 1-1; refused "no final check has passed"
+  verdict feat/x ok 13; passes "$may_merge" feat/x "$head"
+  # Also under the name that the branch has here now.
+  git branch -m feat/x feat/y; verdict feat/y fix 14; : >"$repo/.git/config.lock"; refused "a review of feat/x has ended, and git can't write its verdict down"
+}
+
+# With the scripts themselves: git couldn't take the ok, and then it could take the no of the next check.
+an_ok_that_waited_doesnt_undo_a_later_no() {
+  ready; local review="$root/skills/heel-review/review.sh" lock="$repo/.git/config.lock" id first
+  git push -q origin feat/x; git config --unset branch.feat/x.coordChecked
+  begins() { passes env CLAUDE_PID=$$ "$review" check feat/x; id=$(sed -n 's/^Review \([0-9-]*\):.*/\1/p' <<<"$out"); }
+  begins; first=$id; : >"$lock"; exits 1 "$review" "done" "$first" ok; has "the verdict isn't kept yet"; rm "$lock"
+  begins; passes "$review" "done" "$id" fix; ! waits "$HOME/.config/heel/state/reviews/$first.json" || fail "the first still waits"
+  refused "no final check has passed ${head:0:7}: "; equals "$(git config --get branch.feat/x.coordSentBack)" "$head"
+}
+
+# Its process is killed, or git fails, at any of the settings that it reads or writes. The next one that looks ends it.
+a_verdict_that_was_cut_off_still_counts() {
+  ready; local review="$root/skills/heel-review/review.sh" real id said name how mark other; real=$(command -v git); mkdir -p "$T/bin"; git push -q origin feat/x
+  # shellcheck disable=SC2016  # for the git that it writes
+  printf '#!/usr/bin/env bash\nif [[ "$*" == *" $AT" || "$*" == *" $AT "* ]]; then if [[ "$*" == *" --get "* ]]; then echo >>"$READ"; [[ $HOW != unread && $HOW != "unread $(wc -l <"$READ" | tr -d " ")" ]] || exit 128; elif [[ $HOW == killed ]]; then kill -9 $PPID; exit 9; fi; fi\nexec "%s" "$@"\n' "$real" >"$T/bin/git"
+  chmod +x "$T/bin/git"; export READ="$T/looks"
+  AT=branch.feat/x.coordSentBack HOW=unread PATH="$T/bin:$PATH" refused "no final check has passed ${head:0:7}: "
+  for said in fix ok; do
+    for how in killed unread "unread 2"; do
+      for name in coordChecked coordSentBack coordVerdict; do
+        # Git has the other one, of long ago.
+        for mark in coordChecked coordSentBack; do git config --unset "branch.feat/x.$mark" || true; done
+        if [[ $said == fix ]]; then mark=coordChecked other=ok; else mark=coordSentBack other=fix; fi
+        git config "branch.feat/x.$mark" "$head"; git config branch.feat/x.coordVerdict "$head $other 5000"
+        CLAUDE_PID=$$ "$review" check feat/x >"$T/read"; id=$(sed -n 's/^Review \([0-9-]*\):.*/\1/p' "$T/read")
+        : >"$READ"; { AT="branch.feat/x.$name" HOW=$how PATH="$T/bin:$PATH" "$review" "done" "$id" "$said" || true; } >"$T/said" 2>&1
+        run "$may_merge" feat/x "$head"
+        if [[ $said == fix ]]; then lacks "yes "; equals "$(git config --get branch.feat/x.coordSentBack) $(git config --get branch.feat/x.coordChecked)" "$head "
+        elif [[ $out != *"yes  pull"* ]]; then fail "$how at $name: $out"; fi
+        ! waits "$HOME/.config/heel/state/reviews/$id.json" || fail "$said, $how at $name: it still waits"
+      done
+    done
+  done
+}
+
+# git can't say which branches that worktree has had: it can be this one.
+no_if_nobody_knows_what_a_lead_is_about() {
+  worktree fix/y; ready; local turns="$repo/.git/worktrees/fix-y/turns"; mkdir -p "$turns"
+  echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$turns/fix-y.json"
+  passes "$may_merge" feat/x "$head"; has "if   that isn't about this topic: fix-y has fix/y, and the user wrote to it at "
+  echo odd >"$repo/.git/worktrees/fix-y/HEAD"; refused "the user wrote to it at "
+  # Nor if this one is only on GitHub.
+  elsewhere fetched; checked; refused "the user wrote to it at "; has "it's no topic of yours"
 }
 
 # In its pane, where nobody else reads it.
 what_they_answered_its_question_is_an_if() {
   ready; local file="$repo/.git/worktrees/feat-x/turns/feat-x.json" now; now=$(date +%s); mkdir -p "${file%/*}"
   jq -nc --argjson at "$now" '{version: 1, role: "lead", ordered: 50, answers: [{at: $at, question: "Which \"color\"?", answer: "green,\nand wait\u001b[2J for me"}]}' >"$file"
-  passes "$may_merge" feat/x "$head"; has "if   this says nothing against merging: at "; has 'the user answered its question "Which \"color\"?" with "green,\nand wait\u001b[2J for me"'
-  "$topic" feat/x merge "merge it" >/dev/null; git config branch.feat/x.coordMergeWhen $((now + 9)); passes "$may_merge" feat/x "$head"; lacks "answered its question"
+  jq -c --argjson at "$now" '.orders = [{n: 1, at: $at, text: "do it"}]' "$file" >"$T/told"; cp "$T/told" "$file"
+  # What its worker hasn't read is up to the lead.
+  jq -c '.role = "worker" | del(.answers)' "$file" >"${file%.json}-tests.json"
+  passes "$may_merge" feat/x "$head"; has "if   feat-x needn't read this before the merge: it hasn't read what it was told at "; has ': "do it"'; lacks "feat-x-tests"
+  has "if   this says nothing against merging: at "; has 'the user answered its question "Which \"color\"?" with "green,\nand wait\u001b[2J for me"'
+  "$topic" feat/x merge "merge it" >/dev/null; git config branch.feat/x.coordMergeWhen $((now + 9)); passes "$may_merge" feat/x "$head"; lacks "answered its question"; has "if   feat-x needn't read this before the merge: "
 }
 
 # Its lead may not know. It's over once the coordinator has asked that one.
@@ -168,10 +252,51 @@ no_while_the_user_talks_with_its_worker() {
   worker 90; lead_ordered 50; "$topic" feat/x merge "merge it" >/dev/null; passes "$may_merge" feat/x "$head"
 }
 
+# Its hook couldn't write something down, just as this looks: whatever it has read by then, it never says yes.
+no_if_that_becomes_unknown_while_it_looks() {
+  ready; local turns="$repo/.git/worktrees/feat-x/turns" real i; mkdir -p "$turns" "$T/bin"; real=$(command -v git)
+  echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$turns/feat-x.json"
+  # The mark comes with the first command of git's that it runs, or the second and so on: those are between its looks at that file.
+  # shellcheck disable=SC2016  # for the git that it writes
+  printf '#!/usr/bin/env bash\necho >>"%s"; (( $(wc -l <"%s") != LOOK )) || : >"%s"\nexec "%s" "$@"\n' \
+    "$T/looks" "$T/looks" "$turns/feat-x.json.unknown.a" "$real" >"$T/bin/git"; chmod +x "$T/bin/git"
+  for (( i = 1; i < 100; i++ )); do
+    LOOK=$i PATH="$T/bin:$PATH" exits 1 "$may_merge" feat/x "$head"; lacks "yes "; [[ $out == *"the user wrote to it at "* || $out == *"nobody knows whether the user wrote to feat-x"* ]] || fail "$i: $out"
+    [[ -e $turns/feat-x.json.unknown.a ]] || break; rm "$turns/feat-x.json.unknown.a" "$T/looks"
+  done
+  (( i > 10 && i < 100 )) || fail "it ran git $i times"
+}
+
+# While GitHub is asked, its final check ends with something else: before, between or after what this has read of it by then.
+no_if_a_reviewer_finds_something_while_it_looks() {
+  ready; local review="$root/skills/heel-review/review.sh" mark="$HOME/.config/heel/state/may-merge/$head" i; mkdir -p "$T/bin"; git push -q origin feat/x
+  # shellcheck disable=SC2016  # for the gh that it writes
+  printf '#!/usr/bin/env bash\necho >>"%s"; (( $(wc -l <"%s") != LOOK )) || "%s" "done" "$(<"%s")" fix >/dev/null 2>&1\nexec "%s" "$@"\n' \
+    "$T/looks" "$T/looks" "$review" "$T/id" "$(command -v gh)" >"$T/bin/gh"; chmod +x "$T/bin/gh"
+  for (( i = 1; i < 20; i++ )); do
+    git config --unset branch.feat/x.coordSentBack || true; checked; : >"$T/looks"
+    CLAUDE_PID=$$ "$review" check feat/x | sed -n 's/^Review \([0-9-]*\):.*/\1/p' >"$T/id"
+    LOOK=$i PATH="$T/bin:$PATH" run "$may_merge" feat/x "$head"
+    (( $(wc -l <"$T/looks") >= i )) || break
+    lacks "yes "; has "no   no final check has passed ${head:0:7}: "; [[ ! -e $mark ]] || fail "$i: a merge still gets through"
+  done
+  has "yes "; (( i > 2 && i < 20 )) || fail "it asked GitHub $i times"
+}
+
 # By hand, without git worktree remove.
 a_worktree_folder_that_is_gone_is_no_error() {
   ready; local turns="$repo/.git/worktrees/feat-x/turns"; mkdir -p "$turns"; echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$turns/feat-x.json"
-  rm -rf "$path"; refused "the user wrote to it at "; lacks "No such file"; lacks "turn.sh:"
+  rm -rf "$path"; refused "the user wrote to it at "; lacks "No such file"
+}
+
+no_as_long_as_its_a_draft() {
+  ready; jq -c '.isDraft = true' "$FAKE/pulls" >"$T/pulls"; mv "$T/pulls" "$FAKE/pulls"; refused "pull request #7 is"; has "draft"
+}
+
+# Anybody can open one from a fork, with a branch of the same name.
+one_from_a_fork_beside_its_own_is_no_matter() {
+  ready; mv "$FAKE/pulls" "$T/own"; pull open feat/x 9 "$(git rev-parse main)"; jq -c '.isCrossRepository = true' "$FAKE/pulls" | cat - "$T/own" >"$T/pulls"
+  mv "$T/pulls" "$FAKE/pulls"; passes "$may_merge" feat/x "$head"; has "yes  pull request #7,"
 }
 
 one_from_a_fork_is_the_users_to_merge() {
@@ -344,6 +469,8 @@ check a_review_of_the_one_on_top_isnt_its_own
 check no_while_the_user_talks_with_its_lead
 check what_they_answered_its_question_is_an_if
 check no_while_the_user_talks_with_its_worker
+check no_if_that_becomes_unknown_while_it_looks
+check no_if_a_reviewer_finds_something_while_it_looks
 check a_worktree_folder_that_is_gone_is_no_error
 check their_word_ends_it_whatever_the_lead_has_checked_out
 check a_word_to_a_lead_is_about_all_the_branches_it_had
@@ -352,6 +479,12 @@ check what_cant_be_read_is_no_yes
 check a_lead_without_that_hook_is_an_if
 check a_lead_with_general_in_its_name_is_one_too
 check a_yes_leaves_a_mark_and_a_no_takes_it_off
+check no_while_a_verdict_isnt_kept_yet
+check an_ok_that_waited_doesnt_undo_a_later_no
+check a_verdict_that_was_cut_off_still_counts
+check no_if_nobody_knows_what_a_lead_is_about
+check no_as_long_as_its_a_draft
+check one_from_a_fork_beside_its_own_is_no_matter
 check one_from_a_fork_is_the_users_to_merge
 check it_begins_with_the_settings_in_force
 check no_while_the_user_reviews_it_with_their_words

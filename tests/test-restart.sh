@@ -40,8 +40,6 @@ a_coordinator_has_herdr_start_it_by_its_name() {
   TURN_START='["other"]' event Stop '{session_id: "abc-1"}'; stays; not_called "-- other"
 }
 
-nothing_is_told_without_all_of_it() { lead; export HERDR_PANE_ID=w1; begun startup; stays; not_called report-agent-session; }
-
 a_lead_that_was_cut_off_goes_on() {
   lead; asks; again; wakes; equals "$(kept '[.turn.how, .cut > 0]')" '["cut",true]'
   passes "$wait_agent" feat-x; equals "$(head -1 <<<"$out")" "feat-x cut off: it was started again in the middle of its work, and goes on by itself in a moment"
@@ -50,8 +48,6 @@ a_lead_that_was_cut_off_goes_on() {
   prompt "<task-notification>go on"; equals "$(kept '[.cut, .turn.by, .owed]')" '[null,"itself",true]'
   event Stop '{stop_hook_active: true, background_tasks: []}'; sent_back; stop; again; stays
 }
-
-one_that_waited_for_a_job_of_its_own_goes_on_too() { lead; asks; stop "CI runs" "$job"; again; wakes; equals "$(kept .turn.waits)" "[]"; }
 
 nobody_else_is_woken() {
   lead; again; stays                                       # it never had a turn
@@ -80,27 +76,9 @@ without_resume_it_waits_for_a_prompt() {
   "$root/skills/heel-settings/settings.sh" set Resume on >/dev/null; asks; again; wakes
 }
 
-# Only a turn that is over makes a handover count, and any later one ends it.
-one_that_had_handed_over_goes_on_if_it_had_more_to_do() {
-  lead; asks; passes "$handover" answered </dev/null; again; wakes
-  itself; stop; sent_back; passes "$handover" answered </dev/null; stop; again; stays
-  itself; again; wakes; itself; stop; sent_back
-}
-
 one_that_was_told_as_dead_goes_on_too() {
   lead; asks; killed; exits 1 "$wait_agent" feat-x; has "feat-x died"; again; wakes
   passes "$wait_agent" feat-x --now; has "cut off"; has "goes on by itself"
-}
-
-# Claude Code brings that back itself.
-what_it_has_scheduled_wakes_it_anyway() {
-  lead; asks; event Stop '{session_crons: [{id: "a", prompt: "look at the build", recurring: true}]}'; sent_back; stop "x" '[], session_crons: [{id: "a", prompt: "look at the build", recurring: true}]'; again; stays
-}
-
-a_worker_goes_on_and_a_finished_one_does_not() {
-  lead; export HEEL_WORKER=1; prompt "From your lead: write the tests"; equals "$(kept '[.turn.by, .owed]')" '["lead",true]'
-  again; wakes; prompt "<task-notification>"; stop "All written."; again; stays
-  prompt "hi, what is this about?"; equals "$(kept '[.turn.by, .owed]')" '["user",false]'; again; stays  # the user, in its tab
 }
 
 a_workers_lead_isnt_taken_for_the_user() {
@@ -116,17 +94,12 @@ a_worker_stays_a_worker() {
 }
 
 check herdr_is_told_how_to_start_it_again
-check nothing_is_told_without_all_of_it
 check a_lead_that_was_cut_off_goes_on
-check one_that_waited_for_a_job_of_its_own_goes_on_too
 check nobody_else_is_woken
 check one_on_hold_waits
 check without_resume_it_waits_for_a_prompt
 check a_coordinator_has_herdr_start_it_by_its_name
-check one_that_had_handed_over_goes_on_if_it_had_more_to_do
 check one_that_was_told_as_dead_goes_on_too
-check what_it_has_scheduled_wakes_it_anyway
-check a_worker_goes_on_and_a_finished_one_does_not
 check a_workers_lead_isnt_taken_for_the_user
 check a_worker_stays_a_worker
 finish

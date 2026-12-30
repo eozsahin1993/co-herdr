@@ -27,7 +27,7 @@ mixed_in() {
     my $in_view = qr/^crate::(?:ui::(?:draw|live::Beat|mouse::(?:page|Target)|theme::(?:light|Palette|OWN|WHITE))|press|text|shared|\w+::(?:logic|view))(?:::|$)|^std::(?:$plain|time::Duration)(?:::|$)/;
     # Nor what time it is, which it is told.
     my $now = qr/^crate::time(?:::now)?$|^std::time$|^(?:std::time::)?(?:Instant|SystemTime)::now$/;
-    my $not_in_logic = qr/$now|^crate::(?:ui|ask|claude|claude_theme|colors|go|shown|system|bell|state|data|clone)(?:::|$)|^std::(?:env|fs|io|net|os|process|thread)(?:::|$)|^libc::/;
+    my $not_in_logic = qr/$now|^crate::(?:ui|ask|agents|colors|go|shown|system|bell|state|data|clone|repo)(?:::|$)|^std::(?:env|fs|io|net|os|process|thread)(?:::|$)|^libc::/;
     my $not_in_data = qr/^crate::ui(?:::|$)|^crate::\w+::view(?:::|$)/;
     my $in_ask = qr/^crate::(?:ask|shared|system|text|time|home|state|clone|world)(?:::|$)/;
 
@@ -86,14 +86,13 @@ asks() {
   done
 }
 
-# Only ask/ runs herdr, git and gh, and reaches herdr's socket. And nobody else starts a command by itself but for these three: a
-# browser, which is not waited for, and an agent's file and cp, given a path that can be no text.
+# Only ask/ runs herdr, git and gh, and reaches herdr's socket. And nobody else starts a command by itself but for these two: a
+# browser, which is not waited for, and cp, given a path that can be no text.
 only_one_place_asks() {
   local file files=()
   cd "$root/dashboard/src" || fail "no sources"
   while IFS= read -r file; do files+=("${file#./}"); done < <(find . -name '*.rs' ! -path '*/tests/*' ! -path './ask/*' | LC_ALL=C sort)
   equals "$(asks "${files[@]}" ../../agents/*.rs)" "go.rs starts something
-settings/data/agents.rs starts something
 settings/data/files.rs starts something"
   equals "$(asks ask/git.rs ask/mod.rs)" "ask/git.rs runs it
 ask/mod.rs starts something"
@@ -154,6 +153,8 @@ logic.rs|use crate::ui::draw::Rgb;
 logic.rs|use super::view::color;
 logic.rs|use crate::{ask, text};
 logic.rs|use crate::shown::Shown;
+logic.rs|use crate::agents::Agent;
+logic.rs|use crate::repo::Repo;
 logic.rs|use std::process::Command;
 data.rs|use crate::ui::theme::Palette;
 data.rs|use super::view;
