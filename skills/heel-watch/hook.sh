@@ -61,7 +61,7 @@ fi
 
 # shellcheck source=skills/heel-watch/turn.sh
 source "$here/turn.sh"
-event=$(jq -r 'if .agent_id then "" else .hook_event_name // "" end' <<<"$input" 2>/dev/null) || say  # not a subagent's
+event=$(jq -r 'if .agent_id then "" else .hook_event_name // "" end' <<<"$input" 2>/dev/null) || { turn_unknown "$TURN_FILE"; say; }  # not a subagent's
 
 # Who wrote: what isn't known to be from someone else is the user's. The hook gets only the text. What Claude Code itself
 # types goes by how it begins, or, for what the agent has scheduled, by being the same as in its list at the end of the turn before.
@@ -112,10 +112,19 @@ filter='$with as $e | .agent = $agent | .role = $role
   else . end'
 agent=${TURN_FILE##*/}; agent=${agent%.json}
 role=lead; [[ -z ${HEEL_WORKER:-} ]] || role=worker
-change() { turn_change "$TURN_FILE" "$1" "$input" --arg agent "$agent" --arg role "$role" --arg pid "${CLAUDE_PID:-}" --arg began "$([[ -z ${CLAUDE_PID:-} ]] || started "$CLAUDE_PID")"; }
+failed=false
+change() {
+  turn_change "$TURN_FILE" "$1" "$input" --arg agent "$agent" --arg role "$role" --arg pid "${CLAUDE_PID:-}" --arg began "$([[ -z ${CLAUDE_PID:-} ]] || started "$CLAUDE_PID")" \
+    || { failed=true; return 1; }
+}
 
-# note: what has happened goes into the file. If that can't be done, nobody is to go by what is there: it isn't so any more.
-note() { change "$filter" || turn_unknown "$TURN_FILE"; }
+# note: what has happened goes into the file. If that can't be done, or this is ended before it is, nobody is to go by what is there: it
+# isn't so any more. It isn't tried a second time: the first may have waited long, and there are 20 seconds for all.
+note() {
+  trap 'turn_unknown "$TURN_FILE"; exit 1' HUP INT TERM
+  { ! $failed && change "$filter"; } || turn_unknown "$TURN_FILE"
+  trap - HUP INT TERM
+}
 
 # held: whether the topic is on hold, as when the user talks with its lead.
 held() {

@@ -3,15 +3,16 @@
 
 use super::{git, run, Failed, Result, Why};
 use crate::shared::turn::{changed, Its, Notes, Record};
-use crate::system::save_if;
+use crate::system::save;
 use crate::time::now;
 use serde_json::Value;
 use std::collections::HashSet;
 use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{symlink, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 use std::{env, fs, io, thread};
 
 /// The file of an agent, given a folder of its worktree. Outside git it's in Heel's own folder.
@@ -21,21 +22,28 @@ pub fn file(agent: &str, folder: &str) -> PathBuf {
     place.join("turns").join(format!("{agent}.json"))
 }
 
-/// What is in it, nothing if that can't be read, and None if there is no such file.
-fn text(file: &Path) -> Option<Vec<u8>> {
+/// What is in it, null if that can't be read, and None if there is no such file.
+fn load(file: &Path) -> Option<Value> {
     match fs::read(file) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        text => Some(text.unwrap_or_default()),
+        text => Some(text.ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default()),
     }
 }
 
-/// What that says, or null.
-fn json(text: &[u8]) -> Value {
-    serde_json::from_slice(text).unwrap_or_default()
+/// The marks beside it, that a hook had to write something down there and couldn't: turn_unknown in turn.sh leaves them. As long as one
+/// is there, nobody knows what is so. To be asked for before the file is read: who changes it takes them away after that.
+fn marks(file: &Path) -> Vec<PathBuf> {
+    let mut start = file.file_name().unwrap_or_default().to_owned();
+    start.push(".unknown.");
+    let there = file.parent().and_then(|folder| fs::read_dir(folder).ok()).into_iter().flatten().flatten();
+    there.filter(|one| one.file_name().as_bytes().starts_with(start.as_bytes())).map(|one| one.path()).collect()
 }
 
 pub fn notes(file: &Path) -> Notes {
-    text(file).map_or(Notes::None, |text| Notes::of(&json(&text)))
+    if !marks(file).is_empty() {
+        return Notes::Broken;
+    }
+    load(file).map_or(Notes::None, |file| Notes::of(&file))
 }
 
 /// The files of all agents of the repository with that git folder, whether they are still there or not, given its branches.
@@ -63,7 +71,7 @@ pub fn all(common: &Path, here: &HashSet<&str>) -> Vec<Its> {
             branches: branches.clone(),
             agent: file.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
             notes: notes(&file),
-            changed: written(&file).unwrap_or_default(),
+            changed: marks(&file).iter().chain([&file]).filter_map(|file| written(file)).fold(0.0, f64::max),
             file: file.to_string_lossy().into_owned(),
         }));
     }
@@ -139,12 +147,14 @@ fn started(pid: libc::pid_t) -> Option<String> {
     Some(began.trim_end().to_owned())
 }
 
-/// How long one waits for the others at most. A hook has 20 seconds for all that it does.
-const LIMIT: Duration = Duration::from_secs(10);
+/// How long one waits for the others at most, and then for a script from before there was this lock. A hook has 20 seconds for all that
+/// it does.
+const LIMIT: Duration = Duration::from_secs(8);
+const OLDER: Duration = Duration::from_secs(5);
 
 /// One change at a time, and never half a file: others read it at any moment, and nobody else on this computer may.
 #[cfg_attr(not(test), expect(dead_code, reason = "hook.sh is the first that writes with it, once that has moved"))]
-pub fn change(file: &Path, mut change: impl FnMut(&mut Record)) -> Result<()> {
+pub fn change(file: &Path, change: impl FnOnce(&mut Record)) -> Result<()> {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let failed = |why: String| Failed::new(format!("turns/{name}"), Why::Broken(why));
     // With HEEL_ONLY_IN, as in the tests: never the file of the agent that runs them.
@@ -154,19 +164,18 @@ pub fn change(file: &Path, mut change: impl FnMut(&mut Record)) -> Result<()> {
     }
     let said = |error: io::Error| failed(error.to_string());
     let _lock = Lock::take(file, LIMIT).map_err(said)?;
-    // Who can't write something down empties the file, if need be without the lock. That counts, so it's looked at again.
-    for _ in 0..10 {
-        let was = text(file);
-        let new = changed(was.as_deref().map(json), now(), &mut change);
-        if save_if(file, &new, || text(file) == was).map_err(said)? {
-            return Ok(());
-        }
+    // Only these marks are done with after it. One that comes meanwhile stays.
+    let marks = marks(file);
+    let old = if marks.is_empty() { load(file) } else { Some(Value::Null) };
+    save(file, &changed(old, now(), change)).map_err(said)?;
+    for mark in marks {
+        let _ = fs::remove_file(mark);
     }
-    Err(failed("it changes again and again".to_owned()))
+    Ok(())
 }
 
 /// Held by one that changes a file: turn.sh takes the same one. It's the system's own, on a file in that folder: it's free again as soon
-/// as that is closed, also if who had it is killed. So nobody has to guess whether a lock still counts.
+/// as nobody has that open any more, also if who had it is killed. So nobody has to guess whether a lock still counts.
 struct Lock {
     /// A script that began before there was this lock goes by a folder at that place: it makes one, and takes away one that has been
     /// there for two seconds, whoever has it by then. It can do neither with a link.
@@ -183,7 +192,8 @@ impl Lock {
         let mut link = file.as_os_str().to_owned();
         link.push(".lock");
         let link = PathBuf::from(link);
-        for tries in 1..=200 {
+        let began = Instant::now();
+        loop {
             match symlink("held", &link) {
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 _ => return Ok(Lock { link, _lock: lock }), // some disks have no links: then it goes without
@@ -191,13 +201,16 @@ impl Lock {
             // A link there is from somebody who was killed. A folder is from such a script, and is gone within a moment, unless that was
             // killed.
             if fs::remove_file(&link).is_err() {
-                if tries % 100 == 0 {
+                let _ = fs::remove_file(link.join("held")); // turn.sh made it in the folder of one that had just begun
+                if began.elapsed() >= OLDER {
                     let _ = fs::remove_dir(&link);
+                }
+                if began.elapsed() >= OLDER + Duration::from_secs(2) {
+                    return Err(io::ErrorKind::TimedOut.into());
                 }
                 thread::sleep(Duration::from_millis(50));
             }
         }
-        Err(io::ErrorKind::TimedOut.into())
     }
 }
 
@@ -233,7 +246,6 @@ mod tests {
     use serde_json::json;
     use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-    use std::time::Instant;
 
     /// A folder for one test, which is gone after it.
     struct Folder(PathBuf);
@@ -457,7 +469,7 @@ mod tests {
                 } else {
                     change(&file, |record| record.agent = Some("feat-x".to_owned())).unwrap();
                 }
-                let mut new = json(&text(&file).unwrap());
+                let mut new = load(&file).unwrap();
                 // At which moment is no matter.
                 if new["user_wrote"].as_f64().is_some_and(|at| (now() - at).abs() < 60.0) {
                     new["user_wrote"] = json!("now");
@@ -512,14 +524,6 @@ mod tests {
         names
     }
 
-    /// turn.sh's change with a jq that takes that long, as on a computer with too much to do.
-    fn slowly(folder: &Folder, seconds: &str, filter: &str) -> Command {
-        let script = r#"jq() { if [[ $* == *-nc* ]]; then : >"$file.began"; sleep "$SLOW"; fi; command jq "$@"; }"#;
-        let mut slow = shell(&folder.file(), &format!("{script}\nturn_change \"$file\" '{filter}' ''"));
-        slow.env("SLOW", seconds);
-        slow
-    }
-
     /// Waits until that is there.
     fn comes(path: &Path) {
         let began = Instant::now();
@@ -535,13 +539,16 @@ mod tests {
         for slow_in_shell in [true, false] {
             let folder = Folder::new();
             let file = folder.file();
+            // It has the lock for more than two seconds, and until the older one has tried it often enough.
             let slow = || {
                 if slow_in_shell {
-                    assert!(slowly(&folder, "3", ".owed = true").status().unwrap().success());
+                    let slowly = r#"jq() { if [[ $* == *-nc* ]]; then : >"$file.began"; sleep 3; until [[ -e $file.tried ]]; do sleep 0.05; done; fi; command jq "$@"; }"#;
+                    says(&file, &format!("{slowly}\nturn_change \"$file\" '.owed = true' ''"));
                 } else {
                     let slowly = |record: &mut Record| {
                         fs::write(folder.0.join("turns/feat-x.json.began"), "").unwrap();
                         thread::sleep(Duration::from_secs(3));
+                        comes(&folder.0.join("turns/feat-x.json.tried"));
                         record.owed = true;
                     };
                     change(&file, slowly).unwrap();
@@ -553,7 +560,7 @@ mod tests {
                 scope.spawn(|| says(&file, r#"turn_change "$file" '.told = 5' ''"#));
                 scope.spawn(|| change(&file, |record| record.ordered = Some(6.0)).unwrap());
                 // One that began before there was this lock, as in turn.sh then.
-                let older = r#"for i in {1..45}; do ! mkdir "$file.lock" 2>/dev/null || echo in; (( i % 40 )) || rmdir "$file.lock" 2>/dev/null || true; sleep 0.05; done"#;
+                let older = r#"for i in {1..45}; do ! mkdir "$file.lock" 2>/dev/null || echo in; (( i % 40 )) || rmdir "$file.lock" 2>/dev/null || true; sleep 0.01; done; : >"$file.tried""#;
                 scope.spawn(|| assert_eq!(says(&file, older), ""));
             });
             let its = notes(&file);
@@ -589,32 +596,48 @@ mod tests {
         }
     }
 
-    /// One that can't write empties the file, and may have to do so without the lock. Who writes just then begins anew with that.
+    /// Who can't write leaves a mark, which nobody who writes at that moment may lose: it may have come after they read the file.
     #[test]
-    fn what_was_emptied_meanwhile_stays_unknown() {
+    fn nobody_knows_what_couldnt_be_written_down() {
         for in_shell in [true, false] {
             let folder = Folder::new();
             let file = folder.file();
-            change(&file, |record| record.ordered = Some(5.0)).unwrap();
-            if in_shell {
-                let empties =
-                    r#"jq() { if [[ $* == *-nc* && ! -e $file.did ]]; then : >"$file.did"; : >"$file"; fi; command jq "$@"; }"#;
-                says(&file, &format!("{empties}\nturn_change \"$file\" '.owed = true' ''"));
-            } else {
-                let mut times = 0;
-                change(&file, |record| {
-                    times += 1;
-                    if times == 1 {
-                        fs::write(&file, "").unwrap();
-                    }
-                    record.owed = true;
-                })
-                .unwrap();
-                assert_eq!(times, 2);
-            }
-            let its = notes(&file);
-            let its = its.record().unwrap();
-            assert!(its.owed && its.ordered.is_none() && its.user_wrote.is_some(), "in shell: {in_shell}: {its:?}");
+            let its = |what: &str| {
+                (
+                    says(&file, r#"if turn_broken "$file"; then echo broken; else turn_read "$file" ".told | floor"; fi"#),
+                    notes(&file) == Notes::Broken,
+                    what.to_owned(),
+                )
+            };
+            let change_it = |told: i32, meanwhile: &str| {
+                if in_shell {
+                    let script = format!("jq() {{ if [[ $* == *-nc* ]]; then {meanwhile}; fi; command jq \"$@\"; }}");
+                    says(&file, &format!("{script}\nturn_change \"$file\" '.told = {told}' ''"));
+                } else {
+                    let changes = |record: &mut Record| {
+                        says(&file, meanwhile);
+                        record.told = Some(told.into());
+                    };
+                    change(&file, changes).unwrap();
+                }
+            };
+            let unknown = r#"turn_unknown "$file""#;
+            change_it(5, "true");
+            assert_eq!(its("before"), ("5".to_owned(), false, "before".to_owned()));
+            says(&file, unknown);
+            assert_eq!(its("a mark"), ("broken".to_owned(), true, "a mark".to_owned()));
+            // The next change begins anew, as if the user had just written. But not for a mark that came after it began.
+            change_it(6, unknown);
+            assert_eq!(its("another"), ("broken".to_owned(), true, "another".to_owned()));
+            change_it(7, "true");
+            assert_eq!(its("after"), ("7".to_owned(), false, "after".to_owned()));
+            assert!(notes(&file).record().unwrap().user_wrote.is_some());
+            assert_eq!(left(&folder), [".lock", "feat-x.json"]);
+            // Also without a file, as it's by those that all agents are found.
+            fs::remove_file(&file).unwrap();
+            says(&file, unknown);
+            assert_eq!(its("no file"), ("broken".to_owned(), true, "no file".to_owned()));
+            assert!(file.exists());
         }
     }
 
@@ -624,6 +647,8 @@ mod tests {
         let folder = Folder::new();
         let (file, lock) = (folder.file(), folder.0.join("turns/feat-x.json.lock"));
         fs::create_dir(&lock).unwrap();
+        // turn.sh was killed as it had just made its link in there.
+        symlink("held", lock.join("held")).unwrap();
         change(&file, |record| record.owed = true).unwrap();
         assert!(notes(&file).record().unwrap().owed && !lock.exists());
         // While someone else has it.

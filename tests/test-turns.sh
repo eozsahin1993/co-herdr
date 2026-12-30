@@ -179,23 +179,68 @@ nor_where_that_cant_be_written_down() {
   nobody_knows
   [[ ! -e $T/slept ]] || fail "it waited"
 }
-nobody_knows() { [[ -e $TURN_FILE && ! -s $TURN_FILE ]] || fail "it says: $(cat "$TURN_FILE")"; }
+nobody_knows() { bash -c 'source "$0"; turn_broken "$1"' "$watch/turn.sh" "$TURN_FILE" || fail "it says: $(cat "$TURN_FILE")"; }
+is_known() { ! ( nobody_knows ) >/dev/null 2>&1 || fail "nobody knows"; }
+talks() { ( cd "$repo" && bash -c 'set -euo pipefail; source "$0"; turn_talks' "$watch/turn.sh" ); }
+# locked: someone has the lock, until `kill "$has"`.
+locked() {
+  bash -c 'source "$1"; exec 9>>"${2%/*}/.lock"; turn_hold 9 5; : >"$3"; exec sleep 60' _ "$watch/turn.sh" "$TURN_FILE" "$T/has" & has=$!
+  until [[ -e $T/has ]]; do sleep 0.05; done
+}
+unlocked() { kill "$has"; wait "$has" 2>/dev/null || true; }
 
 # A turn that can't be written down isn't dropped in silence: a merge goes by what the file says.
 what_cant_be_written_down_leaves_nobody_knowing() {
-  lead; asks; stop "Done."
-  talks() { ( cd "$repo" && bash -c 'set -euo pipefail; source "$0"; turn_talks' "$root/skills/heel-watch/turn.sh" ); }
-  equals "$(talks)" ""
-  # Someone keeps the lock for good.
-  bash -c 'source "$1"; exec 9>>"${2%/*}/.lock"; turn_hold 9 5; : >"$3"; exec sleep 60' _ "$root/skills/heel-watch/turn.sh" "$TURN_FILE" "$T/has" & local has=$!
-  until [[ -e $T/has ]]; do sleep 0.05; done
-  TURN_LOCK=1 prompt "use blue"; nobody_knows; [[ $(talks) == *"nobody knows whether the user wrote to feat-x"* ]] || fail "$(talks)"
-  kill "$has"; wait "$has" 2>/dev/null || true
+  lead; asks; stop "Done."; equals "$(talks)" ""; cp "$TURN_FILE" "$T/kept"
+  local has; locked
+  TURN_LOCK=1 prompt "use blue"; nobody_knows; [[ $(talks) == *"nobody knows whether the user wrote to feat-x, "* ]] || fail "$(talks)"
+  # What is there is left alone, as whoever has the lock may be about to write.
+  cmp "$T/kept" "$TURN_FILE" || fail "it changed"
+  unlocked
   # From the next turn on it's known again, but for that.
-  stop "Blue."; equals "$(kept '[.turn.how, .turn.said, .user_wrote != null]')" '["done","Blue.",true]'
-  # Nor does a full disk keep what was so before.
-  asks; equals "$(talks)" ""; mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/mv"; chmod +x "$T/bin/mv"
+  stop "Blue."; is_known; equals "$(kept '[.turn.how, .turn.said, .user_wrote != null]')" '["done","Blue.",true]'
+  asks; equals "$(talks)" ""; [[ -z $(find "${TURN_FILE%/*}" -name '*.unknown.*') ]] || fail "a mark is still there"
+  # Nor does a disk that takes nothing more keep what was so before.
+  mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/mv"; chmod +x "$T/bin/mv"
   PATH="$T/bin:$PATH" prompt "use red"; nobody_knows
+  # Nor one that can't even be read.
+  asks; is_known; run "$hook" <<<'{"hook_event_name": "UserPromptSubmit", "prompt": "do not merge'; equals "$status$out" 0; nobody_knows
+}
+
+# What a worker's hook couldn't write down counts from then on, and not from when its file was last written.
+nor_what_a_worker_couldnt_write_down() {
+  lead; local lead_file=$TURN_FILE own="${TURN_FILE%/*}/feat-x-tests.json"
+  export TURN_FILE=$own HEEL_WORKER=1; prompt "From your lead: write the tests"; stop "Written."; touch -t 202001010000 "$own"
+  unset HEEL_WORKER; TURN_FILE=$lead_file asks "go on"; equals "$(talks)" ""
+  jq -c '.ordered -= 60' "$lead_file" >"$T/earlier"; cp "$T/earlier" "$lead_file"; equals "$(talks)" ""
+  bash -c 'source "$0"; turn_unknown "$1"' "$watch/turn.sh" "$own"
+  [[ $(talks) == *"nobody knows whether the user wrote to feat-x-tests, "* ]] || fail "$(talks)"
+}
+
+# Claude Code ends a hook after 20 seconds, and then nothing would say that its turn is missing.
+a_hook_waits_only_once_and_says_so_if_its_ended() {
+  lead; asks; local has real; locked; real=$(command -v perl)
+  mkdir "$T/bin"; printf '#!/bin/sh\necho waits >>"%s"\nexec "%s" "$@"\n' "$T/waits" "$real" >"$T/bin/perl"; chmod +x "$T/bin/perl"
+  # It has yet to hand over, so both that it was asked to and its turn are to be written down.
+  PATH="$T/bin:$PATH" TURN_LOCK=1 stop; let_go; equals "$(cat "$T/waits")" waits; nobody_knows
+  unlocked; rm "$T/has"; asks; is_known; locked; rm "$T/waits"
+  jq -nc '{hook_event_name: "UserPromptSubmit", prompt: "use blue"}' >"$T/input"
+  # shellcheck disable=SC2016  # perl's
+  PATH="$T/bin:$PATH" "$real" -e 'setpgrp(0, 0); exec @ARGV' "$hook" <"$T/input" >/dev/null 2>&1 & local pid=$!
+  until [[ -e $T/waits ]]; do sleep 0.05; done
+  kill -TERM -- "-$pid"; wait "$pid" 2>/dev/null || true
+  nobody_knows; unlocked
+}
+
+# It's over, and that is all that anybody can say.
+wait_agent_says_that_nobody_knows() {
+  lead; asks; bash -c 'source "$0"; turn_unknown "$1"' "$watch/turn.sh" "$TURN_FILE"
+  passes "$wait_agent" feat-x; has "feat-x settled"; has "nobody knows whether the user wrote to it"
+  passes "$wait_agent" feat-x --now; has "nobody knows whether the user wrote to it"
+  # Or the mark comes while it waits.
+  asks; mkdir "$T/bin"
+  printf '#!/usr/bin/env bash\n[[ $* != *--timeout* ]] || ( source "%s"; turn_unknown "%s" )\nexec "%s" "$@"\n' "$watch/turn.sh" "$TURN_FILE" "$(command -v herdr)" >"$T/bin/herdr"; chmod +x "$T/bin/herdr"
+  PATH="$T/bin:$PATH" passes "$wait_agent" feat-x; has "feat-x settled. Nobody knows how its turn ended, so look with: herdr agent read feat-x"; has "nobody knows whether the user wrote to it"
 }
 
 one_that_was_killed_while_it_wrote_stops_nobody() {
@@ -273,6 +318,9 @@ check the_tests_leave_the_callers_own_file_alone
 check nor_a_worker_or_a_session_without_a_file_for_it
 check nor_where_that_cant_be_written_down
 check what_cant_be_written_down_leaves_nobody_knowing
+check nor_what_a_worker_couldnt_write_down
+check a_hook_waits_only_once_and_says_so_if_its_ended
+check wait_agent_says_that_nobody_knows
 check one_that_was_killed_while_it_wrote_stops_nobody
 check two_at_once_lose_nothing
 check a_file_of_another_version_isnt_read
