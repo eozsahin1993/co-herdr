@@ -4,12 +4,13 @@
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-# made_up: the two of them in a folder of their own, with a program that needs no building.
+# made_up: the two of them in a folder of their own, with programs that need no building.
 made_up() {
   made="$T/made"
   mkdir -p "$made/tests/fakes" "$made/dashboard"
   cp "$root/tests/run.sh" "$root/tests/lib.sh" "$made/tests/"
   echo 'program=/bin/ls' >"$made/dashboard/binary.sh"
+  printf '#!/bin/sh\necho /bin/ls\n' >"$made/tests/stand-in.sh"; chmod +x "$made/tests/stand-in.sh"
 }
 # test_file <name> <what each check does> <check>...
 test_file() {
@@ -136,9 +137,9 @@ what_is_left_out_is_said() {
   has "all checks passed, without those left out"
   # left <what>: whether they still are, after that change.
   left() { save "$1"; passes tests/touched.py --left-out "$since"; since=$(git rev-parse HEAD); }
-  since=$(git rev-parse HEAD); mkdir -p .github/workflows
+  since=$(git rev-parse HEAD); mkdir -p .github/workflows dashboard/src/tests/stand_in
   for name in bin/cart.sh bin/wheel.sh bin/horse.sh bin/farm.sh bin/road.sh bin/stone.sh bin/salt-1.txt bin/pepper.txt tests/test-slow.sh tests/lib.sh \
-      tests/run.sh tests/fakes/gh .github/workflows/checks.yml; do
+      tests/run.sh tests/fakes/gh tests/stand-in.sh dashboard/src/tests/stand_in/gh.rs .github/workflows/checks.yml; do
     echo "# new" >>"$name"; left "$name"; [[ -z $out ]] || fail "$name doesn't count" "$out"
   done
   # One that is gone or has another name now, though something still goes by the old one.

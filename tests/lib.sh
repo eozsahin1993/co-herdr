@@ -35,6 +35,9 @@ fi
 # shellcheck source=dashboard/binary.sh
 source "$root/dashboard/binary.sh"
 if [[ ! -x $program ]]; then "$root/dashboard/build.sh" >&2 || exit 1; fi
+# And the made-up herdr and gh, which the fakes call.
+HEEL_STAND_IN=$("$root/tests/stand-in.sh") || exit 1
+export HEEL_STAND_IN
 # publish <clone> [<checksum>]: a program for that clone, as CI publishes it, where its fetch.sh looks for it.
 publish() {
   export HEEL_PANES_URL="file://$T/panes"
@@ -164,7 +167,7 @@ lacks() { [[ $out != *"$1"* ]] || fail "output has: $1" "output: $out"; }
 called() { grep -qF -- "$1" "$FAKE/calls" || fail "never called: $1" "calls: $(cat "$FAKE/calls")"; }
 not_called() { ! grep -qF -- "$1" "$FAKE/calls" || fail "called: $1"; }
 
-# --- What the fake herdr and gh answer with ---
+# --- What the fake herdr and gh answer with: more of it is in dashboard/src/tests/stand_in/ ---
 
 # workspace <id> <path> [<label>] [<agent status>] [<repo key>]: an open worktree workspace.
 workspace() {
@@ -212,6 +215,16 @@ passed() {
     jq -c --arg branch "$branch" --arg head "$head" 'if .branch == $branch then .headRefOid = $head else . end' "$FAKE/pulls" >"$T/pulls"
     mv "$T/pulls" "$FAKE/pulls"
   done
+}
+
+# listening: herdr's socket, at $HERDR_SOCKET_PATH until the check is over.
+listening() {
+  export HERDR_SOCKET_PATH="$T/s"
+  "$HEEL_STAND_IN" socket "$T/s" &
+  socket_pid=$!
+  disown   # so bash doesn't report its end
+  trap 'kill "$socket_pid"; rm -rf "$T"' EXIT
+  until [[ -S $T/s ]]; do kill -0 "$socket_pid" 2>/dev/null || fail "no socket"; sleep 0.05; done
 }
 
 # session_settings <agent>: what a lead or a worker was given with --settings, which comes last: a file.

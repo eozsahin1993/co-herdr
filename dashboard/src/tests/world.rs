@@ -2,16 +2,20 @@
 //! test has a world of its own, on its own thread, so they all run side by side in one process, and nothing real is asked. The
 //! time stands still until `passes` lets it go on, and then what runs again and again does, in no time.
 //!
-//! The answers are those of the shell tests' stand-ins in tests/fakes/, and of git. What isn't known here fails the test. The
-//! real git, a real terminal and herdr's real socket are in tests/test-report.sh and tests/test-sidebar.sh.
+//! herdr and GitHub are those of the shell tests too, in stand_in/: here they have what they go by in memory. git is
+//! made up only here, as the shell tests have the real one. What isn't known here fails the test. The real git, a real terminal and
+//! a socket that herdr could have are in tests/test-report.sh and tests/test-sidebar.sh.
 
+mod stand_in;
+
+use self::stand_in::{files::Files, github, herdr, said::Said};
 use crate::ask::{End, Why};
 use crate::pane::Screen;
 use crate::report::Report;
 use crate::settings::data::place::Place;
 use crate::shown::Shown;
 use serde_json::{json, Value};
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::path::PathBuf;
@@ -53,41 +57,16 @@ pub struct State {
     /// The project that the pane runs in, and all there are.
     here: String,
     pub repos: HashMap<String, Repo>,
-    /// herdr's, as it lists them.
-    pub spaces: Vec<Value>,
-    pub tabs: Vec<Value>,
-    pub agents: Vec<Value>,
-    /// The shell in each pane.
-    pub shells: HashMap<String, u32>,
+    /// What herdr and GitHub go by, and what they were asked: see stand_in/.
+    files: Files,
     /// What herdr sets in this pane.
     pub sets: HashMap<&'static str, String>,
-    /// Whether it's one that takes nothing for its sidebar.
-    pub refuses: bool,
-    /// A pane that was closed a moment ago: it's still in the lists.
-    pub closed: String,
-    /// What it was sent for its sidebar.
-    pub told: Vec<Value>,
-    /// Whether it doesn't answer, neither at its socket nor to its command.
-    pub herdr_down: bool,
-    /// What it says to everything at its socket, in place of its own answers.
-    pub herdr_says: Option<&'static str>,
     /// A command, or herdr's socket, that nobody is ready for: whoever asks it breaks off, as at a mistake in the program.
     pub breaks: &'static str,
     pub processes: Vec<(u32, u32, String)>,
-    /// GitHub's, with `state` and otherwise as gh gives them. The newest run is first.
-    pub pulls: Vec<Value>,
-    pub runs: Vec<Value>,
-    pub jobs: HashMap<String, Value>,
-    /// Whether gh can't ask GitHub, or knows none of the remotes, or its token can't read checks or runs.
-    pub gh_down: bool,
-    pub elsewhere: bool,
-    pub no_checks: bool,
-    pub no_runs: bool,
     /// What waiting.sh finds of a branch that another one waits for: what it's called now, and its state. Else it's open.
     /// With the state "", it says nothing of that wait.
     pub stands: HashMap<String, (String, String)>,
-    /// Every command that was run, and every request to herdr.
-    pub calls: Vec<String>,
     /// What git was asked, and its answer.
     pub git: Vec<(Vec<String>, Option<String>)>,
     /// Those with a time: commits, for git show.
@@ -146,35 +125,29 @@ pub fn herdr_sets(name: &str) -> Option<String> {
 pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
     here(|here| {
         let mut state = here.state.borrow_mut();
-        state.calls.push(format!("{command} {}", args.join(" ")));
         assert!(state.breaks != command, "it breaks off here");
-        let out = match (command, args) {
+        // herdr and gh keep their own calls.
+        if !matches!(command, "herdr" | "gh") {
+            state.files.add_line("calls", &format!("{command} {}", args.join(" ")));
+        }
+        let said = match (command, args) {
             ("git", _) => {
                 let answer = state.git(args);
                 state.git.push((args.iter().map(|arg| (*arg).to_owned()).collect(), answer.clone()));
-                answer
+                Some(answer.map_or_else(|| Said::fails(1, ""), |out| Said::text(&out)))
             }
-            ("gh", _) => state.gh(args),
-            ("herdr", _) if state.herdr_down => None,
-            ("herdr", [kind @ ("workspace" | "tab" | "agent"), "list"]) => {
-                Some(state.herdr(&json!({"method": format!("{kind}.list")})).to_string())
-            }
-            ("herdr", ["pane", "process-info", "--pane", pane]) => {
-                Some(state.herdr(&json!({"method": "pane.process_info", "params": {"pane_id": pane}})).to_string())
-            }
+            ("gh", _) => github::run(&mut state.files, args),
+            ("herdr", _) if state.files.has("herdr-down") => Some(Said::fails(1, "")),
+            ("herdr", _) => herdr::run(&mut state.files, args),
             ("ps", ["x", "-ww", "-o", "pid=,ppid=,args="]) => {
-                Some(state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n")).collect())
+                let all = state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n"));
+                Some(Said::text(&all.collect::<String>()))
             }
-            (script, ["--facts"]) if script.ends_with("skills/heel-watch/waiting.sh") => Some(state.waiting()),
-            _ => panic!("not known here, or not over herdr's socket: {command} {args:?}"),
+            (script, ["--facts"]) if script.ends_with("skills/heel-watch/waiting.sh") => Some(Said::text(&state.waiting())),
+            _ => None,
         };
-        let words = match (command, state.gh_down, state.elsewhere) {
-            ("gh", true, _) => "gh: not logged in",
-            ("gh", _, true) => "none of the git remotes configured for this repository point to a known GitHub host.",
-            _ => "",
-        };
-        let status = Some(i32::from(out.is_none()));
-        Ok(End { status, out: out.unwrap_or_default().into_bytes(), words: words.to_owned() })
+        let said = said.unwrap_or_else(|| panic!("not known here: {command} {args:?}"));
+        Ok(End { status: Some(said.status), out: said.out.into_bytes(), words: said.words })
     })
 }
 
@@ -183,8 +156,12 @@ pub fn herdr_answers(request: &str) -> Option<io::Result<String>> {
     let answer = here(|here| {
         let mut state = here.state.borrow_mut();
         assert!(state.breaks != "herdr", "it breaks off here");
-        let says = state.herdr_says.map(str::to_owned);
-        (!state.herdr_down).then(|| says.unwrap_or_else(|| state.herdr(&serde_json::from_str(request).unwrap()).to_string()))
+        let says = state.files.text("socket-says");
+        let request: Value = serde_json::from_str(request).unwrap();
+        let mut answer =
+            || herdr::answer(&mut state.files, &request).unwrap_or_else(|| panic!("not known here: {request}")).to_string();
+        let says = says.unwrap_or_else(&mut answer);
+        (!state.files.has("herdr-down")).then_some(says)
     });
     Some(answer.flatten().ok_or_else(|| io::ErrorKind::NotFound.into()))
 }
@@ -201,11 +178,6 @@ pub fn again<W: FnMut() -> (u64, u64) + Send + 'static>(shown: &Arc<Shown>, work
         here.jobs.borrow_mut().push(Job { here: project, shown: Arc::clone(shown), last: None, work: Box::new(work) });
     });
     None
-}
-
-/// The value after that word.
-fn option<'a>(args: &[&'a str], name: &str) -> Option<&'a str> {
-    args.iter().position(|arg| *arg == name).and_then(|at| args.get(at + 1)).copied()
 }
 
 impl State {
@@ -265,57 +237,6 @@ impl State {
         };
         self.repo().branches.iter().filter_map(line).collect()
     }
-
-    fn gh(&self, args: &[&str]) -> Option<String> {
-        let limit = option(args, "--limit").and_then(|limit| limit.parse().ok()).unwrap_or(20);
-        // Only what it's asked for, as gh does.
-        let fields: Vec<&str> = option(args, "--json").unwrap_or_default().split(',').collect();
-        let asked = |one: &Value| -> Value {
-            fields.iter().filter_map(|field| Some(((*field).to_owned(), one.get(field)?.clone()))).collect()
-        };
-        if self.gh_down || self.elsewhere || self.no_checks && fields.contains(&"statusCheckRollup") {
-            return None;
-        }
-        let found: Vec<Value> = match args {
-            ["pr", "list", "--state", state, ..] => {
-                self.pulls.iter().filter(|pull| pull["state"] == *state).take(limit).map(asked).collect()
-            }
-            ["run", "list", ..] if self.no_runs => return None,
-            ["run", "list", ..] => {
-                let of = |run: &&Value| option(args, "--commit").is_none_or(|commit| run["headSha"] == commit);
-                self.runs.iter().filter(of).take(limit).map(asked).collect()
-            }
-            ["run", "view", run, "--json", "jobs"] => return Some(json!({"jobs": self.jobs.get(*run)?}).to_string()),
-            _ => panic!("not known here: gh {args:?}"),
-        };
-        Some(json!(found).to_string())
-    }
-
-    fn herdr(&mut self, request: &Value) -> Value {
-        let method = request["method"].as_str().unwrap_or_default();
-        self.calls.push(method.to_owned());
-        let result = match method {
-            "workspace.list" => json!({"workspaces": self.spaces}),
-            "tab.list" => json!({"tabs": self.tabs}),
-            "agent.list" => json!({"agents": self.agents}),
-            "pane.process_info" => {
-                let pane = request["params"]["pane_id"].as_str().unwrap_or_default();
-                json!({"process_info": {"shell_pid": self.shells.get(pane).copied().unwrap_or(99_999_999)}})
-            }
-            "pane.report_metadata" | "workspace.report_metadata" | "agent.view.set" => {
-                self.told.push(request.clone());
-                if self.refuses {
-                    return json!({"id": "heel", "error": {"code": "invalid_request", "message": "unknown variant"}});
-                }
-                if request["params"]["pane_id"] == self.closed {
-                    return json!({"id": "heel", "error": {"code": "pane_not_found", "message": "no such pane"}});
-                }
-                json!({})
-            }
-            _ => panic!("not known here: {request}"),
-        };
-        json!({"id": "heel", "result": result})
-    }
 }
 
 /// Where a branch has its worktree.
@@ -364,27 +285,11 @@ impl World {
             now: BEGIN,
             here: String::new(),
             repos: HashMap::new(),
-            spaces: vec![],
-            tabs: vec![],
-            agents: vec![],
-            shells: HashMap::new(),
+            files: Files::default(),
             sets: HashMap::from([("HERDR_SOCKET_PATH", "herdr.sock".to_owned())]),
-            refuses: false,
-            closed: String::new(),
-            told: vec![],
-            herdr_down: false,
-            herdr_says: None,
             breaks: "",
             processes: vec![],
-            pulls: vec![],
-            runs: vec![],
-            jobs: HashMap::new(),
-            gh_down: false,
-            elsewhere: false,
-            no_checks: false,
-            no_runs: false,
             stands: HashMap::new(),
-            calls: vec![],
             git: vec![],
             made: HashMap::new(),
         };
@@ -396,8 +301,27 @@ impl World {
         world
     }
 
-    pub fn state(&self) -> std::cell::RefMut<'_, State> {
+    pub fn state(&self) -> RefMut<'_, State> {
         self.here.state.borrow_mut()
+    }
+
+    /// herdr's or GitHub's list of that name, such as `agents` or `pulls`: see stand_in/.
+    pub fn list(&self, name: &str) -> RefMut<'_, Vec<Value>> {
+        RefMut::map(self.state(), |state| state.files.in_memory(name))
+    }
+
+    /// From now on that is so with one of them, such as `gh-down`.
+    pub fn with(&self, name: &str) {
+        self.says(name, "");
+    }
+
+    /// The same for one that says more, such as which pane is `closed`.
+    pub fn says(&self, name: &str, text: &str) {
+        self.state().files.put(name, text);
+    }
+
+    pub fn without(&self, name: &str) {
+        self.state().files.remove(name);
     }
 
     /// Its home folder.
@@ -446,9 +370,12 @@ impl World {
         let path = path(&state.here, branch);
         let project = state.here.clone();
         state.repos.get_mut(&project).unwrap().branches.push(new);
-        state.spaces.push(json!({"workspace_id": space, "label": branch.replace('/', "-"),
-            "worktree": {"is_linked_worktree": true, "repo_key": common, "checkout_path": path}}));
-        state.tabs.push(json!({"workspace_id": space, "tab_id": format!("{space}:t1"), "number": 1}));
+        state.files.push(
+            "workspaces",
+            json!({"workspace_id": space, "label": branch.replace('/', "-"),
+            "worktree": {"is_linked_worktree": true, "repo_key": common, "checkout_path": path}}),
+        );
+        state.files.push("tabs", json!({"workspace_id": space, "tab_id": format!("{space}:t1"), "number": 1}));
     }
 
     /// The same with its lead.
@@ -459,19 +386,19 @@ impl World {
 
     /// An agent in that tab.
     pub fn in_tab(&self, space: &str, number: i64, name: &str, status: &str) {
-        let mut state = self.state();
         let tab = format!("{space}:t{number}");
-        if !state.tabs.iter().any(|one| one["tab_id"] == tab.as_str()) {
-            state.tabs.push(json!({"workspace_id": space, "tab_id": tab, "number": number}));
+        if !self.list("tabs").iter().any(|one| one["tab_id"] == tab.as_str()) {
+            self.list("tabs").push(json!({"workspace_id": space, "tab_id": tab, "number": number}));
         }
-        state.agents.push(json!({"workspace_id": space, "tab_id": tab, "pane_id": format!("{space}:p{number}"), "name": name,
+        self.list("agents")
+            .push(json!({"workspace_id": space, "tab_id": tab, "pane_id": format!("{space}:p{number}"), "name": name,
             "agent_status": status, "state_change_seq": 1}));
     }
 
     /// More about the agent in that pane.
     pub fn agent(&self, pane: &str, more: Value) {
-        let mut state = self.state();
-        let agent = state.agents.iter_mut().find(|agent| agent["pane_id"] == pane).unwrap();
+        let mut agents = self.list("agents");
+        let agent = agents.iter_mut().find(|agent| agent["pane_id"] == pane).unwrap();
         *agent = and(agent.take(), more);
     }
 
@@ -490,7 +417,8 @@ impl World {
 
     /// An agent runs a command in that pane: its shell, the agent below it, a shell of the agent's, and the command.
     pub fn below(&self, pane: &str, shell: u32, command: &str) {
-        self.state().shells.insert(pane.to_owned(), shell);
+        self.list("panes").retain(|one| one["pane_id"] != pane);
+        self.list("panes").push(json!({"pane_id": pane, "shell": shell}));
         for (process, below, command) in [(shell, 1, "-zsh"), (shell + 1, shell, "claude"), (shell + 2, shell + 1, "zsh -c x")] {
             self.runs(process, below, command);
         }
@@ -554,7 +482,7 @@ impl World {
     pub fn passed(&self, branch: &str) {
         let head = self.head(branch);
         self.mark(branch, "coordChecked", &head);
-        for pull in self.state().pulls.iter_mut().filter(|pull| pull["headRefName"] == branch) {
+        for pull in self.list("pulls").iter_mut().filter(|pull| pull["headRefName"] == branch) {
             pull["headRefOid"] = json!(head);
         }
     }
@@ -562,7 +490,7 @@ impl World {
     fn pull(&self, state: &str, branch: &str, number: i64, more: Value) {
         let url = format!("https://github.com/example/app/pull/{number}");
         let pull = json!({"state": state, "headRefName": branch, "number": number, "title": branch, "url": url});
-        self.state().pulls.push(and(pull, more));
+        self.list("pulls").push(and(pull, more));
     }
 
     pub fn open(&self, branch: &str, number: i64, more: Value) {
@@ -694,6 +622,16 @@ impl World {
 
     /// How many commands and requests began with that.
     pub fn called(&self, start: &str) -> usize {
-        self.state().calls.iter().filter(|call| call.starts_with(start)).count()
+        let told = self.list("told").iter().map(|request| request["method"].as_str().unwrap_or_default().to_owned()).collect();
+        [self.lines("calls"), self.lines("looked"), told].iter().flatten().filter(|call| call.starts_with(start)).count()
+    }
+
+    /// Every command that was run.
+    pub fn calls(&self) -> Vec<String> {
+        self.lines("calls")
+    }
+
+    fn lines(&self, name: &str) -> Vec<String> {
+        self.state().files.text(name).unwrap_or_default().lines().map(str::to_owned).collect()
     }
 }

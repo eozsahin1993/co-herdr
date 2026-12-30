@@ -8,37 +8,7 @@ coordinator="$root/bin/heel"
 order="$root/skills/heel-kickoff/order.sh"
 
 # herdr_moves: herdr's socket. It keeps each request in $FAKE/told and does the move in $FAKE/workspaces.
-herdr_moves() {
-  export HERDR_SOCKET_PATH="$T/s"
-  touch "$FAKE/lists-new" "$FAKE/told"
-  python3 -I - "$T/s" "$FAKE" <<'PY' &
-import json, socket, sys
-server = socket.socket(socket.AF_UNIX)
-server.bind(sys.argv[1])
-server.listen(20)
-while True:
-    client, _ = server.accept()
-    with client:
-        line = client.makefile('r').readline()
-        with open(sys.argv[2] + '/told', 'a') as told:
-            told.write(line)
-        ask = json.loads(line)
-        assert ask['method'] == 'workspace.move_block'
-        ids, before = ask['params']['workspace_ids'], ask['params'].get('before_workspace_id')
-        with open(sys.argv[2] + '/workspaces') as file:
-            spaces = [json.loads(line) for line in file]
-        rest = [s for s in spaces if s['workspace_id'] not in ids]
-        at = [s['workspace_id'] for s in rest].index(before) if before else len(rest)
-        rest[at:at] = [s for i in ids for s in spaces if s['workspace_id'] == i]
-        with open(sys.argv[2] + '/workspaces', 'w') as file:
-            file.writelines(json.dumps(s) + '\n' for s in rest)
-        client.sendall(b'{}\n')
-PY
-  socket_pid=$!
-  disown   # so bash doesn't report its end
-  trap 'kill "$socket_pid"; rm -rf "$T"' EXIT
-  while [[ ! -S $T/s ]]; do sleep 0.1; done
-}
+herdr_moves() { touch "$FAKE/lists-new" "$FAKE/told"; listening; }
 role() { mkdir -p "$HOME/.config/heel"; echo role >"$HOME/.config/heel/coordinator.md"; }
 other() { workspace "$1" "$T/elsewhere/$1" "${2:-$1}" idle "$T/code/other/.git"; }
 ours() { workspace "$1" "$T/worktrees/$1" "${2:-$1}"; }

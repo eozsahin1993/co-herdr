@@ -328,44 +328,24 @@ one_pane_by_name_leaves_the_others_closed() {
   exits 2 "$root/bin/heel" layout nonsense
 }
 
-# herdr_focuses: herdr's socket. It keeps the pane of each request in $FAKE/focus.
-herdr_focuses() {
-  export HERDR_SOCKET_PATH="$T/s"
-  python3 -I - "$T/s" "$FAKE/focus" <<'PY' &
-import json, socket, sys
-server = socket.socket(socket.AF_UNIX)
-server.bind(sys.argv[1])
-server.listen(5)
-while True:
-    asked, _ = server.accept()
-    with asked, asked.makefile('rwb') as lines, open(sys.argv[2], 'a') as told:
-        ask = json.loads(lines.readline())
-        print(ask['method'], ask['params']['pane_id'], file=told, flush=True)
-        lines.write(b'{}\n')
-PY
-  socket_pid=$!
-  disown  # no word of its end
-  # shellcheck disable=SC2064  # as it is now
-  trap "kill $socket_pid; rm -rf '$T'" EXIT
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [[ ! -S $T/s ]] || return 0; sleep 0.1; done
-  fail "no socket"
-}
+# focuses: what herdr was asked for at its socket, and of which pane.
+focuses() { jq -r '"\(.method) \(.params.pane_id)"' "$FAKE/told"; }
 
 # A real swap in herdr focuses the pane, and goes to its workspace.
 the_focus_goes_back_after_a_swap() {
-  coordinator_workspace; herdr_focuses
+  coordinator_workspace; listening
   closed r
   change 'if .pane_id == "claude" then .focused = true else . end'
   only report
   has "layout: opened report"
-  equals "$(cat "$FAKE/focus")" "pane.focus claude"
+  equals "$(focuses)" "pane.focus claude"
   # The user is in another workspace: the coordinator's tab gets its own back first.
   closed "$(jq -r 'select(.label == "report").pane_id' "$FAKE/panes")"
-  rm "$FAKE/focus"
+  rm "$FAKE/told"
   change '.focused = (.pane_id == "u")'
   jq -nc '{pane_id: "far", workspace_id: "w9", tab_id: "w9:t1", label: null, cwd: "/", runs: "", focused: true}' >>"$FAKE/panes"
   only report
-  equals "$(cat "$FAKE/focus")" "pane.focus u
+  equals "$(focuses)" "pane.focus u
 pane.focus far"
 }
 

@@ -21,10 +21,10 @@ fn run(id: i64, workflow: &str, commit: &str, status: &str, end: &str) -> Value 
 
 /// Runs of that commit, each of a workflow of its own and older than those before: its status and its end.
 fn runs(w: &World, commit: &str, all: &[(&str, &str)]) {
-    let mut state = w.state();
+    let mut runs = w.list("runs");
     for (status, end) in all {
-        let n = state.runs.len() as i64;
-        state.runs.push(run(900 - n, &format!("w{n}"), commit, status, end));
+        let n = runs.len() as i64;
+        runs.push(run(900 - n, &format!("w{n}"), commit, status, end));
     }
 }
 
@@ -32,14 +32,14 @@ fn runs(w: &World, commit: &str, all: &[(&str, &str)]) {
 fn replaced(w: &World, all: &[(i64, &str)]) {
     let one =
         |&(id, end): &(i64, &str)| run(id, "checks", "sha-a", if end.is_empty() { "in_progress" } else { "completed" }, end);
-    w.state().runs = all.iter().map(one).collect();
+    *w.list("runs") = all.iter().map(one).collect();
 }
 
 /// A topic whose pull request is on the commit sha-<name>, for a token that can't read its checks.
 fn unreadable(w: &World, name: &str, number: i64) {
     w.topic(&format!("w{number}"), &format!("feat/{name}"), "idle");
     w.open(&format!("feat/{name}"), number, json!({"headRefOid": format!("sha-{name}")}));
-    w.state().no_checks = true;
+    w.with("no-checks");
 }
 
 /// A job of that run, as a check.
@@ -61,7 +61,7 @@ fn checked(w: &World, name: &str, number: i64, checks: &[Value]) {
 /// That run was cancelled, and each of its jobs got that many steps far.
 fn cancelled(w: &World, run: i64, jobs: &[usize]) {
     let job = |steps: &usize| json!({"conclusion": "cancelled", "steps": vec![json!({"name": "a step"}); *steps]});
-    w.state().jobs.insert(run.to_string(), jobs.iter().map(job).collect());
+    *w.list(&format!("jobs-{run}")) = jobs.iter().map(job).collect();
 }
 
 /// The project has a workflow with that under `on:`.
@@ -126,9 +126,9 @@ fn the_made_up_git_answers_as_the_real_one() {
     w.open("feat/x", 1, at_head(&w, "feat/x", checks("CANCELLED")));
     w.report(80, 22);
     runs(&w, "sha-other", &[("completed", "success"); 100]);
-    w.state().no_checks = true;
+    w.with("no-checks");
     w.report(80, 22);
-    w.state().elsewhere = true;
+    w.with("not-github");
     w.report(80, 22);
     let commits = [(MAIN, main(&["rev-parse", "main"])), ("feat/x@1", main(&["rev-parse", "feat/x"]))];
     let sorted = |text: Option<String>| -> Option<Vec<String>> {
@@ -265,7 +265,7 @@ fn a_cancelled_workflow_run_is_told_apart_without_the_checks_too() {
     for (n, name) in ["a", "b", "c"].iter().enumerate() {
         unreadable(&w, name, n as i64 + 1);
     }
-    w.state().runs = vec![
+    *w.list("runs") = vec![
         run(81, "one", "sha-a", "completed", "cancelled"),
         run(81, "two", "sha-a", "completed", "success"),
         run(82, "one", "sha-b", "completed", "cancelled"),
@@ -300,7 +300,7 @@ fn only_the_last_run_of_a_workflow_counts() {
     assert_eq!(w.called("gh run view"), 0);
     // Runs of the same workflow for another event count too, as they do for may-merge.sh. So 90 replaces none, and the
     // cancelled 81 is the last one of the others, though a has no check of it.
-    w.state().runs[0]["event"] = json!("push");
+    w.list("runs")[0]["event"] = json!("push");
     w.report(80, 22);
     w.row_ends("feat-a", "●━●━✗─○─○  0m  #1");
     w.row_ends("feat-b", "●━●━✗─○─○  0m  #2");
@@ -316,7 +316,7 @@ fn only_the_last_run_of_a_workflow_counts() {
     w.report(80, 22);
     w.row_ends("feat-a", "CI running   ●━●━◉─○─○  0m  #1");
     // And if gh can't say, none is taken for replaced.
-    w.state().no_runs = true;
+    w.with("no-runs");
     w.report(80, 22);
     w.row_ends("feat-a", "●━●━✗─○─○  0m  #1");
 }
@@ -326,14 +326,14 @@ fn only_the_last_run_of_a_workflow_counts() {
 fn another_branchs_run_of_the_same_commit_does_not_count() {
     let mut w = World::new();
     replaced(&w, &[(95, "CANCELLED"), (90, "SUCCESS")]);
-    for (run, branch) in w.state().runs.iter_mut().zip(["feat/other", "feat/a"]) {
+    for (run, branch) in w.list("runs").iter_mut().zip(["feat/other", "feat/a"]) {
         (run["headBranch"], run["event"]) = (json!(branch), json!("push"));
     }
     checked(&w, "a", 1, &[named(95, "CANCELLED"), named(90, "SUCCESS")]);
     w.report(80, 22);
     w.row_ends("feat-a", "●━●━●━◉─○  0m  #1");
     // Also for a token that can't read checks.
-    w.state().no_checks = true;
+    w.with("no-checks");
     workflow(&w, "  pull_request:");
     w.report(80, 22);
     w.row_ends("feat-a", "●━●━●━◉─○  0m  #1");
@@ -359,7 +359,7 @@ fn only_the_last_run_counts_without_the_checks_too() {
 fn without_the_runs_either_ci_is_unknown() {
     let mut w = World::new();
     unreadable(&w, "a", 1);
-    w.state().no_runs = true;
+    w.with("no-runs");
     w.report(80, 22); // nothing says that there's any
     w.row_ends("feat-a", " ●━━━━━━━●━━━━━━━◉───────○  0m  #1");
     workflow(&w, "  pull_request:");
@@ -386,7 +386,7 @@ fn runs_that_do_not_fit_in_one_list_are_asked_for_by_commit() {
     }
     runs(&w, "sha-half", &[("completed", "failure")]); // past the end of the list, and others are between the two
     runs(&w, "sha-old", &[("completed", "success")]);
-    for run in &mut w.state().runs {
+    for run in w.list("runs").iter_mut() {
         run["createdAt"] = json!("2026-03-01T00:00:00Z");
     }
     w.report(80, 22);
@@ -395,7 +395,7 @@ fn runs_that_do_not_fit_in_one_list_are_asked_for_by_commit() {
     w.row_ends("feat-none", "●━●─○─○─○  0m  #3");
     w.row_ends("feat-busy", "●━●━◉─○─○  0m  #4");
     w.row_ends("feat-new", "●━●━●━◉─○  0m  #6");
-    let asked: Vec<String> = w.state().calls.iter().filter_map(|call| Some(call.split_once("--commit ")?.1.to_owned())).collect();
+    let asked: Vec<String> = w.calls().iter().filter_map(|call| Some(call.split_once("--commit ")?.1.to_owned())).collect();
     assert_eq!(asked, ["sha-half", "sha-old", "sha-none"]);
     assert_eq!(w.called("gh run list"), 4, "the list, and those");
 }
@@ -439,7 +439,7 @@ fn the_bar_has_the_steps_of_the_project() {
     w.report(113, 22);
     w.has("work    PR      CI      review  merged");
     w.row_ends("feat-b", " ●━━━━━━━●───────○───────○───────○  0m  #2");
-    w.state().gh_down = true;
+    w.with("gh-down");
     w.report(113, 22);
     w.has("work    PR      CI      review  merged");
     w.has("gh can't read GitHub");
@@ -525,11 +525,11 @@ fn the_review_fills_for_the_last_commit_only() {
     w.has("- **feat-c**: your review · #3 CI passed, reviewed");
     w.has("- **feat-f**: to check · #6 CI passed, approved");
     // The same without GitHub.
-    w.state().elsewhere = true;
+    w.with("not-github");
     w.report(113, 30);
     w.row_has("feat-a", "to check     ●━━━━━━━●───────○");
     w.row_has("feat-b", "to check     ●━━━━━━━◉───────○");
-    w.state().elsewhere = false;
+    w.without("not-github");
     // Where the user wants no review by agents, only theirs is one.
     w.settings("- Review: none");
     w.report(80, 22);
@@ -612,7 +612,7 @@ fn a_finished_topic_says_whose_turn_it_is() {
     }
     w.commit("feat/t2"); // only an older commit is checked, and the last one is pushed
     let head = w.head("feat/t2");
-    w.state().pulls[1]["headRefOid"] = json!(head);
+    w.list("pulls")[1]["headRefOid"] = json!(head);
     w.mark("feat/t3", "coordSentBack", &w.head("feat/t3"));
     w.mark("feat/t5", "coordMergeWords", "ship it");
     w.mark("feat/t6", "coordHold", "true");
@@ -824,7 +824,7 @@ fn a_topic_that_waits_for_another_says_for_which() {
     w.report(113, 22);
     w.row_has("feat-b", " working ");
     w.lacks("for feat-a");
-    w.state().agents.retain(|agent| agent["pane_id"] != "w2:p1");
+    w.list("agents").retain(|agent| agent["pane_id"] != "w2:p1");
     w.report(113, 22);
     w.row_has("feat-b", " waiting ");
     w.has("    for feat-a");
@@ -850,7 +850,7 @@ fn the_wait_ends_with_the_merge_and_not_with_anything_else() {
     }
     // Its branch is called something else now, and its row isn't: it goes by the name in the row.
     w.topic("w3", "feat/better", "idle");
-    w.state().spaces[2]["label"] = json!("the-better-one");
+    w.list("workspaces")[2]["label"] = json!("the-better-one");
     w.report(113, 22);
     w.row_has("· the-better-one", " idle ");
     w.has("    for the-better-one");
@@ -881,7 +881,7 @@ fn a_wait_that_nothing_is_known_of_goes_on() {
     w.row_has("feat-b", " waiting ");
     assert!(w.out.lines().any(|line| line == "    for feat-a"), "{}", w.out);
     w.lacks("merged, so");
-    let asked = |w: &World| w.state().calls.iter().filter(|call| call.ends_with("waiting.sh --facts")).count();
+    let asked = |w: &World| w.calls().iter().filter(|call| call.ends_with("waiting.sh --facts")).count();
     let before = asked(&w);
     assert!(before > 0);
     w.passes(8);
@@ -895,7 +895,7 @@ fn a_new_wait_is_looked_at_at_once_and_then_with_github() {
     w.topic("w2", "feat/b", "idle");
     let report = w.opens();
     w.passes(600);
-    let asked = |w: &World| w.state().calls.iter().filter(|call| call.ends_with("waiting.sh --facts")).count();
+    let asked = |w: &World| w.calls().iter().filter(|call| call.ends_with("waiting.sh --facts")).count();
     assert_eq!(asked(&w), 0);
     w.waits("feat/b", "feat/a");
     w.passes(5);
@@ -998,7 +998,7 @@ fn nothing_shows_or_is_asked_without_a_wait_or_a_queue() {
     w.report(113, 22);
     w.lacks("waiting");
     w.lacks("queued");
-    let calls = w.state().calls.join("\n");
+    let calls = w.calls().join("\n");
     assert!(!calls.contains("waiting.sh") && !calls.contains("coord.queue"), "{calls}");
 }
 
@@ -1028,7 +1028,7 @@ fn blocked_topics_come_first_then_working_ones() {
 fn the_first_tabs_agent_leads_and_the_others_are_a_count() {
     let mut w = World::new();
     w.space("w1", "feat/x");
-    w.state().tabs.clear();
+    w.list("tabs").clear();
     w.in_tab("w1", 10, "feat-x-docs", "blocked");
     w.in_tab("w1", 2, "feat-x", "working");
     w.in_tab("w1", 3, "feat-x-tests", "idle");
@@ -1049,7 +1049,7 @@ fn only_this_repos_topics_are_listed() {
     w.goes_to("other");
     w.topic("w1", "theirs", "blocked");
     w.goes_to("app");
-    w.state().spaces.push(json!({"workspace_id": "w2", "label": "plain"}));
+    w.list("workspaces").push(json!({"workspace_id": "w2", "label": "plain"}));
     w.report(113, 22);
     w.has("0 open");
     w.has("nothing open");
@@ -1113,7 +1113,7 @@ fn in_a_narrow_pane_fewer_steps_leave_room_for_the_names() {
     workflow(&w, "  pull_request:");
     w.report(50, 22);
     w.has("feat-a-long… ");
-    w.state().elsewhere = true;
+    w.with("not-github");
     w.report(50, 22);
     w.has("feat-a-longe… ");
 }
@@ -1198,13 +1198,14 @@ fn a_remote_that_is_a_folder_is_not_github() {
     let mut w = World::new();
     w.topic("w1", "feat/x", "working");
     remote(&w, "/srv/app.git");
-    w.state().gh_down = true; // nor can gh be asked
+    w.with("gh-down"); // nor can gh be asked
     w.report(113, 22);
     w.has("not on GitHub");
     w.has("work    review  merged");
     w.lacks("gh can't");
     remote(&w, "https://gitlab.com/example/app.git");
-    (w.state().gh_down, w.state().elsewhere) = (false, true);
+    w.without("gh-down");
+    w.with("not-github");
     w.report(113, 22);
     w.has("not on GitHub");
 }
@@ -1213,7 +1214,7 @@ fn a_remote_that_is_a_folder_is_not_github() {
 fn github_out_of_reach_still_shows_the_topics() {
     let mut w = World::new();
     w.topic("w1", "feat/x", "working");
-    w.state().gh_down = true;
+    w.with("gh-down");
     // The second is a name from the user's ssh settings: it may be GitHub.
     for address in ["git@github.com:example/app.git", "work:example/app.git"] {
         remote(&w, address);
@@ -1232,17 +1233,17 @@ fn herdr_out_of_reach_is_said_and_the_topics_stay() {
     w.passes(5);
     w.shows(&*report, 113, 22);
     w.lacks("answering");
-    w.state().herdr_down = true;
+    w.with("herdr-down");
     w.passes(5);
     w.shows(&*report, 113, 22);
     w.has("1 open · herdr isn't answering");
     w.has("feat-x");
-    w.state().herdr_down = false;
+    w.without("herdr-down");
     w.passes(5);
     w.shows(&*report, 113, 22);
     w.lacks("answering");
     // From the start on, nothing is known: that isn't "nothing open".
-    w.state().herdr_down = true;
+    w.with("herdr-down");
     w.chat();
     w.has("herdr isn't answering");
     w.lacks("Nothing open");
@@ -1255,19 +1256,19 @@ fn an_odd_answer_of_herdrs_is_no_answer() {
     let report = w.opens();
     w.passes(5);
     for says in ["[]", "\"x\"", "3", "null", "{}", "{\"result\": 3}", "no JSON"] {
-        w.state().herdr_says = Some(says);
-        w.state().herdr_down = false;
+        w.says("socket-says", says);
+        w.without("herdr-down");
         w.passes(5); // herdr's command still knows
         w.shows(&*report, 113, 22);
         assert_eq!(w.out.contains("herdr isn't answering"), says.contains("result"), "{says}\n{}", w.out);
         w.has("feat-x");
     }
     // A newer herdr that has another name for what is asked at the socket.
-    w.state().herdr_says = Some(r#"{"error": {"code": "invalid_request", "message": "unknown variant"}}"#);
+    w.says("socket-says", r#"{"error": {"code": "invalid_request", "message": "unknown variant"}}"#);
     w.passes(5);
     w.shows(&*report, 113, 22);
     w.lacks("answering");
-    w.state().herdr_says = Some(r#"{"error": {"code": "internal", "message": "no"}}"#);
+    w.says("socket-says", r#"{"error": {"code": "internal", "message": "no"}}"#);
     w.passes(5);
     w.shows(&*report, 113, 22);
     w.has("herdr isn't answering");
@@ -1339,7 +1340,7 @@ fn after_a_push_the_old_green_is_not_shown() {
     assert_eq!(w.called("gh pr list --state open"), 7);
     // GitHub has it, and its checks have passed: it's news to the coordinator.
     let head = w.head("feat/a");
-    w.state().pulls[0]["headRefOid"] = json!(head);
+    w.list("pulls")[0]["headRefOid"] = json!(head);
     w.passes(20);
     w.shows(&*report, 113, 22);
     w.row_has("feat-a", "to check");

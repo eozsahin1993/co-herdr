@@ -26,7 +26,7 @@ fn config(w: &World, lines: &str) {
 /// All that was sent for that pane or workspace, each once and in order.
 fn told(w: &World, place: &str) -> Vec<Value> {
     let mut all: Vec<Value> = Vec::new();
-    for request in &w.state().told {
+    for request in w.list("told").iter() {
         let its = &request["params"];
         if (its["pane_id"] == place || its["workspace_id"] == place) && !all.contains(its) {
             all.push(its.clone());
@@ -87,9 +87,9 @@ fn each_topic_gets_its_stages_on_one_line() {
     assert_eq!(stage(&w, "w3"), "✓ ●─●─●─●─○ YOUR REVIEW");
     assert_eq!(stage(&w, "w4"), "· ●─●─✗─○─○");
     assert_eq!(stage(&w, "w5"), "✓ ●─●─●─●─●");
-    let state = w.state();
+    let requests = w.list("told");
     let mut methods: Vec<&str> = Vec::new();
-    for request in &state.told {
+    for request in requests.iter() {
         let params = &request["params"];
         assert_eq!((&params["source"], &params["ttl_ms"]), (&json!("heel"), &json!(15000)));
         let space = params["workspace_id"].as_str();
@@ -126,7 +126,7 @@ fn leads_say_what_they_wait_for_and_workers_are_marked() {
 #[test]
 fn a_review_without_a_pull_request_has_no_number() {
     let mut w = World::new();
-    w.state().elsewhere = true;
+    w.with("not-github");
     w.topic("w1", "feat/a", "idle");
     w.commit("feat/a");
     w.passed("feat/a");
@@ -148,7 +148,7 @@ fn lines_with_fixed_colors_still_get_what_they_ask_for() {
     w.passes(725); // it was open before
     drop(report);
     w.closes("app");
-    w.state().told.clear();
+    w.list("told").clear();
     w.topic("w2", "feat/b", "working");
     w.topic("w3", "feat/c", "idle");
     w.topic("w4", "feat/d", "blocked");
@@ -227,11 +227,11 @@ fn two_projects_leave_each_others_words_alone() {
     both_said();
     // One of them ends: the other goes on for its own, and doesn't touch what is left of the first.
     w.closes("web");
-    let before = w.state().told.len();
+    let before = w.list("told").len();
     w.passes(7);
     both_said();
     let of = |from: usize, name: &str| -> Vec<String> {
-        let all = w.state().told[from..].to_vec();
+        let all = w.list("told")[from..].to_vec();
         let its = all.iter().map(|request| &request["params"]).filter(|params| !params[name].is_null());
         let mut panes: Vec<String> = its.filter_map(|params| Some(params["pane_id"].as_str()?.to_owned())).collect();
         panes.sort();
@@ -242,7 +242,7 @@ fn two_projects_leave_each_others_words_alone() {
     assert_eq!(of(before, "state_labels"), ["w1:p1"]);
     // Both say of every agent that waits that it goes on top, also of the one in neither.
     assert_eq!(tokens(&w, "w9:p1"), json!({"first": "1"}));
-    assert!(w.state().told.iter().filter(|request| request["params"]["pane_id"] == "w9:p1").count() >= 4);
+    assert!(w.list("told").iter().filter(|request| request["params"]["pane_id"] == "w9:p1").count() >= 4);
     // A lead's project is that of its own report, also on the worker that waits in its place.
     let projects =
         |pane| told(&w, pane).iter().filter_map(|told| Some(told["tokens"]["project"].as_str()?.to_owned())).collect::<Vec<_>>();
@@ -294,16 +294,16 @@ fn github_out_of_reach_is_not_shown_as_a_stage() {
     let w = World::new();
     w.topic("w1", "feat/a", "blocked");
     w.open("feat/a", 1, checks("SUCCESS"));
-    w.state().gh_down = true;
+    w.with("gh-down");
     w.opens();
     w.passes(5);
     assert_eq!(stage(&w, "w1"), "! ?─?─?─?");
     // Once it was read, a line stays as it was then.
-    w.state().gh_down = false;
+    w.without("gh-down");
     w.topic("w2", "feat/b", "working");
     w.passes(125); // it's read every two minutes
-    w.state().gh_down = true;
-    w.state().told.clear();
+    w.with("gh-down");
+    w.list("told").clear();
     w.passes(125);
     assert_eq!((stage(&w, "w1"), stage(&w, "w2")), ("! ●─●─●─◉─○".to_owned(), "▸ ◉─○─○─○─○".to_owned()));
 }
@@ -312,7 +312,7 @@ fn github_out_of_reach_is_not_shown_as_a_stage() {
 fn only_one_report_of_a_repo_sends() {
     let w = World::new();
     w.topic("w1", "feat/a", "idle");
-    let sent = || w.state().told.len();
+    let sent = || w.list("told").len();
     w.opens();
     w.passes(4);
     assert_eq!((sent(), stage(&w, "w1")), (1, "· ◉─○─○─○".to_owned()), "an unchanged line goes out every 5 seconds");
@@ -328,13 +328,13 @@ fn only_one_report_of_a_repo_sends() {
 #[test]
 fn a_herdr_without_it_is_not_asked_again_at_once() {
     let mut w = World::new();
-    w.state().refuses = true;
+    w.with("refuses");
     w.topic("w1", "feat/a", "working");
     let report = w.opens();
     w.passes(55);
-    assert_eq!(w.state().told.len(), 1);
+    assert_eq!(w.list("told").len(), 1);
     w.passes(10);
-    assert_eq!(w.state().told.len(), 2, "it may be a new one by then");
+    assert_eq!(w.list("told").len(), 2, "it may be a new one by then");
     w.shows(&*report, 113, 22);
     w.has("feat-a");
 }
@@ -344,7 +344,7 @@ fn a_pane_that_was_just_closed_holds_nothing_up() {
     let w = World::new();
     w.topic("w1", "feat/a", "blocked");
     w.topic("w2", "feat/b", "blocked");
-    w.state().closed = "w1:p1".to_owned();
+    w.says("closed", "w1:p1");
     w.opens();
     w.passes(5);
     assert_eq!(tokens(&w, "w2:p1")["first"], "1");
@@ -374,5 +374,5 @@ fn once_and_a_folder_without_a_repository_send_nothing() {
     w.passes(10);
     w.shows(&*report, 113, 22);
     w.has("feat-a");
-    assert_eq!(w.state().told.len(), 0);
+    assert_eq!(w.list("told").len(), 0);
 }

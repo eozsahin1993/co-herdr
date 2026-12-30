@@ -47,63 +47,9 @@ PY
 # what is asked to $FAKE/looked, and answers from the files of the fake herdr, or always with
 # <answer>. The pane is shown unless $FAKE/hidden exists.
 herdr_socket() {
-  export HERDR_SOCKET_PATH="$T/s" HERDR_PANE_ID=here:p1
-  python3 -I - "$T/s" "$FAKE" "${1:-}" <<'PY' &
-import json, os, socket, sys, threading, time
-at, fake, always = sys.argv[1:]
-server = socket.socket(socket.AF_UNIX)
-server.bind(at)
-server.listen(20)
-here = lambda name: os.path.join(fake, name)
-lock = threading.Lock()
-def rows(name):
-    try:
-        with open(here(name)) as f:
-            return [json.loads(line) for line in f if line.strip()]
-    except OSError:
-        return []
-NO_PID = 99999999  # more than any computer has: a small one can be anything, in a container even these tests
-def result(method, params):
-    kind, _, what = method.partition('.')
-    if what == 'list':
-        return {kind + 's': rows(kind + 's')}
-    if method == 'pane.process_info':
-        return {'process_info': {'shell_pid': next((pane['shell'] for pane in rows('panes') if pane['pane_id'] == params['pane_id']), NO_PID)}}
-    if method == 'pane.get':
-        return {'pane': {'workspace_id': 'here', 'tab_id': 'here:t1'}}
-    if method == 'workspace.get':
-        return {'workspace': {'focused': not os.path.exists(here('hidden')), 'active_tab_id': 'here:t1'}}
-    return {}
-def serve(client):
-    with client:
-        line = client.makefile('rb').readline()
-        if not line:
-            return
-        asked = json.loads(line)
-        method = asked['method']
-        looks = method.split('.')[1] in ('list', 'get', 'subscribe', 'process_info')
-        with lock:
-            with open(here('looked' if looks else 'told'), 'ab') as f:
-                f.write(method.encode() + b'\n' if looks else line)
-        client.sendall((always or json.dumps({'result': result(method, asked.get('params') or {})})).encode() + b'\n')
-        hidden = os.path.exists(here('hidden'))
-        while method == 'events.subscribe' and not always:
-            time.sleep(0.05)
-            if os.path.exists(here('hidden')) != hidden:
-                hidden = not hidden
-                client.sendall(b'{"event": "tab_focused"}\n')
-def quietly(client):
-    try:
-        serve(client)
-    except OSError:
-        pass
-while True:
-    threading.Thread(target=quietly, args=(server.accept()[0],), daemon=True).start()
-PY
-  socket_pid=$!
-  disown   # so bash doesn't report its end
-  trap 'kill "$socket_pid"; rm -rf "$T"' EXIT
-  while [[ ! -S $T/s ]]; do sleep 0.1; done
+  export HERDR_PANE_ID=here:p1
+  [[ -z ${1:-} ]] || echo "$1" >"$FAKE/socket-says"
+  listening
 }
 
 # topic <workspace> <branch> <status>
