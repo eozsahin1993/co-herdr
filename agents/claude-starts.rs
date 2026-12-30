@@ -514,10 +514,15 @@ mod tests {
         let its = lighter();
         let deny = "Workflow, ReportFindings, ScheduleWakeup, Agent(claude-code-guide), Agent(statusline-setup), Agent(Plan)";
         assert_eq!(its["permissions"], json!({"deny": deny.split(", ").collect::<Vec<_>>()}));
-        let skills = its["skillOverrides"].as_object().unwrap();
-        assert!(skills.values().all(|how| how == "name-only"));
-        let of_the_site = skills.keys().filter(|name| name.starts_with("anthropic-skills:")).count();
-        assert_eq!((skills.len(), of_the_site), (34, 15));
+        let its_own = "claude-api claude-approvals claude-in-chrome code-review dataviz eval-builder fewer-permission-prompts init \
+                       keybindings-help loop plugin-authoring run schedule security-review ship-local simplify steward update-config \
+                       workflow-authoring";
+        let of_the_site = "android-widget-builder built-in-browser chrome-browser computer-use deep-research docs docx \
+                           google-workspace import-memory iphone-widget-builder morning pdf pptx skill-creator xlsx";
+        let of_the_site = of_the_site.split(' ').map(|name| format!("anthropic-skills:{name}"));
+        let skills: Map<String, Value> =
+            its_own.split(' ').map(str::to_owned).chain(of_the_site).map(|name| (name, json!("name-only"))).collect();
+        assert_eq!(its["skillOverrides"], Value::Object(skills));
     }
 
     #[test]
