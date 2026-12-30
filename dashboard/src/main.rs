@@ -55,10 +55,14 @@ pub fn home() -> PathBuf {
     env::home_dir().unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// The clone this program is in: at dashboard/bin/, or in a folder there while fetch.sh tries it out.
-pub fn clone() -> PathBuf {
-    let program = env::current_exe().and_then(|path| path.canonicalize()).unwrap_or_default();
-    program.ancestors().find(|folder| folder.join("bin/installed.sh").is_file()).map(PathBuf::from).unwrap_or_default()
+/// The clone this program is in: at dashboard/bin/, or in a folder there while fetch.sh tries it out. It's looked up as the program
+/// starts, and kept: an update removes the program of the version before, and then its place can't be told any more.
+pub fn clone() -> &'static Path {
+    static CLONE: OnceLock<PathBuf> = OnceLock::new();
+    CLONE.get_or_init(|| {
+        let program = env::current_exe().and_then(|path| path.canonicalize()).unwrap_or_default();
+        program.ancestors().find(|folder| folder.join("bin/installed.sh").is_file()).map(PathBuf::from).unwrap_or_default()
+    })
 }
 
 /// The folder of Heel's own files. Only bin/installed.sh knows it, so it's asked, once.
@@ -94,6 +98,7 @@ pub fn fail(text: &str) -> ! {
 
 /// All that it's called for. What moves in from a script gets a file or a folder of its own, and one line here.
 fn main() {
+    clone();
     let args: Vec<String> = env::args_os().skip(1).map(|word| settings::logic::lines::text(word.as_bytes())).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {

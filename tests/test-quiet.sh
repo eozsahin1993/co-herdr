@@ -56,7 +56,32 @@ held_and_to_review_topics_say_so() {
   passes "$quiet"; has 'the user says it can be merged: "merge it once CI is green"'
 }
 
-what_fails_is_named() { touch "$FAKE/herdr-down"; exits 1 "$quiet"; has "quiet.sh: herdr workspace list: "; }
+a_branch_is_known_by_its_name_alone() {
+  # Without a commit yet, and with another one that differs only in its letters, which a Mac takes for the same file.
+  lead idle; git -C "$path" checkout -q --orphan feat/new; git config branch.feat/new.coordHold true
+  line read "idle on hold: the user talks with its lead"
+  git branch Feat/held; git config branch.Feat/held.coordHold true
+  passes "$quiet"; has "read  Feat/held"; equals "$(wc -l <<<"$out" | xargs)" 2
+  git -C "$path" checkout -q feat/x; git -C "$path" checkout -q --detach; git branch -D Feat/held >/dev/null
+  passes "$quiet"; equals "$(xargs <<<"$out")" "read feat-x idle"
+}
+
+# An update removes the program of the version before while that still asks around.
+what_waits_comes_below_also_if_the_program_is_gone_by_then() {
+  local heel="$T/clone/dashboard/bin/heel" part
+  lead "done"; worktree feat/y; "$topic" feat/y waits feat/x >/dev/null
+  passes "$quiet"; has "read  feat-x"; has "still feat/y"
+  mkdir -p "${heel%/*}" "$T/bin"
+  for part in agents bin skills; do ln -s "$root/$part" "$T/clone/$part"; done
+  source "$root/dashboard/binary.sh"; cp "$program" "$heel"
+  printf '#!/bin/sh\nrm -f "%s"\nexec "%s/tests/fakes/gh" "$@"\n' "$heel" "$root" >"$T/bin/gh"; chmod +x "$T/bin/gh"
+  PATH="$T/bin:$PATH" passes "$heel" quiet; has "read  feat-x"; has "still feat/y"; [[ ! -e $heel ]] || fail "it's still there"
+}
+
+what_fails_is_named() {
+  touch "$FAKE/herdr-down"; exits 1 "$quiet"; has "quiet.sh: herdr workspace list: "
+  cd "$T" || return; exits 128 "$quiet"; has "quiet.sh: git rev-parse: "
+}
 
 a_wrong_flag_prints_the_usage() { exits 2 "$quiet" --nonsense; has "usage: quiet.sh"; }
 
@@ -66,6 +91,8 @@ check what_the_hook_wrote_counts_and_not_the_screen
 check one_that_the_user_wrote_to_is_listed_though_its_lead_is_gone
 check text_about_shells_on_the_screen_is_no_background_job
 check held_and_to_review_topics_say_so
+check a_branch_is_known_by_its_name_alone
+check what_waits_comes_below_also_if_the_program_is_gone_by_then
 check what_fails_is_named
 check a_wrong_flag_prints_the_usage
 finish

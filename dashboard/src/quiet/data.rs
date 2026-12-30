@@ -24,7 +24,7 @@ pub fn look() -> Result<Seen> {
     let all = git::run(&["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]).unwrap_or_default();
     let there: HashSet<&str> = all.lines().collect();
     let kept = branches.marked(&["coordhold", "coordreview"]).into_iter();
-    let kept = kept.filter(|name| there.contains(name)).map(|name| branches.named(name)).collect();
+    let kept = kept.filter(|name| there.contains(name) || git::has(name)).map(|name| branches.named(name)).collect();
     let talks = talks(&turns::all(Path::new(OsStr::from_bytes(&common)), &there), now());
     let talks = talks.into_iter().map(|talk| {
         let its = talk.branches.iter().map(|name| branches.named(name)).collect();

@@ -20,6 +20,11 @@ pub fn worktrees() -> Result<String> {
     run(&["worktree", "list", "--porcelain"])
 }
 
+/// Whether there is a branch of that name. A list of them can have it in other letters where files are found in both, as on a Mac.
+pub fn has(branch: &str) -> bool {
+    run(&["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok()
+}
+
 /// What git says of all branches at once, a line each.
 pub struct Branches {
     /// Settings, as "branch.<branch>.<name> <value>".
@@ -39,7 +44,10 @@ impl Branches {
 
     /// The one that the worktree in that folder is on.
     pub fn of(&self, path: &str) -> Branch {
-        let head = run(&["-C", path, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]).unwrap_or_default();
+        let Ok(head) = run(&["-C", path, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]) else {
+            // It has no commit yet, or there is no worktree.
+            return self.named(run(&["-C", path, "branch", "--show-current"]).unwrap_or_default().trim_end());
+        };
         let (head, name) = head.trim().split_once('\n').unwrap_or_default();
         let name = name.strip_prefix("refs/heads/").unwrap_or_default(); // none if it's detached
         Branch { head: head.to_owned(), ..self.named(name) }

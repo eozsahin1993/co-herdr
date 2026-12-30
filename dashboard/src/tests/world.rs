@@ -127,7 +127,7 @@ pub fn herdr_sets(name: &str) -> Option<String> {
 }
 
 /// None in a test without a world: then the command is run.
-pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
+pub fn end_of(command: &str, args: &[&str], input: Option<&str>) -> Option<Result<End, Why>> {
     here(|here| {
         let mut state = here.state.borrow_mut();
         assert!(state.breaks != command, "it breaks off here");
@@ -148,9 +148,9 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
                 let all = state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n"));
                 Some(Said::text(&all.collect::<String>()))
             }
-            // Its own look at a screen, in agents/.
-            ("bash", ["-c", _, "bash", script, _, screen]) if script.ends_with("skills/heel-watch/background-job.sh") => {
-                Some(if screen.contains(" shell ·") { Said::nothing() } else { Said::fails(1, "") })
+            // Its own look at a screen, in agents/. ask/agent.rs asks the real one in a test.
+            ("bash", ["-c", _, "bash", script, _]) if script.ends_with("skills/heel-watch/background-job.sh") => {
+                Some(if input.is_some_and(|screen| screen.contains(" shell ·")) { Said::nothing() } else { Said::fails(1, "") })
             }
             (script, ["--facts"]) if script.ends_with("skills/heel-watch/waiting.sh") => Some(Said::text(&state.waiting())),
             _ => None,
@@ -237,6 +237,10 @@ impl State {
             }
             ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads", ..] => {
                 each(&|branch| if branch.head == MAIN { format!("{}\n", branch.name) } else { String::new() }) + "main\n"
+            }
+            ["show-ref", "--verify", "--quiet", name] => {
+                repo.branches.iter().find(|branch| name.strip_prefix("refs/heads/") == Some(&branch.name))?;
+                String::new()
             }
             ["-C", path, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"] => {
                 let branch = on(path)?;
@@ -457,9 +461,15 @@ impl World {
     pub fn notes(&self, branch: &str, agent: &str, text: &str) {
         let (state, tree) = (self.state(), branch.replace('/', "-"));
         let git = format!("code/{}/.git/worktrees/{tree}", state.here);
-        let link = state.tree(branch) + "/.git\n";
+        let tree = state.tree(branch);
         drop(state);
-        self.write(&format!("{git}/gitdir"), &link);
+        fs::create_dir_all(&tree).unwrap();
+        for (name, text) in [("gitdir", tree + "/.git\n"), ("HEAD", String::new())] {
+            // A real one is there where a test has made it with git.
+            if !self.here.folder.join(&git).join(name).exists() {
+                self.write(&format!("{git}/{name}"), &text);
+            }
+        }
         self.write(&format!("{git}/turns/{agent}.json"), text);
     }
 

@@ -48,8 +48,8 @@ pub fn all(common: &Path, here: &HashSet<&str>) -> Vec<Its> {
             continue;
         }
         let tree = tree(&place);
-        let lead = tree.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let branches = branches(&tree.to_string_lossy(), &lead, here);
+        let lead = tree.as_ref().unwrap_or(&place).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let branches = branches(tree.as_deref(), &lead, here);
         found.extend(files.into_iter().map(|file| Its {
             lead: lead.clone(),
             branches: branches.clone(),
@@ -67,16 +67,21 @@ fn written(file: &Path) -> Option<f64> {
     Some(fs::metadata(file).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs_f64())
 }
 
-/// The worktree with that git folder, there or not any more. A linked one's says where it is.
-fn tree(git: &Path) -> PathBuf {
-    let link = fs::read_to_string(git.join("gitdir")).map(|link| git.join(link.trim_end_matches('\n')));
-    link.as_deref().unwrap_or(git).parent().unwrap_or(git).to_owned()
+/// The worktree with that git folder: a linked one's says where it is. None if it's gone, or its git folder is, but for what a hook
+/// wrote there after that. git isn't asked there then: from such a folder it would answer for the main checkout.
+fn tree(git: &Path) -> Option<PathBuf> {
+    let tree = match fs::read_to_string(git.join("gitdir")) {
+        Ok(link) => git.join(Path::new(link.trim_end_matches('\n')).parent().unwrap_or(Path::new(""))),
+        Err(_) => git.parent()?.to_owned(),
+    };
+    (git.join("HEAD").exists() && tree.is_dir()).then_some(tree)
 }
 
 /// The branches that a worktree is about: the one that its lead is named after, the one that is checked out, and all that were, also
 /// under an earlier name, as git's log of it has them. If there are none, the lead's name.
-fn branches(tree: &str, lead: &str, here: &HashSet<&str>) -> Vec<String> {
-    let of = |args: &[&str]| git::run(&[&["-C", tree], args].concat()).unwrap_or_default();
+fn branches(tree: Option<&Path>, lead: &str, here: &HashSet<&str>) -> Vec<String> {
+    let tree = tree.map(Path::to_string_lossy);
+    let of = |args: &[&str]| tree.as_ref().and_then(|tree| git::run(&[&["-C", tree], args].concat()).ok()).unwrap_or_default();
     let mut named: Vec<&str> = here.iter().copied().filter(|branch| branch.replace('/', "-") == lead).collect();
     named.sort_unstable();
     let (now, log) = (of(&["branch", "--show-current"]), of(&["reflog", "show", "HEAD", "--format=%gs"]));
@@ -94,13 +99,13 @@ fn branches(tree: &str, lead: &str, here: &HashSet<&str>) -> Vec<String> {
     }
 }
 
-/// The branches in a line of that log.
+/// The branches in a line of that log. The end of a rebase names one with refs/. Without that it's the text of a commit, or a commit.
 fn in_log(line: &str) -> Vec<&str> {
     let words: Vec<&str> = line.split_whitespace().collect();
     let found = match words[..] {
         ["checkout:", "moving", "from", from, _, to, ..] => vec![from, to],
         ["Branch:", "renamed", from, _, to, ..] => vec![from, to],
-        [.., "returning", "to", to] => vec![to],
+        [.., "returning", "to", to] if to.starts_with("refs/") => vec![to],
         _ => vec![],
     };
     found.into_iter().map(|branch| branch.strip_prefix("refs/heads/").unwrap_or(branch)).collect()
@@ -308,9 +313,22 @@ mod tests {
             git() {{ command git -c user.name=Test -c user.email=test@example.com "$@"; }}
             mkdir -p '{root}/app' && cd '{root}/app' && git init -q -b main && git commit -q --allow-empty -m first
             git worktree add -q -b feat/x ../feat-x; git worktree add -q -b fix/y ../fix-y; git worktree add -q -b old ../old
+            git worktree add -q -b other ../in/feat-x; git worktree add -q -b away ../in/old; git worktree add -q -b based ../based
             git -C ../feat-x checkout -q -b feat/two; git -C ../feat-x branch -m feat/two feat/three
+            git -C ../feat-x commit -q --allow-empty -m 'fix: keep the filter when returning to main'
             git -C ../fix-y checkout -q --detach
-            mkdir -p .git/turns .git/worktrees/feat-x/turns .git/worktrees/fix-y/turns .git/worktrees/old/turns
+            # One that ends in the middle is on its branch again, and one from a commit is at that.
+            for on in based --detach; do
+                git -C ../based checkout -q $on; echo $on >../based/a; git -C ../based add a; git -C ../based commit -q -m $on
+                echo main >a; git add a; git commit -q --allow-empty -m $on
+                if git -C ../based rebase -q main >/dev/null 2>&1; then exit 1; fi
+                git -C ../based rebase --abort
+            done
+            # A worktree that was removed while its session went on, whose hook then wrote again, and one whose folder is gone.
+            git worktree add -q -b left ../left; git worktree remove ../left; rm -r ../in/old
+            mkdir -p .git/turns; for one in feat-x fix-y old feat-x1 old1 based left; do mkdir -p .git/worktrees/$one/turns; done
+            for one in feat-x1 based left; do echo '{{"version": 1, "user_wrote": 5}}' >.git/worktrees/$one/turns/$one.json; done
+            echo '{{"version": 1, "user_wrote": 5}}' >.git/worktrees/old1/turns/old.json
             at=$(date +%s)
             note() {{ echo "{{\"version\": 1, $2}}" >".git/$1.json"; }}
             note turns/app "\"user_wrote\": $((at - 5)).25"
@@ -323,15 +341,19 @@ mod tests {
             turn_talks"#
         );
         let there = says(&folder.file(), &script);
-        assert_eq!(there.lines().count(), 5, "{there}");
+        assert_eq!(there.lines().count(), 9, "{there}");
         // As `git::run` asks in the folder that the program runs in, the branches are given, and each worktree is asked itself.
-        let here = ["main", "feat/x", "feat/three", "fix/y", "old"].into();
+        let here = ["main", "feat/x", "feat/three", "fix/y", "old", "other", "away", "based", "left"].into();
         let here = talks(&all(&folder.0.join("app/.git"), &here), now());
         let line = |talk: &crate::shared::turn::Talk| {
             format!("{}\t{}\t{}\t{}", talk.branches.join(" "), talk.lead, talk.when, talk.line)
         };
         assert_eq!(here.iter().map(line).collect::<Vec<_>>().join("\n"), there);
-        assert_eq!(here[1].branches, ["feat/x", "feat/three", "feat/two"]);
+        let of =
+            |lead: &str| here.iter().filter(|talk| talk.lead == lead).map(|talk| talk.branches.join(" ")).collect::<Vec<_>>();
+        assert_eq!(of("feat-x")[0], "feat/x feat/three feat/two");
+        assert_eq!(of("left"), ["left"]);
+        assert!(of("main").is_empty() && of("worktrees").is_empty());
     }
 
     /// What one writes the other reads, and keeps what it doesn't know of.
@@ -347,9 +369,10 @@ mod tests {
             assert_eq!(record.told, record.turn.as_ref().unwrap().ended);
             let turn = record.turn.as_mut().unwrap();
             (turn.n, turn.how) = (Some(2), Some(How::Done));
-            turn.waits.push(Wait { r#type: Some("cron".to_owned()), what: None, once: true });
+            turn.waits.push(Wait { r#type: Some("cron".to_owned()), once: true, ..Wait::default() });
             record.told = None;
-            record.answers.push(Answer { at: Some(2.5), question: Some("a?".to_owned()), answer: Some("b".to_owned()) });
+            let (question, answer) = (Some("a?".to_owned()), Some("b".to_owned()));
+            record.answers.push(Answer { at: Some(2.5), question, answer, ..Answer::default() });
         })
         .unwrap();
         let new = r#"{"version":1,"agent":"feat-x","turn":{"n":2,"ended":1773100800.1234567,"waits":[{"type":"shell","id":7},{"type":"cron","once":true}],"new":[1],"how":"done"},"mood":"good","told":null,"answers":[{"at":2.5,"question":"a?","answer":"b"}]}"#;
@@ -359,6 +382,11 @@ mod tests {
         assert_eq!(record.turn.as_ref().unwrap().by, Some(By::Itself));
         assert_eq!(record.given("").unwrap().state, Some(State::Stuck));
         assert_eq!(says(&file, r#"turn_read "$file" .mood"#), "good");
+        // The next turn has nothing of this one, and a record in place of this one is still of this version.
+        change(&file, |record| record.turn = Some(Turn { n: Some(3), ..Turn::default() })).unwrap();
+        assert_eq!(says(&file, r#"turn_read "$file" '.turn | tojson'"#), r#"{"n":3}"#);
+        change(&file, |record| *record = Record { owed: true, ..Record::default() }).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{\"owed\":true,\"version\":1}\n");
     }
 
     #[test]

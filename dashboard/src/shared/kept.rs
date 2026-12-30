@@ -5,39 +5,34 @@
 //! - What isn't there reads as nothing, and so does what is something else than it should be. It stays too, until it's changed.
 //!
 //! So a type may get more fields, and none may ever mean something else than before. `object!` and `words!` make such types.
+//!
+//! What stays goes with the object that it was read with, in `was`. So to change an object, change its fields. A new one in its
+//! place, such as the next turn, has nothing of the one before.
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 /// What a file can have at a place where something may be missing: one thing, a list, or a yes.
 pub trait Kept: PartialEq + Sized {
     fn read(from: &Value) -> Self;
-
-    /// This, given what is there now, which says something else.
-    fn written(&self, old: &Value) -> Value;
-
-    /// This, given what is there now. Only what has changed is written.
-    fn over(&self, old: &Value) -> Value {
-        if Self::read(old) == *self {
-            old.clone()
-        } else {
-            self.written(old)
-        }
-    }
+    fn written(&self) -> Value;
 }
 
 /// One thing of its kind. Only `read` can say that it isn't one.
 pub trait One: PartialEq + Sized {
     fn read(from: &Value) -> Option<Self>;
-    fn written(&self, old: &Value) -> Value;
+    fn written(&self) -> Value;
 }
+
+/// An object as it was in the file, with what isn't known of it here. Empty for a new one.
+pub type Was = Map<String, Value>;
 
 impl<T: One> Kept for Option<T> {
     fn read(from: &Value) -> Self {
         T::read(from)
     }
 
-    fn written(&self, old: &Value) -> Value {
-        self.as_ref().map_or(Value::Null, |one| one.written(old))
+    fn written(&self) -> Value {
+        self.as_ref().map_or(Value::Null, One::written)
     }
 }
 
@@ -46,11 +41,8 @@ impl<T: One> Kept for Vec<T> {
         from.as_array().into_iter().flatten().filter_map(T::read).collect()
     }
 
-    /// One that was in the list before is still the same there, with all that isn't known of it.
-    fn written(&self, old: &Value) -> Value {
-        let mut before = old.as_array().cloned().unwrap_or_default();
-        let mut same = |one: &T| Some(before.remove(before.iter().position(|old| T::read(old).as_ref() == Some(one))?));
-        self.iter().map(|one| same(one).unwrap_or_else(|| one.written(&Value::Null))).collect()
+    fn written(&self) -> Value {
+        self.iter().map(One::written).collect()
     }
 }
 
@@ -59,7 +51,7 @@ impl Kept for bool {
         *from == true
     }
 
-    fn written(&self, _: &Value) -> Value {
+    fn written(&self) -> Value {
         json!(self)
     }
 }
@@ -69,7 +61,7 @@ impl One for String {
         from.as_str().map(str::to_owned)
     }
 
-    fn written(&self, _: &Value) -> Value {
+    fn written(&self) -> Value {
         json!(self)
     }
 }
@@ -80,18 +72,18 @@ impl One for f64 {
         from.as_f64()
     }
 
-    fn written(&self, _: &Value) -> Value {
+    fn written(&self) -> Value {
         json!(self)
     }
 }
 
-/// Such as the number of a process.
+/// Such as the number of a process. 2.0 is 2, as to jq.
 impl One for i64 {
     fn read(from: &Value) -> Option<Self> {
-        from.as_i64()
+        from.as_i64().or_else(|| from.as_f64().filter(|number| number.fract() == 0.0).map(|number| number as i64))
     }
 
-    fn written(&self, _: &Value) -> Value {
+    fn written(&self) -> Value {
         json!(self)
     }
 }
@@ -108,22 +100,25 @@ macro_rules! object {
         #[derive(Clone, Debug, Default, PartialEq)]
         pub struct $name {
             $($(#[$what])* pub $field: $kind,)*
+            /// How it was in the file: see kept.rs.
+            pub was: $crate::shared::kept::Was,
         }
 
         impl $crate::shared::kept::One for $name {
             fn read(from: &serde_json::Value) -> Option<Self> {
-                use $crate::shared::kept::Kept;
-                from.is_object().then(|| $name { $($field: Kept::read(&from[$crate::shared::kept::called(stringify!($field))]),)* })
+                use $crate::shared::kept::{called, Kept};
+                let was = from.as_object()?;
+                Some($name { $($field: Kept::read(&from[called(stringify!($field))]),)* was: was.clone() })
             }
 
-            fn written(&self, old: &serde_json::Value) -> serde_json::Value {
-                use $crate::shared::kept::Kept;
-                let mut new = old.as_object().cloned().unwrap_or_default();
+            /// As it was, but for the fields that have changed.
+            fn written(&self) -> serde_json::Value {
+                use $crate::shared::kept::{called, Kept};
+                let mut new = self.was.clone();
                 $(
-                    let old = new.get($crate::shared::kept::called(stringify!($field))).unwrap_or(&serde_json::Value::Null);
-                    let value = self.$field.over(old);
-                    if value != *old {
-                        new.insert($crate::shared::kept::called(stringify!($field)).to_owned(), value);
+                    let name = called(stringify!($field));
+                    if self.$field != <$kind as Kept>::read(new.get(name).unwrap_or(&serde_json::Value::Null)) {
+                        new.insert(name.to_owned(), Kept::written(&self.$field));
                     }
                 )*
                 new.into()
@@ -159,7 +154,7 @@ macro_rules! words {
                 })
             }
 
-            fn written(&self, _: &serde_json::Value) -> serde_json::Value {
+            fn written(&self) -> serde_json::Value {
                 self.word().into()
             }
         }
@@ -194,9 +189,9 @@ mod tests {
     }
 
     fn changed(bag: Value, change: impl FnOnce(&mut Bag)) -> Value {
-        let mut new: Option<Bag> = Kept::read(&bag);
-        change(new.as_mut().unwrap());
-        new.over(&bag)
+        let mut new = <Bag as One>::read(&bag).unwrap();
+        change(&mut new);
+        One::written(&new)
     }
 
     #[test]
@@ -204,19 +199,18 @@ mod tests {
         for odd in
             [json!({}), json!({"name": 7, "first": "red", "balls": {}}), json!({"name": null, "first": [], "balls": [1, "a"]})]
         {
-            assert_eq!(<Option<Bag>>::read(&odd), Some(Bag::default()), "{odd}");
+            let was = odd.as_object().unwrap().clone();
+            assert_eq!(<Option<Bag>>::read(&odd), Some(Bag { was, ..Bag::default() }), "{odd}");
         }
         assert_eq!(<Option<Bag>>::read(&json!("bag")), None);
         let ball = |ball| <Option<Ball>>::read(&ball).unwrap();
-        assert_eq!(
-            ball(json!({"color": "red", "size": 2})),
-            Ball { color: Some(Color::Red), size: Some(2.0), ..Ball::default() }
-        );
+        let red = ball(json!({"color": "red", "size": 2}));
+        assert_eq!((red.color, red.size, red.flat, red.r#in), (Some(Color::Red), Some(2.0), false, None));
         assert_eq!(ball(json!({"color": "teal", "flat": "yes"})).color.unwrap().word(), "teal");
-        assert_eq!(
-            ball(json!({"in": "a bag", "flat": true})),
-            Ball { r#in: Some("a bag".to_owned()), flat: true, ..Ball::default() }
-        );
+        let flat = ball(json!({"in": "a bag", "flat": true}));
+        assert_eq!((flat.color, flat.size, flat.flat, flat.r#in.as_deref()), (None, None, true, Some("a bag")));
+        let whole = [json!(2), json!(2.0), json!(2.5), json!("2")].map(|number| <Option<i64>>::read(&number));
+        assert_eq!(whole, [Some(2), Some(2), None, None]);
     }
 
     /// Whatever it is, to the last digit and in its order.
@@ -244,6 +238,23 @@ mod tests {
             json!({"first": {"color": "teal", "weight": 3, "size": 1.5},
                 "balls": [{"size": 2, "weight": 2}, {"size": 2, "weight": 4}, {"flat": true}]})
         );
+        // Of two that look the same here, the other one goes. And one in a list keeps its own as it changes.
+        let new = changed(bag.clone(), |bag| {
+            bag.balls.remove(1);
+            bag.balls[1].flat = true;
+        });
+        assert_eq!(new["balls"], json!([{"color": "red", "weight": 1}, {"size": 2, "weight": 4, "flat": true}]));
         assert_eq!(changed(bag, |bag| bag.first = None)["first"], Value::Null);
+    }
+
+    /// What was said of the one before isn't so of the next, whoever knows it.
+    #[test]
+    fn a_new_one_in_its_place_has_nothing_of_the_one_before() {
+        let bag = json!({"name": "a", "first": {"color": "red", "weight": 3}, "new": 1});
+        for color in [Color::Red, Color::Other("teal".to_owned())] {
+            let new = Ball { color: Some(color.clone()), ..Ball::default() };
+            let new = changed(bag.clone(), |bag| bag.first = Some(new));
+            assert_eq!(new, json!({"name": "a", "first": {"color": color.word()}, "new": 1}));
+        }
     }
 }

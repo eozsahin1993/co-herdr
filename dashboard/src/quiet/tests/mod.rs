@@ -133,6 +133,20 @@ fn what_the_user_wrote_is_about_each_branch_that_its_lead_has_had() {
     assert_eq!(quiet().len(), 1);
 }
 
+/// It was removed while its session went on, and a hook wrote there again: git would answer for the main checkout there.
+#[test]
+fn what_is_left_of_a_removed_worktree_is_about_its_own_branch() {
+    let w = world("idle");
+    notes(&w, json!({"user_wrote": BEGIN}));
+    let git = w.common() + "/worktrees/feat-x";
+    std::fs::remove_file(git.clone() + "/HEAD").unwrap();
+    std::fs::remove_file(git + "/gitdir").unwrap();
+    w.list("agents").clear();
+    w.list("workspaces").clear();
+    let lines = quiet();
+    assert!(lines.len() == 1 && lines[0].starts_with("read feat/x gone the user wrote to it at "), "{lines:?}");
+}
+
 #[test]
 fn notes_that_cant_be_read_say_so() {
     let w = world("idle");

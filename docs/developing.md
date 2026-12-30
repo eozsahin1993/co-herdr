@@ -183,7 +183,8 @@ can't see what herdr itself spends on drawing them.
 The shell scripts move into the program one after another. `skills/heel-watch/quiet.sh` was the first, and is the example for this:
 
 1. **Give it a folder** in `dashboard/src/`, with `data`, `logic` and `view` as above. Its `mod.rs` has `run`, for a line in
-   `main.rs`: `heel quiet`. What it prints is its view. What it can't go on without ends it with `fail`, in the script's name.
+   `main.rs`: `heel quiet`. What it prints is its view. If something fails that it can't go on without, it says so
+   in the script's name, and ends with the same status as that.
 2. **Ask with `ask/`, and use the types of `shared/`.** What is missing there goes there, for the next script too. One that hasn't moved
    is asked like any other command, or takes over at the end with `go_on_as`.
 3. **Leave the script as a thin line.** Open sessions, the skills and Claude Code's hooks know its path. Its text at the top stays, and
@@ -201,7 +202,8 @@ A [file that sessions talk through](map.md#the-files-that-sessions-talk-through)
 Heel use it at the same time:
 
 - **Its type is made with `object!` and `words!`** of `shared/kept.rs`, as in `shared/turn.rs`. So a field or a word that a newer Heel
-  wrote is no mistake, and is still there after a change. What is missing or odd reads as nothing.
+  wrote is no mistake, and is still there after a change. What is missing or odd reads as nothing. To change an object, change its
+  fields: a new one in its place, such as the next turn, has nothing of the one before.
 - **A field can be added.** None may ever mean something else, be of another kind, or go while an older Heel still reads it.
 - **It's only changed in one place**, as with `change` in `ask/turns.rs`: one at a time, with the same lock as in shell, and never
   half a file.

@@ -2,7 +2,7 @@
 //! git folder of its worktree. ask/turns.rs reads and changes it. The scripts that haven't moved yet do so with the heel-watch
 //! skill's turn.sh, and a test in there holds both to the same. Times are seconds since 1970.
 
-use super::kept::{object, words, Kept, One};
+use super::kept::{object, words, One};
 use crate::time::clock;
 use serde_json::{json, Value};
 
@@ -223,9 +223,11 @@ pub fn changed(old: Option<Value>, now: f64, change: impl FnOnce(&mut Record)) -
         Some(old) if old != json!({}) => json!({"version": VERSION, "user_wrote": now}),
         _ => json!({"version": VERSION}),
     };
-    let mut record = <Option<Record> as Kept>::read(&old).unwrap_or_default();
+    let mut record: Record = One::read(&old).unwrap_or_default();
     change(&mut record);
-    One::written(&record, &old)
+    let mut new = record.written();
+    new["version"] = json!(VERSION); // also in a new one in its place
+    new
 }
 
 /// An agent of the repository, there or not any more, by its file.
