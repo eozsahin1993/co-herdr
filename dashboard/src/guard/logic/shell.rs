@@ -1,8 +1,8 @@
 //! Reads a command as a shell does, and has judge.rs look at each one in it.
 
-use super::bytes::{assignment, is_in_name, name, split};
+use super::bytes::{assignment, is_in_name, name, split, unescaped};
 use super::paths::{full, Places};
-use super::{Commit, Env, Found, Text, UNKNOWN};
+use super::{says_yourself, Commit, Env, Found, Text, UNKNOWN};
 use std::collections::VecDeque;
 use std::mem::take;
 
@@ -60,6 +60,8 @@ pub enum ReadBy {
     #[default]
     Other,
     Shell,
+    /// cat, as in "$(cat <<E ...)", where it's the text of a message.
+    Printed,
     /// Python and the like, with these arguments, in quotes.
     Script(Text),
 }
@@ -344,7 +346,8 @@ impl<'a> Reader<'a> {
                 body.push(b'\n');
             }
             match read_by {
-                ReadBy::Other => {}
+                ReadBy::Printed if says_yourself(&body) => self.output = b"/heel yourself".to_vec(),
+                ReadBy::Other | ReadBy::Printed => {}
                 ReadBy::Shell => self.queue(body),
                 ReadBy::Script(args) => self.script(&body, &args),
             }
@@ -392,11 +395,11 @@ impl<'a> Reader<'a> {
                 (b'"', _) => self.in_quotes(&mut word),
                 (b'$', Some(b'\'')) => {
                     self.at += 2;
+                    let from = self.at;
                     while let Some(c) = self.next(0).filter(|&c| c != b'\'') {
-                        self.at += usize::from(c == b'\\');
-                        word.extend(self.next(0));
-                        self.at += 1;
+                        self.at += 1 + usize::from(c == b'\\');
                     }
+                    word.extend(unescaped(&self.text[from.min(self.text.len())..self.at.min(self.text.len())]));
                     self.at += 1;
                 }
                 (b'$', Some(b'"')) => self.at += 1,

@@ -34,10 +34,15 @@ if [[ ${#all[@]} -eq 1 ]] && guards "${all[0]}"; then exit 0; fi
 
 # There are several, as in a clone that builds its own, or none that can do it.
 # shellcheck source=dashboard/binary.sh
-source "$dashboard/binary.sh" 2>/dev/null || exit 0
-if [[ -x $program ]]; then guards "$program"; exit 0; fi  # never 2, which refuses the tool
-fetch_later
-newest=""
-for one in "${all[@]}"; do [[ -n $newest && ! $one -nt $newest ]] || newest=$one; done
-guards "$newest"
+if source "$dashboard/binary.sh" 2>/dev/null; then
+  if [[ -x $program ]]; then guards "$program"; exit 0; fi  # never 2, which refuses the tool
+  fetch_later
+fi
+# Until that has come, the newest that can do it. One that can't hasn't read anything yet.
+while [[ ${#all[@]} -gt 0 ]]; do
+  newest=""
+  for at in "${!all[@]}"; do [[ -n $newest && ! ${all[at]} -nt ${all[newest]} ]] || newest=$at; done
+  if guards "${all[newest]}"; then exit 0; fi
+  unset "all[newest]"
+done
 exit 0

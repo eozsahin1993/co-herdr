@@ -1,9 +1,10 @@
 //! Says of one command what it changes.
 
-use super::bytes::{after, assignment, ends_in, is_blank, is_letter_option, is_option, last_part};
+use super::bytes::{after, assignment, ends_in, is_blank, is_letter_option, is_option, last_part, unescaped};
 use super::paths::full;
 use super::shell::{ReadBy, Reader, DEEPEST};
 use super::{says_yourself, Commit, Text, UNKNOWN};
+use memchr::memmem;
 
 /// They run the command that comes after them.
 const WRAPPERS: [&[u8]; 11] =
@@ -45,15 +46,22 @@ impl<'a> Words<'a> {
         }
         plain
     }
-
-    /// Whether the user's /heel yourself is there, also in two words.
-    fn says_yourself(self, at: usize) -> bool {
-        says_yourself(&[self.at(at), b" ", self.at(at + 1)].concat())
-    }
 }
 
 fn is_one_of(word: &[u8], all: &[&str]) -> bool {
     all.iter().any(|one| one.as_bytes() == word)
+}
+
+/// What printf prints, as far as %s goes.
+fn formatted(format: &[u8], args: &[Text]) -> Text {
+    let (mut text, mut rest, mut args) = (Text::new(), format, args.iter());
+    while let Some(at) = memmem::find(rest, b"%s") {
+        text.extend(&rest[..at]);
+        text.extend(args.next().into_iter().flatten());
+        rest = &rest[at + 2..];
+    }
+    text.extend(rest);
+    text
 }
 
 /// The value of `<name>=<value>` for an option such as --file.
@@ -106,23 +114,27 @@ impl Reader<'_> {
             return self.refuse("the guard is not yours to run");
         }
         match name {
-            // Only a text that begins with it: a brief may talk about it. pane run joins its arguments.
+            // Only a text that begins with it: a brief may talk about it. pane run joins its arguments, so it can be in two.
             b"herdr" => {
-                let is_nothing = |word: &[u8]| word.iter().all(|&c| is_blank(c));
-                if (1..words.0.len()).any(|at| !is_nothing(words.at(at)) && words.says_yourself(at)) {
+                let some: Vec<_> = words.args().iter().filter(|word| !word.iter().all(|&c| is_blank(c))).collect();
+                let next = |at: usize| some.get(at + 1).map_or(&b""[..], |word| word);
+                if some.iter().enumerate().any(|(at, word)| says_yourself(&[word, &b" "[..], next(at)].concat())) {
                     self.refuse("only the user types /heel yourself");
                 }
             }
             b"echo" | b"printf" => {
                 let mut at = 1;
-                while ends_in(words.at(at), |c| b"neE".contains(&c), b"neE") {
+                while words.at(at) == b"--" || ends_in(words.at(at), |c| b"neE".contains(&c), b"neE") {
                     at += 1;
                 }
-                at += usize::from(name == b"printf" && words.at(at).starts_with(b"%s"));
-                if words.says_yourself(at) {
+                let args = words.0.get(at..).unwrap_or_default();
+                let said =
+                    if name == b"printf" { formatted(words.at(at), args.get(1..).unwrap_or_default()) } else { args.join(&b' ') };
+                if says_yourself(&unescaped(&said)) {
                     self.output = b"/heel yourself".to_vec();
                 }
             }
+            b"cat" if words.args().is_empty() => self.reads(document, ReadBy::Printed),
             b"find" => self.find(words),
             b"cd" | b"pushd" => {
                 let to = words.plain(1);
@@ -171,9 +183,11 @@ impl Reader<'_> {
         let command = command.iter().take_while(|word| *word != b";" && *word != b"+");
         let command: Vec<Text> = command.map(|word| if word == b"{}" { self.fill_in(into) } else { word.clone() }).collect();
         if !command.is_empty() && self.depth < DEEPEST {
+            let was = self.folder.clone(); // a cd is only for that
             self.depth += 1;
             self.judge(command, None, b"");
             self.depth -= 1;
+            self.folder = was;
         }
         if words.has_one_of(&["-delete"]) {
             self.change(into, b"find -delete");

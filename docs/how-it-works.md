@@ -283,8 +283,8 @@ command through.
 
 **It's a reminder, not a security barrier.** It misses, for one: a script in a file, a program that writes files as part of
 what it does, such as `npm install`, a formatter, `curl -o` or an editor, text piped into a shell or an interpreter, a commit
-through `gh api`, `git checkout`, `reset` and `merge`, a connector's tools, and a path that it doesn't know, such as one from
-a variable or from `ls | xargs rm`.
+through `gh api`, `git checkout`, `reset` and `merge`, a connector's tools, a path that it doesn't know, such as one from
+a variable or from `ls | xargs rm`, and a `/heel yourself` that a script puts together.
 
 **To have the coordinator do something itself,** type `/heel yourself <task>` in its chat, also from your phone. For an hour,
 nothing is refused there. It's meant for you alone: Claude can't start `/heel`, and the hook refuses a command that runs the

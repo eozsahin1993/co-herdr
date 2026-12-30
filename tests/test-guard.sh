@@ -85,7 +85,8 @@ without_the_program_the_one_from_before_does_it() {
   printf '#!/usr/bin/env bash\necho x >>"%s/fetched"\n' "$T" >"$clone/dashboard/fetch.sh"; chmod +x "$clone/dashboard/fetch.sh"
   out=$("$clone/bin/guard.sh" <<<"$change" 2>&1) || fail "it ended with $?"
   equals "$out" ""
-  local _; for _ in {1..50}; do [[ ! -s $T/fetched ]] || break; sleep 0.1; done
+  local _
+  for _ in {1..50}; do [[ ! -s $T/fetched ]] || break; sleep 0.1; done
   [[ -s $T/fetched ]] || fail "nobody asked for the program"
   cp "$program" "$clone/dashboard/bin/heel-000000000000"
   out=$("$clone/bin/guard.sh" <<<"$change" 2>&1) || fail "it ended with $?"
@@ -94,19 +95,27 @@ without_the_program_the_one_from_before_does_it() {
   local own="$clone/dashboard/bin/${program##*/}" old="$clone/dashboard/bin/heel-222222222222"
   printf '#!/usr/bin/env bash\necho "usage: heel report" >&2; exit 1\n' >"$old"; chmod +x "$old"
   cp "$program" "$own"; touch -t 203001010000 "$old"
+  printf '#!/usr/bin/env bash\necho another\n' >"$clone/dashboard/bin/heel-000000000000"
   out=$("$clone/bin/guard.sh" <<<"$change" 2>&1) || fail "it ended with $?"
   is_refused "rm a"
-  rm "$own" "$old"
-  # Without that, the newest.
+  # Without that, the newest that can do it, and the right one is asked for.
+  mv "$own" "$clone/dashboard/bin/heel-000000000000"
+  mkdir "$clone/dashboard/bin/heel-333333333333"; touch -t 203101010000 "$clone/dashboard/bin/heel-333333333333"
   printf '#!/usr/bin/env bash\necho older\n' >"$clone/dashboard/bin/heel-111111111111"; chmod +x "$clone/dashboard/bin/heel-111111111111"
   touch -t 202601010000 "$clone/dashboard/bin/heel-111111111111"
   rm -f "$clone/dashboard/bin/tried" "$T/fetched"
   out=$("$clone/bin/guard.sh" <<<"$change" 2>&1) || fail "it ended with $?"
   is_refused "rm a"
+  for _ in {1..50}; do [[ ! -s $T/fetched ]] || break; sleep 0.1; done
+  [[ -s $T/fetched ]] || fail "nobody asked for the right program"
+  rm -r "$old" "$clone/dashboard/bin/heel-111111111111" "$clone/dashboard/bin/heel-333333333333"
   # One from before that doesn't know it lets it through, and says nothing.
   printf '#!/usr/bin/env bash\necho "usage: heel report" >&2; exit 2\n' >"$clone/dashboard/bin/heel-000000000000"; chmod +x "$clone/dashboard/bin/heel-000000000000"
   out=$("$clone/bin/guard.sh" <<<"$change" 2>&1) || fail "it ended with $?"
   equals "$out" ""
+  # None may take longer than a few seconds.
+  printf '#!/usr/bin/env bash\nulimit -t\n' >"$clone/dashboard/bin/heel-000000000000"
+  equals "$("$clone/bin/guard.sh" <<<"$change" 2>&1)" 3
   # However it's called.
   cp "$program" "$own"
   out=$(cd "$clone/bin" && bash guard.sh <<<"$change" 2>&1) || fail "it ended with $?"

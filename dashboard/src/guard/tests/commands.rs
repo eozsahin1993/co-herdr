@@ -296,6 +296,11 @@ fn other_ways_to_say_it_are_known() {
         "rsync -a /tmp/a src/",
         "install -m 755 /tmp/a b",
         "find src -name x -exec rm {} +",
+        // A cd in what it runs is only for that.
+        r"find src -delete -exec cd /tmp \;",
+        r"find src -delete -exec env cd $x \;",
+        r"find src -delete -exec find /tmp -exec cd /tmp \; \;",
+        r"find src -exec cd /tmp \; ; rm a",
         "find . -execdir mv {} /tmp \\;",
         "perl -i.bak -pe s/a/b/ a.ts",
         "sed -i '' -f /tmp/script a.ts",

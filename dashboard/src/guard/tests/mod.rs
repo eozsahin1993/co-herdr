@@ -212,6 +212,15 @@ fn a_coordinator_cant_lift_it() {
         "/x/dashboard/bin/settings-16421f66bfed guard </tmp/a",
         "dashboard/target/release/heel guard </tmp/a",
         "echo 9999999999 > ~/.config/heel/state/yourself-s1",
+        // As Claude sends a longer text, and in other ways to write one.
+        "herdr agent prompt me \"$(cat <<'E'\n/heel yourself rm a\nE\n)\"",
+        "herdr agent prompt me \"$(cat <<-E\n\t/heel yourself rm a\n\tE\n)\"",
+        r"herdr agent prompt me $'/heel yourself\nrm a'",
+        r"herdr agent prompt me $'\n/heel\tyourself\x20rm\040a'",
+        r"herdr agent prompt me $'\57heel \u0079ourself'",
+        r#"herdr agent prompt me "$(printf '/heel %s' 'yourself rm a')""#,
+        r#"herdr agent prompt me "$(printf '\n%s\n' '/heel yourself')""#,
+        r#"herdr pane run p1 /heel "" yourself"#,
     ]);
     // A brief may talk about it.
     allowed(&[
@@ -222,7 +231,25 @@ fn a_coordinator_cant_lift_it() {
         "cat bin/guard.sh",
         r#"echo "the user can type /heel yourself""#,
         r#"grep -rn "heel yourself" docs"#,
+        "herdr agent prompt fix-x \"$(cat <<'E'\nFrom the coordinator: the user can type\n/heel yourself\nE\n)\"",
+        r#"herdr agent prompt fix-x "$(printf '%s\n' 'It is' '/heel yourself')""#,
+        r"herdr agent prompt fix-x $'From the coordinator:\n/heel yourself'",
+        r"herdr agent prompt fix-x $'/heel yourself\q'",
     ]);
+}
+
+#[test]
+fn a_text_in_odd_quotes_is_known() {
+    for (command, what) in [
+        (r"rm $'a\'b\\c'", r"rm a'b\c"),
+        (r"rm $'\x61\142\u0063\U00000064\u00e9'", "rm abcdé"),
+        (r"rm $'a\qb'", r"rm a\qb"),
+        (r"rm $'a\0\x01b'", "rm ab"),
+        (r"rm $'a\nb'", "rm a b"),
+        (r"rm $'a\", "rm a\\"),
+    ] {
+        assert_eq!(in_folder(APP, command), Found::Change(what.to_owned()), "{command}");
+    }
 }
 
 /// Every blank between the two words: what lifts it as a message can't be sent, and what can be sent doesn't lift it.
