@@ -660,7 +660,7 @@ fn one_that_is_there_already_keeps_its_models() {
         assert_eq!(out, format!("settings.sh: {key} in the settings of app: {said}, so it doesn't count here\n"));
     }
     app.refuses("set | Lead model | bigger");
-    app.has("nothing was set");
+    app.has("nothing was set. Set another Agent first, as with: settings.sh set Agent claude");
     // Without an Agent, empty brackets name none.
     app.write(&app.file(), "- Lead model: big ()\n");
     app.is("Lead model", "big ()");
