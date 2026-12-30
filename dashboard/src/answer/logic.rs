@@ -30,6 +30,11 @@ pub enum No {
     /// By now it shows something else.
     Another,
     StaysOpen,
-    /// herdr couldn't do it, and says why.
+    /// herdr couldn't close it, and says why.
     Failed(String),
+    /// It's closed, or there was nothing to close, and the answer still didn't get there.
+    Untold {
+        why: crate::tell_agent::logic::No,
+        was_closed: bool,
+    },
 }

@@ -1,6 +1,6 @@
 //! What becomes of what is written down about the turns of an agent when something happens to it, and whether it's sent back.
 
-use crate::shared::turn::{comes_by_itself, Answer, By, How, Record, Role, Turn, Wait};
+use crate::shared::turn::{comes_by_itself, Answer, By, How, Order, Record, Role, Turn, Wait};
 use serde_json::{json, Map, Value};
 
 /// How much is kept of what it waits for.
@@ -180,17 +180,23 @@ impl Who {
     }
 }
 
-/// The record after that event.
-pub fn after(record: &mut Record, who: &Who, session: Option<&str>, event: &Event, now: f64) {
+/// The record after that event. If the agent can be given something along with it, that's what it was told and hasn't read: then this says
+/// it, and a turn that would be over goes on.
+pub fn after(record: &mut Record, who: &Who, session: Option<&str>, event: &Event, now: f64) -> Vec<String> {
     let is_same = who.is_in(record);
     (record.agent, record.role) = (Some(who.agent.clone()), Some(who.role.clone()));
     (record.pid, record.pid_began) = (who.pid, Some(who.began.clone()));
     if let Some(session) = session {
         record.session = Some(session.to_owned());
     }
+    let mut given = vec![];
     match event {
         Event::Started(source) => started(record, source, is_same, now),
-        Event::Prompt(text) => prompted(record, &who.role, text, now),
+        Event::Prompt(text) => {
+            let came = comes(record, &who.role, text, now);
+            given = gives(record, &who.role, now);
+            prompted(record, &who.role, text, came, now);
+        }
         Event::Answered(answers) => {
             let new = |(question, answer): &(String, String)| Answer {
                 at: Some(now),
@@ -200,14 +206,98 @@ pub fn after(record: &mut Record, who: &Who, session: Option<&str>, event: &Even
             };
             record.answers.extend(answers.iter().map(new));
             record.answers.drain(..record.answers.len().saturating_sub(ANSWERS));
+            given = gives(record, &who.role, now);
         }
         Event::Ended { by_the_user: true } => {
             if let Some(turn) = &mut record.turn {
                 turn.left = Some(now);
             }
         }
-        Event::Over(over) => ended(record, over, now),
+        Event::Over(over) => {
+            if over.how == How::Done {
+                given = gives(record, &who.role, now);
+            }
+            if given.is_empty() {
+                ended(record, over, now);
+            }
+        }
         Event::Ended { .. } => {}
+    }
+    given
+}
+
+// --- What it was told ---
+
+/// A text without what can change on its way through a pane: its spaces, and the tags that Claude Code puts around what was pasted.
+fn bare(text: &str) -> String {
+    let (mut bare, mut rest) = (String::new(), text);
+    while let Some(at) = ["<pasted_content", "</pasted_content"].iter().filter_map(|tag| rest.find(tag)).min() {
+        bare.push_str(&rest[..at]);
+        rest = rest[at..].split_once('>').map_or("", |(_, rest)| rest);
+    }
+    bare.push_str(rest);
+    bare.retain(|c| !c.is_whitespace() && !c.is_control());
+    bare
+}
+
+/// What a prompt has brought of what was typed for it.
+struct Came {
+    /// Nothing else is in it.
+    alone: bool,
+}
+
+/// Those of its orders that this prompt has in it are read. One that was typed before those and isn't is lost, as its pane takes one
+/// after the other: the hook has to give it that.
+fn comes(record: &mut Record, role: &Role, prompt: &str, now: f64) -> Option<Came> {
+    let mut left = bare(prompt);
+    let mut read = vec![];
+    for order in record.orders.iter_mut().filter(|order| order.read.is_none()) {
+        let its = bare(order.text.as_deref().unwrap_or_default());
+        if let Some(at) = left.find(&its).filter(|_| !its.is_empty()) {
+            left.replace_range(at..at + its.len(), "");
+            order.read = Some(now);
+            read.push(order.clone());
+        }
+    }
+    let last = read.iter().filter_map(|order| order.n).max()?;
+    record.orders.iter_mut().filter(|order| order.read.is_none() && order.n < Some(last)).for_each(|order| order.kept = true);
+    read.iter().for_each(|order| was_told(record, role, order, now));
+    Some(Came { alone: left.is_empty() })
+}
+
+/// What only the hook can give it is read with that.
+fn gives(record: &mut Record, role: &Role, now: f64) -> Vec<String> {
+    let mut given = vec![];
+    for order in record.orders.iter_mut().filter(|order| order.kept && order.read.is_none()) {
+        order.read = Some(now);
+        given.push(order.clone());
+    }
+    given.iter().for_each(|order| was_told(record, role, order, now));
+    given.into_iter().filter_map(|order| order.text).collect()
+}
+
+/// It counts from when it was told that, as the user can have written or answered since. The turn is about that from now on.
+fn was_told(record: &mut Record, role: &Role, order: &Order, now: f64) {
+    let (at, by) = (order.at.unwrap_or(now), writer(role, order.text.as_deref().unwrap_or_default(), false));
+    if let Some(turn) = record.turn.as_mut().filter(|turn| turn.ended.is_none()) {
+        (turn.by, turn.due) = (Some(by.clone()), false);
+    }
+    let answers = std::mem::take(&mut record.answers);
+    let has_spoken = record.user_wrote.is_some_and(|wrote| wrote > at);
+    is_asked(record, &by, at);
+    record.owed &= !has_spoken;
+    record.answers = answers.into_iter().filter(|answer| by != By::Coordinator || answer.at > Some(at)).collect();
+}
+
+/// The coordinator asks it for something, or its lead does.
+fn is_asked(record: &mut Record, by: &By, at: f64) {
+    match by {
+        By::Coordinator => {
+            (record.owed, record.asked, record.handover, record.ordered) = (true, None, None, Some(at));
+            record.answers.clear();
+        }
+        By::Lead => (record.owed, record.ordered) = (true, Some(at)),
+        By::User | By::Itself | By::Other(_) => {}
     }
 }
 
@@ -222,13 +312,18 @@ fn started(record: &mut Record, source: &Source, is_same: bool, now: f64) {
             // Not if a prompt of this very process came first, as start-lead.sh sends the brief right after the start.
             if !(is_same && record.turn.as_ref().is_some_and(|turn| turn.ended.is_none())) {
                 forgets(record);
+                record.orders.clear();
             }
         }
         Source::Clear => {
             forgets(record);
             record.user_wrote = Some(now);
         }
-        Source::Resume => resumed(record, now),
+        Source::Resume => {
+            // What was typed and not read is gone with its process.
+            record.orders.iter_mut().filter(|order| order.read.is_none()).for_each(|order| order.kept = true);
+            resumed(record, now);
+        }
         Source::Other => {}
     }
 }
@@ -287,12 +382,16 @@ fn unpasted(prompt: &str) -> (&str, &str) {
     (text.trim_start(), end.map_or("", |(_, more)| more))
 }
 
-fn prompted(record: &mut Record, role: &Role, prompt: &str, now: f64) {
+fn prompted(record: &mut Record, role: &Role, prompt: &str, told: Option<Came>, now: f64) {
     let waits = record.turn.iter().flat_map(|turn| &turn.waits);
     let scheduled: Vec<Wait> = waits.filter(|wait| is_scheduled(wait)).cloned().collect();
     let text = kept(unpasted(prompt).0);
     let came: Vec<&Wait> = scheduled.iter().filter(|wait| wait.what.as_deref() == Some(&text)).collect();
-    let by = writer(role, prompt, !came.is_empty());
+    // What is typed beside what it was told is the user's.
+    let by = match told {
+        Some(Came { alone: false }) => By::User,
+        _ => writer(role, prompt, !came.is_empty()),
+    };
     match &mut record.turn {
         Some(turn) if turn.ended.is_none() => {
             if by != By::Itself {
@@ -308,13 +407,9 @@ fn prompted(record: &mut Record, role: &Role, prompt: &str, now: f64) {
     }
     record.cut = None;
     match by {
-        By::Coordinator => {
-            (record.owed, record.asked, record.handover, record.ordered) = (true, None, None, Some(now));
-            record.answers.clear();
-        }
-        By::Lead => (record.owed, record.ordered) = (true, Some(now)),
         By::User => (record.owed, record.user_wrote) = (false, Some(now)),
-        By::Itself | By::Other(_) => {}
+        by if told.is_none() => is_asked(record, &by, now),
+        _ => {}
     }
 }
 
@@ -352,12 +447,14 @@ pub fn may_owe(record: &Record, over: &Over) -> bool {
 pub fn is_sent_back(record: &Record, over: &Over, head: &str) -> bool {
     let is_due = record.turn.as_ref().is_some_and(|turn| turn.due);
     let is_new = record.handover.as_ref().is_none_or(|handover| !handover.is_at(head));
-    may_owe(record, over) && record.gave(head).is_none() && (is_new || !is_due)
+    // What it has yet to be given goes first.
+    let has_more = record.unread().any(|order| order.kept);
+    !has_more && may_owe(record, over) && record.gave(head).is_none() && (is_new || !is_due)
 }
 
-/// How it has the turn go on, with that note.
-pub fn sends_back(note: &str) -> Value {
-    json!({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": note}})
+/// How it gives the agent that note along with an event. At the end of a turn, that goes on with it.
+pub fn along(event: &str, note: &str) -> Value {
+    json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": note}})
 }
 
 /// All answers as one, as Claude Code reads only one.

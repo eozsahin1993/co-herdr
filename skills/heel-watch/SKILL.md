@@ -1,6 +1,6 @@
 ---
 name: heel-watch
-description: "Wait for a lead or a worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, pass the user's answer on to a blocked lead, write down that the user wants to review a topic or says it can be merged, check that a topic may be merged, and list the leads to read or wait for again. Use as a coordinator after briefing a lead, when one is blocked, when the user says who reviews or merges a topic, right before each merge, and at each start, restart or compaction; and as a lead after briefing a worker or pushing a branch."
+description: "Wait for a lead or a worker to finish its turn, or for a branch's CI run to finish, in the background and without polling, tell one of them something and hear whether it was read, pass the user's answer on to a blocked lead, write down that the user wants to review a topic or says it can be merged, check that a topic may be merged, and list the leads to read or wait for again. Use as a coordinator after briefing a lead, when one is blocked, when the user says who reviews or merges a topic, right before each merge, and at each start, restart or compaction; and as a lead after briefing a worker or pushing a branch."
 user-invocable: false
 ---
 
@@ -10,6 +10,21 @@ Don't poll. After each prompt to an agent and each push, start one background
 wait and act when it returns. A coordinator waits for its leads, and a lead for its
 own workers and its branch's CI. The scripts are in this skill's folder; run the two
 waits with the Bash tool's `run_in_background`.
+
+## Telling one something
+
+```bash
+<skill dir>/tell-agent.sh <agent> '<text>'        # or - for a text from stdin
+```
+
+As a coordinator to a lead, and as a lead to a worker. It puts before it who it's from, and says what came of it:
+
+- `has read it`.
+- `is working`: it reads it between two steps, or right after this turn.
+- `is blocked`: its question stays open, and it gets this as soon as it goes on. Don't send it again.
+
+If it fails, it says whether to look at its pane or to send it again. In each of these cases start a wait: it goes on until the
+turn after that is over, and says so if the agent never read it. The brief itself goes with `herdr agent prompt`.
 
 ## A lead or a worker
 

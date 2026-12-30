@@ -22,12 +22,12 @@ pub struct Told<'a> {
 }
 
 impl Told<'_> {
-    /// That the user wrote to it since the coordinator did, or a worker's lead, and what they answered to its questions. Or that nobody
-    /// knows.
+    /// What it was told and hasn't read. That the user wrote to it since the coordinator did, or a worker's lead, and what they answered to
+    /// its questions. Or that nobody knows.
     pub fn wrote(&self) -> Vec<String> {
         match &self.seen.notes {
             Notes::None => vec![],
-            Notes::Some(record) => record.wrote(self.now),
+            Notes::Some(record) => [record.unread_lines(self.now), record.wrote(self.now)].concat(),
             Notes::Broken => {
                 let why = format!("as what its hook wrote down can't be read: {}", self.file);
                 vec![format!("nobody knows whether the user wrote to it, {why}")]

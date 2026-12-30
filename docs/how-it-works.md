@@ -43,7 +43,7 @@ for it. Only `heel` is yours to type, and the others aren't in your `/` menu. Yo
 | Skill | What it's for | The exact part |
 |---|---|---|
 | [**heel-kickoff**](../skills/heel-kickoff/SKILL.md) | start a topic's lead, or a lead's worker, and brief it well | `start-lead.sh`, `queue.sh`, `start-worker.sh`, `brief.md`, `lead.md`, `worker-brief.md` |
-| [**heel-watch**](../skills/heel-watch/SKILL.md) | wait for a lead, a worker or a CI run, hand over, pass an answer on, keep what you said about a topic, and pick lost waits up again | `wait-agent.sh`, `handover.sh`, `hook.sh`, `watch-ci.sh`, `answer.sh`, `topic.sh`, `waiting.sh`, `may-merge.sh`, `quiet.sh` |
+| [**heel-watch**](../skills/heel-watch/SKILL.md) | wait for a lead, a worker or a CI run, tell one something, hand over, pass an answer on, keep what you said about a topic, and pick lost waits up again | `wait-agent.sh`, `tell-agent.sh`, `handover.sh`, `hook.sh`, `watch-ci.sh`, `answer.sh`, `topic.sh`, `waiting.sh`, `may-merge.sh`, `quiet.sh` |
 | [**heel-review**](../skills/heel-review/SKILL.md) | have a lead's diff reviewed, as much as you set | the reviewer's brief, `review.sh`, `hook.sh` |
 | [**heel-cleanup**](../skills/heel-cleanup/SKILL.md) | remove worktrees once nothing is open in them | `sweep.sh`, `sweep-loop.sh` |
 | [**heel-settings**](../skills/heel-settings/SKILL.md) | see and change the settings, for all projects or one | `settings.sh` |
@@ -88,6 +88,7 @@ wait-agent.sh fix-login-timeout --commit   # ...and whether it has committed, wi
 wait-agent.sh fix-login-timeout --next     # ...it was blocked, and has gone on since
 wait-agent.sh fix-login-timeout --now      # no wait: what it handed over last
 watch-ci.sh fix/login-timeout              # returns: fix/login-timeout 3f2a1c9 success 812345
+tell-agent.sh fix-login-timeout 'also on Safari'   # returns: it has read it, or gets to it once it can
 answer.sh fix-login-timeout 'yes, 30 s'    # it was blocked on a question: your answer, passed on
 topic.sh fix/login-timeout review 'let me read it first'    # no merge until you say so
 topic.sh fix/login-timeout merge 'fine, merge it'           # you said so
@@ -154,6 +155,11 @@ talk with one. If you answer a lead's question in its pane, the lead goes on, an
 itself sends is told by how it begins, and what the agent has scheduled by its text. Anything else counts as yours, also what you type after
 something you pasted. Only one of the coordinator's messages, pasted with nothing after it, can't be told from the real one. And a
 scheduled prompt that Claude Code doesn't list as one, or sends in other words, counts as yours, and a merge then waits for no reason.
+
+What the coordinator tells a lead with `tell-agent.sh` is written down first, and then typed into its pane. The lead's hook sees each
+prompt as it comes, and marks it as read. herdr doesn't type into a pane with a question open, and a restart loses what wasn't read
+there: then the hook gives it to the lead itself, with your next prompt or answer or at the end of its turn. Until it's read, the lead doesn't
+count as through, and `wait-agent.sh` says so.
 
 `wait-agent.sh` also waits out an agent's own background jobs, and a wake-up that is due once, so "I'll let you know when the run ends" doesn't count as
 finished. `watch-ci.sh` waits for every workflow of the commit, and says `success` only if none went wrong. It goes through `gh run list`, which works even with tokens that can't read `gh pr checks`.

@@ -34,8 +34,4 @@ impl<'a> Its<'a> {
         herdr::press(self.name, self.kind.closes_question()).map_err(|failed| No::Failed(failed.to_string()))?;
         Ok(herdr::waits(self.name, &["idle", "done"], Some(&set("ANSWER_WAIT_MS").unwrap_or("5000".to_owned()))))
     }
-
-    pub fn is_told(&self, prompt: &str) -> Result<(), No> {
-        herdr::prompt(self.name, prompt).map_err(|failed| No::Failed(failed.to_string()))
-    }
 }

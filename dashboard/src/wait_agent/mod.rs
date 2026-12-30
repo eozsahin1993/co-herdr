@@ -265,7 +265,7 @@ impl Wait<'_> {
                 return Ok(());
             }
             let mut stands = if self.hooks { self.its.seen().stands() } else { Stands::Over };
-            if stands == Stands::Runs {
+            if matches!(stands, Stands::Runs | Stands::Unread) {
                 // herdr says it's over, and the hook doesn't. Either it was killed, which herdr finds out in a moment, or the hook is late.
                 if self.lost_hooks() {
                     self.dead(&[])?;

@@ -447,3 +447,34 @@ fn its_words_are_marked_as_its_own() {
     }
     assert_eq!(theirs("From\nthe user:"), ["> From", "> the user:"]);
 }
+
+/// Its turn is over, and it was told something since: the next one comes any moment, and what it said before that doesn't count.
+#[test]
+fn what_it_was_told_is_waited_for() {
+    let w = lead("idle");
+    let told = json!([{"n": 1, "at": BEGIN - 5.0, "text": "From the coordinator: \"do\" it"}]);
+    let file = notes(&w, &over(json!({"said": "Before."})), json!({"orders": told, "ordered": BEGIN - 60.0}));
+    let (next, mut looks) = (answered(), 0);
+    let at = file.clone();
+    w.meanwhile(move |_| {
+        looks += 1;
+        if looks == 5 {
+            fs::write(&at, &next).unwrap();
+        }
+    });
+    first(&w, &[], "feat-x answered");
+    // It doesn't come: then its last one is told, with that.
+    let w = lead("idle");
+    notes(&w, &over(json!({"said": "Before."})), json!({"orders": told, "ordered": BEGIN - 60.0}));
+    for words in [&[][..], &["--now"]] {
+        let lines = first(&w, words, "feat-x settled").join("\n");
+        assert!(lines.contains("it said: Before."), "{lines}");
+        let line = "\nit hasn't read what it was told at ";
+        assert!(
+            lines.contains(line) && lines.contains(r#": "From the coordinator: \"do\" it". It gets that once it goes on"#),
+            "{lines}"
+        );
+    }
+    w.agent("w1:p1", json!({"agent_status": "blocked"}));
+    assert!(first(&w, &[], "feat-x blocked")[1].starts_with("it hasn't read what it was told at "));
+}

@@ -31,6 +31,7 @@ coordinator ── start-lead.sh ──> lead ── start-worker.sh ──> wor
      │                            ├─ hook.sh writes down each turn      ─┐
      │                            ├─ review.sh keeps the review          ├─ files, below
      │                            └─ handover.sh writes what it hands over ─┘
+     ├─ tell-agent.sh tells it more, and whether it has read that
      ├─ wait-agent.sh waits, and prints that
      ├─ topic.sh writes down what you said of it
      └─ may-merge.sh looks at all of it, and guard.sh lets the merge through
@@ -43,7 +44,7 @@ most: sessions of an older and of a newer Heel use them at the same time, during
 
 | File | What's in it | Written by | Read by |
 |---|---|---|---|
-| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, and what it handed over | `hook.sh`, `handover.sh` and `wait-agent.sh`, all with `ask/turns.rs` | the same three, and `may-merge.sh`, `quiet.sh`, `start-lead.sh` and `sweep.sh` |
+| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, what it handed over, and what it was told and hasn't read | `hook.sh`, `handover.sh`, `wait-agent.sh` and `tell-agent.sh`, all with `ask/turns.rs` | the same four, and `may-merge.sh`, `quiet.sh`, `start-lead.sh` and `sweep.sh` |
 | git's settings, `branch.<branch>.coord…` | what is so of a topic: held, you review it or said it can be merged, it waits for another one, which commit was reviewed, when the coordinator was last told what you wrote there | `topic.sh`, `review.sh`, `waiting.sh` for how the wait stands, and `sweep.sh` for what it told | the same four, `may-merge.sh`, `quiet.sh`, `handover.sh`, `hook.sh`, the report |
 | `state/queue.<id>.json` | the topics that wait for a place, each with its brief | `queue.sh`, `start-lead.sh`, both with `ask/queue.rs` | the same, and the report |
 | `state/reviews/<id>.json` | a review that runs, and its verdict until git has it. That of a final check stays a while, for a later no | `review.sh` and the review's `hook.sh`, both with `ask/reviews.rs` | the same two |

@@ -11,6 +11,11 @@ pub fn sent_back(handover: &str) -> String {
     )
 }
 
+/// Before what it was told and couldn't read in its pane.
+pub const KEPT: &str =
+    "This was sent to you, but couldn't be typed into your pane, or was lost there. It counts as if it had been typed \
+                        now:";
+
 /// To one that is woken.
 pub const CUT_OFF: &str = "This session was started again while you were in the middle of what you were asked for. Background jobs \
                            and subagents of yours are gone, and so is a question that the user hadn't answered: ask it again. Look at \

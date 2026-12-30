@@ -37,6 +37,8 @@ object! {
         pub answers: Vec<Answer>,
         /// When the user last wrote to it, or someone in the tab of a worker who didn't say they were its lead.
         pub user_wrote: Option<f64>,
+        /// What it was told with tell-agent.sh and hasn't read yet, and the last that it has.
+        pub orders: Vec<Order>,
         /// The turn, by its number, at the end of which it was sent back as it hadn't handed over.
         pub asked: Option<i64>,
         /// The last thing that it handed over since the coordinator wrote. It only counts as long as `given` says so.
@@ -80,6 +82,21 @@ object! {
         pub at: Option<f64>,
         pub question: Option<String>,
         pub answer: Option<String>,
+    }
+}
+
+object! {
+    /// What the coordinator tells a lead, or a lead its worker, with tell-agent.sh.
+    pub struct Order {
+        /// Each has a higher one than those before it.
+        pub n: Option<i64>,
+        pub at: Option<f64>,
+        /// As it's typed, with who it's from.
+        pub text: Option<String>,
+        /// It isn't in its pane, as that was blocked, or it was lost there. So its hook gives it that, as soon as it can.
+        pub kept: bool,
+        /// Not until its hook has seen it.
+        pub read: Option<f64>,
     }
 }
 
@@ -168,7 +185,8 @@ impl Handover {
     }
 }
 
-/// How much of a question and of its answer is told.
+/// How much of what it was told, of a question and of its answer is told.
+const ORDER: usize = 100;
 const QUESTION: usize = 300;
 const ANSWER: usize = 600;
 
@@ -184,7 +202,27 @@ impl Answer {
     }
 }
 
+impl Order {
+    fn line(&self, now: f64) -> String {
+        let at = self.at.map_or("some time".to_owned(), |at| clock(at, now));
+        let text = json!(self.text.as_deref().unwrap_or_default().chars().take(ORDER).collect::<String>());
+        format!(
+            "it hasn't read what it was told at {at}: {text}. It gets that once it goes on, or along with what you tell it next"
+        )
+    }
+}
+
 impl Record {
+    /// What it was told and hasn't read yet.
+    pub fn unread(&self) -> impl Iterator<Item = &Order> {
+        self.orders.iter().filter(|order| order.read.is_none())
+    }
+
+    /// A line for each of those.
+    pub fn unread_lines(&self, now: f64) -> Vec<String> {
+        self.unread().map(|order| order.line(now)).collect()
+    }
+
     /// What it handed over, if that counts, given the commit that its branch is at now, or "": it's for the turn that it ended, in
     /// the regular way, and for that commit. Any later turn or commit can have made it untrue.
     pub fn given(&self, head: &str) -> Option<&Handover> {
@@ -273,6 +311,9 @@ impl Notes {
         }
         if record.is_unfinished() {
             return Some("its lead was in the middle of its work, or waits for a job or a wake-up of its own".to_owned());
+        }
+        if record.unread().next().is_some() {
+            return Some("its lead hasn't read yet what it was told last".to_owned());
         }
         match record.handover.as_ref().map(|handover| (&handover.state, handover.at)) {
             Some((Some(State::Ready), _)) => None,

@@ -133,12 +133,13 @@ fn its(file: PathBuf, lead: &str, branches: &[String]) -> Its {
 }
 
 /// What a change begins anew from if there are marks: as if the user had written when the newest of them and the file was written. What
-/// is in it can be newer, if someone was killed before the mark was gone. Only its process is still so, and which conversation it was last in.
+/// is in it can be newer, if someone was killed before the mark was gone. Only its process is still so, which conversation it was last in, and what
+/// it was told and may not have read.
 fn unsure(old: Option<Value>, marked: f64) -> Value {
     let mut new = json!({"version": 1, "user_wrote": marked});
     let old = old.unwrap_or_default();
     if Notes::of(&old).record().is_some() {
-        for still in ["session", "pid", "pid_began"] {
+        for still in ["session", "pid", "pid_began", "orders"] {
             if !old[still].is_null() {
                 new[still] = old[still].clone();
             }

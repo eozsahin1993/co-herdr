@@ -101,6 +101,7 @@ its_scripts_go_through() {
     "$skills/heel-watch/wait-agent.sh fix-x --next" "$skills/heel-watch/quiet.sh" "$skills/heel-watch/may-merge.sh fix/x 3f2a1c9" \
     "$skills/heel-review/review.sh check fix/x" "$skills/heel-review/review.sh diff fix/x" "$skills/heel-review/review.sh done 1-2 ok" \
     "$skills/heel-watch/watch-ci.sh main" "$skills/heel-watch/answer.sh fix-x 'yes; rm it > there'" \
+    "$skills/heel-watch/tell-agent.sh fix-x 'and rm it > there; then go on'" \
     'heel report --chat' 'heel usage --chat' 'heel layout' 'heel update' 'heel resume' 'heel sidebar --write'
 }
 
