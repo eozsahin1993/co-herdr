@@ -75,7 +75,7 @@ a_clone_in_use_from_another_home_is_not_moved() {
   # Also if that install has no panes' program, as without a network.
   git clone -q "$source_repo" "$T/second"; new_home "$T/home2"
   HEEL_PANES_URL="file://$T/none" passes "$T/second/install.sh" --main; has "your settings can't be read"
-  equals "$(ls "$T/second/dashboard/bin")" ""
+  equals "$(ls "$T/second/dashboard/bin")" failed
   new_home "$T/home3"; passes "$T/second/install.sh"
   equals "$(git -C "$T/second" symbolic-ref --short HEAD)" main
 }

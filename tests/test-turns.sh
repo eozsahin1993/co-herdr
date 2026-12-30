@@ -150,7 +150,7 @@ what_comes_only_once_asks_for_the_program_at_once() {
   lead; asks; killed; cp "$TURN_FILE" "$T/kept"; local copy reviews its starts='{"hook_event_name": "SessionStart", "source": "resume", "session_id": "abc-1"}'
   without_the_program; publish "$copy"; couldnt_be_had
   # A lead that a restart has cut off goes on, with both hooks of its start at once.
-  TURN_BEGUN_AFTER=1.5 "$hook" begun <<<"$starts" >"$T/answer" 2>&1 & its=$!
+  TURN_BEGUN_AFTER=3 "$hook" begun <<<"$starts" >"$T/answer" 2>&1 & its=$!
   passes "$hook" <<<"$starts"; is_known; status=0; wait "$its" || status=$?; equals "$status" 2; equals "$(kept '.cut != null')" true
   # So does a coordinator, which has only the second one.
   rm "$copy"/dashboard/bin/heel-*; couldnt_be_had

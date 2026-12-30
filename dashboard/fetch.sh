@@ -105,4 +105,5 @@ chmod 755 "$temp/$name"
 mv -f "$temp/$name" "$program"  # into its place at once
 link_settings
 clear_others
+rm -f "$program_dir/bin/failed"
 echo "installed $program"
