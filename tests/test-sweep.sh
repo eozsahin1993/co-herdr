@@ -400,12 +400,16 @@ a_pull_request_of_its_session_is_its_own_too() {
   # A worker's file had to be emptied, as nothing else could be written there: what it has open nobody can tell.
   # Nor what the user wrote to it, and once the file is gone nothing says so any more. It can't be dropped before that.
   linked example/app 8; exits 1 "$sweep" --check feat-x; local state=${out##*state: }; [[ $state =~ ^[0-9a-f]{12}$ ]] || fail "no state: $out"
-  mv "$turns/feat-x-tests.json" "$T/kept"; : >"$turns/feat-x-tests.json"; passes "$sweep" --drop feat-x "$state"; has "left alone"; not_called "worktree remove"
+  mv "$turns/feat-x-tests.json" "$T/kept"; : >"$turns/feat-x-tests.json"
   local how why="nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are settled, delete that: $turns/feat-x-tests.json"
   for how in : mark; do
     : >"$turns/feat-x-tests.json"; $how "$turns/feat-x-tests.json"; verdict keep feat/x "$why"
-    passes "$sweep" --remove-done; equals "$out" ""; passes "$sweep" --remove feat-x; not_called "worktree remove"; exits 1 "$sweep" --check feat-x; has "not finished ($why)"; has "so it can't be dropped"; lacks "state:"
+    passes "$sweep" --remove-done; equals "$out" ""; passes "$sweep" --remove feat-x; not_called "worktree remove"; exits 1 "$sweep" --check feat-x; has "not finished ($why)"; has "it can't be dropped before that"; lacks "state:"
+    passes "$sweep" --drop feat-x "$state"; has "feat-x: it can't be dropped ($why), left alone"; not_called "worktree remove"
   done
+  # Also if that isn't why it's not finished.
+  git config branch.feat/x.coordHold true; exits 1 "$sweep" --check feat-x; has "not finished (on hold)"; has "it can't be dropped yet: $why"; lacks "state:"
+  passes "$sweep" --drop feat-x "$state"; has "feat-x: it can't be dropped ($why), left alone"; not_called "worktree remove"; git config --unset branch.feat/x.coordHold
   # As it says.
   rm "$turns"/feat-x-tests.json*; verdict "done" feat/x "all in main"; mv "$T/kept" "$turns/feat-x-tests.json"
   linked example/other 8; verdict "done" feat/x "all in main"
