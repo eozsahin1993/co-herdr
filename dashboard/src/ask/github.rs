@@ -1,7 +1,7 @@
 //! GitHub, with `gh`: pull requests, what CI says of them, workflow runs and their jobs.
 
 use super::{Failed, Result, Why};
-use crate::shared::ci::{Check, Checks, Job, Run};
+use crate::shared::ci::{is_a_try, Check, Checks, Job, Run, Went};
 use crate::shared::pull::{Outcome, Pull, Words};
 use crate::text::clean;
 use crate::time::parse;
@@ -48,11 +48,30 @@ fn view(branch: &str, fields: &str) -> Result<Value> {
     super::json("gh", &["pr", "view", branch, "--json", fields])
 }
 
+/// The repository that this folder belongs to: "owner/name".
+pub fn repo() -> Result<String> {
+    let args = ["repo", "view", "--json", "nameWithOwner"];
+    let odd = || Failed::new(super::named("gh", &args), Why::Odd);
+    super::json("gh", &args)?["nameWithOwner"].as_str().map(str::to_owned).ok_or_else(odd)
+}
+
 /// Workflow runs, the last ones first.
 pub fn runs(more: &[&str]) -> Result<Vec<Run>> {
     let limit = RUNS.to_string();
-    let fields = "databaseId,workflowName,event,headBranch,headSha,status,conclusion,createdAt";
+    let fields = "databaseId,workflowName,workflowDatabaseId,event,headBranch,headSha,status,conclusion,createdAt";
     list(&[&["run", "list", "--limit", &limit, "--json", fields], more].concat(), Run::new)
+}
+
+/// How CI went on that commit of a branch.
+pub fn went(branch: &str, commit: &str) -> Result<Went> {
+    if is_a_try(branch) {
+        return Ok(Went::OnlyTried);
+    }
+    let mut found = runs(&["--branch", branch, "--commit", commit])?;
+    if found.is_empty() {
+        found = runs(&["--commit", commit])?;
+    }
+    Ok(Went::of(&found, branch))
 }
 
 /// The jobs of a run.
@@ -84,6 +103,7 @@ impl Pull {
             title: clean(&text("title")),
             branch: text("headRefName"),
             fork: pull["isCrossRepository"].as_bool().unwrap_or_default(),
+            draft: pull["isDraft"].as_bool().unwrap_or_default(),
             review: text("reviewDecision"),
             merged_at: text("mergedAt"),
             head: text("headRefOid"),
@@ -101,6 +121,8 @@ impl Run {
                 workflow: text("workflowName").to_owned(),
                 run: found["databaseId"].as_i64(),
             },
+            of: found["workflowDatabaseId"].as_i64().map_or_else(|| text("workflowName").to_owned(), |id| id.to_string()),
+            status: text("status").to_owned(),
             event: text("event").to_owned(),
             branch: found["headBranch"].as_str().map(str::to_owned),
             commit: text("headSha").to_owned(),

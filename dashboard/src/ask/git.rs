@@ -102,6 +102,22 @@ impl At<'_> {
         self.run(&["merge-base", "--is-ancestor", earlier, later]).is_ok()
     }
 
+    /// How many commits the later one has that the earlier one hasn't.
+    pub fn count(&self, earlier: &str, later: &str) -> usize {
+        let count = self.run(&["rev-list", "--count", &format!("{earlier}..{later}")]);
+        count.ok().and_then(|count| count.trim().parse().ok()).unwrap_or_default()
+    }
+
+    /// How many files have changes that aren't committed, or aren't known to git.
+    pub fn changed(&self) -> Result<usize> {
+        Ok(self.run(&["status", "--porcelain"])?.lines().count())
+    }
+
+    /// Whether there is a remote at all.
+    pub fn has_remote(&self) -> bool {
+        self.run(&["remote"]).is_ok_and(|remotes| !remotes.trim().is_empty())
+    }
+
     /// What is kept with a branch under that name, such as coordReviewed.
     pub fn mark(&self, branch: &str, name: &str) -> Option<String> {
         let mark = self.run(&["config", "--get", &format!("branch.{branch}.{name}")]).ok()?;
@@ -132,6 +148,17 @@ impl At<'_> {
         }
         self.set_mark(branch, name, value)
     }
+}
+
+/// The commit that the remote has of that branch now, or None if it hasn't.
+pub fn pushed(branch: &str) -> Result<Option<String>> {
+    let said = run(&["ls-remote", "origin", &format!("refs/heads/{branch}")])?;
+    Ok(said.split('\t').next().filter(|commit| !commit.is_empty()).map(str::to_owned))
+}
+
+/// When that commit was made.
+pub fn made(commit: &str) -> Option<f64> {
+    run(&["show", "-s", "--format=%ct", commit]).ok()?.trim().parse().ok()
 }
 
 /// What git says of all branches at once, a line each.

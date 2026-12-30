@@ -12,6 +12,7 @@ pub struct Pull {
     pub branch: String,
     /// From a fork, whose branches can have the same names.
     pub fork: bool,
+    pub draft: bool,
     pub review: String,
     /// When, as GitHub or git writes it.
     pub merged_at: String,

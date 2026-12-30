@@ -1,5 +1,6 @@
 # shellcheck shell=bash
-# Sourced by handover.sh and may-merge.sh, so that both see the same: how CI went on a commit.
+# Sourced by may-merge.sh: how CI went on a commit. handover.sh, which has moved into the program, sees the same with `Went` in
+# dashboard/src/shared/ci.rs.
 
 # ci_runs <branch> <commit>: the latest run of each workflow there, one for each event, as watch-ci.sh waits for them. Each a line,
 # with tabs: how it went, the workflow's id, its name, and the branch it ran on. Fails if GitHub can't say.

@@ -42,6 +42,8 @@ pub struct Branch {
     pushed: bool,
     /// What the scripts keep with it, as branch.<name>.<this>.
     marks: BTreeMap<String, String>,
+    /// Its worktree is at that commit, but on no branch.
+    pub detached: bool,
     /// What git's log of its worktree has, such as "checkout: moving from feat/x to feat/y".
     pub log: Vec<String>,
 }
@@ -299,6 +301,7 @@ impl State {
         let tree = |branch: &Branch| self.tree(&branch.name);
         let main = format!("{}/code/{}", self.root, self.here);
         let on = |path: &str| repo.branches.iter().find(|branch| tree(branch) == path || self.new_tree(&branch.name) == path);
+        let on_remote = |name: &str| repo.branches.iter().find(|one| one.name == name && one.pushed).map(|one| one.head.clone());
         Some(match args {
             ["rev-parse", "--show-toplevel"] if self.on.is_empty() => main + "\n",
             ["rev-parse", "--show-toplevel"] => self.tree(&self.on) + "\n",
@@ -310,6 +313,13 @@ impl State {
             ["-C", path, "branch", "--show-current"] if *path == main => "main\n".to_owned(),
             ["-C", path, "branch", "--show-current"] => on(path)?.name.clone() + "\n",
             ["branch", "--show-current"] => if self.on.is_empty() { "main" } else { &self.on }.to_owned() + "\n",
+            ["-C", _, "remote"] => "origin\n".to_owned(),
+            ["-C", _, "rev-list", "--count", both] => {
+                let (from, to) = both.split_once("..")?;
+                let nth = |commit: &str| commit.rsplit_once('@').and_then(|(_, n)| n.parse::<i64>().ok()).unwrap_or_default();
+                // What two branches have in common is main.
+                format!("{}\n", nth(to) - if is_before(from, to) { nth(from) } else { 0 })
+            }
             ["-C", path, "reflog", "show", "HEAD", "--format=%gs"] => {
                 on(path).map(|branch| branch.log.join("\n")).unwrap_or_default()
             }
@@ -323,6 +333,11 @@ impl State {
             ["remote", "get-url", "origin"] => format!("{}\n", repo.remote),
             ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"] => "origin/main\n".to_owned(),
             ["config", "--local", "--get", "coord.queue"] => format!("{}\n", repo.queue.as_ref()?),
+            ["ls-remote", ..] if self.files.has("remote-down") => return None,
+            ["ls-remote", "origin", name] => {
+                let of = |name: &str| if name == "main" { Some(MAIN.to_owned()) } else { on_remote(name) };
+                of(name.strip_prefix("refs/heads/")?).map_or_else(String::new, |commit| format!("{commit}\t{name}\n"))
+            }
             ["config", "--get-regexp", r"^remote\..*\.url$"] => format!("remote.origin.url {}\n", repo.remote),
             ["for-each-ref", "refs/remotes/origin", "--format=%(refname:lstrip=3) %(objectname)"] => {
                 let pushed =
@@ -379,7 +394,8 @@ impl State {
             }
             ["-C", path, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"] => {
                 let branch = on(path).filter(|branch| !branch.head.is_empty())?;
-                format!("{}\nrefs/heads/{}\n", branch.head, branch.name)
+                let name = if branch.detached { "HEAD".to_owned() } else { format!("refs/heads/{}", branch.name) };
+                format!("{}\n{name}\n", branch.head)
             }
             ["worktree", "list", "--porcelain"] => {
                 let one =
@@ -410,7 +426,7 @@ impl State {
         let main = format!("{}/code/{}", self.root, self.here);
         match args {
             ["-C", path, rest @ ..] if path.strip_suffix("/.git") == Some(&main) => rest,
-            ["-C", path, "config" | "-c", ..] if path.starts_with(&self.root) => &args[2..],
+            ["-C", path, "config" | "-c" | "merge-base", ..] if path.starts_with(&self.root) => &args[2..],
             _ => args,
         }
     }

@@ -138,6 +138,18 @@ fn the_made_up_git_answers_as_the_real_one() {
         assert_eq!(crate::ask::git::At(&path).mark(branch, "coordHold").as_deref(), held);
         assert_eq!(crate::ask::git::at(&path).0, branch);
     }
+    // And handover.sh: what isn't committed, and how two commits stand to each other.
+    let tree = |branch: &str| format!("{root}/worktrees/app/{branch}");
+    let (x, y) = (tree("feat-x"), tree("fix-y"));
+    let git_x = crate::ask::git::At(&x);
+    assert_eq!(git_x.changed().unwrap(), 0);
+    w.write("worktrees/app/fix-y/new", "");
+    w.says("uncommitted", "?? new\n");
+    assert_eq!(crate::ask::git::At(&y).changed().unwrap(), 1);
+    assert!(git_x.has_remote());
+    let x = w.head("feat/x");
+    assert_eq!([(MAIN, &*x), (&x, &x), (&x, MAIN)].map(|(from, to)| git_x.is_in(from, to)), [true, true, false]);
+    assert_eq!([(MAIN, &*x), (&x, &x), (&x, MAIN)].map(|(from, to)| git_x.count(from, to)), [1, 0, 0]);
     let head = w.head("feat/x");
     w.state().made.insert(head, 1_772_409_600);
     w.open("feat/x", 1, at_head(&w, "feat/x", checks("CANCELLED")));
@@ -188,10 +200,11 @@ fn the_made_up_git_answers_as_the_real_one() {
         if args.iter().any(|arg| arg == "reflog") || !asked.insert(args.clone()) {
             continue;
         }
-        let real = |arg: &String| {
+        let real = |arg: &str| {
             let name = arg.strip_suffix("^{commit}").unwrap_or(arg);
-            commits.iter().find(|(its, _)| name == *its).map_or(arg.clone(), |(_, commit)| arg.replace(name, commit))
+            commits.iter().find(|(its, _)| name == *its).map_or(arg.to_owned(), |(_, commit)| arg.replace(name, commit))
         };
+        let real = |arg: &String| arg.split("..").map(real).collect::<Vec<_>>().join(".."); // also from one to the other
         let args: Vec<String> = args.iter().map(real).collect();
         let real = git(&app, &args.iter().map(String::as_str).collect::<Vec<_>>());
         let real = real.map(|real| commits.iter().fold(real, |real, (name, commit)| real.replace(commit, name)));
