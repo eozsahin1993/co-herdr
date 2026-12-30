@@ -127,13 +127,14 @@ a_review() {
 }
 
 # ended_at <file> <command>...: that gets $T/input, and TERM with all that it has started as soon as that file is there. With $again it
-# gets that once more, so many seconds later.
+# gets that once more, so many seconds later. With $alone it gets it first without the rest.
 ended_at() {
   local at=$1; shift
   # shellcheck disable=SC2016  # perl's
   PATH="$T/bin:$PATH" perl -e 'setpgrp(0, 0); exec @ARGV' "$@" <"$T/input" >/dev/null 2>&1 & local pid=$!
   until [[ -e $at ]]; do sleep 0.02; done
-  kill -TERM -- "-$pid"
+  if [[ -n ${alone:-} ]]; then kill -TERM "$pid"; wait "$pid" 2>/dev/null || true; fi
+  kill -TERM -- "-$pid" 2>/dev/null || true
   if [[ -n ${again:-} ]]; then sleep "$again"; kill -TERM -- "-$pid" 2>/dev/null || true; fi
   wait "$pid" 2>/dev/null || true
 }
@@ -217,7 +218,7 @@ a_herdr_that_doesnt_answer_keeps_no_hook_going() {
   jq -nc '{hook_event_name: "Stop", session_id: "abc-1", last_assistant_message: "Done.", background_tasks: []}' >"$T/input"
   local began=$SECONDS; ended_at "$T/hangs" "$hook"; equals "$(kept .turn.how)" '"done"'
   rm "$T/hangs" "$reviews/$CLAUDE_PID-11.json"; prompt "hello"; echo '{}' >"${TURN_FILE%.json}.settings.json"
-  TURN_START='["claude", "--resume", "<conversation>"]' ended_at "$T/hangs" "$hook"; equals "$(kept .turn.how)" '"done"'
+  alone=1 TURN_START='["claude", "--resume", "<conversation>"]' ended_at "$T/hangs" "$hook"; equals "$(kept .turn.how)" '"done"'
   (( SECONDS - began < 25 )) || fail "it went on for $((SECONDS - began)) seconds"
 }
 
