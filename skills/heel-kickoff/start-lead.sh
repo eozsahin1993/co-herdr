@@ -8,7 +8,7 @@
 #
 # If the project's limit on leads and workers at once (Busy at once) is reached, or others wait for a place already,
 # it's queued instead, with all of that: see queue.sh. Once there's a place, start-lead.sh <type>/<slug> is enough.
-# Without --brief it can't be kept, and is sent afterwards, with `herdr agent prompt`.
+# Without --brief it can't be kept, and is sent afterwards, with the heel-watch skill's tell-agent.sh.
 #
 # Run it from inside the repo, from a herdr pane. Worktrees go to
 # ~/.herdr/worktrees/<repo>/<type>-<slug>. --setup runs in the new worktree

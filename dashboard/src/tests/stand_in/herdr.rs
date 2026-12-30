@@ -474,8 +474,13 @@ fn start(files: &mut Files, name: &str) -> Said {
         return Said::fails(1, first);
     }
     if files.has("leads-run") {
-        let new =
-            json!({"workspace_id": format!("w-{name}"), "pane_id": format!("p-{name}"), "name": name, "agent_status": "idle"});
+        let at = format!("w-{name}");
+        let tree = files
+            .list("workspaces")
+            .iter()
+            .find(|space| space["workspace_id"] == at)
+            .map(|space| space["worktree"]["checkout_path"].clone());
+        let new = json!({"workspace_id": at, "pane_id": format!("p-{name}"), "name": name, "agent_status": "idle", "cwd": tree});
         files.change("agents", |agents| agents.push(new));
     }
     Said::json(&json!({}))
