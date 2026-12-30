@@ -501,7 +501,6 @@ what_nobody_can_tell_of_its_conversations_is_left_to_the_user() {
 # the file is gone nothing says so any more.
 the_file_of_a_worker_that_cannot_be_read_keeps_it() {
   local how turns chats
-  mark() { bash -c 'source "$0"; turn_unknown "$1"' "$root/skills/heel-watch/turn.sh" "$1"; }
   with_a_conversation; linked example/other 8
   # It can't be dropped before that, also not as the user has seen it earlier.
   commit "$path"; exits 1 "$sweep" --check feat-x; local state=${out##*state: }; [[ $state =~ ^[0-9a-f]{12}$ ]] || fail "no state: $out"
@@ -513,6 +512,9 @@ the_file_of_a_worker_that_cannot_be_read_keeps_it() {
     has "it can't be dropped before that"; lacks "state:"
     passes "$sweep" --drop feat-x "$state"; has "feat-x: it can't be dropped ($why), left alone"; not_called "worktree remove"
   done
+  # Also if that isn't why it's not finished.
+  git config branch.feat/x.coordHold true; exits 1 "$sweep" --check feat-x; has "not finished (on hold)"; has "it can't be dropped yet: $why"; lacks "state:"
+  passes "$sweep" --drop feat-x "$state"; has "feat-x: it can't be dropped ($why), left alone"; not_called "worktree remove"; git config --unset branch.feat/x.coordHold
   # As it says.
   rm "$turns"/feat-x-tests.json*; verdict "done" feat/x "all in main"
 }

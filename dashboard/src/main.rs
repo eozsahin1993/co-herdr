@@ -11,6 +11,7 @@
 //!     heel order <workspace>                    general and the coordinator first in herdr's sidebar, for
 //!                                               skills/heel-kickoff/order.sh
 //!     heel queue <words>...                     the topics that wait for a place, for skills/heel-kickoff/queue.sh
+//!     heel hook [begun]                         writes down the turns of a lead or a worker, for skills/heel-watch/hook.sh
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
 //!     heel start-lead <words>...                the lead of a topic, for skills/heel-kickoff/start-lead.sh
 //!     heel start-worker <words>...              a lead's worker, for skills/heel-kickoff/start-worker.sh
@@ -35,6 +36,7 @@ mod bell;
 mod cleanup;
 mod colors;
 mod go;
+mod hook;
 mod hourly;
 mod lead;
 mod order;
@@ -87,20 +89,24 @@ pub fn clone() -> &'static Path {
     })
 }
 
-/// The folder of Heel's own files. Only bin/installed.sh knows it, so it's asked, once.
+/// The folder of Heel's own files.
 pub fn data() -> &'static str {
+    let script = || clone().join("bin/installed.sh");
+    known_data().unwrap_or_else(|| fail(&format!("heel: {} doesn't say where Heel's files are", script().display())))
+}
+
+/// The same, for what goes on without it. Only bin/installed.sh knows it, so it's asked, once.
+pub fn known_data() -> Option<&'static str> {
     #[cfg(test)]
     if let Some(data) = world::data() {
-        return data; // never the real one, and the tests' program is in no clone's dashboard/bin/
+        return Some(data); // never the real one, and the tests' program is in no clone's dashboard/bin/
     }
-    static DATA: OnceLock<String> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let script = clone().join("bin/installed.sh");
-        match run(&script.to_string_lossy(), &[]) {
-            Ok(data) if !data.trim().is_empty() => data.trim_end_matches('\n').to_owned(),
-            _ => fail(&format!("heel: {} doesn't say where Heel's files are", script.display())),
-        }
-    })
+    static DATA: OnceLock<Option<String>> = OnceLock::new();
+    let ask = || {
+        let data = run(&clone().join("bin/installed.sh").to_string_lossy(), &[]).ok()?;
+        Some(data.trim_end_matches('\n').to_owned()).filter(|data| !data.trim().is_empty())
+    };
+    DATA.get_or_init(ask).as_deref()
 }
 
 /// Where the scripts and the panes remember things.
@@ -137,6 +143,7 @@ fn main() {
         }
         ["order", ref words @ ..] => order::run(words),
         ["queue", ref words @ ..] => queue::run(words),
+        ["hook", ref words @ ..] => hook::run(words),
         ["quiet", ref words @ ..] => quiet::run(words),
         ["review", ref words @ ..] => review::run(words),
         ["review-hook"] => review::hook(),

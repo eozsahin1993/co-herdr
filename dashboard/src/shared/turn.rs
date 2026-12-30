@@ -136,11 +136,16 @@ words! {
     }
 }
 
+/// Whether the next turn comes by itself after one with these, as a job of its own runs, or a wake-up is due. What it has scheduled
+/// again and again doesn't count: that never ends.
+pub fn comes_by_itself(waits: &[Wait]) -> bool {
+    waits.iter().any(|wait| wait.r#type.as_deref() != Some("cron") || wait.once)
+}
+
 impl Turn {
-    /// Whether the next one comes by itself, as a job of its own runs, or a wake-up is due. What it has scheduled again and again
-    /// doesn't count: that never ends.
+    /// The same of this one.
     pub fn holds(&self) -> bool {
-        self.waits.iter().any(|wait| wait.r#type.as_deref() != Some("cron") || wait.once)
+        comes_by_itself(&self.waits)
     }
 
     pub fn is_done(&self) -> bool {
@@ -148,17 +153,25 @@ impl Turn {
     }
 }
 
+impl Handover {
+    /// Whether the branch is still at the commit that it was handed over at, as far as is known.
+    pub fn is_at(&self, head: &str) -> bool {
+        let commit = self.commit.as_deref().unwrap_or_default();
+        commit.is_empty() || head.is_empty() || commit == head
+    }
+}
+
 impl Record {
     /// What it handed over, if that counts, given the commit that its branch is at now, or "": it's for the turn that it ended, in
     /// the regular way, and for that commit. Any later turn or commit can have made it untrue.
     pub fn given(&self, head: &str) -> Option<&Handover> {
-        let turn = self.turn.as_ref();
-        let at_head = |commit: &str| commit.is_empty() || head.is_empty() || commit == head;
-        self.handover.as_ref().filter(|handover| {
-            handover.turn == turn.and_then(|turn| turn.n)
-                && at_head(handover.commit.as_deref().unwrap_or_default())
-                && turn.is_none_or(Turn::is_done)
-        })
+        self.gave(head).filter(|_| self.turn.as_ref().is_none_or(Turn::is_done))
+    }
+
+    /// The same of a turn that isn't over yet.
+    pub fn gave(&self, head: &str) -> Option<&Handover> {
+        let turn = self.turn.as_ref().and_then(|turn| turn.n);
+        self.handover.as_ref().filter(|handover| handover.turn == turn && handover.is_at(head))
     }
 
     /// Whether it had more to do when its process ended, or would have if that ended now: in the middle of a turn, or as it waited for a

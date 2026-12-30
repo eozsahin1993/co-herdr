@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016  # the $names in single quotes are jq's
-# Sourced by hook.sh, handover.sh, wait-agent.sh, may-merge.sh and sweep.sh: what is written down about the turns of
+# Sourced by handover.sh, wait-agent.sh, may-merge.sh, sweep.sh, start-agent.sh and review.sh: what is written down about the turns of
 # an agent, so that nobody has to read it off its screen. One small JSON file per agent, in the git
 # folder of its worktree: it's never committed, and goes away with the worktree. Only this computer
 # has it. Outside git it's in Heel's state folder.
@@ -21,7 +21,7 @@
 #   ordered      when the coordinator last wrote to it, or a worker's lead
 #   answers      what the user answered to its questions in its pane since then: at, question, answer
 #   user_wrote   when the user last did, or someone in the tab of a worker who didn't say they were its lead
-#   asked        the turn, by its n, at the end of which it was sent back as it hadn't handed over, or false
+#   asked        the turn, by its n, at the end of which it was sent back as it hadn't handed over. Else it isn't there, or false
 #   handover     the last thing that handover.sh was told since the coordinator wrote, or null: state (ready,
 #                answered or stuck), at, turn (its n), commit, user, tested, review, open, facts, which it
 #                looked up, and said, the last message of that turn. It only counts as long as turn_now says so
@@ -31,7 +31,7 @@
 # <agent>.json.unknown.<any>, a mark that something had to be written down and couldn't. Until the next change nobody knows then what
 # is so, whatever the file says, as with one that can't be read.
 #
-# The program has the same for the scripts that have moved into it: the types in dashboard/src/shared/turn.rs, and how the files are
+# The program has the same for the scripts that have moved into it, such as hook.sh: the types in dashboard/src/shared/turn.rs, and how the files are
 # read and changed in dashboard/src/ask/turns.rs. A test there holds both to the same, so change both. Sessions of an older and of
 # a newer Heel use the files at the same time: a field can be added, but none may ever mean something else, or be of another kind.
 
@@ -70,11 +70,13 @@ turn_read() {
     select(length == 1) | .[0] | select(.version == 1) | $filter" "$file" 2>/dev/null || true
 }
 
-# turn_session <file>: the conversation that it was last in. That is so also if nobody knows the rest.
-turn_session() {
+# turn_still <file> <jq filter>: the same for what is so also if nobody knows the rest: its process, and the conversation that it was
+# last in. Nothing if the file can't be read.
+turn_still() {
   [[ -r $1 ]] || return 0
-  jq -rs 'select(length == 1) | .[0] | select(.version == 1) | .session // empty' "$1" 2>/dev/null || true
+  jq -rs "select(length == 1) | .[0] | select(.version == 1) | $2" "$1" 2>/dev/null || true
 }
+turn_session() { turn_still "$1" '.session // empty'; }
 
 # at: a time as people read it. word: that the user wrote to it since the coordinator did, or a worker's lead.
 turn_words_of='def at: floor | if now - . > 72000 then strflocaltime("%b %d, %H:%M") else strflocaltime("%H:%M") end;
@@ -191,9 +193,11 @@ turn_answers() {
 # those seconds.
 turn_hold() {
   if command -v perl >/dev/null; then
-    perl -e 'open(my $file, ">>&=", $ARGV[0]) or exit 1; $SIG{ALRM} = sub { exit 1 }; alarm $ARGV[1]; flock($file, 2) or exit 1' "$1" "$2"
+    # In a language that perl doesn't know it would warn each time, and so would bash if it set that itself.
+    env LC_ALL=C perl -e 'open(my $file, ">>&=", $ARGV[0]) or exit 1; $SIG{ALRM} = sub { exit 1 }; alarm $ARGV[1]; flock($file, 2) or exit 1' "$1" "$2"
     return
   fi
+  if ! command -v flock >/dev/null; then echo "Heel can't write to ${into:-that file} here: for that it needs perl or flock, and neither is installed" >&2; return 1; fi
   local end=$((SECONDS + $2))
   until flock -n "$1"; do (( SECONDS < end )) || return 1; sleep 0.05; done
 }
@@ -211,7 +215,8 @@ turn_change() (
   mkdir -p "$folder" 2>/dev/null && [[ -w $folder ]] || exit 1  # then it never works, as in a sandbox
   umask 077  # what an agent said is nobody else's to read
   { exec 9>>"$folder/.lock"; } 2>/dev/null && turn_hold 9 "${TURN_LOCK:-8}" || exit 1
-  # Only these marks are done with after it. One that comes meanwhile stays.
+  # Only these marks are done with after it. One that comes meanwhile stays, also while this waits for an older script: what is written
+  # down then has a later time than the mark, so what the user said would count as answered.
   for mark in "$into".unknown.*; do [[ ! -e $mark ]] || unsure+=("$mark"); done
   trap '' HUP INT TERM  # it's over in a moment, and nothing ends it halfway
   # A script that began before there was this lock goes by a folder at that place: it makes one, and takes away one that has been there
@@ -228,8 +233,8 @@ turn_change() (
     else tries=$((tries + 1)); (( tries < 5 )) || break; fi  # some disks have no links: then it goes without
   done
   if (( ${#unsure[@]} )); then
-    old=$(jq -nc --argjson at "$(turn_newest "$into" "${unsure[@]}")" --arg session "$(turn_session "$into")" \
-      '{version: 1, user_wrote: $at} + if $session == "" then {} else {session: $session} end')
+    old=$(turn_still "$into" '{session, pid, pid_began} | with_entries(select(.value != null))')
+    old=$(jq -nc --argjson at "$(turn_newest "$into" "${unsure[@]}")" --argjson still "${old:-null}" '{version: 1, user_wrote: $at} + $still')
   elif [[ -e $into ]]; then old=$(cat "$into"); fi
   jq -es 'length == 1 and (.[0] | type) == "object"' <<<"$old" >/dev/null 2>&1 || old=null
   if printf '%s\n' "$old" "$with" | jq -nc "$@" "input as \$old | input as \$with | \$old | (if .version == 1 then . elif . == {} then {version: 1} else {version: 1, user_wrote: now} end) | $filter" >"$new" 2>/dev/null \
@@ -266,7 +271,7 @@ turn_wrote() {
 # turn_hooks <file>: whether hooks write to it, for the agent that runs now.
 turn_hooks() {
   local pid="" began=""
-  { read -r pid; IFS= read -r began; } <<<"$(turn_read "$1" '.pid // "", .pid_began // ""')" || true
+  { read -r pid; IFS= read -r began; } <<<"$(turn_still "$1" '.pid // "", .pid_began // ""')" || true
   [[ $pid =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null && [[ -z $began || $(started "$pid") == "$began" ]]
 }
 
