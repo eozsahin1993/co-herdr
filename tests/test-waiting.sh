@@ -217,6 +217,21 @@ its_lead_can_die_and_herdr_restart() {
   squashed; passes "$watch/quiet.sh"; has "go    feat/b"
 }
 
+# The other one's name is what finds it after it was renamed, for each that waits for it.
+one_that_goes_on_leaves_the_others_waiting() {
+  waits; worktree feat/c; commit "$path"; passes "$topic" feat/c waits feat/a; squashed; git -C "$T/worktrees/feat-b" merge -q --no-edit main
+  todo go; has "feat/c"; equals "$(git config --get-regexp '\.coordwaits$')" "branch.feat/c.coordwaits feat/a"; equals "$(git config branch.feat/a.coordName)" feat/a
+}
+
+# GitHub takes a moment, and in that the coordinator can have changed it.
+what_was_changed_while_it_looks_stays() {
+  waits; worktree feat/c; commit "$path"; squashed; mkdir "$T/bin"
+  printf '#!/usr/bin/env bash\n[[ -e "%s" ]] || { : >"%s"; "%s" feat/b go; "%s" feat/b waits feat/c; } >/dev/null\nexec "%s" "$@"\n' \
+    "$T/changed" "$T/changed" "$topic" "$topic" "$root/tests/fakes/gh" >"$T/bin/gh"
+  chmod +x "$T/bin/gh"; PATH="$T/bin:$PATH" passes "$waiting"; [[ -e $T/changed ]] || fail "GitHub wasn't asked"
+  equals "$(git config branch.feat/b.coordWaits)" feat/c; lacks_marks coordwaitsdone; state open
+}
+
 it_can_be_ended_or_changed_by_hand() {
   waits; worktree feat/c; commit "$path"
   passes "$topic" feat/b waits feat/c; passes "$waiting" --all; has "until feat/c is merged"; lacks feat/a
@@ -279,6 +294,8 @@ check one_merged_into_another_topic_is_not_merged_yet
 check without_github_git_tells_of_the_merge
 check a_new_branch_is_not_taken_for_a_merged_one
 check its_lead_can_die_and_herdr_restart
+check one_that_goes_on_leaves_the_others_waiting
+check what_was_changed_while_it_looks_stays
 check it_can_be_ended_or_changed_by_hand
 check only_one_waits_for_another
 check only_for_an_open_topic_of_this_project

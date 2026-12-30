@@ -242,6 +242,7 @@ and_to_a_worker_also_if_the_lead_asks() {
   exits 1 "$sweep" --check w1 --but w1; has "feat-x: not finished (all in main, but the user wrote to feat-x-tests, a worker of feat-x, at "; lacks "the user wrote to it"; has "state: "
   # Between that look and the end of its turn, too. What they wrote to the lead itself was to clean up.
   HEEL_LEAD_TURN="w1 gone" passes "$sweep" --remove w1; has "w1 feat-x: read (the user wrote to feat-x-tests, "; has "left alone, as that came after the last look at it"; not_called "worktree remove"
+  equals "$(git config branch.feat/x.coordTold)" ""  # the coordinator doesn't know yet
   rm "$turns/feat-x-tests.json"; HEEL_LEAD_TURN="w1 gone" passes "$sweep" --remove w1; has "w1 feat-x: removed"
 }
 
@@ -255,6 +256,9 @@ one_that_the_user_wrote_to_since_the_last_look_stays() {
   # The list and a check are such looks, but not what comes after them.
   after() { wrote $(($(date +%s) + 5)); stays_once; passes "$sweep" "$@"; has "the user wrote to it at "; stays_once; }
   after; after --check w1
+  # Nor one that couldn't say it.
+  mkdir "$T/bin"; printf '#!/bin/bash\n[[ " $* " != *" --ignored "* ]] || exit 128\nexec "%s" "$@"\n' "$(command -v git)" >"$T/bin/git"; chmod +x "$T/bin/git"
+  git config --unset branch.feat/x.coordTold; PATH="$T/bin:$PATH" exits 1 "$sweep" --check w1; lacks "the user wrote to it"; stays_once
   wrote $(($(date +%s) - 5)); passes "$sweep"; has "read "; passes "$sweep" --remove w1; has "w1 feat-x: removed"
 }
 

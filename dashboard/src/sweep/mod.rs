@@ -105,7 +105,9 @@ fn check(place: &Place, tree: &Tree, say: Say) -> Result<bool> {
     if verdict == Verdict::Done || verdict == Verdict::Read && place.but.is_none() {
         let own = told(place.own_ignored(tree));
         say(&own.as_ref().map_or_else(|| view::unknown(tree), |own| view::is_done(tree, &why, own)));
-        is_told(place, &judged, began);
+        if own.is_some() {
+            is_told(place, &judged, began); // else it didn't say why
+        }
         return Ok(own.is_some());
     }
     say(&view::isnt_done(tree, &why));
@@ -191,7 +193,10 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
         // A lead that was told to clean up its own topic has said all but that when it looked, and what they wrote to it was just that.
         new.retain(|talk| lead_turn.is_none() || talk.agent != talk.lead);
         if !new.is_empty() {
-            told(place.is_told(&branch, began));
+            // After a lead's own cleanup nobody reads this but the user.
+            if lead_turn.is_none() {
+                told(place.is_told(&branch, began));
+            }
             return Ok(Did::New(new.into_iter().map(|talk| talk.line).collect()));
         }
     }

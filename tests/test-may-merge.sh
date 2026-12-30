@@ -149,6 +149,9 @@ a_yes_leaves_a_mark_and_a_no_takes_it_off() {
   # Also one that comes before it has looked at all.
   git config --unset branch.feat/x.coordHold; passes "$may_merge" feat/x "$head"; [[ -e $mark ]] || fail "no mark"
   rm "$FAKE/pulls"; refused "no open pull request"; [[ ! -e $mark ]] || fail "the mark is still there without a pull request"
+  # Also that of the commit which would be merged, if another one is asked about.
+  pull open feat/x 7 "$head"; passes "$may_merge" feat/x "$head"; [[ -e $mark ]] || fail "no mark"
+  exits 1 "$may_merge" feat/x main; has "no   pull request #7 is at ${head:0:7}"; [[ ! -e $mark ]] || fail "the mark is still there after a no about another commit"
 }
 
 # What it says counts once git has it. Something can keep git's settings locked when the reviewer ends.
@@ -164,6 +167,8 @@ no_while_a_verdict_isnt_kept_yet() {
   # Once git can, it counts at once.
   verdict feat/x fix; rm "$repo/.git/config.lock"; refused "no final check has passed ${head:0:7}: "; [[ ! -e $reviews/1-1.json ]] || fail "it's still there"
   verdict feat/x ok; passes "$may_merge" feat/x "$head"
+  # Also under the name that the branch has here now.
+  git branch -m feat/x feat/y; verdict feat/y fix; : >"$repo/.git/config.lock"; refused "a review of feat/x has ended, and git can't write its verdict down"
 }
 
 # In its pane, where nobody else reads it.
@@ -205,6 +210,16 @@ no_if_that_becomes_unknown_while_it_looks() {
 a_worktree_folder_that_is_gone_is_no_error() {
   ready; local turns="$repo/.git/worktrees/feat-x/turns"; mkdir -p "$turns"; echo '{"version": 1, "role": "lead", "user_wrote": 90, "ordered": 50}' >"$turns/feat-x.json"
   rm -rf "$path"; refused "the user wrote to it at "; lacks "No such file"; lacks "turn.sh:"
+}
+
+no_as_long_as_its_a_draft() {
+  ready; jq -c '.isDraft = true' "$FAKE/pulls" >"$T/pulls"; mv "$T/pulls" "$FAKE/pulls"; refused "pull request #7 is"; has "draft"
+}
+
+# Anybody can open one from a fork, with a branch of the same name.
+one_from_a_fork_beside_its_own_is_no_matter() {
+  ready; mv "$FAKE/pulls" "$T/own"; pull open feat/x 9 "$(git rev-parse main)"; jq -c '.isCrossRepository = true' "$FAKE/pulls" | cat - "$T/own" >"$T/pulls"
+  mv "$T/pulls" "$FAKE/pulls"; passes "$may_merge" feat/x "$head"; has "yes  pull request #7,"
 }
 
 one_from_a_fork_is_the_users_to_merge() {
@@ -387,6 +402,8 @@ check a_lead_without_that_hook_is_an_if
 check a_lead_with_general_in_its_name_is_one_too
 check a_yes_leaves_a_mark_and_a_no_takes_it_off
 check no_while_a_verdict_isnt_kept_yet
+check no_as_long_as_its_a_draft
+check one_from_a_fork_beside_its_own_is_no_matter
 check one_from_a_fork_is_the_users_to_merge
 check it_begins_with_the_settings_in_force
 check no_while_the_user_reviews_it_with_their_words
