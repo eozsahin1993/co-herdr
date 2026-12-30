@@ -36,7 +36,7 @@ if [[ -e $data/state ]]; then keep_in "$data/state" || exit 1
 elif [[ -L $data/state ]]; then
   # People clear such folders, and mkdir -p doesn't make one that a link leads to.
   state_place=$(readlink "$data/state")
-  if [[ ( $state_place == "$new_state" || $state_place == "${HOME%/}"/* ) && $state_place/ != */../* ]]; then
+  if [[ ( $state_place == "$new_state" || $state_place == "${HOME%/}"/* ) && ( -z ${HEEL_ONLY_IN:-} || $state_place/ != */../* ) ]]; then
     keep_in "$state_place" || exit 1
     mkdir -p "$state_place" 2>/dev/null || true
   fi

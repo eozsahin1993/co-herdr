@@ -203,6 +203,14 @@ mod tests {
     }
 
     #[test]
+    fn a_script_that_cant_tell_when_it_started_says_so() {
+        let folder = Folder::new();
+        let end = folder.shell("started() { return 1; }; locked count echo done").output().unwrap();
+        assert!(!end.status.success() && end.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&end.stderr).contains("nobody can tell when"), "{end:?}");
+    }
+
+    #[test]
     fn a_folder_that_cant_be_written_is_said_at_once() {
         let folder = Folder::new();
         fs::write(folder.0.join("file"), "").unwrap();

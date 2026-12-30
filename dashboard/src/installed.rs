@@ -38,7 +38,7 @@ impl Around {
         } else if let Ok(place) = fs::read_link(&state) {
             // People clear such folders, and nobody makes one that a link leads to.
             let new = in_set(&self.state).unwrap_or_else(|| home.join(".local/state/heel"));
-            let goes_back = place.components().any(|part| part == Component::ParentDir);
+            let goes_back = self.only.is_some() && place.components().any(|part| part == Component::ParentDir);
             if (place == new || place.starts_with(home)) && !goes_back {
                 self.keep_in(&place)?;
                 let _ = fs::create_dir_all(place);
@@ -164,7 +164,8 @@ mod tests {
             ("home/mine", None, None),
             ("state/heel", Some("state"), None),
             ("else", None, None), // such as another machine's
-            ("home/none/../../else", None, None),
+            ("home/../state/heel", Some("home/../state"), None),
+            ("home/none/../../else", None, Some("home")),
             ("home/mine", Some("state"), Some("home")),
         ] {
             assert!(leads(to, state, only).is_ok(), "{to}");

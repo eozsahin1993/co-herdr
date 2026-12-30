@@ -34,7 +34,7 @@ locked() (
   shift
   mkdir -p "$data/state" || exit 1
   # shellcheck disable=SC2016  # the $PPID is sh's
-  holder=$(exec sh -c 'echo "$PPID"') && holder="$holder $(started "$holder")"
+  holder=$(exec sh -c 'echo "$PPID"') && holder="$holder $(started "$holder" || true)"
   [[ $holder == *" "?* ]] || die "nobody can tell when this process started"  # others would take it for one that is gone
   until ln -s "$holder" "$lock" 2>/dev/null; do
     clear_dead "$lock"
