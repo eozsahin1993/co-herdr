@@ -158,11 +158,13 @@ pub fn herdr_answers(request: &str) -> Option<io::Result<String>> {
         let mut state = here.state.borrow_mut();
         let request: Value = serde_json::from_str(request).unwrap();
         assert!(state.breaks != "herdr" && request["method"] != state.breaks, "it breaks off here");
+        if state.files.has("herdr-down") {
+            return None; // and nobody heard it
+        }
         let says = state.files.text("socket-says");
         let mut answer =
             || herdr::answer(&mut state.files, &request).unwrap_or_else(|| panic!("not known here: {request}")).to_string();
-        let says = says.unwrap_or_else(&mut answer);
-        (!state.files.has("herdr-down")).then_some(says)
+        Some(says.unwrap_or_else(&mut answer))
     });
     Some(answer.flatten().ok_or_else(|| io::ErrorKind::NotFound.into()))
 }
