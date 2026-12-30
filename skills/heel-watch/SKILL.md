@@ -98,8 +98,8 @@ option for `gh pr merge` that takes that commit and no later one. It says `no` t
 wrote to the lead since you last did, or to a worker of that lead, whether they are still there or not. Then ask the lead what came of it,
 or the user: a word of theirs that it can be merged, kept with `topic.sh`, ends that. For a lead without the
 hook that writes this down it's an `if`: look with `wait-agent.sh <lead> --now`. What they answered in its pane, to a
-question of the lead's own, is an `if` in their words: it's a no if they are against it. So is what you told the lead and it hasn't
-read yet.
+question of the lead's own, is an `if` in their words: it's a no if they are against it. What you told the lead and it hasn't read
+yet is an `if` too: if it matters for this merge, wait until it has.
 
 ## What the user said about a topic
 

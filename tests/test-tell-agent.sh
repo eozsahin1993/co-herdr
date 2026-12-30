@@ -69,7 +69,7 @@ an_answer_goes_the_same_way() {
   now_is blocked; passes "$tell" feat-x "use blue"
   screen w1 $'Which one?\n❯ 1. Blue\n  2. Red\n\nEnter to select · ↑/↓ to navigate · Esc to\ncancel'
   passes "$watch/answer.sh" feat-x "red"; equals "$out" "feat-x has the answer"
-  [[ $(jq -r .hookSpecificOutput.additionalContext "$ITS_FILE.given") == *$', and new to you:\nFrom the coordinator: use blue\n\n2. the prompt that this comes with' ]] || fail "$(cat "$ITS_FILE.given")"
+  [[ $(jq -r .hookSpecificOutput.additionalContext "$ITS_FILE.given") == *$', and new to you:\nFrom the coordinator: use blue\n\n2. told at '*', and in the prompt that this comes with. It begins with "From the coordinator: the user answered your question'* ]] || fail "$(cat "$ITS_FILE.given")"
 }
 
 wrong_calls_are_refused() {

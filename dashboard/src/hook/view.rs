@@ -19,17 +19,22 @@ pub fn kept(words: &[Word]) -> String {
     let line = |(n, word): (usize, &Word)| {
         let what = match word {
             Word::New(at, text) => format!("told at {at}, and new to you:\n{text}"),
-            Word::Known(at, start) => format!("told at {at}, and you have it already: {start}"),
+            Word::Here(at, start) => format!("told at {at}, and in the prompt that this comes with. It begins with {start}"),
+            Word::Known(at, text) => format!("told at {at}, and you should have it already:\n{text}"),
+            Word::Answered(line) => format!("{line}. You should have that already"),
+            Word::Wrote(at) => format!("what the user had written to you by {at}, if anything. You should have that already"),
             Word::Prompt => "the prompt that this comes with".to_owned(),
+            Word::Rest => "what else is in the prompt that this comes with".to_owned(),
             Word::Answer => "the user's answer that this comes with".to_owned(),
+            Word::Own => "the prompt that this comes with. It came by itself, so all of the others count before it".to_owned(),
         };
         format!("\n\n{}. {what}", n + 1)
     };
     let lines: String = words.iter().enumerate().map(line).collect();
     format!(
-        "Not all that you were told has reached you in that order: some of it couldn't be typed into your pane, or was lost there. Here it \
-         is, the oldest first. What is new to you counts like a prompt. But where two of these differ, the later one counts, and what \
-         the user has said counts before anything from the coordinator or your lead, whenever they said it.{lines}"
+        "What you were told doesn't reach you in the order in which it was told: some of it had to wait, or was lost in your pane. Here is \
+         that order, the oldest first. What is new to you counts like a prompt. But where two of these differ, the later one counts, \
+         and what the user has said, also through the coordinator, counts before anything else, whenever they said it.{lines}"
     )
 }
 

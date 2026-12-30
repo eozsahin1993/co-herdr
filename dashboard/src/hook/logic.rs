@@ -1,6 +1,7 @@
 //! What becomes of what is written down about the turns of an agent when something happens to it, and whether it's sent back.
 
 use crate::shared::turn::{comes_by_itself, Answer, By, How, Order, Record, Role, Turn, Wait};
+use crate::time::clock;
 use serde_json::{json, Map, Value};
 use std::cmp::Reverse;
 
@@ -195,10 +196,20 @@ pub fn after(record: &mut Record, who: &Who, session: Option<&str>, event: &Even
         Event::Started(source) => started(record, source, is_same, now),
         Event::Prompt(text) => {
             let came = comes(record, &who.role, text, now);
-            // One that isn't written down is from now.
-            let n = came.as_ref().map_or(i64::MAX, |came| came.n);
-            given = gives(record, &who.role, Some((n, Word::Prompt)), now);
-            prompted(record, &who.role, text, came.map(|came| came.by), now);
+            let is_told = came.is_some();
+            let (by, along) = came.unwrap_or_else(|| {
+                let by = writer(&who.role, text, !due(record, text).is_empty());
+                let word = if by == By::Itself { Word::Own } else { Word::Prompt };
+                (by, Some(word))
+            });
+            given = gives(record, &who.role, along, now);
+            // One that is from nobody brings what it's given: the turn is about that.
+            let new = given.iter().rev().find_map(|word| if let Word::New(_, text) = word { Some(text) } else { None });
+            let (by, is_told) = match new {
+                Some(new) if by == By::Itself => (writer(&who.role, new, false), true),
+                _ => (by, is_told),
+            };
+            prompted(record, text, by, is_told, now);
         }
         Event::Answered(answers) => {
             let new = |(question, answer): &(String, String)| Answer {
@@ -209,7 +220,7 @@ pub fn after(record: &mut Record, who: &Who, session: Option<&str>, event: &Even
             };
             record.answers.extend(answers.iter().map(new));
             record.answers.drain(..record.answers.len().saturating_sub(ANSWERS));
-            given = gives(record, &who.role, Some((i64::MAX, Word::Answer)), now);
+            given = gives(record, &who.role, Some(Word::Answer), now);
         }
         Event::Ended { by_the_user: true } => {
             if let Some(turn) = &mut record.turn {
@@ -231,16 +242,31 @@ pub fn after(record: &mut Record, who: &Who, session: Option<&str>, event: &Even
 
 // --- What it was told ---
 
-/// What the agent reads about the words of its coordinator or its lead, as it doesn't get them all in the order they were told.
+/// What the agent reads about what it was told, as it doesn't get all of that in the order it was told.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Word {
-    /// When it was told that, and all of it. It hasn't had that yet.
+    /// When its coordinator or its lead told it that, and all of it. It hasn't had that yet.
     New(String, String),
-    /// When, and how it begins. It has had that already, before an earlier one.
+    /// When, and how it begins: it's in the prompt that the hook gives this along with.
+    Here(String, String),
+    /// When, and all of it. It has had that before, but another conversation of it can have been the one.
     Known(String, String),
-    /// What the hook gives this along with.
+    /// What the user answered. It has had that too.
+    Answered(String),
+    /// When it got what they wrote last. They can also only have cleared its conversation then, or nobody knows whether they wrote.
+    Wrote(String),
+    /// What the hook gives this along with, if that is from now: a prompt, what else is in it, or the user's answer.
     Prompt,
+    Rest,
     Answer,
+    /// A prompt that is from nobody, so that all of these count before it.
+    Own,
+}
+
+impl Word {
+    fn is_past(&self) -> bool {
+        matches!(self, Word::Known(..) | Word::Answered(_) | Word::Wrote(_))
+    }
 }
 
 /// Where a pasted text begins and ends, in a bare one. No text has these itself.
@@ -260,66 +286,82 @@ fn bare(text: &str) -> String {
     bare + &plain(rest)
 }
 
-/// What a prompt has brought.
-struct Came {
-    by: By,
-    /// The number of the last of its orders in it.
-    n: i64,
+/// Whether that bare text has nothing but pastes that begin so. What the user types is never in one.
+fn are_pastes(mut left: &str, start: &str) -> bool {
+    let start = bare(start);
+    while let Some(rest) = left.strip_prefix(PASTED[0]) {
+        // It can be cut off before its end.
+        let Some((paste, more)) = rest.split_once(PASTED[1]) else { return rest.is_empty() };
+        if paste.contains(PASTED[0]) || !(paste.is_empty() || paste.starts_with(&start)) {
+            return false;
+        }
+        left = more;
+    }
+    left.is_empty()
 }
 
 /// Those of its orders that this prompt has in it are read. One that was typed before those and isn't is lost, as its pane takes one
-/// after the other: the hook has to give it that. What else is in it is the user's, unless that is all in one paste that begins as an
-/// order does: what they type is outside of it.
-fn comes(record: &mut Record, role: &Role, prompt: &str, now: f64) -> Option<Came> {
+/// after the other: the hook has to give it that. Whoever wrote the prompt then, if it has any, and whether there is more in it: that is
+/// the user's, unless it's all in pastes that begin as an order does.
+fn comes(record: &mut Record, role: &Role, prompt: &str, now: f64) -> Option<(By, Option<Word>)> {
     let mut left = bare(prompt);
     let text = |order: &Order| order.text.clone().unwrap_or_default();
     let mut all: Vec<_> =
         record.orders.iter_mut().filter(|order| order.read.is_none()).map(|order| (bare(&text(order)), order)).collect();
     // One can begin with all of another. And each can be there twice, if it was sent again.
     all.sort_by_key(|(its, _)| Reverse(its.len()));
-    let mut read = vec![];
+    let mut last: Option<Order> = None;
     for (its, order) in all.into_iter().filter(|(its, _)| !its.is_empty()) {
         if left.contains(&its) {
             left = left.replace(&its, "");
             order.read = Some(now);
+            last = last.into_iter().chain([order.clone()]).max_by_key(|order| order.n);
+        }
+    }
+    let last = last?;
+    record.orders.iter_mut().filter(|order| order.read.is_none() && order.n < last.n).for_each(|order| order.kept = true);
+    let text = text(&last);
+    let is_theirs = are_pastes(&left, text.split_inclusive(':').next().unwrap_or_default());
+    let by = if is_theirs { writer(role, &text, false) } else { By::User };
+    Some((by, left.contains(|c| !PASTED.contains(&c)).then_some(Word::Rest)))
+}
+
+/// What only the hook can give it is read with that. If it gets anything later than it was told, this is all from there on, in the order
+/// it was told, with what it's given along with.
+fn gives(record: &mut Record, role: &Role, along: Option<Word>, now: f64) -> Vec<Word> {
+    let (mut all, mut read, mut when) = (vec![], vec![], 0.0);
+    for order in &mut record.orders {
+        let is_new = order.kept && order.read.is_none();
+        if is_new {
+            order.read = Some(now);
+        }
+        // Their numbers say which was first, also if the clock was set back in between.
+        when = order.at.unwrap_or(when).max(when);
+        let (at, text) = (order.told(now), order.text.clone().unwrap_or_default());
+        all.push(match order.read {
+            None => continue,
+            Some(_) if is_new => (when, Word::New(at, text)),
+            Some(read) if read == now => (when, Word::Here(at, order.start())),
+            Some(_) => (when, Word::Known(at, text)),
+        });
+        if order.read == Some(now) {
             read.push(order.clone());
         }
     }
-    let last = read.iter().max_by_key(|order| order.n)?;
-    record.orders.iter_mut().filter(|order| order.read.is_none() && order.n < last.n).for_each(|order| order.kept = true);
+    let answers = record.answers.iter().filter_map(|answer| Some((answer.at?, Word::Answered(answer.line(now, "your")?))));
+    let wrote = record.user_wrote.map(|at| (at, Word::Wrote(clock(at, now))));
+    all.extend(answers.chain(wrote).filter(|(at, _)| *at < now));
+    all.sort_by(|(one, _), (other, _)| one.total_cmp(other));
     read.iter().for_each(|order| was_told(record, role, order, now));
-    let left = left.replace(&String::from_iter(PASTED), "");
-    let who = bare(text(last).split_inclusive(':').next().unwrap_or_default());
-    let paste = left.strip_prefix(PASTED[0]).and_then(|left| left.strip_suffix(PASTED[1]));
-    let is_theirs = left.is_empty() || paste.is_some_and(|paste| paste.starts_with(&who) && !paste.contains(PASTED));
-    Some(Came { by: if is_theirs { writer(role, &text(last), false) } else { By::User }, n: last.n.unwrap_or_default() })
-}
 
-/// What only the hook can give it is read with that. It says all of that in the order it was told, with what it's given along with, which
-/// was told right after the order of that number, and with what it has had already although that is later.
-fn gives(record: &mut Record, role: &Role, mut along: Option<(i64, Word)>, now: f64) -> Vec<Word> {
-    let came = along.as_ref().map(|(n, _)| *n);
-    let (mut given, mut words) = (vec![], vec![]);
-    for order in &mut record.orders {
-        let is_later = came.is_some_and(|came| order.n > Some(came));
-        let word = if order.kept && order.read.is_none() {
-            order.read = Some(now);
-            given.push(order.clone());
-            Word::New(order.told(now), order.text.clone().unwrap_or_default())
-        } else if order.read.is_some_and(|read| read != now) && (is_later || !words.is_empty()) {
-            Word::Known(order.told(now), order.start())
-        } else {
-            continue;
-        };
-        if is_later {
-            words.extend(along.take().map(|(_, word)| word));
-        }
-        words.push(word);
+    let mut words: Vec<Word> = all.into_iter().map(|(_, word)| word).skip_while(Word::is_past).collect();
+    if words.iter().all(|word| matches!(word, Word::Here(..))) {
+        return vec![];
     }
-    if !words.is_empty() {
-        words.extend(along.map(|(_, word)| word));
+    match along {
+        Some(Word::Own) => words.insert(0, Word::Own),
+        along => words.extend(along),
     }
-    given.iter().for_each(|order| was_told(record, role, order, now));
     words
 }
 
@@ -401,11 +443,10 @@ fn resumed(record: &mut Record, now: f64) {
 /// goes by how it begins, or, for what the agent has scheduled, by being the same as in its list at the end of the turn before.
 fn writer(role: &Role, prompt: &str, is_scheduled: bool) -> By {
     let (text, more) = unpasted(prompt);
-    let begins = |starts: &[&str]| starts.iter().any(|start| text.trim_start().starts_with(start));
-    // Words typed after something pasted are always from the user: a prompt sent through herdr has none.
-    if !more.trim().is_empty() {
-        By::User
-    } else if begins(&["From the coordinator:"]) {
+    // Words typed after something pasted are always from the user: a prompt sent through herdr has none, but there can be another one.
+    let begins =
+        |starts: &[&str]| starts.iter().any(|start| text.trim_start().starts_with(start) && are_pastes(&bare(more), start));
+    if begins(&["From the coordinator:"]) {
         By::Coordinator
     } else if begins(&[
         "<task-notification",
@@ -415,7 +456,7 @@ fn writer(role: &Role, prompt: &str, is_scheduled: bool) -> By {
         "Another Claude session sent",
         "Your claude.ai usage limit has reset",
         "Your claude.ai usage is available again",
-    ]) || is_scheduled
+    ]) || (is_scheduled && more.trim().is_empty())
     {
         By::Itself
     } else if *role == Role::Worker && begins(&["From your lead:", "You are a worker of "]) {
@@ -425,20 +466,24 @@ fn writer(role: &Role, prompt: &str, is_scheduled: bool) -> By {
     }
 }
 
-/// Without the tag that Claude Code puts before a long text, as that counts as pasted, and what is typed after it.
+/// Without the tag that Claude Code puts before a long text, as that counts as pasted, and what comes after its end.
 fn unpasted(prompt: &str) -> (&str, &str) {
     let tag = prompt.trim_start().strip_prefix("<pasted_content");
-    let Some((_, text)) = tag.and_then(|rest| rest.split_once('>')) else { return (prompt, "") };
-    let end = prompt.rmatch_indices("</pasted_content").find_map(|(at, _)| prompt[at..].split_once('>'));
-    (text.trim_start(), end.map_or("", |(_, more)| more))
+    let Some((id, text)) = tag.and_then(|rest| rest.split_once('>')) else { return (prompt, "") };
+    // What was pasted can have such a tag in it, but not with that id.
+    let end = text.find(&format!("</pasted_content{id}>")).or_else(|| text.find("</pasted_content"));
+    (text.trim_start(), end.and_then(|at| text[at..].split_once('>')).map_or("", |(_, more)| more))
 }
 
-fn prompted(record: &mut Record, role: &Role, prompt: &str, told: Option<By>, now: f64) {
-    let waits = record.turn.iter().flat_map(|turn| &turn.waits);
-    let scheduled: Vec<Wait> = waits.filter(|wait| is_scheduled(wait)).cloned().collect();
+/// What it has scheduled that is the same as this prompt.
+fn due(record: &Record, prompt: &str) -> Vec<Wait> {
     let text = kept(unpasted(prompt).0);
-    let came: Vec<&Wait> = scheduled.iter().filter(|wait| wait.what.as_deref() == Some(&text)).collect();
-    let by = told.clone().unwrap_or_else(|| writer(role, prompt, !came.is_empty()));
+    let waits = record.turn.iter().flat_map(|turn| &turn.waits);
+    waits.filter(|wait| is_scheduled(wait) && wait.what.as_deref() == Some(&text)).cloned().collect()
+}
+
+fn prompted(record: &mut Record, prompt: &str, by: By, is_told: bool, now: f64) {
+    let is_due = by == By::Itself && due(record, prompt).iter().any(|wait| !wait.once);
     match &mut record.turn {
         Some(turn) if turn.ended.is_none() => {
             if by != By::Itself {
@@ -447,15 +492,15 @@ fn prompted(record: &mut Record, role: &Role, prompt: &str, told: Option<By>, no
         }
         turn => {
             let n = turn.as_ref().and_then(|turn| turn.n).unwrap_or(0) + 1;
-            let due = came.iter().any(|wait| !wait.once);
-            let new = Turn { n: Some(n), by: Some(by.clone()), began: Some(now), due, waits: scheduled, ..Turn::default() };
+            let waits = turn.take().map(|turn| turn.waits).unwrap_or_default().into_iter().filter(is_scheduled).collect();
+            let new = Turn { n: Some(n), by: Some(by.clone()), began: Some(now), due: is_due, waits, ..Turn::default() };
             *turn = Some(new);
         }
     }
     record.cut = None;
     match by {
         By::User => (record.owed, record.user_wrote) = (false, Some(now)),
-        by if told.is_none() => is_asked(record, &by, now),
+        by if !is_told => is_asked(record, &by, now),
         _ => {}
     }
 }

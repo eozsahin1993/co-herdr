@@ -191,14 +191,15 @@ const QUESTION: usize = 300;
 const ANSWER: usize = 600;
 
 impl Answer {
-    /// In quotes, as the question is the agent's, and nothing in it may look like more than that. None if nobody knows when it was.
-    fn line(&self, now: f64) -> Option<String> {
+    /// In quotes, as the question is the agent's, and nothing in it may look like more than that. None if nobody knows when it was. The
+    /// question is "its" or, for the agent itself, "your" own.
+    pub fn line(&self, now: f64, whose: &str) -> Option<String> {
         let told = |text: &Option<String>, most| {
             let text = text.as_deref().unwrap_or("null");
             json!(text.chars().take(most).collect::<String>()).to_string()
         };
         let (at, question, answer) = (clock(self.at?, now), told(&self.question, QUESTION), told(&self.answer, ANSWER));
-        Some(format!("at {at} the user answered its question {question} with {answer}"))
+        Some(format!("at {at} the user answered {whose} question {question} with {answer}"))
     }
 }
 
@@ -280,7 +281,7 @@ impl Record {
 
     /// The same, and a line for each question of its own that they answered since then.
     pub fn wrote(&self, now: f64) -> Vec<String> {
-        self.word(now).into_iter().chain(self.answers.iter().filter_map(|answer| answer.line(now))).collect()
+        self.word(now).into_iter().chain(self.answers.iter().filter_map(|answer| answer.line(now, "its"))).collect()
     }
 }
 
@@ -446,7 +447,7 @@ pub fn answers(all: &[Its], now: f64) -> Vec<Talk> {
         let answers = its.notes.record().map(|record| record.answers.clone()).unwrap_or_default();
         let talk = |answer: &Answer| {
             let (agent, lead, branches) = (its.agent.clone(), its.lead.clone(), its.branches.clone());
-            Some(Talk { agent, lead, branches, when: answer.at?.floor(), line: answer.line(now)? })
+            Some(Talk { agent, lead, branches, when: answer.at?.floor(), line: answer.line(now, "its")? })
         };
         answers.iter().filter_map(talk).collect::<Vec<_>>()
     };
