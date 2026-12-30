@@ -1,8 +1,9 @@
 //! queue.sh in a made-up world. What start-lead.sh puts there and takes off, and all that needs the real git or a process that is
 //! killed, is in tests/test-queue.sh.
 
-use super::{brief, data, drop, first, list, view};
+use super::{brief, drop, first, list, view};
 use crate::ask::{lock, queue};
+use crate::repo::Repo;
 use crate::world::{World, BEGIN};
 use serde_json::{json, Value};
 use std::fs;
@@ -21,7 +22,7 @@ fn entry(branch: &str) -> Value {
 
 /// With one blank for many.
 fn lines(next: bool) -> Vec<String> {
-    let lines = list(&data::Place::here().unwrap(), next).unwrap();
+    let lines = list(&Repo::here().unwrap(), next).unwrap();
     lines.iter().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).collect()
 }
 
@@ -60,7 +61,7 @@ fn typed(w: &World, name: &str, text: &str) {
 fn each_line_says_what_to_do_and_why() {
     let w = world("working");
     w.queue(&json!([entry("fix/x")]));
-    let place = data::Place::here().unwrap();
+    let place = Repo::here().unwrap();
     assert_eq!(list(&place, false).unwrap(), [format!("queue fix/x{}limited by Busy at once (1)", " ".repeat(28))]);
     assert!(list(&place, true).unwrap().is_empty());
     w.agent("w1:p1", json!({"agent_status": "idle"}));
@@ -243,7 +244,7 @@ fn without_a_queue_there_is_nothing_to_say() {
 fn what_cant_be_read_is_said() {
     let w = world("idle");
     w.queue(&json!([entry("fix/x")]));
-    let place = data::Place::here().unwrap();
+    let place = Repo::here().unwrap();
     w.with("herdr-down");
     let failed = list(&place, true).unwrap_err();
     assert!(failed.starts_with("herdr workspace list: "), "{failed}");

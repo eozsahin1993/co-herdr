@@ -1,7 +1,7 @@
 # shellcheck shell=bash
-# Sourced by start-lead.sh, which starts a topic's lead, and start-worker.sh,
-# which starts a lead's worker: the project, its limit on both at once, and
-# how the agent is started. Sets $common, $repo and $here.
+# Sourced by start-lead.sh, which starts a topic's lead: the project, its limit on leads and workers at once, and
+# how the agent is started. Sets $common, $repo and $here. A worker is started by the program, dashboard/src/start/,
+# by the same rules: what changes here changes there too, until start-lead.sh has moved.
 
 die() { echo "$(basename "$0" .sh): $*" >&2; exit 1; }
 
