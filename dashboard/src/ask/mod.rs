@@ -8,7 +8,9 @@ pub mod git;
 pub mod github;
 pub mod herdr;
 pub mod lock;
+pub mod processes;
 pub mod queue;
+pub mod reviews;
 mod tied;
 pub mod turns;
 
@@ -145,7 +147,16 @@ pub fn run(command: &str, args: &[&str]) -> Result<String> {
 
 /// The same for one that takes as long as it takes, as when an agent starts, and ends by itself.
 pub fn run_to_its_end(command: &str, args: &[&str]) -> Result<String> {
-    Ok(text(&passed(command, args, end_within(DAY, Group::Ours, None, command, args)?)?))
+    Ok(text(&output_within(DAY, command, args)?))
+}
+
+/// What the environment has under that name, as herdr and whoever starts an agent set it. None if that is empty.
+pub fn set(name: &str) -> Option<String> {
+    #[cfg(test)]
+    let value = crate::world::sets(name); // never those of the session that the tests are run in
+    #[cfg(not(test))]
+    let value = std::env::var(name).ok();
+    value.filter(|value| !value.is_empty())
 }
 
 /// From here on, whoever is started doesn't get these from the environment. For a script, before it does anything else.

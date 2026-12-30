@@ -2,7 +2,7 @@
 
 use super::{Failed, Result, Why};
 use crate::shared::ci::{Check, Checks, Job, Run};
-use crate::shared::pull::Pull;
+use crate::shared::pull::{Outcome, Pull, Words};
 use crate::text::clean;
 use crate::time::parse;
 use serde_json::Value;
@@ -20,6 +20,32 @@ fn list<T>(args: &[&str], new: fn(&Value) -> T) -> Result<Vec<T>> {
 /// Pull requests: `gh pr list` with that.
 pub fn pulls(args: &[&str]) -> Result<Vec<Pull>> {
     list(&[&["pr", "list"], args].concat(), Pull::new)
+}
+
+/// The branch that the pull request of this one goes into. None if there is none, or it can't be told.
+pub fn base_of(branch: &str) -> Option<String> {
+    view(branch, "baseRefName").ok()?["baseRefName"].as_str().filter(|base| !base.is_empty()).map(str::to_owned)
+}
+
+/// What the pull request of a branch says.
+pub fn words_of(branch: &str) -> Result<Words> {
+    let pull = view(branch, "number,title,body,isDraft")?;
+    let text = |name: &str| pull[name].as_str().unwrap_or_default().to_owned();
+    let number = pull["number"].as_i64().ok_or_else(|| Failed::new("gh pr view", Why::Odd))?;
+    Ok(Words { number, title: text("title"), body: text("body"), is_draft: pull["isDraft"] == true })
+}
+
+/// Its checks. A token can be good for the rest and not for these.
+pub fn outcomes_of(branch: &str) -> Result<Vec<Outcome>> {
+    let pull = view(branch, "statusCheckRollup")?;
+    let first =
+        |check: &Value, names: [&str; 2]| names.iter().find_map(|name| check[name].as_str()).unwrap_or_default().to_owned();
+    let outcome = |check| Outcome { name: first(check, ["name", "context"]), end: first(check, ["conclusion", "state"]) };
+    Ok(pull["statusCheckRollup"].as_array().into_iter().flatten().map(outcome).collect())
+}
+
+fn view(branch: &str, fields: &str) -> Result<Value> {
+    super::json("gh", &["pr", "view", branch, "--json", fields])
 }
 
 /// Workflow runs, the last ones first.

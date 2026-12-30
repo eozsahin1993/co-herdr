@@ -4,13 +4,12 @@
 //!
 //! For the scripts that haven't moved, bin/prompt.sh does the same. The tests below hold both to it.
 
-use super::{json, output_within, run, Failed, Result, Why};
+use super::processes::parents;
+use super::{herdr, json, output_within, run, Failed, Result, Why};
 use crate::shared::prompt::{is_only, Empty, Rows};
 use crate::time::now;
 use serde_json::Value;
 use std::collections::BTreeSet;
-use std::fs;
-use std::path::PathBuf;
 use std::time::Duration;
 
 const SHELLS: [&str; 11] = ["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "elvish", "xonsh"];
@@ -213,7 +212,7 @@ fn latest(pane: &str) -> Option<Rows> {
 
 /// What runs there.
 fn front(pane: &str) -> Option<Value> {
-    asked(&["pane", "process-info", "--pane", pane])?.pointer_mut("/result/process_info").map(Value::take)
+    herdr::front_within(ANSWER, pane)
 }
 
 /// The shell there, if it and nothing else is in front.
@@ -231,41 +230,6 @@ fn children(shell: i64) -> Option<BTreeSet<i64>> {
     let all = parents()?;
     let is_there = all.iter().any(|(process, _)| *process == shell);
     is_there.then(|| all.iter().filter(|(_, parent)| *parent == shell).map(|(process, _)| *process).collect())
-}
-
-/// Each process and its parent. Linux has them in files, and a small one has no ps.
-fn parents() -> Option<Vec<(i64, i64)>> {
-    let files = proc();
-    if fs::read(files.join("self/status")).is_err() {
-        let list = run("ps", &["-axo", "pid=,ppid="]).ok()?;
-        return Some(list.lines().filter_map(|line| pair(line.split_whitespace())).collect());
-    }
-    let is_process = |name: &str| name.starts_with(|c: char| c.is_ascii_digit());
-    let its = |entry: fs::DirEntry| {
-        // One can end while this reads.
-        let status = entry
-            .file_name()
-            .to_str()
-            .filter(|name| is_process(name))
-            .and_then(|_| fs::read(entry.path().join("status")).ok())?;
-        let status = String::from_utf8_lossy(&status);
-        let value = |name: &str| status.lines().find_map(|line| line.strip_prefix(name)).map(str::trim);
-        pair([value("Pid:")?, value("PPid:")?].into_iter())
-    };
-    Some(fs::read_dir(files).ok()?.flatten().filter_map(its).collect())
-}
-
-fn pair<'a>(mut words: impl Iterator<Item = &'a str>) -> Option<(i64, i64)> {
-    Some((words.next()?.parse().ok()?, words.next()?.parse().ok()?))
-}
-
-/// The shell's tests have one of their own.
-fn proc() -> PathBuf {
-    #[cfg(test)]
-    if let Some(home) = crate::world::home() {
-        return home.join("proc");
-    }
-    std::env::var_os("HEEL_PROC").filter(|folder| !folder.is_empty()).map_or_else(|| "/proc".into(), PathBuf::from)
 }
 
 fn pause() {

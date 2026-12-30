@@ -14,6 +14,8 @@
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
 //!     heel start-lead <words>...                the lead of a topic, for skills/heel-kickoff/start-lead.sh
 //!     heel start-worker <words>...              a lead's worker, for skills/heel-kickoff/start-worker.sh
+//!     heel review <words>...                    what a reviewer reads, and its verdict, for skills/heel-review/review.sh
+//!     heel review-hook                          ends a review in Claude Code, for skills/heel-review/hook.sh
 //!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
 //!                                               settings in that folder
 //!
@@ -36,6 +38,7 @@ mod queue;
 mod quiet;
 mod repo;
 mod report;
+mod review;
 mod settings;
 mod shared;
 mod shown;
@@ -128,6 +131,8 @@ fn main() {
         ["order", ref words @ ..] => order::run(words),
         ["queue", ref words @ ..] => queue::run(words),
         ["quiet", ref words @ ..] => quiet::run(words),
+        ["review", ref words @ ..] => review::run(words),
+        ["review-hook"] => review::hook(),
         ["start-lead", ref words @ ..] => lead::run(words),
         ["start-worker", ref words @ ..] => start::worker(words),
         ["tell", request] => {

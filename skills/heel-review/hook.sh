@@ -11,87 +11,63 @@
 #   SessionEnd             so have all
 #
 # In doubt it does nothing. A session that is killed runs no hook: then review.sh's label ends with it.
+#
+# The program does it: dashboard/src/review/. But it's called only if this session has a review: most turns end without one.
 set -uo pipefail
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 0
 # shellcheck source=bin/installed.sh
 source "$here/../../bin/installed.sh"
 shopt -s nullglob
-files=("$data/state/reviews/${CLAUDE_PID:-none}"-*.json)
-input=$(cat)
+reviews="$data/state/reviews"
+files=("$reviews/${CLAUDE_PID:-none}"-*.json)
 (( ${#files[@]} )) || exit 0
+# shellcheck source=dashboard/binary.sh
+source "$here/../../dashboard/binary.sh"
+if [[ -x $program ]]; then run_program review-hook; fi
 
-get() { jq -r "$1 // empty" <<<"$input" 2>/dev/null; }
-# finish <id> <verdict>: if git can't take it now, review.sh keeps it, and the end of the next turn tries again.
-finish() {
-  "$here/review.sh" "done" "$1" "$2" >/dev/null 2>&1 \
-    || jq -nc --arg id "$1" '{systemMessage: "Heel: the verdict of review \($id) could not be written to the git config yet. It is tried again at the end of the next turn."}'
-}
-# The verdict of the message that this is about. The last line that begins with "verdict:" decides, whatever markdown or
-# list dash is around it, and anything in it but a plain ok is a fix. An ok also has to be the last line of all, and the
-# only verdict: after another one it may be a quote, so it's asked for again. Lines in a code block, also in one that is
-# only indented, count as quotes. So what a reviewer quotes from the change or the pull request never passes a check.
-verdict() {
-  get .last_assistant_message | LC_ALL=C awk '
-    { line = tolower($0); sub(/\r$/, "", line) }
-    line ~ /^[ \t]*(```|~~~)/ { code = !code; last = NR; next }
-    line ~ /^( ? ? ?\t|    )/ { if (line ~ /[^ \t]/) last = NR; next }
-    { gsub(/[*_`]/, "", line); sub(/^[ \t#-]+/, "", line); sub(/[ \t]+$/, "", line) }
-    line == "" { next }
-    { last = NR }
-    !code && line ~ /^verdict[ \t]*:/ { at = NR; said = line; sub(/^verdict[ \t]*:[ \t]*/, "", said); sub(/[.!]+$/, "", said); if (said != "ok") other = 1 }
-    END { if (at && said != "ok") print "fix"; else if (at && at == last && !other) print "ok" }'
-}
-# answered <id>: ends it with that verdict, or asks for one, once. Without one it has no reviewer any more, but a later
-# answer of the same one still counts.
-answered() {
-  local said; said=$(verdict)
-  if [[ -z $said && $(get .stop_hook_active) != true && $(jq -r .ended "$data/state/reviews/$1.json") != true ]]; then
-    jq -nc '{decision: "block", reason: "Your answer does not end with a verdict. If you are finished, give it again, and let its last line be the only verdict in it, as plain text: verdict: ok if nothing has to be fixed before this is merged, or verdict: fix. If you are not, go on."}'
-    exit 0
-  fi
-  finish "$1" "${said:-none}"
-}
-# latest <transcript>: the review that was begun last in it. Of a reviewer that began another one, the older is over.
-latest() {
-  local file id at newest=0
-  latest=""
-  [[ -r $1 ]] || return 0
-  for file in "${files[@]}"; do
-    id=${file##*/}; id=${id%.json}
-    grep -qF "Review $id:" "$1" || continue
-    at=$(jq -r '.at // 0' "$file" 2>/dev/null) || continue
-    if (( at >= newest )); then newest=$at; latest=$id; fi
+# It isn't there, as after an update, and getting it can take longer than Claude Code gives a hook. Then no verdict is taken. That
+# must never help a commit through: an earlier ok for the same one doesn't count any more.
+input=$(cat)
+fetch_later
+# asks <filter>: of what Claude Code says.
+asks() { jq -r "$1 // empty" <<<"$input" 2>/dev/null; }
+event=$(asks .hook_event_name) transcript=""
+case $event in
+  SubagentStop) transcript=$(asks .agent_transcript_path) ;;
+  Stop) transcript=$(asks .transcript_path) ;;
+esac
+# no_ok <file>: takes the ok of a check back, for that commit. Fails if git's settings stay locked for some seconds.
+no_ok() {
+  local kind repo branch commit name
+  { IFS= read -r kind; IFS= read -r repo; IFS= read -r branch; IFS= read -r commit; } < <(jq -r '.kind, .repo, .branch, .commit' "$1" 2>/dev/null)
+  [[ $kind == check ]] || return 0
+  name="branch.$branch.coordChecked"
+  for _ in {1..40}; do
+    [[ $(git --git-dir "$repo" config --get "$name") == "$commit" ]] || return 0
+    git -c core.configLockTimeout=0 --git-dir "$repo" config --unset-all "$name" 2>/dev/null || sleep 0.1
   done
+  return 1
 }
-event=$(get .hook_event_name)
-main=$(get .transcript_path); agents="${main%.jsonl}/subagents"
-
-if [[ $event == SubagentStop ]]; then
-  latest "$(get .agent_transcript_path)"
-  [[ -z $latest ]] || answered "$latest"
-  exit 0
-fi
+# Those whose reviewer has ended now: a subagent, or a worker that does it itself, once.
+ended=() locked=""
 for file in "${files[@]}"; do
-  id=${file##*/}; id=${id%.json}
-  { read -r ended; read -r said; read -r by; } < <(jq -r '.ended // false, .said // "", (select(.kind == "diff" and .by != "" and .by != .pane) | .by) // ""' "$file" 2>/dev/null)
-  if [[ -n $said ]]; then finish "$id" "$said"; continue; fi   # git couldn't take it before
-  case $event in
-    PostToolUse)
-      its="$agents/agent-$(get .tool_input.task_id).jsonl"
-      if [[ -r $its ]] && grep -qF "Review $id:" "$its"; then finish "$id" none; fi ;;
-    Stop|StopFailure|Interrupt)
-      # A worker can be the reviewer itself, but a lead or a coordinator can't.
-      if [[ $event == Stop && $by == "${HERDR_PANE_ID:-none}" ]] && grep -qF "Review $id:" "$main" 2>/dev/null; then
-        latest "$main"; [[ $latest != "$id" ]] || answered "$id"
-        continue
-      fi
-      [[ $ended != true && $(jq 'has("background_tasks")' <<<"$input" 2>/dev/null) == true ]] || continue  # it's over, or can't be told
-      runs=false
-      while read -r agent; do
-        if [[ -n $agent ]] && grep -qF "Review $id:" "$agents/agent-$agent.jsonl" 2>/dev/null; then runs=true; fi
-      done < <(get '.background_tasks[]? | select(.status == "running") | .id')
-      $runs || finish "$id" none ;;
-    SessionEnd) finish "$id" none; rm -f "$file" ;;
-  esac
+  # It has said no already, and git couldn't take that yet.
+  if [[ $(jq -r '.said // empty' "$file" 2>/dev/null) == fix && -z $locked ]]; then no_ok "$file" || locked=yes; fi
+  id=${file##*/} id=${id%.json}
+  if [[ ! -r $transcript ]] || ! grep -qF "Review $id:" "$transcript"; then continue; fi
+  if [[ $event == Stop ]]; then
+    [[ $(jq --arg by "${HERDR_PANE_ID:-}" '.kind == "diff" and $by != "" and .by == $by and .pane != $by and .ended != true' "$file" 2>/dev/null) == true ]] || continue
+    (umask 077; jq -c '.ended = true' "$file" >"$file.new" && mv -f "$file.new" "$file") 2>/dev/null
+  fi
+  ended+=("$file")
 done
+if (( ${#ended[@]} )); then
+  for (( n = 0; n < ${REVIEW_WAITS:-40}; n++ )); do [[ ! -x $program ]] || break; sleep 0.2; done
+  if [[ -x $program ]]; then run_program review-hook <<<"$input"; fi
+  # One wait for the lock is all that there is time for.
+  for file in "${ended[@]}"; do [[ -n $locked ]] || no_ok "$file" || locked=yes; done
+fi
+[[ -n $locked || ${#ended[@]} -gt 0 ]] || exit 0
+jq -nc --arg fetch "$program_dir/fetch.sh" --arg locked "$locked" '{systemMessage: ("Heel: its program is missing, so what a reviewer has said does not count. Get it with \($fetch), then have it reviewed again."
+  + if $locked == "" then "" else " An earlier ok still counts, as the git config is locked: do not merge before that." end)}'
 exit 0
