@@ -1,10 +1,10 @@
 //! One look after another at herdr, git and GitHub: what they answer goes to ../logic/, and what that makes of it into what is known.
 
 use super::shells::Shells;
+use crate::agents::claude_logs::waits_for;
 use crate::ask::git::Branches;
 use crate::ask::queue::entries;
 use crate::ask::{herdr, run};
-use crate::claude::waits_for;
 use crate::report::logic::agents::{Rules, Seen};
 use crate::report::logic::ci::Pushed;
 use crate::report::logic::queue::queued;

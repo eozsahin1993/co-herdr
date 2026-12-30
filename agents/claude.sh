@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2154  # what it sets is for the script that sources it, which has set $data and $prompt_file
-# Claude Code: all that Heel's scripts know about it, except its token logs
-# (claude.rs) and the status line that saves the plan limits (dashboard/status-line.sh,
-# a path that sessions already running have in their settings). Sourced by use_agent in
-# load.sh. README.md here says what each function is for.
+# Claude Code, for the scripts that haven't moved into the program yet: all that they know about it, except the status line
+# that saves the plan limits (dashboard/status-line.sh, a path that sessions already running have in their settings). Sourced
+# by use_agent in load.sh. README.md here says what each function is for, and claude.rs is what has moved. What is in both does
+# the same, which the tests in claude.rs see to: change both.
 
 agent_name=Claude
 
@@ -35,33 +35,6 @@ agent_look() {
   echo '{"theme":"custom:heel-theme","maxProseWidth":90}'
 }
 
-# What the table of `heel settings` offers. Any other model can be typed there, and agent_check_model checks both.
-agent_models="fable opus sonnet haiku"
-agent_efforts="low medium high xhigh max"
-# agent_runs_as <model, or nothing>: what a session in this folder would run as now, with that model or with none of its own,
-# as the user has set up Claude Code: the model, a tab and the effort. Empty is what it doesn't say. Asked as in agent_check_model.
-# shellcheck disable=SC2016  # the ` are Claude Code's
-agent_runs_as() {
-  local name=${1:-} effort="" short told now like='Current model: `([^`]+)`( \(effort: ([a-z]+)\))?'
-  ask() { claude --safe-mode --no-session-persistence ${1:+--model "$1"} -p "$2" </dev/null 2>/dev/null || true; }
-  if [[ -z $name && $(ask "" /model) =~ $like ]]; then
-    name=${BASH_REMATCH[1]} effort=${BASH_REMATCH[3]:-}
-    name=${name% \(default\)}  # what it says of its own default, with no model set
-    # "Opus 5.6" is `opus` in short, but only if that is this one, and not a newer.
-    short=$(tr '[:upper:]' '[:lower:]' <<<"${name%% *}")
-    if [[ " $agent_models " == *" $short "* ]]; then
-      now=$(ask "$short" /model)
-      if [[ $now == *"Current model: \`$name\`"* || $now == *"Current model: \`$name (default)\`"* ]]; then name=$short; fi
-    fi
-  fi
-  if [[ -z $effort ]]; then
-    told=$(ask "${1:-}" '/effort status')
-    # "Effort level: auto (currently medium)", or "Current effort level: high (some words)"
-    if [[ $told != *"Effort isn't used on"* ]] && [[ $told =~ \(currently\ ([a-z]+)\) || $told =~ level:\ ([a-z]+) ]]; then effort=${BASH_REMATCH[1]}; fi
-  fi
-  unset -f ask
-  printf '%s\t%s\n' "$name" "$effort"
-}
 # agent_check_model <model, or nothing> <effort, or nothing>: asks Claude Code itself what becomes of them, as
 # levels and models change with its versions. That is quick and local: no prompt is sent, and none of the user's
 # hooks or servers run. Prints what the user should know. Fails if it has no such effort: it would start on its

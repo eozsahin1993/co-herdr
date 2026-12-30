@@ -4,13 +4,12 @@ use super::catalog::{Key, KEYS};
 use super::in_force::{Result, Settings};
 use super::lines::{as_items, In};
 use std::collections::HashMap;
-use std::sync::Arc;
 
 /// What an agent has to choose from.
 #[derive(Clone, Default)]
 pub struct Offers {
-    pub models: Vec<String>,
-    pub efforts: Vec<String>,
+    pub models: &'static [&'static str],
+    pub efforts: &'static [&'static str],
 }
 
 /// One value that a setting can have.
@@ -75,7 +74,7 @@ impl Settings {
 
 impl Content {
     /// Given what each agent offers that a role runs on.
-    pub fn of(settings: &Settings, offers: &HashMap<String, Arc<Offers>>) -> Result<Self> {
+    pub fn of(settings: &Settings, offers: &HashMap<String, Offers>) -> Result<Self> {
         let mut content = Content {
             files: settings.files.iter().map(|file| file.path.clone()).collect(),
             project: (!settings.is_shared).then(|| settings.project.name.clone()),
@@ -118,7 +117,7 @@ fn tool(settings: &Settings, key: Key) -> Result<Option<Row>> {
     }))
 }
 
-fn row(settings: &Settings, key: Key, offers: &HashMap<String, Arc<Offers>>) -> Result<Row> {
+fn row(settings: &Settings, key: Key, offers: &HashMap<String, Offers>) -> Result<Row> {
     let mut flags = Vec::new();
     let mut set = |file: In, name: &str| -> Result<(Option<String>, String, bool)> {
         let value = settings.counts(file, key)?;
@@ -148,7 +147,8 @@ fn row(settings: &Settings, key: Key, offers: &HashMap<String, Arc<Offers>>) -> 
         let on = settings.runs_on(role)?;
         tool = super::catalog::tool(&on).to_owned();
         if let Some(offers) = offers.get(&on) {
-            choices.extend_from_slice(if let Key::Model(_) = key { &offers.models } else { &offers.efforts });
+            let its = if let Key::Model(_) = key { offers.models } else { offers.efforts };
+            choices.extend(its.iter().map(|&name| name.to_owned()));
         }
     }
     let choice = |value: String| Choice { shown: key.said(&value).to_owned(), help: key.help(&value, &tool), value };

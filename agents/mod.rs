@@ -1,0 +1,126 @@
+//! What Heel knows about each kind of agent. All that is special about one is in its own file here, and nowhere else: README.md
+//! says how to add one. The scripts that haven't moved into the program have the same from claude.sh, by load.sh.
+
+mod claude;
+#[path = "claude-logs.rs"]
+pub mod claude_logs;
+#[path = "claude-theme.rs"]
+pub mod claude_theme;
+
+use crate::ask::{Group, Result};
+use crate::settings::logic::catalog::DEFAULT;
+
+/// Every kind there is. A new one gets a file here, its `mod` above, and its place in this list.
+const ALL: &[&dyn Agent] = &[&claude::Claude];
+
+/// What Heel has to know about one kind of agent. What has an answer here can be left out.
+pub trait Agent: Sync {
+    /// What herdr's `agent start --kind` and the setting `Agent` call it.
+    fn kind(&self) -> &'static str;
+
+    // --- Its models, for the settings ---
+
+    /// The models that the table of `heel settings` offers: the short names that stay current. Any other one can be typed there.
+    fn models(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// The same for the efforts.
+    fn efforts(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Whether it can run with that model and that effort, each "" for none: the agent's own words, as the user wrote them. Ask the
+    /// agent itself, in that process group and without a prompt, rather than keep a list here. Fails if it doesn't answer.
+    fn check(&self, group: Group, model: &str, effort: &str) -> Result<Runs>;
+
+    /// The model and the effort that it would run with now, given that model, or "" for none of its own, as the user has set the
+    /// agent up. What it doesn't say is "". None if there is no way to find out.
+    fn runs_as(&self, _group: Group, _model: &str) -> Result<Option<(String, String)>> {
+        Ok(None)
+    }
+
+    /// The fewest tokens that it takes as the size to compact at. Only what a coordinator runs on needs it.
+    fn least_compact(&self) -> Option<u64> {
+        None
+    }
+
+    // --- Its screen ---
+
+    /// Whether that screen shows a background job that still runs: an agent can be idle meanwhile. In doubt it does, as a job that
+    /// is missed can get its worktree removed.
+    fn shows_job(&self, screen: &str) -> bool;
+
+    /// The question with its options that the screen shows. None if it's anything else, such as an approval.
+    #[cfg_attr(not(test), expect(dead_code, reason = "answer.sh is the first that needs it, once that has moved"))]
+    fn question(&self, screen: &str) -> Option<String>;
+
+    /// The key that closes a question without an answer, as herdr calls it.
+    #[cfg_attr(not(test), expect(dead_code, reason = "answer.sh is the first that needs it, once that has moved"))]
+    fn closes_question(&self) -> &'static str;
+}
+
+/// What becomes of a model and an effort.
+#[derive(Debug, PartialEq)]
+pub enum Runs {
+    /// It runs with them. With what the user should know about that, or "".
+    Yes(String),
+    /// It has no such effort, and would start without it. With the words for that.
+    No(String),
+}
+
+/// All of them. In the tests also those that are made up: they show that Heel goes by what is here, and say nothing about a real one.
+pub fn all() -> Vec<&'static dyn Agent> {
+    #[cfg(test)]
+    return [ALL, crate::world::MADE_UP].concat();
+    #[cfg(not(test))]
+    ALL.to_vec()
+}
+
+/// The one of that kind, or if there is none, the words that say so.
+pub fn of(kind: &str) -> std::result::Result<&'static dyn Agent, String> {
+    all().into_iter().find(|agent| agent.kind() == kind).ok_or_else(|| {
+        let known: Vec<&str> = ALL.iter().map(|agent| agent.kind()).collect();
+        format!("Heel doesn't work with the agent {kind} yet, only with: {}", known.join(", "))
+    })
+}
+
+/// The one of an agent that already runs, by the kind that herdr says it is. herdr knows more than there are here, and knows none of
+/// some: those are read as the default one.
+pub fn seen(kind: Option<&str>) -> &'static dyn Agent {
+    kind.and_then(|kind| of(kind).ok()).or_else(|| of(DEFAULT).ok()).unwrap_or(ALL[0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn a_kind_is_one_that_there_is_a_file_for() {
+        for agent in ALL {
+            assert_eq!(of(agent.kind()).unwrap().kind(), agent.kind());
+        }
+        for kind in ["", "load", "codex", "Claude", "../agents/claude", "claude.sh"] {
+            let why = format!("Heel doesn't work with the agent {kind} yet, only with: claude");
+            assert_eq!(of(kind).err(), Some(why));
+        }
+        assert_eq!(
+            [Some("claude"), Some("other"), Some("codex"), None].map(|kind| seen(kind).kind()),
+            ["claude", "other", "claude", "claude"]
+        );
+    }
+
+    /// The scripts that haven't moved go by the files.
+    #[test]
+    fn the_shell_knows_the_same_kinds() {
+        let files = fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../agents")).unwrap();
+        let names = files.map(|file| file.unwrap().file_name().into_string().unwrap());
+        let mut shell: Vec<String> = names.filter_map(|name| Some(name.strip_suffix(".sh")?.to_owned())).collect();
+        shell.retain(|name| name != "load");
+        let mut here: Vec<&str> = ALL.iter().map(|agent| agent.kind()).collect();
+        shell.sort();
+        here.sort_unstable();
+        assert_eq!(shell, here);
+    }
+}
