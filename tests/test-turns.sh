@@ -151,6 +151,8 @@ nor_where_that_cant_be_written_down() {
 }
 nobody_knows() { [[ $(bash -c 'source "$0"; turn_wrote "$1"' "$watch/turn.sh" "$TURN_FILE") == "nobody knows"* ]] || fail "it's known, after: ${1:-}" "$(cat "$TURN_FILE")"; }
 mark() { bash -c 'source "$0"; turn_unknown "$1"' "$watch/turn.sh" "${1:-$TURN_FILE}"; }
+# writes: a script that isn't in the program yet writes there, such as wait-agent.sh.
+writes() { bash -c 'source "$0"; turn_change "$1" ".told = 5" ""' "$watch/turn.sh" "$TURN_FILE"; }
 is_known() { ! ( nobody_knows ) >/dev/null 2>&1 || fail "nobody knows"; }
 talks() { ( cd "$repo" && bash -c 'set -euo pipefail; source "$0"; turn_talks' "$watch/turn.sh" ); }
 # locked: someone has the lock, until `kill "$has"`.
@@ -248,7 +250,7 @@ a_hook_waits_only_once_and_nothing_ends_it_halfway() {
   jq -nc '{hook_event_name: "Stop", last_assistant_message: "Done.", background_tasks: []}' >"$T/input"
   TURN_LOCK=2 again=0.7 ended_at "$T/hangs" "$hook"; nobody_knows; unlocked; prompt "hello"; is_known; rm "$T/hangs"
   again=0 ended_at "$T/hangs" "$hook"; is_known; equals "$(kept .turn.how)" '"done"'
-  # Nor whoever else writes there, such as handover.sh, in the middle of it.
+  # Nor whoever else writes there, such as wait-agent.sh, in the middle of it.
   printf '#!/bin/sh\n: >"%s"\nsleep 0.5\nexec "%s" "$@"\n' "$T/writes" "$(command -v mv)" >"$T/bin/mv"; chmod +x "$T/bin/mv"
   # shellcheck disable=SC2016  # for the bash that it's run in
   ended_at "$T/writes" bash -c 'source "$0"; turn_change "$1" ".told = 5" ""' "$watch/turn.sh" "$TURN_FILE"
@@ -304,12 +306,12 @@ a_handover_after_a_lost_prompt_counts() {
 without_perl_and_flock_it_says_what_is_missing() {
   lead; asks; mkdir "$T/bin"; local name
   while IFS= read -r name; do ln -sf "$name" "$T/bin/"; done < <(for name in bash env jq git mkdir mktemp mv rm ln cat stat ps readlink dirname basename cksum cut sed tr sleep date; do command -v "$name"; done)
-  local began=$SECONDS; PATH="$T/bin" exits 1 "$handover" answered </dev/null; has "it needs perl or flock"; (( SECONDS - began < 6 )) || fail "it waited"
+  local began=$SECONDS; PATH="$T/bin" exits 1 writes; has "it needs perl or flock"; (( SECONDS - began < 6 )) || fail "it waited"
   is_known; prompt "use blue"; equals "$(kept .turn.by)" '"user"'
 }
 
 # Else perl says so on each call, as bash does on Linux, whatever the script.
-an_unknown_language_is_no_matter() { lead; asks; LC_ALL=xx_XX.UTF-8 LANG=xx_XX.UTF-8 passes "$handover" answered </dev/null; lacks "perl:"; }
+an_unknown_language_is_no_matter() { lead; asks; LC_ALL=xx_XX.UTF-8 LANG=xx_XX.UTF-8 passes writes; lacks "perl:"; equals "$(kept .told)" 5; }
 
 one_that_was_killed_while_it_wrote_stops_nobody() {
   # One of today leaves a link, and one from before there were links a folder.
@@ -323,8 +325,9 @@ two_at_once_lose_nothing() {
   lead; asks; local text
   for text in one two three four; do prompt "$text" & done
   "$handover" answered </dev/null >/dev/null &
+  writes &
   wait
-  equals "$(kept '[.version, .handover.state, .user_wrote != null, .turn.n]')" '[1,"answered",true,1]'
+  equals "$(kept '[.version, .handover.state, .user_wrote != null, .turn.n, .told]')" '[1,"answered",true,1,5]'
 }
 
 a_file_of_another_version_isnt_read() {
