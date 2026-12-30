@@ -99,14 +99,20 @@ fn read(kind: &Kind, branch: &str, say: Say) -> Done {
 
 fn done(id: &str, said: Option<Verdict>) -> Result<(), String> {
     let review = reviews::read(id).ok_or_else(|| view::runs_not(id))?;
+    let done = concluded(id, &review, said);
+    // Last: herdr can take longer than Claude Code gives the hook.
     data::unlabel(id, &review);
+    done
+}
+
+fn concluded(id: &str, review: &Review, said: Option<Verdict>) -> Result<(), String> {
     let Some(said) = said else {
         // Its reviewer may still go on and give a verdict: then that counts. The file goes with its process.
-        return reviews::write(id, &Review { ended: true, ..review }).map_err(|failed| failed.to_string());
+        return reviews::write(id, &Review { ended: true, ..review.clone() }).map_err(|failed| failed.to_string());
     };
     // Until git has it. If that works at once, it's no matter whether this did.
     let _ = reviews::write(id, &Review { said: Some(said.clone()), ..review.clone() });
-    data::keep(&review, &said).map_err(|_| view::ISNT_KEPT)?;
+    data::keep(review, &said).map_err(|_| view::ISNT_KEPT)?;
     reviews::end(id);
     Ok(())
 }

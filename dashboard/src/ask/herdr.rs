@@ -219,8 +219,10 @@ pub fn label(pane: &str, name: &str, text: &str) -> Result<()> {
     run("herdr", &["pane", "report-metadata", pane, "--source", LABELS, "--token", &label, "--ttl-ms", "7200000"]).map(drop)
 }
 
+/// It goes by itself some day, so this waits only for a moment: Claude Code gives a hook 20 seconds, for all that it does.
 pub fn drop_label(pane: &str, name: &str) -> Result<()> {
-    run("herdr", &["pane", "report-metadata", pane, "--source", LABELS, "--clear-token", name]).map(drop)
+    let args = ["pane", "report-metadata", pane, "--source", LABELS, "--clear-token", name];
+    super::output_within(Duration::from_secs(5), "herdr", &args).map(drop)
 }
 
 /// What a pane shows now.
