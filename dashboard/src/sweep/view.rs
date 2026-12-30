@@ -64,12 +64,13 @@ fn open(more: &More) -> String {
         More::Linked(number, branch) => {
             format!("pull request #{number} from {branch} is open, which its lead or a worker has worked with, or only named")
         }
-        More::Unknown(why) => {
+        More::Unknown(why, also) => {
             let why = match why {
                 Unknown::Lead(lead, file) => format!("what the hook of {lead} wrote down can't be read: {file}"),
                 Unknown::Asked(why) => why.clone(),
             };
-            format!("nobody can tell whether its lead has another pull request open: {why}")
+            let also = also.as_ref().map_or(String::new(), |also| format!(". Also, {}", open(also)));
+            format!("nobody can tell whether its lead has another pull request open: {why}{also}")
         }
         More::Left(why) => why.clone(),
     }

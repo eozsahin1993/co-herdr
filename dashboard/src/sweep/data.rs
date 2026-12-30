@@ -172,10 +172,9 @@ impl Place {
         let (path, lead) = (&tree.path, tree.lead());
         let here = git::branches()?;
         let (mut had, agents) = turns::in_tree(path, lead, &here.lines().collect())?;
-        // Read once for all that follows: a file can break at any moment.
-        let known: Vec<(&Its, Notes)> = agents.iter().map(|its| (its, turns::last_known(Path::new(&its.file)))).collect();
-        if let Some((its, _)) = known.iter().find(|(its, notes)| its.agent != its.lead && matches!(notes, Notes::Broken)) {
-            return Ok(Some(More::Unread(its.file.clone())));
+        let known = known(&agents);
+        if let Some(file) = unread(&known) {
+            return Ok(Some(More::Unread(file)));
         }
         // Those that it worked on elsewhere, as in a clone, and had reviewed from here.
         had.extend(git::reviewed_for(lead)?);
@@ -204,7 +203,10 @@ impl Place {
         }
         let linked = match self.linked(&known, merged, &done)? {
             Ok(linked) => linked,
-            Err(unknown) => return Ok(Some(More::Unknown(unknown))),
+            Err(unknown) => {
+                let also = unmerged.map_or_else(|| self.left(branch, &agents), |unmerged| Ok(Some(unmerged)))?;
+                return Ok(Some(More::Unknown(unknown, also.map(Box::new))));
+            }
         };
         if linked.is_some() || unmerged.is_some() {
             return Ok(linked.or(unmerged));
@@ -305,8 +307,13 @@ impl Place {
     }
 
     /// A short sum of all that `lost` says, which changes with any commit, there or on GitHub, with what is in its files, with a hold,
-    /// and with its pull request.
+    /// and with its pull request. Fails while a worker's file can't be read: that is the reason then, and what else speaks for the topic
+    /// isn't said, such as what the user wrote to its lead.
     pub fn state(&self, tree: &Tree, branch: &str) -> Result<String> {
+        let (_, agents) = turns::in_tree(&tree.path, tree.lead(), &HashSet::new())?;
+        if let Some(file) = unread(&known(&agents)) {
+            return Err(Failed::new(file, Why::Broken("this file of a worker can't be read".to_owned())));
+        }
         let at = At(&tree.path);
         let mut sum = Sum(Sha256::new());
         sum.add(at.head()?.as_bytes());
@@ -366,6 +373,17 @@ impl Place {
             There::Newer
         }
     }
+}
+
+/// What is written down of each, read once for all that is asked of it: a file can break at any moment.
+fn known(agents: &[Its]) -> Vec<(&Its, Notes)> {
+    agents.iter().map(|its| (its, turns::last_known(Path::new(&its.file)))).collect()
+}
+
+/// The file of a worker that can't be read.
+fn unread(known: &[(&Its, Notes)]) -> Option<String> {
+    let its = known.iter().find(|(its, notes)| its.agent != its.lead && matches!(notes, Notes::Broken));
+    its.map(|(its, _)| its.file.clone())
 }
 
 /// The one that a worktree is on, if that can be told.

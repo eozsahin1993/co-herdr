@@ -126,8 +126,8 @@ pub enum More {
     Branch(String),
     /// Its conversation has that open pull request, or a worker's has: it can have opened it, or only named it.
     Linked(i64, String),
-    /// Its conversations can't be asked for any.
-    Unknown(Unknown),
+    /// Its conversations can't be asked for any. With what else there is: the user decides by all of it.
+    Unknown(Unknown, Option<Box<More>>),
     /// It isn't through, or the user has the last word with it, as those words say.
     Left(String),
 }
@@ -148,7 +148,7 @@ impl Reason {
             Reason::Merged(_, None) => Verdict::Done,
             Reason::Merged(_, Some(More::Unread(_) | More::Pull(..))) => Verdict::Keep,
             // Whoever names a topic to remove may do so by an earlier look, at which nothing was unknown.
-            Reason::Merged(_, Some(More::Unknown(_))) => Verdict::Ask,
+            Reason::Merged(_, Some(More::Unknown(..))) => Verdict::Ask,
             Reason::Merged(..) => Verdict::Read,
             _ => Verdict::Keep,
         }

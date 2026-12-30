@@ -473,6 +473,9 @@ what_nobody_can_tell_of_its_conversations_is_left_to_the_user() {
   rm "$turns"/feat-x-spare.json*
   printf '{"type":"pr-link","prNumber":8,"prRepo' >>"$chats/abc-1.jsonl"; is_asked "the conversation abc-1: a line of it is broken"
   linked example/down 8; is_asked "example/down, gh repo view: HTTP 502: Bad Gateway (https://api.github.com/graphql)"
+  # The user decides by all that there is.
+  cp "$turns/feat-x.json" "$T/through"; jq -c '.handover = {state: "stuck", at: 1772409600, turn: 1}' "$T/through" >"$turns/feat-x.json"
+  passes "$sweep"; has "ask "; has "(https://api.github.com/graphql). Also, its lead handed over as stuck at "; cp "$T/through" "$turns/feat-x.json"
   # The same of a lead's own file, if that lead asks for itself. Of any other the verdict says so anyway.
   linked example/other 8; : >"$turns/feat-x.json"; passes "$sweep"; has "read "; has "but nobody knows whether the user wrote to feat-x"
   exits 1 "$sweep" --check w1 --but w1; has "feat-x: not finished ($nobody: what the hook of feat-x wrote down can't be read"
@@ -486,10 +489,14 @@ the_file_of_a_worker_that_cannot_be_read_keeps_it() {
   local how turns chats
   mark() { bash -c 'source "$0"; turn_unknown "$1"' "$root/skills/heel-watch/turn.sh" "$1"; }
   with_a_conversation; linked example/other 8
+  # It can't be dropped before that, also not as the user has seen it earlier.
+  commit "$path"; exits 1 "$sweep" --check feat-x; local state=${out##*state: }; [[ $state =~ ^[0-9a-f]{12}$ ]] || fail "no state: $out"
+  : >"$turns/feat-x-tests.json"; passes "$sweep" --drop feat-x "$state"; has "left alone"; not_called "worktree remove"; git merge -q feat/x; git push -q origin main feat/x
   local why="nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are settled, delete that: $turns/feat-x-tests.json"
   for how in : mark; do
     : >"$turns/feat-x-tests.json"; $how "$turns/feat-x-tests.json"; verdict keep feat/x "$why"
     passes "$sweep" --remove-done; equals "$out" ""; passes "$sweep" --remove feat-x; not_called "worktree remove"; exits 1 "$sweep" --check feat-x; has "not finished ($why)"
+    has "so it can't be dropped"; lacks "state:"
   done
   # As it says.
   rm "$turns"/feat-x-tests.json*; verdict "done" feat/x "all in main"
