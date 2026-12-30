@@ -107,21 +107,6 @@ turn_open() { [[ $(turn_read "$1" '.turn != null and .turn.ended == null') == tr
 # a turn, or as it waited for a job of its own, which ends with it. Not if the user closed it then.
 turn_unfinished() { [[ $(turn_read "$1" unfinished) == true ]]; }
 
-# turn_left_open <file>: why its lead isn't through, although all that it did is merged, or nothing: it was cut off, or its next turn
-# comes by itself; or it waits for the coordinator, who has read what it handed over at best, but not answered. Whatever came
-# after a ready is no matter: that is merged too. One without a file is through, as nobody ever knows more of it.
-turn_left_open() {
-  [[ -e $1 ]] || return 0
-  local why
-  why=$(turn_now "$1" 'if unfinished then "its lead was in the middle of its work, or waits for a job or a wake-up of its own"
-    elif .handover.state == "ready" then "through"
-    elif .handover != null then "its lead handed over as \(.handover.state) at \(.handover.at | at), and waits for the coordinator"
-    elif .owed == true then "its lead has yet to hand over what the coordinator last asked it for"
-    else "through" end')
-  [[ -n $why ]] || why="nobody knows whether its lead is through, as what its hook wrote down can't be read: $1"
-  [[ $why == through ]] || echo "$why"
-}
-
 # turn_find <agent>: its file in this repo, for one that herdr doesn't know any more. Nothing if there is none.
 turn_find() {
   local common file

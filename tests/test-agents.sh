@@ -62,12 +62,8 @@ one_that_herdr_knows_and_we_dont_is_read_as_claude() {
 
 a_missing_file_never_reads_as_no_job() {
   with_other; rm "$copy/agents/claude.sh"
-  worktree feat/x; workspace w1 "$path" feat-x
-  git -C "$path" commit -q --allow-empty -m work
-  git -C "$repo" merge -q --ff-only feat/x; git -C "$repo" push -q
-  screen w1 "nothing"
-  passes "$copy/skills/heel-cleanup/sweep.sh"
-  has "background job running"
+  agent w1 feat-x idle; screen w1 "nothing"
+  exits 1 "$copy/skills/heel-watch/wait-agent.sh" feat-x; has "feat-x gone"
 }
 
 check one_that_the_program_doesnt_know_starts_nothing

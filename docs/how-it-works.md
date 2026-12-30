@@ -215,16 +215,17 @@ sweep-loop.sh                  # remove what's "done" every hour, until the sess
 |---|---|
 | `done` | everything is in the default branch, or in its merged pull request |
 | `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, a branch with nothing committed yet, or a pull request that its lead has open from another branch |
-| `read` | its branch is merged, but its lead waits for the coordinator or was cut off, you wrote to it or a worker, or it has commits in another branch that isn't merged: the coordinator reads that first |
-| `ask` | commits in no merged pull request, so only you can say they're abandoned |
+| `read` | its branch is merged, but its lead waits for the coordinator or was cut off, you wrote to it or a worker, it has commits in another branch that isn't merged, or its conversation names an open pull request from another branch: the coordinator reads that first |
+| `ask` | commits in no merged pull request, or nobody can tell whether its lead has another one open, as when its conversation is gone: only you can say that it's no loss |
 
-The coordinator sweeps at each start and after every merge. In between, `sweep-loop.sh` does it every hour. It's a plain
-script, so it costs no tokens. It leaves alone any worktree with a tab whose agent is working or blocked. A worktree stays
+The coordinator sweeps at each start and after every merge. In between, `sweep-loop.sh` does it every hour. No Claude runs
+for it, so it costs no tokens. It leaves alone any worktree with a tab whose agent is working or blocked. A worktree stays
 only while something in it is open, including anything that waits on you.
 
 A lead can have more to do than its worktree's branch shows. So `sweep.sh` also looks at every branch that was checked out there, at those
 that the lead had reviewed elsewhere, as in a clone or a second worktree, which `review.sh` notes as `branch.<branch>.coordLead`, at the open pull requests that its session and its workers' have worked with, which Claude Code notes in the conversation, and at what its hook has written
-down about its turns.
+down about its turns. Claude Code also notes one whose address was only printed. So an open pull request from a branch that is known to be the
+lead's keeps the worktree, and one that only the conversation names is for the coordinator to read.
 
 `/heel cleanup` runs `cleanup.sh`, which finds out where you typed it. A lead that runs it is working itself, so it only checks,
 and leaves the rest to a small process of its own. Once the lead's turn is over, that has `sweep.sh` check everything again,

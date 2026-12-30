@@ -1,1 +1,201 @@
-//! See ../mod.rs.
+//! What sweep.sh goes by, and how it says it. What it finds in a repository, and what it removes, is in tests/test-sweep.sh, with the
+//! real git: no made-up one would show what a worktree or a branch really loses.
+
+use super::logic::{
+    call, find, is_free, since, status_without, turn_of, Call, How, Judged, Lost, More, Reason, There, Tree, Unknown, Use,
+    Verdict,
+};
+use super::logic::{Did, Did::Removed};
+use super::view;
+use crate::shared::agent::Agent;
+use crate::world::World;
+use serde_json::{json, Value};
+
+fn agents(all: &[Value]) -> Vec<Agent> {
+    let w = World::new();
+    w.list("agents").extend(all.iter().cloned());
+    crate::ask::herdr::agents().unwrap()
+}
+
+fn agent(space: &str, pane: &str, status: &str) -> Value {
+    json!({"workspace_id": space, "pane_id": pane, "agent_status": status})
+}
+
+fn tree(space: &str, label: &str) -> Tree {
+    Tree { space: space.into(), label: label.into(), path: format!("/worktrees/{label}"), status: "idle".into() }
+}
+
+#[test]
+fn it_does_only_what_it_was_told() {
+    for (words, told) in [
+        (&[] as &[&str], Some(Call::List)),
+        (&["", "x"], Some(Call::List)),
+        (&["--remove", "a", "b"], Some(Call::Remove(vec!["a", "b"]))),
+        (&["--remove"], None),
+        (&["--remove-done"], Some(Call::RemoveDone)),
+        (&["--remove-done", "a"], None),
+        (&["--check", "a"], Some(Call::Check("a", None))),
+        (&["--check", "a", "--but", "p1"], Some(Call::Check("a", Some("p1")))),
+        (&["--check", "a", "--but", ""], Some(Call::Check("a", None))),
+        (&["--check", "a", "--but"], None),
+        (&["--drop", "a", "123"], Some(Call::Drop("a", "123"))),
+        (&["--drop", "a", ""], None),
+        (&["--drop", "a"], None),
+        (&["--force"], None),
+    ] {
+        assert_eq!(call(words), told, "{words:?}");
+    }
+}
+
+/// A name that is somebody else's too is never a safe guess.
+#[test]
+fn a_name_finds_one_topic_or_none() {
+    let trees = [tree("w1", "feat-x"), tree("w2", "feat-y"), tree("w3", "feat-y"), tree("w4", "w1")];
+    let branch = |tree: &Tree| (tree.space == "w1").then(|| "fix/x".to_owned());
+    let found = |name: &str| find(&trees, name, branch).map(|tree| tree.space.as_str());
+    assert_eq!(found("feat-x"), Some("w1"));
+    assert_eq!(found("feat/x"), Some("w1"));
+    assert_eq!(found("fix/x"), Some("w1"));
+    assert_eq!(found("fix-x"), Some("w1"));
+    assert_eq!(found("w1"), Some("w1")); // and not the one that is called so
+    assert_eq!(found("w3"), Some("w3"));
+    for none in ["feat-y", "feat/y", "", "feat", "w", "/"] {
+        assert_eq!(found(none), None, "{none}");
+    }
+}
+
+/// Only one of all of these goes by itself.
+#[test]
+fn what_is_open_decides() {
+    let all = || Reason::Merged(How::AllIn, None);
+    let but = |more: More| Reason::Merged(How::AllIn, Some(more));
+    assert_eq!(all().verdict(), Verdict::Done);
+    assert_eq!(Reason::Merged(How::Pull(7), None).verdict(), Verdict::Done);
+    for keep in [
+        Reason::InUse(Use::Working { others: false }),
+        Reason::InUse(Use::Base(8)),
+        Reason::Uncommitted,
+        Reason::Hold,
+        Reason::Open(7),
+        Reason::Detached,
+        Reason::NothingYet,
+        but(More::Pull(8, "feat/y".into())),
+    ] {
+        assert_eq!(keep.verdict(), Verdict::Keep, "{keep:?}");
+    }
+    for ask in [Reason::MoreOnGitHub, Reason::NotMerged, but(More::Unknown(Unknown::Asked("no answer".into())))] {
+        assert_eq!(ask.verdict(), Verdict::Ask, "{ask:?}");
+    }
+    for read in [More::Branch("feat/y".into()), More::Linked(8, "feat/y".into()), More::Left("it was cut off".into())] {
+        assert_eq!(but(read).verdict(), Verdict::Read);
+    }
+}
+
+#[test]
+fn the_others_status_is_that_of_the_busiest() {
+    for (others, status) in [
+        (&["idle", "done"] as &[&str], "idle"),
+        (&[], "idle"),
+        (&["idle", "unknown"], "unknown"),
+        (&["unknown", "blocked"], "blocked"),
+        (&["blocked", "working", "idle"], "working"),
+    ] {
+        let others = others.iter().enumerate().map(|(n, status)| agent("w1", &format!("p{n}"), status));
+        let all: Vec<_> = others.chain([agent("w1", "me", "working"), agent("w2", "p9", "working")]).collect();
+        assert_eq!(status_without(&agents(&all), "w1", "me"), status);
+    }
+}
+
+/// The hourly round knows nothing of a topic, so it leaves one alone in which herdr can't tell what an agent does.
+#[test]
+fn a_topic_is_free_once_nobody_there_is_busy() {
+    for (status, named, by_itself) in [
+        ("idle", true, true),
+        ("done", true, true),
+        ("unknown", true, false),
+        ("working", false, false),
+        ("blocked", false, false),
+    ] {
+        let all = agents(&[agent("w1", "p1", "idle"), agent("w1", "p2", status), agent("w2", "p3", "working")]);
+        assert_eq!((is_free(&all, "w1", true), is_free(&all, "w1", false)), (named, by_itself), "{status}");
+    }
+    assert!(is_free(&[], "w1", false));
+    let odd = agents(&[json!({"workspace_id": "w1", "pane_id": "p1"})]);
+    assert!(is_free(&odd, "w1", true) && !is_free(&odd, "w1", false));
+}
+
+#[test]
+fn another_turn_has_another_number() {
+    let mut its = agent("w1", "p1", "idle");
+    assert_eq!(turn_of(&agents(&[its.clone()]), "p1"), "p1 none");
+    its["completion_seq"] = json!(5);
+    assert_eq!(turn_of(&agents(&[its.clone()]), "p1"), "p1 5");
+    assert_eq!(turn_of(&agents(&[its]), "p2"), "p2 gone");
+}
+
+#[test]
+fn only_a_time_settles_what_the_user_wrote() {
+    assert_eq!(since(Some("1772409600")), 1_772_409_600.0);
+    for none in [None, Some(""), Some("soon"), Some("-5"), Some("1e9")] {
+        assert_eq!(since(none), 0.0, "{none:?}");
+    }
+}
+
+#[test]
+fn each_topic_has_a_line() {
+    let line = |reason: Reason, branch: Option<&str>| {
+        view::line(&tree("w1", "feat-x"), Some(&Judged { branch: branch.map(str::to_owned), reason }), "main")
+    };
+    let columns = |verdict: &str, branch: &str, why: &str| format!("{verdict:<5} w1     {:<36} {branch:<40} {why}", "feat-x");
+    assert_eq!(line(Reason::Merged(How::AllIn, None), Some("feat/x")), columns("done", "feat/x", "all in main"));
+    assert_eq!(line(Reason::Detached, None), columns("keep", "(detached)", "detached HEAD: look at it yourself"));
+    assert_eq!(view::line(&tree("w1", "feat-x"), None, "main"), columns("keep", "?", "can't tell what's open in it"));
+    let unknown = Unknown::Agent("feat-x-tests".into(), "/turns/feat-x-tests.json".into());
+    assert_eq!(
+        line(Reason::Merged(How::Pull(7), Some(More::Unknown(unknown))), Some("feat/x")),
+        columns(
+            "ask",
+            "feat/x",
+            "pull request #7 is merged, but nobody can tell whether its lead has another pull request open: what the hook of \
+             feat-x-tests wrote down can't be read: /turns/feat-x-tests.json"
+        )
+    );
+}
+
+/// The files first, only so many of each, and nothing that a terminal would take for more than text.
+#[test]
+fn it_says_all_that_would_be_lost() {
+    let many = |what: &str, n: usize| (1..=n).map(|n| format!("{what}{n}")).collect::<Vec<_>>();
+    let mut ignored = vec!["built/".to_owned()];
+    ignored.extend(many("i", 41));
+    let lost = Lost { files: many("?? f", 21), ignored, commits: vec!["abc one\u{1b}[31m".into()], pull: Some(7), hold: true };
+    let said = view::would_lose(&lost, "main", "0123456789ab");
+    let lines: Vec<&str> = said.lines().collect();
+    assert_eq!(lines[..3], ["dropping it would lose:", "uncommitted files, 21:", "  ?? f1"]);
+    assert_eq!(lines[22..24], ["files and folders that git ignores, 42:", "  i1"]);
+    assert!(!said.contains("f21") && !said.contains("i41") && !said.contains("built/") && !said.contains('\u{1b}'));
+    let end = [
+        "pull request #7: GitHub closes it, as its branch goes",
+        "it's on hold: the user is talking with its lead, or wants it kept",
+        "state: 0123456789ab",
+    ];
+    assert_eq!(lines[lines.len() - 3..], end);
+    assert_eq!(view::would_lose(&Lost::default(), "main", "0"), "dropping it would lose:\nnothing\nstate: 0");
+}
+
+#[test]
+fn it_says_what_became_of_it() {
+    let said = |did: Did| view::did(&tree("w1", "feat-x"), &did, "main");
+    let own: Vec<String> = (1..=12).map(|n| format!("n{n}")).collect();
+    assert_eq!(
+        said(Removed { here: true, there: There::Newer, own }),
+        "w1 feat-x: removed, local branch deleted, remote branch kept: it got new commits meanwhile, ignored files that only it had: \
+         n1, n2, n3, n4, n5, n6, n7, n8, n9, n10 and 2 more"
+    );
+    assert_eq!(said(Removed { here: false, there: There::Not, own: vec![] }), "w1 feat-x: removed");
+    let left = Judged { branch: Some("feat/x".into()), reason: Reason::Merged(How::AllIn, Some(More::Branch("feat/y".into()))) };
+    assert_eq!(
+        said(Did::Left(left)),
+        "w1 feat-x: read (all in main, but its lead has feat/y too, with commits in no merged pull request), left alone"
+    );
+}

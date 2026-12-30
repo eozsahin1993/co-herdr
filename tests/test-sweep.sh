@@ -359,6 +359,30 @@ a_lead_that_goes_on_in_another_branch_keeps_its_worktree() {
   passes "$sweep" --remove w1; has "w1 feat-x: removed"; equals "$(git rev-parse origin/feat/y)" "$tip"
 }
 
+# In a topic whose lead has a pull request open from another branch, each question to git, GitHub and herdr gets no answer once.
+whatever_fails_nothing_open_goes() {
+  local name its with at real; real=$(command -v git)
+  goes_on; git -C "$path" switch -q feat/x; mkdir "$T/bin"
+  for name in git gh herdr; do
+    its="$root/tests/fakes/$name" with=1; [[ $name != git ]] || its=$real with=128
+    cat >"$T/bin/$name" <<FAILS
+#!/bin/bash
+at=\$((\$(<"$T/at") + 1)); echo "\$at" >"$T/at"
+if [[ \$at == "\$FAILS_AT" ]]; then echo "$name \$*" >"$T/failed"; exit $with; fi
+exec "$its" "\$@"
+FAILS
+    chmod +x "$T/bin/$name"
+  done
+  for at in {1..90}; do
+    echo 0 >"$T/at"; rm -f "$T/failed"
+    FAILS_AT=$at PATH="$T/bin:$PATH" run "$sweep" --remove-done
+    [[ -e $T/failed ]] || break
+    [[ -e $path ]] || fail "it's gone, as this failed: $(<"$T/failed")"
+  done
+  (( at > 20 && at < 90 )) || fail "it asked $at times"
+  not_called "worktree remove"
+}
+
 # It worked on that one in a clone, so git has no trace of it in the worktree. But its reviewer read it from there.
 a_branch_that_it_only_had_reviewed_is_its_own_too() {
   topic; agent w1 feat-x idle; merged_by_hand; git branch -q feat/y; git branch -q feat/z
@@ -515,6 +539,7 @@ check remove_leaves_a_working_worker
 check remove_done_leaves_one_on_hold
 check remove_done_goes_on_after_one_that_fails
 check a_lead_that_goes_on_in_another_branch_keeps_its_worktree
+check whatever_fails_nothing_open_goes
 check a_branch_that_it_only_had_reviewed_is_its_own_too
 check a_pull_request_in_its_conversation_is_left_to_the_coordinator
 check what_nobody_can_tell_of_its_conversations_is_left_to_the_user

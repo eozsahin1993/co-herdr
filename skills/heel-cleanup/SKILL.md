@@ -32,8 +32,8 @@ It lists each topic's worktree with a verdict:
 |---|---|---|
 | `done` | everything is in the default branch, or in its merged pull request | remove it, unless something from it still waits on the user |
 | `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, a branch with nothing committed yet, or a pull request that its lead has open from another branch | leave it |
-| `read` | its branch is merged, but its lead waits for you or was cut off, the user wrote to it or a worker since you did, or it has commits in another branch that isn't merged | read what it says, with `wait-agent.sh <lead> --now` of the heel-watch skill. If it has more to do, tell it, and leave it. If all is settled, remove it by its name. Its other branches stay |
-| `ask` | commits in no merged pull request, like a pull request closed without merging | ask the user before removing it |
+| `read` | its branch is merged, but its lead waits for you or was cut off, the user wrote to it or a worker since you did, it has commits in another branch that isn't merged, or its conversation names an open pull request from another branch | read what it says, with `wait-agent.sh <lead> --now` of the heel-watch skill. If it has more to do, tell it, and leave it. If all is settled, remove it by its name. Its other branches stay |
+| `ask` | commits in no merged pull request, like a pull request closed without merging. Or nobody can tell whether its lead has another one open, as when its conversation is gone | ask the user before removing it: only `--drop` does that, as below |
 
 Below the list, and after a removal, it prints the topics that can go on or start now (`go`, `ask`, `start`): the
 heel-watch skill says what to do with those.

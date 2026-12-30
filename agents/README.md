@@ -57,7 +57,6 @@ Write `<kind>.sh` with these, and look at `claude.sh`. What is in both files has
 | `agent_shows_background_job` | as `shows_job`: succeeds if the screen on stdin shows one |
 | `agent_question` | as `question`: prints the question that the screen on stdin shows, or fails |
 | `agent_close_question` | as `closes_question` |
-| `agent_pulls <conversation>` | as `pulls`: prints them, a line each: `owner/repo` and the number |
 
 ### With the real one
 

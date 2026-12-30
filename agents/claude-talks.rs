@@ -343,7 +343,6 @@ mod tests {
         talk(&w, "a2", "/code/app", 100, &[]);
         for (id, pulls) in [("a1", "me/app 3\nme/app 7\nyou/web 1"), ("a2", "")] {
             assert_eq!(pulls_of(id).unwrap(), pulls);
-            assert_eq!(shell(r#"agent_pulls "$1""#, &[id], "").1, pulls);
         }
     }
 
@@ -352,7 +351,7 @@ mod tests {
         Ok(pulls.into_iter().map(|(repo, number)| format!("{repo} {number}")).collect::<Vec<_>>().join("\n"))
     }
 
-    /// Its worktree would be removed, with a pull request open. The shell says none there.
+    /// Its worktree would be removed, with a pull request open.
     #[test]
     fn where_a_pull_request_can_be_missing_it_says_so() {
         let w = World::new();
