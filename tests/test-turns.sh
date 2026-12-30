@@ -58,15 +58,17 @@ without_the_program_nobody_knows_who_wrote() {
 a_hook_is_ended_while_it_gets_the_program() {
   lead; asks; cp "$TURN_FILE" "$T/kept"; local copy how began=$SECONDS its i; without_the_program; mkdir "$T/bin"; echo '{"hook_event_name": "Stop"}' >"$T/input"
   printf '#!/bin/sh\necho $$ >"%s.new"; mv "%s.new" "%s"\nexec sleep 30\n' "$T/hangs" "$T/hangs" "$T/hangs" >"$T/bin/curl"; chmod +x "$T/bin/curl"
+  # The second time comes while it leaves its mark.
+  printf '#!/bin/sh\nsleep 0.4\nexec "%s" "$@"\n' "$(command -v mktemp)" >"$T/bin/mktemp"; chmod +x "$T/bin/mktemp"
   # By itself, with all that it has started, and twice in a row. Then the download is over too.
-  for how in alone=1 alone= again=0.003 again=0.003 again=0.003; do
+  for how in alone=1 alone= again=0.2; do
     again; is_known; rm -f "$T/hangs"; ( export "${how?}"; ended_at "$T/hangs" "$hook" ); nobody_knows "$how"
     its=$(cat "$T/hangs"); for (( i = 0; i < 40; i++ )); do kill -0 "$its" 2>/dev/null || break; sleep 0.05; done
     ! kill -0 "$its" 2>/dev/null || fail "the download goes on: $how"
   done
   (( SECONDS - began < 20 )) || fail "it waited for the download"
   # Once the program is there, it writes that down by itself.
-  rm "$T/bin/curl"; publish "$copy"; again; local has program; locked
+  rm "$T/bin/curl" "$T/bin/mktemp"; publish "$copy"; again; local has program; locked
   program=$(bash -c 'source "$1"; echo "$program"' _ "$copy/dashboard/binary.sh"); [[ ! -e $program ]] || fail "it's there"
   "$hook" <"$T/input" >"$T/answer" 2>&1 & its=$!
   until [[ -x $program ]]; do sleep 0.05; done; sleep 0.7
