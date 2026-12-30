@@ -23,9 +23,11 @@ set -uo pipefail
 begun=false; if [[ ${1:-} == begun ]]; then begun=true; fi
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 0
 input=$(cat)
+# Nothing ends it halfway, as when the session ends: it's over in a moment, and what has happened is to be written down.
+$begun || trap '' HUP INT TERM
 
 answers=""
-$begun || answers=$("$here/../heel-review/hook.sh" <<<"$input" 2>/dev/null) || answers=""
+$begun || answers=$(trap - HUP INT TERM; "$here/../heel-review/hook.sh" <<<"$input" 2>/dev/null) || answers=""  # it asks herdr, which may not answer
 # say [<JSON>]: all the answers as one, as Claude Code reads only one. Exits.
 say() {
   answers+=${1:-}
@@ -40,6 +42,7 @@ if [[ -n $answers && $(jq -s 'any(.[]; .decision == "block")' <<<"$answers") == 
 # JSON, with <conversation> where the id goes.
 how_to_start() {
   local id arg command=() start=${TURN_START:-}
+  trap - HUP INT TERM  # herdr may not answer
   id=$(jq -r '.session_id // empty' <<<"$input")
   [[ -n $id && -n ${HERDR_PANE_ID:-} && -n $start ]] || return 0
   while IFS= read -r arg; do command+=("$arg"); done < <(jq -r --arg id "$id" '.[] | if . == "<conversation>" then $id else . end' <<<"$start")
@@ -61,7 +64,7 @@ fi
 
 # shellcheck source=skills/heel-watch/turn.sh
 source "$here/turn.sh"
-event=$(jq -r 'if .agent_id then "" else .hook_event_name // "" end' <<<"$input" 2>/dev/null) || say  # not a subagent's
+event=$(jq -r 'if .agent_id then "" else .hook_event_name // "" end' <<<"$input" 2>/dev/null) || { turn_unknown "$TURN_FILE"; say; }  # not a subagent's
 
 # Who wrote: what isn't known to be from someone else is the user's. The hook gets only the text. What Claude Code itself
 # types goes by how it begins, or, for what the agent has scheduled, by being the same as in its list at the end of the turn before.
@@ -102,7 +105,7 @@ filter='$with as $e | .agent = $agent | .role = $role
       elif $by == "lead" then .owed = true | .ordered = now
       elif $by == "user" then .owed = false | .user_wrote = now else . end
   elif $e.hook_event_name == "PostToolUse" then
-    ($e.tool_response | objects | .annotations) as $notes
+    ([$e.tool_response | objects | .annotations][0]) as $notes
     | .answers = ((.answers // []) + [$e.tool_response | objects | .answers | objects | to_entries[] | .key as $q
         | {at: now, question: .key, answer: ([(.value | if type == "array" then join(", ") else tostring end), ($notes | objects | .[$q]? | objects | .notes // empty)] | join(" · "))}])[-20:]
   elif $e.hook_event_name == "SessionEnd" and .turn != null and $e.reason == "prompt_input_exit" then .turn.left = now
@@ -112,7 +115,15 @@ filter='$with as $e | .agent = $agent | .role = $role
   else . end'
 agent=${TURN_FILE##*/}; agent=${agent%.json}
 role=lead; [[ -z ${HEEL_WORKER:-} ]] || role=worker
-change() { turn_change "$TURN_FILE" "$1" "$input" --arg agent "$agent" --arg role "$role" --arg pid "${CLAUDE_PID:-}" --arg began "$([[ -z ${CLAUDE_PID:-} ]] || started "$CLAUDE_PID")"; }
+failed=false
+change() {
+  turn_change "$TURN_FILE" "$1" "$input" --arg agent "$agent" --arg role "$role" --arg pid "${CLAUDE_PID:-}" --arg began "$([[ -z ${CLAUDE_PID:-} ]] || started "$CLAUDE_PID")" \
+    || { failed=true; return 1; }
+}
+
+# note: what has happened goes into the file. If that can't be done, nobody is to go by what is there: it isn't so any more. It isn't
+# tried a second time: the first may have waited long, and there are 20 seconds for all.
+note() { { ! $failed && change "$filter"; } || turn_unknown "$TURN_FILE"; }
 
 # held: whether the topic is on hold, as when the user talks with its lead.
 held() {
@@ -133,8 +144,10 @@ if $begun; then
 fi
 
 case $event in
-  SessionStart|SessionEnd|UserPromptSubmit|StopFailure|Interrupt) change "$filter" ;;
-  PostToolUse) if [[ $(jq -r .tool_name <<<"$input") == AskUserQuestion ]]; then change "$filter"; fi ;;
+  SessionStart|UserPromptSubmit|StopFailure|Interrupt) note ;;
+  # Any other end of a session changes nothing that somebody goes by.
+  SessionEnd) if [[ $(jq -r .reason <<<"$input") == prompt_input_exit ]]; then note; else change "$filter" || true; fi ;;
+  PostToolUse) if [[ $(jq -r .tool_name <<<"$input") == AskUserQuestion ]]; then note; fi ;;
   Stop)
     # Not by stop_hook_active, which is also true for a turn that a hook began, as after a restart.
     if [[ $role == lead ]] \
@@ -146,7 +159,7 @@ case $event in
       # on: a refusal would look like an error in the pane.
       say "$(jq -nc --arg handover "$here/handover.sh" '{hookSpecificOutput: {hookEventName: "Stop", additionalContext: "The coordinator waits for this topic, and only hears what you hand over at the end of a turn: an earlier handover no longer counts once you had another turn or commit. Run \($handover) ready, answered or stuck: without anything else it says what each needs. Then end your turn with your report in plain words again, as the user reads it here. If you aren'"'"'t finished, go on. If the user has to decide something, ask with the AskUserQuestion tool."}}')"
     fi
-    change "$filter"
+    note
     how_to_start ;;
 esac
 say
