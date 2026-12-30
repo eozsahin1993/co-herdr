@@ -30,6 +30,13 @@ run_program() {
 fetch_later() {
   local tried="$program_dir/bin/tried"
   [[ ! -x $program && -z $(find "$tried" -mmin -2 2>/dev/null) ]] || return 0
-  mkdir -p "$program_dir/bin" && touch "$tried" || return 0
+  mkdir -p "$program_dir/bin" && : >"$tried" || return 0
   "$program_dir/fetch.sh" </dev/null >/dev/null 2>&1 &
+}
+
+# fetch_failed: whether this version of it couldn't be had in the last two minutes, whoever tried. For what runs again and again and
+# would fetch it right here each time, as Claude Code's hooks would until CI has published it.
+fetch_failed() {
+  local tried="$program_dir/bin/tried"
+  [[ $(cat "$tried" 2>/dev/null) == "failed $program_key" && -n $(find "$tried" -mmin -2 2>/dev/null) ]]
 }

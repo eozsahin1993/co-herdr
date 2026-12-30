@@ -26,14 +26,14 @@ without_the_program() {
   cp -R "$root"/dashboard/{*.sh,Cargo.*,src} "$copy/dashboard/"; hook="$copy/skills/heel-watch/hook.sh"
   export HEEL_FETCH_PAUSE=0 HEEL_PANES_URL="file://$T/none"
 }
-# again: its file is as it was kept.
-again() { rm -f "$TURN_FILE" "$TURN_FILE".unknown.*; cp "$T/kept" "$TURN_FILE"; }
+# again: its file is as it was kept, and nobody has asked for the program yet.
+again() { rm -f "$TURN_FILE" "$TURN_FILE".unknown.* "$copy/dashboard/bin/tried"; cp "$T/kept" "$TURN_FILE"; }
 without_the_program_nobody_knows_who_wrote() {
   lead; asks; cp "$TURN_FILE" "$T/kept"; local copy; without_the_program
   local one wrote='{"hook_event_name": "UserPromptSubmit", "prompt": "wait"}'
   # What it wouldn't have written down either changes nothing.
   for one in '{"hook_event_name": "SessionEnd", "reason": "other"}' '{"hook_event_name": "Stop", "agent_id": "a"}' '{"hook_event_name": "PostToolUse", "tool_name": "TaskStop"}'; do
-    exits 1 "$hook" <<<"$one"; is_known; cmp "$T/kept" "$TURN_FILE" || fail "it changed: $one"
+    again; exits 1 "$hook" <<<"$one"; is_known; cmp "$T/kept" "$TURN_FILE" || fail "it changed: $one"
   done
   for one in "$wrote" '{"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion"}' '{"hook_event_name": "SessionStart", "source": "clear"}' '{"hook_event_name": "UserPromptSubmit"' "" \
     '{"hook_event_name": "UserPromptSubmit", "prompt": "From the coordinator: go on"}' '{"hook_event_name": "UserPromptSubmit", "prompt": "<task-notification>it ended"}' \
@@ -44,14 +44,36 @@ without_the_program_nobody_knows_who_wrote() {
   again; rm "$TURN_FILE"; exits 1 "$hook" <<<"$wrote"; nobody_knows "without a file"
   again; HEEL_ONLY_IN=/nowhere exits 1 "$hook" <<<"$wrote"; is_known; cmp "$T/kept" "$TURN_FILE" || fail "it changed one that isn't its own"
   # Beside a session that a restart had cut off: it isn't woken into the old work, and what the user wrote meanwhile stays.
-  jq -c '.cut = 5' "$T/kept" >"$TURN_FILE"; cp "$TURN_FILE" "$T/cut"; TURN_BEGUN_AFTER=0 exits 1 "$hook" begun <<<'{"hook_event_name": "SessionStart", "source": "resume"}'; cmp "$T/cut" "$TURN_FILE" || fail "it changed"
-  exits 1 "$hook" <<<"$wrote"; publish "$copy"; TURN_BEGUN_AFTER=0 passes "$hook" begun <<<'{"hook_event_name": "SessionStart", "source": "resume"}'; nobody_knows begun; lacks "started again"
+  again; jq -c '.cut = 5' "$T/kept" >"$TURN_FILE"; cp "$TURN_FILE" "$T/cut"; TURN_BEGUN_AFTER=0 exits 1 "$hook" begun <<<'{"hook_event_name": "SessionStart", "source": "resume"}'; cmp "$T/cut" "$TURN_FILE" || fail "it changed"
+  passes "$hook" <<<"$wrote"; publish "$copy"; rm "$copy/dashboard/bin/tried"; TURN_BEGUN_AFTER=0 passes "$hook" begun <<<'{"hook_event_name": "SessionStart", "source": "resume"}'; nobody_knows begun; lacks "started again"
   passes "$hook" <<<'{"hook_event_name": "Stop"}'; [[ $(talks) == *"the user wrote to it at"* ]] || fail "$(talks)"
   # Where it comes right away, what isn't the user's word is written down as ever.
   rm "$copy"/dashboard/bin/heel-*; again; passes "$hook" <<<'{"hook_event_name": "Stop"}'; has '"hookEventName":"Stop"'
   rm "$copy"/dashboard/bin/heel-*; again; passes "$hook" <<<"$wrote"; is_known; equals "$(kept '[.turn.n, .turn.by, .user_wrote > .ordered]')" '[1,"user",true]'
   # The coordinator's next word ends that, as ever.
   asks; equals "$(talks)" ""
+}
+
+# Until CI has published it, each session would ask for it at each event, and say each time that it isn't there.
+without_the_program_it_asks_only_now_and_then() {
+  lead; asks; cp "$TURN_FILE" "$T/kept"; local copy one stop='{"hook_event_name": "Stop"}'; without_the_program; mkdir "$T/bin"
+  # shellcheck disable=SC2016  # for the script that it writes
+  printf '#!/bin/sh\necho >>"%s"\nPATH=${PATH#*:}; exec curl "$@"\n' "$T/asked" >"$T/bin/curl"; chmod +x "$T/bin/curl"; export PATH="$T/bin:$PATH"
+  asked() { equals "$(wc -l <"$T/asked" | tr -d ' ')" "$1"; }
+  exits 1 "$hook" <<<"$stop"; has "it isn't published yet"; asked 1
+  # What it can't write down leaves its mark as ever, above all a word of the user.
+  for one in "$stop" '{"hook_event_name": "UserPromptSubmit", "prompt": "wait"}' '{"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion"}' '{"hook_event_name": "SessionStart", "source": "clear"}' ""; do
+    rm -f "$TURN_FILE".unknown.*; is_known; passes "$hook" <<<"$one"; let_go; nobody_knows "$one"
+  done
+  rm "$TURN_FILE".unknown.*; passes "$hook" <<<'{"hook_event_name": "Stop", "agent_id": "a"}'; let_go; is_known
+  TURN_BEGUN_AFTER=0 passes "$hook" begun <<<'{"hook_event_name": "SessionStart", "source": "resume"}'; let_go; asked 1
+  # Two minutes later, or for another version, it asks again.
+  touch -t 200001010000 "$copy/dashboard/bin/tried"; exits 1 "$hook" <<<"$stop"; asked 2; passes "$hook" <<<"$stop"; asked 2
+  echo "// new" >>"$copy/dashboard/src/main.rs"; exits 1 "$hook" <<<"$stop"; asked 3
+  # What fetches it in the background says when it failed, and not while it's on its way.
+  fetches() { bash -c 'source "$1"; fetch_later; wait; ! fetch_failed || echo failed' _ "$copy/dashboard/binary.sh"; }
+  rm "$copy/dashboard/bin/tried"; equals "$(fetches)" failed; asked 4; equals "$(fetches)" failed; asked 4
+  rm "$copy/dashboard/bin/tried"; publish "$copy"; equals "$(fetches)" ""; again; passes "$hook" <<<"$stop"; has '"hookEventName":"Stop"'
 }
 
 # The session ends, or Claude Code's time for a hook is over, while the program is still on its way.
@@ -88,6 +110,11 @@ without_the_program_a_review_ends_first() {
     has "does not count"; equals "$(jq -r 'keys[]' <<<"$out")" systemMessage
   done
   (( SECONDS - began < 10 )) || fail "it waited for the download"; TURN_FILE=$file nobody_knows "a review that ended"
+  # Also if it couldn't be had just now.
+  mkdir -p "$copy/dashboard/bin"; bash -c 'source "$1"; echo "failed $program_key" >"$2"' _ "$copy/dashboard/binary.sh" "$copy/dashboard/bin/tried"
+  jq -c '.ended = null' "$T/again" >"$reviews/$CLAUDE_PID-11.json"; rm "$TURN_FILE".unknown.*
+  PATH="$T/bin:$PATH" REVIEW_WAITS=1 passes "$hook" <<<"{\"hook_event_name\": \"Stop\", \"last_assistant_message\": \"verdict: ok\", \"transcript_path\": \"$T/chat.jsonl\"}"
+  has "does not count"; nobody_knows "a review that ended, without asking for it"
 }
 
 # What the user wrote isn't lost either if the session ends while hook.sh still looks for the program.
@@ -381,6 +408,7 @@ check two_at_once_lose_nothing
 check a_file_of_another_version_isnt_read
 check a_reviewer_without_a_verdict_is_asked_for_it
 check without_the_program_a_review_ends_first
+check without_the_program_it_asks_only_now_and_then
 check a_hook_is_ended_while_it_gets_the_program
 check nothing_ends_it_before_the_program_runs
 check a_session_gets_one_hook_and_its_file

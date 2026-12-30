@@ -33,6 +33,7 @@ if [[ ${1:-} == --dry-run ]]; then echo "would download $from for this machine, 
 
 # fail <what happened> <what to do> [<exit status>]
 fail() {
+  { mkdir -p "$program_dir/bin" && echo "failed $program_key" >"$program_dir/bin/tried"; } 2>/dev/null || true  # see fetch_failed
   printf 'missing  the program that reads the settings and draws the panes: %s\n         %s\n' "$1" "$2" >&2
   exit "${3:-1}"
 }
