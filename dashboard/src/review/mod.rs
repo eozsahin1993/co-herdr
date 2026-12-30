@@ -1,0 +1,186 @@
+//! `heel review`: what a reviewer of a topic reads, all in one go, and what is kept of its verdict. What it does with which words is at
+//! the top of the heel-review skill's review.sh, which runs it. `heel review-hook` is Claude Code's hook that ends one: see hook.sh
+//! there.
+
+mod data;
+mod logic;
+mod view;
+
+use crate::ask::{git, github, reviews, set};
+use crate::shared::review::{Kind, Review, Verdict};
+use crate::start::Stop;
+use crate::{clone, print, text};
+use logic::{Call, Event};
+use serde_json::{json, Value};
+use std::io::{self, Read, Write};
+use std::process::exit;
+
+type Done = Result<(), Stop>;
+/// It says each thing as soon as it's so: GitHub can take a while.
+type Say<'a> = &'a mut dyn FnMut(&[u8]);
+
+pub fn run(words: &[&str]) -> ! {
+    let mut say = |text: &[u8]| drop(io::stdout().write_all(text)); // to a pipe that is gone: nobody reads it
+    if let Err(Stop(why, status)) = review(words, &mut say) {
+        eprintln!("{}{why}", if why == view::USAGE { "" } else { "review.sh: " });
+        exit(status)
+    }
+    exit(0)
+}
+
+fn review(words: &[&str], say: Say) -> Done {
+    let usage = || Stop(view::USAGE.to_owned(), 2);
+    match logic::call(words).ok_or_else(usage)? {
+        Call::Done(id, said) => Ok(done(id, said)?),
+        Call::Read(kind, branch) => {
+            let here = if branch.is_none() { data::branch_here()? } else { None };
+            read(&kind, branch.or(here.as_deref()).ok_or_else(usage)?, say)
+        }
+    }
+}
+
+// --- What a reviewer reads ---
+
+fn read(kind: &Kind, branch: &str, say: Say) -> Done {
+    if !git::is_name(branch) {
+        return Err(view::no_name(branch).into());
+    }
+    let change = data::look(branch)?;
+    let is_check = *kind == Kind::Check;
+    // The final check is of what would be merged: without a remote, or before a push, that is what is here.
+    let (first, second) = if is_check { (&change.pushed, &change.here) } else { (&change.here, &change.pushed) };
+    let commit = first.as_ref().or(second.as_ref()).ok_or_else(|| view::no_branch(branch))?;
+    let base = change.base.as_deref().ok_or_else(|| view::no_default(&change.into))?;
+    let tree = change.tree.as_deref();
+    if !is_check {
+        data::note_lead(branch, tree);
+    }
+    let pane = data::pane_of(branch, tree);
+    if is_check && pane.is_some() && pane == crate::ask::herdr::pane() {
+        return Err(view::is_coordinators(branch).into());
+    }
+    let label = |agent| view::label(agent, kind, commit);
+    let (id, shows) = data::begin(kind, branch, commit, change.repo.clone(), pane, label)?;
+    let mut line = |text: &str| say(format!("{text}\n").as_bytes());
+    if !shows {
+        line(view::NO_LABEL);
+    }
+    let script = clone().join("skills/heel-review/review.sh");
+    let done = set("HEEL_REVIEW_HOOK").is_none().then(|| script.to_string_lossy());
+    line(&view::head(&id, branch, commit, &change.into, done.as_deref()));
+    if is_check {
+        if let Some(here) = change.here.as_ref().filter(|here| *here != commit) {
+            line(&view::is_elsewhere(here));
+        }
+        line(&view::was_reviewed(git::At(&change.repo).mark(branch, "coordReviewed").as_deref()));
+        line(&view::title("The pull request"));
+        line(&view::pull(github::words_of(branch).ok().as_ref()));
+        line(&view::title("Its checks"));
+        line(&view::checks(github::outcomes_of(branch).ok().as_deref(), commit));
+    } else if let Some(tree) = tree.filter(|tree| data::has_more(tree)) {
+        line(&view::has_more(tree));
+    }
+    line(&view::title("Commits"));
+    say(&git::commits(base, commit)?);
+    say(format!("{}\n", view::title("Files")).as_bytes());
+    say(&git::changes(base, commit, &["--stat"])?);
+    let diff = git::changes(base, commit, &[])?;
+    let lines = diff.iter().filter(|c| **c == b'\n').count();
+    if lines > view::LONG {
+        say(format!("{}\n", view::is_long(lines, base, commit)).as_bytes());
+    } else {
+        say(format!("{}\n", view::title("Diff")).as_bytes());
+        say(&diff);
+    }
+    Ok(())
+}
+
+// --- How it ends ---
+
+fn done(id: &str, said: Option<Verdict>) -> Result<(), String> {
+    let review = reviews::read(id).ok_or_else(|| view::runs_not(id))?;
+    data::unlabel(id, &review);
+    let Some(said) = said else {
+        // Its reviewer may still go on and give a verdict: then that counts. The file goes with its process.
+        return reviews::write(id, &Review { ended: true, ..review }).map_err(|failed| failed.to_string());
+    };
+    // Until git has it. If that works at once, it's no matter whether this did.
+    let _ = reviews::write(id, &Review { said: Some(said.clone()), ..review.clone() });
+    data::keep(&review, &said).map_err(|_| view::ISNT_KEPT)?;
+    reviews::end(id);
+    Ok(())
+}
+
+/// In doubt it does nothing. A session that is killed runs no hook: then the label ends with it.
+pub fn hook() -> ! {
+    let mut input = vec![];
+    let _ = io::stdin().read_to_end(&mut input);
+    let input = text::json(&String::from_utf8_lossy(&input)).unwrap_or_default();
+    ended(&Event(&input)).iter().for_each(|answer| print(&answer.to_string()));
+    exit(0)
+}
+
+type Open = (String, Review);
+
+/// What Claude Code is told, after a turn or a subagent has ended, or the user has answered something.
+fn ended(event: &Event) -> Vec<Value> {
+    let open = data::open();
+    if event.name() == "SubagentStop" {
+        let its = latest(&open, event.subagents_transcript());
+        return its.and_then(|its| answered(its, event)).into_iter().collect();
+    }
+    let mut told = vec![];
+    for one in &open {
+        let (id, review) = one;
+        if let Some(said) = &review.said {
+            told.extend(finish(id, Some(said.clone()))); // git couldn't take it before
+            continue;
+        }
+        let is_of = |agent: &str| data::is_in(id, &event.transcript_of(agent));
+        match event.name() {
+            "PostToolUse" if is_of(event.stopped()) => told.extend(finish(id, None)),
+            "Stop" if review.is_by_worker(crate::ask::herdr::pane().as_deref()) && data::is_in(id, event.transcript()) => {
+                if latest(&open, event.transcript()).is_some_and(|(latest, _)| latest == id) {
+                    told.extend(answered(one, event));
+                }
+            }
+            // It's over already, or it can't be told what still runs.
+            "Stop" | "StopFailure" | "Interrupt" => {
+                let is_over = event.running().is_some_and(|running| !running.into_iter().any(is_of));
+                if is_over && !review.ended {
+                    told.extend(finish(id, None));
+                }
+            }
+            "SessionEnd" => {
+                told.extend(finish(id, None));
+                reviews::end(id);
+            }
+            _ => {}
+        }
+    }
+    told
+}
+
+/// The review that was begun last in that transcript. Of a reviewer that began another one, the older is over.
+fn latest<'a>(open: &'a [Open], transcript: &str) -> Option<&'a Open> {
+    let at = |one: &&Open| one.1.at.unwrap_or_default();
+    open.iter().filter(|(id, _)| data::is_in(id, transcript)).max_by(|one, other| at(one).total_cmp(&at(other)))
+}
+
+/// Ends it with that verdict, or asks for one, once. Without one it has no reviewer any more, but a later answer of the same one still
+/// counts.
+fn answered((id, review): &Open, event: &Event) -> Option<Value> {
+    let said = event.verdict();
+    if said.is_none() && !event.is_again() && !review.ended {
+        return Some(json!({"decision": "block", "reason": view::NO_VERDICT}));
+    }
+    finish(id, said)
+}
+
+/// If git can't take it now, it's kept in its file, and the end of the next turn tries again.
+fn finish(id: &str, said: Option<Verdict>) -> Option<Value> {
+    done(id, said).err().map(|_| json!({"systemMessage": view::isnt_kept_yet(id)}))
+}
+
+#[cfg(test)]
+mod tests;

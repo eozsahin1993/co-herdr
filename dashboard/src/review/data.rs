@@ -1,0 +1,170 @@
+//! What is asked for a review, and what it leaves: its file, the label of the lead's pane, and what git keeps with the branch.
+
+use super::logic::{begins, lead_pane, replaces, worktree_of};
+use crate::ask::git::{self, At};
+use crate::ask::{github, herdr, processes, reviews, set, turns, Result};
+use crate::shared::review::{Kind, Review, Verdict};
+use crate::time::now;
+use memchr::memmem;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+
+/// The branch that is checked out here, None if there is none.
+pub fn branch_here() -> Result<Option<String>> {
+    let branch = git::run(&["branch", "--show-current"])?;
+    Ok(Some(branch.trim_end().to_owned()).filter(|branch| !branch.is_empty()))
+}
+
+/// The branch, and what it's compared with.
+pub struct Change {
+    /// The repository's git folder.
+    pub repo: String,
+    /// Its last commit here, and as pushed.
+    pub here: Option<String>,
+    pub pushed: Option<String>,
+    /// The branch that it goes into, and that one's commit.
+    pub into: String,
+    pub base: Option<String>,
+    /// Where it's checked out.
+    pub tree: Option<String>,
+}
+
+/// Gets what the remote has by now, and looks.
+pub fn look(branch: &str) -> Result<Change> {
+    let repo = String::from_utf8_lossy(&git::common()?).into_owned();
+    let git = At(&repo);
+    let local = |name: &str| git.commit(&format!("refs/heads/{name}"));
+    let remote = |name: &str| git.commit(&format!("refs/remotes/origin/{name}"));
+    let default = git::default_branch();
+    // One of a stack goes into the one below it.
+    let below = github::base_of(branch);
+    let here = local(branch);
+    if git.run(&["remote", "get-url", "origin"]).is_ok() {
+        for name in [Some(default.as_str()), below.as_deref(), Some(branch)].into_iter().flatten() {
+            git::fetch_one(name);
+        }
+    }
+    let into = below.filter(|below| remote(below).is_some()).unwrap_or(default);
+    let tree = git::worktrees().ok().and_then(|list| worktree_of(&list, branch).map(str::to_owned));
+    Ok(Change { here, pushed: remote(branch), base: remote(&into).or_else(|| local(&into)), into, tree, repo })
+}
+
+/// Whose lead has it reviewed, if the branch isn't checked out there. The lead has its file in its own worktree, wherever it has gone
+/// to work: its reviewer and its workers know that too. That is where sweep.sh looks, not in a clone.
+pub fn note_lead(branch: &str, tree: Option<&str>) {
+    let leads = set("TURN_FILE").and_then(|file| turns::tree_of(Path::new(&file)));
+    let here = || Some(PathBuf::from(git::run(&["rev-parse", "--show-toplevel"]).ok()?.trim_end_matches('\n')));
+    let Some(leads) = leads.or_else(here).filter(|leads| Some(leads.as_path()) != tree.map(Path::new)) else { return };
+    if let Some(name) = leads.file_name() {
+        let _ = At(&leads.to_string_lossy()).set_mark(branch, "coordLead", Some(&name.to_string_lossy()));
+    }
+}
+
+/// The pane of the lead whose branch that is.
+pub fn pane_of(branch: &str, tree: Option<&str>) -> Option<String> {
+    lead_pane(&herdr::agents().unwrap_or_default(), branch, tree)
+}
+
+/// Writes down that it runs, and labels the lead's pane for the report. Its id, and whether it has the label.
+pub fn begin(
+    kind: &Kind,
+    branch: &str,
+    commit: &str,
+    repo: String,
+    pane: Option<String>,
+    label: impl Fn(i64) -> String,
+) -> Result<(String, bool)> {
+    reviews::clear();
+    let agent = processes::agent();
+    let review = Review {
+        kind: Some(kind.clone()),
+        repo: Some(repo),
+        branch: Some(branch.to_owned()),
+        commit: Some(commit.to_owned()),
+        pane: Some(pane.unwrap_or_default()),
+        by: Some(herdr::pane().unwrap_or_default()),
+        at: Some((now() * 1000.0).floor()),
+        ..Review::default()
+    };
+    let id = reviews::begin(agent, &review)?;
+    let pane = labelled(&review);
+    let shows = pane.zip(agent).is_some_and(|(pane, agent)| herdr::label(pane, &label_of(&id), &label(agent)).is_ok());
+    Ok((id, shows))
+}
+
+fn label_of(id: &str) -> String {
+    format!("review_{id}")
+}
+
+fn labelled(review: &Review) -> Option<&str> {
+    review.pane.as_deref().filter(|pane| !pane.is_empty())
+}
+
+pub fn unlabel(id: &str, review: &Review) {
+    if let Some(pane) = labelled(review) {
+        let _ = herdr::drop_label(pane, &label_of(id)); // herdr drops it by itself later, and the report believes it only while its process runs
+    }
+}
+
+/// Whether what is in that folder isn't all committed.
+pub fn has_more(tree: &str) -> bool {
+    At(tree).run(&["status", "--porcelain"]).is_ok_and(|status| !status.is_empty())
+}
+
+/// Has git keep which commit was reviewed, checked or sent back. A branch that is gone, here and on GitHub, leaves nothing behind.
+pub fn keep(review: &Review, said: &Verdict) -> Result<()> {
+    let (Some(kind), Some(repo), Some(branch), Some(commit)) = (&review.kind, &review.repo, &review.branch, &review.commit)
+    else {
+        return Ok(());
+    };
+    let git = At(repo);
+    if !git.has_commit(commit)? {
+        return Ok(());
+    }
+    // The branch as this kind of review reads it: as it is here, or as pushed. The other one can be ahead, or set back.
+    let mut refs = ["refs/heads", "refs/remotes/origin"].map(|place| format!("{place}/{branch}"));
+    if *kind != Kind::Diff {
+        refs.reverse();
+    }
+    let tip = refs.iter().find_map(|name| git.commit(name));
+    let on_branch = |commit: &str| tip.as_deref().is_some_and(|tip| git.is_in(commit, tip));
+    let keep = |name| {
+        let has = git.mark(branch, name);
+        if !replaces(commit, has.as_deref(), on_branch, |older, newer| git.is_in(older, newer)) {
+            return Ok(());
+        }
+        git.surely_set_mark(branch, name, Some(commit))
+    };
+    let drop = |name| match git.mark(branch, name) {
+        Some(has) if has == *commit => git.surely_set_mark(branch, name, None),
+        _ => Ok(()),
+    };
+    match (kind, said) {
+        (Kind::Diff, _) => keep("coordReviewed"),
+        (Kind::Check, Verdict::Ok) => keep("coordChecked").and_then(|()| drop("coordSentBack")),
+        (Kind::Check, Verdict::Fix) => keep("coordSentBack").and_then(|()| drop("coordChecked")),
+        _ => Ok(()),
+    }
+}
+
+/// Those that the Claude Code has done which runs this.
+pub fn open() -> Vec<(String, Review)> {
+    let ids = processes::claude().map(reviews::of).unwrap_or_default();
+    ids.into_iter().filter_map(|id| reviews::read(&id).map(|review| (id, review))).collect()
+}
+
+/// Whether that transcript is one of its reviewer, or of whoever else has read the change with it.
+pub fn is_in(id: &str, transcript: &str) -> bool {
+    let (mut line, begins) = (vec![], begins(id));
+    let begins = memmem::Finder::new(&begins);
+    let Ok(mut lines) = File::open(transcript).map(BufReader::new) else { return false };
+    // It can have hundreds of megabytes, but not in one line.
+    while lines.read_until(b'\n', &mut line).is_ok_and(|length| length > 0) {
+        if begins.find(&line).is_some() {
+            return true;
+        }
+        line.clear();
+    }
+    false
+}

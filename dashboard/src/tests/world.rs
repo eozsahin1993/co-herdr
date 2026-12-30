@@ -133,7 +133,7 @@ pub fn place() -> Option<&'static Place> {
     here(|here| here.place)
 }
 
-pub fn herdr_sets(name: &str) -> Option<String> {
+pub fn sets(name: &str) -> Option<String> {
     here(|here| here.state.borrow().sets.get(name).cloned())?
 }
 
@@ -160,19 +160,12 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             state.files.add_line("calls", &format!("{command} {}", args.join(" ")));
         }
         let said = match (command, args) {
-            // `config-locked`: git can't write it.
-            ("git", ["config", "--local", "--replace-all", "coord.queue", id]) => {
-                let is_locked = state.files.has("config-locked");
-                if !is_locked {
-                    let project = state.here.clone();
-                    state.repos.get_mut(&project)?.queue = Some((*id).to_owned());
-                }
-                Some(if is_locked { Said::fails(255, "error: could not lock config file") } else { Said::nothing() })
-            }
             ("git", _) => {
-                let answer = state.git(args);
-                state.git.push((args.iter().map(|arg| (*arg).to_owned()).collect(), answer.clone()));
-                Some(answer.map_or_else(|| Said::fails(1, ""), |out| Said::text(&out)))
+                let said = state.sets_in_git(args);
+                let said = said.unwrap_or_else(|| state.git(args).map_or_else(|| Said::fails(1, ""), |out| Said::text(&out)));
+                let answer = (said.status == 0).then(|| said.out.clone());
+                state.git.push((args.iter().map(|arg| (*arg).to_owned()).collect(), answer));
+                Some(said)
             }
             ("gh", _) => github::run(&mut state.files, args),
             ("claude", _) => claude::run(&mut state.files, args),
@@ -294,6 +287,7 @@ impl State {
     }
 
     fn git(&self, args: &[&str]) -> Option<String> {
+        let args = self.without_place(args);
         let repo = self.repo();
         let each = |line: &dyn Fn(&Branch) -> String| repo.branches.iter().map(line).collect::<String>();
         // git lists no branch that has no commit yet.
@@ -312,6 +306,7 @@ impl State {
             }
             ["-C", path, "branch", "--show-current"] if *path == main => "main\n".to_owned(),
             ["-C", path, "branch", "--show-current"] => on(path)?.name.clone() + "\n",
+            ["branch", "--show-current"] => if self.on.is_empty() { "main" } else { &self.on }.to_owned() + "\n",
             ["-C", path, "reflog", "show", "HEAD", "--format=%gs"] => {
                 on(path).map(|branch| branch.log.join("\n")).unwrap_or_default()
             }
@@ -321,7 +316,8 @@ impl State {
                 branch.marks.iter().map(mark).collect()
             }),
             // `offline`: it can't reach its remote.
-            ["fetch", "--quiet", "origin"] => (!self.files.has("offline")).then(String::new)?,
+            ["fetch", "--quiet" | "-q", "origin", ..] => (!self.files.has("offline")).then(String::new)?,
+            ["remote", "get-url", "origin"] => format!("{}\n", repo.remote),
             ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"] => "origin/main\n".to_owned(),
             ["config", "--local", "--get", "coord.queue"] => format!("{}\n", repo.queue.as_ref()?),
             ["config", "--get-regexp", r"^remote\..*\.url$"] => format!("remote.origin.url {}\n", repo.remote),
@@ -341,6 +337,38 @@ impl State {
             }
             ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads", ..] => {
                 each(&|branch| if branch.head == MAIN { format!("{}\n", branch.name) } else { String::new() }) + "main\n"
+            }
+            ["rev-parse", "--verify", "--quiet", name] => {
+                let of = |place: &str| {
+                    name.strip_prefix(place).and_then(|name| repo.branches.iter().find(|branch| branch.name == name))
+                };
+                let commit = match (name.strip_suffix("^{commit}"), of("refs/heads/"), of("refs/remotes/origin/")) {
+                    (Some(commit), ..) => {
+                        (commit == MAIN || repo.branches.iter().any(|branch| is_before(commit, &branch.head))).then_some(commit)
+                    }
+                    (_, Some(branch), _) => Some(branch.head.as_str()).filter(|head| !head.is_empty()),
+                    (.., Some(branch)) => branch.pushed.then_some(branch.head.as_str()),
+                    _ => matches!(*name, "refs/heads/main" | "refs/remotes/origin/main").then_some(MAIN),
+                };
+                format!("{}\n", commit?)
+            }
+            ["merge-base", "--is-ancestor", earlier, later] => is_before(earlier, later).then(String::new)?,
+            ["config", "--get", name] => {
+                let (branch, mark) = name.strip_prefix("branch.")?.rsplit_once('.')?;
+                let its = repo.branches.iter().find(|one| one.name == branch)?;
+                let value = its.marks.iter().find(|(name, _)| name.eq_ignore_ascii_case(mark))?.1;
+                format!("{value}\n")
+            }
+            ["check-ref-format", "--branch", name] => {
+                let is_name =
+                    !name.starts_with('-') && !name.is_empty() && !name.contains([' ', '~', ':']) && !name.contains("..");
+                is_name.then(|| format!("{name}\n"))?
+            }
+            // What is in a branch is made up in `diff`, `commits` and `uncommitted`.
+            ["diff", ..] => self.files.text("diff").unwrap_or_default().to_owned(),
+            ["log", "--oneline", "--no-decorate", _] => self.files.text("commits").unwrap_or_default().to_owned(),
+            ["-C", path, "status", "--porcelain"] => {
+                on(path).map(|_| self.files.text("uncommitted").unwrap_or_default().to_owned())?
             }
             ["show-ref", "--verify", "--quiet", name] => {
                 let is = |branch: &&Branch| name.strip_prefix("refs/heads/") == Some(&branch.name) && !branch.head.is_empty();
@@ -372,6 +400,49 @@ impl State {
             ["log", ..] | ["reflog", ..] => String::new(),
             _ => panic!("not known here: git {args:?}"),
         })
+    }
+
+    /// The settings are the same ones from each worktree and from the git folder.
+    fn without_place<'a, 'b>(&self, args: &'a [&'b str]) -> &'a [&'b str] {
+        let main = format!("{}/code/{}", self.root, self.here);
+        match args {
+            ["-C", path, rest @ ..] if path.strip_suffix("/.git") == Some(&main) => rest,
+            ["-C", path, "config" | "-c", ..] if path.starts_with(&self.root) => &args[2..],
+            _ => args,
+        }
+    }
+
+    /// What a script has git keep in its settings. None if that is something else. `config-locked`: git can't write them.
+    fn sets_in_git(&mut self, args: &[&str]) -> Option<Said> {
+        let args = match self.without_place(args) {
+            ["-c", "core.configLockTimeout=0", rest @ ..] => rest,
+            args => args,
+        };
+        let (name, value) = match args {
+            ["config", "--local", "--replace-all", "coord.queue", id] => ("coord.queue", Some(*id)),
+            ["config", "--replace-all", name, value] => (*name, Some(*value)),
+            ["config", "--unset-all", name] => (*name, None),
+            _ => return None,
+        };
+        if self.files.has("config-locked") {
+            return Some(Said::fails(255, "error: could not lock config file"));
+        }
+        let project = self.here.clone();
+        let repo = self.repos.get_mut(&project)?;
+        if name == "coord.queue" {
+            repo.queue = value.map(str::to_owned);
+            return Some(Said::nothing());
+        }
+        let (branch, mark) = name.strip_prefix("branch.")?.rsplit_once('.')?;
+        let its = &mut repo.branches.iter_mut().find(|one| one.name == branch).unwrap().marks;
+        let had = its.len();
+        its.retain(|name, _| !name.eq_ignore_ascii_case(mark));
+        match value {
+            Some(value) => drop(its.insert(mark.to_owned(), value.to_owned())),
+            None if its.len() == had => return Some(Said::fails(5, "")),
+            None => {}
+        }
+        Some(Said::nothing())
     }
 
     /// Opens a workspace for a worktree of the project, as herdr does, with a new branch or for the one that is there.
@@ -426,6 +497,13 @@ impl State {
     fn tree(&self, branch: &str) -> String {
         format!("{}/worktrees/{}/{}", self.root, self.here, branch.replace('/', "-"))
     }
+}
+
+/// Whether the commit `later` has the other one in it, or is the same: see `World::commit`.
+fn is_before(earlier: &str, later: &str) -> bool {
+    let number = |commit: &str| commit.rsplit_once('@').and_then(|(branch, n)| Some((branch.to_owned(), n.parse::<i64>().ok()?)));
+    let is_older = number(earlier).zip(number(later)).is_some_and(|(older, newer)| older.0 == newer.0 && older.1 < newer.1);
+    !later.is_empty() && (earlier == later || is_older || earlier == MAIN && number(later).is_some())
 }
 
 // --- What a test does ---
@@ -667,6 +745,16 @@ impl World {
     /// What a script writes down with that branch.
     pub fn mark(&self, branch: &str, name: &str, value: &str) {
         self.branch(branch, |branch| branch.marks.insert(name.to_owned(), value.to_owned()));
+    }
+
+    /// What is written down with it under that name.
+    pub fn marked(&self, branch: &str, name: &str) -> Option<String> {
+        self.branch(branch, |branch| branch.marks.get(name).filter(|value| !value.is_empty()).cloned())
+    }
+
+    /// Where it has its worktree.
+    pub fn tree(&self, branch: &str) -> String {
+        self.state().tree(branch)
     }
 
     /// It waits from now on until that other one is merged, as topic.sh writes it down.
