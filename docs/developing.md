@@ -121,10 +121,11 @@ Two folders are for all of them:
   belongs there, as a function that gives a type. Each command has 30 seconds, or what `run_within` is given. What gives no answer
   is a `Failed`, which says so in one line: `gh pr list: not logged in`. It names a command only by its first words, as the rest can
   be long or private. An answer that isn't what it should be is one too, `Why::Odd`, and never a panic.
-  `ask/turns.rs` has the files with the turns of the agents, and `ask/prompt.rs` says whether a pane is free: before Heel types a
-  command somewhere, or closes a pane, that's asked there.
+  `ask/turns.rs` has the files with the turns of the agents.
 - **`shared/`** has those types: `Topic`, `Agent`, `Pull`, `Checks`, `Turn`, `Handover`, the queue's `Entry`. Each is there once, so
   look there before you make one. Like `logic`, they ask nothing.
+
+Before Heel types a command in a pane, or closes one, it asks `ask/prompt.rs` whether that pane is surely free.
 
 For example, `report/data/remote.rs` gets GitHub's `CHANGES_REQUESTED` for a pull request, `report/logic/topics.rs` makes
 `Review::ChangesRequested` of it, and `report/view/` makes that a red ✗ in the pane and "changes requested" in the chat. What a

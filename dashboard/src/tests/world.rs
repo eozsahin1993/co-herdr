@@ -134,19 +134,6 @@ pub fn herdr_sets(name: &str) -> Option<String> {
     here(|here| here.state.borrow().sets.get(name).cloned())?
 }
 
-/// The program waits that long. False in a test without a world: then it really does.
-pub fn waits(moment: Duration) -> bool {
-    here(|here| {
-        let mut state = here.state.borrow_mut();
-        state.now += moment.as_secs_f64();
-        if let Some(mut happens) = state.meanwhile.take() {
-            happens(&mut state.files);
-            state.meanwhile = Some(happens);
-        }
-    })
-    .is_some()
-}
-
 /// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
 pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
     here(|here| {
@@ -197,6 +184,19 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
         let said = said.unwrap_or_else(|| panic!("not known here: {command} {args:?}"));
         Some(Ok(End { status: Some(said.status), out: said.out.into_bytes(), words: said.words }))
     })?
+}
+
+/// The program waits that long. False in a test without a world: then it really does.
+pub fn waits(moment: Duration) -> bool {
+    here(|here| {
+        let mut state = here.state.borrow_mut();
+        state.now += moment.as_secs_f64();
+        if let Some(mut happens) = state.meanwhile.take() {
+            happens(&mut state.files);
+            state.meanwhile = Some(happens);
+        }
+    })
+    .is_some()
 }
 
 /// The status that a command ends with which has the terminal: claude, whose questions get what is in `answers`.
