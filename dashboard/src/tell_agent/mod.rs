@@ -41,7 +41,7 @@ fn usage() -> ! {
 pub fn tells(agent: &str, text: &str) -> Result<Told, No> {
     let its = Its::find(agent)?;
     // One after the other, as its hook goes by that: if a later one came, an earlier one is lost.
-    match data::alone(|| sends(&its, text))? {
+    match its.alone(|| sends(&its, text))? {
         Err(No::Unread) if its.reads(text) => Ok(Told::Read),
         told => told,
     }

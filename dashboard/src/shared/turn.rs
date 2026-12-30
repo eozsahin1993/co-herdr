@@ -299,9 +299,9 @@ impl Notes {
         record.map_or(Notes::Broken, |record| Notes::Some(Box::new(record)))
     }
 
-    /// Why its lead isn't through, although all that it did is merged: it was cut off, its next turn comes by itself, or it hasn't read what it was told; or it waits for
-    /// the coordinator, who has read what it handed over at best, but not answered. Whatever came after a ready is no matter: that is
-    /// merged too. One without a file is through, as nobody ever knows more of it.
+    /// Why its lead isn't through, although all that it did is merged: it was cut off, its next turn comes by itself, or it hasn't read
+    /// what it was told; or it waits for the coordinator, who has read what it handed over at best, but not answered. Whatever came after
+    /// a ready is no matter: that is merged too. One without a file is through, as nobody ever knows more of it.
     pub fn left_open(&self, file: &str, now: f64) -> Option<String> {
         let unknown = || format!("nobody knows whether its lead is through, as what its hook wrote down can't be read: {file}");
         let record = match self {

@@ -16,11 +16,6 @@ pub fn is_a_lead() -> bool {
     set("TURN_FILE").is_some_and(|file| !file.is_empty())
 }
 
-/// Does that while nobody else tells an agent something.
-pub fn alone<T>(work: impl FnOnce() -> T) -> Result<T, No> {
-    locked("tell-agent", work).map_err(|failed| No::Failed(failed.to_string()))
-}
-
 pub struct Its<'a> {
     name: &'a str,
     file: PathBuf,
@@ -30,6 +25,12 @@ impl<'a> Its<'a> {
     pub fn find(name: &'a str) -> Result<Self, No> {
         let agent = herdr::agent(name).map_err(|_| No::Gone)?;
         Ok(Its { name, file: turns::file(name, &agent.cwd) })
+    }
+
+    /// Does that while nobody else tells this agent something.
+    pub fn alone<T>(&self, work: impl FnOnce() -> T) -> Result<T, No> {
+        let name = self.file.file_stem().unwrap_or_default().to_string_lossy();
+        locked(&format!("tell-agent.{name}"), work).map_err(|failed| No::Failed(failed.to_string()))
     }
 
     /// Whether anything says what it has read.

@@ -34,6 +34,7 @@ an_idle_lead_says_that_it_has_read_it() {
 two_at_once_come_one_after_the_other() {
   lead; pane; "$tell" feat-x "slowly" >"$T/first" & local first=$!
   until [[ -e $ITS_FILE.typing ]]; do kill -0 "$first" 2>/dev/null || fail "it was never typed"; sleep 0.05; done
+  equals "$(find "$T" -name "*.lock" -path "*/state/*" | sed 's|.*/||')" "tell-agent.feat-x.lock"  # another agent can be told something meanwhile
   passes "$tell" feat-x "and that"; equals "$out" "feat-x has read it"; wait "$first"; equals "$(cat "$T/first")" "feat-x has read it"
   equals "$(cat "$ITS_FILE.given")" ""; equals "$(orders)" '[[2,false,true]]'
 }
