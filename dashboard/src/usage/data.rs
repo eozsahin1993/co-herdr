@@ -1,11 +1,11 @@
 //! What the usage asks and reads.
 
 use super::logic::{Length, Limits, Total, Window};
-use crate::system::{load, run_json};
+use crate::ask::herdr;
+use crate::state;
+use crate::system::load;
 use crate::text::clean;
-use crate::{herdr, state};
 use serde_json::Value;
-use std::env;
 
 /// In a line of herdr's config, if sidebar.sh put the limits in herdr's own bar. Whatever the command was called then.
 const BAR: [&str; 2] = ["/.local/bin/", " bar\""];
@@ -41,12 +41,4 @@ pub fn named(mut totals: Vec<Total>) -> Vec<Total> {
         }
     }
     totals
-}
-
-/// How wide herdr is, for its own bar.
-pub fn bar_width() -> Option<f64> {
-    let set = |name| env::var(name).ok().filter(|value| !value.is_empty());
-    let layout = set("HERDR_ACTIVE_PANE_ID")
-        .and_then(|pane| run_json(&set("HERDR_BIN_PATH").unwrap_or("herdr".to_owned()), &["pane", "layout", "--pane", &pane]));
-    layout.and_then(|layout| layout.pointer("/result/layout/area/width")?.as_f64())
 }

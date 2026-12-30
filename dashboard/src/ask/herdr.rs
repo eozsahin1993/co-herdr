@@ -1,17 +1,17 @@
-//! herdr's socket: a request costs far less than starting `herdr`, and herdr says there when another
-//! tab is shown. And what its config asks for, but for its theme: see colors.rs.
+//! herdr: what it lists and does, who sits at it, and what its config asks for, but for its theme: see colors.rs. It's asked over
+//! its socket, which costs far less than starting `herdr`, and with its command where that doesn't answer.
 
-use crate::system::{run, says};
+use super::{run, says, Failed, Result, Why};
+use crate::shared::agent::Agent;
+use crate::shared::topic::{Herd, Space, Tab};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
-use std::{env, fs, thread};
-
-const MOVES: [&str; 5] = ["workspace.focused", "tab.focused", "workspace.closed", "tab.closed", "pane.moved"];
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+use std::{env, fs};
 
 /// What herdr sets in each of its panes.
 fn set(name: &str) -> Option<String> {
@@ -26,7 +26,7 @@ pub fn socket() -> Option<String> {
     set("HERDR_SOCKET_PATH")
 }
 
-fn pane() -> Option<String> {
+pub fn pane() -> Option<String> {
     set("HERDR_PANE_ID")
 }
 
@@ -35,8 +35,8 @@ pub fn space() -> Option<String> {
     set("HERDR_WORKSPACE_ID")
 }
 
-/// A connection with that line sent.
-fn connect(line: &str) -> io::Result<UnixStream> {
+/// A connection with that request sent.
+pub fn connect(line: &str) -> io::Result<UnixStream> {
     let mut herdr = UnixStream::connect(socket().ok_or(io::ErrorKind::NotFound)?)?;
     herdr.set_read_timeout(Some(Duration::from_secs(2)))?;
     herdr.set_write_timeout(Some(Duration::from_secs(2)))?;
@@ -55,13 +55,89 @@ pub fn tell(request: &str) -> io::Result<String> {
     Ok(answer)
 }
 
-fn request(method: &str, params: Value) -> String {
+pub fn request(method: &str, params: Value) -> String {
     json!({"id": "heel", "method": method, "params": params}).to_string()
 }
 
-/// herdr's answer to one request, with its `result` or its `error`.
-pub fn ask(method: &str, params: Value) -> io::Result<Value> {
-    Ok(serde_json::from_str(&tell(&request(method, params))?)?)
+/// What its socket answers to one request.
+pub fn ask(method: &str, params: Value) -> Result<Value> {
+    let failed = |why| Failed::new(format!("herdr {}", method.replace('.', " ")), why);
+    let told = tell(&request(method, params)).map_err(|error| failed(Why::Broken(error.to_string())))?;
+    let mut told: Value = serde_json::from_str(&told).map_err(|_| failed(Why::Odd))?;
+    if !told["error"].is_null() {
+        let said = |name: &str| told["error"][name].as_str().unwrap_or_default().to_owned();
+        return Err(failed(Why::Refused(said("code"), said("message"))));
+    }
+    Ok(told["result"].take())
+}
+
+/// The same, or what its command answers with those words if the socket doesn't. If herdr says no, that's its answer.
+pub fn ask_or_run(method: &str, params: Value, command: &[&str]) -> Result<Value> {
+    match ask(method, params) {
+        Err(Failed { why: Why::Broken(_) | Why::Odd, .. }) => Ok(super::json("herdr", command)?["result"].take()),
+        answer => answer,
+    }
+}
+
+/// Its workspaces, their tabs, and the agents.
+pub fn herd() -> Result<Herd> {
+    Ok(Herd { spaces: listed("workspace", Space::new)?, tabs: listed("tab", Tab::new)?, agents: listed("agent", Agent::new)? })
+}
+
+fn listed<T>(kind: &str, new: fn(&Value) -> T) -> Result<Vec<T>> {
+    let answer = ask_or_run(&format!("{kind}.list"), json!({}), &[kind, "list"])?;
+    let rows = answer[format!("{kind}s")].as_array();
+    Ok(rows.ok_or_else(|| Failed::new(format!("herdr {kind} list"), Why::Odd))?.iter().map(new).collect())
+}
+
+/// How wide it is, for its own bar, which it sets these for.
+pub fn width() -> Option<f64> {
+    let command = set("HERDR_BIN_PATH").unwrap_or("herdr".to_owned());
+    let layout = super::json(&command, &["pane", "layout", "--pane", &set("HERDR_ACTIVE_PANE_ID")?]).ok()?;
+    layout.pointer("/result/layout/area/width")?.as_f64()
+}
+
+impl Space {
+    fn new(space: &Value) -> Self {
+        let (text, tree) = (|text: &Value| text.as_str().map(str::to_owned), &space["worktree"]);
+        Space {
+            id: text(&space["workspace_id"]),
+            label: text(&space["label"]).unwrap_or_default(),
+            repo: text(&tree["repo_key"]),
+            linked: tree["is_linked_worktree"] == true,
+            path: text(&tree["checkout_path"]),
+        }
+    }
+}
+
+impl Tab {
+    fn new(tab: &Value) -> Self {
+        Tab { id: tab["tab_id"].as_str().map(str::to_owned), number: tab["number"].as_i64() }
+    }
+}
+
+impl Agent {
+    fn new(agent: &Value) -> Self {
+        let text = |name: &str| agent[name].as_str().map(str::to_owned);
+        Agent {
+            space: text("workspace_id"),
+            tab: text("tab_id"),
+            pane: text("pane_id"),
+            name: text("name"),
+            status: text("agent_status"),
+            cwd: text("cwd").unwrap_or_default(),
+            session: agent["agent_session"]["value"].as_str().unwrap_or("None").to_owned(),
+            title: text("terminal_title_stripped").unwrap_or_default(),
+            changes: agent["state_change_seq"].clone(),
+            reviewers: agent["tokens"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(name, _)| name.starts_with("review_"))
+                .filter_map(|(_, label)| Some(label.as_str()?.split_whitespace().next()?.to_owned()))
+                .collect(),
+        }
+    }
 }
 
 /// Where the users of this herdr sit: at this computer, at another one, or some at each.
@@ -185,98 +261,6 @@ fn width_in(config: &str) -> i64 {
     let (least, most) = (number("sidebar_min_width", 18), number("sidebar_max_width", 36));
     let (least, most) = if least <= most { (least, most) } else { (18, 36) };
     number("sidebar_width", 26).clamp(least, most)
-}
-
-/// Whether this pane's tab is the one herdr shows, so that a hidden pane can rest. herdr has one
-/// focus for all screens attached to it: a tab that only a second screen shows counts as hidden, so
-/// a pane that rests still looks now and then. Where herdr can't tell, the pane is shown.
-pub struct Shown {
-    now: Mutex<bool>,
-    changed: Condvar,
-}
-
-impl Shown {
-    pub fn new() -> Self {
-        Shown { now: Mutex::new(true), changed: Condvar::new() }
-    }
-
-    fn lock(&self) -> MutexGuard<'_, bool> {
-        self.now.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub fn now(&self) -> bool {
-        *self.lock()
-    }
-
-    /// Follow it from now on. Until then the pane counts as shown.
-    pub fn start(self: &Arc<Self>) {
-        let (Some(_), Some(pane)) = (socket(), pane()) else { return };
-        let shown = Arc::clone(self);
-        thread::spawn(move || loop {
-            let _ = shown.follow(&pane); // it ends when herdr restarts, or is too old for this
-            shown.set(true);
-            thread::sleep(Duration::from_secs(30));
-        });
-    }
-
-    fn follow(&self, pane: &str) -> Option<()> {
-        let moves: Vec<Value> = MOVES.iter().map(|kind| json!({"type": kind})).collect();
-        let mut herdr = connect(&request("events.subscribe", json!({"subscriptions": moves}))).ok()?;
-        herdr.set_read_timeout(Some(Duration::from_secs(30))).ok()?;
-        let mut events = [0; 4096];
-        loop {
-            // The first thing to read is herdr's answer. What an event says doesn't matter: look.
-            // And look now and then without one, should herdr ever not tell.
-            match herdr.read(&mut events) {
-                Ok(0) => return None,
-                Ok(_) => {}
-                Err(e)
-                    if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted) => {}
-                Err(_) => return None,
-            }
-            self.set(look(pane)?);
-        }
-    }
-
-    pub fn set(&self, now: bool) {
-        let back = {
-            let mut shown = self.lock();
-            let back = now && !*shown;
-            *shown = now;
-            back
-        };
-        self.changed.notify_all();
-        if back {
-            crate::bell::ring();
-        }
-    }
-
-    /// Wait that many seconds, or `hidden` seconds while the pane is hidden. Shown again, it ends at
-    /// once, but never sooner than 5 seconds after it began.
-    pub fn rest(&self, seconds: u64, hidden: u64) {
-        let (start, mut hid, mut now) = (Instant::now(), false, self.lock());
-        loop {
-            hid = hid || !*now;
-            let wait = match (*now, hid) {
-                (false, _) => hidden,
-                (true, true) => seconds.min(5),
-                (true, false) => seconds,
-            };
-            let left = Duration::from_secs(wait).saturating_sub(start.elapsed());
-            if left.is_zero() {
-                return;
-            }
-            now = self.changed.wait_timeout(now, left).unwrap_or_else(PoisonError::into_inner).0;
-        }
-    }
-}
-
-fn look(pane: &str) -> Option<bool> {
-    let tab = ask("pane.get", json!({"pane_id": pane})).ok()?;
-    let tab = &tab["result"]["pane"];
-    let space = ask("workspace.get", json!({"workspace_id": tab["workspace_id"].as_str()?})).ok()?;
-    let space = &space["result"]["workspace"];
-    Some(space["focused"].as_bool()? && space["active_tab_id"].as_str()? == tab["tab_id"].as_str()?)
 }
 
 #[cfg(test)]

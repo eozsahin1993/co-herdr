@@ -273,6 +273,8 @@ A coordinator that already runs gets the hook at its next start: close its Claud
 
 ## What's in the repo
 
+Who calls whom, and which files the sessions talk through, is on [a page of its own](map.md).
+
 ```
 bin/heel                 the command: starts a coordinator with Remote Control, the role and its own worktree
 bin/init.sh              what heel init sees to first: logins, trust, herdr itself

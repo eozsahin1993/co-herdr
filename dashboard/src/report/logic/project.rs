@@ -1,7 +1,7 @@
 //! What is known of the project itself: whether it's on GitHub and has CI, its pull requests, and how far a branch is.
 //! ../data/project.rs asks for it.
 
-use super::ci::Checks;
+use crate::shared::pull::Pull;
 
 #[derive(Clone)]
 pub struct Project {
@@ -33,22 +33,4 @@ pub enum Work {
     Fresh,
     Open,
     Merged,
-}
-
-/// A pull request, as gh lists it. Without GitHub, what git knows of a merge.
-#[derive(Clone)]
-pub struct Pull {
-    pub number: Option<i64>,
-    /// Its page, as GitHub gives it.
-    pub url: String,
-    pub title: String,
-    pub branch: String,
-    /// From a fork, whose branches can have the same names.
-    pub fork: bool,
-    pub review: String,
-    /// When, as GitHub or git writes it.
-    pub merged_at: String,
-    /// Its last commit.
-    pub head: String,
-    pub checks: Checks,
 }

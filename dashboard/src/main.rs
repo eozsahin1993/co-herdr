@@ -15,6 +15,7 @@
 //! --chat prints the same as a short Markdown list, to post in a chat and read on a phone.
 
 // What is special about one kind of agent is in agents/.
+mod ask;
 mod bell;
 #[path = "../../agents/claude.rs"]
 mod claude;
@@ -22,22 +23,24 @@ mod claude;
 mod claude_theme;
 mod colors;
 mod go;
-mod herdr;
 mod press;
 mod report;
 mod settings;
+mod shared;
+mod shown;
 mod system;
 mod text;
 mod time;
 mod ui;
 mod usage;
 
-use herdr::Shown;
+use ask::{git, herdr, run};
 use press::{Press, Then};
 use report::Report;
 use settings::data::watch::Watch;
 use settings::logic::catalog::{animated, Key};
 use settings::Table;
+use shown::Shown;
 use std::io::{IsTerminal, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -45,7 +48,7 @@ use std::process::exit;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::{env, io};
-use system::{every, run};
+use system::every;
 use ui::draw::{self, Line};
 use ui::live::{self, Beat, Pane};
 use ui::mouse::Target;
@@ -76,7 +79,7 @@ pub fn data() -> &'static str {
     DATA.get_or_init(|| {
         let script = clone().join("bin/installed.sh");
         match run(&script.to_string_lossy(), &[]) {
-            Some(data) if !data.trim().is_empty() => data.trim_end_matches('\n').to_owned(),
+            Ok(data) if !data.trim().is_empty() => data.trim_end_matches('\n').to_owned(),
             _ => fail(&format!("heel: {} doesn't say where Heel's files are", script.display())),
         }
     })
@@ -291,7 +294,7 @@ fn main() {
     let mut folder = env::current_dir().unwrap_or_default();
     let mut common = None;
     if !has("--no-repo") {
-        let found = run("git", &["rev-parse", "--path-format=absolute", "--git-common-dir"]).unwrap_or_default();
+        let found = String::from_utf8_lossy(&git::common().unwrap_or_default()).into_owned();
         if found.trim().is_empty() {
             fail("heel: this folder is not in a git repository (use --no-repo for a plain folder)");
         }

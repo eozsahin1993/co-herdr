@@ -2,7 +2,7 @@
 //! ../data/editor.rs carries them out.
 
 use super::catalog::{meant, Key, Role, ROLES};
-use super::change::Part;
+use super::change::Undo;
 use super::in_force::{Result, Settings, Whose};
 use super::lines::{In, To};
 use super::rows::Content;
@@ -111,7 +111,7 @@ pub enum Command<'a> {
     RemoveNext(&'a str),
     Check(Key, String),
     Pick(Key, String, &'a [&'a str]),
-    Back(Vec<Part<'a>>),
+    Back(Vec<Undo<'a>>),
     /// What a role runs as now with that model, or with "" for none.
     Now(Role, &'a str),
     Path,

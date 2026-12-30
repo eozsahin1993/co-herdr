@@ -236,7 +236,7 @@ You mostly just talk to the coordinator. There is one name to remember: `/heel` 
 - [Settings](docs/settings.md): reviews, merging, permissions, models, and using fewer tokens.
 - [The dashboard](docs/dashboard.md): the report, the usage, and a calmer look for herdr itself.
 - [How it works inside](docs/how-it-works.md): workers, skills, files, and what the installer puts where.
-- [Working on Heel](docs/developing.md), and [running it on another agent](agents/README.md) than Claude Code.
+- [Working on Heel](docs/developing.md), [a map of the code](docs/map.md), and [running it on another agent](agents/README.md) than Claude Code.
 - [Releases](https://github.com/eozsahin1993/herdr-heel/releases): what's new. [Uninstall](docs/commands.md#uninstalling).
 
 [MIT license](LICENSE)

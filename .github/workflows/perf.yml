@@ -38,4 +38,7 @@ jobs:
           path: main
           persist-credentials: false
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      # As panes.yml builds the one that main's checkout gets: with another libc, a pane uses twice the memory.
+      - run: rustup target add x86_64-unknown-linux-musl
+      - run: dashboard/build.sh x86_64-unknown-linux-musl
       - run: tests/perf.sh --main main

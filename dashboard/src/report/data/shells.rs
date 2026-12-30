@@ -1,9 +1,8 @@
 //! What runs below the agents: herdr says which shell is in a pane, and ps what there is below that.
 
-use crate::herdr;
+use crate::ask::{herdr, run};
 use crate::report::logic::testing::{Processes, Running};
-use crate::system::{run, run_json};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::collections::HashMap;
 
 /// The shell in each pane, which herdr is asked for once. After a restart of herdr it's another one.
@@ -29,7 +28,7 @@ impl Shells {
 }
 
 fn shell(pane: &str) -> Option<String> {
-    let pid = |answer: Value| Some(answer.pointer("/result/process_info/shell_pid")?.as_i64()?.to_string());
-    let asked = herdr::ask("pane.process_info", json!({"pane_id": pane})).ok().and_then(pid);
-    asked.or_else(|| pid(run_json("herdr", &["pane", "process-info", "--pane", pane])?))
+    let command = ["pane", "process-info", "--pane", pane];
+    let told = herdr::ask_or_run("pane.process_info", json!({"pane_id": pane}), &command).ok()?;
+    Some(told["process_info"]["shell_pid"].as_i64()?.to_string())
 }

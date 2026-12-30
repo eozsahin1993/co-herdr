@@ -1,151 +1,23 @@
-//! What CI says of a pull request, from how the checks or the workflow runs of its last commit ended. And which workflows are for
-//! a topic's commits at all.
+//! What CI is for a topic: whether what GitHub says of it is about its last commit, and which workflows are for a topic's commits
+//! at all.
 
-use super::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
-use super::project::Pull;
-use super::topics::Topic;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use super::facts::Stage;
+use super::topics::Watched;
+use crate::shared::ci::Ci;
+use crate::shared::pull::Pull;
+use std::collections::{HashMap, HashSet};
 
-const PASSED: [&str; 3] = ["SUCCESS", "NEUTRAL", "SKIPPED"];
-const FAILED: [&str; 6] = ["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"];
-const CANCELLED: &str = "CANCELLED";
-
-/// How a check or a workflow run ended, in GitHub's words and in capitals, "" if it hasn't. With its workflow and its run if known.
-#[derive(Clone)]
-pub struct End {
-    pub end: String,
-    pub workflow: String,
-    pub run: Option<i64>,
-}
-
-/// A workflow run.
-pub struct Run {
-    pub end: End,
-    pub event: String,
-    /// The branch that it's for, if GitHub says so.
-    pub branch: Option<String>,
-    pub commit: String,
-    pub made: Option<f64>,
-}
-
-/// A job of a run.
-pub struct Job {
-    pub end: String,
-    /// Whether a runner took it: then it has steps.
-    pub began: bool,
-}
-
-impl End {
-    fn passed(&self) -> bool {
-        PASSED.contains(&self.end.as_str())
-    }
-}
-
-/// Whether a cancelled run was cancelled before a runner took it: then the jobs that didn't pass haven't begun. GitHub also cancels
-/// what runs too long, and that has.
-pub fn never_ran(jobs: &[Job]) -> bool {
-    jobs.iter().all(|job| PASSED.contains(&job.end.as_str()) || job.end == CANCELLED && !job.began)
-}
-
-/// What GitHub said of a pull request's CI.
-#[derive(Clone, Default)]
-pub struct Checks {
-    /// None if it couldn't be read.
-    ends: Option<Vec<End>>,
-    /// Whether that's from the workflow runs, for a token that can't read checks.
-    from_runs: bool,
-    /// Whether all that was cancelled there never ran.
-    pub never_ran: bool,
-}
-
-impl Checks {
-    pub fn new(ends: Vec<End>) -> Self {
-        Checks { ends: Some(ends), ..Checks::default() }
-    }
-
-    /// From all runs of the last commit of that branch.
-    pub fn of_runs(runs: &[&Run], branch: &str) -> Self {
-        Checks { from_runs: true, ..Checks::new(latest(runs, branch)) }
-    }
-
-    fn ends(&self) -> &[End] {
-        self.ends.as_deref().unwrap_or_default()
-    }
-
-    pub fn stage(&self) -> Stage {
-        let Some(ends) = &self.ends else { return Unknown };
-        let hasnt_ended = |end: &End| end.end.is_empty();
-        if ends.is_empty() {
-            Later
-        } else if self.from_runs && ends.iter().any(hasnt_ended) {
-            Now // what failed there may be tried again by the one that runs
-        } else if ends.iter().any(|end| FAILED.contains(&end.end.as_str())) {
-            Bad
-        } else if ends.iter().all(End::passed) {
-            Finished
-        } else if ends.iter().all(|end| end.end == CANCELLED || end.passed()) {
-            if self.never_ran {
-                Unrun
-            } else {
-                Bad
-            }
-        } else {
-            Now
+impl From<Ci> for Stage {
+    fn from(ci: Ci) -> Self {
+        match ci {
+            Ci::NoneYet => Stage::Later,
+            Ci::Runs => Stage::Now,
+            Ci::Passed => Stage::Finished,
+            Ci::Failed => Stage::Bad,
+            Ci::NeverRan => Stage::Unrun,
+            Ci::Unknown => Stage::Unknown,
         }
     }
-
-    /// Whether there are any. One that couldn't be read says nothing of it.
-    pub fn are_there(&self) -> bool {
-        !self.ends().is_empty()
-    }
-
-    /// Whether to look closer, as CI isn't right: the run may have been replaced by a later one, or cancelled before it began.
-    pub fn are_unsure(&self) -> bool {
-        self.stage() == Bad && (self.have_reruns() || self.ends().iter().any(|end| end.end == CANCELLED))
-    }
-
-    /// Whether a workflow has several runs here: one may have replaced another, or be for another event.
-    pub fn have_reruns(&self) -> bool {
-        let named = |end: &&End| !end.workflow.is_empty() && end.run.is_some();
-        let another = |a: &End| self.ends().iter().any(|b| a.workflow == b.workflow && b.run.is_some() && a.run != b.run);
-        self.ends().iter().filter(named).any(another)
-    }
-
-    /// Take out what was replaced, given all runs of that commit.
-    pub fn without_replaced(&mut self, runs: &[&Run], branch: &str) {
-        let last = latest(runs, branch);
-        let mut ends = self.ends.take().unwrap_or_default();
-        // Only what's known to be replaced, or to be another branch's, goes. What replaced it counts as a whole too: a job that waits
-        // for another one, or a run that has just begun, has no check yet.
-        ends.retain(|end| !runs.iter().any(|run| run.end.run == end.run) || last.iter().any(|last| last.run == end.run));
-        ends.extend(last);
-        *self = Checks::new(ends);
-    }
-
-    /// The runs that were cancelled, if nothing else is wrong here and all of them are known.
-    pub fn cancelled(&self) -> Option<Vec<i64>> {
-        let stopped = || self.ends().iter().filter(|end| !end.passed());
-        if self.stage() != Bad || stopped().any(|end| end.end != CANCELLED) {
-            return None;
-        }
-        let mut runs = stopped().map(|end| end.run).collect::<Option<Vec<i64>>>()?;
-        runs.sort_unstable();
-        runs.dedup(); // each job of a run is a check
-        Some(runs)
-    }
-}
-
-/// How the last run of each workflow and event ended, as may-merge.sh and watch-ci.sh take them. Of those that are for that branch:
-/// another one can have the same commit, and its next push ends the run that it had there.
-fn latest(runs: &[&Run], branch: &str) -> Vec<End> {
-    let mut last: BTreeMap<(&str, &str), &Run> = BTreeMap::new();
-    for &run in runs.iter().filter(|run| run.branch.as_deref().is_none_or(|its| its == branch)) {
-        let kept = last.entry((&run.end.workflow, &run.event)).or_insert(run);
-        if run.end.run > kept.end.run {
-            *kept = run;
-        }
-    }
-    last.into_values().map(|run| run.end.clone()).collect()
 }
 
 /// Each branch as it was last pushed from here, and how often GitHub was asked about that since.
@@ -155,7 +27,7 @@ pub struct Pushed(HashMap<String, (String, u8)>);
 impl Pushed {
     /// The branches that were pushed while this runs, until GitHub has it. It's asked six times at most, as a
     /// pull request can be ahead of what was pushed from here.
-    pub fn ahead(&mut self, topics: &[Topic], pulls: &[Pull], asked: bool) -> HashSet<String> {
+    pub fn ahead(&mut self, topics: &[Watched], pulls: &[Pull], asked: bool) -> HashSet<String> {
         let mut ahead = HashSet::new();
         for topic in topics.iter().filter(|topic| !topic.pushed.is_empty()) {
             let Some((commit, left)) = self.0.get_mut(&topic.branch) else {

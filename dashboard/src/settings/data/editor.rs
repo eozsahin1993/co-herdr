@@ -4,7 +4,7 @@
 use super::files::{Files, TRIES};
 use super::place::Place;
 use crate::settings::logic::catalog::{Key, Role, ROLES};
-use crate::settings::logic::change::{is_enough, Ask, How, Part};
+use crate::settings::logic::change::{is_enough, Ask, How, Undo};
 use crate::settings::logic::commands::{can_start, can_start_in_short, not_renewed, renewed, Call, Command, Reader, Told, Wrong};
 use crate::settings::logic::in_force::{Project, Result, Settings};
 use crate::settings::logic::lines::In;
@@ -257,7 +257,7 @@ impl Editor {
     }
 
     /// Undo a pick: see Settings::back. Gives why it's left alone, "" if it isn't.
-    pub fn back(&mut self, parts: &[Part]) -> Result<String> {
+    pub fn back(&mut self, parts: &[Undo]) -> Result<String> {
         self.lock()?;
         if self.now.puts_a_role_back(parts)? {
             let file = self.now.path(self.now.target()).to_owned();

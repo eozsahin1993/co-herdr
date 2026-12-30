@@ -1,6 +1,6 @@
 //! The colors as they are now. ui/theme.rs makes them, and this asks what it goes by: herdr's config, and what the terminal said.
 
-use crate::herdr;
+use crate::ask::herdr;
 use crate::system::{load, save};
 use crate::ui::terminal::{self, Terminal};
 use crate::ui::theme::{self, Palette};

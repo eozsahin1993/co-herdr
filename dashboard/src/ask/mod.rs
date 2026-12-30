@@ -1,0 +1,278 @@
+//! The one place that asks what is around: herdr, git and GitHub, and any other command. An answer comes within a time limit or
+//! not at all, and what comes instead says what failed: `gh pr list: not logged in`.
+//!
+//! herdr.rs, git.rs and github.rs give what they were told as the types of ../shared/. Nobody else runs these three:
+//! tests/test-windows.sh looks for it.
+
+pub mod git;
+pub mod github;
+pub mod herdr;
+pub mod queue;
+
+use serde_json::Value;
+use std::fmt;
+use std::io::{self, Read};
+use std::os::fd::AsRawFd;
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
+
+/// How long a command may take.
+const LIMIT: Duration = Duration::from_secs(30);
+/// How much is kept of what a command says went wrong.
+const WORDS: usize = 4096;
+
+/// What gave no answer, and why.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failed {
+    /// In the words of who would type it: "gh pr list".
+    pub what: String,
+    pub why: Why,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Why {
+    /// There is no such command here.
+    NotThere,
+    /// It's there, or herdr's socket is, but can't be used.
+    Broken(String),
+    TooLong(Duration),
+    /// It ended with that status, or None if it was stopped, and said that.
+    Ended(Option<i32>, String),
+    /// herdr said no: its code for that, and its words.
+    Refused(String, String),
+    /// It answered something else than was asked for.
+    Odd,
+}
+
+pub type Result<T> = std::result::Result<T, Failed>;
+
+impl Failed {
+    fn new(what: impl Into<String>, why: Why) -> Self {
+        Failed { what: what.into(), why }
+    }
+
+    /// Whether it said that.
+    pub fn says(&self, text: &str) -> bool {
+        matches!(&self.why, Why::Ended(_, words) if words.contains(text))
+    }
+}
+
+impl fmt::Display for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: ", self.what)?;
+        let first = |words: &str| crate::text::clean(words.lines().find(|line| !line.trim().is_empty()).unwrap_or_default());
+        match &self.why {
+            Why::NotThere => write!(f, "that isn't installed, or not on the PATH"),
+            Why::Broken(error) => write!(f, "{error}"),
+            Why::TooLong(limit) => write!(f, "no answer within {} seconds", limit.as_secs()),
+            Why::Ended(_, words) | Why::Refused(_, words) if !first(words).is_empty() => write!(f, "{}", first(words)),
+            Why::Ended(Some(status), _) => write!(f, "it ended with status {status}, without a word"),
+            Why::Ended(None, _) => write!(f, "it was stopped"),
+            Why::Refused(code, _) => write!(f, "herdr said {code}"),
+            Why::Odd => write!(f, "its answer can't be read"),
+        }
+    }
+}
+
+/// How a command ended.
+pub struct End {
+    /// None if it was stopped.
+    pub status: Option<i32>,
+    pub out: Vec<u8>,
+    /// The beginning of what it said on the side, where errors go.
+    pub words: String,
+}
+
+/// What a command prints. It fails if that does.
+pub fn run(command: &str, args: &[&str]) -> Result<String> {
+    Ok(text(&output(command, args)?))
+}
+
+/// The same, as it is: a name of a folder can be in no encoding at all.
+fn output(command: &str, args: &[&str]) -> Result<Vec<u8>> {
+    passed(command, args, end_within(LIMIT, false, command, args)?)
+}
+
+/// What it prints, also if it fails.
+pub fn says(command: &str, args: &[&str]) -> Result<String> {
+    Ok(text(&end_within(LIMIT, false, command, args)?.out))
+}
+
+/// What it prints, for one that may take only so long. Then all that it started ends with it, which would keep a lock else.
+pub fn run_within(limit: Duration, command: &str, args: &[&str]) -> Result<String> {
+    Ok(text(&passed(command, args, end_within(limit, true, command, args)?)?))
+}
+
+/// What it prints, as JSON.
+pub fn json(command: &str, args: &[&str]) -> Result<Value> {
+    serde_json::from_str(&run(command, args)?).map_err(|_| Failed::new(named(command, args), Why::Odd))
+}
+
+fn text(out: &[u8]) -> String {
+    String::from_utf8_lossy(out).into_owned()
+}
+
+fn passed(command: &str, args: &[&str], end: End) -> Result<Vec<u8>> {
+    match end.status {
+        Some(0) => Ok(end.out),
+        status => Err(Failed::new(named(command, args), Why::Ended(status, end.words))),
+    }
+}
+
+/// What a command is called where someone reads it: with its first words, and not with what it's about, which can be long, or
+/// nobody else's to read.
+fn named(command: &str, args: &[&str]) -> String {
+    let is_word = |arg: &&&str| {
+        arg.starts_with(|c: char| c.is_ascii_lowercase()) && arg.bytes().all(|c| c.is_ascii_lowercase() || c == b'-')
+    };
+    let args = if let ["-C", _, rest @ ..] = args { rest } else { args };
+    let mut name = command.rsplit('/').next().unwrap_or(command).to_owned();
+    for word in args.iter().take_while(is_word).take(2) {
+        name = name + " " + word;
+    }
+    name
+}
+
+/// Apart, it's in a process group of its own, which can be ended as a whole. But then Ctrl-C in this terminal doesn't reach it.
+fn end_within(limit: Duration, apart: bool, command: &str, args: &[&str]) -> Result<End> {
+    #[cfg(test)]
+    if let Some(end) = crate::world::end_of(command, args) {
+        return end.map_err(|why| Failed::new(named(command, args), why));
+    }
+    let failed = |why| Failed::new(named(command, args), why);
+    let until = Instant::now() + limit;
+    let mut started = Command::new(command);
+    started.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if apart {
+        started.process_group(0);
+    }
+    let mut child = started.spawn().map_err(|error| {
+        failed(if error.kind() == io::ErrorKind::NotFound { Why::NotThere } else { Why::Broken(error.to_string()) })
+    })?;
+    let heard = listen(&mut child, until);
+    if heard.is_none() {
+        if apart {
+            // Its number is still its own: it isn't waited for yet.
+            unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
+        }
+        let _ = child.kill();
+    }
+    let status: io::Result<ExitStatus> = child.wait();
+    let (out, words) = heard.ok_or_else(|| failed(Why::TooLong(limit)))?;
+    let status = status.map_err(|error| failed(Why::Broken(error.to_string())))?;
+    Ok(End { status: status.code(), out, words: text(&words) })
+}
+
+/// All that it prints, and the beginning of what it says on the side. None if that takes too long. It's over once it has printed
+/// all and has ended: what it left running, as ssh does, can hold the other pipe for ever.
+fn listen(child: &mut Child, until: Instant) -> Option<(Vec<u8>, Vec<u8>)> {
+    let (mut stdout, mut stderr) = (child.stdout.take()?, child.stderr.take()?);
+    let on = |pipe| libc::pollfd { fd: pipe, events: libc::POLLIN, revents: 0 };
+    let mut pipes = [on(stdout.as_raw_fd()), on(stderr.as_raw_fd())];
+    let (mut out, mut words, mut part) = (Vec::new(), Vec::new(), [0; 8192]);
+    // A pipe that has ended has the number -1, which poll leaves out.
+    while pipes[0].fd >= 0 || pipes[1].fd >= 0 {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        // Once all is printed it ends in a moment, and mostly the other pipe with it.
+        let printed = pipes[0].fd < 0;
+        let wait = if printed { left.min(Duration::from_millis(10)) } else { left };
+        let wait = i32::try_from(wait.as_millis()).unwrap_or(i32::MAX).max(1);
+        // SAFETY: two of them, which stay where they are during the call.
+        let ready = unsafe { libc::poll(pipes.as_mut_ptr(), 2, wait) };
+        if ready < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+            return None;
+        }
+        if ready == 0 && printed && !matches!(child.try_wait(), Ok(None)) {
+            break;
+        }
+        if ready <= 0 {
+            continue;
+        }
+        let length = read(&mut stdout, &mut pipes[0], &mut part);
+        out.extend_from_slice(&part[..length]);
+        let length = read(&mut stderr, &mut pipes[1], &mut part);
+        words.extend_from_slice(&part[..length.min(WORDS - words.len())]);
+    }
+    Some((out, words))
+}
+
+/// What is there to read, and nothing if poll found none. At its end the pipe is out.
+fn read(pipe: &mut impl Read, on: &mut libc::pollfd, part: &mut [u8]) -> usize {
+    if on.fd < 0 || on.revents == 0 {
+        return 0;
+    }
+    match pipe.read(part) {
+        Err(error) if error.kind() == io::ErrorKind::Interrupted => 0,
+        Ok(0) | Err(_) => {
+            on.fd = -1;
+            0
+        }
+        Ok(length) => length,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn why(command: &str, args: &[&str]) -> String {
+        run(command, args).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn what_a_command_prints_is_its_answer() {
+        assert_eq!(run("sh", &["-c", "echo a; echo b >&2"]).as_deref(), Ok("a\n"));
+        assert_eq!(says("sh", &["-c", "echo a; exit 3"]).as_deref(), Ok("a\n"));
+        assert_eq!(json("echo", &["[1]"]), Ok(serde_json::json!([1])));
+        // More than a pipe holds, on both at once.
+        let much = "head -c 300000 /dev/zero; head -c 300000 /dev/zero >&2; head -c 300000 /dev/zero";
+        assert_eq!(output("sh", &["-c", much]).unwrap().len(), 600_000);
+    }
+
+    #[test]
+    fn what_gives_none_says_why() {
+        assert_eq!(why("sh", &["-c", "echo; echo 'not logged in' >&2; echo more >&2; exit 4"]), "sh: not logged in");
+        assert_eq!(why("sh", &["-c", "exit 4"]), "sh: it ended with status 4, without a word");
+        assert_eq!(why("sh", &["-c", "kill -9 $$"]), "sh: it was stopped");
+        assert_eq!(why("/no/such/thing", &["pr", "list"]), "thing pr list: that isn't installed, or not on the PATH");
+        assert_eq!(json("echo", &["pr", "[1"]).unwrap_err().to_string(), "echo pr: its answer can't be read");
+        assert!(run("sh", &["-c", "echo one >&2; echo two >&2; exit 1"]).unwrap_err().says("two"));
+    }
+
+    #[test]
+    fn a_name_has_no_more_than_its_first_words() {
+        for (args, name) in [
+            (&["-C", "/a b", "rev-parse", "HEAD"][..], "git rev-parse"),
+            (&["config", "--get", "a"], "git config"),
+            (&["agent", "prompt", "feat-x", "my password"], "git agent prompt"),
+            (&["agent", "Secret"], "git agent"),
+            (&[], "git"),
+        ] {
+            assert_eq!(named("/usr/bin/git", args), name);
+        }
+    }
+
+    #[test]
+    fn it_ends_when_the_time_is_over_with_all_that_it_started() {
+        let begun = Instant::now();
+        let limit = Duration::from_millis(300);
+        let mark = std::env::temp_dir().join(format!("heel-ask-{}", std::process::id()));
+        let script = format!("(sleep 2; touch {}) & sleep 60", mark.display());
+        let failed = run_within(limit, "sh", &["-c", &script]).unwrap_err();
+        assert_eq!(failed.why, Why::TooLong(limit));
+        assert!(begun.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(2500));
+        assert!(!mark.exists());
+    }
+
+    #[test]
+    fn what_it_leaves_running_isnt_waited_for() {
+        let begun = Instant::now();
+        assert_eq!(run("sh", &["-c", "sleep 25 >/dev/null & echo a; echo b >&2"]).as_deref(), Ok("a\n"));
+        assert!(begun.elapsed() < Duration::from_secs(20));
+    }
+}

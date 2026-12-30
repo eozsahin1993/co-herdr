@@ -1,14 +1,27 @@
-//! What git has of the topics' branches.
+//! git: the repository, its worktrees and branches, and what the skills keep with a branch in its settings.
 
-use crate::report::logic::agents::Branch;
-use crate::report::logic::project::Project;
-use crate::system::run;
+use super::Result;
+use crate::shared::topic::Branch;
+
+/// What git prints for that.
+pub fn run(args: &[&str]) -> Result<String> {
+    super::run("git", args)
+}
+
+/// The git folder that all worktrees of the repository here share, as it is.
+pub fn common() -> Result<Vec<u8>> {
+    let mut path = super::output("git", &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    path.truncate(path.trim_ascii_end().len());
+    Ok(path)
+}
+
+/// The repository's worktrees, as git lists them: the first one is the main checkout.
+pub fn worktrees() -> Result<String> {
+    run(&["worktree", "list", "--porcelain"])
+}
 
 /// What git says of all branches at once, a line each.
 pub struct Branches {
-    project: Project,
-    /// Those that are in the default one: see Project::in_default().
-    merged: Vec<String>,
     /// Settings, as "branch.<branch>.<name> <value>".
     marks: String,
     /// As "<branch> <commit>".
@@ -16,18 +29,17 @@ pub struct Branches {
 }
 
 impl Branches {
-    pub fn ask(project: Project) -> Self {
-        let merged = project.in_default();
-        // git gives a setting's name in lower case.
-        let marks = run("git", &["config", "--get-regexp", r"^branch\..*\.coord[a-z]+$"]).unwrap_or_default();
+    pub fn ask() -> Self {
+        // git gives a setting's name in lower case, and fails if there is none.
+        let marks = run(&["config", "--get-regexp", r"^branch\..*\.coord[a-z]+$"]).unwrap_or_default();
         let refs = ["for-each-ref", "refs/remotes/origin", "--format=%(refname:lstrip=3) %(objectname)"];
-        let pushed = run("git", &refs).unwrap_or_default();
-        Branches { project, merged, marks, pushed }
+        let pushed = run(&refs).unwrap_or_default();
+        Branches { marks, pushed }
     }
 
     /// The one that the worktree in that folder is on.
     pub fn of(&self, path: &str) -> Branch {
-        let head = run("git", &["-C", path, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]).unwrap_or_default();
+        let head = run(&["-C", path, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]).unwrap_or_default();
         let (head, name) = head.trim().split_once('\n').unwrap_or_default();
         let name = name.strip_prefix("refs/heads/").unwrap_or_default(); // none if it's detached
         let of = |lines: &str, start: &str| {
@@ -38,7 +50,6 @@ impl Branches {
             name: name.to_owned(),
             head: head.to_owned(),
             pushed: of(&self.pushed, &format!("{name} ")),
-            work: self.project.work(name, &self.merged),
             checked: mark("coordchecked"),
             reviewed: mark("coordreviewed"),
             reviewer: mark("coordreview"),
