@@ -258,7 +258,7 @@ one_that_the_user_wrote_to_since_the_last_look_stays() {
   after; after --check w1
   # Nor one that couldn't say it.
   mkdir "$T/bin"; printf '#!/bin/bash\n[[ " $* " != *" --ignored "* ]] || exit 128\nexec "%s" "$@"\n' "$(command -v git)" >"$T/bin/git"; chmod +x "$T/bin/git"
-  git config --unset branch.feat/x.coordTold; PATH="$T/bin:$PATH" exits 1 "$sweep" --check w1; lacks "the user wrote to it"; stays_once
+  wrote $(($(date +%s) - 5)); git config --unset branch.feat/x.coordTold; PATH="$T/bin:$PATH" exits 1 "$sweep" --check w1; lacks "the user wrote to it"; stays_once
   wrote $(($(date +%s) - 5)); passes "$sweep"; has "read "; passes "$sweep" --remove w1; has "w1 feat-x: removed"
 }
 
