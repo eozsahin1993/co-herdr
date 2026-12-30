@@ -59,6 +59,25 @@ fn without_notes_its_screen_says_whether_a_job_runs() {
     assert_eq!(quiet(), ["read feat-x blocked"]);
 }
 
+/// By the kind that herdr says it is. One that it knows and Heel doesn't is read as Claude Code.
+#[test]
+fn leads_of_all_kinds_are_each_read_their_own_way() {
+    let w = World::new();
+    for (space, kind, screen) in [
+        ("w1", "other", "jobs: 1"),
+        ("w2", "other", "auto mode on · 1 shell · ↓ to manage"),
+        ("w3", "claude", "auto mode on · 1 shell · ↓ to manage"),
+        ("w4", "claude", "jobs: 1"),
+        ("w5", "codex", "auto mode on · 1 shell · ↓ to manage"),
+    ] {
+        w.topic(space, &format!("feat/{space}"), "idle");
+        w.agent(&format!("{space}:p1"), json!({"agent": kind}));
+        w.says(&format!("screen-{space}:p1"), screen);
+    }
+    let lines = ["wait feat-w1 idle", "read feat-w2 idle", "wait feat-w3 idle", "read feat-w4 idle", "wait feat-w5 idle"];
+    assert_eq!(quiet(), lines);
+}
+
 #[test]
 fn what_the_hook_wrote_counts_and_not_the_screen() {
     let w = world("idle");

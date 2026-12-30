@@ -4,7 +4,6 @@
 //! herdr.rs, git.rs and github.rs give what they were told as the types of ../shared/. Nobody else runs these three:
 //! tests/test-windows.sh looks for it.
 
-pub mod agent;
 pub mod git;
 pub mod github;
 pub mod herdr;
@@ -24,7 +23,7 @@ use tied::Tied;
 /// How long a command may take.
 const LIMIT: Duration = Duration::from_secs(30);
 /// How much is kept of what a command says went wrong.
-const WORDS: usize = 4096;
+const WORDS: usize = 65_536;
 
 /// What gave no answer, and why.
 #[derive(Clone, Debug, PartialEq)]
@@ -100,6 +99,7 @@ pub enum Group {
 }
 
 /// How a command ended.
+#[derive(Default)]
 pub struct End {
     /// None if it was stopped.
     pub status: Option<i32>,
@@ -120,6 +120,7 @@ fn output(command: &str, args: &[&str]) -> Result<Vec<u8>> {
 
 /// What a command prints that reads this. What is on a screen and the like is never among its words: those can be seen by anyone on
 /// this computer.
+#[cfg_attr(not(test), allow(dead_code, reason = "hook.sh gives its input on with it, once that has moved"))]
 pub fn run_on(input: &str, command: &str, args: &[&str]) -> Result<String> {
     Ok(text(&passed(command, args, end_within(LIMIT, Group::Ours, Some(input), command, args)?)?))
 }
@@ -179,9 +180,10 @@ fn named(command: &str, args: &[&str]) -> String {
     name
 }
 
-fn end_within(limit: Duration, group: Group, input: Option<&str>, command: &str, args: &[&str]) -> Result<End> {
+/// How it ends, with all that it says, also if it fails. For one that may take only so long.
+pub fn end_within(limit: Duration, group: Group, input: Option<&str>, command: &str, args: &[&str]) -> Result<End> {
     #[cfg(test)]
-    if let Some(end) = crate::world::end_of(command, args, input) {
+    if let Some(end) = crate::world::end_of(command, args) {
         return end.map_err(|why| Failed::new(named(command, args), why));
     }
     let mut started = Command::new(command);

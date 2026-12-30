@@ -2,13 +2,15 @@
 //! test has a world of its own, on its own thread, so they all run side by side in one process, and nothing real is asked. The
 //! time stands still until `passes` lets it go on, and then what runs again and again does, in no time.
 //!
-//! herdr and GitHub are those of the shell tests too, in stand_in/: here they have what they go by in memory. git is
+//! herdr, GitHub and Claude Code are those of the shell tests too, in stand_in/: here they have what they go by in memory. git is
 //! made up only here, as the shell tests have the real one. What isn't known here fails the test. The real git, a real terminal and
 //! a socket that herdr could have are in tests/test-report.sh and tests/test-sidebar.sh.
 
+mod agents;
 mod stand_in;
 
-use self::stand_in::{files::Files, github, herdr, said::Said};
+pub use self::agents::MADE_UP;
+use self::stand_in::{claude, files::Files, github, herdr, said::Said};
 use crate::ask::{End, Why};
 use crate::pane::Screen;
 use crate::report::Report;
@@ -18,7 +20,7 @@ use serde_json::{json, Value};
 use std::cell::{RefCell, RefMut};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
@@ -127,13 +129,16 @@ pub fn herdr_sets(name: &str) -> Option<String> {
     here(|here| here.state.borrow().sets.get(name).cloned())?
 }
 
-/// None in a test without a world: then the command is run.
-pub fn end_of(command: &str, args: &[&str], input: Option<&str>) -> Option<Result<End, Why>> {
+/// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
+pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
     here(|here| {
+        if command == "bash" && args.first().is_some_and(|script| Path::new(script).starts_with(&here.folder)) {
+            return None;
+        }
         let mut state = here.state.borrow_mut();
         assert!(state.breaks != command, "it breaks off here");
-        // herdr and gh keep their own calls.
-        if !matches!(command, "herdr" | "gh") {
+        // These keep their own calls.
+        if !matches!(command, "herdr" | "gh" | "claude") {
             state.files.add_line("calls", &format!("{command} {}", args.join(" ")));
         }
         let said = match (command, args) {
@@ -143,22 +148,19 @@ pub fn end_of(command: &str, args: &[&str], input: Option<&str>) -> Option<Resul
                 Some(answer.map_or_else(|| Said::fails(1, ""), |out| Said::text(&out)))
             }
             ("gh", _) => github::run(&mut state.files, args),
+            ("claude", _) => claude::run(&mut state.files, args),
             ("herdr", _) if state.files.has("herdr-down") => Some(Said::fails(1, "")),
             ("herdr", _) => herdr::run(&mut state.files, args),
             ("ps", ["x", "-ww", "-o", "pid=,ppid=,args="]) => {
                 let all = state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n"));
                 Some(Said::text(&all.collect::<String>()))
             }
-            // Its own look at a screen, in agents/. ask/agent.rs asks the real one in a test.
-            ("bash", ["-c", _, "bash", script, _]) if script.ends_with("skills/heel-watch/background-job.sh") => {
-                Some(if input.is_some_and(|screen| screen.contains(" shell ·")) { Said::nothing() } else { Said::fails(1, "") })
-            }
             (script, ["--facts"]) if script.ends_with("skills/heel-watch/waiting.sh") => Some(Said::text(&state.waiting())),
             _ => None,
         };
         let said = said.unwrap_or_else(|| panic!("not known here: {command} {args:?}"));
-        Ok(End { status: Some(said.status), out: said.out.into_bytes(), words: said.words })
-    })
+        Some(Ok(End { status: Some(said.status), out: said.out.into_bytes(), words: said.words }))
+    })?
 }
 
 /// herdr's socket. Never None: no test may reach the real one.

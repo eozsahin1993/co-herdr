@@ -5,7 +5,7 @@ use crate::ask::{git, run_within, Why};
 use crate::settings::logic::in_force::{Project, Result};
 use crate::settings::logic::lines::text;
 use std::os::unix::fs::MetadataExt;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 use std::time::Duration;
 use std::{env, fs};
 
@@ -13,7 +13,7 @@ use std::{env, fs};
 #[derive(Clone)]
 pub struct Place {
     pub data: String,
-    pub agents: Arc<Agents>,
+    pub agents: Agents,
     pub queue: String,
     /// How long that script may take: it asks herdr, which can hang.
     pub patience: Duration,
@@ -22,14 +22,8 @@ pub struct Place {
 impl Place {
     /// Of the clone that this program is in.
     pub fn new(data: &str, apart: bool) -> Self {
-        let [agents, queue] =
-            ["agents", "skills/heel-kickoff/queue.sh"].map(|name| crate::clone().join(name).to_string_lossy().into_owned());
-        Place {
-            data: data.to_owned(),
-            agents: Arc::new(Agents::new(&agents, data, apart)),
-            queue,
-            patience: Duration::from_secs(5),
-        }
+        let queue = crate::clone().join("skills/heel-kickoff/queue.sh").to_string_lossy().into_owned();
+        Place { data: data.to_owned(), agents: Agents { apart }, queue, patience: Duration::from_secs(5) }
     }
 
     /// For the panes.

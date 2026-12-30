@@ -29,9 +29,9 @@ know fails the test. One check compares the made-up git with the real one, so gi
 check of the report belongs there. `tests/test-report.sh` and `tests/test-sidebar.sh` have only what needs the real thing: git's
 history, processes, and a terminal with clicks. There, wait for what is expected, and never for a number of seconds.
 
-**The made-up herdr and GitHub are there once**, in `dashboard/src/tests/stand_in/`, for the tests in Rust and in shell. They go by
+**The made-up herdr, GitHub and Claude Code are there once**, in `dashboard/src/tests/stand_in/`, for the tests in Rust and in shell. They go by
 lists and marks with names: `agents` and `pulls` say what there is, and `gh-down` that GitHub can't be asked. Each name is said in
-`herdr.rs` or `github.rs` there, where it counts. What they were asked is in `calls`, and what herdr was told in `told`.
+`herdr.rs`, `github.rs` or `claude.rs` there, where it counts. What they were asked is in `calls`, and what herdr was told in `told`.
 
 | | In Rust | In shell |
 |---|---|---|
@@ -41,7 +41,7 @@ lists and marks with names: `agents` and `pulls` say what there is, and `gh-down
 | something goes wrong | `w.with("gh-down")` | `touch "$FAKE/gh-down"` |
 | what was asked | `w.called("gh pr list")` | `called "gh pr list …"` |
 
-The shell tests run them as commands: `tests/fakes/herdr` and `gh` call one small program for both, and `listening` in
+The shell tests run them as commands: `tests/fakes/herdr`, `gh` and `claude` call one small program for all, and `listening` in
 `tests/lib.sh` has it answer at herdr's socket. `tests/stand-in.sh` builds that after a change. It's no part of `heel`. A command or
 a request that they don't know fails the test, so give it to them there, and both kinds of tests have it. Only what the shell tests
 have for real is made up for Rust alone: git, `ps` and the time, in `world.rs`.
@@ -192,11 +192,11 @@ The shell scripts move into the program one after another. `skills/heel-watch/qu
    about 20 ms, most of it for finding the program.
 4. **Move its tests** to `quiet/tests/`, with a `World` each, by the table above. What the world doesn't know of git goes into `world.rs`,
    and into the check in `report/tests/report.rs` that compares it with the real one. In `tests/test-quiet.sh` stays what needs the
-   real git, real processes, or a file in `agents/`.
+   real git, real processes, or a file in `agents/` for a script that hasn't moved.
 5. **Compare before it goes out.** Run the old and the new one on the same made-up worlds, and see that they print the same to the
    last character, and which one is faster.
 6. **What other scripts source stays in shell** until the last of them has moved. Until then a test holds both to the same, as the
-   one in `ask/turns.rs` does with `turn.sh`.
+   one in `ask/turns.rs` does with `turn.sh`, and those in `agents/claude.rs` with `claude.sh`.
 
 A [file that sessions talk through](map.md#the-files-that-sessions-talk-through) needs more care, as sessions of an older and of a newer
 Heel use it at the same time:
