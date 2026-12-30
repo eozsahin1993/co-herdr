@@ -12,8 +12,10 @@ agent_name=Claude
 # agent_status_line <folder>: the settings with a status line that saves the plan limits, which
 # Claude Code gives to nothing else, for a session started in that folder. $data is bin/installed.sh's.
 agent_status_line() {
-  local script="$data/dashboard/status-line.sh"
-  { [[ -x $script ]] && "$script" --settings "$1"; } || echo '{}'
+  local script="$data/dashboard/status-line.sh" told=""
+  [[ ! -x $script ]] || told=$("$script" --settings "$1") || told=""
+  # With anything else than settings, all the others would be lost with it, and so the guard and the hooks.
+  jq -ce objects <<<"$told" 2>/dev/null || echo '{}'
 }
 
 # agent_look <the project's Message color, or nothing>: the settings that give the user's own messages in the chat a
