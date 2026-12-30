@@ -28,7 +28,14 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
             files.remove("logged-out");
             Said::nothing()
         }
-        ["/exit"] => meets(files),
+        ["/exit"] => {
+            files.only_in_shell();
+            let set = files.set();
+            print!("Trust this folder? ");
+            let mut answer = String::new();
+            let read = io::stdout().flush().and_then(|()| io::stdin().lock().read_line(&mut answer));
+            meets(files, &set["PWD"], Path::new(&set["HOME"]), (read.unwrap_or(0) > 0).then_some(answer.trim()))
+        }
         ["--safe-mode", "--no-session-persistence", options @ .., "-p", command] => {
             let (mut model, mut effort) = ("", "");
             for option in options.chunks(2) {
@@ -79,22 +86,16 @@ fn model_now(files: &Files, model: &str) -> Said {
     Said::text(&format!("{}\n{usage}\n", now.trim_end()))
 }
 
-/// What it asks the first time. `yes`: it notes that down, runs /exit and is gone. Esc leaves nothing, and it ends as well then.
-fn meets(files: &mut Files) -> Said {
-    files.only_in_shell();
-    let set = files.set();
-    let (folder, notes) = (&set["PWD"], Path::new(&set["HOME"]).join(".claude.json"));
+/// What it does after that answer to what it asks the first time. `yes`: it notes that down, runs /exit and is gone. Esc leaves
+/// nothing, and it ends as well then.
+pub fn meets(files: &mut Files, folder: &str, home: &Path, answer: Option<&str>) -> Said {
+    let notes = home.join(".claude.json");
     files.add_line("calls", &format!("claude /exit in {folder}"));
-    print!("Trust this folder? ");
-    let mut answer = String::new();
-    if io::stdout().flush().and_then(|()| io::stdin().lock().read_line(&mut answer)).unwrap_or(0) == 0 {
-        return Said::fails(1, "");
-    }
     let mut noted = match fs::read_to_string(&notes) {
         Ok(text) => serde_json::from_str(&text).expect("~/.claude.json isn't JSON"),
         Err(_) => json!({}),
     };
-    match answer.trim() {
+    match answer.unwrap_or_default() {
         "yes" => {
             files.remove("logged-out");
             noted["hasCompletedOnboarding"] = Value::Bool(true);

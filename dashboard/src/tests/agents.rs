@@ -1,7 +1,7 @@
 //! Two made-up kinds of agent, for the tests: that all goes by what agents/ says of each. No real agent works this way. And what
 //! agents/claude.sh says, for as long as scripts still go by it: the program has to say the same.
 
-use crate::agents::{Agent, Runs};
+use crate::agents::{Agent, Runs, Start, Topic};
 use crate::ask::{Group, Result};
 use std::io::Write as _;
 use std::process::{Command, Stdio};
@@ -15,6 +15,28 @@ struct Other;
 impl Agent for Other {
     fn kind(&self) -> &'static str {
         "other"
+    }
+
+    fn name(&self) -> &'static str {
+        "Other"
+    }
+
+    fn starts(&self, topic: &Topic) -> std::result::Result<Start, String> {
+        if topic.mode == "acceptEdits" {
+            return Err("Other can't accept edits alone".to_owned());
+        }
+        let mut args = vec![format!("--as={}", topic.role.word()), format!("--checks={}", topic.mode)];
+        let given = [("--brain", topic.model), ("--heat", topic.effort)].into_iter().filter(|(_, value)| !value.is_empty());
+        args.extend(given.map(|(name, value)| format!("{name}={value}")));
+        Ok(Start { args, ..Start::default() })
+    }
+
+    fn resumes(&self, talk: &str) -> Option<Vec<String>> {
+        Some(vec![format!("--again={talk}")])
+    }
+
+    fn not_for_others(&self) -> &'static [&'static str] {
+        &["OTHER_LEADS"]
     }
 
     fn models(&self) -> &'static [&'static str] {
@@ -52,6 +74,14 @@ struct Bare;
 impl Agent for Bare {
     fn kind(&self) -> &'static str {
         "bare"
+    }
+
+    fn name(&self) -> &'static str {
+        "Bare"
+    }
+
+    fn starts(&self, _: &Topic) -> std::result::Result<Start, String> {
+        Ok(Start::default())
     }
 
     fn check(&self, _: Group, _: &str, _: &str) -> Result<Runs> {

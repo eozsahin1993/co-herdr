@@ -27,6 +27,10 @@ compiler says what is missing. What has an answer in `mod.rs` can be left out.
 | Name | What it's for |
 |---|---|
 | `kind` | what herdr and the setting `Agent` call it |
+| `name` | what messages call it |
+| `starts` | what it's started with for a lead or a worker, and what the user should know about that. The modes are `auto`, `manual` and `acceptEdits`. If it has no such mode, fail and say so: never start it with fewer checks than asked for. The model and the effort are the agent's own words, as the user wrote them: pass them on as they are, and leave out what is nothing, so that its own default counts. A worker shouldn't notify the user or ask them anything. The color is the project's `Message color`: ignore it if the agent has nothing like it. The file for its turns is for its hooks, if it has any: see [Hooks](#hooks) |
+| `resumes` | what comes before that to go on with a conversation. It can be left out if the agent can't |
+| `not_for_others` | the names in the environment that are only meant for a coordinator that runs on it, and are taken out before one starts another. It can be left out |
 | `check` | what becomes of a model and an effort: `Runs::Yes` with what the user should know about them, such as that the model has no effort levels, or `Runs::No` with the reason if the agent has no such effort. Nothing is set then. Ask the agent itself, without a prompt, rather than keep a list here. `Runs::Yes` with nothing if it says so itself where the user sees it |
 | `models`, `efforts` | those that the table of `heel settings` offers: the short names that stay current. Any other model can be typed there. Without them it offers only the default |
 | `runs_as` | the model and the effort that it would run with now, given that model or none of its own, as the user has set the agent up. What it doesn't say stays empty. The table shows it after `default`. It can be left out |
@@ -45,10 +49,10 @@ Write `<kind>.sh` with these, and look at `claude.sh`. What is in both files has
 
 | Name | What it's for |
 |---|---|
-| `agent_name` | what messages call it |
-| `agent_topic_args <lead or worker> <permission mode> <model, or nothing> <effort, or nothing> <folder> <message color, or nothing> <the file for its turns>` | sets `agent_args`, what it's started with. The modes are `auto`, `manual` and `acceptEdits`. If it has no such mode, `die` and say so: never start it with fewer checks than asked for. The model and the effort are the agent's own words, as the user wrote them: pass them on as they are, and leave out what is nothing, so that its own default counts. A worker shouldn't notify the user or ask them anything. The color is the project's `Message color`: ignore it if the agent has nothing like it. The last one is for its hooks, if it has any: see [Hooks](#hooks) |
+| `agent_name` | as `name` |
+| `agent_topic_args <lead or worker> <permission mode> <model, or nothing> <effort, or nothing> <folder> <message color, or nothing> <the file for its turns>` | as `starts`: sets `agent_args`. If it has no such mode, `die` and say so |
 | `agent_check_model <model, or nothing> <effort, or nothing>` | as `check`: prints what the user should know, and fails with the reason if the agent has no such effort. Nothing is started then |
-| `agent_clean_env` | takes out of the environment what is only meant for the coordinator. `:` if nothing |
+| `agent_clean_env` | as `not_for_others`: takes them out. `:` if nothing |
 | `agent_shows_background_job` | as `shows_job`: succeeds if the screen on stdin shows one |
 | `agent_question` | as `question`: prints the question that the screen on stdin shows, or fails |
 | `agent_close_question` | as `closes_question` |
@@ -94,7 +98,8 @@ table. Only an agent with a file here counts as a name.
 - **The coordinator and the general session** run only on Claude Code: they need Remote
   Control, a role as system prompt, and, if the project asks, compaction at a set size. How they
   are started and continued is in `claude.sh` too, and what it asks the user the first time (`agent_meet`). `heel` always uses
-  that file. For the program, `claude-talks.rs` finds their conversations, and the sessions that have them open.
+  that file. For the program, `claude-starts.rs` has how all of Claude Code's are started, `claude-meets.rs` what it asks the user the first
+  time, and `claude-talks.rs` finds their conversations, and the sessions that have them open.
 - **The usage pane** shows Claude Code's numbers only. The tokens come from its logs
   (`claude-logs.rs`), the plan limits from its status line (`dashboard/status-line.sh`).
 - **`install.sh`** links the skills into `~/.claude`. The settings are in `~/.config/heel`, for any agent.

@@ -1,7 +1,7 @@
 //! Claude Code, for what has moved into the program. Its logs and its theme are in files of their own beside this one.
 
 use super::claude_talks::{was_told, Talk};
-use super::{Agent, Pull, Runs};
+use super::{claude_starts, Agent, Pull, Runs, Start, Topic};
 use crate::ask::{end_within, End, Group, Result, Why};
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -17,6 +17,22 @@ pub struct Claude;
 impl Agent for Claude {
     fn kind(&self) -> &'static str {
         "claude"
+    }
+
+    fn name(&self) -> &'static str {
+        "Claude"
+    }
+
+    fn starts(&self, topic: &Topic) -> std::result::Result<Start, String> {
+        Ok(claude_starts::topic(topic))
+    }
+
+    fn resumes(&self, talk: &str) -> Option<Vec<String>> {
+        Some(claude_starts::resumes(talk))
+    }
+
+    fn not_for_others(&self) -> &'static [&'static str] {
+        claude_starts::NOT_FOR_OTHERS
     }
 
     fn models(&self) -> &'static [&'static str] {
