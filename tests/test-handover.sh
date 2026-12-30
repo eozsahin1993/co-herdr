@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# skills/heel-watch/handover.sh, and what wait-agent.sh says about an agent that has the hook
+# skills/heel-watch/handover.sh with the real git, and what wait-agent.sh says about an agent that has the hook. The rest of what it
+# looks up is tested in dashboard/src/handover/tests/.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=tests/turns.sh
@@ -20,52 +21,9 @@ refused() { [[ $status -eq 1 ]] || fail "not refused: $out"; has "$1"; equals "$
 
 ready_has_the_fields_and_looks_up_the_rest() {
   done_topic; ready; handed_over; has "your report in plain words"
-  equals "$(kept '.handover | del(.at)')" "$(jq -nc --arg c "${head:0:7}" '{user: "People stay signed in.\nThey can try it on the test site.", tested: "login tests: 14 passed",
-    review: "two findings, both fixed", open: "nothing", state: "ready", facts: ["#7", "CI green", "commit \($c)", "reviewed at \($c)"], turn: 1, commit: $all}' --arg all "$head")"
+  equals "$(kept '.handover | del(.at)')" "$(jq -nc --arg c "${head:0:7}" '{state: "ready", turn: 1, commit: $all, user: "People stay signed in.\nThey can try it on the test site.", tested: "login tests: 14 passed",
+    review: "two findings, both fixed", open: "nothing", facts: ["#7", "CI green", "commit \($c)", "reviewed at \($c)"]}' --arg all "$head")"
   stop; let_go
-}
-
-ready_is_refused_until_all_is_right() {
-  done_topic; echo x >new; ready; refused "1 files have changes that aren't committed"; rm new
-  git config branch.feat/x.coordReviewed "$(git rev-parse main)"; commit "$path"; ready; refused "#7 is at ${head:0:7}, and the branch here at"
-  git reset -q --hard "$head"; ci completed failure; ready; refused "CI isn't green: checks is failure"
-  ci in_progress ""; ready; refused "CI still runs: checks"
-  ci completed success; git config --unset branch.feat/x.coordReviewed; ready; refused "no review of feat/x is known"
-  : >"$FAKE/pulls"; ready; refused "no open pull request from feat/x"
-  stop; sent_back
-}
-
-# As may-merge.sh sees it: that one says no if it should have run.
-skipped_checks_are_said() {
-  done_topic; ci completed skipped; ready; handed_over; has "all of checks was skipped"; lacks "CI green"
-  jq -c '. + [.[0] + {event: "push", conclusion: "success", databaseId: 2}]' "$FAKE/runs" >"$T/runs"; mv "$T/runs" "$FAKE/runs"
-  # By how they went, not by a word in the name of the branch.
-  cp "$FAKE/runs" "$T/both"; jq -c '.[:1] | map(. + {headBranch: "fix/success-toast"})' "$T/both" >"$FAKE/runs"; asks; ready; handed_over; has "all of checks was skipped"; lacks "CI green"; cp "$T/both" "$FAKE/runs"
-  asks; ready; handed_over; lacks skipped; has "CI green"; called "gh run list --branch feat/x --commit $head"
-  # The branch had another name when they ran.
-  jq -c 'map(. + {headBranch: "feat/old", conclusion: "failure", databaseId: 3})' "$FAKE/runs" >"$T/runs"; mv "$T/runs" "$FAKE/runs"; asks; ready; refused "CI isn't green: checks is failure"
-  # A try before the push is none, however it went.
-  jq -c 'map(. + {headBranch: "try/1a2b3c4-1766990000", conclusion: "success"})' "$FAKE/runs" >"$T/tried"; cp "$FAKE/runs" "$T/runs"; cp "$T/tried" "$FAKE/runs"
-  asks; ready; refused "CI hasn't run on feat/x at ${head:0:7}, only on a try of it"; mv "$T/runs" "$FAKE/runs"
-  # Even two others, and the later one is green: may-merge.sh says no as well.
-  jq -c '[.[0] + {headBranch: "feat/older"}, .[0] + {headBranch: "feat/old", conclusion: "success", databaseId: 9}]' "$FAKE/runs" >"$T/runs"; mv "$T/runs" "$FAKE/runs"
-  asks; ready; refused "CI isn't green: checks is failure"
-}
-
-all_that_is_missing_is_said_at_once() {
-  done_topic; ready $'hello\nopen: x'; refused "no field starts with: hello"; has "user: is missing"; has "tested: is missing"; has "review: is missing"
-  ready "user: $(printf 'x%.0s' {1..801})"; refused "user has 801 characters"
-}
-
-without_ci_only_an_older_commit_is_ready() {
-  done_topic; rm "$FAKE/runs"; ready; handed_over; has "no CI run"
-  asks; commit "$path"; jq -c --arg head "$(git rev-parse HEAD)" '.headRefOid = $head' "$FAKE/pulls" >"$T/pulls"; mv "$T/pulls" "$FAKE/pulls"
-  ready; refused "which is new"
-}
-
-without_agents_that_review_there_is_no_review_to_name() {
-  done_topic; "$root/skills/heel-settings/settings.sh" set Review none >/dev/null; git config --unset branch.feat/x.coordReviewed
-  ready $'user: x\ntested: y'; handed_over; equals "$(kept .handover.review)" '"none by an agent, as the project has it"'
 }
 
 a_github_out_of_reach_is_said() {
@@ -81,12 +39,13 @@ one_that_was_set_back_is_reviewed_again() {
 
 ready_is_on_a_branch() { done_topic; git checkout -q --detach; ready; refused "no branch is checked out here"; }
 
-answered_needs_nothing_and_stuck_says_why() {
-  lead; asks; passes "$handover" answered </dev/null; asks
-  exits 1 "$handover" stuck </dev/null; has "open: is missing"
-  passes "$handover" stuck <<<$'user: The export is not possible yet.\nopen: no access to the bank'
-  equals "$(kept '[.handover.state, .handover.open]')" '["stuck","no access to the bank"]'
+# It's asked from any folder: its own is in the hook's file.
+what_is_there_is_looked_up_in_its_own_worktree() {
+  done_topic; "$root/skills/heel-settings/settings.sh" set Review none >/dev/null; git config --unset branch.feat/x.coordReviewed; cd "$T" || exit 1
+  ready $'user: x\ntested: y'; handed_over; has "#7 · CI green · commit ${head:0:7}"; equals "$(kept .handover.review)" '"none by an agent, as the project has it"'
+  : >"$FAKE/runs"; sent_a_commit; asks; ready; refused "#7 is at ${head:0:7}, and the branch here at"; has "CI has no run for ${head:0:7} yet"
 }
+sent_a_commit() { ( cd "$path" && echo x >new && git add new && git commit -qm new && echo y >new ); }
 
 a_worker_is_told_that_its_last_message_counts() { lead; HEEL_WORKER=1 exits 1 "$handover" answered </dev/null; has "your last message is what your lead gets"; }
 
@@ -413,15 +372,10 @@ now_says_it_without_a_wait() {
 }
 
 check ready_has_the_fields_and_looks_up_the_rest
-check ready_is_refused_until_all_is_right
-check skipped_checks_are_said
-check all_that_is_missing_is_said_at_once
-check without_ci_only_an_older_commit_is_ready
-check without_agents_that_review_there_is_no_review_to_name
 check a_github_out_of_reach_is_said
 check one_that_was_set_back_is_reviewed_again
 check ready_is_on_a_branch
-check answered_needs_nothing_and_stuck_says_why
+check what_is_there_is_looked_up_in_its_own_worktree
 check a_worker_is_told_that_its_last_message_counts
 check an_agent_without_the_hook_can_hand_over_too
 check wrong_calls_print_the_usage

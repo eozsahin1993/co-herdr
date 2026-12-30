@@ -93,6 +93,10 @@ pub fn ask_or_run(method: &str, params: Value, command: &[&str]) -> Result<Value
     result(super::json("herdr", command)?).map_err(|why| Failed::new(super::named("herdr", command), why))
 }
 
+pub fn agents() -> Result<Vec<Agent>> {
+    listed("agent", Agent::new)
+}
+
 /// Its workspaces, their tabs, and the agents.
 pub fn herd() -> Result<Herd> {
     Ok(Herd { spaces: spaces()?, tabs: listed("tab", Tab::new)?, agents: agents()? })
@@ -101,10 +105,6 @@ pub fn herd() -> Result<Herd> {
 /// Its workspaces, in the order of its sidebar.
 pub fn spaces() -> Result<Vec<Space>> {
     listed("workspace", Space::new)
-}
-
-pub fn agents() -> Result<Vec<Agent>> {
-    listed("agent", Agent::new)
 }
 
 fn listed<T>(kind: &str, new: fn(&Value) -> T) -> Result<Vec<T>> {

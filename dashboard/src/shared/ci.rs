@@ -17,6 +17,10 @@ pub struct Check {
 /// A workflow run.
 pub struct Run {
     pub check: Check,
+    /// The number of its workflow, or its name if GitHub gives none.
+    pub of: String,
+    /// How far it is, in GitHub's words, such as "queued".
+    pub status: String,
     pub event: String,
     /// The branch that it's for, if GitHub says so.
     pub branch: Option<String>,
@@ -149,6 +153,82 @@ impl Checks {
 /// in it, and says so to whoever pushes. So nobody else may go by one.
 pub fn is_a_try(branch: &str) -> bool {
     branch.starts_with("try/")
+}
+
+/// How CI went on a commit, for whoever says that it's ready or merges it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Went {
+    /// It only ran on a try of it, or the branch is one itself: see `is_a_try`.
+    OnlyTried,
+    /// The last run there of each workflow, one for each event. None if no run is known.
+    Runs(Vec<Last>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Last {
+    pub end: LastEnd,
+    pub workflow: String,
+    /// The workflow's number.
+    pub of: String,
+    /// The branch that it ran on, or "".
+    pub branch: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum LastEnd {
+    Passed,
+    /// It was skipped, or says neither.
+    Nothing,
+    /// The workflow has only runs that were skipped, and none for the push: it may have checked nothing.
+    Unchecked,
+    /// It hasn't ended: how far it is.
+    Runs(String),
+    /// How it went wrong.
+    Wrong(String),
+}
+
+impl Went {
+    /// From all runs of that commit on that branch. If there are none, from those on any: it may have had another name then. But never
+    /// from those of a try.
+    pub fn of(runs: &[Run], branch: &str) -> Self {
+        let its: Vec<&Run> = runs.iter().filter(|run| !run.branch.as_deref().is_some_and(is_a_try)).collect();
+        if is_a_try(branch) || its.is_empty() && !runs.is_empty() {
+            return Went::OnlyTried;
+        }
+        let mut last: BTreeMap<&str, BTreeMap<(&str, Option<&str>), &Run>> = BTreeMap::new();
+        for run in its {
+            let of = last.entry(&run.check.workflow).or_default();
+            let kept = of.entry((&run.event, run.branch.as_deref())).or_insert(run);
+            if run.check.run >= kept.check.run {
+                *kept = run;
+            }
+        }
+        let told = |of: BTreeMap<_, &Run>| {
+            let skipped = |run: &&Run| run.check.end == "SKIPPED" && run.event != "push";
+            let unchecked = of.values().all(skipped);
+            let end = |run: &Run| if unchecked { LastEnd::Unchecked } else { LastEnd::of(run) };
+            let one = |run: &Run| Last {
+                end: end(run),
+                workflow: run.check.workflow.clone(),
+                of: run.of.clone(),
+                branch: run.branch.clone().unwrap_or_default(),
+            };
+            let most = if unchecked { 1 } else { of.len() };
+            of.into_values().take(most).map(one).collect::<Vec<_>>()
+        };
+        Went::Runs(last.into_values().flat_map(told).collect())
+    }
+}
+
+impl LastEnd {
+    fn of(run: &Run) -> Self {
+        match run.check.end.as_str() {
+            "" if run.status != "completed" => LastEnd::Runs(run.status.clone()),
+            "SUCCESS" => LastEnd::Passed,
+            "SKIPPED" | "NEUTRAL" => LastEnd::Nothing,
+            end => LastEnd::Wrong(end.to_lowercase()),
+        }
+    }
 }
 
 /// How the last run of each workflow and event ended, as may-merge.sh and watch-ci.sh take them. Of those that are for that branch:
