@@ -25,7 +25,8 @@ files=("$reviews/${CLAUDE_PID:-none}"-*.json)
 source "$here/../../dashboard/binary.sh"
 if [[ -x $program ]]; then run_program review-hook; fi
 
-# It isn't there, as after an update, and getting it can take longer than Claude Code gives a hook.
+# It isn't there, as after an update, and getting it can take longer than Claude Code gives a hook. Then no verdict is taken. That
+# must never help a commit through: an earlier ok for the same one doesn't count any more.
 input=$(cat)
 fetch_later
 # asks <filter>: of what Claude Code says.
@@ -35,26 +36,38 @@ case $event in
   SubagentStop) transcript=$(asks .agent_transcript_path) ;;
   Stop) transcript=$(asks .transcript_path) ;;
 esac
-# Those whose reviewer has ended now: a subagent, or a worker that does it itself.
-ended=()
+# no_ok <file>: takes the ok of a check back, for that commit. Fails if git's settings stay locked for some seconds.
+no_ok() {
+  local kind repo branch commit name
+  { IFS= read -r kind; IFS= read -r repo; IFS= read -r branch; IFS= read -r commit; } < <(jq -r '.kind, .repo, .branch, .commit' "$1" 2>/dev/null)
+  [[ $kind == check ]] || return 0
+  name="branch.$branch.coordChecked"
+  for _ in {1..40}; do
+    [[ $(git --git-dir "$repo" config --get "$name") == "$commit" ]] || return 0
+    git -c core.configLockTimeout=0 --git-dir "$repo" config --unset-all "$name" 2>/dev/null || sleep 0.1
+  done
+  return 1
+}
+# Those whose reviewer has ended now: a subagent, or a worker that does it itself, once.
+ended=() locked=""
 for file in "${files[@]}"; do
+  # It has said no already, and git couldn't take that yet.
+  if [[ $(jq -r '.said // empty' "$file" 2>/dev/null) == fix && -z $locked ]]; then no_ok "$file" || locked=yes; fi
   id=${file##*/} id=${id%.json}
   if [[ ! -r $transcript ]] || ! grep -qF "Review $id:" "$transcript"; then continue; fi
-  [[ $event == SubagentStop || $(jq --arg by "${HERDR_PANE_ID:-}" '.kind == "diff" and $by != "" and .by == $by and .pane != $by' "$file" 2>/dev/null) == true ]] || continue
+  if [[ $event == Stop ]]; then
+    [[ $(jq --arg by "${HERDR_PANE_ID:-}" '.kind == "diff" and $by != "" and .by == $by and .pane != $by and .ended != true' "$file" 2>/dev/null) == true ]] || continue
+    (umask 077; jq -c '.ended = true' "$file" >"$file.new" && mv -f "$file.new" "$file") 2>/dev/null
+  fi
   ended+=("$file")
 done
-(( ${#ended[@]} )) || exit 0
-for (( n = 0; n < ${REVIEW_WAITS:-40}; n++ )); do [[ ! -x $program ]] || break; sleep 0.2; done
-if [[ -x $program ]]; then run_program review-hook <<<"$input"; fi
-
-# So nobody knows what this one has said, and it may be a no: an earlier ok for the same commit doesn't count any more.
-for file in "${ended[@]}"; do
-  { IFS= read -r kind; IFS= read -r repo; IFS= read -r branch; IFS= read -r commit; } < <(jq -r '.kind, .repo, .branch, .commit' "$file" 2>/dev/null)
-  [[ ${kind:-} == check ]] || continue
-  for _ in {1..20}; do
-    [[ $(git --git-dir "$repo" config --get "branch.$branch.coordChecked") == "$commit" ]] || break
-    git --git-dir "$repo" config --unset-all "branch.$branch.coordChecked" 2>/dev/null || sleep 0.1
-  done
-done
-jq -nc --arg fetch "$program_dir/fetch.sh" '{systemMessage: "Heel: its program is missing, so the verdict of the reviewer that has just ended does not count. Get it with \($fetch), then have it reviewed again."}'
+if (( ${#ended[@]} )); then
+  for (( n = 0; n < ${REVIEW_WAITS:-40}; n++ )); do [[ ! -x $program ]] || break; sleep 0.2; done
+  if [[ -x $program ]]; then run_program review-hook <<<"$input"; fi
+  # One wait for the lock is all that there is time for.
+  for file in "${ended[@]}"; do [[ -n $locked ]] || no_ok "$file" || locked=yes; done
+fi
+[[ -n $locked || ${#ended[@]} -gt 0 ]] || exit 0
+jq -nc --arg fetch "$program_dir/fetch.sh" --arg locked "$locked" '{systemMessage: ("Heel: its program is missing, so what a reviewer has said does not count. Get it with \($fetch), then have it reviewed again."
+  + if $locked == "" then "" else " An earlier ok still counts, as the git config is locked: do not merge before that." end)}'
 exit 0

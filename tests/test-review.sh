@@ -167,7 +167,7 @@ without_a_review_the_hook_starts_no_program() {
 
 # As after an update, before the new program is there. What such a reviewer says may be a no.
 without_the_program_an_earlier_ok_does_not_count_any_more() {
-  topic; local with=$hook without="$T/heel/skills/heel-review/hook.sh"; mkdir -p "$T/heel/skills" "$T/heel/dashboard"
+  topic; export HEEL_PANES_URL="file://$T/none"; local with=$hook without="$T/heel/skills/heel-review/hook.sh"; mkdir -p "$T/heel/skills" "$T/heel/dashboard"
   cp -R "$root/bin" "$root/agents" "$T/heel/"; cp -R "$root/skills/heel-review" "$T/heel/skills/"
   cp -R "$root"/dashboard/{*.sh,Cargo.*,src} "$T/heel/dashboard/"
   local head; head=$(git rev-parse feat/x)
@@ -179,6 +179,17 @@ without_the_program_an_earlier_ok_does_not_count_any_more() {
   REVIEW_WAITS=1 ends lead a "verdict: ok"; has "does not count"; has "$T/heel/dashboard/fetch.sh"; equals "$(jq -r 'keys[]' <<<"$out")" systemMessage
   equals "$(mark coordReviewed) $(mark coordChecked)" "none $head"
   reads coordinator d check; REVIEW_WAITS=1 ends coordinator d "verdict: fix"; has "does not count"; equals "$(mark coordChecked) $(mark coordSentBack)" "none none"
+  # Also one that git couldn't take before, or can't now.
+  git config branch.feat/x.coordChecked "$head"; local file="$HOME/.config/heel/state/reviews/$id.json"
+  jq -c '.said = "fix"' "$file" >"$T/said"; cp "$T/said" "$file"; event coordinator Stop; equals "$(mark coordChecked)" none
+  git config branch.feat/x.coordChecked "$head"; : >"$repo/.git/config.lock"; event coordinator Stop; has "An earlier ok still counts"
+  rm "$repo/.git/config.lock"; event coordinator Stop; equals "$out $(mark coordChecked)" " none"
+  # A worker that reviews by itself is told once.
+  jq -c '.by = "w1:p2"' "$HOME/.config/heel/state/reviews/$lead-"*.json >"$T/said"; cp "$T/said" "$(ls "$HOME/.config/heel/state/reviews/$lead-"*.json)"
+  cp "$T/lead/subagents/agent-a.jsonl" "$T/lead.jsonl"
+  worker() { CLAUDE_PID=$lead HERDR_PANE_ID=w1:p2 REVIEW_WAITS=1 passes "$hook" <<<"$(jq -nc --arg main "$T/lead.jsonl" '{hook_event_name: "Stop", transcript_path: $main}')"; }
+  worker; has "does not count"; worker; equals "$out" ""
+  jq -c '.said = null' "$file" >"$T/said"; cp "$T/said" "$file"; : >"$T/lead.jsonl"
   hook=$with; event coordinator Stop '{"background_tasks": []}'; event lead Stop '{"background_tasks": []}'; equals "$(open)" 0
 }
 
