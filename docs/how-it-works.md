@@ -303,7 +303,7 @@ bin/init.sh              what heel init sees to first: logins, trust, herdr itse
 bin/existing.sh          finds the coordinator a project has already, for heel init and /heel
 bin/resume.sh            heel resume: brings coordinators back after a restart of herdr
 bin/open.sh              heel open, and what the key in herdr does
-bin/key.sh               heel key: that key, in herdr's config
+bin/key.sh               takes that key out of herdr's config, for heel uninstall
 bin/uninstall.sh         heel uninstall
 bin/version.sh           heel --version and heel update
 bin/installed.sh         where Heel's own files are, for all the scripts

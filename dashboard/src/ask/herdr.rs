@@ -1,7 +1,7 @@
 //! herdr: what it lists and does, who sits at it, and what its config asks for, but for its theme: see colors.rs. It's asked over
 //! its socket, which costs far less than starting `herdr`, and with its command where that doesn't answer.
 
-use super::{run, says, set, Failed, Result, Why};
+use super::{end_within, run, says, set, End, Failed, Group, Result, Why, LIMIT};
 use crate::shared::agent::Agent;
 use crate::shared::pane::{Layout, Pane, Rect};
 use crate::shared::topic::{Herd, Space, Tab};
@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use std::{env, fs};
@@ -482,15 +482,57 @@ fn seated(list: &str, session: Option<&str>) -> Seats {
     seats
 }
 
-/// herdr's config file, as in sidebar.sh.
-fn config_path() -> PathBuf {
-    #[cfg(test)]
-    if let Some(home) = crate::world::home() {
-        return home.join(".config/herdr/config.toml");
-    }
-    let set = |name| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+pub fn is_installed() -> bool {
+    super::has("herdr")
+}
+
+/// herdr's config file, which is the user's.
+pub fn config_path() -> PathBuf {
+    let set = |name| set(name).map(PathBuf::from);
     set("HERDR_CONFIG_PATH")
         .unwrap_or_else(|| set("XDG_CONFIG_HOME").unwrap_or_else(|| crate::home().join(".config")).join("herdr/config.toml"))
+}
+
+/// Whether it accepts that file as its config. If not, all that it says.
+pub fn accepts(config: &Path) -> std::result::Result<(), String> {
+    let set = format!("HERDR_CONFIG_PATH={}", config.display());
+    match end_within(LIMIT, Group::Ours, None, "env", &[&set, "herdr", "config", "check"]) {
+        Ok(End { status: Some(0), .. }) => Ok(()),
+        Ok(End { out, words, .. }) => {
+            Err((String::from_utf8_lossy(&out).into_owned() + &words).trim_end_matches('\n').to_owned())
+        }
+        Err(failed) => Err(failed.why.to_string()),
+    }
+}
+
+/// Every herdr that runs reads its config again, as there can be more sessions than one. In the install of a plugin, herdr doesn't
+/// say which one that is in.
+pub fn reload_config() {
+    let reload = ["server", "reload-config"];
+    let _ = says("herdr", &reload);
+    for name in super::json("herdr", &["session", "list", "--json"]).iter().flat_map(running) {
+        let _ = says(
+            "env",
+            &[&["-u", "HERDR_SOCKET_PATH", "-u", "HERDR_SESSION", "herdr", "--session", &name][..], &reload].concat(),
+        );
+    }
+}
+
+/// The names of those that run, wherever in the answer they are.
+fn running(sessions: &Value) -> Vec<String> {
+    let its = sessions["name"].as_str().filter(|_| sessions["running"] == true).map(str::to_owned);
+    let below: Vec<&Value> = match sessions {
+        Value::Array(all) => all.iter().collect(),
+        Value::Object(all) => all.values().collect(),
+        _ => Vec::new(),
+    };
+    its.into_iter().chain(below.into_iter().flat_map(running)).collect()
+}
+
+/// Whether it knows the plugin with that name.
+pub fn has_plugin(id: &str) -> bool {
+    let has = |all: Value| all["result"]["plugins"].as_array().is_some_and(|all| all.iter().any(|one| one["plugin_id"] == id));
+    super::json("herdr", &["plugin", "list", "--json"]).is_ok_and(has)
 }
 
 pub fn config() -> Option<String> {
