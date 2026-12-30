@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016  # the $names in single quotes are jq's
-# Sourced by hook.sh, handover.sh, wait-agent.sh, quiet.sh, may-merge.sh and sweep.sh: what is written down about the turns of
+# Sourced by hook.sh, handover.sh, wait-agent.sh, may-merge.sh and sweep.sh: what is written down about the turns of
 # an agent, so that nobody has to read it off its screen. One small JSON file per agent, in the git
 # folder of its worktree: it's never committed, and goes away with the worktree. Only this computer
 # has it. Outside git it's in Heel's state folder.
@@ -28,6 +28,10 @@
 #   told         the end of the turn that wait-agent.sh has told about
 #
 # Times are seconds since 1970.
+#
+# The program has the same for the scripts that have moved into it: the types in dashboard/src/shared/turn.rs, and how the files are
+# read and changed in dashboard/src/ask/turns.rs. A test there holds both to the same, so change both. Sessions of an older and of
+# a newer Heel use the files at the same time: a field can be added, but none may ever mean something else, or be of another kind.
 
 # shellcheck source=bin/lock.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/lock.sh"
@@ -197,7 +201,7 @@ turn_change() {
     sleep 0.05
   done
   if [[ -e $file ]]; then old=$(cat "$file"); fi
-  jq -e . <<<"$old" >/dev/null 2>&1 || old=null
+  jq -e objects <<<"$old" >/dev/null 2>&1 || old=null
   # What an agent said is nobody else's to read.
   if (umask 077; printf '%s\n' "$old" "$with" | jq -nc "$@" "input as \$old | input as \$with | \$old | (if .version == 1 then . elif . == {} then {version: 1} else {version: 1, user_wrote: now} end) | $filter" >"$new") 2>/dev/null && [[ -s $new ]]; then
     mv -f "$new" "$file" || ok=1

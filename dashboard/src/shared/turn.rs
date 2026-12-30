@@ -1,0 +1,289 @@
+//! What is written down about the turns of an agent, so that nobody has to read it off its screen: one small file per agent, in the
+//! git folder of its worktree. ask/turns.rs reads and changes it. The scripts that haven't moved yet do so with the heel-watch
+//! skill's turn.sh, and a test in there holds both to the same. Times are seconds since 1970.
+
+use super::kept::{object, words, One};
+use crate::time::clock;
+use serde_json::{json, Value};
+
+object! {
+    /// The whole file. It has the number of its version too: see `Notes`.
+    pub struct Record {
+        /// Its name in herdr.
+        pub agent: Option<String>,
+        pub role: Option<Role>,
+        /// Its process, if that has hooks that write here. They are gone when it is.
+        pub pid: Option<i64>,
+        /// When that started, as after a reboot another process can have its number.
+        pub pid_began: Option<String>,
+        /// The id of its conversation, to continue that.
+        pub session: Option<String>,
+        /// The last one.
+        pub turn: Option<Turn>,
+        /// The coordinator asked for something, and the user hasn't written since. For a worker: its lead did, and it isn't done.
+        pub owed: bool,
+        /// When a new start cut it off in the middle of that. It goes on by itself within seconds, and then this is gone.
+        pub cut: Option<f64>,
+        /// When the coordinator last wrote to it, or a worker's lead.
+        pub ordered: Option<f64>,
+        /// What the user answered to its questions in its pane since then.
+        pub answers: Vec<Answer>,
+        /// When the user last wrote to it, or someone in the tab of a worker who didn't say they were its lead.
+        pub user_wrote: Option<f64>,
+        /// The turn, by its number, at the end of which it was sent back as it hadn't handed over.
+        pub asked: Option<i64>,
+        /// The last thing that it handed over since the coordinator wrote. It only counts as long as `given` says so.
+        pub handover: Option<Handover>,
+        /// The end of the turn that wait-agent.sh has told about.
+        pub told: Option<f64>,
+    }
+}
+
+object! {
+    pub struct Turn {
+        pub n: Option<i64>,
+        pub by: Option<By>,
+        pub began: Option<f64>,
+        /// Not while it runs.
+        pub ended: Option<f64>,
+        pub how: Option<How>,
+        pub why: Option<String>,
+        /// What it had scheduled again and again began it.
+        pub due: bool,
+        /// Its own jobs that still run, and what it has scheduled.
+        pub waits: Vec<Wait>,
+        /// Its last message, whole.
+        pub said: Option<String>,
+        /// When it was closed with /exit after that.
+        pub left: Option<f64>,
+    }
+}
+
+object! {
+    pub struct Wait {
+        pub r#type: Option<String>,
+        pub what: Option<String>,
+        /// For what is scheduled: that it comes only once.
+        pub once: bool,
+    }
+}
+
+object! {
+    pub struct Answer {
+        pub at: Option<f64>,
+        pub question: Option<String>,
+        pub answer: Option<String>,
+    }
+}
+
+object! {
+    /// What a lead tells the coordinator at the end of a turn, with handover.sh.
+    pub struct Handover {
+        pub state: Option<State>,
+        pub at: Option<f64>,
+        /// The number of the turn that it ended.
+        pub turn: Option<i64>,
+        /// The commit that its branch was at, or "".
+        pub commit: Option<String>,
+        pub user: Option<String>,
+        pub tested: Option<String>,
+        pub review: Option<String>,
+        pub open: Option<String>,
+        /// What handover.sh looked up itself.
+        pub facts: Vec<String>,
+        /// The last message of that turn.
+        pub said: Option<String>,
+    }
+}
+
+words! {
+    pub enum Role {
+        Lead = "lead",
+        Worker = "worker",
+    }
+}
+
+words! {
+    /// Who began a turn.
+    pub enum By {
+        Coordinator = "coordinator",
+        User = "user",
+        /// A worker's.
+        Lead = "lead",
+        Itself = "itself",
+    }
+}
+
+words! {
+    /// How a turn ended.
+    pub enum How {
+        Done = "done",
+        Failed = "failed",
+        /// Someone pressed Esc in its pane.
+        Stopped = "stopped",
+        /// It had more to do, and was started again.
+        Cut = "cut",
+        /// It had more to do, and its process ended.
+        Died = "died",
+    }
+}
+
+words! {
+    pub enum State {
+        Ready = "ready",
+        Answered = "answered",
+        Stuck = "stuck",
+    }
+}
+
+impl Turn {
+    /// Whether the next one comes by itself, as a job of its own runs, or a wake-up is due. What it has scheduled again and again
+    /// doesn't count: that never ends.
+    pub fn holds(&self) -> bool {
+        self.waits.iter().any(|wait| wait.r#type.as_deref() != Some("cron") || wait.once)
+    }
+
+    pub fn is_done(&self) -> bool {
+        self.how == Some(How::Done)
+    }
+}
+
+impl Record {
+    /// What it handed over, if that counts, given the commit that its branch is at now, or "": it's for the turn that it ended, in
+    /// the regular way, and for that commit. Any later turn or commit can have made it untrue.
+    pub fn given(&self, head: &str) -> Option<&Handover> {
+        let turn = self.turn.as_ref();
+        let at_head = |commit: &str| commit.is_empty() || head.is_empty() || commit == head;
+        self.handover.as_ref().filter(|handover| {
+            handover.turn == turn.and_then(|turn| turn.n)
+                && at_head(handover.commit.as_deref().unwrap_or_default())
+                && turn.is_none_or(Turn::is_done)
+        })
+    }
+
+    /// Whether the user wrote to it after that, or since the coordinator last did, or a worker's lead.
+    fn wrote_after(&self, ordered: Option<f64>) -> bool {
+        self.user_wrote.unwrap_or_default() > ordered.unwrap_or_default()
+    }
+
+    /// Says so if the user wrote to it since the coordinator did, or a worker's lead.
+    pub fn word(&self, now: f64) -> Option<String> {
+        if !self.wrote_after(self.ordered) {
+            return None;
+        }
+        let at = clock(self.user_wrote?, now);
+        let after = match &self.handover {
+            _ if self.role == Some(Role::Worker) => {
+                "after its lead last did. Or its lead did, without beginning with \"From your lead:\""
+            }
+            None => "after the coordinator last did",
+            Some(handover) if self.wrote_after(handover.at) => "after it handed over",
+            Some(_) => "before it handed over",
+        };
+        Some(format!("the user wrote to it at {at}, {after}"))
+    }
+}
+
+/// What a file says.
+#[derive(Debug, PartialEq)]
+pub enum Notes {
+    /// There is none, as nobody has written one yet.
+    None,
+    /// It can't be read, is one of another version, or has something else for one of the times that a merge goes by. Then nobody
+    /// knows, and whoever asks says so.
+    Broken,
+    Some(Box<Record>),
+}
+
+/// The version that all of this is about. Another one is left alone.
+const VERSION: i64 = 1;
+
+impl Notes {
+    /// Of a file with that, which is null if it can't be read.
+    pub fn of(file: &Value) -> Self {
+        let (handover, of_this) = (&file["handover"], file["version"].as_f64() == Some(VERSION as f64));
+        let times = [&file["user_wrote"], &file["ordered"], &handover["at"]].iter().all(|at| at.is_number() || at.is_null());
+        let known = of_this && times && (handover.is_object() || handover.is_null());
+        let record = known.then(|| One::read(file)).flatten();
+        record.map_or(Notes::Broken, |record| Notes::Some(Box::new(record)))
+    }
+
+    pub fn record(&self) -> Option<&Record> {
+        match self {
+            Notes::Some(record) => Some(record),
+            _ => None,
+        }
+    }
+}
+
+/// The file after that change, given what it had, which is null if it can't be read, or None without one. One that can't be read, or
+/// is of another version, begins anew, but as if the user had just written: nobody knows.
+pub fn changed(old: Option<Value>, now: f64, change: impl FnOnce(&mut Record)) -> Value {
+    let old = match old {
+        None => json!({"version": VERSION}),
+        Some(old) if old == json!({}) => json!({"version": VERSION}),
+        Some(old) if Notes::of(&old) == Notes::Broken => json!({"version": VERSION, "user_wrote": now}),
+        Some(old) => old,
+    };
+    let mut record: Record = One::read(&old).unwrap_or_default();
+    change(&mut record);
+    let mut new = record.written();
+    new["version"] = json!(VERSION); // also in a new one in its place
+    new
+}
+
+/// An agent of the repository, there or not any more, by its file.
+pub struct Its {
+    /// Its lead, or itself: that is named after the worktree's folder.
+    pub lead: String,
+    /// The branches that the worktree is about: see ask/turns.rs.
+    pub branches: Vec<String>,
+    pub agent: String,
+    pub file: String,
+    pub notes: Notes,
+    /// When the file was changed.
+    pub changed: f64,
+}
+
+/// That the user wrote to a lead since the coordinator did, or to a worker of that lead's.
+#[derive(Debug, PartialEq)]
+pub struct Talk {
+    pub lead: String,
+    pub branches: Vec<String>,
+    pub when: f64,
+    pub line: String,
+}
+
+/// All of those. An agent whose file can't be read is among them: nobody knows then.
+pub fn talks(all: &[Its], now: f64) -> Vec<Talk> {
+    // What the user told a worker, its lead knows at best. So it's the coordinator's word to the lead that ends it.
+    let folder = |its: &Its| its.file.rsplit_once('/').map(|(folder, _)| folder.to_owned());
+    let to_lead = |of: &Its| {
+        let lead = all.iter().find(|one| one.agent == of.lead && folder(one) == folder(of));
+        lead.and_then(|lead| lead.notes.record()?.ordered)
+    };
+    let talk = |its: &Its| {
+        let (agent, lead) = (&its.agent, &its.lead);
+        let is_lead = agent == lead;
+        let (when, line) = match &its.notes {
+            Notes::None => return None,
+            Notes::Some(record) if is_lead => (record.user_wrote?, record.word(now)?),
+            Notes::Some(record) if record.wrote_after(to_lead(its)) => {
+                let when = record.user_wrote?;
+                let line = format!(
+                    "the user wrote to {agent}, a worker of {lead}, at {}, after the coordinator last wrote to {lead}. \
+                     Or {lead} did, without beginning with \"From your lead:\"",
+                    clock(when, now)
+                );
+                (when, line)
+            }
+            Notes::Broken if is_lead || its.changed.floor() > to_lead(its).unwrap_or_default().floor() => {
+                let why = format!("as what its hook wrote down can't be read: {}", its.file);
+                (its.changed, format!("nobody knows whether the user wrote to {agent}, {why}"))
+            }
+            _ => return None,
+        };
+        Some(Talk { lead: lead.clone(), branches: its.branches.clone(), when: when.floor(), line })
+    };
+    all.iter().filter_map(talk).collect()
+}

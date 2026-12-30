@@ -38,7 +38,7 @@ pub struct Topic<'a> {
 }
 
 /// The branch that a worktree is on, with what the skills keep with it.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Branch {
     /// "" if it's on none.
     pub name: String,
@@ -49,11 +49,15 @@ pub struct Branch {
     /// The last commit that passed the coordinator's final check, and the last one that agents have reviewed.
     pub checked: String,
     pub reviewed: String,
-    /// Who else reviews it.
+    /// Who else reviews it: "you" is the user. And with which words they asked for that.
     pub reviewer: String,
-    /// With which words the user said that it can be merged.
+    pub review_words: String,
+    /// With which words the user said that it can be merged, and when, in seconds since 1970.
     pub merge_words: String,
+    pub merge_when: String,
+    /// "true" if it's on hold, and why.
     pub hold: String,
+    pub hold_why: String,
     /// The branch of the topic that it waits for, and since when.
     pub waits: String,
     pub waits_at: String,
@@ -81,10 +85,15 @@ impl Topic<'_> {
     pub fn name(&self) -> String {
         self.space.name(self.path)
     }
+
+    /// What its lead is called in herdr, wherever that is: it's named after the worktree's folder.
+    pub fn lead_name(&self) -> &str {
+        self.path.trim_end_matches('/').rsplit('/').next().unwrap_or_default()
+    }
 }
 
 impl Space {
-    /// The filter of the heel-watch skill's quiet.sh: this repo's worktrees, but not the coordinators' or general's.
+    /// This repo's worktrees, but not the coordinators' or general's.
     fn is_topic(&self, repo: Option<&str>) -> bool {
         self.linked
             && self.repo.as_deref() == repo

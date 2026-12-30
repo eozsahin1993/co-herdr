@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Each window of the panes' program, a folder in dashboard/src/, has data, which asks and saves, logic, which decides what is
-# so from what it's given, and view, which draws it. So a change of how something looks touches only a view, and a change of what
+# Each window of the program, and each script that has moved into it, is a folder in dashboard/src/. It has data, which asks and
+# saves, logic, which decides what is so from what it's given, and view, which draws or prints it. So a change of how something looks touches only a view, and a change of what
 # is true none. data may use logic, and never the other way round.
 # That holds by the names, so a new window is covered by itself. ui/, which they are all drawn with, knows only the terminal. ask/,
 # the one place that asks herdr, git and GitHub, knows no window, and shared/, the types of what it's told, asks nothing.
@@ -29,7 +29,7 @@ mixed_in() {
     my $now = qr/^crate::time(?:::now)?$|^std::time$|^(?:std::time::)?(?:Instant|SystemTime)::now$/;
     my $not_in_logic = qr/$now|^crate::(?:ui|ask|claude|claude_theme|colors|go|shown|system|bell|state|data|clone)(?:::|$)|^std::(?:env|fs|io|net|os|process|thread)(?:::|$)|^libc::/;
     my $not_in_data = qr/^crate::ui(?:::|$)|^crate::\w+::view(?:::|$)/;
-    my $in_ask = qr/^crate::(?:ask|shared|system|text|time|home|state|world)(?:::|$)/;
+    my $in_ask = qr/^crate::(?:ask|shared|system|text|time|home|state|clone|world)(?:::|$)/;
 
     my (@files, %text);
     while (<STDIN>) { if (/^==> (.*) <==$/) { push @files, $1; $text{$1} = "" } else { $text{$files[-1]} .= $_ } }
@@ -231,6 +231,7 @@ shop2/view.rs|use super::logic::Facts; use crate::shop::logic::Key; use crate::u
 mod.rs|use super::*; use crate::ui::draw::Line; use crate::ask::herdr;
 view.rs|use crate::shared::pull::Pull;
 logic/rows.rs|use crate::shared::{agent::Agent, topic::Topic};
+ask/turns.rs|let script = crate::clone().join("a"); let folder = crate::state(); let now = crate::time::now(); use std::fs;
 ask/github.rs|use super::{Failed, Result}; use crate::shared::pull::Pull; use crate::time::parse; use std::process::Command;
 shared/topic.rs|use super::agent::Agent; use crate::text::clean; use serde_json::Value;
 ui/live.rs|use crate::{bell, ui::draw::Line}; use std::sync::{Mutex, PoisonError}; fn live() -> std::thread::Result<()> { libc::write(libc::STDOUT_FILENO, a, 1); }

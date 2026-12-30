@@ -84,17 +84,15 @@ pub fn stamp(path: impl AsRef<Path>) -> Stamp {
 
 /// Write it to a file beside that one, which then takes its place at once.
 pub fn save(path: &Path, data: &Value) -> io::Result<()> {
-    let folder = path.parent().ok_or(io::ErrorKind::NotFound)?;
+    let (folder, name) = path.parent().zip(path.file_name()).ok_or(io::ErrorKind::NotFound)?;
     fs::create_dir_all(folder)?;
-    let temp = folder.join(format!("tmp-{}", std::process::id()));
-    fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&temp)?
-        .write_all(data.to_string().as_bytes())?;
-    fs::rename(&temp, path)
+    let temp = folder.join(format!("{}.tmp-{}", name.to_string_lossy(), std::process::id()));
+    let written = || {
+        let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&temp)?;
+        file.write_all(format!("{data}\n").as_bytes())?;
+        fs::rename(&temp, path)
+    };
+    written().inspect_err(|_| drop(fs::remove_file(&temp)))
 }
 
 #[cfg(test)]

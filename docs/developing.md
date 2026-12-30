@@ -102,8 +102,9 @@ Before it publishes them, `panes.yml` runs the tests of the settings and the pan
 fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by chance, run it again,
 and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
 
-In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings/`. In each are the same three, as a file or a
-folder of files, and `mod.rs`, which only joins them:
+In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings/`. So has each script that has
+[moved in](#moving-a-script), such as `quiet/`. In each are the same three, as a file or a folder of files, and `mod.rs`, which only
+joins them:
 
 - **`data`** asks and saves: herdr, git, GitHub, files, processes. It gives `logic` what was answered, and writes what comes of it.
   The first three it asks with `ask/`, below.
@@ -120,8 +121,9 @@ Two folders are for all of them:
   belongs there, as a function that gives a type. Each command has 30 seconds, or what `run_within` is given. What gives no answer
   is a `Failed`, which says so in one line: `gh pr list: not logged in`. It names a command only by its first words, as the rest can
   be long or private. An answer that isn't what it should be is one too, `Why::Odd`, and never a panic.
-- **`shared/`** has those types: `Topic`, `Agent`, `Pull`, `Checks`, the queue's `Entry`. Each is there once, so look there before you
-  make one. Like `logic`, they ask nothing.
+  `ask/turns.rs` has the files with the turns of the agents.
+- **`shared/`** has those types: `Topic`, `Agent`, `Pull`, `Checks`, `Turn`, `Handover`, the queue's `Entry`. Each is there once, so
+  look there before you make one. Like `logic`, they ask nothing.
 
 For example, `report/data/remote.rs` gets GitHub's `CHANGES_REQUESTED` for a pull request, `report/logic/topics.rs` makes
 `Review::ChangesRequested` of it, and `report/view/` makes that a red ✗ in the pane and "changes requested" in the chat. What a
@@ -175,6 +177,38 @@ hidden; the report stays up to date there, within the same limits. With animatio
 has limits of its own, and a hidden one those without. CPU time and memory are only shown beside
 those of `main`, as they change from run to run. It runs the panes from outside, so it
 can't see what herdr itself spends on drawing them.
+
+## Moving a script
+
+The shell scripts move into the program one after another. `skills/heel-watch/quiet.sh` was the first, and is the example for this:
+
+1. **Give it a folder** in `dashboard/src/`, with `data`, `logic` and `view` as above. Its `mod.rs` has `run`, for a line in
+   `main.rs`: `heel quiet`. What it prints is its view. If something fails that it can't go on without, it says so
+   in the script's name, and ends with the same status as that.
+2. **Ask with `ask/`, and use the types of `shared/`.** What is missing there goes there, for the next script too. One that hasn't moved
+   is asked like any other command, or takes over at the end with `go_on_as`.
+3. **Leave the script as a thin line.** Open sessions, the skills and Claude Code's hooks know its path. Its text at the top stays, and
+   then it's only `run_program quiet "$@"`. Its words, its exit status and what it prints stay as they were. That line costs
+   about 20 ms, most of it for finding the program.
+4. **Move its tests** to `quiet/tests/`, with a `World` each, by the table above. What the world doesn't know of git goes into `world.rs`,
+   and into the check in `report/tests/report.rs` that compares it with the real one. In `tests/test-quiet.sh` stays what needs the
+   real git, real processes, or a file in `agents/`.
+5. **Compare before it goes out.** Run the old and the new one on the same made-up worlds, and see that they print the same to the
+   last character, and which one is faster.
+6. **What other scripts source stays in shell** until the last of them has moved. Until then a test holds both to the same, as the
+   one in `ask/turns.rs` does with `turn.sh`.
+
+A [file that sessions talk through](map.md#the-files-that-sessions-talk-through) needs more care, as sessions of an older and of a newer
+Heel use it at the same time:
+
+- **Its type is made with `object!` and `words!`** of `shared/kept.rs`, as in `shared/turn.rs`. So a field or a word that a newer
+  Heel wrote is no mistake, and is still there after a change. What is missing or odd reads as nothing, and what is odd goes with
+  the next change. To change an object, change its fields: a new one in its place, such as the next turn, has nothing of the one
+  before.
+- **A field can be added.** None may ever mean something else, be of another kind, or go while an older Heel still reads it.
+- **It's only changed in one place**, as with `change` in `ask/turns.rs`: one at a time, with the same lock as in shell, and never
+  half a file.
+- **Test it from both sides:** what the shell writes and the program reads, the other way round, and both at once.
 
 ## Adding a setting
 

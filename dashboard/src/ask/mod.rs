@@ -4,15 +4,17 @@
 //! herdr.rs, git.rs and github.rs give what they were told as the types of ../shared/. Nobody else runs these three:
 //! tests/test-windows.sh looks for it.
 
+pub mod agent;
 pub mod git;
 pub mod github;
 pub mod herdr;
 pub mod queue;
 mod tied;
+pub mod turns;
 
 use serde_json::Value;
 use std::fmt;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -52,6 +54,15 @@ pub type Result<T> = std::result::Result<T, Failed>;
 impl Failed {
     fn new(what: impl Into<String>, why: Why) -> Self {
         Failed { what: what.into(), why }
+    }
+
+    /// What a script ends with that can't go on without it: its own status, as with `set -e` in shell.
+    pub fn status(&self) -> i32 {
+        match self.why {
+            Why::Ended(Some(status), _) => status,
+            Why::NotThere => 127,
+            _ => 1,
+        }
     }
 
     /// Whether it said that.
@@ -104,17 +115,38 @@ pub fn run(command: &str, args: &[&str]) -> Result<String> {
 
 /// The same, as it is: a name of a folder can be in no encoding at all.
 fn output(command: &str, args: &[&str]) -> Result<Vec<u8>> {
-    passed(command, args, end_within(LIMIT, Group::Ours, command, args)?)
+    passed(command, args, end_within(LIMIT, Group::Ours, None, command, args)?)
+}
+
+/// What a command prints that reads this. What is on a screen and the like is never among its words: those can be seen by anyone on
+/// this computer.
+pub fn run_on(input: &str, command: &str, args: &[&str]) -> Result<String> {
+    Ok(text(&passed(command, args, end_within(LIMIT, Group::Ours, Some(input), command, args)?)?))
+}
+
+/// Goes on as that command, in place of this program: it prints for itself, and ends as it likes. Returns only if that can't be
+/// started. No test's made-up world knows of it.
+pub fn go_on_as(command: &str, args: &[&str]) -> Failed {
+    let _ = io::stdout().flush();
+    Failed::new(named(command, args), broken(&Command::new(command).args(args).exec()))
+}
+
+/// Why it couldn't be started.
+fn broken(error: &io::Error) -> Why {
+    match error.kind() {
+        io::ErrorKind::NotFound => Why::NotThere,
+        _ => Why::Broken(error.to_string()),
+    }
 }
 
 /// What it prints, also if it fails.
 pub fn says(command: &str, args: &[&str]) -> Result<String> {
-    Ok(text(&end_within(LIMIT, Group::Ours, command, args)?.out))
+    Ok(text(&end_within(LIMIT, Group::Ours, None, command, args)?.out))
 }
 
 /// What it prints, for one that may take only so long. Then all that it started ends with it, which would keep a lock else.
 pub fn run_within(limit: Duration, command: &str, args: &[&str]) -> Result<String> {
-    Ok(text(&passed(command, args, end_within(limit, Group::Own, command, args)?)?))
+    Ok(text(&passed(command, args, end_within(limit, Group::Own, None, command, args)?)?))
 }
 
 /// What it prints, as JSON.
@@ -147,30 +179,36 @@ fn named(command: &str, args: &[&str]) -> String {
     name
 }
 
-fn end_within(limit: Duration, group: Group, command: &str, args: &[&str]) -> Result<End> {
+fn end_within(limit: Duration, group: Group, input: Option<&str>, command: &str, args: &[&str]) -> Result<End> {
     #[cfg(test)]
-    if let Some(end) = crate::world::end_of(command, args) {
+    if let Some(end) = crate::world::end_of(command, args, input) {
         return end.map_err(|why| Failed::new(named(command, args), why));
     }
     let mut started = Command::new(command);
     started.args(args);
-    end_of(started, limit, group).map_err(|why| Failed::new(named(command, args), why))
+    end_on(input, started, limit, group).map_err(|why| Failed::new(named(command, args), why))
 }
 
 /// The same for a command with words that are no text, as a name of a folder can be. No test's made-up world knows of it.
-pub fn end_of(mut started: Command, limit: Duration, group: Group) -> std::result::Result<End, Why> {
+pub fn end_of(started: Command, limit: Duration, group: Group) -> std::result::Result<End, Why> {
+    end_on(None, started, limit, group)
+}
+
+fn end_on(input: Option<&str>, mut started: Command, limit: Duration, group: Group) -> std::result::Result<End, Why> {
     let until = Instant::now() + limit;
-    started.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+    started.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
     if group != Group::Ours {
         started.process_group(0);
     }
     let tied = (group == Group::Tied).then(Tied::new);
-    let mut child = started.spawn().map_err(|error| match error.kind() {
-        io::ErrorKind::NotFound => Why::NotThere,
-        _ => Why::Broken(error.to_string()),
-    })?;
+    let mut child = started.spawn().map_err(|error| broken(&error))?;
     if let Some(tied) = &tied {
         tied.to(child.id() as libc::pid_t);
+    }
+    if let (Some(input), Some(mut stdin)) = (input.map(str::to_owned), child.stdin.take()) {
+        // On the side, as it can print before it has read all. If it ends before that, nobody needs the rest.
+        std::thread::spawn(move || drop(stdin.write_all(input.as_bytes())));
     }
     let heard = listen(&mut child, until);
     if heard.is_none() {
@@ -187,7 +225,7 @@ pub fn end_of(mut started: Command, limit: Duration, group: Group) -> std::resul
 }
 
 /// All that it prints, and the beginning of what it says on the side. None if that takes too long. It's over once it has printed
-/// all and has ended: what it left running, as ssh does, can hold the other pipe for ever.
+/// all and has ended: what it left running, as ssh does, can hold the other pipe for ever, and it can close both and go on itself.
 fn listen(child: &mut Child, until: Instant) -> Option<(Vec<u8>, Vec<u8>)> {
     let (mut stdout, mut stderr) = (child.stdout.take()?, child.stderr.take()?);
     let on = |pipe| libc::pollfd { fd: pipe, events: libc::POLLIN, revents: 0 };
@@ -218,6 +256,14 @@ fn listen(child: &mut Child, until: Instant) -> Option<(Vec<u8>, Vec<u8>)> {
         out.extend_from_slice(&part[..length]);
         let length = read(&mut stderr, &mut pipes[1], &mut part);
         words.extend_from_slice(&part[..length.min(WORDS - words.len())]);
+    }
+    let mut pause = Duration::from_micros(50); // mostly it has ended by now, or does in a moment
+    while matches!(child.try_wait(), Ok(None)) {
+        if Instant::now() >= until {
+            return None;
+        }
+        std::thread::sleep(pause);
+        pause = (pause * 2).min(Duration::from_millis(10));
     }
     Some((out, words))
 }
@@ -253,6 +299,10 @@ mod tests {
         // More than a pipe holds, on both at once.
         let much = "head -c 300000 /dev/zero; head -c 300000 /dev/zero >&2; head -c 300000 /dev/zero";
         assert_eq!(output("sh", &["-c", much]).unwrap().len(), 600_000);
+        // The same for what it reads, and one that doesn't read it.
+        let input = "a\n".repeat(300_000);
+        assert_eq!(run_on(&input, "sh", &["-c", "echo b; cat"]).unwrap().len(), 600_002);
+        assert_eq!(run_on(&input, "echo", &["a"]).as_deref(), Ok("a\n"));
     }
 
     #[test]
@@ -263,6 +313,11 @@ mod tests {
         assert_eq!(why("/no/such/thing", &["pr", "list"]), "thing pr list: that isn't installed, or not on the PATH");
         assert_eq!(json("echo", &["pr", "[1"]).unwrap_err().to_string(), "echo pr: its answer can't be read");
         assert!(run("sh", &["-c", "echo one >&2; echo two >&2; exit 1"]).unwrap_err().says("two"));
+        let status = |command: &str, args: &[&str]| run(command, args).unwrap_err().status();
+        assert_eq!(
+            [status("sh", &["-c", "exit 4"]), status("sh", &["-c", "kill -9 $$"]), status("/no/such/thing", &[])],
+            [4, 1, 127]
+        );
     }
 
     #[test]
@@ -289,6 +344,12 @@ mod tests {
         let mut tied = Command::new("sh");
         tied.args(["-c", &script]);
         assert_eq!(end_of(tied, limit, Group::Tied).err(), Some(Why::TooLong(limit)));
+        // One that has closed all and goes on, and one that never reads what it's given.
+        let failed = run_within(limit, "sh", &["-c", "exec >&- 2>&-; sleep 60"]).unwrap_err();
+        assert_eq!(failed.why, Why::TooLong(limit));
+        let mut deaf = Command::new("sleep");
+        deaf.arg("60");
+        assert_eq!(end_on(Some(&"a".repeat(1_000_000)), deaf, limit, Group::Own).err(), Some(Why::TooLong(limit)));
         assert!(begun.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(2500));
         assert!(!mark.exists());

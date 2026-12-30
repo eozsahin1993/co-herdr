@@ -8,6 +8,7 @@
 //!     heel theme                                the colors, each by its name, for a script that shows some
 //!     heel theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
 //!     heel tell <request>                       sends herdr's socket that JSON, for open.sh and order.sh
+//!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
 //!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
 //!                                               settings in that folder
 //!
@@ -26,6 +27,7 @@ mod colors;
 mod go;
 mod pane;
 mod press;
+mod quiet;
 mod report;
 mod settings;
 mod shared;
@@ -53,10 +55,14 @@ pub fn home() -> PathBuf {
     env::home_dir().unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// The clone this program is in: at dashboard/bin/, or in a folder there while fetch.sh tries it out.
-pub fn clone() -> PathBuf {
-    let program = env::current_exe().and_then(|path| path.canonicalize()).unwrap_or_default();
-    program.ancestors().find(|folder| folder.join("bin/installed.sh").is_file()).map(PathBuf::from).unwrap_or_default()
+/// The clone this program is in: at dashboard/bin/, or in a folder there while fetch.sh tries it out. It's looked up as the program
+/// starts, and kept: an update removes the program of the version before, and then its place can't be told any more.
+pub fn clone() -> &'static Path {
+    static CLONE: OnceLock<PathBuf> = OnceLock::new();
+    CLONE.get_or_init(|| {
+        let program = env::current_exe().and_then(|path| path.canonicalize()).unwrap_or_default();
+        program.ancestors().find(|folder| folder.join("bin/installed.sh").is_file()).map(PathBuf::from).unwrap_or_default()
+    })
 }
 
 /// The folder of Heel's own files. Only bin/installed.sh knows it, so it's asked, once.
@@ -92,6 +98,7 @@ pub fn fail(text: &str) -> ! {
 
 /// All that it's called for. What moves in from a script gets a file or a folder of its own, and one line here.
 fn main() {
+    clone();
     let args: Vec<String> = env::args_os().skip(1).map(|word| settings::logic::lines::text(word.as_bytes())).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
@@ -106,6 +113,7 @@ fn main() {
                 fail(&format!("heel: couldn't write Claude's theme: {error}"))
             }
         }
+        ["quiet", ref words @ ..] => quiet::run(words),
         ["tell", request] => {
             if !herdr::tell(request).is_ok_and(|answer| !answer.is_empty()) {
                 exit(1)

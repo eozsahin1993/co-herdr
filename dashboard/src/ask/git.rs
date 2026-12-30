@@ -20,6 +20,11 @@ pub fn worktrees() -> Result<String> {
     run(&["worktree", "list", "--porcelain"])
 }
 
+/// Whether there is a branch of that name. A list of them can have it in other letters where files are found in both, as on a Mac.
+pub fn has(branch: &str) -> bool {
+    run(&["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok()
+}
+
 /// What git says of all branches at once, a line each.
 pub struct Branches {
     /// Settings, as "branch.<branch>.<name> <value>".
@@ -39,22 +44,41 @@ impl Branches {
 
     /// The one that the worktree in that folder is on.
     pub fn of(&self, path: &str) -> Branch {
-        let head = run(&["-C", path, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]).unwrap_or_default();
+        let Ok(head) = run(&["-C", path, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]) else {
+            // It has no commit yet, or there is no worktree.
+            return self.named(run(&["-C", path, "branch", "--show-current"]).unwrap_or_default().trim_end());
+        };
         let (head, name) = head.trim().split_once('\n').unwrap_or_default();
         let name = name.strip_prefix("refs/heads/").unwrap_or_default(); // none if it's detached
+        Branch { head: head.to_owned(), ..self.named(name) }
+    }
+
+    /// The names of all that one of these is kept with, such as coordhold. The branch can be gone.
+    pub fn marked(&self, marks: &[&str]) -> Vec<&str> {
+        let its = self.marks.lines().filter_map(|line| line.split(' ').next()?.strip_prefix("branch.")?.rsplit_once('.'));
+        its.filter(|(_, mark)| marks.contains(mark)).map(|(name, _)| name).collect()
+    }
+
+    /// The one of that name, there or not, without its last commit.
+    pub fn named(&self, name: &str) -> Branch {
+        // Of several, the last one counts.
         let of = |lines: &str, start: &str| {
-            lines.lines().find_map(|line| line.strip_prefix(start)).filter(|_| !name.is_empty()).unwrap_or_default().to_owned()
+            let its = lines.lines().rev().find_map(|line| line.strip_prefix(start));
+            its.filter(|_| !name.is_empty()).unwrap_or_default().to_owned()
         };
         let mark = |mark: &str| of(&self.marks, &format!("branch.{name}.{mark} "));
         Branch {
             name: name.to_owned(),
-            head: head.to_owned(),
+            head: String::new(),
             pushed: of(&self.pushed, &format!("{name} ")),
             checked: mark("coordchecked"),
             reviewed: mark("coordreviewed"),
             reviewer: mark("coordreview"),
+            review_words: mark("coordreviewwords"),
             merge_words: mark("coordmergewords"),
+            merge_when: mark("coordmergewhen"),
             hold: mark("coordhold"),
+            hold_why: mark("coordholdwhy"),
             waits: mark("coordwaits"),
             waits_at: mark("coordwaitsat"),
         }

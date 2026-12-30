@@ -150,7 +150,7 @@ impl Report {
             let (merged, branches) = (project.in_default(), Branches::ask());
             let watched = |topic: Topic| {
                 let (place, team) = (topic.space.id.clone(), &topic.team);
-                let work = project.work(&topic.branch.name, &merged);
+                let work = project.work(&topic.branch, &merged);
                 let watched = Watched::new(topic.name(), place, team, asked(team), &running, &looks.seen, now());
                 watched.on(topic.branch, work, &looks.rules)
             };
