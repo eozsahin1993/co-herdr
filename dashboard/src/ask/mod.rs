@@ -12,16 +12,17 @@ pub mod queue;
 mod tied;
 pub mod turns;
 
-#[cfg_attr(not(test), allow(dead_code, reason = "for start-lead.sh and bin/resume.sh, once they have moved"))]
+#[cfg_attr(not(test), allow(dead_code, reason = "bin/resume.sh needs the rest of it, once that has moved"))]
 pub mod prompt;
 
 use serde_json::Value;
-use std::fmt;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
+use std::{fmt, fs};
 use tied::Tied;
 
 /// How long a command may take.
@@ -169,6 +170,35 @@ pub fn in_terminal(folder: Option<&str>, command: &str, args: &[&str]) -> Result
         started.current_dir(folder).env("PWD", folder); // as a shell does that has gone there
     }
     status(started.status().map_err(|error| Failed::new(named(command, args), broken(&error)))?.code())
+}
+
+/// Has it write all that it prints to that file, and do its work in that folder, for as long as it takes. What ends this program ends
+/// it too. Fails if it does.
+pub fn printed_to(file: &Path, folder: &str, command: &str, args: &[&str]) -> Result<()> {
+    #[cfg(test)]
+    crate::world::is_in(folder);
+    let failed = |why| Failed::new(named(command, args), why);
+    let both = fs::File::create(file).and_then(|file| Ok((file.try_clone()?, file)));
+    let (out, words) = both.map_err(|error| Failed::new(file.to_string_lossy(), Why::Broken(error.to_string())))?;
+    let mut started = Command::new(command);
+    started.args(args).current_dir(folder).env("PWD", folder).stdin(Stdio::null()).stdout(out).stderr(words).process_group(0);
+    let tied = Tied::new();
+    let mut child = started.spawn().map_err(|error| failed(broken(&error)))?;
+    tied.to(child.id() as libc::pid_t);
+    match child.wait().map(|status| status.code()) {
+        Ok(Some(0)) => Ok(()),
+        Ok(status) => Err(failed(Why::Ended(status, String::new()))),
+        Err(error) => Err(failed(Why::Broken(error.to_string()))),
+    }
+}
+
+/// Before it asks once more.
+fn pause(moment: Duration) {
+    #[cfg(test)]
+    if crate::world::waits(moment) {
+        return;
+    }
+    std::thread::sleep(moment);
 }
 
 /// Why it couldn't be started.

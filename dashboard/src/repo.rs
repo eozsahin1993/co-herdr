@@ -54,6 +54,11 @@ impl Repo {
         Ok(limit(&self.setting(Key::Workers)?))
     }
 
+    /// Its main checkout, which its git folder is in.
+    pub fn checkout(&self) -> &str {
+        self.common.rsplit_once('/').map_or(".", |(folder, _)| folder)
+    }
+
     /// Where the topic of that name has its worktree, or will have it.
     pub fn worktree(&self, name: &str) -> String {
         crate::home().join(".herdr/worktrees").join(&self.name).join(name).to_string_lossy().into_owned()

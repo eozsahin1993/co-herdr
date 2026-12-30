@@ -1,5 +1,5 @@
-//! The topics that wait for a place, as they are in a file, one per repository. ask/queue.rs reads and changes it. start-lead.sh, which
-//! puts them there, does so with the heel-kickoff skill's queue.sh, and a test in there holds both to the same.
+//! The topics that wait for a place, as they are in a file, one per repository. ask/queue.rs reads and changes it: for lead/, which puts
+//! them there, and for queue/. A session that still runs an older Heel does so in shell, by the same rules.
 
 use super::kept::object;
 

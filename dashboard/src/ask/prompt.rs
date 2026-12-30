@@ -8,9 +8,9 @@ use super::{json, run};
 use crate::shared::prompt::{is_only, Empty, Rows};
 use serde_json::Value;
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
-use std::{fs, thread};
 
 const SHELLS: [&str; 11] = ["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "elvish", "xonsh"];
 /// Between two looks at a pane.
@@ -244,11 +244,7 @@ fn proc() -> PathBuf {
 }
 
 fn pause() {
-    #[cfg(test)]
-    if crate::world::waits(MOMENT) {
-        return;
-    }
-    thread::sleep(MOMENT);
+    super::pause(MOMENT);
 }
 
 #[cfg(test)]

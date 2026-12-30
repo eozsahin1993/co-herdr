@@ -1,5 +1,5 @@
-//! queue.sh in a made-up world. What start-lead.sh puts there and takes off, and all that needs the real git or a process that is
-//! killed, is in tests/test-queue.sh.
+//! queue.sh in a made-up world. What start-lead.sh puts there and takes off is in lead/tests/, and all that needs the real git or a
+//! process that is killed in tests/test-queue.sh.
 
 use super::{brief, drop, first, list, view};
 use crate::ask::{lock, queue};

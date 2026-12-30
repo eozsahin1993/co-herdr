@@ -52,13 +52,11 @@ Write `<kind>.sh` with these, and look at `claude.sh`. What is in both files has
 | Name | What it's for |
 |---|---|
 | `agent_name` | as `name` |
-| `agent_topic_args <lead or worker> <permission mode> <model, or nothing> <effort, or nothing> <folder> <message color, or nothing> <the file for its turns>` | as `starts`: sets `agent_args`. If it has no such mode, `die` and say so |
 | `agent_check_model <model, or nothing> <effort, or nothing>` | as `check`: prints what the user should know, and fails with the reason if the agent has no such effort. Nothing is started then |
 | `agent_clean_env` | as `not_for_others`: takes them out. `:` if nothing |
 | `agent_shows_background_job` | as `shows_job`: succeeds if the screen on stdin shows one |
 | `agent_question` | as `question`: prints the question that the screen on stdin shows, or fails |
 | `agent_close_question` | as `closes_question` |
-| `agent_was_told <folder> <since> <text>` | as `was_told`: succeeds if it was |
 | `agent_pulls <conversation>` | as `pulls`: prints them, a line each: `owner/repo` and the number |
 
 ### With the real one

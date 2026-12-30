@@ -1,13 +1,14 @@
 //! The topics that wait for a place: the file that has them, and the one way to change it. What is in it is in shared/queue.rs.
 
-use super::lock::locked;
-use super::{git, Failed, Result, Why};
+use super::lock::{locked, repo_number};
+use super::{git, pause, Failed, Result, Why};
 use crate::shared::kept::One;
 use crate::shared::queue::Entry;
 use crate::system::{load, save};
 use serde_json::Value;
 use std::path::PathBuf;
-use std::{fs, io};
+use std::time::{Duration, UNIX_EPOCH};
+use std::{fs, io, process};
 
 /// All that are in it, in its order, for who only shows them: none if they can't be read. Without any such file, nothing is asked.
 pub fn entries() -> Vec<Entry> {
@@ -51,41 +52,60 @@ fn read_in(file: &PathBuf) -> Result<Vec<Entry>> {
 
 /// One change at a time, and never half a file. Without any topic left, the file goes. Nothing is done where there never was one.
 pub fn change(change: impl FnOnce(&mut Vec<Entry>)) -> Result<()> {
-    let Some(file) = file() else { return Ok(()) };
+    file().map_or(Ok(()), |file| change_in(&file, change))
+}
+
+/// The same for who may add one, with what comes of it.
+pub fn change_or_begin<T>(change: impl FnOnce(&mut Vec<Entry>) -> T) -> Result<T> {
+    change_in(&file().map_or_else(begin, Ok)?, change)
+}
+
+fn change_in<T>(file: &PathBuf, change: impl FnOnce(&mut Vec<Entry>) -> T) -> Result<T> {
     let name = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
     locked(&name, || {
-        let before = read_in(&file)?;
+        let before = read_in(file)?;
         let mut all = before.clone();
-        change(&mut all);
+        let comes = change(&mut all);
         let done = match all.as_slice() {
-            same if same == before => return Ok(()),
-            [] => fs::remove_file(&file),
-            all => save(&file, &all.iter().map(One::written).collect()),
+            same if same == before => return Ok(comes),
+            [] => fs::remove_file(file),
+            all => save(file, &all.iter().map(One::written).collect()),
         };
-        done.map_err(|error| Failed::new(file.to_string_lossy(), Why::Broken(error.to_string())))
+        done.map(|()| comes).map_err(|error| Failed::new(file.to_string_lossy(), Why::Broken(error.to_string())))
+    })?
+}
+
+/// Gives this repository one of its own. Under a lock, so that several at once don't each make one. git refuses while anyone else writes
+/// its config, so that is tried for five seconds.
+fn begin() -> Result<PathBuf> {
+    locked(&format!("queue.{}", repo_number()?), || {
+        let mut why = String::new();
+        for _ in 0..50 {
+            if let Some(file) = file() {
+                return Ok(file);
+            }
+            let id = format!("{}{}", UNIX_EPOCH.elapsed().unwrap_or_default().as_nanos(), process::id());
+            if let Err(failed) = git::run(&["config", "--local", "--replace-all", "coord.queue", &id]) {
+                why = failed.to_string();
+                pause(Duration::from_millis(100));
+            }
+        }
+        file().ok_or_else(|| Failed::new("can't write to the repository's git config", Why::Broken(why)))
     })?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{shell, World, BEGIN};
+    use crate::world::{World, BEGIN};
     use serde_json::json;
     use std::thread;
-
-    /// The functions of queue.sh, as start-lead.sh has them.
-    fn in_shell(script: &str) -> (bool, String) {
-        let queue = concat!(env!("CARGO_MANIFEST_DIR"), "/../skills/heel-kickoff/queue.sh");
-        // git isn't there in a made-up world, and this is all that it's asked.
-        let git = "git() { [[ $* != *coord.queue ]] || echo abc; }; die() { echo \"$*\"; exit 1; }";
-        shell(&format!("{git}; source '{queue}'; data=$1; {script}"), &[crate::data()], "")
-    }
 
     fn text() -> String {
         fs::read_to_string(file().unwrap()).unwrap()
     }
 
-    /// As start-lead.sh writes them, with what a newer one may add.
+    /// As start-lead.sh in shell wrote them, with what a newer one may add.
     fn some() -> Value {
         json!([
             {"branch": "fix/x", "brief": "it's \"50%\"\n> $HOME \\n off\n", "base": "", "setup": "touch ready", "model": "opus",
@@ -95,34 +115,26 @@ mod tests {
         ])
     }
 
+    /// Nothing is lost of what an older Heel wrote, or a newer one, and each stays as it is but for what changes.
     #[test]
-    fn both_write_the_same() {
+    fn a_change_leaves_all_else_as_it_was() {
         let w = World::new();
-        for (here, there) in [
-            ("first", r#"map(select(.branch == "docs/ä")) + map(select(.branch != "docs/ä"))"#),
-            ("drop", r#"map(select(.branch != "fix/x"))"#),
-            ("sent", r#"map(if .branch == "fix/x" then .sent = true else . end)"#),
-        ] {
-            w.queue(&some());
-            change(|all| match here {
-                "first" => all.sort_by_key(|entry| !entry.is("docs/ä")),
-                "drop" => all.retain(|entry| !entry.is("fix/x")),
-                _ => all[0].sent = true,
-            })
-            .unwrap();
-            let one = text();
-            w.queue(&some());
-            assert_eq!(in_shell(&format!("on_queue change_queue '{there}'")), (true, String::new()));
-            assert_eq!(one, text(), "{here}");
+        let old = some();
+        let mut sent = old.clone();
+        sent[0]["sent"] = json!(true);
+        let moved = json!([old[2], old[0], old[1]]);
+        type Change = fn(&mut Vec<Entry>);
+        let all: [(Change, Value); 3] = [
+            (|all| all.sort_by_key(|entry| !entry.is("docs/ä")), moved),
+            (|all| all.retain(|entry| !entry.is("fix/x")), json!([old[1], old[2]])),
+            (|all| all[0].sent = true, sent),
+        ];
+        for (change_it, new) in all {
+            w.queue(&old);
+            change(change_it).unwrap();
+            assert_eq!(text(), new.to_string() + "\n");
         }
-    }
-
-    #[test]
-    fn both_read_the_same() {
-        let w = World::new();
-        w.queue(&some());
-        let all: Value = read().unwrap().iter().map(One::written).collect();
-        assert_eq!(in_shell("read_queue"), (true, all.to_string()));
+        w.queue(&old);
         assert_eq!(read().unwrap().iter().map(|entry| entry.brief().is_some()).collect::<Vec<_>>(), [true, false, false]);
         assert_eq!(read().unwrap()[2].name(), "docs-ä");
     }
@@ -174,20 +186,25 @@ mod tests {
         }
     }
 
-    /// Several sessions, of which some have the older Heel in shell.
+    /// Several sessions, of which some still run the older Heel in shell: this is how that changed it.
     #[test]
     fn both_can_write_at_once() {
         let w = World::new();
         w.queue(&json!([]));
         let (folder, file) = (w.folder().clone(), file().unwrap());
         let there = |n: usize| {
-            let queue = concat!(env!("CARGO_MANIFEST_DIR"), "/../skills/heel-kickoff/queue.sh");
+            let lock = concat!(env!("CARGO_MANIFEST_DIR"), "/../bin/lock.sh");
             let script = format!(
-                r#"set -euo pipefail; git() {{ echo abc; }}; die() {{ echo "$*"; exit 1; }}; data=$1; source '{queue}'
-                for i in 1 2 3 4 5; do on_queue change_queue --arg name "s{n}/$i" '. + [{{branch: $name}}]'; done"#
+                r#"set -euo pipefail; die() {{ echo "$*"; exit 1; }}; data=$1 queue=$2; source '{lock}'
+                add() {{
+                  temp=$(mktemp "$queue.XXXXXX")
+                  if [[ -s $queue ]]; then cat "$queue"; else echo '[]'; fi | jq -c --arg name "$1" '. + [{{branch: $name}}]' >"$temp"
+                  mv -f "$temp" "$queue"
+                }}
+                for i in 1 2 3 4 5; do locked queue.abc add "s{n}/$i"; done"#
             );
             let mut bash = std::process::Command::new("bash");
-            bash.args(["-c", &script, "x"]).arg(folder.join("heel")).spawn().unwrap()
+            bash.args(["-c", &script, "x"]).args([&folder.join("heel"), &file]).spawn().unwrap()
         };
         let mut shells: Vec<_> = (0..2).map(there).collect();
         for n in 0..20 {

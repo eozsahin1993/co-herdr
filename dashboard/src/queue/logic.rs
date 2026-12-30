@@ -92,11 +92,16 @@ pub fn rows(seen: &Seen, has_worktree: impl Fn(&Entry) -> bool) -> Vec<Row> {
     seen.waits.iter().map(&mut row).collect()
 }
 
-/// How many are busy: the leads and workers that work or are blocked hold a task, and one that is being started is about to.
-pub fn busy(agents: &[Agent], starting: &BTreeSet<String>) -> usize {
+/// Who is busy: the leads and workers that work or are blocked hold a task, and one that is being started is about to. One without a
+/// name is known by its pane.
+pub fn who_is_busy<'a>(agents: &'a [Agent], starting: &'a BTreeSet<String>) -> BTreeSet<Option<&'a String>> {
     let busy = agents.iter().filter(|agent| agent.is_busy()).map(|agent| agent.name.as_ref().or(agent.pane.as_ref()));
-    let all: BTreeSet<Option<&String>> = busy.chain(starting.iter().map(Some)).collect();
-    all.len()
+    busy.chain(starting.iter().map(Some)).collect()
+}
+
+/// How many that are.
+pub fn busy(agents: &[Agent], starting: &BTreeSet<String>) -> usize {
+    who_is_busy(agents, starting).len()
 }
 
 /// Whether it's off the queue, as its lead has its brief. That it works, or has committed something, doesn't say so: the user can have

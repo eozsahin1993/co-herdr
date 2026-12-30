@@ -22,6 +22,37 @@ pub fn clean(text: &str) -> String {
     text.chars().filter(|&c| printable(c)).collect()
 }
 
+/// As a word for a shell, in the way of bash's `printf %q`.
+pub fn quoted(word: &str) -> String {
+    if word.is_empty() {
+        return "''".to_owned();
+    }
+    if word.contains(|c: char| c.is_ascii_control()) {
+        let escaped = |c: char| match c {
+            '\n' => "\\n".to_owned(),
+            '\t' => "\\t".to_owned(),
+            '\\' | '\'' => format!("\\{c}"),
+            c if c.is_ascii_control() => format!("\\{:03o}", c as u32),
+            c => c.to_string(),
+        };
+        return format!("$'{}'", word.chars().map(escaped).collect::<String>());
+    }
+    let mut safe = String::new();
+    for (at, c) in word.char_indices() {
+        // These two mean something only at the beginning, and the second one also after a : or a =.
+        let is_special = match c {
+            '#' => at == 0,
+            '~' => at == 0 || word[..at].ends_with([':', '=']),
+            c => " '\"\\|&;()<>!{}*[]?^$`,".contains(c),
+        };
+        if is_special {
+            safe.push('\\');
+        }
+        safe.push(c);
+    }
+    safe
+}
+
 #[rustfmt::skip]
 const UNPRINTABLE: Ranges = &[
     (0x0, 0x1f), (0x7f, 0xa0), (0xad, 0xad), (0x378, 0x379), (0x380, 0x383), (0x38b, 0x38b),
@@ -153,6 +184,25 @@ const UNPRINTABLE: Ranges = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shell_reads_a_quoted_word_as_it_was() {
+        let all = [
+            ("/tmp/x y/it's.md", r"/tmp/x\ y/it\'s.md"),
+            ("", "''"),
+            ("a-b_c/d.e:f=g%h+i@j", "a-b_c/d.e:f=g%h+i@j"),
+            (r#"\"|&;()<>!{}*[]?^$`,"#, r#"\\\"\|\&\;\(\)\<\>\!\{\}\*\[\]\?\^\$\`\,"#),
+            ("#a#b", r"\#a#b"),
+            ("~/a~", r"\~/a~"),
+            ("a=~:~", r"a=\~:\~"),
+            ("ü 🟢", r"ü\ 🟢"),
+            ("a\tb\n'c\\\u{1b}", r"$'a\tb\n\'c\\\033'"),
+        ];
+        let words: Vec<String> = all.iter().map(|(word, _)| quoted(word)).collect();
+        assert_eq!(words, all.map(|(_, its)| its));
+        let (_, read) = crate::world::shell(&format!("printf '%s\\036' {}", words.join(" ")), &[], "");
+        assert_eq!(read.split_terminator('\u{1e}').collect::<Vec<_>>(), all.map(|(word, _)| word));
+    }
 
     #[test]
     fn nothing_from_outside_reaches_the_terminal_but_text() {

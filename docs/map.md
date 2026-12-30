@@ -43,9 +43,9 @@ most: sessions of an older and of a newer Heel use them at the same time, during
 
 | File | What's in it | Written by | Read by |
 |---|---|---|---|
-| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, and what it handed over | `hook.sh`, `handover.sh`, `wait-agent.sh`, all with `turn.sh` | the same three, `may-merge.sh`, `sweep.sh`, `start-lead.sh`, and `quiet.sh` with `ask/turns.rs` |
+| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, and what it handed over | `hook.sh`, `handover.sh`, `wait-agent.sh`, all with `turn.sh` | the same three, `may-merge.sh`, `sweep.sh`, and `quiet.sh` and `start-lead.sh` with `ask/turns.rs` |
 | git's settings, `branch.<branch>.coord…` | what is so of a topic: held, you review it or said it can be merged, it waits for another one, which commit was reviewed | `topic.sh`, `review.sh`, and `waiting.sh` for how the wait stands | the same three, `may-merge.sh`, `quiet.sh`, `handover.sh`, `hook.sh`, `sweep.sh`, the report |
-| `state/queue.<id>.json` | the topics that wait for a place, each with its brief | `queue.sh`, `start-lead.sh` | the same, and the report |
+| `state/queue.<id>.json` | the topics that wait for a place, each with its brief | `queue.sh`, `start-lead.sh`, both with `ask/queue.rs` | the same, and the report |
 | `state/reviews/<id>.json` | a review that runs, and its verdict | `review.sh` | `review.sh`, the review's `hook.sh` |
 | `state/may-merge/<commit>` | the yes for a merge, good for ten minutes | `may-merge.sh` | `guard.sh` |
 | `state/limits.json` | the plan limits | `status-line.sh` | the usage, herdr's bar |
