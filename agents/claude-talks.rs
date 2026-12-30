@@ -177,10 +177,10 @@ pub fn is_open_elsewhere(id: &str, pane: &str, process: Option<i64>) -> bool {
 /// claude.sh has all of this too, for bin/ and the scripts that haven't moved. Both are asked the same here, about the same files.
 #[cfg(test)]
 mod tests {
-    use super::super::claude::{tests::shell, Claude};
+    use super::super::claude::Claude;
     use super::super::Agent as _;
     use super::*;
-    use crate::world::World;
+    use crate::world::{shell, World};
     use std::time::{Duration, UNIX_EPOCH};
 
     /// A conversation of that folder, last written to at that time.

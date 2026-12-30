@@ -9,7 +9,7 @@
 mod agents;
 mod stand_in;
 
-pub use self::agents::MADE_UP;
+pub use self::agents::{shell, MADE_UP};
 use self::stand_in::{claude, files::Files, github, herdr, said::Said};
 use crate::ask::{End, Why};
 use crate::pane::Screen;
