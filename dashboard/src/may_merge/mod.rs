@@ -13,6 +13,11 @@ use crate::{print, review, settings, waiting};
 use logic::{If, No, Source};
 use std::process::exit;
 
+/// A yes that this has said for that commit is over, as a reviewer has found something. Fails if it still counts.
+pub fn takes_back(commit: &str) -> std::io::Result<()> {
+    data::forget(commit)
+}
+
 pub fn run(words: &[&str]) -> ! {
     let [branch, commit] = *words else {
         eprintln!("{}", view::USAGE);

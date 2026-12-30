@@ -159,7 +159,6 @@ one_that_the_user_closed_isnt_dead() {
   now_is idle; CLAUDE_PID=$$ asks; event SessionEnd '{reason: "prompt_input_exit"}'; killed; exits 1 "$wait_agent" feat-x; has "feat-x died"
 }
 
-# herdr lets go of it between two looks: then nothing it's asked about that agent succeeds any more.
 # Told each time, unless something runs in its pane again.
 one_that_is_dead_stays_dead_for_the_next_wait() {
   lead; asks; killed; local how
@@ -213,6 +212,8 @@ each_end_without_the_lead_says_what_can_go_on() {
   : >"$FAKE/agents"; over "no live agent named feat-x"
   # A lead that waits for a worker in its own worktree starts no other topic.
   cd "$path" || exit 1; asks; killed; exits 1 "$wait_agent" feat-x; has "feat-x died: "; lacks "feat/b"
+  # Nor if nobody knows it any more.
+  : >"$FAKE/agents"; exits 1 "$wait_agent" feat-x-tests; has "no live agent named feat-x-tests"; lacks "feat/b"
 }
 
 # Every way in which a wait ends, not only --now.

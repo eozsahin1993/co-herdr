@@ -148,8 +148,14 @@ impl Its {
 
     /// Its commits since the wait began, if nothing is left that isn't committed.
     pub fn commits(&self) -> Vec<String> {
+        // One without a folder would be asked for where this runs.
         let (tree, head) = (git::At(&self.tree), git::at(&self.tree).1);
-        if head.is_empty() || head == self.start || self.start.is_empty() || tree.changed().ok() != Some(0) {
+        if self.tree.is_empty()
+            || head.is_empty()
+            || head == self.start
+            || self.start.is_empty()
+            || tree.changed().ok() != Some(0)
+        {
             return vec![];
         }
         tree.commits_beyond(&[&self.start], &[&head]).unwrap_or_default()

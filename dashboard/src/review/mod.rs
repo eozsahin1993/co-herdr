@@ -9,7 +9,7 @@ mod view;
 use crate::ask::{git, github, reviews, set};
 use crate::shared::review::{Kind, Review, Verdict};
 use crate::start::Stop;
-use crate::{clone, print, text};
+use crate::{clone, may_merge, print, text};
 use logic::{Call, Event};
 use serde_json::{json, Value};
 use std::io::{self, Read, Write};
@@ -110,6 +110,10 @@ fn done(id: &str, said: Option<Verdict>) -> Result<(), String> {
             said => Review { said, said_at: Some(data::clock()), ..review },
         };
         let written = reviews::write(id, &review);
+        if is_no && review.kind == Some(Kind::Check) {
+            // A yes for that commit would let a merge through for some more minutes.
+            let _ = may_merge::takes_back(review.commit.as_deref().unwrap_or_default());
+        }
         if is_no && written.is_ok() {
             data::end_oks(&review);
         }

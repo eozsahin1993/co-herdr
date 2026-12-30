@@ -171,7 +171,7 @@ no_while_a_verdict_isnt_kept_yet() {
   # That of another topic is no matter here.
   verdict feat/y fix; passes "$may_merge" feat/x "$head"
   # Once git can, it counts at once.
-  verdict feat/x fix; rm "$repo/.git/config.lock"; refused "no final check has passed ${head:0:7}: "; waits "$reviews/1-1.json" \&\& fail "it still waits"
+  verdict feat/x fix; rm "$repo/.git/config.lock"; refused "no final check has passed ${head:0:7}: "; ! waits "$reviews/1-1.json" || fail "it still waits"
   verdict feat/x ok 5; passes "$may_merge" feat/x "$head"
   # Two of the same commit: the later one counts, whichever has the first id.
   verdict feat/x ok 6 1-2; verdict feat/x fix 7 1-1; refused "no final check has passed"

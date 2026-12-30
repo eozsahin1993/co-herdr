@@ -303,6 +303,7 @@ mod tests {
         ] {
             let end = &screen[screen.char_indices().rev().nth(300).map_or(0, |(at, _)| at)..];
             assert_eq!(Claude.shows_job(&screen), runs, "{end}");
+            assert_eq!(shell("agent_shows_background_job", &[], &screen).0, runs, "in shell: {end}");
         }
     }
 

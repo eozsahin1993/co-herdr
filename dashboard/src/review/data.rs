@@ -129,8 +129,12 @@ pub fn settle(id: &str, now: Option<&Review>) -> Result<()> {
         let (mut next, mut again) = (now.cloned().or_else(waits), now.is_none());
         while let Some(review) = next {
             // Where the repository is gone, nothing can be merged, and git would never take it.
-            if !At(review.repo()).is_gone() && !is_outdone(&review, again)? {
+            let others = others(&review);
+            if !At(review.repo()).is_gone() && !is_outdone(&review, &others, again)? {
                 keep(&review)?;
+                if review.said == Some(Verdict::Ok) {
+                    reviews::alone(|| others.iter().for_each(|(id, no)| ends_no(id, no)))?;
+                }
             }
             // Its reviewer can say something else meanwhile, and that waits in the same file.
             next = reviews::alone(|| {
@@ -147,9 +151,23 @@ pub fn settle(id: &str, now: Option<&Review>) -> Result<()> {
     })?
 }
 
-/// Whether another final check of the same commit counts in its place: one that waits for git too, or the one that git has. Or its
-/// reviewer has said something else by now.
-fn is_outdone(review: &Review, again: bool) -> Result<bool> {
+/// The final checks of the same commit that wait for git too. Its own is among them, with what its reviewer has said by now.
+fn others(review: &Review) -> Vec<(String, Review)> {
+    let all = reviews::all().into_iter().filter_map(|id| reviews::read(&id).map(|one| (id, one)));
+    all.filter(|(_, one)| one.is_like(review) && Told::of(one).is_some()).collect()
+}
+
+/// A no that waited is over with an ok that counts over it, once git has that. One that has just come stays.
+fn ends_no(id: &str, no: &Review) {
+    let is_same = |now: &Review| (&now.said, now.said_at) == (&no.said, no.said_at);
+    if let Some(now) = reviews::read(id).filter(|now| no.said == Some(Verdict::Fix) && is_same(now)) {
+        reviews::put_away(id, &now);
+    }
+}
+
+/// Whether another final check of the same commit counts in its place: one that waits for git too, or the one that git has. A no that
+/// waits is never outdone by what git has, whatever that says of its time: an ok that came after it would have ended it.
+fn is_outdone(review: &Review, others: &[(String, Review)], again: bool) -> Result<bool> {
     if !again && review.said == Some(Verdict::Fix) {
         return Ok(false); // whatever the others say of their time
     }
@@ -157,10 +175,10 @@ fn is_outdone(review: &Review, again: bool) -> Result<bool> {
     let of = |review: &Review| Told::of(review).map(|told| told.known_at(now));
     let (told, within) = if again { (of(review), 1000.0) } else { (Told::given(review), 1.0) };
     let Some(told) = told else { return Ok(false) };
-    let all = reviews::all().into_iter().filter_map(|id| reviews::read(&id));
-    let waiting = all.filter(|other| other.is_like(review)).filter_map(|other| of(&other));
+    let waiting = others.iter().filter_map(|(_, other)| of(other));
     // A no of which nobody knows the time was there before one that is given now, or no ok would ever count again.
-    let has = kept(review)?.map(|has| has.known_at(now)).filter(|has| again || has.since.is_some());
+    let has = if told.said == Verdict::Ok { kept(review)? } else { None };
+    let has = has.map(|has| has.known_at(now)).filter(|has| again || has.since.is_some());
     Ok(waiting.chain(has).any(|other| told.is_outdone_by(&other, within)))
 }
 

@@ -701,16 +701,20 @@ fn of_those_that_waited_the_later_one_counts() {
                 if turn >= all.len() {
                     order.reverse();
                 }
-                // First so many wait together, and the others come one by one when git has those.
+                // All wait together, or first some of them, and the others come when git has those. No one comes before an earlier one.
                 for together in 1..=order.len() {
+                    let mut comes = order.clone();
+                    if together < order.len() {
+                        comes.sort_by_key(|(_, _, said_at)| *said_at);
+                    }
                     let w = topic();
-                    order[..together].iter().enumerate().for_each(|(number, one)| waits(&w, number, one));
+                    comes[..together].iter().enumerate().for_each(|(number, one)| waits(&w, number, one));
                     way(&w);
-                    for (number, one) in order.iter().enumerate().skip(together) {
+                    for (number, one) in comes.iter().enumerate().skip(together) {
                         waits(&w, number, one);
                         way(&w);
                     }
-                    assert_eq!((kept(&w), files(&w)), ([false, passes, !passes], vec![]), "{together} of {order:?}");
+                    assert_eq!((kept(&w), files(&w)), ([false, passes, !passes], vec![]), "{together} of {comes:?}");
                 }
             }
         }
@@ -853,6 +857,18 @@ fn after_the_clock_was_set_back_the_last_answer_counts() {
         assert!(is_all_kept(&w.common(), "feat/x"));
         assert_eq!((kept(&w), files(&w)), ([false, false, true], vec![]), "{locked}");
     }
+    // What git has from before that never counts over a no that waits, either.
+    let w = topic();
+    let (its, at) = (w.head("feat/x"), ahead(&w));
+    w.mark("feat/x", "coordChecked", &its);
+    w.mark("feat/x", "coordVerdict", &format!("{its} ok {at}"));
+    reads(&w, Coordinator, "c1", "check");
+    w.with("config-locked");
+    assert_eq!(answers(&w, Coordinator, "c1", "verdict: fix", false).len(), 1);
+    w.without("config-locked");
+    w.state().now += 7200.0;
+    assert!(is_all_kept(&w.common(), "feat/x"));
+    assert_eq!((kept(&w), files(&w)), ([false, false, true], vec![]));
     // Of two that wait, nobody knows which one was first: the no counts. The next check passes.
     for (ok, no) in [(0, 1), (1, 0)] {
         let w = topic();
@@ -864,6 +880,20 @@ fn after_the_clock_was_set_back_the_last_answer_counts() {
         reads(&w, Coordinator, "c1", "check");
         answers(&w, Coordinator, "c1", "verdict: ok", false);
         assert_eq!(kept(&w), [false, true, false], "{ok}");
+    }
+}
+
+/// may-merge.sh can have said yes a moment before.
+#[test]
+fn a_no_takes_a_yes_for_a_merge_back() {
+    for (kind, said, stays) in [("check", FIX, false), ("check", OK, true), ("diff", FIX, true)] {
+        let w = topic();
+        let yes = format!("heel/state/may-merge/{}", w.head("feat/x"));
+        w.write(&yes, "");
+        reads(&w, Coordinator, "c1", kind);
+        w.with("config-locked");
+        answers(&w, Coordinator, "c1", &format!("verdict: {}", said.word()), false);
+        assert_eq!(w.folder().join(&yes).exists(), stays, "{kind} {said:?}");
     }
 }
 
