@@ -113,6 +113,10 @@ fn clear(lock: &Path, its: &str, me: &str) {
 
 /// When that process started, as a number alone is used again later. In the words of `started` in bin/lock.sh. None if it's gone.
 pub fn started(pid: libc::pid_t) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    if let Some(began) = began(pid) {
+        return Some(began);
+    }
     let pid = pid.to_string();
     if let Ok(stat) = fs::read(format!("/proc/{pid}/stat")) {
         let stat = String::from_utf8_lossy(&stat).into_owned();
@@ -120,6 +124,19 @@ pub fn started(pid: libc::pid_t) -> Option<String> {
     }
     let began = run("env", &["TZ=UTC", "LC_ALL=C", "ps", "-o", "lstart=", "-p", &pid]).ok()?;
     Some(began.trim_end().to_owned())
+}
+
+/// The same as `ps -o lstart=` says it, without starting that: a hook asks at each turn. None for a process of someone else.
+#[cfg(target_os = "macos")]
+fn began(pid: libc::pid_t) -> Option<String> {
+    let mut about = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
+    let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: it has room for as much as it says, and is only read if all of it was written. Zeros are fine in it as well.
+    let about = unsafe {
+        let got = libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, about.as_mut_ptr().cast(), size);
+        (got == size).then(|| about.assume_init())?
+    };
+    crate::time::in_utc(about.pbi_start_tvsec)
 }
 
 /// Whether the process that names itself so, by its number and when it started, still runs. In doubt it does.

@@ -17,6 +17,8 @@ use crate::ui::draw::Line;
 use crate::ui::live::Beat;
 use crate::ui::theme::Palette;
 use data::place::Place;
+use data::watch::Watch;
+use logic::catalog::Key;
 use logic::in_force::Project;
 use logic::table::State;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -28,6 +30,12 @@ pub fn script(folder: &str, words: &[&str]) -> ! {
     let bold = data::script::is_for_a_terminal();
     let lines = told.iter().map(|told| (told.is_warning(), view::print::text(told, bold)));
     data::script::end(lines, wrong)
+}
+
+/// The value in force in the project that this runs in, for a script that has moved. None if it can't be read: what the user has set
+/// must not count as not set then.
+pub fn in_force(key: Key) -> Option<String> {
+    Watch::new(&Project::here(false).ok()?.name).news(key)
 }
 
 /// The table to change them in: `heel settings` in a terminal.

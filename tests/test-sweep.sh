@@ -267,6 +267,20 @@ and_when_the_branch_is_new_there() {
   passes "$sweep" --remove w1; still_on_github
 }
 
+# A topic isn't dropped while a worker's file in it can't be read. That is said whatever else is open there, or the user is stuck.
+a_file_that_keeps_a_topic_is_named_whatever_else_is_open() {
+  local state open file="$repo/.git/worktrees/feat-x/turns/feat-x-tests.json" why="nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are settled, delete that:"
+  topic; commit "$path"; mkdir -p "${file%/*}"
+  for open in "commits in no merged pull request" "pull request #7 is open" "on hold" "uncommitted files"; do
+    case $open in pull*) pull open feat/x 7 ;; "on hold") git config branch.feat/x.coordHold true ;; uncommitted*) touch "$path/new" ;; esac
+    rm -f "$file"; code; : >"$file"
+    exits 1 "$sweep" --check w1; has "feat-x: not finished ($open)"; has "it can't be dropped yet: $why $file"; lacks "state:"
+    passes "$sweep" --drop w1 "$state"; has "w1 feat-x: it can't be dropped ($why $file), left alone"; not_called "worktree remove"
+  done
+  # As it says.
+  rm "$file"; code; passes "$sweep" --drop w1 "$state"; has "w1 feat-x: removed"
+}
+
 a_drop_names_the_ignored_files() {
   topic; commit "$path"; printf '.env\nbuilt/\n' >"$path/.gitignore"
   mkdir "$path/built"; touch "$path/built/a" "$path/built/b" "$path/.env"
@@ -397,6 +411,21 @@ a_pull_request_of_its_session_is_its_own_too() {
   # Also if nobody knows what became of its last turn.
   echo '{"version": 1, "ordered": 4000000000}' >"$turns/feat-x.json"; bash -c 'source "$0"; turn_unknown "$1"' "$root/skills/heel-watch/turn.sh" "$turns/feat-x-tests.json"
   verdict keep feat/x "its lead has pull request #8 open too, from feat/y"; rm "$turns/feat-x.json" "$turns"/*.unknown.*
+  # A worker's file had to be emptied, as nothing else could be written there: what it has open nobody can tell.
+  # Nor what the user wrote to it, and once the file is gone nothing says so any more. It can't be dropped before that.
+  linked example/app 8; exits 1 "$sweep" --check feat-x; local state=${out##*state: }; [[ $state =~ ^[0-9a-f]{12}$ ]] || fail "no state: $out"
+  mv "$turns/feat-x-tests.json" "$T/kept"; : >"$turns/feat-x-tests.json"
+  local how why="nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are settled, delete that: $turns/feat-x-tests.json"
+  for how in : mark; do
+    : >"$turns/feat-x-tests.json"; $how "$turns/feat-x-tests.json"; verdict keep feat/x "$why"
+    passes "$sweep" --remove-done; equals "$out" ""; passes "$sweep" --remove feat-x; not_called "worktree remove"; exits 1 "$sweep" --check feat-x; has "not finished ($why)"; has "it can't be dropped before that"; lacks "state:"
+    passes "$sweep" --drop feat-x "$state"; has "feat-x: it can't be dropped ($why), left alone"; not_called "worktree remove"
+  done
+  # Also if that isn't why it's not finished.
+  git config branch.feat/x.coordHold true; exits 1 "$sweep" --check feat-x; has "not finished (on hold)"; has "it can't be dropped yet: $why"; lacks "state:"
+  passes "$sweep" --drop feat-x "$state"; has "feat-x: it can't be dropped ($why), left alone"; not_called "worktree remove"; git config --unset branch.feat/x.coordHold
+  # As it says.
+  rm "$turns"/feat-x-tests.json*; verdict "done" feat/x "all in main"; mv "$T/kept" "$turns/feat-x-tests.json"
   linked example/other 8; verdict "done" feat/x "all in main"
   # One that isn't there is none. Without an answer nobody can tell.
   linked example/gone 8; verdict "done" feat/x "all in main"; linked example/app 99; verdict "done" feat/x "all in main"
@@ -474,6 +503,7 @@ check drop_stops_at_anything_that_came_since
 check a_commit_pushed_meanwhile_stays_on_github
 check and_with_remove_done
 check and_when_the_branch_is_new_there
+check a_file_that_keeps_a_topic_is_named_whatever_else_is_open
 check a_drop_names_the_ignored_files
 check a_finished_topic_goes_and_names_only_the_ignored_files_of_its_own
 check remove_done_takes_only_the_done_ones

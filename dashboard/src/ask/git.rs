@@ -26,6 +26,17 @@ pub fn has(branch: &str) -> bool {
     run(&["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok()
 }
 
+/// The branch that the worktree in that folder is on, and the commit that it's at, each "" without one.
+pub fn at(path: &str) -> (String, String) {
+    let Ok(both) = run(&["-C", path, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]) else {
+        // It has no commit yet, or there is no worktree.
+        return (run(&["-C", path, "branch", "--show-current"]).unwrap_or_default().trim_end().to_owned(), String::new());
+    };
+    let (head, name) = both.trim().split_once('\n').unwrap_or_default();
+    let name = name.strip_prefix("refs/heads/").unwrap_or_default(); // none if it's detached
+    (name.to_owned(), head.to_owned())
+}
+
 /// Gets all that its remote has by now, for as long as that takes.
 pub fn fetch() -> Result<()> {
     super::run_to_its_end("git", &["fetch", "--quiet", "origin"]).map(drop)
@@ -142,13 +153,8 @@ impl Branches {
 
     /// The one that the worktree in that folder is on.
     pub fn of(&self, path: &str) -> Branch {
-        let Ok(head) = run(&["-C", path, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]) else {
-            // It has no commit yet, or there is no worktree.
-            return self.named(run(&["-C", path, "branch", "--show-current"]).unwrap_or_default().trim_end());
-        };
-        let (head, name) = head.trim().split_once('\n').unwrap_or_default();
-        let name = name.strip_prefix("refs/heads/").unwrap_or_default(); // none if it's detached
-        Branch { head: head.to_owned(), ..self.named(name) }
+        let (name, head) = at(path);
+        Branch { head, ..self.named(&name) }
     }
 
     /// The names of all that one of these is kept with, such as coordhold. The branch can be gone.

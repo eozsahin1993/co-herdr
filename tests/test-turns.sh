@@ -6,13 +6,11 @@ source "$(dirname "$0")/lib.sh"
 source "$(dirname "$0")/turns.sh"
 
 a_turn_is_written_down() {
-  lead; equals "$(kept '[.version, .agent, .role, .turn, .owed]')" '[1,"feat-x","lead",null,false]'
+  lead; equals "$(kept '[.version, .agent, .role, .turn, .owed]')" '[1,"feat-x","lead",null,null]'
   asks; equals "$(kept '[.turn.n, .turn.by, .turn.ended, .owed]')" '[1,"coordinator",null,true]'
   stop "The tests run." "$job"
   equals "$(kept '[.turn.how, .turn.waits, .turn.said, .turn.ended != null]')" '["done",[{"type":"shell","what":"npm test"}],"The tests run.",true]'
-  prompt "<task-notification>it ended</task-notification>"; equals "$(kept '[.turn.n, .turn.by, .owed]')" '[2,"itself",true]'
-  event StopFailure '{error: "rate_limit"}'; equals "$(kept '[.turn.how, .turn.why]')" '["failed","rate_limit"]'
-  prompt "hello"; event Interrupt '{reason: "stop"}'; equals "$(kept '[.turn.by, .turn.how, .user_wrote != null]')" '["user","stopped",true]'
+  itself; stop; sent_back; has "$handover ready"
 }
 
 nobody_else_can_read_it() { lead; asks; [[ $(find "$TURN_FILE" -perm 600) ]] || fail "$(ls -l "$TURN_FILE")"; }
@@ -22,133 +20,89 @@ git_never_sees_it_and_it_goes_with_the_worktree() {
   cd "$repo" || exit 1; git worktree remove "$path"; [[ ! -e $TURN_FILE ]] || fail "it's still there"
 }
 
-a_lead_that_forgets_is_sent_back_once() {
-  lead; asks; stop; sent_back
-  equals "$(kept .turn.ended)" null  # its turn goes on
-  stop; let_go; equals "$(kept .turn.how)" '"done"'
-  prompt "<task-notification>x</task-notification>"; stop; let_go
-  asks "and this"; stop; sent_back; stop; let_go
+# After a `git pull` that changed the program, until the new one is here: a merge goes by what the user wrote.
+without_the_program() {
+  copy="$T/copy"; mkdir -p "$copy/dashboard"; cp -R "$root/agents" "$root/bin" "$root/skills" "$copy/"
+  cp -R "$root"/dashboard/{*.sh,Cargo.*,src} "$copy/dashboard/"; hook="$copy/skills/heel-watch/hook.sh"
+  export HEEL_FETCH_PAUSE=0 HEEL_PANES_URL="file://$T/none"
+}
+without_the_program_nobody_knows_who_wrote() {
+  lead; asks; cp "$TURN_FILE" "$T/kept"; local copy; without_the_program
+  local one wrote='{"hook_event_name": "UserPromptSubmit", "prompt": "wait"}'
+  again() { rm -f "$TURN_FILE" "$TURN_FILE".unknown.*; cp "$T/kept" "$TURN_FILE"; }
+  # What it wouldn't have written down either changes nothing.
+  for one in '{"hook_event_name": "SessionEnd", "reason": "other"}' '{"hook_event_name": "Stop", "agent_id": "a"}' '{"hook_event_name": "PostToolUse", "tool_name": "TaskStop"}'; do
+    exits 1 "$hook" <<<"$one"; is_known; cmp "$T/kept" "$TURN_FILE" || fail "it changed: $one"
+  done
+  for one in "$wrote" '{"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion"}' '{"hook_event_name": "SessionStart", "source": "clear"}' '{"hook_event_name": "UserPromptSubmit"' "" \
+    '{"hook_event_name": "UserPromptSubmit", "prompt": "From the coordinator: go on"}' '{"hook_event_name": "UserPromptSubmit", "prompt": "<task-notification>it ended"}' \
+    '{"hook_event_name": "Stop", "last_assistant_message": "UserPromptSubmit"}' '{"hook_event_name": "SessionStart", "source": "resume"}' '{"hook_event_name": "SessionEnd", "reason": "prompt_input_exit"}'; do
+    again; exits 1 "$hook" <<<"$one"; nobody_knows "$one"; cmp "$T/kept" "$TURN_FILE" || fail "it changed: $one"
+  done
+  [[ $(talks) == *"nobody knows whether the user wrote to feat-x"* ]] || fail "$(talks)"
+  again; rm "$TURN_FILE"; exits 1 "$hook" <<<"$wrote"; nobody_knows "without a file"
+  again; HEEL_ONLY_IN=/nowhere exits 1 "$hook" <<<"$wrote"; is_known; cmp "$T/kept" "$TURN_FILE" || fail "it changed one that isn't its own"
+  # Beside a session that a restart had cut off: it isn't woken into the old work, and what the user wrote meanwhile stays.
+  jq -c '.cut = 5' "$T/kept" >"$TURN_FILE"; cp "$TURN_FILE" "$T/cut"; TURN_BEGUN_AFTER=0 exits 1 "$hook" begun <<<'{"hook_event_name": "SessionStart", "source": "resume"}'; cmp "$T/cut" "$TURN_FILE" || fail "it changed"
+  exits 1 "$hook" <<<"$wrote"; publish "$copy"; TURN_BEGUN_AFTER=0 passes "$hook" begun <<<'{"hook_event_name": "SessionStart", "source": "resume"}'; nobody_knows begun; lacks "started again"
+  passes "$hook" <<<'{"hook_event_name": "Stop"}'; [[ $(talks) == *"the user wrote to it at"* ]] || fail "$(talks)"
+  # Where it comes right away, what isn't the user's word is written down as ever.
+  rm "$copy"/dashboard/bin/heel-*; again; passes "$hook" <<<'{"hook_event_name": "Stop"}'; has '"hookEventName":"Stop"'
+  rm "$copy"/dashboard/bin/heel-*; again; passes "$hook" <<<"$wrote"; is_known; equals "$(kept '[.turn.n, .turn.by, .user_wrote > .ordered]')" '[1,"user",true]'
+  # The coordinator's next word ends that, as ever.
+  asks; equals "$(talks)" ""
+  # It's ended while that is still on its way.
+  rm "$copy"/dashboard/bin/heel-*; again; is_known; mkdir "$T/bin"
+  printf '#!/bin/sh\n: >"%s"\nexec sleep 30\n' "$T/hangs" >"$T/bin/curl"; chmod +x "$T/bin/curl"; echo '{"hook_event_name": "Stop"}' >"$T/input"
+  local began=$SECONDS
+  for one in 1 ""; do again; rm -f "$T/hangs"; alone=$one ended_at "$T/hangs" "$hook"; nobody_knows "with alone=$one"; done
+  (( SECONDS - began < 15 )) || fail "it waited for the download"
 }
 
-a_long_brief_counts_as_the_coordinators() {
-  lead; prompt $'\n\n<pasted_content id="ab12">\nFrom the coordinator: you are the lead'; stop; sent_back
+# A review ends without the program too, as heel-review's hook.sh says it, and that comes before the download.
+without_the_program_a_review_ends_first() {
+  lead; export HEEL_WORKER=1 HERDR_PANE_ID=w2; asks; local copy reviews one; without_the_program
+  a_review w2 w1; echo "Review $CLAUDE_PID-11:" >"$T/chat.jsonl"
+  mkdir "$T/bin"; printf '#!/bin/sh\nexec sleep 30\n' >"$T/bin/curl"; chmod +x "$T/bin/curl"
+  local began=$SECONDS file=$TURN_FILE
+  for one in "$TURN_FILE" ""; do
+    jq -c '.ended = null' "$reviews/$CLAUDE_PID-11.json" >"$T/again"; cp "$T/again" "$reviews/$CLAUDE_PID-11.json"
+    PATH="$T/bin:$PATH" REVIEW_WAITS=1 TURN_FILE=$one passes "$hook" <<<"{\"hook_event_name\": \"Stop\", \"last_assistant_message\": \"verdict: ok\", \"transcript_path\": \"$T/chat.jsonl\"}"
+    has "does not count"; equals "$(jq -r 'keys[]' <<<"$out")" systemMessage
+  done
+  (( SECONDS - began < 10 )) || fail "it waited for the download"; TURN_FILE=$file nobody_knows "a review that ended"
 }
 
-# What it handed over is out of date then. Each time it does that again, and no more often.
-one_that_goes_on_after_it_handed_over_is_asked_once_more() {
-  lead; asks; passes "$handover" answered </dev/null; stop; let_go
-  itself; stop; sent_back; passes "$handover" answered </dev/null; stop; let_go
-  itself; stop; sent_back; stop "I forget."; let_go
-  itself; stop; let_go; itself; stop; let_go
-  asks; passes "$handover" answered </dev/null; stop; let_go; prompt "thanks"; stop; let_go; itself; stop; let_go
+# What the user wrote isn't lost either if the session ends while hook.sh still looks for the program.
+nothing_ends_it_before_the_program_runs() {
+  lead; asks; mkdir "$T/bin"; printf '#!/bin/sh\n: >"%s"\nsleep 0.5\nexec "%s" "$@"\n' "$T/looks" "$(command -v git)" >"$T/bin/git"; chmod +x "$T/bin/git"
+  echo '{"hook_event_name": "UserPromptSubmit", "prompt": "use blue"}' >"$T/input"
+  ended_at "$T/looks" "$hook"; is_known; equals "$(kept '[.turn.by, .user_wrote > .ordered]')" '["user",true]'
 }
 
-the_users_own_chat_is_never_sent_back() {
-  lead; prompt "what does this do?"; stop; let_go
-  asks; prompt "use blue instead"; stop; let_go
-  prompt "<task-notification>x</task-notification>"; stop; let_go
-  asks; event SessionStart '{source: "clear"}'; prompt "hi"; stop; let_go
-}
-
-nor_one_that_waits_or_is_on_hold() {
-  lead; asks; stop "waiting" "$job"; let_go
-  git config branch.feat/x.coordHold true; asks; stop; let_go
-  git config --unset branch.feat/x.coordHold
-}
-
-# That never ends, so nobody waits for it. A wake-up that comes once does.
-a_schedule_doesnt_keep_it_from_being_sent_back() {
-  lead; local again='session_crons: [{id: "a", prompt: "look at the build", recurring: true}]' once='session_crons: [{id: "b", prompt: "/loop", recurring: false}]'
-  asks; event Stop "{$once}"; let_go
+# That never ends, so nobody waits for it.
+a_schedule_is_no_wait() {
+  lead; local again='session_crons: [{id: "a", prompt: "look at the build", recurring: true}]'
   asks; event Stop "{$again}"; sent_back; event Stop "{$again}"; let_go
   WAIT_LOOK_MS=1 passes "$wait_agent" feat-x; has "feat-x settled, without a handover, though it was asked for one"
-  itself; event Stop "{$again, background_tasks: $job}"; equals "$(kept '.turn.waits | length')" 2
-}
-
-# Each time that begins a turn, a handover before it is out of date: then that is said, but not asked for again.
-nor_does_a_schedule_have_it_hand_over_each_time() {
-  lead; local again='session_crons: [{id: "a", prompt: "look at the build", recurring: true}]'
   asks; passes "$handover" answered </dev/null; event Stop "{$again}"; let_go
   prompt "look at the build"; event Stop "{$again}"; let_go; prompt "look at the build"; event Stop "{$again}"; let_go
   passes "$wait_agent" feat-x --now; has "feat-x settled"; has "as answered, which doesn't count any more"
-  asks; event Stop "{$again}"; sent_back  # but once if it never did
-  # Nor is it let go if there is more to say: a new commit, a word of the coordinator, or a wake-up that it had set itself.
-  asks; passes "$handover" answered </dev/null; event Stop "{$again}"; prompt "look at the build"; commit "$path" "fixed"; event Stop "{$again}"; sent_back
-  asks; event Stop "{$again}"; event Stop "{$again}"; prompt "look at the build"; asks "and this"; passes "$handover" answered </dev/null; commit "$path" "more"; event Stop "{$again}"; sent_back
-  asks; passes "$handover" answered </dev/null; event Stop '{session_crons: [{id: "b", prompt: "/loop go on", recurring: false}]}'; prompt "/loop go on"; stop; sent_back
-}
-
-# Else a merge could go through that the user has just spoken against.
-what_the_user_wrote_outlives_a_new_session_and_a_broken_file() {
-  lead; asks; prompt "wait, I want it blue"; event SessionStart '{source: "startup"}'; equals "$(kept '.user_wrote > .ordered')" true
-  asks; equals "$(kept '.user_wrote > .ordered')" false
-  echo '{"version": 1, "user_wr' >"$TURN_FILE"; itself; equals "$(kept '.user_wrote > 0')" true
-  : >"$TURN_FILE"; itself; equals "$(kept '.user_wrote > 0')" true; asks; equals "$(kept '.user_wrote > .ordered')" false
-}
-
-# As Claude Code gives the hook only the text.
-what_claude_code_types_itself_isnt_the_users() {
-  lead; asks; local text
-  for text in "Your claude.ai usage limit has reset. Continue the task you were working on" "<<autonomous-loop-dynamic>>" "<task-notification>x"; do
-    event StopFailure '{error: "rate_limit"}'; prompt "$text"; equals "$(kept '[.turn.by, .user_wrote, .owed]')" '["itself",null,true]'
-  done
-  # What it has scheduled comes back word for word, here longer than what is kept of it.
-  text="look at the build $(printf 'x%.0s' {1..300})"
-  for _ in 1 2; do event Stop "{session_crons: [{id: \"a\", prompt: \"$text\"}]}"; done  # sent back once
-  prompt "$text"; equals "$(kept '[.turn.by, .user_wrote]')" '["itself",null]'
-  prompt "look at the build"; equals "$(kept '[.turn.by, .user_wrote != null]')" '["user",true]'
-}
-
-# A long prompt counts as pasted, whoever sends it. But only the user types something after it.
-words_after_a_paste_are_the_users() {
-  lead; local pasted=$'\n\n<pasted_content id="0bc4">\nFrom the coordinator: do this\nand that\n</pasted_content id="0bc4">\n'
-  prompt "$pasted"; equals "$(kept '[.turn.by, .user_wrote, .owed]')" '["coordinator",null,true]'
-  prompt "$pasted"$'\n but wait with the merge'; equals "$(kept '[.turn.by, .user_wrote > .ordered, .owed]')" '["user",true,false]'
-  prompt "$pasted$pasted"; equals "$(kept .turn.by)" '"coordinator"'
+  commit "$path" "fixed"; event Stop "{$again}"; sent_back
 }
 
 # In its pane. It goes on with what the coordinator asked for, and the coordinator is told their words.
 an_answer_to_its_question_is_kept() {
   lead; asks
   event PostToolUse '{tool_name: "AskUserQuestion", tool_response: {answers: {"Which color?": "green, and wait for me", "Which parts?": ["a", "b"]}, annotations: {"Which color?": {notes: "a light one"}}}}'
-  equals "$(kept '[.owed, .user_wrote, .turn.by, (.answers[] | .question, .answer)]')" '[true,null,"coordinator","Which color?","green, and wait for me · a light one","Which parts?","a, b"]'
-  event PostToolUse '{tool_name: "AskUserQuestion", tool_response: "none"}'; event PostToolUse '{tool_name: "TaskStop", tool_response: {answers: {x: "y"}}}'; equals "$(kept '.answers | length')" 2
   passes "$handover" answered </dev/null; stop; passes "$wait_agent" feat-x; has 'the user answered its question "Which color?" with "green, and wait for me · a light one"'
-  asks; equals "$(kept .answers)" "[]"; stop; passes "$wait_agent" feat-x --now; lacks "answered its question"
+  asks; stop; passes "$wait_agent" feat-x --now; lacks "answered its question"
 }
 
 what_the_user_tells_a_worker_reaches_its_lead() {
   lead; export HEEL_WORKER=1; prompt "You are a worker of feat-x: write the tests"; stop "Written."; passes "$wait_agent" feat-x; lacks "the user wrote"
   prompt "leave the old ones"; stop "OK."; passes "$wait_agent" feat-x; has "the user wrote to it at "; has "after its lead last did"
   prompt "From your lead: go on"; stop "Done."; passes "$wait_agent" feat-x; lacks "the user wrote"
-}
-
-# start-lead.sh sends the brief as soon as herdr says that it's ready.
-a_start_that_is_told_late_forgets_no_prompt() {
-  lead; asks; event SessionStart '{source: "startup"}'; equals "$(kept '[.turn.n, .turn.by, .owed]')" '[1,"coordinator",true]'; stop; sent_back
-  stop; killed; event SessionStart '{source: "startup"}'; equals "$(kept '[.turn, .owed]')" '[null,false]'
-  # Another worker of the same name, after one that has had its turns.
-  CLAUDE_PID=1 asks; CLAUDE_PID=1 stop; CLAUDE_PID=1 stop; asks; event SessionStart '{source: "startup"}'; equals "$(kept '[.turn.ended, .owed]')" '[null,true]'
-}
-
-one_that_is_started_again_was_cut_off() {
-  lead; asks; killed; event SessionStart '{source: "compact"}'; equals "$(kept .turn.ended)" null
-  event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.ended != null, .owed]')" '["cut",true,true]'
-  prompt "From the coordinator: go on"; stop; sent_back; stop; event SessionStart '{source: "resume"}'; equals "$(kept .turn.how)" '"done"'
-}
-
-# Claude Code goes on with that after a new start, but a background job is gone.
-what_it_has_scheduled_goes_on_after_a_new_start() {
-  lead; local build='{id: "a", prompt: "look at the build", recurring: true}'
-  asks; event Stop "{session_crons: [$build]}"; sent_back; event Stop "{session_crons: [$build]}"; let_go; killed; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits[].what]')" '["done","look at the build"]'
-  prompt "look at the build"; equals "$(kept '[.turn.by, .user_wrote, .owed]')" '["itself",null,true]'
-  event Stop "{session_crons: [$build], background_tasks: $job}"; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits[].what]')" '["cut","look at the build"]'
-  # Once only, as a wake-up of /loop: that can be lost. If it comes after all, it isn't the user's.
-  prompt "x"; event Stop '{session_crons: [{id: "b", prompt: "/loop look again", recurring: false}]}'; event SessionStart '{source: "resume"}'; equals "$(kept .turn.how)" '"cut"'
-  prompt "/loop look again"; equals "$(kept .turn.by)" '"itself"'
-  # Closing it stops that too. A terminal that goes away doesn't count as closing it.
-  prompt "x"; event Stop "{session_crons: [$build]}"; event SessionEnd '{reason: "other"}'; equals "$(kept .turn.left)" null
-  event SessionEnd '{reason: "prompt_input_exit"}'; event SessionStart '{source: "resume"}'; equals "$(kept '[.turn.how, .turn.waits]')" '["cut",[]]'
 }
 
 # A lead of this repo runs these tests, and has a file of its own.
@@ -172,15 +126,13 @@ nor_a_worker_or_a_session_without_a_file_for_it() {
 
 # Else it would be asked again and again. And it doesn't wait there for its turn to write, which never comes.
 nor_where_that_cant_be_written_down() {
-  lead; asks; cp "$TURN_FILE" "$T/kept"; chmod 500 "${TURN_FILE%/*}"
-  mkdir "$T/bin"; printf '#!/bin/sh\n: >"%s"\n' "$T/slept" >"$T/bin/sleep"; chmod +x "$T/bin/sleep"
-  PATH="$T/bin:$PATH" stop; chmod 700 "${TURN_FILE%/*}"; let_go
+  lead; asks; chmod 500 "${TURN_FILE%/*}"; local began=$SECONDS
+  TURN_LOCK=60 stop; chmod 700 "${TURN_FILE%/*}"; let_go
   # What is there isn't so any more, and says so.
   nobody_knows
-  [[ ! -e $T/slept ]] || fail "it waited"
+  (( SECONDS - began < 30 )) || fail "it waited"
 }
-nobody_knows() { [[ $(bash -c 'source "$0"; turn_wrote "$1"' "$watch/turn.sh" "$TURN_FILE") == "nobody knows"* ]] || fail "it says: $(cat "$TURN_FILE")"; }
-mark() { bash -c 'source "$0"; turn_unknown "$1"' "$watch/turn.sh" "${1:-$TURN_FILE}"; }
+nobody_knows() { [[ $(bash -c 'source "$0"; turn_wrote "$1"' "$watch/turn.sh" "$TURN_FILE") == "nobody knows"* ]] || fail "it's known, after: ${1:-}" "$(cat "$TURN_FILE")"; }
 is_known() { ! ( nobody_knows ) >/dev/null 2>&1 || fail "nobody knows"; }
 talks() { ( cd "$repo" && bash -c 'set -euo pipefail; source "$0"; turn_talks' "$watch/turn.sh" ); }
 # locked: someone has the lock, until `kill "$has"`.
@@ -189,14 +141,30 @@ locked() {
   until [[ -e $T/has ]]; do sleep 0.05; done
 }
 unlocked() { kill "$has"; wait "$has" 2>/dev/null || true; }
+# full <event> [<jq object>]: the hook gets that on a disk that has room for a new name, but for nothing in it.
+full() {
+  jq -nc --arg name "$1" "{hook_event_name: \$name} + ${2:-{\}}" >"$T/input"
+  # shellcheck disable=SC2016  # for the bash that it's run in
+  passes bash -c 'trap "" XFSZ; ulimit -f 0; exec "$0" <"$1"' "$hook" "$T/input"
+}
 
-# ended_at <file> <command>...: that gets $T/input, and TERM with all that it has started as soon as that file is there.
+# a_review <pane that is asked> <pane that asked>: one that this process began.
+a_review() {
+  reviews="$(bash -c 'source "$1"; echo "$data"' _ "$root/bin/installed.sh")/state/reviews"; mkdir -p "$reviews"
+  jq -nc --arg by "$1" --arg pane "$2" '{kind: "diff", by: $by, pane: $pane, branch: "feat/x", commit: "abc", repo: "x"}' >"$reviews/$CLAUDE_PID-11.json"
+}
+
+# ended_at <file> <command>...: that gets $T/input, and TERM with all that it has started as soon as that file is there. With $again it
+# gets that once more, so many seconds later. With $alone it gets it first without the rest.
 ended_at() {
   local at=$1; shift
   # shellcheck disable=SC2016  # perl's
-  PATH="$T/bin:$PATH" "${real:-perl}" -e 'setpgrp(0, 0); exec @ARGV' "$@" <"$T/input" >/dev/null 2>&1 & local pid=$!
+  PATH="$T/bin:$PATH" perl -e 'setpgrp(0, 0); exec @ARGV' "$@" <"$T/input" >/dev/null 2>&1 & local pid=$!
   until [[ -e $at ]]; do sleep 0.02; done
-  kill -TERM -- "-$pid"; wait "$pid" 2>/dev/null || true
+  if [[ -n ${alone:-} ]]; then kill -TERM "$pid"; wait "$pid" 2>/dev/null || true; fi
+  kill -TERM -- "-$pid" 2>/dev/null || true
+  if [[ -n ${again:-} ]]; then sleep "$again"; kill -TERM -- "-$pid" 2>/dev/null || true; fi
+  wait "$pid" 2>/dev/null || true
 }
 
 # A turn that can't be written down isn't dropped in silence: a merge goes by what the file says.
@@ -211,19 +179,19 @@ what_cant_be_written_down_leaves_nobody_knowing() {
   stop "Blue."; is_known; equals "$(kept '[.turn.how, .turn.said, .user_wrote != null]')" '["done","Blue.",true]'
   asks; equals "$(talks)" ""; [[ -z $(find "${TURN_FILE%/*}" -name '*.unknown.*') ]] || fail "a mark is still there"
   # Nor does a disk that takes nothing more keep what was so before.
-  mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/mv"; chmod +x "$T/bin/mv"
-  PATH="$T/bin:$PATH" prompt "use red"; nobody_knows
+  full UserPromptSubmit '{prompt: "use red"}'; nobody_knows
   # Nor one that can't even be read.
   asks; is_known; run "$hook" <<<'{"hook_event_name": "UserPromptSubmit", "prompt": "do not merge'; equals "$status$out" 0; nobody_knows
   # A change that fails takes no mark away.
+  mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/mv"; chmod +x "$T/bin/mv"
+  asks; mark; full UserPromptSubmit '{prompt: "From the coordinator: go on"}'; nobody_knows
   asks; mark; PATH="$T/bin:$PATH" bash -c 'source "$0"; ! turn_change "$1" ".told = 5" ""' "$watch/turn.sh" "$TURN_FILE" || fail "it was written"; nobody_knows
   # The end of a session is nothing to go by, unless the user closed it.
-  asks; stop; PATH="$T/bin:$PATH" event SessionEnd '{reason: "other"}'; is_known
-  PATH="$T/bin:$PATH" event SessionEnd '{reason: "prompt_input_exit"}'; nobody_knows
+  asks; stop; full SessionEnd '{reason: "other"}'; is_known
+  full SessionEnd '{reason: "prompt_input_exit"}'; nobody_knows
   # What the user wrote is in the file, but its hook was killed before the older mark was gone.
-  rm "$T/bin/mv"; asks; mark; sleep 0.2; local at; at=$(jq -n 'now - 0.1')
-  printf '#!/bin/sh\ncase "$*" in *.unknown.*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v rm)" >"$T/bin/rm"; chmod +x "$T/bin/rm"
-  PATH="$T/bin:$PATH" prompt "wait, not yet"; nobody_knows; stop; is_known; equals "$(kept ".user_wrote > $at")" true
+  asks; mark; local at old; old=$(find "${TURN_FILE%/*}" -name '*.unknown.*'); touch -r "$old" "$T/then"; sleep 0.2; at=$(jq -n 'now - 0.1')
+  prompt "wait, not yet"; is_known; : >"$old"; touch -r "$T/then" "$old"; nobody_knows; stop; is_known; equals "$(kept ".user_wrote > $at")" true
 }
 
 # In many languages a number has a comma, also in what stat says.
@@ -252,18 +220,18 @@ nor_what_a_worker_couldnt_write_down() {
 
 # Claude Code ends a hook after 20 seconds, and then nothing would say that its turn is missing.
 a_hook_waits_only_once_and_nothing_ends_it_halfway() {
-  lead; asks; local has real; locked; real=$(command -v perl)
-  mkdir "$T/bin"; printf '#!/bin/sh\necho waits >>"%s"\nexec "%s" "$@"\n' "$T/waits" "$real" >"$T/bin/perl"; chmod +x "$T/bin/perl"
+  lead; asks; local has; locked; local began=$SECONDS
   # It has yet to hand over, so both that it was asked to and its turn are to be written down.
-  PATH="$T/bin:$PATH" TURN_LOCK=1 stop; let_go; equals "$(cat "$T/waits")" waits; nobody_knows
-  unlocked; rm "$T/has"; asks; is_known; locked; rm "$T/waits"
-  jq -nc '{hook_event_name: "UserPromptSubmit", prompt: "use blue"}' >"$T/input"
-  export TURN_LOCK=2; ended_at "$T/waits" "$hook"; nobody_knows; unlocked; asks; is_known
-  # In the middle of writing.
+  TURN_LOCK=5 stop; let_go; nobody_knows; (( SECONDS - began < 10 )) || fail "it waited more than once"
+  unlocked; rm "$T/has"; prompt "hello"; is_known; locked
+  # The review's hook asks herdr, so it's known then that this one has begun.
+  mkdir "$T/bin"; printf '#!/bin/sh\n: >"%s"\nexec sleep 30\n' "$T/hangs" >"$T/bin/herdr"; chmod +x "$T/bin/herdr"
+  a_review "" w1; export HERDR_PANE_ID=w1
+  jq -nc '{hook_event_name: "Stop", last_assistant_message: "Done.", background_tasks: []}' >"$T/input"
+  TURN_LOCK=2 again=0.7 ended_at "$T/hangs" "$hook"; nobody_knows; unlocked; prompt "hello"; is_known; rm "$T/hangs"
+  again=0 ended_at "$T/hangs" "$hook"; is_known; equals "$(kept .turn.how)" '"done"'
+  # Nor whoever else writes there, such as handover.sh, in the middle of it.
   printf '#!/bin/sh\n: >"%s"\nsleep 0.5\nexec "%s" "$@"\n' "$T/writes" "$(command -v mv)" >"$T/bin/mv"; chmod +x "$T/bin/mv"
-  ended_at "$T/writes" "$hook"; is_known; equals "$(kept '[.turn.by, .user_wrote > .ordered]')" '["user",true]'
-  # Nor whoever else writes there, such as handover.sh.
-  rm "$T/writes"
   # shellcheck disable=SC2016  # for the bash that it's run in
   ended_at "$T/writes" bash -c 'source "$0"; turn_change "$1" ".told = 5" ""' "$watch/turn.sh" "$TURN_FILE"
   local i; for (( i = 0; i < 200; i++ )); do [[ $(kept .told) != 5 || -L $TURN_FILE.lock ]] || break; sleep 0.05; done
@@ -274,12 +242,11 @@ a_hook_waits_only_once_and_nothing_ends_it_halfway() {
 # Both the review's hook and what tells herdr how to start it again ask herdr.
 a_herdr_that_doesnt_answer_keeps_no_hook_going() {
   lead; prompt "hello"; mkdir "$T/bin"; printf '#!/bin/sh\n: >"%s"\nexec sleep 30\n' "$T/hangs" >"$T/bin/herdr"; chmod +x "$T/bin/herdr"
-  export HERDR_PANE_ID=w1; local reviews; reviews="$(bash -c 'source "$1"; echo "$data"' _ "$root/bin/installed.sh")/state/reviews"; mkdir -p "$reviews"
-  jq -nc '{kind: "diff", by: "", pane: "w1", branch: "feat/x", commit: "abc", repo: "x"}' >"$reviews/$CLAUDE_PID-11.json"
+  export HERDR_PANE_ID=w1; local reviews; a_review "" w1
   jq -nc '{hook_event_name: "Stop", session_id: "abc-1", last_assistant_message: "Done.", background_tasks: []}' >"$T/input"
   local began=$SECONDS; ended_at "$T/hangs" "$hook"; equals "$(kept .turn.how)" '"done"'
   rm "$T/hangs" "$reviews/$CLAUDE_PID-11.json"; prompt "hello"; echo '{}' >"${TURN_FILE%.json}.settings.json"
-  TURN_START='["claude", "--resume", "<conversation>"]' ended_at "$T/hangs" "$hook"; equals "$(kept .turn.how)" '"done"'
+  alone=1 TURN_START='["claude", "--resume", "<conversation>"]' ended_at "$T/hangs" "$hook"; equals "$(kept .turn.how)" '"done"'
   (( SECONDS - began < 25 )) || fail "it went on for $((SECONDS - began)) seconds"
 }
 
@@ -287,12 +254,44 @@ a_herdr_that_doesnt_answer_keeps_no_hook_going() {
 wait_agent_says_that_nobody_knows() {
   lead; asks; mark
   passes "$wait_agent" feat-x; has "feat-x settled"; has "nobody knows whether the user wrote to it"
-  passes "$wait_agent" feat-x --now; has "nobody knows whether the user wrote to it"
+  passes "$wait_agent" feat-x --now; has "nobody knows whether the user wrote to it"; has "feat-x has a hook, but that couldn't write down how its last turn went"; lacks "no hook"
+  # It may have ended before this began, so nobody waits for its next turn.
+  passes "$wait_agent" feat-x --next; has "feat-x settled"; has "nobody knows whether the user wrote to it"
   # Or the mark comes while it waits.
   asks; mkdir "$T/bin"
   printf '#!/usr/bin/env bash\n[[ $* != *--timeout* ]] || ( source "%s"; turn_unknown "%s" )\nexec "%s" "$@"\n' "$watch/turn.sh" "$TURN_FILE" "$(command -v herdr)" >"$T/bin/herdr"; chmod +x "$T/bin/herdr"
   PATH="$T/bin:$PATH" passes "$wait_agent" feat-x; has "feat-x settled. Nobody knows how its turn ended, so look with: herdr agent read feat-x"; has "nobody knows whether the user wrote to it"
+  # A job of its own that still runs is waited for, as without a mark.
+  asks; mark; claude_screen w1 "" "⏵⏵ auto mode on · 1 shell · ↓ to manage"
+  WAIT_LOOK_MS=1 WAIT_DEAD=0.1 "$wait_agent" feat-x >"$T/waits" 2>&1 & local waits=$!
+  sleep 2; kill -0 "$waits" 2>/dev/null || fail "it didn't wait for the job" "$(cat "$T/waits")"
+  claude_screen w1 "" "⏵⏵ auto mode on"; asks; stop "The job is through."; stop "The job is through."
+  wait "$waits" || fail "it failed" "$(cat "$T/waits")"; [[ $(cat "$T/waits") == "feat-x settled"* ]] || fail "$(cat "$T/waits")"
+  # One that goes on without the hook has none, mark or not.
+  asks; stop; stop; jq -c '.pid_began = "earlier"' "$TURN_FILE" >"$T/other"; cp "$T/other" "$TURN_FILE"; mark
+  passes "$wait_agent" feat-x --now; has "feat-x has no hook now"; has "nobody knows whether the user wrote to it"
+  # So its next turn is waited for, as ever: the fake says then that it's gone.
+  exits 1 "$wait_agent" feat-x --next; has "feat-x gone"
 }
+
+# It handed over in the very turn whose beginning was lost.
+a_handover_after_a_lost_prompt_counts() {
+  lead; asks; stop; mark; passes "$handover" answered </dev/null; is_known; stop "Here is the list."
+  passes "$wait_agent" feat-x; has "feat-x answered"; lacks "doesn't count"; has "the user wrote to it at"
+  # Not for the next one.
+  prompt "and in blue?"; stop "Blue."; passes "$wait_agent" feat-x; has "feat-x settled"; has "it had handed over at"
+}
+
+# On a computer with neither, whoever writes in shell says so at once. The hook needs none of them.
+without_perl_and_flock_it_says_what_is_missing() {
+  lead; asks; mkdir "$T/bin"; local name
+  while IFS= read -r name; do ln -sf "$name" "$T/bin/"; done < <(for name in bash env jq git mkdir mktemp mv rm ln cat stat ps readlink dirname basename cksum cut sed tr sleep date; do command -v "$name"; done)
+  local began=$SECONDS; PATH="$T/bin" exits 1 "$handover" answered </dev/null; has "it needs perl or flock"; (( SECONDS - began < 6 )) || fail "it waited"
+  is_known; prompt "use blue"; equals "$(kept .turn.by)" '"user"'
+}
+
+# Else perl says so on each call, as bash does on Linux, whatever the script.
+an_unknown_language_is_no_matter() { lead; asks; LC_ALL=xx_XX.UTF-8 LANG=xx_XX.UTF-8 passes "$handover" answered </dev/null; lacks "perl:"; }
 
 one_that_was_killed_while_it_wrote_stops_nobody() {
   # One of today leaves a link, and one from before there were links a folder.
@@ -318,20 +317,9 @@ a_file_of_another_version_isnt_read() {
 # The one hook: what the heel-review skill's says about a reviewer comes first, and that turn goes on.
 a_reviewer_without_a_verdict_is_asked_for_it() {
   lead; export HEEL_WORKER=1 HERDR_PANE_ID=w2; asks
-  local reviews; reviews="$(bash -c 'source "$1"; echo "$data"' _ "$root/bin/installed.sh")/state/reviews"; mkdir -p "$reviews"; echo "Review $CLAUDE_PID-11:" >"$T/chat.jsonl"
-  jq -nc '{kind: "diff", by: "w2", pane: "w1", branch: "feat/x", commit: "abc", repo: "x"}' >"$reviews/$CLAUDE_PID-11.json"
+  local reviews; a_review w2 w1; echo "Review $CLAUDE_PID-11:" >"$T/chat.jsonl"
   event Stop "{stop_hook_active: false, last_assistant_message: \"Fine.\", background_tasks: [], transcript_path: \"$T/chat.jsonl\"}"
   equals "$(jq -r .decision <<<"$out")" block; has "verdict"; equals "$(kept .turn.ended)" null
-}
-
-# review.sh couldn't write to git, and says so: that is no reason for a turn to go on.
-what_both_say_is_one_answer() {
-  lead; export HERDR_PANE_ID=w1; asks
-  local copy="$T/copy"; mkdir -p "$copy"; cp -R "$root/bin" "$root/skills" "$copy/"
-  printf '#!/bin/sh\necho "{\\"systemMessage\\": \\"one\\"}"; echo "{\\"systemMessage\\": \\"two\\"}"\n' >"$copy/skills/heel-review/hook.sh"
-  hook="$copy/skills/heel-watch/hook.sh"; stop
-  sent_back; equals "$(jq -c .systemMessage <<<"$out")" '"one\ntwo"'
-  stop; equals "$out" '{"systemMessage":"one\ntwo"}'; equals "$(kept .turn.how)" '"done"'
 }
 
 # start-lead.sh and start-worker.sh say which file is whose, and Claude Code gets one hook for it all.
@@ -351,21 +339,10 @@ a_session_gets_one_hook_and_its_file() {
 check a_turn_is_written_down
 check nobody_else_can_read_it
 check git_never_sees_it_and_it_goes_with_the_worktree
-check a_lead_that_forgets_is_sent_back_once
-check one_that_goes_on_after_it_handed_over_is_asked_once_more
-check a_long_brief_counts_as_the_coordinators
-check the_users_own_chat_is_never_sent_back
-check nor_one_that_waits_or_is_on_hold
-check a_schedule_doesnt_keep_it_from_being_sent_back
-check nor_does_a_schedule_have_it_hand_over_each_time
-check what_the_user_wrote_outlives_a_new_session_and_a_broken_file
-check what_claude_code_types_itself_isnt_the_users
-check words_after_a_paste_are_the_users
+check without_the_program_nobody_knows_who_wrote
+check a_schedule_is_no_wait
 check an_answer_to_its_question_is_kept
 check what_the_user_tells_a_worker_reaches_its_lead
-check a_start_that_is_told_late_forgets_no_prompt
-check one_that_is_started_again_was_cut_off
-check what_it_has_scheduled_goes_on_after_a_new_start
 check the_tests_leave_the_callers_own_file_alone
 check nor_a_worker_or_a_session_without_a_file_for_it
 check nor_where_that_cant_be_written_down
@@ -375,10 +352,14 @@ check when_a_mark_was_made_is_known_in_each_language
 check a_hook_waits_only_once_and_nothing_ends_it_halfway
 check a_herdr_that_doesnt_answer_keeps_no_hook_going
 check wait_agent_says_that_nobody_knows
+check a_handover_after_a_lost_prompt_counts
+check without_perl_and_flock_it_says_what_is_missing
+check an_unknown_language_is_no_matter
 check one_that_was_killed_while_it_wrote_stops_nobody
 check two_at_once_lose_nothing
 check a_file_of_another_version_isnt_read
 check a_reviewer_without_a_verdict_is_asked_for_it
-check what_both_say_is_one_answer
+check without_the_program_a_review_ends_first
+check nothing_ends_it_before_the_program_runs
 check a_session_gets_one_hook_and_its_file
 finish

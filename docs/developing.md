@@ -103,7 +103,7 @@ fails on `main`, nothing is published, and `install.sh` finds no program for tho
 and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
 
 In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings/`. So has each script that has
-[moved in](#moving-a-script), such as `quiet/`. In each are the same three, as a file or a folder of files, and `mod.rs`, which only
+[moved in](#moving-a-script), such as `quiet/` and `hook/`. In each are the same three, as a file or a folder of files, and `mod.rs`, which only
 joins them:
 
 - **`data`** asks and saves: herdr, git, GitHub, files, processes. It gives `logic` what was answered, and writes what comes of it.
@@ -193,7 +193,8 @@ The shell scripts move into the program one after another. `skills/heel-watch/qu
    is asked like any other command, or takes over at the end with `go_on_as`.
 3. **Leave the script as a thin line.** Open sessions, the skills and Claude Code's hooks know its path. Its text at the top stays, and
    then it's only `run_program quiet "$@"`. Its words, its exit status and what it prints stay as they were. That line costs
-   about 20 ms, most of it for finding the program.
+   about 20 ms, most of it for finding the program. If the program isn't there, as after a `git pull`, that line fetches it, which
+   takes a while and can fail. So where others go by what it writes down, it says first that nobody knows, as `heel-watch/hook.sh` does.
 4. **Move its tests** to `quiet/tests/`, with a `World` each, by the table above. What the world doesn't know of git goes into `world.rs`,
    and into the check in `report/tests/report.rs` that compares it with the real one. In `tests/test-quiet.sh` stays what needs the
    real git, real processes, or a file in `agents/` for a script that hasn't moved.

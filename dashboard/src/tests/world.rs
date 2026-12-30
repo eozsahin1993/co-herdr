@@ -79,6 +79,8 @@ pub struct State {
     /// What waiting.sh finds of a branch that another one waits for: what it's called now, and its state. Else it's open.
     /// With the state "", it says nothing of that wait.
     pub stands: HashMap<String, (String, String)>,
+    /// What the heel-review skill's hook.sh answers.
+    pub review_hook: String,
     /// What git was asked, and its answer.
     pub git: Vec<(Vec<String>, Option<String>)>,
     /// Those with a time: commits, for git show.
@@ -210,6 +212,7 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
                 Some(its.map_or_else(|| Said::fails(1, ""), |(.., args)| Said::text(&format!("{args}\n"))))
             }
             (script, ["--facts"]) if script.ends_with("skills/heel-watch/waiting.sh") => Some(Said::text(&state.waiting())),
+            (script, []) if script.ends_with("skills/heel-review/hook.sh") => Some(Said::text(&state.review_hook)),
             _ => None,
         };
         let said = said.unwrap_or_else(|| panic!("not known here: {command} {args:?}"));
@@ -555,6 +558,7 @@ impl World {
             breaks: "",
             processes: vec![],
             stands: HashMap::new(),
+            review_hook: String::new(),
             git: vec![],
             made: HashMap::new(),
             meanwhile: None,
