@@ -7,6 +7,7 @@
 pub mod git;
 pub mod github;
 pub mod herdr;
+pub mod lock;
 pub mod queue;
 mod tied;
 pub mod turns;
@@ -22,6 +23,8 @@ use tied::Tied;
 
 /// How long a command may take.
 const LIMIT: Duration = Duration::from_secs(30);
+/// The same for one that has no limit.
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// How much is kept of what a command says went wrong.
 const WORDS: usize = 65_536;
 
@@ -51,7 +54,7 @@ pub enum Why {
 pub type Result<T> = std::result::Result<T, Failed>;
 
 impl Failed {
-    fn new(what: impl Into<String>, why: Why) -> Self {
+    pub fn new(what: impl Into<String>, why: Why) -> Self {
         Failed { what: what.into(), why }
     }
 
@@ -113,7 +116,21 @@ pub fn run(command: &str, args: &[&str]) -> Result<String> {
     Ok(text(&output(command, args)?))
 }
 
-/// The same, as it is: a name of a folder can be in no encoding at all.
+/// The same for one that takes as long as it takes, as when an agent starts, and ends by itself.
+pub fn run_to_its_end(command: &str, args: &[&str]) -> Result<String> {
+    Ok(text(&passed(command, args, end_within(DAY, Group::Ours, None, command, args)?)?))
+}
+
+/// From here on, whoever is started doesn't get these from the environment. For a script, before it does anything else.
+pub fn forget(names: &[&str]) {
+    #[cfg(test)]
+    if crate::world::forgets(names) {
+        return;
+    }
+    names.iter().for_each(|name| std::env::remove_var(name));
+}
+
+/// What it prints, as it is: a name of a folder can be in no encoding at all.
 fn output(command: &str, args: &[&str]) -> Result<Vec<u8>> {
     passed(command, args, end_within(LIMIT, Group::Ours, None, command, args)?)
 }

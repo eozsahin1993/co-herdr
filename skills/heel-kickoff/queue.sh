@@ -12,7 +12,16 @@
 # They are in one file per repository, on this computer alone: two that share their settings would start a topic twice.
 # Which file it is, the repository says itself, as coord.queue in its git config: another one can be in a folder of the
 # same name, and a folder can be renamed.
-# start-agent.sh sources this for its functions. They need $common, $repo, $data and $settings_sh.
+#
+# The program does it: dashboard/src/queue/. The functions below are for start-lead.sh and its start-agent.sh, which source this. They
+# need $common, $repo, $data and $settings_sh. dashboard/src/ask/ has the same lock and the same change of the file.
+# shellcheck disable=SC2154  # those four
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  set -euo pipefail
+  # shellcheck source=dashboard/binary.sh
+  source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../dashboard/binary.sh"
+  run_program queue "$@"
+fi
 # shellcheck source=bin/lock.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/lock.sh"
 
@@ -80,7 +89,7 @@ change_queue() {
 starting() {
   local name by
   while IFS=$'\t' read -r name by; do
-    [[ -z $by || ${by%% *} == "$$" || $(started "${by%% *}") != "${by#* }" ]] || echo "$name"
+    [[ -z $by || ${by%% *} == "$$" ]] || is_gone "$by" || echo "$name"
   done < <(jq -r '.[] | [(.branch | gsub("/"; "-")), .by // ""] | @tsv') | jq -Rnc '[inputs]'
 }
 
@@ -138,61 +147,3 @@ tidy_queue() {
   # shellcheck disable=SC2016  # the $names are jq's
   change_queue --argjson gone "$gone" 'map(select(.branch as $branch | $gone | index($branch) | not))'
 }
-
-# list_queue [--next]: see above.
-list_queue() {
-  local queue now agents max="" busy free=0 place=0 branch told state todo why
-  find_queue
-  [[ -s $queue_file ]] || return 0
-  on_queue tidy_queue || true
-  queue=$(read_queue) && now=$(starting <<<"$queue") && agents=$(our_agents) && max=$(busy_limit) || return 1
-  if [[ -n $max ]]; then
-    busy=$(topics) && busy=$(busy_now "$busy") || return 1
-    free=$((max - busy))
-  fi
-  while IFS=$'\t' read -r branch told state; do
-    [[ -n $branch ]] || continue
-    case $state in
-      # These have a place already.
-      starting) todo="queue" why="it's being started now" ;;
-      blocked) todo="queue" why="its lead waits for an answer, and doesn't have its brief yet: once that is answered, start-lead.sh $branch sends it" ;;
-      working) todo="queue" why="its lead works on something else, and doesn't have its brief yet: once that turn is over, start-lead.sh $branch sends it" ;;
-      *)
-        if [[ -n $max ]] && (( place >= free )); then
-          todo="queue" why="limited by Busy at once ($max)"
-          [[ $told == true ]] || why+=", and its brief isn't kept yet: start-lead.sh $branch --brief <file>"
-        elif is_ours "$(worktree_of "$branch")"; then
-          todo="start" why="its start was cut off before it had its brief: start-lead.sh $branch goes on with it. If its lead has all it needs by now: queue.sh drop $branch"
-        elif [[ $told == true ]]; then todo="start" why="there's a place for it now: start-lead.sh $branch, which has its brief"
-        else todo="start" why="there's a place for it now, but its brief was never kept: write it, or ask the user again, then start-lead.sh $branch --brief <file>"; fi
-        place=$((place + 1)) ;;
-    esac
-    [[ ${1:-} == --next && $todo != "start" ]] || printf '%-5s %-32s %s\n' "$todo" "$branch" "$why"
-  done < <(jq -r --argjson now "$now" --argjson agents "$agents" '.[] | (.branch | gsub("/"; "-")) as $name
-    | [.branch, (.brief // "") != "", if $now | index($name) then "starting" else first($agents[] | select(.name == $name) | .agent_status) // "" end] | @tsv' <<<"$queue")
-}
-
-[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
-set -euo pipefail
-usage() { sed -n '6,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-die() { echo "queue.sh: $*" >&2; exit 1; }
-# shellcheck source=bin/installed.sh
-source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../bin/installed.sh"
-common=$(git rev-parse --path-format=absolute --git-common-dir)
-repo=$(basename "$(dirname "$common")")
-
-case $#:${1:-} in
-  0:) list_queue; exit ;;
-  1:--next) list_queue --next; exit ;;
-  2:brief|2:first|2:drop) ;;
-  *) usage ;;
-esac
-found=$(read_queue | jq -c --arg branch "$2" '.[] | select(.branch == $branch)')
-[[ -n $found ]] || die "$2 isn't queued"
-# shellcheck disable=SC2016  # the $names are jq's
-case $1 in
-  brief) jq -er '.brief // "" | select(. != "")' <<<"$found" || die "$2 is queued without a brief" ;;
-  # Another one can have the place now.
-  first) on_queue change_queue --arg branch "$2" 'map(select(.branch == $branch)) + map(select(.branch != $branch))'; echo "$2 goes first"; list_queue --next ;;
-  drop) on_queue change_queue --arg branch "$2" 'map(select(.branch != $branch))'; echo "$2 isn't queued any more"; list_queue --next ;;
-esac

@@ -61,13 +61,16 @@ pub struct State {
     pub now: f64,
     /// Where the repositories and their worktrees are, though there is nothing in them but what agents write down.
     root: String,
-    /// The project that the pane runs in, and all there are.
+    /// The project that the pane runs in, and all there are. And the branch in whose worktree it is, "" in the main checkout.
     here: String,
+    pub on: String,
     pub repos: HashMap<String, Repo>,
     /// What herdr and GitHub go by, and what they were asked: see stand_in/.
     files: Files,
     /// What herdr sets in this pane.
     pub sets: HashMap<&'static str, String>,
+    /// What was taken out of the environment for whoever is started.
+    pub forgot: Vec<String>,
     /// A command, or herdr's socket or a request there, that nobody is ready for: whoever asks it breaks off, as at a mistake in the
     /// program.
     pub breaks: &'static str,
@@ -129,6 +132,11 @@ pub fn herdr_sets(name: &str) -> Option<String> {
     here(|here| here.state.borrow().sets.get(name).cloned())?
 }
 
+/// False in a test without a world.
+pub fn forgets(names: &[&str]) -> bool {
+    here(|here| here.state.borrow_mut().forgot.extend(names.iter().map(|name| (*name).to_owned()))).is_some()
+}
+
 /// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
 pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
     here(|here| {
@@ -137,6 +145,10 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
             return None;
         }
         let mut state = here.state.borrow_mut();
+        // When a process started is asked of the real ones, as on Linux, where that is in a file.
+        if let ("env", ["TZ=UTC", "LC_ALL=C", "ps", "-o", "lstart=", ..]) = (command, args) {
+            return state.files.has("no-ps").then_some(Err(Why::NotThere));
+        }
         assert!(state.breaks != command, "it breaks off here");
         // These keep their own calls.
         if !matches!(command, "herdr" | "gh" | "claude") {
@@ -156,6 +168,8 @@ pub fn end_of(command: &str, args: &[&str]) -> Option<Result<End, Why>> {
                 let all = state.processes.iter().map(|(pid, parent, args)| format!("{pid} {parent} {args}\n"));
                 Some(Said::text(&all.collect::<String>()))
             }
+            // `no-ps`: it's not on the PATH.
+            ("ps", _) if state.files.has("no-ps") => return Some(Err(Why::NotThere)),
             ("ps", ["-p", process, "-o", "args="]) => {
                 let its = state.processes.iter().find(|(pid, ..)| pid.to_string() == *process);
                 Some(its.map_or_else(|| Said::fails(1, ""), |(.., args)| Said::text(&format!("{args}\n"))))
@@ -229,7 +243,8 @@ impl State {
         let main = format!("{}/code/{}", self.root, self.here);
         let on = |path: &str| repo.branches.iter().find(|branch| tree(branch) == path);
         Some(match args {
-            ["rev-parse", "--show-toplevel"] => main + "\n",
+            ["rev-parse", "--show-toplevel"] if self.on.is_empty() => main + "\n",
+            ["rev-parse", "--show-toplevel"] => self.tree(&self.on) + "\n",
             ["rev-parse", "--path-format=absolute", "--git-common-dir"] => main + "/.git\n",
             ["-C", path, "rev-parse", "--absolute-git-dir"] => {
                 on(path)?;
@@ -281,6 +296,14 @@ impl State {
             }
             ["grep", "-h", "-I", "", "refs/remotes/origin/main", "--", ..] => repo.workflow.clone(),
             ["show", "-s", "--format=%ct", commit] => self.made.get(*commit)?.to_string(),
+            // A worktree where herdr makes them, if the test has made that folder.
+            ["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"] => {
+                Path::new(path).is_dir().then_some(main + "/.git\n")?
+            }
+            ["reflog", "show", "--format=%gs", name, "--"] => {
+                let its = repo.branches.iter().find(|branch| name.strip_prefix("refs/heads/") == Some(&branch.name))?;
+                its.log.iter().map(|line| format!("{line}\n")).collect()
+            }
             // Nothing is merged here, nor made on a branch: that's for the real git.
             ["log", ..] | ["reflog", ..] => String::new(),
             _ => panic!("not known here: git {args:?}"),
@@ -343,9 +366,11 @@ impl World {
             now: BEGIN,
             root: folder.to_string_lossy().into_owned(),
             here: String::new(),
+            on: String::new(),
             repos: HashMap::new(),
             files: Files::default(),
             sets: HashMap::from([("HERDR_SOCKET_PATH", "herdr.sock".to_owned())]),
+            forgot: vec![],
             breaks: "",
             processes: vec![],
             stands: HashMap::new(),

@@ -35,6 +35,16 @@ pub fn space() -> Option<String> {
     set("HERDR_WORKSPACE_ID")
 }
 
+/// Whether this runs in one of its panes.
+pub fn is_there() -> bool {
+    set("HERDR_ENV").as_deref() == Some("1")
+}
+
+/// Whether this runs in the tab of a worker, where start-worker.sh has herdr set that.
+pub fn is_workers() -> bool {
+    set("HEEL_WORKER").is_some()
+}
+
 /// A connection with that request sent.
 pub fn connect(line: &str) -> io::Result<UnixStream> {
     let mut herdr = UnixStream::connect(socket().ok_or(io::ErrorKind::NotFound)?)?;
@@ -91,13 +101,38 @@ pub fn ask_or_run(method: &str, params: Value, command: &[&str]) -> Result<Value
 
 /// Its workspaces, their tabs, and the agents.
 pub fn herd() -> Result<Herd> {
-    Ok(Herd { spaces: listed("workspace", Space::new)?, tabs: listed("tab", Tab::new)?, agents: listed("agent", Agent::new)? })
+    Ok(Herd { spaces: spaces()?, tabs: listed("tab", Tab::new)?, agents: agents()? })
+}
+
+/// Its workspaces, in the order of its sidebar.
+pub fn spaces() -> Result<Vec<Space>> {
+    listed("workspace", Space::new)
+}
+
+pub fn agents() -> Result<Vec<Agent>> {
+    listed("agent", Agent::new)
 }
 
 fn listed<T>(kind: &str, new: fn(&Value) -> T) -> Result<Vec<T>> {
     let answer = ask_or_run(&format!("{kind}.list"), json!({}), &[kind, "list"])?;
     let rows = answer[format!("{kind}s")].as_array();
     Ok(rows.ok_or_else(|| Failed::new(format!("herdr {kind} list"), Why::Odd))?.iter().map(new).collect())
+}
+
+/// A new tab there with that name, for a worker, without the focus: its number and its pane.
+pub fn new_workers_tab(space: &str, folder: &str, name: &str) -> Result<(String, String)> {
+    let args = ["tab", "create", "--workspace", space, "--cwd", folder, "--label", name, "--env", "HEEL_WORKER=1", "--no-focus"];
+    let new = super::json("herdr", &args)?;
+    let id = |path: &str| new.pointer(path)?.as_str().map(str::to_owned);
+    let its = id("/result/tab/tab_id").zip(id("/result/root_pane/pane_id"));
+    its.ok_or_else(|| Failed::new(super::named("herdr", &args), Why::Broken(format!("unexpected reply: {new}"))))
+}
+
+/// Starts an agent of that kind and name in a pane, and waits until it's ready.
+pub fn start(name: &str, kind: &str, pane: &str, args: &[String]) -> Result<()> {
+    let mut words = vec!["agent", "start", name, "--kind", kind, "--pane", pane, "--"];
+    words.extend(args.iter().map(String::as_str));
+    super::run_to_its_end("herdr", &words).map(drop)
 }
 
 /// What a pane shows now.

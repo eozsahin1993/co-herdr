@@ -94,7 +94,7 @@ impl Topic<'_> {
 
 impl Space {
     /// This repo's worktrees, but not the coordinators' or general's.
-    fn is_topic(&self, repo: Option<&str>) -> bool {
+    pub fn is_topic(&self, repo: Option<&str>) -> bool {
         self.linked
             && self.repo.as_deref() == repo
             && !self.label.ends_with("-coord")

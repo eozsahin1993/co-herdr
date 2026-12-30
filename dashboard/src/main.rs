@@ -7,8 +7,12 @@
 //!     heel bar                                  one line for herdr's own bar: the plan limits
 //!     heel theme                                the colors, each by its name, for a script that shows some
 //!     heel theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
-//!     heel tell <request>                       sends herdr's socket that JSON, for open.sh and order.sh
+//!     heel tell <request>                       sends herdr's socket that JSON, for open.sh
+//!     heel order <workspace>                    general and the coordinator first in herdr's sidebar, for
+//!                                               skills/heel-kickoff/order.sh
+//!     heel queue <words>...                     the topics that wait for a place, for skills/heel-kickoff/queue.sh
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
+//!     heel start-worker <words>...              a lead's worker, for skills/heel-kickoff/start-worker.sh
 //!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
 //!                                               settings in that folder
 //!
@@ -23,13 +27,17 @@ mod ask;
 mod bell;
 mod colors;
 mod go;
+mod order;
 mod pane;
 mod press;
+mod queue;
 mod quiet;
+mod repo;
 mod report;
 mod settings;
 mod shared;
 mod shown;
+mod start;
 mod system;
 mod text;
 mod time;
@@ -115,7 +123,10 @@ fn main() {
                 fail(&format!("heel: couldn't write Claude's theme: {error}"))
             }
         }
+        ["order", ref words @ ..] => order::run(words),
+        ["queue", ref words @ ..] => queue::run(words),
         ["quiet", ref words @ ..] => quiet::run(words),
+        ["start-worker", ref words @ ..] => start::worker(words),
         ["tell", request] => {
             if !herdr::tell(request).is_ok_and(|answer| !answer.is_empty()) {
                 exit(1)
