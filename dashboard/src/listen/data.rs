@@ -3,7 +3,7 @@
 use super::logic::{is_over, needs_screen, Ci, Lead, News};
 use crate::agents;
 use crate::ask::lock::{alone, locked, repo_number};
-use crate::ask::turns::{self, Places};
+use crate::ask::turns;
 use crate::ask::{git, herdr, pause, Failed, Result, Why};
 use crate::hourly::data::{lives, session};
 use crate::hourly::logic::Who;
@@ -147,7 +147,7 @@ impl Place {
     // --- The leads ---
 
     /// All that are there, and those that were and whose worktree still is.
-    pub fn look(&self, heard: &Heard, places: &mut Places) -> Result<Vec<Lead>> {
+    pub fn look(&self, heard: &Heard) -> Result<Vec<Lead>> {
         let herd = herdr::herd()?;
         let repo = self.common.to_string_lossy();
         let topics = herd.topics(Some(&repo), |_| Branch::default());
@@ -166,7 +166,7 @@ impl Place {
                 if led.get(topic.path).is_some_and(|its| *its != name) {
                     continue;
                 }
-                all.push(Lead::seen(name, topic.path, Some(agent), heard, places));
+                all.push(Lead::seen(name, topic.path, Some(agent), heard));
             }
         }
         for of in &heard.leads {
@@ -174,7 +174,7 @@ impl Place {
             let is_worker = led.get(tree).is_some_and(|its| *its != name);
             if !is_worker && !all.iter().any(|lead| lead.name == name) && Path::new(tree).is_dir() {
                 let agent = herd.agents.iter().find(|agent| agent.name.as_deref() == Some(name));
-                all.push(Lead::seen(name, tree, agent, heard, places));
+                all.push(Lead::seen(name, tree, agent, heard));
             }
         }
         Ok(all)
@@ -188,9 +188,9 @@ fn has_ended(its: &str) -> bool {
 }
 
 impl Lead {
-    fn seen(name: &str, tree: &str, agent: Option<&Agent>, heard: &Heard, places: &mut Places) -> Self {
+    fn seen(name: &str, tree: &str, agent: Option<&Agent>, heard: &Heard) -> Self {
         let status = agent.map(|agent| agent.status.clone().unwrap_or_default());
-        let file = places.file(name, tree);
+        let file = turns::file_in(tree, name);
         let seen = Seen { notes: turns::notes(&file), head: String::new() };
         let may_be_over = status.as_deref().is_none_or(is_over);
         let hooks = may_be_over && turns::last_known(&file).record().is_some_and(turns::has_hooks);

@@ -1352,15 +1352,15 @@ fn a_handover_that_counts_no_more_isnt_shown() {
 }
 
 #[test]
-fn git_is_asked_once_where_a_lead_writes_that_down() {
+fn git_isnt_asked_where_a_lead_writes_that_down() {
     let w = World::new();
     w.topic("w1", "feat/a", "idle");
-    fs::create_dir_all(w.tree("feat/a")).unwrap();
-    fs::write(w.tree("feat/a") + "/.git", "gitdir: here").unwrap();
+    hands_over(&w, "feat/a", "ready", json!({}));
+    fs::write(w.tree("feat/a") + "/.git", format!("gitdir: {}/worktrees/feat-a\n", w.common())).unwrap();
     w.opens();
     w.passes(60);
     let asks = w.calls().iter().filter(|call| call.contains("--absolute-git-dir")).count();
-    assert_eq!(asks, 1, "{:?}", w.calls());
+    assert_eq!(asks, 0, "{:?}", w.calls());
 }
 
 #[test]

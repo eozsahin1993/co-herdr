@@ -177,7 +177,9 @@ fn ended(event: &Event) -> Vec<Value> {
         // It has the change once more, as when it didn't see all of it at first: that one gets the verdict, and of this one nobody has to
         // be told any more.
         let is_open = |review: &Review| !review.ended || review.unsaid;
-        let is_older = |(id, review): &&Open| *id != its.0 && is_open(review) && !review.told && review.said.is_none();
+        let same = |review: &Review| (review.repo(), &review.branch) == (its.1.repo(), &its.1.branch);
+        let is_older =
+            |(id, review): &&Open| *id != its.0 && same(review) && is_open(review) && !review.told && review.said.is_none();
         for (id, _) in open.iter().filter(is_older).filter(|(id, _)| data::is_in(id, event.subagents_transcript())) {
             let _ = done(id, None);
         }

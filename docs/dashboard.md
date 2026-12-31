@@ -120,7 +120,7 @@ Below a row is what the lead asks, or the title of its session while it works. O
 it's its line for you, in its own words, or what is in its way if it's `stuck`. That's gone as soon as the lead goes on or the branch has
 another commit.
 
-Only `stuck` depends on an agent saying so. If a topic is `to check`, `to merge`, `waiting` or `queued` and no coordinator runs, the title says so.
+Only `stuck` depends on an agent saying so. If a topic is `stuck`, `to check`, `to merge`, `waiting` or `queued` and no coordinator runs, the title says so.
 
 That a review runs, the report knows from the script that every reviewer reads the change with, `review.sh` of the heel-review
 skill. It puts a label on the lead's pane in herdr, one for each review, with the process of the agent whose reviewer it

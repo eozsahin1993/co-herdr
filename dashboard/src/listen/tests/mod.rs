@@ -270,10 +270,8 @@ fn while_herdr_doesnt_know_its_hook_does() {
 #[test]
 fn git_is_only_started_if_something_is_new() {
     let w = lead("idle");
-    std::fs::create_dir_all(w.tree("feat/x")).unwrap();
-    let git = |says: &str| std::fs::write(w.tree("feat/x") + "/.git", says).unwrap();
     notes(&w, over(1), json!({}));
-    git("gitdir: here");
+    std::fs::write(w.tree("feat/x") + "/.git", format!("gitdir: {}/worktrees/feat-x\n", w.common())).unwrap();
     first(&w, 0, "feat-x settled");
     let place = Place::find().unwrap();
     let mut before = Before::default();
@@ -282,12 +280,9 @@ fn git_is_only_started_if_something_is_new() {
         (0..times).for_each(|_| assert!(!look(&place, &mut before, &mut |line| panic!("{line}")).unwrap()));
         w.called("git ") - begun
     };
-    assert_eq!((looks(1), looks(20)), (1, 0));
+    assert_eq!(looks(20), 0);
     is_now(&w, "working");
     assert_eq!(looks(20), 0);
-    // The worktree was made anew.
-    git("gitdir: there");
-    assert_eq!((looks(1), looks(20)), (1, 0));
 }
 
 #[test]

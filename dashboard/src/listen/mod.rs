@@ -8,7 +8,6 @@ mod data;
 mod logic;
 mod view;
 
-use crate::ask::turns::Places;
 use crate::ask::{pause, Failed, Result, Why};
 use crate::shared::ci::is_a_try;
 use crate::time::now;
@@ -92,13 +91,12 @@ fn kept<T>(done: Result<T>) -> Result<T> {
 struct Before {
     looks: Looks,
     runs: Runs,
-    places: Places,
 }
 
 /// Whether there was anything to tell.
 fn look(place: &Place, before: &mut Before, say: &mut dyn FnMut(&str)) -> Result<bool> {
     let mut heard = place.heard();
-    let leads = place.look(&heard, &mut before.places)?;
+    let leads = place.look(&heard)?;
     let all: Vec<_> = leads.iter().map(|lead| (lead.name.as_str(), lead.tree.as_str(), lead.status.is_some())).collect();
     let known = heard.leads.clone();
     heard.knows(&all);

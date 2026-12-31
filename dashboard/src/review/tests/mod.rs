@@ -74,9 +74,13 @@ fn transcript(w: &World, by: By, agent: &str) -> String {
 
 /// That subagent of theirs begins its review: its id.
 fn reads(w: &World, by: By, agent: &str, kind: &str) -> String {
+    reads_of(w, by, agent, kind, "feat/x")
+}
+
+fn reads_of(w: &World, by: By, agent: &str, kind: &str, branch: &str) -> String {
     by.is(w);
     w.state().now += 1.0;
-    let (text, status) = says(&[kind, "feat/x"]);
+    let (text, status) = says(&[kind, branch]);
     assert_eq!(status, 0, "{text}");
     let file = transcript(w, by, agent);
     fs::create_dir_all(w.folder().join(by.folder()).join("subagents")).unwrap();
@@ -540,6 +544,16 @@ fn a_reviewer_that_gave_none_though_it_was_asked_is_told_of() {
     w.commit("feat/x");
     reads(&w, Lead, "a1", "diff");
     answers(&w, Lead, "a1", "verdict: ok", false);
+    assert_eq!(stops(&w, &[]), none);
+    // Or it has read another branch: that says nothing of this one.
+    let w = topic();
+    w.topic("w2", "feat/y", "done");
+    w.commit("feat/y");
+    gives_none(&w);
+    reads_of(&w, Lead, "a1", "diff", "feat/y");
+    answers(&w, Lead, "a1", "verdict: ok", false);
+    let told = stops(&w, &[]);
+    assert!(told.len() == 1 && told[0]["reason"].as_str().unwrap().starts_with("The review of feat/x at "), "{told:?}");
     assert_eq!(stops(&w, &[]), none);
     // It would be told at the end of each turn, if it can't be written down that it was.
     let w = topic();

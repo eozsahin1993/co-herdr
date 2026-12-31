@@ -6,7 +6,7 @@ use crate::shared::turn::{changed, Its, Notes, Record};
 use crate::system::{save, Calm};
 use crate::time::now;
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsStr;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
@@ -31,24 +31,19 @@ fn in_place(place: &Path, agent: &str) -> PathBuf {
     place.join("turns").join(format!("{agent}.json"))
 }
 
-/// The git folders of worktrees, for one that looks again and again: git is only started for a worktree that is new, or that has another
-/// one by now.
-#[derive(Default)]
-pub struct Places(HashMap<String, (Vec<u8>, PathBuf)>);
+/// The same without starting git, given the worktree itself, for one that looks at many of them again and again.
+pub fn file_in(tree: &str, agent: &str) -> PathBuf {
+    says_place(Path::new(tree)).map_or_else(|| file(agent, tree), |place| in_place(&place, agent))
+}
 
-impl Places {
-    /// The same as `file`.
-    pub fn file(&mut self, agent: &str, folder: &str) -> PathBuf {
-        // In a worktree that is a file, and says which git folder it has. Elsewhere it's a folder or isn't there, and git is asked.
-        let Ok(says) = fs::read(Path::new(folder).join(".git")) else { return file(agent, folder) };
-        if let Some((_, place)) = self.0.get(folder).filter(|(before, _)| *before == says) {
-            return in_place(place, agent);
-        }
-        let Some(place) = place(folder) else { return file(agent, folder) };
-        let file = in_place(&place, agent);
-        self.0.insert(folder.to_owned(), (says, place));
-        file
-    }
+/// The same place as the worktree says it: `.git` is a file there, with the path. Elsewhere it's a folder or isn't there, and git has to
+/// be asked. So it has if nothing is at that path.
+fn says_place(tree: &Path) -> Option<PathBuf> {
+    let says = fs::read(tree.join(".git")).ok()?;
+    let path = says.strip_prefix(b"gitdir: ")?;
+    let end = path.iter().rposition(|byte| !b"\r\n".contains(byte))? + 1;
+    let place = fs::canonicalize(tree.join(OsStr::from_bytes(&path[..end]))).ok()?;
+    place.join("HEAD").exists().then_some(place)
 }
 
 /// The worktree that a file is about, if that is still there.
@@ -415,6 +410,41 @@ mod tests {
         fn drop(&mut self) {
             drop(fs::remove_dir_all(&self.0));
         }
+    }
+
+    /// As git itself says it, with a whole path in it and with one from there.
+    #[test]
+    fn a_worktree_says_where_its_file_is() {
+        let folder = Folder::new();
+        let git = |args: &str| {
+            let mut git = Command::new("git");
+            for (name, _) in env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("GIT_")) {
+                git.env_remove(name);
+            }
+            git.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").current_dir(&folder.0);
+            git.args(["-c", "user.name=Test", "-c", "user.email=test@example.com"]);
+            let said = git.args(args.split(' ')).stdin(Stdio::null()).output().unwrap();
+            assert!(said.status.success(), "git {args}: {}", String::from_utf8_lossy(&said.stderr));
+            String::from_utf8(said.stdout).unwrap().trim_end().to_owned()
+        };
+        git("init -q app");
+        git("-C app commit -q --allow-empty -m first");
+        git("-C app worktree add -q ../feat-x");
+        let (tree, its) = (folder.0.join("feat-x"), folder.0.join("app/.git/worktrees/feat-x"));
+        assert_eq!(git("-C feat-x rev-parse --absolute-git-dir"), its.to_string_lossy());
+        for says in [None, Some("gitdir: ../app/.git/worktrees/feat-x\n")] {
+            if let Some(says) = says {
+                fs::write(tree.join(".git"), says).unwrap();
+            }
+            assert_eq!(says_place(&tree), Some(its.clone()), "{says:?}");
+        }
+        assert_eq!(file_in(&tree.to_string_lossy(), "feat-x"), its.join("turns/feat-x.json"));
+        // Git has to say it, or that there is none.
+        for says in ["gitdir: ../app/.git/worktrees/gone\n", "gitdir: ../app\n", "gitdir: \n", ""] {
+            fs::write(tree.join(".git"), says).unwrap();
+            assert_eq!(says_place(&tree), None, "{says:?}");
+        }
+        assert_eq!((says_place(&folder.0.join("app")), says_place(&folder.0.join("gone"))), (None, None));
     }
 
     /// A script with that file, which is $1.
