@@ -44,7 +44,7 @@ impl Gave {
         let state = handover.state.clone()?;
         let its = if state == State::Stuck { &handover.open } else { &handover.user };
         let words = its.as_deref().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
-        Some(Gave { state, words: clean(&words) })
+        Some(Gave { state, at: handover.at.unwrap_or_default(), words: clean(&words) })
     }
 }
 

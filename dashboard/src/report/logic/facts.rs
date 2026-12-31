@@ -115,6 +115,7 @@ pub enum Why<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gave {
     pub state: State,
+    pub at: f64,
     /// What that means for the user, or what is in its way if it's stuck, in its own words. On one line, and "" if it said nothing of that.
     pub words: String,
 }
@@ -209,12 +210,8 @@ pub struct Far<'a> {
     pub review: Review,
     /// Whose turn it is, if it's finished as far as its lead and CI go.
     pub turn: Option<Turn>,
-}
-
-impl Far<'_> {
-    pub fn is_merged(&self) -> bool {
-        self.stages.last() == Some(&Stage::Finished)
-    }
+    /// When it was merged, if it is. Without that time, it's later than all.
+    pub merged: Option<f64>,
 }
 
 /// The list "Next up".

@@ -98,7 +98,7 @@ pub fn why(why: &Why) -> String {
             format!("for {other}{how}")
         }
         Why::GoesOn(other) => format!("{other} is merged, so it can go on"),
-        Why::Gave(gave) => quoted(&gave.words, i64::MAX),
+        Why::Gave(gave) => said(&gave.words, i64::MAX),
         Why::Doing(Doing::Title(title)) => title.clone(),
         Why::Doing(Doing::Asks(Ask::Question(question))) => format!("asks: {question}"),
         Why::Doing(Doing::Asks(Ask::Tool(tool))) => format!("asks to use {tool}"),
@@ -109,19 +109,23 @@ pub fn why(why: &Why) -> String {
     }
 }
 
-/// A lead's words, as its own and in quotes, so that they never look like something that Heel says. Nor does a mark in them look like the
-/// end of those. In so many columns, with what stands for the rest, but without what is around them.
+/// A lead's words, as its own, so that they never look like something that Heel says. In so many columns, with its last mark also if they
+/// don't fit.
+fn said(words: &str, room: i64) -> String {
+    const AROUND: i64 = 12;
+    format!("its lead: {}", quoted(words, room.saturating_sub(AROUND)))
+}
+
+/// In quotes, and no mark in them looks like the end of those. So many columns of them, with what stands for the rest.
 fn quoted(words: &str, room: i64) -> String {
     let (start, more) = match fit(words, room).0 {
         all if all == words => (words, ""),
         _ => (fit(words, room.saturating_sub(1)).0.trim_end(), "…"),
     };
     let start: String = start.chars().map(|c| if QUOTES.contains(c) { '\'' } else { c }).collect();
-    format!("its lead: \"{start}{more}\"")
+    format!("\"{start}{more}\"")
 }
 
-/// What `quoted` has around the words.
-const AROUND: i64 = 12;
 const QUOTES: &str = "\"“”„‟″‶〃＂❝❞❠〝〞〟";
 
 fn troubles(facts: &Facts) -> String {
@@ -172,8 +176,10 @@ mod tests {
             ci: Bad,
             review: Review::Approved,
             turn: None,
+            merged: None,
         };
-        let nothing = Far { pull: None, url: "", stages: vec![Later; 5], ci: Later, review: Review::None, turn: None };
+        let nothing =
+            Far { pull: None, url: "", stages: vec![Later; 5], ci: Later, review: Review::None, turn: None, merged: None };
         let facts = Facts {
             project: "app",
             repo: true,

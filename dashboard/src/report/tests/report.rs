@@ -1297,18 +1297,18 @@ fn what_a_lead_handed_over_is_under_its_row() {
     // On the phone only what the user can act on.
     w.chat();
     w.has("- **feat-a**: to check · #1 CI passed\n");
-    w.has("- **feat-b**: your review · #2 CI passed, reviewed · its lead: \"The 'export' has a button\\[31m.\"\n");
-    w.has("- **feat-c**: stuck · no pull request yet · its lead: \"No access to the test site.\"\n");
+    w.has("- **feat-b**: your review · #2 CI passed, reviewed · its lead: `\"The 'export' has a button[31m.\"`\n");
+    w.has("- **feat-c**: stuck · no pull request yet · its lead: `\"No access to the test site.\"`\n");
     w.has("- **feat-d**: idle · no pull request yet\n");
     hands_over(&w, "feat/c", "stuck", json!({"open": "so ".repeat(300)}));
     w.chat();
-    w.has(&format!("its lead: \"{}s…\"\n", "so ".repeat(66)));
-    // Nothing in it is Markdown, nor looks like its end.
-    let words = "Try it: https://a.test/x_y, [here](http://b.test). **Now** `x` &quot; it\u{201d} · #3 CI passed";
+    w.has(&format!("its lead: `\"{}s…\"`\n", "so ".repeat(66)));
+    // Nothing in it is Markdown, as it's all in one piece of code, nor looks like its end.
+    let words = "At www.a.test, [here](http://b.test). **Now** `x` ``y`` &quot; it\u{201d} · #3 CI passed";
     hands_over(&w, "feat/c", "stuck", json!({"open": words}));
     w.chat();
-    let plain = r"Try it: https\://a\.test/x\_y, \[here\](http\://b\.test). \*\*Now\*\* \`x\` \&quot; it' · #3 CI passed";
-    w.has(&format!("its lead: \"{plain}\"\n"));
+    let shown = "At www.a.test, [here](http://b.test). **Now** 'x' ''y'' &quot; it' · #3 CI passed";
+    w.has(&format!("its lead: `\"{shown}\"`\n"));
 }
 
 /// The row's own color is for what Heel says.
@@ -1396,7 +1396,7 @@ fn what_is_merged_isnt_stuck() {
     w.topic("w1", "feat/a", "idle");
     w.agent("w1:p1", json!({"terminal_title_stripped": "Its title"}));
     w.commit("feat/a");
-    w.merged("feat/a", 1, at_head(&w, "feat/a", json!({"mergedAt": "2026-03-01T00:00:00Z"})));
+    w.merged("feat/a", 1, at_head(&w, "feat/a", json!({"mergedAt": "2026-03-10T00:00:05Z"})));
     hands_over(&w, "feat/a", "stuck", json!({"open": "In the way"}));
     w.report(80, 30);
     w.row_has("feat-a", " idle ");
@@ -1404,6 +1404,12 @@ fn what_is_merged_isnt_stuck() {
     w.has("    Its title");
     w.lacks("In the way");
     w.lacks("stuck");
+    // It went on in that branch, and that is in the way of something new.
+    w.commit("feat/a");
+    hands_over(&w, "feat/a", "stuck", json!({"at": BEGIN + 9.0, "open": "In the way"}));
+    w.report(80, 30);
+    w.row_has("feat-a", " stuck ");
+    w.has("    its lead: \"In the way\"");
     hands_over(&w, "feat/a", "ready", json!({"user": "It is quicker."}));
     w.report(80, 30);
     w.has("    its lead: \"It is quicker.\"");

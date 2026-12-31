@@ -7,6 +7,7 @@ use super::remote::{Remote, Work};
 use crate::shared::pull::Pull;
 use crate::shared::turn::State;
 use crate::text::clean;
+use crate::time::parse;
 use std::collections::{HashMap, HashSet};
 
 /// What a topic waits for, as the heel-watch skill's topic.sh keeps it with its branch.
@@ -87,11 +88,12 @@ impl Watched {
         !self.blocked() && (self.status() == Some("working") || self.testing.is_some())
     }
 
-    /// What its lead has handed over, unless that has gone on: herdr knows it a moment before the lead's hook has written it down. Once
-    /// the topic is merged, nothing is in its way any more.
+    /// What its lead has handed over, unless that has gone on: herdr knows it a moment before the lead's hook has written it down. What
+    /// was in its way before the topic was merged isn't any more. But it can have gone on in the same branch since then.
     fn handed_over(&self, far: &Far) -> Option<&Gave> {
         let goes_on = matches!(self.status(), Some("working" | "blocked"));
-        self.gave.as_ref().filter(|gave| !goes_on && !(gave.state == State::Stuck && far.is_merged()))
+        let is_over = |gave: &Gave| gave.state == State::Stuck && far.merged.is_some_and(|merged| gave.at < merged);
+        self.gave.as_ref().filter(|gave| !goes_on && !is_over(gave))
     }
 
     /// Whether it can't go on by itself, and that is what the topic stands still for. Also when the coordinator has answered and the lead
@@ -209,7 +211,8 @@ impl Known {
 
     pub fn far<'a>(&'a self, topic: &Watched) -> Far<'a> {
         let steps = self.steps().len();
-        let nothing = Far { pull: None, url: "", stages: vec![Later; steps], ci: Later, review: Review::None, turn: None };
+        let nothing =
+            Far { pull: None, url: "", stages: vec![Later; steps], ci: Later, review: Review::None, turn: None, merged: None };
         if !self.repo {
             return nothing;
         }
@@ -237,7 +240,7 @@ impl Known {
             let reviewed = !topic.head.is_empty() && topic.reviewed == topic.head;
             let still = !reviewed && topic.reviewing.is_none() && at_work;
             return match topic.work {
-                Work::Merged => Far { stages: vec![Finished; steps], ..nothing },
+                Work::Merged => Far { stages: vec![Finished; steps], merged: Some(f64::MAX), ..nothing },
                 Work::Open if !still => {
                     let done = reviewed && topic.reviewing.is_none();
                     let (review, came_to) = if done { (Finished, Review::Reviewed) } else { (Now, Review::None) };
@@ -248,7 +251,14 @@ impl Known {
         }
         let Some(pull) = topic.pull(&self.remote.pulls) else {
             return match topic.pull(&self.remote.merged) {
-                Some(pull) => Far { pull: pull.number, url: &pull.url, stages: vec![Finished; steps], ci: Finished, ..nothing },
+                Some(pull) => Far {
+                    pull: pull.number,
+                    url: &pull.url,
+                    stages: vec![Finished; steps],
+                    ci: Finished,
+                    merged: Some(parse(&pull.merged_at).unwrap_or(f64::MAX)),
+                    ..nothing
+                },
                 None => Far { stages: filled(vec![Now; steps]), turn: begun, ..nothing },
             };
         };
@@ -279,6 +289,7 @@ impl Known {
                 Some(Turn::You | Turn::Merge) if pull.review == "CHANGES_REQUESTED" => Some(Turn::Check),
                 turn => turn,
             },
+            merged: None,
         }
     }
 
@@ -308,7 +319,7 @@ impl Known {
     /// stuck: herdr has these words in the color of its lead's status, so that would never be red.
     pub fn ready(&self, topic: &Watched) -> Option<Side<'static>> {
         let far = self.far(topic);
-        let goes_on = matches!(topic.at(&far), At::Turn(Turn::Check | Turn::Merge) | At::Other(_)) && !far.is_merged();
+        let goes_on = matches!(topic.at(&far), At::Turn(Turn::Check | Turn::Merge) | At::Other(_)) && far.merged.is_none();
         (goes_on && topic.handed_over(&far)?.state == State::Ready).then_some(Side::Ready(far.pull))
     }
 

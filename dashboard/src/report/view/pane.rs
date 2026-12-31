@@ -1,6 +1,6 @@
 //! The report in its pane: a row for each topic, and what was merged last.
 
-use super::{color, dot, mark, need_you, quoted, troubles, why, word, AROUND};
+use super::{color, dot, mark, need_you, said, troubles, why, word};
 use crate::report::logic::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
 use crate::report::logic::facts::{Facts, Row, Step, Why};
 use crate::ui::draw::{first, fit, length, mix, pill, plain, s, span, Line};
@@ -74,7 +74,7 @@ pub fn frame(facts: &Facts, (cols, rows): (i64, i64), now: f64, p: &Palette, bea
     // What each is doing goes under it, if there's room for all of them.
     let room = (cols - 5).max(1);
     let says = |topic: &Row| match &topic.why {
-        Why::Gave(gave) => quoted(&gave.words, room - AROUND), // so that it has its last mark in a narrow pane too
+        Why::Gave(gave) => said(&gave.words, room),
         other => why(other),
     };
     let below: Vec<String> = topics.iter().map(says).collect();
