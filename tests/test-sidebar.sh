@@ -28,6 +28,11 @@ the_script_shows_adds_updates_and_takes_out() {
   exits 1 "$root/dashboard/sidebar.sh" --write; has "unknown sidebar token"
   exits 2 "$root/dashboard/sidebar.sh" --update more
   HERDR_CONFIG_PATH="$T/other.toml" exits 1 "$root/dashboard/sidebar.sh" --write; has "$T/other.toml"
+  # A name alone is in the folder that it runs in.
+  rm "$FAKE/config-problem"; mkdir "$T/here"; cd "$T/here" || fail "no folder"; echo "onboarding = false" >config.toml
+  export HERDR_CONFIG_PATH=config.toml
+  sidebar --write; has "added the lines"; equals "$(ls)" $'config.toml\nconfig.toml.before-heel'
+  sidebar --remove; equals "$(cat config.toml)" "onboarding = false"
 }
 
 the_command_passes_it_on() {
