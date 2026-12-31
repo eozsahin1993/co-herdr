@@ -310,6 +310,10 @@ fn back(who: &str, id: &str, said: &mut Said) -> Result<Last, Stop> {
     let complete = complete(who, &talk, said)?;
     // That can take seconds, in which another one can have opened it.
     isnt_open()?;
+    // Two that couldn't see each other, as herdr didn't answer, both come here.
+    if !data::takes_talk(id) {
+        return Err(logic::is_open(who).into());
+    }
     let Some(args) = complete else { return Ok(Last::Becomes(resumes(id))) };
     // Without its mark it only goes without what settle_in does.
     let _ = data::marks_back();

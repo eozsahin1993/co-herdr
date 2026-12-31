@@ -200,9 +200,14 @@ impl Process {
 
     /// The id of the conversation that it has open.
     pub fn talk(&self) -> Option<String> {
-        let session = crate::system::load(&crate::home().join(format!(".claude/sessions/{}.json", self.pid)));
-        session["sessionId"].as_str().filter(|id| !id.is_empty()).map(str::to_owned)
+        talk_of(self.pid)
     }
+}
+
+/// The id of the conversation that the Claude with that process has open. None as long as it hasn't written that down.
+pub fn talk_of(process: i64) -> Option<String> {
+    let session = crate::system::load(&crate::home().join(SESSIONS).join(format!("{process}.json")));
+    session["sessionId"].as_str().filter(|id| !id.is_empty()).map(str::to_owned)
 }
 
 /// Whether another live Claude Code has that conversation open, and not the one in that pane, or that process. Of another pane that

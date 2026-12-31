@@ -64,6 +64,37 @@ fn locked_within<T>(most: u32, name: &str, work: impl FnOnce() -> T) -> Result<s
     Ok(Err(lock))
 }
 
+/// Takes the lock of that name for as long as this process runs, also as another program. False if another one has it that still runs,
+/// and that `counts`, by its number. Those that begin like `like` and were left by others go.
+pub fn keep(like: &str, name: &str, counts: impl Fn(i64) -> bool) -> Result<bool> {
+    let state = crate::state();
+    let lock = state.join(format!("{like}{name}.lock"));
+    let failed = |error: io::Error| Failed::new(lock.to_string_lossy(), Why::Broken(error.to_string()));
+    fs::create_dir_all(&state).map_err(failed)?;
+    let me = me();
+    for other in fs::read_dir(&state).map_err(failed)?.flatten() {
+        if other.file_name().to_string_lossy().starts_with(like) {
+            clear_dead(&other.path(), &me);
+        }
+    }
+    // Twice, as another one can take it at the moment when it's free.
+    for _ in 0..2 {
+        if take(&lock, &me).map_err(failed)? {
+            return Ok(true);
+        }
+        let Some(its) = owner(&lock) else { continue };
+        if its == me {
+            return Ok(true);
+        }
+        if number(&its).is_some_and(&counts) {
+            return Ok(false);
+        }
+        take_away(&lock, &its, &me);
+    }
+    // Something that is no lock can be there, which nobody ever gives back.
+    owner(&lock).map(|_| false).ok_or_else(|| failed(io::ErrorKind::AlreadyExists.into()))
+}
+
 /// This process, by its number and when it started.
 pub fn me() -> String {
     let me = libc::pid_t::try_from(process::id()).unwrap_or_default();
@@ -119,9 +150,12 @@ fn clear_dead(lock: &Path, me: &str) {
 
 /// The same, once it was seen whose it is.
 fn clear(lock: &Path, its: &str, me: &str) {
-    if !is_gone(its) {
-        return;
+    if is_gone(its) {
+        take_away(lock, its, me);
     }
+}
+
+fn take_away(lock: &Path, its: &str, me: &str) {
     let pid = its.split(' ').next().unwrap_or(its);
     let mut clearing = lock.as_os_str().to_owned();
     clearing.push(format!(".{pid}"));
@@ -172,10 +206,15 @@ pub fn runs(who: &str) -> bool {
     who.contains(' ') && !is_gone(who)
 }
 
+/// The number of a process that names itself so.
+fn number<T: std::str::FromStr>(who: &str) -> Option<T> {
+    who.split(' ').next()?.parse().ok()
+}
+
 /// If only its number can be told, as when ps fails, that decides: what a live one has is never taken from it.
 fn is_gone(who: &str) -> bool {
-    let (pid, began) = who.split_once(' ').unwrap_or((who, ""));
-    let Some(pid) = pid.parse().ok().filter(|pid| *pid > 0) else { return true };
+    let began = who.split_once(' ').map_or("", |(_, began)| began);
+    let Some(pid) = number(who).filter(|pid| *pid > 0) else { return true };
     // SAFETY: signal 0 only asks whether there is such a process.
     let is_there = unsafe { libc::kill(pid, 0) } == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
     !is_there || (!began.is_empty() && started(pid).is_some_and(|now| now != began))

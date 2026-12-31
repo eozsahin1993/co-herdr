@@ -7,6 +7,7 @@ use crate::resume::data::{takes_mark, Turn};
 use crate::resume::logic::Session;
 use crate::time::now;
 use std::os::unix::fs::symlink;
+use std::process::Command;
 
 /// As its plugin runs it. herdr says the pane with the focus then, which is the coordinator's here.
 #[track_caller]
@@ -464,6 +465,44 @@ fn of_two_panes_with_one_conversation_exactly_one_comes_back() {
             files.change("panes", |panes| panes.iter_mut().for_each(|pane| pane["runs"] = json!("")));
         }
     });
+    becomes("web-coord", "c1");
+}
+
+/// Without herdr's list of panes, neither can see the other. But who becomes that Claude has noted it before.
+#[test]
+fn nor_do_both_if_herdr_lists_no_panes() {
+    let w = ended();
+    w.says("no-list", "pane.list");
+    let lock = crate::state().join("back-c1.lock");
+    fs::create_dir_all(crate::state()).unwrap();
+    let has = |process: u32| {
+        let _ = fs::remove_file(&lock);
+        symlink(format!("{process} {}", lock::started(process.try_into().unwrap()).unwrap()), &lock).unwrap();
+    };
+    for resume in ["on", "off"] {
+        w.settings(&format!("- Resume: {resume}"));
+        let mut other = Command::new("sleep").arg("60").spawn().unwrap();
+        has(other.id());
+        let said = leaves(&["web-coord", "--back", "c1"]);
+        assert!(said.ends_with("its conversation is open in another session too: close that one first"), "{resume}: {said}");
+        // It has gone on to another one, as after /clear.
+        let its = format!(".claude/sessions/{}.json", other.id());
+        w.write(&its, r#"{"sessionId": "c2"}"#);
+        becomes("web-coord", "c1");
+        assert_eq!(fs::read_link(&lock).unwrap().to_str(), Some(lock::me().as_str()), "{resume}");
+        // Or it has ended, as has the one that had another conversation.
+        has(other.id());
+        fs::remove_file(w.folder().join(&its)).unwrap();
+        leaves(&["web-coord", "--back", "c1"]);
+        symlink(fs::read_link(&lock).unwrap(), lock.with_file_name("back-c9.lock")).unwrap();
+        other.kill().unwrap();
+        other.wait().unwrap();
+        becomes("web-coord", "c1");
+        assert!(fs::symlink_metadata(lock.with_file_name("back-c9.lock")).is_err(), "it's left there");
+    }
+    // Where that can't be noted, one of them has to come back all the same.
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
     becomes("web-coord", "c1");
 }
 

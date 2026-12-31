@@ -5,7 +5,7 @@ pub mod moves;
 pub mod options;
 
 use super::logic::{is_name, is_theirs, Note, Resume, Session};
-use crate::agents::claude_talks::{Process, Talk};
+use crate::agents::claude_talks::{talk_of, Process, Talk};
 use crate::agents::COORDINATORS;
 use crate::ask::beside::outlives;
 use crate::ask::{self, git, herdr, lock, processes, prompt, Failed, Result, Why};
@@ -198,6 +198,12 @@ pub fn marks_back() -> io::Result<()> {
         }
     }
     fs::write(marks().join(std::process::id().to_string()), "")
+}
+
+/// Takes that conversation for this process, which is about to be the Claude that has it. False if another process has done that, and
+/// still has it: that one is known here before herdr or Claude Code say anything of it. Without a file for that, nobody else is known.
+pub fn takes_talk(id: &str) -> bool {
+    lock::keep("back-", id, |other| talk_of(other).is_none_or(|its| its == id)).unwrap_or(true)
 }
 
 /// Whether that process is one, and nobody has asked for the rest yet.

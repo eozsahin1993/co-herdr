@@ -101,8 +101,8 @@ heel key --write    # adds them, and keeps the old config
 heel key --remove   # takes them out again
 ```
 
-If ctrl+b, then shift+c does something else in your herdr already, nothing is changed: put the lines there yourself, with a key of
-your choice.
+If herdr hasn't taken the change, it says so, and what to run. If ctrl+b, then shift+c does something else in your herdr already,
+nothing is changed: put the lines there yourself, with a key of your choice.
 
 ### Without a repository
 
@@ -174,6 +174,8 @@ coordinator with its dashboard too. `heel resume` says what it did with each:
   open beside it. To see how an empty prompt looks in your shell, a small pane opens for a moment and closes again. If yours looks
   different each time, such as with how long the last command took, that counts as typed too.
 - **herdr still has its name on another pane**: it tells you which one. Close that, and run it again.
+- **Its conversation is open in another pane**, or may be about to open there, as in the first minute after a restart of herdr: it's
+  left alone, as two on one conversation would mix it up. It tells you which pane, and what to do.
 - **No conversation found**: nothing is started without `--fresh`.
 
 Claude Code may ask how to continue a long, old conversation. Answer it in the pane.
