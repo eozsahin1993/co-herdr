@@ -1,7 +1,7 @@
 //! `heel may-merge`: whether a coordinator may merge a topic's pull request now. What it's for and what it prints is at the top of the
 //! heel-watch skill's may-merge.sh, which runs it.
 
-mod data;
+pub mod data;
 mod logic;
 mod view;
 

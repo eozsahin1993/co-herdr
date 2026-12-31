@@ -270,6 +270,7 @@ mod tests {
         shell_clears(ps_fails);
         assert_eq!(owner(&lock), Some(me));
         fs::remove_file(&lock).unwrap();
+        assert_eq!(in_shell(&format!("set -euo pipefail; {ps_fails}locked a echo done"), &[]), "done");
         // It failed for the one that has it, too, so that nothing says when that one started.
         let me = format!("{} ", process::id());
         assert!(take(&lock, &me).unwrap());

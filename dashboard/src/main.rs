@@ -19,6 +19,7 @@
 //!     heel answer <agent> <answer>              the user's answer to its question, for skills/heel-watch/answer.sh
 //!     heel watch-ci <branch>...                 waits until CI has finished on one, for skills/heel-watch/watch-ci.sh
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
+//!     heel guard                                Claude Code's hook for coordinators, for bin/guard.sh
 //!     heel topic <branch> <words>...            what the user said about a topic, for skills/heel-watch/topic.sh
 //!     heel waiting <words>...                   what waits for another topic or a place, for skills/heel-watch/waiting.sh
 //!     heel may-merge <branch> <commit>          whether it may be merged now, for skills/heel-watch/may-merge.sh
@@ -47,9 +48,11 @@ mod bell;
 mod cleanup;
 mod colors;
 mod go;
+mod guard;
 mod handover;
 mod hook;
 mod hourly;
+mod installed;
 mod lead;
 mod listen;
 mod may_merge;
@@ -79,7 +82,7 @@ mod waiting;
 mod watch_ci;
 
 use agents::claude_theme;
-use ask::{herdr, run};
+use ask::herdr;
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -97,36 +100,41 @@ pub fn home() -> PathBuf {
 }
 
 /// The clone this program is in: at dashboard/bin/, or in a folder there while fetch.sh tries it out. It's looked up as the program
-/// starts, and kept: an update removes the program of the version before, and then its place can't be told any more.
+/// starts, and kept: an update removes the program of the version before, and then its place can't be told for sure any more. For
+/// one that is in no clone, as when a release tries it out, it's the folder with the program: never the one it's run in, which can
+/// have scripts of the same names.
 pub fn clone() -> &'static Path {
     static CLONE: OnceLock<PathBuf> = OnceLock::new();
     CLONE.get_or_init(|| {
-        let program = env::current_exe().and_then(|path| path.canonicalize()).unwrap_or_default();
+        let program = env::current_exe().unwrap_or_default();
+        let program = program.canonicalize().unwrap_or(program);
         // That of the tests can be anywhere, as where several clones are built into one folder.
         #[cfg(test)]
         let program = Path::new(env!("CARGO_MANIFEST_DIR")).canonicalize().unwrap_or(program);
-        program.ancestors().find(|folder| folder.join("bin/installed.sh").is_file()).map(PathBuf::from).unwrap_or_default()
+        let clone = program.ancestors().find(|folder| folder.is_absolute() && folder.join("bin/installed.sh").is_file());
+        clone.or(program.parent()).unwrap_or(Path::new("/")).to_owned()
     })
 }
 
 /// The folder of Heel's own files.
 pub fn data() -> &'static str {
-    let script = || clone().join("bin/installed.sh");
-    known_data().unwrap_or_else(|| fail(&format!("heel: {} doesn't say where Heel's files are", script().display())))
+    looked_up().unwrap_or_else(|why| fail(why))
 }
 
-/// The same, for what goes on without it. Only bin/installed.sh knows it, so it's asked, once.
+/// The same, for what goes on without it.
 pub fn known_data() -> Option<&'static str> {
+    looked_up().ok()
+}
+
+/// That's done once, and else it's why there is none.
+fn looked_up() -> Result<&'static str, &'static str> {
     #[cfg(test)]
     if let Some(data) = world::data() {
-        return Some(data); // never the real one, and the tests' program is in no clone's dashboard/bin/
+        return Ok(data); // never the real one, and the tests' program is in no clone's dashboard/bin/
     }
-    static DATA: OnceLock<Option<String>> = OnceLock::new();
-    let ask = || {
-        let data = run(&clone().join("bin/installed.sh").to_string_lossy(), &[]).ok()?;
-        Some(data.trim_end_matches('\n').to_owned()).filter(|data| !data.trim().is_empty())
-    };
-    DATA.get_or_init(ask).as_deref()
+    static DATA: OnceLock<Result<String, String>> = OnceLock::new();
+    let folder = DATA.get_or_init(|| installed::folder().map(|folder| folder.to_string_lossy().into_owned()));
+    folder.as_deref().map_err(String::as_str)
 }
 
 /// Where the scripts and the panes remember things.
@@ -161,6 +169,7 @@ fn main() {
                 fail(&format!("heel: couldn't write Claude's theme: {error}"))
             }
         }
+        ["guard"] => guard::run(),
         ["order", ref words @ ..] => order::run(words),
         ["queue", ref words @ ..] => queue::run(words),
         ["hook", ref words @ ..] => hook::run(words),

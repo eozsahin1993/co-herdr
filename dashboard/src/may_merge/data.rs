@@ -132,7 +132,7 @@ pub fn left_out(run: &Last) -> std::result::Result<bool, No> {
 /// Those that are older go.
 const OLD: Duration = Duration::from_secs(60 * 60);
 
-fn marks() -> PathBuf {
+pub fn marks() -> PathBuf {
     crate::state().join("may-merge")
 }
 

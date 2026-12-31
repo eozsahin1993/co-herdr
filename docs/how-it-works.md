@@ -269,7 +269,7 @@ The branch on GitHub is deleted only if nobody pushed to it since it was checked
 Its role says so: every change goes to a lead, however small it is, and also outside the project. A hook, `bin/guard.sh`,
 reminds it when it forgets. Claude Code runs it before each command and each edit of a coordinator, whether started or
 resumed, and of its subagents. Leads, workers and the general session don't have it. It costs no tokens unless it
-refuses, and about 15 milliseconds per command.
+refuses, and about 6 milliseconds per command.
 
 | Refused, wherever it is | Goes through |
 |---|---|
@@ -284,8 +284,8 @@ command through.
 
 **It's a reminder, not a security barrier.** It misses, for one: a script in a file, a program that writes files as part of
 what it does, such as `npm install`, a formatter, `curl -o` or an editor, text piped into a shell or an interpreter, a commit
-through `gh api`, `git checkout`, `reset` and `merge`, a connector's tools, and a path that it doesn't know, such as one from
-a variable or from `ls | xargs rm`.
+through `gh api`, `git checkout`, `reset` and `merge`, a connector's tools, a path that it doesn't know, such as one from
+a variable or from `ls | xargs rm`, and a `/heel yourself` that a script puts together.
 
 **To have the coordinator do something itself,** type `/heel yourself <task>` in its chat, also from your phone. For an hour,
 nothing is refused there. It's meant for you alone: Claude can't start `/heel`, and the hook refuses a command that runs the
@@ -307,8 +307,8 @@ bin/open.sh              heel open, and what the key in herdr does
 bin/key.sh               heel key: that key, in herdr's config
 bin/uninstall.sh         heel uninstall
 bin/version.sh           heel --version and heel update
-bin/installed.sh         where Heel's own files are: the only place that knows
-bin/guard.sh             the hook that refuses a coordinator changes; guard.awk reads the commands
+bin/installed.sh         where Heel's own files are, for all the scripts
+bin/guard.sh             the hook that refuses a coordinator changes
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 skills/                  the skills above
 dashboard/               the panes beside a coordinator, in Rust, and the status line that saves the limits

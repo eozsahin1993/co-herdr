@@ -43,7 +43,7 @@ locked() (
   shift
   mkdir -p "$data/state" || exit 1
   # shellcheck disable=SC2016  # the $PPID is sh's
-  holder=$(exec sh -c 'echo "$PPID"') && holder="$holder $(started "$holder")"
+  holder=$(exec sh -c 'echo "$PPID"') && holder="$holder $(started "$holder" || true)"
   until ln -s "$holder" "$lock" 2>/dev/null; do
     clear_dead "$lock"
     (( ++tries < 100 )) || die "another process has been at this for 10 seconds. If none is: rm $lock"

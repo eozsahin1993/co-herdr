@@ -155,8 +155,8 @@ To try something by hand with made-up settings, set `HOME` and `HEEL_ONLY_IN` to
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME`. `heel`, `install.sh` and the skills' scripts then stop with an error rather than use
 settings outside it. In a script, do so in its first lines, before any path is made from `HOME`.
 
-Where Heel's own files are is only in `bin/installed.sh`. A script that needs them sources it, and the panes' program
-runs it.
+Where Heel's own files are is only in `bin/installed.sh`, which a script that needs them sources, and in `dashboard/src/installed.rs` for
+the program. A test there holds both to the same.
 
 ```bash
 tests/from-nothing.sh               # get.sh and heel init, from nothing to a coordinator that says hello
@@ -198,6 +198,8 @@ The shell scripts move into the program one after another. `skills/heel-watch/qu
    about 20 ms, most of it for finding the program. If the program isn't there, as after a `git pull`, that line fetches it, which
    takes a while and can fail. So where others go by what it writes down, it says first that nobody knows, as `heel-watch/hook.sh` does.
    And what runs all the time asks for it only once in two minutes (`fetch_failed` in `dashboard/binary.sh`), but not what comes only once.
+   `bin/guard.sh` is the one exception: Claude waits for it before each tool, so it doesn't look for the program that belongs to the
+   commit as long as there is only one.
 4. **Move its tests** to `quiet/tests/`, with a `World` each, by the table above. What the world doesn't know of git goes into `world.rs`,
    and into the check in `report/tests/report.rs` that compares it with the real one. In `tests/test-quiet.sh` stays what needs the
    real git, real processes, or a file in `agents/` for a script that hasn't moved.
