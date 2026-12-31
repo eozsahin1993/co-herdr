@@ -56,3 +56,34 @@ fn proc() -> PathBuf {
     }
     std::env::var_os("HEEL_PROC").filter(|folder| !folder.is_empty()).map_or_else(|| "/proc".into(), PathBuf::from)
 }
+
+/// The process group of this program: it's in front in the pane where someone has typed the command that this is.
+pub fn group() -> i64 {
+    #[cfg(test)]
+    if let Some(group) = crate::world::group() {
+        return group;
+    }
+    // SAFETY: it only asks for a number, and never fails.
+    unsafe { libc::getpgrp() }.into()
+}
+
+/// Whether that process is there, and one that this program may end.
+pub fn is_there(process: i64) -> bool {
+    tell(process, 0)
+}
+
+/// Asks that process to end, as closing its terminal does. False if it's gone, or can't be told.
+pub fn end(process: i64) -> bool {
+    tell(process, libc::SIGTERM)
+}
+
+fn tell(process: i64, signal: libc::c_int) -> bool {
+    // 0 and all below it are whole groups, and 1 has started all others.
+    let Some(process) = libc::pid_t::try_from(process).ok().filter(|process| *process > 1) else { return false };
+    #[cfg(test)]
+    if let Some(heard) = crate::world::hears(process, signal) {
+        return heard;
+    }
+    // SAFETY: a signal to one process. 0 only asks whether it's there.
+    unsafe { libc::kill(process, signal) == 0 }
+}

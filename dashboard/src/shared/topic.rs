@@ -29,6 +29,14 @@ pub struct Tab {
     /// Its workspace's, with a colon and more behind that.
     pub id: Option<String>,
     pub number: Option<i64>,
+    pub label: Option<String>,
+}
+
+impl Tab {
+    /// Whether it's still called by its number, as herdr does it.
+    pub fn has_no_name(&self) -> bool {
+        self.number.is_some_and(|number| self.label == Some(number.to_string()))
+    }
 }
 
 /// A workspace with a worktree of its own, whose first agent leads what is done there.

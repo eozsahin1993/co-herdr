@@ -301,7 +301,6 @@ Who calls whom, and which files the sessions talk through, is on [a page of its 
 bin/heel                 the command: starts a coordinator with Remote Control, the role and its own worktree
 bin/init.sh              what heel init sees to first: logins, trust, herdr itself
 bin/existing.sh          finds the coordinator a project has already, for heel init and /heel
-bin/resume.sh            heel resume: brings coordinators back after a restart of herdr
 bin/open.sh              heel open, and what the key in herdr does
 bin/key.sh               takes that key out of herdr's config, for heel uninstall
 bin/uninstall.sh         heel uninstall
@@ -311,6 +310,7 @@ bin/guard.sh             the hook that refuses a coordinator changes
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 skills/                  the skills above
 dashboard/               the panes beside a coordinator, in Rust, and the status line that saves the limits
+dashboard/src/resume/    heel resume: brings coordinators back after a restart of herdr
 agents/                  what is special about Claude Code, and how to add another agent
 get.sh                   gets what is missing, and Heel itself: what people pipe into bash
 install.sh               links it all into place, and gets the panes' program

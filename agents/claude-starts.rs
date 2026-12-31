@@ -495,11 +495,12 @@ mod tests {
 
     #[test]
     fn it_goes_on_as_from_the_shell() {
-        let script =
-            r#"printf '%s\n' "${agent_resume_args[@]}" "$1" "$(agent_resume_command "$1")" "$(agent_found_nothing "$1")""#;
-        let mut here = Claude.resumes("a-1").unwrap();
-        here.extend([resume_command("a-1"), found_nothing("a-1")]);
-        assert_eq!(shell(script, &["a-1"], ""), (true, here.join("\n")));
+        assert_eq!(
+            shell(r#"printf '%s\n' "${agent_resume_args[@]}" "$1""#, &["a-1"], ""),
+            (true, Claude.resumes("a-1").unwrap().join("\n"))
+        );
+        assert_eq!(resume_command("a-1"), "claude --resume a-1");
+        assert_eq!(found_nothing("a-1"), "No conversation found with session ID: a-1");
         // What it's told to take out of the environment is what the shell takes out.
         let names = Claude.not_for_others().join(" ");
         let script = r#"for name in $1 MINE; do export "$name=1"; done; agent_clean_env; for name in $1 MINE; do echo "${!name-gone}"; done"#;

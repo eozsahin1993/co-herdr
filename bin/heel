@@ -14,7 +14,7 @@ die() { calm; echo "heel: $*" >&2; exit 1; }
 # window has that folder on its PATH.
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
 
-# What a new session and `heel resume` have in common.
+# What a new session needs.
 self=$(readlink -f "$0" 2>/dev/null || echo "$0")
 # shellcheck source=bin/installed.sh
 source "$(dirname "$self")/installed.sh"
@@ -172,11 +172,19 @@ if [[ ${1:-} == layout ]]; then
 fi
 # `heel resume` brings coordinators and general sessions back after a restart of herdr.
 if [[ ${1:-} == resume ]]; then
-  shift
-  # shellcheck source=bin/resume.sh
-  source "$(dirname "$self")/resume.sh"
-  resume "$@"
-  exit
+  # shellcheck source=dashboard/binary.sh
+  source "$(dirname "$self")/../dashboard/binary.sh"
+  if [[ ! -x $program ]] && ! "$program_dir/fetch.sh" >&2; then
+    # With --back it's what herdr starts in place of Claude, so that has to come back at least.
+    if [[ $# -eq 4 && $3 == --back ]]; then agent_become "${agent_resume_args[@]}" "$4"; fi
+    # herdr's plugin runs this one, where nobody sees what it prints.
+    ours='(-coord|-general|"coordinator|"general)"'
+    if [[ ${2:-} == --after-restart && $(herdr workspace list 2>/dev/null) =~ $ours ]]; then
+      herdr notification show "Coordinators aren't back yet" --body "Heel's program is missing and couldn't be fetched, so any that run have no Remote Control and no role. To bring them back: heel resume" >/dev/null 2>&1 || true
+    fi
+    exit 1
+  fi
+  run_program "$@"
 fi
 # `heel open` goes to the project's coordinator, and brings it back or starts it if need be. `heel key` is about the key
 # for that in herdr, and `heel uninstall` takes Heel away again.

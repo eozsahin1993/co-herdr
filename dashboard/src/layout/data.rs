@@ -43,9 +43,8 @@ pub fn is_ready(pane: &str, folder: &str) -> bool {
 }
 
 /// Whether the prompt there is surely empty: as `heel resume` has learned that here, or else a usual one for that folder.
-pub fn has_nothing_typed(pane: &str, folder: &str) -> bool {
-    let learned = ask::set("HEEL_EMPTY_PROMPT").and_then(|text| Empty::of(&text));
-    learned.is_some_and(|empty| prompt::is_empty(pane, &empty))
+pub fn has_nothing_typed(pane: &str, folder: &str, learned: Option<&Empty>) -> bool {
+    learned.is_some_and(|empty| prompt::is_empty(pane, empty))
         || prompt::last_line(pane).is_some_and(|line| is_usual_prompt(&line, folder, &home().to_string_lossy()))
 }
 

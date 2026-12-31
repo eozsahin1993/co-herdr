@@ -107,7 +107,11 @@ pub fn agent(name: &str) -> Result<Agent> {
 
 /// Its workspaces, their tabs, and the agents.
 pub fn herd() -> Result<Herd> {
-    Ok(Herd { spaces: spaces()?, tabs: listed("tab", Tab::new)?, agents: agents()? })
+    Ok(Herd { spaces: spaces()?, tabs: tabs()?, agents: agents()? })
+}
+
+pub fn tabs() -> Result<Vec<Tab>> {
+    listed("tab", Tab::new)
 }
 
 /// Its workspaces, in the order of its sidebar.
@@ -286,6 +290,12 @@ pub fn prompt(name: &str, text: &str) -> Result<()> {
     super::run_to_its_end("herdr", &["agent", "prompt", name, text]).map(drop)
 }
 
+/// The same, and waits until it's at it or asks something, but only so long. Fails if neither.
+pub fn sets_going(name: &str, text: &str) -> Result<()> {
+    let until = ["--wait", "--until", "working", "--until", "blocked", "--timeout", "15000"];
+    super::run_to_its_end("herdr", &[&["agent", "prompt", name, text], &until[..]].concat()).map(drop)
+}
+
 /// Presses that key there.
 pub fn press(name: &str, key: &str) -> Result<()> {
     run("herdr", &["agent", "send-keys", name, key]).map(drop)
@@ -310,9 +320,12 @@ pub fn until_busy(name: &str, patience: &str) {
     waits(name, &["working", "blocked"], Some(patience));
 }
 
-/// Starts an agent of that kind and name in a pane, and waits until it's ready.
-pub fn start(name: &str, kind: &str, pane: &str, args: &[String]) -> Result<()> {
-    let mut words = vec!["agent", "start", name, "--kind", kind, "--pane", pane, "--"];
+/// Starts an agent of that kind and name in a pane, and waits until it's ready: so many milliseconds, or as long as herdr does it by
+/// itself.
+pub fn start(name: &str, kind: &str, pane: &str, patience: Option<&str>, args: &[String]) -> Result<()> {
+    let mut words = vec!["agent", "start", name, "--kind", kind, "--pane", pane];
+    words.extend(patience.iter().flat_map(|limit| ["--timeout", limit]));
+    words.push("--");
     words.extend(args.iter().map(String::as_str));
     super::run_to_its_end("herdr", &words).map(drop)
 }
@@ -342,6 +355,11 @@ pub fn drop_label(pane: &str, name: &str) -> Result<()> {
 /// What a pane shows now.
 pub fn screen(pane: &str) -> Result<String> {
     run("herdr", &["pane", "read", pane, "--source", "visible"])
+}
+
+/// The same with its colors.
+pub fn colored_screen(pane: &str) -> Result<String> {
+    run("herdr", &["pane", "read", pane, "--source", "visible", "--ansi"])
 }
 
 /// From now on it starts the Claude in that pane again with that command, once herdr was started again itself.
@@ -376,9 +394,14 @@ impl Pane {
     /// None for one without a name of herdr's.
     fn new(pane: &Value) -> Option<Self> {
         let text = |name: &str| pane[name].as_str().map(str::to_owned);
+        let talk = &pane["agent_session"];
+        let of = talk["agent"].as_str().unwrap_or_default().to_owned();
         Some(Pane {
             id: text("pane_id")?,
             space: text("workspace_id"),
+            tab: text("tab_id"),
+            status: text("agent_status"),
+            talk: talk["value"].as_str().filter(|id| !id.is_empty()).map(|id| (of, id.to_owned())),
             label: text("label"),
             cwd: text("cwd"),
             agent: text("agent"),
@@ -404,7 +427,8 @@ impl Layout {
 
 impl Tab {
     fn new(tab: &Value) -> Self {
-        Tab { id: tab["tab_id"].as_str().map(str::to_owned), number: tab["number"].as_i64() }
+        let text = |name: &str| tab[name].as_str().map(str::to_owned);
+        Tab { id: text("tab_id"), number: tab["number"].as_i64(), label: text("label") }
     }
 }
 

@@ -15,7 +15,6 @@ pub mod reviews;
 mod tied;
 pub mod turns;
 
-#[cfg_attr(not(test), allow(dead_code, reason = "bin/resume.sh needs the rest of it, once that has moved"))]
 pub mod prompt;
 
 use serde_json::Value;

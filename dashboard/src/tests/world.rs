@@ -78,6 +78,8 @@ pub struct State {
     pub sets: HashMap<&'static str, String>,
     /// What was taken out of the environment for whoever is started.
     pub forgot: Vec<String>,
+    /// Its process group.
+    pub group: i64,
     /// A command, or herdr's socket or a request there, that nobody is ready for: whoever asks it breaks off, as at a mistake in the
     /// program.
     pub breaks: &'static str,
@@ -169,9 +171,36 @@ pub fn enters(folder: &str) -> bool {
     .is_some()
 }
 
+/// The process group of the program. It's in front in a pane with `runs`.
+pub fn group() -> Option<i64> {
+    here(|here| here.state.borrow().group)
+}
+
+/// Whether that process, one of a pane or of `World::runs`, is there and can be told that. SIGTERM ends it, but for one in `goes-on`. What was sent is in
+/// `signals`.
+pub fn hears(process: i32, signal: i32) -> Option<bool> {
+    here(|here| {
+        let mut state = here.state.borrow_mut();
+        let is_there = state.processes.iter().any(|(one, ..)| i64::from(*one) == i64::from(process))
+            || state.files.list("panes").iter().any(|pane| pane["pid"] == process) && state.files.runs(process.into());
+        if signal != 0 {
+            state.files.add_line("signals", &format!("{signal} {process}"));
+            if is_there && !state.files.has("goes-on") {
+                state.files.add_line("ended", &process.to_string());
+            }
+        }
+        is_there
+    })
+}
+
 /// False in a test without a world.
 pub fn forgets(names: &[&str]) -> bool {
-    here(|here| here.state.borrow_mut().forgot.extend(names.iter().map(|name| (*name).to_owned()))).is_some()
+    here(|here| {
+        let mut state = here.state.borrow_mut();
+        state.sets.retain(|name, _| !names.contains(name));
+        state.forgot.extend(names.iter().map(|name| (*name).to_owned()));
+    })
+    .is_some()
 }
 
 /// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
@@ -389,6 +418,16 @@ impl State {
             ["rev-parse", "--show-toplevel"] => self.tree(&self.on) + "\n",
             ["-C", path, "rev-parse", "--show-toplevel"] => tree(on(path)?) + "\n",
             ["rev-parse", "--path-format=absolute", "--git-common-dir"] => main + "/.git\n",
+            // `no-remote`: the repository was made here, not cloned, and so it doesn't know at which branch new ones begin.
+            ["-C", path, "symbolic-ref", "--quiet", "--short", name] => match *name {
+                "HEAD" => on(path).map_or("main", |branch| branch.name.as_str()).to_owned() + "\n",
+                _ => (!self.files.has("no-remote")).then(|| "origin/main\n".to_owned())?,
+            },
+            ["-C", _, "show-ref", "--verify", "--quiet", "refs/heads/main"] => (!self.files.has("no-main")).then(String::new)?,
+            ["-C", path, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"] => {
+                on(path)?;
+                format!("{main}/.git/worktrees/{}\n{main}/.git\n", path.rsplit('/').next()?)
+            }
             ["-C", path, "rev-parse", "--absolute-git-dir"] => {
                 on(path)?;
                 format!("{main}/.git/worktrees/{}\n", path.rsplit('/').next()?)
@@ -667,6 +706,7 @@ impl World {
             files: Files::default(),
             sets: HashMap::from([("HERDR_SOCKET_PATH", "herdr.sock".to_owned())]),
             forgot: vec![],
+            group: 1,
             breaks: "",
             processes: vec![],
             stands: HashMap::new(),

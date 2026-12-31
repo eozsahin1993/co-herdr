@@ -2,7 +2,7 @@
 //! its own and may change: then nothing is found.
 
 use super::Pull;
-use crate::ask::{herdr, run, Failed, Result, Why};
+use crate::ask::{herdr, processes, run, Failed, Result, Why};
 use crate::time;
 use memchr::{memchr, memmem};
 use serde_json::{json, Value};
@@ -250,6 +250,8 @@ fn is_in_process(id: &str, file: &Path, but: Option<i64>) -> Result<bool> {
     let runs = match run("ps", &["-p", &its.to_string(), "-o", "args="]) {
         Ok(words) => words.contains("claude"),
         Err(Failed { why: Why::Ended(Some(1), words), .. }) if words.trim().is_empty() => false,
+        // A small Linux has no ps. One that is gone has nothing open all the same.
+        Err(_) if !processes::is_there(its) => false,
         Err(failed) => return Err(failed),
     };
     match session {
@@ -314,15 +316,13 @@ mod tests {
             assert_eq!(Talk::latest(folder, name).map(|talk| talk.id()).as_deref(), id, "{folder} {name}");
             assert_eq!(shell(r#"agent_latest "$1" "$2""#, &[folder, name], "").1, id.unwrap_or_default(), "{folder} {name}");
         }
-        for id in ["a1", "a2", "a3", "a6", "a7", "b1", "none", "a", "*"] {
-            let here = Talk::of(id);
-            let there = shell(r#"agent_transcript "$1""#, &[id], "").1;
-            if id == "*" {
-                assert_eq!(here, None); // the shell takes it for a pattern
-                continue;
-            }
-            assert_eq!(here.as_ref().map(|talk| talk.0.to_string_lossy().into_owned()).unwrap_or_default(), there, "{id}");
-            let Some(here) = here else { continue };
+        for id in ["none", "a", "*", ""] {
+            assert_eq!(Talk::of(id), None, "{id}");
+        }
+        for id in ["a1", "a2", "a3", "a6", "a7", "b1"] {
+            let here = Talk::of(id).unwrap();
+            assert_eq!(here.id(), id);
+            let there = here.0.to_string_lossy().into_owned();
             assert_eq!(here.names().join("\n"), shell(r#"agent_titles "$1" || true"#, &[&there], "").1, "{id}");
             assert_eq!(here.folder().unwrap_or_default(), shell(r#"agent_folder_of "$1" || true"#, &[&there], "").1, "{id}");
         }
@@ -515,6 +515,7 @@ mod tests {
         let of = |group: i64, all: Value| json!({"foreground_process_group_id": group, "foreground_processes": all});
         w.write(".claude/sessions/7.json", r#"{"pid": 7, "sessionId": "a1"}"#);
         w.write(".claude/sessions/8.json", "half a fi");
+        let talk = |pid: i64| (pid == 7).then(|| "a1".to_owned());
         for (info, pid, is_complete) in [
             (of(7, json!([one(5, &["claude"]), complete])), Some(7), true),
             (of(9, json!([one(5, &["claude"]), complete])), Some(5), false),
@@ -537,11 +538,7 @@ mod tests {
             let Some(here) = here else { continue };
             assert_eq!(here.is_complete(), is_complete, "{info}");
             assert_eq!(shell(r#"agent_is_complete "$1""#, &[&there], "").0, is_complete, "{info}");
-            assert_eq!(
-                here.talk().unwrap_or_default(),
-                shell(r#"agent_session_of "$1""#, &[&here.pid.to_string()], "").1,
-                "{info}"
-            );
+            assert_eq!(here.talk(), talk(here.pid), "{info}");
         }
     }
 
@@ -557,9 +554,6 @@ mod tests {
         }
         w.runs(21, 1, "claude --resume a3");
         w.runs(22, 1, "vi notes");
-        let panes = json!({"result": {"panes": *w.list("panes")}}).to_string();
-        let there = r#"herdr() { cat; }; ps() { case $2 in 21) echo "claude --resume a3" ;; 22) echo "vi notes" ;; *) return 1 ;; esac; }
-            agent_open_elsewhere "$1" "$2" "$3""#;
         for (id, pane, process, open) in [
             ("a1", "w1:p1", None, false),
             ("a1", "w2:p1", None, true),
@@ -570,12 +564,10 @@ mod tests {
             ("a5", "w1:p1", None, false),
         ] {
             assert_eq!(is_open_elsewhere(id, pane, process), Ok(open), "{id} {pane} {process:?}");
-            let process = process.map(|pid| pid.to_string()).unwrap_or_default();
-            assert_eq!(shell(there, &[id, pane, &process], &panes).0, open, "in shell: {id} {pane} {process}");
         }
     }
 
-    /// A second session on it would mix up both. The shell says no there.
+    /// A second session on it would mix up both.
     #[test]
     fn whether_it_is_open_can_be_unknown() {
         let w = World::new();
@@ -601,7 +593,11 @@ mod tests {
 
         w.with("no-ps");
         unknown("a1", "ps: that isn't installed");
-        assert_eq!(open("a2"), Ok(false)); // nobody is to be asked about
+        // Of this one, nobody is to be asked about.
+        assert_eq!(open("a2"), Ok(false));
+        // One that was killed leaves its file behind.
+        w.write(".claude/sessions/24.json", r#"{"pid": 24, "sessionId": "a4"}"#);
+        assert_eq!(open("a4"), Ok(false));
         w.without("no-ps");
 
         // One that is only half written, of this process, of none, and of one that isn't Claude Code. And a key, which isn't read.

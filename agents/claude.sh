@@ -195,17 +195,11 @@ agent_general_args() {
 }
 
 # --- Continuing one after a restart ---
-# The file names and the few records read under ~/.claude/projects and
-# ~/.claude/sessions are Claude Code's own and may change: then nothing is found.
+# The file names and the few records read under ~/.claude/projects are Claude Code's own and may change: then nothing is found.
 
 agent_resume_args=(--resume)  # and the conversation's id
-# What herdr types to continue one, and what Claude Code says if there is none.
-agent_resume_command() { echo "claude --resume $1"; }
-agent_found_nothing() { echo "No conversation found with session ID: $1"; }
 # agent_become <argument>...: runs it in place of the script that calls this, in the same process.
 agent_become() { exec claude "$@"; }
-# agent_transcript <id>: the file with that conversation.
-agent_transcript() { find "$HOME/.claude/projects" -mindepth 2 -maxdepth 2 -name "$1.jsonl" 2>/dev/null | head -1; }
 # agent_titles <transcript>: the names the conversation was given, oldest first.
 agent_titles() { grep '^{"type":"custom-title"' "$1" | jq -r '.customTitle // empty' 2>/dev/null; }
 # agent_folder_of <transcript>: where the conversation was started. Claude resumes it only there.
@@ -224,16 +218,6 @@ agent_latest() {
   done < <(ls -t "$HOME/.claude/projects/${key:0:200}"*/*.jsonl 2>/dev/null)
 }
 
-# agent_has_typed: whether the input box of the screen on stdin, read with its colors, holds text of the user's that
-# isn't sent yet. The box is what's between the last two lines. What they type has no color, and Claude's own hints do.
-agent_has_typed() {
-  tr -d '\r' | awk '
-    { plain = $0; gsub(/\033\[[0-9;:]*m/, "", plain) }
-    index(plain, "──────────") == 1 { box = text; text = ""; next }
-    { gsub(/\033\[(0|22|39)?(;(0|22|39))*m/, "\001"); gsub(/\033\[[0-9;:]*m[^\001]*/, ""); gsub(/\001/, ""); text = text $0 }
-    END { gsub(/❯|\302\240/, "", box); exit box !~ /[^[:space:]]/ }'
-}
-
 # agent_process <info>: the Claude process in front there, as {pid, argv, cwd}, or nothing. Not one that only answers something
 # and ends (-p), as when a script asks it about an effort.
 agent_process() {
@@ -244,18 +228,3 @@ agent_process() {
 }
 # agent_is_complete <process>: whether it was started as a coordinator or general session, with all its options.
 agent_is_complete() { jq -e '.argv | index("--remote-control") and (index("--append-system-prompt-file") or index("--append-system-prompt"))' <<<"$1" >/dev/null; }
-# agent_session_of <pid>: the id of the conversation that process has open, or nothing.
-agent_session_of() { jq -r '.sessionId // empty' "$HOME/.claude/sessions/$1.json" 2>/dev/null || true; }
-# agent_open_elsewhere <id> <pane> <pid, or nothing>: whether another live Claude has that conversation.
-agent_open_elsewhere() {
-  local file pid
-  herdr pane list | jq -e --arg id "$1" --arg pane "$2" \
-    'any(.result.panes[]; .pane_id != $pane and .agent == "claude" and .agent_session.value == $id)' >/dev/null && return
-  for file in "$HOME"/.claude/sessions/*.json; do
-    pid=$(jq -r --arg id "$1" 'select(.sessionId == $id) | .pid' "$file" 2>/dev/null) || continue
-    [[ -n $pid && $pid != "$3" ]] || continue
-    # A file can outlive its process, and another program then gets the number.
-    if [[ $(ps -p "$pid" -o args= 2>/dev/null) == *claude* ]]; then return 0; fi
-  done
-  return 1
-}
