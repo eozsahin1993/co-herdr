@@ -28,9 +28,10 @@ pub type Words = fn(&Side) -> String;
 /// The report sends what herdr shows only if its config asks for it: see sidebar.sh, which writes that.
 /// What an agent waits on the user for goes out as herdr's words for its status, for the config's
 /// state_text: herdr writes those in the color of the status, so they follow its theme, also on another
-/// computer with a theme of its own. The color of a token is fixed in the config. $working is on a lead
-/// that works, and $first sorts the agents list: what waits on the user is on top, and below that what the coordinator has to go on
-/// with, as its lead has handed it over. Workers are left out of it.
+/// computer with a theme of its own. The color of a token is fixed in the config. So $stuck
+/// is one, as herdr has no status that is red but the one that waits on the user. $working is on a lead that works, and $first sorts
+/// the agents list: what waits on the user is on top, and below that what the coordinator has to go on with, as its lead has handed it
+/// over, the stuck ones first. Workers are left out of it.
 /// $project is behind the lead's name, as the list has the leads of all projects.
 /// Configs from before that have $need, in fixed colors, and older ones $stage, a topic's stages as one short line.
 pub struct Sidebar {
@@ -60,6 +61,7 @@ struct Asks {
     /// The words for the status, and not $need.
     words: bool,
     working: bool,
+    stuck: bool,
     stage: bool,
     /// The sidebar's width, if the project is asked for.
     project: Option<i64>,
@@ -108,7 +110,8 @@ impl Sidebar {
             let words = !need && working && herdr::mentions("state_text");
             ours = need || words;
             let project = herdr::mentions("\"$project\"").then(herdr::sidebar_width);
-            self.asks = Asks { words, working: ours && working, stage: !ours || herdr::mentions("$stage"), project };
+            let stuck = words && herdr::mentions("\"$stuck\"");
+            self.asks = Asks { words, working: ours && working, stuck, stage: !ours || herdr::mentions("$stage"), project };
         }
         let lines = {
             let known = self.report.known();
@@ -182,14 +185,19 @@ fn lines(known: &Known, project: &str, asks: Asks, now: f64, words: Words) -> In
             // Not in the color of $need, which stands for what waits on the user, and only with a status that has words of ours.
             let has_words = asks.words && matches!(topic.status.as_deref(), Some("idle" | "done"));
             let ready = known.ready(topic).filter(|_| has_words && need.is_none()).map(|ready| words(&ready));
-            let first = match (&need, &ready) {
-                _ if topic.blocked() => Some("1"),
-                (Some(_), _) => Some("2"),
-                _ => ready.as_ref().map(|_| "3"),
+            let stuck = known.stuck(topic).filter(|_| asks.stuck).map(|stuck| words(&stuck));
+            let first = match () {
+                () if topic.blocked() => Some("1"),
+                () if need.is_some() => Some("2"),
+                () if stuck.is_some() => Some("3"),
+                () => ready.as_ref().map(|_| "4"),
             };
             let mut tokens = if asks.words { json!({"first": first}) } else { json!({"need": need, "first": first}) };
             if asks.working {
                 tokens["working"] = json!(working);
+            }
+            if asks.stuck {
+                tokens["stuck"] = json!(stuck);
             }
             let says = need.or(ready);
             let labels = |statuses: &[&str]| statuses.iter().map(|&status| (status.to_owned(), json!(says))).collect::<Value>();
@@ -231,7 +239,7 @@ fn refused(answer: Result<Value>) -> Result<Option<String>> {
     }
 }
 
-/// Have herdr's agents list show what waits on the user, and below it the leads that work.
+/// Have herdr's agents list show what waits on the user, below it what was handed over, and then the leads that work.
 fn view() -> Result<Value> {
     herdr::ask(
         "agent.view.set",

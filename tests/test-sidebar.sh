@@ -56,8 +56,8 @@ what_the_report_sends_is_what_our_lines_show() {
   [[ ! -e $FAKE/told ]] || fail "--once sent: $(cat "$FAKE/told")"
   passes clicks wrote 1 '"pane_id":"w1:p1"' "$FAKE/told" wrote 1 '"pane_id":"w2:p1"' "$FAKE/told" term
   sent() { jq -c --arg pane "$1" '.params | select(.pane_id == $pane) | [.tokens, .state_labels]' "$FAKE/told" | sort -u; }
-  equals "$(sent w1:p1)" '[{"first":null,"working":"working","project":"app"},null]'
-  equals "$(sent w2:p1)" '[{"first":"1","working":null,"project":"app"},{"blocked":"waits on you"}]'
+  equals "$(sent w1:p1)" '[{"first":null,"working":"working","stuck":null,"project":"app"},null]'
+  equals "$(sent w2:p1)" '[{"first":"1","working":null,"stuck":null,"project":"app"},{"blocked":"waits on you"}]'
   # The agents list changes only with our lines in the config.
   equals "$(jq -c 'select(.method == "agent.view.set") | [.params.label, .params.filter.filters[0].filter.value, [.params.filter.filters[1].filters[].field], .params.sort[0].field.token, .params.sort[1]]' "$FAKE/told")" '["active","worker",[{"token":"first"},{"token":"working"},"status"],"first",{"field":"attention","order":"desc"}]'
 }

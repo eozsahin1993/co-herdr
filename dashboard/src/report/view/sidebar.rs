@@ -20,8 +20,9 @@ pub fn side(what: &Side) -> String {
         Side::Need(Need::Worker) => "worker waits on you".to_owned(),
         Side::Need(Need::Question) => "asks you a question".to_owned(),
         Side::Need(Need::Answer) => "waits on you".to_owned(),
-        Side::Need(Need::Review(pull)) => pull.map_or(String::new(), |pull| format!("#{pull} ")) + "for your review",
-        Side::Ready(pull) => pull.map_or(String::new(), |pull| format!("#{pull} ")) + "ready",
+        Side::Need(Need::Review(pull)) => numbered(*pull, "for your review"),
+        Side::Ready(pull) => numbered(*pull, "ready"),
+        Side::Stuck(pull) => numbered(*pull, "stuck"),
         // By the minute: so its line changes once a minute at most.
         Side::Working(age) => {
             if *age < 60.0 {
@@ -32,6 +33,10 @@ pub fn side(what: &Side) -> String {
         }
         Side::Project { project, name, width } => beside(name, project, *width),
     }
+}
+
+fn numbered(pull: Option<i64>, words: &str) -> String {
+    pull.map_or_else(|| words.to_owned(), |pull| format!("#{pull} {words}"))
 }
 
 /// The project's name, in what a lead's own leaves of the sidebar. herdr cuts all names of a row alike, so it

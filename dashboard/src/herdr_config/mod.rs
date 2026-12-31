@@ -71,7 +71,7 @@ fn sidebar(words: &[&str]) -> Done {
     let old = match plan(&config, only_ours) {
         Plan::Nothing => return Ok(String::new()),
         Plan::AreThere => return Ok(view::are_there(path)),
-        Plan::OwnNames => return Ok(view::has_own_names(path)),
+        Plan::OwnRows(old) => return Ok(view::has_own_rows(path, old)),
         Plan::OwnSettings { has_stage } => return Ok(view::has_own_settings(path, has_stage)),
         Plan::Add => None,
         Plan::Update(old) => Some(old),
@@ -93,7 +93,10 @@ fn sidebar(words: &[&str]) -> Done {
         return Ok(if old.is_some() { view::would_change(path, &trial.difference(&config)) } else { view::would_add(path) });
     }
     let kept = data::write(&config, &new).or_else(|error| wrong(view::cant_write(path, &error)))?;
-    let done = old.map_or_else(|| view::added(path), |old| view::updated(path, old));
+    // A new report goes by the config, so herdr has to know a new row before it. But for one from before the theme's colors that
+    // still runs, herdr needs the old row until the user has closed it.
+    let is_read = old.is_some_and(|old| !old.status) && herdr::reload_config();
+    let done = old.map_or_else(|| view::added(path), |old| view::updated(path, old, is_read));
     Ok(kept.map_or_else(String::new, |kept| view::kept(&kept) + "\n") + &done)
 }
 
