@@ -106,6 +106,8 @@ without_the_program_the_window_says_why() {
   cp -R "$root/agents" "$root/bin" "$root/skills" "$root/dashboard" "$T/clone/"; rm -rf "$T/clone/dashboard/bin" "$T/clone/dashboard/target"
   export HEEL_PANES_URL="file://$T/none"; heel="$T/clone/bin/heel"
   passes key "$repo/src"; called "herdr plugin pane open --plugin heel --entrypoint open --cwd $repo/src"
+  passes env HERDR_PLUGIN_ACTION_ID=open HERDR_PLUGIN_CONTEXT_JSON='{"focused' "$heel" open; lacks "jq:"
+  called "herdr plugin pane open --plugin heel --entrypoint open --cwd $HOME"
   exits 1 window "it isn't published yet" "" "Press Enter to close this." '\r'
   exits 1 "$heel" open; lacks "Press Enter"
   nothing_started
