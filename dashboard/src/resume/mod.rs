@@ -619,6 +619,7 @@ impl One<'_> {
         };
         if let Some(process) = its.process {
             if !is_sure && (learned.ended == Ended::Restless || !to.opens() || !to.is_free()) {
+            own: learned.own,
                 self.puts_away(&mut to);
                 return self.left(view::no_place(agent), Left::Needs);
             }

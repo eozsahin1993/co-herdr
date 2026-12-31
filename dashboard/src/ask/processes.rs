@@ -1,6 +1,7 @@
 //! The processes on this computer: which one has started which.
 
 use super::{herdr, run, set};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
@@ -57,6 +58,18 @@ fn proc() -> PathBuf {
     std::env::var_os("HEEL_PROC").filter(|folder| !folder.is_empty()).map_or_else(|| "/proc".into(), PathBuf::from)
 }
 
+/// What each of them was started with, in the order of letters. None if that can't be told, also of only one of them.
+pub fn words_of(processes: &BTreeSet<i64>) -> Option<Vec<String>> {
+    if processes.is_empty() {
+        return Some(vec![]);
+    }
+    let which: Vec<String> = processes.iter().map(i64::to_string).collect();
+    let list = run("ps", &["-ww", "-o", "args=", "-p", &which.join(",")]).ok()?;
+    let mut all: Vec<String> = list.lines().map(|line| line.trim_end().to_owned()).collect();
+    all.sort();
+    (all.len() == processes.len()).then_some(all)
+}
+
 /// The process group of this program: it's in front in the pane where someone has typed the command that this is.
 pub fn group() -> i64 {
     #[cfg(test)]
@@ -103,6 +116,20 @@ fn tell(process: i64, signal: libc::c_int) -> bool {
 mod tests {
     use super::*;
     use std::process::Command;
+
+    /// With the real ps.
+    #[test]
+    fn what_each_was_started_with_is_known_as_long_as_all_are_there() {
+        let mut all = ["61", "60", "61"].map(|seconds| Command::new("sleep").arg(seconds).spawn().unwrap());
+        let which: BTreeSet<i64> = all.iter().map(|one| one.id().into()).collect();
+        let words = words_of(&which);
+        all.iter_mut().for_each(|one| one.kill().unwrap());
+        all[0].wait().unwrap();
+        let then = words_of(&which);
+        all.iter_mut().for_each(|one| assert!(one.wait().is_ok()));
+        assert_eq!(words, Some(["sleep 60", "sleep 61", "sleep 61"].map(str::to_owned).to_vec()));
+        assert_eq!((then, words_of(&BTreeSet::new())), (None, Some(vec![])));
+    }
 
     /// With the real ps.
     #[test]

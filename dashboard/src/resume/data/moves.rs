@@ -25,6 +25,8 @@ pub struct Move<'a> {
     pub had: Option<&'a str>,
     /// How an empty prompt looks here, if that can be told.
     pub empty: Option<Empty>,
+    /// What a new shell here starts by itself, if that can be told.
+    pub own: Option<Vec<String>>,
     pub new: Option<New>,
     /// What it's started with.
     pub args: Vec<String>,
@@ -239,7 +241,8 @@ impl Move<'_> {
     }
 
     fn has_only_herdrs(&self, had: &str) -> bool {
-        let is_only = |command: &str, answer: &str| prompt::is_only_herdrs(self.old, command, answer, self.empty.as_ref());
+        let (empty, own) = (self.empty.as_ref(), self.own.as_deref());
+        let is_only = |command: &str, answer: &str| prompt::is_only_herdrs(self.old, command, answer, empty, own);
         let [plain, ours] = herdrs(self.who, had);
         is_only(&plain, &claude_starts::found_nothing(had))
             || [found_nothing(had, self.who), is_open(self.who)].iter().any(|why| is_only(&ours, &format!("heel: {why}")))

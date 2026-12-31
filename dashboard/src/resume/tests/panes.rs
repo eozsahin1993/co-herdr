@@ -1092,6 +1092,34 @@ fn anything_else_in_it_keeps_a_pane() {
     stays(&w);
 }
 
+/// Some prompts have helpers that each shell has from its start: a program, or a copy of the shell itself, as with Pure.
+#[test]
+fn what_every_shell_starts_by_itself_doesnt() {
+    let with = |later: &'static str| {
+        let w = stuck();
+        for (process, words) in [
+            (4711, "/bin/gitstatusd -s -1"),
+            (4712, "-zsh"),
+            (4713, "-zsh"),
+            (4714, "make deploy"),
+            (4715, "/bin/gitstatusd -s 1"),
+        ] {
+            w.runs(process, 100, words);
+        }
+        w.meanwhile(move |files| {
+            let is_there = has_called(files, "herdr agent start") > 0;
+            files.put("children", if is_there { later } else { "4711\n4712\n" });
+        });
+        w
+    };
+    gives_the_name_back(&with("4711\n4712\n"));
+    gives_the_name_back(&with("4712\n"));
+    // What came later can be the user's: another one, another copy of the shell, or one that can't be told.
+    for later in ["4711\n4712\n4714\n", "4711\n4712\n4713\n", "4715\n4712\n", "4711\n4712\n4716\n"] {
+        stays(&with(later));
+    }
+}
+
 #[test]
 fn a_pane_with_a_conversation_is_never_closed() {
     let w = ended();

@@ -2,7 +2,7 @@
 //! as one. And a pane that closes takes along all it shows and all that runs in it. So the rule is: a command goes only behind a
 //! prompt that is surely empty, a pane is closed only if surely nothing in it is the user's, and in every doubt it stays as it is.
 
-use super::processes::parents;
+use super::processes::{parents, words_of};
 use super::{herdr, output_within, run, Failed, Result, Why};
 use crate::shared::prompt::{is_only, is_space, Empty, Rows};
 use crate::time::now;
@@ -26,6 +26,9 @@ pub struct Learned {
     pub ended: Ended,
     /// The pane that was opened for it, if it's still open, as someone may have used it meanwhile.
     pub left: Option<String>,
+    /// What a new shell here starts by itself and keeps, as for a prompt that asks git beside it, in the words of words_of. None if that
+    /// can't be told.
+    pub own: Option<Vec<String>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -47,14 +50,16 @@ pub fn learn(pane: &str, folder: &str) -> Learned {
         Err(failed) => {
             // It says no in the same way if it isn't there at all.
             let has_no_room = matches!(failed.why, Why::Ended(Some(_), _) | Why::Refused(..)) && look(pane).is_some();
-            return Learned { empty: None, ended: if has_no_room { Ended::NoRoom } else { Ended::Failed(failed) }, left: None };
+            let ended = if has_no_room { Ended::NoRoom } else { Ended::Failed(failed) };
+            return Learned { empty: None, ended, left: None, own: None };
         }
     };
-    let mut empty = None;
+    let (mut empty, mut own) = (None, None);
     let rests = probe.settles();
     if rests {
         let before = probe.screen.clone();
         probe.note_jobs();
+        own = probe.own.as_ref().and_then(words_of);
         if run("herdr", &["pane", "send-text", &probe.pane, "x"]).is_ok() {
             // A shell can suggest the rest of the line a moment later.
             for _ in 0..6 {
@@ -70,7 +75,8 @@ pub fn learn(pane: &str, folder: &str) -> Learned {
     probe.look();
     let now = probe.screen.clone();
     Learned {
-        empty: empty.filter(|_| !probe.was_used), // what stands there can be the user's
+        own: own.filter(|_| !probe.was_used), // what runs or stands there can be the user's
+        empty: empty.filter(|_| !probe.was_used),
         ended: if rests { Ended::AtRest } else { Ended::Restless },
         left: probe.close_if_like(&now).err(),
     }
@@ -102,11 +108,20 @@ pub fn last_line(pane: &str) -> Option<String> {
 }
 
 /// Whether all there is in it comes from herdr, which typed that command there, and got that answer: nothing else in view, or out of
-/// it. Nor may its shell have a child: a job in the background, or one that was stopped, shows nowhere else.
-pub fn is_only_herdrs(pane: &str, command: &str, answer: &str, empty: Option<&Empty>) -> bool {
-    let has_job = || shell_in_front(pane).and_then(children).is_none_or(|all| !all.is_empty());
+/// it. Nor may its shell have a child but those that each new one starts by itself, `own`: a job in the background, or one that was
+/// stopped, shows nowhere else.
+pub fn is_only_herdrs(pane: &str, command: &str, answer: &str, empty: Option<&Empty>, own: Option<&[String]>) -> bool {
+    let its = || shell_in_front(pane).and_then(children);
+    let has_job =
+        || its().is_none_or(|all| !all.is_empty() && !words_of(&all).zip(own).is_some_and(|(its, own)| has_all(own, &its)));
     let is_all_in_view = || look(pane).is_some_and(|seen| seen["scroll"]["max_offset_from_bottom"] == 0 && is_at_end(&seen));
     !has_job() && is_all_in_view() && read(pane).is_some_and(|text| is_only(&text, command, answer, empty))
+}
+
+/// Whether each of these is among those, and as often.
+fn has_all(all: &[String], these: &[String]) -> bool {
+    let times = |of: &[String], one: &String| of.iter().filter(|other| *other == one).count();
+    these.iter().all(|one| times(these, one) <= times(all, one))
 }
 
 /// A pane that we have opened. Its shell has nothing of the user's in it. It opens without the focus, so nobody can type there before
@@ -384,12 +399,12 @@ mod tests {
         change(&mut w.files(), "p1", &json!({"runs": ""}));
         assert!(is_empty("p1", &empty) && !is_empty("p9", &empty));
         w.with("herdr-down");
-        assert!(!is_at_prompt("p1") && !is_empty("p1", &empty) && !is_only_herdrs("p1", "a", "b", Some(&empty)));
+        assert!(!is_at_prompt("p1") && !is_empty("p1", &empty) && !is_only_herdrs("p1", "a", "b", Some(&empty), None));
         let Ended::Failed(failed) = learned().ended else { panic!("it's no matter of the room") };
         assert_eq!(failed.what, "herdr pane split");
         w.without("herdr-down");
         w.says("split-fails", "2"); // the second that it hears of
-        assert_eq!(learned(), Learned { empty: None, ended: Ended::NoRoom, left: None });
+        assert_eq!(learned(), Learned { empty: None, ended: Ended::NoRoom, left: None, own: None });
     }
 
     /// Each question would wait for as long as any command may take, and there are many.
@@ -405,7 +420,11 @@ mod tests {
             if from == "pane split" {
                 assert!(matches!(learned.ended, Ended::Failed(Failed { why: Why::TooLong(_), .. })), "{learned:?}");
             } else {
-                assert_eq!(learned, Learned { empty: None, ended: Ended::Restless, left: Some("p2".to_owned()) }, "{from}");
+                assert_eq!(
+                    learned,
+                    Learned { empty: None, ended: Ended::Restless, left: Some("p2".to_owned()), own: None },
+                    "{from}"
+                );
             }
         }
     }
@@ -413,7 +432,7 @@ mod tests {
     #[test]
     fn the_new_pane_is_as_wide_and_closes_again() {
         let w = world("DIR % {}");
-        assert_eq!(learned(), Learned { empty: Some(Empty::of("app %")), ended: Ended::AtRest, left: None });
+        assert_eq!(learned(), Learned { empty: Some(Empty::of("app %")), ended: Ended::AtRest, left: None, own: Some(vec![]) });
         let does = |call: &String| !["pane get", "pane read", "process-info", "ps "].iter().any(|asks| call.contains(asks));
         let calls: Vec<String> = w.calls().into_iter().filter(does).collect();
         let split = "herdr pane split p1 --direction down --ratio 0.5 --cwd /app --no-focus";
@@ -426,7 +445,7 @@ mod tests {
         let used = |first: Value, then: Value| {
             let w = world("DIR % {}");
             someone_does(&w, first, then);
-            assert_eq!(learned(), Learned { empty: None, ended: Ended::AtRest, left: Some("p2".to_owned()) });
+            assert_eq!(learned(), Learned { empty: None, ended: Ended::AtRest, left: Some("p2".to_owned()), own: None });
             assert_eq!(w.called("herdr pane close"), 0);
         };
         used(json!({"focused": true, "typed": "xrm -r build"}), json!({}));
@@ -443,12 +462,12 @@ mod tests {
                 files.put("screen-p2", "$ x\nx: not found\n$ ");
             }
         });
-        assert_eq!(learned(), Learned { empty: None, ended: Ended::AtRest, left: Some("p2".to_owned()) });
+        assert_eq!(learned(), Learned { empty: None, ended: Ended::AtRest, left: Some("p2".to_owned()), own: None });
 
         // And with a program in front, it doesn't come to rest.
         let w = world("DIR % {}");
         someone_does(&w, json!({"focused": true, "runs": "vim notes"}), json!({}));
-        assert_eq!(learned(), Learned { empty: None, ended: Ended::Restless, left: Some("p2".to_owned()) });
+        assert_eq!(learned(), Learned { empty: None, ended: Ended::Restless, left: Some("p2".to_owned()), own: None });
         assert_eq!(w.called("herdr pane send-text"), 0);
     }
 
@@ -460,7 +479,7 @@ mod tests {
             files.put("prompt", other);
         });
         let before = w.state().now;
-        assert_eq!(learned(), Learned { empty: None, ended: Ended::Restless, left: Some("p2".to_owned()) });
+        assert_eq!(learned(), Learned { empty: None, ended: Ended::Restless, left: Some("p2".to_owned()), own: None });
         let took = w.state().now - before;
         assert_eq!((took, w.called("herdr pane send-text")), (10.0, 0));
     }
@@ -551,7 +570,7 @@ mod tests {
             (none, "go --back c9\ngo --back c9\nnot there\n", false),
             (none, "", false),
         ];
-        let is_it = |empty: Option<&Empty>| is_only_herdrs("p1", "go --back c9", "not there", empty);
+        let is_it = |empty: Option<&Empty>| is_only_herdrs("p1", "go --back c9", "not there", empty, None);
         for ([before, with_x], now, is) in all {
             let empty = Empty::learn(&Rows::new(before), &Rows::new(with_x));
             let w = world("");

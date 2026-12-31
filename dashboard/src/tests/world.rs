@@ -328,6 +328,11 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
                 let is_new = state.files.text("new-shell").is_some_and(|new| new.trim_end() == *process);
                 Some(Said::text(if is_new { "   00:59\n" } else { "2-00:01:00\n" }))
             }
+            ("ps", ["-ww", "-o", "args=", "-p", which]) => {
+                let is_it = |pid: u32| which.split(',').any(|one| one == pid.to_string());
+                let its = state.processes.iter().filter(|(pid, ..)| is_it(*pid));
+                Some(Said::text(&its.map(|(.., args)| format!("{args}\n")).collect::<String>()))
+            }
             ("ps", ["-p", process, "-o", "args="]) => {
                 let its = state.processes.iter().find(|(pid, ..)| pid.to_string() == *process);
                 Some(its.map_or_else(|| Said::fails(1, ""), |(.., args)| Said::text(&format!("{args}\n"))))
