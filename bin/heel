@@ -16,7 +16,8 @@ source "$(dirname "$self")/installed.sh"
 # shellcheck source=bin/help.sh
 source "$(dirname "$self")/help.sh"
 dashboard="$data/dashboard"
-HEEL_RAN="heel${1:+ $1}"  # for dashboard/fetch.sh: what to run again, if the program can't be had
+HEEL_RAN=heel  # for dashboard/fetch.sh: what to run again, if the program can't be had
+for word in "$@"; do printf -v word %q "$word"; HEEL_RAN+=" $word"; done
 
 # People type config out of habit. The help and the docs name only settings.
 case ${1:-} in config) set -- settings "${@:2}" ;; esac
@@ -50,7 +51,7 @@ if [[ ${1:-} == layout ]]; then
   [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
   open="$dashboard/open.sh"
   [[ -x $open ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again"
-  exec "$open" --folder ${2:+--only "$2"}
+  HEEL_RAN=$HEEL_RAN exec "$open" --folder ${2:+--only "$2"}
 fi
 # `heel resume` brings coordinators and general sessions back after a restart of herdr.
 if [[ ${1:-} == resume ]]; then

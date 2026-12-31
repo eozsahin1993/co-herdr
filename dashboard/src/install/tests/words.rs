@@ -223,3 +223,12 @@ fn a_lead_is_known_by_the_file_of_its_settings() {
         assert_eq!(settings_file(command), file, "{command}");
     }
 }
+
+#[test]
+fn a_path_that_no_link_could_have_is_said() {
+    let w = fresh();
+    let odd = crate::settings::logic::lines::text(b"/home/x/caf\xe9/heel");
+    let ended = install(&odd, &places(&w), &Call::default(), &mut Said::new(false));
+    assert!(matches!(ended, Err(Stop(why, 1)) if why.contains("isn't UTF-8")));
+    assert!(!logic::is_odd("/home/x/café 🎉/heel") && !at(&w, ".local/bin/heel").exists());
+}

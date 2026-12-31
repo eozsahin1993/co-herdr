@@ -199,6 +199,15 @@ only_what_is_missing_is_got() {
   equals "$(grep -c '^brew install' "$FAKE/calls")" 1
 }
 
+# As after a `git pull`: the look says that it would link it in, and leaves the download to after the yes.
+a_look_gets_no_program() {
+  local before bin; machine git; yes_to_all; passes piped
+  bin="$HOME/.local/share/heel/dashboard/bin"; rm -r "$bin"; before=$(snapshot)
+  answers=(); passes piped --dry-run; has "link Heel 0.1.0 in, from ~/.local/share/heel"; has "Only a look"; unchanged
+  answers=("Go ahead?" 'n\r'); exits 1 piped; has "Nothing was changed."; unchanged; [[ ! -e $bin ]] || fail "it got the program"
+  yes; passes piped; all_there
+}
+
 no_changes_nothing() {
   machine git; local before; before=$(snapshot)
   answers=("Go ahead?" 'n\r'); exits 1 piped; has "Nothing was changed."; unchanged
@@ -581,6 +590,7 @@ if [[ $# -gt 0 ]]; then for name in "$@"; do check "$name"; done; finish; fi
 check from_nothing_with_homebrew
 check from_nothing_without_homebrew
 check only_what_is_missing_is_got
+check a_look_gets_no_program
 check no_changes_nothing
 check what_was_typed_before_the_question_is_no_answer
 check without_a_terminal_it_needs_yes

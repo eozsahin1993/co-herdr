@@ -166,6 +166,9 @@ the_program_is_fetched_and_goes_with_the_clone() {
   passes "$clone/install.sh"; has "installed $clone/dashboard/bin/heel-"; fetched "$clone"
   [[ ! -e $clone/dashboard/bin/unused ]] || fail "it doesn't count as installed"
   passes "$clone/install.sh"; has "ok       $clone/dashboard/bin/heel-"
+  # It still does if someone clears what git ignores, and anything but an install gets the program again.
+  rm -r "$clone/dashboard/bin"; passes "$clone/dashboard/show.sh" usage --once; fetched "$clone"
+  [[ ! -e $clone/dashboard/bin/unused ]] || fail "it doesn't count as installed any more"
   # A git pull that changes the program: the next pane gets the new one.
   echo "// changed" >>"$clone/agents/claude-logs.rs"; publish "$clone"
   passes "$clone/dashboard/show.sh" usage --once
@@ -191,6 +194,9 @@ without_the_program_it_says_what_to_do() {
   in_words "Heel's program, which $clone/install.sh needs" "isn't published yet" "CI builds it within minutes" "$clone/dashboard/build.sh"
   in_words "then run this again: $clone/install.sh." "nothing was installed or changed"
   equals "$(snapshot)" "$before"; [[ -e $clone/dashboard/bin/unused ]] || fail "it counts as installed"
+  # The words are looked at before anything is fetched, and are part of what to run again.
+  exits 2 "$clone/install.sh" --dryrun; equals "$out" "usage: ./install.sh [--dry-run] [--main]"
+  exits 1 "$clone/install.sh" --main; has "then run this again: $clone/install.sh --main."
   exits 1 "$clone/dashboard/show.sh" usage --once; has "isn't published yet"
   passes "$clone/dashboard/sidebar.sh" --update; equals "$out" ""   # install.sh has said it already
   has_no_settings "$clone"
@@ -213,8 +219,10 @@ what_the_user_ran_is_named() {
   for command in report usage "settings --once" sidebar "resume app" open help "init --no-repo" key app; do
     # shellcheck disable=SC2086  # its words
     exits 1 "$clone/bin/heel" $command
-    has "missing  Heel's program, which heel ${command%% *} needs: it isn't published yet"; has "then run this again: heel ${command%% *}."
+    has "missing  Heel's program, which heel $command needs: it isn't published yet"; has "then run this again: heel $command."
   done
+  exits 1 "$clone/bin/heel" web "$T/my web"; has "then run this again: heel web $(printf %q "$T/my web")."
+  HERDR_ENV=1 exits 1 "$clone/bin/heel" layout report; has "then run this again: heel layout report."
   # Without heel it's the script itself.
   exits 1 "$clone/skills/heel-watch/quiet.sh"; has "which $clone/skills/heel-watch/quiet.sh needs"
   exits 1 "$clone/skills/heel-settings/settings.sh" show; has "which $clone/skills/heel-settings/settings.sh needs"

@@ -58,6 +58,21 @@ a_first_install_takes_the_latest_release() {
   at "Heel 0.1.0"
 }
 
+# CI publishes main's program some minutes after a change of it. The release that a fresh clone goes to has had its own for long.
+a_first_install_doesnt_wait_for_mains_program() {
+  heel_repo; release v0.1.0; merged one; export HEEL_FETCH_PAUSE=0
+  git -C "$clone" pull -q
+  exits 1 "$clone/install.sh" --main; has "isn't published yet"; equals "$(branch)" main
+  git -C "$clone" commit -q --allow-empty -m mine
+  exits 1 "$clone/install.sh"; equals "$(branch)" main; [[ ! -e $HOME/.local/bin/heel ]] || fail "it installed something"
+  git -C "$clone" reset -q --hard origin/main
+  passes "$clone/install.sh"; has "version  v0.1.0, the latest release, which has a program of its own"
+  at "Heel 0.1.0"; equals "$(readlink "$HOME/.local/bin/heel")" "$clone/bin/heel"
+  # One that is in use from another home stays.
+  git -C "$clone" checkout -q main; new_home "$T/another home"
+  exits 1 "$clone/install.sh"; equals "$(branch)" main
+}
+
 # A clone can be in use from a home that this one knows nothing of, as when someone tries Heel in a
 # throwaway home: a move would change the version under everything that runs from there.
 new_home() { [[ -n $1 ]] || fail "no name for the new home"; export HOME=$1 XDG_CONFIG_HOME="$1/.config"; mkdir -p "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.claude/skills/herdr/SKILL.md"; }
@@ -341,6 +356,7 @@ check an_update_finds_a_program_from_long_ago
 check an_update_never_goes_back
 check an_update_doesnt_fail_by_the_end_of_an_archive
 check a_first_install_takes_the_latest_release
+check a_first_install_doesnt_wait_for_mains_program
 check a_clone_in_use_from_another_home_is_not_moved
 check a_clone_that_cant_be_written_to_is_linked_all_the_same
 check a_first_install_can_stay_on_main

@@ -1,5 +1,7 @@
 //! What is ours of what an install finds, and what of it is gone.
 
+use crate::settings::logic::lines;
+
 /// The theme that all the fixed colors became.
 pub const THEME: &str = "heel-theme.json";
 const FIXED: [&str; 4] = ["heel-blue", "heel-teal", "heel-purple", "heel-amber"];
@@ -21,6 +23,11 @@ pub fn call(words: &[&str]) -> Option<Call> {
         }
     }
     Some(call)
+}
+
+/// Whether that path came here with a stand-in for something that isn't UTF-8. A link to it would lead nowhere.
+pub fn is_odd(path: &str) -> bool {
+    lines::bytes(path) != path.as_bytes()
 }
 
 /// What is at a path.

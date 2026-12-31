@@ -5,7 +5,7 @@
 #   data          the settings in settings.md and projects/, older ones in backup/, links to the role and
 #                 the dashboard, and in state/ what scripts remember
 #   settings_sh   the heel-settings skill's script, for whoever reads or changes a setting
-# and for install.sh, which makes the folder: home_data and new_state.
+# and home_data and new_state, the places of the two folders that an install makes.
 #
 # The folder is ~/.config/heel, or in $XDG_CONFIG_HOME, as herdr's own. Not every program that runs this has the same
 # XDG_CONFIG_HOME, so ~/.config/heel is a link to it then, and counts without one of its own.

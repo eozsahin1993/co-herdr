@@ -18,6 +18,10 @@ pub const NO_HERDR: &str =
 pub const HERDR_IS_OLD: &str =
     "missing  herdr's skill: this herdr can't print it, so it may be too old. Update herdr, then run install.sh again";
 
+pub const ODD_PATH: &str =
+    "install.sh: the path of this clone has something in it that isn't UTF-8, so nothing was installed or \
+                            changed. Rename that folder, then run install.sh again";
+
 pub fn script(here: &str) -> String {
     format!("{here}/install.sh")
 }

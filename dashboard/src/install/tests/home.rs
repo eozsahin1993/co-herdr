@@ -190,7 +190,9 @@ fn a_fixed_color_goes_once_nothing_uses_it() {
     let settings = path(&w, "fix-x.settings.json");
     w.write("fix-x.settings.json", r#"{"theme": "custom:heel-blue", "x": "custom:heel-amber-light-too"}"#);
     let gone = path(&w, "gone.settings.json");
-    w.write(".config/herdr/session.json", &serde_json::json!({"panes": [{"argv": ["--settings", settings, gone]}]}).to_string());
+    // Its name was cut within an emoji, which is still JSON that can be read.
+    let session = serde_json::json!({"name": "NAME", "panes": [{"argv": ["--settings", settings, gone]}]}).to_string();
+    w.write(".config/herdr/session.json", &session.replace("NAME", "fix \\ud83d"));
     let said = would(&w, &[]);
     assert!(
         said.contains("would link ~/.claude/themes/heel-blue.json -> heel-theme.json, as a session still uses it\n"),

@@ -33,12 +33,9 @@ from="${HEEL_PANES_URL:-https://github.com/eozsahin1993/herdr-heel/releases/down
 if [[ ${1:-} == --dry-run ]]; then echo "would download $from for this machine, to $program"; exit 0; fi
 
 again=${HEEL_RAN:-$program_dir/fetch.sh}
-# makes_bin: the folder that it goes to. install.sh leaves that in each clone, and goes by it: the first install from one moves it
-# to the latest release. So where nobody has installed yet, a note in there says so.
-makes_bin() { [[ -d $program_dir/bin ]] || { mkdir -p "$program_dir/bin" && : >"$program_dir/bin/unused"; }; }
 # fail <what happened> <what to do> [<exit status>]
 fail() {
-  { makes_bin && echo "$program_key" >"$program_dir/bin/failed"; } 2>/dev/null || true  # see fetch_failed
+  { mkdir -p "$program_dir/bin" && echo "$program_key" >"$program_dir/bin/failed"; } 2>/dev/null || true  # see fetch_failed
   printf "missing  Heel's program%s: %s\n         %s\n" "${HEEL_RAN:+, which $HEEL_RAN needs}" "$1" "$2" >&2
   exit "${3:-1}"
 }
@@ -54,7 +51,7 @@ esac
 command -v curl >/dev/null || fail "curl isn't installed" "Install curl, then run this again: $again"
 if command -v sha256sum >/dev/null; then sum=(sha256sum); else sum=(shasum -a 256); fi
 
-{ makes_bin && temp=$(mktemp -d "$program_dir/bin/new.XXXXXX"); } 2>/dev/null \
+{ mkdir -p "$program_dir/bin" && temp=$(mktemp -d "$program_dir/bin/new.XXXXXX"); } 2>/dev/null \
   || fail "nothing can be written to $program_dir/bin" "Is that folder yours, and is there room on the disk? Then run this again: $again"
 trap 'rm -rf "$temp"' EXIT
 name="heel-$machine"

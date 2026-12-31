@@ -61,6 +61,9 @@ pub fn run(here: &str, words: &[&str]) -> ! {
 }
 
 fn install(here: &str, to: &Places, call: &Call, said: &mut Said) -> Result<Last, Stop> {
+    if logic::is_odd(here) {
+        return Err(Stop(view::ODD_PATH.to_owned(), 1));
+    }
     let mut install = Install { here, to, dry: call.dry, said };
     if data::is_from_before(to) {
         return install.goes_to_first();

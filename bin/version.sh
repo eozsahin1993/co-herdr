@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced by bin/heel and install.sh: which version of Heel a clone is at, and moving it to
+# Sourced by bin/heel, and by install.sh where it has no program: which version of Heel a clone is at, and moving it to
 # another one. A clone follows one of two things, and which one shows in what it has checked out:
 #   the releases   a version's tag, such as v0.1.0, with no branch
 #   main           the branch main, for work on Heel itself
@@ -187,5 +187,5 @@ update() {
     echo "updated to $now, from: $before${coming:+. $coming}"
     [[ $follow == --main ]] || echo "what's new: $releases_url/tag/$tag"
   fi
-  return "$installed"
+  [[ $installed == 0 ]] || die "linking it in didn't work: see above. Once that's sorted out, run heel update again"
 }

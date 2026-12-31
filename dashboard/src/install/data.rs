@@ -3,7 +3,7 @@
 use super::logic::{is_gone, is_gone_theme, settings_file, At, Found, Lack, THEME};
 use crate::ask::{self, git, github, has, herdr, processes, run_to_its_end, set};
 use crate::installed::Places;
-use crate::system::{are_same, load, place_to_keep};
+use crate::system::{are_same, json, load, place_to_keep};
 use serde_json::Value;
 use std::fs::{self, File};
 use std::io;
@@ -64,7 +64,7 @@ pub fn has_own_work(here: &str) -> bool {
 }
 
 /// Whether this clone was ever installed from. Each install leaves dashboard/bin/ there, which git ignores. But that is there before
-/// the first one too, as fetch.sh puts the program into it: then it also leaves a note, `unused`.
+/// the first one too, as install.sh gets the program into it: then it also leaves a note, `unused`.
 pub fn was_used(here: &str) -> bool {
     let bin = Path::new(here).join("dashboard/bin");
     bin.exists() && !bin.join("unused").exists()
@@ -286,7 +286,7 @@ pub fn what_names_themes(to: &Places) -> Option<Vec<String>> {
     // runs. One whose file is gone with its worktree has no color to lose.
     for kept in herdr::kept() {
         let mut again = vec![];
-        settings_files(&serde_json::from_slice(&fs::read(&kept).ok()?).ok()?, &mut again);
+        settings_files(&json(&fs::read(&kept).ok()?)?, &mut again);
         if again.iter().any(|file| file.exists() && !can_read(file)) {
             return None;
         }
