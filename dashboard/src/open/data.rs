@@ -25,11 +25,12 @@ pub fn plugin() -> String {
     ask::set("HERDR_PLUGIN_ID").unwrap_or("heel".to_owned())
 }
 
-/// The project of that folder. None if it can't be opened.
-pub fn project(folder: &str) -> Option<Project> {
-    let folder = real(folder)?;
-    let Ok(common) = git::At(&folder).common() else { return Some(Project { folder, common: None }) };
-    Some(Project { folder: real(Project::folder_of(&common))?, common: Some(common) })
+/// The project of that folder. None if it can't be opened. It fails if git can't tell whether it's in a repository.
+pub fn project(folder: &str) -> Result<Option<Project>> {
+    let Some(folder) = real(folder) else { return Ok(None) };
+    let common = git::At(&folder).repo()?;
+    let folder = common.as_deref().map_or(Some(folder), |common| real(Project::folder_of(common)));
+    Ok(folder.map(|folder| Project { folder, common }))
 }
 
 /// Its coordinators that are open in herdr.

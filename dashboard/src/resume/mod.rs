@@ -31,10 +31,10 @@ use crate::shared::prompt::Empty;
 use crate::start::Stop;
 use crate::time::now;
 use crate::{coordinator, layout, order, print};
-use data::moves::Move;
+use data::moves::{has_it, is_about_to, Move};
 use data::options::{has_role, options, role, Options, Settings};
 use data::{Front, Turn};
-use logic::{Call, No, Note, Resume, Session, Typed, Where, Wrong};
+use logic::{Call, Cant, No, Note, Resume, Session, Typed, Where, Wrong};
 use std::fmt::Display;
 use std::process::exit;
 use std::sync::{Mutex, PoisonError};
@@ -304,6 +304,20 @@ fn its_resume(session: &Session, folder: &str, said: &mut Said) -> (Resume, bool
 /// be ended. Without Resume, or if something is missing, it becomes the plain one that herdr starts by itself.
 fn back(who: &str, id: &str, said: &mut Said) -> Result<Last, Stop> {
     let talk = Talk::of(id).ok_or_else(|| logic::found_nothing(id, who))?;
+    // A slow shell can run this long after herdr has typed it.
+    let isnt_open = || if stays_open(id) { Err(logic::is_open(who)) } else { Ok(()) };
+    isnt_open()?;
+    let complete = complete(who, &talk, said)?;
+    // That can take seconds, in which another one can have opened it.
+    isnt_open()?;
+    let Some(args) = complete else { return Ok(Last::Becomes(resumes(id))) };
+    // Without its mark it only goes without what settle_in does.
+    let _ = data::marks_back();
+    Ok(Last::Becomes(args))
+}
+
+/// What the complete Claude of that name starts with, in the folder of its conversation, where this goes. None if it can only be plain.
+fn complete(who: &str, talk: &Talk, said: &mut Said) -> Result<Option<Vec<String>>, Stop> {
     let folder = talk.folder();
     if let Some(folder) = &folder {
         ask::enter(folder).map_err(|_| view::cant_enter(folder))?;
@@ -311,15 +325,25 @@ fn back(who: &str, id: &str, said: &mut Said) -> Result<Last, Stop> {
     let folder = folder.or_else(ask::folder).unwrap_or_default();
     let place = git::At(&folder).is_linked().then(|| folder.clone());
     let session = Session { space: String::new(), who: who.to_owned(), place };
-    let plain = || Ok(Last::Becomes(resumes(id)));
     // The user is told of a Resume that can't be read by after_restart.
     if its_resume(&session, &folder, said).1 || !has_role() {
-        return plain();
+        return Ok(None);
     }
-    let Some(options) = its_options(&session, &folder, Some(&talk), said) else { return plain() };
-    // Without its mark it only goes without what settle_in does.
-    let _ = data::marks_back();
-    Ok(Last::Becomes(options.args))
+    Ok(its_options(&session, &folder, Some(talk), said).map(|options| options.args))
+}
+
+/// Whether another session has that conversation, and still does after a few seconds: one can be just ending, or only just writing down
+/// what it has. If herdr doesn't list its panes even then, or what a session has can't be read, it comes back, as nothing else may bring
+/// it. herdr can bring two panes back with the same one: while both are at it, only the one goes on whose pane has the first id, in the order of letters.
+fn stays_open(id: &str) -> bool {
+    let (began, here) = (now(), herdr::pane().unwrap_or_default());
+    loop {
+        let is_open = is_open_elsewhere(id, &here, None, |pane| has_it(pane, id, pane < here.as_str()));
+        if matches!(is_open, Ok(false)) || now() - began > 5.0 {
+            return is_open.unwrap_or(false);
+        }
+        pause(data::MOMENT);
+    }
 }
 
 /// For a Claude that came back like that, once: what belongs around it. It says then what the coordinator is to do next, where errors go,
@@ -451,6 +475,9 @@ impl One<'_> {
         if !typed_there && process.is_none() && !front.is_prompt() {
             return self.left(view::SOMETHING_ELSE, Left::InUse);
         }
+        if !typed_there && process.is_none() && had.is_some_and(|had| is_about_to(&pane, &front, had)) {
+            return self.left(view::comes_up(who, &pane), Left::InUse);
+        }
         let Some(folder) = folder.and_then(|folder| coordinator::real(&folder)) else {
             return self.left(view::NO_FOLDER, Left::Needs);
         };
@@ -464,9 +491,9 @@ impl One<'_> {
             return self.left(view::no_role(&role()), Left::Needs);
         }
         if let Some(talk) = &talk {
-            match is_open_elsewhere(&talk.id(), &pane, process) {
+            match is_open_elsewhere(&talk.id(), &pane, process, |other| has_it(other, &talk.id(), true)) {
                 Ok(false) => {}
-                Ok(true) => return self.left(view::IS_OPEN, Left::Needs),
+                Ok(true) => return self.left(logic::IS_OPEN, Left::Needs),
                 Err(failed) => return self.left(view::may_be_open(&failed), Left::InUse),
             }
             if talk.folder().as_ref() != Some(&folder) {
@@ -489,7 +516,7 @@ impl One<'_> {
             }
             return Ok(Back::Later(words.into_iter().map(str::to_owned).collect()));
         }
-        self.moves(&Its { pane: &pane, folder: &folder, process, had, with_talk: talk.is_some() }, options)
+        self.moves(&Its { pane: &pane, folder: &folder, process, had, talk: talk.as_ref().map(Talk::id) }, options)
     }
 
     fn is_complete(&mut self, pane: &str) -> Back {
@@ -569,7 +596,8 @@ impl One<'_> {
         match &learned.ended {
             Ended::AtRest | Ended::Restless => {}
             Ended::NoRoom => return self.left(view::NO_ROOM, Left::Needs),
-            Ended::Failed(failed) => return self.left(view::no_new_pane(&failed.why), Left::Needs),
+            Ended::Failed(Failed { why: Why::TooLong(_), .. }) => return self.left(view::NEW_PANE_IS_LATE, Left::Needs),
+            Ended::Failed(failed) => return self.left(view::no_new_pane(&failed.why.to_string()), Left::Needs),
         }
         if let Some(pane) = &learned.left {
             self.says(view::probe_stays(pane));
@@ -582,6 +610,9 @@ impl One<'_> {
             folder: its.folder,
             old: its.pane,
             old_closed: false,
+            has_ended: None,
+            talk: its.talk.clone(),
+            had: its.had,
             empty: learned.empty,
             new: None,
             args: options.args,
@@ -602,23 +633,26 @@ impl One<'_> {
             }
             to.awaits_prompt();
         }
-        let at = match to.starts(its.had) {
+        let with_talk = its.talk.is_some();
+        let at = match to.starts() {
             Ok(at) => at,
             Err(cant) => {
                 if to.leaves_new_unused(&cant) {
                     self.puts_away(&mut to);
                 }
-                return self.left(view::not_started(&cant, agent, who, its.process.is_some(), !its.with_talk), Left::Needs);
+                // Then it can be there in a moment.
+                let left = if matches!(cant, Cant::ComesUp(_) | Cant::MayBeOpen(_)) { Left::InUse } else { Left::Needs };
+                return self.left(view::not_started(&cant, agent, who, its.process.is_some(), !with_talk), left);
             }
         };
         let pane = to.pane(at);
         if at == Where::There {
             self.puts_away(&mut to);
         }
-        self.says(view::back(its.with_talk, &options.name, &options.model, &options.effort, at));
+        self.says(view::back(with_talk, &options.name, &options.model, &options.effort, at));
         settle(self.session, &pane, to.empty.as_ref(), self.said);
         if !self.session.is_general() {
-            sets_going(who, if its.with_talk { view::RESTARTED } else { view::STARTED }, self.said);
+            sets_going(who, if with_talk { view::RESTARTED } else { view::STARTED }, self.said);
         }
         Ok(Back::There)
     }
@@ -640,7 +674,8 @@ struct Its<'a> {
     process: Option<i64>,
     /// The conversation that herdr knows of that pane, also if it's gone.
     had: Option<&'a str>,
-    with_talk: bool,
+    /// The one that goes on, if there is one.
+    talk: Option<String>,
 }
 
 #[cfg(test)]

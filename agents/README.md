@@ -78,6 +78,8 @@ says, as from an older Heel.
   Control, a role as system prompt, and, if the project asks, compaction at a set size. `claude-starts.rs` has how all of Claude
   Code's are started, `claude-meets.rs` what it asks the user the first time, and `claude-talks.rs` finds their conversations, and the
   sessions that have them open.
+- **`bin/heel`** has Claude Code's own `claude --resume` written in. If the program is missing and can't be fetched, `heel resume
+  <name> --back <conversation>`, which herdr runs to bring a session back, still does it with that.
 - **The usage pane** shows Claude Code's numbers only. The tokens come from its logs
   (`claude-logs.rs`), the plan limits from its status line (`dashboard/status-line.sh`).
 - **`install.sh`** links the skills into `~/.claude`. The settings are in `~/.config/heel`, for any agent.

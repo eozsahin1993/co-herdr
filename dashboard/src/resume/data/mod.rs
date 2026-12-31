@@ -101,9 +101,20 @@ impl Front {
         prompt::is_shell(&self.its)
     }
 
+    /// Whether the shell in that pane has only just started. None if that can't be told.
+    pub fn has_new_shell(&self) -> Option<bool> {
+        processes::is_new(self.its["shell_pid"].as_i64()?)
+    }
+
     /// Whether that is this very command, typed in that pane.
     pub fn is_this(&self) -> bool {
         self.its["foreground_process_group_id"] == processes::group()
+    }
+
+    /// Whether a `heel resume --back` is at work there, on that conversation.
+    pub fn brings_back(&self, talk: &str) -> bool {
+        let is_it = |one: &Value| Process::words(one).windows(2).any(|words| words[0] == "--back" && words[1] == talk);
+        self.its["foreground_processes"].as_array().is_some_and(|all| all.iter().any(is_it))
     }
 
     /// Whether it's a coordinator or general session with all its options.

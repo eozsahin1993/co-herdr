@@ -111,6 +111,14 @@ fn a_merge_names_its_commit() {
         ("cd /work && gh pr merge 42 --auto".to_owned(), vec![Commit::None]),
         ("gh api -X PUT repos/o/r/pulls/42/merge".to_owned(), vec![Commit::None]),
         ("gh api --method=PUT /repos/o/r/pulls/42/merge".to_owned(), vec![Commit::None]),
+        ("gh pr -R o/r merge 42".to_owned(), vec![Commit::None]),
+        ("gh pr -Ro/r merge 42".to_owned(), vec![Commit::None]),
+        (format!("gh pr --repo o/r merge 42 --match-head-commit {COMMIT}"), vec![named(COMMIT)]),
+        (format!("gh pr --repo=o/r merge --repo x/y --match-head-commit {COMMIT} 42"), vec![named(COMMIT)]),
+        ("gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'".to_owned(), vec![Commit::None]),
+        ("gh api graphql -f id=x -f query='mutation($id: ID!) { enablePullRequestAutoMerge(input: {pullRequestId: $id}) { clientMutationId } }'".to_owned(), vec![Commit::None]),
+        ("gh api graphql -fquery='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }' -f body=x".to_owned(), vec![Commit::None]),
+        ("gh api graphql --raw-field=query='mutation { enqueuePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'".to_owned(), vec![Commit::None]),
         (format!("{merge} && gh pr merge 8 --squash"), vec![named(COMMIT), Commit::None]),
         (format!("gh pr merge 8 --squash; {merge}"), vec![Commit::None, named(COMMIT)]),
         (format!("{merge} && gh pr merge 8 --match-head-commit {OTHER}"), vec![named(COMMIT), named(OTHER)]),
@@ -122,8 +130,19 @@ fn a_merge_names_its_commit() {
         "gh pr merge --help",
         "gh pr merge 42 --disable-auto",
         "gh api repos/o/r/pulls/42/merge",
+        "gh api graphql -f query='{ repository(owner: \"o\", name: \"r\") { pullRequest(number: 42) { merged } } }'",
+        "gh pr -R o/merge view 42",
+        "gh api graphql -f query='{ __type(name: \"mergePullRequestInput\") { name } }'",
+        // It's only talked about: a comment, and a search.
+        "gh api graphql -f query='mutation($b: String!) { addComment(input: {subjectId: \"x\", body: $b}) { clientMutationId } }' -f body='The mutation mergePullRequest(input: x) is refused'",
+        "gh api graphql -Fq='mutation mergePullRequest' -fa='mutation mergePullRequest' --field=b='mutation mergePullRequest' --raw-field=c='mutation: enqueuePullRequest' -f query='query($q: String!) { search(query: $q, type: ISSUE, first: 5) { issueCount } }'",
         r#"echo "gh pr merge 42""#,
     ]);
+    // The next line is a command of its own, whose name looks like an option here.
+    for line in ["-Rcli/gh", "--repo=cli/gh", "-R/gh"] {
+        assert_eq!(in_folder(APP, &format!("gh pr merge 42\n{line}")), Found::Merges(vec![Commit::None]), "{line}");
+        refused(&[&format!("{line}\nrm a")]);
+    }
     // A yes is for that merge alone: the rest of the command is read as ever.
     refused(&[
         &format!("{merge} && git push origin main"),

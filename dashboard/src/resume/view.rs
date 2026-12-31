@@ -1,6 +1,6 @@
 //! What `heel resume` says. A line about a session has its name in front.
 
-use super::logic::{Cant, No, Note, Resume, Typed, Where, Wrong};
+use super::logic::{Cant, No, Note, Resume, Typed, Where, Wrong, IS_OPEN};
 use crate::settings::logic::catalog::{Key, Role};
 use std::fmt::Display;
 
@@ -44,7 +44,6 @@ pub const NO_PANE: &str = "nothing in its workspace is free for it: open a new p
 pub const NOT_YET: &str = "herdr hasn't started its pane yet: run heel resume again in a terminal in a moment";
 pub const SOMETHING_ELSE: &str = "something else runs in its pane: left alone";
 pub const NO_FOLDER: &str = "can't tell which folder it works in: left alone";
-pub const IS_OPEN: &str = "its conversation is open in another session too: close that one first";
 pub const TYPED: &str = "you typed something there that isn't sent yet, so it was left alone: send it or delete it, then run heel resume again in a terminal";
 pub const HAD_ENDED: &str = "left as it is, as it had ended before";
 pub const BUSY: &str = "is being brought back already";
@@ -67,6 +66,12 @@ pub fn no_role(file: &str) -> String {
 
 pub fn may_be_open(why: &impl Display) -> String {
     format!("can't tell whether its conversation is open in another session too, so it was left alone: {why}")
+}
+
+pub fn comes_up(who: &str, pane: &str) -> String {
+    format!(
+        "herdr has typed the command that starts it in pane {pane}, and the shell there hasn't run it yet: if it isn't back in a moment, clear that pane, then run heel resume {who} again in a terminal"
+    )
 }
 
 pub fn another_folder(folder: &str) -> String {
@@ -145,7 +150,9 @@ pub fn not_told(who: &str) -> String {
 
 pub const NO_ROOM: &str = "herdr opened no new pane beside its own, so nothing was changed: is there room for one?";
 
-pub fn no_new_pane(why: &impl Display) -> String {
+pub const NEW_PANE_IS_LATE: &str = "herdr took too long to open a new pane beside its own, so nothing was changed. It may still open: close it then, and run heel resume again in a terminal";
+
+pub fn no_new_pane(why: &str) -> String {
     format!("herdr opened no new pane beside its own, so nothing was changed: {why}")
 }
 
@@ -174,6 +181,9 @@ pub fn not_started(cant: &Cant, agent: &str, who: &str, ended: bool, fresh: bool
         Cant::NameTaken(old) => format!("{ended}herdr still has its name on pane {old}, so it couldn't be started. There may be something of yours in that pane, so it's still open: close it, then {again}"),
         Cant::Typed(pane) => format!("{ended}something may be typed in pane {pane} too, so it wasn't started there: send it or delete it, then {again}"),
         Cant::NoRoom(old) => format!("{ended}something may be typed in pane {old}, and there was no room for another one: make some, then {again}"),
+        Cant::ComesUp(pane) => format!("{ended}something has started in pane {pane} meanwhile, so it wasn't started beside that: if it isn't back in a moment, {again}"),
+        Cant::IsOpen => format!("{ended}{IS_OPEN}, then {again}"),
+        Cant::MayBeOpen(why) => format!("{ended}it wasn't started, as its conversation may be open in another session too: {why}. If it isn't back in a moment, {again}"),
         Cant::NotReady(pane) => format!("{agent} didn't come up ready in pane {pane}. If it asks something there, answer it; if there's only a shell, run heel resume again in a terminal"),
     }
 }

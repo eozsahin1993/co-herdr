@@ -35,9 +35,10 @@ pub fn project(folder: &str, common: Option<String>) -> Option<Project> {
     Some(Project { folder: real(folder)?, common })
 }
 
-/// The git folder that all worktrees of that repository share. None outside one.
-pub fn common(folder: &str) -> Option<String> {
-    git::At(folder).common().ok()
+/// The git folder that all worktrees of that repository share. None outside one. Where git can't tell, nothing may start: without a
+/// repository, a coordinator works in the folder itself.
+pub fn common(folder: &str) -> ask::Result<Option<String>> {
+    git::At(folder).repo()
 }
 
 /// What the project is called in the settings.

@@ -73,9 +73,10 @@ if [[ ${1:-} == open ]]; then
   # shellcheck source=dashboard/binary.sh
   source "$(dirname "$self")/../dashboard/binary.sh"
   if [[ ! -x $program ]]; then
-    # It has to be fetched first. For the key, that is only seen in the window, which goes when this ends.
+    # It has to be fetched first. For the key, that is only seen in the window, which goes when this ends. It opens also
+    # if herdr doesn't say where the user is.
     if [[ -n ${HERDR_PLUGIN_ACTION_ID:-} ]]; then
-      dir=$(jq -r '.focused_pane_cwd // .workspace_cwd // empty' <<<"${HERDR_PLUGIN_CONTEXT_JSON:-null}")
+      dir=$(jq -r '.focused_pane_cwd // .workspace_cwd // empty' <<<"${HERDR_PLUGIN_CONTEXT_JSON:-null}" 2>/dev/null) || dir=""
       exec herdr plugin pane open --plugin "${HERDR_PLUGIN_ID:-heel}" --entrypoint open --cwd "${dir:-$HOME}" >/dev/null
     fi
     if ! "$program_dir/fetch.sh" >&2; then

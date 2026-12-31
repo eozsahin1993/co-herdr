@@ -87,6 +87,18 @@ fn is_with_x(prompt: &str, line: &str) -> bool {
     })
 }
 
+/// Whether a command that begins like that, and has that in it, was typed in a pane and its shell hasn't read it yet. Then it's the last
+/// thing there. Or it has a line for itself, from before the first prompt, and what the shell says while it starts comes below. Once it's
+/// read, it's there again, behind a prompt, which can have something on the right too. None if there is no such command.
+pub fn is_waiting(text: &str, begins: &str, has: &str) -> Option<bool> {
+    let rows: Vec<&str> = text.lines().map(|row| row.trim_end_matches(is_space)).filter(|row| !row.is_empty()).collect();
+    let begins_at = |row: &str| row.find(begins).filter(|from| row[*from..].contains(has));
+    let (at, from) = rows.iter().enumerate().rev().find_map(|(at, row)| Some((at, begins_at(row)?)))?;
+    // An agent that ends can say it too, below a line that leads to it.
+    let is_said = at > 0 && rows[at - 1].ends_with(':');
+    Some(at + 1 == rows.len() || from == 0 && !is_said)
+}
+
 /// Whether all there is in a pane comes from herdr, which typed that command there, and got that answer: nothing else, but the same
 /// prompt before and after, and over the first one what a new pane has there too.
 pub fn is_only(text: &str, command: &str, answer: &str, empty: Option<&Empty>) -> bool {
