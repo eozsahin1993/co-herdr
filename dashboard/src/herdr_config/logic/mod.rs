@@ -12,6 +12,23 @@ pub enum Cant {
     WriteFolder,
 }
 
+/// Why a change didn't get into it, and what is left of it then.
+#[derive(Debug, PartialEq)]
+pub struct Unwritten {
+    pub why: String,
+    pub left: Left,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Left {
+    /// It wasn't touched, or there was none.
+    AsItWas,
+    /// It has its old content again. That is also in this file beside it.
+    Back(String),
+    /// Its old content is only in this file beside it.
+    OnlyIn(String),
+}
+
 /// herdr's config, as it is.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Config {

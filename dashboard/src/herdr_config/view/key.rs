@@ -1,8 +1,7 @@
 //! `heel key`
 
 use super::super::logic::key::{No, Wrong};
-use super::RELOAD;
-use std::fmt::Display;
+use super::{Unwritten, RELOAD};
 
 pub const NO_HERDR: &str = "heel: herdr isn't installed";
 pub const NO: &str = "No key. For one later: heel key --write";
@@ -63,8 +62,8 @@ pub fn removed(path: &str, kept: Option<&str>) -> String {
     format!("Took the key out of {path}{}", and_kept(kept))
 }
 
-pub fn cant_write(path: &str, why: &impl Display) -> String {
-    format!("heel: couldn't write {path}: {why}")
+pub fn cant_write(path: &str, unwritten: &Unwritten) -> String {
+    format!("heel: {}", super::unwritten(path, unwritten))
 }
 
 /// `cant` is why, where it can't be changed at all.

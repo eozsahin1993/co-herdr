@@ -1,7 +1,7 @@
 //! `heel sidebar`
 
 use super::super::logic::sidebar::{lines, Old, BEGINS, NAMES, STATUS, WIDTH, WORKING};
-use super::{Cant, RELOAD};
+use super::{Cant, Unwritten, RELOAD};
 use std::fmt::Display;
 
 pub const NO_HERDR: &str = "sidebar: herdr isn't installed";
@@ -104,8 +104,8 @@ pub fn untried(why: &impl Display) -> String {
     format!("sidebar: the new lines couldn't be tried out: {why}")
 }
 
-pub fn cant_write(path: &str, why: &impl Display) -> String {
-    format!("sidebar: couldn't write {path}: {why}")
+pub fn cant_write(path: &str, unwritten: &Unwritten) -> String {
+    format!("sidebar: {}", super::unwritten(path, unwritten))
 }
 
 pub fn kept(as_: &str) -> String {
