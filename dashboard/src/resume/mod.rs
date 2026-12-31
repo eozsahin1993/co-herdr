@@ -353,7 +353,7 @@ fn stays_open(id: &str) -> Option<Elsewhere> {
 }
 
 /// How long that may take. Its hook ends after 180 seconds, and then the coordinator wouldn't hear that it's back.
-const SETTLES: Duration = Duration::from_secs(120);
+const SETTLES: Duration = Duration::from_secs(110);
 
 /// For a Claude that came back like that, once: what belongs around it. It says then what the coordinator is to do next, where errors go,
 /// and ends with 2, as a hook does that wakes it.

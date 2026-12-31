@@ -641,3 +641,13 @@ fn what_belongs_to_it_comes_once() {
     }
     assert!(crate::state().join("one").exists());
 }
+
+#[test]
+fn a_general_session_doesnt_wait_for_a_dashboard() {
+    let w = is_back();
+    w.write("heel/state/back/4711", "");
+    let began = now();
+    assert_eq!(settles("web-general"), (Last::Ends(0), String::new()));
+    assert!(now() - began < 5.0, "{}", now() - began);
+    not_called(&w, &["~/.local/bin/heel report"]);
+}
