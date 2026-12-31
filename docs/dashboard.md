@@ -119,7 +119,7 @@ The first of these that is true:
 Below a row is what the lead asks, or the title of its session while it works. Once it has [handed over](how-it-works.md#waiting),
 it's its line for you, or what is in its way if it's `stuck`. That's in the lead's own words, so it's in quotes and in grey, behind
 `its lead:`. It's gone as soon as the lead goes on or ends, or the branch has another commit. `stuck` also stays while the lead hasn't
-read yet what the coordinator answered, and is gone once the topic is merged.
+read yet what the coordinator answered. Once the topic is merged, it's only `stuck` if the lead handed that over after the merge.
 
 Only `stuck` depends on an agent saying so. If a topic is `stuck`, `to check`, `to merge`, `waiting` or `queued` and no coordinator runs, the title says so.
 
@@ -266,7 +266,7 @@ same as a list, and the pane opens again if it was closed:
 **website** · 3 open · 1 needs you
 
 - **fix-login-timeout**: needs you for 4m · no pull request yet
-- **fix-token-refresh**: your review for 1h 35m · #42 CI passed · its lead: "People stay signed in when they come back."
+- **fix-token-refresh**: your review for 1h 35m · #42 CI passed · its lead: `"People stay signed in when they come back."`
 - **feat-export-csv**: working for 12m · no pull request yet · +2 workers
 
 **Merged**

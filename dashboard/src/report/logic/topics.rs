@@ -391,3 +391,24 @@ fn filled(mut stages: Vec<Stage>) -> Vec<Stage> {
     }
     stages
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Git knows no time of it, so all was before.
+    #[test]
+    fn what_is_merged_without_github_waits_for_nobody() {
+        let remote = Remote { github: false, ..Remote::default() };
+        let known = Known { repo: true, remote, ..Known::default() };
+        let topic = |state, work| {
+            let gave = Some(Gave { state, at: 5.0, words: "In the way".to_owned() });
+            Watched { status: Some("idle".to_owned()), branch: "feat/a".to_owned(), work, gave, ..Watched::default() }
+        };
+        for (work, waits) in [(Work::Open, true), (Work::Merged, false)] {
+            let stuck = topic(State::Stuck, work);
+            assert_eq!(stuck.at(&known.far(&stuck)) == At::Stuck, waits);
+            assert_eq!(known.ready(&topic(State::Ready, work)).is_some(), waits);
+        }
+    }
+}

@@ -1396,14 +1396,18 @@ fn what_is_merged_isnt_stuck() {
     w.topic("w1", "feat/a", "idle");
     w.agent("w1:p1", json!({"terminal_title_stripped": "Its title"}));
     w.commit("feat/a");
-    w.merged("feat/a", 1, at_head(&w, "feat/a", json!({"mergedAt": "2026-03-10T00:00:05Z"})));
     hands_over(&w, "feat/a", "stuck", json!({"open": "In the way"}));
-    w.report(80, 30);
-    w.row_has("feat-a", " idle ");
-    w.row_has("feat-a", "●━━━━━━━●");
-    w.has("    Its title");
-    w.lacks("In the way");
-    w.lacks("stuck");
+    // Without a time that can be read, it was before that too.
+    for at in ["some day", "2026-03-10T00:00:05Z"] {
+        w.list("pulls").clear();
+        w.merged("feat/a", 1, at_head(&w, "feat/a", json!({"mergedAt": at})));
+        w.report(80, 30);
+        w.row_has("feat-a", " idle ");
+        w.row_has("feat-a", "●━━━━━━━●");
+        w.has("    Its title");
+        w.lacks("In the way");
+        w.lacks("stuck");
+    }
     // It went on in that branch, and that is in the way of something new.
     w.commit("feat/a");
     hands_over(&w, "feat/a", "stuck", json!({"at": BEGIN + 9.0, "open": "In the way"}));
