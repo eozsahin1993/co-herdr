@@ -1,4 +1,4 @@
-use super::super::logic::sidebar::{lines, STATUS};
+use super::super::logic::sidebar::{lines, STATUS, STUCK};
 use super::super::{Done, Stop};
 use super::*;
 use std::os::unix::fs::symlink;
@@ -20,10 +20,20 @@ fn wrong(text: &str, status: i32) -> Done {
     Err(Stop::Wrong(text.to_owned(), status))
 }
 
-/// The lines as they were with the machine behind the name in a narrower sidebar, with a setting of the user's among them.
+const ABOUT: &str = "# Heel: names only, and under a lead what it waits on you for, that it's ready or stuck, or how long it has worked, while the report runs.";
+const OLD_ABOUT: &str =
+    "# Heel: names only, and under a lead what it waits on you for or how long it has worked, while the report runs.";
+
+/// The lines as they were before $stuck.
+fn before_stuck() -> String {
+    let old = format!("{OURS}\n{}\n", lines()).replace(&format!("{STUCK}\n"), "").replace(ABOUT, OLD_ABOUT);
+    assert!(!old.contains("stuck") && old.contains(OLD_ABOUT));
+    old
+}
+
+/// The same from when they had the machine behind the name in a narrower sidebar, with a setting of the user's among them.
 fn before_project() -> String {
-    let with = format!("{OURS}\n{}\n", lines());
-    let old = with.replace(NAMES, MACHINE).replace("sidebar_width = 32", "sidebar_width = 28\nsidebar_max_width = 60");
+    let old = before_stuck().replace(NAMES, MACHINE).replace("sidebar_width = 32", "sidebar_width = 28\nsidebar_max_width = 60");
     assert!(!old.contains("$project") && old.contains("\"machine\"") && old.contains("width = 28"));
     old
 }
@@ -57,6 +67,11 @@ fn difference(old: &str, new: &str) -> Vec<String> {
         all.lines().filter(|line| is_new(line)).map(|line| format!("{sign} {line}")).collect()
     };
     [only('<', old, new), only('>', new, old)].concat()
+}
+
+/// Those, as `difference` has them.
+fn changed(gone: &[&str], come: &[&str]) -> Vec<String> {
+    gone.iter().map(|line| format!("< {line}")).chain(come.iter().map(|line| format!("> {line}"))).collect()
 }
 
 fn count(text: &str, line: &str) -> usize {
@@ -102,11 +117,10 @@ fn write_adds_it_after_the_users_lines_and_keeps_a_backup() {
     assert_eq!(fs::metadata(backup(&config)).unwrap().permissions().mode() & 0o777, 0o600);
     let new = read(&config);
     assert_eq!(new, format!("{own}\n\n{}\n", lines()));
-    assert!(lines().starts_with(
-        "# Heel: names only, and under a lead what it waits on you for or how long it has worked, while the report runs.\n"
-    ));
+    assert_eq!(lines().lines().next(), Some(ABOUT));
     has(&new, &["{ token = \"state_text\""]);
-    lacks(&new, "fg ="); // a fixed color doesn't follow herdr's theme
+    // A fixed color doesn't follow herdr's theme: only one that herdr has no other way for.
+    assert_eq!(new.lines().filter(|line| line.contains("fg =")).collect::<Vec<_>>(), [STUCK]);
     assert_eq!(w.files().text("checked"), Some(new.clone()), "herdr checked something else");
     assert_eq!(sidebar(&["--write"]), format!("sidebar: {path} has these lines already: nothing to do"));
     assert_eq!(read(&config), new);
@@ -127,6 +141,7 @@ fn lines_with_fixed_colors_are_updated() {
              sidebar: updated the lines in {0}.\n\
              sidebar: They now have the colors of herdr's theme, and follow it.\n\
              sidebar: In the agents list, the project is now behind the name of each lead, and the machine is gone.\n\
+             sidebar: In the agents list, a lead that is stuck now says so, in red.\n\
              sidebar: To see them, press Ctrl-C in each open report and run heel layout there, then run: herdr server reload-config",
             config.display()
         )
@@ -134,8 +149,8 @@ fn lines_with_fixed_colors_are_updated() {
     assert_eq!(read(backup(&config)), old);
     let new = read(&config);
     assert_eq!(w.files().text("checked"), Some(new.clone()), "herdr checked something else");
-    let lines = ["< ", MACHINE, "< ", NEED, "< ", "sidebar_width = 28", "> ", NAMES, "> ", STATUS, "> ", "sidebar_width = 32"];
-    assert_eq!(difference(&old, &new), lines.chunks(2).map(<[&str]>::concat).collect::<Vec<_>>());
+    let (gone, come) = ([OLD_ABOUT, MACHINE, NEED, "sidebar_width = 28"], [ABOUT, NAMES, STATUS, STUCK, "sidebar_width = 32"]);
+    assert_eq!(difference(&old, &new), changed(&gone, &come));
     has(&sidebar(&["--write"]), &["nothing to do"]);
     // Colors that were changed by hand since, as for another theme, are still in a line of ours.
     is_now(&config, &old.replace("#f7768e", "#F00"));
@@ -153,7 +168,7 @@ fn lines_from_before_the_working_leads_are_updated() {
     // Only the comment, the names, the row with $need, and the width.
     assert_eq!(difference(&old, &new).iter().filter(|line| line.starts_with('<')).count(), 4);
     assert_eq!(count(&new, STATUS), 1);
-    assert_eq!(after(&new, STATUS), "  [\"$working\"],");
+    assert_eq!((after(&new, STATUS), after(&new, STUCK)), (STUCK, "  [\"$working\"],"));
     assert_eq!(after(&new, "[ui.sidebar.agents]"), "row_gap = 1");
     assert_eq!(count(&new, "sidebar_max_width = 60"), 1);
     has(&sidebar(&["--write"]), &["nothing to do"]);
@@ -185,8 +200,8 @@ fn the_project_takes_the_place_of_the_machine_once() {
     has(&said, &["updated the lines in", "the project is now behind the name"]);
     lacks(&said, "colors of herdr");
     assert_eq!(read(backup(&config)), old);
-    let changed = [format!("< {MACHINE}"), "< sidebar_width = 28".into(), format!("> {NAMES}"), "> sidebar_width = 32".into()];
-    assert_eq!(difference(&old, &read(&config)), changed);
+    let (gone, come) = ([OLD_ABOUT, MACHINE, "sidebar_width = 28"], [ABOUT, NAMES, STUCK, "sidebar_width = 32"]);
+    assert_eq!(difference(&old, &read(&config)), changed(&gone, &come));
     assert_eq!(sidebar(&["--update"]), "");
     has(&sidebar(&["--write"]), &["nothing to do"]);
     assert_eq!(beside(&config), ["config.toml", "config.toml.before-heel"]);
@@ -204,13 +219,80 @@ fn the_project_takes_the_place_of_the_machine_once() {
     has(&sidebar(&["--write"]), &["nothing to do"]);
 }
 
+#[test]
+fn the_row_for_a_stuck_lead_comes_once() {
+    let old = before_stuck();
+    let (_w, config) = world(&old);
+    let path = config.display();
+    has(&sidebar(&["--update", "--dry-run"]), &["This would change in it", STUCK]);
+    untouched(&config, &old);
+    assert_eq!(
+        sidebar(&["--update"]),
+        format!(
+            "sidebar: kept the old config as {path}.before-heel\n\
+             sidebar: updated the lines in {path}.\n\
+             sidebar: In the agents list, a lead that is stuck now says so, in red.\n\
+             sidebar: To see them, press Ctrl-C in each open report and run heel layout there, then run: herdr server reload-config"
+        )
+    );
+    let new = read(&config);
+    assert_eq!(new, format!("{OURS}\n{}\n", lines()));
+    assert_eq!(difference(&old, &new), changed(&[OLD_ABOUT], &[ABOUT, STUCK]));
+    assert_eq!(sidebar(&["--update"]), "");
+    has(&sidebar(&["--write"]), &["nothing to do"]);
+    // Rows of the user's own stay, and so do the ends of lines as on Windows.
+    let own =
+        old.replace(NAMES, "  [\"workspace\"],").replace("  [\"$working\"],", "  [\"tab\", \"$working\"],").replace('\n', "\r\n");
+    is_now(&config, &own);
+    sidebar(&["--update"]);
+    assert_eq!(difference(&own, &read(&config)), changed(&[OLD_ABOUT], &[ABOUT, STUCK]));
+    assert_eq!(read(&config).matches("\r\n").count(), own.matches('\n').count() + 1);
+    // In a color of the user's own it's there too.
+    let own = new.replace("#e64553", "#f00");
+    is_now(&config, &own);
+    assert_eq!(sidebar(&["--update"]), "");
+    has(&sidebar(&["--write"]), &["nothing to do"]);
+    untouched(&config, &own);
+}
+
+/// Nor where the row that it goes below isn't ours any more, or it can't be known whether it was there.
+#[test]
+fn it_doesnt_come_back_for_one_who_took_it_out() {
+    let (_w, config) = world("");
+    let new = format!("{OURS}\n{}\n", lines());
+    for own in [
+        new.replace(&format!("{STUCK}\n"), ""),
+        new.replace(STUCK, &format!("  # {}", STUCK.trim_start())),
+        before_stuck().replace(STATUS, "  [\"state_text\"],"),
+        before_stuck().replace(OLD_ABOUT, "# mine"),
+    ] {
+        is_now(&config, &own);
+        assert_eq!(sidebar(&["--update"]), "", "{own}");
+        assert_eq!(
+            sidebar(&["--write"]),
+            format!(
+                "sidebar: {} has these lines, but the row with $stuck isn't there, so it stays as it is.\n\
+                 For the leads that are stuck, put this below the row with state_text by hand:\n\n{STUCK}\n\n\
+                 Then run: herdr server reload-config",
+                config.display()
+            )
+        );
+        untouched(&config, &own);
+    }
+    let own = before_stuck().replace(OLD_ABOUT, "# mine").replace(NAMES, "  [\"workspace\"],");
+    is_now(&config, &own);
+    let said = sidebar(&["--write"]);
+    has(&said, &["the row with the names was changed, and the one with $stuck isn't there", STUCK, NAMES]);
+    untouched(&config, &own);
+}
+
 /// So does ours with the machine put back behind the project.
 #[test]
 fn a_row_with_the_names_that_the_user_changed_stays() {
     let (_w, config) = world("");
     let with_both = r#"  ["state_icon", { token = "workspace", bold = true }, "$project", { token = "machine", rules = [{ equals = "Local", hide = true }] }],"#;
     for own in [r#"["state_icon", "workspace", "machine"],"#, with_both, &format!("  # {MACHINE}")] {
-        let text = before_project().replace(MACHINE, own);
+        let text = format!("{OURS}\n{}\n", lines()).replace(NAMES, own);
         is_now(&config, &text);
         assert_eq!(sidebar(&["--update"]), "", "{own}");
         let said = sidebar(&["--write"]);

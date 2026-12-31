@@ -120,6 +120,7 @@ Below a row is what the lead asks, or the title of its session while it works. O
 it's its line for you, or what is in its way if it's `stuck`. That's in the lead's own words, so it's in quotes and in grey, behind
 `its lead:`. It's gone as soon as the lead goes on or ends, or the branch has another commit. `stuck` also stays while the lead hasn't
 read yet what the coordinator answered. Once the topic is merged, it's only `stuck` if the lead handed that over after the merge.
+Without GitHub nobody knows when that was, so there it's `stuck` again only once the branch has a new commit.
 
 Only `stuck` depends on an agent saying so. If a topic is `stuck`, `to check`, `to merge`, `waiting` or `queued` and no coordinator runs, the title says so.
 
@@ -236,6 +237,8 @@ All colors are those of your herdr theme, with what you set in `[theme.custom]`.
 
 What can't follow:
 
+- **The red `stuck` in herdr's agents list**: herdr takes only a fixed color for such words. It's one that can be read on each
+  of its themes, light and dark. To have another, change it in herdr's config: `heel update` leaves it.
 - **The dots in herdr's bar**, 🟢 🟡 🔴: herdr takes no colors there, so these are characters with colors of their own.
 - **A herdr theme that is newer than your Heel**: the panes use your terminal's colors, and the report names the theme.
   `heel update` brings its colors, once a version has them.
@@ -314,6 +317,9 @@ and windows work as always.
  ○ fix-signup-form · shop
    #42 for your review
 
+ ○ feat-dark-mode · website
+   #38 stuck
+
  ● feat-export-csv · website
    working · 12m
 ```
@@ -321,9 +327,9 @@ and windows work as always.
 - **Machines**: only names, in a narrow sidebar.
 - **Agents**: what waits on you, and on a second line for what, in the color of its dot: red, or for a review teal, and
   green once you have looked at that agent. A worker that waits shows under its topic's name, and a click goes to its
-  question. Below that, the leads that handed over as ready and that the coordinator has to go on with: `#42 ready`. And then
-  those that work, with for how long, by the minute. Everything else is only under Machines, and a lead that is `stuck`
-  is so only in the report.
+  question. Below that, the leads that have handed over and that the coordinator has to go on with: first the ones that are stuck,
+  `#38 stuck` in red, then `#42 ready`. The dot of a stuck one is teal or green, as herdr only knows that its turn is over. And
+  then those that work, with for how long, by the minute. Everything else is only under Machines.
 - **Projects**: the list has the leads of all projects, so each has its project behind its name. If both don't fit, the
   project is cut to what the name leaves, but never below its first letters: `feat-order-history-p… · sho…`. That goes by
   `sidebar_width` in herdr's config: with a sidebar you dragged wider, it stays cut. A session that isn't Heel's has
@@ -341,10 +347,11 @@ heel sidebar --write   # adds them, and keeps a backup of the config
 ```
 
 A config with `[ui]`, sidebar or `[theme.custom]` settings of its own is left alone, and you get the lines to add by hand.
-With several machines, run it on each. If the lines of an earlier Heel are there, with fixed colors or without the
-project, `heel update` replaces them once and keeps a backup. With the project, the sidebar gets 32 columns, if it still has
-our earlier 28. It changes no other line, and none of ours that you changed. If those still have the fixed colors, it says
-what to put there.
+With several machines, run it on each. If the lines of an earlier Heel are there, with fixed colors, or without the
+project or the row for a stuck lead, `heel update` puts them right once and keeps a backup. With the project, the sidebar gets 32
+columns, if it still has our earlier 28. It changes no other line, and none of ours that you changed. If those still have the fixed
+colors, it says what to put there. Until the row for a stuck lead is there, only the report says that one is stuck. If you take
+that row out, or put the lines in by hand without the comment above them, it isn't added: `heel sidebar` says what to put where.
 
 All this comes from the report. While it runs, it sets the filter of herdr's agents list, called `active`, again every
 minute, in place of any other you choose there. About 15 seconds after it stops, the second lines and the leads that

@@ -71,7 +71,7 @@ fn sidebar(words: &[&str]) -> Done {
     let old = match plan(&config, only_ours) {
         Plan::Nothing => return Ok(String::new()),
         Plan::AreThere => return Ok(view::are_there(path)),
-        Plan::OwnNames => return Ok(view::has_own_names(path)),
+        Plan::OwnRows(old) => return Ok(view::has_own_rows(path, old)),
         Plan::OwnSettings { has_stage } => return Ok(view::has_own_settings(path, has_stage)),
         Plan::Add => None,
         Plan::Update(old) => Some(old),

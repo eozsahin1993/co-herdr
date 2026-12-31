@@ -1,15 +1,15 @@
-//! The lines for herdr's own sidebar and bar: only names, in the agents list what waits on the user, and below it the leads that
-//! work, with a second line that says for what or how long, and the plan limits at the right of the tabs. The report sends what the
-//! sidebar shows while it runs, and herdr shows it only with these lines.
+//! The lines for herdr's own sidebar and bar: only names, in the agents list what waits on the user, below it the leads that
+//! have handed over, and then those that work, each with a second line that says more, and the plan limits at the right of the tabs.
+//! The report sends what the sidebar shows while it runs, and herdr shows it only with these lines.
 //!
-//! No line has a color: herdr takes only a fixed one there, which wouldn't follow its theme.
+//! No line but the one for a stuck lead has a color: herdr takes only a fixed one there, which doesn't follow its theme.
 
 use super::{split, Config};
 
 /// How ours are found.
 pub const BEGINS: &str = "# Heel: names only";
 const ABOUT: &str =
-    "# Heel: names only, and under a lead what it waits on you for or how long it has worked, while the report runs.";
+    "# Heel: names only, and under a lead what it waits on you for, that it's ready or stuck, or how long it has worked, while the report runs.";
 /// The project is behind the lead's name, cut by the report to what that leaves, as herdr would cut both. No machine: herdr
 /// has its name on every row once a second one is saved, also with all agents on one, and a rule can't see that.
 pub const NAMES: &str = r#"  ["state_icon", { token = "workspace", bold = true }, "$project"],"#;
@@ -21,6 +21,9 @@ pub const WIDTH: &str = "sidebar_width = 32";
 /// writes state_text in the color its theme has for the agent's status. Its own words for that stay hidden.
 /// The comment behind it is for a report from before an update that still runs: it looks for that word here.
 pub const STATUS: &str = r#"  [{ token = "state_text", rules = [{ equals = "blocked", hide = true }, { equals = "working", hide = true }, { equals = "done", hide = true }, { equals = "idle", hide = true }] }],  # in place of $need"#;
+/// Not in state_text, as the status of a stuck lead is never red. herdr takes no color of its theme here, only a fixed one: this red
+/// has a contrast of at least 3 on the background of each of its themes, light and dark, as their own reds have.
+pub const STUCK: &str = r##"  [{ token = "$stuck", fg = "#e64553" }],"##;
 pub const WORKING: &str = r#"  ["$working"],"#;
 
 pub fn lines() -> String {
@@ -34,6 +37,7 @@ row_gap = 1
 rows = [
 {NAMES}
 {STATUS}
+{STUCK}
 {WORKING}
 ]
 
@@ -90,6 +94,8 @@ pub struct Old {
     pub status: bool,
     /// And $working isn't, which goes below it.
     pub working: bool,
+    /// The row with $stuck isn't, which goes right below the one for the status.
+    pub stuck: bool,
     /// The row with the names has the machine, and not the project.
     pub project: bool,
 }
@@ -99,8 +105,8 @@ pub enum Plan {
     /// Not even a word.
     Nothing,
     AreThere,
-    /// They're there, but the user changed the row with the names.
-    OwnNames,
+    /// They're there, but the user changed the row with the names, or has none for a stuck lead.
+    OwnRows(Old),
     /// There are settings of the user's own where ours would go, and maybe lines of a Heel from before all of these.
     OwnSettings {
         has_stage: bool,
@@ -111,20 +117,21 @@ pub enum Plan {
 
 pub fn plan(config: &Config, only_ours: bool) -> Plan {
     let has = |text: &str| config.lines().any(|line| !is_comment(line) && line.contains(text));
-    let has_project = has(r#""$project""#);
-    let old = Old {
-        status: has(r#""$need""#),
-        working: !has("$working"),
-        project: !has_project && config.lines().any(|line| line.trim_end_matches('\r') == OLD_NAMES),
-    };
-    let is_whole = !old.working && has("state_text");
-    if old.status || old.project && is_whole {
-        return Plan::Update(Old { working: old.status && old.working, ..old });
+    let is_there = |ours: &str| config.lines().any(|line| line == ours);
+    let (status, working) = (has(r#""$need""#), !has("$working"));
+    let lacks = Old { project: !has(r#""$project""#), stuck: !has(r#""$stuck""#), ..Old::default() };
+    // By the comment, so that one who takes that row out doesn't get it again with the next update.
+    let is_before_stuck = config.lines().any(|line| line.starts_with(BEGINS) && line != ABOUT);
+    let stuck = lacks.stuck && (status || is_before_stuck && is_there(STATUS));
+    let old = Old { project: lacks.project && is_there(OLD_NAMES), stuck, ..lacks };
+    let is_whole = !working && has("state_text");
+    if status || (old.project || old.stuck) && is_whole {
+        return Plan::Update(Old { status, working: status && working, ..old });
     }
     match () {
         () if only_ours => Plan::Nothing,
-        () if is_whole && has_project => Plan::AreThere,
-        () if is_whole => Plan::OwnNames,
+        () if is_whole && lacks == Old::default() => Plan::AreThere,
+        () if is_whole => Plan::OwnRows(lacks),
         () if config.lines().any(is_in_the_way) => {
             Plan::OwnSettings { has_stage: config.lines().any(|line| line.contains("$stage")) }
         }
@@ -162,9 +169,15 @@ pub fn updated(config: &Config, old: Old) -> Option<String> {
         } else if is_old_status(line) {
             found += 1;
             say(STATUS);
+            if old.stuck {
+                say(STUCK);
+            }
             if old.working {
                 say(WORKING);
             }
+        } else if old.stuck && !old.status && line == STATUS {
+            say(STATUS);
+            say(STUCK);
         } else if line.contains(r#""$need""#) && !is_comment(line) {
             return None; // a line that is not ours any more
         } else {

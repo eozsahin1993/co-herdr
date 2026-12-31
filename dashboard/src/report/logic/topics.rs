@@ -315,8 +315,14 @@ impl Known {
         (far.turn == Some(Turn::You)).then_some(Need::Review(far.pull))
     }
 
-    /// What the coordinator has to go on with, as its lead has handed it over as ready, if its row says nothing else. Not one that is
-    /// stuck: herdr has these words in the color of its lead's status, so that would never be red.
+    /// If it's stuck, as its row says it. That is for the coordinator first too.
+    pub fn stuck(&self, topic: &Watched) -> Option<Side<'static>> {
+        let far = self.far(topic);
+        // The pull request that it's stuck with, so not one from before that is merged.
+        (topic.at(&far) == At::Stuck).then_some(Side::Stuck(far.pull.filter(|_| far.merged.is_none())))
+    }
+
+    /// What the coordinator has to go on with, as its lead has handed it over as ready, if its row says nothing else.
     pub fn ready(&self, topic: &Watched) -> Option<Side<'static>> {
         let far = self.far(topic);
         let goes_on = matches!(topic.at(&far), At::Turn(Turn::Check | Turn::Merge) | At::Other(_)) && far.merged.is_none();

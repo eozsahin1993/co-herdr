@@ -229,6 +229,8 @@ pub enum Side<'a> {
     Need(Need),
     /// Its lead has handed it over as ready, with the pull request, if there is one.
     Ready(Option<i64>),
+    /// It has handed over that it can't go on by itself. The same.
+    Stuck(Option<i64>),
     /// For how many seconds its lead has worked.
     Working(f64),
     /// The project, behind the lead's name, in a sidebar with so many columns.

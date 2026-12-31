@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Fit herdr's own sidebar and bar to Heel: the lines herdr's config needs for it.
-# Only names in the sidebar, in its agents list what waits on you and below it the leads that
-# work, with a second line that says for what or how long, and the plan limits at the right of
-# the tabs. The report sends what the sidebar shows while it runs, and herdr shows it only with
-# these lines.
+# Only names in the sidebar, in its agents list what waits on you, below it the leads that have
+# handed over, and then those that work, each with a second line that says more, and the plan
+# limits at the right of the tabs. The report sends what the sidebar shows while it runs, and
+# herdr shows it only with these lines.
 #
 #   sidebar.sh            shows what would be added, and changes nothing
 #   sidebar.sh --write    adds it, and keeps the old config as <name>.before-heel
@@ -14,7 +14,8 @@
 # A config with [ui], [ui.sidebar] or [theme.custom] settings of its own is never changed:
 # it says what to add by hand. But in one with the lines of an earlier Heel, those are replaced.
 #
-# No line has a color: herdr takes only a fixed one there, which wouldn't follow its theme.
+# No line but the one for a stuck lead has a color: herdr takes only a fixed one there, which
+# doesn't follow its theme.
 #
 # The program does it: src/herdr_config/. This only runs it.
 set -euo pipefail
