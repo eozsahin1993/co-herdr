@@ -47,6 +47,24 @@ fn only_a_clear_on_or_no_line_brings_it_back_by_itself() {
     assert!(has_ended(&w));
 }
 
+/// So what is set for all projects counts, or else that it comes back.
+#[test]
+fn a_line_for_it_without_a_value_is_as_if_it_werent_there() {
+    for (own, all, is_off) in [
+        ("- Resume:", "- Resume: off", true),
+        ("- Resume:\n- Resume: off", "", true),
+        ("- Resume:", "- Resume:", false),
+        ("- Resume: ", "", false),
+    ] {
+        let w = plain("idle");
+        w.settings(own);
+        w.write("heel/settings.md", &format!("{all}\n"));
+        let said = after_restart(&w);
+        assert_eq!(said == "web-coord: left as it is, as Resume is off in its settings", is_off, "{own}, {all}: {said}");
+        assert_eq!(has_ended(&w), !is_off, "{own}, {all}: {said}");
+    }
+}
+
 #[test]
 fn with_resume_off_the_project_is_left_alone() {
     let w = plain("idle");

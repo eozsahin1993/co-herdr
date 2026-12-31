@@ -78,6 +78,9 @@ table in a pane below the chat. `heel settings --once` prints it.
 One setting has no flag: `Resume`. It's `on`: when herdr has restarted, everyone who was running [goes on by
 themselves](commands.md#after-a-restart). To turn that off, tell the coordinator, for this project or for all.
 
+In the files, a line without a value, such as `- Resume:`, is as if it weren't there: what is set for all projects counts, or
+else the default.
+
 Anything else, tell the coordinator once, and it holds from then on: "write pull requests in English" for all projects, "run
 `make setup` in new worktrees here" for one. It tells you what it wrote down. An instruction for one task, such as "skip
 the review here", counts for that task only. Rules for your whole team belong in the repo's `CLAUDE.md` instead.
