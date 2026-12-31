@@ -125,7 +125,9 @@ impl Place {
     /// The project of the folder that init is given.
     fn of_project(start: &Start) -> Result<Self, Stop> {
         let folder = data::folder(start.folder).ok_or_else(|| view::cant_open(start.folder.unwrap_or(".")))?;
-        let Some(common) = Place::common(&folder)? else { return Ok(Place { folder, common: None }) };
+        // Who wants none doesn't need to know.
+        let common = if start.no_repo { data::common(&folder).unwrap_or(None) } else { Place::common(&folder)? };
+        let Some(common) = common else { return Ok(Place { folder, common: None }) };
         let folder = Project::folder_of(&common).to_owned();
         Ok(Place { folder, common: (!start.no_repo).then_some(common) })
     }

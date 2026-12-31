@@ -274,6 +274,9 @@ fn a_git_that_cant_tell_isnt_taken_for_no_repository() {
             let said = refuses(&w, by, &words);
             assert_eq!(said, format!("git can't tell whether {} is in a repository, so nothing was started: {why}", app(&w)));
         }
+        // Who wants none doesn't need to know.
+        starts(By::Init, &["--no-repo", &app(&w)]);
+        anew(&w);
         w.without(how);
     }
 }

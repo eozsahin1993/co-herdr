@@ -210,7 +210,8 @@ impl At<'_> {
         let args = ["LC_ALL=C", "git", "-C", self.0, "rev-parse", "--path-format=absolute", "--git-common-dir"];
         match super::run("env", &args) {
             Ok(common) => Ok(Some(common.trim_end_matches('\n').to_owned())),
-            Err(failed) if failed.says("not a git repository") => Ok(None),
+            // That of a worktree whose repository is gone goes on with the path to that.
+            Err(failed) if failed.says("not a git repository (or any") => Ok(None),
             Err(failed) => Err(Failed::new("git rev-parse", failed.why)),
         }
     }

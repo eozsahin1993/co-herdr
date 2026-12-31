@@ -112,6 +112,7 @@ fn a_merge_names_its_commit() {
         ("gh api -X PUT repos/o/r/pulls/42/merge".to_owned(), vec![Commit::None]),
         ("gh api --method=PUT /repos/o/r/pulls/42/merge".to_owned(), vec![Commit::None]),
         ("gh pr -R o/r merge 42".to_owned(), vec![Commit::None]),
+        ("gh pr -Ro/r merge 42".to_owned(), vec![Commit::None]),
         (format!("gh pr --repo o/r merge 42 --match-head-commit {COMMIT}"), vec![named(COMMIT)]),
         (format!("gh pr --repo=o/r merge --repo x/y --match-head-commit {COMMIT} 42"), vec![named(COMMIT)]),
         ("gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'".to_owned(), vec![Commit::None]),
@@ -129,6 +130,7 @@ fn a_merge_names_its_commit() {
         "gh api repos/o/r/pulls/42/merge",
         "gh api graphql -f query='{ repository(owner: \"o\", name: \"r\") { pullRequest(number: 42) { merged } } }'",
         "gh pr -R o/merge view 42",
+        "gh api graphql -f query='{ __type(name: \"mergePullRequestInput\") { name } }'",
         r#"echo "gh pr merge 42""#,
     ]);
     // A yes is for that merge alone: the rest of the command is read as ever.

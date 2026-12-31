@@ -97,8 +97,8 @@ fn before_the_real_one(name: &[u8], words: Words) -> usize {
     }
 }
 
-/// The command of `env -S 'rm a' b`, which takes that text apart and puts the other words behind it.
-fn split_by_env(words: Words) -> Option<Text> {
+/// What env makes of `env -S 'rm a' b`: that text is taken apart, and its words stand in its place. None without such a text.
+fn split_by_env(words: Words) -> Option<Vec<Text>> {
     let mut at = 1;
     let (text, rest) = loop {
         let word = words.at(at);
@@ -112,14 +112,31 @@ fn split_by_env(words: Words) -> Option<Text> {
             Some([b'S']) => break (words.at(at + 1), at + 2),
             Some([b'S', text @ ..]) => break (text, at + 1),
             Some(_) => at += if is_letter_option(word, b"uCP") { 2 } else { 1 },
-            None if assignment(word).is_some() => at += 1,
             None => return None,
         }
     };
-    let rest = words.0.get(rest..).unwrap_or_default().iter();
-    let quoted =
-        rest.flat_map(|word| [b" '", &word.split(|&c| c == b'\'').collect::<Vec<_>>().join(&b"'\\''"[..])[..], b"'"].concat());
-    Some(text.iter().copied().chain(quoted).collect())
+    let rest = words.0.get(rest..).unwrap_or_default();
+    Some([&words.0[..at], &words_of(text), rest].concat())
+}
+
+/// The words of a text, with quotes and \\ as in a shell, but nothing else of one: a > is a word too.
+fn words_of(text: &[u8]) -> Vec<Text> {
+    let (mut all, mut word, mut quote) = (vec![], None::<Text>, None);
+    let mut text = text.iter().copied();
+    while let Some(c) = text.next() {
+        match (quote, c) {
+            (None, c) if is_blank(c) => all.extend(word.take()),
+            (None, b'\'' | b'"') => {
+                quote = Some(c);
+                word.get_or_insert_with(Vec::new);
+            }
+            (Some(end), c) if c == end => quote = None,
+            (None | Some(b'"'), b'\\') => word.get_or_insert_with(Vec::new).extend(text.next()),
+            _ => word.get_or_insert_with(Vec::new).push(c),
+        }
+    }
+    all.extend(word);
+    all
 }
 
 impl Reader<'_> {
@@ -131,8 +148,10 @@ impl Reader<'_> {
             if name == b"xargs" {
                 words.push(vec![UNKNOWN]);
             }
-            if let Some(command) = (name == b"env").then_some(Words(&words[from..])).and_then(split_by_env) {
-                return self.queue(command);
+            if name == b"env" {
+                while let Some(split) = split_by_env(Words(&words[from..])) {
+                    words.splice(from.., split);
+                }
             }
             match before_the_real_one(&name, Words(&words[from..])) {
                 0 => break name,
@@ -342,7 +361,7 @@ impl Reader<'_> {
         while let Some(word) = all.next() {
             if is_one_of(word, &["-R", "--repo"]) {
                 all.next();
-            } else if value_of(word, "--repo").is_none() {
+            } else if value_of(word, "--repo").is_none() && !word.starts_with(b"-R") {
                 words.push(word.clone());
             }
         }
@@ -378,7 +397,9 @@ impl Reader<'_> {
             }
             let parts: Vec<&[u8]> = word.rsplit(|&c| c == b'/').take(4).collect();
             merges |= is_rest && matches!(parts[..], [b"merge", _, b"pulls", _]);
-            merges |= is_graphql && has(word, &["mergePullRequest", "enablePullRequestAutoMerge", "enqueuePullRequest"]);
+            merges |= is_graphql
+                && has(word, &["mutation"])
+                && has(word, &["mergePullRequest", "enablePullRequestAutoMerge", "enqueuePullRequest"]);
         }
         if merges && !words.has_one_of(&["--help", "-h", "--disable-auto"]) {
             self.merges(commit); // and the rest is read all the same
