@@ -419,6 +419,21 @@ nothing_is_installed_outside_of_heel_only_in() {
   equals "$(snapshot)" "$before"; [[ ! -e $T/real ]] || fail "it made $T/real"
 }
 
+# The scripts are held to it by the tests of dashboard/src/installed.rs. Here it's the program with what is set around it.
+nor_does_the_program_leave_it() {
+  local real="$T/real" only="$T/only"
+  mkdir -p "$real/.config/heel/state" "$only/.config/heel"
+  HOME=$real XDG_CONFIG_HOME='' HEEL_ONLY_IN=$only exits 1 "$program" theme; has "$real/.config/heel is outside $only"
+  HOME=$only XDG_CONFIG_HOME="$real/.config" HEEL_ONLY_IN=$only exits 1 "$program" theme; has "is outside $only"
+  ln -s "$real/.config/heel/state" "$only/.config/heel/state"
+  HOME=$only XDG_CONFIG_HOME='' HEEL_ONLY_IN=$only exits 1 "$program" status-line <<<'{"rate_limits":{"five_hour":{"used_percentage":5}}}'
+  has "heel/state is outside $only"
+  equals "$(ls "$real/.config/heel/state")" ""
+  rm "$only/.config/heel/state"
+  HOME=$only XDG_CONFIG_HOME='' HEEL_ONLY_IN=$only passes "$program" theme
+  HOME='' exits 1 "$program" theme; has "HOME isn't set"
+}
+
 # As in a repo with all of ~/.config, where that link should have been left out.
 a_state_from_another_machine_becomes_this_ones() {
   local data="$HOME/.config/heel"
@@ -592,6 +607,7 @@ check installed_without_xdg_config_home_it_is_found_with_one
 check an_empty_or_relative_xdg_folder_doesnt_count
 check a_home_with_a_slash_at_its_end_works
 check nothing_is_installed_outside_of_heel_only_in
+check nor_does_the_program_leave_it
 check a_state_from_another_machine_becomes_this_ones
 check one_folder_for_both_is_no_link_into_itself
 check their_links_stay_and_a_dead_one_is_said

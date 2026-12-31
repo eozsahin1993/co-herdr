@@ -184,6 +184,15 @@ both_mac_programs_must_start() {
   sums
   passes "$release" start; has "heel-macos-arm64 starts"; has "heel-macos-x86_64 starts"
   [[ $(cat "$FAKE/started") == $'arm64 theme\nx86_64 theme' ]] || fail "not both were started: $(cat "$FAKE/started")"
+  # A real one is in no clone there. And the folder it's run in can have scripts of the same names: none of them runs.
+  mv "$FAKE/programs/heel-macos-arm64" "$T/arm64"; cp "$program" "$FAKE/programs/heel-macos-arm64"; sums
+  passes "$release" start; has "heel-macos-arm64 starts"
+  local script="$T/else/skills/heel-kickoff/start-lead.sh"
+  mkdir -p "$T/else/bin" "${script%/*}"; printf '#!/bin/sh\ntouch "%s/ran"\n' "$T" | tee "$script" >"$T/else/bin/installed.sh"
+  chmod +x "$script" "$T/else/bin/installed.sh"; git init -q "$T/else"
+  (cd "$T/else" && passes "$FAKE/programs/heel-macos-arm64" theme && exits 127 "$FAKE/programs/heel-macos-arm64" start-worker fix/x) || fail "not as it should be elsewhere"
+  [[ ! -e $T/ran ]] || fail "it ran a script of the folder it's in"
+  mv "$T/arm64" "$FAKE/programs/heel-macos-arm64"
   # One that is signed wrong is killed as it starts.
   printf '#!/bin/sh\nkill -9 $$\n' >"$FAKE/programs/heel-macos-x86_64"
   exits 1 "$release" start; has "isn't the one that was built"

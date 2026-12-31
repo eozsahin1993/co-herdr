@@ -306,7 +306,7 @@ bin/open.sh              heel open, and what the key in herdr does
 bin/key.sh               heel key: that key, in herdr's config
 bin/uninstall.sh         heel uninstall
 bin/version.sh           heel --version and heel update
-bin/installed.sh         where Heel's own files are: the only place that knows
+bin/installed.sh         where Heel's own files are, for all the scripts
 bin/guard.sh             the hook that refuses a coordinator changes; guard.awk reads the commands
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 skills/                  the skills above
