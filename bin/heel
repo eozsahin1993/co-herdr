@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # The command heel. What it does is in the panes' program, in dashboard/src/: this finds that, or fetches it first, and hands over.
-# Still here is the uninstall, which has to work without it.
 set -euo pipefail
 
 die() { echo "heel: $*" >&2; exit 1; }
@@ -70,7 +69,7 @@ if [[ ${1:-} == resume ]]; then
   run_program "$@"
 fi
 # `heel open` goes to the project's coordinator, and brings it back or starts it if need be. `heel key` is about the key
-# for that in herdr, and `heel uninstall` takes Heel away again.
+# for that in herdr.
 if [[ ${1:-} == open ]]; then
   # shellcheck source=dashboard/binary.sh
   source "$(dirname "$self")/../dashboard/binary.sh"
@@ -92,12 +91,6 @@ if [[ ${1:-} == key ]]; then
   # shellcheck source=dashboard/binary.sh
   source "$(dirname "$self")/../dashboard/binary.sh"
   run_program "$@"
-fi
-if [[ ${1:-} == uninstall ]]; then
-  # shellcheck source=bin/uninstall.sh
-  source "$(dirname "$self")/uninstall.sh"
-  uninstall "${@:2}"
-  exit
 fi
 # `heel bar` is for herdr's own bar, which runs it every few seconds: see dashboard/sidebar.sh.
 if [[ ${1:-} == bar ]]; then
@@ -132,10 +125,10 @@ if [[ ${1:-} == sidebar ]]; then
   [[ -x $sidebar ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again"
   HEEL_RAN=$HEEL_RAN exec "$sidebar" "${@:2}"
 fi
-# `heel --version` says which version this is, and `heel update` gets the latest: see dashboard/src/version/ and update/. An update is
-# also what leads out of a version whose own program can't be had. So any that knows the word will do: this version's, one from before,
-# or else main's newest.
-if [[ ${1:-} == --version || ${1:-} == update ]]; then
+# `heel --version` says which version this is, `heel update` gets the latest, and `heel uninstall` takes Heel away again: see version/,
+# update/ and uninstall/ in dashboard/src/. The last two are also what leads out of a version whose own program can't be had. So any that
+# knows the word will do: this version's, one from before, or else main's newest.
+if [[ ${1:-} == --version || ${1:-} == update || ${1:-} == uninstall ]]; then
   # shellcheck source=dashboard/binary.sh
   source "$(dirname "$self")/../dashboard/binary.sh"
   told=""

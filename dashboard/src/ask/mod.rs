@@ -329,6 +329,15 @@ pub fn is_in_terminal() -> bool {
     io::stdin().is_terminal() && io::stdout().is_terminal()
 }
 
+/// Whether somebody can answer, even if what this program prints goes through a pipe first.
+pub fn can_be_answered() -> bool {
+    #[cfg(test)]
+    if let Some(is_there) = crate::world::is_in_terminal() {
+        return is_there;
+    }
+    io::stdin().is_terminal()
+}
+
 /// Whether somebody sees what it prints, even if they can't answer there, as behind a pipe.
 pub fn prints_to_terminal() -> bool {
     #[cfg(test)]

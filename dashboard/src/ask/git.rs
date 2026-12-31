@@ -357,6 +357,32 @@ impl At<'_> {
 
     // --- Its remote ---
 
+    /// All that the remote has right now, a commit and its name in each line. It asks for no password, and gives up on a network that is
+    /// as good as gone.
+    pub fn all_at_remote(&self) -> Result<String> {
+        let slow = ["-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=10"];
+        let args = [&["GIT_TERMINAL_PROMPT=0", "git", "-C", self.0], &slow[..], &["ls-remote", "origin"]].concat();
+        super::run_to_its_end("env", &args)
+    }
+
+    /// What kind each of these is, one in each line, of those that are here: a kind and a name in each.
+    pub fn kinds_of(&self, these: &str) -> Result<String> {
+        super::run_on(these, "git", &["-C", self.0, "cat-file", "--batch-check=%(objecttype) %(objectname)"])
+    }
+
+    /// The same for all that is in the repository, also what nothing leads to.
+    pub fn all_objects(&self) -> Result<String> {
+        self.run_to_its_end(&["cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"])
+    }
+
+    /// Whether there is nothing in these commits that isn't in those.
+    pub fn are_all_in(&self, these: &[&str], those: &[&str]) -> Result<bool> {
+        let input: String =
+            these.iter().map(|one| format!("{one}\n")).chain(those.iter().map(|one| format!("^{one}\n"))).collect();
+        let more = super::run_on(&input, "git", &["-C", self.0, "rev-list", "--max-count=1", "--stdin"])?;
+        Ok(more.trim().is_empty())
+    }
+
     /// The commit that the remote has as that branch right now, and None if it has none.
     pub fn at_remote(&self, branch: &str) -> Result<Option<String>> {
         let name = format!("refs/heads/{branch}");

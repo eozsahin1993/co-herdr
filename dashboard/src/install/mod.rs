@@ -17,8 +17,8 @@
 //!
 //! `heel update` leaves out the lines that begin with "ok  ", also that of earlier versions, so they stay as they are.
 
-mod data;
-mod logic;
+pub mod data;
+pub mod logic;
 mod view;
 
 use crate::agents::claude_theme;

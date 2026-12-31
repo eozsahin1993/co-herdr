@@ -643,29 +643,49 @@ pub fn accepts(config: &Path) -> std::result::Result<(), String> {
     }
 }
 
-/// Every herdr that runs reads its config again, as there can be more sessions than one. In the install of a plugin, herdr doesn't
-/// say which one that is in. False if one of them hasn't taken all of it, as it can be older than the herdr that is installed, or if
-/// that isn't known.
+/// Every herdr that runs reads its config again. False if one of them hasn't taken all of it, as it can be older than the herdr that is
+/// installed, or if that isn't known.
 pub fn reload_config() -> bool {
-    let reload = ["server", "reload-config"];
-    let mut is_read = has_read("herdr", &reload);
-    let sessions = super::json("herdr", &["session", "list", "--json"]);
-    for name in sessions.iter().flat_map(running) {
-        is_read &= has_read(
-            "env",
-            &[&["-u", "HERDR_SOCKET_PATH", "-u", "HERDR_SESSION", "herdr", "--session", &name][..], &reload].concat(),
-        );
-    }
-    is_read && sessions.is_ok()
+    let (ends, is_known) = everywhere(&["server", "reload-config"]);
+    is_known && ends.iter().all(has_read)
 }
 
-/// Whether the herdr that this asks has read its whole config again, or doesn't run. It ends well too if it left a part of it out, or
+/// Whether the herdr that ended so has read its whole config again, or doesn't run. It ends well too if it left a part of it out, or
 /// all: that only its answer says.
-fn has_read(command: &str, args: &[&str]) -> bool {
-    end_within(LIMIT, Group::Ours, None, command, args).is_ok_and(|end| match end.status {
+fn has_read(end: &Result<End>) -> bool {
+    end.as_ref().is_ok_and(|end| match end.status {
         Some(0) => serde_json::from_slice::<Value>(&end.out).is_ok_and(|said| said["result"]["status"] == "applied"),
         _ => end.words.contains("\"server_not_running\""),
     })
+}
+
+/// The agents in every herdr that runs. One in more than one answer is there more than once.
+pub fn agents_everywhere() -> Vec<Agent> {
+    let (ends, _) = everywhere(&["agent", "list"]);
+    let answers = ends.iter().flatten().filter(|end| end.status == Some(0));
+    answers
+        .filter_map(|end| serde_json::from_slice::<Value>(&end.out).ok())
+        .flat_map(|answer| answer["result"]["agents"].as_array().cloned().unwrap_or_default())
+        .map(|one| Agent::new(&one))
+        .collect()
+}
+
+/// Asks that of every herdr that runs, as there can be more sessions than one. In the install of a plugin, herdr doesn't say which one
+/// that is in. With how each of them ended, and whether it's known which there are.
+fn everywhere(args: &[&str]) -> (Vec<Result<End>>, bool) {
+    let asks = |command: &str, args: &[&str]| end_within(LIMIT, Group::Ours, None, command, args);
+    let mut ends = vec![asks("herdr", args)];
+    let sessions = super::json("herdr", &["session", "list", "--json"]);
+    for name in sessions.iter().flat_map(running) {
+        let other = ["-u", "HERDR_SOCKET_PATH", "-u", "HERDR_SESSION", "herdr", "--session", &name];
+        ends.push(asks("env", &[&other[..], args].concat()));
+    }
+    (ends, sessions.is_ok())
+}
+
+/// It takes the plugin away again. The folder stays.
+pub fn removes_plugin(id: &str) -> Result<()> {
+    does(&["plugin", "uninstall", id]).map(drop)
 }
 
 /// The names of those that run, wherever in the answer they are.

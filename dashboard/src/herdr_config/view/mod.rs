@@ -15,7 +15,7 @@ pub fn cant(path: &str, cant: Cant) -> String {
     }
 }
 
-fn unwritten(path: &str, unwritten: &Unwritten) -> String {
+pub fn unwritten(path: &str, unwritten: &Unwritten) -> String {
     let Unwritten { why, left } = unwritten;
     let said = format!("couldn't write {path}: {why}");
     match left {

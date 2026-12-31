@@ -1,0 +1,216 @@
+//! What is taken away, and what stays. With the real git and install.sh it is in tests/test-uninstall.sh.
+
+use super::logic::{self, are_at_github, call, file_of_theirs, is_alone, is_yes, still_run, Agent, Theirs};
+use super::{uninstall, view};
+use crate::installed::Places;
+use crate::resume::Said;
+use crate::start::Stop;
+use crate::world::World;
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::PathBuf;
+
+#[test]
+fn it_takes_one_flag() {
+    assert_eq!(call(&[]), Ok(false));
+    assert_eq!(call(&["--yes"]), Ok(true));
+    assert_eq!(call(&["--all"]), Err("--all"));
+    assert_eq!(call(&["--yes", "now"]), Err("now"));
+    assert_eq!(view::wrong("now"), "heel: uninstall doesn't know now. See: heel help uninstall");
+    for (answer, yes) in [("y\n", true), ("YES\n", true), ("\n", false), ("n\n", false), ("yeah\n", false)] {
+        assert_eq!(is_yes(answer), yes, "{answer}");
+    }
+}
+
+#[test]
+fn only_coordinators_that_run_hold_it_up() {
+    let agent = |name: &str, runs| Agent { name: Some(name.to_owned()), runs };
+    let mut all = vec![agent("b-coord", true), agent("a-general", true), agent("b-coord", true), agent("c-coord", false)];
+    all.extend([agent("feat-x", true), agent("coordinator", true), Agent { name: None, runs: true }]);
+    assert_eq!(still_run(&all), ["a-general", "b-coord"]);
+}
+
+#[test]
+fn only_what_heel_makes_is_heels() {
+    let ours = "\
+!! dashboard/bin/heel-0123456789ab
+!! dashboard/bin/heel-panes-0123456789ab
+!! dashboard/bin/settings-0123456789ab
+!! dashboard/bin/tried
+!! dashboard/bin/failed
+!! dashboard/bin/unused
+!! dashboard/bin/new.Ab12Cd/heel-linux-arm64
+!! dashboard/bin/new.Ab12Cd/SHA256SUMS
+!! dashboard/bin/new.Ab12Cd/problem
+!! dashboard/bin/next.12-0/version.tar
+!! dashboard/bin/next.12-0/dashboard/src/main.rs
+!! dashboard/bin/next.Ab12Cd/agents/mod.rs
+";
+    assert_eq!(file_of_theirs(ours, "H README.md\nH get.sh\n"), None);
+    for theirs in [
+        "?? dashboard/bin/tried", // git doesn't ignore it, so that's another one
+        " M README.md",
+        "!! dashboard/bin/my-notes.md",
+        "!! dashboard/bin/heel-0123456789ab.txt",
+        "!! dashboard/bin/heel-0123456789AB",
+        "!! dashboard/bin/new.Ab12Cd/notes",
+        "!! dashboard/bin/next.12-0/notes",
+        "!! dashboard/bin/other/version.tar",
+        "!! dashboard/target/release/mine",
+        "!! CLAUDE.local.md",
+    ] {
+        assert_eq!(file_of_theirs(&format!("{ours}{theirs}\n"), "").as_deref(), Some(&theirs[3..]));
+    }
+    // Git was told not to show what is changed in those.
+    assert_eq!(file_of_theirs(ours, "H get.sh\nh README.md\n").as_deref(), Some("README.md"));
+    assert_eq!(file_of_theirs(ours, "S get.sh\n").as_deref(), Some("get.sh"));
+    let long = "é".repeat(200);
+    assert_eq!(file_of_theirs(&format!("?? {long}\n"), "").map(|name| name.chars().count()), Some(80));
+}
+
+#[test]
+fn what_github_has_not_is_the_users() {
+    let github = "aaa\tHEAD\naaa\trefs/heads/main\nbbb\trefs/tags/v0.1.0\nccc\trefs/tags/v0.1.0^{}\n";
+    assert!(are_at_github("aaa refs/heads/main\nold refs/remotes/origin/gone\nbbb refs/tags/v0.1.0\n", github));
+    // A branch here can be behind the one there. Whether its commits are there is another question.
+    assert!(are_at_github("old refs/heads/main\n", github));
+    for theirs in
+        ["aaa refs/heads/idea", "aaa refs/tags/v0.1.0", "aaa refs/tags/mine", "aaa refs/stash", "aaa refs/remotes/mine/main"]
+    {
+        assert!(!are_at_github(&format!("aaa refs/heads/main\n{theirs}\n"), github), "{theirs}");
+    }
+    assert_eq!(logic::at_github(github), "aaa\naaa\nbbb\nccc\n");
+    assert_eq!(logic::commits("commit aaa\ntag bbb\nddd missing\nblob eee\ntree fff\n"), ["aaa", "bbb"]);
+    assert!(is_alone("worktree /a\nHEAD aaa\nbranch refs/heads/main\n\n"));
+    assert!(!is_alone("worktree /a\nHEAD aaa\n\nworktree /b\nHEAD aaa\n\n") && !is_alone(""));
+}
+
+/// A clone of the user's own in a home where it's linked in, beside things of theirs.
+fn installed() -> (World, PathBuf, Places) {
+    let w = World::new();
+    let home = w.folder().to_path_buf();
+    let to = Places {
+        data: home.join(".config/heel"),
+        at_home: home.join(".config/heel"),
+        state: home.join("state"),
+        home: home.clone(),
+    };
+    let clone = home.join("code/heel");
+    for file in ["bin/heel", "skills/heel/SKILL.md", "skills/heel-watch/SKILL.md", "roles/coordinator.md", "dashboard/show.sh"] {
+        w.write(&format!("code/heel/{file}"), "");
+    }
+    w.write(".claude/skills/mine/SKILL.md", "");
+    w.write(".claude/skills/heel.before-heel/SKILL.md", "");
+    w.write(".claude/themes/heel-theme.json", "{}");
+    w.write(".claude/themes/mine.json", "{}");
+    w.write(".config/heel/projects/app.md", "- Review: thorough\n");
+    w.write(".local/bin/other", "");
+    for (leads, link) in [
+        ("code/heel/bin/heel", ".local/bin/heel"),
+        ("code/heel/skills/heel", ".claude/skills/heel"),
+        ("code/heel/skills/heel-watch", ".claude/skills/heel-watch"),
+        ("code/heel/roles/coordinator.md", ".config/heel/coordinator.md"),
+        ("code/heel/dashboard", ".config/heel/dashboard"),
+        (".local/bin/other", ".claude/skills/other"),
+    ] {
+        symlink(home.join(leads), home.join(link)).unwrap();
+    }
+    for (leads, link) in
+        [("heel-theme.json", "heel-teal-light.json"), ("heel-theme.json", "heel-mine.json"), ("mine.json", "heel-blue.json")]
+    {
+        symlink(leads, home.join(".claude/themes").join(link)).unwrap();
+    }
+    w.says("plugins", "heel\n");
+    (w, clone, to)
+}
+
+fn takes_away(clone: &std::path::Path, to: &Places, words: &[&str]) -> (Result<(), Stop>, String) {
+    let mut said = Said::new(false);
+    let ended = uninstall(clone, to, words, &mut said);
+    (ended, said.all())
+}
+
+#[test]
+fn links_of_heels_go_and_nothing_else() {
+    let (w, clone, to) = installed();
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    assert!(ended.is_ok(), "{said}");
+    let there = |name: &str| w.folder().join(name).symlink_metadata().is_ok();
+    for gone in [
+        ".local/bin/heel",
+        ".claude/skills/heel",
+        ".claude/skills/heel-watch",
+        ".config/heel/coordinator.md",
+        ".config/heel/dashboard",
+        ".claude/themes/heel-theme.json",
+        ".claude/themes/heel-teal-light.json",
+    ] {
+        assert!(!there(gone), "{gone}");
+    }
+    for stays in [
+        ".local/bin/other",
+        ".claude/skills/mine",
+        ".claude/skills/other",
+        ".claude/skills/heel.before-heel",
+        ".claude/themes/mine.json",
+        ".claude/themes/heel-mine.json",
+        ".claude/themes/heel-blue.json",
+        ".config/heel/projects/app.md",
+        "code/heel/bin/heel",
+    ] {
+        assert!(there(stays), "{stays}");
+    }
+    assert!(said.contains("Heel itself stays in ~/code/heel, as you made it yourself."), "{said}");
+    assert!(said.contains("them their names back:\n      ~/.claude/skills/heel.before-heel\n"), "{said}");
+    assert!(said.contains("  - the plugin in herdr\n") && !said.contains("the key in"), "{said}");
+    assert!(!crate::ask::herdr::has_plugin("heel"));
+}
+
+#[test]
+fn what_cant_be_taken_away_is_said_so() {
+    use std::os::unix::fs::PermissionsExt;
+    let (w, clone, to) = installed();
+    let folder = w.folder().join(".local/bin");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+    let is_root = fs::write(folder.join("root"), "").is_ok(); // who may do anything
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    if !is_root {
+        assert_eq!(ended.map_err(|stop| stop.1), Err(1));
+        assert!(said.contains("couldn't take away ~/.local/bin/heel: "), "{said}");
+        assert!(!w.folder().join(".claude/skills/heel").is_symlink(), "it stopped there");
+    }
+}
+
+#[test]
+fn it_asks_first() {
+    let (w, clone, to) = installed();
+    let (ended, said) = takes_away(&clone, &to, &[]);
+    let Err(Stop(why, 1)) = ended else { panic!("it went on: {said}") };
+    assert_eq!(why, view::NOBODY);
+    w.says("terminal", "");
+    w.says("types", "\n");
+    let (ended, said) = takes_away(&clone, &to, &[]);
+    assert!(ended.is_err() && said.ends_with(view::NOTHING), "{said}");
+    assert!(w.folder().join(".local/bin/heel").is_symlink());
+    w.says("types", "y\n");
+    let (ended, said) = takes_away(&clone, &to, &[]);
+    assert!(ended.is_ok(), "{said}");
+    assert!(!w.folder().join(".local/bin/heel").is_symlink());
+}
+
+#[test]
+fn it_says_why_the_clone_stays() {
+    let there = view::There { plugin: true, key: true, look: false };
+    let said = view::takes_away(&there, "~/heel", None);
+    let all =
+        "This takes away:\n  - the plugin in herdr\n  - the key in herdr's config\n  - the command heel, its skills for Claude \
+               Code, and its other links\n  - Heel itself, in ~/heel\nYour settings stay";
+    assert!(said.starts_with(all), "{said}");
+    let file = Theirs::Files(Some("notes".to_owned()));
+    let said = view::done("~/.config/heel", "~/heel", Some(&file), &[]);
+    assert!(
+        said.contains("\n  - Heel itself, in ~/heel, as it may have files of yours in it, such as notes\n  - herdr"),
+        "{said}"
+    );
+}

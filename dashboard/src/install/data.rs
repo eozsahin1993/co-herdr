@@ -27,7 +27,7 @@ fn is_free(path: &Path) -> bool {
 }
 
 /// All in that folder but what is hidden, by name. None if there is no such folder.
-fn all_in(folder: &Path) -> Vec<PathBuf> {
+pub fn all_in(folder: &Path) -> Vec<PathBuf> {
     let mut all: Vec<_> = fs::read_dir(folder).into_iter().flatten().flatten().map(|file| file.path()).collect();
     all.retain(|file| !name_of(file).starts_with('.'));
     all.sort();

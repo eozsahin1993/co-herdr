@@ -29,6 +29,8 @@ all_of_it_goes_and_the_settings_stay() {
   installed
   : >"$clone/dashboard/bin/heel-panes-0123456789ab"  # the program's name until December 2026
   : >"$clone/dashboard/bin/failed"; : >"$clone/dashboard/bin/unused"  # notes of dashboard/fetch.sh and install.sh
+  mkdir -p "$clone/dashboard/bin/"{new.Ab12Cd,next.123-0/agents}  # and a download and an update that were stopped
+  : >"$clone/dashboard/bin/new.Ab12Cd/heel-macos-arm64"; : >"$clone/dashboard/bin/next.123-0/version.tar"; : >"$clone/dashboard/bin/next.123-0/agents/mod.rs"
   "$heel" key --write >/dev/null; "$heel" sidebar --write >/dev/null
   mkdir -p "$HOME/.claude/skills/mine"; echo mine >"$HOME/.claude/skills/mine/SKILL.md"; ln -s "$T/source/skills/heel" "$HOME/.claude/skills/other"
   passes "$heel" uninstall --yes
@@ -41,17 +43,35 @@ all_of_it_goes_and_the_settings_stay() {
   [[ -e $HOME/.claude/skills/mine/SKILL.md && -L $HOME/.claude/skills/other ]] || fail "it took something of the user's"
 }
 
-# Taking the look out needs Heel's program. Without it, herdr would go on calling a command that is gone.
+# As one that the user has changed: it's never guessed where that ends. herdr would go on calling a command that is gone.
 a_look_that_cant_be_taken_out_is_said_so() {
   installed
   "$heel" key --write >/dev/null; "$heel" sidebar --write >/dev/null
-  rm "$clone/dashboard/bin/"heel-*
-  HEEL_PANES_URL="file://$T/nowhere" passes "$heel" uninstall --yes
+  sed -i.bak '/^# Heel: names only/a\
+# mine
+' "$HERDR_CONFIG_PATH"
+  passes "$heel" uninstall --yes
   has "Heel's look is still in ~/.config/herdr/config.toml"; has 'the lines from "# Heel: names only" to "panel_bg"'; has "Heel is uninstalled"
   grep 'heel bar' "$HERDR_CONFIG_PATH" >/dev/null || fail "it's gone"
   ! grep 'coordinator\|heel.open' "$HERDR_CONFIG_PATH" || fail "the key is still there"
   # What it says to take out is all of it.
   equals "$(sed '/^# Heel: names only/,/^panel_bg/d' "$HERDR_CONFIG_PATH" | grep .)" "onboarding = false"
+}
+
+# This version's own can't be had then, and it isn't needed: any that knows how will do.
+without_its_program_it_takes_mains_newest() {
+  local key=${program##*-}
+  installed; "$heel" sidebar --write >/dev/null
+  echo "// changed" >>"$clone/dashboard/src/main.rs"; git -C "$clone" commit -qam change; git -C "$clone" push -q origin HEAD:refs/heads/changed
+  mv "$clone/dashboard/bin/heel-$key" "$T/its-program"
+  export HEEL_PANES_URL="file://$T/nowhere"
+  exits 1 "$heel" uninstall --yes; has "missing  Heel's program, which heel uninstall --yes needs"
+  [[ -L $heel && -e $clone && $(cat "$FAKE/plugins") == heel ]] || fail "it took something away"
+  grep 'heel bar' "$HERDR_CONFIG_PATH" >/dev/null || fail "it took the look out"
+  publish "$root"; mkdir -p "$T/panes/panes-newest"; echo "$key" >"$T/panes/panes-newest/key"
+  passes "$heel" uninstall --yes; has "Heel is uninstalled"
+  [[ ! -L $heel ]] || fail "it's still there"
+  equals "$(cat "$HERDR_CONFIG_PATH")" "onboarding = false"
 }
 
 without_a_yes_nothing_changes() {
@@ -118,6 +138,9 @@ so_does_one_with_work_in_it() {
     # GitHub had it, on a branch that is gone now there and here.
     "gone branch") git -C "$clone" switch -q -c topic; git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" push -q origin topic
       git -C "$clone" switch -q main; git -C "$clone" branch -q -D topic; git -C "$T/source" branch -q -D topic ;;
+    # The same in a worktree that is gone too: git has no log any more that leads there.
+    "gone worktree") git -C "$clone" worktree add -q "$T/tree" -b topic; git -C "$T/tree" commit -q --allow-empty -m mine; git -C "$T/tree" push -q origin topic
+      git -C "$clone" worktree remove "$T/tree"; git -C "$clone" branch -q -D topic; git -C "$T/source" branch -q -D topic; git -C "$clone" fetch -q --prune ;;
     "moved version") git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" tag -f v0.1.0 >/dev/null ;;
     built) echo x >"$clone/dashboard/bin/my-notes.md" ;;
     target) mkdir -p "$clone/dashboard/target/release"; echo x >"$clone/dashboard/target/release/mine" ;;
@@ -138,6 +161,7 @@ two_commits_under_a_version_of_the_users_own_keep_it() { so_does_one_with_work_i
 a_tag_with_words_of_the_users_keeps_it() { so_does_one_with_work_in_it "tag with words" "$commits"; }
 a_branch_without_commits_of_its_own_keeps_it() { so_does_one_with_work_in_it "new branch" "$commits"; }
 a_commit_whose_branch_is_gone_everywhere_keeps_it() { so_does_one_with_work_in_it "gone branch" "$commits"; }
+a_commit_whose_worktree_is_gone_too_keeps_it() { so_does_one_with_work_in_it "gone worktree" "$commits"; }
 a_version_that_was_moved_keeps_it() { so_does_one_with_work_in_it "moved version" "$commits"; }
 a_file_beside_what_we_build_keeps_it() { so_does_one_with_work_in_it built "it may have files of yours in it, such as dashboard/bin/my-notes.md"; }
 a_file_where_cargo_builds_keeps_it() { so_does_one_with_work_in_it target; }
@@ -165,6 +189,7 @@ a_clone_at_a_later_release_goes() {
 
 check all_of_it_goes_and_the_settings_stay
 check a_look_that_cant_be_taken_out_is_said_so
+check without_its_program_it_takes_mains_newest
 check without_a_yes_nothing_changes
 check while_a_coordinator_runs_nothing_changes
 check through_a_home_that_is_a_link_it_finds_them
@@ -188,6 +213,7 @@ check two_commits_under_a_version_of_the_users_own_keep_it
 check a_tag_with_words_of_the_users_keeps_it
 check a_branch_without_commits_of_its_own_keeps_it
 check a_commit_whose_branch_is_gone_everywhere_keeps_it
+check a_commit_whose_worktree_is_gone_too_keeps_it
 check a_version_that_was_moved_keeps_it
 check a_file_beside_what_we_build_keeps_it
 check a_file_where_cargo_builds_keeps_it

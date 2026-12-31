@@ -30,6 +30,16 @@ pub struct Places {
     pub state: PathBuf,
 }
 
+impl Places {
+    /// With ~ for the home folder.
+    pub fn short(&self, path: &Path) -> String {
+        match path.strip_prefix(&self.home) {
+            Ok(rest) if rest != Path::new("") => format!("~/{}", rest.display()),
+            _ => path.display().to_string(),
+        }
+    }
+}
+
 /// These places, or why there are none.
 pub fn places() -> Result<Places, String> {
     let around = Around::now();
