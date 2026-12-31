@@ -1,8 +1,6 @@
 //! Whether a pane is free for us. herdr types a command there, with Enter: behind something that the user has typed, both would run
 //! as one. And a pane that closes takes along all it shows and all that runs in it. So the rule is: a command goes only behind a
 //! prompt that is surely empty, a pane is closed only if surely nothing in it is the user's, and in every doubt it stays as it is.
-//!
-//! For the scripts that haven't moved, bin/prompt.sh does the same. The tests below hold both to it.
 
 use super::processes::parents;
 use super::{herdr, output_within, run, Failed, Result, Why};
@@ -174,9 +172,14 @@ impl Opened {
         children(front(&self.pane)?["shell_pid"].as_i64()?)
     }
 
-    /// Whether it still looks like that, and nobody has been there. Then a command can go in.
+    /// Whether it's at a prompt that looks like that.
+    pub fn looks_like(&self, screen: &Rows) -> bool {
+        !screen.is_blank() && is_at_prompt(&self.pane) && latest(&self.pane).as_ref() == Some(screen)
+    }
+
+    /// The same, and nobody has been there. Then a command can go in.
     pub fn is_untouched(&self, screen: &Rows) -> bool {
-        !screen.is_blank() && !self.was_used && is_at_prompt(&self.pane) && latest(&self.pane).as_ref() == Some(screen)
+        !self.was_used && self.looks_like(screen)
     }
 
     /// Whether nothing has come since its jobs were noted.
@@ -232,6 +235,11 @@ fn shell_in_front(pane: &str) -> Option<i64> {
     shell_of(&front(pane)?)
 }
 
+/// Whether a shell, and nothing else, is in front, by what herdr says of a pane.
+pub fn is_shell(front: &Value) -> bool {
+    shell_of(front).is_some()
+}
+
 fn shell_of(front: &Value) -> Option<i64> {
     let shell = front["shell_pid"].as_i64()?;
     let [one] = front["foreground_processes"].as_array()?.as_slice() else { return None };
@@ -254,7 +262,7 @@ fn pause() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{shell, Files, World};
+    use crate::world::{Files, World};
     use serde_json::json;
 
     /// A world with the pane p1, in the folder of a topic. The next one that opens is p2.
@@ -294,32 +302,6 @@ mod tests {
         learn("p1", "/app")
     }
 
-    /// The functions of bin/prompt.sh, with a herdr whose new pane shows $shows, and $later once something is typed there.
-    const IN_SHELL: &str = r#"source "$(dirname "$0")/../bin/prompt.sh"; proc=/nowhere
-        herdr() {
-          case "$1 $2" in
-            "pane get") echo '{"result": {"pane": {"focused": false, "scroll": {"offset_from_bottom": 0, "max_offset_from_bottom": 0}}}}' ;;
-            "pane process-info") echo '{"result": {"process_info": {"shell_pid": 100, "foreground_process_group_id": 100,
-              "foreground_processes": [{"pid": 100, "name": "zsh"}]}}}' ;;
-            "pane split") echo '{"result": {"pane": {"pane_id": "p2"}}}' ;;
-            "pane read") printf '%s\n' "$shows" ;;
-            "pane send-text") shows=$later ;;
-          esac
-        }
-        ps() { echo "100 1"; }
-        sleep() { :; }
-        "#;
-
-    /// What that prints in shell for each of these, whose texts are $1 and on.
-    fn each_in_shell(script: &str, all: &[&[&str]]) -> Vec<String> {
-        let args = all.concat();
-        let script = format!("{IN_SHELL} while (($#)); do {script}; printf '\\036'; shift {}; done", all[0].len());
-        let (_, out) = shell(&script, &args, "");
-        let said: Vec<String> = out.split_terminator('\u{1e}').map(str::to_owned).collect();
-        assert_eq!(said.len(), all.len(), "it ended before the last one: {out}");
-        said
-    }
-
     #[test]
     fn a_prompt_can_look_like_anything() {
         // What a new pane shows, what it shows with an x typed, and what of that is an empty prompt.
@@ -344,9 +326,7 @@ mod tests {
             ["\n$ ", "a\n$ x", ""],
             ["$ ", "$ x\nmore", ""],
         ];
-        let sames =
-            each_in_shell(r#"shows=$1 later=$2; learn_prompt p1 /; echo "$probe:$empty""#, &all.each_ref().map(|one| &one[..]));
-        for ([before, with_x, empty], same) in all.into_iter().zip(sames) {
+        for [before, with_x, empty] in all {
             let w = world("");
             w.says("screen-p2", before);
             w.meanwhile(|files| {
@@ -355,9 +335,8 @@ mod tests {
                 }
             });
             let learned = learned();
-            assert_eq!(learned.empty.map(|empty| empty.text()).unwrap_or_default(), empty, "{before:?}");
+            assert_eq!(learned.empty.map(|empty| empty.rows().join("\n")).unwrap_or_default(), empty, "{before:?}");
             assert_eq!((learned.ended, learned.left), (Ended::AtRest, None));
-            assert_eq!(same.trim_end_matches('\n'), format!(":{empty}"), "in shell: {before:?}");
         }
     }
 
@@ -378,16 +357,11 @@ mod tests {
             (right, "app %   main 09:41", true),
             (right, "app % ls   main 09:41", false),
         ];
-        let words: Vec<_> = all.iter().map(|([before, with_x], now, _)| [*before, *with_x, *now]).collect();
-        let script = "shows=$1 later=$2; learn_prompt p1 /; shows=$3; if is_empty p1; then echo true; else echo false; fi";
-        let sames = each_in_shell(script, &words.iter().map(|one| &one[..]).collect::<Vec<_>>());
-        for (([before, with_x], now, is), same) in all.into_iter().zip(sames) {
+        for ([before, with_x], now, is) in all {
             let empty = Empty::learn(&Rows::new(before), &Rows::new(with_x)).unwrap();
             let w = world("");
             w.says("screen-p1", now);
             assert_eq!(is_empty("p1", &empty), is, "{now:?}");
-            assert_eq!(same.trim_end(), is.to_string(), "in shell: {now:?}");
-            assert_eq!(Empty::of(&empty.text()).unwrap().is_in(&Rows::new(now)), is, "passed on: {now:?}");
         }
     }
 
@@ -436,7 +410,7 @@ mod tests {
     #[test]
     fn the_new_pane_is_as_wide_and_closes_again() {
         let w = world("DIR % {}");
-        assert_eq!(learned(), Learned { empty: Empty::of("app %"), ended: Ended::AtRest, left: None });
+        assert_eq!(learned(), Learned { empty: Some(Empty::of("app %")), ended: Ended::AtRest, left: None });
         let does = |call: &String| !["pane get", "pane read", "process-info", "ps "].iter().any(|asks| call.contains(asks));
         let calls: Vec<String> = w.calls().into_iter().filter(does).collect();
         let split = "herdr pane split p1 --direction down --ratio 0.5 --cwd /app --no-focus";
@@ -493,7 +467,7 @@ mod tests {
     fn a_job_keeps_it_open() {
         let left = |w: &World| {
             let learned = learned();
-            assert_eq!(learned.empty, Empty::of("app %"), "what runs there doesn't matter for that");
+            assert_eq!(learned.empty, Some(Empty::of("app %")), "what runs there doesn't matter for that");
             assert_eq!(w.called("herdr pane close"), usize::from(learned.left.is_none()));
             learned.left.is_some()
         };
@@ -574,17 +548,12 @@ mod tests {
             (none, "go --back c9\ngo --back c9\nnot there\n", false),
             (none, "", false),
         ];
-        let words: Vec<_> = all.iter().map(|([before, with_x], now, _)| [*before, *with_x, *now]).collect();
-        let script = "shows=$1 later=$2; learn_prompt p1 /; shows=$3
-            if only_herdrs p1 'go --back c9' 'not there'; then echo true; else echo false; fi";
-        let sames = each_in_shell(script, &words.iter().map(|one| &one[..]).collect::<Vec<_>>());
         let is_it = |empty: Option<&Empty>| is_only_herdrs("p1", "go --back c9", "not there", empty);
-        for (([before, with_x], now, is), same) in all.into_iter().zip(sames) {
+        for ([before, with_x], now, is) in all {
             let empty = Empty::learn(&Rows::new(before), &Rows::new(with_x));
             let w = world("");
             w.says("screen-p1", now);
             assert_eq!(is_it(empty.as_ref()), is, "{now:?}");
-            assert_eq!(same.trim_end(), is.to_string(), "in shell: {now:?}");
         }
         // Nor is it with a job, out of view, or with something else in front.
         let w = world("");

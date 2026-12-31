@@ -1,7 +1,7 @@
 //! herdr: what it lists and does, who sits at it, and what its config asks for, but for its theme: see colors.rs. It's asked over
 //! its socket, which costs far less than starting `herdr`, and with its command where that doesn't answer.
 
-use super::{run, says, set, Failed, Result, Why};
+use super::{end_within, run, says, set, End, Failed, Group, Result, Why, LIMIT};
 use crate::shared::agent::Agent;
 use crate::shared::pane::{Layout, Pane, Rect};
 use crate::shared::topic::{Herd, Space, Tab};
@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use std::{env, fs};
@@ -30,6 +30,34 @@ pub fn space() -> Option<String> {
 /// Whether this runs in one of its panes.
 pub fn is_there() -> bool {
     set("HERDR_ENV").as_deref() == Some("1")
+}
+
+/// One that this program began, and whether it's gone again. It is at once if there was one already.
+pub struct Begun(Box<dyn FnMut() -> bool>);
+
+/// Starts it in the background, at home, where it goes on when this terminal closes. It takes a moment until it answers.
+pub fn begins() -> Result<Begun> {
+    let args = ["server"];
+    if cfg!(test) {
+        let is_gone = run("herdr", &args).is_err(); // the made-up one
+        return Ok(Begun(Box::new(move || is_gone)));
+    }
+    let mut its = super::beside::outlives_in(Some(&crate::home()), Path::new("/dev/null"), "herdr", &args)?;
+    Ok(Begun(Box::new(move || its.is_over())))
+}
+
+impl Begun {
+    /// Ends it, with all that runs in it. Never another one, which herdr's own command would end too.
+    pub fn ends(mut self) {
+        if !self.0() {
+            let _ = run("herdr", &["server", "stop"]);
+        }
+    }
+}
+
+/// This program becomes herdr, in this terminal. Gives why that failed: else it never returns.
+pub fn takes_over() -> Failed {
+    super::go_on_as("herdr", &[])
 }
 
 /// Whether this runs in the tab of a worker, where start-worker.sh has herdr set that.
@@ -86,12 +114,19 @@ fn result(mut answer: Value) -> std::result::Result<Value, Why> {
 /// request, as a newer one can: its own command knows that. If herdr says no to anything else, that's its answer.
 pub fn ask_or_run(method: &str, params: Value, command: &[&str]) -> Result<Value> {
     let answer = ask(method, params);
-    match answer.as_ref().map_err(|failed| &failed.why) {
-        Err(Why::Broken(_) | Why::Odd) => {}
-        Err(Why::Refused(code, _)) if code == "invalid_request" => {}
-        _ => return answer,
+    if !has_no_socket(&answer) {
+        return answer;
     }
     result(super::json("herdr", command)?).map_err(|why| Failed::new(super::named("herdr", command), why))
+}
+
+/// Whether only the command can tell: there is no socket, or herdr doesn't know that there.
+fn has_no_socket(answer: &Result<Value>) -> bool {
+    match answer.as_ref().map_err(|failed| &failed.why) {
+        Err(Why::Broken(_) | Why::Odd) => true,
+        Err(Why::Refused(code, _)) => code == "invalid_request",
+        _ => false,
+    }
 }
 
 pub fn agents() -> Result<Vec<Agent>> {
@@ -107,7 +142,11 @@ pub fn agent(name: &str) -> Result<Agent> {
 
 /// Its workspaces, their tabs, and the agents.
 pub fn herd() -> Result<Herd> {
-    Ok(Herd { spaces: spaces()?, tabs: listed("tab", Tab::new)?, agents: agents()? })
+    Ok(Herd { spaces: spaces()?, tabs: tabs()?, agents: agents()? })
+}
+
+pub fn tabs() -> Result<Vec<Tab>> {
+    listed("tab", Tab::new)
 }
 
 /// Its workspaces, in the order of its sidebar.
@@ -146,6 +185,8 @@ pub struct Opened {
     pub space: Option<String>,
     pub tab: Option<String>,
     pub pane: String,
+    /// The worktree that it's of.
+    pub folder: Option<String>,
 }
 
 /// Has it open a workspace, for as long as that takes: with a new worktree, all of its files are written.
@@ -155,7 +196,8 @@ fn opens(args: &[&str]) -> Result<Opened> {
     let new: Value = serde_json::from_str(&told).map_err(|_| odd(&told))?;
     let id = |path: &str| new.pointer(path)?.as_str().map(str::to_owned);
     let (space, tab) = (id("/result/workspace/workspace_id"), id("/result/tab/tab_id"));
-    Ok(Opened { space, tab, pane: id("/result/root_pane/pane_id").ok_or_else(|| odd(&told))? })
+    let folder = id("/result/workspace/worktree/checkout_path");
+    Ok(Opened { space, tab, pane: id("/result/root_pane/pane_id").ok_or_else(|| odd(&told))?, folder })
 }
 
 /// The workspace of that main checkout, which its new worktrees hang off, if it's open. herdr knows it from the list of its worktrees
@@ -180,6 +222,23 @@ pub fn new_worktree(space: &str, branch: &str, base: &str, folder: &str, name: &
     let base = format!("origin/{base}");
     let place = ["--workspace", space, "--branch", branch, "--base", &base, "--path", folder];
     opens(&[&["worktree", "create"], &place[..], &["--label", name, "--no-focus"]].concat())
+}
+
+/// The same with that branch as the name of the agent in it, beginning at one that is here, and in the folder that herdr picks.
+pub fn new_agents_worktree(checkout: &str, branch: &str, base: &str, name: &str) -> Result<Opened> {
+    let args = ["worktree", "create", "--cwd", checkout, "--branch", branch, "--base", base, "--label", name, "--no-focus"];
+    let opened = opens(&args)?;
+    // Nobody could be started there without it.
+    if opened.folder.is_none() {
+        Err(Failed::new(super::named("herdr", &args), Why::Odd))
+    } else {
+        Ok(opened)
+    }
+}
+
+/// A workspace in that folder itself.
+pub fn new_agents_space(folder: &str, name: &str) -> Result<Opened> {
+    opens(&["workspace", "create", "--cwd", folder, "--label", name, "--no-focus"])
 }
 
 /// A workspace for a worktree that is there.
@@ -247,6 +306,18 @@ pub fn focus(pane: &str) -> bool {
     tell(&request("pane.focus", json!({"pane_id": pane}))).is_ok_and(|answer| !answer.is_empty())
 }
 
+/// Shows an agent, by its name or its pane.
+pub fn goes_to(agent: &str) -> Result<()> {
+    let answer = ask("agent.focus", json!({"target": agent}));
+    // What the command prints doesn't matter.
+    if has_no_socket(&answer) { run("herdr", &["agent", "focus", agent]) } else { answer.map(|_| String::new()) }.map(drop)
+}
+
+/// Opens that window of a plugin of herdr's, in that folder.
+pub fn opens_window(plugin: &str, window: &str, folder: &str) -> Result<()> {
+    run("herdr", &["plugin", "pane", "open", "--plugin", plugin, "--entrypoint", window, "--cwd", folder]).map(drop)
+}
+
 /// Types that command in a pane, with Enter. Only where surely nothing else is typed: see prompt.rs.
 pub fn run_in(pane: &str, command: &str) -> Result<()> {
     does(&["pane", "run", pane, command]).map(drop)
@@ -286,6 +357,12 @@ pub fn prompt(name: &str, text: &str) -> Result<()> {
     super::run_to_its_end("herdr", &["agent", "prompt", name, text]).map(drop)
 }
 
+/// The same, and waits until it's at it or asks something, but only so long. Fails if neither.
+pub fn sets_going(name: &str, text: &str) -> Result<()> {
+    let until = ["--wait", "--until", "working", "--until", "blocked", "--timeout", "15000"];
+    super::run_to_its_end("herdr", &[&["agent", "prompt", name, text], &until[..]].concat()).map(drop)
+}
+
 /// Presses that key there.
 pub fn press(name: &str, key: &str) -> Result<()> {
     run("herdr", &["agent", "send-keys", name, key]).map(drop)
@@ -310,9 +387,12 @@ pub fn until_busy(name: &str, patience: &str) {
     waits(name, &["working", "blocked"], Some(patience));
 }
 
-/// Starts an agent of that kind and name in a pane, and waits until it's ready.
-pub fn start(name: &str, kind: &str, pane: &str, args: &[String]) -> Result<()> {
-    let mut words = vec!["agent", "start", name, "--kind", kind, "--pane", pane, "--"];
+/// Starts an agent of that kind and name in a pane, and waits until it's ready: so many milliseconds, or as long as herdr does it by
+/// itself.
+pub fn start(name: &str, kind: &str, pane: &str, patience: Option<&str>, args: &[String]) -> Result<()> {
+    let mut words = vec!["agent", "start", name, "--kind", kind, "--pane", pane];
+    words.extend(patience.iter().flat_map(|limit| ["--timeout", limit]));
+    words.push("--");
     words.extend(args.iter().map(String::as_str));
     super::run_to_its_end("herdr", &words).map(drop)
 }
@@ -342,6 +422,11 @@ pub fn drop_label(pane: &str, name: &str) -> Result<()> {
 /// What a pane shows now.
 pub fn screen(pane: &str) -> Result<String> {
     run("herdr", &["pane", "read", pane, "--source", "visible"])
+}
+
+/// The same with its colors.
+pub fn colored_screen(pane: &str) -> Result<String> {
+    run("herdr", &["pane", "read", pane, "--source", "visible", "--ansi"])
 }
 
 /// From now on it starts the Claude in that pane again with that command, once herdr was started again itself.
@@ -376,9 +461,14 @@ impl Pane {
     /// None for one without a name of herdr's.
     fn new(pane: &Value) -> Option<Self> {
         let text = |name: &str| pane[name].as_str().map(str::to_owned);
+        let talk = &pane["agent_session"];
+        let of = talk["agent"].as_str().unwrap_or_default().to_owned();
         Some(Pane {
             id: text("pane_id")?,
             space: text("workspace_id"),
+            tab: text("tab_id"),
+            status: text("agent_status"),
+            talk: talk["value"].as_str().filter(|id| !id.is_empty()).map(|id| (of, id.to_owned())),
             label: text("label"),
             cwd: text("cwd"),
             agent: text("agent"),
@@ -404,7 +494,8 @@ impl Layout {
 
 impl Tab {
     fn new(tab: &Value) -> Self {
-        Tab { id: tab["tab_id"].as_str().map(str::to_owned), number: tab["number"].as_i64() }
+        let text = |name: &str| tab[name].as_str().map(str::to_owned);
+        Tab { id: text("tab_id"), number: tab["number"].as_i64(), label: text("label") }
     }
 }
 
@@ -502,15 +593,57 @@ fn seated(list: &str, session: Option<&str>) -> Seats {
     seats
 }
 
-/// herdr's config file, as in sidebar.sh.
-fn config_path() -> PathBuf {
-    #[cfg(test)]
-    if let Some(home) = crate::world::home() {
-        return home.join(".config/herdr/config.toml");
-    }
-    let set = |name| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+pub fn is_installed() -> bool {
+    super::has("herdr")
+}
+
+/// herdr's config file, which is the user's.
+pub fn config_path() -> PathBuf {
+    let set = |name| set(name).map(PathBuf::from);
     set("HERDR_CONFIG_PATH")
         .unwrap_or_else(|| set("XDG_CONFIG_HOME").unwrap_or_else(|| crate::home().join(".config")).join("herdr/config.toml"))
+}
+
+/// Whether it accepts that file as its config. If not, all that it says.
+pub fn accepts(config: &Path) -> std::result::Result<(), String> {
+    let set = format!("HERDR_CONFIG_PATH={}", config.display());
+    match end_within(LIMIT, Group::Ours, None, "env", &[&set, "herdr", "config", "check"]) {
+        Ok(End { status: Some(0), .. }) => Ok(()),
+        Ok(End { out, words, .. }) => {
+            Err((String::from_utf8_lossy(&out).into_owned() + &words).trim_end_matches('\n').to_owned())
+        }
+        Err(failed) => Err(failed.why.to_string()),
+    }
+}
+
+/// Every herdr that runs reads its config again, as there can be more sessions than one. In the install of a plugin, herdr doesn't
+/// say which one that is in.
+pub fn reload_config() {
+    let reload = ["server", "reload-config"];
+    let _ = says("herdr", &reload);
+    for name in super::json("herdr", &["session", "list", "--json"]).iter().flat_map(running) {
+        let _ = says(
+            "env",
+            &[&["-u", "HERDR_SOCKET_PATH", "-u", "HERDR_SESSION", "herdr", "--session", &name][..], &reload].concat(),
+        );
+    }
+}
+
+/// The names of those that run, wherever in the answer they are.
+fn running(sessions: &Value) -> Vec<String> {
+    let its = sessions["name"].as_str().filter(|_| sessions["running"] == true).map(str::to_owned);
+    let below: Vec<&Value> = match sessions {
+        Value::Array(all) => all.iter().collect(),
+        Value::Object(all) => all.values().collect(),
+        _ => Vec::new(),
+    };
+    its.into_iter().chain(below.into_iter().flat_map(running)).collect()
+}
+
+/// Whether it knows the plugin with that name.
+pub fn has_plugin(id: &str) -> bool {
+    let has = |all: Value| all["result"]["plugins"].as_array().is_some_and(|all| all.iter().any(|one| one["plugin_id"] == id));
+    super::json("herdr", &["plugin", "list", "--json"]).is_ok_and(has)
 }
 
 pub fn config() -> Option<String> {

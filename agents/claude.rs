@@ -143,7 +143,6 @@ impl Agent for Claude {
 
 /// Whether its input box, on a screen read with its colors, holds text of the user's that isn't sent yet. The box is what's between
 /// the last two lines. What they type has no color, and Claude's own hints do.
-#[cfg_attr(not(test), allow(dead_code, reason = "for bin/resume.sh, once that has moved"))]
 pub fn has_typed(screen: &str) -> bool {
     let (mut inside, mut text) = (String::new(), String::new());
     for line in screen.replace('\r', "").lines() {
@@ -334,7 +333,6 @@ mod tests {
                 (format!("no box\n{inside}\n"), false),
             ] {
                 assert_eq!(has_typed(&screen), typed, "{screen:?}");
-                assert_eq!(shell("agent_has_typed", &[], &screen).0, typed, "in shell: {screen:?}");
             }
         }
     }

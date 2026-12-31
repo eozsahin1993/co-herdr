@@ -116,7 +116,7 @@ impl Lead<'_> {
         let start = self.place.starts(self.agent, self.name, Role::Lead, model, self.path);
         let start = start.map_err(|why| view::and(why, unsent))?;
         words.extend(start.args);
-        herdr::start(self.name, self.agent.kind(), pane, &words).map_err(|failed| {
+        herdr::start(self.name, self.agent.kind(), pane, None, &words).map_err(|failed| {
             warn(&failed.to_string());
             view::and(both::not_ready(self.agent.name(), self.name, pane), unsent)
         })?;

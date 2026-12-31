@@ -1,0 +1,190 @@
+//! What Heel adds to herdr's config, which is the user's: `heel sidebar`, the lines for herdr's own sidebar and bar, and `heel key`,
+//! the key that opens the coordinator of the project you're in, as a plugin can't bring one. Both only show what they would add,
+//! until it's asked for.
+
+mod data;
+mod logic;
+mod view;
+
+use crate::ask::{self, herdr};
+use crate::text::quoted;
+use data::Trial;
+use logic::key::{No, Wrong, KEY};
+use logic::sidebar::{Plan, BEGINS};
+use logic::{Cant, Config};
+use std::process::exit;
+
+/// What it says at its end, if anything.
+type Done = Result<String, Stop>;
+
+#[derive(Debug, PartialEq)]
+enum Stop {
+    /// It can't, and says so where all else goes.
+    Said(String),
+    /// Where errors go, with that status.
+    Wrong(String, i32),
+}
+
+pub fn run_sidebar(words: &[&str]) -> ! {
+    end(sidebar(words))
+}
+
+pub fn run_key(words: &[&str]) -> ! {
+    end(key(words, &mut ask::user))
+}
+
+fn end(done: Done) -> ! {
+    let status = match &done {
+        Ok(_) => 0,
+        Err(Stop::Said(_)) => 1,
+        Err(Stop::Wrong(_, status)) => *status,
+    };
+    match done {
+        Ok(text) | Err(Stop::Said(text)) if !text.is_empty() => crate::print(&text),
+        Err(Stop::Wrong(text, _)) if !text.is_empty() => eprintln!("{text}"),
+        _ => {}
+    }
+    exit(status)
+}
+
+/// Goes wrong with that.
+fn wrong<T>(text: impl Into<String>) -> Result<T, Stop> {
+    Err(Stop::Wrong(text.into(), 1))
+}
+
+fn sidebar(words: &[&str]) -> Done {
+    use logic::sidebar::{call, lines, plan, updated, Call};
+    use view::sidebar as view;
+    let call = call(words).map_err(|word| Stop::Wrong(view::wrong(word), 2))?;
+    let only_ours = call.is_update();
+    if !herdr::is_installed() {
+        return if only_ours { Ok(String::new()) } else { wrong(view::NO_HERDR) };
+    }
+    let config = data::look();
+    let path = &config.path;
+    if call == Call::Remove {
+        return remove_look(&config);
+    }
+    if config.cant == Some(Cant::Read) {
+        return wrong(view::cant_read(path));
+    }
+    let old = match plan(&config, only_ours) {
+        Plan::Nothing => return Ok(String::new()),
+        Plan::AreThere => return Ok(view::are_there(path)),
+        Plan::OwnNames => return Ok(view::has_own_names(path)),
+        Plan::OwnSettings { has_stage } => return Ok(view::has_own_settings(path, has_stage)),
+        Plan::Add => None,
+        Plan::Update(old) => Some(old),
+    };
+    if let Some(cant) = config.cant.filter(|_| call.writes()) {
+        let said = view::is_read_only(path, cant, old);
+        return if only_ours { Ok(said) } else { Err(Stop::Said(said)) };
+    }
+    let new = match old {
+        None => config.with(&lines()),
+        Some(old) => match updated(&config, old) {
+            Some(new) => new,
+            None => return Ok(view::was_changed(path, old)),
+        },
+    };
+    let trial = Trial::new(&new).or_else(|error| wrong(view::untried(&error)))?;
+    trial.is_accepted().map_err(|why| Stop::Said(view::refused(path, &why, old)))?;
+    if !call.writes() {
+        return Ok(if old.is_some() { view::would_change(path, &trial.difference(&config)) } else { view::would_add(path) });
+    }
+    let kept = data::write(&config, &new).or_else(|error| wrong(view::cant_write(path, &error)))?;
+    let done = old.map_or_else(|| view::added(path), |old| view::updated(path, old));
+    Ok(kept.map_or_else(String::new, |kept| view::kept(&kept) + "\n") + &done)
+}
+
+fn remove_look(config: &Config) -> Done {
+    use view::sidebar as view;
+    let (path, text) = (&config.path, config.text.as_deref().unwrap_or_default());
+    if !text.lines().any(|line| line.starts_with(BEGINS)) {
+        return Ok(view::is_not_there(path));
+    }
+    if let Some(cant) = config.cant {
+        return wrong(view::cant_remove(path, cant));
+    }
+    let Some(without) = config.without(&logic::sidebar::lines()) else { return wrong(view::were_changed(path)) };
+    data::write(config, &without).or_else(|error| wrong(view::cant_write(path, &error)))?;
+    Ok(String::new())
+}
+
+/// `answer` asks the user that, and gives what they type.
+fn key(words: &[&str], answer: &mut dyn FnMut(&str) -> Option<String>) -> Done {
+    use logic::key::{as_pressed, call, is_there, is_yes, its, lines, plugin, Call};
+    use view::key as view;
+    let call = match call(words) {
+        call @ Err(Wrong::TooMany(_)) => call,
+        _ if !herdr::is_installed() => return wrong(view::NO_HERDR),
+        call => call,
+    };
+    let call = call.map_err(|wrong| Stop::Wrong(view::wrong(&wrong), 2))?;
+    let (config, manifest) = (data::look(), data::manifest());
+    let (path, plugin) = (&config.path, plugin(&manifest));
+    let (is_there, lines, pressed) = (is_there(&config, plugin), lines(plugin), as_pressed(KEY, &config));
+    match call {
+        Call::Words => match its(&config, plugin) {
+            Some(key) => Ok(as_pressed(&key, &config)),
+            None => wrong(""),
+        },
+        Call::Remove if !is_there => Ok(view::is_not_there(path)),
+        Call::Remove => {
+            let is_out = |text: &String| config.cant.is_none() && !text.contains(&format!("{plugin}.open"));
+            let Some(without) = config.without(&lines).filter(is_out) else { return wrong(view::stays(path, config.cant)) };
+            let kept = data::write(&config, &without).or_else(|error| wrong(view::cant_write(path, &error)))?;
+            herdr::reload_config();
+            Ok(view::removed(path, kept.as_deref()))
+        }
+        Call::Ask if is_there || data::has_said_no() => Ok(String::new()),
+        Call::Ask => {
+            let Ok(new) = with_key(&config, &lines) else { return Ok(String::new()) };
+            if answer(&view::question(&pressed, &short(path))).is_some_and(|answer| is_yes(&answer)) {
+                write_key(&config, &new).map(|_| String::new())
+            } else {
+                data::says_no();
+                Ok(view::NO.to_owned())
+            }
+        }
+        Call::Show | Call::Write => {
+            let said = if is_there {
+                view::is_there(path)
+            } else {
+                match with_key(&config, &lines) {
+                    Ok(new) if call == Call::Write => view::added(&pressed, path, write_key(&config, &new)?.as_deref()),
+                    Ok(_) => view::would_add(&pressed, path, &lines),
+                    Err(no) if call == Call::Write => return Err(Stop::Said(view::no(&no, &pressed, path, &lines))),
+                    Err(no) => view::no(&no, &pressed, path, &lines),
+                }
+            };
+            Ok(if herdr::has_plugin(plugin) { said } else { said + &view::no_plugin(&quoted(&crate::clone().to_string_lossy())) })
+        }
+    }
+}
+
+/// The config with the key in it, if it can have that.
+fn with_key(config: &Config, lines: &str) -> Result<String, No> {
+    config.cant.map_or(Ok(()), |cant| Err(No::Cant(cant)))?;
+    let new = config.with(lines);
+    let trial = Trial::new(&new).map_err(|error| No::Untried(error.to_string()))?;
+    trial.is_accepted().map_err(logic::key::refused)?;
+    Ok(new)
+}
+
+fn write_key(config: &Config, new: &str) -> Result<Option<String>, Stop> {
+    let kept = data::write(config, new).or_else(|error| wrong(view::key::cant_write(&config.path, &error)))?;
+    data::forgets_the_no();
+    herdr::reload_config();
+    Ok(kept)
+}
+
+/// With ~ for the home folder.
+fn short(path: &str) -> String {
+    let home = crate::home();
+    let below = path.strip_prefix(&*home.to_string_lossy()).filter(|rest| rest.starts_with('/'));
+    below.map_or_else(|| path.to_owned(), |rest| format!("~{rest}"))
+}
+
+#[cfg(test)]
+mod tests;

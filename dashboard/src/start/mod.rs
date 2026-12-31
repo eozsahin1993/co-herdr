@@ -78,7 +78,7 @@ fn start_worker(words: &[&str]) -> Done {
     let model = model(&place, agent, "start-worker", Role::Worker, call.given)?;
     let start = place.starts(agent, &name, Role::Worker, &model, &place.folder).map_err(|why| view::refused(&why))?;
     let (tab, pane) = herdr::new_workers_tab(&space, &place.folder, call.tab)?;
-    if let Err(failed) = herdr::start(&name, agent.kind(), &pane, &start.args) {
+    if let Err(failed) = herdr::start(&name, agent.kind(), &pane, None, &start.args) {
         eprintln!("start-worker: {failed}");
         return Err(view::not_ready(agent.name(), &name, &pane).into());
     }

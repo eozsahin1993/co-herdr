@@ -189,6 +189,46 @@ impl At<'_> {
         Ok(log.lines().map(str::to_owned).collect())
     }
 
+    /// Its worktrees, as git lists them: the first one is the main checkout.
+    pub fn worktrees(&self) -> Result<String> {
+        self.run(&["worktree", "list", "--porcelain"])
+    }
+
+    /// The git folder that all worktrees of the repository share.
+    pub fn common(&self) -> Result<String> {
+        let common = self.run(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+        Ok(common.trim_end_matches('\n').to_owned())
+    }
+
+    /// Whether there is a branch of that name here.
+    pub fn has(&self, branch: &str) -> bool {
+        self.run(&["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok()
+    }
+
+    /// Where it gets from what others did. None if it was made here.
+    pub fn origin(&self) -> Option<String> {
+        let url = self.run(&["remote", "get-url", "origin"]).ok()?;
+        Some(url.trim_end_matches('\n').to_owned())
+    }
+
+    /// The branch of its remote that new ones begin at. A repository made here, not cloned, doesn't know which one it is: then it's
+    /// main, or the one that is checked out where there is no main.
+    pub fn default_branch(&self) -> String {
+        let of = |name: &str| {
+            let branch = self.run(&["symbolic-ref", "--quiet", "--short", name]).ok()?;
+            let branch = branch.trim_end_matches('\n');
+            Some(branch.strip_prefix("origin/").unwrap_or(branch).to_owned()).filter(|branch| !branch.is_empty())
+        };
+        let known = of("refs/remotes/origin/HEAD").or_else(|| if self.has("main") { None } else { of("HEAD") });
+        known.unwrap_or("main".to_owned())
+    }
+
+    /// Whether that is a worktree of its own, not the main checkout. False outside a repository.
+    pub fn is_linked(&self) -> bool {
+        let folders = self.run(&["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]);
+        folders.is_ok_and(|both| both.trim_end_matches('\n').split_once('\n').is_some_and(|(its, common)| its != common))
+    }
+
     /// The branch that a worktree is on, and None on none.
     pub fn branch(&self) -> Result<Option<String>> {
         let name = self.run(&["branch", "--show-current"])?;

@@ -41,6 +41,11 @@ pub fn stamp(at: f64) -> String {
     here(at, c"%Y-%m-%d %H:%M")
 }
 
+/// The same as 20260309-140500, for the name of a file.
+pub fn in_a_name(at: f64) -> String {
+    here(at, c"%Y%m%d-%H%M%S")
+}
+
 fn here(at: f64, format: &CStr) -> String {
     let seconds = at.floor() as libc::time_t;
     let (mut day, mut text) = (MaybeUninit::<libc::tm>::uninit(), [0_u8; 32]);

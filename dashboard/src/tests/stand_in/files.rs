@@ -31,6 +31,15 @@ impl Files {
         );
     }
 
+    /// Whether that process is there. Around a test in Rust they are made up: all are, but for those in `ended`.
+    pub fn runs(&self, process: i64) -> bool {
+        if self.folder.is_none() {
+            return !self.text("ended").unwrap_or_default().lines().any(|ended| ended == process.to_string());
+        }
+        // SAFETY: signal 0 only asks whether it's there.
+        unsafe { libc::kill(process as libc::pid_t, 0) == 0 }
+    }
+
     /// $FAKE, which only a shell test has.
     pub fn folder(&self) -> &Path {
         self.only_in_shell();

@@ -61,14 +61,15 @@ impl Empty {
         is_it.then(|| Empty { rows: before.0[at..].to_vec(), above: before.0[..at].to_vec() })
     }
 
-    /// One that was learned elsewhere, as its text. What a new pane says first isn't in there.
-    pub fn of(text: &str) -> Option<Self> {
-        let Rows(rows) = Rows::new(text);
-        (!rows.is_empty()).then_some(Empty { rows, above: vec![] })
+    /// The one of these lines, without anything above it.
+    #[cfg(test)]
+    pub fn of(text: &str) -> Self {
+        Empty { rows: Rows::new(text).0, above: vec![] }
     }
 
-    pub fn text(&self) -> String {
-        self.rows.join("\n")
+    #[cfg(test)]
+    pub fn rows(&self) -> &[String] {
+        &self.rows
     }
 
     /// Whether that is how the pane ends now.
