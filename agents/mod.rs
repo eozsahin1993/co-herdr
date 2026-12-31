@@ -1,5 +1,5 @@
 //! What Heel knows about each kind of agent. All that is special about one is in its own file here, and nowhere else: README.md
-//! says how to add one. The scripts that haven't moved into the program have the same from claude.sh, by load.sh.
+//! says how to add one.
 
 pub mod claude;
 #[path = "claude-logs.rs"]
@@ -22,7 +22,7 @@ use std::path::Path;
 /// A pull request at GitHub: its repository, as in owner/repo, and its number.
 pub type Pull = (String, i64);
 
-/// What coordinators and general sessions run on. Not a setting: see README.md. load.sh has the same.
+/// What coordinators and general sessions run on. Not a setting: see README.md.
 pub const COORDINATORS: &str = "claude";
 
 /// Every kind there is. A new one gets a file here, its `mod` above, and its place in this list.
@@ -163,7 +163,6 @@ pub fn seen(kind: Option<&str>) -> &'static dyn Agent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
     #[test]
     fn a_kind_is_one_that_there_is_a_file_for() {
@@ -179,18 +178,5 @@ mod tests {
             [Some("claude"), Some("other"), Some("nobody"), None].map(|kind| seen(kind).kind()),
             ["claude", "other", "claude", "claude"]
         );
-    }
-
-    /// The scripts that haven't moved go by the files.
-    #[test]
-    fn the_shell_knows_the_same_kinds() {
-        let files = fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../agents")).unwrap();
-        let names = files.map(|file| file.unwrap().file_name().into_string().unwrap());
-        let mut shell: Vec<String> = names.filter_map(|name| Some(name.strip_suffix(".sh")?.to_owned())).collect();
-        shell.retain(|name| name != "load");
-        let mut here: Vec<&str> = ALL.iter().map(|agent| agent.kind()).collect();
-        shell.sort();
-        here.sort_unstable();
-        assert_eq!(shell, here);
     }
 }

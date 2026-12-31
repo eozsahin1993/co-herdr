@@ -265,7 +265,8 @@ A long chat costs tokens on every turn, so the coordinator keeps little in its o
     and they work when you ask for them.
 
   Your connectors and your own skills stay. Its subagents go without the same tools. Leads, workers and the general
-  session keep everything. The list is `agent_lighter` in [`agents/claude.sh`](../agents/claude.sh).
+  session keep everything. The list is `lighter` in
+  [`agents/claude-starts.rs`](../agents/claude-starts.rs).
 - **It can summarize early.** With `Compact at` set, its chat is summarized a little before that size, about 67,000
   tokens in for `100k`. That overrides your own `/autocompact` in the coordinator's session, and only there. A change
   needs a restart of the coordinator.

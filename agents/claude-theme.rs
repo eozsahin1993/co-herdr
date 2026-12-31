@@ -52,7 +52,7 @@ fn set_aside(file: &Path) -> io::Result<()> {
     fs::rename(file, kept)
 }
 
-/// For agents/claude.sh: writes that file, in these colors, unless it's as it should be.
+/// Writes that file, in these colors, unless it's as it should be.
 pub fn write(p: &Palette) -> io::Result<()> {
     put(&theme(p))
 }

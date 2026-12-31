@@ -22,6 +22,7 @@ use std::cell::{RefCell, RefMut};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
@@ -851,6 +852,15 @@ impl World {
         let new = file.with_extension("new");
         fs::write(&new, text).unwrap();
         fs::rename(new, file).unwrap();
+    }
+
+    /// Writes a script that can be run. Another process writes it: on Linux a file can't be run while anyone has it open to write,
+    /// and what another test starts in that moment would have it from this one.
+    pub fn script(&self, name: &str, text: &str) {
+        let file = self.here.folder.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let writes = r#"printf %s "$2" > "$1.new" && chmod 755 "$1.new" && mv "$1.new" "$1""#;
+        assert!(Command::new("sh").args(["-c", writes, "sh"]).arg(file).arg(text).status().unwrap().success());
     }
 
     /// The settings of the project app, all of them: "- Merge: me".

@@ -78,38 +78,28 @@ pub fn meet(folder: &str, mut say: impl FnMut(&str)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{shell, World};
+    use crate::world::World;
     use serde_json::json;
     use std::fs;
 
-    /// Claude for claude.sh, with the same answers as the made-up one of these tests. Without the real one's words.
-    const CLAUDE: &str = r#"unset CLAUDE_CONFIG_DIR; answer=$2
-        claude() { case "$*" in
-            "auth status --json") if [[ -e $HOME/old ]]; then return 1; fi
-                if [[ -e $HOME/out ]]; then echo '{"loggedIn":false}'; return 1; fi; echo '{"loggedIn":true}' ;;
-            "auth login") [[ -n $answer ]] && rm "$HOME/out" ;;
-            /exit) case $answer in
-                yes) rm -f "$HOME/out"; note '.hasCompletedOnboarding = true | .projects[$dir].hasTrustDialogAccepted = true' ;;
-                esc) ;;
-                "trusted above") note '.projects[$dir] = {hasTrustDialogAccepted: false, lastSessionId: "new"}' ;;
-                *) return 1 ;;
-            esac ;;
-        esac; }
-        note() { jq --arg dir "$PWD" "$1" "$HOME/.claude.json" >"$HOME/noted" && mv "$HOME/noted" "$HOME/.claude.json"; }
-    "#;
-
     #[test]
-    fn it_asks_the_user_as_the_shell_does() {
-        let mut met = 0;
-        for (out, begun, trusted) in [
-            (false, true, true),
-            (false, true, false),
-            (false, false, false),
-            (true, true, true),
-            (true, true, false),
-            (true, false, false),
+    fn it_asks_the_user_only_what_is_missing() {
+        const LOGIN: &str = "\nYou aren't logged in to Claude yet. This is Claude Code's own login.\n\n";
+        const TRUST: &str = "\nClaude Code asks whether you trust this folder. Choose with the arrow keys, then press Enter.\n\n";
+        const NEW: &str =
+            "\nClaude Code is new here, and asks a few things first. Choose with the arrow keys, then press Enter.\n\n";
+        const ALL: [&str; 5] = ["yes", "esc", "trusted above", "no", ""];
+        // Whether they are logged out, have used it before, and trust the folder. What it says then, and the answers that are enough.
+        for (out, begun, trusted, asks, enough) in [
+            (false, true, true, vec![], &ALL[..]),
+            (false, true, false, vec![TRUST], &["yes", "trusted above"]),
+            (false, false, false, vec![NEW], &["yes", "trusted above"]),
+            (true, true, true, vec![LOGIN], &ALL[..4]),
+            (true, true, false, vec![LOGIN, TRUST], &["yes", "trusted above"]),
+            // Its first run asks for the login too.
+            (true, false, false, vec![NEW], &["yes"]),
         ] {
-            for answer in ["yes", "esc", "trusted above", "no", ""] {
+            for answer in ALL {
                 let w = World::new();
                 let folder = w.folder().join("a project");
                 fs::create_dir(&folder).unwrap();
@@ -124,7 +114,6 @@ mod tests {
                 w.write(".claude.json", &notes.to_string());
                 if out {
                     w.with("logged-out");
-                    w.write("out", "");
                 }
                 if !answer.is_empty() {
                     w.says("answers", answer);
@@ -132,16 +121,14 @@ mod tests {
                 assert_eq!((is_logged_out(), knows_folder(folder)), (out, trusted));
                 let mut said = String::new();
                 let has = meet(folder, |text| said += &format!("{text}\n"));
-                let noted = load(&w.folder().join(".claude.json"));
-
-                w.write(".claude.json", &notes.to_string());
-                let there = shell(&format!(r#"{CLAUDE} agent_meet "$1" || exit 1"#), &[folder, answer], "");
-                assert_eq!((has, said.trim_end().to_owned()), there, "{out} {begun} {trusted} {answer}");
-                assert_eq!(noted, load(&w.folder().join(".claude.json")), "{out} {begun} {trusted} {answer}");
-                met += usize::from(has);
+                let case = format!("{out} {begun} {trusted} {answer}");
+                assert_eq!(has, enough.contains(&answer), "{case}");
+                // Without the login it asks nothing more.
+                let asks = if out && begun && answer.is_empty() { &asks[..1] } else { &asks[..] };
+                assert_eq!(said.trim_end(), asks.concat().trim_end(), "{case}");
+                assert_eq!(knows_folder(folder), trusted || answer == "yes", "{case}");
             }
         }
-        assert!((8..25).contains(&met), "{met}");
     }
 
     #[test]
@@ -155,7 +142,5 @@ mod tests {
         assert!(is_logged_out());
         w.with("old-claude");
         assert!(!is_logged_out());
-        w.write("old", "");
-        assert!(!shell(&format!("{CLAUDE} agent_logged_out"), &["", ""], "").0);
     }
 }

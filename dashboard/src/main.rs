@@ -6,7 +6,7 @@
 //!     heel settings [--here|--start|--chat]     the settings, as a table to change: see bin/heel for the flags. For the same
 //!     heel bar                                  one line for herdr's own bar: the plan limits
 //!     heel theme                                the colors, each by its name, for a script that shows some
-//!     heel theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
+//!     heel theme claude                         writes the Claude Code theme that fits herdr's
 //!     heel layout <words>...                    the panes beside a coordinator, for dashboard/open.sh
 //!     heel order <workspace>                    general and the coordinator first in herdr's sidebar, for
 //!                                               skills/heel-kickoff/order.sh
