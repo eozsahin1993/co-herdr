@@ -492,7 +492,10 @@ fn without_a_verdict_it_is_asked_for_once() {
     let w = topic();
     reads(&w, Lead, "a1", "diff");
     let asked = answers(&w, Lead, "a1", "It looks good.", false);
-    assert_eq!(asked, [json!({"decision": "block", "reason": view::NO_VERDICT})]);
+    let why = asked[0]["reason"].as_str().unwrap();
+    assert_eq!(asked, [json!({"decision": "block", "reason": why})]);
+    let which = format!("Your answer does not end with a verdict on feat/x at {}. ", w.head("feat/x"));
+    assert!(why.starts_with(&which), "{why}");
     assert_eq!(open(&w), (1, 1));
     assert_eq!(answers(&w, Lead, "a1", "It looks good.", true), [] as [Value; 0]);
     assert_eq!((kept(&w), open(&w)), (NOTHING, (0, 0)));

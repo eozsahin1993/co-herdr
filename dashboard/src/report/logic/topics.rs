@@ -2,7 +2,7 @@
 //! The files in ../data/ find it out.
 
 use super::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
-use super::facts::{Ask, At, Doing, Facts, Far, Gave, Merged, Need, Other, Review, Row, Step, Trouble, Turn, Why};
+use super::facts::{Ask, At, Doing, Facts, Far, Gave, Merged, Need, Other, Review, Row, Side, Step, Trouble, Turn, Why};
 use super::remote::{Remote, Work};
 use crate::shared::pull::Pull;
 use crate::shared::turn::State;
@@ -87,14 +87,17 @@ impl Watched {
         !self.blocked() && (self.status() == Some("working") || self.testing.is_some())
     }
 
-    /// What its lead has handed over, unless that has gone on: herdr knows it a moment before the lead's hook has written it down.
-    fn handed_over(&self) -> Option<&Gave> {
-        self.gave.as_ref().filter(|_| !matches!(self.status(), Some("working" | "blocked")))
+    /// What its lead has handed over, unless that has gone on: herdr knows it a moment before the lead's hook has written it down. Once
+    /// the topic is merged, nothing is in its way any more.
+    fn handed_over(&self, far: &Far) -> Option<&Gave> {
+        let goes_on = matches!(self.status(), Some("working" | "blocked"));
+        self.gave.as_ref().filter(|gave| !goes_on && !(gave.state == State::Stuck && far.is_merged()))
     }
 
-    /// Whether it can't go on by itself, and that is what the topic stands still for.
+    /// Whether it can't go on by itself, and that is what the topic stands still for. Also when the coordinator has answered and the lead
+    /// hasn't read that yet: nobody is at it until then, and an answer can get lost.
     fn is_stuck(&self, far: &Far) -> bool {
-        let is_stuck = self.handed_over().is_some_and(|gave| gave.state == State::Stuck);
+        let is_stuck = self.handed_over(far).is_some_and(|gave| gave.state == State::Stuck);
         is_stuck && matches!(far.turn, None | Some(Turn::Check))
     }
 
@@ -200,7 +203,7 @@ impl Known {
             && !topic.busy(far);
         match topic.waits.as_ref().filter(|_| idle).and_then(|wait| self.waits.get(wait)) {
             Some((other, state)) if state == "merged" => Why::GoesOn(self.named(other)),
-            _ => topic.handed_over().filter(|gave| !gave.words.is_empty()).map_or(Why::Doing(&topic.doing), Why::Gave),
+            _ => topic.handed_over(far).filter(|gave| !gave.words.is_empty()).map_or(Why::Doing(&topic.doing), Why::Gave),
         }
     }
 
@@ -301,17 +304,12 @@ impl Known {
         (far.turn == Some(Turn::You)).then_some(Need::Review(far.pull))
     }
 
-    /// What the coordinator has to go on with, as its lead has handed that over, if its row says nothing else. A question that it has
-    /// answered is over with that.
-    pub fn is_handed_over<'a>(&self, topic: &'a Watched) -> Option<(&'a State, Option<i64>)> {
+    /// What the coordinator has to go on with, as its lead has handed it over as ready, if its row says nothing else. Not one that is
+    /// stuck: herdr has these words in the color of its lead's status, so that would never be red.
+    pub fn ready(&self, topic: &Watched) -> Option<Side<'static>> {
         let far = self.far(topic);
-        let state = &topic.handed_over()?.state;
-        let goes_on = match topic.at(&far) {
-            At::Stuck => true, // that is its row's word for it
-            At::Turn(Turn::Check | Turn::Merge) | At::Other(_) => *state == State::Ready && far.stages.last() != Some(&Finished),
-            _ => false,
-        };
-        goes_on.then_some((state, far.pull))
+        let goes_on = matches!(topic.at(&far), At::Turn(Turn::Check | Turn::Merge) | At::Other(_)) && !far.is_merged();
+        (goes_on && topic.handed_over(&far)?.state == State::Ready).then_some(Side::Ready(far.pull))
     }
 
     fn row<'a>(&'a self, topic: &'a Watched) -> Row<'a> {

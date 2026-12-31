@@ -126,9 +126,15 @@ fn short(commit: &str) -> &str {
 
 // --- What Claude Code is told ---
 
-pub const NO_VERDICT: &str = "Your answer does not end with a verdict. If you are finished, give it again, and let its last line be \
-                              the only verdict in it, as plain text: verdict: ok if nothing has to be fixed before this is merged, or \
-                              verdict: fix. If you are not, go on.";
+/// Which one, as a reviewer can have read more than that.
+pub fn no_verdict(review: &Review) -> String {
+    let (branch, commit) = what(review);
+    format!(
+        "Your answer does not end with a verdict on {branch} at {commit}. If you are finished with that, give it again, and let its last \
+         line be the only verdict in it, as plain text: verdict: ok if nothing has to be fixed before this is merged, or verdict: fix. If \
+         you are not, go on."
+    )
+}
 
 pub fn isnt_kept_yet(id: &str) -> String {
     format!(

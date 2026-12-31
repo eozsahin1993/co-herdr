@@ -81,9 +81,12 @@ fn listens(branches: &[&str], say: &mut dyn FnMut(&str)) -> Result<()> {
 }
 
 /// It can't go on if it can't write that down. The role has the coordinator start it again right after it has ended, so this has to say
-/// that it mustn't.
+/// that it mustn't. Not of what passes by itself, such as a lock that another process has: the next one may well do it.
 fn kept<T>(done: Result<T>) -> Result<T> {
-    done.map_err(|failed| Failed::new(failed.to_string(), Why::Broken(view::NOT_KEPT.to_owned())))
+    done.map_err(|failed| match failed.why {
+        Why::Broken(_) => Failed::new(failed.to_string(), Why::Broken(view::NOT_KEPT.to_owned())),
+        _ => failed,
+    })
 }
 
 /// What it has from the looks before.

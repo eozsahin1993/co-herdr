@@ -51,7 +51,7 @@ fn locked_within<T>(most: u32, name: &str, work: impl FnOnce() -> T) -> Result<T
             thread::sleep(Duration::from_millis(100));
         }
     }
-    Err(Failed::new("another process has been at this for 10 seconds. If none is", Why::Broken(format!("rm {}", lock.display()))))
+    Err(Failed::new("another process has been at this for 10 seconds. If none is", Why::Held(format!("rm {}", lock.display()))))
 }
 
 /// This process, by its number and when it started.
@@ -362,8 +362,12 @@ mod tests {
     #[test]
     fn one_that_is_held_for_long_is_said() {
         let _w = World::new();
-        let failed = locked("a", || locked_within(3, "a", || ()).unwrap_err().to_string()).unwrap();
+        let failed = locked("a", || locked_within(3, "a", || ()).unwrap_err()).unwrap();
         let lock = crate::state().join("a.lock");
-        assert_eq!(failed, format!("another process has been at this for 10 seconds. If none is: rm {}", lock.display()));
+        assert!(matches!(failed.why, Why::Held(_)), "{failed:?}");
+        assert_eq!(
+            failed.to_string(),
+            format!("another process has been at this for 10 seconds. If none is: rm {}", lock.display())
+        );
     }
 }

@@ -1,7 +1,8 @@
 //! listen.sh in a made-up world. With the real git, real processes and the lock it's in tests/test-listen.sh.
 
 use super::data::Place;
-use super::{listens, look, Before};
+use super::{kept, listens, look, view, Before};
+use crate::ask::{Failed, Why};
 use crate::world::{and, World, BEGIN, MAIN};
 use serde_json::{json, Value};
 
@@ -579,6 +580,15 @@ fn what_cant_be_written_down_is_said_once() {
     // The next one ends before it says anything.
     let failed = listens(&[], &mut |line| panic!("{line}")).unwrap_err().to_string();
     assert!(failed.contains("don't start it again until that is fixed"), "{failed}");
+}
+
+/// A lock that another process has for long is free again at some time, so the next one may well do it.
+#[test]
+fn it_may_be_started_again_after_what_passes() {
+    let said = |why| kept::<()>(Err(Failed::new("this", why))).unwrap_err().to_string();
+    assert_eq!(said(Why::Held("rm a.lock".to_owned())), "this: rm a.lock");
+    assert_eq!(said(Why::Ended(Some(128), "it is locked".to_owned())), "this: it is locked");
+    assert_eq!(said(Why::Broken("disk full".to_owned())), format!("this: disk full: {}", view::NOT_KEPT));
 }
 
 #[test]

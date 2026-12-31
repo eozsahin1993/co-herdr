@@ -250,7 +250,7 @@ fn answered((id, review): &Open, event: &Event) -> Option<Value> {
         return None;
     }
     if said.is_none() && !event.is_again() && !review.ended {
-        return Some(json!({"decision": "block", "reason": view::NO_VERDICT}));
+        return Some(json!({"decision": "block", "reason": view::no_verdict(review)}));
     }
     // Asked again it gave none either. That is told once, and not again after each later answer: one that comes before that changes nothing.
     let unsaid = said.is_none() && (!review.ended || review.unsaid);

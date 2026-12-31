@@ -4,7 +4,7 @@
 use crate::pane::{Around, Screen};
 use crate::report::Report;
 use crate::shown::Shown;
-use crate::ui::draw::{paint_plain, s};
+use crate::ui::draw::{paint, paint_plain, s};
 use crate::ui::theme::OWN;
 use crate::world::{and, checks, World, BEGIN, MAIN};
 use serde_json::{json, Value};
@@ -1280,26 +1280,51 @@ fn what_a_lead_handed_over_is_under_its_row() {
     w.row_has("feat-c", " stuck ");
     w.row_has("feat-d", " idle ");
     w.row_has("feat-e", " stuck ");
+    // As the lead's, or they could look like something that Heel says, and never like the end of that.
     let words = [
-        "The \"export\" has a button[31m.",
-        "People stay signed in.",
-        "No access to the test site.",
-        "Title d",
-        "Two ways to go on.",
+        "    its lead: \"The 'export' has a button[31m.\"\n",
+        "    its lead: \"People stay signed in.\"\n",
+        "    its lead: \"No access to the test site.\"\n",
+        "    Title d\n",
+        "    its lead: \"Two ways to go on.\"\n",
     ];
     w.in_order(&words);
     for title in ["Title a", "Title b", "Title c", "Title e", "Not yet"] {
         w.lacks(title);
     }
-    // On the phone only what the user can act on, and in quotes.
+    w.report(30, 30);
+    w.in_order(&["\n    its lead: \"The 'export'…\"\n", "\n    its lead: \"People stay…\"\n", "\n    Title d\n"]);
+    // On the phone only what the user can act on.
     w.chat();
     w.has("- **feat-a**: to check · #1 CI passed\n");
-    w.has("- **feat-b**: your review · #2 CI passed, reviewed · its lead: \"The 'export' has a button[31m.\"\n");
+    w.has("- **feat-b**: your review · #2 CI passed, reviewed · its lead: \"The 'export' has a button\\[31m.\"\n");
     w.has("- **feat-c**: stuck · no pull request yet · its lead: \"No access to the test site.\"\n");
     w.has("- **feat-d**: idle · no pull request yet\n");
     hands_over(&w, "feat/c", "stuck", json!({"open": "so ".repeat(300)}));
     w.chat();
-    w.has(&format!("its lead: \"{}so…\"\n", "so ".repeat(66)));
+    w.has(&format!("its lead: \"{}s…\"\n", "so ".repeat(66)));
+    // Nothing in it is Markdown, nor looks like its end.
+    let words = "Try it: https://a.test/x_y, [here](http://b.test). **Now** `x` &quot; it\u{201d} · #3 CI passed";
+    hands_over(&w, "feat/c", "stuck", json!({"open": words}));
+    w.chat();
+    let plain = r"Try it: https\://a\.test/x\_y, \[here\](http\://b\.test). \*\*Now\*\* \`x\` \&quot; it' · #3 CI passed";
+    w.has(&format!("its lead: \"{plain}\"\n"));
+}
+
+/// The row's own color is for what Heel says.
+#[test]
+fn a_leads_words_are_in_a_quiet_color() {
+    let w = World::new();
+    w.topic("w1", "feat/a", "done");
+    w.commit("feat/a");
+    w.open("feat/a", 1, at_head(&w, "feat/a", checks("SUCCESS")));
+    w.passed("feat/a");
+    hands_over(&w, "feat/a", "ready", json!({"user": "feat-b is merged, so it can go on"}));
+    let report = w.opens();
+    w.passes(5);
+    let rows: Vec<String> = report.frame(80, 22, &OWN, None).iter().map(|row| paint(row, 80)).collect();
+    let words = paint(&[s("    its lead: \"feat-b is merged, so it can go on\"", OWN.dim)], 80);
+    assert!(rows.contains(&words), "{rows:?}");
 }
 
 /// It's for the turn that it ended, and for the commit that the branch was at.
@@ -1311,7 +1336,7 @@ fn a_handover_that_counts_no_more_isnt_shown() {
     w.commit("feat/a");
     let shows = |w: &mut World, its: bool| {
         w.report(80, 30);
-        w.has(if its { "    In the way" } else { "    Its title" });
+        w.has(if its { "    its lead: \"In the way\"" } else { "    Its title" });
         w.row_has("feat-a", if its { " stuck " } else { " " });
         assert_eq!(w.out.contains("stuck"), its, "{}", w.out);
         assert_eq!(w.out.contains("no coordinator is running"), its, "it's the coordinator's: {}", w.out);
@@ -1343,12 +1368,45 @@ fn a_handover_that_counts_no_more_isnt_shown() {
     fs::write(file.with_file_name("feat-a.json.unknown.1"), "").unwrap();
     shows(&mut w, false);
     fs::remove_file(file.with_file_name("feat-a.json.unknown.1")).unwrap();
+    // Its lead is gone. That one could have been started again without its hook before, and had turns that nobody knows of.
+    let agents = std::mem::take(&mut *w.list("agents"));
+    fs::write(&file, other.to_string()).unwrap();
+    w.report(80, 30);
+    w.row_has("feat-a", " no agent ");
+    w.lacks("In the way");
+    fs::write(&file, &text).unwrap();
+    *w.list("agents") = agents;
+    // It has yet to read what the coordinator has answered.
+    let mut told: Value = serde_json::from_str(&text).unwrap();
+    told["orders"] = json!([{"n": 1, "at": BEGIN + 1.0, "text": "From the coordinator: go on"}]);
+    fs::write(&file, told.to_string()).unwrap();
+    shows(&mut w, true);
     // The user has it on hold.
     w.open("feat/a", 1, at_head(&w, "feat/a", checks("SUCCESS")));
     shows(&mut w, true);
     w.mark("feat/a", "coordHold", "true");
     w.report(80, 30);
     w.row_has("feat-a", " on hold ");
+}
+
+/// Then nothing is in its way any more. What it says of a finished one for the user stays.
+#[test]
+fn what_is_merged_isnt_stuck() {
+    let mut w = World::new();
+    w.topic("w1", "feat/a", "idle");
+    w.agent("w1:p1", json!({"terminal_title_stripped": "Its title"}));
+    w.commit("feat/a");
+    w.merged("feat/a", 1, at_head(&w, "feat/a", json!({"mergedAt": "2026-03-01T00:00:00Z"})));
+    hands_over(&w, "feat/a", "stuck", json!({"open": "In the way"}));
+    w.report(80, 30);
+    w.row_has("feat-a", " idle ");
+    w.row_has("feat-a", "●━━━━━━━●");
+    w.has("    Its title");
+    w.lacks("In the way");
+    w.lacks("stuck");
+    hands_over(&w, "feat/a", "ready", json!({"user": "It is quicker."}));
+    w.report(80, 30);
+    w.has("    its lead: \"It is quicker.\"");
 }
 
 #[test]

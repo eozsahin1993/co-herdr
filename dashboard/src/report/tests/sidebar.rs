@@ -209,7 +209,7 @@ fn a_lead_that_has_handed_over_says_so() {
     let w = World::new();
     config(&w, LINES);
     let mut cases = vec![("a", "ready"), ("b", "stuck"), ("c", "answered")];
-    cases.extend(["d", "e", "f", "g", "h"].map(|name| (name, "ready")));
+    cases.extend(["d", "e", "f", "g", "h", "i"].map(|name| (name, "ready")));
     for (n, (name, state)) in cases.iter().enumerate() {
         let branch = format!("feat/{name}");
         w.topic(&format!("w{}", n + 1), &branch, if *name == "e" { "working" } else { "idle" });
@@ -232,19 +232,20 @@ fn a_lead_that_has_handed_over_says_so() {
     let both = |pane| (tokens(&w, pane)["first"].clone(), words(&w, pane));
     let says = |words: &str| json!({"done": words, "idle": words});
     assert_eq!(both("w1:p1"), (json!("3"), says("#7 ready")));
-    assert_eq!(both("w2:p1"), (json!("3"), says("stuck")));
+    assert_eq!(both("w9:p1"), (json!("3"), says("ready")));
     assert_eq!(both("w4:p1"), (json!("2"), says("#8 for your review")));
     assert_eq!(both("w5:p1"), (Value::Null, json!("none")));
-    for pane in ["w3:p1", "w6:p1", "w7:p1", "w8:p1"] {
+    // Nor one that is stuck, as herdr would have that in the color of its status, which is never red.
+    for pane in ["w2:p1", "w3:p1", "w6:p1", "w7:p1", "w8:p1"] {
         assert_eq!(both(pane), (Value::Null, Value::Null), "{pane}");
     }
     // Nor if herdr doesn't know how it stands: the words are for a status.
-    w.agent("w2:p1", json!({"agent_status": "unknown"}));
+    w.agent("w9:p1", json!({"agent_status": "unknown"}));
     // Once it goes on, it's one of those that work.
     w.agent("w1:p1", json!({"agent_status": "working"}));
     w.passes(10);
     assert_eq!(words(&w, "w1:p1"), "none");
-    for pane in ["w1:p1", "w2:p1"] {
+    for pane in ["w1:p1", "w9:p1"] {
         assert_eq!(told(&w, pane).last().unwrap()["tokens"]["first"], Value::Null, "{pane}");
     }
 }
@@ -256,7 +257,7 @@ fn a_handover_isnt_said_in_fixed_colors() {
     config(&w, FIXED_COLORS);
     w.topic("w1", "feat/a", "idle");
     let turn = json!({"n": 1, "ended": BEGIN, "how": "done"});
-    let handover = json!({"state": "stuck", "at": BEGIN, "turn": 1, "commit": w.head("feat/a")});
+    let handover = json!({"state": "ready", "at": BEGIN, "turn": 1, "commit": w.head("feat/a")});
     let all = json!({"version": 1, "agent": "feat-a", "pid": std::process::id(), "turn": turn, "handover": handover});
     w.notes("feat/a", "feat-a", &all.to_string());
     w.opens();

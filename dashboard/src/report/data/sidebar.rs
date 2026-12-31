@@ -181,18 +181,17 @@ fn lines(known: &Known, project: &str, asks: Asks, now: f64, words: Words) -> In
             // agent that waits, on a machine without a report. Those two are sorted by their status.
             // Not in the color of $need, which stands for what waits on the user, and only with a status that has words of ours.
             let has_words = asks.words && matches!(topic.status.as_deref(), Some("idle" | "done"));
-            let gave = known.is_handed_over(topic).filter(|_| has_words && need.is_none());
-            let gave = gave.map(|(state, pull)| words(&Side::Gave(state, pull)));
-            let first = match (&need, &gave) {
+            let ready = known.ready(topic).filter(|_| has_words && need.is_none()).map(|ready| words(&ready));
+            let first = match (&need, &ready) {
                 _ if topic.blocked() => Some("1"),
                 (Some(_), _) => Some("2"),
-                _ => gave.as_ref().map(|_| "3"),
+                _ => ready.as_ref().map(|_| "3"),
             };
             let mut tokens = if asks.words { json!({"first": first}) } else { json!({"need": need, "first": first}) };
             if asks.working {
                 tokens["working"] = json!(working);
             }
-            let says = need.or(gave);
+            let says = need.or(ready);
             let labels = |statuses: &[&str]| statuses.iter().map(|&status| (status.to_owned(), json!(says))).collect::<Value>();
             let asker = topic.asker.as_ref().filter(|_| asks.words);
             if asker.is_some() {

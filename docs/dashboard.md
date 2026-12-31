@@ -117,8 +117,9 @@ The first of these that is true:
 | `queued` | it hasn't begun, as there's no place for it: [see below](#waiting-and-queued) |
 
 Below a row is what the lead asks, or the title of its session while it works. Once it has [handed over](how-it-works.md#waiting),
-it's its line for you, in its own words, or what is in its way if it's `stuck`. That's gone as soon as the lead goes on or the branch has
-another commit.
+it's its line for you, or what is in its way if it's `stuck`. That's in the lead's own words, so it's in quotes and in grey, behind
+`its lead:`. It's gone as soon as the lead goes on or ends, or the branch has another commit. `stuck` also stays while the lead hasn't
+read yet what the coordinator answered, and is gone once the topic is merged.
 
 Only `stuck` depends on an agent saying so. If a topic is `stuck`, `to check`, `to merge`, `waiting` or `queued` and no coordinator runs, the title says so.
 
@@ -320,8 +321,9 @@ and windows work as always.
 - **Machines**: only names, in a narrow sidebar.
 - **Agents**: what waits on you, and on a second line for what, in the color of its dot: red, or for a review teal, and
   green once you have looked at that agent. A worker that waits shows under its topic's name, and a click goes to its
-  question. Below that, the leads that handed over and that the coordinator has to go on with: `#42 ready` or `stuck`. And then
-  those that work, with for how long, by the minute. Everything else is only under Machines.
+  question. Below that, the leads that handed over as ready and that the coordinator has to go on with: `#42 ready`. And then
+  those that work, with for how long, by the minute. Everything else is only under Machines, and a lead that is `stuck`
+  is so only in the report.
 - **Projects**: the list has the leads of all projects, so each has its project behind its name. If both don't fit, the
   project is cut to what the name leaves, but never below its first letters: `feat-order-history-p… · sho…`. That goes by
   `sidebar_width` in herdr's config: with a sidebar you dragged wider, it stays cut. A session that isn't Heel's has

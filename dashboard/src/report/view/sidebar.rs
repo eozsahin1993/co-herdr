@@ -21,7 +21,7 @@ pub fn side(what: &Side) -> String {
         Side::Need(Need::Question) => "asks you a question".to_owned(),
         Side::Need(Need::Answer) => "waits on you".to_owned(),
         Side::Need(Need::Review(pull)) => pull.map_or(String::new(), |pull| format!("#{pull} ")) + "for your review",
-        Side::Gave(state, pull) => pull.map_or(String::new(), |pull| format!("#{pull} ")) + state.word(),
+        Side::Ready(pull) => pull.map_or(String::new(), |pull| format!("#{pull} ")) + "ready",
         // By the minute: so its line changes once a minute at most.
         Side::Working(age) => {
             if *age < 60.0 {

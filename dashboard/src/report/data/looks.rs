@@ -39,14 +39,13 @@ pub struct Looks {
     pushed: Pushed,
 }
 
-/// What a lead's hook has written down, if it still does: one that was started again without it has had turns since of which nobody
-/// knows. What one handed over that is gone stays so.
+/// What a lead's hook has written down, as long as it does: one that was started again without it has had turns since of which nobody
+/// knows. Of one that is gone, nobody knows whether it was.
 fn notes(topic: &Topic) -> Notes {
     let lead = topic.team.lead;
     let name = lead.and_then(|lead| lead.name.as_deref()).unwrap_or(topic.lead_name());
     let notes = turns::notes(&turns::file_in(topic.path, name));
-    let counts = lead.is_none() || notes.record().is_some_and(turns::has_hooks);
-    if counts {
+    if notes.record().is_some_and(turns::has_hooks) {
         notes
     } else {
         Notes::None

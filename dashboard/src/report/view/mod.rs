@@ -7,7 +7,7 @@ mod sidebar;
 
 use crate::report::logic::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
 use crate::report::logic::facts::{Ask, At, Doing, Facts, Other, Trouble, Turn, Why};
-use crate::ui::draw::Rgb;
+use crate::ui::draw::{fit, Rgb};
 use crate::ui::theme::Palette;
 pub use chat::chat;
 #[cfg(test)]
@@ -98,7 +98,7 @@ pub fn why(why: &Why) -> String {
             format!("for {other}{how}")
         }
         Why::GoesOn(other) => format!("{other} is merged, so it can go on"),
-        Why::Gave(gave) => gave.words.clone(),
+        Why::Gave(gave) => quoted(&gave.words, i64::MAX),
         Why::Doing(Doing::Title(title)) => title.clone(),
         Why::Doing(Doing::Asks(Ask::Question(question))) => format!("asks: {question}"),
         Why::Doing(Doing::Asks(Ask::Tool(tool))) => format!("asks to use {tool}"),
@@ -108,6 +108,21 @@ pub fn why(why: &Why) -> String {
         Why::Doing(Doing::Placed) => "there's a place for it now: the coordinator starts it".to_owned(),
     }
 }
+
+/// A lead's words, as its own and in quotes, so that they never look like something that Heel says. Nor does a mark in them look like the
+/// end of those. In so many columns, with what stands for the rest, but without what is around them.
+fn quoted(words: &str, room: i64) -> String {
+    let (start, more) = match fit(words, room).0 {
+        all if all == words => (words, ""),
+        _ => (fit(words, room.saturating_sub(1)).0.trim_end(), "…"),
+    };
+    let start: String = start.chars().map(|c| if QUOTES.contains(c) { '\'' } else { c }).collect();
+    format!("its lead: \"{start}{more}\"")
+}
+
+/// What `quoted` has around the words.
+const AROUND: i64 = 12;
+const QUOTES: &str = "\"“”„‟″‶〃＂❝❞❠〝〞〟";
 
 fn troubles(facts: &Facts) -> String {
     let word = |trouble: &Trouble| match trouble {

@@ -1,7 +1,7 @@
 //! The report as a short list, to post in a chat and read on a phone.
 
-use super::{need_you, of_ci, troubles, why, word};
-use crate::report::logic::facts::{At, Doing, Facts, Listed, Merged, Review, Row, Stage::Finished, Step, Turn, Why};
+use super::{need_you, of_ci, quoted, troubles, why, word};
+use crate::report::logic::facts::{At, Doing, Facts, Listed, Merged, Review, Row, Step, Turn, Why};
 use crate::ui::draw::span;
 
 pub fn chat(facts: &Facts, listed: &Listed, now: f64) -> Vec<String> {
@@ -37,7 +37,7 @@ fn item(facts: &Facts, topic: &Row, now: f64) -> String {
     if matches!(topic.why, Why::Waits(..) | Why::GoesOn(_) | Why::Doing(Doing::Limited(_) | Doing::Placed)) {
         parts.push(why(&topic.why));
     }
-    let merged = far.stages.last() == Some(&Finished);
+    let merged = far.is_merged();
     // What the status says already isn't said twice.
     let ci = if facts.ci && !merged { of_ci(far.ci) } else { "" };
     let review = match far.review {
@@ -63,18 +63,27 @@ fn item(facts: &Facts, topic: &Row, now: f64) -> String {
     // As the last of them, as it's the longest.
     if let Why::Gave(gave) = &topic.why {
         if topic.on_user || topic.at == At::Stuck {
-            parts.push(format!("its lead: {}", quoted(&gave.words)));
+            parts.push(plain(&quoted(&gave.words, WORDS)));
         }
     }
     format!("- **{}**: {}", topic.name, parts.join(" · "))
 }
 
-/// How much of a lead's words there is on a phone, in characters.
-const WORDS: usize = 200;
+/// How much of a lead's words there is on a phone, in columns.
+const WORDS: i64 = 200;
 
-/// The coordinator reads this too, so nothing in it may look like more than a lead's words.
-fn quoted(words: &str) -> String {
-    let more = if words.chars().count() > WORDS { "…" } else { "" };
-    let words: String = words.chars().take(WORDS).map(|c| if c == '"' { '\'' } else { c }).collect();
-    format!("\"{}{more}\"", words.trim_end())
+/// The list is Markdown, and the coordinator reads it too. In a lead's words nothing is bold, a link or a mark by its name, such as
+/// `&quot;`: all shows as it was typed, an address too.
+fn plain(text: &str) -> String {
+    let mut chars = text.chars().peekable();
+    let mut out = String::with_capacity(text.len());
+    while let Some(c) = chars.next() {
+        // These two only make a link of what goes on right behind them.
+        let joins = matches!(c, ':' | '.') && chars.peek().is_some_and(|next| next.is_alphanumeric() || *next == '/');
+        if joins || r"\`*_~[]<>&@$|".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
