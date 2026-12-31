@@ -33,6 +33,8 @@ object! {
         pub at: Option<f64>,
         /// It's over without a verdict, but its reviewer may still go on and give one.
         pub ended: bool,
+        /// Its reviewer was asked for a verdict and gave none, and whoever began it has yet to be told that.
+        pub unsaid: bool,
         /// Its verdict, until git has it.
         pub said: Option<Verdict>,
         /// When it gave that, as `at`.

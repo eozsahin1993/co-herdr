@@ -72,16 +72,22 @@ impl Lead {
         let first = match self.status.as_deref() {
             None => Some(news(What::Gone, GONE.to_owned(), along(self.unread()))),
             Some("blocked") => Some(news(What::Blocked, format!("blocked {}", self.stretch()), along(vec![]))),
-            Some(status) if is_over(status) => self.ended(&is_new).map(|(what, mark, sure)| {
+            Some(_) if self.is_over() => self.ended(&is_new).map(|(what, mark, sure)| {
                 let over = (what == What::Died).then(|| self.over());
                 News { sure, ..news(what, mark, along(self.unread().into_iter().chain(over).collect())) }
             }),
             Some(_) => None,
         };
-        let unread = self.unread().pop().filter(|_| self.status.as_deref().is_some_and(is_over));
+        let unread = self.unread().pop().filter(|_| self.is_over());
         let unread = unread.map(|mark| news(What::Unread, mark, self.unread()));
         let wrote = wrote.clone().map(|mark| news(What::Wrote, mark, vec![]));
         [first, unread, wrote].into_iter().flatten().find(|news| is_new(&news.mark))
+    }
+
+    /// Whether herdr says that its turn is over. Sometimes that doesn't know, for as long as it takes: then a turn that runs by its hook does.
+    fn is_over(&self) -> bool {
+        let Some(status) = self.status.as_deref().filter(|status| is_over(status)) else { return false };
+        !["unknown", ""].contains(&status) || !self.hooks || self.seen.stands() != Stands::Runs
     }
 
     /// The time in which its status stays the same, in one turn.
@@ -160,7 +166,7 @@ impl Looks {
         for lead in leads {
             let Some(news) = lead.news(heard.told(&lead.name)) else { continue };
             let one = (lead.name.clone(), news.mark.clone());
-            let since = before.remove(&one).unwrap_or(now);
+            let since = before.remove(&one).unwrap_or(now).min(now); // the clock can be set back
             if news.sure || now - since >= hold {
                 out.push((lead, news));
             } else {

@@ -33,8 +33,8 @@ merged
 ```
 
 One row per topic: [its status](#what-a-row-says), how far it is, for how long its lead has been at that since the report
-first saw it, its pull request, and `+2` for two workers. Under it, if there's room, is the title Claude gave the session, or what it asks you. It can
-only show the question if herdr's hook for Claude Code is there: `herdr integration install claude`. A worker that waits
+first saw it, its pull request, and `+2` for two workers. Under it, if there's room, is the title Claude gave the session, what it asks you, or
+[what it handed over](#what-a-row-says). It can only show the question if herdr's hook for Claude Code is there: `herdr integration install claude`. A worker that waits
 for an answer shows on its lead's row.
 
 Click a topic to go to its lead in herdr, and an underlined `#42` to open that pull request. If the lead is gone, the
@@ -103,6 +103,7 @@ The first of these that is true:
 | `fixing CI` | CI failed on the last commit, and the lead is at work, or a worker of its |
 | `running tests` | the lead, or a worker of its, runs the project's tests |
 | `working` | the lead is at work on anything else, or a worker of its is |
+| `stuck` | the lead's turn is over, and it handed over that it can't go on by itself. That's for the coordinator first, which asks you if it has to. Not if the topic is `on hold`, `your review`, `waiting` or `to merge` |
 | `CI running` | the lead's turn is over, and CI still runs, whatever its workers do |
 | `CI failed` | CI failed, and nobody works on it |
 | `CI not run` | CI was cancelled before it began, and nobody works on it |
@@ -115,7 +116,12 @@ The first of these that is true:
 | `no agent` | the lead is gone |
 | `queued` | it hasn't begun, as there's no place for it: [see below](#waiting-and-queued) |
 
-No row depends on an agent saying what it does. If a topic is `to check`, `to merge`, `waiting` or `queued` and no coordinator runs, the title says so.
+Below a row is what the lead asks, or the title of its session while it works. Once it has [handed over](how-it-works.md#waiting),
+it's its line for you, or what is in its way if it's `stuck`. That's in the lead's own words, so it's in quotes and in grey, behind
+`its lead:`. It's gone as soon as the lead goes on or ends, or the branch has another commit. `stuck` also stays while the lead hasn't
+read yet what the coordinator answered. Once the topic is merged, it's only `stuck` if the lead handed that over after the merge.
+
+Only `stuck` depends on an agent saying so. If a topic is `stuck`, `to check`, `to merge`, `waiting` or `queued` and no coordinator runs, the title says so.
 
 That a review runs, the report knows from the script that every reviewer reads the change with, `review.sh` of the heel-review
 skill. It puts a label on the lead's pane in herdr, one for each review, with the process of the agent whose reviewer it
@@ -211,7 +217,7 @@ A color means the same here as in herdr's sidebar:
 | Color | Means | In the report |
 |---|---|---|
 | yellow | agents or CI are busy | working, running tests, reviewing, fixing CI, CI running |
-| red | stuck | needs you, CI failed |
+| red | stuck | needs you, stuck, CI failed |
 | teal | finished, take a look | done, your review |
 | green | idle | idle |
 | grey | none of these | to check, to merge, on hold, waiting, queued, no agent, CI not run |
@@ -260,7 +266,7 @@ same as a list, and the pane opens again if it was closed:
 **website** · 3 open · 1 needs you
 
 - **fix-login-timeout**: needs you for 4m · no pull request yet
-- **fix-token-refresh**: your review for 1h 35m · #42 CI passed
+- **fix-token-refresh**: your review for 1h 35m · #42 CI passed · its lead: `"People stay signed in when they come back."`
 - **feat-export-csv**: working for 12m · no pull request yet · +2 workers
 
 **Merged**
@@ -315,7 +321,9 @@ and windows work as always.
 - **Machines**: only names, in a narrow sidebar.
 - **Agents**: what waits on you, and on a second line for what, in the color of its dot: red, or for a review teal, and
   green once you have looked at that agent. A worker that waits shows under its topic's name, and a click goes to its
-  question. Below that, the leads that work, with for how long, by the minute. Everything else is only under Machines.
+  question. Below that, the leads that handed over as ready and that the coordinator has to go on with: `#42 ready`. And then
+  those that work, with for how long, by the minute. Everything else is only under Machines, and a lead that is `stuck`
+  is so only in the report.
 - **Projects**: the list has the leads of all projects, so each has its project behind its name. If both don't fit, the
   project is cut to what the name leaves, but never below its first letters: `feat-order-history-p… · sho…`. That goes by
   `sidebar_width` in herdr's config: with a sidebar you dragged wider, it stays cut. A session that isn't Heel's has

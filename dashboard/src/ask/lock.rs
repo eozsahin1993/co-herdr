@@ -34,7 +34,7 @@ pub fn locked<T>(name: &str, work: impl FnOnce() -> T) -> Result<T> {
 }
 
 fn is_held(lock: &Path) -> Failed {
-    Failed::new("another process has been at this for 10 seconds. If none is", Why::Broken(format!("rm {}", lock.display())))
+    Failed::new("another process has been at this for 10 seconds. If none is", Why::Held(format!("rm {}", lock.display())))
 }
 
 /// The same, but it doesn't wait: None if another process is at it.
@@ -374,8 +374,12 @@ mod tests {
         let _w = World::new();
         let lock = locked("a", || locked_within(3, "a", || ()).unwrap()).unwrap().unwrap_err();
         assert_eq!(lock, crate::state().join("a.lock"));
-        let failed = is_held(&lock).to_string();
-        assert_eq!(failed, format!("another process has been at this for 10 seconds. If none is: rm {}", lock.display()));
+        let failed = is_held(&lock);
+        assert!(matches!(failed.why, Why::Held(_)), "{failed:?}");
+        assert_eq!(
+            failed.to_string(),
+            format!("another process has been at this for 10 seconds. If none is: rm {}", lock.display())
+        );
     }
     /// One that doesn't wait. A lock that was left behind doesn't count.
     #[test]

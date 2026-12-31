@@ -226,4 +226,5 @@ pub fn didnt_take_it(name: &str) -> String {
     format!("the lead {name} runs, but didn't take its brief: look at it with herdr agent read {name}")
 }
 
-pub const HAS_BRIEF: &str = "it has its brief. Have listen.sh running: that tells when it's done or needs you";
+pub const HAS_BRIEF: &str =
+    "it has its brief. Have the heel-watch skill's listen.sh running in the background: that tells when it's done or needs you";

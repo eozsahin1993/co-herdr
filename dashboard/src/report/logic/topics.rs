@@ -2,10 +2,12 @@
 //! The files in ../data/ find it out.
 
 use super::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
-use super::facts::{Ask, At, Doing, Facts, Far, Merged, Need, Other, Review, Row, Step, Trouble, Turn, Why};
+use super::facts::{Ask, At, Doing, Facts, Far, Gave, Merged, Need, Other, Review, Row, Side, Step, Trouble, Turn, Why};
 use super::remote::{Remote, Work};
 use crate::shared::pull::Pull;
+use crate::shared::turn::State;
 use crate::text::clean;
+use crate::time::parse;
 use std::collections::{HashMap, HashSet};
 
 /// What a topic waits for, as the heel-watch skill's topic.sh keeps it with its branch.
@@ -57,6 +59,8 @@ pub struct Watched {
     /// Whether it hasn't begun: then it's only in the file of the queued ones.
     pub queued: bool,
     pub doing: Doing,
+    /// What its lead has handed over, if that still counts.
+    pub gave: Option<Gave>,
     /// Whether a worker of its waits for an answer.
     pub stuck: bool,
     /// The pane of the first one that does, if the lead itself doesn't.
@@ -84,6 +88,21 @@ impl Watched {
         !self.blocked() && (self.status() == Some("working") || self.testing.is_some())
     }
 
+    /// What its lead has handed over, unless that has gone on: herdr knows it a moment before the lead's hook has written it down. What
+    /// was in its way before the topic was merged isn't any more. But it can have gone on in the same branch since then.
+    fn handed_over(&self, far: &Far) -> Option<&Gave> {
+        let goes_on = matches!(self.status(), Some("working" | "blocked"));
+        let is_over = |gave: &Gave| gave.state == State::Stuck && far.merged.is_some_and(|merged| gave.at < merged);
+        self.gave.as_ref().filter(|gave| !goes_on && !is_over(gave))
+    }
+
+    /// Whether it can't go on by itself, and that is what the topic stands still for. Also when the coordinator has answered and the lead
+    /// hasn't read that yet: nobody is at it until then, and an answer can get lost.
+    fn is_stuck(&self, far: &Far) -> bool {
+        let is_stuck = self.handed_over(far).is_some_and(|gave| gave.state == State::Stuck);
+        is_stuck && matches!(far.turn, None | Some(Turn::Check))
+    }
+
     /// Since when it's at that.
     fn at_since(&self, far: &Far) -> f64 {
         if let (Some(Turn::Waits), Some(wait)) = (far.turn, &self.waits) {
@@ -108,6 +127,7 @@ impl Watched {
             (_, Bad) if self.busy(far) => At::FixingCi,
             _ if self.testing.is_some() && far.turn.is_none() => At::Testing,
             _ if self.busy(far) => At::Working,
+            _ if self.is_stuck(far) => At::Stuck,
             (_, Now | Bad | Unrun) => At::Ci(far.ci),
             _ if far.turn.is_some() => far.turn.map_or(At::NoAgent, At::Turn),
             (None, _) => At::NoAgent,
@@ -185,13 +205,14 @@ impl Known {
             && !topic.busy(far);
         match topic.waits.as_ref().filter(|_| idle).and_then(|wait| self.waits.get(wait)) {
             Some((other, state)) if state == "merged" => Why::GoesOn(self.named(other)),
-            _ => Why::Doing(&topic.doing),
+            _ => topic.handed_over(far).filter(|gave| !gave.words.is_empty()).map_or(Why::Doing(&topic.doing), Why::Gave),
         }
     }
 
     pub fn far<'a>(&'a self, topic: &Watched) -> Far<'a> {
         let steps = self.steps().len();
-        let nothing = Far { pull: None, url: "", stages: vec![Later; steps], ci: Later, review: Review::None, turn: None };
+        let nothing =
+            Far { pull: None, url: "", stages: vec![Later; steps], ci: Later, review: Review::None, turn: None, merged: None };
         if !self.repo {
             return nothing;
         }
@@ -219,7 +240,7 @@ impl Known {
             let reviewed = !topic.head.is_empty() && topic.reviewed == topic.head;
             let still = !reviewed && topic.reviewing.is_none() && at_work;
             return match topic.work {
-                Work::Merged => Far { stages: vec![Finished; steps], ..nothing },
+                Work::Merged => Far { stages: vec![Finished; steps], merged: Some(f64::MAX), ..nothing },
                 Work::Open if !still => {
                     let done = reviewed && topic.reviewing.is_none();
                     let (review, came_to) = if done { (Finished, Review::Reviewed) } else { (Now, Review::None) };
@@ -230,7 +251,14 @@ impl Known {
         }
         let Some(pull) = topic.pull(&self.remote.pulls) else {
             return match topic.pull(&self.remote.merged) {
-                Some(pull) => Far { pull: pull.number, url: &pull.url, stages: vec![Finished; steps], ci: Finished, ..nothing },
+                Some(pull) => Far {
+                    pull: pull.number,
+                    url: &pull.url,
+                    stages: vec![Finished; steps],
+                    ci: Finished,
+                    merged: Some(parse(&pull.merged_at).unwrap_or(f64::MAX)),
+                    ..nothing
+                },
                 None => Far { stages: filled(vec![Now; steps]), turn: begun, ..nothing },
             };
         };
@@ -261,6 +289,7 @@ impl Known {
                 Some(Turn::You | Turn::Merge) if pull.review == "CHANGES_REQUESTED" => Some(Turn::Check),
                 turn => turn,
             },
+            merged: None,
         }
     }
 
@@ -284,6 +313,14 @@ impl Known {
         }
         let far = self.far(topic);
         (far.turn == Some(Turn::You)).then_some(Need::Review(far.pull))
+    }
+
+    /// What the coordinator has to go on with, as its lead has handed it over as ready, if its row says nothing else. Not one that is
+    /// stuck: herdr has these words in the color of its lead's status, so that would never be red.
+    pub fn ready(&self, topic: &Watched) -> Option<Side<'static>> {
+        let far = self.far(topic);
+        let goes_on = matches!(topic.at(&far), At::Turn(Turn::Check | Turn::Merge) | At::Other(_)) && far.merged.is_none();
+        (goes_on && topic.handed_over(&far)?.state == State::Ready).then_some(Side::Ready(far.pull))
     }
 
     fn row<'a>(&'a self, topic: &'a Watched) -> Row<'a> {
@@ -335,7 +372,8 @@ impl Known {
             _ => None,
         };
         // Nobody goes on with these by themselves then.
-        let its = |row: &Row| matches!(row.far.turn, Some(Turn::Check | Turn::Merge | Turn::Waits | Turn::Queued));
+        let turn = |row: &Row| matches!(row.far.turn, Some(Turn::Check | Turn::Merge | Turn::Waits | Turn::Queued));
+        let its = |row: &Row| turn(row) || row.at == At::Stuck;
         let left = !self.led && self.herdr_ok == Some(true) && topics.iter().any(its);
         let herdr = (self.herdr_ok == Some(false) && !self.herdr_broke).then_some(Trouble::HerdrIsSilent);
         let broke = (self.herdr_broke || self.remote_broke).then_some(Trouble::LookBroke);
@@ -352,4 +390,25 @@ fn filled(mut stages: Vec<Stage>) -> Vec<Stage> {
         *stage = Later;
     }
     stages
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Git knows no time of it, so all was before.
+    #[test]
+    fn what_is_merged_without_github_waits_for_nobody() {
+        let remote = Remote { github: false, ..Remote::default() };
+        let known = Known { repo: true, remote, ..Known::default() };
+        let topic = |state, work| {
+            let gave = Some(Gave { state, at: 5.0, words: "In the way".to_owned() });
+            Watched { status: Some("idle".to_owned()), branch: "feat/a".to_owned(), work, gave, ..Watched::default() }
+        };
+        for (work, waits) in [(Work::Open, true), (Work::Merged, false)] {
+            let stuck = topic(State::Stuck, work);
+            assert_eq!(stuck.at(&known.far(&stuck)) == At::Stuck, waits);
+            assert_eq!(known.ready(&topic(State::Ready, work)).is_some(), waits);
+        }
+    }
 }

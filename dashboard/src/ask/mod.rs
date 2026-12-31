@@ -52,6 +52,8 @@ pub enum Why {
     /// It's there, or herdr's socket is, but can't be used.
     Broken(String),
     TooLong(Duration),
+    /// Another process has the lock for it, and has had it for long. With what to do if there is none.
+    Held(String),
     /// It ended with that status, or None if it was stopped, and said that.
     Ended(Option<i32>, String),
     /// herdr said no: its code for that, and its words.
@@ -93,7 +95,7 @@ impl fmt::Display for Why {
         let first = |words: &str| crate::text::clean(words.lines().find(|line| !line.trim().is_empty()).unwrap_or_default());
         match self {
             Why::NotThere => write!(f, "that isn't installed, or not on the PATH"),
-            Why::Broken(error) => write!(f, "{error}"),
+            Why::Broken(words) | Why::Held(words) => write!(f, "{words}"),
             Why::TooLong(limit) => write!(f, "no answer within {} seconds", limit.as_secs()),
             Why::Ended(_, words) | Why::Refused(_, words) if !first(words).is_empty() => write!(f, "{}", first(words)),
             Why::Ended(Some(status), _) => write!(f, "it ended with status {status}, without a word"),

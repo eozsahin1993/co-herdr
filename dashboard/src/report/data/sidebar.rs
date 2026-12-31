@@ -29,7 +29,8 @@ pub type Words = fn(&Side) -> String;
 /// What an agent waits on the user for goes out as herdr's words for its status, for the config's
 /// state_text: herdr writes those in the color of the status, so they follow its theme, also on another
 /// computer with a theme of its own. The color of a token is fixed in the config. $working is on a lead
-/// that works, and $first sorts the agents list: what waits on the user is on top. Workers are left out of it.
+/// that works, and $first sorts the agents list: what waits on the user is on top, and below that what the coordinator has to go on
+/// with, as its lead has handed it over. Workers are left out of it.
 /// $project is behind the lead's name, as the list has the leads of all projects.
 /// Configs from before that have $need, in fixed colors, and older ones $stage, a topic's stages as one short line.
 pub struct Sidebar {
@@ -178,12 +179,20 @@ fn lines(known: &Known, project: &str, asks: Asks, now: f64, words: Words) -> In
             let working = works.then(|| words(&Side::Working(now - topic.since)));
             // None for a lead that works: herdr puts what has no $first last, and that may also be an
             // agent that waits, on a machine without a report. Those two are sorted by their status.
-            let first = if topic.blocked() { Some("1") } else { need.as_ref().map(|_| "2") };
+            // Not in the color of $need, which stands for what waits on the user, and only with a status that has words of ours.
+            let has_words = asks.words && matches!(topic.status.as_deref(), Some("idle" | "done"));
+            let ready = known.ready(topic).filter(|_| has_words && need.is_none()).map(|ready| words(&ready));
+            let first = match (&need, &ready) {
+                _ if topic.blocked() => Some("1"),
+                (Some(_), _) => Some("2"),
+                _ => ready.as_ref().map(|_| "3"),
+            };
             let mut tokens = if asks.words { json!({"first": first}) } else { json!({"need": need, "first": first}) };
             if asks.working {
                 tokens["working"] = json!(working);
             }
-            let labels = |statuses: &[&str]| statuses.iter().map(|&status| (status.to_owned(), json!(need))).collect::<Value>();
+            let says = need.or(ready);
+            let labels = |statuses: &[&str]| statuses.iter().map(|&status| (status.to_owned(), json!(says))).collect::<Value>();
             let asker = topic.asker.as_ref().filter(|_| asks.words);
             if asker.is_some() {
                 tokens["first"] = Value::Null; // the worker is on the list instead
@@ -196,9 +205,9 @@ fn lines(known: &Known, project: &str, asks: Asks, now: f64, words: Words) -> In
                 }
             };
             add_project(&mut tokens);
-            let says = (asks.words && need.is_some() && asker.is_none())
+            let told = (asks.words && says.is_some() && asker.is_none())
                 .then(|| labels(if topic.blocked() { &["blocked"] } else { &["idle", "done"] }));
-            lines.insert(("pane", pane.clone()), ours(tokens, says));
+            lines.insert(("pane", pane.clone()), ours(tokens, told));
             let worker = ours(json!({"role": "worker"}), None);
             lines.extend(topic.worker_panes.iter().map(|pane| (("pane", pane.clone()), worker.clone())));
             if let Some(asker) = asker {

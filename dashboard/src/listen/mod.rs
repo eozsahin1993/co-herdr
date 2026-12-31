@@ -42,8 +42,8 @@ const MISSES: u32 = 12;
 fn listens(branches: &[&str], say: &mut dyn FnMut(&str)) -> Result<()> {
     let place = Place::find()?;
     // First of all, so that one that runs has them at its next look.
-    place.change(|heard| branches.iter().for_each(|branch| heard.is_asked(branch, now())))?;
-    let _lock = match place.alone()? {
+    kept(place.change(|heard| branches.iter().for_each(|branch| heard.is_asked(branch, now()))))?;
+    let _lock = match kept(place.alone())? {
         Ok(lock) => lock,
         Err((_, true)) => {
             say(&view::listens_already(branches));
@@ -54,13 +54,13 @@ fn listens(branches: &[&str], say: &mut dyn FnMut(&str)) -> Result<()> {
     if let Some(last) = place.lost() {
         say(&view::again(&logic::told_at(&last, now())));
         last.lines.iter().for_each(|line| say(line));
-        return place.is_told(&[], &[], last.lines);
+        return kept(place.is_told(&[], &[], last.lines));
     }
-    place.change(|heard| heard.last = None)?;
-    let (mut looks, mut runs, mut misses) = (Looks::default(), Runs::default(), 0);
+    kept(place.change(|heard| heard.last = None))?;
+    let (mut before, mut misses) = (Before::default(), 0);
     while place.is_heard() {
         let mut has_said = false;
-        let done = look(&place, &mut looks, &mut runs, &mut |line| {
+        let done = look(&place, &mut before, &mut |line| {
             has_said = true;
             say(line);
         });
@@ -80,18 +80,34 @@ fn listens(branches: &[&str], say: &mut dyn FnMut(&str)) -> Result<()> {
     Ok(())
 }
 
+/// It can't go on if it can't write that down. The role has the coordinator start it again right after it has ended, so this has to say
+/// that it mustn't. Not of what passes by itself, such as a lock that another process has: the next one may well do it.
+fn kept<T>(done: Result<T>) -> Result<T> {
+    done.map_err(|failed| match failed.why {
+        Why::Broken(_) => Failed::new(failed.to_string(), Why::Broken(view::NOT_KEPT.to_owned())),
+        _ => failed,
+    })
+}
+
+/// What it has from the looks before.
+#[derive(Default)]
+struct Before {
+    looks: Looks,
+    runs: Runs,
+}
+
 /// Whether there was anything to tell.
-fn look(place: &Place, looks: &mut Looks, runs: &mut Runs, say: &mut dyn FnMut(&str)) -> Result<bool> {
+fn look(place: &Place, before: &mut Before, say: &mut dyn FnMut(&str)) -> Result<bool> {
     let mut heard = place.heard();
     let leads = place.look(&heard)?;
     let all: Vec<_> = leads.iter().map(|lead| (lead.name.as_str(), lead.tree.as_str(), lead.status.is_some())).collect();
-    let before = heard.leads.clone();
+    let known = heard.leads.clone();
     heard.knows(&all);
-    if heard.leads != before {
-        place.change(|heard| heard.knows(&all))?;
+    if heard.leads != known {
+        kept(place.change(|heard| heard.knows(&all)))?;
     }
-    let news = looks.after(leads, &heard, now(), data::hold());
-    let ended = runs.look(&heard.branches);
+    let news = before.looks.after(leads, &heard, now(), data::hold());
+    let ended = before.runs.look(&heard.branches);
     if news.is_empty() && ended.is_empty() || !place.is_heard() {
         return Ok(false);
     }
@@ -99,7 +115,7 @@ fn look(place: &Place, looks: &mut Looks, runs: &mut Runs, say: &mut dyn FnMut(&
     let lines = its.collect::<Vec<_>>().join(&String::new());
     // Only what was printed counts as told. If this is killed in between, it's told twice, and that is the better one of the two.
     lines.iter().for_each(|line| say(line));
-    place.is_told(&news, &ended, lines)?;
+    kept(place.is_told(&news, &ended, lines))?;
     if news.iter().any(|(_, news)| news.what.frees()) {
         say("");
         say(settings::line().as_deref().unwrap_or(wait_agent::view::NO_SETTINGS));
