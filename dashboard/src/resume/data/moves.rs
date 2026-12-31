@@ -8,7 +8,7 @@ use crate::agents::claude_talks::is_open_elsewhere;
 use crate::agents::{claude_starts, COORDINATORS};
 use crate::ask::prompt::{self, Opened};
 use crate::ask::{herdr, pause, processes};
-use crate::resume::logic::{found_nothing, Cant, Where};
+use crate::resume::logic::{found_nothing, is_open, Cant, Where};
 use crate::shared::prompt::{Empty, Rows};
 
 pub struct Move<'a> {
@@ -206,12 +206,16 @@ impl Move<'_> {
             None => !front.is_prompt() || self.had.is_some_and(|had| is_about_to(self.old, self.who, had)),
         };
         // Without an answer, herdr may not have started that pane yet. But one that is gone has nothing.
-        let is_there = || herdr::all_panes().map_or(true, |all| all.iter().any(|pane| pane.id == self.old));
-        Front::of(self.old).map_or_else(|| self.has_ended.is_none() && is_there(), is_coming)
+        Front::of(self.old).map_or_else(|| self.has_ended.is_none() && self.has_old() != Some(false), is_coming)
+    }
+
+    /// Whether the pane it had is still there, None if herdr can't tell. The user can have closed it too.
+    fn has_old(&self) -> Option<bool> {
+        Some(herdr::all_panes().ok()?.iter().any(|pane| pane.id == self.old))
     }
 
     /// Closes the old one if there is only herdr's own in it, and a new one can be used. Where its claude --resume, or our --back, found no
-    /// conversation, a pane keeps the name for as long as it's there.
+    /// conversation, or one that was open elsewhere, a pane keeps the name for as long as it's there.
     fn closes_old(&mut self, had: &str) -> bool {
         if !self.has_only_herdrs(had) || self.new.is_none() && !self.opens() {
             return false;
@@ -224,7 +228,8 @@ impl Move<'_> {
     fn has_only_herdrs(&self, had: &str) -> bool {
         let is_only = |command: &str, answer: &str| prompt::is_only_herdrs(self.old, command, answer, self.empty.as_ref());
         let [plain, ours] = herdrs(self.who, had);
-        is_only(&plain, &claude_starts::found_nothing(had)) || is_only(&ours, &format!("heel: {}", found_nothing(had, self.who)))
+        is_only(&plain, &claude_starts::found_nothing(had))
+            || [found_nothing(had, self.who), is_open(self.who)].iter().any(|why| is_only(&ours, &format!("heel: {why}")))
     }
 
     /// The one where it is then.
@@ -236,8 +241,9 @@ impl Move<'_> {
     /// Whether the new one is of no use when it has failed so. It is where it's the only one left, or where something is typed or asked.
     pub fn leaves_new_unused(&self, cant: &Cant) -> bool {
         match cant {
-            Cant::NameTaken(_) | Cant::NoRoom(_) => true,
-            Cant::ComesUp(_) | Cant::IsOpen | Cant::MayBeOpen(_) => !self.old_closed,
+            Cant::NameTaken(_) | Cant::NoRoom(_) | Cant::ComesUp(_) | Cant::IsOpen | Cant::MayBeOpen(_) => {
+                self.has_old() == Some(true)
+            }
             Cant::NameLost(_) => false,
             Cant::Typed(pane) | Cant::NotReady(pane) => pane == self.old,
         }

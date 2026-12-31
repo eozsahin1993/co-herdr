@@ -368,17 +368,36 @@ fn one_that_cant_or_shouldnt_be_complete_becomes_the_plain_one() {
     assert_eq!(leaves(&["web-coord", "--back", "c9"]), gone);
 }
 
-/// A slow shell runs it long after herdr has typed it.
+/// A slow shell runs it long after herdr has typed it. What another session says of its conversation can change within a few seconds.
 #[test]
 fn one_that_is_open_elsewhere_by_then_doesnt_come_back_twice() {
-    let w = ended();
-    w.runs(4999, 1, "claude");
-    w.write(".claude/sessions/4999.json", r#"{"pid": 4999, "sessionId": "c1"}"#);
-    let said = leaves(&["web-coord", "--back", "c1"]);
-    assert_eq!(said, "heel: web-coord: its conversation is open in another session too: close that one first");
-    // In doubt it does, as nothing else would bring it.
-    w.write(".claude/sessions/4999.json", "{\"pid\": 49");
-    becomes("web-coord", "c1");
+    const HALF: &str = "{\"pid\": 49";
+    const HAS_C1: &str = r#"{"pid": 4999, "sessionId": "c1"}"#;
+    const HAS_C2: &str = r#"{"pid": 4999, "sessionId": "c2"}"#;
+    let with = |first: &str, then: &'static str| {
+        let w = ended();
+        w.runs(4999, 1, "claude");
+        w.write(".claude/sessions/4999.json", first);
+        let (file, mut looks) = (w.folder().join(".claude/sessions/4999.json"), 0);
+        w.meanwhile(move |_| {
+            looks += 1;
+            if looks == 8 {
+                fs::write(&file, then).unwrap();
+            }
+        });
+        w
+    };
+    // Also one that is only just opening it.
+    for first in [HAS_C1, HALF] {
+        let _w = with(first, HAS_C1);
+        let said = leaves(&["web-coord", "--back", "c1"]);
+        assert_eq!(said, "heel: web-coord: its conversation is open in another session too: close that one first");
+    }
+    // One that was just ending, and one that can't be told even then: nothing else would bring it back.
+    for (first, then) in [(HAS_C1, HAS_C2), (HALF, HALF)] {
+        let _w = with(first, then);
+        becomes("web-coord", "c1");
+    }
 }
 
 /// Its hook runs that when it's there.

@@ -416,8 +416,12 @@ fn layout(files: &Files, id: &str) -> Said {
     }}}))
 }
 
-/// A pane with a `pid` runs Claude with its `argv`, as that process, and is a shell once that is gone.
+/// A pane with a `pid` runs Claude with its `argv`, as that process, and is a shell once that is gone. `no-front`: the pane that it can't
+/// tell this of, as before it has started it.
 fn processes(files: &mut Files, id: &str) -> Said {
+    if files.text("no-front").is_some_and(|no| no.trim_end() == id) {
+        return Said::nothing();
+    }
     let Some(mut pane) = pane(files, id) else { return Said::nothing() };
     let other = files.text("other-shells").and_then(|process| process.trim().parse::<i64>().ok()).unwrap_or(100);
     let shell = if pane["shell"].is_null() { json!(other) } else { pane["shell"].clone() };

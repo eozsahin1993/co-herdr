@@ -1,6 +1,6 @@
 //! What `heel resume` says. A line about a session has its name in front.
 
-use super::logic::{Cant, No, Note, Resume, Typed, Where, Wrong};
+use super::logic::{Cant, No, Note, Resume, Typed, Where, Wrong, IS_OPEN};
 use crate::ask::Why;
 use crate::settings::logic::catalog::{Key, Role};
 use std::fmt::Display;
@@ -45,7 +45,6 @@ pub const NO_PANE: &str = "nothing in its workspace is free for it: open a new p
 pub const NOT_YET: &str = "herdr hasn't started its pane yet: run heel resume again in a terminal in a moment";
 pub const SOMETHING_ELSE: &str = "something else runs in its pane: left alone";
 pub const NO_FOLDER: &str = "can't tell which folder it works in: left alone";
-pub const IS_OPEN: &str = "its conversation is open in another session too: close that one first";
 pub const TYPED: &str = "you typed something there that isn't sent yet, so it was left alone: send it or delete it, then run heel resume again in a terminal";
 pub const HAD_ENDED: &str = "left as it is, as it had ended before";
 pub const BUSY: &str = "is being brought back already";

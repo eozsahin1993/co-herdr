@@ -468,14 +468,22 @@ fn nor_does_it_start_beside_what_the_shell_has_yet_to_read() {
     }
 }
 
-/// Then it's there a second time, behind the prompt.
+/// Then it's there a second time, behind the prompt, which can have something on the right. And Claude Code can say the same when it ends.
 #[test]
 fn what_the_shell_has_read_keeps_no_one_from_coming_back() {
-    let w = ended();
     let prompt = "me@mac web-coord %";
-    w.says("screen-p1", &format!("{HERDRS}\n{prompt} {HERDRS}\nResume this session with:\nclaude --resume web\n{prompt} \n"));
-    has(&passes(&[]), &["web-coord: back, with its conversation"]);
-    assert_eq!(starts(&w), 1);
+    let ends = "Resume this session with:\nclaude --resume";
+    for text in [
+        format!("{HERDRS}\n{prompt} {HERDRS}\n{ends} web\n{prompt} \n"),
+        format!("{HERDRS}\n{prompt} {HERDRS}      12:03:07\n{ends} web\n{prompt} \n"),
+        format!("{HERDRS}\n{prompt} {HERDRS}\n{ends} c1\n{prompt} \n"),
+        format!("{prompt} claude\n{ends} c1\n{prompt} \n"),
+    ] {
+        let w = ended();
+        w.says("screen-p1", &text);
+        has(&passes(&[]), &["web-coord: back, with its conversation"]);
+        assert_eq!(starts(&w), 1);
+    }
 }
 
 /// Also if that is typed only once the new pane is there.
@@ -565,6 +573,37 @@ fn a_pane_that_closes_meanwhile_keeps_no_one_from_coming_back() {
     });
     has(&passes(&[]), &["web-coord: back, with its conversation"]);
     called(&w, &["agent start web-coord --kind claude --pane p2"]);
+}
+
+/// But one that herdr can't tell anything of may be only just starting, and what it had comes up there then.
+#[test]
+fn nor_does_it_start_beside_a_pane_that_herdr_cant_tell_of() {
+    let w = ended();
+    w.says("screen-p1", "me@mac web-coord % make deploy\n");
+    w.meanwhile(|files| {
+        if has_split(files, 2) {
+            files.put("no-front", "p1");
+        }
+    });
+    has(&leaves(&[]), &["web-coord: something has started in pane p1 meanwhile, so it wasn't started beside that"]);
+    not_called(&w, &["agent start"]);
+    assert_eq!(panes(&w), ["p1"]);
+}
+
+/// Then the new one is the last one there.
+#[test]
+fn the_new_pane_stays_if_the_user_has_closed_the_old_one() {
+    let w = ended();
+    w.says("screen-p1", "me@mac web-coord % make deploy\n");
+    let file = elsewhere(&w, HAS_C2);
+    w.meanwhile(move |files| {
+        if has_split(files, 2) {
+            files.change("panes", |panes| panes.retain(|pane| pane["pane_id"] != "p1"));
+            fs::write(&file, HAS_C1).unwrap();
+        }
+    });
+    has(&leaves(&[]), &["web-coord: its conversation is open in another session too: close that one first"]);
+    assert_eq!(panes(&w), ["p2"]);
 }
 
 /// Once we have ended the plain one there, herdr starts nothing any more. What runs there then is the user's.
@@ -770,6 +809,22 @@ fn so_does_one_where_ours_found_no_conversation() {
     let answer = leaves(&["web-general", "--back", "c9"]);
     herdrs_own(&w, &["heel resume web-general --back c9"], "heel resume web-general --back c9", &answer);
     gives_the_name_back(&w);
+}
+
+/// The user has closed that other session then, as ours has told them.
+#[test]
+fn and_one_where_ours_found_it_open_elsewhere() {
+    let w = stuck();
+    let folder = w.tree("web-general");
+    chat(&w, "c9", &folder, &["web-general"]);
+    let file = elsewhere(&w, r#"{"pid": 4999, "sessionId": "c9"}"#);
+    let answer = leaves(&["web-general", "--back", "c9"]);
+    has(&answer, &["heel: web-general: its conversation is open in another session too"]);
+    fs::remove_file(file).unwrap();
+    herdrs_own(&w, &["heel resume web-general --back c9"], "heel resume web-general --back c9", &answer);
+    has(&passes(&["web-general"]), &["web-general: back, with its conversation"]);
+    called(&w, &["pane close w1", "agent start web-general --kind claude --pane p2"]);
+    assert_eq!(panes(&w), ["p2"]);
 }
 
 /// The focus goes to the new pane when the old one closes, without anyone having typed there.

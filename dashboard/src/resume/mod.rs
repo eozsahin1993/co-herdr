@@ -304,9 +304,9 @@ fn its_resume(session: &Session, folder: &str, said: &mut Said) -> (Resume, bool
 /// be ended. Without Resume, or if something is missing, it becomes the plain one that herdr starts by itself.
 fn back(who: &str, id: &str, said: &mut Said) -> Result<Last, Stop> {
     let talk = Talk::of(id).ok_or_else(|| logic::found_nothing(id, who))?;
-    // A slow shell can run this long after herdr has typed it. In doubt it comes back, as nothing else may bring it.
-    if is_open_elsewhere(id, &herdr::pane().unwrap_or_default(), None).unwrap_or(false) {
-        return Err(format!("{who}: {}", view::IS_OPEN).into());
+    // A slow shell can run this long after herdr has typed it.
+    if stays_open(id) {
+        return Err(logic::is_open(who).into());
     }
     let folder = talk.folder();
     if let Some(folder) = &folder {
@@ -324,6 +324,21 @@ fn back(who: &str, id: &str, said: &mut Said) -> Result<Last, Stop> {
     // Without its mark it only goes without what settle_in does.
     let _ = data::marks_back();
     Ok(Last::Becomes(options.args))
+}
+
+/// Whether another session has that conversation, and still does after a few seconds: one can be just ending, or only just writing down
+/// what it has. If that can't be told even then, it comes back, as nothing else may bring it.
+fn stays_open(id: &str) -> bool {
+    let here = herdr::pane().unwrap_or_default();
+    let mut is_open = is_open_elsewhere(id, &here, None);
+    for _ in 0..20 {
+        if matches!(is_open, Ok(false)) {
+            break;
+        }
+        pause(data::MOMENT);
+        is_open = is_open_elsewhere(id, &here, None);
+    }
+    is_open.unwrap_or(false)
 }
 
 /// For a Claude that came back like that, once: what belongs around it. It says then what the coordinator is to do next, where errors go,
@@ -473,7 +488,7 @@ impl One<'_> {
         if let Some(talk) = &talk {
             match is_open_elsewhere(&talk.id(), &pane, process) {
                 Ok(false) => {}
-                Ok(true) => return self.left(view::IS_OPEN, Left::Needs),
+                Ok(true) => return self.left(logic::IS_OPEN, Left::Needs),
                 Err(failed) => return self.left(view::may_be_open(&failed), Left::InUse),
             }
             if talk.folder().as_ref() != Some(&folder) {

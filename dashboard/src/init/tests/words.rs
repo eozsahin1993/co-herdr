@@ -265,10 +265,14 @@ fn a_folder_without_a_repository_is_only_taken_if_that_is_meant() {
 /// Where there is none, init starts them in the folder itself.
 #[test]
 fn a_git_that_cant_tell_isnt_taken_for_no_repository() {
+    // In a worktree without its repository.
+    const GONE: &str = "fatal: not a git repository: /code/app/.git/worktrees/web";
     let w = herdr();
-    for (how, words, why) in
-        [("git-refuses", "fatal: not yours", "fatal: not yours"), ("git-hangs", "", "no answer within 30 seconds")]
-    {
+    for (how, words, why) in [
+        ("git-refuses", "fatal: not yours", "fatal: not yours"),
+        ("git-refuses", GONE, GONE),
+        ("git-hangs", "", "no answer within 30 seconds"),
+    ] {
         w.says(how, words);
         for (by, words) in [(By::Init, vec![]), (By::Name, vec!["web"])] {
             let said = refuses(&w, by, &words);

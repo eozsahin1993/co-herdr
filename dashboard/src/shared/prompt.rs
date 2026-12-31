@@ -88,10 +88,14 @@ fn is_with_x(prompt: &str, line: &str) -> bool {
 }
 
 /// Whether that command was typed in a pane and its shell hasn't read it yet. Then it's the last thing there. Or it has a line for itself,
-/// from before the first prompt, and what the shell says while it starts comes below. Once it's read, it's there again, behind a prompt.
+/// from before the first prompt, and what the shell says while it starts comes below. Once it's read, it's there again, behind a prompt,
+/// which can have something on the right too.
 pub fn is_waiting(text: &str, command: &str) -> bool {
-    let mut rows = text.lines().map(|row| row.trim_end_matches(is_space)).filter(|row| !row.is_empty()).rev().enumerate();
-    rows.find(|(_, row)| row.ends_with(command)).is_some_and(|(below, row)| below == 0 || row == command)
+    let rows: Vec<&str> = text.lines().map(|row| row.trim_end_matches(is_space)).filter(|row| !row.is_empty()).collect();
+    let Some(at) = rows.iter().rposition(|row| row.contains(command)) else { return false };
+    // An agent that ends can say it too, below a line that leads to it.
+    let is_said = at > 0 && rows[at - 1].ends_with(':');
+    at + 1 == rows.len() || rows[at] == command && !is_said
 }
 
 /// Whether all there is in a pane comes from herdr, which typed that command there, and got that answer: nothing else, but the same
