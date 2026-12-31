@@ -111,6 +111,11 @@ fn a_merge_names_its_commit() {
         ("cd /work && gh pr merge 42 --auto".to_owned(), vec![Commit::None]),
         ("gh api -X PUT repos/o/r/pulls/42/merge".to_owned(), vec![Commit::None]),
         ("gh api --method=PUT /repos/o/r/pulls/42/merge".to_owned(), vec![Commit::None]),
+        ("gh pr -R o/r merge 42".to_owned(), vec![Commit::None]),
+        (format!("gh pr --repo o/r merge 42 --match-head-commit {COMMIT}"), vec![named(COMMIT)]),
+        (format!("gh pr --repo=o/r merge --repo x/y --match-head-commit {COMMIT} 42"), vec![named(COMMIT)]),
+        ("gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'".to_owned(), vec![Commit::None]),
+        ("gh api graphql -f id=x -f query='mutation($id: ID!) { enablePullRequestAutoMerge(input: {pullRequestId: $id}) { clientMutationId } }'".to_owned(), vec![Commit::None]),
         (format!("{merge} && gh pr merge 8 --squash"), vec![named(COMMIT), Commit::None]),
         (format!("gh pr merge 8 --squash; {merge}"), vec![Commit::None, named(COMMIT)]),
         (format!("{merge} && gh pr merge 8 --match-head-commit {OTHER}"), vec![named(COMMIT), named(OTHER)]),
@@ -122,6 +127,8 @@ fn a_merge_names_its_commit() {
         "gh pr merge --help",
         "gh pr merge 42 --disable-auto",
         "gh api repos/o/r/pulls/42/merge",
+        "gh api graphql -f query='{ repository(owner: \"o\", name: \"r\") { pullRequest(number: 42) { merged } } }'",
+        "gh pr -R o/merge view 42",
         r#"echo "gh pr merge 42""#,
     ]);
     // A yes is for that merge alone: the rest of the command is read as ever.

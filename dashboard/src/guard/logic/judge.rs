@@ -1,6 +1,6 @@
 //! Says of one command what it changes.
 
-use super::bytes::{after, assignment, ends_in, is_blank, is_letter_option, is_option, last_part, unescaped};
+use super::bytes::{after, assignment, ends_in, has, is_blank, is_letter_option, is_option, last_part, unescaped};
 use super::paths::full;
 use super::shell::{ReadBy, Reader, DEEPEST};
 use super::{says_yourself, Commit, Text, UNKNOWN};
@@ -97,6 +97,31 @@ fn before_the_real_one(name: &[u8], words: Words) -> usize {
     }
 }
 
+/// The command of `env -S 'rm a' b`, which takes that text apart and puts the other words behind it.
+fn split_by_env(words: Words) -> Option<Text> {
+    let mut at = 1;
+    let (text, rest) = loop {
+        let word = words.at(at);
+        if let Some(text) = value_of(word, "--split-string") {
+            break (text, at + 1);
+        }
+        if word == b"--split-string" {
+            break (words.at(at + 1), at + 2);
+        }
+        match word.strip_prefix(b"-").map(|flags| after(flags, |c| b"0iv".contains(&c))) {
+            Some([b'S']) => break (words.at(at + 1), at + 2),
+            Some([b'S', text @ ..]) => break (text, at + 1),
+            Some(_) => at += if is_letter_option(word, b"uCP") { 2 } else { 1 },
+            None if assignment(word).is_some() => at += 1,
+            None => return None,
+        }
+    };
+    let rest = words.0.get(rest..).unwrap_or_default().iter();
+    let quoted =
+        rest.flat_map(|word| [b" '", &word.split(|&c| c == b'\'').collect::<Vec<_>>().join(&b"'\\''"[..])[..], b"'"].concat());
+    Some(text.iter().copied().chain(quoted).collect())
+}
+
 impl Reader<'_> {
     /// With the here-document and the <<< that it reads.
     pub fn judge(&mut self, mut words: Vec<Text>, document: Option<usize>, input: &[u8]) {
@@ -105,6 +130,9 @@ impl Reader<'_> {
             let name = last_part(&words[from]).to_vec();
             if name == b"xargs" {
                 words.push(vec![UNKNOWN]);
+            }
+            if let Some(command) = (name == b"env").then_some(Words(&words[from..])).and_then(split_by_env) {
+                return self.queue(command);
             }
             match before_the_real_one(&name, Words(&words[from..])) {
                 0 => break name,
@@ -187,15 +215,20 @@ impl Reader<'_> {
     fn find(&mut self, words: Words) {
         let into = if words.at(1).starts_with(b"-") { b"." } else { words.at(1) };
         let runs = |word: &Text| is_one_of(word, &["-exec", "-execdir", "-ok", "-okdir"]);
-        let command = words.args().iter().position(runs).map_or(&[][..], |at| &words.0[at + 2..]);
-        let command = command.iter().take_while(|word| *word != b";" && *word != b"+");
-        let command: Vec<Text> = command.map(|word| if word == b"{}" { self.fill_in(into) } else { word.clone() }).collect();
-        if !command.is_empty() && self.depth < DEEPEST {
-            let was = self.folder.clone(); // a cd is only for that
-            self.depth += 1;
-            self.judge(command, None, b"");
-            self.depth -= 1;
-            self.folder = was;
+        let mut rest = words.args();
+        while let Some(at) = rest.iter().position(runs) {
+            rest = &rest[at + 1..];
+            let (command, after) = rest.split_at(rest.iter().take_while(|word| *word != b";" && *word != b"+").count());
+            rest = after;
+            let command: Vec<Text> =
+                command.iter().map(|word| if word == b"{}" { self.fill_in(into) } else { word.clone() }).collect();
+            if !command.is_empty() && self.depth < DEEPEST {
+                let was = self.folder.clone(); // a cd is only for that
+                self.depth += 1;
+                self.judge(command, None, b"");
+                self.depth -= 1;
+                self.folder = was;
+            }
         }
         if words.has_one_of(&["-delete"]) {
             self.change(into, b"find -delete");
@@ -304,6 +337,16 @@ impl Reader<'_> {
 
     /// A merge on GitHub: whether each of these commits may be is looked up if nothing else is refused.
     fn gh(&mut self, words: Words) {
+        // gh pr -R o/r merge is the same as gh pr merge -R o/r.
+        let (mut all, mut words) = (words.0.iter(), Vec::new());
+        while let Some(word) = all.next() {
+            if is_one_of(word, &["-R", "--repo"]) {
+                all.next();
+            } else if value_of(word, "--repo").is_none() {
+                words.push(word.clone());
+            }
+        }
+        let words = Words(&words);
         let last = words.0.len() - 1;
         let (mut merges, mut commit) = (false, Commit::None);
         let named = |word: &[u8]| {
@@ -326,13 +369,16 @@ impl Reader<'_> {
             let word = word.strip_prefix(b"-X").or(word.strip_prefix(b"--method")).unwrap_or(word);
             word.strip_prefix(b"=").unwrap_or(word) == b"PUT"
         };
-        let is_api = words.at(1) == b"api" && words.has(is_put);
+        let is_api = words.at(1) == b"api";
+        let is_rest = is_api && words.has(is_put);
+        let is_graphql = is_api && words.has_one_of(&["graphql"]);
         for word in words.args() {
             if let Some(word) = value_of(word, "--match-head-commit") {
                 commit = named(word);
             }
             let parts: Vec<&[u8]> = word.rsplit(|&c| c == b'/').take(4).collect();
-            merges |= is_api && matches!(parts[..], [b"merge", _, b"pulls", _]);
+            merges |= is_rest && matches!(parts[..], [b"merge", _, b"pulls", _]);
+            merges |= is_graphql && has(word, &["mergePullRequest", "enablePullRequestAutoMerge", "enqueuePullRequest"]);
         }
         if merges && !words.has_one_of(&["--help", "-h", "--disable-auto"]) {
             self.merges(commit); // and the rest is read all the same
