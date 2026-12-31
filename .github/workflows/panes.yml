@@ -138,5 +138,19 @@ jobs:
           cat SHA256SUMS
           # A prerelease: the program of one version of the sources, and no release of Heel.
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "Panes $program_key" \
-            --notes "The program that reads the settings and draws the panes, for the checkouts that have these sources. install.sh gets it by itself." \
+            --notes "Heel's program, for the checkouts that have these sources. install.sh gets it by itself." \
             heel-* SHA256SUMS
+      # For whoever has no checkout yet to take the key from: the file `key` of the release panes-newest. Not if main has other sources
+      # by now, as its own run says that: this one may be late.
+      - name: Say which one is the newest
+        run: |
+          key() { (source "$1/dashboard/binary.sh"; echo "$program_key"); }
+          git fetch --quiet --depth 1 origin main
+          mkdir "$RUNNER_TEMP/main"
+          git archive FETCH_HEAD dashboard agents | tar xf - -C "$RUNNER_TEMP/main"
+          key . >key
+          if [[ $(key "$RUNNER_TEMP/main") != "$(cat key)" ]]; then echo "main has other sources by now"; exit 0; fi
+          gh release view panes-newest >/dev/null 2>&1 ||
+            gh release create panes-newest --target "$GITHUB_SHA" --prerelease --title "Newest panes" \
+              --notes "Which of the panes-… releases has the program of main: its key is in the file below."
+          gh release upload panes-newest key --clobber
