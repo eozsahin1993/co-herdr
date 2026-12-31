@@ -133,7 +133,7 @@ impl Place {
     }
 
     fn common(folder: &str) -> Result<Option<String>, Stop> {
-        Ok(data::common(folder).map_err(|failed| open::view::cant_tell(folder, &failed.why))?)
+        Ok(data::common(folder).map_err(|failed| open::view::cant_tell(folder, &failed.why.to_string()))?)
     }
 
     /// The folder itself. What is wrong with it is said as it was typed.

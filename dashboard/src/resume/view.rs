@@ -1,7 +1,6 @@
 //! What `heel resume` says. A line about a session has its name in front.
 
 use super::logic::{Cant, No, Note, Resume, Typed, Where, Wrong, IS_OPEN};
-use crate::ask::Why;
 use crate::settings::logic::catalog::{Key, Role};
 use std::fmt::Display;
 
@@ -151,10 +150,9 @@ pub fn not_told(who: &str) -> String {
 
 pub const NO_ROOM: &str = "herdr opened no new pane beside its own, so nothing was changed: is there room for one?";
 
-pub fn no_new_pane(why: &Why) -> String {
-    if matches!(why, Why::TooLong(_)) {
-        return "herdr took too long to open a new pane beside its own, so nothing was changed. It may still open: close it then, and run heel resume again in a terminal".to_owned();
-    }
+pub const NEW_PANE_IS_LATE: &str = "herdr took too long to open a new pane beside its own, so nothing was changed. It may still open: close it then, and run heel resume again in a terminal";
+
+pub fn no_new_pane(why: &str) -> String {
     format!("herdr opened no new pane beside its own, so nothing was changed: {why}")
 }
 

@@ -1,7 +1,6 @@
 //! What `heel open` and /heel say.
 
 use super::logic::{Cant, Open, Project, Wrong};
-use crate::ask::Why;
 use crate::text::quoted;
 
 // --- What it's called with ---
@@ -18,7 +17,7 @@ pub fn cant_open(folder: &str) -> String {
     format!("can't open the folder {folder}")
 }
 
-pub fn cant_tell(folder: &str, why: &Why) -> String {
+pub fn cant_tell(folder: &str, why: &str) -> String {
     format!("git can't tell whether {folder} is in a repository, so nothing was started: {why}")
 }
 

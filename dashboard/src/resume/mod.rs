@@ -329,16 +329,14 @@ fn back(who: &str, id: &str, said: &mut Said) -> Result<Last, Stop> {
 /// Whether another session has that conversation, and still does after a few seconds: one can be just ending, or only just writing down
 /// what it has. If that can't be told even then, it comes back, as nothing else may bring it.
 fn stays_open(id: &str) -> bool {
-    let here = herdr::pane().unwrap_or_default();
-    let mut is_open = is_open_elsewhere(id, &here, None);
-    for _ in 0..20 {
-        if matches!(is_open, Ok(false)) {
-            break;
+    let (began, here) = (now(), herdr::pane().unwrap_or_default());
+    loop {
+        let is_open = is_open_elsewhere(id, &here, None);
+        if matches!(is_open, Ok(false)) || now() - began > 5.0 {
+            return is_open.unwrap_or(false);
         }
         pause(data::MOMENT);
-        is_open = is_open_elsewhere(id, &here, None);
     }
-    is_open.unwrap_or(false)
 }
 
 /// For a Claude that came back like that, once: what belongs around it. It says then what the coordinator is to do next, where errors go,
@@ -591,7 +589,8 @@ impl One<'_> {
         match &learned.ended {
             Ended::AtRest | Ended::Restless => {}
             Ended::NoRoom => return self.left(view::NO_ROOM, Left::Needs),
-            Ended::Failed(failed) => return self.left(view::no_new_pane(&failed.why), Left::Needs),
+            Ended::Failed(Failed { why: Why::TooLong(_), .. }) => return self.left(view::NEW_PANE_IS_LATE, Left::Needs),
+            Ended::Failed(failed) => return self.left(view::no_new_pane(&failed.why.to_string()), Left::Needs),
         }
         if let Some(pane) = &learned.left {
             self.says(view::probe_stays(pane));

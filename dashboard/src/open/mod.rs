@@ -124,7 +124,7 @@ fn open(words: &[&str], by: &By) -> Result<Last, Stop> {
 }
 
 fn has_project(project: ask::Result<Option<Project>>, folder: &str) -> Result<Project, Stop> {
-    let project = project.map_err(|failed| view::cant_tell(folder, &failed.why))?;
+    let project = project.map_err(|failed| view::cant_tell(folder, &failed.why.to_string()))?;
     Ok(project.ok_or_else(|| view::cant_open(folder))?)
 }
 
