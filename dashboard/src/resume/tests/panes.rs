@@ -99,6 +99,28 @@ fn without_room_for_a_new_pane_it_ends_nothing() {
     untouched(&w);
 }
 
+/// To learn from one, nothing waits long. But the one that it starts in is waited for, as another one would open beside it next time.
+#[test]
+fn a_new_pane_can_come_late() {
+    let w = plain("idle");
+    w.says("herdr-late", "pane split");
+    has(
+        &leaves(&[]),
+        &["web-coord: herdr took too long to open a new pane beside its own, so nothing was changed. It may still open"],
+    );
+    untouched(&w);
+
+    let w = ended();
+    w.says("screen-p1", "me@mac web-coord % make deploy\n");
+    w.meanwhile(|files| {
+        if has_split(files, 1) {
+            files.put("herdr-late", "pane split");
+        }
+    });
+    let said = passes(&[]);
+    beside(&w, &said, "p1");
+}
+
 const LEFT_RUNNING: &str =
     "web-coord: no new pane beside its own is surely free for another Claude, so this one was left as it is";
 

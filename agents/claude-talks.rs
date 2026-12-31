@@ -255,7 +255,10 @@ fn is_in_process(id: &str, file: &Path, but: Option<i64>) -> Result<bool> {
         Err(failed) => return Err(failed),
     };
     match session {
-        None if runs => Err(Failed::new(format!("{SESSIONS}/{its}.json"), Why::Odd)),
+        None if runs => {
+            let what = "it can't be read which conversation it has open. If that stays so, close that session first";
+            Err(Failed::new(format!("Claude Code's process {its}"), Why::Broken(what.to_owned())))
+        }
         _ => Ok(runs),
     }
 }
@@ -603,9 +606,9 @@ mod tests {
         }
         assert_eq!(open("a2"), Ok(false));
         w.write(".claude/sessions/21.json", r#"{"pid": 21, "sess"#);
-        unknown("a2", ".claude/sessions/21.json: its answer can't be read");
+        unknown("a2", "Claude Code's process 21: it can't be read which conversation it has open");
         w.write(".claude/sessions/21.json", r#"{"pid": 21, "session": "a2"}"#);
-        unknown("a2", ".claude/sessions/21.json: its answer can't be read");
+        unknown("a2", "Claude Code's process 21: it can't be read which conversation it has open");
         w.write(".claude/sessions/21.json", r#"{"sessionId": "a2"}"#);
         assert_eq!(open("a2"), Ok(true));
         fs::remove_dir_all(w.folder().join(".claude/sessions")).unwrap();

@@ -42,8 +42,8 @@ pub enum Ended {
 /// A prompt can look like anything, so this types a letter in a pane of its own, as wide as that one, to see which line it's on, and
 /// closes it again.
 pub fn learn(pane: &str, folder: &str) -> Learned {
-    let mut probe = match Opened::below(pane, folder) {
-        Ok(probe) => probe,
+    let mut probe = match herdr::split_for_a_look(pane, folder) {
+        Ok(pane) => Opened::new(pane),
         Err(failed) => {
             // It says no in the same way if it isn't there at all.
             let has_no_room = matches!(failed.why, Why::Ended(Some(_), _) | Why::Refused(..)) && look(pane).is_some();
@@ -129,8 +129,11 @@ pub struct Opened {
 impl Opened {
     /// Below that one, with half of its room, if it has enough.
     pub fn below(pane: &str, folder: &str) -> Result<Self> {
-        let pane = herdr::split_for_a_look(pane, folder)?;
-        Ok(Opened { pane, was_used: false, screen: Rows::default(), own: None })
+        herdr::split(pane, "down", 0.5, folder).map(Self::new)
+    }
+
+    fn new(pane: String) -> Self {
+        Opened { pane, was_used: false, screen: Rows::default(), own: None }
     }
 
     /// Whether it has the focus now.
