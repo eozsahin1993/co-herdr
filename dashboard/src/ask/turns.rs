@@ -6,7 +6,7 @@ use crate::shared::turn::{changed, Its, Notes, Record};
 use crate::system::{save, Calm};
 use crate::time::now;
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
@@ -18,9 +18,37 @@ use std::{env, fs, io, process, thread};
 
 /// The file of an agent, given a folder of its worktree. Outside git it's in Heel's own folder.
 pub fn file(agent: &str, folder: &str) -> PathBuf {
-    let git = git::run(&["-C", folder, "rev-parse", "--absolute-git-dir"]);
-    let place = git.map_or_else(|_| crate::state(), |git| PathBuf::from(git.trim_end_matches('\n')));
+    in_place(&place(folder).unwrap_or_else(crate::state), agent)
+}
+
+/// The git folder of a worktree.
+fn place(folder: &str) -> Option<PathBuf> {
+    let git = git::run(&["-C", folder, "rev-parse", "--absolute-git-dir"]).ok()?;
+    Some(PathBuf::from(git.trim_end_matches('\n')))
+}
+
+fn in_place(place: &Path, agent: &str) -> PathBuf {
     place.join("turns").join(format!("{agent}.json"))
+}
+
+/// The git folders of worktrees, for one that looks again and again: git is only started for a worktree that is new, or that has another
+/// one by now.
+#[derive(Default)]
+pub struct Places(HashMap<String, (Vec<u8>, PathBuf)>);
+
+impl Places {
+    /// The same as `file`.
+    pub fn file(&mut self, agent: &str, folder: &str) -> PathBuf {
+        // In a worktree that is a file, and says which git folder it has. Elsewhere it's a folder or isn't there, and git is asked.
+        let Ok(says) = fs::read(Path::new(folder).join(".git")) else { return file(agent, folder) };
+        if let Some((_, place)) = self.0.get(folder).filter(|(before, _)| *before == says) {
+            return in_place(place, agent);
+        }
+        let Some(place) = place(folder) else { return file(agent, folder) };
+        let file = in_place(&place, agent);
+        self.0.insert(folder.to_owned(), (says, place));
+        file
+    }
 }
 
 /// The worktree that a file is about, if that is still there.

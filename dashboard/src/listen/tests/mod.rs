@@ -1,8 +1,7 @@
 //! listen.sh in a made-up world. With the real git, real processes and the lock it's in tests/test-listen.sh.
 
-use super::data::{Place, Runs};
-use super::logic::Looks;
-use super::{listens, look};
+use super::data::Place;
+use super::{listens, look, Before};
 use crate::world::{and, World, BEGIN, MAIN};
 use serde_json::{json, Value};
 
@@ -44,9 +43,9 @@ fn unread() -> Value {
 /// What a new one prints that listens for so long, and nothing if there is no news until then.
 fn hears(w: &World, seconds: u64) -> Vec<String> {
     let place = Place::find().unwrap();
-    let (mut looks, mut runs, mut lines) = (Looks::default(), Runs::default(), vec![]);
+    let (mut before, mut lines) = (Before::default(), vec![]);
     for _ in 0..=seconds / 5 {
-        if look(&place, &mut looks, &mut runs, &mut |line| lines.push(line.to_owned())).unwrap() {
+        if look(&place, &mut before, &mut |line| lines.push(line.to_owned())).unwrap() {
             return lines;
         }
         w.passes(5);
@@ -171,6 +170,14 @@ fn a_job_of_its_own_goes_on() {
     let w = lead("idle");
     notes(&w, and(over(1), json!({"waits": [{"type": "shell", "what": "npm test"}]})), json!({}));
     nothing(&w);
+    // What it handed over before counts no more, as it has committed since.
+    notes(
+        &w,
+        and(over(1), json!({"waits": [{"type": "shell", "what": "npm test"}]})),
+        json!({"handover": {"state": "ready", "at": BEGIN, "turn": 1, "commit": MAIN}}),
+    );
+    w.commit("feat/x");
+    nothing(&w);
     // Also then an order can get lost.
     notes(&w, and(over(1), json!({"waits": [{"type": "shell", "what": "npm test"}]})), unread());
     first(&w, 30, "feat-x: it hasn't read what it was told at ");
@@ -205,10 +212,10 @@ fn a_while_begins_anew_after_a_change() {
     notes(&w, runs(1), json!({}));
     w.agent("w1:p1", json!({"agent_status": "idle"}));
     let place = Place::find().unwrap();
-    let (mut looks, mut ci) = (Looks::default(), Runs::default());
+    let mut before = Before::default();
     let mut told = |w: &World, seconds: u64| {
         w.passes(seconds);
-        look(&place, &mut looks, &mut ci, &mut |_| {}).unwrap()
+        look(&place, &mut before, &mut |_| {}).unwrap()
     };
     assert!(!told(&w, 0) && !told(&w, 20));
     is_now(&w, "working");
@@ -216,6 +223,71 @@ fn a_while_begins_anew_after_a_change() {
     is_now(&w, "idle");
     assert!(!told(&w, 5) && !told(&w, 25));
     assert!(told(&w, 5));
+}
+
+/// As when a computer that was off for long gets the time again: nothing may wait until the old one comes.
+#[test]
+fn a_clock_that_was_set_back_holds_nothing_up() {
+    let w = lead("idle");
+    notes(&w, runs(1), json!({}));
+    let place = Place::find().unwrap();
+    let mut before = Before::default();
+    let mut lines = vec![];
+    let mut hears = |w: &World, seconds: u64| {
+        w.passes(seconds);
+        look(&place, &mut before, &mut |line| lines.push(line.to_owned())).unwrap()
+    };
+    assert!(!hears(&w, 20));
+    w.state().now -= 7200.0;
+    assert!(!hears(&w, 0) && !hears(&w, 25));
+    assert!(hears(&w, 5));
+    ci(&w, "success");
+    asks("main");
+    assert!(!hears(&w, 5));
+    w.state().now -= 7200.0;
+    assert!(!hears(&w, 0) && !hears(&w, 25));
+    assert!(hears(&w, 5));
+    assert!(lines[0].starts_with("feat-x settled") && lines.last().unwrap().ends_with("success 7"), "{lines:?}");
+}
+
+/// herdr says that of one that works too, for as long as it can't tell.
+#[test]
+fn while_herdr_doesnt_know_its_hook_does() {
+    let w = lead("unknown");
+    notes(&w, runs(1), unread());
+    nothing(&w);
+    notes(&w, over(1), json!({}));
+    first(&w, 0, "feat-x settled");
+    nothing(&w);
+    notes(&w, runs(2), json!({"pid": 0}));
+    first(&w, 30, "feat-x died: ");
+    // Without a hook there is nobody else to ask.
+    let w = lead("unknown");
+    first(&w, 30, "feat-x settled. Nobody knows how its turn ended");
+}
+
+/// It looks every five seconds, for as long as there are leads.
+#[test]
+fn git_is_only_started_if_something_is_new() {
+    let w = lead("idle");
+    std::fs::create_dir_all(w.tree("feat/x")).unwrap();
+    let git = |says: &str| std::fs::write(w.tree("feat/x") + "/.git", says).unwrap();
+    notes(&w, over(1), json!({}));
+    git("gitdir: here");
+    first(&w, 0, "feat-x settled");
+    let place = Place::find().unwrap();
+    let mut before = Before::default();
+    let mut looks = |times: usize| {
+        let begun = w.called("git ");
+        (0..times).for_each(|_| assert!(!look(&place, &mut before, &mut |line| panic!("{line}")).unwrap()));
+        w.called("git ") - begun
+    };
+    assert_eq!((looks(1), looks(20)), (1, 0));
+    is_now(&w, "working");
+    assert_eq!(looks(20), 0);
+    // The worktree was made anew.
+    git("gitdir: there");
+    assert_eq!((looks(1), looks(20)), (1, 0));
 }
 
 #[test]
@@ -377,11 +449,11 @@ fn ci_isnt_forgotten_if_github_gives_no_answer() {
     asks("main");
     w.with("gh-down");
     let place = Place::find().unwrap();
-    let (mut looks, mut runs, mut lines) = (Looks::default(), Runs::default(), vec![]);
+    let (mut before, mut lines) = (Before::default(), vec![]);
     let mut looks_for = |seconds: u64| {
         (0..seconds / 5).any(|_| {
             w.passes(5);
-            look(&place, &mut looks, &mut runs, &mut |line| lines.push(line.to_owned())).unwrap()
+            look(&place, &mut before, &mut |line| lines.push(line.to_owned())).unwrap()
         })
     };
     assert!(!looks_for(60));
@@ -405,14 +477,14 @@ fn ci_that_is_asked_for_meanwhile_stays() {
     ci(&w, "success");
     asks("main");
     let place = Place::find().unwrap();
-    let (mut looks, mut runs) = (Looks::default(), Runs::default());
+    let mut before = Before::default();
     let mut says = |line: &str| {
         assert_eq!(line, format!("main {MAIN} success 7"));
         asks("main");
     };
-    assert!(!look(&place, &mut looks, &mut runs, &mut says).unwrap());
+    assert!(!look(&place, &mut before, &mut says).unwrap());
     w.passes(30);
-    assert!(look(&place, &mut looks, &mut runs, &mut says).unwrap());
+    assert!(look(&place, &mut before, &mut says).unwrap());
     assert_eq!(place.heard().branches.len(), 1);
     first(&w, 30, "main ");
 }
@@ -467,7 +539,7 @@ fn without_its_session_it_tells_nothing() {
     assert!(place.is_heard());
     its.kill().unwrap();
     its.wait().unwrap();
-    let told = look(&place, &mut Looks::default(), &mut Runs::default(), &mut |line| panic!("{line}")).unwrap();
+    let told = look(&place, &mut Before::default(), &mut |line| panic!("{line}")).unwrap();
     assert!(!told && !place.is_heard());
     assert_eq!(place.heard().told("feat-x"), [""; 0]);
 }
@@ -505,9 +577,13 @@ fn what_cant_be_written_down_is_said_once() {
         let _ = std::fs::remove_file(&file);
         std::fs::create_dir_all(file.join("in the way")).unwrap();
     });
-    assert!(failed.is_err());
+    let failed = failed.unwrap_err().to_string();
+    assert!(failed.contains("heel-listen.json: ") && failed.contains(": don't start it again until that is fixed"), "{failed}");
     assert_eq!(lines, ["feat-x blocked"]);
     assert!(w.state().now - BEGIN < 10.0, "it went on");
+    // The next one ends before it says anything.
+    let failed = listens(&[], &mut |line| panic!("{line}")).unwrap_err().to_string();
+    assert!(failed.contains("don't start it again until that is fixed"), "{failed}");
 }
 
 #[test]

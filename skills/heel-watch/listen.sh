@@ -19,7 +19,8 @@
 # It goes by how all stands and by what it told before, which is in heel-listen.json in the repo's git folder. So what happens while
 # none runs is told by the next one, and nothing twice. Only what it told last is told again if the session
 # ended before it ran this once more, as nobody knows then whether it was read. What isn't certain, such as that a lead is gone,
-# has to look the same for half a minute.
+# has to look the same for half a minute. If it can't write that file, it ends with an error: each new one would tell the same, so don't
+# start it again until that is fixed.
 #
 # There is one per repo: a second one says so and ends. If the session ends that started it, it ends too, and tells nothing.
 #
