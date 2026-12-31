@@ -1,6 +1,6 @@
 //! What `heel resume` says. A line about a session has its name in front.
 
-use super::logic::{is_open_somewhere, Cant, Elsewhere, No, Note, Resume, Typed, Where, Wrong};
+use super::logic::{is_open, Cant, No, Note, Resume, Typed, Where, Wrong};
 use crate::settings::logic::catalog::{Key, Role};
 use std::fmt::Display;
 
@@ -79,18 +79,6 @@ pub fn may_be_open(who: &str, why: &impl Display) -> String {
     format!(
         "can't tell whether its conversation is open in another session too, so it was left alone: {why}. In a moment, {again}"
     )
-}
-
-/// It is, or is about to be.
-pub fn is_open(who: &str, open: &Elsewhere) -> String {
-    let again = again(who);
-    match open {
-        Elsewhere::In(pane) => format!("its conversation is open in pane {pane} too: close that one first, then {again}"),
-        Elsewhere::Soon(pane) => {
-            format!("its conversation may be about to open in pane {pane} too: if it isn't there in a minute, end what runs there or close that pane, then {again}")
-        }
-        Elsewhere::Somewhere => is_open_somewhere(who),
-    }
 }
 
 /// herdr is about to start it itself. `is_typed`: its command is to be seen there. Else the shell is only so new that it may still come.

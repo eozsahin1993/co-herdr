@@ -202,15 +202,21 @@ pub enum Elsewhere {
     Somewhere,
 }
 
-/// Another session has it. `heel resume --back` says it so too: see has_only_herdrs in data/moves.rs.
-pub fn is_open(who: &str) -> String {
-    format!("{who}: {}", is_open_somewhere(who))
+/// It is, or is about to be. `heel resume <who> --back` says it so too, with the name in front: see says_is_open.
+pub fn is_open(who: &str, open: &Elsewhere) -> String {
+    let is_it = match open {
+        Elsewhere::In(pane) => format!("its conversation is open in pane {pane} too: close that one first"),
+        Elsewhere::Soon(pane) => format!("its conversation may be about to open in pane {pane} too: if it isn't there in a minute, end what runs there or close that pane"),
+        Elsewhere::Somewhere => "its conversation is open in another session too: close that one first".to_owned(),
+    };
+    format!("{is_it}, then run heel resume {who} again in a terminal")
 }
 
-pub fn is_open_somewhere(who: &str) -> String {
-    format!(
-        "its conversation is open in another session too: close that one first, then run heel resume {who} again in a terminal"
-    )
+/// Whether `--back` said that, of whatever pane: it can be gone by now. A pane with only this in it has nothing of the user's.
+pub fn says_is_open(said: &str, who: &str) -> bool {
+    let Some(said) = said.strip_prefix(&format!("{who}: ")) else { return false };
+    let pane = said.split_once(" in pane ").and_then(|(_, then)| then.split(' ').next()).unwrap_or_default().to_owned();
+    [Elsewhere::Somewhere, Elsewhere::In(pane.clone()), Elsewhere::Soon(pane)].iter().any(|open| said == is_open(who, open))
 }
 
 /// After how many seconds it looks once more, given how long it has waited already for one that someone uses, or that herdr hasn't

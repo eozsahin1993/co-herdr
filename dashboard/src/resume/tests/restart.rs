@@ -470,7 +470,8 @@ fn of_two_panes_with_one_conversation_exactly_one_comes_back() {
                 becomes("web-coord", "c1");
                 assert_eq!(w.state().now, began, "{here} {what}: it has waited");
             } else {
-                assert_eq!(leaves(&["web-coord", "--back", "c1"]), IS_OPEN, "{here} {what}");
+                let said = format!("heel: {}", is_open_in(other, what));
+                assert_eq!(leaves(&["web-coord", "--back", "c1"]), said, "{here} {what}");
             }
         }
     }
@@ -484,7 +485,7 @@ fn of_two_panes_with_one_conversation_exactly_one_comes_back() {
             }
         });
         let said = leaves(&["web-coord", "--back", "c1"]);
-        assert!(said.ends_with(IS_OPEN), "{resume}: {said}");
+        assert!(said.ends_with(&format!("heel: {}", is_open_in("p1", "ours runs"))), "{resume}: {said}");
     }
     // The first one ends without it, so the second one goes on.
     let w = from("p2", "p1", "read");

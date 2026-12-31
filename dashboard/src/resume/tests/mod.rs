@@ -112,6 +112,16 @@ fn each_named<T: Copy>(all: impl IntoIterator<Item = T>) -> impl Iterator<Item =
 /// herdr's config, for a start of Claude by Heel alone.
 const BRINGS_NONE_BACK: &str = "[session]\nresume_agents_on_restore = false # Heel does\n";
 
+/// What is said where that is in another pane, and has the conversation, or may get it.
+fn is_open_in(pane: &str, what: &str) -> String {
+    let its = if what == "claude" {
+        format!("is open in pane {pane} too: close that one first")
+    } else {
+        format!("may be about to open in pane {pane} too: if it isn't there in a minute, end what runs there or close that pane")
+    };
+    format!("web-coord: its conversation {its}, then run heel resume web-coord again in a terminal")
+}
+
 /// Where only a shell is left, or what the user has started there: the other one has ended already, or never came up.
 const NOBODY_THERE: [&str; 3] = ["read", "old shell", "old program"];
 
@@ -563,13 +573,7 @@ fn a_pane_that_only_had_it_doesnt_count() {
         w.with(ps);
         another(&w, what);
         change(&w, "p2", json!({"agent": agent}));
-        let its = if what == "claude" {
-            "is open in pane p2 too: close that one first"
-        } else {
-            "may be about to open in pane p2 too: if it isn't there in a minute, end what runs there or close that pane"
-        };
-        let said = format!("web-coord: its conversation {its}, then run heel resume web-coord again in a terminal");
-        assert_eq!(leaves(&[]), said, "{what} {agent:?}");
+        assert_eq!(leaves(&[]), is_open_in("p2", what), "{what} {agent:?}");
         untouched(&w);
     }
 }

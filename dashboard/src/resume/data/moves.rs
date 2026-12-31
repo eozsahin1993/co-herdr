@@ -8,7 +8,7 @@ use crate::agents::claude_talks::is_open_elsewhere;
 use crate::agents::{claude_starts, COORDINATORS};
 use crate::ask::prompt::{self, Opened};
 use crate::ask::{herdr, pause, processes, Result as Asked};
-use crate::resume::logic::{found_nothing, is_open, Cant, Elsewhere, Where};
+use crate::resume::logic::{found_nothing, says_is_open, Cant, Elsewhere, Where};
 use crate::shared::prompt::{is_waiting, Empty, Rows};
 use std::cell::RefCell;
 
@@ -206,7 +206,7 @@ impl Move<'_> {
         if !self.old_closed && self.has_come_up() {
             return Err(Cant::ComesUp(self.old.to_owned()));
         }
-        match self.talk.as_ref().map_or(Ok(None), |talk| elsewhere(talk, self.old, self.has_ended)) {
+        match self.talk.as_ref().map_or(Ok(None), |talk| elsewhere(talk, self.old, self.has_ended, |_| true)) {
             Ok(None) => Ok(()),
             Ok(Some(open)) => Err(Cant::IsOpen(open)),
             Err(failed) => Err(Cant::MayBeOpen(failed.to_string())),
@@ -242,10 +242,13 @@ impl Move<'_> {
 
     fn has_only_herdrs(&self, had: &str) -> bool {
         let (empty, own) = (self.empty.as_ref(), self.own.as_deref());
-        let is_only = |command: &str, answer: &str| prompt::is_only_herdrs(self.old, command, answer, empty, own);
         let [plain, ours] = herdrs(self.who, had);
-        is_only(&plain, &claude_starts::found_nothing(had))
-            || [found_nothing(had, self.who), is_open(self.who)].iter().any(|why| is_only(&ours, &format!("heel: {why}")))
+        let has_ours = |said: &str| {
+            let why = said.strip_prefix("heel: ");
+            why.is_some_and(|why| why == found_nothing(had, self.who) || says_is_open(why, self.who))
+        };
+        prompt::is_only_herdrs(self.old, &plain, |said| said == claude_starts::found_nothing(had), empty, own)
+            || prompt::is_only_herdrs(self.old, &ours, has_ours, empty, own)
     }
 
     /// The one where it is then.
@@ -316,10 +319,11 @@ pub fn is_about_to(pane: &str, front: &Front, talk: &str) -> Option<bool> {
 }
 
 /// Where that conversation is open already, or about to be, but for that pane, and that process. Fails if that can't be told.
-pub fn elsewhere(talk: &str, but: &str, process: Option<i64>) -> Asked<Option<Elsewhere>> {
+/// `ours_counts`: whether our `--back` does in that pane, see has_it.
+pub fn elsewhere(talk: &str, but: &str, process: Option<i64>, ours_counts: impl Fn(&str) -> bool) -> Asked<Option<Elsewhere>> {
     let found = RefCell::new(None);
     let has = |pane: &str| {
-        found.replace(has_it(pane, talk, true));
+        found.replace(has_it(pane, talk, ours_counts(pane)));
         found.borrow().is_some()
     };
     let is_open = is_open_elsewhere(talk, but, process, has)?;

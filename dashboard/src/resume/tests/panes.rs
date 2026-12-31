@@ -972,6 +972,34 @@ fn and_one_where_ours_found_it_open_elsewhere() {
     assert_eq!(panes(&w), ["p2"]);
 }
 
+/// The same with the pane that ours has named, which can be gone by then.
+#[test]
+fn and_one_where_ours_found_it_in_another_pane() {
+    for (what, why, more) in [
+        ("another program", "its conversation may be about to open in pane w7:p3 too", ""),
+        ("claude", "its conversation is open in pane w7:p3 too", ""),
+        ("claude", "its conversation is open in pane w7:p3 too", ", or not"),
+    ] {
+        let w = stuck();
+        let folder = w.tree("web-general");
+        chat(&w, "c9", &folder, &["web-general"]);
+        let other = space(&w, "w7", "fix/x");
+        pane(&w, "w7:p3", "w7", &other, had("c9"));
+        now_has(&w, "w7:p3", what);
+        let answer = leaves(&["web-general", "--back", "c9"]);
+        has(&answer, &[&format!("heel: web-general: {why}")]);
+        w.list("panes").retain(|one| one["pane_id"] != "w7:p3");
+        herdrs_own(&w, &["heel resume web-general --back c9"], "heel resume web-general --back c9", &(answer + more));
+        if more.is_empty() {
+            has(&passes(&["web-general"]), &["web-general: back, with its conversation"]);
+            assert_eq!(panes(&w), ["p2"], "{what}");
+        } else {
+            leaves(&["web-general"]);
+            assert_eq!(panes(&w), ["w1"], "that isn't ours");
+        }
+    }
+}
+
 /// The focus goes to the new pane when the old one closes, without anyone having typed there.
 #[test]
 fn also_when_the_user_looks_at_it_and_the_prompt_isnt_known() {

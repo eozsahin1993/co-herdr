@@ -21,7 +21,7 @@ pub mod logic;
 pub mod view;
 
 use crate::agents::claude_starts::resumes;
-use crate::agents::claude_talks::{is_open_elsewhere, Process, Talk};
+use crate::agents::claude_talks::{Process, Talk};
 use crate::agents::{self, Agent, COORDINATORS};
 use crate::ask::beside::side_by_side;
 use crate::ask::prompt::{self, Ended};
@@ -31,7 +31,7 @@ use crate::shared::prompt::Empty;
 use crate::start::Stop;
 use crate::time::now;
 use crate::{coordinator, layout, order, print};
-use data::moves::{elsewhere, has_it, is_about_to, Move};
+use data::moves::{elsewhere, is_about_to, Move};
 use data::options::{has_role, options, role, Options, Settings};
 use data::{Front, Turn};
 use logic::{Call, Cant, Elsewhere, No, Note, Resume, Session, Typed, Where, Wrong};
@@ -305,14 +305,15 @@ fn its_resume(session: &Session, folder: &str, said: &mut Said) -> (Resume, bool
 fn back(who: &str, id: &str, said: &mut Said) -> Result<Last, Stop> {
     let talk = Talk::of(id).ok_or_else(|| logic::found_nothing(id, who))?;
     // A slow shell can run this long after herdr has typed it.
-    let isnt_open = || if stays_open(id) { Err(logic::is_open(who)) } else { Ok(()) };
+    let is_open = |open: &Elsewhere| view::line(who, &logic::is_open(who, open));
+    let isnt_open = || stays_open(id).map_or(Ok(()), |open| Err(is_open(&open)));
     isnt_open()?;
     let complete = complete(who, &talk, said)?;
     // That can take seconds, in which another one can have opened it.
     isnt_open()?;
     // Two that couldn't see each other, as herdr didn't answer, both come here.
     if !data::takes_talk(id) {
-        return Err(logic::is_open(who).into());
+        return Err(is_open(&Elsewhere::Somewhere).into());
     }
     let Some(args) = complete else { return Ok(Last::Becomes(resumes(id))) };
     // Without its mark it only goes without what settle_in does.
@@ -336,15 +337,16 @@ fn complete(who: &str, talk: &Talk, said: &mut Said) -> Result<Option<Vec<String
     Ok(its_options(&session, &folder, Some(talk), said).map(|options| options.args))
 }
 
-/// Whether another session has that conversation, and still does after a few seconds: one can be just ending, or only just writing down
-/// what it has. If herdr doesn't list its panes even then, or what a session has can't be read, it comes back, as nothing else may bring
-/// it. herdr can bring two panes back with the same one: while both are at it, only the one goes on whose pane has the first id, in the order of letters.
-fn stays_open(id: &str) -> bool {
+/// Where else that conversation is open, or about to be, if it still is after a few seconds: a session can be just ending, or only
+/// just writing down what it has. If herdr doesn't list its panes even then, or what a session has can't be read, it comes back, as
+/// nothing else may bring it. herdr can bring two panes back with the same one: while both are at it, only the one goes on whose pane has
+/// the first id, in the order of letters.
+fn stays_open(id: &str) -> Option<Elsewhere> {
     let (began, here) = (now(), herdr::pane().unwrap_or_default());
     loop {
-        let is_open = is_open_elsewhere(id, &here, None, |pane| has_it(pane, id, pane < here.as_str()).is_some());
-        if matches!(is_open, Ok(false)) || now() - began > 5.0 {
-            return is_open.unwrap_or(false);
+        let open = elsewhere(id, &here, None, |pane| pane < here.as_str());
+        if matches!(open, Ok(None)) || now() - began > 5.0 {
+            return open.unwrap_or(None);
         }
         pause(data::MOMENT);
     }
@@ -501,11 +503,11 @@ impl One<'_> {
             return self.left(view::no_role(&role()), Left::Needs);
         }
         if let Some(talk) = &talk {
-            match elsewhere(&talk.id(), &pane, process) {
+            match elsewhere(&talk.id(), &pane, process, |_| true) {
                 Ok(None) => {}
                 Ok(Some(open)) => {
                     let left = if matches!(open, Elsewhere::Soon(_)) { Left::InUse } else { Left::Needs };
-                    return self.left(view::is_open(who, &open), left);
+                    return self.left(logic::is_open(who, &open), left);
                 }
                 Err(failed) => return self.left(view::may_be_open(who, &failed), Left::InUse),
             }

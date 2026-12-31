@@ -107,15 +107,21 @@ pub fn last_line(pane: &str) -> Option<String> {
     lines.rfind(|line| !line.is_empty()).map(str::to_owned)
 }
 
-/// Whether all there is in it comes from herdr, which typed that command there, and got that answer: nothing else in view, or out of
+/// Whether all there is in it comes from herdr, which typed that command there, and got such an answer: nothing else in view, or out of
 /// it. Nor may its shell have a child but those that each new one starts by itself, `own`: a job in the background, or one that was
 /// stopped, shows nowhere else.
-pub fn is_only_herdrs(pane: &str, command: &str, answer: &str, empty: Option<&Empty>, own: Option<&[String]>) -> bool {
+pub fn is_only_herdrs(
+    pane: &str,
+    command: &str,
+    is_answer: impl Fn(&str) -> bool,
+    empty: Option<&Empty>,
+    own: Option<&[String]>,
+) -> bool {
     let its = || shell_in_front(pane).and_then(children);
     let has_job =
         || its().is_none_or(|all| !all.is_empty() && !words_of(&all).zip(own).is_some_and(|(its, own)| has_all(own, &its)));
     let is_all_in_view = || look(pane).is_some_and(|seen| seen["scroll"]["max_offset_from_bottom"] == 0 && is_at_end(&seen));
-    !has_job() && is_all_in_view() && read(pane).is_some_and(|text| is_only(&text, command, answer, empty))
+    !has_job() && is_all_in_view() && read(pane).is_some_and(|text| is_only(&text, command, is_answer, empty))
 }
 
 /// Whether each of these is among those, and as often.
@@ -399,7 +405,7 @@ mod tests {
         change(&mut w.files(), "p1", &json!({"runs": ""}));
         assert!(is_empty("p1", &empty) && !is_empty("p9", &empty));
         w.with("herdr-down");
-        assert!(!is_at_prompt("p1") && !is_empty("p1", &empty) && !is_only_herdrs("p1", "a", "b", Some(&empty), None));
+        assert!(!is_at_prompt("p1") && !is_empty("p1", &empty) && !is_only_herdrs("p1", "a", |_| true, Some(&empty), None));
         let Ended::Failed(failed) = learned().ended else { panic!("it's no matter of the room") };
         assert_eq!(failed.what, "herdr pane split");
         w.without("herdr-down");
@@ -570,7 +576,7 @@ mod tests {
             (none, "go --back c9\ngo --back c9\nnot there\n", false),
             (none, "", false),
         ];
-        let is_it = |empty: Option<&Empty>| is_only_herdrs("p1", "go --back c9", "not there", empty, None);
+        let is_it = |empty: Option<&Empty>| is_only_herdrs("p1", "go --back c9", |said| said == "not there", empty, None);
         for ([before, with_x], now, is) in all {
             let empty = Empty::learn(&Rows::new(before), &Rows::new(with_x));
             let w = world("");
