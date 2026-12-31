@@ -72,7 +72,7 @@ pub fn may_be_open(why: &impl Display) -> String {
 
 pub fn comes_up(who: &str, pane: &str) -> String {
     format!(
-        "herdr is starting it in pane {pane} right now: if it isn't back in a moment, run heel resume {who} again in a terminal"
+        "herdr has typed the command that starts it in pane {pane}, and the shell there hasn't run it yet: if it isn't back in a moment, clear that pane, then run heel resume {who} again in a terminal"
     )
 }
 

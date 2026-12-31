@@ -368,6 +368,19 @@ fn one_that_cant_or_shouldnt_be_complete_becomes_the_plain_one() {
     assert_eq!(leaves(&["web-coord", "--back", "c9"]), gone);
 }
 
+/// A slow shell runs it long after herdr has typed it.
+#[test]
+fn one_that_is_open_elsewhere_by_then_doesnt_come_back_twice() {
+    let w = ended();
+    w.runs(4999, 1, "claude");
+    w.write(".claude/sessions/4999.json", r#"{"pid": 4999, "sessionId": "c1"}"#);
+    let said = leaves(&["web-coord", "--back", "c1"]);
+    assert_eq!(said, "heel: web-coord: its conversation is open in another session too: close that one first");
+    // In doubt it does, as nothing else would bring it.
+    w.write(".claude/sessions/4999.json", "{\"pid\": 49");
+    becomes("web-coord", "c1");
+}
+
 /// Its hook runs that when it's there.
 #[test]
 fn what_belongs_to_it_comes_once() {

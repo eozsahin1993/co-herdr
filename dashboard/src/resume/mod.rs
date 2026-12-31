@@ -304,6 +304,10 @@ fn its_resume(session: &Session, folder: &str, said: &mut Said) -> (Resume, bool
 /// be ended. Without Resume, or if something is missing, it becomes the plain one that herdr starts by itself.
 fn back(who: &str, id: &str, said: &mut Said) -> Result<Last, Stop> {
     let talk = Talk::of(id).ok_or_else(|| logic::found_nothing(id, who))?;
+    // A slow shell can run this long after herdr has typed it. In doubt it comes back, as nothing else may bring it.
+    if is_open_elsewhere(id, &herdr::pane().unwrap_or_default(), None).unwrap_or(false) {
+        return Err(format!("{who}: {}", view::IS_OPEN).into());
+    }
     let folder = talk.folder();
     if let Some(folder) = &folder {
         ask::enter(folder).map_err(|_| view::cant_enter(folder))?;

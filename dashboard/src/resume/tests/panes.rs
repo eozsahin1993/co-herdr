@@ -407,6 +407,10 @@ fn without_room_for_another_one_that_is_said() {
 /// What herdr types in the pane it had, to bring it back.
 const HERDRS: &str = "heel resume web-coord --back c1";
 
+const IS_TYPED: &str =
+    "web-coord: herdr has typed the command that starts it in pane p1, and the shell there hasn't run it yet: if it isn't back in a \
+     moment, clear that pane, then run heel resume web-coord again in a terminal";
+
 /// Once the pane to start in has opened, that comes up in p1.
 fn meanwhile_in_p1(w: &World, more: Value) {
     w.meanwhile(move |files| {
@@ -438,7 +442,7 @@ fn herdrs_own_that_comes_up_late_is_the_only_one() {
 fn herdrs_own_that_is_only_typed_yet_is_waited_for() {
     let w = ended();
     w.says("screen-p1", HERDRS);
-    has(&leaves(&[]), &["web-coord: herdr is starting it in pane p1 right now"]);
+    has(&leaves(&[]), &[IS_TYPED]);
     not_called(&w, &["pane split", "agent start"]);
     let mut looks = 0;
     w.meanwhile(move |files| {
@@ -449,6 +453,29 @@ fn herdrs_own_that_is_only_typed_yet_is_waited_for() {
     });
     assert_eq!(passes(&["--after-restart"]), "web-coord: already complete, left alone");
     not_called(&w, &["pane split", "agent start", "notification show"]);
+}
+
+/// What the shell says while it starts comes below that, and some draw a prompt before they can read.
+#[test]
+fn nor_does_it_start_beside_what_the_shell_has_yet_to_read() {
+    for command in [HERDRS, "claude --resume c1"] {
+        for below in ["Now using node v22.1.0", "me@mac web-coord % ", "Now using node v22.1.0\n\nme@mac web-coord % "] {
+            let w = ended();
+            w.says("screen-p1", &format!("{command}\n{below}"));
+            has(&leaves(&[]), &[IS_TYPED]);
+            not_called(&w, &["pane split", "agent start"]);
+        }
+    }
+}
+
+/// Then it's there a second time, behind the prompt.
+#[test]
+fn what_the_shell_has_read_keeps_no_one_from_coming_back() {
+    let w = ended();
+    let prompt = "me@mac web-coord %";
+    w.says("screen-p1", &format!("{HERDRS}\n{prompt} {HERDRS}\nResume this session with:\nclaude --resume web\n{prompt} \n"));
+    has(&passes(&[]), &["web-coord: back, with its conversation"]);
+    assert_eq!(starts(&w), 1);
 }
 
 /// Also if that is typed only once the new pane is there.
@@ -481,6 +508,63 @@ fn a_chat_that_opens_elsewhere_meanwhile_isnt_opened_again() {
     has(&leaves(&[]), &["web-coord: its conversation is open in another session too: close that one first"]);
     not_called(&w, &["agent start"]);
     assert_eq!(panes(&w), ["p1"]);
+}
+
+/// The process of another session, and what its file says of its conversation.
+fn elsewhere(w: &World, says: &str) -> std::path::PathBuf {
+    w.runs(4999, 1, "claude");
+    w.write(".claude/sessions/4999.json", says);
+    w.folder().join(".claude/sessions/4999.json")
+}
+
+const HAS_C1: &str = r#"{"pid": 4999, "sessionId": "c1"}"#;
+const HAS_C2: &str = r#"{"pid": 4999, "sessionId": "c2"}"#;
+
+/// The pane it had is free, but herdr still has the name for a moment.
+#[test]
+fn nor_in_the_pane_it_had() {
+    let w = ended();
+    name_is_taken(&w, 1);
+    let file = elsewhere(&w, HAS_C2);
+    w.meanwhile(move |files| {
+        if has_called(files, "herdr agent start") > 0 {
+            fs::write(&file, HAS_C1).unwrap();
+        }
+    });
+    has(&leaves(&[]), &["web-coord: its conversation is open in another session too: close that one first"]);
+    assert_eq!(starts(&w), 1);
+}
+
+/// The plain one has ended by then, so nothing else would bring it back.
+#[test]
+fn a_session_that_only_just_writes_what_it_has_is_waited_for() {
+    let w = plain("idle");
+    name_is_taken(&w, 1);
+    let file = elsewhere(&w, HAS_C2);
+    let mut looks = 0;
+    w.meanwhile(move |files| {
+        if has_called(files, "herdr agent start") > 0 {
+            looks += 1;
+            fs::write(&file, if looks < 12 { "{\"pid\": 49" } else { HAS_C2 }).unwrap();
+        }
+    });
+    has(&passes(&[]), &["web-coord: back, with its conversation"]);
+    assert!(has_ended(&w));
+    assert_eq!(starts(&w), 2);
+}
+
+/// herdr starts nothing in a pane that isn't there.
+#[test]
+fn a_pane_that_closes_meanwhile_keeps_no_one_from_coming_back() {
+    let w = ended();
+    w.says("screen-p1", "me@mac web-coord % make deploy\n");
+    w.meanwhile(|files| {
+        if has_split(files, 2) {
+            files.change("panes", |panes| panes.retain(|pane| pane["pane_id"] != "p1"));
+        }
+    });
+    has(&passes(&[]), &["web-coord: back, with its conversation"]);
+    called(&w, &["agent start web-coord --kind claude --pane p2"]);
 }
 
 /// Once we have ended the plain one there, herdr starts nothing any more. What runs there then is the user's.
@@ -729,6 +813,30 @@ fn where_the_name_is_lost_the_new_pane_stays() {
     );
     called(&w, &["pane close w1"]);
     assert_eq!(panes(&w), ["p2"]);
+}
+
+/// Nor if its conversation opens elsewhere at that moment.
+#[test]
+fn the_new_pane_stays_too_where_the_conversation_is_open_by_then() {
+    for (says, why) in [
+        (r#"{"pid": 4999, "sessionId": "c5"}"#, "its conversation is open in another session too"),
+        ("{\"pid\": 49", "it can't be read which conversation it has open"),
+    ] {
+        let w = stuck();
+        name_is_taken(&w, 11);
+        let folder = w.tree("web-general");
+        chat(&w, "c5", &folder, &["web-general"]);
+        let file = elsewhere(&w, HAS_C2);
+        w.meanwhile(move |files| {
+            if has_called(files, "herdr pane close w1") > 0 {
+                fs::write(&file, says).unwrap();
+            }
+        });
+        has(&leaves(&["web-general"]), &[why]);
+        called(&w, &["pane close w1"]);
+        assert_eq!(starts(&w), 11);
+        assert_eq!(panes(&w), ["p2"]);
+    }
 }
 
 /// Every new shell says something first, as a Mac's own bash does.

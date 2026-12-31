@@ -87,6 +87,13 @@ fn is_with_x(prompt: &str, line: &str) -> bool {
     })
 }
 
+/// Whether that command was typed in a pane and its shell hasn't read it yet. Then it's the last thing there. Or it has a line for itself,
+/// from before the first prompt, and what the shell says while it starts comes below. Once it's read, it's there again, behind a prompt.
+pub fn is_waiting(text: &str, command: &str) -> bool {
+    let mut rows = text.lines().map(|row| row.trim_end_matches(is_space)).filter(|row| !row.is_empty()).rev().enumerate();
+    rows.find(|(_, row)| row.ends_with(command)).is_some_and(|(below, row)| below == 0 || row == command)
+}
+
 /// Whether all there is in a pane comes from herdr, which typed that command there, and got that answer: nothing else, but the same
 /// prompt before and after, and over the first one what a new pane has there too.
 pub fn is_only(text: &str, command: &str, answer: &str, empty: Option<&Empty>) -> bool {

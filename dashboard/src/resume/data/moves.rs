@@ -164,8 +164,15 @@ impl Move<'_> {
             if !(if new { self.is_free() } else { self.is_old_empty() }) {
                 return Err(No::Typed);
             }
-            if new {
-                self.is_only_one().map_err(No::Twice)?;
+            match self.is_only_one() {
+                Ok(()) => {}
+                // Such as while another session is only just writing down which conversation it has.
+                Err(cant @ Cant::MayBeOpen(_)) => {
+                    no = No::Twice(cant);
+                    (0..4).for_each(|_| self.waits());
+                    continue;
+                }
+                Err(cant) => return Err(No::Twice(cant)),
             }
             let pane = self.new.as_ref().filter(|_| new).map_or(self.old, |new| &new.pane.pane);
             let Err(failed) = herdr::start(self.who, COORDINATORS, pane, Some("60000"), &self.args) else { return Ok(()) };
@@ -179,7 +186,7 @@ impl Move<'_> {
         Err(no)
     }
 
-    /// Whether it still is nowhere else, as opening the new pane took a moment.
+    /// Whether it still is nowhere else, as all since the first look took a moment.
     fn is_only_one(&self) -> Result<(), Cant> {
         if !self.old_closed && self.has_come_up() {
             return Err(Cant::ComesUp(self.old.to_owned()));
@@ -198,7 +205,9 @@ impl Move<'_> {
             Some(_) => front.claude.is_some(),
             None => !front.is_prompt() || self.had.is_some_and(|had| is_about_to(self.old, self.who, had)),
         };
-        Front::of(self.old).is_none_or(is_coming)
+        // Without an answer, herdr may not have started that pane yet. But one that is gone has nothing.
+        let is_there = || herdr::all_panes().map_or(true, |all| all.iter().any(|pane| pane.id == self.old));
+        Front::of(self.old).map_or_else(|| self.has_ended.is_none() && is_there(), is_coming)
     }
 
     /// Closes the old one if there is only herdr's own in it, and a new one can be used. Where its claude --resume, or our --back, found no
@@ -227,7 +236,8 @@ impl Move<'_> {
     /// Whether the new one is of no use when it has failed so. It is where it's the only one left, or where something is typed or asked.
     pub fn leaves_new_unused(&self, cant: &Cant) -> bool {
         match cant {
-            Cant::NameTaken(_) | Cant::NoRoom(_) | Cant::ComesUp(_) | Cant::IsOpen | Cant::MayBeOpen(_) => true,
+            Cant::NameTaken(_) | Cant::NoRoom(_) => true,
+            Cant::ComesUp(_) | Cant::IsOpen | Cant::MayBeOpen(_) => !self.old_closed,
             Cant::NameLost(_) => false,
             Cant::Typed(pane) | Cant::NotReady(pane) => pane == self.old,
         }
@@ -241,5 +251,5 @@ fn herdrs(who: &str, talk: &str) -> [String; 2] {
 
 /// Whether herdr has typed that there and the shell hasn't run it yet, as while it's still starting.
 pub fn is_about_to(pane: &str, who: &str, talk: &str) -> bool {
-    herdrs(who, talk).iter().any(|command| prompt::ends_with(pane, command))
+    herdrs(who, talk).iter().any(|command| prompt::has_waiting(pane, command))
 }
