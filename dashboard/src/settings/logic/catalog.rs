@@ -1,7 +1,7 @@
 //! The settings there are: what each can be, what counts without a line of its own, and the words for it. To add one,
 //! give it a name in `Key` and follow the compiler: the table, the chat and the commands of settings.sh go by this.
 
-/// What leads and workers run on unless the setting `Agent` says otherwise, and what coordinators do, as in agents/load.sh.
+/// What leads and workers run on unless the setting `Agent` says otherwise, and what coordinators do, as in agents/mod.rs.
 pub const DEFAULT: &str = "claude";
 pub const COORDINATOR: &str = "claude";
 
@@ -397,9 +397,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_coordinator_runs_on_what_the_scripts_start_it_on() {
-        let load = include_str!("../../../../agents/load.sh");
-        assert!(load.contains(&format!("\ncoordinator_agent={COORDINATOR}\n")));
+    fn a_coordinator_runs_on_what_it_is_started_on() {
+        assert_eq!(COORDINATOR, crate::agents::COORDINATORS);
     }
 
     #[test]

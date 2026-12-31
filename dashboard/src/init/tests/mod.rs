@@ -10,7 +10,6 @@ use crate::start::Stop;
 use crate::world::{and, World};
 use serde_json::{json, Deserializer, Value};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 
 /// The project app, which Claude Code and the user know, in a herdr that this runs in.
 fn herdr() -> World {
@@ -20,9 +19,7 @@ fn herdr() -> World {
     fs::create_dir_all(app(&w)).unwrap();
     knows(&w, &app(&w));
     for script in ["open.sh", "status-line.sh"] {
-        let name = format!("heel/dashboard/{script}");
-        w.write(&name, "#!/bin/sh\necho '{\"statusLine\": {}}'\n");
-        fs::set_permissions(w.folder().join(name), fs::Permissions::from_mode(0o755)).unwrap();
+        w.script(&format!("heel/dashboard/{script}"), "#!/bin/sh\necho '{\"statusLine\": {}}'\n");
     }
     w.settings("- Review: skim");
     w

@@ -1,5 +1,5 @@
-//! What the hook is given and asks for: Claude Code's event, what agents/claude.sh and herdr have set for the session, git for the
-//! branch, and what is written down. It's also what writes that, and what tells herdr.
+//! What the hook is given and asks for: Claude Code's event, what agents/claude-starts.rs and herdr have set for the session, git
+//! for the branch, and what is written down. It's also what writes that, and what tells herdr.
 
 use super::logic::{after, along, as_one, event, is_sent_back, may_owe, read, words, Event, Then, Who, Word};
 use crate::ask::{git, herdr, path_of, run_on, turns};

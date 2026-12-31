@@ -18,7 +18,7 @@ still there under its old name, as a line that calls the program: `quiet.sh` is 
 | `skills/heel-review/` | gives a reviewer the diff, and keeps the verdict | the reviewer. `hook.sh`: Claude Code, when it ends |
 | `skills/heel-cleanup/` | removes worktrees with nothing open in them | the coordinator, and each hour by itself |
 | `bin/guard.sh` | refuses a coordinator changes, and a merge without a yes | Claude Code, before each tool of a coordinator |
-| `agents/` | all that is special about Claude Code: how it's started, its hooks, its models, its screen, its log, its theme. `.rs` is part of the program, and `.sh` is for the scripts that haven't moved | the program, and every script that starts or reads an agent |
+| `agents/` | all that is special about Claude Code: how it's started, its hooks, its models, its screen, its log, its theme | the program |
 | `dashboard/*.sh` | gets or builds the program, and calls it for the panes, the status line and herdr's sidebar | `bin/heel`, `install.sh` |
 | `dashboard/src/` | the program: `heel report`, `usage` and `settings`, herdr's bar, `settings.sh`, and the scripts that have moved | the panes, every script that needs a setting, and the scripts that have moved |
 | `install.sh`, `get.sh`, `bin/version.sh` | install and update | you |

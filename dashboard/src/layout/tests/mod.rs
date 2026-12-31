@@ -704,10 +704,3 @@ fn claude_keeps_enough_room_above_the_settings() {
         assert_eq!(share_above_settings(height), share, "{height}");
     }
 }
-
-/// A script that hasn't moved still has a list of its own.
-#[test]
-fn herdr_calls_a_coordinators_agent_the_same_as_the_scripts_do() {
-    let load = fs::read_to_string(crate::clone().join("agents/load.sh")).unwrap();
-    assert!(load.contains(&format!("\ncoordinator_agent={}\n", crate::agents::COORDINATORS)));
-}
