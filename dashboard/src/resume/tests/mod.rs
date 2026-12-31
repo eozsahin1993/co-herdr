@@ -606,6 +606,23 @@ fn a_claude_under_another_name_is_found_in_its_pane() {
             }
         }
     }
+    // What runs there can have got the number of one that was killed. And which one it has may not be to read.
+    let killed = json!({"pid": 200, "sessionId": "c1", "startedAt": 1000}).to_string();
+    for (text, is_there) in [(killed.as_str(), false), ("{\"pid\": 2", true), ("", true)] {
+        let w = ended();
+        another(&w, "old shell");
+        change(&w, "p2", json!({"runs": "cc"}));
+        w.state().sets.insert("HERDR_PANE_ID", "p1".to_owned());
+        w.write(".claude/sessions/200.json", text);
+        if is_there {
+            assert_eq!(leaves(&[]), is_open_in("p2", "cc"), "{text}");
+            untouched(&w);
+            assert_eq!(leaves(&["web-coord", "--back", "c1"]), format!("heel: {}", is_open_in("p2", "cc")));
+        } else {
+            assert!(matches!(heel_resume(&["web-coord", "--back", "c1"]).0, Last::Becomes(_)), "{text}");
+            has(&passes(&[]), &["web-coord: back, with its conversation"]);
+        }
+    }
 }
 
 #[test]

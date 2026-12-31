@@ -337,7 +337,8 @@ pub fn elsewhere(talk: &str, but: &str, process: Option<i64>, ours_counts: impl 
 fn has_it(pane: &str, talk: &str, ours_counts: bool) -> Option<Elsewhere> {
     let soon = |is: bool| is.then(|| Elsewhere::Soon(pane.to_owned()));
     let Some(front) = Front::of(pane) else { return soon(true) }; // herdr types it there as soon as it starts that pane
-    if front.claude.is_some() || front.has_open(talk) {
+    let has_open = front.has_open(talk);
+    if front.claude.is_some() || has_open == Some(true) {
         return Some(Elsewhere::In(pane.to_owned()));
     }
     if front.is_this() {
@@ -346,5 +347,5 @@ fn has_it(pane: &str, talk: &str, ours_counts: bool) -> Option<Elsewhere> {
     if front.brings_back(talk) {
         return soon(ours_counts);
     }
-    soon(front.may_have(talk) || has_yet_to_run(pane, &front, talk, ours_counts) != Command::Never)
+    soon(has_open.is_none() || front.may_have(talk) || has_yet_to_run(pane, &front, talk, ours_counts) != Command::Never)
 }

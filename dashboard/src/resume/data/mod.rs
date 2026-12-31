@@ -5,7 +5,7 @@ pub mod moves;
 pub mod options;
 
 use super::logic::{is_name, is_theirs, Note, Resume, Session};
-use crate::agents::claude_talks::{talk_of, Process, Talk};
+use crate::agents::claude_talks::{has_open, talk_of, Process, Talk};
 use crate::agents::COORDINATORS;
 use crate::ask::beside::outlives;
 use crate::ask::{self, git, herdr, lock, processes, prompt, Failed, Result, Why};
@@ -125,12 +125,16 @@ impl Front {
         self.its["foreground_processes"].as_array().is_some_and(|all| all.iter().any(is_it))
     }
 
-    /// Whether a Claude has that conversation open there, under whatever name, as through a link: by what it has written down. It can also
-    /// be below what is in front, as in a script, or in the background.
-    pub fn has_open(&self, talk: &str) -> bool {
+    /// Whether a Claude has that conversation open there, under whatever name, by what it has written down. It can also be below what is in
+    /// front, as in a script, or in the background. None if one is there, and which it has can't be read.
+    pub fn has_open(&self, talk: &str) -> Option<bool> {
         let front = self.its["foreground_processes"].as_array().into_iter().flatten().map(|one| &one["pid"]);
         let all = front.chain([&self.its["shell_pid"]]).filter_map(Value::as_i64).collect();
-        processes::with_all_below(all).into_iter().any(|process| talk_of(process).is_some_and(|its| its == talk))
+        let has: Vec<Option<bool>> = processes::with_all_below(all).into_iter().map(|one| has_open(one, talk)).collect();
+        if has.contains(&Some(true)) {
+            return Some(true);
+        }
+        (!has.contains(&None)).then_some(false)
     }
 
     /// Whether what is there was started with that conversation, under whatever name. In doubt it was, as when herdr names nothing there.
