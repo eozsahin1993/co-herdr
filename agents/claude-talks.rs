@@ -254,7 +254,7 @@ struct Session {
     process: Option<i64>,
     /// None if that can't be read, as when it's only half written.
     talk: Option<String>,
-    /// When its Claude was surely there, in seconds.
+    /// When it was last written, in seconds.
     at: Option<f64>,
 }
 
@@ -272,14 +272,17 @@ impl Session {
         Some(Session {
             process: its["pid"].as_i64().or_else(name),
             talk: its["sessionId"].as_str().map(str::to_owned),
-            at: its["startedAt"].as_f64().map(|at| at / 1000.0).or_else(written),
+            at: written(),
         })
     }
 
-    /// Whether it's of that process, which runs, whatever its name, as through a link. A file can outlive its Claude, and another program
-    /// then gets the number: that one began later. With a minute more, as clocks are set. In doubt it is.
+    /// Whether it's of that process, whatever its name, as through a link. A file can outlive its Claude, and another program then gets the
+    /// number: that one began after the last write. With a minute more, as clocks are set. In doubt it is, but not of one that is gone.
     fn is_of(&self, process: i64) -> bool {
-        self.at.zip(processes::began(process)).is_none_or(|(at, began)| began < at + 60.0)
+        match self.at.zip(processes::began(process)) {
+            Some((at, began)) => began < at + 60.0,
+            None => processes::is_there(process),
+        }
     }
 }
 
@@ -643,25 +646,23 @@ mod tests {
         w.runs(21, 1, "cc --model opus");
         let open =
             |id: &str, but: Option<i64>| is_open_elsewhere(id, "w1:p1", but, |_| true).map_err(|failed| failed.to_string());
-        // That process has run for two days and a minute, and a minute more is given.
+        // That process has run for two days and a minute, and a minute more is given. When its Claude says that it began doesn't count: a
+        // clock can have been set since.
         for (ago, is_its) in [(DAY, true), (2.0 * DAY + 119.0, true), (2.0 * DAY + 121.0, false), (3.0 * DAY, false)] {
-            let at = ((w.state().now - ago) * 1000.0) as u64;
-            let with_time = json!({"pid": 21, "sessionId": "a1", "startedAt": at}).to_string();
-            let without = json!({"pid": 21, "sessionId": "a1"}).to_string();
-            for (text, written) in [(&with_time, 0.0), (&without, ago)] {
-                session(&w, "21", text, written);
-                assert_eq!((open("a1", None), has_open(21, "a1")), (Ok(is_its), Some(is_its)), "{ago} {text}");
-                assert_eq!((open("a1", Some(21)), open("a2", None), has_open(21, "a2")), (Ok(false), Ok(false), Some(false)));
-            }
+            session(&w, "21", r#"{"pid": 21, "sessionId": "a1", "startedAt": 1000}"#, ago);
+            assert_eq!((open("a1", None), has_open(21, "a1")), (Ok(is_its), Some(is_its)), "{ago}");
+            assert_eq!((open("a1", Some(21)), open("a2", None), has_open(21, "a2")), (Ok(false), Ok(false), Some(false)));
             for text in ["", "{\"pid\": 21, \"sess"] {
                 session(&w, "21", text, ago);
                 assert_eq!((open("a1", None).is_err(), has_open(21, "a1").is_none()), (is_its, is_its), "{ago} {text}");
             }
         }
-        // Where its age can't be told, it is.
+        // Where its age can't be told, it is, unless it's gone by then.
         w.with("no-ps");
-        session(&w, "21", r#"{"pid": 21, "sessionId": "a1"}"#, 3.0 * DAY);
-        assert_eq!((has_open(21, "a1"), has_open(22, "a1")), (Some(true), Some(false)));
+        for process in ["21", "22"] {
+            session(&w, process, r#"{"sessionId": "a1"}"#, 3.0 * DAY);
+        }
+        assert_eq!((has_open(21, "a1"), has_open(22, "a1"), has_open(23, "a1")), (Some(true), Some(false), Some(false)));
     }
 
     /// A second session on it would mix up both.

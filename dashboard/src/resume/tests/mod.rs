@@ -240,6 +240,12 @@ fn called(w: &World, texts: &[&str]) {
     }
 }
 
+fn set(files: &mut Files, id: &str, more: &Value) {
+    files.change("panes", |panes| {
+        panes.iter_mut().filter(|pane| pane["pane_id"] == id).for_each(|pane| *pane = and(pane.take(), more.clone()));
+    });
+}
+
 /// The same for something that happens meanwhile.
 fn has_called(files: &Files, start: &str) -> usize {
     files.text("calls").unwrap_or_default().lines().filter(|call| call.starts_with(start)).count()
@@ -607,13 +613,16 @@ fn a_claude_under_another_name_is_found_in_its_pane() {
         }
     }
     // What runs there can have got the number of one that was killed. And which one it has may not be to read.
-    let killed = json!({"pid": 200, "sessionId": "c1", "startedAt": 1000}).to_string();
-    for (text, is_there) in [(killed.as_str(), false), ("{\"pid\": 2", true), ("", true)] {
+    for (text, is_there) in [(r#"{"pid": 200, "sessionId": "c1"}"#, false), ("{\"pid\": 2", true), ("", true)] {
         let w = ended();
         another(&w, "old shell");
         change(&w, "p2", json!({"runs": "cc"}));
         w.state().sets.insert("HERDR_PANE_ID", "p1".to_owned());
         w.write(".claude/sessions/200.json", text);
+        if !is_there {
+            let file = fs::File::options().write(true).open(w.folder().join(".claude/sessions/200.json")).unwrap();
+            file.set_modified(std::time::SystemTime::UNIX_EPOCH).unwrap();
+        }
         if is_there {
             assert_eq!(leaves(&[]), is_open_in("p2", "cc"), "{text}");
             untouched(&w);

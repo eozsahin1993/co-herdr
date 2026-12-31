@@ -11,12 +11,6 @@ fn is_gone(files: &Files) -> bool {
     !files.runs(PLAIN)
 }
 
-fn set(files: &mut Files, id: &str, more: &Value) {
-    files.change("panes", |panes| {
-        panes.iter_mut().filter(|pane| pane["pane_id"] == id).for_each(|pane| *pane = and(pane.take(), more.clone()));
-    });
-}
-
 /// It came back next to that pane, which is still as it was.
 #[track_caller]
 fn beside(w: &World, said: &str, pane: &str) {
