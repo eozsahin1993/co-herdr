@@ -279,8 +279,12 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
         ("--session", "default") if args[2..] == ["agent", "list"] => {
             Said::json(&json!({"result": {"agents": files.list("agents-elsewhere")}}))
         }
-        ("--session", "default") | ("server", "reload-config") | ("plugin", "pane") => Said::nothing(),
+        // `reload`: what it says in place of `applied`, and `reload-session` the same for the one that is asked by its name.
+        ("server", "reload-config") => reload(files.text("reload")),
+        ("--session", "default") if args[2..] == ["server", "reload-config"] => reload(files.text("reload-session")),
+        ("--session", "default") | ("plugin", "pane") => Said::nothing(),
         ("--skill", "") => Said::text("skill\n"),
+        ("session", "list") if files.has("no-sessions") => Said::fails(2, "error: unrecognized subcommand 'session'"),
         ("session", "list") => {
             Said::json(&json!({"sessions": [{"name": "default", "running": true}, {"name": "old", "running": false}]}))
         }
@@ -313,6 +317,21 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
 }
 
 /// Those of that workspace, or of all if it's "". Without `panes`, each has one, called like it.
+/// herdr reads its config again. `down`: it doesn't run. `old`: it's another version than the one that asks. It ends well with any other.
+fn reload(says: Option<String>) -> Said {
+    match says.as_deref() {
+        Some("down") => {
+            let error = json!({"code": "server_not_running", "message": "no herdr server is running at herdr.sock"});
+            Said::fails(1, &json!({"id": "cli:server:reload-config", "error": error}).to_string())
+        }
+        Some("old") => Said::fails(1, "Error: Custom { kind: Other, error: \"another version\" }"),
+        status => {
+            let result = json!({"diagnostics": [], "status": status.unwrap_or("applied"), "type": "config_reload"});
+            Said::json(&json!({"id": "cli:server:reload-config", "result": result}))
+        }
+    }
+}
+
 fn panes(files: &Files, space: &str) -> Vec<Value> {
     if !files.has("panes") {
         return vec![json!({"pane_id": space})];

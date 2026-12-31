@@ -95,10 +95,8 @@ fn sidebar(words: &[&str]) -> Done {
     let kept = data::write(&config, &new).or_else(|error| wrong(view::cant_write(path, &error)))?;
     // A new report goes by the config, so herdr has to know a new row before it. But for one from before the theme's colors that
     // still runs, herdr needs the old row until the user has closed it.
-    if old.is_some_and(|old| !old.status) {
-        herdr::reload_config();
-    }
-    let done = old.map_or_else(|| view::added(path), |old| view::updated(path, old));
+    let is_read = old.is_some_and(|old| !old.status) && herdr::reload_config();
+    let done = old.map_or_else(|| view::added(path), |old| view::updated(path, old, is_read));
     Ok(kept.map_or_else(String::new, |kept| view::kept(&kept) + "\n") + &done)
 }
 

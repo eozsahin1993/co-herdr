@@ -122,7 +122,8 @@ pub fn added(path: &str) -> String {
     format!("sidebar: added the lines to {path}. To see them, run in a terminal: {RELOAD}")
 }
 
-pub fn updated(path: &str, old: Old) -> String {
+/// `is_read`: herdr has the new lines already.
+pub fn updated(path: &str, old: Old, is_read: bool) -> String {
     let colors = if old.status { "sidebar: They now have the colors of herdr's theme, and follow it.\n" } else { "" };
     let names = if old.project {
         "sidebar: In the agents list, the project is now behind the name of each lead, and the machine is gone.\n"
@@ -130,7 +131,11 @@ pub fn updated(path: &str, old: Old) -> String {
         ""
     };
     let stuck = if old.stuck { "sidebar: In the agents list, a lead that is stuck now says so, in red.\n" } else { "" };
-    let reload = if old.status { format!(", then run: {RELOAD}") } else { String::new() };
+    let reload = match () {
+        () if is_read => String::new(),
+        () if old.status => format!(", then run: {RELOAD}"),
+        () => format!("\nsidebar: But the herdr that runs hasn't taken all of them yet. In a pane of it, run: {RELOAD}"),
+    };
     format!(
         "sidebar: updated the lines in {path}.\n{colors}{names}{stuck}sidebar: To see them, press Ctrl-C in each open report and run heel layout there{reload}"
     )

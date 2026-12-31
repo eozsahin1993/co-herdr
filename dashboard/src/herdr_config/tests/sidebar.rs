@@ -260,6 +260,37 @@ fn the_row_for_a_stuck_lead_comes_once() {
     untouched(&config, &own);
 }
 
+/// herdr ends well too if it took only a part. One that doesn't run reads its config when it starts.
+#[test]
+fn an_update_says_if_herdr_hasnt_read_the_lines() {
+    let old = before_stuck();
+    let (w, config) = world(&old);
+    let but = "\nsidebar: But the herdr that runs hasn't taken all of them yet. In a pane of it, run: herdr server reload-config";
+    for (one, by_name, is_told) in [
+        ("applied", "applied", false),
+        ("down", "down", false),
+        ("down", "applied", false),
+        ("partial", "applied", true),
+        ("applied", "partial", true),
+        ("applied", "failed", true),
+        ("old", "old", true),
+        ("down", "old", true),
+    ] {
+        w.files().put("reload", one);
+        w.files().put("reload-session", by_name);
+        is_now(&config, &old);
+        let said = sidebar(&["--update"]);
+        assert_eq!(said.ends_with(but), is_told, "{one}, {by_name}: {said}");
+        assert_eq!(said.contains("reload-config"), is_told, "{one}, {by_name}: {said}");
+        assert_eq!(read(&config), format!("{OURS}\n{}\n", lines()));
+    }
+    // Which ones run isn't known.
+    w.files().put("reload", "applied");
+    w.files().put("no-sessions", "");
+    is_now(&config, &old);
+    assert!(sidebar(&["--update"]).ends_with(but));
+}
+
 /// Nor where the row that it goes below isn't ours any more, or it can't be known whether it was there.
 #[test]
 fn it_doesnt_come_back_for_one_who_took_it_out() {
