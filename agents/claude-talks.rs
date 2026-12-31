@@ -2,7 +2,7 @@
 //! its own and may change: then nothing is found.
 
 use super::Pull;
-use crate::ask::{herdr, processes, run, Failed, Result, Why};
+use crate::ask::{herdr, lock, processes, run, Failed, Result, Why};
 use crate::time;
 use memchr::{memchr, memmem};
 use serde_json::{json, Value};
@@ -254,7 +254,9 @@ struct Session {
     process: Option<i64>,
     /// None if that can't be read, as when it's only half written.
     talk: Option<String>,
-    /// When it was last written, in seconds.
+    /// When that process started, in the system's words.
+    started: Option<String>,
+    /// When the file was last written, in seconds.
     at: Option<f64>,
 }
 
@@ -272,15 +274,21 @@ impl Session {
         Some(Session {
             process: its["pid"].as_i64().or_else(name),
             talk: its["sessionId"].as_str().map(str::to_owned),
+            started: its["procStart"].as_str().map(str::to_owned),
             at: written(),
         })
     }
 
     /// Whether it's of that process, whatever its name, as through a link. A file can outlive its Claude, and another program then gets the
-    /// number: that one began after the last write. With a minute more, as clocks are set. In doubt it is, but not of one that is gone.
+    /// number: that one has started at another time, and after the last write. But a time in other words says nothing, and a clock can be set.
+    /// So it is if one of the two says so. Some seconds more, as an age is in whole ones. In doubt it is, but not of one that is gone.
     fn is_of(&self, process: i64) -> bool {
+        let started = process.try_into().ok().and_then(lock::started);
+        if self.started.as_ref().zip(started).is_some_and(|(its, now)| its.split_whitespace().eq(now.split_whitespace())) {
+            return true;
+        }
         match self.at.zip(processes::began(process)) {
-            Some((at, began)) => began < at + 60.0,
+            Some((at, began)) => began < at + 5.0,
             None => processes::is_there(process),
         }
     }
@@ -646,10 +654,9 @@ mod tests {
         w.runs(21, 1, "cc --model opus");
         let open =
             |id: &str, but: Option<i64>| is_open_elsewhere(id, "w1:p1", but, |_| true).map_err(|failed| failed.to_string());
-        // That process has run for two days and a minute, and a minute more is given. When its Claude says that it began doesn't count: a
-        // clock can have been set since.
-        for (ago, is_its) in [(DAY, true), (2.0 * DAY + 119.0, true), (2.0 * DAY + 121.0, false), (3.0 * DAY, false)] {
-            session(&w, "21", r#"{"pid": 21, "sessionId": "a1", "startedAt": 1000}"#, ago);
+        // That process has run for two days and a minute, and five seconds more are given.
+        for (ago, is_its) in [(DAY, true), (2.0 * DAY + 64.0, true), (2.0 * DAY + 66.0, false), (3.0 * DAY, false)] {
+            session(&w, "21", r#"{"pid": 21, "sessionId": "a1", "procStart": "at another time"}"#, ago);
             assert_eq!((open("a1", None), has_open(21, "a1")), (Ok(is_its), Some(is_its)), "{ago}");
             assert_eq!((open("a1", Some(21)), open("a2", None), has_open(21, "a2")), (Ok(false), Ok(false), Some(false)));
             for text in ["", "{\"pid\": 21, \"sess"] {
@@ -657,6 +664,19 @@ mod tests {
                 assert_eq!((open("a1", None).is_err(), has_open(21, "a1").is_none()), (is_its, is_its), "{ago} {text}");
             }
         }
+        // Where the clock was set since, its start still is the same.
+        let mut real = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        let (process, name) = (i64::from(real.id()), real.id().to_string());
+        w.runs(real.id(), 1, "cc");
+        let started = lock::started(process.try_into().unwrap()).unwrap();
+        let all = [(started.replace(' ', "  "), true), (format!("{started}1"), false), (String::new(), false)];
+        let found = all.map(|(started, is_its)| {
+            session(&w, &name, &json!({"sessionId": "a1", "procStart": started}).to_string(), 3.0 * DAY);
+            (open("a1", None), has_open(process, "a1")) == (Ok(is_its), Some(is_its))
+        });
+        real.kill().unwrap();
+        real.wait().unwrap();
+        assert_eq!(found, [true; 3]);
         // Where its age can't be told, it is, unless it's gone by then.
         w.with("no-ps");
         for process in ["21", "22"] {
