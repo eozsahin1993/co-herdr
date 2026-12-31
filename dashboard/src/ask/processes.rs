@@ -1,6 +1,7 @@
 //! The processes on this computer: which one has started which.
 
 use super::{herdr, run, set};
+use crate::time::now;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
@@ -88,6 +89,24 @@ pub fn is_new(process: i64) -> Option<bool> {
 /// Whether the one started within a minute after the other one. None if that can't be told.
 pub fn came_with(one: i64, other: i64) -> Option<bool> {
     Some(age(other)?.saturating_sub(age(one)?) < 60)
+}
+
+/// When that process began. None if that can't be told.
+pub fn began(process: i64) -> Option<f64> {
+    Some(now() - age(process)? as f64)
+}
+
+/// Those processes, all that they have started, what those have started, and so on. Only themselves if that can't be told.
+pub fn with_all_below(mut its: BTreeSet<i64>) -> BTreeSet<i64> {
+    let all = parents().unwrap_or_default();
+    loop {
+        let is_new = |(one, parent): &&(i64, i64)| its.contains(parent) && !its.contains(one);
+        let new: Vec<i64> = all.iter().filter(is_new).map(|(one, _)| *one).collect();
+        if new.is_empty() {
+            return its;
+        }
+        its.extend(new);
+    }
 }
 
 /// For how many seconds that process has run.

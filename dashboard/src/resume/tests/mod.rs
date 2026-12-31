@@ -578,6 +578,36 @@ fn a_pane_that_only_had_it_doesnt_count() {
     }
 }
 
+/// Such as `cc`, a link to Claude Code: neither herdr nor ps says that this is one, but it has written down what it has open. It can
+/// also be below a script, or in the background.
+#[test]
+fn a_claude_under_another_name_is_found_in_its_pane() {
+    // What is in front there, as process 200, and each process with the one that has started it.
+    for (runs, below, process) in [
+        ("cc", "", 200),
+        ("bash my-claude", "4999 200", 4999),
+        ("bash my-claude", "4999 4998\n4998 200", 4999),
+        ("", "4999 100", 4999),
+        ("vi notes", "4999 100", 4999),
+    ] {
+        for (talk, is_there) in [("c1", true), ("c2", false)] {
+            let w = ended();
+            another(&w, "old shell");
+            change(&w, "p2", json!({"runs": runs, "shell": 100}));
+            w.state().sets.insert("HERDR_PANE_ID", "p1".to_owned());
+            w.says("children", below);
+            w.write(&format!(".claude/sessions/{process}.json"), &json!({"pid": process, "sessionId": talk}).to_string());
+            if is_there {
+                assert_eq!(leaves(&[]), is_open_in("p2", "claude"), "{runs} {below}");
+                untouched(&w);
+                assert_eq!(leaves(&["web-coord", "--back", "c1"]), format!("heel: {}", is_open_in("p2", "claude")));
+            } else {
+                has(&passes(&[]), &["web-coord: back, with its conversation"]);
+            }
+        }
+    }
+}
+
 #[test]
 fn another_folder_ends_nothing() {
     let w = plain("idle");

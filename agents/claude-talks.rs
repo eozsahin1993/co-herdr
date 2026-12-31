@@ -264,7 +264,7 @@ fn is_in_process(id: &str, file: &Path, but: Option<i64>) -> Result<bool> {
     let Some(its) = its.filter(|its| Some(*its) != but) else { return Ok(false) };
     // A file can outlive its process, and another program then gets the number.
     let runs = match run("ps", &["-p", &its.to_string(), "-o", "args="]) {
-        Ok(words) => words.contains("claude"),
+        Ok(words) => words.contains("claude") || session.as_ref().is_some_and(|session| was_there_before(its, session)),
         Err(Failed { why: Why::Ended(Some(1), words), .. }) if words.trim().is_empty() => false,
         // A small Linux has no ps. One that is gone has nothing open all the same.
         Err(_) if !processes::is_there(its) => false,
@@ -277,6 +277,13 @@ fn is_in_process(id: &str, file: &Path, but: Option<i64>) -> Result<bool> {
         }
         _ => Ok(runs),
     }
+}
+
+/// Whether that process was there already when the Claude that wrote this file started. Then it's that one, under whatever name, as
+/// through a link: one that has got the number since then began later. With a minute more, as clocks are set.
+fn was_there_before(process: i64, session: &Value) -> bool {
+    let started = session["startedAt"].as_f64().map(|at| at / 1000.0);
+    started.zip(processes::began(process)).is_some_and(|(started, began)| began < started + 60.0)
 }
 
 #[cfg(test)]
@@ -586,6 +593,22 @@ mod tests {
             ("a5", "w1:p1", None, false),
         ] {
             assert_eq!(is_open_elsewhere(id, pane, process, |_| true), Ok(open), "{id} {pane} {process:?}");
+        }
+    }
+
+    /// Such as `cc`, a link to it. Who else has got the number of one that has ended came later.
+    #[test]
+    fn a_session_counts_under_any_name() {
+        let w = World::new();
+        w.runs(21, 1, "cc --model opus");
+        let day = 86400.0;
+        // That process has run for two days and a minute.
+        for (ago, is_open) in [(2.0 * day, true), (day, true), (3.0 * day, false)] {
+            let at = ((w.state().now - ago) * 1000.0) as u64;
+            w.write(".claude/sessions/21.json", &json!({"pid": 21, "sessionId": "a1", "startedAt": at}).to_string());
+            assert_eq!(is_open_elsewhere("a1", "w1:p1", None, |_| true), Ok(is_open), "{ago}");
+            assert_eq!(is_open_elsewhere("a1", "w1:p1", Some(21), |_| true), Ok(false));
+            assert_eq!(is_open_elsewhere("a2", "w1:p1", None, |_| true), Ok(false));
         }
     }
 

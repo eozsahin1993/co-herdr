@@ -332,13 +332,12 @@ pub fn elsewhere(talk: &str, but: &str, process: Option<i64>, ours_counts: impl 
 
 /// Whether that conversation is open in another pane that herdr says it of, or about to be. herdr says so from the moment when it brings
 /// a pane back, before anything runs there, and goes on saying it until a Claude has come and gone. So where only a shell is, or another
-/// program, nobody has it, unless herdr's command waits there, or can still come, as in the first minute of a shell. One that was sent to
-/// the background is known by its process. And where our `--back` is at it, or waits, that counts if `ours_counts`. In doubt, it may be
-/// about to open.
-pub fn has_it(pane: &str, talk: &str, ours_counts: bool) -> Option<Elsewhere> {
+/// program, nobody has it, unless herdr's command waits there, or can still come, as in the first minute of a shell. And where our
+/// `--back` is at it, or waits, that counts if `ours_counts`. In doubt, it may be about to open.
+fn has_it(pane: &str, talk: &str, ours_counts: bool) -> Option<Elsewhere> {
     let soon = |is: bool| is.then(|| Elsewhere::Soon(pane.to_owned()));
     let Some(front) = Front::of(pane) else { return soon(true) }; // herdr types it there as soon as it starts that pane
-    if front.claude.is_some() {
+    if front.claude.is_some() || front.has_open(talk) {
         return Some(Elsewhere::In(pane.to_owned()));
     }
     if front.is_this() {

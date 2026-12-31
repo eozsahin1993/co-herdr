@@ -125,6 +125,14 @@ impl Front {
         self.its["foreground_processes"].as_array().is_some_and(|all| all.iter().any(is_it))
     }
 
+    /// Whether a Claude has that conversation open there, under whatever name, as through a link: by what it has written down. It can also
+    /// be below what is in front, as in a script, or in the background.
+    pub fn has_open(&self, talk: &str) -> bool {
+        let front = self.its["foreground_processes"].as_array().into_iter().flatten().map(|one| &one["pid"]);
+        let all = front.chain([&self.its["shell_pid"]]).filter_map(Value::as_i64).collect();
+        processes::with_all_below(all).into_iter().any(|process| talk_of(process).is_some_and(|its| its == talk))
+    }
+
     /// Whether what is there was started with that conversation, under whatever name. In doubt it was, as when herdr names nothing there.
     pub fn may_have(&self, talk: &str) -> bool {
         let has = |one: &Value| Process::words(one).iter().any(|word| word.contains(talk));
