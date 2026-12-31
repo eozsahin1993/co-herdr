@@ -599,6 +599,20 @@ fn it_hears_if_its_dashboard_isnt_complete() {
         assert!(settled(&|w| change(w, &screen(w, name), json!({"runs": "", "typed": "ls"}))), "{name}: something is typed");
     }
     assert!(settled(&|w| change(w, &screen(w, "usage"), json!({"label": "report"}))), "two have the same name");
+    // One that is slow, as its shell is.
+    for (looks, is_told) in [(8, false), (100, true)] {
+        let starts_late = |w: &World| {
+            let usage = screen(w, "usage");
+            change(w, &usage, json!({"runs": "sh slow"}));
+            forgets_calls(w);
+            w.meanwhile(move |files| {
+                if has_called(files, &format!("herdr pane process-info --pane {usage}")) > looks {
+                    set(files, &usage, &json!({"runs": "~/.local/bin/heel usage"}));
+                }
+            });
+        };
+        assert_eq!(settled(&starts_late), is_told, "{looks}");
+    }
 }
 
 /// Its hook runs that when it's there.

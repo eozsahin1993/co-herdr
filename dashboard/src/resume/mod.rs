@@ -367,7 +367,12 @@ fn settle_in(who: &str, process: &str, said: &mut Said) -> Last {
             order::in_order(&session.space);
             let learned = prompt::learn(&pane, &ask::folder().unwrap_or_default());
             settle(&session, &pane, learned.empty.as_ref(), &mut Said::new(false));
-            session.is_general() || layout::is_complete(&session.space)
+            // One can take longer to start than the layout waits.
+            let is_soon = || {
+                pause(Duration::from_secs(1));
+                layout::is_complete(&session.space)
+            };
+            session.is_general() || layout::is_complete(&session.space) || (0..10).any(|_| is_soon())
         })
     });
     if session.is_general() {
