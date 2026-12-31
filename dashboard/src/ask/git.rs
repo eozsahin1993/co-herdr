@@ -12,6 +12,12 @@ pub fn run(args: &[&str]) -> Result<String> {
     super::run("git", args)
 }
 
+/// Clones that repository's main into that empty folder. What git prints goes into `log`.
+pub fn clones_main(log: &Path, from: &str, to: &str) -> Result<()> {
+    let how = ["clone", "--quiet", "--origin", "origin", "--single-branch", "--branch", "main", from, to];
+    super::printed_to(log, to, "git", &how)
+}
+
 /// The git folder that all worktrees of the repository here share, as it is.
 pub fn common() -> Result<Vec<u8>> {
     let mut path = super::output("git", &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;

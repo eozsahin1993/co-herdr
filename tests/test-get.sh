@@ -88,6 +88,7 @@ web() {
 url=\${*: -1}
 echo "curl \$url" >>"$FAKE/calls"
 [[ ! -e $FAKE/slow ]] || sleep 1
+[[ \$url != */panes-newest/key || ! -e $FAKE/pointer-moves ]] || { rm "$FAKE/pointer-moves"; exit 22; }
 [[ ! -e $FAKE/offline ]] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }
 case \$url in
   file://*) exec "$real_curl" "\$@" ;;
@@ -132,6 +133,7 @@ heel_repo() {
   local key folder name
   key=${program##*-} folder="$T/panes/panes-${program##*-}"; mkdir -p "$folder"
   [[ -n $key ]] || fail "the panes' program has no key"
+  mkdir -p "$T/panes/panes-newest"; echo "$key" >"$T/panes/panes-newest/key"
   for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do cp "$program" "$folder/heel-$name"; sums "$folder" "heel-$name"; done >"$folder/SHA256SUMS"
 }
 copy_checkout() { mkdir -p "$1"; (cd "$root" && "$real_git" ls-files -z --cached --others --exclude-standard | xargs -0 tar cf - 2>/dev/null) | tar xf - -C "$1"; }
@@ -258,6 +260,32 @@ a_wrong_checksum_is_not_installed() {
   [[ ! -e $(bin)/gh ]] || fail "it's there all the same"
   find "$(bin)" -name '.gh*' | grep . && fail "a part of it is left"
   return 0
+}
+
+# publishes <file>: that is Heel's newest program now, with the right checksum.
+publishes() {
+  local folder name; for folder in "$T/panes/panes-"*; do [[ $folder == *-newest ]] || break; done
+  for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do cp "$1" "$folder/heel-$name"; sums "$folder" "heel-$name"; done >"$folder/SHA256SUMS"
+}
+# What get.sh runs is what CI has published, and all of it.
+only_a_whole_program_that_knows_the_word_is_run() {
+  machine git jq herdr gh claude; local before; before=$(snapshot)
+  printf '#!/bin/sh\necho "$*" >>"%s/old-ran"\necho "usage: heel" >&2; exit 1\n' "$FAKE" >"$T/old"; publishes "$T/old"
+  exits 1 without_terminal --yes; has "Heel's installer is being renewed right now, so nothing was changed"; lacks "usage: heel"; unchanged
+  equals "$(cat "$FAKE/old-ran")" get
+  printf '#!/bin/sh\n: >"%s/ran"\n' "$FAKE" >"$T/old"; echo "echo half" >>"$(find "$T/panes" -name "heel-$([[ $system == Darwin ]] && echo macos || echo linux)-$arch")"
+  exits 1 without_terminal --yes; has "What came from GitHub is broken, so nothing was changed"; unchanged; equals "$(cat "$FAKE/old-ran")" get
+  publishes "$T/old"; : >"$(find "$T/panes" -name SHA256SUMS)"; exits 1 without_terminal --yes; has "is broken"; [[ ! -e $FAKE/ran ]] || fail "it ran without a checksum"
+  # The pointer to it is gone for a moment while CI puts a new one there.
+  publishes "$program"; touch "$FAKE/pointer-moves"; passes without_terminal --yes; has "linked in"
+}
+
+# As where /tmp is mounted so: a stand-in for chmod that lets no file there run.
+where_nothing_runs_in_the_temporary_folder_it_goes_on() {
+  machine git jq herdr gh claude; local real before; real=$(readlink "$T/bin/chmod"); rm "$T/bin/chmod"
+  printf '#!/bin/sh\ncase $2 in "%s"/*) exec "%s" "$@" ;; esac\n' "$HOME" "$real" >"$T/bin/chmod"; "$real" 755 "$T/bin/chmod"
+  before=$(snapshot); passes without_terminal --dry-run; has "Only a look: nothing was changed"; unchanged
+  printf '#!/bin/sh\n' >"$T/bin/chmod"; exits 1 without_terminal --yes; has "Heel's program doesn't run on this system, so nothing was changed"; unchanged
 }
 
 it_goes_on_where_it_was_stopped() {
@@ -501,6 +529,16 @@ as_a_plugin_it_only_asks_about_the_key() {
   answers=(); passes installed_plugin; has "    press ctrl+b, then o"
 }
 
+a_newer_version_is_mentioned() {
+  machine git jq herdr gh claude; yes_to_all; passes piped
+  "$real_git" -C "$HEEL_REPO" tag v0.2.0; echo v0.2.0 >"$T/latest"; local before; before=$(snapshot)
+  passes without_terminal; has "Heel 0.1.0 is here, in ~/.local/share/heel, and 0.2.0 is out. To update it: heel update"; unchanged
+  answers=(); passes piped --yes; has "0.2.0 is out. To update it"; unchanged
+  answers=("Update it? [Y/n]" 'n\r'); passes piped; has "It stays at its version"; unchanged
+  answers=("Update it? [Y/n]" '\r'); passes piped; has "✓ Heel 0.2.0"
+  equals "$("$(bin)/heel" --version)" "Heel 0.2.0"; answers=(); passes piped; lacks "is out"
+}
+
 as_a_plugin_it_updates_nothing_without_a_yes() {
   machine git jq herdr gh claude; used_before; answers=("A key for it" 'n\r'); passes installed_plugin
   local there="$HOME/.local/share/heel"
@@ -597,6 +635,8 @@ check without_a_terminal_it_needs_yes
 check without_a_network_nothing_changes
 check a_download_that_breaks_off_runs_nothing
 check a_wrong_checksum_is_not_installed
+check only_a_whole_program_that_knows_the_word_is_run
+check where_nothing_runs_in_the_temporary_folder_it_goes_on
 check it_goes_on_where_it_was_stopped
 check stopped_while_cloning_nothing_half_is_left
 check an_install_that_is_there_stays_as_it_is
@@ -618,6 +658,7 @@ check a_home_with_a_space_and_git_settings_of_ones_own
 check an_old_herdr_is_said_so
 check with_a_yes_there_is_a_key
 check as_a_plugin_it_only_asks_about_the_key
+check a_newer_version_is_mentioned
 check as_a_plugin_it_updates_nothing_without_a_yes
 check as_a_plugin_it_asks_before_it_gets_a_tool
 check as_a_plugin_without_a_terminal_it_goes_on

@@ -313,7 +313,7 @@ dashboard/src/init/      heel init and heel <name>: logins, trust, the settings,
 dashboard/src/open/      heel open, /heel, and what the key in herdr does
 dashboard/src/resume/    heel resume: brings coordinators back after a restart of herdr
 agents/                  what is special about Claude Code, and how to add another agent
-get.sh                   gets what is missing, and Heel itself: what people pipe into bash
+get.sh                   gets the program, which then gets what is missing, and Heel itself: dashboard/src/get/. What people pipe into bash
 install.sh               gets the program, which then links it all into place: dashboard/src/install/
 herdr-plugin.toml        what makes this repo a plugin of herdr
 release/release.sh       checks a version's tag, writes the notes, and publishes the release, in CI

@@ -39,6 +39,11 @@ pub fn places() -> Result<Places, String> {
     Ok(Places { at_home: home.join(".config/heel"), data, state, home })
 }
 
+/// Why that folder may not be changed, if it's outside of the one that all has to stay in.
+pub fn may_use(folder: &Path) -> Result<(), String> {
+    Around::now().keep_in(folder)
+}
+
 impl Around {
     fn now() -> Self {
         let set = |name| env::var_os(name).filter(|set| !set.is_empty());

@@ -12,6 +12,7 @@ pub mod lock;
 pub mod processes;
 pub mod queue;
 pub mod reviews;
+mod terminal;
 mod tied;
 pub mod turns;
 
@@ -28,6 +29,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use std::{env, fmt};
+pub use terminal::Terminal;
+pub use tied::Halts;
 use tied::Tied;
 
 /// How long a command may take.
@@ -226,6 +229,25 @@ pub fn forget(names: &[&str]) {
     names.iter().for_each(|name| std::env::remove_var(name));
 }
 
+/// From here on, whoever is started has these in its environment. For a script, before it does anything else.
+pub fn sets(all: &[(&'static str, &str)]) {
+    #[cfg(test)]
+    if crate::world::gives(all) {
+        return;
+    }
+    all.iter().for_each(|(name, value)| std::env::set_var(name, value));
+}
+
+/// From here on that folder is the first on the PATH. Whether it was on it before.
+pub fn puts_first_on_path(folder: &Path) -> bool {
+    let before = set("PATH").unwrap_or_default();
+    let was_there = env::split_paths(&before).any(|one| one == folder);
+    if let Ok(path) = env::join_paths([folder.to_owned()].into_iter().chain(env::split_paths(&before))) {
+        sets(&[("PATH", &path.to_string_lossy())]);
+    }
+    was_there
+}
+
 /// What it prints, as it is: a name of a folder can be in no encoding at all.
 fn output(command: &str, args: &[&str]) -> Result<Vec<u8>> {
     output_within(LIMIT, command, args)
@@ -286,6 +308,15 @@ pub fn is_in_terminal() -> bool {
         return is_there;
     }
     io::stdin().is_terminal() && io::stdout().is_terminal()
+}
+
+/// Whether somebody sees what it prints, even if they can't answer there, as behind a pipe.
+pub fn prints_to_terminal() -> bool {
+    #[cfg(test)]
+    if let Some(is_there) = crate::world::is_in_terminal() {
+        return is_there;
+    }
+    io::stdout().is_terminal()
 }
 
 /// What the user types then, or None if there is nobody.

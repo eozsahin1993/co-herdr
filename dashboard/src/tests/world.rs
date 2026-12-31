@@ -206,6 +206,11 @@ pub fn forgets(names: &[&str]) -> bool {
     .is_some()
 }
 
+/// The program has these in its environment from now on. False in a test without a world.
+pub fn gives(all: &[(&'static str, &str)]) -> bool {
+    here(|here| here.state.borrow_mut().sets.extend(all.iter().map(|(name, value)| (*name, (*value).to_owned())))).is_some()
+}
+
 /// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
 pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<End, Why>> {
     let (command, args) =
@@ -311,6 +316,7 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
                 let list = address.strip_suffix("/latest").unwrap_or_default();
                 Some(Said::text(&state.files.text("latest").map_or(list.to_owned(), |tag| format!("{list}/tag/{tag}"))))
             }
+            ("uname", [what]) => Some(Said::text(if *what == "-s" { "Darwin\n" } else { "arm64\n" })),
             // `commands`: with what each process on this computer was started. Without it, that can't be told.
             ("ps", ["-axww", "-o", "command="]) => Some(Said::text(&state.files.text("commands").unwrap_or_default())),
             // Every pane has the shell 100 here. What it has started is in `children`, a line for each. `children-change`: there is another
@@ -1257,6 +1263,11 @@ impl World {
     /// Every command that was run.
     pub fn calls(&self) -> Vec<String> {
         self.lines("calls")
+    }
+
+    /// The questions to the user.
+    pub fn asked(&self) -> Vec<String> {
+        self.lines("asked")
     }
 
     fn lines(&self, name: &str) -> Vec<String> {

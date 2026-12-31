@@ -604,8 +604,24 @@ pub fn skill() -> Option<String> {
 
 /// Whether it says that its hook isn't in the settings of that kind of agent. In doubt it is.
 pub fn lacks_its_hook(kind: &str) -> bool {
-    let line = format!("{kind}: not installed");
-    super::run("herdr", &["integration", "status"]).is_ok_and(|all| all.lines().any(|its| its.starts_with(&line)))
+    hook_is_there(kind) == Ok(false)
+}
+
+/// Whether its hook is there for that kind of agent. Fails with a herdr that can't say it.
+pub fn hook_is_there(kind: &str) -> super::Result<bool> {
+    let not = format!("{kind}: not installed");
+    let all = super::run("herdr", &["integration", "status"])?;
+    Ok(!all.lines().any(|line| line.starts_with(&not)))
+}
+
+/// Puts its hook into the settings of that kind of agent. What it prints goes into `log`.
+pub fn adds_hook(log: &Path, kind: &str) -> Result<()> {
+    super::printed_to(log, "/", "herdr", &["integration", "install", kind])
+}
+
+/// It takes the plugin in that folder, which stays there. What it prints goes into `log`.
+pub fn adds_plugin(log: &Path, folder: &str) -> Result<()> {
+    super::printed_to(log, "/", "herdr", &["plugin", "link", folder])
 }
 
 /// herdr's config file, which is the user's.
@@ -665,8 +681,13 @@ fn running(sessions: &Value) -> Vec<String> {
 
 /// Whether it knows the plugin with that name.
 pub fn has_plugin(id: &str) -> bool {
-    let has = |all: Value| all["result"]["plugins"].as_array().is_some_and(|all| all.iter().any(|one| one["plugin_id"] == id));
-    super::json("herdr", &["plugin", "list", "--json"]).is_ok_and(has)
+    knows_plugin(id).unwrap_or(false)
+}
+
+/// The same, which fails with a herdr that has no plugins.
+pub fn knows_plugin(id: &str) -> super::Result<bool> {
+    let all = super::json("herdr", &["plugin", "list", "--json"])?;
+    Ok(all["result"]["plugins"].as_array().is_some_and(|all| all.iter().any(|one| one["plugin_id"] == id)))
 }
 
 /// Where it keeps what is open in it, to start that again: a file for its session, and one for each other session by a name.
