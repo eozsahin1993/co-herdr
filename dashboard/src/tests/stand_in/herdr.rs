@@ -295,6 +295,9 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
             files.put("plugins", &plugins.lines().filter(|one| *one != id).map(|one| format!("{one}\n")).collect::<String>());
             Said::nothing()
         }
+        // `no-start`: it's gone again right away.
+        ("server", "") if files.has("no-start") => Said::nothing(),
+        ("server", "") if !files.has("herdr-down") => Said::fails(1, "error: herdr server is already running"),
         ("server", "") => {
             files.remove("herdr-down");
             Said::nothing()

@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, OnceLock};
 use std::time::Duration;
 use std::{fs, thread};
 
@@ -45,6 +45,54 @@ impl Drop for Calm {
     }
 }
 
+/// While it's there, Ctrl-C ends this program with these last words, and not just so.
+pub struct Stops(Option<libc::sigaction>);
+
+/// The words, and whether something may stand in their line of the terminal, as from Busy.
+static LAST_WORDS: OnceLock<(String, bool)> = OnceLock::new();
+
+/// Only what is allowed in a signal handler: write() and _exit().
+extern "C" fn stops(_: libc::c_int) {
+    let Some((words, in_terminal)) = LAST_WORDS.get() else { return };
+    let line = if *in_terminal { "\r\x1b[K" } else { "" };
+    for (to, text) in [(1, line), (2, words.as_str())] {
+        // SAFETY: a text that stays as it is until the program ends.
+        unsafe { libc::write(to, text.as_ptr().cast(), text.len()) };
+    }
+    // SAFETY: nothing of this program has to be put in order.
+    unsafe { libc::_exit(128 + libc::SIGINT) }
+}
+
+impl Stops {
+    /// The first words count, if there are others later.
+    pub fn with(words: &str) -> Self {
+        if cfg!(test) {
+            return Stops(None); // Ctrl-C is for whoever runs the tests
+        }
+        let _ = LAST_WORDS.set((words.to_owned(), crate::ask::is_in_terminal()));
+        // SAFETY: structures that are filled before they are read, and a handler that does only what one may.
+        unsafe {
+            let (mut now, mut was): (libc::sigaction, libc::sigaction) = (std::mem::zeroed(), std::mem::zeroed());
+            now.sa_sigaction = stops as extern "C" fn(libc::c_int) as libc::sighandler_t;
+            now.sa_flags = libc::SA_RESTART;
+            // One that is ignored stays so, as under nohup.
+            if libc::sigaction(libc::SIGINT, std::ptr::null(), &mut was) == 0 && was.sa_sigaction != libc::SIG_IGN {
+                libc::sigaction(libc::SIGINT, &now, std::ptr::null_mut());
+            }
+            Stops(Some(was))
+        }
+    }
+}
+
+impl Drop for Stops {
+    fn drop(&mut self) {
+        if let Some(was) = &self.0 {
+            // SAFETY: what was there before.
+            unsafe { libc::sigaction(libc::SIGINT, was, std::ptr::null_mut()) };
+        }
+    }
+}
+
 /// Shows in a terminal that this is at work, for as long as it's there.
 pub struct Busy(Option<(mpsc::Sender<()>, thread::JoinHandle<()>)>);
 
@@ -65,6 +113,8 @@ impl Busy {
                 }
             }
         };
+        // Signals go to the thread that does the work: where that is calm, they wait.
+        let _calm = Calm::new();
         Busy(Some((ends, thread::spawn(shows))))
     }
 }

@@ -1,6 +1,6 @@
 //! GitHub, with `gh`: pull requests, what CI says of them, workflow runs and their jobs.
 
-use super::{git, Failed, Result, Why};
+use super::{git, in_terminal, run, Failed, Result, Why};
 use crate::shared::ci::{is_a_try, Check, Checks, Job, Run, Went};
 use crate::shared::pull::{Outcome, Pull, Words};
 use crate::text::clean;
@@ -9,6 +9,27 @@ use serde_json::Value;
 
 /// How many workflow runs are asked for at once: one page of GitHub's.
 pub const RUNS: usize = 100;
+
+/// Whether there is a gh to ask.
+pub fn is_there() -> bool {
+    super::has("gh")
+}
+
+/// Whether the user has logged in to that host. That doesn't ask GitHub, which would also fail without a network.
+pub fn has_login(host: &str) -> bool {
+    run("gh", &["auth", "token", "--hostname", host]).is_ok()
+}
+
+/// Has them log in there, in this terminal. False if they don't. With `by_key` git reaches the project by an ssh key, which works
+/// already.
+pub fn logs_in(host: &str, by_key: bool) -> bool {
+    let mut args = vec!["auth", "login", "--hostname", host, "--web", "--git-protocol", if by_key { "ssh" } else { "https" }];
+    // An older gh doesn't know that.
+    if by_key && run("gh", &["auth", "login", "--help"]).is_ok_and(|help| help.contains("--skip-ssh-key")) {
+        args.push("--skip-ssh-key");
+    }
+    in_terminal(None, "gh", &args).is_ok()
+}
 
 /// What gh lists for that.
 fn list<T>(args: &[&str], new: fn(&Value) -> T) -> Result<Vec<T>> {

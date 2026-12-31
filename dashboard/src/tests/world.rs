@@ -230,7 +230,13 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             }
             ("gh", _) => github::run(&mut state.files, args),
             ("claude", _) => claude::run(&mut state.files, args),
-            ("herdr", _) if state.files.has("herdr-down") => Some(Said::fails(1, "")),
+            ("herdr", _) if state.files.has("herdr-down") && args != ["server"] => Some(Said::fails(1, "")),
+            // `herdr-slow`: it's there, but the socket gives no answer, nor the first command that begins with that.
+            ("herdr", _) if state.files.text("herdr-slow").is_some_and(|slow| args.join(" ").starts_with(&slow)) => {
+                state.files.remove("herdr-slow");
+                state.now += limit.as_secs_f64();
+                return Some(Err(Why::TooLong(limit)));
+            }
             // `herdr-hangs`: it's there, but gives no answer from that call on.
             ("herdr", _) if state.files.text("herdr-hangs").is_some_and(|from| args.join(" ").starts_with(&from)) => {
                 state.files.put("herdr-hangs", "");
@@ -301,6 +307,8 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
                 Some(its.map_or_else(|| Said::fails(1, ""), |(.., args)| Said::text(&format!("{args}\n"))))
             }
             (script, ["--facts"]) if script.ends_with("skills/heel-watch/waiting.sh") => Some(Said::text(&state.waiting())),
+            // Which queued topics could start after a change of the settings.
+            ("bash", [script, "--next"]) if script.ends_with("skills/heel-kickoff/queue.sh") => Some(Said::nothing()),
             (script, []) if script.ends_with("skills/heel-review/hook.sh") => Some(Said::text(&state.review_hook)),
             _ => None,
         };
@@ -325,7 +333,7 @@ pub fn waits(moment: Duration) -> bool {
     .is_some()
 }
 
-/// The status that a command ends with which has the terminal: claude, whose questions get what is in `answers`.
+/// The status that a command ends with which has the terminal: claude, whose questions get what is in `answers`, gh, and `heel`.
 pub fn in_terminal(folder: Option<&str>, command: &str, args: &[&str]) -> Option<i32> {
     here(|here| {
         let mut state = here.state.borrow_mut();
@@ -338,6 +346,17 @@ pub fn in_terminal(folder: Option<&str>, command: &str, args: &[&str]) -> Option
                 state.files.add_line("calls", &format!("heel {}", args.join(" ")));
                 Some(Said::fails(state.files.text("init-ends").and_then(|status| status.trim().parse().ok()).unwrap_or(0), ""))
             }
+            // The table of the settings. `table-ends`: with that status. `table-sets`: the settings of the project, as somebody leaves
+            // them there.
+            (heel, ["settings", "--start"], Some(folder)) if heel.ends_with("bin/heel") => {
+                state.files.add_line("calls", &format!("heel settings --start in {folder}"));
+                if let Some(lines) = state.files.text("table-sets") {
+                    fs::create_dir_all(here.folder.join("heel/projects")).unwrap();
+                    fs::write(here.folder.join("heel/projects/app.md"), lines).unwrap();
+                }
+                Some(Said::fails(state.files.text("table-ends").and_then(|status| status.trim().parse().ok()).unwrap_or(0), ""))
+            }
+            ("gh", ["auth", "login", ..], None) => github::run(&mut state.files, args),
             ("claude", ["/exit"], Some(folder)) => Some(claude::meets(&mut state.files, folder, &here.folder, answer.as_deref())),
             _ => None,
         };
@@ -368,7 +387,7 @@ pub fn herdr_answers(request: &str) -> Option<io::Result<String>> {
         let mut state = here.state.borrow_mut();
         let request: Value = serde_json::from_str(request).unwrap();
         assert!(state.breaks != "herdr" && request["method"] != state.breaks, "it breaks off here");
-        if state.files.has("herdr-down") {
+        if state.files.has("herdr-down") || state.files.has("herdr-slow") {
             return None; // and nobody heard it
         }
         let says = state.files.text("socket-says");
@@ -446,6 +465,7 @@ impl State {
                 _ => (!self.files.has("no-remote")).then(|| "origin/main\n".to_owned())?,
             },
             ["-C", _, "show-ref", "--verify", "--quiet", "refs/heads/main"] => (!self.files.has("no-main")).then(String::new)?,
+            ["-C", _, "show-ref", ..] => return self.git(&args[2..]),
             ["-C", path, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"] => {
                 on(path)?;
                 format!("{main}/.git/worktrees/{}\n{main}/.git\n", path.rsplit('/').next()?)
@@ -474,7 +494,9 @@ impl State {
             }),
             // `offline`: it can't reach its remote.
             ["fetch", "--quiet" | "-q", "origin", ..] => (!self.files.has("offline")).then(String::new)?,
-            ["remote", "get-url", "origin"] => format!("{}\n", repo.remote),
+            ["remote", "get-url", "origin"] | ["-C", _, "remote", "get-url", "origin"] => {
+                (!repo.remote.is_empty()).then(|| format!("{}\n", repo.remote))?
+            }
             ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"] => "origin/main\n".to_owned(),
             ["config", "--local", "--get", "coord.queue"] => format!("{}\n", repo.queue.as_ref()?),
             ["ls-remote", ..] if self.files.has("remote-down") => return None,
@@ -628,9 +650,12 @@ impl State {
             return Some(Said::fails(1, &why));
         }
         if args[1] == "create" {
-            assert_eq!(named("--path"), path);
-            let base = named("--base").strip_prefix("origin/")?;
-            let of = self.repo().branches.iter().find(|one| one.name == base && one.pushed).map(|one| one.head.clone());
+            // One of a lead begins at what is at GitHub, and in a folder that its script picks. A coordinator's begins at what is here.
+            let base = named("--base");
+            let (base, is_remote) = base.strip_prefix("origin/").map_or((base, false), |base| (base, true));
+            assert_eq!(named("--path"), if is_remote { path.as_str() } else { "" });
+            let is_base = |one: &&Branch| one.name == base && (one.pushed || !is_remote);
+            let of = self.repo().branches.iter().find(is_base).map(|one| one.head.clone());
             let Some(head) = of.or((base == "main").then(|| MAIN.to_owned())).filter(|_| !is_there) else {
                 return Some(Said::fails(1, "git refuses it"));
             };
@@ -806,6 +831,12 @@ impl World {
             queue: None,
         };
         state.repos.entry(project.to_owned()).or_insert_with(new);
+    }
+
+    /// Where the project is, for git. "": it was made here, and is nowhere else.
+    pub fn is_at(&self, remote: &str) {
+        let project = self.state().here.clone();
+        remote.clone_into(&mut self.state().repos.get_mut(&project).unwrap().remote);
     }
 
     pub fn common(&self) -> String {

@@ -4,7 +4,6 @@
 //!                                   - in the background, for the folder of the pane the user is in. If the coordinator runs, that's all
 //!                                   - or else again in a small window, as it then takes a while, and may have to ask something
 //!     heel start-coordinator [<word>]  what /heel in Claude runs, by the skill's start.sh: it only says where the coordinator is
-//!     heel bring-back <folder> <git folder> <name> --fresh  for `heel init`: ends with 2 if there is none of that name
 //!
 //! However much is left of the coordinator that a project has, it comes back:
 //!   - its workspace is open in herdr:       as `heel resume` does it, which leaves a complete one alone
@@ -12,9 +11,9 @@
 //!
 //! Those with a name of their own, and those started with --no-repo, count too. Where there is none, `heel init` starts one.
 
-mod data;
+pub mod data;
 pub mod logic;
-mod view;
+pub mod view;
 
 use crate::agents::{self, COORDINATORS};
 use crate::ask::{self, forget, go_on_as, herdr, Failed, Why};
@@ -68,8 +67,8 @@ fn end(ended: Result<Last, Stop>, stays: bool) -> ! {
     exit(status)
 }
 
-/// The command itself, which starts one.
-fn heel() -> String {
+/// The command itself.
+pub fn heel() -> String {
     clone().join("bin/heel").to_string_lossy().into_owned()
 }
 
@@ -78,7 +77,7 @@ fn init(project: &Project) -> Vec<String> {
 }
 
 /// This may run in another coordinator, whose size to compact at isn't meant for whom it starts.
-fn forgets_its_own() {
+pub fn forgets_its_own() {
     forget(agents::seen(Some(COORDINATORS)).not_for_others());
 }
 
@@ -186,26 +185,9 @@ fn in_claude(words: &[&str], said: &mut Said) -> Result<Last, Stop> {
     }
 }
 
-/// For bin/init.sh, until that has moved too.
-pub fn bring_back(words: &[&str]) -> ! {
-    let [folder, common, who, "--fresh"] = words else { exit(1) };
-    let common = Some((*common).to_owned()).filter(|common| !common.is_empty());
-    let project = Project { folder: (*folder).to_owned(), common };
-    forgets_its_own();
-    exit(match brings_back(&project, Some(who), true, &mut Said::new(true)) {
-        Ok(Some(true)) => 0,
-        Ok(Some(false)) => 1,
-        Ok(None) => 2,
-        Err(Stop(why, status)) => {
-            eprintln!("heel: {why}");
-            status
-        }
-    })
-}
-
 /// Brings back the coordinator that the project has, or that of this name. None if there is none, and false if one still needs something,
 /// which is said by then. A fresh one starts with a new conversation if it has none.
-fn brings_back(project: &Project, wanted: Option<&str>, fresh: bool, said: &mut Said) -> Result<Option<bool>, Stop> {
+pub fn brings_back(project: &Project, wanted: Option<&str>, fresh: bool, said: &mut Said) -> Result<Option<bool>, Stop> {
     let is_meant = |who: &str| wanted.is_none_or(|wanted| who == wanted);
     let mut fails = |failed: Failed, what: &str| {
         said.note(failed.why.to_string());
@@ -243,7 +225,7 @@ fn brings_back(project: &Project, wanted: Option<&str>, fresh: bool, said: &mut 
 }
 
 fn is_back(one: &Open, fresh: bool, said: &mut Said) -> bool {
-    let is_back = resume::one(&one.who, &one.space, fresh, said);
+    let is_back = resume::one(&one.who, Some(&one.space), fresh, said);
     if is_back {
         said.adds(view::runs(one));
     }

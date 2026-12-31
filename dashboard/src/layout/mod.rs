@@ -39,6 +39,13 @@ pub fn again(space: &str, empty: Option<&Empty>, say: Say) -> bool {
     tells(say, |say| opens(&of()?, None, empty, say))
 }
 
+/// Opens them beside one that has just started in that pane, in that folder. What it does isn't said, only what went wrong.
+pub fn beside(pane: &str, folder: &str, no_repo: bool) -> Result<(), String> {
+    let call = Call { place: Where::Beside { pane, folder, no_repo }, only: None };
+    let done = find(&call, &mut |_| {}).and_then(|at| opens(&at, None, None, &mut |_| {}));
+    done.map_err(|Stop(why, _)| format!("layout: {why}"))
+}
+
 fn tells(say: Say, work: impl FnOnce(Say) -> Done) -> bool {
     let mut says = |line: &str| say(&format!("layout: {line}"));
     let done = work(&mut says);

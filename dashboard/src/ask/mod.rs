@@ -25,6 +25,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use std::{env, fmt};
 use tied::Tied;
@@ -298,13 +299,23 @@ pub fn user(question: &str) -> Option<String> {
     answer.ends_with('\n').then_some(answer)
 }
 
-/// While it's there, Ctrl-C ends only the command in the terminal that this program waits for, if that wants it to.
-struct Patient(libc::sigaction);
+/// While it's there, Ctrl-C ends only the command in the terminal that this program waits for, if that wants it to. What this program
+/// does by itself then, it does right after that. With `takes_it`, Ctrl-C was only for that command.
+struct Patient {
+    was: libc::sigaction,
+    takes_it: bool,
+}
+
+/// Whether it was pressed meanwhile.
+static PRESSED: AtomicBool = AtomicBool::new(false);
 
 impl Patient {
-    fn new() -> Self {
-        extern "C" fn nothing(_: libc::c_int) {}
-        // SAFETY: structures that are filled before they are read, and a handler that does nothing. Unlike a signal that is ignored, one
+    fn new(takes_it: bool) -> Self {
+        extern "C" fn nothing(_: libc::c_int) {
+            PRESSED.store(true, Relaxed);
+        }
+        PRESSED.store(false, Relaxed);
+        // SAFETY: structures that are filled before they are read, and a handler that only sets a flag. Unlike a signal that is ignored, one
         // with a handler is as always again in the command that is started.
         unsafe {
             let (mut now, mut was): (libc::sigaction, libc::sigaction) = (std::mem::zeroed(), std::mem::zeroed());
@@ -313,20 +324,35 @@ impl Patient {
             if libc::sigaction(libc::SIGINT, std::ptr::null(), &mut was) == 0 && was.sa_sigaction != libc::SIG_IGN {
                 libc::sigaction(libc::SIGINT, &now, std::ptr::null_mut());
             }
-            Patient(was)
+            Patient { was, takes_it }
         }
     }
 }
 
 impl Drop for Patient {
     fn drop(&mut self) {
-        // SAFETY: what was there before.
-        unsafe { libc::sigaction(libc::SIGINT, &self.0, std::ptr::null_mut()) };
+        let has_its_own = ![libc::SIG_DFL, libc::SIG_IGN].contains(&self.was.sa_sigaction);
+        // SAFETY: what was there before, and a signal that this program has a handler for.
+        unsafe {
+            libc::sigaction(libc::SIGINT, &self.was, std::ptr::null_mut());
+            if has_its_own && !self.takes_it && PRESSED.load(Relaxed) {
+                libc::raise(libc::SIGINT);
+            }
+        }
     }
 }
 
 /// Has it talk with the user, in this terminal, in that folder if there is one, and for as long as they take. Fails if that does.
 pub fn in_terminal(folder: Option<&str>, command: &str, args: &[&str]) -> Result<()> {
+    talks(folder, command, args, false)
+}
+
+/// The same for one that has the whole terminal, Ctrl-C too, which it says in its status. What it says went wrong isn't shown.
+pub fn has_terminal(folder: &str, command: &str, args: &[&str]) -> Result<()> {
+    talks(Some(folder), command, args, true)
+}
+
+fn talks(folder: Option<&str>, command: &str, args: &[&str], has_it_all: bool) -> Result<()> {
     let status = |status| match status {
         Some(0) => Ok(()),
         status => Err(Failed::new(named(command, args), Why::Ended(status, String::new()))),
@@ -341,7 +367,10 @@ pub fn in_terminal(folder: Option<&str>, command: &str, args: &[&str]) -> Result
     if let Some(folder) = folder {
         started.current_dir(folder).env("PWD", folder); // as a shell does that has gone there
     }
-    let _patient = Patient::new();
+    if has_it_all {
+        started.stderr(Stdio::null());
+    }
+    let _patient = Patient::new(has_it_all);
     status(started.status().map_err(|error| Failed::new(named(command, args), broken(&error)))?.code())
 }
 

@@ -32,6 +32,34 @@ pub fn is_there() -> bool {
     set("HERDR_ENV").as_deref() == Some("1")
 }
 
+/// One that this program began, and whether it's gone again. It is at once if there was one already.
+pub struct Begun(Box<dyn FnMut() -> bool>);
+
+/// Starts it in the background, at home, where it goes on when this terminal closes. It takes a moment until it answers.
+pub fn begins() -> Result<Begun> {
+    let args = ["server"];
+    if cfg!(test) {
+        let is_gone = run("herdr", &args).is_err(); // the made-up one
+        return Ok(Begun(Box::new(move || is_gone)));
+    }
+    let mut its = super::beside::outlives_in(Some(&crate::home()), Path::new("/dev/null"), "herdr", &args)?;
+    Ok(Begun(Box::new(move || its.is_over())))
+}
+
+impl Begun {
+    /// Ends it, with all that runs in it. Never another one, which herdr's own command would end too.
+    pub fn ends(mut self) {
+        if !self.0() {
+            let _ = run("herdr", &["server", "stop"]);
+        }
+    }
+}
+
+/// This program becomes herdr, in this terminal. Gives why that failed: else it never returns.
+pub fn takes_over() -> Failed {
+    super::go_on_as("herdr", &[])
+}
+
 /// Whether this runs in the tab of a worker, where start-worker.sh has herdr set that.
 pub fn is_workers() -> bool {
     set("HEEL_WORKER").is_some()
@@ -157,6 +185,8 @@ pub struct Opened {
     pub space: Option<String>,
     pub tab: Option<String>,
     pub pane: String,
+    /// The worktree that it's of.
+    pub folder: Option<String>,
 }
 
 /// Has it open a workspace, for as long as that takes: with a new worktree, all of its files are written.
@@ -166,7 +196,8 @@ fn opens(args: &[&str]) -> Result<Opened> {
     let new: Value = serde_json::from_str(&told).map_err(|_| odd(&told))?;
     let id = |path: &str| new.pointer(path)?.as_str().map(str::to_owned);
     let (space, tab) = (id("/result/workspace/workspace_id"), id("/result/tab/tab_id"));
-    Ok(Opened { space, tab, pane: id("/result/root_pane/pane_id").ok_or_else(|| odd(&told))? })
+    let folder = id("/result/workspace/worktree/checkout_path");
+    Ok(Opened { space, tab, pane: id("/result/root_pane/pane_id").ok_or_else(|| odd(&told))?, folder })
 }
 
 /// The workspace of that main checkout, which its new worktrees hang off, if it's open. herdr knows it from the list of its worktrees
@@ -191,6 +222,23 @@ pub fn new_worktree(space: &str, branch: &str, base: &str, folder: &str, name: &
     let base = format!("origin/{base}");
     let place = ["--workspace", space, "--branch", branch, "--base", &base, "--path", folder];
     opens(&[&["worktree", "create"], &place[..], &["--label", name, "--no-focus"]].concat())
+}
+
+/// The same with that branch as the name of the agent in it, beginning at one that is here, and in the folder that herdr picks.
+pub fn new_agents_worktree(checkout: &str, branch: &str, base: &str, name: &str) -> Result<Opened> {
+    let args = ["worktree", "create", "--cwd", checkout, "--branch", branch, "--base", base, "--label", name, "--no-focus"];
+    let opened = opens(&args)?;
+    // Nobody could be started there without it.
+    if opened.folder.is_none() {
+        Err(Failed::new(super::named("herdr", &args), Why::Odd))
+    } else {
+        Ok(opened)
+    }
+}
+
+/// A workspace in that folder itself.
+pub fn new_agents_space(folder: &str, name: &str) -> Result<Opened> {
+    opens(&["workspace", "create", "--cwd", folder, "--label", name, "--no-focus"])
 }
 
 /// A workspace for a worktree that is there.

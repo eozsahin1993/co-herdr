@@ -5,7 +5,6 @@ pub mod claude;
 #[path = "claude-logs.rs"]
 pub mod claude_logs;
 #[path = "claude-meets.rs"]
-#[cfg_attr(not(test), allow(dead_code, reason = "for bin/heel and bin/init.sh, once they have moved"))]
 pub mod claude_meets;
 #[path = "claude-starts.rs"]
 pub mod claude_starts;
