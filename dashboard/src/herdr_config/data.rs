@@ -1,6 +1,6 @@
 //! herdr's config as it is on disk, and what herdr says of a new one.
 
-use super::logic::{Cant, Config};
+use super::logic::{Cant, Config, Left, Unwritten};
 use crate::ask::{herdr, says};
 use crate::settings::logic::lines::{bytes, text};
 use std::ffi::CString;
@@ -10,6 +10,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::{env, process};
+
+/// What gives a file its content.
+type Writes<'a> = &'a mut dyn FnMut(&Path, &[u8]) -> io::Result<()>;
 
 pub fn look() -> Config {
     let path = herdr::config_path();
@@ -21,10 +24,15 @@ pub fn look() -> Config {
     let cant = match &read {
         None => Some(Cant::Read),
         Some(_) if !is_writable(&path) => Some(Cant::Write),
-        Some(_) if !path.parent().is_some_and(is_writable) => Some(Cant::WriteFolder), // the backup goes there
+        Some(_) if !is_writable(folder_of(&path)) => Some(Cant::WriteFolder), // the backup goes there
         Some(_) => None,
     };
     Config { path: named, text: read.map(|read| text(&read)), cant }
+}
+
+/// For a name alone, as in HERDR_CONFIG_PATH=config.toml, it's the one that this runs in.
+fn folder_of(path: &Path) -> &Path {
+    path.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."))
 }
 
 fn is_writable(path: &Path) -> bool {
@@ -34,17 +42,28 @@ fn is_writable(path: &Path) -> bool {
 
 /// Gives herdr's config that content, and says where the old one is kept, if there was one. It's written into the file itself,
 /// which may be a link into someone's dotfiles. If that fails, as on a full disk, it gets back what it had.
-pub fn write(config: &Config, new: &str) -> io::Result<Option<String>> {
+pub fn write(config: &Config, new: &str) -> Result<Option<String>, Unwritten> {
+    write_by(&mut |path, text| fs::write(path, text), config, new)
+}
+
+/// With `writes` in place of the disk, as a test can't fill that up.
+pub fn write_by(writes: Writes, config: &Config, new: &str) -> Result<Option<String>, Unwritten> {
     let path = Path::new(&config.path);
-    fs::create_dir_all(path.parent().unwrap_or(path))?;
-    let Some(old) = &config.text else { return fs::write(path, bytes(new)).map(|()| None) };
+    let before = |error: io::Error| Unwritten { why: error.to_string(), left: Left::AsItWas };
+    fs::create_dir_all(folder_of(path)).map_err(before)?;
+    let Some(old) = &config.text else { return writes(path, &bytes(new)).map(|()| None).map_err(before) };
     let kept = free_name(&format!("{}.before-heel", config.path));
-    fs::copy(path, &kept).inspect_err(|_| drop(fs::remove_file(&kept)))?;
+    fs::copy(path, &kept).inspect_err(|_| drop(fs::remove_file(&kept))).map_err(before)?;
     if let Ok(changed) = fs::metadata(path).and_then(|file| file.modified()) {
         let _ = File::options().append(true).open(&kept).and_then(|file| file.set_modified(changed));
     }
-    fs::write(path, bytes(new)).inspect_err(|_| drop(fs::write(path, bytes(old))))?;
-    Ok(Some(kept))
+    match writes(path, &bytes(new)) {
+        Ok(()) => Ok(Some(kept)),
+        Err(error) => {
+            let left = if writes(path, &bytes(old)).is_ok() { Left::Back(kept) } else { Left::OnlyIn(kept) };
+            Err(Unwritten { why: error.to_string(), left })
+        }
+    }
 }
 
 /// Never that of an earlier one.
