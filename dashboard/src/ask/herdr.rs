@@ -779,6 +779,8 @@ mod tests {
         assert!(new_workers_tab("w1", "/app", "tests").is_ok_and(|(tab, pane)| !tab.is_empty() && !pane.is_empty()));
         w.says("herdr-late", "pane close");
         assert!(close_pane("pNew").is_ok());
+        w.says("herdr-late", "plugin pane open");
+        assert_eq!(opens_window("heel", "ask", "/app"), Ok(()));
     }
 
     #[test]
