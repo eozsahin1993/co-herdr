@@ -362,26 +362,32 @@ fn settle_in(who: &str, process: &str, said: &mut Said) -> Last {
         return Last::Ends(0);
     }
     let session = Session { space: herdr::space().unwrap_or_default(), who: who.to_owned(), place: None };
-    if let Some(pane) = herdr::pane().filter(|_| !session.space.is_empty()) {
-        ask::all_within(SETTLES, || {
+    let is_complete = herdr::pane().filter(|_| !session.space.is_empty()).is_none_or(|pane| {
+        let work = || {
             order::in_order(&session.space);
             let learned = prompt::learn(&pane, &ask::folder().unwrap_or_default());
-            settle(&session, &pane, learned.empty.as_ref(), &mut Said::new(false));
-        });
-    }
+            settle(&session, &pane, learned.empty.as_ref(), &mut Said::new(false))
+        };
+        ask::all_within(SETTLES, work) == Some(true)
+    });
     if session.is_general() {
         return Last::Ends(0);
     }
     said.note(view::RESTARTED.to_owned());
+    if !is_complete {
+        said.note(view::YOUR_DASHBOARD.to_owned());
+    }
     Last::Ends(2)
 }
 
-/// What belongs around it: the name of its tab, and a coordinator's dashboard.
-fn settle(session: &Session, pane: &str, empty: Option<&Empty>, said: &mut Said) {
+/// What belongs around it: the name of its tab, and a coordinator's dashboard. False if that couldn't be opened.
+fn settle(session: &Session, pane: &str, empty: Option<&Empty>, said: &mut Said) -> bool {
     names_tab(session, pane, said);
-    if !session.is_general() && !layout::again(&session.space, empty, &mut |line| said.line(&session.who, line)) {
+    let is_done = session.is_general() || layout::again(&session.space, empty, &mut |line| said.line(&session.who, line));
+    if !is_done {
         said.line(&session.who, view::NO_DASHBOARD);
     }
+    is_done
 }
 
 fn names_tab(session: &Session, pane: &str, said: &mut Said) {

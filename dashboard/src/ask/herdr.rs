@@ -724,7 +724,9 @@ mod tests {
     fn once_the_time_is_over_it_is_asked_nothing() {
         let _w = crate::world::World::new();
         assert!(ask("pane.list", json!({})).is_ok());
-        assert!(super::super::all_within(Duration::ZERO, || ask("pane.list", json!({}))).is_err());
+        let mut is_asked = true;
+        super::super::all_within(Duration::ZERO, || is_asked = ask("pane.list", json!({})).is_ok());
+        assert!(!is_asked);
         assert!(ask("pane.list", json!({})).is_ok(), "it still counts after that");
     }
 

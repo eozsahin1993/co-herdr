@@ -462,12 +462,14 @@ thread_local! {
 }
 
 /// Does that, where someone waits only so long for all of it. Once that time is over, nothing in it is asked any more: each command
-/// fails at once, as one does that gives no answer. So it comes to its end even if herdr hangs, or is slow each time.
-pub fn all_within<T>(limit: Duration, work: impl FnOnce() -> T) -> T {
-    let before = UNTIL.replace(Some(ticks() + limit.as_secs_f64()));
+/// fails at once, as one does that gives no answer. So it comes to its end even if herdr hangs, or is slow each time. None then, as
+/// some of it may not have been done.
+pub fn all_within<T>(limit: Duration, work: impl FnOnce() -> T) -> Option<T> {
+    let until = ticks() + limit.as_secs_f64();
+    let before = UNTIL.replace(Some(until));
     let done = work();
     UNTIL.set(before);
-    done
+    (ticks() < until).then_some(done)
 }
 
 /// How much of that limit is left, by what else has to be done within a time.
@@ -704,10 +706,12 @@ mod tests {
         let mark = env::temp_dir().join(format!("heel-all-within-{}", std::process::id()));
         let begun = Instant::now();
         let took_too_long = |done: Result<String>| matches!(done.unwrap_err().why, Why::TooLong(_));
-        let both = all_within(Duration::from_millis(500), || {
-            [run("sleep", &["60"]), run_to_its_end("touch", &[&mark.to_string_lossy()])].map(took_too_long)
+        let mut both = [false; 2];
+        let done = all_within(Duration::from_millis(500), || {
+            both = [run("sleep", &["60"]), run_to_its_end("touch", &[&mark.to_string_lossy()])].map(took_too_long);
         });
-        assert_eq!(both, [true, true]);
+        assert_eq!((done, both), (None, [true, true]));
+        assert_eq!(all_within(Duration::from_secs(60), || 1), Some(1));
         assert!(begun.elapsed() < Duration::from_secs(20) && !mark.exists());
         assert!(run("sleep", &["0.6"]).is_ok(), "it still counts after that");
     }

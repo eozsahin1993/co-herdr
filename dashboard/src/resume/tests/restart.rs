@@ -568,7 +568,10 @@ fn it_hears_of_the_restart_also_if_herdr_hangs() {
         let began = now();
         let (last, said) = settles("web-coord");
         assert_eq!(last, Last::Ends(2), "{from}");
-        assert!(said.starts_with("You have just been restarted, with this conversation"), "{from}: {said}");
+        let lines: Vec<&str> = said.lines().collect();
+        assert_eq!(lines.len(), 2, "{from}: {said}");
+        assert!(lines[0].starts_with("You have just been restarted, with this conversation"), "{from}: {said}");
+        assert!(lines[1].starts_with("Your dashboard may not have opened completely"), "{from}: {said}");
         assert_eq!(w.files().text("herdr-hangs").as_deref(), Some(""), "{from}: that is never asked");
         assert!(now() - began < 150.0, "{from}: {}", now() - began);
     }
@@ -585,6 +588,7 @@ fn what_belongs_to_it_comes_once() {
     let (last, said) = settles("web-coord");
     assert_eq!(last, Last::Ends(2));
     assert!(said.starts_with("You have just been restarted, with this conversation"), "{said}");
+    lacks(&said, &["dashboard"]);
     called(&w, &["pane rename", "~/.local/bin/heel report"]);
     not_called(&w, &["agent prompt"]);
     forgets_calls(&w);

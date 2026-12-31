@@ -222,6 +222,8 @@ pub fn back(with_talk: bool, name: &str, model: &str, effort: &str, at: Where) -
 }
 
 pub const NO_DASHBOARD: &str = "its dashboard didn't open completely";
+/// The same for the coordinator itself, after RESTARTED.
+pub const YOUR_DASHBOARD: &str = "Your dashboard may not have opened completely, as herdr refused something or took too long. Once herdr answers again, run: heel layout";
 
 /// The title of what herdr shows then.
 pub fn isnt_back(who: &str) -> String {
