@@ -571,10 +571,34 @@ fn it_hears_of_the_restart_also_if_herdr_hangs() {
         let lines: Vec<&str> = said.lines().collect();
         assert_eq!(lines.len(), 2, "{from}: {said}");
         assert!(lines[0].starts_with("You have just been restarted, with this conversation"), "{from}: {said}");
-        assert!(lines[1].starts_with("Your dashboard may not have opened completely"), "{from}: {said}");
+        assert!(lines[1].starts_with("Your dashboard may not be complete. Run heel layout"), "{from}: {said}");
         assert_eq!(w.files().text("herdr-hangs").as_deref(), Some(""), "{from}: that is never asked");
         assert!(now() - began < 150.0, "{from}: {}", now() - began);
     }
+}
+
+/// Or if something is in the way there: the layout then leaves that alone.
+#[test]
+fn it_hears_if_its_dashboard_isnt_complete() {
+    let settled = |changes: &dyn Fn(&World)| {
+        let w = is_back();
+        w.write("heel/state/back/4711", "");
+        settles("web-coord"); // that opens both
+        changes(&w);
+        w.write("heel/state/back/4711", "");
+        settles("web-coord").1.contains("Your dashboard may not be complete")
+    };
+    let screen = |w: &World, name: &str| {
+        let its = w.list("panes").iter().find(|pane| pane["label"] == name).map(|pane| pane["pane_id"].clone());
+        its.and_then(|id| id.as_str().map(str::to_owned)).unwrap()
+    };
+    assert!(!settled(&|_| {}));
+    assert!(!settled(&|w| change(w, &screen(w, "usage"), json!({"runs": ""}))), "it's started again");
+    for name in ["report", "usage"] {
+        assert!(settled(&|w| change(w, &screen(w, name), json!({"runs": "vi notes"}))), "{name}: something else runs");
+        assert!(settled(&|w| change(w, &screen(w, name), json!({"runs": "", "typed": "ls"}))), "{name}: something is typed");
+    }
+    assert!(settled(&|w| change(w, &screen(w, "usage"), json!({"label": "report"}))), "two have the same name");
 }
 
 /// Its hook runs that when it's there.
