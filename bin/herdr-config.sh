@@ -1,5 +1,6 @@
 # shellcheck shell=bash
-# Sourced by what changes herdr's config, which is the user's: dashboard/sidebar.sh, key.sh and uninstall.sh.
+# Sourced by uninstall.sh, which changes herdr's config, the user's. All else that does is in the program, in
+# dashboard/src/herdr_config/.
 herdr_config=${HERDR_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml}
 
 # short <path>: with ~ for the home folder.
@@ -13,17 +14,6 @@ can_change_config() {
   elif [[ ! -w $herdr_config ]]; then why="$herdr_config is read-only"
   elif [[ ! -w $(dirname "$herdr_config") ]]; then why="the folder of $herdr_config is read-only"; fi
   [[ -z $why ]]
-}
-# herdr_takes <file>: whether herdr accepts it as its config. If not, what it says is in $why.
-herdr_takes() { why=$(HERDR_CONFIG_PATH="$1" herdr config check 2>&1); }
-# with_lines <lines> <file>: writes the config with these at its end there.
-with_lines() {
-  if [[ -s $herdr_config ]]; then
-    cat "$herdr_config"
-    [[ -z $(tail -c 1 "$herdr_config") ]] || echo
-    echo
-  fi >"$2"
-  printf '%s\n' "$1" >>"$2"
 }
 # without_lines <lines> <file>: writes the config without these there, and without the empty line that came with them.
 # Only where all of them are as they were written: any other line stays. And so do ours, where the user added a setting right

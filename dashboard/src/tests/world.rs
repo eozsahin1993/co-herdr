@@ -231,6 +231,23 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
                 }
                 said
             }
+            // herdr with another environment: with that file as its config, which is kept in `checked`, or another session of it.
+            ("env", [set, "herdr", rest @ ..]) if set.starts_with("HERDR_CONFIG_PATH=") => {
+                let config = fs::read(&set["HERDR_CONFIG_PATH=".len()..]).unwrap();
+                state.files.put("checked", &String::from_utf8_lossy(&config));
+                herdr::run(&mut state.files, rest)
+            }
+            ("env", ["-u", "HERDR_SOCKET_PATH", "-u", "HERDR_SESSION", "herdr", rest @ ..]) => herdr::run(&mut state.files, rest),
+            ("diff", [old, new]) => {
+                let (old, new) = (fs::read_to_string(old).unwrap(), fs::read_to_string(new).unwrap());
+                let only = |sign: &str, all: &str, other: &str| -> String {
+                    all.lines()
+                        .filter(|line| !other.lines().any(|one| one == *line))
+                        .map(|line| format!("{sign} {line}\n"))
+                        .collect()
+                };
+                Some(Said { out: only("<", &old, &new) + &only(">", &new, &old), words: String::new(), status: 1 })
+            }
             // Every pane has the shell 100 here. What it has started is in `children`, a line for each. `children-change`: there is another
             // one at each look.
             ("ps", ["-axo", "pid=,ppid="]) if state.files.has("no-ps") => return Some(Err(Why::NotThere)),

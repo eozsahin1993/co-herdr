@@ -183,6 +183,7 @@ without_the_program_it_says_what_to_do() {
   in_words "isn't published yet" "CI builds it within minutes" "$clone/dashboard/build.sh"
   [[ -x $HOME/.local/bin/heel ]] || fail "the rest wasn't installed"
   exits 1 "$clone/dashboard/show.sh" usage --once; has "isn't published yet"
+  passes "$clone/dashboard/sidebar.sh" --update; equals "$out" ""   # install.sh has said it already
   has_no_settings "$clone"
   publish "$clone" 0000
   passes "$clone/install.sh"; has "its checksum is wrong"

@@ -187,10 +187,9 @@ if [[ ${1:-} == open ]]; then
   exit
 fi
 if [[ ${1:-} == key ]]; then
-  # shellcheck source=bin/key.sh
-  source "$(dirname "$self")/key.sh"
-  key_command "${@:2}"
-  exit
+  # shellcheck source=dashboard/binary.sh
+  source "$(dirname "$self")/../dashboard/binary.sh"
+  run_program "$@"
 fi
 if [[ ${1:-} == uninstall ]]; then
   # shellcheck source=bin/uninstall.sh
