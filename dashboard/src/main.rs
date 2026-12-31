@@ -6,7 +6,7 @@
 //!     heel settings [--here|--start|--chat]     the settings, as a table to change: see bin/heel for the flags. For the same
 //!     heel bar                                  one line for herdr's own bar: the plan limits
 //!     heel theme                                the colors, each by its name, for a script that shows some
-//!     heel theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
+//!     heel theme claude                         writes the Claude Code theme that fits herdr's
 //!     heel layout <words>...                    the panes beside a coordinator, for dashboard/open.sh
 //!     heel order <workspace>                    general and the coordinator first in herdr's sidebar, for
 //!                                               skills/heel-kickoff/order.sh
@@ -20,6 +20,13 @@
 //!     heel watch-ci <branch>...                 waits until CI has finished on one, for skills/heel-watch/watch-ci.sh
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
 //!     heel help [<command>]                     what bin/heel says of a command and its flags, for bin/help.sh
+//!     heel resume <words>...                    brings sessions back after a restart of herdr, for bin/heel
+//!     heel open [<folder>]                      goes to a project's coordinator, or starts one, for bin/heel
+//!     heel start-coordinator [<word>]           what /heel does, for skills/heel/start.sh
+//!     heel init <words>...                      starts a project's coordinator, and what it needs for that, for bin/heel
+//!     heel coordinator <name> <words>...        starts one of that name: `heel <name>`, for bin/heel
+//!     heel sidebar [<flag>]                     the lines in herdr's config for Heel's look, for dashboard/sidebar.sh
+//!     heel key [<flag>]                         the key in herdr's config that opens the coordinator, for bin/heel
 //!     heel guard                                Claude Code's hook for coordinators, for bin/guard.sh
 //!     heel topic <branch> <words>...            what the user said about a topic, for skills/heel-watch/topic.sh
 //!     heel waiting <words>...                   what waits for another topic or a place, for skills/heel-watch/waiting.sh
@@ -53,13 +60,16 @@ mod go;
 mod guard;
 mod handover;
 mod help;
+mod herdr_config;
 mod hook;
 mod hourly;
+mod init;
 mod installed;
 mod layout;
 mod lead;
 mod listen;
 mod may_merge;
+mod open;
 mod order;
 mod pane;
 mod press;
@@ -67,6 +77,7 @@ mod queue;
 mod quiet;
 mod repo;
 mod report;
+mod resume;
 mod review;
 mod settings;
 mod shared;
@@ -87,6 +98,7 @@ mod waiting;
 mod watch_ci;
 
 use agents::claude_theme;
+use init::By;
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -175,6 +187,13 @@ fn main() {
         }
         ["guard"] => guard::run(),
         ["help", ref words @ ..] => help::run(words),
+        ["resume", ref words @ ..] => resume::run(words),
+        ["open", ref words @ ..] => open::run(words),
+        ["start-coordinator", ref words @ ..] => open::skill(words),
+        ["init", ref words @ ..] => init::run(By::Init, words),
+        ["coordinator", ref words @ ..] => init::run(By::Name, words),
+        ["sidebar", ref words @ ..] => herdr_config::run_sidebar(words),
+        ["key", ref words @ ..] => herdr_config::run_key(words),
         ["order", ref words @ ..] => order::run(words),
         ["queue", ref words @ ..] => queue::run(words),
         ["hook", ref words @ ..] => hook::run(words),

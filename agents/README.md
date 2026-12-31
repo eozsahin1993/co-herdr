@@ -1,27 +1,19 @@
 # Agents
 
 What Heel knows about one kind of agent is in files here that begin with its name, and that is what herdr's
-`agent start --kind` calls it. All the rest only knows herdr, git and GitHub.
+`agent start --kind` calls it. All the rest only knows herdr, git and GitHub. The files are part of Heel's program: `<kind>.rs` has
+how it's started, its models, and how to read its screen, and `mod.rs` has the list of kinds, and says for each thing what it's for.
 
-Heel is moving from shell scripts into its program, so for now a kind has two files:
-
-- **`<kind>.rs`** is for the program: its models, and how to read its screen. `mod.rs` has the list of kinds, and says for each
-  thing what it's for.
-- **`<kind>.sh`** is for the scripts that haven't moved yet: how it's started, its conversations, and what of the above they need
-  too. `load.sh` picks the file. It goes with the last of those scripts.
-
-Only Claude Code (`claude`) works today, and no other agent has been tried. The tests use made-up ones (`tests/test-agents.sh`, and
-`dashboard/src/tests/agents.rs`), which show that Heel goes by these files. They say nothing about any real agent. Another agent
+Only Claude Code (`claude`) works today, and no other agent has been tried. The tests use made-up ones
+(`dashboard/src/tests/agents.rs`), which show that Heel goes by these files. They say nothing about any real agent. Another agent
 could run leads and workers, but not the coordinator: see [what else is Claude Code's](#what-else-is-claude-codes).
 
 ## Adding one, for leads and workers
 
-It takes its two files and two lines in `mod.rs`, and nothing else in Heel has to change. As the program knows the kinds, it has to
-be built again: `dashboard/build.sh` does that in a clone of yours, and CI for everyone once it's on `main`. Two files dropped into
-an installed Heel are not enough: `settings.sh set Agent <kind>` and the start of a lead refuse a kind that the program doesn't know,
+It takes its file and two lines in `mod.rs`, and nothing else in Heel has to change. As the program knows the kinds, it has to
+be built again: `dashboard/build.sh` does that in a clone of yours, and CI for everyone once it's on `main`. A file dropped into
+an installed Heel is not enough: `settings.sh set Agent <kind>` and the start of a lead refuse a kind that the program doesn't know,
 and `quiet.sh` says so of a lead that already runs on one.
-
-### In the program
 
 Write `<kind>.rs` with a type that is an `Agent`, and look at `claude.rs` for how. In `mod.rs` it needs its line `mod <kind>;` and its
 place in the list `ALL`. The compiler says what is missing. What has an answer in `mod.rs` can be left out.
@@ -45,23 +37,13 @@ place in the list `ALL`. The compiler says what is missing. What has an answer i
 
 It asks the agent with what `dashboard/src/ask/` has, which ends it after a while.
 
-### For the scripts
-
-Write `<kind>.sh` with these, and look at `claude.sh`. What is in both files has to say the same: the tests in `claude.rs` run both.
-
-| Name | What it's for |
-|---|---|
-| `agent_name` | as `name` |
-| `agent_check_model <model, or nothing> <effort, or nothing>` | as `check`: prints what the user should know, and fails with the reason if the agent has no such effort. Nothing is started then |
-| `agent_clean_env` | as `not_for_others`: takes them out. `:` if nothing |
-
 ### With the real one
 
 Then a project's leads and workers run on it with the setting `Agent`
 (`settings.sh set Agent <kind>`, or `--shared set` for all projects). Agents already running aren't affected: each is
 read by the kind herdr says it is.
 
-Find out with the real agent, as the scripts can't make up for these:
+Find out with the real agent, as Heel can't make up for these:
 - **Waiting.** Leads and workers wait for CI and each other with a background command
   whose end wakes them. An agent that isn't woken has to wait inside its turn.
 - **Questions.** herdr has to show it as blocked while a question to the user is open.
@@ -93,10 +75,11 @@ says, as from an older Heel.
 ## What else is Claude Code's
 
 - **The coordinator and the general session** run only on Claude Code: they need Remote
-  Control, a role as system prompt, and, if the project asks, compaction at a set size. How they
-  are started and continued is in `claude.sh` too, and what it asks the user the first time (`agent_meet`). `heel` always uses
-  that file. For the program, `claude-starts.rs` has how all of Claude Code's are started, `claude-meets.rs` what it asks the user the first
-  time, and `claude-talks.rs` finds their conversations, and the sessions that have them open.
+  Control, a role as system prompt, and, if the project asks, compaction at a set size. `claude-starts.rs` has how all of Claude
+  Code's are started, `claude-meets.rs` what it asks the user the first time, and `claude-talks.rs` finds their conversations, and the
+  sessions that have them open.
+- **`bin/heel`** has Claude Code's own `claude --resume` written in. If the program is missing and can't be fetched, `heel resume
+  <name> --back <conversation>`, which herdr runs to bring a session back, still does it with that.
 - **The usage pane** shows Claude Code's numbers only. The tokens come from its logs
   (`claude-logs.rs`), the plan limits from its status line (`dashboard/status-line.sh`).
 - **`install.sh`** links the skills into `~/.claude`. The settings are in `~/.config/heel`, for any agent.

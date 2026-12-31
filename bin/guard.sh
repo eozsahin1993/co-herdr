@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Claude Code's hook for coordinators, and only for them: agents/claude.sh puts it in the
+# Claude Code's hook for coordinators, and only for them: agents/claude-starts.rs puts it in the
 # settings a coordinator is started or resumed with. It refuses changes to files, commits and
 # pushes, and says to start a lead instead, so that a coordinator holds to its role. Its
 # subagents are held to it too.

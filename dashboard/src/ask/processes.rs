@@ -56,3 +56,73 @@ fn proc() -> PathBuf {
     }
     std::env::var_os("HEEL_PROC").filter(|folder| !folder.is_empty()).map_or_else(|| "/proc".into(), PathBuf::from)
 }
+
+/// The process group of this program: it's in front in the pane where someone has typed the command that this is.
+pub fn group() -> i64 {
+    #[cfg(test)]
+    if let Some(group) = crate::world::group() {
+        return group;
+    }
+    // SAFETY: it only asks for a number, and never fails.
+    unsafe { libc::getpgrp() }.into()
+}
+
+/// Whether that process has started within the last minute. None if that can't be told.
+pub fn is_new(process: i64) -> Option<bool> {
+    is_below_a_minute(&run("ps", &["-o", "etime=", "-p", &process.to_string()]).ok()?)
+}
+
+/// By what ps says, such as 00:42, 05:12 or 2-00:05:12.
+fn is_below_a_minute(age: &str) -> Option<bool> {
+    let (minutes, _) = age.rsplit_once(':')?;
+    Some(!minutes.contains(|c: char| ('1'..='9').contains(&c)))
+}
+
+/// Whether that process is there, and one that this program may end.
+pub fn is_there(process: i64) -> bool {
+    tell(process, 0)
+}
+
+/// Asks that process to end, as closing its terminal does. False if it's gone, or can't be told.
+pub fn end(process: i64) -> bool {
+    tell(process, libc::SIGTERM)
+}
+
+fn tell(process: i64, signal: libc::c_int) -> bool {
+    // 0 and all below it are whole groups, and 1 has started all others.
+    let Some(process) = libc::pid_t::try_from(process).ok().filter(|process| *process > 1) else { return false };
+    #[cfg(test)]
+    if let Some(heard) = crate::world::hears(process, signal) {
+        return heard;
+    }
+    // SAFETY: a signal to one process. 0 only asks whether it's there.
+    unsafe { libc::kill(process, signal) == 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    /// With the real ps.
+    #[test]
+    fn a_process_that_has_just_started_is_new() {
+        let mut one = Command::new("sleep").arg("60").spawn().unwrap();
+        assert_eq!(is_new(one.id().into()), Some(true));
+        one.kill().unwrap();
+        one.wait().unwrap();
+        assert_eq!(is_new(one.id().into()), None);
+        for (age, is_new) in [
+            ("   00:00\n", Some(true)),
+            ("00:59", Some(true)),
+            ("01:00", Some(false)),
+            ("05:12", Some(false)),
+            ("90:00", Some(false)),
+            ("02:00:00", Some(false)),
+            ("3-00:00:01", Some(false)),
+            ("", None),
+        ] {
+            assert_eq!(is_below_a_minute(age), is_new, "{age}");
+        }
+    }
+}

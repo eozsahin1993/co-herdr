@@ -1,6 +1,6 @@
 //! git: the repository, its worktrees and branches, and what the skills keep with a branch in its settings.
 
-use super::{Result, Why, DAY};
+use super::{Failed, Result, Why, DAY};
 use crate::shared::topic::Branch;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -187,6 +187,62 @@ impl At<'_> {
     pub fn commits_beyond(&self, those: &[&str], these: &[&str]) -> Result<Vec<String>> {
         let log = self.run(&[&["log", "--oneline"], these, &["--not"], those].concat())?;
         Ok(log.lines().map(str::to_owned).collect())
+    }
+
+    /// Its worktrees, as git lists them: the first one is the main checkout.
+    pub fn worktrees(&self) -> Result<String> {
+        self.run(&["worktree", "list", "--porcelain"])
+    }
+
+    /// The git folder that all worktrees of the repository share.
+    pub fn common(&self) -> Result<String> {
+        let common = self.run(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+        Ok(common.trim_end_matches('\n').to_owned())
+    }
+
+    /// The same, and None outside a repository, or without git. It fails if git can't tell, as when it gives no answer, or when it
+    /// doesn't read a repository because it's another user's.
+    pub fn repo(&self) -> Result<Option<String>> {
+        if !super::has("git") {
+            return Ok(None);
+        }
+        // In English, as only its words say which of these it is.
+        let args = ["LC_ALL=C", "git", "-C", self.0, "rev-parse", "--path-format=absolute", "--git-common-dir"];
+        match super::run("env", &args) {
+            Ok(common) => Ok(Some(common.trim_end_matches('\n').to_owned())),
+            // That of a worktree whose repository is gone goes on with the path to that.
+            Err(failed) if failed.says("not a git repository (or any") => Ok(None),
+            Err(failed) => Err(Failed::new("git rev-parse", failed.why)),
+        }
+    }
+
+    /// Whether there is a branch of that name here.
+    pub fn has(&self, branch: &str) -> bool {
+        self.run(&["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok()
+    }
+
+    /// Where it gets from what others did. None if it was made here.
+    pub fn origin(&self) -> Option<String> {
+        let url = self.run(&["remote", "get-url", "origin"]).ok()?;
+        Some(url.trim_end_matches('\n').to_owned())
+    }
+
+    /// The branch of its remote that new ones begin at. A repository made here, not cloned, doesn't know which one it is: then it's
+    /// main, or the one that is checked out where there is no main.
+    pub fn default_branch(&self) -> String {
+        let of = |name: &str| {
+            let branch = self.run(&["symbolic-ref", "--quiet", "--short", name]).ok()?;
+            let branch = branch.trim_end_matches('\n');
+            Some(branch.strip_prefix("origin/").unwrap_or(branch).to_owned()).filter(|branch| !branch.is_empty())
+        };
+        let known = of("refs/remotes/origin/HEAD").or_else(|| if self.has("main") { None } else { of("HEAD") });
+        known.unwrap_or("main".to_owned())
+    }
+
+    /// Whether that is a worktree of its own, not the main checkout. False outside a repository.
+    pub fn is_linked(&self) -> bool {
+        let folders = self.run(&["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]);
+        folders.is_ok_and(|both| both.trim_end_matches('\n').split_once('\n').is_some_and(|(its, common)| its != common))
     }
 
     /// The branch that a worktree is on, and None on none.

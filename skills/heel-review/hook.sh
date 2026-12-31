@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Claude Code's hook that ends a review: agents/claude.sh gives it to each session that Heel starts.
+# Claude Code's hook that ends a review: agents/claude-starts.rs gives it to each session that Heel starts.
 # It runs when a subagent or a turn ends, however that happens, and reads JSON on stdin. review.sh has
 # written down which reviews run, and printed the id of each: the subagent that has it in its transcript
 # is the reviewer. So one that a lead does by itself, without a reviewer, counts for nothing.

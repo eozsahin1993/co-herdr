@@ -2,7 +2,7 @@
 
 mod texts;
 
-use super::logic::Page;
+use super::logic::{Claudes, Page};
 
 pub fn page(page: Page, has_colors: bool) -> String {
     let lines = text(page).concat();
@@ -57,4 +57,12 @@ fn colored(line: &str, is_first: bool) -> String {
 
 pub fn unknown(word: &str) -> String {
     format!("heel: there is no command {word}. See: heel help")
+}
+
+pub fn in_claude(what: Claudes) -> &'static str {
+    match what {
+        Claudes::Kickoff => "to start a lead for a topic, type /heel kickoff <topic> in Claude, in the coordinator's session",
+        Claudes::Cleanup => "to clean up a topic, type /heel cleanup in Claude, in its lead's session, or in the coordinator's for every finished one",
+        Claudes::Yourself => "to have the coordinator do something itself, type /heel yourself <task> in its session, in Claude",
+    }
 }

@@ -61,14 +61,15 @@ impl Empty {
         is_it.then(|| Empty { rows: before.0[at..].to_vec(), above: before.0[..at].to_vec() })
     }
 
-    /// One that was learned elsewhere, as its text. What a new pane says first isn't in there.
-    pub fn of(text: &str) -> Option<Self> {
-        let Rows(rows) = Rows::new(text);
-        (!rows.is_empty()).then_some(Empty { rows, above: vec![] })
+    /// The one of these lines, without anything above it.
+    #[cfg(test)]
+    pub fn of(text: &str) -> Self {
+        Empty { rows: Rows::new(text).0, above: vec![] }
     }
 
-    pub fn text(&self) -> String {
-        self.rows.join("\n")
+    #[cfg(test)]
+    pub fn rows(&self) -> &[String] {
+        &self.rows
     }
 
     /// Whether that is how the pane ends now.
@@ -84,6 +85,18 @@ fn is_with_x(prompt: &str, line: &str) -> bool {
         let (left, right) = prompt.split_at(at);
         line.strip_prefix(left).and_then(|typed| typed.strip_suffix(right)).is_some_and(|typed| typed.contains('x'))
     })
+}
+
+/// Whether a command that begins like that, and has that in it, was typed in a pane and its shell hasn't read it yet. Then it's the last
+/// thing there. Or it has a line for itself, from before the first prompt, and what the shell says while it starts comes below. Once it's
+/// read, it's there again, behind a prompt, which can have something on the right too. None if there is no such command.
+pub fn is_waiting(text: &str, begins: &str, has: &str) -> Option<bool> {
+    let rows: Vec<&str> = text.lines().map(|row| row.trim_end_matches(is_space)).filter(|row| !row.is_empty()).collect();
+    let begins_at = |row: &str| row.find(begins).filter(|from| row[*from..].contains(has));
+    let (at, from) = rows.iter().enumerate().rev().find_map(|(at, row)| Some((at, begins_at(row)?)))?;
+    // An agent that ends can say it too, below a line that leads to it.
+    let is_said = at > 0 && rows[at - 1].ends_with(':');
+    Some(at + 1 == rows.len() || from == 0 && !is_said)
 }
 
 /// Whether all there is in a pane comes from herdr, which typed that command there, and got that answer: nothing else, but the same

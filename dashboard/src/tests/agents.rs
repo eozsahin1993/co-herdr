@@ -1,5 +1,5 @@
-//! Two made-up kinds of agent, for the tests: that all goes by what agents/ says of each. No real agent works this way. And what
-//! agents/claude.sh says, for as long as scripts still go by it: the program has to say the same.
+//! Two made-up kinds of agent, for the tests: that all goes by what agents/ says of each. No real agent works this way. And bash,
+//! for what has to be the same there.
 
 use crate::agents::{Agent, Runs, Start, Topic};
 use crate::ask::{Group, Result};
@@ -101,13 +101,10 @@ impl Agent for Bare {
     }
 }
 
-/// How that ends in shell, with the functions of claude.sh there, `args` from $1 on, and that to read. In a made-up world its home
-/// folder is that of the world.
+/// How that ends in bash, with `args` from $1 on, and that to read. In a made-up world its home folder is that of the world.
 pub fn shell(script: &str, args: &[&str], input: &str) -> (bool, String) {
-    let load = concat!(env!("CARGO_MANIFEST_DIR"), "/../agents/load.sh");
-    let script = format!("set -euo pipefail; source \"$0\"; use_agent claude; {script}");
     let mut bash = Command::new("bash");
-    bash.args(["-c", &script, load]).args(args).env("HOME", crate::home());
+    bash.args(["-c", &format!("set -euo pipefail; {script}"), "bash"]).args(args).env("HOME", crate::home());
     let mut bash = bash.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     let (mut stdin, input) = (bash.stdin.take().unwrap(), input.to_owned());
     thread::spawn(move || drop(stdin.write_all(input.as_bytes()))); // it may end before it has read all

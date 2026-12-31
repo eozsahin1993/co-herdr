@@ -78,7 +78,7 @@ pub fn repo_number() -> Result<u32> {
 }
 
 /// As POSIX says it for cksum.
-fn checksum(text: &[u8]) -> u32 {
+pub fn checksum(text: &[u8]) -> u32 {
     let length =
         std::iter::successors(Some(text.len()), |left| Some(left >> 8)).take_while(|left| *left > 0).map(|left| left as u8);
     let add = |sum: u32, byte: u8| {

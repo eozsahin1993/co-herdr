@@ -143,7 +143,6 @@ impl Agent for Claude {
 
 /// Whether its input box, on a screen read with its colors, holds text of the user's that isn't sent yet. The box is what's between
 /// the last two lines. What they type has no color, and Claude's own hints do.
-#[cfg_attr(not(test), allow(dead_code, reason = "for bin/resume.sh, once that has moved"))]
 pub fn has_typed(screen: &str) -> bool {
     let (mut inside, mut text) = (String::new(), String::new());
     for line in screen.replace('\r', "").lines() {
@@ -257,7 +256,6 @@ fn option(line: &str) -> Option<&str> {
     from.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(". ").then_some(from)
 }
 
-/// claude.sh has some of the same in shell, for the scripts that haven't moved. Both are held to the same here.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,6 +270,7 @@ mod tests {
     #[test]
     fn only_a_job_that_is_counted_below_the_input_box_runs() {
         let long = "2 shells\n".repeat(20_000);
+        let in_shell = concat!(env!("CARGO_MANIFEST_DIR"), "/../agents/claude.sh");
         for (screen, runs) in [
             (screen("", "", "  ⏵⏵ auto mode on · 1 shell · ↓ to manage"), true),
             (screen("", "", "\n\n  ⏵⏵ auto mode on · 12 shells"), true),
@@ -303,7 +302,8 @@ mod tests {
         ] {
             let end = &screen[screen.char_indices().rev().nth(300).map_or(0, |(at, _)| at)..];
             assert_eq!(Claude.shows_job(&screen), runs, "{end}");
-            assert_eq!(shell("agent_shows_background_job", &[], &screen).0, runs, "in shell: {end}");
+            // And for a wait-agent.sh from before an update.
+            assert_eq!(shell(r#"source "$1"; agent_shows_background_job"#, &[in_shell], &screen).0, runs, "in shell: {end}");
         }
     }
 
@@ -334,7 +334,6 @@ mod tests {
                 (format!("no box\n{inside}\n"), false),
             ] {
                 assert_eq!(has_typed(&screen), typed, "{screen:?}");
-                assert_eq!(shell("agent_has_typed", &[], &screen).0, typed, "in shell: {screen:?}");
             }
         }
     }
@@ -362,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn what_becomes_of_a_model_and_an_effort_is_said_the_same() {
+    fn what_becomes_of_a_model_and_an_effort_is_said() {
         let yes = |note: &str| Runs::Yes(note.to_owned());
         let no = |why: &str| Runs::No(why.to_owned());
         let unknown = "Warning: Unknown --effort value 'hihg' — ignoring it and using the default effort.";
@@ -397,12 +396,8 @@ mod tests {
             ("haiku", "", "Effort isn't used on haiku", yes("")),
         ] {
             assert_eq!(becomes(model, effort, told), runs, "{told}");
-            let script = "claude() { printf '%s\\n' \"$ANSWER\" >&2; }; ANSWER=$3; agent_check_model \"$1\" \"$2\"";
-            let (Runs::Yes(words) | Runs::No(words)) = &runs;
-            assert_eq!(shell(script, &[model, effort, told], ""), (matches!(runs, Runs::Yes(_)), words.clone()), "{told}");
         }
-        let least = shell("echo $agent_least_compact", &[], "").1;
-        assert_eq!(least.parse().ok(), Claude.least_compact());
+        assert_eq!(Claude.least_compact(), Some(100_000));
     }
 
     /// Nobody waits for a session that isn't answered, nor is anything asked that could cost tokens.

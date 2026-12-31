@@ -9,7 +9,7 @@ use crate::system::load;
 use crate::text::clean;
 use serde_json::Number;
 
-/// In a line of herdr's config, if sidebar.sh put the limits in herdr's own bar. Whatever the command was called then.
+/// In a line of herdr's config, if `heel sidebar` put the limits in herdr's own bar. Whatever the command was called then.
 const BAR: [&str; 2] = ["/.local/bin/", " bar\""];
 const TYPES: [&str; 10] = ["feat-", "fix-", "docs-", "chore-", "test-", "refactor-", "perf-", "ci-", "build-", "style-"];
 

@@ -93,7 +93,13 @@ uninstall() {
 
   # herdr first: its key and its bar would go on calling what is gone.
   remove_key "$tmp" || echo "The key is still in herdr's config, as $why: take it out by hand"
-  if has_look; then "$sidebar" --remove || true; fi
+  # That needs Heel's program, which can be missing. So what counts is whether it's gone, whatever the reason.
+  if has_look; then
+    "$sidebar" --remove || true
+    if has_look; then
+      echo "Heel's look is still in $(short "$herdr_config"), and herdr goes on running \"heel bar\" for it. Take it out by hand: the lines from \"# Heel: names only\" to \"panel_bg\". Then run: herdr server reload-config"
+    fi
+  fi
   reload_config
   if has_plugin; then herdr plugin uninstall "$plugin_id" >/dev/null || echo "herdr still has the plugin. To take it away: herdr plugin uninstall $plugin_id"; fi
   rm -rf "$tmp"

@@ -55,6 +55,11 @@ impl Beside {
 
 /// Starts one that goes on when this program and whoever started that are gone. What it says is added to that file.
 pub fn outlives(log: &Path, command: &str, args: &[&str]) -> Result<Beside> {
+    outlives_in(None, log, command, args)
+}
+
+/// The same in another folder than this one.
+pub fn outlives_in(folder: Option<&Path>, log: &Path, command: &str, args: &[&str]) -> Result<Beside> {
     let what = named(command, args);
     let open = || -> io::Result<(File, File)> {
         create_dir_all(log.parent().unwrap_or(log))?;
@@ -64,6 +69,7 @@ pub fn outlives(log: &Path, command: &str, args: &[&str]) -> Result<Beside> {
     let (out, words) = open().map_err(|error| Failed::new(log.to_string_lossy(), Why::Broken(error.to_string())))?;
     let mut command = Command::new(command);
     command.args(args).stdout(out).stderr(words);
+    folder.map(|folder| command.current_dir(folder));
     // As nohup does it: a terminal that is closed ends all in it that hears it.
     let deaf = || {
         if unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) } == libc::SIG_ERR {
@@ -75,6 +81,19 @@ pub fn outlives(log: &Path, command: &str, args: &[&str]) -> Result<Beside> {
     // SAFETY: signal is allowed between fork and exec, and nothing else is done there.
     unsafe { command.pre_exec(deaf) };
     starts(&mut command, what)
+}
+
+/// Does that with each of them, all at the same time, and waits until it's done with the last one.
+pub fn side_by_side<T: Send>(all: Vec<T>, work: impl Fn(T) + Sync) {
+    // The made-up world of a test is that of its own thread, so there it's one after the other.
+    if cfg!(test) {
+        return all.into_iter().for_each(work);
+    }
+    std::thread::scope(|scope| {
+        for one in all {
+            scope.spawn(|| work(one));
+        }
+    });
 }
 
 fn starts(command: &mut Command, what: String) -> Result<Beside> {

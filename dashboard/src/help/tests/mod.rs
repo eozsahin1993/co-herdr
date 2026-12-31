@@ -83,11 +83,12 @@ fn optional_parts_are_said_in_words() {
 /// Not --general, which init does anyway, and not what only Claude's own scripts pass.
 #[test]
 fn every_flag_is_in_the_help() {
-    let (heel, init, name) = (file("bin/heel"), help("init"), help("name"));
+    let (words, init, name) = (file("dashboard/src/init/logic.rs"), help("init"), help("name"));
     let (commands, settings) = (file("docs/commands.md"), file("docs/settings.md"));
-    let flags: Vec<&str> =
-        heel.lines().filter_map(|line| line.strip_prefix("    --")?.split_once(')')).map(|(flag, _)| flag).collect();
-    assert!(flags.contains(&"message-color"), "found no flags in bin/heel");
+    // What it was called before isn't in the help.
+    let flags = words.split('"').filter_map(|word| word.strip_prefix("--")).filter(|flag| !["help", "workers"].contains(flag));
+    let flags: Vec<&str> = flags.collect();
+    assert!(flags.contains(&"message-color") && flags.contains(&"no-repo"), "found no flags in it: {flags:?}");
     for flag in flags.into_iter().filter(|flag| *flag != "general") {
         assert!(init.contains(&format!("  --{flag} ")), "heel help init lacks --{flag}");
         assert!(flag == "no-general" || name.contains(&format!("  --{flag} ")), "heel help name lacks --{flag}");

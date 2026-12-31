@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Claude Code's hook for the turns of a lead or a worker, and the only one it gets from Heel besides
-# the coordinator's guard: agents/claude.sh gives it to each session it starts. It reads JSON on stdin.
+# the coordinator's guard: agents/claude-starts.rs gives it to each session it starts. It reads JSON on stdin.
 # First the heel-review skill's hook.sh has its say, as a review may have ended. Then it writes down
 # what dashboard/src/shared/turn.rs describes, in $TURN_FILE. Without that, as in a coordinator, there is only the first.
 #

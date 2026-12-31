@@ -308,28 +308,13 @@ mod tests {
     use super::super::claude::Claude;
     use super::super::Agent as _;
     use super::*;
-    use crate::world::{shell, World};
+    use crate::world::World;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
-    /// How claude.sh has it, with that called. What it says on the side is for the user. The program that it would have write the theme
-    /// is the real one, so it's left out: call this one after that of the program, which has written it by then.
-    fn in_shell(call: &str, args: &[&str]) -> Start {
-        let script = format!(
-            r#"data=$HOME/heel prompt_file="$HOME/the role"; source() {{ program=/usr/bin/true; }}
-            {{ {call}; }} 2>"$HOME/said"; jq -nc '$ARGS.positional' --args -- "${{agent_args[@]}}""#
-        );
-        let (went, args) = shell(&script, args, "");
-        let said = fs::read_to_string(crate::home().join("said")).unwrap();
-        assert!(went, "{call} {args:?}: {said}");
-        Start { args: serde_json::from_str(&args).unwrap(), notes: said.lines().map(str::to_owned).collect() }
-    }
-
     /// The script of the status line, or one that fails.
     fn has_status_line(w: &World, script: &str) {
-        w.write("heel/dashboard/status-line.sh", &format!("#!/bin/sh\n{script}\n"));
-        let file = w.folder().join("heel/dashboard/status-line.sh");
-        fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+        w.script("heel/dashboard/status-line.sh", &format!("#!/bin/sh\n{script}\n"));
     }
 
     const ITS_LINE: &str = r#"[ "$1" = --settings ] || exit 1
@@ -428,23 +413,114 @@ mod tests {
         }
     }
 
+    /// Its --settings, taken out of what it's started with.
+    fn settings_of(start: &mut Start) -> Value {
+        let at = start.args.iter().position(|arg| arg == "--settings").unwrap() + 1;
+        serde_json::from_str(&std::mem::replace(&mut start.args[at], "{}".to_owned())).unwrap()
+    }
+
+    /// The hook of that script here, for so many seconds.
+    fn runs(name: &str, seconds: u32) -> Value {
+        json!({"type": "command", "command": format!("'{}/{name}'", crate::clone().display()), "timeout": seconds})
+    }
+
+    /// What wakes a coordinator or a general session after a restart.
+    fn wakes() -> Value {
+        json!([{"hooks": [{
+            "type": "command",
+            "command": format!("'{}/skills/heel-watch/hook.sh' begun", crate::clone().display()),
+            "timeout": 180,
+            "asyncRewake": true,
+            "rewakeSummary": "Heel: herdr was restarted, so this goes on",
+        }]}])
+    }
+
+    /// Those of a coordinator that has nothing special, and no status line.
+    fn plain_coordinator(agent: &str) -> Value {
+        let (guard, on) = (runs("bin/guard.sh", 10), json!([{"hooks": [runs("skills/heel-watch/hook.sh", 20)]}]));
+        json!({
+            "enableArtifact": false,
+            "permissions": lighter()["permissions"],
+            "skillOverrides": lighter()["skillOverrides"],
+            "env": {"HEEL_REVIEW_HOOK": "1", "TURN_START": format!(r#"["heel","resume","{agent}","--back","<conversation>"]"#)},
+            "hooks": {
+                "PreToolUse": [{"matcher": "Bash|Monitor|Edit|Write|NotebookEdit", "hooks": [guard]}],
+                "UserPromptSubmit": [{"hooks": [guard]}],
+                "SubagentStop": on, "Stop": on, "StopFailure": on, "Interrupt": on, "SessionEnd": on,
+                "PostToolUse": [{"matcher": "TaskStop", "hooks": [runs("skills/heel-watch/hook.sh", 20)]}],
+                "SessionStart": wakes(),
+            },
+        })
+    }
+
+    const PLAIN: Coordinator = Coordinator {
+        name: "a",
+        agent: "a-coord",
+        folder: "/code/x",
+        mode: "auto",
+        role: "/the role",
+        compact: None,
+        color: "",
+        model: "",
+        effort: "",
+    };
+
     #[test]
-    fn a_coordinator_starts_as_from_the_shell() {
+    fn a_coordinator_starts_with_all_that_its_project_says() {
         let w = World::new();
         has_status_line(&w, ITS_LINE);
-        let role = w.folder().join("the role");
-        for (name, agent, mode, compact, color, model, effort) in [
-            ("web", "web-coord", "auto", None, "", "", ""),
-            ("web-coord", "web-coord", "acceptEdits", Some(150_000), "theme", "opus", "high"),
-            ("a", "a-coord", "manual", Some(100_000), "off", "", "max"),
+        let args = |name: &str, mode: &str, more: &[&str]| {
+            let args = ["--remote-control", name, "--name", name, "--permission-mode", mode];
+            words(&[&args, &["--append-system-prompt-file", "/the role", "--settings", "{}"][..], more].concat())
+        };
+        let compacts = |at: u64| json!({"autoCompactWindow": at, "env": {"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": at.to_string()}});
+        let mut with_all = compacts(150_000);
+        merge(&mut with_all, json!({"theme": "custom:heel-theme", "maxProseWidth": 90}));
+        for (its, args, more) in [
+            (PLAIN, args("a", "auto", &[]), json!({})),
+            (
+                Coordinator {
+                    name: "web-coord",
+                    agent: "web-coord",
+                    mode: "acceptEdits",
+                    compact: Some(150_000),
+                    color: "theme",
+                    model: "opus",
+                    effort: "high",
+                    ..PLAIN
+                },
+                args("web-coord", "acceptEdits", &["--model", "opus", "--effort", "high"]),
+                with_all,
+            ),
+            (
+                Coordinator { mode: "manual", compact: Some(100_000), color: "off", effort: "max", ..PLAIN },
+                args("a", "manual", &["--effort", "max"]),
+                compacts(100_000),
+            ),
         ] {
-            let role = role.to_str().unwrap();
-            let its = Coordinator { name, agent, folder: "/code/x", mode, role, compact, color, model, effort };
-            let at = compact.map(|at| at.to_string()).unwrap_or_default();
-            let start = coordinator(&its);
-            let shell = in_shell(r#"agent_coordinator_args "$@""#, &[name, "/code/x", mode, &at, color, model, effort, agent]);
-            assert_eq!(start, shell);
+            let mut start = coordinator(&its);
+            let mut settings = plain_coordinator(its.agent);
+            merge(&mut settings, json!({"statusLine": {"padding": 1, "type": "command", "command": "/code/x"}}));
+            merge(&mut settings, more);
+            assert_eq!(settings_of(&mut start), settings);
+            assert_eq!((start.args, start.notes), (args, vec![]));
         }
+    }
+
+    #[test]
+    fn a_coordinator_goes_without_what_its_role_never_uses() {
+        let its = lighter();
+        let deny = "Workflow, ReportFindings, ScheduleWakeup, Agent(claude-code-guide), Agent(statusline-setup), Agent(Plan)";
+        assert_eq!(its["permissions"], json!({"deny": deny.split(", ").collect::<Vec<_>>()}));
+        let its_own = "claude-api claude-approvals claude-in-chrome code-review dataviz eval-builder fewer-permission-prompts init \
+                       keybindings-help loop plugin-authoring run schedule security-review ship-local simplify steward update-config \
+                       workflow-authoring";
+        let of_the_site = "android-widget-builder built-in-browser chrome-browser computer-use deep-research docs docx \
+                           google-workspace import-memory iphone-widget-builder morning pdf pptx skill-creator xlsx";
+        let of_the_site = of_the_site.split(' ').map(|name| format!("anthropic-skills:{name}"));
+        let skills: Map<String, Value> =
+            its_own.split(' ').map(str::to_owned).chain(of_the_site).map(|name| (name, json!("name-only"))).collect();
+        assert_eq!(its["skillOverrides"], Value::Object(skills));
     }
 
     #[test]
@@ -453,32 +529,37 @@ mod tests {
         let twice = "echo '{}'; echo '{}'";
         for line in ["exit 0", "exit 3", "echo '{}'; exit 3", "echo no JSON", "echo '{} no JSON'", "echo '[1]'", twice] {
             has_status_line(&w, line);
-            let its = Coordinator {
-                name: "a",
-                agent: "a-coord",
-                folder: "/code/x",
-                mode: "auto",
-                role: "r",
-                compact: None,
-                color: "",
-                model: "",
-                effort: "",
-            };
-            let start = coordinator(&its);
-            assert!(start.args.iter().any(|arg| arg.contains("bin/guard.sh")), "{line}: {:?}", start.args);
-            let shell =
-                in_shell(r#"prompt_file=r; agent_coordinator_args "$@""#, &["a", "/code/x", "auto", "", "", "", "", "a-coord"]);
-            assert_eq!(start, shell, "{line}");
+            let mut start = coordinator(&PLAIN);
+            assert_eq!(settings_of(&mut start), plain_coordinator("a-coord"), "{line}");
         }
     }
 
     #[test]
-    fn a_general_session_starts_as_from_the_shell() {
+    fn a_general_session_knows_its_coordinator_and_how_to_keep_up() {
         let _w = World::new();
-        for (name, of, base, color) in [("web-general", "web", "main", "theme"), ("a", "b", "", ""), ("a", "b", "x/y", "pink")] {
-            let start = general(name, of, "auto", base, color);
-            let shell = in_shell(r#"agent_general_args "$@""#, &[name, of, "auto", base, color]);
-            assert_eq!(start, shell);
+        let update = " You run in your own worktree, which falls behind: before you answer about the code, bring it up to date by running: git fetch -q && git merge --ff-only origin/main.";
+        let look = json!({"theme": "custom:heel-theme", "maxProseWidth": 90});
+        let pink = "heel: Message color in the project's settings isn't off or theme: pink. Going without";
+        for (name, of, base, color, update, look, notes) in [
+            ("web-general", "web", "main", "theme", update, look, vec![]),
+            ("a", "b", "", "", "", json!({}), vec![]),
+            ("a", "b", "", "pink", "", json!({}), vec![pink.to_owned()]),
+        ] {
+            let mut start = general(name, of, "manual", base, color);
+            let mut settings = json!({
+                "env": {"TURN_START": format!(r#"["heel","resume","{of}-general","--back","<conversation>"]"#)},
+                "hooks": {"Stop": [{"hooks": [runs("skills/heel-watch/hook.sh", 20)]}], "SessionStart": wakes()},
+            });
+            merge(&mut settings, look);
+            assert_eq!(settings_of(&mut start), settings);
+            let role = format!(
+                "You are the general session for {of}, for the user's questions and research from the phone: about the project or not. \
+                 Answer and look things up yourself.{update} Don't change the project's files: anything to build or fix goes to the \
+                 coordinator, the Claude session named {of}, which you reach with ListAgents and SendMessage. Keep replies short."
+            );
+            let args = ["--remote-control", name, "--name", name, "--permission-mode", "manual"];
+            let args = words(&[&args, &["--append-system-prompt", &role, "--settings", "{}"][..]].concat());
+            assert_eq!((start.args, start.notes), (args, notes));
         }
     }
 
@@ -487,23 +568,16 @@ mod tests {
         let w = World::new();
         w.write(".claude/themes", "a file");
         let start = general("a", "b", "auto", "", "theme");
-        let shell = in_shell(r#"agent_general_args a b auto "" theme"#, &[]);
-        assert_eq!(start.args, shell.args);
-        assert_eq!((start.notes.len(), start.notes.last()), (2, shell.notes.last()));
+        assert_eq!(start.args, general("a", "b", "auto", "", "").args);
         assert!(start.notes[0].starts_with("heel: couldn't write Claude's theme: "), "{}", start.notes[0]);
+        let why = "heel: the theme for Message color isn't there, so going without: in a terminal, run Heel's install.sh again";
+        assert_eq!(start.notes[1..], [why]);
     }
 
     #[test]
-    fn it_goes_on_as_from_the_shell() {
-        let script =
-            r#"printf '%s\n' "${agent_resume_args[@]}" "$1" "$(agent_resume_command "$1")" "$(agent_found_nothing "$1")""#;
-        let mut here = Claude.resumes("a-1").unwrap();
-        here.extend([resume_command("a-1"), found_nothing("a-1")]);
-        assert_eq!(shell(script, &["a-1"], ""), (true, here.join("\n")));
-        // What it's told to take out of the environment is what the shell takes out.
-        let names = Claude.not_for_others().join(" ");
-        let script = r#"for name in $1 MINE; do export "$name=1"; done; agent_clean_env; for name in $1 MINE; do echo "${!name-gone}"; done"#;
-        assert_eq!(shell(script, &[&names], ""), (true, "gone\ngone\n1".to_owned()));
-        assert_eq!(shell(r#"echo "$agent_name""#, &[], ""), (true, Claude.name().to_owned()));
+    fn it_goes_on_by_the_id_of_its_conversation() {
+        assert_eq!(Claude.resumes("a-1").unwrap(), ["--resume", "a-1"]);
+        assert_eq!(resume_command("a-1"), "claude --resume a-1");
+        assert_eq!(found_nothing("a-1"), "No conversation found with session ID: a-1");
     }
 }

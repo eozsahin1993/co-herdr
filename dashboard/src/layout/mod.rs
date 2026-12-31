@@ -8,6 +8,7 @@ mod view;
 use crate::ask::{herdr, lock};
 use crate::shared::coordinator::Coordinator;
 use crate::shared::pane::{Layout, Pane};
+use crate::shared::prompt::Empty;
 use crate::start::{end, Stop};
 use crate::{coordinator, print};
 use logic::{Call, Cant, Place, Screen, Where};
@@ -28,17 +29,41 @@ pub fn run(words: &[&str]) -> ! {
 
 /// Opens that one for whoever shows it as a list too, and says what came of it.
 pub fn open(screen: Screen, say: Say) {
+    tells(say, |say| lay_out(&["--only", screen.name()], say));
+}
+
+/// Opens what is missing beside the coordinator of that workspace, once `heel resume` has brought it back. `empty` is how it has seen an
+/// empty prompt look here. False if that can't be done.
+pub fn again(space: &str, empty: Option<&Empty>, say: Say) -> bool {
+    let of = || coordinator::of(Some(space)).map_err(|no| Stop::from(view::no(&no)));
+    tells(say, |say| opens(&of()?, None, empty, say))
+}
+
+/// Opens them beside one that has just started in that pane, in that folder. What it does isn't said, only what went wrong.
+pub fn beside(pane: &str, folder: &str, no_repo: bool) -> Result<(), String> {
+    let call = Call { place: Where::Beside { pane, folder, no_repo }, only: None };
+    let done = find(&call, &mut |_| {}).and_then(|at| opens(&at, None, None, &mut |_| {}));
+    done.map_err(|Stop(why, _)| format!("layout: {why}"))
+}
+
+fn tells(say: Say, work: impl FnOnce(Say) -> Done) -> bool {
     let mut says = |line: &str| say(&format!("layout: {line}"));
-    if let Err(Stop(why, _)) = lay_out(&["--only", screen.name()], &mut says) {
-        says(&why);
+    let done = work(&mut says);
+    if let Err(Stop(why, _)) = &done {
+        says(why);
     }
+    done.is_ok()
 }
 
 fn lay_out(words: &[&str], say: Say) -> Done {
     let call = logic::call(words).ok_or_else(|| Stop(view::USAGE.to_owned(), 2))?;
     let at = find(&call, say)?;
+    opens(&at, call.only, None, say)
+}
+
+fn opens(at: &Coordinator, only: Option<Screen>, empty: Option<&Empty>, say: Say) -> Done {
     // One at a time: the coordinator and the user may both run it.
-    let done = lock::unless_locked(&format!("panes-{}", at.space), || Beside::new(&at, call.only)?.opens(say))?;
+    let done = lock::unless_locked(&format!("panes-{}", at.space), || Beside::new(at, only, empty)?.opens(say))?;
     done.unwrap_or_else(|| {
         say(view::BUSY);
         Ok(())
@@ -68,13 +93,15 @@ struct Beside<'a> {
     at: &'a Coordinator,
     /// The one that this is about, or else it's about both.
     only: Option<Screen>,
+    /// How an empty prompt looks here, if that is known.
+    empty: Option<&'a Empty>,
     panes: Vec<Pane>,
 }
 
 impl<'a> Beside<'a> {
-    fn new(at: &'a Coordinator, only: Option<Screen>) -> Result<Self, Stop> {
+    fn new(at: &'a Coordinator, only: Option<Screen>, empty: Option<&'a Empty>) -> Result<Self, Stop> {
         let panes = herdr::panes(&at.space).map_err(|failed| view::no_panes(&failed.why))?;
-        Ok(Beside { at, only, panes })
+        Ok(Beside { at, only, empty, panes })
     }
 
     fn of(&self, name: &str) -> Option<&str> {
@@ -138,7 +165,7 @@ impl<'a> Beside<'a> {
             }
             if !data::is_ready(pane, &self.at.folder) {
                 say(&view::other(screen));
-            } else if data::has_nothing_typed(pane, &self.at.folder) {
+            } else if data::has_nothing_typed(pane, &self.at.folder, self.empty) {
                 data::start(pane, screen, self.at.no_repo)?;
                 again.push(screen);
             } else {
@@ -154,7 +181,7 @@ impl<'a> Beside<'a> {
         if let Some(pane) = self.of(Screen::Settings.name()) {
             say(if data::shows(pane, Screen::Settings) {
                 view::SETTINGS_ARE_THERE
-            } else if data::is_ready(pane, &self.at.folder) && data::has_nothing_typed(pane, &self.at.folder) {
+            } else if data::is_ready(pane, &self.at.folder) && data::has_nothing_typed(pane, &self.at.folder, self.empty) {
                 data::start_settings(pane)?;
                 view::SETTINGS_AGAIN
             } else {

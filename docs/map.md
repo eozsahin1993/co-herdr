@@ -11,14 +11,14 @@ still there under its old name, as a line that calls the program: `quiet.sh` is 
 
 | Where | What it does | Who runs it |
 |---|---|---|
-| `bin/heel` | the command: starts a coordinator, or hands on to the script for `init`, `resume`, `open`, `update` and so on | you, and herdr's key |
+| `bin/heel` | the command: hands on to the program, which starts a coordinator, brings one back and so on, or to a script, as for `update` | you, and herdr's key |
 | `roles/`, `skills/*/SKILL.md` | what an agent is told | the agents read them |
 | `skills/heel-kickoff/` | starts leads and workers, and keeps the queue | the coordinator, and a lead for its workers |
 | `skills/heel-watch/` | waits for turns and CI, hands over, keeps what you said of a topic, and says whether it may be merged | the coordinator and the leads. `hook.sh`: Claude Code, at each turn |
 | `skills/heel-review/` | gives a reviewer the diff, and keeps the verdict | the reviewer. `hook.sh`: Claude Code, when it ends |
 | `skills/heel-cleanup/` | removes worktrees with nothing open in them | the coordinator, and each hour by itself |
 | `bin/guard.sh` | refuses a coordinator changes, and a merge without a yes | Claude Code, before each tool of a coordinator |
-| `agents/` | all that is special about Claude Code: how it's started, its hooks, its models, its screen, its log, its theme. `.rs` is part of the program, and `.sh` is for the scripts that haven't moved | the program, and every script that starts or reads an agent |
+| `agents/` | all that is special about Claude Code: how it's started, its hooks, its models, its screen, its log, its theme | the program |
 | `dashboard/*.sh` | gets or builds the program, and calls it for the panes, the status line and herdr's sidebar | `bin/heel`, `install.sh` |
 | `dashboard/src/` | the program: `heel report`, `usage` and `settings`, herdr's bar, `settings.sh`, and the scripts that have moved | the panes, every script that needs a setting, and the scripts that have moved |
 | `install.sh`, `get.sh`, `bin/version.sh` | install and update | you |
@@ -68,7 +68,7 @@ drawn. The rest is in folders, and each may know only some of the others: `tests
 | `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does. It reads and changes the files `turns/`, `state/queue.<id>.json` and `state/reviews/` too, and starts what goes on beside the program | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs`. Where Heel's files are is in `installed.rs` |
 | `shared/` | what they answer, and what is in those files, as types: a topic, its agents, its pull request, its CI, a turn, a handover, the plan limits | nothing that asks |
 | `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
-| `quiet/`, `listen/`, `hook/`, `handover/`, `watch_ci/`, `queue/`, `start/`, `lead/`, `order/`, `review/`, `sweep/`, `hourly/`, `cleanup/`, `topic/`, `waiting/`, `may_merge/`, `status_line/`, `guard/`, `help/`, `layout/`, `show/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
+| `quiet/`, `listen/`, `hook/`, `handover/`, `watch_ci/`, `queue/`, `start/`, `lead/`, `order/`, `review/`, `sweep/`, `hourly/`, `cleanup/`, `topic/`, `waiting/`, `may_merge/`, `status_line/`, `guard/`, `help/`, `layout/`, `show/`, `herdr_config/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
 | `repo.rs` | the repository that a script runs in: what is set for it, its worktrees, and who is busy there | `ask/`, `agents/` and the settings |
 | `coordinator.rs` | which coordinator a workspace or a folder is of, its own pane, and where it works | `ask/`, `agents/` and `shared/` |
 | `agents/`, beside `dashboard/` | what is special about each kind of agent, with a list of them in `mod.rs`: how it's started, its models, how its screen is read, its conversations. [How to add one](../agents/README.md) | `ask/` |

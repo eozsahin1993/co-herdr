@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# skills/heel/start.sh, which /heel runs. What init and resume do
-# themselves is checked in test-coordinator.sh and test-resume.sh.
+# skills/heel/start.sh, which /heel runs, with a real git and with heel init. What it decides, in every case, is checked in
+# dashboard/src/open/tests/, and what init and resume do themselves in test-init.sh and test-resume.sh.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -42,52 +42,6 @@ a_running_one_is_only_pointed_to() {
   nothing_started
 }
 
-it_finds_one_with_another_name_from_a_topics_worktree() {
-  prepare
-  worktree web-coord
-  workspace w1 "$path" web-coord; running w1 "$path"
-  worktree feat/x
-  cd "$path" || exit 1
-  passes "$start"
-  has "web-coord runs in herdr workspace web-coord (w1)"
-  nothing_started
-}
-
-one_in_the_folder_itself_counts() {
-  prepare
-  workspace w1 "$repo" desk-coord
-  jq -c '.worktree.is_linked_worktree = false' "$FAKE/workspaces" >"$T/ws"; mv "$T/ws" "$FAKE/workspaces"
-  running w1 "$repo"
-  passes "$start"
-  has "desk-coord runs in herdr workspace desk-coord (w1)"
-  nothing_started
-  # And in a folder without a repository.
-  mkdir "$T/desk"; cd "$T/desk" || exit 1
-  jq -nc '{workspace_id: "w2", label: "notes-coord"}' >>"$FAKE/workspaces"; running w2 "$T/desk"
-  passes "$start"
-  has "notes-coord runs in"
-  lacks "desk-coord"
-  nothing_started
-}
-
-# As in a clone of a repo called my-coord: its own workspace is labeled like a coordinator's.
-a_repo_named_coord_isnt_taken_for_a_coordinator() {
-  prepare
-  git clone -q "$T/origin.git" "$T/code/my-coord"; cd "$T/code/my-coord" || exit 1
-  jq -nc --arg path "$PWD" '{workspace_id: "w1", label: "my-coord", worktree: {is_linked_worktree: false, repo_key: ($path + "/.git"), checkout_path: $path}}' >>"$FAKE/workspaces"
-  jq -nc --arg cwd "$PWD" '{pane_id: "p1", workspace_id: "w1", cwd: $cwd, runs: ""}' >"$FAKE/panes"
-  passes "$start"
-  called "agent start my-coord-coord "
-  lacks "my-coord: "
-}
-
-another_projects_coordinator_doesnt_count() {
-  prepare
-  workspace w1 "$T/other" coordinator idle "$T/other/.git"; running w1 "$T/other"
-  passes "$start"
-  called "agent start app-coord "
-}
-
 # Two repos in folders of the same name: both coordinators are app-coord.
 its_namesake_in_another_project_is_left_alone() {
   prepare
@@ -103,29 +57,6 @@ its_namesake_in_another_project_is_left_alone() {
   nothing_started
 }
 
-one_without_its_claude_is_resumed() {
-  prepare
-  worktree app-coord
-  workspace w1 "$path" coordinator
-  jq -nc --arg cwd "$path" '{pane_id: "p1", workspace_id: "w1", cwd: $cwd, runs: ""}' >"$FAKE/panes"
-  chat "$path" app
-  passes "$start"
-  called "--resume c1"
-  has "app-coord runs in"
-  not_called " create "
-}
-
-one_that_cant_be_resumed_isnt_called_running() {
-  prepare
-  worktree app-coord
-  workspace w1 "$path" coordinator
-  jq -nc --arg cwd "$path" '{pane_id: "p1", workspace_id: "w1", cwd: $cwd, runs: ""}' >"$FAKE/panes"
-  exits 1 "$start"
-  has "heel resume app-coord --fresh"
-  lacks "runs in herdr"
-  nothing_started
-}
-
 a_closed_workspace_is_opened_again() {
   prepare
   worktree app-coord
@@ -138,30 +69,6 @@ a_closed_workspace_is_opened_again() {
   called "tab rename wNew:t1 coordinator"
   has "app-coord runs in herdr workspace coordinator (w-coordinator)"
   not_called " create "
-}
-
-a_closed_one_without_its_conversation_starts_anew() {
-  prepare
-  worktree app-coord
-  passes "$start"
-  called "agent start app-coord "
-  not_called "--resume"
-}
-
-with_several_closed_it_asks_which() {
-  prepare
-  worktree app-coord; worktree web-coord
-  exits 1 "$start"
-  has "--branch app-coord "
-  has "heel resume web-coord --fresh"
-  nothing_started
-}
-
-outside_herdr_it_says_what_to_do() {
-  prepare
-  HERDR_ENV="" exits 1 "$start"
-  has "Open the project in herdr"
-  equals "$(cat "$FAKE/calls")" ""
 }
 
 without_a_repository_or_a_commit_it_makes_none() {
@@ -183,17 +90,8 @@ only_the_user_can_start_it() {
 
 check the_first_time_it_sets_the_project_up
 check a_running_one_is_only_pointed_to
-check it_finds_one_with_another_name_from_a_topics_worktree
-check one_in_the_folder_itself_counts
-check a_repo_named_coord_isnt_taken_for_a_coordinator
-check another_projects_coordinator_doesnt_count
 check its_namesake_in_another_project_is_left_alone
-check one_without_its_claude_is_resumed
-check one_that_cant_be_resumed_isnt_called_running
 check a_closed_workspace_is_opened_again
-check a_closed_one_without_its_conversation_starts_anew
-check with_several_closed_it_asks_which
-check outside_herdr_it_says_what_to_do
 check without_a_repository_or_a_commit_it_makes_none
 check only_the_user_can_start_it
 finish

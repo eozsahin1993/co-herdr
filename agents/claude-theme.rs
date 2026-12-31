@@ -52,12 +52,15 @@ fn set_aside(file: &Path) -> io::Result<()> {
     fs::rename(file, kept)
 }
 
-/// For agents/claude.sh: writes that file, in these colors, unless it's as it should be.
+/// Writes that file, in these colors, unless it's as it should be.
 pub fn write(p: &Palette) -> io::Result<()> {
     put(&theme(p))
 }
 
 fn put(theme: &str) -> io::Result<()> {
+    // Several sessions can start at once, each in a thread.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let file = file();
     if fs::read_to_string(&file).is_ok_and(|before| before == theme) {
         return Ok(());
