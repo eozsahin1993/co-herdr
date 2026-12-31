@@ -17,7 +17,9 @@ pub mod turns;
 
 pub mod prompt;
 
+use crate::time::now;
 use serde_json::Value;
+use std::cell::Cell;
 use std::fs::{self, File};
 use std::io::{self, BufRead, IsTerminal, Read, Seek, Write};
 use std::os::fd::AsRawFd;
@@ -454,8 +456,32 @@ fn named(command: &str, args: &[&str]) -> String {
     name
 }
 
+thread_local! {
+    /// When all that this thread asks has to have its answer: see all_within.
+    static UNTIL: Cell<Option<f64>> = const { Cell::new(None) };
+}
+
+/// Does that, where someone waits only so long for all of it. Once that time is over, nothing in it is asked any more: each command
+/// fails at once, as one does that gives no answer. So it comes to its end even if herdr hangs, or is slow each time.
+pub fn all_within<T>(limit: Duration, work: impl FnOnce() -> T) -> T {
+    let before = UNTIL.replace(Some(now() + limit.as_secs_f64()));
+    let done = work();
+    UNTIL.set(before);
+    done
+}
+
+/// How much of that limit is left, by what else has to be done within a time.
+fn within(limit: Duration) -> Duration {
+    let left = UNTIL.get().map(|until| Duration::try_from_secs_f64(until - now()).unwrap_or_default());
+    left.map_or(limit, |left| left.min(limit))
+}
+
 /// How it ends, with all that it says, also if it fails. For one that may take only so long.
 pub fn end_within(limit: Duration, group: Group, input: Option<&str>, command: &str, args: &[&str]) -> Result<End> {
+    let limit = within(limit);
+    if limit.is_zero() {
+        return Err(Failed::new(named(command, args), Why::TooLong(limit)));
+    }
     #[cfg(test)]
     if let Some(end) = crate::world::end_of(command, args, limit) {
         return end.map_err(|why| Failed::new(named(command, args), why));
@@ -670,6 +696,20 @@ mod tests {
         assert!(begun.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(2500));
         assert!(!mark.exists());
+    }
+
+    /// The second one isn't even started.
+    #[test]
+    fn all_of_a_work_can_have_one_limit() {
+        let mark = env::temp_dir().join(format!("heel-all-within-{}", std::process::id()));
+        let begun = Instant::now();
+        let took_too_long = |done: Result<String>| matches!(done.unwrap_err().why, Why::TooLong(_));
+        let both = all_within(Duration::from_millis(500), || {
+            [run("sleep", &["60"]), run_to_its_end("touch", &[&mark.to_string_lossy()])].map(took_too_long)
+        });
+        assert_eq!(both, [true, true]);
+        assert!(begun.elapsed() < Duration::from_secs(20) && !mark.exists());
+        assert!(run("sleep", &["0.6"]).is_ok(), "it still counts after that");
     }
 
     /// In a group that isn't in front, the system stops one that reads from the terminal. In a session of its own it has none.

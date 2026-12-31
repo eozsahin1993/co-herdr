@@ -5,6 +5,7 @@ use crate::ask::lock;
 use crate::resume::come_back;
 use crate::resume::data::{takes_mark, Turn};
 use crate::resume::logic::Session;
+use crate::time::now;
 use std::os::unix::fs::symlink;
 
 /// As its plugin runs it. herdr says the pane with the focus then, which is the coordinator's here.
@@ -469,9 +470,8 @@ fn of_two_panes_with_one_conversation_exactly_one_comes_back() {
     becomes("web-coord", "c1");
 }
 
-/// Its hook runs that when it's there.
-#[test]
-fn what_belongs_to_it_comes_once() {
+/// A coordinator is there again, complete.
+fn is_back() -> World {
     let w = ended();
     runs_claude(&w, "p1", "idle", COMPLETE);
     w.list("agents")
@@ -480,7 +480,33 @@ fn what_belongs_to_it_comes_once() {
         w.state().sets.insert(name, is.to_owned());
     }
     w.state().folder = Some(w.tree("web-coord"));
-    let settles = |who: &str| heel_resume(&[who, "--settle", "4711"]);
+    w
+}
+
+fn settles(who: &str) -> (Last, String) {
+    heel_resume(&[who, "--settle", "4711"])
+}
+
+/// Claude Code ends that hook after 180 seconds, with all that it would still say.
+#[test]
+fn it_hears_of_the_restart_also_if_herdr_hangs() {
+    for from in ["pane split p1 --direction down", "pane read", "pane layout", "pane split p1 --direction right", "pane run"] {
+        let w = is_back();
+        w.write("heel/state/back/4711", "");
+        w.says("herdr-hangs", from);
+        let began = now();
+        let (last, said) = settles("web-coord");
+        assert_eq!(last, Last::Ends(2), "{from}");
+        assert!(said.starts_with("You have just been restarted, with this conversation"), "{from}: {said}");
+        assert_eq!(w.files().text("herdr-hangs").as_deref(), Some(""), "{from}: that is never asked");
+        assert!(now() - began < 150.0, "{from}: {}", now() - began);
+    }
+}
+
+/// Its hook runs that when it's there.
+#[test]
+fn what_belongs_to_it_comes_once() {
+    let w = is_back();
     let nothing = (Last::Ends(0), String::new());
     assert_eq!(settles("web-coord"), nothing);
     assert_eq!(w.calls(), [""; 0]);

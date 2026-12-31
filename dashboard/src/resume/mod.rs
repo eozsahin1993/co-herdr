@@ -346,6 +346,9 @@ fn stays_open(id: &str) -> bool {
     }
 }
 
+/// How long that may take. Its hook ends after 180 seconds, and then the coordinator wouldn't hear that it's back.
+const SETTLES: Duration = Duration::from_secs(120);
+
 /// For a Claude that came back like that, once: what belongs around it. It says then what the coordinator is to do next, where errors go,
 /// and ends with 2, as a hook does that wakes it.
 fn settle_in(who: &str, process: &str, said: &mut Said) -> Last {
@@ -354,9 +357,11 @@ fn settle_in(who: &str, process: &str, said: &mut Said) -> Last {
     }
     let session = Session { space: herdr::space().unwrap_or_default(), who: who.to_owned(), place: None };
     if let Some(pane) = herdr::pane().filter(|_| !session.space.is_empty()) {
-        order::in_order(&session.space);
-        let learned = prompt::learn(&pane, &ask::folder().unwrap_or_default());
-        settle(&session, &pane, learned.empty.as_ref(), &mut Said::new(false));
+        ask::all_within(SETTLES, || {
+            order::in_order(&session.space);
+            let learned = prompt::learn(&pane, &ask::folder().unwrap_or_default());
+            settle(&session, &pane, learned.empty.as_ref(), &mut Said::new(false));
+        });
     }
     if session.is_general() {
         return Last::Ends(0);
@@ -614,12 +619,12 @@ impl One<'_> {
             talk: its.talk.clone(),
             had: its.had,
             empty: learned.empty,
+            own: learned.own,
             new: None,
             args: options.args,
         };
         if let Some(process) = its.process {
             if !is_sure && (learned.ended == Ended::Restless || !to.opens() || !to.is_free()) {
-            own: learned.own,
                 self.puts_away(&mut to);
                 return self.left(view::no_place(agent), Left::Needs);
             }

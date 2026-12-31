@@ -79,6 +79,9 @@ pub fn connect(line: &str) -> io::Result<UnixStream> {
 
 /// herdr's answer to one request, as it is.
 pub fn tell(request: &str) -> io::Result<String> {
+    if super::within(super::DAY).is_zero() {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
     #[cfg(test)]
     if let Some(answer) = crate::world::herdr_answers(request) {
         return answer;
