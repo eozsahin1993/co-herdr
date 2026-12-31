@@ -351,13 +351,32 @@ an_update_never_goes_back() {
   exits 1 heel update; has "nothing was changed"; equals "$(head_of)" "$pulled"
 }
 
+# As after a `git pull` of what CI hasn't built yet, once the program from before is gone too.
+an_update_leads_out_of_a_version_without_a_program() {
+  local newest
+  heel_repo; release v0.1.0; passes "$clone/install.sh" --main
+  merged pulled; git -C "$clone" pull -q; rm -r "$clone/dashboard/bin"
+  exits 1 heel update; has "missing  Heel's program, which heel update needs: it isn't published yet"; equals "$(head_of) $(branch)" "$newest main"
+  exits 1 heel --version; has "which heel --version needs"
+  # main's newest one knows how, and says where it stands. It goes by its own name, so it's nobody's program.
+  mkdir -p "$T/panes/panes-newest"; key_of "$root" >"$T/panes/panes-newest/key"
+  passes heel --version; has "($newest on main)"; lacks missing
+  [[ ! -e $clone/dashboard/bin/heel-$(key_of "$clone") && -x $clone/dashboard/bin/heel-$(key_of "$root") ]] || fail "it isn't under its own name"
+  publish "$source_repo"; merged fixed; publish "$source_repo"
+  passes heel update; has "updated to"; equals "$(head_of) $(branch)" "$newest main"
+  equals "$(find "$clone/dashboard/bin" -name 'heel-*')" "$clone/dashboard/bin/heel-$(key_of "$clone")"
+  # A broken one is no way out.
+  merged again; git -C "$clone" pull -q; rm -r "$clone/dashboard/bin"; echo "../../etc" >"$T/panes/panes-newest/key"
+  exits 1 heel update; has "isn't published yet"
+}
+
 # The Mac's tar ends once it has every file. On a busy machine git is still writing the padding behind them then, and into a pipe
 # that nobody reads any more it fails.
 an_update_doesnt_fail_by_the_end_of_an_archive() {
   heel_repo; release v0.1.0; passes "$clone/install.sh"; change; release v0.2.0
   mkdir -p "$T/bin"
   # shellcheck disable=SC2016  # they are the stand-in's
-  printf '#!/usr/bin/env bash\n"%s" "$@" || exit\n[[ " $* " != *" archive "* || ! -p /dev/stdout ]] || exit 141\n' "$(command -v git)" >"$T/bin/git"
+  printf '#!/usr/bin/env bash\n"%s" "$@" || exit\n[[ " $* " != *" archive "* || " $* " == *" -o "* || ! -p /dev/stdout ]] || exit 141\n' "$(command -v git)" >"$T/bin/git"
   chmod +x "$T/bin/git"
   PATH="$T/bin:$PATH" passes heel update; at "Heel 0.2.0"
 }
@@ -369,6 +388,7 @@ check an_update_says_if_a_newer_program_wont_come
 check an_update_takes_a_program_that_comes_during_it
 check an_update_finds_a_program_from_long_ago
 check an_update_never_goes_back
+check an_update_leads_out_of_a_version_without_a_program
 check an_update_doesnt_fail_by_the_end_of_an_archive
 check a_first_install_takes_the_latest_release
 check a_first_install_doesnt_wait_for_mains_program

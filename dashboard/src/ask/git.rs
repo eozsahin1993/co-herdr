@@ -315,10 +315,16 @@ impl At<'_> {
         Ok(self.run(&["rev-parse", "--short", "HEAD"])?.trim_end().to_owned())
     }
 
-    /// Goes to that tag as its remote has it, whatever is here under the name.
-    pub fn goes_to_tag(&self, tag: &str) -> Result<()> {
+    /// Gets that tag as its remote has it, whatever is here under the name.
+    pub fn gets_tag(&self, tag: &str) -> Result<()> {
         let name = format!("refs/tags/{tag}");
-        self.run_to_its_end(&["fetch", "--quiet", "--force", "origin", &format!("{name}:{name}")])?;
+        self.run_to_its_end(&["fetch", "--quiet", "--force", "origin", &format!("{name}:{name}")]).map(drop)
+    }
+
+    /// The same, and goes to it.
+    pub fn goes_to_tag(&self, tag: &str) -> Result<()> {
+        self.gets_tag(tag)?;
+        let name = format!("refs/tags/{tag}");
         self.run_to_its_end(&["-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", &name]).map(drop)
     }
 

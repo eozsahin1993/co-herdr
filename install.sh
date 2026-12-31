@@ -44,7 +44,7 @@ from_before() {
 # user's in it.
 is_fresh() {
   [[ ! -e $HOME/.local/bin/heel && ! -L $HOME/.local/bin/heel && ! -e $data && ! -L $data && -e $program_dir/bin/unused ]] \
-    && is_clone "$here" && [[ $(branch_of "$here") == main ]] && ! has_changes "$here" \
+    && is_clone && is_on_main && ! has_changes \
     && [[ $(git -C "$here" rev-list --count origin/main..HEAD 2>/dev/null) == 0 ]]
 }
 # goes_on_with <tag> <what to say>: the install.sh of that version, which may not know the notes in its dashboard/bin.
@@ -53,29 +53,43 @@ goes_on_with() {
   echo "version  $1$2"
   exec "$here/install.sh"
 }
+# is_clone: a git clone of its own, not a plain copy that sits in some other repo.
+is_clone() { local top; top=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null) && [[ $top -ef $here ]]; }
+is_on_main() { [[ $(git -C "$here" symbolic-ref --quiet --short HEAD) == main ]]; }
+has_changes() { [[ -n $(git --no-optional-locks -C "$here" status --porcelain --untracked-files=no) ]]; }
+# latest_release: the tag of the latest one. Not from the tags: one whose checks failed has no release.
+latest_release() {
+  local url
+  url=$(curl -fsSIL --retry 2 --connect-timeout 10 --max-time 30 -o /dev/null -w '%{url_effective}' \
+    "https://github.com/eozsahin1993/herdr-heel/releases/latest" 2>/dev/null) || return 1
+  [[ $url =~ /tag/(v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]] && echo "${BASH_REMATCH[1]}"
+}
+# to_release <tag>: checks it out, as GitHub released it, whatever this clone has under the name.
+to_release() {
+  git -C "$here" fetch --quiet --force origin "refs/tags/$1:refs/tags/$1" \
+    && git -C "$here" -c advice.detachedHead=false checkout --quiet --detach "refs/tags/$1"
+}
 # is_kept: whether what is checked out is on a branch or has a tag, so that nothing of it is lost once something else is.
 is_kept() { [[ -n $(git -C "$here" for-each-ref --count=1 --contains HEAD 2>/dev/null) ]]; }
 without_program() {
   local tag latest="heel update" only="missing  0.4.0: only that one can bring over an install from before it"
-  # shellcheck source=/dev/null  # bin/version.sh, whose own look for a program would seem to be about this one
-  source "$here/bin/version.sh"
   # shellcheck source=bin/installed.sh
   source "$here/bin/installed.sh"
   if from_before; then
     # Its old command may be gone with the version that the clone is at now, so it doesn't wait for a program.
-    if ! is_clone "$here"; then
+    if ! is_clone; then
       echo "$only, and $here is no clone that could go there. Get Heel with git clone, and run install.sh in that one" >&2
       return
     elif ! is_kept; then
       echo "$only, and $here has commits that are on no branch. Give them one first: git -C $here branch <name>. Then run install.sh again" >&2
       return
     fi
-    [[ $(branch_of "$here") != main ]] || latest+=" --main"
-    if ! has_changes "$here" && to_release "$here" v0.4.0; then
+    ! is_on_main || latest+=" --main"
+    if ! has_changes && to_release v0.4.0; then
       goes_on_with v0.4.0 " for now, as only that one can bring over an install from before it. For the latest: end the coordinators and general sessions that are open with /exit once their leads are done, bring them back with heel resume, then run: $latest"
     fi
     echo "$only, so run: git -C $here checkout v0.4.0 && $here/install.sh && $latest" >&2
-  elif [[ $1 == [34] && $2 == 0 ]] && is_fresh && tag=$(latest_release) && [[ -n $tag ]] && to_release "$here" "$tag"; then
+  elif [[ $1 == [34] && $2 == 0 ]] && is_fresh && tag=$(latest_release) && to_release "$tag"; then
     goes_on_with "$tag" ", the latest release (to go to main instead: heel update --main)"
   fi
 }

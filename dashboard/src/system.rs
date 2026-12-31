@@ -3,12 +3,24 @@
 use crate::shown::Shown;
 use serde_json::Value;
 use std::io::{self, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, OnceLock};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
+
+/// Makes a folder there that only this user can open, with a name that begins like that and that nothing has yet.
+pub fn new_folder(beside: &Path, begins: &str) -> io::Result<PathBuf> {
+    let mut last = 0;
+    loop {
+        let folder = beside.join(format!("{begins}{}-{last}", std::process::id()));
+        match fs::DirBuilder::new().mode(0o700).create(&folder) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && last < 100 => last += 1,
+            made => return made.map(|()| folder),
+        }
+    }
+}
 
 /// None if it broke off, by something odd that nobody thought of. Whoever goes by what it finds has to say so then: what was
 /// found before stays there, and looks as if it were so now.

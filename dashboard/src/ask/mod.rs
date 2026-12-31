@@ -20,7 +20,7 @@ pub mod prompt;
 
 use serde_json::Value;
 use std::fs::{self, File};
-use std::io::{self, BufRead, IsTerminal, Read, Seek, Write};
+use std::io::{self, BufRead, BufReader, IsTerminal, Read, Seek, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
@@ -169,6 +169,25 @@ pub fn run(command: &str, args: &[&str]) -> Result<String> {
 /// The same for one that takes as long as it takes, as when an agent starts, and ends by itself.
 pub fn run_to_its_end(command: &str, args: &[&str]) -> Result<String> {
     Ok(text(&output_within(DAY, command, args)?))
+}
+
+/// How it ends, for one that takes as long as it takes. It has no terminal, and what ends this program ends it too.
+pub fn end_tied(command: &str, args: &[&str]) -> Result<End> {
+    end_within(DAY, Group::Tied, None, command, args)
+}
+
+/// Has it print for itself, but for its output, of which each line goes to `hears`. Fails if it does.
+pub fn heard(command: &str, args: &[&str], mut hears: impl FnMut(String)) -> Result<()> {
+    let failed = |why| Failed::new(named(command, args), why);
+    let started = Command::new(command).args(args).stdout(Stdio::piped()).spawn();
+    let mut child = started.map_err(|error| failed(broken(&error)))?;
+    let lines = child.stdout.take().into_iter().flat_map(|out| BufReader::new(out).split(b'\n'));
+    lines.map_while(io::Result::ok).for_each(|line| hears(text(&line)));
+    match child.wait().map(|status| status.code()) {
+        Ok(Some(0)) => Ok(()),
+        Ok(status) => Err(failed(Why::Ended(status, String::new()))),
+        Err(error) => Err(failed(Why::Broken(error.to_string()))),
+    }
 }
 
 /// What the environment has under that name, as herdr and whoever starts an agent set it. None if that is empty.

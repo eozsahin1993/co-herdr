@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The command heel. What it does is in the panes' program, in dashboard/src/: this finds that, or fetches it first, and hands over.
-# Still here are the update and the uninstall, which have to work without it.
+# Still here is the uninstall, which has to work without it.
 set -euo pipefail
 
 die() { echo "heel: $*" >&2; exit 1; }
@@ -132,15 +132,24 @@ if [[ ${1:-} == sidebar ]]; then
   [[ -x $sidebar ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again"
   HEEL_RAN=$HEEL_RAN exec "$sidebar" "${@:2}"
 fi
-# `heel --version` says which version this is, and `heel update` gets the latest: see bin/version.sh.
+# `heel --version` says which version this is, and `heel update` gets the latest: see dashboard/src/version/ and update/. An update is
+# also what leads out of a version whose own program can't be had. So any that knows the word will do: this version's, one from before,
+# or else main's newest.
 if [[ ${1:-} == --version || ${1:-} == update ]]; then
-  # shellcheck source=bin/version.sh
-  source "$(dirname "$self")/version.sh"
-  clone=$(cd -P "$(dirname "$self")/.." && pwd)
-  if [[ $1 == update ]]; then update "$clone" "${@:2}"; exit; fi
-  [[ $# -eq 1 ]] || wrong --version "--version doesn't know $2"
-  version_of "$clone"
-  exit
+  # shellcheck source=dashboard/binary.sh
+  source "$(dirname "$self")/../dashboard/binary.sh"
+  told=""
+  for get in "" fetch newest; do
+    case $get in
+      fetch) told=$(HEEL_RAN=$HEEL_RAN "$program_dir/fetch.sh" 2>&1) || true ;;
+      newest) "$program_dir/fetch.sh" --newest >/dev/null 2>&1 || true ;;
+    esac
+    for one in "$program" "$program_dir"/bin/heel-*; do
+      if [[ -x $one ]] && "$one" "${1#--}" </dev/null >/dev/null 2>&1; then exec "$one" "${1#--}" "${program_dir%/dashboard}" "${@:2}"; fi
+    done
+  done
+  printf '%s\n' "$told" >&2
+  exit 1
 fi
 # `heel init` sets a project up in one go, and with a name of its own only a coordinator starts: see dashboard/src/init/.
 # shellcheck source=dashboard/binary.sh

@@ -5,8 +5,12 @@
 # things may use.
 # shellcheck source=bin/key.sh
 source "$(dirname "$self")/key.sh"
-# shellcheck source=bin/version.sh
-source "$(dirname "$self")/version.sh"
+
+# is_clone <folder>: a git clone of its own, not a plain copy that sits in some other repo.
+is_clone() {
+  local top
+  top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) && [[ $top -ef $1 ]]
+}
 
 # is_only_ours <clone>: whether it's the one that get.sh made, in $place, and all in it is surely ours: a file by the name that we
 # give it, and a commit because GitHub has it. If not, $theirs says why it stays. What git can't tell isn't sure either.

@@ -1,0 +1,203 @@
+//! `heel update`: gets the latest version of Heel into its clone, the latest release or the newest commit of main, whichever that clone
+//! follows (see version/), and links that in. Nothing is changed where the clone has work of the user's in it, or where the new
+//! version's program can't be had yet.
+//!
+//! This is the program of the version before, and all that is of the new one is done by that itself: which program belongs to it and
+//! how it's had (its dashboard/binary.sh and fetch.sh, unpacked beside the clone's own), and what is linked where (its install.sh). So
+//! those three have to go on working for each version that updates to theirs. The new program replaces this one while it runs, which
+//! goes on from memory to its end.
+
+mod data;
+mod logic;
+mod view;
+
+use crate::ask::{self, Failed, Halts};
+use crate::resume::Said;
+use crate::start::Stop;
+use crate::version;
+use data::Clone;
+use logic::{Follow, Got};
+use std::process::exit;
+
+/// The status of what Ctrl-C has ended.
+const HALTED: i32 = 130;
+
+pub fn run(clone: &str, words: &[&str]) -> ! {
+    match update(clone, words, &mut Said::new(true)) {
+        Ok(()) => exit(0),
+        Err(Stop(why, status)) => {
+            if !why.is_empty() {
+                eprintln!("{why}");
+            }
+            exit(status)
+        }
+    }
+}
+
+/// Goes wrong with that.
+fn dies(why: impl std::fmt::Display) -> Stop {
+    Stop(format!("heel: {why}"), 1)
+}
+
+/// What is there now, and why it isn't all that main has.
+struct New {
+    commit: String,
+    coming: Option<&'static str>,
+}
+
+fn update(path: &str, words: &[&str], said: &mut Said) -> Result<(), Stop> {
+    let asked = logic::call(words).map_err(|wrong| Stop(view::wrong(&wrong), 2))?;
+    let clone = Clone::at(path);
+    if !clone.is_one() {
+        return Err(dies(view::no_clone(path)));
+    }
+    let branch = clone.branch();
+    let its = || logic::follows(branch.as_deref(), version::is_at_one(path));
+    let follow = asked.or_else(its).ok_or_else(|| dies(view::follows_nothing(path, branch.as_deref())))?;
+    // What git can't tell isn't sure to be nothing.
+    if clone.has_changes().unwrap_or(true) {
+        return Err(dies(view::has_changes(path)));
+    }
+    if branch.is_none() && !clone.is_kept().unwrap_or(false) {
+        return Err(dies(view::on_no_branch(path)));
+    }
+    let before = version::of(path);
+    let mut update = Update { clone, said };
+    let (coming, tag) = match follow {
+        Follow::Main => (update.goes_to_main(branch.as_deref())?, None),
+        Follow::Releases => (None, Some(update.goes_to_release()?)),
+    };
+    let linked = update.links_in(follow);
+    said.adds(view::done(&before, &version::of(path), coming, tag.as_deref()));
+    linked.map_err(|_| dies(view::NOT_LINKED))
+}
+
+struct Update<'a> {
+    clone: Clone<'a>,
+    said: &'a mut Said,
+}
+
+impl Update<'_> {
+    /// Unless that works, it ends with this, below what git said.
+    fn or_dies(&mut self, done: ask::Result<()>, why: impl FnOnce() -> String) -> Result<(), Stop> {
+        done.map_err(|failed: Failed| {
+            self.said.words_of(&failed);
+            dies(why())
+        })
+    }
+
+    /// Gets the program of that version, unless this was ended meanwhile.
+    fn gets_program_of(&self, version: &str) -> Result<Got, Stop> {
+        let halts = Halts::new();
+        let got = self.clone.gets_program_of(version);
+        let was_halted = Halts::halted();
+        drop(halts);
+        if was_halted {
+            Err(Stop(String::new(), HALTED))
+        } else {
+            Ok(got)
+        }
+    }
+
+    /// The newest commit of main that has its program, once that program is there.
+    fn newest_ready(&self) -> Result<Result<String, Got>, Stop> {
+        let (commits, stays) = match self.clone.new_on_main() {
+            Ok(new) => new,
+            Err(failed) => return Ok(Err(Got::Cant(failed.why.to_string()))),
+        };
+        let mut halted = None;
+        let newest = logic::newest_ready(&commits, stays.as_deref(), |commit| {
+            self.gets_program_of(commit).unwrap_or_else(|stop| {
+                halted = Some(stop);
+                Got::Cant(String::new())
+            })
+        });
+        halted.map_or(Ok(newest), Err)
+    }
+
+    fn goes_to_main(&mut self, branch: Option<&str>) -> Result<Option<&'static str>, Stop> {
+        let path = self.clone.path;
+        let fetched = self.clone.fetches();
+        self.or_dies(fetched, || view::cant_update_main(path))?;
+        let New { commit, coming } = self.newest()?;
+        let has_main = self.clone.has_main_at(&commit);
+        self.or_dies(has_main, || view::cant_switch_to_main(path))?;
+        if branch != Some("main") {
+            let there = self.clone.goes_to_main();
+            self.or_dies(there, || view::cant_switch_to_main(path))?;
+        }
+        let moved = self.clone.moves_main_to(&commit);
+        self.or_dies(moved, || view::cant_update_main(path))?;
+        Ok(coming)
+    }
+
+    fn newest(&mut self) -> Result<New, Stop> {
+        let mut newest = self.newest_ready()?;
+        let is_last = |commit: &str, clone: &Clone| clone.commit("origin/main").as_deref() == Some(commit);
+        let after = match &newest {
+            Ok(commit) if is_last(commit, &self.clone) => return Ok(New { commit: commit.clone(), coming: None }),
+            Ok(commit) => Some(commit.as_str()),
+            Err(Got::NotYet(_)) => Some("HEAD"),
+            Err(_) => None,
+        };
+        let mut how = after.and_then(|commit| self.clone.builds_after(commit));
+        // The build may have ended since the look for its program: then that is there now.
+        if matches!(how, Some(logic::Builds::None | logic::Builds::Failed)) {
+            match self.newest_ready()? {
+                Ok(commit) => newest = Ok(commit),
+                Err(Got::NotYet(_)) => {}
+                Err(_) => how = None, // it's there now, but can't be had: the next time will tell
+            }
+        }
+        match newest {
+            Ok(commit) => {
+                let coming = (!is_last(&commit, &self.clone)).then(|| view::coming(how));
+                Ok(New { commit, coming })
+            }
+            Err(Got::NotYet(why) | Got::Cant(why)) => {
+                self.notes(why);
+                Err(dies(view::no_program(how)))
+            }
+            Err(Got::It) => unreachable!("that one is no reason"),
+        }
+    }
+
+    fn notes(&mut self, why: String) {
+        if !why.is_empty() {
+            self.said.note(why);
+        }
+    }
+
+    /// The tag that it's at then.
+    fn goes_to_release(&mut self) -> Result<String, Stop> {
+        let path = self.clone.path;
+        let tag = version::data::latest_release().map_err(|_| dies(view::CANT_ASK))?;
+        let tag = tag.ok_or_else(|| dies(view::NO_RELEASE))?;
+        let got = self.clone.gets_tag(&tag);
+        self.or_dies(got, || view::cant_switch(path, &tag))?;
+        if let Got::NotYet(why) | Got::Cant(why) = self.gets_program_of(&format!("refs/tags/{tag}"))? {
+            self.notes(why);
+            return Err(dies(view::no_program(None)));
+        }
+        let there = self.clone.goes_to_tag(&tag);
+        self.or_dies(there, || view::cant_switch(path, &tag))?;
+        Ok(tag)
+    }
+
+    /// By the new version's own install.sh, as the links may have changed. What is already right isn't worth a line. With --main, as a
+    /// first install would go to the latest release without. If it can't, as without its program, it has said why, and the clone is at the
+    /// new version all the same.
+    fn links_in(&mut self, follow: Follow) -> ask::Result<()> {
+        let script = format!("{}/install.sh", self.clone.path);
+        let words: &[&str] = if follow == Follow::Main { &["--main"] } else { &[] };
+        let said = &mut *self.said;
+        ask::heard(&script, words, |line| {
+            if logic::is_news(&line) {
+                said.adds(line);
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;
