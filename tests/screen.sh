@@ -2,7 +2,7 @@
 # Shared by test-report.sh and test-usage.sh, on top of lib.sh, which sets
 # root and out.
 
-pane="$root/dashboard/pane.sh"
+pane="$root/dashboard/show.sh"
 # row <text>: the first line of the output with it.
 row() { grep -F -m1 -- "$1" <<<"$out"; }
 # in_order <text>...: the output has them in this order.

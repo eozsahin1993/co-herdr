@@ -860,9 +860,7 @@ no_dashboard_pane_is_taken_for_claudes() {
   plain
   jq -c 'del(.agent, .agent_session, .pid, .argv)' "$FAKE/panes" >"$T/panes"; mv "$T/panes" "$FAKE/panes"
   local name
-  # shellcheck source=dashboard/workspace.sh
-  source "$root/dashboard/workspace.sh"
-  for name in $beside_it; do pane "at-$name" w1 "$path" "" "$name"; done
+  for name in terminal report usage settings; do pane "at-$name" w1 "$path" "" "$name"; done
   resume
   called "agent start web-coord --kind claude --pane p1 "
 }

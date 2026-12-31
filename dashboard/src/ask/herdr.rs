@@ -3,6 +3,7 @@
 
 use super::{run, says, set, Failed, Result, Why};
 use crate::shared::agent::Agent;
+use crate::shared::pane::{Layout, Pane, Rect};
 use crate::shared::topic::{Herd, Space, Tab};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -120,10 +121,21 @@ fn listed<T>(kind: &str, new: fn(&Value) -> T) -> Result<Vec<T>> {
     Ok(rows.ok_or_else(|| Failed::new(format!("herdr {kind} list"), Why::Odd))?.iter().map(new).collect())
 }
 
+/// Has it do that, for as long as it takes. It goes on with what it was told when nobody waits any more: what it opens then would be
+/// left there, without a name, and opened once more by the next run.
+fn does(args: &[&str]) -> Result<String> {
+    super::run_to_its_end("herdr", args)
+}
+
+/// The same for what it says of a new one.
+fn makes(args: &[&str]) -> Result<Value> {
+    serde_json::from_str(&does(args)?).map_err(|_| Failed::new(super::named("herdr", args), Why::Odd))
+}
+
 /// A new tab there with that name, for a worker, without the focus: its number and its pane.
 pub fn new_workers_tab(space: &str, folder: &str, name: &str) -> Result<(String, String)> {
     let args = ["tab", "create", "--workspace", space, "--cwd", folder, "--label", name, "--env", "HEEL_WORKER=1", "--no-focus"];
-    let new = super::json("herdr", &args)?;
+    let new = makes(&args)?;
     let id = |path: &str| new.pointer(path)?.as_str().map(str::to_owned);
     let its = id("/result/tab/tab_id").zip(id("/result/root_pane/pane_id"));
     its.ok_or_else(|| Failed::new(super::named("herdr", &args), Why::Broken(format!("unexpected reply: {new}"))))
@@ -139,7 +151,7 @@ pub struct Opened {
 /// Has it open a workspace, for as long as that takes: with a new worktree, all of its files are written.
 fn opens(args: &[&str]) -> Result<Opened> {
     let odd = |told: &str| Failed::new("unexpected herdr reply", Why::Broken(told.trim_end().to_owned()));
-    let told = super::run_to_its_end("herdr", args)?;
+    let told = does(args)?;
     let new: Value = serde_json::from_str(&told).map_err(|_| odd(&told))?;
     let id = |path: &str| new.pointer(path)?.as_str().map(str::to_owned);
     let (space, tab) = (id("/result/workspace/workspace_id"), id("/result/tab/tab_id"));
@@ -158,7 +170,7 @@ pub fn main_space(checkout: &str) -> Result<Option<String>> {
 /// Opens one for that folder, without the focus.
 pub fn new_space(checkout: &str, name: &str) -> Result<String> {
     let args = ["workspace", "create", "--cwd", checkout, "--label", name, "--no-focus"];
-    let new = super::json("herdr", &args)?;
+    let new = makes(&args)?;
     let id = new.pointer("/result/workspace/workspace_id").and_then(Value::as_str).map(str::to_owned);
     id.ok_or_else(|| Failed::new(super::named("herdr", &args), Why::Odd))
 }
@@ -175,13 +187,69 @@ pub fn open_worktree(checkout: &str, branch: &str, name: &str) -> Result<Opened>
     opens(&["worktree", "open", "--cwd", checkout, "--branch", branch, "--label", name, "--no-focus"])
 }
 
-/// The panes there, each with the kind of the agent that runs in it, if one does.
-pub fn panes(space: &str) -> Result<Vec<(String, Option<String>)>> {
-    let args = ["pane", "list", "--workspace", space];
-    let answer = ask_or_run("pane.list", json!({"workspace_id": space}), &args)?;
-    let pane = |pane: &Value| Some((pane["pane_id"].as_str()?.to_owned(), pane["agent"].as_str().map(str::to_owned)));
-    let all = answer["panes"].as_array().and_then(|panes| panes.iter().map(pane).collect());
+/// The panes there.
+pub fn panes(space: &str) -> Result<Vec<Pane>> {
+    panes_of(json!({"workspace_id": space}), &["pane", "list", "--workspace", space])
+}
+
+/// Those of all workspaces.
+pub fn all_panes() -> Result<Vec<Pane>> {
+    panes_of(json!({}), &["pane", "list"])
+}
+
+fn panes_of(which: Value, args: &[&str]) -> Result<Vec<Pane>> {
+    let answer = ask_or_run("pane.list", which, args)?;
+    let all = answer["panes"].as_array().and_then(|panes| panes.iter().map(Pane::new).collect());
     all.ok_or_else(|| Failed::new("herdr pane list", Why::Odd))
+}
+
+/// How the panes lie in the tab of that one.
+pub fn layout(pane: &str) -> Result<Layout> {
+    let args = ["pane", "layout", "--pane", pane];
+    let answer = super::json("herdr", &args)?;
+    let layout = answer.pointer("/result/layout").and_then(Layout::new);
+    layout.ok_or_else(|| Failed::new(super::named("herdr", &args), Why::Odd))
+}
+
+/// Opens a pane in that folder, below another one or at its right, which keeps that share of its room. Without the focus.
+pub fn split(pane: &str, direction: &str, share: f64, folder: &str) -> Result<String> {
+    split_by(makes, pane, direction, share, folder)
+}
+
+/// The same below it with half of its room, for a look at a prompt, which a herdr that hangs mustn't hold up. After 30 seconds nobody
+/// waits any more, and if it opens after that, it stays.
+pub fn split_for_a_look(pane: &str, folder: &str) -> Result<String> {
+    split_by(|args| super::json("herdr", args), pane, "down", 0.5, folder)
+}
+
+fn split_by(asks: impl Fn(&[&str]) -> Result<Value>, pane: &str, direction: &str, share: f64, folder: &str) -> Result<String> {
+    let share = share.to_string();
+    let new = asks(&["pane", "split", pane, "--direction", direction, "--ratio", &share, "--cwd", folder, "--no-focus"])?;
+    let id = new.pointer("/result/pane/pane_id").and_then(Value::as_str).map(str::to_owned);
+    id.ok_or_else(|| Failed::new("herdr pane split", Why::Odd))
+}
+
+pub fn name_pane(pane: &str, name: &str) -> Result<()> {
+    does(&["pane", "rename", pane, name]).map(drop)
+}
+
+pub fn close_pane(pane: &str) -> Result<()> {
+    does(&["pane", "close", pane]).map(drop)
+}
+
+/// The two change places. The first one gets the focus, from wherever that is.
+pub fn swap(pane: &str, other: &str) -> Result<()> {
+    does(&["pane", "swap", "--source-pane", pane, "--target-pane", other]).map(drop)
+}
+
+/// Gives a pane the focus. Only its socket can do that. This waits for its answer, so that it's done by then.
+pub fn focus(pane: &str) -> bool {
+    tell(&request("pane.focus", json!({"pane_id": pane}))).is_ok_and(|answer| !answer.is_empty())
+}
+
+/// Types that command in a pane, with Enter. Only where surely nothing else is typed: see prompt.rs.
+pub fn run_in(pane: &str, command: &str) -> Result<()> {
+    does(&["pane", "run", pane, command]).map(drop)
 }
 
 /// Removes the worktree of that workspace, with its tabs and whoever runs in them. git refuses one with files that aren't committed,
@@ -301,6 +369,36 @@ impl Space {
             path: text(&tree["checkout_path"]),
             status: text(&space["agent_status"]),
         }
+    }
+}
+
+impl Pane {
+    /// None for one without a name of herdr's.
+    fn new(pane: &Value) -> Option<Self> {
+        let text = |name: &str| pane[name].as_str().map(str::to_owned);
+        Some(Pane {
+            id: text("pane_id")?,
+            space: text("workspace_id"),
+            label: text("label"),
+            cwd: text("cwd"),
+            agent: text("agent"),
+            focused: pane["focused"] == true,
+        })
+    }
+}
+
+impl Layout {
+    fn new(layout: &Value) -> Option<Self> {
+        let pane = |pane: &Value| {
+            let side = |name: &str| pane["rect"][name].as_f64().unwrap_or_default();
+            let rect = Rect { x: side("x"), y: side("y"), width: side("width"), height: side("height") };
+            Some((pane["pane_id"].as_str()?.to_owned(), rect))
+        };
+        Some(Layout {
+            zoomed: layout["zoomed"] == true,
+            focused: layout["focused_pane_id"].as_str().map(str::to_owned),
+            panes: layout["panes"].as_array()?.iter().filter_map(pane).collect(),
+        })
     }
 }
 
@@ -493,6 +591,17 @@ mod tests {
         assert_eq!(width_in("[ui]\nsidebar_width = 40\nsidebar_max_width = 60"), 40);
         assert_eq!(width_in("[ui]\nsidebar_width = 10"), 18);
         assert_eq!(width_in("[ui]\nsidebar_width = 40\nsidebar_min_width = 50\nsidebar_max_width = 30"), 36);
+    }
+
+    #[test]
+    fn what_it_opens_or_closes_is_waited_for() {
+        let w = crate::world::World::new();
+        w.says("herdr-late", "workspace create");
+        assert!(new_space("/app", "app").is_ok_and(|space| !space.is_empty()));
+        w.says("herdr-late", "tab create");
+        assert!(new_workers_tab("w1", "/app", "tests").is_ok_and(|(tab, pane)| !tab.is_empty() && !pane.is_empty()));
+        w.says("herdr-late", "pane close");
+        assert!(close_pane("pNew").is_ok());
     }
 
     #[test]

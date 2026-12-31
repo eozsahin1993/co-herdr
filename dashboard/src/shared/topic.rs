@@ -105,6 +105,11 @@ impl Space {
             && !["coordinator", "general"].contains(&self.label.as_str())
     }
 
+    /// Whether it's called like the folder of the main checkout that it's in, as herdr does it.
+    pub fn is_main_checkout(&self) -> bool {
+        !self.linked && self.path.as_deref().and_then(|path| path.rsplit('/').next()) == Some(self.label.as_str())
+    }
+
     /// What the topic in it is called, given its folder.
     fn name(&self, path: &str) -> String {
         clean(if self.label.is_empty() { path.rsplit('/').next().unwrap_or_default() } else { &self.label })

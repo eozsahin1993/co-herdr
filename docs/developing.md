@@ -163,7 +163,7 @@ tests/from-nothing.sh               # get.sh and heel init, from nothing to a co
 ```
 
 That one is for real, with the downloads, herdr and Claude Code, in a throwaway home with a herdr of its own. Only Claude's
-API is a stand-in. It takes about a minute. When something changed that can break it, CI runs it in a clean Debian, and the
+API is a stand-in, and the program is the published one or, after a change of it, what `dashboard/build.sh` has built. It takes about a minute. When something changed that can break it, CI runs it in a clean Debian, and the
 tests of `get.sh` and `heel init` with bash 3.2, which is what a Mac has. On a real Mac it only runs for a release, before
 that's published. So before such a pull request, run it on a Mac if you have one.
 

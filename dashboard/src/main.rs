@@ -1,13 +1,13 @@
 //! Heel's program: the live panes beside a coordinator, drawn from local data only, without Claude or tokens, and what else Heel's
 //! scripts call it for. Not the command `heel`: that's bin/heel, a script.
 //!
-//!     heel report [--no-repo] [--once|--chat]   this repo's topics, from herdr and gh
-//!     heel usage [--no-repo] [--once|--chat]    the plan limits, and tokens today per topic
-//!     heel settings [--here|--start]            the settings, as a table to change: see bin/heel for the flags
+//!     heel report [--no-repo] [--once|--chat]   this repo's topics, from herdr and gh, for dashboard/show.sh
+//!     heel usage [--no-repo] [--once|--chat]    the plan limits, and tokens today per topic, for the same
+//!     heel settings [--here|--start|--chat]     the settings, as a table to change: see bin/heel for the flags. For the same
 //!     heel bar                                  one line for herdr's own bar: the plan limits
 //!     heel theme                                the colors, each by its name, for a script that shows some
 //!     heel theme claude                         writes the Claude Code theme that fits herdr's, for agents/claude.sh
-//!     heel tell <request>                       sends herdr's socket that JSON, for open.sh
+//!     heel layout <words>...                    the panes beside a coordinator, for dashboard/open.sh
 //!     heel order <workspace>                    general and the coordinator first in herdr's sidebar, for
 //!                                               skills/heel-kickoff/order.sh
 //!     heel queue <words>...                     the topics that wait for a place, for skills/heel-kickoff/queue.sh
@@ -36,9 +36,9 @@
 //!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
 //!                                               settings in that folder
 //!
-//! pane.sh runs the first three, from inside the project's folder. --no-repo is for a
-//! coordinator without a code repository. --once prints one frame and ends.
-//! --chat prints the same as a short Markdown list, to post in a chat and read on a phone.
+//! The first three are about the folder that they run in, or the coordinator whose workspace this is. --no-repo is for a coordinator
+//! without a code repository. --once prints one frame and ends. --chat prints the same as a short Markdown list, to post in a chat and
+//! read on a phone, and opens its pane beside the coordinator.
 
 // What is special about one kind of agent is in there.
 #[path = "../../agents/mod.rs"]
@@ -48,6 +48,7 @@ mod ask;
 mod bell;
 mod cleanup;
 mod colors;
+mod coordinator;
 mod go;
 mod guard;
 mod handover;
@@ -55,6 +56,7 @@ mod help;
 mod hook;
 mod hourly;
 mod installed;
+mod layout;
 mod lead;
 mod listen;
 mod may_merge;
@@ -68,6 +70,7 @@ mod report;
 mod review;
 mod settings;
 mod shared;
+mod show;
 mod shown;
 mod start;
 mod status_line;
@@ -84,7 +87,6 @@ mod waiting;
 mod watch_ci;
 
 use agents::claude_theme;
-use ask::herdr;
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -163,7 +165,7 @@ fn main() {
         // This call stays as it is: after a change of the panes alone, settings.sh still makes it to the program from before.
         // See dashboard/settings-program.sh.
         ["settings.sh", data, ref words @ ..] => settings::script(data, words),
-        ["settings"] | ["settings", "--here" | "--start"] => pane::settings(words.get(1).copied()),
+        ["report" | "usage" | "settings", ..] => show::run(&words),
         ["bar"] => print(&usage::bar()),
         ["theme"] => print(&theme::list(&colors::now())),
         ["theme", "claude"] => {
@@ -194,12 +196,8 @@ fn main() {
         ["sweep", ref words @ ..] => sweep::run(words),
         ["cleanup", ref words @ ..] => cleanup::run(words),
         ["sweep-loop.sh", ref words @ ..] => hourly::run(words),
-        ["tell", request] => {
-            if !herdr::tell(request).is_ok_and(|answer| !answer.is_empty()) {
-                exit(1)
-            }
-        }
-        _ => pane::beside_a_coordinator(&words),
+        ["layout", ref words @ ..] => layout::run(words),
+        _ => fail("usage: heel report|usage [--no-repo] [--once|--chat]"),
     }
 }
 

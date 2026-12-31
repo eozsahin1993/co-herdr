@@ -2,14 +2,13 @@
 //! branch, and what is written down. It's also what writes that, and what tells herdr.
 
 use super::logic::{after, along, as_one, event, is_sent_back, may_owe, read, words, Event, Then, Who, Word};
-use crate::ask::{git, herdr, run_on, turns};
+use crate::ask::{git, herdr, path_of, run_on, turns};
 use crate::settings::{in_force, logic::catalog::Key};
 use crate::shared::turn::Role;
 use crate::time::{now, pause};
 use crate::{clone, known_data};
 use serde_json::{Deserializer, Value};
 use std::io::{self, Read};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{env, fs, thread};
@@ -227,9 +226,6 @@ fn unheld(file: &Path) -> Option<String> {
 
 /// Whether a command of that name is the one in this clone.
 fn is_ours(name: &str) -> bool {
-    let path = env::var_os("PATH").unwrap_or_default();
-    let runs = |file: &PathBuf| fs::metadata(file).is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0);
-    let found = env::split_paths(&path).map(|folder| folder.join(name)).find(runs);
     let real = |file: PathBuf| file.canonicalize().ok();
-    found.and_then(real).is_some_and(|found| real(clone().join("bin").join(name)) == Some(found))
+    path_of(name).and_then(real).is_some_and(|found| real(clone().join("bin").join(name)) == Some(found))
 }

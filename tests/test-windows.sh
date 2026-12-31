@@ -27,7 +27,7 @@ mixed_in() {
     my $in_view = qr/^crate::(?:ui::(?:draw|live::Beat|mouse::(?:page|Target)|theme::(?:light|Palette|OWN|WHITE))|press|text|shared|\w+::(?:logic|view))(?:::|$)|^std::(?:$plain|time::Duration)(?:::|$)/;
     # Nor what time it is, which it is told.
     my $now = qr/^crate::time(?:::now)?$|^std::time$|^(?:std::time::)?(?:Instant|SystemTime)::now$/;
-    my $not_in_logic = qr/$now|^crate::(?:ui|ask|agents|colors|go|installed|shown|system|bell|state|data|clone|repo)(?:::|$)|^std::(?:env|fs|io|net|os|process|thread)(?:::|$)|^libc::/;
+    my $not_in_logic = qr/$now|^crate::(?:ui|ask|agents|colors|go|installed|shown|system|bell|state|data|clone|repo|coordinator)(?:::|$)|^std::(?:env|fs|io|net|os|process|thread)(?:::|$)|^libc::/;
     my $not_in_data = qr/^crate::ui(?:::|$)|^crate::\w+::view(?:::|$)/;
     my $in_ask = qr/^crate::(?:ask|shared|system|text|time|home|state|clone|world)(?:::|$)/;
 
@@ -155,6 +155,7 @@ logic.rs|use crate::{ask, text};
 logic.rs|use crate::shown::Shown;
 logic.rs|use crate::agents::Agent;
 logic.rs|use crate::repo::Repo;
+logic.rs|use crate::coordinator;
 logic.rs|use std::process::Command;
 data.rs|use crate::ui::theme::Palette;
 data.rs|use super::view;

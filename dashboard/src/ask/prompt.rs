@@ -5,8 +5,8 @@
 //! For the scripts that haven't moved, bin/prompt.sh does the same. The tests below hold both to it.
 
 use super::processes::parents;
-use super::{herdr, json, output_within, run, Failed, Result, Why};
-use crate::shared::prompt::{is_only, Empty, Rows};
+use super::{herdr, output_within, run, Failed, Result, Why};
+use crate::shared::prompt::{is_only, is_space, Empty, Rows};
 use crate::time::now;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -88,6 +88,21 @@ pub fn is_empty(pane: &str, empty: &Empty) -> bool {
     is_at_prompt(pane) && latest(pane).is_some_and(|now| empty.is_in(&now))
 }
 
+/// The folder that the shell there is in, if it and nothing else is in front.
+pub fn folder_at_prompt(pane: &str) -> Option<String> {
+    let front = front(pane)?;
+    shell_of(&front)?;
+    front["foreground_processes"][0]["cwd"].as_str().map(str::to_owned)
+}
+
+/// The last line in view with something in it. None if it's scrolled up: that one can be an old prompt.
+pub fn last_line(pane: &str) -> Option<String> {
+    look(pane).filter(is_at_end)?;
+    let screen = herdr::screen(pane).ok()?;
+    let mut lines = screen.lines().map(|line| line.trim_end_matches(is_space));
+    lines.rfind(|line| !line.is_empty()).map(str::to_owned)
+}
+
 /// Whether all there is in it comes from herdr, which typed that command there, and got that answer: nothing else in view, or out of
 /// it. Nor may its shell have a child: a job in the background, or one that was stopped, shows nowhere else.
 pub fn is_only_herdrs(pane: &str, command: &str, answer: &str, empty: Option<&Empty>) -> bool {
@@ -111,10 +126,7 @@ pub struct Opened {
 impl Opened {
     /// Below that one, with half of its room, if it has enough.
     pub fn below(pane: &str, folder: &str) -> Result<Self> {
-        let args = ["pane", "split", pane, "--direction", "down", "--ratio", "0.5", "--cwd", folder, "--no-focus"];
-        let new = json("herdr", &args)?;
-        let pane = new.pointer("/result/pane/pane_id").and_then(Value::as_str);
-        let pane = pane.ok_or_else(|| Failed::new("herdr pane split", Why::Odd))?.to_owned();
+        let pane = herdr::split_for_a_look(pane, folder)?;
         Ok(Opened { pane, was_used: false, screen: Rows::default(), own: None })
     }
 
@@ -217,7 +229,10 @@ fn front(pane: &str) -> Option<Value> {
 
 /// The shell there, if it and nothing else is in front.
 fn shell_in_front(pane: &str) -> Option<i64> {
-    let front = front(pane)?;
+    shell_of(&front(pane)?)
+}
+
+fn shell_of(front: &Value) -> Option<i64> {
     let shell = front["shell_pid"].as_i64()?;
     let [one] = front["foreground_processes"].as_array()?.as_slice() else { return None };
     let is_it = front["foreground_process_group_id"] == shell && one["pid"] == shell;

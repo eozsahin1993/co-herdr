@@ -152,9 +152,7 @@ esac
 # one out.
 # `heel report` and `heel usage` show that screen of the dashboard, live, in this
 # terminal. With --chat, for Claude, they open its pane and print a list: see dashboard/show.sh.
-# shellcheck source=dashboard/workspace.sh
-source "$(dirname "$self")/../dashboard/workspace.sh"
-if is_tile "${1:-}"; then
+if [[ ${1:-} == report || ${1:-} == usage ]]; then
   [[ -x $dashboard/show.sh ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again"
   exec "$dashboard/show.sh" "$@"
 fi
@@ -163,28 +161,14 @@ fi
 for_claude "${1:-}"
 # `heel layout`, from a coordinator's workspace, opens again what is missing
 # of the panes beside it, or only the one named. Run in the folder of another coordinator, as after a
-# cd there, it's about that one: its own panes being there would say nothing about those.
-layout_of_folder() {
-  local own=${HERDR_WORKSPACE_ID:-} here space
-  here=$(git rev-parse --show-toplevel 2>/dev/null) || here=$PWD
-  here=$(cd "$here" && pwd -P) || return 0
-  if find_coordinator "$own" && [[ $here == "$dir" ]]; then return 0; fi
-  while IFS= read -r space; do
-    if [[ -z $space || $space == "$own" ]] || ! find_coordinator "$space" || [[ $here != "$dir" ]]; then continue; fi
-    echo "layout: for the coordinator in $dir (herdr workspace $space)"
-    export HERDR_WORKSPACE_ID=$space
-    return 0
-  done < <(herdr workspace list 2>/dev/null | jq -r '.result.workspaces[]
-    | select((.label // "") | . == "coordinator" or endswith("-coord")) | .workspace_id' 2>/dev/null)
-}
+# cd there, it's about that one.
 if [[ ${1:-} == layout ]]; then
   [[ $# -le 2 ]] || wrong layout "layout takes one pane at most"
-  [[ $# -eq 1 ]] || is_tile "$2" || wrong layout "layout doesn't know $2"
+  [[ $# -eq 1 || $2 == report || $2 == usage ]] || wrong layout "layout doesn't know $2"
   [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
   open="$dashboard/open.sh"
   [[ -x $open ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again"
-  layout_of_folder
-  exec "$open" ${2:+--only "$2"}
+  exec "$open" --folder ${2:+--only "$2"}
 fi
 # `heel resume` brings coordinators and general sessions back after a restart of herdr.
 if [[ ${1:-} == resume ]]; then
