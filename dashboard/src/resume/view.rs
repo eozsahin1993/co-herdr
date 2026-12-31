@@ -69,6 +69,12 @@ pub fn may_be_open(why: &impl Display) -> String {
     format!("can't tell whether its conversation is open in another session too, so it was left alone: {why}")
 }
 
+pub fn comes_up(who: &str, pane: &str) -> String {
+    format!(
+        "herdr is starting it in pane {pane} right now: if it isn't back in a moment, run heel resume {who} again in a terminal"
+    )
+}
+
 pub fn another_folder(folder: &str) -> String {
     format!("its conversation belongs to another folder than {folder}: left alone")
 }
@@ -174,6 +180,9 @@ pub fn not_started(cant: &Cant, agent: &str, who: &str, ended: bool, fresh: bool
         Cant::NameTaken(old) => format!("{ended}herdr still has its name on pane {old}, so it couldn't be started. There may be something of yours in that pane, so it's still open: close it, then {again}"),
         Cant::Typed(pane) => format!("{ended}something may be typed in pane {pane} too, so it wasn't started there: send it or delete it, then {again}"),
         Cant::NoRoom(old) => format!("{ended}something may be typed in pane {old}, and there was no room for another one: make some, then {again}"),
+        Cant::ComesUp(pane) => format!("{ended}something has started in pane {pane} meanwhile, so it wasn't started beside that: if it isn't back in a moment, {again}"),
+        Cant::IsOpen => format!("{ended}{IS_OPEN}, then {again}"),
+        Cant::MayBeOpen(why) => format!("{ended}it wasn't started, as its conversation may be open in another session too: {why}. If it isn't back in a moment, {again}"),
         Cant::NotReady(pane) => format!("{agent} didn't come up ready in pane {pane}. If it asks something there, answer it; if there's only a shell, run heel resume again in a terminal"),
     }
 }

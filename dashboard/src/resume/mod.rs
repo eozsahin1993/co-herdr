@@ -31,10 +31,10 @@ use crate::shared::prompt::Empty;
 use crate::start::Stop;
 use crate::time::now;
 use crate::{coordinator, layout, order, print};
-use data::moves::Move;
+use data::moves::{is_about_to, Move};
 use data::options::{has_role, options, role, Options, Settings};
 use data::{Front, Turn};
-use logic::{Call, No, Note, Resume, Session, Typed, Where, Wrong};
+use logic::{Call, Cant, No, Note, Resume, Session, Typed, Where, Wrong};
 use std::fmt::Display;
 use std::process::exit;
 use std::sync::{Mutex, PoisonError};
@@ -451,6 +451,9 @@ impl One<'_> {
         if !typed_there && process.is_none() && !front.is_prompt() {
             return self.left(view::SOMETHING_ELSE, Left::InUse);
         }
+        if !typed_there && process.is_none() && had.is_some_and(|had| is_about_to(&pane, who, had)) {
+            return self.left(view::comes_up(who, &pane), Left::InUse);
+        }
         let Some(folder) = folder.and_then(|folder| coordinator::real(&folder)) else {
             return self.left(view::NO_FOLDER, Left::Needs);
         };
@@ -489,7 +492,7 @@ impl One<'_> {
             }
             return Ok(Back::Later(words.into_iter().map(str::to_owned).collect()));
         }
-        self.moves(&Its { pane: &pane, folder: &folder, process, had, with_talk: talk.is_some() }, options)
+        self.moves(&Its { pane: &pane, folder: &folder, process, had, talk: talk.as_ref().map(Talk::id) }, options)
     }
 
     fn is_complete(&mut self, pane: &str) -> Back {
@@ -582,6 +585,9 @@ impl One<'_> {
             folder: its.folder,
             old: its.pane,
             old_closed: false,
+            has_ended: None,
+            talk: its.talk.clone(),
+            had: its.had,
             empty: learned.empty,
             new: None,
             args: options.args,
@@ -602,23 +608,26 @@ impl One<'_> {
             }
             to.awaits_prompt();
         }
-        let at = match to.starts(its.had) {
+        let with_talk = its.talk.is_some();
+        let at = match to.starts() {
             Ok(at) => at,
             Err(cant) => {
                 if to.leaves_new_unused(&cant) {
                     self.puts_away(&mut to);
                 }
-                return self.left(view::not_started(&cant, agent, who, its.process.is_some(), !its.with_talk), Left::Needs);
+                // Then it can be there in a moment.
+                let left = if matches!(cant, Cant::ComesUp(_) | Cant::MayBeOpen(_)) { Left::InUse } else { Left::Needs };
+                return self.left(view::not_started(&cant, agent, who, its.process.is_some(), !with_talk), left);
             }
         };
         let pane = to.pane(at);
         if at == Where::There {
             self.puts_away(&mut to);
         }
-        self.says(view::back(its.with_talk, &options.name, &options.model, &options.effort, at));
+        self.says(view::back(with_talk, &options.name, &options.model, &options.effort, at));
         settle(self.session, &pane, to.empty.as_ref(), self.said);
         if !self.session.is_general() {
-            sets_going(who, if its.with_talk { view::RESTARTED } else { view::STARTED }, self.said);
+            sets_going(who, if with_talk { view::RESTARTED } else { view::STARTED }, self.said);
         }
         Ok(Back::There)
     }
@@ -640,7 +649,8 @@ struct Its<'a> {
     process: Option<i64>,
     /// The conversation that herdr knows of that pane, also if it's gone.
     had: Option<&'a str>,
-    with_talk: bool,
+    /// The one that goes on, if there is one.
+    talk: Option<String>,
 }
 
 #[cfg(test)]

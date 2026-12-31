@@ -380,6 +380,105 @@ fn without_room_for_another_one_that_is_said() {
     not_called(&w, &["agent start"]);
 }
 
+// --- Its chat never opens twice ---
+
+/// What herdr types in the pane it had, to bring it back.
+const HERDRS: &str = "heel resume web-coord --back c1";
+
+/// Once the pane to start in has opened, that comes up in p1.
+fn meanwhile_in_p1(w: &World, more: Value) {
+    w.meanwhile(move |files| {
+        if has_split(files, 2) {
+            set(files, "p1", &more);
+        }
+    });
+}
+
+fn is_back() -> Value {
+    let argv = [&["claude"], COMPLETE].concat();
+    json!({"agent": "claude", "agent_status": "idle", "pid": PLAIN, "argv": argv})
+}
+
+/// After a restart, herdr's own comes up there only now, as the shell takes its time.
+#[test]
+fn herdrs_own_that_comes_up_late_is_the_only_one() {
+    let w = ended();
+    w.says("screen-p1", "");
+    meanwhile_in_p1(&w, is_back());
+    let said = passes(&["--after-restart"]);
+    assert_eq!(said, "web-coord: already complete, left alone");
+    not_called(&w, &["agent start", "notification show"]);
+    assert_eq!(panes(&w), ["p1"]);
+}
+
+/// It's typed there before the shell reads it. So the pane counts as one with text of the user's.
+#[test]
+fn herdrs_own_that_is_only_typed_yet_is_waited_for() {
+    let w = ended();
+    w.says("screen-p1", HERDRS);
+    has(&leaves(&[]), &["web-coord: herdr is starting it in pane p1 right now"]);
+    not_called(&w, &["pane split", "agent start"]);
+    let mut looks = 0;
+    w.meanwhile(move |files| {
+        looks += 1;
+        if looks == 10 {
+            set(files, "p1", &is_back());
+        }
+    });
+    assert_eq!(passes(&["--after-restart"]), "web-coord: already complete, left alone");
+    not_called(&w, &["pane split", "agent start", "notification show"]);
+}
+
+/// Also if that is typed only once the new pane is there.
+#[test]
+fn nor_does_it_start_beside_what_herdr_has_just_typed() {
+    let w = ended();
+    w.says("screen-p1", "");
+    w.meanwhile(|files| {
+        if has_split(files, 2) {
+            files.put("screen-p1", HERDRS);
+        }
+    });
+    has(&leaves(&[]), &["web-coord: something has started in pane p1 meanwhile, so it wasn't started beside that"]);
+    not_called(&w, &["agent start"]);
+    assert_eq!(panes(&w), ["p1"]);
+}
+
+#[test]
+fn a_chat_that_opens_elsewhere_meanwhile_isnt_opened_again() {
+    let w = ended();
+    w.says("screen-p1", "me@mac web-coord % make deploy\n");
+    let file = w.folder().join(".claude/sessions/4999.json");
+    w.runs(4999, 1, "claude --resume c1");
+    w.write(".claude/sessions/4999.json", r#"{"pid": 4999, "sessionId": "c2"}"#);
+    w.meanwhile(move |files| {
+        if has_split(files, 2) {
+            fs::write(&file, r#"{"pid": 4999, "sessionId": "c1"}"#).unwrap();
+        }
+    });
+    has(&leaves(&[]), &["web-coord: its conversation is open in another session too: close that one first"]);
+    not_called(&w, &["agent start"]);
+    assert_eq!(panes(&w), ["p1"]);
+}
+
+/// Once we have ended the plain one there, herdr starts nothing any more. What runs there then is the user's.
+#[test]
+fn what_the_user_runs_there_keeps_no_one_from_coming_back() {
+    let w = plain("idle");
+    w.says("prompt", "> {}");
+    let mut is_there = false;
+    w.meanwhile(move |files| {
+        if is_gone(files) && !is_there {
+            is_there = true;
+            set(files, "p1", &json!({"runs": ""}));
+        } else if is_there {
+            set(files, "p1", &json!({"runs": "vim notes"}));
+        }
+    });
+    let said = passes(&[]);
+    beside(&w, &said, "p1");
+}
+
 // --- The pane that shows how an empty prompt looks here ---
 
 /// Some shells suggest the rest of a line, a moment after what is typed.

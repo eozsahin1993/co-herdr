@@ -101,6 +101,11 @@ pub fn last_line(pane: &str) -> Option<String> {
     lines.rfind(|line| !line.is_empty()).map(str::to_owned)
 }
 
+/// Whether that is the last thing there. It is when it was typed and the shell hasn't run it yet.
+pub fn ends_with(pane: &str, command: &str) -> bool {
+    read(pane).is_some_and(|text| text.trim_end_matches(is_space).ends_with(command))
+}
+
 /// Whether all there is in it comes from herdr, which typed that command there, and got that answer: nothing else in view, or out of
 /// it. Nor may its shell have a child: a job in the background, or one that was stopped, shows nowhere else.
 pub fn is_only_herdrs(pane: &str, command: &str, answer: &str, empty: Option<&Empty>) -> bool {

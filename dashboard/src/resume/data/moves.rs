@@ -1,8 +1,10 @@
 //! From one Claude to the next: the plain one ends, and a complete one starts in its pane, or in a new one beside it. herdr types the
 //! command there, with Enter, so that is done only where surely nothing is typed: see ../../ask/prompt.rs. In every doubt the user's
-//! panes stay as they are.
+//! panes stay as they are. And herdr can still bring it back by itself in the pane it had, so nothing starts beside that before one more
+//! look there: two on one conversation would mix it up.
 
-use super::MOMENT;
+use super::{Front, MOMENT};
+use crate::agents::claude_talks::is_open_elsewhere;
 use crate::agents::{claude_starts, COORDINATORS};
 use crate::ask::prompt::{self, Opened};
 use crate::ask::{herdr, pause, processes};
@@ -15,6 +17,12 @@ pub struct Move<'a> {
     /// The pane it had.
     pub old: &'a str,
     pub old_closed: bool,
+    /// The Claude that ran there and was ended for it.
+    pub has_ended: Option<i64>,
+    /// The conversation that goes on, if there is one.
+    pub talk: Option<String>,
+    /// The one that herdr knows of that pane, also if it's gone.
+    pub had: Option<&'a str>,
     /// How an empty prompt looks here, if that can be told.
     pub empty: Option<Empty>,
     pub new: Option<New>,
@@ -35,6 +43,8 @@ enum No {
     Typed,
     NameTaken,
     Other,
+    /// It would be there twice, or that can't be told.
+    Twice(Cant),
 }
 
 impl Move<'_> {
@@ -82,6 +92,7 @@ impl Move<'_> {
         }
         for _ in 0..40 {
             if !processes::is_there(process) && prompt::is_at_prompt(self.old) {
+                self.has_ended = Some(process);
                 return true;
             }
             self.waits();
@@ -111,8 +122,8 @@ impl Move<'_> {
         pause(MOMENT);
     }
 
-    /// In the pane it had, if its prompt is surely empty, and else beside it. `had` is the conversation that herdr knows of that pane.
-    pub fn starts(&mut self, had: Option<&str>) -> Result<Where, Cant> {
+    /// In the pane it had, if its prompt is surely empty, and else beside it.
+    pub fn starts(&mut self) -> Result<Where, Cant> {
         let mut no = match self.starts_in(false) {
             Ok(()) => return Ok(Where::There),
             Err(no) => no,
@@ -128,7 +139,7 @@ impl Move<'_> {
                 Err(no) => no,
             };
         }
-        if matches!(no, No::NameTaken) && had.is_some_and(|had| self.closes_old(had)) {
+        if matches!(no, No::NameTaken) && self.had.is_some_and(|had| self.closes_old(had)) {
             is_new = true;
             no = match self.starts_in(true) {
                 Ok(()) => return Ok(Where::Instead),
@@ -141,6 +152,7 @@ impl Move<'_> {
             (No::NameTaken, _) => Cant::NameTaken(self.old.to_owned()),
             (No::Typed, new) => Cant::Typed(new.unwrap_or(self.old.to_owned())),
             (No::Other, new) => Cant::NotReady(new.unwrap_or(self.old.to_owned())),
+            (No::Twice(cant), _) => cant,
         })
     }
 
@@ -152,6 +164,9 @@ impl Move<'_> {
             if !(if new { self.is_free() } else { self.is_old_empty() }) {
                 return Err(No::Typed);
             }
+            if new {
+                self.is_only_one().map_err(No::Twice)?;
+            }
             let pane = self.new.as_ref().filter(|_| new).map_or(self.old, |new| &new.pane.pane);
             let Err(failed) = herdr::start(self.who, COORDINATORS, pane, Some("60000"), &self.args) else { return Ok(()) };
             let says = |code: &str| failed.says(code);
@@ -162,6 +177,28 @@ impl Move<'_> {
             (0..4).for_each(|_| self.waits());
         }
         Err(no)
+    }
+
+    /// Whether it still is nowhere else, as opening the new pane took a moment.
+    fn is_only_one(&self) -> Result<(), Cant> {
+        if !self.old_closed && self.has_come_up() {
+            return Err(Cant::ComesUp(self.old.to_owned()));
+        }
+        match self.talk.as_ref().map_or(Ok(false), |talk| is_open_elsewhere(talk, self.old, self.has_ended)) {
+            Ok(false) => Ok(()),
+            Ok(true) => Err(Cant::IsOpen),
+            Err(failed) => Err(Cant::MayBeOpen(failed.to_string())),
+        }
+    }
+
+    /// Whether one is there again in the pane it had, or about to be. herdr's own shows as another program first. But where we have
+    /// ended one, herdr starts none any more, so another program is the user's.
+    fn has_come_up(&self) -> bool {
+        let is_coming = |front: Front| match self.has_ended {
+            Some(_) => front.claude.is_some(),
+            None => !front.is_prompt() || self.had.is_some_and(|had| is_about_to(self.old, self.who, had)),
+        };
+        Front::of(self.old).is_none_or(is_coming)
     }
 
     /// Closes the old one if there is only herdr's own in it, and a new one can be used. Where its claude --resume, or our --back, found no
@@ -177,8 +214,8 @@ impl Move<'_> {
 
     fn has_only_herdrs(&self, had: &str) -> bool {
         let is_only = |command: &str, answer: &str| prompt::is_only_herdrs(self.old, command, answer, self.empty.as_ref());
-        is_only(&claude_starts::resume_command(had), &claude_starts::found_nothing(had))
-            || is_only(&format!("heel resume {} --back {had}", self.who), &format!("heel: {}", found_nothing(had, self.who)))
+        let [plain, ours] = herdrs(self.who, had);
+        is_only(&plain, &claude_starts::found_nothing(had)) || is_only(&ours, &format!("heel: {}", found_nothing(had, self.who)))
     }
 
     /// The one where it is then.
@@ -190,9 +227,19 @@ impl Move<'_> {
     /// Whether the new one is of no use when it has failed so. It is where it's the only one left, or where something is typed or asked.
     pub fn leaves_new_unused(&self, cant: &Cant) -> bool {
         match cant {
-            Cant::NameTaken(_) | Cant::NoRoom(_) => true,
+            Cant::NameTaken(_) | Cant::NoRoom(_) | Cant::ComesUp(_) | Cant::IsOpen | Cant::MayBeOpen(_) => true,
             Cant::NameLost(_) => false,
             Cant::Typed(pane) | Cant::NotReady(pane) => pane == self.old,
         }
     }
+}
+
+/// What herdr types in a pane to bring that conversation back: Claude Code's own command, or ours.
+fn herdrs(who: &str, talk: &str) -> [String; 2] {
+    [claude_starts::resume_command(talk), format!("heel resume {who} --back {talk}")]
+}
+
+/// Whether herdr has typed that there and the shell hasn't run it yet, as while it's still starting.
+pub fn is_about_to(pane: &str, who: &str, talk: &str) -> bool {
+    herdrs(who, talk).iter().any(|command| prompt::ends_with(pane, command))
 }

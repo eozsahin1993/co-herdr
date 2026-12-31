@@ -223,6 +223,12 @@ pub enum Cant {
     NameTaken(String),
     /// herdr still has it though that one is closed. The new one is open.
     NameLost(String),
+    /// Something has come up in the one it had meanwhile. That can be it.
+    ComesUp(String),
+    /// Its conversation has been opened in another session meanwhile.
+    IsOpen,
+    /// The same, if that can't be told, and why.
+    MayBeOpen(String),
     /// Whatever else herdr said.
     NotReady(String),
 }
