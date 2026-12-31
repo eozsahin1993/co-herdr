@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Every color comes from herdr's theme, through dashboard/src/ui/theme.rs, so that one change in herdr's
-# config changes them all. A color written anywhere else wouldn't follow it.
+# config changes them all. A color written anywhere else wouldn't follow it. Only herdr's own config needs one that is fixed.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -19,7 +19,10 @@ only_the_theme_has_colors() {
   local files
   # Not in the folders tests/ in dashboard/src/, which have only tests.
   mapfile_of files git -C "$root" ls-files -- 'dashboard/*.sh' 'dashboard/src/*.rs' ':!dashboard/src/*tests/*' 'agents/*' 'bin/*' 'skills/*.sh' install.sh
-  equals "$(colors_in "${files[@]}")" ""
+  # But for one line of herdr's own config, which takes no color of its theme there.
+  # shellcheck disable=SC2016  # it's herdr's token
+  equals "$(colors_in "${files[@]}" | sed -E 's/:[0-9]+:/: /')" \
+    'dashboard/src/herdr_config/logic/sidebar.rs: pub const STUCK: &str = r##"  [{ token = "$stuck", fg = "#e64553" }],"##;'
 }
 
 # mapfile_of <array> <command>...: its lines as paths, for bash 3.2. Without theme.rs, and what isn't a program.

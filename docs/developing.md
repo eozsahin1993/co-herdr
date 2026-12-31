@@ -148,8 +148,8 @@ click asks for, and `agents/claude-theme.rs` writes Claude Code's theme. Only wh
 value is in force, is in `settings/` for all: `pane.rs` and the report take that from there.
 
 Every color comes from `dashboard/src/ui/theme.rs`, so that it follows herdr's theme: write none anywhere else.
-`tests/test-colors.sh` finds one that is. A shell script gets them from `"$program" theme`, with `$program` from
-`dashboard/binary.sh`.
+`tests/test-colors.sh` finds one that is. It allows only the red in the lines for herdr's own config, where herdr takes nothing
+but a fixed one. A shell script gets them from `"$program" theme`, with `$program` from `dashboard/binary.sh`.
 
 To try something by hand with made-up settings, set `HOME` and `HEEL_ONLY_IN` to a scratch folder, as the tests do, and unset
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME`. `heel`, `install.sh` and the skills' scripts then stop with an error rather than use
