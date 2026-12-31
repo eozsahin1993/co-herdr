@@ -265,7 +265,7 @@ fn the_row_for_a_stuck_lead_comes_once() {
 fn an_update_says_if_herdr_hasnt_read_the_lines() {
     let old = before_stuck();
     let (w, config) = world(&old);
-    let but = "\nsidebar: But the herdr that runs hasn't taken all of them yet. In a pane of it, run: herdr server reload-config";
+    let but = "\nsidebar: But herdr hasn't taken all of them yet. In each of its sessions, run: herdr server reload-config";
     for (one, by_name, is_told) in [
         ("applied", "applied", false),
         ("down", "down", false),

@@ -134,7 +134,7 @@ pub fn updated(path: &str, old: Old, is_read: bool) -> String {
     let reload = match () {
         () if is_read => String::new(),
         () if old.status => format!(", then run: {RELOAD}"),
-        () => format!("\nsidebar: But the herdr that runs hasn't taken all of them yet. In a pane of it, run: {RELOAD}"),
+        () => format!("\nsidebar: But herdr hasn't taken all of them yet. In each of its sessions, run: {RELOAD}"),
     };
     format!(
         "sidebar: updated the lines in {path}.\n{colors}{names}{stuck}sidebar: To see them, press Ctrl-C in each open report and run heel layout there{reload}"

@@ -317,6 +317,13 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
 }
 
 /// Those of that workspace, or of all if it's "". Without `panes`, each has one, called like it.
+fn panes(files: &Files, space: &str) -> Vec<Value> {
+    if !files.has("panes") {
+        return vec![json!({"pane_id": space})];
+    }
+    files.list("panes").into_iter().filter(|pane| space.is_empty() || pane["workspace_id"] == space).collect()
+}
+
 /// herdr reads its config again. `down`: it doesn't run. `old`: it's another version than the one that asks. It ends well with any other.
 fn reload(says: Option<String>) -> Said {
     match says.as_deref() {
@@ -324,19 +331,15 @@ fn reload(says: Option<String>) -> Said {
             let error = json!({"code": "server_not_running", "message": "no herdr server is running at herdr.sock"});
             Said::fails(1, &json!({"id": "cli:server:reload-config", "error": error}).to_string())
         }
-        Some("old") => Said::fails(1, "Error: Custom { kind: Other, error: \"another version\" }"),
+        Some("old") => {
+            let error = json!({"code": "protocol_mismatch", "message": "restart the Herdr server"});
+            Said::fails(1, &json!({"id": "cli:server:reload-config", "error": error}).to_string())
+        }
         status => {
             let result = json!({"diagnostics": [], "status": status.unwrap_or("applied"), "type": "config_reload"});
             Said::json(&json!({"id": "cli:server:reload-config", "result": result}))
         }
     }
-}
-
-fn panes(files: &Files, space: &str) -> Vec<Value> {
-    if !files.has("panes") {
-        return vec![json!({"pane_id": space})];
-    }
-    files.list("panes").into_iter().filter(|pane| space.is_empty() || pane["workspace_id"] == space).collect()
 }
 
 fn listed(files: &Files, what: &str) -> Said {
