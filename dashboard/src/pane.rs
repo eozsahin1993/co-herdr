@@ -2,11 +2,13 @@
 
 use crate::agents::{claude_logs, claude_theme};
 use crate::ask::git;
+use crate::layout::logic::Screen as Which;
 use crate::press::{Press, Then};
 use crate::report::Report;
 use crate::settings::data::watch::Watch;
 use crate::settings::logic::catalog::{animated, Key};
 use crate::settings::Table;
+use crate::show::logic::Call;
 use crate::shown::Shown;
 use crate::system::{every, Breaks};
 use crate::ui::draw::{self, s, Line};
@@ -211,16 +213,10 @@ pub fn settings(what: Option<&str>) {
 }
 
 /// The report or the usage, of the project whose folder this is in.
-pub fn beside_a_coordinator(words: &[&str]) {
-    let (options, screens): (Vec<&str>, Vec<&str>) = words.iter().partition(|word| word.starts_with("--"));
-    let known = options.iter().all(|option| ["--no-repo", "--once", "--chat"].contains(option));
-    if !known || (screens != ["report"] && screens != ["usage"]) {
-        fail("usage: heel report|usage [--no-repo] [--once|--chat]");
-    }
-    let has = |option| options.contains(&option);
+pub fn beside_a_coordinator(call: &Call) {
     let mut folder = env::current_dir().unwrap_or_default();
     let mut common = None;
-    if !has("--no-repo") {
+    if !call.no_repo {
         let found = String::from_utf8_lossy(&git::common().unwrap_or_default()).into_owned();
         if found.trim().is_empty() {
             fail("heel: this folder is not in a git repository (use --no-repo for a plain folder)");
@@ -231,15 +227,15 @@ pub fn beside_a_coordinator(words: &[&str]) {
     let project = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let shown = Arc::new(Shown::new()); // only the usage follows it: the report is up to date at all times
     let name = project.clone();
-    if screens == ["report"] {
-        show(Arc::new(Report::new(&project, common, Arc::clone(&shown))), &shown, &name, has("--once"), has("--chat"));
+    if call.screen == Which::Report {
+        show(Arc::new(Report::new(&project, common, Arc::clone(&shown))), &shown, &name, call.once, call.chat);
     } else {
         let (root, worktrees) = match common {
             Some(_) => (home().join(".herdr/worktrees").join(project), true),
             None => (folder, false),
         };
         let tokens = claude_logs::Tokens::new(&root, worktrees);
-        show(Arc::new(Usage::new(tokens, Arc::clone(&shown))), &shown, &name, has("--once"), has("--chat"));
+        show(Arc::new(Usage::new(tokens, Arc::clone(&shown))), &shown, &name, call.once, call.chat);
     }
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dashboard/pane.sh report, with the real git, the real processes and in a real terminal. What each row says, and what changes
+# dashboard/show.sh report, with the real git, the real processes and in a real terminal. What each row says, and what changes
 # as time passes, are Rust tests in dashboard/src/report/tests/report.rs.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -302,7 +302,7 @@ without_a_repository_it_lists_the_other_agents() {
   agent wD desk-coord working; agent wD trip-ideas blocked; agent wX other working
   report 113 22 --no-repo
   in_order "desk" "1 open" trip-ideas "needs you"; lacks desk-coord; lacks other; lacks PR; not_called "gh "
-  exits 1 "$pane" report --once; has "use --no-repo for a plain folder"
+  exits 1 "$pane" report --once; has "No report here"
 }
 
 a_slow_terminals_answers_are_not_typed_into_the_shell() {

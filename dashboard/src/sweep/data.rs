@@ -7,6 +7,7 @@ use crate::ask::git::At;
 use crate::ask::{git, github, herdr, turns, Failed, Result, Why};
 use crate::repo::Repo;
 use crate::shared::agent::Agent;
+use crate::shared::pane::Pane;
 use crate::shared::pull::Pull;
 use crate::shared::turn::{since, talks, Its, Notes, Talk};
 use crate::text::clean;
@@ -419,11 +420,11 @@ fn there(branch: &str) -> String {
 /// Whether one of its panes shows an agent with a background job, or nobody can tell. An agent always shows something, unlike a shell.
 fn job(space: &str) -> Result<Option<Use>> {
     let mut dark = None;
-    for (pane, kind) in herdr::panes(space)? {
-        match herdr::screen(&pane) {
-            Ok(screen) if agents::seen(kind.as_deref()).shows_job(&screen) => return Ok(Some(Use::Job)),
-            Ok(screen) if kind.is_none() || !screen.trim().is_empty() => {}
-            _ => dark = dark.or(Some(Use::Dark(pane))),
+    for Pane { id, agent, .. } in herdr::panes(space)? {
+        match herdr::screen(&id) {
+            Ok(screen) if agents::seen(agent.as_deref()).shows_job(&screen) => return Ok(Some(Use::Job)),
+            Ok(screen) if agent.is_none() || !screen.trim().is_empty() => {}
+            _ => dark = dark.or(Some(Use::Dark(id))),
         }
     }
     Ok(dark)

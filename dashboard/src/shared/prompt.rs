@@ -23,7 +23,7 @@ impl Rows {
     }
 }
 
-fn is_space(c: char) -> bool {
+pub fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t'..='\r')
 }
 

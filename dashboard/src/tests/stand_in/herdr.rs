@@ -33,7 +33,7 @@ pub fn answer(files: &mut Files, request: &Value) -> Option<Value> {
         "workspace.list" => json!({"workspaces": files.list("workspaces")}),
         "tab.list" => json!({"tabs": files.list("tabs")}),
         "agent.list" => json!({"agents": files.list("agents")}),
-        "pane.list" => json!({"panes": files.list("panes")}),
+        "pane.list" => json!({"panes": panes(files, text(&params["workspace_id"]))}),
         "pane.process_info" => {
             let shell = pane(files, text(&params["pane_id"])).and_then(|pane| pane.get("shell").cloned());
             json!({"process_info": {"shell_pid": shell.unwrap_or(json!(NOBODY))}})
@@ -153,14 +153,7 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
         }
 
         // --- Panes ---
-        // Without `panes`, each workspace has one, called like it.
-        ("pane", "list") if !files.has("panes") => Said::json(&json!({"result": {"panes": [{"pane_id": named("--workspace")}]}})),
-        ("pane", "list") => {
-            let of = named("--workspace");
-            let its: Vec<Value> =
-                files.list("panes").into_iter().filter(|pane| of.is_empty() || pane["workspace_id"] == of).collect();
-            Said::json(&json!({"result": {"panes": its}}))
-        }
+        ("pane", "list") => Said::json(&json!({"result": {"panes": panes(files, named("--workspace"))}})),
         // `scrolled`: how far up somebody has gone there, and `scrollback` how far one can.
         ("pane", "get") => match pane(files, id) {
             Some(mut pane) => {
@@ -311,6 +304,14 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
         _ => return None,
     }
     .into()
+}
+
+/// Those of that workspace, or of all if it's "". Without `panes`, each has one, called like it.
+fn panes(files: &Files, space: &str) -> Vec<Value> {
+    if !files.has("panes") {
+        return vec![json!({"pane_id": space})];
+    }
+    files.list("panes").into_iter().filter(|pane| space.is_empty() || pane["workspace_id"] == space).collect()
 }
 
 fn listed(files: &Files, what: &str) -> Said {

@@ -141,7 +141,7 @@ def play(repo, env, topics, seconds):
     if not pid:
         fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack('HHHH', REPORT, COLS, 0, 0))
         os.chdir(repo)
-        os.execve(f'{ROOT}/dashboard/pane.sh', ['pane.sh', 'report'], env)
+        os.execve(f'{ROOT}/dashboard/show.sh', ['show.sh', 'report'], env)
     begun, out = time.monotonic(), b''
     pieces = []
     while (now := time.monotonic() - begun - SETTLE) < seconds:

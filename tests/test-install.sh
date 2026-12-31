@@ -159,7 +159,7 @@ the_program_is_fetched_and_goes_with_the_clone() {
   passes "$clone/install.sh"; has "ok       $clone/dashboard/bin/heel-"
   # A git pull that changes the program: the next pane gets the new one.
   echo "// changed" >>"$clone/agents/claude-logs.rs"; publish "$clone"
-  passes "$clone/dashboard/pane.sh" usage --once
+  passes "$clone/dashboard/show.sh" usage --once
   has "getting  the program"; has "tokens today"; fetched "$clone"
   # herdr's bar can't wait for it: it's there a moment later.
   echo "// again" >>"$clone/agents/claude-logs.rs"; publish "$clone"
@@ -168,7 +168,7 @@ the_program_is_fetched_and_goes_with_the_clone() {
   for _ in {1..50}; do [[ ! -x $new ]] || break; sleep 0.1; done
   passes "$clone/bin/heel" bar
   # One that changes something else needs nothing new.
-  echo "# changed" >>"$clone/dashboard/show.sh"; rm -r "$T/panes"
+  echo "# changed" >>"$clone/dashboard/open.sh"; rm -r "$T/panes"
   passes "$clone/dashboard/fetch.sh"; has "ok  "
 }
 herdrs_skill() { mkdir -p "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.claude/skills/herdr/SKILL.md"; }
@@ -182,7 +182,7 @@ without_the_program_it_says_what_to_do() {
   passes "$clone/install.sh"
   in_words "isn't published yet" "CI builds it within minutes" "$clone/dashboard/build.sh"
   [[ -x $HOME/.local/bin/heel ]] || fail "the rest wasn't installed"
-  exits 1 "$clone/dashboard/pane.sh" usage --once; has "isn't published yet"
+  exits 1 "$clone/dashboard/show.sh" usage --once; has "isn't published yet"
   has_no_settings "$clone"
   publish "$clone" 0000
   passes "$clone/install.sh"; has "its checksum is wrong"

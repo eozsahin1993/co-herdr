@@ -67,6 +67,10 @@ pub struct State {
     /// The project that the pane runs in, and all there are. And the branch in whose worktree it is, "" in the main checkout.
     here: String,
     pub on: String,
+    /// The folder that it's in, if that is neither of these two.
+    pub folder: Option<String>,
+    /// The commands that aren't installed.
+    pub missing: Vec<&'static str>,
     pub repos: HashMap<String, Repo>,
     /// What herdr and GitHub go by, and what they were asked: see stand_in/.
     files: Files,
@@ -141,10 +145,24 @@ pub fn sets(name: &str) -> Option<String> {
     here(|here| here.state.borrow().sets.get(name).cloned())?
 }
 
+/// The one that the program is in. None in a test without a world.
+pub fn folder() -> Option<String> {
+    here(|here| {
+        let state = here.state.borrow();
+        state.folder.clone().unwrap_or_else(|| if state.on.is_empty() { state.main() } else { state.tree(&state.on) })
+    })
+}
+
+/// Whether that command is installed. None in a test without a world.
+pub fn has(command: &str) -> Option<bool> {
+    here(|here| !here.state.borrow().missing.contains(&command))
+}
+
 /// The program goes to that folder. False in a test without a world.
 pub fn enters(folder: &str) -> bool {
     here(|here| {
         let mut state = here.state.borrow_mut();
+        state.folder = Some(folder.to_owned());
         let its = state.repo().branches.iter().find(|branch| state.tree(&branch.name) == folder);
         state.on = its.map(|branch| branch.name.clone()).unwrap_or_default();
     })
@@ -241,6 +259,14 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             _ => None,
         };
         let said = said.unwrap_or_else(|| panic!("not known here: {command} {args:?}"));
+        // `herdr-late`: it does what begins with that, and gives its answer only after 33 seconds.
+        if command == "herdr" && state.files.text("herdr-late").is_some_and(|late| args.join(" ").starts_with(&late)) {
+            let late = Duration::from_secs(33);
+            state.now += late.min(limit).as_secs_f64();
+            if limit < late {
+                return Some(Err(Why::TooLong(limit)));
+            }
+        }
         Some(Ok(End { status: Some(said.status), out: said.out.into_bytes(), words: said.words }))
     })?
 }
@@ -341,6 +367,7 @@ impl State {
         let on = |path: &str| repo.branches.iter().find(|branch| tree(branch) == path || self.new_tree(&branch.name) == path);
         let on_remote = |name: &str| repo.branches.iter().find(|one| one.name == name && one.pushed).map(|one| one.head.clone());
         Some(match args {
+            ["rev-parse", ..] if self.folder.as_ref().is_some_and(|folder| !self.is_in_a_repo(folder)) => return None,
             ["rev-parse", "--show-toplevel"] if self.on.is_empty() => main + "\n",
             ["rev-parse", "--show-toplevel"] => self.tree(&self.on) + "\n",
             ["-C", path, "rev-parse", "--show-toplevel"] => tree(on(path)?) + "\n",
@@ -554,6 +581,15 @@ impl State {
     }
 
     /// Where a branch of the project has its worktree.
+    fn is_in_a_repo(&self, folder: &str) -> bool {
+        ["code", "worktrees"].iter().any(|place| Path::new(folder).starts_with(format!("{}/{place}", self.root)))
+    }
+
+    /// The main checkout of the project that the pane runs in.
+    fn main(&self) -> String {
+        format!("{}/code/{}", self.root, self.here)
+    }
+
     fn tree(&self, branch: &str) -> String {
         format!("{}/worktrees/{}/{}", self.root, self.here, branch.replace('/', "-"))
     }
@@ -608,6 +644,8 @@ impl World {
             root: folder.to_string_lossy().into_owned(),
             here: String::new(),
             on: String::new(),
+            folder: None,
+            missing: vec![],
             repos: HashMap::new(),
             files: Files::default(),
             sets: HashMap::from([("HERDR_SOCKET_PATH", "herdr.sock".to_owned())]),
