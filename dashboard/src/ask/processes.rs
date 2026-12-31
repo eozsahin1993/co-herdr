@@ -22,6 +22,11 @@ fn below(shell: i64, process: i64) -> Option<i64> {
     std::iter::successors(Some(process), above).take(all.len()).find(|one| above(one) == Some(shell))
 }
 
+/// What each process on this computer was started with, a line for each. None if that can't be told.
+pub fn commands() -> Option<String> {
+    run("ps", &["-axww", "-o", "command="]).ok().filter(|all| !all.trim().is_empty())
+}
+
 /// Each process and its parent. Linux has them in files, and a small one has no ps.
 pub fn parents() -> Option<Vec<(i64, i64)>> {
     let files = proc();

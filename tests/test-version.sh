@@ -72,18 +72,21 @@ a_clone_in_use_from_another_home_is_not_moved() {
   has "was installed from before, so it stays on main"; lacks "version  "
   equals "$(branch) $(git -C "$clone" rev-parse HEAD)" "main $was"
   equals "$(readlink "$HOME/.local/bin/heel")" "$clone/bin/heel"
-  # Also if that install has no panes' program, as without a network.
+  # Not from an install that couldn't get the program, as without a network: that has installed nothing.
   git clone -q "$source_repo" "$T/second"; new_home "$T/home2"
-  HEEL_PANES_URL="file://$T/none" passes "$T/second/install.sh" --main; has "your settings can't be read"
-  equals "$(ls "$T/second/dashboard/bin")" failed
-  new_home "$T/home3"; passes "$T/second/install.sh"
-  equals "$(git -C "$T/second" symbolic-ref --short HEAD)" main
+  HEEL_PANES_URL="file://$T/none" exits 1 "$T/second/install.sh" --main; has "nothing was installed"
+  [[ ! -e $HOME/.local/bin/heel && ! -e $HOME/.config ]] || fail "it installed something"
+  new_home "$T/home3"; passes "$T/second/install.sh"; has "version  v0.1.0"
+  equals "$(git -C "$T/second" describe --tags --exact-match)" v0.1.0
 }
 
 a_clone_that_cant_be_written_to_is_linked_all_the_same() {
-  heel_repo; rm -rf "$clone/dashboard/bin"; chmod a-w "$clone/dashboard"
-  passes "$clone/install.sh" --main; chmod u+w "$clone/dashboard"
+  heel_repo; passes "$clone/dashboard/fetch.sh"; chmod a-w "$clone/dashboard" "$clone/dashboard/bin"
+  passes "$clone/install.sh" --main; chmod u+w "$clone/dashboard" "$clone/dashboard/bin"
   equals "$(readlink "$HOME/.local/bin/heel")" "$clone/bin/heel"
+  # But the program has to be there.
+  rm -r "$clone/dashboard/bin"; new_home "$T/home2"; chmod a-w "$clone/dashboard"
+  exits 1 "$clone/install.sh" --main; chmod u+w "$clone/dashboard"; has "nothing can be written to $clone/dashboard/bin"; has "nothing was installed"
 }
 
 a_first_install_can_stay_on_main() {
@@ -296,10 +299,11 @@ an_update_never_goes_back() {
   local newest pulled mine
   heel_repo; release v0.1.0; passes "$clone/install.sh" --main
   merged pulled; pulled=$newest; git -C "$clone" pull -q
-  passes "$clone/install.sh" --main; equals "$(head_of) $(branch)" "$pulled main"
-  passes heel update; has "up to date"; equals "$(head_of) $(branch)" "$pulled main"
+  # It has no program yet, so there is nothing to install. An update says that too, and where it stands.
+  exits 1 "$clone/install.sh" --main; has "isn't published yet"; equals "$(head_of) $(branch)" "$pulled main"
+  exits 1 heel update; has "up to date"; has "isn't published yet"; equals "$(head_of) $(branch)" "$pulled main"
   merged newer
-  passes heel update; has "still at"; equals "$(head_of) $(branch)" "$pulled main"
+  exits 1 heel update; has "still at"; equals "$(head_of) $(branch)" "$pulled main"
   # From a release, main is still where it was left. None of its commits is built, so there is nothing to go to.
   git -C "$clone" checkout -q v0.1.0
   exits 1 heel update --main; has "nothing was changed"; equals "$(branch)" ""

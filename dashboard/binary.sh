@@ -20,9 +20,11 @@ program_key=${program_key:0:12}
 program="$program_dir/bin/heel-$program_key"
 
 # run_program <words>: the program, in place of the script that calls this. If it isn't there, as after a `git pull` that changed it,
-# it's fetched right here.
+# it's fetched right here. What the user ran is in $HEEL_RAN, or else it's that script.
 run_program() {
-  if [[ ! -x $program ]]; then "$program_dir/fetch.sh" >&2 || exit 1; fi
+  local ran=${HEEL_RAN:-$0}
+  unset HEEL_RAN  # it's not about what the program starts
+  if [[ ! -x $program ]]; then HEEL_RAN=$ran "$program_dir/fetch.sh" >&2 || exit 1; fi
   exec "$program" "$@"
 }
 

@@ -597,6 +597,17 @@ pub fn is_installed() -> bool {
     super::has("herdr")
 }
 
+/// Its skill for an agent, as this version of it prints that. None from an older one.
+pub fn skill() -> Option<String> {
+    super::run("herdr", &["--skill"]).ok().filter(|skill| !skill.is_empty())
+}
+
+/// Whether it says that its hook isn't in the settings of that kind of agent. In doubt it is.
+pub fn lacks_its_hook(kind: &str) -> bool {
+    let line = format!("{kind}: not installed");
+    super::run("herdr", &["integration", "status"]).is_ok_and(|all| all.lines().any(|its| its.starts_with(&line)))
+}
+
 /// herdr's config file, which is the user's.
 pub fn config_path() -> PathBuf {
     let set = |name| set(name).map(PathBuf::from);
@@ -644,6 +655,14 @@ fn running(sessions: &Value) -> Vec<String> {
 pub fn has_plugin(id: &str) -> bool {
     let has = |all: Value| all["result"]["plugins"].as_array().is_some_and(|all| all.iter().any(|one| one["plugin_id"] == id));
     super::json("herdr", &["plugin", "list", "--json"]).is_ok_and(has)
+}
+
+/// Where it keeps what is open in it, to start that again: a file for its session, and one for each other session by a name.
+pub fn kept() -> Vec<PathBuf> {
+    let folder = set("XDG_CONFIG_HOME").map_or_else(|| crate::home().join(".config"), PathBuf::from).join("herdr");
+    let named = fs::read_dir(folder.join("sessions")).into_iter().flatten().flatten().map(|session| session.path());
+    let all = std::iter::once(folder).chain(named).map(|folder| folder.join("session.json"));
+    all.filter(|file| file.exists()).collect()
 }
 
 pub fn config() -> Option<String> {

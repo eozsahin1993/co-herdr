@@ -146,21 +146,30 @@ herdr_has() {
 # fetched <clone>: the only program there is the one that belongs to it.
 fetched() {
   local name; name=heel-$(key_of "$1")
-  equals "$(cd "$1/dashboard/bin" && echo *)" "$name $(cd "$1/dashboard/bin" && echo settings-*)"
+  equals "$(in_bin "$1")" "$name $(cd "$1/dashboard/bin" && echo settings-*)"
   equals "$(readlink "$1"/dashboard/bin/settings-*)" "$name"
   "$1/dashboard/bin/$name" theme >/dev/null || fail "it doesn't run"
 }
 
+# in_bin <clone>: what is in the folder of its program, but for the note that nobody has installed from it yet.
+in_bin() { (cd "$1/dashboard/bin" && find . -mindepth 1 ! -name unused | sed 's|^\./||' | LC_ALL=C sort | paste -sd ' ' -); }
+
 the_program_is_fetched_and_goes_with_the_clone() {
-  local clone="$T/heel"
-  copy "$clone"; publish "$clone"; herdrs_skill
-  dry_run_of "$clone"; has "would download file://$T/panes/panes-"
+  local clone="$T/heel" before
+  copy "$clone"; publish "$clone"; herdrs_skill; before=$(snapshot)
+  passes "$clone/dashboard/fetch.sh" --dry-run; has "would download file://$T/panes/panes-"
+  [[ ! -e $clone/dashboard/bin ]] || fail "it fetched something"
+  # A dry run needs it too. It's the only thing that it leaves, and only in the clone, which doesn't count as installed from then.
+  passes "$clone/install.sh" --dry-run; has "installed $clone/dashboard/bin/heel-"; has "would link $HOME/.local/bin/heel -> $clone/bin/heel"
+  equals "$(snapshot)" "$before"; fetched "$clone"; [[ -e $clone/dashboard/bin/unused ]] || fail "it counts as installed"
+  rm -r "$clone/dashboard/bin"
   passes "$clone/install.sh"; has "installed $clone/dashboard/bin/heel-"; fetched "$clone"
+  [[ ! -e $clone/dashboard/bin/unused ]] || fail "it doesn't count as installed"
   passes "$clone/install.sh"; has "ok       $clone/dashboard/bin/heel-"
   # A git pull that changes the program: the next pane gets the new one.
   echo "// changed" >>"$clone/agents/claude-logs.rs"; publish "$clone"
   passes "$clone/dashboard/show.sh" usage --once
-  has "getting  the program"; has "tokens today"; fetched "$clone"
+  has "getting  Heel's program"; has "tokens today"; fetched "$clone"
   # herdr's bar can't wait for it: it's there a moment later.
   echo "// again" >>"$clone/agents/claude-logs.rs"; publish "$clone"
   exits 1 "$clone/bin/heel" bar; has "is being fetched"
@@ -172,28 +181,51 @@ the_program_is_fetched_and_goes_with_the_clone() {
   passes "$clone/dashboard/fetch.sh"; has "ok  "
 }
 herdrs_skill() { mkdir -p "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.claude/skills/herdr/SKILL.md"; }
-dry_run_of() { passes "$1/install.sh" --dry-run; [[ ! -e $1/dashboard/bin ]] || fail "it fetched something"; }
 
 without_the_program_it_says_what_to_do() {
-  local clone="$T/heel"
-  copy "$clone"; herdrs_skill
-  # Not published yet, or a change of one's own. The rest is installed all the same.
+  local clone="$T/heel" before
+  copy "$clone"; herdrs_skill; before=$(snapshot)
+  # Not published yet, or a change of one's own. Nothing is installed then, and it doesn't count as installed.
   export HEEL_PANES_URL="file://$T/panes" HEEL_FETCH_PAUSE=0
-  passes "$clone/install.sh"
-  in_words "isn't published yet" "CI builds it within minutes" "$clone/dashboard/build.sh"
-  [[ -x $HOME/.local/bin/heel ]] || fail "the rest wasn't installed"
+  exits 1 "$clone/install.sh"
+  in_words "Heel's program, which $clone/install.sh needs" "isn't published yet" "CI builds it within minutes" "$clone/dashboard/build.sh"
+  in_words "then run this again: $clone/install.sh." "nothing was installed or changed"
+  equals "$(snapshot)" "$before"; [[ -e $clone/dashboard/bin/unused ]] || fail "it counts as installed"
   exits 1 "$clone/dashboard/show.sh" usage --once; has "isn't published yet"
   passes "$clone/dashboard/sidebar.sh" --update; equals "$out" ""   # install.sh has said it already
   has_no_settings "$clone"
   publish "$clone" 0000
-  passes "$clone/install.sh"; has "its checksum is wrong"
-  equals "$(ls "$clone/dashboard/bin")" failed
+  exits 1 "$clone/install.sh"; has "its checksum is wrong"; equals "$(snapshot)" "$before"
+  equals "$(in_bin "$clone")" failed
   HEEL_PANES_URL="http://127.0.0.1:1" exits 1 "$clone/dashboard/fetch.sh"
   in_words "the download failed: curl: (7)" "Are you online?"
   HEEL_PANES_URL="http://127.0.0.1:1" has_no_settings "$clone"
   mkdir "$T/bin"; printf '#!/bin/sh\necho Plan9\n' >"$T/bin/uname"; chmod +x "$T/bin/uname"
   PATH="$T/bin:$PATH" exits 3 "$clone/dashboard/fetch.sh"
   in_words "no ready-made one for Plan9" "https://rustup.rs"
+  PATH="$T/bin:$PATH" exits 1 "$clone/install.sh"; in_words "no ready-made one for Plan9" "build.sh. Then run this again: $clone/install.sh"
+}
+
+# What the user typed is what they can run again, not a script that they have never heard of.
+what_the_user_ran_is_named() {
+  local clone="$T/heel" command; copy "$clone"; publish "$clone"; herdrs_skill; passes "$clone/install.sh" --main
+  rm -r "$T/panes" "$clone/dashboard/bin"; export HEEL_FETCH_PAUSE=0
+  for command in report usage "settings --once" sidebar "resume app" open help "init --no-repo" key app; do
+    # shellcheck disable=SC2086  # its words
+    exits 1 "$clone/bin/heel" $command
+    has "missing  Heel's program, which heel ${command%% *} needs: it isn't published yet"; has "then run this again: heel ${command%% *}."
+  done
+  # Without heel it's the script itself.
+  exits 1 "$clone/skills/heel-watch/quiet.sh"; has "which $clone/skills/heel-watch/quiet.sh needs"
+  exits 1 "$clone/skills/heel-settings/settings.sh" show; has "which $clone/skills/heel-settings/settings.sh needs"
+  # The program and all that it starts know nothing of it.
+  command="$clone/dashboard/bin/heel-$(key_of "$clone")"
+  # shellcheck disable=SC2016  # it's for that script
+  printf '#!/bin/sh\necho "ran: ${HEEL_RAN-nothing}"\n' >"$command"; chmod +x "$command"
+  for command in "report" "help" "settings --once"; do
+    # shellcheck disable=SC2086  # its words
+    passes "$clone/bin/heel" $command; equals "$out" "ran: nothing"
+  done
 }
 # The connection can break for a moment, and a broken file is as good as none.
 a_download_that_breaks_is_tried_again() {
@@ -223,7 +255,7 @@ what_went_wrong_with_a_download_is_said() {
 breaks() {
   local times=$2; curl_says "$1" "$1" "$1" "$1"; shift 2
   PATH="$T/bin:$PATH" exits "${ends:-1}" "$clone/dashboard/fetch.sh"; in_words "$@"
-  equals "$(wc -l <"$T/asked" | tr -d ' ')" "$times"; equals "$(ls "$clone/dashboard/bin")" failed
+  equals "$(wc -l <"$T/asked" | tr -d ' ')" "$times"; equals "$(in_bin "$clone")" failed
 }
 # curl_says <what>...: the next calls of the curl in $T/bin: "<exit status> <http status> <words>", with status 0 the words are the
 # file, or - for the real one, as all calls after these.
@@ -248,7 +280,7 @@ a_file_with_a_wrong_checksum_is_never_kept_or_run() {
   for file in "$T"/panes/*/heel-*; do printf '#!/bin/sh\ntouch "%s"\n' "$T/ran" >"$file"; done
   exits 1 "$clone/dashboard/fetch.sh"; has "its checksum is wrong"
   [[ ! -e $T/ran ]] || fail "it ran"
-  equals "$(ls -A "$clone/dashboard/bin")" failed
+  equals "$(in_bin "$clone")" failed
 }
 
 # has_no_settings <clone>: nothing is said that could be taken for a value, and nobody goes on without.
@@ -496,6 +528,7 @@ had_before() {
   herdrs_skill; mkdir -p "$HOME/.claude/$1/projects" "$HOME/.local/bin"
   ln -s "$clone/roles/coordinator.md" "$HOME/.claude/$1/coordinator.md"; ln -s "$clone/bin/$command" "$HOME/.local/bin/$command"
   printf '# app\n\n- Merge: me\n' >"$HOME/.claude/$1/projects/app.md"
+  publish "$clone"
 }
 at() { git -C "$clone" describe --tags --exact-match; }
 
@@ -624,6 +657,7 @@ check the_fixed_colors_are_taken_away
 check a_renamed_clone_takes_its_links_along
 check the_program_is_fetched_and_goes_with_the_clone
 check without_the_program_it_says_what_to_do
+check what_the_user_ran_is_named
 check a_download_that_breaks_is_tried_again
 check what_went_wrong_with_a_download_is_said
 check a_file_with_a_wrong_checksum_is_never_kept_or_run

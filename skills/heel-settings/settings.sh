@@ -46,7 +46,9 @@ repo=$(cd -P "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 source "$repo/bin/installed.sh"
 # shellcheck source=dashboard/settings-program.sh
 source "$repo/dashboard/settings-program.sh"
-if ! settings_ready && ! { "$repo/dashboard/fetch.sh" >&2 && settings_ready; }; then
+ran=${HEEL_RAN:-$0}
+unset HEEL_RAN
+if ! settings_ready && ! { HEEL_RAN=$ran "$repo/dashboard/fetch.sh" >&2 && settings_ready; }; then
   echo "settings.sh: without that program no setting can be read or changed, so nothing was done" >&2; exit 1
 fi
 exec "$settings_program" settings.sh "$data" "$@"

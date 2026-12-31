@@ -4,7 +4,7 @@ use super::{Failed, Result, Why, DAY};
 use crate::shared::topic::Branch;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// What git prints for that.
@@ -272,6 +272,48 @@ impl At<'_> {
     pub fn changes(&self) -> Result<Vec<u8>> {
         let args = ["-C", self.0, "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"];
         super::output_within(DAY, "git", &args)
+    }
+
+    /// Whether that folder is a clone of its own, and not a plain copy that is in some other repository.
+    pub fn is_clone(&self) -> bool {
+        let top = self.run(&["rev-parse", "--show-toplevel"]).unwrap_or_default();
+        crate::system::are_same(Path::new(top.trim_end_matches('\n')), Path::new(self.0))
+    }
+
+    /// The branch that it's on, and None on none, as with a release. It's there also without a commit.
+    pub fn on(&self) -> Option<String> {
+        let name = self.run(&["symbolic-ref", "--quiet", "--short", "HEAD"]).unwrap_or_default();
+        Some(name.trim_end_matches('\n').to_owned()).filter(|name| !name.is_empty())
+    }
+
+    /// Whether files of git's have changes there. Not whether there are new ones. Another git isn't held up meanwhile.
+    pub fn has_changes(&self) -> Result<bool> {
+        let args = ["--no-optional-locks", "-C", self.0, "status", "--porcelain", "--untracked-files=no"];
+        super::run_to_its_end("git", &args).map(|changed| !changed.is_empty())
+    }
+
+    /// The tags of the commit that it's at, the highest version first.
+    pub fn tags(&self) -> Result<Vec<String>> {
+        let tags = self.run(&["tag", "--points-at", "HEAD", "--sort=-version:refname"])?;
+        Ok(tags.lines().map(str::to_owned).collect())
+    }
+
+    /// The last tag like that before the commit that it's at.
+    pub fn last_tag(&self, like: &str, not: &str) -> Option<String> {
+        let tag = self.run(&["describe", "--tags", "--abbrev=0", "--match", like, "--exclude", not]).ok()?;
+        Some(tag.trim_end().to_owned()).filter(|tag| !tag.is_empty())
+    }
+
+    /// The first characters of the commit that it's at, as many as it takes.
+    pub fn short_head(&self) -> Result<String> {
+        Ok(self.run(&["rev-parse", "--short", "HEAD"])?.trim_end().to_owned())
+    }
+
+    /// Goes to that tag as its remote has it, whatever is here under the name.
+    pub fn goes_to_tag(&self, tag: &str) -> Result<()> {
+        let name = format!("refs/tags/{tag}");
+        self.run_to_its_end(&["fetch", "--quiet", "--force", "origin", &format!("{name}:{name}")])?;
+        self.run_to_its_end(&["-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", &name]).map(drop)
     }
 
     /// How many commits the later one has that the earlier one hasn't.

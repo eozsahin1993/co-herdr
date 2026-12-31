@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, OnceLock};
 use std::time::Duration;
 use std::{fs, thread};
@@ -18,6 +18,27 @@ pub fn whole<T>(work: impl FnOnce() -> T) -> Option<T> {
         return Some(work()); // so that a test fails by it
     }
     catch_unwind(AssertUnwindSafe(work)).ok()
+}
+
+/// Whether both are there, and are one and the same: also by another path, as through a link.
+pub fn are_same(one: &Path, other: &Path) -> bool {
+    let its = |path| fs::metadata(path).map(|file| (file.dev(), file.ino())).ok();
+    its(one).is_some_and(|one| its(other) == Some(one))
+}
+
+/// Where to keep a file of the user's that is in the way or is about to be changed: `<name>.before-heel` beside it, or with the
+/// time behind that, but never where something is, such as an earlier one.
+pub fn place_to_keep(file: &Path) -> PathBuf {
+    let named = |more: &str| {
+        let mut name = file.as_os_str().to_owned();
+        name.push(".before-heel");
+        name.push(more);
+        PathBuf::from(name)
+    };
+    let dated = format!(".{}", crate::time::in_a_name(crate::time::now()));
+    let more = (2..).map(|n| format!("{dated}-{n}"));
+    let is_free = |place: &PathBuf| place.symlink_metadata().is_err();
+    [String::new(), dated.clone()].into_iter().chain(more).map(|more| named(&more)).find(is_free).unwrap_or_else(|| named(&dated))
 }
 
 /// While it's there, Ctrl-C and the like wait: nothing may stop halfway.

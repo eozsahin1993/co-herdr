@@ -20,6 +20,16 @@ pub fn has_login(host: &str) -> bool {
     run("gh", &["auth", "token", "--hostname", host]).is_ok()
 }
 
+/// Whether GitHub takes the login of whoever is logged in to any host. It's asked, so without a network that's no.
+pub fn takes_login() -> bool {
+    run("gh", &["auth", "status"]).is_ok()
+}
+
+/// Whether gh has that extension, given as in "github/gh-stack".
+pub fn has_extension(name: &str) -> bool {
+    run("gh", &["extension", "list"]).is_ok_and(|list| list.contains(name))
+}
+
 /// Has them log in there, in this terminal. False if they don't. With `by_key` git reaches the project by an ssh key, which works
 /// already.
 pub fn logs_in(host: &str, by_key: bool) -> bool {

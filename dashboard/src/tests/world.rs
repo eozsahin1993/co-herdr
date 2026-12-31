@@ -243,6 +243,7 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
                 };
                 let refuses = state.files.text("git-refuses").filter(|_| args.contains(&"--git-common-dir"));
                 let said = refuses.map(|words| Said::fails(128, &words)).or_else(|| state.sets_in_git(args));
+                let said = said.or_else(|| state.heels_clone(args));
                 let said = said.unwrap_or_else(|| state.git(args).map_or_else(fails, |out| Said::text(&out)));
                 let answer = (said.status == 0).then(|| said.out.clone());
                 state.git.push((args.iter().map(|arg| (*arg).to_owned()).collect(), answer));
@@ -304,6 +305,14 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
                 };
                 Some(Said { out: only("<", &old, &new) + &only(">", &new, &old), words: String::new(), status: 1 })
             }
+            // `latest`: the tag of Heel's latest release. GitHub goes on to that, or to the list if there is none.
+            ("curl", _) if state.files.has("offline") => Some(Said::fails(6, "")),
+            ("curl", [.., address]) if address.ends_with("/releases/latest") => {
+                let list = address.strip_suffix("/latest").unwrap_or_default();
+                Some(Said::text(&state.files.text("latest").map_or(list.to_owned(), |tag| format!("{list}/tag/{tag}"))))
+            }
+            // `commands`: with what each process on this computer was started. Without it, that can't be told.
+            ("ps", ["-axww", "-o", "command="]) => Some(Said::text(&state.files.text("commands").unwrap_or_default())),
             // Every pane has the shell 100 here. What it has started is in `children`, a line for each. `children-change`: there is another
             // one at each look.
             ("ps", ["-axo", "pid=,ppid="]) if state.files.has("no-ps") => return Some(Err(Why::NotThere)),
@@ -626,6 +635,37 @@ impl State {
             ["log", ..] | ["reflog", ..] => String::new(),
             _ => panic!("not known here: git {args:?}"),
         })
+    }
+
+    /// What git says of Heel's own clone, once a test has made the folder `clone`. It's on the branch in `clone-on`, with the tags in
+    /// `clone-tags`, the changes in `clone-changes` and so many commits of its own as in `clone-ahead`. Without `clone-on` it's on none, and
+    /// with `clone-is-copy` it's no clone. It gets each release, but not with `offline`.
+    fn heels_clone(&mut self, args: &[&str]) -> Option<Said> {
+        let clone = format!("{}/clone", self.root);
+        let args = args.strip_prefix(&["--no-optional-locks"]).unwrap_or(args);
+        let args = args.strip_prefix(&["-C", clone.as_str()])?;
+        let says = |name: &str| Some(Said::text(&self.files.text(name).unwrap_or_default()));
+        match args {
+            _ if self.files.has("clone-is-copy") => Some(Said::fails(128, "fatal: not a git repository")),
+            ["rev-parse", "--show-toplevel"] => Some(Said::text(&(clone + "\n"))),
+            ["rev-parse", "--short", "HEAD"] => Some(Said::text("abc1234\n")),
+            ["symbolic-ref", ..] if !self.files.has("clone-on") => Some(Said::fails(1, "")),
+            ["symbolic-ref", ..] => says("clone-on"),
+            ["tag", ..] => says("clone-tags"),
+            ["describe", ..] => Some(Said::fails(128, "fatal: No names found")),
+            ["status", "--porcelain", "--untracked-files=no"] => says("clone-changes"),
+            ["rev-list", "--count", "origin/main..HEAD"] => {
+                Some(Said::text(&self.files.text("clone-ahead").unwrap_or("0\n".to_owned())))
+            }
+            ["fetch", ..] if self.files.has("offline") => Some(Said::fails(128, "fatal: unable to access GitHub")),
+            ["fetch", ..] => Some(Said::nothing()),
+            ["-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", tag] => {
+                self.files.remove("clone-on");
+                self.files.put("clone-tags", &format!("{}\n", tag.strip_prefix("refs/tags/")?));
+                Some(Said::nothing())
+            }
+            _ => None,
+        }
     }
 
     /// The settings are the same ones from each worktree and from the git folder.

@@ -313,14 +313,14 @@ dashboard/src/open/      heel open, /heel, and what the key in herdr does
 dashboard/src/resume/    heel resume: brings coordinators back after a restart of herdr
 agents/                  what is special about Claude Code, and how to add another agent
 get.sh                   gets what is missing, and Heel itself: what people pipe into bash
-install.sh               links it all into place, and gets the panes' program
+install.sh               gets the program, which then links it all into place: dashboard/src/install/
 herdr-plugin.toml        what makes this repo a plugin of herdr
 release/release.sh       checks a version's tag, writes the notes, and publishes the release, in CI
 tests/                   every check: see developing.md
 docs/                    these pages, and what makes the README's recording and diagram
 ```
 
-`install.sh --dry-run` shows what the installer would do. Installed, it's linked into three places:
+`install.sh --dry-run` shows what the installer would do. It gets the program for that, and changes nothing else. Installed, it's linked into three places:
 
 - `~/.local/bin/heel`: the command;
 - `~/.claude/skills/`: the skills;
@@ -348,7 +348,7 @@ settings. The scripts move into it one by one. You don't need Rust:
 `install.sh` downloads the one for your machine (a Mac or Linux, on ARM or x86-64) from this repo's releases, and checks
 it against the checksum there. It's named after a checksum of its own sources, so every commit has the one that belongs to
 it, not only a release: CI publishes a new one within minutes when a change on `main` touches those sources. If there is
-none for you, `install.sh`, the panes and `settings.sh` say what to do.
+none for you, `install.sh`, the panes and `settings.sh` say what to do. `install.sh` installs nothing then.
 
 Without it no setting can be read, so no coordinator, lead or worker starts and nothing is merged, rather than going by the
 defaults. So `settings.sh` gets the program itself when it isn't there, and `heel update` gets the new version's before it

@@ -70,7 +70,7 @@ program_first() (
   source "$temp/dashboard/binary.sh"
   [[ ! -x $bin/${program##*/} ]] || exit 0
   status=0
-  told=$("$temp/dashboard/fetch.sh" 2>&1) || status=$?
+  told=$(HEEL_RAN="heel update" "$temp/dashboard/fetch.sh" 2>&1) || status=$?
   case $status in
     0) mv -f "$program" "$bin/" ;;
     3) ;;
@@ -121,7 +121,7 @@ build_after() {
 
 # update <clone> [--release|--main]: `heel update`. Needs die() and wrong().
 update() {
-  local clone=$1 follow=${2:-} branch before now tag to="" coming="" how="" why="" status=0
+  local clone=$1 follow=${2:-} branch before now tag to="" coming="" how="" why="" status=0 installed=0
   [[ -z $follow || $follow == --release || $follow == --main ]] || wrong update "update doesn't know $follow"
   [[ $# -le 2 ]] || wrong update "update takes one flag, not also $3"
   is_clone "$clone" || die "$clone isn't a git clone, so it can't be updated: install Heel again, with git clone"
@@ -169,8 +169,9 @@ update() {
     to_release "$clone" "$tag" || die "couldn't switch $clone to $tag: see above"
   fi
   # What is already right isn't worth a line. Of the new version, as the links may have changed.
-  # --main: without it, a first install would go to the latest release.
-  if [[ $follow == --main ]]; then "$clone/install.sh" --main; else "$clone/install.sh"; fi | sed '/^ok  /d'
+  # --main: without it, a first install would go to the latest release. If it can't, as without its program, it has said why. The clone
+  # is at the new version all the same.
+  { if [[ $follow == --main ]]; then "$clone/install.sh" --main; else "$clone/install.sh"; fi | sed '/^ok  /d'; } || installed=$?
   now=$(version_of "$clone")
   if [[ -n $to && $to != $(git -C "$clone" rev-parse origin/main) ]]; then
     case $how in
@@ -186,4 +187,5 @@ update() {
     echo "updated to $now, from: $before${coming:+. $coming}"
     [[ $follow == --main ]] || echo "what's new: $releases_url/tag/$tag"
   fi
+  return "$installed"
 }
