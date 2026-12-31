@@ -518,6 +518,22 @@ fn the_bar_has_the_steps_of_the_project() {
     w.has("gh can't read GitHub");
 }
 
+/// Else it would say that there is none.
+#[test]
+fn a_pull_request_that_cant_be_read_is_unknown_in_the_chat() {
+    let mut w = World::new();
+    w.topic("w1", "feat/a", "working");
+    w.with("gh-down");
+    w.chat();
+    w.has("gh can't read GitHub");
+    w.has("- **feat-a**: working · pull request unknown");
+    w.lacks("no pull request yet");
+    // The next one that can read it knows.
+    w.without("gh-down");
+    w.chat();
+    w.has("- **feat-a**: working · no pull request yet");
+}
+
 #[test]
 fn ci_that_leaves_no_file_is_known_by_its_checks() {
     let mut w = World::new();

@@ -3,6 +3,7 @@
 
 mod key;
 mod sidebar;
+mod write;
 
 use super::{Done, Stop};
 use crate::world::World;
