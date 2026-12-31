@@ -498,6 +498,53 @@ fn without_a_verdict_it_is_asked_for_once() {
     assert_eq!((kept(&w), files(&w)), ([true, false, false], vec![]));
 }
 
+/// Its lead would only see that it can't hand over.
+#[test]
+fn a_reviewer_that_gave_none_though_it_was_asked_is_told_of() {
+    let (none, stops) = ([] as [Value; 0], |w: &World, agents: &[&str]| event(w, Lead, "Stop", running(agents)));
+    let gives_none = |w: &World| {
+        reads(w, Lead, "a1", "diff");
+        answers(w, Lead, "a1", "It looks good.", false);
+        assert_eq!(answers(w, Lead, "a1", "It looks good.", true), [] as [Value; 0]);
+        w.passes(60);
+    };
+    let w = topic();
+    gives_none(&w);
+    // It goes on, or the user has stopped all: not yet.
+    assert_eq!(stops(&w, &["a1"]), none);
+    assert_eq!(event(&w, Lead, "Interrupt", running(&[])), none);
+    let told = stops(&w, &[]);
+    assert_eq!((told.len(), &told[0]["decision"]), (1, &json!("block")));
+    let why = told[0]["reason"].as_str().unwrap();
+    assert!(why.starts_with("The review of feat/x at ") && why.contains("though its reviewer was asked for one"), "{why}");
+    // Once, whatever it says later. Its verdict still counts.
+    assert_eq!(stops(&w, &[]), none);
+    answers(&w, Lead, "a1", "Done waiting.", false);
+    assert_eq!(stops(&w, &[]), none);
+    answers(&w, Lead, "a1", "verdict: ok", false);
+    assert_eq!((kept(&w), stops(&w, &[])), ([true, false, false], vec![]));
+    // It gave one meanwhile, or another one did.
+    for agent in ["a1", "a2"] {
+        let w = topic();
+        gives_none(&w);
+        if agent == "a2" {
+            reads(&w, Lead, agent, "diff");
+        }
+        answers(&w, Lead, agent, "verdict: ok", false);
+        assert_eq!(stops(&w, &[]), none, "{agent}");
+    }
+    // It would be told at the end of each turn, if it can't be written down that it was.
+    let w = topic();
+    gives_none(&w);
+    let folder = w.folder().join("heel/state/reviews");
+    let may_write = |mode| fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+    may_write(0o500);
+    let told = stops(&w, &[]);
+    may_write(0o700);
+    assert!(told.iter().all(|told| told["decision"] != "block"), "{told:?}");
+    assert_eq!(stops(&w, &[])[0]["decision"], "block");
+}
+
 /// As when it's asked something, and finds a mistake then. An ok needs another look at the change.
 #[test]
 fn a_reviewer_can_take_its_ok_back() {

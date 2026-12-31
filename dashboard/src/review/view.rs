@@ -50,9 +50,22 @@ pub fn goes_elsewhere(id: &str, branch: &str) -> String {
     format!("{} {branch}. All else that this prints goes elsewhere. Your verdict is found by this line", begins(id))
 }
 
+fn what(review: &Review) -> (&str, &str) {
+    (review.branch.as_deref().unwrap_or("?"), short(review.commit.as_deref().unwrap_or_default()))
+}
+
 /// For the one that had it reviewed, once.
+pub fn gave_none(review: &Review) -> String {
+    let (branch, commit) = what(review);
+    format!(
+        "The review of {branch} at {commit} is over without a verdict, though its reviewer was asked for one, so that commit doesn't count \
+         as reviewed. Have the same reviewer go on and end with its verdict, which still counts, or start another one"
+    )
+}
+
+/// The same if it may never have known how to give one.
 pub fn nobody_said(id: &str, review: &Review) -> String {
-    let (branch, commit) = (review.branch.as_deref().unwrap_or("?"), short(review.commit.as_deref().unwrap_or_default()));
+    let (branch, commit) = what(review);
     let kind = review.kind.as_ref().map_or("diff", Kind::word);
     format!(
         "The review of {branch} at {commit} is over, and no verdict of it was seen, so that commit doesn't count as reviewed. If its \

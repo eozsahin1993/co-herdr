@@ -101,6 +101,11 @@ fn read(kind: &Kind, branch: &str, say: Say) -> Done {
 // --- How it ends ---
 
 fn done(id: &str, said: Option<Verdict>) -> Result<(), String> {
+    ends(id, said, false)
+}
+
+/// `unsaid`: without a verdict, although its reviewer was asked for one.
+fn ends(id: &str, said: Option<Verdict>, unsaid: bool) -> Result<(), String> {
     let is_verdict = said.is_some();
     let changed = reviews::alone(|| {
         let is_no = said == Some(Verdict::Fix);
@@ -109,7 +114,7 @@ fn done(id: &str, said: Option<Verdict>) -> Result<(), String> {
         let again = review.said == said;
         let review = match said {
             // Its reviewer may still go on and give a verdict: then that counts. The file goes with its process.
-            None => Review { ended: true, ..review },
+            None => Review { ended: true, unsaid, ..review },
             said => Review { said, said_at: Some(data::clock()), ..review },
         };
         let written = reviews::write(id, &review);
@@ -202,13 +207,15 @@ fn ended(event: &Event) -> Vec<Value> {
                 // One that has just begun may be about to read its first line.
                 let is_new = review.at.is_some_and(|at| data::clock() - at < NEW);
                 let is_over = |running: Vec<&str>| (running.is_empty() || !is_new) && !running.into_iter().any(is_of);
-                if event.running().is_some_and(is_over) && !review.ended {
+                let tells = event.name() == "Stop";
+                if event.running().is_some_and(is_over) && (!review.ended || review.unsaid && tells) {
                     let answer = finish(id, None);
-                    // Whoever ran it alone has read it, and that counts for nothing. Another one can have given a verdict. If it can't be written down that it's over, this isn't
-                    // said, as it would be at the end of each turn.
-                    let is_unsaid = || !data::is_in(id, event.transcript()) && !data::has_verdict(review);
-                    if answer.is_none() && event.name() == "Stop" && is_unsaid() {
-                        told.push(json!({"decision": "block", "reason": view::nobody_said(id, review)}));
+                    // Whoever ran it alone has read it, and that counts for nothing. Another one can have given a verdict. If it can't be
+                    // written down that it's over, this isn't said, as it would be at the end of each turn.
+                    let has_none = || !data::is_in(id, event.transcript()) && !data::has_verdict(review);
+                    if answer.is_none() && tells && has_none() {
+                        let why = if review.unsaid { view::gave_none(review) } else { view::nobody_said(id, review) };
+                        told.push(json!({"decision": "block", "reason": why}));
                     }
                     told.extend(answer);
                 }
@@ -241,7 +248,9 @@ fn answered((id, review): &Open, event: &Event) -> Option<Value> {
     if said.is_none() && !event.is_again() && !review.ended {
         return Some(json!({"decision": "block", "reason": view::NO_VERDICT}));
     }
-    finish(id, said)
+    // Asked again it gave none either. That is told once, and not again after each later answer.
+    let unsaid = said.is_none() && !review.ended;
+    or_later(id, ends(id, said, unsaid))
 }
 
 fn finish(id: &str, said: Option<Verdict>) -> Option<Value> {
