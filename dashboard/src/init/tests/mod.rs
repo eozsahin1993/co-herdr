@@ -221,6 +221,12 @@ fn in_a_plain_folder_it_works_there() {
         &[&format!("general desk-general: workspace wNew, pane pNew, {desk}, in place"), "coordinator desk ("],
     );
     anew(&w);
+    // Also one inside a repository, though herdr says the whole checkout.
+    let notes = plain(&w, "code/app/notes");
+    w.says("checkout", &app(&w));
+    has(&starts(By::Name, &["--no-repo", "notes", &notes]), &[&format!("pane pNew, {notes}, in place")]);
+    w.without("checkout");
+    anew(&w);
     has(&starts(By::Init, &[&app(&w), "--no-repo"]), &["coordinator app (", ", in place"]);
     not_called(&w, &["worktree create"]);
     called(&w, &["--label app-coord ", "--label app-general "]);

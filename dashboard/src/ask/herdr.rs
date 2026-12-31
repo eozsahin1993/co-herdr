@@ -315,7 +315,7 @@ pub fn goes_to(agent: &str) -> Result<()> {
 
 /// Opens that window of a plugin of herdr's, in that folder.
 pub fn opens_window(plugin: &str, window: &str, folder: &str) -> Result<()> {
-    run("herdr", &["plugin", "pane", "open", "--plugin", plugin, "--entrypoint", window, "--cwd", folder]).map(drop)
+    does(&["plugin", "pane", "open", "--plugin", plugin, "--entrypoint", window, "--cwd", folder]).map(drop)
 }
 
 /// Types that command in a pane, with Enter. Only where surely nothing else is typed: see prompt.rs.

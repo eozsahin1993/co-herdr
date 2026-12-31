@@ -206,6 +206,8 @@ pub fn forgets(names: &[&str]) -> bool {
 
 /// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
 pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<End, Why>> {
+    let (command, args) =
+        if let ("env", ["LC_ALL=C", "git", args @ ..]) = (command, args) { ("git", args) } else { (command, args) };
     here(|here| {
         let script = if command == "bash" { args.first().copied().unwrap_or_default() } else { command };
         if Path::new(script).starts_with(&here.folder) {
@@ -222,9 +224,24 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             state.files.add_line("calls", &format!("{command} {}", args.join(" ")));
         }
         let said = match (command, args) {
+            // `git-hangs`: it gives no answer to whether a folder is in a repository. `git-refuses`: it says that.
+            ("git", [.., "--git-common-dir"]) if state.files.has("git-hangs") => {
+                state.now += limit.as_secs_f64();
+                return Some(Err(Why::TooLong(limit)));
+            }
             ("git", _) => {
-                let said = state.sets_in_git(args);
-                let said = said.unwrap_or_else(|| state.git(args).map_or_else(|| Said::fails(1, ""), |out| Said::text(&out)));
+                let fails = || {
+                    let is_none = args.contains(&"--git-common-dir");
+                    let words = "fatal: not a git repository (or any of the parent directories): .git";
+                    if is_none {
+                        Said::fails(128, words)
+                    } else {
+                        Said::fails(1, "")
+                    }
+                };
+                let refuses = state.files.text("git-refuses").filter(|_| args.contains(&"--git-common-dir"));
+                let said = refuses.map(|words| Said::fails(128, &words)).or_else(|| state.sets_in_git(args));
+                let said = said.unwrap_or_else(|| state.git(args).map_or_else(fails, |out| Said::text(&out)));
                 let answer = (said.status == 0).then(|| said.out.clone());
                 state.git.push((args.iter().map(|arg| (*arg).to_owned()).collect(), answer));
                 Some(said)

@@ -262,6 +262,22 @@ fn a_folder_without_a_repository_is_only_taken_if_that_is_meant() {
     assert_eq!(said, format!("{desk} is not a git repository (use --no-repo for a plain folder)"));
 }
 
+/// Where there is none, init starts them in the folder itself.
+#[test]
+fn a_git_that_cant_tell_isnt_taken_for_no_repository() {
+    let w = herdr();
+    for (how, words, why) in
+        [("git-refuses", "fatal: not yours", "fatal: not yours"), ("git-hangs", "", "no answer within 30 seconds")]
+    {
+        w.says(how, words);
+        for (by, words) in [(By::Init, vec![]), (By::Name, vec!["web"])] {
+            let said = refuses(&w, by, &words);
+            assert_eq!(said, format!("git can't tell whether {} is in a repository, so nothing was started: {why}", app(&w)));
+        }
+        w.without(how);
+    }
+}
+
 #[test]
 fn without_its_role_nothing_starts() {
     let w = herdr();

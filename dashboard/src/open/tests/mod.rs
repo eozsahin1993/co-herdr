@@ -361,6 +361,36 @@ fn what_cant_be_told_stops_it() {
     nothing_started(&w);
 }
 
+/// Else it would ask whether to start one in the folder itself, though the project may have one.
+#[test]
+fn a_git_that_cant_tell_isnt_taken_for_no_repository() {
+    let w = herdr();
+    w.with("terminal");
+    let refused = "fatal: detected dubious ownership in repository at '/code/app'";
+    let too_long = "no answer within 30 seconds";
+    for (how, words, why) in [("git-refuses", refused, refused), ("git-hangs", "", too_long)] {
+        w.says(how, words);
+        let said = format!("git can't tell whether {} is in a repository, so nothing was started: {why}", app(&w));
+        assert_eq!(stops(&[]), said);
+        for by in [By::Typed, By::Window] {
+            assert_eq!(heel_open(&[], &by), Err((said.clone(), 1)));
+        }
+        w.without("calls");
+        assert_eq!(heel_open(&[], &By::Key(Some(app(&w)))), Ok(Last::Ends));
+        called(&w, &[&format!("herdr plugin pane open --plugin heel --entrypoint open --cwd {}", app(&w))]);
+        w.without(how);
+    }
+    assert_eq!(w.files().text("asked"), None);
+    nothing_started(&w);
+}
+
+#[test]
+fn a_window_that_opens_late_is_waited_for() {
+    let w = herdr();
+    w.says("herdr-late", "plugin pane open");
+    assert_eq!(heel_open(&[], &By::Key(Some(app(&w)))), Ok(Last::Ends));
+}
+
 #[test]
 fn one_that_herdr_doesnt_open_is_said() {
     let w = herdr();

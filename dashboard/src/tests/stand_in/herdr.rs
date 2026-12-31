@@ -330,7 +330,7 @@ fn common(files: &Files, path: &str) -> Option<String> {
 }
 
 /// A new workspace or tab there. With `lists-new` it's a workspace w-<label>, which is listed from then on. Its tab has herdr's own
-/// name. Each new one is the same pane and tab here.
+/// name. Each new one is the same pane and tab here. `checkout` has the one that it says, if that isn't the folder.
 pub fn created(files: &mut Files, path: &str, label: &str, common: &dyn Fn(&Files, &str) -> Option<String>) -> Said {
     let mut space = "wNew".to_owned();
     if files.has("lists-new") {
@@ -352,8 +352,9 @@ pub fn created(files: &mut Files, path: &str, label: &str, common: &dyn Fn(&File
             panes.push(new_pane("pNew", &space, "wNew:t1", path, &json!({"x": 0, "y": 0, "width": 300, "height": 80})));
         }
     });
+    let checkout = files.text("checkout").unwrap_or(path.to_owned());
     Said::json(&json!({"result": {"root_pane": {"pane_id": "pNew"}, "tab": {"tab_id": "tNew"},
-        "workspace": {"workspace_id": space, "worktree": {"checkout_path": path}}}}))
+        "workspace": {"workspace_id": space, "worktree": {"checkout_path": checkout}}}}))
 }
 
 fn new_pane(id: &str, space: &str, tab: &str, cwd: &str, rect: &Value) -> Value {

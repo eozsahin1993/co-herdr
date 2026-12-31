@@ -125,9 +125,13 @@ impl Place {
     /// The project of the folder that init is given.
     fn of_project(start: &Start) -> Result<Self, Stop> {
         let folder = data::folder(start.folder).ok_or_else(|| view::cant_open(start.folder.unwrap_or(".")))?;
-        let Some(common) = data::common(&folder) else { return Ok(Place { folder, common: None }) };
+        let Some(common) = Place::common(&folder)? else { return Ok(Place { folder, common: None }) };
         let folder = Project::folder_of(&common).to_owned();
         Ok(Place { folder, common: (!start.no_repo).then_some(common) })
+    }
+
+    fn common(folder: &str) -> Result<Option<String>, Stop> {
+        Ok(data::common(folder).map_err(|failed| open::view::cant_tell(folder, &failed.why))?)
     }
 
     /// The folder itself. What is wrong with it is said as it was typed.
@@ -136,7 +140,7 @@ impl Place {
         let folder = data::folder(typed);
         let shown = typed.or(folder.as_deref()).unwrap_or(".");
         let folder = folder.as_deref().filter(|folder| Path::new(folder).is_dir()).ok_or_else(|| view::no_folder(shown))?;
-        let common = if start.no_repo { None } else { Some(data::common(folder).ok_or_else(|| view::no_repo(shown))?) };
+        let common = if start.no_repo { None } else { Some(Place::common(folder)?.ok_or_else(|| view::no_repo(shown))?) };
         Ok(Place { folder: folder.to_owned(), common })
     }
 }
@@ -560,12 +564,14 @@ impl Starts<'_> {
             Some(base) => herdr::new_agents_worktree(&folder, &new.who, base, &new.label)?,
             None => herdr::new_agents_space(&folder, &new.label)?,
         };
+        // Without a worktree of its own it's in the folder that was given, whatever herdr calls that.
+        let its = opened.folder.filter(|_| self.base.is_some());
         let space = opened.space.unwrap_or_default();
         order::in_order(&space);
         if !names_tab(&opened.pane, tab) {
             self.note(resume::view::no_tab(tab));
         }
-        Ok(Up { space, pane: opened.pane, folder: opened.folder.unwrap_or(folder), base: self.base.clone() })
+        Ok(Up { space, pane: opened.pane, folder: its.unwrap_or(folder), base: self.base.clone() })
     }
 
     /// To the coordinator, for whoever typed this.
