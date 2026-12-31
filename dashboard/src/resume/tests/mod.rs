@@ -566,7 +566,7 @@ fn a_pane_that_only_had_it_doesnt_count() {
         let its = if what == "claude" {
             "is open in pane p2 too: close that one first"
         } else {
-            "may be about to open in pane p2 too: wait a minute, or close that pane"
+            "may be about to open in pane p2 too: if it isn't there in a minute, end what runs there or close that pane"
         };
         let said = format!("web-coord: its conversation {its}, then run heel resume web-coord again in a terminal");
         assert_eq!(leaves(&[]), said, "{what} {agent:?}");

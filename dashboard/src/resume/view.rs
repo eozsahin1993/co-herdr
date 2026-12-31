@@ -87,7 +87,7 @@ pub fn is_open(who: &str, open: &Elsewhere) -> String {
     match open {
         Elsewhere::In(pane) => format!("its conversation is open in pane {pane} too: close that one first, then {again}"),
         Elsewhere::Soon(pane) => {
-            format!("its conversation may be about to open in pane {pane} too: wait a minute, or close that pane, then {again}")
+            format!("its conversation may be about to open in pane {pane} too: if it isn't there in a minute, end what runs there or close that pane, then {again}")
         }
         Elsewhere::Somewhere => is_open_somewhere(who),
     }

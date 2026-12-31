@@ -684,7 +684,7 @@ fn nor_when_herdr_brings_it_back_elsewhere() {
             files.put("screen-p2", OURS);
         }
     });
-    has(&leaves(&[]), &["web-coord: its conversation may be about to open in pane p2 too: wait a minute"]);
+    has(&leaves(&[]), &["web-coord: its conversation may be about to open in pane p2 too: if it isn't there in a minute"]);
     assert_eq!(starts(&w), 1);
 }
 
