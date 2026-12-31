@@ -7,7 +7,7 @@ mod restart;
 use super::logic::{self, Call, Resume, Typed, Wrong};
 use super::{resume, Last, Said};
 use crate::start::Stop;
-use crate::world::{and, World};
+use crate::world::{and, Files, World};
 use serde_json::{json, Value};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -63,17 +63,22 @@ const GENERALS: &str = "heel resume web-general --back c1";
 /// What is there now: a new shell that has `read` herdr's command, or has yet to read `plain`, herdr's own one, a `lead's`, `ours` or the
 /// `general's`. Or it shows nothing of it: a `greeting`, a `prompt` or `blank`, or its screen is `unreadable`. In an `old shell`, too. Or
 /// the last two run, or `claude`, or `another program`. In a shell that is as old, that is the `old program`, or the `old one of it`, that
-/// was started with it. It's `unknown` if herdr can't tell.
+/// was started with it, the `old one without a name`, or the `old one of its start`. The last screen can be an `old unreadable` one too.
+/// It's `unknown` if herdr can't tell.
 fn now_has(w: &World, id: &str, what: &str) {
     let runs = |runs: &str| change(w, id, json!({"runs": runs}));
     let screen = format!("screen-{id}");
     let shows = |text: &str| w.says(&screen, &format!("{text}\n"));
-    let is_old = ["old shell", "old program", "old one of it"].contains(&what);
+    let is_old = what.starts_with("old ");
     change(w, id, json!({"shell": if is_old { 101 } else { 102 }}));
     w.says("new-shell", "102");
-    if what == "another program" || what == "old program" {
+    if what == "old one of its start" {
+        w.with("comes-with-shell");
+    }
+    if ["another program", "old program", "old one without a name", "old one of its start"].contains(&what) {
         shows("Welcome to zsh"); // nothing of the command
         runs("vi notes");
+        change(w, id, json!({"unnamed": what == "old one without a name"}));
         return;
     }
     match what {
@@ -92,7 +97,7 @@ fn now_has(w: &World, id: &str, what: &str) {
         "greeting" | "old shell" => shows("Welcome to zsh"),
         "prompt" => shows("me@mac app % "),
         "blank" => shows(""),
-        "unreadable" => {
+        "unreadable" | "old unreadable" => {
             w.without(&screen);
             drop(w.list(&screen)); // that is no file
         }
@@ -111,7 +116,7 @@ const BRINGS_NONE_BACK: &str = "[session]\nresume_agents_on_restore = false # He
 const NOBODY_THERE: [&str; 3] = ["read", "old shell", "old program"];
 
 /// Of our own two, that in p1 comes back beside each of these, and that in p2.
-const IN_ANOTHER: [(&str, bool, bool); 16] = [
+const IN_ANOTHER: [(&str, bool, bool); 19] = [
     ("ours", true, false),
     ("ours runs", true, false),
     ("general's", true, false),
@@ -122,6 +127,9 @@ const IN_ANOTHER: [(&str, bool, bool); 16] = [
     ("claude", false, false),
     ("another program", false, false),
     ("old one of it", false, false),
+    ("old one without a name", false, false),
+    ("old one of its start", false, false),
+    ("old unreadable", false, false),
     ("unknown", false, false),
     ("of another chat", false, false),
     ("greeting", false, false),
@@ -220,6 +228,11 @@ fn called(w: &World, texts: &[&str]) {
     for text in texts {
         assert!(!calls(w, text).is_empty(), "not called: {text}\n{}", w.calls().join("\n"));
     }
+}
+
+/// The same for something that happens meanwhile.
+fn has_called(files: &Files, start: &str) -> usize {
+    files.text("calls").unwrap_or_default().lines().filter(|call| call.starts_with(start)).count()
 }
 
 #[track_caller]
@@ -638,7 +651,7 @@ fn a_claude_that_only_answers_something_is_left_to_end() {
     let w = plain("idle");
     runs_claude(&w, "p1", "idle", &["--safe-mode", "-p", "/effort status"]);
     let said =
-        "something else runs in its pane p1, so it was left alone: end that, then run heel resume web-coord again in a terminal";
+        "something else runs in its pane p1, so it was left alone: if it isn't back in a moment, end that, then run heel resume web-coord again in a terminal";
     assert_eq!(leaves(&[]), format!("web-coord: {said}"));
     untouched(&w);
 }

@@ -2,14 +2,9 @@
 //! are closed for it.
 
 use super::*;
-use crate::world::Files;
 
 fn has_split(files: &Files, times: usize) -> bool {
     has_called(files, "herdr pane split") == times
-}
-
-fn has_called(files: &Files, start: &str) -> usize {
-    files.text("calls").unwrap_or_default().lines().filter(|call| call.starts_with(start)).count()
 }
 
 fn is_gone(files: &Files) -> bool {

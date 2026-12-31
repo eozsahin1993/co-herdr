@@ -175,7 +175,7 @@ coordinator with its dashboard too. `heel resume` says what it did with each:
   different each time, such as with how long the last command took, that counts as typed too.
 - **herdr still has its name on another pane**: it tells you which one. Close that, and run it again.
 - **Its conversation is open in another pane**, or may be about to open there, as in the first minute after a restart of herdr: it's
-  left alone, as two on one conversation would mix it up. It tells you which pane, and what to do.
+  left alone, as two on one conversation would mix it up. It tells you what to do, and which pane it is, if herdr knows of one.
 - **No conversation found**: nothing is started without `--fresh`.
 
 Claude Code may ask how to continue a long, old conversation. Answer it in the pane.

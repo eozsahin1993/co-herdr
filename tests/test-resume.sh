@@ -164,7 +164,7 @@ of_two_that_cant_see_each_other_one_comes_back() {
   n=0; while kill -0 "$one" 2>/dev/null && kill -0 "$two" 2>/dev/null && ((n++ < 200)); do sleep 0.1; done
   n=0; while [[ ! -s $T/back ]] && ((n++ < 50)); do sleep 0.1; done
   equals "$(wc -l <"$T/back" | tr -d ' ')" 1
-  equals "$(cat "$T/one" "$T/two")" "heel: web-coord: its conversation is open in another session too: close that one first"
+  equals "$(cat "$T/one" "$T/two")" "heel: web-coord: its conversation is open in another session too: close that one first, then run heel resume web-coord again in a terminal"
   { kill "$(cat "$T/back")"; wait; } 2>/dev/null
   local mark args; becomes web-coord c1; [[ $args == *" --resume c1" ]] || fail "$args"
 }

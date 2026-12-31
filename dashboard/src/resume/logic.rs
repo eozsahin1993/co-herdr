@@ -191,8 +191,6 @@ pub fn found_nothing(talk: &str, who: &str) -> String {
     format!("the conversation {talk} isn't there any more. To start a new one, run in a terminal: heel resume {who} --fresh")
 }
 
-pub const IS_OPEN: &str = "its conversation is open in another session too: close that one first";
-
 /// Where a conversation is open already, but for the pane that it's to come back in.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Elsewhere {
@@ -204,9 +202,15 @@ pub enum Elsewhere {
     Somewhere,
 }
 
-/// Another session has it, as `heel resume --back` says it: see has_only_herdrs in data/moves.rs.
+/// Another session has it. `heel resume --back` says it so too: see has_only_herdrs in data/moves.rs.
 pub fn is_open(who: &str) -> String {
-    format!("{who}: {IS_OPEN}")
+    format!("{who}: {}", is_open_somewhere(who))
+}
+
+pub fn is_open_somewhere(who: &str) -> String {
+    format!(
+        "its conversation is open in another session too: close that one first, then run heel resume {who} again in a terminal"
+    )
 }
 
 /// After how many seconds it looks once more, given how long it has waited already for one that someone uses, or that herdr hasn't

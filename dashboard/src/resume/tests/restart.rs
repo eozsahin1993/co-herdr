@@ -198,6 +198,35 @@ fn what_runs_there_for_a_moment_is_waited_for() {
     not_called(&w, &["notification show"]);
 }
 
+/// Where it may only be about to open in another pane, that shows in a moment: before anything is opened for it, or after that.
+#[test]
+fn what_may_open_elsewhere_is_waited_for() {
+    let looks = |files: &Files| has_called(files, "herdr pane read p2");
+    let w = ended();
+    another(&w, "another program");
+    w.meanwhile(move |files| {
+        if looks(files) > 0 {
+            files.remove("new-shell");
+        }
+    });
+    has(&after_restart(&w), &["web-coord: back, with its conversation"]);
+    not_called(&w, &["notification show"]);
+
+    let w = ended();
+    another(&w, "read");
+    w.says("start-errors", "{\"error\":{\"code\":\"agent_name_taken\"}}\n");
+    let mut before = None;
+    w.meanwhile(move |files| {
+        if has_called(files, "herdr agent start") > 0 {
+            let is_seen = looks(files) > *before.get_or_insert(looks(files));
+            files.put("screen-p2", if is_seen { "me@mac app % " } else { OURS });
+            files.remove("new-shell");
+        }
+    });
+    has(&after_restart(&w), &["web-coord: back, with its conversation"]);
+    not_called(&w, &["notification show"]);
+}
+
 /// Of all that wait, only the last one counts.
 #[test]
 fn one_from_before_herdr_started_again_stops() {
@@ -385,6 +414,9 @@ fn one_that_cant_or_shouldnt_be_complete_becomes_the_plain_one() {
     assert_eq!(leaves(&["web-coord", "--back", "c9"]), gone);
 }
 
+const IS_OPEN: &str =
+    "heel: web-coord: its conversation is open in another session too: close that one first, then run heel resume web-coord again in a terminal";
+
 /// A slow shell runs it long after herdr has typed it. What another session says of its conversation can change within a few seconds.
 #[test]
 fn one_that_is_open_elsewhere_by_then_doesnt_come_back_twice() {
@@ -408,7 +440,7 @@ fn one_that_is_open_elsewhere_by_then_doesnt_come_back_twice() {
     for first in [HAS_C1, HALF] {
         let _w = with(first, HAS_C1);
         let said = leaves(&["web-coord", "--back", "c1"]);
-        assert_eq!(said, "heel: web-coord: its conversation is open in another session too: close that one first");
+        assert_eq!(said, IS_OPEN);
     }
     // One that was just ending, and one that can't be told even then: nothing else would bring it back.
     for (first, then) in [(HAS_C1, HAS_C2), (HALF, HALF)] {
@@ -420,7 +452,6 @@ fn one_that_is_open_elsewhere_by_then_doesnt_come_back_twice() {
 /// herdr says of both that they have it, before anything runs in either. Two on it would mix it up, but one has to come back.
 #[test]
 fn of_two_panes_with_one_conversation_exactly_one_comes_back() {
-    const NO: &str = "heel: web-coord: its conversation is open in another session too: close that one first";
     let from = |here: &str, other: &str, what: &str| {
         let w = ended();
         another(&w, "read");
@@ -439,7 +470,7 @@ fn of_two_panes_with_one_conversation_exactly_one_comes_back() {
                 becomes("web-coord", "c1");
                 assert_eq!(w.state().now, began, "{here} {what}: it has waited");
             } else {
-                assert_eq!(leaves(&["web-coord", "--back", "c1"]), NO, "{here} {what}");
+                assert_eq!(leaves(&["web-coord", "--back", "c1"]), IS_OPEN, "{here} {what}");
             }
         }
     }
@@ -453,7 +484,7 @@ fn of_two_panes_with_one_conversation_exactly_one_comes_back() {
             }
         });
         let said = leaves(&["web-coord", "--back", "c1"]);
-        assert!(said.ends_with(NO), "{resume}: {said}");
+        assert!(said.ends_with(IS_OPEN), "{resume}: {said}");
     }
     // The first one ends without it, so the second one goes on.
     let w = from("p2", "p1", "read");
@@ -484,9 +515,12 @@ fn nor_do_both_if_herdr_lists_no_panes() {
         let mut other = Command::new("sleep").arg("60").spawn().unwrap();
         has(other.id());
         let said = leaves(&["web-coord", "--back", "c1"]);
-        assert!(said.ends_with("its conversation is open in another session too: close that one first"), "{resume}: {said}");
-        // It has gone on to another one, as after /clear.
+        assert!(said.ends_with(IS_OPEN), "{resume}: {said}");
+        // Also once it has written that down.
         let its = format!(".claude/sessions/{}.json", other.id());
+        w.write(&its, r#"{"sessionId": "c1"}"#);
+        leaves(&["web-coord", "--back", "c1"]);
+        // It has gone on to another one, as after /clear.
         w.write(&its, r#"{"sessionId": "c2"}"#);
         becomes("web-coord", "c1");
         assert_eq!(fs::read_link(&lock).unwrap().to_str(), Some(lock::me().as_str()), "{resume}");

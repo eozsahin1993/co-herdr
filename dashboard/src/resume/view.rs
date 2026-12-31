@@ -1,6 +1,6 @@
 //! What `heel resume` says. A line about a session has its name in front.
 
-use super::logic::{Cant, Elsewhere, No, Note, Resume, Typed, Where, Wrong, IS_OPEN};
+use super::logic::{is_open_somewhere, Cant, Elsewhere, No, Note, Resume, Typed, Where, Wrong};
 use crate::settings::logic::catalog::{Key, Role};
 use std::fmt::Display;
 
@@ -68,7 +68,10 @@ fn again(who: &str) -> String {
 }
 
 pub fn something_else(who: &str, pane: &str) -> String {
-    format!("something else runs in its pane {pane}, so it was left alone: end that, then {}", again(who))
+    format!(
+        "something else runs in its pane {pane}, so it was left alone: if it isn't back in a moment, end that, then {}",
+        again(who)
+    )
 }
 
 pub fn may_be_open(who: &str, why: &impl Display) -> String {
@@ -86,7 +89,7 @@ pub fn is_open(who: &str, open: &Elsewhere) -> String {
         Elsewhere::Soon(pane) => {
             format!("its conversation may be about to open in pane {pane} too: wait a minute, or close that pane, then {again}")
         }
-        Elsewhere::Somewhere => format!("{IS_OPEN}, then {again}"),
+        Elsewhere::Somewhere => is_open_somewhere(who),
     }
 }
 

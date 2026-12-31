@@ -285,15 +285,20 @@ enum Command {
 }
 
 /// Whether herdr has typed a command there that brings that conversation back, and the shell hasn't run it yet, as while it's still
-/// starting: Claude Code's own, or ours, under whatever name, if that counts. Where none is to be seen, an old shell has none. Nor has
-/// any if herdr is set not to type them.
+/// starting: Claude Code's own, or ours, under whatever name, if that counts. Where none is to be seen, an old shell has none, but for one
+/// that is still at what it started with. Nor has any if herdr is set not to type them.
 fn has_yet_to_run(pane: &str, front: &Front, talk: &str, ours_counts: bool) -> Command {
-    let text = prompt::read(pane).unwrap_or_default();
-    let plain = is_waiting(&text, &claude_starts::resume_command(talk), "");
-    let ours = is_waiting(&text, "heel resume ", &format!(" --back {talk}"));
+    let text = prompt::read(pane);
+    let waits = |begins: &str, has: &str| is_waiting(text.as_deref()?, begins, has);
+    let plain = waits(&claude_starts::resume_command(talk), "");
+    let ours = waits("heel resume ", &format!(" --back {talk}"));
     match (plain, ours) {
         (None, None) if !herdr::brings_back() => Command::Never,
-        (None, None) => front.has_new_shell().map_or(Command::Unknown, |is| if is { Command::MayBe } else { Command::Never }),
+        (None, None) => match front.has_new_shell() {
+            Some(true) => Command::MayBe,
+            Some(false) if text.is_some() && !front.came_with_shell() => Command::Never,
+            _ => Command::Unknown,
+        },
         (Some(true), _) => Command::Typed,
         (_, Some(true)) if ours_counts => Command::Typed,
         _ => Command::Never,

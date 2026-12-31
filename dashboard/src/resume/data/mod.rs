@@ -106,6 +106,14 @@ impl Front {
         processes::is_new(self.its["shell_pid"].as_i64()?)
     }
 
+    /// Whether what is in front came with the shell, as what it runs while it starts. Then it can still read what was typed. In doubt it did.
+    pub fn came_with_shell(&self) -> bool {
+        let Some(shell) = self.its["shell_pid"].as_i64() else { return true };
+        let came =
+            |one: &Value| one["pid"].as_i64().is_none_or(|one| one != shell && processes::came_with(one, shell) != Some(false));
+        self.its["foreground_processes"].as_array().is_none_or(|all| all.iter().any(came))
+    }
+
     /// Whether that is this very command, typed in that pane.
     pub fn is_this(&self) -> bool {
         self.its["foreground_process_group_id"] == processes::group()

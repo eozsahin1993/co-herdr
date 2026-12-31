@@ -82,13 +82,24 @@ pub fn group() -> i64 {
 
 /// Whether that process has started within the last minute. None if that can't be told.
 pub fn is_new(process: i64) -> Option<bool> {
-    is_below_a_minute(&run("ps", &["-o", "etime=", "-p", &process.to_string()]).ok()?)
+    Some(age(process)? < 60)
+}
+
+/// Whether the one started within a minute after the other one. None if that can't be told.
+pub fn came_with(one: i64, other: i64) -> Option<bool> {
+    Some(age(other)?.saturating_sub(age(one)?) < 60)
+}
+
+/// For how many seconds that process has run.
+fn age(process: i64) -> Option<u64> {
+    seconds(&run("ps", &["-o", "etime=", "-p", &process.to_string()]).ok()?)
 }
 
 /// By what ps says, such as 00:42, 05:12 or 2-00:05:12.
-fn is_below_a_minute(age: &str) -> Option<bool> {
-    let (minutes, _) = age.rsplit_once(':')?;
-    Some(!minutes.contains(|c: char| ('1'..='9').contains(&c)))
+fn seconds(age: &str) -> Option<u64> {
+    let (days, time) = age.trim().rsplit_once('-').unwrap_or(("0", age.trim()));
+    let time = time.split(':').try_fold(0, |sum: u64, part| Some(sum * 60 + part.parse::<u64>().ok()?))?;
+    Some(days.parse::<u64>().ok()? * 86400 + time)
 }
 
 /// Whether that process is there, and one that this program may end.
@@ -139,17 +150,28 @@ mod tests {
         one.kill().unwrap();
         one.wait().unwrap();
         assert_eq!(is_new(one.id().into()), None);
-        for (age, is_new) in [
-            ("   00:00\n", Some(true)),
-            ("00:59", Some(true)),
-            ("01:00", Some(false)),
-            ("05:12", Some(false)),
-            ("90:00", Some(false)),
-            ("02:00:00", Some(false)),
-            ("3-00:00:01", Some(false)),
+        for (age, its) in [
+            ("   00:00\n", Some(0)),
+            ("00:59", Some(59)),
+            ("01:00", Some(60)),
+            ("90:00", Some(5400)),
+            ("02:00:01", Some(7201)),
+            ("3-00:01:01", Some(259_261)),
             ("", None),
+            ("ELAPSED", None),
         ] {
-            assert_eq!(is_below_a_minute(age), is_new, "{age}");
+            assert_eq!(seconds(age), its, "{age}");
         }
+    }
+
+    /// With the real ps.
+    #[test]
+    fn what_came_with_another_one_is_known() {
+        let mut one = Command::new("sleep").arg("60").spawn().unwrap();
+        let (new, me) = (i64::from(one.id()), i64::from(std::process::id()));
+        assert_eq!(came_with(new, new), Some(true));
+        one.kill().unwrap();
+        one.wait().unwrap();
+        assert_eq!((came_with(new, me), came_with(me, new)), (None, None));
     }
 }
