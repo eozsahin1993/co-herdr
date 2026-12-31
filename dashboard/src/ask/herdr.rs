@@ -719,6 +719,15 @@ fn width_in(config: &str) -> i64 {
 mod tests {
     use super::*;
 
+    /// Where all of a work has its limit.
+    #[test]
+    fn once_the_time_is_over_it_is_asked_nothing() {
+        let _w = crate::world::World::new();
+        assert!(ask("pane.list", json!({})).is_ok());
+        assert!(super::super::all_within(Duration::ZERO, || ask("pane.list", json!({}))).is_err());
+        assert!(ask("pane.list", json!({})).is_ok(), "it still counts after that");
+    }
+
     #[test]
     fn it_types_the_commands_that_bring_back_unless_its_config_says_no() {
         let w = crate::world::World::new();

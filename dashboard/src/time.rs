@@ -2,7 +2,8 @@
 
 use std::ffi::CStr;
 use std::mem::MaybeUninit;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub fn now() -> f64 {
     #[cfg(test)]
@@ -10,6 +11,16 @@ pub fn now() -> f64 {
         return now;
     }
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64())
+}
+
+/// Seconds for how long something takes: unlike `now`, nobody sets that clock.
+pub fn ticks() -> f64 {
+    #[cfg(test)]
+    if let Some(now) = crate::world::now() {
+        return now;
+    }
+    static BEGAN: OnceLock<Instant> = OnceLock::new();
+    BEGAN.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 
 /// When today began, in the user's time zone.

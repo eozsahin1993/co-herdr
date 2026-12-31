@@ -17,7 +17,7 @@ pub mod turns;
 
 pub mod prompt;
 
-use crate::time::now;
+use crate::time::ticks;
 use serde_json::Value;
 use std::cell::Cell;
 use std::fs::{self, File};
@@ -464,7 +464,7 @@ thread_local! {
 /// Does that, where someone waits only so long for all of it. Once that time is over, nothing in it is asked any more: each command
 /// fails at once, as one does that gives no answer. So it comes to its end even if herdr hangs, or is slow each time.
 pub fn all_within<T>(limit: Duration, work: impl FnOnce() -> T) -> T {
-    let before = UNTIL.replace(Some(now() + limit.as_secs_f64()));
+    let before = UNTIL.replace(Some(ticks() + limit.as_secs_f64()));
     let done = work();
     UNTIL.set(before);
     done
@@ -472,7 +472,7 @@ pub fn all_within<T>(limit: Duration, work: impl FnOnce() -> T) -> T {
 
 /// How much of that limit is left, by what else has to be done within a time.
 fn within(limit: Duration) -> Duration {
-    let left = UNTIL.get().map(|until| Duration::try_from_secs_f64(until - now()).unwrap_or_default());
+    let left = UNTIL.get().map(|until| Duration::try_from_secs_f64(until - ticks()).unwrap_or_default());
     left.map_or(limit, |left| left.min(limit))
 }
 
