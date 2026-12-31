@@ -497,6 +497,8 @@ fn a_line_without_a_value_is_as_if_it_werent_there() {
                 app.write(&app.file(), &empty);
                 app.write(&app.shared(), &format!("{empty}- {key}: {all}\n"));
                 app.is(key, all);
+                app.passes(&format!("--shared | get | {key}"));
+                assert_eq!(app.out, all, "{key}");
             }
         }
     }

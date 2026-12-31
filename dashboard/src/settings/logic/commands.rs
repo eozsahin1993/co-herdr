@@ -259,7 +259,8 @@ impl Settings {
     pub fn get(&self, name: &str) -> Result<Vec<Told>> {
         let mut told = Vec::new();
         let found = match Key::named(meant(name)) {
-            _ if self.is_shared => self.said(In::Shared)?.line_for(meant(name)).map(str::to_owned),
+            Some(key) if self.is_shared => Some(self.said(In::Shared)?.value(key).to_owned()).filter(|value| !value.is_empty()),
+            None if self.is_shared => self.said(In::Shared)?.line_for(name).map(str::to_owned),
             Some(key) => {
                 for passed in self.passed_over(key)? {
                     let project = &self.project.name;
