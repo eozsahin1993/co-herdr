@@ -2,6 +2,8 @@
 //! runs them, and `cargo test --manifest-path tools/Cargo.toml <name>` a few of them.
 
 mod as_merged;
+mod at_github;
+mod before_push;
 mod check;
 mod release;
 mod version_program;

@@ -3,16 +3,17 @@
 //!
 //! A command is written as in a shell, `BEFORE=x git log 'a word'`, but nothing in it is replaced. Or it's a list, one for each word.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{Read as _, Seek as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
-use std::{env, process};
+use std::time::Duration;
+use std::{env, process, thread};
 
 pub struct Check {
     /// The folder with all of it.
@@ -23,7 +24,6 @@ pub struct Check {
     set: RefCell<BTreeMap<String, String>>,
     /// What the last command said, on both streams, without the ends of its last lines.
     out: RefCell<String>,
-    status: Cell<i32>,
 }
 
 /// This checkout.
@@ -174,7 +174,7 @@ impl Check {
             set.insert(format!("GIT_{who}_EMAIL"), "test@example.com".to_owned());
         }
         let repo = t.join("code/app");
-        Check { folder: repo.clone().into(), t, repo, set: set.into(), out: String::new().into(), status: 0.into() }
+        Check { folder: repo.clone().into(), t, repo, set: set.into(), out: String::new().into() }
     }
 
     // --- Around it ---
@@ -225,8 +225,19 @@ impl Check {
 
     // --- What it runs ---
 
+    /// The tools as they are built for these checks, and not by way of cargo again: what `tools` stands for in a command.
+    pub fn tools(&self) -> &'static str {
+        env!("CARGO_BIN_EXE_heel-tools")
+    }
+
     /// Its exit status. What it said is in `out()`.
     pub fn run(&self, words: impl Words) -> i32 {
+        self.starts(words).ends()
+    }
+
+    /// The same, but it goes on beside the check until `ends`.
+    pub fn starts(&self, words: impl Words) -> Started<'_> {
+        static STARTED: AtomicUsize = AtomicUsize::new(0);
         let mut words = words.words();
         let is_set = |word: &String| {
             word.split_once('=')
@@ -234,12 +245,11 @@ impl Check {
         };
         let first = words.iter().position(|word| !is_set(word)).expect("it has a command");
         let command = words.split_off(first);
-        // The tools as they are built for this check, and not by way of cargo again.
-        let program = if command[0] == "tools" { env!("CARGO_BIN_EXE_heel-tools") } else { &command[0] };
+        let program = if command[0] == "tools" { self.tools() } else { &command[0] };
         // To a file, both streams as they come. Something that goes on in the background would hold a pipe open.
-        let mut said = File::options().read(true).append(true).create(true).open(self.t.join(".said")).expect("can't write");
-        said.set_len(0).expect("can't write");
-        let status = Command::new(program)
+        let name = self.t.join(format!(".said.{}", STARTED.fetch_add(1, Ordering::Relaxed)));
+        let said = File::options().read(true).append(true).create_new(true).open(name).expect("can't write");
+        let child = Command::new(program)
             .args(&command[1..])
             .env_clear()
             .envs(&*self.set.borrow())
@@ -248,17 +258,9 @@ impl Check {
             .stdin(Stdio::null())
             .stdout(said.try_clone().expect("it's open"))
             .stderr(said.try_clone().expect("it's open"))
-            .status()
+            .spawn()
             .unwrap_or_else(|error| panic!("{program} can't be run: {error}"));
-        let mut out = Vec::new();
-        said.rewind().and_then(|()| said.read_to_end(&mut out)).expect("it's open");
-        self.out.replace(String::from_utf8_lossy(&out).trim_end_matches('\n').to_owned());
-        let unknown = self.text("fake/unknown");
-        assert!(unknown.is_empty(), "a made-up command got a call that it doesn't know: {unknown}");
-        use std::os::unix::process::ExitStatusExt as _;
-        let status = status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
-        self.status.set(status);
-        status
+        Started { of: self, child, said }
     }
 
     #[track_caller]
@@ -322,6 +324,56 @@ impl Check {
     pub fn short(&self, name: &str) -> String {
         self.asks(["git", "rev-parse", "--short=7", name])
     }
+}
+
+/// A command that goes on beside the check.
+pub struct Started<'a> {
+    of: &'a Check,
+    child: Child,
+    said: File,
+}
+
+impl Started<'_> {
+    pub fn is_running(&mut self) -> bool {
+        self.child.try_wait().expect("it's ours").is_none()
+    }
+
+    /// It gets that signal: TERM, INT or HUP.
+    pub fn gets(&self, signal: &str) {
+        self.of.passes(["kill", &format!("-{signal}"), &self.child.id().to_string()]);
+    }
+
+    /// Its exit status, once it's over. What it said is then in the check's `out()`.
+    pub fn ends(mut self) -> i32 {
+        let status = self.child.wait().expect("it's ours");
+        let mut out = Vec::new();
+        self.said.rewind().and_then(|()| self.said.read_to_end(&mut out)).expect("it's open");
+        self.of.out.replace(String::from_utf8_lossy(&out).trim_end_matches('\n').to_owned());
+        let unknown = self.of.text("fake/unknown");
+        assert!(unknown.is_empty(), "a made-up command got a call that it doesn't know: {unknown}");
+        use std::os::unix::process::ExitStatusExt as _;
+        status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
+    }
+}
+
+impl Drop for Started<'_> {
+    /// If the check failed meanwhile. One that has ended by then stays as it is.
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Until that is so, for as long as a busy computer may take.
+#[track_caller]
+pub fn until(what: &str, mut is_so: impl FnMut() -> bool) {
+    for _ in 0..1200 {
+        if is_so() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    panic!("never: {what}");
 }
 
 impl Drop for Check {

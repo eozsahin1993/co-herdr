@@ -158,6 +158,26 @@ only_slow_ones_about_one_script_are_ever_left_out() {
   equals "$(tests/touched.py --left-out HEAD | cut -d' ' -f1,2 | paste -sd, -)" ""
 }
 
+# One that is written in a way that touched.py can't read would never run before a push.
+it_knows_every_check() {
+  local file
+  cd "$root" || exit 1
+  python3 - >"$T/known" <<'EOF' || fail "touched.py broke"
+import contextlib, io, runpy, sys
+sys.argv = ["touched.py", "HEAD", "HEAD"]
+with contextlib.redirect_stdout(io.StringIO()):
+    checks = runpy.run_path("tests/touched.py")["checks"]
+print("\n".join(sorted(checks)))
+EOF
+  # As bash reads them, with a `check` that only says its name.
+  for file in tests/test-*.sh; do
+    bash -c 'file=$1; shift; suite=${file#tests/test-}; suite=${suite%.sh} root=$PWD T=/nowhere FAKE=/nowhere
+      source() { [[ $1 == */lib.sh ]] || builtin source "$@"; }
+      check() { echo "$suite:$1"; }; finish() { exit; }; . "$PWD/$file"' "$PWD/$file" "$file" 2>/dev/null
+  done | LC_ALL=C sort >"$T/all"
+  equals "$(LC_ALL=C sort "$T/known" | diff - "$T/all")" ""
+}
+
 a_single_check_can_be_run() {
   made_up; test_file one : a b; test_file two : a b
   passes "$made/tests/run.sh" one:b two:a; has "ok    one: b"; has "ok    two: a"; lacks "one: a"; lacks "two: b"
@@ -202,6 +222,7 @@ check a_file_that_breaks_counts_as_failed
 check a_file_that_ends_without_finish_counts_as_failed
 check what_is_left_out_is_said
 check only_slow_ones_about_one_script_are_ever_left_out
+check it_knows_every_check
 check a_single_check_can_be_run
 check only_as_many_at_once_as_it_may
 check the_made_up_commands_are_strict

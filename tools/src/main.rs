@@ -2,11 +2,15 @@
 //!
 //!     tools/run.sh release <word>...              release.rs. By hand it's release/release.sh
 //!     tools/run.sh as-merged [<path>...]          as_merged.rs, for the workflows: check a branch with main merged in
+//!     tools/run.sh before-push …                  before_push.rs: the quick checks before a push. By hand it's tests/before-push.sh
+//!     tools/run.sh try [<commit> [<remote>]]      at_github.rs: all checks at GitHub before a push. By hand it's tests/try.sh
 //!     tools/run.sh tried [--commit <commit>]      tried.rs, for the workflows: whether the try before a push has checked it all
 //!     tools/run.sh ran-at-push                    ran_at_push.rs, for perf.yml: whether the push of a pull request was checked
 //!     tools/run.sh program publish|newest         program.rs, for panes.yml: the ready-made program, and which one is main's
 
 mod as_merged;
+mod at_github;
+mod before_push;
 mod program;
 mod ran_at_push;
 mod release;
@@ -22,6 +26,8 @@ fn main() -> ExitCode {
     let done = match words[..] {
         ["release", ref words @ ..] => release::run(words),
         ["as-merged", ref paths @ ..] => as_merged::run(paths),
+        ["before-push", ref words @ ..] => before_push::run(words),
+        ["try", ref words @ ..] if words.len() <= 2 => at_github::run(words),
         ["tried"] => tried::run(),
         ["tried", "--commit", commit] => tried::prints_commit(commit),
         ["ran-at-push"] => ran_at_push::run(),
