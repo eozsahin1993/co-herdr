@@ -238,11 +238,15 @@ fn a_lead_that_has_handed_over_says_so() {
     for pane in ["w3:p1", "w6:p1", "w7:p1", "w8:p1"] {
         assert_eq!(both(pane), (Value::Null, Value::Null), "{pane}");
     }
+    // Nor if herdr doesn't know how it stands: the words are for a status.
+    w.agent("w2:p1", json!({"agent_status": "unknown"}));
     // Once it goes on, it's one of those that work.
     w.agent("w1:p1", json!({"agent_status": "working"}));
     w.passes(10);
     assert_eq!(words(&w, "w1:p1"), "none");
-    assert_eq!(told(&w, "w1:p1").last().unwrap()["tokens"]["first"], Value::Null);
+    for pane in ["w1:p1", "w2:p1"] {
+        assert_eq!(told(&w, pane).last().unwrap()["tokens"]["first"], Value::Null, "{pane}");
+    }
 }
 
 /// $need is in the color of what waits on the user.

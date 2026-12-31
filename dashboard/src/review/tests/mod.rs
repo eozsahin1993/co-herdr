@@ -510,7 +510,8 @@ fn a_reviewer_that_gave_none_though_it_was_asked_is_told_of() {
     };
     let w = topic();
     gives_none(&w);
-    // It goes on, or the user has stopped all: not yet.
+    answers(&w, Lead, "a1", "The tests still run.", false); // before anybody was told
+                                                            // It goes on, or the user has stopped all: not yet.
     assert_eq!(stops(&w, &["a1"]), none);
     assert_eq!(event(&w, Lead, "Interrupt", running(&[])), none);
     let told = stops(&w, &[]);
@@ -533,6 +534,13 @@ fn a_reviewer_that_gave_none_though_it_was_asked_is_told_of() {
         answers(&w, Lead, agent, "verdict: ok", false);
         assert_eq!(stops(&w, &[]), none, "{agent}");
     }
+    // It has read the next commit since, and that is what counts.
+    let w = topic();
+    gives_none(&w);
+    w.commit("feat/x");
+    reads(&w, Lead, "a1", "diff");
+    answers(&w, Lead, "a1", "verdict: ok", false);
+    assert_eq!(stops(&w, &[]), none);
     // It would be told at the end of each turn, if it can't be written down that it was.
     let w = topic();
     gives_none(&w);

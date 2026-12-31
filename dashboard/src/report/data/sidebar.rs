@@ -179,8 +179,9 @@ fn lines(known: &Known, project: &str, asks: Asks, now: f64, words: Words) -> In
             let working = works.then(|| words(&Side::Working(now - topic.since)));
             // None for a lead that works: herdr puts what has no $first last, and that may also be an
             // agent that waits, on a machine without a report. Those two are sorted by their status.
-            // Not in the color of $need, which stands for what waits on the user.
-            let gave = known.is_handed_over(topic).filter(|_| asks.words && need.is_none());
+            // Not in the color of $need, which stands for what waits on the user, and only with a status that has words of ours.
+            let has_words = asks.words && matches!(topic.status.as_deref(), Some("idle" | "done"));
+            let gave = known.is_handed_over(topic).filter(|_| has_words && need.is_none());
             let gave = gave.map(|(state, pull)| words(&Side::Gave(state, pull)));
             let first = match (&need, &gave) {
                 _ if topic.blocked() => Some("1"),

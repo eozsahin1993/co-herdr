@@ -33,8 +33,8 @@ merged
 ```
 
 One row per topic: [its status](#what-a-row-says), how far it is, for how long its lead has been at that since the report
-first saw it, its pull request, and `+2` for two workers. Under it, if there's room, is the title Claude gave the session, or what it asks you. It can
-only show the question if herdr's hook for Claude Code is there: `herdr integration install claude`. A worker that waits
+first saw it, its pull request, and `+2` for two workers. Under it, if there's room, is the title Claude gave the session, what it asks you, or
+[what it handed over](#what-a-row-says). It can only show the question if herdr's hook for Claude Code is there: `herdr integration install claude`. A worker that waits
 for an answer shows on its lead's row.
 
 Click a topic to go to its lead in herdr, and an underlined `#42` to open that pull request. If the lead is gone, the
@@ -103,7 +103,7 @@ The first of these that is true:
 | `fixing CI` | CI failed on the last commit, and the lead is at work, or a worker of its |
 | `running tests` | the lead, or a worker of its, runs the project's tests |
 | `working` | the lead is at work on anything else, or a worker of its is |
-| `stuck` | the lead's turn is over, and it handed over that it can't go on by itself. That's for the coordinator first, which asks you if it has to |
+| `stuck` | the lead's turn is over, and it handed over that it can't go on by itself. That's for the coordinator first, which asks you if it has to. Not if the topic is `on hold`, `your review`, `waiting` or `to merge` |
 | `CI running` | the lead's turn is over, and CI still runs, whatever its workers do |
 | `CI failed` | CI failed, and nobody works on it |
 | `CI not run` | CI was cancelled before it began, and nobody works on it |

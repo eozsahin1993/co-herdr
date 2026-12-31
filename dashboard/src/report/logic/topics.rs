@@ -363,7 +363,8 @@ impl Known {
             _ => None,
         };
         // Nobody goes on with these by themselves then.
-        let its = |row: &Row| matches!(row.far.turn, Some(Turn::Check | Turn::Merge | Turn::Waits | Turn::Queued));
+        let turn = |row: &Row| matches!(row.far.turn, Some(Turn::Check | Turn::Merge | Turn::Waits | Turn::Queued));
+        let its = |row: &Row| turn(row) || row.at == At::Stuck;
         let left = !self.led && self.herdr_ok == Some(true) && topics.iter().any(its);
         let herdr = (self.herdr_ok == Some(false) && !self.herdr_broke).then_some(Trouble::HerdrIsSilent);
         let broke = (self.herdr_broke || self.remote_broke).then_some(Trouble::LookBroke);

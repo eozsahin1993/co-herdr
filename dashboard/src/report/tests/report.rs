@@ -1314,6 +1314,7 @@ fn a_handover_that_counts_no_more_isnt_shown() {
         w.has(if its { "    In the way" } else { "    Its title" });
         w.row_has("feat-a", if its { " stuck " } else { " " });
         assert_eq!(w.out.contains("stuck"), its, "{}", w.out);
+        assert_eq!(w.out.contains("no coordinator is running"), its, "it's the coordinator's: {}", w.out);
     };
     let gives = |w: &World| hands_over(w, "feat/a", "stuck", json!({"open": "In the way"}));
     gives(&w);

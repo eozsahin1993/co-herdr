@@ -174,8 +174,10 @@ fn ended(event: &Event) -> Vec<Value> {
         let Some(its) = latest(&open, event.subagents_transcript()) else { return vec![] };
         // Its verdict comes first, as Claude Code ends this after some seconds.
         let answer = answered(its, event);
-        // It has the change once more, as when it didn't see all of it at first: that one gets the verdict.
-        let is_older = |(id, review): &&Open| *id != its.0 && !review.ended && !review.told && review.said.is_none();
+        // It has the change once more, as when it didn't see all of it at first: that one gets the verdict, and of this one nobody has to
+        // be told any more.
+        let is_open = |review: &Review| !review.ended || review.unsaid;
+        let is_older = |(id, review): &&Open| *id != its.0 && is_open(review) && !review.told && review.said.is_none();
         for (id, _) in open.iter().filter(is_older).filter(|(id, _)| data::is_in(id, event.subagents_transcript())) {
             let _ = done(id, None);
         }
@@ -248,8 +250,8 @@ fn answered((id, review): &Open, event: &Event) -> Option<Value> {
     if said.is_none() && !event.is_again() && !review.ended {
         return Some(json!({"decision": "block", "reason": view::NO_VERDICT}));
     }
-    // Asked again it gave none either. That is told once, and not again after each later answer.
-    let unsaid = said.is_none() && !review.ended;
+    // Asked again it gave none either. That is told once, and not again after each later answer: one that comes before that changes nothing.
+    let unsaid = said.is_none() && (!review.ended || review.unsaid);
     or_later(id, ends(id, said, unsaid))
 }
 
