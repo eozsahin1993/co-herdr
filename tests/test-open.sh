@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # heel open, as typed and as the key in herdr runs it, in a real terminal and with heel init. What it decides, in every case, is checked
-# in dashboard/src/open/tests/, and what init and resume do themselves in test-coordinator.sh, test-init.sh and test-resume.sh.
+# in dashboard/src/open/tests/, and what init and resume do themselves in test-init.sh and test-resume.sh.
 # shellcheck source=tests/throwaway.sh
 source "$(dirname "$0")/throwaway.sh"
 # shellcheck source=tests/lib.sh
