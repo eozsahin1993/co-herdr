@@ -111,10 +111,10 @@ impl Said {
         self.lines.push(line);
     }
 
-    /// What a command said, before it's said here what failed with it.
+    /// What a command said, before it's said here what failed with it. All of it: with git, the reason can be below its hints.
     pub fn words_of(&mut self, failed: &Failed) {
-        if matches!(&failed.why, Why::Ended(_, words) if !words.trim().is_empty()) {
-            self.note(failed.why.to_string());
+        if let Why::Ended(_, words) = &failed.why {
+            words.trim_end().lines().for_each(|line| self.note(crate::text::clean(line)));
         }
     }
 
