@@ -66,6 +66,7 @@ pub fn word(at: &At) -> &str {
         At::FixingCi => "fixing CI",
         At::Testing => "running tests",
         At::Working => "working",
+        At::Stuck => "stuck",
         At::Ci(stage) => of_ci(*stage),
         At::Turn(turn) => of_turn(*turn),
         At::NoAgent => "no agent",
@@ -77,7 +78,7 @@ pub fn word(at: &At) -> &str {
 /// done is.
 pub fn color(at: &At, p: &Palette) -> Rgb {
     p.of_status(match at {
-        At::Blocked | At::Ci(Bad) => Some("blocked"),
+        At::Blocked | At::Stuck | At::Ci(Bad) => Some("blocked"),
         At::Reviewing | At::FixingCi | At::Testing | At::Working | At::Ci(Now) => Some("working"),
         At::Turn(Turn::You) => Some("done"),
         At::Other(status) => Some(status),
@@ -97,6 +98,7 @@ pub fn why(why: &Why) -> String {
             format!("for {other}{how}")
         }
         Why::GoesOn(other) => format!("{other} is merged, so it can go on"),
+        Why::Gave(gave) => gave.words.clone(),
         Why::Doing(Doing::Title(title)) => title.clone(),
         Why::Doing(Doing::Asks(Ask::Question(question))) => format!("asks: {question}"),
         Why::Doing(Doing::Asks(Ask::Tool(tool))) => format!("asks to use {tool}"),

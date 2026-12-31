@@ -2,9 +2,10 @@
 //! The files in ../data/ find it out.
 
 use super::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
-use super::facts::{Ask, At, Doing, Facts, Far, Merged, Need, Other, Review, Row, Step, Trouble, Turn, Why};
+use super::facts::{Ask, At, Doing, Facts, Far, Gave, Merged, Need, Other, Review, Row, Step, Trouble, Turn, Why};
 use super::remote::{Remote, Work};
 use crate::shared::pull::Pull;
+use crate::shared::turn::State;
 use crate::text::clean;
 use std::collections::{HashMap, HashSet};
 
@@ -57,6 +58,8 @@ pub struct Watched {
     /// Whether it hasn't begun: then it's only in the file of the queued ones.
     pub queued: bool,
     pub doing: Doing,
+    /// What its lead has handed over, if that still counts.
+    pub gave: Option<Gave>,
     /// Whether a worker of its waits for an answer.
     pub stuck: bool,
     /// The pane of the first one that does, if the lead itself doesn't.
@@ -84,6 +87,17 @@ impl Watched {
         !self.blocked() && (self.status() == Some("working") || self.testing.is_some())
     }
 
+    /// What its lead has handed over, unless that has gone on: herdr knows it a moment before the lead's hook has written it down.
+    fn handed_over(&self) -> Option<&Gave> {
+        self.gave.as_ref().filter(|_| !matches!(self.status(), Some("working" | "blocked")))
+    }
+
+    /// Whether it can't go on by itself, and that is what the topic stands still for.
+    fn is_stuck(&self, far: &Far) -> bool {
+        let is_stuck = self.handed_over().is_some_and(|gave| gave.state == State::Stuck);
+        is_stuck && matches!(far.turn, None | Some(Turn::Check))
+    }
+
     /// Since when it's at that.
     fn at_since(&self, far: &Far) -> f64 {
         if let (Some(Turn::Waits), Some(wait)) = (far.turn, &self.waits) {
@@ -108,6 +122,7 @@ impl Watched {
             (_, Bad) if self.busy(far) => At::FixingCi,
             _ if self.testing.is_some() && far.turn.is_none() => At::Testing,
             _ if self.busy(far) => At::Working,
+            _ if self.is_stuck(far) => At::Stuck,
             (_, Now | Bad | Unrun) => At::Ci(far.ci),
             _ if far.turn.is_some() => far.turn.map_or(At::NoAgent, At::Turn),
             (None, _) => At::NoAgent,
@@ -185,7 +200,7 @@ impl Known {
             && !topic.busy(far);
         match topic.waits.as_ref().filter(|_| idle).and_then(|wait| self.waits.get(wait)) {
             Some((other, state)) if state == "merged" => Why::GoesOn(self.named(other)),
-            _ => Why::Doing(&topic.doing),
+            _ => topic.handed_over().filter(|gave| !gave.words.is_empty()).map_or(Why::Doing(&topic.doing), Why::Gave),
         }
     }
 
@@ -284,6 +299,19 @@ impl Known {
         }
         let far = self.far(topic);
         (far.turn == Some(Turn::You)).then_some(Need::Review(far.pull))
+    }
+
+    /// What the coordinator has to go on with, as its lead has handed that over, if its row says nothing else. A question that it has
+    /// answered is over with that.
+    pub fn is_handed_over<'a>(&self, topic: &'a Watched) -> Option<(&'a State, Option<i64>)> {
+        let far = self.far(topic);
+        let state = &topic.handed_over()?.state;
+        let goes_on = match topic.at(&far) {
+            At::Stuck => true, // that is its row's word for it
+            At::Turn(Turn::Check | Turn::Merge) | At::Other(_) => *state == State::Ready && far.stages.last() != Some(&Finished),
+            _ => false,
+        };
+        goes_on.then_some((state, far.pull))
     }
 
     fn row<'a>(&'a self, topic: &'a Watched) -> Row<'a> {

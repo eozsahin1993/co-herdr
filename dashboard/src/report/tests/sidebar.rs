@@ -1,7 +1,7 @@
 //! What the report sends for herdr's sidebar, in a made-up world. With the lines that sidebar.sh writes, and over a real
 //! socket, it's in tests/test-sidebar.sh.
 
-use crate::world::{checks, World};
+use crate::world::{checks, World, BEGIN};
 use serde_json::{json, Value};
 
 /// What herdr's config has of the lines of sidebar.sh, as far as the report looks at it.
@@ -201,6 +201,63 @@ fn what_a_lead_waits_for_are_herdrs_words_for_its_status() {
     assert_eq!(both("w5:p3"), (asks, json!({"blocked": "worker waits on you"})));
     // Nothing of the words of an agent of another project: its own report may have sent some.
     assert_eq!(both("w9:p1"), (json!({"first": "1"}), Value::Null));
+}
+
+/// Below what waits on the user, and above the leads that work, as those have no $first.
+#[test]
+fn a_lead_that_has_handed_over_says_so() {
+    let w = World::new();
+    config(&w, LINES);
+    let mut cases = vec![("a", "ready"), ("b", "stuck"), ("c", "answered")];
+    cases.extend(["d", "e", "f", "g", "h"].map(|name| (name, "ready")));
+    for (n, (name, state)) in cases.iter().enumerate() {
+        let branch = format!("feat/{name}");
+        w.topic(&format!("w{}", n + 1), &branch, if *name == "e" { "working" } else { "idle" });
+        let turn = json!({"n": 1, "ended": BEGIN, "how": "done"});
+        let handover = json!({"state": state, "at": BEGIN, "turn": 1, "commit": w.head(&branch)});
+        let agent = format!("feat-{name}");
+        let all = json!({"version": 1, "agent": agent, "pid": std::process::id(), "turn": turn, "handover": handover});
+        w.notes(&branch, &agent, &all.to_string());
+    }
+    w.open("feat/a", 7, checks("SUCCESS"));
+    // For the user's review, on hold, merged, and with CI that failed since.
+    w.open("feat/d", 8, checks("SUCCESS"));
+    w.passed("feat/d");
+    w.open("feat/f", 9, checks("SUCCESS"));
+    w.mark("feat/f", "coordHold", "true");
+    w.merged("feat/g", 10, checks("SUCCESS"));
+    w.open("feat/h", 11, checks("FAILURE"));
+    w.opens();
+    w.passes(10);
+    let both = |pane| (tokens(&w, pane)["first"].clone(), words(&w, pane));
+    let says = |words: &str| json!({"done": words, "idle": words});
+    assert_eq!(both("w1:p1"), (json!("3"), says("#7 ready")));
+    assert_eq!(both("w2:p1"), (json!("3"), says("stuck")));
+    assert_eq!(both("w4:p1"), (json!("2"), says("#8 for your review")));
+    assert_eq!(both("w5:p1"), (Value::Null, json!("none")));
+    for pane in ["w3:p1", "w6:p1", "w7:p1", "w8:p1"] {
+        assert_eq!(both(pane), (Value::Null, Value::Null), "{pane}");
+    }
+    // Once it goes on, it's one of those that work.
+    w.agent("w1:p1", json!({"agent_status": "working"}));
+    w.passes(10);
+    assert_eq!(words(&w, "w1:p1"), "none");
+    assert_eq!(told(&w, "w1:p1").last().unwrap()["tokens"]["first"], Value::Null);
+}
+
+/// $need is in the color of what waits on the user.
+#[test]
+fn a_handover_isnt_said_in_fixed_colors() {
+    let w = World::new();
+    config(&w, FIXED_COLORS);
+    w.topic("w1", "feat/a", "idle");
+    let turn = json!({"n": 1, "ended": BEGIN, "how": "done"});
+    let handover = json!({"state": "stuck", "at": BEGIN, "turn": 1, "commit": w.head("feat/a")});
+    let all = json!({"version": 1, "agent": "feat-a", "pid": std::process::id(), "turn": turn, "handover": handover});
+    w.notes("feat/a", "feat-a", &all.to_string());
+    w.opens();
+    w.passes(10);
+    assert_eq!(tokens(&w, "w1:p1"), Value::Null);
 }
 
 #[test]

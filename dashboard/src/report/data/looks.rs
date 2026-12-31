@@ -4,6 +4,7 @@ use super::shells::Shells;
 use crate::agents::claude_logs::waits_for;
 use crate::ask::git::Branches;
 use crate::ask::queue::entries;
+use crate::ask::turns::{self, Places};
 use crate::ask::{herdr, run};
 use crate::report::logic::agents::{Rules, Seen};
 use crate::report::logic::ci::Pushed;
@@ -14,6 +15,7 @@ use crate::settings::data::watch::Watch;
 use crate::settings::logic::catalog::{agents_review, limit, user_merges, Key};
 use crate::shared::agent::Agent;
 use crate::shared::topic::{Team, Topic};
+use crate::shared::turn::Notes;
 use crate::system::{load, save, whole};
 use crate::time::now;
 use serde_json::json;
@@ -35,6 +37,21 @@ pub struct Looks {
     workers: Watch,
     shells: Shells,
     pushed: Pushed,
+    places: Places,
+}
+
+/// What a lead's hook has written down, if it still does: one that was started again without it has had turns since of which nobody
+/// knows. What one handed over that is gone stays so.
+fn notes(topic: &Topic, places: &mut Places) -> Notes {
+    let lead = topic.team.lead;
+    let name = lead.and_then(|lead| lead.name.as_deref()).unwrap_or(topic.lead_name());
+    let notes = turns::notes(&places.file(name, topic.path));
+    let counts = lead.is_none() || notes.record().is_some_and(turns::has_hooks);
+    if counts {
+        notes
+    } else {
+        Notes::None
+    }
 }
 
 impl Looks {
@@ -52,6 +69,7 @@ impl Looks {
             workers: Watch::new(project),
             shells: Shells::default(),
             pushed: Pushed::default(),
+            places: Places::default(),
         }
     }
 
@@ -129,6 +147,7 @@ impl Report {
 
     fn look_at_herdr(&self) {
         let mut looks = self.looks.lock().unwrap_or_else(PoisonError::into_inner);
+        let looks = &mut *looks;
         let Ok(herd) = herdr::herd() else {
             self.known().herdr_ok = Some(false);
             return;
@@ -152,7 +171,8 @@ impl Report {
                 let (place, team) = (topic.space.id.clone(), &topic.team);
                 let work = project.work(&topic.branch, &merged);
                 let watched = Watched::new(topic.name(), place, team, asked(team), &running, &looks.seen, now());
-                watched.on(topic.branch, work, &looks.rules)
+                let notes = notes(&topic, &mut looks.places);
+                watched.on(topic.branch, work, &looks.rules).with(&notes)
             };
             herd.topics(repo, |path| branches.of(path)).into_iter().map(watched).collect()
         } else {

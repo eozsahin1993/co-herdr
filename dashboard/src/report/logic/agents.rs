@@ -1,11 +1,12 @@
 //! What follows from what herdr lists, and from what the skills keep with a branch: what a topic is at, and since when.
 
-use super::facts::{Ask, Doing};
+use super::facts::{Ask, Doing, Gave};
 use super::remote::Work;
 use super::testing::Running;
 use super::topics::{Wait, Watched};
 use crate::shared::agent::Agent;
 use crate::shared::topic::{Branch, Team};
+use crate::shared::turn::{Handover, Notes, State};
 use crate::text::clean;
 use std::collections::BTreeMap;
 
@@ -35,6 +36,15 @@ impl Seen {
     /// When that was first seen: now, if it's new.
     fn since(&self, key: &str, now: f64) -> f64 {
         self.0.get(key).copied().filter(|&since| since != 0.0).unwrap_or(now)
+    }
+}
+
+impl Gave {
+    fn of(handover: &Handover) -> Option<Self> {
+        let state = handover.state.clone()?;
+        let its = if state == State::Stuck { &handover.open } else { &handover.user };
+        let words = its.as_deref().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+        Some(Gave { state, words: clean(&words) })
     }
 }
 
@@ -92,6 +102,13 @@ impl Watched {
             pane,
             ..Watched::default()
         }
+    }
+
+    /// The same with what its lead's hook has written down, once it's known which commit its branch is at: a handover only counts for that
+    /// one, and for the last turn.
+    pub fn with(self, notes: &Notes) -> Self {
+        let given = notes.record().and_then(|record| record.given(&self.head));
+        Watched { gave: given.and_then(Gave::of), ..self }
     }
 
     /// The same with its branch.

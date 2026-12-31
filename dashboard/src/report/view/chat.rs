@@ -33,7 +33,7 @@ fn item(facts: &Facts, topic: &Row, now: f64) -> String {
     if age >= 60.0 {
         parts[0] += &format!(" for {}", span(age)); // a new one has no time yet
     }
-    // Not what its agents say of it.
+    // Not what its agents say of it, but for what a lead handed over: see below.
     if matches!(topic.why, Why::Waits(..) | Why::GoesOn(_) | Why::Doing(Doing::Limited(_) | Doing::Placed)) {
         parts.push(why(&topic.why));
     }
@@ -60,5 +60,21 @@ fn item(facts: &Facts, topic: &Row, now: f64) -> String {
     if topic.workers > 0 {
         parts.push(format!("+{} worker{}", topic.workers, if topic.workers == 1 { "" } else { "s" }));
     }
+    // As the last of them, as it's the longest.
+    if let Why::Gave(gave) = &topic.why {
+        if topic.on_user || topic.at == At::Stuck {
+            parts.push(format!("its lead: {}", quoted(&gave.words)));
+        }
+    }
     format!("- **{}**: {}", topic.name, parts.join(" · "))
+}
+
+/// How much of a lead's words there is on a phone, in characters.
+const WORDS: usize = 200;
+
+/// The coordinator reads this too, so nothing in it may look like more than a lead's words.
+fn quoted(words: &str) -> String {
+    let more = if words.chars().count() > WORDS { "…" } else { "" };
+    let words: String = words.chars().take(WORDS).map(|c| if c == '"' { '\'' } else { c }).collect();
+    format!("\"{}{more}\"", words.trim_end())
 }
