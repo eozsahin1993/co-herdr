@@ -217,14 +217,3 @@ agent_latest() {
     if [[ $(agent_folder_of "$file") == "$1" ]] && agent_is_ours "$file" "$2"; then basename "$file" .jsonl; return; fi
   done < <(ls -t "$HOME/.claude/projects/${key:0:200}"*/*.jsonl 2>/dev/null)
 }
-
-# agent_process <info>: the Claude process in front there, as {pid, argv, cwd}, or nothing. Not one that only answers something
-# and ends (-p), as when a script asks it about an effort.
-agent_process() {
-  jq -c '.foreground_process_group_id as $group
-    | [.foreground_processes[]? | {pid, cwd, argv: (.argv // ((.cmdline // "") | split(" ")))}
-       | select(any(.argv[:2][]; split("/")[-1] == "claude") and (.argv | index("-p") | not))]
-    | (map(select(.pid == $group)) + .)[0] // empty' <<<"$1"
-}
-# agent_is_complete <process>: whether it was started as a coordinator or general session, with all its options.
-agent_is_complete() { jq -e '.argv | index("--remote-control") and (index("--append-system-prompt-file") or index("--append-system-prompt"))' <<<"$1" >/dev/null; }

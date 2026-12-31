@@ -25,6 +25,12 @@ impl Settings {
         Ok(Settings { editor: Editor::new(Place::here(), &Project::named(&project)), project })
     }
 
+    /// Whether this project has a file of its own.
+    pub fn has_own(&self) -> bool {
+        let its = format!("/projects/{}.md", self.project);
+        self.editor.settings().names_of_files().lines().any(|name| name.ends_with(&its) && Path::new(name).exists())
+    }
+
     /// The first of its files that is there and can't be read: nothing may start as if nothing was set.
     pub fn unread(&self) -> Option<String> {
         let names = self.editor.settings().names_of_files();

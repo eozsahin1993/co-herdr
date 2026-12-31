@@ -5,7 +5,7 @@ use crate::ask::{herdr, says};
 use crate::settings::logic::lines::{bytes, text};
 use std::ffi::CString;
 use std::fs::{self, DirBuilder, File};
-use std::io::{self, BufRead, Write};
+use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -133,13 +133,4 @@ pub fn says_no() {
 
 pub fn forgets_the_no() {
     let _ = fs::remove_file(no_key());
-}
-
-/// What the user types, or None if there is nobody.
-pub fn answer(question: &str) -> Option<String> {
-    print!("{question}");
-    io::stdout().flush().ok()?;
-    let mut answer = String::new();
-    io::stdin().lock().read_line(&mut answer).ok()?;
-    answer.ends_with('\n').then_some(answer)
 }

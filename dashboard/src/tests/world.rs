@@ -333,10 +333,32 @@ pub fn in_terminal(folder: Option<&str>, command: &str, args: &[&str]) -> Option
         let said = match (command, args, folder) {
             ("claude", ["auth", "login"], None) if answer.is_none() => Some(Said::fails(1, "")),
             ("claude", ["auth", "login"], None) => claude::run(&mut state.files, args),
+            // `init-ends`: with that status.
+            (heel, ["init", ..], None) if heel.ends_with("bin/heel") => {
+                state.files.add_line("calls", &format!("heel {}", args.join(" ")));
+                Some(Said::fails(state.files.text("init-ends").and_then(|status| status.trim().parse().ok()).unwrap_or(0), ""))
+            }
             ("claude", ["/exit"], Some(folder)) => Some(claude::meets(&mut state.files, folder, &here.folder, answer.as_deref())),
             _ => None,
         };
         said.unwrap_or_else(|| panic!("not known here, in the terminal: {command} {args:?}")).status
+    })
+}
+
+/// Whether there is a terminal, which `terminal` says. None without a world.
+pub fn is_in_terminal() -> Option<bool> {
+    here(|here| here.state.borrow().files.has("terminal"))
+}
+
+/// What the user types to a question: the next line of `types`, and None once there is none.
+pub fn types(question: &str) -> Option<Option<String>> {
+    here(|here| {
+        let files = &mut here.state.borrow_mut().files;
+        files.add_line("asked", question);
+        let all = files.text("types")?;
+        let (first, rest) = all.split_once('\n')?;
+        files.put("types", rest);
+        Some(format!("{first}\n"))
     })
 }
 
@@ -478,6 +500,10 @@ impl State {
             ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads", ..] => {
                 each(&|branch| if branch.head == MAIN { format!("{}\n", branch.name) } else { String::new() }) + "main\n"
             }
+            // `no-commit`: the repository is as `git init` leaves it.
+            ["-C", _, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"] => {
+                (!self.files.has("no-commit")).then(|| MAIN.to_owned())?
+            }
             ["rev-parse", "--verify", "--quiet", name] => {
                 let of = |place: &str| {
                     name.strip_prefix(place).and_then(|name| repo.branches.iter().find(|branch| branch.name == name))
@@ -521,6 +547,7 @@ impl State {
                 let name = if branch.detached { "HEAD".to_owned() } else { format!("refs/heads/{}", branch.name) };
                 format!("{}\n{name}\n", branch.head)
             }
+            ["worktree", "list", ..] if self.files.has("no-trees") => return None,
             ["worktree", "list", "--porcelain"] => {
                 let one =
                     |path: &str, head: &str, name: &str| format!("worktree {path}\nHEAD {head}\nbranch refs/heads/{name}\n\n");
@@ -533,7 +560,7 @@ impl State {
             // A worktree where herdr makes them, if the test has made that folder. It's another repository's if a file .git there says so.
             ["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"] => {
                 let its = fs::read_to_string(Path::new(path).join(".git")).unwrap_or(main + "/.git\n");
-                Path::new(path).is_dir().then_some(its)?
+                (Path::new(path).is_dir() && self.is_in_a_repo(path)).then_some(its)?
             }
             ["reflog", "show", "--format=%gs", name, "--"] => {
                 let its = repo.branches.iter().find(|branch| name.strip_prefix("refs/heads/") == Some(&branch.name))?;
@@ -550,7 +577,7 @@ impl State {
         let main = format!("{}/code/{}", self.root, self.here);
         match args {
             ["-C", path, rest @ ..] if path.strip_suffix("/.git") == Some(&main) => rest,
-            ["-C", path, "config" | "-c" | "merge-base", ..] if path.starts_with(&self.root) => &args[2..],
+            ["-C", path, "config" | "-c" | "merge-base" | "worktree", ..] if path.starts_with(&self.root) => &args[2..],
             _ => args,
         }
     }
@@ -593,8 +620,13 @@ impl State {
         self.files.add_line("calls", &format!("herdr {}", args.join(" ")));
         let named = |name: &str| args.windows(2).find(|words| words[0] == name).map_or("", |words| words[1]);
         let branch = named("--branch");
-        let path = self.new_tree(branch);
+        let opens = self.tree(branch);
+        let path = if args[1] == "open" && Path::new(&opens).is_dir() { opens } else { self.new_tree(branch) };
         let is_there = self.repo().branches.iter().any(|one| one.name == branch);
+        // `no-worktree`: herdr doesn't open it, and says why.
+        if let Some(why) = self.files.text("no-worktree").filter(|_| args[1] == "open") {
+            return Some(Said::fails(1, &why));
+        }
         if args[1] == "create" {
             assert_eq!(named("--path"), path);
             let base = named("--base").strip_prefix("origin/")?;
@@ -638,7 +670,9 @@ impl State {
 
     /// Where a branch of the project has its worktree.
     fn is_in_a_repo(&self, folder: &str) -> bool {
-        ["code", "worktrees"].iter().any(|place| Path::new(folder).starts_with(format!("{}/{place}", self.root)))
+        ["code", "worktrees", ".herdr/worktrees"]
+            .iter()
+            .any(|place| Path::new(folder).starts_with(format!("{}/{place}", self.root)))
     }
 
     /// The main checkout of the project that the pane runs in.
@@ -797,12 +831,10 @@ impl World {
 
     /// A branch with a worktree and a workspace, and nobody in it.
     pub fn space(&self, space: &str, branch: &str) {
+        self.new_branch(branch);
         let common = self.common();
         let mut state = self.state();
-        let new = Branch { name: branch.to_owned(), head: MAIN.to_owned(), ..Branch::default() };
         let path = state.tree(branch);
-        let project = state.here.clone();
-        state.repos.get_mut(&project).unwrap().branches.push(new);
         state.files.push(
             "workspaces",
             json!({"workspace_id": space, "label": branch.replace('/', "-"),
@@ -875,6 +907,14 @@ impl World {
     }
 
     // --- git and GitHub ---
+
+    /// A branch with a worktree, and no workspace.
+    pub fn new_branch(&self, name: &str) {
+        let mut state = self.state();
+        let project = state.here.clone();
+        let new = Branch { name: name.to_owned(), head: MAIN.to_owned(), ..Branch::default() };
+        state.repos.get_mut(&project).unwrap().branches.push(new);
+    }
 
     pub fn branch<T>(&self, name: &str, change: impl FnOnce(&mut Branch) -> T) -> T {
         let mut state = self.state();

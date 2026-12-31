@@ -189,6 +189,11 @@ impl At<'_> {
         Ok(log.lines().map(str::to_owned).collect())
     }
 
+    /// Its worktrees, as git lists them: the first one is the main checkout.
+    pub fn worktrees(&self) -> Result<String> {
+        self.run(&["worktree", "list", "--porcelain"])
+    }
+
     /// The git folder that all worktrees of the repository share.
     pub fn common(&self) -> Result<String> {
         let common = self.run(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;

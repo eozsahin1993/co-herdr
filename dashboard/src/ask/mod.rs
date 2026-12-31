@@ -19,7 +19,7 @@ pub mod prompt;
 
 use serde_json::Value;
 use std::fs::{self, File};
-use std::io::{self, Read, Seek, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Seek, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
@@ -276,6 +276,55 @@ fn unnamed(folder: &Path, text: &[u8]) -> io::Result<File> {
     within(folder).or_else(|_| within(Path::new("/tmp"))).or_else(|_| within(Path::new("/var/tmp")))
 }
 
+/// Whether somebody sees what this program prints, and can answer.
+pub fn is_in_terminal() -> bool {
+    #[cfg(test)]
+    if let Some(is_there) = crate::world::is_in_terminal() {
+        return is_there;
+    }
+    io::stdin().is_terminal() && io::stdout().is_terminal()
+}
+
+/// What the user types then, or None if there is nobody.
+pub fn user(question: &str) -> Option<String> {
+    #[cfg(test)]
+    if let Some(answer) = crate::world::types(question) {
+        return answer;
+    }
+    print!("{question}");
+    io::stdout().flush().ok()?;
+    let mut answer = String::new();
+    io::stdin().lock().read_line(&mut answer).ok()?;
+    answer.ends_with('\n').then_some(answer)
+}
+
+/// While it's there, Ctrl-C ends only the command in the terminal that this program waits for, if that wants it to.
+struct Patient(libc::sigaction);
+
+impl Patient {
+    fn new() -> Self {
+        extern "C" fn nothing(_: libc::c_int) {}
+        // SAFETY: structures that are filled before they are read, and a handler that does nothing. Unlike a signal that is ignored, one
+        // with a handler is as always again in the command that is started.
+        unsafe {
+            let (mut now, mut was): (libc::sigaction, libc::sigaction) = (std::mem::zeroed(), std::mem::zeroed());
+            now.sa_sigaction = nothing as extern "C" fn(libc::c_int) as libc::sighandler_t;
+            now.sa_flags = libc::SA_RESTART;
+            if libc::sigaction(libc::SIGINT, std::ptr::null(), &mut was) == 0 && was.sa_sigaction != libc::SIG_IGN {
+                libc::sigaction(libc::SIGINT, &now, std::ptr::null_mut());
+            }
+            Patient(was)
+        }
+    }
+}
+
+impl Drop for Patient {
+    fn drop(&mut self) {
+        // SAFETY: what was there before.
+        unsafe { libc::sigaction(libc::SIGINT, &self.0, std::ptr::null_mut()) };
+    }
+}
+
 /// Has it talk with the user, in this terminal, in that folder if there is one, and for as long as they take. Fails if that does.
 pub fn in_terminal(folder: Option<&str>, command: &str, args: &[&str]) -> Result<()> {
     let status = |status| match status {
@@ -292,6 +341,7 @@ pub fn in_terminal(folder: Option<&str>, command: &str, args: &[&str]) -> Result
     if let Some(folder) = folder {
         started.current_dir(folder).env("PWD", folder); // as a shell does that has gone there
     }
+    let _patient = Patient::new();
     status(started.status().map_err(|error| Failed::new(named(command, args), broken(&error)))?.code())
 }
 

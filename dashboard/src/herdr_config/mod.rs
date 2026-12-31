@@ -6,7 +6,7 @@ mod data;
 mod logic;
 mod view;
 
-use crate::ask::herdr;
+use crate::ask::{self, herdr};
 use crate::text::quoted;
 use data::Trial;
 use logic::key::{No, Wrong, KEY};
@@ -30,7 +30,7 @@ pub fn run_sidebar(words: &[&str]) -> ! {
 }
 
 pub fn run_key(words: &[&str]) -> ! {
-    end(key(words, &mut data::answer))
+    end(key(words, &mut ask::user))
 }
 
 fn end(done: Done) -> ! {
