@@ -74,9 +74,13 @@ fn transcript(w: &World, by: By, agent: &str) -> String {
 
 /// That subagent of theirs begins its review: its id.
 fn reads(w: &World, by: By, agent: &str, kind: &str) -> String {
+    reads_of(w, by, agent, kind, "feat/x")
+}
+
+fn reads_of(w: &World, by: By, agent: &str, kind: &str, branch: &str) -> String {
     by.is(w);
     w.state().now += 1.0;
-    let (text, status) = says(&[kind, "feat/x"]);
+    let (text, status) = says(&[kind, branch]);
     assert_eq!(status, 0, "{text}");
     let file = transcript(w, by, agent);
     fs::create_dir_all(w.folder().join(by.folder()).join("subagents")).unwrap();
@@ -488,7 +492,10 @@ fn without_a_verdict_it_is_asked_for_once() {
     let w = topic();
     reads(&w, Lead, "a1", "diff");
     let asked = answers(&w, Lead, "a1", "It looks good.", false);
-    assert_eq!(asked, [json!({"decision": "block", "reason": view::NO_VERDICT})]);
+    let why = asked[0]["reason"].as_str().unwrap();
+    assert_eq!(asked, [json!({"decision": "block", "reason": why})]);
+    let which = format!("Your answer does not end with a verdict on feat/x at {}. ", w.head("feat/x"));
+    assert!(why.starts_with(&which), "{why}");
     assert_eq!(open(&w), (1, 1));
     assert_eq!(answers(&w, Lead, "a1", "It looks good.", true), [] as [Value; 0]);
     assert_eq!((kept(&w), open(&w)), (NOTHING, (0, 0)));
@@ -496,6 +503,71 @@ fn without_a_verdict_it_is_asked_for_once() {
     assert_eq!(answers(&w, Lead, "a1", "Done waiting.", false), [] as [Value; 0]);
     answers(&w, Lead, "a1", "verdict: ok", false);
     assert_eq!((kept(&w), files(&w)), ([true, false, false], vec![]));
+}
+
+/// Its lead would only see that it can't hand over.
+#[test]
+fn a_reviewer_that_gave_none_though_it_was_asked_is_told_of() {
+    let (none, stops) = ([] as [Value; 0], |w: &World, agents: &[&str]| event(w, Lead, "Stop", running(agents)));
+    let gives_none = |w: &World| {
+        reads(w, Lead, "a1", "diff");
+        answers(w, Lead, "a1", "It looks good.", false);
+        assert_eq!(answers(w, Lead, "a1", "It looks good.", true), [] as [Value; 0]);
+        w.passes(60);
+    };
+    let w = topic();
+    gives_none(&w);
+    answers(&w, Lead, "a1", "The tests still run.", false); // before anybody was told
+                                                            // It goes on, or the user has stopped all: not yet.
+    assert_eq!(stops(&w, &["a1"]), none);
+    assert_eq!(event(&w, Lead, "Interrupt", running(&[])), none);
+    let told = stops(&w, &[]);
+    assert_eq!((told.len(), &told[0]["decision"]), (1, &json!("block")));
+    let why = told[0]["reason"].as_str().unwrap();
+    assert!(why.starts_with("The review of feat/x at ") && why.contains("though its reviewer was asked for one"), "{why}");
+    // Once, whatever it says later. Its verdict still counts.
+    assert_eq!(stops(&w, &[]), none);
+    answers(&w, Lead, "a1", "Done waiting.", false);
+    assert_eq!(stops(&w, &[]), none);
+    answers(&w, Lead, "a1", "verdict: ok", false);
+    assert_eq!((kept(&w), stops(&w, &[])), ([true, false, false], vec![]));
+    // It gave one meanwhile, or another one did.
+    for agent in ["a1", "a2"] {
+        let w = topic();
+        gives_none(&w);
+        if agent == "a2" {
+            reads(&w, Lead, agent, "diff");
+        }
+        answers(&w, Lead, agent, "verdict: ok", false);
+        assert_eq!(stops(&w, &[]), none, "{agent}");
+    }
+    // It has read the next commit since, and that is what counts.
+    let w = topic();
+    gives_none(&w);
+    w.commit("feat/x");
+    reads(&w, Lead, "a1", "diff");
+    answers(&w, Lead, "a1", "verdict: ok", false);
+    assert_eq!(stops(&w, &[]), none);
+    // Or it has read another branch: that says nothing of this one.
+    let w = topic();
+    w.topic("w2", "feat/y", "done");
+    w.commit("feat/y");
+    gives_none(&w);
+    reads_of(&w, Lead, "a1", "diff", "feat/y");
+    answers(&w, Lead, "a1", "verdict: ok", false);
+    let told = stops(&w, &[]);
+    assert!(told.len() == 1 && told[0]["reason"].as_str().unwrap().starts_with("The review of feat/x at "), "{told:?}");
+    assert_eq!(stops(&w, &[]), none);
+    // It would be told at the end of each turn, if it can't be written down that it was.
+    let w = topic();
+    gives_none(&w);
+    let folder = w.folder().join("heel/state/reviews");
+    let may_write = |mode| fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+    may_write(0o500);
+    let told = stops(&w, &[]);
+    may_write(0o700);
+    assert!(told.iter().all(|told| told["decision"] != "block"), "{told:?}");
+    assert_eq!(stops(&w, &[])[0]["decision"], "block");
 }
 
 /// As when it's asked something, and finds a mistake then. An ok needs another look at the change.

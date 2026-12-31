@@ -3,10 +3,12 @@
 use super::logic::{is_over, needs_screen, Ci, Lead, News};
 use crate::agents;
 use crate::ask::lock::{alone, locked, repo_number};
-use crate::ask::{git, herdr, pause, turns, Failed, Result, Why};
+use crate::ask::turns;
+use crate::ask::{git, herdr, pause, Failed, Result, Why};
 use crate::hourly::data::{lives, session};
 use crate::hourly::logic::Who;
 use crate::quiet::data::watched;
+use crate::shared::agent::Agent;
 use crate::shared::heard::{Asked, Heard, Last, Of, GONE};
 use crate::shared::kept::One;
 use crate::shared::topic::Branch;
@@ -186,13 +188,11 @@ fn has_ended(its: &str) -> bool {
 }
 
 impl Lead {
-    fn seen(name: &str, tree: &str, agent: Option<&crate::shared::agent::Agent>, heard: &Heard) -> Self {
+    fn seen(name: &str, tree: &str, agent: Option<&Agent>, heard: &Heard) -> Self {
         let status = agent.map(|agent| agent.status.clone().unwrap_or_default());
-        let file = turns::file(name, tree);
-        let notes = turns::notes(&file);
+        let file = turns::file_in(tree, name);
+        let seen = Seen { notes: turns::notes(&file), head: String::new() };
         let may_be_over = status.as_deref().is_none_or(is_over);
-        let head = if may_be_over { git::at(tree).1 } else { String::new() };
-        let seen = Seen { notes, head };
         let hooks = may_be_over && turns::last_known(&file).record().is_some_and(turns::has_hooks);
         let mut lead = Lead {
             name: name.to_owned(),
@@ -204,9 +204,12 @@ impl Lead {
             hooks,
             job: false,
         };
-        // The screen is only asked for if it matters.
-        let asks = lead.status.as_deref().is_some_and(|status| needs_screen(status, hooks, &lead.seen));
-        if asks && lead.news(heard.told(name)).is_some() {
+        // Git and the screen are only asked if it matters. Most have nothing new at most looks, and neither of the two makes any news.
+        if !may_be_over || lead.news(heard.told(name)).is_none() {
+            return lead;
+        }
+        lead.seen.head = git::at(tree).1;
+        if lead.status.as_deref().is_some_and(|status| needs_screen(status, hooks, &lead.seen)) {
             let screen = agent.and_then(|agent| herdr::screen(agent.pane.as_deref()?).ok()).unwrap_or_default();
             lead.job = agents::seen(agent.and_then(|agent| agent.kind.as_deref())).shows_job(&screen);
         }
@@ -229,6 +232,7 @@ impl Runs {
             }
         }
         for (asked, wait, last) in &mut self.0 {
+            *last = last.min(now()); // the clock can be set back
             if now() - *last < wait.rest.as_secs_f64() {
                 continue;
             }

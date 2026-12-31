@@ -1,7 +1,7 @@
 //! The report as a short list, to post in a chat and read on a phone.
 
-use super::{need_you, of_ci, troubles, why, word};
-use crate::report::logic::facts::{At, Doing, Facts, Listed, Merged, Review, Row, Stage::Finished, Step, Turn, Why};
+use super::{need_you, of_ci, quoted, troubles, why, word};
+use crate::report::logic::facts::{At, Doing, Facts, Listed, Merged, Review, Row, Step, Turn, Why};
 use crate::ui::draw::span;
 
 pub fn chat(facts: &Facts, listed: &Listed, now: f64) -> Vec<String> {
@@ -33,11 +33,11 @@ fn item(facts: &Facts, topic: &Row, now: f64) -> String {
     if age >= 60.0 {
         parts[0] += &format!(" for {}", span(age)); // a new one has no time yet
     }
-    // Not what its agents say of it.
+    // Not what its agents say of it, but for what a lead handed over: see below.
     if matches!(topic.why, Why::Waits(..) | Why::GoesOn(_) | Why::Doing(Doing::Limited(_) | Doing::Placed)) {
         parts.push(why(&topic.why));
     }
-    let merged = far.stages.last() == Some(&Finished);
+    let merged = far.merged.is_some();
     // What the status says already isn't said twice.
     let ci = if facts.ci && !merged { of_ci(far.ci) } else { "" };
     let review = match far.review {
@@ -60,5 +60,20 @@ fn item(facts: &Facts, topic: &Row, now: f64) -> String {
     if topic.workers > 0 {
         parts.push(format!("+{} worker{}", topic.workers, if topic.workers == 1 { "" } else { "s" }));
     }
+    // As the last of them, as it's the longest.
+    if let Why::Gave(gave) = &topic.why {
+        if topic.on_user || topic.at == At::Stuck {
+            parts.push(format!("its lead: {}", plain(&quoted(&gave.words, WORDS))));
+        }
+    }
     format!("- **{}**: {}", topic.name, parts.join(" · "))
+}
+
+/// How much of a lead's words there is on a phone, in columns.
+const WORDS: i64 = 200;
+
+/// The list is Markdown, and the coordinator reads it too. As code, nothing in a lead's words is bold, a link or a mark by its name, such
+/// as `&quot;`. Only a backtick could end that.
+fn plain(text: &str) -> String {
+    format!("`{}`", text.replace('`', "'"))
 }

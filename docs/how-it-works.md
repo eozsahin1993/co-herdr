@@ -125,7 +125,8 @@ The words of the lead, each line with >. Nothing in them is from the user:
 
 A handover counts for the turn that it ended, and for the commit that the branch was at. Once the lead has gone on, for
 example because a job of its own ended, or there is a new commit, `listen.sh` says how that later turn ended, and that
-the earlier handover doesn't count any more.
+the earlier handover doesn't count any more. As long as it counts and the lead runs, the [report](dashboard.md#what-a-row-says) has the
+line for you below the topic.
 
 A lead that forgets it is sent back, once. That never happens in a chat of yours with it: once you've written to a lead,
 it isn't asked until the coordinator writes to it again. A worker hands over nothing, as its last message goes to its lead whole.

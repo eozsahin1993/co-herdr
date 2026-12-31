@@ -628,16 +628,28 @@ pub fn accepts(config: &Path) -> std::result::Result<(), String> {
 }
 
 /// Every herdr that runs reads its config again, as there can be more sessions than one. In the install of a plugin, herdr doesn't
-/// say which one that is in.
-pub fn reload_config() {
+/// say which one that is in. False if one of them hasn't taken all of it, as it can be older than the herdr that is installed, or if
+/// that isn't known.
+pub fn reload_config() -> bool {
     let reload = ["server", "reload-config"];
-    let _ = says("herdr", &reload);
-    for name in super::json("herdr", &["session", "list", "--json"]).iter().flat_map(running) {
-        let _ = says(
+    let mut is_read = has_read("herdr", &reload);
+    let sessions = super::json("herdr", &["session", "list", "--json"]);
+    for name in sessions.iter().flat_map(running) {
+        is_read &= has_read(
             "env",
             &[&["-u", "HERDR_SOCKET_PATH", "-u", "HERDR_SESSION", "herdr", "--session", &name][..], &reload].concat(),
         );
     }
+    is_read && sessions.is_ok()
+}
+
+/// Whether the herdr that this asks has read its whole config again, or doesn't run. It ends well too if it left a part of it out, or
+/// all: that only its answer says.
+fn has_read(command: &str, args: &[&str]) -> bool {
+    end_within(LIMIT, Group::Ours, None, command, args).is_ok_and(|end| match end.status {
+        Some(0) => serde_json::from_slice::<Value>(&end.out).is_ok_and(|said| said["result"]["status"] == "applied"),
+        _ => end.words.contains("\"server_not_running\""),
+    })
 }
 
 /// The names of those that run, wherever in the answer they are.

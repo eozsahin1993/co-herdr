@@ -59,4 +59,7 @@ pub fn others(session: &str) -> String {
     format!("another session of this repository listens, process {pid}")
 }
 
+/// Behind why nothing can be written down.
+pub const NOT_KEPT: &str = "don't start it again until that is fixed, as each one would tell the same and end like this";
+
 pub const ONLY_ONE: &str = "there can be only one, as each thing is told once. Wait for a lead of your own with wait-agent.sh";

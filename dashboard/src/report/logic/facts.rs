@@ -1,6 +1,8 @@
 //! What there is to show of the topics: what is so, not how it looks. Nothing in here asks anything, and it borrows from what
 //! topics.rs keeps.
 
+use crate::shared::turn::State;
+
 /// All that the report shows.
 pub struct Facts<'a> {
     pub project: &'a str,
@@ -88,6 +90,8 @@ pub enum At {
     FixingCi,
     Testing,
     Working,
+    /// Nobody is at it, as its lead has handed over that it can't go on by itself.
+    Stuck,
     /// Nobody is at it, and CI isn't finished: it runs, has failed or never ran.
     Ci(Stage),
     /// Nobody is at it, and it's their turn.
@@ -100,10 +104,20 @@ pub enum At {
 /// What goes with that: what its agents say of it, or why it stands still.
 pub enum Why<'a> {
     Doing(&'a Doing),
+    Gave(&'a Gave),
     /// It waits for that topic.
     Waits(String, Other),
     /// That one is merged, so it can go on.
     GoesOn(String),
+}
+
+/// What its lead has handed over to the coordinator.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gave {
+    pub state: State,
+    pub at: f64,
+    /// What that means for the user, or what is in its way if it's stuck, in its own words. On one line, and "" if it said nothing of that.
+    pub words: String,
 }
 
 /// How the topic stands that another one waits for.
@@ -196,6 +210,8 @@ pub struct Far<'a> {
     pub review: Review,
     /// Whose turn it is, if it's finished as far as its lead and CI go.
     pub turn: Option<Turn>,
+    /// When it was merged, if it is. Without that time, it's later than all.
+    pub merged: Option<f64>,
 }
 
 /// The list "Next up".
@@ -211,6 +227,10 @@ pub enum Side<'a> {
     /// How far it is, with what herdr says of its lead.
     Far(Option<&'a str>, &'a Far<'a>),
     Need(Need),
+    /// Its lead has handed it over as ready, with the pull request, if there is one.
+    Ready(Option<i64>),
+    /// It has handed over that it can't go on by itself. The same.
+    Stuck(Option<i64>),
     /// For how many seconds its lead has worked.
     Working(f64),
     /// The project, behind the lead's name, in a sidebar with so many columns.

@@ -1,6 +1,6 @@
 //! `heel sidebar`
 
-use super::super::logic::sidebar::{lines, Old, BEGINS, NAMES, STATUS, WIDTH, WORKING};
+use super::super::logic::sidebar::{lines, Old, BEGINS, NAMES, STATUS, STUCK, WIDTH, WORKING};
 use super::{Cant, Unwritten, RELOAD};
 use std::fmt::Display;
 
@@ -30,12 +30,13 @@ pub fn are_there(path: &str) -> String {
     format!("sidebar: {path} has these lines already: nothing to do")
 }
 
-pub fn has_own_names(path: &str) -> String {
-    let old = Old { project: true, ..Old::default() };
-    format!(
-        "sidebar: {path} has these lines, but the row with the names was changed, so it stays as it is.\n{}",
-        rows_by_hand(old)
-    )
+pub fn has_own_rows(path: &str, old: Old) -> String {
+    let rows = match (old.project, old.stuck) {
+        (true, true) => "the row with the names was changed, and the one with $stuck isn't there",
+        (true, false) => "the row with the names was changed",
+        _ => "the row with $stuck isn't there",
+    };
+    format!("sidebar: {path} has these lines, but {rows}, so it stays as it is.\n{}", rows_by_hand(old))
 }
 
 pub fn has_own_settings(path: &str, has_stage: bool) -> String {
@@ -57,10 +58,15 @@ fn by_hand(path: &str, old: Option<Old>) -> String {
 fn rows_by_hand(old: Old) -> String {
     let mut text = String::new();
     if old.status {
-        let working = if old.working { format!("\n{WORKING}") } else { String::new() };
-        text += &format!(
-            "For the colors of herdr's theme, put this in the place of the row with $need by hand:\n\n{STATUS}{working}\n\n"
+        let (stuck, working) = (
+            if old.stuck { format!("\n{STUCK}") } else { String::new() },
+            if old.working { format!("\n{WORKING}") } else { String::new() },
         );
+        text += &format!(
+            "For the colors of herdr's theme, put this in the place of the row with $need by hand:\n\n{STATUS}{stuck}{working}\n\n"
+        );
+    } else if old.stuck {
+        text += &format!("For the leads that are stuck, put this below the row with state_text by hand:\n\n{STUCK}\n\n");
     }
     if old.project {
         text += &format!(
@@ -116,11 +122,21 @@ pub fn added(path: &str) -> String {
     format!("sidebar: added the lines to {path}. To see them, run in a terminal: {RELOAD}")
 }
 
-pub fn updated(path: &str, old: Old) -> String {
+/// `is_read`: herdr has the new lines already.
+pub fn updated(path: &str, old: Old, is_read: bool) -> String {
     let colors = if old.status { "sidebar: They now have the colors of herdr's theme, and follow it.\n" } else { "" };
-    let names = "sidebar: In the agents list, the project is now behind the name of each lead, and the machine is gone.\n";
+    let names = if old.project {
+        "sidebar: In the agents list, the project is now behind the name of each lead, and the machine is gone.\n"
+    } else {
+        ""
+    };
+    let stuck = if old.stuck { "sidebar: In the agents list, a lead that is stuck now says so, in red.\n" } else { "" };
+    let reload = match () {
+        () if is_read => String::new(),
+        () if old.status => format!(", then run: {RELOAD}"),
+        () => format!("\nsidebar: But herdr hasn't taken all of them yet. In each of its sessions, run: {RELOAD}"),
+    };
     format!(
-        "sidebar: updated the lines in {path}.\n{colors}{}sidebar: To see them, press Ctrl-C in each open report and run heel layout there, then run: {RELOAD}",
-        if old.project { names } else { "" }
+        "sidebar: updated the lines in {path}.\n{colors}{names}{stuck}sidebar: To see them, press Ctrl-C in each open report and run heel layout there{reload}"
     )
 }

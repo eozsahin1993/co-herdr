@@ -81,7 +81,7 @@ fn at_the_limit_a_topic_is_queued_with_all_that_it_needs() {
     assert_eq!(todo(true), ["start fix/x"]);
     let said = starts(&["fix/x"]);
     assert!(said[0].starts_with("lead fix-x: ") && said[0].ends_with("model opus, effort high"), "{said:?}");
-    assert_eq!(said[1..], ["it has its brief. Have listen.sh running: that tells when it's done or needs you"]);
+    assert_eq!(said[1..], ["it has its brief. Have the heel-watch skill's listen.sh running in the background: that tells when it's done or needs you"]);
     assert!(fs::exists(path(&w, "fix-x") + "/ready").unwrap(), "its setup didn't run");
     assert!(w.calls().join("\n").contains(&format!("herdr agent prompt fix-x {}\n", text("x"))));
     assert_eq!((queued(), file.exists()), (vec![], false));
@@ -278,7 +278,7 @@ fn a_lead_that_didnt_get_its_brief_gets_it_the_next_time() {
     assert_eq!((prompted(&w, "fix-x"), queued()), (before, vec!["fix/x".to_owned()]));
     is(&w, "fix-x", "idle");
     let started = w.called("herdr agent start");
-    let has_it = "it has its brief. Have listen.sh running: that tells when it's done or needs you";
+    let has_it = "it has its brief. Have the heel-watch skill's listen.sh running in the background: that tells when it's done or needs you";
     assert_eq!(starts(&["fix/x"]), ["lead fix-x runs already, as its start was cut off after that", has_it]);
     assert_eq!((prompted(&w, "fix-x"), w.called("herdr agent start"), queued()), (before + 1, started, vec![]));
 }
@@ -358,7 +358,7 @@ fn without_a_limit_nothing_is_kept() {
     w.settings("- Workers: none");
     assert_eq!(
         starts(&["fix/x", "--brief", &brief(&w, "x")])[1..],
-        ["it has its brief. Have listen.sh running: that tells when it's done or needs you"]
+        ["it has its brief. Have the heel-watch skill's listen.sh running in the background: that tells when it's done or needs you"]
     );
     assert_eq!(prompted(&w, "fix-x"), 1);
     assert_eq!(starts(&["fix/y"]).len(), 1);

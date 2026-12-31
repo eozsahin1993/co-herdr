@@ -180,7 +180,7 @@ an_update_puts_our_lines_in_herdrs_config_right_once() {
   passes heel update
   has "updated the lines in $config"; has "updated to Heel 0.2.0"
   cmp -s "$config.before-heel" "$T/old" || fail "no backup"
-  equals "$(diff "$T/old" "$config" | grep -c '^[<>]')" 2
+  equals "$(diff "$T/old" "$config" | grep -c '^[<>]')" 3
   change; release v0.3.0
   passes heel update; lacks "$config"
   equals "$(find "$(dirname "$config")" -type f | wc -l | tr -d ' ')" 2

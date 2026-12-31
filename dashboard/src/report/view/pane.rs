@@ -1,8 +1,8 @@
 //! The report in its pane: a row for each topic, and what was merged last.
 
-use super::{color, dot, mark, need_you, troubles, why, word};
+use super::{color, dot, mark, need_you, said, troubles, why, word};
 use crate::report::logic::facts::Stage::{self, Bad, Finished, Later, Now, Unknown, Unrun};
-use crate::report::logic::facts::{Facts, Row, Step};
+use crate::report::logic::facts::{Facts, Row, Step, Why};
 use crate::ui::draw::{first, fit, length, mix, pill, plain, s, span, Line};
 use crate::ui::live::Beat;
 use crate::ui::mouse::{page, Target};
@@ -72,17 +72,24 @@ pub fn frame(facts: &Facts, (cols, rows): (i64, i64), now: f64, p: &Palette, bea
         out.append(&mut names);
     }
     // What each is doing goes under it, if there's room for all of them.
-    let below: Vec<String> = topics.iter().map(|topic| why(&topic.why)).collect();
+    let room = (cols - 5).max(1);
+    let says = |topic: &Row| match &topic.why {
+        Why::Gave(gave) => said(&gave.words, room),
+        other => why(other),
+    };
+    let below: Vec<String> = topics.iter().map(says).collect();
     let tell = count + below.iter().filter(|text| !text.is_empty()).count() as i64 <= space;
     for (topic, text) in show.iter().zip(&below) {
         out.push(row(topic, name_width, gap, now, p, beat));
         if tell && !text.is_empty() {
-            let mut doing = fit(text, (cols - 5).max(1)).0.to_owned();
+            let mut doing = fit(text, room).0.to_owned();
             if doing != *text {
                 doing = format!("{}…", doing.trim_end());
             }
             // No mark here: many terminals leave a gap between two, and one topic would look like two.
-            out.push(vec![s(format!("    {doing}"), if topic.on_user { color(&topic.at, p) } else { p.dim }).to(goes(topic))]);
+            // A lead's words are never in the color of what the row says, as that is Heel's.
+            let is_ours = topic.on_user && !matches!(topic.why, Why::Gave(_));
+            out.push(vec![s(format!("    {doing}"), if is_ours { color(&topic.at, p) } else { p.dim }).to(goes(topic))]);
         }
     }
     if !hidden.is_empty() {

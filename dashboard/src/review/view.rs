@@ -50,9 +50,22 @@ pub fn goes_elsewhere(id: &str, branch: &str) -> String {
     format!("{} {branch}. All else that this prints goes elsewhere. Your verdict is found by this line", begins(id))
 }
 
+fn what(review: &Review) -> (&str, &str) {
+    (review.branch.as_deref().unwrap_or("?"), short(review.commit.as_deref().unwrap_or_default()))
+}
+
 /// For the one that had it reviewed, once.
+pub fn gave_none(review: &Review) -> String {
+    let (branch, commit) = what(review);
+    format!(
+        "The review of {branch} at {commit} is over without a verdict, though its reviewer was asked for one, so that commit doesn't count \
+         as reviewed. Have the same reviewer go on and end with its verdict, which still counts, or start another one"
+    )
+}
+
+/// The same if it may never have known how to give one.
 pub fn nobody_said(id: &str, review: &Review) -> String {
-    let (branch, commit) = (review.branch.as_deref().unwrap_or("?"), short(review.commit.as_deref().unwrap_or_default()));
+    let (branch, commit) = what(review);
     let kind = review.kind.as_ref().map_or("diff", Kind::word);
     format!(
         "The review of {branch} at {commit} is over, and no verdict of it was seen, so that commit doesn't count as reviewed. If its \
@@ -113,9 +126,15 @@ fn short(commit: &str) -> &str {
 
 // --- What Claude Code is told ---
 
-pub const NO_VERDICT: &str = "Your answer does not end with a verdict. If you are finished, give it again, and let its last line be \
-                              the only verdict in it, as plain text: verdict: ok if nothing has to be fixed before this is merged, or \
-                              verdict: fix. If you are not, go on.";
+/// Which one, as a reviewer can have read more than that.
+pub fn no_verdict(review: &Review) -> String {
+    let (branch, commit) = what(review);
+    format!(
+        "Your answer does not end with a verdict on {branch} at {commit}. If you are finished with that, give it again, and let its last \
+         line be the only verdict in it, as plain text: verdict: ok if nothing has to be fixed before this is merged, or verdict: fix. If \
+         you are not, go on."
+    )
+}
 
 pub fn isnt_kept_yet(id: &str) -> String {
     format!(

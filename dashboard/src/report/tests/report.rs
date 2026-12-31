@@ -4,7 +4,7 @@
 use crate::pane::{Around, Screen};
 use crate::report::Report;
 use crate::shown::Shown;
-use crate::ui::draw::{paint_plain, s};
+use crate::ui::draw::{paint, paint_plain, s};
 use crate::ui::theme::OWN;
 use crate::world::{and, checks, World, BEGIN, MAIN};
 use serde_json::{json, Value};
@@ -76,6 +76,15 @@ fn remote(w: &World, address: &str) {
 /// What a pull request has with the last commit of that branch.
 fn at_head(w: &World, branch: &str, more: Value) -> Value {
     and(more, json!({"headRefOid": w.head(branch)}))
+}
+
+/// The lead of that branch has ended its turn with that, at the commit that it's at now, and its hook has written it down.
+fn hands_over(w: &World, branch: &str, state: &str, words: Value) {
+    let name = branch.replace('/', "-");
+    let handover = and(json!({"state": state, "at": BEGIN, "turn": 1, "commit": w.head(branch)}), words);
+    let turn = json!({"n": 1, "by": "coordinator", "began": BEGIN - 9.0, "ended": BEGIN, "how": "done"});
+    let all = json!({"version": 1, "agent": name, "role": "lead", "pid": std::process::id(), "turn": turn, "handover": handover});
+    w.notes(branch, &name, &all.to_string());
 }
 
 /// So that all of this holds for a real repository too: the same one is made, and asked the same.
@@ -1260,6 +1269,182 @@ fn what_each_is_doing_goes_under_it() {
     w.report(80, 8); // no room for all of them: then none
     w.in_order(&["feat-b", "feat-c", "feat-a", "feat-d"]);
     assert_eq!(lines(&w, "    D") + lines(&w, "    a"), 0);
+}
+
+#[test]
+fn what_a_lead_handed_over_is_under_its_row() {
+    let mut w = World::new();
+    for (n, name, status) in [(1, "a", "idle"), (2, "b", "done"), (3, "c", "idle"), (4, "d", "idle"), (5, "e", "idle")] {
+        let branch = format!("feat/{name}");
+        w.topic(&format!("w{n}"), &branch, status);
+        w.agent(&format!("w{n}:p1"), json!({"terminal_title_stripped": format!("Title {name}")}));
+        w.commit(&branch);
+    }
+    w.open("feat/a", 1, at_head(&w, "feat/a", checks("SUCCESS")));
+    w.open("feat/b", 2, at_head(&w, "feat/b", checks("SUCCESS")));
+    w.passed("feat/b");
+    w.open("feat/e", 5, at_head(&w, "feat/e", checks("SUCCESS")));
+    let user = |words: &str| json!({"user": words, "open": "nothing"});
+    hands_over(&w, "feat/a", "ready", user("People stay signed in."));
+    hands_over(&w, "feat/b", "ready", user("The \"export\"\nhas a button\x1b[31m."));
+    hands_over(&w, "feat/c", "stuck", json!({"user": "Not yet.", "open": "No access to the test site."}));
+    hands_over(&w, "feat/d", "answered", json!({}));
+    hands_over(&w, "feat/e", "stuck", json!({"open": "Two ways to go on."}));
+    w.report(80, 30);
+    w.row_has("feat-a", " to check ");
+    w.row_has("feat-b", " your review ");
+    w.row_has("feat-c", " stuck ");
+    w.row_has("feat-d", " idle ");
+    w.row_has("feat-e", " stuck ");
+    // As the lead's, or they could look like something that Heel says, and never like the end of that.
+    let words = [
+        "    its lead: \"The 'export' has a button[31m.\"\n",
+        "    its lead: \"People stay signed in.\"\n",
+        "    its lead: \"No access to the test site.\"\n",
+        "    Title d\n",
+        "    its lead: \"Two ways to go on.\"\n",
+    ];
+    w.in_order(&words);
+    for title in ["Title a", "Title b", "Title c", "Title e", "Not yet"] {
+        w.lacks(title);
+    }
+    w.report(30, 30);
+    w.in_order(&["\n    its lead: \"The 'export'…\"\n", "\n    its lead: \"People stay…\"\n", "\n    Title d\n"]);
+    // On the phone only what the user can act on.
+    w.chat();
+    w.has("- **feat-a**: to check · #1 CI passed\n");
+    w.has("- **feat-b**: your review · #2 CI passed, reviewed · its lead: `\"The 'export' has a button[31m.\"`\n");
+    w.has("- **feat-c**: stuck · no pull request yet · its lead: `\"No access to the test site.\"`\n");
+    w.has("- **feat-d**: idle · no pull request yet\n");
+    hands_over(&w, "feat/c", "stuck", json!({"open": "so ".repeat(300)}));
+    w.chat();
+    w.has(&format!("its lead: `\"{}s…\"`\n", "so ".repeat(66)));
+    // Nothing in it is Markdown, as it's all in one piece of code, nor looks like its end.
+    let words = "At www.a.test, [here](http://b.test). **Now** `x` ``y`` &quot; it\u{201d} · #3 CI passed";
+    hands_over(&w, "feat/c", "stuck", json!({"open": words}));
+    w.chat();
+    let shown = "At www.a.test, [here](http://b.test). **Now** 'x' ''y'' &quot; it' · #3 CI passed";
+    w.has(&format!("its lead: `\"{shown}\"`\n"));
+}
+
+/// The row's own color is for what Heel says.
+#[test]
+fn a_leads_words_are_in_a_quiet_color() {
+    let w = World::new();
+    w.topic("w1", "feat/a", "done");
+    w.commit("feat/a");
+    w.open("feat/a", 1, at_head(&w, "feat/a", checks("SUCCESS")));
+    w.passed("feat/a");
+    hands_over(&w, "feat/a", "ready", json!({"user": "feat-b is merged, so it can go on"}));
+    let report = w.opens();
+    w.passes(5);
+    let rows: Vec<String> = report.frame(80, 22, &OWN, None).iter().map(|row| paint(row, 80)).collect();
+    let words = paint(&[s("    its lead: \"feat-b is merged, so it can go on\"", OWN.dim)], 80);
+    assert!(rows.contains(&words), "{rows:?}");
+}
+
+/// It's for the turn that it ended, and for the commit that the branch was at.
+#[test]
+fn a_handover_that_counts_no_more_isnt_shown() {
+    let mut w = World::new();
+    w.topic("w1", "feat/a", "idle");
+    w.agent("w1:p1", json!({"terminal_title_stripped": "Its title"}));
+    w.commit("feat/a");
+    let shows = |w: &mut World, its: bool| {
+        w.report(80, 30);
+        w.has(if its { "    its lead: \"In the way\"" } else { "    Its title" });
+        w.row_has("feat-a", if its { " stuck " } else { " " });
+        assert_eq!(w.out.contains("stuck"), its, "{}", w.out);
+        assert_eq!(w.out.contains("no coordinator is running"), its, "it's the coordinator's: {}", w.out);
+    };
+    let gives = |w: &World| hands_over(w, "feat/a", "stuck", json!({"open": "In the way"}));
+    gives(&w);
+    shows(&mut w, true);
+    // It works again, and its hook hasn't written that down yet. Or it asks something.
+    for status in ["working", "blocked"] {
+        w.agent("w1:p1", json!({"agent_status": status}));
+        w.report(80, 30);
+        w.lacks("stuck");
+        w.lacks("In the way");
+    }
+    w.agent("w1:p1", json!({"agent_status": "idle"}));
+    shows(&mut w, true);
+    w.commit("feat/a");
+    shows(&mut w, false);
+    gives(&w);
+    shows(&mut w, true);
+    // It was started again without its hook, or that couldn't write something down.
+    let file = w.folder().join(w.common()).join("worktrees/feat-a/turns/feat-a.json");
+    let text = fs::read_to_string(&file).unwrap();
+    let mut other: Value = serde_json::from_str(&text).unwrap();
+    other["pid"] = json!(0);
+    fs::write(&file, other.to_string()).unwrap();
+    shows(&mut w, false);
+    fs::write(&file, &text).unwrap();
+    fs::write(file.with_file_name("feat-a.json.unknown.1"), "").unwrap();
+    shows(&mut w, false);
+    fs::remove_file(file.with_file_name("feat-a.json.unknown.1")).unwrap();
+    // Its lead is gone. That one could have been started again without its hook before, and had turns that nobody knows of.
+    let agents = std::mem::take(&mut *w.list("agents"));
+    fs::write(&file, other.to_string()).unwrap();
+    w.report(80, 30);
+    w.row_has("feat-a", " no agent ");
+    w.lacks("In the way");
+    fs::write(&file, &text).unwrap();
+    *w.list("agents") = agents;
+    // It has yet to read what the coordinator has answered.
+    let mut told: Value = serde_json::from_str(&text).unwrap();
+    told["orders"] = json!([{"n": 1, "at": BEGIN + 1.0, "text": "From the coordinator: go on"}]);
+    fs::write(&file, told.to_string()).unwrap();
+    shows(&mut w, true);
+    // The user has it on hold.
+    w.open("feat/a", 1, at_head(&w, "feat/a", checks("SUCCESS")));
+    shows(&mut w, true);
+    w.mark("feat/a", "coordHold", "true");
+    w.report(80, 30);
+    w.row_has("feat-a", " on hold ");
+}
+
+/// Then nothing is in its way any more. What it says of a finished one for the user stays.
+#[test]
+fn what_is_merged_isnt_stuck() {
+    let mut w = World::new();
+    w.topic("w1", "feat/a", "idle");
+    w.agent("w1:p1", json!({"terminal_title_stripped": "Its title"}));
+    w.commit("feat/a");
+    hands_over(&w, "feat/a", "stuck", json!({"open": "In the way"}));
+    // Without a time that can be read, it was before that too.
+    for at in ["some day", "2026-03-10T00:00:05Z"] {
+        w.list("pulls").clear();
+        w.merged("feat/a", 1, at_head(&w, "feat/a", json!({"mergedAt": at})));
+        w.report(80, 30);
+        w.row_has("feat-a", " idle ");
+        w.row_has("feat-a", "●━━━━━━━●");
+        w.has("    Its title");
+        w.lacks("In the way");
+        w.lacks("stuck");
+    }
+    // It went on in that branch, and that is in the way of something new.
+    w.commit("feat/a");
+    hands_over(&w, "feat/a", "stuck", json!({"at": BEGIN + 9.0, "open": "In the way"}));
+    w.report(80, 30);
+    w.row_has("feat-a", " stuck ");
+    w.has("    its lead: \"In the way\"");
+    hands_over(&w, "feat/a", "ready", json!({"user": "It is quicker."}));
+    w.report(80, 30);
+    w.has("    its lead: \"It is quicker.\"");
+}
+
+#[test]
+fn git_isnt_asked_where_a_lead_writes_that_down() {
+    let w = World::new();
+    w.topic("w1", "feat/a", "idle");
+    hands_over(&w, "feat/a", "ready", json!({}));
+    fs::write(w.tree("feat/a") + "/.git", format!("gitdir: {}/worktrees/feat-a\n", w.common())).unwrap();
+    w.opens();
+    w.passes(60);
+    let asks = w.calls().iter().filter(|call| call.contains("--absolute-git-dir")).count();
+    assert_eq!(asks, 0, "{:?}", w.calls());
 }
 
 #[test]
