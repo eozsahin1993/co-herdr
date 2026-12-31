@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # heel open, as typed and as the key in herdr runs it, in a real terminal and with heel init. What it decides, in every case, is checked
-# in dashboard/src/open/tests/, and what init and resume do themselves in test-coordinator.sh, test-init.sh and test-resume.sh.
+# in dashboard/src/open/tests/, and what init and resume do themselves in test-init.sh and test-resume.sh.
 # shellcheck source=tests/throwaway.sh
 source "$(dirname "$0")/throwaway.sh"
 # shellcheck source=tests/lib.sh
@@ -106,6 +106,8 @@ without_the_program_the_window_says_why() {
   cp -R "$root/agents" "$root/bin" "$root/skills" "$root/dashboard" "$T/clone/"; rm -rf "$T/clone/dashboard/bin" "$T/clone/dashboard/target"
   export HEEL_PANES_URL="file://$T/none"; heel="$T/clone/bin/heel"
   passes key "$repo/src"; called "herdr plugin pane open --plugin heel --entrypoint open --cwd $repo/src"
+  passes env HERDR_PLUGIN_ACTION_ID=open HERDR_PLUGIN_CONTEXT_JSON='{"focused' "$heel" open; lacks "jq:"
+  called "herdr plugin pane open --plugin heel --entrypoint open --cwd $HOME"
   exits 1 window "it isn't published yet" "" "Press Enter to close this." '\r'
   exits 1 "$heel" open; lacks "Press Enter"
   nothing_started

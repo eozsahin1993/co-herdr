@@ -88,7 +88,11 @@ fn open(words: &[&str], by: &By) -> Result<Last, Stop> {
         (None, By::Key(folder)) => folder.clone().unwrap_or_default(),
         (None, _) => ask::folder().unwrap_or_default(),
     };
-    let project = data::project(&folder).ok_or_else(|| view::cant_open(&folder))?;
+    let project = match data::project(&folder) {
+        // Said in the window, as nobody sees what this prints.
+        Err(_) if matches!(by, By::Key(_)) => return to_window(&folder),
+        project => has_project(project, &folder)?,
+    };
     forgets_its_own();
     // From a plain terminal: init starts herdr first.
     if !herdr::is_there() {
@@ -98,8 +102,7 @@ fn open(words: &[&str], by: &By) -> Result<Last, Stop> {
         return Ok(Last::Ends);
     }
     if matches!(by, By::Key(_)) {
-        herdr::opens_window(&data::plugin(), "open", &project.folder)?;
-        return Ok(Last::Ends);
+        return to_window(&project.folder);
     }
     if !ask::is_in_terminal() {
         return Err(view::nobody_to_ask(&project.folder).into());
@@ -118,6 +121,17 @@ fn open(words: &[&str], by: &By) -> Result<Last, Stop> {
         Some(false) => Err(said.all().into()),
         None => starts(&project),
     }
+}
+
+fn has_project(project: ask::Result<Option<Project>>, folder: &str) -> Result<Project, Stop> {
+    let project = project.map_err(|failed| view::cant_tell(folder, &failed.why.to_string()))?;
+    Ok(project.ok_or_else(|| view::cant_open(folder))?)
+}
+
+/// The key has no terminal. So the rest is done in a window, which runs this again.
+fn to_window(folder: &str) -> Result<Last, Stop> {
+    herdr::opens_window(&data::plugin(), "open", folder)?;
+    Ok(Last::Ends)
 }
 
 /// Goes to the one that has just come back.
@@ -175,7 +189,7 @@ fn in_claude(words: &[&str], said: &mut Said) -> Result<Last, Stop> {
     }
     forgets_its_own();
     let folder = ask::folder().unwrap_or_default();
-    let project = data::project(&folder).ok_or_else(|| view::cant_open(&folder))?;
+    let project = has_project(data::project(&folder), &folder)?;
     match brings_back(&project, None, false, said)? {
         Some(true) => Ok(Last::Ends),
         Some(false) => Err(Stop(String::new(), 1)), // which has said why

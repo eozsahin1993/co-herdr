@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # skills/heel/start.sh, which /heel runs, with a real git and with heel init. What it decides, in every case, is checked in
-# dashboard/src/open/tests/, and what init and resume do themselves in test-coordinator.sh and test-resume.sh.
+# dashboard/src/open/tests/, and what init and resume do themselves in test-init.sh and test-resume.sh.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 

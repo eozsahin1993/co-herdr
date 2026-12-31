@@ -17,6 +17,10 @@ pub fn cant_open(folder: &str) -> String {
     format!("can't open the folder {folder}")
 }
 
+pub fn cant_tell(folder: &str, why: &str) -> String {
+    format!("git can't tell whether {folder} is in a repository, so nothing was started: {why}")
+}
+
 pub const IN_CLAUDE: &str = "Nothing was started: in Claude, type /heel to start the coordinator, /heel report or /heel usage for a pane of its dashboard, /heel settings, /heel kickoff <topic>, /heel cleanup or, to a coordinator, /heel yourself <task>.";
 pub const NO_HERDR: &str = "Nothing was started: this session isn't in herdr. Open the project in herdr, start claude in a pane there, and type /heel in Claude.";
 

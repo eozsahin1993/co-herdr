@@ -191,6 +191,13 @@ pub fn found_nothing(talk: &str, who: &str) -> String {
     format!("the conversation {talk} isn't there any more. To start a new one, run in a terminal: heel resume {who} --fresh")
 }
 
+pub const IS_OPEN: &str = "its conversation is open in another session too: close that one first";
+
+/// The same where another session has it.
+pub fn is_open(who: &str) -> String {
+    format!("{who}: {IS_OPEN}")
+}
+
 /// After how many seconds it looks once more, given how long it has waited already for one that someone uses, or that herdr hasn't
 /// started yet.
 pub fn rest(waited: f64) -> u64 {
@@ -223,6 +230,12 @@ pub enum Cant {
     NameTaken(String),
     /// herdr still has it though that one is closed. The new one is open.
     NameLost(String),
+    /// Something has come up in the one it had meanwhile. That can be it.
+    ComesUp(String),
+    /// Its conversation has been opened in another session meanwhile.
+    IsOpen,
+    /// The same, if that can't be told, and why.
+    MayBeOpen(String),
     /// Whatever else herdr said.
     NotReady(String),
 }

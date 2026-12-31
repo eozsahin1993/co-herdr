@@ -1,6 +1,6 @@
 //! git: the repository, its worktrees and branches, and what the skills keep with a branch in its settings.
 
-use super::{Result, Why, DAY};
+use super::{Failed, Result, Why, DAY};
 use crate::shared::topic::Branch;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -198,6 +198,22 @@ impl At<'_> {
     pub fn common(&self) -> Result<String> {
         let common = self.run(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
         Ok(common.trim_end_matches('\n').to_owned())
+    }
+
+    /// The same, and None outside a repository, or without git. It fails if git can't tell, as when it gives no answer, or when it
+    /// doesn't read a repository because it's another user's.
+    pub fn repo(&self) -> Result<Option<String>> {
+        if !super::has("git") {
+            return Ok(None);
+        }
+        // In English, as only its words say which of these it is.
+        let args = ["LC_ALL=C", "git", "-C", self.0, "rev-parse", "--path-format=absolute", "--git-common-dir"];
+        match super::run("env", &args) {
+            Ok(common) => Ok(Some(common.trim_end_matches('\n').to_owned())),
+            // That of a worktree whose repository is gone goes on with the path to that.
+            Err(failed) if failed.says("not a git repository (or any") => Ok(None),
+            Err(failed) => Err(Failed::new("git rev-parse", failed.why)),
+        }
     }
 
     /// Whether there is a branch of that name here.
