@@ -40,6 +40,19 @@ all_of_it_goes_and_the_settings_stay() {
   [[ -e $HOME/.claude/skills/mine/SKILL.md && -L $HOME/.claude/skills/other ]] || fail "it took something of the user's"
 }
 
+# Taking the look out needs Heel's program. Without it, herdr would go on calling a command that is gone.
+a_look_that_cant_be_taken_out_is_said_so() {
+  installed
+  "$heel" key --write >/dev/null; "$heel" sidebar --write >/dev/null
+  rm "$clone/dashboard/bin/"heel-*
+  HEEL_PANES_URL="file://$T/nowhere" passes "$heel" uninstall --yes
+  has "Heel's look is still in ~/.config/herdr/config.toml"; has 'the lines from "# Heel: names only" to "panel_bg"'; has "Heel is uninstalled"
+  grep 'heel bar' "$HERDR_CONFIG_PATH" >/dev/null || fail "it's gone"
+  ! grep 'coordinator\|heel.open' "$HERDR_CONFIG_PATH" || fail "the key is still there"
+  # What it says to take out is all of it.
+  equals "$(sed '/^# Heel: names only/,/^panel_bg/d' "$HERDR_CONFIG_PATH" | grep .)" "onboarding = false"
+}
+
 without_a_yes_nothing_changes() {
   installed
   exits 1 "$heel" uninstall </dev/null; has "nothing was changed"; has "heel uninstall --yes"
@@ -150,6 +163,7 @@ a_clone_at_a_later_release_goes() {
 }
 
 check all_of_it_goes_and_the_settings_stay
+check a_look_that_cant_be_taken_out_is_said_so
 check without_a_yes_nothing_changes
 check while_a_coordinator_runs_nothing_changes
 check through_a_home_that_is_a_link_it_finds_them

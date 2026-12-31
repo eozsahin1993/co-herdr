@@ -124,7 +124,7 @@ pub struct Opened {
 impl Opened {
     /// Below that one, with half of its room, if it has enough.
     pub fn below(pane: &str, folder: &str) -> Result<Self> {
-        let pane = herdr::split(pane, "down", 0.5, folder)?;
+        let pane = herdr::split_for_a_look(pane, folder)?;
         Ok(Opened { pane, was_used: false, screen: Rows::default(), own: None })
     }
 
