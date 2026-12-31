@@ -20,7 +20,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && github.run_id || github.ref }}
   cancel-in-progress: true
 
-env:  # for .github/as-merged.sh
+env:  # for tools/run.sh as-merged
   PUSHED_AT: ${{ github.event.repository.pushed_at }}
   BEFORE: ${{ github.event.before }}
 
@@ -40,14 +40,14 @@ jobs:
           persist-credentials: false
       - id: paths
         run: >-
-          .github/as-merged.sh
+          tools/run.sh as-merged
           'dashboard/Cargo.*'
           'dashboard/src'
           'dashboard/*.sh'
           'agents/*.rs'
           '.github/workflows/panes.yml'
       - id: tried
-        run: .github/tried.sh
+        run: tools/run.sh tried
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -73,7 +73,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: .github/as-merged.sh
+      - run: tools/run.sh as-merged
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       # Zig has what a program for the Mac is linked with, and signs it as Apple silicon wants it. From PyPI,
       # as ziglang.org can take minutes.
@@ -129,17 +129,7 @@ jobs:
         with:
           path: out
           merge-multiple: true
-      - run: |
-          source dashboard/binary.sh
-          tag="panes-$program_key"
-          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is there already"; exit 0; fi
-          cd out
-          sha256sum heel-* >SHA256SUMS
-          cat SHA256SUMS
-          # A prerelease: the program of one version of the sources, and no release of Heel.
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "Panes $program_key" \
-            --notes "Heel's program, for the checkouts that have these sources. install.sh gets it by itself." \
-            heel-* SHA256SUMS
+      - run: tools/run.sh program publish out
 
   # For whoever has no checkout yet to take the key from: the file `key` of the release panes-newest. It's that of main as it is now,
   # and not of the commit of this run: that may be late, and of those that wait here GitHub keeps only one, whichever came last. Not
@@ -162,21 +152,4 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - shell: bash  # with pipefail
-        run: |
-          git fetch --quiet --depth 1 origin main
-          mkdir "$RUNNER_TEMP/main"
-          git archive FETCH_HEAD dashboard agents | tar xf - -C "$RUNNER_TEMP/main"
-          source "$RUNNER_TEMP/main/dashboard/binary.sh"
-          [[ -n $program_key ]]
-          if ! gh release view "panes-$program_key" >/dev/null 2>&1; then echo "main's program isn't out yet: $program_key"; exit 0; fi
-          echo "$program_key" >key
-          gh release view panes-newest >/dev/null 2>&1 ||
-            gh release create panes-newest --target "$GITHUB_SHA" --prerelease --title "Newest panes" \
-              --notes "Which of the panes-… releases has the program of main: its key is in the file below."
-          # It takes the old file away first, so it may not end there.
-          for pause in 5 20 60 0; do
-            if gh release upload panes-newest key --clobber; then exit 0; fi
-            sleep "$pause"
-          done
-          exit 1
+      - run: tools/run.sh program newest
