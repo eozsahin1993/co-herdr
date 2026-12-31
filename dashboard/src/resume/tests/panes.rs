@@ -491,6 +491,11 @@ const IS_TYPED: &str =
     "web-coord: herdr has typed the command that starts it in pane p1, and the shell there hasn't run it yet: if it isn't back in a \
      moment, clear that pane, then run heel resume web-coord again in a terminal";
 
+/// Where it isn't to be seen, but may still come.
+const IS_NEW: &str =
+    "web-coord: the shell in pane p1 has only just started, and herdr may still bring it back there: if it isn't back in a minute, run \
+     heel resume web-coord again in a terminal";
+
 /// Once the pane to start in has opened, that comes up in p1.
 fn meanwhile_in_p1(w: &World, more: Value) {
     w.meanwhile(move |files| {
@@ -568,7 +573,7 @@ fn nor_beside_a_new_shell_that_shows_nothing_of_it() {
             assert!(w.state().now - began < 5.0, "it has waited");
         }
         let w = new();
-        has(&leaves(&[]), &[IS_TYPED]);
+        has(&leaves(&[]), &[IS_NEW]);
         not_called(&w, &["pane split", "agent start"]);
         w.without("new-shell");
         has(&passes(&[]), &["web-coord: back, with its conversation"]);
@@ -684,7 +689,7 @@ fn nor_when_herdr_brings_it_back_elsewhere() {
             files.put("screen-p2", OURS);
         }
     });
-    has(&leaves(&[]), &["web-coord: its conversation is open in another session too: close that one first"]);
+    has(&leaves(&[]), &["web-coord: its conversation may be about to open in pane p2 too: wait a minute"]);
     assert_eq!(starts(&w), 1);
 }
 

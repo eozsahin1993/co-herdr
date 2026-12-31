@@ -31,10 +31,10 @@ use crate::shared::prompt::Empty;
 use crate::start::Stop;
 use crate::time::now;
 use crate::{coordinator, layout, order, print};
-use data::moves::{has_it, is_about_to, Move};
+use data::moves::{elsewhere, has_it, is_about_to, Move};
 use data::options::{has_role, options, role, Options, Settings};
 use data::{Front, Turn};
-use logic::{Call, Cant, No, Note, Resume, Session, Typed, Where, Wrong};
+use logic::{Call, Cant, Elsewhere, No, Note, Resume, Session, Typed, Where, Wrong};
 use std::fmt::Display;
 use std::process::exit;
 use std::sync::{Mutex, PoisonError};
@@ -338,7 +338,7 @@ fn complete(who: &str, talk: &Talk, said: &mut Said) -> Result<Option<Vec<String
 fn stays_open(id: &str) -> bool {
     let (began, here) = (now(), herdr::pane().unwrap_or_default());
     loop {
-        let is_open = is_open_elsewhere(id, &here, None, |pane| has_it(pane, id, pane < here.as_str()));
+        let is_open = is_open_elsewhere(id, &here, None, |pane| has_it(pane, id, pane < here.as_str()).is_some());
         if matches!(is_open, Ok(false)) || now() - began > 5.0 {
             return is_open.unwrap_or(false);
         }
@@ -478,10 +478,11 @@ impl One<'_> {
         }
         let typed_there = is_here && front.is_this();
         if !typed_there && process.is_none() && !front.is_prompt() {
-            return self.left(view::SOMETHING_ELSE, Left::InUse);
+            return self.left(view::something_else(who, &pane), Left::InUse);
         }
-        if !typed_there && process.is_none() && had.is_some_and(|had| is_about_to(&pane, &front, had)) {
-            return self.left(view::comes_up(who, &pane), Left::InUse);
+        let comes_up = || is_about_to(&pane, &front, had?);
+        if let Some(is_typed) = (!typed_there && process.is_none()).then(comes_up).flatten() {
+            return self.left(view::comes_up(who, &pane, is_typed), Left::InUse);
         }
         let Some(folder) = folder.and_then(|folder| coordinator::real(&folder)) else {
             return self.left(view::NO_FOLDER, Left::Needs);
@@ -496,10 +497,13 @@ impl One<'_> {
             return self.left(view::no_role(&role()), Left::Needs);
         }
         if let Some(talk) = &talk {
-            match is_open_elsewhere(&talk.id(), &pane, process, |other| has_it(other, &talk.id(), true)) {
-                Ok(false) => {}
-                Ok(true) => return self.left(logic::IS_OPEN, Left::Needs),
-                Err(failed) => return self.left(view::may_be_open(&failed), Left::InUse),
+            match elsewhere(&talk.id(), &pane, process) {
+                Ok(None) => {}
+                Ok(Some(open)) => {
+                    let left = if matches!(open, Elsewhere::Soon(_)) { Left::InUse } else { Left::Needs };
+                    return self.left(view::is_open(who, &open), left);
+                }
+                Err(failed) => return self.left(view::may_be_open(who, &failed), Left::InUse),
             }
             if talk.folder().as_ref() != Some(&folder) {
                 return self.left(view::another_folder(&folder), Left::Needs);
@@ -647,7 +651,8 @@ impl One<'_> {
                     self.puts_away(&mut to);
                 }
                 // Then it can be there in a moment.
-                let left = if matches!(cant, Cant::ComesUp(_) | Cant::MayBeOpen(_)) { Left::InUse } else { Left::Needs };
+                let may_come = matches!(cant, Cant::ComesUp(_) | Cant::MayBeOpen(_) | Cant::IsOpen(Elsewhere::Soon(_)));
+                let left = if may_come { Left::InUse } else { Left::Needs };
                 return self.left(view::not_started(&cant, agent, who, its.process.is_some(), !with_talk), left);
             }
         };

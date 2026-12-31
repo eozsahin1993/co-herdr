@@ -190,10 +190,7 @@ fn what_runs_there_for_a_moment_is_waited_for() {
     chat(&w, "c1", &folder, &["web"]);
     // Typed, it doesn't wait.
     let said = leaves(&[]);
-    has(
-        &said,
-        &["web-coord: something else runs in its pane: left alone", "web-general: something else runs in its pane: left alone"],
-    );
+    has(&said, &["web-coord: something else runs in its pane p2, so", "web-general: something else runs in its pane g1, so"]);
     w.meanwhile(|files| files.change("panes", |panes| panes.iter_mut().for_each(|pane| pane["runs"] = json!(""))));
     let said = after_restart(&w);
     has(&said, &["web-general: started with a new conversation", "web-coord: back, with its conversation"]);

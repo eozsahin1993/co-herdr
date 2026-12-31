@@ -193,7 +193,18 @@ pub fn found_nothing(talk: &str, who: &str) -> String {
 
 pub const IS_OPEN: &str = "its conversation is open in another session too: close that one first";
 
-/// The same where another session has it.
+/// Where a conversation is open already, but for the pane that it's to come back in.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Elsewhere {
+    /// In that pane.
+    In(String),
+    /// Not yet, but it may be about to open in that one, as after a restart of herdr.
+    Soon(String),
+    /// In a session that herdr knows no pane of.
+    Somewhere,
+}
+
+/// Another session has it, as `heel resume --back` says it: see has_only_herdrs in data/moves.rs.
 pub fn is_open(who: &str) -> String {
     format!("{who}: {IS_OPEN}")
 }
@@ -232,8 +243,8 @@ pub enum Cant {
     NameLost(String),
     /// Something has come up in the one it had meanwhile. That can be it.
     ComesUp(String),
-    /// Its conversation has been opened in another session meanwhile.
-    IsOpen,
+    /// Its conversation has been opened in another session meanwhile, or is about to be.
+    IsOpen(Elsewhere),
     /// The same, if that can't be told, and why.
     MayBeOpen(String),
     /// Whatever else herdr said.

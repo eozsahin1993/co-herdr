@@ -7,9 +7,10 @@ use super::{Front, MOMENT};
 use crate::agents::claude_talks::is_open_elsewhere;
 use crate::agents::{claude_starts, COORDINATORS};
 use crate::ask::prompt::{self, Opened};
-use crate::ask::{herdr, pause, processes};
-use crate::resume::logic::{found_nothing, is_open, Cant, Where};
+use crate::ask::{herdr, pause, processes, Result as Asked};
+use crate::resume::logic::{found_nothing, is_open, Cant, Elsewhere, Where};
 use crate::shared::prompt::{is_waiting, Empty, Rows};
+use std::cell::RefCell;
 
 pub struct Move<'a> {
     pub who: &'a str,
@@ -205,10 +206,9 @@ impl Move<'_> {
         if !self.old_closed && self.has_come_up() {
             return Err(Cant::ComesUp(self.old.to_owned()));
         }
-        let is_open = |talk: &String| is_open_elsewhere(talk, self.old, self.has_ended, |pane| has_it(pane, talk, true));
-        match self.talk.as_ref().map_or(Ok(false), is_open) {
-            Ok(false) => Ok(()),
-            Ok(true) => Err(Cant::IsOpen),
+        match self.talk.as_ref().map_or(Ok(None), |talk| elsewhere(talk, self.old, self.has_ended)) {
+            Ok(None) => Ok(()),
+            Ok(Some(open)) => Err(Cant::IsOpen(open)),
             Err(failed) => Err(Cant::MayBeOpen(failed.to_string())),
         }
     }
@@ -218,7 +218,7 @@ impl Move<'_> {
     fn has_come_up(&self) -> bool {
         let is_coming = |front: Front| match self.has_ended {
             Some(_) => front.claude.is_some(),
-            None => !front.is_prompt() || self.had.is_some_and(|had| is_about_to(self.old, &front, had)),
+            None => !front.is_prompt() || self.had.is_some_and(|had| is_about_to(self.old, &front, had).is_some()),
         };
         // Without an answer, herdr may not have started that pane yet. But one that is gone has nothing.
         Front::of(self.old).map_or_else(|| self.has_ended.is_none() && self.has_old() != Some(false), is_coming)
@@ -257,7 +257,7 @@ impl Move<'_> {
     /// Whether the new one is of no use when it has failed so. It is where it's the only one left, or where something is typed or asked.
     pub fn leaves_new_unused(&self, cant: &Cant) -> bool {
         match cant {
-            Cant::NameTaken(_) | Cant::NoRoom(_) | Cant::ComesUp(_) | Cant::IsOpen | Cant::MayBeOpen(_) => {
+            Cant::NameTaken(_) | Cant::NoRoom(_) | Cant::ComesUp(_) | Cant::IsOpen(_) | Cant::MayBeOpen(_) => {
                 self.has_old() == Some(true)
             }
             Cant::NameLost(_) => false,
@@ -271,37 +271,72 @@ fn herdrs(who: &str, talk: &str) -> [String; 2] {
     [claude_starts::resume_command(talk), format!("heel resume {who} --back {talk}")]
 }
 
+/// herdr's command that brings a conversation back, in a pane where the shell hasn't run it yet.
+#[derive(Clone, Copy, PartialEq)]
+enum Command {
+    /// It's to be seen there.
+    Typed,
+    /// It isn't, but the shell is still new, and can clear its screen before it reads what was typed.
+    MayBe,
+    /// There is none.
+    Never,
+    /// It can't be told whether there is one.
+    Unknown,
+}
+
 /// Whether herdr has typed a command there that brings that conversation back, and the shell hasn't run it yet, as while it's still
-/// starting: Claude Code's own, or ours, under whatever name, if that counts. A shell can clear its screen before it reads what was typed.
-/// So where none is to be seen, a new shell may still have one, and an old one hasn't. Nor has any if herdr is set not to type them. None
-/// if it can't be told.
-fn has_yet_to_run(pane: &str, front: &Front, talk: &str, ours_counts: bool) -> Option<bool> {
+/// starting: Claude Code's own, or ours, under whatever name, if that counts. Where none is to be seen, an old shell has none. Nor has
+/// any if herdr is set not to type them.
+fn has_yet_to_run(pane: &str, front: &Front, talk: &str, ours_counts: bool) -> Command {
     let text = prompt::read(pane).unwrap_or_default();
     let plain = is_waiting(&text, &claude_starts::resume_command(talk), "");
     let ours = is_waiting(&text, "heel resume ", &format!(" --back {talk}"));
     match (plain, ours) {
-        (None, None) if !herdr::brings_back() => Some(false),
-        (None, None) => front.has_new_shell(),
-        (plain, ours) => Some(plain == Some(true) || ours == Some(true) && ours_counts),
+        (None, None) if !herdr::brings_back() => Command::Never,
+        (None, None) => front.has_new_shell().map_or(Command::Unknown, |is| if is { Command::MayBe } else { Command::Never }),
+        (Some(true), _) => Command::Typed,
+        (_, Some(true)) if ours_counts => Command::Typed,
+        _ => Command::Never,
     }
 }
 
-/// The same for the pane that it had itself, where all of them count.
-pub fn is_about_to(pane: &str, front: &Front, talk: &str) -> bool {
-    has_yet_to_run(pane, front, talk, true) == Some(true)
+/// Whether herdr is about to bring that conversation back in the pane that it had itself, where all of them count. If so, whether its
+/// command is to be seen there.
+pub fn is_about_to(pane: &str, front: &Front, talk: &str) -> Option<bool> {
+    match has_yet_to_run(pane, front, talk, true) {
+        Command::Typed => Some(true),
+        Command::MayBe => Some(false),
+        Command::Never | Command::Unknown => None,
+    }
+}
+
+/// Where that conversation is open already, or about to be, but for that pane, and that process. Fails if that can't be told.
+pub fn elsewhere(talk: &str, but: &str, process: Option<i64>) -> Asked<Option<Elsewhere>> {
+    let found = RefCell::new(None);
+    let has = |pane: &str| {
+        found.replace(has_it(pane, talk, true));
+        found.borrow().is_some()
+    };
+    let is_open = is_open_elsewhere(talk, but, process, has)?;
+    Ok(is_open.then(|| found.into_inner().unwrap_or(Elsewhere::Somewhere)))
 }
 
 /// Whether that conversation is open in another pane that herdr says it of, or about to be. herdr says so from the moment when it brings
-/// a pane back, before anything runs there, and goes on saying it until a Claude has come and gone. So where only a shell is, nobody has it,
-/// unless herdr's command waits there. One that was sent to the background is known by its process. And where our `--back` is at it, or
-/// waits, that counts if `ours_counts`. In doubt, it's open.
-pub fn has_it(pane: &str, talk: &str, ours_counts: bool) -> bool {
-    let Some(front) = Front::of(pane) else { return true }; // herdr types it there as soon as it starts that pane
-    if front.claude.is_none() && front.is_this() {
-        return false; // typed in that very pane, so nothing else goes on there
+/// a pane back, before anything runs there, and goes on saying it until a Claude has come and gone. So where only a shell is, or another
+/// program, nobody has it, unless herdr's command waits there, or can still come, as in the first minute of a shell. One that was sent to
+/// the background is known by its process. And where our `--back` is at it, or waits, that counts if `ours_counts`. In doubt, it may be
+/// about to open.
+pub fn has_it(pane: &str, talk: &str, ours_counts: bool) -> Option<Elsewhere> {
+    let soon = |is: bool| is.then(|| Elsewhere::Soon(pane.to_owned()));
+    let Some(front) = Front::of(pane) else { return soon(true) }; // herdr types it there as soon as it starts that pane
+    if front.claude.is_some() {
+        return Some(Elsewhere::In(pane.to_owned()));
     }
-    if front.claude.is_none() && front.brings_back(talk) {
-        return ours_counts;
+    if front.is_this() {
+        return None; // typed in that very pane, so nothing else goes on there
     }
-    !front.is_prompt() || has_yet_to_run(pane, &front, talk, ours_counts) != Some(false)
+    if front.brings_back(talk) {
+        return soon(ours_counts);
+    }
+    soon(front.may_have(talk) || has_yet_to_run(pane, &front, talk, ours_counts) != Command::Never)
 }

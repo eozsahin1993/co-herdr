@@ -117,6 +117,12 @@ impl Front {
         self.its["foreground_processes"].as_array().is_some_and(|all| all.iter().any(is_it))
     }
 
+    /// Whether what is there was started with that conversation, under whatever name. In doubt it was, as when herdr names nothing there.
+    pub fn may_have(&self, talk: &str) -> bool {
+        let has = |one: &Value| Process::words(one).iter().any(|word| word.contains(talk));
+        self.its["foreground_processes"].as_array().is_none_or(|all| all.is_empty() || all.iter().any(has))
+    }
+
     /// Whether it's a coordinator or general session with all its options.
     pub fn is_complete(&self) -> bool {
         self.claude.as_ref().is_some_and(Process::is_complete)
