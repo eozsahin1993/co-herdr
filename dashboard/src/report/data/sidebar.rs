@@ -185,7 +185,7 @@ fn lines(known: &Known, project: &str, asks: Asks, now: f64, words: Words) -> In
             // Not in the color of $need, which stands for what waits on the user, and only with a status that has words of ours.
             let has_words = asks.words && matches!(topic.status.as_deref(), Some("idle" | "done"));
             let ready = known.ready(topic).filter(|_| has_words && need.is_none()).map(|ready| words(&ready));
-            let stuck = known.stuck(topic).filter(|_| asks.stuck && need.is_none()).map(|stuck| words(&stuck));
+            let stuck = known.stuck(topic).filter(|_| asks.stuck).map(|stuck| words(&stuck));
             let first = match () {
                 () if topic.blocked() => Some("1"),
                 () if need.is_some() => Some("2"),

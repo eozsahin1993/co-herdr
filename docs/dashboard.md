@@ -351,7 +351,7 @@ With several machines, run it on each. If the lines of an earlier Heel are there
 project or the row for a stuck lead, `heel update` puts them right once and keeps a backup. With the project, the sidebar gets 32
 columns, if it still has our earlier 28. It changes no other line, and none of ours that you changed. If those still have the fixed
 colors, it says what to put there. Until the row for a stuck lead is there, only the report says that one is stuck. If you take
-that row out, or put the lines in by hand without the comment above them, it isn't added: `heel sidebar` says what to put where.
+that row out, or the comment above the lines isn't there as it was, it isn't added: `heel sidebar` says what to put where.
 
 All this comes from the report. While it runs, it sets the filter of herdr's agents list, called `active`, again every
 minute, in place of any other you choose there. About 15 seconds after it stops, the second lines and the leads that

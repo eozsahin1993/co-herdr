@@ -302,6 +302,46 @@ fn a_stuck_lead_is_red_or_not_there() {
     }
 }
 
+/// Its worker's question goes before it, and the report follows herdr's config while it runs.
+#[test]
+fn a_stuck_lead_gives_way_and_comes_back() {
+    let w = World::new();
+    config(&w, LINES);
+    w.topic("w1", "feat/a", "idle");
+    let turn = json!({"n": 1, "ended": BEGIN, "how": "done"});
+    let handover = json!({"state": "stuck", "at": BEGIN, "turn": 1, "commit": w.head("feat/a")});
+    let all = json!({"version": 1, "agent": "feat-a", "pid": std::process::id(), "turn": turn, "handover": handover});
+    w.notes("feat/a", "feat-a", &all.to_string());
+    w.in_tab("w1", 2, "feat-a-tests", "idle");
+    w.opens();
+    let last = |pane: &str| {
+        let its = told(&w, pane).pop().map_or(Value::Null, |told| told["tokens"].clone());
+        (its["first"].clone(), its["stuck"].clone())
+    };
+    let is_stuck = (json!("3"), json!("stuck"));
+    let is_out = (Value::Null, Value::Null);
+    w.passes(10);
+    assert_eq!((last("w1:p1"), last("w1:p2")), (is_stuck.clone(), is_out.clone()));
+    w.agent("w1:p2", json!({"agent_status": "blocked"}));
+    w.passes(10);
+    assert_eq!((last("w1:p1"), last("w1:p2")), (is_out.clone(), (json!("1"), Value::Null)));
+    w.agent("w1:p2", json!({"agent_status": "idle"}));
+    w.passes(70);
+    let from = w.list("told").len();
+    w.passes(10);
+    let now = |from: usize| -> Vec<Value> {
+        let all = w.list("told")[from..].to_vec();
+        all.iter().filter(|one| one["params"]["pane_id"] == "w1:p1").map(|one| one["params"]["tokens"]["stuck"].clone()).collect()
+    };
+    assert!(!now(from).is_empty() && now(from).iter().all(|its| its == "stuck"), "{:?}", now(from));
+    // The user takes the row out.
+    config(&w, &LINES.replace("  [{ token = \"$stuck\", fg = \"#e64553\" }],\n", ""));
+    w.passes(70);
+    let from = w.list("told").len();
+    w.passes(10);
+    assert!(now(from).iter().all(Value::is_null), "{:?}", now(from));
+}
+
 /// $need is in the color of what waits on the user.
 #[test]
 fn a_handover_isnt_said_in_fixed_colors() {

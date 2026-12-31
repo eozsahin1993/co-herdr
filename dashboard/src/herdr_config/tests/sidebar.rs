@@ -146,6 +146,7 @@ fn lines_with_fixed_colors_are_updated() {
             config.display()
         )
     );
+    lacks(&w.files().text("calls").unwrap_or_default(), "reload-config"); // a report that still runs needs the old row
     assert_eq!(read(backup(&config)), old);
     let new = read(&config);
     assert_eq!(w.files().text("checked"), Some(new.clone()), "herdr checked something else");
@@ -222,19 +223,23 @@ fn the_project_takes_the_place_of_the_machine_once() {
 #[test]
 fn the_row_for_a_stuck_lead_comes_once() {
     let old = before_stuck();
-    let (_w, config) = world(&old);
+    let (w, config) = world(&old);
+    let calls = || w.files().text("calls").unwrap_or_default();
     let path = config.display();
     has(&sidebar(&["--update", "--dry-run"]), &["This would change in it", STUCK]);
     untouched(&config, &old);
+    lacks(&calls(), "reload-config");
     assert_eq!(
         sidebar(&["--update"]),
         format!(
             "sidebar: kept the old config as {path}.before-heel\n\
              sidebar: updated the lines in {path}.\n\
              sidebar: In the agents list, a lead that is stuck now says so, in red.\n\
-             sidebar: To see them, press Ctrl-C in each open report and run heel layout there, then run: herdr server reload-config"
+             sidebar: To see them, press Ctrl-C in each open report and run heel layout there"
         )
     );
+    // At once, as the next report sends what is in the config: a stuck lead would be listed without a word.
+    has(&calls(), &["herdr server reload-config\n"]);
     let new = read(&config);
     assert_eq!(new, format!("{OURS}\n{}\n", lines()));
     assert_eq!(difference(&old, &new), changed(&[OLD_ABOUT], &[ABOUT, STUCK]));
@@ -265,6 +270,7 @@ fn it_doesnt_come_back_for_one_who_took_it_out() {
         new.replace(STUCK, &format!("  # {}", STUCK.trim_start())),
         before_stuck().replace(STATUS, "  [\"state_text\"],"),
         before_stuck().replace(OLD_ABOUT, "# mine"),
+        new.replace(&format!("{STUCK}\n"), "").replace(ABOUT, "# Heel: names only, mine"),
     ] {
         is_now(&config, &own);
         assert_eq!(sidebar(&["--update"]), "", "{own}");

@@ -10,6 +10,11 @@ use super::{split, Config};
 pub const BEGINS: &str = "# Heel: names only";
 const ABOUT: &str =
     "# Heel: names only, and under a lead what it waits on you for, that it's ready or stuck, or how long it has worked, while the report runs.";
+/// Those of earlier Heels, which had no row for a stuck lead.
+const OLD_ABOUTS: [&str; 2] = [
+    "# Heel: names only, and under a lead what it waits on you for or how long it has worked, while the report runs.",
+    "# Heel: names only, and under a lead what it waits on you for, while the report runs.",
+];
 /// The project is behind the lead's name, cut by the report to what that leaves, as herdr would cut both. No machine: herdr
 /// has its name on every row once a second one is saved, also with all agents on one, and a rule can't see that.
 pub const NAMES: &str = r#"  ["state_icon", { token = "workspace", bold = true }, "$project"],"#;
@@ -121,7 +126,7 @@ pub fn plan(config: &Config, only_ours: bool) -> Plan {
     let (status, working) = (has(r#""$need""#), !has("$working"));
     let lacks = Old { project: !has(r#""$project""#), stuck: !has(r#""$stuck""#), ..Old::default() };
     // By the comment, so that one who takes that row out doesn't get it again with the next update.
-    let is_before_stuck = config.lines().any(|line| line.starts_with(BEGINS) && line != ABOUT);
+    let is_before_stuck = config.lines().any(|line| OLD_ABOUTS.contains(&line));
     let stuck = lacks.stuck && (status || is_before_stuck && is_there(STATUS));
     let old = Old { project: lacks.project && is_there(OLD_NAMES), stuck, ..lacks };
     let is_whole = !working && has("state_text");
@@ -160,7 +165,7 @@ pub fn updated(config: &Config, old: Old) -> Option<String> {
     for line in all {
         let (line, end) = line.strip_suffix('\r').map_or((line, "\n"), |line| (line, "\r\n"));
         let mut say = |line: &str| text.extend([line, end]);
-        if line.starts_with(BEGINS) {
+        if OLD_ABOUTS.contains(&line) {
             say(ABOUT);
         } else if old.project && line == OLD_NAMES {
             say(NAMES);

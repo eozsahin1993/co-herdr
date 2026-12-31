@@ -315,7 +315,7 @@ impl Known {
         (far.turn == Some(Turn::You)).then_some(Need::Review(far.pull))
     }
 
-    /// If it's stuck, as its row says it. That is for the coordinator first too.
+    /// If it's stuck, as its row says it. That is for the coordinator first too, so it never needs the user as well.
     pub fn stuck(&self, topic: &Watched) -> Option<Side<'static>> {
         let far = self.far(topic);
         // The pull request that it's stuck with, so not one from before that is merged.

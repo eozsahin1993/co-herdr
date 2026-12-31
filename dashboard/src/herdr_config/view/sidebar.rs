@@ -130,7 +130,8 @@ pub fn updated(path: &str, old: Old) -> String {
         ""
     };
     let stuck = if old.stuck { "sidebar: In the agents list, a lead that is stuck now says so, in red.\n" } else { "" };
+    let reload = if old.status { format!(", then run: {RELOAD}") } else { String::new() };
     format!(
-        "sidebar: updated the lines in {path}.\n{colors}{names}{stuck}sidebar: To see them, press Ctrl-C in each open report and run heel layout there, then run: {RELOAD}"
+        "sidebar: updated the lines in {path}.\n{colors}{names}{stuck}sidebar: To see them, press Ctrl-C in each open report and run heel layout there{reload}"
     )
 }
