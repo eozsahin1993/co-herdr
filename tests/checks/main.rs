@@ -6,5 +6,6 @@ mod at_github;
 mod before_push;
 mod check;
 mod release;
+mod run;
 mod version_program;
 mod workflows;

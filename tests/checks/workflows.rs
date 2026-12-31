@@ -1,17 +1,16 @@
 //! What the workflows say of themselves. A mistake there only shows once it's too late.
 
-use crate::check::{files, root};
-use std::fs;
+use crate::check::{files, of_the_repo, root};
 use std::path::Path;
 
 /// Each with its name and its text.
 fn workflows() -> Vec<(String, String)> {
     let name = |file: &Path| file.file_stem().expect("it has a name").to_string_lossy().into_owned();
-    files(".github/workflows", "yml").iter().map(|file| (name(file), fs::read_to_string(file).expect("it's there"))).collect()
+    files(".github/workflows", "yml").iter().map(|file| (name(file), of_the_repo(file))).collect()
 }
 
 fn text_of(name: &str) -> String {
-    fs::read_to_string(root().join(format!(".github/workflows/{name}.yml"))).expect("it's there")
+    of_the_repo(format!(".github/workflows/{name}.yml"))
 }
 
 /// Those that this event starts.
@@ -63,6 +62,19 @@ fn a_newer_push_ends_the_older_run_but_never_on_main_or_for_a_version() {
         assert!(group.contains(alone), "{name}: two runs on main can be in one group");
     }
     assert!(!text_of("release").contains("cancel-in-progress"), "a release can be ended");
+}
+
+/// The matrix gives each machine its own part, and a failed one stops no other.
+#[test]
+fn ci_runs_all_parts() {
+    let checks = text_of("checks");
+    for text in [
+        "tests/run.sh --part ${{ strategy.job-index }}/${{ strategy.job-total }}\n",
+        "fail-fast: false\n",
+        "tests/run.sh --lints\n",
+    ] {
+        assert!(checks.contains(text), "checks.yml hasn't {text}");
+    }
 }
 
 /// GitHub writes a mail for each run that failed. What can't run on such a branch needs it not.
@@ -127,7 +139,7 @@ fn only_main_and_a_version_can_write() {
 /// Each command of the tools that a workflow has is one that there is.
 #[test]
 fn they_call_only_what_is_there() {
-    let main = fs::read_to_string(root().join("tools/src/main.rs")).expect("it's there");
+    let main = of_the_repo("tools/src/main.rs");
     let mut seen = 0;
     for (name, text) in workflows() {
         for call in text.split("tools/run.sh ").skip(1) {

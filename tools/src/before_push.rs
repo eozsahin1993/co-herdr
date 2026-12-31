@@ -1,5 +1,5 @@
 //! The quick checks of a commit before it's pushed, in about a minute: the Rust lints if the panes' program changed, the checks that
-//! read the whole repo, and those of what changed, the nearest first (tests/touched.py). ShellCheck, and what there is no time for,
+//! read the whole repo, and those of what changed, the nearest first (checks/touched.rs). ShellCheck, and what there is no time for,
 //! aren't left out: the push goes out only after all checks have passed at GitHub too (at_github.rs). Only one straight to main has no
 //! try, and gets them afterwards, in main's own CI.
 //!

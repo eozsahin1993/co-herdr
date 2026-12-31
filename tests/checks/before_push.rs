@@ -1,4 +1,4 @@
-//! What goes out only after its quick checks: `tools before-push`, the hook that calls it, and what tests/touched.py picks.
+//! What goes out only after its quick checks: `tools before-push`, the hook that calls it, and which checks go with a change.
 
 use crate::check::{root, until, Check};
 use std::fs;
@@ -11,7 +11,7 @@ fn made_up() -> Check {
     c.passes(["git", "init", "-q", &c.at("made")]);
     c.cd(&made);
     c.passes("git symbolic-ref HEAD refs/heads/main");
-    for name in ["run.sh", "lib.sh", "touched.py", "before-push.sh", "try.sh"] {
+    for name in ["run.sh", "lib.sh", "before-push.sh", "try.sh"] {
         c.script(c.t.join("made/tests").join(name), &fs::read_to_string(root().join("tests").join(name)).expect("it's there"));
     }
     script(&c, "tools/run.sh", &format!("exec '{}' \"$@\"", c.tools()));
@@ -279,18 +279,18 @@ fn it_is_there_in_every_worktree_and_leaves_other_hooks_alone() {
 fn the_nearest_checks_come_first() {
     let c = made_up();
     commits(&c, "bin/apple.sh", "echo from apple # new");
-    let picks = |since: &str, main: &str| c.asks(["tests/touched.py", since, main]);
-    assert_eq!(picks("main", "main"), "all:works 0\napple:works 1");
+    let picks = |since: &str, main: &str| c.asks(["tools", "touched", since, main]);
+    assert_eq!(picks("main", "main"), "all:works\napple:works");
     // What was there before the last push has had its turn, and what came from main too.
     commits(&c, "bin/plum.sh", "echo from plum # new");
-    assert_eq!(picks("HEAD~1", "main"), "all:works 0\nplum:works 1");
-    assert_eq!(picks("main", "HEAD~1"), "all:works 0\nplum:works 1");
+    assert_eq!(picks("HEAD~1", "main"), "all:works\nplum:works");
+    assert_eq!(picks("main", "HEAD~1"), "all:works\nplum:works");
     c.write("made/README.md", "apple and plum\n");
     saves(&c, "docs");
-    assert_eq!(picks("HEAD~1", "main"), "all:works 0");
+    assert_eq!(picks("HEAD~1", "main"), "all:works");
     c.write("made/dashboard/src/main.rs", "fn apple() {}\n");
     saves(&c, "rust");
-    assert!(picks("HEAD~1", "main").contains("rust\nall:works 0"), "{}", c.out());
+    assert!(picks("HEAD~1", "main").contains("rust\nall:works"), "{}", c.out());
 }
 
 /// git does that by itself where a branch is merged by its path.
@@ -457,8 +457,8 @@ fn after_a_while_none_begins() {
 #[test]
 fn stopped_it_leaves_nothing_running() {
     let c = made_up();
-    // The check itself, its temp folder, that of the run with its slots, and that of all.
-    a_test(&c, "apple", &format!("echo \"$$ $T ${{HEEL_SLOTS%/*}} $root\" >'{}'; sleep 60", c.at("runs")));
+    // The check itself, its temp folder, that of the run, and that of all.
+    a_test(&c, "apple", &format!("echo \"$$ $T $check_ready $root\" >'{}'; sleep 60", c.at("runs")));
     saves(&c, "a slow one");
     for signal in ["TERM", "HUP"] {
         c.write("runs", "");

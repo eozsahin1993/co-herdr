@@ -84,6 +84,9 @@ impl Words for &[&str] {
 fn stand_in() -> &'static str {
     static PROGRAM: OnceLock<String> = OnceLock::new();
     PROGRAM.get_or_init(|| {
+        if let Ok(program) = env::var("HEEL_STAND_IN") {
+            return program; // tests/run.sh has looked for all
+        }
         let out = Command::new(root().join("tests/stand-in.sh")).stderr(Stdio::inherit()).output().expect("it's there");
         assert!(out.status.success(), "couldn't build the made-up herdr and gh");
         String::from_utf8_lossy(&out.stdout).trim_end().to_owned()
@@ -380,6 +383,13 @@ impl Drop for Check {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.t);
     }
+}
+
+/// The text of a file of the checkout, for a check of what it says. Such a one is among the first before a push, by this and `files`:
+/// any change can break it.
+pub fn of_the_repo(name: impl AsRef<Path>) -> String {
+    let file = root().join(name);
+    fs::read_to_string(&file).unwrap_or_else(|error| panic!("can't read {}: {error}", file.display()))
 }
 
 /// The files of a folder of the checkout with that ending, in order.

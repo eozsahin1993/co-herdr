@@ -6,22 +6,18 @@ set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 suite=$(basename "$0" .sh); suite=${suite#test-}
-failures=0 checks_seen=0 checks_run=() check_names=() check_pids=()
-# run.sh lets the checks of all files run side by side: each takes a byte from this pipe first, and puts it
-# back. With --part it has only every so many-th check run: which part, of how many, and where this file starts.
-if [[ -p ${HEEL_SLOTS:-} ]]; then exec 8<>"$HEEL_SLOTS"; else HEEL_SLOTS=""; fi
-read -r check_part check_parts check_first <<<"${HEEL_PART:-0 1 0}"
-# With HEEL_ROUND, only the checks that tests/touched.py has in that one, and none begins after HEEL_UNTIL.
-check_round=${HEEL_ROUND:-} check_until=${HEEL_UNTIL:-} check_rounds=""
-[[ -z $check_round ]] || check_rounds=$'\n'$(grep "^$suite:" "${HEEL_SLOTS%/*}/rounds")$'\n'
-export -n HEEL_SLOTS HEEL_PART HEEL_ROUND HEEL_UNTIL HEEL_SINCE  # for this file alone, and not for what it runs
+failures=0
+# tests/run.sh asks for the names of the checks first (HEEL_CHECK=?), and then has each in a process of its own (HEEL_CHECK=<name>),
+# many side by side. In HEEL_READY is what is made once for all of them.
+check_name=${HEEL_CHECK:-} check_ready=${HEEL_READY:-}
+unset HEEL_CHECK HEEL_READY  # for this file alone, and not for what it runs
 
 # Nothing of the caller's herdr, gh or git may reach the tests. Nor the file with its own turns, if a lead runs them.
 while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep -E '^(TURN_|CLAUDE_PID$|HEEL_REVIEW_HOOK$|HERDR_|GIT_|GH_|GITHUB_|XDG_(CONFIG|STATE)_HOME$|CLAUDE_CODE_(IDLE|AUTO)_COMPACT)')
 
 # On macOS, /usr/bin/git and python3 can be Apple's stubs, which look for the real
 # ones on every call: slowly, in a temp HOME. So look them up once, before HOME changes.
-if [[ $(uname) == Darwin ]]; then
+if [[ $check_name != "?" && $(uname) == Darwin ]]; then
   for tool in git python3 jq; do
     [[ $(command -v "$tool") == "/usr/bin/$tool" ]] || continue
     real=$(xcrun -f "$tool" 2>/dev/null) || continue
@@ -31,13 +27,15 @@ if [[ $(uname) == Darwin ]]; then
 fi
 
 # The panes run the program of this checkout. After a change of its sources it's built here, with
-# cargo, before HOME changes. tests/run.sh does it first, for all test files.
+# cargo, before HOME changes. tests/run.sh does it first, for all checks.
 # shellcheck source=dashboard/binary.sh
 source "$root/dashboard/binary.sh"
-if [[ ! -x $program ]]; then "$root/dashboard/build.sh" >&2 || exit 1; fi
-# And the made-up herdr, gh and claude, which the fakes call.
-HEEL_STAND_IN=$("$root/tests/stand-in.sh") || exit 1
-export HEEL_STAND_IN
+if [[ $check_name != "?" ]]; then
+  if [[ ! -x $program ]]; then "$root/dashboard/build.sh" >&2 || exit 1; fi
+  # And the made-up herdr, gh and claude, which the fakes call.
+  HEEL_STAND_IN=$("$root/tests/stand-in.sh") || exit 1
+  export HEEL_STAND_IN
+fi
 # publish <clone> [<checksum>]: a program for that clone, as CI publishes it, where its fetch.sh looks for it.
 publish() {
   export HEEL_PANES_URL="file://$T/panes"
@@ -69,10 +67,10 @@ git_as_test() {
   export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
   export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
 }
-# With run.sh, they are made once for all test files, in its folder, as that takes git several times as long as unpacking them. As an
-# archive: each check has files of its own, and none can change those of the next. Two files at once each make one, and any will do.
-ready_made=${HEEL_SLOTS:+${HEEL_SLOTS%/*}/repos.tar}
-if [[ -n $ready_made && ! -e $ready_made ]]; then
+# With run.sh, they are made once for all checks, in its folder, as that takes git several times as long as unpacking them. As an
+# archive: each check has files of its own, and none can change those of the next. Two checks at once each make one, and any will do.
+ready_made=${check_ready:+$check_ready/repos.tar}
+if [[ -n $ready_made && $check_name != "?" && ! -e $ready_made ]]; then
   # Without git's own maintenance, which would go on in the background while they are packed.
   if ! { made=$(mktemp -d "$ready_made.XXXXXX") && printf '[maintenance]\nauto = false\n[receive]\nautogc = false\n' >"$made/gitconfig" &&
     ( git_as_test; export GIT_CONFIG_GLOBAL="$made/gitconfig"; make_repos "$made" ) && COPYFILE_DISABLE=1 tar -cf "$made.tar" -C "$made" code origin.git &&
@@ -99,50 +97,16 @@ setup() {
 }
 
 check() {
-  local i=$checks_seen output slot begun
-  checks_seen=$((checks_seen + 1)); check_names+=("$1")
-  (( (i + check_first) % check_parts == check_part )) || return 0
-  [[ -z $check_round || $check_rounds == *$'\n'"$suite:$1 $check_round"$'\n'* ]] || return 0
-  if [[ -z $HEEL_SLOTS ]]; then one_check "$1" || failures=$((failures + 1)); return 0; fi
-  until read -r -n 1 -t 5 -u 8 slot; do lost_slots; done
-  if [[ -n $check_round ]] && (( $(date +%s) >= check_until )); then printf '%s' "$slot" >&8; return 0; fi
-  checks_run+=("$i"); output="${HEEL_SLOTS%/*}/$suite.$i"
-  echo "$i $1" >>"${HEEL_SLOTS%/*}/$suite.$check_first.begun"
-  begun=$SECONDS
-  { one_check "$1" >"$output" 8>&-; echo "$? $((SECONDS - begun)) $suite: ${1//_/ }" >"$output.status"; printf '%s' "$slot" >&8; } &
-  check_pids[i]=$!
-}
-# lost_slots: a check that was killed, as when memory runs out, can't put its slot back. Then this does, once.
-lost_slots() {
-  local i output
-  for i in ${checks_run[@]+"${checks_run[@]}"}; do
-    output="${HEEL_SLOTS%/*}/$suite.$i"
-    if [[ -n ${check_pids[i]:-} ]] && ! kill -0 "${check_pids[i]}" 2>/dev/null && [[ ! -e $output.status ]]; then
-      echo "      it was killed" >>"$output"; echo "FAIL  $suite: ${check_names[i]//_/ }" >>"$output"
-      echo "137 0 $suite: ${check_names[i]//_/ }" >"$output.status"; printf . >&8
-    fi
-  done
-}
-one_check() {
-  local status
-  ( setup && "$1" ) 2>&1
-  status=$?
-  if [[ $status -eq 0 ]]; then echo "ok    $suite: ${1//_/ }"; else echo "FAIL  $suite: ${1//_/ }"; fi
-  return "$status"
+  case $check_name in
+    "?") echo "$1" ;;
+    "$1") ( setup && "$1" ) 2>&1; exit ;;
+    "") if ( setup && "$1" ) 2>&1; then echo "ok    $suite: ${1//_/ }"; else echo "FAIL  $suite: ${1//_/ }"; failures=1; fi ;;
+  esac
 }
 
-# finish: those that ran side by side are printed here, in their order. It leaves a mark, as without this their failures
-# would show nowhere: run.sh fails a file that ends without it.
+# finish: the last line of each test file. run.sh fails one that ends without it, as nothing would say how its checks went.
 finish() {
-  local i output status
-  wait; [[ -z $HEEL_SLOTS || ${#checks_run[@]} -eq 0 ]] || lost_slots
-  for i in ${checks_run[@]+"${checks_run[@]}"}; do
-    output="${HEEL_SLOTS%/*}/$suite.$i" status=""
-    cat "$output"
-    read -r status _ <"$output.status"
-    [[ $status == 0 ]] || failures=$((failures + 1))
-  done
-  [[ -z $HEEL_SLOTS ]] || : >"${HEEL_SLOTS%/*}/$suite.$check_first.finished"
+  [[ $check_name != "?" ]] || echo finish
   [[ $failures -eq 0 ]]; exit
 }
 

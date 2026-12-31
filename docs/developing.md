@@ -10,7 +10,7 @@ In a terminal:
 
 ```bash
 tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
-tests/run.sh sweep    # one test file: tests/test-sweep.sh
+tests/run.sh sweep    # one test file: tests/test-sweep.sh, or tests/checks/sweep.rs
 tests/run.sh run:a_single_check_can_be_run    # one check of it
 tests/run.sh --lints  # only ShellCheck and the Rust
 ```
@@ -53,8 +53,8 @@ goes out only if everything has passed, so nothing red gets to a topic's branch.
 background, or give it 10 minutes. One that has passed isn't checked again. Commit nothing on that branch meanwhile: the push is
 refused then, as over https git would push the new commit, which nothing has checked.
 
-- **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They are the Rust lints if the panes' program changed, and the checks nearest to the change:
-  first those that read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`).
+- **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They are the Rust lints if some of it changed, and the checks nearest to the change:
+  first those that read the whole repo, then by the words that a check has in common with the changed lines (`tools/src/checks/touched.rs`).
   After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many.
 - **Then all of them at GitHub**, with ShellCheck, on a branch `try/<commit>-<time>` that is gone afterwards (`tests/try.sh`). It starts
   the workflows of any push: the checks, and the install and the panes if something of theirs changed. If one fails, the push is refused with what
@@ -85,9 +85,6 @@ over three, with `tests/run.sh --part 0/3` and so on. A new test file, or a new 
 
 - **It checks the branch with `main` merged in**, as `main` was at the push (`tools/src/as_merged.rs`): some mistakes only show there.
   If that can't be merged, the run fails and says so.
-- **A slow test file about one script can run only when it has to:** it says so at its top, as `tests/touched.py` describes. It
-  runs when that script changes, or what it uses, what uses it, the tests, or what those run. On `main` and for a release it always
-  runs, and so with `tests/run.sh` by hand. A run without it says so at its end. None does so now.
 - **After a green try nothing runs twice.** The first job of each workflow finds the try of that commit (`tools/src/tried.rs`). If all
   jobs passed there, with the same `main`, the others are skipped, and that job links to the try. If `main` has moved on, or GitHub
   doesn't answer, all runs as usual. So it does for a push without a try, such as your own.
@@ -104,11 +101,11 @@ Before it publishes them, `panes.yml` runs the tests of the settings and the pan
 fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by chance, run it again,
 and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
 
-**What only this repo needs is a program of its own**, in `tools/`: the release, and what the workflows call. `tools/src/main.rs` says
+**What only this repo needs is a program of its own**, in `tools/`: the release, what the workflows call, and `tests/run.sh` with all that a push goes through. `tools/src/main.rs` says
 what there is, and `tools/run.sh <word>` builds and runs it. It uses no crate, as each job of CI builds it first, and one of
 them may write to the repo. Its checks are in `tests/checks/`, with a real git in a temp folder and the made-up `gh`: `Check` in
 `check.rs` there has what `tests/lib.sh` has for the shell tests, by the same names. A new check of something outside the program belongs there.
-`cargo test --manifest-path tools/Cargo.toml <name>` runs a few of them.
+`tests/run.sh before-push` runs those of one file, as it does with a shell test.
 
 In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings/`. So has each script that has
 [moved in](#moving-a-script), such as `quiet/` and `hook/`. In each are the same three, as a file or a folder of files, and `mod.rs`, which only

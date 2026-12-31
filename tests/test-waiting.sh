@@ -164,9 +164,8 @@ what_is_checked_out_is_not_taken_for_the_default_branch() {
 lacks_marks() { [[ $(marks) != *"$1"* ]] || fail "it has $1: $(marks)"; }
 
 two_at_once_do_not_wait_for_each_other() {
-  local i
   two
-  for i in {1..3}; do
+  for _ in {1..3}; do
     "$topic" feat/b waits feat/a >"$T/1" 2>&1 & "$topic" feat/a waits feat/b >"$T/2" 2>&1 & wait
     equals "$(git config --get-regexp '\.coordwaits$' | wc -l | tr -d ' ')" 1
     equals "$(cat "$T/1" "$T/2" | grep -c "only one can wait for another")" 1
