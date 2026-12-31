@@ -24,22 +24,51 @@ here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=dashboard/binary.sh
 source "$here/dashboard/binary.sh"
 
-# to_release_first: a fresh clone goes to the latest release anyway, so it doesn't have to wait until CI has published main's program: the
-# release has its own. Only for the first install on a machine, and with nothing of the user's in the clone.
-to_release_first() {
-  local old tag
+# --- Where the program can't be had ---
+# As in the minutes until CI has published main's, or on a machine without a ready-made one. The two moves of the clone that the program
+# makes first (dashboard/src/install/mod.rs) need none, and lead to a version that has its own, or can do without.
+
+# from_before: whether an install from before 0.4.0 is in use, by its link to the role: that was in a folder in ~/.claude. A main
+# from shortly before 0.4.0 had it in $data already, but only the old command. Another program can be called coh too.
+from_before() {
+  local role to bin="$HOME/.local/bin"
+  to=$(readlink "$bin/coh" || true)
+  if [[ ! -L $bin/heel && $to == */bin/coh ]] && [[ ! -e $to || -e ${to%/bin/coh}/roles/coordinator.md ]]; then return 0; fi
+  [[ ! -L $data/coordinator.md ]] || return 1
+  for role in "$HOME"/.claude/*/coordinator.md; do
+    if [[ -L $role && $(readlink "$role") == */roles/coordinator.md ]]; then return 0; fi
+  done
+  return 1
+}
+# is_fresh: whether nothing is installed on this machine, and nobody has installed from this clone, which is on main with nothing of the
+# user's in it.
+is_fresh() {
+  [[ ! -e $HOME/.local/bin/heel && ! -L $HOME/.local/bin/heel && ! -e $data && ! -L $data && -e $program_dir/bin/unused ]] \
+    && is_clone "$here" && [[ $(branch_of "$here") == main ]] && ! has_changes "$here" \
+    && [[ $(git -C "$here" rev-list --count origin/main..HEAD 2>/dev/null) == 0 ]]
+}
+# goes_on_with <tag> <what to say>: the install.sh of that version, which may not know the notes in its dashboard/bin.
+goes_on_with() {
+  rm -f "$program_dir/bin/unused" "$program_dir/bin/failed"
+  echo "version  $1$2"
+  exec "$here/install.sh"
+}
+without_program() {
+  local tag latest="heel update"
   # shellcheck source=/dev/null  # bin/version.sh, whose own look for a program would seem to be about this one
   source "$here/bin/version.sh"
   # shellcheck source=bin/installed.sh
   source "$here/bin/installed.sh"
-  for old in "$HOME/.local/bin/heel" "$HOME/.local/bin/coh" "$data" "$HOME"/.claude/*/coordinator.md; do
-    [[ ! -e $old && ! -L $old ]] || return 1
-  done
-  [[ -e $here/dashboard/bin/unused ]] && is_clone "$here" && [[ $(branch_of "$here") == main ]] && ! has_changes "$here" \
-    && [[ $(git -C "$here" rev-list --count origin/main..HEAD 2>/dev/null) == 0 ]] || return 1
-  tag=$(latest_release) && [[ -n $tag ]] && to_release "$here" "$tag" || return 1
-  rm -f "$here/dashboard/bin/unused" "$here/dashboard/bin/failed"  # that version may not know them
-  echo "version  $tag, the latest release, which has a program of its own (to go to main instead: heel update --main)"
+  if from_before; then
+    # Its old command may be gone with the version that the clone is at now, so it doesn't wait for a program.
+    [[ $(branch_of "$here") != main ]] || latest+=" --main"
+    if is_clone "$here" && ! has_changes "$here" && to_release "$here" v0.4.0; then
+      goes_on_with v0.4.0 " for now, as only that one can bring over an install from before it. For the latest: end the coordinators and general sessions that are open with /exit once their leads are done, bring them back with heel resume, then run: $latest"
+    fi
+    echo "missing  0.4.0: only that one can bring over an install from before it, so run: git -C $here checkout v0.4.0 && $here/install.sh && $latest" >&2
+  elif [[ $1 == [34] && $2 == 0 ]] && is_fresh && tag=$(latest_release) && [[ -n $tag ]] && to_release "$here" "$tag"; then
+    goes_on_with "$tag" ", the latest release (to go to main instead: heel update --main)"
+  fi
 }
 
 if [[ ! -x $program ]]; then
@@ -47,9 +76,9 @@ if [[ ! -x $program ]]; then
   # installed yet, a note in there says so.
   [[ -d $program_dir/bin ]] || { mkdir "$program_dir/bin" && : >"$program_dir/bin/unused"; } 2>/dev/null || true
   status=0; HEEL_RAN="$here/install.sh${*:+ $*}" "$here/dashboard/fetch.sh" || status=$?
-  if [[ $status == [34] && $# -eq 0 ]] && to_release_first; then exec "$here/install.sh"; fi
   if [[ $status -ne 0 ]]; then
-    echo "note     nothing was installed or changed, as all of that needs the program" >&2
+    [[ " $* " == *" --dry-run "* ]] || without_program "$status" $#
+    echo "note     nothing was installed, and nothing outside of $here was changed: all of that needs the program" >&2
     exit 1
   fi
 fi

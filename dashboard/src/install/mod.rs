@@ -25,10 +25,12 @@ use crate::agents::claude_theme;
 use crate::ask::{go_on_as, herdr};
 use crate::installed::{self, Places};
 use crate::resume::Said;
+use crate::settings::logic::lines;
 use crate::start::Stop;
 use crate::{colors, herdr_config, settings, version};
 use logic::{Call, Found};
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::exit;
 
@@ -90,7 +92,7 @@ fn install(here: &str, to: &Places, call: &Call, said: &mut Said) -> Result<Last
     install.moves_old_projects();
     install.fits_the_program();
     install.fixed_colors()?;
-    install.settings();
+    install.settings()?;
     install.sidebar();
     install.herdrs_skill()?;
     data::lacks(to).iter().for_each(|lack| install.says(&view::lack(lack)));
@@ -284,21 +286,22 @@ impl Install<'_> {
 
     /// Older ones: Worker model was for leads too, a project's file has only its settings now, not its rules and "Next up", and
     /// Message color has no fixed colors.
-    fn settings(&mut self) {
-        if !self.changes_settings(&["carry"]) {
+    fn settings(&mut self) -> Result<(), Stop> {
+        if !self.changes_settings(&["carry"])? {
             self.says(view::SETTINGS_STAY);
         }
         for file in data::projects(self.to) {
-            if !self.changes_settings(&["--project", &data::project_of(&file), "tidy"]) {
+            if !self.changes_settings(&["--project", &data::project_of(&file), "tidy"])? {
                 self.says(&view::project_stays(file.display()));
             }
         }
+        Ok(())
     }
 
-    /// False if that didn't work, and it's said why. A dry run has nothing to say about it then.
-    fn changes_settings(&mut self, words: &[&str]) -> bool {
+    /// False if that didn't work, and it's said why. A dry run ends there, as it can't say what would be.
+    fn changes_settings(&mut self, words: &[&str]) -> Result<bool, Stop> {
         let words = [words, if self.dry { &["--dry-run"][..] } else { &[] }].concat();
-        let (told, wrong) = settings::told(&self.to.data.to_string_lossy(), &words);
+        let (told, wrong) = settings::told(&lines::text(self.to.data.as_os_str().as_bytes()), &words);
         for (is_warning, line) in told {
             if is_warning {
                 self.said.note(line);
@@ -306,9 +309,14 @@ impl Install<'_> {
                 self.said.adds(line);
             }
         }
-        let is_done = wrong.is_none();
-        wrong.into_iter().for_each(|why| self.said.note(why));
-        is_done || self.dry
+        match wrong {
+            None => Ok(true),
+            Some(why) if self.dry => Err(Stop(why, 1)),
+            Some(why) => {
+                self.said.note(why);
+                Ok(false)
+            }
+        }
     }
 
     /// herdr's config, only if the lines of an earlier Heel are in it: `heel sidebar` adds them.

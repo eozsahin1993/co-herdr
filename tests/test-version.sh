@@ -66,7 +66,7 @@ a_first_install_doesnt_wait_for_mains_program() {
   git -C "$clone" commit -q --allow-empty -m mine
   exits 1 "$clone/install.sh"; equals "$(branch)" main; [[ ! -e $HOME/.local/bin/heel ]] || fail "it installed something"
   git -C "$clone" reset -q --hard origin/main
-  passes "$clone/install.sh"; has "version  v0.1.0, the latest release, which has a program of its own"
+  passes "$clone/install.sh"; has "version  v0.1.0, the latest release (to go to main instead: heel update --main)"
   at "Heel 0.1.0"; equals "$(readlink "$HOME/.local/bin/heel")" "$clone/bin/heel"
   # One that is in use from another home stays.
   git -C "$clone" checkout -q main; new_home "$T/another home"
@@ -87,6 +87,9 @@ a_clone_in_use_from_another_home_is_not_moved() {
   has "was installed from before, so it stays on main"; lacks "version  "
   equals "$(branch) $(git -C "$clone" rev-parse HEAD)" "main $was"
   equals "$(readlink "$HOME/.local/bin/heel")" "$clone/bin/heel"
+  # Also once somebody has cleared what git ignores there, and something else than an install got the program again.
+  rm -r "$clone/dashboard/bin"; passes "$clone/dashboard/fetch.sh"; new_home "$T/home1"
+  passes "$clone/install.sh"; has "was installed from before, so it stays on main"; equals "$(branch)" main
   # Not from an install that couldn't get the program, as without a network: that has installed nothing.
   git clone -q "$source_repo" "$T/second"; new_home "$T/home2"
   HEEL_PANES_URL="file://$T/none" exits 1 "$T/second/install.sh" --main; has "nothing was installed"

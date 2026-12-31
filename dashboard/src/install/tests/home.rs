@@ -1,5 +1,6 @@
 //! What it does in the home folder, and with what is there already.
 
+use super::super::data;
 use super::super::Last;
 use super::*;
 
@@ -264,4 +265,34 @@ fn a_place_that_cant_be_made_stops_it() {
     assert_eq!(ended, Err(1));
     assert!(said.contains("install.sh: ~/.local"), "{said}");
     assert_ne!(ended, Ok(Last::Ends));
+}
+
+#[test]
+fn a_dry_run_ends_where_it_cant_say_what_would_be() {
+    let w = installed();
+    fs::create_dir_all(at(&w, "heel/settings.md")).unwrap();
+    let (ended, said) = heel(&w, &["--dry-run"]);
+    assert_eq!(ended, Err(1), "{said}");
+    assert!(said.contains("settings.md") && !said.contains("\nok       Heel"), "{said}");
+    assert!(says(&w, &[]).contains("note     your settings stay as they are for now"));
+}
+
+#[test]
+fn a_file_goes_onto_another_disk_as_it_is() {
+    let w = World::new();
+    w.write("old.md", "- Merge: me\n");
+    link(&w, "dotfiles/app.md", "link.md");
+    for name in ["old.md", "link.md"] {
+        data::copies(&at(&w, name), &at(&w, &format!("new-{name}"))).unwrap();
+    }
+    assert_eq!((read(&w, "new-old.md").as_str(), leads(&w, "new-link.md").as_str()), ("- Merge: me\n", "dotfiles/app.md"));
+    assert!(data::copies(&at(&w, "old.md"), &at(&w, "no/folder.md")).is_err());
+}
+
+#[test]
+fn a_project_can_have_a_name_in_no_encoding_at_all() {
+    use std::os::unix::ffi::OsStrExt;
+    let file = Path::new(std::ffi::OsStr::from_bytes(b"/x/caf\xe9.md"));
+    assert_eq!(crate::settings::logic::lines::bytes(&data::project_of(file)), b"caf\xe9");
+    assert_eq!(data::project_of(Path::new("/x/my web.site.md")), "my web.site");
 }

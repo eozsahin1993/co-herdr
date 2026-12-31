@@ -3,10 +3,12 @@
 use super::logic::{is_gone, is_gone_theme, settings_file, At, Found, Lack, THEME};
 use crate::ask::{self, git, github, has, herdr, processes, run_to_its_end, set};
 use crate::installed::Places;
+use crate::settings::logic::lines;
 use crate::system::{are_same, json, load, place_to_keep};
 use serde_json::Value;
 use std::fs::{self, File};
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
@@ -216,7 +218,7 @@ pub fn link_that_doesnt_count(to: &Places) -> Option<PathBuf> {
 /// The settings of projects in the place of long ago, each with its place of now.
 pub fn old_projects(to: &Places) -> Vec<(PathBuf, PathBuf)> {
     let old = files_in(&to.home.join(".claude/coordinator/projects"), ".md");
-    let new = |old: &Path| to.data.join("projects").join(name_of(old));
+    let new = |old: &Path| to.data.join("projects").join(old.file_name().unwrap_or_default());
     old.into_iter().filter(|old| old.exists()).map(|old| (old.clone(), new(&old))).collect()
 }
 
@@ -231,7 +233,15 @@ pub fn moves(old: &Path, new: &Path) -> io::Result<()> {
     if fs::rename(old, new).is_ok() {
         return Ok(());
     }
-    fs::copy(old, new).and_then(|_| fs::remove_file(old)).inspect_err(|_| drop(fs::remove_file(new)))
+    copies(old, new).and_then(|()| fs::remove_file(old)).inspect_err(|_| drop(fs::remove_file(new)))
+}
+
+/// A link stays one, as to a file that the user keeps elsewhere.
+pub fn copies(old: &Path, new: &Path) -> io::Result<()> {
+    match fs::read_link(old) {
+        Ok(to) => symlink(to, new),
+        Err(_) => fs::copy(old, new).map(drop),
+    }
 }
 
 pub fn projects(to: &Places) -> Vec<PathBuf> {
@@ -240,8 +250,9 @@ pub fn projects(to: &Places) -> Vec<PathBuf> {
     all
 }
 
+/// By its file, in the words of settings.sh, where a name can be in no encoding at all.
 pub fn project_of(file: &Path) -> String {
-    let name = name_of(file);
+    let name = lines::text(file.file_name().unwrap_or_default().as_bytes());
     name.strip_suffix(".md").unwrap_or(&name).to_owned()
 }
 

@@ -140,17 +140,42 @@ jobs:
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "Panes $program_key" \
             --notes "Heel's program, for the checkouts that have these sources. install.sh gets it by itself." \
             heel-* SHA256SUMS
-      # For whoever has no checkout yet to take the key from: the file `key` of the release panes-newest. Not if main has other sources
-      # by now, as its own run says that: this one may be late.
-      - name: Say which one is the newest
+
+  # For whoever has no checkout yet to take the key from: the file `key` of the release panes-newest. Not if main has other sources
+  # by now, as its own run says that: this one may be late. One after the other, and of those that wait only the last. The program is
+  # out by then, so this fails without a red run: the file only says an older one until the next time.
+  newest:
+    needs: publish
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    concurrency:
+      group: panes-newest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - shell: bash  # with pipefail
         run: |
-          key() { (source "$1/dashboard/binary.sh"; echo "$program_key"); }
+          key() { (source "$1/dashboard/binary.sh"; [[ -n $program_key ]] && echo "$program_key"); }
           git fetch --quiet --depth 1 origin main
           mkdir "$RUNNER_TEMP/main"
           git archive FETCH_HEAD dashboard agents | tar xf - -C "$RUNNER_TEMP/main"
           key . >key
-          if [[ $(key "$RUNNER_TEMP/main") != "$(cat key)" ]]; then echo "main has other sources by now"; exit 0; fi
+          newest=$(key "$RUNNER_TEMP/main")
+          if [[ $newest != "$(cat key)" ]]; then echo "main has other sources by now"; exit 0; fi
           gh release view panes-newest >/dev/null 2>&1 ||
             gh release create panes-newest --target "$GITHUB_SHA" --prerelease --title "Newest panes" \
               --notes "Which of the panes-… releases has the program of main: its key is in the file below."
-          gh release upload panes-newest key --clobber
+          # It takes the old file away first, so it may not end there.
+          for pause in 5 20 60 0; do
+            if gh release upload panes-newest key --clobber; then exit 0; fi
+            sleep "$pause"
+          done
+          exit 1

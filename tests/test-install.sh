@@ -192,7 +192,7 @@ without_the_program_it_says_what_to_do() {
   export HEEL_PANES_URL="file://$T/panes" HEEL_FETCH_PAUSE=0
   exits 1 "$clone/install.sh"
   in_words "Heel's program, which $clone/install.sh needs" "isn't published yet" "CI builds it within minutes" "$clone/dashboard/build.sh"
-  in_words "then run this again: $clone/install.sh." "nothing was installed or changed"
+  in_words "then run this again: $clone/install.sh." "nothing was installed, and nothing outside of $clone was changed"
   equals "$(snapshot)" "$before"; [[ -e $clone/dashboard/bin/unused ]] || fail "it counts as installed"
   # The words are looked at before anything is fetched, and are part of what to run again.
   exits 2 "$clone/install.sh" --dryrun; equals "$out" "usage: ./install.sh [--dry-run] [--main]"
@@ -553,6 +553,22 @@ an_install_from_before_0_4_0_goes_there_first() {
   done
 }
 
+# The command of before is gone with the version that its update has just got, so this can't wait for a program.
+from_before_0_4_0_it_needs_no_program() {
+  local before; had_before co-herdr; before=$(snapshot); rm -r "$T/panes"; export HEEL_FETCH_PAUSE=0
+  exits 1 "$clone/install.sh" --dry-run; has "isn't published yet"; equals "$(at)" v0.5.0
+  passes "$clone/install.sh"
+  has "version  v0.4.0 for now"; has "then run: heel update"; lacks "--main"; has "0.4.0 was here: "; lacks "nothing was installed"
+  equals "$(at)" v0.4.0; equals "$(snapshot)" "$before"; equals "$(in_bin "$clone")" ""
+  git -C "$clone" checkout -q main; passes "$clone/install.sh" --main; has "then run: heel update --main"; equals "$(at)" v0.4.0
+  # Nor on a machine that never gets a ready-made one.
+  git -C "$clone" checkout -q --detach v0.5.0; mkdir "$T/bin"; printf '#!/bin/sh\necho Plan9\n' >"$T/bin/uname"; chmod +x "$T/bin/uname"
+  PATH="$T/bin:$PATH" passes "$clone/install.sh"; has "0.4.0 was here: "; equals "$(at)" v0.4.0
+  git -C "$clone" checkout -q --detach v0.5.0; echo "# mine" >>"$clone/get.sh"
+  exits 1 "$clone/install.sh"; has "missing  0.4.0"; has "git -C $clone checkout v0.4.0 && $clone/install.sh && heel update"; has "nothing was installed"
+  equals "$(at)" v0.5.0; equals "$(snapshot)" "$before"
+}
+
 # Shortly before 0.4.0 main had the settings where they are now, and the old command.
 so_does_one_with_the_settings_in_the_new_place() {
   local before
@@ -655,6 +671,7 @@ check one_folder_for_both_is_no_link_into_itself
 check their_links_stay_and_a_dead_one_is_said
 check their_own_script_can_run_before_the_install_or_after_it
 check an_install_from_before_0_4_0_goes_there_first
+check from_before_0_4_0_it_needs_no_program
 check so_does_one_with_the_settings_in_the_new_place
 check on_main_it_says_how_to_get_back_there
 check a_copy_that_is_no_clone_says_so
