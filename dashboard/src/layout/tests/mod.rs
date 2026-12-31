@@ -471,6 +471,26 @@ fn what_herdr_doesnt_do_is_said() {
     cant(&w, &["claude", "/"], "herdr didn't list the panes: it ended with status 1, without a word");
 }
 
+/// Whoever gave up on it would leave a pane without a name, and the next run would open another one, or would leave the focus where a
+/// swap has put it.
+#[test]
+fn a_slow_herdr_is_waited_for() {
+    for late in ["pane split", "pane rename", "pane swap", "pane run"] {
+        let w = coordinator();
+        closed(&w, &["r"]);
+        change(&w, "claude", "focused", json!(true));
+        w.says("herdr-late", late);
+        assert_eq!(layout(), "opened report", "{late}");
+        assert_eq!(column(&w), "terminal report* usage*", "{late}");
+        assert_eq!(w.list("told").last().unwrap()["params"]["pane_id"], "claude", "{late}");
+        assert_eq!(only("settings"), "opened settings", "{late}");
+        assert_eq!(w.list("panes").len(), 5, "{late}");
+        changes(&w);
+        assert_eq!((layout(), only("settings")), ("all panes are there".to_owned(), "the settings pane is there".to_owned()));
+        unchanged(&w);
+    }
+}
+
 #[test]
 fn without_a_repository_the_screens_know_it() {
     let w = coordinator();

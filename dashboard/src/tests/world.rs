@@ -276,6 +276,14 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             _ => None,
         };
         let said = said.unwrap_or_else(|| panic!("not known here: {command} {args:?}"));
+        // `herdr-late`: it does what begins with that, and gives its answer only after 33 seconds.
+        if command == "herdr" && state.files.text("herdr-late").is_some_and(|late| args.join(" ").starts_with(&late)) {
+            let late = Duration::from_secs(33);
+            state.now += late.min(limit).as_secs_f64();
+            if limit < late {
+                return Some(Err(Why::TooLong(limit)));
+            }
+        }
         Some(Ok(End { status: Some(said.status), out: said.out.into_bytes(), words: said.words }))
     })?
 }
