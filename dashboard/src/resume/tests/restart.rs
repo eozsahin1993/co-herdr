@@ -400,6 +400,57 @@ fn one_that_is_open_elsewhere_by_then_doesnt_come_back_twice() {
     }
 }
 
+/// herdr says of both that they have it, before anything runs in either. Two on it would mix it up, but one has to come back.
+#[test]
+fn of_two_panes_with_one_conversation_exactly_one_comes_back() {
+    const NO: &str = "heel: web-coord: its conversation is open in another session too: close that one first";
+    let from = |here: &str, other: &str, what: &str| {
+        let w = ended();
+        another(&w, "read");
+        change(&w, here, json!({"runs": OURS}));
+        now_has(&w, other, what);
+        w.state().sets.insert("HERDR_PANE_ID", here.to_owned());
+        w
+    };
+    let all = NOBODY_THERE.map(|what| (what, true, true)).into_iter().chain(IN_ANOTHER);
+    for ((what, first, second), agent) in each_named(all) {
+        for (here, other, comes) in [("p1", "p2", first), ("p2", "p1", second)] {
+            let w = from(here, other, what);
+            change(&w, other, json!({"agent": agent}));
+            let began = w.state().now;
+            if comes {
+                becomes("web-coord", "c1");
+                assert_eq!(w.state().now, began, "{here} {what}: it has waited");
+            } else {
+                assert_eq!(leaves(&["web-coord", "--back", "c1"]), NO, "{here} {what}");
+            }
+        }
+    }
+    // The first one begins while the second one works out its options, so it wasn't to be seen before.
+    for resume in ["on", "off"] {
+        let w = from("p2", "p1", "read");
+        w.settings(&format!("- Resume: {resume}"));
+        w.after_each_call(|files| {
+            if files.text("calls").unwrap().contains("herdr pane read p1") {
+                files.change("panes", |panes| panes.iter_mut().for_each(|pane| pane["runs"] = json!(OURS)));
+            }
+        });
+        let said = leaves(&["web-coord", "--back", "c1"]);
+        assert!(said.ends_with(NO), "{resume}: {said}");
+    }
+    // The first one ends without it, so the second one goes on.
+    let w = from("p2", "p1", "read");
+    change(&w, "p1", json!({"runs": OURS}));
+    let mut looks = 0;
+    w.meanwhile(move |files| {
+        looks += 1;
+        if looks == 8 {
+            files.change("panes", |panes| panes.iter_mut().for_each(|pane| pane["runs"] = json!("")));
+        }
+    });
+    becomes("web-coord", "c1");
+}
+
 /// Its hook runs that when it's there.
 #[test]
 fn what_belongs_to_it_comes_once() {

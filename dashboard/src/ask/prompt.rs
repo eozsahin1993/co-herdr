@@ -4,7 +4,7 @@
 
 use super::processes::parents;
 use super::{herdr, output_within, run, Failed, Result, Why};
-use crate::shared::prompt::{is_only, is_space, is_waiting, Empty, Rows};
+use crate::shared::prompt::{is_only, is_space, Empty, Rows};
 use crate::time::now;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -99,11 +99,6 @@ pub fn last_line(pane: &str) -> Option<String> {
     let screen = herdr::screen(pane).ok()?;
     let mut lines = screen.lines().map(|line| line.trim_end_matches(is_space));
     lines.rfind(|line| !line.is_empty()).map(str::to_owned)
-}
-
-/// Whether that was typed there and the shell hasn't read it yet.
-pub fn has_waiting(pane: &str, command: &str) -> bool {
-    read(pane).is_some_and(|text| is_waiting(&text, command))
 }
 
 /// Whether all there is in it comes from herdr, which typed that command there, and got that answer: nothing else in view, or out of
@@ -222,7 +217,7 @@ fn is_at_end(seen: &Value) -> bool {
 }
 
 /// Its latest lines. One that goes over several rows is one line, as what is typed can end like a prompt in the last of them.
-fn read(pane: &str) -> Option<String> {
+pub fn read(pane: &str) -> Option<String> {
     let text = output_within(ANSWER, "herdr", &["pane", "read", pane, "--source", "recent-unwrapped", "--lines", "60"]).ok()?;
     Some(String::from_utf8_lossy(&text).into_owned())
 }

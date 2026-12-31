@@ -9,7 +9,7 @@ use crate::agents::{claude_starts, COORDINATORS};
 use crate::ask::prompt::{self, Opened};
 use crate::ask::{herdr, pause, processes};
 use crate::resume::logic::{found_nothing, is_open, Cant, Where};
-use crate::shared::prompt::{Empty, Rows};
+use crate::shared::prompt::{is_waiting, Empty, Rows};
 
 pub struct Move<'a> {
     pub who: &'a str,
@@ -65,10 +65,10 @@ impl Move<'_> {
     /// Whether it can start in the new one: with an empty prompt, or as it was when it had just opened. A prompt can also change by itself,
     /// as when the shell is through with a slow start. It has, if the focus never was there.
     pub fn is_free(&mut self) -> bool {
-        let Some(New { pane, as_opened }) = &mut self.new else { return false };
-        if self.empty.as_ref().is_some_and(|empty| prompt::is_empty(&pane.pane, empty)) || pane.looks_like(as_opened) {
+        if self.is_empty(true) {
             return true;
         }
+        let Some(New { pane, as_opened }) = &mut self.new else { return false };
         // Once the old one is closed, the focus can have come from there, so it says nothing any more.
         if self.old_closed || pane.was_used || !pane.settles() || pane.was_used {
             return false;
@@ -103,15 +103,20 @@ impl Move<'_> {
     /// Until the prompt in the old one is drawn, but only so long.
     pub fn awaits_prompt(&mut self) {
         for _ in 0..8 {
-            if self.is_old_empty() {
+            if self.is_empty(false) {
                 break;
             }
             self.waits();
         }
     }
 
-    fn is_old_empty(&self) -> bool {
-        self.empty.as_ref().is_some_and(|empty| prompt::is_empty(self.old, empty))
+    /// Whether the prompt is empty at this moment, in the new one or in the old one.
+    fn is_empty(&self, new: bool) -> bool {
+        let is = |pane: &str| self.empty.as_ref().is_some_and(|empty| prompt::is_empty(pane, empty));
+        match &self.new {
+            Some(New { pane, as_opened }) if new => is(&pane.pane) || pane.looks_like(as_opened),
+            _ => !new && is(self.old),
+        }
     }
 
     /// A short wait, in which the focus of the new one doesn't go unnoticed.
@@ -161,7 +166,8 @@ impl Move<'_> {
     fn starts_in(&mut self, new: bool) -> Result<(), No> {
         let mut no = No::Other;
         for _ in 0..10 {
-            if !(if new { self.is_free() } else { self.is_old_empty() }) {
+            let is_ready = if new { self.is_free() } else { self.is_empty(false) };
+            if !is_ready {
                 return Err(No::Typed);
             }
             match self.is_only_one() {
@@ -173,6 +179,12 @@ impl Move<'_> {
                     continue;
                 }
                 Err(cant) => return Err(No::Twice(cant)),
+            }
+            // That took a moment too, and what is typed by now would run together with ours. If only the prompt has changed, it can start
+            // later, but not before both were looked at again: to wait for a prompt takes long.
+            if !self.is_empty(new) {
+                no = No::Typed;
+                continue;
             }
             let pane = self.new.as_ref().filter(|_| new).map_or(self.old, |new| &new.pane.pane);
             let Err(failed) = herdr::start(self.who, COORDINATORS, pane, Some("60000"), &self.args) else { return Ok(()) };
@@ -191,7 +203,8 @@ impl Move<'_> {
         if !self.old_closed && self.has_come_up() {
             return Err(Cant::ComesUp(self.old.to_owned()));
         }
-        match self.talk.as_ref().map_or(Ok(false), |talk| is_open_elsewhere(talk, self.old, self.has_ended)) {
+        let is_open = |talk: &String| is_open_elsewhere(talk, self.old, self.has_ended, |pane| has_it(pane, talk, true));
+        match self.talk.as_ref().map_or(Ok(false), is_open) {
             Ok(false) => Ok(()),
             Ok(true) => Err(Cant::IsOpen),
             Err(failed) => Err(Cant::MayBeOpen(failed.to_string())),
@@ -203,7 +216,7 @@ impl Move<'_> {
     fn has_come_up(&self) -> bool {
         let is_coming = |front: Front| match self.has_ended {
             Some(_) => front.claude.is_some(),
-            None => !front.is_prompt() || self.had.is_some_and(|had| is_about_to(self.old, self.who, had)),
+            None => !front.is_prompt() || self.had.is_some_and(|had| is_about_to(self.old, &front, had)),
         };
         // Without an answer, herdr may not have started that pane yet. But one that is gone has nothing.
         Front::of(self.old).map_or_else(|| self.has_ended.is_none() && self.has_old() != Some(false), is_coming)
@@ -255,7 +268,37 @@ fn herdrs(who: &str, talk: &str) -> [String; 2] {
     [claude_starts::resume_command(talk), format!("heel resume {who} --back {talk}")]
 }
 
-/// Whether herdr has typed that there and the shell hasn't run it yet, as while it's still starting.
-pub fn is_about_to(pane: &str, who: &str, talk: &str) -> bool {
-    herdrs(who, talk).iter().any(|command| prompt::has_waiting(pane, command))
+/// Whether herdr has typed a command there that brings that conversation back, and the shell hasn't run it yet, as while it's still
+/// starting: Claude Code's own, or ours, under whatever name, if that counts. A shell can clear its screen before it reads what was typed.
+/// So where none is to be seen, a new shell may still have one, and an old one hasn't. Nor has any if herdr is set not to type them. None
+/// if it can't be told.
+fn has_yet_to_run(pane: &str, front: &Front, talk: &str, ours_counts: bool) -> Option<bool> {
+    let text = prompt::read(pane).unwrap_or_default();
+    let plain = is_waiting(&text, &claude_starts::resume_command(talk), "");
+    let ours = is_waiting(&text, "heel resume ", &format!(" --back {talk}"));
+    match (plain, ours) {
+        (None, None) if !herdr::brings_back() => Some(false),
+        (None, None) => front.has_new_shell(),
+        (plain, ours) => Some(plain == Some(true) || ours == Some(true) && ours_counts),
+    }
+}
+
+/// The same for the pane that it had itself, where all of them count.
+pub fn is_about_to(pane: &str, front: &Front, talk: &str) -> bool {
+    has_yet_to_run(pane, front, talk, true) == Some(true)
+}
+
+/// Whether that conversation is open in another pane that herdr says it of, or about to be. herdr says so from the moment when it brings
+/// a pane back, before anything runs there, and goes on saying it until a Claude has come and gone. So where only a shell is, nobody has it,
+/// unless herdr's command waits there. One that was sent to the background is known by its process. And where our `--back` is at it, or
+/// waits, that counts if `ours_counts`. In doubt, it's open.
+pub fn has_it(pane: &str, talk: &str, ours_counts: bool) -> bool {
+    let Some(front) = Front::of(pane) else { return true }; // herdr types it there as soon as it starts that pane
+    if front.claude.is_none() && front.is_this() {
+        return false; // typed in that very pane, so nothing else goes on there
+    }
+    if front.claude.is_none() && front.brings_back(talk) {
+        return ours_counts;
+    }
+    !front.is_prompt() || has_yet_to_run(pane, &front, talk, ours_counts) != Some(false)
 }

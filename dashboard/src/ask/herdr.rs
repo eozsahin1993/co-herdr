@@ -650,6 +650,16 @@ pub fn config() -> Option<String> {
     Some(String::from_utf8_lossy(&fs::read(config_path()).ok()?).into_owned())
 }
 
+/// Whether it types the commands into its panes that bring back what ran there, when it starts. It does unless its config says no, and
+/// has nothing wrong in it, as herdr goes by its defaults then. It has read that when it started, so a change since then doesn't show.
+pub fn brings_back() -> bool {
+    let is_no = |line: &str| {
+        let set = line.split('#').next().and_then(|line| line.split_once('='));
+        set.is_some_and(|(name, value)| name.trim().ends_with("resume_agents_on_restore") && value.trim() == "false")
+    };
+    !config().unwrap_or_default().lines().any(is_no) || accepts(&config_path()).is_err()
+}
+
 /// Whether the herdr that is installed has a theme of that name, asked once for each name: `herdr config
 /// check` names those it doesn't know. If it can't be asked, the theme counts as one that it has.
 pub fn has_theme(name: &str) -> bool {
@@ -693,6 +703,28 @@ fn width_in(config: &str) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_types_the_commands_that_bring_back_unless_its_config_says_no() {
+        let w = crate::world::World::new();
+        assert!(brings_back());
+        for (config, does) in [
+            ("[session]\nresume_agents_on_restore = false\n", false),
+            ("[session]\r\n  resume_agents_on_restore=false  # not here\r\n", false),
+            ("session.resume_agents_on_restore = false", false),
+            ("[session]\nresume_agents_on_restore = true\n", true),
+            ("# resume_agents_on_restore = false\n", true),
+            ("[session]\nresume_agents_on_restore = true # not false\n", true),
+            ("[theme]\nname = \"nord\"\n", true),
+        ] {
+            w.write(".config/herdr/config.toml", config);
+            assert_eq!(brings_back(), does, "{config}");
+        }
+        // Such as one that says it twice, or in another table.
+        w.write(".config/herdr/config.toml", "[theme]\nresume_agents_on_restore = false\n");
+        w.says("config-problem", "unknown config key theme.resume_agents_on_restore; ignoring key");
+        assert!(brings_back());
+    }
 
     #[test]
     fn who_is_attached_and_from_where() {

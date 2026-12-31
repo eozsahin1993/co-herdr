@@ -44,6 +44,84 @@ fn had(id: &str) -> Value {
     json!({"agent_session": {"agent": "claude", "value": id}})
 }
 
+/// The pane p2, elsewhere, of which herdr says the same conversation as of p1. As it says it of each pane that it brings back, also
+/// before anything runs there.
+fn another(w: &World, what: &str) {
+    let folder = space(w, "w5", "fix/x");
+    pane(w, "p2", "w5", &folder, had("c1"));
+    now_has(w, "p2", what);
+}
+
+/// The agent that herdr 0.9.5 names in a pane that it brings back: Claude for the first half second of its shell, then none, until
+/// it sees one run there.
+const NAMED: [Option<&str>; 2] = [Some("claude"), None];
+
+const OURS: &str = "heel resume web-coord --back c1";
+/// Of a session that has another name, but the same conversation, as after /resume there.
+const GENERALS: &str = "heel resume web-general --back c1";
+
+/// What is there now: a new shell that has `read` herdr's command, or has yet to read `plain`, herdr's own one, a `lead's`, `ours` or the
+/// `general's`. Or it shows nothing of it: a `greeting`, a `prompt` or `blank`, or its screen is `unreadable`. In an `old shell`, too. Or
+/// the last two run, or `claude`, or `another program`. It's `unknown` if herdr can't tell.
+fn now_has(w: &World, id: &str, what: &str) {
+    let runs = |runs: &str| change(w, id, json!({"runs": runs}));
+    let screen = format!("screen-{id}");
+    let shows = |text: &str| w.says(&screen, &format!("{text}\n"));
+    change(w, id, json!({"shell": if what == "old shell" { 101 } else { 102 }}));
+    w.says("new-shell", "102");
+    match what {
+        "read" => shows(&format!("me@mac app % {OURS}\nheel: it's open\nme@mac app % ")),
+        "read, and runs" => shows(&format!("me@mac app % {OURS}")),
+        "of another chat" => shows("me@mac app % ls\nheel resume web-coord --back c2"),
+        "plain" => shows("claude --resume c1"),
+        "lead's" => shows("claude --resume c1 --model opus\nLast login: today"),
+        "ours" => shows(&format!("{OURS}\nLast login: today")),
+        "general's" => shows(&format!("{GENERALS}\nLast login: today")),
+        "ours runs" => runs(OURS),
+        "general's runs" => runs(GENERALS),
+        "claude" => runs_claude(w, id, "idle", &["--resume", "c1"]),
+        "another program" => runs("vi notes"),
+        "unknown" => w.says("no-front", id),
+        "greeting" | "old shell" => shows("Welcome to zsh"),
+        "prompt" => shows("me@mac app % "),
+        "blank" => shows(""),
+        "unreadable" => {
+            w.without(&screen);
+            drop(w.list(&screen)); // that is no file
+        }
+        _ => panic!("{what}"),
+    }
+}
+
+fn each_named<T: Copy>(all: impl IntoIterator<Item = T>) -> impl Iterator<Item = (T, Option<&'static str>)> {
+    all.into_iter().flat_map(|one| NAMED.map(|agent| (one, agent)))
+}
+
+/// herdr's config, for a start of Claude by Heel alone.
+const BRINGS_NONE_BACK: &str = "[session]\nresume_agents_on_restore = false # Heel does\n";
+
+/// Where only a shell is left: the other one has ended already, or never came up.
+const NOBODY_THERE: [&str; 2] = ["read", "old shell"];
+
+/// Of our own two, that in p1 comes back beside each of these, and that in p2.
+const IN_ANOTHER: [(&str, bool, bool); 15] = [
+    ("ours", true, false),
+    ("ours runs", true, false),
+    ("general's", true, false),
+    ("general's runs", true, false),
+    ("read, and runs", true, false),
+    ("plain", false, false),
+    ("lead's", false, false),
+    ("claude", false, false),
+    ("another program", false, false),
+    ("unknown", false, false),
+    ("of another chat", false, false),
+    ("greeting", false, false),
+    ("prompt", false, false),
+    ("blank", false, false),
+    ("unreadable", false, false),
+];
+
 fn change(w: &World, id: &str, more: Value) {
     let mut panes = w.list("panes");
     let pane = panes.iter_mut().find(|pane| pane["pane_id"] == id).unwrap();
@@ -421,6 +499,55 @@ fn a_conversation_open_elsewhere_is_left_alone() {
     w.with("no-ps");
     has(&leaves(&[]), &["web-coord: can't tell whether its conversation is open in another session too, so it was left alone: "]);
     untouched(&w);
+}
+
+/// herdr goes on saying it of a pane where no Claude ever came up. That one keeps the conversation from nobody.
+#[test]
+fn a_pane_that_only_had_it_doesnt_count() {
+    for (what, agent) in each_named(NOBODY_THERE) {
+        let w = ended();
+        another(&w, what);
+        change(&w, "p2", json!({"agent": agent}));
+        has(&passes(&[]), &["web-coord: back, with its conversation"]);
+    }
+    // Where herdr is set not to bring any back, nothing is to come that isn't to be seen.
+    // With something wrong in its config, herdr doesn't go by that.
+    for (what, problem, is_there) in [
+        ("prompt", "", false),
+        ("blank", "", false),
+        ("plain", "", true),
+        ("claude", "", true),
+        ("blank", "config parse error; using defaults", true),
+    ] {
+        let w = ended();
+        another(&w, what);
+        w.write(".config/herdr/config.toml", BRINGS_NONE_BACK);
+        if !problem.is_empty() {
+            w.says("config-problem", problem);
+        }
+        assert_eq!(heel_resume(&[]).0 == Last::Ends(0), !is_there, "{what}");
+    }
+    // Nor if this is typed there.
+    let w = ended();
+    another(&w, "greeting");
+    change(&w, "p2", json!({"runs": "heel resume web-coord"}));
+    w.state().sets.insert("HERDR_PANE_ID", "p2".to_owned());
+    w.state().group = 200;
+    has(&passes(&["web-coord"]), &["web-coord: back, with its conversation"]);
+    // Without ps, nobody knows how old a shell is.
+    let unknown = each_named(["old shell"]).map(|(what, agent)| (what, agent, "no-ps"));
+    for (what, agent, ps) in each_named(IN_ANOTHER.map(|(what, ..)| what)).map(|(what, agent)| (what, agent, "")).chain(unknown) {
+        let w = ended();
+        w.with(ps);
+        another(&w, what);
+        change(&w, "p2", json!({"agent": agent}));
+        assert_eq!(
+            leaves(&[]),
+            "web-coord: its conversation is open in another session too: close that one first",
+            "{what} {agent:?}"
+        );
+        untouched(&w);
+    }
 }
 
 #[test]

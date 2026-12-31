@@ -312,6 +312,86 @@ fn nor_what_is_typed_while_it_comes_back() {
     beside(&w, &said, "p1");
 }
 
+/// herdr's calls below the one that begins like that. None until then.
+fn herdrs_calls(calls: &str, below: &str) -> Option<Vec<String>> {
+    let calls = calls.split_once(below)?.1.split_once('\n')?.1.lines();
+    Some(calls.filter(|call| call.starts_with("herdr ")).map(str::to_owned).collect())
+}
+
+/// Lets something happen behind the first of herdr's calls below that one, in the next world behind the second one, and so on, until it
+/// comes behind the last one before the start, where nothing sees it. `happens` prepares the world, with what tells that it's time, and
+/// `then` looks at how that `heel resume` ended.
+fn at_each_look(below: &'static str, happens: impl Fn(&World, Box<dyn Fn(&Files) -> bool>), then: impl Fn(&Last, &str)) {
+    for at in 1.. {
+        let w = ended();
+        happens(
+            &w,
+            Box::new(move |files| herdrs_calls(&files.text("calls").unwrap(), below).is_some_and(|calls| calls.len() == at)),
+        );
+        let (last, said) = heel_resume(&[]);
+        let calls = herdrs_calls(&(calls(&w, "").join("\n") + "\n"), below).unwrap();
+        if calls.iter().position(|call| call.starts_with("herdr agent start")) == Some(at) {
+            assert!(at > 6, "it can't have looked twice: {calls:#?}");
+            return;
+        }
+        assert!(at < calls.len(), "it never started: {said}\n{calls:#?}");
+        then(&last, &said);
+    }
+}
+
+/// How a pane is opened as it couldn't learn how a prompt looks.
+const OPENED: &str = "herdr pane close p2\nherdr pane split";
+
+#[test]
+fn nor_what_is_typed_between_two_looks() {
+    for (prompt, below, pane) in [("% {}", "herdr pane close p2", "p1"), ("> {}", OPENED, "p2")] {
+        at_each_look(
+            below,
+            |w, is_then| {
+                w.says("prompt", prompt);
+                w.after_each_call(move |files| {
+                    if is_then(files) {
+                        set(files, pane, &json!({"typed": "rm -r build", "focused": true}));
+                    }
+                });
+            },
+            |_, said| has(said, &["something may be typed"]),
+        );
+    }
+}
+
+/// A prompt that draws itself again is waited for. All else is looked at after that wait.
+#[test]
+fn a_prompt_can_change_between_two_looks() {
+    const CHANGED: &str = "web > {}";
+    for opens_elsewhere in [false, true] {
+        at_each_look(
+            OPENED,
+            |w, is_then| {
+                w.says("prompt", "> {}");
+                let file = elsewhere(w, HAS_C2);
+                w.after_each_call(move |files| {
+                    if is_then(files) {
+                        files.put("prompt", CHANGED);
+                    }
+                });
+                w.meanwhile(move |files| {
+                    if opens_elsewhere && files.text("prompt").as_deref() == Some(CHANGED) {
+                        fs::write(&file, HAS_C1).unwrap();
+                    }
+                });
+            },
+            |last, said| {
+                if opens_elsewhere {
+                    has(said, &["its conversation is open in another session too"]);
+                } else {
+                    assert_eq!(*last, Last::Ends(0), "{said}");
+                }
+            },
+        );
+    }
+}
+
 #[test]
 fn nor_what_is_typed_to_its_claude_meanwhile() {
     let w = plain("idle");
@@ -468,6 +548,56 @@ fn nor_does_it_start_beside_what_the_shell_has_yet_to_read() {
     }
 }
 
+/// It can also clear its screen while it starts, so that nothing is seen of it. After a minute it has surely read it.
+#[test]
+fn nor_beside_a_new_shell_that_shows_nothing_of_it() {
+    for (shows, agent) in each_named(["", "Welcome to zsh\n", "me@mac web-coord % \n"]) {
+        let new = || {
+            let w = ended();
+            change(&w, "p1", json!({"agent": agent}));
+            w.says("screen-p1", shows);
+            w.says("new-shell", "100");
+            w
+        };
+        // With herdr's setting not to bring any back, it hasn't typed anything.
+        for typed in [&[][..], &["--after-restart"]] {
+            let w = new();
+            w.write(".config/herdr/config.toml", BRINGS_NONE_BACK);
+            let began = w.state().now;
+            has(&passes(typed), &["web-coord: back, with its conversation"]);
+            assert!(w.state().now - began < 5.0, "it has waited");
+        }
+        let w = new();
+        has(&leaves(&[]), &[IS_TYPED]);
+        not_called(&w, &["pane split", "agent start"]);
+        w.without("new-shell");
+        has(&passes(&[]), &["web-coord: back, with its conversation"]);
+        // Where that can't be told, it doesn't keep it from coming back in its own pane.
+        let w = new();
+        w.with("no-ps");
+        has(&passes(&[]), &["web-coord: back, with its conversation"]);
+        // After a restart it waits, until it's there or that minute is over.
+        for (comes, said) in
+            [(true, "web-coord: already complete, left alone"), (false, "web-coord: back, with its conversation")]
+        {
+            let w = new();
+            let mut looks = 0;
+            w.meanwhile(move |files| {
+                looks += 1;
+                if looks == 10 && comes {
+                    set(files, "p1", &is_back());
+                } else if looks == 10 {
+                    assert!(!has_split(files, 1));
+                    files.remove("new-shell");
+                }
+            });
+            has(&passes(&["--after-restart"]), &[said]);
+            assert_eq!(w.called("herdr agent start") == 0, comes);
+            not_called(&w, &["notification show"]);
+        }
+    }
+}
+
 /// Then it's there a second time, behind the prompt, which can have something on the right. And Claude Code can say the same when it ends.
 #[test]
 fn what_the_shell_has_read_keeps_no_one_from_coming_back() {
@@ -537,6 +667,21 @@ fn nor_in_the_pane_it_had() {
     w.meanwhile(move |files| {
         if has_called(files, "herdr agent start") > 0 {
             fs::write(&file, HAS_C1).unwrap();
+        }
+    });
+    has(&leaves(&[]), &["web-coord: its conversation is open in another session too: close that one first"]);
+    assert_eq!(starts(&w), 1);
+}
+
+/// herdr's own command can come up there too, in a pane that only had it until then.
+#[test]
+fn nor_when_herdr_brings_it_back_elsewhere() {
+    let w = ended();
+    another(&w, "read");
+    name_is_taken(&w, 1);
+    w.meanwhile(move |files| {
+        if has_called(files, "herdr agent start") > 0 {
+            files.put("screen-p2", OURS);
         }
     });
     has(&leaves(&[]), &["web-coord: its conversation is open in another session too: close that one first"]);

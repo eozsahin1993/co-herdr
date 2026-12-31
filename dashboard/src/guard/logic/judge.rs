@@ -357,7 +357,8 @@ impl Reader<'_> {
     /// A merge on GitHub: whether each of these commits may be is looked up if nothing else is refused.
     fn gh(&mut self, words: Words) {
         // gh pr -R o/r merge is the same as gh pr merge -R o/r.
-        let (mut all, mut words) = (words.0.iter(), Vec::new());
+        let mut all = words.0.iter();
+        let mut words: Vec<Text> = all.next().into_iter().cloned().collect(); // its name stays, whatever it looks like
         while let Some(word) = all.next() {
             if is_one_of(word, &["-R", "--repo"]) {
                 all.next();
@@ -398,6 +399,7 @@ impl Reader<'_> {
             let parts: Vec<&[u8]> = word.rsplit(|&c| c == b'/').take(4).collect();
             merges |= is_rest && matches!(parts[..], [b"merge", _, b"pulls", _]);
             merges |= is_graphql
+                && !is_variable(word)
                 && has(word, &["mutation"])
                 && has(word, &["mergePullRequest", "enablePullRequestAutoMerge", "enqueuePullRequest"]);
         }
@@ -474,6 +476,13 @@ impl Reader<'_> {
             }
         }
     }
+}
+
+/// Whether that is a variable for graphql, as `body=...` after -f: what it does is only in `query=...`, so a text there merges nothing.
+fn is_variable(word: &[u8]) -> bool {
+    let long = value_of(word, "--raw-field").or(value_of(word, "--field"));
+    let field = long.or(word.strip_prefix(b"-f")).or(word.strip_prefix(b"-F")).unwrap_or(word);
+    assignment(field).is_some_and(|(name, _)| name != b"query")
 }
 
 /// Of what is pushed: `:<branch>`, which takes one away, or a tag, by its place or by its name, such as app-v1.0.0-rc.8.

@@ -145,6 +145,7 @@ beforehand what to run, and herdr starts it once, complete:
   or that waited for a background job, goes on by itself. One that you were chatting with waits for you.
 - **A coordinator or a general session:** `heel resume <name> --back <conversation>`. That reads the project's settings as they are
   then, and becomes the Claude itself. Its hook opens the dashboard, and has the coordinator do its start routine.
+  Where two panes had the same conversation, one goes on with it, and the other says that it's open there.
 
 With the setting `Resume` off, that command becomes the plain Claude, and nobody goes on by themselves. A lead always comes back with its hook, as
 without that nobody would see what you write to it. Should one lack it after all, `may-merge.sh` says so.

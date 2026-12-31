@@ -174,10 +174,7 @@ impl Process {
     /// it's asked about an effort.
     pub fn in_front(info: &Value) -> Option<Process> {
         let of = |one: &Value| {
-            let words: Vec<String> = match &one["argv"] {
-                Value::Array(words) => words.iter().filter_map(|word| Some(word.as_str()?.to_owned())).collect(),
-                _ => one["cmdline"].as_str().unwrap_or_default().split(' ').map(str::to_owned).collect(),
-            };
+            let words = Process::words(one);
             let is_claude = words.iter().take(2).any(|word| word.rsplit('/').next() == Some("claude"));
             let cwd = one["cwd"].as_str().unwrap_or_default().to_owned();
             (is_claude && !words.iter().any(|word| word == "-p")).then_some(Process { pid: one["pid"].as_i64()?, words, cwd })
@@ -185,6 +182,14 @@ impl Process {
         let mut all: Vec<Process> = info["foreground_processes"].as_array()?.iter().filter_map(of).collect();
         let first = all.iter().position(|one| info["foreground_process_group_id"] == one.pid).unwrap_or(0);
         (first < all.len()).then(|| all.swap_remove(first))
+    }
+
+    /// What a process was started with, by what herdr says of it.
+    pub fn words(one: &Value) -> Vec<String> {
+        match &one["argv"] {
+            Value::Array(words) => words.iter().filter_map(|word| Some(word.as_str()?.to_owned())).collect(),
+            _ => one["cmdline"].as_str().unwrap_or_default().split(' ').map(str::to_owned).collect(),
+        }
     }
 
     /// Whether it was started as a coordinator or a general session, with all its options.
@@ -200,9 +205,10 @@ impl Process {
     }
 }
 
-/// Whether another live Claude Code has that conversation open, and not the one in that pane, or that process. Fails if nobody is known
-/// to and someone can't be asked: then leave the conversation alone, as two sessions on one would mix it up.
-pub fn is_open_elsewhere(id: &str, pane: &str, process: Option<i64>) -> Result<bool> {
+/// Whether another live Claude Code has that conversation open, and not the one in that pane, or that process. Of another pane that
+/// herdr says it of, `has_it` tells whether it's so. Fails if nobody is known to and someone can't be asked: then leave the conversation
+/// alone, as two sessions on one would mix it up.
+pub fn is_open_elsewhere(id: &str, pane: &str, process: Option<i64>, has_it: impl Fn(&str) -> bool) -> Result<bool> {
     let its_files = match fs::read_dir(crate::home().join(SESSIONS)).and_then(Iterator::collect::<io::Result<Vec<_>>>) {
         Ok(files) => files.into_iter().map(|file| file.path()).collect(),
         Err(error) if error.kind() == io::ErrorKind::NotFound => vec![],
@@ -211,7 +217,8 @@ pub fn is_open_elsewhere(id: &str, pane: &str, process: Option<i64>) -> Result<b
     // Next to them are others, with keys: those are none of ours to read.
     let its_files = its_files.iter().filter(|file| file.extension().is_some_and(|end| end == "json"));
     let mut unknown = None;
-    for has in std::iter::once_with(|| is_in_pane(id, pane)).chain(its_files.map(|file| is_in_process(id, file, process))) {
+    for has in std::iter::once_with(|| is_in_pane(id, pane, has_it)).chain(its_files.map(|file| is_in_process(id, file, process)))
+    {
         match has {
             Ok(true) => return has,
             Ok(false) => {}
@@ -224,9 +231,13 @@ pub fn is_open_elsewhere(id: &str, pane: &str, process: Option<i64>) -> Result<b
 /// Where Claude Code has a file for each of its processes that runs.
 const SESSIONS: &str = ".claude/sessions";
 
-/// Whether herdr knows that conversation in another pane than that one.
-fn is_in_pane(id: &str, but: &str) -> Result<bool> {
-    let has = |other: &Value| other["pane_id"] != but && other["agent"] == "claude" && other["agent_session"]["value"] == id;
+/// Whether herdr knows that conversation in another pane than that one, and it's there. Also where herdr names no agent: in a pane
+/// that it brings back it names one for the first half second of the shell only, and then once Claude runs.
+fn is_in_pane(id: &str, but: &str, has_it: impl Fn(&str) -> bool) -> Result<bool> {
+    let says = |other: &Value| {
+        other["pane_id"] != but && other["agent_session"]["agent"] == "claude" && other["agent_session"]["value"] == id
+    };
+    let has = |other: &Value| says(other) && has_it(other["pane_id"].as_str().unwrap_or_default());
     let panes = herdr::ask_or_run("pane.list", json!({}), &["pane", "list"])?;
     let panes = panes["panes"].as_array().ok_or_else(|| Failed::new("herdr pane list", Why::Odd))?;
     Ok(panes.iter().any(has))
@@ -449,12 +460,15 @@ mod tests {
         talk(&w, "a1", folder, 100, &[named("app"), told("the brief"), link(7)]);
         w.write(".claude/sessions/21.json", r#"{"pid": 21, "sessionId": "a1"}"#);
         w.runs(21, 1, "claude --name app");
-        assert_eq!(is_open_elsewhere("a1", "w1:p1", None), Ok(true));
+        assert_eq!(is_open_elsewhere("a1", "w1:p1", None, |_| true), Ok(true));
 
         w.write(".claude/sessions/21.json", r#"{"pid": 21, "sessionId": "a2"}"#);
         talk(&w, "a2", folder, 200, &[told("/clear"), link(8)]);
         latest("a1");
-        assert_eq!((is_open_elsewhere("a1", "w1:p1", None), is_open_elsewhere("a2", "w1:p1", None)), (Ok(false), Ok(true)));
+        assert_eq!(
+            (is_open_elsewhere("a1", "w1:p1", None, |_| true), is_open_elsewhere("a2", "w1:p1", None, |_| true)),
+            (Ok(false), Ok(true))
+        );
         talk(&w, "a2", folder, 200, &[told("/clear"), link(8), named("app")]);
         latest("a2");
         // Each has only its own: who wants all of a session has to know both ids.
@@ -549,6 +563,7 @@ mod tests {
             w.list("panes").push(json!({"pane_id": pane, "agent": kind, "agent_session": {"agent": kind, "value": id}}));
         }
         w.list("panes").push(json!({"pane_id": "w4:p1"}));
+        w.list("panes").push(json!({"pane_id": "w5:p1", "agent_session": {"agent": "claude", "value": "a7"}}));
         for (pid, id) in [(21, "a3"), (22, "a4"), (23, "a5")] {
             w.write(&format!(".claude/sessions/{pid}.json"), &json!({"pid": pid, "sessionId": id}).to_string());
         }
@@ -558,12 +573,14 @@ mod tests {
             ("a1", "w1:p1", None, false),
             ("a1", "w2:p1", None, true),
             ("a2", "w1:p1", None, false),
+            ("a7", "w1:p1", None, true),
+            ("a7", "w5:p1", None, false),
             ("a3", "w1:p1", None, true),
             ("a3", "w1:p1", Some(21), false),
             ("a4", "w1:p1", None, false),
             ("a5", "w1:p1", None, false),
         ] {
-            assert_eq!(is_open_elsewhere(id, pane, process), Ok(open), "{id} {pane} {process:?}");
+            assert_eq!(is_open_elsewhere(id, pane, process, |_| true), Ok(open), "{id} {pane} {process:?}");
         }
     }
 
@@ -571,7 +588,7 @@ mod tests {
     #[test]
     fn whether_it_is_open_can_be_unknown() {
         let w = World::new();
-        let open = |id: &str| is_open_elsewhere(id, "w1:p1", Some(20)).map_err(|failed| failed.to_string());
+        let open = |id: &str| is_open_elsewhere(id, "w1:p1", Some(20), |_| true).map_err(|failed| failed.to_string());
         let unknown = |id: &str, why: &str| {
             let said = open(id).unwrap_err();
             assert!(said.starts_with(why), "{id}: {said}");

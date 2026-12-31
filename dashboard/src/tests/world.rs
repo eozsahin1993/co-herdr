@@ -96,6 +96,8 @@ pub struct State {
     pub made: HashMap<String, i64>,
     /// What happens in each moment that the program waits: see World::meanwhile.
     meanwhile: Option<Happens>,
+    /// And after each command of herdr's: see World::after_each_call.
+    after_each_call: Option<Happens>,
 }
 
 type Happens = Box<dyn FnMut(&mut Files)>;
@@ -282,6 +284,7 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
                         herdr::records(&state.files, &here.folder, name, text, &state.stamp());
                     }
                 }
+                state.is_called();
                 said
             }
             // herdr with another environment: with that file as its config, which is kept in `checked`, or another session of it.
@@ -320,6 +323,11 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             }
             // `no-ps`: it's not on the PATH.
             ("ps", _) if state.files.has("no-ps") => return Some(Err(Why::NotThere)),
+            // `new-shell`: the number of one that has only just started.
+            ("ps", ["-o", "etime=", "-p", process]) => {
+                let is_new = state.files.text("new-shell").is_some_and(|new| new.trim_end() == *process);
+                Some(Said::text(if is_new { "   00:59\n" } else { "2-00:01:00\n" }))
+            }
             ("ps", ["-p", process, "-o", "args="]) => {
                 let its = state.processes.iter().find(|(pid, ..)| pid.to_string() == *process);
                 Some(its.map_or_else(|| Said::fails(1, ""), |(.., args)| Said::text(&format!("{args}\n"))))
@@ -442,6 +450,14 @@ impl State {
         if let Some(mut happens) = self.meanwhile.take() {
             happens(&mut self.files);
             self.meanwhile = Some(happens);
+        }
+    }
+
+    /// herdr has done what it was told.
+    fn is_called(&mut self) {
+        if let Some(mut happens) = self.after_each_call.take() {
+            happens(&mut self.files);
+            self.after_each_call = Some(happens);
         }
     }
 
@@ -791,6 +807,7 @@ impl World {
             git: vec![],
             made: HashMap::new(),
             meanwhile: None,
+            after_each_call: None,
         };
         let place = Box::leak(Box::new(Place::new(data, true)));
         let here = Here { folder, data, place, state: Rc::new(RefCell::new(state)), jobs: Rc::default() };
@@ -831,6 +848,11 @@ impl World {
     /// From now on that happens in each moment that the program waits: someone types, or a program starts.
     pub fn meanwhile(&self, happens: impl FnMut(&mut Files) + 'static) {
         self.state().meanwhile = Some(Box::new(happens));
+    }
+
+    /// The same after each command of herdr's, for what comes between two looks that the program doesn't wait between.
+    pub fn after_each_call(&self, happens: impl FnMut(&mut Files) + 'static) {
+        self.state().after_each_call = Some(Box::new(happens));
     }
 
     /// Its home folder.
