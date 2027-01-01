@@ -38,13 +38,29 @@ pub fn folder_alone(folder: &Path) -> Option<Alone> {
         let status = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
         status != 0 && io::Error::last_os_error().kind() == io::ErrorKind::WouldBlock
     };
-    let is_ours = (0..20).any(|tries| {
+    is_soon(|| !is_taken()).then_some(Alone { _locked: Some(file) })
+}
+
+/// The same for a clone of Heel's, before anything changes in it. The git of an update that was killed goes on without that one's lock,
+/// so git's own counts too. But not an old one, as a git that was killed itself leaves that for good.
+pub fn clone_alone(clone: &Path) -> Option<Alone> {
+    const MOVES: Duration = Duration::from_secs(120);
+    let alone = folder_alone(clone)?;
+    let is_moving = || {
+        let at = clone.join(".git/index.lock").symlink_metadata().and_then(|lock| lock.modified());
+        at.is_ok_and(|at| at.elapsed().is_ok_and(|age| age < MOVES))
+    };
+    is_soon(|| !is_moving()).then_some(alone)
+}
+
+/// Within a second.
+fn is_soon(is_so: impl Fn() -> bool) -> bool {
+    (0..20).any(|tries| {
         if tries > 0 {
             thread::sleep(Duration::from_millis(50));
         }
-        !is_taken()
-    });
-    is_ours.then_some(Alone { _locked: Some(file) })
+        is_so()
+    })
 }
 
 /// A tenth of a second apart.
@@ -556,6 +572,24 @@ mod tests {
         drop(ours);
         assert!(folder_alone(&folder).is_some());
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_git_that_goes_on_by_itself_has_the_clone_too() {
+        let w = World::new();
+        let clone = w.folder().join("clone");
+        fs::create_dir_all(clone.join(".git")).unwrap();
+        let lock = fs::File::create(clone.join(".git/index.lock")).unwrap();
+        assert!(clone_alone(&clone).is_none() && folder_alone(&clone).is_some());
+        // Of one that was killed, and from before the clock was set back.
+        let now = std::time::SystemTime::now();
+        for at in [now - Duration::from_secs(180), now + Duration::from_secs(3600)] {
+            lock.set_modified(at).unwrap();
+            assert!(clone_alone(&clone).is_some());
+        }
+        fs::remove_file(clone.join(".git/index.lock")).unwrap();
+        let ours = clone_alone(&clone);
+        assert!(ours.is_some() && clone_alone(&clone).is_none());
     }
 
     /// One that doesn't wait. A lock that was left behind doesn't count.

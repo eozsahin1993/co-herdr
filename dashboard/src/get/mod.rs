@@ -680,7 +680,11 @@ impl<'a> Get<'a> {
         let updated = self.runs(&format!("{clone}/bin/heel"), &["update"]);
         self.goes_on()?;
         match updated {
-            Ok(()) => self.done(&data::heels_version(&clone).unwrap_or_else(|| "Heel".to_owned())),
+            Ok(()) => {
+                self.done(&data::heels_version(&clone).unwrap_or_else(|| "Heel".to_owned()));
+                // It ends well too where git couldn't replace a file, and only git's words say so.
+                logic::warnings(&data::text(&self.log())).iter().for_each(|line| self.says(line));
+            }
             Err(said) => {
                 self.says(&view::cant_update(last_line(&said)));
             }

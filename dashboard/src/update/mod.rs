@@ -4,9 +4,9 @@
 //!
 //! This is the program of the version before, and all that is of the new one is done by that itself: which program belongs to it and
 //! how it's had (its dashboard/binary.sh and fetch.sh, unpacked beside the clone's own), and what is linked where (its install.sh). So
-//! those three have to go on working for each version that updates to theirs. And its dashboard/settings-program.sh has to be there: a
-//! version without counts as one from before the program, here and in 0.4.0. The new program replaces this one while it runs, which goes
-//! on from memory to its end.
+//! those three have to go on working for each version that updates to theirs. None of them may ask for the clone alone (`clone_alone` in
+//! ask/lock.rs), as the update that runs them has it. And its dashboard/settings-program.sh has to be there: a version without counts as
+//! one from before the program, here and in 0.4.0. The new program replaces this one while it runs, which goes on from memory to its end.
 
 mod data;
 mod logic;

@@ -172,6 +172,11 @@ pub fn is_newer(version: &str, than: &str) -> bool {
     parts(version) > parts(than)
 }
 
+/// What git has warned of, in all that an update said.
+pub fn warnings(said: &str) -> Vec<&str> {
+    said.lines().filter(|line| line.starts_with("warning: ") || line.starts_with("error: ")).collect()
+}
+
 /// The value of `id` in the plugin's manifest.
 pub fn plugins_id(manifest: &str) -> Option<&str> {
     manifest.lines().find_map(|line| line.strip_prefix("id = \"")?.strip_suffix('"'))

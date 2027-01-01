@@ -82,7 +82,7 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
             github = data::at_github(clone, &place);
         }
     }
-    let _alone = lock::folder_alone(clone).ok_or_else(|| Stop(view::is_taken(&named), 1))?;
+    let _alone = lock::clone_alone(clone).ok_or_else(|| Stop(view::is_taken(&named), 1))?;
     said.adds(String::new());
     let stops = Stops::with(&view::stopped(&command(clone)));
 

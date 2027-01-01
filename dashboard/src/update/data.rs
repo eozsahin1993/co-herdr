@@ -24,7 +24,7 @@ impl<'a> Clone<'a> {
 
     /// For this update alone, as long as that is kept. None if another one or an uninstall is at work on it.
     pub fn is_ours(&self) -> Option<Alone> {
-        lock::folder_alone(Path::new(self.path))
+        lock::clone_alone(Path::new(self.path))
     }
 
     pub fn is_one(&self) -> bool {

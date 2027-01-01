@@ -1105,9 +1105,43 @@ fn while_one_moves_the_clone_nobody_else_does() {
     h.is_installed();
     h.heel(0, "update");
     h.has("up to date");
+    // The git of one that was killed goes on alone.
+    forgets(&h, &["moves", "goes-on"]);
+    h.changes_and_releases("v0.3.0");
+    let update = starts_to_update(&h, &[]);
+    until("it moves", || h.has_file("moves"));
+    update.gets("KILL");
+    assert_ne!(update.ends(), 0);
+    for other in [&["update"][..], &["uninstall", "--yes"]] {
+        h.exits(1, &[&[&path, &h.own_program(), other[0], &clone], &other[1..]].concat()[..]);
+        h.has(&format!("is at work on {clone}, so nothing was changed"));
+    }
+    h.write("goes-on", "");
+    until("git has moved it", || h.head() == h.newest_in_short());
+    h.heel(0, "update");
+    h.is_at("Heel 0.3.0");
+    h.is_installed();
 }
 
-/// Git goes on then, and ends well. But the file stays, and the next update would call it a change of the user's.
+/// Such as by an uninstall of 0.4.0, which knows no lock. An empty folder in its place would look like somebody else's to get.sh.
+#[test]
+fn an_update_makes_no_clone_that_was_taken_away() {
+    let h = heel();
+    h.releases("v0.1.0");
+    h.installs(0, "");
+    h.changes_the_program("changed");
+    h.releases("v0.2.0");
+    h.publishes_the_newest();
+    h.tool("curl", &format!("#!/bin/sh\n: >'{}'\n{}\nexit 7\n", h.at("fetches"), waits(&h)));
+    let update = starts_to_update(&h, &[]);
+    until("it fetches the program", || h.has_file("fetches"));
+    fs::rename(&h.clone, h.at("away")).unwrap();
+    h.write("goes-on", "");
+    assert_eq!(update.ends(), 1);
+    assert!(!fs::exists(&h.clone).unwrap(), "{}", h.out());
+}
+
+/// Git goes on then, and ends well. But the old file stays. If it was only changed, the next update calls that a change of the user's.
 #[test]
 fn what_git_couldnt_replace_is_said() {
     let h = heel();
@@ -1128,6 +1162,20 @@ fn what_git_couldnt_replace_is_said() {
         if was_tried {
             fs::remove_file(h.at(&format!("heel/{file}"))).unwrap();
         }
+    }
+    h.write("source/docs/three.md", "old\n");
+    h.git("source", "add -A");
+    h.changes_and_releases("v0.3.0");
+    h.heel(0, "update");
+    h.write("source/docs/three.md", "new\n");
+    h.changes_and_releases("v0.4.0");
+    let was_tried = with_no_writing_to(&[&h.at("heel/docs")], || {
+        h.heel(0, "update");
+        h.has_all(&["updated to", "unable to unlink", "docs/three.md"]);
+    });
+    if was_tried {
+        h.heel(1, "update");
+        h.has("has changes of your own");
     }
 }
 

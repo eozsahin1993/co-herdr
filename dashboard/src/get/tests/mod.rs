@@ -45,6 +45,12 @@ fn a_checksum_is_that_of_the_very_file() {
 }
 
 #[test]
+fn only_what_git_warned_of_is_shown_of_an_update() {
+    let said = "getting  Heel's program\nwarning: unable to unlink 'docs/a.md': Permission denied\nupdated to Heel 0.5.0: no error: none\n";
+    assert_eq!(logic::warnings(said), ["warning: unable to unlink 'docs/a.md': Permission denied"]);
+}
+
+#[test]
 fn versions_are_compared_by_their_numbers() {
     for (version, than) in [("0.10.0", "0.9.0"), ("1.0.0", "0.99.99"), ("0.4.1", "0.4"), ("0.5", "0.4.9")] {
         assert!(logic::is_newer(version, than), "{version} {than}");
