@@ -198,8 +198,13 @@ pub fn shell_file(shell: &str, is_mac: bool, is_there: impl Fn(&str) -> bool) ->
 
 /// Whether such a file puts ~/.local/bin on the PATH already.
 pub fn puts_on_path(text: &str) -> bool {
+    // A `#` within a word begins no comment.
+    let comment = |line: &str| {
+        let begins = |at: usize| line[..at].chars().next_back().is_none_or(char::is_whitespace);
+        line.match_indices('#').map(|(at, _)| at).find(|at| begins(*at))
+    };
     let does = |line: &str| {
-        let line = line.split('#').next().unwrap_or_default();
+        let line = &line[..comment(line).unwrap_or(line.len())];
         line.contains(".local/bin") && (line.contains("PATH") || line.contains("fish_add_path"))
     };
     text.lines().any(does)

@@ -133,14 +133,12 @@ jobs:
 
   # For whoever has no checkout yet to take the key from: the file `key` of the release panes-newest. It's that of main as it is now,
   # and not of the commit of this run: that may be late, and of those that wait here GitHub keeps only one, whichever came last. Not
-  # before its program is out: then its own run says it. The program of this one is out already, so this fails without a red run: the
-  # file only says an older one until the next time.
+  # before its program is out: then its own run says it. get.sh asks for it on every new computer, so a red run says when this fails.
   newest:
     needs: publish
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    continue-on-error: true
     concurrency:
       group: panes-newest
     permissions:

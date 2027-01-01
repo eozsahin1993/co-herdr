@@ -62,16 +62,25 @@ fn is_made_by_heel(file: &str) -> bool {
     let is_program =
         |name: &str| ["heel-", "heel-panes-", "settings-"].iter().any(|kind| name.strip_prefix(kind).is_some_and(is_key));
     match name.split_once('/') {
-        None => is_program(name) || matches!(name, "tried" | "failed" | "unused"),
+        // The last one is of a build that was stopped.
+        None => is_program(name) || matches!(name, "tried" | "failed" | "unused") || is_temporary(name, "new."),
         // The folders of a download, and of an update, that were stopped before they could take them away.
-        Some((folder, file)) if folder.starts_with("new.") => {
+        Some((folder, file)) if is_temporary(folder, "new.") => {
             matches!(file, "SHA256SUMS" | "problem") || file.strip_prefix("heel-").is_some_and(is_machine)
         }
-        Some((folder, file)) if folder.starts_with("next.") => {
+        Some((folder, file)) if is_temporary(folder, "next.") => {
             file == "version.tar" || file.starts_with("dashboard/") || file.starts_with("agents/")
         }
         Some(_) => false,
     }
+}
+
+/// By a name as mktemp makes it, or the program: that of its process, and a number.
+fn is_temporary(name: &str, begins: &str) -> bool {
+    let Some(rest) = name.strip_prefix(begins) else { return false };
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit());
+    rest.len() == 6 && rest.bytes().all(|c| c.is_ascii_alphanumeric())
+        || rest.split_once('-').is_some_and(|(process, n)| is_number(process) && is_number(n))
 }
 
 fn is_machine(name: &str) -> bool {
@@ -108,6 +117,11 @@ fn pairs(list: &str, between: char) -> impl Iterator<Item = (&str, &str)> {
 /// The ones of `types` that lead to commits, by git's list of what each is.
 pub fn commits(types: &str) -> Vec<&str> {
     pairs(types, ' ').filter(|(kind, _)| matches!(*kind, "commit" | "tag")).map(|(_, id)| id).collect()
+}
+
+/// The same of all that is in a repository. None if git can't read one of them: nobody knows then what that is.
+pub fn all_commits(types: &str) -> Option<Vec<&str>> {
+    (!types.lines().any(|line| line.ends_with(" missing"))).then(|| commits(types))
 }
 
 /// The names of the themes that an install links for a session that still has a fixed color.

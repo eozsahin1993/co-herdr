@@ -237,7 +237,8 @@ heel uninstall
 
 End the coordinators and the general sessions first, each with `/exit`, and merge or push what the leads have. It lists what it takes away and asks: the
 plugin, the key and [the look](dashboard.md#the-look-of-herdr-itself) in herdr, the command and the skills, and Heel itself in
-`~/.local/share/heel`, if all in there is surely ours.
+`~/.local/share/heel`, if all in there is surely ours. Heel's program does it: if that isn't there, it's downloaded first. If
+something can't be taken away, it says so, and with which command you go on later.
 
 These stay, and it says where they are:
 

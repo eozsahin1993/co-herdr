@@ -37,41 +37,70 @@ from=${HEEL_PANES_URL:-https://github.com/eozsahin1993/herdr-heel/releases/downl
 # stop <why, and what to do>...: a line each.
 stop() { printf '\n' >&2; printf '%s\n' "$@" >&2; exit 1; }
 has_terminal() { { : </dev/tty; } 2>/dev/null; }
-# get <file there> <name here>
-get() { curl -fsSL --retry 2 --connect-timeout 10 --max-time 300 -o "$temp/$2" "$from/$1" 2>/dev/null; }
+# get <file there> <name here>. It ends with 22 if there is no such file: 37 is what curl says of one in a folder. For any other
+# error of the server's, that is in $refused.
+get() {
+  local status=0
+  refused=$(curl -fsSL --retry 2 --connect-timeout 10 --max-time 300 -w '%{http_code}' -o "$temp/$2" "$from/$1" 2>/dev/null) || status=$?
+  [[ $status -ne 22 || $refused == 404 ]] || return 1
+  refused=""
+  [[ $status -ne 37 ]] || status=22
+  return "$status"
+}
+# has_git: a Mac has a stand-in for it, which opens a window of Apple's.
+has_git() {
+  local git tools; git=$(command -v git) || return 1
+  [[ $system != macos || $git != /usr/bin/git ]] || { tools=$(xcode-select -p 2>/dev/null) && [[ -n $tools && -x $tools/usr/bin/git ]]; }
+}
 
-# that_of <folder>: the program of the Heel in there, in $program.
-that_of() {
-  [[ -n $1 && -r $1/dashboard/binary.sh ]] || return 1
+# program_of <folder>: which program belongs to the Heel in there, in $program_key and $program. It may not be there.
+program_of() {
+  has_git && [[ -n $1 && -r $1/dashboard/binary.sh ]] || return 1
   # shellcheck source=dashboard/binary.sh
-  source "$1/dashboard/binary.sh"
-  [[ -x $program ]] || "$1/dashboard/fetch.sh" >/dev/null 2>&1
-  [[ -x $program ]]
+  source "$1/dashboard/binary.sh" && [[ -n $program_key ]]
 }
-# installed: that of the Heel that is here already. With everything there, nothing of this needs a network.
-installed() {
-  local command
-  command=$(readlink "$HOME/.local/bin/heel") && that_of "${command%/bin/heel}" && "$program" get >/dev/null 2>&1
-}
-# newest: that of main, as CI publishes it (.github/workflows/panes.yml). panes-newest says which one that is.
-newest() {
-  local key want got name=heel-$system-$machine
-  # For a moment it isn't there, while CI puts a new one in its place.
-  get panes-newest/key key || { [[ $? -eq 22 ]] && sleep 3 && get panes-newest/key key; } || return 1
-  key=$(cat "$temp/key") && get "panes-$key/SHA256SUMS" sums && get "panes-$key/$name" heel || return 1
+# download <key>: that program, as CI publishes it (.github/workflows/panes.yml), into $temp.
+download() {
+  local want got name=heel-$system-$machine
+  [[ $1 =~ ^[0-9a-f]{12}$ ]] || return 1  # another page, such as one to log in to this network
+  get "panes-$1/SHA256SUMS" sums && get "panes-$1/$name" heel || return
   want=$(awk -v name="$name" '$2 == name { print $1 }' "$temp/sums")
   got=$({ sha256sum "$temp/heel" 2>/dev/null || shasum -a 256 "$temp/heel"; } | awk '{ print $1 }')
   [[ ${#want} -eq 64 && $got == "$want" ]] || stop "What came from GitHub is broken, so nothing was changed." "Run the same command again."
   program=$temp/heel
   chmod 755 "$program"
 }
+# newest: that of main. panes-newest says which one that is. For a moment it isn't there, while CI puts a new one in its place.
+newest() {
+  get panes-newest/key key || { [[ $? -eq 22 ]] && sleep 3 && get panes-newest/key key; } || return
+  download "$(cat "$temp/key")"
+}
+# installed: that of the Heel that is here already. With everything there, nothing of this needs a network.
+installed() {
+  local command
+  command=$(readlink "$HOME/.local/bin/heel") && program_of "${command%/bin/heel}" && [[ -x $program ]] && "$program" get >/dev/null 2>&1
+}
+# finds: the program that does it, in $program. Nothing is put anywhere but in $temp before the user has said yes.
+finds() {
+  local why
+  if program_of "$mine" && [[ -x $program ]]; then return 0; fi
+  printf '%s\n' "  getting Heel's installer..."
+  if program_of "$mine" && download "$program_key"; then return 0; fi
+  newest || { why=$?; installed; } && return
+  if [[ $why -eq 22 ]]; then is_renewed; fi
+  [[ -z $refused ]] || stop "Heel's installer can't be had now, as the server answered with the error $refused. Nothing was changed." "Run the same command again later."
+  stop "Can't reach GitHub, so nothing was changed. Are you online?" "Then run the same command again."
+}
+is_renewed() { stop "Heel's installer is being renewed right now, so nothing was changed." "Run the same command again in ten minutes."; }
 
 main() {
-  local mine="" program="" system machine word knows
-  temp=""
+  local mine="" program="" program_key="" refused="" system machine word knows
+  temp="" other=""
   system=$(uname -s) machine=$(uname -m)
   case $system in Darwin) system=macos ;; Linux) system=linux ;; *) stop "Heel runs on a Mac or Linux, not on $system. On Windows, use WSL." ;; esac
   case $machine in arm64|aarch64) machine=arm64 ;; x86_64|amd64) machine=x86_64 ;; *) stop "Heel runs on ARM and x86-64, not on $machine." ;; esac
+  # bash knows a folder for it even if nobody has set it. That is never used: a test may have forgotten it.
+  [[ $(declare -p HOME 2>/dev/null) == "declare -x"* && -d $HOME ]] || { echo "Heel: HOME isn't set to a folder" >&2; exit 1; }
   [[ $(id -u) -ne 0 || -z ${SUDO_USER:-} ]] || stop "Run this without sudo: it installs into your own home folder, and needs no more."
   command -v curl >/dev/null || stop "curl is missing, and everything here is downloaded with it. Nothing was changed." "Install it, then run this again."
   # herdr keeps what a plugin's install prints to itself, unless it fails. Without a terminal, it only does what needs no yes.
@@ -79,28 +108,31 @@ main() {
   if [[ -f ${BASH_SOURCE[0]:-} ]]; then mine=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd); fi
   [[ -r $mine/dashboard/binary.sh ]] || mine=""
 
-  temp=$(mktemp -d) || stop "Couldn't make a temporary folder, so nothing was changed."
-  trap 'rm -rf "$temp"' EXIT
-  trap 'printf "\nStopped. Nothing was changed.\n" >&2; exit 130' INT TERM HUP
-  that_of "$mine" || newest || installed || stop "Can't reach GitHub, so nothing was changed. Are you online?" "Then run the same command again."
+  # The program takes that folder away at the end, by this name.
+  trap 'rm -rf "$temp" "$other"' EXIT
+  trap 'printf "\nStopped. Nothing was changed.\n" >&2; exit 130' INT TERM HUP QUIT
+  temp=$(mktemp -d "${TMPDIR:-/tmp}/heel-get.XXXXXX") || stop "Couldn't make a temporary folder, so nothing was changed."
+  [[ $temp == /* ]] || temp=$PWD/$temp
+  finds
   "$program" get >/dev/null 2>&1; knows=$?
   # Some systems run nothing in the folder for temporary files.
   if [[ $knows -eq 126 && $program == "$temp/heel" ]]; then
-    word=$(mktemp -d "$HOME/.heel-get.XXXXXX") || stop "Couldn't make a temporary folder in $HOME, so nothing was changed."
-    mv "$program" "$word/" && chmod 755 "$word/heel" && rm -rf "$temp"
-    temp=$word program=$word/heel
+    if ! { other=$(mktemp -d "$HOME/.heel-get.XXXXXX") && mv "$program" "$other/" && chmod 755 "$other/heel"; } 2>/dev/null; then
+      stop "Heel's program runs in none of the folders for it: not in $temp, and $HOME can't be written to. Nothing was changed."
+    fi
+    rm -rf "$temp"
+    temp=$other program=$other/heel
     "$program" get >/dev/null 2>&1; knows=$?
   fi
+  # 126 and 127: it can't be started. More: the system ended it.
+  if [[ $knows -ge 126 ]]; then stop "Heel's program doesn't run on this system, so nothing was changed."; fi
   # One from before this file is published for some minutes after it: it doesn't know the word yet.
-  case $knows in
-    0) ;;
-    126 | 127) stop "Heel's program doesn't run on this system, so nothing was changed." ;;
-    *) stop "Heel's installer is being renewed right now, so nothing was changed." "Run the same command again in ten minutes." ;;
-  esac
-  trap : INT TERM HUP  # from here on it says itself how it was stopped
-  # Its answers come from the terminal, as this file itself comes through the pipe.
-  if has_terminal; then "$program" get "$temp" "$mine" "$@" </dev/tty; else "$program" get "$temp" "$mine" "$@" </dev/null; fi
-  exit
+  if [[ $knows -ne 0 ]]; then is_renewed; fi
+  export SHELL  # bash knows it even if nobody has set it, as in a container
+  # In place of this one, so that whatever ends this ends that. Its answers come from the terminal, as this file itself comes
+  # through the pipe.
+  if has_terminal; then exec </dev/tty; else exec </dev/null; fi
+  exec "$program" get "$temp" "$mine" "$@"
 }
 
 # In braces, as bash runs those only once it has read the last one.

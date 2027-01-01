@@ -230,8 +230,13 @@ pub fn makes_half(to: &Places) -> io::Result<PathBuf> {
     let beside = to.heel.parent().unwrap_or(&to.home);
     fs::create_dir_all(beside)?;
     clears_halves(beside);
-    let half = beside.join(format!("heel.new.{}", std::process::id()));
-    fs::create_dir(&half)?;
+    // In a container, each run can have the same number.
+    let make = |n: u32| {
+        let half = beside.join(format!("heel.new.{}-{n}", std::process::id()));
+        fs::create_dir(&half).map(|()| half)
+    };
+    let is_free = |made: &io::Result<PathBuf>| !matches!(made, Err(error) if error.kind() == io::ErrorKind::AlreadyExists);
+    let half = (0..100).map(make).find(is_free).unwrap_or_else(|| Err(io::ErrorKind::AlreadyExists.into()))?;
     fs::set_permissions(&half, fs::Permissions::from_mode(0o755))?;
     Ok(half)
 }
@@ -256,6 +261,21 @@ pub fn takes_place(half: &Path, to: &Places) -> Result<(), String> {
         return Err(format!("{} is there by now", to.heel.display()));
     }
     fs::rename(half, &to.heel).map_err(|error| format!("{}: {error}", to.heel.display()))
+}
+
+/// The folder that get.sh made for this run. It goes with this, also if something breaks off. Only by the name that get.sh gives, as this
+/// is a word that anyone can type.
+pub struct Made<'a>(pub &'a Path);
+
+impl Drop for Made<'_> {
+    fn drop(&mut self) {
+        let Made(temp) = self;
+        let name = temp.file_name().unwrap_or_default().to_string_lossy();
+        let is_folder = temp.symlink_metadata().is_ok_and(|temp| temp.is_dir());
+        if temp.is_absolute() && is_folder && name.trim_start_matches('.').starts_with("heel-get.") {
+            removes(temp);
+        }
+    }
 }
 
 pub fn removes(folder: &Path) {
