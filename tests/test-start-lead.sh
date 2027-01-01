@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # skills/heel-kickoff/start-lead.sh, with the real git and the hook of its lead. All else that it says and does is in
-# dashboard/src/lead/tests/, in a made-up world, and what it does at the limit in test-queue.sh.
+# dashboard/src/lead/tests/, in a made-up world, and what it does at the limit in dashboard/tests/program/queue.rs.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 

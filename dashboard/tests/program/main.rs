@@ -5,6 +5,7 @@
 //! With HEEL_PROGRAM it's another one than cargo's own, such as the one that is about to be published.
 
 mod home;
+mod queue;
 #[path = "../../src/tests/real_git.rs"]
 mod real_git;
 mod report;

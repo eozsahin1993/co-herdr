@@ -160,17 +160,30 @@ impl Home {
         writeln!(file, "{one}").unwrap();
     }
 
+    /// What there is in that list, and what is to be there from now on.
+    pub fn changes(&self, list: &str, change: impl FnOnce(&mut Vec<Value>)) {
+        let (path, new) = (format!("fake/{list}"), format!("fake/{list}.new"));
+        let mut all = self.text_of(&path).lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        change(&mut all);
+        self.write(&new, &all.iter().map(|one| format!("{one}\n")).collect::<String>());
+        fs::rename(self.path(&new), self.path(&path)).unwrap(); // nobody reads half of it
+    }
+
     /// The only one of the project.
     pub fn setting(&self, line: &str) {
         self.write("home/.config/heel/projects/app.md", &format!("# app\n\n- {line}\n"));
     }
 
-    /// A branch with a worktree and a workspace, and nobody in it.
+    /// A branch with a worktree: worktrees/feat-x for feat/x.
+    pub fn tree(&self, branch: &str) -> PathBuf {
+        let path = self.path(&format!("worktrees/{}", branch.replace('/', "-")));
+        self.git(&format!("worktree add -q -b {branch} {} origin/main", path.display()));
+        path
+    }
+
+    /// The same with a workspace, and nobody in it.
     pub fn space(&self, space: &str, branch: &str) {
-        let (name, folder) = (branch.replace('/', "-"), self.at.borrow().clone());
-        let path = self.path(&format!("worktrees/{name}"));
-        let end = self.command("git").args(["worktree", "add", "-q", "-b", branch]).arg(&path).arg("origin/main").status();
-        assert!(end.unwrap().success());
+        let (name, folder, path) = (branch.replace('/', "-"), self.at.borrow().clone(), self.tree(branch));
         let tree = json!({"is_linked_worktree": true, "repo_key": folder.join(".git"), "checkout_path": path});
         self.adds("workspaces", &json!({"workspace_id": space, "label": name, "worktree": tree}));
         self.adds("tabs", &json!({"workspace_id": space, "tab_id": format!("{space}:t1"), "number": 1}));

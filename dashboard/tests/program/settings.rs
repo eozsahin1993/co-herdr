@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-fn settings(home: &Home, words: &[&str]) -> Command {
+pub fn settings(home: &Home, words: &[&str]) -> Command {
     let data = home.path("home/.config/heel");
     home.heel(&[&["settings.sh", data.to_str().unwrap()], words].concat())
 }

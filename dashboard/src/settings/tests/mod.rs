@@ -1682,7 +1682,7 @@ fn a_flip_says_only_what_there_is_to_know() {
     app.is_no_call(&["pick", "Review"]);
 }
 
-/// No lead's turn ends then, so whoever sets it is told. The queue itself is tested in tests/test-queue.sh.
+/// No lead's turn ends then, so whoever sets it is told. The queue itself is tested in dashboard/tests/program/queue.rs.
 #[test]
 fn a_new_limit_says_which_topics_can_start() {
     let mut app = App::new();
