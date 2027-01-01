@@ -168,9 +168,14 @@ pub fn print(text: &str) {
     let _ = writeln!(io::stdout(), "{text}"); // to a pipe that is gone: nobody reads it
 }
 
+/// The same where errors go. That can be gone too, as with a window that is closed: then `eprintln!` would break this off halfway.
+pub fn warn(text: &str) {
+    let _ = writeln!(io::stderr(), "{text}");
+}
+
 /// Ends it, with what went wrong.
 pub fn fail(text: &str) -> ! {
-    eprintln!("{text}");
+    warn(text);
     exit(1)
 }
 

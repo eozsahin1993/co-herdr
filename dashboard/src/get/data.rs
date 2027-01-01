@@ -256,12 +256,18 @@ pub fn takes_place(half: &Path, to: &Places) -> Result<(), String> {
     fs::rename(half, &to.heel).map_err(|error| format!("{}: {error}", to.heel.display()))
 }
 
-/// What get.sh made for this run. Only by the name that it gives, as this is a word that anyone can type.
-pub fn clears(temp: &Path) {
-    let name = temp.file_name().unwrap_or_default().to_string_lossy();
-    let is_folder = temp.symlink_metadata().is_ok_and(|temp| temp.is_dir());
-    if temp.is_absolute() && is_folder && name.trim_start_matches('.').starts_with("heel-get.") {
-        removes(temp);
+/// The folder that get.sh made for this run. It goes with this, also if something breaks off. Only by the name that get.sh gives, as this
+/// is a word that anyone can type.
+pub struct Made<'a>(pub &'a Path);
+
+impl Drop for Made<'_> {
+    fn drop(&mut self) {
+        let Made(temp) = self;
+        let name = temp.file_name().unwrap_or_default().to_string_lossy();
+        let is_folder = temp.symlink_metadata().is_ok_and(|temp| temp.is_dir());
+        if temp.is_absolute() && is_folder && name.trim_start_matches('.').starts_with("heel-get.") {
+            removes(temp);
+        }
     }
 }
 

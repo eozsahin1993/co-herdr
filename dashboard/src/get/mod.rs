@@ -11,6 +11,7 @@ use crate::installed;
 use crate::resume::Said;
 use crate::system::Busy;
 use crate::text::quoted;
+use crate::warn;
 use data::{Places, There};
 use logic::{Call, How, Machine, ShellFile, Tool};
 use std::path::{Path, PathBuf};
@@ -55,23 +56,24 @@ impl From<&str> for End {
 /// in, "" if it was piped into bash.
 pub fn run(temp: &str, mine: &str, words: &[&str]) -> ! {
     let halts = Halts::new();
+    let made = data::Made(Path::new(temp));
     let status = ends_with(temp, mine, words);
-    data::clears(Path::new(temp));
+    drop(made);
     drop(halts);
     exit(status)
 }
 
 fn ends_with(temp: &str, mine: &str, words: &[&str]) -> i32 {
     let Some(call) = logic::call(words) else {
-        eprintln!("{}", view::USAGE);
+        warn(view::USAGE);
         return 2;
     };
     let Some(to) = Places::now() else {
-        eprintln!("{}", view::NO_HOME);
+        warn(view::NO_HOME);
         return 1;
     };
     if let Err(why) = installed::may_use(&to.home) {
-        eprintln!("{why}");
+        warn(&why);
         return 1;
     }
     let mut get = Get::new(call, to, (temp, mine), Said::new(true));
@@ -81,11 +83,11 @@ fn ends_with(temp: &str, mine: &str, words: &[&str]) -> i32 {
         Ok(()) => 0,
         Err(End::No) => 1,
         Err(End::Stopped(why)) => {
-            eprintln!("\n{why}");
+            warn(&format!("\n{why}"));
             1
         }
         Err(End::Halted) => {
-            eprintln!("{}", if get.has_begun { view::STOPPED_HALFWAY } else { view::STOPPED });
+            warn(if get.has_begun { view::STOPPED_HALFWAY } else { view::STOPPED });
             130
         }
     }
