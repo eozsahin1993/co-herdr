@@ -153,6 +153,7 @@ impl Elsewhere<'_> {
                 from.chain(lent(git)).filter_map(|from| self.folder_of(&from).cloned()).collect::<Vec<_>>()
             }
             // Of one that can't be asked nobody can tell: it can be any of them that has a repository.
+            Err(_) if can_keep_it_anywhere(git) => self.all.to_vec(),
             Err(_) => {
                 let any = any.get_or_init(|| self.all.iter().filter(can_lend).cloned().collect::<Vec<_>>());
                 let lent = lent(git).into_iter().filter_map(|from| self.folder_of(&from).cloned());
@@ -506,6 +507,14 @@ fn fetched(git: &Path) -> Vec<(String, How)> {
         Some((from.to_owned(), How::Fetched(commit.to_owned())))
     };
     String::from_utf8_lossy(&all).lines().filter_map(one).collect()
+}
+
+/// Whether its settings can say that its commits or its names are in some folder, which doesn't look like a repository then. A newer git has
+/// that among its extensions.
+fn can_keep_it_anywhere(git: &Path) -> bool {
+    let file = common(git).map(|git| git.join("config")).ok().filter(|file| file.is_file());
+    let text = file.and_then(|file| fs::read(file).ok());
+    text.is_none_or(|text| String::from_utf8_lossy(&text).to_ascii_lowercase().contains("[extensions"))
 }
 
 /// Where it has commits and files from without having them itself, as with `git clone --shared`, or where that folder itself leads.

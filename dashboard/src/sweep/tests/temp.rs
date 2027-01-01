@@ -1512,6 +1512,15 @@ fn nothing_goes_that_one_with_odd_settings_can_need() {
     assert!(lead.exists() && worker.exists());
     // Nothing is needed of one without a repository.
     assert!(!its.prints(LEAD).exists());
+
+    // But for where a newer git is told to keep its commits.
+    let (its, lead, worker) = two(1, |its, origin, copy| {
+        its.cloned(&its.main(), Path::new(copy));
+        its.git(&format!("-C {copy} config extensions.objectStorage files://{origin}"));
+    });
+    its.open(&worker.join("copy"));
+    its.passes("--remove w1").has(&format!("{} can have something from it, and stays", worker.display()));
+    assert!(lead.exists());
 }
 
 /// At first none of them may go: one for good, and the other one until its session has ended.
