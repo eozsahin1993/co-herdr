@@ -1,5 +1,5 @@
-//! One at a time, across all processes on this computer: for a change that others may be making at that moment. bin/lock.sh has the
-//! same in shell, for the scripts that haven't moved.
+//! One at a time, across all processes on this computer: for a change that others may be making at that moment. Until January
+//! 2027 Heel's scripts took the same lock: tests/lock-in-shell.sh.
 
 use super::{git, run, Failed, Result, Why};
 use std::os::fd::AsRawFd;
@@ -150,7 +150,7 @@ pub fn me() -> String {
     format!("{me} {}", started(me).unwrap_or_default())
 }
 
-/// One for this repository, for the name of a lock: `repo_number` in bin/lock.sh, which has it of cksum.
+/// One for this repository, for the name of a lock: as scripts had it of cksum.
 pub fn repo_number() -> Result<u32> {
     let mut path = git::common()?;
     path.push(b'\n');
@@ -222,7 +222,7 @@ fn take_away(lock: &Path, its: &str, me: &str) {
     }
 }
 
-/// When that process started, as a number alone is used again later. In the words of `started` in bin/lock.sh. None if it's gone.
+/// When that process started, as a number alone is used again later. In the words of `ps`, as scripts had it. None if it's gone.
 pub fn started(pid: libc::pid_t) -> Option<String> {
     #[cfg(target_os = "macos")]
     if let Some(began) = began(pid) {
@@ -274,9 +274,9 @@ mod tests {
     use super::*;
     use crate::world::{shell, World};
 
-    /// lock.sh, sourced as scripts do it.
+    /// The lock of a script from before, sourced as they did it.
     fn in_shell(script: &str, args: &[&str]) -> String {
-        let lock = concat!(env!("CARGO_MANIFEST_DIR"), "/../bin/lock.sh");
+        let lock = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/lock-in-shell.sh");
         let script = format!("die() {{ echo \"$*\"; exit 1; }}; source '{lock}'; data=$1; shift; {script}");
         let args: Vec<&str> = [crate::data()].into_iter().chain(args.iter().copied()).collect();
         shell(&script, &args, "").1

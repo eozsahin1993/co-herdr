@@ -6,7 +6,6 @@
 #
 # On Linux, one for the Mac needs cargo-zigbuild and Zig, with the versions of .github/workflows/panes.yml.
 set -euo pipefail
-# shellcheck source=dashboard/binary.sh
 source "$(dirname "$0")/binary.sh"
 
 command -v cargo >/dev/null || { echo "build: this needs cargo: install Rust from https://rustup.rs" >&2; exit 1; }

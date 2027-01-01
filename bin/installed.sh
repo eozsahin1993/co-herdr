@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034  # what it sets is for the script that sources it
 # Where Heel's own files are. Every script that needs them sources this. The program has the same in dashboard/src/installed.rs, with
 # a test that holds both to it, and nobody else knows it. Run by itself, this prints the folder. Sets:
 #   data          the settings in settings.md and projects/, older ones in backup/, links to the role and
 #                 the dashboard, and in state/ what scripts remember
-#   settings_sh   the heel-settings skill's script, for whoever reads or changes a setting
 # and home_data and new_state, the places of the two folders that an install makes.
 #
 # The folder is ~/.config/heel, or in $XDG_CONFIG_HOME, as herdr's own. Not every program that runs this has the same
@@ -42,6 +40,4 @@ elif [[ -L $data/state ]]; then
   fi
   unset state_place
 fi
-settings_sh="$HOME/.claude/skills/heel-settings/settings.sh"
-[[ -x $settings_sh ]] || settings_sh="$(CDPATH='' cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../skills/heel-settings/settings.sh"
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then printf '%s\n' "$data"; fi

@@ -1,4 +1,3 @@
-# shellcheck shell=bash
 # Only for a wait-agent.sh that began before an update and still waits: it reads this file at each look, and without it would take
 # a job as running for ever. All else about Claude Code is in the .rs files here. It can go with the next release.
 

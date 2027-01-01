@@ -10,14 +10,14 @@ die() { echo "heel: $*" >&2; exit 1; }
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
 
 self=$(readlink -f "$0" 2>/dev/null || echo "$0")
-# shellcheck source=bin/installed.sh
 source "$(dirname "$self")/installed.sh"
-# shellcheck source=bin/help.sh
-source "$(dirname "$self")/help.sh"
-# shellcheck source=dashboard/binary.sh
 source "$(dirname "$self")/../dashboard/binary.sh"
 HEEL_RAN=heel  # for dashboard/fetch.sh: what to run again, if the program can't be had
 for word in "$@"; do printf -v word %q "$word"; HEEL_RAN+=" $word"; done
+# show_help [<command>]: shows it, and ends there.
+show_help() { run_program help "$@"; }
+# wrong <command, or nothing> <what is wrong>: one line, and where to read more.
+wrong() { echo "heel: $2. See: heel help${1:+ $1}" >&2; exit 2; }
 # fetch: the program, if it isn't there.
 fetch() { [[ -x $program ]] || HEEL_RAN=$HEEL_RAN "$program_dir/fetch.sh" >&2; }
 # linked [<what goes without it>]: whether install.sh was here. Without its links there are no panes either.

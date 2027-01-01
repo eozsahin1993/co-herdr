@@ -21,7 +21,6 @@ for word in "$@"; do
   case $word in --dry-run|--main) ;; *) echo "usage: ./install.sh [--dry-run] [--main]" >&2; exit 2 ;; esac
 done
 here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
-# shellcheck source=dashboard/binary.sh
 source "$here/dashboard/binary.sh"
 
 # --- Where the program can't be had ---
@@ -73,7 +72,6 @@ to_release() {
 is_kept() { [[ -n $(git -C "$here" for-each-ref --count=1 --contains HEAD 2>/dev/null) ]]; }
 without_program() {
   local tag latest="heel update" only="missing  0.4.0: only that one can bring over an install from before it"
-  # shellcheck source=bin/installed.sh
   source "$here/bin/installed.sh"
   if from_before; then
     # Its old command may be gone with the version that the clone is at now, so it doesn't wait for a program.

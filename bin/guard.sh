@@ -31,11 +31,9 @@ if [[ ${#all[@]} -eq 1 ]] && guards "${all[0]}"; then exit 0; fi
 
 # There are several, as in a clone that builds its own, or none that can do it. With none at all, as after an update from a Heel whose
 # program didn't know this yet, each tool runs until the new one has come: a coordinator can't be held up for that long.
-# shellcheck source=dashboard/binary.sh
 if source "$here/../dashboard/binary.sh" 2>/dev/null; then
   if [[ -x $program ]]; then guards "$program"; exit 0; fi  # never 2, which refuses the tool
   fetch_later
 fi
-# shellcheck source=bin/before.sh
 source "$here/before.sh" 2>/dev/null && from_before guards
 exit 0

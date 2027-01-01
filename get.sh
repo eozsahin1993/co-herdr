@@ -56,7 +56,6 @@ has_git() {
 # program_of <folder>: which program belongs to the Heel in there, in $program_key and $program. It may not be there.
 program_of() {
   has_git && [[ -n $1 && -r $1/dashboard/binary.sh ]] || return 1
-  # shellcheck source=dashboard/binary.sh
   source "$1/dashboard/binary.sh" && [[ -n $program_key ]]
 }
 # download <key>: that program, as CI publishes it (.github/workflows/panes.yml), into $temp.

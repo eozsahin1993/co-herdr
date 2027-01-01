@@ -1,5 +1,3 @@
-# shellcheck shell=bash
-# shellcheck disable=SC2034  # what it sets is for the script that sources it
 # Sourced: where Heel's program is, in $program. It draws the panes, and does what has moved into it from the scripts. It's written
 # in Rust, in src/ here and in agents/, and ready-made for each machine: fetch.sh gets it, and build.sh builds it. It reads and
 # changes the settings too.
@@ -16,7 +14,6 @@ rust_in() {
   local below=$1 one
   rust=()
   while compgen -G "$below/*" >/dev/null; do
-    # shellcheck disable=SC2231  # not in quotes: $below has a * for each folder
     for one in $below/*.rs; do
       [[ ! -e $one || $one == */tests/* ]] || rust+=("$one")
     done

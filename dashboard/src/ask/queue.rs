@@ -195,7 +195,7 @@ mod tests {
         w.queue(&json!([]));
         let (folder, file) = (w.folder().clone(), file().unwrap());
         let there = |n: usize| {
-            let lock = concat!(env!("CARGO_MANIFEST_DIR"), "/../bin/lock.sh");
+            let lock = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/lock-in-shell.sh");
             let script = format!(
                 r#"set -euo pipefail; die() {{ echo "$*"; exit 1; }}; data=$1 queue=$2; source '{lock}'
                 add() {{

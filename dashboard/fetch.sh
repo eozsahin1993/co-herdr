@@ -13,7 +13,6 @@
 # publishes it as the release panes-<checksum of the sources>.
 # It exits with 3 if this machine never gets a ready-made one, and with 4 if it isn't published yet.
 set -euo pipefail
-# shellcheck source=dashboard/binary.sh
 source "$(dirname "$0")/binary.sh"
 
 # Those of earlier versions go: a pane that still runs one keeps it. Until January 2027 the settings had a link of their own to it.
