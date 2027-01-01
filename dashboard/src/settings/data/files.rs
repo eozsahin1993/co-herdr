@@ -531,12 +531,13 @@ impl Files {
     // Until January 2027 all of a project's was in projects/<project>.md. A coordinator from before may still write there. So
     // `tidy` runs again before each command that needs the rules or the list.
 
-    /// What is in the project's file, and what would become of it, None if it has only settings already.
-    fn untidy(&self) -> Result<(String, Option<Untidy>)> {
+    /// What is in the project's file and in the one for all projects, and what would become of the first, None if it has only settings
+    /// already.
+    fn untidy(&self) -> Result<(String, String, Option<Untidy>)> {
         let own = read(&self.own)?.unwrap_or_default();
         let shared = read(&self.shared).ok().flatten().unwrap_or_default();
         let found = Untidy::of(&self.project, &Lines::of(&own), &Lines::of(&shared));
-        Ok((own, found))
+        Ok((own, shared, found))
     }
 
     /// What is in the project's file. None if it isn't there or empty: an editor may be about to write it.
@@ -553,7 +554,7 @@ impl Files {
     /// What `tidy` would do, in words.
     pub fn would_tidy(&self) -> Result<Option<String>> {
         let words = || format!("would tidy up {}, and keep a copy in {}/backup/projects", self.own, self.data);
-        Ok(self.untidy()?.1.map(|_| words()))
+        Ok(self.untidy()?.2.map(|_| words()))
     }
 
     /// Leave only settings in the project's file, without those that the one for all projects says the same of. In an order
@@ -562,7 +563,7 @@ impl Files {
     pub fn tidy(&mut self) -> Result<Option<String>> {
         self.clear_up();
         if self.lock.is_none() {
-            if self.untidy()?.1.is_none() {
+            if self.untidy()?.2.is_none() {
                 return Ok(None);
             }
             self.lock()?; // and look again, now that nobody else writes
@@ -603,7 +604,7 @@ impl Files {
         let mut last = own;
         for round in 0..TRIES {
             last = own;
-            let (before, found) = self.untidy()?;
+            let (before, shared, found) = self.untidy()?;
             if before.is_empty() && round > 0 {
                 self.waits_for(own); // and if someone took it away, what has moved stays there
                 continue;
@@ -652,9 +653,16 @@ impl Files {
             self.others(&format!("checks {}", self.notes), true);
             let there = [Some(after.own.clone()), read(&self.notes)?, read(&self.shared)?];
             let are_taken_away = mine.is_some() && there[1] != *mine;
+            let has_changed = there[2].as_deref().unwrap_or_default() != shared;
             let there: Vec<Lines> = there.iter().flatten().map(|text| Lines::of(text)).collect();
             if !Lines::of(&before).is_kept_in(&there.iter().collect::<Vec<_>>()) {
                 if are_taken_away {
+                    continue;
+                }
+                // The one for all projects has just changed, or an editor has it away. So what was the same there maybe isn't any more.
+                if has_changed {
+                    last = &self.shared;
+                    self.waits_for(last);
                     continue;
                 }
                 return Err(format!("something of {own} would be lost, so it stays as it is. Please report this"));
@@ -680,7 +688,8 @@ impl Files {
                 }
             }
         }
-        Err(format!("{last} keeps changing, so it wasn't tidied up"))
+        let what = if last == own { "it" } else { own };
+        Err(format!("{last} keeps changing, so {what} wasn't tidied up"))
     }
 
     /// Where a Worker model is from before, and so for leads too, write that down as Lead model. Nobody's leads change with

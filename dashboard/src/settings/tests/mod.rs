@@ -1596,11 +1596,55 @@ fn notes_that_someone_takes_away_for_good_are_named() {
             fs::remove_file(&notes).unwrap();
         }
     });
-    let said = format!("{} keeps changing, so it wasn't tidied up", app.notes());
+    let said = format!("{} keeps changing, so {} wasn't tidied up", app.notes(), app.file());
     assert_eq!(wrong, Some(Wrong::Said(said)));
     assert_eq!(app.read(&app.file()), ONE_RULE);
     app.passes("tidy");
     assert_eq!((app.noted(), app.lines()), ("- a rule".to_owned(), "- Merge: me".to_owned()));
+}
+
+/// A setting that is the same for all projects goes from the project's file. If that one changes right then, or an editor has it away for
+/// a moment, it looks again: the project keeps its own if it has to.
+#[test]
+fn settings_for_all_that_change_meanwhile_take_nothing_from_the_project() {
+    let same = "# For all projects\n\n- Review: skim\n";
+    for (now, lines) in [(Some("# For all projects\n\n- Review: none\n"), "- Merge: me\n- Review: skim"), (None, "- Merge: me")] {
+        let mut app = App::new();
+        app.write(&app.file(), "# app\n\n- Merge: me\n- Review: skim\n- a rule\n");
+        app.write(&app.shared(), same);
+        let (shared, checks, mut is_first) = (app.shared(), format!("checks {}", app.notes()), true);
+        let wrong = app.tidy_with(move |name, _| {
+            if name == checks && std::mem::take(&mut is_first) {
+                now.map_or_else(|| fs::remove_file(&shared), |now| fs::write(&shared, now)).unwrap();
+            } else if name == shared && now.is_none() {
+                fs::write(&shared, same).unwrap();
+            }
+        });
+        assert_eq!(wrong, None, "{now:?}");
+        assert_eq!((app.lines().as_str(), app.noted().as_str()), (lines, "- a rule"), "{now:?}");
+        assert_eq!(app.read(&app.shared()), now.unwrap_or(same));
+    }
+}
+
+/// And if that goes on, it says which file it is, and all stays as it was.
+#[test]
+fn settings_for_all_that_keep_changing_are_named() {
+    let (own, same) = ("# app\n\n- Merge: me\n- Review: skim\n- a rule\n", "# For all projects\n\n- Review: skim\n");
+    let mut app = App::new();
+    app.write(&app.file(), own);
+    app.write(&app.shared(), same);
+    let (shared, checks) = (app.shared(), format!("checks {}", app.notes()));
+    let wrong = app.tidy_with(move |name, _| {
+        if name == checks {
+            fs::write(&shared, "# For all projects\n\n- Review: none\n").unwrap();
+        } else if name == shared {
+            fs::write(&shared, same).unwrap();
+        }
+    });
+    let said = format!("{} keeps changing, so {} wasn't tidied up", app.shared(), app.file());
+    assert_eq!(wrong, Some(Wrong::Said(said)));
+    assert_eq!(app.read(&app.file()), own);
+    assert!(!Path::new(&app.notes()).exists(), "the rule is there twice");
 }
 
 /// The notes come back, but then the project's file goes for good: that one is named.

@@ -219,8 +219,6 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
             }
             (None, None) => Said::nothing(),
         },
-        // `no-labels`: an older one, that knows no labels.
-        ("pane", "report-metadata") if files.has("no-labels") => Said::fails(2, "unknown option"),
         ("pane", "report-metadata") => {
             let (set, clear) = (named("--token"), named("--clear-token"));
             if !set.is_empty() && named("--ttl-ms").parse::<u64>().unwrap_or(0) == 0 {
@@ -397,14 +395,14 @@ fn new_pane(id: &str, space: &str, tab: &str, cwd: &str, rect: &Value) -> Value 
 }
 
 /// The panes that it opens are p1, p2 and so on. The split with the number in `split-fails` fails. With `split-focus` it gets the focus
-/// all the same, and with `split-runs` its shell is still starting.
+/// all the same.
 fn split(files: &mut Files, args: &[&str]) -> Said {
     let calls = files.text("calls").unwrap_or_default();
     let mut n = calls.lines().filter(|line| line.starts_with("herdr pane split")).count();
     if files.text("split-fails").is_some_and(|fails| fails.trim() == n.to_string()) {
         return Said::fails(1, "no room");
     }
-    let (focus, runs) = (files.has("split-focus"), if files.has("split-runs") { "starting" } else { "" });
+    let focus = files.has("split-focus");
     let ratio: f64 = option(args, "--ratio").parse().unwrap_or(0.5);
     let new = files.change("panes", |panes| {
         while panes.iter().any(|pane| pane["pane_id"] == format!("p{n}")) {
@@ -423,8 +421,7 @@ fn split(files: &mut Files, args: &[&str]) -> Said {
         kept[size] = json!(part);
         (rest[at], rest[size]) = (json!(from + part), json!(all - part));
         old["rect"] = kept;
-        let mut new = new_pane(&id, text(&old["workspace_id"]), text(&old["tab_id"]), option(args, "--cwd"), &rest);
-        new["runs"] = json!(runs);
+        let new = new_pane(&id, text(&old["workspace_id"]), text(&old["tab_id"]), option(args, "--cwd"), &rest);
         panes.push(new);
         if focus {
             panes.iter_mut().for_each(|pane| pane["focused"] = json!(pane["pane_id"] == id));
@@ -479,8 +476,7 @@ fn processes(files: &mut Files, id: &str) -> Said {
 }
 
 /// Without --until, its turn is over at once. With it, one that is in such a state already returns at once. Else a prompt just sent
-/// (--timeout) times out, and a wait for its next turn ends with the status in `next-status`, or it's gone by then. A script in
-/// `meanwhile` runs once, as what happens during a wait with --until that would time out.
+/// (--timeout) times out, and a wait for its next turn ends with the status in `next-status`, or it's gone by then.
 fn wait(files: &mut Files, name: &str, args: &[&str]) -> Said {
     kill_after(files, "wait");
     let now = agent(files, name).map(|agent| text(&agent["agent_status"]).to_owned()).unwrap_or_default();
@@ -489,12 +485,6 @@ fn wait(files: &mut Files, name: &str, args: &[&str]) -> Said {
         return Said::nothing();
     }
     if args.contains(&"--timeout") {
-        if let Some(meanwhile) = files.text("meanwhile") {
-            files.remove("meanwhile");
-            files.put("meanwhile.ran", &meanwhile);
-            files.only_in_shell();
-            let _ = Command::new("bash").arg("-c").arg(meanwhile).status();
-        }
         return Said::fails(1, "");
     }
     let next = files.text("next-status");

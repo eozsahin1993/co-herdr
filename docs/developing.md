@@ -41,8 +41,8 @@ do that in it, and `w.git("merge -q feat/a")` runs anything else. All that the c
 `dashboard/src/sweep/tests/`. It takes some ten times as long as the made-up one, so use it only for that.
 
 **What only the program itself can show is in `dashboard/tests/program/`**: how it ends, several of them at once, a signal, a pipe that
-closes. `Home::new()` is a home folder of its own, with such a clone and the commands of `tests/fakes/`, and `home.heel(&["bar"])` is
-the program there. `Terminal::open(&home, &["usage"])` is that in a real terminal of 113 columns: `draws("…")` and `shows("…")` wait for
+closes. `Home::new()` is a home folder of its own, with such a clone, the commands of `tests/fakes/` and only the few others that a new
+machine has (`TOOLS` in `home.rs`), and `home.heel(&["bar"])` is the program there. `Terminal::open(&home, &["usage"])` is that in a real terminal of 113 columns: `draws("…")` and `shows("…")` wait for
 what it's to draw, `types("…")` and `clicks("…")` are the user's, and `ends_by(signal)` says how it leaves the terminal. Where the program goes on with a script of Heel, call
 `home.clones_heel()` first: that one is then in the test's folder too, with cargo's program in it. What a test has of its own, its folder, the
 clones and the environment, is made in `dashboard/tests/throwaway/`, also for those below. `home.is_installed()` also has the
@@ -66,13 +66,13 @@ lists and marks with names: `agents` and `pulls` say what there is, and `gh-down
 
 **What needs the real thing for the scripts of the skills, and for Heel's hooks, is in `dashboard/tests/real/`**, also in Rust: the program
 as a process of its own, those hooks, and the real git, locks and signals. Each `Check::new()` there has the same as a `Home`, always with
-a clone of Heel, but for `curl` and `python3`, which fail only in a `Home`. `c.passes("heel topic feat/x hold")` runs it, and
+a clone of Heel, but for the commands: it has all of your `PATH`, also `curl` and `python3`, which fail in a `Home`. `c.passes("heel topic feat/x hold")` runs it, and
 `c.lead("idle")` has a lead with its hook. They go by the same lists and marks, as files in `fake/`. `cargo test --test real <name>`, in
 `dashboard/`, runs a few of them. A new test of such a thing belongs there, and what a command says of what there is in the made-up world,
 where it takes no time.
 
 All of those and the shell tests run the made-up ones as commands: `tests/fakes/herdr`, `gh` and `claude` call one small program for all, and
-`listening` in `tests/lib.sh` has it answer at herdr's socket. `tests/stand-in.sh` builds that after a change. It's no part of `heel`. A command or
+`home.herdr_listens()` has it answer at herdr's socket. `tests/stand-in.sh` builds that after a change. It's no part of `heel`. A command or
 a request that they don't know fails the test, so give it to them there, and all kinds of tests have it. Only what these tests
 have for real is made up for Rust alone: `ps`, the time and, but for a world that has the real one, git, in `world.rs`.
 
