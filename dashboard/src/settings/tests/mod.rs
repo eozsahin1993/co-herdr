@@ -7,7 +7,7 @@ mod table;
 
 use super::data::agents::Agents;
 use super::data::editor::{called, Editor};
-use super::data::files::TRIES;
+use super::data::files::{swap, swap_in_steps, TRIES};
 use super::data::place::Place;
 use super::logic::catalog::{Key, KEYS};
 use super::logic::commands::{Told, Wrong};
@@ -1339,6 +1339,10 @@ fn a_move_that_ends_with_an_error_leaves_each_rule_in_one_place() {
         assert_eq!(matches!(&wrong, Some(Wrong::Said(why)) if why.contains(". And couldn't write ")), !can_note, "{wrong:?}");
         assert_eq!(app.noted().lines().any(|line| line == "- a rule"), !(comes_back && can_note), "{}", app.noted());
         assert_eq!(app.read(&app.file()).lines().any(|line| line == "- a rule"), comes_back);
+        // What was written meanwhile is in the file, or else in the one that it names.
+        let has = if comes_back { app.file() } else { left_beside(&app)[0].to_string_lossy().into_owned() };
+        assert!(matches!(&wrong, Some(Wrong::Said(why)) if comes_back || why.contains(&has)), "{wrong:?}");
+        assert!(app.read(&has).lines().any(|line| line == "- a new rule"), "{has}");
         app.passes("tidy");
         for rule in ["a rule from before", "a rule"] {
             let count = app.noted().lines().filter(|line| line.strip_prefix("- ") == Some(rule)).count();
@@ -1347,40 +1351,132 @@ fn a_move_that_ends_with_an_error_leaves_each_rule_in_one_place() {
     }
 }
 
-/// The first one writes right before the new file takes the old one's place, so the old one comes back. The second one writes right before
-/// that, in the new file: at its end, or all of it once more, as an editor does.
+/// What is beside the project's file, but for its notes.
+fn left_beside(app: &App) -> Vec<PathBuf> {
+    let file = app.file();
+    let folder = fs::read_dir(Path::new(&file).parent().unwrap()).unwrap().map(|one| one.unwrap().path());
+    folder.filter(|one| one.is_file() && one != Path::new(&file)).collect()
+}
+
+/// As most editors save: with a new file in the place of the old one.
+fn saves(file: &str, text: &str) {
+    fs::write(format!("{file}~"), text).unwrap();
+    fs::rename(format!("{file}~"), file).unwrap();
+}
+
+/// How the first one wrote, or the second: at the end of the file, all of it once more, or as an editor saves.
+const WAYS: [&str; 3] = ["at the end", "in place", "as an editor"];
+
+fn writes(way: &str, file: &str, before: &str, words: &str) {
+    match way {
+        "at the end" => fs::write(file, fs::read_to_string(file).unwrap() + words).unwrap(),
+        "in place" => fs::write(file, format!("{before}{words}")).unwrap(),
+        _ => saves(file, &format!("{before}{words}")),
+    }
+}
+
+const ONE_RULE: &str = "# app\n\n- Merge: me\n- a rule\n";
+
+/// Right before the new file takes the old one's place.
 #[test]
-fn two_who_write_while_the_file_changes_places_both_keep_their_words() {
-    for at_the_end in [true, false] {
+fn whoever_writes_while_the_file_changes_places_keeps_their_words() {
+    for way in WAYS {
         let mut app = App::new();
-        app.write(&app.file(), "# app\n\n- Merge: me\n- a rule\n");
-        let (file, mut first, mut second) = (app.file(), Some("- rule of the first\n"), Some("- rule of the second\n"));
+        app.write(&app.file(), ONE_RULE);
+        let (file, mut words) = (app.file(), Some("- rule of the first\n"));
         let wrong = app.tidy_with(move |name, before_the_look| {
-            let now = fs::read_to_string(&file).unwrap_or_default();
-            if name.contains(".new-") {
-                let Some(words) = second.take() else { return };
-                assert!(!now.contains("a rule"), "that isn't the new one: {now}");
-                fs::write(&file, if at_the_end { now + words } else { format!("{words}{now}") }).unwrap();
-            } else if name == file && !before_the_look {
-                let Some(words) = first.take() else { return };
-                fs::write(&file, now + words).unwrap();
+            if let Some(words) = words.take_if(|_| name == file && !before_the_look) {
+                writes(way, &file, ONE_RULE, words);
             }
         });
-        let folder = || fs::read_dir(Path::new(&app.file()).parent().unwrap()).unwrap().map(|file| file.unwrap().path());
-        let left: Vec<_> = folder().filter(|file| file.is_file() && *file != Path::new(&app.file())).collect();
-        if at_the_end {
-            assert_eq!(wrong, None);
-            assert_eq!(left, [""; 0].map(PathBuf::from));
-        } else {
-            let said = format!("{} was written twice at once: what came second is in {}", app.file(), left[0].display());
-            assert!(matches!(&wrong, Some(Wrong::Said(why)) if *why == said), "{wrong:?}");
-            assert!(fs::read_to_string(&left[0]).unwrap().contains("- rule of the second"));
-        }
+        assert_eq!(wrong, None, "{way}");
+        assert_eq!(left_beside(&app), [""; 0].map(PathBuf::from), "{way}");
+        assert_eq!(app.noted(), "- a rule\n- rule of the first", "{way}");
+    }
+}
+
+/// The same, and a second one writes in the new file, right before the old one comes back. Or in the text that they had open before.
+#[test]
+fn a_second_one_who_writes_meanwhile_finds_their_words_where_it_says() {
+    for way in WAYS {
+        let mut app = App::new();
+        app.write(&app.file(), ONE_RULE);
+        let (file, mut first, mut second) = (app.file(), Some("- rule of the first\n"), Some("- rule of the second\n"));
+        let wrong = app.tidy_with(move |name, before_the_look| {
+            if name.contains(".new-") {
+                let Some(words) = second.take() else { return };
+                let now = fs::read_to_string(&file).unwrap();
+                assert!(!now.contains("a rule"), "that isn't the new one: {now}");
+                writes(way, &file, ONE_RULE, words);
+            } else if let Some(words) = first.take_if(|_| name == file && !before_the_look) {
+                writes("at the end", &file, "", words);
+            }
+        });
+        let left = left_beside(&app);
+        assert_eq!(left.len(), 1, "{way}: {left:?}");
+        let said = format!("{} was written twice at once: what came second is in {}", app.file(), left[0].display());
+        assert!(matches!(&wrong, Some(Wrong::Said(why)) if *why == said), "{way}: {wrong:?}");
+        assert!(!Path::new(&app.notes()).exists(), "{way}: what is still in the file is in the notes too");
+        // And there they stay, whatever is written after that.
         app.passes("tidy");
-        for rule in ["a rule", "rule of the first", "rule of the second"].iter().take(if at_the_end { 3 } else { 2 }) {
-            let count = app.noted().lines().filter(|line| line.strip_prefix("- ") == Some(rule)).count();
-            assert_eq!(count, 1, "{rule}: {}", app.noted());
+        app.passes("set | Review | skim");
+        assert_eq!(left_beside(&app), left, "{way}");
+        assert!(fs::read_to_string(&left[0]).unwrap().ends_with("- rule of the second\n"), "{way}");
+        assert_eq!(app.noted(), "- a rule\n- rule of the first", "{way}");
+    }
+}
+
+/// The notes have their words back after that, and this is one more that writes them.
+#[test]
+fn two_who_write_in_the_notes_at_once_keep_their_words_too() {
+    let mut app = App::new();
+    app.write(&app.file(), ONE_RULE);
+    app.write(&app.notes(), "# app\n\n- a rule from before\n");
+    let (file, notes) = (app.file(), app.notes());
+    let (mut in_file, mut first, mut second) =
+        (Some("- a new rule\n"), Some("- note of the first\n"), Some("- note of the second\n"));
+    let wrong = app.tidy_with(move |name, before_the_look| {
+        let now = |name: &str| fs::read_to_string(name).unwrap();
+        if let Some(words) = in_file.take_if(|_| name == file && before_the_look) {
+            fs::write(&file, now(&file) + words).unwrap(); // so there is a second round
+        } else if in_file.is_none() && name == notes && !before_the_look {
+            first.take().into_iter().for_each(|words| fs::write(&notes, now(&notes) + words).unwrap());
+        } else if name.starts_with(&format!("{notes}.new-")) {
+            second.take().into_iter().for_each(|words| fs::write(&notes, now(&notes) + words).unwrap());
         }
+    });
+    let Some(Wrong::Said(why)) = wrong else { panic!("{wrong:?}") };
+    let (_, rest) = why.split_once(&format!("{} was written twice at once: what came second is in ", app.notes())).expect(&why);
+    let (left, more) = rest.split_once(". And ").expect(&why);
+    assert_eq!(more, format!("someone has just written in {}, so what was moved there is in both", app.notes()));
+    assert!(app.read(left).ends_with("- note of the second\n"), "{}", app.read(left));
+    app.passes("tidy");
+    assert!(app.read(left).ends_with("- note of the second\n"), "{}", app.read(left));
+    for rule in ["- a rule from before", "- a rule", "- a new rule", "- note of the first"] {
+        assert!(app.noted().lines().any(|line| line == rule), "{rule}: {}", app.noted());
+    }
+}
+
+/// At once, or one after the other where the disk can't. It's all or nothing, and nothing else is left there.
+#[test]
+fn two_files_change_places() {
+    for (how, change) in [("at once", swap as fn(&str, &str) -> std::io::Result<()>), ("in steps", swap_in_steps)] {
+        let app = App::new();
+        let [one, other] = ["one", "other"].map(|name| format!("{}/places/{name}", app.place.data));
+        let names = || {
+            let folder = fs::read_dir(Path::new(&one).parent().unwrap()).unwrap();
+            let mut names: Vec<_> = folder.map(|one| one.unwrap().file_name()).collect();
+            names.sort();
+            names
+        };
+        app.write(&one, "1");
+        app.write(&other, "2");
+        change(&one, &other).unwrap();
+        assert_eq!((app.read(&one), app.read(&other)), ("2".to_owned(), "1".to_owned()), "{how}");
+        assert_eq!(names(), ["one", "other"], "{how}");
+        fs::remove_file(&one).unwrap();
+        assert!(change(&one, &other).is_err() && change(&other, &one).is_err(), "{how}");
+        assert_eq!((app.read(&other), names()), ("1".to_owned(), vec!["other".into()]), "{how}");
     }
 }
 

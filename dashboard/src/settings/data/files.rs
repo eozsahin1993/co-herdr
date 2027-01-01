@@ -16,8 +16,8 @@ use crate::settings::logic::in_force::{File, Result};
 use crate::settings::logic::lines::{bytes, text, In, Lines};
 use crate::settings::logic::tidy::{with_moved, Untidy};
 use crate::system::Calm;
-use std::ffi::OsString;
-use std::io::{ErrorKind, Write};
+use std::ffi::{CString, OsString};
+use std::io::{Error, ErrorKind, Write};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
@@ -51,7 +51,7 @@ pub fn read(name: &str) -> Result<Option<String>> {
 }
 
 fn may(name: &str, what: libc::c_int) -> bool {
-    std::ffi::CString::new(bytes(name)).is_ok_and(|name| {
+    CString::new(bytes(name)).is_ok_and(|name| {
         // SAFETY: a string that ends with a zero, which access() only reads.
         unsafe { libc::access(name.as_ptr(), what) == 0 }
     })
@@ -121,8 +121,53 @@ struct Moved {
     base: Option<String>,
     /// And as this left them, if it wrote any.
     mine: Option<String>,
-    /// What it wanted to leave of the project's file.
-    own: Option<String>,
+    /// The lines of the project's file that it moved there.
+    lines: Vec<String>,
+}
+
+/// A name beside that file which nothing has yet. So what is left there, as a message says it, stays until someone takes it away.
+fn beside(to: &str) -> String {
+    let name =
+        |number| format!("{to}.new-{}{}", std::process::id(), if number == 1 { String::new() } else { format!(".{number}") });
+    (1..).map(name).find(|name| fs::symlink_metadata(path(name)).is_err()).expect("one of them is free")
+}
+
+/// These two files change places, all at once: there is one at any moment, and whatever someone else has just put there or written in it
+/// is in one of them.
+pub fn swap(one: &str, other: &str) -> std::io::Result<()> {
+    let (one, other) = (CString::new(bytes(one))?, CString::new(bytes(other))?);
+    // SAFETY: two strings that end with a zero, which are only read.
+    #[cfg(target_os = "macos")]
+    let failed = unsafe { libc::renamex_np(one.as_ptr(), other.as_ptr(), libc::RENAME_SWAP) } != 0;
+    // SAFETY: the same. Not every C library has a function for it.
+    #[cfg(not(target_os = "macos"))]
+    let failed = unsafe {
+        let here = libc::AT_FDCWD;
+        libc::syscall(libc::SYS_renameat2, here, one.as_ptr(), here, other.as_ptr(), libc::RENAME_EXCHANGE) != 0
+    };
+    if failed {
+        Err(Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// The same one after the other, for a disk that can't do it at once. What an editor puts in the place of `to` right meanwhile is lost.
+pub fn swap_in_steps(half: &str, to: &str) -> std::io::Result<()> {
+    let old = beside(to);
+    let [from, to, old] = [half, to, &old].map(path);
+    if fs::hard_link(&to, &old).is_err() {
+        fs::copy(&to, &old)?;
+    }
+    let done = fs::rename(&from, &to).and_then(|()| {
+        // If it can't be finished, all is as before.
+        fs::rename(&old, &from).inspect_err(|_| drop(fs::rename(&old, &to)))
+    });
+    done.inspect_err(|_| drop(fs::remove_file(&old)))
+}
+
+fn change_places(half: &str, to: &str) -> std::io::Result<()> {
+    swap(half, to).or_else(|_| swap_in_steps(half, to))
 }
 
 /// The files of one project.
@@ -241,18 +286,15 @@ impl Files {
         let to = target_of(name)?;
         let _calm = Calm::new();
         fs::create_dir_all(path(folder(&to))).map_err(|_| format!("can't write in {}, so nothing was changed", folder(&to)))?;
-        let half = format!("{to}.new-{}", std::process::id());
-        let old = format!("{half}.old");
+        let half = beside(&to);
         let clear = |done: Result<bool>| {
-            let _ = (fs::remove_file(path(&half)), fs::remove_file(path(&old)));
+            let _ = fs::remove_file(path(&half));
             done
         };
-        let failed = || clear(Err(format!("couldn't write beside {to}, so it stays as it is")));
         let is = |name: &str, content: &str| fs::read(path(name)).is_ok_and(|now| text(&now) == content);
-        let _ = clear(Ok(true)); // of a process that had the same number
-                                 // Checked, as a full disk must not leave half a file.
+        // Checked, as a full disk must not leave half a file.
         if self.fill(&to, &half, content, before.is_some()).is_err() || !is(&half, content) {
-            return failed();
+            return clear(Err(format!("couldn't write beside {to}, so it stays as it is")));
         }
         let Some(before) = before else {
             self.others(name, true);
@@ -264,51 +306,44 @@ impl Files {
                 Err(_) => clear(Err(format!("couldn't write {to}, so it stays as it is"))),
             };
         };
-        // The old one keeps a second name for a moment, so that what someone writes in it right between the look and the move
-        // is seen too, and then the old one comes back.
-        if fs::hard_link(path(&to), path(&old)).is_err() && fs::copy(path(&to), path(&old)).is_err() {
-            return failed();
-        }
         self.others(name, true);
         if !is(&to, before) {
             return clear(Ok(false));
         }
         self.others(name, false);
-        if fs::rename(path(&half), path(&to)).is_err() {
+        if change_places(&half, &to).is_err() {
             return clear(Err(format!("couldn't write {to}, so it stays as it is")));
         }
-        if !is(&old, before) {
-            // So does the new one now: what someone writes in that before the old one is back goes to its end.
-            let _ = fs::hard_link(path(&to), path(&half));
-            self.others(&half, false);
-            if fs::rename(path(&old), path(&to)).is_err() {
-                let _ = fs::remove_file(path(&half));
-                return Err(format!("couldn't put {to} back as it was: that is in {old}"));
-            }
-            let now = fs::read(path(&half)).unwrap_or_else(|_| bytes(content));
-            let add = |more: &[u8]| fs::OpenOptions::new().append(true).open(path(&to))?.write_all(more);
-            return match now.strip_prefix(&bytes(content)[..]) {
-                Some(more) if more.is_empty() || add(more).is_ok() => clear(Ok(false)),
-                _ => Err(format!("{to} was written twice at once: what came second is in {half}")),
-            };
+        if is(&half, before) {
+            return clear(Ok(true));
         }
-        clear(Ok(true))
+        // Someone has written there right between the look and the move, so theirs comes back.
+        self.others(&half, false);
+        if change_places(&half, &to).is_err() {
+            return Err(format!("couldn't put {to} back as it was: that is in {half}"));
+        }
+        // And if someone has written in the new one before that, it isn't for this one to say how the two belong together.
+        if !is(&half, content) {
+            return Err(format!("{to} was written twice at once: what came second is in {half}"));
+        }
+        clear(Ok(false))
     }
 
-    /// Take a file away that this one has made, if it's still what `before` says, and else leave it. A link to it stays.
-    fn take_back(&self, name: &str, before: &str) -> Result<()> {
+    /// Take a file away that this one has made. False if it's no longer what `before` says: then it stays. A link to it stays too.
+    fn take_back(&self, name: &str, before: &str) -> Result<bool> {
         let to = target_of(name)?;
         let _calm = Calm::new();
         let is = |name: &str| fs::read(path(name)).is_ok_and(|now| text(&now) == before);
         self.others(name, true);
         if !is(&to) {
-            return Ok(());
+            return Ok(false);
         }
         self.others(name, false);
         // First it's only moved: someone may have written there since the look, or have put another file there.
-        let old = format!("{to}.new-{}.old", std::process::id());
+        let old = beside(&to);
         fs::rename(path(&to), path(&old)).map_err(|_| format!("couldn't take {to} away"))?;
-        if !is(&old) {
+        let is_ours = is(&old);
+        if !is_ours {
             // Never over one that is there again. Some disks know no second names: there it's moved.
             let back = fs::hard_link(path(&old), path(&to));
             let is_moved = || fs::rename(path(&old), path(&to)).is_ok();
@@ -317,7 +352,7 @@ impl Files {
             }
         }
         let _ = fs::remove_file(path(&old));
-        Ok(())
+        Ok(is_ours)
     }
 
     /// Write it to `half`, a new file that anyone may read or write who may do so with `to`.
@@ -399,13 +434,18 @@ impl Files {
         self.move_out(&mut moved).map_err(|why| {
             // All of it is still in that file, and would be in the notes twice after the next time. But if the old one couldn't
             // come back, or is gone, only the notes have it.
-            let is_there = read(&self.own).is_ok_and(|own| own.is_some() && own != moved.own);
+            let own = read(&self.own).ok().flatten().unwrap_or_default();
+            let is_there = moved.lines.is_empty() || moved.lines.iter().any(|line| own.split('\n').any(|one| one == line));
             let back = match (&moved.mine, &moved.base) {
-                (Some(mine), Some(base)) if is_there => self.put(&self.notes, base, Some(mine)).map(drop),
+                (Some(mine), Some(base)) if is_there => self.put(&self.notes, base, Some(mine)),
                 (Some(mine), None) if is_there => self.take_back(&self.notes, mine),
-                _ => Ok(()),
+                _ => Ok(true),
             };
-            back.err().map_or(why.clone(), |error| format!("{why}. And {error}"))
+            match back {
+                Ok(true) => why,
+                Ok(false) => format!("{why}. And someone has just written in {}, so what was moved there is in both", self.notes),
+                Err(error) => format!("{why}. And {error}"),
+            }
         })
     }
 
@@ -413,7 +453,7 @@ impl Files {
         let own = &self.own;
         // If the project's file changes right after the notes did, it starts again from the first ones. So they end up as after one
         // move of the last file: nothing doubled, all in order.
-        let Moved { base, mine, own: new } = moved;
+        let Moved { base, mine, lines } = moved;
         for _ in 0..TRIES {
             let (before, found) = self.untidy()?;
             let Untidy { after, same } = match found {
@@ -444,7 +484,7 @@ impl Files {
             if !Lines::of(&before).is_kept_in(&there.iter().collect::<Vec<_>>()) {
                 return Err(format!("something of {own} would be lost, so it stays as it is. Please report this"));
             }
-            *new = Some(after.own.clone());
+            *lines = after.rules.iter().chain(&after.list).filter(|line| !line.trim().is_empty()).cloned().collect();
             if !self.put(own, &after.own, Some(&before))? {
                 continue;
             }

@@ -56,7 +56,7 @@ impl Sessions {
     }
 
     fn next(&self) -> u32 {
-        let one = Command::new("sleep").arg("600").spawn().expect("sleep is there");
+        let one = Command::new("sleep").arg("120").stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("sleep is there");
         self.now.set(one.id());
         self.set("CLAUDE_PID", one.id().to_string());
         self.all.borrow_mut().push(one);
@@ -164,11 +164,11 @@ fn it_goes_on_after_a_failed_round() {
 #[test]
 fn it_stops_a_round_that_hangs() {
     let its = Sessions::new();
-    its.set("SWEEP_LIMIT", "1");
+    its.set("SWEEP_LIMIT", "3");
     let hung = its.hangs();
     its.starts();
     let asks = hung();
-    its.logs("the round took over 1 seconds, stopped");
+    its.logs("the round took over 3 seconds, stopped");
     its.logs("that round failed");
     until("what hung is over", || !lives(&asks));
 }
@@ -220,7 +220,7 @@ fn two_started_at_once_leave_one_sweeping() {
     until("it stays with one", || {
         let first = its.lock();
         thread::sleep(Duration::from_millis(800));
-        its.lock() == first
+        !first.is_empty() && its.lock() == first
     });
 }
 

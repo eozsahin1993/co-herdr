@@ -58,12 +58,12 @@ lists and marks with names: `agents` and `pulls` say what there is, and `gh-down
 | something goes wrong | `w.with("gh-down")` | `touch "$FAKE/gh-down"` |
 | what was asked | `w.called("gh pr list")` | `called "gh pr list …"` |
 
-**What needs the real thing for the scripts of `heel-watch` and `heel-review`, and for Heel's hooks, is in `dashboard/tests/real/`**, also
-in Rust: the program as a process of its own, those hooks, and the real git, locks and signals. Each `Check::new()` there has a throwaway
-home, a repo `app` with a local origin, and a clone of Heel with the program that cargo has just built. `c.passes("heel topic feat/x hold")`
-runs it, and `c.lead("idle")` has a lead with its hook. They go by the same lists and marks, as files in `fake/`. `cargo test --test real
-<name>`, in `dashboard/`, runs a few of them. A new test of such a thing belongs there, and what a command says of what there is in the
-made-up world, where it takes no time.
+**What needs the real thing for the scripts of the skills, and for Heel's hooks, is in `dashboard/tests/real/`**, also in Rust: the program
+as a process of its own, those hooks, and the real git, locks and signals. Each `Check::new()` there has a throwaway home, a repo `app` with
+a local origin, and a clone of Heel with the program that cargo has just built. `c.passes("heel topic feat/x hold")` runs it, and
+`c.lead("idle")` has a lead with its hook. They go by the same lists and marks, as files in `fake/`. `cargo test --test real <name>`, in
+`dashboard/`, runs a few of them. A new test of such a thing belongs there, and what a command says of what there is in the made-up world,
+where it takes no time.
 
 All of those and the shell tests run the made-up ones as commands: `tests/fakes/herdr`, `gh` and `claude` call one small program for all, and
 `listening` in `tests/lib.sh` has it answer at herdr's socket. `tests/stand-in.sh` builds that after a change. It's no part of `heel`. A command or

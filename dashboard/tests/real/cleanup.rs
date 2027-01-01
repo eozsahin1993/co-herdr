@@ -158,9 +158,14 @@ fi
     lead.stays_and_says("its lead went on after /heel cleanup");
     assert!(!lead.has_file("goes-on"), "it didn't look while the lead was idle");
     lead.passes(CLEANUP);
-    lead.is("done");
+    // First the worker, as the lead's turn is all that it waits for.
     let worker = json!({"workspace_id": "w1", "pane_id": "p9", "name": "feat-x-tests", "agent_status": "working"});
     lead.write("fake/agents", format!("{}{worker}\n", lead.text("fake/agents")));
+    lead.changes("fake/agents", |one| {
+        if one["name"] == "feat-x" {
+            one["agent_status"] = json!("done");
+        }
+    });
     lead.stays_and_says("an agent in it is working");
 }
 
