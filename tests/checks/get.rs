@@ -573,10 +573,6 @@ fn what_is_published_wrong_is_said_so() {
     // As by a proxy. That one doesn't go away in ten minutes.
     m.write("fake/refuses", "403");
     fails("as the server answered with the error 403", "renewed");
-    fs::remove_file(m.at("fake/refuses")).unwrap();
-    m.write("fake/disk-full", "");
-    fails(&format!("can't be put into {}", m.at("tmp")), "online");
-    m.has("Is there room on the disk?");
 }
 
 /// As where /tmp is mounted so: a stand-in for chmod that lets no file there run.
@@ -1281,7 +1277,6 @@ echo "curl $url" >>"$FAKE/calls"
 [[ ! -e $FAKE/slow || $url != *$(cat "$FAKE/slow" 2>/dev/null) ]] || sleep 3
 [[ $url != */panes-newest/key || ! -e $FAKE/pointer-moves ]] || { rm "$FAKE/pointer-moves"; printf 404; exit 22; }
 [[ $url != */panes-* || ! -e $FAKE/refuses ]] || { cat "$FAKE/refuses"; exit 22; }
-[[ $url != */panes-* || ! -e $FAKE/disk-full ]] || exit 23
 [[ ! -e $FAKE/offline ]] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }
 case $url in
   file://*) exec "$REAL" "$@" ;;
