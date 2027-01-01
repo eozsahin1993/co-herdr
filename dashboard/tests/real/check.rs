@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{Read as _, Seek as _, Write as _};
-use std::os::unix::process::ExitStatusExt as _;
+use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -266,6 +266,15 @@ impl Check {
 
     /// And it reads that.
     pub fn starts_with(&self, given: &str, words: impl Words) -> Started<'_> {
+        self.begins(given, words, false)
+    }
+
+    /// And it's the first of a group of its own, so that all that it starts can be ended with it.
+    pub fn starts_a_group(&self, given: &str, words: impl Words) -> Started<'_> {
+        self.begins(given, words, true)
+    }
+
+    fn begins(&self, given: &str, words: impl Words, is_group: bool) -> Started<'_> {
         static STARTED: AtomicUsize = AtomicUsize::new(0);
         let mut words = words.words();
         let is_set = |word: &String| {
@@ -273,8 +282,8 @@ impl Check {
                 .is_some_and(|(name, _)| !name.is_empty() && name.bytes().all(|one| one.is_ascii_uppercase() || one == b'_'))
         };
         let first = words.iter().position(|word| !is_set(word)).expect("it has a command");
-        let command = words.split_off(first);
-        let program = match command[0].as_str() {
+        let run = words.split_off(first);
+        let program = match run[0].as_str() {
             "heel" => self.is_set("HEEL"),
             script if script.starts_with("skills/") || script.starts_with("bin/") => self.at(&format!("heel/{script}")),
             other => other.to_owned(),
@@ -287,8 +296,12 @@ impl Check {
         };
         let (said, mut reads) = (file("said"), file("given"));
         reads.write_all(given.as_bytes()).and_then(|()| reads.rewind()).expect("can't write");
-        let child = Command::new(&program)
-            .args(&command[1..])
+        let mut command = Command::new(&program);
+        if is_group {
+            command.process_group(0);
+        }
+        let child = command
+            .args(&run[1..])
             .env_clear()
             .envs(&*self.set.borrow())
             .envs(words.iter().filter_map(|word| word.split_once('=')))
@@ -385,6 +398,13 @@ impl Started<'_> {
 
     pub fn is_running(&mut self) -> bool {
         self.child.try_wait().expect("it's ours").is_none()
+    }
+
+    /// The session ends, or Claude Code's time for a hook is over: TERM for it, and with `all` for its group.
+    pub fn is_ended(&self, all: bool) {
+        let whom = format!("{}{}", if all { "-" } else { "" }, self.id());
+        // By then it may be over.
+        let _ = Command::new("bash").args(["-c", r#"kill -TERM -- "$1""#, "_", &whom]).stderr(Stdio::null()).status();
     }
 
     /// Nothing that it could do about it. What it had said by then.
