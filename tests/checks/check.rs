@@ -429,7 +429,11 @@ pub fn until(what: &str, mut is_so: impl FnMut() -> bool) {
 
 impl Drop for Check {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.t);
+        if fs::remove_dir_all(&self.t).is_err() {
+            // One that failed while a folder of its own was locked. Only folders are opened, and none that a link leads to.
+            let _ = Command::new("find").arg(&self.t).args(["-type", "d", "-exec", "chmod", "u+rwx", "{}", ";"]).output();
+            let _ = fs::remove_dir_all(&self.t);
+        }
     }
 }
 
