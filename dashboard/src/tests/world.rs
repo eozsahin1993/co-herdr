@@ -94,6 +94,8 @@ pub struct State {
     pub git: Vec<(Vec<String>, Option<String>)>,
     /// Those with a time: commits, for git show.
     pub made: HashMap<String, i64>,
+    /// How many commands it has run.
+    asked: u32,
     /// What happens in each moment that the program waits: see World::meanwhile.
     meanwhile: Option<Happens>,
     /// And after each command of herdr's: see World::after_each_call.
@@ -221,7 +223,9 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             return state.files.has("no-ps").then_some(Err(Why::NotThere));
         }
         assert!(state.breaks != command, "it breaks off here");
-        // These keep their own calls.
+        state.asked += 1;
+        assert!(state.asked < 10_000, "it goes on for ever"); // and so would the test
+                                                              // These keep their own calls.
         if !matches!(command, "herdr" | "gh" | "claude") {
             state.files.add_line("calls", &format!("{command} {}", args.join(" ")));
         }
@@ -332,10 +336,21 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             }
             // `no-ps`: it's not on the PATH.
             ("ps", _) if state.files.has("no-ps") => return Some(Err(Why::NotThere)),
-            // `new-shell`: the number of one that has only just started.
+            // `new-shell`: the number of one that has only just started. What is in front in a pane, 200, came later, but with
+            // `comes-with-shell`.
             ("ps", ["-o", "etime=", "-p", process]) => {
                 let is_new = state.files.text("new-shell").is_some_and(|new| new.trim_end() == *process);
-                Some(Said::text(if is_new { "   00:59\n" } else { "2-00:01:00\n" }))
+                let came_later = *process == "200" && !state.files.has("comes-with-shell");
+                Some(Said::text(match (is_new, came_later) {
+                    (true, _) => "   00:59\n",
+                    (_, true) => "2-00:00:00\n",
+                    _ => "2-00:01:00\n",
+                }))
+            }
+            ("ps", ["-ww", "-o", "args=", "-p", which]) => {
+                let is_it = |pid: u32| which.split(',').any(|one| one == pid.to_string());
+                let its = state.processes.iter().filter(|(pid, ..)| is_it(*pid));
+                Some(Said::text(&its.map(|(.., args)| format!("{args}\n")).collect::<String>()))
             }
             ("ps", ["-p", process, "-o", "args="]) => {
                 let its = state.processes.iter().find(|(pid, ..)| pid.to_string() == *process);
@@ -548,7 +563,7 @@ impl State {
             ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"] => "origin/main\n".to_owned(),
             ["config", "--local", "--get", "coord.queue"] => format!("{}\n", repo.queue.as_ref()?),
             ["ls-remote", ..] if self.files.has("remote-down") => return None,
-            ["ls-remote", "origin", name] => {
+            ["ls-remote", "origin", name] | ["ls-remote", "--heads", "origin", name] => {
                 let of = |name: &str| if name == "main" { Some(MAIN.to_owned()) } else { on_remote(name) };
                 of(name.strip_prefix("refs/heads/")?).map_or_else(String::new, |commit| format!("{commit}\t{name}\n"))
             }
@@ -681,7 +696,7 @@ impl State {
     fn without_place<'a, 'b>(&self, args: &'a [&'b str]) -> &'a [&'b str] {
         let main = format!("{}/code/{}", self.root, self.here);
         match args {
-            ["-C", path, rest @ ..] if path.strip_suffix("/.git") == Some(&main) => rest,
+            ["-C", path, rest @ ..] if *path == "." || path.strip_suffix("/.git") == Some(&main) => rest,
             ["-C", path, "config" | "-c" | "merge-base" | "worktree", ..] if path.starts_with(&self.root) => &args[2..],
             _ => args,
         }
@@ -855,6 +870,7 @@ impl World {
             review_hook: String::new(),
             git: vec![],
             made: HashMap::new(),
+            asked: 0,
             meanwhile: None,
             after_each_call: None,
         };

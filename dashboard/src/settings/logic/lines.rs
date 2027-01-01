@@ -2,7 +2,7 @@
 //!
 //! A setting is a line "- Key: value". What is indented below it belongs to it, such as an exception, also after a blank
 //! line. The list "## Next up" isn't settings or rules: an idea there may look like one. Of a setting that is there twice
-//! the first line counts. Whatever a file has that isn't known here stays as it is, in its order.
+//! the first line with a value counts. Whatever a file has that isn't known here stays as it is, in its order.
 
 use super::catalog::{Key, Role};
 use std::collections::HashSet;
@@ -198,9 +198,10 @@ impl Lines {
         Some(Key::named(name).map_or(value, |key| key.counts_as(value)))
     }
 
-    /// The same for a setting, "" without one.
+    /// What it says for a setting, "" if nothing. A line without a value is as if it weren't there: one further down counts then.
     pub fn value(&self, key: Key) -> &str {
-        self.line_for(key.name()).unwrap_or_default()
+        let mut values = self.unlisted().filter_map(|(_, line)| value_for(line, key.name()));
+        values.find(|value| !is_blank(value)).map_or("", |value| key.counts_as(value))
     }
 
     /// Whether its Worker model is for leads too: until January 2027 it was, and the file itself says which it is, as several
@@ -399,11 +400,10 @@ impl Lines {
     /// Where a Worker model is from before, and so for leads too: the file with that written down as Lead model, with what is
     /// indented below it. None if there is nothing to do.
     pub fn carried(&self) -> Option<String> {
-        if !self.is_older() || self.value(Key::Model(Role::Worker)).is_empty() {
-            return None;
-        }
-        let at = self.unlisted().find(|(_, line)| key(line) == Some(Key::Model(Role::Worker)))?.0;
-        let value = self.all[at].strip_prefix(&start(Key::Model(Role::Worker)))?;
+        let worker = Key::Model(Role::Worker);
+        let counts = |line: &str| value_for(line, worker.name()).is_some_and(|value| !is_blank(value));
+        let at = self.unlisted().find(|(_, line)| self.is_older() && counts(line))?.0;
+        let value = self.all[at].strip_prefix(&start(worker))?;
         let lead = format!("{}{value}", no_lead());
         let below = &self.all[at + 1..=self.last_below(at)];
         Some(joined(self.all[..at].iter().chain([&lead]).chain(below).chain(&self.all[at..])))

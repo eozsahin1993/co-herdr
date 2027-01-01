@@ -481,6 +481,34 @@ fn wrong_values_are_refused_and_by_hand_they_are_marked() {
     app.is("PRs", "single");
 }
 
+/// Wherever it is, it doesn't hide what counts without it.
+#[test]
+fn a_line_without_a_value_is_as_if_it_werent_there() {
+    let mut app = App::new();
+    for (key, [default, all, own]) in EVERY_SETTING {
+        for empty in ["", " ", "\t"] {
+            let empty = format!("- {key}:{empty}\n");
+            app.write(&app.file(), &empty);
+            app.write(&app.shared(), &empty);
+            app.is(key, default);
+            app.write(&app.file(), &format!("{empty}- {key}: {own}\n"));
+            app.is(key, own);
+            if key != "Merge" {
+                app.write(&app.file(), &empty);
+                app.write(&app.shared(), &format!("{empty}- {key}: {all}\n"));
+                app.is(key, all);
+                app.passes(&format!("--shared | get | {key}"));
+                assert_eq!(app.out, all, "{key}");
+            }
+        }
+    }
+    // What was for leads too is written down for them with its value.
+    app.write(&app.file(), "- Worker model:\n- Worker model: opus\n");
+    app.passes("carry");
+    app.is("Lead model", "opus");
+    app.is("Worker model", "opus");
+}
+
 // --- Models and efforts ---
 
 /// For the user a role is one line, with the model and the effort in words.

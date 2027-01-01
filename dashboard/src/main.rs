@@ -225,5 +225,8 @@ fn main() {
 }
 
 #[cfg(test)]
+#[path = "tests/starter.rs"]
+mod starter;
+#[cfg(test)]
 #[path = "tests/world.rs"]
 mod world;

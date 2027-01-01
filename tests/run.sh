@@ -25,11 +25,14 @@ cd "$(dirname "$0")/.." || exit 1
 
 # As many scripts at once as there may be checks.
 lint() {
-  local shellcheck
+  local shellcheck file
   shellcheck=$(tests/shellcheck.sh 2>&1) || { echo "FAIL  shellcheck: $shellcheck"; return 1; }
   [[ $shellcheck != *$'\n'* ]] || echo "${shellcheck#*$'\n'}"
+  # Not the links to bin/starter.sh, which would be read once for each.
   # shellcheck disable=SC2016  # for the bash that it's run in
-  printf '%s\n' .github/*.sh get.sh bin/heel bin/*.sh agents/*.sh install.sh release/*.sh dashboard/*.sh skills/heel*/*.sh tests/*.sh tests/fakes/* |
+  for file in .github/*.sh get.sh bin/heel bin/*.sh agents/*.sh install.sh release/*.sh dashboard/*.sh skills/heel*/*.sh tests/*.sh tests/fakes/*; do
+    [[ -L $file ]] || echo "$file"
+  done |
     xargs -P "$at_once" -n 1 bash -c 'args=(-x)
       # Functions run by name, through `check` or `start`: ShellCheck cannot see that.
       [[ $1 != tests/*.sh ]] || args+=("--exclude=SC2317,SC2329")

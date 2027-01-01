@@ -6,8 +6,8 @@ you is in [How it works inside](how-it-works.md), and how to change it in [Worki
 ## The parts
 
 Heel is instructions for agents, shell scripts that those run, and one program in Rust, which draws the panes and knows the
-settings. The scripts are [moving into that program](developing.md#moving-a-script), one after another. One that has moved is
-still there under its old name, as a line that calls the program: `quiet.sh` is the first.
+settings. The scripts are [moving into that program](developing.md#moving-a-script), one after another. One that is all in there
+still has its old path, as a link to `bin/starter.sh`, which runs the program's command of that name: `quiet.sh` is `heel quiet`.
 
 | Where | What it does | Who runs it |
 |---|---|---|
@@ -49,6 +49,7 @@ most: sessions of an older and of a newer Heel use them at the same time, during
 | git's settings, `branch.<branch>.coord…` | what is so of a topic: held, you review it or said it can be merged, it waits for another one, which commit was reviewed, when the coordinator was last told what you wrote there | `topic.sh`, `review.sh`, `waiting.sh` for how the wait stands, and `sweep.sh` for what it told | the same four, `may-merge.sh`, `quiet.sh`, `handover.sh`, `hook.sh`, the report |
 | `state/queue.<id>.json` | the topics that wait for a place, each with its brief | `queue.sh`, `start-lead.sh`, both with `ask/queue.rs` | the same, and the report |
 | `state/reviews/<id>.json` | a review that runs, and its verdict until git has it. That of a final check stays a while, for a later no | `review.sh` and the review's `hook.sh`, both with `ask/reviews.rs` | the same two |
+| `state/back-<conversation>.lock`, a link that leads nowhere | which process a restart of herdr has brought that conversation back in, for as long as it runs. So it doesn't open twice | `heel resume --back`, with `ask/lock.rs` | the same |
 | `state/may-merge/<commit>` | the yes for a merge, good for ten minutes | `may-merge.sh` | `guard.sh` |
 | `heel-sweep` in the repo's git folder, a link that leads nowhere | which loop does the hourly cleanup, and for which session | `sweep-loop.sh` | the same |
 | `state/<project>.sweep.log` | what was cleaned up without anybody looking | `sweep-loop.sh`, and `cleanup.sh` once the lead's turn is over | you, and the coordinator |

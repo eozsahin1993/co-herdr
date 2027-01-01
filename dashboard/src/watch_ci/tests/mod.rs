@@ -1,4 +1,4 @@
-//! watch-ci.sh in a made-up world. That the script runs it is in tests/test-watch-ci.sh.
+//! watch-ci.sh in a made-up world. With the real git it's in dashboard/tests/real/watch_ci.rs.
 
 use super::data::Wait;
 use super::logic::Next;

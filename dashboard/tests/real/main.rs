@@ -1,0 +1,20 @@
+//! What needs the real thing: the scripts of Heel and its program as processes of their own, with the real git, hooks, locks and signals.
+//! What a command says of what there is belongs in its own tests, in the made-up world of dashboard/src/tests/world.rs, which take no time.
+//!
+//! `cargo test --test real <name>` runs a few of them.
+
+mod calls;
+mod check;
+mod handover;
+mod lead;
+mod listen;
+mod quiet;
+mod restart;
+mod review;
+mod tell_agent;
+mod topic;
+mod turns;
+mod wait_agent;
+mod waiting;
+mod watch_ci;
+mod without_program;

@@ -1,4 +1,4 @@
-//! listen.sh in a made-up world. With the real git, real processes and the lock it's in tests/test-listen.sh.
+//! listen.sh in a made-up world. With the real git, real processes and the lock it's in dashboard/tests/real/listen.rs.
 
 use super::data::Place;
 use super::{kept, listens, look, view, Before};

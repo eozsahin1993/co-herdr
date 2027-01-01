@@ -54,12 +54,20 @@ fn and_kept(kept: Option<&str>) -> String {
     kept.map_or_else(String::new, |kept| format!(", and kept the old one as {kept}"))
 }
 
-pub fn added(key: &str, path: &str, kept: Option<&str>) -> String {
-    format!("Added it to {path}{}. In herdr, press {key}", and_kept(kept))
+/// `is_read`: whether each herdr that runs has read it by now.
+pub fn added(key: &str, path: &str, kept: Option<&str>, is_read: bool) -> String {
+    let press = if is_read { format!("In herdr, press {key}") } else { format!("{}\nThen press {key}", not_read()) };
+    format!("Added it to {path}{}. {press}", and_kept(kept))
 }
 
-pub fn removed(path: &str, kept: Option<&str>) -> String {
-    format!("Took the key out of {path}{}", and_kept(kept))
+pub fn removed(path: &str, kept: Option<&str>, is_read: bool) -> String {
+    let still = if is_read { String::new() } else { format!(". {}", not_read()) };
+    format!("Took the key out of {path}{}{still}", and_kept(kept))
+}
+
+/// What the user does then, as herdr goes by its old config until it has read that.
+pub fn not_read() -> String {
+    format!("But herdr hasn't taken that yet. In each of its sessions, run: {RELOAD}")
 }
 
 pub fn cant_write(path: &str, unwritten: &Unwritten) -> String {
