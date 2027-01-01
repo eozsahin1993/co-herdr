@@ -1,5 +1,5 @@
 //! wait-agent.sh in a made-up world. With the real git, hook.sh and handover.sh it's in dashboard/tests/real/wait_agent.rs
-//! and tests/test-handover.sh.
+//! and handover.rs.
 
 use super::logic::{call, is_worker_of, Call, Seen, Stands};
 use super::view::theirs;
@@ -9,6 +9,8 @@ use crate::world::{and, World, BEGIN};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
+
+mod handed_over;
 
 const IDLE: &str = "⏵⏵ auto mode on (shift+tab to cycle)";
 const LOST_TURN: &str = "feat-x settled. Nobody knows how its turn ended, so look with: herdr agent read feat-x";
