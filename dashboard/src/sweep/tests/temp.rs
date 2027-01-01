@@ -552,6 +552,15 @@ fn settings_are_looked_at_wherever_git_has_them_from() {
     assert!(Stray::found(&own).is_harmless().is_err() && Stray::found(&own).log().is_err());
     // Somebody's own can have that.
     assert!(Stray::known(&own).log().is_ok());
+    // A blank at the end is part of the name for git.
+    let other = scratchpad.join("other ");
+    copies(&format!("{copy}/.git"), &other.to_string_lossy());
+    copies(&format!("{copy}/.git"), &scratchpad.join("other").to_string_lossy());
+    its.git(&format!("config --file {} --unset gpg.program", scratchpad.join("other/config").display()));
+    fs::write(Path::new(&own).join("commondir"), format!("{}\n", other.display())).unwrap();
+    assert!(Stray::found(&own).is_harmless().is_err());
+    [scratchpad.join("other"), other].iter().for_each(|one| fs::remove_dir_all(one).unwrap());
+    fs::write(Path::new(&own).join("commondir"), "../..\n").unwrap();
     // Whoever reads that one waits for ever.
     fs::remove_file(format!("{copy}/.git/config")).unwrap();
     assert!(Command::new("mkfifo").arg(format!("{copy}/.git/config")).status().unwrap().success());
@@ -1490,6 +1499,19 @@ fn nothing_goes_that_another_one_has_its_commits_in() {
     }
 }
 
+/// Nobody can ask that one where it has its files from.
+#[test]
+fn nothing_goes_that_one_with_odd_settings_can_need() {
+    let (its, lead, worker) = two(1, |its, origin, copy| {
+        its.cloned(&its.main(), Path::new(origin));
+        its.cloned(&format!("--no-checkout {origin}"), Path::new(copy));
+        its.git(&format!("-C {copy} config http.postBuffer 1000000"));
+    });
+    its.open(&worker.join("copy"));
+    its.passes("--remove w1").has(&format!("{} has something from it, and stays", worker.display()));
+    assert!(lead.exists() && worker.exists());
+}
+
 /// At first none of them may go: one for good, and the other one until its session has ended.
 #[test]
 fn what_one_needs_is_known_though_none_may_go_yet() {
@@ -1884,7 +1906,7 @@ fn a_package_with_odd_settings_stays() {
 #[test]
 fn nobody_is_asked_about_the_packages_of_a_build() {
     type Does = fn(&Topic, &str);
-    let all: [(Does, bool); 10] = [
+    let all: [(Does, bool); 11] = [
         (
             |its, copy| {
                 let tree = its.tree("feat/x");
@@ -1934,12 +1956,27 @@ fn nobody_is_asked_about_the_packages_of_a_build() {
             },
             true,
         ),
-        // Or has put something aside.
+        // Or there is a stash, whatever it's called.
         (
             |its, copy| {
                 ignores(&format!("{copy}/.git"));
                 builds(its, copy);
-                its.git(&format!("-C {copy}/.build/checkouts/lib stash push -q --include-untracked"));
+                let lib = format!("{copy}/.build/checkouts/lib");
+                writes(&lib, "new");
+                its.git(&format!("-C {lib} add new"));
+                let stash = its.git(&format!("-C {lib} stash create"));
+                its.git(&format!("-C {lib} stash store -m mine {stash}"));
+            },
+            true,
+        ),
+        // Or it has lost its log, which would say that.
+        (
+            |its, copy| {
+                ignores(&format!("{copy}/.git"));
+                builds(its, copy);
+                let lib = format!("{copy}/.build/checkouts/lib");
+                commits(its, &lib);
+                its.git(&format!("-C {lib} reflog expire --expire=now --all"));
             },
             true,
         ),
@@ -1988,6 +2025,13 @@ fn a_repository_can_be_files_of_a_clone() {
             its.git(&format!("clone -q --bare {other} fixtures/app.git"));
             its.git("-C fixtures/app.git branch tried v1");
             its.git("-C fixtures/app.git remote remove origin");
+            // Made where it's from.
+            let log = format!(
+                "{0} {0} Test <test@example.com> 1 +0000\tcommit: tried\n",
+                its.git("-C fixtures/app.git rev-parse v1^{commit}")
+            );
+            fs::create_dir_all(Path::new(&its.main()).join("fixtures/app.git/logs")).unwrap();
+            fs::write(Path::new(&its.main()).join("fixtures/app.git/logs/HEAD"), log).unwrap();
             its.git("add fixtures");
             commits(its, &its.main());
             its.git(&format!("-C {copy} pull -q"));
@@ -2090,6 +2134,37 @@ fn whatever_fails(does: impl Fn(&Topic, &str)) {
         }
     }
     assert!(nth > 3, "{nth}");
+}
+
+/// Something is committed in one of the packages in a copy of the worktree, right before that goes. After that no list of its commits can be
+/// read any more, and only its log says it.
+#[test]
+fn whatever_fails_a_commit_in_a_package_stays() {
+    for nth in 1.. {
+        let (its, scratchpad) = finished();
+        let (tree, copy) = (its.tree("feat/x"), scratchpad.join("copy").to_string_lossy().into_owned());
+        ignores(&format!("{}/.git", its.main()));
+        builds(&its, &tree);
+        copies(&tree, &copy);
+        let (lib, failed) = (format!("{copy}/.build/checkouts/lib"), Rc::new(Cell::new(false)));
+        let (at, fails, mut is_gone, mut n) = (lib.clone(), failed.clone(), false, 0);
+        its.fails_when(move |call| {
+            if call.contains("worktree remove") && !is_gone {
+                commits_now(&at);
+                is_gone = true;
+            }
+            n += usize::from(is_gone && call.contains("--git-dir") && call.contains("lib"));
+            let now = n == nth && !fails.get();
+            fails.set(fails.get() || now);
+            now
+        });
+        its.runs("--remove w1").has("w1 feat-x: removed");
+        assert!(Path::new(&lib).join(".git").exists(), "the {nth}.");
+        if !failed.get() {
+            assert!(nth > 3, "{nth}");
+            break;
+        }
+    }
 }
 
 // --- What leads elsewhere ---

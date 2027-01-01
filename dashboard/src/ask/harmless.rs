@@ -1,15 +1,16 @@
 //! Which settings of a git repository can't have git run a program: a short list of those that clones have from git itself or from agents.
 //! It has no others, as git gets new ones that name a program now and then, and a file can bring in the settings of another one.
 
-/// By section, whatever is between the two. "*" is all of them. Those of core that do name a program, each call turns off.
-const KNOWN: [(&str, &str); 23] = [
+/// By section, whatever is between the two. "*" is all of them. Hooks and the fsmonitor are programs, but each call turns those off.
+const KNOWN: [(&str, &str); 27] = [
     ("core", "repositoryformatversion filemode bare logallrefupdates ignorecase precomposeunicode symlinks worktree"),
     ("core", "autocrlf eol longpaths sparsecheckout sparsecheckoutcone untrackedcache fsync hookspath fsmonitor"),
-    ("index", "skiphash"),
-    ("extensions", "*"),
+    ("core", "sharedrepository quotepath"),
+    ("index", "skiphash sparse"),
+    ("extensions", "objectformat compatobjectformat refstorage worktreeconfig relativeworktrees partialclone"),
     ("remote", "url pushurl fetch push tagopt prune mirror promisor partialclonefilter followremotehead gh-resolved"),
     ("branch", "*"),
-    ("submodule", "url active"),
+    ("submodule", "url active update recurse alternatelocation alternateerrorstrategy"),
     ("user", "name email signingkey"),
     ("author", "name email"),
     ("committer", "name email"),
@@ -22,7 +23,11 @@ const KNOWN: [(&str, &str); 23] = [
     ("pull", "rebase ff"),
     ("push", "default autosetupremote"),
     ("gc", "auto"),
-    ("receive", "denycurrentbranch"),
+    ("maintenance", "auto"),
+    ("rerere", "enabled"),
+    // Each call says itself that nothing is fetched.
+    ("protocol", "allow"),
+    ("receive", "denycurrentbranch denynonfastforwards"),
     ("uploadpack", "allowfilter allowanysha1inwant"),
     ("lfs", "repositoryformatversion access locksverify"),
     // Heel's own: which queue a repository's topics wait in.
@@ -56,7 +61,10 @@ pub fn odd_one(text: &[u8]) -> Option<String> {
         let name = name.to_ascii_lowercase();
         let is_known =
             KNOWN.iter().any(|(one, names)| one == section && (*names == "*" || names.split(' ').any(|one| one == name)));
-        (!is_known).then(|| format!("{section}.{between}{name}"))
+        // These can also be "!<a command>", or a folder elsewhere.
+        let value = line.split_once('=').map_or("", |(_, value)| value.trim());
+        let is_word = is_name(value) || !["update", "refstorage"].contains(&name.as_str());
+        (!is_known || !is_word).then(|| format!("{section}.{between}{name}"))
     })
 }
 
@@ -89,6 +97,7 @@ mod tests {
             "[branch \"feat/x.y\"]\n\tremote = origin\n\tmerge = refs/heads/feat/x.y\n\tcoordReviewed = 1\n",
             "[extensions]\n\tworktreeConfig = true\n\tobjectformat = sha256\n# a word\n; another \" one\n\n",
             "[submodule \"lib\"]\n\turl = /a b/lib\n\tactive = true\n[user]\n\tname = A # B\n\temail=a@example.com\n",
+            "[submodule \"lib\"]\n\tupdate = rebase\n[extensions]\n\trefStorage = reftable\n[protocol \"file\"]\n\tallow = always\n",
             "[commit]\n gpgSign\n[lfs]\n\trepositoryformatversion = 0\n[lfs \"https://example.com/a.git/info/lfs\"]\n\taccess = basic\n",
         ] {
             assert_eq!(odd_one(its.as_bytes()), None, "{its}");
@@ -107,6 +116,9 @@ mod tests {
             ("[core]\n\tsshCommand = ./x", "core.sshcommand"),
             ("[remote \"origin\"]\n\tuploadpack = ./x", "remote.origin.uploadpack"),
             ("[submodule \"lib\"]\n\tupdate = !./x", "submodule.lib.update"),
+            ("[submodule \"lib\"]\n\tupdate = \"!./x\"", "submodule.lib.update"),
+            ("[extensions]\n\trefStorage = files:///a", "extensions.refstorage"),
+            ("[extensions]\n\tobjectStorage = files:///a", "extensions.objectstorage"),
             ("[lfs \"extension.x\"]\n\tclean = ./x", "lfs.extension.x.clean"),
             ("[hook \"x\"]\n\tcommand = ./x", "hook.x.command"),
             ("[url \"/a\"]\n\tinsteadOf = b:", "url./a.insteadof"),

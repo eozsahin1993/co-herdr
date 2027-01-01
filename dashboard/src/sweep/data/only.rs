@@ -140,13 +140,16 @@ impl Elsewhere<'_> {
     }
 
     fn needed(&self, folder: &Path, repos: &[PathBuf]) -> Vec<PathBuf> {
-        let from = |git: &PathBuf| {
-            // Of one that can't be read nobody can tell.
-            let sources = self.sources(git).unwrap_or_default().into_iter();
-            let from = sources.filter_map(|(source, _)| if let Source::Goes(git) = source { Some(git) } else { None });
-            from.chain(lent(git)).collect::<Vec<_>>()
+        let from = |git: &PathBuf| match self.sources(git) {
+            Ok(sources) => {
+                let from =
+                    sources.into_iter().filter_map(|(from, _)| if let Source::Goes(git) = from { Some(git) } else { None });
+                from.chain(lent(git)).filter_map(|from| self.folder_of(&from).cloned()).collect()
+            }
+            // Of one that can't be asked nobody can tell: it can be any of them.
+            Err(_) => self.all.to_vec(),
         };
-        let all = repos.iter().flat_map(from).filter_map(|from| self.folder_of(&from).cloned());
+        let all = repos.iter().flat_map(from);
         all.filter(|from| from != folder).collect()
     }
 
@@ -242,24 +245,25 @@ impl Elsewhere<'_> {
             return vec![];
         }
         // Where git can't tell, each is looked at.
-        let passed = its.passes_over(at, &names).unwrap_or_default();
+        let [ignored, files] = its.passes_over(at, &names).unwrap_or_default();
         // What a shallow one begins with can be any commit.
         let is_whole = |git: &Path| !git.join("shallow").exists();
-        let is_another = |git: &PathBuf| {
-            let Ok(its) = text(git).map(Stray::found) else { return false };
-            let was_made_in = its.log().map(|log| log.iter().any(|did| did.was_made() || did.was_put_aside()));
-            match its.first_commits() {
-                _ if matches!(was_made_in, Ok(true)) || its.is_harmless().is_err() => false,
-                _ if !is_whole(git) || !is_whole(Path::new(self.project)) || git_folders(git).len() > 1 => false,
-                Ok(first) => {
-                    let first: Vec<&str> = first.iter().map(|(commit, _)| commit.as_str()).collect();
-                    was_made_in.is_ok() && Stray::known(self.project).has(&first, "commit").is_ok_and(|its| !its.contains(&true))
-                }
-                // In a copy of the worktree one can have its commits from there. It was looked at when that was there still.
-                Err(_) => borrows(git).iter().any(|from| !from.exists() && self.trees.iter().any(|tree| from.starts_with(tree))),
+        let is_another = |git: &PathBuf| match text(git).map(|git| Stray::found(git).first_commits()) {
+            _ if !is_whole(git) || !is_whole(Path::new(self.project)) || git_folders(git).len() > 1 => false,
+            Ok(Ok(first)) => {
+                let first: Vec<&str> = first.iter().map(|(commit, _)| commit.as_str()).collect();
+                Stray::known(self.project).has(&first, "commit").is_ok_and(|its| !its.contains(&true))
             }
+            // In a copy of the worktree one can have its commits from there. It was looked at when that was there still.
+            _ => borrows(git).iter().any(|from| !from.exists() && self.trees.iter().any(|tree| from.starts_with(tree))),
         };
-        let is_passed = |git: &&PathBuf| top(git).to_str().is_some_and(|name| passed.contains(&name)) && is_another(git);
+        let is_untouched = |its: &str, git: &Path| Stray::found(its).was_worked_in(top(git) == git).is_ok_and(|was| !was);
+        let is_passed = |git: &&PathBuf| match (top(git).to_str(), git.to_str()) {
+            (Some(name), Some(its)) if ignored.contains(&name) => is_untouched(its, git) && is_another(git),
+            // Of what is new in there, the clone around it says that it isn't committed.
+            (Some(name), Some(_)) => files.contains(&name) && is_another(git),
+            _ => false,
+        };
         inner.into_iter().filter(is_passed).cloned().collect()
     }
 

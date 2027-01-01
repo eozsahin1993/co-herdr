@@ -525,11 +525,6 @@ impl Did {
         on_its_way || is_made(&self.commit, &self.what) || how.starts_with("Merge made by")
     }
 
-    /// Whether it's something that was put aside then: a stash.
-    pub fn was_put_aside(&self) -> bool {
-        ["WIP on ", "On "].iter().any(|one| self.what.starts_with(one))
-    }
-
     /// Where it came from just as it is, in the words of whoever fetched it. None if they say more than is known here: the word after an
     /// option can be a part of that.
     pub fn from(&self) -> Option<&str> {
@@ -597,7 +592,9 @@ impl<'a> Stray<'a> {
             Ok(about) if !about.is_file() => Err(failed(&file, "it's no file".to_owned())),
             _ => fs::read(&file).map(Some).map_err(|error| failed(&file, error.to_string())),
         };
-        let of_all = |path: Vec<u8>| git.join(OsStr::from_bytes(path.trim_ascii_end()));
+        // As git reads it: a blank at the end is part of the name.
+        let end = |path: &[u8]| path.iter().rposition(|c| !b"\r\n".contains(c)).map_or(0, |last| last + 1);
+        let of_all = |path: Vec<u8>| git.join(OsStr::from_bytes(&path[..end(&path)]));
         let common = read(git.join("commondir"))?.map(of_all).unwrap_or_else(|| git.to_owned());
         for file in [common.join("config"), git.join("config"), git.join("config.worktree")] {
             if let Some(odd) = read(file)?.and_then(|text| harmless::odd_one(&text)) {
@@ -743,6 +740,15 @@ impl<'a> Stray<'a> {
         all.lines().map(one).collect::<Option<_>>().ok_or_else(|| Failed::new("git log", Why::Odd))
     }
 
+    /// Whether something was made in it, as far as it says so itself: a commit by its log, or a stash. Also if it has lost its log, or never
+    /// had one. But a bare one has none by itself.
+    pub fn was_worked_in(&self, is_bare: bool) -> Result<bool> {
+        let log = self.log()?;
+        let has_log = !log.is_empty() || fs::metadata(Path::new(self.git).join("logs/HEAD")).is_ok_and(|about| about.len() > 0);
+        let stash = self.run(&["for-each-ref", "--format=%(refname)", "refs/stash"])?;
+        Ok(log.iter().any(Did::was_made) || !stash.is_empty() || !has_log && !is_bare)
+    }
+
     /// The files of that commit, if it has it.
     pub fn files_of(&self, commit: &str) -> Result<Vec<String>> {
         if self.has(&[commit], "commit")? != [true] {
@@ -752,9 +758,9 @@ impl<'a> Stray<'a> {
         Ok(all.split_terminator('\0').map(str::to_owned).collect())
     }
 
-    /// Those of these folders in that worktree of it that are no repositories of their own for it: git ignores them, or has all that is in
-    /// one as its own files.
-    pub fn passes_over<'b>(&self, worktree: &str, these: &[&'b str]) -> Result<Vec<&'b str>> {
+    /// Those of these folders in that worktree of it that are no repositories of their own for it: first those that git ignores, then those
+    /// of which it has all that is in them as its own files.
+    pub fn passes_over<'b>(&self, worktree: &str, these: &[&'b str]) -> Result<[Vec<&'b str>; 2]> {
         let ask = |input: Option<&str>, args: &[&str]| self.ask(input, &["--work-tree", worktree], args);
         let ignored = said_or_no(ask(Some(&(these.join("\0") + "\0")), &["check-ignore", "-z", "--stdin"]))?.unwrap_or_default();
         let ignored: HashSet<&str> = ignored.split_terminator('\0').collect();
@@ -764,7 +770,8 @@ impl<'a> Stray<'a> {
             let name = one.strip_prefix(worktree).map(|name| format!("{}/HEAD", name.trim_start_matches('/')));
             name.is_some_and(|name| files.contains(name.as_str()))
         };
-        Ok(these.iter().filter(|one| ignored.contains(**one) || is_files(one)).copied().collect())
+        let (ignored, rest): (Vec<_>, Vec<_>) = these.iter().partition(|one| ignored.contains(**one));
+        Ok([ignored, rest.into_iter().filter(|one| is_files(one)).collect()])
     }
 
     /// What isn't committed in that worktree of it, each file by itself. Not that one is gone: there is nothing to lose.
