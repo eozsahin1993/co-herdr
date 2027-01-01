@@ -56,7 +56,6 @@ jobs:
           'dashboard/src/layout'
           'dashboard/src/tests/from_nothing'
           'dashboard/src/tests/stand_in'
-          'tests/terminal.py'
           'tests/checks/check.rs'
           'tests/checks/get.rs'
           'tests/checks/heel.rs'
