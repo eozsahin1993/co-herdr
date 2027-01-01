@@ -449,23 +449,33 @@ a_stopped_update_has_changed_nothing() {
 }
 # Once it moves the clone, that goes on to its end: a clone halfway would look like one with changes of the user's.
 stopped_while_it_moves_the_clone_that_is_whole() {
-  local was pid n signal version=1; heel_repo; release v0.1.0; passes "$clone/install.sh"
-  # It writes the first file slowly once git checks something out.
-  mkdir "$T/bin"; printf '#!/bin/sh\ncase " $* " in *" checkout "*) : >"%s/slow" ;; esac\nexec "%s" "$@"\n' "$T" "$(type -P git)" >"$T/bin/git"; chmod +x "$T/bin/git"
-  printf '#!/bin/sh\nif mv "%s/slow" "%s/moves" 2>/dev/null; then sleep 2; fi\nexec cat\n' "$T" "$T" >"$T/writes"; chmod +x "$T/writes"
-  git -C "$clone" config filter.slow.smudge "'$T/writes'"; git -C "$clone" config filter.slow.clean cat; echo '* filter=slow' >"$clone/.git/info/attributes"
-  for signal in INT TERM; do
-    version=$((version + 1)); echo "# $signal" >>"$source_repo/bin/heel"; echo "$signal" >>"$source_repo/README.md"; echo new >"$source_repo/bin/new-$signal"
-    git -C "$source_repo" add -A; change; release "v0.$version.0"
-    PATH="$T/bin:$PATH" in_its_own_group "$clone/bin/heel" update </dev/null >"$T/log" 2>&1 & pid=$!
-    for ((n = 0; n < 300; n++)); do [[ ! -e $T/moves ]] || break; sleep 0.1; done
-    [[ -e $T/moves ]] || fail "it never moved: $(cat "$T/log")"
-    if [[ $signal == INT ]]; then kill -INT -- "-$pid"; else kill -TERM "$pid"; fi; wait "$pid" && fail "$signal: it went on"
-    for ((n = 0; n < 100; n++)); do [[ -e $clone/.git/index.lock || ! -e $clone/bin/new-$signal ]] || break; sleep 0.1; done
-    equals "$(git -C "$clone" status --porcelain)" ""; equals "$(head_of)" "$(git -C "$source_repo" rev-parse --short "v0.$version.0^{commit}")"
-    rm "$T/moves"; passes heel update; has "up to date: Heel 0.$version.0"
+  local pid n signal signals follows words new version=0; heel_repo; release v0.0.0
+  # Once git moves it, the first file waits for the word to go on, and says something, as git does by itself when that takes a while.
+  mkdir "$T/bin"; printf '#!/bin/sh\ncase " $* " in *" checkout "*|*" merge "*) : >"%s/slow" ;; esac\nexec "%s" "$@"\n' "$T" "$(type -P git)" >"$T/bin/git"; chmod +x "$T/bin/git"
+  # shellcheck disable=SC2016  # they are the stand-in's
+  printf '#!/bin/sh\nif mv "%s/slow" "%s/moves" 2>/dev/null; then\n  n=0; while [ ! -e "%s/goes-on" ] && [ $n -lt 300 ]; do n=$((n + 1)); sleep 0.1; done\n  echo "half of it" >&2 || exit 1\nfi\nexec cat\n' "$T" "$T" "$T" >"$T/writes"; chmod +x "$T/writes"
+  for follows in main release; do
+    if [[ $follows == main ]]; then words="--main" signals="INT HUP KILL"; else words="" signals="TERM KILL"; fi
+    passes "$clone/install.sh" --main; passes heel update "--$follows"
+    git -C "$clone" config filter.slow.smudge "'$T/writes'"; git -C "$clone" config filter.slow.clean cat; echo '* filter=slow' >"$clone/.git/info/attributes"
+    for signal in $signals; do
+      new="$follows-$signal"; echo "# $new" >>"$source_repo/bin/heel"; echo "$new" >>"$source_repo/README.md"; echo new >"$source_repo/bin/new-$new"
+      git -C "$source_repo" add -A; change; release "v0.$((++version)).0"
+      # shellcheck disable=SC2086  # one word or none
+      PATH="$T/bin:$PATH" in_its_own_group "$clone/bin/heel" update $words </dev/null >"$T/log" 2>&1 & pid=$!
+      for ((n = 0; n < 300; n++)); do [[ ! -e $T/moves ]] || break; sleep 0.1; done
+      [[ -e $T/moves ]] || fail "$new: it never moved: $(cat "$T/log")"
+      # As Ctrl-C, to all of them, and only to heel, as from another window. A kill doesn't wait for git, which goes on by itself then.
+      if [[ $signal == INT ]]; then kill -INT -- "-$pid"; else kill "-$signal" "$pid"; fi
+      if [[ $signal == KILL ]]; then wait "$pid" 2>/dev/null && fail "$new: it went on"; : >"$T/goes-on"
+      else : >"$T/goes-on"; wait "$pid" 2>/dev/null && fail "$new: it went on"; fi
+      if [[ $signal == KILL ]]; then for ((n = 0; n < 300; n++)); do [[ $(head_of) != "$(new_head)" ]] || break; sleep 0.1; done; fi
+      equals "$new $(head_of)" "$new $(new_head)"; equals "$(git -C "$clone" status --porcelain)" ""; equals "$(cat "$T/log")" ""
+      rm "$T/moves" "$T/goes-on"; passes heel update; has "up to date: Heel 0.$version.0"
+    done
   done
 }
+new_head() { git -C "$source_repo" rev-parse --short main; }
 in_its_own_group() { exec perl -e '$SIG{INT} = "DEFAULT"; setpgrp; exec @ARGV' "$@"; }
 
 a_tag_called_main_is_in_nobodys_way() {
@@ -487,7 +497,7 @@ main_at_a_version_without_a_program_is_no_work_of_the_users() {
   git -C "$source_repo" checkout -q -b topic; echo "// topic" >>"$source_repo/dashboard/src/report/mod.rs"; change; git -C "$source_repo" checkout -q main
   echo x >"$source_repo/other"; git -C "$source_repo" add -A; change; git -C "$source_repo" merge -q --no-ff -m merge topic
   git -C "$clone" fetch -q origin; git -C "$clone" branch -q -f main "$(git -C "$source_repo" rev-parse topic)"
-  exits 1 heel update --main; has "main in $clone is at a version whose program isn't there yet"; lacks "GitHub's main hasn't"; equals "$(head_of)" "$was"
+  exits 1 heel update --main; has "main in $clone is at a version whose program isn't there yet, so nothing was changed. Run heel update --main again in a few minutes"; lacks "GitHub's main hasn't"; equals "$(head_of)" "$was"
   publish "$source_repo"; passes heel update --main; equals "$(head_of)" "$(git -C "$source_repo" rev-parse --short main)"
 }
 

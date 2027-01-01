@@ -40,10 +40,11 @@ fn dies(why: impl std::fmt::Display) -> Stop {
     Stop(format!("heel: {why}"), 1)
 }
 
-/// What is there now, and why it isn't all that main has.
+/// The newest one that can be had, and how GitHub gets on with the later ones, if that is known.
 struct New {
     commit: String,
-    coming: Option<&'static str>,
+    is_last: bool,
+    how: Option<logic::Builds>,
 }
 
 fn update(path: &str, words: &[&str], said: &mut Said) -> Result<(), Stop> {
@@ -120,26 +121,26 @@ impl Update<'_> {
         let path = self.clone.path;
         let fetched = self.clone.fetches();
         self.or_dies(fetched, || view::cant_update_main(path))?;
-        let New { commit, coming } = self.newest()?;
+        let New { commit, is_last, how } = self.newest()?;
         if branch == Some("main") {
             let moved = self.clone.moves_main_to(&commit);
             self.or_dies(moved, || view::cant_update_main(path))?;
         } else {
             if self.clone.is_main_beyond(&commit) {
                 let is_own = self.clone.is_main_beyond("origin/main");
-                return Err(dies(if is_own { view::has_own_main(path) } else { view::is_main_further(path) }));
+                return Err(dies(if is_own { view::has_own_main(path) } else { view::is_main_further(path, how) }));
             }
             let there = self.clone.goes_to_main_at(&commit);
             self.or_dies(there, || view::cant_switch_to_main(path))?;
         }
-        Ok(coming)
+        Ok((!is_last).then(|| view::coming(how)))
     }
 
     fn newest(&mut self) -> Result<New, Stop> {
         let mut newest = self.newest_ready()?;
         let is_last = |commit: &str, clone: &Clone| clone.commit("origin/main").as_deref() == Some(commit);
         let after = match &newest {
-            Ok(commit) if is_last(commit, &self.clone) => return Ok(New { commit: commit.clone(), coming: None }),
+            Ok(commit) if is_last(commit, &self.clone) => return Ok(New { commit: commit.clone(), is_last: true, how: None }),
             Ok(commit) => Some(commit.as_str()),
             Err(Got::NotYet(_)) => Some("HEAD"),
             Err(_) => None,
@@ -155,8 +156,8 @@ impl Update<'_> {
         }
         match newest {
             Ok(commit) => {
-                let coming = (!is_last(&commit, &self.clone)).then(|| view::coming(how));
-                Ok(New { commit, coming })
+                let is_last = is_last(&commit, &self.clone);
+                Ok(New { commit, is_last, how })
             }
             Err(got) => Err(self.without_program(got, how)),
         }

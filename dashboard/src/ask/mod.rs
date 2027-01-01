@@ -481,9 +481,26 @@ pub fn run_within(limit: Duration, command: &str, args: &[&str]) -> Result<Strin
     Ok(text(&passed(command, args, end_within(limit, Group::Own, None, command, args)?)?))
 }
 
-/// For one that may not be stopped halfway: Ctrl-C doesn't reach it, and it goes on to its end if this program is ended.
+/// For one that may not be stopped halfway: what would end this program waits for its end, and if this one is killed all the same, that
+/// one goes on. What it says goes to a file without a name, as it would fail with its next word on a pipe that nobody reads any more.
 pub fn runs_whatever_comes(command: &str, args: &[&str]) -> Result<()> {
-    passed(command, args, end_within(DAY, Group::Own, None, command, args)?).map(drop)
+    let failed = |why| Failed::new(named(command, args), why);
+    #[cfg(test)]
+    if let Some(end) = crate::world::end_of(command, args, DAY) {
+        return passed(command, args, end.map_err(failed)?).map(drop);
+    }
+    let odd = |error: io::Error| failed(Why::Broken(error.to_string()));
+    let mut said = unnamed(&env::temp_dir(), b"").map_err(odd)?;
+    let mut started = Command::new(command);
+    started.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(said.try_clone().map_err(odd)?);
+    apart(&mut started);
+    // Never tied to that one, so a signal comes to this program once this is gone.
+    let _later = Tied::new();
+    let status = started.status().map_err(|error| failed(broken(&error)))?.code();
+    let mut words = Vec::new();
+    let read = said.rewind().and_then(|()| said.take(WORDS as u64).read_to_end(&mut words));
+    read.map_err(odd)?;
+    passed(command, args, End { status, out: Vec::new(), words: text(&words) }).map(drop)
 }
 
 /// What it prints, as JSON.
