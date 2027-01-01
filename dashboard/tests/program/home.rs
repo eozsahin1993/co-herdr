@@ -20,6 +20,8 @@ pub struct Home {
     pub sets: RefCell<BTreeMap<OsString, OsString>>,
     /// The folder that the program is run in.
     at: RefCell<PathBuf>,
+    /// The one that `heel` runs.
+    program: RefCell<PathBuf>,
     /// What runs beside the program until the test is over.
     beside: RefCell<Vec<Child>>,
 }
@@ -88,13 +90,40 @@ impl Home {
         }
         fs::write(folder.join("fake/calls"), "").unwrap();
         let at = RefCell::new(folder.join("code/app"));
-        let home = Home { at, sets: RefCell::new(sets), beside: RefCell::default(), folder };
+        let program = env::var_os("HEEL_PROGRAM").map_or_else(|| env!("CARGO_BIN_EXE_heel").into(), PathBuf::from);
+        let home = Home { at, sets: RefCell::new(sets), program: program.into(), beside: RefCell::default(), folder };
         // No test needs the network, and Heel no Python. So what would use one fails, also where a script of the clone looks for a
         // program that isn't built.
         for unwanted in ["curl", "python3"] {
             home.has_command(unwanted, &format!("#!/bin/sh\necho \"{unwanted} $*\" >>\"$FAKE/unknown\"\nexit 6\n"));
         }
         home
+    }
+
+    /// A clone of Heel in heel/, for what goes on with one of its scripts. The program is in it, and `heel` is that one from here on. A clone
+    /// goes by its sources to tell the name of its program, so without any it has another name than anywhere else.
+    pub fn clones_heel(&self) {
+        let heel = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        // By another process, as no file can be run on Linux that one still has open to write, also if it only got it from this one.
+        let script = r#"set -e
+            mkdir -p heel/dashboard/src heel/dashboard/bin
+            : >heel/dashboard/src/main.rs
+            cp -R "$1/agents" "$1/bin" "$1/skills" heel
+            cp "$1"/dashboard/*.sh "$1"/dashboard/Cargo.* heel/dashboard
+            source heel/dashboard/binary.sh
+            ln "$2" "$program" 2>/dev/null || cp "$2" "$program"
+            echo "$program""#;
+        let mut clones = self.command("bash");
+        clones.args(["-c", script, "_"]).arg(heel).arg(&*self.program.borrow()).current_dir(&self.folder);
+        let made = clones.output().unwrap();
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        *self.program.borrow_mut() = Said::of(&made).out.into();
+    }
+
+    /// The clone is as after an update whose program isn't there yet, and nobody can get it.
+    pub fn has_no_program(&self) {
+        fs::remove_file(&*self.program.borrow()).unwrap();
+        self.has_command("curl", "#!/bin/sh\nexit 6\n");
     }
 
     /// A path in this test's folder.
@@ -112,11 +141,11 @@ impl Home {
         fs::write(path, text).unwrap();
     }
 
-    /// A command of that name, in front of any other one.
+    /// A command of that name, in front of any other one. Written by another process, as with the clone.
     pub fn has_command(&self, name: &str, script: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        self.write(&format!("bin/{name}"), script);
-        fs::set_permissions(self.path(&format!("bin/{name}")), fs::Permissions::from_mode(0o755)).unwrap();
+        let mut writes = Command::new("/bin/sh");
+        writes.args(["-c", r#"mkdir -p "$1" && printf %s "$3" >"$1/$2" && chmod 755 "$1/$2""#, "_"]);
+        assert!(writes.arg(self.path("bin")).args([name, script]).status().unwrap().success());
         let mut sets = self.sets.borrow_mut();
         let path = sets.get_mut("PATH".as_ref() as &std::ffi::OsStr).unwrap();
         let ours = self.folder.join("bin");
@@ -129,6 +158,11 @@ impl Home {
     pub fn adds(&self, list: &str, one: &Value) {
         let mut file = fs::OpenOptions::new().create(true).append(true).open(self.path(&format!("fake/{list}"))).unwrap();
         writeln!(file, "{one}").unwrap();
+    }
+
+    /// The only one of the project.
+    pub fn setting(&self, line: &str) {
+        self.write("home/.config/heel/projects/app.md", &format!("# app\n\n- {line}\n"));
     }
 
     /// A branch with a worktree and a workspace, and nobody in it.
@@ -197,7 +231,7 @@ impl Home {
 
     /// The program with those words.
     pub fn heel(&self, words: &[&str]) -> Command {
-        let mut heel = self.command(env::var_os("HEEL_PROGRAM").unwrap_or_else(|| env!("CARGO_BIN_EXE_heel").into()));
+        let mut heel = self.command(&*self.program.borrow());
         heel.args(words);
         heel
     }

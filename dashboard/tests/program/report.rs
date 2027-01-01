@@ -20,10 +20,6 @@ fn row<'a>(lines: &'a [String], text: &str) -> &'a str {
     lines.iter().find(|line| line.contains(text)).unwrap_or_else(|| panic!("no {text}: {lines:#?}"))
 }
 
-fn setting(home: &Home, line: &str) {
-    home.write("home/.config/heel/projects/app.md", &format!("# app\n\n- {line}\n"));
-}
-
 /// The shell gets no codes from the mouse, and its screen back.
 #[track_caller]
 fn is_given_back(left: &Left) {
@@ -110,7 +106,7 @@ fn it_moves_until_nobody_sees_it() {
 /// Two topics, one with a pull request, and a merged one whose lead is gone. The browser is a file.
 fn clickable(processes: &str) -> Home {
     let home = Home::new();
-    setting(&home, "Animations: off");
+    home.setting("Animations: off");
     home.herdr_listens();
     for browser in ["open", "xdg-open"] {
         home.has_command(browser, "#!/bin/sh\nprintf '%s\\n' \"$@\" >>\"$FAKE/opened\"\n");
@@ -263,7 +259,7 @@ fn in_one_that_turns_light(home: &Home, screen: &str) -> String {
 fn a_pane_switches_with_the_terminal_and_only_the_report_takes_clicks() {
     let home = Home::new();
     home.topic("w1", "feat/x", "working");
-    setting(&home, "Animations: off");
+    home.setting("Animations: off");
     home.write("home/.config/herdr/config.toml", "[theme]\nauto_switch = true\n");
     let clicks = "\x1b[?1000h";
     let report = in_one_that_turns_light(&home, "report");

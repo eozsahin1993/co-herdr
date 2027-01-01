@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Child, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use std::{fs, mem, ptr, thread};
 
@@ -52,24 +52,42 @@ impl Terminal {
 
     /// The same, and then the shell goes on with that.
     pub fn then(home: &Home, words: &[&str], then: &str) -> Self {
-        let (ours, its) = pair();
-        let before = input(&ours);
+        Self::runs(home, &home.heel(words), then)
+    }
+
+    /// The same with any command of that home.
+    pub fn runs(home: &Home, command: &Command, then: &str) -> Self {
         let process = home.path("tmp/program");
         drop(fs::remove_file(&process)); // of one before
-        let heel = home.heel(words);
-        // The shell itself goes on after Ctrl-C. With jobs, as a person's: else nothing could be stopped with Ctrl-Z.
+                                         // The shell itself goes on after Ctrl-C. With jobs, as a person's: else nothing could be stopped with Ctrl-Z.
         let script = r#"set -m; trap : INT
             sh -c 'echo $$ >"$0"; exec "$@"' "$0" "$@"
             echo "ended $?."
             "#;
         let mut shell = home.command("bash");
-        shell.args(["-c", &format!("{script}{then}")]).arg(&process).arg(heel.get_program()).args(heel.get_args());
+        shell.args(["-c", &format!("{script}{then}")]).arg(&process).arg(command.get_program()).args(command.get_args());
+        Self::of(shell, process)
+    }
+
+    /// Only a shell, as in a pane where nothing runs.
+    pub fn shell(home: &Home) -> Self {
+        let mut shell = home.command("bash");
+        shell.args(["--norc", "--noprofile", "-i"]);
+        let mut terminal = Self::of(shell, home.path("tmp/none"));
+        terminal.draws("$ ");
+        terminal
+    }
+
+    fn of(mut shell: Command, process: PathBuf) -> Self {
+        let (ours, its) = pair();
+        let before = input(&ours);
         shell.stdin(Stdio::from(its.try_clone().unwrap())).stdout(Stdio::from(its.try_clone().unwrap())).stderr(Stdio::from(its));
-        // SAFETY: only what is allowed between fork and exec. Whoever runs the tests may have SIGINT ignored, as in the background, and a
-        // shell can't change that for what it runs.
+        // SAFETY: only what is allowed between fork and exec. Whoever runs the tests may have these ignored, as in the background, and a shell
+        // can't change that for what it runs.
         unsafe {
             shell.pre_exec(|| {
                 libc::signal(libc::SIGINT, libc::SIG_DFL);
+                libc::signal(libc::SIGHUP, libc::SIG_DFL);
                 if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
@@ -199,6 +217,11 @@ impl Terminal {
         all.split("\x1b]52;c;").skip(1).filter_map(|rest| Some(decoded(rest.split_once('\x07')?.0))).collect()
     }
 
+    /// The shell's process, and not the one of what it runs.
+    pub fn shells(&self) -> u32 {
+        self.shell.id()
+    }
+
     /// The program's process.
     #[track_caller]
     pub fn process(&mut self) -> i32 {
@@ -207,7 +230,7 @@ impl Terminal {
     }
 
     /// The program's exit status, once its shell has said it.
-    fn status(&self) -> Option<i32> {
+    pub fn status(&self) -> Option<i32> {
         self.all().rsplit_once("ended ")?.1.split_once('.')?.0.parse().ok()
     }
 
@@ -245,10 +268,11 @@ impl Terminal {
 }
 
 impl Drop for Terminal {
-    /// Without its terminal, the program ends too. All is read until then: on a Mac a shell isn't gone before. And as long as it runs, the
+    /// Its window is closed, and without a terminal the program ends too, as do the jobs of a shell. All is read until then: on a Mac a shell isn't gone before. And as long as it runs, the
     /// program may write in the test's folder.
     fn drop(&mut self) {
-        drop(self.shell.kill());
+        // SAFETY: this test started it, and nobody has waited for it yet.
+        unsafe { libc::kill(self.shell.id() as i32, libc::SIGHUP) };
         let process = fs::read_to_string(&self.process).ok().and_then(|text| text.trim_end().parse().ok());
         let end = Instant::now() + Duration::from_secs(20);
         let mut is_there = true;
@@ -256,6 +280,7 @@ impl Drop for Terminal {
             self.hear();
             is_there = matches!(self.shell.try_wait(), Ok(None)) || process.is_some_and(runs);
         }
+        drop(self.shell.kill());
         assert!(!is_there || thread::panicking(), "it goes on without its terminal");
     }
 }

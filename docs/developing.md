@@ -10,7 +10,7 @@ In a terminal:
 
 ```bash
 tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
-tests/run.sh resume   # one test file: tests/test-resume.sh
+tests/run.sh install  # one test file: tests/test-install.sh
 tests/run.sh run:a_single_check_can_be_run    # one check of it
 tests/run.sh --lints  # only ShellCheck and the Rust
 ```
@@ -38,7 +38,8 @@ do that in it, and `w.git("merge -q feat/a")` runs anything else. All that the c
 **What only the program itself can show is in `dashboard/tests/program/`**: how it ends, several of them at once, a signal, a pipe that
 closes. `Home::new()` is a home folder of its own, with such a clone and the commands of `tests/fakes/`, and `home.heel(&["bar"])` is
 the program there. `Terminal::open(&home, &["usage"])` is that in a real terminal of 113 columns: `draws("…")` and `shows("…")` wait for
-what it's to draw, and `ends_by(signal)` says how it leaves the terminal. All else belongs beside the code: that is where a look at it
+what it's to draw, and `ends_by(signal)` says how it leaves the terminal. Where the program goes on with a script of Heel, call
+`home.clones_heel()` first: that one is then in the test's folder too, with cargo's program in it. All else belongs beside the code: that is where a look at it
 costs nothing.
 
 **The made-up herdr, GitHub and Claude Code are there once**, in `dashboard/src/tests/stand_in/`, for the tests in Rust and in shell. They go by
