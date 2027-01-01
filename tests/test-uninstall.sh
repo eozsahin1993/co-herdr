@@ -224,6 +224,9 @@ so_does_one_with_work_in_it() {
     lost) git -C "$clone" checkout -q --detach; git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" checkout -q main ;;
     broken) echo x >"$clone/.git/index" ;;
     repository) git init -q "$clone/mine"; git -C "$clone/mine" commit -q --allow-empty -m mine ;;
+    # Git in the clone says nothing at all of that one.
+    "repository in docs") git init -q "$clone/docs"; git -C "$clone/docs" commit -q --allow-empty -m mine; equals "$(git -C "$clone" status --porcelain --ignored)" "!! dashboard/bin/" ;;
+    "unreadable folder") mkdir "$clone/docs/mine"; echo x >"$clone/docs/mine/plan.md"; chmod 000 "$clone/docs/mine" ;;
     # Nobody knows what that was.
     unreadable) local id; id=$(git -C "$clone" commit-tree -m mine 'HEAD^{tree}'); id="$clone/.git/objects/${id:0:2}/${id:2}"; chmod u+w "$id"; : >"$id" ;;
     # HEAD is at an exact version there, which GitHub doesn't have.
@@ -290,6 +293,12 @@ a_tag_that_only_looks_like_a_release_keeps_it() { so_does_one_with_work_in_it ve
 a_release_of_the_users_own_keeps_it() { so_does_one_with_work_in_it "release of mine" "$commits"; }
 a_commit_that_nothing_leads_to_keeps_it() { so_does_one_with_work_in_it lost "$commits"; }
 a_repository_in_it_keeps_it() { so_does_one_with_work_in_it repository "it may have files of yours in it, such as mine/"; }
+a_repository_in_a_folder_of_ours_does_too() { so_does_one_with_work_in_it "repository in docs" "it may have files of yours in it, such as docs/.git"; }
+a_folder_that_cant_be_read_keeps_it() {
+  [[ $(id -u) != 0 ]] || return 0
+  so_does_one_with_work_in_it "unreadable folder" "it may have files of yours in it, such as docs/mine"
+  chmod 700 "$clone/docs/mine"; equals "$(cat "$clone/docs/mine/plan.md")" x
+}
 what_git_cant_read_keeps_it() { so_does_one_with_work_in_it unreadable "$commits"; }
 a_pack_without_its_list_keeps_it() { so_does_one_with_work_in_it "pack without its list" "$commits"; }
 a_pack_with_an_unreadable_list_keeps_it() { [[ $(id -u) != 0 ]] || return 0; so_does_one_with_work_in_it "pack with an unreadable list" "$commits"; }
@@ -307,6 +316,19 @@ a_clone_at_a_later_release_goes() {
   # Then it can be.
   mv "$T/away" "$T/source"
   passes "$clone/bin/heel" uninstall --yes; [[ ! -e $clone ]] || fail "it's still there: $out"
+}
+
+# In the other format for names, which will be git's usual one, and after git has tidied up, with its memory for conflicts on.
+a_clone_in_gits_newer_format_goes_too() {
+  git config --global init.defaultRefFormat reftable; git config --global rerere.enabled true
+  installed
+  [[ -d $clone/.git/reftable ]] || echo "this git doesn't have that format"
+  git -C "$clone" gc -q; [[ -d $clone/.git/rr-cache ]] || mkdir "$clone/.git/rr-cache"
+  cp -R "$clone" "$T/copy"
+  passes "$heel" uninstall --yes; has "Heel is uninstalled. Still there:"; [[ ! -e $clone ]] || fail "it's still there: $out"
+  # But not with how the user solved one.
+  mv "$T/copy" "$clone"; mkdir "$clone/.git/rr-cache/0123"; echo x >"$clone/.git/rr-cache/0123/postimage"
+  passes "$clone/bin/heel" uninstall --yes; has "it may have files of yours in it, such as .git/rr-cache/0123"; [[ -e $clone ]] || fail "it's gone"
 }
 
 check all_of_it_goes_and_the_settings_stay
@@ -342,6 +364,9 @@ check a_release_of_the_users_own_keeps_it
 check a_commit_that_nothing_leads_to_keeps_it
 check where_git_cant_say_it_stays
 check a_repository_in_it_keeps_it
+check a_repository_in_a_folder_of_ours_does_too
+check a_folder_that_cant_be_read_keeps_it
+check a_clone_in_gits_newer_format_goes_too
 check what_git_cant_read_keeps_it
 check a_pack_without_its_list_keeps_it
 check a_pack_with_an_unreadable_list_keeps_it

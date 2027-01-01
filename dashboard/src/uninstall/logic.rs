@@ -61,7 +61,7 @@ pub fn file_of_theirs(status: &str, flags: &str) -> Option<String> {
 /// another tool, such as git-lfs, or of work that isn't done, such as a merge. `modules` has whole repositories, also of submodules that
 /// were taken out again.
 pub fn is_gits(name: &str) -> bool {
-    const ITS: [&str; 18] = [
+    const ITS: [&str; 20] = [
         "HEAD",
         "ORIG_HEAD",
         "FETCH_HEAD",
@@ -78,6 +78,8 @@ pub fn is_gits(name: &str) -> bool {
         "objects",
         "packed-refs",
         "refs",
+        "reftable",
+        "rr-cache",
         "shallow",
         "worktrees",
     ];

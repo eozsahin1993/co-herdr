@@ -239,6 +239,12 @@ fn a_herdr_that_doesnt_say_who_runs_holds_it_up() {
         ("session list --json\n1\nherdr: Permission denied\n".to_owned(), "Permission denied"),
         ("session list --json\n0\noh\n".to_owned(), "its answer can't be read"),
         (format!("session list --json\n0\n{mismatch}\n"), "its answer can't be read"),
+        // In other words than we know.
+        (
+            "session list --json\n0\n{\"sessions\":[{\"name\":\"default\",\"status\":\"running\"}]}\n".to_owned(),
+            "its answer can't be read",
+        ),
+        ("agent list\n0\n{\"result\":{\"agents\":[{\"agent_name\":\"app-coord\"}]}}\n".to_owned(), "its answer can't be read"),
     ] {
         let (w, clone, to) = installed();
         w.says("herdr-says", &says);
@@ -337,7 +343,7 @@ fn a_folder_it_cant_look_into_isnt_done_yet() {
 /// As on a disk that isn't there now. Its links would lead nowhere once it's back.
 #[test]
 fn a_folder_that_is_elsewhere_now_isnt_done_yet() {
-    for folder in [".claude/skills", ".claude", ".local/bin", ".config/heel"] {
+    for folder in [".claude/skills", ".claude", ".local/bin", ".config/heel", ".config"] {
         let (w, clone, to) = installed();
         let (path, away) = (w.folder().join(folder), w.folder().join("away"));
         fs::rename(&path, &away).unwrap();
@@ -371,6 +377,24 @@ fn a_config_it_cant_look_into_isnt_done_yet() {
     fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
     let (ended, said) = takes_away(&clone, &to, &["--yes"]);
     assert!(ended.is_ok(), "{said}");
+}
+
+/// The file itself, or the folder that it's in.
+#[test]
+fn a_config_that_is_elsewhere_now_isnt_done_yet() {
+    for of_folder in [false, true] {
+        let (w, clone, to) = installed();
+        let config = crate::ask::herdr::config_path();
+        assert!(config.starts_with(w.folder()), "{}", config.display());
+        let folder = config.parent().unwrap();
+        let link = if of_folder { folder } else { &config };
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(w.folder().join("disk"), link).unwrap();
+        let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+        assert!(ended.is_err() && said.contains("Heel isn't uninstalled yet"), "{said}");
+        let it = if of_folder { folder.display().to_string() } else { "it".to_owned() };
+        assert!(said.contains(&format!("/config.toml for Heel's key and look: {it} leads to what isn't there now\n")), "{said}");
+    }
 }
 
 #[test]
@@ -407,7 +431,7 @@ fn links_to_a_heel_that_was_moved_are_named() {
 
 #[test]
 fn only_what_git_makes_is_gits() {
-    for its in ["HEAD", "index", "packed-refs", "fsmonitor--daemon.ipc", "sharedindex.0123"] {
+    for its in ["HEAD", "index", "packed-refs", "fsmonitor--daemon.ipc", "sharedindex.0123", "reftable"] {
         assert!(logic::is_gits(its), "{its}");
     }
     for theirs in ["modules", "lfs", "MERGE_HEAD", "rebase-merge", "index.lock", "notes", "config.worktree", "lost-found"] {

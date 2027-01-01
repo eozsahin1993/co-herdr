@@ -682,13 +682,20 @@ pub fn agents_everywhere() -> Result<Vec<Agent>> {
         match end.status {
             Some(0) => {
                 let answer: Value = serde_json::from_slice(&end.out).map_err(|_| odd(&args))?;
-                all.extend(answer["result"]["agents"].as_array().ok_or_else(|| odd(&args))?.iter().map(Agent::new));
+                let agents =
+                    answer["result"]["agents"].as_array().filter(|all| all.iter().all(is_agent)).ok_or_else(|| odd(&args))?;
+                all.extend(agents.iter().map(Agent::new));
             }
             _ if doesnt_run(&end) => {}
             status => return Err(Failed::new(super::named("herdr", &args), Why::Ended(status, end.words))),
         }
     }
     Ok(all)
+}
+
+/// Whether it says what every agent has. Another list would look like one of agents without a name, which are no coordinators.
+fn is_agent(agent: &Value) -> bool {
+    ["pane_id", "agent_status"].iter().all(|name| agent[name].is_string())
 }
 
 /// Asks that of every herdr that runs, as there can be more sessions than one. In the install of a plugin, herdr doesn't say which one
@@ -710,11 +717,12 @@ pub fn removes_plugin(id: &str) -> Result<()> {
     does(&["plugin", "uninstall", id]).map(drop)
 }
 
-/// The names of those that run. None if that is no list of them.
+/// The names of those that run. None if that is no list of them, which says it of each.
 fn running(said: &Value) -> Option<Vec<String>> {
     let all = [&said["sessions"], &said["result"]["sessions"]].into_iter().find_map(Value::as_array)?;
-    let name = |one: &Value| one["name"].as_str().filter(|_| one["running"] == true).map(str::to_owned);
-    Some(all.iter().filter_map(name).collect())
+    let said: Option<Vec<(&str, bool)>> =
+        all.iter().map(|one| Some((one["name"].as_str()?, one["running"].as_bool()?))).collect();
+    Some(said?.into_iter().filter(|(_, runs)| *runs).map(|(name, _)| name.to_owned()).collect())
 }
 
 /// It answered, but not that.

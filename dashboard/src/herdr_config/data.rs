@@ -3,7 +3,7 @@
 use super::logic::{Cant, Config, Left, Unwritten};
 use crate::ask::{herdr, says};
 use crate::settings::logic::lines::{bytes, text};
-use crate::system::{place_to_keep, Calm};
+use crate::system::{is_nothing, lost_on_the_way, place_to_keep, Calm};
 use std::ffi::CString;
 use std::fs::{self, DirBuilder, File};
 use std::io;
@@ -31,15 +31,16 @@ pub fn look() -> Config {
     Config { path: named, text: read.map(|read| text(&read)), cant }
 }
 
-/// Why what is in that file can't be told. None if there is no such file.
+/// Why what is in that file can't be told. None if there is no such file, and no folder on the way there that is only away.
 pub fn cant_read(path: &str) -> Option<String> {
     let path = Path::new(path);
     let error = fs::read(path).err()?;
-    let is_gone = matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory);
-    match is_gone {
-        true => path.is_symlink().then(|| "it leads to a file that isn't there now".to_owned()),
-        false => Some(error.to_string()),
+    if !is_nothing(&error) {
+        return Some(error.to_string());
     }
+    let lost = lost_on_the_way(path)?;
+    let it = if lost == path { "it".to_owned() } else { lost.display().to_string() };
+    Some(format!("{it} leads to what isn't there now"))
 }
 
 /// For a name alone, as in HERDR_CONFIG_PATH=config.toml, it's the one that this runs in.

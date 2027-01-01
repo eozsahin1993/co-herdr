@@ -5,7 +5,7 @@ use crate::ask::{git, herdr};
 use crate::install::data::{all_in, look};
 use crate::install::logic::THEME;
 use crate::installed::Places;
-use crate::system::are_same;
+use crate::system::{are_same, is_nothing, leads_nowhere, lost_on_the_way};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -63,42 +63,35 @@ pub fn links(to: &Places, clone: &Path) -> Vec<PathBuf> {
 }
 
 /// Where that can't tell, and why: a folder that is there and can't be read, or whose files can't, or that leads to a disk that isn't
-/// there now. What of Heel is in it nobody knows.
+/// there now, as one above it can too. What of Heel is in it nobody knows.
 pub fn hidden(to: &Places) -> Vec<(PathBuf, io::Error)> {
     let listed = [".claude/themes", ".claude/skills"].map(|name| to.home.join(name));
-    let above = [".claude", ".local", ".local/bin"].map(|name| to.home.join(name));
+    let files = [command(to), to.data.join("dashboard"), to.at_home.clone()];
+    let folders = files.iter().filter_map(|file| file.parent());
+    let mut lost: Vec<&Path> = listed.iter().map(PathBuf::as_path).chain(folders).filter_map(lost_on_the_way).collect();
+    lost.sort();
+    lost.dedup();
+    let lost = lost.into_iter().map(|folder| (folder.to_owned(), io::Error::other("it leads to a folder that isn't there now")));
     let of_listed = listed.iter().filter_map(|folder| Some((folder.clone(), unseen(folder)?)));
-    let files = [command(to), to.data.join("dashboard")].into_iter();
-    let of_files = files.filter_map(|file| Some((file.parent()?.to_owned(), file.symlink_metadata().err().filter(is_there)?)));
-    let of_above = above.iter().chain([&to.data]).filter_map(|folder| Some((folder.clone(), leads_nowhere(folder)?)));
-    of_listed.chain(of_files).chain(of_above).collect()
-}
-
-/// Whether that says more than that there is no such file.
-fn is_there(error: &io::Error) -> bool {
-    !matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
-}
-
-fn leads_nowhere(folder: &Path) -> Option<io::Error> {
-    let is_lost = folder.is_symlink() && folder.metadata().is_err_and(|error| !is_there(&error));
-    is_lost.then(|| io::Error::other("it leads to a folder that isn't there now"))
+    let of_files = files.iter().filter_map(|file| Some((file.parent()?.to_owned(), unseen_file(file)?)));
+    of_listed.chain(of_files).chain(lost).collect()
 }
 
 /// Why what is in that folder can't be told. With the right to list it alone, all of its files look as if they weren't there.
 fn unseen(folder: &Path) -> Option<io::Error> {
     match fs::read_dir(folder) {
-        Err(error) if is_there(&error) => Some(error),
-        Err(_) => leads_nowhere(folder),
-        Ok(all) => all.filter_map(|one| one.and_then(|one| one.path().symlink_metadata()).err()).find(is_there),
+        Err(error) => Some(error).filter(|error| !is_nothing(error)),
+        Ok(all) => all.filter_map(|one| one.map_or_else(Some, |one| unseen_file(&one.path()))).next(),
     }
+}
+
+fn unseen_file(file: &Path) -> Option<io::Error> {
+    file.symlink_metadata().err().filter(|error| !is_nothing(error))
 }
 
 /// Links as an install makes them that lead nowhere now, as after the folder of a Heel was moved.
 pub fn lost(to: &Places) -> Vec<PathBuf> {
-    let leads = |link: &Path, ends: &str| {
-        let is_lost = link.is_symlink() && link.metadata().is_err_and(|error| !is_there(&error));
-        is_lost && fs::read_link(link).is_ok_and(|to| to.ends_with(ends))
-    };
+    let leads = |link: &Path, ends: &str| leads_nowhere(link) && fs::read_link(link).is_ok_and(|to| to.ends_with(ends));
     let named = |link: &PathBuf| {
         let name = link.file_name().unwrap_or_default().to_string_lossy();
         name.starts_with("heel") && leads(link, &format!("skills/{name}"))
@@ -185,6 +178,9 @@ pub fn whose(clone: &Path, place: &Path, github: Option<&str>) -> Result<Yours, 
     if let Some(file) = logic::file_of_theirs(&status, &flags) {
         return Err(Theirs::Files(Some(file)));
     }
+    if let Some(file) = missed_by_git(clone, clone) {
+        return Err(Theirs::Files(Some(file.strip_prefix(clone).unwrap_or(&file).to_string_lossy().into_owned())));
+    }
     if let Some(file) = in_gits_folder(&git, &clone.join(".git")).map_err(|_| Theirs::Files(None))? {
         return Err(Theirs::Files(Some(format!(".git/{file}"))));
     }
@@ -200,11 +196,30 @@ pub fn whose(clone: &Path, place: &Path, github: Option<&str>) -> Result<Yours, 
     Ok(Yours)
 }
 
+/// The first thing in there that git doesn't show, or only warns of, though it may be the user's: a repository of its own in a folder that
+/// has files of ours too, and a folder that can't be read.
+fn missed_by_git(clone: &Path, folder: &Path) -> Option<PathBuf> {
+    let Ok(all) = fs::read_dir(folder) else { return Some(folder.to_owned()) };
+    for file in all {
+        let Ok(file) = file else { return Some(folder.to_owned()) };
+        let path = file.path();
+        let is_its_own = path == clone.join(".git");
+        if !is_its_own && file.file_name().eq_ignore_ascii_case(".git") {
+            return Some(path);
+        }
+        let is_folder = file.file_type().map_or(true, |kind| kind.is_dir());
+        if let Some(found) = (is_folder && !is_its_own).then(|| missed_by_git(clone, &path)).flatten() {
+            return Some(found);
+        }
+    }
+    None
+}
+
 /// The first file in `.git` that isn't surely git's own. Its objects and names are looked at by way of git.
 fn in_gits_folder(git: &git::At, folder: &Path) -> io::Result<Option<String>> {
     let first = |within: &str, is_ours: &dyn Fn(&str) -> bool| -> io::Result<Option<String>> {
         let folder = folder.join(within);
-        if folder.symlink_metadata().is_err_and(|error| !is_there(&error)) {
+        if folder.symlink_metadata().is_err_and(|error| is_nothing(&error)) {
             return Ok(None);
         }
         for file in fs::read_dir(folder)? {
@@ -217,7 +232,8 @@ fn in_gits_folder(git: &git::At, folder: &Path) -> io::Result<Option<String>> {
     };
     let found = first("", &logic::is_gits)?
         .or(first("hooks/", &|name| name.ends_with(".sample"))?) // git's own examples
-        .or(first("info/", &|name| matches!(name, "exclude" | "refs"))?);
+        .or(first("info/", &|name| matches!(name, "exclude" | "refs"))?)
+        .or(first("rr-cache/", &|_| false)?); // how the user solved a conflict
     if found.is_some() {
         return Ok(found);
     }
