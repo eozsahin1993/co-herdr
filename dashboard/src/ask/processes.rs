@@ -68,9 +68,9 @@ pub fn open_files() -> Option<Vec<String>> {
     sees.then(|| list.lines().filter_map(|line| line.strip_prefix('n')).map(str::to_owned).collect())
 }
 
-/// Those that let nobody look at them, not even their own user, as they keep the keys or the login: no agent starts them, and none of them
-/// works in a folder.
-const KEEPERS: [&str; 6] = ["(sd-pam)", "sshd", "sshd-session", "ssh-agent", "gpg-agent", "gnome-keyring-d"];
+/// Those that let nobody look at them, not even their own user, as they keep the keys or the login, or as systemd's of each user may wake
+/// the computer up: no agent starts them, and none of them works in a folder.
+const KEEPERS: [&str; 7] = ["systemd", "(sd-pam)", "sshd", "sshd-session", "ssh-agent", "gpg-agent", "gnome-keyring-d"];
 
 /// One that is ending can't be looked at either, for a moment before it says so. Then all are looked at anew, as it can have started
 /// another one meanwhile.
@@ -311,7 +311,7 @@ mod tests {
         let may = |mode| fs::set_permissions(other.join("fd"), fs::Permissions::from_mode(mode)).unwrap();
         may(0);
         let mut found = vec![open_in(&files).map(|all| all.len())];
-        for stat in ["8 (ssh-agent) S 1 1", "8 (sshd-session) S 1 1", "8 (sh) Z 1 1", "8"] {
+        for stat in ["8 (systemd) S 1 1", "8 (ssh-agent) S 1 1", "8 (sshd-session) S 1 1", "8 (sh) Z 1 1", "8"] {
             fs::write(other.join("stat"), stat).unwrap();
             found.push(open_in(&files).map(|all| all.len()));
         }
@@ -332,7 +332,7 @@ mod tests {
         may(0o755);
         fs::remove_dir_all(&files).unwrap();
         let none = Some(one.len());
-        assert_eq!(found, [None, none, none, none, None, Some(one.len() + 1)]);
+        assert_eq!(found, [None, none, none, none, none, None, Some(one.len() + 1)]);
     }
 
     /// With the real ps.
