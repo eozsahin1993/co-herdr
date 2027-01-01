@@ -32,7 +32,7 @@ if [[ ${1:-} == --newest ]]; then
   clear_others() { :; }
 fi
 if [[ -x $program ]]; then
-  if [[ ${1:-} != --dry-run ]]; then clear_others || true; fi  # the clone may be one that this user can only read
+  if [[ ${1:-} != --dry-run ]]; then clear_others 2>/dev/null || true; fi  # the clone may be one that this user can only read
   echo "ok       $program"; exit 0
 fi
 from="$releases/panes-$program_key"

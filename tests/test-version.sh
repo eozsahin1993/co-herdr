@@ -508,7 +508,7 @@ main_at_a_version_without_a_program_is_no_work_of_the_users() {
 # What they have can't be changed any more: how 0.4.0 updates is in tests/update-of-0.4.0.sh, as it was released.
 an_update_by_0_4_0_gets_here() {
   heel_repo; release v0.4.0; passes "$clone/install.sh"; rm "$FAKE/calls"
-  # It only waits for the part that reads the settings.
+  # It waits for the new version's program.
   echo "// changed" >>"$source_repo/dashboard/src/settings/logic/catalog.rs"; change; release v0.5.0
   by_0_4_0() { bash -c 'die() { echo "heel: $*" >&2; exit 1; }; wrong() { die "$2"; }; set -euo pipefail; source "$1"; update "${@:2}"' _ "$root/tests/update-of-0.4.0.sh" "$clone" "$@"; }
   exits 1 by_0_4_0; has "isn't published yet"; has "nothing was changed"; at "Heel 0.4.0"

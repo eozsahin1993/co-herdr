@@ -13,6 +13,7 @@ use super::logic::catalog::{Key, KEYS};
 use super::logic::commands::{Told, Wrong};
 use super::logic::in_force::Project;
 use super::view::print;
+use crate::starter::is_at_the_top;
 use crate::world::World;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -242,6 +243,11 @@ Some words of my own.
 "#;
 
 // --- Set, get, add, remove ---
+
+#[test]
+fn the_usage_is_at_the_top() {
+    assert!(is_at_the_top(print::USAGE, include_str!("../mod.rs")));
+}
 
 #[test]
 fn set_replaces_only_its_own_line() {

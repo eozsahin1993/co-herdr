@@ -25,6 +25,22 @@ fn fails(home: &Home, status: i32, words: &[&str]) -> Said {
     said
 }
 
+/// A Mac has no such names.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_whose_name_is_no_utf_8_has_settings_too() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let home = Home::new();
+    let config = home.path("").join(OsStr::from_bytes(b"caf\xe9"));
+    fs::create_dir_all(config.join("heel/projects")).unwrap();
+    fs::write(config.join("heel/projects/app.md"), "# app\n\n- Merge: me\n").unwrap();
+    let said = home.ends(settings(&home, &["get", "Merge"]).env("XDG_CONFIG_HOME", &config));
+    assert_eq!((said.out.as_str(), said.status), ("me", Some(0)), "{said:?}");
+    let said = home.ends(settings(&home, &["set", "Merge", "you"]).env("XDG_CONFIG_HOME", &config));
+    assert_eq!(said.status, Some(0), "{said:?}");
+    assert!(fs::read_to_string(config.join("heel/projects/app.md")).unwrap().contains("- Merge: you\n"));
+}
+
 const OWN: &str = "home/.config/heel/projects/app.md";
 
 /// On its way, no \n may become a line break and no \t a tab.

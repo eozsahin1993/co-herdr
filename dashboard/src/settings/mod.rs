@@ -54,18 +54,21 @@ use crate::system::goes_on;
 use crate::ui::draw::Line;
 use crate::ui::live::Beat;
 use crate::ui::theme::Palette;
+use crate::{fail, installed};
 use data::place::Place;
 use data::watch::Watch;
 use logic::catalog::Key;
 use logic::commands::Wrong;
 use logic::in_force::Project;
 use logic::table::State;
+use std::os::unix::ffi::OsStrExt;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-/// settings.sh itself.
+/// settings.sh itself. It goes by the folder's name byte for byte. In `data()` one that isn't UTF-8 is another: there, nothing would be set.
 pub fn script(words: &[&str]) -> ! {
-    let (told, wrong) = data::editor::called(&Place::new(crate::data(), false), words);
+    let folder = installed::folder().unwrap_or_else(|why| fail(&why));
+    let (told, wrong) = data::editor::called(&Place::new(&logic::lines::text(folder.as_os_str().as_bytes()), false), words);
     let bold = data::script::is_for_a_terminal();
     let lines = told.iter().map(|told| (told.is_warning(), view::print::text(told, bold)));
     data::script::end(lines, wrong, view::print::USAGE)
