@@ -4,6 +4,7 @@ use super::logic::{self, builds, Builds, Commit, Got};
 use crate::ask::lock::{self, Alone};
 use crate::ask::{self, git};
 use crate::system;
+use crate::uninstall::logic::is_temporary;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -190,7 +191,22 @@ impl Next {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             made => made?,
         }
+        clears_left(bin);
         system::new_folder(bin, "next.").map(Next)
+    }
+}
+
+/// What updates that were killed have left there: nobody else knows of it. An older Heel has no lock that says whether one is still at it, so
+/// only after a day, and only what an update puts there.
+fn clears_left(bin: &Path) {
+    let all =
+        |folder: &Path| -> Vec<PathBuf> { fs::read_dir(folder).into_iter().flatten().flatten().map(|one| one.path()).collect() };
+    let name = |file: &Path| file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let is_its = |file: &PathBuf| ["version.tar", "dashboard", "agents"].contains(&name(file).as_str());
+    for one in all(bin) {
+        if is_temporary(&name(&one), "next.") && system::is_old_folder(&one) && all(&one).iter().all(is_its) {
+            let _ = fs::remove_dir_all(one);
+        }
     }
 }
 

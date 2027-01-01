@@ -5,7 +5,7 @@
 //! The program is in that clone. It goes on from memory once its file is gone.
 
 mod data;
-mod logic;
+pub mod logic;
 mod view;
 
 use crate::ask::{self, herdr, lock};

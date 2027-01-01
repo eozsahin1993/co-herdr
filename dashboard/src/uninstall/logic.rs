@@ -120,7 +120,7 @@ fn is_made_by_heel(file: &str) -> bool {
 }
 
 /// By a name as mktemp makes it, or the program: that of its process, and a number.
-fn is_temporary(name: &str, begins: &str) -> bool {
+pub fn is_temporary(name: &str, begins: &str) -> bool {
     let Some(rest) = name.strip_prefix(begins) else { return false };
     let is_number = |text: &str| !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit());
     rest.len() == 6 && rest.bytes().all(|c| c.is_ascii_alphanumeric())

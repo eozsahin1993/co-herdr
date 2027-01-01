@@ -984,7 +984,8 @@ fn a_stopped_update_has_changed_nothing() {
     h.releases("v0.2.0");
     h.publishes_the_newest();
     let (unpacks, tar) = (h.at("unpacks"), h.real("tar"));
-    h.tool("tar", &format!("#!/bin/sh\n: >'{unpacks}'\n{}\nexec '{tar}' \"$@\"\n", waits(&h)));
+    let fails = format!("if [ -e '{}' ]; then : >'{}'; exit 1; fi", h.at("fails"), h.at("ended"));
+    h.tool("tar", &format!("#!/bin/sh\n: >'{unpacks}'\n{}\n{fails}\nexec '{tar}' \"$@\"\n", waits(&h)));
     for signal in ["INT", "TERM"] {
         let update = starts_to_update(&h, &[]);
         until("it unpacks", || h.has_file("unpacks"));
@@ -1000,8 +1001,35 @@ fn a_stopped_update_has_changed_nothing() {
         forgets(&h, &["unpacks", "goes-on"]);
         assert_eq!(names(h.bin()), [format!("heel-{}", h.key_of(&h.clone))]);
     }
+    // A killed one leaves a folder. One that runs a day later takes it away, but nothing that could be somebody's.
+    let left = || -> Vec<String> { names(h.bin()).into_iter().filter(|name| name.starts_with("next.")).collect() };
+    let gets_old = |name: &str| h.passes(["touch", "-t", "202001010000", &format!("{}/{name}", h.bin())]);
+    let killed = || {
+        let was = left();
+        let update = starts_to_update(&h, &[]);
+        until("it unpacks", || h.has_file("unpacks"));
+        update.gets("KILL");
+        assert_ne!(update.ends(), 0);
+        h.write("goes-on", "");
+        until("its tar has ended", || h.has_file("ended"));
+        forgets(&h, &["unpacks", "goes-on", "ended"]);
+        left().into_iter().find(|name| !was.contains(name)).expect("it leaves a folder")
+    };
+    h.write("fails", "");
+    let (old, young) = (killed(), killed());
+    assert!(left().contains(&old));
+    gets_old(&old);
+    for (name, file) in [("next.Ab12Cd", "agents/mod.rs"), ("next.Ab12Ce", "notes"), ("next.week", "agents/mod.rs")] {
+        h.write(format!("heel/dashboard/bin/{name}/{file}"), "");
+        gets_old(name);
+    }
+    forgets(&h, &["fails"]);
+    h.write("goes-on", "");
     h.heel(0, "update");
     h.is_at("Heel 0.2.0");
+    let mut stays = ["next.Ab12Ce", "next.week", &young];
+    stays.sort_unstable();
+    assert_eq!(left(), stays);
 }
 
 /// Once it moves the clone, that goes on to its end: a clone halfway would look like one with changes of the user's.
