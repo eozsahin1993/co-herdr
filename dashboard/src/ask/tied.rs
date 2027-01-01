@@ -5,7 +5,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::SeqCst};
 
-const ENDS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
+const ENDS: [libc::c_int; 4] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT];
 
 /// The group of the command, and 0 while there is none.
 static GROUP: AtomicI32 = AtomicI32::new(0);
@@ -107,6 +107,8 @@ impl Tied {
     pub fn to(&self, group: libc::pid_t) {
         GROUP.store(group, SeqCst);
         match EARLY.swap(0, SeqCst) {
+            // It was to end before this one even started.
+            0 if HOLDS.load(SeqCst) && HALTED.load(SeqCst) => end(group, libc::SIGTERM),
             0 => {}
             signal => end(group, signal),
         }

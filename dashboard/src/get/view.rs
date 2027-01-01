@@ -6,6 +6,7 @@ use std::fmt::Display;
 pub const USAGE: &str = "usage: get.sh [--yes] [--dry-run] [--main | --here] [--plugin]";
 pub const HELLO: &str = "\nHeel: herdr manages your agents. Heel manages your tasks.\n";
 pub const LOOKING: &str = "looking at what you have";
+pub const NEWER: &str = "looking for a newer version";
 pub const ONLY_A_LOOK: &str = "Only a look: nothing was changed.";
 pub const UNCHANGED: &str = "Nothing was changed.";
 pub const GO_AHEAD: &str = "Go ahead? [Y/n] ";
@@ -125,7 +126,8 @@ pub fn adds_to_path(bin: &str, file: &str) -> String {
 }
 
 pub fn unknown_shell(bin: &str, shell: &str) -> String {
-    format!("For heel alone to work, put {bin} on the PATH of your shell, {shell}.")
+    let shell = if shell.is_empty() { String::new() } else { format!(", {shell}") };
+    format!("For heel alone to work, put {bin} on the PATH of your shell{shell}.")
 }
 
 pub fn cant_write_shell_file(file: &str, line: &str) -> String {

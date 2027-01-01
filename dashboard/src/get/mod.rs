@@ -51,33 +51,42 @@ impl From<&str> for End {
     }
 }
 
-/// `temp` is a folder that get.sh takes away at the end. `mine` is the folder that get.sh is in, "" if it was piped into bash.
+/// `temp` is the folder that get.sh has made for what is only needed here, and with it this program. `mine` is the folder that get.sh is
+/// in, "" if it was piped into bash.
 pub fn run(temp: &str, mine: &str, words: &[&str]) -> ! {
+    let halts = Halts::new();
+    let status = ends_with(temp, mine, words);
+    data::clears(Path::new(temp));
+    drop(halts);
+    exit(status)
+}
+
+fn ends_with(temp: &str, mine: &str, words: &[&str]) -> i32 {
     let Some(call) = logic::call(words) else {
         eprintln!("{}", view::USAGE);
-        exit(2)
+        return 2;
     };
     let Some(to) = Places::now() else {
         eprintln!("{}", view::NO_HOME);
-        exit(1)
+        return 1;
     };
     if let Err(why) = installed::may_use(&to.home) {
-        crate::fail(&why);
+        eprintln!("{why}");
+        return 1;
     }
-    let _halts = Halts::new();
     let mut get = Get::new(call, to, (temp, mine), Said::new(true));
     let done = get.all();
     get.calm();
     match done {
-        Ok(()) => exit(0),
-        Err(End::No) => exit(1),
+        Ok(()) => 0,
+        Err(End::No) => 1,
         Err(End::Stopped(why)) => {
             eprintln!("\n{why}");
-            exit(1)
+            1
         }
         Err(End::Halted) => {
             eprintln!("{}", if get.has_begun { view::STOPPED_HALFWAY } else { view::STOPPED });
-            exit(130)
+            130
         }
     }
 }
@@ -153,9 +162,10 @@ impl<'a> Get<'a> {
     fn all(&mut self) -> Result<(), End> {
         self.says(view::HELLO);
         self.busy(view::LOOKING);
-        self.looks()?;
+        let looked = self.looks();
         self.calm();
-        self.goes_on()?;
+        self.goes_on()?; // before what failed only as it was stopped
+        looked?;
         if self.will.is_empty() {
             self.says(&view::all_there(&self.have));
             return self.ends();
@@ -186,6 +196,7 @@ impl<'a> Get<'a> {
     /// Once nothing is left of what was asked for.
     fn ends(&mut self) -> Result<(), End> {
         self.offers_update()?;
+        self.goes_on()?;
         self.offers_key();
         self.goes_on()?;
         self.says("");
@@ -438,7 +449,7 @@ impl<'a> Get<'a> {
                 self.step(view::WELCOME, |_| data::skips_welcome(&herdr::config_path()))?;
                 self.done(view::WELCOME_IS_OFF);
             }
-            Does::Plugin => self.adds_plugin(),
+            Does::Plugin => self.adds_plugin()?,
             Does::Path(file) => {
                 self.step("PATH", |_| data::adds_to_path(file))?;
                 self.done(view::ON_PATH);
@@ -604,21 +615,24 @@ impl<'a> Get<'a> {
     }
 
     /// From Heel's own folder, so that an update of Heel is one of the plugin too.
-    fn adds_plugin(&mut self) {
+    fn adds_plugin(&mut self) -> Result<(), End> {
         if !data::lacks_plugin(self.clone.as_deref()) {
-            return;
+            return Ok(());
         }
         self.busy(view::PLUGIN);
-        match self.logs(|log| herdr::adds_plugin(log, self.clone.as_deref().unwrap_or_default())) {
+        let added = self.logs(|log| herdr::adds_plugin(log, self.clone.as_deref().unwrap_or_default()));
+        self.goes_on()?;
+        match added {
             Ok(()) => self.done(view::PLUGIN),
             Err(said) => self.says(&view::no_plugin(last_line(&said))),
         }
+        Ok(())
     }
 
     // --- What it offers ---
 
-    /// The Heel that was here before can be older than the latest one. Only one that is at a release, and never without a yes: whoever
-    /// isn't asked is told, but for a plugin, whose latest version herdr has just got.
+    /// The Heel that was here before can be older than the latest one. Only one that is at a release, and never without a yes. Only a
+    /// plugin is asked, as herdr has just got its latest version: anyone else is told.
     fn offers_update(&mut self) -> Result<(), End> {
         if !self.was_there || self.call.dry || self.call.here || self.call.main {
             return Ok(());
@@ -627,13 +641,19 @@ impl<'a> Get<'a> {
         let version = data::heels_version(&clone).unwrap_or_default();
         // On a branch it follows that, even if that is at a release.
         let Some(now) = logic::release(&version).filter(|_| git::At(&clone).on().is_none()) else { return Ok(()) };
-        let Ok(tag) = data::latest(HEEL) else { return Ok(()) };
+        if self.in_terminal {
+            self.busy(view::NEWER);
+        }
+        let latest = data::latest(HEEL);
+        self.calm();
+        self.goes_on()?;
+        let Ok(tag) = latest else { return Ok(()) };
         let newest = tag.strip_prefix('v').unwrap_or(&tag);
         if !logic::is_newer(newest, now) {
             return Ok(());
         }
         let shown = self.to.short(&clone);
-        match Terminal::open().filter(|_| !self.call.yes) {
+        match Terminal::open().filter(|_| self.call.plugin && !self.call.yes) {
             Some(mut terminal) => {
                 self.says("");
                 terminal.forgets();
@@ -652,7 +672,9 @@ impl<'a> Get<'a> {
         }
         self.has_begun = true;
         self.busy(&format!("Heel {newest}"));
-        match self.runs(&format!("{clone}/bin/heel"), &["update"]) {
+        let updated = self.runs(&format!("{clone}/bin/heel"), &["update"]);
+        self.goes_on()?;
+        match updated {
             Ok(()) => self.done(&data::heels_version(&clone).unwrap_or_else(|| "Heel".to_owned())),
             Err(said) => {
                 self.says(&view::cant_update(last_line(&said)));

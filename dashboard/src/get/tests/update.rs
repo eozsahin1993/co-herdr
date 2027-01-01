@@ -38,18 +38,18 @@ fn is_at(w: &World, version: &str) -> bool {
 }
 
 #[test]
-fn it_asks_in_a_terminal() {
+fn a_plugin_asks_in_a_terminal() {
     let w = before();
     w.with("terminal");
     w.says("types", "\nn\nwhat\n");
-    let (ended, said) = offers(&w, &[]);
+    let (ended, said) = offers(&w, &["--plugin"]);
     assert!(ended.is_ok() && is_at(&w, "0.5.0") && said.ends_with("✓ Heel 0.5.0"), "{said}");
     let asked = w.asked().join("\n");
     assert!(asked.contains("Heel 0.4.0 is here already, in ~/clone, and 0.5.0 is out. Update it? [Y/n]"), "{asked}");
     // Only a yes is one: not a no, nor a word that isn't known, nor the end of the input.
     w.write("version", "Heel 0.4.0\n");
     for _ in 0..3 {
-        let (_, said) = offers(&w, &[]);
+        let (_, said) = offers(&w, &["--plugin"]);
         assert!(is_at(&w, "0.4.0") && said.ends_with(view::STAYS), "{said}");
     }
 }
@@ -61,7 +61,10 @@ fn who_isnt_asked_is_told() {
     assert_eq!(offers(&w, &[]).1, says);
     assert_eq!(offers(&w, &["--plugin"]).1, says);
     w.with("terminal");
-    assert_eq!(offers(&w, &["--yes"]).1, says);
+    for words in [&[][..], &["--yes"]] {
+        assert_eq!(offers(&w, words).1, says);
+    }
+    assert!(w.asked().is_empty());
     assert!(is_at(&w, "0.4.0"));
     // But for a plugin whose install was said yes to: herdr has just got its latest version.
     w.without("terminal");
