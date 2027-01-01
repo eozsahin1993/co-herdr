@@ -5,7 +5,7 @@ use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::{sleep, spawn};
 use std::time::Duration;
 
@@ -72,9 +72,13 @@ fn one_that_was_cut_short_is_finished_without_doubles() {
     assert!(!Path::new(&lock).is_symlink(), "the lock is still there");
 }
 
-/// One that writes to the old file again and again for as long as it's being tidied up. That may give up, and is done the next time.
+/// One that writes to the old file again and again for as long as it's being tidied up. That may give up, and is done the next time. But
+/// not while the new file takes its place: who has opened the old one right before, and writes after the last look at it, writes into a file
+/// that is gone. Nothing helps against that, and on a busy computer it would happen here. What is written before that look is seen: see
+/// a_move_tries_again_when_someone_writes_in_the_notes.
 #[test]
 fn nothing_is_lost_while_an_older_coordinator_writes() {
+    static TURN: Mutex<()> = Mutex::new(());
     let mut app = App::new();
     app.old_file();
     let (file, over) = (app.file(), Arc::new(AtomicBool::new(false)));
@@ -83,14 +87,25 @@ fn nothing_is_lost_while_an_older_coordinator_writes() {
         let mut number = 0;
         while !it_is.load(Relaxed) {
             number += 1;
+            let turn = TURN.lock().unwrap();
             let mut all = fs::OpenOptions::new().append(true).create(true).open(&file).unwrap();
             std::io::Write::write_all(&mut all, format!("- idea {number}\n").as_bytes()).unwrap();
-            drop(all);
+            drop((all, turn));
             sleep(Duration::from_millis(3));
         }
         number
     });
-    let calls: Vec<_> = (0..5).map(|_| app.call_in("app", &["tidy"])).collect();
+    let calls: Vec<_> = (0..5)
+        .map(|_| {
+            let (file, mut turn) = (app.file(), None);
+            app.tidy_with(move |name, first| {
+                drop(turn.take());
+                if name == file && !first {
+                    turn = Some(TURN.lock().unwrap());
+                }
+            })
+        })
+        .collect();
     over.store(true, Relaxed);
     let written = writes.join().unwrap();
     let gave_up = |wrong: &Wrong| matches!(wrong, Wrong::Said(why) if why.ends_with("so it wasn't tidied up"));
