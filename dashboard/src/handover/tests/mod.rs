@@ -1,5 +1,5 @@
 //! handover.sh in a made-up world. With the real git, and with wait-agent.sh, which says what was handed over, it's in
-//! tests/test-handover.sh.
+//! dashboard/tests/real/handover.rs.
 
 use super::data::Lead;
 use super::logic::{weigh, Fields, Pull, Pushed};
