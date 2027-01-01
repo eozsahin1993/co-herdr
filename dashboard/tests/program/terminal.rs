@@ -1,0 +1,245 @@
+//! A terminal with the program in it, what is on its screen, and what a person does there. Nothing waits for a fixed time, but for
+//! what has to come: a busy computer takes longer.
+
+use crate::home::{soon_or, Home};
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::Read;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Child, Stdio};
+use std::time::{Duration, Instant};
+use std::{fs, mem, ptr, thread};
+
+/// How a frame begins and ends.
+const FRAME: &str = "\x1b[?2026h";
+const DRAWN: &str = "\x1b[?2026l";
+/// What gives the screen back.
+pub const BACK: &str = "\x1b[?2031l\x1b[0m\x1b[?25h\x1b[?1049l";
+
+/// A shell has it, which runs the program and then says how that ended, as the one of a person does.
+pub struct Terminal {
+    ours: File,
+    shell: Child,
+    /// The file with the program's process id.
+    process: PathBuf,
+    /// All that it got so far.
+    got: Vec<u8>,
+    /// How much of that is in `rows`.
+    read: usize,
+    rows: BTreeMap<usize, String>,
+    /// The settings of its input before the program began.
+    before: libc::termios,
+}
+
+/// What the program left behind.
+pub struct Left {
+    /// The program's own exit status, as the shell says it: 128 and the signal's number if one ended it.
+    pub status: i32,
+    /// What the terminal got from when it was to end.
+    pub out: String,
+    /// Whether its input is as it was before.
+    pub input: bool,
+}
+
+impl Terminal {
+    /// The program with those words, in one of 113 columns and 22 rows.
+    pub fn open(home: &Home, words: &[&str]) -> Self {
+        Self::then(home, words, "")
+    }
+
+    /// The same, and then the shell goes on with that.
+    pub fn then(home: &Home, words: &[&str], then: &str) -> Self {
+        let (ours, its) = pair();
+        let before = input(&ours);
+        let process = home.path("tmp/program");
+        let heel = home.heel(words);
+        // The shell itself goes on after Ctrl-C.
+        let script = r#"trap : INT
+            sh -c 'echo $$ >"$0"; exec "$@"' "$0" "$@"
+            echo "ended $?."
+            "#;
+        let mut shell = home.command("bash");
+        shell.args(["-c", &format!("{script}{then}")]).arg(&process).arg(heel.get_program()).args(heel.get_args());
+        shell.stdin(Stdio::from(its.try_clone().unwrap())).stdout(Stdio::from(its.try_clone().unwrap())).stderr(Stdio::from(its));
+        // SAFETY: only what is allowed between fork and exec. Whoever runs the tests may have SIGINT ignored, as in the background, and a
+        // shell can't change that for what it runs.
+        unsafe {
+            shell.pre_exec(|| {
+                libc::signal(libc::SIGINT, libc::SIG_DFL);
+                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        Terminal { ours, shell: shell.spawn().unwrap(), process, got: vec![], read: 0, rows: BTreeMap::new(), before }
+    }
+
+    /// Takes what there is, and waits a moment for it.
+    fn hear(&mut self) {
+        let mut poll = libc::pollfd { fd: self.ours.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        // SAFETY: one pollfd.
+        if unsafe { libc::poll(&mut poll, 1, 20) } <= 0 {
+            return;
+        }
+        let mut bytes = [0; 65536];
+        match self.ours.read(&mut bytes) {
+            Ok(some) if some > 0 => self.got.extend(&bytes[..some]),
+            _ => thread::sleep(Duration::from_millis(20)), // the other side is gone
+        }
+        // A frame can come in two parts.
+        while let Some(end) = find(&self.got[self.read..], DRAWN) {
+            let frame = String::from_utf8_lossy(&self.got[self.read..self.read + end]).into_owned();
+            self.read += end + DRAWN.len();
+            self.rows.extend(rows(&frame));
+        }
+    }
+
+    /// Waits until that gives something.
+    #[track_caller]
+    pub fn until<T>(&mut self, what: &str, mut look: impl FnMut(&mut Self) -> Option<T>) -> T {
+        let found = soon_or(|| {
+            self.hear();
+            look(self)
+        });
+        found.unwrap_or_else(|| panic!("never {what}. On the screen:\n{}\nIt got: {:?}", self.screen(), self.all()))
+    }
+
+    /// All that it got so far.
+    pub fn all(&self) -> String {
+        String::from_utf8_lossy(&self.got).into_owned()
+    }
+
+    pub fn screen(&self) -> String {
+        self.rows.values().map(String::as_str).collect::<Vec<_>>().join("\n")
+    }
+
+    /// How many frames it got.
+    pub fn frames(&self) -> usize {
+        self.all().matches(FRAME).count()
+    }
+
+    /// Waits until that is on the screen. Its row, from 1, and that row's text.
+    #[track_caller]
+    pub fn shows(&mut self, text: &str) -> (usize, String) {
+        let row = |it: &mut Self| it.rows.iter().find(|(_, line)| line.contains(text)).map(|(&row, line)| (row, line.clone()));
+        self.until(&format!("shown: {text}"), row)
+    }
+
+    /// Waits until that was there, also if it was for a moment only.
+    #[track_caller]
+    pub fn draws(&mut self, text: &str) {
+        self.until(&format!("drawn: {text}"), |it| it.all().contains(text).then_some(()));
+    }
+
+    /// Waits until it hasn't drawn for a second.
+    #[track_caller]
+    pub fn stands_still(&mut self) {
+        let (mut frames, mut since) = (self.frames(), Instant::now());
+        self.until("still", |it| {
+            if it.frames() != frames {
+                (frames, since) = (it.frames(), Instant::now());
+            }
+            (since.elapsed() > Duration::from_secs(1)).then_some(())
+        });
+    }
+
+    /// The program's process.
+    #[track_caller]
+    pub fn process(&mut self) -> i32 {
+        let file = self.process.clone();
+        self.until("started", |_| fs::read_to_string(&file).ok()?.strip_suffix('\n')?.parse().ok())
+    }
+
+    /// Ends it with that signal.
+    #[track_caller]
+    pub fn ends_by(self, signal: libc::c_int) -> Left {
+        self.ends(|it| {
+            let process = it.process();
+            // SAFETY: this test started it, and it runs until its shell has waited for it.
+            unsafe { libc::kill(process, signal) };
+        })
+    }
+
+    /// Waits until it has ended, after that was done.
+    #[track_caller]
+    pub fn ends(mut self, last: impl FnOnce(&mut Self)) -> Left {
+        let since = self.got.len();
+        last(&mut self);
+        let status = |text: &str| text.rsplit_once("ended ")?.1.split_once('.')?.0.parse().ok();
+        // Killed, it's another process that gives the screen back, perhaps after the shell goes on.
+        let ended = |it: &mut Self| {
+            let all = it.all();
+            let back = !all.contains("\x1b[?1049h") || all.contains("\x1b[?1049l");
+            status(&all).filter(|_| back)
+        };
+        let status = self.until("ended", ended);
+        let now = input(&self.ours);
+        let same = |of: fn(&libc::termios) -> libc::tcflag_t| of(&now) == of(&self.before);
+        Left {
+            status,
+            out: String::from_utf8_lossy(&self.got[since..]).into_owned(),
+            input: same(|its| its.c_iflag) && same(|its| its.c_oflag) && same(|its| its.c_cflag) && same(|its| its.c_lflag),
+        }
+    }
+}
+
+impl Drop for Terminal {
+    /// Without its terminal, the program ends too.
+    fn drop(&mut self) {
+        drop(self.shell.kill());
+        drop(self.shell.wait());
+    }
+}
+
+/// The two ends of a new terminal: ours, and the one of what runs in it.
+fn pair() -> (File, OwnedFd) {
+    let (mut ours, mut its) = (0, 0);
+    let mut size = libc::winsize { ws_row: 22, ws_col: 113, ws_xpixel: 0, ws_ypixel: 0 };
+    // SAFETY: it fills the two numbers, which are open files then, and nobody else's.
+    unsafe {
+        assert_eq!(libc::openpty(&mut ours, &mut its, ptr::null_mut(), ptr::null_mut(), &mut size), 0, "no terminal");
+        for end in [ours, its] {
+            libc::fcntl(end, libc::F_SETFD, libc::FD_CLOEXEC); // not for what other tests start
+        }
+        (File::from_raw_fd(ours), OwnedFd::from_raw_fd(its))
+    }
+}
+
+fn input(terminal: &File) -> libc::termios {
+    // SAFETY: a termios is plain numbers, and tcgetattr fills the one it's given.
+    unsafe {
+        let mut input: libc::termios = mem::zeroed();
+        assert_eq!(libc::tcgetattr(terminal.as_raw_fd(), &mut input), 0);
+        input
+    }
+}
+
+fn find(bytes: &[u8], text: &str) -> Option<usize> {
+    bytes.windows(text.len()).position(|part| part == text.as_bytes())
+}
+
+/// The rows that a frame draws, each after "\x1b[<row>;1H", without their colors and links.
+fn rows(frame: &str) -> Vec<(usize, String)> {
+    let (mut rows, mut rest): (Vec<(usize, String)>, _) = (vec![], frame);
+    while let Some(first) = rest.chars().next() {
+        if let Some(code) = rest.strip_prefix("\x1b[") {
+            let end = code.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(code.len() - 1);
+            if let Some(row) = code[..end].strip_suffix(";1").filter(|_| code[end..].starts_with('H')) {
+                rows.push((row.parse().unwrap(), String::new()));
+            }
+            rest = &code[end + 1..];
+        } else if let Some(code) = rest.strip_prefix("\x1b]") {
+            let ends = [("\x07", 1), ("\x1b\\", 2)].map(|(end, long)| code.find(end).map(|at| at + long));
+            rest = &code[ends.into_iter().flatten().min().unwrap_or(code.len())..];
+        } else {
+            if let Some((_, row)) = rows.last_mut() {
+                row.push(first);
+            }
+            rest = &rest[first.len_utf8()..];
+        }
+    }
+    rows
+}

@@ -5,10 +5,10 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs};
 
 /// It's gone with this, and so is what the test made in it.
@@ -18,6 +18,8 @@ pub struct Home {
     pub sets: RefCell<BTreeMap<OsString, OsString>>,
     /// The folder that the program is run in.
     at: RefCell<PathBuf>,
+    /// What runs beside the program until the test is over.
+    beside: RefCell<Vec<Child>>,
 }
 
 /// What it said, and how it ended.
@@ -83,9 +85,13 @@ impl Home {
             fs::create_dir_all(folder.join(made)).unwrap();
         }
         fs::write(folder.join("fake/calls"), "").unwrap();
-        let home = Home { at: RefCell::new(folder.join("code/app")), sets: RefCell::new(sets), folder };
-        // No test needs the network. What would use it fails, also where a script of the clone looks for a program that isn't built.
-        home.has_command("curl", "#!/bin/sh\necho \"curl $*\" >>\"$FAKE/unknown\"\nexit 6\n");
+        let at = RefCell::new(folder.join("code/app"));
+        let home = Home { at, sets: RefCell::new(sets), beside: RefCell::default(), folder };
+        // No test needs the network, and Heel no Python. So what would use one fails, also where a script of the clone looks for a
+        // program that isn't built.
+        for unwanted in ["curl", "python3"] {
+            home.has_command(unwanted, &format!("#!/bin/sh\necho \"{unwanted} $*\" >>\"$FAKE/unknown\"\nexit 6\n"));
+        }
         home
     }
 
@@ -115,6 +121,18 @@ impl Home {
         if env::split_paths(path).next().as_deref() != Some(&ours) {
             *path = env::join_paths([ours].into_iter().chain(env::split_paths(path))).unwrap();
         }
+    }
+
+    /// herdr's socket is there from now on, for the pane that the program is in. It answers from the files in fake/, or always with what is in
+    /// fake/socket-says. The pane is shown unless there is a fake/hidden.
+    pub fn herdr_listens(&self) {
+        let socket = self.path("s");
+        self.sets
+            .borrow_mut()
+            .extend([("HERDR_SOCKET_PATH".into(), socket.clone().into()), ("HERDR_PANE_ID".into(), "here:p1".into())]);
+        let stand_in = self.sets.borrow()["HEEL_STAND_IN".as_ref() as &std::ffi::OsStr].clone();
+        self.beside.borrow_mut().push(self.command(stand_in).arg("socket").arg(&socket).spawn().unwrap());
+        soon("a socket", || socket.exists().then_some(()));
     }
 
     /// From here on what runs is in that folder, by its path from the test's own or from /.
@@ -159,21 +177,42 @@ impl Home {
 
 impl Drop for Home {
     fn drop(&mut self) {
+        for child in self.beside.get_mut() {
+            drop(child.kill());
+            drop(child.wait());
+        }
         drop(fs::remove_dir_all(&self.folder));
     }
 }
 
 /// What that gives, as soon as there is some. It has 20 seconds, as a busy computer takes its time.
 #[track_caller]
-pub fn soon<T>(what: &str, look: impl Fn() -> Option<T>) -> T {
+pub fn soon<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
+    let found = soon_or(|| {
+        let found = look();
+        if found.is_none() {
+            sleep(Duration::from_millis(20));
+        }
+        found
+    });
+    found.unwrap_or_else(|| panic!("never {what}"))
+}
+
+/// The same for what waits a moment by itself, and None if it never came.
+pub fn soon_or<T>(mut look: impl FnMut() -> Option<T>) -> Option<T> {
     let end = Instant::now() + Duration::from_secs(20);
-    loop {
-        if let Some(found) = look() {
+    while Instant::now() < end {
+        let found = look();
+        if found.is_some() {
             return found;
         }
-        assert!(Instant::now() < end, "never {what}");
-        sleep(Duration::from_millis(20));
     }
+    None
+}
+
+/// The seconds since 1970.
+pub fn now() -> u64 {
+    SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs()
 }
 
 /// Whether that process is there.

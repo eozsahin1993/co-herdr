@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154
-# Shared by test-report.sh and test-usage.sh, on top of lib.sh, which sets
+# Shared by the tests that run a pane in a real terminal, on top of lib.sh, which sets
 # root and out.
 
 pane="$root/dashboard/show.sh"

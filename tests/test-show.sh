@@ -96,6 +96,8 @@ other_arguments_start_nothing() {
   lacks "/heel terminal"
   exits 2 "$coordinator" report --chat --once
   exits 2 "$coordinator" report nonsense
+  exits 2 "$root/dashboard/show.sh" graph; has "usage: show.sh report|usage"
+  exits 2 "$root/dashboard/show.sh"
   equals "$(changes)" ""
 }
 

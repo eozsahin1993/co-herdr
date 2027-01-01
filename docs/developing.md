@@ -36,7 +36,9 @@ do that in it, and `w.git("merge -q feat/a")` runs anything else. All that the c
 
 **What only the program itself can show is in `dashboard/tests/program/`**: how it ends, several of them at once, a signal, a pipe that
 closes. `Home::new()` is a home folder of its own, with such a clone and the commands of `tests/fakes/`, and `home.heel(&["bar"])` is
-the program there. All else belongs beside the code: that is where a look at it costs nothing.
+the program there. `Terminal::open(&home, &["usage"])` is that in a real terminal of 113 columns: `draws("…")` and `shows("…")` wait for
+what it's to draw, and `ends_by(signal)` says how it leaves the terminal. All else belongs beside the code: that is where a look at it
+costs nothing.
 
 **The made-up herdr, GitHub and Claude Code are there once**, in `dashboard/src/tests/stand_in/`, for the tests in Rust and in shell. They go by
 lists and marks with names: `agents` and `pulls` say what there is, and `gh-down` that GitHub can't be asked. Each name is said in
