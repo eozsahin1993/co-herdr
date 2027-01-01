@@ -580,6 +580,62 @@ fn only_the_line_that_get_sh_writes_is_named() {
     }
 }
 
+/// The user may have taken a part of it out. The copies are needless only once none of it is left.
+#[test]
+fn each_part_of_the_look_that_stays_is_named() {
+    let (_w, clone, to) = installed();
+    let config = crate::ask::herdr::config_path();
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let copy = config.with_file_name("config.toml.before-heel");
+    let uninstalls = |text: &str| {
+        fs::write(&config, text).unwrap();
+        let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+        assert!(ended.is_ok() && fs::read_to_string(&config).unwrap() == text, "{said}");
+        said
+    };
+    let look = "# Heel: names only, and more\n[ui.sidebar.agents]\nrow_gap = 1\nrows = [\n  [\"$working\"],\n]\n\n[ui]\nsidebar_width = 32\n\
+                tab_bar_right = [{ command = \"~/.local/bin/heel bar\" }]\n\n[theme.custom]\npanel_bg = \"reset\"\n";
+    let without = |parts: &[&str]| -> String {
+        look.lines().filter(|line| !parts.iter().any(|part| line.contains(part))).map(|line| format!("{line}\n")).collect()
+    };
+    let (range, bar) = ("the lines from \"# Heel: names only\" to \"panel_bg\"", "herdr goes on running \"heel bar\" for it");
+    fs::write(&copy, "").unwrap();
+    for (text, names, runs) in [
+        (look.to_owned(), vec![range], true),
+        (without(&["heel bar"]), vec![range], false),
+        (
+            without(&["names only", "heel bar"]),
+            vec!["  row_gap = 1\n  [\"$working\"],\n  sidebar_width = 32\n  panel_bg = \"reset\"\n"],
+            false,
+        ),
+        (without(&["names only", "working", "gap", "width", "panel"]), vec!["  tab_bar_right = [{ command"], true),
+        ("tab_bar_right = [{ command = 'heel bar' }]\n".to_owned(), vec!["  tab_bar_right = [{ command"], true),
+        (without(&["names only", "working", "gap", "heel bar", "panel"]), vec!["your own:\n  sidebar_width = 32\n"], false),
+    ] {
+        let said = uninstalls(&text);
+        assert!(names.iter().all(|name| said.contains(name)) && said.contains(bar) == runs, "{text}: {said}");
+        assert!(said.contains("  - Heel's look in herdr's config, or a part of it: see above\n"), "{text}: {said}");
+        assert!(said.contains(".before-heel\n") && !said.contains("You can delete them"), "{text}: {said}");
+    }
+    // Empty tables do nothing, and a width of another number is the user's.
+    for text in ["", "[ui]\nsidebar_width = 40\n\n[ui.sidebar.agents]\nrows = [\n]\n", "# \"$working\"\n"] {
+        let said = uninstalls(text);
+        assert!(said.contains("You can delete them") && !said.contains("look"), "{text}: {said}");
+    }
+    // So is one that was there when Heel came, as with someone who only has its key.
+    let own = "[ui]\nsidebar_width = 32\n";
+    fs::write(&copy, own).unwrap();
+    for text in [own.to_owned(), format!("{own}\n{}\n", look.lines().next_back().unwrap())] {
+        let said = uninstalls(&text);
+        assert!(!said.contains("  sidebar_width"), "{text}: {said}");
+        assert_eq!(said.contains("You can delete them"), text == own, "{text}: {said}");
+        assert_eq!(said.contains("your own:\n  panel_bg = \"reset\"\n"), text != own, "{text}: {said}");
+    }
+    // And where Heel has changed nothing.
+    fs::remove_file(&copy).unwrap();
+    assert!(!uninstalls("[ui]\nsidebar_width = 32\n").contains("look"));
+}
+
 /// They are beside the config, whatever that is called, and that may be a folder that nobody can look into.
 #[test]
 fn copies_of_herdrs_config_are_named_or_why_not() {
@@ -588,12 +644,16 @@ fn copies_of_herdrs_config_are_named_or_why_not() {
     let config = crate::ask::herdr::config_path();
     let folder = config.parent().unwrap();
     fs::create_dir_all(folder).unwrap();
-    for name in ["config.toml", "config.toml.before-heel", "config.toml.before-heel.2", "other.before-heel", "config.toml.mine"] {
-        fs::write(folder.join(name), "").unwrap();
+    let ours = [".before-co-herdr", ".before-co-herdr.20261201-090500", ".before-heel", ".before-heel.20270101-090500-2"];
+    let theirs = ["-mine", ".mine", ".2", ".20270101", ".20270101-090500-", ".20270101-090500-old"]
+        .map(|more| format!(".before-heel{more}"));
+    for name in ours.iter().copied().chain(theirs.iter().map(String::as_str)).chain(["", ".mine"]) {
+        fs::write(folder.join(format!("config.toml{name}")), "").unwrap();
     }
+    fs::write(folder.join("other.before-heel"), "").unwrap();
     let (ended, said) = takes_away(&clone, &to, &["--yes"]);
     let at = to.short(&config);
-    let all = format!("You can delete them:\n      {at}.before-heel\n      {at}.before-heel.2\n  - ");
+    let all = format!("You can delete them:\n      {at}{}\n  - ", ours.join(&format!("\n      {at}")));
     assert!(ended.is_ok() && said.contains(&all), "{said}");
     let hidden = w.folder().join(".herdr.toml");
     fs::write(w.folder().join(".herdr.toml.before-heel"), "").unwrap();

@@ -40,10 +40,9 @@ case ${1:-} in
 esac
 
 case $1 in
-  report|usage) linked ;;
+  # The last one is what herdr's config needs for Heel's look.
+  report|usage|sidebar) linked ;;
   key|init) ;;
-  # What herdr's config needs for Heel's look. --update isn't worth a fetch: an install does the same by itself.
-  sidebar) linked; [[ ${2:-} != --update || -x $program ]] || exit 0 ;;
   # This opened a pane once: it must not start a coordinator of that name.
   terminal) die "there is no terminal pane any more, and nothing was started. For a shell beside the coordinator, split a pane with herdr's own keys" ;;
   # From a coordinator's workspace, it opens again what is missing of the panes beside it, or only the one named. Run in the folder of

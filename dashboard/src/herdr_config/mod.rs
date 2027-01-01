@@ -21,6 +21,7 @@ use data::Trial;
 use logic::key::{No, Wrong, KEY};
 use logic::sidebar::{Plan, BEGINS};
 use logic::{Cant, Config};
+use std::path::Path;
 use std::process::exit;
 
 /// What it says at its end, if anything.
@@ -56,6 +57,7 @@ pub struct Ours {
     pub path: String,
     plugin: String,
     pub has_key: bool,
+    /// Maybe only a part of it, or changed.
     pub has_look: bool,
     /// Why neither is known, if it's there and can't be read.
     pub hidden: Option<String>,
@@ -63,7 +65,7 @@ pub struct Ours {
 
 pub fn ours() -> Ours {
     let (config, plugin) = (data::look(), logic::key::plugin(&data::manifest()).to_owned());
-    let (has_key, has_look) = (logic::key::is_there(&config, &plugin), logic::sidebar::is_in_use(&config));
+    let (has_key, has_look) = (logic::key::is_there(&config, &plugin), logic::sidebar::is_there(&config));
     let hidden = if config.text.is_none() { data::cant_read(&config.path) } else { None };
     Ours { path: config.path, plugin, has_key, has_look, hidden }
 }
@@ -93,6 +95,21 @@ impl Ours {
             Err(Stop::Said(why) | Stop::Wrong(why, _)) => Err(why),
         }
     }
+}
+
+/// What of the look is in the config now.
+pub struct Look {
+    /// Its lines, and those that are as if they were.
+    pub lines: Vec<String>,
+    /// herdr runs `heel bar` for it.
+    pub has_bar: bool,
+}
+
+/// `before`: the config as it was when Heel first changed it.
+pub fn look(before: &Path) -> Look {
+    let (config, before) = (data::look(), data::look_at(before));
+    let lines = logic::sidebar::left(&config, &before).into_iter().map(str::to_owned).collect();
+    Look { lines, has_bar: logic::sidebar::is_in_use(&config) }
 }
 
 /// The config without our key, or why that has to stay.

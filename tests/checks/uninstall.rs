@@ -272,9 +272,23 @@ fn a_look_without_its_first_line_is_named_too() {
     let config = h.herdrs_config().lines().filter(|line| !line.starts_with("# Heel: names only")).collect::<Vec<_>>().join("\n");
     h.write(h.var("HERDR_CONFIG_PATH"), config + "\n");
     h.uninstalls(0);
-    h.has_all(&["Heel's look is still in ~/.config/herdr/config.toml", "Heel is uninstalled"]);
+    h.has_all(&["A part of Heel's look is still in ~/.config/herdr/config.toml", "Heel is uninstalled"]);
     h.has("herdr's config as it was before each change of Heel's:\n");
     assert!(h.herdrs_config().contains("heel bar"), "it's gone");
+}
+
+/// Nothing calls Heel any more then, but the rest of it is still Heel's.
+#[test]
+fn a_look_without_its_bar_is_named_too() {
+    let h = installed();
+    h.passes([&h.heel, "sidebar", "--write"]);
+    h.passes([&h.heel, "key", "--write"]);
+    let config = h.herdrs_config().lines().filter(|line| !line.starts_with("tab_bar_right")).collect::<Vec<_>>().join("\n");
+    h.write(h.var("HERDR_CONFIG_PATH"), config + "\n");
+    h.uninstalls(0);
+    h.has_all(&["Heel's look is still in ~/.config/herdr/config.toml. Take it out by hand", "Heel is uninstalled"]);
+    h.has("herdr's config as it was before each change of Heel's:\n");
+    assert!(h.herdrs_config().contains("# Heel: names only") && !h.herdrs_config().contains("heel.open"));
 }
 
 /// This version's own can't be had then, and it isn't needed: any that knows how will do.

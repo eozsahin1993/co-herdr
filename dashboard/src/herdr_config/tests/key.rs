@@ -161,6 +161,19 @@ fn one_that_the_user_changed_is_not_taken_out() {
     }
 }
 
+#[test]
+fn one_in_a_comment_is_none() {
+    let (_w, config) = with("");
+    for (text, is_there) in [
+        ("# command = \"heel.open\"\n", false),
+        ("command = \"lazygit\" # was \"heel.open\"\n", false),
+        ("command = [{ key = \"prefix+#\", command = 'heel.open' }] # mine\n", true),
+    ] {
+        is_now(&config, text);
+        assert_eq!(key(&[]).contains("There is a key for it already"), is_there, "{text}");
+    }
+}
+
 /// As they're written in the config, whatever is around them.
 #[test]
 fn the_users_own_key_is_the_one_it_names() {
@@ -255,6 +268,7 @@ fn an_uninstall_takes_out_the_same() {
         (format!("{ours}\n\nwidth = \"50%\"\n"), None),
         (format!("{ours}\n\n[ui]\nx = 1\n"), Some("\n[ui]\nx = 1\n".to_owned())),
         (own.to_owned(), None),
+        ("[keys]\ncommand = [{ key = \"f5\", type = \"plugin_action\", command = \"heel.open\" }]\n".to_owned(), None),
         (format!("{ours}\n{own}"), None),
     ];
     for (before, after) in configs {
