@@ -2,8 +2,8 @@
 //! test has a world of its own, on its own thread, so they all run side by side in one process, and nothing real is asked. The
 //! time stands still until `passes` lets it go on, and then what runs again and again does, in no time.
 //!
-//! herdr, GitHub and Claude Code are those of the shell tests too, in stand_in/: here they have what they go by in memory. git is
-//! made up only here, as the shell tests have the real one. Where it counts what git really does, a test has that one too, with repos of
+//! herdr, GitHub and Claude Code are those of the tests that run commands too, in stand_in/: here they have what they go by in memory.
+//! git is made up only here, as those tests have the real one. Where it counts what git really does, a test has that one too, with repos of
 //! its own: see World::with_git. What isn't known here fails the test. A real terminal and a socket that herdr could have are in
 //! dashboard/tests/program/.
 

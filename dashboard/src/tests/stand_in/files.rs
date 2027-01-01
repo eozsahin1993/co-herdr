@@ -21,7 +21,7 @@ pub struct Files {
 
 impl Files {
     /// Those in a folder. `Files::default()` has them in memory.
-    #[allow(dead_code)] // only the shell tests' program has one
+    #[allow(dead_code)] // only the program with the commands has one
     pub fn of(folder: impl Into<PathBuf>) -> Self {
         Files { folder: Some(folder.into()), ..Files::default() }
     }

@@ -2,7 +2,7 @@ name: install
 
 # get.sh and heel init from nothing, with the real downloads: dashboard/src/tests/from_nothing/. Only for changes that can break it, as
 # it depends on other people's servers. tests/checks/get.rs and the tests of heel init have stand-ins, and run in checks.yml each time.
-# Here they run with an old bash, as does dashboard/build.sh.
+# Here they run with an old bash, as does dashboard/build.sh, and that one reads all that is in shell.
 # Only on Linux: release.yml does it on a Mac, before a version is published.
 on:
   push:
@@ -44,6 +44,8 @@ jobs:
           'bin'
           'agents'
           'dashboard/*.sh'
+          'skills/*.sh'
+          'tools/run.sh'
           'dashboard/src/get'
           'dashboard/src/init'
           'dashboard/src/install'
@@ -59,6 +61,7 @@ jobs:
           'tests/checks/check.rs'
           'tests/checks/get.rs'
           'tests/checks/heel.rs'
+          'tests/checks/shell.rs'
           'dashboard/tests/program/init.rs'
           'dashboard/tests/program/layout.rs'
           'dashboard/tests/program/show.rs'
@@ -125,7 +128,7 @@ jobs:
           chmod 755 "$old/bin/bash"; export PATH="$old/bin:$PATH"
           bash --version | grep 'version 3\.2\.'
           dashboard/build.sh  # not fetch.sh, so that this one runs with the old bash too
-          tests/run.sh get
+          tests/run.sh get shell
           cargo build --locked --manifest-path dashboard/Cargo.toml --example stand-in
           HEEL_PROGRAM=$(echo "$PWD"/dashboard/bin/heel-*) cargo test --locked --manifest-path dashboard/Cargo.toml --test program -- init:: layout::
         env:  # as in checks.yml

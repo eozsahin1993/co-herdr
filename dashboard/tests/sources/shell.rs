@@ -5,7 +5,7 @@ use std::fs;
 
 /// Each script of Heel's by its path, but for those of the tests. One that is only a link to another isn't one of its own.
 fn scripts() -> Vec<(String, String)> {
-    let in_folders = ["agents", "bin", "release", "skills"]
+    let in_folders = ["agents", "bin", "skills"]
         .into_iter()
         .flat_map(|folder| files_in(folder).into_iter().map(move |(name, text)| (format!("{folder}/{name}"), text)));
     let beside = ["", "dashboard"].into_iter().flat_map(|folder| fs::read_dir(root().join(folder)).unwrap()).map(|one| {

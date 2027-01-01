@@ -249,17 +249,19 @@ Only what gets the program, starts it, or has to do without it. All else is in R
   first. `bin/guard.sh` doesn't as long as there is only one: Claude waits for it before each tool.
 - **What is there twice is held together by a test**, as the one in `installed.rs` does with `bin/installed.sh`.
 
-A [file that sessions talk through](map.md#the-files-that-sessions-talk-through) needs more care, as sessions of an older and of a newer
-Heel use it at the same time:
+## Changing a file that sessions talk through
+
+[Such a file](map.md#the-files-that-sessions-talk-through) needs more care, as sessions of an older and of a newer Heel use it at the same
+time:
 
 - **Its type is made with `object!` and `words!`** of `shared/kept.rs`, as in `shared/turn.rs`. So a field or a word that a newer
   Heel wrote is no mistake, and is still there after a change. What is missing or odd reads as nothing, and what is odd goes with
   the next change. To change an object, change its fields: a new one in its place, such as the next turn, has nothing of the one
   before.
 - **A field can be added.** None may ever mean something else, be of another kind, or go while an older Heel still reads it.
-- **It's only changed in one place**, as with `change` in `ask/turns.rs`: one at a time, with a lock, and never half a file. The lock is the system's own (`flock`), which is free as soon as its process ends. Never one that is taken away after some
-  time: on a slow computer two have it then, and a change is lost. Only `state/limits.json` has none: each session writes all of it,
-  with numbers it was just told.
+- **It's only changed in one place**, as with `change` in `ask/turns.rs`: one at a time, with a lock, and never half a file. The lock is
+  the system's own (`flock`), which is free as soon as its process ends. Never one that is taken away after some time: on a slow computer
+  two have it then, and a change is lost. Only `state/limits.json` has none: each session writes all of it, with numbers it was just told.
 - **A turn that a hook can't write down isn't dropped in silence:** it leaves a mark beside the file, and everyone who reads that says that
   nobody knows, until the next change. One that only waits for the program says so in the name of its mark. The program then writes that
   down as of the time of the mark, after what came before it: two that wait at once may get the program in any order.
