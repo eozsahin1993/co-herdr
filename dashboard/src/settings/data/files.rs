@@ -121,6 +121,8 @@ struct Moved {
     base: Option<String>,
     /// And as this left them, if it wrote any.
     mine: Option<String>,
+    /// The project's file as it's about to be, and what to say once it is.
+    done: Option<(String, String)>,
     /// Whether the project's file couldn't come back.
     is_gone: bool,
 }
@@ -177,13 +179,18 @@ pub fn change_places(new: &str, to: &str) -> std::io::Result<String> {
 /// For a disk that can't do it at once. What an editor puts there right between the two steps is lost, and on one that knows no second
 /// names either, what anyone writes there.
 fn change_in_steps(new: &str, to: &str) -> std::io::Result<String> {
-    let old = beside(to);
-    let is_there = || fs::symlink_metadata(path(&old)).is_ok();
-    // A disk over the network can have made it and say that it hasn't.
-    if fs::hard_link(path(to), path(&old)).is_err() && !is_there() {
+    fs::symlink_metadata(path(new))?;
+    let (old, is_there) = (beside(to), |name: &str| fs::symlink_metadata(path(name)).is_ok());
+    // A disk over the network can have done what it says it hasn't, here and below.
+    if fs::hard_link(path(to), path(&old)).is_err() && !is_there(&old) {
         fs::copy(path(to), path(&old)).inspect_err(|_| drop(fs::remove_file(path(&old))))?;
     }
-    fs::rename(path(new), path(to)).inspect_err(|_| drop(fs::remove_file(path(&old))))?;
+    if let Err(error) = fs::rename(path(new), path(to)) {
+        if is_there(new) {
+            let _ = fs::remove_file(path(&old));
+            return Err(error);
+        }
+    }
     Ok(old)
 }
 
@@ -405,9 +412,10 @@ impl Files {
         }
         let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).open(path(half))?;
         file.write_all(&bytes(content))?;
-        // As far as this disk can: else, after a power cut, the file could be there without its content, and the old one be gone.
-        let _ = file.sync_all();
-        Ok(())
+        // Else, after a power cut, the file could be there without its content, and the old one be gone. Not every disk can do that. But
+        // some say only here that they're full.
+        let isnt_there = |error: &Error| [libc::EIO, libc::ENOSPC, libc::EDQUOT].map(Some).contains(&error.raw_os_error());
+        file.sync_all().or_else(|error| if isnt_there(&error) { Err(error) } else { Ok(()) })
     }
 
     /// Change a file, whatever others do with it meanwhile.
@@ -473,9 +481,11 @@ impl Files {
         }
         let mut moved = Moved::default();
         self.move_out(&mut moved).map_err(|why| {
-            // All of it is still in that file, and would be in the notes twice after the next time. But if the old one couldn't
-            // come back, or someone took it away, only the notes have it.
-            let is_there = !moved.is_gone && matches!(read(&self.own), Ok(Some(_)));
+            // All of it is still in that file, and would be in the notes twice after the next time. But only the notes have it if the old
+            // file couldn't come back, if someone took it away, or if it's done already.
+            let now = read(&self.own).ok().flatten();
+            let is_done = now.as_ref().zip(moved.done.as_ref()).is_some_and(|(now, (then, _))| now == then);
+            let is_there = now.is_some() && !moved.is_gone && !is_done;
             let back = match (&moved.mine, &moved.base) {
                 (Some(mine), Some(base)) if is_there => self.put(&self.notes, base, Some(mine)),
                 (Some(mine), None) if is_there => self.take_back(&self.notes, mine),
@@ -493,7 +503,7 @@ impl Files {
         let own = &self.own;
         // If the project's file changes right after the notes did, it starts again from the first ones. So they end up as after one
         // move of the last file: nothing doubled, all in order.
-        let Moved { base, mine, is_gone } = moved;
+        let Moved { base, mine, done, is_gone } = moved;
         for round in 0..TRIES {
             if round > 0 && !path(own).exists() {
                 // An editor is about to write it. Or someone took it away: then what has moved stays there.
@@ -502,6 +512,10 @@ impl Files {
                 continue;
             }
             let (before, found) = self.untidy()?;
+            // By someone who knows no lock of this computer. The rules are only in the notes then.
+            if let Some((_, did)) = done.take_if(|(then, _)| *then == before) {
+                return Ok(Some(did));
+            }
             let Untidy { after, same } = match found {
                 Some(found) => found,
                 None if mine.is_none() => return Ok(None),
@@ -530,13 +544,6 @@ impl Files {
             if !Lines::of(&before).is_kept_in(&there.iter().collect::<Vec<_>>()) {
                 return Err(format!("something of {own} would be lost, so it stays as it is. Please report this"));
             }
-            let is_done = self.try_to_put(own, &after.own, Some(&before)).map_err(|failed| {
-                *is_gone = failed.is_gone;
-                failed.why
-            })?;
-            if !is_done {
-                continue;
-            }
             let mut did = format!("tidied up {own}");
             if moves {
                 did += &format!(": its rules and \"Next up\" are in {} now", self.notes);
@@ -544,7 +551,15 @@ impl Files {
             if same > 0 {
                 did += &format!("; {same} of its settings are the same for all projects, and only there now");
             }
-            return Ok(Some(format!("{did}. As it was: {backup}")));
+            did += &format!(". As it was: {backup}");
+            *done = Some((after.own.clone(), did.clone()));
+            let is_done = self.try_to_put(own, &after.own, Some(&before)).map_err(|failed| {
+                *is_gone = failed.is_gone;
+                failed.why
+            })?;
+            if is_done {
+                return Ok(Some(did));
+            }
         }
         Err(format!("{own} keeps changing, so it wasn't tidied up"))
     }

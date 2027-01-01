@@ -1387,6 +1387,38 @@ fn a_rule_that_changes_before_an_error_isnt_in_the_notes_as_it_was() {
     }
 }
 
+/// Another one has tidied it meanwhile, as one on a second computer with the same files, which has locks of its own. So the rules are only
+/// in the notes, and stay there. Also if this one couldn't write any more.
+#[test]
+fn what_someone_else_has_tidied_stays_in_the_notes() {
+    let tidied = || {
+        let mut app = App::new();
+        app.write(&app.file(), ONE_RULE);
+        app.passes("tidy");
+        app.read(&app.file())
+    };
+    for (when, can_write) in [(true, true), (false, true), (false, false)] {
+        if !can_write && is_root() {
+            continue;
+        }
+        let mut app = App::new();
+        app.write(&app.file(), ONE_RULE);
+        let folder = format!("{}/projects", app.place.data);
+        let (file, closed, mut text) = (app.file(), folder.clone(), Some(tidied()));
+        let wrong = app.tidy_with(move |name, before_the_look| {
+            if let Some(text) = text.take_if(|_| name == file && before_the_look == when) {
+                fs::write(&file, text).unwrap();
+                mode(&closed, if can_write { 0o700 } else { 0o500 });
+            }
+        });
+        mode(&folder, 0o700);
+        assert_eq!(wrong.is_none(), can_write, "{wrong:?}");
+        assert_eq!((app.noted().as_str(), app.read(&app.file())), ("- a rule", tidied()));
+        app.passes("tidy");
+        assert_eq!(app.noted(), "- a rule");
+    }
+}
+
 /// What is beside the project's file, but for its notes.
 fn left_beside(app: &App) -> Vec<PathBuf> {
     let file = app.file();
