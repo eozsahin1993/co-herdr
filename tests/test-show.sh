@@ -50,6 +50,20 @@ some_work() {
   github merged feat/old 6 "feat: old"
 }
 
+the_scripts_need_few_tools_and_no_python() {
+  mkdir "$T/few" "$T/bin"
+  local tool
+  for tool in bash cat dirname git; do ln -s "$(command -v "$tool")" "$T/few/$tool"; done
+  PATH="$T/few" exits 1 "$root/dashboard/show.sh" report
+  has "The report pane can't run without: herdr"
+  printf '#!/bin/sh\necho "python3 $*" >>"%s"\nexit 1\n' "$FAKE/calls" >"$T/bin/python3"; chmod +x "$T/bin/python3"
+  export PATH="$T/bin:$PATH"
+  passes "$root/dashboard/show.sh" usage --once
+  passes "$root/dashboard/show.sh" report --once
+  passes "$root/dashboard/sidebar.sh"
+  not_called python3
+}
+
 a_closed_pane_comes_back_alone_and_unfocused() {
   in_a_worktree; closed r; closed t
   passes "$start" report
@@ -187,6 +201,7 @@ herdr pane run p1 exec ~/.local/bin/heel settings --here"
   equals "$(changes)" "herdr pane run p1 exec ~/.local/bin/heel settings --here"
 }
 
+check the_scripts_need_few_tools_and_no_python
 check settings_open_below_the_chat_until_the_user_is_done
 check a_closed_pane_comes_back_alone_and_unfocused
 check the_list_says_what_the_pane_shows

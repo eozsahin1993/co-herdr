@@ -1,7 +1,7 @@
 //! A terminal with the program in it, what is on its screen, and what a person does there. Nothing waits for a fixed time, but for
 //! what has to come: a busy computer takes longer.
 
-use crate::home::{soon_or, Home};
+use crate::home::{runs, soon_or, Home};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read;
@@ -54,6 +54,7 @@ impl Terminal {
         let (ours, its) = pair();
         let before = input(&ours);
         let process = home.path("tmp/program");
+        drop(fs::remove_file(&process)); // of one before
         let heel = home.heel(words);
         // The shell itself goes on after Ctrl-C.
         let script = r#"trap : INT
@@ -77,17 +78,20 @@ impl Terminal {
         Terminal { ours, shell: shell.spawn().unwrap(), process, got: vec![], read: 0, rows: BTreeMap::new(), before }
     }
 
-    /// Takes what there is, and waits a moment for it.
-    fn hear(&mut self) {
+    /// Takes what there is, and waits a moment for it. Whether anything still has the terminal.
+    fn hear(&mut self) -> bool {
         let mut poll = libc::pollfd { fd: self.ours.as_raw_fd(), events: libc::POLLIN, revents: 0 };
         // SAFETY: one pollfd.
         if unsafe { libc::poll(&mut poll, 1, 20) } <= 0 {
-            return;
+            return true;
         }
         let mut bytes = [0; 65536];
         match self.ours.read(&mut bytes) {
             Ok(some) if some > 0 => self.got.extend(&bytes[..some]),
-            _ => thread::sleep(Duration::from_millis(20)), // the other side is gone
+            _ => {
+                thread::sleep(Duration::from_millis(20));
+                return false;
+            }
         }
         // A frame can come in two parts.
         while let Some(end) = find(&self.got[self.read..], DRAWN) {
@@ -95,6 +99,7 @@ impl Terminal {
             self.read += end + DRAWN.len();
             self.rows.extend(rows(&frame));
         }
+        true
     }
 
     /// Waits until that gives something.
@@ -158,6 +163,7 @@ impl Terminal {
     pub fn ends_by(self, signal: libc::c_int) -> Left {
         self.ends(|it| {
             let process = it.process();
+            assert!(!it.all().contains("ended "), "it has ended by itself:\n{}", it.all());
             // SAFETY: this test started it, and it runs until its shell has waited for it.
             unsafe { libc::kill(process, signal) };
         })
@@ -187,10 +193,18 @@ impl Terminal {
 }
 
 impl Drop for Terminal {
-    /// Without its terminal, the program ends too.
+    /// Without its terminal, the program ends too. All is read until then: on a Mac a shell isn't gone before. And as long as it runs, the
+    /// program may write in the test's folder.
     fn drop(&mut self) {
         drop(self.shell.kill());
-        drop(self.shell.wait());
+        let process = fs::read_to_string(&self.process).ok().and_then(|text| text.trim_end().parse().ok());
+        let end = Instant::now() + Duration::from_secs(20);
+        let mut is_there = true;
+        while is_there && Instant::now() < end {
+            self.hear();
+            is_there = matches!(self.shell.try_wait(), Ok(None)) || process.is_some_and(runs);
+        }
+        assert!(!is_there || thread::panicking(), "it goes on without its terminal");
     }
 }
 
@@ -200,7 +214,7 @@ fn pair() -> (File, OwnedFd) {
     let mut size = libc::winsize { ws_row: 22, ws_col: 113, ws_xpixel: 0, ws_ypixel: 0 };
     // SAFETY: it fills the two numbers, which are open files then, and nobody else's.
     unsafe {
-        assert_eq!(libc::openpty(&mut ours, &mut its, ptr::null_mut(), ptr::null_mut(), &mut size), 0, "no terminal");
+        assert_eq!(libc::openpty(&mut ours, &mut its, ptr::null_mut(), ptr::null_mut(), &raw mut size), 0, "no terminal");
         for end in [ours, its] {
             libc::fcntl(end, libc::F_SETFD, libc::FD_CLOEXEC); // not for what other tests start
         }

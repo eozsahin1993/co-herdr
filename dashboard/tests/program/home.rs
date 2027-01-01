@@ -169,9 +169,14 @@ impl Home {
     #[track_caller]
     pub fn ends(&self, command: &mut Command) -> Said {
         let said = Said::of(&command.output().unwrap());
+        self.knows_all();
+        said
+    }
+
+    #[track_caller]
+    fn knows_all(&self) {
         let unknown = fs::read_to_string(self.path("fake/unknown")).unwrap_or_default();
         assert_eq!(unknown, "", "a made-up command got a call that it doesn't know");
-        said
     }
 }
 
@@ -180,6 +185,9 @@ impl Drop for Home {
         for child in self.beside.get_mut() {
             drop(child.kill());
             drop(child.wait());
+        }
+        if !std::thread::panicking() {
+            self.knows_all(); // also of what ran in a terminal
         }
         drop(fs::remove_dir_all(&self.folder));
     }
