@@ -158,10 +158,10 @@ if sys.argv[1] == "--left-out":
 out = {name_of(path) for path in left_out(sys.argv[2])}
 wanted = {name: text for name, text in checks.items() if name.split(":")[0] not in out}
 changed = changes(sys.argv[1]) & changes(sys.argv[2])
-# The tests in Rust run the scripts too: those in dashboard/tests/real/ and program/. What bin/installed.sh and lock.sh say is in Rust
-# too, and its tests hold both to the same. And dashboard/tests/sources/ reads them all.
+# The tests in Rust run the scripts too: those in dashboard/tests/real/ and program/, which also read what Claude Code and herdr go by.
+# What bin/installed.sh and lock.sh say is in Rust too, and its tests hold both to the same. And dashboard/tests/sources/ reads them all.
 programs = r"dashboard/((src|tests)/.*|Cargo\..*|rustfmt\.toml)|agents/.*\.rs"
-scripts = r"(dashboard|agents|bin)/[^/]+\.sh|bin/heel|skills/.*\.sh|install\.sh|tests/(fakes/.*|stand-in\.sh)"
+scripts = r"(dashboard|agents|bin)/[^/]+\.sh|bin/heel|skills/.*\.(sh|md)|herdr-plugin\.toml|install\.sh|tests/(fakes/.*|stand-in\.sh)"
 if any(re.fullmatch(programs, path) or os.path.isdir("dashboard/tests") and re.fullmatch(scripts, path) for path in changed):
     print("rust")
 lines = []

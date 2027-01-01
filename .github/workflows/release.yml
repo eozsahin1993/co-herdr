@@ -54,7 +54,7 @@ jobs:
           dashboard/fetch.sh
           /bin/bash tests/test-get.sh
           cargo build --locked --manifest-path dashboard/Cargo.toml --example stand-in
-          HEEL_PROGRAM=$(echo "$PWD"/dashboard/bin/heel-*) cargo test --locked --manifest-path dashboard/Cargo.toml --test program -- init::
+          HEEL_PROGRAM=$(echo "$PWD"/dashboard/bin/heel-*) cargo test --locked --manifest-path dashboard/Cargo.toml --test program -- init:: layout::
 
   publish:
     needs: [tag, checks, mac]
