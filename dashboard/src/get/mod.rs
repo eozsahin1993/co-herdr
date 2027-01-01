@@ -203,6 +203,9 @@ impl<'a> Get<'a> {
         self.goes_on()?;
         self.says("");
         self.says_what_next();
+        if !self.call.dry {
+            data::clears_halves(&self.to);
+        }
         Ok(())
     }
 
@@ -602,7 +605,7 @@ impl<'a> Get<'a> {
         if self.call.main {
             return Ok(());
         }
-        git::At(&half).goes_to_tag(&self.tag).map_err(|failed| failed.why.to_string())
+        git::At(&half).goes_to_tag(&self.tag).map(drop).map_err(|failed| failed.why.to_string())
     }
 
     /// With --main it stays at the version it has. A new clone is at the right one already, and one that was found may be in use from
@@ -677,7 +680,11 @@ impl<'a> Get<'a> {
         let updated = self.runs(&format!("{clone}/bin/heel"), &["update"]);
         self.goes_on()?;
         match updated {
-            Ok(()) => self.done(&data::heels_version(&clone).unwrap_or_else(|| "Heel".to_owned())),
+            Ok(()) => {
+                self.done(&data::heels_version(&clone).unwrap_or_else(|| "Heel".to_owned()));
+                // It ends well too where git couldn't replace a file, and only git's words say so.
+                logic::warnings(&data::text(&self.log())).iter().for_each(|line| self.says(line));
+            }
             Err(said) => {
                 self.says(&view::cant_update(last_line(&said)));
             }
@@ -708,6 +715,12 @@ impl<'a> Get<'a> {
             view::next(&run, project.as_deref())
         };
         self.says(&next);
+        if data::is_logged_out() && !Halts::halted() {
+            let gh = Tool::Gh.command();
+            let is_far = !self.on_path && self.to.bin.join(gh).exists();
+            let gh = if is_far { format!("{}/{gh}", self.to.short(&self.to.bin)) } else { gh.to_owned() };
+            self.says(&format!("\n{}", view::logged_out(&gh)));
+        }
         for note in self.notes.clone() {
             self.says(&format!("\n{note}"));
         }

@@ -114,8 +114,13 @@ impl Said {
     /// What a command said, before it's said here what failed with it. All of it: with git, the reason can be below its hints.
     pub fn words_of(&mut self, failed: &Failed) {
         if let Why::Ended(_, words) = &failed.why {
-            words.trim_end().lines().for_each(|line| self.note(crate::text::clean(line)));
+            self.words(words);
         }
+    }
+
+    /// The same of one that ended well.
+    pub fn words(&mut self, words: &str) {
+        words.trim_end().lines().for_each(|line| self.note(crate::text::clean(line)));
     }
 
     /// All of it, as a message begins that has `heel: ` in front.

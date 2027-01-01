@@ -1,4 +1,4 @@
-//! `heel help`: the list of all commands, or one of them with its flags. bin/help.sh runs it, for `heel help` and each `--help`.
+//! `heel help`: the list of all commands, or one of them with its flags. bin/heel runs it, for `heel help` and each `--help`.
 
 mod data;
 pub mod logic;

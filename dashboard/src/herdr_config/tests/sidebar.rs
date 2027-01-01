@@ -572,15 +572,31 @@ fn remove_takes_out_only_our_lines() {
 fn changed_ones_are_not_taken_out() {
     let (_w, config) = world("");
     // Also where the user added a setting below them: it would end up in the table above. And without a newline at the end.
-    for own in [
-        format!("{}\n", lines().replace("width = 32", "width = 30")),
-        format!("{}\nred = \"#f00\"\n", lines()),
-        format!("{}\n# mine\n\n  red = \"#f00\"", lines()),
-        fixed_colors().trim_end().to_owned(),
+    let range = "so they stay. Take it out by hand: the lines from \"# Heel: names only\" to \"panel_bg\". Then run: herdr server reload-config";
+    let list = "so they stay. Take these lines out by hand, but for those that are your own, then each table and bracket that is empty:\n  # Heel: names";
+    let bar = lines().lines().find(|line| line.starts_with("tab_bar_right")).unwrap().to_owned() + "\n";
+    let key = "[[keys.command]]\nkey = \"f5\"\ncommand = \"lazygit\"\n";
+    for (own, is_range, theirs) in [
+        (format!("{}\n", lines().replace(&bar, "")), true, ""),
+        (format!("{OURS}\n{}\n\n[mine]\nred = 1\n", lines().replace("width = 32", "width = 28")), true, ""),
+        (before_stuck(), true, ""),
+        (fixed_colors().replace("sidebar_max_width = 60\n", ""), true, ""),
+        // Something of the user's own in there, which no copy may have. In a line of Heel's, that one is named as it is.
+        (format!("{}\n", lines().replace("timeout_seconds = 4 }]", "timeout_seconds = 4 }, { command = \"date\" }]")), false, ""),
+        (format!("{}\n", lines().replace("[\"$working\"]", "[\"$working\", \"$mine\"]")), false, ""),
+        (format!("{}\n", lines().replace("width = 32", "width = 30")), false, "width = 30"),
+        (format!("{}\n", lines().replace(&bar, &format!("{bar}confirm_close = false\n"))), false, "confirm_close"),
+        (format!("{}\n", lines().replace("# No bar behind", &format!("{key}\n# No bar behind"))), false, "lazygit"),
+        (format!("{}\n", lines().replace("[ui]\n", "# mine\n[ui]\n")), false, "# mine"),
+        (fixed_colors().trim_end().to_owned(), false, "sidebar_max_width"),
+        (format!("{}\nred = \"#f00\"\n", lines()), false, "red ="),
+        (format!("{}\n# mine\n\n  red = \"#f00\"", lines()), false, "red ="),
     ] {
         is_now(&config, &own);
         let (said, status) = ends(&["--remove"]);
-        has(&said, &["were changed since, so they stay. Take them out by hand, from \"# Heel: names only\" on"]);
+        has(&said, &["were changed since, ", if is_range { range } else { list }]);
+        assert!(theirs.is_empty() || !said.contains(theirs), "{said}");
+        assert_eq!(said.contains("\n  panel_bg = \"reset\"\nThen run: "), !is_range, "{said}");
         assert_eq!(status, 1);
         untouched(&config, &own);
     }

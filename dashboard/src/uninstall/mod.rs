@@ -5,15 +5,15 @@
 //! The program is in that clone. It goes on from memory once its file is gone.
 
 mod data;
-mod logic;
+pub mod logic;
 mod view;
 
-use crate::ask::{self, herdr};
+use crate::ask::{self, herdr, lock};
 use crate::herdr_config;
 use crate::installed::{self, Places};
 use crate::resume::Said;
 use crate::start::Stop;
-use crate::system::{Calm, Stops};
+use crate::system::{all_kept, first_kept, Calm, Stops};
 use crate::text::quoted;
 use data::Left;
 use std::path::{Path, PathBuf};
@@ -82,23 +82,32 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
             github = data::at_github(clone, &place);
         }
     }
+    let _alone = lock::clone_alone(clone).ok_or_else(|| Stop(view::is_taken(&named), 1))?;
     said.adds(String::new());
     let stops = Stops::with(&view::stopped(&command(clone)));
 
     // herdr first: its key and its bar would go on calling what is gone.
     let mut in_herdr = Vec::new();
+    let mut is_out = config.hidden.is_none();
+    // As it was when Heel first changed it. Without that and the look, what is as in the look is the user's own.
+    let before = first_kept(Path::new(&config.path));
     if let Err(why) = if there.key { config.removes_key() } else { Ok(()) } {
+        is_out = false;
         said.adds(view::key_stays(&why));
         in_herdr.push(view::KEY.to_owned());
     }
     if there.look {
         if let Err(why) = config.removes_look() {
+            is_out = false;
             said.note(why);
         }
-        if herdr_config::ours().has_look {
-            said.adds(view::look_stays(&to.short(Path::new(&config.path))));
-            in_herdr.push(view::LOOK.to_owned());
-        }
+    }
+    // It only goes as a whole, and the user may have taken a part of it out.
+    let look = herdr_config::look(before.as_deref()).filter(|_| there.look || before.is_some());
+    if let Some(look) = look {
+        is_out = false;
+        said.adds(view::look_stays(&to.short(Path::new(&config.path)), look.has_bar, &look.by_hand));
+        in_herdr.push(view::LOOK.to_owned());
     }
     herdr::reload_config();
     match plugin {
@@ -146,11 +155,27 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
             }
         },
     };
+    let herdrs = to.short(Path::new(&config.path));
+    let copies = all_kept(Path::new(&config.path)).unwrap_or_else(|error| {
+        said.note(view::cant_look_for_copies(&herdrs, &error));
+        vec![]
+    });
     let finishes = (!is_whole).then(|| command(clone));
     let short = |files: Vec<PathBuf>| -> Vec<String> { files.iter().map(|file| to.short(file)).collect() };
     let (kept, lost) = (short(data::kept(to)), short(data::lost(to)));
-    let settings = to.short(&to.data);
-    let left = view::Left { settings: &settings, clone: &named, itself: &itself, in_herdr: &in_herdr, kept: &kept, lost: &lost };
+    let (settings, state) = (to.short(&to.data), data::state(to).map(|folder| to.short(&folder)));
+    let left = view::Left {
+        settings: &settings,
+        state: state.as_ref(),
+        clone: &named,
+        itself: &itself,
+        in_herdr: &in_herdr,
+        without_welcome: config.skips_welcome().then_some(&herdrs),
+        copies: &short(copies),
+        is_out,
+        kept: &kept,
+        lost: &lost,
+    };
     said.adds(view::done(&left, finishes.as_deref()));
     is_whole.then_some(()).ok_or(Stop(String::new(), 1))
 }

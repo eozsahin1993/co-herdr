@@ -20,6 +20,12 @@ pub fn has_login(host: &str) -> bool {
     run("gh", &["auth", "token", "--hostname", host]).is_ok()
 }
 
+/// Whether there is a login for the host that gh goes to by itself: the only one that the user has logged in to, or github.com. That
+/// doesn't ask GitHub either.
+pub fn has_own_login() -> bool {
+    run("gh", &["auth", "token"]).is_ok()
+}
+
 /// Whether GitHub takes the login of whoever is logged in to any host. It's asked, so without a network that's no.
 pub fn takes_login() -> bool {
     run("gh", &["auth", "status"]).is_ok()

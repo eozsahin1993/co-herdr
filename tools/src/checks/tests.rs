@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 /// Which of these files of checks go with a change of that file, by their names alone.
 fn of(file: &str, suites: &[&str]) -> Vec<String> {
-    let check = |suite: &&str| Check { suite: suite.to_string(), name: "one".to_owned(), program: Some(PathBuf::new()) };
+    let check = |suite: &&str| Check { suite: suite.to_string(), name: "one".to_owned(), program: PathBuf::new() };
     let change = Change::of(&[file.to_owned()], "");
     nearest(suites.iter().map(check).collect(), &change).into_iter().map(|check| check.suite).collect()
 }
@@ -26,14 +26,7 @@ fn a_change_has_the_checks_of_its_name() {
 #[test]
 fn a_change_of_the_tools_has_all_checks_of_those() {
     let all = ["as-merged", "get", "release", "run", "workflows"];
-    for file in [
-        "tools/src/main.rs",
-        "tools/Cargo.toml",
-        "release/notes.sh",
-        ".github/workflows/panes.yml",
-        "tests/run.sh",
-        "tests/try.sh",
-    ] {
+    for file in ["tools/src/main.rs", "tools/Cargo.toml", ".github/workflows/panes.yml", "tests/run.sh", "tests/try.sh"] {
         let mut picked = of(file, &all);
         picked.sort();
         assert_eq!(picked, ["as-merged", "release", "run", "workflows"], "{file}");
@@ -54,10 +47,7 @@ fn what_the_checks_are_written_with_has_all_of_them() {
 #[test]
 fn the_lists_name_only_what_is_there() {
     let root = Path::new("..");
-    let is_there = |suite: &str| {
-        let (rust, shell) = (suite.replace('-', "_") + ".rs", format!("test-{suite}.sh"));
-        root.join("tests/checks").join(rust).exists() || root.join("tests").join(shell).exists()
-    };
+    let is_there = |suite: &str| root.join("tests/checks").join(suite.replace('-', "_") + ".rs").exists();
     for suite in ALSO.iter().flat_map(|(_, suites)| suites.iter()).chain(&OF_THE_TOOLS) {
         assert!(is_there(suite), "no file of checks is called {suite}");
     }

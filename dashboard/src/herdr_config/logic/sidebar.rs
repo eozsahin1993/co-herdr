@@ -4,10 +4,12 @@
 //!
 //! No line but the one for a stuck lead has a color: herdr takes only a fixed one there, which doesn't follow its theme.
 
-use super::{split, Config};
+use super::{ends_a_table, split, Config};
 
 /// How ours are found.
 pub const BEGINS: &str = "# Heel: names only";
+/// And where they end.
+pub const ENDS: &str = "panel_bg";
 const ABOUT: &str =
     "# Heel: names only, and under a lead what it waits on you for, that it's ready or stuck, or how long it has worked, while the report runs.";
 /// Those of earlier Heels, which had no row for a stuck lead.
@@ -120,9 +122,59 @@ pub enum Plan {
     Update(Old),
 }
 
+/// What the report sends, for the rows of this Heel and of earlier ones.
+const TOKENS: [&str; 5] = [r#""$project""#, r#""$stuck""#, r#""$working""#, r#""$need""#, r#""$stage""#];
+
 /// Whether herdr's bar runs `heel bar`, which only ours does.
 pub fn is_in_use(config: &Config) -> bool {
-    config.lines().any(|line| line.split('#').next().is_some_and(|line| line.contains("/heel bar\"")))
+    config.lines().any(runs_our_bar)
+}
+
+fn runs_our_bar(line: &str) -> bool {
+    line.split('#').next().is_some_and(|line| line.contains("heel bar\"") || line.contains("heel bar'"))
+}
+
+/// Whether some of our look is in it, maybe changed: a line that only Heel has.
+pub fn is_there(config: &Config) -> bool {
+    config.lines().any(is_only_ours)
+}
+
+fn is_only_ours(line: &str) -> bool {
+    line.starts_with(BEGINS) || runs_our_bar(line) || !is_comment(line) && TOKENS.iter().any(|token| line.contains(token))
+}
+
+/// What is left of our look.
+pub struct Left<'a> {
+    /// All lines that are as in it, or that only Heel has. Some of them anyone may have, such as the width. Without the names of the
+    /// tables and the brackets, which do nothing by themselves.
+    pub lines: Vec<&'a str>,
+    /// Whether it can go as one piece, from the first line of our look to its last: each line in there is as Heel wrote it, no setting
+    /// of the user's goes on below in the last table, and nothing of ours is anywhere else.
+    pub is_one_piece: bool,
+}
+
+/// What was in it `before`, when Heel first changed it, is the user's.
+pub fn left<'a>(config: &'a Config, before: &Config) -> Left<'a> {
+    let lines = lines();
+    let ours: Vec<&str> = lines.lines().chain([OLD_NAMES, OLD_WIDTH]).map(str::trim).collect();
+    let theirs: Vec<&str> = if is_there(before) { vec![] } else { before.lines().map(str::trim).collect() };
+    let does_nothing = |line: &str| matches!(line, "" | "rows = [" | "]") || is_table(line);
+    let is_ours = |line: &&&str| !does_nothing(line) && (is_only_ours(line) || ours.contains(line) && !theirs.contains(line));
+    let all: Vec<&str> = config.lines().map(str::trim).collect();
+    let left: Vec<&str> = all.iter().filter(is_ours).copied().collect();
+
+    let begin = all.iter().position(|line| line.starts_with(BEGINS));
+    let end = all.iter().rposition(|line| line.starts_with(ENDS));
+    let piece = begin.zip(end).filter(|(begin, end)| begin < end);
+    let is_one_piece = piece.is_some_and(|(begin, end)| {
+        let inside = &all[begin..=end];
+        // The user may also have put something into a line of ours, such as one more item in the bar.
+        let is_as_written = |line: &&str| ours.contains(line) || OLD_ABOUTS.contains(line) || is_old_status(line);
+        inside.iter().all(is_as_written)
+            && inside.iter().filter(|line| !does_nothing(line)).eq(&left)
+            && ends_a_table(&all[end + 1..])
+    });
+    Left { lines: left, is_one_piece }
 }
 
 pub fn plan(config: &Config, only_ours: bool) -> Plan {

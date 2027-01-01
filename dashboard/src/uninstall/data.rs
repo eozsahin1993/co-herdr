@@ -119,6 +119,20 @@ pub fn kept(to: &Places) -> Vec<PathBuf> {
     all
 }
 
+/// What Heel remembers, if that isn't in the folder with the settings. By the link that an install made there, as the one that
+/// XDG_STATE_HOME says now may be another.
+pub fn state(to: &Places) -> Option<PathBuf> {
+    let link = to.data.join("state");
+    let folder = match link.read_link() {
+        _ if !link.exists() => to.state.clone(),
+        Ok(leads) if leads.is_absolute() => leads,
+        _ => link.canonicalize().ok()?,
+    };
+    let settings = to.data.canonicalize().unwrap_or_else(|_| to.data.clone());
+    let is_outside = folder.canonicalize().is_ok_and(|folder| !folder.starts_with(settings));
+    (folder.is_dir() && is_outside).then_some(folder)
+}
+
 pub fn removes(link: &Path) -> io::Result<()> {
     match fs::remove_file(link) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),

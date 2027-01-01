@@ -22,6 +22,14 @@ pub fn new_folder(beside: &Path, begins: &str) -> io::Result<PathBuf> {
     }
 }
 
+/// Whether it's a folder, and no link to one, in which nothing has come or gone for a day: of a run that was killed, if it's one that a run
+/// takes away again.
+pub fn is_old_folder(path: &Path) -> bool {
+    const DAY: Duration = Duration::from_secs(24 * 3600);
+    path.symlink_metadata()
+        .is_ok_and(|one| one.is_dir() && one.modified().is_ok_and(|at| at.elapsed().is_ok_and(|age| age > DAY)))
+}
+
 /// None if it broke off, by something odd that nobody thought of. Whoever goes by what it finds has to say so then: what was
 /// found before stays there, and looks as if it were so now.
 pub fn whole<T>(work: impl FnOnce() -> T) -> Option<T> {
@@ -66,6 +74,37 @@ pub fn place_to_keep(file: &Path) -> PathBuf {
     let more = (2..).map(|n| format!("{dated}-{n}"));
     let is_free = |place: &PathBuf| place.symlink_metadata().is_err();
     [String::new(), dated.clone()].into_iter().chain(more).map(|more| named(&more)).find(is_free).unwrap_or_else(|| named(&dated))
+}
+
+/// Whether that, behind a file's name, is from there. Until 0.4.0 Heel was called co-herdr.
+fn is_from_heel(behind: &str) -> bool {
+    let Some(more) = [".before-heel", ".before-co-herdr"].iter().find_map(|one| behind.strip_prefix(one)) else { return false };
+    let is_number = |text: &&str| !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit());
+    let is_dated = |time: &str| {
+        let parts: Vec<&str> = time.split('-').collect();
+        parts.iter().all(is_number) && matches!(parts[..], [day, time] | [day, time, _] if day.len() == 8 && time.len() == 6)
+    };
+    more.is_empty() || more.strip_prefix('.').is_some_and(is_dated)
+}
+
+/// What is kept of that file in such places, in order.
+pub fn all_kept(file: &Path) -> io::Result<Vec<PathBuf>> {
+    let its = file.file_name().unwrap_or_default().to_string_lossy();
+    // For a name alone it's the folder that this runs in.
+    let folder = file.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let all = match fs::read_dir(folder) {
+        Err(error) if is_nothing(&error) => return Ok(vec![]),
+        all => all?.map(|one| one.map(|one| one.file_name())).collect::<io::Result<Vec<_>>>()?,
+    };
+    let mut kept: Vec<_> =
+        all.iter().filter(|name| name.to_string_lossy().strip_prefix(&*its).is_some_and(is_from_heel)).collect();
+    kept.sort();
+    Ok(kept.into_iter().map(|name| file.with_file_name(name)).collect())
+}
+
+/// The oldest of them: the file as it was when Heel first changed it.
+pub fn first_kept(file: &Path) -> Option<PathBuf> {
+    all_kept(file).ok()?.into_iter().next()
 }
 
 /// While it's there, Ctrl-C and the like wait: nothing may stop halfway.

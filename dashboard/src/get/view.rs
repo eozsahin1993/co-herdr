@@ -212,6 +212,10 @@ pub fn next(run: &str, project: Option<&str>) -> String {
     }
 }
 
+pub fn logged_out(gh: &str) -> String {
+    format!("gh isn't logged in yet, and pull requests and CI go through it. To log in: {gh} auth login")
+}
+
 /// The same for whoever got it as a plugin. `key`: what to press, if there is one.
 pub fn next_in_herdr(run: &str, key: Option<&str>) -> String {
     let how = key.map_or_else(|| format!("type {run} open"), |key| format!("press {key}"));

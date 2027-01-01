@@ -119,8 +119,9 @@ impl At<'_> {
         super::run_to_its_end("git", &[&["-C", self.0], args].concat())
     }
 
-    /// For what moves the files there, as from one version to another. Halfway, the rest would look like changes of the user's.
-    pub fn moves(&self, args: &[&str]) -> Result<()> {
+    /// For what moves the files there, as from one version to another. Halfway, the rest would look like changes of the user's. Gives back
+    /// what git said: with a file that it can't replace, it only says so and ends well.
+    pub fn moves(&self, args: &[&str]) -> Result<String> {
         super::runs_whatever_comes("git", &[&["-C", self.0], args].concat())
     }
 
@@ -356,7 +357,7 @@ impl At<'_> {
     }
 
     /// Goes to one that is here. Not over a file of the user's, also not one that git ignores.
-    pub fn goes_to_tag(&self, tag: &str) -> Result<()> {
+    pub fn goes_to_tag(&self, tag: &str) -> Result<String> {
         let name = format!("refs/tags/{tag}");
         self.moves(&["-c", "advice.detachedHead=false", "checkout", "--quiet", "--no-overwrite-ignore", "--detach", &name])
     }

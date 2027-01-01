@@ -9,6 +9,7 @@ use super::view;
 use crate::world::World;
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 #[test]
 fn it_knows_its_words() {
@@ -41,6 +42,12 @@ fn a_checksum_is_that_of_the_very_file() {
     for name in ["jq-macos", "jq-short", "macos-arm64", "odd"] {
         assert_eq!(logic::sum_of(name, &list), None, "{name}");
     }
+}
+
+#[test]
+fn only_what_git_warned_of_is_shown_of_an_update() {
+    let said = "getting  Heel's program\nwarning: unable to unlink 'docs/a.md': Permission denied\nupdated to Heel 0.5.0: no error: none\n";
+    assert_eq!(logic::warnings(said), ["warning: unable to unlink 'docs/a.md': Permission denied"]);
 }
 
 #[test]
@@ -159,6 +166,77 @@ fn a_clone_gets_a_folder_that_nobody_has() {
     let to = Places { bin: home.join(".local/bin"), heel: home.join(".local/share/heel"), home };
     let (one, other) = (data::makes_half(&to).unwrap(), data::makes_half(&to).unwrap());
     assert!(one != other && one.is_dir() && other.is_dir());
+}
+
+#[test]
+fn of_killed_clones_only_what_nobody_can_have_used_is_taken_away() {
+    let w = World::new();
+    let home = w.folder().join("home");
+    let to = Places { bin: home.join(".local/bin"), heel: home.join(".local/share/heel"), home: home.clone() };
+    let share = home.join(".local/share");
+    let makes = |name: &str, hours: u64, more: &str| {
+        let folder = share.join(name);
+        ["objects/pack", "refs/tags", "refs/heads"]
+            .iter()
+            .for_each(|one| fs::create_dir_all(folder.join(".git").join(one)).unwrap());
+        fs::write(folder.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        if !more.is_empty() {
+            fs::write(folder.join(more), "").unwrap();
+        }
+        fs::File::open(&folder).unwrap().set_modified(SystemTime::now() - Duration::from_secs(hours * 3600)).unwrap();
+    };
+    let users = [
+        ("heel.new.12-1", 23, ""), // another run may be at it
+        ("heel.new.12-2", 25, "get.sh"),
+        ("heel.new.12-3", 25, ".git/packed-refs"),
+        ("heel.new.12-4", 25, ".git/refs/heads/main"),
+        ("heel.new.12-5", 25, ".git/refs/stash"),
+        ("heel.new.12-6", 25, ".git/index"),
+        ("heel.new.12-7", 25, ".git/reftable"),
+        ("heel.new.12-8", 25, ".git/shallow"),
+        ("heel.new.mine", 25, ""),
+        ("heel.new.12-", 25, ""),
+        ("heel.new.-1", 25, ""),
+        ("heel.new.12", 25, ""),
+        ("heel", 25, ""),
+        ("other", 25, ""),
+    ];
+    users.iter().for_each(|(name, hours, more)| makes(name, *hours, more));
+    makes("heel.new.12-0", 25, "");
+    // Only a link, to one that would go, and folders without a clone.
+    std::os::unix::fs::symlink(share.join("other"), share.join("heel.new.13-0")).unwrap();
+    for (name, file) in [("heel.new.13-1", "notes"), ("heel.new.13-2", ".git")] {
+        fs::create_dir_all(share.join(name)).unwrap();
+        fs::write(share.join(name).join(file), "").unwrap();
+        fs::File::open(share.join(name)).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    }
+    let there = || {
+        let mut all: Vec<_> = fs::read_dir(&share).unwrap().map(|one| one.unwrap().file_name().into_string().unwrap()).collect();
+        all.sort();
+        all
+    };
+    let mut stays = there();
+    stays.retain(|name| name != "heel.new.12-0");
+    data::clears_halves(&to);
+    assert_eq!(there(), stays);
+    assert_eq!(stays.len(), users.len() + 3);
+    assert!(users
+        .iter()
+        .all(|(name, _, more)| share.join(name).join(".git/HEAD").exists() && share.join(name).join(more).exists()));
+}
+
+/// Two runs side by side have both looked before either has written.
+#[test]
+fn the_line_for_the_path_is_added_only_once() {
+    let w = World::new();
+    let file = w.folder().join("home/.zshrc");
+    data::adds_to_path(&file).unwrap();
+    let once = fs::read_to_string(&file).unwrap();
+    data::adds_to_path(&file).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), once);
+    fs::write(&file, b"# \xff").unwrap();
+    data::adds_to_path(&file).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), [b"# \xff\n", once.as_bytes()].concat());
 }
 
 #[test]

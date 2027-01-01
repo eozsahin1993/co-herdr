@@ -14,6 +14,5 @@ case $name in
 esac
 [[ $at != */* ]] || here=${at%/*}
 leads=$(readlink "$at") || { echo "$at has to be a link to bin/starter.sh of Heel's clone, and it's a file of its own" >&2; exit 1; }
-# shellcheck source=dashboard/binary.sh
 source "$here/${leads%/*}/../dashboard/binary.sh"
 run_program "$command" "$@"

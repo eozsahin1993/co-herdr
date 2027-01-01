@@ -25,6 +25,12 @@ pub fn follows_nothing(clone: &str, branch: Option<&str>) -> String {
     )
 }
 
+pub fn is_taken(clone: &str) -> String {
+    format!(
+        "another heel update, or heel uninstall, is at work on {clone}, so nothing was changed. Once it's done, run this again"
+    )
+}
+
 pub fn has_changes(clone: &str) -> String {
     format!("{clone} has changes of your own, so nothing was changed. Commit them or undo them first: git -C {clone} status")
 }

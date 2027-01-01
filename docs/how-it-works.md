@@ -305,7 +305,7 @@ A coordinator that already runs gets the hook at its next start: close its Claud
 Who calls whom, and which files the sessions talk through, is on [a page of its own](map.md).
 
 ```
-bin/heel                 the command: hands on to the program, which starts a coordinator, or to the scripts beside it
+bin/heel                 the command: finds Heel's program or fetches it, and hands on to it
 bin/installed.sh         where Heel's own files are, for all the scripts
 bin/guard.sh             the hook that refuses a coordinator changes
 bin/before.sh            what Claude Code's hooks do while the program isn't there
@@ -322,7 +322,6 @@ agents/                  what is special about Claude Code, and how to add anoth
 get.sh                   gets the program, which then gets what is missing, and Heel itself: dashboard/src/get/. What people pipe into bash
 install.sh               gets the program, which then links it all into place: dashboard/src/install/
 herdr-plugin.toml        what makes this repo a plugin of herdr
-release/release.sh       checks a version's tag, writes the notes, and publishes the release, in CI
 tools/                   what CI and whoever works on Heel need, such as the release: see developing.md
 tests/                   every check: see developing.md
 docs/                    these pages, and what makes the README's recording and diagram

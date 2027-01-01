@@ -40,6 +40,8 @@ fn only_what_heel_makes_is_heels() {
 !! dashboard/bin/tried
 !! dashboard/bin/failed
 !! dashboard/bin/unused
+!! dashboard/bin.new/unused
+!! dashboard/bin/bin.new/unused
 !! dashboard/bin/new.Ab12Cd/heel-linux-arm64
 !! dashboard/bin/new.Ab12Cd/SHA256SUMS
 !! dashboard/bin/new.Ab12Cd/problem
@@ -63,6 +65,8 @@ fn only_what_heel_makes_is_heels() {
         "!! dashboard/bin/new.ideas-1/problem",
         "!! dashboard/bin/new.Ab12Cde/problem",
         "!! dashboard/bin/other/version.tar",
+        "!! dashboard/bin.new/notes",
+        "!! dashboard/bin/bin.new/notes",
         "!! dashboard/target/release/mine",
         "!! CLAUDE.local.md",
     ] {
@@ -481,7 +485,19 @@ fn what_failed_with_herdrs_config_is_a_sentence_of_its_own() {
 }
 
 fn left<'a>(itself: &'a Itself<'a>, in_herdr: &'a [String]) -> view::Left<'a> {
-    view::Left { settings: "~/.config/heel", clone: "~/heel", itself, in_herdr, kept: &[], lost: &[] }
+    let (settings, clone) = ("~/.config/heel", "~/heel");
+    view::Left {
+        settings,
+        state: None,
+        clone,
+        itself,
+        in_herdr,
+        without_welcome: None,
+        copies: &[],
+        is_out: true,
+        kept: &[],
+        lost: &[],
+    }
 }
 
 #[test]
@@ -495,6 +511,163 @@ fn what_is_left_is_named() {
     let said = done(Itself::Rest("~/heel.old.1-0".to_owned()), Some("/h/heel/bin/heel uninstall"));
     assert!(said.starts_with("Heel is uninstalled, but a rest of it couldn't be taken away. Still there:\n"), "{said}");
     assert!(said.contains("\n  - a rest of Heel itself, which you can delete: ~/heel.old.1-0\n"), "{said}");
+    let (state, config) = ("~/.local/state/heel".to_owned(), "~/config.toml".to_owned());
+    let copies = ["~/config.toml.before-heel".to_owned(), "~/config.toml.before-heel.2".to_owned()];
+    let (itself, in_herdr) = (Itself::Gone, [view::KEY.to_owned()]);
+    let all = view::Left { state: Some(&state), without_welcome: Some(&config), copies: &copies, ..left(&itself, &in_herdr) };
+    let lines = [
+        "  - your settings, rules and lists: ~/.config/heel",
+        "  - what Heel remembers of your projects: ~/.local/state/heel",
+        "  - the key in herdr's config: see above",
+        "  - \"onboarding = false\" in ~/config.toml: herdr's welcome screen stays off",
+        "  - herdr's config as it was before each change of Heel's. You can delete them:",
+        "      ~/config.toml.before-heel",
+        "      ~/config.toml.before-heel.2",
+        "  - herdr, Claude Code and the other tools, ",
+    ];
+    let said = view::done(&all, None);
+    assert!(said.contains(&format!("Still there:\n{}", lines.join("\n"))), "{said}");
+    // Who has something to take out of it by hand may need one.
+    let said = view::done(&view::Left { is_out: false, ..all }, None);
+    assert!(
+        said.contains(&format!("  - herdr's config as it was before each change of Heel's:\n      {}\n", copies[0])),
+        "{said}"
+    );
+}
+
+/// An XDG_STATE_HOME that isn't the one of the install may be set by now.
+#[test]
+fn what_heel_remembers_is_where_its_link_leads() {
+    let (w, _, to) = installed();
+    let at = |name: &str| w.folder().join(name);
+    let (link, state) = (at(".config/heel/state"), || super::data::state(&to));
+    assert_eq!(state(), None);
+    for folder in ["state", "other/heel", ".config/heel/its"] {
+        fs::create_dir_all(at(folder)).unwrap();
+    }
+    assert_eq!(state(), Some(at("state")), "an install that was stopped");
+    for (leads, folder) in [
+        (at("other/heel"), Some(at("other/heel"))),
+        (PathBuf::from("../../other/heel"), Some(at("other/heel").canonicalize().unwrap())),
+        (at(".config/heel/its"), None), // with the settings
+        (at("nowhere"), Some(at("state"))),
+    ] {
+        symlink(&leads, &link).unwrap();
+        assert_eq!(state(), folder, "{}", leads.display());
+        fs::remove_file(&link).unwrap();
+    }
+    fs::create_dir(&link).unwrap();
+    assert_eq!(state(), None, "with the settings");
+}
+
+/// herdr's own default config names the line too, and anyone may have it somewhere.
+#[test]
+fn only_the_line_that_get_sh_writes_is_named() {
+    let (_w, clone, to) = installed();
+    let config = crate::ask::herdr::config_path();
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let line = "herdr's welcome screen stays off";
+    for (text, is_named) in [
+        ("onboarding = false\n\n[ui]\n", true),
+        ("# mine\nonboarding = false\n", false),
+        ("onboarding = true\n", false),
+        ("[mine]\nonboarding = false\n", false),
+        ("", false),
+    ] {
+        fs::write(&config, text).unwrap();
+        let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+        assert!(ended.is_ok() && said.contains(line) == is_named, "{text}: {said}");
+    }
+}
+
+/// The user may have taken a part of it out. The copies are needless only once none of it is left.
+#[test]
+fn each_part_of_the_look_that_stays_is_named() {
+    let (_w, clone, to) = installed();
+    let config = crate::ask::herdr::config_path();
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let copy = config.with_file_name("config.toml.before-heel");
+    let uninstalls = |text: &str| {
+        fs::write(&config, text).unwrap();
+        let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+        assert!(ended.is_ok() && fs::read_to_string(&config).unwrap() == text, "{said}");
+        said
+    };
+    let look = "# Heel: names only, and under a lead what it waits on you for, while the report runs.\n[ui.sidebar.agents]\nrow_gap = 1\nrows = [\n  [\"$working\"],\n]\n\n[ui]\nsidebar_width = 32\n\
+                tab_bar_right = [{ type = \"command\", command = \"~/.local/bin/heel bar\", interval_seconds = 5, timeout_seconds = 4 }]\n\n[theme.custom]\npanel_bg = \"reset\"\n";
+    let without = |parts: &[&str]| -> String {
+        look.lines().filter(|line| !parts.iter().any(|part| line.contains(part))).map(|line| format!("{line}\n")).collect()
+    };
+    let (range, bar) = ("the lines from \"# Heel: names only\" to \"panel_bg\"", "herdr goes on running \"heel bar\" for it");
+    fs::write(&copy, "").unwrap();
+    for (text, names, runs) in [
+        (look.to_owned(), vec![range], true),
+        (without(&["heel bar"]), vec![range], false),
+        (look.replace("[ui]\n", "[ui]\nconfirm_close = false\n"), vec!["your own, ", "report runs.\n  row_gap = 1\n"], true),
+        // One more item in Heel's bar, which has to be in the same line.
+        (look.replace("4 }]", "4 }, { command = \"date\" }]"), vec!["your own, ", "{ command = \"date\" }]\n"], true),
+        (
+            without(&["names only", "heel bar"]),
+            vec!["  row_gap = 1\n  [\"$working\"],\n  sidebar_width = 32\n  panel_bg = \"reset\"\n"],
+            false,
+        ),
+        (without(&["names only", "working", "gap", "width", "panel"]), vec!["  tab_bar_right = [{ type"], true),
+        ("tab_bar_right = [{ command = 'heel bar' }]\n".to_owned(), vec!["  tab_bar_right = [{ command"], true),
+        (without(&["names only", "working", "gap", "heel bar", "panel"]), vec!["empty:\n  sidebar_width = 32\n"], false),
+    ] {
+        let said = uninstalls(&text);
+        assert!(names.iter().all(|name| said.contains(name)) && said.contains(bar) == runs, "{text}: {said}");
+        assert!(said.contains("  - Heel's look in herdr's config, or a part of it: see above\n"), "{text}: {said}");
+        assert!(!said.contains("confirm_close"), "{said}");
+        assert!(said.contains(".before-heel\n") && !said.contains("You can delete them"), "{text}: {said}");
+    }
+    // Empty tables do nothing, and a width of another number is the user's.
+    for text in ["", "[ui]\nsidebar_width = 40\n\n[ui.sidebar.agents]\nrows = [\n]\n", "# \"$working\"\n"] {
+        let said = uninstalls(text);
+        assert!(said.contains("You can delete them") && !said.contains("look"), "{text}: {said}");
+    }
+    // So is one that was there when Heel came, as with someone who only has its key.
+    let own = "[ui]\nsidebar_width = 32\n";
+    fs::write(&copy, own).unwrap();
+    for text in [own.to_owned(), format!("{own}\n{}\n", look.lines().next_back().unwrap())] {
+        let said = uninstalls(&text);
+        assert!(!said.contains("  sidebar_width"), "{text}: {said}");
+        assert_eq!(said.contains("You can delete them"), text == own, "{text}: {said}");
+        assert_eq!(said.contains("empty:\n  panel_bg = \"reset\"\n"), text != own, "{text}: {said}");
+    }
+    // And where Heel has changed nothing.
+    fs::remove_file(&copy).unwrap();
+    assert!(!uninstalls("[ui]\nsidebar_width = 32\n").contains("look"));
+}
+
+/// They are beside the config, whatever that is called, and that may be a folder that nobody can look into.
+#[test]
+fn copies_of_herdrs_config_are_named_or_why_not() {
+    use std::os::unix::fs::PermissionsExt;
+    let (w, clone, to) = installed();
+    let config = crate::ask::herdr::config_path();
+    let folder = config.parent().unwrap();
+    fs::create_dir_all(folder).unwrap();
+    let ours = [".before-co-herdr", ".before-co-herdr.20261201-090500", ".before-heel", ".before-heel.20270101-090500-2"];
+    let theirs = ["-mine", ".mine", ".2", ".20270101", ".20270101-090500-", ".20270101-090500-old"]
+        .map(|more| format!(".before-heel{more}"));
+    for name in ours.iter().copied().chain(theirs.iter().map(String::as_str)).chain(["", ".mine"]) {
+        fs::write(folder.join(format!("config.toml{name}")), "").unwrap();
+    }
+    fs::write(folder.join("other.before-heel"), "").unwrap();
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    let at = to.short(&config);
+    let all = format!("You can delete them:\n      {at}{}\n  - ", ours.join(&format!("\n      {at}")));
+    assert!(ended.is_ok() && said.contains(&all), "{said}");
+    let hidden = w.folder().join(".herdr.toml");
+    fs::write(w.folder().join(".herdr.toml.before-heel"), "").unwrap();
+    assert_eq!(crate::system::all_kept(&hidden).unwrap(), [w.folder().join(".herdr.toml.before-heel")]);
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o300)).unwrap();
+    let is_root = fs::read_dir(folder).is_ok(); // who may do anything
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).unwrap();
+    let why = format!("heel: couldn't look for copies of {at}, named {at}.before-heel: Permission denied");
+    assert!(is_root || ended.is_ok() && said.contains(&why), "{said}");
 }
 
 #[test]

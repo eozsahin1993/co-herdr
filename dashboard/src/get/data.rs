@@ -1,15 +1,15 @@
 //! What is on this machine, and what gets put there.
 
 use super::logic::{self, Tool};
-use crate::ask::{self, git, herdr, path_of, set};
+use crate::ask::{self, git, github, herdr, path_of, set};
+use crate::system::is_old_folder;
 use sha2::{Digest, Sha256};
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 /// Where things go.
 pub struct Places {
@@ -229,7 +229,6 @@ pub fn put(from: &Path, tool: Tool, to: &Places) -> Result<(), String> {
 pub fn makes_half(to: &Places) -> io::Result<PathBuf> {
     let beside = to.heel.parent().unwrap_or(&to.home);
     fs::create_dir_all(beside)?;
-    clears_halves(beside);
     // In a container, each run can have the same number.
     let make = |n: u32| {
         let half = beside.join(format!("heel.new.{}-{n}", std::process::id()));
@@ -241,18 +240,29 @@ pub fn makes_half(to: &Places) -> io::Result<PathBuf> {
     Ok(half)
 }
 
-/// Those of runs that were killed: an hour old, and this user's.
-fn clears_halves(beside: &Path) {
-    for half in fs::read_dir(beside).into_iter().flatten().flatten() {
-        let is_old = |file: &fs::Metadata| {
-            file.is_dir()
-                && file.uid() == unsafe { libc::getuid() } // SAFETY: it only answers
-                && file.modified().is_ok_and(|at| at.elapsed().is_ok_and(|age| age > Duration::from_secs(3600)))
-        };
-        if half.file_name().to_string_lossy().starts_with("heel.new.") && half.metadata().is_ok_and(|file| is_old(&file)) {
-            let _ = fs::remove_dir_all(half.path());
+/// Takes away what clones that were killed have left, in folders of `makes_half`. Only if it's a day old, as another run may be at it, and
+/// only what nobody can have used: no file is there yet, and git knows no commit. A clone that got further may be in use by now.
+pub fn clears_halves(to: &Places) {
+    for one in to.heel.parent().and_then(files_in).unwrap_or_default() {
+        let name = one.file_name().unwrap_or_default().to_string_lossy();
+        if logic::is_half(&name) && is_old_folder(&one) && has_got_nothing(&one) {
+            removes(&one);
         }
     }
+}
+
+fn has_got_nothing(half: &Path) -> bool {
+    let git = half.join(".git");
+    let is_there = |name: &str| git.join(name).symlink_metadata().is_ok();
+    let is_empty = |folder: &PathBuf| folder.is_dir() && files_in(folder).is_some_and(|files| files.is_empty());
+    files_in(half).is_some_and(|files| files == [git.clone()])
+        && files_in(&git.join("refs")).is_some_and(|refs| refs.iter().all(is_empty))
+        && !["index", "packed-refs", "reftable", "shallow"].into_iter().any(is_there)
+}
+
+/// None if nobody can tell.
+fn files_in(folder: &Path) -> Option<Vec<PathBuf>> {
+    fs::read_dir(folder).ok()?.map(|one| one.ok().map(|one| one.path())).collect()
 }
 
 /// Into its place, unless something is there by now.
@@ -270,16 +280,26 @@ pub struct Made<'a>(pub &'a Path);
 impl Drop for Made<'_> {
     fn drop(&mut self) {
         let Made(temp) = self;
-        let name = temp.file_name().unwrap_or_default().to_string_lossy();
-        let is_folder = temp.symlink_metadata().is_ok_and(|temp| temp.is_dir());
-        if temp.is_absolute() && is_folder && name.trim_start_matches('.').starts_with("heel-get.") {
+        if is_made_by_get(temp) {
             removes(temp);
         }
     }
 }
 
+fn is_made_by_get(temp: &Path) -> bool {
+    let name = temp.file_name().unwrap_or_default().to_string_lossy();
+    let is_folder = temp.symlink_metadata().is_ok_and(|temp| temp.is_dir());
+    temp.is_absolute() && is_folder && name.trim_start_matches('.').starts_with("heel-get.")
+}
+
 pub fn removes(folder: &Path) {
     let _ = fs::remove_dir_all(folder);
+}
+
+/// Whether there is a gh that the user has logged in to no GitHub with. It asks GitHub only if gh can't tell by itself, as with several
+/// hosts, or as an older one.
+pub fn is_logged_out() -> bool {
+    github::is_there() && !github::has_own_login() && !github::takes_login()
 }
 
 /// herdr's config, with nothing but that. Never over one that is there by now.
@@ -291,11 +311,16 @@ pub fn skips_welcome(config: &Path) -> Result<(), String> {
     writes().map_err(|error| format!("{}: {error}", config.display()))
 }
 
-/// The line that puts ~/.local/bin on the PATH, at the end of the shell's own file. Not behind a last line without an end.
+/// The line that puts ~/.local/bin on the PATH, at the end of the shell's own file. Not behind a last line without an end, and not if it's
+/// there by now, as from another run beside this one.
 pub fn adds_to_path(file: &Path) -> Result<(), String> {
     let adds = || {
         fs::create_dir_all(file.parent().unwrap_or(Path::new("/")))?;
-        let is_open = fs::read(file).unwrap_or_default().last().is_some_and(|last| *last != b'\n');
+        let is = text(file);
+        if logic::puts_on_path(&is) {
+            return Ok(());
+        }
+        let is_open = !is.is_empty() && !is.ends_with('\n');
         let line = logic::path_line(file);
         let text = format!("{}\n# Where Heel puts heel\n{line}\n", if is_open { "\n" } else { "" });
         OpenOptions::new().append(true).create(true).open(file)?.write_all(text.as_bytes())

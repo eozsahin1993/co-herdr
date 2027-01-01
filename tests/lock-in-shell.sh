@@ -1,7 +1,5 @@
-# shellcheck shell=bash
-# Sourced by scripts that change something which others may be changing at that moment. Needs $data, from
-# bin/installed.sh, and die.
-# shellcheck disable=SC2154  # that $data
+# How Heel's scripts took a lock until all of them were in the program, in January 2027. One from before an update can still run, so the
+# program's own (dashboard/src/ask/lock.rs) has to go with it: only the tests of that source this. Needs $data and die.
 
 # started <pid>: when that process started, as a pid alone is used again later. As in dashboard/src/ask/lock.rs.
 started() {
@@ -42,7 +40,6 @@ locked() (
   lock="$data/state/$1.lock" tries=0
   shift
   mkdir -p "$data/state" || exit 1
-  # shellcheck disable=SC2016  # the $PPID is sh's
   holder=$(exec sh -c 'echo "$PPID"') && holder="$holder $(started "$holder" || true)"
   until ln -s "$holder" "$lock" 2>/dev/null; do
     clear_dead "$lock"

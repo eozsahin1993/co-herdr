@@ -4,7 +4,7 @@
 # that this put in place. So nothing uses herdr's own copy of this repo, which each update replaces.
 #
 # The id must never change: herdr then no longer updates the plugin, and people's keys name it.
-# release/release.sh refuses a version's tag that isn't the version here.
+# tools/run.sh release refuses a version's tag that isn't the version here.
 id = "heel"
 name = "Heel"
 version = "0.4.0"

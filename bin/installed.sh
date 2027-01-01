@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034  # what it sets is for the script that sources it
 # Where Heel's own files are. Every script that needs them sources this. The program has the same in dashboard/src/installed.rs, with
 # a test that holds both to it, and nobody else knows it. Run by itself, this prints the folder. Sets:
 #   data          the settings in settings.md and projects/, older ones in backup/, links to the role and
 #                 the dashboard, and in state/ what scripts remember
-#   settings_sh   the heel-settings skill's script, for whoever reads or changes a setting
 # and home_data and new_state, the places of the two folders that an install makes.
 #
 # The folder is ~/.config/heel, or in $XDG_CONFIG_HOME, as herdr's own. Not every program that runs this has the same
@@ -23,9 +21,9 @@ if [[ ! -L $data/coordinator.md && -L $home_data/coordinator.md ]]; then data=$h
 keep_in() {
   local at=$1 real only
   [[ -n ${HEEL_ONLY_IN:-} ]] || return 0
-  if only=$(cd -P "$HEEL_ONLY_IN" 2>/dev/null && pwd); then
+  if only=$(CDPATH='' cd -P "$HEEL_ONLY_IN" 2>/dev/null && pwd); then
     while [[ ! -d $at && $at == */* && -n ${at%/*} ]]; do at=${at%/*}; done
-    real=$(cd -P "$at" 2>/dev/null && pwd) || real=$at
+    real=$(CDPATH='' cd -P "$at" 2>/dev/null && pwd) || real=$at
   else only=$HEEL_ONLY_IN real=$at; fi  # neither is there: by their names
   [[ $real/ != "$only"/* ]] || return 0
   echo "Heel: $1 is outside $HEEL_ONLY_IN (HEEL_ONLY_IN), so nothing was read or written" >&2
@@ -42,6 +40,4 @@ elif [[ -L $data/state ]]; then
   fi
   unset state_place
 fi
-settings_sh="$HOME/.claude/skills/heel-settings/settings.sh"
-[[ -x $settings_sh ]] || settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../skills/heel-settings/settings.sh"
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then printf '%s\n' "$data"; fi

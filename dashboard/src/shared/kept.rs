@@ -246,7 +246,7 @@ mod tests {
         assert_eq!(named.to_string(), new);
     }
 
-    /// As a script that hasn't moved can take it for a yes.
+    /// As whoever reads it loosely can take it for a yes.
     #[test]
     fn what_cannot_be_read_goes_with_the_next_change() {
         let odd = json!({"name": true, "first": "red", "balls": {"a": 1}, "new": "odd"});

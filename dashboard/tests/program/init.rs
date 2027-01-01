@@ -192,19 +192,9 @@ fn leaving_the_settings_starts_nothing() {
     }
 }
 
-/// The dashboard that is installed is another one, as after an update, whose program isn't there yet and can't be had.
+/// Without the links of an install there are no panes, and no table either.
 pub fn has_no_table(home: &Home) {
-    let other = home.path("other/dashboard");
-    fs::create_dir_all(&other).unwrap();
-    for one in fs::read_dir(home.path("heel/dashboard")).unwrap().map(|one| one.unwrap()) {
-        if one.file_name() != "bin" {
-            symlink(one.path(), other.join(one.file_name())).unwrap();
-        }
-    }
-    let link = home.path("home/.config/heel/dashboard");
-    fs::remove_file(&link).unwrap();
-    symlink(other, link).unwrap();
-    home.has_command("curl", "#!/bin/sh\nexit 6\n");
+    fs::remove_file(home.path("home/.config/heel/dashboard")).unwrap();
 }
 
 #[test]

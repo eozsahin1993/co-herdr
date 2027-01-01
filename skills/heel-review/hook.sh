@@ -16,20 +16,16 @@
 # The program does it: dashboard/src/review/. But it's called only if this session has a review: most turns end without one. While it isn't
 # there, as after a `git pull` that changed it, the one from before does it.
 set -uo pipefail
-here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 0
-# shellcheck source=bin/installed.sh
+here=$(CDPATH='' cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 0
 source "$here/../../bin/installed.sh"
 shopt -s nullglob
 files=("$data/state/reviews/${CLAUDE_PID:-none}"-*.json)
 (( ${#files[@]} )) || exit 0
-# shellcheck source=dashboard/binary.sh
 source "$here/../../dashboard/binary.sh"
 if [[ -x $program ]]; then run_program review-hook; fi
 
 input=$(cat)
-# shellcheck source=bin/before.sh
 source "$here/../../bin/before.sh"
-# shellcheck disable=SC2329  # from_before calls it
 does() { "$1" review-hook <<<"$input" 2>/dev/null; }
 if from_before does; then exit 0; fi
 

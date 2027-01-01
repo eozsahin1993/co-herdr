@@ -1,5 +1,3 @@
-# shellcheck shell=bash
-# shellcheck disable=SC2154  # binary.sh sets the names of the program
 # Sourced by Claude Code's hooks, after dashboard/binary.sh, for when Heel's program isn't there, as after a `git pull` that changed it.
 # They have only some seconds and must lose nothing, so they can't do as bin/starter.sh does. The one from before goes on until the new one
 # has come: fetch.sh removes it only then.

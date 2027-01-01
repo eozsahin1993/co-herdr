@@ -159,10 +159,22 @@ pub fn release(said: &str) -> Option<&str> {
     (!number.is_empty() && number.bytes().all(|c| c.is_ascii_digit() || c == b'.')).then_some(number)
 }
 
+/// Whether a folder has the name of one for a clone that isn't whole yet: the number of the run, and another one.
+pub fn is_half(name: &str) -> bool {
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit());
+    let numbers = name.strip_prefix("heel.new.").and_then(|rest| rest.split_once('-'));
+    numbers.is_some_and(|(run, n)| is_number(run) && is_number(n))
+}
+
 /// Whether a version is after that one.
 pub fn is_newer(version: &str, than: &str) -> bool {
     let parts = |version: &str| version.split('.').map(|part| part.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
     parts(version) > parts(than)
+}
+
+/// What git has warned of, in all that an update said.
+pub fn warnings(said: &str) -> Vec<&str> {
+    said.lines().filter(|line| line.starts_with("warning: ") || line.starts_with("error: ")).collect()
 }
 
 /// The value of `id` in the plugin's manifest.

@@ -138,7 +138,7 @@ fn prompted(home: &Home, name: &str) -> usize {
 
 /// A process, as a lock has it.
 fn named(home: &Home, process: u32) -> String {
-    let lock = throwaway::root().join("bin/lock.sh");
+    let lock = throwaway::root().join("tests/lock-in-shell.sh");
     let mut says = home.command("bash");
     says.args(["-c", r#"source "$1"; echo "$2 $(started "$2")""#, "_"]).arg(lock).arg(process.to_string());
     home.ends(&mut says).out
@@ -449,7 +449,7 @@ exec /bin/ln "$@"
     let script = r#"set -uo pipefail; source "$1"; data="$HOME/.config/heel"; die() { echo "$*"; exit 1; }
         locked "$(basename "$LOCK" .lock)" rm "${LOCK%.lock}.json""#;
     let mut takes = home.command("bash");
-    takes.args(["-c", script, "_"]).arg(throwaway::root().join("bin/lock.sh"));
+    takes.args(["-c", script, "_"]).arg(throwaway::root().join("tests/lock-in-shell.sh"));
     takes.env("LOCK", &lock).env("DEAD", dead.to_string()).env("MINE", &mine);
     let takes = beside(takes);
     soon("come", || home.path("tmp/came").exists().then_some(()));

@@ -16,16 +16,20 @@ use std::{env, process};
 type Writes<'a> = &'a mut dyn FnMut(&Path, &[u8]) -> io::Result<()>;
 
 pub fn look() -> Config {
-    let path = herdr::config_path();
+    look_at(&herdr::config_path())
+}
+
+/// That one, or a copy of it.
+pub fn look_at(path: &Path) -> Config {
     let named = path.to_string_lossy().into_owned();
     if !path.exists() {
         return Config { path: named, ..Config::default() };
     }
-    let read = if path.is_file() { fs::read(&path).ok() } else { None };
+    let read = if path.is_file() { fs::read(path).ok() } else { None };
     let cant = match &read {
         None => Some(Cant::Read),
-        Some(_) if !is_writable(&path) => Some(Cant::Write),
-        Some(_) if !is_writable(folder_of(&path)) => Some(Cant::WriteFolder), // the backup goes there
+        Some(_) if !is_writable(path) => Some(Cant::Write),
+        Some(_) if !is_writable(folder_of(path)) => Some(Cant::WriteFolder), // the backup goes there
         Some(_) => None,
     };
     Config { path: named, text: read.map(|read| text(&read)), cant }

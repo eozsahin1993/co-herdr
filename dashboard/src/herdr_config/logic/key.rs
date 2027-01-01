@@ -66,7 +66,10 @@ description = \"open the coordinator\""
 
 /// Whether some key opens it already, ours or one that the user picked.
 pub fn is_there(config: &Config, plugin: &str) -> bool {
-    config.lines().any(|line| opens(line, plugin))
+    // All keys can also be in one line: command = [{ key = "f5", command = "heel.open" }]
+    let named = ['"', '\''].map(|quote| format!("{quote}{plugin}.open{quote}"));
+    let set = |line: &str| line.trim_start().split(" #").next().filter(|line| !line.starts_with('#')).map(str::to_owned);
+    config.lines().filter_map(set).any(|line| named.iter().any(|one| line.contains(one)))
 }
 
 fn opens(line: &str, plugin: &str) -> bool {

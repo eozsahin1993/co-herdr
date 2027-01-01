@@ -20,8 +20,7 @@ set -euo pipefail
 for word in "$@"; do
   case $word in --dry-run|--main) ;; *) echo "usage: ./install.sh [--dry-run] [--main]" >&2; exit 2 ;; esac
 done
-here=$(cd "$(dirname "$0")" && pwd)
-# shellcheck source=dashboard/binary.sh
+here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 source "$here/dashboard/binary.sh"
 
 # --- Where the program can't be had ---
@@ -73,7 +72,6 @@ to_release() {
 is_kept() { [[ -n $(git -C "$here" for-each-ref --count=1 --contains HEAD 2>/dev/null) ]]; }
 without_program() {
   local tag latest="heel update" only="missing  0.4.0: only that one can bring over an install from before it"
-  # shellcheck source=bin/installed.sh
   source "$here/bin/installed.sh"
   if from_before; then
     # Its old command may be gone with the version that the clone is at now, so it doesn't wait for a program.
@@ -95,10 +93,14 @@ without_program() {
 }
 
 if [[ ! -x $program ]]; then
+  # bash can know a folder for it even if nobody has set it.
+  [[ $(declare -p HOME 2>/dev/null) == "declare -x"* && -n $HOME ]] \
+    || { echo "Heel: HOME isn't set, so nobody can tell where Heel's files are" >&2; exit 1; }
   # Each install leaves this folder in its clone, and the first one from a clone moves that to the latest release. So where nobody has
-  # installed yet, a note in there says so. With the command there, someone has: then only the folder was cleared.
+  # installed yet, a note in there says so: from the start, or one that was stopped in between would leave the folder without it. With the
+  # command there, someone has: then only the folder was cleared.
   if [[ ! -d $program_dir/bin && ! -L $HOME/.local/bin/heel ]]; then
-    { mkdir "$program_dir/bin" && : >"$program_dir/bin/unused"; } 2>/dev/null || true
+    { mkdir -p "$program_dir/bin.new" && : >"$program_dir/bin.new/unused" && mv "$program_dir/bin.new" "$program_dir/bin"; } 2>/dev/null || true
   fi
   status=0; HEEL_RAN="$here/install.sh${*:+ $*}" "$here/dashboard/fetch.sh" || status=$?
   if [[ $status -ne 0 ]]; then

@@ -30,19 +30,15 @@
 set -euo pipefail
 # Nothing ends it halfway, as when the session ends. The program sees to that itself as soon as it runs.
 [[ ${1:-} == begun ]] || trap '' HUP INT TERM
-here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source=dashboard/binary.sh
+here=$(CDPATH='' cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$here/../../dashboard/binary.sh"
 if [[ -x $program ]]; then run_program hook "$@"; fi
 
 input=$(cat)
-# shellcheck source=bin/before.sh
 source "$here/../../bin/before.sh"
 fetches() { if [[ $input == *'"SessionStart"'* ]]; then fetch_again; else fetch_later; fi; }
-# shellcheck disable=SC2329  # from_before calls it
 does() { "$1" hook <<<"$input" 2>/dev/null; }
 # begins: the same beside a session that has just begun. With 2 it wakes that, and says why: any other fault is of one that doesn't know how.
-# shellcheck disable=SC2329
 begins() { how=0; said=$("$1" hook begun <<<"$input" 2>&1) || how=$?; [[ $how == [02] ]]; }
 
 if [[ ${1:-} == begun ]]; then

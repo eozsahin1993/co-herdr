@@ -20,7 +20,7 @@
 //!     heel answer <agent> <answer>              the user's answer to its question, for skills/heel-watch/answer.sh
 //!     heel watch-ci <branch>...                 waits until CI has finished on one, for skills/heel-watch/watch-ci.sh
 //!     heel quiet                                each lead, to read or to wait for, for skills/heel-watch/quiet.sh
-//!     heel help [<command>]                     what bin/heel says of a command and its flags, for bin/help.sh
+//!     heel help [<command>]                     what bin/heel says of a command and its flags
 //!     heel resume <words>...                    brings sessions back after a restart of herdr, for bin/heel
 //!     heel open [<folder>]                      goes to a project's coordinator, or starts one, for bin/heel
 //!     heel start-coordinator [<word>]           what /heel does, for skills/heel/start.sh

@@ -56,7 +56,6 @@ has_git() {
 # program_of <folder>: which program belongs to the Heel in there, in $program_key and $program. It may not be there.
 program_of() {
   has_git && [[ -n $1 && -r $1/dashboard/binary.sh ]] || return 1
-  # shellcheck source=dashboard/binary.sh
   source "$1/dashboard/binary.sh" && [[ -n $program_key ]]
 }
 # download <key>: that program, as CI publishes it (.github/workflows/panes.yml), into $temp.
@@ -72,7 +71,10 @@ download() {
 }
 # newest: that of main. panes-newest says which one that is. For a moment it isn't there, while CI puts a new one in its place.
 newest() {
-  get panes-newest/key key || { [[ $? -eq 22 ]] && sleep 3 && get panes-newest/key key; } || return
+  local status=0
+  get panes-newest/key key || status=$?
+  if [[ $status -eq 22 ]]; then sleep 3; status=0; get panes-newest/key key || status=$?; fi
+  [[ $status -eq 0 ]] || return "$status"
   download "$(cat "$temp/key")"
 }
 # installed: that of the Heel that is here already. With everything there, nothing of this needs a network.
@@ -88,6 +90,7 @@ finds() {
   if program_of "$mine" && download "$program_key"; then return 0; fi
   newest || { why=$?; installed; } && return
   if [[ $why -eq 22 ]]; then is_renewed; fi
+  [[ $why -ne 23 ]] || stop "Heel's installer can't be put into $temp, so nothing was changed. Is there room on the disk?" "Then run the same command again."
   [[ -z $refused ]] || stop "Heel's installer can't be had now, as the server answered with the error $refused. Nothing was changed." "Run the same command again later."
   stop "Can't reach GitHub, so nothing was changed. Are you online?" "Then run the same command again."
 }
@@ -105,7 +108,7 @@ main() {
   command -v curl >/dev/null || stop "curl is missing, and everything here is downloaded with it. Nothing was changed." "Install it, then run this again."
   # herdr keeps what a plugin's install prints to itself, unless it fails. Without a terminal, it only does what needs no yes.
   for word in "$@"; do if [[ $word == --plugin ]] && has_terminal; then exec </dev/tty >/dev/tty 2>&1; fi; done
-  if [[ -f ${BASH_SOURCE[0]:-} ]]; then mine=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd); fi
+  if [[ -f ${BASH_SOURCE[0]:-} ]]; then mine=$(CDPATH='' cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd); fi
   [[ -r $mine/dashboard/binary.sh ]] || mine=""
 
   # The program takes that folder away at the end, by this name.

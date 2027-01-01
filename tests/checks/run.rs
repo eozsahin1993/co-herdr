@@ -1,27 +1,27 @@
-//! `tools test`, which is tests/run.sh, and lib.sh's `check`, with test files made up here: in parts, as in CI, every check runs once,
-//! and nothing that goes wrong is lost. And that the made-up gh and herdr let no mistake through that the real ones would stop.
+//! `tools test`, which is tests/run.sh, with checks made up here: in parts, as in CI, every check runs once, and nothing that goes wrong is
+//! lost. And what the checks go by: that each has repos of its own and nothing of the caller's, and that the made-up gh and herdr let no
+//! mistake through that the real ones would stop.
 
-use crate::check::{files, root, Check};
-use std::fs;
+use crate::check::Check;
+use crate::made_up::{self, has_checks};
+use std::env;
+use std::process::Command;
 
-/// The two of them in a folder of their own, with programs that need no building.
+/// A repository with such checks, and programs that need no building.
 fn made_up() -> Check {
     let c = Check::new();
-    fs::create_dir_all(c.t.join("made/tests/fakes")).expect("can't make it");
-    c.write("made/tests/lib.sh", fs::read(root().join("tests/lib.sh")).expect("it's there"));
     c.write("made/dashboard/binary.sh", "program=/bin/ls\n");
     c.script("made/tests/stand-in.sh", "#!/bin/sh\necho /bin/ls\n");
+    has_checks(&c);
     c.cd(c.t.join("made"));
     c
 }
 
-/// tests/test-<name>.sh, with these checks. Each writes down that it ran, and then does that.
+/// A file with these checks. Each writes down that it ran, and then does that.
 fn a_test(c: &Check, name: &str, does: &str, checks: &str) {
     let ran = c.at("ran");
-    let one = |check: &str| format!("{check}() {{ echo \"{name} {check}\" >>'{ran}'; {does}; }}\n");
-    let functions: String = checks.split(' ').map(one).collect();
-    let calls: String = checks.split(' ').map(|check| format!("check {check}\n")).collect();
-    c.write(format!("made/tests/test-{name}.sh"), format!("source \"$(dirname \"$0\")/lib.sh\"\n{functions}{calls}finish\n"));
+    let all: Vec<_> = checks.split(' ').map(|check| (check, format!("echo '{name} {check}' >>'{ran}'; {does}"))).collect();
+    made_up::a_test(c, name, &all.iter().map(|(check, does)| (*check, does.as_str())).collect::<Vec<_>>());
 }
 
 /// Those that ran since this was asked last, in order.
@@ -61,17 +61,39 @@ fn in_parts_every_check_runs_once() {
     c.exits(2, "tools test --part");
 }
 
-/// Though they are made only once for a whole run.
+/// Though they are made only once.
 #[test]
 fn each_check_has_repos_of_its_own() {
-    let c = made_up();
-    let looks_and_breaks = r#"equals "$(git rev-list --count main) $(git ls-remote origin | cut -f2 | paste -sd, -)" "1 HEAD,refs/heads/main"
-    equals "$(git remote get-url origin) $(git rev-parse origin/HEAD)" "$T/origin.git $(git -C "$T/origin.git" rev-parse main)"
-    git commit -q --allow-empty -m more && git push -q origin main main:other && rm -rf .git/config "$T/origin.git/objects""#;
-    a_test(&c, "one", looks_and_breaks, "a b c");
-    a_test(&c, "two", looks_and_breaks, "a");
-    c.passes("HEEL_AT_ONCE=1 tools test one two");
-    assert_eq!(ran(&c).len(), 4);
+    for _ in 0..2 {
+        let c = Check::new();
+        assert_eq!(c.asks("git rev-list --count main"), "1");
+        let there = c.asks("git ls-remote origin");
+        assert_eq!(there.lines().filter_map(|line| line.split('\t').nth(1)).collect::<Vec<_>>(), ["HEAD", "refs/heads/main"]);
+        assert_eq!(c.asks("git remote get-url origin"), c.at("origin.git"));
+        assert_eq!(c.commit("origin/HEAD"), c.git("origin.git", "rev-parse main"));
+        // All that, other than it was, and then broken.
+        c.passes("git commit -q --allow-empty -m more");
+        c.passes("git push -q origin main main:other");
+        c.passes(["rm", "-r", ".git/config", &c.at("origin.git/objects")]);
+    }
+}
+
+/// A lead of this repo runs them, and has a turn of its own. Nor may anything of its herdr or git get in, which could be about another repo.
+#[test]
+fn nothing_of_the_callers_gets_in() {
+    const ITS: &str = "/nowhere/of-the-caller";
+    let c = Check::new();
+    if env::var("TURN_FILE").is_ok_and(|its| its == ITS) {
+        let all = c.asks("env");
+        assert!(all.contains("HEEL_ONLY_IN=") && !all.contains(ITS), "{all}");
+        return;
+    }
+    let mut again = Command::new(env::current_exe().expect("it runs"));
+    again.args(["run::nothing_of_the_callers_gets_in", "--exact"]).env("HEEL_STAND_IN", c.stand_in());
+    let its = ["TURN_FILE", "CLAUDE_PID", "CLAUDECODE", "HERDR_PANE_ID", "HERDR_ENV", "GIT_DIR", "GIT_WORK_TREE", "HEEL_WORKER"];
+    let out = again.envs(its.map(|name| (name, ITS))).output().expect("it runs");
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && said.contains("1 passed"), "{said}");
 }
 
 #[test]
@@ -87,57 +109,16 @@ fn a_failure_shows_in_its_own_part() {
     assert_eq!(failed, 1);
 }
 
-/// With stand-ins: a ShellCheck that finds each "echo badly", and a cargo that finds nothing.
-#[test]
-fn a_finding_of_shellcheck_fails_the_lints() {
-    let c = made_up();
-    let shellcheck = c.at("shellcheck");
-    c.script(&shellcheck, "#!/usr/bin/env bash\n! grep -s 'echo badl[y]' \"${!#}\"\n");
-    c.script("made/tests/shellcheck.sh", &format!("#!/bin/sh\necho '{shellcheck}'; echo 'note  it is another version' >&2\n"));
-    c.write("made/bin/apple.sh", "echo well\n");
-    c.write("made/bin/plum.sh", "echo badly\n");
-    c.exits(1, "tools test --lints");
-    c.has("ok    shellcheck: bin/apple.sh");
-    c.has("1 failed:\n  shellcheck: bin/plum.sh");
-    c.has("note  it is another version");
-    c.write("made/bin/plum.sh", "echo well\n");
-    c.passes("tools test --lints");
-    c.has("ok    shellcheck: bin/plum.sh");
-    // Every file in shell is looked at, wherever it is.
-    let there = [
-        "get.sh",
-        "install.sh",
-        "bin/heel",
-        "skills/heel-watch/topic.sh",
-        "tests/fakes/gh",
-        "dashboard/fetch.sh",
-        "tools/run.sh",
-    ];
-    there.iter().for_each(|file| c.write(c.t.join("made").join(file), "echo badly\n"));
-    c.exits(1, "tools test --lints");
-    there.iter().for_each(|file| c.has(&format!("FAIL  shellcheck: {file}")));
-    // But what has several names only once, by its own.
-    c.passes("ln -s plum.sh bin/pear.sh");
-    c.exits(1, "tools test --lints");
-    c.has("shellcheck: bin/plum.sh");
-    c.lacks("bin/pear.sh");
-    c.script("made/tests/shellcheck.sh", "#!/bin/sh\necho 'none can be got' >&2; exit 1\n");
-    c.exits(1, "tools test --lints");
-    c.has("none can be got\nFAIL  shellcheck");
-}
-
 /// The format, the lints and the tests of both, by a cargo that writes down what it's asked and where.
 #[test]
 fn the_lints_have_the_rust_of_both_folders() {
     let c = made_up();
-    c.script("made/tests/shellcheck.sh", "#!/bin/sh\necho true\n");
     c.write("made/dashboard/Cargo.toml", "");
     c.write("made/tools/Cargo.toml", "");
     c.script(
         "bin/cargo",
         &format!("#!/bin/sh\necho \"${{PWD##*/}}: $*\" >>'{0}'; [ \"$1 $PWD\" != \"$(cat '{0}.bad')\" ]\n", c.at("asked")),
     );
-    c.set("PATH", format!("{}:{}", c.at("bin"), c.asks("sh -c 'echo \"$PATH\"'")));
     c.passes("tools test --lints");
     let mut asked: Vec<String> = c.text("asked").lines().map(str::to_owned).collect();
     asked.sort();
@@ -162,52 +143,13 @@ fn the_lints_have_the_rust_of_both_folders() {
 #[test]
 fn one_that_is_killed_counts_as_failed() {
     let c = made_up();
-    let kills = r#"sh -c "echo \$PPID" >"$T/me"; kill -9 "$(ps -o ppid= -p "$(cat "$T/me")" | tr -d " ")""#;
-    a_test(&c, "one", kills, "killed");
+    a_test(&c, "one", "kill -9 $$", "killed");
     a_test(&c, "two", ":", "a");
     // Its place is free again for the next: with one alone, too.
     c.exits(1, "HEEL_AT_ONCE=1 tools test one two");
     c.has("ok    two: a");
     c.has("it was killed\nFAIL  one: killed");
     c.has("1 failed:\n  one: killed");
-}
-
-#[test]
-fn a_file_that_breaks_counts_as_failed() {
-    let c = made_up();
-    a_test(&c, "one", ":", "a");
-    c.write("made/tests/test-two.sh", "nonsense(\n");
-    for words in ["one two", "--part 0/2", "--part 1/2"] {
-        c.exits(1, format!("tools test {words}"));
-        c.has("FAIL  tests/test-two.sh: exited");
-        c.has("nonsense");
-    }
-    c.exits(1, "tools test one two");
-    c.has("ok    one: a");
-    c.exits(1, "tools test gone");
-    c.has("there is no test gone");
-}
-
-/// Its checks wouldn't be known, or not all of them.
-#[test]
-fn a_file_that_ends_without_finish_counts_as_failed() {
-    let c = made_up();
-    a_test(&c, "two", ":", "a");
-    for end in ["", "exit 0\n"] {
-        a_test(&c, "one", "fail 'not one'", "a");
-        let text = c.text("made/tests/test-one.sh");
-        c.write("made/tests/test-one.sh", text.strip_suffix("finish\n").expect("it has it").to_owned() + end);
-        c.exits(1, "tools test one two");
-        c.has("FAIL  tests/test-one.sh: ended without finish");
-        c.has("ok    two: a");
-        // Also when no check of it is in this part.
-        for part in ["0/9", "8/9"] {
-            c.exits(1, format!("tools test --part {part}"));
-            c.has("tests/test-one.sh: ended without finish");
-        }
-    }
-    a_test(&c, "one", ":", "a");
-    c.passes("tools test one two");
 }
 
 #[test]
@@ -223,51 +165,46 @@ fn a_single_check_can_be_run() {
     c.exits(1, "tools test one:a one:c");
     c.has("ok    one: a");
     c.has("FAIL  run.sh: there is no check one:c");
-    // Without run.sh, all of a file, one after the other.
-    c.passes("bash tests/test-one.sh");
-    assert_eq!(c.out(), "ok    one: a\nok    one: b c");
+    c.exits(1, "tools test gone");
+    c.has("there is no test gone");
 }
 
-/// Those in tests/checks/, by the same names: a cargo that says it has built a program, which is made up too.
+/// Only what the check said, and not what Rust's own test program says about it.
 #[test]
-fn those_in_rust_are_run_beside_them() {
+fn what_rust_says_of_a_check_is_left_out() {
     let c = made_up();
-    a_test(&c, "one", ":", "a");
-    c.write("made/tests/checks/main.rs", "");
-    c.write("made/tests/checks/one.rs", "");
-    c.write("made/tests/checks/both_of_it.rs", "");
-    let checks = c.at("checks");
-    let says = format!(r#"{{"target":{{"name":"checks"}},"executable":"{checks}","fresh":true}}"#);
-    c.script(
-        "bin/cargo",
-        &format!("#!/bin/sh\necho '{{\"target\":{{\"name\":\"heel-tools\"}},\"executable\":\"/bin/false\"}}'; echo '{says}'\n"),
-    );
-    c.set("PATH", format!("{}:{}", c.at("bin"), c.asks("sh -c 'echo \"$PATH\"'")));
+    a_test(&c, "both-of-it", ":", "works_well never_works");
     let does = r#"#!/bin/sh
 case $1 in
-  --list) printf 'one::b: test\nboth_of_it::works_well: test\nboth_of_it::never_works: test\n' ;;
+  --list) printf 'both_of_it::works_well: test\nboth_of_it::never_works: test\n' ;;
   both_of_it::never_works) printf "\nrunning 1 test\n\nthread 'x' panicked at y:1:2:\nit isn't so\ntest both_of_it::never_works ... FAILED\n\nfailures:\n\nfailures:\n    both_of_it::never_works\n\ntest result: FAILED. 0 passed\n"; exit 1 ;;
-  *) echo "$*" >>"$FAKE/rust"; printf '\nrunning 1 test\ntest %s ... ok\n\ntest result: ok. 1 passed\n' "$1" ;;
+  *) printf '\nrunning 1 test\ntest %s ... ok\n\ntest result: ok. 1 passed\n' "$1" ;;
 esac
 "#;
-    fs::create_dir_all(c.t.join("made/tools")).expect("can't make it");
-    c.script(&checks, does);
-    c.passes("tools test one");
-    c.has("ok    one: a");
-    c.has("ok    one: b\n");
-    c.lacks("both");
+    c.script("checks", does);
     c.passes("tools test both-of-it:works_well both_of_it:works_well");
-    c.has("ok    both-of-it: works well");
+    c.has("ok    both-of-it: works well\n");
     c.exits(1, "tools test --part 0/1");
-    c.has("ok    one: a");
     c.has("      thread 'x' panicked at y:1:2:\n      it isn't so\nFAIL  both-of-it: never works\n");
-    c.has("4 checks of the test files");
+    c.has("2 checks of the test files");
     c.lacks("test result");
-    // Without a program there are no checks, and that's no pass.
-    c.script("bin/cargo", "#!/bin/sh\necho 'error: it does not compile' >&2; exit 1\n");
-    for words in ["both-of-it", "--part 0/1"] {
-        c.exits(1, format!("tools test {words}"));
-        c.has("error: it does not compile\nFAIL  the build of tests/checks");
+}
+
+/// Without a program nobody knows which checks there are, and that's no pass.
+#[test]
+fn checks_that_cannot_be_built_count_as_failed() {
+    let c = made_up();
+    a_test(&c, "one", ":", "a");
+    for (cargo, says) in [
+        ("echo 'error: it does not compile' >&2; exit 1", "error: it does not compile\nFAIL  the build of tests/checks"),
+        ("echo '{\"target\":{\"name\":\"heel-tools\"},\"executable\":\"/bin/ls\"}'", "nothing says which checks there are"),
+    ] {
+        c.script("bin/cargo", &format!("#!/bin/sh\n{cargo}\n"));
+        for words in ["one", "--part 0/1", "--part 1/2"] {
+            c.exits(1, format!("tools test {words}"));
+            c.has(says);
+            c.has("1 failed:\n");
+        }
     }
 }
 
@@ -283,20 +220,6 @@ fn only_as_many_at_once_as_it_may() {
         most = most.max(now);
     }
     assert_eq!(most, 2);
-}
-
-/// Every check of this repo has a text that the picking goes by: its own function's, and not the whole file.
-#[test]
-fn the_names_are_those_of_the_functions() {
-    let c = Check::new();
-    for file in files("tests", "sh") {
-        let Some(suite) = file.file_stem().and_then(|name| name.to_str()?.strip_prefix("test-")) else { continue };
-        let text = c.text(&file);
-        let names = c.asks(["env", "HEEL_CHECK=?", "bash", &file.to_string_lossy()]);
-        for check in names.lines().filter(|name| *name != "finish") {
-            assert!(text.contains(&format!("\n{check}() ")), "{suite}: {check} is no function at the beginning of a line");
-        }
-    }
 }
 
 #[test]

@@ -109,6 +109,11 @@ fn other_names_work() {
     let settings = heel.says("settings --once");
     assert!(settings.contains("Settings of app"));
     assert_eq!([heel.says("config"), heel.says("config --once")], [settings.clone(), settings]);
+    let version = heel.says("--version");
+    assert!(version.contains("Heel"));
+    assert_eq!(heel.says("version"), version);
+    assert!(heel.says("version --help").contains("Says which version of Heel this is."));
+    heel.mistake(2, "version more", "doesn't know more", "heel help --version");
     heel.mistake(1, "web --workers two", "--busy-at-once is how many", "heel help name");
     heel.mistake(1, "web --busy-at-once two", "--busy-at-once is how many", "heel help name");
     heel.mistake(1, "web --merge them", "--merge is you or coordinator", "heel help name");

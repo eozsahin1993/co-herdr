@@ -9,13 +9,13 @@ Install from a clone of yours, with its `install.sh --main`: it then stays on `m
 In a terminal:
 
 ```bash
-tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
-tests/run.sh install  # one test file: tests/test-install.sh, or tests/checks/install.rs
+tests/run.sh          # the lints and tests of the Rust, then the tests of it all
+tests/run.sh install  # one test file: tests/checks/install.rs
 tests/run.sh run:a_single_check_can_be_run    # one check of it
-tests/run.sh --lints  # only ShellCheck and the Rust
+tests/run.sh --lints  # only the lints and tests of the Rust
 ```
 
-It needs `git`, `jq`, `python3` and `cargo` ([Rust](https://rustup.rs)), and gets ShellCheck itself. After a change of
+It needs `git`, `jq`, `python3` and `cargo` ([Rust](https://rustup.rs)). After a change of
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a made-up `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours.
 
@@ -53,17 +53,17 @@ is where a look at it costs nothing.
 **What the sources have to keep to is in `dashboard/tests/sources/`**, which only reads them: who may know whom, who asks, and where
 colors are from. That takes a second: `cargo test --manifest-path dashboard/Cargo.toml --test sources`.
 
-**The made-up herdr, GitHub and Claude Code are there once**, in `dashboard/src/tests/stand_in/`, for the tests in Rust and in shell. They go by
+**The made-up herdr, GitHub and Claude Code are there once**, in `dashboard/src/tests/stand_in/`, for all tests. They go by
 lists and marks with names: `agents` and `pulls` say what there is, and `gh-down` that GitHub can't be asked. Each name is said in
 `herdr.rs`, `github.rs` or `claude.rs` there, where it counts. What they were asked is in `calls`, and what herdr was told in `told`.
 
-| | In Rust | In shell |
+| | With a `World`, in `dashboard/src/` | With a `Check`, in `tests/checks/` |
 |---|---|---|
-| kept | in memory, by the test's `World` | in the check's folder `$FAKE` |
-| a topic, a pull request | `w.topic("w1", "feat/a", "working")`, `w.open("feat/a", 1, …)` | `workspace w1 …`, `pull open feat/a …` (`tests/lib.sh`) |
-| any other one | `w.list("agents").push(…)` | `echo … >>"$FAKE/agents"` |
-| something goes wrong | `w.with("gh-down")` | `touch "$FAKE/gh-down"` |
-| what was asked | `w.called("gh pr list")` | `called "gh pr list …"` |
+| kept | in memory | in the check's folder `fake/` |
+| a topic, a pull request | `w.topic("w1", "feat/a", "working")`, `w.open("feat/a", 1, …)` | `c.fake("pulls", r#"{"state": "open", …}"#)` |
+| any other one | `w.list("agents").push(…)` | `c.fake("agents", …)` |
+| something goes wrong | `w.with("gh-down")` | `c.write("fake/gh-down", "")` |
+| what was asked | `w.called("gh pr list")` | `c.called("gh pr list …")` |
 
 **What needs the real thing for the scripts of the skills, and for Heel's hooks, is in `dashboard/tests/real/`**, also in Rust: the program
 as a process of its own, those hooks, and the real git, locks and signals. Each `Check::new()` there has the same as a `Home`, always with
@@ -72,7 +72,7 @@ a clone of Heel, but for the commands: it has all of your `PATH`, also `curl` an
 `dashboard/`, runs a few of them. A new test of such a thing belongs there, and what a command says of what there is in the made-up world,
 where it takes no time.
 
-All of those and the shell tests run the made-up ones as commands: `tests/fakes/herdr`, `gh` and `claude` call one small program for all, and
+All of those and the checks in `tests/checks/` run the made-up ones as commands: `tests/fakes/herdr`, `gh` and `claude` call one small program for all, and
 `home.herdr_listens()` has it answer at herdr's socket. `tests/stand-in.sh` builds that after a change. It's no part of `heel`. A command or
 a request that they don't know fails the test, so give it to them there, and all kinds of tests have it. Only what these tests
 have for real is made up for Rust alone: `ps`, the time and, but for a world that has the real one, git, in `world.rs`.
@@ -89,7 +89,7 @@ refused then, as over https git would push the new commit, which nothing has che
   read the whole repo, then those in a file that is named like what changed, then by the words that a check has in common with the
   changed lines. After a change of the tools, all checks of those (`tools/src/checks/touched.rs`, which has the few names to add to).
   After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many.
-- **Then all of them at GitHub**, with ShellCheck, on a branch `try/<commit>-<time>` that is gone afterwards (`tests/try.sh`). It starts
+- **Then all of them at GitHub**, on a branch `try/<commit>-<time>` that is gone afterwards (`tests/try.sh`). It starts
   the workflows of any push: the checks, and the install and the panes if something of theirs changed. If one fails, the push is refused with what
   the failed checks said. The run itself never fails there, as GitHub writes a mail for each that does. So look at its jobs. A
   branch that was left by a kill goes with a later push, after an hour. A push to `main`, a tag, and a push to a fork aren't tried.
@@ -107,9 +107,8 @@ refused then, as over https git would push the new commit, which nothing has che
   `tests/before-push.sh --install` put a `pre-push` hook in the clone's `.git/hooks`, for all its worktrees. It lets everything
   through that isn't Claude's. If you have hooks of your own, it leaves them alone, and tells Claude to run the checks by hand. In
   Claude's session, `git push --no-verify` is the way around it, and it's yours, not Claude's.
-- **ShellCheck runs only at GitHub**, for a push of Claude's straight to `main` only afterwards, in `main`'s own CI, and here with
-  `tests/run.sh --lints`. It has one version in both, as each warns about something else. `tests/shellcheck.sh` gets it once, by its
-  checksum, into `~/.cache`. If it can't, the installed one runs, and the lints say so.
+- **bash reads every file that is in shell**, without running it (`bash -n`, in `tests/checks/shell.rs`), before each push. On a Mac that
+  is the system's own, 3.2, and CI does it with the same one.
 
 ## In CI
 
@@ -137,11 +136,10 @@ chance, run it again, and it publishes them after that: `gh run rerun <run> --fa
 **What only this repo needs is a program of its own**, in `tools/`: the release, what the workflows call, and `tests/run.sh` with all that a push goes through. `tools/src/main.rs` says
 what there is, and `tools/run.sh <word>` builds and runs it. It uses no crate, as each job of CI builds it first, and one of
 them may write to the repo. Its checks are in `tests/checks/`, with a real git in a temp folder and the made-up `gh`: `Check` in
-`check.rs` there has what `tests/lib.sh` has for the shell tests, by the same names. A new check of something outside the program belongs there.
-`tests/run.sh before-push` runs those of one file, as it does with a shell test.
+`check.rs` there. A new check of something outside the program belongs there. `tests/run.sh before-push` runs those of one file.
 
-In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings/`. So has each script that has
-[moved in](#moving-a-script), such as `quiet/` and `hook/`. In each are the same three, as a file or a folder of files, and `mod.rs`, which only
+In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings/`. So has each command that was
+a script once, such as `quiet/` and `hook/`. In each are the same three, as a file or a folder of files, and `mod.rs`, which only
 joins them:
 
 - **`data`** asks and saves: herdr, git, GitHub, files, processes. It gives `logic` what was answered, and writes what comes of it.
@@ -160,8 +158,8 @@ Two folders are for all of them:
   is a `Failed`, which says so in one line: `gh pr list: not logged in`. It names a command only by its first words, as the rest can
   be long or private. An answer that isn't what it should be is one too, `Why::Odd`, and never a panic.
   `ask/turns.rs` has the files with the turns of the agents, `ask/queue.rs` the one with the queued topics, and `ask/lock.rs` the
-  lock across processes, which is the same as that of `bin/lock.sh`. What takes as long as it takes, as the start of an agent, has
-  `run_to_its_end`.
+  lock across processes, and the one that an update or an uninstall has on Heel's clone.
+  What takes as long as it takes, as the start of an agent, has `run_to_its_end`.
 - **`shared/`** has those types: `Topic`, `Agent`, `Pull`, `Checks`, `Turn`, `Handover`, the queue's `Entry`. Each is there once, so
   look there before you make one. Like `logic`, they ask nothing.
 
@@ -204,8 +202,7 @@ tests of `get.sh` and `heel init` with bash 3.2, which is what a Mac has. On a r
 that's published. So before such a pull request, run it on a Mac if you have one.
 
 A `Check` of `tests/checks/` has a home folder of its own, and nothing of yours in its environment. With `has_only`, it also has only
-named tools on the `PATH`, so that it can't find your `heel`. In shell, `tests/throwaway.sh` does both, and stops if it still finds
-another `heel`: source it first, before anything goes by `HOME`.
+named tools on the `PATH`, so that it can't find your `heel`.
 
 ```bash
 tools/run.sh perf                   # what the report and usage panes cost, in two minutes
@@ -224,49 +221,51 @@ has limits of its own, and a hidden one those without. CPU time and memory are o
 those of `main`, as they change from run to run. It runs the panes from outside, so it
 can't see what herdr itself spends on drawing them.
 
-## Moving a script
+## What is still in shell
 
-The shell scripts move into the program one after another. `skills/heel-watch/quiet.sh` was the first, and is the example for this:
+Only what gets the program, starts it, or has to do without it. All else is in Rust, and a new script is a mistake.
 
-1. **Give it a folder** in `dashboard/src/`, with `data`, `logic` and `view` as above. Its `mod.rs` has `run`, for a line in
-   `main.rs`: `heel quiet`. What it prints is its view. If something fails that it can't go on without, it says so
-   in the script's name, and ends with the same status as that.
-2. **Ask with `ask/`, and use the types of `shared/`.** What is missing there goes there, for the next script too. One that hasn't moved
-   is asked like any other command, or takes over at the end with `go_on_as`.
-3. **Leave a link at its path**, to `bin/starter.sh`: open sessions, the skills and Claude Code's hooks know that path. It runs the
-   command that is called as the link is, and hands on all that it was given. Its words, its exit status and what it prints stay as
-   they were. What stood at the top of the script goes to the top of its `mod.rs`. Starting the program that way costs about 20 ms
-   more than by itself, most of it for finding it. If the program isn't there, as after a `git pull`, the starter fetches it, which
-   takes a while and can fail. So a hook of Claude Code still has a script of its own, as it has only some seconds and must lose nothing.
-   What all three share is in `bin/before.sh`: the program from before goes on, and the new one is fetched beside it. Only if none from
-   before knows the command, the script does something itself, and that is as little as can be: it says that nobody knows.
-   `heel-watch/hook.sh` leaves a mark for a turn, and `heel-review/hook.sh` has the verdict of a final check count as a no. So a command
-   that a hook runs keeps its name, and takes from Claude Code what it took before. Both look for the program that belongs to the commit
-   first. `bin/guard.sh` doesn't as long as there is only one: Claude waits for it before each tool.
-4. **Move its tests** to `quiet/tests/`, with a `World` each, by the table above. What the world doesn't know of git goes into `world.rs`,
-   and into the check in `report/tests/report.rs` that compares it with the real one. What has to do with what git really loses or merges
-   has a `World::with_git()`. What needs a hook, real processes or the real git beside them goes to `dashboard/tests/real/quiet.rs`.
-5. **Compare before it goes out.** Run the old and the new one on the same made-up worlds, and see that they print the same to the
-   last character, and which one is faster.
-6. **What other scripts source stays in shell** until the last of them has moved. Until then a test holds both to the same, as
-   the one in `installed.rs` does with `bin/installed.sh`.
+| | why it's in shell |
+|---|---|
+| `get.sh`, `install.sh` | there is no program yet: they get it, and it does the rest |
+| `dashboard/fetch.sh`, `build.sh` | they get it or build it |
+| `dashboard/binary.sh` | says which program belongs to this commit, and starts it. The others source it |
+| `bin/heel` | the command: it says what is wrong with a call before anything is fetched for it, and what goes on without a program |
+| `bin/starter.sh` | what the scripts of before are links to: it runs the command of the link's name |
+| `bin/guard.sh`, `skills/heel-watch/hook.sh`, `skills/heel-review/hook.sh`, `bin/before.sh` | Claude Code's hooks, which have some seconds, must lose nothing, and go on with the program from before |
+| `dashboard/status-line.sh` | Claude Code waits for it, so it does without rather than wait for a download |
+| `bin/installed.sh` | where Heel's own files are, for `install.sh` and a hook without a program |
+| `dashboard/settings-program.sh`, `agents/claude.sh` | only for earlier versions: `heel update` of 0.4.0, and a wait that began before an update |
+| `tools/run.sh`, `tests/run.sh`, `before-push.sh`, `try.sh`, `stand-in.sh`, `fakes/` | one line each or little more: they start the tools or the made-up commands |
+| `tests/update-of-0.4.0.sh`, `tests/lock-in-shell.sh` | what earlier versions have, for the checks that Heel gets on with them |
 
-A [file that sessions talk through](map.md#the-files-that-sessions-talk-through) needs more care, as sessions of an older and of a newer
-Heel use it at the same time:
+- **They run with bash 3.2**, as that's what a Mac has. And any folder is found with `CDPATH='' cd`, as `dashboard/tests/sources/shell.rs`
+  has it.
+- **A path that was a script's stays**, as a link to `bin/starter.sh`: open sessions, the skills and Claude Code's hooks know it. Its words,
+  its exit status and what it prints are the program's. Starting it that way costs about 20 ms more, most of it for finding the program.
+- **A hook does something itself only if no program can**, and that is as little as can be: it says that nobody knows.
+  `heel-watch/hook.sh` leaves a mark for a turn, and `heel-review/hook.sh` has the verdict of a final check count as a no. So a command
+  that a hook runs keeps its name, and takes from Claude Code what it took before. Both look for the program that belongs to the commit
+  first. `bin/guard.sh` doesn't as long as there is only one: Claude waits for it before each tool.
+- **What is there twice is held together by a test**, as the one in `installed.rs` does with `bin/installed.sh`.
+
+## Changing a file that sessions talk through
+
+[Such a file](map.md#the-files-that-sessions-talk-through) needs more care, as sessions of an older and of a newer Heel use it at the same
+time:
 
 - **Its type is made with `object!` and `words!`** of `shared/kept.rs`, as in `shared/turn.rs`. So a field or a word that a newer
   Heel wrote is no mistake, and is still there after a change. What is missing or odd reads as nothing, and what is odd goes with
   the next change. To change an object, change its fields: a new one in its place, such as the next turn, has nothing of the one
   before.
 - **A field can be added.** None may ever mean something else, be of another kind, or go while an older Heel still reads it.
-- **It's only changed in one place**, as with `change` in `ask/turns.rs`: one at a time, with the same lock as in shell, and never
-  half a file. The lock is the system's own (`flock`), which is free as soon as its process ends. Never one that is taken away after some
-  time: on a slow computer two have it then, and a change is lost. Only `state/limits.json` has none: each session writes all of it,
-  with numbers it was just told.
+- **It's only changed in one place**, as with `change` in `ask/turns.rs`: one at a time, with a lock, and never half a file. The lock is
+  the system's own (`flock`), which is free as soon as its process ends. Never one that is taken away after some time: on a slow computer
+  two have it then, and a change is lost. Only `state/limits.json` has none: each session writes all of it, with numbers it was just told.
 - **A turn that a hook can't write down isn't dropped in silence:** it leaves a mark beside the file, and everyone who reads that says that
   nobody knows, until the next change. One that only waits for the program says so in the name of its mark. The program then writes that
   down as of the time of the mark, after what came before it: two that wait at once may get the program in any order.
-- **Test it from both sides:** what the shell writes and the program reads, the other way round, and both at once.
+- **Test it from both sides:** what an older Heel writes and this one reads, the other way round, and both at once.
 
 ## Adding a setting
 
@@ -300,7 +299,7 @@ in [`herdr-plugin.toml`](../herdr-plugin.toml): it's what herdr shows. Then, in 
 
 ```bash
 git fetch origin
-release/release.sh notes v0.2.0 origin/main    # optional: the notes it will have
+tools/run.sh release notes v0.2.0 origin/main    # optional: the notes it will have
 git tag v0.2.0 origin/main
 git push origin v0.2.0
 ```

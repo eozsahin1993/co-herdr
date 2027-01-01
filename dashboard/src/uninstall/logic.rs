@@ -99,7 +99,9 @@ pub fn is_of_a_clone(settings: &str) -> bool {
 
 /// What the scripts and the program make in the clone.
 fn is_made_by_heel(file: &str) -> bool {
-    let Some(name) = file.strip_prefix("dashboard/bin/") else { return false };
+    let Some(name) = file.strip_prefix("dashboard/bin/") else {
+        return file == "dashboard/bin.new/unused"; // of an install.sh that was stopped, or below of two at the same moment
+    };
     let is_key = |key: &str| key.len() == 12 && key.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'));
     let is_program =
         |name: &str| ["heel-", "heel-panes-", "settings-"].iter().any(|kind| name.strip_prefix(kind).is_some_and(is_key));
@@ -113,12 +115,12 @@ fn is_made_by_heel(file: &str) -> bool {
         Some((folder, file)) if is_temporary(folder, "next.") => {
             file == "version.tar" || file.starts_with("dashboard/") || file.starts_with("agents/")
         }
-        Some(_) => false,
+        Some((folder, file)) => folder == "bin.new" && file == "unused",
     }
 }
 
 /// By a name as mktemp makes it, or the program: that of its process, and a number.
-fn is_temporary(name: &str, begins: &str) -> bool {
+pub fn is_temporary(name: &str, begins: &str) -> bool {
     let Some(rest) = name.strip_prefix(begins) else { return false };
     let is_number = |text: &str| !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit());
     rest.len() == 6 && rest.bytes().all(|c| c.is_ascii_alphanumeric())

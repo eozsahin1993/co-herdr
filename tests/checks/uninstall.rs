@@ -212,7 +212,13 @@ fn all_of_it_goes_and_the_settings_stay() {
     links(h.at("source/skills/heel"), h.in_home(".claude/skills/other"));
     h.uninstalls(0);
     h.has_all(&["the plugin in herdr", "the key in herdr's config", "Heel's look"]);
-    h.has("your settings, rules and lists: ~/.config/heel");
+    // What stays is named. Here get.sh made herdr's config.
+    h.has_all(&["your settings, rules and lists: ~/.config/heel", "of your projects: ~/.local/state/heel"]);
+    h.has(r#""onboarding = false" in ~/.config/herdr/config.toml"#);
+    let copies = names(h.in_home(".config/herdr")).into_iter().filter(|name| name != "config.toml");
+    let copies: String = copies.map(|name| format!("\n      ~/.config/herdr/{name}")).collect();
+    assert!(copies.matches(".before-heel").count() > 1, "there are no copies:{copies}");
+    h.has(&format!("You can delete them:{copies}\n"));
     assert_eq!(h.links_into_it(), "");
     h.is_gone(&h.clone);
     assert_eq!(h.herdrs_config(), "onboarding = false\n");
@@ -221,26 +227,70 @@ fn all_of_it_goes_and_the_settings_stay() {
     assert!(h.has_file(mine) && h.has_file(h.in_home(".claude/skills/other")), "it took something of the user's");
 }
 
-/// As one that the user has changed: it's never guessed where that ends. herdr would go on calling a command that is gone.
+/// By a name alone it's the one in the folder that heel runs in.
+#[test]
+fn copies_of_a_config_by_a_name_of_its_own_are_named() {
+    let h = installed();
+    h.cd(h.home());
+    h.set("HERDR_CONFIG_PATH", ".herdr.toml");
+    h.write(h.in_home(".herdr.toml"), "[ui]\n");
+    h.passes([&h.heel, "key", "--write"]);
+    h.uninstalls(0);
+    let copies: Vec<_> = names(h.home()).into_iter().filter(|name| name.contains(".before-heel")).collect();
+    assert_eq!(copies.len(), 2, "one for the key, and one for taking it out");
+    h.has(&format!("You can delete them:\n      {}\n", copies.join("\n      ")));
+}
+
+/// As one that the user has changed: it's never guessed where that ends. herdr would go on calling a command that is gone. What it says to
+/// take out by hand is all of it, and nothing of the user's.
 #[test]
 fn a_look_that_cant_be_taken_out_is_said_so() {
     let h = installed();
     h.passes([&h.heel, "key", "--write"]);
     h.passes([&h.heel, "sidebar", "--write"]);
-    let with_mine = |line: &str| format!("{line}\n{}", if line.starts_with("# Heel: names only") { "# mine\n" } else { "" });
+    let with_mine = |line: &str| format!("{line}\n{}", if line == "[ui]" { "confirm_close = false\n" } else { "" });
     h.write(h.var("HERDR_CONFIG_PATH"), h.herdrs_config().lines().map(with_mine).collect::<String>());
     h.uninstalls(0);
-    h.has_all(&["Heel's look is still in ~/.config/herdr/config.toml", "Heel is uninstalled"]);
-    h.has(r##"the lines from "# Heel: names only" to "panel_bg""##);
+    h.has_all(&["Heel's look, or a part of it, is still in ~/.config/herdr/config.toml", "Heel is uninstalled"]);
+    h.has("herdr's config as it was before each change of Heel's:\n");
+    let said = h.out();
+    let named: Vec<&str> = said.lines().skip_while(|line| !line.contains("Take these lines out by hand")).skip(1).collect();
+    let named: Vec<&str> = named.into_iter().map_while(|line| line.strip_prefix("  ")).collect();
     let config = h.herdrs_config();
-    assert!(config.contains("# mine") && config.contains("heel bar"), "it's gone");
+    assert!(config.contains("confirm_close") && config.contains("heel bar"), "it's gone");
     assert!(!config.contains("coordinator") && !config.contains("heel.open"), "the key is still there");
-    // What it says to take out is all of it.
-    let lines: Vec<&str> = config.lines().collect();
-    let begin = lines.iter().position(|line| line.starts_with("# Heel: names only")).unwrap();
-    let end = begin + lines[begin..].iter().position(|line| line.starts_with("panel_bg")).unwrap();
-    let rest: Vec<&str> = [&lines[..begin], &lines[end + 1..]].concat().into_iter().filter(|line| !line.is_empty()).collect();
-    assert_eq!(rest, ["onboarding = false"]);
+    let rest: Vec<&str> = config.lines().filter(|line| !line.is_empty() && !named.contains(&line.trim())).collect();
+    let empty =
+        ["[ui.sidebar.spaces]", "[ui.sidebar.agents]", "rows = [", "]", "[ui]", "confirm_close = false", "[theme.custom]"];
+    assert_eq!(rest, [&["onboarding = false"], &empty[..]].concat());
+}
+
+/// Heel finds its look by the comment at its beginning, and the copies are still good for something while the rest is there.
+#[test]
+fn a_look_without_its_first_line_is_named_too() {
+    let h = installed();
+    h.passes([&h.heel, "sidebar", "--write"]);
+    let config = h.herdrs_config().lines().filter(|line| !line.starts_with("# Heel: names only")).collect::<Vec<_>>().join("\n");
+    h.write(h.var("HERDR_CONFIG_PATH"), config + "\n");
+    h.uninstalls(0);
+    h.has_all(&["Heel's look, or a part of it, is still in ~/.config/herdr/config.toml", "Heel is uninstalled"]);
+    h.has("herdr's config as it was before each change of Heel's:\n");
+    assert!(h.herdrs_config().contains("heel bar"), "it's gone");
+}
+
+/// Nothing calls Heel any more then, but the rest of it is still Heel's.
+#[test]
+fn a_look_without_its_bar_is_named_too() {
+    let h = installed();
+    h.passes([&h.heel, "sidebar", "--write"]);
+    h.passes([&h.heel, "key", "--write"]);
+    let config = h.herdrs_config().lines().filter(|line| !line.starts_with("tab_bar_right")).collect::<Vec<_>>().join("\n");
+    h.write(h.var("HERDR_CONFIG_PATH"), config + "\n");
+    h.uninstalls(0);
+    h.has_all(&["is still in ~/.config/herdr/config.toml. Take it out by hand", "Heel is uninstalled"]);
+    h.has(r##"the lines from "# Heel: names only" to "panel_bg""##);
+    h.has("herdr's config as it was before each change of Heel's:\n");
+    assert!(h.herdrs_config().contains("# Heel: names only") && !h.herdrs_config().contains("heel.open"));
 }
 
 /// This version's own can't be had then, and it isn't needed: any that knows how will do.

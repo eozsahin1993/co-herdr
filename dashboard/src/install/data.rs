@@ -82,14 +82,20 @@ pub fn uses(here: &str) {
     let bin = Path::new(here).join("dashboard/bin");
     let _ = fs::create_dir_all(&bin);
     let _ = fs::remove_file(bin.join("unused"));
+    // An install.sh that was stopped left it, before it had its name. Or two ran at the same moment, and it went into that of the other.
+    for new in ["dashboard/bin.new", "dashboard/bin/bin.new"].map(|new| Path::new(here).join(new)) {
+        let _ = fs::remove_file(new.join("unused"));
+        let _ = fs::remove_dir(new);
+    }
 }
 
 /// Checks that release out. Its own install.sh and `heel uninstall` can be from before that note, and before a program was called as this
-/// one is. So neither stays, unless that release runs the same program: what they don't know would count as the user's.
-pub fn goes_to(here: &str, tag: &str) -> ask::Result<()> {
+/// one is. So neither stays, unless that release runs the same program: what they don't know would count as the user's. Gives back what git
+/// said.
+pub fn goes_to(here: &str, tag: &str) -> ask::Result<String> {
     let git = git::At(here);
     git.gets_tag(tag)?;
-    git.goes_to_tag(tag)?;
+    let said = git.goes_to_tag(tag)?;
     uses(here);
     let names = format!("{here}/dashboard/binary.sh");
     if let Ok(its) = ask::run("bash", &["-c", "source \"$0\" && echo \"$program\"", &names]) {
@@ -101,7 +107,7 @@ pub fn goes_to(here: &str, tag: &str) -> ask::Result<()> {
         let programs = all_in(&Path::new(here).join("dashboard/bin")).into_iter().filter(|file| is_ours(&name_of(file)));
         programs.filter(|file| name_of(file) != its).for_each(|file| drop(fs::remove_file(file)));
     }
-    Ok(())
+    Ok(said)
 }
 
 /// The skills that it has.

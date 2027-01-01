@@ -96,6 +96,18 @@ fn it_stays_on_main_where_it_should() {
     }
 }
 
+/// install.sh gives that folder its name once its note is in it. Two at the same moment can put one into the other.
+#[test]
+fn what_a_stopped_install_sh_left_is_taken_away() {
+    let w = fresh();
+    for left in ["bin.new", "bin/bin.new"] {
+        w.write(&format!("clone/dashboard/{left}/unused"), "");
+    }
+    says(&w, &["--main"]);
+    assert!(at(&w, "clone/dashboard/bin").exists());
+    assert!(!at(&w, "clone/dashboard/bin.new").exists() && !at(&w, "clone/dashboard/bin/bin.new").exists());
+}
+
 #[test]
 fn an_install_that_is_there_stays_where_it_is() {
     let w = installed();

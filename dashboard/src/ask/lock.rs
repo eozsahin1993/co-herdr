@@ -1,5 +1,5 @@
-//! One at a time, across all processes on this computer: for a change that others may be making at that moment. bin/lock.sh has the
-//! same in shell, for the scripts that haven't moved.
+//! One at a time, across all processes on this computer: for a change that others may be making at that moment. Until January
+//! 2027 Heel's scripts took the same lock: tests/lock-in-shell.sh.
 
 use super::{git, run, Failed, Result, Why};
 use std::os::fd::AsRawFd;
@@ -22,6 +22,45 @@ pub fn alone(path: &Path) -> io::Result<(fs::File, bool)> {
     } else {
         Err(error)
     }
+}
+
+/// A folder that is only this process's to change, as long as this is kept. On a disk that knows no such locks, everyone gets one.
+pub struct Alone {
+    _locked: Option<fs::File>,
+}
+
+/// For what changes all of a folder. The lock is on the folder itself, so no file is left there. None if another process has it, for a whole
+/// second: a command that one starts has it too until it runs, and that can be just after that one has let go of it.
+pub fn folder_alone(folder: &Path) -> Option<Alone> {
+    let Ok(file) = fs::File::open(folder) else { return Some(Alone { _locked: None }) };
+    let is_taken = || {
+        // SAFETY: a file that stays open during the call.
+        let status = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        status != 0 && io::Error::last_os_error().kind() == io::ErrorKind::WouldBlock
+    };
+    is_soon(|| !is_taken()).then_some(Alone { _locked: Some(file) })
+}
+
+/// The same for a clone of Heel's, before anything changes in it. The git of an update that was killed goes on without that one's lock,
+/// so git's own counts too. But not an old one, as a git that was killed itself leaves that for good.
+pub fn clone_alone(clone: &Path) -> Option<Alone> {
+    const MOVES: Duration = Duration::from_secs(120);
+    let alone = folder_alone(clone)?;
+    let is_moving = || {
+        let at = clone.join(".git/index.lock").symlink_metadata().and_then(|lock| lock.modified());
+        at.is_ok_and(|at| at.elapsed().is_ok_and(|age| age < MOVES))
+    };
+    is_soon(|| !is_moving()).then_some(alone)
+}
+
+/// Within a second.
+fn is_soon(is_so: impl Fn() -> bool) -> bool {
+    (0..20).any(|tries| {
+        if tries > 0 {
+            thread::sleep(Duration::from_millis(50));
+        }
+        is_so()
+    })
 }
 
 /// A tenth of a second apart.
@@ -111,7 +150,7 @@ pub fn me() -> String {
     format!("{me} {}", started(me).unwrap_or_default())
 }
 
-/// One for this repository, for the name of a lock: `repo_number` in bin/lock.sh, which has it of cksum.
+/// One for this repository, for the name of a lock: as scripts had it of cksum.
 pub fn repo_number() -> Result<u32> {
     let mut path = git::common()?;
     path.push(b'\n');
@@ -183,7 +222,7 @@ fn take_away(lock: &Path, its: &str, me: &str) {
     }
 }
 
-/// When that process started, as a number alone is used again later. In the words of `started` in bin/lock.sh. None if it's gone.
+/// When that process started, as a number alone is used again later. In the words of `ps`, as scripts had it. None if it's gone.
 pub fn started(pid: libc::pid_t) -> Option<String> {
     #[cfg(target_os = "macos")]
     if let Some(began) = began(pid) {
@@ -235,9 +274,9 @@ mod tests {
     use super::*;
     use crate::world::{shell, World};
 
-    /// lock.sh, sourced as scripts do it.
+    /// The lock of a script from before, sourced as they did it.
     fn in_shell(script: &str, args: &[&str]) -> String {
-        let lock = concat!(env!("CARGO_MANIFEST_DIR"), "/../bin/lock.sh");
+        let lock = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/lock-in-shell.sh");
         let script = format!("die() {{ echo \"$*\"; exit 1; }}; source '{lock}'; data=$1; shift; {script}");
         let args: Vec<&str> = [crate::data()].into_iter().chain(args.iter().copied()).collect();
         shell(&script, &args, "").1
@@ -520,6 +559,39 @@ mod tests {
             format!("another process has been at this for 10 seconds. If none is: rm {}", lock.display())
         );
     }
+
+    /// Each time it's opened, it counts as another one's.
+    #[test]
+    fn a_folder_is_only_one_ones_at_a_time() {
+        let w = World::new();
+        let folder = w.folder().join("a clone");
+        assert!(folder_alone(&folder).is_some(), "what isn't there is nobody's");
+        fs::create_dir(&folder).unwrap();
+        let ours = folder_alone(&folder);
+        assert!(ours.is_some() && folder_alone(&folder).is_none() && folder_alone(w.folder()).is_some());
+        drop(ours);
+        assert!(folder_alone(&folder).is_some());
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_git_that_goes_on_by_itself_has_the_clone_too() {
+        let w = World::new();
+        let clone = w.folder().join("clone");
+        fs::create_dir_all(clone.join(".git")).unwrap();
+        let lock = fs::File::create(clone.join(".git/index.lock")).unwrap();
+        assert!(clone_alone(&clone).is_none() && folder_alone(&clone).is_some());
+        // Of one that was killed, and from before the clock was set back.
+        let now = std::time::SystemTime::now();
+        for at in [now - Duration::from_secs(180), now + Duration::from_secs(3600)] {
+            lock.set_modified(at).unwrap();
+            assert!(clone_alone(&clone).is_some());
+        }
+        fs::remove_file(clone.join(".git/index.lock")).unwrap();
+        let ours = clone_alone(&clone);
+        assert!(ours.is_some() && clone_alone(&clone).is_none());
+    }
+
     /// One that doesn't wait. A lock that was left behind doesn't count.
     #[test]
     fn it_can_do_without() {

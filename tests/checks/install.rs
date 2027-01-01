@@ -295,7 +295,10 @@ fn what_the_user_ran_is_named() {
     fs::remove_dir_all(c.at("heel/dashboard/bin")).unwrap();
     c.set("HEEL_FETCH_PAUSE", "0");
     let heel = format!("{clone}/bin/heel");
-    for command in "report|usage|settings --once|sidebar|resume app|open|help|init --no-repo|key app|layout report".split('|') {
+    for command in
+        "report|usage|settings --once|sidebar|sidebar --update|resume app|open|help|init --no-repo|key app|layout report"
+            .split('|')
+    {
         c.exits(1, &with(&heel, command)[..]);
         if !command.starts_with("layout") {
             c.has(&format!("missing  Heel's program, which heel {command} needs: it isn't published yet"));
@@ -645,6 +648,14 @@ fn nor_does_the_program_leave_it() {
     c.passes([&in_only, "XDG_CONFIG_HOME=", &only_in, program(), "theme"]);
     c.exits(1, ["HOME=", program(), "theme"]);
     c.has("HOME isn't set");
+    // Also by install.sh, before it has the program that says so.
+    let clone = c.copies("heel");
+    let install = format!("{clone}/install.sh");
+    for words in [&["HOME=", &install][..], &["env", "-u", "HOME", &install]] {
+        c.exits(1, words);
+        assert_eq!(c.out(), "Heel: HOME isn't set, so nobody can tell where Heel's files are");
+        c.is_gone(format!("{clone}/dashboard/bin"));
+    }
 }
 
 /// As in a repo with all of ~/.config, where that link should have been left out.

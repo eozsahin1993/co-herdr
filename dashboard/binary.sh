@@ -1,5 +1,3 @@
-# shellcheck shell=bash
-# shellcheck disable=SC2034  # what it sets is for the script that sources it
 # Sourced: where Heel's program is, in $program. It draws the panes, and does what has moved into it from the scripts. It's written
 # in Rust, in src/ here and in agents/, and ready-made for each machine: fetch.sh gets it, and build.sh builds it. It reads and
 # changes the settings too.
@@ -8,7 +6,7 @@
 # it, whatever commit it's at, and after a `git pull` that changed the sources it gets the new one. Only Claude Code's hooks, which can't
 # wait for that, go on with the one from before until then: see bin/before.sh.
 
-program_dir=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+program_dir=$(CDPATH='' cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # rust_in <folder>: sets $rust to the Rust files in it and in all folders below, however deep, the nearest first. Not those in a
 # folder called tests, as a change of those alone needs no new program. With bash alone, as it runs every few seconds for
 # herdr's bar.
@@ -16,7 +14,6 @@ rust_in() {
   local below=$1 one
   rust=()
   while compgen -G "$below/*" >/dev/null; do
-    # shellcheck disable=SC2231  # not in quotes: $below has a * for each folder
     for one in $below/*.rs; do
       [[ ! -e $one || $one == */tests/* ]] || rust+=("$one")
     done

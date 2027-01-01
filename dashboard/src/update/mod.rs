@@ -4,9 +4,9 @@
 //!
 //! This is the program of the version before, and all that is of the new one is done by that itself: which program belongs to it and
 //! how it's had (its dashboard/binary.sh and fetch.sh, unpacked beside the clone's own), and what is linked where (its install.sh). So
-//! those three have to go on working for each version that updates to theirs. And its dashboard/settings-program.sh has to be there: a
-//! version without counts as one from before the program, here and in 0.4.0. The new program replaces this one while it runs, which goes
-//! on from memory to its end.
+//! those three have to go on working for each version that updates to theirs. None of them may ask for the clone alone (`clone_alone` in
+//! ask/lock.rs), as the update that runs them has it. And its dashboard/settings-program.sh has to be there: a version without counts as
+//! one from before the program, here and in 0.4.0. The new program replaces this one while it runs, which goes on from memory to its end.
 
 mod data;
 mod logic;
@@ -50,6 +50,8 @@ struct New {
 fn update(path: &str, words: &[&str], said: &mut Said) -> Result<(), Stop> {
     let asked = logic::call(words).map_err(|wrong| Stop(view::wrong(&wrong), 2))?;
     let clone = Clone::at(path);
+    // Before the first look at it: with another one halfway, its changes would look like the user's.
+    let _alone = clone.is_ours().ok_or_else(|| dies(view::is_taken(path)))?;
     if !clone.is_one() {
         return Err(dies(view::no_clone(path)));
     }
@@ -91,6 +93,13 @@ impl Update<'_> {
         })
     }
 
+    /// The same for what moves the clone. It can end well and leave a file of the old version, and only git's own words say so.
+    fn moved_or_dies(&mut self, done: ask::Result<String>, why: impl FnOnce() -> String) -> Result<(), Stop> {
+        let words = self.or_dies(done, why)?;
+        self.said.words(&words);
+        Ok(())
+    }
+
     /// Gets the program of that version, unless this was ended meanwhile.
     fn gets_program_of(&self, version: &str) -> Result<Got, Stop> {
         let halts = Halts::new();
@@ -127,14 +136,14 @@ impl Update<'_> {
         let New { commit, is_last, how } = self.newest()?;
         if branch == Some("main") {
             let moved = self.clone.moves_main_to(&commit);
-            self.or_dies(moved, || view::cant_update_main(path))?;
+            self.moved_or_dies(moved, || view::cant_update_main(path))?;
         } else {
             if self.clone.is_main_beyond(&commit) {
                 let is_own = self.clone.is_main_beyond("origin/main");
                 return Err(dies(if is_own { view::has_own_main(path) } else { view::is_main_further(path, how) }));
             }
             let there = self.clone.goes_to_main_at(&commit);
-            self.or_dies(there, || view::cant_switch_to_main(path))?;
+            self.moved_or_dies(there, || view::cant_switch_to_main(path))?;
         }
         Ok((!is_last).then(|| view::coming(how)))
     }
@@ -197,7 +206,7 @@ impl Update<'_> {
             return Err(self.without_program(got, None));
         }
         let there = self.clone.goes_to_tag(&tag);
-        self.or_dies(there, || view::cant_switch(path, &tag))?;
+        self.moved_or_dies(there, || view::cant_switch(path, &tag))?;
         Ok(tag)
     }
 

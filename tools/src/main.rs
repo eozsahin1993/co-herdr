@@ -1,6 +1,6 @@
 //! What whoever works on Heel needs, and its CI. No part of `heel`, which goes to everybody. tools/run.sh builds and calls it.
 //!
-//!     tools/run.sh release <word>...              release.rs. By hand it's release/release.sh
+//!     tools/run.sh release <word>...              release.rs: a version's tag, its notes, and the release, in CI
 //!     tools/run.sh as-merged [<path>...]          as_merged.rs, for the workflows: check a branch with main merged in
 //!     tools/run.sh test …                         checks.rs: every check there is. By hand it's tests/run.sh
 //!     tools/run.sh touched <since> <main>         checks/touched.rs: which of them go with a change

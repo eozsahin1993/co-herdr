@@ -32,23 +32,19 @@ fn file(path: &str) -> String {
     fs::read_to_string(crate::clone().join(path)).unwrap()
 }
 
-/// The words in the text that come after `before`, as long as they're of small letters and -.
-fn after<'a>(text: &'a str, before: &'a str) -> impl Iterator<Item = &'a str> {
-    text.split(before)
-        .skip(1)
-        .map(|rest| rest.split(|c: char| !(c.is_ascii_lowercase() || c == '-')).next().unwrap())
-        .filter(|word| !word.is_empty())
-}
-
 #[test]
 fn the_list_has_every_command_and_fits_a_screen() {
     let list = help("");
     assert!(list.lines().count() <= 24, "more than 24 lines");
-    // What bin/heel itself compares its first word with, so a new command can't be left out.
+    // The first words that bin/heel itself knows, each in a case of its own, so a new command can't be left out.
     let heel = file("bin/heel");
-    let compared: Vec<&str> = after(&heel, "${1:-} == ").chain(["update", "report", "usage", "help"]).collect();
-    assert!(compared.len() > 10, "found only {compared:?} in bin/heel");
-    // No pane is opened for that any more, and it only says so.
+    let (_, cases) = heel.split_once("\ncase $1 in\n").expect("bin/heel goes by its first word");
+    let known = cases
+        .lines()
+        .filter_map(|line| line.strip_prefix("  ").filter(|line| !line.starts_with([' ', '#', '*']))?.split_once(')'));
+    let compared: Vec<&str> = known.flat_map(|(words, _)| words.split('|')).chain(["help"]).collect();
+    // With terminal, and without name and none. No pane is opened for that any more, and it only says so.
+    assert_eq!(compared.len(), COMMANDS.len() - 1, "found {compared:?} in bin/heel");
     for command in compared.into_iter().filter(|command| *command != "terminal") {
         assert!(list.contains(&format!("  heel {command} ")), "{command} isn't in the list");
         assert!(COMMANDS.contains(&command), "{command} isn't in this test");
@@ -118,7 +114,9 @@ fn no_text_names_what_has_another_name() {
     let all: Vec<String> = COMMANDS.iter().map(|command| help(command)).chain([file("README.md")]).chain(docs).collect();
     assert!(all.len() > COMMANDS.len() + 3, "found no docs");
     for text in all {
-        ["heel config", "--workers", "--merge me"].iter().for_each(|old| assert!(!text.contains(old), "{old} in {text}"));
+        ["heel config", "heel version", "--workers", "--merge me"]
+            .iter()
+            .for_each(|old| assert!(!text.contains(old), "{old} in {text}"));
     }
 }
 
