@@ -150,7 +150,10 @@ end_all() {
 # All that still runs goes first, also when this is stopped: in a folder that is gone, a check would find the real gh and herdr.
 clean_up() {
   end_all
-  if its_own; then rm -rf "$temp"; fi
+  its_own || return 0
+  # A test that was ended can leave a folder there that lets nobody in. Only folders are changed for that, and find follows no link.
+  find "$temp" -type d ! -perm -700 -exec chmod u+rwx {} \; 2>/dev/null || true
+  rm -rf "$temp" || true
 }
 trap clean_up EXIT
 trap 'exit 1' INT TERM HUP
