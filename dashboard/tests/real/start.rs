@@ -106,6 +106,28 @@ fn a_name_with_a_slash_starts_a_lead_only_for_a_coordinator() {
     c.has("lead fix-y: branch fix/y from origin/main");
 }
 
+/// The order in herdr's sidebar is only looks, so nothing is said of a herdr that can't be told of it. Each has one to tell it of: the
+/// new one comes last, and the coordinator belongs before the topic.
+#[test]
+fn a_start_goes_on_without_the_order() {
+    let c = Check::new();
+    c.write("home/.config/heel/coordinator.md", "role\n");
+    c.write("fake/lists-new", "");
+    c.workspace("w1", &c.worktree("feat/a"), "feat-a");
+    c.set("HERDR_SOCKET_PATH", c.at("nowhere"));
+    for (start, called) in [
+        (vec!["bin/heel", "web", &*c.repo.to_string_lossy()], "agent prompt web-coord"),
+        (vec![LEAD, "fix/x"], "agent start fix-x "),
+        (vec!["skills/heel-kickoff/order.sh", "w1"], ""),
+    ] {
+        c.passes(&*start);
+        c.lacks("nowhere");
+        c.lacks("No such file");
+        c.called(called);
+    }
+    assert_eq!(c.out(), "");
+}
+
 /// As after a `git pull` that changed the program. The order in herdr's sidebar is only looks, so a start doesn't wait for it: the program
 /// comes in the background, for the next time.
 #[test]
