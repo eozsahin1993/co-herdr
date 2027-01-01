@@ -128,6 +128,16 @@ impl Topic<'_> {
         self.within(who, &[HOOK], |words| self.c.starts_with(&self.event(who, name, more), words))
     }
 
+    /// That one has its program by now, and is where it waits for a lock.
+    fn waits(&self, hook: &Started) {
+        let args = || self.c.exits_any(format!("ps -ww -o args= -p {}", hook.id()).as_str());
+        until("its program runs", || {
+            args();
+            self.c.out().ends_with(" review-hook")
+        });
+        pause(700);
+    }
+
     /// What git keeps with the branch: a commit, or nothing.
     fn mark(&self, name: &str) -> String {
         self.c.exits_any(format!("git config --get branch.feat/x.{name}").as_str());
@@ -404,7 +414,7 @@ fn what_a_reviewer_says_next_is_seen() {
     let id = t.reads(COORDINATOR, "c2", "check");
     locks();
     let hook = t.begins_to_end(COORDINATOR, "SubagentStop", &t.end(COORDINATOR, "c2", "verdict: fix"));
-    pause(500);
+    t.waits(&hook);
     assert_eq!(t.kept(&id)["said"], Value::Null);
     t.changes(&id, |review| review["kind"] = json!("diff"));
     c.remove(&lock);
@@ -414,7 +424,7 @@ fn what_a_reviewer_says_next_is_seen() {
     let id = t.reads(COORDINATOR, "c3", "check");
     locks();
     let hook = t.begins_to_end(COORDINATOR, "SessionEnd", &json!({}));
-    pause(1000);
+    t.waits(&hook);
     t.changes(&id, |review| {
         review["said_at"] = review["at"].clone();
         review["said"] = json!("fix");
@@ -446,12 +456,15 @@ fn another_kind_of_agent_ends_it_with_a_command() {
     let c = Check::new();
     let t = topic(&c);
     c.write("fake/panes", format!("{}\n", json!({"pane_id": "w1", "cwd": t.tree, "shell": process::id()})));
-    c.passes(["HERDR_PANE_ID=w1", REVIEW, "diff", "feat/x"]);
+    // And that one runs it in a shell.
+    let agent = c.starts(["HERDR_PANE_ID=w1", "bash", "-c", r#""$0" diff feat/x; exit $?"#, &c.at(&format!("heel/{REVIEW}"))]);
+    let its = format!("{}-", agent.id());
+    assert_eq!(agent.ends(), 0, "{}", c.out());
     let said = c.out();
     let id = said.lines().find_map(|line| line.strip_prefix("Review ")?.split_once(':')).unwrap().0;
     c.has(&format!("as your last command: {} done {id} ok", c.at(&format!("heel/{REVIEW}"))));
     t.has_labels(1);
-    assert!(!id.starts_with("0-"), "it didn't find the agent's process");
+    assert!(id.starts_with(&its), "{id} isn't of the agent's process, {its}");
     c.passes([REVIEW, "done", id, "ok"]);
     assert_eq!(t.mark("coordReviewed"), t.head());
     t.has_labels(0);
@@ -507,6 +520,9 @@ fn without_the_program_an_earlier_ok_does_not_count_any_more() {
     assert!(began.elapsed() < Duration::from_secs(8), "it waited");
     until("the download is given up", || c.has_file("heel/dashboard/bin/failed")); // else it would make its folder again after this
     c.set("REVIEW_WAITS", "1");
+    // Nor does a lead that read the change itself wait for anybody's answer.
+    c.write("lead.jsonl", c.text("lead/subagents/agent-a.jsonl"));
+    assert_eq!(t.hook(LEAD, "Stop", &json!({})), "");
     let counts_not = |said: &str| {
         let said: Value = serde_json::from_str(said).unwrap_or_else(|_| panic!("it says nothing: {said}"));
         let text = said["systemMessage"].as_str().unwrap();
@@ -539,7 +555,6 @@ fn without_the_program_an_earlier_ok_does_not_count_any_more() {
     assert_eq!(t.mark("coordChecked"), "");
     // A worker that reviews by itself is told once.
     t.changes(&of_lead, |review| review["by"] = json!("w1:p2"));
-    c.write("lead.jsonl", c.text("lead/subagents/agent-a.jsonl"));
     let worker = || {
         let event = json!({"hook_event_name": "Stop", "transcript_path": c.at("lead.jsonl")});
         c.with(&event.to_string(), [&format!("CLAUDE_PID={}", t.lead.id()), "HERDR_PANE_ID=w1:p2", HOOK]);
