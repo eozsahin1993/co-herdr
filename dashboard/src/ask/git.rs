@@ -511,8 +511,10 @@ impl Did {
     pub fn was_made(&self) -> bool {
         // What comes after that can be the first line of the commit: anything.
         let (did, how) = self.what.split_once(": ").unwrap_or((&self.what, ""));
-        // Of a rebase each one on its way, but not where it starts or ends.
-        let is_old = how == "Fast-forward" || ["(start)", "(finish)", "(abort)"].iter().any(|old| did.contains(old));
+        // Of a rebase each one on its way, but not where it starts or ends. A pull also says what it has fetched.
+        let fetched = ["fast-forward", "forced-update", "storing ", "updating "];
+        let is_old = ["(start)", "(finish)", "(abort)"].iter().any(|old| did.contains(old))
+            || !did.ends_with(')') && fetched.iter().any(|one| how.to_ascii_lowercase().starts_with(one));
         let on_its_way = ["rebase", "pull"].iter().any(|one| did.starts_with(one)) && !is_old;
         on_its_way || is_made(&self.commit, &self.what) || how.starts_with("Merge made by")
     }
@@ -520,7 +522,7 @@ impl Did {
     /// Where it came from just as it is, in the words of whoever fetched it. None if they say more than is known here: the word after an
     /// option can be a part of that.
     pub fn from(&self) -> Option<&str> {
-        const ALONE: [&str; 14] = [
+        const ALONE: [&str; 23] = [
             "-q",
             "--quiet",
             "-v",
@@ -535,11 +537,22 @@ impl Did {
             "--prune",
             "--ff-only",
             "--depth",
+            "-u",
+            "--update-head-ok",
+            "-a",
+            "--append",
+            "-k",
+            "--keep",
+            "--atomic",
+            "--progress",
+            "--no-recurse-submodules",
         ];
         let pull = || self.what.strip_prefix("pull ").filter(|_| self.what.ends_with(": Fast-forward"));
         let words = self.what.strip_prefix("fetch ").or_else(pull)?;
         // As in "fetch -q --depth 1 origin pull/12/head:tried: storing head".
-        let mut words = words.split(' ').skip_while(|word| ALONE.contains(word) || word.bytes().all(|c| c.is_ascii_digit()));
+        let mut words = words.split(' ').skip_while(|word| {
+            ALONE.contains(word) || word.starts_with("--") && word.contains('=') || word.bytes().all(|c| c.is_ascii_digit())
+        });
         words.next().filter(|word| !word.starts_with('-'))
     }
 }

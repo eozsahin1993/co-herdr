@@ -85,9 +85,16 @@ impl Place {
     /// Writes that down, as it is now. Without any conversation there is nothing to know.
     pub fn keep(&self, left: &Left) -> Result<()> {
         change(|all| {
-            all.retain(|one| one.id != left.id);
-            if !left.talks.is_empty() {
-                all.push(left.clone());
+            let (before, others): (Vec<_>, _) = mem::take(all).into_iter().partition(|one| one.id == left.id);
+            *all = others;
+            let mut left = left.clone();
+            // Another sweep can be at one of them right now.
+            let going = before.into_iter().flat_map(|one| one.going).filter(|aside| Path::new(aside).exists());
+            left.going.extend(going);
+            left.going.sort();
+            left.going.dedup();
+            if !left.talks.is_empty() || !left.going.is_empty() {
+                all.push(left);
             }
         })
     }
@@ -116,7 +123,9 @@ impl Place {
         let (go_on, unknown) = (folders(&go_on, &left.trees), folders(&unknown(&known, &left.trees), &left.trees));
         let all = folders(&left.talks, &left.trees);
         let (trees, commits) = (left.trees.clone(), left.commits.clone());
-        let elsewhere = Elsewhere { project: &self.repo.common, trees: &trees, commits: &commits, all: &all };
+        let gone = left.folders.iter().map(PathBuf::from).filter(|folder| !folder.exists());
+        let with_gone: Vec<PathBuf> = all.iter().cloned().chain(gone).collect();
+        let elsewhere = Elsewhere { project: &self.repo.common, trees: &trees, commits: &commits, all: &with_gone };
 
         let mut cleared = Cleared::default();
         for aside in mem::take(&mut left.going).into_iter().filter(|aside| aside.contains(ASIDE) && Path::new(aside).exists()) {
@@ -191,6 +200,7 @@ impl Place {
         cleared.stays.extend(judged.into_iter().flat_map(|one| one.why.into_iter().map(move |why| (shown(&one.folder), why))));
         // Another sweep can have been here meanwhile.
         cleared.stays.retain(|(folder, _)| Path::new(folder).exists());
+        left.going.retain(|aside| Path::new(aside).exists());
         cleared
     }
 
@@ -198,16 +208,16 @@ impl Place {
     /// any more, and where it was, a session that goes on can have made a new one by then.
     fn delete_folder(&self, left: &mut Left, one: &mut Judged) -> std::result::Result<u64, Stays> {
         let folder = &one.folder;
+        let aside = PathBuf::from(format!("{}{ASIDE}{:.3}", shown(folder), now()));
+        left.going.push(shown(&aside));
+        // A full disk must not keep it there.
+        let _ = self.keep(left);
         // Once more, as all that was done since then can take a while.
         Used::now().leaves(folder)?;
         let size = size(folder).map_err(Stays::Unsure)?;
         if one.was != Some(size.written) {
             return Err(Stays::Written);
         }
-        let aside = PathBuf::from(format!("{}{ASIDE}{:.3}", shown(folder), now()));
-        left.going.push(shown(&aside));
-        // A full disk must not keep it there.
-        let _ = self.keep(left);
         // A link that is there by now is no more than that.
         fs::rename(folder, &aside).map_err(cant_be_deleted)?;
         one.folder = aside.clone();

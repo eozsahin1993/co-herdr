@@ -36,7 +36,7 @@ pub struct Elsewhere<'a> {
     /// The commit that it's at or was, and then all that it had been at before. Once it's gone, and squashed into one, nothing in the
     /// project leads to them, but they are no loss.
     pub commits: &'a [String],
-    /// The folders of the topic's sessions, which all go.
+    /// The folders of the topic's sessions, which all go, also those that are gone.
     pub all: &'a [PathBuf],
 }
 
@@ -225,7 +225,7 @@ impl Elsewhere<'_> {
     }
 
     /// Those in that clone or copy that git passes over there, as the packages that a build has got. They go like other files that it ignores,
-    /// as they do with the topic's own worktree. But not one with a commit of the project.
+    /// as they do with the topic's own worktree. But not one with a commit of the project, or with files elsewhere.
     fn passed_over(&self, tree: &Path, git: &str, repos: &[PathBuf]) -> Vec<PathBuf> {
         let is_inner = |git: &&PathBuf| top(git).starts_with(tree) && top(git) != tree && !git.starts_with(tree.join(".git"));
         let inner: Vec<&PathBuf> = repos.iter().filter(is_inner).collect();
@@ -237,7 +237,10 @@ impl Elsewhere<'_> {
         }
         // Where git can't tell, each is looked at.
         let passed = Stray(git).passes_over(at, &names).unwrap_or_default();
+        // What a shallow one begins with can be any commit.
+        let is_whole = |git: &Path| !git.join("shallow").exists();
         let is_another = |git: &PathBuf| match text(git).map(|git| Stray(git).first_commits()) {
+            _ if !is_whole(git) || !is_whole(Path::new(self.project)) || git_folders(git).len() > 1 => false,
             Ok(Ok(first)) => {
                 let first: Vec<&str> = first.iter().map(|(commit, _)| commit.as_str()).collect();
                 Stray(self.project).has(&first, "commit").is_ok_and(|its| !its.contains(&true))
@@ -450,11 +453,12 @@ fn is_as_cloned(git: &Path) -> bool {
     let when = |name: &str| fs::symlink_metadata(git.join(name)).map(|about| (about.mtime(), about.mtime_nsec()));
     let (Ok(settings), Ok(names), Ok(head)) = (when("config"), when("packed-refs"), when("HEAD")) else { return false };
     let all = |folder: &str| fs::read_dir(git.join(folder)).into_iter().flatten().flatten().map(|one| one.file_name());
-    let packs: Vec<_> = all("objects/pack").filter(|name| name.to_string_lossy().ends_with(".pack")).collect();
+    let packs: Vec<_> = all("objects/pack").filter(|name| name.to_string_lossy().ends_with(".idx")).collect();
+    // Of the pack itself it can be when somebody last had need of it.
     let [pack] = packs.as_slice() else { return false };
     let is_packed = when(&format!("objects/pack/{}", pack.to_string_lossy())).is_ok_and(|pack| pack <= names);
     let has_one = is_packed && all("objects").all(|name| name == "pack" || name == "info");
-    has_one && settings <= head && names <= head && is_empty(&git.join("refs")) && git_folders(git).len() == 1
+    has_one && settings <= head && names <= head && is_empty(&git.join("refs"))
 }
 
 /// How a repository was cloned, and from where, by its log.
