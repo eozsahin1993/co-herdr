@@ -5,15 +5,15 @@ use crate::ask::{git, herdr};
 use crate::install::data::{all_in, look};
 use crate::install::logic::THEME;
 use crate::installed::Places;
-use crate::system::are_same;
+use crate::system::{are_same, new_folder};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Those in every herdr that runs. One that can't be asked has none.
-pub fn agents() -> Vec<Agent> {
-    let all = herdr::agents_everywhere().into_iter();
-    all.map(|one| Agent { runs: one.status.as_deref() != Some("unknown") || one.kind.is_some(), name: one.name }).collect()
+/// Those in every herdr that runs. One that doesn't run has none.
+pub fn agents() -> crate::ask::Result<Vec<Agent>> {
+    let all = herdr::agents_everywhere()?.into_iter();
+    Ok(all.map(|one| Agent { runs: one.status.as_deref() != Some("unknown") || one.kind.is_some(), name: one.name }).collect())
 }
 
 /// Where get.sh puts the clone.
@@ -63,8 +63,23 @@ pub fn removes(link: &Path) -> io::Result<()> {
     }
 }
 
-pub fn removes_all(folder: &Path) -> io::Result<()> {
-    fs::remove_dir_all(folder)
+/// Why the clone isn't gone.
+pub enum Left {
+    /// It's all there.
+    Whole(io::Error),
+    /// Only a rest of it, in that folder.
+    Rest(PathBuf, io::Error),
+}
+
+/// It gets another name first, beside it. So at its place it's there as a whole or not at all: half a clone could neither finish this nor
+/// be used, and would be in the way of a new one.
+pub fn removes_clone(clone: &Path) -> Result<(), Left> {
+    let rest = new_folder(clone.parent().unwrap_or(clone), "heel.old.").map_err(Left::Whole)?;
+    if let Err(error) = fs::rename(clone, &rest) {
+        let _ = fs::remove_dir(&rest);
+        return Err(Left::Whole(error));
+    }
+    fs::remove_dir_all(&rest).map_err(|error| Left::Rest(rest, error))
 }
 
 /// Whether the clone is the one that get.sh made, and all in it is surely ours: a file by the name that we give it, and a commit because
@@ -119,6 +134,6 @@ fn hook(folder: &Path) -> io::Result<Option<String>> {
 fn has_only(git: &git::At, github: &str) -> crate::ask::Result<bool> {
     let known = git.kinds_of(&logic::at_github(github))?;
     let known: Vec<&str> = [vec!["refs/remotes/origin/main"], logic::commits(&known)].concat();
-    let all = git.all_objects()?;
-    git.are_all_in(&logic::commits(&all), &known)
+    let Some(all) = logic::all_commits(&git.all_objects()?).map(|all| all.join("\n")) else { return Ok(false) };
+    git.are_all_in(&all.lines().collect::<Vec<_>>(), &known)
 }

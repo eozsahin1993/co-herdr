@@ -15,6 +15,10 @@ pub fn still_run(names: &[String]) -> String {
     )
 }
 
+pub fn cant_ask(why: &impl Display) -> String {
+    format!("heel: couldn't ask herdr whether a coordinator runs, so nothing was changed: {why}. Run this again")
+}
+
 fn why(theirs: &Theirs) -> String {
     match theirs {
         Theirs::MadeByThem => "you made it yourself".to_owned(),
@@ -57,7 +61,7 @@ pub const NOBODY: &str =
 pub const NOTHING: &str = "Nothing was changed.";
 
 pub fn key_stays(why: &str) -> String {
-    format!("The key is still in herdr's config, as {why}: take it out by hand")
+    format!("heel: {why}.\nSo the key isn't taken out of herdr's config: do that by hand")
 }
 
 pub fn look_stays(config: &str) -> String {
@@ -75,16 +79,39 @@ pub fn cant_remove(file: &str, why: &impl Display) -> String {
     format!("heel: couldn't take away {file}: {why}")
 }
 
-/// What is left. `clone` and `kept` are where they are.
-pub fn done(settings: &str, clone: &str, stays: Option<&Theirs>, kept: &[String]) -> String {
-    let itself = stays.map_or_else(String::new, |theirs| format!("  - Heel itself, in {clone}, as {}\n", why(theirs)));
+/// Where Heel itself is now.
+pub enum Itself<'a> {
+    Gone,
+    Stays(&'a Theirs),
+    /// As it has to finish this.
+    Waits,
+    /// Only a rest of it, in that folder.
+    Rest(String),
+}
+
+/// What is left. `clone` and `kept` are where they are. `finishes`: the command that goes on with it, if something couldn't be taken away.
+pub fn done(settings: &str, clone: &str, itself: &Itself, kept: &[String], finishes: Option<&str>) -> String {
+    let begins = match (finishes, itself) {
+        (_, Itself::Rest(_)) => "Heel is uninstalled, but a rest of it couldn't be taken away. ".to_owned(),
+        (None, _) => "Heel is uninstalled. ".to_owned(),
+        (Some(command), _) => format!(
+            "Heel isn't uninstalled yet: what couldn't be taken away is named above. Once that is put right, this finishes it:\n  \
+             {command}\n"
+        ),
+    };
+    let itself = match itself {
+        Itself::Gone => String::new(),
+        Itself::Stays(theirs) => format!("  - Heel itself, in {clone}, as {}\n", why(theirs)),
+        Itself::Waits => format!("  - Heel itself, in {clone}, to finish this with\n"),
+        Itself::Rest(folder) => format!("  - a rest of Heel itself, which you can delete: {folder}\n"),
+    };
     let mut yours = String::new();
     if !kept.is_empty() {
         yours += "  - yours, moved out of the way when it was installed. You can give them their names back:\n";
         yours.extend(kept.iter().map(|file| format!("      {file}\n")));
     }
     format!(
-        "Heel is uninstalled. Still there:\n  - your settings, rules and lists: {settings}\n{itself}{yours}  - herdr, Claude Code and \
+        "{begins}Still there:\n  - your settings, rules and lists: {settings}\n{itself}{yours}  - herdr, Claude Code and \
          the other tools, herdr's hook and skill in Claude Code, and ~/.local/bin on your PATH"
     )
 }

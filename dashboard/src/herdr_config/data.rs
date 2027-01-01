@@ -3,7 +3,7 @@
 use super::logic::{Cant, Config, Left, Unwritten};
 use crate::ask::{herdr, says};
 use crate::settings::logic::lines::{bytes, text};
-use crate::system::place_to_keep;
+use crate::system::{place_to_keep, Calm};
 use std::ffi::CString;
 use std::fs::{self, DirBuilder, File};
 use std::io;
@@ -49,6 +49,7 @@ pub fn write(config: &Config, new: &str) -> Result<Option<String>, Unwritten> {
 
 /// With `writes` in place of the disk, as a test can't fill that up.
 pub fn write_by(writes: Writes, config: &Config, new: &str) -> Result<Option<String>, Unwritten> {
+    let _calm = Calm::new(); // halfway, it would be neither the old one nor the new one
     let path = Path::new(&config.path);
     let before = |error: io::Error| Unwritten { why: error.to_string(), left: Left::AsItWas };
     fs::create_dir_all(folder_of(path)).map_err(before)?;

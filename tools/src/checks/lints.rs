@@ -55,17 +55,22 @@ fn scripts() -> Vec<PathBuf> {
 }
 
 fn shellcheck(pool: &Pool) {
+    let finds = "tests/shellcheck.sh";
+    if !Path::new(finds).exists() {
+        return; // it's for the shell of a repository that has some
+    }
+    let fails = |why: &str| {
+        let mut fails = command("sh", ["-c", "echo \"$1\"; exit 1", "_"]);
+        fails.arg(why.trim_end());
+        pool.starts(vec![Step::new("shellcheck", fails)], None);
+    };
     // Its first line is where it is. What it says of that version comes with the first one that it checks.
-    let found = Command::new("tests/shellcheck.sh").output();
-    let (path, note) = match &found {
-        Ok(out) if out.status.success() => (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)),
-        Ok(out) => {
-            let mut fails = command("sh", ["-c", "echo \"$1\"; exit 1", "_"]);
-            fails.arg(String::from_utf8_lossy(&out.stderr).trim_end());
-            pool.starts(vec![Step::new("shellcheck", fails)], None);
-            return;
+    let (path, note) = match Command::new(finds).output() {
+        Ok(out) if out.status.success() => {
+            (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
         }
-        Err(_) => return,
+        Ok(out) => return fails(&String::from_utf8_lossy(&out.stderr)),
+        Err(error) => return fails(&format!("{finds} can't be started: {error}")),
     };
     if !note.is_empty() {
         println!("{}", note.trim_end());

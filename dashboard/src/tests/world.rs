@@ -514,6 +514,9 @@ impl State {
             ["-C", path, "rev-parse", "--show-toplevel"] => tree(on(path)?) + "\n",
             ["rev-parse", "--path-format=absolute", "--git-common-dir"] => main + "/.git\n",
             // `no-remote`: the repository was made here, not cloned, and so it doesn't know at which branch new ones begin.
+            ["-C", path, "symbolic-ref", "--quiet", "HEAD"] => {
+                format!("refs/heads/{}\n", on(path).map_or("main", |branch| branch.name.as_str()))
+            }
             ["-C", path, "symbolic-ref", "--quiet", "--short", name] => match *name {
                 "HEAD" => on(path).map_or("main", |branch| branch.name.as_str()).to_owned() + "\n",
                 _ => (!self.files.has("no-remote")).then(|| "origin/main\n".to_owned())?,
@@ -662,7 +665,7 @@ impl State {
             ["rev-parse", "--show-toplevel"] => Some(Said::text(&(clone + "\n"))),
             ["rev-parse", "--short", "HEAD"] => Some(Said::text("abc1234\n")),
             ["symbolic-ref", ..] if !self.files.has("clone-on") => Some(Said::fails(1, "")),
-            ["symbolic-ref", ..] => says("clone-on"),
+            ["symbolic-ref", ..] => Some(Said::text(&format!("refs/heads/{}", self.files.text("clone-on")?))),
             ["tag", ..] => says("clone-tags"),
             ["describe", ..] => Some(Said::fails(128, "fatal: No names found")),
             ["status", "--porcelain", "--untracked-files=no"] => says("clone-changes"),
@@ -674,7 +677,7 @@ impl State {
             }
             ["fetch", ..] if self.files.has("offline") => Some(Said::fails(128, "fatal: unable to access GitHub")),
             ["fetch", ..] => Some(Said::nothing()),
-            ["-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", tag] => {
+            ["-c", "advice.detachedHead=false", "checkout", "--quiet", "--no-overwrite-ignore", "--detach", tag] => {
                 self.files.remove("clone-on");
                 self.files.put("clone-tags", &format!("{}\n", tag.strip_prefix("refs/tags/")?));
                 Some(Said::nothing())

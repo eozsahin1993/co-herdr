@@ -91,6 +91,55 @@ while_a_coordinator_runs_nothing_changes() {
   [[ -L $heel && -e $clone ]] || fail "it took something away"
 }
 
+# is_unfinished: the clone is whole, and says with which command it goes on. Once nothing is in its way, that does the rest.
+is_unfinished() {
+  has "Heel isn't uninstalled yet"; has "  $clone/bin/heel uninstall"; has "  - Heel itself, in ~/.local/share/heel, to finish this with"
+  [[ -e $clone/get.sh && -d $clone/.git ]] || fail "the clone isn't whole"
+  equals "$(ls "$HOME/.local/share")" heel
+  chmod 700 "$1"; passes "$clone/bin/heel" uninstall --yes; has "Heel is uninstalled. Still there:"
+  equals "$(links_into "$clone")" ""; [[ ! -e $clone ]] || fail "the clone is still there"
+}
+a_link_that_cant_go_keeps_the_clone_to_finish_with() {
+  [[ $(id -u) != 0 ]] || return 0  # who may do anything
+  installed; chmod 500 "$HOME/.claude/skills"
+  exits 1 "$heel" uninstall --yes; has "couldn't take away ~/.claude/skills/heel: "; lacks "Heel is uninstalled"
+  [[ ! -L $heel && -L $HOME/.claude/skills/heel ]] || fail "it stopped there, or went on with nothing in its way"
+  is_unfinished "$HOME/.claude/skills"
+}
+a_clone_that_cant_go_stays_whole() {
+  [[ $(id -u) != 0 ]] || return 0
+  installed; chmod 500 "$HOME/.local/share"
+  exits 1 "$heel" uninstall --yes; has "couldn't take away ~/.local/share/heel: "; lacks "Heel is uninstalled"
+  is_unfinished "$HOME/.local/share"
+}
+# A new one can go to its place then.
+a_rest_of_it_is_named_and_not_in_the_way() {
+  [[ $(id -u) != 0 ]] || return 0
+  installed; chmod 500 "$clone/docs"
+  exits 1 "$heel" uninstall --yes; chmod 700 "$HOME/.local/share/"heel.old.*/docs
+  has "Heel is uninstalled, but a rest of it couldn't be taken away"; has "which you can delete: ~/.local/share/heel.old."
+  [[ ! -e $clone && ! -L $heel && ! -L $HOME/.claude/skills/heel ]] || fail "it's still there"
+}
+
+# As it can be open for hours.
+what_comes_while_it_asks_counts_too() {
+  installed
+  passes python3 -I "$root/tests/terminal.py" "Go ahead? [y/N]" '' "\$ echo mine >'$clone/notes'" 'y\r' -- "$heel" uninstall
+  has "  - Heel itself, in ~/.local/share/heel, as it may have files of yours in it, such as notes"
+  [[ $(cat "$clone/notes") == mine && ! -L $heel ]] || fail "the note is gone, or Heel is still there"
+  rm "$clone/notes"; "$clone/install.sh" --main >/dev/null 2>&1
+  agent w1 app-coord idle; mv "$FAKE/agents" "$T/agents"
+  exits 1 python3 -I "$root/tests/terminal.py" "Go ahead? [y/N]" '' "\$ cp '$T/agents' '$FAKE/agents'" 'y\r' -- "$heel" uninstall
+  has "nothing was changed: app-coord."; [[ -L $heel && -e $clone ]] || fail "it took something away"
+}
+
+in_a_home_with_a_space_it_goes_from_inside_too() {
+  mv "$HOME" "$T/my home"; export HOME="$T/my home" XDG_CONFIG_HOME="$T/my home/.config"
+  installed; cd "$clone/docs" || fail "there are no docs"
+  passes "$heel" uninstall --yes; has "Heel is uninstalled. Still there:"
+  [[ ! -L $heel && ! -e $clone && -d $HOME/.config/heel/projects ]] || fail "it's still there, or the settings are gone"
+}
+
 a_clone_of_the_users_own_stays() {
   installed "$T/mine/heel"
   passes "$heel" uninstall --yes
@@ -130,6 +179,9 @@ so_does_one_with_work_in_it() {
       git -C "$clone" checkout -q v0.1.0; git -C "$clone" branch -q -D topic ;;
     lost) git -C "$clone" checkout -q --detach; git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" checkout -q main ;;
     broken) echo x >"$clone/.git/index" ;;
+    repository) git init -q "$clone/mine"; git -C "$clone/mine" commit -q --allow-empty -m mine ;;
+    # Nobody knows what that was.
+    unreadable) local id; id=$(git -C "$clone" commit-tree -m mine 'HEAD^{tree}'); id="$clone/.git/objects/${id:0:2}/${id:2}"; chmod u+w "$id"; : >"$id" ;;
     # HEAD is at an exact version there, which GitHub doesn't have.
     "version of mine") git -C "$clone" switch -q -c topic; git -C "$clone" commit -q --allow-empty -m one; git -C "$clone" commit -q --allow-empty -m two; git -C "$clone" tag v1.0.0 ;;
     # Both on a commit that GitHub has.
@@ -172,6 +224,8 @@ a_change_that_git_is_told_not_to_show_keeps_it() { so_does_one_with_work_in_it h
 a_tag_that_only_looks_like_a_release_keeps_it() { so_does_one_with_work_in_it version "$commits"; }
 a_release_of_the_users_own_keeps_it() { so_does_one_with_work_in_it "release of mine" "$commits"; }
 a_commit_that_nothing_leads_to_keeps_it() { so_does_one_with_work_in_it lost "$commits"; }
+a_repository_in_it_keeps_it() { so_does_one_with_work_in_it repository "it may have files of yours in it, such as mine/"; }
+what_git_cant_read_keeps_it() { so_does_one_with_work_in_it unreadable "$commits"; }
 where_git_cant_say_it_stays() { so_does_one_with_work_in_it broken "it may have files of yours in it"; }
 
 # As heel update leaves it: that release isn't on the branch main that this clone knows.
@@ -194,6 +248,11 @@ check without_a_yes_nothing_changes
 check while_a_coordinator_runs_nothing_changes
 check through_a_home_that_is_a_link_it_finds_them
 check a_name_where_nothing_runs_is_no_coordinator
+check a_link_that_cant_go_keeps_the_clone_to_finish_with
+check a_clone_that_cant_go_stays_whole
+check a_rest_of_it_is_named_and_not_in_the_way
+check what_comes_while_it_asks_counts_too
+check in_a_home_with_a_space_it_goes_from_inside_too
 check a_clone_of_the_users_own_stays
 check a_file_that_isnt_committed_keeps_it
 check a_commit_that_isnt_pushed_keeps_it
@@ -208,6 +267,8 @@ check a_tag_that_only_looks_like_a_release_keeps_it
 check a_release_of_the_users_own_keeps_it
 check a_commit_that_nothing_leads_to_keeps_it
 check where_git_cant_say_it_stays
+check a_repository_in_it_keeps_it
+check what_git_cant_read_keeps_it
 check a_clone_at_a_later_release_goes
 check two_commits_under_a_version_of_the_users_own_keep_it
 check a_tag_with_words_of_the_users_keeps_it

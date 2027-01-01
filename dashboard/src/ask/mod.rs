@@ -259,10 +259,17 @@ pub fn sets(all: &[(&'static str, &str)]) {
 
 /// From here on that folder is the first on the PATH. Whether it was on it before.
 pub fn puts_first_on_path(folder: &Path) -> bool {
-    let before = set("PATH").unwrap_or_default();
+    // As it is: a folder on it can be in no encoding at all.
+    #[cfg(test)]
+    let before = std::ffi::OsString::from(set("PATH").unwrap_or_default());
+    #[cfg(not(test))]
+    let before = env::var_os("PATH").unwrap_or_default();
     let was_there = env::split_paths(&before).any(|one| one == folder);
     if let Ok(path) = env::join_paths([folder.to_owned()].into_iter().chain(env::split_paths(&before))) {
+        #[cfg(test)]
         sets(&[("PATH", &path.to_string_lossy())]);
+        #[cfg(not(test))]
+        env::set_var("PATH", path);
     }
     was_there
 }
@@ -353,7 +360,7 @@ pub fn user(question: &str) -> Option<String> {
     if let Some(answer) = crate::world::types(question) {
         return answer;
     }
-    print!("{question}");
+    let _ = write!(io::stdout(), "{question}");
     io::stdout().flush().ok()?;
     let mut answer = String::new();
     io::stdin().lock().read_line(&mut answer).ok()?;
@@ -481,6 +488,11 @@ pub fn says(command: &str, args: &[&str]) -> Result<String> {
 /// What it prints, for one that may take only so long. Then all that it started ends with it, which would keep a lock else.
 pub fn run_within(limit: Duration, command: &str, args: &[&str]) -> Result<String> {
     Ok(text(&passed(command, args, end_within(limit, Group::Own, None, command, args)?)?))
+}
+
+/// For one that may not be stopped halfway: Ctrl-C doesn't reach it, and it goes on to its end if this program is ended.
+pub fn runs_whatever_comes(command: &str, args: &[&str]) -> Result<()> {
+    passed(command, args, end_within(DAY, Group::Own, None, command, args)?).map(drop)
 }
 
 /// What it prints, as JSON.

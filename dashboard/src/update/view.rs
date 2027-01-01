@@ -38,18 +38,32 @@ pub fn on_no_branch(clone: &str) -> String {
 pub const CANT_ASK: &str = "couldn't ask GitHub for the latest release: are you online?";
 pub const NO_RELEASE: &str = "there is no release yet, so nothing was changed";
 
-/// `how`: how GitHub gets on with it, if that is known.
+pub const NO_PROGRAM: &str = "the new version can't read your settings without its program, so nothing was changed: see above";
+
+/// One that isn't published yet. `how`: how GitHub gets on with it, if that is known.
 pub fn no_program(how: Option<Builds>) -> String {
     let then = match how {
         Some(Builds::Failed) => "GitHub couldn't build it, so that takes another change of main",
         Some(Builds::None) => "GitHub isn't building it",
         _ => "Try again in some minutes",
     };
-    format!("the new version can't read your settings without its program, so nothing was changed: see above. {then}")
+    format!("{NO_PROGRAM}. {then}")
 }
 
 pub fn cant_update_main(clone: &str) -> String {
     format!("couldn't update main in {clone}: see above")
+}
+
+pub fn has_own_main(clone: &str) -> String {
+    format!(
+        "main in {clone} has commits that GitHub's main hasn't, so nothing was changed. To see them: git -C {clone} log origin/main..main"
+    )
+}
+
+pub fn is_main_further(clone: &str) -> String {
+    format!(
+        "main in {clone} is at a version whose program isn't there yet, so nothing was changed. Run heel update again in a few minutes"
+    )
 }
 
 pub fn cant_switch(clone: &str, to: &str) -> String {
@@ -57,7 +71,7 @@ pub fn cant_switch(clone: &str, to: &str) -> String {
 }
 
 pub fn cant_switch_to_main(clone: &str) -> String {
-    format!("couldn't switch {clone} to main")
+    format!("couldn't switch {clone} to main: see above")
 }
 
 // --- How it went ---
