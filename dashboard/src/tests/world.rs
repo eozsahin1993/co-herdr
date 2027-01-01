@@ -631,7 +631,7 @@ impl State {
                 // What two branches have in common is main.
                 format!("{}\n", nth(to) - if is_before(from, to) { nth(from) } else { 0 })
             }
-            ["-C", path, "reflog", "show", "HEAD", "--format=%gs"] => {
+            ["-C", path, "reflog", "show", "--format=%gs", "HEAD", "--"] => {
                 on(path).map(|branch| branch.log.join("\n")).unwrap_or_default()
             }
             ["config", "--get-regexp", r"^branch\..*\.coord[a-z]+$"] => each(&|branch| {
@@ -701,7 +701,7 @@ impl State {
             }
             // What is in a branch is made up in `diff`, `commits` and `uncommitted`.
             ["diff", ..] => self.files.text("diff").unwrap_or_default().to_owned(),
-            ["log", "--oneline", "--no-decorate", _] | ["-C", _, "log", "--oneline", _, "--not", _] => {
+            ["log", "--oneline", "--no-decorate", _] | ["-C", _, "log", "--oneline", _, "--not", _, "--"] => {
                 self.files.text("commits").unwrap_or_default().to_owned()
             }
             ["-C", path, "status", "--porcelain"] => {

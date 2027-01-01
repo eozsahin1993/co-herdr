@@ -208,7 +208,7 @@ impl At<'_> {
 
     /// The commits of these that aren't in those, a line for each with what it's called.
     pub fn commits_beyond(&self, those: &[&str], these: &[&str]) -> Result<Vec<String>> {
-        let log = self.run(&[&["log", "--oneline"], these, &["--not"], those].concat())?;
+        let log = self.run(&[&["log", "--oneline"], these, &["--not"], those, &["--"]].concat())?;
         Ok(log.lines().map(str::to_owned).collect())
     }
 
@@ -298,7 +298,7 @@ impl At<'_> {
 
     /// All that has changed in git's files there since the last commit.
     pub fn changes(&self) -> Result<Vec<u8>> {
-        let args = ["-C", self.0, "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"];
+        let args = ["-C", self.0, "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD", "--"];
         super::output_within(DAY, "git", &args)
     }
 
