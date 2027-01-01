@@ -11,7 +11,7 @@
 //!     heel order <workspace>                    general and the coordinator first in herdr's sidebar, for
 //!                                               skills/heel-kickoff/order.sh
 //!     heel queue <words>...                     the topics that wait for a place, for skills/heel-kickoff/queue.sh
-//!     heel hook [begun]                         writes down the turns of a lead or a worker, for skills/heel-watch/hook.sh
+//!     heel hook [begun|waited <mark>]           writes down the turns of a lead or a worker, for skills/heel-watch/hook.sh
 //!     heel handover <state>                     a lead hands over, for skills/heel-watch/handover.sh
 //!     heel tell-agent <agent> <text>            tells it that, for skills/heel-watch/tell-agent.sh
 //!     heel wait-agent <agent> <words>...        waits until its turn is over, for skills/heel-watch/wait-agent.sh
@@ -35,6 +35,7 @@
 //!     heel start-worker <words>...              a lead's worker, for skills/heel-kickoff/start-worker.sh
 //!     heel review <words>...                    what a reviewer reads, and its verdict, for skills/heel-review/review.sh
 //!     heel review-hook                          ends a review in Claude Code, for skills/heel-review/hook.sh
+//!     heel reviewing [<word>]                   says that nobody has to call that any more, for reviewing.sh there
 //!     heel sweep <words>...                     which topics are finished, and their removal, for
 //!                                               skills/heel-cleanup/sweep.sh
 //!     heel sweep-loop.sh <words>...             the same every hour, for skills/heel-cleanup/sweep-loop.sh
@@ -237,6 +238,7 @@ fn main() {
         ["may-merge", ref words @ ..] => may_merge::run(words),
         ["review", ref words @ ..] => review::run(words),
         ["review-hook"] => review::hook(),
+        ["reviewing", ref words @ ..] => review::around(words),
         ["start-lead", ref words @ ..] => lead::run(words),
         ["start-worker", ref words @ ..] => start::worker(words),
         ["sweep", ref words @ ..] => sweep::run(words),

@@ -161,7 +161,7 @@ changed = changes(sys.argv[1]) & changes(sys.argv[2])
 # The tests in Rust run the scripts too: those in dashboard/tests/real/ and program/. What bin/installed.sh and lock.sh say is in Rust
 # too, and its tests hold both to the same. And dashboard/tests/sources/ reads them all.
 programs = r"dashboard/((src|tests)/.*|Cargo\..*|rustfmt\.toml)|agents/.*\.rs"
-scripts = r"(dashboard|agents|bin)/[^/]+\.sh|bin/heel|skills/.*\.sh|install\.sh"
+scripts = r"(dashboard|agents|bin)/[^/]+\.sh|bin/heel|skills/.*\.sh|install\.sh|tests/(fakes/.*|stand-in\.sh)"
 if any(re.fullmatch(programs, path) or os.path.isdir("dashboard/tests") and re.fullmatch(scripts, path) for path in changed):
     print("rust")
 lines = []

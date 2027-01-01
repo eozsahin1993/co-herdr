@@ -247,8 +247,9 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             return state.files.has("no-ps").then_some(Err(Why::NotThere));
         }
         assert!(state.breaks != command, "it breaks off here");
+        // What goes on for ever would hold up the test for ever.
         state.asked += 1;
-        assert!(state.asked < 10_000, "it goes on for ever"); // and so would the test
+        assert!(state.asked < 10_000, "it goes on for ever");
         if matches!(command, "git" | "gh" | "herdr") && state.fails(&format!("{command} {}", args.join(" "))) {
             return Some(Ok(End { status: Some(if command == "git" { 128 } else { 1 }), ..End::default() }));
         }

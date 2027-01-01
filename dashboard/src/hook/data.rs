@@ -2,10 +2,11 @@
 //! for the branch, and what is written down. It's also what writes that, and what tells herdr.
 
 use super::logic::{after, along, as_one, event, is_sent_back, may_owe, read, words, Event, Then, Who, Word};
-use crate::ask::{git, herdr, path_of, run_on, turns};
+use crate::ask::turns::{self, Since};
+use crate::ask::{git, herdr, path_of, run_on};
 use crate::settings::{in_force, logic::catalog::Key};
 use crate::shared::turn::Role;
-use crate::time::{now, pause};
+use crate::time::pause;
 use crate::{clone, known_data};
 use serde_json::{Deserializer, Value};
 use std::io::{self, Read};
@@ -25,6 +26,8 @@ pub struct Hook {
     pub pid: Option<i64>,
     /// $HEEL_WORKER.
     pub role: Role,
+    /// When it happened.
+    pub since: Since,
     /// How long after its start `begun` looks at it: herdr's own hook has to be through by then.
     pub pause: Duration,
     /// What one that is sent back is told.
@@ -34,17 +37,20 @@ pub struct Hook {
 }
 
 impl Hook {
-    /// As it's called now.
-    pub fn called(note: String, kept: fn(&[Word]) -> String) -> Self {
+    /// As it's called now. `mark` is what the name of the mark ends with that hook.sh has left for it, if it did.
+    pub fn called(mark: Option<&str>, note: String, kept: fn(&[Word]) -> String) -> Self {
         let set = |name| env::var(name).ok().filter(|value| !value.is_empty());
+        let file = env::var_os("TURN_FILE").filter(|file| !file.is_empty()).map(PathBuf::from);
+        let since = file.as_ref().zip(mark).map_or_else(Since::now, |(file, mark)| Since::mark(file, mark));
         let mut input = vec![];
         let _ = io::stdin().read_to_end(&mut input);
         Hook {
             input: String::from_utf8_lossy(&input).into_owned(),
-            file: env::var_os("TURN_FILE").filter(|file| !file.is_empty()).map(PathBuf::from),
+            file,
             start: words(&set("TURN_START").unwrap_or_default()),
             pid: set("CLAUDE_PID").and_then(|pid| pid.parse().ok()),
             role: if set("HEEL_WORKER").is_some() { Role::Worker } else { Role::Lead },
+            since,
             pause: pause("TURN_BEGUN_AFTER", 2),
             note,
             kept,
@@ -97,16 +103,19 @@ impl Hook {
             began: self.pid.and_then(turns::started).unwrap_or_default(),
         };
         let over = if let Event::Over(over) = &event { Some(over) } else { None };
+        self.since.comes_next(file);
         // git is asked only if the rest of it is so, and before the file is locked.
-        let may = |over| self.role == Role::Lead && turns::notes(file).record().is_some_and(|record| may_owe(record, over));
+        let may = |over| {
+            self.role == Role::Lead && turns::notes_at(file, &self.since).record().is_some_and(|record| may_owe(record, over))
+        };
         let head = over.filter(|over| may(over)).and_then(|_| unheld(file));
         let (mut goes_on, mut given) = (false, vec![]);
-        let written = turns::change(file, |record| {
+        let written = turns::change_at(file, &self.since, |record| {
             goes_on = over.zip(head.as_deref()).is_some_and(|(over, head)| is_sent_back(record, over, head));
             if goes_on {
                 record.asked = Some(record.turn.as_ref().and_then(|turn| turn.n).unwrap_or(1));
             } else {
-                given = after(record, &who, input["session_id"].as_str(), &event, now());
+                given = after(record, &who, input["session_id"].as_str(), &event, self.since.at);
             }
         });
         match written {
@@ -133,6 +142,11 @@ impl Hook {
         if let Some(file) = self.file.as_ref().filter(|_| !begun) {
             turns::unknown(file);
         }
+    }
+
+    /// What it couldn't write down has a mark of its own by now.
+    pub fn is_through(&self) {
+        self.since.is_through();
     }
 
     /// Beside a session that has just begun: herdr is told how to start it again, and one that a restart has cut off goes on.

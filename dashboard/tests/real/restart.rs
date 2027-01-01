@@ -17,7 +17,7 @@ fn begun(c: &Check, source: &str) -> i32 {
 }
 
 /// What that agent was started with.
-fn settings(c: &Check, agent: &str) -> Value {
+pub fn settings(c: &Check, agent: &str) -> Value {
     let calls = c.text("fake/calls");
     let call = calls.lines().find(|call| call.starts_with(&format!("herdr agent start {agent} ")));
     let given = call.unwrap_or_else(|| panic!("{agent} wasn't started: {calls}")).split_once(" --settings ").unwrap().1;

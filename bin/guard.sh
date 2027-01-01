@@ -17,32 +17,25 @@
 #
 # The program does it: dashboard/src/guard/.
 set -uo pipefail
-case ${BASH_SOURCE[0]} in
-  */*) dashboard="${BASH_SOURCE[0]%/*}/../dashboard" ;;
-  *) dashboard="../dashboard" ;;
-esac
+case ${BASH_SOURCE[0]} in */*) here=${BASH_SOURCE[0]%/*} ;; *) here=. ;; esac
 
 # guards <program>: gives it the call, and Claude its answer. Fails if it can't do that, such as one from before the guard was in it.
 # ulimit: seconds of work, so that a command that sends it round in circles never holds a coordinator up.
 guards() { [[ -f $1 && -x $1 ]] && (ulimit -t 3; exec "$1" guard 2>/dev/null); }
 
 # Claude waits for this before each tool. So if there is only one program, as wherever fetch.sh gets it, that one does it: to work out
-# which one belongs to this commit, as binary.sh does, takes longer than all the rest. After a `git pull` that changed the program, the
-# one from before holds the coordinator to its role until the new one has come. fetch.sh removes it only then.
-all=("$dashboard"/bin/heel-*)
+# which one belongs to this commit, as binary.sh does, takes longer than all the rest. After a `git pull` that changed the program, that
+# is the one from before, until the new one has come.
+all=("$here"/../dashboard/bin/heel-*)
 if [[ ${#all[@]} -eq 1 ]] && guards "${all[0]}"; then exit 0; fi
 
-# There are several, as in a clone that builds its own, or none that can do it.
+# There are several, as in a clone that builds its own, or none that can do it. With none at all, as after an update from a Heel whose
+# program didn't know this yet, each tool runs until the new one has come: a coordinator can't be held up for that long.
 # shellcheck source=dashboard/binary.sh
-if source "$dashboard/binary.sh" 2>/dev/null; then
+if source "$here/../dashboard/binary.sh" 2>/dev/null; then
   if [[ -x $program ]]; then guards "$program"; exit 0; fi  # never 2, which refuses the tool
   fetch_later
 fi
-# Until that has come, the newest that can do it. One that can't hasn't read anything yet.
-while [[ ${#all[@]} -gt 0 ]]; do
-  newest=""
-  for at in "${!all[@]}"; do [[ -n $newest && ! ${all[at]} -nt ${all[newest]} ]] || newest=$at; done
-  if guards "${all[newest]}"; then exit 0; fi
-  unset "all[newest]"
-done
+# shellcheck source=bin/before.sh
+source "$here/before.sh" 2>/dev/null && from_before guards
 exit 0

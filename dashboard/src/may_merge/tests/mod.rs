@@ -1,5 +1,7 @@
 //! What may-merge.sh goes by, and how it says it. What it finds in a repository, with the reviews and the CI runs, is in
-//! tests/test-may-merge.sh, with the real git.
+//! found.rs, and with the real git in dashboard/tests/real/may_merge.rs.
+
+mod found;
 
 use super::logic::{
     by_answers, by_talks, by_their_word, by_unread, earlier_names, maybe_leads, not_green, told, works_at_push, If, No,
@@ -151,7 +153,7 @@ fn a_workflow_works_at_the_push_if_one_lately_did() {
     assert!(!works(&[("v1", "c1", "push")]) && !works(&[]));
 }
 
-/// The rest of what it says is in tests/test-may-merge.sh.
+/// The rest of what it says is in found.rs.
 #[test]
 fn it_says_what_to_do() {
     let head = "0123456789abcdef";
