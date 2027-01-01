@@ -20,14 +20,20 @@ fn new() -> Check {
     c
 }
 
-/// What Claude Code gets back for that. The hook never fails, and never takes long: one that went round in circles would be stopped
-/// after three seconds of work, and say nothing.
+/// What Claude Code gets back for that. The hook never fails.
 #[track_caller]
 fn hook(c: &Check, given: &str, words: &[&str]) -> String {
-    let began = Instant::now();
     c.with(given, words);
-    assert!(began.elapsed() < Duration::from_secs(3), "it takes too long, for: {given}");
     c.out()
+}
+
+/// And never takes long: if it went round in circles, it would be stopped after three seconds of work, and say nothing.
+#[track_caller]
+fn soon(c: &Check, given: &str) -> String {
+    let began = Instant::now();
+    let answer = hook(c, given, &[GUARD]);
+    assert!(began.elapsed() < Duration::from_secs(3), "it takes too long, for: {given}");
+    answer
 }
 
 fn call(tool: &str, folder: &str, input: Value) -> String {
@@ -55,13 +61,13 @@ fn why(answer: &str) -> String {
 
 #[track_caller]
 fn refuses(c: &Check, given: &str, part: &str) {
-    let why = why(&hook(c, given, &[GUARD]));
+    let why = why(&soon(c, given));
     assert!(why.contains(part), "{why}");
 }
 
 #[track_caller]
 fn allows(c: &Check, given: &str) {
-    assert_eq!(hook(c, given, &[GUARD]), "", "refused: {given}");
+    assert_eq!(soon(c, given), "", "refused: {given}");
 }
 
 #[test]
@@ -144,6 +150,7 @@ impl Programs<'_> {
 
     /// Another one, that says this. So many days old, or to come.
     fn says(&self, name: &str, script: &str, days: i64) {
+        let _ = fs::remove_file(self.at(name)); // it may be a link to the one that cargo built
         self.0.script(&format!("../heel/dashboard/bin/heel-{name}"), &format!("#!/usr/bin/env bash\n{script}\n"));
         let day = |n: i64| Duration::from_secs(n.unsigned_abs() * 24 * 60 * 60);
         let now = SystemTime::now();
@@ -169,12 +176,14 @@ fn without_the_program_the_one_from_before_does_it() {
     let c = new();
     let all = Programs(&c);
     let (change, own) = (runs("rm a"), PathBuf::from(c.is_set("HEEL")));
-    let refuses = || refuses(&c, &change, "heel-kickoff");
+    // Without a limit on the time, as nobody promises one while it looks for a program.
+    let refuses = || assert!(why(&hook(&c, &change, &[GUARD])).contains("heel-kickoff"));
+    let allows = || assert_eq!(hook(&c, &change, &[GUARD]), "");
     c.script("../heel/dashboard/fetch.sh", &format!("#!/usr/bin/env bash\necho x >>'{}'\n", c.at("fetched")));
     // There is none at all.
     let before = c.at("before");
     fs::rename(&own, &before).unwrap();
-    allows(&c, &change);
+    allows();
     all.is_asked_for();
     // Only one from before.
     fs::hard_link(&before, all.at("000000000000")).unwrap();
@@ -203,14 +212,14 @@ fn without_the_program_the_one_from_before_does_it() {
     fs::remove_dir(all.at("333333333333")).unwrap();
     // One from before that doesn't know it lets it through, and says nothing.
     all.says("000000000000", r#"echo "usage: heel report" >&2; exit 2"#, -1);
-    allows(&c, &change);
+    allows();
     all.is_asked_for();
     // None may take longer than a few seconds.
     all.says("000000000000", "ulimit -t", -1);
     assert_eq!(hook(&c, &change, &[GUARD]), "3");
     // Nor is anything refused by the one of this commit if that fails.
     all.says(own.file_name().unwrap().to_str().unwrap().strip_prefix("heel-").unwrap(), "exit 2", 0);
-    allows(&c, &change);
+    allows();
     fs::remove_file(&own).unwrap();
     // However it's called.
     fs::hard_link(&before, &own).unwrap();
