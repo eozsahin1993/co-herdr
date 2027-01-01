@@ -65,7 +65,7 @@ fn update(path: &str, words: &[&str], said: &mut Said) -> Result<(), Stop> {
     let mut update = Update { clone, said };
     let (coming, tag) = match follow {
         Follow::Main => (update.goes_to_main(branch.as_deref())?, None),
-        Follow::Releases => (None, Some(update.goes_to_release()?)),
+        Follow::Releases => (None, Some(update.goes_to_release(branch.is_none())?)),
     };
     let linked = update.links_in(follow);
     said.adds(view::done(&before, &version::of(path), coming, tag.as_deref()));
@@ -120,14 +120,16 @@ impl Update<'_> {
         let fetched = self.clone.fetches();
         self.or_dies(fetched, || view::cant_update_main(path))?;
         let New { commit, coming } = self.newest()?;
-        let has_main = self.clone.has_main_at(&commit);
-        self.or_dies(has_main, || view::cant_switch_to_main(path))?;
-        if branch != Some("main") {
-            let there = self.clone.goes_to_main();
+        if branch == Some("main") {
+            let moved = self.clone.moves_main_to(&commit);
+            self.or_dies(moved, || view::cant_update_main(path))?;
+        } else {
+            if self.clone.has_own_main(&commit) {
+                return Err(dies(view::has_own_main(path)));
+            }
+            let there = self.clone.goes_to_main_at(&commit);
             self.or_dies(there, || view::cant_switch_to_main(path))?;
         }
-        let moved = self.clone.moves_main_to(&commit);
-        self.or_dies(moved, || view::cant_update_main(path))?;
         Ok(coming)
     }
 
@@ -168,11 +170,14 @@ impl Update<'_> {
         }
     }
 
-    /// The tag that it's at then.
-    fn goes_to_release(&mut self) -> Result<String, Stop> {
+    /// The tag that it's at then. `on_none`: whether it's on no branch now.
+    fn goes_to_release(&mut self, on_none: bool) -> Result<String, Stop> {
         let path = self.clone.path;
         let tag = version::data::latest_release().map_err(|_| dies(view::CANT_ASK))?;
         let tag = tag.ok_or_else(|| dies(view::NO_RELEASE))?;
+        if on_none && !self.clone.is_kept_without(&tag).unwrap_or(false) {
+            return Err(dies(view::on_no_branch(path)));
+        }
         let got = self.clone.gets_tag(&tag);
         self.or_dies(got, || view::cant_switch(path, &tag))?;
         if let Got::NotYet(why) | Got::Cant(why) = self.gets_program_of(&format!("refs/tags/{tag}"))? {

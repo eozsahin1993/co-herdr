@@ -52,12 +52,18 @@ pub fn cant_update_main(clone: &str) -> String {
     format!("couldn't update main in {clone}: see above")
 }
 
+pub fn has_own_main(clone: &str) -> String {
+    format!(
+        "main in {clone} has commits that GitHub's main hasn't, so nothing was changed. To see them: git -C {clone} log origin/main..main"
+    )
+}
+
 pub fn cant_switch(clone: &str, to: &str) -> String {
     format!("couldn't switch {clone} to {to}: see above")
 }
 
 pub fn cant_switch_to_main(clone: &str) -> String {
-    format!("couldn't switch {clone} to main")
+    format!("couldn't switch {clone} to main: see above")
 }
 
 // --- How it went ---

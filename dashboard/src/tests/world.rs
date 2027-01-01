@@ -674,7 +674,7 @@ impl State {
             }
             ["fetch", ..] if self.files.has("offline") => Some(Said::fails(128, "fatal: unable to access GitHub")),
             ["fetch", ..] => Some(Said::nothing()),
-            ["-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", tag] => {
+            ["-c", "advice.detachedHead=false", "checkout", "--quiet", "--no-overwrite-ignore", "--detach", tag] => {
                 self.files.remove("clone-on");
                 self.files.put("clone-tags", &format!("{}\n", tag.strip_prefix("refs/tags/")?));
                 Some(Said::nothing())

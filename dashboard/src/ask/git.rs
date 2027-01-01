@@ -321,11 +321,20 @@ impl At<'_> {
         self.run_to_its_end(&["fetch", "--quiet", "--force", "origin", &format!("{name}:{name}")]).map(drop)
     }
 
-    /// The same, and goes to it.
+    /// The same, and goes to it. Not over a file of the user's, also not one that git ignores.
     pub fn goes_to_tag(&self, tag: &str) -> Result<()> {
         self.gets_tag(tag)?;
         let name = format!("refs/tags/{tag}");
-        self.run_to_its_end(&["-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", &name]).map(drop)
+        let how = ["-c", "advice.detachedHead=false", "checkout", "--quiet", "--no-overwrite-ignore", "--detach", &name];
+        self.run_to_its_end(&how).map(drop)
+    }
+
+    /// What the remote has under that tag right now, and None if it has none.
+    pub fn tag_at_remote(&self, tag: &str) -> Result<Option<String>> {
+        let name = format!("refs/tags/{tag}");
+        let there = self.run_to_its_end(&["ls-remote", "--tags", "origin", &name])?;
+        let mut all = there.lines().filter_map(|line| line.split_once('\t'));
+        Ok(all.find(|(_, its)| *its == name).map(|(commit, _)| commit.to_owned()))
     }
 
     /// How many commits the later one has that the earlier one hasn't.

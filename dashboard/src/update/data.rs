@@ -3,8 +3,8 @@
 use super::logic::{self, builds, Builds, Commit, Got};
 use crate::ask::{self, git};
 use crate::system;
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 const RUNS: &str =
     "https://api.github.com/repos/eozsahin1993/herdr-heel/actions/workflows/panes.yml/runs?branch=main&per_page=50";
@@ -35,6 +35,16 @@ impl<'a> Clone<'a> {
     /// Whether what it's at is on a branch, here or at GitHub, or has a tag, so that it isn't lost once something else is checked out.
     pub fn is_kept(&self) -> ask::Result<bool> {
         Ok(!self.git.run_to_its_end(&["for-each-ref", "--count=1", "--contains", "HEAD"])?.is_empty())
+    }
+
+    /// The same once that tag is what the remote has under the name, which it can have given to another commit than the user.
+    pub fn is_kept_without(&self, tag: &str) -> ask::Result<bool> {
+        let name = format!("refs/tags/{tag}");
+        let by = self.git.run_to_its_end(&["for-each-ref", "--format=%(refname)", "--contains", "HEAD"])?;
+        if by.lines().any(|by| by != name) {
+            return Ok(true);
+        }
+        Ok(!by.is_empty() && self.git.tag_at_remote(tag)? == self.git.commit(&name))
     }
 
     pub fn commit(&self, name: &str) -> Option<String> {
@@ -83,20 +93,21 @@ impl<'a> Clone<'a> {
         builds(&serde_json::from_str(&runs).ok()?, &new)
     }
 
-    /// A main, if there is none. Else git would make one at origin/main, once it's gone to.
-    pub fn has_main_at(&self, commit: &str) -> ask::Result<()> {
-        if self.git.commit(MAIN).is_some() {
-            return Ok(());
-        }
-        self.git.run(&["branch", "--quiet", "main", commit]).map(drop)
+    /// Whether main here has commits that this one hasn't.
+    pub fn has_own_main(&self, commit: &str) -> bool {
+        self.git.commit(MAIN).is_some() && !self.git.is_in(MAIN, commit)
     }
 
-    pub fn goes_to_main(&self) -> ask::Result<()> {
-        self.git.run_to_its_end(&["checkout", "--quiet", "main"]).map(drop)
+    /// From anything else that is checked out. Main moves before it's gone to: else that would be the one from long ago for a moment, and
+    /// for good if the next step failed. Nor would a main that isn't there yet be at the right commit. Never over a file of the user's.
+    pub fn goes_to_main_at(&self, commit: &str) -> ask::Result<()> {
+        self.git.run(&["branch", "--quiet", "--no-track", "--force", "main", commit])?;
+        self.git.run_to_its_end(&["checkout", "--quiet", "--no-overwrite-ignore", "main"]).map(drop)
     }
 
+    /// With main checked out.
     pub fn moves_main_to(&self, commit: &str) -> ask::Result<()> {
-        self.git.run_to_its_end(&["merge", "--quiet", "--ff-only", commit]).map(drop)
+        self.git.run_to_its_end(&["merge", "--quiet", "--no-overwrite-ignore", "--ff-only", commit]).map(drop)
     }
 
     // --- The releases ---
@@ -119,12 +130,23 @@ impl<'a> Clone<'a> {
         if its.is_some() && its == self.commit("HEAD") {
             return Got::It;
         }
-        // Where nothing can be written, install.sh says so.
-        let Some(next) = Next::new(&bin) else { return Got::It };
+        if !self.has_program_at(version) {
+            return Got::It;
+        }
+        let next = match Next::new(&bin) {
+            Ok(next) => next,
+            Err(error) => return Got::Cant(format!("nothing can be written to {}: {error}", bin.display())),
+        };
         self.unpacks_and_gets(version, &next.0, &bin).unwrap_or_else(|failed| {
             let said = failed.why.to_string();
             Got::Cant(if said.is_empty() { failed.to_string() } else { said })
         })
+    }
+
+    /// Whether it's one from after its settings had moved into a program. It has if git can't say.
+    fn has_program_at(&self, version: &str) -> bool {
+        let file = "dashboard/settings-program.sh";
+        self.git.run(&["ls-tree", "--name-only", version, "--", file]).map_or(true, |found| !found.trim().is_empty())
     }
 
     fn unpacks_and_gets(&self, version: &str, next: &Path, bin: &Path) -> ask::Result<Got> {
@@ -133,9 +155,6 @@ impl<'a> Clone<'a> {
         let how = ["archive", "--format=tar", "-o", &tar.to_string_lossy(), version, "dashboard", "agents"];
         self.git.run_to_its_end(&how)?;
         ask::run_to_its_end("tar", &["-xf", &tar.to_string_lossy(), "-C", &folder])?;
-        if !next.join("dashboard/settings-program.sh").exists() {
-            return Ok(Got::It); // a version from before
-        }
         let which = "source \"$0\" && printf %s \"$program\"";
         let program = ask::run("bash", &["-c", which, &format!("{folder}/dashboard/binary.sh")])?;
         let place = bin.join(Path::new(&program).file_name().unwrap_or_default());
@@ -143,7 +162,8 @@ impl<'a> Clone<'a> {
             return Ok(Got::It);
         }
         let fetch = format!("{folder}/dashboard/fetch.sh");
-        let end = ask::end_tied("env", &["HEEL_RAN=heel update", &fetch])?;
+        // Not by `env`, which takes a path with a `=` in it for one more variable.
+        let end = ask::end_tied("bash", &["-c", "HEEL_RAN='heel update' exec \"$0\"", &fetch])?;
         let got = logic::got(end.status, &format!("{}{}", String::from_utf8_lossy(&end.out), end.words));
         if end.status == Some(0) {
             if let Err(error) = fs::rename(&program, &place) {
@@ -158,9 +178,9 @@ impl<'a> Clone<'a> {
 struct Next(PathBuf);
 
 impl Next {
-    fn new(bin: &Path) -> Option<Self> {
-        fs::create_dir_all(bin).ok()?;
-        system::new_folder(bin, "next.").ok().map(Next)
+    fn new(bin: &Path) -> io::Result<Self> {
+        fs::create_dir_all(bin)?;
+        system::new_folder(bin, "next.").map(Next)
     }
 }
 
