@@ -50,10 +50,6 @@ pub fn read(name: &str) -> Result<Option<String>> {
     }
 }
 
-fn is(name: &str, content: &str) -> bool {
-    fs::read(path(name)).is_ok_and(|now| text(&now) == content)
-}
-
 fn may(name: &str, what: libc::c_int) -> bool {
     std::ffi::CString::new(bytes(name)).is_ok_and(|name| {
         // SAFETY: a string that ends with a zero, which access() only reads.
@@ -235,14 +231,17 @@ impl Files {
         let _calm = Calm::new();
         fs::create_dir_all(path(folder(&to))).map_err(|_| format!("can't write in {}, so nothing was changed", folder(&to)))?;
         let half = format!("{to}.new-{}", std::process::id());
+        let old = format!("{half}.old");
         let clear = |done: Result<bool>| {
-            let _ = fs::remove_file(path(&half));
+            let _ = (fs::remove_file(path(&half)), fs::remove_file(path(&old)));
             done
         };
+        let failed = || clear(Err(format!("couldn't write beside {to}, so it stays as it is")));
+        let is = |name: &str, content: &str| fs::read(path(name)).is_ok_and(|now| text(&now) == content);
         let _ = clear(Ok(true)); // of a process that had the same number
                                  // Checked, as a full disk must not leave half a file.
         if self.fill(&to, &half, content, before.is_some()).is_err() || !is(&half, content) {
-            return clear(Err(format!("couldn't write beside {to}, so it stays as it is")));
+            return failed();
         }
         let Some(before) = before else {
             self.others(name, true);
@@ -254,44 +253,51 @@ impl Files {
                 Err(_) => clear(Err(format!("couldn't write {to}, so it stays as it is"))),
             };
         };
-        clear(self.change(name, &to, before, || fs::rename(path(&half), path(&to))))
-    }
-
-    /// Take a file away that this one made, in the same way: false if it's no longer what `before` says. A link to it stays.
-    fn take_back(&self, name: &str, before: &str) -> Result<bool> {
-        let to = target_of(name)?;
-        let _calm = Calm::new();
-        self.change(name, &to, before, || fs::remove_file(path(&to)))
-    }
-
-    /// Do that with the file `to`, which `name` is or leads to, if it's still what `before` says.
-    fn change(&self, name: &str, to: &str, before: &str, work: impl Fn() -> std::io::Result<()>) -> Result<bool> {
-        let old = format!("{to}.new-{}.old", std::process::id());
-        let clear = |done: Result<bool>| {
-            let _ = fs::remove_file(path(&old));
-            done
-        };
-        let _ = clear(Ok(true));
         // The old one keeps a second name for a moment, so that what someone writes in it right between the look and the move
         // is seen too, and then the old one comes back.
-        if fs::hard_link(path(to), path(&old)).is_err() && fs::copy(path(to), path(&old)).is_err() {
-            return clear(Err(format!("couldn't write beside {to}, so it stays as it is")));
+        if fs::hard_link(path(&to), path(&old)).is_err() && fs::copy(path(&to), path(&old)).is_err() {
+            return failed();
         }
         self.others(name, true);
-        if !is(to, before) {
+        if !is(&to, before) {
             return clear(Ok(false));
         }
         self.others(name, false);
-        if work().is_err() {
+        if fs::rename(path(&half), path(&to)).is_err() {
             return clear(Err(format!("couldn't write {to}, so it stays as it is")));
         }
         if !is(&old, before) {
-            return match fs::rename(path(&old), path(to)) {
+            return match fs::rename(path(&old), path(&to)) {
                 Ok(()) => Ok(false),
                 Err(_) => Err(format!("couldn't put {to} back as it was: that is in {old}")),
             };
         }
         clear(Ok(true))
+    }
+
+    /// Take a file away that this one has made, if it's still what `before` says, and else leave it. A link to it stays.
+    fn take_back(&self, name: &str, before: &str) -> Result<()> {
+        let to = target_of(name)?;
+        let _calm = Calm::new();
+        let is = |name: &str| fs::read(path(name)).is_ok_and(|now| text(&now) == before);
+        self.others(name, true);
+        if !is(&to) {
+            return Ok(());
+        }
+        self.others(name, false);
+        // First it's only moved: someone may have written there since the look, or have put another file there.
+        let old = format!("{to}.new-{}.old", std::process::id());
+        fs::rename(path(&to), path(&old)).map_err(|_| format!("couldn't take {to} away"))?;
+        if !is(&old) {
+            // Never over one that is there again. Some disks know no second names: there it's moved.
+            let back = fs::hard_link(path(&old), path(&to));
+            let is_moved = || fs::rename(path(&old), path(&to)).is_ok();
+            if back.is_err_and(|error| error.kind() == ErrorKind::AlreadyExists || !is_moved()) {
+                return Err(format!("couldn't put {to} back as it was: that is in {old}"));
+            }
+        }
+        let _ = fs::remove_file(path(&old));
+        Ok(())
     }
 
     /// Write it to `half`, a new file that anyone may read or write who may do so with `to`.
@@ -416,11 +422,10 @@ impl Files {
             return Ok(Some(format!("{did}. As it was: {backup}")));
         }
         // All of it is still in that file, and would be in the notes twice after the next time.
-        if let Some(mine) = mine {
-            match base {
-                Some(base) => self.put(&self.notes, &base, Some(&mine))?,
-                None => self.take_back(&self.notes, &mine)?,
-            };
+        match (mine, base) {
+            (Some(mine), Some(base)) => drop(self.put(&self.notes, &base, Some(&mine))?),
+            (Some(mine), None) => self.take_back(&self.notes, &mine)?,
+            (None, _) => {}
         }
         Err(format!("{own} keeps changing, so it wasn't tidied up"))
     }

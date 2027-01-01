@@ -1278,6 +1278,35 @@ fn a_move_that_gives_up_leaves_the_notes_as_they_were() {
     }
 }
 
+/// In the file itself, or as an editor does, which puts a new one in its place. Right before the last look at it, or right after.
+#[test]
+fn a_move_that_gives_up_leaves_what_someone_else_noted() {
+    for (moment, by_an_editor) in [(true, false), (false, false), (false, true)] {
+        let mut app = App::new();
+        app.write(&app.file(), "# app\n\n- Merge: me\n- a rule\n");
+        let (file, notes, mut count) = (app.file(), app.notes(), 0);
+        let wrong = app.tidy_with(move |name, first| {
+            if name == file && first {
+                count += 1;
+                fs::write(&file, format!("# app\n\n- Merge: me\n- a rule\n- rule {count}\n")).unwrap();
+            } else if name == notes && count == TRIES && first == moment {
+                let text = fs::read_to_string(&notes).unwrap() + "- a rule of theirs\n";
+                let to = if by_an_editor { format!("{notes}~") } else { notes.clone() };
+                fs::write(&to, text).unwrap();
+                fs::rename(&to, &notes).unwrap();
+            }
+        });
+        assert!(matches!(wrong, Some(Wrong::Said(why)) if why.contains("keeps changing")));
+        assert_eq!(app.read(&app.notes()).matches("- a rule of theirs").count(), 1, "{moment} {by_an_editor}");
+        let folder = fs::read_dir(Path::new(&app.notes()).parent().unwrap()).unwrap();
+        assert_eq!(folder.count(), 1, "something else is left there");
+        app.passes("tidy");
+        for rule in ["a rule", "a rule of theirs", &format!("rule {TRIES}")] {
+            assert!(app.noted().lines().any(|line| line.strip_prefix("- ") == Some(rule)), "{rule}: {}", app.noted());
+        }
+    }
+}
+
 /// Right before the look at them, or right after it. Or they make the file just now.
 #[test]
 fn a_move_tries_again_when_someone_writes_in_the_notes() {
