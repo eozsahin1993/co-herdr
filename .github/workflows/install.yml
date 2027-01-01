@@ -58,6 +58,9 @@ jobs:
           'tests/terminal.py'
           'tests/test-get.sh'
           'dashboard/tests/program/init.rs'
+          'dashboard/tests/program/layout.rs'
+          'dashboard/tests/program/home.rs'
+          'dashboard/tests/program/terminal.rs'
           '.github/workflows/install.yml'
       - id: tried
         run: tools/run.sh tried

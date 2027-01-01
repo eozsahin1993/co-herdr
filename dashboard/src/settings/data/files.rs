@@ -6,6 +6,7 @@
 //!     backup/                       files as they were before `tidy` or `carry` changed them
 //!     state/said-color              the files with a color from before that can't be written, as `carry` last said it
 //!     state/settings.lock           a link to the number of the process that writes, as older versions of Heel have it too
+//!     <one of them>.new-<process>   it's just being written. Else its process was killed, or a message names it: see `clear_up`
 //!
 //! They are the user's: some are links into a repo of theirs, and an editor or another tool that knows no lock can write
 //! in them at any time. So each is changed as a whole and only if it's still what was read, and a link stays one.
@@ -19,7 +20,7 @@ use crate::system::Calm;
 use std::ffi::{CString, OsString};
 use std::io::{Error, ErrorKind, Write};
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
@@ -134,16 +135,48 @@ fn beside(to: &str) -> String {
     (1..).map(name).find(|name| fs::symlink_metadata(path(name)).is_err()).expect("one of them is free")
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What this thread finds beside a file has been there for long.
+    pub static IS_LATER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Nothing has been done with that file for an hour. By the time of its last change, which nobody can set and `cp -p` doesn't copy. That
+/// its process is gone says it for this computer only: another one, or a container, may have the same files and be writing just now.
+fn is_old(found: &fs::Metadata) -> bool {
+    #[cfg(test)]
+    if IS_LATER.get() {
+        return true;
+    }
+    let now = std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |since| since.as_secs());
+    i64::try_from(now).is_ok_and(|now| now - found.ctime() > 60 * 60)
+}
+
+/// The files with such a name beside that one whose process is surely gone.
+fn left_beside(to: &str) -> Vec<String> {
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|digit| digit.is_ascii_digit());
+    let is_left = |name: &String| {
+        let Some(rest) = name.strip_prefix(to).and_then(|rest| rest.strip_prefix(".new-")) else { return false };
+        let (process, number) = rest.split_once('.').unwrap_or((rest, "1"));
+        let is_file = || fs::symlink_metadata(path(name)).is_ok_and(|found| found.is_file() && is_old(&found));
+        is_number(process) && is_number(number) && is_gone(std::path::Path::new(process)) && is_file()
+    };
+    let Ok(all) = fs::read_dir(path(folder(to))) else { return Vec::new() };
+    all.flatten().map(|one| format!("{}/{}", folder(to), text(&one.file_name().into_vec()))).filter(is_left).collect()
+}
+
 /// Why a file didn't get its new content.
 struct Failed {
     why: String,
     /// What was there before isn't at its place any more, but in the file that `why` names.
     is_gone: bool,
+    /// Someone has taken the file away or changed it, so it may be only that.
+    is_changed: bool,
 }
 
 impl From<String> for Failed {
     fn from(why: String) -> Self {
-        Failed { why, is_gone: false }
+        Failed { why, is_gone: false, is_changed: false }
     }
 }
 
@@ -328,9 +361,19 @@ impl Files {
         };
         let is = |name: &str, content: &str| fs::read(path(name)).is_ok_and(|now| text(&now) == content);
         // Checked, as a full disk must not leave half a file.
-        if self.fill(&to, &new, content, before.is_some()).is_err() || !is(&new, content) {
-            clear(&new);
-            return Err(format!("couldn't write beside {to}, so it stays as it is").into());
+        let is_filled = || {
+            #[cfg(test)]
+            self.others(&format!("copies {to}"), true);
+            let is_it = self.fill(&to, &new, content, before.is_some()).is_ok() && is(&new, content);
+            if !is_it {
+                clear(&new);
+            }
+            is_it
+        };
+        // Twice, as the file may have been away only then.
+        if !is_filled() && !is_filled() {
+            let why = format!("couldn't write beside {to}, so it stays as it is");
+            return Err(Failed { why, is_gone: false, is_changed: before.is_some_and(|before| !is(&to, before)) });
         }
         let Some(before) = before else {
             self.others(name, true);
@@ -364,7 +407,8 @@ impl Files {
         }
         // Someone has written there right between the look and the move, so theirs comes back.
         self.others(&old, false);
-        let gone = |_| Failed { why: format!("couldn't put {to} back as it was: that is in {old}"), is_gone: true };
+        let gone =
+            |_| Failed { why: format!("couldn't put {to} back as it was: that is in {old}"), is_gone: true, is_changed: false };
         let ours = change_places(&old, &to).map_err(gone)?;
         // And if someone has written in the new one before that, it isn't for this one to say how the two belong together.
         if !is(&ours, content) {
@@ -410,7 +454,8 @@ impl Files {
                 return Err(ErrorKind::Other.into());
             }
         }
-        let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).open(path(half))?;
+        // If the copy is gone by now, it fails: a new one would have other rights.
+        let mut file = fs::OpenOptions::new().write(true).create(!is_there).truncate(true).open(path(half))?;
         file.write_all(&bytes(content))?;
         // Else, after a power cut, the file could be there without its content, and the old one be gone. Not every disk can do that. But
         // some say only here that they're full.
@@ -431,15 +476,9 @@ impl Files {
 
     /// Keep a copy of a file with that content, never over an earlier one that differs. Gives its name.
     fn back_up(&self, name: &str, content: &str) -> Result<String> {
-        let to = if name == self.shared {
-            format!("{}/backup/settings", self.data)
-        } else {
-            let file = name.rsplit('/').next().unwrap_or(name);
-            format!("{}/backup/projects/{}", self.data, file.strip_suffix(".md").unwrap_or(file))
-        };
-        let failed = |_| format!("couldn't keep a copy of {name} in {}, so it stays as it is", folder(&to));
         for number in 1.. {
-            let backup = if number == 1 { format!("{to}.md") } else { format!("{to}.{number}.md") };
+            let backup = self.backup(name, number);
+            let failed = |_| format!("couldn't keep a copy of {name} in {}, so it stays as it is", folder(&backup));
             match read(&backup) {
                 Ok(Some(before)) if before == content => return Ok(backup),
                 Ok(None) if self.put(&backup, content, None).map_err(failed)? => return Ok(backup),
@@ -449,6 +488,43 @@ impl Files {
             }
         }
         unreachable!("one of them is free")
+    }
+
+    /// The name of its first copy, its second one and so on.
+    fn backup(&self, name: &str, number: usize) -> String {
+        let to = if name == self.shared {
+            format!("{}/backup/settings", self.data)
+        } else {
+            let file = name.rsplit('/').next().unwrap_or(name);
+            format!("{}/backup/projects/{}", self.data, file.strip_suffix(".md").unwrap_or(file))
+        };
+        if number == 1 {
+            format!("{to}.md")
+        } else {
+            format!("{to}.{number}.md")
+        }
+    }
+
+    /// Takes away what is left beside these files and their copies of one that was killed while it wrote, as by a kill -9. Only if the same
+    /// is in the file itself, or in a copy of it. Any other can have someone's words that are nowhere else, or is named in a message.
+    fn clear_up(&self) {
+        let clear = |name: &str, copies: &[String]| {
+            let Ok(to) = target_of(name) else { return };
+            for left in left_beside(&to) {
+                let Ok(content) = fs::read(path(&left)) else { continue };
+                let is_in = |name: &String| fs::read(path(name)).is_ok_and(|there| there == content);
+                if content.is_empty() || is_in(&to) || copies.iter().any(is_in) {
+                    let _ = fs::remove_file(path(&left));
+                }
+            }
+        };
+        for name in [&self.own, &self.shared] {
+            let copies = (1..).map(|number| self.backup(name, number)).take_while(|copy| path(copy).exists());
+            let copies: Vec<String> = copies.collect();
+            clear(name, &copies);
+            copies.iter().for_each(|copy| clear(copy, &[]));
+        }
+        clear(&self.notes, &[]);
     }
 
     // --- From older versions ---
@@ -463,6 +539,17 @@ impl Files {
         Ok((own, found))
     }
 
+    /// What is in the project's file. None if it isn't there or empty: an editor may be about to write it.
+    fn written(&self) -> Option<String> {
+        read(&self.own).ok().flatten().filter(|text| !text.is_empty())
+    }
+
+    /// Until it has.
+    fn waits_for(&self, name: &str) {
+        self.others(name, true);
+        thread::sleep(Duration::from_millis(50));
+    }
+
     /// What `tidy` would do, in words.
     pub fn would_tidy(&self) -> Result<Option<String>> {
         let words = || format!("would tidy up {}, and keep a copy in {}/backup/projects", self.own, self.data);
@@ -473,6 +560,7 @@ impl Files {
     /// that loses nothing wherever it stops, and that can be done again: first a copy, then the notes, and last the file
     /// itself, if it's still what was read. Gives what it did, None if there was nothing to do.
     pub fn tidy(&mut self) -> Result<Option<String>> {
+        self.clear_up();
         if self.lock.is_none() {
             if self.untidy()?.1.is_none() {
                 return Ok(None);
@@ -483,7 +571,14 @@ impl Files {
         self.move_out(&mut moved).map_err(|why| {
             // All of it is still in that file, and would be in the notes twice after the next time. But only the notes have it if the old
             // file couldn't come back, if someone took it away, or if it's done already.
-            let now = read(&self.own).ok().flatten();
+            let mut now = self.written();
+            for _ in 0..TRIES {
+                if now.is_some() || moved.mine.is_none() || moved.is_gone {
+                    break;
+                }
+                self.waits_for(&self.own);
+                now = self.written();
+            }
             let is_done = now.as_ref().zip(moved.done.as_ref()).is_some_and(|(now, (then, _))| now == then);
             let is_there = now.is_some() && !moved.is_gone && !is_done;
             let back = match (&moved.mine, &moved.base) {
@@ -504,14 +599,15 @@ impl Files {
         // If the project's file changes right after the notes did, it starts again from the first ones. So they end up as after one
         // move of the last file: nothing doubled, all in order.
         let Moved { base, mine, done, is_gone } = moved;
+        let has_notes = path(&self.notes).exists();
+        let mut last = own;
         for round in 0..TRIES {
-            if round > 0 && !path(own).exists() {
-                // An editor is about to write it. Or someone took it away: then what has moved stays there.
-                self.others(own, true);
-                thread::sleep(Duration::from_millis(50));
+            last = own;
+            let (before, found) = self.untidy()?;
+            if before.is_empty() && round > 0 {
+                self.waits_for(own); // and if someone took it away, what has moved stays there
                 continue;
             }
-            let (before, found) = self.untidy()?;
             // By someone who knows no lock of this computer. The rules are only in the notes then.
             if let Some((_, did)) = done.take_if(|(then, _)| *then == before) {
                 return Ok(Some(did));
@@ -524,26 +620,46 @@ impl Files {
             // A file that has to stay as it is keeps its rules too: in both places, they would drift apart.
             let to = target_of(own)?;
             if !writable(&to) || !writable(folder(&to)) {
+                if !path(&to).exists() {
+                    continue; // as above, and not for good either
+                }
                 return Err(format!("can't write {to}, so it stays as it is"));
             }
             let backup = self.back_up(own, &before)?;
             let moves = !after.rules.is_empty() || !after.list.is_empty();
             if moves || mine.is_some() {
+                last = &self.notes;
                 let now = read(&self.notes)?;
+                if now.is_none() && (has_notes || mine.is_some()) {
+                    self.waits_for(&self.notes); // the same there: its text would come over what is moved there now
+                    continue;
+                }
                 if mine.is_none() || now != *mine {
                     base.clone_from(&now);
                 }
                 let next = with_moved(&self.project, &Lines::of(base.as_deref().unwrap_or_default()), &after).text();
-                if now.as_ref() != Some(&next) && !self.put(&self.notes, &next, now.as_deref())? {
-                    continue; // someone else is writing there
+                if now.as_ref() != Some(&next) {
+                    match self.try_to_put(&self.notes, &next, now.as_deref()) {
+                        Ok(true) => {}
+                        Ok(false) => continue, // someone else is writing there
+                        Err(failed) if failed.is_changed => continue,
+                        Err(failed) => return Err(failed.why),
+                    }
                 }
                 *mine = Some(next);
             }
+            #[cfg(test)]
+            self.others(&format!("checks {}", self.notes), true);
             let there = [Some(after.own.clone()), read(&self.notes)?, read(&self.shared)?];
+            let are_taken_away = mine.is_some() && there[1] != *mine;
             let there: Vec<Lines> = there.iter().flatten().map(|text| Lines::of(text)).collect();
             if !Lines::of(&before).is_kept_in(&there.iter().collect::<Vec<_>>()) {
+                if are_taken_away {
+                    continue;
+                }
                 return Err(format!("something of {own} would be lost, so it stays as it is. Please report this"));
             }
+            last = own;
             let mut did = format!("tidied up {own}");
             if moves {
                 did += &format!(": its rules and \"Next up\" are in {} now", self.notes);
@@ -553,15 +669,18 @@ impl Files {
             }
             did += &format!(". As it was: {backup}");
             *done = Some((after.own.clone(), did.clone()));
-            let is_done = self.try_to_put(own, &after.own, Some(&before)).map_err(|failed| {
-                *is_gone = failed.is_gone;
-                failed.why
-            })?;
-            if is_done {
-                return Ok(Some(did));
+            match self.try_to_put(own, &after.own, Some(&before)) {
+                Ok(true) => return Ok(Some(did)),
+                Ok(false) => {}
+                // Else the rules would be in the notes, and in what an editor is about to write.
+                Err(failed) if failed.is_changed => {}
+                Err(failed) => {
+                    *is_gone = failed.is_gone;
+                    return Err(failed.why);
+                }
             }
         }
-        Err(format!("{own} keeps changing, so it wasn't tidied up"))
+        Err(format!("{last} keeps changing, so it wasn't tidied up"))
     }
 
     /// Where a Worker model is from before, and so for leads too, write that down as Lead model. Nobody's leads change with
