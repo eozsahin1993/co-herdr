@@ -162,6 +162,15 @@ pub fn print(text: &str) {
     let _ = writeln!(io::stdout(), "{text}"); // to a pipe that is gone: nobody reads it
 }
 
+/// The same on the side, where it says what went wrong.
+pub fn warn(text: &str) {
+    #[cfg(test)]
+    if world::hears_on_the_side(text) {
+        return;
+    }
+    eprintln!("{text}");
+}
+
 /// Ends it, with what went wrong.
 pub fn fail(text: &str) -> ! {
     eprintln!("{text}");

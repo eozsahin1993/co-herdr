@@ -1,5 +1,10 @@
-//! What sweep.sh goes by, and how it says it. What it finds in a repository, and what it removes, is in tests/test-sweep.sh, with the
-//! real git: no made-up one would show what a worktree or a branch really loses.
+//! What sweep.sh goes by, and how it says it. What it finds in a repository, and what it removes, is in the files beside this one, with
+//! the real git.
+
+mod beside;
+mod git;
+mod goes;
+mod verdicts;
 
 use super::logic::{
     call, find, is_free, status_without, turn_of, Call, How, Judged, Lost, More, Reason, There, Tree, Unknown, Use, Verdict,

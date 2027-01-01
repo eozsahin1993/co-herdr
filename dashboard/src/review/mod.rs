@@ -28,7 +28,7 @@ pub fn run(words: &[&str]) -> ! {
     exit(0)
 }
 
-fn review(words: &[&str], say: Say) -> Done {
+pub fn review(words: &[&str], say: Say) -> Done {
     let usage = || Stop(view::USAGE.to_owned(), 2);
     match logic::call(words).ok_or_else(usage)? {
         Call::Done(id, said) => Ok(done(id, said)?),

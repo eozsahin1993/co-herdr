@@ -8,7 +8,7 @@ mod view;
 use crate::ask::{herdr, set, Result};
 use crate::start::Stop;
 use crate::time::now;
-use crate::{print, waiting};
+use crate::{print, waiting, warn};
 use data::Place;
 use logic::{Call, Did, Judged, Tree, Verdict};
 use std::process::exit;
@@ -25,7 +25,7 @@ pub fn run(words: &[&str]) -> ! {
 /// What went wrong, if there is more to say than what was printed.
 pub fn said(why: &str) {
     if !why.is_empty() {
-        eprintln!("{}{why}", if why == view::USAGE { "" } else { "sweep.sh: " });
+        warn(&format!("{}{why}", if why == view::USAGE { "" } else { "sweep.sh: " }));
     }
 }
 
@@ -81,7 +81,7 @@ pub fn sweep(words: &[&str], lead_turn: Option<&str>, say: Say) -> std::result::
     }
     // What can go on or start now.
     if let Err(why) = waiting::waiting(false, say) {
-        eprintln!("{why}"); // no matter here
+        warn(&why); // no matter here
     }
     Ok(())
 }

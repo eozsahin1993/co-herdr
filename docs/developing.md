@@ -10,7 +10,7 @@ In a terminal:
 
 ```bash
 tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
-tests/run.sh sweep    # one test file: tests/test-sweep.sh
+tests/run.sh report   # one test file: tests/test-report.sh
 tests/run.sh run:a_single_check_can_be_run    # one check of it
 tests/run.sh --lints  # only ShellCheck and the Rust
 ```
@@ -29,6 +29,11 @@ know fails the test. One check compares the made-up git with the real one, so gi
 check of the report belongs there. `tests/test-report.sh` and `tests/test-sidebar.sh` have only what needs the real thing: git's
 history, processes, and a terminal with clicks. There, wait for what is expected, and never for a number of seconds.
 
+**Where it counts what git really does, a test in Rust has the real one**: `World::with_git()` is the same world, with a clone and its
+remote in the test's own folder, and git knows nothing there of yours. `w.commit("feat/a")`, `w.push("feat/a")` and the others then
+do that in it, and `w.git("merge -q feat/a")` runs anything else. All that the cleanup of topics removes is checked so, in
+`dashboard/src/sweep/tests/`. It takes some ten times as long as the made-up one, so use it only for that.
+
 **The made-up herdr, GitHub and Claude Code are there once**, in `dashboard/src/tests/stand_in/`, for the tests in Rust and in shell. They go by
 lists and marks with names: `agents` and `pulls` say what there is, and `gh-down` that GitHub can't be asked. Each name is said in
 `herdr.rs`, `github.rs` or `claude.rs` there, where it counts. What they were asked is in `calls`, and what herdr was told in `told`.
@@ -44,7 +49,7 @@ lists and marks with names: `agents` and `pulls` say what there is, and `gh-down
 The shell tests run them as commands: `tests/fakes/herdr`, `gh` and `claude` call one small program for all, and `listening` in
 `tests/lib.sh` has it answer at herdr's socket. `tests/stand-in.sh` builds that after a change. It's no part of `heel`. A command or
 a request that they don't know fails the test, so give it to them there, and both kinds of tests have it. Only what the shell tests
-have for real is made up for Rust alone: git, `ps` and the time, in `world.rs`.
+have for real is made up for Rust alone: `ps`, the time and, but for a world that has the real one, git, in `world.rs`.
 
 ## Before a push
 
