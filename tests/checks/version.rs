@@ -1132,12 +1132,14 @@ fn an_update_makes_no_clone_that_was_taken_away() {
     h.changes_the_program("changed");
     h.releases("v0.2.0");
     h.publishes_the_newest();
-    h.tool("curl", &format!("#!/bin/sh\n: >'{}'\n{}\nexit 7\n", h.at("fetches"), waits(&h)));
+    let fails = format!("case \"$*\" in *SHA256SUMS*) : >'{}'; {}; exit 7 ;; esac", h.at("fetches"), waits(&h));
+    h.tool("curl", &format!("#!/bin/sh\n{fails}\nexec '{}' \"$@\"\n", root().join("tests/fakes/curl").display()));
     let update = starts_to_update(&h, &[]);
     until("it fetches the program", || h.has_file("fetches"));
     fs::rename(&h.clone, h.at("away")).unwrap();
     h.write("goes-on", "");
     assert_eq!(update.ends(), 1);
+    h.has("the download failed");
     assert!(!fs::exists(&h.clone).unwrap(), "{}", h.out());
 }
 
