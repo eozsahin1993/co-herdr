@@ -193,10 +193,12 @@ The shell scripts move into the program one after another. `skills/heel-watch/qu
    in the script's name, and ends with the same status as that.
 2. **Ask with `ask/`, and use the types of `shared/`.** What is missing there goes there, for the next script too. One that hasn't moved
    is asked like any other command, or takes over at the end with `go_on_as`.
-3. **Leave the script as a thin line.** Open sessions, the skills and Claude Code's hooks know its path. Its text at the top stays, and
-   then it's only `run_program quiet "$@"`. Its words, its exit status and what it prints stay as they were. That line costs
-   about 20 ms, most of it for finding the program. If the program isn't there, as after a `git pull`, that line fetches it, which
-   takes a while and can fail. So where others go by what it writes down, it says first that nobody knows, as `heel-watch/hook.sh` does.
+3. **Leave a link at its path**, to `bin/starter.sh`: open sessions, the skills and Claude Code's hooks know that path. It runs the
+   command that is called as the link is, and hands on all that it was given. Its words, its exit status and what it prints stay as
+   they were. What stood at the top of the script goes to the top of its `mod.rs`. Starting the program that way costs about 20 ms
+   more than by itself, most of it for finding it. If the program isn't there, as after a `git pull`, the starter fetches it, which
+   takes a while and can fail. So a hook still has a script of its own: where others go by what it writes down, it says first that
+   nobody knows, as `heel-watch/hook.sh` does.
    And what runs all the time asks for it only once in two minutes (`fetch_failed` in `dashboard/binary.sh`), but not what comes only once.
    `bin/guard.sh` is the one exception: Claude waits for it before each tool, so it doesn't look for the program that belongs to the
    commit as long as there is only one.
