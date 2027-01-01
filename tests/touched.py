@@ -4,7 +4,8 @@
     touched.py <since> <main>     both are commits that HEAD has
 
 What changed is what differs from both: what came in from main was checked there, and what was pushed before had its turn.
-It prints "rust" if the panes' program changed, "tools" if something changed that tests/checks/ is about, and then "<test>:<check> <round>", a round for each dozen:
+It prints "rust" if the panes' program changed, or a script that dashboard/tests/real/ runs, and "tools" if something changed that
+tests/checks/ is about. Then "<test>:<check> <round>", a round for each dozen:
 
     round 0     those that read the repo's own files, as any change can break them
     from 1 on   by how much a check's text has in common with the changed lines: the words of both, and a word that few checks
@@ -158,8 +159,9 @@ if sys.argv[1] == "--left-out":
 out = {name_of(path) for path in left_out(sys.argv[2])}
 wanted = {name: text for name, text in checks.items() if name.split(":")[0] not in out}
 changed = changes(sys.argv[1]) & changes(sys.argv[2])
-# The last two have the same in Rust, whose tests hold both to it.
-if any(re.fullmatch(r"dashboard/(src/.*|Cargo\..*)|rustfmt\.toml|agents/.*\.rs|bin/(installed|lock)\.sh", path) for path in changed):
+# What bin/installed.sh and lock.sh say is in Rust too, and its tests hold both to the same. The other scripts are run by those in
+# dashboard/tests/real/.
+if any(re.fullmatch(r"dashboard/((src|tests)/.*|Cargo\..*)|rustfmt\.toml|agents/.*\.rs|bin/(guard|installed|lock|starter)\.sh|skills/heel-(review|watch)/.*\.sh", path) for path in changed):
     print("rust")
 if any(re.fullmatch(r"(tools|tests/checks|release|\.github)/.*|rustfmt\.toml", path) for path in changed):
     print("tools")

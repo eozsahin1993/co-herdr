@@ -191,14 +191,14 @@ fn key(words: &[&str], answer: &mut dyn FnMut(&str) -> Option<String>) -> Done {
         Call::Remove => {
             let without = without_key(&config, plugin).or_else(|why| wrong(view::stays(&why)))?;
             let kept = data::write(&config, &without).or_else(|error| wrong(view::cant_write(path, &error)))?;
-            herdr::reload_config();
-            Ok(view::removed(path, kept.as_deref()))
+            Ok(view::removed(path, kept.as_deref(), herdr::reload_config()))
         }
         Call::Ask if is_there || data::has_said_no() => Ok(String::new()),
         Call::Ask => {
             let Ok(new) = with_key(&config, &lines) else { return Ok(String::new()) };
             if answer(&view::question(&pressed, &short(path))).is_some_and(|answer| is_yes(&answer)) {
-                write_key(&config, &new).map(|_| String::new())
+                let (_, is_read) = write_key(&config, &new)?;
+                Ok(if is_read { String::new() } else { view::not_read() })
             } else {
                 data::says_no();
                 Ok(view::NO.to_owned())
@@ -209,7 +209,10 @@ fn key(words: &[&str], answer: &mut dyn FnMut(&str) -> Option<String>) -> Done {
                 view::is_there(path)
             } else {
                 match with_key(&config, &lines) {
-                    Ok(new) if call == Call::Write => view::added(&pressed, path, write_key(&config, &new)?.as_deref()),
+                    Ok(new) if call == Call::Write => {
+                        let (kept, is_read) = write_key(&config, &new)?;
+                        view::added(&pressed, path, kept.as_deref(), is_read)
+                    }
                     Ok(_) => view::would_add(&pressed, path, &lines),
                     Err(no) if call == Call::Write => return Err(Stop::Said(view::no(&no, &pressed, path, &lines))),
                     Err(no) => view::no(&no, &pressed, path, &lines),
@@ -229,11 +232,11 @@ fn with_key(config: &Config, lines: &str) -> Result<String, No> {
     Ok(new)
 }
 
-fn write_key(config: &Config, new: &str) -> Result<Option<String>, Stop> {
+/// Where the old one is kept, and whether each herdr that runs has read the new one.
+fn write_key(config: &Config, new: &str) -> Result<(Option<String>, bool), Stop> {
     let kept = data::write(config, new).or_else(|error| wrong(view::key::cant_write(&config.path, &error)))?;
     data::forgets_the_no();
-    herdr::reload_config();
-    Ok(kept)
+    Ok((kept, herdr::reload_config()))
 }
 
 /// With ~ for the home folder.

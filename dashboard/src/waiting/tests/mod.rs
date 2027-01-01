@@ -1,12 +1,13 @@
-//! What waiting.sh goes by, and how it says it. What it finds in a repository, and what it keeps there, is in tests/test-waiting.sh, with
-//! the real git.
+//! What waiting.sh goes by, and how it says it. What it finds in a repository, and what it keeps there, is in
+//! dashboard/tests/real/waiting.rs, with the real git.
 
 use super::logic::{call, name_now, said, Call, Merge, Said, Stands, Wait};
 use super::view::{fact, line, USAGE};
 use crate::shared::pull::Pull;
+use crate::starter::is_at_the_top;
 use crate::time::parse;
 use serde_json::{json, Value};
-use std::{fs, slice};
+use std::slice;
 
 #[test]
 fn only_these_words_mean_something() {
@@ -97,9 +98,6 @@ fn it_says_what_to_do_with_each() {
 }
 
 #[test]
-fn the_usage_is_at_the_top_of_the_script() {
-    let script = fs::read_to_string(crate::clone().join("skills/heel-watch/waiting.sh")).unwrap();
-    let there: Vec<&str> =
-        script.lines().filter_map(|line| line.strip_prefix("# ")).filter(|line| line.starts_with("  waiting.sh")).collect();
-    assert_eq!(there.join("\n"), USAGE);
+fn the_usage_is_written_at_the_top() {
+    assert!(is_at_the_top(USAGE, include_str!("../mod.rs")));
 }
