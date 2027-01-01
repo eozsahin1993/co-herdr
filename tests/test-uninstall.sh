@@ -299,6 +299,18 @@ a_folder_that_cant_be_read_keeps_it() {
   so_does_one_with_work_in_it "unreadable folder" "it may have files of yours in it, such as docs/mine"
   chmod 700 "$clone/docs/mine"; equals "$(cat "$clone/docs/mine/plan.md")" x
 }
+# Git says nothing of those: the user's worktree would be a broken one, and their tag gone.
+names_that_cant_be_read_keep_it() {
+  [[ $(id -u) != 0 ]] || return 0
+  installed
+  git -C "$clone" worktree add -q "$T/tree" -b tree; chmod 000 "$clone/.git/worktrees"
+  passes "$heel" uninstall --yes; chmod 700 "$clone/.git/worktrees"
+  has "it may have files of yours in it, such as .git/worktrees"; passes git -C "$T/tree" status
+  git -C "$clone" worktree remove "$T/tree"; git -C "$clone" branch -q -D tree
+  git -C "$clone" tag -a mine -m "long notes"; chmod 000 "$clone/.git/refs/tags"
+  passes "$clone/bin/heel" uninstall --yes; chmod 700 "$clone/.git/refs/tags"
+  has "it may have files of yours in it, such as .git/refs"; equals "$(git -C "$clone" tag -l --format='%(contents:subject)' mine)" "long notes"
+}
 what_git_cant_read_keeps_it() { so_does_one_with_work_in_it unreadable "$commits"; }
 a_pack_without_its_list_keeps_it() { so_does_one_with_work_in_it "pack without its list" "$commits"; }
 a_pack_with_an_unreadable_list_keeps_it() { [[ $(id -u) != 0 ]] || return 0; so_does_one_with_work_in_it "pack with an unreadable list" "$commits"; }
@@ -368,6 +380,7 @@ check a_repository_in_a_folder_of_ours_does_too
 check a_folder_that_cant_be_read_keeps_it
 check a_clone_in_gits_newer_format_goes_too
 check what_git_cant_read_keeps_it
+check names_that_cant_be_read_keep_it
 check a_pack_without_its_list_keeps_it
 check a_pack_with_an_unreadable_list_keeps_it
 check a_pack_with_a_broken_list_keeps_it

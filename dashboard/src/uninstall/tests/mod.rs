@@ -239,12 +239,12 @@ fn a_herdr_that_doesnt_say_who_runs_holds_it_up() {
         ("session list --json\n1\nherdr: Permission denied\n".to_owned(), "Permission denied"),
         ("session list --json\n0\noh\n".to_owned(), "its answer can't be read"),
         (format!("session list --json\n0\n{mismatch}\n"), "its answer can't be read"),
-        // In other words than we know.
+        // Or it says something else of them than what we read.
         (
             "session list --json\n0\n{\"sessions\":[{\"name\":\"default\",\"status\":\"running\"}]}\n".to_owned(),
             "its answer can't be read",
         ),
-        ("agent list\n0\n{\"result\":{\"agents\":[{\"agent_name\":\"app-coord\"}]}}\n".to_owned(), "its answer can't be read"),
+        ("agent list\n0\n{\"result\":{\"agents\":[{\"id\":\"app-coord\"}]}}\n".to_owned(), "its answer can't be read"),
     ] {
         let (w, clone, to) = installed();
         w.says("herdr-says", &says);
@@ -358,6 +358,28 @@ fn a_folder_that_is_elsewhere_now_isnt_done_yet() {
     }
 }
 
+/// By its name in XDG_CONFIG_HOME, and not by way of a link. The one in ~/.config is what says then that something is there.
+#[test]
+fn settings_on_a_disk_that_is_away_arent_done_yet() {
+    let (w, clone, mut to) = installed();
+    let disk = w.folder().join("disk");
+    to.data = disk.join("heel");
+    fs::create_dir(&disk).unwrap();
+    fs::rename(&to.at_home, &to.data).unwrap();
+    symlink(&to.data, &to.at_home).unwrap();
+    fs::rename(&disk, w.folder().join("away")).unwrap();
+    for _ in 0..2 {
+        let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+        assert!(ended.is_err() && said.contains("Heel isn't uninstalled yet"), "{said}");
+        let why = "couldn't look into ~/.config/heel for links to Heel: it leads to a folder that isn't there now\n";
+        assert!(said.contains(why) && to.at_home.is_symlink(), "{said}");
+    }
+    fs::rename(w.folder().join("away"), &disk).unwrap();
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    assert!(ended.is_ok() && !to.at_home.is_symlink() && !to.data.join("dashboard").is_symlink(), "{said}");
+    assert!(to.data.join("projects/app.md").exists());
+}
+
 /// herdr goes on calling what is in there.
 #[test]
 fn a_config_it_cant_look_into_isnt_done_yet() {
@@ -394,6 +416,13 @@ fn a_config_that_is_elsewhere_now_isnt_done_yet() {
         assert!(ended.is_err() && said.contains("Heel isn't uninstalled yet"), "{said}");
         let it = if of_folder { folder.display().to_string() } else { "it".to_owned() };
         assert!(said.contains(&format!("/config.toml for Heel's key and look: {it} leads to what isn't there now\n")), "{said}");
+        if of_folder {
+            fs::create_dir(w.folder().join("disk")).unwrap();
+        } else {
+            w.write("disk", "onboarding = false\n");
+        }
+        let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+        assert!(ended.is_ok(), "{said}");
     }
 }
 
