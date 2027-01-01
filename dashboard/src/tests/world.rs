@@ -353,6 +353,18 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             ("uname", [what]) => Some(Said::text(if *what == "-s" { "Darwin\n" } else { "arm64\n" })),
             // `commands`: with what each process on this computer was started. Without it, that can't be told.
             ("ps", ["-axww", "-o", "command="]) => Some(Said::text(&state.files.text("commands").unwrap_or_default())),
+            // `open-files`: what processes have open, or as their folder, a line for each. `open-later`: the same, from the second look on.
+            // `no-lsof`: it isn't there. `lsof-is-blind`: it sees no process.
+            ("lsof", _) if state.files.has("no-lsof") => return Some(Err(Why::NotThere)),
+            ("lsof", _) if state.files.has("lsof-is-blind") => Some(Said::text("")),
+            ("lsof", ["-nP", "-w", "-u", _, "-Fpn"]) => {
+                let open = state.files.text("open-files").unwrap_or_default();
+                let open: String = open.lines().map(|file| format!("f3\nn{file}\n")).collect();
+                if let Some(later) = state.files.text("open-later") {
+                    state.files.put("open-files", &later);
+                }
+                Some(Said::text(&format!("p{}\nfcwd\nn/\n{open}", std::process::id())))
+            }
             // Every pane has the shell 100 here. What it has started is in `children`, a line for each. `children-change`: there is another
             // one at each look.
             ("ps", ["-axo", "pid=,ppid="]) if state.files.has("no-ps") => return Some(Err(Why::NotThere)),

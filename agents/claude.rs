@@ -1,9 +1,10 @@
 //! Claude Code, for what has moved into the program. Its logs and its theme are in files of their own beside this one.
 
 use super::claude_talks::{was_told, Talk};
-use super::{claude_starts, Agent, Pull, Runs, Start, Topic};
+use super::{claude_starts, claude_temp, Agent, Pull, Runs, Start, Topic};
 use crate::ask::{end_within, End, Failed, Group, Result, Why};
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// How long it may take to say something about itself, with all that it's asked for that.
@@ -138,6 +139,18 @@ impl Agent for Claude {
     fn pulls(&self, talk: &str) -> Result<BTreeSet<Pull>> {
         let none = || Failed::new(format!("the conversation {talk}"), Why::Broken("Claude Code has no record of it".to_owned()));
         Talk::of(talk).ok_or_else(none)?.pulls()
+    }
+
+    fn talks_in(&self, folder: &Path) -> Vec<String> {
+        claude_temp::talks_in(folder)
+    }
+
+    fn temp_folders(&self, talk: &str, began_in: &Path) -> Vec<PathBuf> {
+        claude_temp::of(talk, began_in)
+    }
+
+    fn temp_in_use(&self) -> Result<Vec<PathBuf>> {
+        claude_temp::in_use()
     }
 }
 

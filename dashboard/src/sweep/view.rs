@@ -1,6 +1,6 @@
 //! What sweep.sh says.
 
-use super::logic::{Did, How, Judged, Lost, More, Reason, There, Tree, Unknown, Use, Verdict};
+use super::logic::{Cleared, Did, How, Judged, Lost, More, Only, Reason, Stays, There, Tree, Unknown, Use, Verdict};
 use crate::text::clean;
 
 pub const USAGE: &str =
@@ -88,8 +88,16 @@ fn open(more: &More) -> String {
             };
             format!("nobody can tell whether its lead has another pull request open: {why}")
         }
+        More::Only(all) => only(all),
         More::Left(why) => why.clone(),
     }
+}
+
+/// The first of them. All are in what --check says.
+fn only(all: &[Only]) -> String {
+    let first = all.first().map(Only::line).unwrap_or_default();
+    let more = if all.len() > 1 { format!(", and {} more", all.len() - 1) } else { String::new() };
+    format!("this is only in a temporary folder of its sessions: {}{more}", clean(&first))
 }
 
 /// "keep  w1     feat-x        feat/x         on hold". None: git, herdr or GitHub gave no answer.
@@ -142,6 +150,11 @@ pub fn would_lose(lost: &Lost, into: &str, state: &str) -> String {
         lines("uncommitted files", &lost.files, LINES),
         lines("files and folders that git ignores", &ignored, IGNORED),
         lines(&format!("commits that are not in {into}"), &lost.commits, LINES),
+        lines(
+            "commits and changed files that are only in the temporary folders of its sessions",
+            &lost.only.iter().map(Only::line).collect::<Vec<_>>(),
+            LINES,
+        ),
         lost.pull.map(|number| format!("pull request #{number}: GitHub closes it, as its branch goes")),
         lost.hold.then(|| "it's on hold: the user is talking with its lead, or wants it kept".to_owned()),
         (!lost.talks.is_empty()).then(|| lost.talks.iter().map(|line| clean(line)).collect::<Vec<_>>().join("\n")),
@@ -165,7 +178,7 @@ fn named(files: &[String]) -> String {
 
 pub fn did(tree: &Tree, did: &Did, into: &str) -> String {
     let what = match did {
-        Did::Removed { here, there, own, talks } => {
+        Did::Removed { here, there, own, talks, strange } => {
             let here = if *here { ", local branch deleted" } else { "" };
             let there = match there {
                 There::Not => "",
@@ -180,7 +193,11 @@ pub fn did(tree: &Tree, did: &Did, into: &str) -> String {
                 let talks = all_of(talks.iter().map(|line| clean(line)));
                 format!("\n{} {}: this went with it, and nobody had dealt with it: {talks}", tree.space, tree.label)
             };
-            format!("removed{here}{there}{own}{talks}")
+            let strange = strange.iter().map(|folder| {
+                let why = "a session had it that began there, and no agent of Heel's is known to have had that one";
+                format!("\n{} {}: {} stays: {why}", tree.space, tree.label, clean(folder))
+            });
+            format!("removed{here}{there}{own}{talks}{}", strange.collect::<String>())
         }
         Did::Left(judged) => format!("{} ({}), left alone", verdict(judged.reason.verdict()), reason(&judged.reason, into)),
         Did::New(talks) => {
@@ -198,4 +215,30 @@ pub fn did(tree: &Tree, did: &Did, into: &str) -> String {
         Did::CantTell => "can't tell what's open in it, left alone".to_owned(),
     };
     format!("{} {}: {what}", tree.space, tree.label)
+}
+
+// --- The temporary folders of its sessions ---
+
+pub fn freed(label: &str, bytes: u64) -> String {
+    format!("{label}: the temporary folders of its sessions are deleted, which freed {}", size(bytes))
+}
+
+/// A line for each that stays.
+pub fn stay(label: &str, cleared: &Cleared) -> Vec<String> {
+    let why = |why: &Stays| match why {
+        Stays::Runs => "its session still runs".to_owned(),
+        Stays::Open => "a process uses it".to_owned(),
+        Stays::Only(all) => only(all),
+        Stays::Unsure(why) => clean(why),
+    };
+    cleared.stays.iter().map(|(folder, its)| format!("{label}: {} stays: {}", clean(folder), why(its))).collect()
+}
+
+/// As people count them: 3.2 GB, 640 MB.
+fn size(bytes: u64) -> String {
+    match bytes as f64 {
+        bytes if bytes >= 999.5e6 => format!("{:.1} GB", bytes / 1e9),
+        bytes if bytes >= 999.5e3 => format!("{:.0} MB", bytes / 1e6),
+        bytes => format!("{:.0} kB", bytes / 1e3),
+    }
 }

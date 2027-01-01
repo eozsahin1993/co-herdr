@@ -243,13 +243,13 @@ fn its(file: PathBuf, lead: &str, branches: &[String]) -> Its {
 }
 
 /// What a change begins anew from if there are marks: as if the user had written when the newest of them and the file was written. What
-/// is in it can be newer, if someone was killed before the mark was gone. Only its process is still so, which conversation it was last in, and what
+/// is in it can be newer, if someone was killed before the mark was gone. Only its process is still so, which conversations it had, and what
 /// it was told and may not have read. It can get that twice then, which is better than never.
 fn unsure(old: Option<Value>, marked: f64) -> Value {
     let mut new = json!({"version": 1, "user_wrote": marked});
     let old = old.unwrap_or_default();
     if Notes::of(&old).record().is_some() {
-        for still in ["session", "pid", "pid_began", "orders"] {
+        for still in ["session", "sessions_before", "pid", "pid_began", "orders"] {
             if !old[still].is_null() {
                 new[still] = old[still].clone();
             }
@@ -869,15 +869,14 @@ mod tests {
         }
     }
 
-    /// With a mark there, its process and its conversation are all that is still so.
+    /// With a mark there, its process and its conversations are all that is still so.
     #[test]
     fn a_change_beside_a_mark_keeps_its_conversation() {
         let folder = Folder::new();
         let file = folder.file();
-        let whole =
-            r#"{"version": 1, "session": "abc-1", "pid": 7, "pid_began": "then", "owed": true, "turn": {"n": 4}, "ordered": 5}"#;
+        let whole = r#"{"version": 1, "session": "abc-1", "sessions_before": ["abc-0"], "pid": 7, "pid_began": "then", "owed": true, "turn": {"n": 4}, "ordered": 5}"#;
         for (old, kept) in [
-            (whole, json!({"session": "abc-1", "pid": 7, "pid_began": "then"})),
+            (whole, json!({"session": "abc-1", "sessions_before": ["abc-0"], "pid": 7, "pid_began": "then"})),
             (r#"{"version": 1, "pid": 7, "session": null}"#, json!({"pid": 7})),
             (r#"{"version": 2, "pid": 7}"#, json!({})),
             ("", json!({})),

@@ -33,7 +33,7 @@ It lists each topic's worktree with a verdict:
 | `done` | everything is in the default branch, or in its merged pull request | remove it, unless something from it still waits on the user |
 | `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, a pane that shows nothing, uncommitted files, a hold, a branch with nothing committed yet, a pull request that its lead has open from another branch, or what a worker's hook wrote down can't be read. Or it's a `read` with two things at once: its conversation names an open pull request, and the lead isn't through or the user has the last word | leave it. The last two go once they are settled, as the line says. Look at a pane that shows nothing, and close it if nothing runs there |
 | `read` | its branch is merged, but its lead waits for you or was cut off, the user wrote to it or a worker since you did, it has commits in another branch that isn't merged, or its conversation names an open pull request from another branch | read the whole line, and what the lead says, with `wait-agent.sh <lead> --now` of the heel-watch skill. That says nothing of what the user wrote to a worker: the line does. If it has more to do, tell it, and leave it. If all is settled, remove it by its name. Its other branches stay |
-| `ask` | commits in no merged pull request, like a pull request closed without merging. Or nobody can tell whether its lead has another one open, as when its conversation is gone | ask the user before removing it: only `--drop` does that, as below |
+| `ask` | commits in no merged pull request, like a pull request closed without merging. Or nobody can tell whether its lead has another one open, as when its conversation is gone. Or a commit or a changed file that is only in a temporary folder of its sessions, such as a clone they tried something in | ask the user before removing it: only `--drop` does that, as below |
 
 Below the list, and after a removal, it prints the topics that can go on or start now (`go`, `ask`, `start`): the
 heel-watch skill says what to do with those.
@@ -48,7 +48,8 @@ It checks each one again first, and removes only those still `done` or `read`. N
 says that you have read it. If the user wrote there after the list or `--check` last told you, it stays, and the
 result says what is new: settle that, then name it again. Removing
 one closes its workspace, every tab in it and its agents. It also deletes the
-local branch and the remote one.
+local branch and the remote one, and the temporary folders of its sessions, and says how much that freed. One of these
+that is in use stays and is named, and a later round takes it.
 
 The script only knows what git, GitHub and herdr know. Whether something still
 waits on the user is your call: read the lead's last messages, and name only the

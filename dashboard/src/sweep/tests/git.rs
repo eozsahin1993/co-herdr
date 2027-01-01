@@ -29,6 +29,10 @@ impl Said {
         assert_eq!(self.0, text);
     }
 
+    pub fn lines(&self) -> std::str::Lines<'_> {
+        self.0.lines()
+    }
+
     /// What the user agrees to lose, as --check gives it.
     #[track_caller]
     pub fn state(&self) -> String {

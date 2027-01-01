@@ -1,7 +1,9 @@
 //! What is found of a topic: herdr is asked for its agents, git for its commits and files, GitHub for its pull requests, and its
 //! agents' notes for what is open beside them. Where one of them gives no answer, it fails: that must never look like nothing.
 
-use super::logic::{status_without, How, Judged, Lost, More, Reason, There, Tree, Unknown, Use};
+mod temp;
+
+use super::logic::{status_without, How, Judged, Lost, More, Only, Reason, There, Tree, Unknown, Use};
 use crate::agents;
 use crate::ask::git::At;
 use crate::ask::{git, github, herdr, turns, Failed, Result, Why};
@@ -199,6 +201,7 @@ impl Place {
         }
         let mut more = self.linked(&known, merged, &done)?;
         more.extend(unmerged);
+        more.extend(Some(self.only_there(tree)?).filter(|only| !only.is_empty()).map(More::Only));
         more.extend(self.left(branch, &agents)?);
         Ok(more)
     }
@@ -310,8 +313,8 @@ impl Place {
 
     // --- What goes with it ---
 
-    /// All that would be lost without it.
-    pub fn lost(&self, tree: &Tree, branch: &str) -> Result<Lost> {
+    /// All that would be lost without it. `only`: what is nowhere else but in the temporary folders of its sessions.
+    pub fn lost(&self, tree: &Tree, branch: &str, only: Vec<Only>) -> Result<Lost> {
         let lines = |text: String| text.lines().map(str::to_owned).collect();
         let at = At(&tree.path);
         let files = lines(at.uncommitted(true)?);
@@ -323,7 +326,7 @@ impl Place {
         }
         let commits = at.commits_beyond(&[&self.into()], &all)?;
         let talks = self.open_talks(tree, branch)?.into_iter().map(|talk| talk.line).collect();
-        Ok(Lost { files, ignored, commits, pull: self.open(branch)?, hold: self.is_on_hold(branch)?, talks })
+        Ok(Lost { files, ignored, commits, only, pull: self.open(branch)?, hold: self.is_on_hold(branch)?, talks })
     }
 
     /// The file of a worker there that can't be read. What the user wrote to that one may be lost then too, and `lost` can't say so.
@@ -333,8 +336,8 @@ impl Place {
     }
 
     /// A short sum of all that `lost` says, which changes with any commit, there or on GitHub, with what is in its files, with a hold,
-    /// and with its pull request. Not with what the user writes: their yes to a drop can go to that lead.
-    pub fn state(&self, tree: &Tree, branch: &str) -> Result<String> {
+    /// with its pull request, and with what is only in those folders. Not with what the user writes: their yes to a drop can go to that lead.
+    pub fn state(&self, tree: &Tree, branch: &str, only: &[Only]) -> Result<String> {
         let at = At(&tree.path);
         let mut sum = Sum(Sha256::new());
         sum.add(at.head()?.as_bytes());
@@ -352,7 +355,8 @@ impl Place {
         }
         sum.add(self.git().surely_commit(&there(branch))?.unwrap_or_default().as_bytes());
         sum.add(format!("{:?} {}", self.open(branch)?, self.is_on_hold(branch)?).as_bytes());
-        Ok(sum.0.finalize().iter().take(6).map(|byte| format!("{byte:02x}")).collect())
+        only.iter().for_each(|one| sum.add(one.key().as_bytes()));
+        Ok(sum.short())
     }
 
     /// The ignored files that only this worktree has. Not folders, as those are builds and packages, nor a file that is the same in the
@@ -461,6 +465,10 @@ fn is_same(one: &Path, other: &Path) -> bool {
 struct Sum(Sha256);
 
 impl Sum {
+    fn short(self) -> String {
+        self.0.finalize().iter().take(6).map(|byte| format!("{byte:02x}")).collect()
+    }
+
     fn add(&mut self, bytes: &[u8]) {
         self.0.update((bytes.len() as u64).to_le_bytes());
         self.0.update(bytes);

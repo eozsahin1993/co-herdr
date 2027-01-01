@@ -238,6 +238,31 @@ fn what_the_user_wrote_outlives_a_new_session_and_a_broken_file() {
     assert!(its.talks() && its.record().turn.is_none());
 }
 
+/// All of them have temporary folders, which go with the worktree.
+#[test]
+fn it_knows_each_conversation_that_it_had() {
+    let its = lead();
+    let has = |now: &str, before: &[&str]| {
+        its.is_told("UserPromptSubmit", json!({"prompt": ORDER, "session_id": now}));
+        let record = its.record();
+        assert_eq!(
+            (record.session.as_deref(), record.sessions_before),
+            (Some(now), before.iter().map(|one| one.to_string()).collect())
+        );
+    };
+    has("abc-1", &[]);
+    has("abc-1", &[]);
+    has("abc-2", &["abc-1"]);
+    has("abc-3", &["abc-1", "abc-2"]);
+    // It was resumed.
+    has("abc-1", &["abc-2", "abc-3"]);
+    // Nor are they lost if a mark is there or it begins anew.
+    fs::write(format!("{}.unknown.1", its.file.display()), "").unwrap();
+    has("abc-4", &["abc-2", "abc-3", "abc-1"]);
+    its.starts("clear");
+    assert_eq!(its.record().sessions_before.len(), 3);
+}
+
 /// As Claude Code gives the hook only the text.
 #[test]
 fn what_claude_code_types_itself_isnt_the_users() {

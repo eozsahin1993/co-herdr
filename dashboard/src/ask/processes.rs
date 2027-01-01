@@ -3,8 +3,9 @@
 use super::{herdr, run, set};
 use crate::time::now;
 use std::collections::BTreeSet;
-use std::fs;
-use std::path::PathBuf;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 /// That of the agent that has this program run. Claude Code names it. For any other, it's the one right below its pane's shell.
 pub fn agent() -> Option<i64> {
@@ -49,6 +50,69 @@ pub fn parents() -> Option<Vec<(i64, i64)>> {
         pair([value("Pid:")?, value("PPid:")?].into_iter())
     };
     Some(fs::read_dir(files).ok()?.flatten().filter_map(its).collect())
+}
+
+/// What this user's processes have as their folder or have open, each by its real path, as the system writes it. None if that can't be
+/// told. Linux has it in files, and a small one has no lsof.
+pub fn open_files() -> Option<Vec<String>> {
+    let files = proc();
+    if fs::read(files.join("self/status")).is_ok() {
+        return open_in(&files);
+    }
+    // SAFETY: it only asks for a number, and never fails.
+    let me = unsafe { libc::getuid() }.to_string();
+    let list = run("lsof", &["-nP", "-w", "-u", &me, "-Fpn"]).ok()?;
+    // It knows this process too, or it doesn't see what there is.
+    let sees = list.lines().any(|line| line.strip_prefix('p') == Some(&std::process::id().to_string()));
+    sees.then(|| list.lines().filter_map(|line| line.strip_prefix('n')).map(str::to_owned).collect())
+}
+
+/// Those that let nobody look at them, not even their own user, as they keep the keys or the login: no agent starts them, and none of them
+/// works in a folder.
+const KEEPERS: [&str; 4] = ["(sd-pam)", "ssh-agent", "gpg-agent", "gnome-keyring-d"];
+
+fn open_in(files: &Path) -> Option<Vec<String>> {
+    let me = fs::metadata(files.join("self/status")).ok()?.uid();
+    let mut all = vec![];
+    for process in fs::read_dir(files).ok()?.flatten() {
+        let folder = process.path();
+        let is_process = process.file_name().to_string_lossy().bytes().all(|c| c.is_ascii_digit());
+        if !is_process || fs::metadata(&folder).map_or(true, |about| about.uid() != me) {
+            continue;
+        }
+        match open_by(&folder) {
+            Ok(its) => all.extend(its),
+            Err(_) if has_none(&folder) => {}
+            Err(_) => return None,
+        }
+    }
+    Some(all)
+}
+
+fn open_by(process: &Path) -> io::Result<Vec<String>> {
+    let mut links = vec![process.join("cwd"), process.join("root"), process.join("exe")];
+    links.extend(fs::read_dir(process.join("fd"))?.flatten().map(|file| file.path()));
+    let mut all = vec![];
+    for link in links {
+        match fs::read_link(link) {
+            Ok(leads) => all.push(leads.to_string_lossy().into_owned()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {} // it's closed by now
+            Err(error) => return Err(error),
+        }
+    }
+    // And what it has in its memory: the path is at the end of each line.
+    let maps = fs::read(process.join("maps"))?;
+    all.extend(String::from_utf8_lossy(&maps).lines().filter_map(|line| Some(line[line.find('/')?..].to_owned())));
+    Ok(all)
+}
+
+/// Whether one that can't be looked at has nothing open that counts: it has ended, or it's one of those.
+fn has_none(process: &Path) -> bool {
+    let Ok(stat) = fs::read(process.join("stat")) else { return true };
+    // "7 (its name) S ...", and the name can have brackets of its own.
+    let stat = String::from_utf8_lossy(&stat);
+    let Some((name, state)) = stat.split_once('(').and_then(|(_, rest)| rest.rsplit_once(')')) else { return false };
+    state.trim_start().starts_with(['Z', 'X']) || KEEPERS.contains(&name)
 }
 
 fn pair<'a>(mut words: impl Iterator<Item = &'a str>) -> Option<(i64, i64)> {
@@ -150,7 +214,7 @@ fn tell(process: i64, signal: libc::c_int) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
+    use std::process::{Command, Stdio};
 
     /// With the real ps.
     #[test]
@@ -164,6 +228,66 @@ mod tests {
         all.iter_mut().for_each(|one| assert!(one.wait().is_ok()));
         assert_eq!(words, Some(["sleep 60", "sleep 61", "sleep 61"].map(str::to_owned).to_vec()));
         assert_eq!((then, words_of(&BTreeSet::new())), (None, Some(vec![])));
+    }
+
+    /// With the real lsof, or the files of a Linux.
+    #[test]
+    fn what_a_process_has_as_its_folder_or_has_open_is_known() {
+        let folder = crate::system::new_folder(&std::env::temp_dir().canonicalize().unwrap(), "heel-open-").unwrap();
+        for one in ["at", "has", "none"] {
+            fs::create_dir(folder.join(one)).unwrap();
+        }
+        let sleeps = |at: &Path, file: Stdio| Command::new("sleep").arg("60").current_dir(at).stdin(file).spawn().unwrap();
+        fs::write(folder.join("has/file"), "").unwrap();
+        let file = fs::File::open(folder.join("has/file")).unwrap();
+        let mut both = [sleeps(&folder.join("at"), Stdio::null()), sleeps(Path::new("/"), file.into())];
+        let open = || {
+            let all = open_files().unwrap();
+            ["at", "has/file", "none"].map(|one| all.iter().any(|open| Path::new(open) == folder.join(one)))
+        };
+        let meanwhile = open();
+        both.iter_mut().for_each(|one| one.kill().and_then(|()| one.wait()).map(drop).unwrap());
+        let then = open();
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!((meanwhile, then), ([true, true, false], [false; 3]));
+    }
+
+    /// With files as Linux has them.
+    #[test]
+    fn on_linux_one_that_cant_be_looked_at_leaves_it_open() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let files = crate::system::new_folder(&std::env::temp_dir().canonicalize().unwrap(), "heel-proc-").unwrap();
+        let process = |id: &str, name: &str, state: char| {
+            let its = files.join(id);
+            fs::create_dir_all(its.join("fd")).unwrap();
+            fs::write(its.join("stat"), format!("{id} ({name}) {state} 1 1")).unwrap();
+            fs::write(its.join("maps"), "7f00-7f01 r-xp 00000000 00:01 7    /lib/a b.so\n7f02-7f03 rw-p 00000000 00:00 0 \n")
+                .unwrap();
+            for (link, to) in [("cwd", "/at"), ("root", "/"), ("exe", "/bin/sh"), ("fd/0", "/has/file"), ("fd/1", "pipe:[7]")] {
+                symlink(to, its.join(link)).unwrap();
+            }
+            its
+        };
+        process("7", "sh", 'S');
+        fs::create_dir_all(files.join("self")).unwrap();
+        fs::write(files.join("self/status"), "").unwrap();
+        fs::create_dir_all(files.join("sys")).unwrap();
+        let mut all = open_in(&files).unwrap();
+        all.sort();
+        let one = ["/", "/at", "/bin/sh", "/has/file", "/lib/a b.so", "pipe:[7]"];
+        assert_eq!(all, one);
+        // One lets nobody look at it.
+        let other = process("8", "odd) Z (", 'S');
+        let may = |mode| fs::set_permissions(other.join("fd"), fs::Permissions::from_mode(mode)).unwrap();
+        may(0);
+        let mut found = vec![open_in(&files).map(|all| all.len())];
+        for stat in ["8 (ssh-agent) S 1 1", "8 (sh) Z 1 1", "8"] {
+            fs::write(other.join("stat"), stat).unwrap();
+            found.push(open_in(&files).map(|all| all.len()));
+        }
+        may(0o755);
+        fs::remove_dir_all(&files).unwrap();
+        assert_eq!(found, [None, Some(one.len()), Some(one.len()), None]);
     }
 
     /// With the real ps.

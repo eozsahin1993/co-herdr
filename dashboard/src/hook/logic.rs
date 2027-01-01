@@ -4,6 +4,7 @@ use crate::shared::turn::{comes_by_itself, Answer, By, How, Order, Record, Role,
 use crate::time::clock;
 use serde_json::{json, Map, Value};
 use std::cmp::Reverse;
+use std::collections::HashSet;
 
 /// How much is kept of what it waits for.
 const WHAT: usize = 200;
@@ -189,7 +190,10 @@ pub fn after(record: &mut Record, who: &Who, session: Option<&str>, event: &Even
     (record.agent, record.role) = (Some(who.agent.clone()), Some(who.role.clone()));
     (record.pid, record.pid_began) = (who.pid, Some(who.began.clone()));
     if let Some(session) = session {
-        record.session = Some(session.to_owned());
+        let last = record.session.replace(session.to_owned()).filter(|last| !last.is_empty());
+        record.sessions_before.extend(last);
+        let mut seen = HashSet::from([session.to_owned()]);
+        record.sessions_before.retain(|one| seen.insert(one.clone()));
     }
     let mut given = vec![];
     match event {

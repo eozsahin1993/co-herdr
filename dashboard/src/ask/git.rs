@@ -2,6 +2,7 @@
 
 use super::{Failed, Group, Result, Why, DAY};
 use crate::shared::topic::Branch;
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -124,6 +125,11 @@ impl At<'_> {
     /// Whether nothing is there any more, so that no git can ever answer for it. In doubt it isn't gone.
     pub fn is_gone(&self) -> bool {
         !self.0.is_empty() && matches!(std::fs::exists(self.0), Ok(false))
+    }
+
+    /// All commits that something in it leads to.
+    pub fn all_commits(&self) -> Result<HashSet<String>> {
+        Ok(self.run_to_its_end(&["rev-list", "--all"])?.lines().map(str::to_owned).collect())
     }
 
     /// The commit that a name stands for, if there is one.
@@ -461,6 +467,92 @@ impl At<'_> {
             super::pause(MOMENT);
         }
         self.set_mark(branch, name, value)
+    }
+}
+
+/// The git folder of a repository that somebody made for a while, and that is asked only what would be lost with it. Nothing is written
+/// there, and nothing starts that it's set to start.
+pub struct Stray<'a>(pub &'a str);
+
+/// A remote of such a one.
+#[derive(Debug, PartialEq)]
+pub struct Remote {
+    pub address: String,
+    /// The names, as patterns, under which it keeps what that one had.
+    pub kept: Vec<String>,
+}
+
+/// Something that isn't committed: as `git status` has it, and the name of the file in its worktree.
+#[derive(Debug, PartialEq)]
+pub struct Change {
+    pub line: String,
+    pub name: String,
+}
+
+impl Stray<'_> {
+    fn run(&self, more: &[&str], args: &[&str]) -> Result<String> {
+        const QUIET: [&str; 5] = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
+        super::run_to_its_end("git", &[&["--git-dir", self.0], more, &QUIET, args].concat())
+    }
+
+    pub fn remotes(&self) -> Result<Vec<Remote>> {
+        let all = self.run(&[], &["config", "--local", "-z", "--get-regexp", r"^(remote\..*\.(url|fetch)|core\.bare)$"]);
+        let Some(all) = said_or_no(all)? else { return Ok(vec![]) };
+        let all: Vec<(&str, &str)> = all.split('\0').filter_map(|one| one.split_once('\n')).collect();
+        let is_bare = all.contains(&("core.bare", "true"));
+        let remote = |(key, address): &(&str, &str)| {
+            let fetch = key.strip_suffix(".url")?.to_owned() + ".fetch";
+            let to = all.iter().filter(|(key, _)| *key == fetch).filter_map(|(_, what)| Some(what.split_once(':')?.1));
+            // A mirror has them under their own names. In any other one, those are its own.
+            let kept = to.filter(|to| to.starts_with("refs/remotes/") || is_bare).map(pattern).collect();
+            Some(Remote { address: address.to_string(), kept })
+        };
+        Ok(all.iter().filter_map(remote).collect())
+    }
+
+    /// All commits that something in it leads to, also a worktree of it, each with its first line, but for those under these names, and
+    /// those that are in one of these commits. `tags`: also those that only a tag leads to. And each stash, as one.
+    pub fn commits(&self, kept: &[&str], but: &[&str], tags: bool) -> Result<Vec<(String, String)>> {
+        let kept: Vec<String> = kept.iter().map(|names| format!("--glob={names}")).collect();
+        let mut args = vec!["rev-list", "--pretty=tformat:%s", "--exclude=refs/stash"];
+        args.extend((!tags).then_some("--exclude=refs/tags/*"));
+        args.extend(["--all", "--not"]);
+        args.extend(kept.iter().map(String::as_str).chain(but.iter().copied()));
+        // Only the last stash has a name. The others are in its log.
+        let stashes =
+            self.run(&[], &["rev-list", "--pretty=tformat:%s", "--walk-reflogs", &format!("--glob={}", pattern("refs/stash"))])?;
+        let all = stashes + &self.run(&[], &args)?;
+        // "commit <name>", and the line below it.
+        let lines: Vec<&str> = all.split_terminator('\n').collect();
+        let commit = |two: &[&str]| Some((two[0].strip_prefix("commit ")?.to_owned(), two.get(1)?.to_string()));
+        lines.chunks(2).map(|two| commit(two).ok_or_else(|| Failed::new("git rev-list", Why::Odd))).collect()
+    }
+
+    /// The commits that it began with: those without one before them, as far as it has them.
+    pub fn first_commits(&self) -> Result<Vec<String>> {
+        Ok(self.run(&[], &["rev-list", "--max-parents=0", "--all"])?.lines().map(str::to_owned).collect())
+    }
+
+    pub fn has_commit(&self, commit: &str) -> bool {
+        self.run(&[], &["cat-file", "-e", &format!("{commit}^{{commit}}")]).is_ok()
+    }
+
+    /// What isn't committed in that worktree of it. Not that a file is gone: there is nothing to lose.
+    pub fn uncommitted(&self, worktree: &str) -> Result<Vec<Change>> {
+        let how = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=normal"];
+        let all = self.run(&["--work-tree", worktree], &how)?;
+        let is_gone = |line: &str| line.bytes().take(2).all(|c| c == b' ' || c == b'D');
+        let change = |line: &str| Some(Change { line: line.to_owned(), name: line.get(3..)?.to_owned() });
+        let all = all.split_terminator('\0').filter(|line| !is_gone(line));
+        all.map(|line| change(line).ok_or_else(|| Failed::new("git status", Why::Odd))).collect()
+    }
+}
+
+/// For --glob, which takes a name without a pattern in it for that of a folder.
+fn pattern(names: &str) -> String {
+    match names.char_indices().last() {
+        Some((at, last)) if !names.contains('*') => format!("{}[{last}]", &names[..at]),
+        _ => names.to_owned(),
     }
 }
 

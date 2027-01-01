@@ -11,11 +11,13 @@
 #         in a conversation, and a lead that isn't through or that the user wrote to, or to a worker
 #   ask   commits that are in no merged pull request and not in the default
 #         branch: only the user can say they're abandoned. Or nobody can tell whether its lead has another
-#         pull request open, as when Claude Code has deleted its conversation
+#         pull request open, as when Claude Code has deleted its conversation. Or a commit or a changed
+#         file is only in a temporary folder of its sessions
 # and remove the ones you name, each only if it is still "done" or "read" then.
 #
 #   sweep.sh                          list
-#   sweep.sh --remove <topic>...      remove: worktree, its agents, local and remote branch.
+#   sweep.sh --remove <topic>...      remove: worktree, its agents, local and remote branch, and the
+#                                     temporary folders of its sessions that nothing uses any more.
 #                                     A topic is its workspace's id or label, or its branch.
 #                                     One stays that the user wrote to since the list or --check last
 #                                     told of it, which is branch.<branch>.coordTold in git's config

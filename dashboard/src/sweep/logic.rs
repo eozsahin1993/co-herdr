@@ -1,6 +1,7 @@
 //! What sweep.sh is told to do, and what becomes of a topic by what is found of it.
 
 use crate::shared::agent::Agent;
+use crate::shared::kept::object;
 
 #[derive(Debug, PartialEq)]
 pub enum Call<'a> {
@@ -130,6 +131,8 @@ pub enum More {
     Linked(i64, String),
     /// Its conversations can't be asked for any, or not for all.
     Unknown(Unknown),
+    /// That is nowhere else but in the temporary folders of its sessions, which go with it.
+    Only(Vec<Only>),
     /// It isn't through, or the user has the last word with it, as those words say.
     Left(String),
 }
@@ -159,8 +162,8 @@ fn beside(more: &[More]) -> Verdict {
     match () {
         () if more.is_empty() => Verdict::Done,
         () if has(|more| matches!(more, More::Unread(_) | More::Pull(..))) => Verdict::Keep,
-        // Whoever names a topic to remove may do so by an earlier look, at which nothing was unknown.
-        () if has(|more| matches!(more, More::Unknown(_))) => Verdict::Ask,
+        // Whoever names a topic to remove may do so by an earlier look, at which nothing was unknown, or only there.
+        () if has(|more| matches!(more, More::Unknown(_) | More::Only(_))) => Verdict::Ask,
         // That pull request can be its own, and then it goes on. Only of a lead that is through is it left to whoever reads this.
         () if has(|more| matches!(more, More::Linked(..))) && has(|more| matches!(more, More::Left(_))) => Verdict::Keep,
         () => Verdict::Read,
@@ -206,6 +209,8 @@ pub struct Lost {
     /// What git ignores there: files, and folders that it ignores as a whole, with a / at the end.
     pub ignored: Vec<String>,
     pub commits: Vec<String>,
+    /// In the temporary folders of its sessions.
+    pub only: Vec<Only>,
     pub pull: Option<i64>,
     pub hold: bool,
     /// That the user wrote to its lead or a worker, and nobody has dealt with that yet.
@@ -226,12 +231,14 @@ pub enum There {
 /// What was done to a topic.
 #[derive(Debug, PartialEq)]
 pub enum Did {
-    /// With the files that only it had. `talks`: what the user wrote there and nobody has dealt with, if it was dropped.
+    /// With the files that only it had. `talks`: what the user wrote there and nobody has dealt with, if it was dropped. `strange`: the
+    /// temporary folders of sessions that began in its worktree, and that none of its agents is known to have had. Those stay.
     Removed {
         here: bool,
         there: There,
         own: Vec<String>,
         talks: Vec<String>,
+        strange: Vec<String>,
     },
     /// It's left alone, as it's that.
     Left(Judged),
@@ -246,4 +253,72 @@ pub enum Did {
     CantDrop(Option<String>),
     CantRead,
     CantTell,
+}
+
+// --- The temporary folders of its sessions ---
+
+/// A commit or a changed file in a repository there, that is nowhere else.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Only {
+    /// The folder of that repository.
+    pub repo: String,
+    /// The commit with its first line, or the file as `git status` has it.
+    pub what: String,
+    /// What tells that state of a file from a later one.
+    pub state: String,
+}
+
+impl Only {
+    pub fn line(&self) -> String {
+        format!("{}: {}", self.repo, self.what)
+    }
+
+    /// What the user agrees to lose: that, as it is now.
+    pub fn key(&self) -> String {
+        format!("{} {}", self.line(), self.state)
+    }
+}
+
+object! {
+    /// A topic that goes or is gone, and whose sessions' temporary folders may still be there.
+    pub struct Left {
+        /// Tells it from another one of the same name.
+        pub id: Option<String>,
+        /// The git folder of its repository.
+        pub repo: Option<String>,
+        pub label: Option<String>,
+        /// Where its worktree was: as herdr had it, and by its real path.
+        pub trees: Vec<String>,
+        /// The commit that its branch was at.
+        pub head: Option<String>,
+        /// The conversations that its agents had there.
+        pub talks: Vec<String>,
+        /// What is only in these folders, and the user agreed to lose.
+        pub agreed: Vec<String>,
+        /// When its worktree was removed. None if nobody came to write that down.
+        pub gone: Option<f64>,
+        /// What was last said of the folders that stay.
+        pub said: Vec<String>,
+    }
+}
+
+/// Why such a folder stays for now.
+#[derive(Debug, PartialEq)]
+pub enum Stays {
+    /// Its session still runs.
+    Runs,
+    /// A process has it as its folder, or has a file there open.
+    Open,
+    /// The user hasn't agreed to lose that.
+    Only(Vec<Only>),
+    /// Nobody can tell whether it can go, or it can't.
+    Unsure(String),
+}
+
+/// What became of them.
+#[derive(Debug, Default, PartialEq)]
+pub struct Cleared {
+    /// How many bytes were freed. None if none of them went.
+    pub freed: Option<u64>,
+    pub stays: Vec<(String, Stays)>,
 }

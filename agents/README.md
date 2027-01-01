@@ -33,6 +33,9 @@ place in the list `ALL`. The compiler says what is missing. What has an answer i
 | `closes_question` | the key that closes a question without an answer |
 | `was_told` | whether a session in that folder was given that text at that time, in seconds, or later, by the agent's own record of its conversations. A start that was killed right after it sent the brief goes by this. It can be left out: then, as in doubt, the brief is sent again |
 | `pulls` | the pull requests that were opened or worked with in a conversation. If that can't be told, as when the conversation isn't there, fail: then its worktree stays. It can be left out if the agent doesn't note them |
+| `temp_folders` | the folders for temporary files that a conversation had and no other session, if it began in that folder. They are deleted with the worktree, so only what is surely so. It can be left out, and so can the next two: then none are |
+| `temp_in_use` | those of all sessions that run now. If that can't be told of one of them, fail: then all of them stay |
+| `talks_in` | the conversations that began in that folder, to name those that Heel doesn't know |
 | `least_compact` | only for what a coordinator runs on: the fewest tokens to compact at |
 
 It asks the agent with what `dashboard/src/ask/` has, which ends it after a while.
@@ -77,7 +80,7 @@ says, as from an older Heel.
 - **The coordinator and the general session** run only on Claude Code: they need Remote
   Control, a role as system prompt, and, if the project asks, compaction at a set size. `claude-starts.rs` has how all of Claude
   Code's are started, `claude-meets.rs` what it asks the user the first time, and `claude-talks.rs` finds their conversations, and the
-  sessions that have them open.
+  sessions that have them open. `claude-temp.rs` knows which temporary folders belong to one.
 - **`bin/heel`** has Claude Code's own `claude --resume` written in. If the program is missing and can't be fetched, `heel resume
   <name> --back <conversation>`, which herdr runs to bring a session back, still does it with that.
 - **The usage pane** shows Claude Code's numbers only. The tokens come from its logs
