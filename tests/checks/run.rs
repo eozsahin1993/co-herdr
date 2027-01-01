@@ -117,7 +117,7 @@ fn a_finding_of_shellcheck_fails_the_lints() {
     c.exits(1, "tools test --lints");
     there.iter().for_each(|file| c.has(&format!("FAIL  shellcheck: {file}")));
     // But what has several names only once, by its own.
-    c.passes("ln -s plum.sh made/bin/pear.sh");
+    c.passes("ln -s plum.sh bin/pear.sh");
     c.exits(1, "tools test --lints");
     c.has("shellcheck: bin/plum.sh");
     c.lacks("bin/pear.sh");
