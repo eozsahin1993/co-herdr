@@ -2,7 +2,7 @@
 //! its own and may change: then nothing is found.
 
 use super::Pull;
-use crate::ask::{herdr, processes, run, Failed, Result, Why};
+use crate::ask::{herdr, lock, processes, run, Failed, Result, Why};
 use crate::time;
 use memchr::{memchr, memmem};
 use serde_json::{json, Value};
@@ -10,6 +10,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 /// A conversation: the file that Claude Code keeps it in.
 #[derive(Debug, PartialEq)]
@@ -200,9 +201,14 @@ impl Process {
 
     /// The id of the conversation that it has open.
     pub fn talk(&self) -> Option<String> {
-        let session = crate::system::load(&crate::home().join(format!(".claude/sessions/{}.json", self.pid)));
-        session["sessionId"].as_str().filter(|id| !id.is_empty()).map(str::to_owned)
+        talk_of(self.pid)
     }
+}
+
+/// The id of the conversation that the Claude with that process has open. None as long as it hasn't written that down.
+pub fn talk_of(process: i64) -> Option<String> {
+    let session = crate::system::load(&crate::home().join(SESSIONS).join(format!("{process}.json")));
+    session["sessionId"].as_str().filter(|id| !id.is_empty()).map(str::to_owned)
 }
 
 /// Whether another live Claude Code has that conversation open, and not the one in that pane, or that process. Of another pane that
@@ -243,29 +249,76 @@ fn is_in_pane(id: &str, but: &str, has_it: impl Fn(&str) -> bool) -> Result<bool
     Ok(panes.iter().any(has))
 }
 
+/// The file that Claude Code has for one of its processes.
+struct Session {
+    process: Option<i64>,
+    /// None if that can't be read, as when it's only half written.
+    talk: Option<String>,
+    /// When that process started, in the system's words.
+    started: Option<String>,
+    /// When the file was last written, in seconds.
+    at: Option<f64>,
+}
+
+impl Session {
+    /// None if there is no such file, as once that Claude has ended.
+    fn of(file: &Path) -> Option<Self> {
+        let text = match fs::read(file) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
+            text => text.unwrap_or_default(),
+        };
+        let its: Value = serde_json::from_slice(&text).unwrap_or_default();
+        // The file is named after its process too, which says whose one is that can't be read.
+        let name = || file.file_stem()?.to_str()?.parse().ok();
+        let written = || Some(fs::metadata(file).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs_f64());
+        Some(Session {
+            process: its["pid"].as_i64().or_else(name),
+            talk: its["sessionId"].as_str().map(str::to_owned),
+            started: its["procStart"].as_str().map(str::to_owned),
+            at: written(),
+        })
+    }
+
+    /// Whether it's of that process, whatever its name, as through a link. A file can outlive its Claude, and another program then gets the
+    /// number: that one has started at another time, and after the last write. But a time in other words says nothing, and a clock can be set.
+    /// So it is if one of the two says so. Some seconds more, as an age is in whole ones. In doubt it is, but not of one that is gone.
+    fn is_of(&self, process: i64) -> bool {
+        let started = process.try_into().ok().and_then(lock::started);
+        if self.started.as_ref().zip(started).is_some_and(|(its, now)| its.split_whitespace().eq(now.split_whitespace())) {
+            return true;
+        }
+        match self.at.zip(processes::began(process)) {
+            Some((at, began)) => began < at + 5.0,
+            None => processes::is_there(process),
+        }
+    }
+}
+
+/// Whether that process, which runs, is a Claude that has the conversation open. None if it is one, and which it has can't be read.
+pub fn has_open(process: i64, id: &str) -> Option<bool> {
+    let session = Session::of(&crate::home().join(SESSIONS).join(format!("{process}.json")));
+    let is_another = |session: &Session| session.talk.as_ref().is_some_and(|talk| talk != id);
+    match session.filter(|session| !is_another(session) && session.is_of(process)) {
+        Some(session) => session.talk.map(|_| true),
+        None => Some(false),
+    }
+}
+
 /// Whether the process with that file has the conversation open, if it's another one than that.
 fn is_in_process(id: &str, file: &Path, but: Option<i64>) -> Result<bool> {
-    let session: Option<Value> = match fs::read(file) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false), // it ended just now
-        text => text.ok().and_then(|text| serde_json::from_slice(&text).ok()),
-    };
-    let session = session.filter(|session| session["sessionId"].is_string());
-    if session.as_ref().is_some_and(|session| session["sessionId"] != id) {
+    let Some(session) = Session::of(file) else { return Ok(false) }; // it ended just now
+    if session.talk.as_ref().is_some_and(|talk| talk != id) {
         return Ok(false);
     }
-    // The file is named after its process too, which says whose one is that can't be read.
-    let name = || file.file_stem()?.to_str()?.parse().ok();
-    let its = session.as_ref().and_then(|session| session["pid"].as_i64()).or_else(name);
-    let Some(its) = its.filter(|its| Some(*its) != but) else { return Ok(false) };
-    // A file can outlive its process, and another program then gets the number.
+    let Some(its) = session.process.filter(|its| Some(*its) != but) else { return Ok(false) };
     let runs = match run("ps", &["-p", &its.to_string(), "-o", "args="]) {
-        Ok(words) => words.contains("claude"),
+        Ok(words) => words.contains("claude") || session.is_of(its),
         Err(Failed { why: Why::Ended(Some(1), words), .. }) if words.trim().is_empty() => false,
         // A small Linux has no ps. One that is gone has nothing open all the same.
         Err(_) if !processes::is_there(its) => false,
         Err(failed) => return Err(failed),
     };
-    match session {
+    match session.talk {
         None if runs => {
             let what = "it can't be read which conversation it has open. If that stays so, close that session first";
             Err(Failed::new(format!("Claude Code's process {its}"), Why::Broken(what.to_owned())))
@@ -280,7 +333,7 @@ mod tests {
     use super::super::Agent as _;
     use super::*;
     use crate::world::World;
-    use std::time::{Duration, UNIX_EPOCH};
+    use std::time::Duration;
 
     /// A conversation of that folder, last written to at that time.
     fn talk(w: &World, id: &str, folder: &str, at: u64, lines: &[Value]) {
@@ -565,10 +618,10 @@ mod tests {
         w.list("panes").push(json!({"pane_id": "w4:p1"}));
         w.list("panes").push(json!({"pane_id": "w5:p1", "agent_session": {"agent": "claude", "value": "a7"}}));
         for (pid, id) in [(21, "a3"), (22, "a4"), (23, "a5")] {
-            w.write(&format!(".claude/sessions/{pid}.json"), &json!({"pid": pid, "sessionId": id}).to_string());
+            session(&w, &pid.to_string(), &json!({"pid": pid, "sessionId": id}).to_string(), 3.0 * DAY);
         }
         w.runs(21, 1, "claude --resume a3");
-        w.runs(22, 1, "vi notes");
+        w.runs(22, 1, "vi notes"); // it began later
         for (id, pane, process, open) in [
             ("a1", "w1:p1", None, false),
             ("a1", "w2:p1", None, true),
@@ -582,6 +635,54 @@ mod tests {
         ] {
             assert_eq!(is_open_elsewhere(id, pane, process, |_| true), Ok(open), "{id} {pane} {process:?}");
         }
+    }
+
+    const DAY: f64 = 86400.0;
+
+    /// The file of the session with that process, last written that long ago.
+    fn session(w: &World, process: &str, text: &str, ago: f64) {
+        let name = format!(".claude/sessions/{process}.json");
+        w.write(&name, text);
+        let at = UNIX_EPOCH + Duration::from_secs_f64(w.state().now - ago);
+        File::options().write(true).open(w.folder().join(name)).unwrap().set_modified(at).unwrap();
+    }
+
+    /// Such as `cc`, a link to it. Who else has got the number of one that has ended came later.
+    #[test]
+    fn a_session_counts_under_any_name() {
+        let w = World::new();
+        w.runs(21, 1, "cc --model opus");
+        let open =
+            |id: &str, but: Option<i64>| is_open_elsewhere(id, "w1:p1", but, |_| true).map_err(|failed| failed.to_string());
+        // That process has run for two days and a minute, and five seconds more are given.
+        for (ago, is_its) in [(DAY, true), (2.0 * DAY + 64.0, true), (2.0 * DAY + 66.0, false), (3.0 * DAY, false)] {
+            session(&w, "21", r#"{"pid": 21, "sessionId": "a1", "procStart": "at another time"}"#, ago);
+            assert_eq!((open("a1", None), has_open(21, "a1")), (Ok(is_its), Some(is_its)), "{ago}");
+            assert_eq!((open("a1", Some(21)), open("a2", None), has_open(21, "a2")), (Ok(false), Ok(false), Some(false)));
+            for text in ["", "{\"pid\": 21, \"sess"] {
+                session(&w, "21", text, ago);
+                assert_eq!((open("a1", None).is_err(), has_open(21, "a1").is_none()), (is_its, is_its), "{ago} {text}");
+            }
+        }
+        // Where the clock was set since, its start still is the same.
+        let mut real = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        let (process, name) = (i64::from(real.id()), real.id().to_string());
+        w.runs(real.id(), 1, "cc");
+        let started = lock::started(process.try_into().unwrap()).unwrap();
+        let all = [(started.replace(' ', "  "), true), (format!("{started}1"), false), (String::new(), false)];
+        let found = all.map(|(started, is_its)| {
+            session(&w, &name, &json!({"sessionId": "a1", "procStart": started}).to_string(), 3.0 * DAY);
+            (open("a1", None), has_open(process, "a1")) == (Ok(is_its), Some(is_its))
+        });
+        real.kill().unwrap();
+        real.wait().unwrap();
+        assert_eq!(found, [true; 3]);
+        // Where its age can't be told, it is, unless it's gone by then.
+        w.with("no-ps");
+        for process in ["21", "22"] {
+            session(&w, process, r#"{"sessionId": "a1"}"#, 3.0 * DAY);
+        }
+        assert_eq!((has_open(21, "a1"), has_open(22, "a1"), has_open(23, "a1")), (Some(true), Some(false), Some(false)));
     }
 
     /// A second session on it would mix up both.
@@ -621,6 +722,7 @@ mod tests {
         for name in ["20.json", "22.json", "23.json", "21.key", "x.json"] {
             w.write(&format!(".claude/sessions/{name}"), r#"{"pid": 2"#);
         }
+        session(&w, "22", r#"{"pid": 2"#, 3.0 * DAY);
         assert_eq!(open("a2"), Ok(false));
         w.write(".claude/sessions/21.json", r#"{"pid": 21, "sess"#);
         unknown("a2", "Claude Code's process 21: it can't be read which conversation it has open");

@@ -2,24 +2,13 @@
 //! are closed for it.
 
 use super::*;
-use crate::world::Files;
 
 fn has_split(files: &Files, times: usize) -> bool {
     has_called(files, "herdr pane split") == times
 }
 
-fn has_called(files: &Files, start: &str) -> usize {
-    files.text("calls").unwrap_or_default().lines().filter(|call| call.starts_with(start)).count()
-}
-
 fn is_gone(files: &Files) -> bool {
     !files.runs(PLAIN)
-}
-
-fn set(files: &mut Files, id: &str, more: &Value) {
-    files.change("panes", |panes| {
-        panes.iter_mut().filter(|pane| pane["pane_id"] == id).for_each(|pane| *pane = and(pane.take(), more.clone()));
-    });
 }
 
 /// It came back next to that pane, which is still as it was.
@@ -491,6 +480,11 @@ const IS_TYPED: &str =
     "web-coord: herdr has typed the command that starts it in pane p1, and the shell there hasn't run it yet: if it isn't back in a \
      moment, clear that pane, then run heel resume web-coord again in a terminal";
 
+/// Where it isn't to be seen, but may still come.
+const IS_NEW: &str =
+    "web-coord: the shell in pane p1 has only just started, and herdr may still bring it back there: if it isn't back in a minute, run \
+     heel resume web-coord again in a terminal";
+
 /// Once the pane to start in has opened, that comes up in p1.
 fn meanwhile_in_p1(w: &World, more: Value) {
     w.meanwhile(move |files| {
@@ -568,7 +562,7 @@ fn nor_beside_a_new_shell_that_shows_nothing_of_it() {
             assert!(w.state().now - began < 5.0, "it has waited");
         }
         let w = new();
-        has(&leaves(&[]), &[IS_TYPED]);
+        has(&leaves(&[]), &[IS_NEW]);
         not_called(&w, &["pane split", "agent start"]);
         w.without("new-shell");
         has(&passes(&[]), &["web-coord: back, with its conversation"]);
@@ -684,7 +678,7 @@ fn nor_when_herdr_brings_it_back_elsewhere() {
             files.put("screen-p2", OURS);
         }
     });
-    has(&leaves(&[]), &["web-coord: its conversation is open in another session too: close that one first"]);
+    has(&leaves(&[]), &["web-coord: its conversation may be about to open in pane p2 too: if it isn't there in a minute"]);
     assert_eq!(starts(&w), 1);
 }
 
@@ -972,6 +966,34 @@ fn and_one_where_ours_found_it_open_elsewhere() {
     assert_eq!(panes(&w), ["p2"]);
 }
 
+/// The same with the pane that ours has named, which can be gone by then.
+#[test]
+fn and_one_where_ours_found_it_in_another_pane() {
+    for (what, why, more) in [
+        ("another program", "its conversation may be about to open in pane w7:p3 too", ""),
+        ("claude", "its conversation is open in pane w7:p3 too", ""),
+        ("claude", "its conversation is open in pane w7:p3 too", ", or not"),
+    ] {
+        let w = stuck();
+        let folder = w.tree("web-general");
+        chat(&w, "c9", &folder, &["web-general"]);
+        let other = space(&w, "w7", "fix/x");
+        pane(&w, "w7:p3", "w7", &other, had("c9"));
+        now_has(&w, "w7:p3", what);
+        let answer = leaves(&["web-general", "--back", "c9"]);
+        has(&answer, &[&format!("heel: web-general: {why}")]);
+        w.list("panes").retain(|one| one["pane_id"] != "w7:p3");
+        herdrs_own(&w, &["heel resume web-general --back c9"], "heel resume web-general --back c9", &(answer + more));
+        if more.is_empty() {
+            has(&passes(&["web-general"]), &["web-general: back, with its conversation"]);
+            assert_eq!(panes(&w), ["p2"], "{what}");
+        } else {
+            leaves(&["web-general"]);
+            assert_eq!(panes(&w), ["w1"], "that isn't ours");
+        }
+    }
+}
+
 /// The focus goes to the new pane when the old one closes, without anyone having typed there.
 #[test]
 fn also_when_the_user_looks_at_it_and_the_prompt_isnt_known() {
@@ -1090,6 +1112,34 @@ fn anything_else_in_it_keeps_a_pane() {
         files.put("children", if is_there { "4711\n" } else { "" });
     });
     stays(&w);
+}
+
+/// Some prompts have helpers that each shell has from its start: a program, or a copy of the shell itself, as with Pure.
+#[test]
+fn what_every_shell_starts_by_itself_doesnt() {
+    let with = |later: &'static str| {
+        let w = stuck();
+        for (process, words) in [
+            (4711, "/bin/gitstatusd -s -1"),
+            (4712, "-zsh"),
+            (4713, "-zsh"),
+            (4714, "make deploy"),
+            (4715, "/bin/gitstatusd -s 1"),
+        ] {
+            w.runs(process, 100, words);
+        }
+        w.meanwhile(move |files| {
+            let is_there = has_called(files, "herdr agent start") > 0;
+            files.put("children", if is_there { later } else { "4711\n4712\n" });
+        });
+        w
+    };
+    gives_the_name_back(&with("4711\n4712\n"));
+    gives_the_name_back(&with("4712\n"));
+    // What came later can be the user's: another one, another copy of the shell, or one that can't be told.
+    for later in ["4711\n4712\n4714\n", "4711\n4712\n4713\n", "4715\n4712\n", "4711\n4712\n4716\n"] {
+        stays(&with(later));
+    }
 }
 
 #[test]

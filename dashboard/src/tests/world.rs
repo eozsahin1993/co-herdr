@@ -323,10 +323,21 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             }
             // `no-ps`: it's not on the PATH.
             ("ps", _) if state.files.has("no-ps") => return Some(Err(Why::NotThere)),
-            // `new-shell`: the number of one that has only just started.
+            // `new-shell`: the number of one that has only just started. What is in front in a pane, 200, came later, but with
+            // `comes-with-shell`.
             ("ps", ["-o", "etime=", "-p", process]) => {
                 let is_new = state.files.text("new-shell").is_some_and(|new| new.trim_end() == *process);
-                Some(Said::text(if is_new { "   00:59\n" } else { "2-00:01:00\n" }))
+                let came_later = *process == "200" && !state.files.has("comes-with-shell");
+                Some(Said::text(match (is_new, came_later) {
+                    (true, _) => "   00:59\n",
+                    (_, true) => "2-00:00:00\n",
+                    _ => "2-00:01:00\n",
+                }))
+            }
+            ("ps", ["-ww", "-o", "args=", "-p", which]) => {
+                let is_it = |pid: u32| which.split(',').any(|one| one == pid.to_string());
+                let its = state.processes.iter().filter(|(pid, ..)| is_it(*pid));
+                Some(Said::text(&its.map(|(.., args)| format!("{args}\n")).collect::<String>()))
             }
             ("ps", ["-p", process, "-o", "args="]) => {
                 let its = state.processes.iter().find(|(pid, ..)| pid.to_string() == *process);

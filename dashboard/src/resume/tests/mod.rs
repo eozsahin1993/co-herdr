@@ -7,7 +7,7 @@ mod restart;
 use super::logic::{self, Call, Resume, Typed, Wrong};
 use super::{resume, Last, Said};
 use crate::start::Stop;
-use crate::world::{and, World};
+use crate::world::{and, Files, World};
 use serde_json::{json, Value};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -62,13 +62,25 @@ const GENERALS: &str = "heel resume web-general --back c1";
 
 /// What is there now: a new shell that has `read` herdr's command, or has yet to read `plain`, herdr's own one, a `lead's`, `ours` or the
 /// `general's`. Or it shows nothing of it: a `greeting`, a `prompt` or `blank`, or its screen is `unreadable`. In an `old shell`, too. Or
-/// the last two run, or `claude`, or `another program`. It's `unknown` if herdr can't tell.
+/// the last two run, or `claude`, or `another program`. In a shell that is as old, that is the `old program`, or the `old one of it`, that
+/// was started with it, the `old one without a name`, or the `old one of its start`. The last screen can be an `old unreadable` one too.
+/// It's `unknown` if herdr can't tell.
 fn now_has(w: &World, id: &str, what: &str) {
     let runs = |runs: &str| change(w, id, json!({"runs": runs}));
     let screen = format!("screen-{id}");
     let shows = |text: &str| w.says(&screen, &format!("{text}\n"));
-    change(w, id, json!({"shell": if what == "old shell" { 101 } else { 102 }}));
+    let is_old = what.starts_with("old ");
+    change(w, id, json!({"shell": if is_old { 101 } else { 102 }}));
     w.says("new-shell", "102");
+    if what == "old one of its start" {
+        w.with("comes-with-shell");
+    }
+    if ["another program", "old program", "old one without a name", "old one of its start"].contains(&what) {
+        shows("Welcome to zsh"); // nothing of the command
+        runs("vi notes");
+        change(w, id, json!({"unnamed": what == "old one without a name"}));
+        return;
+    }
     match what {
         "read" => shows(&format!("me@mac app % {OURS}\nheel: it's open\nme@mac app % ")),
         "read, and runs" => shows(&format!("me@mac app % {OURS}")),
@@ -80,12 +92,12 @@ fn now_has(w: &World, id: &str, what: &str) {
         "ours runs" => runs(OURS),
         "general's runs" => runs(GENERALS),
         "claude" => runs_claude(w, id, "idle", &["--resume", "c1"]),
-        "another program" => runs("vi notes"),
+        "old one of it" => runs("my-claude --resume c1"),
         "unknown" => w.says("no-front", id),
         "greeting" | "old shell" => shows("Welcome to zsh"),
         "prompt" => shows("me@mac app % "),
         "blank" => shows(""),
-        "unreadable" => {
+        "unreadable" | "old unreadable" => {
             w.without(&screen);
             drop(w.list(&screen)); // that is no file
         }
@@ -100,11 +112,21 @@ fn each_named<T: Copy>(all: impl IntoIterator<Item = T>) -> impl Iterator<Item =
 /// herdr's config, for a start of Claude by Heel alone.
 const BRINGS_NONE_BACK: &str = "[session]\nresume_agents_on_restore = false # Heel does\n";
 
-/// Where only a shell is left: the other one has ended already, or never came up.
-const NOBODY_THERE: [&str; 2] = ["read", "old shell"];
+/// What is said where that is in another pane, and has the conversation, or may get it.
+fn is_open_in(pane: &str, what: &str) -> String {
+    let its = if what == "claude" {
+        format!("is open in pane {pane} too: close that one first")
+    } else {
+        format!("may be about to open in pane {pane} too: if it isn't there in a minute, end what runs there or close that pane")
+    };
+    format!("web-coord: its conversation {its}, then run heel resume web-coord again in a terminal")
+}
+
+/// Where only a shell is left, or what the user has started there: the other one has ended already, or never came up.
+const NOBODY_THERE: [&str; 3] = ["read", "old shell", "old program"];
 
 /// Of our own two, that in p1 comes back beside each of these, and that in p2.
-const IN_ANOTHER: [(&str, bool, bool); 15] = [
+const IN_ANOTHER: [(&str, bool, bool); 19] = [
     ("ours", true, false),
     ("ours runs", true, false),
     ("general's", true, false),
@@ -114,6 +136,10 @@ const IN_ANOTHER: [(&str, bool, bool); 15] = [
     ("lead's", false, false),
     ("claude", false, false),
     ("another program", false, false),
+    ("old one of it", false, false),
+    ("old one without a name", false, false),
+    ("old one of its start", false, false),
+    ("old unreadable", false, false),
     ("unknown", false, false),
     ("of another chat", false, false),
     ("greeting", false, false),
@@ -212,6 +238,17 @@ fn called(w: &World, texts: &[&str]) {
     for text in texts {
         assert!(!calls(w, text).is_empty(), "not called: {text}\n{}", w.calls().join("\n"));
     }
+}
+
+fn set(files: &mut Files, id: &str, more: &Value) {
+    files.change("panes", |panes| {
+        panes.iter_mut().filter(|pane| pane["pane_id"] == id).for_each(|pane| *pane = and(pane.take(), more.clone()));
+    });
+}
+
+/// The same for something that happens meanwhile.
+fn has_called(files: &Files, start: &str) -> usize {
+    files.text("calls").unwrap_or_default().lines().filter(|call| call.starts_with(start)).count()
 }
 
 #[track_caller]
@@ -493,7 +530,8 @@ fn a_conversation_open_elsewhere_is_left_alone() {
     // It has the file of one, and is there.
     w.write(".claude/sessions/21.json", r#"{"pid": 21, "sessionId": "c1"}"#);
     w.runs(21, 1, "claude --resume c1");
-    assert_eq!(leaves(&[]), "web-coord: its conversation is open in another session too: close that one first");
+    let words = "its conversation is open in another session too: close that one first, then run heel resume web-coord again in a terminal";
+    assert_eq!(leaves(&[]), format!("web-coord: {words}"));
     untouched(&w);
     // If that can't be told, it may be.
     w.with("no-ps");
@@ -541,12 +579,58 @@ fn a_pane_that_only_had_it_doesnt_count() {
         w.with(ps);
         another(&w, what);
         change(&w, "p2", json!({"agent": agent}));
-        assert_eq!(
-            leaves(&[]),
-            "web-coord: its conversation is open in another session too: close that one first",
-            "{what} {agent:?}"
-        );
+        assert_eq!(leaves(&[]), is_open_in("p2", what), "{what} {agent:?}");
         untouched(&w);
+    }
+}
+
+/// Such as `cc`, a link to Claude Code: neither herdr nor ps says that this is one, but it has written down what it has open. It can
+/// also be below a script, or in the background.
+#[test]
+fn a_claude_under_another_name_is_found_in_its_pane() {
+    // What is in front there, as process 200, and each process with the one that has started it.
+    for (runs, below, process) in [
+        ("cc", "", 200),
+        ("bash my-claude", "4999 200", 4999),
+        ("bash my-claude", "4999 4998\n4998 200", 4999),
+        ("", "4999 100", 4999),
+        ("vi notes", "4999 100", 4999),
+    ] {
+        for (talk, is_there) in [("c1", true), ("c2", false)] {
+            let w = ended();
+            another(&w, "old shell");
+            change(&w, "p2", json!({"runs": runs, "shell": 100}));
+            w.state().sets.insert("HERDR_PANE_ID", "p1".to_owned());
+            w.says("children", below);
+            w.write(&format!(".claude/sessions/{process}.json"), &json!({"pid": process, "sessionId": talk}).to_string());
+            if is_there {
+                assert_eq!(leaves(&[]), is_open_in("p2", "claude"), "{runs} {below}");
+                untouched(&w);
+                assert_eq!(leaves(&["web-coord", "--back", "c1"]), format!("heel: {}", is_open_in("p2", "claude")));
+            } else {
+                has(&passes(&[]), &["web-coord: back, with its conversation"]);
+            }
+        }
+    }
+    // What runs there can have got the number of one that was killed. And which one it has may not be to read.
+    for (text, is_there) in [(r#"{"pid": 200, "sessionId": "c1"}"#, false), ("{\"pid\": 2", true), ("", true)] {
+        let w = ended();
+        another(&w, "old shell");
+        change(&w, "p2", json!({"runs": "cc"}));
+        w.state().sets.insert("HERDR_PANE_ID", "p1".to_owned());
+        w.write(".claude/sessions/200.json", text);
+        if !is_there {
+            let file = fs::File::options().write(true).open(w.folder().join(".claude/sessions/200.json")).unwrap();
+            file.set_modified(std::time::SystemTime::UNIX_EPOCH).unwrap();
+        }
+        if is_there {
+            assert_eq!(leaves(&[]), is_open_in("p2", "cc"), "{text}");
+            untouched(&w);
+            assert_eq!(leaves(&["web-coord", "--back", "c1"]), format!("heel: {}", is_open_in("p2", "cc")));
+        } else {
+            assert!(matches!(heel_resume(&["web-coord", "--back", "c1"]).0, Last::Becomes(_)), "{text}");
+            has(&passes(&[]), &["web-coord: back, with its conversation"]);
+        }
     }
 }
 
@@ -626,7 +710,9 @@ fn a_busy_one_is_left_alone() {
 fn a_claude_that_only_answers_something_is_left_to_end() {
     let w = plain("idle");
     runs_claude(&w, "p1", "idle", &["--safe-mode", "-p", "/effort status"]);
-    assert_eq!(leaves(&[]), "web-coord: something else runs in its pane: left alone");
+    let said =
+        "something else runs in its pane p1, so it was left alone: if it isn't back in a moment, end that, then run heel resume web-coord again in a terminal";
+    assert_eq!(leaves(&[]), format!("web-coord: {said}"));
     untouched(&w);
 }
 

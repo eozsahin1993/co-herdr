@@ -5,7 +5,7 @@ pub mod moves;
 pub mod options;
 
 use super::logic::{is_name, is_theirs, Note, Resume, Session};
-use crate::agents::claude_talks::{Process, Talk};
+use crate::agents::claude_talks::{has_open, talk_of, Process, Talk};
 use crate::agents::COORDINATORS;
 use crate::ask::beside::outlives;
 use crate::ask::{self, git, herdr, lock, processes, prompt, Failed, Result, Why};
@@ -106,6 +106,14 @@ impl Front {
         processes::is_new(self.its["shell_pid"].as_i64()?)
     }
 
+    /// Whether what is in front came with the shell, as what it runs while it starts. Then it can still read what was typed. In doubt it did.
+    pub fn came_with_shell(&self) -> bool {
+        let Some(shell) = self.its["shell_pid"].as_i64() else { return true };
+        let came =
+            |one: &Value| one["pid"].as_i64().is_none_or(|one| one != shell && processes::came_with(one, shell) != Some(false));
+        self.its["foreground_processes"].as_array().is_none_or(|all| all.iter().any(came))
+    }
+
     /// Whether that is this very command, typed in that pane.
     pub fn is_this(&self) -> bool {
         self.its["foreground_process_group_id"] == processes::group()
@@ -115,6 +123,24 @@ impl Front {
     pub fn brings_back(&self, talk: &str) -> bool {
         let is_it = |one: &Value| Process::words(one).windows(2).any(|words| words[0] == "--back" && words[1] == talk);
         self.its["foreground_processes"].as_array().is_some_and(|all| all.iter().any(is_it))
+    }
+
+    /// Whether a Claude has that conversation open there, under whatever name, by what it has written down. It can also be below what is in
+    /// front, as in a script, or in the background. None if one is there, and which it has can't be read.
+    pub fn has_open(&self, talk: &str) -> Option<bool> {
+        let front = self.its["foreground_processes"].as_array().into_iter().flatten().map(|one| &one["pid"]);
+        let all = front.chain([&self.its["shell_pid"]]).filter_map(Value::as_i64).collect();
+        let has: Vec<Option<bool>> = processes::with_all_below(all).into_iter().map(|one| has_open(one, talk)).collect();
+        if has.contains(&Some(true)) {
+            return Some(true);
+        }
+        (!has.contains(&None)).then_some(false)
+    }
+
+    /// Whether what is there was started with that conversation, under whatever name. In doubt it was, as when herdr names nothing there.
+    pub fn may_have(&self, talk: &str) -> bool {
+        let has = |one: &Value| Process::words(one).iter().any(|word| word.contains(talk));
+        self.its["foreground_processes"].as_array().is_none_or(|all| all.is_empty() || all.iter().any(has))
     }
 
     /// Whether it's a coordinator or general session with all its options.
@@ -192,6 +218,12 @@ pub fn marks_back() -> io::Result<()> {
         }
     }
     fs::write(marks().join(std::process::id().to_string()), "")
+}
+
+/// Takes that conversation for this process, which is about to be the Claude that has it. False if another process has done that, and
+/// still has it: that one is known here before herdr or Claude Code say anything of it. Without a file for that, nobody else is known.
+pub fn takes_talk(id: &str) -> bool {
+    lock::keep("back-", id, |other| talk_of(other).is_none_or(|its| its == id)).unwrap_or(true)
 }
 
 /// Whether that process is one, and nobody has asked for the rest yet.

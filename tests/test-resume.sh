@@ -152,6 +152,23 @@ herdr_starts_it_once_with_the_options_of_now() {
   equals "$out" "heel: the conversation c9 isn't there any more. To start a new one, run in a terminal: heel resume web-coord --fresh"
 }
 
+# Both begin at once, and herdr says nothing of either. What one has noted counts for as long as it runs, also as Claude.
+of_two_that_cant_see_each_other_one_comes_back() {
+  prepare; worktree web-coord; chat c1 "$path" web
+  # shellcheck disable=SC2016  # that shell's own
+  printf '#!/bin/sh\necho $$ >>"%s"; exec sleep 50\n' "$T/back" >"$T/bin/claude"; chmod +x "$T/bin/claude"
+  local one two n
+  "$root/bin/heel" resume web-coord --back c1 >"$T/one" 2>&1 & one=$!
+  "$root/bin/heel" resume web-coord --back c1 >"$T/two" 2>&1 & two=$!
+  # One ends, and one goes on.
+  n=0; while kill -0 "$one" 2>/dev/null && kill -0 "$two" 2>/dev/null && ((n++ < 200)); do sleep 0.1; done
+  n=0; while [[ ! -s $T/back ]] && ((n++ < 50)); do sleep 0.1; done
+  equals "$(wc -l <"$T/back" | tr -d ' ')" 1
+  equals "$(cat "$T/one" "$T/two")" "heel: web-coord: its conversation is open in another session too: close that one first, then run heel resume web-coord again in a terminal"
+  { kill "$(cat "$T/back")"; wait; } 2>/dev/null
+  local mark args; becomes web-coord c1; [[ $args == *" --resume c1" ]] || fail "$args"
+}
+
 # As after an update, whose program isn't there yet, and can't be fetched either. The chat comes back all the same.
 without_the_program_it_becomes_the_plain_one() {
   local mark args; prepare; worktree web-coord; chat c1 "$path" web
@@ -250,6 +267,7 @@ check the_others_come_back_as_before
 check what_fails_there_is_said_before_or_in_herdr
 check a_terminal_beside_it_is_not_its_pane
 check herdr_starts_it_once_with_the_options_of_now
+check of_two_that_cant_see_each_other_one_comes_back
 check without_the_program_it_becomes_the_plain_one
 check a_pane_with_nothing_of_the_users_gives_the_name_back
 check a_job_in_the_background_keeps_its_pane

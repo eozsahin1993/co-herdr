@@ -1,6 +1,6 @@
 //! What `heel resume` says. A line about a session has its name in front.
 
-use super::logic::{Cant, No, Note, Resume, Typed, Where, Wrong, IS_OPEN};
+use super::logic::{is_open, Cant, No, Note, Resume, Typed, Where, Wrong};
 use crate::settings::logic::catalog::{Key, Role};
 use std::fmt::Display;
 
@@ -42,7 +42,6 @@ pub const ELSEWHERE: &str = "another workspace has an agent of that name: left a
 pub const TWO_SHELLS: &str = "more than one shell in its workspace could be its pane: type heel resume in the one you want it in";
 pub const NO_PANE: &str = "nothing in its workspace is free for it: open a new pane there, and type heel resume in that one";
 pub const NOT_YET: &str = "herdr hasn't started its pane yet: run heel resume again in a terminal in a moment";
-pub const SOMETHING_ELSE: &str = "something else runs in its pane: left alone";
 pub const NO_FOLDER: &str = "can't tell which folder it works in: left alone";
 pub const TYPED: &str = "you typed something there that isn't sent yet, so it was left alone: send it or delete it, then run heel resume again in a terminal";
 pub const HAD_ENDED: &str = "left as it is, as it had ended before";
@@ -64,14 +63,32 @@ pub fn no_role(file: &str) -> String {
     format!("missing {file}: in a terminal, run Heel's install.sh again")
 }
 
-pub fn may_be_open(why: &impl Display) -> String {
-    format!("can't tell whether its conversation is open in another session too, so it was left alone: {why}")
+fn again(who: &str) -> String {
+    format!("run heel resume {who} again in a terminal")
 }
 
-pub fn comes_up(who: &str, pane: &str) -> String {
+pub fn something_else(who: &str, pane: &str) -> String {
     format!(
-        "herdr has typed the command that starts it in pane {pane}, and the shell there hasn't run it yet: if it isn't back in a moment, clear that pane, then run heel resume {who} again in a terminal"
+        "something else runs in its pane {pane}, so it was left alone: if it isn't back in a moment, end that, then {}",
+        again(who)
     )
+}
+
+pub fn may_be_open(who: &str, why: &impl Display) -> String {
+    let again = again(who);
+    format!(
+        "can't tell whether its conversation is open in another session too, so it was left alone: {why}. In a moment, {again}"
+    )
+}
+
+/// herdr is about to start it itself. `is_typed`: its command is to be seen there. Else the shell is only so new that it may still come.
+pub fn comes_up(who: &str, pane: &str, is_typed: bool) -> String {
+    let again = again(who);
+    if is_typed {
+        format!("herdr has typed the command that starts it in pane {pane}, and the shell there hasn't run it yet: if it isn't back in a moment, clear that pane, then {again}")
+    } else {
+        format!("the shell in pane {pane} has only just started, and herdr may still bring it back there: if it isn't back in a minute, {again}")
+    }
 }
 
 pub fn another_folder(folder: &str) -> String {
@@ -182,7 +199,7 @@ pub fn not_started(cant: &Cant, agent: &str, who: &str, ended: bool, fresh: bool
         Cant::Typed(pane) => format!("{ended}something may be typed in pane {pane} too, so it wasn't started there: send it or delete it, then {again}"),
         Cant::NoRoom(old) => format!("{ended}something may be typed in pane {old}, and there was no room for another one: make some, then {again}"),
         Cant::ComesUp(pane) => format!("{ended}something has started in pane {pane} meanwhile, so it wasn't started beside that: if it isn't back in a moment, {again}"),
-        Cant::IsOpen => format!("{ended}{IS_OPEN}, then {again}"),
+        Cant::IsOpen(open) => format!("{ended}{}", is_open(who, open)),
         Cant::MayBeOpen(why) => format!("{ended}it wasn't started, as its conversation may be open in another session too: {why}. If it isn't back in a moment, {again}"),
         Cant::NotReady(pane) => format!("{agent} didn't come up ready in pane {pane}. If it asks something there, answer it; if there's only a shell, run heel resume again in a terminal"),
     }
@@ -205,6 +222,9 @@ pub fn back(with_talk: bool, name: &str, model: &str, effort: &str, at: Where) -
 }
 
 pub const NO_DASHBOARD: &str = "its dashboard didn't open completely";
+/// The same for the coordinator itself, after RESTARTED.
+pub const YOUR_DASHBOARD: &str =
+    "Your dashboard may not be complete. Run heel layout: it opens what is missing, or says why it can't.";
 
 /// The title of what herdr shows then.
 pub fn isnt_back(who: &str) -> String {
