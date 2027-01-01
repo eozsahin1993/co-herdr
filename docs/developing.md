@@ -195,7 +195,7 @@ Where Heel's own files are is only in `bin/installed.sh`, which a script that ne
 the program. A test there holds both to the same.
 
 ```bash
-tests/from-nothing.sh               # get.sh and heel init, from nothing to a coordinator that says hello
+tools/run.sh from-nothing           # get.sh and heel init, from nothing to a coordinator that says hello
 ```
 
 That one is for real, with the downloads, herdr and Claude Code, in a throwaway home with a herdr of its own. Only Claude's

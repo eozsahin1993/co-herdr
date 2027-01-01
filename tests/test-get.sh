@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # get.sh, the script that people pipe into their shell, on a made-up machine: what is on it is only
 # what a check puts there. Homebrew, the downloads and the tools they bring are stand-ins, and so is
-# the release of Heel, which is this checkout. tests/from-nothing.sh does it with the real ones.
+# the release of Heel, which is this checkout. tools/run.sh from-nothing does it with the real ones.
 # shellcheck disable=SC2016,SC2088  # the $ and ~ in quotes are for the stand-ins, and as get.sh prints them
 
 # shellcheck source=tests/throwaway.sh

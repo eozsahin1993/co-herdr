@@ -46,7 +46,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - name: From nothing to a coordinator, with Homebrew out of sight
-        run: tests/from-nothing.sh
+        run: tools/run.sh from-nothing
       # checks.yml runs these with Linux's bash. A Mac's own is much older.
       - name: With a Mac's own bash
         run: |

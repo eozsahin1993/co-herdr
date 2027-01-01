@@ -1,4 +1,5 @@
-//! The made-up terminal that the checks type in, and Claude's API for tests/from-nothing.sh. Both are in dashboard/src/tests/stand_in/.
+//! The made-up terminal that the checks type in, and Claude's API for `tools/run.sh from-nothing`. Both are in
+//! dashboard/src/tests/stand_in/.
 
 use crate::check::{until, Check};
 use std::io::{Read as _, Write as _};

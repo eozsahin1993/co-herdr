@@ -1,4 +1,4 @@
-//! A stand-in for Claude's API, for tests/from-nothing.sh, which runs the real Claude Code: it answers every message with one text.
+//! A stand-in for Claude's API, for from_nothing, which runs the real Claude Code: it answers every message with one text.
 
 use serde_json::{json, Value};
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
