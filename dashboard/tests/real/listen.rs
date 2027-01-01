@@ -8,7 +8,9 @@ use std::time::Duration;
 
 /// The lead of feat/x in a workspace of its own, and its coordinator, which listens in the main checkout.
 fn topic<'a>(c: &'a Check, status: &str) -> Lead<'a> {
-    for (name, value) in [("LISTEN_EVERY", "0.1"), ("LISTEN_HOLD", "0.3"), ("WAIT_FIRST", "0"), ("WAIT_EVERY", "0.1")] {
+    let pauses = [("LISTEN_EVERY", "0.1"), ("LISTEN_HOLD", "0.3"), ("WAIT_FIRST", "0"), ("WAIT_EVERY", "0.1")];
+    // A branch without a run isn't given up before the check has made one.
+    for (name, value) in pauses.into_iter().chain([("WAIT_LOOKS", "10000")]) {
         c.set(name, value);
     }
     let lead = c.lead(status);

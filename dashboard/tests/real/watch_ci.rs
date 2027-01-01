@@ -30,7 +30,18 @@ fn it_waits_and_prints_a_finished_run() {
     assert_eq!(waits.ends(), 0);
     let (said, head) = (c.out(), c.commit("main"));
     assert_eq!(said, format!("main {} failure 7 checks", &head[..7]));
+    c.called("gh run list --limit 100 --json");
     c.called(&format!("-R example/app --branch main --commit {head}"));
+}
+
+/// Whatever failed there, GitHub says success.
+#[test]
+fn a_try_is_no_ci() {
+    let c = check();
+    run_is(&c, "completed", "success");
+    c.exits(1, "heel watch-ci main try/x");
+    c.has("CI says nothing on a branch called try/");
+    c.lacks("success 7");
 }
 
 /// Without CI it must not hang: a lead's wait would make it look busy for good.
