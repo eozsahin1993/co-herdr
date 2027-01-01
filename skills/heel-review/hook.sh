@@ -16,7 +16,7 @@
 # The program does it: dashboard/src/review/. But it's called only if this session has a review: most turns end without one. While it isn't
 # there, as after a `git pull` that changed it, the one from before does it.
 set -uo pipefail
-here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 0
+here=$(CDPATH='' cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 0
 # shellcheck source=bin/installed.sh
 source "$here/../../bin/installed.sh"
 shopt -s nullglob

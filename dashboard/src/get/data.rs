@@ -296,9 +296,10 @@ pub fn removes(folder: &Path) {
     let _ = fs::remove_dir_all(folder);
 }
 
-/// Whether there is a gh that the user has logged in to no GitHub with. Without a network it only knows that of github.com.
+/// Whether there is a gh that the user has logged in to no GitHub with. It asks GitHub only if gh can't tell by itself, as with several
+/// hosts, or as an older one.
 pub fn is_logged_out() -> bool {
-    github::is_there() && !github::has_login("github.com") && !github::takes_login()
+    github::is_there() && !github::has_own_login() && !github::takes_login()
 }
 
 /// herdr's config, with nothing but that. Never over one that is there by now.

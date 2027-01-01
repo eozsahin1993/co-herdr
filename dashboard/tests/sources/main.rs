@@ -1,7 +1,9 @@
-//! What Heel's sources have to keep to, by reading them: who may know whom, who asks, and where colors are from. Nothing is run.
+//! What Heel's sources have to keep to, by reading them: who may know whom, who asks, where colors are from, and
+//! what the scripts in shell do. Nothing is run.
 
 mod code;
 mod colors;
+mod shell;
 mod windows;
 
 use std::fs;

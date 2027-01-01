@@ -76,6 +76,20 @@ pub fn place_to_keep(file: &Path) -> PathBuf {
     [String::new(), dated.clone()].into_iter().chain(more).map(|more| named(&more)).find(is_free).unwrap_or_else(|| named(&dated))
 }
 
+/// What is kept of that file in such places, in order.
+pub fn all_kept(file: &Path) -> io::Result<Vec<PathBuf>> {
+    let begins = format!("{}.before-heel", file.file_name().unwrap_or_default().to_string_lossy());
+    // For a name alone it's the folder that this runs in.
+    let folder = file.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let all = match fs::read_dir(folder) {
+        Err(error) if is_nothing(&error) => return Ok(vec![]),
+        all => all?.map(|one| one.map(|one| one.file_name())).collect::<io::Result<Vec<_>>>()?,
+    };
+    let mut kept: Vec<_> = all.iter().filter(|name| name.to_string_lossy().starts_with(&begins)).collect();
+    kept.sort();
+    Ok(kept.into_iter().map(|name| file.with_file_name(name)).collect())
+}
+
 /// While it's there, Ctrl-C and the like wait: nothing may stop halfway.
 pub struct Calm(libc::sigset_t);
 

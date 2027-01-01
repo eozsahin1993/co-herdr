@@ -23,9 +23,9 @@ if [[ ! -L $data/coordinator.md && -L $home_data/coordinator.md ]]; then data=$h
 keep_in() {
   local at=$1 real only
   [[ -n ${HEEL_ONLY_IN:-} ]] || return 0
-  if only=$(cd -P "$HEEL_ONLY_IN" 2>/dev/null && pwd); then
+  if only=$(CDPATH='' cd -P "$HEEL_ONLY_IN" 2>/dev/null && pwd); then
     while [[ ! -d $at && $at == */* && -n ${at%/*} ]]; do at=${at%/*}; done
-    real=$(cd -P "$at" 2>/dev/null && pwd) || real=$at
+    real=$(CDPATH='' cd -P "$at" 2>/dev/null && pwd) || real=$at
   else only=$HEEL_ONLY_IN real=$at; fi  # neither is there: by their names
   [[ $real/ != "$only"/* ]] || return 0
   echo "Heel: $1 is outside $HEEL_ONLY_IN (HEEL_ONLY_IN), so nothing was read or written" >&2

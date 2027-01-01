@@ -13,7 +13,7 @@ use crate::herdr_config;
 use crate::installed::{self, Places};
 use crate::resume::Said;
 use crate::start::Stop;
-use crate::system::{Calm, Stops};
+use crate::system::{all_kept, Calm, Stops};
 use crate::text::quoted;
 use data::Left;
 use std::path::{Path, PathBuf};
@@ -88,12 +88,15 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
 
     // herdr first: its key and its bar would go on calling what is gone.
     let mut in_herdr = Vec::new();
+    let mut is_out = config.hidden.is_none();
     if let Err(why) = if there.key { config.removes_key() } else { Ok(()) } {
+        is_out = false;
         said.adds(view::key_stays(&why));
         in_herdr.push(view::KEY.to_owned());
     }
     if there.look {
         if let Err(why) = config.removes_look() {
+            is_out = false;
             said.note(why);
         }
         if herdr_config::ours().has_look {
@@ -147,18 +150,24 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
             }
         },
     };
+    let herdrs = to.short(Path::new(&config.path));
+    let copies = all_kept(Path::new(&config.path)).unwrap_or_else(|error| {
+        said.note(view::cant_look_for_copies(&herdrs, &error));
+        vec![]
+    });
     let finishes = (!is_whole).then(|| command(clone));
     let short = |files: Vec<PathBuf>| -> Vec<String> { files.iter().map(|file| to.short(file)).collect() };
     let (kept, lost) = (short(data::kept(to)), short(data::lost(to)));
-    let (settings, state, herdrs) = (to.short(&to.data), to.short(&to.state), to.short(Path::new(&config.path)));
+    let (settings, state) = (to.short(&to.data), data::state(to).map(|folder| to.short(&folder)));
     let left = view::Left {
         settings: &settings,
-        state: to.state.is_dir().then_some(&state),
+        state: state.as_ref(),
         clone: &named,
         itself: &itself,
         in_herdr: &in_herdr,
         without_welcome: config.skips_welcome().then_some(&herdrs),
-        copies: &short(data::copies(Path::new(&config.path))),
+        copies: &short(copies),
+        is_out,
         kept: &kept,
         lost: &lost,
     };

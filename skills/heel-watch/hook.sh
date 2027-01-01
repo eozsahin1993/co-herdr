@@ -30,7 +30,7 @@
 set -euo pipefail
 # Nothing ends it halfway, as when the session ends. The program sees to that itself as soon as it runs.
 [[ ${1:-} == begun ]] || trap '' HUP INT TERM
-here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+here=$(CDPATH='' cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=dashboard/binary.sh
 source "$here/../../dashboard/binary.sh"
 if [[ -x $program ]]; then run_program hook "$@"; fi

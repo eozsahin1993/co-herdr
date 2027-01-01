@@ -74,9 +74,9 @@ impl Ours {
         &self.plugin
     }
 
-    /// Whether herdr's welcome screen is off, as get.sh has it in a config that it makes.
+    /// Whether herdr's welcome screen is off as get.sh has it in a config that it makes: that is the first line of it.
     pub fn skips_welcome(&self) -> bool {
-        data::look().text.is_some_and(|text| text.lines().any(|line| line.trim_end() == "onboarding = false"))
+        data::look().text.is_some_and(|text| text.lines().next().is_some_and(|line| line.trim_end() == "onboarding = false"))
     }
 
     /// Takes the key out, or says why it stays.

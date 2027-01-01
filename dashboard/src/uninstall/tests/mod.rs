@@ -486,7 +486,18 @@ fn what_failed_with_herdrs_config_is_a_sentence_of_its_own() {
 
 fn left<'a>(itself: &'a Itself<'a>, in_herdr: &'a [String]) -> view::Left<'a> {
     let (settings, clone) = ("~/.config/heel", "~/heel");
-    view::Left { settings, state: None, clone, itself, in_herdr, without_welcome: None, copies: &[], kept: &[], lost: &[] }
+    view::Left {
+        settings,
+        state: None,
+        clone,
+        itself,
+        in_herdr,
+        without_welcome: None,
+        copies: &[],
+        is_out: true,
+        kept: &[],
+        lost: &[],
+    }
 }
 
 #[test]
@@ -516,6 +527,83 @@ fn what_is_left_is_named() {
     ];
     let said = view::done(&all, None);
     assert!(said.contains(&format!("Still there:\n{}", lines.join("\n"))), "{said}");
+    // Who has something to take out of it by hand may need one.
+    let said = view::done(&view::Left { is_out: false, ..all }, None);
+    assert!(
+        said.contains(&format!("  - herdr's config as it was before each change of Heel's:\n      {}\n", copies[0])),
+        "{said}"
+    );
+}
+
+/// An XDG_STATE_HOME that isn't the one of the install may be set by now.
+#[test]
+fn what_heel_remembers_is_where_its_link_leads() {
+    let (w, _, to) = installed();
+    let at = |name: &str| w.folder().join(name);
+    let (link, state) = (at(".config/heel/state"), || super::data::state(&to));
+    assert_eq!(state(), None);
+    for folder in ["state", "other/heel", ".config/heel/its"] {
+        fs::create_dir_all(at(folder)).unwrap();
+    }
+    assert_eq!(state(), Some(at("state")), "an install that was stopped");
+    for (leads, folder) in [
+        (at("other/heel"), Some(at("other/heel"))),
+        (PathBuf::from("../../other/heel"), Some(at("other/heel").canonicalize().unwrap())),
+        (at(".config/heel/its"), None), // with the settings
+        (at("nowhere"), Some(at("state"))),
+    ] {
+        symlink(&leads, &link).unwrap();
+        assert_eq!(state(), folder, "{}", leads.display());
+        fs::remove_file(&link).unwrap();
+    }
+    fs::create_dir(&link).unwrap();
+    assert_eq!(state(), None, "with the settings");
+}
+
+/// herdr's own default config names the line too, and anyone may have it somewhere.
+#[test]
+fn only_the_line_that_get_sh_writes_is_named() {
+    let (_w, clone, to) = installed();
+    let config = crate::ask::herdr::config_path();
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let line = "herdr's welcome screen stays off";
+    for (text, is_named) in [
+        ("onboarding = false\n\n[ui]\n", true),
+        ("# mine\nonboarding = false\n", false),
+        ("onboarding = true\n", false),
+        ("[mine]\nonboarding = false\n", false),
+        ("", false),
+    ] {
+        fs::write(&config, text).unwrap();
+        let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+        assert!(ended.is_ok() && said.contains(line) == is_named, "{text}: {said}");
+    }
+}
+
+/// They are beside the config, whatever that is called, and that may be a folder that nobody can look into.
+#[test]
+fn copies_of_herdrs_config_are_named_or_why_not() {
+    use std::os::unix::fs::PermissionsExt;
+    let (w, clone, to) = installed();
+    let config = crate::ask::herdr::config_path();
+    let folder = config.parent().unwrap();
+    fs::create_dir_all(folder).unwrap();
+    for name in ["config.toml", "config.toml.before-heel", "config.toml.before-heel.2", "other.before-heel", "config.toml.mine"] {
+        fs::write(folder.join(name), "").unwrap();
+    }
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    let at = to.short(&config);
+    let all = format!("You can delete them:\n      {at}.before-heel\n      {at}.before-heel.2\n  - ");
+    assert!(ended.is_ok() && said.contains(&all), "{said}");
+    let hidden = w.folder().join(".herdr.toml");
+    fs::write(w.folder().join(".herdr.toml.before-heel"), "").unwrap();
+    assert_eq!(crate::system::all_kept(&hidden).unwrap(), [w.folder().join(".herdr.toml.before-heel")]);
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o300)).unwrap();
+    let is_root = fs::read_dir(folder).is_ok(); // who may do anything
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).unwrap();
+    let why = format!("heel: couldn't look for copies of {at}, named {at}.before-heel: Permission denied");
+    assert!(is_root || ended.is_ok() && said.contains(&why), "{said}");
 }
 
 #[test]

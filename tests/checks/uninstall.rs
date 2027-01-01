@@ -227,6 +227,20 @@ fn all_of_it_goes_and_the_settings_stay() {
     assert!(h.has_file(mine) && h.has_file(h.in_home(".claude/skills/other")), "it took something of the user's");
 }
 
+/// By a name alone it's the one in the folder that heel runs in.
+#[test]
+fn copies_of_a_config_by_a_name_of_its_own_are_named() {
+    let h = installed();
+    h.cd(h.home());
+    h.set("HERDR_CONFIG_PATH", ".herdr.toml");
+    h.write(h.in_home(".herdr.toml"), "[ui]\n");
+    h.passes([&h.heel, "key", "--write"]);
+    h.uninstalls(0);
+    let copies: Vec<_> = names(h.home()).into_iter().filter(|name| name.contains(".before-heel")).collect();
+    assert_eq!(copies.len(), 2, "one for the key, and one for taking it out");
+    h.has(&format!("You can delete them:\n      {}\n", copies.join("\n      ")));
+}
+
 /// As one that the user has changed: it's never guessed where that ends. herdr would go on calling a command that is gone.
 #[test]
 fn a_look_that_cant_be_taken_out_is_said_so() {
@@ -237,6 +251,7 @@ fn a_look_that_cant_be_taken_out_is_said_so() {
     h.write(h.var("HERDR_CONFIG_PATH"), h.herdrs_config().lines().map(with_mine).collect::<String>());
     h.uninstalls(0);
     h.has_all(&["Heel's look is still in ~/.config/herdr/config.toml", "Heel is uninstalled"]);
+    h.has("herdr's config as it was before each change of Heel's:\n");
     h.has(r##"the lines from "# Heel: names only" to "panel_bg""##);
     let config = h.herdrs_config();
     assert!(config.contains("# mine") && config.contains("heel bar"), "it's gone");

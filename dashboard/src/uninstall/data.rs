@@ -119,12 +119,18 @@ pub fn kept(to: &Places) -> Vec<PathBuf> {
     all
 }
 
-/// Those of herdr's config from before each change.
-pub fn copies(config: &Path) -> Vec<PathBuf> {
-    let begins = format!("{}.before-heel", config.file_name().unwrap_or_default().to_string_lossy());
-    let mut all = all_in(config.parent().unwrap_or(config));
-    all.retain(|file| file.file_name().is_some_and(|name| name.to_string_lossy().starts_with(&begins)));
-    all
+/// What Heel remembers, if that isn't in the folder with the settings. By the link that an install made there, as the one that
+/// XDG_STATE_HOME says now may be another.
+pub fn state(to: &Places) -> Option<PathBuf> {
+    let link = to.data.join("state");
+    let folder = match link.read_link() {
+        _ if !link.exists() => to.state.clone(),
+        Ok(leads) if leads.is_absolute() => leads,
+        _ => link.canonicalize().ok()?,
+    };
+    let settings = to.data.canonicalize().unwrap_or_else(|_| to.data.clone());
+    let is_outside = folder.canonicalize().is_ok_and(|folder| !folder.starts_with(settings));
+    (folder.is_dir() && is_outside).then_some(folder)
 }
 
 pub fn removes(link: &Path) -> io::Result<()> {

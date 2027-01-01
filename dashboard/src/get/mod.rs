@@ -715,12 +715,10 @@ impl<'a> Get<'a> {
             view::next(&run, project.as_deref())
         };
         self.says(&next);
-        if data::is_logged_out() {
-            let gh = if self.on_path || !self.to.bin.join("gh").exists() {
-                "gh".to_owned()
-            } else {
-                format!("{}/gh", self.to.short(&self.to.bin))
-            };
+        if data::is_logged_out() && !Halts::halted() {
+            let gh = Tool::Gh.command();
+            let is_far = !self.on_path && self.to.bin.join(gh).exists();
+            let gh = if is_far { format!("{}/{gh}", self.to.short(&self.to.bin)) } else { gh.to_owned() };
             self.says(&format!("\n{}", view::logged_out(&gh)));
         }
         for note in self.notes.clone() {

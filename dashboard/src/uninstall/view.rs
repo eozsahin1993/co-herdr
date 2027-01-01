@@ -98,6 +98,10 @@ pub fn cant_look_into(folder: &str, why: &impl Display) -> String {
     format!("heel: couldn't look into {folder} for links to Heel: {why}")
 }
 
+pub fn cant_look_for_copies(config: &str, why: &impl Display) -> String {
+    format!("heel: couldn't look for copies of {config}, named {config}.before-heel: {why}")
+}
+
 pub fn cant_look_at_config(file: &str, why: &str) -> String {
     format!("heel: couldn't look into {file} for Heel's key and look: {why}")
 }
@@ -151,6 +155,8 @@ pub struct Left<'a> {
     pub without_welcome: Option<&'a String>,
     /// herdr's config from before each change.
     pub copies: &'a [String],
+    /// Whether all of Heel's went out of that config, or there was nothing. Else one of those may be needed, or be all there is of it.
+    pub is_out: bool,
     /// What an install moved out of its way.
     pub kept: &'a [String],
     /// Links as Heel makes them that lead nowhere.
@@ -159,7 +165,7 @@ pub struct Left<'a> {
 
 /// `finishes`: the command that goes on with it, if something couldn't be taken away.
 pub fn done(left: &Left, finishes: Option<&str>) -> String {
-    let Left { settings, state, clone, itself, in_herdr, without_welcome, copies, kept, lost } = left;
+    let Left { settings, state, clone, itself, in_herdr, without_welcome, copies, is_out, kept, lost } = left;
     let begins = match (finishes, itself) {
         (_, Itself::Rest(_)) => "Heel is uninstalled, but a rest of it couldn't be taken away. ".to_owned(),
         (None, _) => "Heel is uninstalled. ".to_owned(),
@@ -185,7 +191,8 @@ pub fn done(left: &Left, finishes: Option<&str>) -> String {
     let state = state.map_or_else(String::new, |folder| format!("  - what Heel remembers of your projects: {folder}\n"));
     let without_welcome = without_welcome
         .map_or_else(String::new, |config| format!("  - \"onboarding = false\" in {config}: herdr's welcome screen stays off\n"));
-    let copies = named(copies, "herdr's config as it was before each change of Heel's. You can delete them");
+    let needless = if *is_out { ". You can delete them" } else { "" };
+    let copies = named(copies, &format!("herdr's config as it was before each change of Heel's{needless}"));
     let yours = named(kept, "yours, moved out of the way when it was installed. You can give them their names back")
         + &named(lost, "links to a Heel that isn't there any more, as one that was moved. You can delete them");
     format!(
