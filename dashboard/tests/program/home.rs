@@ -52,6 +52,11 @@ impl Said {
 impl Home {
     /// In the project "app", a clone of a bare repository.
     pub fn new() -> Self {
+        let stand_in = Path::new(env!("CARGO_BIN_EXE_heel")).with_file_name("examples").join("stand-in");
+        assert!(
+            stand_in.is_file(),
+            "the made-up herdr isn't built: cargo build --example stand-in, or cargo test without --test"
+        );
         static COUNT: AtomicUsize = AtomicUsize::new(0);
         let name = format!("heel-home-{}-{}", std::process::id(), COUNT.fetch_add(1, Relaxed));
         let folder = env::temp_dir().canonicalize().unwrap().join(name);
@@ -60,11 +65,6 @@ impl Home {
         let of_repo = |path: &str| Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path);
         let path = env::split_paths(&sets["PATH".as_ref() as &std::ffi::OsStr]).collect::<Vec<_>>();
         let path = env::join_paths([of_repo("tests/fakes")].into_iter().chain(path)).unwrap();
-        let stand_in = Path::new(env!("CARGO_BIN_EXE_heel")).with_file_name("examples").join("stand-in");
-        assert!(
-            stand_in.is_file(),
-            "the made-up herdr isn't built: cargo build --example stand-in, or cargo test without --test"
-        );
         for (name, value) in [
             ("PATH", path),
             ("GIT_CONFIG_GLOBAL", folder.join(".gitconfig").into()),
@@ -74,6 +74,7 @@ impl Home {
             ("FAKE", folder.join("fake").into()),
             ("HEEL_STAND_IN", stand_in.into()),
             ("HEEL_ONLY_IN", folder.clone().into()),
+            ("HEEL_PROC", folder.join("proc").into()),
             ("HERDR_ENV", "1".into()),
         ] {
             sets.insert(name.into(), value);
@@ -82,7 +83,10 @@ impl Home {
             fs::create_dir_all(folder.join(made)).unwrap();
         }
         fs::write(folder.join("fake/calls"), "").unwrap();
-        Home { at: RefCell::new(folder.join("code/app")), sets: RefCell::new(sets), folder }
+        let home = Home { at: RefCell::new(folder.join("code/app")), sets: RefCell::new(sets), folder };
+        // No test needs the network. What would use it fails, also where a script of the clone looks for a program that isn't built.
+        home.has_command("curl", "#!/bin/sh\necho \"curl $*\" >>\"$FAKE/unknown\"\nexit 6\n");
+        home
     }
 
     /// A path in this test's folder.

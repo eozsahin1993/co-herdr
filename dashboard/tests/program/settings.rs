@@ -5,6 +5,8 @@ use crate::home::{runs, soon, Home, Said};
 use std::fs;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 fn settings(home: &Home, words: &[&str]) -> Command {
     let data = home.path("home/.config/heel");
@@ -68,7 +70,15 @@ fn what_ends_the_settings_ends_the_agent_they_ask() {
     // SAFETY: it's the one that was started above, and nobody has waited for it yet.
     assert_eq!(unsafe { libc::kill(it.id().try_into().unwrap(), libc::SIGTERM) }, 0);
     assert_eq!(it.wait().unwrap().signal(), Some(libc::SIGTERM));
-    soon("over", || (!runs(agent)).then_some(()));
+    let end = Instant::now() + Duration::from_secs(20);
+    while runs(agent) && Instant::now() < end {
+        sleep(Duration::from_millis(20));
+    }
+    if runs(agent) {
+        // SAFETY: the made-up agent said that it started this one, and it's still there.
+        unsafe { libc::kill(agent, libc::SIGKILL) };
+        panic!("the agent goes on without them");
+    }
 }
 
 #[test]
@@ -77,13 +87,13 @@ fn several_at_once_lose_nothing() {
     home.write(OWN, "# app\n\n- Review: skim\n- Setup: npm ci\n\n## Next up\n\n- one\n- two\n");
     let ideas: Vec<String> = (1..=8).map(|number| format!("idea {number}")).collect();
     let mut calls: Vec<Vec<&str>> = ideas.iter().map(|idea| vec!["next", "add", idea]).collect();
-    calls.push(vec!["set", "Workers", "7"]);
+    calls.push(vec!["set", "PRs", "stacked"]);
     let all: Vec<_> = calls.iter().map(|call| settings(&home, call).stdout(Stdio::null()).spawn().unwrap()).collect();
     for mut one in all {
         assert!(one.wait().unwrap().success());
     }
     assert_eq!(passes(&home, &["next"]).out.lines().count(), 10);
-    assert_eq!([passes(&home, &["get", "Workers"]).out, passes(&home, &["get", "Review"]).out], ["7", "skim"]);
+    assert_eq!([passes(&home, &["get", "PRs"]).out, passes(&home, &["get", "Review"]).out], ["stacked", "skim"]);
     assert_eq!(home.text_of("home/.config/heel/projects/notes/app.md").matches("npm ci").count(), 1);
 }
 
@@ -167,6 +177,8 @@ fn a_folder_without_a_repository_is_a_project_once_it_has_settings() {
         .has("set in each project")
         .has("thorough: a full code review")
         .has("- English only");
+    let wide = passes(&home, &["show", "--terminal"]).out.lines().map(|line| line.chars().count()).max();
+    assert!(wide <= Some(80), "it's over 80 columns");
     passes(&home, &["--here", "pick", "Merge", "the coordinator"]);
     passes(&home, &["table"]).has("project\tdesk");
     assert_eq!(passes(&home, &["get", "Merge"]).out, "me");

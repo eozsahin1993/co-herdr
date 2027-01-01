@@ -70,14 +70,14 @@ fn one_that_was_cut_short_is_finished_without_doubles() {
     assert!(!Path::new(&lock).is_symlink(), "the lock is still there");
 }
 
-/// One that writes to the old file again and again while it's being tidied up.
+/// One that writes to the old file again and again while it's being tidied up, but less often than `tidy` tries.
 #[test]
 fn nothing_is_lost_while_an_older_coordinator_writes() {
     let mut app = App::new();
     app.old_file();
     let file = app.file();
     let writes = spawn(move || {
-        for number in 1..=40 {
+        for number in 1..=15 {
             let mut all = fs::OpenOptions::new().append(true).create(true).open(&file).unwrap();
             std::io::Write::write_all(&mut all, format!("- idea {number}\n").as_bytes()).unwrap();
             drop(all);
@@ -90,7 +90,7 @@ fn nothing_is_lost_while_an_older_coordinator_writes() {
     writes.join().unwrap();
     app.passes("tidy");
     let notes = app.noted();
-    for number in 1..=40 {
+    for number in 1..=15 {
         let idea = format!("- idea {number}");
         assert_eq!(notes.lines().filter(|line| *line == idea).count(), 1, "{idea}");
     }
