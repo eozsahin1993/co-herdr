@@ -49,6 +49,7 @@ jobs:
           'dashboard/src/install'
           'dashboard/src/installed.rs'
           'dashboard/src/system.rs'
+          'dashboard/src/uninstall'
           'dashboard/src/herdr_config'
           'dashboard/src/ask'
           'dashboard/src/version'

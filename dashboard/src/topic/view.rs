@@ -2,7 +2,7 @@
 
 use crate::shared::topic::Branch;
 
-/// As at the top of topic.sh.
+/// As at the top of mod.rs.
 pub const USAGE: &str = "  topic.sh <branch>                     what is written down about it
   topic.sh <branch> review '<words>'    the user wants to review it: the words they asked for that in
   topic.sh <branch> merge '<words>'     they say it can be merged: the words they said it in. Ends their review

@@ -40,7 +40,7 @@ fn rust(folder: &str) -> Vec<Step> {
     ]
 }
 
-/// The files that are in shell.
+/// The files that are in shell, without the links to bin/starter.sh, which would be read once for each.
 fn scripts() -> Vec<PathBuf> {
     let in_folder = |folder: PathBuf| fs::read_dir(folder).into_iter().flatten().flatten().map(|one| one.path());
     let is_shell = |file: &PathBuf| file.extension().is_some_and(|end| end == "sh");
@@ -50,6 +50,7 @@ fn scripts() -> Vec<PathBuf> {
     let alone = ["get.sh", "install.sh", "bin/heel"].map(PathBuf::from).into_iter().filter(|file| file.exists());
     let mut all: Vec<PathBuf> =
         alone.chain(folders.flat_map(in_folder).filter(is_shell)).chain(in_folder("tests/fakes".into())).collect();
+    all.retain(|file| !file.is_symlink());
     all.sort();
     all
 }

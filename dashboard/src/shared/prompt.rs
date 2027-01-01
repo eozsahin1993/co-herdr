@@ -99,9 +99,9 @@ pub fn is_waiting(text: &str, begins: &str, has: &str) -> Option<bool> {
     Some(at + 1 == rows.len() || from == 0 && !is_said)
 }
 
-/// Whether all there is in a pane comes from herdr, which typed that command there, and got that answer: nothing else, but the same
+/// Whether all there is in a pane comes from herdr, which typed that command there, and got such an answer: nothing else, but the same
 /// prompt before and after, and over the first one what a new pane has there too.
-pub fn is_only(text: &str, command: &str, answer: &str, empty: Option<&Empty>) -> bool {
+pub fn is_only(text: &str, command: &str, is_answer: impl Fn(&str) -> bool, empty: Option<&Empty>) -> bool {
     let mut rows: Vec<&str> = text.lines().map(|row| row.trim_end_matches(is_space)).collect();
     rows.truncate(rows.iter().rposition(|row| !row.is_empty()).map_or(0, |last| last + 1));
     // It can have been typed before the prompt was there.
@@ -110,7 +110,7 @@ pub fn is_only(text: &str, command: &str, answer: &str, empty: Option<&Empty>) -
     let (until, after) = rows.split_at(at + 1);
     let Some((said, prompt)) = after.split_first() else { return false };
     // The prompt has as many rows as there are after the answer. What is over the first one is from the start of the shell.
-    if *said != answer || prompt.is_empty() || prompt.len() > until.len() {
+    if !is_answer(said) || prompt.is_empty() || prompt.len() > until.len() {
         return false;
     }
     let (over, typed) = until.split_at(until.len() - prompt.len());

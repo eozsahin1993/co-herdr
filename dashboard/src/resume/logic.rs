@@ -191,11 +191,32 @@ pub fn found_nothing(talk: &str, who: &str) -> String {
     format!("the conversation {talk} isn't there any more. To start a new one, run in a terminal: heel resume {who} --fresh")
 }
 
-pub const IS_OPEN: &str = "its conversation is open in another session too: close that one first";
+/// Where a conversation is open already, but for the pane that it's to come back in.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Elsewhere {
+    /// In that pane.
+    In(String),
+    /// Not yet, but it may be about to open in that one, as after a restart of herdr.
+    Soon(String),
+    /// In a session that herdr knows no pane of.
+    Somewhere,
+}
 
-/// The same where another session has it.
-pub fn is_open(who: &str) -> String {
-    format!("{who}: {IS_OPEN}")
+/// It is, or is about to be. `heel resume <who> --back` says it so too, with the name in front: see says_is_open.
+pub fn is_open(who: &str, open: &Elsewhere) -> String {
+    let is_it = match open {
+        Elsewhere::In(pane) => format!("its conversation is open in pane {pane} too: close that one first"),
+        Elsewhere::Soon(pane) => format!("its conversation may be about to open in pane {pane} too: if it isn't there in a minute, end what runs there or close that pane"),
+        Elsewhere::Somewhere => "its conversation is open in another session too: close that one first".to_owned(),
+    };
+    format!("{is_it}, then run heel resume {who} again in a terminal")
+}
+
+/// Whether `--back` said that, of whatever pane: it can be gone by now. A pane with only this in it has nothing of the user's.
+pub fn says_is_open(said: &str, who: &str) -> bool {
+    let Some(said) = said.strip_prefix(&format!("{who}: ")) else { return false };
+    let pane = said.split_once(" in pane ").and_then(|(_, then)| then.split(' ').next()).unwrap_or_default().to_owned();
+    [Elsewhere::Somewhere, Elsewhere::In(pane.clone()), Elsewhere::Soon(pane)].iter().any(|open| said == is_open(who, open))
 }
 
 /// After how many seconds it looks once more, given how long it has waited already for one that someone uses, or that herdr hasn't
@@ -232,8 +253,8 @@ pub enum Cant {
     NameLost(String),
     /// Something has come up in the one it had meanwhile. That can be it.
     ComesUp(String),
-    /// Its conversation has been opened in another session meanwhile.
-    IsOpen,
+    /// Its conversation has been opened in another session meanwhile, or is about to be.
+    IsOpen(Elsewhere),
     /// The same, if that can't be told, and why.
     MayBeOpen(String),
     /// Whatever else herdr said.

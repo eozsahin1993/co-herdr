@@ -1,4 +1,4 @@
-//! review.sh and its hook in a made-up world. With the real git, real processes and the report they are in tests/test-review.sh.
+//! review.sh and its hook in a made-up world. With the real git, real processes and the report they are in dashboard/tests/real/review.rs.
 
 use super::logic::{call, in_one, lead_pane, replaces, verdict, worktree_of, Call, Event, Told};
 use super::{data, ended, is_all_kept, review, view};
@@ -6,6 +6,7 @@ use crate::ask::{herdr, processes, reviews};
 use crate::shared::kept::One;
 use crate::shared::review::{Kind, Review, Verdict};
 use crate::start::Stop;
+use crate::starter::is_at_the_top;
 use crate::world::{World, MAIN};
 use serde_json::{json, Value};
 use std::fs;
@@ -176,10 +177,7 @@ fn only_these_words_mean_something() {
         assert_eq!(call(&words), None, "{words:?}");
         assert_eq!(says(&words), (view::USAGE.to_owned(), 2));
     }
-    // As it's written down at the top of the script.
-    let script = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../skills/heel-review/review.sh")).unwrap();
-    let there: Vec<&str> = script.lines().skip(4).take(4).map(|line| line.strip_prefix("# ").unwrap()).collect();
-    assert_eq!(there.join("\n"), view::USAGE);
+    assert!(is_at_the_top(view::USAGE, include_str!("../mod.rs")));
 }
 
 #[test]

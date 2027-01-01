@@ -1,5 +1,4 @@
-//! quiet.sh in a made-up world. With the real git, real processes and the agent's own look at its screen it's in
-//! tests/test-quiet.sh.
+//! quiet.sh in a made-up world. With the real git it's in dashboard/tests/real/quiet.rs.
 
 use super::lines;
 use crate::world::{World, BEGIN};

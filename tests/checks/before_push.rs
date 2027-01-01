@@ -291,6 +291,12 @@ fn the_nearest_checks_come_first() {
     c.write("made/dashboard/src/main.rs", "fn apple() {}\n");
     saves(&c, "rust");
     assert!(picks("HEAD~1", "main").contains("rust\nall:works"), "{}", c.out());
+    // And the scripts that the tests of that Rust run.
+    for file in ["bin/guard.sh", "bin/starter.sh", "skills/heel-watch/hook.sh", "dashboard/tests/real/quiet.rs"] {
+        c.write(c.t.join("made").join(file), "echo\n");
+        saves(&c, file);
+        assert!(picks("HEAD~1", "main").contains("rust\nall:works"), "{file}: {}", c.out());
+    }
 }
 
 /// git does that by itself where a branch is merged by its path.

@@ -22,7 +22,7 @@ use std::path::PathBuf;
 const AT_LEAST: f64 = 0.2;
 
 pub struct Change {
-    /// The panes' program, or what goes for all Rust.
+    /// The panes' program, a script that its tests run, or what goes for all Rust.
     pub is_in_the_program: bool,
     /// tools/, or the checks there.
     pub is_in_the_tools: bool,
@@ -47,12 +47,16 @@ impl Change {
         }
         let is_any = |is_one: fn(&str) -> bool| files.iter().any(|file| is_one(file));
         Ok(Change {
-            // The last two have the same in Rust, whose tests hold both to it.
+            // What bin/installed.sh and lock.sh say is in Rust too, and its tests hold both to the same. The other scripts are run by
+            // those in dashboard/tests/real/.
             is_in_the_program: is_any(|file| {
-                file.starts_with("dashboard/src/")
-                    || file.starts_with("dashboard/Cargo.")
-                    || file.starts_with("agents/") && file.ends_with(".rs")
-                    || ["rustfmt.toml", "bin/installed.sh", "bin/lock.sh"].contains(&file)
+                let is_in = |folder: &str| file.starts_with(folder);
+                is_in("dashboard/src/")
+                    || is_in("dashboard/tests/")
+                    || is_in("dashboard/Cargo.")
+                    || is_in("agents/") && file.ends_with(".rs")
+                    || (is_in("skills/heel-review/") || is_in("skills/heel-watch/")) && file.ends_with(".sh")
+                    || ["rustfmt.toml", "bin/guard.sh", "bin/installed.sh", "bin/lock.sh", "bin/starter.sh"].contains(&file)
             }),
             is_in_the_tools: is_any(|file| {
                 file.starts_with("tools/") || file.starts_with("tests/checks/") || file == "rustfmt.toml"

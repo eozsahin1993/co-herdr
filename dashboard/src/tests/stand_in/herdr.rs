@@ -449,7 +449,7 @@ fn layout(files: &Files, id: &str) -> Said {
 }
 
 /// A pane with a `pid` runs Claude with its `argv`, as that process, and is a shell once that is gone. `no-front`: the pane that it can't
-/// tell this of, as before it has started it.
+/// tell this of, as before it has started it. Of one that is `unnamed` it doesn't say what runs there.
 fn processes(files: &mut Files, id: &str) -> Said {
     if files.text("no-front").is_some_and(|no| no.trim_end() == id) {
         return Said::nothing();
@@ -470,8 +470,9 @@ fn processes(files: &mut Files, id: &str) -> Said {
         "" => (shell.clone(), json!({"pid": shell, "name": "zsh", "cmdline": "-zsh", "cwd": pane["cwd"]})),
         runs => (json!(200), json!({"pid": 200, "name": "Python", "cmdline": runs, "cwd": pane["cwd"]})),
     };
+    let all = if pane["unnamed"] == true { json!([]) } else { json!([front]) };
     Said::json(&json!({"result": {"process_info": {"shell_pid": shell, "foreground_process_group_id": group,
-        "foreground_processes": [front]}}}))
+        "foreground_processes": all}}}))
 }
 
 /// Without --until, its turn is over at once. With it, one that is in such a state already returns at once. Else a prompt just sent

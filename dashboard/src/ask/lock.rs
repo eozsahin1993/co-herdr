@@ -64,6 +64,47 @@ fn locked_within<T>(most: u32, name: &str, work: impl FnOnce() -> T) -> Result<s
     Ok(Err(lock))
 }
 
+/// For so many of them others may still have a lock that this process is to keep: they can be just ending.
+const KEEPS: u32 = 50;
+
+/// Takes the lock of that name for as long as this process runs, also as another program. False if another one has it that still runs
+/// after a few seconds, and that `counts`, by its number. Those that begin like `like` and were left by others go. Fails if it can't be
+/// taken at all.
+pub fn keep(like: &str, name: &str, counts: impl Fn(i64) -> bool) -> Result<bool> {
+    let state = crate::state();
+    let lock = state.join(format!("{like}{name}.lock"));
+    let failed = |error: io::Error| Failed::new(lock.to_string_lossy(), Why::Broken(error.to_string()));
+    fs::create_dir_all(&state).map_err(failed)?;
+    let me = me();
+    for other in fs::read_dir(&state).map_err(failed)?.flatten() {
+        if other.file_name().to_string_lossy().starts_with(like) {
+            clear_dead(&other.path(), &me);
+        }
+    }
+    for tries in 1.. {
+        if take(&lock, &me).map_err(failed)? {
+            return Ok(true);
+        }
+        let its = owner(&lock);
+        if its.as_ref() == Some(&me) {
+            return Ok(true);
+        }
+        // Something that is no lock can be there, which nobody ever gives back.
+        if fs::symlink_metadata(&lock).is_ok_and(|there| !there.is_symlink()) {
+            return Err(failed(io::ErrorKind::AlreadyExists.into()));
+        }
+        // Who takes one away tries again after that. So where two do, one of them gets it.
+        if tries == KEEPS {
+            break;
+        }
+        if let Some(its) = its.filter(|its| is_gone(its) || !number(its).is_some_and(&counts)) {
+            take_away(&lock, &its, &me);
+        }
+        super::pause(Duration::from_millis(100));
+    }
+    Ok(false)
+}
+
 /// This process, by its number and when it started.
 pub fn me() -> String {
     let me = libc::pid_t::try_from(process::id()).unwrap_or_default();
@@ -119,9 +160,12 @@ fn clear_dead(lock: &Path, me: &str) {
 
 /// The same, once it was seen whose it is.
 fn clear(lock: &Path, its: &str, me: &str) {
-    if !is_gone(its) {
-        return;
+    if is_gone(its) {
+        take_away(lock, its, me);
     }
+}
+
+fn take_away(lock: &Path, its: &str, me: &str) {
     let pid = its.split(' ').next().unwrap_or(its);
     let mut clearing = lock.as_os_str().to_owned();
     clearing.push(format!(".{pid}"));
@@ -172,10 +216,15 @@ pub fn runs(who: &str) -> bool {
     who.contains(' ') && !is_gone(who)
 }
 
+/// The number of a process that names itself so.
+fn number<T: std::str::FromStr>(who: &str) -> Option<T> {
+    who.split(' ').next()?.parse().ok()
+}
+
 /// If only its number can be told, as when ps fails, that decides: what a live one has is never taken from it.
 fn is_gone(who: &str) -> bool {
-    let (pid, began) = who.split_once(' ').unwrap_or((who, ""));
-    let Some(pid) = pid.parse().ok().filter(|pid| *pid > 0) else { return true };
+    let began = who.split_once(' ').map_or("", |(_, began)| began);
+    let Some(pid) = number(who).filter(|pid| *pid > 0) else { return true };
     // SAFETY: signal 0 only asks whether there is such a process.
     let is_there = unsafe { libc::kill(pid, 0) } == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
     !is_there || (!began.is_empty() && started(pid).is_some_and(|now| now != began))
@@ -354,6 +403,96 @@ mod tests {
         assert!(take(&lock, &me()).unwrap());
         clear(&lock, &format!("{} then", gone()), &me());
         assert_eq!((owner(&lock).unwrap(), left().len()), (me(), 1));
+    }
+
+    /// Whether this process gets to keep it, where any other one counts that isn't in there.
+    fn keeps(but: &[&process::Child]) -> Result<bool> {
+        keep("back-", "a", |other| !but.iter().any(|one| i64::from(one.id()) == other))
+    }
+
+    /// The lock that it keeps, one that takes that away, and two others that live, with what each calls itself.
+    fn kept() -> (PathBuf, impl Fn(&str) -> PathBuf, [(process::Child, String); 2]) {
+        fs::create_dir_all(crate::state()).unwrap();
+        let lock = crate::state().join("back-a.lock");
+        let clearing = |its: &str| crate::state().join(format!("back-a.lock.{}", its.split(' ').next().unwrap()));
+        let others = [(); 2].map(|()| {
+            let one = process::Command::new("sleep").arg("60").spawn().unwrap();
+            let its = format!("{} {}", one.id(), started(one.id().try_into().unwrap()).unwrap());
+            (one, its)
+        });
+        (lock, clearing, others)
+    }
+
+    fn ends(mut one: process::Child) {
+        one.kill().unwrap();
+        one.wait().unwrap();
+    }
+
+    #[test]
+    fn only_one_keeps_it() {
+        let w = World::new();
+        let (lock, clearing, [(one, its), (next, next_ones)]) = kept();
+        assert!(take(&lock, &its).unwrap());
+        assert!(!keeps(&[]).unwrap());
+        assert_eq!(owner(&lock).as_ref(), Some(&its));
+        // That one doesn't count any more, but the next one is just taking it away, and has it then.
+        assert!(take(&clearing(&its), &next_ones).unwrap());
+        let (at, by) = (lock.clone(), next_ones.clone());
+        w.meanwhile(move |_| {
+            if owner(&at) != Some(by.clone()) {
+                fs::remove_file(&at).unwrap();
+                assert!(take(&at, &by).unwrap());
+            }
+        });
+        assert!(!keeps(&[&one]).unwrap());
+        assert_eq!(owner(&lock), Some(next_ones));
+        // Where neither counts, it's this one's, and stays that.
+        w.meanwhile(|_| ());
+        for _ in 0..2 {
+            assert!(keeps(&[&one, &next]).unwrap());
+            assert_eq!(owner(&lock), Some(me()));
+        }
+        ends(one);
+        ends(next);
+    }
+
+    /// Also while another one is taking it away, or was killed right there.
+    #[test]
+    fn one_of_a_dead_process_never_counts() {
+        let w = World::new();
+        let (lock, clearing, [(one, its), (next, next_ones)]) = kept();
+        ends(one);
+        for by in [next_ones, format!("{} then", gone())] {
+            assert!(take(&lock, &its).unwrap());
+            assert!(take(&clearing(&its), &by).unwrap());
+            let (at, is_done) = (clearing(&its), runs(&by));
+            w.meanwhile(move |_| {
+                if is_done {
+                    let _ = fs::remove_file(&at);
+                }
+            });
+            assert!(keeps(&[]).unwrap(), "{by}");
+            fs::remove_file(&lock).unwrap();
+            assert!(left().is_empty(), "{by}: {:?}", left());
+        }
+        ends(next);
+    }
+
+    /// As the Claude of before a restart of herdr can be.
+    #[test]
+    fn one_that_is_just_ending_is_waited_for() {
+        let w = World::new();
+        let (lock, _, [(one, its), (next, _)]) = kept();
+        assert!(take(&lock, &its).unwrap());
+        let (mut one, mut moments) = (Some(one), 0);
+        w.meanwhile(move |_| {
+            moments += 1;
+            if moments == 20 {
+                one.take().into_iter().for_each(ends);
+            }
+        });
+        assert!(keeps(&[]).unwrap());
+        ends(next);
     }
 
     /// What is done under it breaks off, or the folder can't be written.
