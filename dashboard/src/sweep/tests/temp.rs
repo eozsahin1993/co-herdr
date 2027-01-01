@@ -746,7 +746,7 @@ fn a_commit_counts_if_no_remote_has_it() {
 fn a_commit_counts_if_the_one_that_it_came_from_has_lost_it() {
     type Does = fn(&Topic, &str);
     // The clone of a clone that had it: that one is deleted, or has another address by now.
-    let all: [Does; 26] = [
+    let all: [Does; 29] = [
         |its, copy| {
             commits(its, copy);
             its.git(&format!("clone -q {copy} {copy}-2"));
@@ -843,6 +843,34 @@ fn a_commit_counts_if_the_one_that_it_came_from_has_lost_it() {
             its.git(&format!("-C {copy} remote remove worker"));
             its.git(&format!("-C {copy} fetch -q"));
             fs::remove_dir_all(one).unwrap();
+        },
+        // Its settings have a short name for a folder, which looks like another computer's.
+        |its, copy| {
+            let one = its.cloned(&its.main(), Path::new(&format!("{copy}-2")));
+            commits(its, &one);
+            its.git(&format!("-C {copy} config url.{copy}.insteadOf work:app"));
+            its.git(&format!("-C {copy} fetch -q work:app-2 HEAD:refs/heads/x"));
+            its.git(&format!("-C {copy} fetch -q"));
+            fs::remove_dir_all(one).unwrap();
+        },
+        // That one only pushes to another computer.
+        |its, copy| {
+            let one = its.cloned(&its.main(), Path::new(&format!("{copy}-2")));
+            commits(its, &one);
+            its.git(&format!("-C {copy} remote add worker {one}"));
+            its.git(&format!("-C {copy} remote set-url --push worker https://example.com/app.git"));
+            its.git(&format!("-C {copy} fetch -q worker"));
+            its.git(&format!("-C {copy} merge -q worker/main"));
+            fs::remove_dir_all(one).unwrap();
+        },
+        // It was made here, and only its first line says something else.
+        |its, copy| {
+            let other = other(its);
+            its.git(&format!("clone -q file://{other} {copy}-2"));
+            assert!(now(&format!("{copy}-2"), &["commit", "-q", "--allow-empty", "-m", "fix: Fast-forward"]));
+            commits(its, &other);
+            assert!(now(&format!("{copy}-2"), &["-c", "pull.rebase=true", "pull", "-q", "origin", "HEAD"]));
+            is_from_afar(&other, &format!("{copy}-2"));
         },
         |its, copy| {
             let one = its.cloned(&its.main(), Path::new(&format!("{copy}-2")));
@@ -985,6 +1013,7 @@ fn what_a_log_says_is_read_as_git_writes_it() {
         "pull origin main: Merge made by the 'ort' strategy.",
         "rebase (pick): one (start) of it",
         "rebase (reword): x: Fast-forward",
+        "rebase (fixup): updating the manual",
         "rebase (squash): tried",
         "pull --rebase (pick): tried",
     ] {
@@ -1018,6 +1047,8 @@ fn what_a_log_says_is_read_as_git_writes_it() {
         ("fetch -q: fast-forward", None),
         ("fetch -q --shallow-since=2001-01-01 10:00:00 ../copy x:x: storing head", None),
         ("pull origin main: Merge made by the 'ort' strategy.", None),
+        ("pull origin main (pick): fix: Fast-forward", None),
+        ("pull origin main (pick): Fast-forward", None),
         // The word after such an option can be a part of it.
         ("fetch --filter blob:none ../copy x:x: storing head", None),
         ("fetch --shallow-since 2001-01-01T10:00:00 ../copy x:x: storing head", None),

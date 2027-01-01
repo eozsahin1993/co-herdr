@@ -282,7 +282,8 @@ impl Elsewhere<'_> {
                 (Source::Goes(other), _) if other != git && !on.contains(&other.as_path()) => beside.push(other),
                 (Source::Network, How::Remote { name, kept: names, cloned }) if !(*cloned && is_from_here) => {
                     kept.extend(names.iter().map(String::as_str));
-                    remotes.push(name.as_str());
+                    // Without any it can be one on this computer that only pushes to another one.
+                    remotes.extend((!names.is_empty()).then_some(name.as_str()));
                 }
                 (Source::Network, How::Fetched(commit)) => came.push(commit.clone()),
                 (Source::Network, How::Cloned { commit, when }) => {

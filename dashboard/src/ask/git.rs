@@ -547,7 +547,9 @@ impl Did {
             "--progress",
             "--no-recurse-submodules",
         ];
-        let pull = || self.what.strip_prefix("pull ").filter(|_| self.what.ends_with(": Fast-forward"));
+        // Of a rebase it's the first line of a commit that was made then.
+        let is_forward = |(did, how): (&str, &str)| how == "Fast-forward" && !did.ends_with(')');
+        let pull = || self.what.strip_prefix("pull ").filter(|_| self.what.split_once(": ").is_some_and(is_forward));
         let words = self.what.strip_prefix("fetch ").or_else(pull)?;
         // As in "fetch -q --depth 1 origin pull/12/head:tried: storing head", and "fetch origin: fast-forward".
         let (words, _) = words.rsplit_once(": ")?;
