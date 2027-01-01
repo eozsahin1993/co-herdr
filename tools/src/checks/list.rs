@@ -1,4 +1,5 @@
-//! Which checks there are, by asking the files themselves: a new one needs to be named nowhere else.
+//! Which checks there are, by asking the files themselves: a new one needs to be named nowhere else, but for a file
+//! about the tools: that goes into OF_THE_TOOLS in touched.rs.
 
 use super::pool::Step;
 use super::{Run, SAID_IN_JSON};
@@ -14,7 +15,7 @@ pub struct Check {
     /// The name of its function.
     pub name: String,
     /// The program that has those in Rust. Those in shell have their file.
-    program: Option<PathBuf>,
+    pub(super) program: Option<PathBuf>,
 }
 
 impl Check {

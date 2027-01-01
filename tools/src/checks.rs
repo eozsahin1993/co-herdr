@@ -22,6 +22,8 @@
 mod lints;
 mod list;
 mod pool;
+#[cfg(test)]
+mod tests;
 mod touched;
 
 use crate::run::{as_called, asked, command, ends_by_itself, quietly, waits, Done, Folder, Stop};

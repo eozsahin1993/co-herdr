@@ -26,23 +26,25 @@ use std::path::{Path, PathBuf};
 const AT_LEAST: f64 = 0.2;
 
 /// What a file or a folder is about besides the checks of its own name.
-const ALSO: [(&str, &[&str]); 12] = [
+pub(super) const ALSO: [(&str, &[&str]); 12] = [
     ("binary", &["install", "version"]),
     ("build", &["install"]),
     ("checks", &["run"]),
     ("fetch", &["install", "version"]),
-    ("herdr-config", &["key"]),
     ("install", &["version"]), // an update runs it
     ("installed", &["install"]),
     ("program", &["version-program"]),
     ("settings-program", &["install"]),
+    ("touched", &["before-push"]),
     ("tried", &["as-merged", "at-github"]),
     ("try", &["at-github"]),
     ("update", &["version"]),
 ];
 
-/// The checks that are about what whoever works on Heel has, and not about Heel.
-const OF_THE_TOOLS: [&str; 7] = ["as-merged", "at-github", "before-push", "release", "run", "version-program", "workflows"];
+/// The files of checks that are about what whoever works on Heel has, and not about Heel. Both have words of their own, so each side is
+/// scored by itself.
+pub(super) const OF_THE_TOOLS: [&str; 7] =
+    ["as-merged", "at-github", "before-push", "release", "run", "version-program", "workflows"];
 
 pub struct Change {
     /// Heel's program, a script that its tests run, or what goes for all Rust.
@@ -66,36 +68,43 @@ impl Change {
         };
         let files: Vec<String> = files(since)?.intersection(&files(main)?).cloned().collect();
         let mut lines = String::new();
-        let mut names = BTreeSet::new();
-        for file in files.iter().filter(|file| !file.ends_with(".md")) {
-            let is_a_tool = is_a_tool(file);
-            names.extend(names_of(file).into_iter().map(|name| (name, is_a_tool)));
-            lines += &format!("{file}\n");
+        for file in files.iter().filter(|file| is_about_something(file)) {
             let changed = asked(&mut git(&["diff", "-U0", since, "HEAD", "--", file])).ok_or_else(Stop::said)?;
             let is_changed = |line: &&str| line.starts_with(['+', '-']) && !line.starts_with("+++ ") && !line.starts_with("--- ");
             changed.lines().filter(is_changed).for_each(|line| lines += &format!("{}\n", &line[1..]));
         }
+        Ok(Self::of(&files, &lines))
+    }
+
+    /// Of these files, with these lines that are there no more or that are new.
+    pub(super) fn of(files: &[String], lines: &str) -> Self {
         let is_any = |is_one: fn(&str) -> bool| files.iter().any(|file| is_one(file));
-        Ok(Change {
+        let about: Vec<&str> = files.iter().map(String::as_str).filter(|file| is_about_something(file)).collect();
+        Change {
             is_in_the_program: is_any(is_of_the_program) || Path::new("dashboard/tests").is_dir() && is_any(is_run_by_its_tests),
             is_in_the_tools: is_any(|file| {
                 file.starts_with("tools/") || file.starts_with("tests/checks/") || file == "rustfmt.toml"
             }),
-            names,
-            in_checks: files.iter().filter_map(|file| names_of(file.strip_prefix("tests/checks/")?).pop()).collect(),
-            words: words(&lines),
-        })
+            names: about.iter().flat_map(|file| names_of(file).into_iter().map(|name| (name, is_a_tool(file)))).collect(),
+            in_checks: about.iter().filter_map(|file| names_of(file.strip_prefix("tests/checks/")?).pop()).collect(),
+            words: words(&format!("{}\n{lines}", about.join("\n"))),
+        }
     }
 
     fn is_of(&self, tools: bool) -> bool {
         self.names.iter().any(|(_, is_a_tool)| *is_a_tool == tools)
     }
 
-    /// Whether it's in something that those checks are named after. A tool's own word for something isn't Heel's.
+    /// Whether it's in something that those checks are named after: dashboard/tests/program/ is nothing of the tools' program.rs.
     fn names(&self, suite: &str) -> bool {
         let is_it = |name: &str| name == suite || ALSO.iter().any(|(other, suites)| *other == name && suites.contains(&suite));
-        self.names.iter().any(|(name, is_a_tool)| is_it(name) && (!is_a_tool || OF_THE_TOOLS.contains(&suite)))
+        self.names.iter().any(|(name, is_a_tool)| is_it(name) && *is_a_tool == OF_THE_TOOLS.contains(&suite))
     }
+}
+
+/// What is written for people breaks only what reads all files.
+fn is_about_something(file: &str) -> bool {
+    !file.ends_with(".md")
 }
 
 /// The names of the folders on the way to a file, and its own, as the checks have them: with a dash between the words. The folders of
@@ -144,21 +153,18 @@ pub fn nearest(checks: Vec<Check>, change: &Change) -> Vec<Check> {
             source.text_of(&check.name)
         })
         .collect();
-    let has: Vec<BTreeSet<String>> = texts.iter().map(|text| words(text)).collect();
-    let mut often = BTreeMap::<&str, usize>::new();
-    has.iter().flatten().for_each(|word| *often.entry(word).or_default() += 1);
-    let score = |some: &BTreeSet<String>| {
-        let weight = |word: &String| (has.len() as f64 / often[word.as_str()] as f64).ln();
-        some.intersection(&change.words).map(weight).sum::<f64>() / (some.len().max(1) as f64).sqrt()
-    };
-    let scores: Vec<f64> = has.iter().map(score).collect();
-    let least = AT_LEAST * scores.iter().copied().fold(0.0, f64::max);
-
+    let of_the_tools = |check: &Check| OF_THE_TOOLS.contains(&check.suite.as_str());
+    let [heels, tools] = [false, true].map(|tools| {
+        let those = checks.iter().zip(&texts).filter(|(check, _)| of_the_tools(check) == tools);
+        scores(&those.map(|(_, text)| words(text)).collect::<Vec<_>>(), &change.words)
+    });
+    let (mut heels, mut tools) = (heels.into_iter(), tools.into_iter());
     let all_need_it = change.in_checks.iter().any(|name| !checks.iter().any(|check| check.suite == *name));
 
     let mut near = Vec::new();
-    for ((check, text), score) in checks.into_iter().zip(&texts).zip(scores) {
-        let of_the_tools = OF_THE_TOOLS.contains(&check.suite.as_str());
+    for (check, text) in checks.into_iter().zip(&texts) {
+        let of_the_tools = of_the_tools(&check);
+        let score = if of_the_tools { tools.next() } else { heels.next() }.unwrap_or_default();
         let reads = if check.is_rust() { rust_reads_the_repo(text) } else { shell_reads_the_repo(text) };
         let place = if reads {
             0
@@ -166,7 +172,7 @@ pub fn nearest(checks: Vec<Check>, change: &Change) -> Vec<Check> {
             1
         } else if of_the_tools && change.is_of(true) || check.is_rust() && all_need_it {
             2
-        } else if !of_the_tools && change.is_of(false) && score > least {
+        } else if !of_the_tools && change.is_of(false) && score > AT_LEAST {
             3
         } else {
             continue;
@@ -177,6 +183,19 @@ pub fn nearest(checks: Vec<Check>, change: &Change) -> Vec<Check> {
         place.cmp(other).then(than.total_cmp(score)).then_with(|| check.id().cmp(&that.id()))
     });
     near.into_iter().map(|(_, _, check)| check).collect()
+}
+
+/// How much each of these has in common with the change, as a part of what the nearest one has.
+fn scores(checks: &[BTreeSet<String>], change: &BTreeSet<String>) -> Vec<f64> {
+    let mut often = BTreeMap::<&str, usize>::new();
+    checks.iter().flatten().for_each(|word| *often.entry(word).or_default() += 1);
+    let score = |check: &BTreeSet<String>| {
+        let weight = |word: &String| (checks.len() as f64 / often[word.as_str()] as f64).ln();
+        check.intersection(change).map(weight).sum::<f64>() / (check.len().max(1) as f64).sqrt()
+    };
+    let scores: Vec<f64> = checks.iter().map(score).collect();
+    let most = scores.iter().copied().fold(0.0, f64::max);
+    scores.iter().map(|score| if most > 0.0 { score / most } else { 0.0 }).collect()
 }
 
 /// check.rs has these for what a check says of a file of this repo itself.
