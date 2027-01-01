@@ -114,7 +114,9 @@ fn no_text_names_what_has_another_name() {
     let all: Vec<String> = COMMANDS.iter().map(|command| help(command)).chain([file("README.md")]).chain(docs).collect();
     assert!(all.len() > COMMANDS.len() + 3, "found no docs");
     for text in all {
-        ["heel config", "heel version", "--workers", "--merge me"].iter().for_each(|old| assert!(!text.contains(old), "{old} in {text}"));
+        ["heel config", "heel version", "--workers", "--merge me"]
+            .iter()
+            .for_each(|old| assert!(!text.contains(old), "{old} in {text}"));
     }
 }
 
