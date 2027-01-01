@@ -139,6 +139,7 @@ what_comes_while_github_is_asked_counts_too() {
 stopped_halfway_it_says_how_to_finish() {
   installed; wrapped herdr "'plugin uninstall '*) kill -INT \"\$PPID\"; sleep 5 ;;"
   # The checks run in the background, and bash has Ctrl-C ignored there.
+  # shellcheck disable=SC2016  # it's Perl's
   exits 130 perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' "$heel" uninstall --yes; has "stopped halfway, so a part of Heel may be gone. This finishes it: $clone/bin/heel uninstall"
   [[ -L $heel && -e $clone/get.sh ]] || fail "it went on"
   rm "$T/wrap/herdr"; passes "$clone/bin/heel" uninstall --yes; [[ ! -e $clone ]] || fail "it's still there: $out"
@@ -248,7 +249,7 @@ so_does_one_with_work_in_it() {
     submodule) git init -q "$T/part"; git -C "$T/part" commit -q --allow-empty -m one; git -C "$clone" -c protocol.file.allow=always submodule --quiet add "$T/part" part
       git -C "$clone/part" commit -q --allow-empty -m mine; git -C "$clone" rm -q -f part .gitmodules; git -C "$clone" config --remove-section submodule.part; rm -rf "$clone/part" ;;
     # It would count as one that GitHub has.
-    graft) git -C "$clone" commit -q --allow-empty -m mine; echo "$(git -C "$clone" rev-parse HEAD~1 HEAD | paste -d' ' -s -)" >"$clone/.git/info/grafts"; git -C "$clone" reset -q --hard HEAD~1 ;;
+    graft) git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" rev-parse HEAD~1 HEAD | paste -d' ' -s - >"$clone/.git/info/grafts"; git -C "$clone" reset -q --hard HEAD~1 ;;
     exclude) echo notes/ >>"$clone/.git/info/exclude" ;;
     remote) git -C "$clone" remote add mine "$T/nowhere" ;;
   esac
