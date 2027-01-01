@@ -58,14 +58,21 @@ impl Terminal {
     /// The same with any command of that home.
     pub fn runs(home: &Home, command: &Command, then: &str) -> Self {
         let process = home.path("tmp/program");
-        drop(fs::remove_file(&process)); // of one before
-                                         // The shell itself goes on after Ctrl-C. With jobs, as a person's: else nothing could be stopped with Ctrl-Z.
+        // Of one before.
+        drop(fs::remove_file(&process));
+
+        // The shell itself goes on after Ctrl-C. With jobs, as a person's: else nothing could be stopped with Ctrl-Z. And it stays until this
+        // one is dropped: a Mac takes the terminal away with its shell, and what gives the screen back after a kill may come later.
         let script = r#"set -m; trap : INT
             sh -c 'echo $$ >"$0"; exec "$@"' "$0" "$@"
             echo "ended $?."
             "#;
         let mut shell = home.command("bash");
-        shell.args(["-c", &format!("{script}{then}")]).arg(&process).arg(command.get_program()).args(command.get_args());
+        shell
+            .args(["-c", &format!("{script}{then}\nwhile :; do read -r; done")])
+            .arg(&process)
+            .arg(command.get_program())
+            .args(command.get_args());
         Self::of(shell, process)
     }
 
@@ -280,8 +287,8 @@ impl Terminal {
 }
 
 impl Drop for Terminal {
-    /// Its window is closed, and without a terminal the program ends too, as do the jobs of a shell. All is read until then: on a Mac a shell isn't gone before. And as long as it runs, the
-    /// program may write in the test's folder.
+    /// Its window is closed, and without a terminal the program ends too, as do the jobs of a shell. All is read until then: on a Mac a
+    /// shell isn't gone before. And as long as it runs, the program may write in the test's folder.
     fn drop(&mut self) {
         // SAFETY: this test started it, and nobody has waited for it yet.
         unsafe { libc::kill(self.shell.id() as i32, libc::SIGHUP) };

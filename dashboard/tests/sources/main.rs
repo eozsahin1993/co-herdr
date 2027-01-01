@@ -12,6 +12,11 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_owned()
 }
 
+/// What is in that file. It can be anything that someone has in their clone, so not all of it has to be text.
+fn text_of(path: &Path) -> String {
+    String::from_utf8_lossy(&fs::read(path).unwrap()).into_owned()
+}
+
 /// Every file in that folder of the clone but for those of tests, by its path in there, in order.
 fn files_in(folder: &str) -> Vec<(String, String)> {
     let (mut files, root) = (vec![], root().join(folder));
@@ -28,7 +33,7 @@ fn add(root: &Path, folder: &Path, files: &mut Vec<(String, String)>) {
         }
         if !path.is_dir() {
             let name = path.strip_prefix(root).unwrap().to_str().unwrap().to_owned();
-            files.push((name, fs::read_to_string(&path).unwrap()));
+            files.push((name, text_of(&path)));
         } else if !path.ends_with("tests") {
             add(root, &path, files);
         }

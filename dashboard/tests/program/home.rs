@@ -137,7 +137,9 @@ impl Home {
 
     /// The clone is as after an update whose program isn't there yet, and nobody can get it.
     pub fn has_no_program(&self) {
-        fs::remove_file(&*self.program.borrow()).unwrap();
+        let program = self.program.borrow();
+        assert!(Path::new(&*program).starts_with(&self.folder), "clones_heel() comes first: this is cargo's own");
+        fs::remove_file(&*program).unwrap();
         self.has_command("curl", "#!/bin/sh\nexit 6\n");
     }
 

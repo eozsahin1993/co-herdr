@@ -2,7 +2,7 @@
 //! color written anywhere else wouldn't follow it. Only herdr's own config needs one that is fixed.
 
 use crate::code::without_tests;
-use crate::{files_in, root};
+use crate::{files_in, root, text_of};
 use std::fs;
 
 /// The lines with a color of their own, without comments and without the tests of a Rust file.
@@ -55,10 +55,10 @@ fn only_the_theme_has_colors() {
         ["dashboard/src", "agents", "bin", "skills"].into_iter().flat_map(|folder| named(folder, files_in(folder))).collect();
     for one in fs::read_dir(root().join("dashboard")).unwrap().map(|one| one.unwrap().path()) {
         if one.extension().is_some_and(|end| end == "sh") {
-            files.push((format!("dashboard/{}", one.file_name().unwrap().to_str().unwrap()), fs::read_to_string(one).unwrap()));
+            files.push((format!("dashboard/{}", one.file_name().unwrap().to_str().unwrap()), text_of(&one)));
         }
     }
-    files.push(("install.sh".to_owned(), fs::read_to_string(root().join("install.sh")).unwrap()));
+    files.push(("install.sh".to_owned(), text_of(&root().join("install.sh"))));
     files.retain(|(name, _)| !name.ends_with(".md") && name != "dashboard/src/ui/theme.rs");
     let begin = |begin: &str| files.iter().filter(|(name, _)| name.starts_with(begin)).count();
     assert!(begin("dashboard/src/") > 100 && begin("agents/") > 2 && begin("bin/") > 2 && begin("skills/") > 2, "too few files");
@@ -67,6 +67,17 @@ fn only_the_theme_has_colors() {
     // But for one line of herdr's own config, which takes no color of its theme there.
     let stuck = r###"dashboard/src/herdr_config/logic/sidebar.rs: pub const STUCK: &str = r##"  [{ token = "$stuck", fg = "#e64553" }],"##;"###;
     assert_eq!(found, [stuck]);
+}
+
+#[test]
+fn what_is_no_text_is_read_too() {
+    let folder = std::env::temp_dir().join(format!("heel-sources-{}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("any"), b"\xff\xfe\x00\ntput setaf 1\n\xc3").unwrap();
+    let files = files_in(folder.to_str().unwrap());
+    fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(colors_in(&files[0].1), ["tput setaf 1"]);
 }
 
 #[test]
