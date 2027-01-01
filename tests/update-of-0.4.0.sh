@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# bin/version.sh as it was released in 0.4.0, for tests/test-version.sh. Nothing but this comment is new, and nothing in it may change.
+# bin/version.sh as it was released in 0.4.0, for tests/checks/version.rs. Nothing but this comment is new, and nothing in it may change.
 # Sourced by bin/heel and install.sh: which version of Heel a clone is at, and moving it to
 # another one. A clone follows one of two things, and which one shows in what it has checked out:
 #   the releases   a version's tag, such as v0.1.0, with no branch

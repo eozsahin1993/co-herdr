@@ -1,5 +1,5 @@
 //! An install into a made-up home folder, from a made-up clone. With the real install.sh, git and programs it's in
-//! tests/checks/install.rs and tests/test-version.sh.
+//! tests/checks/install.rs and version.rs.
 
 mod home;
 mod words;
