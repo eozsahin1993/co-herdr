@@ -1235,7 +1235,23 @@ fn what_cannot_be_told_hides_nothing() {
     };
     let bare_half: Does = |its, at| {
         its.git(&format!("clone -q --bare {} {}", its.main(), at.join("all.git").display()));
-        fs::remove_dir_all(at.join("all.git/refs")).unwrap();
+        its.git(&format!("-C {} repack -q -a -d", at.join("all.git").display()));
+        for part in ["refs", "objects/info"] {
+            fs::remove_dir_all(at.join("all.git").join(part)).unwrap();
+        }
+    };
+    // As git gives one that is a file of a project: without its empty folders.
+    let bare_small: Does = |its, at| {
+        its.git(&format!("clone -q --bare {} {}", its.main(), at.join("all.git").display()));
+        for empty in ["refs", "objects/info", "objects/pack"] {
+            fs::remove_dir_all(at.join("all.git").join(empty)).unwrap();
+        }
+    };
+    let bare_borrowed: Does = |its, at| {
+        its.git(&format!("clone -q --bare --shared {} {}", its.main(), at.join("all.git").display()));
+        for empty in ["refs", "objects/pack"] {
+            fs::remove_dir_all(at.join("all.git").join(empty)).unwrap();
+        }
     };
     // Nor does a clone say anything of it if it ignores that.
     let ignored_half: Does = |its, at| {
@@ -1271,6 +1287,8 @@ fn what_cannot_be_told_hides_nothing() {
         (headless, "headless/.git: git can't read that"),
         (bare_headless, "all.git: git can't read that"),
         (bare_half, "all.git: git can't read that"),
+        (bare_small, "all.git: git can't read that"),
+        (bare_borrowed, "all.git: git can't read that"),
         (ignored_half, ".build/all.git: git can't read that"),
         (unread_fetches, "unread/.git/FETCH_HEAD: "),
         (unread_log, "unread/.git/logs/HEAD: "),
@@ -1300,6 +1318,19 @@ fn what_cannot_be_told_hides_nothing() {
     fs::set_permissions(&none, fs::Permissions::from_mode(0o000)).unwrap();
     its.passes("--remove w1").has("w1 feat-x: removed").has(" stays: this is only in a temporary folder").has(" tried");
     assert!(Path::new(&copy).join(".git").exists());
+}
+
+/// As GitPython has them, which many a venv has.
+#[test]
+fn folders_that_are_only_called_like_those_of_git_keep_nothing() {
+    let (its, scratchpad) = finished();
+    let package = scratchpad.join("venv/lib/python3.14/site-packages/git");
+    for file in ["objects/base.py", "objects/submodule/base.py", "refs/head.py"] {
+        fs::create_dir_all(package.join(file).parent().unwrap()).unwrap();
+        fs::write(package.join(file), "").unwrap();
+    }
+    its.passes("--remove w1").has("w1 feat-x: removed").has(FREED).lacks("stays");
+    assert!(!scratchpad.exists());
 }
 
 /// Also within one repository.
