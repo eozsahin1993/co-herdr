@@ -132,6 +132,7 @@ fn it_hands_on_all_that_it_was_given() {
     // As ~/.claude/skills has it, which is a link to the skill's folder.
     symlink("../skills/heel-watch", clone.0.join("published/linked")).unwrap();
     let path = clone.0.join("skills/heel-watch/topic.sh");
+    let in_path = format!("PATH={}:{}", path.parent().unwrap().display(), std::env::var("PATH").unwrap());
     for (folder, command) in [
         ("", &[path.to_str().unwrap()] as &[&str]), // the first one gets the program
         ("", &["skills/heel-watch/topic.sh"]),
@@ -139,6 +140,8 @@ fn it_hands_on_all_that_it_was_given() {
         ("skills/heel-watch", &["./topic.sh"]),
         ("skills/heel-watch", &["bash", "topic.sh"]),
         ("published/linked", &["bash", "../../skills/heel-watch/topic.sh"]),
+        ("", &["env", &in_path, "topic.sh"]),
+        ("", &["env", &in_path, "bash", "topic.sh"]),
     ] {
         let words = ["feat/x", "", "two  words", "*", "a\nb", "-n", "$HOME"];
         let end = clone.runs(folder, &[command, &words].concat(), "one\ntwo\n");
@@ -147,6 +150,17 @@ fn it_hands_on_all_that_it_was_given() {
     }
     assert_eq!(text(&clone.runs("", &["skills/heel-watch/topic.sh"], "").stdout), "<topic>\n");
     assert_eq!(text(&clone.runs("skills", &["../dashboard/show.sh", "a b"], "").stdout), "<show>\n<a b>\n");
+}
+
+/// As in a copy of the clone that was made with all links followed: then nothing says where the clone is.
+#[test]
+fn a_copy_of_it_says_what_is_wrong() {
+    let clone = Clone::new();
+    clone.publishes();
+    fs::copy(clone.0.join("bin/starter.sh"), clone.0.join("skills/topic.sh")).unwrap();
+    let end = clone.runs("skills", &["bash", "topic.sh", "feat/x"], "");
+    let says = "topic.sh has to be a link to bin/starter.sh of Heel's clone, and it's a file of its own\n";
+    assert_eq!((text(&end.stdout), text(&end.stderr), end.status.code()), ("", says, Some(1)));
 }
 
 /// As after an update, before the new one is there. Whoever goes by the answer is told so, and how to get it.

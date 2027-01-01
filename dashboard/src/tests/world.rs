@@ -223,9 +223,10 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             return state.files.has("no-ps").then_some(Err(Why::NotThere));
         }
         assert!(state.breaks != command, "it breaks off here");
+        // What goes on for ever would hold up the test for ever.
         state.asked += 1;
-        assert!(state.asked < 10_000, "it goes on for ever"); // and so would the test
-                                                              // These keep their own calls.
+        assert!(state.asked < 10_000, "it goes on for ever");
+        // These keep their own calls.
         if !matches!(command, "herdr" | "gh" | "claude") {
             state.files.add_line("calls", &format!("{command} {}", args.join(" ")));
         }

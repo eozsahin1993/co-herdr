@@ -161,7 +161,7 @@ wanted = {name: text for name, text in checks.items() if name.split(":")[0] not 
 changed = changes(sys.argv[1]) & changes(sys.argv[2])
 # What bin/installed.sh and lock.sh say is in Rust too, and its tests hold both to the same. Those in dashboard/tests/real/ run the
 # scripts themselves, one by way of another, with the made-up herdr, gh and claude.
-if any(re.fullmatch(r"dashboard/((src|tests)/.*|Cargo\..*|rustfmt\.toml|[^/]*\.sh)|agents/.*\.rs|bin/(heel|(guard|installed|lock|starter)\.sh)|skills/.*\.sh|tests/(fakes/.*|stand-in\.sh)", path) for path in changed):
+if any(re.fullmatch(r"dashboard/((src|tests)/.*|Cargo\..*|rustfmt\.toml|[^/]*\.sh)|agents/.*\.(rs|sh)|bin/(heel|(guard|help|installed|lock|starter)\.sh)|skills/.*\.sh|tests/(fakes/.*|stand-in\.sh)", path) for path in changed):
     print("rust")
 lines = []
 for path in sorted(changed):
