@@ -62,7 +62,8 @@ review runs, the lead's pane there has a label `review_<id>`.
 ## The program
 
 `dashboard/src/main.rs` is the list of what it's called for, with a line for each, and `pane.rs` opens a pane and keeps it
-drawn. The rest is in folders, and each may know only some of the others: `tests/test-windows.sh` finds what goes against that.
+drawn. The rest is in folders, and each may know only some of the others: `dashboard/tests/sources/windows.rs` finds what goes
+against that.
 
 | Folder | What it does | May use |
 |---|---|---|

@@ -39,8 +39,11 @@ do that in it, and `w.git("merge -q feat/a")` runs anything else. All that the c
 closes. `Home::new()` is a home folder of its own, with such a clone and the commands of `tests/fakes/`, and `home.heel(&["bar"])` is
 the program there. `Terminal::open(&home, &["usage"])` is that in a real terminal of 113 columns: `draws("…")` and `shows("…")` wait for
 what it's to draw, and `ends_by(signal)` says how it leaves the terminal. Where the program goes on with a script of Heel, call
-`home.clones_heel()` first: that one is then in the test's folder too, with cargo's program in it. All else belongs beside the code: that is where a look at it
-costs nothing.
+`home.clones_heel()` first: that one is then in the test's folder too, with cargo's program in it. All else belongs beside the code: that
+is where a look at it costs nothing.
+
+**What the sources have to keep to is in `dashboard/tests/sources/`**, which only reads them: who may know whom, who asks, and where
+colors are from. That takes a second: `cargo test --manifest-path dashboard/Cargo.toml --test sources`.
 
 **The made-up herdr, GitHub and Claude Code are there once**, in `dashboard/src/tests/stand_in/`, for the tests in Rust and in shell. They go by
 lists and marks with names: `agents` and `pulls` say what there is, and `gh-down` that GitHub can't be asked. Each name is said in
@@ -147,9 +150,9 @@ Before Heel types a command in a pane, or closes one, it asks `ask/prompt.rs` wh
 For example, `report/data/remote.rs` gets GitHub's `CHANGES_REQUESTED` for a pull request, `report/logic/topics.rs` makes
 `Review::ChangesRequested` of it, and `report/view/` makes that a red ✗ in the pane and "changes requested" in the chat. What a
 key does is logic too, and so is the selected row; what moves by itself is the view's. A change of how something looks then
-touches only a view. `tests/test-windows.sh` finds what is mixed, also in a new window: that gets such a folder, with a type that
-is a `Screen`, and `pane.rs` opens it, for its line in `main.rs`. So that it sees where each name is from, those parts have no
-`use super::*`, and no other name for a module, as in `use crate as c`.
+touches only a view. `dashboard/tests/sources/windows.rs` finds what is mixed, also in a new window: that gets such a folder, with a
+type that is a `Screen`, and `pane.rs` opens it, for its line in `main.rs`. So that it sees where each name is from, those parts have
+no `use super::*`, and no other name for a module, as in `use crate as c`.
 
 A window that stands still must say so. Should a look break off all the same, `whole` in `system.rs` gives `None`, and the window
 says that what it shows can be old. A thread for good is started with `every`, `again` or `goes_on` from there, which begin again.
@@ -161,8 +164,8 @@ click asks for, and `agents/claude-theme.rs` writes Claude Code's theme. Only wh
 value is in force, is in `settings/` for all: `pane.rs` and the report take that from there.
 
 Every color comes from `dashboard/src/ui/theme.rs`, so that it follows herdr's theme: write none anywhere else.
-`tests/test-colors.sh` finds one that is. It allows only the red in the lines for herdr's own config, where herdr takes nothing
-but a fixed one. A shell script gets them from `"$program" theme`, with `$program` from `dashboard/binary.sh`.
+`dashboard/tests/sources/colors.rs` finds one that is. It allows only the red in the lines for herdr's own config, where herdr takes
+nothing but a fixed one. A shell script gets them from `"$program" theme`, with `$program` from `dashboard/binary.sh`.
 
 To try something by hand with made-up settings, set `HOME` and `HEEL_ONLY_IN` to a scratch folder, as the tests do, and unset
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME`. `heel`, `install.sh` and the skills' scripts then stop with an error rather than use
